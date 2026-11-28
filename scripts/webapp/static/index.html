@@ -8507,9 +8507,20 @@
       const privacyParts = [];
       if (m.face_blur_enabled) privacyParts.push(`Che mặt (${m.face_blur_mode || 'bật'})`);
       if (m.plate_blur_enabled) privacyParts.push('Che biển số');
+      const aiSourceMap = {
+        agy_cli: '✅ agy_cli (Đã xem bảng ảnh khung hình)',
+        gemini_vision: '✅ Gemini Vision (Đã xem ảnh)',
+        agy_cli_brief_retry: '⚡ agy_cli (Retry theo Brief — Vision lỗi)',
+        user_edited: '✏️ Kịch bản người dùng tự sửa',
+        structured_fallback: '⚠️ Fallback mẫu (AI không phản hồi)',
+      };
+      const aiSrcTxt = m.ai_source ? (aiSourceMap[m.ai_source] || m.ai_source) : '';
+      const aiErrs = Array.isArray(m.ai_errors) ? m.ai_errors.filter(Boolean) : [];
       const lines = [
         `📅 Tạo lúc: ${m.created_at || ''}`,
         `🎬 Chế độ: ${m.mode || ''} (${m.aspect_ratio || ''} · ${m.quality || m.engine || ''}${durTxt ? ` · ${durTxt}` : ''})`,
+        aiSrcTxt ? `🤖 Nguồn kịch bản: ${aiSrcTxt}` : '',
+        aiErrs.length ? `⚠️ Lỗi AI chi tiết:\n  - ${aiErrs.join('\n  - ')}` : '',
         vibeTxt ? `🎭 Vibe: ${vibeTxt}` : '',
         pacingTxt ? `⚡ Tiết tấu: ${pacingTxt}` : '',
         `🎙️ Giọng đọc: ${m.voice_preset || ''}${m.mute_voice ? ' (Đã tắt)' : ''}${m.keep_clip_audio ? ' · Giữ âm gốc (Auto-Duck)' : ''}`,
@@ -8770,10 +8781,16 @@
                         <input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleGallerySelectVideo('${safeKey}')" class="rounded bg-zinc-800 border-zinc-500 text-rose-500" />
                         <span>Chọn</span>
                       </label>
-                      ${has360
-                        ? `<button type="button" onclick="toggleGalleryVideoQuality('${safeKey}')" title="Chuyển chất lượng xem thử 360p / 4K" class="px-2 py-0.5 rounded-md bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-500/40 text-[10px] font-semibold text-cyan-200">${activeQ === '360p' ? '⚡ Đang phát 360p → 4K' : '🎬 Đang phát 4K → 360p'}</button>`
-                        : `<span class="text-[10px] text-zinc-500 mono">4K</span>`
-                      }
+                      <div class="flex items-center gap-1.5">
+                        ${(o.render_meta?.ai_source === 'structured_fallback' || (Array.isArray(o.render_meta?.ai_errors) && o.render_meta.ai_errors.length > 0))
+                          ? `<button type="button" onclick="openOutputMetaModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="AI gặp lỗi hoặc fallback — bấm để xem chi tiết" class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-[10px] font-semibold text-amber-200">⚠️ ${o.render_meta?.ai_source === 'structured_fallback' ? 'Fallback' : 'AI Cảnh báo'}</button>`
+                          : ''
+                        }
+                        ${has360
+                          ? `<button type="button" onclick="toggleGalleryVideoQuality('${safeKey}')" title="Chuyển chất lượng xem thử 360p / 4K" class="px-2 py-0.5 rounded-md bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-500/40 text-[10px] font-semibold text-cyan-200">${activeQ === '360p' ? '⚡ Đang phát 360p → 4K' : '🎬 Đang phát 4K → 360p'}</button>`
+                          : `<span class="text-[10px] text-zinc-500 mono">4K</span>`
+                        }
+                      </div>
                     </div>
                     <video src="${playUrl}" ${o.thumbnail_url ? `poster="${escapeHtml(o.thumbnail_url)}"` : ''} controls playsinline preload="none" class="w-full h-60 bg-black object-contain"></video>
                     <div class="p-3 space-y-2 text-xs">

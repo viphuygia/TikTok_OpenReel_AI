@@ -6486,6 +6486,7 @@ def _generate_social_seo_pack(
     brand_brief: dict[str, Any] | None = None,
     product_note: str = "",
     chapters: list[str] | None = None,
+    content_vibe: str = "",
 ) -> tuple[str, str]:
     """Generate a ready-to-paste Social Title & Description + Hashtags for TikTok/YouTube/Reels."""
     clean_title = str(title_hint or "").strip()
@@ -6544,7 +6545,16 @@ def _generate_social_seo_pack(
         s_desc = f"{s_title}\n{snippet}...\n👉 {cta}\n\n#tiktokshop #review #xuhuong #muasam"
     else:
         chap_line = ("\n📑 Nội dung: " + " · ".join(c.split(":", 1)[-1].strip() for c in (chapters or [])[:4])) if chapters else ""
-        s_desc = f"{s_title}{chap_line}\n{snippet}...\n\n💬 Bạn thích khoảnh khắc nào nhất? Nhớ Follow & Like ủng hộ mình nhé!\n#vlog #dulich #doisong #review #xuhuong"
+        txt_chk = f"{s_title} {product_note} {content_vibe}".lower()
+        if content_vibe in ("travel_vlog", "outdoor_picnic") or any(k in txt_chk for k in ("du lịch", "cắm trại", "biển", "núi", "phượt", "picnic")):
+            tags = "#vlog #dulich #khampha #doisong #xuhuong"
+        elif any(k in txt_chk for k in ("sửa nhà", "nhà", "xây", "cải tạo", "gia đình", "nội thất")):
+            tags = "#vlog #suanha #giadinh #doisong #kyniem"
+        elif content_vibe == "food_cafe" or any(k in txt_chk for k in ("ăn", "món", "quán", "cafe", "bếp")):
+            tags = "#vlog #amthuc #review #doisong #xuhuong"
+        else:
+            tags = "#vlog #doisong #kyniem #chiase #xuhuong"
+        s_desc = f"{s_title}{chap_line}\n{snippet}...\n\n💬 Bạn thích khoảnh khắc nào nhất? Nhớ Follow & Like ủng hộ mình nhé!\n{tags}"
     return s_title, s_desc
 
 
@@ -6607,6 +6617,7 @@ def _attach_output_assets(
             brand_brief=brand_brief,
             product_note=str(out_meta.get("product_note") or ""),
             chapters=out_meta.get("chapters_summary") if isinstance(out_meta.get("chapters_summary"), list) else None,
+            content_vibe=str(out_meta.get("content_vibe") or ""),
         )
         out_meta["social_title"] = st
         out_meta["social_description"] = sd
@@ -6811,6 +6822,11 @@ def _execute_longform_vlog_pipeline(
     FILE_SCRIPT.write_text(tts_txt + "\n", encoding="utf-8")
     (DIR_WORKSPACE / "kich_ban_hien_thi.md").write_text(disp_txt + "\n", encoding="utf-8")
     ai_src_lbl = str(ch_script.get("ai_source") or "ai")
+    ai_err_list: list[str] = [str(e) for e in (ch_script.get("ai_errors") or []) if str(e).strip()]
+    for ae in ai_err_list:
+        _update_pipeline(log_line=f"[Cảnh báo AI] {ae}")
+    if ai_src_lbl == "structured_fallback":
+        _update_pipeline(log_line="[Cảnh báo AI] Đang dùng kịch bản structured_fallback (AI không phản hồi hợp lệ).")
     _update_pipeline(
         step_status=(2, "done", f"{len(disp_txt.split())} từ ({ai_src_lbl})"),
         percent=44,
@@ -6979,6 +6995,8 @@ def _execute_longform_vlog_pipeline(
                 "quality": q_label,
                 "duration_sec": render_res.get("duration_sec"),
                 "voice_preset": "muted" if req_mute_voice else str(getattr(req, "voice_preset", "") or "edge_hoaimy_koc"),
+                "ai_source": ai_src_lbl,
+                "ai_errors": ai_err_list,
                 "bgm_track": bgm_file.name if bgm_file.exists() else "",
                 "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),
                 "title": str(ch_script.get("video_title") or req_vlog_title or ""),

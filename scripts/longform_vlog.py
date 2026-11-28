@@ -31,51 +31,44 @@ MEDIA_VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v")
 
 FALLBACK_VLOG_POOL: dict[str, list[str]] = {
     "opening": [
-        "Cuối cùng cũng có một ngày thật thảnh thơi để tạm gác công việc sang một bên và xách máy lên đường.",
-        "Hôm nay tụi mình chọn khởi hành sớm một chút để kịp đón ánh nắng dịu nhất và tận hưởng không khí trong lành.",
-        "Chỉ cần rời khỏi nhịp sống ồn ào vài tiếng đồng hồ thôi là tâm trạng đã thấy nhẹ nhàng và háo hức hơn hẳn.",
-        "Mọi thứ đã chuẩn bị gọn gàng từ tối hôm trước, bây giờ chỉ việc tận hưởng trọn vẹn từng khoảnh khắc phía trước.",
+        "Mở đầu đoạn phim là toàn cảnh công việc và sự chuẩn bị của mọi người ngay từ những phút đầu tiên.",
+        "Tất cả cùng bắt tay vào sắp xếp lại từng hạng mục để mọi thứ diễn ra suôn sẻ và đúng tiến độ.",
+        "Những khung hình đầu tiên ghi lại trọn vẹn không khí tất bật nhưng rất hào hứng của cả nhà.",
+        "Mọi người đều tập trung kiểm tra lại hiện trạng trước khi bước vào phần việc chính hôm nay.",
     ],
     "journey": [
-        "Đoạn đường di chuyển buổi sáng thoáng đãng hơn mong đợi, hai bên cảnh vật thay đổi dần mang lại cảm giác rất dễ chịu.",
-        "Đi chậm lại một nhịp để ngắm nhìn khung cảnh dọc đường giúp chuyến đi trở nên thú vị ngay từ những phút đầu tiên.",
-        "Ánh sáng xuyên qua tán cây tạo nên những mảng màu tự nhiên, lên khung hình nhìn cực kỳ có chiều sâu.",
-        "Tiếng gió nhẹ và bầu không khí mát mẻ khiến ai nấy trong nhóm đều quên hết cảm giác mệt mỏi thường ngày.",
-        "Càng đi sâu vào không gian ngoài trời, mọi âm thanh dường như trở nên rõ nét và bình yên hơn rất nhiều.",
+        "Từng bước thực hiện được nối tiếp nhịp nhàng, mỗi người một tay nên tiến độ trôi chảy hơn hẳn.",
+        "Quan sát kỹ từng góc quay có thể thấy rõ sự thay đổi dần qua từng công đoạn thực tế.",
+        "Dù có nhiều chi tiết nhỏ cần xử lý, không khí chung vẫn giữ được sự thoải mái và gắn kết.",
+        "Những khoảnh khắc trao đổi ngắn giữa các thành viên giúp mọi thứ ăn ý và gọn gàng hơn.",
     ],
     "discovery": [
-        "Vừa đặt chân tới nơi, ấn tượng đầu tiên chính là khoảng không gian mở rộng rãi và cực kỳ thoáng đãng.",
-        "Mỗi góc nhỏ ở đây đều có nét riêng, chỉ cần đưa máy lên đúng hướng sáng là đã thu được những thước phim ưng ý.",
-        "Tụi mình dành ít phút đi dạo một vòng quan sát xung quanh trước khi chọn vị trí đẹp nhất để dừng chân.",
-        "Góc nhìn từ khu vực này bao quát được cả khung cảnh rộng lớn, rất hợp để giữ lại làm điểm nhấn cho vlog hôm nay.",
-        "Không gian gần gũi với thiên nhiên mang lại cảm giác thư thái mà hiếm khi tìm thấy giữa phố thị đông đúc.",
+        "Điểm đáng chú ý ở chặng này là các chi tiết bắt đầu hiện lên rõ nét hơn qua từng góc máy cận.",
+        "Nhìn tổng thể từ góc rộng sang góc cận giúp người xem dễ hình dung quy mô thực tế của buổi làm việc.",
+        "Từng khâu được kiểm tra lại cẩn thận để đảm bảo độ chắc chắn và thẩm mỹ lâu dài.",
+        "Đây là lúc mọi thứ chuyển biến rõ rệt nhất so với trạng thái ban đầu.",
     ],
     "activity": [
-        "Bắt tay vào chuẩn bị mọi thứ cùng nhau luôn là phần vui và nhiều tiếng cười nhất trong mỗi chuyến đi.",
-        "Từng công đoạn nhỏ được chia nhau làm gọn gàng, vừa làm vừa trò chuyện nên chẳng mấy chốc đã tươm tất.",
-        "Khi mọi đồ đạc đã vào đúng vị trí, cả khu vực nhỏ trông ấm cúng và tràn đầy sức sống hẳn lên.",
-        "Mùi thơm lan tỏa hòa cùng tiếng nói cười xung quanh khiến không khí trở nên gần gũi và đáng nhớ vô cùng.",
-        "Những khoảnh khắc tự nhiên không cần diễn xuất này chính là điều khiến tụi mình thích quay vlog lưu lại nhất.",
-        "Thử thưởng thức thành quả ngay tại chỗ giữa khung cảnh thoáng mát mang lại cảm giác ngon và trọn vị hơn hẳn.",
+        "Cả nhà phối hợp ăn ý ở từng công đoạn chính, vừa làm vừa chia sẻ kinh nghiệm thực tế.",
+        "Từng phần việc nhỏ được hoàn thiện nối tiếp nhau, nhìn thành quả hiện rõ từng chút một.",
+        "Những cảnh quay tự nhiên không dàn dựng luôn mang lại cảm giác chân thật và gần gũi nhất.",
+        "Không khí làm việc chung tuy bận rộn nhưng đầy tiếng cười và sự sẻ chia giữa mọi người.",
     ],
     "relaxation": [
-        "Sau khi mọi thứ xong xuôi là khoảng thời gian lặng lẽ ngồi nghỉ ngơi, nhâm nhi chút đồ uống và ngắm cảnh.",
-        "Không cần lịch trình dày đặc, chỉ ngồi trò chuyện rôm rả với bạn bè như vậy cũng đủ thấy ngày cuối tuần thật giá trị.",
-        "Khoảnh khắc ngồi thư giãn lắng nghe âm thanh tự nhiên xung quanh giúp đầu óc được nạp lại năng lượng hoàn toàn.",
-        "Gió thổi nhè nhẹ khiến buổi chiều trôi qua êm ả, nhìn lại từng đoạn quay đều thấy rõ sự thoải mái trên nét mặt mọi người.",
-        "Có những buổi chiều bình yên thế này mới thấy đôi khi hạnh phúc chỉ nằm ở những điều thật giản đơn.",
+        "Sau khi hoàn thành phần việc chính, mọi người dành ít phút nghỉ ngơi và ngắm lại thành quả vừa làm.",
+        "Những khoảng lặng ngắn giúp cân bằng lại nhịp độ trước khi bước vào khâu hoàn thiện cuối cùng.",
+        "Nhìn lại từng chi tiết đã xong xuôi khiến ai cũng thấy xứng đáng với công sức bỏ ra.",
+        "Sự gọn gàng và chỉn chu hiện rõ trong từng khung hình cuối buổi.",
     ],
     "golden_hour": [
-        "Càng về cuối buổi chiều, ánh nắng dịu xuống chuyển sang sắc vàng ấm áp phủ khắp không gian.",
-        "Đây luôn là khung giờ đẹp nhất trong ngày để ghi lại những cú máy ngược sáng đầy cảm xúc.",
-        "Bầu trời chuyển màu chậm rãi báo hiệu một ngày trải nghiệm tuyệt vời sắp khép lại.",
-        "Từng chi tiết nhỏ dưới ánh hoàng hôn đều trở nên mềm mại và điện ảnh hơn mà không cần chỉnh sửa quá nhiều.",
+        "Ánh sáng cuối ngày dịu lại làm nổi bật toàn bộ không gian sau khi các hạng mục dần hoàn thiện.",
+        "Những góc quay tổng kết ghi lại trọn vẹn sự khác biệt rõ rệt từ đầu tới cuối.",
+        "Từng chi tiết nhỏ đều đã vào đúng vị trí, tạo nên cảm giác trọn vẹn và ấm áp.",
     ],
     "closing": [
-        "Thu dọn gọn gàng trước khi ra về để giữ không gian luôn sạch đẹp như lúc tụi mình mới đặt chân tới.",
-        "Một ngày rời xa màn hình và tận hưởng trọn vẹn ngoài trời đã khép lại với thật nhiều kỷ niệm đẹp.",
-        "Cảm ơn bạn đã dành thời gian đồng hành cùng tụi mình từ đầu tới cuối thước phim này.",
-        "Nếu thấy thích không khí của chuyến đi hôm nay, đừng quên lưu video và hẹn gặp bạn ở tập tiếp theo nhé.",
+        "Khép lại một ngày làm việc và trải nghiệm đáng nhớ cùng những thước phim chân thực nhất.",
+        "Cảm ơn bạn đã theo dõi trọn vẹn câu chuyện từ đầu tới cuối video hôm nay.",
+        "Nếu thấy thích không khí chân thực này, đừng quên lưu lại và hẹn gặp bạn ở video tiếp theo nhé.",
     ],
 }
 
@@ -685,6 +678,63 @@ def _extract_clip_preview_frame_jpg(
         return False
 
 
+def _build_chapter_contact_sheet_jpg(
+    specs: list[dict[str, Any]],
+    out_sheet_jpg: Path,
+) -> bool:
+    """Stitch up to 4 chapter frames into a single 2x2 labeled contact sheet JPG to cut CLI Vision calls 4x."""
+    if not specs:
+        return False
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return False
+
+    tiles: list[tuple[dict[str, Any], Image.Image]] = []
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        for idx, sp in enumerate(specs[:4], start=1):
+            tmp_jpg = td_p / f"tile_{idx}.jpg"
+            if _extract_clip_preview_frame_jpg(
+                str(sp.get("abs_path") or ""),
+                float(sp.get("duration_sec") or 2.0),
+                tmp_jpg,
+                seek_sec=sp.get("seek_sec"),
+            ):
+                try:
+                    with Image.open(tmp_jpg) as im:
+                        tiles.append((sp, im.convert("RGB")))
+                except Exception:
+                    pass
+    if not tiles:
+        return False
+
+    tile_w, tile_h = 480, 270
+    cols = 2 if len(tiles) >= 2 else 1
+    rows = 2 if len(tiles) >= 3 else 1
+    sheet = Image.new("RGB", (tile_w * cols, tile_h * rows), (18, 18, 22))
+    draw = ImageDraw.Draw(sheet)
+
+    for i, (sp, im) in enumerate(tiles):
+        r, c = divmod(i, cols)
+        x0, y0 = c * tile_w, r * tile_h
+        im_fit = im.copy()
+        im_fit.thumbnail((tile_w, tile_h), Image.Resampling.LANCZOS)
+        ox = x0 + (tile_w - im_fit.width) // 2
+        oy = y0 + (tile_h - im_fit.height) // 2
+        sheet.paste(im_fit, (ox, oy))
+        lbl = (
+            f"{sp.get('frame_id', f'F{i+1:02d}')} | Ch{sp.get('chapter_index', 1)} "
+            f"{float(sp.get('tl_start', 0.0)):.0f}s-{float(sp.get('tl_end', 4.0)):.0f}s"
+        )
+        draw.rectangle([x0 + 6, y0 + 6, x0 + min(tile_w - 6, 8 + len(lbl) * 7), y0 + 26], fill=(0, 0, 0))
+        draw.text((x0 + 10, y0 + 10), lbl, fill=(255, 229, 92))
+
+    out_sheet_jpg.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(str(out_sheet_jpg), format="JPEG", quality=86)
+    return out_sheet_jpg.exists() and out_sheet_jpg.stat().st_size > 1024
+
+
 _SFX_TAG_RE = re.compile(r"\[SFX:([a-z0-9_]+)\]", re.IGNORECASE)
 VALID_INLINE_SFX: set[str] = {
     "dramatic_boom",
@@ -992,6 +1042,41 @@ def generate_longform_chapter_script(
 
     parsed_ai: dict[str, Any] | None = None
     ai_source = "structured_fallback"
+    ai_errors: list[str] = []
+
+    def _parse_ai_response_to_chapters(raw_text: str, source_tag: str) -> tuple[dict[str, Any] | None, str]:
+        cand_json = _extract_json_block(raw_text)
+        if cand_json and isinstance(cand_json.get("chapters"), list) and cand_json["chapters"]:
+            return cand_json, ""
+        if len(raw_text.split()) >= 80:
+            clean_prose = re.sub(r"```[a-zA-Z]*\s*", "", raw_text).replace("```", "")
+            clean_prose = re.sub(r"^#+\s+.*$", "", clean_prose, flags=re.M).strip()
+            sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_prose) if s.strip()]
+            per_c = max(2, len(sents) // max(1, n_chap))
+            synth_chapters = []
+            for ci, ch in enumerate(chapters_plan):
+                chunk = sents[ci * per_c : (ci + 1) * per_c if ci < n_chap - 1 else len(sents)]
+                mid = max(1, len(chunk) // 2)
+                blocks = []
+                if chunk[:mid]:
+                    blocks.append({"offset_ratio": 0.14, "text": " ".join(chunk[:mid])})
+                if chunk[mid:]:
+                    blocks.append({"offset_ratio": 0.58, "text": " ".join(chunk[mid:])})
+                synth_chapters.append(
+                    {
+                        "index": ch["index"],
+                        "chapter_title": f"PHẦN {ch['index']}",
+                        "chapter_subtitle": "",
+                        "narration_blocks": blocks,
+                    }
+                )
+            return {
+                "video_title": (vlog_title or topic)[:45],
+                "video_subtitle": "Nhật ký ghi hình thực tế",
+                "chapters": synth_chapters,
+            }, ""
+        preview = (raw_text or "").strip().replace("\n", " ")[:120]
+        return None, f"{source_tag} trả về không đúng JSON ({len(raw_text.split())} từ): {preview or 'rỗng'}"
 
     api_key = str(gemini_api_key or "").strip()
     if api_key:
@@ -1030,87 +1115,95 @@ def generate_longform_chapter_script(
                     raw_txt = " ".join(
                         str(p.get("text") or "") for p in ((cands[0].get("content") or {}).get("parts") or [])
                     )
-                    cand_json = _extract_json_block(raw_txt)
-                    if cand_json and isinstance(cand_json.get("chapters"), list) and cand_json["chapters"]:
-                        parsed_ai = cand_json
+                    parsed_ai, parse_err = _parse_ai_response_to_chapters(raw_txt, "Gemini Vision")
+                    if parsed_ai is not None:
                         ai_source = "gemini_vision"
+                    elif parse_err:
+                        ai_errors.append(f"Bước 2 · {parse_err}")
+                else:
+                    ai_errors.append("Bước 2 · Gemini Vision không trả về candidates.")
         except Exception as exc:
-            print(f"[LongForm] Gemini Vision script error ({exc})")
+            err_msg = f"Bước 2 · Gemini Vision lỗi: {str(exc)[:180]}"
+            ai_errors.append(err_msg)
+            print(f"[LongForm] {err_msg}")
 
     if parsed_ai is None and agy_caller is not None:
+        sheet_lines: list[str] = []
+        if preview_dir is not None:
+            shutil.rmtree(preview_dir, ignore_errors=True)
+            preview_dir.mkdir(parents=True, exist_ok=True)
+            by_chap: dict[int, list[dict[str, Any]]] = {}
+            for sp in chapter_frame_specs:
+                by_chap.setdefault(int(sp.get("chapter_index") or 1), []).append(sp)
+            for ch_k in sorted(by_chap.keys()):
+                ch_specs = by_chap[ch_k]
+                sheet_jpg = preview_dir / f"ch{ch_k:02d}_sheet.jpg"
+                if _build_chapter_contact_sheet_jpg(ch_specs, sheet_jpg):
+                    f_ids = ", ".join(str(s.get("frame_id") or "") for s in ch_specs[:4])
+                    sheet_lines.append(f"- [Bảng ảnh Chương {ch_k} gồm {f_ids}]: {sheet_jpg}")
+                else:
+                    for idx_s, spec in enumerate(ch_specs[:2], start=1):
+                        out_jpg = preview_dir / f"ch{ch_k:02d}_scene_{idx_s:02d}.jpg"
+                        if _extract_clip_preview_frame_jpg(
+                            spec["abs_path"],
+                            float(spec["duration_sec"]),
+                            out_jpg,
+                            seek_sec=spec.get("seek_sec"),
+                        ):
+                            sheet_lines.append(
+                                f"- [{spec.get('frame_id', f'F{idx_s:02d}')} | Chương {ch_k}]: {out_jpg}"
+                            )
+
+        agy_prompt = json_prompt
+        if sheet_lines:
+            agy_prompt += (
+                "\n\n=== BẮT BUỘC XEM BẢNG ẢNH TỪNG CHƯƠNG TRƯỚC KHI TRẢ LỜI ===\n"
+                "Mỗi file ảnh dưới đây đã ghép sẵn 2x2 các khung hình của 1 Chương (có gắn nhãn F01, F02...). "
+                "Hãy đọc/xem các file bảng ảnh `.jpg` này rồi viết JSON bám sát đúng bối cảnh thật trong ảnh và Brief:\n"
+                + "\n".join(sheet_lines)
+            )
         try:
-            frame_lines: list[str] = []
-            if preview_dir is not None:
-                shutil.rmtree(preview_dir, ignore_errors=True)
-                preview_dir.mkdir(parents=True, exist_ok=True)
-                for idx, spec in enumerate(chapter_frame_specs, start=1):
-                    out_jpg = preview_dir / f"ch{spec['chapter_index']:02d}_scene_{idx:02d}.jpg"
-                    if _extract_clip_preview_frame_jpg(
-                        spec["abs_path"],
-                        float(spec["duration_sec"]),
-                        out_jpg,
-                        seek_sec=spec.get("seek_sec"),
-                    ):
-                        frame_lines.append(
-                            f"- [{spec.get('frame_id', f'F{idx:02d}')} | Chương {spec['chapter_index']} "
-                            f"| Cảnh {spec.get('tl_start', spec['timeline_sec']):.1f}s->{spec.get('tl_end', spec['timeline_sec'] + 4.0):.1f}s "
-                            f"| {spec['clip_name']}]: {out_jpg}"
-                        )
-            agy_prompt = json_prompt
-            if frame_lines:
-                agy_prompt += (
-                    "\n\n=== BẮT BUỘC XEM ẢNH KHUNG HÌNH TRƯỚC KHI TRẢ LỜI ===\n"
-                    "Hãy dùng tool đọc/xem TẤT CẢ các file ảnh `.jpg` bên dưới trước khi viết JSON. "
-                    "Mỗi `visual_cues` PHẢI gắn đúng `frame_id` (`F01`, `F02`...), chỉ gọi tên & tọa độ (`target_x`, `target_y`) của vật thể THẬT SỰ nhìn thấy trong chính file ảnh đó:\n"
-                    + "\n".join(frame_lines)
-                )
             agy_raw = str(agy_caller(agy_prompt) or "").strip()
-            cand_json = _extract_json_block(agy_raw)
-            if cand_json and isinstance(cand_json.get("chapters"), list) and cand_json["chapters"]:
-                parsed_ai = cand_json
+            parsed_ai, parse_err = _parse_ai_response_to_chapters(agy_raw, "agy_cli Vision")
+            if parsed_ai is not None:
                 ai_source = "agy_cli"
-            elif len(agy_raw.split()) >= 80:
-                # AI returned plain prose instead of JSON: slice prose cleanly across chapters
-                clean_prose = re.sub(r"```[a-zA-Z]*\s*", "", agy_raw).replace("```", "")
-                clean_prose = re.sub(r"^#+\s+.*$", "", clean_prose, flags=re.M).strip()
-                sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_prose) if s.strip()]
-                per_c = max(2, len(sents) // max(1, n_chap))
-                synth_chapters = []
-                for ci, ch in enumerate(chapters_plan):
-                    chunk = sents[ci * per_c : (ci + 1) * per_c if ci < n_chap - 1 else len(sents)]
-                    mid = max(1, len(chunk) // 2)
-                    blocks = []
-                    if chunk[:mid]:
-                        blocks.append({"offset_ratio": 0.14, "text": " ".join(chunk[:mid])})
-                    if chunk[mid:]:
-                        blocks.append({"offset_ratio": 0.58, "text": " ".join(chunk[mid:])})
-                    synth_chapters.append(
-                        {
-                            "index": ch["index"],
-                            "chapter_title": f"CHẶNG {ch['index']}",
-                            "chapter_subtitle": "",
-                            "narration_blocks": blocks,
-                        }
-                    )
-                parsed_ai = {
-                    "video_title": (vlog_title or topic)[:45],
-                    "video_subtitle": "Nhật ký hành trình & trải nghiệm",
-                    "chapters": synth_chapters,
-                }
-                ai_source = "agy_cli"
+            elif parse_err:
+                ai_errors.append(f"Bước 2 · {parse_err}")
         except Exception as exc:
-            print(f"[LongForm] agy CLI script error ({exc})")
+            err_msg = f"Bước 2 · agy_cli Vision lỗi: {str(exc)[:180]}"
+            ai_errors.append(err_msg)
+            print(f"[LongForm] {err_msg}")
+
+        # Automatic fast text-only Brief Retry if Vision failed/timed out so script never falls back to wrong topic!
+        if parsed_ai is None:
+            try:
+                brief_retry_prompt = (
+                    json_prompt
+                    + "\n\n[CHẾ ĐỘ BRIEF RETRY — KHÔNG CẦN ĐỌC FILE ẢNH]: "
+                    "Hãy viết JSON kịch bản bám sát 100% Chủ đề / Brief và Tiêu đề ở trên, "
+                    "chia đúng số chương và số đoạn theo yêu cầu. Bỏ qua tọa độ visual_cues nếu chưa xem ảnh."
+                )
+                retry_raw = str(agy_caller(brief_retry_prompt) or "").strip()
+                parsed_ai, retry_err = _parse_ai_response_to_chapters(retry_raw, "agy_cli Brief Retry")
+                if parsed_ai is not None:
+                    ai_source = "agy_cli_brief_retry"
+                elif retry_err:
+                    ai_errors.append(f"Bước 2 · {retry_err}")
+            except Exception as exc2:
+                err_msg2 = f"Bước 2 · agy_cli Brief Retry lỗi: {str(exc2)[:180]}"
+                ai_errors.append(err_msg2)
+                print(f"[LongForm] {err_msg2}")
 
     # Build rich, strictly non-repeating fallback / normalize AI chapters
     seen_norms: list[str] = []
     phase_order = ["opening", "journey", "discovery", "activity", "relaxation", "golden_hour"]
     default_titles = [
-        ("KHỞI HÀNH", "Chuẩn bị & bắt đầu hành trình"),
-        ("TRÊN ĐƯỜNG ĐI", "Những khung hình dọc đường"),
-        ("KHÁM PHÁ ĐIỂM DỪNG", "Không gian thoáng đãng & thiên nhiên"),
-        ("TRẢI NGHIỆM & THƯỞNG THỨC", "Những khoảnh khắc cùng bạn bè"),
-        ("HOÀNG HÔN & CHILL", "Khoảng lặng êm ả cuối ngày"),
-        ("TỔNG KẾT KỶ NIỆM", "Lưu giữ hành trình đáng nhớ"),
+        ("PHẦN 1: MỞ ĐẦU", "Bối cảnh & chuẩn bị"),
+        ("PHẦN 2: DIỄN BIẾN", "Triển khai từng công đoạn"),
+        ("PHẦN 3: CHI TIẾT", "Góc quay thực tế"),
+        ("PHẦN 4: HOÀN THIỆN", "Kết quả & ghi nhận"),
+        ("PHẦN 5: TỔNG KẾT", "Nhìn lại toàn bộ câu chuyện"),
+        ("PHẦN 6: KỶ NIỆM", "Khoảnh khắc đáng nhớ"),
     ]
     used_fallback: set[str] = set()
 
@@ -1303,7 +1396,12 @@ def generate_longform_chapter_script(
                 )
 
         if not clean_blocks:
-            t1 = _deduplicate_sentences(_pick_unique_fallback(phase_key, 2), seen_norms)
+            prefix_topic = ""
+            if ci == 0 and topic and topic != "Chuyến dã ngoại trải nghiệm thiên nhiên cuối tuần":
+                short_tp = topic.splitlines()[0].strip().rstrip(".!?")[:90]
+                if short_tp:
+                    prefix_topic = f"Hôm nay cùng ghi lại câu chuyện: {short_tp}. "
+            t1 = _deduplicate_sentences(prefix_topic + _pick_unique_fallback(phase_key, 2), seen_norms)
             t2 = _deduplicate_sentences(
                 _pick_unique_fallback("closing" if ci == n_chap - 1 else phase_order[min(ci + 1, len(phase_order) - 1)], 2),
                 seen_norms,
@@ -1333,6 +1431,7 @@ def generate_longform_chapter_script(
 
     return {
         "ai_source": ai_source,
+        "ai_errors": ai_errors,
         "video_title": final_title,
         "video_subtitle": final_sub,
         "outro_title": outro_title,
