@@ -1239,6 +1239,7 @@ class OneClickPipelineReq(BaseModel):
     overview_hook_text: str = ""
     trailer_enabled: bool = False
     trailer_next_project_id: str = ""
+    trailer_clip_rels: list[str] = Field(default_factory=list)
     trailer_label: str = "TẬP TIẾP THEO"
     trailer_hook_text: str = ""
     longform_random_mode: bool = False
@@ -7304,6 +7305,7 @@ def _execute_longform_vlog_pipeline(
         ov_hook_in = str(getattr(req, "overview_hook_text", "") or "").strip()
         tr_enabled = bool(getattr(req, "trailer_enabled", False))
         tr_next_pid = str(getattr(req, "trailer_next_project_id", "") or "").strip()
+        tr_clip_rels = [str(x).strip() for x in (getattr(req, "trailer_clip_rels", None) or []) if str(x).strip()]
         tr_label_in = str(getattr(req, "trailer_label", "TẬP TIẾP THEO") or "TẬP TIẾP THEO").strip()
         tr_hook_in = str(getattr(req, "trailer_hook_text", "") or "").strip()
 
@@ -7315,7 +7317,10 @@ def _execute_longform_vlog_pipeline(
             if next_root.exists():
                 next_raw = next_root / "02_video_tho"
                 next_ord = _load_saved_ordered_clips(next_root)
-                tr_clips = _lf.collect_ordered_raw_clips(next_raw, ordered_names=next_ord or None)
+                tr_clips = _lf.collect_ordered_raw_clips(next_raw, ordered_names=(tr_clip_rels or next_ord or None))
+                if tr_clip_rels:
+                    clip_map = {str(c.get("rel_path") or ""): c for c in tr_clips}
+                    tr_clips = [clip_map[r] for r in tr_clip_rels if r in clip_map]
                 next_lf_p = next_root / "04_workspace" / "longform_config.json"
                 if next_lf_p.exists():
                     try:
@@ -7336,6 +7341,9 @@ def _execute_longform_vlog_pipeline(
                             pass
                 if not next_proj_title:
                     next_proj_title = tr_next_pid
+        elif tr_enabled and tr_clip_rels:
+            clip_map = {str(c.get("rel_path") or ""): c for c in ordered}
+            tr_clips = [clip_map[r] for r in tr_clip_rels if r in clip_map]
 
         plan = _lf.build_longform_timeline_plan(
             ordered,
@@ -7473,6 +7481,7 @@ def _execute_longform_vlog_pipeline(
             "overview_hook_text": ov_hook_in,
             "trailer_enabled": tr_enabled,
             "trailer_next_project_id": tr_next_pid,
+            "trailer_clip_rels": tr_clip_rels,
             "trailer_label": tr_label_in,
             "trailer_hook_text": tr_hook_in,
         }
@@ -8711,6 +8720,8 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["face_blur_ids"] = [str(x) for x in pc["face_blur_ids"] if str(x).strip()]
         if isinstance(pc.get("plate_blur_ids"), list):
             upd["plate_blur_ids"] = [str(x) for x in pc["plate_blur_ids"] if str(x).strip()]
+        if isinstance(pc.get("trailer_clip_rels"), list):
+            upd["trailer_clip_rels"] = [str(x) for x in pc["trailer_clip_rels"] if str(x).strip()]
         if "target_duration_sec" in pc and pc["target_duration_sec"]:
             upd["target_duration_sec"] = float(pc["target_duration_sec"])
         if "overview_duration_sec" in pc and pc["overview_duration_sec"]:

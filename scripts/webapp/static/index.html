@@ -374,12 +374,21 @@
                   </label>
                   <div id="wrap-trailer-opts" class="hidden pl-5 space-y-2">
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <select id="longform-trailer-next-proj" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <select id="longform-trailer-next-proj" onchange="loadTrailerSourceClips(true)" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
                         <option value="">(Tự lấy cảnh cuối của Project này)</option>
                       </select>
                       <input id="longform-trailer-label" type="text" value="TẬP TIẾP THEO" placeholder="Nhãn (VD: TẬP TIẾP THEO)" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100" />
                     </div>
                     <input id="longform-trailer-hook" type="text" placeholder="Lời dẫn Trailer (để trống = AI tự viết từ Brief tập sau)..." class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder-zinc-500" />
+                    <div class="rounded-lg bg-zinc-950/75 border border-zinc-800 p-2 space-y-1.5">
+                      <div class="flex items-center justify-between gap-2 text-[10px]">
+                        <span class="text-emerald-300 font-medium">🎬 Chọn vài video chỉ định làm Trailer (<span id="trailer-clip-sel-count">0</span> đã chọn · bỏ trống = tự chọn):</span>
+                        <button type="button" onclick="clearTrailerSelectedClips()" class="text-zinc-400 hover:text-zinc-200">Bỏ chọn hết</button>
+                      </div>
+                      <div id="longform-trailer-clip-picker" class="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1 pr-1 text-[10px]">
+                        <div class="col-span-full text-zinc-500">Đang tải danh sách video...</div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -6252,6 +6261,7 @@
         overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
         trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
         trailer_next_project_id: document.getElementById('longform-trailer-next-proj')?.value || '',
+        trailer_clip_rels: getSelectedTrailerClipRels(),
         trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
         trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
         longform_random_mode: false,
@@ -6325,6 +6335,7 @@
       if (cfg.overview_hook_text !== undefined) setVal('longform-overview-hook', cfg.overview_hook_text);
       if (cfg.trailer_enabled !== undefined) setChk('chk-trailer-enabled', !!cfg.trailer_enabled);
       if (cfg.trailer_next_project_id !== undefined) setVal('longform-trailer-next-proj', cfg.trailer_next_project_id);
+      if (Array.isArray(cfg.trailer_clip_rels)) state.trailerSelectedRels = [...cfg.trailer_clip_rels];
       if (cfg.trailer_label !== undefined) setVal('longform-trailer-label', cfg.trailer_label || 'TẬP TIẾP THEO');
       if (cfg.trailer_hook_text !== undefined) setVal('longform-trailer-hook', cfg.trailer_hook_text);
       if (typeof toggleOverviewTrailerUi === 'function') toggleOverviewTrailerUi();
@@ -6551,11 +6562,81 @@
       }
     }
 
+    state.trailerSourceClips = [];
+    state.trailerSelectedRels = [];
+
+    function getSelectedTrailerClipRels() {
+      return Array.isArray(state.trailerSelectedRels) ? [...state.trailerSelectedRels] : [];
+    }
+
+    function clearTrailerSelectedClips() {
+      state.trailerSelectedRels = [];
+      renderTrailerClipPicker();
+      if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
+    }
+
+    function toggleTrailerClipPick(relPath, checked) {
+      const arr = Array.isArray(state.trailerSelectedRels) ? [...state.trailerSelectedRels] : [];
+      if (checked) {
+        if (!arr.includes(relPath)) arr.push(relPath);
+      } else {
+        const idx = arr.indexOf(relPath);
+        if (idx >= 0) arr.splice(idx, 1);
+      }
+      state.trailerSelectedRels = arr;
+      renderTrailerClipPicker();
+      if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
+    }
+
+    function renderTrailerClipPicker() {
+      const box = document.getElementById('longform-trailer-clip-picker');
+      const cntEl = document.getElementById('trailer-clip-sel-count');
+      const clips = state.trailerSourceClips || [];
+      const sel = state.trailerSelectedRels || [];
+      if (cntEl) cntEl.textContent = String(sel.length);
+      if (!box) return;
+      if (!clips.length) {
+        box.innerHTML = '<div class="col-span-full text-zinc-500">Project này chưa có video thô trong 02_video_tho/.</div>';
+        return;
+      }
+      box.innerHTML = clips.map((c, idx) => {
+        const isChk = sel.includes(c.rel_path);
+        const orderNum = isChk ? sel.indexOf(c.rel_path) + 1 : 0;
+        return `
+          <label class="flex items-center justify-between gap-1.5 px-2 py-1 rounded border cursor-pointer ${isChk ? 'border-emerald-500/60 bg-emerald-950/30 text-emerald-100' : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700'}">
+            <span class="flex items-center gap-1.5 min-w-0">
+              <input type="checkbox" ${isChk ? 'checked' : ''} onchange="toggleTrailerClipPick('${escapeHtml(c.rel_path)}', this.checked)" class="rounded accent-emerald-500 shrink-0">
+              <span class="truncate" title="${escapeHtml(c.rel_path)}">${idx + 1}. ${escapeHtml(c.name || c.rel_path)}</span>
+            </span>
+            <span class="shrink-0 text-zinc-400 mono">${orderNum ? `#${orderNum} · ` : ''}${Number(c.duration_sec || 0).toFixed(0)}s</span>
+          </label>`;
+      }).join('');
+    }
+
+    async function loadTrailerSourceClips(resetSelection = false) {
+      const trOn = !!document.getElementById('chk-trailer-enabled')?.checked;
+      if (!trOn) return;
+      const targetPid = document.getElementById('longform-trailer-next-proj')?.value || state.activeConfigProjId || state.activeProjectId || '';
+      if (resetSelection) state.trailerSelectedRels = [];
+      try {
+        const url = targetPid ? `/api/longform/clips?project_id=${encodeURIComponent(targetPid)}` : '/api/longform/clips';
+        const res = await api(url);
+        state.trailerSourceClips = res.clips || [];
+        const validSet = new Set(state.trailerSourceClips.map(c => c.rel_path));
+        state.trailerSelectedRels = (state.trailerSelectedRels || []).filter(r => validSet.has(r));
+        renderTrailerClipPicker();
+      } catch (e) {
+        state.trailerSourceClips = [];
+        renderTrailerClipPicker();
+      }
+    }
+
     function toggleOverviewTrailerUi() {
       const ovOn = !!document.getElementById('chk-overview-enabled')?.checked;
       const trOn = !!document.getElementById('chk-trailer-enabled')?.checked;
       document.getElementById('wrap-overview-opts')?.classList.toggle('hidden', !ovOn);
       document.getElementById('wrap-trailer-opts')?.classList.toggle('hidden', !trOn);
+      if (trOn) loadTrailerSourceClips(false);
     }
 
     function populateTrailerNextProjectOptions(curPid) {
@@ -6959,6 +7040,8 @@
           const el = document.getElementById('longform-trailer-next-proj');
           if (el) el.value = cfg.trailer_next_project_id || '';
         }
+        state.trailerSelectedRels = Array.isArray(cfg.trailer_clip_rels) ? [...cfg.trailer_clip_rels] : [];
+        loadTrailerSourceClips(false);
         if (cfg.trailer_label !== undefined) {
           const el = document.getElementById('longform-trailer-label');
           if (el) el.value = cfg.trailer_label || 'TẬP TIẾP THEO';
@@ -7156,6 +7239,7 @@
         overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
         trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
         trailer_next_project_id: document.getElementById('longform-trailer-next-proj')?.value || '',
+        trailer_clip_rels: getSelectedTrailerClipRels(),
         trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
         trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
         longform_random_mode,
