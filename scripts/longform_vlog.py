@@ -3511,6 +3511,19 @@ COLOR_PRESET_FILTERS: dict[str, str] = {
 }
 
 
+def _ffmpeg_drawtext_escape(text: str) -> str:
+    """Escape text safely for FFmpeg drawtext filtergraph single-quoted string."""
+    s = str(text or "").replace("\r", " ").replace("\n", " ").strip()
+    return (
+        s.replace("\\", "\\\\")
+        .replace(":", "\\:")
+        .replace("'", "\\'")
+        .replace("%", "\\%")
+        .replace(",", "\\,")
+        .replace(";", "\\;")
+    )
+
+
 def render_longform_ffmpeg_vlog(
     plan: dict[str, Any],
     voice_wav: Path | None,
