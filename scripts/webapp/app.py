@@ -4957,13 +4957,16 @@ def api_longform_clips(project_id: str | None = None):
     import longform_vlog as _lf
 
     pid = str(project_id or "").strip()
-    raw_dir = (get_project_root(pid) / "02_video_tho") if pid else DIR_VIDEO_THO
-    clips = _lf.collect_ordered_raw_clips(raw_dir)
+    proj_root = get_project_root(pid) if pid else DIR_VIDEO_THO.parent
+    raw_dir = proj_root / "02_video_tho"
+    saved_order, sort_mode = _load_saved_ordered_clips_meta(proj_root)
+    clips = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=saved_order or None)
     total_dur = round(sum(float(c.get("duration_sec") or 0.0) for c in clips), 2)
     return {
         "ok": True,
         "project_id": pid or ACTIVE_PROJECT_ID,
         "clips": clips,
+        "sort_mode": sort_mode,
         "count": len(clips),
         "total_duration_sec": total_dur,
     }
@@ -5883,6 +5886,52 @@ def _assert_project_mutable(pid: str) -> None:
         raise HTTPException(status_code=409, detail=info["detail"])
 
 
+def _load_saved_ordered_clips_meta(proj_root: Path) -> tuple[list[str], str]:
+    cfg_p = proj_root / "04_workspace" / "longform_config.json"
+    if not cfg_p.exists():
+        return [], ""
+    try:
+        cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+        if not isinstance(cfg, dict):
+            return [], ""
+        ord_list = [str(x).strip() for x in (cfg.get("ordered_clips") or []) if str(x).strip()]
+        sort_mode = str(cfg.get("raw_sort_mode") or "").strip()
+        return ord_list, sort_mode
+    except Exception:
+        return [], ""
+
+
+def _load_saved_ordered_clips(proj_root: Path) -> list[str]:
+    ord_list, _ = _load_saved_ordered_clips_meta(proj_root)
+    return ord_list
+
+
+def _save_ordered_clips(proj_root: Path, ordered_clips: list[str], sort_mode: str = "") -> list[str]:
+    ws_dir = proj_root / "04_workspace"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    cfg_p = ws_dir / "longform_config.json"
+    cfg: dict[str, Any] = {}
+    if cfg_p.exists():
+        try:
+            loaded = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                cfg = loaded
+        except Exception:
+            cfg = {}
+    clean_order: list[str] = []
+    for item in ordered_clips:
+        s = str(item or "").strip().replace("\\", "/").lstrip("/")
+        if s.startswith("02_video_tho/"):
+            s = s[len("02_video_tho/"):]
+        if s and s not in clean_order:
+            clean_order.append(s)
+    cfg["ordered_clips"] = clean_order
+    if sort_mode:
+        cfg["raw_sort_mode"] = str(sort_mode).strip()
+    cfg_p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return clean_order
+
+
 def _sync_longform_ordered_clips_after_rename(proj_root: Path, rename_map: dict[str, str]) -> None:
     if not rename_map:
         return
@@ -5930,6 +5979,11 @@ class ProjectRawBatchPrefixReq(BaseModel):
 
 class ProjectRawDeleteReq(BaseModel):
     rel_path: str
+
+
+class ProjectRawOrderReq(BaseModel):
+    ordered_rel_paths: list[str] = Field(default_factory=list)
+    sort_mode: str = ""
 
 
 @app.post("/api/projects/rename")
@@ -5990,7 +6044,8 @@ def api_project_raw_videos(project_id: str):
     pid = str(project_id or "").strip()
     proj_root = get_project_root(pid)
     raw_dir = proj_root / "02_video_tho"
-    clips = _lf.collect_ordered_raw_clips(raw_dir)
+    saved_order, sort_mode = _load_saved_ordered_clips_meta(proj_root)
+    clips = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=saved_order or None)
     for c in clips:
         rel = str(c.get("rel_path") or "").lstrip("/")
         c["url"] = f"/files/projects/{pid}/02_video_tho/{rel}" if (PROJECT_ROOT / "projects" / pid).exists() else ""
@@ -6002,6 +6057,7 @@ def api_project_raw_videos(project_id: str):
         "project_id": pid,
         "lock": _get_project_lock_info(pid),
         "clips": clips,
+        "sort_mode": sort_mode,
         "count": len(clips),
         "total_duration_sec": total_dur,
         "total_size_mb": total_mb,
@@ -6083,7 +6139,26 @@ def api_project_raw_batch_prefix(project_id: str, req: ProjectRawBatchPrefixReq)
         rename_map[old_rel] = new_rel
 
     _sync_longform_ordered_clips_after_rename(proj_root, rename_map)
-    return {"ok": True, "renamed": len(rename_map), "rename_map": rename_map}
+    new_order = [rename_map[x[1]] for x in resolved_items if x[1] in rename_map]
+    saved_order = _save_ordered_clips(proj_root, new_order, sort_mode="batch_prefix")
+    return {"ok": True, "renamed": len(rename_map), "rename_map": rename_map, "ordered_clips": saved_order}
+
+
+@app.post("/api/projects/{project_id}/raw-videos/order")
+def api_project_raw_save_order(project_id: str, req: ProjectRawOrderReq):
+    pid = str(project_id or "").strip()
+    _assert_project_mutable(pid)
+    proj_root = get_project_root(pid)
+    valid_rels: list[str] = []
+    for rp in req.ordered_rel_paths:
+        try:
+            _, clean_rel = _resolve_project_raw_file(proj_root, rp)
+            if clean_rel not in valid_rels:
+                valid_rels.append(clean_rel)
+        except HTTPException:
+            continue
+    saved_order = _save_ordered_clips(proj_root, valid_rels, sort_mode=req.sort_mode)
+    return {"ok": True, "project_id": pid, "ordered_clips": saved_order, "sort_mode": str(req.sort_mode or "").strip()}
 
 
 @app.post("/api/projects/{project_id}/raw-videos/delete")
@@ -6093,6 +6168,9 @@ def api_project_raw_delete(project_id: str, req: ProjectRawDeleteReq):
     proj_root = get_project_root(pid)
     target, old_rel = _resolve_project_raw_file(proj_root, req.rel_path)
     target.unlink()
+    cur_order = _load_saved_ordered_clips(proj_root)
+    if cur_order and old_rel in cur_order:
+        _save_ordered_clips(proj_root, [x for x in cur_order if x != old_rel])
     return {"ok": True, "deleted": old_rel}
 
 
@@ -6931,7 +7009,8 @@ def _execute_longform_vlog_pipeline(
         log_line=f"[Clip Dài > 90s]{pacing_log} Quét clip 02_video_tho/ & chia nhịp {float(vp_prof.get('shot_sec') or 6.2):.1f}s/cảnh theo thứ tự thời gian...",
     )
     _check_pipeline_cancelled()
-    ordered = _lf.collect_ordered_raw_clips(DIR_VIDEO_THO, ordered_names=req.ordered_clips or None)
+    eff_ordered_names = req.ordered_clips or _load_saved_ordered_clips(DIR_VIDEO_THO.parent) or None
+    ordered = _lf.collect_ordered_raw_clips(DIR_VIDEO_THO, ordered_names=eff_ordered_names)
     if not ordered:
         raise RuntimeError("Chưa có video thô nào trong 02_video_tho/. Vui lòng upload video trước khi tạo Clip Dài.")
 

@@ -6792,6 +6792,9 @@
       arr[idx] = arr[target];
       arr[target] = tmp;
       renderLongformClipList();
+      if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
+      clearTimeout(state._lfOrderSaveTimer);
+      state._lfOrderSaveTimer = setTimeout(() => saveLongformModalClipOrder('custom'), 450);
     }
 
     function buildCurrentAutoPipelinePayload(batchAll = false, projectIds = []) {
@@ -7471,7 +7474,8 @@
       if (btn) btn.textContent = state._lfSortAsc ? '🔤 Tên A→Z' : '🔤 Tên Z→A';
       renderLongformClipList();
       if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
-      toast(`Đã sắp xếp clip theo tên (${asc ? 'A → Z' : 'Z → A'})!`, 'success');
+      saveLongformModalClipOrder('name');
+      toast(`Đã sắp xếp & lưu mặc định theo tên (${asc ? 'A → Z' : 'Z → A'})!`, 'success');
     }
 
     state._lfRecordedAsc = true;
@@ -7489,8 +7493,27 @@
       if (btn) btn.textContent = state._lfRecordedAsc ? '🕒 Ngày quay gốc (Cũ→Mới)' : '🕒 Ngày quay gốc (Mới→Cũ)';
       renderLongformClipList();
       if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
+      saveLongformModalClipOrder('recorded');
       const missingMeta = state.longformClips.filter(c => !c.has_recorded_meta).length;
-      toast(`Đã sắp xếp theo ngày quay gốc (${asc ? 'Cũ → Mới' : 'Mới → Cũ'})${missingMeta ? ` · ${missingMeta} clip dùng ngày file` : ''}!`, 'success');
+      toast(`Đã sắp xếp & lưu mặc định theo ngày quay gốc (${asc ? 'Cũ → Mới' : 'Mới → Cũ'})${missingMeta ? ` · ${missingMeta} clip dùng ngày file` : ''}!`, 'success');
+    }
+
+    async function saveLongformModalClipOrder(sortMode = 'custom') {
+      const pid = state.activeConfigProjId || state.activeProjectId;
+      if (!pid || !Array.isArray(state.longformClips) || !state.longformClips.length) return;
+      try {
+        await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos/order`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ordered_rel_paths: state.longformClips.map(c => c.rel_path),
+            sort_mode: sortMode,
+          }),
+        });
+        if (state.tab8SelectedProjectId === pid && typeof loadTab8RawVideos === 'function') {
+          loadTab8RawVideos(pid, true);
+        }
+      } catch (e) {}
     }
 
     // ==================== TAB 8: QUẢN LÝ PROJECT & VIDEO THÔ ====================
@@ -7761,6 +7784,28 @@
       }
     }
 
+    async function saveTab8RawOrder(sortMode = 'custom', silent = false, msgPrefix = '') {
+      const pid = state.tab8SelectedProjectId;
+      if (!pid || state.tab8RawLock?.locked) return;
+      const ordered = (state.tab8RawClips || []).map(c => c.rel_path);
+      if (!ordered.length) return;
+      try {
+        await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos/order`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ordered_rel_paths: ordered, sort_mode: sortMode }),
+        });
+        if (pid === state.activeProjectId && typeof loadLongformClips === 'function') {
+          loadLongformClips();
+        }
+        if (!silent) {
+          toast(`${msgPrefix || 'Đã lưu thứ tự mặc định'} (tự đồng bộ khi Tạo Video)!`, 'success');
+        }
+      } catch (e) {
+        if (!silent) toast(e.message, 'error');
+      }
+    }
+
     function moveTab8RawVideo(idx, delta) {
       if (state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
       const arr = state.tab8RawClips || [];
@@ -7770,6 +7815,8 @@
       arr[idx] = arr[target];
       arr[target] = tmp;
       renderTab8RawVideos();
+      clearTimeout(state._tab8OrderSaveTimer);
+      state._tab8OrderSaveTimer = setTimeout(() => saveTab8RawOrder('custom', false, 'Đã cập nhật thứ tự'), 450);
     }
 
     function _extractImgNum(name) {
@@ -7778,6 +7825,7 @@
     }
 
     function sortTab8RawVideos(mode) {
+      if (state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
       const clips = state.tab8RawClips || [];
       if (!clips.length) return;
       const asc = state._tab8SortDirs[mode] !== false;
@@ -7804,7 +7852,7 @@
       state._tab8SortDirs[mode] = !asc;
       renderTab8RawVideos();
       const labelMap = { recorded: 'Ngày quay gốc', img_num: 'Số IMG_xxxx', name: 'Tên file', mtime: 'Ngày tải' };
-      toast(`Đã sắp xếp theo ${labelMap[mode] || mode} (${asc ? 'Tăng dần' : 'Giảm dần'}) — bấm "Đánh số 01_, 02_" để lưu vào tên file!`, 'info');
+      saveTab8RawOrder(mode, false, `Đã sắp xếp theo ${labelMap[mode] || mode} (${asc ? 'Tăng dần' : 'Giảm dần'}) & lưu mặc định`);
     }
 
     async function renameTab8RawVideo(relPath, currentName) {
