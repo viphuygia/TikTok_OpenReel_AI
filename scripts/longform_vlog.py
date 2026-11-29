@@ -668,6 +668,13 @@ def build_longform_timeline_plan(
     quality_preset: str = "auto_source",
     shot_jitter_sec: float = 0.0,
     target_shot_sec: float = 6.2,
+    overview_enabled: bool = False,
+    overview_duration_sec: float = 5.0,
+    trailer_enabled: bool = False,
+    trailer_clips: list[dict[str, Any]] | None = None,
+    trailer_duration_sec: float = 6.0,
+    trailer_label: str = "TẬP TIẾP THEO",
+    trailer_title: str = "",
 ) -> dict[str, Any]:
     """Slice raw clips into crisp chronological 4.5-8.5s vlog highlight cuts grouped into chapters."""
     if not ordered_clips:
@@ -821,6 +828,109 @@ def build_longform_timeline_plan(
             }
         )
 
+    main_start = 0.0
+    main_end = actual_total
+    overview_window: list[float] | None = None
+    trailer_window: list[float] | None = None
+
+    if bool(overview_enabled) and segments:
+        ov_target = max(3.0, min(10.0, float(overview_duration_sec or 5.0)))
+        n_ov = min(len(segments), max(3, min(5, int(round(ov_target / 1.15)))))
+        ov_per = round(ov_target / max(1, n_ov), 2)
+        ov_picks: list[dict[str, Any]] = []
+        for oi in range(n_ov):
+            si = min(len(segments) - 1, int(round(oi * (len(segments) - 1) / max(1, n_ov - 1)))) if n_ov > 1 else 0
+            src_s = segments[si]
+            ov_start_in_clip = float(src_s.get("start") or 0.0)
+            ov_dur_s = min(ov_per, max(0.7, float(src_s.get("duration") or ov_per)))
+            ov_picks.append(
+                {
+                    "source": src_s.get("source", ""),
+                    "abs_path": src_s["abs_path"],
+                    "start": round(ov_start_in_clip, 2),
+                    "duration": round(ov_dur_s, 2),
+                    "timeline_start": 0.0,
+                    "timeline_end": 0.0,
+                    "chapter_index": 0,
+                    "is_chapter_start": oi == 0,
+                    "is_overview": True,
+                }
+            )
+        ov_cur = 0.0
+        for s in ov_picks:
+            s["timeline_start"] = round(ov_cur, 2)
+            ov_cur += float(s["duration"])
+            s["timeline_end"] = round(ov_cur, 2)
+        ov_total = round(ov_cur, 2)
+        for s in segments:
+            s["timeline_start"] = round(float(s["timeline_start"]) + ov_total, 2)
+            s["timeline_end"] = round(float(s["timeline_end"]) + ov_total, 2)
+        for ch in chapters:
+            ch["start_sec"] = round(float(ch["start_sec"]) + ov_total, 2)
+            ch["end_sec"] = round(float(ch["end_sec"]) + ov_total, 2)
+        segments = ov_picks + segments
+        overview_window = [0.0, ov_total]
+        main_start = ov_total
+        main_end = round(actual_total + ov_total, 2)
+        actual_total = main_end
+
+    if bool(trailer_enabled):
+        tr_target = max(3.5, min(12.0, float(trailer_duration_sec or 6.0)))
+        tr_src_clips = list(trailer_clips or [])
+        tr_picks: list[dict[str, Any]] = []
+        if tr_src_clips:
+            n_tr = min(4, max(2, len(tr_src_clips)))
+            tr_per = round(tr_target / n_tr, 2)
+            for ti in range(n_tr):
+                ci = min(len(tr_src_clips) - 1, int(round(ti * (len(tr_src_clips) - 1) / max(1, n_tr - 1)))) if n_tr > 1 else 0
+                tc = tr_src_clips[ci]
+                tc_dur = float(tc.get("duration_sec") or 4.0)
+                st_in = round(min(max(0.0, tc_dur * 0.2), max(0.0, tc_dur - tr_per)), 2)
+                dur_t = round(min(tr_per, max(0.8, tc_dur - st_in)), 2)
+                tr_picks.append(
+                    {
+                        "source": str(tc.get("rel_path") or tc.get("name") or ""),
+                        "abs_path": str(tc["abs_path"]),
+                        "start": st_in,
+                        "duration": dur_t,
+                        "timeline_start": 0.0,
+                        "timeline_end": 0.0,
+                        "chapter_index": 999,
+                        "is_chapter_start": ti == 0,
+                        "is_trailer": True,
+                    }
+                )
+        elif segments:
+            main_tail = [s for s in segments if not s.get("is_overview")][-4:]
+            n_tr = min(len(main_tail), 3)
+            tr_per = round(tr_target / max(1, n_tr), 2)
+            for ti, src_s in enumerate(main_tail[:n_tr]):
+                dur_t = round(min(tr_per, max(0.8, float(src_s.get("duration") or tr_per))), 2)
+                tr_picks.append(
+                    {
+                        "source": src_s.get("source", ""),
+                        "abs_path": src_s["abs_path"],
+                        "start": round(float(src_s.get("start") or 0.0), 2),
+                        "duration": dur_t,
+                        "timeline_start": 0.0,
+                        "timeline_end": 0.0,
+                        "chapter_index": 999,
+                        "is_chapter_start": ti == 0,
+                        "is_trailer": True,
+                    }
+                )
+        if tr_picks:
+            tr_start = round(actual_total, 2)
+            tr_cur = tr_start
+            for s in tr_picks:
+                s["timeline_start"] = round(tr_cur, 2)
+                tr_cur += float(s["duration"])
+                s["timeline_end"] = round(tr_cur, 2)
+            tr_end = round(tr_cur, 2)
+            segments.extend(tr_picks)
+            trailer_window = [tr_start, tr_end]
+            actual_total = tr_end
+
     return {
         "mode": "long_vlog",
         "aspect_ratio": aspect_ratio,
@@ -829,6 +939,11 @@ def build_longform_timeline_plan(
         "target_resolution": [target_w, target_h],
         "target_duration_sec": actual_total,
         "raw_total_duration_sec": round(total_raw, 2),
+        "main_window": [round(main_start, 2), round(main_end, 2)],
+        "overview_window": overview_window,
+        "trailer_window": trailer_window,
+        "trailer_label": str(trailer_label or "TẬP TIẾP THEO").strip()[:36],
+        "trailer_title": str(trailer_title or "").strip()[:60],
         "segments": segments,
         "chapters": chapters,
     }
@@ -1181,6 +1296,12 @@ def generate_longform_chapter_script(
     preferred_subtitle_style: str = "",
     preferred_accent_color: str = "",
     pacing_preset: str = "auto",
+    overview_enabled: bool = False,
+    overview_hook_text: str = "",
+    trailer_enabled: bool = False,
+    trailer_hook_text: str = "",
+    next_project_title: str = "",
+    next_project_brief: str = "",
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -1300,6 +1421,19 @@ def generate_longform_chapter_script(
 
     chapter_desc = "\n".join(chap_desc_lines)
 
+    extra_teaser_rules = ""
+    if overview_enabled:
+        extra_teaser_rules += (
+            '- THÊM FIELD "overview_hook": 1 câu mở đầu ngắn gọn (10-16 từ) tóm tắt đúng điểm nhấn nổi bật của video để đọc trong 4-5 giây Overview đầu clip.\n'
+        )
+    if trailer_enabled:
+        next_ctx = ""
+        if next_project_title or next_project_brief:
+            next_ctx = f" (Thông tin Tập tiếp theo: Tiêu đề='{next_project_title}', Brief='{next_project_brief[:220]}')"
+        extra_teaser_rules += (
+            f'- THÊM FIELD "trailer_hook": 1-2 câu gợi tò mò (12-20 từ) giới thiệu phần tiếp theo để đọc ở đoạn Trailer cuối clip{next_ctx}.\n'
+        )
+
     json_prompt = (
         f"Bạn là Đạo diễn Vlog YouTube & TikTok chuyên nghiệp. Hãy viết kịch bản lời bình cho video Vlog dài {total_dur:.0f} giây (~{total_dur/60:.1f} phút) "
         f"chia thành đúng {n_chap} Chương theo đúng trình tự thời gian:\n{chapter_desc}\n\n"
@@ -1308,6 +1442,7 @@ def generate_longform_chapter_script(
         f"Phong cách: {vibe_meta.get('prompt_hint') or vibe_meta.get('label')}\n"
         f"Danh sách clip thô theo thứ tự: {clip_summary}\n\n"
         "YÊU CẦU CỰC KỲ QUAN TRỌNG:\n"
+        f"{extra_teaser_rules}"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
         "- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI: Các `narration_blocks` trong mỗi chương phải đặt `offset_ratio` tăng dần đều từ ~0.06 tới ~0.85; mỗi đoạn CHỈ nói về hình ảnh xuất hiện TẠI hoặc TRƯỚC mốc `offset_ratio` đó, TUYỆT ĐỐI không nói trước cảnh sau khi hình chưa lên.\n"
@@ -1736,6 +1871,16 @@ def generate_longform_chapter_script(
     outro_title = str((parsed_ai or {}).get("outro_title") or "CẢM ƠN BẠN ĐÃ ĐỒNG HÀNH!").strip()[:50]
     outro_cta = str((parsed_ai or {}).get("outro_cta") or vibe_meta.get("cta_default") or "Lưu lại & hẹn gặp ở tập sau nha!").strip()[:70]
 
+    ov_hook = str(overview_hook_text or (parsed_ai or {}).get("overview_hook") or "").strip()
+    if overview_enabled and not ov_hook:
+        ov_hook = f"Cùng nhìn qua những khoảnh khắc đáng nhớ trong {final_title.lower()} hôm nay nhé."
+    tr_hook = str(trailer_hook_text or (parsed_ai or {}).get("trailer_hook") or "").strip()
+    if trailer_enabled and not tr_hook:
+        if next_project_title:
+            tr_hook = f"Đừng bỏ lỡ tập tiếp theo: {next_project_title}, hẹn gặp mọi người ở phần sau nhé!"
+        else:
+            tr_hook = "Đừng bỏ lỡ những diễn biến tiếp theo ở phần sau nhé!"
+
     return {
         "ai_source": ai_source,
         "ai_errors": ai_errors,
@@ -1743,6 +1888,8 @@ def generate_longform_chapter_script(
         "video_subtitle": final_sub,
         "outro_title": outro_title,
         "outro_cta": outro_cta,
+        "overview_hook": ov_hook,
+        "trailer_hook": tr_hook,
         "visual_direction": final_visual_dir,
         "chapters": final_chapters,
     }
@@ -2320,8 +2467,20 @@ def build_longform_voice_and_srt(
     # Pass 1: Synthesize all blocks sentence-by-sentence with 0.85s natural breathing pauses
     edge_consecutive_fails = 0
     edge_circuit_open = False
-    chapters_all = chapter_script.get("chapters") or []
-    total_blocks = sum(len(ch.get("narration_blocks") or []) for ch in chapters_all)
+    chapters_all = list(chapter_script.get("chapters") or [])
+    ov_win = plan.get("overview_window")
+    tr_win = plan.get("trailer_window")
+    extra_teaser_blocks: list[tuple[int, str]] = []
+    if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
+        ov_txt = str(chapter_script.get("overview_hook") or "").strip()
+        if ov_txt:
+            extra_teaser_blocks.append((0, ov_txt))
+    if isinstance(tr_win, (list, tuple)) and len(tr_win) == 2 and float(tr_win[1]) > float(tr_win[0]):
+        tr_txt = str(chapter_script.get("trailer_hook") or "").strip()
+        if tr_txt:
+            extra_teaser_blocks.append((999, tr_txt))
+
+    total_blocks = sum(len(ch.get("narration_blocks") or []) for ch in chapters_all) + len(extra_teaser_blocks)
     done_blocks = 0
     synthesized_blocks: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -2388,6 +2547,36 @@ def build_longform_voice_and_srt(
                     }
                 )
 
+        for t_ch_idx, t_txt in extra_teaser_blocks:
+            done_blocks += 1
+            if callable(progress_cb):
+                try:
+                    lbl = "Overview mở đầu" if t_ch_idx == 0 else "Trailer cuối clip"
+                    progress_cb(done_blocks, max(1, total_blocks), f"{lbl} · {done_blocks}/{max(1, total_blocks)}")
+                except Exception:
+                    pass
+            t_disp, t_tags = _strip_inline_sfx_tags(t_txt)
+            t_speak = _clean_tts_text(_apply_phonetic_overrides(t_disp, phonetic_pairs))
+            if not t_speak:
+                continue
+            t_wav = tmp_p / f"teaser_{t_ch_idx}.wav"
+            if not _synth_one_sentence(t_speak, t_wav):
+                continue
+            pcm, p_sr = sf.read(str(t_wav), dtype="float32")
+            pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
+            if len(pcm_1d) >= 300:
+                tdur = len(pcm_1d) / float(sr)
+                synthesized_blocks.append(
+                    {
+                        "chapter_index": t_ch_idx,
+                        "offset_ratio": 0.05,
+                        "pcm": pcm_1d,
+                        "duration": tdur,
+                        "sent_offsets": [(0.0, tdur, t_disp)],
+                        "sent_sfx": [list(t_tags)],
+                    }
+                )
+
     if f5_model is not None:
         try:
             import torch
@@ -2405,11 +2594,19 @@ def build_longform_voice_and_srt(
     # Pass 2: Chapter-Locked Placement — keep each chapter's narration inside [start_sec .. end_sec]
     vp_prof = get_vibe_editing_profile(content_vibe, pacing_preset=pacing_preset)
     tight_mode = bool(vp_prof.get("tight_pacing"))
-    safe_start = (4.4 if tight_mode else 4.8) if total_dur >= 20.0 else 0.3
-    safe_end = max(safe_start + 3.0, total_dur - ((5.2 if tight_mode else 6.5) if total_dur >= 20.0 else 0.4))
+    main_win = plan.get("main_window") or [0.0, total_dur]
+    main_st = float(main_win[0])
+    main_en = float(main_win[1])
+    main_dur = max(1.0, main_en - main_st)
+    safe_start = main_st + ((4.4 if tight_mode else 4.8) if main_dur >= 20.0 else 0.3)
+    safe_end = max(safe_start + 3.0, main_en - ((5.2 if tight_mode else 6.5) if main_dur >= 20.0 else 0.4))
 
     chapters_plan = plan.get("chapters") or []
     chap_windows: dict[int, tuple[float, float]] = {}
+    if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
+        chap_windows[0] = (float(ov_win[0]) + 0.18, max(float(ov_win[0]) + 0.8, float(ov_win[1]) - 0.15))
+    if isinstance(tr_win, (list, tuple)) and len(tr_win) == 2 and float(tr_win[1]) > float(tr_win[0]):
+        chap_windows[999] = (float(tr_win[0]) + 0.25, max(float(tr_win[0]) + 0.9, float(tr_win[1]) - 0.15))
     for ci, ch in enumerate(chapters_plan):
         ch_idx = int(ch.get("index") or (ci + 1))
         raw_st = float(ch.get("start_sec") or 0.0)
@@ -2772,7 +2969,10 @@ def render_vlog_remotion_overlays(
         except Exception as exc:
             print(f"[LongForm Remotion] Skip {comp_id} ({exc})")
 
-    # 1. Intro Card (4.5s at 0.2s)
+    # 1. Intro Card (4.5s at main start, right after Overview montage if enabled)
+    main_win = plan.get("main_window") or [0.0, total_dur]
+    main_st = float(main_win[0])
+    main_en = float(main_win[1])
     _render_one(
         "VlogIntro",
         {
@@ -2788,7 +2988,7 @@ def render_vlog_remotion_overlays(
             "aspectRatio": aspect_ratio,
         },
         "intro_overlay.webm",
-        0.2,
+        round(main_st + 0.2, 2),
         4.5,
     )
 
@@ -2993,8 +3193,9 @@ def render_vlog_remotion_overlays(
                             cue_dur,
                         )
 
-    # 3. Outro Card (6.0s at end of video)
-    outro_dur = min(6.0, max(3.5, total_dur * 0.1))
+    # 3. Outro Card (6.0s at end of main body, before Trailer if enabled)
+    main_dur = max(10.0, main_en - main_st)
+    outro_dur = min(6.0, max(3.5, main_dur * 0.1))
     _render_one(
         "VlogOutro",
         {
@@ -3010,7 +3211,7 @@ def render_vlog_remotion_overlays(
             "aspectRatio": aspect_ratio,
         },
         "outro_overlay.webm",
-        max(0.0, total_dur - outro_dur),
+        max(main_st, round(main_en - outro_dur, 2)),
         outro_dur,
     )
     return overlays
@@ -3472,6 +3673,56 @@ def render_longform_ffmpeg_vlog(
                         f"drawtext=fontfile='{font_esc}':text='{hud_lbl}':fontcolor=white@0.95:fontsize={fs_hud}:x={hx + int(round(32 * sc))}:y={hy + (hh - fs_hud) // 2}[vhud]"
                     )
                     cur_v = "vhud"
+
+            ov_win = plan.get("overview_window")
+            tr_win = plan.get("trailer_window")
+            if is_last_pass and (ov_win or tr_win):
+                badge_font = next(
+                    (
+                        fp
+                        for fp in (
+                            PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Bold.ttf",
+                            PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Black.ttf",
+                            PROJECT_ROOT / "assets" / "fonts" / "Oswald-Bold.ttf",
+                        )
+                        if fp.exists()
+                    ),
+                    None,
+                )
+                if badge_font is not None:
+                    sc_b = max(0.45, min(2.2, float(max(target_w, target_h)) / 1920.0))
+                    font_b_esc = badge_font.resolve().as_posix().replace(":", "\\:")
+                    if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
+                        ov_st, ov_en = float(ov_win[0]), float(ov_win[1])
+                        bx = int(round(32 * sc_b))
+                        by = int(round((130 if target_h > target_w else 32) * sc_b))
+                        bfs = max(14, int(round(24 * sc_b)))
+                        bw = int(round(230 * sc_b))
+                        bh = int(round(44 * sc_b))
+                        filter_parts.append(
+                            f"[{cur_v}]drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=black@0.58:t=fill:enable='between(t,{ov_st:.2f},{ov_en:.2f})',"
+                            f"drawtext=fontfile='{font_b_esc}':text='TOM TAT NOI DUNG':fontcolor=#FBBF24@0.98:fontsize={bfs}:x={bx + int(round(14 * sc_b))}:y={by + (bh - bfs) // 2}:enable='between(t,{ov_st:.2f},{ov_en:.2f})'[vovbadge]"
+                        )
+                        cur_v = "vovbadge"
+                    if isinstance(tr_win, (list, tuple)) and len(tr_win) == 2 and float(tr_win[1]) > float(tr_win[0]):
+                        tr_st, tr_en = float(tr_win[0]), float(tr_win[1])
+                        tr_lbl = _ffmpeg_drawtext_escape(str(plan.get("trailer_label") or "TAP TIEP THEO").upper())
+                        tr_tit = _ffmpeg_drawtext_escape(str(plan.get("trailer_title") or "").strip())
+                        bx = int(round(32 * sc_b))
+                        by = int(round((130 if target_h > target_w else 36) * sc_b))
+                        bfs = max(14, int(round(26 * sc_b)))
+                        sfs = max(12, int(round(22 * sc_b)))
+                        bh = int(round((84 if tr_tit else 48) * sc_b))
+                        bw = max(int(round(300 * sc_b)), min(target_w - bx * 2, int(round(max(len(tr_lbl), len(tr_tit)) * sfs * 0.65 + 44 * sc_b))))
+                        tr_expr = (
+                            f"[{cur_v}]drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=black@0.68:t=fill:enable='between(t,{tr_st:.2f},{tr_en:.2f})',"
+                            f"drawtext=fontfile='{font_b_esc}':text='{tr_lbl}':fontcolor=#34D399@0.98:fontsize={bfs}:x={bx + int(round(16 * sc_b))}:y={by + int(round(10 * sc_b))}:enable='between(t,{tr_st:.2f},{tr_en:.2f})'"
+                        )
+                        if tr_tit:
+                            tr_expr += f",drawtext=fontfile='{font_b_esc}':text='{tr_tit}':fontcolor=white@0.98:fontsize={sfs}:x={bx + int(round(16 * sc_b))}:y={by + int(round(44 * sc_b))}:enable='between(t,{tr_st:.2f},{tr_en:.2f})'"
+                        tr_expr += "[vtrbadge]"
+                        filter_parts.append(tr_expr)
+                        cur_v = "vtrbadge"
 
             for oi, (in_idx, st_sec, dur_ov) in enumerate(ov_inputs):
                 ov_lbl = f"ov{oi}"

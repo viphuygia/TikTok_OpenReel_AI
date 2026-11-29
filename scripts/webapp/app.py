@@ -1234,6 +1234,13 @@ class OneClickPipelineReq(BaseModel):
     auto_render_360p: bool = False
     preserve_longform_script: bool = False
     rerender_snapshot_name: str = ""
+    overview_enabled: bool = False
+    overview_duration_sec: float = 5.0
+    overview_hook_text: str = ""
+    trailer_enabled: bool = False
+    trailer_next_project_id: str = ""
+    trailer_label: str = "TẬP TIẾP THEO"
+    trailer_hook_text: str = ""
     longform_random_mode: bool = False
     longform_random_count: int = 1
     mute_voice: bool = False
@@ -7292,6 +7299,44 @@ def _execute_longform_vlog_pipeline(
         if not ordered:
             raise RuntimeError("Chưa có video thô nào trong 02_video_tho/. Vui lòng upload video trước khi tạo Clip Dài.")
 
+        ov_enabled = bool(getattr(req, "overview_enabled", False))
+        ov_dur_sec = float(getattr(req, "overview_duration_sec", 5.0) or 5.0)
+        ov_hook_in = str(getattr(req, "overview_hook_text", "") or "").strip()
+        tr_enabled = bool(getattr(req, "trailer_enabled", False))
+        tr_next_pid = str(getattr(req, "trailer_next_project_id", "") or "").strip()
+        tr_label_in = str(getattr(req, "trailer_label", "TẬP TIẾP THEO") or "TẬP TIẾP THEO").strip()
+        tr_hook_in = str(getattr(req, "trailer_hook_text", "") or "").strip()
+
+        tr_clips: list[dict[str, Any]] = []
+        next_proj_title = ""
+        next_proj_brief = ""
+        if tr_enabled and tr_next_pid and tr_next_pid != ACTIVE_PROJECT_ID:
+            next_root = get_project_root(tr_next_pid)
+            if next_root.exists():
+                next_raw = next_root / "02_video_tho"
+                next_ord = _load_saved_ordered_clips(next_root)
+                tr_clips = _lf.collect_ordered_raw_clips(next_raw, ordered_names=next_ord or None)
+                next_lf_p = next_root / "04_workspace" / "longform_config.json"
+                if next_lf_p.exists():
+                    try:
+                        nlf = json.loads(next_lf_p.read_text(encoding="utf-8-sig"))
+                        if isinstance(nlf, dict):
+                            next_proj_title = str(nlf.get("vlog_title") or "").strip()
+                            next_proj_brief = str(nlf.get("product_note") or "").strip()
+                    except Exception:
+                        pass
+                if not next_proj_title:
+                    next_meta_p = next_root / "project.json"
+                    if next_meta_p.exists():
+                        try:
+                            nm = json.loads(next_meta_p.read_text(encoding="utf-8-sig"))
+                            if isinstance(nm, dict):
+                                next_proj_title = str(nm.get("name") or "").strip()
+                        except Exception:
+                            pass
+                if not next_proj_title:
+                    next_proj_title = tr_next_pid
+
         plan = _lf.build_longform_timeline_plan(
             ordered,
             target_duration_sec=float(req.target_duration_sec or 300.0),
@@ -7300,6 +7345,13 @@ def _execute_longform_vlog_pipeline(
             quality_preset=req_quality,
             shot_jitter_sec=shot_jitter_sec,
             target_shot_sec=float(vp_prof.get("shot_sec") or 6.2),
+            overview_enabled=ov_enabled,
+            overview_duration_sec=ov_dur_sec,
+            trailer_enabled=tr_enabled,
+            trailer_clips=tr_clips or None,
+            trailer_duration_sec=6.0,
+            trailer_label=tr_label_in,
+            trailer_title=next_proj_title,
         )
         actual_target = float(plan["target_duration_sec"])
         n_shots = len(plan.get("segments") or [])
@@ -7391,6 +7443,12 @@ def _execute_longform_vlog_pipeline(
                 preferred_subtitle_style=pref_ss,
                 preferred_accent_color=pref_ac,
                 pacing_preset=req_pacing,
+                overview_enabled=ov_enabled,
+                overview_hook_text=ov_hook_in,
+                trailer_enabled=tr_enabled,
+                trailer_hook_text=tr_hook_in,
+                next_project_title=next_proj_title,
+                next_project_brief=next_proj_brief,
             )
         ch_json_path.write_text(
             json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -7410,6 +7468,13 @@ def _execute_longform_vlog_pipeline(
             "pacing_preset": req_pacing,
             "last_title_style": str(vd_saved.get("title_style") or ""),
             "last_subtitle_style": str(vd_saved.get("subtitle_style") or ""),
+            "overview_enabled": ov_enabled,
+            "overview_duration_sec": ov_dur_sec,
+            "overview_hook_text": ov_hook_in,
+            "trailer_enabled": tr_enabled,
+            "trailer_next_project_id": tr_next_pid,
+            "trailer_label": tr_label_in,
+            "trailer_hook_text": tr_hook_in,
         }
         lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         disp_txt = " ".join(
@@ -8621,12 +8686,14 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
+            "overview_hook_text", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
         )
         for sf_k in str_fields:
             if sf_k in pc and pc[sf_k] is not None:
                 upd[sf_k] = str(pc[sf_k]).strip()
         bool_fields = (
             "auto_fit_duration", "keep_clip_audio", "auto_render_360p", "preserve_longform_script",
+            "overview_enabled", "trailer_enabled",
             "longform_random_mode", "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
             "disclaimer_enabled",
             "batch_all_scripts", "mix_variants", "mix_engines",
@@ -8646,6 +8713,8 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["plate_blur_ids"] = [str(x) for x in pc["plate_blur_ids"] if str(x).strip()]
         if "target_duration_sec" in pc and pc["target_duration_sec"]:
             upd["target_duration_sec"] = float(pc["target_duration_sec"])
+        if "overview_duration_sec" in pc and pc["overview_duration_sec"]:
+            upd["overview_duration_sec"] = float(pc["overview_duration_sec"])
         if "longform_random_count" in pc and pc["longform_random_count"]:
             upd["longform_random_count"] = max(1, min(5, int(pc["longform_random_count"])))
         if upd:
@@ -9051,6 +9120,7 @@ PIPELINE_DEFAULT_KEYS = (
     "sfx_level", "transition_level", "icon_density", "visual_theme",
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
     "disable_flash_shake", "disclaimer_enabled", "disclaimer_text",
+    "overview_enabled", "overview_duration_sec", "trailer_enabled", "trailer_label",
     "face_blur_enabled", "face_blur_mode", "face_blur_style", "face_blur_icon",
     "face_blur_padding", "face_blur_hold_sec",
     "plate_blur_enabled", "plate_blur_mode", "plate_blur_style",
