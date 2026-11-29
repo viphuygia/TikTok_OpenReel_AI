@@ -241,6 +241,7 @@ def collect_ordered_raw_clips(
                 "is_4k": max(w, h) >= 3000,
                 "codec": str(info.get("codec") or ""),
                 "fps": float(info.get("fps") or 0.0),
+                "size_bytes": int(st.st_size),
                 "size_mb": float(info.get("size_mb") or round(st.st_size / (1024 * 1024), 2)),
                 "recorded_ts": float(info.get("recorded_ts") or 0.0),
                 "recorded_display": str(info.get("recorded_display") or ""),
@@ -256,6 +257,141 @@ def collect_ordered_raw_clips(
         except Exception:
             pass
     return out
+
+
+def _fast_file_signature(path: Path, chunk_size: int = 65536) -> str:
+    """Compute a fast content signature (size + SHA1 of head/mid/tail chunks) for exact duplicate checks."""
+    import hashlib
+
+    st = path.stat()
+    size = int(st.st_size)
+    h = hashlib.sha1()
+    h.update(f"{size}:".encode("ascii"))
+    with path.open("rb") as fh:
+        if size <= chunk_size * 3:
+            h.update(fh.read())
+        else:
+            h.update(fh.read(chunk_size))
+            fh.seek(max(0, (size // 2) - (chunk_size // 2)))
+            h.update(fh.read(chunk_size))
+            fh.seek(max(0, size - chunk_size))
+            h.update(fh.read(chunk_size))
+    return f"{size}:{h.hexdigest()[:20]}"
+
+
+def find_duplicate_raw_clips(clips: list[dict[str, Any]]) -> dict[str, Any]:
+    """Detect exact byte duplicates and near-duplicates (same original recording timestamp + duration)."""
+    if not clips:
+        return {"groups": [], "by_rel": {}, "duplicate_count": 0}
+
+    def _keep_rank(c: dict[str, Any]) -> tuple[int, int, int, int]:
+        area = int(c.get("width") or 0) * int(c.get("height") or 0)
+        sz = int(c.get("size_bytes") or 0)
+        has_rec = 1 if float(c.get("recorded_ts") or 0.0) > 0 else 0
+        order_neg = -int(c.get("order") or 999999)
+        return (area, sz, has_rec, order_neg)
+
+    groups: list[dict[str, Any]] = []
+    assigned_rels: set[str] = set()
+
+    # Pass 1: Exact duplicates (same size_bytes + fast head/mid/tail SHA1)
+    by_size: dict[int, list[dict[str, Any]]] = {}
+    for c in clips:
+        sb = int(c.get("size_bytes") or 0)
+        if sb <= 0:
+            p_str = str(c.get("abs_path") or "")
+            if p_str and Path(p_str).is_file():
+                sb = int(Path(p_str).stat().st_size)
+                c["size_bytes"] = sb
+        if sb > 0:
+            by_size.setdefault(sb, []).append(c)
+
+    for sb, candidates in by_size.items():
+        if len(candidates) < 2:
+            continue
+        by_sig: dict[str, list[dict[str, Any]]] = {}
+        for c in candidates:
+            p = Path(str(c.get("abs_path") or ""))
+            if not p.is_file():
+                continue
+            try:
+                sig = _fast_file_signature(p)
+            except Exception:
+                continue
+            by_sig.setdefault(sig, []).append(c)
+        for sig, items in by_sig.items():
+            if len(items) < 2:
+                continue
+            keep = max(items, key=_keep_rank)
+            gid = f"dup_{len(groups) + 1}"
+            groups.append(
+                {
+                    "group_id": gid,
+                    "kind": "exact",
+                    "label": "Trùng 100% file (giống từng byte)",
+                    "keep_rel": str(keep.get("rel_path") or ""),
+                    "items": [str(x.get("rel_path") or "") for x in items],
+                }
+            )
+            for x in items:
+                assigned_rels.add(str(x.get("rel_path") or ""))
+
+    # Pass 2: Near-duplicates via embedded recording timestamp + duration
+    rec_buckets: dict[int, list[dict[str, Any]]] = {}
+    for c in clips:
+        rel = str(c.get("rel_path") or "")
+        if rel in assigned_rels:
+            continue
+        rts = float(c.get("recorded_ts") or 0.0)
+        if rts > 0:
+            rec_buckets.setdefault(int(round(rts)), []).append(c)
+
+    for _, items in rec_buckets.items():
+        if len(items) < 2:
+            continue
+        used = [False] * len(items)
+        for i in range(len(items)):
+            if used[i]:
+                continue
+            cluster = [items[i]]
+            used[i] = True
+            d_i = float(items[i].get("duration_sec") or 0.0)
+            for j in range(i + 1, len(items)):
+                if used[j]:
+                    continue
+                d_j = float(items[j].get("duration_sec") or 0.0)
+                if abs(d_i - d_j) <= 0.35:
+                    cluster.append(items[j])
+                    used[j] = True
+            if len(cluster) >= 2:
+                keep = max(cluster, key=_keep_rank)
+                gid = f"dup_{len(groups) + 1}"
+                groups.append(
+                    {
+                        "group_id": gid,
+                        "kind": "recorded_meta",
+                        "label": f"Trùng cảnh quay gốc ({keep.get('recorded_display') or 'cùng giờ quay'})",
+                        "keep_rel": str(keep.get("rel_path") or ""),
+                        "items": [str(x.get("rel_path") or "") for x in cluster],
+                    }
+                )
+
+    by_rel: dict[str, dict[str, Any]] = {}
+    dup_count = 0
+    for g in groups:
+        keep_rel = g["keep_rel"]
+        for rel in g["items"]:
+            is_del = rel != keep_rel
+            if is_del:
+                dup_count += 1
+            by_rel[rel] = {
+                "group_id": g["group_id"],
+                "kind": g["kind"],
+                "label": g["label"],
+                "keep_rel": keep_rel,
+                "is_recommended_delete": is_del,
+            }
+    return {"groups": groups, "by_rel": by_rel, "duplicate_count": dup_count}
 
 
 def resolve_target_resolution(

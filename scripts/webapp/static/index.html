@@ -2665,12 +2665,14 @@
               </div>
               <div id="tab8-raw-subtitle" class="text-[11px] text-zinc-400 mt-0.5">Xem danh sách video thô trong 02_video_tho/, metadata ngày quay gốc và đổi tên sắp xếp thứ tự.</div>
             </div>
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex items-center gap-2 shrink-0 flex-wrap">
+              <button type="button" id="tab8-btn-find-dup" onclick="findTab8Duplicates()" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-[11px] text-rose-200 font-semibold">🔍 Tìm video trùng</button>
               <button type="button" id="tab8-btn-refresh-raw" onclick="loadTab8RawVideos(state.tab8SelectedProjectId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200">↻ Quét lại</button>
             </div>
           </div>
 
           <div id="tab8-lock-banner" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"></div>
+          <div id="tab8-dup-banner" class="hidden rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"></div>
 
           <div class="flex flex-wrap items-center justify-between gap-2 bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-3 py-2">
             <div class="flex flex-wrap items-center gap-1.5">
@@ -2685,12 +2687,58 @@
             </button>
           </div>
 
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-zinc-950/50 border border-zinc-800/70 rounded-xl px-3 py-1.5 text-[11px]">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-zinc-400">Chọn:</span>
+              <button type="button" onclick="selectTab8RawMode('all')" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200">☑️ Tất cả</button>
+              <button type="button" onclick="selectTab8RawMode('second_half')" title="Chọn nửa sau danh sách để tách nhanh Part 2" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-amber-200">✂️ Nửa sau</button>
+              <button type="button" onclick="selectTab8RawMode('none')" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400">🧹 Bỏ chọn</button>
+              <span id="tab8-sel-count" class="text-cyan-300 font-semibold ml-1">0 đã chọn</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" id="tab8-btn-move-sel" onclick="openTab8MoveModal()" disabled class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-500/40 text-indigo-200 font-semibold disabled:opacity-35 disabled:cursor-not-allowed">
+                📦 Chuyển sang Project khác
+              </button>
+              <button type="button" id="tab8-btn-del-sel" onclick="deleteSelectedTab8RawVideos()" disabled class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-rose-200 font-semibold disabled:opacity-35 disabled:cursor-not-allowed">
+                🗑️ Xóa đã chọn
+              </button>
+            </div>
+          </div>
+
           <div id="tab8-raw-list" class="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
             <div class="text-xs text-zinc-500 py-10 text-center">Hãy chọn một project bên trái để xem video thô và metadata.</div>
           </div>
         </div>
       </div>
     </section>
+
+    <!-- TAB 8 MOVE VIDEOS MODAL -->
+    <div id="tab8-move-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeTab8MoveModal()">
+      <div class="w-full max-w-md glass rounded-2xl border border-zinc-700 p-5 space-y-4" onclick="event.stopPropagation()">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-white">📦 Chuyển video sang Project khác</h3>
+          <button type="button" onclick="closeTab8MoveModal()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Đóng</button>
+        </div>
+        <p id="tab8-move-summary" class="text-xs text-zinc-300"></p>
+        <div class="space-y-3 text-xs">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="radio" name="tab8-move-mode" value="existing" checked onchange="toggleTab8MoveMode()" class="accent-indigo-500">
+            <span class="text-zinc-200 font-medium">Chuyển vào Project có sẵn</span>
+          </label>
+          <select id="tab8-move-target-select" class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-100 text-xs"></select>
+
+          <label class="flex items-center gap-2 cursor-pointer pt-1">
+            <input type="radio" name="tab8-move-mode" value="new" onchange="toggleTab8MoveMode()" class="accent-emerald-500">
+            <span class="text-emerald-300 font-medium">Tạo nhanh Project mới (tách Part 2 / Part 3)</span>
+          </label>
+          <input id="tab8-move-new-name" type="text" disabled placeholder="VD: Ten_project_part2" class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-100 text-xs disabled:opacity-45">
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-zinc-800">
+          <button type="button" onclick="closeTab8MoveModal()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Hủy</button>
+          <button type="button" id="tab8-move-submit-btn" onclick="submitTab8MoveVideos()" class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs text-white font-semibold">📦 Chuyển ngay</button>
+        </div>
+      </div>
+    </div>
 
   </main>
 
@@ -7521,6 +7569,8 @@
     state.tab8SelectedProjectId = '';
     state.tab8RawClips = [];
     state.tab8RawLock = { locked: false, reason: '', detail: '' };
+    state.tab8SelectedRels = [];
+    state.tab8Duplicates = null;
     state._tab8SortDirs = { recorded: true, img_num: true, name: true, mtime: true };
 
     async function loadTab8Projects(silent = false) {
@@ -7693,6 +7743,11 @@
         const data = await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos`);
         state.tab8RawClips = data.clips || [];
         state.tab8RawLock = data.lock || { locked: false, reason: '', detail: '' };
+        const validSet = new Set(state.tab8RawClips.map(c => c.rel_path));
+        state.tab8SelectedRels = (state.tab8SelectedRels || []).filter(r => validSet.has(r));
+        if (state.tab8Duplicates && state.tab8Duplicates.project_id !== pid) {
+          state.tab8Duplicates = null;
+        }
         const proj = (state.tab8Projects || []).find(p => p.id === pid);
         const titleEl = document.getElementById('tab8-raw-title');
         const subEl = document.getElementById('tab8-raw-subtitle');
@@ -7732,6 +7787,8 @@
         }
       }
       if (batchBtn) batchBtn.disabled = locked || !(state.tab8RawClips || []).length;
+      updateTab8SelectionUi();
+      renderTab8DupBanner();
 
       const clips = state.tab8RawClips || [];
       if (!clips.length) {
@@ -7739,8 +7796,17 @@
         return;
       }
 
+      const selSet = new Set(state.tab8SelectedRels || []);
+      const dupByRel = (state.tab8Duplicates && state.tab8Duplicates.by_rel) || {};
       const disAttr = locked ? 'disabled title="Project đang chạy hoặc chờ hàng đợi — chỉ xem"' : '';
       listEl.innerHTML = clips.map((c, idx) => {
+        const isChecked = selSet.has(c.rel_path);
+        const dup = dupByRel[c.rel_path];
+        const dupBadge = dup
+          ? (dup.is_recommended_delete
+              ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/40 font-semibold" title="${escapeHtml(dup.label)} · Giữ lại: ${escapeHtml(dup.keep_rel)}">⚠️ Trùng (${escapeHtml(dup.group_id)}) · Nên xóa</span>`
+              : `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/40 font-semibold" title="${escapeHtml(dup.label)}">✅ Bản gốc giữ lại (${escapeHtml(dup.group_id)})</span>`)
+          : '';
         const recBadge = c.has_recorded_meta && c.recorded_display
           ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">📅 Quay: ${escapeHtml(c.recorded_display)}</span>`
           : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700" title="File không nhúng ngày quay gốc, fallback về ngày file">🕒 File: ${escapeHtml(c.recorded_display || 'N/A')}</span>`;
@@ -7751,9 +7817,10 @@
         const techBadge = `<span class="px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 mono">🎞️ ${escapeHtml(resLabel)} · ${c.fps || 0}fps · ${escapeHtml(c.codec || '?')} · ${Number(c.duration_sec || 0).toFixed(1)}s · ${Number(c.size_mb || 0).toFixed(1)} MB</span>`;
         const encBadge = c.encoder ? `<span class="px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800">${escapeHtml(c.encoder)}</span>` : '';
         return `
-          <div class="rounded-xl border border-zinc-800 bg-zinc-950/75 p-3 space-y-2 ${locked ? 'opacity-75' : ''}">
+          <div class="rounded-xl border ${dup?.is_recommended_delete ? 'border-rose-500/50 bg-rose-950/15' : (isChecked ? 'border-indigo-500/60 bg-indigo-950/20' : 'border-zinc-800 bg-zinc-950/75')} p-3 space-y-2 ${locked ? 'opacity-75' : ''}">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0 flex items-center gap-2">
+                <input type="checkbox" ${isChecked ? 'checked' : ''} ${disAttr} onchange="toggleTab8RawSelect('${escapeHtml(c.rel_path)}', this.checked)" class="w-4 h-4 rounded accent-indigo-500 shrink-0 cursor-pointer disabled:cursor-not-allowed">
                 <span class="shrink-0 w-6 h-6 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center justify-center">${idx + 1}</span>
                 <span class="text-xs sm:text-sm font-semibold text-white truncate" title="${escapeHtml(c.rel_path)}">${escapeHtml(c.name || c.rel_path)}</span>
               </div>
@@ -7766,6 +7833,7 @@
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+              ${dupBadge}
               ${recBadge}
               ${devBadge}
               ${techBadge}
@@ -7925,6 +7993,210 @@
       } catch (e) {
         toast(e.message, 'error');
         await loadTab8RawVideos(pid, true);
+      }
+    }
+
+    function updateTab8SelectionUi() {
+      const n = (state.tab8SelectedRels || []).length;
+      const locked = !!state.tab8RawLock?.locked;
+      const cntEl = document.getElementById('tab8-sel-count');
+      const mvBtn = document.getElementById('tab8-btn-move-sel');
+      const dlBtn = document.getElementById('tab8-btn-del-sel');
+      if (cntEl) cntEl.textContent = `${n} đã chọn`;
+      if (mvBtn) {
+        mvBtn.disabled = locked || n === 0;
+        mvBtn.textContent = n > 0 ? `📦 Chuyển sang Project khác (${n})` : '📦 Chuyển sang Project khác';
+      }
+      if (dlBtn) {
+        dlBtn.disabled = locked || n === 0;
+        dlBtn.textContent = n > 0 ? `🗑️ Xóa đã chọn (${n})` : '🗑️ Xóa đã chọn';
+      }
+    }
+
+    function toggleTab8RawSelect(relPath, checked) {
+      const set = new Set(state.tab8SelectedRels || []);
+      if (checked) set.add(relPath);
+      else set.delete(relPath);
+      state.tab8SelectedRels = Array.from(set);
+      renderTab8RawVideos();
+    }
+
+    function selectTab8RawMode(mode) {
+      if (state.tab8RawLock?.locked) return;
+      const clips = state.tab8RawClips || [];
+      if (mode === 'all') {
+        state.tab8SelectedRels = clips.map(c => c.rel_path);
+      } else if (mode === 'second_half') {
+        const half = Math.floor(clips.length / 2);
+        state.tab8SelectedRels = clips.slice(half).map(c => c.rel_path);
+      } else if (mode === 'dup_delete') {
+        const byRel = (state.tab8Duplicates && state.tab8Duplicates.by_rel) || {};
+        state.tab8SelectedRels = clips.filter(c => byRel[c.rel_path]?.is_recommended_delete).map(c => c.rel_path);
+      } else {
+        state.tab8SelectedRels = [];
+      }
+      renderTab8RawVideos();
+    }
+
+    function renderTab8DupBanner() {
+      const el = document.getElementById('tab8-dup-banner');
+      if (!el) return;
+      const dup = state.tab8Duplicates;
+      if (!dup || dup.project_id !== state.tab8SelectedProjectId) {
+        el.classList.add('hidden');
+        el.innerHTML = '';
+        return;
+      }
+      el.classList.remove('hidden');
+      const gCount = (dup.groups || []).length;
+      const dCount = Number(dup.duplicate_count || 0);
+      if (!gCount) {
+        el.className = 'rounded-xl border border-emerald-500/40 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200 flex items-center justify-between gap-2';
+        el.innerHTML = `<span>✅ Không phát hiện video trùng (đã kiểm tra hash file &amp; metadata ngày quay).</span><button type="button" onclick="state.tab8Duplicates=null;renderTab8RawVideos()" class="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[11px]">Ẩn</button>`;
+        return;
+      }
+      el.className = 'rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2';
+      el.innerHTML = `
+        <span>⚠️ Phát hiện <b>${gCount} nhóm trùng</b> (${dCount} bản dư thừa khuyến nghị xóa — giữ lại bản 4K/chất lượng cao hơn).</span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="selectTab8RawMode('dup_delete')" class="px-2.5 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-500/50 text-[11px] font-semibold">☑️ Chọn ${dCount} bản trùng</button>
+          <button type="button" onclick="state.tab8Duplicates=null;renderTab8RawVideos()" class="px-2 py-1 rounded-lg bg-zinc-800 text-zinc-300 text-[11px]">Ẩn</button>
+        </div>`;
+    }
+
+    async function findTab8Duplicates() {
+      const pid = state.tab8SelectedProjectId;
+      if (!pid) return;
+      const btn = document.getElementById('tab8-btn-find-dup');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang quét...'; }
+      try {
+        const res = await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos/duplicates`);
+        state.tab8Duplicates = res;
+        renderTab8RawVideos();
+        if (res.duplicate_count > 0) {
+          toast(`Phát hiện ${(res.groups || []).length} nhóm trùng (${res.duplicate_count} bản dư)!`, 'warn');
+        } else {
+          toast('Không có video nào bị trùng trong project này!', 'success');
+        }
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔍 Tìm video trùng'; }
+      }
+    }
+
+    async function deleteSelectedTab8RawVideos() {
+      const pid = state.tab8SelectedProjectId;
+      const rels = state.tab8SelectedRels || [];
+      if (!pid || !rels.length) return;
+      if (state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
+      if (!confirm(`Xóa vĩnh viễn ${rels.length} video đã chọn khỏi project?`)) return;
+      let deleted = 0;
+      for (const rp of rels) {
+        try {
+          await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos/delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rel_path: rp }),
+          });
+          deleted++;
+        } catch (e) {
+          toast(`Lỗi xóa ${rp}: ${e.message}`, 'error');
+          break;
+        }
+      }
+      state.tab8SelectedRels = [];
+      state.tab8Duplicates = null;
+      await loadTab8Projects(true);
+      if (pid === state.activeProjectId && typeof loadLongformClips === 'function') loadLongformClips();
+      toast(`Đã xóa ${deleted} video!`, 'success');
+    }
+
+    function openTab8MoveModal() {
+      const pid = state.tab8SelectedProjectId;
+      const rels = state.tab8SelectedRels || [];
+      if (!pid || !rels.length) return;
+      if (state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
+      const curProj = (state.tab8Projects || []).find(p => p.id === pid);
+      const sumEl = document.getElementById('tab8-move-summary');
+      if (sumEl) sumEl.innerHTML = `Đang chọn <b>${rels.length} video</b> từ <b>${escapeHtml(curProj?.name || pid)}</b> (giữ nguyên thứ tự hiện tại khi chuyển).`;
+
+      const selEl = document.getElementById('tab8-move-target-select');
+      const others = (state.tab8Projects || []).filter(p => p.id !== pid);
+      if (selEl) {
+        if (!others.length) {
+          selEl.innerHTML = '<option value="">(Chưa có project khác — hãy chọn Tạo mới)</option>';
+        } else {
+          selEl.innerHTML = others.map(p => {
+            const lk = p.lock?.locked ? ` [🔒 ${p.lock.reason === 'running' ? 'Đang render' : 'Hàng đợi'}]` : '';
+            return `<option value="${escapeHtml(p.id)}" ${p.lock?.locked ? 'disabled' : ''}>${escapeHtml(p.name)}${escapeHtml(lk)}</option>`;
+          }).join('');
+        }
+      }
+      const newInp = document.getElementById('tab8-move-new-name');
+      if (newInp) newInp.value = `${(curProj?.name || pid)}_part2`;
+      const existingRadio = document.querySelector('input[name="tab8-move-mode"][value="existing"]');
+      const newRadio = document.querySelector('input[name="tab8-move-mode"][value="new"]');
+      const hasUnlockedTarget = others.some(p => !p.lock?.locked);
+      if (existingRadio && newRadio) {
+        existingRadio.checked = hasUnlockedTarget;
+        newRadio.checked = !hasUnlockedTarget;
+      }
+      toggleTab8MoveMode();
+      const modal = document.getElementById('tab8-move-modal');
+      if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
+    }
+
+    function closeTab8MoveModal() {
+      const modal = document.getElementById('tab8-move-modal');
+      if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+    }
+
+    function toggleTab8MoveMode() {
+      const mode = document.querySelector('input[name="tab8-move-mode"]:checked')?.value || 'existing';
+      const selEl = document.getElementById('tab8-move-target-select');
+      const newInp = document.getElementById('tab8-move-new-name');
+      if (selEl) selEl.disabled = mode !== 'existing';
+      if (newInp) newInp.disabled = mode !== 'new';
+    }
+
+    async function submitTab8MoveVideos() {
+      const pid = state.tab8SelectedProjectId;
+      const clips = state.tab8RawClips || [];
+      const selSet = new Set(state.tab8SelectedRels || []);
+      // Preserve current displayed order
+      const orderedSelected = clips.filter(c => selSet.has(c.rel_path)).map(c => c.rel_path);
+      if (!pid || !orderedSelected.length) return;
+      const mode = document.querySelector('input[name="tab8-move-mode"]:checked')?.value || 'existing';
+      const payload = { rel_paths: orderedSelected };
+      if (mode === 'new') {
+        const nm = (document.getElementById('tab8-move-new-name')?.value || '').trim();
+        if (!nm) return toast('Vui lòng nhập tên Project mới!', 'warn');
+        payload.create_new_name = nm;
+      } else {
+        const tid = (document.getElementById('tab8-move-target-select')?.value || '').trim();
+        if (!tid) return toast('Vui lòng chọn Project đích!', 'warn');
+        payload.target_project_id = tid;
+      }
+      const btn = document.getElementById('tab8-move-submit-btn');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang chuyển...'; }
+      try {
+        const res = await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos/move`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        closeTab8MoveModal();
+        state.tab8SelectedRels = [];
+        state.tab8Duplicates = null;
+        await loadTab8Projects(true);
+        if (pid === state.activeProjectId && typeof loadLongformClips === 'function') loadLongformClips();
+        if (typeof refreshProjectList === 'function') refreshProjectList();
+        toast(`Đã chuyển ${res.moved || orderedSelected.length} video sang Project "${res.target_project_id}"!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📦 Chuyển ngay'; }
       }
     }
 

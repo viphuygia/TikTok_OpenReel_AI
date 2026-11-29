@@ -5986,6 +5986,12 @@ class ProjectRawOrderReq(BaseModel):
     sort_mode: str = ""
 
 
+class ProjectRawMoveReq(BaseModel):
+    rel_paths: list[str] = Field(default_factory=list)
+    target_project_id: str = ""
+    create_new_name: str = ""
+
+
 @app.post("/api/projects/rename")
 def api_projects_rename(req: RenameProjectReq):
     _assert_project_mutable(req.project_id)
@@ -6172,6 +6178,138 @@ def api_project_raw_delete(project_id: str, req: ProjectRawDeleteReq):
     if cur_order and old_rel in cur_order:
         _save_ordered_clips(proj_root, [x for x in cur_order if x != old_rel])
     return {"ok": True, "deleted": old_rel}
+
+
+@app.get("/api/projects/{project_id}/raw-videos/duplicates")
+def api_project_raw_duplicates(project_id: str):
+    import longform_vlog as _lf
+
+    pid = str(project_id or "").strip()
+    proj_root = get_project_root(pid)
+    raw_dir = proj_root / "02_video_tho"
+    saved_order = _load_saved_ordered_clips(proj_root)
+    clips = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=saved_order or None)
+    dup_info = _lf.find_duplicate_raw_clips(clips)
+    return {
+        "ok": True,
+        "project_id": pid,
+        **dup_info,
+    }
+
+
+@app.post("/api/projects/{project_id}/raw-videos/move")
+def api_project_raw_move(project_id: str, req: ProjectRawMoveReq):
+    import shutil as _shutil
+
+    pid = str(project_id or "").strip()
+    _assert_project_mutable(pid)
+    proj_root = get_project_root(pid)
+
+    resolved_items: list[tuple[Path, str]] = []
+    for rp in req.rel_paths:
+        try:
+            src, old_rel = _resolve_project_raw_file(proj_root, rp)
+            if not any(x[1] == old_rel for x in resolved_items):
+                resolved_items.append((src, old_rel))
+        except HTTPException:
+            continue
+    if not resolved_items:
+        raise HTTPException(status_code=400, detail="Chưa chọn video hợp lệ để chuyển.")
+
+    new_name = str(req.create_new_name or "").strip()
+    target_pid = str(req.target_project_id or "").strip()
+    created_project = False
+    if new_name:
+        before_ids = {str(p.get("id") or "") for p in (pm_list_projects().get("projects") or [])}
+        res = pm_create_project(new_name, switch_to=False)
+        after_projects = res.get("projects") or []
+        new_ids = [str(p.get("id") or "") for p in after_projects if str(p.get("id") or "") not in before_ids]
+        target_pid = (
+            new_ids[0]
+            if new_ids
+            else str((res.get("project") or {}).get("id") or res.get("created_id") or "").strip()
+        )
+        created_project = True
+    if not target_pid:
+        raise HTTPException(status_code=400, detail="Vui lòng chọn Project đích hoặc nhập tên Project mới.")
+    if target_pid == pid:
+        raise HTTPException(status_code=400, detail="Project đích trùng với Project nguồn.")
+
+    _assert_project_mutable(target_pid)
+    target_root = get_project_root(target_pid)
+    if not target_root.exists():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy Project đích: {target_pid}")
+    target_raw_dir = (target_root / "02_video_tho").resolve()
+    target_raw_dir.mkdir(parents=True, exist_ok=True)
+
+    # Load metadata caches so moved clips keep probed info
+    src_cache_p = proj_root / "04_workspace" / "raw_meta_cache.json"
+    dst_cache_p = target_root / "04_workspace" / "raw_meta_cache.json"
+    src_cache: dict[str, Any] = {}
+    dst_cache: dict[str, Any] = {}
+    if src_cache_p.exists():
+        try:
+            loaded = json.loads(src_cache_p.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                src_cache = loaded
+        except Exception:
+            src_cache = {}
+    if dst_cache_p.exists():
+        try:
+            loaded = json.loads(dst_cache_p.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                dst_cache = loaded
+        except Exception:
+            dst_cache = {}
+
+    moved_pairs: list[tuple[str, str]] = []
+    for src, old_rel in resolved_items:
+        st = src.stat()
+        old_key = f"{old_rel}|{st.st_size}|{int(st.st_mtime)}"
+        dst = (target_raw_dir / src.name).resolve()
+        if dst.exists():
+            n = 2
+            while dst.exists():
+                dst = (target_raw_dir / f"{src.stem}_{n}{src.suffix}").resolve()
+                n += 1
+        _shutil.move(str(src), str(dst))
+        new_rel = dst.relative_to(target_raw_dir).as_posix()
+        moved_pairs.append((old_rel, new_rel))
+        if old_key in src_cache:
+            dst_st = dst.stat()
+            new_key = f"{new_rel}|{dst_st.st_size}|{int(dst_st.st_mtime)}"
+            dst_cache[new_key] = src_cache.pop(old_key)
+
+    if src_cache_p.exists():
+        try:
+            src_cache_p.write_text(json.dumps(src_cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+    if dst_cache:
+        try:
+            dst_cache_p.parent.mkdir(parents=True, exist_ok=True)
+            dst_cache_p.write_text(json.dumps(dst_cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    moved_old_set = {o for o, _ in moved_pairs}
+    src_order = _load_saved_ordered_clips(proj_root)
+    if src_order:
+        _save_ordered_clips(proj_root, [x for x in src_order if x not in moved_old_set])
+
+    dst_order = _load_saved_ordered_clips(target_root)
+    new_rels = [n for _, n in moved_pairs]
+    merged_dst = list(dst_order) + [n for n in new_rels if n not in dst_order]
+    _save_ordered_clips(target_root, merged_dst)
+
+    return {
+        "ok": True,
+        "source_project_id": pid,
+        "target_project_id": target_pid,
+        "created_project": created_project,
+        "moved": len(moved_pairs),
+        "moved_items": [{"from": o, "to": n} for o, n in moved_pairs],
+    }
 
 
 @app.post("/api/projects/create")
