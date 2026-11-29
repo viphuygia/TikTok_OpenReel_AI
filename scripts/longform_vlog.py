@@ -963,6 +963,85 @@ def _build_chapter_contact_sheet_jpg(
     return out_sheet_jpg.exists() and out_sheet_jpg.stat().st_size > 1024
 
 
+def _build_batch_contact_sheets(
+    specs: list[dict[str, Any]],
+    preview_dir: Path,
+    max_sheets: int = 2,
+) -> list[dict[str, Any]]:
+    """Group all chapter frames into at most 1-2 multi-panel contact sheets so agy_cli Vision reads everything in 1-2 tool calls."""
+    if not specs:
+        return []
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return []
+
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    # Keep up to 16 frames total across at most 2 sheets (~8 frames/sheet)
+    trimmed = list(specs[:16])
+    n_sheets = 1 if len(trimmed) <= 8 else max(1, min(max_sheets, 2))
+    mid = (len(trimmed) + 1) // 2
+    chunks = [trimmed] if n_sheets == 1 else [trimmed[:mid], trimmed[mid:]]
+
+    results: list[dict[str, Any]] = []
+    for s_idx, chunk in enumerate(chunks, start=1):
+        if not chunk:
+            continue
+        tiles: list[tuple[dict[str, Any], Image.Image]] = []
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            for idx, sp in enumerate(chunk, start=1):
+                tmp_jpg = td_p / f"tile_{idx}.jpg"
+                if _extract_clip_preview_frame_jpg(
+                    str(sp.get("abs_path") or ""),
+                    float(sp.get("duration_sec") or 2.0),
+                    tmp_jpg,
+                    seek_sec=sp.get("seek_sec"),
+                ):
+                    try:
+                        with Image.open(tmp_jpg) as im:
+                            tiles.append((sp, im.convert("RGB")))
+                    except Exception:
+                        pass
+        if not tiles:
+            continue
+
+        tile_w, tile_h = 440, 248
+        cols = 3 if len(tiles) >= 5 else (2 if len(tiles) >= 2 else 1)
+        rows = (len(tiles) + cols - 1) // cols
+        sheet = Image.new("RGB", (tile_w * cols, tile_h * rows), (18, 18, 22))
+        draw = ImageDraw.Draw(sheet)
+
+        for i, (sp, im) in enumerate(tiles):
+            r, c = divmod(i, cols)
+            x0, y0 = c * tile_w, r * tile_h
+            im_fit = im.copy()
+            im_fit.thumbnail((tile_w, tile_h), Image.Resampling.LANCZOS)
+            ox = x0 + (tile_w - im_fit.width) // 2
+            oy = y0 + (tile_h - im_fit.height) // 2
+            sheet.paste(im_fit, (ox, oy))
+            lbl = (
+                f"{sp.get('frame_id', f'F{i+1:02d}')} | Ch{sp.get('chapter_index', 1)} "
+                f"{float(sp.get('tl_start', 0.0)):.0f}s-{float(sp.get('tl_end', 4.0)):.0f}s"
+            )
+            draw.rectangle([x0 + 6, y0 + 6, x0 + min(tile_w - 6, 8 + len(lbl) * 7), y0 + 26], fill=(0, 0, 0))
+            draw.text((x0 + 10, y0 + 10), lbl, fill=(255, 229, 92))
+
+        out_jpg = preview_dir / f"vision_batch_{s_idx:02d}.jpg"
+        sheet.save(str(out_jpg), format="JPEG", quality=85)
+        if out_jpg.exists() and out_jpg.stat().st_size > 1024:
+            ch_nums = sorted({int(sp.get("chapter_index") or 1) for sp, _ in tiles})
+            f_ids = ", ".join(str(sp.get("frame_id") or "") for sp, _ in tiles)
+            results.append(
+                {
+                    "path": out_jpg,
+                    "chapters": ch_nums,
+                    "frame_ids": f_ids,
+                }
+            )
+    return results
+
+
 _SFX_TAG_RE = re.compile(r"\[SFX:([a-z0-9_]+)\]", re.IGNORECASE)
 VALID_INLINE_SFX: set[str] = {
     "dramatic_boom",
@@ -1229,6 +1308,7 @@ def generate_longform_chapter_script(
         f"Phong cách: {vibe_meta.get('prompt_hint') or vibe_meta.get('label')}\n"
         f"Danh sách clip thô theo thứ tự: {clip_summary}\n\n"
         "YÊU CẦU CỰC KỲ QUAN TRỌNG:\n"
+        "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
         "- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI: Các `narration_blocks` trong mỗi chương phải đặt `offset_ratio` tăng dần đều từ ~0.06 tới ~0.85; mỗi đoạn CHỈ nói về hình ảnh xuất hiện TẠI hoặc TRƯỚC mốc `offset_ratio` đó, TUYỆT ĐỐI không nói trước cảnh sau khi hình chưa lên.\n"
         "- PHONG CÁCH ĐẠO DIỄN: Nếu Chủ đề/Ghi chú có chỉ định vai diễn đột phá (như Thám tử điều tra, POV Hài hước, Phóng sự kịch tính...), hãy nhập vai TRIỆT ĐỂ giọng điệu đó (đặt câu hỏi bí ẩn, châm biếm duyên dáng hoặc dẫn dắt hồi hộp); nếu không chỉ định thì giữ giọng kể chuyện tự nhiên.\n"
@@ -1360,17 +1440,16 @@ def generate_longform_chapter_script(
         if preview_dir is not None:
             shutil.rmtree(preview_dir, ignore_errors=True)
             preview_dir.mkdir(parents=True, exist_ok=True)
-            by_chap: dict[int, list[dict[str, Any]]] = {}
-            for sp in chapter_frame_specs:
-                by_chap.setdefault(int(sp.get("chapter_index") or 1), []).append(sp)
-            for ch_k in sorted(by_chap.keys()):
-                ch_specs = by_chap[ch_k]
-                sheet_jpg = preview_dir / f"ch{ch_k:02d}_sheet.jpg"
-                if _build_chapter_contact_sheet_jpg(ch_specs, sheet_jpg):
-                    f_ids = ", ".join(str(s.get("frame_id") or "") for s in ch_specs[:4])
-                    sheet_lines.append(f"- [Bảng ảnh Chương {ch_k} gồm {f_ids}]: {sheet_jpg}")
-                else:
-                    for idx_s, spec in enumerate(ch_specs[:2], start=1):
+            batch_sheets = _build_batch_contact_sheets(chapter_frame_specs, preview_dir, max_sheets=2)
+            for bs in batch_sheets:
+                ch_tag = ", ".join(f"C{c}" for c in bs["chapters"])
+                sheet_lines.append(f"- [Bảng ảnh tổng hợp {ch_tag} | {bs['frame_ids']}]: {bs['path']}")
+            if not sheet_lines:
+                by_chap: dict[int, list[dict[str, Any]]] = {}
+                for sp in chapter_frame_specs:
+                    by_chap.setdefault(int(sp.get("chapter_index") or 1), []).append(sp)
+                for ch_k in sorted(by_chap.keys()):
+                    for idx_s, spec in enumerate(by_chap[ch_k][:1], start=1):
                         out_jpg = preview_dir / f"ch{ch_k:02d}_scene_{idx_s:02d}.jpg"
                         if _extract_clip_preview_frame_jpg(
                             spec["abs_path"],
@@ -1385,9 +1464,9 @@ def generate_longform_chapter_script(
         agy_prompt = json_prompt
         if sheet_lines:
             agy_prompt += (
-                "\n\n=== BẮT BUỘC XEM BẢNG ẢNH TỪNG CHƯƠNG TRƯỚC KHI TRẢ LỜI ===\n"
-                "Mỗi file ảnh dưới đây đã ghép sẵn 2x2 các khung hình của 1 Chương (có gắn nhãn F01, F02...). "
-                "Hãy đọc/xem các file bảng ảnh `.jpg` này rồi viết JSON bám sát đúng bối cảnh thật trong ảnh và Brief:\n"
+                "\n\n=== BẮT BUỘC XEM BẢNG ẢNH TỔNG HỢP TRƯỚC KHI TRẢ LỜI ===\n"
+                "Các ảnh dưới đây đã ghép sẵn toàn bộ khung hình các Chương theo ô (gắn nhãn F01 | Ch1...). "
+                "Hãy đọc 1-2 file bảng ảnh `.jpg` này rồi viết JSON đạo diễn đầy đủ, bám sát 100% bối cảnh thật trong ảnh và Brief (KHÔNG bịa chi tiết ngoài ảnh):\n"
                 + "\n".join(sheet_lines)
             )
         try:
@@ -1409,7 +1488,7 @@ def generate_longform_chapter_script(
                     json_prompt
                     + "\n\n[CHẾ ĐỘ BRIEF RETRY — KHÔNG CẦN ĐỌC FILE ẢNH]: "
                     "Hãy viết JSON kịch bản bám sát 100% Chủ đề / Brief và Tiêu đề ở trên, "
-                    "chia đúng số chương và số đoạn theo yêu cầu. Bỏ qua tọa độ visual_cues nếu chưa xem ảnh."
+                    "chia đúng số chương và số đoạn theo yêu cầu. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa có trong Brief (như sơn tường, hoàn thiện, hoàng hôn). Bỏ qua tọa độ visual_cues nếu chưa xem ảnh."
                 )
                 retry_raw = str(agy_caller(brief_retry_prompt) or "").strip()
                 parsed_ai, retry_err = _parse_ai_response_to_chapters(retry_raw, "agy_cli Brief Retry")

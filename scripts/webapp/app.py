@@ -7333,7 +7333,7 @@ def _execute_longform_vlog_pipeline(
                     effort=agy_effort,
                     mode="auto",
                     disable_slash_commands=True,
-                    timeout=240,
+                    timeout=480,
                 ).get("response")
                 or ""
             )
