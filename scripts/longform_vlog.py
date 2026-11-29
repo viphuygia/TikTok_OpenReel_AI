@@ -2247,6 +2247,7 @@ def build_longform_voice_and_srt(
     content_vibe: str = "outdoor_picnic",
     pacing_preset: str = "auto",
     progress_cb: Any = None,
+    cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration distributed evenly across the entire video."""
     preset = _ve.resolve_voice_preset(voice_preset)
@@ -2874,6 +2875,64 @@ def _find_remotion_tools() -> tuple[str | None, str | None]:
     return npx, browser
 
 
+def _kill_proc_tree(proc: subprocess.Popen[Any]) -> None:
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                timeout=5,
+            )
+    except Exception:
+        pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
+
+
+def _run_cancellable_subprocess(
+    cmd: list[str],
+    *,
+    cancel_event: Any = None,
+    cwd: str | None = None,
+    timeout: int = 240,
+) -> subprocess.CompletedProcess[str]:
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("PIPELINE_CANCELLED")
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    deadline = time.time() + max(5, int(timeout))
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            _kill_proc_tree(proc)
+            try:
+                proc.communicate(timeout=1)
+            except Exception:
+                pass
+            raise RuntimeError("PIPELINE_CANCELLED")
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            _kill_proc_tree(proc)
+            try:
+                proc.communicate(timeout=1)
+            except Exception:
+                pass
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        try:
+            out, err = proc.communicate(timeout=min(0.25, remaining))
+            return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def render_vlog_remotion_overlays(
     plan: dict[str, Any],
     chapter_script: dict[str, Any],
@@ -2883,6 +2942,7 @@ def render_vlog_remotion_overlays(
     sticker_density: str = "normal",
     sticker_style: str = "pill_minimal",
     disclaimer_text: str = "",
+    cancel_event: Any = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
@@ -2945,14 +3005,13 @@ def render_vlog_remotion_overlays(
             cmd.append(f"--scale={remotion_scale}")
         if browser_exe:
             cmd.append(f"--browser-executable={browser_exe}")
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("PIPELINE_CANCELLED")
         try:
-            proc = subprocess.run(
+            proc = _run_cancellable_subprocess(
                 cmd,
+                cancel_event=cancel_event,
                 cwd=str(DIR_REMOTION),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=180,
             )
             if proc.returncode == 0 and out_webm.exists() and out_webm.stat().st_size > 2000:
@@ -2967,6 +3026,8 @@ def render_vlog_remotion_overlays(
                 err_tail = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[-300:]
                 print(f"[LongForm Remotion WARN] {comp_id} failed ({proc.returncode}): {err_tail}")
         except Exception as exc:
+            if "PIPELINE_CANCELLED" in str(exc):
+                raise
             print(f"[LongForm Remotion] Skip {comp_id} ({exc})")
 
     # 1. Intro Card (4.5s at main start, right after Overview montage if enabled)
@@ -3472,6 +3533,7 @@ def render_longform_ffmpeg_vlog(
     audio_cues: dict[str, Any] | None = None,
     pacing_preset: str = "auto",
     progress_cb: Any = None,
+    cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Render 4K/2K/1080p Vlog master with Remotion transparent overlays, sidechain ducking, & crisp ASS subs."""
     vp_prof = get_vibe_editing_profile(content_vibe, pacing_preset=pacing_preset)
@@ -3519,6 +3581,8 @@ def render_longform_ffmpeg_vlog(
 
         def _cut_one_seg(idx: int, seg: dict[str, Any]) -> tuple[int, Path]:
             nonlocal done_count
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("PIPELINE_CANCELLED")
             src_p = Path(seg["abs_path"])
             st = float(seg.get("start") or 0.0)
             dur = max(0.5, round(float(seg.get("duration") or 3.0) * 30.0) / 30.0)
@@ -3579,7 +3643,7 @@ def render_longform_ffmpeg_vlog(
             seg_ok = False
             for a_codec, a_args, a_silent in attempts:
                 cmd = _build_seg_cmd(a_codec, a_args, a_silent)
-                proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+                proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, timeout=240)
                 if proc.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
                     seg_ok = True
                     break
@@ -3607,20 +3671,26 @@ def render_longform_ffmpeg_vlog(
         max_workers = min(worker_cap, max(1, total_segs))
         with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
             futs = [pool.submit(_cut_one_seg, idx, seg) for idx, seg in enumerate(segments, start=1)]
-            for fut in _cf.as_completed(futs):
-                s_idx, s_path = fut.result()
-                seg_results[s_idx] = s_path
+            try:
+                for fut in _cf.as_completed(futs):
+                    s_idx, s_path = fut.result()
+                    seg_results[s_idx] = s_path
+            except Exception:
+                for f in futs:
+                    f.cancel()
+                raise
         seg_files = [seg_results[i] for i in range(1, total_segs + 1)]
 
         concat_list = tmp_path / "concat.txt"
         concat_list.write_text("\n".join(f"file '{p.as_posix()}'" for p in seg_files), encoding="utf-8")
         merged_video = tmp_path / "merged_raw.mp4"
-        subprocess.run(
+        c_proc = _run_cancellable_subprocess(
             [ffmpeg_bin, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(merged_video)],
-            capture_output=True,
-            check=True,
+            cancel_event=cancel_event,
             timeout=240,
         )
+        if c_proc.returncode != 0:
+            raise RuntimeError(f"Ghép concat video lỗi: {(c_proc.stderr or '')[-300:]}")
 
         # Single final master pass: Remotion transparent overlays + ASS subs + sidechain ducked audio
         ass_file = tmp_path / "subs.ass"
@@ -3775,7 +3845,9 @@ def render_longform_ffmpeg_vlog(
                         str(pass_out),
                     ]
                 )
-                subprocess.run(comp_cmd, capture_output=True, check=True, timeout=600)
+                p_ov = _run_cancellable_subprocess(comp_cmd, cancel_event=cancel_event, timeout=600)
+                if p_ov.returncode != 0:
+                    raise RuntimeError(f"FFmpeg overlay pass lỗi: {(p_ov.stderr or '')[-300:]}")
                 if cur_video_in != merged_video and cur_video_in.exists():
                     cur_video_in.unlink(missing_ok=True)
                 elif cur_video_in == merged_video and merged_video.exists():
@@ -3852,7 +3924,9 @@ def render_longform_ffmpeg_vlog(
                 )
 
             comp_cmd.extend(["-shortest", "-movflags", "+faststart", str(output_mp4)])
-            subprocess.run(comp_cmd, capture_output=True, check=True, timeout=900)
+            p_fin = _run_cancellable_subprocess(comp_cmd, cancel_event=cancel_event, timeout=900)
+            if p_fin.returncode != 0:
+                raise RuntimeError(f"FFmpeg master render lỗi: {(p_fin.stderr or '')[-300:]}")
             if cur_video_in.exists() and cur_video_in != output_mp4:
                 cur_video_in.unlink(missing_ok=True)
 

@@ -7737,6 +7737,7 @@ def _execute_longform_vlog_pipeline(
             sticker_density=eff_sticker_density,
             sticker_style=eff_sticker_style,
             disclaimer_text=eff_disclaimer,
+            cancel_event=PIPELINE_CANCEL_EVENT,
         )
         stk_rendered = sum(1 for ov in overlays if "sticker_" in str(ov.get("path") or ""))
         _update_pipeline(
@@ -7764,6 +7765,7 @@ def _execute_longform_vlog_pipeline(
             audio_cues=(None if req_mute_voice else eff_audio_cues),
             pacing_preset=eff_pacing,
             keep_clip_audio=eff_keep_clip_audio,
+            cancel_event=PIPELINE_CANCEL_EVENT,
         )
         _save_longform_render_snapshot(
             DIR_WORKSPACE,
@@ -8753,6 +8755,8 @@ def _run_single_project_pipeline(req: OneClickPipelineReq) -> None:
     except PipelineCancelledError:
         raise
     except Exception as exc:
+        if "PIPELINE_CANCELLED" in str(exc) or PIPELINE_CANCEL_EVENT.is_set():
+            raise PipelineCancelledError("Người dùng đã bấm Dừng ngay.") from exc
         cur_step = PIPELINE_STATE.get("current_step") or 1
         _q_managed = threading.get_ident() == _PIPELINE_THREAD_ID
         _update_pipeline(
