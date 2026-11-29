@@ -77,8 +77,44 @@ def _natural_sort_key(name: str) -> list[Any]:
     return [int(tok) if tok.isdigit() else tok.lower() for tok in re.split(r"(\d+)", name)]
 
 
+def _parse_iso_to_ts(raw_dt: str) -> tuple[float, str]:
+    from datetime import datetime
+
+    s = str(raw_dt or "").strip()
+    if not s:
+        return 0.0, ""
+    try:
+        norm = s.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(norm)
+        ts = dt.timestamp()
+        local_dt = dt.astimezone() if dt.tzinfo else dt
+        return round(ts, 3), local_dt.strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        m = re.search(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})", s)
+        if m:
+            try:
+                dt2 = datetime.strptime(f"{m.group(1)} {m.group(2)}", "%Y-%m-%d %H:%M:%S")
+                return round(dt2.timestamp(), 3), f"{m.group(1)} {m.group(2)}"
+            except Exception:
+                pass
+    return 0.0, s[:19]
+
+
 def _probe_video_meta(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
-    meta = {"duration_sec": 5.0, "width": 1920, "height": 1080}
+    st = video_path.stat()
+    meta: dict[str, Any] = {
+        "duration_sec": 5.0,
+        "width": 1920,
+        "height": 1080,
+        "codec": "",
+        "fps": 0.0,
+        "recorded_ts": 0.0,
+        "recorded_display": "",
+        "device_model": "",
+        "encoder": "",
+        "size_mb": round(st.st_size / (1024 * 1024), 2),
+        "mtime": int(st.st_mtime),
+    }
     try:
         res = subprocess.run(
             [
@@ -88,7 +124,7 @@ def _probe_video_meta(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
                 "-select_streams",
                 "v:0",
                 "-show_entries",
-                "stream=width,height:format=duration",
+                "stream=width,height,codec_name,r_frame_rate,avg_frame_rate:stream_tags=creation_time:format=duration,format_name:format_tags=creation_time,com.apple.quicktime.creationdate,com.apple.quicktime.model,com.apple.quicktime.make,encoder,major_brand",
                 "-of",
                 "json",
                 str(video_path),
@@ -100,12 +136,36 @@ def _probe_video_meta(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
         if res.returncode == 0 and res.stdout:
             parsed = json.loads(res.stdout)
             streams = parsed.get("streams") or []
+            s_tags: dict[str, Any] = {}
             if streams:
-                meta["width"] = int(streams[0].get("width") or 1920)
-                meta["height"] = int(streams[0].get("height") or 1080)
-            dur = float((parsed.get("format") or {}).get("duration") or 0.0)
+                st0 = streams[0]
+                meta["width"] = int(st0.get("width") or 1920)
+                meta["height"] = int(st0.get("height") or 1080)
+                meta["codec"] = str(st0.get("codec_name") or "").upper()
+                s_tags = st0.get("tags") or {}
+                fps_raw = str(st0.get("avg_frame_rate") or st0.get("r_frame_rate") or "").strip()
+                if "/" in fps_raw:
+                    num, den = fps_raw.split("/", 1)
+                    if float(den or 0) > 0:
+                        meta["fps"] = round(float(num) / float(den), 1)
+            fmt = parsed.get("format") or {}
+            dur = float(fmt.get("duration") or 0.0)
             if dur > 0:
                 meta["duration_sec"] = round(dur, 2)
+            tags = fmt.get("tags") or {}
+            raw_rec = (
+                tags.get("com.apple.quicktime.creationdate")
+                or tags.get("creation_time")
+                or s_tags.get("creation_time")
+                or ""
+            )
+            rec_ts, rec_disp = _parse_iso_to_ts(str(raw_rec))
+            meta["recorded_ts"] = rec_ts
+            meta["recorded_display"] = rec_disp
+            mk = str(tags.get("com.apple.quicktime.make") or "").strip()
+            md = str(tags.get("com.apple.quicktime.model") or "").strip()
+            meta["device_model"] = f"{mk} {md}".strip() if (mk and md and mk.lower() not in md.lower()) else (md or mk)
+            meta["encoder"] = str(tags.get("encoder") or tags.get("major_brand") or "").strip()
             return meta
     except Exception:
         pass
@@ -146,25 +206,55 @@ def collect_ordered_raw_clips(
         if rel not in ordered_rels:
             ordered_rels.append(rel)
 
+    cache_path = raw_dir.parent / "04_workspace" / "raw_meta_cache.json"
+    cache: dict[str, dict[str, Any]] = {}
+    if cache_path.exists():
+        try:
+            loaded_c = json.loads(cache_path.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded_c, dict):
+                cache = loaded_c
+        except Exception:
+            cache = {}
+
+    cache_dirty = False
     out: list[dict[str, Any]] = []
     for idx, rel in enumerate(ordered_rels, start=1):
         p = all_files[rel]
-        info = _probe_video_meta(ffprobe_bin, p)
-        w = int(info["width"])
-        h = int(info["height"])
+        st = p.stat()
+        c_key = f"{rel}|{st.st_size}|{int(st.st_mtime)}"
+        info = cache.get(c_key)
+        if not isinstance(info, dict):
+            info = _probe_video_meta(ffprobe_bin, p)
+            cache[c_key] = info
+            cache_dirty = True
+        w = int(info.get("width") or 1920)
+        h = int(info.get("height") or 1080)
         out.append(
             {
                 "order": idx,
                 "rel_path": rel,
                 "abs_path": str(p),
                 "name": p.name,
-                "duration_sec": max(0.5, float(info["duration_sec"])),
+                "duration_sec": max(0.5, float(info.get("duration_sec") or 5.0)),
                 "width": w,
                 "height": h,
                 "is_4k": max(w, h) >= 3000,
-                "mtime": int(p.stat().st_mtime),
+                "codec": str(info.get("codec") or ""),
+                "fps": float(info.get("fps") or 0.0),
+                "size_mb": float(info.get("size_mb") or round(st.st_size / (1024 * 1024), 2)),
+                "recorded_ts": float(info.get("recorded_ts") or 0.0),
+                "recorded_display": str(info.get("recorded_display") or ""),
+                "device_model": str(info.get("device_model") or ""),
+                "encoder": str(info.get("encoder") or ""),
+                "mtime": int(st.st_mtime),
             }
         )
+    if cache_dirty:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
     return out
 
 

@@ -151,14 +151,25 @@ def _describe_project(pid: str, proj_root: Path, active_id: str) -> dict[str, An
     if raw_count <= 0:
         missing_reasons.append("Thiếu Video thô")
 
+    disk_bytes = 0
+    for sub in ("02_video_tho", "05_output"):
+        sd = proj_root / sub
+        if sd.exists():
+            try:
+                disk_bytes += sum(f.stat().st_size for f in sd.rglob("*") if f.is_file())
+            except Exception:
+                pass
+
     return {
         "id": pid,
         "name": display_name,
+        "folder_name": proj_root.name,
         "is_active": pid == active_id,
         "is_default": False,
         "path": str(proj_root),
         "raw_video_count": raw_count,
         "output_count": out_count,
+        "disk_mb": round(disk_bytes / (1024 * 1024), 1),
         "brand": brand,
         "brief_ready": brief_ready,
         "ready": brief_ready and raw_count > 0,
@@ -235,4 +246,53 @@ def create_project(
         )
     if switch_to:
         return set_active_project(pid)
+    return list_projects()
+
+
+def rename_project_display(
+    project_id: str,
+    new_name: str = "",
+    *,
+    sync_from_folder: bool = False,
+) -> dict[str, Any]:
+    pid = str(project_id or "").strip()
+    proj_dir = PROJECTS_DIR / pid
+    if not pid or not proj_dir.is_dir():
+        raise FileNotFoundError(f"Không tìm thấy project: {pid}")
+    target_name = proj_dir.name if sync_from_folder else str(new_name or "").strip()
+    if not target_name:
+        raise ValueError("Tên hiển thị Project không được để trống.")
+    meta_file = proj_dir / "project.json"
+    meta: dict[str, Any] = {}
+    if meta_file.exists():
+        try:
+            loaded = json.loads(meta_file.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                meta = loaded
+        except Exception:
+            meta = {}
+    meta["id"] = pid
+    meta["name"] = target_name
+    meta.setdefault("created_at", int(time.time()))
+    meta["updated_at"] = int(time.time())
+    meta_file.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    return list_projects()
+
+
+def delete_project_dir(project_id: str) -> dict[str, Any]:
+    import shutil
+
+    pid = str(project_id or "").strip()
+    proj_dir = PROJECTS_DIR / pid
+    if not pid or not proj_dir.is_dir():
+        raise FileNotFoundError(f"Không tìm thấy project: {pid}")
+    all_dirs = _list_project_dirs()
+    if len(all_dirs) <= 1:
+        raise ValueError("Không thể xóa Project cuối cùng.")
+    was_active = get_active_project_id() == pid
+    shutil.rmtree(proj_dir)
+    if was_active:
+        remaining = _list_project_dirs()
+        if remaining:
+            set_active_project(remaining[0].name)
     return list_projects()

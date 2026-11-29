@@ -103,10 +103,12 @@ from hyperframes_renderer import (
 from project_manager import (
     PROJECT_SCOPED_ROOTS,
     create_project as pm_create_project,
+    delete_project_dir as pm_delete_project,
     ensure_project_dirs as pm_ensure_project_dirs,
     get_active_project_id,
     get_project_root,
     list_projects as pm_list_projects,
+    rename_project_display as pm_rename_project,
     set_active_project as pm_set_active_project,
 )
 
@@ -5852,9 +5854,246 @@ class SelectProjectReq(BaseModel):
     project_id: str = ""
 
 
+def _get_project_lock_info(pid: str) -> dict[str, Any]:
+    clean_pid = str(pid or "").strip()
+    if not clean_pid:
+        return {"locked": False, "reason": "", "detail": ""}
+    with PIPELINE_LOCK:
+        if PIPELINE_STATE.get("running"):
+            aj = PIPELINE_STATE.get("active_job") or {}
+            if str(aj.get("project_id") or "") == clean_pid:
+                return {
+                    "locked": True,
+                    "reason": "running",
+                    "detail": "Project đang được render — tạm khóa chỉnh sửa (chỉ xem).",
+                }
+        for q_item in LIVE_PIPELINE_QUEUE:
+            if str(q_item.get("project_id") or "") == clean_pid:
+                return {
+                    "locked": True,
+                    "reason": "queued",
+                    "detail": "Project đang nằm trong hàng đợi — tạm khóa chỉnh sửa (chỉ xem).",
+                }
+    return {"locked": False, "reason": "", "detail": ""}
+
+
+def _assert_project_mutable(pid: str) -> None:
+    info = _get_project_lock_info(pid)
+    if info["locked"]:
+        raise HTTPException(status_code=409, detail=info["detail"])
+
+
+def _sync_longform_ordered_clips_after_rename(proj_root: Path, rename_map: dict[str, str]) -> None:
+    if not rename_map:
+        return
+    cfg_p = proj_root / "04_workspace" / "longform_config.json"
+    if not cfg_p.exists():
+        return
+    try:
+        cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+        if not isinstance(cfg, dict):
+            return
+        cur_ord = cfg.get("ordered_clips")
+        if isinstance(cur_ord, list) and cur_ord:
+            cfg["ordered_clips"] = [rename_map.get(str(x), str(x)) for x in cur_ord]
+            cfg_p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
 @app.get("/api/projects")
 def api_projects_list():
-    return {"ok": True, **pm_list_projects()}
+    data = pm_list_projects()
+    for p in data.get("projects") or []:
+        p["lock"] = _get_project_lock_info(p.get("id") or "")
+    return {"ok": True, **data}
+
+
+class RenameProjectReq(BaseModel):
+    project_id: str
+    new_name: str = ""
+    sync_from_folder: bool = False
+
+
+class DeleteProjectReq(BaseModel):
+    project_id: str
+
+
+class ProjectRawRenameReq(BaseModel):
+    rel_path: str
+    new_name: str
+
+
+class ProjectRawBatchPrefixReq(BaseModel):
+    ordered_rel_paths: list[str] = Field(default_factory=list)
+
+
+class ProjectRawDeleteReq(BaseModel):
+    rel_path: str
+
+
+@app.post("/api/projects/rename")
+def api_projects_rename(req: RenameProjectReq):
+    _assert_project_mutable(req.project_id)
+    try:
+        data = pm_rename_project(
+            req.project_id,
+            req.new_name,
+            sync_from_folder=bool(req.sync_from_folder),
+        )
+        for p in data.get("projects") or []:
+            p["lock"] = _get_project_lock_info(p.get("id") or "")
+        return {"ok": True, **data}
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/projects/sync-folder-names")
+def api_projects_sync_folder_names():
+    data = pm_list_projects()
+    synced = 0
+    skipped_locked: list[str] = []
+    for p in data.get("projects") or []:
+        pid = str(p.get("id") or "")
+        if _get_project_lock_info(pid)["locked"]:
+            skipped_locked.append(pid)
+            continue
+        pm_rename_project(pid, sync_from_folder=True)
+        synced += 1
+    out = pm_list_projects()
+    for p in out.get("projects") or []:
+        p["lock"] = _get_project_lock_info(p.get("id") or "")
+    return {"ok": True, "synced": synced, "skipped_locked": skipped_locked, **out}
+
+
+@app.post("/api/projects/delete")
+def api_projects_delete(req: DeleteProjectReq):
+    _assert_project_mutable(req.project_id)
+    try:
+        data = pm_delete_project(req.project_id)
+        refresh_app_project_paths()
+        for p in data.get("projects") or []:
+            p["lock"] = _get_project_lock_info(p.get("id") or "")
+        return {"ok": True, **data}
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/projects/{project_id}/raw-videos")
+def api_project_raw_videos(project_id: str):
+    import longform_vlog as _lf
+
+    pid = str(project_id or "").strip()
+    proj_root = get_project_root(pid)
+    raw_dir = proj_root / "02_video_tho"
+    clips = _lf.collect_ordered_raw_clips(raw_dir)
+    for c in clips:
+        rel = str(c.get("rel_path") or "").lstrip("/")
+        c["url"] = f"/files/projects/{pid}/02_video_tho/{rel}" if (PROJECT_ROOT / "projects" / pid).exists() else ""
+        c["has_recorded_meta"] = float(c.get("recorded_ts") or 0.0) > 0.0
+    total_dur = round(sum(float(c.get("duration_sec") or 0.0) for c in clips), 2)
+    total_mb = round(sum(float(c.get("size_mb") or 0.0) for c in clips), 2)
+    return {
+        "ok": True,
+        "project_id": pid,
+        "lock": _get_project_lock_info(pid),
+        "clips": clips,
+        "count": len(clips),
+        "total_duration_sec": total_dur,
+        "total_size_mb": total_mb,
+    }
+
+
+def _resolve_project_raw_file(proj_root: Path, rel_path: str) -> tuple[Path, str]:
+    raw_dir = (proj_root / "02_video_tho").resolve()
+    clean_rel = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
+    if clean_rel.startswith("02_video_tho/"):
+        clean_rel = clean_rel[len("02_video_tho/"):]
+    if not clean_rel or ".." in Path(clean_rel).parts:
+        raise HTTPException(status_code=400, detail="Đường dẫn video không hợp lệ.")
+    target = (raw_dir / clean_rel).resolve()
+    if not target.is_relative_to(raw_dir):
+        raise HTTPException(status_code=400, detail="Đường dẫn vượt phạm vi 02_video_tho.")
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy video: {clean_rel}")
+    return target, target.relative_to(raw_dir).as_posix()
+
+
+@app.post("/api/projects/{project_id}/raw-videos/rename")
+def api_project_raw_rename(project_id: str, req: ProjectRawRenameReq):
+    pid = str(project_id or "").strip()
+    _assert_project_mutable(pid)
+    proj_root = get_project_root(pid)
+    src, old_rel = _resolve_project_raw_file(proj_root, req.rel_path)
+    raw_dir = (proj_root / "02_video_tho").resolve()
+
+    raw_new = Path(str(req.new_name or "").strip())
+    new_stem = sanitize_filename(raw_new.stem or str(req.new_name or ""), fallback=src.stem)
+    ext = raw_new.suffix.lower() if raw_new.suffix else src.suffix.lower()
+    if not ext:
+        ext = src.suffix.lower()
+    dst = (src.parent / f"{new_stem}{ext}").resolve()
+    if dst != src and dst.exists():
+        raise HTTPException(status_code=409, detail=f"Tên file `{dst.name}` đã tồn tại.")
+    if dst != src:
+        src.rename(dst)
+    new_rel = dst.relative_to(raw_dir).as_posix()
+    _sync_longform_ordered_clips_after_rename(proj_root, {old_rel: new_rel})
+    return {"ok": True, "old_rel": old_rel, "new_rel": new_rel, "name": dst.name}
+
+
+@app.post("/api/projects/{project_id}/raw-videos/batch-prefix")
+def api_project_raw_batch_prefix(project_id: str, req: ProjectRawBatchPrefixReq):
+    import uuid as _uuid
+
+    pid = str(project_id or "").strip()
+    _assert_project_mutable(pid)
+    proj_root = get_project_root(pid)
+    raw_dir = (proj_root / "02_video_tho").resolve()
+
+    resolved_items: list[tuple[Path, str]] = []
+    for rp in req.ordered_rel_paths:
+        src, old_rel = _resolve_project_raw_file(proj_root, rp)
+        if not any(x[1] == old_rel for x in resolved_items):
+            resolved_items.append((src, old_rel))
+    if not resolved_items:
+        raise HTTPException(status_code=400, detail="Danh sách video cần đánh số đang trống.")
+
+    pad_w = max(2, len(str(len(resolved_items))))
+    tmp_moves: list[tuple[Path, Path, str, str]] = []
+    batch_tag = _uuid.uuid4().hex[:6]
+    for idx, (src, old_rel) in enumerate(resolved_items, start=1):
+        clean_stem = re.sub(r"^\d{2,4}_+", "", src.stem).strip("_") or src.stem
+        target_name = f"{idx:0{pad_w}d}_{clean_stem}{src.suffix.lower()}"
+        final_dst = (src.parent / target_name).resolve()
+        tmp_dst = (src.parent / f".tmp_{batch_tag}_{idx}_{src.name}").resolve()
+        src.rename(tmp_dst)
+        tmp_moves.append((tmp_dst, final_dst, old_rel, final_dst.relative_to(raw_dir).as_posix()))
+
+    rename_map: dict[str, str] = {}
+    for tmp_dst, final_dst, old_rel, new_rel in tmp_moves:
+        if final_dst.exists():
+            final_dst = final_dst.with_name(f"{final_dst.stem}_{batch_tag}{final_dst.suffix}")
+            new_rel = final_dst.relative_to(raw_dir).as_posix()
+        tmp_dst.rename(final_dst)
+        rename_map[old_rel] = new_rel
+
+    _sync_longform_ordered_clips_after_rename(proj_root, rename_map)
+    return {"ok": True, "renamed": len(rename_map), "rename_map": rename_map}
+
+
+@app.post("/api/projects/{project_id}/raw-videos/delete")
+def api_project_raw_delete(project_id: str, req: ProjectRawDeleteReq):
+    pid = str(project_id or "").strip()
+    _assert_project_mutable(pid)
+    proj_root = get_project_root(pid)
+    target, old_rel = _resolve_project_raw_file(proj_root, req.rel_path)
+    target.unlink()
+    return {"ok": True, "deleted": old_rel}
 
 
 @app.post("/api/projects/create")

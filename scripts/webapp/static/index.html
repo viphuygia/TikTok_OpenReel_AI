@@ -300,7 +300,8 @@
             <div class="space-y-1.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-[11px] font-medium text-zinc-300">📋 Thứ tự Timeline (Giữ đúng trình tự 1 → N, bấm ⬆️/⬇️ để đổi):</span>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <button type="button" id="btn-lf-sort-recorded" onclick="sortLongformClipsByRecordedDate()" title="Sắp xếp theo ngày giờ quay gốc trong metadata video (iPhone/QuickTime)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-emerald-300 font-medium">🕒 Ngày quay gốc</button>
                   <button type="button" id="btn-lf-sort-name" onclick="sortLongformClipsByName()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-cyan-300 font-medium">🔤 Tên A→Z</button>
                   <button type="button" onclick="loadLongformClips()" class="text-[11px] text-amber-300 hover:text-amber-200">Làm mới</button>
                 </div>
@@ -1183,6 +1184,9 @@
       </button>
       <button data-tab="tab2" onclick="switchTab('tab2')" class="tab-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
         🎙️ Giọng Mẫu
+      </button>
+      <button data-tab="tab8" onclick="switchTab('tab8')" class="tab-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
+        📁 Quản lý Project
       </button>
     </div>
   </header>
@@ -2617,6 +2621,77 @@
       </div>
     </section>
 
+    <!-- TAB 8: QUẢN LÝ PROJECT & VIDEO THÔ -->
+    <section id="tab8" class="tab-panel hidden space-y-5">
+      <div class="glass rounded-2xl p-4 sm:p-5 border border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <span>📁 Quản lý Project &amp; Video Thô</span>
+            <span id="tab8-project-count-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 font-medium">0 project</span>
+          </h2>
+          <p class="text-xs text-zinc-400 mt-0.5">Đồng bộ tên hiển thị từ tên thư mục trên ổ đĩa, xem metadata gốc từ iPhone/Camera, đổi tên &amp; đánh số thứ tự timeline 01_, 02_... Project đang chạy hoặc chờ hàng đợi sẽ tự khóa chỉ-xem để tránh xung đột.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" onclick="syncAllProjectFolderNames()" class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-xs font-semibold transition">
+            🔄 Đồng bộ tên từ thư mục
+          </button>
+          <button type="button" onclick="openNewProjectModal()" class="px-3 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-indigo-200 text-xs font-semibold transition">
+            ➕ Project mới
+          </button>
+          <button type="button" onclick="loadTab8Projects()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-medium transition">
+            ↻ Làm mới
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Left: Project List -->
+        <div class="lg:col-span-5 glass rounded-2xl p-4 border border-zinc-800/80 space-y-3">
+          <div class="flex items-center gap-2">
+            <input id="tab8-proj-search" type="text" oninput="renderTab8Projects()" placeholder="🔍 Tìm theo tên hoặc tên thư mục..." class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-cyan-500/60">
+          </div>
+          <div id="tab8-project-list" class="space-y-2 max-h-[68vh] overflow-y-auto pr-1">
+            <div class="text-xs text-zinc-500 py-8 text-center">Đang tải danh sách project...</div>
+          </div>
+        </div>
+
+        <!-- Right: Selected Project Raw Videos & Metadata -->
+        <div class="lg:col-span-7 glass rounded-2xl p-4 border border-zinc-800/80 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-zinc-800/80">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 id="tab8-raw-title" class="text-sm sm:text-base font-bold text-white truncate">Chọn một Project bên trái</h3>
+                <span id="tab8-raw-lock-badge" class="hidden text-[11px] px-2 py-0.5 rounded-full font-semibold"></span>
+              </div>
+              <div id="tab8-raw-subtitle" class="text-[11px] text-zinc-400 mt-0.5">Xem danh sách video thô trong 02_video_tho/, metadata ngày quay gốc và đổi tên sắp xếp thứ tự.</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" id="tab8-btn-refresh-raw" onclick="loadTab8RawVideos(state.tab8SelectedProjectId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200">↻ Quét lại</button>
+            </div>
+          </div>
+
+          <div id="tab8-lock-banner" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"></div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-3 py-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] text-zinc-400 mr-1">Sắp xếp:</span>
+              <button type="button" onclick="sortTab8RawVideos('recorded')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-emerald-300 font-medium">🕒 Ngày quay gốc</button>
+              <button type="button" onclick="sortTab8RawVideos('img_num')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-sky-300 font-medium">🔢 Số IMG_xxxx</button>
+              <button type="button" onclick="sortTab8RawVideos('name')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-cyan-300 font-medium">🔤 Tên A→Z</button>
+              <button type="button" onclick="sortTab8RawVideos('mtime')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300 font-medium">📅 Ngày tải</button>
+            </div>
+            <button type="button" id="tab8-btn-batch-prefix" onclick="batchPrefixTab8RawVideos()" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[11px] text-amber-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed">
+              🔢 Đánh số 01_, 02_ theo thứ tự này
+            </button>
+          </div>
+
+          <div id="tab8-raw-list" class="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+            <div class="text-xs text-zinc-500 py-10 text-center">Hãy chọn một project bên trái để xem video thô và metadata.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <script>
@@ -2700,6 +2775,7 @@
       if (tabId === 'tab5') loadOpenReelStatus();
       if (tabId === 'tab6') loadOutputGallery();
       if (tabId === 'tab7') loadTab7PhotoStudio();
+      if (tabId === 'tab8') loadTab8Projects();
     }
 
     async function openExplorer(relPath, selectFile = false, projectId = '') {
@@ -5288,6 +5364,19 @@
         _lastAutoTab = p.current_tab;
         switchTab(p.current_tab);
       }
+      // Live-sync conflict lock UI on Tab 8 when pipeline/queue state changes
+      const lockSig = JSON.stringify({
+        r: !!p.running,
+        pid: p.project_id || '',
+        q: (p.live_queue || []).map(x => x.project_id || '')
+      });
+      if (state._lastTab8LockSig !== lockSig) {
+        state._lastTab8LockSig = lockSig;
+        const tab8El = document.getElementById('tab8');
+        if (tab8El && !tab8El.classList.contains('hidden')) {
+          loadTab8Projects(true);
+        }
+      }
     }
 
     async function pollPipelineStatus(once = false) {
@@ -6684,6 +6773,7 @@
           <div class="min-w-0 flex items-center gap-2">
             <span class="shrink-0 w-5 h-5 rounded-full bg-amber-500/20 text-amber-300 font-bold flex items-center justify-center">${idx + 1}</span>
             <span class="truncate text-zinc-200">${escapeHtml(c.rel_path)}</span>
+            ${c.recorded_display ? `<span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${escapeHtml(c.recorded_display)}</span>` : ''}
             <span class="shrink-0 text-zinc-400 mono">${Number(c.duration_sec || 0).toFixed(1)}s</span>
           </div>
           <div class="shrink-0 flex items-center gap-1">
@@ -7382,6 +7472,404 @@
       renderLongformClipList();
       if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
       toast(`Đã sắp xếp clip theo tên (${asc ? 'A → Z' : 'Z → A'})!`, 'success');
+    }
+
+    state._lfRecordedAsc = true;
+    function sortLongformClipsByRecordedDate() {
+      if (!Array.isArray(state.longformClips) || !state.longformClips.length) return;
+      const asc = state._lfRecordedAsc !== false;
+      state.longformClips.sort((a, b) => {
+        const ta = Number(a.recorded_ts || a.mtime || 0);
+        const tb = Number(b.recorded_ts || b.mtime || 0);
+        if (ta !== tb) return asc ? (ta - tb) : (tb - ta);
+        return String(a.rel_path || '').localeCompare(String(b.rel_path || ''), undefined, { numeric: true, sensitivity: 'base' });
+      });
+      state._lfRecordedAsc = !asc;
+      const btn = document.getElementById('btn-lf-sort-recorded');
+      if (btn) btn.textContent = state._lfRecordedAsc ? '🕒 Ngày quay gốc (Cũ→Mới)' : '🕒 Ngày quay gốc (Mới→Cũ)';
+      renderLongformClipList();
+      if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
+      const missingMeta = state.longformClips.filter(c => !c.has_recorded_meta).length;
+      toast(`Đã sắp xếp theo ngày quay gốc (${asc ? 'Cũ → Mới' : 'Mới → Cũ'})${missingMeta ? ` · ${missingMeta} clip dùng ngày file` : ''}!`, 'success');
+    }
+
+    // ==================== TAB 8: QUẢN LÝ PROJECT & VIDEO THÔ ====================
+    state.tab8Projects = [];
+    state.tab8SelectedProjectId = '';
+    state.tab8RawClips = [];
+    state.tab8RawLock = { locked: false, reason: '', detail: '' };
+    state._tab8SortDirs = { recorded: true, img_num: true, name: true, mtime: true };
+
+    async function loadTab8Projects(silent = false) {
+      try {
+        const data = await api('/api/projects');
+        state.tab8Projects = data.projects || [];
+        const badge = document.getElementById('tab8-project-count-badge');
+        if (badge) badge.textContent = `${state.tab8Projects.length} project`;
+        if (!state.tab8SelectedProjectId || !state.tab8Projects.some(p => p.id === state.tab8SelectedProjectId)) {
+          state.tab8SelectedProjectId = data.active_id || (state.tab8Projects[0]?.id || '');
+        }
+        renderTab8Projects();
+        if (state.tab8SelectedProjectId) {
+          await loadTab8RawVideos(state.tab8SelectedProjectId, silent);
+        }
+      } catch (e) {
+        if (!silent) toast(e.message, 'error');
+      }
+    }
+
+    function renderTab8Projects() {
+      const listEl = document.getElementById('tab8-project-list');
+      if (!listEl) return;
+      const q = (document.getElementById('tab8-proj-search')?.value || '').trim().toLowerCase();
+      const projects = (state.tab8Projects || []).filter(p => {
+        if (!q) return true;
+        return String(p.name || '').toLowerCase().includes(q)
+          || String(p.folder_name || '').toLowerCase().includes(q)
+          || String(p.id || '').toLowerCase().includes(q);
+      });
+      if (!projects.length) {
+        listEl.innerHTML = '<div class="text-xs text-zinc-500 py-8 text-center">Không tìm thấy project nào.</div>';
+        return;
+      }
+      listEl.innerHTML = projects.map(p => {
+        const selected = p.id === state.tab8SelectedProjectId;
+        const lock = p.lock || { locked: false, reason: '', detail: '' };
+        const locked = !!lock.locked;
+        const lockBadge = locked
+          ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-500/40 font-semibold">${escapeHtml(lock.detail || '🔒 Chỉ xem')}</span>`
+          : '';
+        const folderDiff = p.folder_name && p.folder_name !== p.name
+          ? `<div class="text-[10px] text-cyan-300/80 truncate mt-0.5">📂 Thư mục: ${escapeHtml(p.folder_name)}</div>`
+          : `<div class="text-[10px] text-zinc-500 truncate mt-0.5">📂 ${escapeHtml(p.folder_name || p.id)}</div>`;
+        const disAttr = locked ? 'disabled title="Project đang chạy hoặc chờ hàng đợi — chỉ cho phép xem"' : '';
+        return `
+          <div onclick="selectTab8Project('${escapeHtml(p.id)}')" class="cursor-pointer rounded-xl border p-3 transition ${selected ? 'bg-indigo-950/35 border-indigo-500/60' : 'bg-zinc-950/70 border-zinc-800 hover:border-zinc-700'} ${locked ? 'opacity-75' : ''}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs sm:text-sm font-bold text-white truncate">${escapeHtml(p.name)}</span>
+                  ${p.is_active ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">Đang chọn</span>' : ''}
+                  ${lockBadge}
+                </div>
+                ${folderDiff}
+              </div>
+              <span class="shrink-0 text-[10px] text-zinc-400 mono">${Number(p.disk_mb || 0).toFixed(0)} MB</span>
+            </div>
+            <div class="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-zinc-800/70 text-[11px]">
+              <div class="text-zinc-400">🎬 ${p.raw_video_count || 0} thô · 📦 ${p.output_count || 0} out</div>
+              <div class="flex items-center gap-1 flex-wrap" onclick="event.stopPropagation()">
+                ${!p.is_active ? `<button type="button" onclick="activateProjectFromTab8('${escapeHtml(p.id)}')" class="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/30">Chọn</button>` : ''}
+                <button type="button" ${disAttr} onclick="renameProjectPromptTab8('${escapeHtml(p.id)}')" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 disabled:opacity-35 disabled:cursor-not-allowed">✏️ Tên</button>
+                <button type="button" ${disAttr} onclick="syncSingleProjectFolderName('${escapeHtml(p.id)}')" title="Lấy tên thư mục làm tên hiển thị" class="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-200 disabled:opacity-35 disabled:cursor-not-allowed">📂 Sync</button>
+                <button type="button" ${disAttr} onclick="deleteProjectFromTab8('${escapeHtml(p.id)}')" class="px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 disabled:opacity-35 disabled:cursor-not-allowed">🗑️</button>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    async function selectTab8Project(pid) {
+      state.tab8SelectedProjectId = pid;
+      renderTab8Projects();
+      await loadTab8RawVideos(pid);
+    }
+
+    async function activateProjectFromTab8(pid) {
+      try {
+        const data = await api('/api/projects/select', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid }),
+        });
+        renderProjectSelect(data);
+        await _reloadAllProjectViews();
+        await loadTab8Projects(true);
+        toast(`Đã chuyển sang Project: ${pid}`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function renameProjectPromptTab8(pid) {
+      const proj = (state.tab8Projects || []).find(p => p.id === pid);
+      if (!proj) return;
+      if (proj.lock?.locked) return toast(proj.lock.detail || 'Project đang chạy/chờ hàng đợi, chỉ xem!', 'warn');
+      const next = prompt(`Nhập tên hiển thị mới cho project "${proj.name}" (Thư mục: ${proj.folder_name || proj.id}):`, proj.name || '');
+      if (next === null) return;
+      const trimmed = next.trim();
+      if (!trimmed) return toast('Tên không được để trống!', 'warn');
+      try {
+        const data = await api('/api/projects/rename', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, new_name: trimmed, sync_from_folder: false }),
+        });
+        renderProjectSelect(data);
+        await loadTab8Projects(true);
+        toast(`Đã đổi tên project thành "${trimmed}"!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+        await loadTab8Projects(true);
+      }
+    }
+
+    async function syncSingleProjectFolderName(pid) {
+      try {
+        const data = await api('/api/projects/rename', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, sync_from_folder: true }),
+        });
+        renderProjectSelect(data);
+        await loadTab8Projects(true);
+        toast('Đã đồng bộ tên project theo tên thư mục!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+        await loadTab8Projects(true);
+      }
+    }
+
+    async function syncAllProjectFolderNames() {
+      try {
+        const data = await api('/api/projects/sync-folder-names', { method: 'POST' });
+        renderProjectSelect(data);
+        await loadTab8Projects(true);
+        const skipped = (data.skipped_locked || []).length;
+        toast(`Đã đồng bộ ${data.synced || 0} project theo tên thư mục${skipped ? ` (bỏ qua ${skipped} project đang khóa)` : ''}!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function deleteProjectFromTab8(pid) {
+      const proj = (state.tab8Projects || []).find(p => p.id === pid);
+      if (!proj) return;
+      if (proj.lock?.locked) return toast(proj.lock.detail || 'Project đang chạy/chờ hàng đợi, không thể xóa!', 'warn');
+      if (!confirm(`Xóa vĩnh viễn toàn bộ thư mục project "${proj.name}" (${proj.folder_name || proj.id})?\nHành động này không thể hoàn tác!`)) return;
+      try {
+        const data = await api('/api/projects/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid }),
+        });
+        renderProjectSelect(data);
+        if (state.tab8SelectedProjectId === pid) state.tab8SelectedProjectId = data.active_id || '';
+        await _reloadAllProjectViews();
+        await loadTab8Projects(true);
+        toast(`Đã xóa project ${pid}!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+        await loadTab8Projects(true);
+      }
+    }
+
+    async function loadTab8RawVideos(pid, silent = false) {
+      if (!pid) return;
+      try {
+        const data = await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos`);
+        state.tab8RawClips = data.clips || [];
+        state.tab8RawLock = data.lock || { locked: false, reason: '', detail: '' };
+        const proj = (state.tab8Projects || []).find(p => p.id === pid);
+        const titleEl = document.getElementById('tab8-raw-title');
+        const subEl = document.getElementById('tab8-raw-subtitle');
+        if (titleEl) titleEl.textContent = `🎬 ${proj ? proj.name : pid}`;
+        if (subEl) subEl.textContent = `${data.count || 0} video thô · Tổng ${Number(data.total_duration_sec || 0).toFixed(1)}s · ${Number(data.total_size_mb || 0).toFixed(1)} MB · Thư mục: ${proj?.folder_name || pid}`;
+        renderTab8RawVideos();
+      } catch (e) {
+        if (!silent) toast(e.message, 'error');
+      }
+    }
+
+    function renderTab8RawVideos() {
+      const listEl = document.getElementById('tab8-raw-list');
+      const bannerEl = document.getElementById('tab8-lock-banner');
+      const badgeEl = document.getElementById('tab8-raw-lock-badge');
+      const batchBtn = document.getElementById('tab8-btn-batch-prefix');
+      if (!listEl) return;
+
+      const lock = state.tab8RawLock || { locked: false, reason: '', detail: '' };
+      const locked = !!lock.locked;
+      if (bannerEl) {
+        if (locked) {
+          bannerEl.classList.remove('hidden');
+          bannerEl.textContent = `${lock.detail || '🔒 Project đang bận'} — Chế độ Chỉ xem đang bật để chống xung đột file (đổi tên, đánh số, xóa đã tạm khóa).`;
+        } else {
+          bannerEl.classList.add('hidden');
+          bannerEl.textContent = '';
+        }
+      }
+      if (badgeEl) {
+        if (locked) {
+          badgeEl.classList.remove('hidden');
+          badgeEl.className = 'text-[11px] px-2 py-0.5 rounded-full font-semibold bg-amber-500/20 text-amber-200 border border-amber-500/40';
+          badgeEl.textContent = lock.detail || '🔒 Chỉ xem';
+        } else {
+          badgeEl.classList.add('hidden');
+        }
+      }
+      if (batchBtn) batchBtn.disabled = locked || !(state.tab8RawClips || []).length;
+
+      const clips = state.tab8RawClips || [];
+      if (!clips.length) {
+        listEl.innerHTML = '<div class="text-xs text-zinc-500 py-10 text-center border border-dashed border-zinc-800 rounded-xl">Project này chưa có video thô trong 02_video_tho/.</div>';
+        return;
+      }
+
+      const disAttr = locked ? 'disabled title="Project đang chạy hoặc chờ hàng đợi — chỉ xem"' : '';
+      listEl.innerHTML = clips.map((c, idx) => {
+        const recBadge = c.has_recorded_meta && c.recorded_display
+          ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">📅 Quay: ${escapeHtml(c.recorded_display)}</span>`
+          : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700" title="File không nhúng ngày quay gốc, fallback về ngày file">🕒 File: ${escapeHtml(c.recorded_display || 'N/A')}</span>`;
+        const devBadge = c.device_model
+          ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">📱 ${escapeHtml(c.device_model)}</span>`
+          : '';
+        const resLabel = (c.width && c.height) ? `${c.width}×${c.height}${c.is_4k ? ' (4K)' : ''}` : 'N/A';
+        const techBadge = `<span class="px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 mono">🎞️ ${escapeHtml(resLabel)} · ${c.fps || 0}fps · ${escapeHtml(c.codec || '?')} · ${Number(c.duration_sec || 0).toFixed(1)}s · ${Number(c.size_mb || 0).toFixed(1)} MB</span>`;
+        const encBadge = c.encoder ? `<span class="px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800">${escapeHtml(c.encoder)}</span>` : '';
+        return `
+          <div class="rounded-xl border border-zinc-800 bg-zinc-950/75 p-3 space-y-2 ${locked ? 'opacity-75' : ''}">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0 flex items-center gap-2">
+                <span class="shrink-0 w-6 h-6 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center justify-center">${idx + 1}</span>
+                <span class="text-xs sm:text-sm font-semibold text-white truncate" title="${escapeHtml(c.rel_path)}">${escapeHtml(c.name || c.rel_path)}</span>
+              </div>
+              <div class="shrink-0 flex items-center gap-1">
+                <button type="button" onclick="openTab8VideoPreview('${escapeHtml(c.url || '')}', '${escapeHtml(c.name || c.rel_path)}')" class="px-2 py-1 rounded bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 text-[11px]">▶️ Xem</button>
+                <button type="button" ${disAttr} onclick="moveTab8RawVideo(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] disabled:opacity-30">⬆️</button>
+                <button type="button" ${disAttr} onclick="moveTab8RawVideo(${idx}, 1)" ${idx === clips.length - 1 ? 'disabled' : ''} class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] disabled:opacity-30">⬇️</button>
+                <button type="button" ${disAttr} onclick="renameTab8RawVideo('${escapeHtml(c.rel_path)}', '${escapeHtml(c.name || '')}')" class="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] disabled:opacity-35 disabled:cursor-not-allowed">✏️ Đổi tên</button>
+                <button type="button" ${disAttr} onclick="deleteTab8RawVideo('${escapeHtml(c.rel_path)}', '${escapeHtml(c.name || '')}')" class="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 text-[11px] disabled:opacity-35 disabled:cursor-not-allowed">🗑️</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+              ${recBadge}
+              ${devBadge}
+              ${techBadge}
+              ${encBadge}
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function openTab8VideoPreview(url, name) {
+      if (!url) return toast('Không tìm thấy đường dẫn video!', 'warn');
+      if (typeof openPreviewModal === 'function') {
+        openPreviewModal({ url, name, kind: 'video', rel_path: name });
+      } else {
+        window.open(url, '_blank');
+      }
+    }
+
+    function moveTab8RawVideo(idx, delta) {
+      if (state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
+      const arr = state.tab8RawClips || [];
+      const target = idx + delta;
+      if (target < 0 || target >= arr.length) return;
+      const tmp = arr[idx];
+      arr[idx] = arr[target];
+      arr[target] = tmp;
+      renderTab8RawVideos();
+    }
+
+    function _extractImgNum(name) {
+      const m = String(name || '').match(/(\d{3,6})/);
+      return m ? parseInt(m[1], 10) : Number.MAX_SAFE_INTEGER;
+    }
+
+    function sortTab8RawVideos(mode) {
+      const clips = state.tab8RawClips || [];
+      if (!clips.length) return;
+      const asc = state._tab8SortDirs[mode] !== false;
+      clips.sort((a, b) => {
+        if (mode === 'recorded') {
+          const ta = Number(a.recorded_ts || a.mtime || 0);
+          const tb = Number(b.recorded_ts || b.mtime || 0);
+          if (ta !== tb) return asc ? (ta - tb) : (tb - ta);
+        } else if (mode === 'mtime') {
+          const ma = Number(a.mtime || 0);
+          const mb = Number(b.mtime || 0);
+          if (ma !== mb) return asc ? (ma - mb) : (mb - ma);
+        } else if (mode === 'img_num') {
+          const ia = _extractImgNum(a.name || a.rel_path);
+          const ib = _extractImgNum(b.name || b.rel_path);
+          if (ia !== ib) return asc ? (ia - ib) : (ib - ia);
+        }
+        const na = String(a.name || a.rel_path || '');
+        const nb = String(b.name || b.rel_path || '');
+        return asc
+          ? na.localeCompare(nb, undefined, { numeric: true, sensitivity: 'base' })
+          : nb.localeCompare(na, undefined, { numeric: true, sensitivity: 'base' });
+      });
+      state._tab8SortDirs[mode] = !asc;
+      renderTab8RawVideos();
+      const labelMap = { recorded: 'Ngày quay gốc', img_num: 'Số IMG_xxxx', name: 'Tên file', mtime: 'Ngày tải' };
+      toast(`Đã sắp xếp theo ${labelMap[mode] || mode} (${asc ? 'Tăng dần' : 'Giảm dần'}) — bấm "Đánh số 01_, 02_" để lưu vào tên file!`, 'info');
+    }
+
+    async function renameTab8RawVideo(relPath, currentName) {
+      const pid = state.tab8SelectedProjectId;
+      if (!pid) return;
+      if (state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
+      const next = prompt(`Đổi tên video "${currentName}":`, currentName);
+      if (next === null) return;
+      const trimmed = next.trim();
+      if (!trimmed || trimmed === currentName) return;
+      try {
+        await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos/rename`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rel_path: relPath, new_name: trimmed }),
+        });
+        await loadTab8RawVideos(pid, true);
+        if (pid === state.activeProjectId && typeof loadLongformClips === 'function') loadLongformClips();
+        toast(`Đã đổi tên thành ${trimmed}!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+        await loadTab8RawVideos(pid, true);
+      }
+    }
+
+    async function batchPrefixTab8RawVideos() {
+      const pid = state.tab8SelectedProjectId;
+      if (!pid) return;
+      if (state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
+      const ordered = (state.tab8RawClips || []).map(c => c.rel_path);
+      if (!ordered.length) return;
+      if (!confirm(`Đánh số thứ tự 01_, 02_, ... cho ${ordered.length} video theo đúng thứ tự đang hiển thị?`)) return;
+      try {
+        const res = await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos/batch-prefix`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ordered_rel_paths: ordered }),
+        });
+        await loadTab8RawVideos(pid, true);
+        if (pid === state.activeProjectId && typeof loadLongformClips === 'function') loadLongformClips();
+        toast(`Đã đánh số thứ tự cho ${res.renamed || 0} video!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+        await loadTab8RawVideos(pid, true);
+      }
+    }
+
+    async function deleteTab8RawVideo(relPath, name) {
+      const pid = state.tab8SelectedProjectId;
+      if (!pid) return;
+      if (state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
+      if (!confirm(`Xóa video thô "${name}" khỏi project?`)) return;
+      try {
+        await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos/delete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rel_path: relPath }),
+        });
+        await loadTab8Projects(true);
+        if (pid === state.activeProjectId && typeof loadLongformClips === 'function') loadLongformClips();
+        toast(`Đã xóa ${name}!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+        await loadTab8RawVideos(pid, true);
+      }
     }
 
     function syncMotionZoomUi() {
