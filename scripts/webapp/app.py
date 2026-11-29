@@ -10256,6 +10256,55 @@ def api_generate_project_output_meta(payload: dict[str, Any]):
     }
 
 
+@app.post("/api/projects/outputs/thumbnail/recut")
+def api_recut_project_output_thumbnail(payload: dict[str, Any]):
+    pid = str(payload.get("project_id") or "").strip()
+    name = Path(str(payload.get("name") or "")).name
+    try:
+        req_seek = float(payload.get("seek_sec") if payload.get("seek_sec") is not None else 2.0)
+    except Exception:
+        req_seek = 2.0
+    if not pid or not name or not name.lower().endswith(".mp4"):
+        raise HTTPException(status_code=400, detail="Thiếu project_id hoặc tên file mp4.")
+    p_root = get_project_root(pid).resolve()
+    mp4_fp = (p_root / "05_output" / name).resolve()
+    if not mp4_fp.is_relative_to(p_root) or not mp4_fp.exists() or not mp4_fp.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy video gốc.")
+
+    probe = probe_media(mp4_fp)
+    dur = float(probe.get("duration_sec") or 10.0)
+    w, h = int(probe.get("width") or 1920), int(probe.get("height") or 1080)
+    ar = "16:9" if w > h else "9:16"
+    clamped_seek = round(max(0.3, min(req_seek, max(0.3, dur - 0.5))), 2)
+
+    t_fp = _thumb_path(p_root, name)
+    ok = _generate_video_thumbnail(mp4_fp, t_fp, aspect_ratio=ar, seek_sec=clamped_seek)
+    if not ok:
+        raise HTTPException(status_code=500, detail="Không cắt được thumbnail từ video.")
+
+    ws_dir = p_root / "04_workspace"
+    hist_p = ws_dir / "render_history.json"
+    cur_hist: dict[str, Any] = {}
+    if hist_p.exists():
+        try:
+            loaded_h = json.loads(hist_p.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded_h, dict):
+                cur_hist = loaded_h
+        except Exception:
+            cur_hist = {}
+    existing = dict(cur_hist.get(name) or {})
+    existing["thumb_seek_sec"] = clamped_seek
+    _record_render_history(ws_dir, name, existing)
+
+    return {
+        "ok": True,
+        "seek_sec": clamped_seek,
+        "thumbnail_ready": True,
+        "thumbnail_url": f"/api/projects/outputs/thumbnail?project_id={pid}&name={name}&t={int(time.time() * 1000)}",
+        "thumbnail_rel_path": f"05_output/_thumbnails/{t_fp.name}",
+    }
+
+
 def _delete_single_output_file(p_root: Path, name: str) -> tuple[bool, int]:
     safe_name = Path(str(name or "")).name
     if not safe_name or ".." in str(name or ""):

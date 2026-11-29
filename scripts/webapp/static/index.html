@@ -1005,6 +1005,17 @@
             <img id="om-thumb-img" src="" alt="Thumbnail" class="hidden max-h-56 w-auto object-contain" />
             <span id="om-thumb-empty" class="text-[11px] text-zinc-500 p-4">Chưa có Thumbnail. Bấm "🎞️ Lấy từ Intro đầu video (2s)" ở trên để tạo ngay!</span>
           </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/70 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-[11px]">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-zinc-400">⏱️ Mốc cắt:</span>
+              <input id="om-thumb-seek-input" type="number" step="0.5" min="0.3" value="2" class="w-16 rounded bg-zinc-950 border border-zinc-700 px-2 py-0.5 text-zinc-100 mono text-[11px]" />
+              <span class="text-zinc-500">giây</span>
+              <button type="button" onclick="recutOutputThumbnail(-1)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 font-semibold">⏪ -1s</button>
+              <button type="button" onclick="recutOutputThumbnail(1)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-amber-200 font-semibold">⏩ +1s</button>
+              <button type="button" onclick="recutOutputThumbnail(2)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-amber-300 font-semibold">⏩ +2s</button>
+            </div>
+            <button type="button" id="btn-om-recut" onclick="recutOutputThumbnail(0)" class="px-2.5 py-1 rounded-lg bg-amber-600/80 hover:bg-amber-500 text-white font-semibold">📸 Cắt lại mốc này</button>
+          </div>
           <div id="om-thumb-actions" class="hidden grid grid-cols-2 gap-2">
             <button type="button" onclick="downloadModalThumbnail()" class="py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold truncate">⬇️ Tải Thumbnail (.jpg)</button>
             <button type="button" onclick="saveModalThumbnailIphone()" class="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold truncate">📲 Lưu Thumbnail iPhone</button>
@@ -9583,6 +9594,41 @@
     state._galleryOutputsMap = {};
     state._activeMetaItem = null;
 
+    async function recutOutputThumbnail(deltaSec = 0) {
+      const o = state._activeMetaItem;
+      if (!o) return;
+      const seekInp = document.getElementById('om-thumb-seek-input');
+      const curVal = parseFloat(seekInp?.value || '2') || 2.0;
+      const nextSeek = Math.max(0.3, Math.round((curVal + Number(deltaSec || 0)) * 100) / 100);
+      if (seekInp) seekInp.value = String(nextSeek);
+      const btn = document.getElementById('btn-om-recut');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang cắt...'; }
+      try {
+        const res = await api('/api/projects/outputs/thumbnail/recut', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: o.project_id, name: o.name, seek_sec: nextSeek }),
+        });
+        if (seekInp) seekInp.value = String(res.seek_sec);
+        o.thumbnail_ready = true;
+        o.thumbnail_url = res.thumbnail_url;
+        o.thumbnail_rel_path = res.thumbnail_rel_path;
+        o.render_meta = { ...(o.render_meta || {}), thumb_seek_sec: res.seek_sec };
+        const img = document.getElementById('om-thumb-img');
+        const empty = document.getElementById('om-thumb-empty');
+        const acts = document.getElementById('om-thumb-actions');
+        if (img) { img.src = res.thumbnail_url; img.classList.remove('hidden'); }
+        if (empty) empty.classList.add('hidden');
+        if (acts) acts.classList.remove('hidden');
+        if (typeof renderOutputGallery === 'function') renderOutputGallery();
+        toast(`Đã cắt lại Thumbnail tại giây ${res.seek_sec}s!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📸 Cắt lại mốc này'; }
+      }
+    }
+
     function openOutputMetaModal(pid, name) {
       const o = state._galleryOutputsMap[`${pid}::${name}`];
       if (!o) return;
@@ -9590,6 +9636,8 @@
       const m = o.render_meta || {};
       document.getElementById('om-filename').textContent = `${o.project_name || pid} / ${name}`;
       document.getElementById('om-ar-badge').textContent = m.aspect_ratio || (o.width > o.height ? '16:9' : '9:16');
+      const seekInp = document.getElementById('om-thumb-seek-input');
+      if (seekInp) seekInp.value = String(m.thumb_seek_sec !== undefined && m.thumb_seek_sec !== null ? m.thumb_seek_sec : 2);
 
       const img = document.getElementById('om-thumb-img');
       const empty = document.getElementById('om-thumb-empty');
