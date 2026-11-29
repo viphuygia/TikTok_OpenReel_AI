@@ -7161,6 +7161,7 @@ def _attach_output_assets(
         out_meta["social_description"] = sd
     t_dest = _thumb_path(proj_root, mp4_path.name)
     if not t_dest.exists():
+        thumb_seek = float(out_meta.get("thumb_seek_sec") or 2.0)
         _generate_video_thumbnail(
             mp4_path,
             t_dest,
@@ -7169,6 +7170,7 @@ def _attach_output_assets(
             badge_text="VLOG 4K" if "long" in mode else "TIKTOK",
             accent_color=str(out_meta.get("accent_color") or "#F59E0B"),
             aspect_ratio=ar,
+            seek_sec=thumb_seek,
         )
     return out_meta
 
@@ -7840,6 +7842,7 @@ def _execute_longform_vlog_pipeline(
                 "plate_blur_enabled": bool(fp_cfg.get("plate_blur_enabled")),
                 "auto_render_360p": bool(getattr(req, "auto_render_360p", False)),
                 "product_note": str(req.product_note or "")[:240],
+                "thumb_seek_sec": round(float((ar_plan.get("main_window") or [0.0, 0.0])[0]) + 2.0, 2),
                 "has_snapshot": True,
                 "chapters_summary": [
                     f"C{c.get('index')}: {c.get('chapter_title')}" for c in (ch_script.get("chapters") or [])
