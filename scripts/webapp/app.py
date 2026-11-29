@@ -8840,6 +8840,44 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
     return snap
 
 
+PIPELINE_DEFAULT_KEYS = (
+    "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec",
+    "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
+    "content_vibe", "pacing_preset", "voice_preset", "tts_engine", "edge_voice",
+    "bgm_track", "title_style", "subtitle_style", "subtitle_lang",
+    "sticker_density", "sticker_style", "render_engine", "innovation_preset",
+    "sfx_level", "transition_level", "icon_density", "visual_theme",
+    "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
+    "disable_flash_shake", "disclaimer_enabled", "disclaimer_text",
+    "face_blur_enabled", "face_blur_mode", "face_blur_style", "face_blur_icon",
+    "face_blur_padding", "face_blur_hold_sec",
+    "plate_blur_enabled", "plate_blur_mode", "plate_blur_style",
+    "short_content_mode", "longform_random_mode", "longform_random_count",
+)
+
+
+@app.get("/api/pipeline/defaults")
+def api_get_pipeline_defaults():
+    cfg = load_config()
+    defaults = cfg.get("auto_pipeline_defaults")
+    if not isinstance(defaults, dict):
+        defaults = {}
+    clean = {k: defaults[k] for k in PIPELINE_DEFAULT_KEYS if k in defaults}
+    return {"ok": True, "defaults": clean}
+
+
+@app.post("/api/pipeline/defaults")
+def api_save_pipeline_defaults(payload: dict[str, Any]):
+    raw_in = payload.get("defaults") if isinstance(payload.get("defaults"), dict) else payload
+    if not isinstance(raw_in, dict):
+        raise HTTPException(status_code=400, detail="Payload defaults không hợp lệ.")
+    clean = {k: raw_in[k] for k in PIPELINE_DEFAULT_KEYS if k in raw_in and raw_in[k] is not None}
+    cfg = load_config()
+    cfg["auto_pipeline_defaults"] = clean
+    save_config(cfg)
+    return {"ok": True, "defaults": clean, "saved_keys": len(clean)}
+
+
 @app.post("/api/pipeline/stop")
 def api_pipeline_stop(req: PipelineStopReq):
     mode = str(req.mode or "after_current").strip().lower()

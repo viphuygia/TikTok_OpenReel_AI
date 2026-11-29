@@ -761,7 +761,10 @@
         <div id="auto-queue-list" class="space-y-1"></div>
       </div>
       <div class="px-5 py-3.5 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-zinc-950/60">
-        <button type="button" onclick="addCurrentConfigToRenderQueue()" title="Lưu cấu hình Project đang chọn (Ngắn hoặc Dài) vào hàng đợi để chạy ghép nhiều kiểu liên tiếp" class="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-xs font-semibold text-amber-200">➕ Thêm vào hàng đợi</button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="addCurrentConfigToRenderQueue()" title="Lưu cấu hình Project đang chọn (Ngắn hoặc Dài) vào hàng đợi để chạy ghép nhiều kiểu liên tiếp" class="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-xs font-semibold text-amber-200">➕ Thêm vào hàng đợi</button>
+          <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số chung hiện tại (Vibe, Tiết tấu, Giọng, Nhạc, Phụ đề, Chất lượng, Che mặt...) làm mặc định cho mọi lần mở sau" class="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-xs font-semibold text-cyan-200">💾 Lưu làm mặc định</button>
+        </div>
         <div class="flex items-center gap-2 ml-auto">
           <button type="button" onclick="closeAutoPipelineModal()" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Hủy</button>
           <button id="btn-confirm-auto-pipeline" type="button" onclick="confirmRunOneClickPipeline()" class="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow-lg">✅ Xác nhận &amp; Bắt đầu Tạo Video</button>
@@ -5661,6 +5664,79 @@
       }
     }
 
+    async function loadAutoPipelineDefaults() {
+      try {
+        const res = await api('/api/pipeline/defaults');
+        const d = res?.defaults || {};
+        if (d && Object.keys(d).length > 0) {
+          applyModalConfigToDom(d);
+        }
+      } catch (e) {}
+    }
+
+    async function saveAutoPipelineDefaults() {
+      const btn = document.getElementById('btn-save-pipeline-defaults');
+      const pid = state.activeConfigProjId || state.activeProjectId || '_defaults';
+      const fullCfg = captureCurrentModalConfig(pid) || {};
+      const defaultsPayload = {
+        pipeline_category: state.pipelineCategory || 'short_tiktok',
+        aspect_ratio: fullCfg.aspect_ratio,
+        quality_preset: fullCfg.quality_preset,
+        target_duration_sec: fullCfg.target_duration_sec,
+        auto_fit_duration: fullCfg.auto_fit_duration,
+        keep_clip_audio: fullCfg.keep_clip_audio,
+        auto_render_360p: fullCfg.auto_render_360p,
+        content_vibe: fullCfg.content_vibe,
+        pacing_preset: fullCfg.pacing_preset,
+        voice_preset: fullCfg.voice_preset,
+        bgm_track: fullCfg.bgm_track,
+        title_style: fullCfg.title_style,
+        subtitle_style: fullCfg.subtitle_style,
+        subtitle_lang: fullCfg.subtitle_lang,
+        sticker_density: fullCfg.sticker_density,
+        sticker_style: fullCfg.sticker_style,
+        render_engine: fullCfg.render_engine,
+        innovation_preset: fullCfg.innovation_preset,
+        sfx_level: fullCfg.sfx_level,
+        transition_level: fullCfg.transition_level,
+        icon_density: fullCfg.icon_density,
+        visual_theme: fullCfg.visual_theme,
+        mute_voice: fullCfg.mute_voice,
+        hide_subtitles: fullCfg.hide_subtitles,
+        enable_motion_zoom: fullCfg.enable_motion_zoom,
+        disable_vibe_filter: fullCfg.disable_vibe_filter,
+        disable_flash_shake: fullCfg.disable_flash_shake,
+        disclaimer_enabled: fullCfg.disclaimer_enabled,
+        disclaimer_text: fullCfg.disclaimer_text,
+        face_blur_enabled: fullCfg.face_blur_enabled,
+        face_blur_mode: fullCfg.face_blur_mode,
+        face_blur_style: fullCfg.face_blur_style,
+        face_blur_icon: fullCfg.face_blur_icon,
+        face_blur_padding: fullCfg.face_blur_padding,
+        face_blur_hold_sec: fullCfg.face_blur_hold_sec,
+        plate_blur_enabled: fullCfg.plate_blur_enabled,
+        plate_blur_mode: fullCfg.plate_blur_mode,
+        plate_blur_style: fullCfg.plate_blur_style,
+        short_content_mode: fullCfg.short_content_mode,
+        longform_random_mode: fullCfg.longform_random_mode,
+        longform_random_count: fullCfg.longform_random_count,
+      };
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang lưu...'; }
+      try {
+        const res = await api('/api/pipeline/defaults', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ defaults: defaultsPayload }),
+        });
+        try { localStorage.setItem('openreel_auto_360p', defaultsPayload.auto_render_360p ? '1' : '0'); } catch (e) {}
+        toast(`Đã lưu ${res.saved_keys || 0} thông số mặc định cho mọi lần Tạo Video sau!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '💾 Lưu làm mặc định'; }
+      }
+    }
+
     async function openAutoPipelineModal() {
       try {
         const saved360 = localStorage.getItem('openreel_auto_360p');
@@ -5700,6 +5776,8 @@
           hfBadge.className = eng.hyperframes?.available ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold';
         }
       } catch (e) {}
+
+      await loadAutoPipelineDefaults();
 
       updateAutoModalMixUi();
       renderAutoQueuePanel();
@@ -6202,13 +6280,18 @@
       setVal('longform-quality', cfg.quality_preset);
       setChk('chk-longform-autofit', cfg.auto_fit_duration);
       setChk('chk-longform-keep-audio', cfg.keep_clip_audio);
-      setVal('longform-title', cfg.vlog_title ?? '');
+      if (cfg.pipeline_category && typeof selectPipelineCategory === 'function') {
+        selectPipelineCategory(cfg.pipeline_category);
+      }
+      if (cfg.vlog_title !== undefined) setVal('longform-title', cfg.vlog_title);
       setVal('longform-title-style', cfg.title_style || 'auto');
       setVal('longform-subtitle-style', cfg.subtitle_style || 'auto');
-      setChk('chk-auto-render-360p', !!cfg.auto_render_360p);
-      setVal('longform-topic-note', cfg.product_note ?? '');
-      setVal('short-story-note', cfg.product_note ?? '');
-      setShortContentMode(cfg.short_content_mode || 'brand_brief');
+      if (cfg.auto_render_360p !== undefined) setChk('chk-auto-render-360p', !!cfg.auto_render_360p);
+      if (cfg.product_note !== undefined) {
+        setVal('longform-topic-note', cfg.product_note);
+        setVal('short-story-note', cfg.product_note);
+      }
+      if (cfg.short_content_mode) setShortContentMode(cfg.short_content_mode);
       setChk('chk-longform-preserve-script', cfg.preserve_longform_script);
       setChk('chk-longform-random', cfg.longform_random_mode);
       setVal('longform-random-count', cfg.longform_random_count);

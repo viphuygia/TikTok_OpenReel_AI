@@ -2619,8 +2619,10 @@ def render_vlog_remotion_overlays(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     is_portrait = aspect_ratio != "16:9"
-    # Render Remotion overlays at crisp 1080p/1920x1080 then upscale onto 4K/2K master cleanly (~3x faster)
+    # Render Remotion overlays at crisp 1080p/1920x1080 for 1080p/2K/4K, or scaled 480p for fast draft review
     ov_w, ov_h = (1080, 1920) if is_portrait else (1920, 1080)
+    target_res = plan.get("target_resolution") or [ov_w, ov_h]
+    remotion_scale = "0.444444" if min(int(target_res[0] or ov_w), int(target_res[1] or ov_h)) <= 480 else ""
     total_dur = float(plan.get("target_duration_sec") or 300.0)
     overlays: list[dict[str, Any]] = []
 
@@ -2663,6 +2665,8 @@ def render_vlog_remotion_overlays(
             "--codec=vp9",
             "--pixel-format=yuva420p",
         ]
+        if remotion_scale:
+            cmd.append(f"--scale={remotion_scale}")
         if browser_exe:
             cmd.append(f"--browser-executable={browser_exe}")
         try:
@@ -3226,9 +3230,15 @@ def render_longform_ffmpeg_vlog(
         seg_files: list[Path] = []
         total_segs = len(segments)
 
-        for idx, seg in enumerate(segments, start=1):
-            if progress_cb:
-                progress_cb(idx, total_segs)
+        import concurrent.futures as _cf
+        import threading as _th
+
+        seg_results: dict[int, Path] = {}
+        done_count = 0
+        prog_lock = _th.Lock()
+
+        def _cut_one_seg(idx: int, seg: dict[str, Any]) -> tuple[int, Path]:
+            nonlocal done_count
             src_p = Path(seg["abs_path"])
             st = float(seg.get("start") or 0.0)
             dur = max(0.5, round(float(seg.get("duration") or 3.0) * 30.0) / 30.0)
@@ -3285,7 +3295,19 @@ def render_longform_ffmpeg_vlog(
                     override_cfg=face_privacy_cfg,
                     ffmpeg_bin=ffmpeg_bin,
                 )
-            seg_files.append(seg_out)
+            if progress_cb:
+                with prog_lock:
+                    done_count += 1
+                    progress_cb(done_count, total_segs)
+            return idx, seg_out
+
+        max_workers = min(3, max(1, total_segs))
+        with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futs = [pool.submit(_cut_one_seg, idx, seg) for idx, seg in enumerate(segments, start=1)]
+            for fut in _cf.as_completed(futs):
+                s_idx, s_path = fut.result()
+                seg_results[s_idx] = s_path
+        seg_files = [seg_results[i] for i in range(1, total_segs + 1)]
 
         concat_list = tmp_path / "concat.txt"
         concat_list.write_text("\n".join(f"file '{p.as_posix()}'" for p in seg_files), encoding="utf-8")
