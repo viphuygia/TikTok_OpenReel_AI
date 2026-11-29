@@ -6833,8 +6833,76 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+FILE_GLOBAL_PIPELINE_DEFAULTS = PROJECT_ROOT / "global_pipeline_defaults.json"
+FILE_PIPELINE_QUEUE_STATE = PROJECT_ROOT / "pipeline_queue_state.json"
+
+
+def _persist_live_queue_locked() -> None:
+    try:
+        items = []
+        for q in LIVE_PIPELINE_QUEUE:
+            req_obj = q.get("req")
+            req_dict = req_obj.model_dump() if hasattr(req_obj, "model_dump") else (dict(req_obj) if isinstance(req_obj, dict) else {})
+            items.append(
+                {
+                    "id": str(q.get("id") or ""),
+                    "project_id": str(q.get("project_id") or ""),
+                    "project_name": str(q.get("project_name") or ""),
+                    "req": req_dict,
+                }
+            )
+        FILE_PIPELINE_QUEUE_STATE.write_text(
+            json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except Exception:
+        pass
+
+
 def _sync_pending_queue_locked() -> None:
     PIPELINE_STATE["pending_queue"] = [_job_summary(j) for j in LIVE_PIPELINE_QUEUE]
+    _persist_live_queue_locked()
+
+
+def _restore_live_queue_on_startup() -> int:
+    if not FILE_PIPELINE_QUEUE_STATE.exists():
+        return 0
+    try:
+        raw = json.loads(FILE_PIPELINE_QUEUE_STATE.read_text(encoding="utf-8-sig"))
+        if not isinstance(raw, list) or not raw:
+            return 0
+        restored: list[dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, dict) or not isinstance(item.get("req"), dict):
+                continue
+            try:
+                req_obj = OneClickPipelineReq(**item["req"])
+            except Exception:
+                continue
+            restored.append(
+                {
+                    "id": str(item.get("id") or ""),
+                    "project_id": str(item.get("project_id") or ""),
+                    "project_name": str(item.get("project_name") or item.get("project_id") or ""),
+                    "req": req_obj,
+                }
+            )
+        if not restored:
+            return 0
+        with PIPELINE_LOCK:
+            LIVE_PIPELINE_QUEUE.clear()
+            LIVE_PIPELINE_QUEUE.extend(restored)
+            PIPELINE_STATE["pending_queue"] = [_job_summary(j) for j in LIVE_PIPELINE_QUEUE]
+            PIPELINE_STATE["queue_total"] = len(LIVE_PIPELINE_QUEUE)
+            PIPELINE_STATE["stopped"] = True
+            PIPELINE_STATE["message"] = (
+                f"📋 Đã khôi phục {len(LIVE_PIPELINE_QUEUE)} tác vụ chờ từ phiên trước — bấm 'Tiếp tục hàng đợi' để chạy."
+            )
+        return len(restored)
+    except Exception:
+        return 0
+
+
+_restore_live_queue_on_startup()
 
 
 def _extract_result_output_files(res: Any) -> list[str]:
@@ -6864,6 +6932,7 @@ def _reset_pipeline_state_locked(
     if not preserve_queue:
         LIVE_PIPELINE_QUEUE.clear()
         PIPELINE_STATE["pending_queue"] = []
+        _persist_live_queue_locked()
     if not preserve_history:
         PIPELINE_STATE["session_history"] = []
         PIPELINE_STATE["queue_completed"] = 0
@@ -9150,10 +9219,18 @@ PIPELINE_DEFAULT_KEYS = (
 
 @app.get("/api/pipeline/defaults")
 def api_get_pipeline_defaults():
-    cfg = load_config()
-    defaults = cfg.get("auto_pipeline_defaults")
-    if not isinstance(defaults, dict):
-        defaults = {}
+    defaults: dict[str, Any] = {}
+    if FILE_GLOBAL_PIPELINE_DEFAULTS.exists():
+        try:
+            loaded = json.loads(FILE_GLOBAL_PIPELINE_DEFAULTS.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                defaults = loaded
+        except Exception:
+            defaults = {}
+    if not defaults:
+        legacy = load_config().get("auto_pipeline_defaults")
+        if isinstance(legacy, dict):
+            defaults = legacy
     clean = {k: defaults[k] for k in PIPELINE_DEFAULT_KEYS if k in defaults}
     return {"ok": True, "defaults": clean}
 
@@ -9164,9 +9241,9 @@ def api_save_pipeline_defaults(payload: dict[str, Any]):
     if not isinstance(raw_in, dict):
         raise HTTPException(status_code=400, detail="Payload defaults không hợp lệ.")
     clean = {k: raw_in[k] for k in PIPELINE_DEFAULT_KEYS if k in raw_in and raw_in[k] is not None}
-    cfg = load_config()
-    cfg["auto_pipeline_defaults"] = clean
-    save_config(cfg)
+    FILE_GLOBAL_PIPELINE_DEFAULTS.write_text(
+        json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return {"ok": True, "defaults": clean, "saved_keys": len(clean)}
 
 
