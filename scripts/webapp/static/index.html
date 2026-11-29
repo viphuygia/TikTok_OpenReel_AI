@@ -10125,9 +10125,9 @@
           body: JSON.stringify({ project_id: projectId, name }),
         });
         if (res.status === 'ready') {
-          toast(`Bản 360p đã sẵn sàng (${res.size_mb} MB)!`, 'success');
+          toast(`Bản ${res.quality || '480p'} đã sẵn sàng (${res.size_mb} MB)!`, 'success');
         } else {
-          toast('Đang nén bản 360p bằng GPU RTX 4060, đợi vài giây rồi tải nhé...', 'success');
+          toast('Đang nén bản 480p bằng GPU RTX 4060, đợi vài giây rồi tải nhé...', 'success');
         }
         await loadOutputGallery(state.galleryProjectId || 'all');
       } catch (e) {
@@ -10180,7 +10180,7 @@
         return { project_id: k.slice(0, sep), name: k.slice(sep + 2) };
       }).filter((x) => x.project_id && x.name);
       if (!items.length) return;
-      if (!confirm(`Xóa ${items.length} video đã chọn (bao gồm bản 360p & thumbnail đi kèm)?\n(Ảnh đẹp đã cắt sẽ được giữ nguyên)`)) return;
+      if (!confirm(`Xóa ${items.length} video đã chọn (bao gồm bản review 480p & thumbnail đi kèm)?\n(Ảnh đẹp đã cắt sẽ được giữ nguyên)`)) return;
       try {
         const res = await api('/api/projects/outputs/delete-batch', {
           method: 'POST',
