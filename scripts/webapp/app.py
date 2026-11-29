@@ -4966,14 +4966,19 @@ def api_longform_clips(project_id: str | None = None):
     import longform_vlog as _lf
 
     pid = str(project_id or "").strip()
+    eff_pid = pid or ACTIVE_PROJECT_ID
     proj_root = get_project_root(pid) if pid else DIR_VIDEO_THO.parent
     raw_dir = proj_root / "02_video_tho"
     saved_order, sort_mode = _load_saved_ordered_clips_meta(proj_root)
     clips = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=saved_order or None)
+    for c in clips:
+        rel = str(c.get("rel_path") or "").lstrip("/")
+        c["url"] = f"/files/projects/{eff_pid}/02_video_tho/{rel}" if (PROJECT_ROOT / "projects" / eff_pid).exists() else ""
+        c["has_recorded_meta"] = float(c.get("recorded_ts") or 0.0) > 0.0
     total_dur = round(sum(float(c.get("duration_sec") or 0.0) for c in clips), 2)
     return {
         "ok": True,
-        "project_id": pid or ACTIVE_PROJECT_ID,
+        "project_id": eff_pid,
         "clips": clips,
         "sort_mode": sort_mode,
         "count": len(clips),
