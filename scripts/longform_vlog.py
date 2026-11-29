@@ -3544,26 +3544,48 @@ def render_longform_ffmpeg_vlog(
                 f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
             )
             color_tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
-            if keep_clip_audio and not _has_audio_stream(ffprobe_bin, src_p):
-                cmd = [
+            needs_silent = bool(keep_clip_audio and not _has_audio_stream(ffprobe_bin, src_p))
+
+            def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool) -> list[str]:
+                if force_silent_audio:
+                    return [
+                        ffmpeg_bin, "-y", "-ss", f"{st:.3f}", "-t", f"{dur:.3f}", "-i", str(src_p),
+                        "-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=44100:cl=stereo",
+                        "-map", "0:v:0", "-map", "1:a:0", "-vf", vf,
+                        "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
+                        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k", "-shortest", str(seg_out),
+                    ]
+                c = [
                     ffmpeg_bin, "-y", "-ss", f"{st:.3f}", "-t", f"{dur:.3f}", "-i", str(src_p),
-                    "-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=44100:cl=stereo",
-                    "-map", "0:v:0", "-map", "1:a:0", "-vf", vf,
-                    "-c:v", vcodec_seg, *vargs_seg, "-pix_fmt", "yuv420p", *color_tags,
-                    "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k", "-shortest", str(seg_out),
-                ]
-            else:
-                cmd = [
-                    ffmpeg_bin, "-y", "-ss", f"{st:.3f}", "-t", f"{dur:.3f}", "-i", str(src_p),
-                    "-vf", vf, "-c:v", vcodec_seg, *vargs_seg, "-pix_fmt", "yuv420p", *color_tags,
+                    "-vf", vf, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                 ]
                 if keep_clip_audio:
                     seg_audio_vol = "0.85" if ambient_swell else "0.45"
-                    cmd.extend(["-af", f"aresample=44100,volume={seg_audio_vol}", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k"])
+                    c.extend(["-af", f"aresample=44100,volume={seg_audio_vol}", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k"])
                 else:
-                    cmd.append("-an")
-                cmd.append(str(seg_out))
-            subprocess.run(cmd, capture_output=True, check=True, timeout=240)
+                    c.append("-an")
+                c.append(str(seg_out))
+                return c
+
+            attempts: list[tuple[str, list[str], bool]] = [(vcodec_seg, list(vargs_seg), needs_silent)]
+            cpu_crf = "16" if max(target_w, target_h) >= 3000 else "18"
+            cpu_args = ["-preset", "fast", "-crf", cpu_crf]
+            if vcodec_seg == "h264_nvenc":
+                attempts.append(("libx264", cpu_args, needs_silent))
+            if keep_clip_audio and not needs_silent:
+                attempts.append(("libx264", cpu_args, True))
+
+            last_err = ""
+            seg_ok = False
+            for a_codec, a_args, a_silent in attempts:
+                cmd = _build_seg_cmd(a_codec, a_args, a_silent)
+                proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+                if proc.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
+                    seg_ok = True
+                    break
+                last_err = (proc.stderr or proc.stdout or "").strip()[-400:]
+            if not seg_ok:
+                raise RuntimeError(f"Cắt shot seg_{idx:04d} ({src_p.name}) thất bại: {last_err}")
             if isinstance(face_privacy_cfg, dict) and (
                 face_privacy_cfg.get("enabled") or face_privacy_cfg.get("plate_blur_enabled")
             ):
@@ -3581,7 +3603,8 @@ def render_longform_ffmpeg_vlog(
                     progress_cb(done_count, total_segs)
             return idx, seg_out
 
-        max_workers = min(3, max(1, total_segs))
+        worker_cap = 2 if (max(target_w, target_h) >= 3000 and vcodec_seg == "h264_nvenc") else 3
+        max_workers = min(worker_cap, max(1, total_segs))
         with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
             futs = [pool.submit(_cut_one_seg, idx, seg) for idx, seg in enumerate(segments, start=1)]
             for fut in _cf.as_completed(futs):
