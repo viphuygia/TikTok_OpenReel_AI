@@ -7342,8 +7342,17 @@ def _execute_longform_vlog_pipeline(
                 if not next_proj_title:
                     next_proj_title = tr_next_pid
         elif tr_enabled and tr_clip_rels:
+            tr_rel_set = set(tr_clip_rels)
             clip_map = {str(c.get("rel_path") or ""): c for c in ordered}
             tr_clips = [clip_map[r] for r in tr_clip_rels if r in clip_map]
+            remaining_main = [c for c in ordered if str(c.get("rel_path") or "") not in tr_rel_set]
+            if tr_clips and remaining_main:
+                ordered = remaining_main
+                _update_pipeline(
+                    log_line=f"[Trailer] Đã tách {len(tr_clips)} clip chỉ định khỏi phần thân chính ({len(ordered)} clip chính còn lại) để tránh trùng lặp."
+                )
+            if not next_proj_title and tr_label_in and tr_label_in.upper() != "TẬP TIẾP THEO":
+                next_proj_title = tr_label_in
 
         plan = _lf.build_longform_timeline_plan(
             ordered,
