@@ -7423,7 +7423,7 @@
 
     function downloadPreviewModalFile() {
       if (!state.previewFile?.rel_path) return toast('Chưa có file xem trước.', 'warn');
-      return triggerFileDownload(state.previewFile.rel_path);
+      return triggerFileDownload(state.previewFile.rel_path, state.previewFile.project_id || '');
     }
 
     async function shareOrSaveVideoMobile(relPath, fileName = 'tiktok_video.mp4', projectId = '') {
@@ -7758,7 +7758,7 @@
                 <span class="text-xs sm:text-sm font-semibold text-white truncate" title="${escapeHtml(c.rel_path)}">${escapeHtml(c.name || c.rel_path)}</span>
               </div>
               <div class="shrink-0 flex items-center gap-1">
-                <button type="button" onclick="openTab8VideoPreview('${escapeHtml(c.url || '')}', '${escapeHtml(c.name || c.rel_path)}')" class="px-2 py-1 rounded bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 text-[11px]">▶️ Xem</button>
+                <button type="button" onclick="openTab8VideoPreview('${escapeHtml(c.rel_path)}')" class="px-2 py-1 rounded bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 text-[11px]">▶️ Xem</button>
                 <button type="button" ${disAttr} onclick="moveTab8RawVideo(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] disabled:opacity-30">⬆️</button>
                 <button type="button" ${disAttr} onclick="moveTab8RawVideo(${idx}, 1)" ${idx === clips.length - 1 ? 'disabled' : ''} class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] disabled:opacity-30">⬇️</button>
                 <button type="button" ${disAttr} onclick="renameTab8RawVideo('${escapeHtml(c.rel_path)}', '${escapeHtml(c.name || '')}')" class="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] disabled:opacity-35 disabled:cursor-not-allowed">✏️ Đổi tên</button>
@@ -7775,13 +7775,21 @@
       }).join('');
     }
 
-    function openTab8VideoPreview(url, name) {
-      if (!url) return toast('Không tìm thấy đường dẫn video!', 'warn');
-      if (typeof openPreviewModal === 'function') {
-        openPreviewModal({ url, name, kind: 'video', rel_path: name });
-      } else {
-        window.open(url, '_blank');
-      }
+    function openTab8VideoPreview(relPath) {
+      const c = (state.tab8RawClips || []).find(x => x.rel_path === relPath);
+      if (!c || !c.url) return toast('Không tìm thấy đường dẫn video!', 'warn');
+      openMediaPreviewModal({
+        name: c.name || c.rel_path,
+        kind: 'video',
+        width: Number(c.width || 1920),
+        height: Number(c.height || 1080),
+        video_codec: c.codec || '',
+        duration_sec: Number(c.duration_sec || 0).toFixed(1),
+        size_mb: Number(c.size_mb || 0).toFixed(2),
+        rel_path: `02_video_tho/${c.rel_path}`,
+        url: c.url,
+        project_id: state.tab8SelectedProjectId || '',
+      });
     }
 
     async function saveTab8RawOrder(sortMode = 'custom', silent = false, msgPrefix = '') {
