@@ -399,7 +399,7 @@ def resolve_target_resolution(
     aspect_ratio: str = "16:9",
     quality_preset: str = "auto_source",
 ) -> tuple[int, int, str]:
-    """Choose 4K / 2K / 1080p output resolution matching source quality or explicit preset."""
+    """Choose 4K / 2K / 1080p / 480p output resolution matching source quality or explicit preset."""
     qp = (quality_preset or "auto_source").strip().lower()
     is_landscape = aspect_ratio == "16:9"
     max_src_dim = max([max(int(c.get("width") or 0), int(c.get("height") or 0)) for c in ordered_clips] or [1920])
@@ -412,6 +412,8 @@ def resolve_target_resolution(
         else:
             qp = "1080p"
 
+    if qp == "480p":
+        return (854, 480, "480p Nháp") if is_landscape else (480, 854, "480p Nháp")
     if qp == "4k":
         return (3840, 2160, "4K UHD") if is_landscape else (2160, 3840, "4K UHD")
     if qp == "2k":

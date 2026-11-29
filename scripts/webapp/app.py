@@ -9417,9 +9417,24 @@ REVIEW_360_LOCK = threading.Lock()
 REVIEW_360_JOBS: dict[str, dict[str, Any]] = {}
 
 
+def _review_480_path(p_root: Path, src_name: str) -> Path:
+    stem = Path(src_name).stem
+    return p_root / "05_output" / "_review_480p" / f"{stem}_480p.mp4"
+
+
 def _review_360_path(p_root: Path, src_name: str) -> Path:
     stem = Path(src_name).stem
     return p_root / "05_output" / "_review_360p" / f"{stem}_360p.mp4"
+
+
+def _find_existing_review_path(p_root: Path, src_name: str) -> tuple[Path | None, str]:
+    r480 = _review_480_path(p_root, src_name)
+    if r480.exists() and r480.is_file() and r480.stat().st_size > 1024:
+        return r480, "480p"
+    r360 = _review_360_path(p_root, src_name)
+    if r360.exists() and r360.is_file() and r360.stat().st_size > 1024:
+        return r360, "360p"
+    return None, "480p"
 
 
 def _run_review_360_transcode(job_key: str, src_path: Path, dest_path: Path) -> None:
@@ -9427,17 +9442,17 @@ def _run_review_360_transcode(job_key: str, src_path: Path, dest_path: Path) -> 
     try:
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         ffmpeg_bin = find_binary("ffmpeg") or "ffmpeg"
-        vf = "scale='if(gte(iw,ih),-2,360)':'if(gte(iw,ih),360,-2)'"
+        vf = "scale='if(gte(iw,ih),-2,480)':'if(gte(iw,ih),480,-2)'"
         cmds = [
             [
                 ffmpeg_bin, "-y", "-i", str(src_path), "-vf", vf,
-                "-c:v", "h264_nvenc", "-preset", "p4", "-cq", "27",
-                "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(tmp_path),
+                "-c:v", "h264_nvenc", "-preset", "p4", "-cq", "26",
+                "-c:a", "aac", "-b:a", "112k", "-movflags", "+faststart", str(tmp_path),
             ],
             [
                 ffmpeg_bin, "-y", "-i", str(src_path), "-vf", vf,
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
-                "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(tmp_path),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+                "-c:a", "aac", "-b:a", "112k", "-movflags", "+faststart", str(tmp_path),
             ],
         ]
         ok = False
@@ -9455,7 +9470,7 @@ def _run_review_360_transcode(job_key: str, src_path: Path, dest_path: Path) -> 
             if tmp_path.exists():
                 tmp_path.unlink(missing_ok=True)
             with REVIEW_360_LOCK:
-                REVIEW_360_JOBS[job_key] = {"status": "error", "error": last_err or "FFmpeg 360p failed"}
+                REVIEW_360_JOBS[job_key] = {"status": "error", "error": last_err or "FFmpeg 480p failed"}
             return
         tmp_path.replace(dest_path)
         with REVIEW_360_LOCK:
@@ -9468,10 +9483,18 @@ def _run_review_360_transcode(job_key: str, src_path: Path, dest_path: Path) -> 
 
 
 def _maybe_schedule_auto_360p(p_root: Path, src_mp4: Path) -> bool:
-    """Schedule background 360p transcoding for a freshly exported MP4 without blocking the pipeline queue."""
+    """Schedule background 480p transcoding for a freshly exported MP4 (skipped if source is already <= 480p)."""
     if not src_mp4.exists() or not src_mp4.is_file():
         return False
-    dest_path = _review_360_path(p_root, src_mp4.name)
+    try:
+        src_meta = probe_media(src_mp4)
+        sw = int(src_meta.get("width") or 0)
+        sh = int(src_meta.get("height") or 0)
+        if sw > 0 and sh > 0 and min(sw, sh) <= 480:
+            return False
+    except Exception:
+        pass
+    dest_path = _review_480_path(p_root, src_mp4.name)
     if dest_path.exists() and dest_path.stat().st_size > 1024:
         return False
     job_key = f"{p_root.name}::{src_mp4.name}"
@@ -9480,7 +9503,7 @@ def _maybe_schedule_auto_360p(p_root: Path, src_mp4: Path) -> bool:
         if cur and cur.get("status") == "running":
             return False
         REVIEW_360_JOBS[job_key] = {"status": "running", "error": ""}
-    _update_pipeline(log_line=f"[Auto 360p] Bắt đầu tạo bản xem nhanh 360p cho `{src_mp4.name}`...")
+    _update_pipeline(log_line=f"[Auto 480p] Bắt đầu tạo bản xem nhanh 480p cho `{src_mp4.name}`...")
     t = threading.Thread(
         target=_run_review_360_transcode,
         args=(job_key, src_mp4, dest_path),
@@ -9549,12 +9572,13 @@ def api_list_project_outputs(project_id: str = Query("all")):
         for mp4 in mp4s:
             meta = probe_media(mp4)
             stat = mp4.stat()
-            r360 = _review_360_path(p_root, mp4.name)
+            r_file, r_qual = _find_existing_review_path(p_root, mp4.name)
+            r360 = r_file if r_file is not None else _review_480_path(p_root, mp4.name)
             j_key = f"{pid}::{mp4.name}"
             j_info = jobs_snap.get(j_key) or {}
-            if r360.exists() and r360.is_file() and r360.stat().st_size > 1024:
+            if r_file is not None:
                 r360_status = "ready"
-                r360_stat = r360.stat()
+                r360_stat = r_file.stat()
                 r360_size = round(r360_stat.st_size / (1024 * 1024), 2)
             elif j_info.get("status") == "running":
                 r360_status = "running"
@@ -9585,10 +9609,11 @@ def api_list_project_outputs(project_id: str = Query("all")):
                     "thumbnail_url": f"/api/projects/outputs/thumbnail?project_id={pid}&name={mp4.name}&t={int(t_file.stat().st_mtime)}" if t_ready else "",
                     "thumbnail_rel_path": f"05_output/_thumbnails/{t_file.name}",
                     "thumbnail_name": t_file.name,
+                    "review_quality": r_qual,
                     "review_360_status": r360_status,
                     "review_360_size_mb": r360_size,
-                    "review_360_rel_path": f"05_output/_review_360p/{r360.name}",
-                    "review_360_stream_url": f"/api/projects/outputs/stream?project_id={pid}&name={mp4.name}&quality=360p&t={int(r360_stat.st_mtime)}" if r360_status == "ready" else "",
+                    "review_360_rel_path": f"05_output/_review_{r_qual}/{r360.name}",
+                    "review_360_stream_url": f"/api/projects/outputs/stream?project_id={pid}&name={mp4.name}&quality={r_qual}&t={int(r360_stat.st_mtime)}" if r360_status == "ready" else "",
                     "review_360_error": str(j_info.get("error") or ""),
                 }
             )
@@ -9619,10 +9644,12 @@ def api_stream_project_output(project_id: str = Query(...), name: str = Query(..
         raise HTTPException(status_code=400, detail="Tên file không hợp lệ.")
     p_root = get_project_root(project_id).resolve()
     fp = (p_root / "05_output" / safe_name).resolve()
-    if str(quality or "").strip().lower() == "360p":
-        r360 = _review_360_path(p_root, safe_name).resolve()
-        if r360.is_relative_to(p_root) and r360.exists() and r360.is_file() and r360.stat().st_size > 1024:
-            return FileResponse(path=str(r360), media_type="video/mp4")
+    if str(quality or "").strip().lower() in ("360p", "480p"):
+        r_file, _ = _find_existing_review_path(p_root, safe_name)
+        if r_file is not None:
+            r_res = r_file.resolve()
+            if r_res.is_relative_to(p_root) and r_res.exists() and r_res.is_file() and r_res.stat().st_size > 1024:
+                return FileResponse(path=str(r_res), media_type="video/mp4")
     if not fp.is_relative_to(p_root) or not fp.exists() or not fp.is_file():
         raise HTTPException(status_code=404, detail="Không tìm thấy video output.")
     return FileResponse(path=str(fp), media_type="video/mp4")
@@ -9663,13 +9690,14 @@ def api_prepare_project_output_360p(payload: dict[str, Any]):
     src_fp = (p_root / "05_output" / name).resolve()
     if not src_fp.is_relative_to(p_root) or not src_fp.exists() or not src_fp.is_file():
         raise HTTPException(status_code=404, detail="Không tìm thấy video gốc.")
-    dest_fp = _review_360_path(p_root, name)
+    dest_fp = _review_480_path(p_root, name)
     if dest_fp.exists() and dest_fp.is_file() and dest_fp.stat().st_size > 1024:
         return {
             "ok": True,
             "status": "ready",
+            "quality": "480p",
             "size_mb": round(dest_fp.stat().st_size / (1024 * 1024), 2),
-            "rel_path": f"05_output/_review_360p/{dest_fp.name}",
+            "rel_path": f"05_output/_review_480p/{dest_fp.name}",
         }
     j_key = f"{pid}::{name}"
     with REVIEW_360_LOCK:
@@ -9679,7 +9707,67 @@ def api_prepare_project_output_360p(payload: dict[str, Any]):
         REVIEW_360_JOBS[j_key] = {"status": "running", "error": ""}
     t = threading.Thread(target=_run_review_360_transcode, args=(j_key, src_fp, dest_fp), daemon=True)
     t.start()
-    return {"ok": True, "status": "running"}
+    return {"ok": True, "status": "running", "quality": "480p"}
+
+
+class RerenderQualityReq(BaseModel):
+    project_id: str
+    output_name: str
+    quality_preset: str = "4k"
+
+
+@app.post("/api/outputs/rerender-quality")
+def api_rerender_output_quality(req: RerenderQualityReq):
+    pid = str(req.project_id or "").strip()
+    out_name = Path(str(req.output_name or "")).name
+    target_q = str(req.quality_preset or "4k").strip().lower()
+    if target_q not in ("4k", "2k", "1080p", "480p", "auto_source"):
+        raise HTTPException(status_code=400, detail=f"Chuẩn chất lượng không hợp lệ: {target_q}")
+    if not pid or not out_name:
+        raise HTTPException(status_code=400, detail="Thiếu project_id hoặc output_name.")
+
+    p_root = get_project_root(pid).resolve()
+    if not p_root.exists():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy Project: {pid}")
+
+    hist_file = p_root / "04_workspace" / "render_history.json"
+    render_meta: dict[str, Any] = {}
+    if hist_file.exists():
+        try:
+            loaded_h = json.loads(hist_file.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded_h, dict) and isinstance(loaded_h.get(out_name), dict):
+                render_meta = loaded_h[out_name]
+        except Exception:
+            render_meta = {}
+
+    lf_cfg_file = p_root / "04_workspace" / "longform_config.json"
+    lf_cfg: dict[str, Any] = {}
+    if lf_cfg_file.exists():
+        try:
+            loaded_lf = json.loads(lf_cfg_file.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded_lf, dict):
+                lf_cfg = loaded_lf
+        except Exception:
+            lf_cfg = {}
+
+    merged_src = {**lf_cfg, **render_meta}
+    valid_fields = set(OneClickPipelineReq.model_fields.keys()) - {"queue_jobs", "project_ids", "project_configs", "sync"}
+    req_kwargs: dict[str, Any] = {}
+    for k in valid_fields:
+        if k in merged_src and merged_src[k] is not None:
+            req_kwargs[k] = merged_src[k]
+
+    req_kwargs["project_ids"] = [pid]
+    req_kwargs["quality_preset"] = target_q
+    # Keep existing script, voice, clips, and config untouched — only re-render at the requested resolution
+    req_kwargs["preserve_longform_script"] = True
+    req_kwargs["force_tts"] = False
+    req_kwargs["preserve_clips"] = True
+    req_kwargs["regenerate_script"] = False
+
+    rerender_req = OneClickPipelineReq(**req_kwargs)
+    snap = api_pipeline_run_all(rerender_req)
+    return {"ok": True, "project_id": pid, "quality_preset": target_q, "pipeline": snap}
 
 
 @app.get("/api/projects/outputs/thumbnail")

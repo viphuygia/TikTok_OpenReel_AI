@@ -283,6 +283,7 @@
                 <option value="4k">💎 4K UHD (3840×2160 / 2160×3840)</option>
                 <option value="2k">✨ 2K QHD (2560×1440 / 1440×2560)</option>
                 <option value="1080p">📺 Full HD 1080p (Nhẹ &amp; Nhanh)</option>
+                <option value="480p">⚡ 480p Nháp (Render nhanh để Review)</option>
               </select>
             </div>
           </div>
@@ -621,7 +622,7 @@
             </label>
             <label class="flex items-center gap-2 text-teal-300 cursor-pointer sm:col-span-2">
               <input id="chk-auto-render-360p" type="checkbox" onchange="try{localStorage.setItem('openreel_auto_360p',this.checked?'1':'0')}catch(e){}" class="rounded bg-zinc-800 border-teal-500 text-teal-500" />
-              <span>📱 Tự động tạo luôn bản xem nhanh 360p sau khi xuất MP4 (xem mượt iPhone / LAN)</span>
+              <span>📱 Tự động tạo luôn bản xem nhanh 480p sau khi xuất MP4 (nét hơn để review trên iPhone / LAN)</span>
             </label>
             <div id="wrap-disclaimer-box" class="sm:col-span-2 pt-1 border-t border-zinc-800/80 space-y-2">
               <label class="flex items-center gap-2 text-amber-200 font-medium cursor-pointer">
@@ -831,7 +832,7 @@
           <textarea id="qedit-note" rows="3" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100"></textarea>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
-          <label class="flex items-center gap-1.5 text-teal-300 cursor-pointer"><input id="qedit-auto360" type="checkbox" class="rounded bg-zinc-800" /><span>📱 Tự xuất 360p</span></label>
+          <label class="flex items-center gap-1.5 text-teal-300 cursor-pointer"><input id="qedit-auto360" type="checkbox" class="rounded bg-zinc-800" /><span>📱 Tự xuất 480p</span></label>
           <label class="flex items-center gap-1.5 text-emerald-300 cursor-pointer"><input id="qedit-keep-audio" type="checkbox" class="rounded bg-zinc-800" /><span>🎙️ Giữ âm gốc</span></label>
           <label class="flex items-center gap-1.5 text-amber-300 cursor-pointer"><input id="qedit-mute-voice" type="checkbox" class="rounded bg-zinc-800" /><span>🔇 Ẩn giọng AI</span></label>
           <label class="flex items-center gap-1.5 text-rose-300 cursor-pointer"><input id="qedit-hide-subs" type="checkbox" class="rounded bg-zinc-800" /><span>🚫 Ẩn phụ đề</span></label>
@@ -2425,7 +2426,7 @@
               <option value="all" selected>📐 Mọi tỷ lệ (9:16 &amp; 16:9)</option>
               <option value="9:16">📱 Chỉ Video Dọc (9:16)</option>
               <option value="16:9">🖥️ Chỉ Video Ngang (16:9)</option>
-              <option value="has_360p">⚡ Đã có bản 360p</option>
+              <option value="has_360p">⚡ Đã có bản Review 480p</option>
             </select>
             <select id="gallery-sort" onchange="onGalleryFilterChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
               <option value="newest" selected>🕒 Mới nhất trước</option>
@@ -5337,7 +5338,7 @@
                 <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${isL ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span>
                 ${intrBadge}
                 <span class="text-zinc-200 font-medium truncate">${escapeHtml(qItem.project_name || qItem.project_id)}</span>
-                <span class="text-zinc-400 truncate hidden sm:inline">· ${escapeHtml(vLbl)}${qItem.auto_render_360p ? ' · 360p' : ''}</span>
+                <span class="text-zinc-400 truncate hidden sm:inline">· ${escapeHtml(vLbl)}${qItem.auto_render_360p ? ' · 480p' : ''}</span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
                 <button type="button" onclick="openQueueJobEditModal('live', '${escapeHtml(qItem.id)}')" title="Xem &amp; chỉnh sửa cấu hình tác vụ này" class="px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/40 text-indigo-200">✏️</button>
@@ -9346,7 +9347,7 @@
         m.sticker_density ? `✨ Sticker: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}` : '',
         privacyParts.length ? `🔒 Riêng tư AI: ${privacyParts.join(' · ')}` : '',
         m.disclaimer_text ? `⚠️ Nhãn cảnh báo: ${m.disclaimer_text}` : '',
-        m.auto_render_360p ? '📱 Tự xuất kèm 360p: Có' : '',
+        m.auto_render_360p ? '📱 Tự xuất kèm 480p: Có' : '',
         m.title ? `🏷️ Tiêu đề gốc: ${m.title}` : '',
         Array.isArray(m.chapters_summary) && m.chapters_summary.length ? `📑 Chương:\n  - ${m.chapters_summary.join('\n  - ')}` : '',
         m.product_note ? `📝 Brief: ${m.product_note}` : '',
@@ -9587,9 +9588,13 @@
                 const key = `${o.project_id}::${o.name}`;
                 const isSel = state._gallerySelected.has(key);
                 const has360 = o.review_360_status === 'ready' && !!o.review_360_stream_url;
+                const revQual = o.review_quality || '480p';
                 const activeQ = has360 ? (state._galleryQualityMap[key] || '360p') : '4k';
                 const playUrl = (activeQ === '360p' && has360) ? o.review_360_stream_url : o.stream_url;
                 const safeKey = escapeHtml(key).replace(/'/g, '&#39;');
+                const safeDomId = key.replace(/[^a-zA-Z0-9_-]/g, '_');
+                const isLowRes = Math.min(Number(o.width || 0), Number(o.height || 0)) <= 480;
+                const defaultTargetQ = isLowRes ? '4k' : '1080p';
                 return `
                   <div class="rounded-xl bg-zinc-900 border ${isSel ? 'border-rose-500 ring-1 ring-rose-500/60' : 'border-zinc-800'} overflow-hidden flex flex-col transition">
                     <div class="px-2.5 py-1.5 bg-zinc-950/90 border-b border-zinc-800 flex items-center justify-between gap-2">
@@ -9603,8 +9608,8 @@
                           : ''
                         }
                         ${has360
-                          ? `<button type="button" onclick="toggleGalleryVideoQuality('${safeKey}')" title="Chuyển chất lượng xem thử 360p / 4K" class="px-2 py-0.5 rounded-md bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-500/40 text-[10px] font-semibold text-cyan-200">${activeQ === '360p' ? '⚡ Đang phát 360p → 4K' : '🎬 Đang phát 4K → 360p'}</button>`
-                          : `<span class="text-[10px] text-zinc-500 mono">4K</span>`
+                          ? `<button type="button" onclick="toggleGalleryVideoQuality('${safeKey}')" title="Chuyển chất lượng xem thử ${escapeHtml(revQual)} / Bản chính" class="px-2 py-0.5 rounded-md bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-500/40 text-[10px] font-semibold text-cyan-200">${activeQ === '360p' ? `⚡ Đang phát ${escapeHtml(revQual)} → Gốc` : `🎬 Đang phát Gốc → ${escapeHtml(revQual)}`}</button>`
+                          : `<span class="text-[10px] text-zinc-500 mono">${isLowRes ? '480p Nháp' : `${o.width}×${o.height}`}</span>`
                         }
                       </div>
                     </div>
@@ -9626,14 +9631,26 @@
                         <button type="button" onclick="triggerFileDownload('${escapeHtml(o.rel_path)}', '${escapeHtml(o.project_id)}')" class="py-1.5 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold truncate">⬇️ Tải MP4</button>
                         <button type="button" onclick="shareOrSaveVideoMobile('${escapeHtml(o.rel_path)}', '${escapeHtml(o.name)}', '${escapeHtml(o.project_id)}')" class="py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold truncate">📲 Lưu iPhone</button>
                         ${o.review_360_status === 'ready'
-                          ? `<button type="button" onclick="triggerFileDownload('${escapeHtml(o.review_360_rel_path)}', '${escapeHtml(o.project_id)}')" class="py-1.5 px-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold truncate">⬇️ 360p (${o.review_360_size_mb}MB)</button>
-                             <button type="button" onclick="shareOrSaveVideoMobile('${escapeHtml(o.review_360_rel_path)}', '${escapeHtml(o.name.replace(/\\.mp4$/i, '_360p.mp4'))}', '${escapeHtml(o.project_id)}')" class="py-1.5 px-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold truncate">📲 Lưu 360p</button>`
+                          ? `<button type="button" onclick="triggerFileDownload('${escapeHtml(o.review_360_rel_path)}', '${escapeHtml(o.project_id)}')" class="py-1.5 px-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold truncate">⬇️ ${escapeHtml(revQual)} (${o.review_360_size_mb}MB)</button>
+                             <button type="button" onclick="shareOrSaveVideoMobile('${escapeHtml(o.review_360_rel_path)}', '${escapeHtml(o.name.replace(/\\.mp4$/i, `_${revQual}.mp4`))}', '${escapeHtml(o.project_id)}')" class="py-1.5 px-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold truncate">📲 Lưu ${escapeHtml(revQual)}</button>`
                           : (o.review_360_status === 'running'
-                            ? `<button type="button" disabled class="col-span-2 py-1.5 px-2 rounded-lg bg-amber-600/25 border border-amber-500/40 text-amber-200 font-semibold cursor-wait truncate">⏳ Đang nén 360p...</button>`
-                            : `<button type="button" onclick="prepareReview360('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="col-span-2 py-1.5 px-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/35 text-cyan-200 font-semibold truncate">⚙️ Tạo 360p (Review)</button>`)
+                            ? `<button type="button" disabled class="col-span-2 py-1.5 px-2 rounded-lg bg-amber-600/25 border border-amber-500/40 text-amber-200 font-semibold cursor-wait truncate">⏳ Đang nén 480p...</button>`
+                            : (!isLowRes
+                              ? `<button type="button" onclick="prepareReview360('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="col-span-2 py-1.5 px-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/35 text-cyan-200 font-semibold truncate">⚙️ Tạo 480p (Review)</button>`
+                              : ''))
                         }
                         <button type="button" onclick="openProjectOutputInExplorer('${escapeHtml(o.project_id)}', '${escapeHtml(o.rel_path)}')" class="py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 truncate">📂 Thư mục</button>
                         <button type="button" onclick="deleteGalleryVideo('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 truncate">🗑️ Xóa</button>
+                      </div>
+                      <div class="flex items-center gap-1.5 pt-1 border-t border-zinc-800/80">
+                        <select id="rerender-q-${safeDomId}" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200">
+                          <option value="4k" ${defaultTargetQ === '4k' ? 'selected' : ''}>💎 4K UHD</option>
+                          <option value="2k">✨ 2K QHD</option>
+                          <option value="1080p" ${defaultTargetQ === '1080p' ? 'selected' : ''}>📺 1080p Full HD</option>
+                          <option value="auto_source">🔥 Theo nguồn gốc</option>
+                          <option value="480p">⚡ 480p Nháp</option>
+                        </select>
+                        <button type="button" onclick="rerenderGalleryOutputQuality('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'rerender-q-${safeDomId}')" title="Giữ nguyên kịch bản, giọng đọc & cấu hình — chỉ xuất lại độ phân giải mới" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[11px] font-semibold text-amber-200">🚀 Xuất lại chuẩn này</button>
                       </div>
                     </div>
                   </div>`;
@@ -9685,6 +9702,23 @@
             loadOutputGallery(state.galleryProjectId || 'all');
           }, 3000);
         }
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function rerenderGalleryOutputQuality(projectId, outputName, selectId) {
+      const targetQ = document.getElementById(selectId)?.value || '4k';
+      const labelMap = { '4k': '4K UHD', '2k': '2K QHD', '1080p': '1080p Full HD', 'auto_source': 'Theo nguồn gốc', '480p': '480p Nháp' };
+      if (!confirm(`Xuất lại "${outputName}" ở chuẩn ${labelMap[targetQ] || targetQ}?\n(Giữ nguyên kịch bản, giọng đọc & mọi cấu hình khác — không chạy lại AI viết kịch bản)`)) return;
+      try {
+        const res = await api('/api/outputs/rerender-quality', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: projectId, output_name: outputName, quality_preset: targetQ }),
+        });
+        toast(res.pipeline?.appended ? `Đã thêm vào hàng đợi xuất lại ${labelMap[targetQ] || targetQ}!` : `Đang bắt đầu xuất lại ${labelMap[targetQ] || targetQ}...`, 'success');
+        if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
       } catch (e) {
         toast(e.message, 'error');
       }
