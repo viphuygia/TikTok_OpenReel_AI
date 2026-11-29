@@ -343,7 +343,10 @@
                 </div>
               </div>
               <div>
-                <label class="block text-[11px] text-amber-200 font-medium mb-1">📝 AI Brief / Nội dung &amp; Bối cảnh Vlog (Để AI viết sát cảnh &amp; đúng ý)</label>
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <label class="text-[11px] text-amber-200 font-medium">📝 AI Brief / Nội dung &amp; Bối cảnh Vlog (Để AI viết sát cảnh &amp; đúng ý)</label>
+                  <button type="button" id="btn-save-lf-brief" onclick="saveModalProjectBrief('long')" class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[10px] font-semibold text-amber-200">💾 Lưu Brief này</button>
+                </div>
                 <textarea id="longform-topic-note" rows="4" placeholder="Mô tả chi tiết chuyến đi / bối cảnh, địa điểm, nhân vật, cảm xúc từng chặng, lưu ý từ cấm hoặc thông điệp muốn nhấn mạnh..." class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 leading-relaxed"></textarea>
               </div>
               <label id="wrap-longform-preserve-script" class="flex items-center gap-2 text-cyan-200 cursor-pointer">
@@ -414,7 +417,10 @@
             <button type="button" onclick="openBrandBriefModal()" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-200 font-semibold text-[11px] transition">📋 Thiết lập / Sửa Brief Nhãn Hàng</button>
           </div>
           <div id="short-story-panel" class="hidden space-y-1.5">
-            <label class="block text-[11px] text-emerald-300 font-medium">📝 Mô tả ngắn nội dung / cảm xúc video (Không bán hàng, không chèn giỏ hàng)</label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-[11px] text-emerald-300 font-medium">📝 Mô tả ngắn nội dung / cảm xúc video (Không bán hàng, không chèn giỏ hàng)</label>
+              <button type="button" id="btn-save-sf-story" onclick="saveModalProjectBrief('short')" class="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-500/45 text-[10px] font-semibold text-emerald-200">💾 Lưu mô tả này</button>
+            </div>
             <textarea id="short-story-note" rows="2" placeholder="VD: Đi dạo biển cuối tuần, trời mát gió nhẹ, kể lại cảm giác thư giãn... (Có thể để trống để AI tự nhìn khung hình)" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500"></textarea>
           </div>
         </div>
@@ -5826,6 +5832,14 @@
         await syncLongformProjectsUi();
       } else {
         await syncMultiProjectPager();
+        try {
+          const spid = getActiveModalProjectId();
+          const stRes = await api(spid ? `/api/longform/state?project_id=${encodeURIComponent(spid)}` : '/api/longform/state');
+          const sNoteEl = document.getElementById('short-story-note');
+          if (sNoteEl && stRes?.config?.short_story_note !== undefined) {
+            sNoteEl.value = stRes.config.short_story_note || '';
+          }
+        } catch (e) {}
       }
       const m = document.getElementById('auto-pipeline-modal');
       if (m) {
@@ -7031,6 +7045,43 @@
       toast('Đã lưu Tiêu đề, Brief, Cách đọc & Kịch bản Video dài!', 'success');
     }
 
+    async function saveModalProjectBrief(mode = 'long') {
+      const pid = getActiveModalProjectId();
+      if (!pid) return toast('Chưa chọn Project!', 'warn');
+      const btn = document.getElementById(mode === 'short' ? 'btn-save-sf-story' : 'btn-save-lf-brief');
+      const origTxt = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang lưu...'; }
+      try {
+        const cfgPayload = mode === 'short'
+          ? { short_story_note: document.getElementById('short-story-note')?.value?.trim() || '' }
+          : {
+              vlog_title: document.getElementById('longform-title')?.value?.trim() || '',
+              product_note: document.getElementById('longform-topic-note')?.value?.trim() || '',
+              title_style: document.getElementById('longform-title-style')?.value || 'auto',
+              subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
+              overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
+              overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
+              overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
+              trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
+              trailer_next_project_id: document.getElementById('longform-trailer-next-proj')?.value || '',
+              trailer_clip_rels: getSelectedTrailerClipRels(),
+              trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
+              trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
+            };
+        await api('/api/longform/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, config: cfgPayload }),
+        });
+        captureCurrentModalConfig(pid);
+        toast(mode === 'short' ? `Đã lưu mô tả ngắn cho Project ${pid}!` : `Đã lưu Brief & cấu hình Project ${pid}!`, 'success');
+      } catch (e) {
+        toast('Lỗi lưu: ' + e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+      }
+    }
+
     async function loadLongformClips(projectId = '') {
       const listEl = document.getElementById('longform-clip-list');
       const totEl = document.getElementById('longform-raw-total');
@@ -7050,6 +7101,8 @@
         const kaEl = document.getElementById('chk-longform-keep-audio');
         if (tEl && cfg.vlog_title !== undefined) tEl.value = cfg.vlog_title || '';
         if (nEl && cfg.product_note !== undefined) nEl.value = cfg.product_note || '';
+        const sNoteEl = document.getElementById('short-story-note');
+        if (sNoteEl && cfg.short_story_note !== undefined) sNoteEl.value = cfg.short_story_note || '';
         if (dEl && cfg.target_duration_sec) dEl.value = String(Math.round(cfg.target_duration_sec));
         if (qEl && cfg.quality_preset) qEl.value = cfg.quality_preset;
         if (afEl && cfg.auto_fit_duration !== undefined) afEl.checked = !!cfg.auto_fit_duration;
