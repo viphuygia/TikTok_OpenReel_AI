@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TikTok OpenReel AI — Local Zero-Copy Studio</title>
+  <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%236366f1'/%3E%3Cstop offset='100%25' stop-color='%23f43f5e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='system-ui,sans-serif' font-weight='800' font-size='28'%3EOR%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -7370,8 +7371,35 @@
         avEl.className = `w-9 h-9 rounded-xl bg-gradient-to-br ${accent} flex items-center justify-center font-bold text-white shadow-lg shrink-0`;
       }
       document.title = prof.configured ? `${name} — TikTok Studio` : 'TikTok OpenReel AI — Local Zero-Copy Studio';
+      updateDynamicFavicon(avatar, accent);
       const raHint = document.getElementById('ra-channel-hint');
       if (raHint) raHint.textContent = `Kênh đang mở: ${name}`;
+    }
+
+    function updateDynamicFavicon(avatarText, accentClass) {
+      const colorMap = {
+        indigo: '#6366f1', rose: '#f43f5e', amber: '#f59e0b', orange: '#f97316',
+        emerald: '#10b981', teal: '#14b8a6', cyan: '#06b6d4', sky: '#0ea5e9',
+        blue: '#3b82f6', violet: '#8b5cf6', purple: '#9333ea', fuchsia: '#d946ef',
+        pink: '#ec4899', red: '#ef4444', lime: '#84cc16', yellow: '#eab308'
+      };
+      const cls = String(accentClass || '');
+      const fromM = cls.match(/from-([a-z]+)-/);
+      const toM = cls.match(/to-([a-z]+)-/);
+      const c1 = (fromM && colorMap[fromM[1]]) || '#f59e0b';
+      const c2 = (toM && colorMap[toM[1]]) || '#f43f5e';
+      const txt = String(avatarText || 'OR').trim().slice(0, 3).toUpperCase().replace(/[<>&"']/g, '');
+      const fs = txt.length >= 3 ? 22 : (txt.length === 2 ? 28 : 34);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-weight="800" font-size="${fs}">${txt}</text></svg>`;
+      let link = document.getElementById('dynamic-favicon');
+      if (!link) {
+        link = document.createElement('link');
+        link.id = 'dynamic-favicon';
+        link.rel = 'icon';
+        link.type = 'image/svg+xml';
+        document.head.appendChild(link);
+      }
+      link.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
     }
 
     async function loadChannelProfile(promptIfMissing = true) {
