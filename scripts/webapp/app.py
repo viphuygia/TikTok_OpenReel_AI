@@ -1233,6 +1233,7 @@ class OneClickPipelineReq(BaseModel):
     subtitle_style: str = "auto"
     auto_render_360p: bool = False
     preserve_longform_script: bool = False
+    rerender_snapshot_name: str = ""
     longform_random_mode: bool = False
     longform_random_count: int = 1
     mute_voice: bool = False
@@ -7103,6 +7104,75 @@ def _remove_render_history(ws_dir: Path, filename: str) -> None:
         pass
 
 
+def _snapshot_dir_for_output(ws_dir: Path, output_name: str) -> Path:
+    stem = Path(str(output_name or "")).stem
+    return ws_dir / "_render_snapshots" / stem
+
+
+def _save_longform_render_snapshot(
+    ws_dir: Path,
+    output_name: str,
+    *,
+    plan: dict[str, Any],
+    chapter_script: dict[str, Any],
+    voice_wav: Path | None,
+    srt_path: Path | None,
+    render_spec: dict[str, Any],
+) -> Path | None:
+    try:
+        snap_dir = _snapshot_dir_for_output(ws_dir, output_name)
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        (snap_dir / "plan.json").write_text(
+            json.dumps(plan, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+        )
+        (snap_dir / "chapters.json").write_text(
+            json.dumps(chapter_script, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+        )
+        (snap_dir / "render_spec.json").write_text(
+            json.dumps(render_spec, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+        )
+        if voice_wav and voice_wav.exists() and voice_wav.is_file() and voice_wav.stat().st_size > 1024:
+            dst_wav = snap_dir / "tts_voice.wav"
+            if voice_wav.resolve() != dst_wav.resolve():
+                shutil.copy2(voice_wav, dst_wav)
+        if srt_path and srt_path.exists() and srt_path.is_file() and srt_path.stat().st_size > 8:
+            dst_srt = snap_dir / "tts_voice.srt"
+            if srt_path.resolve() != dst_srt.resolve():
+                shutil.copy2(srt_path, dst_srt)
+        return snap_dir
+    except Exception:
+        return None
+
+
+def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, Any] | None:
+    if not str(output_name or "").strip():
+        return None
+    snap_dir = _snapshot_dir_for_output(ws_dir, output_name)
+    plan_p = snap_dir / "plan.json"
+    ch_p = snap_dir / "chapters.json"
+    spec_p = snap_dir / "render_spec.json"
+    if not (plan_p.exists() and ch_p.exists() and spec_p.exists()):
+        return None
+    try:
+        plan = json.loads(plan_p.read_text(encoding="utf-8-sig"))
+        chapters = json.loads(ch_p.read_text(encoding="utf-8-sig"))
+        spec = json.loads(spec_p.read_text(encoding="utf-8-sig"))
+        if not (isinstance(plan, dict) and isinstance(chapters, dict) and isinstance(spec, dict)):
+            return None
+        wav_p = snap_dir / "tts_voice.wav"
+        srt_p = snap_dir / "tts_voice.srt"
+        return {
+            "dir": snap_dir,
+            "plan": plan,
+            "chapters": chapters,
+            "spec": spec,
+            "voice_wav": wav_p if (wav_p.exists() and wav_p.stat().st_size > 1024) else None,
+            "srt_path": srt_p if (srt_p.exists() and srt_p.stat().st_size > 8) else None,
+        }
+    except Exception:
+        return None
+
+
 def _execute_longform_vlog_pipeline(
     req: OneClickPipelineReq,
     variant_tag: str = "",
@@ -7137,255 +7207,353 @@ def _execute_longform_vlog_pipeline(
             {"id": 5, "tab": "tab5", "label": f"Bước 5: Xuất MP4 Chất Lượng Cao vào Kho Video", "status": "idle", "detail": ""},
         ]
 
-    pacing_log = f" [Tiết tấu: {req_pacing.upper()}]" if req_pacing != "auto" else ""
-    _update_pipeline(
-        current_step=1,
-        current_tab="tab4",
-        percent=10,
-        message="Bước 1/5 (Timeline Vlog): Quét video thô 4K & chia shot highlight theo đúng thứ tự...",
-        step_status=(1, "running", "Chia shot Highlight"),
-        log_line=f"[Clip Dài > 90s]{pacing_log} Quét clip 02_video_tho/ & chia nhịp {float(vp_prof.get('shot_sec') or 6.2):.1f}s/cảnh theo thứ tự thời gian...",
-    )
-    _check_pipeline_cancelled()
-    eff_ordered_names = req.ordered_clips or _load_saved_ordered_clips(DIR_VIDEO_THO.parent) or None
-    ordered = _lf.collect_ordered_raw_clips(DIR_VIDEO_THO, ordered_names=eff_ordered_names)
-    if not ordered:
-        raise RuntimeError("Chưa có video thô nào trong 02_video_tho/. Vui lòng upload video trước khi tạo Clip Dài.")
+    snap_name = str(getattr(req, "rerender_snapshot_name", "") or "").strip()
+    snap = _load_longform_render_snapshot(DIR_WORKSPACE, snap_name) if snap_name else None
 
-    plan = _lf.build_longform_timeline_plan(
-        ordered,
-        target_duration_sec=float(req.target_duration_sec or 300.0),
-        auto_fit_duration=bool(getattr(req, "auto_fit_duration", False)),
-        aspect_ratio=req_aspect,
-        quality_preset=req_quality,
-        shot_jitter_sec=shot_jitter_sec,
-        target_shot_sec=float(vp_prof.get("shot_sec") or 6.2),
-    )
-    actual_target = float(plan["target_duration_sec"])
-    n_shots = len(plan.get("segments") or [])
-    n_chaps = len(plan.get("chapters") or [])
-    q_label = str(plan.get("quality_label") or req_quality)
-    _update_pipeline(
-        step_status=(1, "done", f"{n_shots} cảnh · {n_chaps} chương · {q_label}"),
-        percent=22,
-        log_line=f"[Bước 1/5] Đã chia {n_shots} cảnh vào {n_chaps} chương ({req_aspect} {q_label}, {actual_target:.0f}s).",
-    )
+    if snap is not None:
+        plan = dict(snap["plan"])
+        ch_script = dict(snap["chapters"])
+        spec = dict(snap["spec"])
+        cur_ar = str(spec.get("aspect_ratio") or plan.get("aspect_ratio") or req_aspect or "16:9")
+        aspect_list = [cur_ar]
+        req_aspect = cur_ar
+        raw_ar = cur_ar
+        max_src_dim = int(spec.get("max_src_dim") or 3840)
+        ordered = [{"width": max_src_dim, "height": max_src_dim}]
+        tw, th, q_label = _lf.resolve_target_resolution(ordered, aspect_ratio=cur_ar, quality_preset=req_quality)
+        plan["target_resolution"] = [tw, th]
+        plan["quality_label"] = q_label
+        plan["aspect_ratio"] = cur_ar
+        actual_target = float(plan.get("target_duration_sec") or spec.get("target_duration_sec") or 300.0)
+        n_shots = len(plan.get("segments") or [])
+        n_chaps = len(plan.get("chapters") or [])
 
-    _check_pipeline_cancelled()
-    _update_pipeline(
-        current_step=2,
-        percent=30,
-        message=f"Bước 2/5 (Kịch Bản Chương): AI đang xem khung hình & viết {n_chaps} chương có nhịp nghỉ...",
-        step_status=(2, "running", f"{n_chaps} Chương · ~{actual_target:.0f}s"),
-        log_line="[Bước 2/5] Tạo kịch bản Vlog chia chương (chừa khoảng thở B-roll, chống lặp câu)...",
-    )
-    cfg = load_config()
-    api_key = str(cfg.get("gemini_api_key") or "").strip()
-    agy_caller = None
-    if find_agy_executable():
-        agy_model = str(cfg.get("agy_model") or "").strip() or None
-        agy_effort = str(cfg.get("agy_effort") or "").strip() or None
-        agy_caller = lambda p: str(
-            call_agy_cli(
-                p,
-                model=agy_model,
-                effort=agy_effort,
-                mode="auto",
-                disable_slash_commands=True,
-                timeout=240,
-            ).get("response")
-            or ""
-        )
-    lf_cfg_file = DIR_WORKSPACE / "longform_config.json"
-    prev_lf_cfg: dict[str, Any] = {}
-    if lf_cfg_file.exists():
-        try:
-            prev_lf_cfg = json.loads(lf_cfg_file.read_text(encoding="utf-8-sig"))
-        except Exception:
-            prev_lf_cfg = {}
-    avoid_ts = str(prev_lf_cfg.get("last_title_style") or "").strip()
-    req_ts = str(getattr(req, "title_style", "auto") or "auto").strip()
-    req_ss = str(getattr(req, "subtitle_style", "auto") or "auto").strip()
-    pref_ts = forced_style[0] if forced_style else ("" if req_ts in ("", "auto") else req_ts)
-    pref_ss = forced_style[1] if forced_style else ("" if req_ss in ("", "auto") else req_ss)
-    pref_ac = forced_style[2] if forced_style else str(prev_lf_cfg.get("preferred_accent_color") or "").strip()
-    req_color_raw = str(getattr(req, "color_preset", "") or "natural").strip()
-    disable_vf = bool(getattr(req, "disable_vibe_filter", False))
-    eff_color_preset = "natural" if disable_vf else (
-        forced_color_preset or (
-            str(vp_prof.get("color_preset") or "natural") if (req_color_raw == "natural" and vp_prof.get("force_vfx")) else req_color_raw
-        )
-    )
+        eff_vibe = str(spec.get("content_vibe") or req_vibe)
+        eff_pacing = str(spec.get("pacing_preset") or req_pacing)
+        req_mute_voice = bool(spec.get("mute_voice", getattr(req, "mute_voice", False)))
+        req_hide_subs = bool(spec.get("hide_subtitles", getattr(req, "hide_subtitles", False)))
+        req_sub_lang = str(spec.get("subtitle_lang") or getattr(req, "subtitle_lang", "vi") or "vi").strip().lower()
+        eff_color_preset = str(spec.get("color_preset") or "natural")
+        disable_vf = bool(spec.get("disable_vibe_filter", False))
+        eff_sticker_density = str(spec.get("sticker_density") or getattr(req, "sticker_density", "normal") or "normal")
+        eff_sticker_style = str(spec.get("sticker_style") or getattr(req, "sticker_style", "pill_minimal") or "pill_minimal")
+        eff_keep_clip_audio = bool(spec.get("keep_clip_audio", getattr(req, "keep_clip_audio", False)))
+        eff_motion_zoom = bool(spec.get("enable_motion_zoom", getattr(req, "enable_motion_zoom", False)))
+        eff_voice_preset = str(spec.get("voice_preset") or getattr(req, "voice_preset", "edge_hoaimy_koc") or "edge_hoaimy_koc")
+        eff_vlog_title = str(spec.get("title") or ch_script.get("video_title") or req_vlog_title or "")
+        eff_disclaimer = str(spec.get("disclaimer_text") or "")
+        fp_cfg = spec.get("face_privacy_cfg") if isinstance(spec.get("face_privacy_cfg"), dict) else {}
+        ai_src_lbl = str(spec.get("ai_source") or ch_script.get("ai_source") or "snapshot")
+        ai_err_list = [str(e) for e in (spec.get("ai_errors") or []) if str(e).strip()]
 
-    ch_json_path = DIR_WORKSPACE / "longform_chapters.json"
-    ch_script = None
-    if bool(getattr(req, "preserve_longform_script", False)) and ch_json_path.exists():
-        try:
-            loaded_cs = json.loads(ch_json_path.read_text(encoding="utf-8-sig"))
-            if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
-                plan_chs = plan.get("chapters") or []
-                for ci, ch in enumerate(loaded_cs["chapters"]):
-                    if ci < len(plan_chs):
-                        ch["start_sec"] = float(plan_chs[ci].get("start_sec") or ch.get("start_sec") or 0.0)
-                        ch["end_sec"] = float(plan_chs[ci].get("end_sec") or ch.get("end_sec") or actual_target)
-                if req_vlog_title:
-                    loaded_cs["video_title"] = req_vlog_title
-                loaded_cs["ai_source"] = "user_edited"
-                ch_script = loaded_cs
-        except Exception:
-            ch_script = None
+        eff_voice_wav = snap.get("voice_wav")
+        eff_srt_path = snap.get("srt_path")
+        eff_audio_cues = spec.get("audio_cues")
+        bgm_name = str(spec.get("bgm_track") or "")
+        bgm_pick_info = {"reason": str(spec.get("bgm_reason") or "Giữ nguyên nhạc nền từ bản nháp")}
+        bgm_file = PROJECT_ROOT / "06_assets_audio" / "bgm" / Path(bgm_name).name if bgm_name else Path("")
+        if not bgm_name or not bgm_file.exists():
+            bgm_cand = sorted((PROJECT_ROOT / "06_assets_audio" / "bgm").glob("*.wav"))
+            bgm_file = bgm_cand[0] if bgm_cand else bgm_file
 
-    if ch_script is None:
-        ch_script = _lf.generate_longform_chapter_script(
-            plan=plan,
-            ordered_clips=ordered,
-            topic_note=req.product_note or "",
-            content_vibe=req_vibe,
-            vlog_title=req_vlog_title,
-            gemini_api_key=api_key,
-            agy_caller=agy_caller,
-            preview_dir=DIR_WORKSPACE / "frames" / "longform_preview",
-            avoid_title_style=avoid_ts,
-            preferred_title_style=pref_ts,
-            preferred_subtitle_style=pref_ss,
-            preferred_accent_color=pref_ac,
-            pacing_preset=req_pacing,
-        )
-    ch_json_path.write_text(
-        json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    vd_saved = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
-    saved_lf_cfg = {
-        **prev_lf_cfg,
-        "target_duration_sec": float(req.target_duration_sec or 300.0),
-        "quality_preset": req_quality,
-        "auto_fit_duration": bool(getattr(req, "auto_fit_duration", False)),
-        "keep_clip_audio": bool(getattr(req, "keep_clip_audio", False)),
-        "vlog_title": req_vlog_title,
-        "product_note": str(req.product_note or "").strip(),
-        "ordered_clips": [c["rel_path"] for c in ordered],
-        "aspect_ratio": req_aspect,
-        "content_vibe": req_vibe,
-        "pacing_preset": req_pacing,
-        "last_title_style": str(vd_saved.get("title_style") or ""),
-        "last_subtitle_style": str(vd_saved.get("subtitle_style") or ""),
-    }
-    lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-    disp_txt = " ".join(
-        blk["text"] for ch in ch_script.get("chapters") or [] for blk in ch.get("narration_blocks") or []
-    ).strip()
-    tts_txt = _sd.convert_display_to_tts_script(disp_txt)
-    FILE_SCRIPT.write_text(tts_txt + "\n", encoding="utf-8")
-    (DIR_WORKSPACE / "kich_ban_hien_thi.md").write_text(disp_txt + "\n", encoding="utf-8")
-    ai_src_lbl = str(ch_script.get("ai_source") or "ai")
-    ai_err_list: list[str] = [str(e) for e in (ch_script.get("ai_errors") or []) if str(e).strip()]
-    for ae in ai_err_list:
-        _update_pipeline(log_line=f"[Cảnh báo AI] {ae}")
-    if ai_src_lbl == "structured_fallback":
-        _update_pipeline(log_line="[Cảnh báo AI] Đang dùng kịch bản structured_fallback (AI không phản hồi hợp lệ).")
-    _update_pipeline(
-        step_status=(2, "done", f"{len(disp_txt.split())} từ ({ai_src_lbl})"),
-        percent=44,
-        log_line=f"[Bước 2/5] Xong kịch bản {n_chaps} chương ({ai_src_lbl}): {ch_script.get('video_title')} · {len(disp_txt.split())} từ.",
-    )
+        disp_txt = " ".join(
+            blk["text"] for ch in ch_script.get("chapters") or [] for blk in ch.get("narration_blocks") or []
+        ).strip()
+        ch_name = str(spec.get("channel_name") or (api_get_channel_profile().get("name") or "VLOG JOURNAL")).strip()
+        vd = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
 
-    _update_pipeline(
-        current_step=3,
-        percent=50,
-        message="Bước 3/5 (Giọng Đọc Nhịp Thở): Đang ghép lời bình đúng mốc chương & chừa khoảng nghỉ B-roll...",
-        step_status=(3, "running", "Giọng + Nhịp nghỉ 4-7s"),
-        log_line="[Bước 3/5] Tạo 1 giọng đọc xuyên suốt theo mốc chương & đồng bộ phụ đề SRT...",
-    )
-    req_mute_voice = bool(getattr(req, "mute_voice", False))
-    req_hide_subs = bool(getattr(req, "hide_subtitles", False))
-    voice_res: dict[str, Any] | None = None
-    if req_mute_voice:
         _update_pipeline(
-            step_status=(3, "done", "Đã tắt giọng đọc (Story)"),
+            step_status=(1, "done", f"✅ Giữ nguyên từ bản nháp ({n_shots} cảnh · {q_label})"),
+            percent=22,
+            log_line=f"[Snapshot 1-1] Tải timeline từ `{snap_name}` → nâng độ phân giải lên {q_label} ({tw}×{th}).",
+        )
+        _update_pipeline(
+            step_status=(2, "done", f"✅ Giữ nguyên kịch bản ({len(disp_txt.split())} từ)"),
+            percent=44,
+        )
+        _update_pipeline(
+            step_status=(3, "done", "✅ Giữ nguyên giọng đọc & phụ đề"),
             percent=66,
-            log_line="[Bước 3/5] Đang bật Ẩn giọng đọc AI — giữ nhạc nền & hiệu ứng.",
+            log_line=f"[Snapshot 1-1] Giữ nguyên 100% giọng đọc, phụ đề & nhạc nền (`{bgm_file.name if bgm_file.exists() else 'none'}`).",
         )
     else:
-        sync_voice_clone_files()
-        vp = str(getattr(req, "voice_preset", "") or "edge_hoaimy_koc").strip()
-        if vp.startswith("random_"):
-            vp = _ve.pick_random_voice_presets(vp, count=1)[0]["id"]
-        def _lf_voice_progress(done_i: int, total_n: int, msg_lbl: str) -> None:
-            _check_pipeline_cancelled()
-            pct = 50 + int((done_i / max(1, total_n)) * 15)
+        pacing_log = f" [Tiết tấu: {req_pacing.upper()}]" if req_pacing != "auto" else ""
+        _update_pipeline(
+            current_step=1,
+            current_tab="tab4",
+            percent=10,
+            message="Bước 1/5 (Timeline Vlog): Quét video thô 4K & chia shot highlight theo đúng thứ tự...",
+            step_status=(1, "running", "Chia shot Highlight"),
+            log_line=f"[Clip Dài > 90s]{pacing_log} Quét clip 02_video_tho/ & chia nhịp {float(vp_prof.get('shot_sec') or 6.2):.1f}s/cảnh theo thứ tự thời gian...",
+        )
+        _check_pipeline_cancelled()
+        eff_ordered_names = req.ordered_clips or _load_saved_ordered_clips(DIR_VIDEO_THO.parent) or None
+        ordered = _lf.collect_ordered_raw_clips(DIR_VIDEO_THO, ordered_names=eff_ordered_names)
+        if not ordered:
+            raise RuntimeError("Chưa có video thô nào trong 02_video_tho/. Vui lòng upload video trước khi tạo Clip Dài.")
+
+        plan = _lf.build_longform_timeline_plan(
+            ordered,
+            target_duration_sec=float(req.target_duration_sec or 300.0),
+            auto_fit_duration=bool(getattr(req, "auto_fit_duration", False)),
+            aspect_ratio=req_aspect,
+            quality_preset=req_quality,
+            shot_jitter_sec=shot_jitter_sec,
+            target_shot_sec=float(vp_prof.get("shot_sec") or 6.2),
+        )
+        actual_target = float(plan["target_duration_sec"])
+        n_shots = len(plan.get("segments") or [])
+        n_chaps = len(plan.get("chapters") or [])
+        q_label = str(plan.get("quality_label") or req_quality)
+        max_src_dim = max([max(int(c.get("width") or 0), int(c.get("height") or 0)) for c in ordered] or [1920])
+        _update_pipeline(
+            step_status=(1, "done", f"{n_shots} cảnh · {n_chaps} chương · {q_label}"),
+            percent=22,
+            log_line=f"[Bước 1/5] Đã chia {n_shots} cảnh vào {n_chaps} chương ({req_aspect} {q_label}, {actual_target:.0f}s).",
+        )
+
+        _check_pipeline_cancelled()
+        _update_pipeline(
+            current_step=2,
+            percent=30,
+            message=f"Bước 2/5 (Kịch Bản Chương): AI đang xem khung hình & viết {n_chaps} chương có nhịp nghỉ...",
+            step_status=(2, "running", f"{n_chaps} Chương · ~{actual_target:.0f}s"),
+            log_line="[Bước 2/5] Tạo kịch bản Vlog chia chương (chừa khoảng thở B-roll, chống lặp câu)...",
+        )
+        cfg = load_config()
+        api_key = str(cfg.get("gemini_api_key") or "").strip()
+        agy_caller = None
+        if find_agy_executable():
+            agy_model = str(cfg.get("agy_model") or "").strip() or None
+            agy_effort = str(cfg.get("agy_effort") or "").strip() or None
+            agy_caller = lambda p: str(
+                call_agy_cli(
+                    p,
+                    model=agy_model,
+                    effort=agy_effort,
+                    mode="auto",
+                    disable_slash_commands=True,
+                    timeout=240,
+                ).get("response")
+                or ""
+            )
+        lf_cfg_file = DIR_WORKSPACE / "longform_config.json"
+        prev_lf_cfg: dict[str, Any] = {}
+        if lf_cfg_file.exists():
+            try:
+                prev_lf_cfg = json.loads(lf_cfg_file.read_text(encoding="utf-8-sig"))
+            except Exception:
+                prev_lf_cfg = {}
+        avoid_ts = str(prev_lf_cfg.get("last_title_style") or "").strip()
+        req_ts = str(getattr(req, "title_style", "auto") or "auto").strip()
+        req_ss = str(getattr(req, "subtitle_style", "auto") or "auto").strip()
+        pref_ts = forced_style[0] if forced_style else ("" if req_ts in ("", "auto") else req_ts)
+        pref_ss = forced_style[1] if forced_style else ("" if req_ss in ("", "auto") else req_ss)
+        pref_ac = forced_style[2] if forced_style else str(prev_lf_cfg.get("preferred_accent_color") or "").strip()
+        req_color_raw = str(getattr(req, "color_preset", "") or "natural").strip()
+        disable_vf = bool(getattr(req, "disable_vibe_filter", False))
+        eff_color_preset = "natural" if disable_vf else (
+            forced_color_preset or (
+                str(vp_prof.get("color_preset") or "natural") if (req_color_raw == "natural" and vp_prof.get("force_vfx")) else req_color_raw
+            )
+        )
+
+        ch_json_path = DIR_WORKSPACE / "longform_chapters.json"
+        ch_script = None
+        if bool(getattr(req, "preserve_longform_script", False)) and ch_json_path.exists():
+            try:
+                loaded_cs = json.loads(ch_json_path.read_text(encoding="utf-8-sig"))
+                if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
+                    plan_chs = plan.get("chapters") or []
+                    for ci, ch in enumerate(loaded_cs["chapters"]):
+                        if ci < len(plan_chs):
+                            ch["start_sec"] = float(plan_chs[ci].get("start_sec") or ch.get("start_sec") or 0.0)
+                            ch["end_sec"] = float(plan_chs[ci].get("end_sec") or ch.get("end_sec") or actual_target)
+                    if req_vlog_title:
+                        loaded_cs["video_title"] = req_vlog_title
+                    loaded_cs["ai_source"] = "user_edited"
+                    ch_script = loaded_cs
+            except Exception:
+                ch_script = None
+
+        if ch_script is None:
+            ch_script = _lf.generate_longform_chapter_script(
+                plan=plan,
+                ordered_clips=ordered,
+                topic_note=req.product_note or "",
+                content_vibe=req_vibe,
+                vlog_title=req_vlog_title,
+                gemini_api_key=api_key,
+                agy_caller=agy_caller,
+                preview_dir=DIR_WORKSPACE / "frames" / "longform_preview",
+                avoid_title_style=avoid_ts,
+                preferred_title_style=pref_ts,
+                preferred_subtitle_style=pref_ss,
+                preferred_accent_color=pref_ac,
+                pacing_preset=req_pacing,
+            )
+        ch_json_path.write_text(
+            json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        vd_saved = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
+        saved_lf_cfg = {
+            **prev_lf_cfg,
+            "target_duration_sec": float(req.target_duration_sec or 300.0),
+            "quality_preset": req_quality,
+            "auto_fit_duration": bool(getattr(req, "auto_fit_duration", False)),
+            "keep_clip_audio": bool(getattr(req, "keep_clip_audio", False)),
+            "vlog_title": req_vlog_title,
+            "product_note": str(req.product_note or "").strip(),
+            "ordered_clips": [c["rel_path"] for c in ordered],
+            "aspect_ratio": req_aspect,
+            "content_vibe": req_vibe,
+            "pacing_preset": req_pacing,
+            "last_title_style": str(vd_saved.get("title_style") or ""),
+            "last_subtitle_style": str(vd_saved.get("subtitle_style") or ""),
+        }
+        lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        disp_txt = " ".join(
+            blk["text"] for ch in ch_script.get("chapters") or [] for blk in ch.get("narration_blocks") or []
+        ).strip()
+        tts_txt = _sd.convert_display_to_tts_script(disp_txt)
+        FILE_SCRIPT.write_text(tts_txt + "\n", encoding="utf-8")
+        (DIR_WORKSPACE / "kich_ban_hien_thi.md").write_text(disp_txt + "\n", encoding="utf-8")
+        ai_src_lbl = str(ch_script.get("ai_source") or "ai")
+        ai_err_list: list[str] = [str(e) for e in (ch_script.get("ai_errors") or []) if str(e).strip()]
+        for ae in ai_err_list:
+            _update_pipeline(log_line=f"[Cảnh báo AI] {ae}")
+        if ai_src_lbl == "structured_fallback":
+            _update_pipeline(log_line="[Cảnh báo AI] Đang dùng kịch bản structured_fallback (AI không phản hồi hợp lệ).")
+        _update_pipeline(
+            step_status=(2, "done", f"{len(disp_txt.split())} từ ({ai_src_lbl})"),
+            percent=44,
+            log_line=f"[Bước 2/5] Xong kịch bản {n_chaps} chương ({ai_src_lbl}): {ch_script.get('video_title')} · {len(disp_txt.split())} từ.",
+        )
+
+        _update_pipeline(
+            current_step=3,
+            percent=50,
+            message="Bước 3/5 (Giọng Đọc Nhịp Thở): Đang ghép lời bình đúng mốc chương & chừa khoảng nghỉ B-roll...",
+            step_status=(3, "running", "Giọng + Nhịp nghỉ 4-7s"),
+            log_line="[Bước 3/5] Tạo 1 giọng đọc xuyên suốt theo mốc chương & đồng bộ phụ đề SRT...",
+        )
+        req_mute_voice = bool(getattr(req, "mute_voice", False))
+        req_hide_subs = bool(getattr(req, "hide_subtitles", False))
+        voice_res: dict[str, Any] | None = None
+        eff_voice_preset = str(getattr(req, "voice_preset", "") or "edge_hoaimy_koc").strip()
+        if req_mute_voice:
             _update_pipeline(
-                percent=min(65, pct),
-                message=f"Bước 3/5 (Giọng Đọc): Đang tạo {msg_lbl}...",
-                step_status=(3, "running", msg_lbl),
+                step_status=(3, "done", "Đã tắt giọng đọc (Story)"),
+                percent=66,
+                log_line="[Bước 3/5] Đang bật Ẩn giọng đọc AI — giữ nhạc nền & hiệu ứng.",
+            )
+        elif (
+            bool(getattr(req, "preserve_longform_script", False))
+            and not bool(getattr(req, "force_tts", False))
+            and FILE_TTS_WAV.exists()
+            and FILE_TTS_WAV.stat().st_size > 1024
+            and FILE_TTS_SRT.exists()
+            and FILE_TTS_SRT.stat().st_size > 16
+        ):
+            _update_pipeline(
+                step_status=(3, "done", "✅ Giữ nguyên giọng & phụ đề đã có"),
+                percent=66,
+                log_line="[Bước 3/5] Giữ nguyên file giọng đọc TTS & phụ đề SRT đã tạo từ bản trước.",
+            )
+        else:
+            sync_voice_clone_files()
+            vp = eff_voice_preset
+            if vp.startswith("random_"):
+                vp = _ve.pick_random_voice_presets(vp, count=1)[0]["id"]
+            eff_voice_preset = vp
+
+            def _lf_voice_progress(done_i: int, total_n: int, msg_lbl: str) -> None:
+                _check_pipeline_cancelled()
+                pct = 50 + int((done_i / max(1, total_n)) * 15)
+                _update_pipeline(
+                    percent=min(65, pct),
+                    message=f"Bước 3/5 (Giọng Đọc): Đang tạo {msg_lbl}...",
+                    step_status=(3, "running", msg_lbl),
+                )
+
+            force_pace_or_vfx = bool(vp_prof.get("force_pacing") or vp_prof.get("force_vfx"))
+            eff_pause = float(vp_prof.get("sentence_pause_sec") or 0.85) if force_pace_or_vfx else float(prev_lf_cfg.get("sentence_pause_sec") or vp_prof.get("sentence_pause_sec") or 0.85)
+            eff_vrate = str(vp_prof.get("voice_rate_offset") or "") if force_pace_or_vfx else str(prev_lf_cfg.get("voice_rate_offset") or vp_prof.get("voice_rate_offset") or "")
+            voice_res = _lf.build_longform_voice_and_srt(
+                chapter_script=ch_script,
+                plan=plan,
+                out_wav_path=FILE_TTS_WAV,
+                out_srt_path=FILE_TTS_SRT,
+                voice_preset=vp,
+                sentence_pause_sec=eff_pause,
+                voice_rate_override=eff_vrate,
+                phonetic_overrides=prev_lf_cfg.get("phonetic_overrides") or "",
+                content_vibe=req_vibe,
+                pacing_preset=req_pacing,
+                progress_cb=_lf_voice_progress,
+            )
+            sfx_cnt = int(voice_res.get("sfx_count") or 0)
+            sfx_note = f" + {sfx_cnt} SFX" if sfx_cnt > 0 else ""
+            _update_pipeline(
+                step_status=(3, "done", f"{voice_res['placed_blocks']} đoạn{sfx_note} · {voice_res['srt_lines']} dòng SRT"),
+                percent=66,
+                log_line=f"[Bước 3/5] Hoàn tất giọng ({voice_res['preset_label']}{sfx_note}), đồng bộ {voice_res['srt_lines']} dòng phụ đề.",
             )
 
-        force_pace_or_vfx = bool(vp_prof.get("force_pacing") or vp_prof.get("force_vfx"))
-        eff_pause = float(vp_prof.get("sentence_pause_sec") or 0.85) if force_pace_or_vfx else float(prev_lf_cfg.get("sentence_pause_sec") or vp_prof.get("sentence_pause_sec") or 0.85)
-        eff_vrate = str(vp_prof.get("voice_rate_offset") or "") if force_pace_or_vfx else str(prev_lf_cfg.get("voice_rate_offset") or vp_prof.get("voice_rate_offset") or "")
-        voice_res = _lf.build_longform_voice_and_srt(
-            chapter_script=ch_script,
-            plan=plan,
-            out_wav_path=FILE_TTS_WAV,
-            out_srt_path=FILE_TTS_SRT,
-            voice_preset=vp,
-            sentence_pause_sec=eff_pause,
-            voice_rate_override=eff_vrate,
-            phonetic_overrides=prev_lf_cfg.get("phonetic_overrides") or "",
+        bgm_name, bgm_pick_info = _resolve_pipeline_bgm_track(
+            str(req.bgm_track or "auto_ai"),
+            script_text=disp_txt,
             content_vibe=req_vibe,
             pacing_preset=req_pacing,
-            progress_cb=_lf_voice_progress,
+            pipeline_category="long_vlog",
+            title=str(ch_script.get("video_title") or req_vlog_title or ""),
+            product_note=str(req.product_note or ""),
+            use_ai=True,
+            log_to_pipeline=True,
         )
-        sfx_cnt = int(voice_res.get("sfx_count") or 0)
-        sfx_note = f" + {sfx_cnt} SFX" if sfx_cnt > 0 else ""
-        _update_pipeline(
-            step_status=(3, "done", f"{voice_res['placed_blocks']} đoạn{sfx_note} · {voice_res['srt_lines']} dòng SRT"),
-            percent=66,
-            log_line=f"[Bước 3/5] Hoàn tất giọng ({voice_res['preset_label']}{sfx_note}), đồng bộ {voice_res['srt_lines']} dòng phụ đề.",
-        )
+        bgm_file = PROJECT_ROOT / "06_assets_audio" / "bgm" / Path(bgm_name).name
+        if not bgm_file.exists():
+            bgm_cand = sorted((PROJECT_ROOT / "06_assets_audio" / "bgm").glob("*.wav"))
+            bgm_file = bgm_cand[0] if bgm_cand else bgm_file
 
-    bgm_name, bgm_pick_info = _resolve_pipeline_bgm_track(
-        str(req.bgm_track or "auto_ai"),
-        script_text=disp_txt,
-        content_vibe=req_vibe,
-        pacing_preset=req_pacing,
-        pipeline_category="long_vlog",
-        title=str(ch_script.get("video_title") or req_vlog_title or ""),
-        product_note=str(req.product_note or ""),
-        use_ai=True,
-        log_to_pipeline=True,
-    )
-    bgm_file = PROJECT_ROOT / "06_assets_audio" / "bgm" / Path(bgm_name).name
-    if not bgm_file.exists():
-        bgm_cand = sorted((PROJECT_ROOT / "06_assets_audio" / "bgm").glob("*.wav"))
-        bgm_file = bgm_cand[0] if bgm_cand else bgm_file
+        vd = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
+        ch_prof = api_get_channel_profile()
+        ch_name = str(ch_prof.get("name") or "VLOG JOURNAL").strip()
+        import face_privacy as _fp
+        fp_saved = _fp.save_face_privacy_config(ACTIVE_PROJECT_ROOT, _req_face_privacy_dict(req))
+        fp_cfg = fp_saved["config"]
+        if fp_cfg.get("enabled"):
+            _update_pipeline(
+                log_line=f"[Che mặt AI] BẬT ({fp_cfg['mode']} · kiểu={fp_cfg['style']} · icon={fp_cfg.get('icon', 'cool')} · giữ={fp_cfg.get('hold_sec', 0.65)}s · đã chọn={len(fp_cfg['selected_face_ids'])} mặt).",
+            )
+        if fp_cfg.get("plate_blur_enabled"):
+            _update_pipeline(
+                log_line=f"[Che biển số AI] BẬT ({fp_cfg.get('plate_blur_mode', 'blur_all')} · kiểu={fp_cfg.get('plate_blur_style', 'pixelate')} · đã chọn={len(fp_cfg.get('selected_plate_ids') or [])} biển).",
+            )
+        eff_disclaimer = _resolve_effective_disclaimer(req, req_vibe, is_random_variant=bool(variant_tag))
+        if eff_disclaimer:
+            _update_pipeline(log_line=f"[Nhãn Cảnh báo đầu clip] {eff_disclaimer}")
+        req_sub_lang = str(getattr(req, "subtitle_lang", "vi") or "vi").strip().lower()
+        if req_sub_lang not in ("vi", "bilingual", "en"):
+            req_sub_lang = "vi"
+        if req_sub_lang != "vi" and not req_hide_subs:
+            _update_pipeline(log_line=f"[Ngôn ngữ Phụ đề] {req_sub_lang} (Dịch tự động từ SRT tiếng Việt).")
+
+        eff_vibe = req_vibe
+        eff_pacing = req_pacing
+        eff_sticker_density = str(req.sticker_density or "normal")
+        eff_sticker_style = str(getattr(req, "sticker_style", "pill_minimal") or "pill_minimal")
+        eff_keep_clip_audio = bool(getattr(req, "keep_clip_audio", False))
+        eff_motion_zoom = bool(getattr(req, "enable_motion_zoom", False))
+        eff_vlog_title = req_vlog_title
+        eff_voice_wav = FILE_TTS_WAV if FILE_TTS_WAV.exists() else None
+        eff_srt_path = FILE_TTS_SRT if FILE_TTS_SRT.exists() else None
+        eff_audio_cues = voice_res.get("audio_cues") if isinstance(voice_res, dict) else None
 
     DIR_OUTPUT.mkdir(parents=True, exist_ok=True)
-    vd = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
-    ch_prof = api_get_channel_profile()
-    ch_name = str(ch_prof.get("name") or "VLOG JOURNAL").strip()
     exported_list: list[dict[str, Any]] = []
     last_out_mp4: Path | None = None
     last_render_res: dict[str, Any] = {}
-
-    import face_privacy as _fp
-    fp_saved = _fp.save_face_privacy_config(ACTIVE_PROJECT_ROOT, _req_face_privacy_dict(req))
-    fp_cfg = fp_saved["config"]
-    if fp_cfg.get("enabled"):
-        _update_pipeline(
-            log_line=f"[Che mặt AI] BẬT ({fp_cfg['mode']} · kiểu={fp_cfg['style']} · icon={fp_cfg.get('icon', 'cool')} · giữ={fp_cfg.get('hold_sec', 0.65)}s · đã chọn={len(fp_cfg['selected_face_ids'])} mặt).",
-        )
-    if fp_cfg.get("plate_blur_enabled"):
-        _update_pipeline(
-            log_line=f"[Che biển số AI] BẬT ({fp_cfg.get('plate_blur_mode', 'blur_all')} · kiểu={fp_cfg.get('plate_blur_style', 'pixelate')} · đã chọn={len(fp_cfg.get('selected_plate_ids') or [])} biển).",
-        )
-    eff_disclaimer = _resolve_effective_disclaimer(req, req_vibe, is_random_variant=bool(variant_tag))
-    if eff_disclaimer:
-        _update_pipeline(log_line=f"[Nhãn Cảnh báo đầu clip] {eff_disclaimer}")
-    req_sub_lang = str(getattr(req, "subtitle_lang", "vi") or "vi").strip().lower()
-    if req_sub_lang not in ("vi", "bilingual", "en"):
-        req_sub_lang = "vi"
-    if req_sub_lang != "vi" and not req_hide_subs:
-        _update_pipeline(log_line=f"[Ngôn ngữ Phụ đề] {req_sub_lang} (Dịch tự động từ SRT tiếng Việt).")
 
     for ar_idx, cur_ar in enumerate(aspect_list, start=1):
         _check_pipeline_cancelled()
@@ -7409,8 +7577,8 @@ def _execute_longform_vlog_pipeline(
             out_dir=ov_dir,
             aspect_ratio=cur_ar,
             channel_name=ch_name,
-            sticker_density=str(req.sticker_density or "normal"),
-            sticker_style=str(getattr(req, "sticker_style", "pill_minimal") or "pill_minimal"),
+            sticker_density=eff_sticker_density,
+            sticker_style=eff_sticker_style,
             disclaimer_text=eff_disclaimer,
         )
         stk_rendered = sum(1 for ov in overlays if "sticker_" in str(ov.get("path") or ""))
@@ -7421,8 +7589,8 @@ def _execute_longform_vlog_pipeline(
         out_mp4 = DIR_OUTPUT / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
         render_res = _lf.render_longform_ffmpeg_vlog(
             plan=ar_plan,
-            voice_wav=(None if req_mute_voice else (FILE_TTS_WAV if FILE_TTS_WAV.exists() else None)),
-            srt_path=(None if (req_hide_subs or req_mute_voice) else (FILE_TTS_SRT if FILE_TTS_SRT.exists() else None)),
+            voice_wav=(None if req_mute_voice else eff_voice_wav),
+            srt_path=(None if (req_hide_subs or req_mute_voice) else eff_srt_path),
             bgm_path=bgm_file if bgm_file.exists() else None,
             output_mp4=out_mp4,
             overlays=overlays,
@@ -7430,45 +7598,82 @@ def _execute_longform_vlog_pipeline(
             subtitle_style=str(vd.get("subtitle_style") or "editorial_clean"),
             accent_color=str(vd.get("accent_color") or "#F59E0B"),
             color_preset=eff_color_preset,
-            content_vibe=req_vibe,
-            enable_motion_zoom=bool(getattr(req, "enable_motion_zoom", False)),
+            content_vibe=eff_vibe,
+            enable_motion_zoom=eff_motion_zoom,
             disable_vibe_filter=disable_vf,
             face_privacy_cfg=fp_cfg,
             project_root=ACTIVE_PROJECT_ROOT,
             subtitle_lang=req_sub_lang,
-            audio_cues=(voice_res.get("audio_cues") if (not req_mute_voice and isinstance(voice_res, dict)) else None),
-            pacing_preset=req_pacing,
-            keep_clip_audio=bool(getattr(req, "keep_clip_audio", False)),
+            audio_cues=(None if req_mute_voice else eff_audio_cues),
+            pacing_preset=eff_pacing,
+            keep_clip_audio=eff_keep_clip_audio,
+        )
+        _save_longform_render_snapshot(
+            DIR_WORKSPACE,
+            out_mp4.name,
+            plan=ar_plan,
+            chapter_script=ch_script,
+            voice_wav=(None if req_mute_voice else eff_voice_wav),
+            srt_path=(None if (req_hide_subs or req_mute_voice) else eff_srt_path),
+            render_spec={
+                "aspect_ratio": cur_ar,
+                "max_src_dim": max_src_dim,
+                "target_duration_sec": actual_target,
+                "content_vibe": eff_vibe,
+                "pacing_preset": eff_pacing,
+                "mute_voice": req_mute_voice,
+                "hide_subtitles": req_hide_subs,
+                "subtitle_lang": req_sub_lang,
+                "color_preset": eff_color_preset,
+                "disable_vibe_filter": disable_vf,
+                "sticker_density": eff_sticker_density,
+                "sticker_style": eff_sticker_style,
+                "keep_clip_audio": eff_keep_clip_audio,
+                "enable_motion_zoom": eff_motion_zoom,
+                "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
+                "title": str(ch_script.get("video_title") or eff_vlog_title or ""),
+                "disclaimer_text": eff_disclaimer,
+                "face_privacy_cfg": fp_cfg,
+                "bgm_track": bgm_file.name if bgm_file.exists() else "",
+                "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),
+                "channel_name": ch_name,
+                "audio_cues": eff_audio_cues,
+                "ai_source": ai_src_lbl,
+                "ai_errors": ai_err_list,
+            },
         )
         lf_meta = _attach_output_assets(
             ACTIVE_PROJECT_ROOT,
             out_mp4,
             {
                 "mode": "long_random" if variant_tag else "long_vlog",
+                "pipeline_category": "long_vlog",
+                "target_duration_sec": actual_target,
                 "variant": variant_tag or "standard",
                 "engine": "longform_remotion_4k",
                 "aspect_ratio": cur_ar,
                 "quality": q_label,
                 "duration_sec": render_res.get("duration_sec"),
-                "voice_preset": "muted" if req_mute_voice else str(getattr(req, "voice_preset", "") or "edge_hoaimy_koc"),
+                "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "ai_source": ai_src_lbl,
                 "ai_errors": ai_err_list,
                 "bgm_track": bgm_file.name if bgm_file.exists() else "",
                 "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),
-                "title": str(ch_script.get("video_title") or req_vlog_title or ""),
+                "title": str(ch_script.get("video_title") or eff_vlog_title or ""),
                 "title_style": str(vd.get("title_style") or "cinematic_glass"),
                 "subtitle_style": str(vd.get("subtitle_style") or "editorial_clean"),
                 "subtitle_lang": req_sub_lang,
                 "color_preset": eff_color_preset,
-                "content_vibe": req_vibe,
-                "pacing_preset": req_pacing,
+                "content_vibe": eff_vibe,
+                "pacing_preset": eff_pacing,
                 "accent_color": str(vd.get("accent_color") or "#F59E0B"),
-                "sticker_density": str(req.sticker_density or "normal"),
+                "sticker_density": eff_sticker_density,
+                "sticker_style": eff_sticker_style,
                 "stickers_count": stk_rendered,
                 "mute_voice": req_mute_voice,
                 "hide_subtitles": req_hide_subs,
-                "keep_clip_audio": bool(getattr(req, "keep_clip_audio", False)),
-                "enable_motion_zoom": bool(getattr(req, "enable_motion_zoom", False)),
+                "keep_clip_audio": eff_keep_clip_audio,
+                "enable_motion_zoom": eff_motion_zoom,
                 "disable_vibe_filter": disable_vf,
                 "disclaimer_text": eff_disclaimer,
                 "face_blur_enabled": bool(fp_cfg.get("enabled")),
@@ -7476,15 +7681,12 @@ def _execute_longform_vlog_pipeline(
                 "plate_blur_enabled": bool(fp_cfg.get("plate_blur_enabled")),
                 "auto_render_360p": bool(getattr(req, "auto_render_360p", False)),
                 "product_note": str(req.product_note or "")[:240],
+                "has_snapshot": True,
                 "chapters_summary": [
                     f"C{c.get('index')}: {c.get('chapter_title')}" for c in (ch_script.get("chapters") or [])
                 ],
             },
-            script_text=" ".join(
-                str(b.get("text") or "")
-                for c in (ch_script.get("chapters") or [])
-                for b in (c.get("narration_blocks") or [])
-            ),
+            script_text=disp_txt,
         )
         _record_render_history(DIR_WORKSPACE, out_mp4.name, lf_meta)
         if bool(getattr(req, "auto_render_360p", False)):
@@ -9797,6 +9999,15 @@ def api_rerender_output_quality(req: RerenderQualityReq):
 
     req_kwargs["project_ids"] = [pid]
     req_kwargs["quality_preset"] = target_q
+    req_kwargs["rerender_snapshot_name"] = out_name
+    if _load_longform_render_snapshot(p_root / "04_workspace", out_name) is not None or render_meta.get("mode") in ("long_vlog", "long_random"):
+        req_kwargs["pipeline_category"] = "long_vlog"
+        req_kwargs["target_duration_sec"] = float(
+            render_meta.get("target_duration_sec")
+            or render_meta.get("duration_sec")
+            or lf_cfg.get("target_duration_sec")
+            or 300.0
+        )
     # Keep existing script, voice, clips, and config untouched — only re-render at the requested resolution
     req_kwargs["preserve_longform_script"] = True
     req_kwargs["force_tts"] = False
