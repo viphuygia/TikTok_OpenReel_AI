@@ -18,10 +18,39 @@ _LOCK = threading.Lock()
 
 DEFAULT_PROFILE: dict[str, Any] = {
     "mode": "balanced",  # "eco" | "balanced" | "turbo" | "schedule"
+    "day_start_time": "08:00",
+    "night_start_time": "22:00",
+    "day_mode": "eco",
+    "night_mode": "turbo",
     "eco_start_hour": 8,
     "turbo_start_hour": 22,
     "vram_reserve_mb": 1800,
 }
+
+
+def _normalize_hhmm(val: Any, fallback_hour: int = 8) -> str:
+    s = str(val or "").strip()
+    if ":" in s:
+        parts = s.split(":", 1)
+        try:
+            hh = max(0, min(23, int(parts[0].strip())))
+            mm = max(0, min(59, int(parts[1].strip())))
+            return f"{hh:02d}:{mm:02d}"
+        except Exception:
+            pass
+    try:
+        hh = max(0, min(23, int(s)))
+        return f"{hh:02d}:00"
+    except Exception:
+        return f"{max(0, min(23, int(fallback_hour))):02d}:00"
+
+
+def _hhmm_to_minutes(hhmm: str) -> int:
+    try:
+        h_s, m_s = hhmm.split(":", 1)
+        return max(0, min(23, int(h_s))) * 60 + max(0, min(59, int(m_s)))
+    except Exception:
+        return 0
 
 
 def load_resource_profile() -> dict[str, Any]:
@@ -34,8 +63,16 @@ def load_resource_profile() -> dict[str, Any]:
                     mode = str(raw.get("mode") or "balanced").strip().lower()
                     if mode in ("eco", "balanced", "turbo", "schedule"):
                         prof["mode"] = mode
-                    prof["eco_start_hour"] = max(0, min(23, int(raw.get("eco_start_hour", 8))))
-                    prof["turbo_start_hour"] = max(0, min(23, int(raw.get("turbo_start_hour", 22))))
+                    eco_h = max(0, min(23, int(raw.get("eco_start_hour", 8))))
+                    turbo_h = max(0, min(23, int(raw.get("turbo_start_hour", 22))))
+                    prof["eco_start_hour"] = eco_h
+                    prof["turbo_start_hour"] = turbo_h
+                    prof["day_start_time"] = _normalize_hhmm(raw.get("day_start_time"), eco_h)
+                    prof["night_start_time"] = _normalize_hhmm(raw.get("night_start_time"), turbo_h)
+                    dm = str(raw.get("day_mode") or "eco").strip().lower()
+                    nm = str(raw.get("night_mode") or "turbo").strip().lower()
+                    prof["day_mode"] = dm if dm in ("eco", "balanced", "turbo") else "eco"
+                    prof["night_mode"] = nm if nm in ("eco", "balanced", "turbo") else "turbo"
                     prof["vram_reserve_mb"] = max(1024, min(4096, int(raw.get("vram_reserve_mb", 1800))))
             except Exception:
                 pass
@@ -48,10 +85,28 @@ def save_resource_profile(updates: dict[str, Any]) -> dict[str, Any]:
         m = str(updates.get("mode") or "").strip().lower()
         if m in ("eco", "balanced", "turbo", "schedule"):
             cur["mode"] = m
-    if "eco_start_hour" in updates and updates["eco_start_hour"] is not None:
-        cur["eco_start_hour"] = max(0, min(23, int(updates["eco_start_hour"])))
-    if "turbo_start_hour" in updates and updates["turbo_start_hour"] is not None:
-        cur["turbo_start_hour"] = max(0, min(23, int(updates["turbo_start_hour"])))
+    if "day_start_time" in updates and updates["day_start_time"] is not None:
+        cur["day_start_time"] = _normalize_hhmm(updates["day_start_time"], cur.get("eco_start_hour", 8))
+        cur["eco_start_hour"] = int(cur["day_start_time"].split(":")[0])
+    elif "eco_start_hour" in updates and updates["eco_start_hour"] is not None:
+        eh = max(0, min(23, int(updates["eco_start_hour"])))
+        cur["eco_start_hour"] = eh
+        cur["day_start_time"] = f"{eh:02d}:00"
+    if "night_start_time" in updates and updates["night_start_time"] is not None:
+        cur["night_start_time"] = _normalize_hhmm(updates["night_start_time"], cur.get("turbo_start_hour", 22))
+        cur["turbo_start_hour"] = int(cur["night_start_time"].split(":")[0])
+    elif "turbo_start_hour" in updates and updates["turbo_start_hour"] is not None:
+        th = max(0, min(23, int(updates["turbo_start_hour"])))
+        cur["turbo_start_hour"] = th
+        cur["night_start_time"] = f"{th:02d}:00"
+    if "day_mode" in updates and updates["day_mode"] is not None:
+        dm = str(updates.get("day_mode") or "").strip().lower()
+        if dm in ("eco", "balanced", "turbo"):
+            cur["day_mode"] = dm
+    if "night_mode" in updates and updates["night_mode"] is not None:
+        nm = str(updates.get("night_mode") or "").strip().lower()
+        if nm in ("eco", "balanced", "turbo"):
+            cur["night_mode"] = nm
     if "vram_reserve_mb" in updates and updates["vram_reserve_mb"] is not None:
         cur["vram_reserve_mb"] = max(1024, min(4096, int(updates["vram_reserve_mb"])))
     with _LOCK:
@@ -59,22 +114,35 @@ def save_resource_profile(updates: dict[str, Any]) -> dict[str, Any]:
     return cur
 
 
-def resolve_effective_mode(prof: dict[str, Any] | None = None, now_hour: int | None = None) -> str:
+def resolve_effective_mode(
+    prof: dict[str, Any] | None = None,
+    now_hour: int | None = None,
+    now_minute: int | None = None,
+) -> str:
     p = prof or load_resource_profile()
     mode = str(p.get("mode") or "balanced").strip().lower()
     if mode != "schedule":
         return mode if mode in ("eco", "balanced", "turbo") else "balanced"
 
-    hr = _dt.datetime.now().hour if now_hour is None else int(now_hour) % 24
-    eco_h = int(p.get("eco_start_hour", 8))
-    turbo_h = int(p.get("turbo_start_hour", 22))
-    if eco_h == turbo_h:
-        return "balanced"
-    if eco_h < turbo_h:
-        # e.g. 08:00..21:59 -> eco, 22:00..07:59 -> turbo
-        return "eco" if (eco_h <= hr < turbo_h) else "turbo"
-    # Overnight eco window (e.g. 22:00..06:00)
-    return "eco" if (hr >= eco_h or hr < turbo_h) else "turbo"
+    now_dt = _dt.datetime.now()
+    hr = now_dt.hour if now_hour is None else int(now_hour) % 24
+    mn = now_dt.minute if now_minute is None else int(now_minute) % 60
+    cur_min = hr * 60 + mn
+
+    day_min = _hhmm_to_minutes(_normalize_hhmm(p.get("day_start_time"), int(p.get("eco_start_hour", 8))))
+    night_min = _hhmm_to_minutes(_normalize_hhmm(p.get("night_start_time"), int(p.get("turbo_start_hour", 22))))
+    day_m = str(p.get("day_mode") or "eco").strip().lower()
+    night_m = str(p.get("night_mode") or "turbo").strip().lower()
+    if day_m not in ("eco", "balanced", "turbo"):
+        day_m = "eco"
+    if night_m not in ("eco", "balanced", "turbo"):
+        night_m = "turbo"
+
+    if day_min == night_min:
+        return day_m
+    if day_min < night_min:
+        return day_m if (day_min <= cur_min < night_min) else night_m
+    return day_m if (cur_min >= day_min or cur_min < night_min) else night_m
 
 
 def get_gpu_vram_info() -> dict[str, int | bool]:

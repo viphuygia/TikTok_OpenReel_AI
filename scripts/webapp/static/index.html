@@ -891,14 +891,24 @@
             </div>
           </label>
         </div>
-        <div id="rp-schedule-box" class="hidden grid grid-cols-2 gap-2.5 p-3 rounded-xl bg-amber-950/20 border border-amber-500/35">
-          <div>
-            <label class="block text-[11px] text-emerald-300 mb-1">🌿 Bắt đầu giờ Êm (ban ngày):</label>
-            <input id="rp-eco-hour" type="number" min="0" max="23" value="8" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-white mono" />
+        <div id="rp-schedule-box" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-amber-950/20 border border-amber-500/35">
+          <div class="space-y-1.5">
+            <label class="block text-[11px] font-semibold text-emerald-300">☀️ Khung giờ 1 (Ban ngày):</label>
+            <input id="rp-day-time" type="time" value="08:00" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-white mono" />
+            <select id="rp-day-mode" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+              <option value="eco">🌿 Êm · 1 luồng (Làm việc)</option>
+              <option value="balanced">⚖️ Cân bằng (1–2 luồng)</option>
+              <option value="turbo">🚀 Bung Max (An toàn VRAM)</option>
+            </select>
           </div>
-          <div>
-            <label class="block text-[11px] text-rose-300 mb-1">🚀 Bắt đầu giờ Bung Max (ban đêm):</label>
-            <input id="rp-turbo-hour" type="number" min="0" max="23" value="22" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-white mono" />
+          <div class="space-y-1.5">
+            <label class="block text-[11px] font-semibold text-rose-300">🌙 Khung giờ 2 (Ban đêm):</label>
+            <input id="rp-night-time" type="time" value="22:00" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-white mono" />
+            <select id="rp-night-mode" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+              <option value="turbo">🚀 Bung Max (An toàn VRAM)</option>
+              <option value="balanced">⚖️ Cân bằng (1–2 luồng)</option>
+              <option value="eco">🌿 Êm · 1 luồng</option>
+            </select>
           </div>
         </div>
         <div>
@@ -6052,14 +6062,17 @@
         const prof = res?.profile || {};
         const lim = res?.limits || {};
         const badge = document.getElementById('badge-resource-mode');
+        const shortLbl = { eco: '🌿 Êm', balanced: '⚖️ Cân bằng', turbo: '🚀 Max' };
+        const dayT = prof.day_start_time || '08:00';
+        const nightT = prof.night_start_time || '22:00';
         const modeMap = {
           eco: '🌿 Êm (1 luồng)',
           balanced: '⚖️ Cân bằng',
           turbo: '🚀 Max đêm',
-          schedule: `⏰ Lịch (${prof.eco_start_hour ?? 8}h–${prof.turbo_start_hour ?? 22}h Êm)`,
+          schedule: `⏰ Lịch (${dayT} ${shortLbl[prof.day_mode || 'eco']} / ${nightT} ${shortLbl[prof.night_mode || 'turbo']})`,
         };
         if (badge) {
-          const effLbl = prof.mode === 'schedule' ? ` → ${lim.effective_mode === 'eco' ? 'Đang Êm' : 'Đang Max'}` : '';
+          const effLbl = prof.mode === 'schedule' ? ` → Đang ${shortLbl[lim.effective_mode] || lim.effective_mode}` : '';
           badge.textContent = `⚡ Tài nguyên: ${modeMap[prof.mode] || '⚖️ Cân bằng'}${effLbl}`;
         }
         return res;
@@ -6080,15 +6093,19 @@
       modal.classList.remove('hidden');
       modal.classList.add('flex');
       const res = await loadResourceProfile();
-      const prof = res?.profile || { mode: 'balanced', eco_start_hour: 8, turbo_start_hour: 22, vram_reserve_mb: 1800 };
+      const prof = res?.profile || { mode: 'balanced', day_start_time: '08:00', night_start_time: '22:00', day_mode: 'eco', night_mode: 'turbo', vram_reserve_mb: 1800 };
       const lim = res?.limits || {};
       const radio = document.querySelector(`input[name="rp-mode"][value="${prof.mode || 'balanced'}"]`);
       if (radio) radio.checked = true;
-      const eh = document.getElementById('rp-eco-hour');
-      const th = document.getElementById('rp-turbo-hour');
+      const dt = document.getElementById('rp-day-time');
+      const nt = document.getElementById('rp-night-time');
+      const dm = document.getElementById('rp-day-mode');
+      const nm = document.getElementById('rp-night-mode');
       const vr = document.getElementById('rp-vram-reserve');
-      if (eh) eh.value = String(prof.eco_start_hour ?? 8);
-      if (th) th.value = String(prof.turbo_start_hour ?? 22);
+      if (dt) dt.value = String(prof.day_start_time || '08:00');
+      if (nt) nt.value = String(prof.night_start_time || '22:00');
+      if (dm) dm.value = String(prof.day_mode || 'eco');
+      if (nm) nm.value = String(prof.night_mode || 'turbo');
       if (vr) vr.value = String(prof.vram_reserve_mb ?? 1800);
       toggleRpScheduleRow();
       const vSt = document.getElementById('rp-vram-status');
@@ -6109,14 +6126,16 @@
 
     async function saveResourceProfile() {
       const mode = document.querySelector('input[name="rp-mode"]:checked')?.value || 'balanced';
-      const eco_start_hour = Number(document.getElementById('rp-eco-hour')?.value ?? 8);
-      const turbo_start_hour = Number(document.getElementById('rp-turbo-hour')?.value ?? 22);
+      const day_start_time = document.getElementById('rp-day-time')?.value || '08:00';
+      const night_start_time = document.getElementById('rp-night-time')?.value || '22:00';
+      const day_mode = document.getElementById('rp-day-mode')?.value || 'eco';
+      const night_mode = document.getElementById('rp-night-mode')?.value || 'turbo';
       const vram_reserve_mb = Number(document.getElementById('rp-vram-reserve')?.value ?? 1800);
       try {
         await api('/api/system/resource-profile', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode, eco_start_hour, turbo_start_hour, vram_reserve_mb }),
+          body: JSON.stringify({ mode, day_start_time, night_start_time, day_mode, night_mode, vram_reserve_mb }),
         });
         await loadResourceProfile();
         closeResourceProfileModal();

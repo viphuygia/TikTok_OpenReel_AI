@@ -9461,8 +9461,12 @@ def api_series_save_links(req: SeriesSaveLinksReq):
 
 class ResourceProfileReq(BaseModel):
     mode: str = "balanced"
-    eco_start_hour: int = 8
-    turbo_start_hour: int = 22
+    day_start_time: str = "08:00"
+    night_start_time: str = "22:00"
+    day_mode: str = "eco"
+    night_mode: str = "turbo"
+    eco_start_hour: int | None = None
+    turbo_start_hour: int | None = None
     vram_reserve_mb: int = 1800
 
 
