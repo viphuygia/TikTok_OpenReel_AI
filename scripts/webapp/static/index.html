@@ -786,12 +786,15 @@
         </div>
       </div>
       <!-- Mixed Short + Long Render Queue Panel -->
-      <div id="auto-queue-panel" class="hidden px-5 py-2.5 border-t border-amber-500/30 bg-amber-950/15 space-y-1.5 max-h-40 overflow-y-auto">
-        <div class="flex items-center justify-between gap-2 text-xs">
+      <div id="auto-queue-panel" class="hidden px-4 sm:px-5 py-3 border-t border-amber-500/35 bg-amber-950/15 space-y-2 max-h-56 sm:max-h-64 overflow-y-auto transition-all">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span class="font-semibold text-amber-200">📋 Hàng đợi chạy tuần tự (<span id="auto-queue-count">0</span> tác vụ · Ngắn &amp; Dài kết hợp)</span>
-          <button type="button" onclick="clearAutoRenderQueue()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-rose-600/35 border border-zinc-700 text-[10px] text-zinc-300 hover:text-rose-200">🗑️ Xóa hàng đợi</button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="btn-expand-auto-queue" onclick="toggleExpandAutoQueue()" class="px-2.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-[11px] text-zinc-200">⤢ Mở rộng</button>
+            <button type="button" onclick="clearAutoRenderQueue()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-rose-600/35 border border-zinc-700 text-[11px] text-zinc-300 hover:text-rose-200">🗑️ Xóa hàng đợi</button>
+          </div>
         </div>
-        <div id="auto-queue-list" class="space-y-1"></div>
+        <div id="auto-queue-list" class="space-y-1.5"></div>
       </div>
       <div class="px-5 py-3.5 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-zinc-950/60">
         <div class="flex flex-wrap items-center gap-2">
@@ -6228,13 +6231,16 @@
           };
           state._renderQueue.push({
             id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            project_id: pid,
-            project_name: ep.project_name || pid,
-            pipeline_category: 'long_vlog',
-            duration_sec: Number(jobPayload.target_duration_sec || 300),
-            vibe: jobPayload.content_vibe || basePayload.content_vibe,
+            projectId: pid,
+            projectName: ep.project_name || pid,
+            pipelineCategory: 'long_vlog',
+            durationSec: Number(jobPayload.target_duration_sec || 300),
+            vibeId: jobPayload.content_vibe || basePayload.content_vibe,
             vibeLabel: vibeSel?.options?.[vibeSel.selectedIndex]?.textContent?.trim() || jobPayload.content_vibe,
-            quality_preset: jobPayload.quality_preset || 'auto_source',
+            qualityPreset: jobPayload.quality_preset || 'auto_source',
+            seriesTag: `Tập ${idx + 1}/${arr.length}`,
+            seriesPrevName: idx > 0 ? (arr[idx - 1].project_name || arr[idx - 1].project_id) : '',
+            seriesNextName: idx < arr.length - 1 ? (arr[idx + 1].project_name || arr[idx + 1].project_id) : '',
             payload: jobPayload,
           });
         });
@@ -6244,6 +6250,16 @@
       } catch (e) {
         toast(e.message, 'error');
       }
+    }
+
+    function toggleExpandAutoQueue() {
+      const panel = document.getElementById('auto-queue-panel');
+      const btn = document.getElementById('btn-expand-auto-queue');
+      if (!panel) return;
+      const expanded = panel.classList.toggle('max-h-[75vh]');
+      panel.classList.toggle('max-h-56', !expanded);
+      panel.classList.toggle('sm:max-h-64', !expanded);
+      if (btn) btn.textContent = expanded ? '⤡ Thu gọn' : '⤢ Mở rộng';
     }
 
     function renderAutoQueuePanel() {
@@ -6267,25 +6283,39 @@
       }
       if (!listEl) return;
       listEl.innerHTML = q.map((item, idx) => {
-        const isL = item.pipelineCategory === 'long_vlog';
+        const pay = item.payload || {};
+        const cat = item.pipelineCategory || pay.pipeline_category || 'short_tiktok';
+        const isL = cat === 'long_vlog' || Number(item.durationSec || pay.target_duration_sec || 0) > 90;
         const badgeCls = isL
           ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
           : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200';
-        const durTxt = isL ? `${Math.round(Number(item.durationSec || 300) / 60)}p` : `${Math.round(Number(item.durationSec || 30))}s`;
+        const durNum = Number(item.durationSec || pay.target_duration_sec || (isL ? 300 : 30));
+        const durTxt = isL ? `${Math.round(durNum / 60)}p` : `${Math.round(durNum)}s`;
+        const pName = item.projectName || item.projectId || pay.project_id || 'Project';
+        const sBadge = item.seriesTag
+          ? `<span class="px-1.5 py-0.5 rounded bg-indigo-500/25 border border-indigo-400/45 text-indigo-200 text-[10px] font-semibold shrink-0">🔗 ${escapeHtml(item.seriesTag)}</span>`
+          : '';
+        const linkNote = (item.seriesPrevName || item.seriesNextName)
+          ? `<div class="text-[10px] text-indigo-300/85 truncate pl-6">${item.seriesPrevName ? `← ${escapeHtml(item.seriesPrevName)}` : 'Đầu Series'} · ${item.seriesNextName ? `→ ${escapeHtml(item.seriesNextName)}` : 'Kết Series'}</div>`
+          : '';
         return `
-          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-zinc-950/90 border border-zinc-800 text-[11px]">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="mono text-zinc-400 font-bold">#${idx + 1}</span>
-              <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${badgeCls}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span>
-              <span class="text-zinc-100 font-medium truncate">${escapeHtml(item.projectName || item.projectId)}</span>
-              <span class="text-zinc-400 truncate hidden sm:inline">· ${escapeHtml(item.vibeLabel || item.vibeId)}</span>
+          <div class="px-3 py-2 rounded-xl bg-zinc-950/90 border ${item.seriesTag ? 'border-indigo-500/35' : 'border-zinc-800'} text-xs space-y-0.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="mono text-zinc-400 font-bold">#${idx + 1}</span>
+                ${sBadge}
+                <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${badgeCls}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span>
+                <span class="text-zinc-100 font-semibold truncate">${escapeHtml(pName)}</span>
+                <span class="text-zinc-400 truncate hidden sm:inline">· ${escapeHtml(item.vibeLabel || item.vibeId || '')}</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="openQueueJobEditModal('local', ${idx})" title="Xem &amp; chỉnh sửa cấu hình" class="px-2 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/40 text-indigo-200">✏️</button>
+                <button type="button" onclick="moveAutoQueueItem(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 disabled:opacity-35">⬆️</button>
+                <button type="button" onclick="moveAutoQueueItem(${idx}, 1)" ${idx === q.length - 1 ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 disabled:opacity-35">⬇️</button>
+                <button type="button" onclick="removeAutoQueueItem(${idx})" class="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/35 text-rose-300">✕</button>
+              </div>
             </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <button type="button" onclick="openQueueJobEditModal('local', ${idx})" title="Xem &amp; chỉnh sửa cấu hình" class="px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/40 text-indigo-200">✏️</button>
-              <button type="button" onclick="moveAutoQueueItem(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 disabled:opacity-35">⬆️</button>
-              <button type="button" onclick="moveAutoQueueItem(${idx}, 1)" ${idx === q.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 disabled:opacity-35">⬇️</button>
-              <button type="button" onclick="removeAutoQueueItem(${idx})" class="px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/35 text-rose-300">✕</button>
-            </div>
+            ${linkNote}
           </div>`;
       }).join('');
     }

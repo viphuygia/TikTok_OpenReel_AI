@@ -1304,6 +1304,7 @@ def generate_longform_chapter_script(
     next_project_brief: str = "",
     prev_project_title: str = "",
     prev_project_brief: str = "",
+    prev_project_ending: str = "",
     series_shared_brief: str = "",
     series_episode_focus: str = "",
     series_prev_recap_hook: str = "",
@@ -1444,6 +1445,10 @@ def generate_longform_chapter_script(
     if prev_project_title.strip() or prev_project_brief.strip():
         series_ctx_lines.append(
             f"- Tập trước: '{prev_project_title.strip()}' (Brief: {prev_project_brief.strip()[:220]}). Hãy mở đầu nối mạch tự nhiên với tập trước, tránh lặp lại lời chào/mở bài giống hệt tập trước."
+        )
+    if prev_project_ending.strip():
+        series_ctx_lines.append(
+            f"- Lời kết thực tế của Tập trước: \"{prev_project_ending.strip()[:260]}\" (hãy tiếp nối mạch cảm xúc từ câu kết này)."
         )
     if series_prev_recap_hook.strip():
         series_ctx_lines.append(

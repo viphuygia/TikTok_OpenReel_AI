@@ -7520,6 +7520,7 @@ def _execute_longform_vlog_pipeline(
             tr_next_pid = str(prev_lf_cfg.get("trailer_next_project_id") or "").strip()
         prev_proj_title = ""
         prev_proj_brief = ""
+        prev_proj_ending = ""
         if prev_pid_eff and prev_pid_eff != eff_pid:
             prev_root = get_project_root(prev_pid_eff)
             if prev_root.exists():
@@ -7530,6 +7531,20 @@ def _execute_longform_vlog_pipeline(
                         if isinstance(plf, dict):
                             prev_proj_title = str(plf.get("vlog_title") or "").strip()
                             prev_proj_brief = str(plf.get("product_note") or "").strip()
+                    except Exception:
+                        pass
+                prev_ch_p = prev_root / "04_workspace" / "longform_chapters.json"
+                if prev_ch_p.exists():
+                    try:
+                        pch = json.loads(prev_ch_p.read_text(encoding="utf-8-sig"))
+                        blocks = [
+                            str(blk.get("text") or "").strip()
+                            for ch in (pch.get("chapters") or [])
+                            for blk in (ch.get("narration_blocks") or [])
+                            if str(blk.get("text") or "").strip()
+                        ]
+                        if blocks:
+                            prev_proj_ending = " ".join(blocks[-2:])[:260]
                     except Exception:
                         pass
                 if not prev_proj_title:
@@ -7598,6 +7613,7 @@ def _execute_longform_vlog_pipeline(
                 next_project_brief=next_proj_brief,
                 prev_project_title=prev_proj_title,
                 prev_project_brief=prev_proj_brief,
+                prev_project_ending=prev_proj_ending,
                 series_shared_brief=series_shared_brief_eff,
                 series_episode_focus=series_episode_focus_eff,
                 series_prev_recap_hook=series_prev_recap_eff,
