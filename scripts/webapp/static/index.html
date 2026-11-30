@@ -5632,6 +5632,9 @@
     }
 
     function selectAutoProjectsMode(mode) {
+      if (state._seriesLocked) {
+        return toast('Cụm Series đang khóa — bấm "🔓 Mở khóa Series" nếu muốn đổi Project!', 'warn');
+      }
       const boxes = document.querySelectorAll('input[name="auto-proj-id"]');
       boxes.forEach((cb) => {
         if (cb.disabled) { cb.checked = false; return; }
@@ -5655,11 +5658,11 @@
         });
       }
       const lockBanner = document.getElementById('auto-series-lock-banner');
+      const lCnt = Object.keys(lockedMap).length;
       if (lockBanner) {
-        const lCnt = Object.keys(lockedMap).length;
         lockBanner.classList.toggle('hidden', lCnt === 0);
         const lTxt = document.getElementById('auto-series-lock-text');
-        if (lTxt) lTxt.textContent = `🔒 Đang khóa ${lCnt} Project thuộc cụm Series (chỉ bấm Mở khóa Series mới chỉnh lại được cụm này)`;
+        if (lTxt) lTxt.textContent = `🔒 Đang khóa tập trung ${lCnt} Project thuộc Series (các Project khác tạm khóa — bấm Mở khóa để chọn thêm)`;
       }
       try {
         const data = await api('/api/projects');
@@ -5670,21 +5673,41 @@
           const isReady = isLong ? hasRaw : hasRaw;
           const isAct = p.id === data.active_id;
           const seriesEpTag = lockedMap[p.id] || '';
-          const isLockedSeries = !!seriesEpTag;
-          const checked = (!isLockedSeries && isReady && isAct) ? 'checked' : '';
-          const disabled = (isReady && !isLockedSeries) ? '' : 'disabled';
-          const statusTxt = isLockedSeries
-            ? `🔒 Đang khóa trong Series (Tập ${seriesEpTag}) — Mở khóa Series để chọn lại`
-            : (!hasRaw
-                ? '⚠️ Chưa có video thô trong 02_video_tho'
-                : (p.ready
-                    ? `✅ ${rawCnt} thô · ${p.brand || p.name}`
-                    : (isLong ? `✅ ${rawCnt} thô · Sẵn sàng` : `🎬 ${rawCnt} thô · Chưa có Brief (Dùng Story hoặc điền Brief)`)));
-          return `<label class="flex items-center gap-2 rounded-lg border px-2.5 py-1.5 ${isLockedSeries ? 'border-indigo-500/50 bg-indigo-950/30 opacity-80 cursor-not-allowed' : (isReady ? 'border-zinc-700 bg-zinc-950/60 cursor-pointer' : 'border-zinc-800/70 bg-zinc-950/30 opacity-50 cursor-not-allowed')}">
+          const isInSeries = !!seriesEpTag;
+          let checked = '';
+          let disabled = '';
+          let cardCls = '';
+          let statusTxt = '';
+          let statusCls = '';
+          if (lCnt > 0) {
+            disabled = 'disabled';
+            if (isInSeries) {
+              checked = 'checked';
+              cardCls = 'border-indigo-500/75 bg-indigo-950/35 cursor-default';
+              statusTxt = `🔒 Đang chỉnh cụm Series (Tập ${seriesEpTag}) · ${rawCnt} thô`;
+              statusCls = 'text-indigo-200';
+            } else {
+              checked = '';
+              cardCls = 'border-zinc-800/60 bg-zinc-950/30 opacity-40 cursor-not-allowed';
+              statusTxt = '🔒 Tạm khóa ngoài Series — Mở khóa Series để chọn';
+              statusCls = 'text-zinc-500';
+            }
+          } else {
+            checked = (isReady && isAct) ? 'checked' : '';
+            disabled = isReady ? '' : 'disabled';
+            cardCls = isReady ? 'border-zinc-700 bg-zinc-950/60 cursor-pointer' : 'border-zinc-800/70 bg-zinc-950/30 opacity-50 cursor-not-allowed';
+            statusTxt = !hasRaw
+              ? '⚠️ Chưa có video thô trong 02_video_tho'
+              : (p.ready
+                  ? `✅ ${rawCnt} thô · ${p.brand || p.name}`
+                  : (isLong ? `✅ ${rawCnt} thô · Sẵn sàng` : `🎬 ${rawCnt} thô · Chưa có Brief (Dùng Story hoặc điền Brief)`));
+            statusCls = hasRaw && (isLong || p.ready) ? 'text-emerald-300/90' : (hasRaw ? 'text-cyan-300/90' : 'text-amber-300');
+          }
+          return `<label class="flex items-center gap-2 rounded-lg border px-2.5 py-1.5 ${cardCls}">
             <input type="checkbox" name="auto-proj-id" value="${escapeHtml(p.id)}" data-is-active="${isAct ? '1' : '0'}" data-raw-count="${rawCnt}" data-brief-ready="${p.ready ? '1' : '0'}" data-proj-name="${escapeHtml(p.name)}" onchange="onAutoProjectSelectionChange()" ${checked} ${disabled} class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
             <div class="min-w-0 flex-1">
-              <div class="font-semibold text-zinc-100 truncate">${escapeHtml(p.name)}${isLockedSeries ? ` <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200">🔒 Tập ${seriesEpTag}</span>` : (isAct ? ' <span class="text-[10px] text-emerald-400">(Đang mở)</span>' : '')}</div>
-              <div class="text-[10px] ${isLockedSeries ? 'text-indigo-300' : (hasRaw && (isLong || p.ready) ? 'text-emerald-300/90' : (hasRaw ? 'text-cyan-300/90' : 'text-amber-300'))} truncate">${escapeHtml(statusTxt)}</div>
+              <div class="font-semibold text-zinc-100 truncate">${escapeHtml(p.name)}${isInSeries ? ` <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/30 text-indigo-200">🔒 Tập ${seriesEpTag}</span>` : (isAct && lCnt === 0 ? ' <span class="text-[10px] text-emerald-400">(Đang mở)</span>' : '')}</div>
+              <div class="text-[10px] ${statusCls} truncate">${escapeHtml(statusTxt)}</div>
             </div>
           </label>`;
         }).join('');
@@ -6193,6 +6216,7 @@
       }
       renderSeriesEpisodeList();
       await renderAutoProjectChecklist();
+      await onAutoProjectSelectionChange();
     }
 
     async function toggleAutoSeriesPanel(forceShow) {
