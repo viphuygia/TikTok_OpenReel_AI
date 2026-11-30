@@ -785,30 +785,6 @@
           </div>
         </div>
       </div>
-      <!-- Visual Multi-Episode Series Linking Panel -->
-      <div id="auto-series-panel" class="hidden px-5 py-3 border-t border-indigo-500/35 bg-indigo-950/20 space-y-2.5 max-h-[46vh] overflow-y-auto text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div class="font-semibold text-indigo-200">🔗 Liên kết Series Nhiều Tập (1 Brief chung → AI chia &amp; nối mạch Tập trước ↔ Tập sau)</div>
-            <div class="text-[11px] text-zinc-400">Tick chọn các Project muốn nối chuỗi (hoặc bấm lấy từ danh sách trên), sắp xếp Tập 1 → 2 → 3 → 4 rồi cho AI đánh giá &amp; chia mạch.</div>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <button type="button" onclick="syncSeriesFromCheckedProjects()" class="px-2.5 py-1 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/45 text-[11px] text-indigo-100 font-semibold">📥 Lấy từ Project đã tick</button>
-            <button type="button" onclick="toggleAutoSeriesPanel(false)" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300">Đóng</button>
-          </div>
-        </div>
-        <div>
-          <label class="block text-[11px] font-semibold text-indigo-200 mb-1">📝 Brief chung cho cả Series (AI tự tách vai trò từng tập &amp; nối mạch):</label>
-          <textarea id="series-shared-brief" rows="2" placeholder="VD: Chuyến đi Đà Nẵng - Huế 4 ngày của Huy &amp; Vy: ngày 1 bay &amp; nhận xe VF3, ngày 2 ăn hải sản &amp; dạo biển, ngày 3 vượt đèo Hải Vân sang Huế, ngày 4 thăm Đại Nội..." class="w-full rounded-xl bg-zinc-950 border border-indigo-500/40 px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-indigo-400"></textarea>
-        </div>
-        <div id="series-episode-order-list" class="space-y-1.5"></div>
-        <div class="flex flex-wrap items-center gap-2 pt-1">
-          <button type="button" id="btn-series-analyze" onclick="analyzeSeriesLinks()" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-xs font-semibold text-white shadow">✨ AI Đánh giá &amp; Chia mạch Series</button>
-          <button type="button" id="btn-series-save" onclick="saveSeriesLinks(false)" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-xs font-semibold text-zinc-100">💾 Lưu liên kết</button>
-          <button type="button" id="btn-series-save-queue" onclick="saveSeriesLinks(true)" class="px-3.5 py-1.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-xs font-semibold text-emerald-200">💾 Lưu &amp; Đưa cả chuỗi vào hàng đợi</button>
-        </div>
-        <div id="series-ai-result-box" class="hidden space-y-2 pt-1"></div>
-      </div>
       <!-- Mixed Short + Long Render Queue Panel -->
       <div id="auto-queue-panel" class="hidden px-5 py-2.5 border-t border-amber-500/30 bg-amber-950/15 space-y-1.5 max-h-40 overflow-y-auto">
         <div class="flex items-center justify-between gap-2 text-xs">
@@ -826,6 +802,46 @@
         <div class="flex items-center gap-2 ml-auto">
           <button type="button" onclick="closeAutoPipelineModal()" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Hủy</button>
           <button id="btn-confirm-auto-pipeline" type="button" onclick="confirmRunOneClickPipeline()" class="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow-lg">✅ Xác nhận &amp; Bắt đầu Tạo Video</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dedicated Full-Height Series Linking Modal -->
+  <div id="auto-series-modal" class="fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm hidden items-center justify-center p-2 sm:p-4" onclick="toggleAutoSeriesPanel(false)">
+    <div class="w-full max-w-4xl h-[92vh] bg-studio-card border border-indigo-500/45 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+      <div class="px-4 sm:px-5 py-3 border-b border-zinc-800 flex items-center justify-between gap-2 bg-indigo-950/25 shrink-0">
+        <div class="min-w-0">
+          <h3 class="text-sm sm:text-base font-semibold text-indigo-100 truncate">🔗 Liên kết Series Nhiều Tập</h3>
+          <p class="text-[11px] text-zinc-400 truncate">1 Brief chung → AI đánh giá &amp; chia mạch Tập trước ↔ Tập sau, xong có thể thêm video lẻ vào hàng đợi sau.</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="syncSeriesFromCheckedProjects()" class="px-2.5 py-1.5 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/45 text-[11px] text-indigo-100 font-semibold">📥 Lấy từ tick</button>
+          <button type="button" onclick="toggleAutoSeriesPanel(false)" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">← Quay lại</button>
+        </div>
+      </div>
+      <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
+        <div>
+          <label class="block text-xs font-semibold text-indigo-200 mb-1.5">📝 Brief chung cho cả Series (AI tự tách vai trò từng tập &amp; nối mạch):</label>
+          <textarea id="series-shared-brief" rows="4" placeholder="VD: Chuyến đi Đà Nẵng - Huế 4 ngày của Huy &amp; Vy: ngày 1 bay &amp; nhận xe VF3, ngày 2 ăn hải sản &amp; dạo biển, ngày 3 vượt đèo Hải Vân sang Huế, ngày 4 thăm Đại Nội..." class="w-full rounded-xl bg-zinc-950 border border-indigo-500/40 px-3 py-2.5 text-sm sm:text-xs text-zinc-100 leading-relaxed focus:outline-none focus:border-indigo-400"></textarea>
+        </div>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-zinc-200">🎬 Thứ tự các tập trong Series (Tập 1 → Tập cuối):</span>
+            <span class="text-[11px] text-zinc-400">Dùng ↑ ↓ để đổi thứ tự</span>
+          </div>
+          <div id="series-episode-order-list" class="space-y-2"></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-series-analyze" onclick="analyzeSeriesLinks()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-xs font-semibold text-white shadow-lg">✨ AI Đánh giá &amp; Chia mạch Series</button>
+        </div>
+        <div id="series-ai-result-box" class="hidden space-y-3 pt-1"></div>
+      </div>
+      <div class="px-4 sm:px-5 py-3 border-t border-zinc-800 bg-zinc-950/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <button type="button" onclick="toggleAutoSeriesPanel(false)" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">← Quay lại cấu hình</button>
+        <div class="flex flex-wrap items-center gap-2 ml-auto">
+          <button type="button" id="btn-series-save" onclick="saveSeriesLinks(false)" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-xs font-semibold text-zinc-100">💾 Lưu liên kết</button>
+          <button type="button" id="btn-series-save-queue" onclick="saveSeriesLinks(true)" class="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow-lg">🚀 Lưu &amp; Đưa vào hàng đợi</button>
         </div>
       </div>
     </div>
@@ -5967,10 +5983,12 @@
     state._seriesReview = '';
 
     async function toggleAutoSeriesPanel(forceShow) {
-      const panel = document.getElementById('auto-series-panel');
-      if (!panel) return;
-      const shouldShow = typeof forceShow === 'boolean' ? forceShow : panel.classList.contains('hidden');
-      panel.classList.toggle('hidden', !shouldShow);
+      const modal = document.getElementById('auto-series-modal');
+      if (!modal) return;
+      const isHidden = modal.classList.contains('hidden');
+      const shouldShow = typeof forceShow === 'boolean' ? forceShow : isHidden;
+      modal.classList.toggle('hidden', !shouldShow);
+      modal.classList.toggle('flex', shouldShow);
       if (shouldShow && (!Array.isArray(state._seriesEpisodes) || !state._seriesEpisodes.length)) {
         await syncSeriesFromCheckedProjects();
       }
@@ -6221,7 +6239,8 @@
           });
         });
         renderAutoQueuePanel();
-        toast(`💾 Đã lưu liên kết & thêm chuỗi ${arr.length} tập vào hàng đợi!`, 'success');
+        toggleAutoSeriesPanel(false);
+        toast(`💾 Đã lưu liên kết & thêm chuỗi ${arr.length} tập vào hàng đợi! Bạn có thể bấm Xác nhận hoặc thêm video khác vào hàng đợi.`, 'success');
       } catch (e) {
         toast(e.message, 'error');
       }
