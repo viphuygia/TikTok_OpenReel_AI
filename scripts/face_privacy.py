@@ -2235,6 +2235,8 @@ def apply_face_privacy_to_clip(
         "0:v:0",
         "-map",
         "1:a?",
+        "-vf",
+        "scale=in_color_matrix=bt601:out_color_matrix=bt709:in_range=full:out_range=tv",
         "-c:v",
         vcodec,
         *vargs,

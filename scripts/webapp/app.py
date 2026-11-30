@@ -7439,7 +7439,7 @@ def _execute_longform_vlog_pipeline(
                         except Exception:
                             pass
                 if not next_proj_title:
-                    next_proj_title = tr_next_pid
+                    next_proj_title = re.sub(r"^\d{6,8}_+", "", tr_next_pid).replace("_", " ").strip().title() or tr_next_pid
         elif tr_enabled and tr_clip_rels:
             tr_rel_set = set(tr_clip_rels)
             clip_map = {str(c.get("rel_path") or ""): c for c in ordered}

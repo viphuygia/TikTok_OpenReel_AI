@@ -3592,6 +3592,146 @@ COLOR_PRESET_FILTERS: dict[str, str] = {
 }
 
 
+def _hex_to_rgb(hex_color: str, default: tuple[int, int, int] = (245, 158, 11)) -> tuple[int, int, int]:
+    s = str(hex_color or "").strip().lstrip("#")
+    if len(s) == 6:
+        try:
+            return int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
+        except Exception:
+            pass
+    return default
+
+
+def _fit_badge_text(draw: Any, text: str, font: Any, max_w: int) -> str:
+    txt = str(text or "").strip()
+    if not txt or max_w <= 40:
+        return txt
+    try:
+        bb = draw.textbbox((0, 0), txt, font=font)
+        if (bb[2] - bb[0]) <= max_w:
+            return txt
+        while len(txt) > 4:
+            txt = txt[:-1].rstrip()
+            cand = txt + "…"
+            bb = draw.textbbox((0, 0), cand, font=font)
+            if (bb[2] - bb[0]) <= max_w:
+                return cand
+    except Exception:
+        pass
+    return txt
+
+
+def _render_vibe_badge_png(
+    out_png: Path,
+    *,
+    title: str,
+    subtitle: str = "",
+    accent_color: str = "#F59E0B",
+    content_vibe: str = "outdoor_picnic",
+    scale: float = 1.0,
+    max_width: int = 1200,
+    font_path: Path | None = None,
+) -> Path | None:
+    """Render a crisp, Vibe-matched rounded glassmorphism badge PNG with exact text sizing."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return None
+
+    vibe_accents = {
+        "vlog_genz": "#38BDF8",
+        "cinematic_deep": "#F59E0B",
+        "travel_vlog": "#34D399",
+        "detective_mystery": "#EF4444",
+        "pov_comedy": "#FACC15",
+        "field_report": "#22D3EE",
+        "food_cafe": "#FB923C",
+        "outdoor_picnic": "#10B981",
+    }
+    eff_hex = vibe_accents.get(str(content_vibe or "").strip(), accent_color or "#F59E0B")
+    ar, ag, ab = _hex_to_rgb(eff_hex, (245, 158, 11))
+
+    sc = max(0.55, min(2.2, float(scale)))
+    fs_title = max(16, int(round(25 * sc)))
+    fs_sub = max(13, int(round(21 * sc)))
+    pad_x = int(round(22 * sc))
+    pad_y = int(round(13 * sc))
+    bar_w = max(4, int(round(6 * sc)))
+    gap_bar = int(round(14 * sc))
+    line_gap = int(round(7 * sc))
+
+    f_path = font_path
+    if f_path is None or not f_path.exists():
+        f_path = next(
+            (
+                fp
+                for fp in (
+                    PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Bold.ttf",
+                    PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Black.ttf",
+                    PROJECT_ROOT / "assets" / "fonts" / "Oswald-Bold.ttf",
+                )
+                if fp.exists()
+            ),
+            None,
+        )
+    try:
+        font_t = ImageFont.truetype(str(f_path), fs_title) if f_path else ImageFont.load_default()
+        font_s = ImageFont.truetype(str(f_path), fs_sub) if f_path else ImageFont.load_default()
+    except Exception:
+        font_t = ImageFont.load_default()
+        font_s = ImageFont.load_default()
+
+    dummy = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    d_draw = ImageDraw.Draw(dummy)
+    avail_text_w = max(180, int(max_width) - pad_x * 2 - bar_w - gap_bar)
+    t_txt = _fit_badge_text(d_draw, title, font_t, avail_text_w)
+    s_txt = _fit_badge_text(d_draw, subtitle, font_s, avail_text_w) if subtitle else ""
+
+    t_bb = d_draw.textbbox((0, 0), t_txt, font=font_t)
+    t_w, t_h = t_bb[2] - t_bb[0], t_bb[3] - t_bb[1]
+    s_w, s_h = (0, 0)
+    if s_txt:
+        s_bb = d_draw.textbbox((0, 0), s_txt, font=font_s)
+        s_w, s_h = s_bb[2] - s_bb[0], s_bb[3] - s_bb[1]
+
+    box_w = min(int(max_width), pad_x * 2 + bar_w + gap_bar + max(t_w, s_w) + int(round(6 * sc)))
+    content_h = t_h + (line_gap + s_h if s_txt else 0)
+    box_h = pad_y * 2 + content_h + int(round(4 * sc))
+    radius = int(round(16 * sc))
+
+    img = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    # Dark glassmorphic rounded card + subtle Vibe-tinted border
+    draw.rounded_rectangle(
+        (0, 0, box_w - 1, box_h - 1),
+        radius=radius,
+        fill=(14, 16, 22, 205),
+        outline=(ar, ag, ab, 175),
+        width=max(1, int(round(2 * sc))),
+    )
+    # Left Vibe accent pill bar
+    bar_x = int(round(14 * sc))
+    bar_y0 = int(round(11 * sc))
+    bar_y1 = box_h - int(round(11 * sc))
+    draw.rounded_rectangle(
+        (bar_x, bar_y0, bar_x + bar_w, bar_y1),
+        radius=max(2, bar_w // 2),
+        fill=(ar, ag, ab, 245),
+    )
+
+    tx = bar_x + bar_w + gap_bar
+    ty = pad_y - t_bb[1]
+    draw.text((tx, ty), t_txt, font=font_t, fill=(ar, ag, ab, 255))
+    if s_txt:
+        s_bb = draw.textbbox((0, 0), s_txt, font=font_s)
+        sy = pad_y + t_h + line_gap - s_bb[1]
+        draw.text((tx, sy), s_txt, font=font_s, fill=(248, 250, 252, 245))
+
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    img.save(str(out_png), "PNG")
+    return out_png
+
+
 def _ffmpeg_drawtext_escape(text: str) -> str:
     """Escape text safely for FFmpeg drawtext filtergraph single-quoted string."""
     s = str(text or "").replace("\r", " ").replace("\n", " ").strip()
@@ -3888,51 +4028,52 @@ def render_longform_ffmpeg_vlog(
             ov_win = plan.get("overview_window")
             tr_win = plan.get("trailer_window")
             if is_last_pass and (ov_win or tr_win):
-                badge_font = next(
-                    (
-                        fp
-                        for fp in (
-                            PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Bold.ttf",
-                            PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Black.ttf",
-                            PROJECT_ROOT / "assets" / "fonts" / "Oswald-Bold.ttf",
-                        )
-                        if fp.exists()
-                    ),
-                    None,
-                )
-                if badge_font is not None:
-                    sc_b = max(0.45, min(2.2, float(max(target_w, target_h)) / 1920.0))
-                    font_b_esc = badge_font.resolve().as_posix().replace(":", "\\:")
-                    if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
-                        ov_st, ov_en = float(ov_win[0]), float(ov_win[1])
-                        bx = int(round(32 * sc_b))
-                        by = int(round((130 if target_h > target_w else 32) * sc_b))
-                        bfs = max(14, int(round(24 * sc_b)))
-                        bw = int(round(230 * sc_b))
-                        bh = int(round(44 * sc_b))
+                sc_b = max(0.55, min(2.2, float(max(target_w, target_h)) / 1920.0))
+                bx = int(round(32 * sc_b))
+                by = int(round((130 if target_h > target_w else 32) * sc_b))
+                max_bw = max(280, target_w - bx * 2)
+                if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
+                    ov_st, ov_en = float(ov_win[0]), float(ov_win[1])
+                    ov_png = _render_vibe_badge_png(
+                        tmp_path / "ov_badge.png",
+                        title="✨ TÓM TẮT NỘI DUNG",
+                        accent_color=accent_color,
+                        content_vibe=content_vibe,
+                        scale=sc_b,
+                        max_width=max_bw,
+                    )
+                    if ov_png is not None and ov_png.exists():
+                        comp_cmd.extend(["-i", str(ov_png)])
+                        ov_b_idx = next_idx
+                        next_idx += 1
+                        filter_parts.append(f"[{ov_b_idx}:v]format=yuva420p[b_ov]")
                         filter_parts.append(
-                            f"[{cur_v}]drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=black@0.58:t=fill:enable='between(t,{ov_st:.2f},{ov_en:.2f})',"
-                            f"drawtext=fontfile='{font_b_esc}':text='TOM TAT NOI DUNG':fontcolor=#FBBF24@0.98:fontsize={bfs}:x={bx + int(round(14 * sc_b))}:y={by + (bh - bfs) // 2}:enable='between(t,{ov_st:.2f},{ov_en:.2f})'[vovbadge]"
+                            f"[{cur_v}][b_ov]overlay=x={bx}:y={by}:enable='between(t,{ov_st:.2f},{ov_en:.2f})'[vovbadge]"
                         )
                         cur_v = "vovbadge"
-                    if isinstance(tr_win, (list, tuple)) and len(tr_win) == 2 and float(tr_win[1]) > float(tr_win[0]):
-                        tr_st, tr_en = float(tr_win[0]), float(tr_win[1])
-                        tr_lbl = _ffmpeg_drawtext_escape(str(plan.get("trailer_label") or "TAP TIEP THEO").upper())
-                        tr_tit = _ffmpeg_drawtext_escape(str(plan.get("trailer_title") or "").strip())
-                        bx = int(round(32 * sc_b))
-                        by = int(round((130 if target_h > target_w else 36) * sc_b))
-                        bfs = max(14, int(round(26 * sc_b)))
-                        sfs = max(12, int(round(22 * sc_b)))
-                        bh = int(round((84 if tr_tit else 48) * sc_b))
-                        bw = max(int(round(300 * sc_b)), min(target_w - bx * 2, int(round(max(len(tr_lbl), len(tr_tit)) * sfs * 0.65 + 44 * sc_b))))
-                        tr_expr = (
-                            f"[{cur_v}]drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=black@0.68:t=fill:enable='between(t,{tr_st:.2f},{tr_en:.2f})',"
-                            f"drawtext=fontfile='{font_b_esc}':text='{tr_lbl}':fontcolor=#34D399@0.98:fontsize={bfs}:x={bx + int(round(16 * sc_b))}:y={by + int(round(10 * sc_b))}:enable='between(t,{tr_st:.2f},{tr_en:.2f})'"
+                if isinstance(tr_win, (list, tuple)) and len(tr_win) == 2 and float(tr_win[1]) > float(tr_win[0]):
+                    tr_st, tr_en = float(tr_win[0]), float(tr_win[1])
+                    tr_lbl = str(plan.get("trailer_label") or "TẬP TIẾP THEO").strip().upper()
+                    if tr_lbl == "TAP TIEP THEO":
+                        tr_lbl = "TẬP TIẾP THEO"
+                    tr_tit = str(plan.get("trailer_title") or "").strip()
+                    tr_png = _render_vibe_badge_png(
+                        tmp_path / "tr_badge.png",
+                        title=f"🎬 {tr_lbl}",
+                        subtitle=tr_tit,
+                        accent_color=accent_color,
+                        content_vibe=content_vibe,
+                        scale=sc_b,
+                        max_width=max_bw,
+                    )
+                    if tr_png is not None and tr_png.exists():
+                        comp_cmd.extend(["-i", str(tr_png)])
+                        tr_b_idx = next_idx
+                        next_idx += 1
+                        filter_parts.append(f"[{tr_b_idx}:v]format=yuva420p[b_tr]")
+                        filter_parts.append(
+                            f"[{cur_v}][b_tr]overlay=x={bx}:y={by}:enable='between(t,{tr_st:.2f},{tr_en:.2f})'[vtrbadge]"
                         )
-                        if tr_tit:
-                            tr_expr += f",drawtext=fontfile='{font_b_esc}':text='{tr_tit}':fontcolor=white@0.98:fontsize={sfs}:x={bx + int(round(16 * sc_b))}:y={by + int(round(44 * sc_b))}:enable='between(t,{tr_st:.2f},{tr_en:.2f})'"
-                        tr_expr += "[vtrbadge]"
-                        filter_parts.append(tr_expr)
                         cur_v = "vtrbadge"
 
             for oi, (in_idx, st_sec, dur_ov) in enumerate(ov_inputs):

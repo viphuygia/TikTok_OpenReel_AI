@@ -135,9 +135,9 @@ def build_hdr_to_sdr_vf(
         min_cs = "bt2020nc"
 
     return (
-        f"zscale=tin={tin}:pin={pin}:min={min_cs}:t=linear:npl=100,"
+        f"zscale=tin={tin}:pin={pin}:min={min_cs}:t=linear:npl=160,"
         "format=gbrpf32le,"
         "zscale=p=bt709,"
-        "tonemap=tonemap=mobius:desat=0,"
+        "tonemap=tonemap=hable:desat=0,"
         "zscale=t=bt709:m=bt709:r=tv"
     )
