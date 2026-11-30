@@ -29,6 +29,7 @@ style_dna.json
 config.json
 pipeline_queue_state.json
 global_pipeline_defaults.json
+resource_profile.json
 openreel_app/
 start_editor.bat
 start_editor.sh

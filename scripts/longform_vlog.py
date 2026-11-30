@@ -2899,6 +2899,11 @@ def build_longform_voice_and_srt(
 
     sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events, volume_scale=0.62)
     audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur)
+    try:
+        from resource_governor import release_gpu_vram as _rg_release_vram
+    except ImportError:
+        from scripts.resource_governor import release_gpu_vram as _rg_release_vram
+    _rg_release_vram()
 
     return {
         "ok": True,
@@ -2951,6 +2956,19 @@ def _run_cancellable_subprocess(
 ) -> subprocess.CompletedProcess[str]:
     if cancel_event is not None and cancel_event.is_set():
         raise RuntimeError("PIPELINE_CANCELLED")
+    cflags = 0
+    try:
+        from resource_governor import get_effective_limits as _rg_limits
+        cflags = int(_rg_limits(is_nvenc=False).get("creationflags") or 0)
+    except Exception:
+        try:
+            from scripts.resource_governor import get_effective_limits as _rg_limits
+            cflags = int(_rg_limits(is_nvenc=False).get("creationflags") or 0)
+        except Exception:
+            cflags = 0
+    popen_kw: dict[str, Any] = {}
+    if cflags:
+        popen_kw["creationflags"] = cflags
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -2959,6 +2977,7 @@ def _run_cancellable_subprocess(
         text=True,
         encoding="utf-8",
         errors="replace",
+        **popen_kw,
     )
     deadline = time.time() + max(5, int(timeout))
     while True:
@@ -3040,6 +3059,16 @@ def render_vlog_remotion_overlays(
         props_file = out_dir / f"{Path(filename).stem}_props.json"
         out_webm = out_dir / filename
         props_file.write_text(json.dumps(props_dict, ensure_ascii=False), encoding="utf-8")
+        rem_conc = 2
+        try:
+            from resource_governor import get_effective_limits as _rg_limits
+            rem_conc = int(_rg_limits(is_nvenc=False).get("remotion_concurrency") or 2)
+        except Exception:
+            try:
+                from scripts.resource_governor import get_effective_limits as _rg_limits
+                rem_conc = int(_rg_limits(is_nvenc=False).get("remotion_concurrency") or 2)
+            except Exception:
+                rem_conc = 2
         cmd = [
             npx,
             "remotion",
@@ -3051,6 +3080,7 @@ def render_vlog_remotion_overlays(
             "--image-format=png",
             "--codec=vp9",
             "--pixel-format=yuva420p",
+            f"--concurrency={rem_conc}",
         ]
         if remotion_scale:
             cmd.append(f"--scale={remotion_scale}")
@@ -3625,6 +3655,23 @@ def render_longform_ffmpeg_vlog(
     target_w, target_h = int(res_wh[0]), int(res_wh[1])
     vcodec_seg, vargs_seg = _detect_h264_encoder(ffmpeg_bin, width=max(target_w, target_h), is_master=False)
     vcodec_master, vargs_master = _detect_h264_encoder(ffmpeg_bin, width=max(target_w, target_h), is_master=True)
+    rg_limits: dict[str, Any] = {"ffmpeg_workers": 2, "ffmpeg_threads": 0, "force_cpu_fallback": False}
+    try:
+        from resource_governor import get_effective_limits as _rg_limits
+        rg_limits = _rg_limits(target_max_dim=max(target_w, target_h), is_nvenc=(vcodec_seg == "h264_nvenc"))
+    except Exception:
+        try:
+            from scripts.resource_governor import get_effective_limits as _rg_limits
+            rg_limits = _rg_limits(target_max_dim=max(target_w, target_h), is_nvenc=(vcodec_seg == "h264_nvenc"))
+        except Exception:
+            pass
+    ff_threads = int(rg_limits.get("ffmpeg_threads") or 0)
+    thread_args = ["-threads", str(ff_threads)] if ff_threads > 0 else []
+    cpu_crf_seg = "16" if max(target_w, target_h) >= 3000 else "18"
+    cpu_crf_master = "15" if max(target_w, target_h) >= 3000 else "17"
+    if rg_limits.get("force_cpu_fallback"):
+        vcodec_seg, vargs_seg = "libx264", ["-preset", "fast", "-crf", cpu_crf_seg]
+        vcodec_master, vargs_master = "libx264", ["-preset", "medium", "-crf", cpu_crf_master]
 
     segments = plan.get("segments") or []
     if not segments:
@@ -3687,12 +3734,12 @@ def render_longform_ffmpeg_vlog(
                         ffmpeg_bin, "-y", "-ss", f"{st:.3f}", "-t", f"{dur:.3f}", "-i", str(src_p),
                         "-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=44100:cl=stereo",
                         "-map", "0:v:0", "-map", "1:a:0", "-vf", vf,
-                        "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
+                        *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                         "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k", "-shortest", str(seg_out),
                     ]
                 c = [
                     ffmpeg_bin, "-y", "-ss", f"{st:.3f}", "-t", f"{dur:.3f}", "-i", str(src_p),
-                    "-vf", vf, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
+                    "-vf", vf, *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                 ]
                 if keep_clip_audio:
                     seg_audio_vol = "0.85" if ambient_swell else "0.45"
@@ -3738,7 +3785,7 @@ def render_longform_ffmpeg_vlog(
                     progress_cb(done_count, total_segs)
             return idx, seg_out
 
-        worker_cap = 2 if (max(target_w, target_h) >= 3000 and vcodec_seg == "h264_nvenc") else 3
+        worker_cap = int(rg_limits.get("ffmpeg_workers") or (2 if (max(target_w, target_h) >= 3000 and vcodec_seg == "h264_nvenc") else 3))
         max_workers = min(worker_cap, max(1, total_segs))
         with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
             futs = [pool.submit(_cut_one_seg, idx, seg) for idx, seg in enumerate(segments, start=1)]
@@ -3908,8 +3955,10 @@ def render_longform_ffmpeg_vlog(
                     comp_cmd.extend(["-map", "0:a?", "-c:a", "copy"])
                 else:
                     comp_cmd.extend(["-an"])
+                ov_tail_idx = len(comp_cmd)
                 comp_cmd.extend(
                     [
+                        *thread_args,
                         "-c:v", vcodec_seg, *vargs_seg,
                         "-pix_fmt", "yuv420p",
                         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
@@ -3917,6 +3966,15 @@ def render_longform_ffmpeg_vlog(
                     ]
                 )
                 p_ov = _run_cancellable_subprocess(comp_cmd, cancel_event=cancel_event, timeout=600)
+                if p_ov.returncode != 0 and vcodec_seg == "h264_nvenc":
+                    comp_cmd_cpu = comp_cmd[:ov_tail_idx] + [
+                        *thread_args,
+                        "-c:v", "libx264", "-preset", "fast", "-crf", cpu_crf_seg,
+                        "-pix_fmt", "yuv420p",
+                        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                        str(pass_out),
+                    ]
+                    p_ov = _run_cancellable_subprocess(comp_cmd_cpu, cancel_event=cancel_event, timeout=900)
                 if p_ov.returncode != 0:
                     raise RuntimeError(f"FFmpeg overlay pass lỗi: {(p_ov.stderr or '')[-300:]}")
                 if cur_video_in != merged_video and cur_video_in.exists():
@@ -3983,11 +4041,13 @@ def render_longform_ffmpeg_vlog(
             else:
                 comp_cmd.extend(["-an"])
 
+            fin_tail_idx = len(comp_cmd)
             if v_map == "0:v":
                 comp_cmd.extend(["-c:v", "copy"])
             else:
                 comp_cmd.extend(
                     [
+                        *thread_args,
                         "-c:v", vcodec_master, *vargs_master,
                         "-pix_fmt", "yuv420p",
                         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
@@ -3996,6 +4056,15 @@ def render_longform_ffmpeg_vlog(
 
             comp_cmd.extend(["-shortest", "-movflags", "+faststart", str(output_mp4)])
             p_fin = _run_cancellable_subprocess(comp_cmd, cancel_event=cancel_event, timeout=900)
+            if p_fin.returncode != 0 and v_map != "0:v" and vcodec_master == "h264_nvenc":
+                comp_cmd_cpu = comp_cmd[:fin_tail_idx] + [
+                    *thread_args,
+                    "-c:v", "libx264", "-preset", "medium", "-crf", cpu_crf_master,
+                    "-pix_fmt", "yuv420p",
+                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                    "-shortest", "-movflags", "+faststart", str(output_mp4),
+                ]
+                p_fin = _run_cancellable_subprocess(comp_cmd_cpu, cancel_event=cancel_event, timeout=1500)
             if p_fin.returncode != 0:
                 raise RuntimeError(f"FFmpeg master render lỗi: {(p_fin.stderr or '')[-300:]}")
             if cur_video_in.exists() and cur_video_in != output_mp4:

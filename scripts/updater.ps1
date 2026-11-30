@@ -69,6 +69,7 @@ try {
             -e "config.json" `
             -e "pipeline_queue_state.json" `
             -e "global_pipeline_defaults.json" `
+            -e "resource_profile.json" `
             -e "assets/bin/" `
             -e ".update_cache.json" `
             -e "remotion_studio/node_modules/" `

@@ -850,6 +850,69 @@
     </div>
   </div>
 
+  <!-- Resource Governor (CPU/GPU/Schedule) Modal -->
+  <div id="resource-profile-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeResourceProfileModal()">
+    <div class="w-full max-w-lg bg-studio-card border border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+      <div class="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-2 bg-amber-950/20">
+        <div>
+          <h3 class="text-sm sm:text-base font-semibold text-amber-100">⚡ Giới hạn CPU / GPU &amp; Lịch chạy đêm</h3>
+          <p id="rp-vram-status" class="text-[11px] text-zinc-400">Đang kiểm tra VRAM GPU...</p>
+        </div>
+        <button type="button" onclick="closeResourceProfileModal()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Đóng</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label class="flex items-start gap-2 p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-700 cursor-pointer hover:border-emerald-400/60">
+            <input type="radio" name="rp-mode" value="eco" onchange="toggleRpScheduleRow()" class="mt-0.5 accent-emerald-500" />
+            <div>
+              <div class="font-semibold text-emerald-300">🌿 Êm · 1 luồng</div>
+              <div class="text-[10px] text-zinc-400">Hạ ưu tiên Windows, chạy 1 luồng FFmpeg &amp; Remotion=1 để dùng máy làm việc mượt.</div>
+            </div>
+          </label>
+          <label class="flex items-start gap-2 p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-700 cursor-pointer hover:border-cyan-400/60">
+            <input type="radio" name="rp-mode" value="balanced" onchange="toggleRpScheduleRow()" class="mt-0.5 accent-cyan-500" />
+            <div>
+              <div class="font-semibold text-cyan-300">⚖️ Cân bằng</div>
+              <div class="text-[10px] text-zinc-400">Mặc định 1-2 luồng tùy 4K/1080p, có kiểm soát VRAM an toàn.</div>
+            </div>
+          </label>
+          <label class="flex items-start gap-2 p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-700 cursor-pointer hover:border-rose-400/60">
+            <input type="radio" name="rp-mode" value="turbo" onchange="toggleRpScheduleRow()" class="mt-0.5 accent-rose-500" />
+            <div>
+              <div class="font-semibold text-rose-300">🚀 Bung Max (An toàn VRAM)</div>
+              <div class="text-[10px] text-zinc-400">Tăng tối đa 3-4 luồng khi GPU trống, luôn chừa ngưỡng VRAM an toàn.</div>
+            </div>
+          </label>
+          <label class="flex items-start gap-2 p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-700 cursor-pointer hover:border-amber-400/60">
+            <input type="radio" name="rp-mode" value="schedule" onchange="toggleRpScheduleRow()" class="mt-0.5 accent-amber-500" />
+            <div>
+              <div class="font-semibold text-amber-300">⏰ Lịch tự động theo giờ</div>
+              <div class="text-[10px] text-zinc-400">Ban ngày chạy Êm (1 luồng), ban đêm tự bung Max không tràn VRAM.</div>
+            </div>
+          </label>
+        </div>
+        <div id="rp-schedule-box" class="hidden grid grid-cols-2 gap-2.5 p-3 rounded-xl bg-amber-950/20 border border-amber-500/35">
+          <div>
+            <label class="block text-[11px] text-emerald-300 mb-1">🌿 Bắt đầu giờ Êm (ban ngày):</label>
+            <input id="rp-eco-hour" type="number" min="0" max="23" value="8" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-white mono" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-rose-300 mb-1">🚀 Bắt đầu giờ Bung Max (ban đêm):</label>
+            <input id="rp-turbo-hour" type="number" min="0" max="23" value="22" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-white mono" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-300 mb-1">🛡️ Ngưỡng VRAM chừa an toàn (MB — tránh tràn VRAM lỗi clip):</label>
+          <input id="rp-vram-reserve" type="number" min="1024" max="4096" step="100" value="1800" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-white mono" />
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t border-zinc-800 bg-zinc-950/70 flex justify-end gap-2">
+        <button type="button" onclick="closeResourceProfileModal()" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Hủy</button>
+        <button type="button" onclick="saveResourceProfile()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-500 hover:from-amber-500 hover:to-orange-400 text-xs font-semibold text-white">💾 Lưu chế độ tài nguyên</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Queue Job Config Viewer & Editor Modal -->
   <div id="queue-job-edit-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeQueueJobEditModal()">
     <div class="w-full max-w-2xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]" onclick="event.stopPropagation()">
@@ -1293,6 +1356,7 @@
           <span id="badge-models" onclick="openAiSettingsModal()" title="Bấm để cấu hình Gemini API Key, Model & Effort" class="cursor-pointer px-2.5 py-1 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-200 transition">AI: Neural + F5-TTS · Whisper</span>
           <span id="badge-banned-words" onclick="openBannedWordsModal()" title="Quản lý danh sách từ ngữ cấm kỵ toàn App (TikTok Shop)" class="cursor-pointer px-2.5 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 transition">🚫 Từ Cấm Kỵ</span>
           <span id="badge-gpu" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">GPU: ...</span>
+          <span id="badge-resource-mode" onclick="openResourceProfileModal()" title="Bấm để cấu hình giới hạn CPU/GPU (1 luồng Êm, Bung Max đêm, hoặc Lịch tự động theo giờ)" class="cursor-pointer px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 transition">⚡ Tài nguyên: Cân bằng</span>
           <span id="badge-ffmpeg" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">FFmpeg: ...</span>
           <span id="badge-openreel" onclick="switchTab('tab5')" title="Chuyển tới Tab Render Tự Động (Remotion & HyperFrames)" class="cursor-pointer px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Remotion · HyperFrames</span>
         </div>
@@ -3119,6 +3183,7 @@
         const data = await api('/api/overview');
         state.overview = data;
         document.getElementById('badge-gpu').textContent = `GPU: ${data.gpu}`;
+        loadResourceProfile();
         document.getElementById('badge-ffmpeg').textContent = `FFmpeg: ${data.ffmpeg_ready ? 'Sẵn sàng' : 'Thiếu'}`;
         const mBadge = document.getElementById('badge-models');
         if (mBadge && data.ai_models) {
@@ -5979,6 +6044,86 @@
 
       closeAutoPipelineModal();
       await runOneClickPipeline(batchMode === 'batch3', projectIds);
+    }
+
+    async function loadResourceProfile() {
+      try {
+        const res = await api('/api/system/resource-profile');
+        const prof = res?.profile || {};
+        const lim = res?.limits || {};
+        const badge = document.getElementById('badge-resource-mode');
+        const modeMap = {
+          eco: '🌿 Êm (1 luồng)',
+          balanced: '⚖️ Cân bằng',
+          turbo: '🚀 Max đêm',
+          schedule: `⏰ Lịch (${prof.eco_start_hour ?? 8}h–${prof.turbo_start_hour ?? 22}h Êm)`,
+        };
+        if (badge) {
+          const effLbl = prof.mode === 'schedule' ? ` → ${lim.effective_mode === 'eco' ? 'Đang Êm' : 'Đang Max'}` : '';
+          badge.textContent = `⚡ Tài nguyên: ${modeMap[prof.mode] || '⚖️ Cân bằng'}${effLbl}`;
+        }
+        return res;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function toggleRpScheduleRow() {
+      const sel = document.querySelector('input[name="rp-mode"]:checked')?.value || 'balanced';
+      const box = document.getElementById('rp-schedule-box');
+      if (box) box.classList.toggle('hidden', sel !== 'schedule');
+    }
+
+    async function openResourceProfileModal() {
+      const modal = document.getElementById('resource-profile-modal');
+      if (!modal) return;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      const res = await loadResourceProfile();
+      const prof = res?.profile || { mode: 'balanced', eco_start_hour: 8, turbo_start_hour: 22, vram_reserve_mb: 1800 };
+      const lim = res?.limits || {};
+      const radio = document.querySelector(`input[name="rp-mode"][value="${prof.mode || 'balanced'}"]`);
+      if (radio) radio.checked = true;
+      const eh = document.getElementById('rp-eco-hour');
+      const th = document.getElementById('rp-turbo-hour');
+      const vr = document.getElementById('rp-vram-reserve');
+      if (eh) eh.value = String(prof.eco_start_hour ?? 8);
+      if (th) th.value = String(prof.turbo_start_hour ?? 22);
+      if (vr) vr.value = String(prof.vram_reserve_mb ?? 1800);
+      toggleRpScheduleRow();
+      const vSt = document.getElementById('rp-vram-status');
+      if (vSt) {
+        const vram = lim.vram || {};
+        vSt.textContent = vram.available
+          ? `GPU VRAM trống: ${vram.free_mb} / ${vram.total_mb} MB · Đang áp dụng: ${lim.effective_mode} (${lim.ffmpeg_workers} luồng FFmpeg, Remotion=${lim.remotion_concurrency})`
+          : `Đang áp dụng: ${lim.effective_mode || 'balanced'} (${lim.ffmpeg_workers || 2} luồng FFmpeg)`;
+      }
+    }
+
+    function closeResourceProfileModal() {
+      const modal = document.getElementById('resource-profile-modal');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function saveResourceProfile() {
+      const mode = document.querySelector('input[name="rp-mode"]:checked')?.value || 'balanced';
+      const eco_start_hour = Number(document.getElementById('rp-eco-hour')?.value ?? 8);
+      const turbo_start_hour = Number(document.getElementById('rp-turbo-hour')?.value ?? 22);
+      const vram_reserve_mb = Number(document.getElementById('rp-vram-reserve')?.value ?? 1800);
+      try {
+        await api('/api/system/resource-profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode, eco_start_hour, turbo_start_hour, vram_reserve_mb }),
+        });
+        await loadResourceProfile();
+        closeResourceProfileModal();
+        toast('⚡ Đã lưu chế độ giới hạn CPU/GPU & lịch chạy!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
     }
 
     state._renderQueue = state._renderQueue || [];

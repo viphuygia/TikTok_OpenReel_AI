@@ -1141,6 +1141,21 @@ def render_remotion_video(
     rel_out = os.path.relpath(target_output_path, DIR_REMOTION)
     rel_props = os.path.relpath(FILE_REMOTION_PROPS, DIR_REMOTION)
     composition_id = "TikTokInnovation" if props.get("renderEngine") == "remotion_innovation" else "TikTokVideo"
+    rem_conc = 2
+    rem_cflags = 0
+    try:
+        from resource_governor import get_effective_limits as _rg_limits
+        _lim = _rg_limits(is_nvenc=False)
+        rem_conc = int(_lim.get("remotion_concurrency") or 2)
+        rem_cflags = int(_lim.get("creationflags") or 0)
+    except Exception:
+        try:
+            from scripts.resource_governor import get_effective_limits as _rg_limits
+            _lim = _rg_limits(is_nvenc=False)
+            rem_conc = int(_lim.get("remotion_concurrency") or 2)
+            rem_cflags = int(_lim.get("creationflags") or 0)
+        except Exception:
+            pass
     cmd = [
         npx,
         "remotion",
@@ -1151,10 +1166,14 @@ def render_remotion_video(
         f"--props={rel_props}",
         "--codec=h264",
         "--pixel-format=yuv420p",
+        f"--concurrency={rem_conc}",
     ]
     if browser_exe:
         cmd.append(f"--browser-executable={browser_exe}")
     t0 = time.time()
+    run_kw: dict[str, Any] = {}
+    if rem_cflags:
+        run_kw["creationflags"] = rem_cflags
     proc = subprocess.run(
         cmd,
         cwd=str(DIR_REMOTION),
@@ -1163,6 +1182,7 @@ def render_remotion_video(
         encoding="utf-8",
         errors="replace",
         timeout=600,
+        **run_kw,
     )
     elapsed = round(time.time() - t0, 2)
     if proc.returncode != 0 or not target_output_path.exists():

@@ -86,8 +86,11 @@ def probe_video_color_info(
                 spc = str(st.get("color_space") or "").strip().lower()
                 rng = str(st.get("color_range") or "").strip().lower()
                 pix = str(st.get("pix_fmt") or "").strip().lower()
-                is_hdr = (trc in _HDR_TRANSFERS) or (
-                    pri == "bt2020" and trc not in _SDR_TRANSFERS
+                is_10bit = ("10le" in pix) or ("10be" in pix) or ("p010" in pix)
+                is_hdr = (
+                    (trc in _HDR_TRANSFERS)
+                    or (pri == "bt2020" and trc not in _SDR_TRANSFERS)
+                    or (is_10bit and trc not in _SDR_TRANSFERS)
                 )
                 info = {
                     "is_hdr": bool(is_hdr),

@@ -9459,6 +9459,35 @@ def api_series_save_links(req: SeriesSaveLinksReq):
     return {"ok": True, "saved_project_ids": saved_ids, "count": len(saved_ids)}
 
 
+class ResourceProfileReq(BaseModel):
+    mode: str = "balanced"
+    eco_start_hour: int = 8
+    turbo_start_hour: int = 22
+    vram_reserve_mb: int = 1800
+
+
+@app.get("/api/system/resource-profile")
+def api_get_resource_profile():
+    try:
+        from resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim
+    except ImportError:
+        from scripts.resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim
+    prof = _load_rp()
+    limits = _get_lim(target_max_dim=3840, is_nvenc=True)
+    return {"ok": True, "profile": prof, "limits": limits}
+
+
+@app.post("/api/system/resource-profile")
+def api_save_resource_profile(req: ResourceProfileReq):
+    try:
+        from resource_governor import save_resource_profile as _save_rp, get_effective_limits as _get_lim
+    except ImportError:
+        from scripts.resource_governor import save_resource_profile as _save_rp, get_effective_limits as _get_lim
+    prof = _save_rp(req.model_dump())
+    limits = _get_lim(target_max_dim=3840, is_nvenc=True)
+    return {"ok": True, "profile": prof, "limits": limits}
+
+
 @app.post("/api/pipeline/run-all")
 def api_pipeline_run_all(req: OneClickPipelineReq):
     all_projs = {p["id"]: p for p in pm_list_projects().get("projects", [])}
