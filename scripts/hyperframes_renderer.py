@@ -136,7 +136,13 @@ def _concat_clips_to_bg_mp4(
         dur = max(0.4, float(clip.get("duration") or 2.0))
         seg_path = seg_dir / f"seg_{idx:03d}.mp4"
         # Preserve real 30fps video motion (never use zoompan on video streams, which freezes frame 0)
-        vf = f"scale={frame_w}:{frame_h}:force_original_aspect_ratio=increase,crop={frame_w}:{frame_h},fps=30,format=yuv420p"
+        try:
+            from hdr_utils import build_hdr_to_sdr_vf as _build_hdr_vf
+        except ImportError:
+            from scripts.hdr_utils import build_hdr_to_sdr_vf as _build_hdr_vf
+        hdr_vf = _build_hdr_vf(src_path, ffmpeg_bin=ffmpeg)
+        hdr_prefix = f"{hdr_vf}," if hdr_vf else ""
+        vf = f"{hdr_prefix}scale={frame_w}:{frame_h}:force_original_aspect_ratio=increase,crop={frame_w}:{frame_h},fps=30,format=yuv420p"
         cmd = [
             ffmpeg,
             "-y",

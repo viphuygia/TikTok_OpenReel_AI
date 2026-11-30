@@ -2246,6 +2246,8 @@ def apply_face_privacy_to_clip(
         "bt709",
         "-color_trc",
         "bt709",
+        "-color_range",
+        "tv",
         "-c:a",
         "copy",
         "-shortest",

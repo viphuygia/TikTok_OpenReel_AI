@@ -1302,6 +1302,11 @@ def generate_longform_chapter_script(
     trailer_hook_text: str = "",
     next_project_title: str = "",
     next_project_brief: str = "",
+    prev_project_title: str = "",
+    prev_project_brief: str = "",
+    series_shared_brief: str = "",
+    series_episode_focus: str = "",
+    series_prev_recap_hook: str = "",
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -1433,6 +1438,27 @@ def generate_longform_chapter_script(
         extra_teaser_rules += (
             f'- THÊM FIELD "trailer_hook": 1-2 câu gợi tò mò (12-20 từ) giới thiệu phần tiếp theo để đọc ở đoạn Trailer cuối clip{next_ctx}.\n'
         )
+    series_ctx_lines: list[str] = []
+    if series_shared_brief.strip():
+        series_ctx_lines.append(f"- Bối cảnh chung cả Series: {series_shared_brief.strip()[:320]}")
+    if prev_project_title.strip() or prev_project_brief.strip():
+        series_ctx_lines.append(
+            f"- Tập trước: '{prev_project_title.strip()}' (Brief: {prev_project_brief.strip()[:220]}). Hãy mở đầu nối mạch tự nhiên với tập trước, tránh lặp lại lời chào/mở bài giống hệt tập trước."
+        )
+    if series_prev_recap_hook.strip():
+        series_ctx_lines.append(
+            f"- Gợi ý câu nối đầu tập: \"{series_prev_recap_hook.strip()[:200]}\" (lồng ghép tự nhiên ở đoạn mở đầu Chương 1)."
+        )
+    if series_episode_focus.strip():
+        series_ctx_lines.append(
+            f"- Trọng tâm riêng của tập này (không giẫm sang tập khác): {series_episode_focus.strip()[:240]}"
+        )
+    if next_project_title.strip() or next_project_brief.strip():
+        series_ctx_lines.append(
+            f"- Tập sau: '{next_project_title.strip()}' (Brief: {next_project_brief.strip()[:220]}). Phần kết tập này cần để mở nhẹ sang tập sau, nhưng TUYỆT ĐỐI KHÔNG tự bịa cảnh quay của tập khác vào phần thân."
+        )
+    if series_ctx_lines:
+        extra_teaser_rules += "\nNGỮ CẢNH LIÊN KẾT SERIES NHIỀU TẬP:\n" + "\n".join(series_ctx_lines) + "\n"
 
     json_prompt = (
         f"Bạn là Đạo diễn Vlog YouTube & TikTok chuyên nghiệp. Hãy viết kịch bản lời bình cho video Vlog dài {total_dur:.0f} giây (~{total_dur/60:.1f} phút) "
@@ -3615,12 +3641,19 @@ def render_longform_ffmpeg_vlog(
                 zoom_expr = ""
             vig_expr = ",vignette=PI/4.8" if use_vignette else ""
             grain_expr = ",noise=alls=4:allf=t+u" if use_grain else ""
+            try:
+                from hdr_utils import build_hdr_to_sdr_vf as _build_hdr_vf
+            except ImportError:
+                from scripts.hdr_utils import build_hdr_to_sdr_vf as _build_hdr_vf
+            hdr_vf = _build_hdr_vf(src_p, ffprobe_bin=ffprobe_bin, ffmpeg_bin=ffmpeg_bin)
+            hdr_prefix = f"{hdr_vf}," if hdr_vf else ""
             vf = (
+                f"{hdr_prefix}"
                 f"crop='min(iw,ih*{target_w}/{target_h})':'min(ih,iw*{target_h}/{target_w})',"
                 f"scale={target_w}:{target_h}:flags=lanczos{zoom_expr},unsharp=3:3:0.35:3:3:0.0,"
                 f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
             )
-            color_tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+            color_tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
             needs_silent = bool(keep_clip_audio and not _has_audio_stream(ffprobe_bin, src_p))
 
             def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool) -> list[str]:
@@ -3854,7 +3887,7 @@ def render_longform_ffmpeg_vlog(
                     [
                         "-c:v", vcodec_seg, *vargs_seg,
                         "-pix_fmt", "yuv420p",
-                        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
                         str(pass_out),
                     ]
                 )
@@ -3932,7 +3965,7 @@ def render_longform_ffmpeg_vlog(
                     [
                         "-c:v", vcodec_master, *vargs_master,
                         "-pix_fmt", "yuv420p",
-                        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
                     ]
                 )
 

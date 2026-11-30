@@ -1242,6 +1242,10 @@ class OneClickPipelineReq(BaseModel):
     trailer_clip_rels: list[str] = Field(default_factory=list)
     trailer_label: str = "TẬP TIẾP THEO"
     trailer_hook_text: str = ""
+    prev_project_id: str = ""
+    series_shared_brief: str = ""
+    series_episode_focus: str = ""
+    series_prev_recap_hook: str = ""
     longform_random_mode: bool = False
     longform_random_count: int = 1
     mute_voice: bool = False
@@ -6840,12 +6844,17 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
 
 FILE_GLOBAL_PIPELINE_DEFAULTS = PROJECT_ROOT / "global_pipeline_defaults.json"
 FILE_PIPELINE_QUEUE_STATE = PROJECT_ROOT / "pipeline_queue_state.json"
+ACTIVE_PIPELINE_JOB_ITEM: dict[str, Any] | None = None
 
 
 def _persist_live_queue_locked() -> None:
     try:
         items = []
-        for q in LIVE_PIPELINE_QUEUE:
+        queue_to_save = (
+            ([ACTIVE_PIPELINE_JOB_ITEM] if ACTIVE_PIPELINE_JOB_ITEM is not None else [])
+            + list(LIVE_PIPELINE_QUEUE)
+        )
+        for q in queue_to_save:
             req_obj = q.get("req")
             req_dict = req_obj.model_dump() if hasattr(req_obj, "model_dump") else (dict(req_obj) if isinstance(req_obj, dict) else {})
             items.append(
@@ -6935,6 +6944,8 @@ def _reset_pipeline_state_locked(
     PIPELINE_CANCEL_EVENT.clear()
     PIPELINE_STOP_AFTER_CURRENT.clear()
     if not preserve_queue:
+        global ACTIVE_PIPELINE_JOB_ITEM
+        ACTIVE_PIPELINE_JOB_ITEM = None
         LIVE_PIPELINE_QUEUE.clear()
         PIPELINE_STATE["pending_queue"] = []
         _persist_live_queue_locked()
@@ -7263,11 +7274,23 @@ def _execute_longform_vlog_pipeline(
     forced_style: tuple[str, str, str] | None = None,
     forced_color_preset: str = "",
     shot_jitter_sec: float = 0.0,
+    project_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Broadcast-Quality 4K Hybrid Remotion + FFmpeg Master Pipeline for Long-Form Vlog (>90s to 20m)."""
     import longform_vlog as _lf
     import style_dna as _sd
     import voice_engine as _ve
+
+    eff_pid = str(project_id or ACTIVE_PROJECT_ID or "").strip() or get_active_project_id()
+    proj_root = get_project_root(eff_pid)
+    pm_ensure_project_dirs(proj_root)
+    proj_raw = proj_root / "02_video_tho"
+    proj_ws = proj_root / "04_workspace"
+    proj_ready = proj_ws / "ready_for_openreel"
+    proj_out = proj_root / "05_output"
+    proj_script = proj_ws / "kich_ban.txt"
+    proj_tts_wav = proj_ready / "02_giong_doc_ai.wav"
+    proj_tts_srt = proj_ready / "03_phu_de.srt"
 
     raw_ar = str(getattr(req, "aspect_ratio", "16:9") or "16:9").strip()
     aspect_list = ["16:9", "9:16"] if raw_ar == "both" else ([raw_ar] if raw_ar in ("9:16", "16:9") else ["16:9"])
@@ -7292,7 +7315,7 @@ def _execute_longform_vlog_pipeline(
         ]
 
     snap_name = str(getattr(req, "rerender_snapshot_name", "") or "").strip()
-    snap = _load_longform_render_snapshot(DIR_WORKSPACE, snap_name) if snap_name else None
+    snap = _load_longform_render_snapshot(proj_ws, snap_name) if snap_name else None
 
     if snap is not None:
         plan = dict(snap["plan"])
@@ -7371,8 +7394,8 @@ def _execute_longform_vlog_pipeline(
             log_line=f"[Clip Dài > 90s]{pacing_log} Quét clip 02_video_tho/ & chia nhịp {float(vp_prof.get('shot_sec') or 6.2):.1f}s/cảnh theo thứ tự thời gian...",
         )
         _check_pipeline_cancelled()
-        eff_ordered_names = req.ordered_clips or _load_saved_ordered_clips(DIR_VIDEO_THO.parent) or None
-        ordered = _lf.collect_ordered_raw_clips(DIR_VIDEO_THO, ordered_names=eff_ordered_names)
+        eff_ordered_names = req.ordered_clips or _load_saved_ordered_clips(proj_root) or None
+        ordered = _lf.collect_ordered_raw_clips(proj_raw, ordered_names=eff_ordered_names)
         if not ordered:
             raise RuntimeError("Chưa có video thô nào trong 02_video_tho/. Vui lòng upload video trước khi tạo Clip Dài.")
 
@@ -7388,7 +7411,7 @@ def _execute_longform_vlog_pipeline(
         tr_clips: list[dict[str, Any]] = []
         next_proj_title = ""
         next_proj_brief = ""
-        if tr_enabled and tr_next_pid and tr_next_pid != ACTIVE_PROJECT_ID:
+        if tr_enabled and tr_next_pid and tr_next_pid != eff_pid:
             next_root = get_project_root(tr_next_pid)
             if next_root.exists():
                 next_raw = next_root / "02_video_tho"
@@ -7482,13 +7505,44 @@ def _execute_longform_vlog_pipeline(
                 ).get("response")
                 or ""
             )
-        lf_cfg_file = DIR_WORKSPACE / "longform_config.json"
+        lf_cfg_file = proj_ws / "longform_config.json"
         prev_lf_cfg: dict[str, Any] = {}
         if lf_cfg_file.exists():
             try:
                 prev_lf_cfg = json.loads(lf_cfg_file.read_text(encoding="utf-8-sig"))
             except Exception:
                 prev_lf_cfg = {}
+        prev_pid_eff = str(getattr(req, "prev_project_id", "") or prev_lf_cfg.get("prev_project_id") or "").strip()
+        series_shared_brief_eff = str(getattr(req, "series_shared_brief", "") or prev_lf_cfg.get("series_shared_brief") or "").strip()
+        series_episode_focus_eff = str(getattr(req, "series_episode_focus", "") or prev_lf_cfg.get("series_episode_focus") or "").strip()
+        series_prev_recap_eff = str(getattr(req, "series_prev_recap_hook", "") or prev_lf_cfg.get("series_prev_recap_hook") or "").strip()
+        if not tr_next_pid and prev_lf_cfg.get("trailer_next_project_id"):
+            tr_next_pid = str(prev_lf_cfg.get("trailer_next_project_id") or "").strip()
+        prev_proj_title = ""
+        prev_proj_brief = ""
+        if prev_pid_eff and prev_pid_eff != eff_pid:
+            prev_root = get_project_root(prev_pid_eff)
+            if prev_root.exists():
+                prev_lf_p = prev_root / "04_workspace" / "longform_config.json"
+                if prev_lf_p.exists():
+                    try:
+                        plf = json.loads(prev_lf_p.read_text(encoding="utf-8-sig"))
+                        if isinstance(plf, dict):
+                            prev_proj_title = str(plf.get("vlog_title") or "").strip()
+                            prev_proj_brief = str(plf.get("product_note") or "").strip()
+                    except Exception:
+                        pass
+                if not prev_proj_title:
+                    prev_meta_p = prev_root / "project.json"
+                    if prev_meta_p.exists():
+                        try:
+                            pm = json.loads(prev_meta_p.read_text(encoding="utf-8-sig"))
+                            if isinstance(pm, dict):
+                                prev_proj_title = str(pm.get("name") or "").strip()
+                        except Exception:
+                            pass
+                if not prev_proj_title:
+                    prev_proj_title = prev_pid_eff
         avoid_ts = str(prev_lf_cfg.get("last_title_style") or "").strip()
         req_ts = str(getattr(req, "title_style", "auto") or "auto").strip()
         req_ss = str(getattr(req, "subtitle_style", "auto") or "auto").strip()
@@ -7503,7 +7557,7 @@ def _execute_longform_vlog_pipeline(
             )
         )
 
-        ch_json_path = DIR_WORKSPACE / "longform_chapters.json"
+        ch_json_path = proj_ws / "longform_chapters.json"
         ch_script = None
         if bool(getattr(req, "preserve_longform_script", False)) and ch_json_path.exists():
             try:
@@ -7530,7 +7584,7 @@ def _execute_longform_vlog_pipeline(
                 vlog_title=req_vlog_title,
                 gemini_api_key=api_key,
                 agy_caller=agy_caller,
-                preview_dir=DIR_WORKSPACE / "frames" / "longform_preview",
+                preview_dir=proj_ws / "frames" / "longform_preview",
                 avoid_title_style=avoid_ts,
                 preferred_title_style=pref_ts,
                 preferred_subtitle_style=pref_ss,
@@ -7542,6 +7596,11 @@ def _execute_longform_vlog_pipeline(
                 trailer_hook_text=tr_hook_in,
                 next_project_title=next_proj_title,
                 next_project_brief=next_proj_brief,
+                prev_project_title=prev_proj_title,
+                prev_project_brief=prev_proj_brief,
+                series_shared_brief=series_shared_brief_eff,
+                series_episode_focus=series_episode_focus_eff,
+                series_prev_recap_hook=series_prev_recap_eff,
             )
         ch_json_path.write_text(
             json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -7569,14 +7628,18 @@ def _execute_longform_vlog_pipeline(
             "trailer_clip_rels": tr_clip_rels,
             "trailer_label": tr_label_in,
             "trailer_hook_text": tr_hook_in,
+            "prev_project_id": prev_pid_eff,
+            "series_shared_brief": series_shared_brief_eff,
+            "series_episode_focus": series_episode_focus_eff,
+            "series_prev_recap_hook": series_prev_recap_eff,
         }
         lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         disp_txt = " ".join(
             blk["text"] for ch in ch_script.get("chapters") or [] for blk in ch.get("narration_blocks") or []
         ).strip()
         tts_txt = _sd.convert_display_to_tts_script(disp_txt)
-        FILE_SCRIPT.write_text(tts_txt + "\n", encoding="utf-8")
-        (DIR_WORKSPACE / "kich_ban_hien_thi.md").write_text(disp_txt + "\n", encoding="utf-8")
+        proj_script.write_text(tts_txt + "\n", encoding="utf-8")
+        (proj_ws / "kich_ban_hien_thi.md").write_text(disp_txt + "\n", encoding="utf-8")
         ai_src_lbl = str(ch_script.get("ai_source") or "ai")
         ai_err_list: list[str] = [str(e) for e in (ch_script.get("ai_errors") or []) if str(e).strip()]
         for ae in ai_err_list:
@@ -7609,10 +7672,10 @@ def _execute_longform_vlog_pipeline(
         elif (
             bool(getattr(req, "preserve_longform_script", False))
             and not bool(getattr(req, "force_tts", False))
-            and FILE_TTS_WAV.exists()
-            and FILE_TTS_WAV.stat().st_size > 1024
-            and FILE_TTS_SRT.exists()
-            and FILE_TTS_SRT.stat().st_size > 16
+            and proj_tts_wav.exists()
+            and proj_tts_wav.stat().st_size > 1024
+            and proj_tts_srt.exists()
+            and proj_tts_srt.stat().st_size > 16
         ):
             _update_pipeline(
                 step_status=(3, "done", "✅ Giữ nguyên giọng & phụ đề đã có"),
@@ -7641,8 +7704,8 @@ def _execute_longform_vlog_pipeline(
             voice_res = _lf.build_longform_voice_and_srt(
                 chapter_script=ch_script,
                 plan=plan,
-                out_wav_path=FILE_TTS_WAV,
-                out_srt_path=FILE_TTS_SRT,
+                out_wav_path=proj_tts_wav,
+                out_srt_path=proj_tts_srt,
                 voice_preset=vp,
                 sentence_pause_sec=eff_pause,
                 voice_rate_override=eff_vrate,
@@ -7679,7 +7742,7 @@ def _execute_longform_vlog_pipeline(
         ch_prof = api_get_channel_profile()
         ch_name = str(ch_prof.get("name") or "VLOG JOURNAL").strip()
         import face_privacy as _fp
-        fp_saved = _fp.save_face_privacy_config(ACTIVE_PROJECT_ROOT, _req_face_privacy_dict(req))
+        fp_saved = _fp.save_face_privacy_config(proj_root, _req_face_privacy_dict(req))
         fp_cfg = fp_saved["config"]
         if fp_cfg.get("enabled"):
             _update_pipeline(
@@ -7705,11 +7768,11 @@ def _execute_longform_vlog_pipeline(
         eff_keep_clip_audio = bool(getattr(req, "keep_clip_audio", False))
         eff_motion_zoom = bool(getattr(req, "enable_motion_zoom", False))
         eff_vlog_title = req_vlog_title
-        eff_voice_wav = FILE_TTS_WAV if FILE_TTS_WAV.exists() else None
-        eff_srt_path = FILE_TTS_SRT if FILE_TTS_SRT.exists() else None
+        eff_voice_wav = proj_tts_wav if proj_tts_wav.exists() else None
+        eff_srt_path = proj_tts_srt if proj_tts_srt.exists() else None
         eff_audio_cues = voice_res.get("audio_cues") if isinstance(voice_res, dict) else None
 
-    DIR_OUTPUT.mkdir(parents=True, exist_ok=True)
+    proj_out.mkdir(parents=True, exist_ok=True)
     exported_list: list[dict[str, Any]] = []
     last_out_mp4: Path | None = None
     last_render_res: dict[str, Any] = {}
@@ -7728,7 +7791,7 @@ def _execute_longform_vlog_pipeline(
             step_status=(4, "running", f"{cur_ar} · {q_label}"),
             log_line=f"[Bước 4/5] Render Motion Graphics & FFmpeg Master cho {cur_ar} {variant_tag}...",
         )
-        ov_dir = DIR_WORKSPACE / "vlog_overlays"
+        ov_dir = proj_ws / "vlog_overlays"
         shutil.rmtree(ov_dir, ignore_errors=True)
         overlays = _lf.render_vlog_remotion_overlays(
             plan=ar_plan,
@@ -7746,7 +7809,7 @@ def _execute_longform_vlog_pipeline(
             log_line=f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion ({stk_rendered} Sticker Lottie).",
         )
         tag_slug = f"_{variant_tag}" if variant_tag else ""
-        out_mp4 = DIR_OUTPUT / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
+        out_mp4 = proj_out / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
         render_res = _lf.render_longform_ffmpeg_vlog(
             plan=ar_plan,
             voice_wav=(None if req_mute_voice else eff_voice_wav),
@@ -7762,7 +7825,7 @@ def _execute_longform_vlog_pipeline(
             enable_motion_zoom=eff_motion_zoom,
             disable_vibe_filter=disable_vf,
             face_privacy_cfg=fp_cfg,
-            project_root=ACTIVE_PROJECT_ROOT,
+            project_root=proj_root,
             subtitle_lang=req_sub_lang,
             audio_cues=(None if req_mute_voice else eff_audio_cues),
             pacing_preset=eff_pacing,
@@ -7770,7 +7833,7 @@ def _execute_longform_vlog_pipeline(
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         _save_longform_render_snapshot(
-            DIR_WORKSPACE,
+            proj_ws,
             out_mp4.name,
             plan=ar_plan,
             chapter_script=ch_script,
@@ -7804,7 +7867,7 @@ def _execute_longform_vlog_pipeline(
             },
         )
         lf_meta = _attach_output_assets(
-            ACTIVE_PROJECT_ROOT,
+            proj_root,
             out_mp4,
             {
                 "mode": "long_random" if variant_tag else "long_vlog",
@@ -7850,9 +7913,9 @@ def _execute_longform_vlog_pipeline(
             },
             script_text=disp_txt,
         )
-        _record_render_history(DIR_WORKSPACE, out_mp4.name, lf_meta)
+        _record_render_history(proj_ws, out_mp4.name, lf_meta)
         if bool(getattr(req, "auto_render_360p", False)):
-            _maybe_schedule_auto_360p(ACTIVE_PROJECT_ROOT, out_mp4)
+            _maybe_schedule_auto_360p(proj_root, out_mp4)
         exported_list.append({"filename": out_mp4.name, "aspect_ratio": cur_ar, "duration_sec": render_res.get("duration_sec")})
         last_out_mp4 = out_mp4
         last_render_res = render_res
@@ -7887,7 +7950,7 @@ def _execute_longform_vlog_pipeline(
     return exported_list
 
 
-def _run_single_project_pipeline(req: OneClickPipelineReq) -> None:
+def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | None = None) -> None:
     try:
         if getattr(req, "pipeline_category", "short_tiktok") == "long_vlog" or float(req.target_duration_sec or 0) > 90.0:
             if bool(getattr(req, "longform_random_mode", False)):
@@ -7961,6 +8024,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq) -> None:
                         forced_style=pick_style,
                         forced_color_preset=pick_color,
                         shot_jitter_sec=pick_jitter,
+                        project_id=project_id,
                     )
                     all_exported.extend(res_list)
                 names_joined = ", ".join(x["filename"] for x in all_exported)
@@ -7974,7 +8038,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq) -> None:
                     step_status=(5, "done", f"Xong {len(all_exported)} MP4 Random"),
                 )
                 return
-            _execute_longform_vlog_pipeline(req)
+            _execute_longform_vlog_pipeline(req, project_id=project_id)
             return
 
         short_ar = str(getattr(req, "aspect_ratio", "9:16") or "9:16").strip()
@@ -8786,6 +8850,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
             "overview_hook_text", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
+            "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
         )
         for sf_k in str_fields:
             if sf_k in pc and pc[sf_k] is not None:
@@ -8895,6 +8960,8 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     break
                 job_item = LIVE_PIPELINE_QUEUE.pop(0)
                 job_item["interrupted"] = False
+                global ACTIVE_PIPELINE_JOB_ITEM
+                ACTIVE_PIPELINE_JOB_ITEM = job_item
                 _sync_pending_queue_locked()
                 job_summary = _job_summary(job_item)
                 PIPELINE_STATE["active_job"] = job_summary
@@ -8922,8 +8989,10 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     message=f"{prefix}Đang xử lý...",
                     log_line=f"=== [Hàng đợi {q_idx}/{total_so_far}] Bắt đầu `{pname}` ({cat_lbl} · vibe={job_req.content_vibe}) ===",
                 )
-                _run_single_project_pipeline(job_req)
+                _run_single_project_pipeline(job_req, project_id=pid)
                 with PIPELINE_LOCK:
+                    ACTIVE_PIPELINE_JOB_ITEM = None
+                    _persist_live_queue_locked()
                     err = str(PIPELINE_STATE.get("error") or "")
                     last_single_result = PIPELINE_STATE.get("result")
                     last_single_message = str(PIPELINE_STATE.get("message") or "")
@@ -8955,6 +9024,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
             except PipelineCancelledError:
                 cancelled_mid_job = True
                 with PIPELINE_LOCK:
+                    ACTIVE_PIPELINE_JOB_ITEM = None
                     cur_step = int(PIPELINE_STATE.get("current_step") or 1)
                     job_item["interrupted"] = True
                     LIVE_PIPELINE_QUEUE.insert(0, job_item)
@@ -8993,6 +9063,8 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 break
             except Exception as exc:
                 with PIPELINE_LOCK:
+                    ACTIVE_PIPELINE_JOB_ITEM = None
+                    _persist_live_queue_locked()
                     PIPELINE_STATE["queue_completed"] = int(PIPELINE_STATE.get("queue_completed") or 0) + 1
                     PIPELINE_STATE["session_history"] = (
                         PIPELINE_STATE.get("session_history", [])
@@ -9112,6 +9184,264 @@ def api_save_global_banned_words(req: GlobalBannedWordsReq):
     return {"ok": True, "words": words, "count": len(words)}
 
 
+class SeriesEpisodeInput(BaseModel):
+    project_id: str
+    note: str = ""
+
+
+class SeriesAnalyzeReq(BaseModel):
+    shared_brief: str = ""
+    episodes: list[SeriesEpisodeInput] = Field(default_factory=list)
+
+
+class SeriesEpisodeSaveInput(BaseModel):
+    project_id: str
+    episode_brief: str = ""
+    episode_focus_note: str = ""
+    prev_recap_hook: str = ""
+    trailer_hook: str = ""
+
+
+class SeriesSaveLinksReq(BaseModel):
+    shared_brief: str = ""
+    episodes: list[SeriesEpisodeSaveInput] = Field(default_factory=list)
+
+
+def _read_project_series_snapshot(pid: str) -> dict[str, Any]:
+    """Read project metadata & longform_config strictly from that project's own directory."""
+    proj_root = get_project_root(pid)
+    if not proj_root.exists():
+        return {"project_id": pid, "exists": False}
+    proj_name = pid
+    meta_p = proj_root / "project.json"
+    if meta_p.exists():
+        try:
+            m = json.loads(meta_p.read_text(encoding="utf-8-sig"))
+            if isinstance(m, dict) and str(m.get("name") or "").strip():
+                proj_name = str(m["name"]).strip()
+        except Exception:
+            pass
+    lf_p = proj_root / "04_workspace" / "longform_config.json"
+    lf: dict[str, Any] = {}
+    if lf_p.exists():
+        try:
+            raw_lf = json.loads(lf_p.read_text(encoding="utf-8-sig"))
+            if isinstance(raw_lf, dict):
+                lf = raw_lf
+        except Exception:
+            lf = {}
+    raw_dir = proj_root / "02_video_tho"
+    clip_names: list[str] = []
+    if raw_dir.exists():
+        exts = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}
+        clip_names = sorted(
+            [p.name for p in raw_dir.rglob("*") if p.is_file() and p.suffix.lower() in exts]
+        )
+    return {
+        "project_id": pid,
+        "exists": True,
+        "project_name": proj_name,
+        "vlog_title": str(lf.get("vlog_title") or "").strip(),
+        "product_note": str(lf.get("product_note") or "").strip(),
+        "prev_project_id": str(lf.get("prev_project_id") or "").strip(),
+        "trailer_next_project_id": str(lf.get("trailer_next_project_id") or "").strip(),
+        "series_shared_brief": str(lf.get("series_shared_brief") or "").strip(),
+        "series_episode_focus": str(lf.get("series_episode_focus") or "").strip(),
+        "series_prev_recap_hook": str(lf.get("series_prev_recap_hook") or "").strip(),
+        "trailer_hook_text": str(lf.get("trailer_hook_text") or "").strip(),
+        "clip_count": len(clip_names),
+        "sample_clips": clip_names[:12],
+    }
+
+
+@app.get("/api/series/info")
+def api_get_series_info(project_ids: str = ""):
+    pids = [p.strip() for p in str(project_ids or "").split(",") if p.strip()]
+    if not pids:
+        pids = [p["id"] for p in (pm_list_projects().get("projects") or [])]
+    seen: set[str] = set()
+    items = []
+    for pid in pids:
+        if pid in seen:
+            continue
+        seen.add(pid)
+        snap = _read_project_series_snapshot(pid)
+        if snap.get("exists"):
+            items.append(snap)
+    return {"ok": True, "episodes": items}
+
+
+@app.post("/api/series/analyze-link")
+def api_series_analyze_link(req: SeriesAnalyzeReq):
+    seen: set[str] = set()
+    ep_inputs: list[SeriesEpisodeInput] = []
+    for ep in req.episodes:
+        pid = str(ep.project_id or "").strip()
+        if not pid or pid in seen:
+            continue
+        seen.add(pid)
+        ep_inputs.append(SeriesEpisodeInput(project_id=pid, note=str(ep.note or "").strip()))
+    if len(ep_inputs) < 2:
+        raise HTTPException(status_code=400, detail="Cần chọn ít nhất 2 project để liên kết Series.")
+
+    snaps: list[dict[str, Any]] = []
+    for idx, ep in enumerate(ep_inputs, start=1):
+        s = _read_project_series_snapshot(ep.project_id)
+        if not s.get("exists"):
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy project `{ep.project_id}`.")
+        s["order"] = idx
+        s["user_note"] = ep.note
+        snaps.append(s)
+
+    shared_brief = str(req.shared_brief or "").strip()
+    ep_desc_lines = []
+    for s in snaps:
+        ep_desc_lines.append(
+            f"- Tập {s['order']} | project_id=\"{s['project_id']}\" | tên=\"{s['project_name']}\" "
+            f"| số_clip={s['clip_count']} | file_mẫu={s['sample_clips'][:6]} "
+            f"| brief_hiện_tại=\"{s['product_note']}\" | ghi_chú_tập=\"{s['user_note']}\""
+        )
+    prompt = (
+        "Bạn là Tổng Đạo Diễn Series Vlog nhiều tập. Người dùng muốn nối mạch liên kết giữa các tập theo đúng thứ tự dưới đây.\n"
+        f"BRIEF CHUNG CẢ SERIES:\n{shared_brief or '(Chưa nhập brief chung — hãy dựa vào tên từng tập và ghi chú hiện có để liên kết)'}\n\n"
+        "DANH SÁCH CÁC TẬP THEO THỨ TỰ:\n"
+        + "\n".join(ep_desc_lines)
+        + "\n\nYÊU CẦU BẮT BUỘC:\n"
+        "1. Đánh giá tổng thể độ liên kết giữa các tập (chỉ ra nguy cơ trùng ý mở/kết, gợi ý giữ mạch cảm xúc).\n"
+        "2. Chia vai rõ ràng cho TỪNG `project_id` đúng 1-1 như danh sách trên (TUYỆT ĐỐI giữ nguyên đúng chuỗi `project_id`):\n"
+        "   - `episode_brief`: 1-2 câu mô tả trọng tâm riêng của tập này (tách từ Brief chung + ghi chú tập, KHÔNG giẫm chân tập khác, KHÔNG tự bịa cảnh không có).\n"
+        "   - `episode_focus_note`: 1 câu ngắn dặn AI viết kịch bản tập này cần nhấn mạnh điều gì & tránh lặp điều gì.\n"
+        "   - `prev_recap_hook`: Tập 1 để rỗng `\"\"`; từ Tập 2 trở đi viết 1 câu mở đầu ngắn (10-18 từ) nối mạch tự nhiên từ tập trước.\n"
+        "   - `trailer_hook`: Tập cuối để rỗng `\"\"`; các tập trước tập cuối viết 1 câu gợi mở cuối clip (10-18 từ) dẫn sang tập kế tiếp.\n"
+        "3. Trả về DUY NHẤT JSON hợp lệ theo mẫu:\n"
+        '{"overall_review": "...", "episodes": [{"project_id": "...", "episode_brief": "...", "episode_focus_note": "...", "prev_recap_hook": "...", "trailer_hook": "..."}]}'
+    )
+
+    cfg = load_config()
+    raw_ai = ""
+    ai_source = "fallback"
+    try:
+        if find_agy_executable():
+            raw_ai = str(
+                call_agy_cli(
+                    prompt,
+                    model=str(cfg.get("agy_model") or "").strip() or None,
+                    effort=str(cfg.get("agy_effort") or "").strip() or None,
+                    mode="auto",
+                    disable_slash_commands=True,
+                    timeout=180,
+                ).get("response")
+                or ""
+            ).strip()
+            if raw_ai:
+                ai_source = "agy_cli"
+    except Exception:
+        raw_ai = ""
+
+    parsed: dict[str, Any] = {}
+    if raw_ai:
+        import re as _re
+        m = _re.search(r"\{[\s\S]*\}", raw_ai)
+        if m:
+            try:
+                cand = json.loads(m.group(0))
+                if isinstance(cand, dict) and isinstance(cand.get("episodes"), list):
+                    parsed = cand
+            except Exception:
+                parsed = {}
+
+    by_pid: dict[str, dict[str, Any]] = {}
+    for item in (parsed.get("episodes") or []):
+        if isinstance(item, dict):
+            k = str(item.get("project_id") or "").strip()
+            if k:
+                by_pid[k] = item
+
+    out_eps: list[dict[str, Any]] = []
+    n_tot = len(snaps)
+    for i, s in enumerate(snaps):
+        pid = s["project_id"]
+        ai_ep = by_pid.get(pid) or {}
+        prev_name = snaps[i - 1]["project_name"] if i > 0 else ""
+        next_name = snaps[i + 1]["project_name"] if i < n_tot - 1 else ""
+        ep_brief = str(ai_ep.get("episode_brief") or "").strip() or s["user_note"] or s["product_note"] or shared_brief
+        ep_focus = str(ai_ep.get("episode_focus_note") or "").strip() or f"Tập {i+1}/{n_tot} ({s['project_name']}): bám sát diễn biến phần này, không lặp lại nội dung tập khác."
+        prev_hook = "" if i == 0 else (str(ai_ep.get("prev_recap_hook") or "").strip() or f"Tiếp nối hành trình từ {prev_name}, hôm nay chúng mình bước sang chặng tiếp theo.")
+        next_hook = "" if i == n_tot - 1 else (str(ai_ep.get("trailer_hook") or "").strip() or f"Đừng bỏ lỡ tập tiếp theo: {next_name}!")
+        out_eps.append(
+            {
+                "order": i + 1,
+                "project_id": pid,
+                "project_name": s["project_name"],
+                "prev_project_id": snaps[i - 1]["project_id"] if i > 0 else "",
+                "next_project_id": snaps[i + 1]["project_id"] if i < n_tot - 1 else "",
+                "episode_brief": ep_brief,
+                "episode_focus_note": ep_focus,
+                "prev_recap_hook": prev_hook,
+                "trailer_hook": next_hook,
+            }
+        )
+
+    review = str(parsed.get("overall_review") or "").strip()
+    if not review:
+        review = f"Đã liên kết mạch {n_tot} tập theo thứ tự từ `{snaps[0]['project_name']}` đến `{snaps[-1]['project_name']}` (chỉ dựa trên dữ liệu từng project, không trộn file)."
+    return {
+        "ok": True,
+        "ai_source": ai_source,
+        "overall_review": review,
+        "episodes": out_eps,
+    }
+
+
+@app.post("/api/series/save-links")
+def api_series_save_links(req: SeriesSaveLinksReq):
+    seen: set[str] = set()
+    clean_eps: list[SeriesEpisodeSaveInput] = []
+    for ep in req.episodes:
+        pid = str(ep.project_id or "").strip()
+        if not pid or pid in seen:
+            continue
+        seen.add(pid)
+        if not get_project_root(pid).exists():
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy project `{pid}`.")
+        clean_eps.append(ep)
+    if not clean_eps:
+        raise HTTPException(status_code=400, detail="Chưa có project nào để lưu liên kết Series.")
+
+    shared_brief = str(req.shared_brief or "").strip()
+    saved_ids: list[str] = []
+    n_tot = len(clean_eps)
+    for i, ep in enumerate(clean_eps):
+        pid = ep.project_id.strip()
+        prev_pid = clean_eps[i - 1].project_id.strip() if i > 0 else ""
+        next_pid = clean_eps[i + 1].project_id.strip() if i < n_tot - 1 else ""
+        proj_root = get_project_root(pid)
+        proj_ws = proj_root / "04_workspace"
+        proj_ws.mkdir(parents=True, exist_ok=True)
+        lf_cfg_file = proj_ws / "longform_config.json"
+        cur_cfg: dict[str, Any] = {}
+        if lf_cfg_file.exists():
+            try:
+                raw_c = json.loads(lf_cfg_file.read_text(encoding="utf-8-sig"))
+                if isinstance(raw_c, dict):
+                    cur_cfg = raw_c
+            except Exception:
+                cur_cfg = {}
+        cur_cfg["prev_project_id"] = prev_pid
+        cur_cfg["trailer_next_project_id"] = next_pid
+        cur_cfg["trailer_enabled"] = bool(next_pid)
+        cur_cfg["series_shared_brief"] = shared_brief
+        if str(ep.episode_brief or "").strip():
+            cur_cfg["product_note"] = str(ep.episode_brief).strip()
+        cur_cfg["series_episode_focus"] = str(ep.episode_focus_note or "").strip()
+        cur_cfg["series_prev_recap_hook"] = str(ep.prev_recap_hook or "").strip()
+        cur_cfg["trailer_hook_text"] = str(ep.trailer_hook or "").strip()
+        lf_cfg_file.write_text(json.dumps(cur_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        saved_ids.append(pid)
+
+    return {"ok": True, "saved_project_ids": saved_ids, "count": len(saved_ids)}
+
+
 @app.post("/api/pipeline/run-all")
 def api_pipeline_run_all(req: OneClickPipelineReq):
     all_projs = {p["id"]: p for p in pm_list_projects().get("projects", [])}
@@ -9195,10 +9525,11 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
             snap["appended"] = len(new_jobs)
             return snap
 
-        _reset_pipeline_state_locked()
+        preserve_paused = bool(LIVE_PIPELINE_QUEUE)
+        _reset_pipeline_state_locked(preserve_queue=preserve_paused, preserve_history=False)
         LIVE_PIPELINE_QUEUE.extend(new_jobs)
         _sync_pending_queue_locked()
-        PIPELINE_STATE["queue_total"] = len(new_jobs)
+        PIPELINE_STATE["queue_total"] = len(LIVE_PIPELINE_QUEUE)
         started_fresh = True
 
     if started_fresh:

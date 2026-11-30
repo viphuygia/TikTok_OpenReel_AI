@@ -164,7 +164,14 @@ def cut_and_normalize_clip(
         )
 
     duration = end_sec - start_sec
+    try:
+        from hdr_utils import build_hdr_to_sdr_vf as _build_hdr_vf
+    except ImportError:
+        from scripts.hdr_utils import build_hdr_to_sdr_vf as _build_hdr_vf
+    hdr_vf = _build_hdr_vf(src_path, ffmpeg_bin=ffmpeg_bin)
     vf = build_video_filter(width, height, fps, speed, crop_mode)
+    if hdr_vf:
+        vf = f"{hdr_vf},{vf}"
 
     cmd = [
         ffmpeg_bin,
@@ -200,6 +207,14 @@ def cut_and_normalize_clip(
             *vcodec_args,
             "-pix_fmt",
             "yuv420p",
+            "-colorspace",
+            "bt709",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-color_range",
+            "tv",
             "-map_metadata",
             "-1",
             "-movflags",

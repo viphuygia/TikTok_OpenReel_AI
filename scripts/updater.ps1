@@ -67,6 +67,8 @@ try {
             -e "style_dna.json" `
             -e "phong_cach_kenh.md" `
             -e "config.json" `
+            -e "pipeline_queue_state.json" `
+            -e "global_pipeline_defaults.json" `
             -e "assets/bin/" `
             -e ".update_cache.json" `
             -e "remotion_studio/node_modules/" `

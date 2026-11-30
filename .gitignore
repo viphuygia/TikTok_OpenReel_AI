@@ -27,6 +27,8 @@ active_project.json
 phong_cach_kenh.md
 style_dna.json
 config.json
+pipeline_queue_state.json
+global_pipeline_defaults.json
 openreel_app/
 start_editor.bat
 start_editor.sh

@@ -38,15 +38,15 @@
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
     @media (max-width: 640px) {
       input, select, textarea { font-size: 16px !important; }
-      .mobile-scroll-row {
-        overflow-x: auto !important;
-        flex-wrap: nowrap !important;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-      }
-      .mobile-scroll-row::-webkit-scrollbar { display: none; }
-      .mobile-scroll-row > * { flex-shrink: 0; }
     }
+    .mobile-scroll-row {
+      overflow-x: auto !important;
+      flex-wrap: nowrap !important;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .mobile-scroll-row::-webkit-scrollbar { display: none; }
+    .mobile-scroll-row > * { flex-shrink: 0; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -785,6 +785,30 @@
           </div>
         </div>
       </div>
+      <!-- Visual Multi-Episode Series Linking Panel -->
+      <div id="auto-series-panel" class="hidden px-5 py-3 border-t border-indigo-500/35 bg-indigo-950/20 space-y-2.5 max-h-[46vh] overflow-y-auto text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="font-semibold text-indigo-200">🔗 Liên kết Series Nhiều Tập (1 Brief chung → AI chia &amp; nối mạch Tập trước ↔ Tập sau)</div>
+            <div class="text-[11px] text-zinc-400">Tick chọn các Project muốn nối chuỗi (hoặc bấm lấy từ danh sách trên), sắp xếp Tập 1 → 2 → 3 → 4 rồi cho AI đánh giá &amp; chia mạch.</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="syncSeriesFromCheckedProjects()" class="px-2.5 py-1 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/45 text-[11px] text-indigo-100 font-semibold">📥 Lấy từ Project đã tick</button>
+            <button type="button" onclick="toggleAutoSeriesPanel(false)" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300">Đóng</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-indigo-200 mb-1">📝 Brief chung cho cả Series (AI tự tách vai trò từng tập &amp; nối mạch):</label>
+          <textarea id="series-shared-brief" rows="2" placeholder="VD: Chuyến đi Đà Nẵng - Huế 4 ngày của Huy &amp; Vy: ngày 1 bay &amp; nhận xe VF3, ngày 2 ăn hải sản &amp; dạo biển, ngày 3 vượt đèo Hải Vân sang Huế, ngày 4 thăm Đại Nội..." class="w-full rounded-xl bg-zinc-950 border border-indigo-500/40 px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-indigo-400"></textarea>
+        </div>
+        <div id="series-episode-order-list" class="space-y-1.5"></div>
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button type="button" id="btn-series-analyze" onclick="analyzeSeriesLinks()" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-xs font-semibold text-white shadow">✨ AI Đánh giá &amp; Chia mạch Series</button>
+          <button type="button" id="btn-series-save" onclick="saveSeriesLinks(false)" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-xs font-semibold text-zinc-100">💾 Lưu liên kết</button>
+          <button type="button" id="btn-series-save-queue" onclick="saveSeriesLinks(true)" class="px-3.5 py-1.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-xs font-semibold text-emerald-200">💾 Lưu &amp; Đưa cả chuỗi vào hàng đợi</button>
+        </div>
+        <div id="series-ai-result-box" class="hidden space-y-2 pt-1"></div>
+      </div>
       <!-- Mixed Short + Long Render Queue Panel -->
       <div id="auto-queue-panel" class="hidden px-5 py-2.5 border-t border-amber-500/30 bg-amber-950/15 space-y-1.5 max-h-40 overflow-y-auto">
         <div class="flex items-center justify-between gap-2 text-xs">
@@ -796,6 +820,7 @@
       <div class="px-5 py-3.5 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 bg-zinc-950/60">
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" onclick="addCurrentConfigToRenderQueue()" title="Lưu cấu hình Project đang chọn (Ngắn hoặc Dài) vào hàng đợi để chạy ghép nhiều kiểu liên tiếp" class="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-xs font-semibold text-amber-200">➕ Thêm vào hàng đợi</button>
+          <button type="button" onclick="toggleAutoSeriesPanel()" title="Nhập 1 Brief chung cho 2-6 video, AI đánh giá &amp; nối mạch Tập trước ↔ Tập sau và lưu liên kết" class="px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/45 text-xs font-semibold text-indigo-200">🔗 Liên kết Series</button>
           <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số chung hiện tại (Vibe, Tiết tấu, Giọng, Nhạc, Phụ đề, Chất lượng, Che mặt...) làm mặc định cho mọi lần mở sau" class="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-xs font-semibold text-cyan-200">💾 Lưu làm mặc định</button>
         </div>
         <div class="flex items-center gap-2 ml-auto">
@@ -1172,7 +1197,7 @@
   </div>
 
   <!-- Compact Sticky Header (Never blocks mobile screen) -->
-  <header class="sticky top-0 z-30 border-b border-studio-border bg-studio-panel/95 backdrop-blur">
+  <header class="sticky top-0 z-30 w-full max-w-full border-b border-studio-border bg-studio-panel/95 backdrop-blur">
     <div class="max-w-[1600px] mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
       <div id="header-channel-box" onclick="openChannelProfileModal()" title="Bấm để đổi Tên Kênh & màu nhận diện" class="flex-1 flex items-center gap-2 cursor-pointer group rounded-xl px-1 py-0.5 -ml-1 hover:bg-zinc-800/50 transition min-w-0">
         <div id="header-avatar-box" class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-rose-500 flex items-center justify-center text-xs font-bold text-white shadow-lg shrink-0">
@@ -1205,35 +1230,35 @@
       </div>
     </div>
 
-    <!-- Navigation Tabs (1 slim scrollable row) -->
-    <div class="max-w-[1600px] mx-auto px-3 sm:px-4 pb-2 flex gap-1.5 mobile-scroll-row">
-      <button data-tab="tab1" onclick="switchTab('tab1')" class="tab-btn active px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
+    <!-- Navigation Tabs (1 slim scrollable row on phone & tablet) -->
+    <div class="max-w-[1600px] w-full mx-auto px-3 sm:px-4 pb-2 flex gap-1 lg:gap-1.5 mobile-scroll-row">
+      <button data-tab="tab1" onclick="switchTab('tab1')" class="tab-btn active px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
         1. Nguyên Liệu <span id="cnt-tab1" class="ml-0.5 text-[11px] opacity-75"></span>
       </button>
-      <button data-tab="tab4" onclick="switchTab('tab4')" class="tab-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
+      <button data-tab="tab4" onclick="switchTab('tab4')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
         <span>2. Kịch Bản AI</span>
         <span id="tab-prog-tab4" class="hidden text-[10px] px-1.5 py-0.5 rounded-full font-semibold"></span>
       </button>
-      <button data-tab="tab5" onclick="switchTab('tab5')" class="tab-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
+      <button data-tab="tab5" onclick="switchTab('tab5')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
         <span>3. Xuất Video Auto</span>
         <span id="tab-prog-tab5" class="hidden text-[10px] px-1.5 py-0.5 rounded-full font-semibold"></span>
       </button>
-      <button data-tab="tab6" onclick="switchTab('tab6')" class="tab-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
+      <button data-tab="tab6" onclick="switchTab('tab6')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
         <span>4. 🎬 Kho Video Output</span>
         <span id="cnt-tab6" class="text-[11px] opacity-80"></span>
       </button>
-      <button data-tab="tab7" onclick="switchTab('tab7')" class="tab-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-emerald-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
+      <button data-tab="tab7" onclick="switchTab('tab7')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-emerald-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
         <span>📸 Tách Ảnh Đẹp</span>
         <span id="cnt-tab7" class="text-[11px] opacity-80"></span>
       </button>
-      <button data-tab="tab3" onclick="switchTab('tab3')" class="tab-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
+      <button data-tab="tab3" onclick="switchTab('tab3')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
         <span>⚙️ Style DNA</span>
         <span id="tab-prog-tab3" class="hidden text-[10px] px-1.5 py-0.5 rounded-full font-semibold"></span>
       </button>
-      <button data-tab="tab2" onclick="switchTab('tab2')" class="tab-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
+      <button data-tab="tab2" onclick="switchTab('tab2')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
         🎙️ Giọng Mẫu
       </button>
-      <button data-tab="tab8" onclick="switchTab('tab8')" class="tab-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
+      <button data-tab="tab8" onclick="switchTab('tab8')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
         📁 Quản lý Project
       </button>
     </div>
@@ -5938,6 +5963,269 @@
     }
 
     state._renderQueue = state._renderQueue || [];
+    state._seriesEpisodes = state._seriesEpisodes || [];
+    state._seriesReview = '';
+
+    async function toggleAutoSeriesPanel(forceShow) {
+      const panel = document.getElementById('auto-series-panel');
+      if (!panel) return;
+      const shouldShow = typeof forceShow === 'boolean' ? forceShow : panel.classList.contains('hidden');
+      panel.classList.toggle('hidden', !shouldShow);
+      if (shouldShow && (!Array.isArray(state._seriesEpisodes) || !state._seriesEpisodes.length)) {
+        await syncSeriesFromCheckedProjects();
+      }
+    }
+
+    async function syncSeriesFromCheckedProjects() {
+      const checkedEls = Array.from(document.querySelectorAll('input[name="auto-proj-id"]:checked'));
+      if (!checkedEls.length) {
+        toast('Hãy tick chọn ít nhất 2 Project ở danh sách trên để ghép Series!', 'warn');
+        state._seriesEpisodes = [];
+        renderSeriesEpisodeList();
+        return;
+      }
+      const pids = checkedEls.map((el) => el.value);
+      let infoMap = {};
+      try {
+        const res = await api(`/api/series/info?project_ids=${encodeURIComponent(pids.join(','))}`);
+        (res?.episodes || []).forEach((it) => { infoMap[it.project_id] = it; });
+      } catch (_) {}
+
+      const prevById = {};
+      (state._seriesEpisodes || []).forEach((ep) => { prevById[ep.project_id] = ep; });
+      state._seriesEpisodes = checkedEls.map((el, idx) => {
+        const pid = el.value;
+        const sv = infoMap[pid] || {};
+        const old = prevById[pid] || {};
+        return {
+          project_id: pid,
+          project_name: sv.project_name || el.dataset.projName || pid,
+          note: old.note || '',
+          episode_brief: old.episode_brief || sv.product_note || '',
+          episode_focus_note: old.episode_focus_note || sv.series_episode_focus || '',
+          prev_recap_hook: old.prev_recap_hook || sv.series_prev_recap_hook || '',
+          trailer_hook: old.trailer_hook || sv.trailer_hook_text || '',
+          clip_count: sv.clip_count || 0,
+        };
+      });
+      const sharedEl = document.getElementById('series-shared-brief');
+      if (sharedEl && !sharedEl.value.trim()) {
+        const firstShared = (infoMap[pids[0]] || {}).series_shared_brief || '';
+        if (firstShared) sharedEl.value = firstShared;
+      }
+      renderSeriesEpisodeList();
+      renderSeriesAnalysisResult();
+    }
+
+    function moveSeriesEpisode(idx, dir) {
+      const arr = state._seriesEpisodes || [];
+      const nxt = idx + dir;
+      if (idx < 0 || nxt < 0 || idx >= arr.length || nxt >= arr.length) return;
+      const tmp = arr[idx];
+      arr[idx] = arr[nxt];
+      arr[nxt] = tmp;
+      renderSeriesEpisodeList();
+      renderSeriesAnalysisResult();
+    }
+
+    function removeSeriesEpisode(idx) {
+      const arr = state._seriesEpisodes || [];
+      arr.splice(idx, 1);
+      renderSeriesEpisodeList();
+      renderSeriesAnalysisResult();
+    }
+
+    function renderSeriesEpisodeList() {
+      const el = document.getElementById('series-episode-order-list');
+      if (!el) return;
+      const arr = state._seriesEpisodes || [];
+      if (!arr.length) {
+        el.innerHTML = '<div class="text-[11px] text-zinc-400 italic">Chưa có Project nào trong chuỗi Series. Hãy tick các Project ở trên rồi bấm "📥 Lấy từ Project đã tick".</div>';
+        return;
+      }
+      el.innerHTML = arr.map((ep, idx) => {
+        const prevName = idx > 0 ? arr[idx - 1].project_name : 'Đầu Series';
+        const nextName = idx < arr.length - 1 ? arr[idx + 1].project_name : 'Kết Series';
+        return `<div class="flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-xl bg-zinc-900/90 border border-indigo-500/30">
+          <span class="px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-200 font-bold text-[11px] shrink-0">Tập ${idx + 1}</span>
+          <span class="font-semibold text-zinc-100 truncate max-w-[180px]" title="${escapeHtml(ep.project_id)}">${escapeHtml(ep.project_name)}</span>
+          <span class="text-[10px] text-zinc-400 shrink-0">(${escapeHtml(prevName)} → ${escapeHtml(nextName)})</span>
+          <input type="text" value="${escapeHtml(ep.note || '')}" oninput="state._seriesEpisodes[${idx}].note = this.value" placeholder="Ghi chú riêng tập ${idx + 1} (tuỳ chọn)..." class="flex-1 min-w-[160px] rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-indigo-400" />
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="moveSeriesEpisode(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-[11px]">↑</button>
+            <button type="button" onclick="moveSeriesEpisode(${idx}, 1)" ${idx === arr.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-35 text-[11px]">↓</button>
+            <button type="button" onclick="removeSeriesEpisode(${idx})" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-rose-600/40 text-[11px] text-zinc-300">✕</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderSeriesAnalysisResult() {
+      const box = document.getElementById('series-ai-result-box');
+      if (!box) return;
+      const arr = state._seriesEpisodes || [];
+      const hasContent = !!state._seriesReview || arr.some((e) => e.episode_brief || e.prev_recap_hook || e.trailer_hook);
+      if (!arr.length || !hasContent) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      const revHtml = state._seriesReview
+        ? `<div class="px-3 py-2 rounded-xl bg-emerald-950/30 border border-emerald-500/35 text-[11px] text-emerald-200"><b>🤖 Đánh giá liên kết:</b> ${escapeHtml(state._seriesReview)}</div>`
+        : '';
+      const cardsHtml = arr.map((ep, idx) => `
+        <div class="p-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-1.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="font-semibold text-indigo-200">Tập ${idx + 1}: ${escapeHtml(ep.project_name)}</span>
+            <span class="text-[10px] text-zinc-500 mono">${escapeHtml(ep.project_id)}</span>
+          </div>
+          <div>
+            <label class="block text-[10px] text-zinc-400">Brief riêng tập ${idx + 1}:</label>
+            <input type="text" value="${escapeHtml(ep.episode_brief || '')}" oninput="state._seriesEpisodes[${idx}].episode_brief = this.value" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <div>
+              <label class="block text-[10px] text-zinc-400">Câu nối đầu tập (${idx === 0 ? 'Tập 1 để trống' : 'nối từ Tập ' + idx}):</label>
+              <input type="text" value="${escapeHtml(ep.prev_recap_hook || '')}" oninput="state._seriesEpisodes[${idx}].prev_recap_hook = this.value" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-zinc-400">Câu dẫn cuối tập (${idx === arr.length - 1 ? 'Tập cuối để trống' : 'dẫn sang Tập ' + (idx + 2)}):</label>
+              <input type="text" value="${escapeHtml(ep.trailer_hook || '')}" oninput="state._seriesEpisodes[${idx}].trailer_hook = this.value" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-[10px] text-zinc-400">Trọng tâm chống lặp của tập ${idx + 1}:</label>
+            <input type="text" value="${escapeHtml(ep.episode_focus_note || '')}" oninput="state._seriesEpisodes[${idx}].episode_focus_note = this.value" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200" />
+          </div>
+        </div>
+      `).join('');
+      box.innerHTML = revHtml + `<div class="grid grid-cols-1 md:grid-cols-2 gap-2">${cardsHtml}</div>`;
+    }
+
+    async function analyzeSeriesLinks() {
+      const arr = state._seriesEpisodes || [];
+      if (arr.length < 2) {
+        return toast('Cần ít nhất 2 Project trong danh sách Series!', 'warn');
+      }
+      const btn = document.getElementById('btn-series-analyze');
+      const sharedBrief = (document.getElementById('series-shared-brief')?.value || '').trim();
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ AI đang đọc & nối mạch...'; }
+      try {
+        const res = await api('/api/series/analyze-link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            shared_brief: sharedBrief,
+            episodes: arr.map((e) => ({ project_id: e.project_id, note: e.note || '' })),
+          }),
+        });
+        state._seriesReview = res?.overall_review || '';
+        const byId = {};
+        (res?.episodes || []).forEach((x) => { byId[x.project_id] = x; });
+        state._seriesEpisodes = arr.map((ep) => {
+          const ai = byId[ep.project_id] || {};
+          return {
+            ...ep,
+            episode_brief: ai.episode_brief ?? ep.episode_brief,
+            episode_focus_note: ai.episode_focus_note ?? ep.episode_focus_note,
+            prev_recap_hook: ai.prev_recap_hook ?? ep.prev_recap_hook,
+            trailer_hook: ai.trailer_hook ?? ep.trailer_hook,
+          };
+        });
+        renderSeriesAnalysisResult();
+        toast(`✨ Đã chia mạch & đánh giá liên kết ${arr.length} tập (${res?.ai_source || 'ai'})!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✨ AI Đánh giá & Chia mạch Series'; }
+      }
+    }
+
+    async function saveSeriesLinks(andQueue) {
+      const arr = state._seriesEpisodes || [];
+      if (!arr.length) {
+        return toast('Chưa có tập nào trong chuỗi Series!', 'warn');
+      }
+      const sharedBrief = (document.getElementById('series-shared-brief')?.value || '').trim();
+      try {
+        await api('/api/series/save-links', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            shared_brief: sharedBrief,
+            episodes: arr.map((e) => ({
+              project_id: e.project_id,
+              episode_brief: e.episode_brief || '',
+              episode_focus_note: e.episode_focus_note || '',
+              prev_recap_hook: e.prev_recap_hook || '',
+              trailer_hook: e.trailer_hook || '',
+            })),
+          }),
+        });
+        arr.forEach((ep, idx) => {
+          const prevId = idx > 0 ? arr[idx - 1].project_id : '';
+          const nextId = idx < arr.length - 1 ? arr[idx + 1].project_id : '';
+          state.projConfigMap[ep.project_id] = {
+            ...(state.projConfigMap[ep.project_id] || {}),
+            product_note: ep.episode_brief || (state.projConfigMap[ep.project_id]?.product_note || ''),
+            prev_project_id: prevId,
+            trailer_next_project_id: nextId,
+            trailer_enabled: !!nextId,
+            trailer_hook_text: ep.trailer_hook || '',
+            series_shared_brief: sharedBrief,
+            series_episode_focus: ep.episode_focus_note || '',
+            series_prev_recap_hook: ep.prev_recap_hook || '',
+          };
+        });
+        if (!andQueue) {
+          toast(`💾 Đã lưu liên kết Series cho ${arr.length} Project!`, 'success');
+          return;
+        }
+        const basePayload = buildCurrentAutoPipelinePayload(false, []);
+        const vibeSel = document.getElementById('auto-content-vibe');
+        arr.forEach((ep, idx) => {
+          const pid = ep.project_id;
+          const prevId = idx > 0 ? arr[idx - 1].project_id : '';
+          const nextId = idx < arr.length - 1 ? arr[idx + 1].project_id : '';
+          const pc = state.projConfigMap[pid] ? { ...state.projConfigMap[pid] } : {};
+          delete pc.clips_full;
+          delete pc.name;
+          delete pc.total_duration_sec;
+          const jobPayload = {
+            ...basePayload,
+            ...pc,
+            pipeline_category: 'long_vlog',
+            project_id: pid,
+            project_ids: [pid],
+            project_configs: {},
+            product_note: ep.episode_brief || pc.product_note || basePayload.product_note || '',
+            prev_project_id: prevId,
+            trailer_next_project_id: nextId,
+            trailer_enabled: !!nextId,
+            trailer_hook_text: ep.trailer_hook || '',
+            series_shared_brief: sharedBrief,
+            series_episode_focus: ep.episode_focus_note || '',
+            series_prev_recap_hook: ep.prev_recap_hook || '',
+          };
+          state._renderQueue.push({
+            id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            project_id: pid,
+            project_name: ep.project_name || pid,
+            pipeline_category: 'long_vlog',
+            duration_sec: Number(jobPayload.target_duration_sec || 300),
+            vibe: jobPayload.content_vibe || basePayload.content_vibe,
+            vibeLabel: vibeSel?.options?.[vibeSel.selectedIndex]?.textContent?.trim() || jobPayload.content_vibe,
+            quality_preset: jobPayload.quality_preset || 'auto_source',
+            payload: jobPayload,
+          });
+        });
+        renderAutoQueuePanel();
+        toast(`💾 Đã lưu liên kết & thêm chuỗi ${arr.length} tập vào hàng đợi!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
 
     function renderAutoQueuePanel() {
       const q = Array.isArray(state._renderQueue) ? state._renderQueue : [];
