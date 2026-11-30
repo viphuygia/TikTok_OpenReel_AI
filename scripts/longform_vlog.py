@@ -2512,20 +2512,29 @@ def build_longform_voice_and_srt(
         if tr_txt:
             extra_teaser_blocks.append((999, tr_txt))
 
+    def _check_voice_cancel() -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("PIPELINE_CANCELLED: Người dùng đã bấm Dừng ngay.")
+
     total_blocks = sum(len(ch.get("narration_blocks") or []) for ch in chapters_all) + len(extra_teaser_blocks)
     done_blocks = 0
     synthesized_blocks: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_p = Path(tmpdir)
         for ch_pos, ch in enumerate(chapters_all, start=1):
+            _check_voice_cancel()
             ch_idx = int(ch.get("index") or ch_pos)
             for bi, blk in enumerate(ch.get("narration_blocks") or [], start=1):
+                _check_voice_cancel()
                 done_blocks += 1
                 if callable(progress_cb):
                     try:
                         progress_cb(done_blocks, max(1, total_blocks), f"Chương {ch_idx} · Đoạn {done_blocks}/{max(1, total_blocks)}")
-                    except Exception:
-                        pass
+                    except Exception as cb_exc:
+                        if type(cb_exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(cb_exc):
+                            raise
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise RuntimeError("PIPELINE_CANCELLED: Người dùng đã bấm Dừng ngay.") from cb_exc
                 disp_txt = str(blk.get("text") or "").strip()
                 if not disp_txt:
                     continue
@@ -2534,6 +2543,7 @@ def build_longform_voice_and_srt(
                 sent_disp: list[str] = []
                 sent_tags_list: list[list[str]] = []
                 for si, s_raw in enumerate(raw_sents, start=1):
+                    _check_voice_cancel()
                     s_disp, s_tags = _strip_inline_sfx_tags(s_raw)
                     s_speak = _clean_tts_text(_apply_phonetic_overrides(s_disp, phonetic_pairs))
                     if not s_speak:
@@ -2541,7 +2551,9 @@ def build_longform_voice_and_srt(
                             sent_tags_list[-1].extend(s_tags)
                         continue
                     s_wav = tmp_p / f"ch{ch_idx}_b{bi}_s{si}.wav"
-                    if not _synth_one_sentence(s_speak, s_wav):
+                    ok_s = _synth_one_sentence(s_speak, s_wav)
+                    _check_voice_cancel()
+                    if not ok_s:
                         continue
                     pcm, p_sr = sf.read(str(s_wav), dtype="float32")
                     pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
@@ -2771,11 +2783,13 @@ def build_longform_voice_and_srt(
         os.replace(str(raw_master), str(out_wav_path))
 
     # Align SRT subtitles directly to the real mastered WAV via Faster-Whisper word timestamps
+    _check_voice_cancel()
     whisper_words: list[dict[str, Any]] = []
     if placed_sentences and out_wav_path.exists():
         w_model = None
         try:
             w_model = _ve.load_whisper("small")
+            _check_voice_cancel()
             segs_gen, _ = w_model.transcribe(
                 str(out_wav_path),
                 language="vi",
@@ -2784,8 +2798,14 @@ def build_longform_voice_and_srt(
                 word_timestamps=True,
                 beam_size=3,
             )
-            whisper_words = _ve.extract_word_timestamps(list(segs_gen))
+            segs_collected = []
+            for w_seg in segs_gen:
+                _check_voice_cancel()
+                segs_collected.append(w_seg)
+            whisper_words = _ve.extract_word_timestamps(segs_collected)
         except Exception as exc:
+            if type(exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(exc):
+                raise
             print(f"[LongForm Whisper Align WARN] {exc}")
         finally:
             if w_model is not None:

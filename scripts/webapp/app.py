@@ -7729,6 +7729,7 @@ def _execute_longform_vlog_pipeline(
                 content_vibe=req_vibe,
                 pacing_preset=req_pacing,
                 progress_cb=_lf_voice_progress,
+                cancel_event=PIPELINE_CANCEL_EVENT,
             )
             sfx_cnt = int(voice_res.get("sfx_count") or 0)
             sfx_note = f" + {sfx_cnt} SFX" if sfx_cnt > 0 else ""
