@@ -3866,46 +3866,76 @@ def render_longform_ffmpeg_vlog(
                 f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
             )
             color_tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
-            needs_silent = bool(keep_clip_audio and not _has_audio_stream(ffprobe_bin, src_p))
+            def _try_cut_source(cand_p: Path, cand_st: float, cand_dur: float) -> tuple[bool, str]:
+                try:
+                    c_hdr_vf = _build_hdr_vf(cand_p, ffprobe_bin=ffprobe_bin, ffmpeg_bin=ffmpeg_bin)
+                except Exception:
+                    c_hdr_vf = ""
+                c_hdr_prefix = f"{c_hdr_vf}," if c_hdr_vf else ""
+                c_vf = (
+                    f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2',"
+                    f"{c_hdr_prefix}"
+                    f"scale={target_w}:{target_h}:flags=lanczos{zoom_expr},unsharp=3:3:0.35:3:3:0.0,"
+                    f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
+                )
+                c_silent = bool(keep_clip_audio and not _has_audio_stream(ffprobe_bin, cand_p))
 
-            def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool) -> list[str]:
-                if force_silent_audio:
-                    return [
-                        ffmpeg_bin, "-y", "-ss", f"{st:.3f}", "-t", f"{dur:.3f}", "-i", str(src_p),
-                        "-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=44100:cl=stereo",
-                        "-map", "0:v:0", "-map", "1:a:0", "-vf", vf,
-                        *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
-                        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k", "-shortest", str(seg_out),
+                def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool) -> list[str]:
+                    if force_silent_audio:
+                        return [
+                            ffmpeg_bin, "-y", "-ss", f"{cand_st:.3f}", "-t", f"{cand_dur:.3f}", "-i", str(cand_p),
+                            "-f", "lavfi", "-t", f"{cand_dur:.3f}", "-i", "anullsrc=r=44100:cl=stereo",
+                            "-map", "0:v:0", "-map", "1:a:0", "-vf", c_vf,
+                            *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
+                            "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k", "-shortest", str(seg_out),
+                        ]
+                    c = [
+                        ffmpeg_bin, "-y", "-ss", f"{cand_st:.3f}", "-t", f"{cand_dur:.3f}", "-i", str(cand_p),
+                        "-vf", c_vf, *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                     ]
-                c = [
-                    ffmpeg_bin, "-y", "-ss", f"{st:.3f}", "-t", f"{dur:.3f}", "-i", str(src_p),
-                    "-vf", vf, *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
-                ]
-                if keep_clip_audio:
-                    seg_audio_vol = "0.85" if ambient_swell else "0.45"
-                    c.extend(["-af", f"aresample=44100,volume={seg_audio_vol}", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k"])
-                else:
-                    c.append("-an")
-                c.append(str(seg_out))
-                return c
+                    if keep_clip_audio:
+                        seg_audio_vol = "0.85" if ambient_swell else "0.45"
+                        c.extend(["-af", f"aresample=44100,volume={seg_audio_vol}", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k"])
+                    else:
+                        c.append("-an")
+                    c.append(str(seg_out))
+                    return c
 
-            attempts: list[tuple[str, list[str], bool]] = [(vcodec_seg, list(vargs_seg), needs_silent)]
-            cpu_crf = "16" if max(target_w, target_h) >= 3000 else "18"
-            cpu_args = ["-preset", "fast", "-crf", cpu_crf]
-            if vcodec_seg == "h264_nvenc":
-                attempts.append(("libx264", cpu_args, needs_silent))
-            if keep_clip_audio and not needs_silent:
-                attempts.append(("libx264", cpu_args, True))
+                c_attempts: list[tuple[str, list[str], bool]] = [(vcodec_seg, list(vargs_seg), c_silent)]
+                cpu_crf = "16" if max(target_w, target_h) >= 3000 else "18"
+                cpu_args = ["-preset", "fast", "-crf", cpu_crf]
+                if vcodec_seg == "h264_nvenc":
+                    c_attempts.append(("libx264", cpu_args, c_silent))
+                if keep_clip_audio and not c_silent:
+                    c_attempts.append(("libx264", cpu_args, True))
 
-            last_err = ""
-            seg_ok = False
-            for a_codec, a_args, a_silent in attempts:
-                cmd = _build_seg_cmd(a_codec, a_args, a_silent)
-                proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, timeout=600)
-                if proc.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
-                    seg_ok = True
-                    break
-                last_err = (proc.stderr or proc.stdout or "").strip()[-400:]
+                err_msg = ""
+                for a_codec, a_args, a_silent in c_attempts:
+                    cmd = _build_seg_cmd(a_codec, a_args, a_silent)
+                    proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, timeout=600)
+                    if proc.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
+                        return True, ""
+                    err_msg = (proc.stderr or proc.stdout or "").strip()[-400:]
+                return False, err_msg
+
+            seg_ok, last_err = _try_cut_source(src_p, st, dur)
+            if not seg_ok:
+                # Corrupt/incomplete raw file fallback: swap with another valid segment so 1 broken file never kills a 60+ shot render
+                seen_fb = {str(src_p)}
+                fb_cands = []
+                for alt in segments:
+                    alt_p = Path(str(alt.get("abs_path") or ""))
+                    if str(alt_p) not in seen_fb and alt_p.exists():
+                        seen_fb.add(str(alt_p))
+                        fb_cands.append((alt_p, float(alt.get("start") or 0.0)))
+                    if len(fb_cands) >= 4:
+                        break
+                for fb_p, fb_st in fb_cands:
+                    ok_fb, _ = _try_cut_source(fb_p, fb_st, dur)
+                    if ok_fb:
+                        print(f"[LongForm WARN] Shot seg_{idx:04d} ({src_p.name}) lỗi file gốc -> tự thay bằng {fb_p.name}")
+                        seg_ok = True
+                        break
             if not seg_ok:
                 raise RuntimeError(f"Cắt shot seg_{idx:04d} ({src_p.name}) thất bại: {last_err}")
             if isinstance(face_privacy_cfg, dict) and (
