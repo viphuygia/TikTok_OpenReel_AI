@@ -11297,6 +11297,84 @@ def api_download_preset_three_model(payload: dict[str, Any]):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@app.get("/api/three/models/file/{category}/{filename}")
+def api_serve_three_model_file(category: str, filename: str):
+    import three_models as _tm
+    if category not in _tm.CATEGORIES:
+        raise HTTPException(status_code=400, detail="Danh mục model không hợp lệ.")
+    safe = Path(filename).name
+    cat_root = (_tm.DIR_THREE_MODELS / category).resolve()
+    fp = (cat_root / safe).resolve()
+    if not fp.is_relative_to(cat_root) or not fp.exists() or not fp.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy file model 3D.")
+    mime = "model/gltf-binary" if fp.suffix.lower() == ".glb" else "model/gltf+json"
+    return FileResponse(path=str(fp), media_type=mime)
+
+
+@app.get("/api/three/vietnam-geo")
+def api_get_vietnam_geo_data():
+    ts_p = PROJECT_ROOT / "remotion_studio" / "src" / "templates" / "vlog" / "vietnamGeoData.ts"
+    if not ts_p.exists():
+        raise HTTPException(status_code=404, detail="Chưa có dữ liệu vietnamGeoData.ts")
+    txt = ts_p.read_text(encoding="utf-8")
+
+    def _extract_arr(var_name: str):
+        m = re.search(rf"export const {var_name}[^=]*=\s*(\[[\s\S]*?\]);", txt)
+        if not m:
+            return []
+        try:
+            return json.loads(m.group(1))
+        except Exception:
+            return []
+
+    return {
+        "ok": True,
+        "mainland": _extract_arr("VN_MAINLAND_HD"),
+        "phu_quoc": _extract_arr("VN_PHU_QUOC_HD"),
+        "hoang_sa": _extract_arr("VN_HOANG_SA_ISLANDS"),
+        "truong_sa": _extract_arr("VN_TRUONG_SA_ISLANDS"),
+    }
+
+
+@app.post("/api/three/models/generate-from-prompt")
+def api_generate_three_model_from_prompt(payload: dict[str, Any]):
+    prompt_txt = str(payload.get("prompt") or "").strip()
+    if not prompt_txt:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập mô tả model 3D cần vẽ.")
+    agy_model = str(payload.get("agy_model") or "").strip() or None
+    sys_prompt = (
+        "Bạn là kỹ sư thiết kế Three.js 3D. Hãy chuyển mô tả vật thể/địa danh/đặc sản dưới đây thành "
+        "một danh sách các khối hình học 3D (Part Recipe) cân đối, đẹp mắt, có chiều sâu, đặt trên mặt phẳng y>=0 (tâm x=0, z=0, kích thước tổng thể khoảng 1.0 - 2.0 đơn vị).\n"
+        "Các loại `type` hợp lệ: 'box' (args: [w,h,d]), 'cylinder' (args: [rTop,rBot,h,seg]), "
+        "'cone' (args: [r,h,seg]), 'sphere' (args: [r,wSeg,hSeg]), 'torus' (args: [r,tube,rSeg,tSeg]), "
+        "'capsule' (args: [r,len,capSeg,radSeg]), 'lathe' (args: [[r0,y0,r1,y1,...], seg] - các cặp bán kính và chiều cao).\n"
+        "Mỗi part có: {type, args, pos:[x,y,z], rot:[rx,ry,rz] (radian), color:'#rrggbb', roughness:0..1, metalness:0..1, emissive:'#000000', emissiveIntensity:0..2}.\n"
+        "Nên dùng từ 6 đến 22 parts chi tiết, phối màu hài hòa.\n"
+        "CHỈ trả về JSON thuần túy theo mẫu:\n"
+        '{"name":"ten_khong_dau","title":"Tên hiển thị","parts":[...]}\n\n'
+        f"Mô tả cần vẽ: {prompt_txt[:800]}"
+    )
+    res = call_agy_cli(
+        sys_prompt,
+        model=agy_model,
+        effort="medium",
+        mode="auto",
+        disable_slash_commands=True,
+        timeout=120,
+    )
+    raw = str(res.get("response") or "")
+    m = re.search(r"\{[\s\S]*\}", raw)
+    if not m:
+        raise HTTPException(status_code=500, detail="AI không trả về JSON hình học 3D hợp lệ. Hãy thử mô tả rõ hơn.")
+    try:
+        recipe = json.loads(m.group(0))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi phân tích JSON 3D từ AI: {exc}")
+    if not isinstance(recipe, dict) or not isinstance(recipe.get("parts"), list) or not recipe["parts"]:
+        raise HTTPException(status_code=500, detail="Recipe 3D trống, vui lòng thử lại.")
+    return {"ok": True, "recipe": recipe}
+
+
 @app.delete("/api/three/models/{category}/{filename}")
 def api_delete_three_model(category: str, filename: str):
     import three_models as _tm

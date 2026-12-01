@@ -1195,6 +1195,44 @@
   </div>
 
   <!-- Output Meta, Thumbnail & Social Copy Modal -->
+  <!-- INTERACTIVE 3D MODEL VIEWER & PROMPT-TO-3D MODAL -->
+  <div id="s3d-model-viewer-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-3 sm:p-4" onclick="close3DModelViewer()">
+    <div class="w-full max-w-4xl glass rounded-2xl border border-emerald-500/40 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
+      <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="s3d-mv-title" class="text-sm sm:text-base font-bold text-emerald-200 truncate">👁️ Review Model 3D (Xoay 360°)</h3>
+          <p class="text-[11px] text-zinc-400">Kéo chuột để xoay 360°, cuộn chuột để phóng to/thu nhỏ.</p>
+        </div>
+        <button type="button" onclick="close3DModelViewer()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 shrink-0">Đóng</button>
+      </div>
+      <div class="p-4 space-y-3 overflow-y-auto text-xs">
+        <!-- Quick switch bar for built-in + library models -->
+        <div id="s3d-mv-quickbar" class="flex flex-wrap items-center gap-1.5">
+          <button type="button" onclick="open3DModelViewer('builtin:vietnam_map', '🗺️ Bản đồ Việt Nam 3D (Hoàng Sa & Trường Sa)')" class="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 font-semibold">🗺️ Bản đồ Việt Nam 3D</button>
+          <button type="button" onclick="open3DModelViewer('builtin:vf3', '🚗 Xe VinFast VF3 (PBR)')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-semibold">🚗 Xe VF3</button>
+          <button type="button" onclick="open3DModelViewer('builtin:plane', '✈️ Máy bay 3D')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-semibold">✈️ Máy bay</button>
+          <button type="button" onclick="open3DModelViewer('builtin:traveler', '🧍 Du khách 3D')" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/50 text-indigo-200 font-semibold">🧍 Du khách</button>
+          <button type="button" onclick="open3DModelViewer('builtin:nature', '🌲 Núi & Cây cối 3D')" class="px-2.5 py-1 rounded-lg bg-green-500/20 hover:bg-green-500/35 border border-green-400/50 text-green-200 font-semibold">🌲 Núi &amp; Cây</button>
+          <span id="s3d-mv-glb-pills" class="contents"></span>
+        </div>
+
+        <div class="relative rounded-xl bg-[#07182b] border border-zinc-800 overflow-hidden h-[420px] flex items-center justify-center">
+          <canvas id="s3d-mv-canvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+          <div id="s3d-mv-loading" class="hidden absolute inset-0 bg-black/60 flex items-center justify-center text-cyan-200 font-semibold">⏳ Đang tải model 3D...</div>
+        </div>
+
+        <!-- Save AI generated model bar -->
+        <div id="s3d-mv-save-bar" class="hidden flex-wrap items-center justify-between gap-2 rounded-xl bg-violet-950/35 border border-violet-500/45 p-3">
+          <div class="text-violet-200">✨ Model AI vừa vẽ xong — xoay kiểm tra rồi bấm Lưu thành <code>.glb</code> vào Kho!</div>
+          <div class="flex items-center gap-2">
+            <input id="s3d-mv-save-name" type="text" placeholder="ten_file.glb" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1 text-zinc-100 mono" />
+            <button type="button" id="btn-s3d-mv-save" onclick="saveGenerated3DModelToLibrary()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">💾 Lưu thành .glb vào Kho</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- QUICK TWEAK OUTPUT MODAL -->
   <div id="quick-tweak-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4" onclick="closeQuickTweakModal()">
     <div class="w-full max-w-2xl glass rounded-2xl border border-cyan-500/40 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]" onclick="event.stopPropagation()">
@@ -3095,13 +3133,11 @@
           <p class="text-xs text-zinc-400">Bản đồ Việt Nam 3D độ phân giải cao (đủ Hoàng Sa, Trường Sa), Camera bám đuổi điện ảnh, Kho Model .glb tái sử dụng &amp; Hàng đợi render nền.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button type="button" id="btn-s3d-git-sync" onclick="syncFromGitHubStudio3D()" class="px-3 py-1.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 text-xs font-semibold">🔄 Đồng bộ GitHub</button>
+          <button type="button" onclick="open3DModelViewer('builtin:vietnam_map', '🗺️ Bản đồ Việt Nam 3D (Hoàng Sa & Trường Sa)')" class="px-3 py-1.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 text-xs font-semibold">👁️ Review tất cả Model 3D</button>
           <button type="button" onclick="suggestStudio3DFromProject()" class="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 text-xs font-semibold">✨ Nạp gợi ý từ Project</button>
           <button type="button" onclick="refreshStudio3DLibrary(); refreshStudio3DModels();" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold">🔄 Làm mới</button>
         </div>
       </div>
-
-      <div id="s3d-git-status-bar" class="hidden rounded-xl border border-emerald-500/35 bg-emerald-950/25 px-3 py-2 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-2"></div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <!-- Left: 3D Configurator + Model Library -->
@@ -3253,12 +3289,29 @@
             </div>
           </div>
 
-          <!-- Reusable 3D Model (.glb) Manager -->
+          <!-- Reusable 3D Model (.glb) Manager + AI Prompt-to-3D -->
           <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-3 text-xs">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="font-bold text-amber-200">📦 Kho Model 3D (.glb) Tái Sử Dụng (Xe, Người, Đặc sản, Địa danh)</span>
-              <button type="button" id="btn-s3d-dl-all-models" onclick="downloadPreset3DModel('all')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-semibold">⬇️ Tải gói Model mẫu CC0</button>
+              <span class="font-bold text-amber-200">📦 Kho Model 3D (.glb) Tái Sử Dụng <span id="s3d-models-count" class="text-zinc-400 font-normal"></span></span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="open3DModelViewer('builtin:vietnam_map', '🗺️ Bản đồ Việt Nam 3D')" class="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 font-semibold">👁️ Xem 3D</button>
+                <button type="button" id="btn-s3d-dl-all-models" onclick="downloadPreset3DModel('all')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-semibold">⬇️ Clone Kho Model 3D về máy</button>
+              </div>
             </div>
+
+            <!-- AI Prompt to 3D -->
+            <div class="flex flex-wrap items-center gap-2 bg-violet-950/25 border border-violet-500/35 rounded-xl p-2.5">
+              <select id="s3d-ai-model-cat" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-zinc-100">
+                <option value="props">🍜 Đặc sản / Props</option>
+                <option value="landmarks">🗼 Địa danh</option>
+                <option value="vehicles">🚗 Xe cộ</option>
+                <option value="characters">🧍 Nhân vật</option>
+              </select>
+              <input id="s3d-ai-model-prompt" type="text" placeholder="AI tự vẽ Model 3D (VD: Đèn lồng Hội An đỏ, Nón lá Việt Nam, Tháp Rùa, Ly cà phê sữa đá)..." class="flex-1 min-w-[200px] rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1 text-zinc-100" />
+              <button type="button" id="btn-s3d-ai-draw" onclick="generate3DModelFromPrompt()" class="px-3 py-1 rounded-lg bg-violet-600/45 hover:bg-violet-600/65 border border-violet-400/60 text-violet-100 font-semibold">✨ AI Vẽ 3D</button>
+            </div>
+
+            <!-- Upload local .glb -->
             <div class="flex flex-wrap items-center gap-2 bg-zinc-950/70 border border-zinc-800 rounded-xl p-2.5">
               <select id="s3d-upload-cat" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-zinc-100">
                 <option value="vehicles">🚗 Xe cộ</option>
@@ -3269,7 +3322,7 @@
               <input id="s3d-upload-file" type="file" accept=".glb,.gltf" class="flex-1 text-[11px] text-zinc-300" />
               <button type="button" onclick="uploadStudio3DModel()" class="px-3 py-1 rounded-lg bg-cyan-600/35 hover:bg-cyan-600/50 border border-cyan-400/50 text-cyan-100 font-semibold">⬆️ Upload .glb</button>
             </div>
-            <div id="s3d-models-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1"></div>
+            <div id="s3d-models-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1"></div>
           </div>
         </div>
 
@@ -11285,7 +11338,6 @@
         renderStudio3DStops();
         onStudio3DTemplateChange();
         suggestStudio3DFromProject(true);
-        checkGitHubSyncStatus();
       }
       refreshStudio3DLibrary();
       refreshStudio3DModels();
@@ -11740,18 +11792,33 @@
         fillSel('s3d-lm-model', ['landmarks', 'props'], '(Không đặt thêm)');
 
         const box = document.getElementById('s3d-models-list');
+        const cntM = document.getElementById('s3d-models-count');
+        const totalPresets = presets.length;
+        const donePresets = presets.filter((p) => p.installed).length;
+        if (cntM) cntM.textContent = `(${installed.length} model · Clone mẫu ${donePresets}/${totalPresets})`;
+
+        const glbPills = document.getElementById('s3d-mv-glb-pills');
+        if (glbPills) {
+          glbPills.innerHTML = installed.map((m) =>
+            `<button type="button" onclick="open3DModelViewer('glb:${escapeHtml(m.id)}', ${JSON.stringify(m.filename)})" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-200">${escapeHtml(m.filename)}</button>`
+          ).join('');
+        }
+
         if (!box) return;
         const instHtml = installed.map((m) => `
           <div class="flex items-center justify-between gap-2 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2.5 py-1.5">
             <div class="min-w-0 truncate"><span class="text-emerald-300">[${escapeHtml(m.category)}]</span> ${escapeHtml(m.filename)} <span class="text-zinc-500">(${m.size_kb}KB)</span></div>
-            <button type="button" onclick="deleteStudio3DModel(${JSON.stringify(m.category)}, ${JSON.stringify(m.filename)})" class="text-rose-300 hover:text-rose-200 px-1">🗑️</button>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" title="Xem 3D xoay 360°" onclick="open3DModelViewer('glb:${escapeHtml(m.id)}', ${JSON.stringify(m.filename)})" class="text-emerald-300 hover:text-emerald-200 px-1">👁️</button>
+              <button type="button" title="Xóa model" onclick="deleteStudio3DModel(${JSON.stringify(m.category)}, ${JSON.stringify(m.filename)})" class="text-rose-300 hover:text-rose-200 px-1">🗑️</button>
+            </div>
           </div>`).join('');
         const preHtml = presets.filter((p) => !p.installed).map((p) => `
           <div class="flex items-center justify-between gap-2 bg-zinc-950/40 border border-dashed border-zinc-800 rounded-lg px-2.5 py-1.5">
             <div class="min-w-0 truncate text-zinc-400">${escapeHtml(p.name)}</div>
             <button type="button" onclick="downloadPreset3DModel(${JSON.stringify(p.id)})" class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] shrink-0">⬇️ Tải</button>
           </div>`).join('');
-        box.innerHTML = (instHtml + preHtml) || '<div class="col-span-full text-zinc-500 py-2">Chưa có model .glb nào.</div>';
+        box.innerHTML = (instHtml + preHtml) || '<div class="col-span-full text-zinc-500 py-2">Chưa có model .glb nào. Bấm "⬇️ Clone Kho Model 3D về máy".</div>';
       } catch (_) {}
     }
 
@@ -11777,19 +11844,19 @@
 
     async function downloadPreset3DModel(presetId) {
       const btn = document.getElementById('btn-s3d-dl-all-models');
-      if (presetId === 'all' && btn) { btn.disabled = true; btn.textContent = '⏳ Đang tải...'; }
+      if (presetId === 'all' && btn) { btn.disabled = true; btn.textContent = '⏳ Đang clone model...'; }
       try {
         await api('/api/three/models/download-preset', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ preset_id: presetId }),
         });
-        toast('⬇️ Đã tải xong Model 3D mẫu về Kho!', 'success');
+        toast('⬇️ Đã clone xong Kho Model 3D về máy!', 'success');
         refreshStudio3DModels();
       } catch (e) {
         toast(e.message, 'error');
       } finally {
-        if (presetId === 'all' && btn) { btn.disabled = false; btn.textContent = '⬇️ Tải gói Model mẫu CC0'; }
+        if (presetId === 'all' && btn) { btn.disabled = false; btn.textContent = '⬇️ Clone Kho Model 3D về máy'; }
       }
     }
 
@@ -11803,35 +11870,309 @@
       }
     }
 
-    async function checkGitHubSyncStatus() {
-      const bar = document.getElementById('s3d-git-status-bar');
-      try {
-        const res = await api('/api/system/update-status');
-        if (!res.ok || !bar) return;
-        const behind = Number(res.behind_commits || 0);
-        if (behind > 0 || res.has_local_changes) {
-          bar.innerHTML = `
-            <span>Commit hiện tại: <b class="mono">${escapeHtml(res.current_commit)}</b> · ${behind > 0 ? `<b class="text-amber-300">Có ${behind} bản cập nhật mới trên GitHub</b>` : 'Đã mới nhất'} ${res.has_local_changes ? `· <span class="text-rose-300">(${res.local_changes_count} file sửa local chưa commit)</span>` : ''}</span>
-            ${behind > 0 ? '<button type="button" onclick="syncFromGitHubStudio3D()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">⬇️ Kéo bản mới ngay</button>' : ''}`;
-          bar.classList.remove('hidden');
-        } else {
-          bar.classList.add('hidden');
-        }
-      } catch (_) {}
+    // ===== INTERACTIVE 3D MODEL VIEWER & AI PROMPT-TO-3D =====
+    let _mvCtx = null;
+    let _mvLibs = null;
+    let _mvPendingSave = null;
+
+    async function _ensureThreeLibs() {
+      if (_mvLibs) return _mvLibs;
+      const [THREE, orbitMod, loaderMod, expMod] = await Promise.all([
+        import('https://esm.sh/three@0.170.0'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/controls/OrbitControls.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js'),
+        import('https://esm.sh/three@0.170.0/examples/jsm/exporters/GLTFExporter.js'),
+      ]);
+      _mvLibs = {
+        THREE,
+        OrbitControls: orbitMod.OrbitControls,
+        GLTFLoader: loaderMod.GLTFLoader,
+        GLTFExporter: expMod.GLTFExporter,
+      };
+      return _mvLibs;
     }
 
-    async function syncFromGitHubStudio3D() {
-      if (!confirm('Kéo code mới nhất từ GitHub (origin/main) về máy này? Các file dữ liệu riêng (projects, config.json, kho 3D) vẫn được giữ nguyên.')) return;
-      const btn = document.getElementById('btn-s3d-git-sync');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang kéo code...'; }
+    function close3DModelViewer() {
+      const m = document.getElementById('s3d-model-viewer-modal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+      if (_mvCtx && _mvCtx.raf) {
+        cancelAnimationFrame(_mvCtx.raf);
+        _mvCtx.raf = 0;
+      }
+    }
+
+    function _buildBuiltinPreviewObject(THREE, kind, vnGeo) {
+      const g = new THREE.Group();
+      if (kind === 'vietnam_map' && vnGeo) {
+        const toW = (lon, lat) => ({ x: (lon - 108.5) * 1.12, y2d: (lat - 15.2) * 1.12, z: -(lat - 15.2) * 1.12 });
+        const landMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.55, metalness: 0.1 });
+        const sh = new THREE.Shape();
+        (vnGeo.mainland || []).forEach(([lon, lat], i) => {
+          const p = toW(lon, lat);
+          if (i === 0) sh.moveTo(p.x, p.y2d); else sh.lineTo(p.x, p.y2d);
+        });
+        sh.closePath();
+        const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.42, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 2 });
+        geo.rotateX(-Math.PI / 2);
+        g.add(new THREE.Mesh(geo, landMat));
+        if (Array.isArray(vnGeo.phu_quoc) && vnGeo.phu_quoc.length) {
+          const pq = new THREE.Shape();
+          vnGeo.phu_quoc.forEach(([lon, lat], i) => {
+            const p = toW(lon, lat);
+            if (i === 0) pq.moveTo(p.x, p.y2d); else pq.lineTo(p.x, p.y2d);
+          });
+          pq.closePath();
+          const pqg = new THREE.ExtrudeGeometry(pq, { depth: 0.34, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03 });
+          pqg.rotateX(-Math.PI / 2);
+          g.add(new THREE.Mesh(pqg, landMat));
+        }
+        const addIsl = (lon, lat, r, c) => {
+          const p = toW(lon, lat);
+          const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.2, 0.34, 14), new THREE.MeshStandardMaterial({ color: c }));
+          m.position.set(p.x, 0.17, p.z);
+          g.add(m);
+        };
+        (vnGeo.hoang_sa || []).forEach((i) => addIsl(i.lon, i.lat, i.r || 0.13, '#22c55e'));
+        (vnGeo.truong_sa || []).forEach((i) => addIsl(i.lon, i.lat, i.r || 0.12, '#22c55e'));
+        return g;
+      }
+      if (kind === 'vf3') {
+        const bodyMat = new THREE.MeshPhysicalMaterial({ color: document.getElementById('s3d-car-color')?.value || '#facc15', roughness: 0.25, clearcoat: 0.9 });
+        const glassMat = new THREE.MeshPhysicalMaterial({ color: '#0f172a', roughness: 0.1, metalness: 0.85 });
+        const roofMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.3 });
+        const wheelMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.8 });
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.34, 1.26), bodyMat);
+        body.position.y = 0.28;
+        const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.26, 0.72), glassMat);
+        cabin.position.set(0, 0.56, -0.08);
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.74), roofMat);
+        roof.position.set(0, 0.70, -0.08);
+        g.add(body, cabin, roof);
+        const wg = new THREE.CylinderGeometry(0.16, 0.16, 0.11, 20);
+        wg.rotateZ(Math.PI / 2);
+        [[-0.39, 0.38], [0.39, 0.38], [-0.39, -0.38], [0.39, -0.38]].forEach(([wx, wz]) => {
+          const w = new THREE.Mesh(wg, wheelMat);
+          w.position.set(wx, 0.16, wz);
+          g.add(w);
+        });
+        return g;
+      }
+      if (kind === 'plane') {
+        const hull = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.25, metalness: 0.4 });
+        const acc = new THREE.MeshStandardMaterial({ color: '#0ea5e9', emissive: '#0284c7', emissiveIntensity: 0.4 });
+        const fuse = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 1.15, 8, 16), hull);
+        fuse.rotation.x = Math.PI / 2;
+        fuse.position.y = 0.35;
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.04, 0.32), hull);
+        wing.position.set(0, 0.35, 0.08);
+        const tail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.32, 0.24), acc);
+        tail.position.set(0, 0.52, -0.52);
+        g.add(fuse, wing, tail);
+        return g;
+      }
+      if (kind === 'traveler') {
+        const skin = new THREE.MeshStandardMaterial({ color: '#fbd3b6' });
+        const shirt = new THREE.MeshStandardMaterial({ color: '#38bdf8' });
+        const pack = new THREE.MeshStandardMaterial({ color: '#f97316' });
+        const hat = new THREE.MeshStandardMaterial({ color: '#fef08a' });
+        const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.26, 6, 12), shirt);
+        torso.position.y = 0.5;
+        const bp = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.14), pack);
+        bp.position.set(0, 0.52, -0.18);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 16), skin);
+        head.position.y = 0.88;
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.29, 0.025, 18), hat);
+        brim.position.y = 0.98;
+        const top = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.14, 18), hat);
+        top.position.y = 1.06;
+        g.add(torso, bp, head, brim, top);
+        return g;
+      }
+      // nature: mountain + pine trees
+      const mtn = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.1, 7), new THREE.MeshStandardMaterial({ color: '#2f6f4e', flatShading: true }));
+      mtn.position.set(-0.4, 0.55, 0);
+      const snow = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.38, 7), new THREE.MeshStandardMaterial({ color: '#f1f5f9', flatShading: true }));
+      snow.position.set(-0.4, 0.92, 0);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.3, 8), new THREE.MeshStandardMaterial({ color: '#78350f' }));
+      trunk.position.set(0.55, 0.15, 0.2);
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.65, 9), new THREE.MeshStandardMaterial({ color: '#22c55e' }));
+      leaf.position.set(0.55, 0.55, 0.2);
+      g.add(mtn, snow, trunk, leaf);
+      return g;
+    }
+
+    function _buildRecipeObject(THREE, recipe) {
+      const g = new THREE.Group();
+      const parts = Array.isArray(recipe?.parts) ? recipe.parts : [];
+      parts.forEach((p) => {
+        const args = Array.isArray(p.args) ? p.args : [];
+        let geo = null;
+        try {
+          if (p.type === 'box') geo = new THREE.BoxGeometry(args[0] || 0.5, args[1] || 0.5, args[2] || 0.5);
+          else if (p.type === 'cylinder') geo = new THREE.CylinderGeometry(args[0] ?? 0.3, args[1] ?? 0.3, args[2] || 0.5, args[3] || 16);
+          else if (p.type === 'cone') geo = new THREE.ConeGeometry(args[0] || 0.4, args[1] || 0.6, args[2] || 16);
+          else if (p.type === 'sphere') geo = new THREE.SphereGeometry(args[0] || 0.35, args[1] || 16, args[2] || 16);
+          else if (p.type === 'torus') geo = new THREE.TorusGeometry(args[0] || 0.35, args[1] || 0.08, args[2] || 12, args[3] || 24);
+          else if (p.type === 'capsule') geo = new THREE.CapsuleGeometry(args[0] || 0.2, args[1] || 0.4, args[2] || 6, args[3] || 12);
+          else if (p.type === 'lathe' && Array.isArray(args[0])) {
+            const pts = [];
+            for (let i = 0; i + 1 < args[0].length; i += 2) {
+              pts.push(new THREE.Vector2(Number(args[0][i]) || 0, Number(args[0][i + 1]) || 0));
+            }
+            if (pts.length >= 2) geo = new THREE.LatheGeometry(pts, Number(args[1]) || 20);
+          }
+        } catch (_) {}
+        if (!geo) return;
+        const mat = new THREE.MeshStandardMaterial({
+          color: p.color || '#38bdf8',
+          roughness: typeof p.roughness === 'number' ? p.roughness : 0.45,
+          metalness: typeof p.metalness === 'number' ? p.metalness : 0.15,
+          emissive: p.emissive || '#000000',
+          emissiveIntensity: typeof p.emissiveIntensity === 'number' ? p.emissiveIntensity : 0,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        if (Array.isArray(p.pos)) mesh.position.set(p.pos[0] || 0, p.pos[1] || 0, p.pos[2] || 0);
+        if (Array.isArray(p.rot)) mesh.rotation.set(p.rot[0] || 0, p.rot[1] || 0, p.rot[2] || 0);
+        g.add(mesh);
+      });
+      return g;
+    }
+
+    async function open3DModelViewer(targetSpec, titleLabel, recipeObj = null) {
+      const m = document.getElementById('s3d-model-viewer-modal');
+      const tEl = document.getElementById('s3d-mv-title');
+      const loadEl = document.getElementById('s3d-mv-loading');
+      const saveBar = document.getElementById('s3d-mv-save-bar');
+      if (tEl) tEl.textContent = `👁️ ${titleLabel || 'Review Model 3D (Xoay 360°)'}`;
+      if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+      if (loadEl) loadEl.classList.remove('hidden');
+      if (saveBar) saveBar.classList.toggle('hidden', !recipeObj);
+      if (saveBar && recipeObj) saveBar.classList.add('flex');
+
       try {
-        await api('/api/system/update', { method: 'POST' });
-        toast('✅ Đã đồng bộ code mới nhất từ GitHub! Đang tải lại trang...', 'success');
-        setTimeout(() => window.location.reload(), 1500);
+        const libs = await _ensureThreeLibs();
+        const { THREE, OrbitControls, GLTFLoader } = libs;
+        const cvs = document.getElementById('s3d-mv-canvas');
+        if (!cvs) return;
+        const w = cvs.clientWidth || 760;
+        const h = cvs.clientHeight || 420;
+
+        if (!_mvCtx) {
+          const renderer = new THREE.WebGLRenderer({ canvas: cvs, antialias: true });
+          renderer.setSize(w, h, false);
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          const scene = new THREE.Scene();
+          scene.background = new THREE.Color('#07182b');
+          scene.add(new THREE.HemisphereLight('#e0f2fe', '#0f172a', 1.1));
+          const dl = new THREE.DirectionalLight('#ffffff', 1.6);
+          dl.position.set(6, 10, 8);
+          scene.add(dl);
+          const grid = new THREE.GridHelper(16, 16, '#1e3a8a', '#0f294a');
+          scene.add(grid);
+          const root = new THREE.Group();
+          scene.add(root);
+          const camera = new THREE.PerspectiveCamera(45, w / h, 0.05, 200);
+          const controls = new OrbitControls(camera, cvs);
+          controls.enableDamping = true;
+          _mvCtx = { renderer, scene, camera, controls, root, raf: 0 };
+        }
+
+        _mvCtx.root.clear();
+        _mvPendingSave = null;
+        let obj = null;
+
+        if (recipeObj) {
+          obj = _buildRecipeObject(THREE, recipeObj);
+          _mvPendingSave = { obj, cat: document.getElementById('s3d-ai-model-cat')?.value || 'props' };
+          const nmEl = document.getElementById('s3d-mv-save-name');
+          if (nmEl) nmEl.value = `${(recipeObj.name || 'ai_model').replace(/[^a-zA-Z0-9_-]/g, '_')}.glb`;
+        } else if (String(targetSpec).startsWith('builtin:')) {
+          const kind = targetSpec.slice(8);
+          let vnGeo = null;
+          if (kind === 'vietnam_map') {
+            const gRes = await api('/api/three/vietnam-geo');
+            vnGeo = gRes;
+          }
+          obj = _buildBuiltinPreviewObject(THREE, kind, vnGeo);
+        } else if (String(targetSpec).startsWith('glb:')) {
+          const id = targetSpec.slice(4);
+          const [cat, fn] = id.split('/');
+          const gltf = await new GLTFLoader().loadAsync(`/api/three/models/file/${encodeURIComponent(cat)}/${encodeURIComponent(fn)}`);
+          obj = gltf.scene;
+        }
+
+        if (obj) {
+          _mvCtx.root.add(obj);
+          const box = new THREE.Box3().setFromObject(obj);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
+          const maxD = Math.max(1, size.x, size.y, size.z);
+          _mvCtx.controls.target.copy(center);
+          _mvCtx.camera.position.set(center.x + maxD * 1.15, center.y + maxD * 0.85, center.z + maxD * 1.35);
+          _mvCtx.controls.update();
+        }
+
+        if (!_mvCtx.raf) {
+          const tick = () => {
+            if (!_mvCtx) return;
+            _mvCtx.controls.update();
+            _mvCtx.renderer.render(_mvCtx.scene, _mvCtx.camera);
+            _mvCtx.raf = requestAnimationFrame(tick);
+          };
+          tick();
+        }
+      } catch (e) {
+        toast('Lỗi tải 3D Viewer: ' + e.message, 'error');
+      } finally {
+        if (loadEl) loadEl.classList.add('hidden');
+      }
+    }
+
+    async function generate3DModelFromPrompt() {
+      const prompt = document.getElementById('s3d-ai-model-prompt')?.value?.trim() || '';
+      if (!prompt) { toast('Hãy nhập mô tả vật thể/địa danh 3D muốn AI vẽ.', 'warn'); return; }
+      const btn = document.getElementById('btn-s3d-ai-draw');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ AI đang vẽ...'; }
+      try {
+        const res = await api('/api/three/models/generate-from-prompt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt }),
+        });
+        await open3DModelViewer('ai:preview', res.recipe?.title || prompt, res.recipe);
+        toast('✨ AI đã vẽ xong! Hãy xoay kiểm tra rồi bấm Lưu .glb.', 'success');
       } catch (e) {
         toast(e.message, 'error');
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🔄 Đồng bộ GitHub'; }
+        if (btn) { btn.disabled = false; btn.textContent = '✨ AI Vẽ 3D'; }
+      }
+    }
+
+    async function saveGenerated3DModelToLibrary() {
+      if (!_mvPendingSave || !_mvLibs) return;
+      const btn = document.getElementById('btn-s3d-mv-save');
+      const fname = document.getElementById('s3d-mv-save-name')?.value?.trim() || `ai_model_${Date.now()}.glb`;
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang xuất .glb...'; }
+      try {
+        const exporter = new _mvLibs.GLTFExporter();
+        const arrayBuf = await exporter.parseAsync(_mvPendingSave.obj, { binary: true });
+        const blob = new Blob([arrayBuf], { type: 'model/gltf-binary' });
+        const fd = new FormData();
+        fd.append('category', _mvPendingSave.cat || 'props');
+        fd.append('file', blob, fname.endsWith('.glb') ? fname : `${fname}.glb`);
+        const resp = await fetch('/api/three/models/upload', { method: 'POST', body: fd });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || 'Lưu .glb thất bại');
+        toast(`💾 Đã lưu "${data.filename}" vào Kho Model 3D!`, 'success');
+        document.getElementById('s3d-mv-save-bar')?.classList.add('hidden');
+        _mvPendingSave = null;
+        refreshStudio3DModels();
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '💾 Lưu thành .glb vào Kho'; }
       }
     }
 
