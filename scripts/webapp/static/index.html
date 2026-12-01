@@ -4,6 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TikTok OpenReel AI — Local Zero-Copy Studio</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/three-esm/build/three.module.js",
+        "three/addons/": "/three-esm/examples/jsm/"
+      }
+    }
+  </script>
   <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%236366f1'/%3E%3Cstop offset='100%25' stop-color='%23f43f5e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='system-ui,sans-serif' font-weight='800' font-size='28'%3EOR%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -1195,6 +1203,33 @@
   </div>
 
   <!-- Output Meta, Thumbnail & Social Copy Modal -->
+  <!-- POPUP VIDEO REVIEW FOR STUDIO 3D -->
+  <div id="s3d-video-review-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-3 sm:p-4" onclick="closeStudio3DVideoReview()">
+    <div class="w-full max-w-4xl glass rounded-2xl border border-cyan-500/40 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
+      <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="s3d-vr-title" class="text-sm sm:text-base font-bold text-cyan-200 truncate">🎬 Review Video 3D</h3>
+          <div id="s3d-vr-sub" class="text-[11px] text-zinc-400 truncate"></div>
+        </div>
+        <button type="button" onclick="closeStudio3DVideoReview()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 shrink-0">Đóng</button>
+      </div>
+      <div class="p-4 space-y-3 overflow-y-auto text-xs">
+        <div class="rounded-xl bg-black border border-zinc-800 overflow-hidden flex items-center justify-center max-h-[58vh]">
+          <video id="s3d-vr-video" controls autoplay playsinline class="w-full max-h-[58vh] object-contain"></video>
+        </div>
+        <div id="s3d-vr-meta" class="rounded-xl bg-zinc-950/75 border border-zinc-800 p-3 text-zinc-300 space-y-1"></div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="btn-s3d-vr-load" class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-semibold">✏️ Nạp Settings lên Form</button>
+            <button type="button" id="btn-s3d-vr-attach" class="px-3 py-1.5 rounded-xl bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 font-semibold">📌 Gắn vào Tạo Video</button>
+            <a id="btn-s3d-vr-dl" href="#" download class="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 font-semibold">⬇️ Tải về (.mp4)</a>
+          </div>
+          <button type="button" id="btn-s3d-vr-del" class="px-3 py-1.5 rounded-xl bg-rose-900/50 hover:bg-rose-800 text-rose-200 font-semibold">🗑️ Xóa clip</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- INTERACTIVE 3D MODEL VIEWER & PROMPT-TO-3D MODAL -->
   <div id="s3d-model-viewer-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-3 sm:p-4" onclick="close3DModelViewer()">
     <div class="w-full max-w-4xl glass rounded-2xl border border-emerald-500/40 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
@@ -11532,7 +11567,7 @@
       grid.innerHTML = studio3dState.availablePhotos.map((p) => {
         const picked = studio3dState.selectedPhotoPaths.includes(p.path);
         return `
-          <button type="button" onclick="toggleStudio3DPhoto(${JSON.stringify(p.path)})" class="relative rounded-lg overflow-hidden border-2 ${picked ? 'border-amber-400 ring-2 ring-amber-400/40' : 'border-zinc-800 opacity-75 hover:opacity-100'} aspect-[4/3] bg-zinc-900">
+          <button type="button" onclick="toggleStudio3DPhoto('${escapeHtml(p.path)}')" class="relative rounded-lg overflow-hidden border-2 ${picked ? 'border-amber-400 ring-2 ring-amber-400/40' : 'border-zinc-800 opacity-75 hover:opacity-100'} aspect-[4/3] bg-zinc-900">
             <img src="${escapeHtml(p.thumb_url || p.url)}" alt="${escapeHtml(p.filename)}" class="w-full h-full object-cover" />
             ${picked ? '<span class="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-amber-500 text-black text-[10px] font-bold">✓</span>' : ''}
           </button>`;
@@ -11640,7 +11675,7 @@
                 : (j.status === 'done' ? '<span class="text-emerald-300">✅ Xong</span>'
                 : `<span class="text-rose-400">❌ ${escapeHtml(j.status)}</span>`));
               const cancelBtn = j.status === 'queued'
-                ? `<button type="button" onclick="cancelStudio3DJob(${JSON.stringify(j.job_id)})" class="px-1.5 py-0.5 rounded bg-rose-900/50 text-rose-200 text-[10px]">Hủy</button>`
+                ? `<button type="button" onclick="cancelStudio3DJob('${escapeHtml(j.job_id)}')" class="px-1.5 py-0.5 rounded bg-rose-900/50 text-rose-200 text-[10px]">Hủy</button>`
                 : '';
               return `
                 <div class="flex items-center justify-between gap-2 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2.5 py-1.5">
@@ -11691,6 +11726,47 @@
       }
     }
 
+    function closeStudio3DVideoReview() {
+      const m = document.getElementById('s3d-video-review-modal');
+      const v = document.getElementById('s3d-vr-video');
+      if (v) { try { v.pause(); } catch (_) {} }
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+
+    function openStudio3DVideoReview(filename) {
+      const it = window._s3dCacheMap?.[filename];
+      if (!it) return;
+      const m = document.getElementById('s3d-video-review-modal');
+      const v = document.getElementById('s3d-vr-video');
+      const tEl = document.getElementById('s3d-vr-title');
+      const sEl = document.getElementById('s3d-vr-sub');
+      const metaEl = document.getElementById('s3d-vr-meta');
+      if (tEl) tEl.textContent = `🎬 ${it.title || it.filename}`;
+      if (sEl) sEl.textContent = `${it.filename} · ${it.template} · ${it.aspect_ratio} · ${it.duration_sec}s · ${it.size_mb}MB`;
+      if (v) {
+        v.src = it.url;
+        v.play().catch(() => {});
+      }
+      if (metaEl) {
+        const routeTxt = Array.isArray(it.stops) && it.stops.length
+          ? it.stops.map((s) => `${s.name}(${s.vehicle === 'plane' ? '✈️' : '🚗'})`).join(' → ')
+          : (Array.isArray(it.route_points) ? it.route_points.join(' → ') : '');
+        metaEl.innerHTML = `
+          ${routeTxt ? `<div><b class="text-cyan-300">Lộ trình:</b> ${escapeHtml(routeTxt)}</div>` : ''}
+          <div><b class="text-zinc-400">Thông số:</b> Camera: ${escapeHtml(it.camera_mode || 'chase')} · Theme: ${escapeHtml(it.map_theme || 'emerald_relief')} · Cây/núi: ${it.show_trees !== false ? 'Có' : 'Tắt'} · Nhân vật: ${it.show_characters !== false ? 'Có' : 'Tắt'}</div>`;
+      }
+      const btnLoad = document.getElementById('btn-s3d-vr-load');
+      const btnAttach = document.getElementById('btn-s3d-vr-attach');
+      const btnDl = document.getElementById('btn-s3d-vr-dl');
+      const btnDel = document.getElementById('btn-s3d-vr-del');
+      if (btnLoad) btnLoad.onclick = () => { closeStudio3DVideoReview(); loadStudio3DItemSettings(it.filename); };
+      if (btnAttach) btnAttach.onclick = () => { closeStudio3DVideoReview(); attachStudio3DToVideoModal(it.filename, it.template); };
+      if (btnDl) { btnDl.href = it.url; btnDl.download = it.filename; }
+      if (btnDel) btnDel.onclick = async () => { closeStudio3DVideoReview(); await deleteStudio3DItem(it.filename); };
+      if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+      previewStudio3DClip(it.url, it.filename, it);
+    }
+
     window._s3dCacheMap = {};
     async function refreshStudio3DLibrary() {
       const listEl = document.getElementById('s3d-library-list');
@@ -11710,18 +11786,20 @@
           const stopSummary = Array.isArray(it.stops) && it.stops.length
             ? it.stops.map((s) => s.name).join(' → ')
             : (it.subtitle || '');
+          const fnEsc = escapeHtml(it.filename);
+          const tplEsc = escapeHtml(it.template);
           return `
           <div class="rounded-xl bg-zinc-950/80 border border-zinc-800 px-3 py-2 space-y-1.5">
             <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="font-semibold text-zinc-100 truncate">${escapeHtml(it.title || it.filename)}</div>
-                <div class="text-[10px] text-zinc-400 truncate">${escapeHtml(it.template)} · ${escapeHtml(it.aspect_ratio)} · ${it.duration_sec}s · ${it.size_mb}MB ${stopSummary ? '· ' + escapeHtml(stopSummary) : ''}</div>
+              <div class="min-w-0 cursor-pointer" onclick="openStudio3DVideoReview('${fnEsc}')">
+                <div class="font-semibold text-zinc-100 truncate hover:text-cyan-200">${escapeHtml(it.title || it.filename)}</div>
+                <div class="text-[10px] text-zinc-400 truncate">${tplEsc} · ${escapeHtml(it.aspect_ratio)} · ${it.duration_sec}s · ${it.size_mb}MB ${stopSummary ? '· ' + escapeHtml(stopSummary) : ''}</div>
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <button type="button" title="Xem trước & thông số" onclick="previewStudio3DClip(${JSON.stringify(it.url)}, ${JSON.stringify(it.filename)}, window._s3dCacheMap[${JSON.stringify(it.filename)}])" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">▶️</button>
-                <button type="button" title="Nạp lại toàn bộ Settings của clip này lên Form" onclick="loadStudio3DItemSettings(${JSON.stringify(it.filename)})" class="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 text-amber-200 text-[11px]">✏️</button>
-                <button type="button" title="Gắn vào modal Tạo Video" onclick="attachStudio3DToVideoModal(${JSON.stringify(it.filename)}, ${JSON.stringify(it.template)})" class="px-2 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 text-[11px] font-semibold">📌</button>
-                <button type="button" title="Xóa clip 3D này khỏi Kho" onclick="deleteStudio3DItem(${JSON.stringify(it.filename)})" class="px-2 py-1 rounded-lg bg-rose-900/40 hover:bg-rose-800/70 text-rose-200 text-[11px]">🗑️</button>
+                <button type="button" title="Mở Pop-up Review Video 3D" onclick="openStudio3DVideoReview('${fnEsc}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">▶️</button>
+                <button type="button" title="Nạp lại toàn bộ Settings của clip này lên Form" onclick="loadStudio3DItemSettings('${fnEsc}')" class="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 text-amber-200 text-[11px]">✏️</button>
+                <button type="button" title="Gắn vào modal Tạo Video" onclick="attachStudio3DToVideoModal('${fnEsc}', '${tplEsc}')" class="px-2 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 text-[11px] font-semibold">📌</button>
+                <button type="button" title="Xóa clip 3D này khỏi Kho" onclick="deleteStudio3DItem('${fnEsc}')" class="px-2 py-1 rounded-lg bg-rose-900/40 hover:bg-rose-800/70 text-rose-200 text-[11px]">🗑️</button>
               </div>
             </div>
           </div>`;
@@ -11800,23 +11878,23 @@
         const glbPills = document.getElementById('s3d-mv-glb-pills');
         if (glbPills) {
           glbPills.innerHTML = installed.map((m) =>
-            `<button type="button" onclick="open3DModelViewer('glb:${escapeHtml(m.id)}', ${JSON.stringify(m.filename)})" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-200">${escapeHtml(m.filename)}</button>`
+            `<button type="button" onclick="open3DModelViewer('glb:${escapeHtml(m.id)}', '${escapeHtml(m.filename)}')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-200">${escapeHtml(m.filename)}</button>`
           ).join('');
         }
 
         if (!box) return;
         const instHtml = installed.map((m) => `
           <div class="flex items-center justify-between gap-2 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2.5 py-1.5">
-            <div class="min-w-0 truncate"><span class="text-emerald-300">[${escapeHtml(m.category)}]</span> ${escapeHtml(m.filename)} <span class="text-zinc-500">(${m.size_kb}KB)</span></div>
+            <div class="min-w-0 truncate cursor-pointer hover:text-emerald-200" onclick="open3DModelViewer('glb:${escapeHtml(m.id)}', '${escapeHtml(m.filename)}')"><span class="text-emerald-300">[${escapeHtml(m.category)}]</span> ${escapeHtml(m.filename)} <span class="text-zinc-500">(${m.size_kb}KB)</span></div>
             <div class="flex items-center gap-1 shrink-0">
-              <button type="button" title="Xem 3D xoay 360°" onclick="open3DModelViewer('glb:${escapeHtml(m.id)}', ${JSON.stringify(m.filename)})" class="text-emerald-300 hover:text-emerald-200 px-1">👁️</button>
-              <button type="button" title="Xóa model" onclick="deleteStudio3DModel(${JSON.stringify(m.category)}, ${JSON.stringify(m.filename)})" class="text-rose-300 hover:text-rose-200 px-1">🗑️</button>
+              <button type="button" title="Xem 3D xoay 360°" onclick="open3DModelViewer('glb:${escapeHtml(m.id)}', '${escapeHtml(m.filename)}')" class="text-emerald-300 hover:text-emerald-200 px-1">👁️</button>
+              <button type="button" title="Xóa model" onclick="deleteStudio3DModel('${escapeHtml(m.category)}', '${escapeHtml(m.filename)}')" class="text-rose-300 hover:text-rose-200 px-1">🗑️</button>
             </div>
           </div>`).join('');
         const preHtml = presets.filter((p) => !p.installed).map((p) => `
           <div class="flex items-center justify-between gap-2 bg-zinc-950/40 border border-dashed border-zinc-800 rounded-lg px-2.5 py-1.5">
             <div class="min-w-0 truncate text-zinc-400">${escapeHtml(p.name)}</div>
-            <button type="button" onclick="downloadPreset3DModel(${JSON.stringify(p.id)})" class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] shrink-0">⬇️ Tải</button>
+            <button type="button" onclick="downloadPreset3DModel('${escapeHtml(p.id)}')" class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] shrink-0">⬇️ Tải</button>
           </div>`).join('');
         box.innerHTML = (instHtml + preHtml) || '<div class="col-span-full text-zinc-500 py-2">Chưa có model .glb nào. Bấm "⬇️ Clone Kho Model 3D về máy".</div>';
       } catch (_) {}
@@ -11877,18 +11955,33 @@
 
     async function _ensureThreeLibs() {
       if (_mvLibs) return _mvLibs;
-      const [THREE, orbitMod, loaderMod, expMod] = await Promise.all([
-        import('https://esm.sh/three@0.170.0'),
-        import('https://esm.sh/three@0.170.0/examples/jsm/controls/OrbitControls.js'),
-        import('https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js'),
-        import('https://esm.sh/three@0.170.0/examples/jsm/exporters/GLTFExporter.js'),
-      ]);
-      _mvLibs = {
-        THREE,
-        OrbitControls: orbitMod.OrbitControls,
-        GLTFLoader: loaderMod.GLTFLoader,
-        GLTFExporter: expMod.GLTFExporter,
-      };
+      try {
+        const [THREE, orbitMod, loaderMod, expMod] = await Promise.all([
+          import('three'),
+          import('three/addons/controls/OrbitControls.js'),
+          import('three/addons/loaders/GLTFLoader.js'),
+          import('three/addons/exporters/GLTFExporter.js'),
+        ]);
+        _mvLibs = {
+          THREE,
+          OrbitControls: orbitMod.OrbitControls,
+          GLTFLoader: loaderMod.GLTFLoader,
+          GLTFExporter: expMod.GLTFExporter,
+        };
+      } catch (_) {
+        const [THREE, orbitMod, loaderMod, expMod] = await Promise.all([
+          import('https://esm.sh/three@0.170.0'),
+          import('https://esm.sh/three@0.170.0/examples/jsm/controls/OrbitControls.js'),
+          import('https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js'),
+          import('https://esm.sh/three@0.170.0/examples/jsm/exporters/GLTFExporter.js'),
+        ]);
+        _mvLibs = {
+          THREE,
+          OrbitControls: orbitMod.OrbitControls,
+          GLTFLoader: loaderMod.GLTFLoader,
+          GLTFExporter: expMod.GLTFExporter,
+        };
+      }
       return _mvLibs;
     }
 

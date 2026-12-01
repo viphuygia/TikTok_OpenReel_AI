@@ -1389,6 +1389,9 @@ app.mount("/02_video_tho", StaticFiles(directory=str(DIR_VIDEO_THO)), name="dir_
 app.mount("/03_voice_clone", StaticFiles(directory=str(DIR_VOICE_CLONE)), name="dir_03_voice_clone")
 app.mount("/04_workspace", StaticFiles(directory=str(DIR_WORKSPACE)), name="dir_04_workspace")
 app.mount("/05_output", StaticFiles(directory=str(DIR_OUTPUT)), name="dir_05_output")
+_THREE_ESM_DIR = PROJECT_ROOT / "remotion_studio" / "node_modules" / "three"
+if _THREE_ESM_DIR.exists():
+    app.mount("/three-esm", StaticFiles(directory=str(_THREE_ESM_DIR)), name="three_esm")
 
 
 @app.get("/", response_class=HTMLResponse)
