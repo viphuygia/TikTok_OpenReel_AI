@@ -11528,6 +11528,11 @@ def api_resolve_three_route(payload: dict[str, Any]):
         "total_km": round(total_km, 1),
         "title": suggested_title,
         "subtitle": suggested_subtitle,
+        **(
+            __import__("three_models").auto_pick_and_fetch_models(brief_text)
+            if brief_text
+            else {}
+        ),
     }
 
 

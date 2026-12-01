@@ -11532,6 +11532,17 @@
         }
         const kmEl = document.getElementById('s3d-route-km');
         if (kmEl) kmEl.textContent = res.total_km ? `Tổng quãng đường: ~${res.total_km} km` : '';
+        if (res.vehicle_model || res.landmark_model) {
+          await refreshStudio3DModels();
+          if (res.vehicle_model) {
+            const vm = document.getElementById('s3d-veh-model');
+            if (vm) vm.value = res.vehicle_model;
+          }
+          if (res.landmark_model) {
+            const lm = document.getElementById('s3d-lm-model');
+            if (lm) lm.value = res.landmark_model;
+          }
+        }
         toast(`🤖 AI đã trích xuất ${res.stops?.length || 0} điểm đến & gắn tọa độ GPS!`, 'success');
       } catch (e) {
         toast(e.message, 'error');

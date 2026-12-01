@@ -247,3 +247,41 @@ def download_remote_catalog_model(remote_path: str, category: str = "") -> dict[
     with urllib.request.urlopen(req, timeout=30) as resp:
         raw = resp.read()
     return save_uploaded_model(cat, fn, raw)
+
+
+def auto_pick_and_fetch_models(brief_text: str) -> dict[str, str]:
+    """On-demand fetch 1-2 relevant GLB models based on brief keywords (no bulk download)."""
+    txt = str(brief_text or "").lower()
+    out: dict[str, str] = {"vehicle_model": "", "landmark_model": ""}
+    if not txt:
+        return out
+    try:
+        items = _load_kenney_index()
+    except Exception:
+        return out
+
+    def _pick_and_dl(keywords: tuple[str, ...], cat: str) -> str:
+        for kw in keywords:
+            for it in items:
+                fn_low = it["filename"].lower()
+                pk_low = it["pack"].lower()
+                if kw in fn_low or kw in pk_low:
+                    try:
+                        res = download_remote_catalog_model(it["path"], category=cat)
+                        return str(res.get("id") or "")
+                    except Exception:
+                        return ""
+        return ""
+
+    if any(k in txt for k in ("cano", "tàu", "du thuyền", "thuyền", "phú quốc", "đảo")):
+        out["vehicle_model"] = _pick_and_dl(("boat", "ship", "watercraft"), "vehicles")
+    elif any(k in txt for k in ("xe máy", "motor", "phượt")):
+        out["vehicle_model"] = _pick_and_dl(("motorcycle", "scooter", "bike"), "vehicles")
+    elif any(k in txt for k in ("suv", "bán tải", "camping", "cắm trại")):
+        out["vehicle_model"] = _pick_and_dl(("suv", "truck", "van"), "vehicles")
+
+    if any(k in txt for k in ("cà phê", "coffee", "trà")):
+        out["landmark_model"] = _pick_and_dl(("coffee", "cup", "mug"), "props")
+    elif any(k in txt for k in ("cắm trại", "lều", "rừng", "đà lạt")):
+        out["landmark_model"] = _pick_and_dl(("tent", "campfire", "pine"), "props")
+    return out

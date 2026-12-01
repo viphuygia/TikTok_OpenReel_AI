@@ -255,14 +255,6 @@ def render_three_scene(
         except Exception:
             pass
         try:
-            import map_tiles as _mt
-            tex_info = _mt.get_vietnam_map_texture(norm_map_theme)
-            if tex_info and tex_info.get("data_url"):
-                props_payload["mapTextureUrl"] = tex_info["data_url"]
-                props_payload["mapBounds"] = tex_info["bounds"]
-        except Exception:
-            pass
-        try:
             import three_models as _tm
             if norm_veh_model:
                 u = _tm.resolve_model_data_url(norm_veh_model)
