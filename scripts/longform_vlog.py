@@ -3777,6 +3777,7 @@ def render_longform_ffmpeg_vlog(
     audio_cues: dict[str, Any] | None = None,
     pacing_preset: str = "auto",
     intro_3d_mp4: Path | None = None,
+    transition_3d_mp4: Path | None = None,
     save_base_video_path: Path | None = None,
     reuse_base_video_path: Path | None = None,
     progress_cb: Any = None,
@@ -4103,6 +4104,30 @@ def render_longform_ffmpeg_vlog(
                     f"[{cur_v}][v3d]overlay=0:0:eof_action=pass:shortest=0:enable='between(t,0,{i3d_dur:.2f})'[vwith3d]"
                 )
                 cur_v = "vwith3d"
+
+            if is_last_pass and transition_3d_mp4 is not None and Path(transition_3d_mp4).exists():
+                tr3d_dur = max(1.5, min(8.0, float(probe_duration(ffprobe_bin, Path(transition_3d_mp4)) or 3.5)))
+                ch_starts = [
+                    float(seg.get("timeline_start") or 0.0)
+                    for s_i, seg in enumerate(segments, start=1)
+                    if s_i > 1 and seg.get("is_chapter_start") and float(seg.get("timeline_start") or 0.0) > 6.0
+                ][:3]
+                for tr_k, ch_t in enumerate(ch_starts):
+                    comp_cmd.extend(["-i", str(transition_3d_mp4)])
+                    tr_in_idx = next_idx
+                    next_idx += 1
+                    tr_fade_out = max(0.2, tr3d_dur - 0.35)
+                    tr_lbl = f"vtr3d_{tr_k}"
+                    out_tr_lbl = f"vwithtr3d_{tr_k}"
+                    filter_parts.append(
+                        f"[{tr_in_idx}:v]scale={target_w}:{target_h}:flags=lanczos,fps=30,format=yuva420p,"
+                        f"fade=t=in:st=0:d=0.35:alpha=1,fade=t=out:st={tr_fade_out:.2f}:d=0.35:alpha=1,"
+                        f"setpts=PTS-STARTPTS+{ch_t:.3f}/TB[{tr_lbl}]"
+                    )
+                    filter_parts.append(
+                        f"[{cur_v}][{tr_lbl}]overlay=0:0:eof_action=pass:shortest=0:enable='between(t,{ch_t:.2f},{ch_t + tr3d_dur:.2f})'[{out_tr_lbl}]"
+                    )
+                    cur_v = out_tr_lbl
 
             ov_win = plan.get("overview_window")
             tr_win = plan.get("trailer_window")

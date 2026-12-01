@@ -20,6 +20,7 @@ TEMPLATE_TO_COMP = {
     "3d_title_glass": "ThreeTitleGlass",
     "3d_travel_map": "ThreeTravelMap",
     "3d_polaroid_wall": "ThreePolaroidWall",
+    "3d_photo_carousel": "ThreePhotoCarousel",
 }
 
 
@@ -70,6 +71,7 @@ def list_cached_three_scenes() -> list[dict[str, Any]]:
                 "character_model": str(meta.get("character_model") or ""),
                 "landmark_model": str(meta.get("landmark_model") or ""),
                 "accent_color": str(meta.get("accent_color") or "#38BDF8"),
+                "role": str(meta.get("role") or "opening"),
                 "aspect_ratio": str(meta.get("aspect_ratio") or "16:9"),
                 "duration_sec": float(meta.get("duration_sec") or 4.0),
                 "size_mb": round(mp4.stat().st_size / (1024 * 1024), 2),
@@ -77,6 +79,54 @@ def list_cached_three_scenes() -> list[dict[str, Any]]:
             }
         )
     return items
+
+
+def save_uploaded_clip(
+    filename: str,
+    raw_bytes: bytes,
+    *,
+    title: str = "",
+    role: str = "opening",
+    aspect_ratio: str = "16:9",
+) -> dict[str, Any]:
+    import re
+
+    DIR_THREE_CACHE.mkdir(parents=True, exist_ok=True)
+    if len(raw_bytes) < 4096 or len(raw_bytes) > 250 * 1024 * 1024:
+        raise ValueError("File video không hợp lệ hoặc vượt quá 250MB.")
+    stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(str(filename or "clip.mp4")).stem).strip("_") or "uploaded"
+    role_clean = "transition" if str(role or "").strip().lower() == "transition" else "opening"
+    ar = "9:16" if str(aspect_ratio or "").strip() == "9:16" else "16:9"
+    out_name = f"up_{role_clean}_{stem}_{int(time.time())}.mp4"
+    out_mp4 = DIR_THREE_CACHE / out_name
+    out_mp4.write_bytes(raw_bytes)
+
+    dur = 5.0
+    try:
+        import longform_vlog as _lf
+        ffprobe_bin = _lf.find_binary("ffprobe")
+        d_val = float(_lf.probe_duration(ffprobe_bin, out_mp4) or 0.0)
+        if d_val > 0.5:
+            dur = round(d_val, 1)
+    except Exception:
+        pass
+
+    meta = {
+        "template": "uploaded_clip",
+        "title": str(title or "").strip() or stem.replace("_", " "),
+        "subtitle": "Upload / Gemini Video",
+        "role": role_clean,
+        "aspect_ratio": ar,
+        "duration_sec": dur,
+        "created_at": int(time.time()),
+    }
+    out_mp4.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {
+        "ok": True,
+        "filename": out_name,
+        "url": f"/api/three/file/{out_name}",
+        **meta,
+    }
 
 
 def delete_cached_three_scene(filename: str) -> bool:
@@ -302,7 +352,7 @@ def render_three_scene(
                     props_payload["landmarkModelUrl"] = u
         except Exception:
             pass
-    elif tpl == "3d_polaroid_wall":
+    elif tpl in ("3d_polaroid_wall", "3d_photo_carousel"):
         encoded_photos = [u for u in (_photo_to_data_url(x) for x in raw_photos) if u]
         props_payload["photos"] = encoded_photos
     props_p.write_text(json.dumps(props_payload, ensure_ascii=False), encoding="utf-8")

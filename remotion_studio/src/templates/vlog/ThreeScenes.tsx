@@ -1343,9 +1343,8 @@ export const ThreePolaroidWall: React.FC<ThreePolaroidWallProps> = ({
                 transform: `rotate(${tilt}deg) translateZ(${(i % 3) * 18}px)`,
               }}
             >
-              <img
+              <Img
                 src={src}
-                alt=""
                 style={{ width: '100%', height: isPortrait ? 240 : 210, objectFit: 'cover', borderRadius: 6, display: 'block' }}
               />
             </div>
@@ -1353,6 +1352,126 @@ export const ThreePolaroidWall: React.FC<ThreePolaroidWallProps> = ({
         })}
       </div>
       <div />
+    </AbsoluteFill>
+  );
+};
+
+export const ThreePhotoCarousel: React.FC<ThreePolaroidWallProps> = ({
+  title,
+  subtitle = '',
+  photos = [],
+  accentColor = '#38BDF8',
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height, durationInFrames } = useVideoConfig();
+  const progress = Math.min(1, Math.max(0, frame / Math.max(1, durationInFrames - 1)));
+  const enter = spring({ frame, fps, config: { damping: 14, stiffness: 90 } });
+  const fadeOut = interpolate(frame, [Math.max(0, durationInFrames - 12), durationInFrames], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const isPortrait = height > width;
+  const list = photos.slice(0, 6);
+  const activeIdx = list.length ? Math.min(list.length - 1, Math.floor(progress * list.length)) : 0;
+  const activeSrc = list[activeIdx] || '';
+
+  return (
+    <AbsoluteFill
+      style={{
+        background: `radial-gradient(circle at 50% 35%, #172554 0%, #090d16 70%, #030712 100%)`,
+        opacity: fadeOut,
+        overflow: 'hidden',
+      }}
+    >
+      {/* Soft blurred ambient backdrop from active real photo */}
+      {activeSrc ? (
+        <AbsoluteFill style={{ opacity: 0.28, transform: `scale(${1.1 + progress * 0.08})`, filter: 'blur(26px)' }}>
+          <Img src={activeSrc} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        </AbsoluteFill>
+      ) : null}
+
+      <AbsoluteFill
+        style={{
+          padding: isPortrait ? '70px 40px' : '44px 72px',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          perspective: 1400,
+        }}
+      >
+        <div style={{ textAlign: 'center', transform: `translateY(${(1 - enter) * -20}px)`, opacity: enter }}>
+          <div style={{ fontFamily: 'Be Vietnam Pro, sans-serif', fontWeight: 900, fontSize: isPortrait ? 38 : 36, color: '#ffffff', textShadow: '0 6px 24px rgba(0,0,0,0.65)' }}>
+            🎞️ {title || 'KHOẢNH KHẮC THỰC TẾ'}
+          </div>
+          {subtitle ? (
+            <div style={{ marginTop: 6, fontFamily: 'Be Vietnam Pro, sans-serif', fontSize: isPortrait ? 20 : 18, color: accentColor, fontWeight: 700 }}>
+              {subtitle}
+            </div>
+          ) : null}
+        </div>
+
+        {/* 3D Glass Carousel */}
+        <div
+          style={{
+            position: 'relative',
+            width: isPortrait ? '92%' : '76%',
+            height: isPortrait ? '58%' : '62%',
+            transformStyle: 'preserve-3d',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {list.length ? (
+            list.map((src, i) => {
+              const offset = i - progress * (list.length - 1);
+              const absOff = Math.abs(offset);
+              const tx = offset * (isPortrait ? 210 : 340);
+              const tz = -absOff * 220;
+              const ry = Math.max(-38, Math.min(38, -offset * 22));
+              const sc = Math.max(0.65, 1 - absOff * 0.16);
+              const op = Math.max(0.15, 1 - absOff * 0.42);
+              return (
+                <div
+                  key={i}
+                  style={{
+                    position: 'absolute',
+                    width: isPortrait ? '78%' : '56%',
+                    height: '88%',
+                    borderRadius: 22,
+                    overflow: 'hidden',
+                    border: absOff < 0.45 ? `3px solid ${accentColor}` : '1.5px solid rgba(255,255,255,0.28)',
+                    boxShadow: '0 28px 60px rgba(0,0,0,0.72)',
+                    transform: `translateX(${tx}px) translateZ(${tz}px) rotateY(${ry}deg) scale(${sc})`,
+                    opacity: op,
+                    zIndex: Math.round(100 - absOff * 10),
+                    background: '#0f172a',
+                  }}
+                >
+                  <Img src={src} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                </div>
+              );
+            })
+          ) : (
+            <div style={{ fontFamily: 'Be Vietnam Pro, sans-serif', color: '#94a3b8', fontSize: 22 }}>
+              Chọn ảnh từ "📸 Tách Ảnh Đẹp" để trình diễn 3D
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', gap: 8 }}>
+          {list.map((_, i) => (
+            <div
+              key={i}
+              style={{
+                width: i === activeIdx ? 28 : 10,
+                height: 10,
+                borderRadius: 999,
+                background: i === activeIdx ? accentColor : 'rgba(255,255,255,0.35)',
+              }}
+            />
+          ))}
+        </div>
+      </AbsoluteFill>
     </AbsoluteFill>
   );
 };

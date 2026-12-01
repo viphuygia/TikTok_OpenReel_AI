@@ -7,7 +7,7 @@ import { VlogChapterCard } from './templates/vlog/VlogChapterCard';
 import { VlogOutro } from './templates/vlog/VlogOutro';
 import { VlogStickerOverlay } from './templates/vlog/VlogStickerOverlay';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
-import { ThreeTitleGlass, ThreeTravelMap, ThreePolaroidWall, ThreeTitleGlassProps, ThreeTravelMapProps, ThreePolaroidWallProps } from './templates/vlog/ThreeScenes';
+import { ThreeTitleGlass, ThreeTravelMap, ThreePolaroidWall, ThreePhotoCarousel, ThreeTitleGlassProps, ThreeTravelMapProps, ThreePolaroidWallProps } from './templates/vlog/ThreeScenes';
 import { VlogIntroProps, VlogChapterProps, VlogOutroProps, VlogStickerProps } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -244,6 +244,23 @@ export const RemotionRoot: React.FC = () => {
           accentColor: '#F59E0B',
           aspectRatio: '16:9',
           durationSec: 4,
+        } as ThreePolaroidWallProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="ThreePhotoCarousel"
+        component={ThreePhotoCarousel}
+        durationInFrames={150}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          title: 'KHOẢNH KHẮC THỰC TẾ',
+          subtitle: '',
+          photos: [],
+          accentColor: '#38BDF8',
+          aspectRatio: '16:9',
+          durationSec: 5,
         } as ThreePolaroidWallProps}
         calculateMetadata={calcVlogMeta}
       />

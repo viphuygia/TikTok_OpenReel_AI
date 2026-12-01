@@ -1251,6 +1251,7 @@ class OneClickPipelineReq(BaseModel):
     three_scene_subtitle: str = ""
     three_route_points: str = ""
     three_cached_file: str = ""
+    three_transition_file: str = ""
     longform_random_mode: bool = False
     longform_random_count: int = 1
     mute_voice: bool = False
@@ -7889,6 +7890,13 @@ def _execute_longform_vlog_pipeline(
         tag_slug = f"_{variant_tag}" if variant_tag else ""
         out_mp4 = proj_out / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
         base_save_p = _snapshot_dir_for_output(proj_ws, out_mp4.name) / "base_video.mp4"
+        transition_3d_mp4: Path | None = None
+        req_3d_tr = Path(str(getattr(req, "three_transition_file", "") or "").strip()).name
+        if req_3d_tr:
+            cand_tr = (PROJECT_ROOT / "assets" / "3d_cache" / req_3d_tr).resolve()
+            if cand_tr.exists() and cand_tr.is_file():
+                transition_3d_mp4 = cand_tr
+                _update_pipeline(log_line=f"[Pha 4A · Chuyển tiếp] Dùng clip chuyển tiếp giữa chương: `{cand_tr.name}`.")
         render_res = _lf.render_longform_ffmpeg_vlog(
             plan=ar_plan,
             voice_wav=(None if req_mute_voice else eff_voice_wav),
@@ -7910,6 +7918,7 @@ def _execute_longform_vlog_pipeline(
             pacing_preset=eff_pacing,
             keep_clip_audio=eff_keep_clip_audio,
             intro_3d_mp4=intro_3d_mp4,
+            transition_3d_mp4=transition_3d_mp4,
             save_base_video_path=base_save_p,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
@@ -11223,6 +11232,56 @@ def api_preview_three_scene(req: ThreePreviewReq):
         print(f"[3D Preview API ERROR] {exc}", flush=True)
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/three/upload-clip")
+async def api_upload_three_clip(
+    title: str = Form(""),
+    role: str = Form("opening"),
+    aspect_ratio: str = Form("16:9"),
+    file: UploadFile = File(...),
+):
+    import three_renderer as _tr3d
+    raw = await file.read()
+    try:
+        return _tr3d.save_uploaded_clip(
+            file.filename or "gemini_clip.mp4",
+            raw,
+            title=title,
+            role=role,
+            aspect_ratio=aspect_ratio,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/three/gemini-prompt")
+def api_generate_gemini_3d_prompt(payload: dict[str, Any]):
+    brief = str(payload.get("brief") or "").strip()
+    title = str(payload.get("title") or "").strip()
+    ar = "9:16 vertical" if str(payload.get("aspect_ratio") or "") == "9:16" else "16:9 widescreen"
+    agy_model = str(payload.get("agy_model") or "").strip() or None
+    if not brief and not title:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập nội dung chuyến đi / tiêu đề trước.")
+    caller = _agy_text_caller(agy_model)
+    sys_p = (
+        "Hãy viết 1 Prompt tiếng Anh tối ưu cho Google Gemini / Veo để tạo một đoạn video Intro 8 giây "
+        "theo phong cách **3D Papercraft / Origami Diorama** cực đẹp (giống bản đồ giấy gấp mở ra, ánh sáng studio ấm áp, "
+        "shallow depth of field, có tên địa danh tiếng Việt rõ ràng và nếu nhắc Việt Nam phải ghi rõ Quần đảo Hoàng Sa & Quần đảo Trường Sa).\n"
+        f"Khung hình: {ar}.\n"
+        f"Tiêu đề: {title}\n"
+        f"Nội dung chuyến đi: {brief[:1500]}\n"
+        "Chỉ trả về đúng đoạn Prompt hoàn chỉnh để người dùng copy dán sang Gemini/Veo."
+    )
+    prompt_out = caller(sys_p).strip()
+    if not prompt_out:
+        prompt_out = (
+            f"Cinematic 8-second 3D papercraft origami diorama map unfolding smoothly, {ar}, "
+            f"featuring Vietnam S-shape map with clear Vietnamese labels 'Quần đảo Hoàng Sa' and 'Quần đảo Trường Sa', "
+            f"tiny papercraft VinFast VF3 car driving along a glowing route for: {title or brief[:200]}. "
+            "Warm studio sunlight, soft depth of field, crisp paper texture, smooth camera glide."
+        )
+    return {"ok": True, "prompt": prompt_out}
 
 
 @app.post("/api/three/queue/add")

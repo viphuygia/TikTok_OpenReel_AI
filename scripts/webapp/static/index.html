@@ -407,27 +407,33 @@
                   </div>
                 </div>
               </div>
-              <!-- Three.js 3D Intro / Travel Map (Pre-rendered & Reusable) -->
+              <!-- Intro / Transition / Real Photos 3D -->
               <div id="longform-three-box" class="rounded-lg bg-zinc-950/75 border border-cyan-500/35 p-2.5 space-y-2 text-[11px]">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="font-semibold text-cyan-200">🗺️ Intro 3D Three.js (Từ Studio 3D)</span>
-                  <button type="button" onclick="openStudio3DFromModal()" class="px-2.5 py-1 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-cyan-100 font-semibold">🗺️ Mở Studio 3D</button>
+                  <span class="font-semibold text-cyan-200">🎞️ Clip Opening &amp; Chuyển tiếp (Gemini / Ảnh 3D)</span>
+                  <button type="button" onclick="openStudio3DFromModal()" class="px-2.5 py-1 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-cyan-100 font-semibold">🎞️ Mở Kho Intro &amp; Ảnh 3D</button>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>
-                    <label class="block text-[10px] text-zinc-400 mb-0.5">Chế độ gắn Intro 3D:</label>
+                    <label class="block text-[10px] text-zinc-400 mb-0.5">Chế độ tự dựng 3D:</label>
                     <select id="longform-three-mode" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="off">Tắt (Mặc định)</option>
-                      <option value="auto">🤖 AI Tự chọn theo Vibe &amp; Brief</option>
-                      <option value="3d_title_glass">✨ Thẻ Kính 3D + Bokeh (Intro)</option>
-                      <option value="3d_travel_map">🗺️ Bản Đồ Hành Trình 3D (Travel)</option>
+                      <option value="off">Tắt (Chỉ dùng clip chọn sẵn)</option>
+                      <option value="auto">🤖 AI Tự dựng Thẻ Kính 3D</option>
+                      <option value="3d_title_glass">✨ Thẻ Kính 3D + Bokeh</option>
+                      <option value="3d_photo_carousel">🎞️ Triển lãm Ảnh Kính 3D</option>
                       <option value="3d_polaroid_wall">🖼️ Tường Ảnh Polaroid 3D</option>
                     </select>
                   </div>
                   <div>
-                    <label class="block text-[10px] text-zinc-400 mb-0.5">📚 Chọn clip đã dựng từ Kho Studio 3D:</label>
+                    <label class="block text-[10px] text-zinc-400 mb-0.5">🎬 Clip Opening (Đầu video):</label>
                     <select id="longform-three-cached" onchange="onThreeCachedChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="">-- Tự dựng mới nếu bật chế độ trên --</option>
+                      <option value="">-- Không chọn --</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-zinc-400 mb-0.5">🔀 Clip Chuyển tiếp (Giữa chương):</label>
+                    <select id="longform-three-transition" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <option value="">-- Không chèn giữa --</option>
                     </select>
                   </div>
                 </div>
@@ -3160,31 +3166,32 @@
       </div>
     </section>
 
-    <!-- TAB 9: STUDIO 3D (Bản đồ Việt Nam 3D + Polaroid + Kính 3D + Kho Model + Hàng đợi) -->
+    <!-- TAB 9: STUDIO ẢNH 3D & KHO INTRO / CHUYỂN TIẾP (Gemini Upload + Ảnh Thật) -->
     <section id="tab9" class="tab-panel hidden space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-lg font-bold text-cyan-200 flex items-center gap-2">🗺️ Studio 3D Three.js</h2>
-          <p class="text-xs text-zinc-400">Bản đồ Việt Nam 3D độ phân giải cao (đủ Hoàng Sa, Trường Sa), Camera bám đuổi điện ảnh, Kho Model .glb tái sử dụng &amp; Hàng đợi render nền.</p>
+          <h2 class="text-lg font-bold text-cyan-200 flex items-center gap-2">🎞️ Studio Ảnh 3D &amp; Kho Intro / Chuyển tiếp</h2>
+          <p class="text-xs text-zinc-400">Trình diễn ảnh thật từ Project (Triển lãm Kính 3D / Polaroid 3D), tạo Prompt chuẩn Papercraft cho Gemini/Veo, và Upload clip để chèn làm Opening hoặc Chuyển tiếp giữa chương.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button type="button" onclick="open3DModelViewer('builtin:vietnam_map', '🗺️ Bản đồ Việt Nam 3D (Hoàng Sa & Trường Sa)')" class="px-3 py-1.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 text-xs font-semibold">👁️ Review tất cả Model 3D</button>
-          <button type="button" onclick="suggestStudio3DFromProject()" class="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 text-xs font-semibold">✨ Nạp gợi ý từ Project</button>
-          <button type="button" onclick="refreshStudio3DLibrary(); refreshStudio3DModels();" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold">🔄 Làm mới</button>
+          <button type="button" onclick="suggestStudio3DFromProject()" class="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 text-xs font-semibold">✨ Nạp ảnh &amp; tiêu đề từ Project</button>
+          <button type="button" onclick="refreshStudio3DLibrary()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold">🔄 Làm mới Kho</button>
         </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <!-- Left: 3D Configurator + Model Library -->
+        <!-- Left: Real Photo 3D Builder + Upload Video + Gemini Prompt -->
         <div class="lg:col-span-7 space-y-4">
+          <!-- 1. Real Photo & Title 3D Builder -->
           <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-4">
+            <div class="text-xs font-bold text-amber-200">📸 Tạo Clip Ảnh Thật &amp; Tiêu đề 3D (Dùng ảnh từ Tách Ảnh Đẹp)</div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
-                <label class="block text-[11px] text-zinc-400 mb-1">Mẫu cảnh 3D</label>
+                <label class="block text-[11px] text-zinc-400 mb-1">Mẫu trình diễn 3D</label>
                 <select id="s3d-template" onchange="onStudio3DTemplateChange()" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100">
-                  <option value="3d_travel_map">🗺️ Bản Đồ Việt Nam 3D (Travel)</option>
+                  <option value="3d_photo_carousel">🎞️ Triển lãm Ảnh Kính 3D (Parallax)</option>
                   <option value="3d_polaroid_wall">🖼️ Tường Ảnh Polaroid 3D</option>
-                  <option value="3d_title_glass">✨ Thẻ Kính 3D + Bokeh (Intro)</option>
+                  <option value="3d_title_glass">✨ Thẻ Kính Tiêu đề 3D + Bokeh</option>
                 </select>
               </div>
               <div>
@@ -3203,108 +3210,22 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <label class="block text-[11px] text-zinc-400 mb-1">Tiêu đề chính</label>
-                <input id="s3d-title" type="text" value="" placeholder="VD: HÀNH TRÌNH ĐÀ LẠT 2026" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+                <input id="s3d-title" type="text" value="" placeholder="VD: KHOẢNH KHẮC ĐÁNG NHỚ" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
               </div>
               <div>
                 <label class="block text-[11px] text-zinc-400 mb-1">Phụ đề / Tagline</label>
-                <input id="s3d-subtitle" type="text" value="" placeholder="VD: VF3 Roadtrip · 1.250 km" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+                <input id="s3d-subtitle" type="text" value="" placeholder="VD: Hành trình 2026" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
               </div>
             </div>
 
-            <!-- Travel Map specific controls -->
-            <div id="s3d-travel-panel" class="space-y-3 rounded-xl bg-zinc-950/70 border border-cyan-500/25 p-3">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-cyan-200">🚗 Lộ trình &amp; Bối cảnh Bản đồ Việt Nam (Hoàng Sa &amp; Trường Sa)</span>
-                <span id="s3d-route-km" class="text-[11px] text-emerald-300 font-semibold"></span>
-              </div>
-
-              <!-- Camera, Theme & Trees -->
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                <div>
-                  <label class="block text-[10px] text-zinc-400 mb-0.5">Góc Camera</label>
-                  <select id="s3d-camera-mode" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100">
-                    <option value="chase">🎬 Bám đuổi điện ảnh (Chase)</option>
-                    <option value="overview">🗺️ Toàn cảnh (Overview)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-zinc-400 mb-0.5">Phong cách bản đồ</label>
-                  <select id="s3d-map-theme" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100">
-                    <option value="emerald_relief">🌿 Địa hình xanh nổi 3D</option>
-                    <option value="satellite_dark">🛰️ Vệ tinh đêm</option>
-                    <option value="warm_editorial">☀️ Editorial ấm</option>
-                  </select>
-                </div>
-                <div class="flex items-end pb-1">
-                  <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-zinc-200">
-                    <input id="s3d-show-trees" type="checkbox" checked class="accent-emerald-500" />
-                    <span>🌲 Hiện núi &amp; cây cối 3D</span>
-                  </label>
-                </div>
-              </div>
-
-              <!-- Optional External .glb Models from Library -->
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                <div>
-                  <label class="block text-[10px] text-zinc-400 mb-0.5">Model Xe (.glb)</label>
-                  <select id="s3d-veh-model" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100">
-                    <option value="">✨ VF3 Mặc định (PBR)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-zinc-400 mb-0.5">Model Nhân vật (.glb)</label>
-                  <select id="s3d-char-model" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100">
-                    <option value="">🧍 Du khách Mặc định</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-zinc-400 mb-0.5">Đặc sản / Địa danh (.glb)</label>
-                  <select id="s3d-lm-model" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100">
-                    <option value="">(Không đặt thêm)</option>
-                  </select>
-                </div>
-              </div>
-
-              <!-- AI Brief parser -->
-              <div class="flex flex-col sm:flex-row gap-2">
-                <input id="s3d-brief-input" type="text" placeholder="Dán nội dung/brief chuyến đi (VD: Bay từ Hà Nội vào Đà Nẵng rồi lái VF3 đi Hội An, Quy Nhơn)..." class="flex-1 rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100" />
-                <button type="button" id="btn-s3d-ai-brief" onclick="parseStudio3DBrief()" class="px-3 py-1.5 rounded-xl bg-violet-600/35 hover:bg-violet-600/50 border border-violet-400/50 text-violet-100 text-xs font-semibold whitespace-nowrap">🤖 AI đọc Brief → Gợi ý</button>
-              </div>
-
-              <!-- Stops list -->
-              <div id="s3d-stops-list" class="space-y-2"></div>
-
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div class="flex items-center gap-1.5">
-                  <button type="button" onclick="addStudio3DStop()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-200 text-xs font-semibold">+ Thêm chặng</button>
-                  <button type="button" id="btn-s3d-resolve" onclick="resolveStudio3DStops()" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 text-xs font-semibold">📍 Tra tọa độ GPS</button>
-                </div>
-                <div class="flex flex-wrap items-center gap-3 text-xs">
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-zinc-400 text-[11px]">Màu xe:</span>
-                    <button type="button" onclick="setStudio3DCarColor('#facc15')" title="Vàng Summer" class="w-5 h-5 rounded-full bg-yellow-400 border-2 border-white/60"></button>
-                    <button type="button" onclick="setStudio3DCarColor('#38bdf8')" title="Xanh Iris" class="w-5 h-5 rounded-full bg-sky-400 border-2 border-white/40"></button>
-                    <button type="button" onclick="setStudio3DCarColor('#fb7185')" title="Hồng Phấn" class="w-5 h-5 rounded-full bg-rose-400 border-2 border-white/40"></button>
-                    <button type="button" onclick="setStudio3DCarColor('#f8fafc')" title="Trắng Ngọc Trai" class="w-5 h-5 rounded-full bg-slate-100 border-2 border-white/40"></button>
-                    <button type="button" onclick="setStudio3DCarColor('#4ade80')" title="Xanh Lá" class="w-5 h-5 rounded-full bg-green-400 border-2 border-white/40"></button>
-                    <input id="s3d-car-color" type="color" value="#facc15" class="w-6 h-6 rounded bg-transparent border-0 cursor-pointer" />
-                  </div>
-                  <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-zinc-200">
-                    <input id="s3d-show-chars" type="checkbox" checked class="accent-cyan-500" />
-                    <span>🧍 Hiện nhân vật</span>
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <!-- Polaroid Wall specific controls -->
-            <div id="s3d-polaroid-panel" class="hidden space-y-2.5 rounded-xl bg-zinc-950/70 border border-amber-500/25 p-3">
+            <!-- Polaroid / Carousel Photo Picker -->
+            <div id="s3d-polaroid-panel" class="space-y-2.5 rounded-xl bg-zinc-950/70 border border-amber-500/25 p-3">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-semibold text-amber-200">🖼️ Chọn tối đa 6 ảnh từ Project (Tách Ảnh Đẹp)</span>
                 <span id="s3d-polaroid-count" class="text-[11px] text-zinc-400">0/6 đã chọn</span>
               </div>
               <div id="s3d-polaroid-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-56 overflow-y-auto pr-1">
-                <div class="col-span-full text-xs text-zinc-500 py-4 text-center">Bấm "✨ Nạp gợi ý từ Project" để tải ảnh đẹp.</div>
+                <div class="col-span-full text-xs text-zinc-500 py-4 text-center">Bấm "✨ Nạp ảnh &amp; tiêu đề từ Project" để tải ảnh đẹp.</div>
               </div>
             </div>
 
@@ -3318,98 +3239,79 @@
                 </label>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <button type="button" onclick="enqueueStudio3DScene()" class="px-3.5 py-2 rounded-xl bg-indigo-600/35 hover:bg-indigo-600/50 border border-indigo-400/50 text-indigo-100 text-xs font-bold">➕ Thêm vào Hàng đợi 3D</button>
+                <button type="button" onclick="enqueueStudio3DScene()" class="px-3.5 py-2 rounded-xl bg-indigo-600/35 hover:bg-indigo-600/50 border border-indigo-400/50 text-indigo-100 text-xs font-bold">➕ Thêm vào Hàng đợi</button>
                 <button type="button" id="btn-s3d-render" onclick="renderStudio3DScene()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white text-xs font-bold shadow-lg shadow-cyan-950/50">🎬 Render Ngay</button>
               </div>
             </div>
           </div>
 
-          <!-- Reusable 3D Model (.glb) Manager + AI Prompt-to-3D -->
+          <!-- 2. Upload External Video (Gemini / Veo / Self-shot) as Opening or Transition -->
           <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-3 text-xs">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="font-bold text-amber-200">📦 Kho Model 3D (.glb) Tái Sử Dụng <span id="s3d-models-count" class="text-zinc-400 font-normal"></span></span>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button type="button" onclick="open3DModelViewer('builtin:vietnam_map', '🗺️ Bản đồ Việt Nam 3D')" class="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 font-semibold">👁️ Xem 3D</button>
-                <button type="button" id="btn-s3d-dl-all-models" onclick="downloadPreset3DModel('all')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-semibold">⬇️ Clone Kho Model 3D về máy</button>
-              </div>
-            </div>
-
-            <!-- AI Prompt to 3D -->
-            <div class="flex flex-wrap items-center gap-2 bg-violet-950/25 border border-violet-500/35 rounded-xl p-2.5">
-              <select id="s3d-ai-model-cat" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-zinc-100">
-                <option value="props">🍜 Đặc sản / Props</option>
-                <option value="landmarks">🗼 Địa danh</option>
-                <option value="vehicles">🚗 Xe cộ</option>
-                <option value="characters">🧍 Nhân vật</option>
+            <div class="font-bold text-emerald-200">⬆️ Upload Video (từ Gemini / Veo hoặc ngoài) làm Opening / Chuyển tiếp</div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input id="s3d-up-clip-title" type="text" placeholder="Tên gợi nhớ (VD: Intro Bản đồ Gemini)..." class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-zinc-100" />
+              <select id="s3d-up-clip-role" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-zinc-100">
+                <option value="opening">🎬 Dùng làm Opening (Đầu video)</option>
+                <option value="transition">🔀 Dùng làm Chuyển tiếp (Giữa chương)</option>
               </select>
-              <input id="s3d-ai-model-prompt" type="text" placeholder="AI tự vẽ Model 3D (VD: Đèn lồng Hội An đỏ, Nón lá Việt Nam, Tháp Rùa, Ly cà phê sữa đá)..." class="flex-1 min-w-[200px] rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1 text-zinc-100" />
-              <button type="button" id="btn-s3d-ai-draw" onclick="generate3DModelFromPrompt()" class="px-3 py-1 rounded-lg bg-violet-600/45 hover:bg-violet-600/65 border border-violet-400/60 text-violet-100 font-semibold">✨ AI Vẽ 3D</button>
+              <select id="s3d-up-clip-ar" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-zinc-100">
+                <option value="16:9">16:9 (Ngang)</option>
+                <option value="9:16">9:16 (Dọc)</option>
+              </select>
             </div>
-
-            <!-- Upload local .glb -->
             <div class="flex flex-wrap items-center gap-2 bg-zinc-950/70 border border-zinc-800 rounded-xl p-2.5">
-              <select id="s3d-upload-cat" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-zinc-100">
-                <option value="vehicles">🚗 Xe cộ</option>
-                <option value="characters">🧍 Nhân vật</option>
-                <option value="landmarks">🗼 Địa danh</option>
-                <option value="props">🍜 Đặc sản / Props</option>
-              </select>
-              <input id="s3d-upload-file" type="file" accept=".glb,.gltf" class="flex-1 text-[11px] text-zinc-300" />
-              <button type="button" onclick="uploadStudio3DModel()" class="px-3 py-1 rounded-lg bg-cyan-600/35 hover:bg-cyan-600/50 border border-cyan-400/50 text-cyan-100 font-semibold">⬆️ Upload .glb</button>
+              <input id="s3d-up-clip-file" type="file" accept=".mp4,.mov,.webm" class="flex-1 text-[11px] text-zinc-300" />
+              <button type="button" id="btn-s3d-up-clip" onclick="uploadClipToStudio3D()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600/35 hover:bg-emerald-600/55 border border-emerald-400/55 text-emerald-100 font-semibold">⬆️ Upload vào Kho</button>
             </div>
-            <div id="s3d-models-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1"></div>
+          </div>
 
-            <!-- Browse 4800+ Free CC0 GLB Models (Kenney.nl) -->
-            <div class="pt-2 border-t border-zinc-800 space-y-2">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="font-semibold text-cyan-200">🌐 Kho 4.800+ Model .glb CC0 miễn phí (Xe, Nhà, Cây, Đồ ăn, Tàu...)</span>
-                <button type="button" id="btn-s3d-cat-search" onclick="searchKenneyCatalog(1)" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 font-semibold">🔍 Tải / Tìm Kho 4.800+ Model</button>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <select id="s3d-catalog-pack" onchange="searchKenneyCatalog(1)" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-zinc-100">
-                  <option value="">Tất cả bộ (Packs)</option>
-                </select>
-                <input id="s3d-catalog-query" type="text" onkeydown="if(event.key==='Enter')searchKenneyCatalog(1)" placeholder="Tìm tên model tiếng Anh (VD: car, suv, tree, house, boat, food, plane)..." class="flex-1 min-w-[180px] rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1 text-zinc-100" />
-              </div>
-              <div id="s3d-catalog-results" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1"></div>
-              <div id="s3d-catalog-pager" class="hidden items-center justify-between text-[11px] text-zinc-400"></div>
+          <!-- 3. AI Prompt Generator for Gemini / Veo Papercraft 3D -->
+          <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-2.5 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-bold text-violet-200">🤖 Tạo Prompt chuẩn Papercraft 3D Diorama (Copy sang Gemini / Veo)</span>
+              <button type="button" id="btn-s3d-gem-prompt" onclick="generateGemini3DPrompt()" class="px-3 py-1 rounded-lg bg-violet-600/40 hover:bg-violet-600/60 border border-violet-400/60 text-violet-100 font-semibold">✨ Tạo Prompt</button>
+            </div>
+            <textarea id="s3d-gem-brief" rows="2" placeholder="Nhập tóm tắt chuyến đi / sản phẩm (VD: Bay từ TP.HCM ra Đà Nẵng, lái VF3 thăm cố đô Huế và Hoàng Sa, Trường Sa)..." class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100"></textarea>
+            <div id="s3d-gem-out-wrap" class="hidden space-y-1.5">
+              <textarea id="s3d-gem-prompt-out" rows="3" readonly class="w-full rounded-xl bg-zinc-950/90 border border-violet-500/40 px-3 py-2 text-emerald-200 mono text-[11px]"></textarea>
+              <button type="button" onclick="copyGemini3DPrompt()" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-200 font-semibold">📋 Copy Prompt sang Gemini</button>
             </div>
           </div>
         </div>
 
-        <!-- Right: Live Preview + 3D Render Queue + Saved 3D Library -->
+        <!-- Right: Live Preview + Render Queue + Clip Library -->
         <div class="lg:col-span-5 space-y-4">
           <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-3">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-white">📺 Xem trước Video 3D</span>
-              <span id="s3d-preview-status" class="text-[11px] text-cyan-300">Chưa dựng</span>
+              <span class="text-xs font-bold text-white">📺 Xem trước Clip</span>
+              <span id="s3d-preview-status" class="text-[11px] text-cyan-300">Chưa chọn</span>
             </div>
             <div class="rounded-xl bg-black border border-zinc-800 overflow-hidden aspect-video flex items-center justify-center">
               <video id="s3d-preview-video" controls playsinline class="w-full h-full hidden"></video>
-              <div id="s3d-preview-empty" class="text-xs text-zinc-500 p-6 text-center">Bấm "🎬 Render Ngay" / "➕ Thêm vào Hàng đợi 3D" hoặc chọn clip bên dưới.</div>
+              <div id="s3d-preview-empty" class="text-xs text-zinc-500 p-6 text-center">Bấm "🎬 Render Ngay", Upload clip Gemini, hoặc chọn clip bên dưới.</div>
             </div>
             <div id="s3d-preview-meta" class="hidden text-[11px] text-zinc-300 bg-zinc-950/70 border border-zinc-800 rounded-xl p-2.5"></div>
           </div>
 
-          <!-- 3D Render Queue -->
+          <!-- Render Queue -->
           <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-2.5">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-indigo-200">⏳ Hàng đợi Render 3D (Chạy nền)</span>
+              <span class="text-xs font-bold text-indigo-200">⏳ Hàng đợi Render (Chạy nền)</span>
               <button type="button" onclick="pollStudio3DQueue()" class="text-[11px] text-zinc-400 hover:text-white">🔄 Cập nhật</button>
             </div>
             <div id="s3d-queue-list" class="space-y-1.5 max-h-36 overflow-y-auto pr-1 text-xs">
-              <div class="text-zinc-500 text-[11px]">Chưa có job nào trong hàng đợi 3D.</div>
+              <div class="text-zinc-500 text-[11px]">Chưa có job nào trong hàng đợi.</div>
             </div>
           </div>
 
-          <!-- Saved 3D Library with Review / Load Settings / Attach / Delete -->
+          <!-- Saved Clips Library (Opening + Transition + Real Photos 3D) -->
           <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-3">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-white">📚 Kho Cảnh 3D Đã Dựng (Review &amp; Tái sử dụng)</span>
+              <span class="text-xs font-bold text-white">📚 Kho Clip Opening &amp; Chuyển tiếp (Pop-up Review)</span>
               <span id="s3d-lib-count" class="text-[11px] text-zinc-400">0 clip</span>
             </div>
-            <div id="s3d-library-list" class="space-y-2 max-h-[38vh] overflow-y-auto pr-1 text-xs">
-              <div class="text-zinc-500 text-center py-6">Đang tải kho 3D...</div>
+            <div id="s3d-library-list" class="space-y-2 max-h-[42vh] overflow-y-auto pr-1 text-xs">
+              <div class="text-zinc-500 text-center py-6">Đang tải kho clip...</div>
             </div>
           </div>
         </div>
@@ -7404,6 +7306,7 @@
         three_scene_title: document.getElementById('longform-three-title')?.value?.trim() || '',
         three_route_points: document.getElementById('longform-three-routes')?.value?.trim() || '',
         three_cached_file: document.getElementById('longform-three-cached')?.value || '',
+        three_transition_file: document.getElementById('longform-three-transition')?.value || '',
         longform_random_mode: false,
         longform_random_count: 1,
         render_engine: engine,
@@ -7482,6 +7385,7 @@
       if (cfg.three_scene_title !== undefined) setVal('longform-three-title', cfg.three_scene_title);
       if (cfg.three_route_points !== undefined) setVal('longform-three-routes', cfg.three_route_points);
       if (cfg.three_cached_file !== undefined) setVal('longform-three-cached', cfg.three_cached_file);
+      if (cfg.three_transition_file !== undefined) setVal('longform-three-transition', cfg.three_transition_file);
       if (typeof toggleOverviewTrailerUi === 'function') toggleOverviewTrailerUi();
       setChk('chk-longform-random', cfg.longform_random_mode);
       setVal('longform-random-count', cfg.longform_random_count);
@@ -8494,6 +8398,7 @@
         three_scene_title: document.getElementById('longform-three-title')?.value?.trim() || '',
         three_route_points: document.getElementById('longform-three-routes')?.value?.trim() || '',
         three_cached_file: document.getElementById('longform-three-cached')?.value || '',
+        three_transition_file: document.getElementById('longform-three-transition')?.value || '',
         longform_random_mode,
         longform_random_count,
         project_ids: projectIds,
@@ -11340,15 +11245,25 @@
 
     async function loadThreeCacheOptions() {
       const sel = document.getElementById('longform-three-cached');
-      if (!sel) return;
-      const curVal = sel.value;
+      const selTr = document.getElementById('longform-three-transition');
+      if (!sel && !selTr) return;
+      const curVal = sel?.value || '';
+      const curTr = selTr?.value || '';
       try {
         const res = await api('/api/three/cache');
         const items = res?.items || [];
-        sel.innerHTML = '<option value="">-- Tự dựng mới nếu bật chế độ trên --</option>' + items.map((it) =>
-          `<option value="${escapeHtml(it.filename)}">${escapeHtml(it.template)} · ${escapeHtml(it.aspect_ratio)} · ${escapeHtml(it.title)} (${it.size_mb}MB)</option>`
-        ).join('');
-        if (curVal && items.some((x) => x.filename === curVal)) sel.value = curVal;
+        const optsHtml = items.map((it) => {
+          const roleTag = it.role === 'transition' ? '🔀 ' : '🎬 ';
+          return `<option value="${escapeHtml(it.filename)}">${roleTag}${escapeHtml(it.title || it.filename)} (${escapeHtml(it.aspect_ratio)} · ${it.duration_sec}s)</option>`;
+        }).join('');
+        if (sel) {
+          sel.innerHTML = '<option value="">-- Không chọn --</option>' + optsHtml;
+          if (curVal && items.some((x) => x.filename === curVal)) sel.value = curVal;
+        }
+        if (selTr) {
+          selTr.innerHTML = '<option value="">-- Không chèn giữa --</option>' + optsHtml;
+          if (curTr && items.some((x) => x.filename === curTr)) selTr.value = curTr;
+        }
       } catch (_) {}
     }
 
@@ -11822,23 +11737,23 @@
           return;
         }
         listEl.innerHTML = items.map((it) => {
-          const stopSummary = Array.isArray(it.stops) && it.stops.length
-            ? it.stops.map((s) => s.name).join(' → ')
-            : (it.subtitle || '');
           const fnEsc = escapeHtml(it.filename);
           const tplEsc = escapeHtml(it.template);
+          const roleBadge = it.role === 'transition'
+            ? '<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 text-[9px] font-bold">Chuyển tiếp</span>'
+            : '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[9px] font-bold">Opening</span>';
           return `
           <div class="rounded-xl bg-zinc-950/80 border border-zinc-800 px-3 py-2 space-y-1.5">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0 cursor-pointer" onclick="openStudio3DVideoReview('${fnEsc}')">
-                <div class="font-semibold text-zinc-100 truncate hover:text-cyan-200">${escapeHtml(it.title || it.filename)}</div>
-                <div class="text-[10px] text-zinc-400 truncate">${tplEsc} · ${escapeHtml(it.aspect_ratio)} · ${it.duration_sec}s · ${it.size_mb}MB ${stopSummary ? '· ' + escapeHtml(stopSummary) : ''}</div>
+                <div class="font-semibold text-zinc-100 truncate hover:text-cyan-200 flex items-center gap-1.5">${roleBadge}<span class="truncate">${escapeHtml(it.title || it.filename)}</span></div>
+                <div class="text-[10px] text-zinc-400 truncate mt-0.5">${tplEsc} · ${escapeHtml(it.aspect_ratio)} · ${it.duration_sec}s · ${it.size_mb}MB</div>
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <button type="button" title="Mở Pop-up Review Video 3D" onclick="openStudio3DVideoReview('${fnEsc}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">▶️</button>
-                <button type="button" title="Nạp lại toàn bộ Settings của clip này lên Form" onclick="loadStudio3DItemSettings('${fnEsc}')" class="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 text-amber-200 text-[11px]">✏️</button>
-                <button type="button" title="Gắn vào modal Tạo Video" onclick="attachStudio3DToVideoModal('${fnEsc}', '${tplEsc}')" class="px-2 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 text-[11px] font-semibold">📌</button>
-                <button type="button" title="Xóa clip 3D này khỏi Kho" onclick="deleteStudio3DItem('${fnEsc}')" class="px-2 py-1 rounded-lg bg-rose-900/40 hover:bg-rose-800/70 text-rose-200 text-[11px]">🗑️</button>
+                <button type="button" title="Mở Pop-up Review Video" onclick="openStudio3DVideoReview('${fnEsc}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">▶️</button>
+                <button type="button" title="Gắn làm Opening (Đầu video)" onclick="attachStudio3DToVideoModal('${fnEsc}', '${tplEsc}')" class="px-2 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 text-[11px] font-semibold">📌</button>
+                <button type="button" title="Gắn làm Chuyển tiếp (Giữa chương)" onclick="attachStudio3DAsTransition('${fnEsc}')" class="px-2 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 text-[11px] font-semibold">🔀</button>
+                <button type="button" title="Xóa clip này khỏi Kho" onclick="deleteStudio3DItem('${fnEsc}')" class="px-2 py-1 rounded-lg bg-rose-900/40 hover:bg-rose-800/70 text-rose-200 text-[11px]">🗑️</button>
               </div>
             </div>
           </div>`;
@@ -11846,6 +11761,78 @@
       } catch (e) {
         if (listEl) listEl.innerHTML = `<div class="text-rose-400 text-center py-4">${escapeHtml(e.message)}</div>`;
       }
+    }
+
+    async function attachStudio3DAsTransition(filename) {
+      if (typeof openAutoPipelineModal === 'function') await openAutoPipelineModal();
+      await loadThreeCacheOptions();
+      const trEl = document.getElementById('longform-three-transition');
+      if (trEl) trEl.value = filename;
+      toast(`🔀 Đã gắn "${filename}" làm Clip Chuyển tiếp giữa chương!`, 'success');
+    }
+
+    async function uploadClipToStudio3D() {
+      const inp = document.getElementById('s3d-up-clip-file');
+      const file = inp?.files?.[0];
+      if (!file) { toast('Vui lòng chọn file video (.mp4 / .mov / .webm).', 'warn'); return; }
+      const title = document.getElementById('s3d-up-clip-title')?.value?.trim() || '';
+      const role = document.getElementById('s3d-up-clip-role')?.value || 'opening';
+      const ar = document.getElementById('s3d-up-clip-ar')?.value || '16:9';
+      const btn = document.getElementById('btn-s3d-up-clip');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang upload...'; }
+      try {
+        const fd = new FormData();
+        fd.append('title', title);
+        fd.append('role', role);
+        fd.append('aspect_ratio', ar);
+        fd.append('file', file);
+        const resp = await fetch('/api/three/upload-clip', { method: 'POST', body: fd });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || 'Upload clip thất bại');
+        if (inp) inp.value = '';
+        toast(`✅ Đã lưu "${data.title || data.filename}" vào Kho!`, 'success');
+        await refreshStudio3DLibrary();
+        await loadThreeCacheOptions();
+        previewStudio3DClip(data.url, data.filename, data);
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '⬆️ Upload vào Kho'; }
+      }
+    }
+
+    async function generateGemini3DPrompt() {
+      const brief = document.getElementById('s3d-gem-brief')?.value?.trim() || '';
+      const title = document.getElementById('s3d-title')?.value?.trim() || '';
+      const ar = document.getElementById('s3d-aspect')?.value || '16:9';
+      if (!brief && !title) { toast('Hãy nhập nội dung chuyến đi hoặc tiêu đề trước.', 'warn'); return; }
+      const btn = document.getElementById('btn-s3d-gem-prompt');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tạo...'; }
+      try {
+        const res = await api('/api/three/gemini-prompt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ brief, title, aspect_ratio: ar }),
+        });
+        const out = document.getElementById('s3d-gem-prompt-out');
+        const wrap = document.getElementById('s3d-gem-out-wrap');
+        if (out) out.value = res.prompt || '';
+        if (wrap) wrap.classList.remove('hidden');
+        toast('✨ Đã tạo Prompt Papercraft 3D chuẩn Gemini/Veo!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✨ Tạo Prompt'; }
+      }
+    }
+
+    function copyGemini3DPrompt() {
+      const txt = document.getElementById('s3d-gem-prompt-out')?.value || '';
+      if (!txt) return;
+      navigator.clipboard?.writeText(txt).then(
+        () => toast('📋 Đã copy Prompt! Hãy dán vào Gemini/Veo.', 'success'),
+        () => toast('Không copy được tự động, hãy bôi đen copy.', 'warn')
+      );
     }
 
     function loadStudio3DItemSettings(filename) {
