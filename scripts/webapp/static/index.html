@@ -4,14 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TikTok OpenReel AI — Local Zero-Copy Studio</title>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "/three-esm/build/three.module.js",
-        "three/addons/": "/three-esm/examples/jsm/"
-      }
-    }
-  </script>
   <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%236366f1'/%3E%3Cstop offset='100%25' stop-color='%23f43f5e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='system-ui,sans-serif' font-weight='800' font-size='28'%3EOR%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -407,42 +399,56 @@
                   </div>
                 </div>
               </div>
-              <!-- Intro / Transition / Real Photos 3D -->
-              <div id="longform-three-box" class="rounded-lg bg-zinc-950/75 border border-cyan-500/35 p-2.5 space-y-2 text-[11px]">
+              <!-- Opt-in Insert Clips: Opening / Transition / Ending (Does NOT enter 02_video_tho / AI script) -->
+              <div id="longform-inserts-box" class="rounded-lg bg-zinc-950/75 border border-cyan-500/35 p-2.5 space-y-2 text-[11px]">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="font-semibold text-cyan-200">🎞️ Clip Opening &amp; Chuyển tiếp (Gemini / Ảnh 3D)</span>
-                  <button type="button" onclick="openStudio3DFromModal()" class="px-2.5 py-1 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-cyan-100 font-semibold">🎞️ Mở Kho Intro &amp; Ảnh 3D</button>
+                  <span class="font-semibold text-cyan-200">🎞️ Clip chèn Opening / Chuyển cảnh / Ending <span class="text-[10px] font-normal text-zinc-400">(Tùy chọn — tách biệt hoàn toàn khỏi kịch bản AI)</span></span>
+                  <button type="button" onclick="loadInsertClipOptions()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-200">🔄 Làm mới kho</button>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div>
-                    <label class="block text-[10px] text-zinc-400 mb-0.5">Chế độ tự dựng 3D:</label>
-                    <select id="longform-three-mode" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="off">Tắt (Chỉ dùng clip chọn sẵn)</option>
-                      <option value="auto">🤖 AI Tự dựng Thẻ Kính 3D</option>
-                      <option value="3d_title_glass">✨ Thẻ Kính 3D + Bokeh</option>
-                      <option value="3d_photo_carousel">🎞️ Triển lãm Ảnh Kính 3D</option>
-                      <option value="3d_polaroid_wall">🖼️ Tường Ảnh Polaroid 3D</option>
-                    </select>
-                  </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   <div>
                     <label class="block text-[10px] text-zinc-400 mb-0.5">🎬 Clip Opening (Đầu video):</label>
-                    <select id="longform-three-cached" onchange="onThreeCachedChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="">-- Không chọn --</option>
+                    <select id="longform-insert-opening" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <option value="">-- Không dùng --</option>
                     </select>
                   </div>
                   <div>
-                    <label class="block text-[10px] text-zinc-400 mb-0.5">🔀 Clip Chuyển tiếp (Giữa chương):</label>
-                    <select id="longform-three-transition" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="">-- Không chèn giữa --</option>
+                    <label class="block text-[10px] text-zinc-400 mb-0.5">🔀 Chuyển cảnh chung (Giữa chương):</label>
+                    <select id="longform-insert-transition" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <option value="">-- Không dùng --</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-zinc-400 mb-0.5">🏁 Clip Ending (Cuối video):</label>
+                    <select id="longform-insert-ending" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <option value="">-- Không dùng --</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-zinc-400 mb-0.5">✨ Kiểu chuyển cảnh mượt:</label>
+                    <select id="longform-insert-xfade" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <option value="fade">Fade mượt (Mặc định)</option>
+                      <option value="dissolve">Dissolve hòa tan</option>
+                      <option value="smoothleft">Trượt êm sang trái</option>
+                      <option value="slideleft">Slide sang trái</option>
+                      <option value="wipeleft">Wipe quét ngang</option>
+                      <option value="circleopen">Mở vòng tròn</option>
+                      <option value="zoomin">Zoom nhẹ</option>
+                      <option value="fadeblack">Qua đen điện ảnh</option>
                     </select>
                   </div>
                 </div>
-                <input id="longform-three-title" type="hidden" value="" />
-                <input id="longform-three-routes" type="hidden" value="" />
-                <div id="three-preview-wrap" class="hidden pt-1 space-y-1">
-                  <div class="text-[10px] text-emerald-300 font-semibold" id="three-preview-label"></div>
-                  <video id="three-preview-video" controls playsinline class="w-full max-h-40 rounded-lg bg-black border border-zinc-800"></video>
+                <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-zinc-800/80">
+                  <span class="text-[10px] text-zinc-400">⬆️ Upload nhanh clip Gemini/tự quay:</span>
+                  <select id="lf-ins-up-role" class="rounded bg-zinc-900 border border-zinc-700 px-2 py-1 text-[10px] text-zinc-200">
+                    <option value="opening">Opening</option>
+                    <option value="transition">Chuyển cảnh giữa</option>
+                    <option value="ending">Ending</option>
+                  </select>
+                  <input id="lf-ins-up-file" type="file" accept=".mp4,.mov,.webm,.mkv,video/*" class="flex-1 min-w-[160px] text-[10px] text-zinc-300 file:mr-2 file:px-2 file:py-0.5 file:rounded file:border-0 file:bg-zinc-800 file:text-zinc-200" />
+                  <button type="button" onclick="quickUploadInsertClip('lf-ins-up-file', 'lf-ins-up-role', true)" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 text-[10px] font-semibold">Upload &amp; Chọn</button>
                 </div>
+                <p class="text-[10px] text-zinc-500">💡 Mẹo: Muốn chọn clip chuyển cảnh RIÊNG cho từng chặng (Chương 1→2, 2→3...), hãy render hoặc mở nút <b>⚡ Tinh chỉnh nhanh</b> sau khi có Output.</p>
               </div>
             </div>
           </div>
@@ -1209,71 +1215,6 @@
   </div>
 
   <!-- Output Meta, Thumbnail & Social Copy Modal -->
-  <!-- POPUP VIDEO REVIEW FOR STUDIO 3D -->
-  <div id="s3d-video-review-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-3 sm:p-4" onclick="closeStudio3DVideoReview()">
-    <div class="w-full max-w-4xl glass rounded-2xl border border-cyan-500/40 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
-      <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <h3 id="s3d-vr-title" class="text-sm sm:text-base font-bold text-cyan-200 truncate">🎬 Review Video 3D</h3>
-          <div id="s3d-vr-sub" class="text-[11px] text-zinc-400 truncate"></div>
-        </div>
-        <button type="button" onclick="closeStudio3DVideoReview()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 shrink-0">Đóng</button>
-      </div>
-      <div class="p-4 space-y-3 overflow-y-auto text-xs">
-        <div class="rounded-xl bg-black border border-zinc-800 overflow-hidden flex items-center justify-center max-h-[58vh]">
-          <video id="s3d-vr-video" controls autoplay playsinline class="w-full max-h-[58vh] object-contain"></video>
-        </div>
-        <div id="s3d-vr-meta" class="rounded-xl bg-zinc-950/75 border border-zinc-800 p-3 text-zinc-300 space-y-1"></div>
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="btn-s3d-vr-load" class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-semibold">✏️ Nạp Settings lên Form</button>
-            <button type="button" id="btn-s3d-vr-attach" class="px-3 py-1.5 rounded-xl bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 font-semibold">📌 Gắn vào Tạo Video</button>
-            <a id="btn-s3d-vr-dl" href="#" download class="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 font-semibold">⬇️ Tải về (.mp4)</a>
-          </div>
-          <button type="button" id="btn-s3d-vr-del" class="px-3 py-1.5 rounded-xl bg-rose-900/50 hover:bg-rose-800 text-rose-200 font-semibold">🗑️ Xóa clip</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- INTERACTIVE 3D MODEL VIEWER & PROMPT-TO-3D MODAL -->
-  <div id="s3d-model-viewer-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-3 sm:p-4" onclick="close3DModelViewer()">
-    <div class="w-full max-w-4xl glass rounded-2xl border border-emerald-500/40 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
-      <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <h3 id="s3d-mv-title" class="text-sm sm:text-base font-bold text-emerald-200 truncate">👁️ Review Model 3D (Xoay 360°)</h3>
-          <p class="text-[11px] text-zinc-400">Kéo chuột để xoay 360°, cuộn chuột để phóng to/thu nhỏ.</p>
-        </div>
-        <button type="button" onclick="close3DModelViewer()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 shrink-0">Đóng</button>
-      </div>
-      <div class="p-4 space-y-3 overflow-y-auto text-xs">
-        <!-- Quick switch bar for built-in + library models -->
-        <div id="s3d-mv-quickbar" class="flex flex-wrap items-center gap-1.5">
-          <button type="button" onclick="open3DModelViewer('builtin:vietnam_map', '🗺️ Bản đồ Việt Nam 3D (Hoàng Sa & Trường Sa)')" class="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-100 font-semibold">🗺️ Bản đồ Việt Nam 3D</button>
-          <button type="button" onclick="open3DModelViewer('builtin:vf3', '🚗 Xe VinFast VF3 (PBR)')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-semibold">🚗 Xe VF3</button>
-          <button type="button" onclick="open3DModelViewer('builtin:plane', '✈️ Máy bay 3D')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-semibold">✈️ Máy bay</button>
-          <button type="button" onclick="open3DModelViewer('builtin:traveler', '🧍 Du khách 3D')" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/50 text-indigo-200 font-semibold">🧍 Du khách</button>
-          <button type="button" onclick="open3DModelViewer('builtin:nature', '🌲 Núi & Cây cối 3D')" class="px-2.5 py-1 rounded-lg bg-green-500/20 hover:bg-green-500/35 border border-green-400/50 text-green-200 font-semibold">🌲 Núi &amp; Cây</button>
-          <span id="s3d-mv-glb-pills" class="contents"></span>
-        </div>
-
-        <div class="relative rounded-xl bg-[#07182b] border border-zinc-800 overflow-hidden h-[420px] flex items-center justify-center">
-          <canvas id="s3d-mv-canvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
-          <div id="s3d-mv-loading" class="hidden absolute inset-0 bg-black/60 flex items-center justify-center text-cyan-200 font-semibold">⏳ Đang tải model 3D...</div>
-        </div>
-
-        <!-- Save AI generated model bar -->
-        <div id="s3d-mv-save-bar" class="hidden flex-wrap items-center justify-between gap-2 rounded-xl bg-violet-950/35 border border-violet-500/45 p-3">
-          <div class="text-violet-200">✨ Model AI vừa vẽ xong — xoay kiểm tra rồi bấm Lưu thành <code>.glb</code> vào Kho!</div>
-          <div class="flex items-center gap-2">
-            <input id="s3d-mv-save-name" type="text" placeholder="ten_file.glb" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1 text-zinc-100 mono" />
-            <button type="button" id="btn-s3d-mv-save" onclick="saveGenerated3DModelToLibrary()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">💾 Lưu thành .glb vào Kho</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- QUICK TWEAK OUTPUT MODAL -->
   <div id="quick-tweak-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4" onclick="closeQuickTweakModal()">
     <div class="w-full max-w-2xl glass rounded-2xl border border-cyan-500/40 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]" onclick="event.stopPropagation()">
@@ -1290,14 +1231,14 @@
         <div>
           <label class="block text-[11px] text-zinc-400 mb-1">Chọn phần muốn tinh chỉnh</label>
           <select id="qt-mode" onchange="onQuickTweakModeChange()" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100 font-semibold">
-            <option value="audio_only">🎙️ Chỉ sửa Giọng đọc / Lời thoại / Nhạc nền (3–12 giây, giữ 100% hình)</option>
-            <option value="intro_3d">🗺️ Đổi / Gắn Intro 3D đầu video (từ Studio 3D)</option>
+            <option value="audio_only">🎙️ Sửa Giọng đọc / Note AI viết lại lời thoại / Nhạc nền (tự khớp lại phụ đề)</option>
+            <option value="insert_clips">🎬 Chèn / Đổi Opening, Chuyển cảnh giữa &amp; Ending (xfade mượt)</option>
             <option value="face_privacy">🛡️ Sửa Che Mặt / Biển số (kèm bỏ che theo khoảng giây)</option>
             <option value="banner_subs">🏷️ Sửa Banner / Tiêu đề / Phụ đề</option>
           </select>
         </div>
 
-        <!-- Audio Only Panel -->
+        <!-- Audio Only & AI Rewrite Panel -->
         <div id="qt-panel-audio" class="space-y-3 rounded-xl bg-zinc-950/70 border border-zinc-800 p-3">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -1320,16 +1261,75 @@
               <span id="qt-bgm-vol-lbl" class="mono text-cyan-300 w-9">20%</span>
             </div>
           </div>
-          <div id="qt-chapters-wrap" class="space-y-2 hidden">
-            <div class="text-[11px] font-semibold text-amber-300">📝 Sửa nhanh lời thoại từng chương (sẽ tự TTS lại nếu bạn sửa chữ):</div>
+          <div id="qt-chapters-wrap" class="space-y-2.5 hidden">
+            <div class="rounded-xl bg-indigo-950/30 border border-indigo-500/35 p-2.5 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-indigo-200">✨ Note chỗ chưa ưng để AI viết lại lời thoại (giữ khớp thời lượng cảnh)</span>
+                <button type="button" id="btn-qt-ai-rewrite" onclick="rewriteOutputScriptWithAI()" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold">✨ AI viết lại theo Note</button>
+              </div>
+              <textarea id="qt-ai-note" rows="2" placeholder="VD: Chương 2 câu đầu nghe hơi sến, đổi tự nhiên hơn và nhắc rõ quán Cà phê Gió; câu kết chương cuối rút gọn lại..." class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100"></textarea>
+            </div>
+            <div class="text-[11px] font-semibold text-amber-300">📝 Lời thoại từng chương (khi đổi chữ, hệ thống tự dựng lại giọng + phụ đề khớp từ base_video):</div>
             <div id="qt-chapters-list" class="space-y-2 max-h-44 overflow-y-auto pr-1"></div>
           </div>
         </div>
 
-        <!-- Intro 3D Panel -->
-        <div id="qt-panel-intro3d" class="hidden space-y-2.5 rounded-xl bg-zinc-950/70 border border-cyan-500/25 p-3">
-          <label class="block text-[11px] text-cyan-200 font-semibold">Chọn clip Intro 3D từ Kho Studio 3D:</label>
-          <select id="qt-intro3d" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-zinc-100"></select>
+        <!-- Insert Clips Panel (Opening / Transition Shared & Per-chapter / Ending + AI Prompts) -->
+        <div id="qt-panel-inserts" class="hidden space-y-3 rounded-xl bg-zinc-950/70 border border-cyan-500/25 p-3">
+          <div class="flex flex-wrap items-center gap-2 pb-2 border-b border-zinc-800/80">
+            <span class="text-[10px] text-cyan-200 font-semibold">⬆️ Upload clip mới:</span>
+            <select id="qt-ins-up-role" class="rounded bg-zinc-900 border border-zinc-700 px-2 py-1 text-[10px] text-zinc-200">
+              <option value="opening">Opening</option>
+              <option value="transition">Chuyển cảnh giữa</option>
+              <option value="ending">Ending</option>
+            </select>
+            <input id="qt-ins-up-file" type="file" accept=".mp4,.mov,.webm,.mkv,video/*" class="flex-1 min-w-[150px] text-[10px] text-zinc-300 file:mr-2 file:px-2 file:py-0.5 file:rounded file:border-0 file:bg-zinc-800 file:text-zinc-200" />
+            <button type="button" onclick="quickUploadInsertClip('qt-ins-up-file', 'qt-ins-up-role', false)" class="px-2.5 py-1 rounded-lg bg-cyan-600/35 hover:bg-cyan-600/50 border border-cyan-400/50 text-cyan-100 text-[10px] font-semibold">Upload</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-[10px] text-zinc-400 mb-1">🎬 Clip Opening:</label>
+              <select id="qt-ins-opening" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-zinc-400 mb-1">🔀 Chuyển cảnh chung:</label>
+              <select id="qt-ins-trans-default" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-zinc-400 mb-1">🏁 Clip Ending:</label>
+              <select id="qt-ins-ending" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100"></select>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[10px] text-zinc-400 mb-1">✨ Kiểu chuyển cảnh mượt (xfade):</label>
+              <select id="qt-ins-xfade" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100">
+                <option value="fade">Fade mượt (Mặc định)</option>
+                <option value="dissolve">Dissolve hòa tan</option>
+                <option value="smoothleft">Trượt êm sang trái</option>
+                <option value="slideleft">Slide sang trái</option>
+                <option value="wipeleft">Wipe quét ngang</option>
+                <option value="circleopen">Mở vòng tròn</option>
+                <option value="zoomin">Zoom nhẹ</option>
+                <option value="fadeblack">Qua đen điện ảnh</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-zinc-400 mb-1">⏱️ Thời lượng chuyển cảnh (giây):</label>
+              <input id="qt-ins-xfade-dur" type="number" min="0.2" max="0.8" step="0.1" value="0.5" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-zinc-100" />
+            </div>
+          </div>
+          <details id="qt-ins-per-chap-details" class="rounded-xl bg-zinc-900/60 border border-zinc-800 p-2.5">
+            <summary class="cursor-pointer text-[11px] font-semibold text-amber-200">🔀 Tùy chỉnh clip RIÊNG cho từng chặng (Chương 1→2, 2→3...)</summary>
+            <div id="qt-ins-per-chap-list" class="mt-2 space-y-2 max-h-40 overflow-y-auto pr-1"></div>
+          </details>
+          <div class="rounded-xl bg-indigo-950/30 border border-indigo-500/30 p-2.5 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-indigo-200">🤖 Cần tạo clip bằng Google Gemini / Veo cho hợp mạch?</span>
+              <button type="button" id="btn-qt-suggest-prompts" onclick="suggestInsertPromptsForOutput()" class="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-white text-[10px] font-semibold">✨ AI gợi ý Prompt Gemini</button>
+            </div>
+            <div id="qt-ins-prompts-box" class="hidden space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+          </div>
         </div>
 
         <!-- Face Privacy Panel -->
@@ -1637,9 +1637,6 @@
       </button>
       <button data-tab="tab8" onclick="switchTab('tab8')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
         📁 Quản lý Project
-      </button>
-      <button data-tab="tab9" onclick="switchTab('tab9')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-cyan-200 hover:bg-zinc-800 transition whitespace-nowrap">
-        🗺️ Studio 3D
       </button>
     </div>
   </header>
@@ -3166,158 +3163,6 @@
       </div>
     </section>
 
-    <!-- TAB 9: STUDIO ẢNH 3D & KHO INTRO / CHUYỂN TIẾP (Gemini Upload + Ảnh Thật) -->
-    <section id="tab9" class="tab-panel hidden space-y-5">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 class="text-lg font-bold text-cyan-200 flex items-center gap-2">🎞️ Studio Ảnh 3D &amp; Kho Intro / Chuyển tiếp</h2>
-          <p class="text-xs text-zinc-400">Trình diễn ảnh thật từ Project (Triển lãm Kính 3D / Polaroid 3D), tạo Prompt chuẩn Papercraft cho Gemini/Veo, và Upload clip để chèn làm Opening hoặc Chuyển tiếp giữa chương.</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" onclick="suggestStudio3DFromProject()" class="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 text-xs font-semibold">✨ Nạp ảnh &amp; tiêu đề từ Project</button>
-          <button type="button" onclick="refreshStudio3DLibrary()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold">🔄 Làm mới Kho</button>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <!-- Left: Real Photo 3D Builder + Upload Video + Gemini Prompt -->
-        <div class="lg:col-span-7 space-y-4">
-          <!-- 1. Real Photo & Title 3D Builder -->
-          <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-4">
-            <div class="text-xs font-bold text-amber-200">📸 Tạo Clip Ảnh Thật &amp; Tiêu đề 3D (Dùng ảnh từ Tách Ảnh Đẹp)</div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div>
-                <label class="block text-[11px] text-zinc-400 mb-1">Mẫu trình diễn 3D</label>
-                <select id="s3d-template" onchange="onStudio3DTemplateChange()" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100">
-                  <option value="3d_photo_carousel">🎞️ Triển lãm Ảnh Kính 3D (Parallax)</option>
-                  <option value="3d_polaroid_wall">🖼️ Tường Ảnh Polaroid 3D</option>
-                  <option value="3d_title_glass">✨ Thẻ Kính Tiêu đề 3D + Bokeh</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-[11px] text-zinc-400 mb-1">Khung hình</label>
-                <select id="s3d-aspect" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100">
-                  <option value="16:9">16:9 (Vlog / YouTube)</option>
-                  <option value="9:16">9:16 (TikTok / Reels)</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-[11px] text-zinc-400 mb-1">Thời lượng (giây)</label>
-                <input id="s3d-duration" type="number" min="2" max="10" step="0.5" value="5" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100 mono" />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div>
-                <label class="block text-[11px] text-zinc-400 mb-1">Tiêu đề chính</label>
-                <input id="s3d-title" type="text" value="" placeholder="VD: KHOẢNH KHẮC ĐÁNG NHỚ" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
-              </div>
-              <div>
-                <label class="block text-[11px] text-zinc-400 mb-1">Phụ đề / Tagline</label>
-                <input id="s3d-subtitle" type="text" value="" placeholder="VD: Hành trình 2026" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
-              </div>
-            </div>
-
-            <!-- Polaroid / Carousel Photo Picker -->
-            <div id="s3d-polaroid-panel" class="space-y-2.5 rounded-xl bg-zinc-950/70 border border-amber-500/25 p-3">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-amber-200">🖼️ Chọn tối đa 6 ảnh từ Project (Tách Ảnh Đẹp)</span>
-                <span id="s3d-polaroid-count" class="text-[11px] text-zinc-400">0/6 đã chọn</span>
-              </div>
-              <div id="s3d-polaroid-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-56 overflow-y-auto pr-1">
-                <div class="col-span-full text-xs text-zinc-500 py-4 text-center">Bấm "✨ Nạp ảnh &amp; tiêu đề từ Project" để tải ảnh đẹp.</div>
-              </div>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div class="flex items-center gap-2 text-xs">
-                <span class="text-zinc-400 text-[11px]">Màu nhấn:</span>
-                <input id="s3d-accent" type="color" value="#38BDF8" class="w-7 h-7 rounded bg-transparent border-0 cursor-pointer" />
-                <label class="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer ml-2">
-                  <input id="s3d-force" type="checkbox" class="accent-cyan-500" />
-                  <span>Render lại từ đầu</span>
-                </label>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <button type="button" onclick="enqueueStudio3DScene()" class="px-3.5 py-2 rounded-xl bg-indigo-600/35 hover:bg-indigo-600/50 border border-indigo-400/50 text-indigo-100 text-xs font-bold">➕ Thêm vào Hàng đợi</button>
-                <button type="button" id="btn-s3d-render" onclick="renderStudio3DScene()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white text-xs font-bold shadow-lg shadow-cyan-950/50">🎬 Render Ngay</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 2. Upload External Video (Gemini / Veo / Self-shot) as Opening or Transition -->
-          <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-3 text-xs">
-            <div class="font-bold text-emerald-200">⬆️ Upload Video (từ Gemini / Veo hoặc ngoài) làm Opening / Chuyển tiếp</div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input id="s3d-up-clip-title" type="text" placeholder="Tên gợi nhớ (VD: Intro Bản đồ Gemini)..." class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-zinc-100" />
-              <select id="s3d-up-clip-role" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-zinc-100">
-                <option value="opening">🎬 Dùng làm Opening (Đầu video)</option>
-                <option value="transition">🔀 Dùng làm Chuyển tiếp (Giữa chương)</option>
-              </select>
-              <select id="s3d-up-clip-ar" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-zinc-100">
-                <option value="16:9">16:9 (Ngang)</option>
-                <option value="9:16">9:16 (Dọc)</option>
-              </select>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 bg-zinc-950/70 border border-zinc-800 rounded-xl p-2.5">
-              <input id="s3d-up-clip-file" type="file" accept=".mp4,.mov,.webm" class="flex-1 text-[11px] text-zinc-300" />
-              <button type="button" id="btn-s3d-up-clip" onclick="uploadClipToStudio3D()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600/35 hover:bg-emerald-600/55 border border-emerald-400/55 text-emerald-100 font-semibold">⬆️ Upload vào Kho</button>
-            </div>
-          </div>
-
-          <!-- 3. AI Prompt Generator for Gemini / Veo Papercraft 3D -->
-          <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-2.5 text-xs">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="font-bold text-violet-200">🤖 Tạo Prompt chuẩn Papercraft 3D Diorama (Copy sang Gemini / Veo)</span>
-              <button type="button" id="btn-s3d-gem-prompt" onclick="generateGemini3DPrompt()" class="px-3 py-1 rounded-lg bg-violet-600/40 hover:bg-violet-600/60 border border-violet-400/60 text-violet-100 font-semibold">✨ Tạo Prompt</button>
-            </div>
-            <textarea id="s3d-gem-brief" rows="2" placeholder="Nhập tóm tắt chuyến đi / sản phẩm (VD: Bay từ TP.HCM ra Đà Nẵng, lái VF3 thăm cố đô Huế và Hoàng Sa, Trường Sa)..." class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100"></textarea>
-            <div id="s3d-gem-out-wrap" class="hidden space-y-1.5">
-              <textarea id="s3d-gem-prompt-out" rows="3" readonly class="w-full rounded-xl bg-zinc-950/90 border border-violet-500/40 px-3 py-2 text-emerald-200 mono text-[11px]"></textarea>
-              <button type="button" onclick="copyGemini3DPrompt()" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-200 font-semibold">📋 Copy Prompt sang Gemini</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Right: Live Preview + Render Queue + Clip Library -->
-        <div class="lg:col-span-5 space-y-4">
-          <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-white">📺 Xem trước Clip</span>
-              <span id="s3d-preview-status" class="text-[11px] text-cyan-300">Chưa chọn</span>
-            </div>
-            <div class="rounded-xl bg-black border border-zinc-800 overflow-hidden aspect-video flex items-center justify-center">
-              <video id="s3d-preview-video" controls playsinline class="w-full h-full hidden"></video>
-              <div id="s3d-preview-empty" class="text-xs text-zinc-500 p-6 text-center">Bấm "🎬 Render Ngay", Upload clip Gemini, hoặc chọn clip bên dưới.</div>
-            </div>
-            <div id="s3d-preview-meta" class="hidden text-[11px] text-zinc-300 bg-zinc-950/70 border border-zinc-800 rounded-xl p-2.5"></div>
-          </div>
-
-          <!-- Render Queue -->
-          <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-2.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-indigo-200">⏳ Hàng đợi Render (Chạy nền)</span>
-              <button type="button" onclick="pollStudio3DQueue()" class="text-[11px] text-zinc-400 hover:text-white">🔄 Cập nhật</button>
-            </div>
-            <div id="s3d-queue-list" class="space-y-1.5 max-h-36 overflow-y-auto pr-1 text-xs">
-              <div class="text-zinc-500 text-[11px]">Chưa có job nào trong hàng đợi.</div>
-            </div>
-          </div>
-
-          <!-- Saved Clips Library (Opening + Transition + Real Photos 3D) -->
-          <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-white">📚 Kho Clip Opening &amp; Chuyển tiếp (Pop-up Review)</span>
-              <span id="s3d-lib-count" class="text-[11px] text-zinc-400">0 clip</span>
-            </div>
-            <div id="s3d-library-list" class="space-y-2 max-h-[42vh] overflow-y-auto pr-1 text-xs">
-              <div class="text-zinc-500 text-center py-6">Đang tải kho clip...</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- TAB 8 MOVE VIDEOS MODAL -->
     <div id="tab8-move-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeTab8MoveModal()">
       <div class="w-full max-w-md glass rounded-2xl border border-zinc-700 p-5 space-y-4" onclick="event.stopPropagation()">
@@ -3430,7 +3275,6 @@
       if (tabId === 'tab6') loadOutputGallery();
       if (tabId === 'tab7') loadTab7PhotoStudio();
       if (tabId === 'tab8') loadTab8Projects();
-      if (tabId === 'tab9') loadStudio3D();
     }
 
     async function openExplorer(relPath, selectFile = false, projectId = '') {
@@ -6454,7 +6298,7 @@
         m.classList.remove('hidden');
         m.classList.add('flex');
       }
-      if (typeof loadThreeCacheOptions === 'function') loadThreeCacheOptions();
+      if (typeof loadInsertClipOptions === 'function') loadInsertClipOptions();
     }
 
     function closeAutoPipelineModal() {
@@ -7302,11 +7146,10 @@
         trailer_clip_rels: getSelectedTrailerClipRels(),
         trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
         trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
-        three_scene_mode: document.getElementById('longform-three-mode')?.value || 'off',
-        three_scene_title: document.getElementById('longform-three-title')?.value?.trim() || '',
-        three_route_points: document.getElementById('longform-three-routes')?.value?.trim() || '',
-        three_cached_file: document.getElementById('longform-three-cached')?.value || '',
-        three_transition_file: document.getElementById('longform-three-transition')?.value || '',
+        insert_opening: document.getElementById('longform-insert-opening')?.value || '',
+        insert_transition_default: document.getElementById('longform-insert-transition')?.value || '',
+        insert_ending: document.getElementById('longform-insert-ending')?.value || '',
+        insert_xfade_style: document.getElementById('longform-insert-xfade')?.value || 'fade',
         longform_random_mode: false,
         longform_random_count: 1,
         render_engine: engine,
@@ -7381,11 +7224,10 @@
       if (Array.isArray(cfg.trailer_clip_rels)) state.trailerSelectedRels = [...cfg.trailer_clip_rels];
       if (cfg.trailer_label !== undefined) setVal('longform-trailer-label', cfg.trailer_label || 'TẬP TIẾP THEO');
       if (cfg.trailer_hook_text !== undefined) setVal('longform-trailer-hook', cfg.trailer_hook_text);
-      setVal('longform-three-mode', cfg.three_scene_mode || 'off');
-      if (cfg.three_scene_title !== undefined) setVal('longform-three-title', cfg.three_scene_title);
-      if (cfg.three_route_points !== undefined) setVal('longform-three-routes', cfg.three_route_points);
-      if (cfg.three_cached_file !== undefined) setVal('longform-three-cached', cfg.three_cached_file);
-      if (cfg.three_transition_file !== undefined) setVal('longform-three-transition', cfg.three_transition_file);
+      if (cfg.insert_opening !== undefined) setVal('longform-insert-opening', cfg.insert_opening);
+      if (cfg.insert_transition_default !== undefined) setVal('longform-insert-transition', cfg.insert_transition_default);
+      if (cfg.insert_ending !== undefined) setVal('longform-insert-ending', cfg.insert_ending);
+      if (cfg.insert_xfade_style !== undefined) setVal('longform-insert-xfade', cfg.insert_xfade_style || 'fade');
       if (typeof toggleOverviewTrailerUi === 'function') toggleOverviewTrailerUi();
       setChk('chk-longform-random', cfg.longform_random_mode);
       setVal('longform-random-count', cfg.longform_random_count);
@@ -8394,11 +8236,10 @@
         trailer_clip_rels: getSelectedTrailerClipRels(),
         trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
         trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
-        three_scene_mode: document.getElementById('longform-three-mode')?.value || 'off',
-        three_scene_title: document.getElementById('longform-three-title')?.value?.trim() || '',
-        three_route_points: document.getElementById('longform-three-routes')?.value?.trim() || '',
-        three_cached_file: document.getElementById('longform-three-cached')?.value || '',
-        three_transition_file: document.getElementById('longform-three-transition')?.value || '',
+        insert_opening: document.getElementById('longform-insert-opening')?.value || '',
+        insert_transition_default: document.getElementById('longform-insert-transition')?.value || '',
+        insert_ending: document.getElementById('longform-insert-ending')?.value || '',
+        insert_xfade_style: document.getElementById('longform-insert-xfade')?.value || 'fade',
         longform_random_mode,
         longform_random_count,
         project_ids: projectIds,
@@ -11243,1145 +11084,103 @@
       }
     }
 
-    async function loadThreeCacheOptions() {
-      const sel = document.getElementById('longform-three-cached');
-      const selTr = document.getElementById('longform-three-transition');
-      if (!sel && !selTr) return;
-      const curVal = sel?.value || '';
-      const curTr = selTr?.value || '';
+    const insertClipsState = { items: [] };
+
+    function _renderInsertSelectOptions(items, emptyLabel = '-- Không dùng --', preferredRole = '') {
+      const roleIcon = (r) => (r === 'transition' ? '🔀 ' : (r === 'ending' ? '🏁 ' : '🎬 '));
+      const sorted = [...(items || [])].sort((a, b) => {
+        if (preferredRole) {
+          const am = a.role === preferredRole ? 0 : 1;
+          const bm = b.role === preferredRole ? 0 : 1;
+          if (am !== bm) return am - bm;
+        }
+        return (b.uploaded_at || 0) - (a.uploaded_at || 0);
+      });
+      return `<option value="">${escapeHtml(emptyLabel)}</option>` + sorted.map((it) =>
+        `<option value="${escapeHtml(it.filename)}">${roleIcon(it.role)}${escapeHtml(it.label || it.filename)} (${escapeHtml(it.aspect_ratio || '16:9')} · ${it.duration_sec || 0}s)</option>`
+      ).join('');
+    }
+
+    async function loadInsertClipOptions(preserveSelection = true) {
+      const ids = [
+        ['longform-insert-opening', '-- Không dùng --', 'opening'],
+        ['longform-insert-transition', '-- Không dùng --', 'transition'],
+        ['longform-insert-ending', '-- Không dùng --', 'ending'],
+      ];
+      const prevVals = {};
+      if (preserveSelection) {
+        ids.forEach(([id]) => { const el = document.getElementById(id); if (el) prevVals[id] = el.value; });
+      }
       try {
-        const res = await api('/api/three/cache');
-        const items = res?.items || [];
-        const optsHtml = items.map((it) => {
-          const roleTag = it.role === 'transition' ? '🔀 ' : '🎬 ';
-          return `<option value="${escapeHtml(it.filename)}">${roleTag}${escapeHtml(it.title || it.filename)} (${escapeHtml(it.aspect_ratio)} · ${it.duration_sec}s)</option>`;
-        }).join('');
-        if (sel) {
-          sel.innerHTML = '<option value="">-- Không chọn --</option>' + optsHtml;
-          if (curVal && items.some((x) => x.filename === curVal)) sel.value = curVal;
-        }
-        if (selTr) {
-          selTr.innerHTML = '<option value="">-- Không chèn giữa --</option>' + optsHtml;
-          if (curTr && items.some((x) => x.filename === curTr)) selTr.value = curTr;
-        }
+        const res = await api('/api/inserts');
+        const items = Array.isArray(res?.items) ? res.items : [];
+        insertClipsState.items = items;
+        ids.forEach(([id, lbl, role]) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.innerHTML = _renderInsertSelectOptions(items, lbl, role);
+          if (prevVals[id] && items.some((x) => x.filename === prevVals[id])) el.value = prevVals[id];
+        });
       } catch (_) {}
     }
 
-    function onThreeCachedChange() {
-      const sel = document.getElementById('longform-three-cached');
-      const wrap = document.getElementById('three-preview-wrap');
-      const vid = document.getElementById('three-preview-video');
-      const lbl = document.getElementById('three-preview-label');
-      const fname = sel?.value || '';
-      if (!fname || !wrap || !vid) {
-        if (wrap) wrap.classList.add('hidden');
-        return;
-      }
-      vid.src = `/api/three/file/${encodeURIComponent(fname)}`;
-      if (lbl) lbl.textContent = `📚 Đang xem từ Kho Studio 3D: ${fname}`;
-      wrap.classList.remove('hidden');
-    }
-
-    function openStudio3DFromModal() {
-      if (typeof closeAutoPipelineModal === 'function') closeAutoPipelineModal();
-      switchTab('tab9');
-    }
-
-    const studio3dState = {
-      stops: [
-        { name: 'Hà Nội', lat: 21.0285, lon: 105.8542, vehicle: 'plane' },
-        { name: 'Đà Nẵng', lat: 16.0544, lon: 108.2022, vehicle: 'car' },
-        { name: 'Hội An', lat: 15.8801, lon: 108.3380, vehicle: 'car' },
-      ],
-      availablePhotos: [],
-      selectedPhotoPaths: [],
-      loadedOnce: false,
-    };
-
-    function loadStudio3D() {
-      if (!studio3dState.loadedOnce) {
-        studio3dState.loadedOnce = true;
-        renderStudio3DStops();
-        onStudio3DTemplateChange();
-        suggestStudio3DFromProject(true);
-      }
-      refreshStudio3DLibrary();
-      refreshStudio3DModels();
-      pollStudio3DQueue();
-    }
-
-    function onStudio3DTemplateChange() {
-      const tpl = document.getElementById('s3d-template')?.value || '3d_travel_map';
-      document.getElementById('s3d-travel-panel')?.classList.toggle('hidden', tpl !== '3d_travel_map');
-      document.getElementById('s3d-polaroid-panel')?.classList.toggle('hidden', tpl === '3d_title_glass');
-    }
-
-    function setStudio3DCarColor(hex) {
-      const el = document.getElementById('s3d-car-color');
-      if (el) el.value = hex;
-    }
-
-    function renderStudio3DStops() {
-      const box = document.getElementById('s3d-stops-list');
-      if (!box) return;
-      if (!studio3dState.stops.length) {
-        box.innerHTML = '<div class="text-[11px] text-zinc-500 py-2">Chưa có điểm dừng nào. Bấm "+ Thêm chặng" để thêm.</div>';
-        return;
-      }
-      box.innerHTML = studio3dState.stops.map((st, idx) => {
-        const hasCoord = typeof st.lat === 'number' && typeof st.lon === 'number' && !isNaN(st.lat) && !isNaN(st.lon);
-        const coordBadge = hasCoord
-          ? `<span class="text-[10px] text-emerald-300 mono whitespace-nowrap">${Number(st.lat).toFixed(2)}, ${Number(st.lon).toFixed(2)}</span>`
-          : `<span class="text-[10px] text-amber-300 whitespace-nowrap">Chưa tra GPS</span>`;
-        return `
-          <div class="flex flex-wrap items-center gap-1.5 bg-zinc-900/90 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs">
-            <span class="w-5 text-center font-bold text-cyan-300">${idx + 1}.</span>
-            <input type="text" value="${escapeHtml(st.name || '')}" onchange="updateStudio3DStop(${idx}, 'name', this.value)" placeholder="Tên tỉnh / địa danh..." class="flex-1 min-w-[140px] rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1 text-xs text-white" />
-            <select onchange="updateStudio3DStop(${idx}, 'vehicle', this.value)" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-xs text-zinc-100">
-              <option value="car" ${st.vehicle !== 'plane' ? 'selected' : ''}>🚗 VF3</option>
-              <option value="plane" ${st.vehicle === 'plane' ? 'selected' : ''}>✈️ Máy bay</option>
-            </select>
-            ${coordBadge}
-            <div class="flex items-center gap-1">
-              <button type="button" onclick="moveStudio3DStop(${idx}, -1)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">↑</button>
-              <button type="button" onclick="moveStudio3DStop(${idx}, 1)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">↓</button>
-              <button type="button" onclick="removeStudio3DStop(${idx})" class="px-1.5 py-0.5 rounded bg-rose-900/50 hover:bg-rose-800 text-rose-200">✕</button>
-            </div>
-          </div>`;
-      }).join('');
-    }
-
-    function updateStudio3DStop(idx, field, val) {
-      const row = studio3dState.stops[idx];
-      if (!row) return;
-      row[field] = val;
-      if (field === 'name') {
-        delete row.lat;
-        delete row.lon;
-        renderStudio3DStops();
-      }
-    }
-
-    function addStudio3DStop() {
-      if (studio3dState.stops.length >= 8) {
-        toast('Tối đa 8 chặng trên bản đồ 3D.', 'warn');
-        return;
-      }
-      studio3dState.stops.push({ name: '', vehicle: 'car' });
-      renderStudio3DStops();
-    }
-
-    function moveStudio3DStop(idx, delta) {
-      const ni = idx + delta;
-      if (ni < 0 || ni >= studio3dState.stops.length) return;
-      const tmp = studio3dState.stops[idx];
-      studio3dState.stops[idx] = studio3dState.stops[ni];
-      studio3dState.stops[ni] = tmp;
-      renderStudio3DStops();
-    }
-
-    function removeStudio3DStop(idx) {
-      studio3dState.stops.splice(idx, 1);
-      renderStudio3DStops();
-    }
-
-    async function resolveStudio3DStops(silent = false) {
-      const clean = studio3dState.stops.filter((s) => String(s.name || '').trim());
-      if (!clean.length) {
-        if (!silent) toast('Vui lòng nhập ít nhất 1 địa điểm.', 'warn');
-        return false;
-      }
-      const btn = document.getElementById('btn-s3d-resolve');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tra GPS...'; }
-      try {
-        const res = await api('/api/three/resolve-route', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stops: clean }),
-        });
-        if (Array.isArray(res.stops) && res.stops.length) {
-          studio3dState.stops = res.stops;
-          renderStudio3DStops();
-        }
-        const kmEl = document.getElementById('s3d-route-km');
-        if (kmEl) kmEl.textContent = res.total_km ? `Tổng quãng đường: ~${res.total_km} km` : '';
-        if (res.unresolved && res.unresolved.length) {
-          toast(`Không tìm thấy tọa độ cho: ${res.unresolved.join(', ')}`, 'warn');
-        } else if (!silent) {
-          toast(`📍 Đã tra xong tọa độ ${res.stops?.length || 0} chặng!`, 'success');
-        }
-        return true;
-      } catch (e) {
-        if (!silent) toast(e.message, 'error');
-        return false;
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '📍 Tra tọa độ GPS (3 tầng)'; }
-      }
-    }
-
-    async function parseStudio3DBrief() {
-      const brief = document.getElementById('s3d-brief-input')?.value?.trim() || '';
-      if (!brief) {
-        toast('Hãy dán nội dung chuyến đi vào ô Brief trước.', 'warn');
-        return;
-      }
-      const btn = document.getElementById('btn-s3d-ai-brief');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ AI đang phân tích...'; }
-      try {
-        const res = await api('/api/three/resolve-route', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ brief_text: brief }),
-        });
-        if (Array.isArray(res.stops) && res.stops.length) {
-          studio3dState.stops = res.stops;
-          renderStudio3DStops();
-        }
-        if (res.title) {
-          const tEl = document.getElementById('s3d-title');
-          if (tEl) tEl.value = res.title;
-        }
-        if (res.subtitle) {
-          const sEl = document.getElementById('s3d-subtitle');
-          if (sEl) sEl.value = res.subtitle;
-        }
-        if (res.accent_color) {
-          const acEl = document.getElementById('s3d-accent');
-          if (acEl && /^#[0-9a-fA-F]{6}$/.test(res.accent_color)) acEl.value = res.accent_color;
-        }
-        if (res.car_color) {
-          const ccEl = document.getElementById('s3d-car-color');
-          if (ccEl && /^#[0-9a-fA-F]{6}$/.test(res.car_color)) ccEl.value = res.car_color;
-        }
-        if (res.map_theme) {
-          const mtEl = document.getElementById('s3d-map-theme');
-          if (mtEl) mtEl.value = res.map_theme;
-        }
-        const kmEl = document.getElementById('s3d-route-km');
-        if (kmEl) kmEl.textContent = res.total_km ? `Tổng quãng đường: ~${res.total_km} km` : '';
-        if (res.vehicle_model || res.landmark_model) {
-          await refreshStudio3DModels();
-          if (res.vehicle_model) {
-            const vm = document.getElementById('s3d-veh-model');
-            if (vm) vm.value = res.vehicle_model;
-          }
-          if (res.landmark_model) {
-            const lm = document.getElementById('s3d-lm-model');
-            if (lm) lm.value = res.landmark_model;
-          }
-        }
-        toast(`🤖 AI đã trích xuất ${res.stops?.length || 0} điểm đến & gắn tọa độ GPS!`, 'success');
-      } catch (e) {
-        toast(e.message, 'error');
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🤖 AI đọc Brief → Gợi ý'; }
-      }
-    }
-
-    async function suggestStudio3DFromProject(silent = false) {
-      try {
-        const pid = state.activeProjectId || '';
-        const res = await api('/api/three/suggest-from-project', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: pid }),
-        });
-        if (!silent && res.vlog_title) {
-          const tEl = document.getElementById('s3d-title');
-          if (tEl) tEl.value = res.vlog_title;
-        }
-        if (!silent && res.product_note) {
-          const bEl = document.getElementById('s3d-brief-input');
-          if (bEl && !bEl.value.trim()) bEl.value = res.product_note;
-        }
-        if (res.aspect_ratio) {
-          const aEl = document.getElementById('s3d-aspect');
-          if (aEl) aEl.value = res.aspect_ratio === '9:16' ? '9:16' : '16:9';
-        }
-        studio3dState.availablePhotos = Array.isArray(res.photos) ? res.photos : [];
-        if (!studio3dState.selectedPhotoPaths.length && studio3dState.availablePhotos.length) {
-          studio3dState.selectedPhotoPaths = studio3dState.availablePhotos.slice(0, 5).map((p) => p.path);
-        }
-        renderStudio3DPolaroidGrid();
-        if (!silent) toast(`✨ Đã nạp gợi ý & ${studio3dState.availablePhotos.length} ảnh từ Project!`, 'success');
-      } catch (e) {
-        if (!silent) toast(e.message, 'error');
-      }
-    }
-
-    function renderStudio3DPolaroidGrid() {
-      const grid = document.getElementById('s3d-polaroid-grid');
-      const cnt = document.getElementById('s3d-polaroid-count');
-      if (cnt) cnt.textContent = `${studio3dState.selectedPhotoPaths.length}/6 đã chọn`;
-      if (!grid) return;
-      if (!studio3dState.availablePhotos.length) {
-        grid.innerHTML = '<div class="col-span-full text-xs text-zinc-500 py-4 text-center">Chưa có ảnh trong "📸 Tách Ảnh Đẹp" của Project hiện tại.</div>';
-        return;
-      }
-      grid.innerHTML = studio3dState.availablePhotos.map((p) => {
-        const picked = studio3dState.selectedPhotoPaths.includes(p.path);
-        return `
-          <button type="button" onclick="toggleStudio3DPhoto('${escapeHtml(p.path)}')" class="relative rounded-lg overflow-hidden border-2 ${picked ? 'border-amber-400 ring-2 ring-amber-400/40' : 'border-zinc-800 opacity-75 hover:opacity-100'} aspect-[4/3] bg-zinc-900">
-            <img src="${escapeHtml(p.thumb_url || p.url)}" alt="${escapeHtml(p.filename)}" class="w-full h-full object-cover" />
-            ${picked ? '<span class="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-amber-500 text-black text-[10px] font-bold">✓</span>' : ''}
-          </button>`;
-      }).join('');
-    }
-
-    function toggleStudio3DPhoto(path) {
-      const idx = studio3dState.selectedPhotoPaths.indexOf(path);
-      if (idx >= 0) {
-        studio3dState.selectedPhotoPaths.splice(idx, 1);
-      } else {
-        if (studio3dState.selectedPhotoPaths.length >= 6) {
-          toast('Chỉ chọn tối đa 6 ảnh cho Tường Polaroid 3D.', 'warn');
-          return;
-        }
-        studio3dState.selectedPhotoPaths.push(path);
-      }
-      renderStudio3DPolaroidGrid();
-    }
-
-    function _collectStudio3DPayload() {
-      const tpl = document.getElementById('s3d-template')?.value || '3d_travel_map';
-      return {
-        template: tpl,
-        aspect_ratio: document.getElementById('s3d-aspect')?.value || '16:9',
-        duration_sec: parseFloat(document.getElementById('s3d-duration')?.value || '5') || 5,
-        title: document.getElementById('s3d-title')?.value?.trim() || 'HÀNH TRÌNH TRẢI NGHIỆM',
-        subtitle: document.getElementById('s3d-subtitle')?.value?.trim() || '',
-        stops: studio3dState.stops.filter((s) => s.name && typeof s.lat === 'number'),
-        car_color: document.getElementById('s3d-car-color')?.value || '#facc15',
-        show_characters: !!document.getElementById('s3d-show-chars')?.checked,
-        show_trees: !!document.getElementById('s3d-show-trees')?.checked,
-        camera_mode: document.getElementById('s3d-camera-mode')?.value || 'chase',
-        map_theme: document.getElementById('s3d-map-theme')?.value || 'emerald_relief',
-        vehicle_model: document.getElementById('s3d-veh-model')?.value || '',
-        character_model: document.getElementById('s3d-char-model')?.value || '',
-        landmark_model: document.getElementById('s3d-lm-model')?.value || '',
-        photos: (tpl === '3d_polaroid_wall' || tpl === '3d_travel_map') ? studio3dState.selectedPhotoPaths : [],
-        accent_color: document.getElementById('s3d-accent')?.value || '#38BDF8',
-        force_rerender: !!document.getElementById('s3d-force')?.checked,
-      };
-    }
-
-    async function renderStudio3DScene() {
-      const tpl = document.getElementById('s3d-template')?.value || '3d_travel_map';
-      if (tpl === '3d_travel_map') {
-        const missingCoord = studio3dState.stops.some((s) => s.name && (typeof s.lat !== 'number' || typeof s.lon !== 'number'));
-        if (missingCoord) await resolveStudio3DStops(true);
-      }
-      const btn = document.getElementById('btn-s3d-render');
-      const stEl = document.getElementById('s3d-preview-status');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang render 3D (~25-45s)...'; }
-      if (stEl) stEl.textContent = 'Đang render Three.js...';
-      try {
-        const res = await api('/api/three/preview', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(_collectStudio3DPayload()),
-        });
-        previewStudio3DClip(res.url, `${res.cached ? 'Từ cache' : 'Mới render'}: ${res.filename}`, res);
-        await refreshStudio3DLibrary();
-        await loadThreeCacheOptions();
-        toast('🎬 Đã dựng xong cảnh 3D và lưu vào Kho!', 'success');
-      } catch (e) {
-        if (stEl) stEl.textContent = `Lỗi render: ${String(e.message || e).slice(0, 140)}`;
-        toast(e.message, 'error');
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🎬 Render Ngay'; }
-      }
-    }
-
-    let _s3dQueueTimer = null;
-    async function enqueueStudio3DScene() {
-      const tpl = document.getElementById('s3d-template')?.value || '3d_travel_map';
-      if (tpl === '3d_travel_map') {
-        const missingCoord = studio3dState.stops.some((s) => s.name && (typeof s.lat !== 'number' || typeof s.lon !== 'number'));
-        if (missingCoord) await resolveStudio3DStops(true);
-      }
-      try {
-        await api('/api/three/queue/add', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(_collectStudio3DPayload()),
-        });
-        toast('⏳ Đã thêm cảnh 3D vào hàng đợi chạy nền!', 'success');
-        pollStudio3DQueue();
-      } catch (e) {
-        toast(e.message, 'error');
-      }
-    }
-
-    async function pollStudio3DQueue() {
-      const box = document.getElementById('s3d-queue-list');
-      try {
-        const res = await api('/api/three/queue/status');
-        const jobs = res?.jobs || [];
-        const hasActive = jobs.some((j) => j.status === 'queued' || j.status === 'running');
-        if (box) {
-          if (!jobs.length) {
-            box.innerHTML = '<div class="text-zinc-500 text-[11px]">Chưa có job nào trong hàng đợi 3D.</div>';
-          } else {
-            box.innerHTML = jobs.map((j) => {
-              const badge = j.status === 'running' ? '<span class="text-amber-300 font-semibold">⏳ Đang render...</span>'
-                : (j.status === 'queued' ? '<span class="text-cyan-300">🕒 Đang chờ</span>'
-                : (j.status === 'done' ? '<span class="text-emerald-300">✅ Xong</span>'
-                : `<span class="text-rose-400">❌ ${escapeHtml(j.status)}</span>`));
-              const cancelBtn = j.status === 'queued'
-                ? `<button type="button" onclick="cancelStudio3DJob('${escapeHtml(j.job_id)}')" class="px-1.5 py-0.5 rounded bg-rose-900/50 text-rose-200 text-[10px]">Hủy</button>`
-                : '';
-              return `
-                <div class="flex items-center justify-between gap-2 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2.5 py-1.5">
-                  <div class="min-w-0 truncate text-zinc-200">${escapeHtml(j.title)} <span class="text-zinc-500">(${escapeHtml(j.aspect_ratio)})</span></div>
-                  <div class="flex items-center gap-2 shrink-0">${badge}${cancelBtn}</div>
-                </div>`;
-            }).join('');
-          }
-        }
-        if (hasActive) {
-          clearTimeout(_s3dQueueTimer);
-          _s3dQueueTimer = setTimeout(pollStudio3DQueue, 3000);
-        } else if (jobs.some((j) => j.status === 'done')) {
-          refreshStudio3DLibrary();
-          loadThreeCacheOptions();
-        }
-      } catch (_) {}
-    }
-
-    async function cancelStudio3DJob(jobId) {
-      try {
-        await api(`/api/three/queue/cancel/${encodeURIComponent(jobId)}`, { method: 'POST' });
-        pollStudio3DQueue();
-      } catch (_) {}
-    }
-
-    function previewStudio3DClip(url, labelText, itemObj = null) {
-      const vid = document.getElementById('s3d-preview-video');
-      const empty = document.getElementById('s3d-preview-empty');
-      const stEl = document.getElementById('s3d-preview-status');
-      const metaEl = document.getElementById('s3d-preview-meta');
-      if (vid && url) {
-        vid.src = url;
-        vid.classList.remove('hidden');
-        vid.play().catch(() => {});
-      }
-      if (empty) empty.classList.add('hidden');
-      if (stEl) stEl.textContent = labelText || 'Sẵn sàng';
-      if (metaEl && itemObj) {
-        const routeTxt = Array.isArray(itemObj.stops) && itemObj.stops.length
-          ? itemObj.stops.map((s) => `${s.name}(${s.vehicle === 'plane' ? '✈️' : '🚗'})`).join(' → ')
-          : (Array.isArray(itemObj.route_points) ? itemObj.route_points.join(' → ') : '');
-        metaEl.innerHTML = `
-          <div><b>${escapeHtml(itemObj.title || '')}</b> · ${escapeHtml(itemObj.aspect_ratio || '')} · ${itemObj.duration_sec || 4}s</div>
-          ${routeTxt ? `<div class="text-cyan-300 mt-0.5">${escapeHtml(routeTxt)}</div>` : ''}
-          <div class="text-zinc-400 mt-0.5">Camera: ${escapeHtml(itemObj.camera_mode || 'chase')} · Theme: ${escapeHtml(itemObj.map_theme || 'emerald_relief')} · Cây/núi: ${itemObj.show_trees !== false ? 'Có' : 'Tắt'} · Nhân vật: ${itemObj.show_characters !== false ? 'Có' : 'Tắt'}</div>`;
-        metaEl.classList.remove('hidden');
-      }
-    }
-
-    function closeStudio3DVideoReview() {
-      const m = document.getElementById('s3d-video-review-modal');
-      const v = document.getElementById('s3d-vr-video');
-      if (v) { try { v.pause(); } catch (_) {} }
-      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
-    }
-
-    function openStudio3DVideoReview(filename) {
-      const it = window._s3dCacheMap?.[filename];
-      if (!it) return;
-      const m = document.getElementById('s3d-video-review-modal');
-      const v = document.getElementById('s3d-vr-video');
-      const tEl = document.getElementById('s3d-vr-title');
-      const sEl = document.getElementById('s3d-vr-sub');
-      const metaEl = document.getElementById('s3d-vr-meta');
-      if (tEl) tEl.textContent = `🎬 ${it.title || it.filename}`;
-      if (sEl) sEl.textContent = `${it.filename} · ${it.template} · ${it.aspect_ratio} · ${it.duration_sec}s · ${it.size_mb}MB`;
-      if (v) {
-        v.src = it.url;
-        v.play().catch(() => {});
-      }
-      if (metaEl) {
-        const routeTxt = Array.isArray(it.stops) && it.stops.length
-          ? it.stops.map((s) => `${s.name}(${s.vehicle === 'plane' ? '✈️' : '🚗'})`).join(' → ')
-          : (Array.isArray(it.route_points) ? it.route_points.join(' → ') : '');
-        metaEl.innerHTML = `
-          ${routeTxt ? `<div><b class="text-cyan-300">Lộ trình:</b> ${escapeHtml(routeTxt)}</div>` : ''}
-          <div><b class="text-zinc-400">Thông số:</b> Camera: ${escapeHtml(it.camera_mode || 'chase')} · Theme: ${escapeHtml(it.map_theme || 'emerald_relief')} · Cây/núi: ${it.show_trees !== false ? 'Có' : 'Tắt'} · Nhân vật: ${it.show_characters !== false ? 'Có' : 'Tắt'}</div>`;
-      }
-      const btnLoad = document.getElementById('btn-s3d-vr-load');
-      const btnAttach = document.getElementById('btn-s3d-vr-attach');
-      const btnDl = document.getElementById('btn-s3d-vr-dl');
-      const btnDel = document.getElementById('btn-s3d-vr-del');
-      if (btnLoad) btnLoad.onclick = () => { closeStudio3DVideoReview(); loadStudio3DItemSettings(it.filename); };
-      if (btnAttach) btnAttach.onclick = () => { closeStudio3DVideoReview(); attachStudio3DToVideoModal(it.filename, it.template); };
-      if (btnDl) { btnDl.href = it.url; btnDl.download = it.filename; }
-      if (btnDel) btnDel.onclick = async () => { closeStudio3DVideoReview(); await deleteStudio3DItem(it.filename); };
-      if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
-      previewStudio3DClip(it.url, it.filename, it);
-    }
-
-    window._s3dCacheMap = {};
-    async function refreshStudio3DLibrary() {
-      const listEl = document.getElementById('s3d-library-list');
-      const cntEl = document.getElementById('s3d-lib-count');
-      try {
-        const res = await api('/api/three/cache');
-        const items = res?.items || [];
-        window._s3dCacheMap = {};
-        items.forEach((it) => { window._s3dCacheMap[it.filename] = it; });
-        if (cntEl) cntEl.textContent = `${items.length} clip`;
-        if (!listEl) return;
-        if (!items.length) {
-          listEl.innerHTML = '<div class="text-zinc-500 text-center py-6">Chưa có clip 3D nào trong kho.</div>';
-          return;
-        }
-        listEl.innerHTML = items.map((it) => {
-          const fnEsc = escapeHtml(it.filename);
-          const tplEsc = escapeHtml(it.template);
-          const roleBadge = it.role === 'transition'
-            ? '<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 text-[9px] font-bold">Chuyển tiếp</span>'
-            : '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[9px] font-bold">Opening</span>';
-          return `
-          <div class="rounded-xl bg-zinc-950/80 border border-zinc-800 px-3 py-2 space-y-1.5">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0 cursor-pointer" onclick="openStudio3DVideoReview('${fnEsc}')">
-                <div class="font-semibold text-zinc-100 truncate hover:text-cyan-200 flex items-center gap-1.5">${roleBadge}<span class="truncate">${escapeHtml(it.title || it.filename)}</span></div>
-                <div class="text-[10px] text-zinc-400 truncate mt-0.5">${tplEsc} · ${escapeHtml(it.aspect_ratio)} · ${it.duration_sec}s · ${it.size_mb}MB</div>
-              </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <button type="button" title="Mở Pop-up Review Video" onclick="openStudio3DVideoReview('${fnEsc}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">▶️</button>
-                <button type="button" title="Gắn làm Opening (Đầu video)" onclick="attachStudio3DToVideoModal('${fnEsc}', '${tplEsc}')" class="px-2 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 text-[11px] font-semibold">📌</button>
-                <button type="button" title="Gắn làm Chuyển tiếp (Giữa chương)" onclick="attachStudio3DAsTransition('${fnEsc}')" class="px-2 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 text-[11px] font-semibold">🔀</button>
-                <button type="button" title="Xóa clip này khỏi Kho" onclick="deleteStudio3DItem('${fnEsc}')" class="px-2 py-1 rounded-lg bg-rose-900/40 hover:bg-rose-800/70 text-rose-200 text-[11px]">🗑️</button>
-              </div>
-            </div>
-          </div>`;
-        }).join('');
-      } catch (e) {
-        if (listEl) listEl.innerHTML = `<div class="text-rose-400 text-center py-4">${escapeHtml(e.message)}</div>`;
-      }
-    }
-
-    async function attachStudio3DAsTransition(filename) {
-      if (typeof openAutoPipelineModal === 'function') await openAutoPipelineModal();
-      await loadThreeCacheOptions();
-      const trEl = document.getElementById('longform-three-transition');
-      if (trEl) trEl.value = filename;
-      toast(`🔀 Đã gắn "${filename}" làm Clip Chuyển tiếp giữa chương!`, 'success');
-    }
-
-    async function uploadClipToStudio3D() {
-      const inp = document.getElementById('s3d-up-clip-file');
-      const file = inp?.files?.[0];
-      if (!file) { toast('Vui lòng chọn file video (.mp4 / .mov / .webm).', 'warn'); return; }
-      const title = document.getElementById('s3d-up-clip-title')?.value?.trim() || '';
-      const role = document.getElementById('s3d-up-clip-role')?.value || 'opening';
-      const ar = document.getElementById('s3d-up-clip-ar')?.value || '16:9';
-      const btn = document.getElementById('btn-s3d-up-clip');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang upload...'; }
-      try {
-        const fd = new FormData();
-        fd.append('title', title);
-        fd.append('role', role);
-        fd.append('aspect_ratio', ar);
-        fd.append('file', file);
-        const resp = await fetch('/api/three/upload-clip', { method: 'POST', body: fd });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.detail || 'Upload clip thất bại');
-        if (inp) inp.value = '';
-        toast(`✅ Đã lưu "${data.title || data.filename}" vào Kho!`, 'success');
-        await refreshStudio3DLibrary();
-        await loadThreeCacheOptions();
-        previewStudio3DClip(data.url, data.filename, data);
-      } catch (e) {
-        toast(e.message, 'error');
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '⬆️ Upload vào Kho'; }
-      }
-    }
-
-    async function generateGemini3DPrompt() {
-      const brief = document.getElementById('s3d-gem-brief')?.value?.trim() || '';
-      const title = document.getElementById('s3d-title')?.value?.trim() || '';
-      const ar = document.getElementById('s3d-aspect')?.value || '16:9';
-      if (!brief && !title) { toast('Hãy nhập nội dung chuyến đi hoặc tiêu đề trước.', 'warn'); return; }
-      const btn = document.getElementById('btn-s3d-gem-prompt');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tạo...'; }
-      try {
-        const res = await api('/api/three/gemini-prompt', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ brief, title, aspect_ratio: ar }),
-        });
-        const out = document.getElementById('s3d-gem-prompt-out');
-        const wrap = document.getElementById('s3d-gem-out-wrap');
-        if (out) out.value = res.prompt || '';
-        if (wrap) wrap.classList.remove('hidden');
-        toast('✨ Đã tạo Prompt Papercraft 3D chuẩn Gemini/Veo!', 'success');
-      } catch (e) {
-        toast(e.message, 'error');
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '✨ Tạo Prompt'; }
-      }
-    }
-
-    function copyGemini3DPrompt() {
-      const txt = document.getElementById('s3d-gem-prompt-out')?.value || '';
-      if (!txt) return;
-      navigator.clipboard?.writeText(txt).then(
-        () => toast('📋 Đã copy Prompt! Hãy dán vào Gemini/Veo.', 'success'),
-        () => toast('Không copy được tự động, hãy bôi đen copy.', 'warn')
-      );
-    }
-
-    function loadStudio3DItemSettings(filename) {
-      const it = window._s3dCacheMap?.[filename];
-      if (!it) return;
-      const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
-      const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
-      setVal('s3d-template', it.template || '3d_travel_map');
-      onStudio3DTemplateChange();
-      setVal('s3d-aspect', it.aspect_ratio || '16:9');
-      setVal('s3d-duration', it.duration_sec || 5);
-      setVal('s3d-title', it.title || '');
-      setVal('s3d-subtitle', it.subtitle || '');
-      setVal('s3d-car-color', it.car_color || '#facc15');
-      setVal('s3d-accent', it.accent_color || '#38BDF8');
-      setVal('s3d-camera-mode', it.camera_mode || 'chase');
-      setVal('s3d-map-theme', it.map_theme || 'emerald_relief');
-      setVal('s3d-veh-model', it.vehicle_model || '');
-      setVal('s3d-char-model', it.character_model || '');
-      setVal('s3d-lm-model', it.landmark_model || '');
-      setChk('s3d-show-chars', it.show_characters !== false);
-      setChk('s3d-show-trees', it.show_trees !== false);
-      if (Array.isArray(it.stops) && it.stops.length) {
-        studio3dState.stops = it.stops.map((s) => ({ ...s }));
-        renderStudio3DStops();
-      }
-      previewStudio3DClip(it.url, it.filename, it);
-      toast(`✏️ Đã nạp Settings của "${it.title || filename}" lên Form!`, 'success');
-    }
-
-    async function deleteStudio3DItem(filename) {
-      if (!confirm(`Xóa clip 3D "${filename}" khỏi Kho?`)) return;
-      try {
-        await api(`/api/three/file/${encodeURIComponent(filename)}`, { method: 'DELETE' });
-        toast(`🗑️ Đã xóa "${filename}"`, 'success');
-        await refreshStudio3DLibrary();
-        await loadThreeCacheOptions();
-      } catch (e) {
-        toast(e.message, 'error');
-      }
-    }
-
-    async function refreshStudio3DModels() {
-      try {
-        const res = await api('/api/three/models');
-        const installed = res?.installed || [];
-        const presets = res?.presets || [];
-
-        const fillSel = (id, catFilter, defLabel) => {
-          const sel = document.getElementById(id);
-          if (!sel) return;
-          const cur = sel.value;
-          const opts = installed.filter((m) => !catFilter || catFilter.includes(m.category));
-          sel.innerHTML = `<option value="">${defLabel}</option>` + opts.map((m) =>
-            `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} (${m.size_kb}KB)</option>`
-          ).join('');
-          if (cur && opts.some((x) => x.id === cur)) sel.value = cur;
-        };
-        fillSel('s3d-veh-model', ['vehicles'], '✨ VF3 Mặc định (PBR)');
-        fillSel('s3d-char-model', ['characters'], '🧍 Du khách Mặc định');
-        fillSel('s3d-lm-model', ['landmarks', 'props'], '(Không đặt thêm)');
-
-        const box = document.getElementById('s3d-models-list');
-        const cntM = document.getElementById('s3d-models-count');
-        const totalPresets = presets.length;
-        const donePresets = presets.filter((p) => p.installed).length;
-        if (cntM) cntM.textContent = `(${installed.length} model · Clone mẫu ${donePresets}/${totalPresets})`;
-
-        const glbPills = document.getElementById('s3d-mv-glb-pills');
-        if (glbPills) {
-          glbPills.innerHTML = installed.map((m) =>
-            `<button type="button" onclick="open3DModelViewer('glb:${escapeHtml(m.id)}', '${escapeHtml(m.filename)}')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-200">${escapeHtml(m.filename)}</button>`
-          ).join('');
-        }
-
-        if (!box) return;
-        const instHtml = installed.map((m) => `
-          <div class="flex items-center justify-between gap-2 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2.5 py-1.5">
-            <div class="min-w-0 truncate cursor-pointer hover:text-emerald-200" onclick="open3DModelViewer('glb:${escapeHtml(m.id)}', '${escapeHtml(m.filename)}')"><span class="text-emerald-300">[${escapeHtml(m.category)}]</span> ${escapeHtml(m.filename)} <span class="text-zinc-500">(${m.size_kb}KB)</span></div>
-            <div class="flex items-center gap-1 shrink-0">
-              <button type="button" title="Xem 3D xoay 360°" onclick="open3DModelViewer('glb:${escapeHtml(m.id)}', '${escapeHtml(m.filename)}')" class="text-emerald-300 hover:text-emerald-200 px-1">👁️</button>
-              <button type="button" title="Xóa model" onclick="deleteStudio3DModel('${escapeHtml(m.category)}', '${escapeHtml(m.filename)}')" class="text-rose-300 hover:text-rose-200 px-1">🗑️</button>
-            </div>
-          </div>`).join('');
-        const preHtml = presets.filter((p) => !p.installed).map((p) => `
-          <div class="flex items-center justify-between gap-2 bg-zinc-950/40 border border-dashed border-zinc-800 rounded-lg px-2.5 py-1.5">
-            <div class="min-w-0 truncate text-zinc-400">${escapeHtml(p.name)}</div>
-            <button type="button" onclick="downloadPreset3DModel('${escapeHtml(p.id)}')" class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] shrink-0">⬇️ Tải</button>
-          </div>`).join('');
-        box.innerHTML = (instHtml + preHtml) || '<div class="col-span-full text-zinc-500 py-2">Chưa có model .glb nào. Bấm "⬇️ Clone Kho Model 3D về máy".</div>';
-      } catch (_) {}
-    }
-
-    async function uploadStudio3DModel() {
-      const cat = document.getElementById('s3d-upload-cat')?.value || 'props';
-      const inp = document.getElementById('s3d-upload-file');
-      const file = inp?.files?.[0];
-      if (!file) { toast('Chọn file .glb hoặc .gltf trước.', 'warn'); return; }
+    async function quickUploadInsertClip(fileInputId, roleSelectId, fromModal) {
+      const fInput = document.getElementById(fileInputId);
+      const rSel = document.getElementById(roleSelectId);
+      const file = fInput?.files?.[0];
+      if (!file) { toast('Vui lòng chọn file video MP4/MOV/WEBM để tải lên.', 'warn'); return; }
+      const role = rSel?.value || 'opening';
       const fd = new FormData();
-      fd.append('category', cat);
+      fd.append('role', role);
+      fd.append('label', file.name.replace(/\.[^.]+$/, ''));
       fd.append('file', file);
       try {
-        const resp = await fetch('/api/three/models/upload', { method: 'POST', body: fd });
+        const resp = await fetch('/api/inserts/upload', { method: 'POST', body: fd });
         const data = await resp.json();
-        if (!resp.ok) throw new Error(data.detail || 'Upload thất bại');
-        if (inp) inp.value = '';
-        toast(`✅ Đã lưu model "${data.filename}" vào Kho!`, 'success');
-        refreshStudio3DModels();
+        if (!resp.ok) throw new Error(data.detail || 'Upload clip thất bại');
+        if (fInput) fInput.value = '';
+        await loadInsertClipOptions(true);
+        const fn = data?.item?.filename || '';
+        if (fromModal && fn) {
+          const mapId = role === 'transition' ? 'longform-insert-transition' : (role === 'ending' ? 'longform-insert-ending' : 'longform-insert-opening');
+          const el = document.getElementById(mapId);
+          if (el) el.value = fn;
+        }
+        if (!fromModal && quickTweakState.projectId && quickTweakState.outputName) {
+          await _refreshQuickTweakInsertSelects(fn, role);
+        }
+        toast(`✅ Đã tải lên clip "${data?.item?.label || fn}" vào Kho clip chèn!`, 'success');
       } catch (e) {
         toast(e.message, 'error');
       }
     }
 
-    async function downloadPreset3DModel(presetId) {
-      const btn = document.getElementById('btn-s3d-dl-all-models');
-      if (presetId === 'all' && btn) { btn.disabled = true; btn.textContent = '⏳ Đang clone model...'; }
+    async function _refreshQuickTweakInsertSelects(selectFn = '', selectRole = '') {
       try {
-        await api('/api/three/models/download-preset', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ preset_id: presetId }),
-        });
-        toast('⬇️ Đã clone xong Kho Model 3D về máy!', 'success');
-        refreshStudio3DModels();
-      } catch (e) {
-        toast(e.message, 'error');
-      } finally {
-        if (presetId === 'all' && btn) { btn.disabled = false; btn.textContent = '⬇️ Clone Kho Model 3D về máy'; }
-      }
-    }
-
-    async function deleteStudio3DModel(cat, filename) {
-      try {
-        await api(`/api/three/models/${encodeURIComponent(cat)}/${encodeURIComponent(filename)}`, { method: 'DELETE' });
-        toast(`🗑️ Đã xóa model ${filename}`, 'success');
-        refreshStudio3DModels();
-      } catch (e) {
-        toast(e.message, 'error');
-      }
-    }
-
-    // ===== INTERACTIVE 3D MODEL VIEWER & AI PROMPT-TO-3D =====
-    let _mvCtx = null;
-    let _mvLibs = null;
-    let _mvPendingSave = null;
-
-    async function _ensureThreeLibs() {
-      if (_mvLibs) return _mvLibs;
-      try {
-        const [THREE, orbitMod, loaderMod, expMod, envMod] = await Promise.all([
-          import('three'),
-          import('three/addons/controls/OrbitControls.js'),
-          import('three/addons/loaders/GLTFLoader.js'),
-          import('three/addons/exporters/GLTFExporter.js'),
-          import('three/addons/environments/RoomEnvironment.js'),
-        ]);
-        _mvLibs = {
-          THREE,
-          OrbitControls: orbitMod.OrbitControls,
-          GLTFLoader: loaderMod.GLTFLoader,
-          GLTFExporter: expMod.GLTFExporter,
-          RoomEnvironment: envMod.RoomEnvironment,
+        const res = await api('/api/inserts');
+        const items = Array.isArray(res?.items) ? res.items : [];
+        insertClipsState.items = items;
+        const populateKeep = (elId, emptyLbl, role) => {
+          const el = document.getElementById(elId);
+          if (!el) return;
+          const prev = el.value;
+          el.innerHTML = _renderInsertSelectOptions(items, emptyLbl, role);
+          if (selectFn && selectRole === role) el.value = selectFn;
+          else if (prev && items.some((x) => x.filename === prev)) el.value = prev;
         };
-      } catch (_) {
-        const [THREE, orbitMod, loaderMod, expMod, envMod] = await Promise.all([
-          import('https://esm.sh/three@0.170.0'),
-          import('https://esm.sh/three@0.170.0/examples/jsm/controls/OrbitControls.js'),
-          import('https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js'),
-          import('https://esm.sh/three@0.170.0/examples/jsm/exporters/GLTFExporter.js'),
-          import('https://esm.sh/three@0.170.0/examples/jsm/environments/RoomEnvironment.js'),
-        ]);
-        _mvLibs = {
-          THREE,
-          OrbitControls: orbitMod.OrbitControls,
-          GLTFLoader: loaderMod.GLTFLoader,
-          GLTFExporter: expMod.GLTFExporter,
-          RoomEnvironment: envMod.RoomEnvironment,
-        };
-      }
-      return _mvLibs;
-    }
-
-    let _s3dCatPage = 1;
-    async function searchKenneyCatalog(page = 1) {
-      _s3dCatPage = page;
-      const q = document.getElementById('s3d-catalog-query')?.value?.trim() || '';
-      const pk = document.getElementById('s3d-catalog-pack')?.value || '';
-      const box = document.getElementById('s3d-catalog-results');
-      const pager = document.getElementById('s3d-catalog-pager');
-      const btn = document.getElementById('btn-s3d-cat-search');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tải...'; }
-      try {
-        const res = await api(`/api/three/models/catalog?query=${encodeURIComponent(q)}&pack=${encodeURIComponent(pk)}&page=${page}&page_size=20`);
-        const pkSel = document.getElementById('s3d-catalog-pack');
-        if (pkSel && pkSel.options.length <= 1 && Array.isArray(res.packs)) {
-          pkSel.innerHTML = '<option value="">Tất cả bộ (Packs)</option>' + res.packs.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
-          if (pk) pkSel.value = pk;
-        }
-        const items = res.items || [];
-        if (box) {
-          box.innerHTML = items.length
-            ? items.map((it) => `
-              <div class="flex items-center justify-between gap-2 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2 py-1">
-                <div class="min-w-0 truncate"><span class="text-cyan-300">[${escapeHtml(it.pack)}]</span> ${escapeHtml(it.filename)}</div>
-                ${it.installed
-                  ? '<span class="text-emerald-300 text-[10px] shrink-0">✓ Đã có</span>'
-                  : `<button type="button" onclick="downloadKenneyCatalogModel('${escapeHtml(it.path)}', '${escapeHtml(it.category)}')" class="px-2 py-0.5 rounded bg-cyan-600/35 hover:bg-cyan-600/55 text-cyan-100 text-[10px] shrink-0">⬇️ Tải</button>`}
-              </div>`).join('')
-            : '<div class="col-span-full text-zinc-500 py-2">Không tìm thấy model phù hợp.</div>';
-        }
-        if (pager) {
-          const total = Number(res.total_matched || 0);
-          const totalPages = Math.max(1, Math.ceil(total / 20));
-          pager.innerHTML = `
-            <span>Tìm thấy <b>${total}</b> / ${res.total_catalog} model CC0</span>
-            <div class="flex items-center gap-1.5">
-              <button type="button" ${page <= 1 ? 'disabled' : ''} onclick="searchKenneyCatalog(${page - 1})" class="px-2 py-0.5 rounded bg-zinc-800 disabled:opacity-40">←</button>
-              <span>Trang ${page}/${totalPages}</span>
-              <button type="button" ${page >= totalPages ? 'disabled' : ''} onclick="searchKenneyCatalog(${page + 1})" class="px-2 py-0.5 rounded bg-zinc-800 disabled:opacity-40">→</button>
-            </div>`;
-          pager.classList.remove('hidden');
-          pager.classList.add('flex');
-        }
-      } catch (e) {
-        toast(e.message, 'error');
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🔍 Tải / Tìm Kho 4.800+ Model'; }
-      }
-    }
-
-    async function downloadKenneyCatalogModel(remotePath, category) {
-      try {
-        const res = await api('/api/three/models/download-catalog', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: remotePath, category }),
+        populateKeep('qt-ins-opening', '-- Không dùng Opening --', 'opening');
+        populateKeep('qt-ins-trans-default', '-- Không dùng chuyển cảnh chung --', 'transition');
+        populateKeep('qt-ins-ending', '-- Không dùng Ending --', 'ending');
+        document.querySelectorAll('[data-qt-ch-tr]').forEach((el) => {
+          const prev = el.value;
+          el.innerHTML = `<option value="">(Theo clip chung)</option><option value="__none__">⛔ Bỏ qua chặng này</option>` +
+            items.map((it) => `<option value="${escapeHtml(it.filename)}">🔀 ${escapeHtml(it.label || it.filename)} (${it.duration_sec || 0}s)</option>`).join('');
+          if (prev) el.value = prev;
         });
-        toast(`⬇️ Đã tải "${res.filename}" vào Kho Model 3D!`, 'success');
-        await refreshStudio3DModels();
-        searchKenneyCatalog(_s3dCatPage);
-      } catch (e) {
-        toast(e.message, 'error');
-      }
+      } catch (_) {}
     }
 
-    function close3DModelViewer() {
-      const m = document.getElementById('s3d-model-viewer-modal');
-      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
-      if (_mvCtx && _mvCtx.raf) {
-        cancelAnimationFrame(_mvCtx.raf);
-        _mvCtx.raf = 0;
-      }
-    }
-
-    function _buildBuiltinPreviewObject(THREE, kind, vnGeo) {
-      const g = new THREE.Group();
-      if (kind === 'vietnam_map' && vnGeo) {
-        const toW = (lon, lat) => ({ x: (lon - 108.5) * 1.12, y2d: (lat - 15.2) * 1.12, z: -(lat - 15.2) * 1.12 });
-        const landMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.55, metalness: 0.1 });
-        const sh = new THREE.Shape();
-        (vnGeo.mainland || []).forEach(([lon, lat], i) => {
-          const p = toW(lon, lat);
-          if (i === 0) sh.moveTo(p.x, p.y2d); else sh.lineTo(p.x, p.y2d);
-        });
-        sh.closePath();
-        const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.42, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 2 });
-        geo.rotateX(-Math.PI / 2);
-        g.add(new THREE.Mesh(geo, landMat));
-        if (Array.isArray(vnGeo.phu_quoc) && vnGeo.phu_quoc.length) {
-          const pq = new THREE.Shape();
-          vnGeo.phu_quoc.forEach(([lon, lat], i) => {
-            const p = toW(lon, lat);
-            if (i === 0) pq.moveTo(p.x, p.y2d); else pq.lineTo(p.x, p.y2d);
-          });
-          pq.closePath();
-          const pqg = new THREE.ExtrudeGeometry(pq, { depth: 0.34, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03 });
-          pqg.rotateX(-Math.PI / 2);
-          g.add(new THREE.Mesh(pqg, landMat));
-        }
-        const addIsl = (lon, lat, r, c) => {
-          const p = toW(lon, lat);
-          const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.2, 0.34, 14), new THREE.MeshStandardMaterial({ color: c }));
-          m.position.set(p.x, 0.17, p.z);
-          g.add(m);
-        };
-        (vnGeo.hoang_sa || []).forEach((i) => addIsl(i.lon, i.lat, i.r || 0.13, '#22c55e'));
-        (vnGeo.truong_sa || []).forEach((i) => addIsl(i.lon, i.lat, i.r || 0.12, '#22c55e'));
-        return g;
-      }
-      if (kind === 'vf3') {
-        const bodyMat = new THREE.MeshPhysicalMaterial({ color: document.getElementById('s3d-car-color')?.value || '#facc15', roughness: 0.25, clearcoat: 0.9 });
-        const glassMat = new THREE.MeshPhysicalMaterial({ color: '#0f172a', roughness: 0.1, metalness: 0.85 });
-        const roofMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.3 });
-        const wheelMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.8 });
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.34, 1.26), bodyMat);
-        body.position.y = 0.28;
-        const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.26, 0.72), glassMat);
-        cabin.position.set(0, 0.56, -0.08);
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.74), roofMat);
-        roof.position.set(0, 0.70, -0.08);
-        g.add(body, cabin, roof);
-        const wg = new THREE.CylinderGeometry(0.16, 0.16, 0.11, 20);
-        wg.rotateZ(Math.PI / 2);
-        [[-0.39, 0.38], [0.39, 0.38], [-0.39, -0.38], [0.39, -0.38]].forEach(([wx, wz]) => {
-          const w = new THREE.Mesh(wg, wheelMat);
-          w.position.set(wx, 0.16, wz);
-          g.add(w);
-        });
-        return g;
-      }
-      if (kind === 'plane') {
-        const hull = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.25, metalness: 0.4 });
-        const acc = new THREE.MeshStandardMaterial({ color: '#0ea5e9', emissive: '#0284c7', emissiveIntensity: 0.4 });
-        const fuse = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 1.15, 8, 16), hull);
-        fuse.rotation.x = Math.PI / 2;
-        fuse.position.y = 0.35;
-        const wing = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.04, 0.32), hull);
-        wing.position.set(0, 0.35, 0.08);
-        const tail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.32, 0.24), acc);
-        tail.position.set(0, 0.52, -0.52);
-        g.add(fuse, wing, tail);
-        return g;
-      }
-      if (kind === 'traveler') {
-        const skin = new THREE.MeshStandardMaterial({ color: '#fbd3b6' });
-        const shirt = new THREE.MeshStandardMaterial({ color: '#38bdf8' });
-        const pack = new THREE.MeshStandardMaterial({ color: '#f97316' });
-        const hat = new THREE.MeshStandardMaterial({ color: '#fef08a' });
-        const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.26, 6, 12), shirt);
-        torso.position.y = 0.5;
-        const bp = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.14), pack);
-        bp.position.set(0, 0.52, -0.18);
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 16), skin);
-        head.position.y = 0.88;
-        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.29, 0.025, 18), hat);
-        brim.position.y = 0.98;
-        const top = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.14, 18), hat);
-        top.position.y = 1.06;
-        g.add(torso, bp, head, brim, top);
-        return g;
-      }
-      // nature: mountain + pine trees
-      const mtn = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.1, 7), new THREE.MeshStandardMaterial({ color: '#2f6f4e', flatShading: true }));
-      mtn.position.set(-0.4, 0.55, 0);
-      const snow = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.38, 7), new THREE.MeshStandardMaterial({ color: '#f1f5f9', flatShading: true }));
-      snow.position.set(-0.4, 0.92, 0);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.3, 8), new THREE.MeshStandardMaterial({ color: '#78350f' }));
-      trunk.position.set(0.55, 0.15, 0.2);
-      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.65, 9), new THREE.MeshStandardMaterial({ color: '#22c55e' }));
-      leaf.position.set(0.55, 0.55, 0.2);
-      g.add(mtn, snow, trunk, leaf);
-      return g;
-    }
-
-    function _buildRecipeObject(THREE, recipe) {
-      const g = new THREE.Group();
-      const parts = Array.isArray(recipe?.parts) ? recipe.parts : [];
-      parts.forEach((p) => {
-        const args = Array.isArray(p.args) ? p.args : [];
-        let geo = null;
-        try {
-          if (p.type === 'box') geo = new THREE.BoxGeometry(args[0] || 0.5, args[1] || 0.5, args[2] || 0.5);
-          else if (p.type === 'cylinder') geo = new THREE.CylinderGeometry(args[0] ?? 0.3, args[1] ?? 0.3, args[2] || 0.5, args[3] || 16);
-          else if (p.type === 'cone') geo = new THREE.ConeGeometry(args[0] || 0.4, args[1] || 0.6, args[2] || 16);
-          else if (p.type === 'sphere') geo = new THREE.SphereGeometry(args[0] || 0.35, args[1] || 16, args[2] || 16);
-          else if (p.type === 'torus') geo = new THREE.TorusGeometry(args[0] || 0.35, args[1] || 0.08, args[2] || 12, args[3] || 24);
-          else if (p.type === 'capsule') geo = new THREE.CapsuleGeometry(args[0] || 0.2, args[1] || 0.4, args[2] || 6, args[3] || 12);
-          else if (p.type === 'lathe' && Array.isArray(args[0])) {
-            const pts = [];
-            for (let i = 0; i + 1 < args[0].length; i += 2) {
-              pts.push(new THREE.Vector2(Number(args[0][i]) || 0, Number(args[0][i + 1]) || 0));
-            }
-            if (pts.length >= 2) geo = new THREE.LatheGeometry(pts, Number(args[1]) || 20);
-          }
-        } catch (_) {}
-        if (!geo) return;
-        const mat = new THREE.MeshStandardMaterial({
-          color: p.color || '#38bdf8',
-          roughness: typeof p.roughness === 'number' ? p.roughness : 0.45,
-          metalness: typeof p.metalness === 'number' ? p.metalness : 0.15,
-          emissive: p.emissive || '#000000',
-          emissiveIntensity: typeof p.emissiveIntensity === 'number' ? p.emissiveIntensity : 0,
-        });
-        const mesh = new THREE.Mesh(geo, mat);
-        if (Array.isArray(p.pos)) mesh.position.set(p.pos[0] || 0, p.pos[1] || 0, p.pos[2] || 0);
-        if (Array.isArray(p.rot)) mesh.rotation.set(p.rot[0] || 0, p.rot[1] || 0, p.rot[2] || 0);
-        g.add(mesh);
-      });
-      return g;
-    }
-
-    async function open3DModelViewer(targetSpec, titleLabel, recipeObj = null) {
-      const m = document.getElementById('s3d-model-viewer-modal');
-      const tEl = document.getElementById('s3d-mv-title');
-      const loadEl = document.getElementById('s3d-mv-loading');
-      const saveBar = document.getElementById('s3d-mv-save-bar');
-      if (tEl) tEl.textContent = `👁️ ${titleLabel || 'Review Model 3D (Xoay 360°)'}`;
-      if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
-      if (loadEl) loadEl.classList.remove('hidden');
-      if (saveBar) saveBar.classList.toggle('hidden', !recipeObj);
-      if (saveBar && recipeObj) saveBar.classList.add('flex');
-
-      try {
-        const libs = await _ensureThreeLibs();
-        const { THREE, OrbitControls, GLTFLoader, RoomEnvironment } = libs;
-        const cvs = document.getElementById('s3d-mv-canvas');
-        if (!cvs) return;
-        const w = cvs.clientWidth || 760;
-        const h = cvs.clientHeight || 420;
-
-        if (!_mvCtx) {
-          const renderer = new THREE.WebGLRenderer({ canvas: cvs, antialias: true });
-          renderer.setSize(w, h, false);
-          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-          renderer.toneMapping = THREE.ACESFilmicToneMapping;
-          renderer.toneMappingExposure = 1.18;
-          const scene = new THREE.Scene();
-          scene.background = new THREE.Color('#07182b');
-          if (RoomEnvironment) {
-            const pmrem = new THREE.PMREMGenerator(renderer);
-            scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-          }
-          scene.add(new THREE.HemisphereLight('#e0f2fe', '#0f172a', 0.95));
-          const dl = new THREE.DirectionalLight('#ffffff', 1.8);
-          dl.position.set(6, 10, 8);
-          scene.add(dl);
-          const grid = new THREE.GridHelper(16, 16, '#1e3a8a', '#0f294a');
-          scene.add(grid);
-          const root = new THREE.Group();
-          scene.add(root);
-          const camera = new THREE.PerspectiveCamera(45, w / h, 0.05, 200);
-          const controls = new OrbitControls(camera, cvs);
-          controls.enableDamping = true;
-          _mvCtx = { renderer, scene, camera, controls, root, raf: 0 };
-        }
-
-        _mvCtx.root.clear();
-        _mvPendingSave = null;
-        let obj = null;
-
-        if (recipeObj) {
-          obj = _buildRecipeObject(THREE, recipeObj);
-          _mvPendingSave = { obj, cat: document.getElementById('s3d-ai-model-cat')?.value || 'props' };
-          const nmEl = document.getElementById('s3d-mv-save-name');
-          if (nmEl) nmEl.value = `${(recipeObj.name || 'ai_model').replace(/[^a-zA-Z0-9_-]/g, '_')}.glb`;
-        } else if (String(targetSpec).startsWith('builtin:')) {
-          const kind = targetSpec.slice(8);
-          let vnGeo = null;
-          if (kind === 'vietnam_map') {
-            const gRes = await api('/api/three/vietnam-geo');
-            vnGeo = gRes;
-          }
-          obj = _buildBuiltinPreviewObject(THREE, kind, vnGeo);
-        } else if (String(targetSpec).startsWith('glb:')) {
-          const id = targetSpec.slice(4);
-          const [cat, fn] = id.split('/');
-          const gltf = await new GLTFLoader().loadAsync(`/api/three/models/file/${encodeURIComponent(cat)}/${encodeURIComponent(fn)}`);
-          obj = gltf.scene;
-        }
-
-        if (obj) {
-          _mvCtx.root.add(obj);
-          const box = new THREE.Box3().setFromObject(obj);
-          const size = new THREE.Vector3();
-          const center = new THREE.Vector3();
-          box.getSize(size);
-          box.getCenter(center);
-          const maxD = Math.max(1, size.x, size.y, size.z);
-          _mvCtx.controls.target.copy(center);
-          _mvCtx.camera.position.set(center.x + maxD * 1.15, center.y + maxD * 0.85, center.z + maxD * 1.35);
-          _mvCtx.controls.update();
-        }
-
-        if (!_mvCtx.raf) {
-          const tick = () => {
-            if (!_mvCtx) return;
-            _mvCtx.controls.update();
-            _mvCtx.renderer.render(_mvCtx.scene, _mvCtx.camera);
-            _mvCtx.raf = requestAnimationFrame(tick);
-          };
-          tick();
-        }
-      } catch (e) {
-        toast('Lỗi tải 3D Viewer: ' + e.message, 'error');
-      } finally {
-        if (loadEl) loadEl.classList.add('hidden');
-      }
-    }
-
-    async function generate3DModelFromPrompt() {
-      const prompt = document.getElementById('s3d-ai-model-prompt')?.value?.trim() || '';
-      if (!prompt) { toast('Hãy nhập mô tả vật thể/địa danh 3D muốn AI vẽ.', 'warn'); return; }
-      const btn = document.getElementById('btn-s3d-ai-draw');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ AI đang vẽ...'; }
-      try {
-        const res = await api('/api/three/models/generate-from-prompt', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt }),
-        });
-        await open3DModelViewer('ai:preview', res.recipe?.title || prompt, res.recipe);
-        toast('✨ AI đã vẽ xong! Hãy xoay kiểm tra rồi bấm Lưu .glb.', 'success');
-      } catch (e) {
-        toast(e.message, 'error');
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '✨ AI Vẽ 3D'; }
-      }
-    }
-
-    async function saveGenerated3DModelToLibrary() {
-      if (!_mvPendingSave || !_mvLibs) return;
-      const btn = document.getElementById('btn-s3d-mv-save');
-      const fname = document.getElementById('s3d-mv-save-name')?.value?.trim() || `ai_model_${Date.now()}.glb`;
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang xuất .glb...'; }
-      try {
-        const exporter = new _mvLibs.GLTFExporter();
-        const arrayBuf = await exporter.parseAsync(_mvPendingSave.obj, { binary: true });
-        const blob = new Blob([arrayBuf], { type: 'model/gltf-binary' });
-        const fd = new FormData();
-        fd.append('category', _mvPendingSave.cat || 'props');
-        fd.append('file', blob, fname.endsWith('.glb') ? fname : `${fname}.glb`);
-        const resp = await fetch('/api/three/models/upload', { method: 'POST', body: fd });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.detail || 'Lưu .glb thất bại');
-        toast(`💾 Đã lưu "${data.filename}" vào Kho Model 3D!`, 'success');
-        document.getElementById('s3d-mv-save-bar')?.classList.add('hidden');
-        _mvPendingSave = null;
-        refreshStudio3DModels();
-      } catch (e) {
-        toast(e.message, 'error');
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '💾 Lưu thành .glb vào Kho'; }
-      }
-    }
-
-    async function attachStudio3DToVideoModal(filename, templateName) {
-      if (typeof openAutoPipelineModal === 'function') await openAutoPipelineModal();
-      await loadThreeCacheOptions();
-      const modeEl = document.getElementById('longform-three-mode');
-      const selEl = document.getElementById('longform-three-cached');
-      if (modeEl && templateName) modeEl.value = templateName;
-      if (selEl) {
-        selEl.value = filename;
-        onThreeCachedChange();
-      }
-      toast(`📌 Đã gắn "${filename}" làm Intro 3D cho video!`, 'success');
-    }
-
-    const quickTweakState = { projectId: '', outputName: '', chaptersCount: 0 };
+    const quickTweakState = { projectId: '', outputName: '', chapters: [], chapterBreaks: [] };
 
     function closeQuickTweakModal() {
       const m = document.getElementById('quick-tweak-modal');
@@ -12391,9 +11190,92 @@
     function onQuickTweakModeChange() {
       const mode = document.getElementById('qt-mode')?.value || 'audio_only';
       document.getElementById('qt-panel-audio')?.classList.toggle('hidden', mode !== 'audio_only');
-      document.getElementById('qt-panel-intro3d')?.classList.toggle('hidden', mode !== 'intro_3d');
+      document.getElementById('qt-panel-inserts')?.classList.toggle('hidden', mode !== 'insert_clips');
       document.getElementById('qt-panel-privacy')?.classList.toggle('hidden', mode !== 'face_privacy');
       document.getElementById('qt-panel-banner')?.classList.toggle('hidden', mode !== 'banner_subs');
+    }
+
+    async function rewriteOutputScriptWithAI() {
+      const note = document.getElementById('qt-ai-note')?.value?.trim() || '';
+      if (!note) { toast('Hãy nhập ghi chú (Note) chỗ câu từ cần AI viết lại.', 'warn'); return; }
+      const btn = document.getElementById('btn-qt-ai-rewrite');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ AI đang sửa...'; }
+      try {
+        const curChaps = [];
+        document.querySelectorAll('[data-qt-ch]').forEach((el, i) => {
+          const meta = quickTweakState.chapters[i] || {};
+          curChaps.push({
+            index: meta.index || (i + 1),
+            title: meta.title || `Chương ${i + 1}`,
+            narration: el.value,
+          });
+        });
+        const res = await api('/api/outputs/rewrite-script', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            project_id: quickTweakState.projectId,
+            output_name: quickTweakState.outputName,
+            user_note: note,
+            chapters: curChaps,
+          }),
+        });
+        const newChs = Array.isArray(res?.chapters) ? res.chapters : [];
+        document.querySelectorAll('[data-qt-ch]').forEach((el, i) => {
+          const match = newChs.find((c) => c.index === (quickTweakState.chapters[i]?.index || i + 1)) || newChs[i];
+          if (match && typeof match.narration === 'string') {
+            el.value = match.narration;
+          }
+        });
+        toast(`✨ ${res?.summary || 'AI đã viết lại lời thoại! Kiểm tra lại rồi bấm Áp dụng & Xuất Video.'}`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✨ AI viết lại theo Note'; }
+      }
+    }
+
+    async function suggestInsertPromptsForOutput() {
+      const btn = document.getElementById('btn-qt-suggest-prompts');
+      const box = document.getElementById('qt-ins-prompts-box');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ AI đang gợi ý...'; }
+      try {
+        const res = await api('/api/inserts/suggest-prompts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            project_id: quickTweakState.projectId,
+            output_name: quickTweakState.outputName,
+          }),
+        });
+        const sug = res?.suggestions || {};
+        const cards = [];
+        const addCard = (badge, idea, promptTxt) => {
+          const pEsc = escapeHtml(promptTxt || '');
+          cards.push(`
+            <div class="rounded-lg bg-zinc-950/90 border border-zinc-800 p-2 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-bold text-cyan-300">${escapeHtml(badge)}</span>
+                <button type="button" data-copy-txt="${pEsc}" onclick="navigator.clipboard.writeText(this.dataset.copyTxt).then(()=>toast('📋 Đã copy Prompt Gemini!','success'))" class="px-2 py-0.5 rounded bg-indigo-600/40 hover:bg-indigo-600/60 text-[10px] text-indigo-100">📋 Copy</button>
+              </div>
+              <div class="text-[10px] text-zinc-400">${escapeHtml(idea || '')}</div>
+              <div class="text-[10px] text-zinc-200 mono break-words">${pEsc}</div>
+            </div>`);
+        };
+        if (sug.opening) addCard('🎬 OPENING', sug.opening.idea_vi, sug.opening.gemini_prompt_en);
+        (sug.transitions || []).forEach((tr) => {
+          addCard(`🔀 ${tr.from_chapter || 'Chương trước'} → ${tr.to_chapter || 'Chương sau'}`, tr.idea_vi, tr.gemini_prompt_en);
+        });
+        if (sug.ending) addCard('🏁 ENDING', sug.ending.idea_vi, sug.ending.gemini_prompt_en);
+        if (box) {
+          box.innerHTML = cards.join('');
+          box.classList.remove('hidden');
+        }
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✨ AI gợi ý Prompt Gemini'; }
+      }
     }
 
     async function openQuickTweakModal(projectId, outputName) {
@@ -12401,6 +11283,10 @@
       quickTweakState.outputName = outputName;
       const fnEl = document.getElementById('qt-filename');
       if (fnEl) fnEl.textContent = `${projectId} / ${outputName}`;
+      const noteEl = document.getElementById('qt-ai-note');
+      if (noteEl) noteEl.value = '';
+      const prBox = document.getElementById('qt-ins-prompts-box');
+      if (prBox) { prBox.innerHTML = ''; prBox.classList.add('hidden'); }
       const m = document.getElementById('quick-tweak-modal');
       if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
       onQuickTweakModeChange();
@@ -12411,10 +11297,10 @@
         const badge = document.getElementById('qt-layer-badge');
         if (badge) {
           badge.innerHTML = res.has_base_video
-            ? '✅ <b class="text-emerald-300">Có đủ lớp nền tách rời (base_video + snapshot)</b> — Sửa Giọng/Nhạc mất ~5s, sửa Banner/Intro 3D bỏ qua bước cắt ghép clip thô!'
+            ? '✅ <b class="text-emerald-300">Có đủ lớp nền tách rời (base_video + snapshot)</b> — AI viết lại lời sẽ tự khớp cả Giọng &amp; Phụ đề; chèn Opening/Transition/Ending cực nhanh!'
             : (res.has_snapshot
-              ? '⚡ <b class="text-cyan-300">Có snapshot cấu hình &amp; giọng đọc</b> — Sửa Giọng/Nhạc/Intro 3D chạy cực nhanh (~5-15s).'
-              : 'ℹ️ Video cũ chưa có snapshot: vẫn hỗ trợ <b>đổi Giọng/Nhạc nền (-c:v copy)</b> &amp; <b>gắn Intro 3D</b> siêu nhanh.');
+              ? '⚡ <b class="text-cyan-300">Có snapshot cấu hình &amp; giọng đọc</b> — Sửa Giọng/Nhạc/Clip chèn chạy nhanh.'
+              : 'ℹ️ Video cũ chưa có snapshot: vẫn hỗ trợ <b>đổi Giọng/Nhạc nền</b> &amp; <b>chèn Opening / Ending mượt</b>.');
         }
 
         const vSel = document.getElementById('qt-voice');
@@ -12433,7 +11319,7 @@
         if (muteEl) muteEl.checked = !!spec.mute_voice;
 
         const chList = Array.isArray(res.chapters) ? res.chapters : [];
-        quickTweakState.chaptersCount = chList.length;
+        quickTweakState.chapters = chList;
         const chWrap = document.getElementById('qt-chapters-wrap');
         const chBox = document.getElementById('qt-chapters-list');
         if (chWrap && chBox) {
@@ -12445,12 +11331,54 @@
             </div>`).join('');
         }
 
-        const i3Sel = document.getElementById('qt-intro3d');
-        if (i3Sel) {
-          const clips = Array.isArray(res.three_clips) ? res.three_clips : [];
-          i3Sel.innerHTML = clips.length
-            ? clips.map((it) => `<option value="${escapeHtml(it.filename)}">${escapeHtml(it.title || it.filename)} (${escapeHtml(it.aspect_ratio)} · ${it.duration_sec}s)</option>`).join('')
-            : '<option value="">(Chưa có clip trong Kho Studio 3D)</option>';
+        const insItems = Array.isArray(res.insert_clips) ? res.insert_clips : [];
+        insertClipsState.items = insItems;
+        const insCfg = spec.insert_cfg || {};
+        const opSel = document.getElementById('qt-ins-opening');
+        const trSel = document.getElementById('qt-ins-trans-default');
+        const enSel = document.getElementById('qt-ins-ending');
+        if (opSel) {
+          opSel.innerHTML = _renderInsertSelectOptions(insItems, '-- Không dùng Opening --', 'opening');
+          if (insCfg.opening_clip) opSel.value = insCfg.opening_clip;
+        }
+        if (trSel) {
+          trSel.innerHTML = _renderInsertSelectOptions(insItems, '-- Không dùng chuyển cảnh chung --', 'transition');
+          if (insCfg.transition_default) trSel.value = insCfg.transition_default;
+        }
+        if (enSel) {
+          enSel.innerHTML = _renderInsertSelectOptions(insItems, '-- Không dùng Ending --', 'ending');
+          if (insCfg.ending_clip) enSel.value = insCfg.ending_clip;
+        }
+        const xfEl = document.getElementById('qt-ins-xfade');
+        const xfdEl = document.getElementById('qt-ins-xfade-dur');
+        if (xfEl && insCfg.xfade_style) xfEl.value = insCfg.xfade_style;
+        if (xfdEl && insCfg.xfade_dur) xfdEl.value = String(insCfg.xfade_dur);
+
+        const chBreaks = Array.isArray(res.chapter_breaks) ? res.chapter_breaks : [];
+        quickTweakState.chapterBreaks = chBreaks;
+        const perChapBox = document.getElementById('qt-ins-per-chap-list');
+        const perChapDetails = document.getElementById('qt-ins-per-chap-details');
+        if (perChapBox && perChapDetails) {
+          const ovMap = (insCfg.transition_overrides && typeof insCfg.transition_overrides === 'object') ? insCfg.transition_overrides : {};
+          if (!chBreaks.length) {
+            perChapBox.innerHTML = '<div class="text-[10px] text-zinc-500">Video này có 1 chương hoặc chưa có mốc chia chương để chèn chuyển cảnh giữa.</div>';
+          } else {
+            perChapBox.innerHTML = chBreaks.map((br) => {
+              const ci = br.chapter_index;
+              const prevChap = chList.find((c) => c.index === ci - 1);
+              const label = `${prevChap ? prevChap.title : ('Chương ' + (ci - 1))} → ${br.title} (@ ${br.time}s)`;
+              const curOv = ovMap[String(ci)] || '';
+              return `
+                <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 justify-between bg-zinc-950/60 border border-zinc-800 rounded-lg p-2">
+                  <span class="text-[10px] text-zinc-300 truncate">${escapeHtml(label)}</span>
+                  <select data-qt-ch-tr="${ci}" class="sm:w-56 rounded bg-zinc-900 border border-zinc-700 px-2 py-1 text-[10px] text-zinc-100">
+                    <option value="">(Theo clip chung)</option>
+                    <option value="__none__" ${curOv === '__none__' ? 'selected' : ''}>⛔ Bỏ qua chặng này</option>
+                    ${insItems.map((it) => `<option value="${escapeHtml(it.filename)}" ${curOv === it.filename ? 'selected' : ''}>🔀 ${escapeHtml(it.label || it.filename)} (${it.duration_sec || 0}s)</option>`).join('')}
+                  </select>
+                </div>`;
+            }).join('');
+          }
         }
 
         const fpChk = document.getElementById('qt-fp-enabled');
@@ -12485,6 +11413,11 @@
         document.querySelectorAll('[data-qt-ch]').forEach((el) => {
           chapters_texts.push(el.value);
         });
+        const transition_overrides = {};
+        document.querySelectorAll('[data-qt-ch-tr]').forEach((el) => {
+          const k = el.getAttribute('data-qt-ch-tr');
+          if (k && el.value) transition_overrides[k] = el.value;
+        });
         const payload = {
           project_id: quickTweakState.projectId,
           output_name: quickTweakState.outputName,
@@ -12494,7 +11427,12 @@
           bgm_volume: parseFloat(document.getElementById('qt-bgm-vol')?.value || '0.20'),
           mute_voice: !!document.getElementById('qt-mute-voice')?.checked,
           chapters_texts: chapters_texts.length ? chapters_texts : null,
-          intro_3d_filename: document.getElementById('qt-intro3d')?.value || '',
+          opening_clip: document.getElementById('qt-ins-opening')?.value || '',
+          transition_default: document.getElementById('qt-ins-trans-default')?.value || '',
+          transition_overrides,
+          ending_clip: document.getElementById('qt-ins-ending')?.value || '',
+          xfade_style: document.getElementById('qt-ins-xfade')?.value || 'fade',
+          xfade_dur: parseFloat(document.getElementById('qt-ins-xfade-dur')?.value || '0.5') || 0.5,
           face_privacy_cfg: {
             enabled: !!document.getElementById('qt-fp-enabled')?.checked,
             plate_blur_enabled: !!document.getElementById('qt-plate-enabled')?.checked,

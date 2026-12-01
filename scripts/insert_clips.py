@@ -1,0 +1,612 @@
+"""Reusable Insert Clips Library (Opening / Transition / Ending) + Opt-in FFmpeg xfade/acrossfade Post-Stage.
+
+Stored strictly in PROJECT_ROOT/assets/insert_clips/ so raw project media (02_video_tho/)
+and AI script analysis never mix insert clips into main story content.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+INSERT_CLIPS_DIR = PROJECT_ROOT / "assets" / "insert_clips"
+META_PATH = INSERT_CLIPS_DIR / "meta.json"
+
+ALLOWED_ROLES = ("opening", "transition", "ending")
+ALLOWED_EXTS = {".mp4", ".mov", ".webm", ".mkv"}
+ALLOWED_XFADE_STYLES = (
+    "fade",
+    "dissolve",
+    "smoothleft",
+    "slideleft",
+    "wipeleft",
+    "circleopen",
+    "zoomin",
+    "fadeblack",
+)
+
+
+def _ensure_dir() -> Path:
+    INSERT_CLIPS_DIR.mkdir(parents=True, exist_ok=True)
+    return INSERT_CLIPS_DIR
+
+
+def _load_meta() -> dict[str, dict[str, Any]]:
+    _ensure_dir()
+    if not META_PATH.exists():
+        return {}
+    try:
+        raw = json.loads(META_PATH.read_text(encoding="utf-8-sig"))
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_meta(meta: dict[str, dict[str, Any]]) -> None:
+    _ensure_dir()
+    META_PATH.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _find_binary(name: str) -> str:
+    found = shutil.which(name)
+    if found:
+        return found
+    if os.name == "nt":
+        for cand in (
+            PROJECT_ROOT / "03_voice_clone" / "venv" / "Scripts" / f"{name}.exe",
+            Path(f"C:/ffmpeg/bin/{name}.exe"),
+        ):
+            if cand.exists():
+                return str(cand)
+    return name
+
+
+def probe_video_info(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
+    """Probe duration, dimensions, and audio presence via ffprobe."""
+    out = {"duration_sec": 0.0, "width": 0, "height": 0, "has_audio": False}
+    try:
+        proc = subprocess.run(
+            [
+                ffprobe_bin,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration:stream=codec_type,width,height",
+                "-of",
+                "json",
+                str(video_path),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+        )
+        if proc.returncode != 0:
+            return out
+        data = json.loads(proc.stdout or "{}")
+        dur = float((data.get("format") or {}).get("duration") or 0.0)
+        out["duration_sec"] = round(max(0.0, dur), 2)
+        for st in data.get("streams") or []:
+            if not isinstance(st, dict):
+                continue
+            ctype = st.get("codec_type")
+            if ctype == "video" and not out["width"]:
+                out["width"] = int(st.get("width") or 0)
+                out["height"] = int(st.get("height") or 0)
+            elif ctype == "audio":
+                out["has_audio"] = True
+    except Exception:
+        pass
+    return out
+
+
+def _aspect_label(w: int, h: int) -> str:
+    if w <= 0 or h <= 0:
+        return "16:9"
+    return "9:16" if h > w else "16:9"
+
+
+def list_insert_clips(role: str | None = None) -> list[dict[str, Any]]:
+    """Return sorted list of uploaded Opening / Transition / Ending clips."""
+    d = _ensure_dir()
+    meta = _load_meta()
+    role_filter = str(role or "").strip().lower()
+    if role_filter and role_filter not in ALLOWED_ROLES:
+        role_filter = ""
+
+    items: list[dict[str, Any]] = []
+    dirty = False
+    for fp in sorted(d.iterdir(), key=lambda p: p.stat().st_mtime if p.exists() else 0.0, reverse=True):
+        if not fp.is_file() or fp.suffix.lower() not in ALLOWED_EXTS:
+            continue
+        rec = dict(meta.get(fp.name) or {})
+        r_val = str(rec.get("role") or "opening").strip().lower()
+        if r_val not in ALLOWED_ROLES:
+            r_val = "opening"
+        if role_filter and r_val != role_filter:
+            continue
+        w = int(rec.get("width") or 0)
+        h = int(rec.get("height") or 0)
+        dur = float(rec.get("duration_sec") or 0.0)
+        if dur <= 0.0 or w <= 0:
+            info = probe_video_info(_find_binary("ffprobe"), fp)
+            dur = float(info.get("duration_sec") or 3.0)
+            w = int(info.get("width") or 1920)
+            h = int(info.get("height") or 1080)
+            rec.update({"duration_sec": dur, "width": w, "height": h})
+            meta[fp.name] = rec
+            dirty = True
+        items.append(
+            {
+                "filename": fp.name,
+                "role": r_val,
+                "label": str(rec.get("label") or fp.stem),
+                "duration_sec": round(dur, 2),
+                "width": w,
+                "height": h,
+                "aspect_ratio": str(rec.get("aspect_ratio") or _aspect_label(w, h)),
+                "size_bytes": fp.stat().st_size,
+                "url": f"/api/inserts/file/{fp.name}",
+                "uploaded_at": int(rec.get("uploaded_at") or fp.stat().st_mtime),
+            }
+        )
+    if dirty:
+        _save_meta(meta)
+    return items
+
+
+def resolve_insert_clip(filename: str) -> Path | None:
+    """Safely resolve a clip filename inside INSERT_CLIPS_DIR."""
+    safe = Path(str(filename or "").strip()).name
+    if not safe or ".." in str(filename or ""):
+        return None
+    d = _ensure_dir().resolve()
+    fp = (d / safe).resolve()
+    if not fp.is_relative_to(d) or not fp.exists() or not fp.is_file():
+        return None
+    if fp.suffix.lower() not in ALLOWED_EXTS:
+        return None
+    return fp
+
+
+def save_insert_clip(
+    file_bytes: bytes,
+    orig_filename: str,
+    role: str = "opening",
+    label: str = "",
+) -> dict[str, Any]:
+    """Save an uploaded video clip into INSERT_CLIPS_DIR and index its metadata."""
+    if not file_bytes or len(file_bytes) < 1024:
+        raise ValueError("File video quá nhỏ hoặc rỗng.")
+    orig_p = Path(str(orig_filename or "clip.mp4"))
+    ext = orig_p.suffix.lower()
+    if ext not in ALLOWED_EXTS:
+        raise ValueError(f"Định dạng không hỗ trợ ({ext}). Chỉ nhận MP4, MOV, WEBM, MKV.")
+
+    eff_role = str(role or "opening").strip().lower()
+    if eff_role not in ALLOWED_ROLES:
+        eff_role = "opening"
+
+    d = _ensure_dir()
+    ts = int(time.time())
+    h6 = hashlib.sha1(f"{orig_p.name}:{ts}:{len(file_bytes)}".encode("utf-8")).hexdigest()[:6]
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", orig_p.stem).strip("_")[:28] or "clip"
+    out_name = f"{eff_role}_{ts}_{h6}_{slug}{ext}"
+    dst = d / out_name
+    dst.write_bytes(file_bytes)
+
+    ffprobe_bin = _find_binary("ffprobe")
+    info = probe_video_info(ffprobe_bin, dst)
+    dur = float(info.get("duration_sec") or 0.0)
+    if dur <= 0.1 or int(info.get("width") or 0) <= 0:
+        dst.unlink(missing_ok=True)
+        raise ValueError("Không đọc được luồng video hợp lệ từ file vừa tải lên.")
+
+    w = int(info["width"])
+    h = int(info["height"])
+    clean_label = str(label or orig_p.stem).strip()[:80] or out_name
+    rec = {
+        "role": eff_role,
+        "label": clean_label,
+        "duration_sec": round(dur, 2),
+        "width": w,
+        "height": h,
+        "aspect_ratio": _aspect_label(w, h),
+        "uploaded_at": ts,
+    }
+    meta = _load_meta()
+    meta[out_name] = rec
+    _save_meta(meta)
+
+    return {
+        "filename": out_name,
+        "role": eff_role,
+        "label": clean_label,
+        "duration_sec": rec["duration_sec"],
+        "width": w,
+        "height": h,
+        "aspect_ratio": rec["aspect_ratio"],
+        "size_bytes": dst.stat().st_size,
+        "url": f"/api/inserts/file/{out_name}",
+        "uploaded_at": ts,
+    }
+
+
+def delete_insert_clip(filename: str) -> bool:
+    """Delete a clip from INSERT_CLIPS_DIR and remove its metadata."""
+    fp = resolve_insert_clip(filename)
+    if fp is None:
+        return False
+    safe = fp.name
+    fp.unlink(missing_ok=True)
+    meta = _load_meta()
+    if safe in meta:
+        meta.pop(safe, None)
+        _save_meta(meta)
+    return True
+
+
+def extract_chapter_breaks(plan: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Extract chapter boundary timestamps from a longform render plan."""
+    if not isinstance(plan, dict):
+        return []
+    segments = plan.get("segments")
+    if not isinstance(segments, list):
+        return []
+
+    chap_titles: dict[int, str] = {}
+    for ch in plan.get("chapters") or []:
+        if isinstance(ch, dict):
+            try:
+                ci = int(ch.get("index") or 0)
+            except Exception:
+                ci = 0
+            if ci > 0:
+                chap_titles[ci] = str(ch.get("title") or f"Chương {ci}")
+
+    breaks: list[dict[str, Any]] = []
+    next_ch_idx = 2
+    for s_i, seg in enumerate(segments, start=1):
+        if s_i <= 1 or not isinstance(seg, dict):
+            continue
+        if not seg.get("is_chapter_start"):
+            continue
+        t = float(seg.get("timeline_start") or 0.0)
+        if t <= 1.5:
+            continue
+        raw_idx = seg.get("chapter_index")
+        try:
+            ch_idx = int(raw_idx) if raw_idx is not None else next_ch_idx
+        except Exception:
+            ch_idx = next_ch_idx
+        if ch_idx < 2:
+            ch_idx = next_ch_idx
+        next_ch_idx = ch_idx + 1
+        title = str(seg.get("chapter_title") or chap_titles.get(ch_idx) or f"Chương {ch_idx}")
+        breaks.append(
+            {
+                "chapter_index": ch_idx,
+                "time": round(t, 3),
+                "title": title,
+            }
+        )
+    return breaks
+
+
+def _normalize_segment(
+    src_mp4: Path,
+    dst_mp4: Path,
+    *,
+    width: int,
+    height: int,
+    has_audio: bool,
+    ffmpeg_bin: str,
+    start_sec: float | None = None,
+    duration_sec: float | None = None,
+    fps: int = 30,
+) -> None:
+    """Re-encode a slice or insert clip to uniform WxH, fps=30, yuv420p, and 44.1kHz stereo audio."""
+    cmd: list[str] = [ffmpeg_bin, "-y"]
+    if start_sec is not None and start_sec > 0.001:
+        cmd.extend(["-ss", f"{start_sec:.3f}"])
+    cmd.extend(["-i", str(src_mp4)])
+    if duration_sec is not None and duration_sec > 0.05:
+        cmd.extend(["-t", f"{duration_sec:.3f}"])
+
+    v_filter = (
+        f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},fps={fps},format=yuv420p,setsar=1[vout]"
+    )
+
+    if has_audio:
+        cmd.extend(
+            [
+                "-filter_complex",
+                f"{v_filter};[0:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]",
+                "-map",
+                "[vout]",
+                "-map",
+                "[aout]",
+            ]
+        )
+    else:
+        cmd.extend(
+            [
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=channel_layout=stereo:sample_rate=44100",
+                "-filter_complex",
+                f"{v_filter};[1:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]",
+                "-map",
+                "[vout]",
+                "-map",
+                "[aout]",
+                "-shortest",
+            ]
+        )
+
+    cmd.extend(
+        [
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "17",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-ar",
+            "44100",
+            "-b:a",
+            "256k",
+            "-movflags",
+            "+faststart",
+            str(dst_mp4),
+        ]
+    )
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    if proc.returncode != 0 or not dst_mp4.exists():
+        raise RuntimeError(f"Chuẩn hóa clip thất bại ({src_mp4.name}): {(proc.stderr or '')[-350:]}")
+
+
+def apply_insert_clips_xfade(
+    main_mp4: Path,
+    output_mp4: Path,
+    chapter_breaks: list[dict[str, Any]] | None = None,
+    opening_mp4: Path | None = None,
+    transition_default_mp4: Path | None = None,
+    transition_overrides: dict[str, str | Path | None] | None = None,
+    ending_mp4: Path | None = None,
+    xfade_style: str = "fade",
+    xfade_dur: float = 0.5,
+    ffmpeg_bin: str = "ffmpeg",
+    ffprobe_bin: str = "ffprobe",
+) -> dict[str, Any]:
+    """Composite Opening, per-chapter/shared Transitions, and Ending via FFmpeg xfade + acrossfade.
+
+    Opt-in post-stage: if no clips resolve, copies main_mp4 to output_mp4 (if different) and exits cleanly.
+    """
+    main_mp4 = Path(main_mp4).resolve()
+    output_mp4 = Path(output_mp4).resolve()
+    if not main_mp4.exists():
+        raise FileNotFoundError(f"Không tìm thấy video chính: {main_mp4}")
+
+    ff_bin = ffmpeg_bin or _find_binary("ffmpeg")
+    fp_bin = ffprobe_bin or _find_binary("ffprobe")
+    main_info = probe_video_info(fp_bin, main_mp4)
+    main_w = int(main_info.get("width") or 1920)
+    main_h = int(main_info.get("height") or 1080)
+    main_dur = float(main_info.get("duration_sec") or 0.0)
+    main_has_audio = bool(main_info.get("has_audio"))
+
+    eff_opening = Path(opening_mp4).resolve() if (opening_mp4 and Path(opening_mp4).exists()) else None
+    eff_ending = Path(ending_mp4).resolve() if (ending_mp4 and Path(ending_mp4).exists()) else None
+    eff_tr_def = (
+        Path(transition_default_mp4).resolve()
+        if (transition_default_mp4 and Path(transition_default_mp4).exists())
+        else None
+    )
+    ov_map = transition_overrides if isinstance(transition_overrides, dict) else {}
+
+    active_breaks: list[tuple[int, float, Path]] = []
+    seen_times: set[float] = set()
+    for br in sorted(chapter_breaks or [], key=lambda b: float(b.get("time") or 0.0)):
+        if not isinstance(br, dict):
+            continue
+        t_val = round(float(br.get("time") or 0.0), 3)
+        if t_val <= 1.5 or (main_dur > 0 and t_val >= main_dur - 1.5):
+            continue
+        if any(abs(t_val - st) < 1.2 for st in seen_times):
+            continue
+        ch_key = str(br.get("chapter_index") or "")
+        ov_val = ov_map.get(ch_key)
+        tr_path: Path | None = None
+        if isinstance(ov_val, str):
+            s_ov = ov_val.strip()
+            if s_ov == "__none__":
+                continue
+            elif s_ov:
+                tr_path = resolve_insert_clip(s_ov)
+                if tr_path is None and Path(s_ov).exists():
+                    tr_path = Path(s_ov).resolve()
+        elif isinstance(ov_val, Path) and ov_val.exists():
+            tr_path = ov_val.resolve()
+
+        if tr_path is None and ov_val != "__none__":
+            tr_path = eff_tr_def
+
+        if tr_path is not None and tr_path.exists():
+            seen_times.add(t_val)
+            active_breaks.append((int(br.get("chapter_index") or 2), t_val, tr_path))
+
+    if eff_opening is None and not active_breaks and eff_ending is None:
+        if main_mp4 != output_mp4:
+            output_mp4.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(main_mp4, output_mp4)
+        return {"applied": False, "segments_count": 1, "duration_sec": main_dur}
+
+    style = str(xfade_style or "fade").strip().lower()
+    if style not in ALLOWED_XFADE_STYLES:
+        style = "fade"
+    req_xf_dur = max(0.2, min(0.8, float(xfade_dur or 0.5)))
+
+    with tempfile.TemporaryDirectory(prefix="insert_xfade_") as tmp_s:
+        tmp_dir = Path(tmp_s)
+        seg_files: list[Path] = []
+        seg_counter = 0
+
+        def _next_seg(label: str) -> Path:
+            nonlocal seg_counter
+            seg_counter += 1
+            return tmp_dir / f"seg_{seg_counter:02d}_{label}.mp4"
+
+        if eff_opening is not None:
+            op_info = probe_video_info(fp_bin, eff_opening)
+            op_out = _next_seg("opening")
+            _normalize_segment(
+                eff_opening,
+                op_out,
+                width=main_w,
+                height=main_h,
+                has_audio=bool(op_info.get("has_audio")),
+                ffmpeg_bin=ff_bin,
+            )
+            seg_files.append(op_out)
+
+        split_points = [t for _, t, _ in active_breaks]
+        bounds = [0.0] + split_points + [main_dur]
+        for idx in range(len(bounds) - 1):
+            st = bounds[idx]
+            en = bounds[idx + 1]
+            sl_dur = max(0.2, en - st)
+            main_part = _next_seg(f"main_{idx + 1}")
+            _normalize_segment(
+                main_mp4,
+                main_part,
+                width=main_w,
+                height=main_h,
+                has_audio=main_has_audio,
+                ffmpeg_bin=ff_bin,
+                start_sec=st,
+                duration_sec=sl_dur,
+            )
+            seg_files.append(main_part)
+
+            if idx < len(active_breaks):
+                ch_idx, _, tr_fp = active_breaks[idx]
+                tr_info = probe_video_info(fp_bin, tr_fp)
+                tr_out = _next_seg(f"trans_{ch_idx}")
+                _normalize_segment(
+                    tr_fp,
+                    tr_out,
+                    width=main_w,
+                    height=main_h,
+                    has_audio=bool(tr_info.get("has_audio")),
+                    ffmpeg_bin=ff_bin,
+                )
+                seg_files.append(tr_out)
+
+        if eff_ending is not None:
+            en_info = probe_video_info(fp_bin, eff_ending)
+            en_out = _next_seg("ending")
+            _normalize_segment(
+                eff_ending,
+                en_out,
+                width=main_w,
+                height=main_h,
+                has_audio=bool(en_info.get("has_audio")),
+                ffmpeg_bin=ff_bin,
+            )
+            seg_files.append(en_out)
+
+        seg_durs = [max(0.5, float(probe_video_info(fp_bin, sf).get("duration_sec") or 1.0)) for sf in seg_files]
+        output_mp4.parent.mkdir(parents=True, exist_ok=True)
+        tmp_out = tmp_dir / "xfade_merged.mp4"
+
+        if len(seg_files) == 1:
+            shutil.copy2(seg_files[0], output_mp4)
+            return {"applied": True, "segments_count": 1, "duration_sec": seg_durs[0]}
+
+        cmd = [ff_bin, "-y"]
+        for sf in seg_files:
+            cmd.extend(["-i", str(sf)])
+
+        filter_parts: list[str] = []
+        for idx in range(len(seg_files)):
+            filter_parts.append(f"[{idx}:v]setpts=PTS-STARTPTS[v_{idx}]")
+            filter_parts.append(f"[{idx}:a]asetpts=PTS-STARTPTS[a_{idx}]")
+
+        cur_v = "[v_0]"
+        cur_a = "[a_0]"
+        cur_total = seg_durs[0]
+        prev_dur = seg_durs[0]
+
+        for idx in range(1, len(seg_files)):
+            nxt_dur = seg_durs[idx]
+            d = round(max(0.15, min(req_xf_dur, 0.8, prev_dur * 0.35, nxt_dur * 0.35)), 3)
+            offset = round(max(0.0, cur_total - d), 3)
+            out_v = f"[vx_{idx}]"
+            out_a = f"[ax_{idx}]"
+            filter_parts.append(
+                f"{cur_v}[v_{idx}]xfade=transition={style}:duration={d:.3f}:offset={offset:.3f}{out_v}"
+            )
+            filter_parts.append(f"{cur_a}[a_{idx}]acrossfade=d={d:.3f}:c1=tri:c2=tri{out_a}")
+            cur_v = out_v
+            cur_a = out_a
+            cur_total = cur_total + nxt_dur - d
+            prev_dur = nxt_dur
+
+        cmd.extend(
+            [
+                "-filter_complex",
+                ";".join(filter_parts),
+                "-map",
+                cur_v,
+                "-map",
+                cur_a,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "fast",
+                "-crf",
+                "19",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-ar",
+                "44100",
+                "-b:a",
+                "256k",
+                "-movflags",
+                "+faststart",
+                str(tmp_out),
+            ]
+        )
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+        if proc.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size < 4096:
+            raise RuntimeError(f"FFmpeg xfade thất bại: {(proc.stderr or '')[-500:]}")
+
+        shutil.copy2(tmp_out, output_mp4)
+        final_info = probe_video_info(fp_bin, output_mp4)
+        return {
+            "applied": True,
+            "segments_count": len(seg_files),
+            "xfade_style": style,
+            "xfade_dur": req_xf_dur,
+            "transitions_applied": len(active_breaks),
+            "duration_sec": float(final_info.get("duration_sec") or round(cur_total, 2)),
+        }

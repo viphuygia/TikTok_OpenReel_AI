@@ -1246,12 +1246,12 @@ class OneClickPipelineReq(BaseModel):
     series_shared_brief: str = ""
     series_episode_focus: str = ""
     series_prev_recap_hook: str = ""
-    three_scene_mode: str = "off"
-    three_scene_title: str = ""
-    three_scene_subtitle: str = ""
-    three_route_points: str = ""
-    three_cached_file: str = ""
-    three_transition_file: str = ""
+    insert_opening: str = ""
+    insert_ending: str = ""
+    insert_transition_default: str = ""
+    insert_transition_overrides: dict[str, str] = Field(default_factory=dict)
+    insert_xfade_style: str = "fade"
+    insert_xfade_dur: float = 0.5
     longform_random_mode: bool = False
     longform_random_count: int = 1
     mute_voice: bool = False
@@ -1390,9 +1390,6 @@ app.mount("/02_video_tho", StaticFiles(directory=str(DIR_VIDEO_THO)), name="dir_
 app.mount("/03_voice_clone", StaticFiles(directory=str(DIR_VOICE_CLONE)), name="dir_03_voice_clone")
 app.mount("/04_workspace", StaticFiles(directory=str(DIR_WORKSPACE)), name="dir_04_workspace")
 app.mount("/05_output", StaticFiles(directory=str(DIR_OUTPUT)), name="dir_05_output")
-_THREE_ESM_DIR = PROJECT_ROOT / "remotion_studio" / "node_modules" / "three"
-if _THREE_ESM_DIR.exists():
-    app.mount("/three-esm", StaticFiles(directory=str(_THREE_ESM_DIR)), name="three_esm")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -7222,6 +7219,7 @@ def _save_longform_render_snapshot(
     voice_wav: Path | None,
     srt_path: Path | None,
     render_spec: dict[str, Any],
+    main_clean_video: Path | None = None,
 ) -> Path | None:
     try:
         snap_dir = _snapshot_dir_for_output(ws_dir, output_name)
@@ -7243,16 +7241,21 @@ def _save_longform_render_snapshot(
             dst_srt = snap_dir / "tts_voice.srt"
             if srt_path.resolve() != dst_srt.resolve():
                 shutil.copy2(srt_path, dst_srt)
-        # Keep at most 3 newest base_video.mp4 files per project to save disk space
+        if main_clean_video and main_clean_video.exists() and main_clean_video.is_file() and main_clean_video.stat().st_size > 8192:
+            dst_clean = snap_dir / "main_clean.mp4"
+            if main_clean_video.resolve() != dst_clean.resolve():
+                shutil.copy2(main_clean_video, dst_clean)
+        # Keep at most 3 newest base_video.mp4 / main_clean.mp4 files per project to save disk space
         try:
             snaps_root = ws_dir / "_render_snapshots"
-            base_files = sorted(
-                [p for p in snaps_root.glob("*/base_video.mp4") if p.is_file()],
-                key=lambda p: p.stat().st_mtime,
-                reverse=True,
-            )
-            for old_base in base_files[3:]:
-                old_base.unlink(missing_ok=True)
+            for pat_name in ("base_video.mp4", "main_clean.mp4"):
+                old_files = sorted(
+                    [p for p in snaps_root.glob(f"*/{pat_name}") if p.is_file()],
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
+                for old_f in old_files[3:]:
+                    old_f.unlink(missing_ok=True)
         except Exception:
             pass
         return snap_dir
@@ -7278,6 +7281,7 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
         wav_p = snap_dir / "tts_voice.wav"
         srt_p = snap_dir / "tts_voice.srt"
         base_p = snap_dir / "base_video.mp4"
+        clean_p = snap_dir / "main_clean.mp4"
         return {
             "dir": snap_dir,
             "plan": plan,
@@ -7286,6 +7290,7 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
             "voice_wav": wav_p if (wav_p.exists() and wav_p.stat().st_size > 1024) else None,
             "srt_path": srt_p if (srt_p.exists() and srt_p.stat().st_size > 8) else None,
             "base_video": base_p if (base_p.exists() and base_p.stat().st_size > 8192) else None,
+            "main_clean_video": clean_p if (clean_p.exists() and clean_p.stat().st_size > 8192) else None,
         }
     except Exception:
         return None
@@ -7641,7 +7646,6 @@ def _execute_longform_vlog_pipeline(
                 series_shared_brief=series_shared_brief_eff,
                 series_episode_focus=series_episode_focus_eff,
                 series_prev_recap_hook=series_prev_recap_eff,
-                three_scene_mode=str(getattr(req, "three_scene_mode", "off") or "off"),
             )
         ch_json_path.write_text(
             json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -7673,11 +7677,10 @@ def _execute_longform_vlog_pipeline(
             "series_shared_brief": series_shared_brief_eff,
             "series_episode_focus": series_episode_focus_eff,
             "series_prev_recap_hook": series_prev_recap_eff,
-            "three_scene_mode": str(getattr(req, "three_scene_mode", "off") or "off"),
-            "three_scene_title": str(getattr(req, "three_scene_title", "") or ""),
-            "three_scene_subtitle": str(getattr(req, "three_scene_subtitle", "") or ""),
-            "three_route_points": str(getattr(req, "three_route_points", "") or ""),
-            "three_cached_file": str(getattr(req, "three_cached_file", "") or ""),
+            "insert_opening": str(getattr(req, "insert_opening", "") or ""),
+            "insert_ending": str(getattr(req, "insert_ending", "") or ""),
+            "insert_transition_default": str(getattr(req, "insert_transition_default", "") or ""),
+            "insert_xfade_style": str(getattr(req, "insert_xfade_style", "fade") or "fade"),
         }
         lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         disp_txt = " ".join(
@@ -7855,48 +7858,9 @@ def _execute_longform_vlog_pipeline(
         _update_pipeline(
             log_line=f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion ({stk_rendered} Sticker Lottie).",
         )
-        intro_3d_mp4: Path | None = None
-        req_3d_mode = str(getattr(req, "three_scene_mode", "off") or prev_lf_cfg.get("three_scene_mode") if snap is None else (spec.get("three_scene_mode") or "off") or "off").strip().lower()
-        req_3d_cached = Path(str(getattr(req, "three_cached_file", "") or "").strip()).name
-        if req_3d_cached:
-            cand_3d = (PROJECT_ROOT / "assets" / "3d_cache" / req_3d_cached).resolve()
-            if cand_3d.exists() and cand_3d.is_file():
-                intro_3d_mp4 = cand_3d
-                _update_pipeline(log_line=f"[Pha 4A · 3D Cache] Dùng lại cảnh 3D đã lưu: `{cand_3d.name}`.")
-        elif req_3d_mode != "off":
-            try:
-                import three_renderer as _tr3d
-                ai_3d = ch_script.get("three_scene") if isinstance(ch_script.get("three_scene"), dict) else {}
-                tpl_3d = req_3d_mode if req_3d_mode in ("3d_title_glass", "3d_travel_map") else str(ai_3d.get("template") or ("3d_travel_map" if eff_vibe == "travel_vlog" else "3d_title_glass"))
-                tit_3d = str(getattr(req, "three_scene_title", "") or ai_3d.get("title") or ch_script.get("video_title") or eff_vlog_title or "HÀNH TRÌNH").strip()
-                sub_3d = str(getattr(req, "three_scene_subtitle", "") or ai_3d.get("subtitle") or ch_script.get("video_subtitle") or "").strip()
-                raw_pts = str(getattr(req, "three_route_points", "") or "").strip()
-                pts_3d = [x.strip() for x in raw_pts.split(",") if x.strip()] if raw_pts else list(ai_3d.get("route_points") or [])
-                _update_pipeline(log_line=f"[Pha 4A · Three.js 3D] Dựng tách pha cảnh `{tpl_3d}` ({cur_ar}) trước khi chạy FFmpeg...")
-                res_3d = _tr3d.render_three_scene(
-                    template=tpl_3d,
-                    title=tit_3d,
-                    subtitle=sub_3d,
-                    route_points=pts_3d,
-                    accent_color=str(vd.get("accent_color") or "#38BDF8"),
-                    aspect_ratio=cur_ar,
-                    duration_sec=4.0,
-                )
-                if res_3d.get("path"):
-                    intro_3d_mp4 = Path(str(res_3d["path"]))
-                    _update_pipeline(log_line=f"[Pha 4A · Three.js 3D] Xong `{intro_3d_mp4.name}` ({'từ cache' if res_3d.get('cached') else 'mới render'}).")
-            except Exception as exc_3d:
-                _update_pipeline(log_line=f"[Cảnh báo 3D] Bỏ qua cảnh 3D ({exc_3d}) — tiếp tục render video bình thường.")
         tag_slug = f"_{variant_tag}" if variant_tag else ""
         out_mp4 = proj_out / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
         base_save_p = _snapshot_dir_for_output(proj_ws, out_mp4.name) / "base_video.mp4"
-        transition_3d_mp4: Path | None = None
-        req_3d_tr = Path(str(getattr(req, "three_transition_file", "") or "").strip()).name
-        if req_3d_tr:
-            cand_tr = (PROJECT_ROOT / "assets" / "3d_cache" / req_3d_tr).resolve()
-            if cand_tr.exists() and cand_tr.is_file():
-                transition_3d_mp4 = cand_tr
-                _update_pipeline(log_line=f"[Pha 4A · Chuyển tiếp] Dùng clip chuyển tiếp giữa chương: `{cand_tr.name}`.")
         render_res = _lf.render_longform_ffmpeg_vlog(
             plan=ar_plan,
             voice_wav=(None if req_mute_voice else eff_voice_wav),
@@ -7917,11 +7881,57 @@ def _execute_longform_vlog_pipeline(
             audio_cues=(None if req_mute_voice else eff_audio_cues),
             pacing_preset=eff_pacing,
             keep_clip_audio=eff_keep_clip_audio,
-            intro_3d_mp4=intro_3d_mp4,
-            transition_3d_mp4=transition_3d_mp4,
             save_base_video_path=base_save_p,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
+
+        # Opt-in Post-Stage: Opening / Per-chapter or Shared Transition / Ending via FFmpeg xfade
+        ins_open_fn = Path(str(getattr(req, "insert_opening", "") or "").strip()).name
+        ins_end_fn = Path(str(getattr(req, "insert_ending", "") or "").strip()).name
+        ins_tr_def_fn = Path(str(getattr(req, "insert_transition_default", "") or "").strip()).name
+        ins_tr_ov = dict(getattr(req, "insert_transition_overrides", None) or {})
+        ins_xf_style = str(getattr(req, "insert_xfade_style", "fade") or "fade").strip()
+        ins_xf_dur = float(getattr(req, "insert_xfade_dur", 0.5) or 0.5)
+        insert_cfg = {
+            "opening_clip": ins_open_fn,
+            "ending_clip": ins_end_fn,
+            "transition_default": ins_tr_def_fn,
+            "transition_overrides": ins_tr_ov,
+            "xfade_style": ins_xf_style,
+            "xfade_dur": ins_xf_dur,
+        }
+        main_clean_save_p: Path | None = None
+        if ins_open_fn or ins_end_fn or ins_tr_def_fn or any(str(v or "").strip() not in ("", "__none__") for v in ins_tr_ov.values()):
+            try:
+                import insert_clips as _ic
+                op_fp = _ic.resolve_insert_clip(ins_open_fn) if ins_open_fn else None
+                en_fp = _ic.resolve_insert_clip(ins_end_fn) if ins_end_fn else None
+                tr_fp = _ic.resolve_insert_clip(ins_tr_def_fn) if ins_tr_def_fn else None
+                if op_fp or en_fp or tr_fp or ins_tr_ov:
+                    snap_dir_cur = _snapshot_dir_for_output(proj_ws, out_mp4.name)
+                    snap_dir_cur.mkdir(parents=True, exist_ok=True)
+                    clean_copy = snap_dir_cur / "main_clean.mp4"
+                    shutil.copy2(out_mp4, clean_copy)
+                    main_clean_save_p = clean_copy
+                    tmp_xf = snap_dir_cur / f".tmp_xf_{out_mp4.name}"
+                    xf_res = _ic.apply_insert_clips_xfade(
+                        main_mp4=clean_copy,
+                        output_mp4=tmp_xf,
+                        chapter_breaks=_ic.extract_chapter_breaks(ar_plan),
+                        opening_mp4=op_fp,
+                        transition_default_mp4=tr_fp,
+                        transition_overrides=ins_tr_ov,
+                        ending_mp4=en_fp,
+                        xfade_style=ins_xf_style,
+                        xfade_dur=ins_xf_dur,
+                    )
+                    if xf_res.get("applied") and tmp_xf.exists() and tmp_xf.stat().st_size > 4096:
+                        shutil.move(str(tmp_xf), str(out_mp4))
+                        render_res["duration_sec"] = xf_res.get("duration_sec") or render_res.get("duration_sec")
+                        _update_pipeline(log_line=f"[Pha hậu kỳ xfade] Đã ghép mượt {xf_res.get('segments_count')} phân đoạn ({ins_xf_style}).")
+            except Exception as exc_ins:
+                _update_pipeline(log_line=f"[Cảnh báo clip chèn] Giữ nguyên video chính ({exc_ins}).")
+
         _save_longform_render_snapshot(
             proj_ws,
             out_mp4.name,
@@ -7929,6 +7939,7 @@ def _execute_longform_vlog_pipeline(
             chapter_script=ch_script,
             voice_wav=(None if req_mute_voice else eff_voice_wav),
             srt_path=(None if (req_hide_subs or req_mute_voice) else eff_srt_path),
+            main_clean_video=main_clean_save_p,
             render_spec={
                 "aspect_ratio": cur_ar,
                 "max_src_dim": max_src_dim,
@@ -7952,6 +7963,7 @@ def _execute_longform_vlog_pipeline(
                 "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),
                 "channel_name": ch_name,
                 "audio_cues": eff_audio_cues,
+                "insert_cfg": insert_cfg,
                 "ai_source": ai_src_lbl,
                 "ai_errors": ai_err_list,
             },
@@ -8941,7 +8953,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
             "overview_hook_text", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
             "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
-            "three_scene_mode", "three_scene_title", "three_scene_subtitle", "three_route_points", "three_cached_file",
+            "insert_opening", "insert_ending", "insert_transition_default", "insert_xfade_style",
         )
         for sf_k in str_fields:
             if sf_k in pc and pc[sf_k] is not None:
@@ -10772,10 +10784,48 @@ def _parse_tweak_time_ranges(raw: Any) -> list[list[float]]:
     return out
 
 
+def _extract_chapter_narration_text(ch: dict[str, Any]) -> str:
+    txt = str(ch.get("narration") or "").strip()
+    if txt:
+        return txt
+    blks = ch.get("narration_blocks")
+    if isinstance(blks, list) and blks:
+        parts = [str(b.get("text") or "").strip() for b in blks if isinstance(b, dict) and str(b.get("text") or "").strip()]
+        if parts:
+            return " ".join(parts)
+    return str(ch.get("script") or ch.get("text") or "").strip()
+
+
+def _apply_chapter_narration_text(ch: dict[str, Any], new_text: str) -> None:
+    clean = str(new_text or "").strip()
+    ch["narration"] = clean
+    blks = ch.get("narration_blocks")
+    if isinstance(blks, list) and len(blks) > 1:
+        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()] or ([clean] if clean else [])
+        n_b = len(blks)
+        if len(sents) >= n_b:
+            per = len(sents) // n_b
+            rem = len(sents) % n_b
+            pos = 0
+            for bi, blk in enumerate(blks):
+                take = per + (1 if bi < rem else 0)
+                if isinstance(blk, dict):
+                    blk["text"] = " ".join(sents[pos:pos + take]).strip()
+                pos += take
+        else:
+            for bi, blk in enumerate(blks):
+                if isinstance(blk, dict):
+                    blk["text"] = clean if bi == 0 else ""
+    elif isinstance(blks, list) and len(blks) == 1 and isinstance(blks[0], dict):
+        blks[0]["text"] = clean
+    else:
+        ch["narration_blocks"] = [{"offset_ratio": 0.14, "text": clean}]
+
+
 @app.get("/api/outputs/tweak-info")
 def api_get_output_tweak_info(project_id: str = Query(...), output_name: str = Query(...)):
     import voice_engine as _ve
-    import three_renderer as _tr3d
+    import insert_clips as _ic
     import face_privacy as _fp
 
     pid = str(project_id or "").strip()
@@ -10803,32 +10853,38 @@ def api_get_output_tweak_info(project_id: str = Query(...), output_name: str = Q
     if DIR_BGM.exists():
         bgms = [p.name for p in sorted(DIR_BGM.iterdir()) if p.is_file() and p.suffix.lower() in (".wav", ".mp3", ".m4a", ".aac")]
 
+    ch_breaks = _ic.extract_chapter_breaks(snap["plan"]) if (snap and snap.get("plan")) else []
+
     return {
         "ok": True,
         "project_id": pid,
         "output_name": out_name,
         "has_snapshot": snap is not None,
         "has_base_video": bool(snap and snap.get("base_video")),
+        "has_main_clean": bool(snap and snap.get("main_clean_video")),
         "spec": spec,
         "face_privacy_cfg": fp_eff,
         "chapters": [
             {
-                "index": i + 1,
+                "index": int(c.get("index") or (i + 1)),
                 "title": str(c.get("title") or f"Chương {i + 1}"),
-                "narration": str(c.get("narration") or c.get("script") or c.get("text") or ""),
+                "narration": _extract_chapter_narration_text(c),
             }
             for i, c in enumerate(ch_list)
             if isinstance(c, dict)
         ],
+        "chapter_breaks": ch_breaks,
         "voices": voices,
         "bgms": bgms,
-        "three_clips": _tr3d.list_cached_three_scenes(),
+        "insert_clips": _ic.list_insert_clips(),
+        "xfade_styles": list(_ic.ALLOWED_XFADE_STYLES),
     }
 
 
 @app.post("/api/outputs/quick-tweak")
 def api_quick_tweak_output(payload: dict[str, Any]):
     import longform_vlog as _lf
+    import insert_clips as _ic
     import face_privacy as _fp
 
     pid = str(payload.get("project_id") or "").strip()
@@ -10854,6 +10910,7 @@ def api_quick_tweak_output(payload: dict[str, Any]):
 
     ffmpeg_bin = _lf.find_binary("ffmpeg")
     ffprobe_bin = _lf.find_binary("ffprobe")
+    main_clean_save_p: Path | None = snap.get("main_clean_video") if snap else None
 
     if tweak_mode == "audio_only":
         mute_voice = bool(payload.get("mute_voice", spec.get("mute_voice", False)))
@@ -10865,19 +10922,22 @@ def api_quick_tweak_output(payload: dict[str, Any]):
 
         eff_voice_wav: Path | None = snap.get("voice_wav") if snap else None
         eff_srt_path: Path | None = snap.get("srt_path") if snap else None
-        ch_script = dict(snap.get("chapters") or {}) if snap else {}
+        ch_script = json.loads(json.dumps(snap.get("chapters") or {})) if (snap and snap.get("chapters")) else {}
 
-        # Re-synthesize TTS only if voice preset changed or user edited narration text
+        # Re-synthesize TTS if voice preset changed or user edited narration text
         need_re_tts = False
+        narration_changed = False
         if not mute_voice and snap and snap.get("plan") and ch_script:
             if chapters_texts is not None:
                 ch_list = ch_script.get("chapters") if isinstance(ch_script.get("chapters"), list) else []
                 for idx_c, new_txt in enumerate(chapters_texts):
                     if idx_c < len(ch_list) and isinstance(ch_list[idx_c], dict):
                         txt_s = str(new_txt or "").strip()
-                        if txt_s and txt_s != str(ch_list[idx_c].get("narration") or ""):
-                            ch_list[idx_c]["narration"] = txt_s
+                        old_s = _extract_chapter_narration_text(ch_list[idx_c])
+                        if txt_s and txt_s != old_s:
+                            _apply_chapter_narration_text(ch_list[idx_c], txt_s)
                             need_re_tts = True
+                            narration_changed = True
             if new_voice_preset and new_voice_preset != "muted" and new_voice_preset != old_voice_preset:
                 need_re_tts = True
             if eff_voice_wav is None or not eff_voice_wav.exists():
@@ -10903,96 +10963,146 @@ def api_quick_tweak_output(payload: dict[str, Any]):
         if bgm_path is not None and not bgm_path.exists():
             bgm_path = None
 
-        cmd = [ffmpeg_bin, "-y", "-i", str(src_mp4)]
-        next_idx = 1
-        filter_parts: list[str] = []
-        v_idx = None
-        b_idx = None
-        if not mute_voice and eff_voice_wav and eff_voice_wav.exists():
-            cmd.extend(["-i", str(eff_voice_wav)])
-            v_idx = next_idx
-            next_idx += 1
-        if bgm_path and bgm_path.exists() and bgm_vol > 0.001:
-            cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
-            b_idx = next_idx
-            next_idx += 1
-
-        a_map = ""
-        if v_idx is not None and b_idx is not None:
-            filter_parts.append(f"[{b_idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={bgm_vol:.3f}[bgma]")
-            filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,asplit=2[v_sc][v_mix]")
-            filter_parts.append("[bgma][v_sc]sidechaincompress=threshold=0.025:ratio=6:attack=80:release=650:makeup=1[bed_ducked]")
-            filter_parts.append("[v_mix][bed_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
-            a_map = "[aout]"
-        elif v_idx is not None:
-            filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,alimiter=limit=0.95[aout]")
-            a_map = "[aout]"
-        elif b_idx is not None:
-            filter_parts.append(f"[{b_idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={bgm_vol:.3f},alimiter=limit=0.95[aout]")
-            a_map = "[aout]"
-
-        if filter_parts:
-            cmd.extend(["-filter_complex", ";".join(filter_parts)])
-        cmd.extend(["-map", "0:v:0", "-c:v", "copy"])
-        if a_map:
-            cmd.extend(["-map", a_map, "-c:a", "aac", "-ar", "44100", "-b:a", "256k"])
-        else:
-            cmd.extend(["-an"])
-        cmd.extend(["-shortest", "-movflags", "+faststart", str(dst_mp4)])
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
-        if proc.returncode != 0 or not dst_mp4.exists():
-            raise HTTPException(status_code=500, detail=f"Ghép audio nhanh thất bại: {(proc.stderr or '')[-300:]}")
-
-        new_spec = {**spec, "voice_preset": ("muted" if mute_voice else new_voice_preset), "mute_voice": mute_voice, "bgm_track": bgm_name}
-
-    elif tweak_mode == "intro_3d":
-        i3d_fn = Path(str(payload.get("intro_3d_filename") or "")).name
-        if not i3d_fn:
-            raise HTTPException(status_code=400, detail="Vui lòng chọn clip Intro 3D từ Kho Studio 3D.")
-        i3d_fp = (PROJECT_ROOT / "assets" / "3d_cache" / i3d_fn).resolve()
-        if not i3d_fp.exists():
-            raise HTTPException(status_code=404, detail="Không tìm thấy file Intro 3D đã chọn.")
-
-        if snap and snap.get("base_video") and snap.get("plan"):
-            bgm_name = str(spec.get("bgm_track") or "")
-            bgm_fp = (DIR_BGM / Path(bgm_name).name) if bgm_name else None
+        # If narration text changed and base_video is available, re-render from base_video so burned-in subtitles stay 100% synced
+        if narration_changed and snap and snap.get("base_video") and snap.get("plan") and not bool(spec.get("hide_subtitles", False)):
+            clean_tmp = ws_dir / f".tmp_clean_{int(time.time())}_{out_name}"
             _lf.render_longform_ffmpeg_vlog(
                 plan=snap["plan"],
-                voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
-                srt_path=(None if (spec.get("hide_subtitles") or spec.get("mute_voice")) else snap.get("srt_path")),
-                bgm_path=(bgm_fp if bgm_fp and bgm_fp.exists() else None),
-                output_mp4=dst_mp4,
+                voice_wav=(None if mute_voice else eff_voice_wav),
+                srt_path=(None if (mute_voice or bool(spec.get("hide_subtitles", False))) else eff_srt_path),
+                bgm_path=(bgm_path if bgm_path and bgm_path.exists() else None),
+                output_mp4=clean_tmp,
+                bgm_volume=bgm_vol,
                 subtitle_style=str(spec.get("subtitle_style") or "editorial_clean"),
                 color_preset=str(spec.get("color_preset") or "natural"),
                 content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
+                enable_motion_zoom=bool(spec.get("enable_motion_zoom", False)),
                 disable_vibe_filter=bool(spec.get("disable_vibe_filter", False)),
+                face_privacy_cfg=spec.get("face_privacy_cfg"),
                 project_root=p_root,
-                intro_3d_mp4=i3d_fp,
+                subtitle_lang=str(spec.get("subtitle_lang") or "vi"),
+                audio_cues=(None if mute_voice else spec.get("audio_cues")),
+                pacing_preset=str(spec.get("pacing_preset") or "auto"),
+                keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
                 reuse_base_video_path=snap["base_video"],
                 cancel_event=PIPELINE_CANCEL_EVENT,
             )
+            main_clean_save_p = clean_tmp
+            ins_cfg = spec.get("insert_cfg") if isinstance(spec.get("insert_cfg"), dict) else {}
+            op_fp = _ic.resolve_insert_clip(str(ins_cfg.get("opening_clip") or "")) if ins_cfg.get("opening_clip") else None
+            en_fp = _ic.resolve_insert_clip(str(ins_cfg.get("ending_clip") or "")) if ins_cfg.get("ending_clip") else None
+            tr_fp = _ic.resolve_insert_clip(str(ins_cfg.get("transition_default") or "")) if ins_cfg.get("transition_default") else None
+            tr_ov = ins_cfg.get("transition_overrides") if isinstance(ins_cfg.get("transition_overrides"), dict) else {}
+            if op_fp or en_fp or tr_fp or any(str(v or "").strip() not in ("", "__none__") for v in tr_ov.values()):
+                _ic.apply_insert_clips_xfade(
+                    main_mp4=clean_tmp,
+                    output_mp4=dst_mp4,
+                    chapter_breaks=_ic.extract_chapter_breaks(snap["plan"]),
+                    opening_mp4=op_fp,
+                    transition_default_mp4=tr_fp,
+                    transition_overrides=tr_ov,
+                    ending_mp4=en_fp,
+                    xfade_style=str(ins_cfg.get("xfade_style") or "fade"),
+                    xfade_dur=float(ins_cfg.get("xfade_dur") or 0.5),
+                    ffmpeg_bin=ffmpeg_bin,
+                    ffprobe_bin=ffprobe_bin,
+                )
+            else:
+                shutil.copy2(clean_tmp, dst_mp4)
         else:
-            # Fast overlay onto existing output MP4 keeping audio
-            meta_v = _lf._probe_video_meta(ffprobe_bin, src_mp4) if hasattr(_lf, "_probe_video_meta") else {}
-            tw = int(meta_v.get("width") or 1920)
-            th = int(meta_v.get("height") or 1080)
-            i3d_dur = max(2.0, min(8.0, float(_lf.probe_duration(ffprobe_bin, i3d_fp) or 4.0)))
-            fade_st = max(0.2, i3d_dur - 0.4)
-            vcodec_m, vargs_m = _lf._detect_h264_encoder(ffmpeg_bin, width=max(tw, th), is_master=True)
-            fc = (
-                f"[1:v]scale={tw}:{th}:flags=lanczos,fps=30,format=yuva420p,fade=t=out:st={fade_st:.2f}:d=0.40:alpha=1[v3d];"
-                f"[0:v][v3d]overlay=0:0:eof_action=pass:shortest=0:enable='between(t,0,{i3d_dur:.2f})'[vout]"
-            )
-            cmd = [
-                ffmpeg_bin, "-y", "-i", str(src_mp4), "-i", str(i3d_fp),
-                "-filter_complex", fc, "-map", "[vout]", "-map", "0:a?",
-                "-c:v", vcodec_m, *vargs_m, "-pix_fmt", "yuv420p", "-c:a", "copy",
-                "-movflags", "+faststart", str(dst_mp4),
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+            audio_src_mp4 = snap.get("main_clean_video") if (snap and snap.get("main_clean_video") and Path(snap["main_clean_video"]).exists()) else src_mp4
+            cmd = [ffmpeg_bin, "-y", "-i", str(audio_src_mp4)]
+            next_idx = 1
+            filter_parts: list[str] = []
+            v_idx = None
+            b_idx = None
+            if not mute_voice and eff_voice_wav and eff_voice_wav.exists():
+                cmd.extend(["-i", str(eff_voice_wav)])
+                v_idx = next_idx
+                next_idx += 1
+            if bgm_path and bgm_path.exists() and bgm_vol > 0.001:
+                cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
+                b_idx = next_idx
+                next_idx += 1
+
+            a_map = ""
+            if v_idx is not None and b_idx is not None:
+                filter_parts.append(f"[{b_idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={bgm_vol:.3f}[bgma]")
+                filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,asplit=2[v_sc][v_mix]")
+                filter_parts.append("[bgma][v_sc]sidechaincompress=threshold=0.025:ratio=6:attack=80:release=650:makeup=1[bed_ducked]")
+                filter_parts.append("[v_mix][bed_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+                a_map = "[aout]"
+            elif v_idx is not None:
+                filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,alimiter=limit=0.95[aout]")
+                a_map = "[aout]"
+            elif b_idx is not None:
+                filter_parts.append(f"[{b_idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={bgm_vol:.3f},alimiter=limit=0.95[aout]")
+                a_map = "[aout]"
+
+            if filter_parts:
+                cmd.extend(["-filter_complex", ";".join(filter_parts)])
+            cmd.extend(["-map", "0:v:0", "-c:v", "copy"])
+            if a_map:
+                cmd.extend(["-map", a_map, "-c:a", "aac", "-ar", "44100", "-b:a", "256k"])
+            else:
+                cmd.extend(["-an"])
+            cmd.extend(["-shortest", "-movflags", "+faststart", str(dst_mp4)])
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
             if proc.returncode != 0 or not dst_mp4.exists():
-                raise HTTPException(status_code=500, detail=f"Gắn Intro 3D thất bại: {(proc.stderr or '')[-300:]}")
-        new_spec = {**spec, "intro_3d_filename": i3d_fn}
+                raise HTTPException(status_code=500, detail=f"Ghép audio nhanh thất bại: {(proc.stderr or '')[-300:]}")
+
+        new_spec = {**spec, "voice_preset": ("muted" if mute_voice else new_voice_preset), "mute_voice": mute_voice, "bgm_track": bgm_name}
+
+    elif tweak_mode == "insert_clips":
+        op_fn = Path(str(payload.get("opening_clip") or "").strip()).name
+        en_fn = Path(str(payload.get("ending_clip") or "").strip()).name
+        tr_fn = Path(str(payload.get("transition_default") or "").strip()).name
+        tr_ov = payload.get("transition_overrides") if isinstance(payload.get("transition_overrides"), dict) else {}
+        xf_style = str(payload.get("xfade_style") or "fade").strip()
+        xf_dur = float(payload.get("xfade_dur") or 0.5)
+
+        op_fp = _ic.resolve_insert_clip(op_fn) if op_fn else None
+        en_fp = _ic.resolve_insert_clip(en_fn) if en_fn else None
+        tr_fp = _ic.resolve_insert_clip(tr_fn) if tr_fn else None
+
+        # Always preserve clean source (without previously inserted Opening/Transition/Ending)
+        clean_src = snap.get("main_clean_video") if (snap and snap.get("main_clean_video") and Path(snap["main_clean_video"]).exists()) else None
+        if clean_src is None:
+            snap_dir_cur = _snapshot_dir_for_output(ws_dir, out_name)
+            snap_dir_cur.mkdir(parents=True, exist_ok=True)
+            clean_src = snap_dir_cur / "main_clean.mp4"
+            shutil.copy2(src_mp4, clean_src)
+        main_clean_save_p = clean_src
+
+        ch_breaks = _ic.extract_chapter_breaks(snap["plan"]) if (snap and snap.get("plan")) else []
+        try:
+            _ic.apply_insert_clips_xfade(
+                main_mp4=clean_src,
+                output_mp4=dst_mp4,
+                chapter_breaks=ch_breaks,
+                opening_mp4=op_fp,
+                transition_default_mp4=tr_fp,
+                transition_overrides=tr_ov,
+                ending_mp4=en_fp,
+                xfade_style=xf_style,
+                xfade_dur=xf_dur,
+                ffmpeg_bin=ffmpeg_bin,
+                ffprobe_bin=ffprobe_bin,
+            )
+        except Exception as exc_ins:
+            raise HTTPException(status_code=500, detail=f"Ghép clip Opening/Transition/Ending thất bại: {exc_ins}") from exc_ins
+
+        new_spec = {
+            **spec,
+            "insert_cfg": {
+                "opening_clip": op_fn,
+                "ending_clip": en_fn,
+                "transition_default": tr_fn,
+                "transition_overrides": tr_ov,
+                "xfade_style": xf_style,
+                "xfade_dur": xf_dur,
+            },
+        }
         eff_voice_wav = snap.get("voice_wav") if snap else None
         eff_srt_path = snap.get("srt_path") if snap else None
         ch_script = dict(snap.get("chapters") or {}) if snap else {}
@@ -11073,7 +11183,10 @@ def api_quick_tweak_output(payload: dict[str, Any]):
             voice_wav=eff_voice_wav,
             srt_path=eff_srt_path,
             render_spec=new_spec,
+            main_clean_video=main_clean_save_p,
         )
+    if main_clean_save_p and main_clean_save_p.name.startswith(".tmp_clean_") and main_clean_save_p.exists():
+        main_clean_save_p.unlink(missing_ok=True)
 
     meta = _attach_output_assets(
         p_root,
@@ -11090,93 +11203,6 @@ def api_quick_tweak_output(payload: dict[str, Any]):
         },
     )
     return {"ok": True, "output_name": final_mp4.name, "meta": meta}
-
-
-class ThreePreviewReq(BaseModel):
-    template: str = "3d_title_glass"
-    title: str = "HÀNH TRÌNH TRẢI NGHIỆM"
-    subtitle: str = ""
-    route_points: str = ""
-    stops: list[dict[str, Any]] = Field(default_factory=list)
-    car_color: str = "#facc15"
-    show_characters: bool = True
-    show_trees: bool = True
-    camera_mode: str = "chase"
-    map_theme: str = "emerald_relief"
-    vehicle_model: str = ""
-    character_model: str = ""
-    landmark_model: str = ""
-    photos: list[str] = Field(default_factory=list)
-    accent_color: str = "#38BDF8"
-    aspect_ratio: str = "16:9"
-    duration_sec: float = 4.0
-    force_rerender: bool = False
-
-
-THREE_QUEUE_LOCK = threading.Lock()
-THREE_QUEUE_JOBS: list[dict[str, Any]] = []
-THREE_QUEUE_WORKER_RUNNING = False
-
-
-def _render_three_from_req(req: ThreePreviewReq) -> dict[str, Any]:
-    import three_renderer as _tr3d
-    pts = [x.strip() for x in str(req.route_points or "").split(",") if x.strip()]
-    return _tr3d.render_three_scene(
-        template=req.template,
-        title=req.title,
-        subtitle=req.subtitle,
-        route_points=pts,
-        stops=req.stops,
-        car_color=req.car_color,
-        show_characters=req.show_characters,
-        show_trees=req.show_trees,
-        camera_mode=req.camera_mode,
-        map_theme=req.map_theme,
-        vehicle_model=req.vehicle_model,
-        character_model=req.character_model,
-        landmark_model=req.landmark_model,
-        photos=req.photos,
-        accent_color=req.accent_color,
-        aspect_ratio=req.aspect_ratio,
-        duration_sec=req.duration_sec,
-        force_rerender=req.force_rerender,
-    )
-
-
-def _three_queue_worker_loop() -> None:
-    global THREE_QUEUE_WORKER_RUNNING
-    while True:
-        job_id = None
-        req_data = None
-        with THREE_QUEUE_LOCK:
-            for j in THREE_QUEUE_JOBS:
-                if j["status"] == "queued":
-                    j["status"] = "running"
-                    j["started_at"] = int(time.time())
-                    job_id = j["job_id"]
-                    req_data = dict(j["payload"])
-                    break
-            if not job_id:
-                THREE_QUEUE_WORKER_RUNNING = False
-                return
-
-        try:
-            res = _render_three_from_req(ThreePreviewReq(**(req_data or {})))
-            with THREE_QUEUE_LOCK:
-                for j in THREE_QUEUE_JOBS:
-                    if j["job_id"] == job_id:
-                        j["status"] = "done"
-                        j["finished_at"] = int(time.time())
-                        j["result"] = res
-                        break
-        except Exception as exc:
-            with THREE_QUEUE_LOCK:
-                for j in THREE_QUEUE_JOBS:
-                    if j["job_id"] == job_id:
-                        j["status"] = "error"
-                        j["finished_at"] = int(time.time())
-                        j["error"] = str(exc)
-                        break
 
 
 def _agy_text_caller(model: str | None = None):
@@ -11196,284 +11222,257 @@ def _agy_text_caller(model: str | None = None):
     return _call
 
 
-@app.get("/api/three/cache")
-def api_list_three_cache():
-    import three_renderer as _tr3d
-    return {"ok": True, "items": _tr3d.list_cached_three_scenes()}
+@app.get("/api/inserts")
+def api_list_inserts(role: str = Query("")):
+    import insert_clips as _ic
+    return {
+        "ok": True,
+        "items": _ic.list_insert_clips(role=role or None),
+        "xfade_styles": list(_ic.ALLOWED_XFADE_STYLES),
+    }
 
 
-@app.get("/api/three/file/{filename}")
-def api_serve_three_file(filename: str):
-    safe = Path(filename).name
-    if not safe or ".." in filename or not safe.lower().endswith(".mp4"):
-        raise HTTPException(status_code=400, detail="Tên file không hợp lệ.")
-    cache_dir = (PROJECT_ROOT / "assets" / "3d_cache").resolve()
-    fp = (cache_dir / safe).resolve()
-    if not fp.is_relative_to(cache_dir) or not fp.exists() or not fp.is_file():
-        raise HTTPException(status_code=404, detail="Không tìm thấy file 3D.")
+@app.post("/api/inserts/upload")
+async def api_upload_insert_clip(
+    role: str = Form("opening"),
+    label: str = Form(""),
+    file: UploadFile = File(...),
+):
+    import insert_clips as _ic
+    raw = await file.read()
+    try:
+        item = _ic.save_insert_clip(raw, file.filename or "clip.mp4", role=role, label=label)
+        return {"ok": True, "item": item}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/inserts/file/{filename}")
+def api_serve_insert_clip(filename: str):
+    import insert_clips as _ic
+    fp = _ic.resolve_insert_clip(filename)
+    if fp is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy clip chèn.")
     return FileResponse(path=str(fp), media_type="video/mp4")
 
 
-@app.delete("/api/three/file/{filename}")
-def api_delete_three_file(filename: str):
-    import three_renderer as _tr3d
-    ok = _tr3d.delete_cached_three_scene(filename)
-    if not ok:
-        raise HTTPException(status_code=404, detail="Không tìm thấy file 3D để xóa.")
+@app.delete("/api/inserts/{filename}")
+def api_delete_insert_clip(filename: str):
+    import insert_clips as _ic
+    if not _ic.delete_insert_clip(filename):
+        raise HTTPException(status_code=404, detail="Không tìm thấy clip chèn để xóa.")
     return {"ok": True, "deleted": Path(filename).name}
 
 
-@app.post("/api/three/preview")
-def api_preview_three_scene(req: ThreePreviewReq):
-    try:
-        return _render_three_from_req(req)
-    except Exception as exc:
-        import traceback
-        print(f"[3D Preview API ERROR] {exc}", flush=True)
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(exc))
+@app.post("/api/inserts/suggest-prompts")
+def api_suggest_insert_prompts(payload: dict[str, Any]):
+    import insert_clips as _ic
 
-
-@app.post("/api/three/upload-clip")
-async def api_upload_three_clip(
-    title: str = Form(""),
-    role: str = Form("opening"),
-    aspect_ratio: str = Form("16:9"),
-    file: UploadFile = File(...),
-):
-    import three_renderer as _tr3d
-    raw = await file.read()
-    try:
-        return _tr3d.save_uploaded_clip(
-            file.filename or "gemini_clip.mp4",
-            raw,
-            title=title,
-            role=role,
-            aspect_ratio=aspect_ratio,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.post("/api/three/gemini-prompt")
-def api_generate_gemini_3d_prompt(payload: dict[str, Any]):
-    brief = str(payload.get("brief") or "").strip()
-    title = str(payload.get("title") or "").strip()
-    ar = "9:16 vertical" if str(payload.get("aspect_ratio") or "") == "9:16" else "16:9 widescreen"
+    pid = str(payload.get("project_id") or "").strip() or ACTIVE_PROJECT_ID
+    out_name = Path(str(payload.get("output_name") or "")).name
+    style_hint = str(payload.get("style_hint") or "").strip()
     agy_model = str(payload.get("agy_model") or "").strip() or None
-    if not brief and not title:
-        raise HTTPException(status_code=400, detail="Vui lòng nhập nội dung chuyến đi / tiêu đề trước.")
-    caller = _agy_text_caller(agy_model)
-    sys_p = (
-        "Hãy viết 1 Prompt tiếng Anh tối ưu cho Google Gemini / Veo để tạo một đoạn video Intro 8 giây "
-        "theo phong cách **3D Papercraft / Origami Diorama** cực đẹp (giống bản đồ giấy gấp mở ra, ánh sáng studio ấm áp, "
-        "shallow depth of field, có tên địa danh tiếng Việt rõ ràng và nếu nhắc Việt Nam phải ghi rõ Quần đảo Hoàng Sa & Quần đảo Trường Sa).\n"
-        f"Khung hình: {ar}.\n"
-        f"Tiêu đề: {title}\n"
-        f"Nội dung chuyến đi: {brief[:1500]}\n"
-        "Chỉ trả về đúng đoạn Prompt hoàn chỉnh để người dùng copy dán sang Gemini/Veo."
-    )
-    prompt_out = caller(sys_p).strip()
-    if not prompt_out:
-        prompt_out = (
-            f"Cinematic 8-second 3D papercraft origami diorama map unfolding smoothly, {ar}, "
-            f"featuring Vietnam S-shape map with clear Vietnamese labels 'Quần đảo Hoàng Sa' and 'Quần đảo Trường Sa', "
-            f"tiny papercraft VinFast VF3 car driving along a glowing route for: {title or brief[:200]}. "
-            "Warm studio sunlight, soft depth of field, crisp paper texture, smooth camera glide."
-        )
-    return {"ok": True, "prompt": prompt_out}
 
+    p_root = get_project_root(pid)
+    ws_dir = p_root / "04_workspace"
+    snap = _load_longform_render_snapshot(ws_dir, out_name) if out_name else None
+    spec = dict(snap.get("spec") or {}) if snap else {}
+    ch_script = dict(snap.get("chapters") or {}) if snap else {}
+    if not ch_script:
+        ch_p = ws_dir / "longform_chapters.json"
+        if ch_p.exists():
+            try:
+                raw_ch = json.loads(ch_p.read_text(encoding="utf-8-sig"))
+                if isinstance(raw_ch, dict):
+                    ch_script = raw_ch
+            except Exception:
+                pass
 
-@app.post("/api/three/queue/add")
-def api_add_three_queue(req: ThreePreviewReq):
-    global THREE_QUEUE_WORKER_RUNNING
-    job_id = f"3d_{int(time.time() * 1000)}_{len(THREE_QUEUE_JOBS) + 1}"
-    job = {
-        "job_id": job_id,
-        "title": str(req.title or "Cảnh 3D"),
-        "template": str(req.template or "3d_travel_map"),
-        "aspect_ratio": str(req.aspect_ratio or "16:9"),
-        "status": "queued",
-        "created_at": int(time.time()),
-        "payload": req.model_dump(),
-        "result": None,
-        "error": "",
-    }
-    with THREE_QUEUE_LOCK:
-        # Keep only last 20 finished jobs in memory
-        if len(THREE_QUEUE_JOBS) > 24:
-            THREE_QUEUE_JOBS[:] = [j for j in THREE_QUEUE_JOBS if j["status"] in ("queued", "running")] + THREE_QUEUE_JOBS[-12:]
-        THREE_QUEUE_JOBS.append(job)
-        if not THREE_QUEUE_WORKER_RUNNING:
-            THREE_QUEUE_WORKER_RUNNING = True
-            threading.Thread(target=_three_queue_worker_loop, daemon=True).start()
-    return {"ok": True, "job_id": job_id}
-
-
-@app.get("/api/three/queue/status")
-def api_three_queue_status():
-    with THREE_QUEUE_LOCK:
-        jobs = [
-            {k: v for k, v in j.items() if k != "payload"}
-            for j in reversed(THREE_QUEUE_JOBS)
-        ]
-    return {"ok": True, "jobs": jobs[:15]}
-
-
-@app.post("/api/three/queue/cancel/{job_id}")
-def api_cancel_three_queue(job_id: str):
-    with THREE_QUEUE_LOCK:
-        for j in THREE_QUEUE_JOBS:
-            if j["job_id"] == job_id and j["status"] == "queued":
-                j["status"] = "cancelled"
-                return {"ok": True}
-    return {"ok": False, "detail": "Chỉ hủy được job đang chờ trong hàng đợi."}
-
-
-@app.get("/api/three/models")
-def api_list_three_models():
-    import three_models as _tm
-    return {"ok": True, **_tm.list_three_models()}
-
-
-@app.get("/api/three/models/catalog")
-def api_browse_three_models_catalog(
-    query: str = Query(""),
-    pack: str = Query(""),
-    page: int = Query(1),
-    page_size: int = Query(24),
-):
-    import three_models as _tm
-    try:
-        return _tm.browse_remote_catalog(query=query, pack=pack, page=page, page_size=page_size)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Không tải được danh mục 4.800+ model CC0: {exc}")
-
-
-@app.post("/api/three/models/download-catalog")
-def api_download_catalog_three_model(payload: dict[str, Any]):
-    import three_models as _tm
-    rpath = str(payload.get("path") or "").strip()
-    cat = str(payload.get("category") or "").strip()
-    try:
-        return _tm.download_remote_catalog_model(rpath, category=cat)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.post("/api/three/models/upload")
-async def api_upload_three_model(
-    category: str = Form("props"),
-    file: UploadFile = File(...),
-):
-    import three_models as _tm
-    raw = await file.read()
-    try:
-        res = _tm.save_uploaded_model(category, file.filename or "model.glb", raw)
-        return res
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.post("/api/three/models/download-preset")
-def api_download_preset_three_model(payload: dict[str, Any]):
-    import three_models as _tm
-    pid = str(payload.get("preset_id") or "").strip()
-    if pid == "all":
-        done = []
-        for p in _tm.PRESET_MODELS:
-            done.append(_tm.download_preset_model(p["id"]))
-        return {"ok": True, "items": done}
-    try:
-        return _tm.download_preset_model(pid)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/api/three/models/file/{category}/{filename}")
-def api_serve_three_model_file(category: str, filename: str):
-    import three_models as _tm
-    if category not in _tm.CATEGORIES:
-        raise HTTPException(status_code=400, detail="Danh mục model không hợp lệ.")
-    safe = Path(filename).name
-    cat_root = (_tm.DIR_THREE_MODELS / category).resolve()
-    fp = (cat_root / safe).resolve()
-    if not fp.is_relative_to(cat_root) or not fp.exists() or not fp.is_file():
-        raise HTTPException(status_code=404, detail="Không tìm thấy file model 3D.")
-    mime = "model/gltf-binary" if fp.suffix.lower() == ".glb" else "model/gltf+json"
-    return FileResponse(path=str(fp), media_type=mime)
-
-
-@app.get("/api/three/vietnam-geo")
-def api_get_vietnam_geo_data():
-    ts_p = PROJECT_ROOT / "remotion_studio" / "src" / "templates" / "vlog" / "vietnamGeoData.ts"
-    if not ts_p.exists():
-        raise HTTPException(status_code=404, detail="Chưa có dữ liệu vietnamGeoData.ts")
-    txt = ts_p.read_text(encoding="utf-8")
-
-    def _extract_arr(var_name: str):
-        m = re.search(rf"export const {var_name}[^=]*=\s*(\[[\s\S]*?\]);", txt)
-        if not m:
-            return []
+    cfg_p = ws_dir / "longform_config.json"
+    lf_cfg: dict[str, Any] = {}
+    if cfg_p.exists():
         try:
-            return json.loads(m.group(1))
+            raw_c = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+            if isinstance(raw_c, dict):
+                lf_cfg = raw_c
         except Exception:
-            return []
+            pass
+
+    title = str(spec.get("title") or ch_script.get("video_title") or lf_cfg.get("vlog_title") or pid).strip()
+    brief = str(lf_cfg.get("product_note") or "").strip()
+    aspect = str(spec.get("aspect_ratio") or lf_cfg.get("aspect_ratio") or "16:9").strip()
+    ar_desc = "9:16 vertical mobile frame" if aspect == "9:16" else "16:9 widescreen cinematic frame"
+
+    ch_list = [c for c in (ch_script.get("chapters") or []) if isinstance(c, dict)]
+    ch_breaks = _ic.extract_chapter_breaks(snap.get("plan") if snap else None)
+    boundaries: list[dict[str, Any]] = []
+    if ch_breaks:
+        for br in ch_breaks:
+            ci = int(br.get("chapter_index") or 2)
+            prev_t = str(ch_list[ci - 2].get("title") or f"Chương {ci - 1}") if ci - 2 < len(ch_list) and ci >= 2 else f"Chương {ci - 1}"
+            next_t = str(br.get("title") or f"Chương {ci}")
+            boundaries.append({"chapter_index": ci, "from_chapter": prev_t, "to_chapter": next_t})
+    elif len(ch_list) > 1:
+        for i in range(1, len(ch_list)):
+            boundaries.append({
+                "chapter_index": i + 1,
+                "from_chapter": str(ch_list[i - 1].get("title") or f"Chương {i}"),
+                "to_chapter": str(ch_list[i].get("title") or f"Chương {i + 1}"),
+            })
+
+    ch_summary = "\n".join(
+        f"- Chương {int(c.get('index') or (i + 1))}: {c.get('title') or ''} — {_extract_chapter_narration_text(c)[:160]}"
+        for i, c in enumerate(ch_list[:10])
+    )
+    bnd_summary = "\n".join(
+        f"- Chặng chapter_index={b['chapter_index']}: từ '{b['from_chapter']}' sang '{b['to_chapter']}'"
+        for b in boundaries
+    )
+
+    caller = _agy_text_caller(agy_model)
+    prompt = (
+        "Bạn là Đạo diễn Hình ảnh & Chuyên gia Prompt Video AI (Google Gemini / Veo).\n"
+        "Hãy đề xuất ý tưởng clip chèn ngắn (3-5 giây) giúp video mượt mà, không gượng:\n"
+        "1. `opening`: 1 clip mở đầu 4-5s đặt không khí cho toàn video.\n"
+        "2. `transitions`: Danh sách gợi ý cho TỪNG chặng chuyển chương (nếu có danh sách chặng bên dưới), hoặc 1 gợi ý chung nếu chưa có chặng.\n"
+        "3. `ending`: 1 clip kết thúc 4-5s lắng đọng, trọn vẹn.\n"
+        f"Khung hình: {ar_desc}. Phong cách gợi ý thêm: {style_hint or 'Cinematic tự nhiên, mượt mà, đồng bộ ánh sáng'}.\n"
+        f"Tiêu đề video: {title}\nBrief dự án: {brief[:800]}\n"
+        f"Các chương:\n{ch_summary or '(Chưa có kịch bản chương)'}\n"
+        f"Các điểm chuyển chương:\n{bnd_summary or '(Chưa chia điểm chuyển)'}\n\n"
+        "CHỈ trả về JSON hợp lệ theo mẫu:\n"
+        '{"opening":{"idea_vi":"...","gemini_prompt_en":"..."},'
+        '"transitions":[{"chapter_index":2,"from_chapter":"...","to_chapter":"...","idea_vi":"...","gemini_prompt_en":"..."}],'
+        '"ending":{"idea_vi":"...","gemini_prompt_en":"..."}}'
+    )
+    parsed: dict[str, Any] = {}
+    raw_resp = caller(prompt)
+    if raw_resp:
+        m = re.search(r"\{[\s\S]*\}", raw_resp)
+        if m:
+            try:
+                cand = json.loads(m.group(0))
+                if isinstance(cand, dict):
+                    parsed = cand
+            except Exception:
+                parsed = {}
+
+    if not isinstance(parsed.get("opening"), dict):
+        parsed["opening"] = {
+            "idea_vi": f"Cảnh mở đầu thiết lập không khí cho '{title}'",
+            "gemini_prompt_en": f"Cinematic 5-second opening establishing shot for '{title}', {ar_desc}, warm natural lighting, gentle camera push-in, shallow depth of field, filmic color grading, seamless fade-friendly ending.",
+        }
+    if not isinstance(parsed.get("transitions"), list) or not parsed["transitions"]:
+        if boundaries:
+            parsed["transitions"] = [
+                {
+                    "chapter_index": b["chapter_index"],
+                    "from_chapter": b["from_chapter"],
+                    "to_chapter": b["to_chapter"],
+                    "idea_vi": f"Cảnh chuyển nhịp giữa '{b['from_chapter']}' và '{b['to_chapter']}'",
+                    "gemini_prompt_en": f"Smooth 3-second atmospheric visual transition moving from '{b['from_chapter']}' to '{b['to_chapter']}', {ar_desc}, fluid lateral camera glide, warm light leak blur, no text overlay.",
+                }
+                for b in boundaries
+            ]
+        else:
+            parsed["transitions"] = [
+                {
+                    "chapter_index": 2,
+                    "from_chapter": "Chương trước",
+                    "to_chapter": "Chương sau",
+                    "idea_vi": "Cảnh chuyển chương mượt (ánh sáng / cảnh thiên nhiên lướt nhẹ)",
+                    "gemini_prompt_en": f"Smooth 3-second cinematic transition clip with gentle camera pan and soft natural bokeh, {ar_desc}, golden hour atmosphere, clean frame with no text.",
+                }
+            ]
+    if not isinstance(parsed.get("ending"), dict):
+        parsed["ending"] = {
+            "idea_vi": "Cảnh kết êm ái, máy quay kéo lùi nhẹ tạo cảm giác trọn vẹn",
+            "gemini_prompt_en": f"Serene 5-second closing shot pulling back slowly into warm sunset light, {ar_desc}, peaceful atmosphere, soft bokeh background ready for end credits.",
+        }
+    return {"ok": True, "aspect_ratio": aspect, "suggestions": parsed}
+
+
+@app.post("/api/outputs/rewrite-script")
+def api_rewrite_output_script(payload: dict[str, Any]):
+    pid = str(payload.get("project_id") or "").strip()
+    out_name = Path(str(payload.get("output_name") or "")).name
+    user_note = str(payload.get("user_note") or "").strip()
+    in_chapters = payload.get("chapters") if isinstance(payload.get("chapters"), list) else []
+    agy_model = str(payload.get("agy_model") or "").strip() or None
+
+    if not pid or not out_name:
+        raise HTTPException(status_code=400, detail="Thiếu project_id hoặc output_name.")
+    if not user_note:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập ghi chú (Note) câu từ cần sửa.")
+
+    p_root = get_project_root(pid).resolve()
+    ws_dir = p_root / "04_workspace"
+    snap = _load_longform_render_snapshot(ws_dir, out_name)
+
+    cur_chapters: list[dict[str, Any]] = []
+    if in_chapters:
+        for i, c in enumerate(in_chapters):
+            if isinstance(c, dict):
+                cur_chapters.append({
+                    "index": int(c.get("index") or (i + 1)),
+                    "title": str(c.get("title") or f"Chương {i + 1}"),
+                    "narration": str(c.get("narration") or "").strip(),
+                })
+    elif snap and isinstance(snap.get("chapters"), dict):
+        for i, c in enumerate(snap["chapters"].get("chapters") or []):
+            if isinstance(c, dict):
+                cur_chapters.append({
+                    "index": int(c.get("index") or (i + 1)),
+                    "title": str(c.get("title") or f"Chương {i + 1}"),
+                    "narration": _extract_chapter_narration_text(c),
+                })
+
+    if not cur_chapters:
+        raise HTTPException(status_code=400, detail="Video này chưa có danh sách lời thoại theo chương để AI chỉnh sửa.")
+
+    ch_json_in = json.dumps(cur_chapters, ensure_ascii=False, indent=2)
+    prompt = (
+        "Bạn là Biên tập viên Kịch bản Video chuyên nghiệp (tiếng Việt tự nhiên, gần gũi, đúng văn nói).\n"
+        "Người dùng vừa xem video output và để lại GHI CHÚ (Note) để sửa lại những câu từ chưa phù hợp.\n"
+        "YÊU CẦU BẮT BUỘC:\n"
+        "1. Đọc kỹ Note của người dùng và CHỈ sửa những chương/câu liên quan đến Note (hoặc chỉnh giọng văn chung nếu Note yêu cầu chung).\n"
+        "2. Giữ ĐỘ DÀI số từ mỗi chương xấp xỉ bản gốc (±15%) để giọng đọc mới vẫn khớp vừa khít thời lượng cảnh quay sẵn có.\n"
+        "3. Không tự bịa thêm chi tiết sai sự thật với lời gốc; giữ nguyên số lượng và thứ tự `index` các chương.\n\n"
+        f"GHI CHÚ CỦA NGƯỜI DÙNG:\n{user_note}\n\n"
+        f"LỜI THOẠI HIỆN TẠI:\n{ch_json_in}\n\n"
+        'CHỈ trả về JSON hợp lệ: {"summary":"tóm tắt ngắn những gì đã sửa","chapters":[{"index":1,"title":"...","narration":"..."}]}'
+    )
+    raw = _agy_text_caller(agy_model)(prompt)
+    m = re.search(r"\{[\s\S]*\}", raw or "")
+    if not m:
+        raise HTTPException(status_code=500, detail="AI chưa trả về JSON kịch bản mới hợp lệ. Vui lòng thử bấm lại.")
+    try:
+        parsed = json.loads(m.group(0))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi đọc JSON từ AI: {exc}") from exc
+
+    ai_chaps = parsed.get("chapters") if isinstance(parsed, dict) and isinstance(parsed.get("chapters"), list) else []
+    if not ai_chaps:
+        raise HTTPException(status_code=500, detail="Danh sách chương AI trả về bị rỗng.")
+
+    by_idx = {int(c.get("index")): str(c.get("narration") or "").strip() for c in ai_chaps if isinstance(c, dict) and c.get("index") is not None}
+    merged: list[dict[str, Any]] = []
+    for pos, orig in enumerate(cur_chapters):
+        idx = int(orig["index"])
+        new_txt = by_idx.get(idx)
+        if not new_txt and pos < len(ai_chaps) and isinstance(ai_chaps[pos], dict):
+            new_txt = str(ai_chaps[pos].get("narration") or "").strip()
+        merged.append({
+            "index": idx,
+            "title": orig["title"],
+            "narration": new_txt or orig["narration"],
+        })
 
     return {
         "ok": True,
-        "mainland": _extract_arr("VN_MAINLAND_HD"),
-        "phu_quoc": _extract_arr("VN_PHU_QUOC_HD"),
-        "hoang_sa": _extract_arr("VN_HOANG_SA_ISLANDS"),
-        "truong_sa": _extract_arr("VN_TRUONG_SA_ISLANDS"),
+        "summary": str(parsed.get("summary") or "Đã viết lại lời thoại theo Note của bạn.").strip(),
+        "chapters": merged,
     }
-
-
-@app.post("/api/three/models/generate-from-prompt")
-def api_generate_three_model_from_prompt(payload: dict[str, Any]):
-    prompt_txt = str(payload.get("prompt") or "").strip()
-    if not prompt_txt:
-        raise HTTPException(status_code=400, detail="Vui lòng nhập mô tả model 3D cần vẽ.")
-    agy_model = str(payload.get("agy_model") or "").strip() or None
-    sys_prompt = (
-        "Bạn là kỹ sư thiết kế Three.js 3D. Hãy chuyển mô tả vật thể/địa danh/đặc sản dưới đây thành "
-        "một danh sách các khối hình học 3D (Part Recipe) cân đối, đẹp mắt, có chiều sâu, đặt trên mặt phẳng y>=0 (tâm x=0, z=0, kích thước tổng thể khoảng 1.0 - 2.0 đơn vị).\n"
-        "Các loại `type` hợp lệ: 'box' (args: [w,h,d]), 'cylinder' (args: [rTop,rBot,h,seg]), "
-        "'cone' (args: [r,h,seg]), 'sphere' (args: [r,wSeg,hSeg]), 'torus' (args: [r,tube,rSeg,tSeg]), "
-        "'capsule' (args: [r,len,capSeg,radSeg]), 'lathe' (args: [[r0,y0,r1,y1,...], seg] - các cặp bán kính và chiều cao).\n"
-        "Mỗi part có: {type, args, pos:[x,y,z], rot:[rx,ry,rz] (radian), color:'#rrggbb', roughness:0..1, metalness:0..1, emissive:'#000000', emissiveIntensity:0..2}.\n"
-        "Nên dùng từ 6 đến 22 parts chi tiết, phối màu hài hòa.\n"
-        "CHỈ trả về JSON thuần túy theo mẫu:\n"
-        '{"name":"ten_khong_dau","title":"Tên hiển thị","parts":[...]}\n\n'
-        f"Mô tả cần vẽ: {prompt_txt[:800]}"
-    )
-    res = call_agy_cli(
-        sys_prompt,
-        model=agy_model,
-        effort="medium",
-        mode="auto",
-        disable_slash_commands=True,
-        timeout=120,
-    )
-    raw = str(res.get("response") or "")
-    m = re.search(r"\{[\s\S]*\}", raw)
-    if not m:
-        raise HTTPException(status_code=500, detail="AI không trả về JSON hình học 3D hợp lệ. Hãy thử mô tả rõ hơn.")
-    try:
-        recipe = json.loads(m.group(0))
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Lỗi phân tích JSON 3D từ AI: {exc}")
-    if not isinstance(recipe, dict) or not isinstance(recipe.get("parts"), list) or not recipe["parts"]:
-        raise HTTPException(status_code=500, detail="Recipe 3D trống, vui lòng thử lại.")
-    return {"ok": True, "recipe": recipe}
-
-
-@app.delete("/api/three/models/{category}/{filename}")
-def api_delete_three_model(category: str, filename: str):
-    import three_models as _tm
-    if not _tm.delete_three_model(category, filename):
-        raise HTTPException(status_code=404, detail="Không tìm thấy model để xóa.")
-    return {"ok": True}
 
 
 @app.get("/api/system/update-status")
@@ -11518,159 +11517,6 @@ def api_system_update_status():
         }
     except Exception as exc:
         return {"ok": False, "detail": str(exc), "behind_commits": 0, "has_local_changes": False}
-
-
-@app.post("/api/three/resolve-route")
-def api_resolve_three_route(payload: dict[str, Any]):
-    import vn_geo as _vg
-    import three_models as _tm
-
-    raw_stops = payload.get("stops") if isinstance(payload.get("stops"), list) else []
-    brief_text = str(payload.get("brief_text") or "").strip()
-    agy_model = str(payload.get("agy_model") or "").strip() or None
-    caller = _agy_text_caller(agy_model)
-
-    suggested_title = ""
-    suggested_subtitle = ""
-    suggested_accent = ""
-    suggested_car_color = ""
-    suggested_map_theme = ""
-    suggested_vehicle_model = ""
-
-    if brief_text and not raw_stops:
-        packs_list = ", ".join(_tm.get_catalog_packs_summary()[:35])
-        prompt = (
-            "Bạn là Đạo diễn Đồ họa 3D & Chuyên gia Du lịch Việt Nam. Từ nội dung/brief dưới đây, hãy tự do sáng tạo kịch bản bản đồ 3D sinh động:\n"
-            "1. Trích xuất 2 đến 6 điểm đến tại Việt Nam theo đúng thứ tự, chọn 'plane' (bay) hoặc 'car' (xe ô tô).\n"
-            "2. Tự do phối màu sắc rực rỡ, hài hòa: `accent_color` (#hex), `car_color` (#hex), `map_theme` ('emerald_relief' | 'satellite_dark' | 'warm_editorial').\n"
-            f"3. Kho model 3D CC0 có các bộ: [{packs_list}]. Nếu cần xe/tàu khác VF3, ghi `vehicle_keyword` tiếng Anh ngắn (VD: 'suv', 'boat', 'motorcycle'; để trống nếu dùng VF3).\n"
-            "4. Với MỖI điểm dừng trong `stops`, có thể gắn `prop_keyword` (tiếng Anh nếu có trong kho, VD: 'coffee', 'tent', 'pine') HOẶC tự vẽ `prop_recipe` 3D cho địa danh/đặc sản Việt Nam (VD: Đèn lồng Hội An, Tháp Rùa, Nón lá, Cầu Rồng) bằng 4-10 `parts` (type: box|cylinder|cone|sphere|torus, args, pos:[x,y,z], color:'#hex').\n"
-            "Chỉ trả về JSON thuần túy:\n"
-            '{"title":"...","subtitle":"...","accent_color":"#38BDF8","car_color":"#facc15","map_theme":"emerald_relief","vehicle_keyword":"","stops":[{"name":"Hà Nội","vehicle":"plane","prop_recipe":{"name":"thap_rua","parts":[...]}},{"name":"Đà Nẵng","vehicle":"car","prop_keyword":"bridge"}]}\n\n'
-            f"Nội dung:\n{brief_text[:2200]}"
-        )
-        raw_resp = caller(prompt)
-        if raw_resp:
-            m = re.search(r"\{[\s\S]*\}", raw_resp)
-            if m:
-                try:
-                    parsed = json.loads(m.group(0))
-                    if isinstance(parsed, dict):
-                        suggested_title = str(parsed.get("title") or "").strip()
-                        suggested_subtitle = str(parsed.get("subtitle") or "").strip()
-                        suggested_accent = str(parsed.get("accent_color") or "").strip()
-                        suggested_car_color = str(parsed.get("car_color") or "").strip()
-                        suggested_map_theme = str(parsed.get("map_theme") or "").strip()
-                        veh_kw = str(parsed.get("vehicle_keyword") or "").strip()
-                        if veh_kw:
-                            suggested_vehicle_model = _tm.fetch_model_by_keyword(veh_kw, category="vehicles")
-                        if isinstance(parsed.get("stops"), list):
-                            raw_stops = parsed["stops"]
-                except Exception:
-                    pass
-
-    resolved: list[dict[str, Any]] = []
-    unresolved: list[str] = []
-    for item in raw_stops[:8]:
-        if isinstance(item, str):
-            name = item.strip()
-            veh = "car"
-            prop_kw = ""
-            prop_recipe = None
-            prop_model = ""
-        elif isinstance(item, dict):
-            name = str(item.get("name") or "").strip()
-            veh = "plane" if str(item.get("vehicle") or "car").strip().lower() == "plane" else "car"
-            prop_kw = str(item.get("prop_keyword") or "").strip()
-            prop_recipe = item.get("prop_recipe") if isinstance(item.get("prop_recipe"), dict) else None
-            prop_model = str(item.get("prop_model") or "").strip()
-        else:
-            continue
-        if not name:
-            continue
-        if prop_kw and not prop_model:
-            prop_model = _tm.fetch_model_by_keyword(prop_kw, category="props")
-        coords = _vg.resolve_place_coords(name, agy_caller=caller)
-        if isinstance(coords, dict) and coords.get("lat") is not None and coords.get("lon") is not None:
-            row_out: dict[str, Any] = {
-                "name": str(coords.get("name") or name),
-                "lat": float(coords["lat"]),
-                "lon": float(coords["lon"]),
-                "vehicle": veh,
-                "source": str(coords.get("source") or "db"),
-            }
-            if prop_model:
-                row_out["prop_model"] = prop_model
-            if prop_recipe and isinstance(prop_recipe.get("parts"), list):
-                row_out["prop_recipe"] = prop_recipe
-            resolved.append(row_out)
-        else:
-            unresolved.append(name)
-
-    total_km = 0.0
-    for i in range(1, len(resolved)):
-        a, b = resolved[i - 1], resolved[i]
-        total_km += _vg.haversine_km(a["lat"], a["lon"], b["lat"], b["lon"])
-
-    return {
-        "ok": True,
-        "stops": resolved,
-        "unresolved": unresolved,
-        "total_km": round(total_km, 1),
-        "title": suggested_title,
-        "subtitle": suggested_subtitle,
-        "accent_color": suggested_accent,
-        "car_color": suggested_car_color,
-        "map_theme": suggested_map_theme,
-        "vehicle_model": suggested_vehicle_model,
-    }
-
-
-@app.post("/api/three/suggest-from-project")
-def api_suggest_three_from_project(payload: dict[str, Any]):
-    import best_photos as _bp
-
-    pid = str(payload.get("project_id") or "").strip() or ACTIVE_PROJECT_ID
-    p_root = get_project_root(pid)
-    ws_dir = p_root / "04_workspace"
-    cfg_p = ws_dir / "longform_config.json"
-    lf_cfg: dict[str, Any] = {}
-    if cfg_p.exists():
-        try:
-            raw = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
-            if isinstance(raw, dict):
-                lf_cfg = raw
-        except Exception:
-            lf_cfg = {}
-
-    st = _bp.load_best_photos_state(p_root)
-    ts = int(st.get("updated_at") or 0)
-    photos_raw = _attach_best_photo_urls(st.get("photos") or [], pid, ts)
-    photos_out: list[dict[str, Any]] = []
-    for row in photos_raw[:12]:
-        fn = str(row.get("filename") or "").strip()
-        if not fn:
-            continue
-        fp = Path(str(row.get("path") or "")).resolve() if row.get("path") else (ws_dir / "best_photos" / fn).resolve()
-        if not fp.exists():
-            fp = (ws_dir / "best_photos" / fn).resolve()
-        photos_out.append(
-            {
-                "filename": fn,
-                "path": str(fp),
-                "url": row.get("url") or "",
-                "thumb_url": row.get("thumb_url") or row.get("url") or "",
-            }
-        )
-
-    return {
-        "ok": True,
-        "project_id": pid,
-        "vlog_title": str(lf_cfg.get("vlog_title") or "").strip(),
-        "product_note": str(lf_cfg.get("product_note") or "").strip(),
-        "aspect_ratio": str(lf_cfg.get("aspect_ratio") or "16:9"),
-        "photos": photos_out,
-    }
 
 
 @app.get("/api/projects/outputs/thumbnail")

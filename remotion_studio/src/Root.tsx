@@ -7,7 +7,6 @@ import { VlogChapterCard } from './templates/vlog/VlogChapterCard';
 import { VlogOutro } from './templates/vlog/VlogOutro';
 import { VlogStickerOverlay } from './templates/vlog/VlogStickerOverlay';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
-import { ThreeTitleGlass, ThreeTravelMap, ThreePolaroidWall, ThreePhotoCarousel, ThreeTitleGlassProps, ThreeTravelMapProps, ThreePolaroidWallProps } from './templates/vlog/ThreeScenes';
 import { VlogIntroProps, VlogChapterProps, VlogOutroProps, VlogStickerProps } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -195,73 +194,6 @@ export const RemotionRoot: React.FC = () => {
         width={1280}
         height={720}
         defaultProps={defaultVideoThumbnail}
-        calculateMetadata={calcVlogMeta}
-      />
-      <Composition
-        id="ThreeTitleGlass"
-        component={ThreeTitleGlass}
-        durationInFrames={120}
-        fps={30}
-        width={1920}
-        height={1080}
-        defaultProps={{
-          title: 'HÀNH TRÌNH TRẢI NGHIỆM',
-          subtitle: 'Vlog Kỷ Niệm',
-          accentColor: '#38BDF8',
-          aspectRatio: '16:9',
-          durationSec: 4,
-        } as ThreeTitleGlassProps}
-        calculateMetadata={calcVlogMeta}
-      />
-      <Composition
-        id="ThreeTravelMap"
-        component={ThreeTravelMap}
-        durationInFrames={120}
-        fps={30}
-        width={1920}
-        height={1080}
-        defaultProps={{
-          title: 'LỘ TRÌNH HÀNH TRÌNH',
-          subtitle: '',
-          routePoints: ['Sài Gòn', 'Đà Nẵng', 'Huế', 'Hội An'],
-          accentColor: '#34D399',
-          aspectRatio: '16:9',
-          durationSec: 4,
-        } as ThreeTravelMapProps}
-        calculateMetadata={calcVlogMeta}
-      />
-      <Composition
-        id="ThreePolaroidWall"
-        component={ThreePolaroidWall}
-        durationInFrames={120}
-        fps={30}
-        width={1920}
-        height={1080}
-        defaultProps={{
-          title: 'KHOẢNH KHẮC ĐÁNG NHỚ',
-          subtitle: '',
-          photos: [],
-          accentColor: '#F59E0B',
-          aspectRatio: '16:9',
-          durationSec: 4,
-        } as ThreePolaroidWallProps}
-        calculateMetadata={calcVlogMeta}
-      />
-      <Composition
-        id="ThreePhotoCarousel"
-        component={ThreePhotoCarousel}
-        durationInFrames={150}
-        fps={30}
-        width={1920}
-        height={1080}
-        defaultProps={{
-          title: 'KHOẢNH KHẮC THỰC TẾ',
-          subtitle: '',
-          photos: [],
-          accentColor: '#38BDF8',
-          aspectRatio: '16:9',
-          durationSec: 5,
-        } as ThreePolaroidWallProps}
         calculateMetadata={calcVlogMeta}
       />
     </>
