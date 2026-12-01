@@ -71,6 +71,7 @@ try {
             -e "global_pipeline_defaults.json" `
             -e "resource_profile.json" `
             -e "assets/bin/" `
+            -e "assets/3d_cache/" `
             -e ".update_cache.json" `
             -e "remotion_studio/node_modules/" `
             -e "hyperframes_studio/node_modules/" `

@@ -1246,6 +1246,11 @@ class OneClickPipelineReq(BaseModel):
     series_shared_brief: str = ""
     series_episode_focus: str = ""
     series_prev_recap_hook: str = ""
+    three_scene_mode: str = "off"
+    three_scene_title: str = ""
+    three_scene_subtitle: str = ""
+    three_route_points: str = ""
+    three_cached_file: str = ""
     longform_random_mode: bool = False
     longform_random_count: int = 1
     mute_voice: bool = False
@@ -7618,6 +7623,7 @@ def _execute_longform_vlog_pipeline(
                 series_shared_brief=series_shared_brief_eff,
                 series_episode_focus=series_episode_focus_eff,
                 series_prev_recap_hook=series_prev_recap_eff,
+                three_scene_mode=str(getattr(req, "three_scene_mode", "off") or "off"),
             )
         ch_json_path.write_text(
             json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -7649,6 +7655,11 @@ def _execute_longform_vlog_pipeline(
             "series_shared_brief": series_shared_brief_eff,
             "series_episode_focus": series_episode_focus_eff,
             "series_prev_recap_hook": series_prev_recap_eff,
+            "three_scene_mode": str(getattr(req, "three_scene_mode", "off") or "off"),
+            "three_scene_title": str(getattr(req, "three_scene_title", "") or ""),
+            "three_scene_subtitle": str(getattr(req, "three_scene_subtitle", "") or ""),
+            "three_route_points": str(getattr(req, "three_route_points", "") or ""),
+            "three_cached_file": str(getattr(req, "three_cached_file", "") or ""),
         }
         lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         disp_txt = " ".join(
@@ -7826,6 +7837,38 @@ def _execute_longform_vlog_pipeline(
         _update_pipeline(
             log_line=f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion ({stk_rendered} Sticker Lottie).",
         )
+        intro_3d_mp4: Path | None = None
+        req_3d_mode = str(getattr(req, "three_scene_mode", "off") or prev_lf_cfg.get("three_scene_mode") if snap is None else (spec.get("three_scene_mode") or "off") or "off").strip().lower()
+        req_3d_cached = Path(str(getattr(req, "three_cached_file", "") or "").strip()).name
+        if req_3d_cached:
+            cand_3d = (PROJECT_ROOT / "assets" / "3d_cache" / req_3d_cached).resolve()
+            if cand_3d.exists() and cand_3d.is_file():
+                intro_3d_mp4 = cand_3d
+                _update_pipeline(log_line=f"[Pha 4A · 3D Cache] Dùng lại cảnh 3D đã lưu: `{cand_3d.name}`.")
+        elif req_3d_mode != "off":
+            try:
+                import three_renderer as _tr3d
+                ai_3d = ch_script.get("three_scene") if isinstance(ch_script.get("three_scene"), dict) else {}
+                tpl_3d = req_3d_mode if req_3d_mode in ("3d_title_glass", "3d_travel_map") else str(ai_3d.get("template") or ("3d_travel_map" if eff_vibe == "travel_vlog" else "3d_title_glass"))
+                tit_3d = str(getattr(req, "three_scene_title", "") or ai_3d.get("title") or ch_script.get("video_title") or eff_vlog_title or "HÀNH TRÌNH").strip()
+                sub_3d = str(getattr(req, "three_scene_subtitle", "") or ai_3d.get("subtitle") or ch_script.get("video_subtitle") or "").strip()
+                raw_pts = str(getattr(req, "three_route_points", "") or "").strip()
+                pts_3d = [x.strip() for x in raw_pts.split(",") if x.strip()] if raw_pts else list(ai_3d.get("route_points") or [])
+                _update_pipeline(log_line=f"[Pha 4A · Three.js 3D] Dựng tách pha cảnh `{tpl_3d}` ({cur_ar}) trước khi chạy FFmpeg...")
+                res_3d = _tr3d.render_three_scene(
+                    template=tpl_3d,
+                    title=tit_3d,
+                    subtitle=sub_3d,
+                    route_points=pts_3d,
+                    accent_color=str(vd.get("accent_color") or "#38BDF8"),
+                    aspect_ratio=cur_ar,
+                    duration_sec=4.0,
+                )
+                if res_3d.get("path"):
+                    intro_3d_mp4 = Path(str(res_3d["path"]))
+                    _update_pipeline(log_line=f"[Pha 4A · Three.js 3D] Xong `{intro_3d_mp4.name}` ({'từ cache' if res_3d.get('cached') else 'mới render'}).")
+            except Exception as exc_3d:
+                _update_pipeline(log_line=f"[Cảnh báo 3D] Bỏ qua cảnh 3D ({exc_3d}) — tiếp tục render video bình thường.")
         tag_slug = f"_{variant_tag}" if variant_tag else ""
         out_mp4 = proj_out / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
         render_res = _lf.render_longform_ffmpeg_vlog(
@@ -7848,6 +7891,7 @@ def _execute_longform_vlog_pipeline(
             audio_cues=(None if req_mute_voice else eff_audio_cues),
             pacing_preset=eff_pacing,
             keep_clip_audio=eff_keep_clip_audio,
+            intro_3d_mp4=intro_3d_mp4,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         _save_longform_render_snapshot(
@@ -8869,6 +8913,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
             "overview_hook_text", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
             "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
+            "three_scene_mode", "three_scene_title", "three_scene_subtitle", "three_route_points", "three_cached_file",
         )
         for sf_k in str_fields:
             if sf_k in pc and pc[sf_k] is not None:
@@ -10599,6 +10644,104 @@ def api_rerender_output_quality(req: RerenderQualityReq):
     rerender_req = OneClickPipelineReq(**req_kwargs)
     snap = api_pipeline_run_all(rerender_req)
     return {"ok": True, "project_id": pid, "quality_preset": target_q, "aspect_ratio": target_ar, "content_vibe": target_vibe, "pipeline": snap}
+
+
+@app.get("/api/outputs/load-config")
+def api_load_output_full_config(project_id: str = Query(...), output_name: str = Query(...)):
+    """Load merged output config (longform_config + render_history + snapshot render_spec + face_privacy_cfg)."""
+    pid = str(project_id or "").strip()
+    out_name = Path(str(output_name or "")).name
+    if not pid or not out_name:
+        raise HTTPException(status_code=400, detail="Thiếu project_id hoặc output_name.")
+    p_root = get_project_root(pid).resolve()
+    if not p_root.exists():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy Project: {pid}")
+    ws_dir = p_root / "04_workspace"
+
+    lf_cfg: dict[str, Any] = {}
+    lf_p = ws_dir / "longform_config.json"
+    if lf_p.exists():
+        try:
+            raw = json.loads(lf_p.read_text(encoding="utf-8-sig"))
+            if isinstance(raw, dict):
+                lf_cfg = raw
+        except Exception:
+            pass
+
+    render_meta: dict[str, Any] = {}
+    hist_p = ws_dir / "render_history.json"
+    if hist_p.exists():
+        try:
+            raw_h = json.loads(hist_p.read_text(encoding="utf-8-sig"))
+            if isinstance(raw_h, dict) and isinstance(raw_h.get(out_name), dict):
+                render_meta = raw_h[out_name]
+        except Exception:
+            pass
+
+    snap = _load_longform_render_snapshot(ws_dir, out_name)
+    spec = dict(snap.get("spec") or {}) if isinstance(snap, dict) else {}
+
+    import face_privacy as _fp
+    fp_state = _fp.get_face_privacy_state(p_root)
+    fp_cur = dict(fp_state.get("config") or {})
+    fp_snap = spec.get("face_privacy_cfg") if isinstance(spec.get("face_privacy_cfg"), dict) else {}
+    fp_eff = {**fp_cur, **fp_snap}
+
+    merged = {**lf_cfg, **render_meta, **spec}
+    merged["project_id"] = pid
+    merged["output_name"] = out_name
+    merged["vlog_title"] = str(merged.get("title") or merged.get("vlog_title") or "")
+    merged["pipeline_category"] = "long_vlog" if (
+        snap is not None or merged.get("pipeline_category") == "long_vlog" or merged.get("mode") in ("long_vlog", "long_random")
+    ) else "short_tiktok"
+    merged["face_privacy_cfg"] = fp_eff
+    return {"ok": True, "config": merged, "has_snapshot": snap is not None}
+
+
+class ThreePreviewReq(BaseModel):
+    template: str = "3d_title_glass"
+    title: str = "HÀNH TRÌNH TRẢI NGHIỆM"
+    subtitle: str = ""
+    route_points: str = ""
+    accent_color: str = "#38BDF8"
+    aspect_ratio: str = "16:9"
+    duration_sec: float = 4.0
+    force_rerender: bool = False
+
+
+@app.get("/api/three/cache")
+def api_list_three_cache():
+    import three_renderer as _tr3d
+    return {"ok": True, "items": _tr3d.list_cached_three_scenes()}
+
+
+@app.get("/api/three/file/{filename}")
+def api_serve_three_file(filename: str):
+    safe = Path(filename).name
+    if not safe or ".." in filename or not safe.lower().endswith(".mp4"):
+        raise HTTPException(status_code=400, detail="Tên file không hợp lệ.")
+    cache_dir = (PROJECT_ROOT / "assets" / "3d_cache").resolve()
+    fp = (cache_dir / safe).resolve()
+    if not fp.is_relative_to(cache_dir) or not fp.exists() or not fp.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy file 3D.")
+    return FileResponse(path=str(fp), media_type="video/mp4")
+
+
+@app.post("/api/three/preview")
+def api_preview_three_scene(req: ThreePreviewReq):
+    import three_renderer as _tr3d
+    pts = [x.strip() for x in str(req.route_points or "").split(",") if x.strip()]
+    res = _tr3d.render_three_scene(
+        template=req.template,
+        title=req.title,
+        subtitle=req.subtitle,
+        route_points=pts,
+        accent_color=req.accent_color,
+        aspect_ratio=req.aspect_ratio,
+        duration_sec=req.duration_sec,
+        force_rerender=req.force_rerender,
+    )
+    return res
 
 
 @app.get("/api/projects/outputs/thumbnail")

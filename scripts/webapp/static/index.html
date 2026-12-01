@@ -399,6 +399,38 @@
                   </div>
                 </div>
               </div>
+              <!-- Three.js 3D Intro / Travel Map (Pre-rendered & Reusable) -->
+              <div id="longform-three-box" class="rounded-lg bg-zinc-950/75 border border-cyan-500/35 p-2.5 space-y-2 text-[11px]">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="font-semibold text-cyan-200">✨ Cảnh 3D Three.js (Dựng tách pha + Xem trước + Dùng lại)</span>
+                  <button type="button" id="btn-three-preview" onclick="previewThreeScene()" class="px-2.5 py-1 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-cyan-100 font-semibold">🎬 Dựng thử &amp; Xem trước 3D (4s)</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[10px] text-zinc-400 mb-0.5">Mẫu cảnh 3D:</label>
+                    <select id="longform-three-mode" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <option value="off">Tắt (Mặc định)</option>
+                      <option value="auto">🤖 AI Tự chọn theo Vibe &amp; Brief</option>
+                      <option value="3d_title_glass">✨ Thẻ Kính 3D + Bokeh (Intro)</option>
+                      <option value="3d_travel_map">🗺️ Bản Đồ Hành Trình 3D (Travel)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-zinc-400 mb-0.5">📚 Dùng lại từ Kho 3D đã dựng:</label>
+                    <select id="longform-three-cached" onchange="onThreeCachedChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <option value="">-- Tạo mới theo cấu hình --</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input id="longform-three-title" type="text" placeholder="Tiêu đề cảnh 3D (để trống = AI tự lấy từ Brief/Tiêu đề)..." class="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100" />
+                  <input id="longform-three-routes" type="text" placeholder="Điểm đến bản đồ 3D (VD: Sài Gòn, Đà Nẵng, Huế, Hội An)..." class="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100" />
+                </div>
+                <div id="three-preview-wrap" class="hidden pt-1 space-y-1">
+                  <div class="text-[10px] text-emerald-300 font-semibold" id="three-preview-label"></div>
+                  <video id="three-preview-video" controls playsinline class="w-full max-h-48 rounded-lg bg-black border border-zinc-800"></video>
+                </div>
+              </div>
             </div>
           </div>
           <div id="longform-multi-proj-box" class="hidden space-y-2.5"></div>
@@ -1226,6 +1258,9 @@
         <div class="space-y-1">
           <div class="font-semibold text-zinc-400">⚙️ Chi tiết cấu hình đã render</div>
           <pre id="om-tech-details" class="rounded-lg bg-zinc-950 border border-zinc-800 p-3 text-[11px] text-zinc-300 whitespace-pre-wrap leading-relaxed mono"></pre>
+        </div>
+        <div class="pt-1 flex justify-end">
+          <button type="button" onclick="editAndRerenderActiveMeta()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-500 hover:from-amber-500 hover:to-orange-400 text-xs font-semibold text-white shadow">✏️ Sửa cấu hình (Mặt, Biển số, Nhạc, Giọng...) &amp; Render lại</button>
         </div>
       </div>
     </div>
@@ -6069,6 +6104,7 @@
         m.classList.remove('hidden');
         m.classList.add('flex');
       }
+      if (typeof loadThreeCacheOptions === 'function') loadThreeCacheOptions();
     }
 
     function closeAutoPipelineModal() {
@@ -6916,6 +6952,10 @@
         trailer_clip_rels: getSelectedTrailerClipRels(),
         trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
         trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
+        three_scene_mode: document.getElementById('longform-three-mode')?.value || 'off',
+        three_scene_title: document.getElementById('longform-three-title')?.value?.trim() || '',
+        three_route_points: document.getElementById('longform-three-routes')?.value?.trim() || '',
+        three_cached_file: document.getElementById('longform-three-cached')?.value || '',
         longform_random_mode: false,
         longform_random_count: 1,
         render_engine: engine,
@@ -6990,6 +7030,10 @@
       if (Array.isArray(cfg.trailer_clip_rels)) state.trailerSelectedRels = [...cfg.trailer_clip_rels];
       if (cfg.trailer_label !== undefined) setVal('longform-trailer-label', cfg.trailer_label || 'TẬP TIẾP THEO');
       if (cfg.trailer_hook_text !== undefined) setVal('longform-trailer-hook', cfg.trailer_hook_text);
+      setVal('longform-three-mode', cfg.three_scene_mode || 'off');
+      if (cfg.three_scene_title !== undefined) setVal('longform-three-title', cfg.three_scene_title);
+      if (cfg.three_route_points !== undefined) setVal('longform-three-routes', cfg.three_route_points);
+      if (cfg.three_cached_file !== undefined) setVal('longform-three-cached', cfg.three_cached_file);
       if (typeof toggleOverviewTrailerUi === 'function') toggleOverviewTrailerUi();
       setChk('chk-longform-random', cfg.longform_random_mode);
       setVal('longform-random-count', cfg.longform_random_count);
@@ -7998,6 +8042,10 @@
         trailer_clip_rels: getSelectedTrailerClipRels(),
         trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
         trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
+        three_scene_mode: document.getElementById('longform-three-mode')?.value || 'off',
+        three_scene_title: document.getElementById('longform-three-title')?.value?.trim() || '',
+        three_route_points: document.getElementById('longform-three-routes')?.value?.trim() || '',
+        three_cached_file: document.getElementById('longform-three-cached')?.value || '',
         longform_random_mode,
         longform_random_count,
         project_ids: projectIds,
@@ -10699,6 +10747,7 @@
                         <button type="button" onclick="cloneOutputAspect('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '16:9' : '9:16'}', 'rerender-q-${safeDomId}')" title="Giữ nguyên 100% kịch bản, giọng đọc, vibe & style — chỉ đổi khung hình" class="py-1 px-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-semibold truncate">${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '🖥️ Đổi sang 16:9' : '📱 Đổi sang 9:16'}</button>
                         <button type="button" onclick="openCloneVibeModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${escapeHtml(o.content_vibe || 'outdoor_picnic')}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '9:16' : '16:9'}', '${escapeHtml(defaultTargetQ)}')" title="Nhân bản cấu hình video này sang Vibe mới và thêm nhanh vào hàng đợi" class="py-1 px-2 rounded-lg bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/45 text-pink-200 font-semibold truncate">🎨 Nhân bản Vibe (+HĐ)</button>
                       </div>
+                      <button type="button" onclick="editAndRerenderOutput('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Nạp lại toàn bộ cấu hình của video này (gồm cả lưới chọn lại Mặt/Biển số, Nhạc, Giọng, Brief) vào Modal để sửa & render lại" class="w-full py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/45 text-[11px] font-semibold text-amber-200">✏️ Sửa cấu hình (Mặt, Biển số, Nhạc...) &amp; Render lại</button>
                     </div>
                   </div>`;
               }).join('')
@@ -10833,6 +10882,120 @@
         closeCloneVibeModal();
         toast(res.pipeline?.appended ? `🎨 Đã thêm biến thể Vibe mới vào hàng đợi!` : `🎨 Đang chạy biến thể Vibe mới!`, 'success');
         if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function loadThreeCacheOptions() {
+      const sel = document.getElementById('longform-three-cached');
+      if (!sel) return;
+      const curVal = sel.value;
+      try {
+        const res = await api('/api/three/cache');
+        const items = res?.items || [];
+        sel.innerHTML = '<option value="">-- Tạo mới theo cấu hình --</option>' + items.map((it) =>
+          `<option value="${escapeHtml(it.filename)}">${escapeHtml(it.template)} · ${escapeHtml(it.aspect_ratio)} · ${escapeHtml(it.title)} (${it.size_mb}MB)</option>`
+        ).join('');
+        if (curVal && items.some((x) => x.filename === curVal)) sel.value = curVal;
+      } catch (_) {}
+    }
+
+    function onThreeCachedChange() {
+      const sel = document.getElementById('longform-three-cached');
+      const wrap = document.getElementById('three-preview-wrap');
+      const vid = document.getElementById('three-preview-video');
+      const lbl = document.getElementById('three-preview-label');
+      const fname = sel?.value || '';
+      if (!fname || !wrap || !vid) return;
+      vid.src = `/api/three/file/${encodeURIComponent(fname)}`;
+      if (lbl) lbl.textContent = `📚 Đang xem từ Kho 3D: ${fname}`;
+      wrap.classList.remove('hidden');
+    }
+
+    async function previewThreeScene() {
+      const modeVal = document.getElementById('longform-three-mode')?.value || 'off';
+      const tpl = (modeVal === '3d_travel_map' || modeVal === '3d_title_glass')
+        ? modeVal
+        : ((document.getElementById('auto-content-vibe')?.value === 'travel_vlog') ? '3d_travel_map' : '3d_title_glass');
+      const title = document.getElementById('longform-three-title')?.value?.trim()
+        || document.getElementById('longform-title')?.value?.trim()
+        || 'HÀNH TRÌNH TRẢI NGHIỆM';
+      const route_points = document.getElementById('longform-three-routes')?.value?.trim() || '';
+      const aspect_ratio = (document.getElementById('auto-aspect-ratio')?.value === '9:16') ? '9:16' : '16:9';
+      const btn = document.getElementById('btn-three-preview');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang dựng 3D (~20s)...'; }
+      try {
+        const res = await api('/api/three/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ template: tpl, title, route_points, aspect_ratio, duration_sec: 4.0 }),
+        });
+        await loadThreeCacheOptions();
+        const sel = document.getElementById('longform-three-cached');
+        if (sel && res.filename) sel.value = res.filename;
+        const wrap = document.getElementById('three-preview-wrap');
+        const vid = document.getElementById('three-preview-video');
+        const lbl = document.getElementById('three-preview-label');
+        if (vid && res.url) vid.src = res.url;
+        if (lbl) lbl.textContent = `✅ Đã dựng xong (${res.cached ? 'từ cache' : 'mới render'}): ${res.filename}`;
+        if (wrap) wrap.classList.remove('hidden');
+        toast('✨ Đã dựng xong cảnh 3D xem trước!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🎬 Dựng thử & Xem trước 3D (4s)'; }
+      }
+    }
+
+    function editAndRerenderActiveMeta() {
+      const o = state._activeMetaItem;
+      if (!o) return;
+      closeOutputMetaModal();
+      editAndRerenderOutput(o.project_id, o.name);
+    }
+
+    async function editAndRerenderOutput(projectId, outputName) {
+      try {
+        const res = await api(`/api/outputs/load-config?project_id=${encodeURIComponent(projectId)}&output_name=${encodeURIComponent(outputName)}`);
+        const cfg = res?.config || {};
+        if (state._seriesLocked) {
+          state._seriesLocked = false;
+        }
+        if (cfg.pipeline_category) state.pipelineCategory = cfg.pipeline_category;
+        await openAutoPipelineModal();
+        document.querySelectorAll('input[name="auto-proj-id"]').forEach((cb) => {
+          cb.checked = (!cb.disabled && cb.value === projectId);
+        });
+        state.activeConfigProjId = projectId;
+        state.projConfigMap[projectId] = { ...(state.projConfigMap[projectId] || {}), ...cfg };
+        await syncLongformProjectsUi();
+        applyModalConfigToDom(cfg);
+        await loadFacePrivacyState(projectId, false);
+        const fpSnap = cfg.face_privacy_cfg || {};
+        if (fpSnap && typeof fpSnap === 'object') {
+          if (fpSnap.enabled !== undefined) {
+            const el = document.getElementById('chk-face-blur-enabled');
+            if (el) el.checked = !!fpSnap.enabled;
+          }
+          if (fpSnap.mode) { const el = document.getElementById('face-blur-mode'); if (el) el.value = fpSnap.mode; }
+          if (fpSnap.style) { const el = document.getElementById('face-blur-style'); if (el) el.value = fpSnap.style; }
+          if (fpSnap.icon) { const el = document.getElementById('face-blur-icon'); if (el) el.value = fpSnap.icon; }
+          if (Array.isArray(fpSnap.selected_face_ids)) state.currentFaceBlurIds = [...fpSnap.selected_face_ids];
+          if (fpSnap.plate_blur_enabled !== undefined) {
+            const el = document.getElementById('chk-plate-blur-enabled');
+            if (el) el.checked = !!fpSnap.plate_blur_enabled;
+          }
+          if (fpSnap.plate_blur_mode) { const el = document.getElementById('plate-blur-mode'); if (el) el.value = fpSnap.plate_blur_mode; }
+          if (fpSnap.plate_blur_style) { const el = document.getElementById('plate-blur-style'); if (el) el.value = fpSnap.plate_blur_style; }
+          if (Array.isArray(fpSnap.selected_plate_ids)) state.currentPlateBlurIds = [...fpSnap.selected_plate_ids];
+          renderFaceBlurGrid(projectId);
+          renderPlateBlurGrid(projectId);
+        }
+        const presEl = document.getElementById('chk-longform-preserve-script');
+        if (presEl) presEl.checked = true;
+        captureCurrentModalConfig(projectId);
+        toast(`✏️ Đã nạp cấu hình "${outputName}" — bạn có thể chọn lại Mặt/Biển số, Nhạc, Giọng rồi bấm Render / Thêm vào hàng đợi!`, 'success');
       } catch (e) {
         toast(e.message, 'error');
       }

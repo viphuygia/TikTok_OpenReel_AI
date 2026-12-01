@@ -13,6 +13,7 @@ remotion_studio/public/
 03_voice_clone/model/opencv_face/
 03_voice_clone/piper_voices/*.onnx
 assets/bin/
+assets/3d_cache/
 .update_cache.json
 
 # Per-machine / Per-channel workspaces, raw inputs & outputs

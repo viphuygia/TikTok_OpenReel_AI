@@ -1308,6 +1308,7 @@ def generate_longform_chapter_script(
     series_shared_brief: str = "",
     series_episode_focus: str = "",
     series_prev_recap_hook: str = "",
+    three_scene_mode: str = "off",
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -1464,6 +1465,12 @@ def generate_longform_chapter_script(
         )
     if series_ctx_lines:
         extra_teaser_rules += "\nNGỮ CẢNH LIÊN KẾT SERIES NHIỀU TẬP:\n" + "\n".join(series_ctx_lines) + "\n"
+    if str(three_scene_mode or "off").strip().lower() != "off":
+        extra_teaser_rules += (
+            '- THÊM FIELD "three_scene": {"template": "3d_title_glass" hoặc "3d_travel_map", '
+            '"title": "tiêu đề ngắn 3-6 từ", "subtitle": "phụ đề ngắn", '
+            '"route_points": ["điểm 1", "điểm 2", ...]} (nếu là du lịch di chuyển nhiều địa điểm thì chọn "3d_travel_map" và điền đúng địa danh trong Brief, ngược lại chọn "3d_title_glass").\n'
+        )
 
     json_prompt = (
         f"Bạn là Đạo diễn Vlog YouTube & TikTok chuyên nghiệp. Hãy viết kịch bản lời bình cho video Vlog dài {total_dur:.0f} giây (~{total_dur/60:.1f} phút) "
@@ -1912,6 +1919,7 @@ def generate_longform_chapter_script(
         else:
             tr_hook = "Đừng bỏ lỡ những diễn biến tiếp theo ở phần sau nhé!"
 
+    three_scene_ai = (parsed_ai or {}).get("three_scene") if isinstance((parsed_ai or {}).get("three_scene"), dict) else {}
     return {
         "ai_source": ai_source,
         "ai_errors": ai_errors,
@@ -1921,6 +1929,7 @@ def generate_longform_chapter_script(
         "outro_cta": outro_cta,
         "overview_hook": ov_hook,
         "trailer_hook": tr_hook,
+        "three_scene": three_scene_ai,
         "visual_direction": final_visual_dir,
         "chapters": final_chapters,
     }
@@ -2277,6 +2286,7 @@ def build_longform_voice_and_srt(
     phonetic_overrides: str | dict[str, str] | None = None,
     content_vibe: str = "outdoor_picnic",
     pacing_preset: str = "auto",
+    intro_3d_mp4: Path | None = None,
     progress_cb: Any = None,
     cancel_event: Any = None,
 ) -> dict[str, Any]:
@@ -3766,6 +3776,7 @@ def render_longform_ffmpeg_vlog(
     subtitle_lang: str = "vi",
     audio_cues: dict[str, Any] | None = None,
     pacing_preset: str = "auto",
+    intro_3d_mp4: Path | None = None,
     progress_cb: Any = None,
     cancel_event: Any = None,
 ) -> dict[str, Any]:
@@ -4054,6 +4065,20 @@ def render_longform_ffmpeg_vlog(
                         f"drawtext=fontfile='{font_esc}':text='{hud_lbl}':fontcolor=white@0.95:fontsize={fs_hud}:x={hx + int(round(32 * sc))}:y={hy + (hh - fs_hud) // 2}[vhud]"
                     )
                     cur_v = "vhud"
+
+            if is_last_pass and intro_3d_mp4 is not None and Path(intro_3d_mp4).exists():
+                i3d_dur = max(2.0, min(8.0, float(probe_duration(ffprobe_bin, Path(intro_3d_mp4)) or 4.0)))
+                comp_cmd.extend(["-i", str(intro_3d_mp4)])
+                i3d_idx = next_idx
+                next_idx += 1
+                fade_st = max(0.2, i3d_dur - 0.4)
+                filter_parts.append(
+                    f"[{i3d_idx}:v]scale={target_w}:{target_h}:flags=lanczos,fps=30,format=yuva420p,fade=t=out:st={fade_st:.2f}:d=0.40:alpha=1[v3d]"
+                )
+                filter_parts.append(
+                    f"[{cur_v}][v3d]overlay=0:0:eof_action=pass:shortest=0:enable='between(t,0,{i3d_dur:.2f})'[vwith3d]"
+                )
+                cur_v = "vwith3d"
 
             ov_win = plan.get("overview_window")
             tr_win = plan.get("trailer_window")
