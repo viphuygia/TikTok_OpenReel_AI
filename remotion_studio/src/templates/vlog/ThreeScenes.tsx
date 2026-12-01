@@ -3,10 +3,6 @@ import { AbsoluteFill, continueRender, delayRender, interpolate, spring, useCurr
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   VN_HOANG_SA_ISLANDS,
   VN_MAINLAND_HD,
@@ -598,7 +594,6 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
 
   const stateRef = useRef<{
     renderer: THREE.WebGLRenderer;
-    composer: EffectComposer;
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     car: THREE.Group;
@@ -872,15 +867,15 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     const guideMat = new THREE.MeshBasicMaterial({ color: '#94a3b8', transparent: true, opacity: 0.28 });
     const planeRouteMat = new THREE.MeshStandardMaterial({
       color: '#38bdf8',
-      emissive: '#0ea5e9',
-      emissiveIntensity: 1.5,
-      roughness: 0.25,
+      emissive: '#0284c7',
+      emissiveIntensity: 0.45,
+      roughness: 0.3,
     });
     const carRouteMat = new THREE.MeshStandardMaterial({
       color: '#fb923c',
-      emissive: '#f97316',
-      emissiveIntensity: 1.5,
-      roughness: 0.25,
+      emissive: '#ea580c',
+      emissiveIntensity: 0.45,
+      roughness: 0.3,
     });
 
     let accT = 0;
@@ -961,16 +956,8 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     traveler.visible = !!showCharacters;
     scene.add(car, plane, traveler);
 
-    // Subtle Bloom (high threshold 0.98 so white planes/mountains never blow out)
-    const composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.22, 0.32, 0.98);
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
-
     stateRef.current = {
       renderer,
-      composer,
       scene,
       camera,
       car,
@@ -1050,7 +1037,6 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       ringGeo.dispose();
       envTex.dispose();
       pmrem.dispose();
-      composer.dispose();
       renderer.dispose();
       stateRef.current = null;
     };
@@ -1114,19 +1100,19 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       (rm.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.72;
     });
 
-    // Camera choreography: Close-up zoom on VF3 car legs & start, then wide S-shape Vietnam + Hoang Sa & Trường Sa
+    // Camera choreography: Tight zoom on VF3 car legs & route, wide S-shape reveal only in final 12%
     const isPortrait = height > width;
     const baseDist = isPortrait ? 25.0 : 19.5;
     if (cameraMode === 'chase') {
-      const wideWeight = interpolate(progress, [0.76, 0.97], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+      const wideWeight = interpolate(progress, [0.88, 1.0], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
       const isCarClose = activeLeg.vehicle === 'car';
-      const backZ = isCarClose ? (isPortrait ? 4.8 : 3.7) : (isPortrait ? 6.8 : 5.2);
-      const heightOff = isCarClose ? (isPortrait ? 3.8 : 2.8) : (isPortrait ? 5.6 : 4.2);
-      const chasePos = new THREE.Vector3(pt.x - (isCarClose ? 1.2 : 1.7), pt.y + heightOff, pt.z + backZ);
+      const backZ = isCarClose ? (isPortrait ? 3.4 : 2.6) : (isPortrait ? 4.8 : 3.8);
+      const heightOff = isCarClose ? (isPortrait ? 2.4 : 1.9) : (isPortrait ? 3.8 : 2.9);
+      const chasePos = new THREE.Vector3(pt.x - (isCarClose ? 0.85 : 1.2), pt.y + heightOff, pt.z + backZ);
       const widePos = new THREE.Vector3(2.2, baseDist * 0.84, baseDist * 0.64);
       st.camera.position.lerpVectors(chasePos, widePos, wideWeight);
 
-      const chaseLook = new THREE.Vector3(pt.x, pt.y + 0.14, pt.z - 0.2);
+      const chaseLook = new THREE.Vector3(pt.x, pt.y + 0.14, pt.z - 0.12);
       const wideLook = new THREE.Vector3(1.1, 0.2, 0.4);
       st.camera.lookAt(new THREE.Vector3().lerpVectors(chaseLook, wideLook, wideWeight));
     } else {
@@ -1150,7 +1136,7 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       km: Math.round(totalApproxKm * progress),
     });
 
-    st.composer.render();
+    st.renderer.render(st.scene, st.camera);
   }, [progress, resolvedStops, width, height, cameraMode, totalApproxKm]);
 
   const isPortrait = height > width;
