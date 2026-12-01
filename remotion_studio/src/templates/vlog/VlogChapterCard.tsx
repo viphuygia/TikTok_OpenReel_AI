@@ -100,19 +100,21 @@ export const VlogChapterCard: React.FC<VlogChapterProps> = ({
 
   const isTopLeft = titleStyle === 'editorial_minimal';
   const isTopCenter = titleStyle === 'pastel_soft';
+  const rotY3d = interpolate(enter, [0, 1], [-11, 0]);
+  const rotX3d = interpolate(enter, [0, 1], [6, 0]);
   const posBox: React.CSSProperties = isTopCenter
-    ? { top: isLandscape ? 54 : 110, left: '50%', transform: `translateX(-50%) translateY(${interpolate(enter, [0, 1], [-28, 0])}px)` }
+    ? { top: isLandscape ? 54 : 110, left: '50%', transform: `perspective(950px) translateX(-50%) translateY(${interpolate(enter, [0, 1], [-28, 0])}px) rotateX(${rotX3d}deg)` }
     : isTopLeft
-      ? { top: isLandscape ? 58 : 120, left: isLandscape ? 64 : 44, transform: `translateX(${interpolate(enter, [0, 1], [-56, 0]) + exitSlideX}px)` }
+      ? { top: isLandscape ? 58 : 120, left: isLandscape ? 64 : 44, transform: `perspective(950px) translateX(${interpolate(enter, [0, 1], [-56, 0]) + exitSlideX}px) rotateY(${rotY3d}deg) rotateX(${rotX3d}deg)` }
       : {
           left: isLandscape ? 64 : 44,
           bottom: isLandscape ? 130 : undefined,
           top: isLandscape ? undefined : 170,
-          transform: `translateX(${interpolate(enter, [0, 1], [-56, 0]) + exitSlideX}px)`,
+          transform: `perspective(950px) translateX(${interpolate(enter, [0, 1], [-56, 0]) + exitSlideX}px) rotateY(${rotY3d}deg) rotateX(${rotX3d}deg)`,
         };
 
   return (
-    <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
+    <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', perspective: '1100px' }}>
       <div
         style={{
           position: 'absolute',

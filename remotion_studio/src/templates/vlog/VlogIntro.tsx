@@ -144,11 +144,16 @@ export const VlogIntro: React.FC<VlogIntroProps> = ({
   const isLeftLayout = titleStyle === 'editorial_minimal';
   const isBannerLayout = titleStyle === 'adventure_bold';
 
+  const cardTiltX = interpolate(titleSpring, [0, 1], [9, 0]);
+  const cardTiltY = interpolate(frame, [0, durationInFrames], [-2.2, 1.8], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const cardZ = interpolate(titleSpring, [0, 1], [-36, 0]);
+
   return (
     <AbsoluteFill
       style={{
         backgroundColor: 'transparent',
         opacity: masterAlpha,
+        perspective: '1200px',
         justifyContent: isLeftLayout ? 'flex-end' : 'center',
         alignItems: isLeftLayout ? 'flex-start' : 'center',
         padding: isLeftLayout
@@ -195,7 +200,10 @@ export const VlogIntro: React.FC<VlogIntroProps> = ({
           backgroundColor: theme.cardBg,
           border: theme.cardBorder,
           borderRadius: theme.cardRadius,
-          transform: isComic ? `rotate(-1.8deg) scale(${interpolate(titleSpring, [0, 1], [0.75, 1])})` : undefined,
+          transformStyle: 'preserve-3d',
+          transform: isComic
+            ? `rotate(-1.8deg) scale(${interpolate(titleSpring, [0, 1], [0.75, 1])}) rotateX(${cardTiltX}deg)`
+            : `translateZ(${cardZ}px) rotateX(${cardTiltX}deg) rotateY(${cardTiltY}deg)`,
           padding: theme.cardBg === 'transparent' ? 0 : isLandscape ? '34px 52px' : '28px 32px',
           boxShadow: isComic
             ? `10px 10px 0px #090D16`
@@ -205,7 +213,7 @@ export const VlogIntro: React.FC<VlogIntroProps> = ({
         {/* Top Badge */}
         <div
           style={{
-            transform: `translateY(${interpolate(badgeSpring, [0, 1], [-24, 0])}px) scale(${interpolate(
+            transform: `translateY(${interpolate(badgeSpring, [0, 1], [-24, 0])}px) translateZ(20px) scale(${interpolate(
               badgeSpring,
               [0, 1],
               [0.9, 1]
