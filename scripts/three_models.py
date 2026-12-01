@@ -1,0 +1,147 @@
+"""Reusable 3D Model Library Manager (.glb / .gltf) for Studio 3D."""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DIR_THREE_MODELS = PROJECT_ROOT / "assets" / "3d_models"
+CATEGORIES = ("vehicles", "characters", "landmarks", "props")
+
+# Curated open-source CC0 / Khronos sample models that can be downloaded in 1 click on any machine
+PRESET_MODELS: list[dict[str, Any]] = [
+    {
+        "id": "khronos_cesium_milk_truck",
+        "category": "vehicles",
+        "name": "Xe tải du lịch / Van (Khronos)",
+        "filename": "tour_van.glb",
+        "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMilkTruck/glTF-Binary/CesiumMilkTruck.glb",
+        "source": "Khronos glTF Samples (Apache-2.0)",
+    },
+    {
+        "id": "khronos_cesium_man",
+        "category": "characters",
+        "name": "Nhân vật du lịch (CesiumMan)",
+        "filename": "traveler_man.glb",
+        "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMan/glTF-Binary/CesiumMan.glb",
+        "source": "Khronos glTF Samples (Apache-2.0)",
+    },
+    {
+        "id": "khronos_fox",
+        "category": "characters",
+        "name": "Linh vật Cáo 3D (Fox)",
+        "filename": "fox_mascot.glb",
+        "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Fox/glTF-Binary/Fox.glb",
+        "source": "Khronos glTF Samples (CC0)",
+    },
+    {
+        "id": "khronos_avocado",
+        "category": "props",
+        "name": "Đặc sản Trái Bơ (Đà Lạt / Đắk Lắk)",
+        "filename": "avocado_prop.glb",
+        "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Avocado/glTF-Binary/Avocado.glb",
+        "source": "Khronos glTF Samples (CC0)",
+    },
+]
+
+
+def ensure_model_dirs() -> None:
+    DIR_THREE_MODELS.mkdir(parents=True, exist_ok=True)
+    for cat in CATEGORIES:
+        (DIR_THREE_MODELS / cat).mkdir(parents=True, exist_ok=True)
+
+
+def _safe_filename(name: str) -> str:
+    stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", Path(str(name or "")).name).strip("._")
+    if not stem:
+        stem = "model.glb"
+    if not stem.lower().endswith((".glb", ".gltf")):
+        stem += ".glb"
+    return stem
+
+
+def list_three_models() -> dict[str, Any]:
+    ensure_model_dirs()
+    installed: list[dict[str, Any]] = []
+    for cat in CATEGORIES:
+        cat_dir = DIR_THREE_MODELS / cat
+        for fp in sorted(cat_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if fp.is_file() and fp.suffix.lower() in (".glb", ".gltf"):
+                installed.append(
+                    {
+                        "id": f"{cat}/{fp.name}",
+                        "category": cat,
+                        "filename": fp.name,
+                        "name": fp.stem.replace("_", " ").title(),
+                        "size_kb": round(fp.stat().st_size / 1024.0, 1),
+                    }
+                )
+    installed_ids = {f"{x['category']}/{x['filename']}" for x in installed}
+    presets = [
+        {**p, "installed": f"{p['category']}/{p['filename']}" in installed_ids}
+        for p in PRESET_MODELS
+    ]
+    return {"installed": installed, "presets": presets}
+
+
+def save_uploaded_model(category: str, filename: str, raw_bytes: bytes) -> dict[str, Any]:
+    ensure_model_dirs()
+    cat = category if category in CATEGORIES else "props"
+    safe = _safe_filename(filename)
+    if len(raw_bytes) < 64 or len(raw_bytes) > 40 * 1024 * 1024:
+        raise ValueError("File model 3D không hợp lệ hoặc vượt quá 40MB.")
+    dst = (DIR_THREE_MODELS / cat / safe).resolve()
+    dst.write_bytes(raw_bytes)
+    return {
+        "ok": True,
+        "id": f"{cat}/{safe}",
+        "category": cat,
+        "filename": safe,
+        "size_kb": round(len(raw_bytes) / 1024.0, 1),
+    }
+
+
+def download_preset_model(preset_id: str) -> dict[str, Any]:
+    ensure_model_dirs()
+    preset = next((p for p in PRESET_MODELS if p["id"] == preset_id), None)
+    if not preset:
+        raise ValueError(f"Không tìm thấy preset model: {preset_id}")
+    req = urllib.request.Request(preset["url"], headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        raw = resp.read()
+    return save_uploaded_model(preset["category"], preset["filename"], raw)
+
+
+def delete_three_model(category: str, filename: str) -> bool:
+    if category not in CATEGORIES:
+        return False
+    safe = Path(filename).name
+    fp = (DIR_THREE_MODELS / category / safe).resolve()
+    cat_root = (DIR_THREE_MODELS / category).resolve()
+    if not fp.is_relative_to(cat_root) or not fp.exists() or not fp.is_file():
+        return False
+    fp.unlink(missing_ok=True)
+    return True
+
+
+def resolve_model_data_url(model_id: str) -> str | None:
+    s = str(model_id or "").strip()
+    if not s or "/" not in s:
+        return None
+    cat, fn = s.split("/", 1)
+    if cat not in CATEGORIES:
+        return None
+    fp = (DIR_THREE_MODELS / cat / Path(fn).name).resolve()
+    if not fp.exists() or not fp.is_file():
+        return None
+    try:
+        mime = "model/gltf-binary" if fp.suffix.lower() == ".glb" else "model/gltf+json"
+        b64 = base64.b64encode(fp.read_bytes()).decode("ascii")
+        return f"data:{mime};base64,{b64}"
+    except Exception:
+        return None

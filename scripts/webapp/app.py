@@ -11088,11 +11088,83 @@ class ThreePreviewReq(BaseModel):
     stops: list[dict[str, Any]] = Field(default_factory=list)
     car_color: str = "#facc15"
     show_characters: bool = True
+    show_trees: bool = True
+    camera_mode: str = "chase"
+    map_theme: str = "emerald_relief"
+    vehicle_model: str = ""
+    character_model: str = ""
+    landmark_model: str = ""
     photos: list[str] = Field(default_factory=list)
     accent_color: str = "#38BDF8"
     aspect_ratio: str = "16:9"
     duration_sec: float = 4.0
     force_rerender: bool = False
+
+
+THREE_QUEUE_LOCK = threading.Lock()
+THREE_QUEUE_JOBS: list[dict[str, Any]] = []
+THREE_QUEUE_WORKER_RUNNING = False
+
+
+def _render_three_from_req(req: ThreePreviewReq) -> dict[str, Any]:
+    import three_renderer as _tr3d
+    pts = [x.strip() for x in str(req.route_points or "").split(",") if x.strip()]
+    return _tr3d.render_three_scene(
+        template=req.template,
+        title=req.title,
+        subtitle=req.subtitle,
+        route_points=pts,
+        stops=req.stops,
+        car_color=req.car_color,
+        show_characters=req.show_characters,
+        show_trees=req.show_trees,
+        camera_mode=req.camera_mode,
+        map_theme=req.map_theme,
+        vehicle_model=req.vehicle_model,
+        character_model=req.character_model,
+        landmark_model=req.landmark_model,
+        photos=req.photos,
+        accent_color=req.accent_color,
+        aspect_ratio=req.aspect_ratio,
+        duration_sec=req.duration_sec,
+        force_rerender=req.force_rerender,
+    )
+
+
+def _three_queue_worker_loop() -> None:
+    global THREE_QUEUE_WORKER_RUNNING
+    while True:
+        job_id = None
+        req_data = None
+        with THREE_QUEUE_LOCK:
+            for j in THREE_QUEUE_JOBS:
+                if j["status"] == "queued":
+                    j["status"] = "running"
+                    j["started_at"] = int(time.time())
+                    job_id = j["job_id"]
+                    req_data = dict(j["payload"])
+                    break
+            if not job_id:
+                THREE_QUEUE_WORKER_RUNNING = False
+                return
+
+        try:
+            res = _render_three_from_req(ThreePreviewReq(**(req_data or {})))
+            with THREE_QUEUE_LOCK:
+                for j in THREE_QUEUE_JOBS:
+                    if j["job_id"] == job_id:
+                        j["status"] = "done"
+                        j["finished_at"] = int(time.time())
+                        j["result"] = res
+                        break
+        except Exception as exc:
+            with THREE_QUEUE_LOCK:
+                for j in THREE_QUEUE_JOBS:
+                    if j["job_id"] == job_id:
+                        j["status"] = "error"
+                        j["finished_at"] = int(time.time())
+                        j["error"] = str(exc)
+                        break
 
 
 def _agy_text_caller(model: str | None = None):
@@ -11130,25 +11202,151 @@ def api_serve_three_file(filename: str):
     return FileResponse(path=str(fp), media_type="video/mp4")
 
 
+@app.delete("/api/three/file/{filename}")
+def api_delete_three_file(filename: str):
+    import three_renderer as _tr3d
+    ok = _tr3d.delete_cached_three_scene(filename)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Không tìm thấy file 3D để xóa.")
+    return {"ok": True, "deleted": Path(filename).name}
+
+
 @app.post("/api/three/preview")
 def api_preview_three_scene(req: ThreePreviewReq):
-    import three_renderer as _tr3d
-    pts = [x.strip() for x in str(req.route_points or "").split(",") if x.strip()]
-    res = _tr3d.render_three_scene(
-        template=req.template,
-        title=req.title,
-        subtitle=req.subtitle,
-        route_points=pts,
-        stops=req.stops,
-        car_color=req.car_color,
-        show_characters=req.show_characters,
-        photos=req.photos,
-        accent_color=req.accent_color,
-        aspect_ratio=req.aspect_ratio,
-        duration_sec=req.duration_sec,
-        force_rerender=req.force_rerender,
-    )
-    return res
+    return _render_three_from_req(req)
+
+
+@app.post("/api/three/queue/add")
+def api_add_three_queue(req: ThreePreviewReq):
+    global THREE_QUEUE_WORKER_RUNNING
+    job_id = f"3d_{int(time.time() * 1000)}_{len(THREE_QUEUE_JOBS) + 1}"
+    job = {
+        "job_id": job_id,
+        "title": str(req.title or "Cảnh 3D"),
+        "template": str(req.template or "3d_travel_map"),
+        "aspect_ratio": str(req.aspect_ratio or "16:9"),
+        "status": "queued",
+        "created_at": int(time.time()),
+        "payload": req.model_dump(),
+        "result": None,
+        "error": "",
+    }
+    with THREE_QUEUE_LOCK:
+        # Keep only last 20 finished jobs in memory
+        if len(THREE_QUEUE_JOBS) > 24:
+            THREE_QUEUE_JOBS[:] = [j for j in THREE_QUEUE_JOBS if j["status"] in ("queued", "running")] + THREE_QUEUE_JOBS[-12:]
+        THREE_QUEUE_JOBS.append(job)
+        if not THREE_QUEUE_WORKER_RUNNING:
+            THREE_QUEUE_WORKER_RUNNING = True
+            threading.Thread(target=_three_queue_worker_loop, daemon=True).start()
+    return {"ok": True, "job_id": job_id}
+
+
+@app.get("/api/three/queue/status")
+def api_three_queue_status():
+    with THREE_QUEUE_LOCK:
+        jobs = [
+            {k: v for k, v in j.items() if k != "payload"}
+            for j in reversed(THREE_QUEUE_JOBS)
+        ]
+    return {"ok": True, "jobs": jobs[:15]}
+
+
+@app.post("/api/three/queue/cancel/{job_id}")
+def api_cancel_three_queue(job_id: str):
+    with THREE_QUEUE_LOCK:
+        for j in THREE_QUEUE_JOBS:
+            if j["job_id"] == job_id and j["status"] == "queued":
+                j["status"] = "cancelled"
+                return {"ok": True}
+    return {"ok": False, "detail": "Chỉ hủy được job đang chờ trong hàng đợi."}
+
+
+@app.get("/api/three/models")
+def api_list_three_models():
+    import three_models as _tm
+    return {"ok": True, **_tm.list_three_models()}
+
+
+@app.post("/api/three/models/upload")
+async def api_upload_three_model(
+    category: str = Form("props"),
+    file: UploadFile = File(...),
+):
+    import three_models as _tm
+    raw = await file.read()
+    try:
+        res = _tm.save_uploaded_model(category, file.filename or "model.glb", raw)
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/three/models/download-preset")
+def api_download_preset_three_model(payload: dict[str, Any]):
+    import three_models as _tm
+    pid = str(payload.get("preset_id") or "").strip()
+    if pid == "all":
+        done = []
+        for p in _tm.PRESET_MODELS:
+            done.append(_tm.download_preset_model(p["id"]))
+        return {"ok": True, "items": done}
+    try:
+        return _tm.download_preset_model(pid)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/three/models/{category}/{filename}")
+def api_delete_three_model(category: str, filename: str):
+    import three_models as _tm
+    if not _tm.delete_three_model(category, filename):
+        raise HTTPException(status_code=404, detail="Không tìm thấy model để xóa.")
+    return {"ok": True}
+
+
+@app.get("/api/system/update-status")
+def api_system_update_status():
+    try:
+        subprocess.run(
+            ["git", "fetch", "origin", "main"],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        behind_p = subprocess.run(
+            ["git", "rev-list", "HEAD..origin/main", "--count"],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        dirty_p = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        head_p = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        behind = int((behind_p.stdout or "0").strip() or "0")
+        dirty_lines = [ln for ln in (dirty_p.stdout or "").splitlines() if ln.strip()]
+        return {
+            "ok": True,
+            "current_commit": (head_p.stdout or "").strip(),
+            "behind_commits": behind,
+            "has_local_changes": len(dirty_lines) > 0,
+            "local_changes_count": len(dirty_lines),
+        }
+    except Exception as exc:
+        return {"ok": False, "detail": str(exc), "behind_commits": 0, "has_local_changes": False}
 
 
 @app.post("/api/three/resolve-route")

@@ -63,6 +63,13 @@ def list_cached_three_scenes() -> list[dict[str, Any]]:
                 "stops": meta.get("stops") or [],
                 "car_color": str(meta.get("car_color") or "#facc15"),
                 "show_characters": bool(meta.get("show_characters", True)),
+                "show_trees": bool(meta.get("show_trees", True)),
+                "camera_mode": str(meta.get("camera_mode") or "chase"),
+                "map_theme": str(meta.get("map_theme") or "emerald_relief"),
+                "vehicle_model": str(meta.get("vehicle_model") or ""),
+                "character_model": str(meta.get("character_model") or ""),
+                "landmark_model": str(meta.get("landmark_model") or ""),
+                "accent_color": str(meta.get("accent_color") or "#38BDF8"),
                 "aspect_ratio": str(meta.get("aspect_ratio") or "16:9"),
                 "duration_sec": float(meta.get("duration_sec") or 4.0),
                 "size_mb": round(mp4.stat().st_size / (1024 * 1024), 2),
@@ -70,6 +77,19 @@ def list_cached_three_scenes() -> list[dict[str, Any]]:
             }
         )
     return items
+
+
+def delete_cached_three_scene(filename: str) -> bool:
+    safe = Path(str(filename or "")).name
+    if not safe or not safe.lower().endswith(".mp4"):
+        return False
+    cache_dir = DIR_THREE_CACHE.resolve()
+    mp4 = (cache_dir / safe).resolve()
+    if not mp4.is_relative_to(cache_dir) or not mp4.exists() or not mp4.is_file():
+        return False
+    mp4.unlink(missing_ok=True)
+    mp4.with_suffix(".json").unlink(missing_ok=True)
+    return True
 
 
 def _normalize_stops(stops: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -120,6 +140,12 @@ def render_three_scene(
     stops: list[dict[str, Any]] | None = None,
     car_color: str = "#facc15",
     show_characters: bool = True,
+    show_trees: bool = True,
+    camera_mode: str = "chase",
+    map_theme: str = "emerald_relief",
+    vehicle_model: str = "",
+    character_model: str = "",
+    landmark_model: str = "",
     photos: list[str] | None = None,
     accent_color: str = "#38BDF8",
     aspect_ratio: str = "16:9",
@@ -137,6 +163,15 @@ def render_three_scene(
     norm_stops = _normalize_stops(stops)
     norm_car_color = str(car_color or "#facc15").strip() or "#facc15"
     norm_show_chars = bool(show_characters)
+    norm_show_trees = bool(show_trees)
+    norm_cam_mode = "overview" if str(camera_mode or "").strip() == "overview" else "chase"
+    norm_map_theme = str(map_theme or "emerald_relief").strip()
+    if norm_map_theme not in ("emerald_relief", "satellite_dark", "warm_editorial"):
+        norm_map_theme = "emerald_relief"
+    norm_veh_model = str(vehicle_model or "").strip()
+    norm_char_model = str(character_model or "").strip()
+    norm_lm_model = str(landmark_model or "").strip()
+
     raw_photos = [str(x).strip() for x in (photos or []) if str(x).strip()][:6]
     photo_sigs: list[str] = []
     for rp in raw_photos:
@@ -156,6 +191,12 @@ def render_three_scene(
         "stops": norm_stops,
         "car_color": norm_car_color,
         "show_characters": norm_show_chars,
+        "show_trees": norm_show_trees,
+        "camera_mode": norm_cam_mode,
+        "map_theme": norm_map_theme,
+        "vehicle_model": norm_veh_model,
+        "character_model": norm_char_model,
+        "landmark_model": norm_lm_model,
         "photo_sigs": photo_sigs,
         "accent_color": str(accent_color or "#38BDF8").strip(),
         "aspect_ratio": ar,
@@ -194,6 +235,25 @@ def render_three_scene(
             props_payload["stops"] = norm_stops
         props_payload["carColor"] = norm_car_color
         props_payload["showCharacters"] = norm_show_chars
+        props_payload["showTrees"] = norm_show_trees
+        props_payload["cameraMode"] = norm_cam_mode
+        props_payload["mapTheme"] = norm_map_theme
+        try:
+            import three_models as _tm
+            if norm_veh_model:
+                u = _tm.resolve_model_data_url(norm_veh_model)
+                if u:
+                    props_payload["vehicleModelUrl"] = u
+            if norm_char_model:
+                u = _tm.resolve_model_data_url(norm_char_model)
+                if u:
+                    props_payload["characterModelUrl"] = u
+            if norm_lm_model:
+                u = _tm.resolve_model_data_url(norm_lm_model)
+                if u:
+                    props_payload["landmarkModelUrl"] = u
+        except Exception:
+            pass
     elif tpl == "3d_polaroid_wall":
         encoded_photos = [u for u in (_photo_to_data_url(x) for x in raw_photos) if u]
         props_payload["photos"] = encoded_photos

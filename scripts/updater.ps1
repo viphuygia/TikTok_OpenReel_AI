@@ -72,6 +72,7 @@ try {
             -e "resource_profile.json" `
             -e "assets/bin/" `
             -e "assets/3d_cache/" `
+            -e "assets/3d_models/" `
             -e "assets/vn_geo_cache.json" `
             -e ".update_cache.json" `
             -e "remotion_studio/node_modules/" `

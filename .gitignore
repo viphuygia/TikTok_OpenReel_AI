@@ -14,6 +14,7 @@ remotion_studio/public/
 03_voice_clone/piper_voices/*.onnx
 assets/bin/
 assets/3d_cache/
+assets/3d_models/
 assets/vn_geo_cache.json
 .update_cache.json
 
