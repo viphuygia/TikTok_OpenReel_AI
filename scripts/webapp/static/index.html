@@ -930,6 +930,55 @@
     </div>
   </div>
 
+  <!-- Clone Output to Another Vibe Modal -->
+  <div id="clone-vibe-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeCloneVibeModal()">
+    <div class="w-full max-w-md bg-studio-card border border-pink-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+      <div class="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-2 bg-pink-950/20">
+        <div class="min-w-0">
+          <h3 class="text-sm font-semibold text-pink-100 truncate">🎨 Nhân bản cấu hình sang Vibe khác</h3>
+          <p id="cv-modal-sub" class="text-[11px] text-zinc-400 truncate"></p>
+        </div>
+        <button type="button" onclick="closeCloneVibeModal()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Đóng</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs">
+        <div>
+          <label class="block text-[11px] text-pink-300 font-semibold mb-1">🎬 Chọn Vibe mới:</label>
+          <select id="cv-vibe" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100"></select>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] text-indigo-300 font-semibold mb-1">📐 Tỷ lệ khung hình:</label>
+            <select id="cv-aspect" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+              <option value="9:16">📱 9:16 Dọc (TikTok/Reels)</option>
+              <option value="16:9">🖥️ 16:9 Ngang (YouTube)</option>
+              <option value="both">✨ Cả 2 (16:9 + 9:16)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-cyan-300 font-semibold mb-1">💎 Chất lượng:</label>
+            <select id="cv-quality" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+              <option value="4k">💎 4K UHD</option>
+              <option value="2k">✨ 2K QHD</option>
+              <option value="1080p">📺 1080p Full HD</option>
+              <option value="auto_source">🔥 Theo nguồn gốc</option>
+            </select>
+          </div>
+        </div>
+        <label class="flex items-start gap-2 p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-700 cursor-pointer">
+          <input id="cv-rewrite" type="checkbox" checked class="mt-0.5 accent-pink-500" />
+          <div class="text-[11px] text-zinc-200">
+            <b>Viết lại kịch bản &amp; giọng đọc theo Vibe mới</b>
+            <div class="text-[10px] text-zinc-400">Giữ nguyên clip thô, brief, thời lượng, che mặt &amp; liên kết Series; chỉ cho AI viết &amp; đọc lại đúng chất Vibe mới.</div>
+          </div>
+        </label>
+      </div>
+      <div class="px-5 py-3 border-t border-zinc-800 bg-zinc-950/70 flex justify-end gap-2">
+        <button type="button" onclick="closeCloneVibeModal()" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Hủy</button>
+        <button type="button" onclick="submitCloneVibeToQueue()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-pink-600 to-rose-500 hover:from-pink-500 hover:to-rose-400 text-xs font-semibold text-white">➕ Thêm vào hàng đợi</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Queue Job Config Viewer & Editor Modal -->
   <div id="queue-job-edit-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeQueueJobEditModal()">
     <div class="w-full max-w-2xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]" onclick="event.stopPropagation()">
@@ -10628,6 +10677,10 @@
                         </select>
                         <button type="button" onclick="rerenderGalleryOutputQuality('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'rerender-q-${safeDomId}')" title="Giữ nguyên kịch bản, giọng đọc & cấu hình — chỉ xuất lại độ phân giải mới" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[11px] font-semibold text-amber-200">🚀 Xuất lại chuẩn này</button>
                       </div>
+                      <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                        <button type="button" onclick="cloneOutputAspect('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${o.aspect_ratio === '9:16' ? '16:9' : '9:16'}', 'rerender-q-${safeDomId}')" title="Giữ nguyên 100% kịch bản, giọng đọc, vibe & style — chỉ đổi khung hình" class="py-1 px-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-semibold truncate">${o.aspect_ratio === '9:16' ? '🖥️ Đổi sang 16:9' : '📱 Đổi sang 9:16'}</button>
+                        <button type="button" onclick="openCloneVibeModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${escapeHtml(o.content_vibe || 'outdoor_picnic')}', '${escapeHtml(o.aspect_ratio || '16:9')}', '${escapeHtml(defaultTargetQ)}')" title="Nhân bản cấu hình video này sang Vibe mới và thêm nhanh vào hàng đợi" class="py-1 px-2 rounded-lg bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/45 text-pink-200 font-semibold truncate">🎨 Nhân bản Vibe (+HĐ)</button>
+                      </div>
                     </div>
                   </div>`;
               }).join('')
@@ -10694,6 +10747,73 @@
           body: JSON.stringify({ project_id: projectId, output_name: outputName, quality_preset: targetQ }),
         });
         toast(res.pipeline?.appended ? `Đã thêm vào hàng đợi xuất lại ${labelMap[targetQ] || targetQ}!` : `Đang bắt đầu xuất lại ${labelMap[targetQ] || targetQ}...`, 'success');
+        if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function cloneOutputAspect(projectId, outputName, targetAspect, selectId) {
+      const targetQ = document.getElementById(selectId)?.value || '4k';
+      if (!confirm(`Tạo bản ${targetAspect} từ "${outputName}"?\n(Giữ nguyên 100% kịch bản, giọng đọc, Vibe, Style & nhạc nền — thêm vào hàng đợi render luôn)`)) return;
+      try {
+        const res = await api('/api/outputs/rerender-quality', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: projectId, output_name: outputName, quality_preset: targetQ, aspect_ratio: targetAspect }),
+        });
+        toast(res.pipeline?.appended ? `📱 Đã thêm bản ${targetAspect} vào hàng đợi!` : `📱 Đang bắt đầu xuất bản ${targetAspect}...`, 'success');
+        if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    function openCloneVibeModal(projectId, outputName, curVibe, curAspect, curQuality) {
+      state._cloneVibeCtx = { projectId, outputName };
+      const subEl = document.getElementById('cv-modal-sub');
+      if (subEl) subEl.textContent = `${projectId} · ${outputName}`;
+      const vibeSel = document.getElementById('cv-vibe');
+      const srcVibe = document.getElementById('auto-content-vibe');
+      if (vibeSel && srcVibe) {
+        vibeSel.innerHTML = srcVibe.innerHTML;
+        if (curVibe) vibeSel.value = curVibe;
+      }
+      const aspEl = document.getElementById('cv-aspect');
+      const qEl = document.getElementById('cv-quality');
+      if (aspEl && curAspect) aspEl.value = curAspect;
+      if (qEl && curQuality) qEl.value = curQuality;
+      const m = document.getElementById('clone-vibe-modal');
+      if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+    }
+
+    function closeCloneVibeModal() {
+      const m = document.getElementById('clone-vibe-modal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+
+    async function submitCloneVibeToQueue() {
+      const ctx = state._cloneVibeCtx;
+      if (!ctx) return;
+      const content_vibe = document.getElementById('cv-vibe')?.value || 'outdoor_picnic';
+      const aspect_ratio = document.getElementById('cv-aspect')?.value || '9:16';
+      const quality_preset = document.getElementById('cv-quality')?.value || '4k';
+      const rewrite_for_new_vibe = !!document.getElementById('cv-rewrite')?.checked;
+      try {
+        const res = await api('/api/outputs/rerender-quality', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            project_id: ctx.projectId,
+            output_name: ctx.outputName,
+            quality_preset,
+            aspect_ratio,
+            content_vibe,
+            rewrite_for_new_vibe,
+          }),
+        });
+        closeCloneVibeModal();
+        toast(res.pipeline?.appended ? `🎨 Đã thêm biến thể Vibe mới vào hàng đợi!` : `🎨 Đang chạy biến thể Vibe mới!`, 'success');
         if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
       } catch (e) {
         toast(e.message, 'error');

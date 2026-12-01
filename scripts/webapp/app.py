@@ -7321,10 +7321,11 @@ def _execute_longform_vlog_pipeline(
         plan = dict(snap["plan"])
         ch_script = dict(snap["chapters"])
         spec = dict(snap["spec"])
-        cur_ar = str(spec.get("aspect_ratio") or plan.get("aspect_ratio") or req_aspect or "16:9")
-        aspect_list = [cur_ar]
+        req_ar_explicit = str(getattr(req, "aspect_ratio", "") or "").strip()
+        cur_ar = req_ar_explicit if req_ar_explicit in ("9:16", "16:9") else str(spec.get("aspect_ratio") or plan.get("aspect_ratio") or req_aspect or "16:9")
+        aspect_list = ["16:9", "9:16"] if req_ar_explicit == "both" else [cur_ar]
         req_aspect = cur_ar
-        raw_ar = cur_ar
+        raw_ar = req_ar_explicit or cur_ar
         max_src_dim = int(spec.get("max_src_dim") or 3840)
         ordered = [{"width": max_src_dim, "height": max_src_dim}]
         tw, th, q_label = _lf.resolve_target_resolution(ordered, aspect_ratio=cur_ar, quality_preset=req_quality)
@@ -10514,6 +10515,9 @@ class RerenderQualityReq(BaseModel):
     project_id: str
     output_name: str
     quality_preset: str = "4k"
+    aspect_ratio: str = ""
+    content_vibe: str = ""
+    rewrite_for_new_vibe: bool = False
 
 
 @app.post("/api/outputs/rerender-quality")
@@ -10521,8 +10525,13 @@ def api_rerender_output_quality(req: RerenderQualityReq):
     pid = str(req.project_id or "").strip()
     out_name = Path(str(req.output_name or "")).name
     target_q = str(req.quality_preset or "4k").strip().lower()
+    target_ar = str(getattr(req, "aspect_ratio", "") or "").strip()
+    target_vibe = str(getattr(req, "content_vibe", "") or "").strip()
+    rewrite_vibe = bool(getattr(req, "rewrite_for_new_vibe", False))
     if target_q not in ("4k", "2k", "1080p", "480p", "auto_source"):
         raise HTTPException(status_code=400, detail=f"Chuẩn chất lượng không hợp lệ: {target_q}")
+    if target_ar and target_ar not in ("9:16", "16:9", "both"):
+        raise HTTPException(status_code=400, detail=f"Tỷ lệ khung hình không hợp lệ: {target_ar}")
     if not pid or not out_name:
         raise HTTPException(status_code=400, detail="Thiếu project_id hoặc output_name.")
 
@@ -10559,8 +10568,10 @@ def api_rerender_output_quality(req: RerenderQualityReq):
 
     req_kwargs["project_ids"] = [pid]
     req_kwargs["quality_preset"] = target_q
-    req_kwargs["rerender_snapshot_name"] = out_name
-    if _load_longform_render_snapshot(p_root / "04_workspace", out_name) is not None or render_meta.get("mode") in ("long_vlog", "long_random"):
+    if target_ar:
+        req_kwargs["aspect_ratio"] = target_ar
+    is_long_out = _load_longform_render_snapshot(p_root / "04_workspace", out_name) is not None or render_meta.get("mode") in ("long_vlog", "long_random")
+    if is_long_out:
         req_kwargs["pipeline_category"] = "long_vlog"
         req_kwargs["target_duration_sec"] = float(
             render_meta.get("target_duration_sec")
@@ -10568,15 +10579,26 @@ def api_rerender_output_quality(req: RerenderQualityReq):
             or lf_cfg.get("target_duration_sec")
             or 300.0
         )
-    # Keep existing script, voice, clips, and config untouched — only re-render at the requested resolution
-    req_kwargs["preserve_longform_script"] = True
-    req_kwargs["force_tts"] = False
-    req_kwargs["preserve_clips"] = True
-    req_kwargs["regenerate_script"] = False
+    if target_vibe:
+        req_kwargs["content_vibe"] = target_vibe
+    if target_vibe and rewrite_vibe:
+        req_kwargs["rerender_snapshot_name"] = ""
+        req_kwargs["preserve_longform_script"] = False
+        req_kwargs["force_tts"] = True
+        req_kwargs["preserve_clips"] = False
+        req_kwargs["regenerate_script"] = True
+        req_kwargs["vlog_title"] = ""
+    else:
+        req_kwargs["rerender_snapshot_name"] = out_name
+        # Keep existing script, voice, clips, and config untouched — only re-render at the requested resolution/aspect
+        req_kwargs["preserve_longform_script"] = True
+        req_kwargs["force_tts"] = False
+        req_kwargs["preserve_clips"] = True
+        req_kwargs["regenerate_script"] = False
 
     rerender_req = OneClickPipelineReq(**req_kwargs)
     snap = api_pipeline_run_all(rerender_req)
-    return {"ok": True, "project_id": pid, "quality_preset": target_q, "pipeline": snap}
+    return {"ok": True, "project_id": pid, "quality_preset": target_q, "aspect_ratio": target_ar, "content_vibe": target_vibe, "pipeline": snap}
 
 
 @app.get("/api/projects/outputs/thumbnail")
