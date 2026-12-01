@@ -198,3 +198,43 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> int:
     dl = math.radians(lon2 - lon1)
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return int(round(2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))))
+
+
+def fetch_osrm_road_route(
+    lat1: float,
+    lon1: float,
+    lat2: float,
+    lon2: float,
+    max_points: int = 55,
+) -> list[list[float]]:
+    """Fetch real driving road polyline (lat, lon) via OSRM OpenStreetMap with local cache."""
+    import urllib.request
+
+    cache_key = f"osrm:{round(lat1,3)},{round(lon1,3)}->{round(lat2,3)},{round(lon2,3)}"
+    cache = _load_geo_cache()
+    cached = cache.get(cache_key)
+    if isinstance(cached, dict) and isinstance(cached.get("pts"), list) and len(cached["pts"]) >= 2:
+        return cached["pts"]
+
+    url = (
+        f"https://router.project-osrm.org/route/v1/driving/"
+        f"{lon1:.5f},{lat1:.5f};{lon2:.5f},{lat2:.5f}?overview=full&geometries=geojson"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        routes = data.get("routes") or []
+        if routes:
+            coords = (routes[0].get("geometry") or {}).get("coordinates") or []
+            if len(coords) >= 2:
+                pts = [[round(float(c[1]), 4), round(float(c[0]), 4)] for c in coords]
+                if len(pts) > max_points:
+                    step = (len(pts) - 1) / float(max_points - 1)
+                    pts = [pts[int(round(i * step))] for i in range(max_points)]
+                cache[cache_key] = {"pts": pts}
+                _save_geo_cache(cache)
+                return pts
+    except Exception:
+        pass
+    return [[round(lat1, 4), round(lon1, 4)], [round(lat2, 4), round(lon2, 4)]]

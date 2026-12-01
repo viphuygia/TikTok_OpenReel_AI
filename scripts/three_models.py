@@ -145,3 +145,105 @@ def resolve_model_data_url(model_id: str) -> str | None:
         return f"data:{mime};base64,{b64}"
     except Exception:
         return None
+
+
+def _guess_category_from_pack(pack: str, filename: str) -> str:
+    txt = f"{pack} {filename}".lower()
+    if any(k in txt for k in ("car", "truck", "van", "bus", "plane", "ship", "boat", "train", "bike", "watercraft", "vehicle")):
+        return "vehicles"
+    if any(k in txt for k in ("character", "person", "human", "man", "woman", "mini-character")):
+        return "characters"
+    if any(k in txt for k in ("city", "building", "castle", "tower", "bridge", "house", "temple", "suburban", "commercial")):
+        return "landmarks"
+    return "props"
+
+
+def _load_kenney_index() -> list[dict[str, str]]:
+    import time
+
+    ensure_model_dirs()
+    idx_p = DIR_THREE_MODELS / ".kenney_index.json"
+    if idx_p.exists() and (time.time() - idx_p.stat().st_mtime) < 86400:
+        try:
+            raw = json.loads(idx_p.read_text(encoding="utf-8"))
+            if isinstance(raw, list) and len(raw) > 50:
+                return raw
+        except Exception:
+            pass
+
+    url = "https://api.github.com/repos/shorepine/kenney/git/trees/main?recursive=1"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    items: list[dict[str, str]] = []
+    for node in data.get("tree") or []:
+        p = str(node.get("path") or "")
+        if not p.lower().endswith(".glb"):
+            continue
+        parts = p.split("/")
+        pack = parts[1] if len(parts) >= 3 and parts[0] == "3d" else parts[0]
+        fn = parts[-1]
+        items.append(
+            {
+                "path": p,
+                "pack": pack,
+                "filename": fn,
+                "category": _guess_category_from_pack(pack, fn),
+            }
+        )
+    idx_p.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    return items
+
+
+def browse_remote_catalog(
+    *,
+    query: str = "",
+    pack: str = "",
+    page: int = 1,
+    page_size: int = 24,
+) -> dict[str, Any]:
+    items = _load_kenney_index()
+    packs = sorted({x["pack"] for x in items})
+    q = str(query or "").strip().lower()
+    pk = str(pack or "").strip().lower()
+    filtered = [
+        x
+        for x in items
+        if (not pk or x["pack"].lower() == pk)
+        and (not q or q in x["filename"].lower() or q in x["pack"].lower())
+    ]
+    total = len(filtered)
+    p_sz = max(6, min(60, int(page_size or 24)))
+    pg = max(1, int(page or 1))
+    start = (pg - 1) * p_sz
+    slice_items = filtered[start : start + p_sz]
+
+    installed_set = {
+        f"{m['category']}/{m['filename']}" for m in list_three_models().get("installed", [])
+    }
+    out_items = [
+        {**x, "installed": f"{x['category']}/{x['filename']}" in installed_set}
+        for x in slice_items
+    ]
+    return {
+        "ok": True,
+        "total_catalog": len(items),
+        "total_matched": total,
+        "page": pg,
+        "page_size": p_sz,
+        "packs": packs,
+        "items": out_items,
+    }
+
+
+def download_remote_catalog_model(remote_path: str, category: str = "") -> dict[str, Any]:
+    clean_p = str(remote_path or "").strip().lstrip("/")
+    if not clean_p or ".." in clean_p or not clean_p.lower().endswith(".glb"):
+        raise ValueError("Đường dẫn model không hợp lệ.")
+    fn = Path(clean_p).name
+    cat = category if category in CATEGORIES else _guess_category_from_pack(clean_p, fn)
+    url = f"https://raw.githubusercontent.com/shorepine/kenney/main/{urllib.request.quote(clean_p, safe='/')}"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = resp.read()
+    return save_uploaded_model(cat, fn, raw)

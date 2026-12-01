@@ -3358,6 +3358,22 @@
               <button type="button" onclick="uploadStudio3DModel()" class="px-3 py-1 rounded-lg bg-cyan-600/35 hover:bg-cyan-600/50 border border-cyan-400/50 text-cyan-100 font-semibold">⬆️ Upload .glb</button>
             </div>
             <div id="s3d-models-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1"></div>
+
+            <!-- Browse 4800+ Free CC0 GLB Models (Kenney.nl) -->
+            <div class="pt-2 border-t border-zinc-800 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold text-cyan-200">🌐 Kho 4.800+ Model .glb CC0 miễn phí (Xe, Nhà, Cây, Đồ ăn, Tàu...)</span>
+                <button type="button" id="btn-s3d-cat-search" onclick="searchKenneyCatalog(1)" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 font-semibold">🔍 Tải / Tìm Kho 4.800+ Model</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="s3d-catalog-pack" onchange="searchKenneyCatalog(1)" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-zinc-100">
+                  <option value="">Tất cả bộ (Packs)</option>
+                </select>
+                <input id="s3d-catalog-query" type="text" onkeydown="if(event.key==='Enter')searchKenneyCatalog(1)" placeholder="Tìm tên model tiếng Anh (VD: car, suv, tree, house, boat, food, plane)..." class="flex-1 min-w-[180px] rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1 text-zinc-100" />
+              </div>
+              <div id="s3d-catalog-results" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1"></div>
+              <div id="s3d-catalog-pager" class="hidden items-center justify-between text-[11px] text-zinc-400"></div>
+            </div>
           </div>
         </div>
 
@@ -11956,33 +11972,100 @@
     async function _ensureThreeLibs() {
       if (_mvLibs) return _mvLibs;
       try {
-        const [THREE, orbitMod, loaderMod, expMod] = await Promise.all([
+        const [THREE, orbitMod, loaderMod, expMod, envMod] = await Promise.all([
           import('three'),
           import('three/addons/controls/OrbitControls.js'),
           import('three/addons/loaders/GLTFLoader.js'),
           import('three/addons/exporters/GLTFExporter.js'),
+          import('three/addons/environments/RoomEnvironment.js'),
         ]);
         _mvLibs = {
           THREE,
           OrbitControls: orbitMod.OrbitControls,
           GLTFLoader: loaderMod.GLTFLoader,
           GLTFExporter: expMod.GLTFExporter,
+          RoomEnvironment: envMod.RoomEnvironment,
         };
       } catch (_) {
-        const [THREE, orbitMod, loaderMod, expMod] = await Promise.all([
+        const [THREE, orbitMod, loaderMod, expMod, envMod] = await Promise.all([
           import('https://esm.sh/three@0.170.0'),
           import('https://esm.sh/three@0.170.0/examples/jsm/controls/OrbitControls.js'),
           import('https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js'),
           import('https://esm.sh/three@0.170.0/examples/jsm/exporters/GLTFExporter.js'),
+          import('https://esm.sh/three@0.170.0/examples/jsm/environments/RoomEnvironment.js'),
         ]);
         _mvLibs = {
           THREE,
           OrbitControls: orbitMod.OrbitControls,
           GLTFLoader: loaderMod.GLTFLoader,
           GLTFExporter: expMod.GLTFExporter,
+          RoomEnvironment: envMod.RoomEnvironment,
         };
       }
       return _mvLibs;
+    }
+
+    let _s3dCatPage = 1;
+    async function searchKenneyCatalog(page = 1) {
+      _s3dCatPage = page;
+      const q = document.getElementById('s3d-catalog-query')?.value?.trim() || '';
+      const pk = document.getElementById('s3d-catalog-pack')?.value || '';
+      const box = document.getElementById('s3d-catalog-results');
+      const pager = document.getElementById('s3d-catalog-pager');
+      const btn = document.getElementById('btn-s3d-cat-search');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tải...'; }
+      try {
+        const res = await api(`/api/three/models/catalog?query=${encodeURIComponent(q)}&pack=${encodeURIComponent(pk)}&page=${page}&page_size=20`);
+        const pkSel = document.getElementById('s3d-catalog-pack');
+        if (pkSel && pkSel.options.length <= 1 && Array.isArray(res.packs)) {
+          pkSel.innerHTML = '<option value="">Tất cả bộ (Packs)</option>' + res.packs.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+          if (pk) pkSel.value = pk;
+        }
+        const items = res.items || [];
+        if (box) {
+          box.innerHTML = items.length
+            ? items.map((it) => `
+              <div class="flex items-center justify-between gap-2 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2 py-1">
+                <div class="min-w-0 truncate"><span class="text-cyan-300">[${escapeHtml(it.pack)}]</span> ${escapeHtml(it.filename)}</div>
+                ${it.installed
+                  ? '<span class="text-emerald-300 text-[10px] shrink-0">✓ Đã có</span>'
+                  : `<button type="button" onclick="downloadKenneyCatalogModel('${escapeHtml(it.path)}', '${escapeHtml(it.category)}')" class="px-2 py-0.5 rounded bg-cyan-600/35 hover:bg-cyan-600/55 text-cyan-100 text-[10px] shrink-0">⬇️ Tải</button>`}
+              </div>`).join('')
+            : '<div class="col-span-full text-zinc-500 py-2">Không tìm thấy model phù hợp.</div>';
+        }
+        if (pager) {
+          const total = Number(res.total_matched || 0);
+          const totalPages = Math.max(1, Math.ceil(total / 20));
+          pager.innerHTML = `
+            <span>Tìm thấy <b>${total}</b> / ${res.total_catalog} model CC0</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" ${page <= 1 ? 'disabled' : ''} onclick="searchKenneyCatalog(${page - 1})" class="px-2 py-0.5 rounded bg-zinc-800 disabled:opacity-40">←</button>
+              <span>Trang ${page}/${totalPages}</span>
+              <button type="button" ${page >= totalPages ? 'disabled' : ''} onclick="searchKenneyCatalog(${page + 1})" class="px-2 py-0.5 rounded bg-zinc-800 disabled:opacity-40">→</button>
+            </div>`;
+          pager.classList.remove('hidden');
+          pager.classList.add('flex');
+        }
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔍 Tải / Tìm Kho 4.800+ Model'; }
+      }
+    }
+
+    async function downloadKenneyCatalogModel(remotePath, category) {
+      try {
+        const res = await api('/api/three/models/download-catalog', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: remotePath, category }),
+        });
+        toast(`⬇️ Đã tải "${res.filename}" vào Kho Model 3D!`, 'success');
+        await refreshStudio3DModels();
+        searchKenneyCatalog(_s3dCatPage);
+      } catch (e) {
+        toast(e.message, 'error');
+      }
     }
 
     function close3DModelViewer() {
@@ -12144,7 +12227,7 @@
 
       try {
         const libs = await _ensureThreeLibs();
-        const { THREE, OrbitControls, GLTFLoader } = libs;
+        const { THREE, OrbitControls, GLTFLoader, RoomEnvironment } = libs;
         const cvs = document.getElementById('s3d-mv-canvas');
         if (!cvs) return;
         const w = cvs.clientWidth || 760;
@@ -12154,10 +12237,16 @@
           const renderer = new THREE.WebGLRenderer({ canvas: cvs, antialias: true });
           renderer.setSize(w, h, false);
           renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.18;
           const scene = new THREE.Scene();
           scene.background = new THREE.Color('#07182b');
-          scene.add(new THREE.HemisphereLight('#e0f2fe', '#0f172a', 1.1));
-          const dl = new THREE.DirectionalLight('#ffffff', 1.6);
+          if (RoomEnvironment) {
+            const pmrem = new THREE.PMREMGenerator(renderer);
+            scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+          }
+          scene.add(new THREE.HemisphereLight('#e0f2fe', '#0f172a', 0.95));
+          const dl = new THREE.DirectionalLight('#ffffff', 1.8);
           dl.position.set(6, 10, 8);
           scene.add(dl);
           const grid = new THREE.GridHelper(16, 16, '#1e3a8a', '#0f294a');

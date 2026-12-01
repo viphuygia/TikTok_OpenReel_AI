@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AbsoluteFill, continueRender, delayRender, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   VN_HOANG_SA_ISLANDS,
@@ -24,11 +25,19 @@ export interface ThreeTitleGlassProps {
   durationSec?: number;
 }
 
+export interface RoadSegment {
+  vehicle: 'car' | 'plane';
+  points: [number, number][];
+}
+
 export interface ThreeTravelMapProps {
   title: string;
   subtitle?: string;
   routePoints?: string[];
   stops?: RouteStop[];
+  roadSegments?: RoadSegment[];
+  mapTextureUrl?: string;
+  mapBounds?: { minLon: number; maxLon: number; minLat: number; maxLat: number };
   carColor?: string;
   showCharacters?: boolean;
   showTrees?: boolean;
@@ -462,6 +471,9 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
   subtitle = '',
   routePoints = ['TP.HCM', 'Đà Nẵng', 'Huế', 'Hội An'],
   stops,
+  roadSegments,
+  mapTextureUrl = '',
+  mapBounds,
   carColor = '#facc15',
   showCharacters = true,
   showTrees = true,
@@ -508,11 +520,11 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     car: THREE.Group;
     plane: THREE.Group;
     traveler: THREE.Group;
-    clouds: THREE.Group[];
     pulseRings: THREE.Mesh[];
     routeGeo: THREE.TubeGeometry;
     routeIndexCount: number;
     curve: THREE.CatmullRomCurve3;
+    legRanges: { startT: number; endT: number; vehicle: 'car' | 'plane' }[];
     hsPos: THREE.Vector3;
     tsPos: THREE.Vector3;
   } | null>(null);
@@ -527,8 +539,8 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const hasExternalModels = Boolean(vehicleModelUrl || characterModelUrl || landmarkModelUrl);
-    const renderHandle = hasExternalModels ? delayRender('Loading 3D GLB models') : null;
+    const hasAsyncAssets = Boolean(vehicleModelUrl || characterModelUrl || landmarkModelUrl || mapTextureUrl);
+    const renderHandle = hasAsyncAssets ? delayRender('Loading 3D models and map tiles') : null;
     let cancelled = false;
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
@@ -537,20 +549,24 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.18;
 
-    const bgHex = mapTheme === 'satellite_dark' ? '#040d1a' : (mapTheme === 'warm_editorial' ? '#0c1b2a' : '#061a2e');
-    const seaHex = mapTheme === 'satellite_dark' ? '#06182e' : (mapTheme === 'warm_editorial' ? '#0f2d47' : '#0a2d4d');
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const bgHex = mapTheme === 'satellite_dark' ? '#040d1a' : (mapTheme === 'warm_editorial' ? '#0f1e30' : '#06182c');
+    const seaHex = mapTheme === 'satellite_dark' ? '#071a30' : (mapTheme === 'warm_editorial' ? '#13314d' : '#0a2b4a');
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.FogExp2(bgHex, 0.013);
+    scene.environment = envTex;
+    scene.fog = new THREE.FogExp2(bgHex, 0.011);
 
     const isPortrait = height > width;
     const camera = new THREE.PerspectiveCamera(isPortrait ? 50 : 42, width / Math.max(1, height), 0.1, 180);
 
-    // 3-point lighting with soft shadows
-    scene.add(new THREE.HemisphereLight('#bae6fd', '#0f172a', 0.95));
-    const sun = new THREE.DirectionalLight('#fffbeb', 1.85);
+    // Studio 3-point lighting with soft shadows
+    scene.add(new THREE.HemisphereLight('#e0f2fe', '#0f172a', 0.9));
+    const sun = new THREE.DirectionalLight('#fffbeb', 1.9);
     sun.position.set(16, 26, 14);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
@@ -561,33 +577,47 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     sun.shadow.camera.right = 22;
     sun.shadow.camera.top = 22;
     sun.shadow.camera.bottom = -22;
-    sun.shadow.bias = -0.0005;
+    sun.shadow.bias = -0.0004;
     scene.add(sun);
 
-    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.55);
+    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.6);
     rimLight.position.set(-14, 10, -14);
     scene.add(rimLight);
 
-    // Ocean plane + subtle cartographic graticule grid
-    const seaGeo = new THREE.PlaneGeometry(110, 110);
+    // Base ocean plane
+    const seaGeo = new THREE.PlaneGeometry(120, 120);
     seaGeo.rotateX(-Math.PI / 2);
-    const seaMat = new THREE.MeshStandardMaterial({ color: seaHex, roughness: 0.35, metalness: 0.35 });
+    const seaMat = new THREE.MeshStandardMaterial({ color: seaHex, roughness: 0.38, metalness: 0.25 });
     const sea = new THREE.Mesh(seaGeo, seaMat);
-    sea.position.y = -0.06;
+    sea.position.y = -0.08;
     sea.receiveShadow = true;
     scene.add(sea);
 
-    const grid = new THREE.GridHelper(90, 45, '#1e40af', '#0f2942');
-    grid.position.y = -0.04;
-    (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.25;
-    scene.add(grid);
+    // Real stitched Satellite/Carto map plane aligned by (lon, lat) bounds
+    let mapPlaneGeo: THREE.PlaneGeometry | null = null;
+    let mapPlaneMat: THREE.MeshStandardMaterial | null = null;
+    let realMapTex: THREE.Texture | null = null;
+    if (mapTextureUrl && mapBounds) {
+      const sw = lonLatToWorld(mapBounds.minLon, mapBounds.minLat);
+      const ne = lonLatToWorld(mapBounds.maxLon, mapBounds.maxLat);
+      const mw = Math.abs(ne.x - sw.x);
+      const mh = Math.abs(sw.z - ne.z);
+      mapPlaneGeo = new THREE.PlaneGeometry(mw, mh);
+      mapPlaneGeo.rotateX(-Math.PI / 2);
+      mapPlaneMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, metalness: 0.05 });
+      const mapPlane = new THREE.Mesh(mapPlaneGeo, mapPlaneMat);
+      mapPlane.position.set((sw.x + ne.x) / 2, -0.02, (sw.z + ne.z) / 2);
+      mapPlane.receiveShadow = true;
+      scene.add(mapPlane);
+    }
 
     const reliefTex = createReliefTexture(mapTheme);
     const landMat = new THREE.MeshStandardMaterial({
       map: reliefTex,
-      roughness: 0.62,
+      roughness: 0.55,
       metalness: 0.08,
+      transparent: Boolean(mapTextureUrl),
+      opacity: mapTextureUrl ? 0.34 : 1.0,
     });
 
     // High-res Vietnam Mainland (Natural Earth 10m)
@@ -600,10 +630,10 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     vnShape.closePath();
 
     const landGeo = new THREE.ExtrudeGeometry(vnShape, {
-      depth: 0.42,
+      depth: 0.28,
       bevelEnabled: true,
-      bevelThickness: 0.08,
-      bevelSize: 0.06,
+      bevelThickness: 0.05,
+      bevelSize: 0.04,
       bevelSegments: 3,
     });
     landGeo.rotateX(-Math.PI / 2);
@@ -620,22 +650,22 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       else pqShape.lineTo(p.x, p.y2d);
     });
     pqShape.closePath();
-    const pqGeo = new THREE.ExtrudeGeometry(pqShape, { depth: 0.34, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 2 });
+    const pqGeo = new THREE.ExtrudeGeometry(pqShape, { depth: 0.24, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 2 });
     pqGeo.rotateX(-Math.PI / 2);
     const pqMesh = new THREE.Mesh(pqGeo, landMat);
     pqMesh.receiveShadow = true;
     scene.add(pqMesh);
 
-    // Glowing coastline outline
+    // Crisp glowing coastline outline
     const borderPts = VN_MAINLAND_HD.map(([lon, lat]) => {
       const p = lonLatToWorld(lon, lat);
-      return new THREE.Vector3(p.x, 0.51, p.z);
+      return new THREE.Vector3(p.x, 0.35, p.z);
     });
     borderPts.push(borderPts[0].clone());
     scene.add(
       new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(borderPts),
-        new THREE.LineBasicMaterial({ color: mapTheme === 'warm_editorial' ? '#fde047' : '#86efac', transparent: true, opacity: 0.8 })
+        new THREE.LineBasicMaterial({ color: mapTheme === 'warm_editorial' ? '#f59e0b' : '#4ade80', transparent: true, opacity: 0.9 })
       )
     );
 
@@ -644,94 +674,121 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       const p = lonLatToWorld(lon, lat);
       const reef = new THREE.Mesh(
         new THREE.RingGeometry(rad * 1.05, rad * 1.65, 24),
-        new THREE.MeshBasicMaterial({ color: '#38bdf8', side: THREE.DoubleSide, transparent: true, opacity: 0.32 })
+        new THREE.MeshBasicMaterial({ color: '#38bdf8', side: THREE.DoubleSide, transparent: true, opacity: 0.36 })
       );
       reef.rotation.x = -Math.PI / 2;
-      reef.position.set(p.x, -0.02, p.z);
+      reef.position.set(p.x, 0.02, p.z);
       scene.add(reef);
 
       const mesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(rad, rad * 1.25, 0.36, 16),
+        new THREE.CylinderGeometry(rad, rad * 1.25, 0.24, 16),
         new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.5 })
       );
-      mesh.position.set(p.x, 0.18, p.z);
+      mesh.position.set(p.x, 0.12, p.z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       scene.add(mesh);
-      return new THREE.Vector3(p.x, 0.45, p.z);
+      return new THREE.Vector3(p.x, 0.34, p.z);
     };
 
-    addIsland(106.60, 8.68, 0.13, '#16a34a');  // Côn Đảo
-    addIsland(109.12, 15.38, 0.09, '#16a34a'); // Lý Sơn
-    addIsland(107.72, 20.13, 0.08, '#16a34a'); // Bạch Long Vĩ
+    addIsland(106.60, 8.68, 0.11, '#16a34a');  // Côn Đảo
+    addIsland(109.12, 15.38, 0.08, '#16a34a'); // Lý Sơn
+    addIsland(107.72, 20.13, 0.07, '#16a34a'); // Bạch Long Vĩ
 
-    // Quần đảo Hoàng Sa & Quần đảo Trường Sa (always rendered clearly with reef glow)
-    VN_HOANG_SA_ISLANDS.forEach((isl) => addIsland(isl.lon, isl.lat, isl.r, '#22c55e'));
-    VN_TRUONG_SA_ISLANDS.forEach((isl) => addIsland(isl.lon, isl.lat, isl.r, '#22c55e'));
+    // Quần đảo Hoàng Sa & Quần đảo Trường Sa
+    VN_HOANG_SA_ISLANDS.forEach((isl) => addIsland(isl.lon, isl.lat, isl.r * 0.9, '#22c55e'));
+    VN_TRUONG_SA_ISLANDS.forEach((isl) => addIsland(isl.lon, isl.lat, isl.r * 0.9, '#22c55e'));
     const hsCenter = lonLatToWorld(112.0, 16.45);
     const tsCenter = lonLatToWorld(113.8, 9.85);
-    const hsPos = new THREE.Vector3(hsCenter.x, 0.55, hsCenter.z);
-    const tsPos = new THREE.Vector3(tsCenter.x, 0.55, tsCenter.z);
+    const hsPos = new THREE.Vector3(hsCenter.x, 0.40, hsCenter.z);
+    const tsPos = new THREE.Vector3(tsCenter.x, 0.40, tsCenter.z);
 
-    // Optional Stylized Mountains & Trees for depth
-    if (showTrees) {
+    // Subtle proportional trees (no bulky sphere clouds)
+    if (showTrees && !mapTextureUrl) {
       const mtnSpots: [number, number, number][] = [
-        [103.85, 22.33, 1.3], [104.95, 22.75, 1.1], [104.45, 21.15, 0.95],
-        [106.2, 17.5, 0.9], [107.7, 15.2, 1.05], [108.45, 11.95, 1.15],
+        [103.85, 22.33, 0.72], [104.95, 22.75, 0.65], [107.7, 15.2, 0.65], [108.45, 11.95, 0.70],
       ];
       mtnSpots.forEach(([lon, lat, sc]) => {
         const p = lonLatToWorld(lon, lat);
         const mtn = buildMountainPeak(sc, mapTheme);
-        mtn.position.set(p.x, 0.46, p.z);
+        mtn.position.set(p.x, 0.32, p.z);
         scene.add(mtn);
       });
+    }
+    if (showTrees) {
       const treeSpots: [number, number, number][] = [
-        [105.4, 21.6, 0.9], [106.4, 21.2, 0.85], [105.6, 19.3, 0.85],
-        [107.2, 16.5, 0.9], [108.1, 14.3, 0.95], [108.9, 12.6, 0.85],
-        [107.5, 11.4, 1.0], [106.3, 10.6, 0.85], [105.5, 9.8, 0.85],
+        [105.4, 21.6, 0.45], [105.6, 19.3, 0.42], [107.2, 16.5, 0.45],
+        [108.1, 14.3, 0.45], [107.5, 11.4, 0.48], [105.5, 9.8, 0.42],
       ];
       treeSpots.forEach(([lon, lat, sc]) => {
         const p = lonLatToWorld(lon, lat);
         const tr = buildPineTree(sc);
-        tr.position.set(p.x, 0.46, p.z);
+        tr.position.set(p.x, 0.32, p.z);
         scene.add(tr);
       });
     }
 
-    // Drifting ambient clouds
-    const clouds: THREE.Group[] = [];
-    [[-3.5, 4.2, -5.5, 1.1], [2.8, 4.8, -1.5, 1.3], [-1.8, 4.5, 4.2, 1.0], [4.5, 4.6, 3.8, 1.15]].forEach(([x, y, z, sc]) => {
-      const c = buildCloudCluster(sc);
-      c.position.set(x, y, z);
-      scene.add(c);
-      clouds.push(c);
-    });
-
-    // Route curve across stops + background guide rail + animated glowing trail
+    // Build curve from real OSRM roadSegments if provided, otherwise from stops
     const stopVecs = resolvedStops.map((s) => {
       const p = lonLatToWorld(s.lon, s.lat);
-      return new THREE.Vector3(p.x, 0.56, p.z);
+      return new THREE.Vector3(p.x, 0.38, p.z);
     });
-    const curve = new THREE.CatmullRomCurve3(stopVecs, false, 'catmullrom', 0.35);
 
-    const guideGeo = new THREE.TubeGeometry(curve, 120, 0.04, 8, false);
-    const guideMat = new THREE.MeshBasicMaterial({ color: '#94a3b8', transparent: true, opacity: 0.28 });
+    const pathPoints3D: THREE.Vector3[] = [];
+    const legRanges: { startT: number; endT: number; vehicle: 'car' | 'plane' }[] = [];
+    if (Array.isArray(roadSegments) && roadSegments.length > 0) {
+      const rawCounts: { pts: THREE.Vector3[]; vehicle: 'car' | 'plane' }[] = roadSegments.map((seg) => ({
+        vehicle: seg.vehicle === 'plane' ? 'plane' : 'car',
+        pts: (seg.points || []).map(([lat, lon]) => {
+          const p = lonLatToWorld(lon, lat);
+          return new THREE.Vector3(p.x, 0.38, p.z);
+        }),
+      }));
+      let totalPts = 0;
+      rawCounts.forEach((rc, idx) => {
+        const slice = idx === 0 ? rc.pts : rc.pts.slice(1);
+        const startIdx = pathPoints3D.length;
+        slice.forEach((v) => pathPoints3D.push(v));
+        totalPts = pathPoints3D.length;
+        legRanges.push({ startT: startIdx, endT: totalPts - 1, vehicle: rc.vehicle });
+      });
+      const denom = Math.max(1, pathPoints3D.length - 1);
+      legRanges.forEach((lr) => {
+        lr.startT = lr.startT / denom;
+        lr.endT = lr.endT / denom;
+      });
+    } else {
+      stopVecs.forEach((v) => pathPoints3D.push(v));
+      const nLegs = Math.max(1, stopVecs.length - 1);
+      for (let i = 0; i < nLegs; i++) {
+        legRanges.push({
+          startT: i / nLegs,
+          endT: (i + 1) / nLegs,
+          vehicle: resolvedStops[i]?.vehicle || (i === 0 ? 'plane' : 'car'),
+        });
+      }
+    }
+
+    const curve = new THREE.CatmullRomCurve3(pathPoints3D.length >= 2 ? pathPoints3D : stopVecs, false, 'catmullrom', 0.2);
+
+    const guideGeo = new THREE.TubeGeometry(curve, 180, 0.025, 8, false);
+    const guideMat = new THREE.MeshBasicMaterial({ color: '#cbd5e1', transparent: true, opacity: 0.32 });
     scene.add(new THREE.Mesh(guideGeo, guideMat));
 
-    const routeGeo = new THREE.TubeGeometry(curve, 140, 0.095, 12, false);
+    const routeGeo = new THREE.TubeGeometry(curve, 220, 0.055, 10, false);
     const routeIndexCount = routeGeo.index ? routeGeo.index.count : 0;
     const routeMat = new THREE.MeshStandardMaterial({
-      color: hexToThreeColor(accentColor, '#34D399'),
-      emissive: hexToThreeColor(accentColor, '#34D399'),
-      emissiveIntensity: 1.15,
+      color: hexToThreeColor(accentColor, '#38BDF8'),
+      emissive: hexToThreeColor(accentColor, '#38BDF8'),
+      emissiveIntensity: 1.25,
       roughness: 0.25,
     });
     scene.add(new THREE.Mesh(routeGeo, routeMat));
 
     // Stop pins + expanding radar pulse rings
-    const pinGeo = new THREE.SphereGeometry(0.19, 18, 18);
-    const pinMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#f59e0b', emissiveIntensity: 1.1 });
-    const ringGeo = new THREE.RingGeometry(0.24, 0.34, 24);
+    const pinGeo = new THREE.SphereGeometry(0.13, 18, 18);
+    const pinMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#f59e0b', emissiveIntensity: 1.2 });
+    const ringGeo = new THREE.RingGeometry(0.16, 0.24, 24);
     const pulseRings: THREE.Mesh[] = [];
     stopVecs.forEach((v) => {
       const pm = new THREE.Mesh(pinGeo, pinMat);
@@ -741,23 +798,32 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
 
       const rm = new THREE.Mesh(
         ringGeo,
-        new THREE.MeshBasicMaterial({ color: '#fbbf24', side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+        new THREE.MeshBasicMaterial({ color: '#fbbf24', side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
       );
       rm.rotation.x = -Math.PI / 2;
-      rm.position.set(v.x, 0.53, v.z);
+      rm.position.set(v.x, 0.35, v.z);
       scene.add(rm);
       pulseRings.push(rm);
     });
 
+    // Properly scaled vehicles & character relative to Vietnam map
     const car = new THREE.Group();
-    car.add(buildVF3Car(carColor));
+    const vf3 = buildVF3Car(carColor);
+    vf3.scale.setScalar(0.54);
+    car.add(vf3);
+
     const plane = new THREE.Group();
-    plane.add(buildAirplane());
+    const ap = buildAirplane();
+    ap.scale.setScalar(0.60);
+    plane.add(ap);
+
     const traveler = new THREE.Group();
-    traveler.add(buildTravelerCharacter(accentColor, 0));
+    const trv = buildTravelerCharacter(accentColor, 0);
+    trv.scale.setScalar(0.48);
+    traveler.add(trv);
 
     const lastStop = stopVecs[stopVecs.length - 1];
-    traveler.position.set(lastStop.x + 0.58, 0.48, lastStop.z + 0.36);
+    traveler.position.set(lastStop.x + 0.38, 0.33, lastStop.z + 0.25);
     traveler.visible = !!showCharacters;
     scene.add(car, plane, traveler);
 
@@ -768,24 +834,36 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       car,
       plane,
       traveler,
-      clouds,
       pulseRings,
       routeGeo,
       routeIndexCount,
       curve,
+      legRanges,
       hsPos,
       tsPos,
     };
 
-    if (hasExternalModels) {
+    if (hasAsyncAssets) {
       const loader = new GLTFLoader();
       const tasks: Promise<void>[] = [];
+      if (mapTextureUrl && mapPlaneMat) {
+        tasks.push(
+          new THREE.TextureLoader().loadAsync(mapTextureUrl).then((tex) => {
+            if (cancelled) return;
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = 8;
+            realMapTex = tex;
+            mapPlaneMat!.map = tex;
+            mapPlaneMat!.needsUpdate = true;
+          }).catch(() => {})
+        );
+      }
       if (vehicleModelUrl) {
         tasks.push(
           loader.loadAsync(vehicleModelUrl).then((gltf) => {
             if (cancelled) return;
             car.clear();
-            car.add(normalizeLoadedModel(gltf.scene, 1.15));
+            car.add(normalizeLoadedModel(gltf.scene, 0.62));
           }).catch(() => {})
         );
       }
@@ -794,7 +872,7 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
           loader.loadAsync(characterModelUrl).then((gltf) => {
             if (cancelled) return;
             traveler.clear();
-            traveler.add(normalizeLoadedModel(gltf.scene, 0.95));
+            traveler.add(normalizeLoadedModel(gltf.scene, 0.52));
           }).catch(() => {})
         );
       }
@@ -802,8 +880,8 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
         tasks.push(
           loader.loadAsync(landmarkModelUrl).then((gltf) => {
             if (cancelled) return;
-            const lm = normalizeLoadedModel(gltf.scene, 1.1);
-            lm.position.set(lastStop.x - 0.65, 0.48, lastStop.z - 0.35);
+            const lm = normalizeLoadedModel(gltf.scene, 0.72);
+            lm.position.set(lastStop.x - 0.42, 0.33, lastStop.z - 0.24);
             scene.add(lm);
           }).catch(() => {})
         );
@@ -820,6 +898,9 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       }
       seaGeo.dispose();
       seaMat.dispose();
+      mapPlaneGeo?.dispose();
+      mapPlaneMat?.dispose();
+      realMapTex?.dispose();
       landGeo.dispose();
       landMat.dispose();
       pqGeo.dispose();
@@ -831,10 +912,12 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       pinGeo.dispose();
       pinMat.dispose();
       ringGeo.dispose();
+      envTex.dispose();
+      pmrem.dispose();
       renderer.dispose();
       stateRef.current = null;
     };
-  }, [width, height, resolvedStops, carColor, showCharacters, showTrees, mapTheme, vehicleModelUrl, characterModelUrl, landmarkModelUrl, accentColor]);
+  }, [width, height, resolvedStops, roadSegments, mapTextureUrl, mapBounds, carColor, showCharacters, showTrees, mapTheme, vehicleModelUrl, characterModelUrl, landmarkModelUrl, accentColor]);
 
   useEffect(() => {
     const st = stateRef.current;
@@ -842,11 +925,11 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
 
     const pt = st.curve.getPointAt(progress);
     const tangent = st.curve.getTangentAt(progress).normalize();
-    const segFloat = progress * Math.max(1, resolvedStops.length - 1);
-    const legIdx = Math.min(resolvedStops.length - 2, Math.floor(segFloat));
-    const curVehicle = resolvedStops[legIdx]?.vehicle || (legIdx === 0 ? 'plane' : 'car');
+    const activeLeg = st.legRanges.find((lr) => progress >= lr.startT && progress <= lr.endT) || st.legRanges[st.legRanges.length - 1];
+    const curVehicle = activeLeg?.vehicle || 'car';
+    const legSpan = Math.max(0.01, (activeLeg?.endT || 1) - (activeLeg?.startT || 0));
+    const legProgress = Math.min(1, Math.max(0, (progress - (activeLeg?.startT || 0)) / legSpan));
 
-    // Reveal glowing route trail progressively up to vehicle position
     if (st.routeIndexCount > 0) {
       const revealCount = Math.max(0, Math.floor(st.routeIndexCount * Math.max(0.02, progress)));
       st.routeGeo.setDrawRange(0, revealCount);
@@ -855,45 +938,49 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     if (curVehicle === 'plane') {
       st.plane.visible = true;
       st.car.visible = false;
-      const arcY = Math.sin((segFloat - legIdx) * Math.PI) * 2.4;
-      st.plane.position.set(pt.x, pt.y + 0.72 + arcY, pt.z);
-      st.plane.lookAt(pt.x + tangent.x, pt.y + 0.72 + arcY, pt.z + tangent.z);
+      const arcY = Math.sin(legProgress * Math.PI) * 1.9;
+      st.plane.position.set(pt.x, pt.y + 0.45 + arcY, pt.z);
+      st.plane.lookAt(pt.x + tangent.x, pt.y + 0.45 + arcY, pt.z + tangent.z);
     } else {
       st.plane.visible = false;
       st.car.visible = true;
-      st.car.position.set(pt.x, pt.y - 0.02, pt.z);
-      st.car.lookAt(pt.x + tangent.x, pt.y - 0.02, pt.z + tangent.z);
+      st.car.position.set(pt.x, pt.y - 0.03, pt.z);
+      st.car.lookAt(pt.x + tangent.x, pt.y - 0.03, pt.z + tangent.z);
     }
 
     if (st.traveler.visible) {
       st.traveler.rotation.y = Math.sin(progress * Math.PI * 3) * 0.45;
     }
 
-    st.clouds.forEach((c, idx) => {
-      c.position.x += Math.sin(progress * Math.PI * 2 + idx) * 0.008;
-    });
-
     st.pulseRings.forEach((rm, idx) => {
       const phase = (progress * 3.5 + idx * 0.28) % 1;
-      const s = 1 + phase * 1.4;
+      const s = 1 + phase * 1.35;
       rm.scale.set(s, s, 1);
-      (rm.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.7;
+      (rm.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.72;
     });
 
-    // Camera choreography: Dynamic Chase Cam vs Overview
+    // Camera choreography: Follow behind vehicle tangent -> smooth wide reveal of Vietnam + Hoang Sa & Trường Sa
     const isPortrait = height > width;
     const baseDist = isPortrait ? 25.0 : 19.5;
     if (cameraMode === 'chase') {
-      // Smoothly blend from close-up follow -> wide S-shape Vietnam + Hoang Sa & Truong Sa reveal
-      const wideWeight = interpolate(progress, [0.68, 0.96], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-      const chasePos = new THREE.Vector3(pt.x - 3.6, pt.y + (isPortrait ? 7.8 : 5.6), pt.z + (isPortrait ? 8.2 : 6.4));
+      const wideWeight = interpolate(progress, [0.72, 0.97], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+      const flatTan = new THREE.Vector3(tangent.x, 0, tangent.z).normalize();
+      const sideVec = new THREE.Vector3(-flatTan.z, 0, flatTan.x);
+      const backDist = isPortrait ? 6.2 : 4.8;
+      const heightOff = isPortrait ? 5.2 : 3.8;
+      const chasePos = new THREE.Vector3()
+        .copy(pt)
+        .addScaledVector(flatTan, -backDist)
+        .addScaledVector(sideVec, 1.8);
+      chasePos.y = pt.y + heightOff;
+
       const widePos = new THREE.Vector3(2.2, baseDist * 0.84, baseDist * 0.64);
       st.camera.position.lerpVectors(chasePos, widePos, wideWeight);
 
-      const chaseLook = new THREE.Vector3(pt.x, pt.y + 0.25, pt.z);
+      const chaseLook = new THREE.Vector3().copy(pt).addScaledVector(flatTan, 1.35);
+      chaseLook.y = pt.y + 0.15;
       const wideLook = new THREE.Vector3(1.1, 0.2, 0.4);
-      const lookTarget = new THREE.Vector3().lerpVectors(chaseLook, wideLook, wideWeight);
-      st.camera.lookAt(lookTarget);
+      st.camera.lookAt(new THREE.Vector3().lerpVectors(chaseLook, wideLook, wideWeight));
     } else {
       st.camera.position.set(
         interpolate(progress, [0, 1], [-1.5, 2.2]),

@@ -11271,6 +11271,31 @@ def api_list_three_models():
     return {"ok": True, **_tm.list_three_models()}
 
 
+@app.get("/api/three/models/catalog")
+def api_browse_three_models_catalog(
+    query: str = Query(""),
+    pack: str = Query(""),
+    page: int = Query(1),
+    page_size: int = Query(24),
+):
+    import three_models as _tm
+    try:
+        return _tm.browse_remote_catalog(query=query, pack=pack, page=page, page_size=page_size)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Không tải được danh mục 4.800+ model CC0: {exc}")
+
+
+@app.post("/api/three/models/download-catalog")
+def api_download_catalog_three_model(payload: dict[str, Any]):
+    import three_models as _tm
+    rpath = str(payload.get("path") or "").strip()
+    cat = str(payload.get("category") or "").strip()
+    try:
+        return _tm.download_remote_catalog_model(rpath, category=cat)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @app.post("/api/three/models/upload")
 async def api_upload_three_model(
     category: str = Form("props"),

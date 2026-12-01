@@ -238,6 +238,30 @@ def render_three_scene(
         props_payload["showTrees"] = norm_show_trees
         props_payload["cameraMode"] = norm_cam_mode
         props_payload["mapTheme"] = norm_map_theme
+        # Fetch real OSRM driving polyline for car legs + real satellite/map tile texture
+        try:
+            import vn_geo as _vg
+            if len(norm_stops) >= 2:
+                road_segments: list[dict[str, Any]] = []
+                for idx_s in range(len(norm_stops) - 1):
+                    a, b = norm_stops[idx_s], norm_stops[idx_s + 1]
+                    veh = a.get("vehicle") or "car"
+                    if veh == "car":
+                        poly = _vg.fetch_osrm_road_route(a["lat"], a["lon"], b["lat"], b["lon"], max_points=55)
+                    else:
+                        poly = [[a["lat"], a["lon"]], [b["lat"], b["lon"]]]
+                    road_segments.append({"vehicle": veh, "points": poly})
+                props_payload["roadSegments"] = road_segments
+        except Exception:
+            pass
+        try:
+            import map_tiles as _mt
+            tex_info = _mt.get_vietnam_map_texture(norm_map_theme)
+            if tex_info and tex_info.get("data_url"):
+                props_payload["mapTextureUrl"] = tex_info["data_url"]
+                props_payload["mapBounds"] = tex_info["bounds"]
+        except Exception:
+            pass
         try:
             import three_models as _tm
             if norm_veh_model:
