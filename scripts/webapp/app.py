@@ -7239,6 +7239,18 @@ def _save_longform_render_snapshot(
             dst_srt = snap_dir / "tts_voice.srt"
             if srt_path.resolve() != dst_srt.resolve():
                 shutil.copy2(srt_path, dst_srt)
+        # Keep at most 3 newest base_video.mp4 files per project to save disk space
+        try:
+            snaps_root = ws_dir / "_render_snapshots"
+            base_files = sorted(
+                [p for p in snaps_root.glob("*/base_video.mp4") if p.is_file()],
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for old_base in base_files[3:]:
+                old_base.unlink(missing_ok=True)
+        except Exception:
+            pass
         return snap_dir
     except Exception:
         return None
@@ -7261,6 +7273,7 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
             return None
         wav_p = snap_dir / "tts_voice.wav"
         srt_p = snap_dir / "tts_voice.srt"
+        base_p = snap_dir / "base_video.mp4"
         return {
             "dir": snap_dir,
             "plan": plan,
@@ -7268,6 +7281,7 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
             "spec": spec,
             "voice_wav": wav_p if (wav_p.exists() and wav_p.stat().st_size > 1024) else None,
             "srt_path": srt_p if (srt_p.exists() and srt_p.stat().st_size > 8) else None,
+            "base_video": base_p if (base_p.exists() and base_p.stat().st_size > 8192) else None,
         }
     except Exception:
         return None
@@ -7871,6 +7885,7 @@ def _execute_longform_vlog_pipeline(
                 _update_pipeline(log_line=f"[Cảnh báo 3D] Bỏ qua cảnh 3D ({exc_3d}) — tiếp tục render video bình thường.")
         tag_slug = f"_{variant_tag}" if variant_tag else ""
         out_mp4 = proj_out / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
+        base_save_p = _snapshot_dir_for_output(proj_ws, out_mp4.name) / "base_video.mp4"
         render_res = _lf.render_longform_ffmpeg_vlog(
             plan=ar_plan,
             voice_wav=(None if req_mute_voice else eff_voice_wav),
@@ -7892,6 +7907,7 @@ def _execute_longform_vlog_pipeline(
             pacing_preset=eff_pacing,
             keep_clip_audio=eff_keep_clip_audio,
             intro_3d_mp4=intro_3d_mp4,
+            save_base_video_path=base_save_p,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         _save_longform_render_snapshot(
@@ -10696,6 +10712,372 @@ def api_load_output_full_config(project_id: str = Query(...), output_name: str =
     ) else "short_tiktok"
     merged["face_privacy_cfg"] = fp_eff
     return {"ok": True, "config": merged, "has_snapshot": snap is not None}
+
+
+def _parse_tweak_time_ranges(raw: Any) -> list[list[float]]:
+    if isinstance(raw, list):
+        out: list[list[float]] = []
+        for item in raw:
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                try:
+                    a, b = float(item[0]), float(item[1])
+                    if b > a >= 0:
+                        out.append([a, b])
+                except Exception:
+                    pass
+        return out
+    s = str(raw or "").strip()
+    if not s:
+        return []
+
+    def _to_sec(tok: str) -> float | None:
+        t = tok.strip()
+        if not t:
+            return None
+        if ":" in t:
+            parts = t.split(":")
+            try:
+                if len(parts) == 2:
+                    return float(parts[0]) * 60.0 + float(parts[1])
+                if len(parts) == 3:
+                    return float(parts[0]) * 3600.0 + float(parts[1]) * 60.0 + float(parts[2])
+            except Exception:
+                return None
+        try:
+            return float(t)
+        except Exception:
+            return None
+
+    out = []
+    for chunk in re.split(r"[,;\n]+", s):
+        chunk = chunk.strip()
+        if "-" not in chunk:
+            continue
+        p1, p2 = chunk.split("-", 1)
+        a, b = _to_sec(p1), _to_sec(p2)
+        if a is not None and b is not None and b > a >= 0:
+            out.append([round(a, 2), round(b, 2)])
+    return out
+
+
+@app.get("/api/outputs/tweak-info")
+def api_get_output_tweak_info(project_id: str = Query(...), output_name: str = Query(...)):
+    import voice_engine as _ve
+    import three_renderer as _tr3d
+    import face_privacy as _fp
+
+    pid = str(project_id or "").strip()
+    out_name = Path(str(output_name or "")).name
+    if not pid or not out_name:
+        raise HTTPException(status_code=400, detail="Thiếu project_id hoặc output_name.")
+    p_root = get_project_root(pid).resolve()
+    ws_dir = p_root / "04_workspace"
+    mp4_fp = (p_root / "05_output" / out_name).resolve()
+    if not mp4_fp.is_relative_to(p_root) or not mp4_fp.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy video output.")
+
+    snap = _load_longform_render_snapshot(ws_dir, out_name)
+    spec = dict(snap.get("spec") or {}) if isinstance(snap, dict) else {}
+    chapters_obj = dict(snap.get("chapters") or {}) if isinstance(snap, dict) else {}
+    ch_list = chapters_obj.get("chapters") if isinstance(chapters_obj.get("chapters"), list) else []
+
+    fp_state = _fp.get_face_privacy_state(p_root)
+    fp_cur = dict(fp_state.get("config") or {})
+    fp_snap = spec.get("face_privacy_cfg") if isinstance(spec.get("face_privacy_cfg"), dict) else {}
+    fp_eff = {**fp_cur, **fp_snap}
+
+    voices = _ve.list_voice_presets(p_root) if hasattr(_ve, "list_voice_presets") else []
+    bgms: list[str] = []
+    if DIR_BGM.exists():
+        bgms = [p.name for p in sorted(DIR_BGM.iterdir()) if p.is_file() and p.suffix.lower() in (".wav", ".mp3", ".m4a", ".aac")]
+
+    return {
+        "ok": True,
+        "project_id": pid,
+        "output_name": out_name,
+        "has_snapshot": snap is not None,
+        "has_base_video": bool(snap and snap.get("base_video")),
+        "spec": spec,
+        "face_privacy_cfg": fp_eff,
+        "chapters": [
+            {
+                "index": i + 1,
+                "title": str(c.get("title") or f"Chương {i + 1}"),
+                "narration": str(c.get("narration") or c.get("script") or c.get("text") or ""),
+            }
+            for i, c in enumerate(ch_list)
+            if isinstance(c, dict)
+        ],
+        "voices": voices,
+        "bgms": bgms,
+        "three_clips": _tr3d.list_cached_three_scenes(),
+    }
+
+
+@app.post("/api/outputs/quick-tweak")
+def api_quick_tweak_output(payload: dict[str, Any]):
+    import longform_vlog as _lf
+    import face_privacy as _fp
+
+    pid = str(payload.get("project_id") or "").strip()
+    out_name = Path(str(payload.get("output_name") or "")).name
+    tweak_mode = str(payload.get("tweak_mode") or "audio_only").strip()
+    if not pid or not out_name:
+        raise HTTPException(status_code=400, detail="Thiếu project_id hoặc output_name.")
+
+    p_root = get_project_root(pid).resolve()
+    ws_dir = p_root / "04_workspace"
+    out_dir = p_root / "05_output"
+    src_mp4 = (out_dir / out_name).resolve()
+    if not src_mp4.is_relative_to(p_root) or not src_mp4.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy video output gốc.")
+
+    snap = _load_longform_render_snapshot(ws_dir, out_name)
+    spec = dict(snap.get("spec") or {}) if isinstance(snap, dict) else {}
+    overwrite_orig = bool(payload.get("overwrite_original", False))
+    if overwrite_orig:
+        dst_mp4 = out_dir / f".tmp_tweak_{int(time.time())}_{out_name}"
+    else:
+        dst_mp4 = out_dir / f"{src_mp4.stem}_tweak_{int(time.time())}.mp4"
+
+    ffmpeg_bin = _lf.find_binary("ffmpeg")
+    ffprobe_bin = _lf.find_binary("ffprobe")
+
+    if tweak_mode == "audio_only":
+        mute_voice = bool(payload.get("mute_voice", spec.get("mute_voice", False)))
+        new_voice_preset = str(payload.get("voice_preset") or spec.get("voice_preset") or "edge_hoaimy_koc").strip()
+        old_voice_preset = str(spec.get("voice_preset") or "")
+        bgm_name = str(payload.get("bgm_track") or spec.get("bgm_track") or "").strip()
+        bgm_vol = max(0.0, min(1.0, float(payload.get("bgm_volume") if payload.get("bgm_volume") is not None else 0.20)))
+        chapters_texts = payload.get("chapters_texts") if isinstance(payload.get("chapters_texts"), list) else None
+
+        eff_voice_wav: Path | None = snap.get("voice_wav") if snap else None
+        eff_srt_path: Path | None = snap.get("srt_path") if snap else None
+        ch_script = dict(snap.get("chapters") or {}) if snap else {}
+
+        # Re-synthesize TTS only if voice preset changed or user edited narration text
+        need_re_tts = False
+        if not mute_voice and snap and snap.get("plan") and ch_script:
+            if chapters_texts is not None:
+                ch_list = ch_script.get("chapters") if isinstance(ch_script.get("chapters"), list) else []
+                for idx_c, new_txt in enumerate(chapters_texts):
+                    if idx_c < len(ch_list) and isinstance(ch_list[idx_c], dict):
+                        txt_s = str(new_txt or "").strip()
+                        if txt_s and txt_s != str(ch_list[idx_c].get("narration") or ""):
+                            ch_list[idx_c]["narration"] = txt_s
+                            need_re_tts = True
+            if new_voice_preset and new_voice_preset != "muted" and new_voice_preset != old_voice_preset:
+                need_re_tts = True
+            if eff_voice_wav is None or not eff_voice_wav.exists():
+                need_re_tts = True
+
+            if need_re_tts:
+                tweak_wav = ws_dir / f"_tweak_voice_{int(time.time())}.wav"
+                tweak_srt = ws_dir / f"_tweak_voice_{int(time.time())}.srt"
+                _lf.build_longform_voice_and_srt(
+                    chapter_script=ch_script,
+                    plan=snap["plan"],
+                    out_wav_path=tweak_wav,
+                    out_srt_path=tweak_srt,
+                    voice_preset=new_voice_preset,
+                    content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
+                    pacing_preset=str(spec.get("pacing_preset") or "auto"),
+                    cancel_event=PIPELINE_CANCEL_EVENT,
+                )
+                eff_voice_wav = tweak_wav
+                eff_srt_path = tweak_srt
+
+        bgm_path = (DIR_BGM / Path(bgm_name).name) if bgm_name else None
+        if bgm_path is not None and not bgm_path.exists():
+            bgm_path = None
+
+        cmd = [ffmpeg_bin, "-y", "-i", str(src_mp4)]
+        next_idx = 1
+        filter_parts: list[str] = []
+        v_idx = None
+        b_idx = None
+        if not mute_voice and eff_voice_wav and eff_voice_wav.exists():
+            cmd.extend(["-i", str(eff_voice_wav)])
+            v_idx = next_idx
+            next_idx += 1
+        if bgm_path and bgm_path.exists() and bgm_vol > 0.001:
+            cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
+            b_idx = next_idx
+            next_idx += 1
+
+        a_map = ""
+        if v_idx is not None and b_idx is not None:
+            filter_parts.append(f"[{b_idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={bgm_vol:.3f}[bgma]")
+            filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,asplit=2[v_sc][v_mix]")
+            filter_parts.append("[bgma][v_sc]sidechaincompress=threshold=0.025:ratio=6:attack=80:release=650:makeup=1[bed_ducked]")
+            filter_parts.append("[v_mix][bed_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+            a_map = "[aout]"
+        elif v_idx is not None:
+            filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,alimiter=limit=0.95[aout]")
+            a_map = "[aout]"
+        elif b_idx is not None:
+            filter_parts.append(f"[{b_idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={bgm_vol:.3f},alimiter=limit=0.95[aout]")
+            a_map = "[aout]"
+
+        if filter_parts:
+            cmd.extend(["-filter_complex", ";".join(filter_parts)])
+        cmd.extend(["-map", "0:v:0", "-c:v", "copy"])
+        if a_map:
+            cmd.extend(["-map", a_map, "-c:a", "aac", "-ar", "44100", "-b:a", "256k"])
+        else:
+            cmd.extend(["-an"])
+        cmd.extend(["-shortest", "-movflags", "+faststart", str(dst_mp4)])
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+        if proc.returncode != 0 or not dst_mp4.exists():
+            raise HTTPException(status_code=500, detail=f"Ghép audio nhanh thất bại: {(proc.stderr or '')[-300:]}")
+
+        new_spec = {**spec, "voice_preset": ("muted" if mute_voice else new_voice_preset), "mute_voice": mute_voice, "bgm_track": bgm_name}
+
+    elif tweak_mode == "intro_3d":
+        i3d_fn = Path(str(payload.get("intro_3d_filename") or "")).name
+        if not i3d_fn:
+            raise HTTPException(status_code=400, detail="Vui lòng chọn clip Intro 3D từ Kho Studio 3D.")
+        i3d_fp = (PROJECT_ROOT / "assets" / "3d_cache" / i3d_fn).resolve()
+        if not i3d_fp.exists():
+            raise HTTPException(status_code=404, detail="Không tìm thấy file Intro 3D đã chọn.")
+
+        if snap and snap.get("base_video") and snap.get("plan"):
+            bgm_name = str(spec.get("bgm_track") or "")
+            bgm_fp = (DIR_BGM / Path(bgm_name).name) if bgm_name else None
+            _lf.render_longform_ffmpeg_vlog(
+                plan=snap["plan"],
+                voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
+                srt_path=(None if (spec.get("hide_subtitles") or spec.get("mute_voice")) else snap.get("srt_path")),
+                bgm_path=(bgm_fp if bgm_fp and bgm_fp.exists() else None),
+                output_mp4=dst_mp4,
+                subtitle_style=str(spec.get("subtitle_style") or "editorial_clean"),
+                color_preset=str(spec.get("color_preset") or "natural"),
+                content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
+                disable_vibe_filter=bool(spec.get("disable_vibe_filter", False)),
+                project_root=p_root,
+                intro_3d_mp4=i3d_fp,
+                reuse_base_video_path=snap["base_video"],
+                cancel_event=PIPELINE_CANCEL_EVENT,
+            )
+        else:
+            # Fast overlay onto existing output MP4 keeping audio
+            meta_v = _lf._probe_video_meta(ffprobe_bin, src_mp4) if hasattr(_lf, "_probe_video_meta") else {}
+            tw = int(meta_v.get("width") or 1920)
+            th = int(meta_v.get("height") or 1080)
+            i3d_dur = max(2.0, min(8.0, float(_lf.probe_duration(ffprobe_bin, i3d_fp) or 4.0)))
+            fade_st = max(0.2, i3d_dur - 0.4)
+            vcodec_m, vargs_m = _lf._detect_h264_encoder(ffmpeg_bin, width=max(tw, th), is_master=True)
+            fc = (
+                f"[1:v]scale={tw}:{th}:flags=lanczos,fps=30,format=yuva420p,fade=t=out:st={fade_st:.2f}:d=0.40:alpha=1[v3d];"
+                f"[0:v][v3d]overlay=0:0:eof_action=pass:shortest=0:enable='between(t,0,{i3d_dur:.2f})'[vout]"
+            )
+            cmd = [
+                ffmpeg_bin, "-y", "-i", str(src_mp4), "-i", str(i3d_fp),
+                "-filter_complex", fc, "-map", "[vout]", "-map", "0:a?",
+                "-c:v", vcodec_m, *vargs_m, "-pix_fmt", "yuv420p", "-c:a", "copy",
+                "-movflags", "+faststart", str(dst_mp4),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+            if proc.returncode != 0 or not dst_mp4.exists():
+                raise HTTPException(status_code=500, detail=f"Gắn Intro 3D thất bại: {(proc.stderr or '')[-300:]}")
+        new_spec = {**spec, "intro_3d_filename": i3d_fn}
+        eff_voice_wav = snap.get("voice_wav") if snap else None
+        eff_srt_path = snap.get("srt_path") if snap else None
+        ch_script = dict(snap.get("chapters") or {}) if snap else {}
+
+    elif tweak_mode in ("face_privacy", "banner_subs"):
+        if not snap or not snap.get("plan"):
+            raise HTTPException(status_code=400, detail="Video này chưa có snapshot gốc để dựng lại lớp Mặt/Biển số hoặc Banner.")
+
+        plan_edit = dict(snap["plan"])
+        fp_cfg = dict(spec.get("face_privacy_cfg") or _fp.get_face_privacy_state(p_root).get("config") or {})
+        reuse_base: Path | None = snap.get("base_video")
+
+        if tweak_mode == "face_privacy":
+            req_fp = payload.get("face_privacy_cfg") if isinstance(payload.get("face_privacy_cfg"), dict) else {}
+            fp_cfg.update(req_fp)
+            ex_ranges = _parse_tweak_time_ranges(payload.get("exclude_time_ranges"))
+            fp_cfg["exclude_timeline_ranges"] = ex_ranges
+            # Face/plate blur runs per-segment so we do not reuse pre-blurred base_video
+            reuse_base = None
+        else:
+            if "title" in payload:
+                plan_edit["title"] = str(payload.get("title") or "").strip()
+            if "disclaimer_text" in payload:
+                plan_edit["disclaimer_text"] = str(payload.get("disclaimer_text") or "").strip()
+
+        sub_style = str(payload.get("subtitle_style") or spec.get("subtitle_style") or "editorial_clean")
+        hide_subs = bool(payload.get("hide_subtitles", spec.get("hide_subtitles", False)))
+        bgm_name = str(spec.get("bgm_track") or "")
+        bgm_fp = (DIR_BGM / Path(bgm_name).name) if bgm_name else None
+        base_save_p = None if reuse_base else (_snapshot_dir_for_output(ws_dir, dst_mp4.name) / "base_video.mp4")
+
+        _lf.render_longform_ffmpeg_vlog(
+            plan=plan_edit,
+            voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
+            srt_path=(None if (hide_subs or spec.get("mute_voice")) else snap.get("srt_path")),
+            bgm_path=(bgm_fp if bgm_fp and bgm_fp.exists() else None),
+            output_mp4=dst_mp4,
+            subtitle_style=sub_style,
+            color_preset=str(spec.get("color_preset") or "natural"),
+            content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
+            enable_motion_zoom=bool(spec.get("enable_motion_zoom", False)),
+            disable_vibe_filter=bool(spec.get("disable_vibe_filter", False)),
+            face_privacy_cfg=fp_cfg,
+            project_root=p_root,
+            subtitle_lang=str(spec.get("subtitle_lang") or "vi"),
+            audio_cues=spec.get("audio_cues"),
+            pacing_preset=str(spec.get("pacing_preset") or "auto"),
+            keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
+            save_base_video_path=base_save_p,
+            reuse_base_video_path=reuse_base,
+            cancel_event=PIPELINE_CANCEL_EVENT,
+        )
+        new_spec = {
+            **spec,
+            "face_privacy_cfg": fp_cfg,
+            "subtitle_style": sub_style,
+            "hide_subtitles": hide_subs,
+            "title": str(plan_edit.get("title") or spec.get("title") or ""),
+            "disclaimer_text": str(plan_edit.get("disclaimer_text") or spec.get("disclaimer_text") or ""),
+        }
+        eff_voice_wav = snap.get("voice_wav")
+        eff_srt_path = snap.get("srt_path")
+        ch_script = dict(snap.get("chapters") or {})
+    else:
+        raise HTTPException(status_code=400, detail=f"Chế độ tinh chỉnh không hợp lệ: {tweak_mode}")
+
+    final_mp4 = dst_mp4
+    if overwrite_orig:
+        shutil.move(str(dst_mp4), str(src_mp4))
+        final_mp4 = src_mp4
+
+    if snap and snap.get("plan"):
+        _save_longform_render_snapshot(
+            ws_dir,
+            final_mp4.name,
+            plan=snap["plan"],
+            chapter_script=ch_script or snap.get("chapters") or {},
+            voice_wav=eff_voice_wav,
+            srt_path=eff_srt_path,
+            render_spec=new_spec,
+        )
+
+    meta = _attach_output_assets(
+        p_root,
+        final_mp4,
+        {
+            "mode": "long_vlog_tweak",
+            "pipeline_category": "long_vlog",
+            "tweak_mode": tweak_mode,
+            "source_output": out_name,
+            "aspect_ratio": str(new_spec.get("aspect_ratio") or "16:9"),
+            "voice_preset": str(new_spec.get("voice_preset") or ""),
+            "bgm_track": str(new_spec.get("bgm_track") or ""),
+            "title": str(new_spec.get("title") or ""),
+        },
+    )
+    return {"ok": True, "output_name": final_mp4.name, "meta": meta}
 
 
 class ThreePreviewReq(BaseModel):

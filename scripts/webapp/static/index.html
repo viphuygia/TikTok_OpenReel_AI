@@ -1195,6 +1195,122 @@
   </div>
 
   <!-- Output Meta, Thumbnail & Social Copy Modal -->
+  <!-- QUICK TWEAK OUTPUT MODAL -->
+  <div id="quick-tweak-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4" onclick="closeQuickTweakModal()">
+    <div class="w-full max-w-2xl glass rounded-2xl border border-cyan-500/40 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]" onclick="event.stopPropagation()">
+      <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 class="text-sm sm:text-base font-bold text-cyan-200 truncate">⚡ Tinh chỉnh nhanh Output</h3>
+          <div id="qt-filename" class="text-[11px] text-zinc-400 truncate"></div>
+        </div>
+        <button type="button" onclick="closeQuickTweakModal()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 shrink-0">Đóng</button>
+      </div>
+      <div class="p-4 space-y-3.5 overflow-y-auto text-xs">
+        <div id="qt-layer-badge" class="text-[11px] rounded-xl px-3 py-2 bg-zinc-950/80 border border-zinc-800 text-zinc-300"></div>
+
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">Chọn phần muốn tinh chỉnh</label>
+          <select id="qt-mode" onchange="onQuickTweakModeChange()" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100 font-semibold">
+            <option value="audio_only">🎙️ Chỉ sửa Giọng đọc / Lời thoại / Nhạc nền (3–12 giây, giữ 100% hình)</option>
+            <option value="intro_3d">🗺️ Đổi / Gắn Intro 3D đầu video (từ Studio 3D)</option>
+            <option value="face_privacy">🛡️ Sửa Che Mặt / Biển số (kèm bỏ che theo khoảng giây)</option>
+            <option value="banner_subs">🏷️ Sửa Banner / Tiêu đề / Phụ đề</option>
+          </select>
+        </div>
+
+        <!-- Audio Only Panel -->
+        <div id="qt-panel-audio" class="space-y-3 rounded-xl bg-zinc-950/70 border border-zinc-800 p-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] text-zinc-400 mb-1">Giọng đọc</label>
+              <select id="qt-voice" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-zinc-100"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-zinc-400 mb-1">Nhạc nền BGM</label>
+              <select id="qt-bgm" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-zinc-100"></select>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <label class="flex items-center gap-2 cursor-pointer text-zinc-200">
+              <input id="qt-mute-voice" type="checkbox" class="accent-cyan-500" />
+              <span>Tắt giọng đọc (chỉ giữ nhạc nền)</span>
+            </label>
+            <div class="flex items-center gap-2">
+              <span class="text-zinc-400">Âm lượng BGM:</span>
+              <input id="qt-bgm-vol" type="range" min="0" max="0.6" step="0.02" value="0.20" oninput="document.getElementById('qt-bgm-vol-lbl').textContent=Math.round(this.value*100)+'%'" class="w-28 accent-cyan-500" />
+              <span id="qt-bgm-vol-lbl" class="mono text-cyan-300 w-9">20%</span>
+            </div>
+          </div>
+          <div id="qt-chapters-wrap" class="space-y-2 hidden">
+            <div class="text-[11px] font-semibold text-amber-300">📝 Sửa nhanh lời thoại từng chương (sẽ tự TTS lại nếu bạn sửa chữ):</div>
+            <div id="qt-chapters-list" class="space-y-2 max-h-44 overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+
+        <!-- Intro 3D Panel -->
+        <div id="qt-panel-intro3d" class="hidden space-y-2.5 rounded-xl bg-zinc-950/70 border border-cyan-500/25 p-3">
+          <label class="block text-[11px] text-cyan-200 font-semibold">Chọn clip Intro 3D từ Kho Studio 3D:</label>
+          <select id="qt-intro3d" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-zinc-100"></select>
+        </div>
+
+        <!-- Face Privacy Panel -->
+        <div id="qt-panel-privacy" class="hidden space-y-2.5 rounded-xl bg-zinc-950/70 border border-amber-500/25 p-3">
+          <div class="grid grid-cols-2 gap-3">
+            <label class="flex items-center gap-2 cursor-pointer text-zinc-200">
+              <input id="qt-fp-enabled" type="checkbox" class="accent-amber-500" />
+              <span>Bật che mặt AI</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-zinc-200">
+              <input id="qt-plate-enabled" type="checkbox" class="accent-amber-500" />
+              <span>Bật che biển số AI</span>
+            </label>
+          </div>
+          <div>
+            <label class="block text-[11px] text-amber-200 mb-1">⏱️ Khoảng giây muốn BỎ CHE mặt/biển số (nếu bị nhận nhầm):</label>
+            <input id="qt-exclude-ranges" type="text" placeholder="VD: 12-18, 45-52 hoặc 01:15-01:22" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-zinc-100 mono" />
+            <p class="text-[10px] text-zinc-500 mt-1">Gợi ý: Để giữ chọn lọc từng ID khuôn mặt/biển số chi tiết hơn, có thể dùng nút "✏️ Sửa cấu hình".</p>
+          </div>
+        </div>
+
+        <!-- Banner / Subs Panel -->
+        <div id="qt-panel-banner" class="hidden space-y-2.5 rounded-xl bg-zinc-950/70 border border-indigo-500/25 p-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] text-zinc-400 mb-1">Tiêu đề Banner</label>
+              <input id="qt-title" type="text" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-zinc-100" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-zinc-400 mb-1">Nhãn Disclaimer / Cảnh báo</label>
+              <input id="qt-disclaimer" type="text" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-zinc-100" />
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <span class="text-zinc-400">Kiểu phụ đề:</span>
+              <select id="qt-sub-style" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-zinc-100">
+                <option value="editorial_clean">Editorial Clean</option>
+                <option value="cinematic_karaoke">Cinematic Karaoke</option>
+                <option value="tiktok_bold">TikTok Bold</option>
+              </select>
+            </div>
+            <label class="flex items-center gap-2 cursor-pointer text-zinc-200">
+              <input id="qt-hide-subs" type="checkbox" class="accent-indigo-500" />
+              <span>Ẩn phụ đề</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label class="flex items-center gap-2 cursor-pointer text-[11px] text-zinc-300">
+            <input id="qt-overwrite" type="checkbox" class="accent-rose-500" />
+            <span>Ghi đè file gốc (mặc định tạo bản `_tweak` mới cho an toàn)</span>
+          </label>
+          <button type="button" id="btn-qt-run" onclick="runQuickTweakOutput()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-600 hover:from-cyan-500 hover:to-emerald-500 text-white font-bold shadow-lg">⚡ Áp dụng &amp; Xuất Video</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="output-meta-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4" onclick="closeOutputMetaModal()">
     <div class="w-full max-w-2xl rounded-2xl border border-cyan-500/40 bg-studio-card shadow-2xl overflow-hidden flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
       <div class="px-4 sm:px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-2 bg-studio-panel">
@@ -10888,7 +11004,10 @@
                         <button type="button" onclick="cloneOutputAspect('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '16:9' : '9:16'}', 'rerender-q-${safeDomId}')" title="Giữ nguyên 100% kịch bản, giọng đọc, vibe & style — chỉ đổi khung hình" class="py-1 px-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-semibold truncate">${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '🖥️ Đổi sang 16:9' : '📱 Đổi sang 9:16'}</button>
                         <button type="button" onclick="openCloneVibeModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${escapeHtml(o.content_vibe || 'outdoor_picnic')}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '9:16' : '16:9'}', '${escapeHtml(defaultTargetQ)}')" title="Nhân bản cấu hình video này sang Vibe mới và thêm nhanh vào hàng đợi" class="py-1 px-2 rounded-lg bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/45 text-pink-200 font-semibold truncate">🎨 Nhân bản Vibe (+HĐ)</button>
                       </div>
-                      <button type="button" onclick="editAndRerenderOutput('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Nạp lại toàn bộ cấu hình của video này (gồm cả lưới chọn lại Mặt/Biển số, Nhạc, Giọng, Brief) vào Modal để sửa & render lại" class="w-full py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/45 text-[11px] font-semibold text-amber-200">✏️ Sửa cấu hình (Mặt, Biển số, Nhạc...) &amp; Render lại</button>
+                      <div class="grid grid-cols-2 gap-1.5">
+                        <button type="button" onclick="openQuickTweakModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Sửa nhanh Giọng đọc, Nhạc nền (3-12s không render lại hình), Intro 3D, Mặt/Biển số theo giây, Banner/Phụ đề" class="py-1.5 px-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-[11px] font-semibold text-cyan-200 truncate">⚡ Tinh chỉnh nhanh</button>
+                        <button type="button" onclick="editAndRerenderOutput('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Nạp lại toàn bộ cấu hình của video này (gồm cả lưới chọn lại Mặt/Biển số, Nhạc, Giọng, Brief) vào Modal để sửa & render lại" class="py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/45 text-[11px] font-semibold text-amber-200 truncate">✏️ Sửa toàn bộ</button>
+                      </div>
                     </div>
                   </div>`;
               }).join('')
@@ -11394,6 +11513,146 @@
         onThreeCachedChange();
       }
       toast(`📌 Đã gắn "${filename}" làm Intro 3D cho video!`, 'success');
+    }
+
+    const quickTweakState = { projectId: '', outputName: '', chaptersCount: 0 };
+
+    function closeQuickTweakModal() {
+      const m = document.getElementById('quick-tweak-modal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+
+    function onQuickTweakModeChange() {
+      const mode = document.getElementById('qt-mode')?.value || 'audio_only';
+      document.getElementById('qt-panel-audio')?.classList.toggle('hidden', mode !== 'audio_only');
+      document.getElementById('qt-panel-intro3d')?.classList.toggle('hidden', mode !== 'intro_3d');
+      document.getElementById('qt-panel-privacy')?.classList.toggle('hidden', mode !== 'face_privacy');
+      document.getElementById('qt-panel-banner')?.classList.toggle('hidden', mode !== 'banner_subs');
+    }
+
+    async function openQuickTweakModal(projectId, outputName) {
+      quickTweakState.projectId = projectId;
+      quickTweakState.outputName = outputName;
+      const fnEl = document.getElementById('qt-filename');
+      if (fnEl) fnEl.textContent = `${projectId} / ${outputName}`;
+      const m = document.getElementById('quick-tweak-modal');
+      if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+      onQuickTweakModeChange();
+      try {
+        const res = await api(`/api/outputs/tweak-info?project_id=${encodeURIComponent(projectId)}&output_name=${encodeURIComponent(outputName)}`);
+        const spec = res.spec || {};
+        const fp = res.face_privacy_cfg || {};
+        const badge = document.getElementById('qt-layer-badge');
+        if (badge) {
+          badge.innerHTML = res.has_base_video
+            ? '✅ <b class="text-emerald-300">Có đủ lớp nền tách rời (base_video + snapshot)</b> — Sửa Giọng/Nhạc mất ~5s, sửa Banner/Intro 3D bỏ qua bước cắt ghép clip thô!'
+            : (res.has_snapshot
+              ? '⚡ <b class="text-cyan-300">Có snapshot cấu hình &amp; giọng đọc</b> — Sửa Giọng/Nhạc/Intro 3D chạy cực nhanh (~5-15s).'
+              : 'ℹ️ Video cũ chưa có snapshot: vẫn hỗ trợ <b>đổi Giọng/Nhạc nền (-c:v copy)</b> &amp; <b>gắn Intro 3D</b> siêu nhanh.');
+        }
+
+        const vSel = document.getElementById('qt-voice');
+        if (vSel) {
+          const voices = Array.isArray(res.voices) ? res.voices : [];
+          vSel.innerHTML = voices.map((v) => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.label || v.id)}</option>`).join('') || '<option value="edge_hoaimy_koc">Hoài My (KOC)</option>';
+          if (spec.voice_preset && spec.voice_preset !== 'muted') vSel.value = spec.voice_preset;
+        }
+        const bSel = document.getElementById('qt-bgm');
+        if (bSel) {
+          const bgms = Array.isArray(res.bgms) ? res.bgms : [];
+          bSel.innerHTML = '<option value="">(Không nhạc nền)</option>' + bgms.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+          if (spec.bgm_track) bSel.value = spec.bgm_track;
+        }
+        const muteEl = document.getElementById('qt-mute-voice');
+        if (muteEl) muteEl.checked = !!spec.mute_voice;
+
+        const chList = Array.isArray(res.chapters) ? res.chapters : [];
+        quickTweakState.chaptersCount = chList.length;
+        const chWrap = document.getElementById('qt-chapters-wrap');
+        const chBox = document.getElementById('qt-chapters-list');
+        if (chWrap && chBox) {
+          chWrap.classList.toggle('hidden', chList.length === 0);
+          chBox.innerHTML = chList.map((c, idx) => `
+            <div class="space-y-1">
+              <div class="text-[10px] text-zinc-400 font-semibold">${escapeHtml(c.title)}</div>
+              <textarea data-qt-ch="${idx}" rows="2" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">${escapeHtml(c.narration)}</textarea>
+            </div>`).join('');
+        }
+
+        const i3Sel = document.getElementById('qt-intro3d');
+        if (i3Sel) {
+          const clips = Array.isArray(res.three_clips) ? res.three_clips : [];
+          i3Sel.innerHTML = clips.length
+            ? clips.map((it) => `<option value="${escapeHtml(it.filename)}">${escapeHtml(it.title || it.filename)} (${escapeHtml(it.aspect_ratio)} · ${it.duration_sec}s)</option>`).join('')
+            : '<option value="">(Chưa có clip trong Kho Studio 3D)</option>';
+        }
+
+        const fpChk = document.getElementById('qt-fp-enabled');
+        const plChk = document.getElementById('qt-plate-enabled');
+        const exEl = document.getElementById('qt-exclude-ranges');
+        if (fpChk) fpChk.checked = !!fp.enabled;
+        if (plChk) plChk.checked = !!fp.plate_blur_enabled;
+        if (exEl) {
+          const rngs = Array.isArray(fp.exclude_timeline_ranges) ? fp.exclude_timeline_ranges : [];
+          exEl.value = rngs.map((r) => `${r[0]}-${r[1]}`).join(', ');
+        }
+
+        const titEl = document.getElementById('qt-title');
+        const disEl = document.getElementById('qt-disclaimer');
+        const subEl = document.getElementById('qt-sub-style');
+        const hideSubEl = document.getElementById('qt-hide-subs');
+        if (titEl) titEl.value = spec.title || '';
+        if (disEl) disEl.value = spec.disclaimer_text || '';
+        if (subEl && spec.subtitle_style) subEl.value = spec.subtitle_style;
+        if (hideSubEl) hideSubEl.checked = !!spec.hide_subtitles;
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function runQuickTweakOutput() {
+      const mode = document.getElementById('qt-mode')?.value || 'audio_only';
+      const btn = document.getElementById('btn-qt-run');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang xử lý...'; }
+      try {
+        const chapters_texts = [];
+        document.querySelectorAll('[data-qt-ch]').forEach((el) => {
+          chapters_texts.push(el.value);
+        });
+        const payload = {
+          project_id: quickTweakState.projectId,
+          output_name: quickTweakState.outputName,
+          tweak_mode: mode,
+          voice_preset: document.getElementById('qt-voice')?.value || '',
+          bgm_track: document.getElementById('qt-bgm')?.value || '',
+          bgm_volume: parseFloat(document.getElementById('qt-bgm-vol')?.value || '0.20'),
+          mute_voice: !!document.getElementById('qt-mute-voice')?.checked,
+          chapters_texts: chapters_texts.length ? chapters_texts : null,
+          intro_3d_filename: document.getElementById('qt-intro3d')?.value || '',
+          face_privacy_cfg: {
+            enabled: !!document.getElementById('qt-fp-enabled')?.checked,
+            plate_blur_enabled: !!document.getElementById('qt-plate-enabled')?.checked,
+          },
+          exclude_time_ranges: document.getElementById('qt-exclude-ranges')?.value || '',
+          title: document.getElementById('qt-title')?.value || '',
+          disclaimer_text: document.getElementById('qt-disclaimer')?.value || '',
+          subtitle_style: document.getElementById('qt-sub-style')?.value || 'editorial_clean',
+          hide_subtitles: !!document.getElementById('qt-hide-subs')?.checked,
+          overwrite_original: !!document.getElementById('qt-overwrite')?.checked,
+        };
+        const res = await api('/api/outputs/quick-tweak', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        closeQuickTweakModal();
+        toast(`⚡ Đã tinh chỉnh xong: ${res.output_name}`, 'success');
+        if (typeof loadOutputGallery === 'function') loadOutputGallery();
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '⚡ Áp dụng & Xuất Video'; }
+      }
     }
 
     function editAndRerenderActiveMeta() {

@@ -3777,6 +3777,8 @@ def render_longform_ffmpeg_vlog(
     audio_cues: dict[str, Any] | None = None,
     pacing_preset: str = "auto",
     intro_3d_mp4: Path | None = None,
+    save_base_video_path: Path | None = None,
+    reuse_base_video_path: Path | None = None,
     progress_cb: Any = None,
     cancel_event: Any = None,
 ) -> dict[str, Any]:
@@ -3952,44 +3954,66 @@ def render_longform_ffmpeg_vlog(
             if isinstance(face_privacy_cfg, dict) and (
                 face_privacy_cfg.get("enabled") or face_privacy_cfg.get("plate_blur_enabled")
             ):
-                import face_privacy as _fp
+                skip_seg_privacy = False
+                ex_ranges = face_privacy_cfg.get("exclude_timeline_ranges") or []
+                for rng in ex_ranges:
+                    if isinstance(rng, (list, tuple)) and len(rng) >= 2:
+                        try:
+                            rs, re_ = float(rng[0]), float(rng[1])
+                            ov_len = min(seg_tl_en, re_) - max(seg_tl_st, rs)
+                            if ov_len > 0 and ov_len >= (dur * 0.45):
+                                skip_seg_privacy = True
+                                break
+                        except Exception:
+                            pass
+                if not skip_seg_privacy:
+                    import face_privacy as _fp
 
-                _fp.apply_face_privacy_to_clip(
-                    seg_out,
-                    project_root or PROJECT_ROOT,
-                    override_cfg=face_privacy_cfg,
-                    ffmpeg_bin=ffmpeg_bin,
-                )
+                    _fp.apply_face_privacy_to_clip(
+                        seg_out,
+                        project_root or PROJECT_ROOT,
+                        override_cfg=face_privacy_cfg,
+                        ffmpeg_bin=ffmpeg_bin,
+                    )
             if progress_cb:
                 with prog_lock:
                     done_count += 1
                     progress_cb(done_count, total_segs)
             return idx, seg_out
 
-        worker_cap = int(rg_limits.get("ffmpeg_workers") or (2 if (max(target_w, target_h) >= 3000 and vcodec_seg == "h264_nvenc") else 3))
-        max_workers = min(worker_cap, max(1, total_segs))
-        with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
-            futs = [pool.submit(_cut_one_seg, idx, seg) for idx, seg in enumerate(segments, start=1)]
-            try:
-                for fut in _cf.as_completed(futs):
-                    s_idx, s_path = fut.result()
-                    seg_results[s_idx] = s_path
-            except Exception:
-                for f in futs:
-                    f.cancel()
-                raise
-        seg_files = [seg_results[i] for i in range(1, total_segs + 1)]
-
-        concat_list = tmp_path / "concat.txt"
-        concat_list.write_text("\n".join(f"file '{p.as_posix()}'" for p in seg_files), encoding="utf-8")
         merged_video = tmp_path / "merged_raw.mp4"
-        c_proc = _run_cancellable_subprocess(
-            [ffmpeg_bin, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(merged_video)],
-            cancel_event=cancel_event,
-            timeout=240,
-        )
-        if c_proc.returncode != 0:
-            raise RuntimeError(f"Ghép concat video lỗi: {(c_proc.stderr or '')[-300:]}")
+        if reuse_base_video_path is not None and Path(reuse_base_video_path).exists() and Path(reuse_base_video_path).stat().st_size > 8192:
+            shutil.copy2(Path(reuse_base_video_path), merged_video)
+        else:
+            worker_cap = int(rg_limits.get("ffmpeg_workers") or (2 if (max(target_w, target_h) >= 3000 and vcodec_seg == "h264_nvenc") else 3))
+            max_workers = min(worker_cap, max(1, total_segs))
+            with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                futs = [pool.submit(_cut_one_seg, idx, seg) for idx, seg in enumerate(segments, start=1)]
+                try:
+                    for fut in _cf.as_completed(futs):
+                        s_idx, s_path = fut.result()
+                        seg_results[s_idx] = s_path
+                except Exception:
+                    for f in futs:
+                        f.cancel()
+                    raise
+            seg_files = [seg_results[i] for i in range(1, total_segs + 1)]
+
+            concat_list = tmp_path / "concat.txt"
+            concat_list.write_text("\n".join(f"file '{p.as_posix()}'" for p in seg_files), encoding="utf-8")
+            c_proc = _run_cancellable_subprocess(
+                [ffmpeg_bin, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(merged_video)],
+                cancel_event=cancel_event,
+                timeout=240,
+            )
+            if c_proc.returncode != 0:
+                raise RuntimeError(f"Ghép concat video lỗi: {(c_proc.stderr or '')[-300:]}")
+            if save_base_video_path is not None:
+                try:
+                    Path(save_base_video_path).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(merged_video, Path(save_base_video_path))
+                except Exception:
+                    pass
 
         # Single final master pass: Remotion transparent overlays + ASS subs + sidechain ducked audio
         ass_file = tmp_path / "subs.ass"
