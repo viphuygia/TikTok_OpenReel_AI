@@ -7,7 +7,7 @@ import { VlogChapterCard } from './templates/vlog/VlogChapterCard';
 import { VlogOutro } from './templates/vlog/VlogOutro';
 import { VlogStickerOverlay } from './templates/vlog/VlogStickerOverlay';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
-import { ThreeTitleGlass, ThreeTravelMap, ThreeTitleGlassProps, ThreeTravelMapProps } from './templates/vlog/ThreeScenes';
+import { ThreeTitleGlass, ThreeTravelMap, ThreePolaroidWall, ThreeTitleGlassProps, ThreeTravelMapProps, ThreePolaroidWallProps } from './templates/vlog/ThreeScenes';
 import { VlogIntroProps, VlogChapterProps, VlogOutroProps, VlogStickerProps } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -228,6 +228,23 @@ export const RemotionRoot: React.FC = () => {
           aspectRatio: '16:9',
           durationSec: 4,
         } as ThreeTravelMapProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="ThreePolaroidWall"
+        component={ThreePolaroidWall}
+        durationInFrames={120}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          title: 'KHOẢNH KHẮC ĐÁNG NHỚ',
+          subtitle: '',
+          photos: [],
+          accentColor: '#F59E0B',
+          aspectRatio: '16:9',
+          durationSec: 4,
+        } as ThreePolaroidWallProps}
         calculateMetadata={calcVlogMeta}
       />
     </>

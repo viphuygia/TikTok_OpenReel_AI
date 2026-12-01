@@ -10703,10 +10703,31 @@ class ThreePreviewReq(BaseModel):
     title: str = "HÀNH TRÌNH TRẢI NGHIỆM"
     subtitle: str = ""
     route_points: str = ""
+    stops: list[dict[str, Any]] = Field(default_factory=list)
+    car_color: str = "#facc15"
+    show_characters: bool = True
+    photos: list[str] = Field(default_factory=list)
     accent_color: str = "#38BDF8"
     aspect_ratio: str = "16:9"
     duration_sec: float = 4.0
     force_rerender: bool = False
+
+
+def _agy_text_caller(model: str | None = None):
+    def _call(prompt: str) -> str:
+        try:
+            res = call_agy_cli(
+                prompt,
+                model=model,
+                effort="low",
+                mode="auto",
+                disable_slash_commands=True,
+                timeout=90,
+            )
+            return str(res.get("response") or "")
+        except Exception:
+            return ""
+    return _call
 
 
 @app.get("/api/three/cache")
@@ -10736,12 +10757,139 @@ def api_preview_three_scene(req: ThreePreviewReq):
         title=req.title,
         subtitle=req.subtitle,
         route_points=pts,
+        stops=req.stops,
+        car_color=req.car_color,
+        show_characters=req.show_characters,
+        photos=req.photos,
         accent_color=req.accent_color,
         aspect_ratio=req.aspect_ratio,
         duration_sec=req.duration_sec,
         force_rerender=req.force_rerender,
     )
     return res
+
+
+@app.post("/api/three/resolve-route")
+def api_resolve_three_route(payload: dict[str, Any]):
+    import vn_geo as _vg
+
+    raw_stops = payload.get("stops") if isinstance(payload.get("stops"), list) else []
+    brief_text = str(payload.get("brief_text") or "").strip()
+    agy_model = str(payload.get("agy_model") or "").strip() or None
+    caller = _agy_text_caller(agy_model)
+
+    suggested_title = ""
+    suggested_subtitle = ""
+
+    if brief_text and not raw_stops:
+        prompt = (
+            "Bạn là chuyên gia du lịch Việt Nam. Từ nội dung/brief video dưới đây, hãy trích xuất "
+            "lộ trình 2 đến 5 điểm đến tại Việt Nam theo đúng thứ tự hành trình, chọn phương tiện "
+            "'plane' (nếu bay đường dài >500km hoặc ra đảo như Phú Quốc, Côn Đảo) hoặc 'car' (xe ô tô VF3), "
+            "và gợi ý title + subtitle ngắn gọn tiếng Việt.\n"
+            "Chỉ trả về JSON thuần túy theo mẫu:\n"
+            '{"title":"...","subtitle":"...","stops":[{"name":"Hà Nội","vehicle":"car"},{"name":"Đà Nẵng","vehicle":"plane"}]}\n\n'
+            f"Nội dung:\n{brief_text[:2000]}"
+        )
+        raw_resp = caller(prompt)
+        if raw_resp:
+            m = re.search(r"\{[\s\S]*\}", raw_resp)
+            if m:
+                try:
+                    parsed = json.loads(m.group(0))
+                    if isinstance(parsed, dict):
+                        suggested_title = str(parsed.get("title") or "").strip()
+                        suggested_subtitle = str(parsed.get("subtitle") or "").strip()
+                        if isinstance(parsed.get("stops"), list):
+                            raw_stops = parsed["stops"]
+                except Exception:
+                    pass
+
+    resolved: list[dict[str, Any]] = []
+    unresolved: list[str] = []
+    for item in raw_stops[:8]:
+        if isinstance(item, str):
+            name = item.strip()
+            veh = "car"
+        elif isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+            veh = "plane" if str(item.get("vehicle") or "car").strip().lower() == "plane" else "car"
+        else:
+            continue
+        if not name:
+            continue
+        coords = _vg.resolve_place_coords(name, agy_caller=caller)
+        if isinstance(coords, dict) and coords.get("lat") is not None and coords.get("lon") is not None:
+            resolved.append({
+                "name": str(coords.get("name") or name),
+                "lat": float(coords["lat"]),
+                "lon": float(coords["lon"]),
+                "vehicle": veh,
+                "source": str(coords.get("source") or "db"),
+            })
+        else:
+            unresolved.append(name)
+
+    total_km = 0.0
+    for i in range(1, len(resolved)):
+        a, b = resolved[i - 1], resolved[i]
+        total_km += _vg.haversine_km(a["lat"], a["lon"], b["lat"], b["lon"])
+
+    return {
+        "ok": True,
+        "stops": resolved,
+        "unresolved": unresolved,
+        "total_km": round(total_km, 1),
+        "title": suggested_title,
+        "subtitle": suggested_subtitle,
+    }
+
+
+@app.post("/api/three/suggest-from-project")
+def api_suggest_three_from_project(payload: dict[str, Any]):
+    import best_photos as _bp
+
+    pid = str(payload.get("project_id") or "").strip() or ACTIVE_PROJECT_ID
+    p_root = get_project_root(pid)
+    ws_dir = p_root / "04_workspace"
+    cfg_p = ws_dir / "longform_config.json"
+    lf_cfg: dict[str, Any] = {}
+    if cfg_p.exists():
+        try:
+            raw = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+            if isinstance(raw, dict):
+                lf_cfg = raw
+        except Exception:
+            lf_cfg = {}
+
+    st = _bp.load_best_photos_state(p_root)
+    ts = int(st.get("updated_at") or 0)
+    photos_raw = _attach_best_photo_urls(st.get("photos") or [], pid, ts)
+    photos_out: list[dict[str, Any]] = []
+    for row in photos_raw[:12]:
+        fn = str(row.get("filename") or "").strip()
+        if not fn:
+            continue
+        fp = Path(str(row.get("path") or "")).resolve() if row.get("path") else (ws_dir / "best_photos" / fn).resolve()
+        if not fp.exists():
+            fp = (ws_dir / "best_photos" / fn).resolve()
+        photos_out.append(
+            {
+                "filename": fn,
+                "path": str(fp),
+                "url": row.get("url") or "",
+                "thumb_url": row.get("thumb_url") or row.get("url") or "",
+            }
+        )
+
+    return {
+        "ok": True,
+        "project_id": pid,
+        "vlog_title": str(lf_cfg.get("vlog_title") or "").strip(),
+        "product_note": str(lf_cfg.get("product_note") or "").strip(),
+        "aspect_ratio": str(lf_cfg.get("aspect_ratio") or "16:9"),
+        "photos": photos_out,
+    }
 
 
 @app.get("/api/projects/outputs/thumbnail")

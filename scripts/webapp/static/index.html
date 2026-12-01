@@ -402,33 +402,32 @@
               <!-- Three.js 3D Intro / Travel Map (Pre-rendered & Reusable) -->
               <div id="longform-three-box" class="rounded-lg bg-zinc-950/75 border border-cyan-500/35 p-2.5 space-y-2 text-[11px]">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="font-semibold text-cyan-200">✨ Cảnh 3D Three.js (Dựng tách pha + Xem trước + Dùng lại)</span>
-                  <button type="button" id="btn-three-preview" onclick="previewThreeScene()" class="px-2.5 py-1 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-cyan-100 font-semibold">🎬 Dựng thử &amp; Xem trước 3D (4s)</button>
+                  <span class="font-semibold text-cyan-200">🗺️ Intro 3D Three.js (Từ Studio 3D)</span>
+                  <button type="button" onclick="openStudio3DFromModal()" class="px-2.5 py-1 rounded-lg bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/50 text-cyan-100 font-semibold">🗺️ Mở Studio 3D</button>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label class="block text-[10px] text-zinc-400 mb-0.5">Mẫu cảnh 3D:</label>
+                    <label class="block text-[10px] text-zinc-400 mb-0.5">Chế độ gắn Intro 3D:</label>
                     <select id="longform-three-mode" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
                       <option value="off">Tắt (Mặc định)</option>
                       <option value="auto">🤖 AI Tự chọn theo Vibe &amp; Brief</option>
                       <option value="3d_title_glass">✨ Thẻ Kính 3D + Bokeh (Intro)</option>
                       <option value="3d_travel_map">🗺️ Bản Đồ Hành Trình 3D (Travel)</option>
+                      <option value="3d_polaroid_wall">🖼️ Tường Ảnh Polaroid 3D</option>
                     </select>
                   </div>
                   <div>
-                    <label class="block text-[10px] text-zinc-400 mb-0.5">📚 Dùng lại từ Kho 3D đã dựng:</label>
+                    <label class="block text-[10px] text-zinc-400 mb-0.5">📚 Chọn clip đã dựng từ Kho Studio 3D:</label>
                     <select id="longform-three-cached" onchange="onThreeCachedChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="">-- Tạo mới theo cấu hình --</option>
+                      <option value="">-- Tự dựng mới nếu bật chế độ trên --</option>
                     </select>
                   </div>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input id="longform-three-title" type="text" placeholder="Tiêu đề cảnh 3D (để trống = AI tự lấy từ Brief/Tiêu đề)..." class="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100" />
-                  <input id="longform-three-routes" type="text" placeholder="Điểm đến bản đồ 3D (VD: Sài Gòn, Đà Nẵng, Huế, Hội An)..." class="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100" />
-                </div>
+                <input id="longform-three-title" type="hidden" value="" />
+                <input id="longform-three-routes" type="hidden" value="" />
                 <div id="three-preview-wrap" class="hidden pt-1 space-y-1">
                   <div class="text-[10px] text-emerald-300 font-semibold" id="three-preview-label"></div>
-                  <video id="three-preview-video" controls playsinline class="w-full max-h-48 rounded-lg bg-black border border-zinc-800"></video>
+                  <video id="three-preview-video" controls playsinline class="w-full max-h-40 rounded-lg bg-black border border-zinc-800"></video>
                 </div>
               </div>
             </div>
@@ -1443,6 +1442,9 @@
       </button>
       <button data-tab="tab8" onclick="switchTab('tab8')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
         📁 Quản lý Project
+      </button>
+      <button data-tab="tab9" onclick="switchTab('tab9')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-cyan-200 hover:bg-zinc-800 transition whitespace-nowrap">
+        🗺️ Studio 3D
       </button>
     </div>
   </header>
@@ -2969,6 +2971,144 @@
       </div>
     </section>
 
+    <!-- TAB 9: STUDIO 3D (Bản đồ Việt Nam 3D + Polaroid + Kính 3D) -->
+    <section id="tab9" class="tab-panel hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-cyan-200 flex items-center gap-2">🗺️ Studio 3D Three.js</h2>
+          <p class="text-xs text-zinc-400">Dựng cảnh 3D bản đồ Việt Nam (đủ Hoàng Sa, Trường Sa), xe VinFast VF3, máy bay, nhân vật du lịch hoặc tường ảnh Polaroid 3D — lưu vào kho tái sử dụng cho mọi video.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="suggestStudio3DFromProject()" class="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/50 text-indigo-100 text-xs font-semibold">✨ Nạp gợi ý từ Project hiện tại</button>
+          <button type="button" onclick="refreshStudio3DLibrary()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold">🔄 Làm mới Kho 3D</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Left: 3D Configurator -->
+        <div class="lg:col-span-7 rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label class="block text-[11px] text-zinc-400 mb-1">Mẫu cảnh 3D</label>
+              <select id="s3d-template" onchange="onStudio3DTemplateChange()" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100">
+                <option value="3d_travel_map">🗺️ Bản Đồ Việt Nam 3D (Travel)</option>
+                <option value="3d_polaroid_wall">🖼️ Tường Ảnh Polaroid 3D</option>
+                <option value="3d_title_glass">✨ Thẻ Kính 3D + Bokeh (Intro)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-zinc-400 mb-1">Khung hình</label>
+              <select id="s3d-aspect" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100">
+                <option value="16:9">16:9 (Vlog / YouTube)</option>
+                <option value="9:16">9:16 (TikTok / Reels)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-zinc-400 mb-1">Thời lượng (giây)</label>
+              <input id="s3d-duration" type="number" min="2" max="10" step="0.5" value="5" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100 mono" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label class="block text-[11px] text-zinc-400 mb-1">Tiêu đề chính</label>
+              <input id="s3d-title" type="text" value="HÀNH TRÌNH XUYÊN VIỆT" placeholder="VD: ĐÀ LẠT MÙ SƯƠNG 2026" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-zinc-400 mb-1">Phụ đề / Tagline</label>
+              <input id="s3d-subtitle" type="text" value="Khám phá Việt Nam" placeholder="VD: VF3 Roadtrip · 1.250 km" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+            </div>
+          </div>
+
+          <!-- Travel Map specific controls -->
+          <div id="s3d-travel-panel" class="space-y-3 rounded-xl bg-zinc-950/70 border border-cyan-500/25 p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-cyan-200">🚗 Lộ trình &amp; Phương tiện trên Bản đồ Việt Nam (có Hoàng Sa &amp; Trường Sa)</span>
+              <span id="s3d-route-km" class="text-[11px] text-emerald-300 font-semibold"></span>
+            </div>
+
+            <!-- AI Brief parser -->
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="s3d-brief-input" type="text" placeholder="Dán nhanh nội dung/brief chuyến đi (VD: Bay từ Hà Nội vào Đà Nẵng rồi lái VF3 đi Hội An, Quy Nhơn)..." class="flex-1 rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100" />
+              <button type="button" id="btn-s3d-ai-brief" onclick="parseStudio3DBrief()" class="px-3 py-1.5 rounded-xl bg-violet-600/35 hover:bg-violet-600/50 border border-violet-400/50 text-violet-100 text-xs font-semibold whitespace-nowrap">🤖 AI đọc Brief → Gợi ý</button>
+            </div>
+
+            <!-- Stops list -->
+            <div id="s3d-stops-list" class="space-y-2"></div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="addStudio3DStop()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-200 text-xs font-semibold">+ Thêm chặng</button>
+                <button type="button" id="btn-s3d-resolve" onclick="resolveStudio3DStops()" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 text-xs font-semibold">📍 Tra tọa độ GPS (3 tầng)</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-3 text-xs">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-zinc-400 text-[11px]">Màu xe VF3:</span>
+                  <button type="button" onclick="setStudio3DCarColor('#facc15')" title="Vàng Summer" class="w-5 h-5 rounded-full bg-yellow-400 border-2 border-white/60"></button>
+                  <button type="button" onclick="setStudio3DCarColor('#38bdf8')" title="Xanh Iris" class="w-5 h-5 rounded-full bg-sky-400 border-2 border-white/40"></button>
+                  <button type="button" onclick="setStudio3DCarColor('#fb7185')" title="Hồng Phấn" class="w-5 h-5 rounded-full bg-rose-400 border-2 border-white/40"></button>
+                  <button type="button" onclick="setStudio3DCarColor('#f8fafc')" title="Trắng Ngọc Trai" class="w-5 h-5 rounded-full bg-slate-100 border-2 border-white/40"></button>
+                  <button type="button" onclick="setStudio3DCarColor('#4ade80')" title="Xanh Lá" class="w-5 h-5 rounded-full bg-green-400 border-2 border-white/40"></button>
+                  <input id="s3d-car-color" type="color" value="#facc15" class="w-6 h-6 rounded bg-transparent border-0 cursor-pointer" />
+                </div>
+                <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-zinc-200">
+                  <input id="s3d-show-chars" type="checkbox" checked class="accent-cyan-500" />
+                  <span>🧍 Hiện nhân vật du lịch</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Polaroid Wall specific controls -->
+          <div id="s3d-polaroid-panel" class="hidden space-y-2.5 rounded-xl bg-zinc-950/70 border border-amber-500/25 p-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-amber-200">🖼️ Chọn tối đa 6 ảnh từ Project (Tách Ảnh Đẹp)</span>
+              <span id="s3d-polaroid-count" class="text-[11px] text-zinc-400">0/6 đã chọn</span>
+            </div>
+            <div id="s3d-polaroid-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-56 overflow-y-auto pr-1">
+              <div class="col-span-full text-xs text-zinc-500 py-4 text-center">Bấm "✨ Nạp gợi ý từ Project hiện tại" để tải ảnh đẹp.</div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div class="flex items-center gap-2 text-xs">
+              <span class="text-zinc-400 text-[11px]">Màu nhấn:</span>
+              <input id="s3d-accent" type="color" value="#38BDF8" class="w-7 h-7 rounded bg-transparent border-0 cursor-pointer" />
+              <label class="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer ml-2">
+                <input id="s3d-force" type="checkbox" class="accent-cyan-500" />
+                <span>Render lại từ đầu</span>
+              </label>
+            </div>
+            <button type="button" id="btn-s3d-render" onclick="renderStudio3DScene()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white text-xs font-bold shadow-lg shadow-cyan-950/50">🎬 Dựng Cảnh 3D &amp; Lưu Vào Kho</button>
+          </div>
+        </div>
+
+        <!-- Right: Live Preview + Saved 3D Library -->
+        <div class="lg:col-span-5 space-y-4">
+          <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-white">📺 Xem trước Video 3D</span>
+              <span id="s3d-preview-status" class="text-[11px] text-cyan-300">Chưa dựng</span>
+            </div>
+            <div class="rounded-xl bg-black border border-zinc-800 overflow-hidden aspect-video flex items-center justify-center">
+              <video id="s3d-preview-video" controls playsinline class="w-full h-full hidden"></video>
+              <div id="s3d-preview-empty" class="text-xs text-zinc-500 p-6 text-center">Bấm "🎬 Dựng Cảnh 3D &amp; Lưu Vào Kho" hoặc chọn một clip bên dưới để xem trước.</div>
+            </div>
+          </div>
+
+          <div class="rounded-2xl border border-studio-border bg-studio-panel p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-white">📚 Kho Cảnh 3D Đã Dựng (Tái sử dụng)</span>
+              <span id="s3d-lib-count" class="text-[11px] text-zinc-400">0 clip</span>
+            </div>
+            <div id="s3d-library-list" class="space-y-2 max-h-[42vh] overflow-y-auto pr-1 text-xs">
+              <div class="text-zinc-500 text-center py-6">Đang tải kho 3D...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB 8 MOVE VIDEOS MODAL -->
     <div id="tab8-move-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeTab8MoveModal()">
       <div class="w-full max-w-md glass rounded-2xl border border-zinc-700 p-5 space-y-4" onclick="event.stopPropagation()">
@@ -3081,6 +3221,7 @@
       if (tabId === 'tab6') loadOutputGallery();
       if (tabId === 'tab7') loadTab7PhotoStudio();
       if (tabId === 'tab8') loadTab8Projects();
+      if (tabId === 'tab9') loadStudio3D();
     }
 
     async function openExplorer(relPath, selectFile = false, projectId = '') {
@@ -10894,7 +11035,7 @@
       try {
         const res = await api('/api/three/cache');
         const items = res?.items || [];
-        sel.innerHTML = '<option value="">-- Tạo mới theo cấu hình --</option>' + items.map((it) =>
+        sel.innerHTML = '<option value="">-- Tự dựng mới nếu bật chế độ trên --</option>' + items.map((it) =>
           `<option value="${escapeHtml(it.filename)}">${escapeHtml(it.template)} · ${escapeHtml(it.aspect_ratio)} · ${escapeHtml(it.title)} (${it.size_mb}MB)</option>`
         ).join('');
         if (curVal && items.some((x) => x.filename === curVal)) sel.value = curVal;
@@ -10907,45 +11048,352 @@
       const vid = document.getElementById('three-preview-video');
       const lbl = document.getElementById('three-preview-label');
       const fname = sel?.value || '';
-      if (!fname || !wrap || !vid) return;
+      if (!fname || !wrap || !vid) {
+        if (wrap) wrap.classList.add('hidden');
+        return;
+      }
       vid.src = `/api/three/file/${encodeURIComponent(fname)}`;
-      if (lbl) lbl.textContent = `📚 Đang xem từ Kho 3D: ${fname}`;
+      if (lbl) lbl.textContent = `📚 Đang xem từ Kho Studio 3D: ${fname}`;
       wrap.classList.remove('hidden');
     }
 
-    async function previewThreeScene() {
-      const modeVal = document.getElementById('longform-three-mode')?.value || 'off';
-      const tpl = (modeVal === '3d_travel_map' || modeVal === '3d_title_glass')
-        ? modeVal
-        : ((document.getElementById('auto-content-vibe')?.value === 'travel_vlog') ? '3d_travel_map' : '3d_title_glass');
-      const title = document.getElementById('longform-three-title')?.value?.trim()
-        || document.getElementById('longform-title')?.value?.trim()
-        || 'HÀNH TRÌNH TRẢI NGHIỆM';
-      const route_points = document.getElementById('longform-three-routes')?.value?.trim() || '';
-      const aspect_ratio = (document.getElementById('auto-aspect-ratio')?.value === '9:16') ? '9:16' : '16:9';
-      const btn = document.getElementById('btn-three-preview');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang dựng 3D (~20s)...'; }
+    function openStudio3DFromModal() {
+      if (typeof closeAutoPipelineModal === 'function') closeAutoPipelineModal();
+      switchTab('tab9');
+    }
+
+    const studio3dState = {
+      stops: [
+        { name: 'Hà Nội', lat: 21.0285, lon: 105.8542, vehicle: 'plane' },
+        { name: 'Đà Nẵng', lat: 16.0544, lon: 108.2022, vehicle: 'car' },
+        { name: 'Hội An', lat: 15.8801, lon: 108.3380, vehicle: 'car' },
+      ],
+      availablePhotos: [],
+      selectedPhotoPaths: [],
+      loadedOnce: false,
+    };
+
+    function loadStudio3D() {
+      if (!studio3dState.loadedOnce) {
+        studio3dState.loadedOnce = true;
+        renderStudio3DStops();
+        onStudio3DTemplateChange();
+        suggestStudio3DFromProject(true);
+      }
+      refreshStudio3DLibrary();
+    }
+
+    function onStudio3DTemplateChange() {
+      const tpl = document.getElementById('s3d-template')?.value || '3d_travel_map';
+      document.getElementById('s3d-travel-panel')?.classList.toggle('hidden', tpl !== '3d_travel_map');
+      document.getElementById('s3d-polaroid-panel')?.classList.toggle('hidden', tpl !== '3d_polaroid_wall');
+    }
+
+    function setStudio3DCarColor(hex) {
+      const el = document.getElementById('s3d-car-color');
+      if (el) el.value = hex;
+    }
+
+    function renderStudio3DStops() {
+      const box = document.getElementById('s3d-stops-list');
+      if (!box) return;
+      if (!studio3dState.stops.length) {
+        box.innerHTML = '<div class="text-[11px] text-zinc-500 py-2">Chưa có điểm dừng nào. Bấm "+ Thêm chặng" để thêm.</div>';
+        return;
+      }
+      box.innerHTML = studio3dState.stops.map((st, idx) => {
+        const hasCoord = typeof st.lat === 'number' && typeof st.lon === 'number' && !isNaN(st.lat) && !isNaN(st.lon);
+        const coordBadge = hasCoord
+          ? `<span class="text-[10px] text-emerald-300 mono whitespace-nowrap">${Number(st.lat).toFixed(2)}, ${Number(st.lon).toFixed(2)}</span>`
+          : `<span class="text-[10px] text-amber-300 whitespace-nowrap">Chưa tra GPS</span>`;
+        return `
+          <div class="flex flex-wrap items-center gap-1.5 bg-zinc-900/90 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs">
+            <span class="w-5 text-center font-bold text-cyan-300">${idx + 1}.</span>
+            <input type="text" value="${escapeHtml(st.name || '')}" onchange="updateStudio3DStop(${idx}, 'name', this.value)" placeholder="Tên tỉnh / địa danh..." class="flex-1 min-w-[140px] rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1 text-xs text-white" />
+            <select onchange="updateStudio3DStop(${idx}, 'vehicle', this.value)" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-xs text-zinc-100">
+              <option value="car" ${st.vehicle !== 'plane' ? 'selected' : ''}>🚗 VF3</option>
+              <option value="plane" ${st.vehicle === 'plane' ? 'selected' : ''}>✈️ Máy bay</option>
+            </select>
+            ${coordBadge}
+            <div class="flex items-center gap-1">
+              <button type="button" onclick="moveStudio3DStop(${idx}, -1)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">↑</button>
+              <button type="button" onclick="moveStudio3DStop(${idx}, 1)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">↓</button>
+              <button type="button" onclick="removeStudio3DStop(${idx})" class="px-1.5 py-0.5 rounded bg-rose-900/50 hover:bg-rose-800 text-rose-200">✕</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function updateStudio3DStop(idx, field, val) {
+      const row = studio3dState.stops[idx];
+      if (!row) return;
+      row[field] = val;
+      if (field === 'name') {
+        delete row.lat;
+        delete row.lon;
+        renderStudio3DStops();
+      }
+    }
+
+    function addStudio3DStop() {
+      if (studio3dState.stops.length >= 8) {
+        toast('Tối đa 8 chặng trên bản đồ 3D.', 'warn');
+        return;
+      }
+      studio3dState.stops.push({ name: '', vehicle: 'car' });
+      renderStudio3DStops();
+    }
+
+    function moveStudio3DStop(idx, delta) {
+      const ni = idx + delta;
+      if (ni < 0 || ni >= studio3dState.stops.length) return;
+      const tmp = studio3dState.stops[idx];
+      studio3dState.stops[idx] = studio3dState.stops[ni];
+      studio3dState.stops[ni] = tmp;
+      renderStudio3DStops();
+    }
+
+    function removeStudio3DStop(idx) {
+      studio3dState.stops.splice(idx, 1);
+      renderStudio3DStops();
+    }
+
+    async function resolveStudio3DStops(silent = false) {
+      const clean = studio3dState.stops.filter((s) => String(s.name || '').trim());
+      if (!clean.length) {
+        if (!silent) toast('Vui lòng nhập ít nhất 1 địa điểm.', 'warn');
+        return false;
+      }
+      const btn = document.getElementById('btn-s3d-resolve');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tra GPS...'; }
+      try {
+        const res = await api('/api/three/resolve-route', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stops: clean }),
+        });
+        if (Array.isArray(res.stops) && res.stops.length) {
+          studio3dState.stops = res.stops;
+          renderStudio3DStops();
+        }
+        const kmEl = document.getElementById('s3d-route-km');
+        if (kmEl) kmEl.textContent = res.total_km ? `Tổng quãng đường: ~${res.total_km} km` : '';
+        if (res.unresolved && res.unresolved.length) {
+          toast(`Không tìm thấy tọa độ cho: ${res.unresolved.join(', ')}`, 'warn');
+        } else if (!silent) {
+          toast(`📍 Đã tra xong tọa độ ${res.stops?.length || 0} chặng!`, 'success');
+        }
+        return true;
+      } catch (e) {
+        if (!silent) toast(e.message, 'error');
+        return false;
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📍 Tra tọa độ GPS (3 tầng)'; }
+      }
+    }
+
+    async function parseStudio3DBrief() {
+      const brief = document.getElementById('s3d-brief-input')?.value?.trim() || '';
+      if (!brief) {
+        toast('Hãy dán nội dung chuyến đi vào ô Brief trước.', 'warn');
+        return;
+      }
+      const btn = document.getElementById('btn-s3d-ai-brief');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ AI đang phân tích...'; }
+      try {
+        const res = await api('/api/three/resolve-route', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ brief_text: brief }),
+        });
+        if (Array.isArray(res.stops) && res.stops.length) {
+          studio3dState.stops = res.stops;
+          renderStudio3DStops();
+        }
+        if (res.title) {
+          const tEl = document.getElementById('s3d-title');
+          if (tEl) tEl.value = res.title;
+        }
+        if (res.subtitle) {
+          const sEl = document.getElementById('s3d-subtitle');
+          if (sEl) sEl.value = res.subtitle;
+        }
+        const kmEl = document.getElementById('s3d-route-km');
+        if (kmEl) kmEl.textContent = res.total_km ? `Tổng quãng đường: ~${res.total_km} km` : '';
+        toast(`🤖 AI đã trích xuất ${res.stops?.length || 0} điểm đến & gắn tọa độ GPS!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🤖 AI đọc Brief → Gợi ý'; }
+      }
+    }
+
+    async function suggestStudio3DFromProject(silent = false) {
+      try {
+        const pid = state.activeProjectId || '';
+        const res = await api('/api/three/suggest-from-project', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid }),
+        });
+        if (!silent && res.vlog_title) {
+          const tEl = document.getElementById('s3d-title');
+          if (tEl) tEl.value = res.vlog_title;
+        }
+        if (!silent && res.product_note) {
+          const bEl = document.getElementById('s3d-brief-input');
+          if (bEl && !bEl.value.trim()) bEl.value = res.product_note;
+        }
+        if (res.aspect_ratio) {
+          const aEl = document.getElementById('s3d-aspect');
+          if (aEl) aEl.value = res.aspect_ratio === '9:16' ? '9:16' : '16:9';
+        }
+        studio3dState.availablePhotos = Array.isArray(res.photos) ? res.photos : [];
+        if (!studio3dState.selectedPhotoPaths.length && studio3dState.availablePhotos.length) {
+          studio3dState.selectedPhotoPaths = studio3dState.availablePhotos.slice(0, 5).map((p) => p.path);
+        }
+        renderStudio3DPolaroidGrid();
+        if (!silent) toast(`✨ Đã nạp gợi ý & ${studio3dState.availablePhotos.length} ảnh từ Project!`, 'success');
+      } catch (e) {
+        if (!silent) toast(e.message, 'error');
+      }
+    }
+
+    function renderStudio3DPolaroidGrid() {
+      const grid = document.getElementById('s3d-polaroid-grid');
+      const cnt = document.getElementById('s3d-polaroid-count');
+      if (cnt) cnt.textContent = `${studio3dState.selectedPhotoPaths.length}/6 đã chọn`;
+      if (!grid) return;
+      if (!studio3dState.availablePhotos.length) {
+        grid.innerHTML = '<div class="col-span-full text-xs text-zinc-500 py-4 text-center">Chưa có ảnh trong "📸 Tách Ảnh Đẹp" của Project hiện tại.</div>';
+        return;
+      }
+      grid.innerHTML = studio3dState.availablePhotos.map((p) => {
+        const picked = studio3dState.selectedPhotoPaths.includes(p.path);
+        return `
+          <button type="button" onclick="toggleStudio3DPhoto(${JSON.stringify(p.path)})" class="relative rounded-lg overflow-hidden border-2 ${picked ? 'border-amber-400 ring-2 ring-amber-400/40' : 'border-zinc-800 opacity-75 hover:opacity-100'} aspect-[4/3] bg-zinc-900">
+            <img src="${escapeHtml(p.thumb_url || p.url)}" alt="${escapeHtml(p.filename)}" class="w-full h-full object-cover" />
+            ${picked ? '<span class="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-amber-500 text-black text-[10px] font-bold">✓</span>' : ''}
+          </button>`;
+      }).join('');
+    }
+
+    function toggleStudio3DPhoto(path) {
+      const idx = studio3dState.selectedPhotoPaths.indexOf(path);
+      if (idx >= 0) {
+        studio3dState.selectedPhotoPaths.splice(idx, 1);
+      } else {
+        if (studio3dState.selectedPhotoPaths.length >= 6) {
+          toast('Chỉ chọn tối đa 6 ảnh cho Tường Polaroid 3D.', 'warn');
+          return;
+        }
+        studio3dState.selectedPhotoPaths.push(path);
+      }
+      renderStudio3DPolaroidGrid();
+    }
+
+    async function renderStudio3DScene() {
+      const tpl = document.getElementById('s3d-template')?.value || '3d_travel_map';
+      const aspect_ratio = document.getElementById('s3d-aspect')?.value || '16:9';
+      const duration_sec = parseFloat(document.getElementById('s3d-duration')?.value || '5') || 5;
+      const title = document.getElementById('s3d-title')?.value?.trim() || 'HÀNH TRÌNH TRẢI NGHIỆM';
+      const subtitle = document.getElementById('s3d-subtitle')?.value?.trim() || '';
+      const accent_color = document.getElementById('s3d-accent')?.value || '#38BDF8';
+      const car_color = document.getElementById('s3d-car-color')?.value || '#facc15';
+      const show_characters = !!document.getElementById('s3d-show-chars')?.checked;
+      const force_rerender = !!document.getElementById('s3d-force')?.checked;
+
+      if (tpl === '3d_travel_map') {
+        const missingCoord = studio3dState.stops.some((s) => s.name && (typeof s.lat !== 'number' || typeof s.lon !== 'number'));
+        if (missingCoord) await resolveStudio3DStops(true);
+      }
+
+      const btn = document.getElementById('btn-s3d-render');
+      const stEl = document.getElementById('s3d-preview-status');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang render 3D (~25-45s)...'; }
+      if (stEl) stEl.textContent = 'Đang render Three.js...';
       try {
         const res = await api('/api/three/preview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ template: tpl, title, route_points, aspect_ratio, duration_sec: 4.0 }),
+          body: JSON.stringify({
+            template: tpl,
+            title,
+            subtitle,
+            stops: studio3dState.stops.filter((s) => s.name && typeof s.lat === 'number'),
+            car_color,
+            show_characters,
+            photos: tpl === '3d_polaroid_wall' ? studio3dState.selectedPhotoPaths : [],
+            accent_color,
+            aspect_ratio,
+            duration_sec,
+            force_rerender,
+          }),
         });
+        previewStudio3DClip(res.url, `${res.cached ? 'Từ cache' : 'Mới render'}: ${res.filename}`);
+        await refreshStudio3DLibrary();
         await loadThreeCacheOptions();
-        const sel = document.getElementById('longform-three-cached');
-        if (sel && res.filename) sel.value = res.filename;
-        const wrap = document.getElementById('three-preview-wrap');
-        const vid = document.getElementById('three-preview-video');
-        const lbl = document.getElementById('three-preview-label');
-        if (vid && res.url) vid.src = res.url;
-        if (lbl) lbl.textContent = `✅ Đã dựng xong (${res.cached ? 'từ cache' : 'mới render'}): ${res.filename}`;
-        if (wrap) wrap.classList.remove('hidden');
-        toast('✨ Đã dựng xong cảnh 3D xem trước!', 'success');
+        toast('🎬 Đã dựng xong cảnh 3D và lưu vào Kho!', 'success');
       } catch (e) {
+        if (stEl) stEl.textContent = 'Lỗi render';
         toast(e.message, 'error');
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🎬 Dựng thử & Xem trước 3D (4s)'; }
+        if (btn) { btn.disabled = false; btn.textContent = '🎬 Dựng Cảnh 3D & Lưu Vào Kho'; }
       }
+    }
+
+    function previewStudio3DClip(url, labelText) {
+      const vid = document.getElementById('s3d-preview-video');
+      const empty = document.getElementById('s3d-preview-empty');
+      const stEl = document.getElementById('s3d-preview-status');
+      if (vid && url) {
+        vid.src = url;
+        vid.classList.remove('hidden');
+        vid.play().catch(() => {});
+      }
+      if (empty) empty.classList.add('hidden');
+      if (stEl) stEl.textContent = labelText || 'Sẵn sàng';
+    }
+
+    async function refreshStudio3DLibrary() {
+      const listEl = document.getElementById('s3d-library-list');
+      const cntEl = document.getElementById('s3d-lib-count');
+      try {
+        const res = await api('/api/three/cache');
+        const items = res?.items || [];
+        if (cntEl) cntEl.textContent = `${items.length} clip`;
+        if (!listEl) return;
+        if (!items.length) {
+          listEl.innerHTML = '<div class="text-zinc-500 text-center py-6">Chưa có clip 3D nào trong kho.</div>';
+          return;
+        }
+        listEl.innerHTML = items.map((it) => `
+          <div class="flex items-center justify-between gap-2 rounded-xl bg-zinc-950/80 border border-zinc-800 px-3 py-2">
+            <div class="min-w-0">
+              <div class="font-semibold text-zinc-100 truncate">${escapeHtml(it.title || it.filename)}</div>
+              <div class="text-[10px] text-zinc-400">${escapeHtml(it.template)} · ${escapeHtml(it.aspect_ratio)} · ${it.duration_sec}s · ${it.size_mb}MB</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="previewStudio3DClip(${JSON.stringify(it.url)}, ${JSON.stringify(it.filename)})" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">▶️</button>
+              <button type="button" onclick="attachStudio3DToVideoModal(${JSON.stringify(it.filename)}, ${JSON.stringify(it.template)})" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 text-[11px] font-semibold">📌 Gắn vào Tạo Video</button>
+            </div>
+          </div>`).join('');
+      } catch (e) {
+        if (listEl) listEl.innerHTML = `<div class="text-rose-400 text-center py-4">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    async function attachStudio3DToVideoModal(filename, templateName) {
+      if (typeof openAutoPipelineModal === 'function') await openAutoPipelineModal();
+      await loadThreeCacheOptions();
+      const modeEl = document.getElementById('longform-three-mode');
+      const selEl = document.getElementById('longform-three-cached');
+      if (modeEl && templateName) modeEl.value = templateName;
+      if (selEl) {
+        selEl.value = filename;
+        onThreeCachedChange();
+      }
+      toast(`📌 Đã gắn "${filename}" làm Intro 3D cho video!`, 'success');
     }
 
     function editAndRerenderActiveMeta() {
