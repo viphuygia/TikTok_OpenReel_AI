@@ -204,7 +204,7 @@ def get_effective_limits(
             "remotion_concurrency": 1,
             "creationflags": below_normal,
             "allow_parallel_480p": False,
-            "force_cpu_fallback": bool(vram["available"] and vram["free_mb"] < 1400),
+            "force_cpu_fallback": bool(vram["available"] and vram["free_mb"] < 800),
             "vram": vram,
             "vram_reserve_mb": reserve_mb,
         }
@@ -218,7 +218,7 @@ def get_effective_limits(
             per_worker_mb = 950 if is_4k else 550
             if usable < 600:
                 ff_workers = 1
-                force_cpu = int(vram["free_mb"]) < 1400
+                force_cpu = int(vram["free_mb"]) < 800
             else:
                 ff_workers = max(1, min(3 if is_4k else 4, usable // per_worker_mb))
         return {
@@ -240,7 +240,7 @@ def get_effective_limits(
     if is_nvenc and vram["available"]:
         if int(vram["free_mb"]) < reserve_mb:
             ff_workers = 1
-            force_cpu = int(vram["free_mb"]) < 1400
+            force_cpu = int(vram["free_mb"]) < 800
         elif int(vram["free_mb"]) < reserve_mb + 1200:
             ff_workers = min(ff_workers, 2)
     return {

@@ -3860,8 +3860,8 @@ def render_longform_ffmpeg_vlog(
             hdr_vf = _build_hdr_vf(src_p, ffprobe_bin=ffprobe_bin, ffmpeg_bin=ffmpeg_bin)
             hdr_prefix = f"{hdr_vf}," if hdr_vf else ""
             vf = (
+                f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2',"
                 f"{hdr_prefix}"
-                f"crop='min(iw,ih*{target_w}/{target_h})':'min(ih,iw*{target_h}/{target_w})',"
                 f"scale={target_w}:{target_h}:flags=lanczos{zoom_expr},unsharp=3:3:0.35:3:3:0.0,"
                 f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
             )
@@ -3901,7 +3901,7 @@ def render_longform_ffmpeg_vlog(
             seg_ok = False
             for a_codec, a_args, a_silent in attempts:
                 cmd = _build_seg_cmd(a_codec, a_args, a_silent)
-                proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, timeout=240)
+                proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, timeout=600)
                 if proc.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
                     seg_ok = True
                     break
