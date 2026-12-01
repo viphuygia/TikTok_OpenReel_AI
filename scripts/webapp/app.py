@@ -11216,7 +11216,13 @@ def api_delete_three_file(filename: str):
 
 @app.post("/api/three/preview")
 def api_preview_three_scene(req: ThreePreviewReq):
-    return _render_three_from_req(req)
+    try:
+        return _render_three_from_req(req)
+    except Exception as exc:
+        import traceback
+        print(f"[3D Preview API ERROR] {exc}", flush=True)
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @app.post("/api/three/queue/add")

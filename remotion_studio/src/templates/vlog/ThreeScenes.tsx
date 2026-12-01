@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AbsoluteFill, continueRender, delayRender, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Img, continueRender, delayRender, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -1243,9 +1243,8 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
                 width: isPortrait ? 220 : 210,
               }}
             >
-              <img
+              <Img
                 src={activePhotoUrl}
-                alt={resolvedStops[activeIdx]?.name || 'Check-in'}
                 style={{ width: '100%', height: isPortrait ? 150 : 135, objectFit: 'cover', borderRadius: 6, display: 'block' }}
               />
               <div style={{ marginTop: 6, fontFamily: 'Be Vietnam Pro, sans-serif', fontWeight: 800, fontSize: 13, color: '#0f172a', textAlign: 'center' }}>

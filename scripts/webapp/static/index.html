@@ -11671,7 +11671,7 @@
         await loadThreeCacheOptions();
         toast('🎬 Đã dựng xong cảnh 3D và lưu vào Kho!', 'success');
       } catch (e) {
-        if (stEl) stEl.textContent = 'Lỗi render';
+        if (stEl) stEl.textContent = `Lỗi render: ${String(e.message || e).slice(0, 140)}`;
         toast(e.message, 'error');
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = '🎬 Render Ngay'; }

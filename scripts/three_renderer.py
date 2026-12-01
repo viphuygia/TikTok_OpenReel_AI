@@ -127,13 +127,25 @@ def _photo_to_data_url(src: str) -> str | None:
     if not p.exists() or not p.is_file():
         return None
     try:
-        mime, _ = mimetypes.guess_type(str(p))
-        if not mime or not mime.startswith("image/"):
-            mime = "image/jpeg"
-        b64 = base64.b64encode(p.read_bytes()).decode("ascii")
-        return f"data:{mime};base64,{b64}"
+        import io
+        from PIL import Image
+        with Image.open(p) as im:
+            im = im.convert("RGB")
+            if max(im.size) > 640:
+                im.thumbnail((640, 640), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=82)
+            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            return f"data:image/jpeg;base64,{b64}"
     except Exception:
-        return None
+        try:
+            mime, _ = mimetypes.guess_type(str(p))
+            if not mime or not mime.startswith("image/"):
+                mime = "image/jpeg"
+            b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+            return f"data:{mime};base64,{b64}"
+        except Exception:
+            return None
 
 
 def render_three_scene(
@@ -324,6 +336,7 @@ def render_three_scene(
     ok = False
     for gl_flag in ("--gl=angle", "--gl=swiftshader"):
         cmd = base_cmd + [gl_flag]
+        print(f"[3D Render] Đang render {comp_id} ({ar}, {dur}s) với {gl_flag}...", flush=True)
         try:
             proc = subprocess.run(
                 cmd,
@@ -336,15 +349,19 @@ def render_three_scene(
                 **run_kw,
             )
             if proc.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size > 8192:
+                print(f"[3D Render] Thành công: {out_mp4.name} ({out_mp4.stat().st_size} bytes)", flush=True)
                 ok = True
                 break
-            last_err = (proc.stderr or proc.stdout or "")[-400:]
+            last_err = (proc.stderr or proc.stdout or "")[-600:]
+            print(f"[3D Render WARN] {gl_flag} thất bại (code={proc.returncode}): {last_err}", flush=True)
         except Exception as exc:
             last_err = str(exc)
+            print(f"[3D Render WARN] {gl_flag} exception: {last_err}", flush=True)
 
     props_p.unlink(missing_ok=True)
     if not ok:
         out_mp4.unlink(missing_ok=True)
+        print(f"[3D Render ERROR] Render Three.js 3D ({comp_id}) thất bại: {last_err}", flush=True)
         raise RuntimeError(f"Render Three.js 3D ({comp_id}) thất bại: {last_err}")
 
     meta_p.write_text(
