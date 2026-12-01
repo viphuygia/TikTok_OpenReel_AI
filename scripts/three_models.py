@@ -249,6 +249,44 @@ def download_remote_catalog_model(remote_path: str, category: str = "") -> dict[
     return save_uploaded_model(cat, fn, raw)
 
 
+def get_catalog_packs_summary() -> list[str]:
+    try:
+        items = _load_kenney_index()
+        return sorted({x["pack"] for x in items})
+    except Exception:
+        return []
+
+
+def fetch_model_by_keyword(keyword: str, category: str = "") -> str:
+    """Search the 4800+ CC0 index for a keyword and download 1 matching GLB on-demand."""
+    kw = str(keyword or "").strip().lower()
+    if not kw:
+        return ""
+    try:
+        items = _load_kenney_index()
+    except Exception:
+        return ""
+    tokens = [t for t in re.split(r"[^a-z0-9]+", kw) if t]
+    if not tokens:
+        return ""
+    best = None
+    best_score = 0
+    for it in items:
+        hay = f"{it['pack']} {it['filename']}".lower()
+        sc = sum(1 for t in tokens if t in hay)
+        if sc > best_score:
+            best_score = sc
+            best = it
+    if not best or best_score == 0:
+        return ""
+    try:
+        cat = category if category in CATEGORIES else best["category"]
+        res = download_remote_catalog_model(best["path"], category=cat)
+        return str(res.get("id") or "")
+    except Exception:
+        return ""
+
+
 def auto_pick_and_fetch_models(brief_text: str) -> dict[str, str]:
     """On-demand fetch 1-2 relevant GLB models based on brief keywords (no bulk download)."""
     txt = str(brief_text or "").lower()

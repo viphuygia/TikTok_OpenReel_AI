@@ -106,7 +106,12 @@ def _normalize_stops(stops: list[dict[str, Any]] | None) -> list[dict[str, Any]]
         except (TypeError, ValueError):
             continue
         veh = "plane" if str(item.get("vehicle") or "car").strip().lower() == "plane" else "car"
-        out.append({"name": name, "lat": round(lat, 4), "lon": round(lon, 4), "vehicle": veh})
+        row: dict[str, Any] = {"name": name, "lat": round(lat, 4), "lon": round(lon, 4), "vehicle": veh}
+        if item.get("prop_model"):
+            row["prop_model"] = str(item["prop_model"]).strip()
+        if isinstance(item.get("prop_recipe"), dict) and isinstance(item["prop_recipe"].get("parts"), list):
+            row["prop_recipe"] = item["prop_recipe"]
+        out.append(row)
     return out
 
 
@@ -232,7 +237,22 @@ def render_three_scene(
     if tpl == "3d_travel_map":
         props_payload["routePoints"] = pts or [s["name"] for s in norm_stops] or ["Hà Nội", "Đà Nẵng", "TP.HCM"]
         if norm_stops:
+            # Resolve per-stop prop_model data URLs if any
+            try:
+                import three_models as _tm
+                for st_row in norm_stops:
+                    pm = st_row.get("prop_model")
+                    if pm:
+                        u = _tm.resolve_model_data_url(pm)
+                        if u:
+                            st_row["propModelUrl"] = u
+            except Exception:
+                pass
             props_payload["stops"] = norm_stops
+        if raw_photos:
+            encoded_travel_photos = [u for u in (_photo_to_data_url(x) for x in raw_photos[:4]) if u]
+            if encoded_travel_photos:
+                props_payload["photos"] = encoded_travel_photos
         props_payload["carColor"] = norm_car_color
         props_payload["showCharacters"] = norm_show_chars
         props_payload["showTrees"] = norm_show_trees

@@ -11458,6 +11458,7 @@ def api_system_update_status():
 @app.post("/api/three/resolve-route")
 def api_resolve_three_route(payload: dict[str, Any]):
     import vn_geo as _vg
+    import three_models as _tm
 
     raw_stops = payload.get("stops") if isinstance(payload.get("stops"), list) else []
     brief_text = str(payload.get("brief_text") or "").strip()
@@ -11466,16 +11467,22 @@ def api_resolve_three_route(payload: dict[str, Any]):
 
     suggested_title = ""
     suggested_subtitle = ""
+    suggested_accent = ""
+    suggested_car_color = ""
+    suggested_map_theme = ""
+    suggested_vehicle_model = ""
 
     if brief_text and not raw_stops:
+        packs_list = ", ".join(_tm.get_catalog_packs_summary()[:35])
         prompt = (
-            "Bạn là chuyên gia du lịch Việt Nam. Từ nội dung/brief video dưới đây, hãy trích xuất "
-            "lộ trình 2 đến 5 điểm đến tại Việt Nam theo đúng thứ tự hành trình, chọn phương tiện "
-            "'plane' (nếu bay đường dài >500km hoặc ra đảo như Phú Quốc, Côn Đảo) hoặc 'car' (xe ô tô VF3), "
-            "và gợi ý title + subtitle ngắn gọn tiếng Việt.\n"
-            "Chỉ trả về JSON thuần túy theo mẫu:\n"
-            '{"title":"...","subtitle":"...","stops":[{"name":"Hà Nội","vehicle":"car"},{"name":"Đà Nẵng","vehicle":"plane"}]}\n\n'
-            f"Nội dung:\n{brief_text[:2000]}"
+            "Bạn là Đạo diễn Đồ họa 3D & Chuyên gia Du lịch Việt Nam. Từ nội dung/brief dưới đây, hãy tự do sáng tạo kịch bản bản đồ 3D sinh động:\n"
+            "1. Trích xuất 2 đến 6 điểm đến tại Việt Nam theo đúng thứ tự, chọn 'plane' (bay) hoặc 'car' (xe ô tô).\n"
+            "2. Tự do phối màu sắc rực rỡ, hài hòa: `accent_color` (#hex), `car_color` (#hex), `map_theme` ('emerald_relief' | 'satellite_dark' | 'warm_editorial').\n"
+            f"3. Kho model 3D CC0 có các bộ: [{packs_list}]. Nếu cần xe/tàu khác VF3, ghi `vehicle_keyword` tiếng Anh ngắn (VD: 'suv', 'boat', 'motorcycle'; để trống nếu dùng VF3).\n"
+            "4. Với MỖI điểm dừng trong `stops`, có thể gắn `prop_keyword` (tiếng Anh nếu có trong kho, VD: 'coffee', 'tent', 'pine') HOẶC tự vẽ `prop_recipe` 3D cho địa danh/đặc sản Việt Nam (VD: Đèn lồng Hội An, Tháp Rùa, Nón lá, Cầu Rồng) bằng 4-10 `parts` (type: box|cylinder|cone|sphere|torus, args, pos:[x,y,z], color:'#hex').\n"
+            "Chỉ trả về JSON thuần túy:\n"
+            '{"title":"...","subtitle":"...","accent_color":"#38BDF8","car_color":"#facc15","map_theme":"emerald_relief","vehicle_keyword":"","stops":[{"name":"Hà Nội","vehicle":"plane","prop_recipe":{"name":"thap_rua","parts":[...]}},{"name":"Đà Nẵng","vehicle":"car","prop_keyword":"bridge"}]}\n\n'
+            f"Nội dung:\n{brief_text[:2200]}"
         )
         raw_resp = caller(prompt)
         if raw_resp:
@@ -11486,6 +11493,12 @@ def api_resolve_three_route(payload: dict[str, Any]):
                     if isinstance(parsed, dict):
                         suggested_title = str(parsed.get("title") or "").strip()
                         suggested_subtitle = str(parsed.get("subtitle") or "").strip()
+                        suggested_accent = str(parsed.get("accent_color") or "").strip()
+                        suggested_car_color = str(parsed.get("car_color") or "").strip()
+                        suggested_map_theme = str(parsed.get("map_theme") or "").strip()
+                        veh_kw = str(parsed.get("vehicle_keyword") or "").strip()
+                        if veh_kw:
+                            suggested_vehicle_model = _tm.fetch_model_by_keyword(veh_kw, category="vehicles")
                         if isinstance(parsed.get("stops"), list):
                             raw_stops = parsed["stops"]
                 except Exception:
@@ -11497,22 +11510,35 @@ def api_resolve_three_route(payload: dict[str, Any]):
         if isinstance(item, str):
             name = item.strip()
             veh = "car"
+            prop_kw = ""
+            prop_recipe = None
+            prop_model = ""
         elif isinstance(item, dict):
             name = str(item.get("name") or "").strip()
             veh = "plane" if str(item.get("vehicle") or "car").strip().lower() == "plane" else "car"
+            prop_kw = str(item.get("prop_keyword") or "").strip()
+            prop_recipe = item.get("prop_recipe") if isinstance(item.get("prop_recipe"), dict) else None
+            prop_model = str(item.get("prop_model") or "").strip()
         else:
             continue
         if not name:
             continue
+        if prop_kw and not prop_model:
+            prop_model = _tm.fetch_model_by_keyword(prop_kw, category="props")
         coords = _vg.resolve_place_coords(name, agy_caller=caller)
         if isinstance(coords, dict) and coords.get("lat") is not None and coords.get("lon") is not None:
-            resolved.append({
+            row_out: dict[str, Any] = {
                 "name": str(coords.get("name") or name),
                 "lat": float(coords["lat"]),
                 "lon": float(coords["lon"]),
                 "vehicle": veh,
                 "source": str(coords.get("source") or "db"),
-            })
+            }
+            if prop_model:
+                row_out["prop_model"] = prop_model
+            if prop_recipe and isinstance(prop_recipe.get("parts"), list):
+                row_out["prop_recipe"] = prop_recipe
+            resolved.append(row_out)
         else:
             unresolved.append(name)
 
@@ -11528,11 +11554,10 @@ def api_resolve_three_route(payload: dict[str, Any]):
         "total_km": round(total_km, 1),
         "title": suggested_title,
         "subtitle": suggested_subtitle,
-        **(
-            __import__("three_models").auto_pick_and_fetch_models(brief_text)
-            if brief_text
-            else {}
-        ),
+        "accent_color": suggested_accent,
+        "car_color": suggested_car_color,
+        "map_theme": suggested_map_theme,
+        "vehicle_model": suggested_vehicle_model,
     }
 
 

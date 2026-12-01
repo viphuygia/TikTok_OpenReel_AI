@@ -19,6 +19,8 @@ export interface RouteStop {
   lat: number;
   lon: number;
   vehicle?: 'car' | 'plane';
+  propModelUrl?: string;
+  prop_recipe?: { name?: string; parts?: any[] };
 }
 
 export interface ThreeTitleGlassProps {
@@ -39,6 +41,7 @@ export interface ThreeTravelMapProps {
   subtitle?: string;
   routePoints?: string[];
   stops?: RouteStop[];
+  photos?: string[];
   roadSegments?: RoadSegment[];
   mapTextureUrl?: string;
   mapBounds?: { minLon: number; maxLon: number; minLat: number; maxLat: number };
@@ -120,7 +123,70 @@ function createReliefTexture(theme: string): THREE.CanvasTexture {
   return tex;
 }
 
-function buildPineTree(scale = 1): THREE.Group {
+function buildSailboat(): THREE.Group {
+  const g = new THREE.Group();
+  const hull = new THREE.Mesh(
+    new THREE.ConeGeometry(0.14, 0.42, 6),
+    new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.7 })
+  );
+  hull.rotation.x = Math.PI / 2;
+  hull.scale.set(1, 1, 0.45);
+  hull.position.y = 0.04;
+  const mast = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.012, 0.012, 0.36, 8),
+    new THREE.MeshStandardMaterial({ color: '#fef3c7' })
+  );
+  mast.position.y = 0.22;
+  const sail = new THREE.Mesh(
+    new THREE.ConeGeometry(0.14, 0.28, 3),
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })
+  );
+  sail.position.set(0, 0.24, 0.03);
+  sail.scale.set(0.15, 1, 1);
+  g.add(hull, mast, sail);
+  return g;
+}
+
+function buildDolphin(): THREE.Group {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.35, metalness: 0.2 });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.16, 4, 10), mat);
+  body.rotation.x = Math.PI / 2;
+  const fin = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.07, 4), mat);
+  fin.position.set(0, 0.05, -0.02);
+  g.add(body, fin);
+  return g;
+}
+
+function buildRecipeMeshGroup(recipe: any): THREE.Group {
+  const g = new THREE.Group();
+  const parts = Array.isArray(recipe?.parts) ? recipe.parts : [];
+  parts.slice(0, 24).forEach((p: any) => {
+    const args = Array.isArray(p.args) ? p.args : [];
+    let geo: THREE.BufferGeometry | null = null;
+    try {
+      if (p.type === 'box') geo = new THREE.BoxGeometry(args[0] || 0.4, args[1] || 0.4, args[2] || 0.4);
+      else if (p.type === 'cylinder') geo = new THREE.CylinderGeometry(args[0] ?? 0.25, args[1] ?? 0.25, args[2] || 0.4, args[3] || 14);
+      else if (p.type === 'cone') geo = new THREE.ConeGeometry(args[0] || 0.35, args[1] || 0.5, args[2] || 14);
+      else if (p.type === 'sphere') geo = new THREE.SphereGeometry(args[0] || 0.3, args[1] || 14, args[2] || 14);
+      else if (p.type === 'torus') geo = new THREE.TorusGeometry(args[0] || 0.3, args[1] || 0.07, args[2] || 10, args[3] || 20);
+    } catch {}
+    if (!geo) return;
+    const mat = new THREE.MeshStandardMaterial({
+      color: p.color || '#f59e0b',
+      roughness: typeof p.roughness === 'number' ? p.roughness : 0.45,
+      metalness: typeof p.metalness === 'number' ? p.metalness : 0.15,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    if (Array.isArray(p.pos)) m.position.set(p.pos[0] || 0, p.pos[1] || 0, p.pos[2] || 0);
+    if (Array.isArray(p.rot)) m.rotation.set(p.rot[0] || 0, p.rot[1] || 0, p.rot[2] || 0);
+    m.castShadow = true;
+    g.add(m);
+  });
+  return g;
+}
+
+function buildPineTree(scale = 1, foliageHex = '#16a34a'): THREE.Group {
   const g = new THREE.Group();
   const trunk = new THREE.Mesh(
     new THREE.CylinderGeometry(0.03 * scale, 0.045 * scale, 0.16 * scale, 8),
@@ -129,7 +195,7 @@ function buildPineTree(scale = 1): THREE.Group {
   trunk.position.y = 0.08 * scale;
   trunk.castShadow = true;
   g.add(trunk);
-  const foliageMat = new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.75 });
+  const foliageMat = new THREE.MeshStandardMaterial({ color: foliageHex, roughness: 0.78 });
   [0, 1, 2].forEach((lvl) => {
     const cone = new THREE.Mesh(
       new THREE.ConeGeometry((0.18 - lvl * 0.04) * scale, 0.22 * scale, 9),
@@ -144,21 +210,21 @@ function buildPineTree(scale = 1): THREE.Group {
 
 function buildMountainPeak(scale = 1, theme = 'emerald_relief'): THREE.Group {
   const g = new THREE.Group();
-  const rockColor = theme === 'satellite_dark' ? '#1e3a3a' : '#2f6f4e';
+  const rockColor = theme === 'satellite_dark' ? '#475569' : '#6b5344';
   const peak = new THREE.Mesh(
     new THREE.ConeGeometry(0.32 * scale, 0.45 * scale, 7),
-    new THREE.MeshStandardMaterial({ color: rockColor, roughness: 0.85, flatShading: true })
+    new THREE.MeshStandardMaterial({ color: rockColor, roughness: 0.88, flatShading: true })
   );
   peak.position.y = 0.22 * scale;
   peak.castShadow = true;
   peak.receiveShadow = true;
   g.add(peak);
-  const snow = new THREE.Mesh(
+  const cap = new THREE.Mesh(
     new THREE.ConeGeometry(0.11 * scale, 0.15 * scale, 7),
-    new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.6, flatShading: true })
+    new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.85, flatShading: true })
   );
-  snow.position.y = 0.38 * scale;
-  g.add(snow);
+  cap.position.y = 0.38 * scale;
+  g.add(cap);
   return g;
 }
 
@@ -475,9 +541,8 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
   subtitle = '',
   routePoints = ['TP.HCM', 'Đà Nẵng', 'Huế', 'Hội An'],
   stops,
+  photos = [],
   roadSegments,
-  mapTextureUrl = '',
-  mapBounds,
   carColor = '#facc15',
   showCharacters = true,
   showTrees = true,
@@ -539,6 +604,8 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     car: THREE.Group;
     plane: THREE.Group;
     traveler: THREE.Group;
+    boats: { mesh: THREE.Group; baseX: number; baseZ: number; phase: number }[];
+    dolphins: { mesh: THREE.Group; baseX: number; baseZ: number; phase: number }[];
     pulseRings: THREE.Mesh[];
     legEntries: {
       curve: THREE.CatmullRomCurve3;
@@ -563,7 +630,8 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const hasAsyncAssets = Boolean(vehicleModelUrl || characterModelUrl || landmarkModelUrl);
+    const stopPropUrls = resolvedStops.map((s) => s.propModelUrl).filter(Boolean);
+    const hasAsyncAssets = Boolean(vehicleModelUrl || characterModelUrl || landmarkModelUrl || stopPropUrls.length);
     const renderHandle = hasAsyncAssets ? delayRender('Loading 3D GLB models') : null;
     let cancelled = false;
 
@@ -573,29 +641,29 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.06;
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
     const themeCfg =
       mapTheme === 'satellite_dark'
-        ? { bg: '#050d1a', sea: '#050d1a', land: '#13382c', border: '#38bdf8', grid1: '#1e3a8a', grid2: '#0b1c36' }
+        ? { bg: '#030b17', sea: '#030b17', land: '#114232', border: '#38bdf8', grid1: '#1e3a8a', grid2: '#091830' }
         : mapTheme === 'warm_editorial'
-        ? { bg: '#0e1b2b', sea: '#0e1b2b', land: '#2d5a3c', border: '#fbbf24', grid1: '#1e3a5f', grid2: '#12243b' }
-        : { bg: '#06182c', sea: '#06182c', land: '#14533c', border: '#4ade80', grid1: '#164e63', grid2: '#09243d' };
+        ? { bg: '#0a1828', sea: '#0a1828', land: '#28643c', border: '#fbbf24', grid1: '#1e3a5f', grid2: '#0f2036' }
+        : { bg: '#041529', sea: '#041529', land: '#15803d', border: '#bef264', grid1: '#0e4a6b', grid2: '#07223a' };
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(themeCfg.bg);
     scene.environment = envTex;
-    scene.fog = new THREE.FogExp2(themeCfg.bg, 0.0085);
+    scene.fog = new THREE.FogExp2(themeCfg.bg, 0.0075);
 
     const isPortrait = height > width;
     const camera = new THREE.PerspectiveCamera(isPortrait ? 50 : 42, width / Math.max(1, height), 0.1, 220);
 
-    // Studio 3-point lighting with soft shadows
-    scene.add(new THREE.HemisphereLight('#e0f2fe', '#09111f', 0.95));
-    const sun = new THREE.DirectionalLight('#fffbeb', 1.85);
+    // Studio 3-point lighting (balanced so white planes/pins never blow out)
+    scene.add(new THREE.HemisphereLight('#bae6fd', '#09111f', 0.85));
+    const sun = new THREE.DirectionalLight('#fff7ed', 1.45);
     sun.position.set(16, 28, 16);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
@@ -609,14 +677,14 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     sun.shadow.bias = -0.0004;
     scene.add(sun);
 
-    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.55);
+    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.45);
     rimLight.position.set(-14, 12, -14);
     scene.add(rimLight);
 
-    // Seamless infinite ocean + subtle graticule grid
+    // Seamless matte-deep ocean (no grey specular smear!)
     const seaGeo = new THREE.PlaneGeometry(360, 360);
     seaGeo.rotateX(-Math.PI / 2);
-    const seaMat = new THREE.MeshStandardMaterial({ color: themeCfg.sea, roughness: 0.42, metalness: 0.22 });
+    const seaMat = new THREE.MeshStandardMaterial({ color: themeCfg.sea, roughness: 0.86, metalness: 0.04 });
     const sea = new THREE.Mesh(seaGeo, seaMat);
     sea.position.y = -0.05;
     sea.receiveShadow = true;
@@ -719,7 +787,7 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     const hsPos = new THREE.Vector3(hsCenter.x, 0.35, hsCenter.z);
     const tsPos = new THREE.Vector3(tsCenter.x, 0.35, tsCenter.z);
 
-    // Subtle proportional trees if enabled
+    // Multi-color trees & natural brown mountain peaks if enabled
     if (showTrees) {
       const mtnSpots: [number, number, number][] = [
         [103.85, 22.33, 0.65], [104.95, 22.75, 0.58], [107.7, 15.2, 0.58], [108.45, 11.95, 0.62],
@@ -730,19 +798,37 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
         mtn.position.set(p.x, 0.34, p.z);
         scene.add(mtn);
       });
-      const treeSpots: [number, number, number][] = [
-        [105.4, 21.6, 0.40], [105.6, 19.3, 0.38], [107.2, 16.5, 0.40],
-        [108.1, 14.3, 0.40], [107.5, 11.4, 0.42], [105.5, 9.8, 0.38],
+      const treeSpots: [number, number, number, string][] = [
+        [105.4, 21.6, 0.42, '#16a34a'], [105.6, 19.3, 0.38, '#eab308'], [107.2, 16.5, 0.42, '#22c55e'],
+        [108.1, 14.3, 0.40, '#fb7185'], [107.5, 11.4, 0.44, '#15803d'], [105.5, 9.8, 0.38, '#f59e0b'],
       ];
-      treeSpots.forEach(([lon, lat, sc]) => {
+      treeSpots.forEach(([lon, lat, sc, col]) => {
         const p = lonLatToWorld(lon, lat);
-        const tr = buildPineTree(sc);
+        const tr = buildPineTree(sc, col);
         tr.position.set(p.x, 0.34, p.z);
         scene.add(tr);
       });
     }
 
-    // Build per-leg CatmullRomCurve3 & measure true arc-length so plane/car transitions are 100% accurate
+    // Lively East Sea sailboats & jumping dolphins
+    const boats: { mesh: THREE.Group; baseX: number; baseZ: number; phase: number }[] = [];
+    [[110.2, 18.2, 0.2], [110.8, 13.4, 1.5], [108.2, 9.4, 2.7]].forEach(([lon, lat, ph]) => {
+      const p = lonLatToWorld(lon, lat);
+      const b = buildSailboat();
+      b.position.set(p.x, 0.0, p.z);
+      scene.add(b);
+      boats.push({ mesh: b, baseX: p.x, baseZ: p.z, phase: ph });
+    });
+    const dolphins: { mesh: THREE.Group; baseX: number; baseZ: number; phase: number }[] = [];
+    [[110.5, 16.2, 0.0], [111.2, 11.8, 1.8], [104.5, 9.7, 3.1]].forEach(([lon, lat, ph]) => {
+      const p = lonLatToWorld(lon, lat);
+      const d = buildDolphin();
+      d.position.set(p.x, 0.0, p.z);
+      scene.add(d);
+      dolphins.push({ mesh: d, baseX: p.x, baseZ: p.z, phase: ph });
+    });
+
+    // Build per-leg CatmullRomCurve3 & split duration EVENLY so every destination gets equal showcase
     const stopVecs = resolvedStops.map((s) => {
       const p = lonLatToWorld(s.lon, s.lat);
       return new THREE.Vector3(p.x, 0.38, p.z);
@@ -771,12 +857,7 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     }
 
     const legCurves = rawLegs.map((rl) => new THREE.CatmullRomCurve3(rl.pts, false, 'catmullrom', 0.2));
-    const rawLengths = legCurves.map((c) => Math.max(0.25, c.getLength()));
-    const sumRaw = rawLengths.reduce((a, b) => a + b, 0) || 1;
-    // Give short car legs at least ~18% share so short city-to-city hops are clearly visible
-    const minShare = 0.18 / Math.max(1, legCurves.length);
-    const weights = rawLengths.map((l) => Math.max(minShare, l / sumRaw));
-    const sumW = weights.reduce((a, b) => a + b, 0) || 1;
+    const equalShare = 1.0 / Math.max(1, legCurves.length);
 
     const legEntries: {
       curve: THREE.CatmullRomCurve3;
@@ -788,28 +869,34 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       legIdx: number;
     }[] = [];
 
-    const guideMat = new THREE.MeshBasicMaterial({ color: '#94a3b8', transparent: true, opacity: 0.26 });
-    const routeMat = new THREE.MeshStandardMaterial({
-      color: hexToThreeColor(accentColor, '#38BDF8'),
-      emissive: hexToThreeColor(accentColor, '#38BDF8'),
-      emissiveIntensity: 1.45,
+    const guideMat = new THREE.MeshBasicMaterial({ color: '#94a3b8', transparent: true, opacity: 0.28 });
+    const planeRouteMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#0ea5e9',
+      emissiveIntensity: 1.5,
+      roughness: 0.25,
+    });
+    const carRouteMat = new THREE.MeshStandardMaterial({
+      color: '#fb923c',
+      emissive: '#f97316',
+      emissiveIntensity: 1.5,
       roughness: 0.25,
     });
 
     let accT = 0;
     legCurves.forEach((lCurve, i) => {
-      const share = weights[i] / sumW;
       const startT = accT;
-      const endT = i === legCurves.length - 1 ? 1.0 : accT + share;
+      const endT = i === legCurves.length - 1 ? 1.0 : accT + equalShare;
       accT = endT;
 
       const guideGeo = new THREE.TubeGeometry(lCurve, 64, 0.022, 8, false);
       scene.add(new THREE.Mesh(guideGeo, guideMat));
 
-      const rGeo = new THREE.TubeGeometry(lCurve, 96, 0.052, 10, false);
+      const rGeo = new THREE.TubeGeometry(lCurve, 96, 0.056, 10, false);
       const indexCount = rGeo.index ? rGeo.index.count : 0;
       rGeo.setDrawRange(0, 0);
-      scene.add(new THREE.Mesh(rGeo, routeMat));
+      const mat = rawLegs[i].vehicle === 'plane' ? planeRouteMat : carRouteMat;
+      scene.add(new THREE.Mesh(rGeo, mat));
 
       legEntries.push({
         curve: lCurve,
@@ -822,40 +909,51 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       });
     });
 
-    // Stop pins + expanding radar pulse rings
-    const pinGeo = new THREE.SphereGeometry(0.12, 18, 18);
-    const pinMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#f59e0b', emissiveIntensity: 1.35 });
-    const ringGeo = new THREE.RingGeometry(0.16, 0.24, 24);
+    // Colorful stop pins (Start=Green, Mid=Amber, End=Coral) + pulse rings + AI per-stop 3D recipes
+    const pinGeo = new THREE.SphereGeometry(0.13, 18, 18);
+    const ringGeo = new THREE.RingGeometry(0.17, 0.25, 24);
     const pulseRings: THREE.Mesh[] = [];
-    stopVecs.forEach((v) => {
-      const pm = new THREE.Mesh(pinGeo, pinMat);
+    stopVecs.forEach((v, idx) => {
+      const pinHex = idx === 0 ? '#22c55e' : (idx === stopVecs.length - 1 ? '#f43f5e' : '#f59e0b');
+      const pm = new THREE.Mesh(
+        pinGeo,
+        new THREE.MeshStandardMaterial({ color: pinHex, emissive: pinHex, emissiveIntensity: 0.65, roughness: 0.3 })
+      );
       pm.position.copy(v);
       pm.castShadow = true;
       scene.add(pm);
 
       const rm = new THREE.Mesh(
         ringGeo,
-        new THREE.MeshBasicMaterial({ color: '#fbbf24', side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+        new THREE.MeshBasicMaterial({ color: pinHex, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
       );
       rm.rotation.x = -Math.PI / 2;
       rm.position.set(v.x, 0.36, v.z);
       scene.add(rm);
       pulseRings.push(rm);
+
+      const stData = resolvedStops[idx];
+      if (stData?.prop_recipe && Array.isArray(stData.prop_recipe.parts)) {
+        const propGrp = buildRecipeMeshGroup(stData.prop_recipe);
+        propGrp.scale.setScalar(0.32);
+        propGrp.position.set(v.x - 0.32, 0.35, v.z - 0.22);
+        scene.add(propGrp);
+      }
     });
 
     const car = new THREE.Group();
     const vf3 = buildVF3Car(carColor);
-    vf3.scale.setScalar(0.52);
+    vf3.scale.setScalar(0.56);
     car.add(vf3);
 
     const plane = new THREE.Group();
     const ap = buildAirplane();
-    ap.scale.setScalar(0.58);
+    ap.scale.setScalar(0.60);
     plane.add(ap);
 
     const traveler = new THREE.Group();
     const trv = buildTravelerCharacter(accentColor, 0);
-    trv.scale.setScalar(0.45);
+    trv.scale.setScalar(0.48);
     traveler.add(trv);
 
     const lastStop = stopVecs[stopVecs.length - 1];
@@ -863,10 +961,10 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     traveler.visible = !!showCharacters;
     scene.add(car, plane, traveler);
 
-    // Subtle Bloom post-processing for professional glowing route & pins
+    // Subtle Bloom (high threshold 0.98 so white planes/mountains never blow out)
     const composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.34, 0.42, 0.82);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.22, 0.32, 0.98);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
 
@@ -878,6 +976,8 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       car,
       plane,
       traveler,
+      boats,
+      dolphins,
       pulseRings,
       legEntries,
       hsPos,
@@ -892,7 +992,7 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
           loader.loadAsync(vehicleModelUrl).then((gltf) => {
             if (cancelled) return;
             car.clear();
-            car.add(normalizeLoadedModel(gltf.scene, 0.58));
+            car.add(normalizeLoadedModel(gltf.scene, 0.62));
           }).catch(() => {})
         );
       }
@@ -901,7 +1001,7 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
           loader.loadAsync(characterModelUrl).then((gltf) => {
             if (cancelled) return;
             traveler.clear();
-            traveler.add(normalizeLoadedModel(gltf.scene, 0.48));
+            traveler.add(normalizeLoadedModel(gltf.scene, 0.50));
           }).catch(() => {})
         );
       }
@@ -915,6 +1015,18 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
           }).catch(() => {})
         );
       }
+      resolvedStops.forEach((stRow, idx) => {
+        if (stRow.propModelUrl && stopVecs[idx]) {
+          tasks.push(
+            loader.loadAsync(stRow.propModelUrl).then((gltf) => {
+              if (cancelled) return;
+              const pm = normalizeLoadedModel(gltf.scene, 0.55);
+              pm.position.set(stopVecs[idx].x - 0.34, 0.35, stopVecs[idx].z - 0.22);
+              scene.add(pm);
+            }).catch(() => {})
+          );
+        }
+      });
       Promise.all(tasks).finally(() => {
         if (renderHandle !== null) continueRender(renderHandle);
       });
@@ -931,10 +1043,10 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       landMat.dispose();
       pqGeo.dispose();
       guideMat.dispose();
-      routeMat.dispose();
+      planeRouteMat.dispose();
+      carRouteMat.dispose();
       legEntries.forEach((le) => le.routeGeo.dispose());
       pinGeo.dispose();
-      pinMat.dispose();
       ringGeo.dispose();
       envTex.dispose();
       pmrem.dispose();
@@ -954,7 +1066,6 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     const span = Math.max(0.0001, activeLeg.endT - activeLeg.startT);
     const localT = Math.min(1, Math.max(0, (progress - activeLeg.startT) / span));
 
-    // Draw completed legs 100%, active leg progressively, future legs 0%
     st.legEntries.forEach((le) => {
       if (le.indexCount <= 0) return;
       if (progress >= le.endT) {
@@ -972,9 +1083,9 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
     if (activeLeg.vehicle === 'plane') {
       st.plane.visible = true;
       st.car.visible = false;
-      const arcY = Math.sin(localT * Math.PI) * 1.95;
-      st.plane.position.set(pt.x, pt.y + 0.42 + arcY, pt.z);
-      st.plane.lookAt(pt.x + tangent.x, pt.y + 0.42 + arcY, pt.z + tangent.z);
+      const arcY = Math.sin(localT * Math.PI) * 1.85;
+      st.plane.position.set(pt.x, pt.y + 0.40 + arcY, pt.z);
+      st.plane.lookAt(pt.x + tangent.x, pt.y + 0.40 + arcY, pt.z + tangent.z);
     } else {
       st.plane.visible = false;
       st.car.visible = true;
@@ -986,6 +1097,16 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       st.traveler.rotation.y = Math.sin(progress * Math.PI * 3) * 0.45;
     }
 
+    st.boats.forEach((b) => {
+      b.mesh.position.x = b.baseX + Math.sin(progress * Math.PI * 2 + b.phase) * 0.25;
+      b.mesh.rotation.z = Math.sin(progress * Math.PI * 6 + b.phase) * 0.08;
+    });
+    st.dolphins.forEach((d) => {
+      const jump = Math.max(0, Math.sin(progress * Math.PI * 5 + d.phase));
+      d.mesh.position.y = -0.05 + jump * 0.22;
+      d.mesh.rotation.x = Math.cos(progress * Math.PI * 5 + d.phase) * 0.45;
+    });
+
     st.pulseRings.forEach((rm, idx) => {
       const phase = (progress * 3.5 + idx * 0.28) % 1;
       const s = 1 + phase * 1.35;
@@ -993,18 +1114,19 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       (rm.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.72;
     });
 
-    // Camera always faces Northward (natural Vietnam orientation, never flipped upside down)
+    // Camera choreography: Close-up zoom on VF3 car legs & start, then wide S-shape Vietnam + Hoang Sa & Trường Sa
     const isPortrait = height > width;
     const baseDist = isPortrait ? 25.0 : 19.5;
     if (cameraMode === 'chase') {
-      const wideWeight = interpolate(progress, [0.72, 0.96], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-      const backZ = isPortrait ? 7.2 : 5.6;
-      const heightOff = isPortrait ? 6.0 : 4.4;
-      const chasePos = new THREE.Vector3(pt.x - 1.8, pt.y + heightOff, pt.z + backZ);
+      const wideWeight = interpolate(progress, [0.76, 0.97], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+      const isCarClose = activeLeg.vehicle === 'car';
+      const backZ = isCarClose ? (isPortrait ? 4.8 : 3.7) : (isPortrait ? 6.8 : 5.2);
+      const heightOff = isCarClose ? (isPortrait ? 3.8 : 2.8) : (isPortrait ? 5.6 : 4.2);
+      const chasePos = new THREE.Vector3(pt.x - (isCarClose ? 1.2 : 1.7), pt.y + heightOff, pt.z + backZ);
       const widePos = new THREE.Vector3(2.2, baseDist * 0.84, baseDist * 0.64);
       st.camera.position.lerpVectors(chasePos, widePos, wideWeight);
 
-      const chaseLook = new THREE.Vector3(pt.x, pt.y + 0.12, pt.z - 0.35);
+      const chaseLook = new THREE.Vector3(pt.x, pt.y + 0.14, pt.z - 0.2);
       const wideLook = new THREE.Vector3(1.1, 0.2, 0.4);
       st.camera.lookAt(new THREE.Vector3().lerpVectors(chaseLook, wideLook, wideWeight));
     } else {
@@ -1024,7 +1146,7 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
       ts: { x: (pTS.x + 1) / 2, y: (1 - pTS.y) / 2 },
     });
     setHudLeg({
-      idx: Math.min(resolvedStops.length - 1, activeLeg.legIdx + (localT > 0.85 ? 1 : 0)),
+      idx: Math.min(resolvedStops.length - 1, activeLeg.legIdx + (localT > 0.82 ? 1 : 0)),
       km: Math.round(totalApproxKm * progress),
     });
 
@@ -1033,6 +1155,9 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
 
   const isPortrait = height > width;
   const activeIdx = hudLeg.idx;
+  const activePhotoUrl = Array.isArray(photos) && photos.length > 0
+    ? photos[activeIdx % photos.length]
+    : null;
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#06182c', opacity: fadeOut }}>
@@ -1119,7 +1244,31 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
+          {activePhotoUrl ? (
+            <div
+              style={{
+                alignSelf: 'flex-start',
+                background: '#f8fafc',
+                padding: isPortrait ? '10px 10px 26px 10px' : '8px 8px 22px 8px',
+                borderRadius: 10,
+                boxShadow: '0 18px 40px rgba(0,0,0,0.65)',
+                transform: 'rotate(-3deg)',
+                width: isPortrait ? 220 : 210,
+              }}
+            >
+              <img
+                src={activePhotoUrl}
+                alt={resolvedStops[activeIdx]?.name || 'Check-in'}
+                style={{ width: '100%', height: isPortrait ? 150 : 135, objectFit: 'cover', borderRadius: 6, display: 'block' }}
+              />
+              <div style={{ marginTop: 6, fontFamily: 'Be Vietnam Pro, sans-serif', fontWeight: 800, fontSize: 13, color: '#0f172a', textAlign: 'center' }}>
+                📸 {resolvedStops[activeIdx]?.name || 'Check-in'}
+              </div>
+            </div>
+          ) : null}
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center' }}>
           {resolvedStops.map((stop, idx) => {
             const reached = idx <= activeIdx;
             const icon = stop.vehicle === 'plane' ? '✈️' : '🚙';
@@ -1142,6 +1291,7 @@ export const ThreeTravelMap: React.FC<ThreeTravelMapProps> = ({
               </div>
             );
           })}
+          </div>
         </div>
       </AbsoluteFill>
     </AbsoluteFill>

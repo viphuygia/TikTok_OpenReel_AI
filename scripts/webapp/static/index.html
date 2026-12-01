@@ -11398,7 +11398,7 @@
     function onStudio3DTemplateChange() {
       const tpl = document.getElementById('s3d-template')?.value || '3d_travel_map';
       document.getElementById('s3d-travel-panel')?.classList.toggle('hidden', tpl !== '3d_travel_map');
-      document.getElementById('s3d-polaroid-panel')?.classList.toggle('hidden', tpl !== '3d_polaroid_wall');
+      document.getElementById('s3d-polaroid-panel')?.classList.toggle('hidden', tpl === '3d_title_glass');
     }
 
     function setStudio3DCarColor(hex) {
@@ -11530,6 +11530,18 @@
           const sEl = document.getElementById('s3d-subtitle');
           if (sEl) sEl.value = res.subtitle;
         }
+        if (res.accent_color) {
+          const acEl = document.getElementById('s3d-accent');
+          if (acEl && /^#[0-9a-fA-F]{6}$/.test(res.accent_color)) acEl.value = res.accent_color;
+        }
+        if (res.car_color) {
+          const ccEl = document.getElementById('s3d-car-color');
+          if (ccEl && /^#[0-9a-fA-F]{6}$/.test(res.car_color)) ccEl.value = res.car_color;
+        }
+        if (res.map_theme) {
+          const mtEl = document.getElementById('s3d-map-theme');
+          if (mtEl) mtEl.value = res.map_theme;
+        }
         const kmEl = document.getElementById('s3d-route-km');
         if (kmEl) kmEl.textContent = res.total_km ? `Tổng quãng đường: ~${res.total_km} km` : '';
         if (res.vehicle_model || res.landmark_model) {
@@ -11632,7 +11644,7 @@
         vehicle_model: document.getElementById('s3d-veh-model')?.value || '',
         character_model: document.getElementById('s3d-char-model')?.value || '',
         landmark_model: document.getElementById('s3d-lm-model')?.value || '',
-        photos: tpl === '3d_polaroid_wall' ? studio3dState.selectedPhotoPaths : [],
+        photos: (tpl === '3d_polaroid_wall' || tpl === '3d_travel_map') ? studio3dState.selectedPhotoPaths : [],
         accent_color: document.getElementById('s3d-accent')?.value || '#38BDF8',
         force_rerender: !!document.getElementById('s3d-force')?.checked,
       };
