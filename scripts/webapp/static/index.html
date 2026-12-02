@@ -6017,7 +6017,7 @@
       onAutoProjectSelectionChange();
     }
 
-    async function renderAutoProjectChecklist() {
+    async function renderAutoProjectChecklist(preferredProjectId = '') {
       const box = document.getElementById('auto-project-checklist');
       if (!box) return;
       const isLong = state.pipelineCategory === 'long_vlog';
@@ -6037,11 +6037,13 @@
       try {
         const data = await api('/api/projects');
         const list = data.projects || [];
+        const targetCheckId = preferredProjectId || data.active_id;
         box.innerHTML = list.map((p) => {
           const rawCnt = Number(p.raw_video_count || 0);
           const hasRaw = rawCnt > 0;
           const isReady = isLong ? hasRaw : hasRaw;
           const isAct = p.id === data.active_id;
+          const isTarget = p.id === targetCheckId;
           const seriesEpTag = lockedMap[p.id] || '';
           const isInSeries = !!seriesEpTag;
           let checked = '';
@@ -6063,7 +6065,7 @@
               statusCls = 'text-zinc-500';
             }
           } else {
-            checked = (isReady && isAct) ? 'checked' : '';
+            checked = (isReady && isTarget) ? 'checked' : '';
             disabled = isReady ? '' : 'disabled';
             cardCls = isReady ? 'border-zinc-700 bg-zinc-950/60 cursor-pointer' : 'border-zinc-800/70 bg-zinc-950/30 opacity-50 cursor-not-allowed';
             statusTxt = !hasRaw
@@ -6322,7 +6324,7 @@
       }
     }
 
-    async function openAutoPipelineModal() {
+    async function openAutoPipelineModal(preferredProjectId = '') {
       try {
         const saved360 = localStorage.getItem('openreel_auto_360p');
         const el360 = document.getElementById('chk-auto-render-360p');
@@ -6351,7 +6353,7 @@
       }
       await loadBgmTracks();
 
-      await renderAutoProjectChecklist();
+      await renderAutoProjectChecklist(preferredProjectId);
 
       try {
         const eng = await api('/api/engines/status');
@@ -6366,10 +6368,11 @@
 
       updateAutoModalMixUi();
       renderAutoQueuePanel();
+      if (preferredProjectId) state.activeConfigProjId = preferredProjectId;
 
       if (state.pipelineCategory === 'long_vlog') {
         await syncLongformProjectsUi();
-        if (state._globalPipelineDefaults) {
+        if (!preferredProjectId && state._globalPipelineDefaults) {
           applyModalConfigToDom(state._globalPipelineDefaults);
           const pid = state.activeConfigProjId || getActiveModalProjectId();
           if (pid) captureCurrentModalConfig(pid);
@@ -11849,14 +11852,21 @@
         if (state._seriesLocked) {
           state._seriesLocked = false;
         }
-        if (cfg.pipeline_category) state.pipelineCategory = cfg.pipeline_category;
-        await openAutoPipelineModal();
+        const effCat = cfg.pipeline_category || (String(outputName || '').toUpperCase().startsWith('VLOG_') ? 'long_vlog' : 'short_tiktok');
+        state.pipelineCategory = effCat;
+        if (typeof selectPipelineCategory === 'function') selectPipelineCategory(effCat);
+        await openAutoPipelineModal(projectId);
+        let targetCb = null;
         document.querySelectorAll('input[name="auto-proj-id"]').forEach((cb) => {
+          if (cb.value === projectId) targetCb = cb;
           cb.checked = (!cb.disabled && cb.value === projectId);
         });
+        if (targetCb && targetCb.disabled) {
+          toast(`⚠️ Project "${projectId}" hiện không còn video thô trong 02_video_tho/, nên không thể render lại từ gốc (hãy dùng "⚡ Tinh chỉnh nhanh").`, 'warn');
+        }
         state.activeConfigProjId = projectId;
         state.projConfigMap[projectId] = { ...(state.projConfigMap[projectId] || {}), ...cfg };
-        await syncLongformProjectsUi();
+        if (effCat === 'long_vlog') await syncLongformProjectsUi();
         applyModalConfigToDom(cfg);
         await loadFacePrivacyState(projectId, false);
         const fpSnap = cfg.face_privacy_cfg || {};

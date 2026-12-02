@@ -10732,7 +10732,10 @@ def api_load_output_full_config(project_id: str = Query(...), output_name: str =
     merged["output_name"] = out_name
     merged["vlog_title"] = str(merged.get("title") or merged.get("vlog_title") or "")
     merged["pipeline_category"] = "long_vlog" if (
-        snap is not None or merged.get("pipeline_category") == "long_vlog" or merged.get("mode") in ("long_vlog", "long_random")
+        snap is not None
+        or merged.get("pipeline_category") == "long_vlog"
+        or merged.get("mode") in ("long_vlog", "long_random", "long_vlog_tweak")
+        or out_name.upper().startswith("VLOG_")
     ) else "short_tiktok"
     merged["face_privacy_cfg"] = fp_eff
     return {"ok": True, "config": merged, "has_snapshot": snap is not None}
