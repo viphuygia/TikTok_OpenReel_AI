@@ -6247,12 +6247,12 @@
       }
     }
 
-    async function loadAutoPipelineDefaults() {
+    async function loadAutoPipelineDefaults(applyToDom = true) {
       try {
         const res = await api('/api/pipeline/defaults');
         const d = res?.defaults || {};
         state._globalPipelineDefaults = (d && Object.keys(d).length > 0) ? d : null;
-        if (state._globalPipelineDefaults) {
+        if (applyToDom && state._globalPipelineDefaults) {
           applyModalConfigToDom(state._globalPipelineDefaults);
         }
       } catch (e) {}
@@ -6364,7 +6364,7 @@
         }
       } catch (e) {}
 
-      await loadAutoPipelineDefaults();
+      await loadAutoPipelineDefaults(!preferredProjectId);
 
       updateAutoModalMixUi();
       renderAutoQueuePanel();
@@ -7298,8 +7298,8 @@
       setVal('longform-quality', cfg.quality_preset);
       setChk('chk-longform-autofit', cfg.auto_fit_duration);
       setChk('chk-longform-keep-audio', cfg.keep_clip_audio);
-      if (cfg.pipeline_category && typeof selectPipelineCategory === 'function') {
-        selectPipelineCategory(cfg.pipeline_category);
+      if (cfg.pipeline_category && cfg.pipeline_category !== state.pipelineCategory && typeof selectPipelineCategory === 'function') {
+        selectPipelineCategory(cfg.pipeline_category, cfg.project_id || state.activeConfigProjId || '');
       }
       if (cfg.vlog_title !== undefined) setVal('longform-title', cfg.vlog_title);
       setVal('longform-title-style', cfg.title_style || 'auto');
