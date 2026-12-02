@@ -64,6 +64,7 @@ try {
             -e "01_video_mau/" `
             -e "02_video_tho/" `
             -e "channel_profile.json" `
+            -e "active_project.json" `
             -e "style_dna.json" `
             -e "phong_cach_kenh.md" `
             -e "config.json" `
@@ -73,6 +74,7 @@ try {
             -e "assets/bin/" `
             -e "assets/3d_cache/" `
             -e "assets/3d_models/" `
+            -e "assets/insert_clips/" `
             -e "assets/vn_geo_cache.json" `
             -e ".update_cache.json" `
             -e "remotion_studio/node_modules/" `

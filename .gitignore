@@ -15,6 +15,7 @@ remotion_studio/public/
 assets/bin/
 assets/3d_cache/
 assets/3d_models/
+assets/insert_clips/
 assets/vn_geo_cache.json
 .update_cache.json
 
