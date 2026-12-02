@@ -11238,36 +11238,42 @@
         grid.innerHTML = '<div class="col-span-full text-xs text-zinc-500 py-10 text-center">Chưa có clip nào khớp bộ lọc. Hãy tải clip từ Gemini/Veo hoặc máy tính lên nhé!</div>';
         return;
       }
+      const allItems = insertClipsState.items || [];
       grid.innerHTML = rows.map((it, idx) => {
         const fnEsc = escapeHtml(it.filename);
         const lblEsc = escapeHtml(it.label || it.filename);
         const mb = ((it.size_bytes || 0) / (1024 * 1024)).toFixed(1);
+        const oppAr = it.aspect_ratio === '9:16' ? '16:9' : '9:16';
+        const hasPair = !!(it.pair_key && allItems.some((o) =>
+          o.filename !== it.filename && o.role === it.role && o.aspect_ratio === oppAr && o.pair_key === it.pair_key
+        ));
         const roleBadge = it.role === 'transition'
           ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-semibold">🔀 Chuyển cảnh</span>'
           : (it.role === 'ending'
             ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-semibold">🏁 Ending</span>'
             : '<span class="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-semibold">🎬 Opening</span>');
+        const pairBadge = hasPair
+          ? `<span class="px-1.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/45 text-indigo-200 text-[9px] font-semibold" title="Đã tự ghép cặp 16:9 ↔ 9:16">🔗 Cặp ${oppAr}</span>`
+          : '';
         return `
-          <div class="rounded-2xl bg-zinc-950/80 border border-zinc-800 overflow-hidden flex flex-col">
-            <div class="bg-black aspect-video relative">
-              <video src="/api/inserts/file/${encodeURIComponent(it.filename)}" controls preload="metadata" playsinline class="w-full h-full object-contain"></video>
+          <div class="rounded-2xl bg-zinc-900/90 border border-zinc-800 overflow-hidden shadow-lg flex flex-col">
+            <div class="flex items-center justify-between px-3 py-1.5 bg-zinc-950/80 border-b border-zinc-800/80 gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">${roleBadge}${pairBadge}</div>
+              <span class="text-[10px] text-zinc-400 mono shrink-0">${escapeHtml(it.aspect_ratio || '16:9')} · ${it.duration_sec || 0}s · ${mb} MB</span>
             </div>
-            <div class="p-3 space-y-2.5 text-xs flex-1 flex flex-col justify-between">
-              <div class="flex items-center justify-between gap-2">
-                ${roleBadge}
-                <span class="text-[10px] text-zinc-400 mono">${escapeHtml(it.aspect_ratio || '16:9')} · ${it.duration_sec || 0}s · ${mb} MB</span>
-              </div>
+            <video src="/api/inserts/file/${encodeURIComponent(it.filename)}" controls preload="metadata" playsinline class="w-full h-60 bg-black object-contain"></video>
+            <div class="p-3 space-y-2 text-xs flex-1 flex flex-col justify-between">
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                <input id="tab9-lbl-${idx}" type="text" value="${lblEsc}" class="sm:col-span-2 rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1 text-[11px] text-zinc-100" />
-                <select id="tab9-role-${idx}" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100">
+                <input id="tab9-lbl-${idx}" type="text" value="${lblEsc}" class="sm:col-span-2 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100" />
+                <select id="tab9-role-${idx}" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
                   <option value="opening" ${it.role === 'opening' ? 'selected' : ''}>Opening</option>
                   <option value="transition" ${it.role === 'transition' ? 'selected' : ''}>Chuyển cảnh</option>
                   <option value="ending" ${it.role === 'ending' ? 'selected' : ''}>Ending</option>
                 </select>
               </div>
-              <div class="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
+              <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-zinc-800/80">
                 <button type="button" data-fn="${fnEsc}" onclick="saveInsertClipEdit(this.dataset.fn, ${idx})" class="px-2.5 py-1 rounded-lg bg-indigo-600/35 hover:bg-indigo-600/55 border border-indigo-400/50 text-indigo-100 text-[11px] font-semibold">💾 Lưu tên / loại</button>
-                <button type="button" data-fn="${fnEsc}" onclick="deleteInsertClipFromTab9(this.dataset.fn)" class="px-2.5 py-1 rounded-lg bg-rose-900/45 hover:bg-rose-800 text-rose-200 text-[11px] font-semibold">🗑️ Xóa</button>
+                <button type="button" data-fn="${fnEsc}" onclick="deleteInsertClipFromTab9(this.dataset.fn)" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 text-[11px] font-semibold">🗑️ Xóa</button>
               </div>
             </div>
           </div>`;
