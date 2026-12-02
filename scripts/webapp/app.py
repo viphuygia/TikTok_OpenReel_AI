@@ -1246,6 +1246,10 @@ class OneClickPipelineReq(BaseModel):
     series_shared_brief: str = ""
     series_episode_focus: str = ""
     series_prev_recap_hook: str = ""
+    series_name: str = ""
+    series_ep_index: int = 0
+    series_ep_total: int = 0
+    show_series_badge: bool = True
     insert_opening: str = ""
     insert_ending: str = ""
     insert_transition_default: str = ""
@@ -7547,6 +7551,22 @@ def _execute_longform_vlog_pipeline(
         series_shared_brief_eff = str(getattr(req, "series_shared_brief", "") or prev_lf_cfg.get("series_shared_brief") or "").strip()
         series_episode_focus_eff = str(getattr(req, "series_episode_focus", "") or prev_lf_cfg.get("series_episode_focus") or "").strip()
         series_prev_recap_eff = str(getattr(req, "series_prev_recap_hook", "") or prev_lf_cfg.get("series_prev_recap_hook") or "").strip()
+        series_name_eff = str(getattr(req, "series_name", "") or prev_lf_cfg.get("series_name") or "").strip()
+        series_ep_idx_eff = int(getattr(req, "series_ep_index", 0) or prev_lf_cfg.get("series_ep_index") or 0)
+        series_ep_tot_eff = int(getattr(req, "series_ep_total", 0) or prev_lf_cfg.get("series_ep_total") or 0)
+        show_series_badge_eff = bool(getattr(req, "show_series_badge", True))
+        if prev_lf_cfg.get("show_series_badge") is False and getattr(req, "show_series_badge", True) is True:
+            show_series_badge_eff = False
+        series_badge_label = ""
+        if show_series_badge_eff and (series_name_eff or series_ep_idx_eff > 0):
+            if series_name_eff and series_ep_idx_eff > 0:
+                tot_s = f"/{series_ep_tot_eff}" if series_ep_tot_eff > 0 else ""
+                series_badge_label = f"{series_name_eff} · TẬP {series_ep_idx_eff}{tot_s}"
+            elif series_ep_idx_eff > 0:
+                tot_s = f"/{series_ep_tot_eff}" if series_ep_tot_eff > 0 else ""
+                series_badge_label = f"SERIES · TẬP {series_ep_idx_eff}{tot_s}"
+            else:
+                series_badge_label = series_name_eff
         if not tr_next_pid and prev_lf_cfg.get("trailer_next_project_id"):
             tr_next_pid = str(prev_lf_cfg.get("trailer_next_project_id") or "").strip()
         prev_proj_title = ""
@@ -7679,6 +7699,10 @@ def _execute_longform_vlog_pipeline(
             "series_shared_brief": series_shared_brief_eff,
             "series_episode_focus": series_episode_focus_eff,
             "series_prev_recap_hook": series_prev_recap_eff,
+            "series_name": series_name_eff,
+            "series_ep_index": series_ep_idx_eff,
+            "series_ep_total": series_ep_tot_eff,
+            "show_series_badge": show_series_badge_eff,
             "insert_opening": str(getattr(req, "insert_opening", "") or ""),
             "insert_ending": str(getattr(req, "insert_ending", "") or ""),
             "insert_transition_default": str(getattr(req, "insert_transition_default", "") or ""),
@@ -7866,6 +7890,7 @@ def _execute_longform_vlog_pipeline(
             sticker_style=eff_sticker_style,
             disclaimer_text=eff_disclaimer,
             skip_intro_overlay=eff_title_on_opening,
+            series_badge=series_badge_label,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         stk_rendered = sum(1 for ov in overlays if "sticker_" in str(ov.get("path") or ""))
@@ -7895,6 +7920,7 @@ def _execute_longform_vlog_pipeline(
             audio_cues=(None if req_mute_voice else eff_audio_cues),
             pacing_preset=eff_pacing,
             keep_clip_audio=eff_keep_clip_audio,
+            series_badge=series_badge_label,
             save_base_video_path=base_save_p,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
@@ -7934,6 +7960,7 @@ def _execute_longform_vlog_pipeline(
                             title_style=str(vd.get("title_style") or "cinematic_glass"),
                             aspect_ratio=cur_ar,
                             duration_sec=min(op_dur, 5.0),
+                            series_badge=series_badge_label,
                             out_webm=ov_dir / "opening_title_overlay.webm",
                             cancel_event=PIPELINE_CANCEL_EVENT,
                         )
@@ -9356,6 +9383,10 @@ class SeriesEpisodeSaveInput(BaseModel):
 
 class SeriesSaveLinksReq(BaseModel):
     shared_brief: str = ""
+    series_name: str = ""
+    show_series_badge: bool = True
+    sync_identity: bool = True
+    identity_cfg: dict[str, Any] = Field(default_factory=dict)
     episodes: list[SeriesEpisodeSaveInput] = Field(default_factory=list)
 
 
@@ -9400,6 +9431,10 @@ def _read_project_series_snapshot(pid: str) -> dict[str, Any]:
         "series_shared_brief": str(lf.get("series_shared_brief") or "").strip(),
         "series_episode_focus": str(lf.get("series_episode_focus") or "").strip(),
         "series_prev_recap_hook": str(lf.get("series_prev_recap_hook") or "").strip(),
+        "series_name": str(lf.get("series_name") or "").strip(),
+        "series_ep_index": int(lf.get("series_ep_index") or 0),
+        "series_ep_total": int(lf.get("series_ep_total") or 0),
+        "show_series_badge": (lf.get("show_series_badge") is not False),
         "trailer_hook_text": str(lf.get("trailer_hook_text") or "").strip(),
         "clip_count": len(clip_names),
         "sample_clips": clip_names[:12],
@@ -9583,6 +9618,17 @@ def api_series_save_links(req: SeriesSaveLinksReq):
         cur_cfg["trailer_next_project_id"] = next_pid
         cur_cfg["trailer_enabled"] = bool(next_pid)
         cur_cfg["series_shared_brief"] = shared_brief
+        cur_cfg["series_name"] = str(req.series_name or "").strip()
+        cur_cfg["series_ep_index"] = i + 1
+        cur_cfg["series_ep_total"] = n_tot
+        cur_cfg["show_series_badge"] = bool(req.show_series_badge)
+        if bool(req.sync_identity) and isinstance(req.identity_cfg, dict):
+            for ik in (
+                "voice_preset", "content_vibe", "title_style", "subtitle_style",
+                "bgm_track", "insert_opening", "insert_ending", "insert_xfade_style", "insert_title_on_opening",
+            ):
+                if ik in req.identity_cfg and req.identity_cfg[ik] is not None:
+                    cur_cfg[ik] = req.identity_cfg[ik]
         if str(ep.episode_brief or "").strip():
             cur_cfg["product_note"] = str(ep.episode_brief).strip()
         cur_cfg["series_episode_focus"] = str(ep.episode_focus_note or "").strip()

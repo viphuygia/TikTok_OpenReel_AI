@@ -3013,6 +3013,7 @@ def render_vlog_remotion_overlays(
     sticker_style: str = "pill_minimal",
     disclaimer_text: str = "",
     skip_intro_overlay: bool = False,
+    series_badge: str = "",
     cancel_event: Any = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
@@ -3122,7 +3123,7 @@ def render_vlog_remotion_overlays(
             {
                 "title": chapter_script.get("video_title") or "CHUYẾN ĐI ĐÁNG NHỚ",
                 "subtitle": chapter_script.get("video_subtitle") or "",
-                "badgeText": f"{channel_name.upper()} · {plan.get('quality_label', '4K')}",
+                "badgeText": (series_badge.strip().upper() if series_badge.strip() else f"{channel_name.upper()} · {plan.get('quality_label', '4K')}"),
                 "disclaimerText": str(disclaimer_text or "").strip(),
                 "accentColor": accent_color,
                 "titleStyle": title_style,
@@ -3372,6 +3373,7 @@ def render_opening_title_overlay(
     title_style: str = "cinematic_glass",
     aspect_ratio: str = "16:9",
     duration_sec: float = 4.5,
+    series_badge: str = "",
     out_webm: Path,
     cancel_event: Any = None,
 ) -> Path | None:
@@ -3389,7 +3391,7 @@ def render_opening_title_overlay(
             {
                 "title": str(title or "CHUYẾN ĐI ĐÁNG NHỚ"),
                 "subtitle": str(subtitle or ""),
-                "badgeText": f"{str(channel_name or 'VLOG').upper()} · {quality_label}",
+                "badgeText": (series_badge.strip().upper() if series_badge.strip() else f"{str(channel_name or 'VLOG').upper()} · {quality_label}"),
                 "disclaimerText": str(disclaimer_text or "").strip(),
                 "accentColor": accent_color or "#F59E0B",
                 "titleStyle": title_style or "cinematic_glass",
@@ -3833,6 +3835,7 @@ def render_longform_ffmpeg_vlog(
     subtitle_lang: str = "vi",
     audio_cues: dict[str, Any] | None = None,
     pacing_preset: str = "auto",
+    series_badge: str = "",
     save_base_video_path: Path | None = None,
     reuse_base_video_path: Path | None = None,
     progress_cb: Any = None,
@@ -4196,6 +4199,29 @@ def render_longform_ffmpeg_vlog(
                             f"[{cur_v}][b_tr]overlay=x={bx}:y={by}:enable='between(t,{tr_st:.2f},{tr_en:.2f})'[vtrbadge]"
                         )
                         cur_v = "vtrbadge"
+
+            if is_last_pass and str(series_badge or "").strip():
+                sc_sb = max(0.55, min(2.0, float(max(target_w, target_h)) / 1920.0))
+                sb_x = int(round(32 * sc_sb))
+                sb_y = int(round((72 if target_h > target_w else 28) * sc_sb))
+                sb_png = _render_vibe_badge_png(
+                    tmp_path / "series_badge.png",
+                    title=f"🎞️ {str(series_badge).strip().upper()}",
+                    accent_color=accent_color,
+                    content_vibe=content_vibe,
+                    scale=sc_sb * 0.88,
+                    max_width=max(260, int(target_w * 0.6)),
+                )
+                if sb_png is not None and sb_png.exists():
+                    comp_cmd.extend(["-i", str(sb_png)])
+                    sb_idx = next_idx
+                    next_idx += 1
+                    sb_end = min(float(plan.get("target_duration_sec") or 300.0), 12.0)
+                    filter_parts.append(f"[{sb_idx}:v]format=yuva420p[b_ser]")
+                    filter_parts.append(
+                        f"[{cur_v}][b_ser]overlay=x=W-w-{sb_x}:y={sb_y}:enable='between(t,0.3,{sb_end:.2f})'[vserbadge]"
+                    )
+                    cur_v = "vserbadge"
 
             for oi, (in_idx, st_sec, dur_ov) in enumerate(ov_inputs):
                 ov_lbl = f"ov{oi}"

@@ -935,6 +935,22 @@
         </div>
       </div>
       <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+          <div>
+            <label class="block text-xs font-semibold text-amber-200 mb-1">🏷️ Tên Series (Hiển thị lên Khung Tiêu đề &amp; Góc video):</label>
+            <input id="series-name-input" type="text" placeholder="VD: HÀNH TRÌNH MIỀN TRUNG" class="w-full rounded-xl bg-zinc-950 border border-amber-500/40 px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-amber-400" />
+          </div>
+          <div class="space-y-1.5 text-[11px]">
+            <label class="flex items-center gap-2 cursor-pointer text-emerald-200 font-semibold">
+              <input id="chk-series-show-badge" type="checkbox" checked class="accent-emerald-500" />
+              <span>🎞️ Hiện nhãn Series &amp; Số tập (VD: TẬP 1/3) trên Video Output</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-cyan-200 font-semibold">
+              <input id="chk-series-sync-identity" type="checkbox" checked class="accent-cyan-500" />
+              <span>🎨 Đồng bộ Giọng đọc, Vibe, Style chữ &amp; Opening/Ending cho cả Series</span>
+            </label>
+          </div>
+        </div>
         <div>
           <label class="block text-xs font-semibold text-indigo-200 mb-1.5">📝 Brief chung cho cả Series (AI tự tách vai trò từng tập &amp; nối mạch):</label>
           <textarea id="series-shared-brief" rows="4" placeholder="VD: Chuyến đi Đà Nẵng - Huế 4 ngày của Huy &amp; Vy: ngày 1 bay &amp; nhận xe VF3, ngày 2 ăn hải sản &amp; dạo biển, ngày 3 vượt đèo Hải Vân sang Huế, ngày 4 thăm Đại Nội..." class="w-full rounded-xl bg-zinc-950 border border-indigo-500/40 px-3 py-2.5 text-sm sm:text-xs text-zinc-100 leading-relaxed focus:outline-none focus:border-indigo-400"></textarea>
@@ -6539,6 +6555,15 @@
         const firstShared = (infoMap[pids[0]] || {}).series_shared_brief || '';
         if (firstShared) sharedEl.value = firstShared;
       }
+      const sNameEl = document.getElementById('series-name-input');
+      if (sNameEl && !sNameEl.value.trim()) {
+        const firstName = (infoMap[pids[0]] || {}).series_name || '';
+        if (firstName) sNameEl.value = firstName;
+      }
+      const sBadgeEl = document.getElementById('chk-series-show-badge');
+      if (sBadgeEl && infoMap[pids[0]] && infoMap[pids[0]].show_series_badge !== undefined) {
+        sBadgeEl.checked = infoMap[pids[0]].show_series_badge !== false;
+      }
       renderSeriesEpisodeList();
       renderSeriesAnalysisResult();
     }
@@ -6676,12 +6701,31 @@
         return toast('Chưa có tập nào trong chuỗi Series!', 'warn');
       }
       const sharedBrief = (document.getElementById('series-shared-brief')?.value || '').trim();
+      const seriesName = (document.getElementById('series-name-input')?.value || '').trim();
+      const showSeriesBadge = document.getElementById('chk-series-show-badge')?.checked !== false;
+      const syncIdentity = document.getElementById('chk-series-sync-identity')?.checked !== false;
+      const basePayload = buildCurrentAutoPipelinePayload(false, []);
+      const identityCfg = syncIdentity ? {
+        voice_preset: basePayload.voice_preset,
+        content_vibe: basePayload.content_vibe,
+        title_style: basePayload.title_style,
+        subtitle_style: basePayload.subtitle_style,
+        bgm_track: basePayload.bgm_track,
+        insert_opening: basePayload.insert_opening,
+        insert_ending: basePayload.insert_ending,
+        insert_xfade_style: basePayload.insert_xfade_style,
+        insert_title_on_opening: basePayload.insert_title_on_opening,
+      } : {};
       try {
         await api('/api/series/save-links', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             shared_brief: sharedBrief,
+            series_name: seriesName,
+            show_series_badge: showSeriesBadge,
+            sync_identity: syncIdentity,
+            identity_cfg: identityCfg,
             episodes: arr.map((e) => ({
               project_id: e.project_id,
               episode_brief: e.episode_brief || '',
@@ -6696,6 +6740,7 @@
           const nextId = idx < arr.length - 1 ? arr[idx + 1].project_id : '';
           state.projConfigMap[ep.project_id] = {
             ...(state.projConfigMap[ep.project_id] || {}),
+            ...(syncIdentity ? identityCfg : {}),
             product_note: ep.episode_brief || (state.projConfigMap[ep.project_id]?.product_note || ''),
             prev_project_id: prevId,
             trailer_next_project_id: nextId,
@@ -6704,14 +6749,17 @@
             series_shared_brief: sharedBrief,
             series_episode_focus: ep.episode_focus_note || '',
             series_prev_recap_hook: ep.prev_recap_hook || '',
+            series_name: seriesName,
+            series_ep_index: idx + 1,
+            series_ep_total: arr.length,
+            show_series_badge: showSeriesBadge,
           };
         });
         if (!andQueue) {
           await setSeriesLockState(true);
-          toast(`💾 Đã lưu & khóa cụm Series ${arr.length} Project!`, 'success');
+          toast(`💾 Đã lưu, gắn nhãn & khóa cụm Series ${arr.length} Project!`, 'success');
           return;
         }
-        const basePayload = buildCurrentAutoPipelinePayload(false, []);
         const vibeSel = document.getElementById('auto-content-vibe');
         arr.forEach((ep, idx) => {
           const pid = ep.project_id;
@@ -6736,6 +6784,10 @@
             series_shared_brief: sharedBrief,
             series_episode_focus: ep.episode_focus_note || '',
             series_prev_recap_hook: ep.prev_recap_hook || '',
+            series_name: seriesName,
+            series_ep_index: idx + 1,
+            series_ep_total: arr.length,
+            show_series_badge: showSeriesBadge,
           };
           state._renderQueue.push({
             id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
