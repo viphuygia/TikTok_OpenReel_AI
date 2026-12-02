@@ -358,6 +358,8 @@ def _normalize_segment(
     next_in = 1
     ov_idx = None
     if overlay_webm is not None and Path(overlay_webm).exists():
+        if str(overlay_webm).lower().endswith(".webm"):
+            cmd.extend(["-c:v", "libvpx-vp9"])
         cmd.extend(["-i", str(overlay_webm)])
         ov_idx = next_in
         next_in += 1
@@ -467,8 +469,8 @@ def apply_insert_clips_xfade(
     if not main_mp4.exists():
         raise FileNotFoundError(f"Không tìm thấy video chính: {main_mp4}")
 
-    ff_bin = ffmpeg_bin or _find_binary("ffmpeg")
-    fp_bin = ffprobe_bin or _find_binary("ffprobe")
+    ff_bin = _find_binary("ffmpeg") if (not ffmpeg_bin or ffmpeg_bin == "ffmpeg") else ffmpeg_bin
+    fp_bin = _find_binary("ffprobe") if (not ffprobe_bin or ffprobe_bin == "ffprobe") else ffprobe_bin
     main_info = probe_video_info(fp_bin, main_mp4)
     main_w = int(main_info.get("width") or 1920)
     main_h = int(main_info.get("height") or 1080)
@@ -606,65 +608,93 @@ def apply_insert_clips_xfade(
             shutil.copy2(seg_files[0], output_mp4)
             return {"applied": True, "segments_count": 1, "duration_sec": seg_durs[0]}
 
-        cmd = [ff_bin, "-y"]
-        for sf in seg_files:
-            cmd.extend(["-i", str(sf)])
+        def _xfade_batch(
+            batch_files: list[Path],
+            batch_durs: list[float],
+            out_path: Path,
+            *,
+            is_final: bool,
+        ) -> float:
+            cmd = [ff_bin, "-y"]
+            for sf in batch_files:
+                cmd.extend(["-i", str(sf)])
 
-        filter_parts: list[str] = []
-        for idx in range(len(seg_files)):
-            filter_parts.append(f"[{idx}:v]setpts=PTS-STARTPTS[v_{idx}]")
-            filter_parts.append(f"[{idx}:a]asetpts=PTS-STARTPTS[a_{idx}]")
+            filter_parts: list[str] = []
+            for idx in range(len(batch_files)):
+                filter_parts.append(f"[{idx}:v]setpts=PTS-STARTPTS[v_{idx}]")
+                filter_parts.append(f"[{idx}:a]asetpts=PTS-STARTPTS[a_{idx}]")
 
-        cur_v = "[v_0]"
-        cur_a = "[a_0]"
-        cur_total = seg_durs[0]
-        prev_dur = seg_durs[0]
+            cur_v = "[v_0]"
+            cur_a = "[a_0]"
+            cur_total = batch_durs[0]
+            prev_dur = batch_durs[0]
 
-        for idx in range(1, len(seg_files)):
-            nxt_dur = seg_durs[idx]
-            d = round(max(0.15, min(req_xf_dur, 0.8, prev_dur * 0.35, nxt_dur * 0.35)), 3)
-            offset = round(max(0.0, cur_total - d), 3)
-            out_v = f"[vx_{idx}]"
-            out_a = f"[ax_{idx}]"
-            filter_parts.append(
-                f"{cur_v}[v_{idx}]xfade=transition={style}:duration={d:.3f}:offset={offset:.3f}{out_v}"
+            for idx in range(1, len(batch_files)):
+                nxt_dur = batch_durs[idx]
+                d = round(max(0.15, min(req_xf_dur, 0.8, prev_dur * 0.35, nxt_dur * 0.35)), 3)
+                offset = round(max(0.0, cur_total - d), 3)
+                out_v = f"[vx_{idx}]"
+                out_a = f"[ax_{idx}]"
+                filter_parts.append(
+                    f"{cur_v}[v_{idx}]xfade=transition={style}:duration={d:.3f}:offset={offset:.3f}{out_v}"
+                )
+                filter_parts.append(f"{cur_a}[a_{idx}]acrossfade=d={d:.3f}:c1=tri:c2=tri{out_a}")
+                cur_v = out_v
+                cur_a = out_a
+                cur_total = cur_total + nxt_dur - d
+                prev_dur = nxt_dur
+
+            cmd.extend(
+                [
+                    "-filter_complex",
+                    ";".join(filter_parts),
+                    "-map",
+                    cur_v,
+                    "-map",
+                    cur_a,
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "fast" if is_final else "veryfast",
+                    "-crf",
+                    "19" if is_final else "17",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:a",
+                    "aac",
+                    "-ar",
+                    "44100",
+                    "-b:a",
+                    "256k",
+                ]
             )
-            filter_parts.append(f"{cur_a}[a_{idx}]acrossfade=d={d:.3f}:c1=tri:c2=tri{out_a}")
-            cur_v = out_v
-            cur_a = out_a
-            cur_total = cur_total + nxt_dur - d
-            prev_dur = nxt_dur
+            if is_final:
+                cmd.extend(["-movflags", "+faststart"])
+            cmd.append(str(out_path))
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+            if proc.returncode != 0 or not out_path.exists() or out_path.stat().st_size < 4096:
+                raise RuntimeError(f"FFmpeg xfade thất bại: {(proc.stderr or '')[-500:]}")
+            return cur_total
 
-        cmd.extend(
-            [
-                "-filter_complex",
-                ";".join(filter_parts),
-                "-map",
-                cur_v,
-                "-map",
-                cur_a,
-                "-c:v",
-                "libx264",
-                "-preset",
-                "fast",
-                "-crf",
-                "19",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-ar",
-                "44100",
-                "-b:a",
-                "256k",
-                "-movflags",
-                "+faststart",
-                str(tmp_out),
-            ]
-        )
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
-        if proc.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size < 4096:
-            raise RuntimeError(f"FFmpeg xfade thất bại: {(proc.stderr or '')[-500:]}")
+        if len(seg_files) <= 4:
+            cur_total = _xfade_batch(seg_files, seg_durs, tmp_out, is_final=True)
+        else:
+            # Fold in batches of <= 4 segments to keep 4K RAM/VRAM bounded and avoid timeouts.
+            cur_file = seg_files[0]
+            cur_dur = seg_durs[0]
+            pos = 1
+            batch_idx = 0
+            while pos < len(seg_files):
+                take = seg_files[pos : pos + 3]
+                take_durs = seg_durs[pos : pos + 3]
+                pos += len(take)
+                is_last = pos >= len(seg_files)
+                batch_idx += 1
+                dst_b = tmp_out if is_last else (tmp_dir / f"xfade_part_{batch_idx}.mp4")
+                cur_total = _xfade_batch([cur_file, *take], [cur_dur, *take_durs], dst_b, is_final=is_last)
+                cur_file = dst_b
+                if not is_last:
+                    cur_dur = max(0.5, float(probe_video_info(fp_bin, cur_file).get("duration_sec") or cur_total))
 
         shutil.copy2(tmp_out, output_mp4)
         final_info = probe_video_info(fp_bin, output_mp4)

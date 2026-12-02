@@ -7940,6 +7940,16 @@ def _execute_longform_vlog_pipeline(
             try:
                 en_fp = _ic.resolve_insert_clip(ins_end_fn) if ins_end_fn else None
                 tr_fp = _ic.resolve_insert_clip(ins_tr_def_fn) if ins_tr_def_fn else None
+                missing_ins = [
+                    lbl for lbl, fn, fp in (
+                        ("Opening", ins_open_fn, op_fp),
+                        ("Chuyển cảnh", ins_tr_def_fn, tr_fp),
+                        ("Ending", ins_end_fn, en_fp),
+                    )
+                    if fn and fp is None
+                ]
+                if missing_ins:
+                    _update_pipeline(log_line=f"[Cảnh báo clip chèn] Không tìm thấy file trong Kho clip chèn cho: {', '.join(missing_ins)}.")
                 if op_fp or en_fp or tr_fp or ins_tr_ov:
                     snap_dir_cur = _snapshot_dir_for_output(proj_ws, out_mp4.name)
                     snap_dir_cur.mkdir(parents=True, exist_ok=True)
@@ -7977,13 +7987,18 @@ def _execute_longform_vlog_pipeline(
                         xfade_dur=ins_xf_dur,
                         title_overlay_webm=opening_title_webm,
                         bgm_path=(bgm_file if bgm_file.exists() else None),
+                        ffmpeg_bin=_lf.find_binary("ffmpeg"),
+                        ffprobe_bin=_lf.find_binary("ffprobe"),
                     )
                     if xf_res.get("applied") and tmp_xf.exists() and tmp_xf.stat().st_size > 4096:
                         shutil.move(str(tmp_xf), str(out_mp4))
                         render_res["duration_sec"] = xf_res.get("duration_sec") or render_res.get("duration_sec")
                         _update_pipeline(log_line=f"[Pha hậu kỳ xfade] Đã ghép mượt {xf_res.get('segments_count')} phân đoạn ({ins_xf_style}).")
             except Exception as exc_ins:
-                _update_pipeline(log_line=f"[Cảnh báo clip chèn] Giữ nguyên video chính ({exc_ins}).")
+                _update_pipeline(
+                    message=f"⚠️ Lỗi ghép clip chèn (giữ video chính): {str(exc_ins)[:120]}",
+                    log_line=f"[Cảnh báo clip chèn] Giữ nguyên video chính ({exc_ins}).",
+                )
 
         _save_longform_render_snapshot(
             proj_ws,
@@ -11085,12 +11100,42 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 cancel_event=PIPELINE_CANCEL_EVENT,
             )
             main_clean_save_p = clean_tmp
-            ins_cfg = spec.get("insert_cfg") if isinstance(spec.get("insert_cfg"), dict) else {}
+            old_ins = spec.get("insert_cfg") if isinstance(spec.get("insert_cfg"), dict) else {}
+            if payload.get("has_insert_overrides"):
+                ins_cfg = {
+                    "opening_clip": Path(str(payload.get("opening_clip") or "").strip()).name,
+                    "ending_clip": Path(str(payload.get("ending_clip") or "").strip()).name,
+                    "transition_default": Path(str(payload.get("transition_default") or "").strip()).name,
+                    "transition_overrides": payload.get("transition_overrides") if isinstance(payload.get("transition_overrides"), dict) else {},
+                    "xfade_style": str(payload.get("xfade_style") or "fade").strip(),
+                    "xfade_dur": float(payload.get("xfade_dur") or 0.5),
+                    "title_on_opening": bool(payload.get("title_on_opening", True)),
+                }
+            else:
+                ins_cfg = old_ins
             op_fp = _ic.resolve_insert_clip(str(ins_cfg.get("opening_clip") or "")) if ins_cfg.get("opening_clip") else None
             en_fp = _ic.resolve_insert_clip(str(ins_cfg.get("ending_clip") or "")) if ins_cfg.get("ending_clip") else None
             tr_fp = _ic.resolve_insert_clip(str(ins_cfg.get("transition_default") or "")) if ins_cfg.get("transition_default") else None
             tr_ov = ins_cfg.get("transition_overrides") if isinstance(ins_cfg.get("transition_overrides"), dict) else {}
             if op_fp or en_fp or tr_fp or any(str(v or "").strip() not in ("", "__none__") for v in tr_ov.values()):
+                opening_title_webm_a: Path | None = None
+                if bool(ins_cfg.get("title_on_opening", True)) and op_fp is not None and snap and snap.get("chapters"):
+                    ch_sc_a = snap["chapters"]
+                    vd_a = ch_sc_a.get("visual_direction") if isinstance(ch_sc_a.get("visual_direction"), dict) else {}
+                    op_meta_a = _ic.probe_video_info(ffprobe_bin, op_fp)
+                    op_dur_a = float(op_meta_a.get("duration_sec") or 4.5)
+                    opening_title_webm_a = _lf.render_opening_title_overlay(
+                        title=str(spec.get("title") or ch_sc_a.get("video_title") or "CHUYẾN ĐI ĐÁNG NHỚ"),
+                        subtitle=str(ch_sc_a.get("video_subtitle") or ""),
+                        channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
+                        disclaimer_text=str(spec.get("disclaimer_text") or ""),
+                        accent_color=str(vd_a.get("accent_color") or "#F59E0B"),
+                        title_style=str(vd_a.get("title_style") or "cinematic_glass"),
+                        aspect_ratio=str(spec.get("aspect_ratio") or "16:9"),
+                        duration_sec=min(op_dur_a, 5.0),
+                        out_webm=ws_dir / f"_tweak_open_title_{int(time.time())}.webm",
+                        cancel_event=PIPELINE_CANCEL_EVENT,
+                    )
                 _ic.apply_insert_clips_xfade(
                     main_mp4=clean_tmp,
                     output_mp4=dst_mp4,
@@ -11101,6 +11146,8 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     ending_mp4=en_fp,
                     xfade_style=str(ins_cfg.get("xfade_style") or "fade"),
                     xfade_dur=float(ins_cfg.get("xfade_dur") or 0.5),
+                    title_overlay_webm=opening_title_webm_a,
+                    bgm_path=(bgm_path if bgm_path and bgm_path.exists() else None),
                     ffmpeg_bin=ffmpeg_bin,
                     ffprobe_bin=ffprobe_bin,
                 )
@@ -11149,6 +11196,16 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 raise HTTPException(status_code=500, detail=f"Ghép audio nhanh thất bại: {(proc.stderr or '')[-300:]}")
 
         new_spec = {**spec, "voice_preset": ("muted" if mute_voice else new_voice_preset), "mute_voice": mute_voice, "bgm_track": bgm_name}
+        if payload.get("has_insert_overrides"):
+            new_spec["insert_cfg"] = {
+                "opening_clip": Path(str(payload.get("opening_clip") or "").strip()).name,
+                "ending_clip": Path(str(payload.get("ending_clip") or "").strip()).name,
+                "transition_default": Path(str(payload.get("transition_default") or "").strip()).name,
+                "transition_overrides": payload.get("transition_overrides") if isinstance(payload.get("transition_overrides"), dict) else {},
+                "xfade_style": str(payload.get("xfade_style") or "fade").strip(),
+                "xfade_dur": float(payload.get("xfade_dur") or 0.5),
+                "title_on_opening": bool(payload.get("title_on_opening", True)),
+            }
 
     elif tweak_mode == "insert_clips":
         op_fn = Path(str(payload.get("opening_clip") or "").strip()).name
@@ -11254,12 +11311,35 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         bgm_fp = (DIR_BGM / Path(bgm_name).name) if bgm_name else None
         base_save_p = None if reuse_base else (_snapshot_dir_for_output(ws_dir, dst_mp4.name) / "base_video.mp4")
 
+        render_target = dst_mp4
+        old_ins_fb = spec.get("insert_cfg") if isinstance(spec.get("insert_cfg"), dict) else {}
+        if payload.get("has_insert_overrides"):
+            ins_cfg_fb = {
+                "opening_clip": Path(str(payload.get("opening_clip") or "").strip()).name,
+                "ending_clip": Path(str(payload.get("ending_clip") or "").strip()).name,
+                "transition_default": Path(str(payload.get("transition_default") or "").strip()).name,
+                "transition_overrides": payload.get("transition_overrides") if isinstance(payload.get("transition_overrides"), dict) else {},
+                "xfade_style": str(payload.get("xfade_style") or "fade").strip(),
+                "xfade_dur": float(payload.get("xfade_dur") or 0.5),
+                "title_on_opening": bool(payload.get("title_on_opening", True)),
+            }
+        else:
+            ins_cfg_fb = old_ins_fb
+        op_fp_fb = _ic.resolve_insert_clip(str(ins_cfg_fb.get("opening_clip") or "")) if ins_cfg_fb.get("opening_clip") else None
+        en_fp_fb = _ic.resolve_insert_clip(str(ins_cfg_fb.get("ending_clip") or "")) if ins_cfg_fb.get("ending_clip") else None
+        tr_fp_fb = _ic.resolve_insert_clip(str(ins_cfg_fb.get("transition_default") or "")) if ins_cfg_fb.get("transition_default") else None
+        tr_ov_fb = ins_cfg_fb.get("transition_overrides") if isinstance(ins_cfg_fb.get("transition_overrides"), dict) else {}
+        has_ins_fb = bool(op_fp_fb or en_fp_fb or tr_fp_fb or any(str(v or "").strip() not in ("", "__none__") for v in tr_ov_fb.values()))
+        clean_fb = (ws_dir / f".tmp_clean_fb_{int(time.time())}.mp4") if has_ins_fb else None
+        if clean_fb is not None:
+            render_target = clean_fb
+
         _lf.render_longform_ffmpeg_vlog(
             plan=plan_edit,
             voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
             srt_path=(None if (hide_subs or spec.get("mute_voice")) else snap.get("srt_path")),
             bgm_path=(bgm_fp if bgm_fp and bgm_fp.exists() else None),
-            output_mp4=dst_mp4,
+            output_mp4=render_target,
             subtitle_style=sub_style,
             color_preset=str(spec.get("color_preset") or "natural"),
             content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
@@ -11275,6 +11355,41 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
             reuse_base_video_path=reuse_base,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
+        if has_ins_fb and clean_fb is not None:
+            main_clean_save_p = clean_fb
+            opening_title_webm_fb: Path | None = None
+            if bool(ins_cfg_fb.get("title_on_opening", True)) and op_fp_fb is not None and snap and snap.get("chapters"):
+                ch_sc_fb = snap["chapters"]
+                vd_fb = ch_sc_fb.get("visual_direction") if isinstance(ch_sc_fb.get("visual_direction"), dict) else {}
+                op_meta_fb = _ic.probe_video_info(ffprobe_bin, op_fp_fb)
+                op_dur_fb = float(op_meta_fb.get("duration_sec") or 4.5)
+                opening_title_webm_fb = _lf.render_opening_title_overlay(
+                    title=str(plan_edit.get("title") or ch_sc_fb.get("video_title") or "CHUYẾN ĐI ĐÁNG NHỚ"),
+                    subtitle=str(ch_sc_fb.get("video_subtitle") or ""),
+                    channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
+                    disclaimer_text=str(plan_edit.get("disclaimer_text") or ""),
+                    accent_color=str(vd_fb.get("accent_color") or "#F59E0B"),
+                    title_style=str(vd_fb.get("title_style") or "cinematic_glass"),
+                    aspect_ratio=str(spec.get("aspect_ratio") or "16:9"),
+                    duration_sec=min(op_dur_fb, 5.0),
+                    out_webm=ws_dir / f"_tweak_open_title_{int(time.time())}.webm",
+                    cancel_event=PIPELINE_CANCEL_EVENT,
+                )
+            _ic.apply_insert_clips_xfade(
+                main_mp4=clean_fb,
+                output_mp4=dst_mp4,
+                chapter_breaks=_ic.extract_chapter_breaks(plan_edit),
+                opening_mp4=op_fp_fb,
+                transition_default_mp4=tr_fp_fb,
+                transition_overrides=tr_ov_fb,
+                ending_mp4=en_fp_fb,
+                xfade_style=str(ins_cfg_fb.get("xfade_style") or "fade"),
+                xfade_dur=float(ins_cfg_fb.get("xfade_dur") or 0.5),
+                title_overlay_webm=opening_title_webm_fb,
+                bgm_path=(bgm_fp if bgm_fp and bgm_fp.exists() else None),
+                ffmpeg_bin=ffmpeg_bin,
+                ffprobe_bin=ffprobe_bin,
+            )
         new_spec = {
             **spec,
             "face_privacy_cfg": fp_cfg,
@@ -11282,6 +11397,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
             "hide_subtitles": hide_subs,
             "title": str(plan_edit.get("title") or spec.get("title") or ""),
             "disclaimer_text": str(plan_edit.get("disclaimer_text") or spec.get("disclaimer_text") or ""),
+            "insert_cfg": ins_cfg_fb,
         }
         eff_voice_wav = snap.get("voice_wav")
         eff_srt_path = snap.get("srt_path")
