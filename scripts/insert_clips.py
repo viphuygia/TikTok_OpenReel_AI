@@ -242,6 +242,35 @@ def save_insert_clip(
     }
 
 
+def update_insert_clip_meta(
+    filename: str,
+    *,
+    role: str | None = None,
+    label: str | None = None,
+) -> dict[str, Any] | None:
+    """Update role and/or display label for an existing clip in INSERT_CLIPS_DIR."""
+    fp = resolve_insert_clip(filename)
+    if fp is None:
+        return None
+    safe = fp.name
+    meta = _load_meta()
+    rec = dict(meta.get(safe) or {})
+    if role is not None:
+        r_clean = str(role).strip().lower()
+        if r_clean in ALLOWED_ROLES:
+            rec["role"] = r_clean
+    if label is not None:
+        lbl_clean = str(label).strip()[:80]
+        if lbl_clean:
+            rec["label"] = lbl_clean
+    meta[safe] = rec
+    _save_meta(meta)
+    for it in list_insert_clips():
+        if it["filename"] == safe:
+            return it
+    return None
+
+
 def delete_insert_clip(filename: str) -> bool:
     """Delete a clip from INSERT_CLIPS_DIR and remove its metadata."""
     fp = resolve_insert_clip(filename)

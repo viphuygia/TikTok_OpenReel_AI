@@ -1635,6 +1635,10 @@
       <button data-tab="tab2" onclick="switchTab('tab2')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
         🎙️ Giọng Mẫu
       </button>
+      <button data-tab="tab9" onclick="switchTab('tab9')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-cyan-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
+        <span>🎞️ Kho Clip Chèn</span>
+        <span id="cnt-tab9" class="text-[11px] opacity-80"></span>
+      </button>
       <button data-tab="tab8" onclick="switchTab('tab8')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
         📁 Quản lý Project
       </button>
@@ -3163,6 +3167,72 @@
       </div>
     </section>
 
+    <!-- TAB 9: KHO CLIP CHÈN DÙNG CHUNG (OPENING / TRANSITION / ENDING) -->
+    <section id="tab9" class="tab-panel hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-cyan-200 flex items-center gap-2">🎞️ Kho Clip Chèn Dùng Chung (Opening · Chuyển cảnh · Ending)</h2>
+          <p class="text-xs text-zinc-400">Tài nguyên dùng chung cho mọi Project — tách biệt hoàn toàn khỏi <code>02_video_tho/</code> nên AI viết kịch bản không bao giờ dùng nhầm.</p>
+        </div>
+        <button type="button" onclick="loadInsertLibraryTab()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold">🔄 Làm mới Kho</button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Upload Card -->
+        <div class="glass rounded-2xl border border-cyan-500/30 p-4 space-y-3">
+          <h3 class="text-sm font-bold text-white">⬆️ Tải clip mới vào Kho chung (MP4 / MOV / WEBM / MKV)</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] text-zinc-400 mb-1">Tên gợi nhớ</label>
+              <input id="tab9-up-label" type="text" placeholder="VD: Intro Đà Nẵng Bay Drone, Chuyển cảnh Đèn lồng..." class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-zinc-400 mb-1">Vai trò mặc định</label>
+              <select id="tab9-up-role" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-zinc-100">
+                <option value="opening">🎬 Opening (Đầu video)</option>
+                <option value="transition">🔀 Chuyển cảnh giữa</option>
+                <option value="ending">🏁 Ending (Cuối video)</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <input id="tab9-up-file" type="file" accept=".mp4,.mov,.webm,.mkv,video/*" class="flex-1 min-w-[200px] text-xs text-zinc-300 file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-zinc-800 file:text-zinc-200 hover:file:bg-zinc-700" />
+            <button type="button" id="btn-tab9-upload" onclick="uploadInsertClipFromTab9()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg">⬆️ Tải lên Kho</button>
+          </div>
+        </div>
+
+        <!-- AI Suggest Gemini/Veo Prompts Card -->
+        <div class="glass rounded-2xl border border-indigo-500/30 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-indigo-200">🤖 AI Gợi ý Prompt tạo clip Gemini / Veo</h3>
+              <p class="text-[11px] text-zinc-400">Đọc kịch bản / tiêu đề Project đang mở để gợi ý prompt Opening, Chuyển cảnh từng chặng &amp; Ending.</p>
+            </div>
+            <button type="button" id="btn-tab9-suggest" onclick="suggestInsertPromptsTab9()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0">✨ Gợi ý theo Project</button>
+          </div>
+          <input id="tab9-style-hint" type="text" placeholder="Gợi ý phong cách thêm (tùy chọn): VD: Papercraft, Cinematic Golden Hour, Drone..." class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100" />
+          <div id="tab9-prompts-box" class="hidden space-y-2 max-h-52 overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+
+      <!-- Filter Bar & Grid -->
+      <div class="glass rounded-2xl border border-zinc-800 p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5 text-xs" id="tab9-filter-bar">
+            <button type="button" data-ins-filter="all" onclick="setInsertLibFilter('all')" class="px-3 py-1.5 rounded-xl bg-cyan-600/30 border border-cyan-400/60 text-cyan-100 font-semibold">Tất cả (<span id="tab9-cnt-all">0</span>)</button>
+            <button type="button" data-ins-filter="opening" onclick="setInsertLibFilter('opening')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">🎬 Opening (<span id="tab9-cnt-opening">0</span>)</button>
+            <button type="button" data-ins-filter="transition" onclick="setInsertLibFilter('transition')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">🔀 Chuyển cảnh (<span id="tab9-cnt-transition">0</span>)</button>
+            <button type="button" data-ins-filter="ending" onclick="setInsertLibFilter('ending')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">🏁 Ending (<span id="tab9-cnt-ending">0</span>)</button>
+          </div>
+          <input id="tab9-search" type="text" oninput="renderInsertLibraryGrid()" placeholder="🔍 Tìm theo tên clip..." class="w-full sm:w-64 rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100" />
+        </div>
+
+        <div id="tab9-clip-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          <div class="col-span-full text-xs text-zinc-500 py-10 text-center">Đang tải danh sách clip chèn...</div>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB 8 MOVE VIDEOS MODAL -->
     <div id="tab8-move-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeTab8MoveModal()">
       <div class="w-full max-w-md glass rounded-2xl border border-zinc-700 p-5 space-y-4" onclick="event.stopPropagation()">
@@ -3275,6 +3345,7 @@
       if (tabId === 'tab6') loadOutputGallery();
       if (tabId === 'tab7') loadTab7PhotoStudio();
       if (tabId === 'tab8') loadTab8Projects();
+      if (tabId === 'tab9') loadInsertLibraryTab();
     }
 
     async function openExplorer(relPath, selectFile = false, projectId = '') {
@@ -11084,7 +11155,194 @@
       }
     }
 
-    const insertClipsState = { items: [] };
+    const insertClipsState = { items: [], filter: 'all' };
+
+    function _updateInsertCountBadge(items) {
+      const cntEl = document.getElementById('cnt-tab9');
+      if (cntEl) cntEl.textContent = Array.isArray(items) && items.length ? `(${items.length})` : '';
+    }
+
+    async function loadInsertLibraryTab() {
+      try {
+        const res = await api('/api/inserts');
+        const items = Array.isArray(res?.items) ? res.items : [];
+        insertClipsState.items = items;
+        _updateInsertCountBadge(items);
+        const cAll = items.length;
+        const cOp = items.filter((x) => x.role === 'opening').length;
+        const cTr = items.filter((x) => x.role === 'transition').length;
+        const cEn = items.filter((x) => x.role === 'ending').length;
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        setTxt('tab9-cnt-all', cAll);
+        setTxt('tab9-cnt-opening', cOp);
+        setTxt('tab9-cnt-transition', cTr);
+        setTxt('tab9-cnt-ending', cEn);
+        renderInsertLibraryGrid();
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    function setInsertLibFilter(role) {
+      insertClipsState.filter = role || 'all';
+      document.querySelectorAll('#tab9-filter-bar [data-ins-filter]').forEach((btn) => {
+        const active = btn.getAttribute('data-ins-filter') === insertClipsState.filter;
+        btn.className = active
+          ? 'px-3 py-1.5 rounded-xl bg-cyan-600/30 border border-cyan-400/60 text-cyan-100 font-semibold'
+          : 'px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800';
+      });
+      renderInsertLibraryGrid();
+    }
+
+    function renderInsertLibraryGrid() {
+      const grid = document.getElementById('tab9-clip-grid');
+      if (!grid) return;
+      const q = (document.getElementById('tab9-search')?.value || '').trim().toLowerCase();
+      const flt = insertClipsState.filter || 'all';
+      const rows = (insertClipsState.items || []).filter((it) => {
+        if (flt !== 'all' && it.role !== flt) return false;
+        if (q && !(String(it.label || '').toLowerCase().includes(q) || String(it.filename || '').toLowerCase().includes(q))) return false;
+        return true;
+      });
+      if (!rows.length) {
+        grid.innerHTML = '<div class="col-span-full text-xs text-zinc-500 py-10 text-center">Chưa có clip nào khớp bộ lọc. Hãy tải clip từ Gemini/Veo hoặc máy tính lên nhé!</div>';
+        return;
+      }
+      grid.innerHTML = rows.map((it, idx) => {
+        const fnEsc = escapeHtml(it.filename);
+        const lblEsc = escapeHtml(it.label || it.filename);
+        const mb = ((it.size_bytes || 0) / (1024 * 1024)).toFixed(1);
+        const roleBadge = it.role === 'transition'
+          ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-semibold">🔀 Chuyển cảnh</span>'
+          : (it.role === 'ending'
+            ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-semibold">🏁 Ending</span>'
+            : '<span class="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-semibold">🎬 Opening</span>');
+        return `
+          <div class="rounded-2xl bg-zinc-950/80 border border-zinc-800 overflow-hidden flex flex-col">
+            <div class="bg-black aspect-video relative">
+              <video src="/api/inserts/file/${encodeURIComponent(it.filename)}" controls preload="metadata" playsinline class="w-full h-full object-contain"></video>
+            </div>
+            <div class="p-3 space-y-2.5 text-xs flex-1 flex flex-col justify-between">
+              <div class="flex items-center justify-between gap-2">
+                ${roleBadge}
+                <span class="text-[10px] text-zinc-400 mono">${escapeHtml(it.aspect_ratio || '16:9')} · ${it.duration_sec || 0}s · ${mb} MB</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                <input id="tab9-lbl-${idx}" type="text" value="${lblEsc}" class="sm:col-span-2 rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1 text-[11px] text-zinc-100" />
+                <select id="tab9-role-${idx}" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100">
+                  <option value="opening" ${it.role === 'opening' ? 'selected' : ''}>Opening</option>
+                  <option value="transition" ${it.role === 'transition' ? 'selected' : ''}>Chuyển cảnh</option>
+                  <option value="ending" ${it.role === 'ending' ? 'selected' : ''}>Ending</option>
+                </select>
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
+                <button type="button" data-fn="${fnEsc}" onclick="saveInsertClipEdit(this.dataset.fn, ${idx})" class="px-2.5 py-1 rounded-lg bg-indigo-600/35 hover:bg-indigo-600/55 border border-indigo-400/50 text-indigo-100 text-[11px] font-semibold">💾 Lưu tên / loại</button>
+                <button type="button" data-fn="${fnEsc}" onclick="deleteInsertClipFromTab9(this.dataset.fn)" class="px-2.5 py-1 rounded-lg bg-rose-900/45 hover:bg-rose-800 text-rose-200 text-[11px] font-semibold">🗑️ Xóa</button>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    async function uploadInsertClipFromTab9() {
+      const fIn = document.getElementById('tab9-up-file');
+      const file = fIn?.files?.[0];
+      if (!file) { toast('Vui lòng chọn file video MP4/MOV/WEBM/MKV để tải lên.', 'warn'); return; }
+      const role = document.getElementById('tab9-up-role')?.value || 'opening';
+      const label = document.getElementById('tab9-up-label')?.value?.trim() || file.name.replace(/\.[^.]+$/, '');
+      const btn = document.getElementById('btn-tab9-upload');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tải...'; }
+      try {
+        const fd = new FormData();
+        fd.append('role', role);
+        fd.append('label', label);
+        fd.append('file', file);
+        const resp = await fetch('/api/inserts/upload', { method: 'POST', body: fd });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || 'Upload clip thất bại');
+        if (fIn) fIn.value = '';
+        const lIn = document.getElementById('tab9-up-label');
+        if (lIn) lIn.value = '';
+        await loadInsertLibraryTab();
+        await loadInsertClipOptions(true);
+        toast(`✅ Đã thêm "${data?.item?.label || label}" vào Kho Clip Chèn!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '⬆️ Tải lên Kho'; }
+      }
+    }
+
+    async function saveInsertClipEdit(filename, idx) {
+      const label = document.getElementById(`tab9-lbl-${idx}`)?.value?.trim() || '';
+      const role = document.getElementById(`tab9-role-${idx}`)?.value || 'opening';
+      try {
+        await api(`/api/inserts/${encodeURIComponent(filename)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ label, role }),
+        });
+        await loadInsertLibraryTab();
+        await loadInsertClipOptions(true);
+        toast('💾 Đã cập nhật thông tin clip!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function deleteInsertClipFromTab9(filename) {
+      if (!confirm(`Xóa clip "${filename}" khỏi Kho dùng chung?`)) return;
+      try {
+        await api(`/api/inserts/${encodeURIComponent(filename)}`, { method: 'DELETE' });
+        await loadInsertLibraryTab();
+        await loadInsertClipOptions(true);
+        toast('🗑️ Đã xóa clip khỏi Kho!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function suggestInsertPromptsTab9() {
+      const btn = document.getElementById('btn-tab9-suggest');
+      const box = document.getElementById('tab9-prompts-box');
+      const hint = document.getElementById('tab9-style-hint')?.value?.trim() || '';
+      const pid = (document.getElementById('active-project-select')?.value || state?.overview?.active_project_id || '').trim();
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tạo...'; }
+      try {
+        const res = await api('/api/inserts/suggest-prompts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, style_hint: hint }),
+        });
+        const sug = res?.suggestions || {};
+        const cards = [];
+        const addCard = (badge, idea, promptTxt) => {
+          const pEsc = escapeHtml(promptTxt || '');
+          cards.push(`
+            <div class="rounded-xl bg-zinc-950/90 border border-zinc-800 p-2.5 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-bold text-cyan-300">${escapeHtml(badge)}</span>
+                <button type="button" data-copy-txt="${pEsc}" onclick="navigator.clipboard.writeText(this.dataset.copyTxt).then(()=>toast('📋 Đã copy Prompt Gemini!','success'))" class="px-2 py-0.5 rounded bg-indigo-600/45 hover:bg-indigo-600/65 text-[10px] text-indigo-100">📋 Copy</button>
+              </div>
+              <div class="text-[10px] text-zinc-400">${escapeHtml(idea || '')}</div>
+              <div class="text-[10px] text-zinc-200 mono break-words">${pEsc}</div>
+            </div>`);
+        };
+        if (sug.opening) addCard('🎬 OPENING', sug.opening.idea_vi, sug.opening.gemini_prompt_en);
+        (sug.transitions || []).forEach((tr) => {
+          addCard(`🔀 ${tr.from_chapter || 'Chương trước'} → ${tr.to_chapter || 'Chương sau'}`, tr.idea_vi, tr.gemini_prompt_en);
+        });
+        if (sug.ending) addCard('🏁 ENDING', sug.ending.idea_vi, sug.ending.gemini_prompt_en);
+        if (box) {
+          box.innerHTML = cards.join('');
+          box.classList.remove('hidden');
+        }
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✨ Gợi ý theo Project'; }
+      }
+    }
 
     function _renderInsertSelectOptions(items, emptyLabel = '-- Không dùng --', preferredRole = '') {
       const roleIcon = (r) => (r === 'transition' ? '🔀 ' : (r === 'ending' ? '🏁 ' : '🎬 '));

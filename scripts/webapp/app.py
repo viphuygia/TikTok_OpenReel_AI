@@ -11256,6 +11256,19 @@ def api_serve_insert_clip(filename: str):
     return FileResponse(path=str(fp), media_type="video/mp4")
 
 
+@app.patch("/api/inserts/{filename}")
+def api_update_insert_clip(filename: str, payload: dict[str, Any]):
+    import insert_clips as _ic
+    item = _ic.update_insert_clip_meta(
+        filename,
+        role=(str(payload.get("role")) if payload.get("role") is not None else None),
+        label=(str(payload.get("label")) if payload.get("label") is not None else None),
+    )
+    if item is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy clip chèn để cập nhật.")
+    return {"ok": True, "item": item}
+
+
 @app.delete("/api/inserts/{filename}")
 def api_delete_insert_clip(filename: str):
     import insert_clips as _ic
