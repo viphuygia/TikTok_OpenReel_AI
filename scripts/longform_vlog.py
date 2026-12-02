@@ -3012,6 +3012,7 @@ def render_vlog_remotion_overlays(
     sticker_density: str = "normal",
     sticker_style: str = "pill_minimal",
     disclaimer_text: str = "",
+    skip_intro_overlay: bool = False,
     cancel_event: Any = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
@@ -3111,28 +3112,29 @@ def render_vlog_remotion_overlays(
                 raise
             print(f"[LongForm Remotion] Skip {comp_id} ({exc})")
 
-    # 1. Intro Card (4.5s at main start, right after Overview montage if enabled)
+    # 1. Intro Card (4.5s at main start, right after Overview montage if enabled; skipped if placed onto Opening clip)
     main_win = plan.get("main_window") or [0.0, total_dur]
     main_st = float(main_win[0])
     main_en = float(main_win[1])
-    _render_one(
-        "VlogIntro",
-        {
-            "title": chapter_script.get("video_title") or "CHUYẾN ĐI ĐÁNG NHỚ",
-            "subtitle": chapter_script.get("video_subtitle") or "",
-            "badgeText": f"{channel_name.upper()} · {plan.get('quality_label', '4K')}",
-            "disclaimerText": str(disclaimer_text or "").strip(),
-            "accentColor": accent_color,
-            "titleStyle": title_style,
-            "durationSec": 4.5,
-            "width": ov_w,
-            "height": ov_h,
-            "aspectRatio": aspect_ratio,
-        },
-        "intro_overlay.webm",
-        round(main_st + 0.2, 2),
-        4.5,
-    )
+    if not skip_intro_overlay:
+        _render_one(
+            "VlogIntro",
+            {
+                "title": chapter_script.get("video_title") or "CHUYẾN ĐI ĐÁNG NHỚ",
+                "subtitle": chapter_script.get("video_subtitle") or "",
+                "badgeText": f"{channel_name.upper()} · {plan.get('quality_label', '4K')}",
+                "disclaimerText": str(disclaimer_text or "").strip(),
+                "accentColor": accent_color,
+                "titleStyle": title_style,
+                "durationSec": 4.5,
+                "width": ov_w,
+                "height": ov_h,
+                "aspectRatio": aspect_ratio,
+            },
+            "intro_overlay.webm",
+            round(main_st + 0.2, 2),
+            4.5,
+        )
 
     # 2. Chapter Cards & Contextual Animated Stickers
     chapters_list = chapter_script.get("chapters") or []
@@ -3357,6 +3359,71 @@ def render_vlog_remotion_overlays(
         outro_dur,
     )
     return overlays
+
+
+def render_opening_title_overlay(
+    *,
+    title: str,
+    subtitle: str = "",
+    channel_name: str = "VLOG JOURNAL",
+    quality_label: str = "4K",
+    disclaimer_text: str = "",
+    accent_color: str = "#F59E0B",
+    title_style: str = "cinematic_glass",
+    aspect_ratio: str = "16:9",
+    duration_sec: float = 4.5,
+    out_webm: Path,
+    cancel_event: Any = None,
+) -> Path | None:
+    """Render a standalone transparent VlogIntro WebM overlay for an Opening clip."""
+    npx, browser_exe = _find_remotion_tools()
+    if not npx or not (DIR_REMOTION / "src" / "Root.tsx").exists():
+        return None
+    out_webm.parent.mkdir(parents=True, exist_ok=True)
+    is_portrait = aspect_ratio != "16:9"
+    ov_w, ov_h = (1080, 1920) if is_portrait else (1920, 1080)
+    eff_dur = round(max(2.0, min(6.5, float(duration_sec or 4.5))), 2)
+    props_file = out_webm.parent / f"{out_webm.stem}_props.json"
+    props_file.write_text(
+        json.dumps(
+            {
+                "title": str(title or "CHUYẾN ĐI ĐÁNG NHỚ"),
+                "subtitle": str(subtitle or ""),
+                "badgeText": f"{str(channel_name or 'VLOG').upper()} · {quality_label}",
+                "disclaimerText": str(disclaimer_text or "").strip(),
+                "accentColor": accent_color or "#F59E0B",
+                "titleStyle": title_style or "cinematic_glass",
+                "durationSec": eff_dur,
+                "width": ov_w,
+                "height": ov_h,
+                "aspectRatio": aspect_ratio or "16:9",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    cmd = [
+        npx,
+        "remotion",
+        "render",
+        "src/index.ts",
+        "VlogIntro",
+        str(out_webm),
+        f"--props={props_file}",
+        "--image-format=png",
+        "--codec=vp9",
+        "--pixel-format=yuva420p",
+        "--concurrency=2",
+    ]
+    if browser_exe:
+        cmd.append(f"--browser-executable={browser_exe}")
+    try:
+        proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, cwd=str(DIR_REMOTION), timeout=180)
+        if proc.returncode == 0 and out_webm.exists() and out_webm.stat().st_size > 2000:
+            return out_webm
+    except Exception:
+        pass
+    return None
 
 
 def _sec_to_ass_time(sec: float) -> str:

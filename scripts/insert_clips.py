@@ -343,6 +343,9 @@ def _normalize_segment(
     start_sec: float | None = None,
     duration_sec: float | None = None,
     fps: int = 30,
+    overlay_webm: Path | None = None,
+    bgm_path: Path | None = None,
+    bgm_vol: float = 0.28,
 ) -> None:
     """Re-encode a slice or insert clip to uniform WxH, fps=30, yuv420p, and 44.1kHz stereo audio."""
     cmd: list[str] = [ffmpeg_bin, "-y"]
@@ -352,10 +355,25 @@ def _normalize_segment(
     if duration_sec is not None and duration_sec > 0.05:
         cmd.extend(["-t", f"{duration_sec:.3f}"])
 
-    v_filter = (
+    next_in = 1
+    ov_idx = None
+    if overlay_webm is not None and Path(overlay_webm).exists():
+        cmd.extend(["-i", str(overlay_webm)])
+        ov_idx = next_in
+        next_in += 1
+
+    v_base = (
         f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},fps={fps},format=yuv420p,setsar=1[vout]"
+        f"crop={width}:{height},fps={fps},format=yuv420p,setsar=1"
     )
+    if ov_idx is not None:
+        v_filter = (
+            f"{v_base}[vbase];"
+            f"[{ov_idx}:v]scale={width}:{height}:flags=lanczos,fps={fps},format=yuva420p[vov];"
+            f"[vbase][vov]overlay=0:0:eof_action=pass:shortest=0[vout]"
+        )
+    else:
+        v_filter = f"{v_base}[vout]"
 
     if has_audio:
         cmd.extend(
@@ -368,6 +386,20 @@ def _normalize_segment(
                 "[aout]",
             ]
         )
+    elif bgm_path is not None and Path(bgm_path).exists():
+        cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
+        bgm_idx = next_in
+        cmd.extend(
+            [
+                "-filter_complex",
+                f"{v_filter};[{bgm_idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={bgm_vol:.3f},afade=t=in:st=0:d=0.35[aout]",
+                "-map",
+                "[vout]",
+                "-map",
+                "[aout]",
+                "-shortest",
+            ]
+        )
     else:
         cmd.extend(
             [
@@ -376,7 +408,7 @@ def _normalize_segment(
                 "-i",
                 "anullsrc=channel_layout=stereo:sample_rate=44100",
                 "-filter_complex",
-                f"{v_filter};[1:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]",
+                f"{v_filter};[{next_in}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]",
                 "-map",
                 "[vout]",
                 "-map",
@@ -421,6 +453,8 @@ def apply_insert_clips_xfade(
     ending_mp4: Path | None = None,
     xfade_style: str = "fade",
     xfade_dur: float = 0.5,
+    title_overlay_webm: Path | None = None,
+    bgm_path: Path | None = None,
     ffmpeg_bin: str = "ffmpeg",
     ffprobe_bin: str = "ffprobe",
 ) -> dict[str, Any]:
@@ -512,6 +546,9 @@ def apply_insert_clips_xfade(
                 height=main_h,
                 has_audio=bool(op_info.get("has_audio")),
                 ffmpeg_bin=ff_bin,
+                overlay_webm=title_overlay_webm,
+                bgm_path=bgm_path,
+                bgm_vol=0.28,
             )
             seg_files.append(op_out)
 

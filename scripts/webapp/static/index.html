@@ -431,64 +431,76 @@
                 </div>
               </div>
               <!-- Opt-in Insert Clips: Opening / Transition / Ending (Does NOT enter 02_video_tho / AI script) -->
-              <div id="longform-inserts-box" class="rounded-lg bg-zinc-950/75 border border-cyan-500/35 p-2.5 space-y-2 text-[11px]">
+              <div id="longform-inserts-box" class="rounded-lg bg-zinc-950/75 border border-cyan-500/35 p-2.5 space-y-2.5 text-[11px]">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="font-semibold text-cyan-200">🎞️ Clip chèn Opening / Chuyển cảnh / Ending <span class="text-[10px] font-normal text-zinc-400">(Tùy chọn — tách biệt hoàn toàn khỏi kịch bản AI)</span></span>
+                  <span class="font-semibold text-cyan-200">🎞️ Clip chèn Opening / Chuyển cảnh / Ending <span class="text-[10px] font-normal text-zinc-400">(Quản lý &amp; upload ở Tab "🎞️ Kho Clip Chèn")</span></span>
                   <button type="button" onclick="loadInsertClipOptions()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-200">🔄 Làm mới kho</button>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>
                     <label class="block text-[10px] text-zinc-400 mb-0.5">🎬 Clip Opening (Đầu video):</label>
-                    <select id="longform-insert-opening" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="">-- Không dùng --</option>
-                    </select>
+                    <div class="flex items-center gap-1">
+                      <select id="longform-insert-opening" onchange="previewModalInsertClip(this.value, 'Opening')" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                        <option value="">-- Không dùng --</option>
+                      </select>
+                      <button type="button" onclick="previewModalInsertClip(document.getElementById('longform-insert-opening')?.value, 'Opening')" title="Xem thử clip Opening" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">👁️</button>
+                    </div>
                   </div>
                   <div>
                     <label class="block text-[10px] text-zinc-400 mb-0.5">🔀 Chuyển cảnh chung (Giữa chương):</label>
-                    <select id="longform-insert-transition" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="">-- Không dùng --</option>
-                    </select>
+                    <div class="flex items-center gap-1">
+                      <select id="longform-insert-transition" onchange="previewModalInsertClip(this.value, 'Chuyển cảnh')" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                        <option value="">-- Không dùng --</option>
+                      </select>
+                      <button type="button" onclick="previewModalInsertClip(document.getElementById('longform-insert-transition')?.value, 'Chuyển cảnh')" title="Xem thử clip Chuyển cảnh" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">👁️</button>
+                    </div>
                   </div>
                   <div>
                     <label class="block text-[10px] text-zinc-400 mb-0.5">🏁 Clip Ending (Cuối video):</label>
-                    <select id="longform-insert-ending" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="">-- Không dùng --</option>
-                    </select>
+                    <div class="flex items-center gap-1">
+                      <select id="longform-insert-ending" onchange="previewModalInsertClip(this.value, 'Ending')" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                        <option value="">-- Không dùng --</option>
+                      </select>
+                      <button type="button" onclick="previewModalInsertClip(document.getElementById('longform-insert-ending')?.value, 'Ending')" title="Xem thử clip Ending" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">👁️</button>
+                    </div>
                   </div>
-                  <div>
-                    <label class="block text-[10px] text-zinc-400 mb-0.5">✨ Kiểu chuyển cảnh mượt:</label>
-                    <select id="longform-insert-xfade" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="fade">Fade mượt (Mặc định)</option>
-                      <option value="dissolve">Dissolve hòa tan</option>
-                      <option value="smoothleft">Trượt êm sang trái</option>
-                      <option value="slideleft">Slide sang trái</option>
-                      <option value="wipeleft">Wipe quét ngang</option>
-                      <option value="circleopen">Mở vòng tròn</option>
-                      <option value="zoomin">Zoom nhẹ</option>
-                      <option value="fadeblack">Qua đen điện ảnh</option>
-                    </select>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block text-[10px] text-zinc-400 mb-0.5">✨ Kiểu chuyển cảnh mượt:</label>
+                      <select id="longform-insert-xfade" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                        <option value="fade">Fade mượt (Mặc định)</option>
+                        <option value="dissolve">Dissolve hòa tan</option>
+                        <option value="smoothleft">Trượt êm sang trái</option>
+                        <option value="slideleft">Slide sang trái</option>
+                        <option value="wipeleft">Wipe quét ngang</option>
+                        <option value="circleopen">Mở vòng tròn</option>
+                        <option value="zoomin">Zoom nhẹ</option>
+                        <option value="fadeblack">Qua đen điện ảnh</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[10px] text-zinc-400 mb-0.5">⏱️ Thời lượng xfade (s):</label>
+                      <input id="longform-insert-xfade-dur" type="number" min="0.2" max="0.8" step="0.1" value="0.5" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100" />
+                    </div>
                   </div>
-                  <div>
-                    <label class="block text-[10px] text-zinc-400 mb-0.5">⏱️ Thời lượng xfade (s):</label>
-                    <input id="longform-insert-xfade-dur" type="number" min="0.2" max="0.8" step="0.1" value="0.5" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100" />
+                  <label class="flex items-start gap-2 cursor-pointer text-[11px] text-emerald-200 bg-emerald-950/25 border border-emerald-500/30 rounded-lg px-2.5 py-2">
+                    <input id="chk-longform-title-on-opening" type="checkbox" checked class="mt-0.5 accent-emerald-500" />
+                    <span>🎬 <b>Đặt Khung Tiêu đề lên Opening</b> → Tóm tắt (Overview) → Chương 1 (lót nhạc nền xuyên suốt Opening cho liền mạch)</span>
+                  </label>
+                </div>
+                <div id="modal-insert-preview-wrap" class="hidden rounded-xl bg-black/90 border border-cyan-500/40 p-2 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span id="modal-insert-preview-label" class="text-[10px] font-semibold text-cyan-200 truncate"></span>
+                    <button type="button" onclick="closeModalInsertPreview()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">Đóng xem thử</button>
                   </div>
+                  <video id="modal-insert-preview-video" controls playsinline class="w-full max-h-44 rounded-lg bg-black"></video>
                 </div>
                 <details id="lf-ins-per-chap-details" class="hidden rounded-lg bg-zinc-900/60 border border-zinc-800 p-2">
                   <summary class="cursor-pointer text-[10px] font-semibold text-amber-200">🔀 Tùy chỉnh clip chuyển cảnh RIÊNG cho từng chặng (Chương 1→2, 2→3...)</summary>
                   <div id="lf-ins-per-chap-list" class="mt-2 space-y-1.5 max-h-36 overflow-y-auto pr-1"></div>
                 </details>
-                <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-zinc-800/80">
-                  <span class="text-[10px] text-zinc-400">⬆️ Upload nhanh clip Gemini/tự quay:</span>
-                  <select id="lf-ins-up-role" class="rounded bg-zinc-900 border border-zinc-700 px-2 py-1 text-[10px] text-zinc-200">
-                    <option value="opening">Opening</option>
-                    <option value="transition">Chuyển cảnh giữa</option>
-                    <option value="ending">Ending</option>
-                  </select>
-                  <input id="lf-ins-up-file" type="file" accept=".mp4,.mov,.webm,.mkv,video/*" class="flex-1 min-w-[140px] text-[10px] text-zinc-300 file:mr-2 file:px-2 file:py-0.5 file:rounded file:border-0 file:bg-zinc-800 file:text-zinc-200" />
-                  <button type="button" onclick="quickUploadInsertClip('lf-ins-up-file', 'lf-ins-up-role', true)" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/45 border border-cyan-400/50 text-cyan-100 text-[10px] font-semibold">Upload &amp; Chọn</button>
-                  <button type="button" id="btn-lf-suggest-prompts" onclick="suggestInsertPromptsInModal()" class="px-2.5 py-1 rounded-lg bg-indigo-600/40 hover:bg-indigo-600/60 border border-indigo-400/50 text-indigo-100 text-[10px] font-semibold">🤖 AI gợi ý Prompt Gemini</button>
-                </div>
-                <div id="lf-ins-prompts-box" class="hidden space-y-1.5 max-h-40 overflow-y-auto pr-1"></div>
               </div>
             </div>
           </div>
@@ -6266,8 +6278,7 @@
         state.editingOutput = null;
         document.getElementById('edit-output-advanced-box')?.classList.add('hidden');
         document.getElementById('lf-ins-per-chap-details')?.classList.add('hidden');
-        const prBox = document.getElementById('lf-ins-prompts-box');
-        if (prBox) { prBox.innerHTML = ''; prBox.classList.add('hidden'); }
+        if (typeof closeModalInsertPreview === 'function') closeModalInsertPreview();
         const exEl = document.getElementById('face-exclude-ranges');
         if (exEl) exEl.value = '';
       }
@@ -7137,6 +7148,7 @@
         insert_ending: document.getElementById('longform-insert-ending')?.value || '',
         insert_xfade_style: document.getElementById('longform-insert-xfade')?.value || 'fade',
         insert_xfade_dur: parseFloat(document.getElementById('longform-insert-xfade-dur')?.value || '0.5') || 0.5,
+        insert_title_on_opening: document.getElementById('chk-longform-title-on-opening')?.checked !== false,
         longform_random_mode: false,
         longform_random_count: 1,
         render_engine: engine,
@@ -8237,6 +8249,7 @@
         insert_ending: document.getElementById('longform-insert-ending')?.value || '',
         insert_xfade_style: document.getElementById('longform-insert-xfade')?.value || 'fade',
         insert_xfade_dur: parseFloat(document.getElementById('longform-insert-xfade-dur')?.value || '0.5') || 0.5,
+        insert_title_on_opening: document.getElementById('chk-longform-title-on-opening')?.checked !== false,
         longform_random_mode,
         longform_random_count,
         project_ids: projectIds,
@@ -11522,6 +11535,29 @@
       }
     }
 
+    function previewModalInsertClip(filename, roleLabel = 'Clip') {
+      const wrap = document.getElementById('modal-insert-preview-wrap');
+      const vid = document.getElementById('modal-insert-preview-video');
+      const lbl = document.getElementById('modal-insert-preview-label');
+      const fn = String(filename || '').trim();
+      if (!fn || !wrap || !vid) {
+        if (wrap) wrap.classList.add('hidden');
+        if (vid) { vid.pause(); vid.removeAttribute('src'); }
+        return;
+      }
+      const meta = (insertClipsState.items || []).find((x) => x.filename === fn);
+      vid.src = `/api/inserts/file/${encodeURIComponent(fn)}`;
+      if (lbl) lbl.textContent = `👁️ Xem thử ${roleLabel}: ${meta ? `${meta.label || fn} (${meta.aspect_ratio} · ${meta.duration_sec}s)` : fn}`;
+      wrap.classList.remove('hidden');
+    }
+
+    function closeModalInsertPreview() {
+      const wrap = document.getElementById('modal-insert-preview-wrap');
+      const vid = document.getElementById('modal-insert-preview-video');
+      if (vid) { vid.pause(); vid.removeAttribute('src'); }
+      if (wrap) wrap.classList.add('hidden');
+    }
+
     async function submitUnifiedFastTweakToQueue() {
       const ed = state.editingOutput;
       if (!ed) return;
@@ -11573,6 +11609,7 @@
         ending_clip: enVal,
         xfade_style: xfVal,
         xfade_dur: xfdVal,
+        title_on_opening: document.getElementById('chk-longform-title-on-opening')?.checked !== false,
         face_privacy_cfg: { enabled: fpEn, plate_blur_enabled: plEn },
         exclude_time_ranges: exRanges,
         title: newTitle,
@@ -11680,6 +11717,8 @@
         setIns('longform-insert-ending', insCfg.ending_clip || cfg.insert_ending || '');
         setIns('longform-insert-xfade', insCfg.xfade_style || cfg.insert_xfade_style || 'fade');
         setIns('longform-insert-xfade-dur', insCfg.xfade_dur || cfg.insert_xfade_dur || 0.5);
+        const titOpEl = document.getElementById('chk-longform-title-on-opening');
+        if (titOpEl) titOpEl.checked = (insCfg.title_on_opening !== undefined) ? !!insCfg.title_on_opening : (cfg.insert_title_on_opening !== false);
         const perDetails = document.getElementById('lf-ins-per-chap-details');
         const perList = document.getElementById('lf-ins-per-chap-list');
         if (perDetails && perList) {

@@ -1252,6 +1252,7 @@ class OneClickPipelineReq(BaseModel):
     insert_transition_overrides: dict[str, str] = Field(default_factory=dict)
     insert_xfade_style: str = "fade"
     insert_xfade_dur: float = 0.5
+    insert_title_on_opening: bool = True
     longform_random_mode: bool = False
     longform_random_count: int = 1
     mute_voice: bool = False
@@ -7842,6 +7843,17 @@ def _execute_longform_vlog_pipeline(
             step_status=(4, "running", f"{cur_ar} · {q_label}"),
             log_line=f"[Bước 4/5] Render Motion Graphics & FFmpeg Master cho {cur_ar} {variant_tag}...",
         )
+        ins_open_fn = Path(str(getattr(req, "insert_opening", "") or "").strip()).name
+        ins_end_fn = Path(str(getattr(req, "insert_ending", "") or "").strip()).name
+        ins_tr_def_fn = Path(str(getattr(req, "insert_transition_default", "") or "").strip()).name
+        ins_tr_ov = dict(getattr(req, "insert_transition_overrides", None) or {})
+        ins_xf_style = str(getattr(req, "insert_xfade_style", "fade") or "fade").strip()
+        ins_xf_dur = float(getattr(req, "insert_xfade_dur", 0.5) or 0.5)
+        ins_title_on_opening = bool(getattr(req, "insert_title_on_opening", True))
+        import insert_clips as _ic
+        op_fp = _ic.resolve_insert_clip(ins_open_fn) if ins_open_fn else None
+        eff_title_on_opening = bool(ins_title_on_opening and op_fp is not None)
+
         ov_dir = proj_ws / "vlog_overlays"
         shutil.rmtree(ov_dir, ignore_errors=True)
         overlays = _lf.render_vlog_remotion_overlays(
@@ -7853,6 +7865,7 @@ def _execute_longform_vlog_pipeline(
             sticker_density=eff_sticker_density,
             sticker_style=eff_sticker_style,
             disclaimer_text=eff_disclaimer,
+            skip_intro_overlay=eff_title_on_opening,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         stk_rendered = sum(1 for ov in overlays if "sticker_" in str(ov.get("path") or ""))
@@ -7887,12 +7900,6 @@ def _execute_longform_vlog_pipeline(
         )
 
         # Opt-in Post-Stage: Opening / Per-chapter or Shared Transition / Ending via FFmpeg xfade
-        ins_open_fn = Path(str(getattr(req, "insert_opening", "") or "").strip()).name
-        ins_end_fn = Path(str(getattr(req, "insert_ending", "") or "").strip()).name
-        ins_tr_def_fn = Path(str(getattr(req, "insert_transition_default", "") or "").strip()).name
-        ins_tr_ov = dict(getattr(req, "insert_transition_overrides", None) or {})
-        ins_xf_style = str(getattr(req, "insert_xfade_style", "fade") or "fade").strip()
-        ins_xf_dur = float(getattr(req, "insert_xfade_dur", 0.5) or 0.5)
         insert_cfg = {
             "opening_clip": ins_open_fn,
             "ending_clip": ins_end_fn,
@@ -7900,12 +7907,11 @@ def _execute_longform_vlog_pipeline(
             "transition_overrides": ins_tr_ov,
             "xfade_style": ins_xf_style,
             "xfade_dur": ins_xf_dur,
+            "title_on_opening": eff_title_on_opening,
         }
         main_clean_save_p: Path | None = None
         if ins_open_fn or ins_end_fn or ins_tr_def_fn or any(str(v or "").strip() not in ("", "__none__") for v in ins_tr_ov.values()):
             try:
-                import insert_clips as _ic
-                op_fp = _ic.resolve_insert_clip(ins_open_fn) if ins_open_fn else None
                 en_fp = _ic.resolve_insert_clip(ins_end_fn) if ins_end_fn else None
                 tr_fp = _ic.resolve_insert_clip(ins_tr_def_fn) if ins_tr_def_fn else None
                 if op_fp or en_fp or tr_fp or ins_tr_ov:
@@ -7914,6 +7920,23 @@ def _execute_longform_vlog_pipeline(
                     clean_copy = snap_dir_cur / "main_clean.mp4"
                     shutil.copy2(out_mp4, clean_copy)
                     main_clean_save_p = clean_copy
+                    opening_title_webm: Path | None = None
+                    if eff_title_on_opening and op_fp is not None:
+                        op_meta = _ic.probe_video_info(_lf.find_binary("ffprobe"), op_fp)
+                        op_dur = float(op_meta.get("duration_sec") or 4.5)
+                        opening_title_webm = _lf.render_opening_title_overlay(
+                            title=str(ch_script.get("video_title") or eff_vlog_title or "CHUYẾN ĐI ĐÁNG NHỚ"),
+                            subtitle=str(ch_script.get("video_subtitle") or ""),
+                            channel_name=ch_name,
+                            quality_label=str(ar_plan.get("quality_label") or q_label),
+                            disclaimer_text=eff_disclaimer,
+                            accent_color=str(vd.get("accent_color") or "#F59E0B"),
+                            title_style=str(vd.get("title_style") or "cinematic_glass"),
+                            aspect_ratio=cur_ar,
+                            duration_sec=min(op_dur, 5.0),
+                            out_webm=ov_dir / "opening_title_overlay.webm",
+                            cancel_event=PIPELINE_CANCEL_EVENT,
+                        )
                     tmp_xf = snap_dir_cur / f".tmp_xf_{out_mp4.name}"
                     xf_res = _ic.apply_insert_clips_xfade(
                         main_mp4=clean_copy,
@@ -7925,6 +7948,8 @@ def _execute_longform_vlog_pipeline(
                         ending_mp4=en_fp,
                         xfade_style=ins_xf_style,
                         xfade_dur=ins_xf_dur,
+                        title_overlay_webm=opening_title_webm,
+                        bgm_path=(bgm_file if bgm_file.exists() else None),
                     )
                     if xf_res.get("applied") and tmp_xf.exists() and tmp_xf.stat().st_size > 4096:
                         shutil.move(str(tmp_xf), str(out_mp4))
@@ -11101,6 +11126,27 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         main_clean_save_p = clean_src
 
         ch_breaks = _ic.extract_chapter_breaks(snap["plan"]) if (snap and snap.get("plan")) else []
+        bgm_name_ins = str(spec.get("bgm_track") or "").strip()
+        bgm_fp_ins = (DIR_BGM / Path(bgm_name_ins).name) if bgm_name_ins else None
+        title_on_op = bool(payload.get("title_on_opening", True))
+        opening_title_webm: Path | None = None
+        if title_on_op and op_fp is not None and snap and snap.get("chapters"):
+            ch_sc = snap["chapters"]
+            vd_s = ch_sc.get("visual_direction") if isinstance(ch_sc.get("visual_direction"), dict) else {}
+            op_meta = _ic.probe_video_info(ffprobe_bin, op_fp)
+            op_dur = float(op_meta.get("duration_sec") or 4.5)
+            opening_title_webm = _lf.render_opening_title_overlay(
+                title=str(spec.get("title") or ch_sc.get("video_title") or "CHUYẾN ĐI ĐÁNG NHỚ"),
+                subtitle=str(ch_sc.get("video_subtitle") or ""),
+                channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
+                disclaimer_text=str(spec.get("disclaimer_text") or ""),
+                accent_color=str(vd_s.get("accent_color") or "#F59E0B"),
+                title_style=str(vd_s.get("title_style") or "cinematic_glass"),
+                aspect_ratio=str(spec.get("aspect_ratio") or "16:9"),
+                duration_sec=min(op_dur, 5.0),
+                out_webm=ws_dir / f"_tweak_open_title_{int(time.time())}.webm",
+                cancel_event=PIPELINE_CANCEL_EVENT,
+            )
         try:
             _ic.apply_insert_clips_xfade(
                 main_mp4=clean_src,
@@ -11112,6 +11158,8 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 ending_mp4=en_fp,
                 xfade_style=xf_style,
                 xfade_dur=xf_dur,
+                title_overlay_webm=opening_title_webm,
+                bgm_path=(bgm_fp_ins if bgm_fp_ins and bgm_fp_ins.exists() else None),
                 ffmpeg_bin=ffmpeg_bin,
                 ffprobe_bin=ffprobe_bin,
             )
