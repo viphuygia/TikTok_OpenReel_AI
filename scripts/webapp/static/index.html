@@ -7560,10 +7560,10 @@
     async function onAutoProjectSelectionChange() {
       if (state.pipelineCategory === 'long_vlog') {
         await syncLongformProjectsUi();
-        if (state._globalPipelineDefaults) {
+        const pid = state.activeConfigProjId || getActiveModalProjectId();
+        if (pid && !state.projConfigMap[pid] && state._globalPipelineDefaults) {
           applyModalConfigToDom(state._globalPipelineDefaults);
-          const pid = state.activeConfigProjId || getActiveModalProjectId();
-          if (pid) captureCurrentModalConfig(pid);
+          captureCurrentModalConfig(pid);
         }
       } else {
         await syncMultiProjectPager();
@@ -7774,7 +7774,7 @@
       renderLongformMultiProjectConfigs();
     }
 
-    async function selectPipelineCategory(cat) {
+    async function selectPipelineCategory(cat, preferredProjectId = '') {
       state.pipelineCategory = cat === 'long_vlog' ? 'long_vlog' : 'short_tiktok';
       const isLong = state.pipelineCategory === 'long_vlog';
       const btnShort = document.getElementById('cat-btn-short');
@@ -7851,10 +7851,11 @@
         if (tts && (tts.value || '').startsWith('random_')) tts.value = 'f5_hoaimy_local';
         if (sfx) sfx.value = 'off';
         if (tr) tr.value = 'gentle';
-        await renderAutoProjectChecklist();
+        await renderAutoProjectChecklist(preferredProjectId);
+        if (preferredProjectId) state.activeConfigProjId = preferredProjectId;
         await syncLongformProjectsUi();
       } else {
-        await renderAutoProjectChecklist();
+        await renderAutoProjectChecklist(preferredProjectId);
         await syncMultiProjectPager();
       }
       toggleLongformRandomUi();
@@ -11854,7 +11855,7 @@
         }
         const effCat = cfg.pipeline_category || (String(outputName || '').toUpperCase().startsWith('VLOG_') ? 'long_vlog' : 'short_tiktok');
         state.pipelineCategory = effCat;
-        if (typeof selectPipelineCategory === 'function') selectPipelineCategory(effCat);
+        if (typeof selectPipelineCategory === 'function') await selectPipelineCategory(effCat, projectId);
         await openAutoPipelineModal(projectId);
         let targetCb = null;
         document.querySelectorAll('input[name="auto-proj-id"]').forEach((cb) => {
