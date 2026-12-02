@@ -1276,6 +1276,7 @@ class OneClickPipelineReq(BaseModel):
     project_ids: list[str] = Field(default_factory=list)
     project_configs: dict[str, dict[str, Any]] = Field(default_factory=dict)
     queue_jobs: list[dict[str, Any]] = Field(default_factory=list)
+    fast_tweak_payload: dict[str, Any] | None = None
     sync: bool = False
 
 
@@ -8054,6 +8055,29 @@ def _execute_longform_vlog_pipeline(
 
 def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | None = None) -> None:
     try:
+        ft_payload = getattr(req, "fast_tweak_payload", None)
+        if isinstance(ft_payload, dict) and ft_payload.get("output_name"):
+            out_n = str(ft_payload.get("output_name") or "")
+            _update_pipeline(
+                running=True,
+                current_step=1,
+                percent=25,
+                current_tab="tab6",
+                message=f"⚡ Hậu kỳ nhanh `{out_n}` ({ft_payload.get('tweak_mode') or 'audio_only'})...",
+                log_line=f"[Hậu kỳ nhanh] Bắt đầu xử lý `{out_n}` từ lớp nền sẵn có...",
+            )
+            res_ft = _execute_quick_tweak_output(ft_payload)
+            _update_pipeline(
+                running=False,
+                current_step=5,
+                percent=100,
+                current_tab="tab6",
+                message=f"✅ Đã hậu kỳ xong: {res_ft.get('output_name')}",
+                log_line=f"[Hậu kỳ nhanh] Hoàn tất -> {res_ft.get('output_name')}",
+                result={"outputs": [{"file": res_ft.get("output_name"), "meta": res_ft.get("meta")}]},
+            )
+            return
+
         if getattr(req, "pipeline_category", "short_tiktok") == "long_vlog" or float(req.target_duration_sec or 0) > 90.0:
             if bool(getattr(req, "longform_random_mode", False)):
                 import random as _rnd
@@ -9608,7 +9632,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
                 status_code=400,
                 detail=f"Các tác vụ hàng đợi chưa đủ điều kiện: {', '.join(not_ready)}",
             )
-    elif target_pids:
+    elif target_pids and not getattr(req, "fast_tweak_payload", None):
         if is_long_mode:
             not_ready = [pid for pid in target_pids if pid not in all_projs or int(all_projs[pid].get("raw_video_count") or 0) <= 0]
             if not_ready:
@@ -10884,8 +10908,7 @@ def api_get_output_tweak_info(project_id: str = Query(...), output_name: str = Q
     }
 
 
-@app.post("/api/outputs/quick-tweak")
-def api_quick_tweak_output(payload: dict[str, Any]):
+def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
     import longform_vlog as _lf
     import insert_clips as _ic
     import face_privacy as _fp
@@ -11206,6 +11229,25 @@ def api_quick_tweak_output(payload: dict[str, Any]):
         },
     )
     return {"ok": True, "output_name": final_mp4.name, "meta": meta}
+
+
+@app.post("/api/outputs/quick-tweak")
+def api_quick_tweak_output(payload: dict[str, Any]):
+    if bool(payload.get("enqueue", False)):
+        pid = str(payload.get("project_id") or "").strip()
+        out_name = Path(str(payload.get("output_name") or "")).name
+        if not pid or not out_name:
+            raise HTTPException(status_code=400, detail="Thiếu project_id hoặc output_name.")
+        q_req = OneClickPipelineReq(
+            pipeline_category="long_vlog",
+            project_ids=[pid],
+            vlog_title=str(payload.get("title") or out_name),
+            fast_tweak_payload=payload,
+            sync=False,
+        )
+        res_q = api_run_all_pipeline(q_req)
+        return {"ok": True, "queued": True, "pipeline": res_q}
+    return _execute_quick_tweak_output(payload)
 
 
 def _agy_text_caller(model: str | None = None):
