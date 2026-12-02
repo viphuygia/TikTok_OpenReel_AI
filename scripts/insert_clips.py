@@ -71,9 +71,32 @@ def _find_binary(name: str) -> str:
     return name
 
 
+def _parse_fps(rate_str: str) -> float:
+    s = str(rate_str or "").strip()
+    if not s or s == "0/0":
+        return 0.0
+    try:
+        if "/" in s:
+            num, den = s.split("/", 1)
+            d = float(den)
+            return round(float(num) / d, 2) if d > 0 else 0.0
+        return round(float(s), 2)
+    except Exception:
+        return 0.0
+
+
 def probe_video_info(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
-    """Probe duration, dimensions, and audio presence via ffprobe."""
-    out = {"duration_sec": 0.0, "width": 0, "height": 0, "has_audio": False}
+    """Probe duration, dimensions, fps, codecs, bitrate, and audio presence via ffprobe."""
+    out: dict[str, Any] = {
+        "duration_sec": 0.0,
+        "width": 0,
+        "height": 0,
+        "has_audio": False,
+        "fps": 0.0,
+        "video_codec": "",
+        "audio_codec": "",
+        "bitrate_mbps": 0.0,
+    }
     try:
         proc = subprocess.run(
             [
@@ -81,7 +104,7 @@ def probe_video_info(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
                 "-v",
                 "error",
                 "-show_entries",
-                "format=duration:stream=codec_type,width,height",
+                "format=duration,bit_rate:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate",
                 "-of",
                 "json",
                 str(video_path),
@@ -95,8 +118,12 @@ def probe_video_info(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
         if proc.returncode != 0:
             return out
         data = json.loads(proc.stdout or "{}")
-        dur = float((data.get("format") or {}).get("duration") or 0.0)
+        fmt = data.get("format") or {}
+        dur = float(fmt.get("duration") or 0.0)
         out["duration_sec"] = round(max(0.0, dur), 2)
+        br = float(fmt.get("bit_rate") or 0.0)
+        if br > 0:
+            out["bitrate_mbps"] = round(br / 1_000_000.0, 2)
         for st in data.get("streams") or []:
             if not isinstance(st, dict):
                 continue
@@ -104,8 +131,12 @@ def probe_video_info(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
             if ctype == "video" and not out["width"]:
                 out["width"] = int(st.get("width") or 0)
                 out["height"] = int(st.get("height") or 0)
+                out["video_codec"] = str(st.get("codec_name") or "").lower()
+                out["fps"] = _parse_fps(st.get("avg_frame_rate") or st.get("r_frame_rate") or "")
             elif ctype == "audio":
                 out["has_audio"] = True
+                if not out["audio_codec"]:
+                    out["audio_codec"] = str(st.get("codec_name") or "").lower()
     except Exception:
         pass
     return out
@@ -157,12 +188,23 @@ def list_insert_clips(role: str | None = None) -> list[dict[str, Any]]:
         w = int(rec.get("width") or 0)
         h = int(rec.get("height") or 0)
         dur = float(rec.get("duration_sec") or 0.0)
-        if dur <= 0.0 or w <= 0:
+        if dur <= 0.0 or w <= 0 or "fps" not in rec or "video_codec" not in rec:
             info = probe_video_info(_find_binary("ffprobe"), fp)
-            dur = float(info.get("duration_sec") or 3.0)
-            w = int(info.get("width") or 1920)
-            h = int(info.get("height") or 1080)
-            rec.update({"duration_sec": dur, "width": w, "height": h})
+            dur = float(info.get("duration_sec") or dur or 3.0)
+            w = int(info.get("width") or w or 1920)
+            h = int(info.get("height") or h or 1080)
+            rec.update(
+                {
+                    "duration_sec": dur,
+                    "width": w,
+                    "height": h,
+                    "fps": float(info.get("fps") or 0.0),
+                    "video_codec": str(info.get("video_codec") or ""),
+                    "audio_codec": str(info.get("audio_codec") or ""),
+                    "has_audio": bool(info.get("has_audio", False)),
+                    "bitrate_mbps": float(info.get("bitrate_mbps") or 0.0),
+                }
+            )
             meta[fp.name] = rec
             dirty = True
         lbl = str(rec.get("label") or fp.stem)
@@ -178,6 +220,11 @@ def list_insert_clips(role: str | None = None) -> list[dict[str, Any]]:
                 "width": w,
                 "height": h,
                 "aspect_ratio": ar_val,
+                "fps": float(rec.get("fps") or 0.0),
+                "video_codec": str(rec.get("video_codec") or ""),
+                "audio_codec": str(rec.get("audio_codec") or ""),
+                "has_audio": bool(rec.get("has_audio", False)),
+                "bitrate_mbps": float(rec.get("bitrate_mbps") or 0.0),
                 "size_bytes": fp.stat().st_size,
                 "url": f"/api/inserts/file/{fp.name}",
                 "uploaded_at": int(rec.get("uploaded_at") or fp.stat().st_mtime),
@@ -325,6 +372,11 @@ def save_insert_clip(
         "width": w,
         "height": h,
         "aspect_ratio": _aspect_label(w, h),
+        "fps": float(info.get("fps") or 0.0),
+        "video_codec": str(info.get("video_codec") or ""),
+        "audio_codec": str(info.get("audio_codec") or ""),
+        "has_audio": bool(info.get("has_audio", False)),
+        "bitrate_mbps": float(info.get("bitrate_mbps") or 0.0),
         "uploaded_at": ts,
     }
     meta = _load_meta()
@@ -339,6 +391,11 @@ def save_insert_clip(
         "width": w,
         "height": h,
         "aspect_ratio": rec["aspect_ratio"],
+        "fps": rec["fps"],
+        "video_codec": rec["video_codec"],
+        "audio_codec": rec["audio_codec"],
+        "has_audio": rec["has_audio"],
+        "bitrate_mbps": rec["bitrate_mbps"],
         "size_bytes": dst.stat().st_size,
         "url": f"/api/inserts/file/{out_name}",
         "uploaded_at": ts,

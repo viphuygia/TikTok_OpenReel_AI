@@ -11255,6 +11255,13 @@
         const pairBadge = hasPair
           ? `<span class="px-1.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/45 text-indigo-200 text-[9px] font-semibold" title="Đã tự ghép cặp 16:9 ↔ 9:16">🔗 Cặp ${oppAr}</span>`
           : '';
+        const resTxt = (it.width && it.height) ? `${it.width}×${it.height}` : escapeHtml(it.aspect_ratio || '16:9');
+        const fpsTxt = it.fps ? `${Math.round(it.fps * 100) / 100}fps` : '';
+        const vCodec = it.video_codec ? it.video_codec.toUpperCase() : '';
+        const audioTxt = it.has_audio ? `🔊 ${escapeHtml((it.audio_codec || 'Audio').toUpperCase())}` : '🔇 Không tiếng';
+        const brTxt = it.bitrate_mbps ? `${it.bitrate_mbps} Mbps` : '';
+        const upDate = it.uploaded_at ? new Date(it.uploaded_at * 1000).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+        const metaParts = [resTxt, fpsTxt, vCodec, brTxt].filter(Boolean).join(' · ');
         return `
           <div class="rounded-2xl bg-zinc-900/90 border border-zinc-800 overflow-hidden shadow-lg flex flex-col">
             <div class="flex items-center justify-between px-3 py-1.5 bg-zinc-950/80 border-b border-zinc-800/80 gap-2">
@@ -11263,6 +11270,10 @@
             </div>
             <video src="/api/inserts/file/${encodeURIComponent(it.filename)}" controls preload="metadata" playsinline class="w-full h-60 bg-black object-contain"></video>
             <div class="p-3 space-y-2 text-xs flex-1 flex flex-col justify-between">
+              <div class="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-lg px-2 py-1">
+                <span class="mono truncate" title="${escapeHtml(it.filename)}">🎞️ ${escapeHtml(metaParts)}</span>
+                <span class="shrink-0">${audioTxt}${upDate ? ` · 🕒 ${escapeHtml(upDate)}` : ''}</span>
+              </div>
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                 <input id="tab9-lbl-${idx}" type="text" value="${lblEsc}" class="sm:col-span-2 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100" />
                 <select id="tab9-role-${idx}" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
