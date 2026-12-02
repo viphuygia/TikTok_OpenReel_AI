@@ -3202,15 +3202,36 @@
         </div>
 
         <!-- AI Suggest Gemini/Veo Prompts Card -->
-        <div class="glass rounded-2xl border border-indigo-500/30 p-4 space-y-3">
+        <div class="glass rounded-2xl border border-indigo-500/30 p-4 space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-sm font-bold text-indigo-200">🤖 AI Gợi ý Prompt tạo clip Gemini / Veo</h3>
-              <p class="text-[11px] text-zinc-400">Đọc kịch bản / tiêu đề Project đang mở để gợi ý prompt Opening, Chuyển cảnh từng chặng &amp; Ending.</p>
+              <p class="text-[11px] text-zinc-400">Chọn chính xác <b>1 Project</b> hoặc <b>chuỗi Series nhiều tập</b> để AI viết prompt khớp bối cảnh &amp; đồng bộ phong cách.</p>
             </div>
-            <button type="button" id="btn-tab9-suggest" onclick="suggestInsertPromptsTab9()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0">✨ Gợi ý theo Project</button>
+            <button type="button" id="btn-tab9-suggest" onclick="suggestInsertPromptsTab9()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0">✨ AI Gợi ý Prompt</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div>
+              <label class="block text-[10px] text-zinc-400 mb-0.5">Chế độ ngữ cảnh</label>
+              <select id="tab9-ctx-mode" onchange="onTab9CtxModeChange()" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-zinc-100">
+                <option value="project">📁 Theo 1 Project</option>
+                <option value="series">🎞️ Theo Series (Nhiều tập)</option>
+              </select>
+            </div>
+            <div id="tab9-proj-wrap" class="sm:col-span-2">
+              <label class="block text-[10px] text-zinc-400 mb-0.5">Chọn Project</label>
+              <select id="tab9-proj-select" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-zinc-100"></select>
+            </div>
+            <div id="tab9-series-wrap" class="hidden sm:col-span-2 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label class="text-[10px] text-amber-200 font-semibold">Chọn các tập trong Series (theo thứ tự):</label>
+                <button type="button" onclick="autoSelectTab9SeriesChain()" class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-[10px] text-amber-200">🔗 Tự gom chuỗi Series</button>
+              </div>
+              <div id="tab9-series-list" class="max-h-28 overflow-y-auto rounded-xl bg-zinc-950/80 border border-zinc-800 p-2 space-y-1 text-[11px]"></div>
+            </div>
           </div>
           <input id="tab9-style-hint" type="text" placeholder="Gợi ý phong cách thêm (tùy chọn): VD: Papercraft, Cinematic Golden Hour, Drone..." class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100" />
+          <div id="tab9-ctx-badge" class="hidden text-[10px] text-emerald-300 font-semibold"></div>
           <div id="tab9-prompts-box" class="hidden space-y-2 max-h-52 overflow-y-auto pr-1"></div>
         </div>
       </div>
@@ -11178,6 +11199,7 @@
         setTxt('tab9-cnt-transition', cTr);
         setTxt('tab9-cnt-ending', cEn);
         renderInsertLibraryGrid();
+        await loadTab9PromptProjects();
       } catch (e) {
         toast(e.message, 'error');
       }
@@ -11302,18 +11324,114 @@
       }
     }
 
+    let _tab9SeriesCache = [];
+
+    function onTab9CtxModeChange() {
+      const mode = document.getElementById('tab9-ctx-mode')?.value || 'project';
+      document.getElementById('tab9-proj-wrap')?.classList.toggle('hidden', mode !== 'project');
+      document.getElementById('tab9-series-wrap')?.classList.toggle('hidden', mode !== 'series');
+    }
+
+    async function loadTab9PromptProjects() {
+      const sel = document.getElementById('tab9-proj-select');
+      const sBox = document.getElementById('tab9-series-list');
+      if (!sel && !sBox) return;
+      try {
+        const [pRes, sRes] = await Promise.all([
+          api('/api/projects'),
+          api('/api/series/info').catch(() => ({ episodes: [] })),
+        ]);
+        const projects = Array.isArray(pRes?.projects) ? pRes.projects : [];
+        _tab9SeriesCache = Array.isArray(sRes?.episodes) ? sRes.episodes : [];
+        const activePid = (pRes?.active_project_id || document.getElementById('active-project-select')?.value || '').trim();
+        const prevSel = sel?.value || activePid;
+
+        if (sel) {
+          sel.innerHTML = projects.map((p) => {
+            const label = p.name && p.name !== p.id ? `${p.id} — ${p.name}` : p.id;
+            return `<option value="${escapeHtml(p.id)}">${escapeHtml(label)}</option>`;
+          }).join('') || '<option value="">(Chưa có Project)</option>';
+          if (prevSel && projects.some((p) => p.id === prevSel)) sel.value = prevSel;
+          else if (activePid && projects.some((p) => p.id === activePid)) sel.value = activePid;
+        }
+        if (sBox) {
+          const prevChecked = new Set(Array.from(sBox.querySelectorAll('input[type="checkbox"]:checked')).map((c) => c.value));
+          sBox.innerHTML = projects.map((p) => {
+            const ep = _tab9SeriesCache.find((e) => e.project_id === p.id);
+            const linkTag = (ep && (ep.prev_project_id || ep.trailer_next_project_id)) ? ' 🔗' : '';
+            const chk = prevChecked.size ? prevChecked.has(p.id) : (p.id === activePid);
+            return `
+              <label class="flex items-center gap-2 cursor-pointer text-zinc-200 hover:text-white">
+                <input type="checkbox" value="${escapeHtml(p.id)}" ${chk ? 'checked' : ''} class="accent-amber-500" />
+                <span class="truncate">${escapeHtml(p.id)}${linkTag}${ep?.vlog_title ? ' · ' + escapeHtml(ep.vlog_title) : ''}</span>
+              </label>`;
+          }).join('') || '<div class="text-zinc-500">Chưa có Project nào.</div>';
+        }
+      } catch (_) {}
+    }
+
+    function autoSelectTab9SeriesChain() {
+      const sBox = document.getElementById('tab9-series-list');
+      if (!sBox) return;
+      const seedPid = document.getElementById('tab9-proj-select')?.value || document.getElementById('active-project-select')?.value || '';
+      const byId = Object.fromEntries((_tab9SeriesCache || []).map((e) => [e.project_id, e]));
+      if (!seedPid || !byId[seedPid]) {
+        toast('Chưa có dữ liệu liên kết Series cho Project này, hãy tích chọn thủ công các tập.', 'info');
+        return;
+      }
+      // Walk backward to start of chain, then forward
+      let cur = seedPid;
+      const visited = new Set([cur]);
+      while (byId[cur]?.prev_project_id && byId[byId[cur].prev_project_id] && !visited.has(byId[cur].prev_project_id)) {
+        cur = byId[cur].prev_project_id;
+        visited.add(cur);
+      }
+      const chain = [cur];
+      const seenFwd = new Set([cur]);
+      while (byId[cur]?.trailer_next_project_id && byId[byId[cur].trailer_next_project_id] && !seenFwd.has(byId[cur].trailer_next_project_id)) {
+        cur = byId[cur].trailer_next_project_id;
+        seenFwd.add(cur);
+        chain.push(cur);
+      }
+      // Fallback: if no explicit links, match any project sharing the same non-empty series_shared_brief
+      if (chain.length === 1 && byId[seedPid]?.series_shared_brief) {
+        const sb = byId[seedPid].series_shared_brief;
+        (_tab9SeriesCache || []).forEach((e) => {
+          if (e.series_shared_brief === sb && !chain.includes(e.project_id)) chain.push(e.project_id);
+        });
+      }
+      const chainSet = new Set(chain);
+      sBox.querySelectorAll('input[type="checkbox"]').forEach((cb) => { cb.checked = chainSet.has(cb.value); });
+      toast(chain.length > 1 ? `🔗 Đã gom ${chain.length} tập trong Series!` : 'Project này chưa liên kết tập khác — bạn có thể tích chọn thêm các tập bên dưới.', chain.length > 1 ? 'success' : 'info');
+    }
+
     async function suggestInsertPromptsTab9() {
       const btn = document.getElementById('btn-tab9-suggest');
       const box = document.getElementById('tab9-prompts-box');
+      const badgeEl = document.getElementById('tab9-ctx-badge');
       const hint = document.getElementById('tab9-style-hint')?.value?.trim() || '';
-      const pid = (document.getElementById('active-project-select')?.value || state?.overview?.active_project_id || '').trim();
+      const mode = document.getElementById('tab9-ctx-mode')?.value || 'project';
+
+      let projectIds = [];
+      if (mode === 'series') {
+        projectIds = Array.from(document.querySelectorAll('#tab9-series-list input[type="checkbox"]:checked')).map((c) => c.value);
+        if (!projectIds.length) { toast('Vui lòng tích chọn ít nhất 1 tập trong Series.', 'warn'); return; }
+      } else {
+        const singlePid = (document.getElementById('tab9-proj-select')?.value || document.getElementById('active-project-select')?.value || '').trim();
+        if (singlePid) projectIds = [singlePid];
+      }
+
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tạo...'; }
       try {
         const res = await api('/api/inserts/suggest-prompts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: pid, style_hint: hint }),
+          body: JSON.stringify({ context_mode: mode, project_ids: projectIds, project_id: projectIds[0] || '', style_hint: hint }),
         });
+        if (badgeEl) {
+          badgeEl.textContent = `📌 Ngữ cảnh: ${res?.context_summary || projectIds.join(', ')}`;
+          badgeEl.classList.remove('hidden');
+        }
         const sug = res?.suggestions || {};
         const cards = [];
         const addCard = (badge, idea, promptTxt) => {
@@ -11340,7 +11458,7 @@
       } catch (e) {
         toast(e.message, 'error');
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '✨ Gợi ý theo Project'; }
+        if (btn) { btn.disabled = false; btn.textContent = '✨ AI Gợi ý Prompt'; }
       }
     }
 

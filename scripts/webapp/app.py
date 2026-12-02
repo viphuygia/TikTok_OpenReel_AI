@@ -10722,7 +10722,7 @@ def api_load_output_full_config(project_id: str = Query(...), output_name: str =
     spec = dict(snap.get("spec") or {}) if isinstance(snap, dict) else {}
 
     import face_privacy as _fp
-    fp_state = _fp.get_face_privacy_state(p_root)
+    fp_state = _fp.load_face_privacy_state(p_root)
     fp_cur = dict(fp_state.get("config") or {})
     fp_snap = spec.get("face_privacy_cfg") if isinstance(spec.get("face_privacy_cfg"), dict) else {}
     fp_eff = {**fp_cur, **fp_snap}
@@ -10843,7 +10843,7 @@ def api_get_output_tweak_info(project_id: str = Query(...), output_name: str = Q
     chapters_obj = dict(snap.get("chapters") or {}) if isinstance(snap, dict) else {}
     ch_list = chapters_obj.get("chapters") if isinstance(chapters_obj.get("chapters"), list) else []
 
-    fp_state = _fp.get_face_privacy_state(p_root)
+    fp_state = _fp.load_face_privacy_state(p_root)
     fp_cur = dict(fp_state.get("config") or {})
     fp_snap = spec.get("face_privacy_cfg") if isinstance(spec.get("face_privacy_cfg"), dict) else {}
     fp_eff = {**fp_cur, **fp_snap}
@@ -11112,7 +11112,7 @@ def api_quick_tweak_output(payload: dict[str, Any]):
             raise HTTPException(status_code=400, detail="Video này chưa có snapshot gốc để dựng lại lớp Mặt/Biển số hoặc Banner.")
 
         plan_edit = dict(snap["plan"])
-        fp_cfg = dict(spec.get("face_privacy_cfg") or _fp.get_face_privacy_state(p_root).get("config") or {})
+        fp_cfg = dict(spec.get("face_privacy_cfg") or _fp.load_face_privacy_state(p_root).get("config") or {})
         reuse_base: Path | None = snap.get("base_video")
 
         if tweak_mode == "face_privacy":
@@ -11281,83 +11281,150 @@ def api_delete_insert_clip(filename: str):
 def api_suggest_insert_prompts(payload: dict[str, Any]):
     import insert_clips as _ic
 
-    pid = str(payload.get("project_id") or "").strip() or ACTIVE_PROJECT_ID
+    ctx_mode = str(payload.get("context_mode") or "project").strip().lower()
+    raw_pids = payload.get("project_ids") if isinstance(payload.get("project_ids"), list) else []
+    pids = [str(x).strip() for x in raw_pids if str(x).strip()]
+    single_pid = str(payload.get("project_id") or "").strip()
+    if not pids:
+        pids = [single_pid or ACTIVE_PROJECT_ID]
+    pid = pids[0]
+
     out_name = Path(str(payload.get("output_name") or "")).name
     style_hint = str(payload.get("style_hint") or "").strip()
     agy_model = str(payload.get("agy_model") or "").strip() or None
 
-    p_root = get_project_root(pid)
-    ws_dir = p_root / "04_workspace"
-    snap = _load_longform_render_snapshot(ws_dir, out_name) if out_name else None
-    spec = dict(snap.get("spec") or {}) if snap else {}
-    ch_script = dict(snap.get("chapters") or {}) if snap else {}
-    if not ch_script:
-        ch_p = ws_dir / "longform_chapters.json"
-        if ch_p.exists():
+    is_series = (ctx_mode == "series") or (len(pids) > 1)
+    caller = _agy_text_caller(agy_model)
+
+    if is_series:
+        ep_snaps = [_read_project_series_snapshot(p_id) for p_id in pids[:10]]
+        ep_snaps = [s for s in ep_snaps if s.get("exists")]
+        if not ep_snaps:
+            raise HTTPException(status_code=404, detail="Không tìm thấy Project nào trong Series đã chọn.")
+
+        shared_brief = next((s["series_shared_brief"] for s in ep_snaps if s.get("series_shared_brief")), "")
+        first_lf = get_project_root(ep_snaps[0]["project_id"]) / "04_workspace" / "longform_config.json"
+        aspect = "16:9"
+        if first_lf.exists():
             try:
-                raw_ch = json.loads(ch_p.read_text(encoding="utf-8-sig"))
-                if isinstance(raw_ch, dict):
-                    ch_script = raw_ch
+                raw_lf = json.loads(first_lf.read_text(encoding="utf-8-sig"))
+                if isinstance(raw_lf, dict) and raw_lf.get("aspect_ratio") in ("9:16", "16:9"):
+                    aspect = str(raw_lf["aspect_ratio"])
+            except Exception:
+                pass
+        ar_desc = "9:16 vertical mobile frame" if aspect == "9:16" else "16:9 widescreen cinematic frame"
+
+        ep_lines: list[str] = []
+        boundaries: list[dict[str, Any]] = []
+        for idx_ep, ep in enumerate(ep_snaps, start=1):
+            ep_title = ep.get("vlog_title") or ep.get("project_name") or ep["project_id"]
+            ep_focus = ep.get("series_episode_focus") or ep.get("product_note") or ""
+            ep_lines.append(f"- Tập {idx_ep} (`{ep['project_id']}`): {ep_title} — Trọng tâm: {ep_focus[:220]}")
+            if idx_ep > 1:
+                prev_ep = ep_snaps[idx_ep - 2]
+                prev_t = prev_ep.get("vlog_title") or prev_ep.get("project_name") or prev_ep["project_id"]
+                boundaries.append({
+                    "chapter_index": idx_ep,
+                    "from_chapter": f"Tập {idx_ep - 1}: {prev_t}",
+                    "to_chapter": f"Tập {idx_ep}: {ep_title}",
+                })
+
+        series_title = ep_snaps[0].get("vlog_title") or ep_snaps[0].get("project_name") or ep_snaps[0]["project_id"]
+        bnd_summary = "\n".join(
+            f"- Chuyển tập {b['chapter_index'] - 1}→{b['chapter_index']}: từ '{b['from_chapter']}' sang '{b['to_chapter']}'"
+            for b in boundaries
+        )
+        prompt = (
+            "Bạn là Đạo diễn Hình ảnh & Chuyên gia Prompt Video AI (Google Gemini / Veo).\n"
+            "Người dùng đang làm một **SERIES VIDEO NHIỀU TẬP** và muốn tạo các clip chèn **đồng nhất phong cách, nhân vật, bối cảnh xuyên suốt cả Series**:\n"
+            "1. `opening`: 1 clip mở đầu 4-5s dùng chung cho cả Series (hoặc mở màn ấn tượng).\n"
+            "2. `transitions`: Danh sách gợi ý clip chuyển tiếp giữa các tập (hoặc chuyển chương).\n"
+            "3. `ending`: 1 clip kết thúc 4-5s đồng bộ, lắng đọng.\n"
+            f"Khung hình: {ar_desc}. Phong cách gợi ý thêm: {style_hint or 'Cinematic tự nhiên, đồng nhất ánh sáng & màu sắc xuyên suốt Series'}.\n"
+            f"Bối cảnh chung Series: {shared_brief[:800] or series_title}\n"
+            f"Các tập trong Series:\n" + "\n".join(ep_lines) + "\n"
+            f"Các điểm chuyển tiếp:\n{bnd_summary or '(Series 1 tập)'}\n\n"
+            "CHỈ trả về JSON hợp lệ theo mẫu:\n"
+            '{"opening":{"idea_vi":"...","gemini_prompt_en":"..."},'
+            '"transitions":[{"chapter_index":2,"from_chapter":"...","to_chapter":"...","idea_vi":"...","gemini_prompt_en":"..."}],'
+            '"ending":{"idea_vi":"...","gemini_prompt_en":"..."}}'
+        )
+        context_summary = f"Series {len(ep_snaps)} tập: " + ", ".join(s["project_id"] for s in ep_snaps)
+        title = series_title
+    else:
+        p_root = get_project_root(pid)
+        ws_dir = p_root / "04_workspace"
+        snap = _load_longform_render_snapshot(ws_dir, out_name) if out_name else None
+        spec = dict(snap.get("spec") or {}) if snap else {}
+        ch_script = dict(snap.get("chapters") or {}) if snap else {}
+        if not ch_script:
+            ch_p = ws_dir / "longform_chapters.json"
+            if ch_p.exists():
+                try:
+                    raw_ch = json.loads(ch_p.read_text(encoding="utf-8-sig"))
+                    if isinstance(raw_ch, dict):
+                        ch_script = raw_ch
+                except Exception:
+                    pass
+
+        cfg_p = ws_dir / "longform_config.json"
+        lf_cfg: dict[str, Any] = {}
+        if cfg_p.exists():
+            try:
+                raw_c = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+                if isinstance(raw_c, dict):
+                    lf_cfg = raw_c
             except Exception:
                 pass
 
-    cfg_p = ws_dir / "longform_config.json"
-    lf_cfg: dict[str, Any] = {}
-    if cfg_p.exists():
-        try:
-            raw_c = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
-            if isinstance(raw_c, dict):
-                lf_cfg = raw_c
-        except Exception:
-            pass
+        title = str(spec.get("title") or ch_script.get("video_title") or lf_cfg.get("vlog_title") or pid).strip()
+        brief = str(lf_cfg.get("product_note") or lf_cfg.get("series_shared_brief") or "").strip()
+        aspect = str(spec.get("aspect_ratio") or lf_cfg.get("aspect_ratio") or "16:9").strip()
+        ar_desc = "9:16 vertical mobile frame" if aspect == "9:16" else "16:9 widescreen cinematic frame"
 
-    title = str(spec.get("title") or ch_script.get("video_title") or lf_cfg.get("vlog_title") or pid).strip()
-    brief = str(lf_cfg.get("product_note") or "").strip()
-    aspect = str(spec.get("aspect_ratio") or lf_cfg.get("aspect_ratio") or "16:9").strip()
-    ar_desc = "9:16 vertical mobile frame" if aspect == "9:16" else "16:9 widescreen cinematic frame"
+        ch_list = [c for c in (ch_script.get("chapters") or []) if isinstance(c, dict)]
+        ch_breaks = _ic.extract_chapter_breaks(snap.get("plan") if snap else None)
+        boundaries = []
+        if ch_breaks:
+            for br in ch_breaks:
+                ci = int(br.get("chapter_index") or 2)
+                prev_t = str(ch_list[ci - 2].get("title") or f"Chương {ci - 1}") if ci - 2 < len(ch_list) and ci >= 2 else f"Chương {ci - 1}"
+                next_t = str(br.get("title") or f"Chương {ci}")
+                boundaries.append({"chapter_index": ci, "from_chapter": prev_t, "to_chapter": next_t})
+        elif len(ch_list) > 1:
+            for i in range(1, len(ch_list)):
+                boundaries.append({
+                    "chapter_index": i + 1,
+                    "from_chapter": str(ch_list[i - 1].get("title") or f"Chương {i}"),
+                    "to_chapter": str(ch_list[i].get("title") or f"Chương {i + 1}"),
+                })
 
-    ch_list = [c for c in (ch_script.get("chapters") or []) if isinstance(c, dict)]
-    ch_breaks = _ic.extract_chapter_breaks(snap.get("plan") if snap else None)
-    boundaries: list[dict[str, Any]] = []
-    if ch_breaks:
-        for br in ch_breaks:
-            ci = int(br.get("chapter_index") or 2)
-            prev_t = str(ch_list[ci - 2].get("title") or f"Chương {ci - 1}") if ci - 2 < len(ch_list) and ci >= 2 else f"Chương {ci - 1}"
-            next_t = str(br.get("title") or f"Chương {ci}")
-            boundaries.append({"chapter_index": ci, "from_chapter": prev_t, "to_chapter": next_t})
-    elif len(ch_list) > 1:
-        for i in range(1, len(ch_list)):
-            boundaries.append({
-                "chapter_index": i + 1,
-                "from_chapter": str(ch_list[i - 1].get("title") or f"Chương {i}"),
-                "to_chapter": str(ch_list[i].get("title") or f"Chương {i + 1}"),
-            })
+        ch_summary = "\n".join(
+            f"- Chương {int(c.get('index') or (i + 1))}: {c.get('title') or ''} — {_extract_chapter_narration_text(c)[:160]}"
+            for i, c in enumerate(ch_list[:10])
+        )
+        bnd_summary = "\n".join(
+            f"- Chặng chapter_index={b['chapter_index']}: từ '{b['from_chapter']}' sang '{b['to_chapter']}'"
+            for b in boundaries
+        )
+        context_summary = f"Project: {pid}" + (f" ({title})" if title and title != pid else "")
 
-    ch_summary = "\n".join(
-        f"- Chương {int(c.get('index') or (i + 1))}: {c.get('title') or ''} — {_extract_chapter_narration_text(c)[:160]}"
-        for i, c in enumerate(ch_list[:10])
-    )
-    bnd_summary = "\n".join(
-        f"- Chặng chapter_index={b['chapter_index']}: từ '{b['from_chapter']}' sang '{b['to_chapter']}'"
-        for b in boundaries
-    )
+        prompt = (
+            "Bạn là Đạo diễn Hình ảnh & Chuyên gia Prompt Video AI (Google Gemini / Veo).\n"
+            "Hãy đề xuất ý tưởng clip chèn ngắn (3-5 giây) giúp video mượt mà, không gượng:\n"
+            "1. `opening`: 1 clip mở đầu 4-5s đặt không khí cho toàn video.\n"
+            "2. `transitions`: Danh sách gợi ý cho TỪNG chặng chuyển chương (nếu có danh sách chặng bên dưới), hoặc 1 gợi ý chung nếu chưa có chặng.\n"
+            "3. `ending`: 1 clip kết thúc 4-5s lắng đọng, trọn vẹn.\n"
+            f"Khung hình: {ar_desc}. Phong cách gợi ý thêm: {style_hint or 'Cinematic tự nhiên, mượt mà, đồng bộ ánh sáng'}.\n"
+            f"Tiêu đề video: {title}\nBrief dự án: {brief[:800]}\n"
+            f"Các chương:\n{ch_summary or '(Chưa có kịch bản chương)'}\n"
+            f"Các điểm chuyển chương:\n{bnd_summary or '(Chưa chia điểm chuyển)'}\n\n"
+            "CHỈ trả về JSON hợp lệ theo mẫu:\n"
+            '{"opening":{"idea_vi":"...","gemini_prompt_en":"..."},'
+            '"transitions":[{"chapter_index":2,"from_chapter":"...","to_chapter":"...","idea_vi":"...","gemini_prompt_en":"..."}],'
+            '"ending":{"idea_vi":"...","gemini_prompt_en":"..."}}'
+        )
 
-    caller = _agy_text_caller(agy_model)
-    prompt = (
-        "Bạn là Đạo diễn Hình ảnh & Chuyên gia Prompt Video AI (Google Gemini / Veo).\n"
-        "Hãy đề xuất ý tưởng clip chèn ngắn (3-5 giây) giúp video mượt mà, không gượng:\n"
-        "1. `opening`: 1 clip mở đầu 4-5s đặt không khí cho toàn video.\n"
-        "2. `transitions`: Danh sách gợi ý cho TỪNG chặng chuyển chương (nếu có danh sách chặng bên dưới), hoặc 1 gợi ý chung nếu chưa có chặng.\n"
-        "3. `ending`: 1 clip kết thúc 4-5s lắng đọng, trọn vẹn.\n"
-        f"Khung hình: {ar_desc}. Phong cách gợi ý thêm: {style_hint or 'Cinematic tự nhiên, mượt mà, đồng bộ ánh sáng'}.\n"
-        f"Tiêu đề video: {title}\nBrief dự án: {brief[:800]}\n"
-        f"Các chương:\n{ch_summary or '(Chưa có kịch bản chương)'}\n"
-        f"Các điểm chuyển chương:\n{bnd_summary or '(Chưa chia điểm chuyển)'}\n\n"
-        "CHỈ trả về JSON hợp lệ theo mẫu:\n"
-        '{"opening":{"idea_vi":"...","gemini_prompt_en":"..."},'
-        '"transitions":[{"chapter_index":2,"from_chapter":"...","to_chapter":"...","idea_vi":"...","gemini_prompt_en":"..."}],'
-        '"ending":{"idea_vi":"...","gemini_prompt_en":"..."}}'
-    )
     parsed: dict[str, Any] = {}
     raw_resp = caller(prompt)
     if raw_resp:
@@ -11402,7 +11469,7 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
             "idea_vi": "Cảnh kết êm ái, máy quay kéo lùi nhẹ tạo cảm giác trọn vẹn",
             "gemini_prompt_en": f"Serene 5-second closing shot pulling back slowly into warm sunset light, {ar_desc}, peaceful atmosphere, soft bokeh background ready for end credits.",
         }
-    return {"ok": True, "aspect_ratio": aspect, "suggestions": parsed}
+    return {"ok": True, "aspect_ratio": aspect, "context_summary": context_summary, "suggestions": parsed}
 
 
 @app.post("/api/outputs/rewrite-script")
