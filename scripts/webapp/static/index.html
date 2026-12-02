@@ -440,7 +440,7 @@
                   <div>
                     <label class="block text-[10px] text-zinc-400 mb-0.5">🎬 Clip Opening (Đầu video):</label>
                     <div class="flex items-center gap-1">
-                      <select id="longform-insert-opening" onchange="previewModalInsertClip(this.value, 'Opening')" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <select id="longform-insert-opening" onchange="previewModalInsertClip(this.value, 'Opening'); refreshInsertPairHints();" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
                         <option value="">-- Không dùng --</option>
                       </select>
                       <button type="button" onclick="previewModalInsertClip(document.getElementById('longform-insert-opening')?.value, 'Opening')" title="Xem thử clip Opening" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">👁️</button>
@@ -449,7 +449,7 @@
                   <div>
                     <label class="block text-[10px] text-zinc-400 mb-0.5">🔀 Chuyển cảnh chung (Giữa chương):</label>
                     <div class="flex items-center gap-1">
-                      <select id="longform-insert-transition" onchange="previewModalInsertClip(this.value, 'Chuyển cảnh')" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <select id="longform-insert-transition" onchange="previewModalInsertClip(this.value, 'Chuyển cảnh'); refreshInsertPairHints();" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
                         <option value="">-- Không dùng --</option>
                       </select>
                       <button type="button" onclick="previewModalInsertClip(document.getElementById('longform-insert-transition')?.value, 'Chuyển cảnh')" title="Xem thử clip Chuyển cảnh" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">👁️</button>
@@ -458,10 +458,35 @@
                   <div>
                     <label class="block text-[10px] text-zinc-400 mb-0.5">🏁 Clip Ending (Cuối video):</label>
                     <div class="flex items-center gap-1">
-                      <select id="longform-insert-ending" onchange="previewModalInsertClip(this.value, 'Ending')" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                      <select id="longform-insert-ending" onchange="previewModalInsertClip(this.value, 'Ending'); refreshInsertPairHints();" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
                         <option value="">-- Không dùng --</option>
                       </select>
                       <button type="button" onclick="previewModalInsertClip(document.getElementById('longform-insert-ending')?.value, 'Ending')" title="Xem thử clip Ending" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">👁️</button>
+                    </div>
+                  </div>
+                </div>
+                <div id="longform-insert-pair-box" class="hidden rounded-lg bg-indigo-950/25 border border-indigo-500/35 p-2 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2 text-[10px] text-indigo-200">
+                    <span>📱 <b>Bản dọc 9:16 khi xuất song song / đổi tỷ lệ</b> <span class="text-zinc-400">(tự bắt cặp theo tên, có thể chọn tay để ghi đè)</span></span>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label class="block text-[9px] text-zinc-400 mb-0.5">Opening 9:16:</label>
+                      <select id="longform-insert-opening-916" onchange="refreshInsertPairHints()" class="w-full rounded-lg bg-zinc-900 border border-indigo-500/30 px-2 py-1 text-[10px] text-zinc-100">
+                        <option value="">🤖 Tự detect bản 9:16</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[9px] text-zinc-400 mb-0.5">Chuyển cảnh 9:16:</label>
+                      <select id="longform-insert-transition-916" onchange="refreshInsertPairHints()" class="w-full rounded-lg bg-zinc-900 border border-indigo-500/30 px-2 py-1 text-[10px] text-zinc-100">
+                        <option value="">🤖 Tự detect bản 9:16</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[9px] text-zinc-400 mb-0.5">Ending 9:16:</label>
+                      <select id="longform-insert-ending-916" onchange="refreshInsertPairHints()" class="w-full rounded-lg bg-zinc-900 border border-indigo-500/30 px-2 py-1 text-[10px] text-zinc-100">
+                        <option value="">🤖 Tự detect bản 9:16</option>
+                      </select>
                     </div>
                   </div>
                 </div>
@@ -605,7 +630,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
             <div class="min-w-0">
               <label class="block text-[11px] text-sky-300 font-medium mb-1 truncate">📐 Tỷ lệ Khung hình</label>
-              <select id="auto-aspect-ratio" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+              <select id="auto-aspect-ratio" onchange="refreshInsertPairHints()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                 <option value="9:16" selected>📱 9:16 Dọc (TikTok / Reels)</option>
                 <option value="16:9">🖥️ 16:9 Ngang (YouTube / Vlog)</option>
                 <option id="opt-ar-both" value="both" class="hidden">🔄 Cả 2: 16:9 + 9:16 (Tuần tự 1 lần bấm)</option>
@@ -6712,7 +6737,11 @@
         subtitle_style: basePayload.subtitle_style,
         bgm_track: basePayload.bgm_track,
         insert_opening: basePayload.insert_opening,
+        insert_opening_916: basePayload.insert_opening_916,
+        insert_transition_default: basePayload.insert_transition_default,
+        insert_transition_default_916: basePayload.insert_transition_default_916,
         insert_ending: basePayload.insert_ending,
+        insert_ending_916: basePayload.insert_ending_916,
         insert_xfade_style: basePayload.insert_xfade_style,
         insert_title_on_opening: basePayload.insert_title_on_opening,
       } : {};
@@ -7188,7 +7217,9 @@
         trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
         trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
         insert_opening: document.getElementById('longform-insert-opening')?.value || '',
+        insert_opening_916: document.getElementById('longform-insert-opening-916')?.value || '',
         insert_transition_default: document.getElementById('longform-insert-transition')?.value || '',
+        insert_transition_default_916: document.getElementById('longform-insert-transition-916')?.value || '',
         insert_transition_overrides: (() => {
           const ov = {};
           document.querySelectorAll('[data-lf-ch-tr]').forEach((el) => {
@@ -7198,6 +7229,7 @@
           return ov;
         })(),
         insert_ending: document.getElementById('longform-insert-ending')?.value || '',
+        insert_ending_916: document.getElementById('longform-insert-ending-916')?.value || '',
         insert_xfade_style: document.getElementById('longform-insert-xfade')?.value || 'fade',
         insert_xfade_dur: parseFloat(document.getElementById('longform-insert-xfade-dur')?.value || '0.5') || 0.5,
         insert_title_on_opening: document.getElementById('chk-longform-title-on-opening')?.checked !== false,
@@ -7276,9 +7308,13 @@
       if (cfg.trailer_label !== undefined) setVal('longform-trailer-label', cfg.trailer_label || 'TẬP TIẾP THEO');
       if (cfg.trailer_hook_text !== undefined) setVal('longform-trailer-hook', cfg.trailer_hook_text);
       if (cfg.insert_opening !== undefined) setVal('longform-insert-opening', cfg.insert_opening);
+      if (cfg.insert_opening_916 !== undefined) setVal('longform-insert-opening-916', cfg.insert_opening_916);
       if (cfg.insert_transition_default !== undefined) setVal('longform-insert-transition', cfg.insert_transition_default);
+      if (cfg.insert_transition_default_916 !== undefined) setVal('longform-insert-transition-916', cfg.insert_transition_default_916);
       if (cfg.insert_ending !== undefined) setVal('longform-insert-ending', cfg.insert_ending);
+      if (cfg.insert_ending_916 !== undefined) setVal('longform-insert-ending-916', cfg.insert_ending_916);
       if (cfg.insert_xfade_style !== undefined) setVal('longform-insert-xfade', cfg.insert_xfade_style || 'fade');
+      if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
       if (typeof toggleOverviewTrailerUi === 'function') toggleOverviewTrailerUi();
       setChk('chk-longform-random', cfg.longform_random_mode);
       setVal('longform-random-count', cfg.longform_random_count);
@@ -8289,7 +8325,9 @@
         trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
         trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
         insert_opening: document.getElementById('longform-insert-opening')?.value || '',
+        insert_opening_916: document.getElementById('longform-insert-opening-916')?.value || '',
         insert_transition_default: document.getElementById('longform-insert-transition')?.value || '',
+        insert_transition_default_916: document.getElementById('longform-insert-transition-916')?.value || '',
         insert_transition_overrides: (() => {
           const ov = {};
           document.querySelectorAll('[data-lf-ch-tr]').forEach((el) => {
@@ -8299,6 +8337,7 @@
           return ov;
         })(),
         insert_ending: document.getElementById('longform-insert-ending')?.value || '',
+        insert_ending_916: document.getElementById('longform-insert-ending-916')?.value || '',
         insert_xfade_style: document.getElementById('longform-insert-xfade')?.value || 'fade',
         insert_xfade_dur: parseFloat(document.getElementById('longform-insert-xfade-dur')?.value || '0.5') || 0.5,
         insert_title_on_opening: document.getElementById('chk-longform-title-on-opening')?.checked !== false,
@@ -11466,7 +11505,71 @@
           el.innerHTML = _renderInsertSelectOptions(items, lbl, role);
           if (prevVals[id] && items.some((x) => x.filename === prevVals[id])) el.value = prevVals[id];
         });
+        if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
       } catch (_) {}
+    }
+
+    function _findAuto916PairClient(srcFilename, role) {
+      const items = Array.isArray(insertClipsState.items) ? insertClipsState.items : [];
+      const src = items.find((x) => x.filename === srcFilename);
+      if (!src) return null;
+      if (src.aspect_ratio === '9:16') return { item: src, reason: 'exact' };
+      if (src.paired_filename) {
+        const linked = items.find((x) => x.filename === src.paired_filename && x.aspect_ratio === '9:16');
+        if (linked) return { item: linked, reason: 'linked' };
+      }
+      const rev = items.find((x) => x.paired_filename === src.filename && x.aspect_ratio === '9:16');
+      if (rev) return { item: rev, reason: 'linked' };
+      if (src.pair_key) {
+        const byName = items.find((x) => x.filename !== src.filename && x.aspect_ratio === '9:16' && x.role === role && x.pair_key === src.pair_key);
+        if (byName) return { item: byName, reason: 'auto_name' };
+      }
+      const cands = items.filter((x) => x.filename !== src.filename && x.aspect_ratio === '9:16' && x.role === role);
+      if (cands.length === 1) return { item: cands[0], reason: 'single_role_fallback' };
+      return null;
+    }
+
+    function refreshInsertPairHints() {
+      const box = document.getElementById('longform-insert-pair-box');
+      if (!box) return;
+      const ar = document.getElementById('auto-aspect-ratio')?.value || '16:9';
+      const op169 = document.getElementById('longform-insert-opening')?.value || '';
+      const tr169 = document.getElementById('longform-insert-transition')?.value || '';
+      const en169 = document.getElementById('longform-insert-ending')?.value || '';
+      const hasAny = !!(op169 || tr169 || en169);
+      const showBox = (ar === 'both' || ar === '9:16') && hasAny;
+      box.classList.toggle('hidden', !showBox);
+
+      const items = Array.isArray(insertClipsState.items) ? insertClipsState.items : [];
+      const specs = [
+        ['longform-insert-opening-916', op169, 'opening'],
+        ['longform-insert-transition-916', tr169, 'transition'],
+        ['longform-insert-ending-916', en169, 'ending'],
+      ];
+      specs.forEach(([selId, srcFn, role]) => {
+        const el = document.getElementById(selId);
+        if (!el) return;
+        const prev = el.value;
+        let autoLbl = '🤖 Tự detect bản 9:16';
+        if (srcFn) {
+          const matched = _findAuto916PairClient(srcFn, role);
+          if (matched?.item) {
+            autoLbl = matched.reason === 'exact'
+              ? `✅ Đang là bản 9:16 (${matched.item.label})`
+              : `🔗 Tự ghép 9:16: ${matched.item.label}`;
+          } else {
+            autoLbl = '⚠️ Chưa có bản 9:16 (sẽ tự crop)';
+          }
+        }
+        const sorted916 = [...items].sort((a, b) => {
+          const arScore = (x) => (x.aspect_ratio === '9:16' ? 0 : 1) + (x.role === role ? 0 : 2);
+          return arScore(a) - arScore(b);
+        });
+        el.innerHTML = `<option value="">${escapeHtml(autoLbl)}</option>` + sorted916.map((it) =>
+          `<option value="${escapeHtml(it.filename)}">${it.aspect_ratio === '9:16' ? '📱' : '🖥️'} ${escapeHtml(it.label || it.filename)} (${escapeHtml(it.aspect_ratio || '16:9')} · ${it.duration_sec || 0}s)</option>`
+        ).join('');
+        if (prev && items.some((x) => x.filename === prev)) el.value = prev;
+      });
     }
 
     async function quickUploadInsertClip(fileInputId, roleSelectId, fromModal) {

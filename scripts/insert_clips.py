@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -116,6 +117,24 @@ def _aspect_label(w: int, h: int) -> str:
     return "9:16" if h > w else "16:9"
 
 
+_ASPECT_TOKEN_RE = re.compile(
+    r"(?i)(?:\b(?:16\s*[:x_\-]\s*9|9\s*[:x_\-]\s*16|4k|uhd|1080p|fullhd|vertical|horizontal|portrait|landscape|ngang|doc)\b)"
+)
+
+
+def normalize_pair_key(label: str) -> str:
+    """Normalize clip label into an aspect-agnostic key for auto-pairing 16:9 <-> 9:16."""
+    raw = str(label or "").strip().lower()
+    if not raw:
+        return ""
+    raw = raw.replace("đ", "d").replace("Đ", "d")
+    nfkd = unicodedata.normalize("NFKD", raw)
+    no_acc = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    cleaned = _ASPECT_TOKEN_RE.sub(" ", no_acc)
+    cleaned = re.sub(r"[^a-z0-9]+", " ", cleaned).strip()
+    return cleaned
+
+
 def list_insert_clips(role: str | None = None) -> list[dict[str, Any]]:
     """Return sorted list of uploaded Opening / Transition / Ending clips."""
     d = _ensure_dir()
@@ -146,15 +165,19 @@ def list_insert_clips(role: str | None = None) -> list[dict[str, Any]]:
             rec.update({"duration_sec": dur, "width": w, "height": h})
             meta[fp.name] = rec
             dirty = True
+        lbl = str(rec.get("label") or fp.stem)
+        ar_val = str(rec.get("aspect_ratio") or _aspect_label(w, h))
         items.append(
             {
                 "filename": fp.name,
                 "role": r_val,
-                "label": str(rec.get("label") or fp.stem),
+                "label": lbl,
+                "pair_key": normalize_pair_key(lbl),
+                "paired_filename": str(rec.get("paired_filename") or "").strip(),
                 "duration_sec": round(dur, 2),
                 "width": w,
                 "height": h,
-                "aspect_ratio": str(rec.get("aspect_ratio") or _aspect_label(w, h)),
+                "aspect_ratio": ar_val,
                 "size_bytes": fp.stat().st_size,
                 "url": f"/api/inserts/file/{fp.name}",
                 "uploaded_at": int(rec.get("uploaded_at") or fp.stat().st_mtime),
@@ -177,6 +200,86 @@ def resolve_insert_clip(filename: str) -> Path | None:
     if fp.suffix.lower() not in ALLOWED_EXTS:
         return None
     return fp
+
+
+def find_paired_insert_clip(
+    filename: str,
+    target_aspect_ratio: str,
+    *,
+    role: str | None = None,
+) -> tuple[dict[str, Any] | None, str]:
+    """Find the best matching insert clip for target_aspect_ratio ('16:9' or '9:16').
+
+    Priority:
+      1. Exact match (selected clip already has target_aspect_ratio)
+      2. Explicit bidirectional paired_filename link in meta.json
+      3. Same role + identical normalize_pair_key(label) with target_aspect_ratio
+      4. Single-clip role fallback (if exactly 1 clip of that role has target_aspect_ratio)
+    """
+    safe = Path(str(filename or "").strip()).name
+    if not safe:
+        return None, "none"
+    target_ar = "9:16" if str(target_aspect_ratio or "").strip() == "9:16" else "16:9"
+    all_items = list_insert_clips()
+    by_name = {it["filename"]: it for it in all_items}
+    src = by_name.get(safe)
+    if not src:
+        return None, "missing"
+    if src.get("aspect_ratio") == target_ar:
+        return src, "exact"
+
+    eff_role = str(role or src.get("role") or "").strip().lower()
+    linked_fn = str(src.get("paired_filename") or "").strip()
+    if linked_fn and linked_fn in by_name and by_name[linked_fn].get("aspect_ratio") == target_ar:
+        return by_name[linked_fn], "linked"
+    for it in all_items:
+        if it.get("paired_filename") == safe and it.get("aspect_ratio") == target_ar:
+            return it, "linked"
+
+    src_key = str(src.get("pair_key") or "")
+    if src_key:
+        for it in all_items:
+            if it["filename"] == safe or it.get("aspect_ratio") != target_ar:
+                continue
+            if eff_role and it.get("role") != eff_role:
+                continue
+            if it.get("pair_key") == src_key:
+                return it, "auto_name"
+
+    cands = [
+        it for it in all_items
+        if it["filename"] != safe
+        and it.get("aspect_ratio") == target_ar
+        and (not eff_role or it.get("role") == eff_role)
+    ]
+    if len(cands) == 1:
+        return cands[0], "single_role_fallback"
+    return None, "crop_fallback"
+
+
+def resolve_insert_clip_for_aspect(
+    filename: str,
+    target_aspect_ratio: str,
+    *,
+    override_916: str = "",
+    role: str | None = None,
+) -> tuple[Path | None, str]:
+    """Resolve an insert clip Path for target_aspect_ratio, using 9:16 override or auto-pairing."""
+    target_ar = "9:16" if str(target_aspect_ratio or "").strip() == "9:16" else "16:9"
+    ov_safe = Path(str(override_916 or "").strip()).name
+    if target_ar == "9:16" and ov_safe:
+        ov_fp = resolve_insert_clip(ov_safe)
+        if ov_fp is not None:
+            return ov_fp, "override_916"
+    safe = Path(str(filename or "").strip()).name
+    if not safe:
+        return None, "none"
+    matched, reason = find_paired_insert_clip(safe, target_ar, role=role)
+    if matched is not None:
+        fp = resolve_insert_clip(matched["filename"])
+        if fp is not None:
+            return fp, reason
+    return resolve_insert_clip(safe), "crop_fallback"
 
 
 def save_insert_clip(

@@ -1251,8 +1251,11 @@ class OneClickPipelineReq(BaseModel):
     series_ep_total: int = 0
     show_series_badge: bool = True
     insert_opening: str = ""
+    insert_opening_916: str = ""
     insert_ending: str = ""
+    insert_ending_916: str = ""
     insert_transition_default: str = ""
+    insert_transition_default_916: str = ""
     insert_transition_overrides: dict[str, str] = Field(default_factory=dict)
     insert_xfade_style: str = "fade"
     insert_xfade_dur: float = 0.5
@@ -7704,8 +7707,11 @@ def _execute_longform_vlog_pipeline(
             "series_ep_total": series_ep_tot_eff,
             "show_series_badge": show_series_badge_eff,
             "insert_opening": str(getattr(req, "insert_opening", "") or ""),
+            "insert_opening_916": str(getattr(req, "insert_opening_916", "") or ""),
             "insert_ending": str(getattr(req, "insert_ending", "") or ""),
+            "insert_ending_916": str(getattr(req, "insert_ending_916", "") or ""),
             "insert_transition_default": str(getattr(req, "insert_transition_default", "") or ""),
+            "insert_transition_default_916": str(getattr(req, "insert_transition_default_916", "") or ""),
             "insert_xfade_style": str(getattr(req, "insert_xfade_style", "fade") or "fade"),
         }
         lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -7868,14 +7874,21 @@ def _execute_longform_vlog_pipeline(
             log_line=f"[Bước 4/5] Render Motion Graphics & FFmpeg Master cho {cur_ar} {variant_tag}...",
         )
         ins_open_fn = Path(str(getattr(req, "insert_opening", "") or "").strip()).name
+        ins_open_916_fn = Path(str(getattr(req, "insert_opening_916", "") or "").strip()).name
         ins_end_fn = Path(str(getattr(req, "insert_ending", "") or "").strip()).name
+        ins_end_916_fn = Path(str(getattr(req, "insert_ending_916", "") or "").strip()).name
         ins_tr_def_fn = Path(str(getattr(req, "insert_transition_default", "") or "").strip()).name
+        ins_tr_def_916_fn = Path(str(getattr(req, "insert_transition_default_916", "") or "").strip()).name
         ins_tr_ov = dict(getattr(req, "insert_transition_overrides", None) or {})
         ins_xf_style = str(getattr(req, "insert_xfade_style", "fade") or "fade").strip()
         ins_xf_dur = float(getattr(req, "insert_xfade_dur", 0.5) or 0.5)
         ins_title_on_opening = bool(getattr(req, "insert_title_on_opening", True))
         import insert_clips as _ic
-        op_fp = _ic.resolve_insert_clip(ins_open_fn) if ins_open_fn else None
+        op_fp, op_match = (
+            _ic.resolve_insert_clip_for_aspect(ins_open_fn, cur_ar, override_916=ins_open_916_fn, role="opening")
+            if (ins_open_fn or (cur_ar == "9:16" and ins_open_916_fn))
+            else (None, "none")
+        )
         eff_title_on_opening = bool(ins_title_on_opening and op_fp is not None)
 
         ov_dir = proj_ws / "vlog_overlays"
@@ -7927,19 +7940,52 @@ def _execute_longform_vlog_pipeline(
 
         # Opt-in Post-Stage: Opening / Per-chapter or Shared Transition / Ending via FFmpeg xfade
         insert_cfg = {
-            "opening_clip": ins_open_fn,
+            "opening_clip": op_fp.name if op_fp is not None else ins_open_fn,
+            "opening_clip_169": ins_open_fn,
+            "opening_clip_916": ins_open_916_fn,
             "ending_clip": ins_end_fn,
+            "ending_clip_916": ins_end_916_fn,
             "transition_default": ins_tr_def_fn,
+            "transition_default_916": ins_tr_def_916_fn,
             "transition_overrides": ins_tr_ov,
             "xfade_style": ins_xf_style,
             "xfade_dur": ins_xf_dur,
             "title_on_opening": eff_title_on_opening,
         }
         main_clean_save_p: Path | None = None
-        if ins_open_fn or ins_end_fn or ins_tr_def_fn or any(str(v or "").strip() not in ("", "__none__") for v in ins_tr_ov.values()):
+        if ins_open_fn or ins_open_916_fn or ins_end_fn or ins_end_916_fn or ins_tr_def_fn or ins_tr_def_916_fn or any(str(v or "").strip() not in ("", "__none__") for v in ins_tr_ov.values()):
             try:
-                en_fp = _ic.resolve_insert_clip(ins_end_fn) if ins_end_fn else None
-                tr_fp = _ic.resolve_insert_clip(ins_tr_def_fn) if ins_tr_def_fn else None
+                en_fp, en_match = (
+                    _ic.resolve_insert_clip_for_aspect(ins_end_fn, cur_ar, override_916=ins_end_916_fn, role="ending")
+                    if (ins_end_fn or (cur_ar == "9:16" and ins_end_916_fn))
+                    else (None, "none")
+                )
+                tr_fp, tr_match = (
+                    _ic.resolve_insert_clip_for_aspect(ins_tr_def_fn, cur_ar, override_916=ins_tr_def_916_fn, role="transition")
+                    if (ins_tr_def_fn or (cur_ar == "9:16" and ins_tr_def_916_fn))
+                    else (None, "none")
+                )
+                eff_tr_ov: dict[str, str] = {}
+                for k_ov, v_ov in ins_tr_ov.items():
+                    sv = str(v_ov or "").strip()
+                    if not sv or sv == "__none__":
+                        eff_tr_ov[k_ov] = sv
+                    else:
+                        ov_fp, _ = _ic.resolve_insert_clip_for_aspect(sv, cur_ar, role="transition")
+                        eff_tr_ov[k_ov] = ov_fp.name if ov_fp is not None else sv
+                if en_fp is not None:
+                    insert_cfg["ending_clip"] = en_fp.name
+                if tr_fp is not None:
+                    insert_cfg["transition_default"] = tr_fp.name
+                for role_lbl, fp_res, m_kind in (
+                    ("Opening", op_fp, op_match),
+                    ("Chuyển cảnh", tr_fp, tr_match),
+                    ("Ending", en_fp, en_match),
+                ):
+                    if fp_res is not None and m_kind in ("linked", "auto_name", "single_role_fallback", "override_916"):
+                        _update_pipeline(log_line=f"[Clip chèn {cur_ar}] {role_lbl}: tự khớp bản {cur_ar} -> {fp_res.name} ({m_kind}).")
+                    elif fp_res is not None and m_kind == "crop_fallback" and cur_ar == "9:16":
+                        _update_pipeline(log_line=f"[Clip chèn {cur_ar}] {role_lbl}: chưa có bản 9:16, tự crop từ {fp_res.name}.")
                 missing_ins = [
                     lbl for lbl, fn, fp in (
                         ("Opening", ins_open_fn, op_fp),
@@ -7981,7 +8027,7 @@ def _execute_longform_vlog_pipeline(
                         chapter_breaks=_ic.extract_chapter_breaks(ar_plan),
                         opening_mp4=op_fp,
                         transition_default_mp4=tr_fp,
-                        transition_overrides=ins_tr_ov,
+                        transition_overrides=eff_tr_ov,
                         ending_mp4=en_fp,
                         xfade_style=ins_xf_style,
                         xfade_dur=ins_xf_dur,
@@ -9044,7 +9090,8 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
             "overview_hook_text", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
             "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
-            "insert_opening", "insert_ending", "insert_transition_default", "insert_xfade_style",
+            "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
+            "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
         )
         for sf_k in str_fields:
             if sf_k in pc and pc[sf_k] is not None:
@@ -9640,7 +9687,8 @@ def api_series_save_links(req: SeriesSaveLinksReq):
         if bool(req.sync_identity) and isinstance(req.identity_cfg, dict):
             for ik in (
                 "voice_preset", "content_vibe", "title_style", "subtitle_style",
-                "bgm_track", "insert_opening", "insert_ending", "insert_xfade_style", "insert_title_on_opening",
+                "bgm_track", "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
+                "insert_transition_default", "insert_transition_default_916", "insert_xfade_style", "insert_title_on_opening",
             ):
                 if ik in req.identity_cfg and req.identity_cfg[ik] is not None:
                     cur_cfg[ik] = req.identity_cfg[ik]
