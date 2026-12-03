@@ -1298,6 +1298,7 @@ def generate_longform_chapter_script(
     pacing_preset: str = "auto",
     overview_enabled: bool = False,
     overview_hook_text: str = "",
+    hook_style: str = "auto",
     trailer_enabled: bool = False,
     trailer_hook_text: str = "",
     next_project_title: str = "",
@@ -1429,9 +1430,17 @@ def generate_longform_chapter_script(
     chapter_desc = "\n".join(chap_desc_lines)
 
     extra_teaser_rules = ""
+    hook_style_clean = str(hook_style or "auto").strip().lower()
+    hook_style_guide = {
+        "contrast": "ƯU TIÊN KIỂU HOOK TƯƠNG PHẢN / BẤT NGỜ (VD: 'Tưởng đi chơi nhẹ nhàng, ai ngờ gặp ngay cảnh này...').",
+        "curiosity": "ƯU TIÊN KIỂU HOOK CÂU HỎI TÒ MÒ (VD: 'Đố bạn biết thứ nằm ngay góc kia là gì...').",
+        "peak_moment": "ƯU TIÊN KIỂU HOOK CAO TRÀO / ĐỈNH ĐIỂM (VD: 'Khoảnh khắc ở cuối chuyến đi mới thật sự khiến cả hai đứng hình...').",
+    }.get(hook_style_clean, "Tự chọn kiểu Hook cuốn nhất theo Vibe (tương phản, câu hỏi tò mò hoặc khoảnh khắc đỉnh điểm).")
     if overview_enabled:
         extra_teaser_rules += (
-            '- THÊM FIELD "overview_hook": 1 câu HOOK 3-5 GIÂY CỰC CUỐN (10-16 từ) đánh thẳng vào tò mò / tương phản / khoảnh khắc đắt giá nhất của video (VD: "Tưởng đi chơi nhẹ nhàng, ai ngờ gặp ngay cảnh này..." hoặc "Góc này mới là thứ khiến cả hai đứng hình..."). TUYỆT ĐỐI KHÔNG viết kiểu báo cáo nhạt như "Hôm nay cùng mình đi khám phá...".\n'
+            f'- THÊM FIELD "overview_hook": 1 câu HOOK 3-5 GIÂY CỰC CUỐN (10-16 từ) cho đoạn Overview đầu clip. {hook_style_guide} TUYỆT ĐỐI KHÔNG viết kiểu báo cáo nhạt như "Hôm nay cùng mình đi khám phá...".\n'
+            '- THÊM FIELD "hook_headline": 4-7 chữ IN HOA NGẮN GỌN CỰC HÚT MẮT để hiện banner lớn trên màn hình 3.5 giây đầu (VD: "TƯỞNG NHẸ NHÀNG AI NGỜ...", "GÓC KHUẤT PHỐ CỔ MƯA").\n'
+            '- THÊM FIELD "hook_frame_id": đúng 1 mã frame_id (VD: "F04") trong bảng ảnh mà bạn thấy đắt giá/ấn tượng nhất để đưa lên mở màn giây 0 của Overview (Cold Open).\n'
         )
     if trailer_enabled:
         next_ctx = ""
@@ -1950,7 +1959,22 @@ def generate_longform_chapter_script(
 
     ov_hook = str(overview_hook_text or (parsed_ai or {}).get("overview_hook") or "").strip()
     if overview_enabled and not ov_hook:
-        ov_hook = f"Cùng nhìn qua những khoảnh khắc đáng nhớ trong {final_title.lower()} hôm nay nhé."
+        ov_hook = f"Cùng nhìn qua những khoảnh khắc đắt giá nhất trong {final_title.lower()} hôm nay!"
+    hook_headline = str((parsed_ai or {}).get("hook_headline") or "").strip().upper()[:54]
+    if overview_enabled and not hook_headline:
+        words_h = [w for w in re.split(r"\s+", ov_hook) if w]
+        hook_headline = " ".join(words_h[:6]).rstrip(".,!?:;").upper()
+    hook_frame_id = str((parsed_ai or {}).get("hook_frame_id") or "").strip().upper()
+    hook_clip_path = ""
+    hook_seek_sec = 0.0
+    if overview_enabled and chapter_frame_specs:
+        matched_hf = next((f for f in chapter_frame_specs if str(f.get("frame_id") or "").upper() == hook_frame_id), None)
+        if matched_hf is None and len(chapter_frame_specs) > 1:
+            matched_hf = chapter_frame_specs[len(chapter_frame_specs) // 2]
+        if matched_hf is not None:
+            hook_frame_id = str(matched_hf.get("frame_id") or "")
+            hook_clip_path = str(matched_hf.get("abs_path") or "")
+            hook_seek_sec = float(matched_hf.get("seek_sec") or 0.0)
     tr_hook = str(trailer_hook_text or (parsed_ai or {}).get("trailer_hook") or "").strip()
     if trailer_enabled and not tr_hook:
         if next_project_title:
@@ -1966,6 +1990,11 @@ def generate_longform_chapter_script(
         "outro_title": outro_title,
         "outro_cta": outro_cta,
         "overview_hook": ov_hook,
+        "hook_headline": hook_headline,
+        "hook_style": hook_style_clean,
+        "hook_frame_id": hook_frame_id,
+        "hook_clip_path": hook_clip_path,
+        "hook_seek_sec": hook_seek_sec,
         "trailer_hook": tr_hook,
         "visual_direction": final_visual_dir,
         "chapters": final_chapters,
@@ -3736,6 +3765,27 @@ def _fit_badge_text(draw: Any, text: str, font: Any, max_w: int) -> str:
     return txt
 
 
+def promote_hook_clip_to_overview(plan: dict[str, Any], chapter_script: dict[str, Any]) -> bool:
+    """Place the AI-picked peak moment (hook_clip_path) at shot #0 of Overview for a stronger Cold Open."""
+    segs = plan.get("segments")
+    if not isinstance(segs, list) or not segs:
+        return False
+    first = segs[0]
+    if not isinstance(first, dict) or not first.get("is_overview"):
+        return False
+    hp = str(chapter_script.get("hook_clip_path") or "").strip()
+    if not hp or not Path(hp).exists():
+        return False
+    first["abs_path"] = hp
+    first["source"] = Path(hp).name
+    try:
+        seek_s = max(0.0, float(chapter_script.get("hook_seek_sec") or 0.0))
+    except Exception:
+        seek_s = 0.0
+    first["start"] = round(max(0.0, seek_s - 0.35), 2)
+    return True
+
+
 def _render_vibe_badge_png(
     out_png: Path,
     *,
@@ -3883,6 +3933,7 @@ def render_longform_ffmpeg_vlog(
     audio_cues: dict[str, Any] | None = None,
     pacing_preset: str = "auto",
     series_badge: str = "",
+    hook_headline: str = "",
     save_base_video_path: Path | None = None,
     reuse_base_video_path: Path | None = None,
     progress_cb: Any = None,
@@ -4228,6 +4279,27 @@ def render_longform_ffmpeg_vlog(
                             f"[{cur_v}][b_ov]overlay=x={bx}:y={by}:enable='between(t,{ov_st:.2f},{ov_en:.2f})'[vovbadge]"
                         )
                         cur_v = "vovbadge"
+                    hh_txt = str(hook_headline or "").strip()
+                    if hh_txt:
+                        hh_end = min(ov_en, ov_st + 4.0)
+                        hh_y = int(round(target_h * (0.20 if target_h > target_w else 0.14)))
+                        hh_png = _render_vibe_badge_png(
+                            tmp_path / "hook_headline_badge.png",
+                            title=f"🔥 {hh_txt}",
+                            accent_color=accent_color,
+                            content_vibe=content_vibe,
+                            scale=sc_b * 1.24,
+                            max_width=max(320, int(target_w * 0.86)),
+                        )
+                        if hh_png is not None and hh_png.exists():
+                            comp_cmd.extend(["-i", str(hh_png)])
+                            hh_idx = next_idx
+                            next_idx += 1
+                            filter_parts.append(f"[{hh_idx}:v]format=yuva420p[b_hh]")
+                            filter_parts.append(
+                                f"[{cur_v}][b_hh]overlay=x=(W-w)/2:y={hh_y}:enable='between(t,{ov_st + 0.15:.2f},{hh_end:.2f})'[vhookbanner]"
+                            )
+                            cur_v = "vhookbanner"
                 if isinstance(tr_win, (list, tuple)) and len(tr_win) == 2 and float(tr_win[1]) > float(tr_win[0]):
                     tr_st, tr_en = float(tr_win[0]), float(tr_win[1])
                     tr_lbl = str(plan.get("trailer_label") or "TẬP TIẾP THEO").strip().upper()

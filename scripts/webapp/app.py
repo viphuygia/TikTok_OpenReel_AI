@@ -1244,6 +1244,7 @@ class OneClickPipelineReq(BaseModel):
     overview_enabled: bool = False
     overview_duration_sec: float = 5.0
     overview_hook_text: str = ""
+    overview_hook_style: str = "auto"
     trailer_enabled: bool = False
     trailer_next_project_id: str = ""
     trailer_clip_rels: list[str] = Field(default_factory=list)
@@ -7700,6 +7701,7 @@ def _execute_longform_vlog_pipeline(
                 pacing_preset=req_pacing,
                 overview_enabled=ov_enabled,
                 overview_hook_text=ov_hook_in,
+                hook_style=str(getattr(req, "overview_hook_style", "auto") or "auto"),
                 trailer_enabled=tr_enabled,
                 trailer_hook_text=tr_hook_in,
                 next_project_title=next_proj_title,
@@ -7715,6 +7717,8 @@ def _execute_longform_vlog_pipeline(
         ch_json_path.write_text(
             json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        if ov_enabled and _lf.promote_hook_clip_to_overview(plan, ch_script):
+            _update_pipeline(log_line=f"[Cold-Open Hook] Đưa cảnh đắt giá ({ch_script.get('hook_frame_id') or 'AI'}) lên mở màn 0s: \"{ch_script.get('hook_headline') or ''}\"")
         vd_saved = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
         saved_lf_cfg = {
             **prev_lf_cfg,
@@ -7733,6 +7737,7 @@ def _execute_longform_vlog_pipeline(
             "overview_enabled": ov_enabled,
             "overview_duration_sec": ov_dur_sec,
             "overview_hook_text": ov_hook_in,
+            "overview_hook_style": str(getattr(req, "overview_hook_style", "auto") or "auto"),
             "trailer_enabled": tr_enabled,
             "trailer_next_project_id": tr_next_pid,
             "trailer_clip_rels": tr_clip_rels,
@@ -7981,6 +7986,7 @@ def _execute_longform_vlog_pipeline(
             keep_clip_audio=eff_keep_clip_audio,
             clip_audio_mode=eff_clip_audio_mode,
             series_badge=series_badge_label,
+            hook_headline=str(ch_script.get("hook_headline") or ""),
             save_base_video_path=base_save_p,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
@@ -9144,7 +9150,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
-            "overview_hook_text", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
+            "overview_hook_text", "overview_hook_style", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
             "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
             "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
             "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",

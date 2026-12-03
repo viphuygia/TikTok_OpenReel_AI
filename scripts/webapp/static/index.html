@@ -399,12 +399,18 @@
                     <input id="chk-overview-enabled" type="checkbox" onchange="toggleOverviewTrailerUi()" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
                     <span>⚡ Overview đầu clip (Tóm tắt nhanh các cảnh đắt giá)</span>
                   </label>
-                  <div id="wrap-overview-opts" class="hidden pl-5 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div id="wrap-overview-opts" class="hidden pl-5 grid grid-cols-1 sm:grid-cols-4 gap-2">
                     <select id="longform-overview-dur" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
                       <option value="4">4 giây</option>
                       <option value="5" selected>5 giây (Khuyên dùng)</option>
                       <option value="6">6 giây</option>
                       <option value="8">8 giây</option>
+                    </select>
+                    <select id="longform-overview-hook-style" title="Kiểu Hook 3s đầu" class="rounded-lg bg-zinc-950 border border-amber-500/40 px-2 py-1.5 text-[11px] text-amber-200">
+                      <option value="auto" selected>🔥 Hook: Tự động theo Vibe</option>
+                      <option value="contrast">⚡ Hook: Tương phản / Bất ngờ</option>
+                      <option value="curiosity">❓ Hook: Câu hỏi tò mò</option>
+                      <option value="peak_moment">🎯 Hook: Đỉnh điểm / Cao trào</option>
                     </select>
                     <input id="longform-overview-hook" type="text" placeholder="Câu dẫn Hook (để trống = AI tự viết)..." class="sm:col-span-2 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder-zinc-500" />
                   </div>
@@ -7223,6 +7229,7 @@
         overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
         overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
         overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
+        overview_hook_style: document.getElementById('longform-overview-hook-style')?.value || 'auto',
         trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
         trailer_next_project_id: document.getElementById('longform-trailer-next-proj')?.value || '',
         trailer_clip_rels: getSelectedTrailerClipRels(),
@@ -7316,6 +7323,7 @@
       if (cfg.overview_enabled !== undefined) setChk('chk-overview-enabled', !!cfg.overview_enabled);
       if (cfg.overview_duration_sec) setVal('longform-overview-dur', Math.round(cfg.overview_duration_sec));
       if (cfg.overview_hook_text !== undefined) setVal('longform-overview-hook', cfg.overview_hook_text);
+      if (cfg.overview_hook_style !== undefined) setVal('longform-overview-hook-style', cfg.overview_hook_style || 'auto');
       if (cfg.trailer_enabled !== undefined) setChk('chk-trailer-enabled', !!cfg.trailer_enabled);
       if (cfg.trailer_next_project_id !== undefined) setVal('longform-trailer-next-proj', cfg.trailer_next_project_id);
       if (Array.isArray(cfg.trailer_clip_rels)) state.trailerSelectedRels = [...cfg.trailer_clip_rels];
@@ -8114,6 +8122,10 @@
           const el = document.getElementById('longform-overview-hook');
           if (el) el.value = cfg.overview_hook_text || '';
         }
+        if (cfg.overview_hook_style !== undefined) {
+          const el = document.getElementById('longform-overview-hook-style');
+          if (el) el.value = cfg.overview_hook_style || 'auto';
+        }
         if (cfg.trailer_enabled !== undefined) {
           const el = document.getElementById('chk-trailer-enabled');
           if (el) el.checked = !!cfg.trailer_enabled;
@@ -8342,6 +8354,7 @@
         overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
         overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
         overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
+        overview_hook_style: document.getElementById('longform-overview-hook-style')?.value || 'auto',
         trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
         trailer_next_project_id: document.getElementById('longform-trailer-next-proj')?.value || '',
         trailer_clip_rels: getSelectedTrailerClipRels(),
