@@ -116,10 +116,10 @@
             <div>
               <label class="block text-zinc-400 mb-1">Antigravity Model</label>
               <select id="ai-agy-model" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100">
-                <option value="gemini-3.8-flash-medium">Gemini 3.8 Flash (Medium)</option>
-                <option value="gemini-3.8-flash-high">Gemini 3.8 Flash (High)</option>
-                <option value="gemini-4-argon-medium">Gemini 4 Argon (Medium)</option>
-                <option value="gemini-4-hydrogen-medium">Gemini 4 Hydrogen (Medium)</option>
+                <option value="gemini-4-hydrogen-medium" selected>Gemini 4 Hydrogen (Medium)</option>
+                <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
+                <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
+                <option value="gemini-4-neon-medium">Gemini 4 Neon (Medium)</option>
                 <option value="claude-sonnet-5-5-medium">Claude Sonnet 5.5 (Medium)</option>
               </select>
             </div>
@@ -3331,7 +3331,7 @@
             .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label || m.id)}</option>`)
             .join('');
         }
-        if (agySel) agySel.value = cfg.agy_model || 'gemini-3.8-flash-medium';
+        if (agySel) agySel.value = cfg.agy_model || 'gemini-4-hydrogen-medium';
         document.getElementById('ai-agy-effort').value = cfg.agy_effort || 'medium';
         const agyStatus = document.getElementById('ai-agy-status');
         if (agyStatus) {
@@ -3439,7 +3439,7 @@
     }
 
     function updateAgyCommandPreviews() {
-      const model = state.overview?.ai_models?.agy_model || document.getElementById('ai-agy-model')?.value || 'gemini-3.8-flash-medium';
+      const model = state.overview?.ai_models?.agy_model || document.getElementById('ai-agy-model')?.value || 'gemini-4-hydrogen-medium';
       const effort = state.overview?.ai_models?.agy_effort || document.getElementById('ai-agy-effort')?.value || 'medium';
       const hasEffortSuffix = /-(low|medium|high|xhigh|max)$/.test(model);
       const effortFlag = hasEffortSuffix ? '' : ` --effort ${effort}`;

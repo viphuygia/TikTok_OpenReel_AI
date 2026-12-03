@@ -215,7 +215,7 @@ DEFAULT_CONFIG = {
     "gemini_api_key": "",
     "gemini_model": "gemini-2.5-flash",
     "gemini_effort": "medium",
-    "agy_model": "gemini-3.8-flash-medium",
+    "agy_model": "gemini-4-hydrogen-medium",
     "agy_effort": "medium",
 }
 
@@ -449,6 +449,11 @@ def load_config() -> dict[str, Any]:
                 cfg.update(stored)
         except Exception:
             pass
+    if not str(cfg.get("agy_model") or "").strip() or str(cfg.get("agy_model") or "").strip() in (
+        "gemini-3.8-flash-medium",
+        "gemini-3.8-flash-high",
+    ):
+        cfg["agy_model"] = "gemini-4-hydrogen-medium"
     return cfg
 
 
@@ -1459,10 +1464,10 @@ def list_agy_models(force_refresh: bool = False) -> list[dict[str, str]]:
         return _agy_models_cache
     agy_exe = find_agy_executable()
     fallback = [
-        {"id": "gemini-3.8-flash-medium", "label": "Gemini 3.8 Flash (Medium)"},
-        {"id": "gemini-3.8-flash-high", "label": "Gemini 3.8 Flash (High)"},
-        {"id": "gemini-4-argon-medium", "label": "Gemini 4 Argon (Medium)"},
         {"id": "gemini-4-hydrogen-medium", "label": "Gemini 4 Hydrogen (Medium)"},
+        {"id": "gemini-4-hydrogen-high", "label": "Gemini 4 Hydrogen (High)"},
+        {"id": "gemini-4-carbon-medium", "label": "Gemini 4 Carbon (Medium)"},
+        {"id": "gemini-4-neon-medium", "label": "Gemini 4 Neon (Medium)"},
         {"id": "claude-sonnet-5-5-medium", "label": "Claude Sonnet 5.5 (Medium)"},
     ]
     if not agy_exe:
@@ -1522,6 +1527,8 @@ def call_agy_cli(
         f"{timeout}s",
     ]
     model_clean = model.strip() if model else ""
+    if model_clean in ("gemini-3.8-flash-medium", "gemini-3.8-flash-high"):
+        model_clean = "gemini-4-hydrogen-medium"
     if model_clean:
         cmd.extend(["--model", model_clean])
     has_effort_suffix = any(model_clean.endswith(f"-{lvl}") for lvl in AGY_EFFORT_LEVELS)
@@ -5581,7 +5588,7 @@ def api_best_photos_extract(req: BestPhotosExtractReq):
     cfg = load_config()
     gem_key = str(cfg.get("gemini_api_key") or "").strip()
     gem_model = str(cfg.get("gemini_model") or "gemini-2.5-flash").strip()
-    agy_model = str(cfg.get("agy_model") or "gemini-3.8-flash-medium").strip()
+    agy_model = str(cfg.get("agy_model") or "gemini-4-hydrogen-medium").strip()
 
     def _agy_fallback(prompt_text: str, _sheet_paths: list[Path]) -> str:
         if not find_agy_executable():
