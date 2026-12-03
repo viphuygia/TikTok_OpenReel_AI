@@ -1273,6 +1273,7 @@ class OneClickPipelineReq(BaseModel):
     pacing_preset: str = "auto"
     enable_motion_zoom: bool = False
     disable_vibe_filter: bool = False
+    strict_ai: bool = True
     disclaimer_enabled: bool = False
     disclaimer_text: str = ""
     face_blur_enabled: bool = False
@@ -7701,6 +7702,7 @@ def _execute_longform_vlog_pipeline(
                 series_shared_brief=series_shared_brief_eff,
                 series_episode_focus=series_episode_focus_eff,
                 series_prev_recap_hook=series_prev_recap_eff,
+                strict_ai=bool(getattr(req, "strict_ai", True)),
             )
         ch_json_path.write_text(
             json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -7983,6 +7985,7 @@ def _execute_longform_vlog_pipeline(
             "title_on_opening": eff_title_on_opening,
         }
         main_clean_save_p: Path | None = None
+        insert_clip_warning = ""
         if ins_open_fn or ins_open_916_fn or ins_end_fn or ins_end_916_fn or ins_tr_def_fn or ins_tr_def_916_fn or any(str(v or "").strip() not in ("", "__none__") for v in ins_tr_ov.values()):
             try:
                 en_fp, en_match = (
@@ -8025,6 +8028,7 @@ def _execute_longform_vlog_pipeline(
                     if fn and fp is None
                 ]
                 if missing_ins:
+                    insert_clip_warning = f"Không tìm thấy clip chèn: {', '.join(missing_ins)}"
                     _update_pipeline(log_line=f"[Cảnh báo clip chèn] Không tìm thấy file trong Kho clip chèn cho: {', '.join(missing_ins)}.")
                 if op_fp or en_fp or tr_fp or ins_tr_ov:
                     snap_dir_cur = _snapshot_dir_for_output(proj_ws, out_mp4.name)
@@ -8071,6 +8075,7 @@ def _execute_longform_vlog_pipeline(
                         render_res["duration_sec"] = xf_res.get("duration_sec") or render_res.get("duration_sec")
                         _update_pipeline(log_line=f"[Pha hậu kỳ xfade] Đã ghép mượt {xf_res.get('segments_count')} phân đoạn ({ins_xf_style}).")
             except Exception as exc_ins:
+                insert_clip_warning = f"Lỗi ghép clip chèn: {str(exc_ins)[:140]}"
                 _update_pipeline(
                     message=f"⚠️ Lỗi ghép clip chèn (giữ video chính): {str(exc_ins)[:120]}",
                     log_line=f"[Cảnh báo clip chèn] Giữ nguyên video chính ({exc_ins}).",
@@ -8108,6 +8113,7 @@ def _execute_longform_vlog_pipeline(
                 "channel_name": ch_name,
                 "audio_cues": eff_audio_cues,
                 "insert_cfg": insert_cfg,
+                "insert_clip_warning": insert_clip_warning,
                 "ai_source": ai_src_lbl,
                 "ai_errors": ai_err_list,
             },
@@ -8127,6 +8133,7 @@ def _execute_longform_vlog_pipeline(
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "ai_source": ai_src_lbl,
                 "ai_errors": ai_err_list,
+                "insert_clip_warning": insert_clip_warning,
                 "bgm_track": bgm_file.name if bgm_file.exists() else "",
                 "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),
                 "title": str(ch_script.get("video_title") or eff_vlog_title or ""),

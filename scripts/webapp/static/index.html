@@ -10724,6 +10724,7 @@
         `🎬 Chế độ: ${m.mode || ''} (${m.aspect_ratio || ''} · ${m.quality || m.engine || ''}${durTxt ? ` · ${durTxt}` : ''})`,
         aiSrcTxt ? `🤖 Nguồn kịch bản: ${aiSrcTxt}` : '',
         aiErrs.length ? `⚠️ Lỗi AI chi tiết:\n  - ${aiErrs.join('\n  - ')}` : '',
+        m.insert_clip_warning ? `⚠️ Cảnh báo clip chèn: ${m.insert_clip_warning}` : '',
         vibeTxt ? `🎭 Vibe: ${vibeTxt}` : '',
         pacingTxt ? `⚡ Tiết tấu: ${pacingTxt}` : '',
         `🎙️ Giọng đọc: ${m.voice_preset || ''}${m.mute_voice ? ' (Đã tắt)' : ''}${m.keep_clip_audio ? ' · Giữ âm gốc (Auto-Duck)' : ''}`,
@@ -10993,6 +10994,10 @@
                           ? `<button type="button" onclick="openOutputMetaModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="AI gặp lỗi hoặc fallback — bấm để xem chi tiết" class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-[10px] font-semibold text-amber-200">⚠️ ${o.render_meta?.ai_source === 'structured_fallback' ? 'Fallback' : 'AI Cảnh báo'}</button>`
                           : ''
                         }
+                        ${o.render_meta?.insert_clip_warning
+                          ? `<button type="button" onclick="openOutputMetaModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="${escapeHtml(o.render_meta.insert_clip_warning)}" class="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/45 text-[10px] font-semibold text-rose-200">⚠️ Lỗi clip chèn</button>`
+                          : ''
+                        }
                         ${has360
                           ? `<button type="button" onclick="toggleGalleryVideoQuality('${safeKey}')" title="Chuyển chất lượng xem thử ${escapeHtml(revQual)} / Bản chính" class="px-2 py-0.5 rounded-md bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-500/40 text-[10px] font-semibold text-cyan-200">${activeQ === '360p' ? `⚡ Đang phát ${escapeHtml(revQual)} → Gốc` : `🎬 Đang phát Gốc → ${escapeHtml(revQual)}`}</button>`
                           : `<span class="text-[10px] text-zinc-500 mono">${isLowRes ? '480p Nháp' : `${o.width}×${o.height}`}</span>`
@@ -11038,9 +11043,8 @@
                         </select>
                         <button type="button" onclick="rerenderGalleryOutputQuality('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'rerender-q-${safeDomId}')" title="Giữ nguyên kịch bản, giọng đọc & cấu hình — chỉ xuất lại độ phân giải mới" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[11px] font-semibold text-amber-200">🚀 Xuất lại chuẩn này</button>
                       </div>
-                      <div class="grid grid-cols-2 gap-1.5 text-[11px]">
-                        <button type="button" onclick="cloneOutputAspect('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '16:9' : '9:16'}', 'rerender-q-${safeDomId}')" title="Giữ nguyên 100% kịch bản, giọng đọc, vibe & style — chỉ đổi khung hình" class="py-1 px-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-semibold truncate">${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '🖥️ Đổi sang 16:9' : '📱 Đổi sang 9:16'}</button>
-                        <button type="button" onclick="openCloneVibeModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${escapeHtml(o.content_vibe || 'outdoor_picnic')}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '9:16' : '16:9'}', '${escapeHtml(defaultTargetQ)}')" title="Nhân bản cấu hình video này sang Vibe mới và thêm nhanh vào hàng đợi" class="py-1 px-2 rounded-lg bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/45 text-pink-200 font-semibold truncate">🎨 Nhân bản Vibe (+HĐ)</button>
+                      <div class="text-[11px]">
+                        <button type="button" onclick="cloneOutputAspect('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '16:9' : '9:16'}', 'rerender-q-${safeDomId}')" title="Giữ nguyên 100% kịch bản, giọng đọc, vibe & style — chỉ đổi khung hình" class="w-full py-1 px-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-semibold truncate">${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '🖥️ Đổi sang 16:9' : '📱 Đổi sang 9:16'}</button>
                       </div>
                       <div>
                         <button type="button" onclick="editAndRerenderOutput('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Nạp lại toàn bộ cấu hình của video này (gồm Note AI sửa lời, chèn Opening/Transition từng chặng/Ending, Mặt/Biển số, Nhạc, Giọng) và đưa vào Hàng đợi" class="w-full py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/45 text-[11px] font-semibold text-amber-200 truncate">✏️ Sửa toàn bộ &amp; Hậu kỳ</button>

@@ -1308,6 +1308,7 @@ def generate_longform_chapter_script(
     series_shared_brief: str = "",
     series_episode_focus: str = "",
     series_prev_recap_hook: str = "",
+    strict_ai: bool = True,
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -1430,7 +1431,7 @@ def generate_longform_chapter_script(
     extra_teaser_rules = ""
     if overview_enabled:
         extra_teaser_rules += (
-            '- THÊM FIELD "overview_hook": 1 câu mở đầu ngắn gọn (10-16 từ) tóm tắt đúng điểm nhấn nổi bật của video để đọc trong 4-5 giây Overview đầu clip.\n'
+            '- THÊM FIELD "overview_hook": 1 câu HOOK 3-5 GIÂY CỰC CUỐN (10-16 từ) đánh thẳng vào tò mò / tương phản / khoảnh khắc đắt giá nhất của video (VD: "Tưởng đi chơi nhẹ nhàng, ai ngờ gặp ngay cảnh này..." hoặc "Góc này mới là thứ khiến cả hai đứng hình..."). TUYỆT ĐỐI KHÔNG viết kiểu báo cáo nhạt như "Hôm nay cùng mình đi khám phá...".\n'
         )
     if trailer_enabled:
         next_ctx = ""
@@ -1465,6 +1466,44 @@ def generate_longform_chapter_script(
     if series_ctx_lines:
         extra_teaser_rules += "\nNGỮ CẢNH LIÊN KẾT SERIES NHIỀU TẬP:\n" + "\n".join(series_ctx_lines) + "\n"
 
+    vibe_writing_dna = {
+        "vlog_genz": (
+            "- DNA VĂN PHONG VLOG GENZ: Ngôi xưng gần gũi ('tụi mình' / 'hai đứa' / 'mình'), câu ngắn gọn 8-15 từ, tự nhiên như kể bạn thân, có chút dí dỏm tinh tế (KHÔNG sến, KHÔNG văn mẫu du lịch). "
+            "Ví dụ gu chuẩn: 'Sáng sớm leo mấy bậc đá mà thở không ra hơi, nhưng quay lại nhìn view là quên mệt liền.'\n"
+        ),
+        "creative_internet": (
+            "- DNA VĂN PHONG SÁNG TẠO INTERNET: Nhịp nhanh, câu chốt bất ngờ, nhấn vào chi tiết hài hước/độc lạ trên khung hình, mở câu bằng tình huống trực diện. "
+            "Ví dụ gu chuẩn: 'Khoan đã, nhìn kỹ góc bên phải xem có gì sai sai không nha.'\n"
+        ),
+        "pov_comedy": (
+            "- DNA VĂN PHONG POV HÀI HƯỚC: Tự trào duyên dáng, so sánh dí dỏm giữa kỳ vọng và thực tế, câu ngắn gãy gọn có điểm rơi gây cười. "
+            "Ví dụ gu chuẩn: 'Lúc lên kế hoạch thì thơ mộng lắm, tới nơi mưa tạt ướt nhẹp vẫn ráng cười chụp hình.'\n"
+        ),
+        "outdoor_picnic": (
+            "- DNA VĂN PHONG DÃ NGOẠI / NGOÀI TRỜI: Mộc mạc, gần gũi thiên nhiên, nhấn vào cảm giác gió, nắng, tiếng mưa, không khí thật của khung hình, tránh khoa trương. "
+            "Ví dụ gu chuẩn: 'Trời lất phất mưa nhẹ nhưng chính cái không khí mát lạnh này lại làm phố cổ dịu hẳn xuống.'\n"
+        ),
+        "travel_vlog": (
+            "- DNA VĂN PHONG DU LỊCH KHÁM PHÁ: Dẫn dắt mạch lạc như người đi trải nghiệm thực tế chia sẻ mẹo/cảm giác thật tại từng điểm dừng, có câu chuyển cảnh mượt giữa các chặng. "
+            "Ví dụ gu chuẩn: 'Rời Ngũ Hành Sơn lúc gần trưa, hai đứa chạy thẳng vào Hội An trước khi trời đổ mưa.'\n"
+        ),
+        "food_cafe": (
+            "- DNA VĂN PHONG ẨM THỰC / CAFE: Tập trung mô tả cảm giác vị giác, không gian quán, ánh sáng và khoảnh khắc thưởng thức thật, không quảng cáo sáo rỗng.\n"
+        ),
+        "daily_story": (
+            "- DNA VĂN PHONG NHẬT KÝ ĐỜI THƯỜNG: Ấm áp, chân thành, như tâm sự nhẹ cuối ngày, nhấn vào cảm xúc nhỏ nhưng thật giữa các nhân vật.\n"
+        ),
+        "cinematic_deep": (
+            "- DNA VĂN PHONG ĐIỆN ẢNH SÂU LẮNG: Ít chữ, câu giàu hình ảnh và nhịp lắng, chừa khoảng thở dài cho âm thanh thực tế và nhạc nền.\n"
+        ),
+        "detective_mystery": (
+            "- DNA VĂN PHONG THÁM TỬ / BÍ ẨN: Đặt câu hỏi nghi vấn ngay đầu chương, nhấn mạnh chi tiết nhỏ đáng chú ý như đang phá án, tạo nhịp hồi hộp liên tục.\n"
+        ),
+        "field_report": (
+            "- DNA VĂN PHONG PHÓNG SỰ HIỆN TRƯỜNG: Khách quan, sắc bén, ghi nhận đúng diễn biến thực tế từng mốc thời gian như phóng viên tác nghiệp.\n"
+        ),
+    }.get(str(content_vibe or "").strip(), "")
+
     json_prompt = (
         f"Bạn là Đạo diễn Vlog YouTube & TikTok chuyên nghiệp. Hãy viết kịch bản lời bình cho video Vlog dài {total_dur:.0f} giây (~{total_dur/60:.1f} phút) "
         f"chia thành đúng {n_chap} Chương theo đúng trình tự thời gian:\n{chapter_desc}\n\n"
@@ -1474,6 +1513,9 @@ def generate_longform_chapter_script(
         f"Danh sách clip thô theo thứ tự: {clip_summary}\n\n"
         "YÊU CẦU CỰC KỲ QUAN TRỌNG:\n"
         f"{extra_teaser_rules}"
+        f"{vibe_writing_dna}"
+        "- ĐỘ HOOK & GIỮ CHÂN (RETENTION): Đoạn mở đầu Chương 1 phải vào thẳng tình huống hoặc cảm xúc nổi bật (không mở bài lê thê). Cuối các Chương 1 đến Chương gần cuối cần có 1 câu dẫn nhẹ gợi tò mò sang chặng tiếp theo.\n"
+        "- CHỐNG VĂN MẪU SÁO RỖNG (ANTI-CLICHÉ): TUYỆT ĐỐI TRÁNH các cụm nhàm chán như 'chuyến đi đáng nhớ', 'hành trình tuyệt vời', 'một ngày thật ý nghĩa', 'kỷ niệm không thể nào quên', 'hãy cùng mình khám phá'. Hãy tả đúng chi tiết thật đang thấy trên khung hình.\n"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
         "- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI: Các `narration_blocks` trong mỗi chương phải đặt `offset_ratio` tăng dần đều từ ~0.06 tới ~0.85; mỗi đoạn CHỈ nói về hình ảnh xuất hiện TẠI hoặc TRƯỚC mốc `offset_ratio` đó, TUYỆT ĐỐI không nói trước cảnh sau khi hình chưa lên.\n"
@@ -1666,6 +1708,10 @@ def generate_longform_chapter_script(
                 err_msg2 = f"Bước 2 · agy_cli Brief Retry lỗi: {str(exc2)[:180]}"
                 ai_errors.append(err_msg2)
                 print(f"[LongForm] {err_msg2}")
+
+    if parsed_ai is None and strict_ai and (api_key or agy_caller is not None):
+        err_summary = " | ".join(ai_errors[-2:]) if ai_errors else "AI không trả về kịch bản hợp lệ"
+        raise RuntimeError(f"AI viết kịch bản thất bại (đã dừng để tránh render Fallback mẫu): {err_summary}")
 
     # Build rich, strictly non-repeating fallback / normalize AI chapters
     seen_norms: list[str] = []
@@ -3966,8 +4012,7 @@ def render_longform_ffmpeg_vlog(
                         "-vf", c_vf, *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                     ]
                     if keep_clip_audio:
-                        seg_audio_vol = "0.85" if ambient_swell else "0.45"
-                        c.extend(["-af", f"aresample=44100,volume={seg_audio_vol}", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k"])
+                        c.extend(["-af", "aresample=44100", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k"])
                     else:
                         c.append("-an")
                     c.append(str(seg_out))
@@ -4285,44 +4330,53 @@ def render_longform_ffmpeg_vlog(
                 bgm_idx = next_idx
                 next_idx += 1
 
-            # Audio pipeline with loudnorm voice priority + true sidechain ducking when narration speaks
-            bed_labels: list[str] = []
+            # Audio pipeline: loudnorm voice + separate gentle ducking for original clip audio & deep ducking for BGM
+            has_clip_bed = False
+            has_bgm_bed = False
             if keep_clip_audio:
                 if has_voice:
-                    clip_bed_vol = "0.40" if ambient_swell else "0.22"
+                    clip_bed_vol = "0.75" if ambient_swell else "0.55"
                 else:
-                    clip_bed_vol = "0.90" if ambient_swell else "0.60"
+                    clip_bed_vol = "0.95" if ambient_swell else "0.80"
                 filter_parts.append(f"[0:a]aresample=44100,aformat=channel_layouts=stereo,volume={clip_bed_vol}[clipa]")
-                bed_labels.append("[clipa]")
+                has_clip_bed = True
             if bgm_idx is not None:
-                base_bgm_vol = min(float(bgm_volume), 0.14) if has_voice else float(bgm_volume)
+                base_bgm_vol = min(float(bgm_volume), 0.13) if has_voice else float(bgm_volume)
                 if bgm_drop_wins:
                     drop_cond = "+".join(f"between(t,{ds:.2f},{de:.2f})" for ds, de in bgm_drop_wins)
                     bgm_vol_expr = f"volume='if({drop_cond},0.02,{base_bgm_vol:.3f})':eval=frame"
                 else:
                     bgm_vol_expr = f"volume={base_bgm_vol:.3f}"
                 filter_parts.append(f"[{bgm_idx}:a]aresample=44100,aformat=channel_layouts=stereo,{bgm_vol_expr}[bgma]")
-                bed_labels.append("[bgma]")
+                has_bgm_bed = True
 
             a_map = ""
-            if voice_idx is not None and bed_labels:
-                if len(bed_labels) > 1:
-                    filter_parts.append(f"{''.join(bed_labels)}amix=inputs={len(bed_labels)}:duration=first:normalize=0[bed_mix]")
-                    bed_lbl = "[bed_mix]"
-                else:
-                    bed_lbl = bed_labels[0]
-                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc][v_mix]")
-                filter_parts.append(f"{bed_lbl}[v_sc]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bed_ducked]")
-                filter_parts.append("[v_mix][bed_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+            if voice_idx is not None and has_clip_bed and has_bgm_bed:
+                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=3[v_sc_clip][v_sc_bgm][v_mix]")
+                filter_parts.append("[clipa][v_sc_clip]sidechaincompress=threshold=0.020:ratio=4.5:attack=40:release=550:makeup=1[clip_ducked]")
+                filter_parts.append("[bgma][v_sc_bgm]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bgm_ducked]")
+                filter_parts.append("[v_mix][clip_ducked][bgm_ducked]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+                a_map = "[aout]"
+            elif voice_idx is not None and has_clip_bed:
+                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_clip][v_mix]")
+                filter_parts.append("[clipa][v_sc_clip]sidechaincompress=threshold=0.020:ratio=4.5:attack=40:release=550:makeup=1[clip_ducked]")
+                filter_parts.append("[v_mix][clip_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+                a_map = "[aout]"
+            elif voice_idx is not None and has_bgm_bed:
+                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_bgm][v_mix]")
+                filter_parts.append("[bgma][v_sc_bgm]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bgm_ducked]")
+                filter_parts.append("[v_mix][bgm_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif voice_idx is not None:
                 filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
-            elif len(bed_labels) > 1:
-                filter_parts.append(f"{''.join(bed_labels)}amix=inputs={len(bed_labels)}:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+            elif has_clip_bed and has_bgm_bed:
+                filter_parts.append("[clipa][bgma]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
-            elif len(bed_labels) == 1:
-                a_map = bed_labels[0]
+            elif has_clip_bed:
+                a_map = "[clipa]"
+            elif has_bgm_bed:
+                a_map = "[bgma]"
 
             if filter_parts:
                 comp_cmd.extend(["-filter_complex", ";".join(filter_parts)])
