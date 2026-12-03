@@ -4709,19 +4709,37 @@ def api_openreel_start():
 # ---------------------------------------------------------------------------
 
 
-def _recent_rendered_bgm_tracks(ws_dir: Path, limit: int = 4) -> list[str]:
-    hist_p = ws_dir / "render_history.json"
-    if not hist_p.exists():
-        return []
-    try:
-        loaded = json.loads(hist_p.read_text(encoding="utf-8-sig"))
-        if not isinstance(loaded, dict):
-            return []
-        entries = [v for v in loaded.values() if isinstance(v, dict) and str(v.get("bgm_track") or "").strip()]
-        entries.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
-        return [str(x["bgm_track"]).strip() for x in entries[:limit]]
-    except Exception:
-        return []
+_RECENT_SESSION_BGM_PICKS: list[str] = []
+
+
+def _recent_rendered_bgm_tracks(ws_dir: Path, limit: int = 6) -> list[str]:
+    hist_files: list[Path] = []
+    root_hist = ws_dir / "render_history.json"
+    if root_hist.exists():
+        hist_files.append(root_hist)
+    projects_dir = PROJECT_ROOT / "projects"
+    if projects_dir.exists():
+        for proj_hist in projects_dir.glob("*/04_workspace/render_history.json"):
+            if proj_hist != root_hist:
+                hist_files.append(proj_hist)
+    entries: list[dict[str, Any]] = []
+    for hf in hist_files:
+        try:
+            loaded = json.loads(hf.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                for v in loaded.values():
+                    if isinstance(v, dict) and str(v.get("bgm_track") or "").strip():
+                        entries.append(v)
+        except Exception:
+            continue
+    entries.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    out: list[str] = []
+    for trk in [*_RECENT_SESSION_BGM_PICKS, *[str(x["bgm_track"]).strip() for x in entries]]:
+        if trk and trk != "auto_ai" and trk not in out:
+            out.append(trk)
+            if len(out) >= limit:
+                break
+    return out
 
 
 def _resolve_pipeline_bgm_track(
@@ -4776,6 +4794,11 @@ def _resolve_pipeline_bgm_track(
             agy_caller=agy_caller,
         )
         picked_id = str(pick.get("track_id") or "bgm_upbeat_tiktok.wav")
+        if picked_id and picked_id != "auto_ai":
+            if picked_id in _RECENT_SESSION_BGM_PICKS:
+                _RECENT_SESSION_BGM_PICKS.remove(picked_id)
+            _RECENT_SESSION_BGM_PICKS.insert(0, picked_id)
+            del _RECENT_SESSION_BGM_PICKS[10:]
         if log_to_pipeline:
             src_lbl = "AI" if pick.get("source") == "ai" else "Tự động"
             _update_pipeline(
@@ -11226,13 +11249,14 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
 
             a_map = ""
             if v_idx is not None and b_idx is not None:
-                filter_parts.append(f"[{b_idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={bgm_vol:.3f}[bgma]")
-                filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,asplit=2[v_sc][v_mix]")
-                filter_parts.append("[bgma][v_sc]sidechaincompress=threshold=0.025:ratio=6:attack=80:release=650:makeup=1[bed_ducked]")
+                eff_bgm_vol = min(bgm_vol, 0.14)
+                filter_parts.append(f"[{b_idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={eff_bgm_vol:.3f}[bgma]")
+                filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc][v_mix]")
+                filter_parts.append("[bgma][v_sc]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bed_ducked]")
                 filter_parts.append("[v_mix][bed_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif v_idx is not None:
-                filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,alimiter=limit=0.95[aout]")
+                filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif b_idx is not None:
                 filter_parts.append(f"[{b_idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={bgm_vol:.3f},alimiter=limit=0.95[aout]")

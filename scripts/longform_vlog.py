@@ -4285,14 +4285,17 @@ def render_longform_ffmpeg_vlog(
                 bgm_idx = next_idx
                 next_idx += 1
 
-            # Audio pipeline with true sidechain ducking when narration speaks
+            # Audio pipeline with loudnorm voice priority + true sidechain ducking when narration speaks
             bed_labels: list[str] = []
             if keep_clip_audio:
-                clip_bed_vol = "0.90" if ambient_swell else "0.45"
+                if has_voice:
+                    clip_bed_vol = "0.40" if ambient_swell else "0.22"
+                else:
+                    clip_bed_vol = "0.90" if ambient_swell else "0.60"
                 filter_parts.append(f"[0:a]aresample=44100,aformat=channel_layouts=stereo,volume={clip_bed_vol}[clipa]")
                 bed_labels.append("[clipa]")
             if bgm_idx is not None:
-                base_bgm_vol = float(bgm_volume)
+                base_bgm_vol = min(float(bgm_volume), 0.14) if has_voice else float(bgm_volume)
                 if bgm_drop_wins:
                     drop_cond = "+".join(f"between(t,{ds:.2f},{de:.2f})" for ds, de in bgm_drop_wins)
                     bgm_vol_expr = f"volume='if({drop_cond},0.02,{base_bgm_vol:.3f})':eval=frame"
@@ -4308,12 +4311,12 @@ def render_longform_ffmpeg_vlog(
                     bed_lbl = "[bed_mix]"
                 else:
                     bed_lbl = bed_labels[0]
-                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,asplit=2[v_sc][v_mix]")
-                filter_parts.append(f"{bed_lbl}[v_sc]sidechaincompress=threshold=0.025:ratio=6:attack=80:release=650:makeup=1[bed_ducked]")
+                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc][v_mix]")
+                filter_parts.append(f"{bed_lbl}[v_sc]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bed_ducked]")
                 filter_parts.append("[v_mix][bed_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif voice_idx is not None:
-                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,alimiter=limit=0.95[aout]")
+                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif len(bed_labels) > 1:
                 filter_parts.append(f"{''.join(bed_labels)}amix=inputs={len(bed_labels)}:duration=first:normalize=0,alimiter=limit=0.95[aout]")

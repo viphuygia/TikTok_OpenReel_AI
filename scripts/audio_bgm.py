@@ -1000,7 +1000,9 @@ def select_ai_bgm_track(
                 score += 2.5
 
         if t["id"] in recent_top:
-            score -= 3.8
+            score -= 9.5
+        elif t["id"] in recent_list[2:5]:
+            score -= 5.0
 
         reason_str = ", ".join(reasons) if reasons else "cân bằng tổng thể"
         scored.append((score, t, reason_str))
@@ -1016,16 +1018,23 @@ def select_ai_bgm_track(
         synth_top = [x[1] for x in scored if not x[1].get("is_real")][:6]
         seen_ids: set[str] = set()
         candidates: list[dict[str, Any]] = []
+        recent_avoid = recent_list[:3]
         for t in [*custom_cands, *cc0_cands, *synth_top]:
             if t["id"] not in seen_ids:
                 seen_ids.add(t["id"])
                 candidates.append(t)
+        if len(candidates) > 1 and recent_avoid:
+            filtered_cands = [t for t in candidates if t["id"] not in recent_avoid[:2]]
+            if len(filtered_cands) >= 2:
+                candidates = filtered_cands
+            elif recent_list and any(t["id"] != recent_list[0] for t in candidates):
+                candidates = [t for t in candidates if t["id"] != recent_list[0]]
 
         cand_lines = "\n".join(
             f"- {t['id']} | {t['label']} | mood={t.get('mood')} | vibes={','.join(t.get('vibes') or [])} | pacing={t.get('pacing')}"
             for t in candidates
         )
-        avoid_txt = f"Tránh chọn lại các bài vừa dùng gần đây nếu có lựa chọn phù hợp khác: {', '.join(recent_top)}." if recent_top else ""
+        avoid_txt = f"KHÔNG chọn lại các bài vừa dùng ở các video trước: {', '.join(recent_avoid)}." if recent_avoid else ""
         prompt = (
             "Bạn là Đạo diễn Âm nhạc cho video TikTok/Vlog.\n"
             "Hãy chọn 1 track_id nhạc nền phù hợp NHẤT với nội dung dưới đây.\n"
@@ -1067,7 +1076,7 @@ def select_ai_bgm_track(
                 try:
                     parsed = json.loads(m.group(0))
                     picked_id = Path(str(parsed.get("track_id") or "")).name
-                    if picked_id in track_map:
+                    if picked_id in track_map and (not recent_list or picked_id != recent_list[0] or len(tracks) <= 1):
                         return {
                             "track_id": picked_id,
                             "label": track_map[picked_id]["label"],
