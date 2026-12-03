@@ -3507,10 +3507,35 @@
       try {
         const data = await api('/api/overview');
         state.overview = data;
-        document.getElementById('badge-gpu').textContent = `GPU: ${data.gpu}`;
+        const gpuBadge = document.getElementById('badge-gpu');
+        const ffBadge = document.getElementById('badge-ffmpeg');
+        const nv = data.nvenc || {};
+        if (gpuBadge) {
+          if (nv.driver_too_old) {
+            gpuBadge.textContent = `⚠️ GPU: ${data.gpu} (Cần update Driver ≥ ${nv.required_driver || '610.00'})`;
+            gpuBadge.title = `${nv.detail || 'Driver NVIDIA quá cũ cho FFmpeg NVENC'}\nHãy cập nhật NVIDIA Driver lên bản mới nhất để render 4K bằng GPU nhanh hơn 5-10 lần!`;
+            gpuBadge.className = 'px-2.5 py-1 rounded-full bg-rose-500/20 border border-rose-500/55 text-rose-200 font-semibold';
+          } else {
+            gpuBadge.textContent = `GPU: ${data.gpu}`;
+            gpuBadge.title = nv.ready ? 'h264_nvenc GPU sẵn sàng' : (nv.detail || '');
+            gpuBadge.className = 'px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300';
+          }
+        }
         loadResourceProfile();
         loadAutoPipelineDefaults();
-        document.getElementById('badge-ffmpeg').textContent = `FFmpeg: ${data.ffmpeg_ready ? 'Sẵn sàng' : 'Thiếu'}`;
+        if (ffBadge) {
+          if (!data.ffmpeg_ready) {
+            ffBadge.textContent = 'FFmpeg: Thiếu';
+            ffBadge.className = 'px-2.5 py-1 rounded-full bg-rose-500/20 border border-rose-500/50 text-rose-200';
+          } else if (nv.ready) {
+            ffBadge.textContent = 'FFmpeg: Sẵn sàng (🚀 NVENC GPU)';
+            ffBadge.className = 'px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-200';
+          } else {
+            ffBadge.textContent = 'FFmpeg: Sẵn sàng (⚠️ CPU Only)';
+            ffBadge.title = nv.detail || 'FFmpeg đang chạy bằng CPU libx264';
+            ffBadge.className = 'px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/45 text-amber-200';
+          }
+        }
         const mBadge = document.getElementById('badge-models');
         if (mBadge && data.ai_models) {
           const agentLabel = data.ai_models.agy_available

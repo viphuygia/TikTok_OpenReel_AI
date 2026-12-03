@@ -1673,10 +1673,61 @@ def select_representative_frames(frame_paths: list[Path], max_frames: int = 6) -
     return head + sampled
 
 
+_NVENC_STATUS_CACHE: dict[str, Any] | None = None
+
+
+def get_nvenc_driver_status(force_refresh: bool = False) -> dict[str, Any]:
+    """Probe FFmpeg h264_nvenc once and detect if NVIDIA driver is too old for FFmpeg NVENC."""
+    global _NVENC_STATUS_CACHE
+    if _NVENC_STATUS_CACHE is not None and not force_refresh:
+        return _NVENC_STATUS_CACHE
+    ff_bin = shutil.which("ffmpeg")
+    if not ff_bin:
+        try:
+            import longform_vlog as _lf_tmp
+            cand = _lf_tmp.find_binary("ffmpeg")
+            if cand and Path(cand).exists():
+                ff_bin = cand
+        except Exception:
+            pass
+    if not ff_bin:
+        _NVENC_STATUS_CACHE = {"ready": False, "driver_too_old": False, "required_driver": "", "detail": "Chưa có FFmpeg"}
+        return _NVENC_STATUS_CACHE
+    try:
+        proc = subprocess.run(
+            [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1", "-c:v", "h264_nvenc", "-f", "null", "-"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        if proc.returncode == 0:
+            _NVENC_STATUS_CACHE = {"ready": True, "driver_too_old": False, "required_driver": "", "detail": "h264_nvenc GPU sẵn sàng"}
+            return _NVENC_STATUS_CACHE
+        err = (proc.stderr or "").strip()
+        m_drv = re.search(r"minimum required Nvidia driver for nvenc is\s*([0-9.]+)", err, flags=re.I)
+        if m_drv or "nvenc API version" in err:
+            req_drv = m_drv.group(1) if m_drv else "610.00"
+            _NVENC_STATUS_CACHE = {
+                "ready": False,
+                "driver_too_old": True,
+                "required_driver": req_drv,
+                "detail": f"Driver NVIDIA cũ (FFmpeg cần >= {req_drv}) -> đang dùng CPU libx264",
+            }
+            return _NVENC_STATUS_CACHE
+        _NVENC_STATUS_CACHE = {"ready": False, "driver_too_old": False, "required_driver": "", "detail": err[:160] or "h264_nvenc không khả dụng"}
+        return _NVENC_STATUS_CACHE
+    except Exception as exc:
+        _NVENC_STATUS_CACHE = {"ready": False, "driver_too_old": False, "required_driver": "", "detail": str(exc)[:120]}
+        return _NVENC_STATUS_CACHE
+
+
 @app.get("/api/overview")
 def api_overview():
     cfg = get_public_config()
     ffmpeg_ok = shutil.which("ffmpeg") is not None
+    nvenc_info = get_nvenc_driver_status()
     voice_info = get_voice_status_payload()
     agy_path = find_agy_executable()
     agy_ok = bool(agy_path)
@@ -1688,6 +1739,7 @@ def api_overview():
     return {
         "project_root": str(PROJECT_ROOT),
         "gpu": get_gpu_name(),
+        "nvenc": nvenc_info,
         "ffmpeg_ready": ffmpeg_ok,
         "openreel_online": is_port_open("127.0.0.1", 5173),
         "openreel_url": "http://localhost:5173",
