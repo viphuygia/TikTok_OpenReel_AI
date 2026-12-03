@@ -492,6 +492,70 @@ def extract_chapter_breaks(plan: dict[str, Any] | None) -> list[dict[str, Any]]:
     return breaks
 
 
+_NVENC_CACHE: dict[str, bool] = {}
+
+
+def _has_nvenc(ffmpeg_bin: str) -> bool:
+    """Detect whether h264_nvenc is available on this machine (cached per ffmpeg binary)."""
+    if ffmpeg_bin in _NVENC_CACHE:
+        return _NVENC_CACHE[ffmpeg_bin]
+    ok = False
+    try:
+        proc = subprocess.run(
+            [ffmpeg_bin, "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        ok = proc.returncode == 0 and "h264_nvenc" in (proc.stdout or "")
+    except Exception:
+        ok = False
+    _NVENC_CACHE[ffmpeg_bin] = ok
+    return ok
+
+
+def _run_ffmpeg_encode(
+    cmd_prefix: list[str],
+    out_path: Path,
+    *,
+    ffmpeg_bin: str,
+    is_final: bool,
+    timeout: int = 1800,
+) -> subprocess.CompletedProcess[str]:
+    """Run FFmpeg encode preferring GPU h264_nvenc with automatic CPU libx264 fallback."""
+    audio_tail = [
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-ar", "44100", "-b:a", "256k",
+        "-movflags", "+faststart",
+    ]
+    attempts: list[list[str]] = []
+    if _has_nvenc(ffmpeg_bin):
+        nv_cq = "19" if is_final else "17"
+        attempts.append(["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", nv_cq, "-b:v", "0", *audio_tail, str(out_path)])
+    cpu_preset = "fast" if is_final else "veryfast"
+    cpu_crf = "19" if is_final else "17"
+    attempts.append(["-c:v", "libx264", "-preset", cpu_preset, "-crf", cpu_crf, *audio_tail, str(out_path)])
+
+    last_proc: subprocess.CompletedProcess[str] | None = None
+    for v_tail in attempts:
+        proc = subprocess.run(
+            [*cmd_prefix, *v_tail],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        last_proc = proc
+        if proc.returncode == 0 and out_path.exists() and out_path.stat().st_size >= 4096:
+            return proc
+        out_path.unlink(missing_ok=True)
+    assert last_proc is not None
+    return last_proc
+
+
 def _normalize_segment(
     src_mp4: Path,
     dst_mp4: Path,
@@ -579,28 +643,7 @@ def _normalize_segment(
             ]
         )
 
-    cmd.extend(
-        [
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "17",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-ar",
-            "44100",
-            "-b:a",
-            "256k",
-            "-movflags",
-            "+faststart",
-            str(dst_mp4),
-        ]
-    )
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    proc = _run_ffmpeg_encode(cmd, dst_mp4, ffmpeg_bin=ff_bin if "ff_bin" in locals() else ffmpeg_bin, is_final=False, timeout=1800)
     if proc.returncode != 0 or not dst_mp4.exists():
         raise RuntimeError(f"Chuẩn hóa clip thất bại ({src_mp4.name}): {(proc.stderr or '')[-350:]}")
 
@@ -714,38 +757,41 @@ def apply_insert_clips_xfade(
             )
             seg_files.append(op_out)
 
-        split_points = [t for _, t, _ in active_breaks]
-        bounds = [0.0] + split_points + [main_dur]
-        for idx in range(len(bounds) - 1):
-            st = bounds[idx]
-            en = bounds[idx + 1]
-            sl_dur = max(0.2, en - st)
-            main_part = _next_seg(f"main_{idx + 1}")
-            _normalize_segment(
-                main_mp4,
-                main_part,
-                width=main_w,
-                height=main_h,
-                has_audio=main_has_audio,
-                ffmpeg_bin=ff_bin,
-                start_sec=st,
-                duration_sec=sl_dur,
-            )
-            seg_files.append(main_part)
-
-            if idx < len(active_breaks):
-                ch_idx, _, tr_fp = active_breaks[idx]
-                tr_info = probe_video_info(fp_bin, tr_fp)
-                tr_out = _next_seg(f"trans_{ch_idx}")
+        if not active_breaks and main_has_audio:
+            seg_files.append(main_mp4)
+        else:
+            split_points = [t for _, t, _ in active_breaks]
+            bounds = [0.0] + split_points + [main_dur]
+            for idx in range(len(bounds) - 1):
+                st = bounds[idx]
+                en = bounds[idx + 1]
+                sl_dur = max(0.2, en - st)
+                main_part = _next_seg(f"main_{idx + 1}")
                 _normalize_segment(
-                    tr_fp,
-                    tr_out,
+                    main_mp4,
+                    main_part,
                     width=main_w,
                     height=main_h,
-                    has_audio=bool(tr_info.get("has_audio")),
+                    has_audio=main_has_audio,
                     ffmpeg_bin=ff_bin,
+                    start_sec=st,
+                    duration_sec=sl_dur,
                 )
-                seg_files.append(tr_out)
+                seg_files.append(main_part)
+
+                if idx < len(active_breaks):
+                    ch_idx, _, tr_fp = active_breaks[idx]
+                    tr_info = probe_video_info(fp_bin, tr_fp)
+                    tr_out = _next_seg(f"trans_{ch_idx}")
+                    _normalize_segment(
+                        tr_fp,
+                        tr_out,
+                        width=main_w,
+                        height=main_h,
+                        has_audio=bool(tr_info.get("has_audio")),
+                        ffmpeg_bin=ff_bin,
+                    )
+                    seg_files.append(tr_out)
 
         if eff_ending is not None:
             en_info = probe_video_info(fp_bin, eff_ending)
@@ -812,26 +858,9 @@ def apply_insert_clips_xfade(
                     cur_v,
                     "-map",
                     cur_a,
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "fast" if is_final else "veryfast",
-                    "-crf",
-                    "19" if is_final else "17",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "aac",
-                    "-ar",
-                    "44100",
-                    "-b:a",
-                    "256k",
                 ]
             )
-            if is_final:
-                cmd.extend(["-movflags", "+faststart"])
-            cmd.append(str(out_path))
-            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+            proc = _run_ffmpeg_encode(cmd, out_path, ffmpeg_bin=ff_bin, is_final=is_final, timeout=1800)
             if proc.returncode != 0 or not out_path.exists() or out_path.stat().st_size < 4096:
                 raise RuntimeError(f"FFmpeg xfade thất bại: {(proc.stderr or '')[-500:]}")
             return cur_total
