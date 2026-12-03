@@ -6333,17 +6333,20 @@
       }
       if (!preferredProjectId) {
         state.editingOutput = null;
+        state.editingQueueJob = null;
         document.getElementById('edit-output-advanced-box')?.classList.add('hidden');
         document.getElementById('lf-ins-per-chap-details')?.classList.add('hidden');
         if (typeof closeModalInsertPreview === 'function') closeModalInsertPreview();
         const exEl = document.getElementById('face-exclude-ranges');
         if (exEl) exEl.value = '';
       }
-      if (typeof loadInsertClipOptions === 'function') loadInsertClipOptions();
+      if (typeof loadInsertClipOptions === 'function') await loadInsertClipOptions();
     }
 
     function closeAutoPipelineModal() {
+      state.editingQueueJob = null;
       updateAutoModalMixUi();
+      if (typeof renderAutoQueuePanel === 'function') renderAutoQueuePanel();
       const m = document.getElementById('auto-pipeline-modal');
       if (m) {
         m.classList.add('hidden');
@@ -6352,6 +6355,10 @@
     }
 
     async function confirmRunOneClickPipeline() {
+      if (state.editingQueueJob) {
+        await saveUnifiedQueueJobEdit();
+        return;
+      }
       if (state.activeConfigProjId) {
         captureCurrentModalConfig(state.activeConfigProjId);
       }
@@ -6988,58 +6995,85 @@
     }
 
     async function openQueueJobEditModal(sourceType, key) {
-      await loadBgmTracks();
-      _populateQueueEditDropdowns();
       let jobData = null;
       let projName = '';
       if (sourceType === 'local') {
         const item = (state._renderQueue || [])[Number(key)];
         if (!item) return toast('Không tìm thấy tác vụ trong hàng đợi.', 'warn');
         jobData = item.payload || {};
-        projName = item.projectName || item.projectId;
-        state._editingQueueCtx = { sourceType: 'local', idx: Number(key) };
+        projName = item.projectName || item.projectId || jobData.project_id || 'Project';
+        state.editingQueueJob = {
+          sourceType: 'local',
+          idx: Number(key),
+          projectId: item.projectId || jobData.project_id || '',
+          projectName: projName,
+        };
       } else {
         try {
           const res = await api(`/api/pipeline/queue/${encodeURIComponent(String(key))}`);
           jobData = res.job || {};
           projName = jobData.project_name || jobData.project_id || String(key);
-          state._editingQueueCtx = { sourceType: 'live', jobId: String(key) };
+          state.editingQueueJob = {
+            sourceType: 'live',
+            jobId: String(key),
+            projectId: jobData.project_id || '',
+            projectName: projName,
+          };
         } catch (e) {
           return toast(e.message, 'warn');
         }
       }
+      state.editingOutput = null;
+      document.getElementById('edit-output-advanced-box')?.classList.add('hidden');
+      const targetPid = state.editingQueueJob.projectId || state.activeProjectId || '';
+      await openAutoPipelineModal(targetPid);
+      if (typeof loadBgmTracks === 'function') await loadBgmTracks();
+      applyModalConfigToDom({
+        ...jobData,
+        pipeline_category: jobData.pipeline_category || (Number(jobData.target_duration_sec || 0) > 90 ? 'long_vlog' : 'short_tiktok'),
+      });
+      const confirmBtn = document.getElementById('btn-confirm-auto-pipeline');
+      if (confirmBtn) confirmBtn.textContent = `💾 Lưu cấu hình Hàng đợi (${projName})`;
+      toast(`✏️ Đang sửa đầy đủ cấu hình Hàng đợi cho "${projName}"`, 'info');
+    }
 
-      const isL = jobData.pipeline_category === 'long_vlog' || Number(jobData.target_duration_sec || 0) > 90;
-      const setV = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = String(v); };
-      const setC = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+    async function saveUnifiedQueueJobEdit() {
+      const qCtx = state.editingQueueJob;
+      if (!qCtx) return;
+      const targetPid = qCtx.projectId || state.activeConfigProjId || getActiveModalProjectId();
+      if (state.activeConfigProjId) {
+        captureCurrentModalConfig(state.activeConfigProjId);
+      }
+      const fullPayload = buildCurrentAutoPipelinePayload(false, targetPid ? [targetPid] : []);
+      const updates = { ...fullPayload };
+      delete updates.project_ids;
+      delete updates.project_configs;
+      delete updates.sync;
 
-      const titleEl = document.getElementById('qedit-modal-title');
-      const subEl = document.getElementById('qedit-modal-sub');
-      if (titleEl) titleEl.textContent = `✏️ Sửa cấu hình: ${projName}`;
-      if (subEl) subEl.textContent = `${isL ? '🎬 Clip Dài / Vlog' : '⚡ Video Ngắn TikTok'} · ${sourceType === 'live' ? 'Đang chờ trong hàng đợi chạy' : 'Hàng đợi sắp chạy'}`;
-
-      setV('qedit-vibe', jobData.content_vibe || (isL ? 'outdoor_picnic' : 'learned_dna'));
-      setV('qedit-pacing', jobData.pacing_preset || 'auto');
-      setV('qedit-voice', jobData.voice_preset || 'f5_clone_default');
-      setV('qedit-bgm', jobData.bgm_track || 'auto_ai');
-      setV('qedit-title-style', jobData.title_style || 'auto');
-      setV('qedit-aspect', jobData.aspect_ratio || (isL ? '16:9' : '9:16'));
-      setV('qedit-duration', Math.round(Number(jobData.target_duration_sec || (isL ? 300 : 30))));
-      setV('qedit-quality', jobData.quality_preset || 'auto_source');
-      setV('qedit-sub-lang', jobData.subtitle_lang || 'vi');
-      setV('qedit-title', jobData.vlog_title || '');
-      setV('qedit-note', jobData.product_note || '');
-      setC('qedit-auto360', jobData.auto_render_360p);
-      setC('qedit-keep-audio', jobData.keep_clip_audio);
-      setC('qedit-mute-voice', jobData.mute_voice);
-      setC('qedit-hide-subs', jobData.hide_subtitles);
-      setC('qedit-face-blur', jobData.face_blur_enabled);
-      setC('qedit-plate-blur', jobData.plate_blur_enabled);
-
-      const m = document.getElementById('queue-job-edit-modal');
-      if (m) {
-        m.classList.remove('hidden');
-        m.classList.add('flex');
+      if (qCtx.sourceType === 'local') {
+        const item = (state._renderQueue || [])[qCtx.idx];
+        if (!item) return closeAutoPipelineModal();
+        item.payload = { ...(item.payload || {}), ...updates };
+        item.durationSec = updates.target_duration_sec;
+        item.pipelineCategory = updates.pipeline_category;
+        item.vibeId = updates.content_vibe;
+        item.vibeLabel = getVibeLabel(updates.content_vibe);
+        closeAutoPipelineModal();
+        renderAutoQueuePanel();
+        toast('💾 Đã cập nhật toàn bộ cấu hình trong hàng đợi!', 'success');
+        return;
+      }
+      try {
+        const res = await api(`/api/pipeline/queue/${encodeURIComponent(qCtx.jobId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updates),
+        });
+        renderPipelineState(res);
+        closeAutoPipelineModal();
+        toast('💾 Đã cập nhật toàn bộ cấu hình tác vụ đang chờ!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
       }
     }
 

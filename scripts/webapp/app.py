@@ -7907,6 +7907,13 @@ def _execute_longform_vlog_pipeline(
 
     proj_out.mkdir(parents=True, exist_ok=True)
     exported_list: list[dict[str, Any]] = []
+    try:
+        import gc as _gc_mem
+        _gc_mem.collect()
+        from resource_governor import release_gpu_vram as _free_vram_p4
+        _free_vram_p4()
+    except Exception:
+        pass
     last_out_mp4: Path | None = None
     last_render_res: dict[str, Any] = {}
 
