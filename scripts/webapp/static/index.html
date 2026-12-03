@@ -328,10 +328,14 @@
               <input id="chk-longform-autofit" type="checkbox" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
               <span>🎯 Tự khớp theo tổng độ dài clip đã quay</span>
             </label>
-            <label class="flex items-center gap-2 text-emerald-200 cursor-pointer">
-              <input id="chk-longform-keep-audio" type="checkbox" checked class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
-              <span>🎙️ Giữ thêm âm thanh gốc (tự nhỏ lại khi AI nói)</span>
-            </label>
+            <div class="flex items-center gap-2 text-emerald-200">
+              <span class="shrink-0">🎙️ Âm gốc:</span>
+              <select id="longform-clip-audio-mode" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-emerald-500/40 px-2 py-1 text-[11px] text-emerald-100">
+                <option value="auto_duck" selected>🎙️ Giữ âm gốc (Auto-Duck khi AI nói)</option>
+                <option value="raw_full">🔊 Giữ nguyên âm gốc 100% (Không dìm)</option>
+                <option value="off">🔇 Tắt âm thanh gốc</option>
+              </select>
+            </div>
           </div>
           <div id="longform-single-proj-box" class="space-y-2.5">
             <div class="space-y-1.5">
@@ -739,6 +743,12 @@
               <label class="block text-[11px] text-zinc-400 mb-1">Nhạc Nền (BGM)</label>
               <div class="flex items-center gap-1.5">
                 <select id="auto-bgm-track" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100"></select>
+                <select id="auto-bgm-volume" title="Âm lượng nhạc nền" class="w-28 shrink-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-amber-200">
+                  <option value="0.13" selected>🔊 Vừa (13%)</option>
+                  <option value="0.07">🔉 Nhỏ (7%)</option>
+                  <option value="0.04">🔈 Rất nhỏ (4%)</option>
+                  <option value="0">🔇 Tắt nhạc</option>
+                </select>
                 <button type="button" onclick="previewBgmTrack('auto-bgm-track')" title="Nghe thử nhạc nền đang chọn" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-cyan-200 shrink-0">🔊</button>
                 <button type="button" onclick="openBgmUploadModal('auto-bgm-track')" title="Upload nhạc riêng (.mp3/.wav) & quản lý nhạc của bạn" class="px-2 py-1.5 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/45 border border-indigo-500/45 text-xs text-indigo-200 shrink-0">⬆️ Upload</button>
               </div>
@@ -7195,7 +7205,9 @@
         target_duration_sec: parseFloat(document.getElementById('longform-duration-sec')?.value || '300') || 300.0,
         quality_preset: document.getElementById('longform-quality')?.value || 'auto_source',
         auto_fit_duration: !!document.getElementById('chk-longform-autofit')?.checked,
-        keep_clip_audio: !!document.getElementById('chk-longform-keep-audio')?.checked,
+        clip_audio_mode: document.getElementById('longform-clip-audio-mode')?.value || 'auto_duck',
+        keep_clip_audio: (document.getElementById('longform-clip-audio-mode')?.value || 'auto_duck') !== 'off',
+        bgm_volume: parseFloat(document.getElementById('auto-bgm-volume')?.value ?? '0.13'),
         ordered_clips: (state.longformClips || []).map((c) => c.rel_path),
         clips_full: state.longformClips || [],
         total_duration_sec: prev.total_duration_sec || 0,
@@ -7285,7 +7297,9 @@
       setVal('longform-duration-sec', cfg.target_duration_sec ? Math.round(cfg.target_duration_sec) : undefined);
       setVal('longform-quality', cfg.quality_preset);
       setChk('chk-longform-autofit', cfg.auto_fit_duration);
-      setChk('chk-longform-keep-audio', cfg.keep_clip_audio);
+      const camVal = cfg.clip_audio_mode || (cfg.keep_clip_audio === false ? 'off' : 'auto_duck');
+      setVal('longform-clip-audio-mode', camVal);
+      if (cfg.bgm_volume !== undefined && cfg.bgm_volume !== null) setVal('auto-bgm-volume', String(cfg.bgm_volume));
       if (cfg.pipeline_category && cfg.pipeline_category !== state.pipelineCategory && typeof selectPipelineCategory === 'function') {
         selectPipelineCategory(cfg.pipeline_category, cfg.project_id || state.activeConfigProjId || '');
       }
@@ -8074,7 +8088,8 @@
         const dEl = document.getElementById('longform-duration-sec');
         const qEl = document.getElementById('longform-quality');
         const afEl = document.getElementById('chk-longform-autofit');
-        const kaEl = document.getElementById('chk-longform-keep-audio');
+        const kaEl = document.getElementById('longform-clip-audio-mode');
+        const bvEl = document.getElementById('auto-bgm-volume');
         if (tEl && cfg.vlog_title !== undefined) tEl.value = cfg.vlog_title || '';
         if (nEl && cfg.product_note !== undefined) nEl.value = cfg.product_note || '';
         const sNoteEl = document.getElementById('short-story-note');
@@ -8082,7 +8097,11 @@
         if (dEl && cfg.target_duration_sec) dEl.value = String(Math.round(cfg.target_duration_sec));
         if (qEl && cfg.quality_preset) qEl.value = cfg.quality_preset;
         if (afEl && cfg.auto_fit_duration !== undefined) afEl.checked = !!cfg.auto_fit_duration;
-        if (kaEl && cfg.keep_clip_audio !== undefined) kaEl.checked = !!cfg.keep_clip_audio;
+        if (kaEl) {
+          if (cfg.clip_audio_mode) kaEl.value = cfg.clip_audio_mode;
+          else if (cfg.keep_clip_audio !== undefined) kaEl.value = cfg.keep_clip_audio ? 'auto_duck' : 'off';
+        }
+        if (bvEl && cfg.bgm_volume !== undefined && cfg.bgm_volume !== null) bvEl.value = String(cfg.bgm_volume);
         if (cfg.overview_enabled !== undefined) {
           const el = document.getElementById('chk-overview-enabled');
           if (el) el.checked = !!cfg.overview_enabled;
@@ -8187,7 +8206,9 @@
         ? (parseFloat(document.getElementById('longform-duration-sec')?.value || '600') || 600.0)
         : (parseFloat(document.getElementById('global-target-duration')?.value || '30') || 30.0);
       const ordered_clips = isLongVlog ? (state.longformClips || []).map((c) => c.rel_path) : [];
-      const keep_clip_audio = isLongVlog ? !!document.getElementById('chk-longform-keep-audio')?.checked : false;
+      const clip_audio_mode = isLongVlog ? (document.getElementById('longform-clip-audio-mode')?.value || 'auto_duck') : 'off';
+      const keep_clip_audio = isLongVlog ? (clip_audio_mode !== 'off') : false;
+      const bgm_volume = parseFloat(document.getElementById('auto-bgm-volume')?.value ?? '0.13');
       const auto_fit_duration = isLongVlog ? !!document.getElementById('chk-longform-autofit')?.checked : false;
       const product_note = isLongVlog
         ? (document.getElementById('longform-topic-note')?.value?.trim() || document.getElementById('ws-product-note')?.value?.trim() || '')
@@ -8272,6 +8293,7 @@
         creative_mode,
         camera_intensity,
         bgm_track,
+        bgm_volume,
         render_engine,
         innovation_preset,
         transition_level,
@@ -8309,6 +8331,7 @@
         pipeline_category: state.pipelineCategory || 'short_tiktok',
         ordered_clips,
         keep_clip_audio,
+        clip_audio_mode,
         auto_fit_duration,
         quality_preset,
         vlog_title,
@@ -10727,7 +10750,7 @@
         m.insert_clip_warning ? `⚠️ Cảnh báo clip chèn: ${m.insert_clip_warning}` : '',
         vibeTxt ? `🎭 Vibe: ${vibeTxt}` : '',
         pacingTxt ? `⚡ Tiết tấu: ${pacingTxt}` : '',
-        `🎙️ Giọng đọc: ${m.voice_preset || ''}${m.mute_voice ? ' (Đã tắt)' : ''}${m.keep_clip_audio ? ' · Giữ âm gốc (Auto-Duck)' : ''}`,
+        `🎙️ Giọng đọc: ${m.voice_preset || ''}${m.mute_voice ? ' (Đã tắt)' : ''}${m.clip_audio_mode === 'raw_full' ? ' · Giữ nguyên âm gốc 100%' : (m.keep_clip_audio ? ' · Giữ âm gốc (Auto-Duck)' : '')}`,
         `🎵 Nhạc nền: ${m.bgm_track || 'Mặc định'}${m.bgm_reason ? ` (${m.bgm_reason})` : ''}`,
         `🎨 Tiêu đề & Màu: ${m.title_style || m.visual_theme || 'auto'}${colorTxt ? ` · Màu: ${colorTxt}` : ''}${m.enable_motion_zoom ? ' · Zoom động' : ''}`,
         `💬 Phụ đề: ${m.hide_subtitles ? 'Đã ẩn' : `${m.subtitle_style || 'mặc định'} (${subLangMap[m.subtitle_lang || 'vi'] || m.subtitle_lang || 'vi'})`}`,

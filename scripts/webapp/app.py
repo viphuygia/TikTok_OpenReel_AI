@@ -1231,6 +1231,8 @@ class OneClickPipelineReq(BaseModel):
     pipeline_category: str = "short_tiktok"
     ordered_clips: list[str] = Field(default_factory=list)
     keep_clip_audio: bool = False
+    clip_audio_mode: str = "auto_duck"
+    bgm_volume: float = 0.13
     auto_fit_duration: bool = False
     quality_preset: str = "auto_source"
     vlog_title: str = ""
@@ -7414,6 +7416,12 @@ def _execute_longform_vlog_pipeline(
         eff_sticker_density = str(spec.get("sticker_density") or getattr(req, "sticker_density", "normal") or "normal")
         eff_sticker_style = str(spec.get("sticker_style") or getattr(req, "sticker_style", "pill_minimal") or "pill_minimal")
         eff_keep_clip_audio = bool(spec.get("keep_clip_audio", getattr(req, "keep_clip_audio", False)))
+        eff_clip_audio_mode = str(spec.get("clip_audio_mode") or getattr(req, "clip_audio_mode", "") or ("auto_duck" if eff_keep_clip_audio else "off")).strip().lower()
+        if eff_clip_audio_mode == "raw_full":
+            eff_keep_clip_audio = True
+        elif eff_clip_audio_mode == "off":
+            eff_keep_clip_audio = False
+        eff_bgm_vol = float(spec.get("bgm_volume") if spec.get("bgm_volume") is not None else (getattr(req, "bgm_volume", 0.13) if getattr(req, "bgm_volume", None) is not None else 0.13))
         eff_motion_zoom = bool(spec.get("enable_motion_zoom", getattr(req, "enable_motion_zoom", False)))
         eff_voice_preset = str(spec.get("voice_preset") or getattr(req, "voice_preset", "edge_hoaimy_koc") or "edge_hoaimy_koc")
         eff_vlog_title = str(spec.get("title") or ch_script.get("video_title") or req_vlog_title or "")
@@ -7880,6 +7888,12 @@ def _execute_longform_vlog_pipeline(
         eff_sticker_density = str(req.sticker_density or "normal")
         eff_sticker_style = str(getattr(req, "sticker_style", "pill_minimal") or "pill_minimal")
         eff_keep_clip_audio = bool(getattr(req, "keep_clip_audio", False))
+        eff_clip_audio_mode = str(getattr(req, "clip_audio_mode", "") or ("auto_duck" if eff_keep_clip_audio else "off")).strip().lower()
+        if eff_clip_audio_mode == "raw_full":
+            eff_keep_clip_audio = True
+        elif eff_clip_audio_mode == "off":
+            eff_keep_clip_audio = False
+        eff_bgm_vol = max(0.0, min(1.0, float(getattr(req, "bgm_volume", 0.13) if getattr(req, "bgm_volume", None) is not None else 0.13)))
         eff_motion_zoom = bool(getattr(req, "enable_motion_zoom", False))
         eff_vlog_title = req_vlog_title
         eff_voice_wav = proj_tts_wav if proj_tts_wav.exists() else None
@@ -7952,7 +7966,7 @@ def _execute_longform_vlog_pipeline(
             bgm_path=bgm_file if bgm_file.exists() else None,
             output_mp4=out_mp4,
             overlays=overlays,
-            bgm_volume=0.20,
+            bgm_volume=eff_bgm_vol,
             subtitle_style=str(vd.get("subtitle_style") or "editorial_clean"),
             accent_color=str(vd.get("accent_color") or "#F59E0B"),
             color_preset=eff_color_preset,
@@ -7965,6 +7979,7 @@ def _execute_longform_vlog_pipeline(
             audio_cues=(None if req_mute_voice else eff_audio_cues),
             pacing_preset=eff_pacing,
             keep_clip_audio=eff_keep_clip_audio,
+            clip_audio_mode=eff_clip_audio_mode,
             series_badge=series_badge_label,
             save_base_video_path=base_save_p,
             cancel_event=PIPELINE_CANCEL_EVENT,
@@ -8103,6 +8118,8 @@ def _execute_longform_vlog_pipeline(
                 "sticker_density": eff_sticker_density,
                 "sticker_style": eff_sticker_style,
                 "keep_clip_audio": eff_keep_clip_audio,
+                "clip_audio_mode": eff_clip_audio_mode,
+                "bgm_volume": eff_bgm_vol,
                 "enable_motion_zoom": eff_motion_zoom,
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "title": str(ch_script.get("video_title") or eff_vlog_title or ""),
@@ -8150,6 +8167,8 @@ def _execute_longform_vlog_pipeline(
                 "mute_voice": req_mute_voice,
                 "hide_subtitles": req_hide_subs,
                 "keep_clip_audio": eff_keep_clip_audio,
+                "clip_audio_mode": eff_clip_audio_mode,
+                "bgm_volume": eff_bgm_vol,
                 "enable_motion_zoom": eff_motion_zoom,
                 "disable_vibe_filter": disable_vf,
                 "disclaimer_text": eff_disclaimer,
@@ -9129,6 +9148,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
             "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
             "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
+            "clip_audio_mode",
         )
         for sf_k in str_fields:
             if sf_k in pc and pc[sf_k] is not None:
@@ -9159,6 +9179,8 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["target_duration_sec"] = float(pc["target_duration_sec"])
         if "overview_duration_sec" in pc and pc["overview_duration_sec"]:
             upd["overview_duration_sec"] = float(pc["overview_duration_sec"])
+        if "bgm_volume" in pc and pc["bgm_volume"] is not None:
+            upd["bgm_volume"] = float(pc["bgm_volume"])
         if "longform_random_count" in pc and pc["longform_random_count"]:
             upd["longform_random_count"] = max(1, min(5, int(pc["longform_random_count"])))
         if upd:
@@ -9725,7 +9747,8 @@ def api_series_save_links(req: SeriesSaveLinksReq):
             for ik in (
                 "voice_preset", "content_vibe", "title_style", "subtitle_style",
                 "bgm_track", "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
-                "insert_transition_default", "insert_transition_default_916", "insert_xfade_style", "insert_title_on_opening",
+                "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
+            "clip_audio_mode", "insert_title_on_opening",
             ):
                 if ik in req.identity_cfg and req.identity_cfg[ik] is not None:
                     cur_cfg[ik] = req.identity_cfg[ik]
@@ -11181,6 +11204,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 audio_cues=(None if mute_voice else spec.get("audio_cues")),
                 pacing_preset=str(spec.get("pacing_preset") or "auto"),
                 keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
+                clip_audio_mode=str(spec.get("clip_audio_mode") or ("auto_duck" if spec.get("keep_clip_audio") else "off")),
                 reuse_base_video_path=snap["base_video"],
                 cancel_event=PIPELINE_CANCEL_EVENT,
             )
@@ -11437,6 +11461,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
             audio_cues=spec.get("audio_cues"),
             pacing_preset=str(spec.get("pacing_preset") or "auto"),
             keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
+            clip_audio_mode=str(spec.get("clip_audio_mode") or ("auto_duck" if spec.get("keep_clip_audio") else "off")),
             save_base_video_path=base_save_p,
             reuse_base_video_path=reuse_base,
             cancel_event=PIPELINE_CANCEL_EVENT,

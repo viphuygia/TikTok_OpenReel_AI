@@ -3869,6 +3869,7 @@ def render_longform_ffmpeg_vlog(
     overlays: list[dict[str, Any]] | None = None,
     bgm_volume: float = 0.20,
     keep_clip_audio: bool = False,
+    clip_audio_mode: str = "auto_duck",
     font_name: str = "Baloo 2",
     subtitle_style: str = "editorial_clean",
     accent_color: str = "#F59E0B",
@@ -3888,6 +3889,13 @@ def render_longform_ffmpeg_vlog(
     cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Render 4K/2K/1080p Vlog master with Remotion transparent overlays, sidechain ducking, & crisp ASS subs."""
+    eff_clip_mode = str(clip_audio_mode or ("auto_duck" if keep_clip_audio else "off")).strip().lower()
+    if eff_clip_mode not in ("off", "auto_duck", "raw_full"):
+        eff_clip_mode = "auto_duck" if keep_clip_audio else "off"
+    if not keep_clip_audio and eff_clip_mode == "auto_duck":
+        eff_clip_mode = "off"
+    keep_clip_audio = eff_clip_mode != "off"
+
     vp_prof = get_vibe_editing_profile(content_vibe, pacing_preset=pacing_preset)
     use_zoom = bool(enable_motion_zoom) and bool(vp_prof.get("motion_zoom"))
     use_vignette = (not bool(disable_vibe_filter)) and bool(vp_prof.get("vignette"))
@@ -4318,7 +4326,7 @@ def render_longform_ffmpeg_vlog(
                 continue
 
             has_voice = bool(voice_wav and voice_wav.exists())
-            has_bgm = bool(bgm_path and bgm_path.exists())
+            has_bgm = bool(bgm_path and bgm_path.exists() and float(bgm_volume) > 0.001)
             voice_idx = None
             bgm_idx = None
             if has_voice:
@@ -4330,11 +4338,14 @@ def render_longform_ffmpeg_vlog(
                 bgm_idx = next_idx
                 next_idx += 1
 
-            # Audio pipeline: loudnorm voice + separate gentle ducking for original clip audio & deep ducking for BGM
+            # Audio pipeline: raw_full (100% untouched original audio) or auto_duck + loudnorm voice + deep ducking for BGM
             has_clip_bed = False
             has_bgm_bed = False
+            raw_full_clip = eff_clip_mode == "raw_full"
             if keep_clip_audio:
-                if has_voice:
+                if raw_full_clip:
+                    filter_parts.append("[0:a]aresample=44100,aformat=channel_layouts=stereo[clipa]")
+                elif has_voice:
                     clip_bed_vol = "0.95" if ambient_swell else "0.80"
                     filter_parts.append(
                         f"[0:a]aresample=44100,aformat=channel_layouts=stereo,"
@@ -4359,15 +4370,24 @@ def render_longform_ffmpeg_vlog(
 
             a_map = ""
             if voice_idx is not None and has_clip_bed and has_bgm_bed:
-                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=3[v_sc_clip][v_sc_bgm][v_mix]")
-                filter_parts.append("[clipa][v_sc_clip]sidechaincompress=threshold=0.030:ratio=2.8:attack=60:release=450:makeup=1[clip_ducked]")
-                filter_parts.append("[bgma][v_sc_bgm]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bgm_ducked]")
-                filter_parts.append("[v_mix][clip_ducked][bgm_ducked]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+                if raw_full_clip:
+                    filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_bgm][v_mix]")
+                    filter_parts.append("[bgma][v_sc_bgm]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bgm_ducked]")
+                    filter_parts.append("[v_mix][clipa][bgm_ducked]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+                else:
+                    filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=3[v_sc_clip][v_sc_bgm][v_mix]")
+                    filter_parts.append("[clipa][v_sc_clip]sidechaincompress=threshold=0.030:ratio=2.8:attack=60:release=450:makeup=1[clip_ducked]")
+                    filter_parts.append("[bgma][v_sc_bgm]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bgm_ducked]")
+                    filter_parts.append("[v_mix][clip_ducked][bgm_ducked]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif voice_idx is not None and has_clip_bed:
-                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_clip][v_mix]")
-                filter_parts.append("[clipa][v_sc_clip]sidechaincompress=threshold=0.030:ratio=2.8:attack=60:release=450:makeup=1[clip_ducked]")
-                filter_parts.append("[v_mix][clip_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+                if raw_full_clip:
+                    filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8[v_mix]")
+                    filter_parts.append("[v_mix][clipa]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+                else:
+                    filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_clip][v_mix]")
+                    filter_parts.append("[clipa][v_sc_clip]sidechaincompress=threshold=0.030:ratio=2.8:attack=60:release=450:makeup=1[clip_ducked]")
+                    filter_parts.append("[v_mix][clip_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif voice_idx is not None and has_bgm_bed:
                 filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_bgm][v_mix]")
