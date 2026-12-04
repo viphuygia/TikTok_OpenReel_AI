@@ -11556,52 +11556,57 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         ser_badge_txt = str(spec.get("series_badge") or "").strip()
 
         # If title placement changed (Chapter 1 <-> Opening) and base_video exists, sync main_clean automatically so title never duplicates or vanishes
-        if (eff_title_on_op != old_title_on_op) and snap and snap.get("base_video") and snap.get("plan") and ch_sc:
-            clean_rebuilt = ws_dir / f".tmp_clean_ins_{int(time.time())}_{out_name}"
+        _base_vid_p = Path(str(snap.get("base_video") or "")) if (snap and snap.get("base_video")) else None
+        if (eff_title_on_op != old_title_on_op) and _base_vid_p and _base_vid_p.exists() and snap.get("plan") and ch_sc:
             ov_dir_ins = ws_dir / f"_tweak_ov_{int(time.time())}"
-            ov_dir_ins.mkdir(parents=True, exist_ok=True)
-            rebuilt_overlays = _lf.render_vlog_remotion_overlays(
-                plan=snap["plan"],
-                chapter_script=ch_sc,
-                out_dir=ov_dir_ins,
-                aspect_ratio=cur_ar_ins,
-                channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
-                sticker_density=str(spec.get("sticker_density") or "normal"),
-                sticker_style=str(spec.get("sticker_style") or "pill_minimal"),
-                disclaimer_text=str(spec.get("disclaimer_text") or ""),
-                skip_intro_overlay=eff_title_on_op,
-                series_badge=ser_badge_txt,
-                cancel_event=PIPELINE_CANCEL_EVENT,
-            )
-            bgm_name_ins = str(spec.get("bgm_track") or "").strip()
-            bgm_fp_ins = (DIR_BGM / Path(bgm_name_ins).name) if bgm_name_ins else None
-            _lf.render_longform_ffmpeg_vlog(
-                plan=snap["plan"],
-                voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
-                srt_path=(None if (spec.get("hide_subtitles") or spec.get("mute_voice")) else snap.get("srt_path")),
-                bgm_path=(bgm_fp_ins if bgm_fp_ins and bgm_fp_ins.exists() else None),
-                output_mp4=clean_rebuilt,
-                overlays=rebuilt_overlays,
-                bgm_volume=float(spec.get("bgm_volume") if spec.get("bgm_volume") is not None else 0.13),
-                subtitle_style=str(spec.get("subtitle_style") or "editorial_clean"),
-                accent_color=str(vd_s.get("accent_color") or "#F59E0B"),
-                color_preset=str(spec.get("color_preset") or "natural"),
-                content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
-                enable_motion_zoom=bool(spec.get("enable_motion_zoom", False)),
-                disable_vibe_filter=bool(spec.get("disable_vibe_filter", False)),
-                face_privacy_cfg=spec.get("face_privacy_cfg"),
-                project_root=p_root,
-                subtitle_lang=str(spec.get("subtitle_lang") or "vi"),
-                audio_cues=(None if spec.get("mute_voice") else spec.get("audio_cues")),
-                pacing_preset=str(spec.get("pacing_preset") or "auto"),
-                keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
-                clip_audio_mode=str(spec.get("clip_audio_mode") or ("auto_duck" if spec.get("keep_clip_audio") else "off")),
-                series_badge=ser_badge_txt,
-                reuse_base_video_path=snap["base_video"],
-                cancel_event=PIPELINE_CANCEL_EVENT,
-            )
-            clean_src = clean_rebuilt
-            shutil.rmtree(ov_dir_ins, ignore_errors=True)
+            try:
+                clean_rebuilt = ws_dir / f".tmp_clean_ins_{int(time.time())}_{out_name}"
+                ov_dir_ins.mkdir(parents=True, exist_ok=True)
+                rebuilt_overlays = _lf.render_vlog_remotion_overlays(
+                    plan=snap["plan"],
+                    chapter_script=ch_sc,
+                    out_dir=ov_dir_ins,
+                    aspect_ratio=cur_ar_ins,
+                    channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
+                    sticker_density=str(spec.get("sticker_density") or "normal"),
+                    sticker_style=str(spec.get("sticker_style") or "pill_minimal"),
+                    disclaimer_text=str(spec.get("disclaimer_text") or ""),
+                    skip_intro_overlay=eff_title_on_op,
+                    series_badge=ser_badge_txt,
+                    cancel_event=PIPELINE_CANCEL_EVENT,
+                )
+                bgm_name_ins = str(spec.get("bgm_track") or "").strip()
+                bgm_fp_ins = (DIR_BGM / Path(bgm_name_ins).name) if bgm_name_ins else None
+                _lf.render_longform_ffmpeg_vlog(
+                    plan=snap["plan"],
+                    voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
+                    srt_path=(None if (spec.get("hide_subtitles") or spec.get("mute_voice")) else snap.get("srt_path")),
+                    bgm_path=(bgm_fp_ins if bgm_fp_ins and bgm_fp_ins.exists() else None),
+                    output_mp4=clean_rebuilt,
+                    overlays=rebuilt_overlays,
+                    bgm_volume=float(spec.get("bgm_volume") if spec.get("bgm_volume") is not None else 0.13),
+                    subtitle_style=str(spec.get("subtitle_style") or "editorial_clean"),
+                    accent_color=str(vd_s.get("accent_color") or "#F59E0B"),
+                    color_preset=str(spec.get("color_preset") or "natural"),
+                    content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
+                    enable_motion_zoom=bool(spec.get("enable_motion_zoom", False)),
+                    disable_vibe_filter=bool(spec.get("disable_vibe_filter", False)),
+                    face_privacy_cfg=spec.get("face_privacy_cfg"),
+                    project_root=p_root,
+                    subtitle_lang=str(spec.get("subtitle_lang") or "vi"),
+                    audio_cues=(None if spec.get("mute_voice") else spec.get("audio_cues")),
+                    pacing_preset=str(spec.get("pacing_preset") or "auto"),
+                    keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
+                    clip_audio_mode=str(spec.get("clip_audio_mode") or ("auto_duck" if spec.get("keep_clip_audio") else "off")),
+                    series_badge=ser_badge_txt,
+                    reuse_base_video_path=_base_vid_p,
+                    cancel_event=PIPELINE_CANCEL_EVENT,
+                )
+                clean_src = clean_rebuilt
+            except Exception as exc_rb:
+                raise HTTPException(status_code=500, detail=f"Đồng bộ lại khung tiêu đề thất bại: {exc_rb}") from exc_rb
+            finally:
+                shutil.rmtree(ov_dir_ins, ignore_errors=True)
         main_clean_save_p = clean_src
 
         ch_breaks = _ic.extract_chapter_breaks(snap["plan"]) if (snap and snap.get("plan")) else []
@@ -11609,21 +11614,24 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         bgm_fp_ins = (DIR_BGM / Path(bgm_name_ins).name) if bgm_name_ins else None
         opening_title_webm: Path | None = None
         if eff_title_on_op and op_fp is not None and ch_sc:
-            op_meta = _ic.probe_video_info(ffprobe_bin, op_fp)
-            op_dur = float(op_meta.get("duration_sec") or 4.5)
-            opening_title_webm = _lf.render_opening_title_overlay(
-                title=ov_title_txt,
-                subtitle=ov_sub_txt,
-                channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
-                disclaimer_text=str(spec.get("disclaimer_text") or ""),
-                accent_color=str(vd_s.get("accent_color") or "#F59E0B"),
-                title_style=str(vd_s.get("title_style") or "cinematic_glass"),
-                aspect_ratio=cur_ar_ins,
-                duration_sec=min(op_dur, 5.0),
-                series_badge=ser_badge_txt,
-                out_webm=ws_dir / f"_tweak_open_title_{int(time.time())}.webm",
-                cancel_event=PIPELINE_CANCEL_EVENT,
-            )
+            try:
+                op_meta = _ic.probe_video_info(ffprobe_bin, op_fp)
+                op_dur = float(op_meta.get("duration_sec") or 4.5)
+                opening_title_webm = _lf.render_opening_title_overlay(
+                    title=ov_title_txt,
+                    subtitle=ov_sub_txt,
+                    channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
+                    disclaimer_text=str(spec.get("disclaimer_text") or ""),
+                    accent_color=str(vd_s.get("accent_color") or "#F59E0B"),
+                    title_style=str(vd_s.get("title_style") or "cinematic_glass"),
+                    aspect_ratio=cur_ar_ins,
+                    duration_sec=min(op_dur, 5.0),
+                    series_badge=ser_badge_txt,
+                    out_webm=ws_dir / f"_tweak_open_title_{int(time.time())}.webm",
+                    cancel_event=PIPELINE_CANCEL_EVENT,
+                )
+            except Exception as exc_op_title:
+                raise HTTPException(status_code=500, detail=f"Render khung tiêu đề trên Opening thất bại: {exc_op_title}") from exc_op_title
         try:
             _ic.apply_insert_clips_xfade(
                 main_mp4=clean_src,
@@ -11983,7 +11991,7 @@ def _calc_dir_size_bytes(root: Path) -> int:
 
 
 @app.get("/api/system/disk-usage")
-def api_system_disk_usage(include_breakdown: bool = Query(default=False)):
+def api_system_disk_usage():
     usage = shutil.disk_usage(PROJECT_ROOT)
     gb = 1024 ** 3
     total_gb = round(usage.total / gb, 2)
@@ -11991,7 +11999,7 @@ def api_system_disk_usage(include_breakdown: bool = Query(default=False)):
     free_gb = round(usage.free / gb, 2)
     used_pct = round((usage.used / usage.total) * 100.0, 1) if usage.total > 0 else 0.0
     status = "critical" if free_gb < 5.0 else ("warn" if free_gb < 15.0 else "ok")
-    res: dict[str, Any] = {
+    return {
         "ok": True,
         "drive": PROJECT_ROOT.drive or str(PROJECT_ROOT.anchor or "/"),
         "root_path": str(PROJECT_ROOT),
@@ -12001,36 +12009,6 @@ def api_system_disk_usage(include_breakdown: bool = Query(default=False)):
         "used_pct": used_pct,
         "status": status,
     }
-    if include_breakdown:
-        top_projects: list[dict[str, Any]] = []
-        proj_dir = PROJECT_ROOT / "projects"
-        projects_total_bytes = 0
-        if proj_dir.exists() and proj_dir.is_dir():
-            try:
-                for p_entry in os.scandir(proj_dir):
-                    if not p_entry.is_dir(follow_symlinks=False):
-                        continue
-                    sz = _calc_dir_size_bytes(Path(p_entry.path))
-                    projects_total_bytes += sz
-                    top_projects.append({
-                        "id": p_entry.name,
-                        "size_gb": round(sz / gb, 2),
-                    })
-            except Exception:
-                pass
-        top_projects.sort(key=lambda x: x["size_gb"], reverse=True)
-        ws_bytes = _calc_dir_size_bytes(PROJECT_ROOT / "04_workspace")
-        out_bytes = _calc_dir_size_bytes(PROJECT_ROOT / "05_output")
-        raw_bytes = _calc_dir_size_bytes(PROJECT_ROOT / "02_video_tho")
-        app_total_gb = round((projects_total_bytes + ws_bytes + out_bytes + raw_bytes) / gb, 2)
-        res["breakdown"] = {
-            "app_media_gb": app_total_gb,
-            "projects_gb": round(projects_total_bytes / gb, 2),
-            "workspace_gb": round(ws_bytes / gb, 2),
-            "output_gb": round(out_bytes / gb, 2),
-            "top_projects": top_projects[:6],
-        }
-    return res
 
 
 @app.get("/api/inserts")
