@@ -322,10 +322,13 @@ def _collect_source_videos(project_root: Path, selected_clips: list[str] | None 
         if not s:
             continue
         low = s.lower()
-        if low.startswith("02_video_tho/"):
+        if "/02_video_tho/" in low:
+            low = low.split("/02_video_tho/", 1)[1]
+        elif low.startswith("02_video_tho/"):
             low = low[len("02_video_tho/"):]
         if low:
             wanted_norm.add(low)
+            wanted_norm.add(Path(low).name)
     out: list[tuple[Path, str]] = []
     for p in raw_dir.rglob("*"):
         if not p.is_file() or p.suffix.lower() not in MEDIA_VIDEO_EXTS:
