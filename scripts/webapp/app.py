@@ -1882,6 +1882,55 @@ def api_list_files(
     return {"dir": to_rel_posix(target), "project_id": project_id or ACTIVE_PROJECT_ID, "files": list_media_in_dir(target)}
 
 
+@app.get("/api/files/raw-thumb")
+def api_raw_video_thumb(
+    project_id: str = Query(default=""),
+    rel_path: str = Query(...),
+):
+    import hashlib
+    import subprocess
+
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    proj_root = get_project_root(pid)
+    target, clean_rel = _resolve_project_raw_file(proj_root, rel_path)
+    st = target.stat()
+    key = hashlib.md5(f"{clean_rel}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8")).hexdigest()[:16]
+    thumb_dir = proj_root / "04_workspace" / "_raw_thumbs"
+    thumb_dir.mkdir(parents=True, exist_ok=True)
+    thumb_fp = (thumb_dir / f"{key}.jpg").resolve()
+    if not thumb_fp.exists() or thumb_fp.stat().st_size <= 128:
+        ffmpeg_bin, _ = _resolve_ffmpeg_tools()
+        for ss_sec in ("0.5", "0"):
+            cmd = [
+                ffmpeg_bin,
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-ss",
+                ss_sec,
+                "-i",
+                str(target),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=320:-2",
+                "-q:v",
+                "4",
+                str(thumb_fp),
+            ]
+            subprocess.run(cmd, capture_output=True)
+            if thumb_fp.exists() and thumb_fp.stat().st_size > 128:
+                break
+    if not thumb_fp.exists() or thumb_fp.stat().st_size <= 128:
+        raise HTTPException(status_code=404, detail="Không tạo được thumbnail cho video.")
+    return FileResponse(
+        path=str(thumb_fp),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @app.post("/api/files/upload")
 async def api_upload_files(
     target_dir: str = Form("02_video_tho"),
@@ -5274,6 +5323,7 @@ class FacePrivacyConfigReq(BaseModel):
     padding: float = 1.25
     hold_sec: float = 0.65
     selected_face_ids: list[str] = Field(default_factory=list)
+    force_blur_clips: list[str] | None = None
     plate_blur_enabled: bool = False
     plate_blur_mode: str = "blur_all"
     plate_blur_style: str = "pixelate"
@@ -5519,6 +5569,12 @@ def api_face_privacy_config(req: FacePrivacyConfigReq):
 
     pid = str(req.project_id or "").strip() or ACTIVE_PROJECT_ID
     p_root = get_project_root(pid)
+    cur_cfg = (_fp.load_face_privacy_state(p_root).get("config") or {})
+    fbc_val = (
+        req.force_blur_clips
+        if req.force_blur_clips is not None
+        else (cur_cfg.get("force_blur_clips") or [])
+    )
     res = _fp.save_face_privacy_config(
         p_root,
         {
@@ -5529,6 +5585,7 @@ def api_face_privacy_config(req: FacePrivacyConfigReq):
             "padding": req.padding,
             "hold_sec": req.hold_sec,
             "selected_face_ids": req.selected_face_ids,
+            "force_blur_clips": fbc_val,
             "plate_blur_enabled": req.plate_blur_enabled,
             "plate_blur_mode": req.plate_blur_mode,
             "plate_blur_style": req.plate_blur_style,
@@ -5540,6 +5597,39 @@ def api_face_privacy_config(req: FacePrivacyConfigReq):
     res["faces"] = _attach_face_thumb_urls(res.get("faces") or [], pid, ts)
     res["plates"] = _attach_face_thumb_urls(res.get("plates") or [], pid, plate_ts)
     return {"ok": True, "project_id": pid, **res}
+
+
+@app.post("/api/face-privacy/toggle-clip")
+def api_face_privacy_toggle_clip(payload: dict[str, Any] = Body(...)):
+    import face_privacy as _fp
+
+    pid = str(payload.get("project_id") or "").strip() or ACTIVE_PROJECT_ID
+    clip_name = Path(str(payload.get("clip_name") or "").strip()).name
+    if not clip_name:
+        raise HTTPException(status_code=400, detail="Thiếu tên clip cần bật/tắt che mặt.")
+    p_root = get_project_root(pid)
+    cur_cfg = dict(_fp.load_face_privacy_state(p_root).get("config") or {})
+    cur_list = [str(x).strip() for x in (cur_cfg.get("force_blur_clips") or []) if str(x).strip()]
+    clip_low = clip_name.lower()
+    exists = any(x.lower() == clip_low for x in cur_list)
+    want_blur = payload.get("force_blur")
+    if want_blur is None:
+        want_blur = not exists
+    else:
+        want_blur = bool(want_blur)
+
+    new_list = [x for x in cur_list if x.lower() != clip_low]
+    if want_blur:
+        new_list.append(clip_name)
+    cur_cfg["force_blur_clips"] = new_list
+    res = _fp.save_face_privacy_config(p_root, cur_cfg)
+    return {
+        "ok": True,
+        "project_id": pid,
+        "clip_name": clip_name,
+        "force_blur": want_blur,
+        "force_blur_clips": (res.get("config") or {}).get("force_blur_clips") or new_list,
+    }
 
 
 @app.get("/api/face-privacy/thumb")
@@ -6164,6 +6254,8 @@ def api_projects_delete(req: DeleteProjectReq):
 
 @app.get("/api/projects/{project_id}/raw-videos")
 def api_project_raw_videos(project_id: str):
+    from urllib.parse import quote
+    import face_privacy as _fp
     import longform_vlog as _lf
 
     pid = str(project_id or "").strip()
@@ -6171,9 +6263,17 @@ def api_project_raw_videos(project_id: str):
     raw_dir = proj_root / "02_video_tho"
     saved_order, sort_mode = _load_saved_ordered_clips_meta(proj_root)
     clips = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=saved_order or None)
+    fp_cfg = (_fp.load_face_privacy_state(proj_root).get("config") or {})
+    fbc_set = {
+        str(x).strip().lower()
+        for x in (fp_cfg.get("force_blur_clips") or [])
+        if str(x).strip()
+    }
     for c in clips:
         rel = str(c.get("rel_path") or "").lstrip("/")
         c["url"] = f"/files/projects/{pid}/02_video_tho/{rel}" if (PROJECT_ROOT / "projects" / pid).exists() else ""
+        c["thumb_url"] = f"/api/files/raw-thumb?project_id={quote(pid)}&rel_path={quote(rel)}"
+        c["force_blur"] = Path(rel).name.strip().lower() in fbc_set
         c["has_recorded_meta"] = float(c.get("recorded_ts") or 0.0) > 0.0
     total_dur = round(sum(float(c.get("duration_sec") or 0.0) for c in clips), 2)
     total_mb = round(sum(float(c.get("size_mb") or 0.0) for c in clips), 2)
@@ -8241,6 +8341,9 @@ def _execute_longform_vlog_pipeline(
                 "face_blur_enabled": bool(fp_cfg.get("enabled")),
                 "face_blur_mode": str(fp_cfg.get("mode") or ""),
                 "plate_blur_enabled": bool(fp_cfg.get("plate_blur_enabled")),
+                "series_name": series_name_eff,
+                "series_ep_index": series_ep_idx_eff,
+                "series_ep_total": series_ep_tot_eff,
                 "auto_render_360p": bool(getattr(req, "auto_render_360p", False)),
                 "product_note": str(req.product_note or "")[:240],
                 "thumb_seek_sec": round(float((ar_plan.get("main_window") or [0.0, 0.0])[0]) + 2.0, 2),
@@ -11651,6 +11754,41 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         eff_voice_wav = snap.get("voice_wav")
         eff_srt_path = snap.get("srt_path")
         ch_script = dict(snap.get("chapters") or {})
+    elif tweak_mode == "face_blur_ranges":
+        raw_ranges = payload.get("ranges")
+        parsed_ranges: list[tuple[float, float]] = []
+        if isinstance(raw_ranges, list):
+            for it in raw_ranges:
+                if isinstance(it, (list, tuple)) and len(it) >= 2:
+                    try:
+                        parsed_ranges.append((max(0.0, float(it[0])), float(it[1])))
+                    except Exception:
+                        pass
+        elif isinstance(raw_ranges, str):
+            parsed_ranges = _parse_tweak_time_ranges(raw_ranges)
+        if not parsed_ranges:
+            raise HTTPException(status_code=400, detail="Thiếu khoảng thời gian (ranges) cần che mặt.")
+        fp_cfg = dict(spec.get("face_privacy_cfg") or _fp.load_face_privacy_state(p_root).get("config") or {})
+        patched_ok = _fp.apply_force_blur_ranges_to_video(
+            src_mp4=src_mp4,
+            dst_mp4=dst_mp4,
+            ranges=parsed_ranges,
+            project_root=p_root,
+            override_cfg=fp_cfg,
+            ffmpeg_bin=ffmpeg_bin,
+        )
+        if not patched_ok:
+            raise HTTPException(status_code=400, detail="Không phát hiện khuôn mặt nào trong đoạn video đang xem.")
+        merged_ranges = list(fp_cfg.get("force_blur_ranges") or [])
+        merged_ranges.extend([[round(s, 2), round(e, 2)] for s, e in parsed_ranges])
+        fp_cfg["force_blur_ranges"] = merged_ranges
+        new_spec = {
+            **spec,
+            "face_privacy_cfg": fp_cfg,
+        }
+        eff_voice_wav = snap.get("voice_wav") if snap else None
+        eff_srt_path = snap.get("srt_path") if snap else None
+        ch_script = dict(snap.get("chapters") or {}) if snap else {}
     else:
         raise HTTPException(status_code=400, detail=f"Chế độ tinh chỉnh không hợp lệ: {tweak_mode}")
 

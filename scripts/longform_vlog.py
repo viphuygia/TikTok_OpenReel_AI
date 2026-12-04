@@ -4123,28 +4123,62 @@ def render_longform_ffmpeg_vlog(
                         break
             if not seg_ok:
                 raise RuntimeError(f"Cắt shot seg_{idx:04d} ({src_p.name}) thất bại: {last_err}")
-            if isinstance(face_privacy_cfg, dict) and (
-                face_privacy_cfg.get("enabled") or face_privacy_cfg.get("plate_blur_enabled")
-            ):
-                skip_seg_privacy = False
-                ex_ranges = face_privacy_cfg.get("exclude_timeline_ranges") or []
-                for rng in ex_ranges:
+            _fbc_set = (
+                {
+                    str(x).strip().lower()
+                    for x in (face_privacy_cfg.get("force_blur_clips") or [])
+                    if str(x).strip()
+                }
+                if isinstance(face_privacy_cfg, dict)
+                else set()
+            )
+            _fb_ranges = (
+                (face_privacy_cfg.get("force_blur_ranges") or [])
+                if isinstance(face_privacy_cfg, dict)
+                else []
+            )
+            _seg_force_blur = bool(src_p.name.strip().lower() in _fbc_set)
+            if not _seg_force_blur and _fb_ranges:
+                for rng in _fb_ranges:
                     if isinstance(rng, (list, tuple)) and len(rng) >= 2:
                         try:
                             rs, re_ = float(rng[0]), float(rng[1])
                             ov_len = min(seg_tl_en, re_) - max(seg_tl_st, rs)
-                            if ov_len > 0 and ov_len >= (dur * 0.45):
-                                skip_seg_privacy = True
+                            if ov_len > 0 and ov_len >= min(0.5, dur * 0.3):
+                                _seg_force_blur = True
                                 break
                         except Exception:
                             pass
+            if isinstance(face_privacy_cfg, dict) and (
+                face_privacy_cfg.get("enabled")
+                or face_privacy_cfg.get("plate_blur_enabled")
+                or _seg_force_blur
+            ):
+                skip_seg_privacy = False
+                if not _seg_force_blur:
+                    ex_ranges = face_privacy_cfg.get("exclude_timeline_ranges") or []
+                    for rng in ex_ranges:
+                        if isinstance(rng, (list, tuple)) and len(rng) >= 2:
+                            try:
+                                rs, re_ = float(rng[0]), float(rng[1])
+                                ov_len = min(seg_tl_en, re_) - max(seg_tl_st, rs)
+                                if ov_len > 0 and ov_len >= (dur * 0.45):
+                                    skip_seg_privacy = True
+                                    break
+                            except Exception:
+                                pass
                 if not skip_seg_privacy:
                     import face_privacy as _fp
 
+                    seg_fp_cfg = (
+                        {**face_privacy_cfg, "force_blur_all": True}
+                        if _seg_force_blur
+                        else face_privacy_cfg
+                    )
                     _fp.apply_face_privacy_to_clip(
                         seg_out,
                         project_root or PROJECT_ROOT,
-                        override_cfg=face_privacy_cfg,
+                        override_cfg=seg_fp_cfg,
                         ffmpeg_bin=ffmpeg_bin,
                     )
                     if idx % 10 == 0:

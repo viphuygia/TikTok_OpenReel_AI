@@ -68,6 +68,7 @@ DEFAULT_FACE_PRIVACY_CONFIG: dict[str, Any] = {
     "padding": 1.25,
     "hold_sec": 0.65,
     "selected_face_ids": [],
+    "force_blur_clips": [],
     "plate_blur_enabled": False,
     "plate_blur_mode": "blur_all",   # "blur_all" | "blur_selected" | "keep_selected"
     "plate_blur_style": "pixelate",  # "pixelate" | "gaussian" | "solid"
@@ -672,6 +673,17 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
             seen_p.add(sx)
             sel_plate_ids.append(sx)
 
+    raw_fbc = raw.get("force_blur_clips")
+    if not isinstance(raw_fbc, list):
+        raw_fbc = []
+    seen_fbc: set[str] = set()
+    fbc_list: list[str] = []
+    for x in raw_fbc:
+        sx = str(x or "").strip()
+        if sx and sx not in seen_fbc:
+            seen_fbc.add(sx)
+            fbc_list.append(sx)
+
     return {
         "enabled": bool(raw.get("enabled", False)),
         "mode": mode,
@@ -680,6 +692,7 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "padding": padding,
         "hold_sec": hold_sec,
         "selected_face_ids": sel_ids,
+        "force_blur_clips": fbc_list,
         "plate_blur_enabled": bool(raw.get("plate_blur_enabled", False)),
         "plate_blur_mode": plate_mode,
         "plate_blur_style": plate_style,
@@ -2036,22 +2049,23 @@ def apply_face_privacy_to_clip(
                 merged_raw[k] = override_cfg[k]
 
     cfg = normalize_face_config(merged_raw)
-    face_active = bool(cfg["enabled"])
+    force_blur_all = bool(isinstance(override_cfg, dict) and override_cfg.get("force_blur_all"))
+    face_active = bool(cfg["enabled"]) or force_blur_all
     plate_active = bool(cfg["plate_blur_enabled"])
     if not face_active and not plate_active:
         return False
 
-    mode = cfg["mode"]
+    mode = "keep_selected" if force_blur_all else cfg["mode"]
     style = cfg["style"]
     padding = float(cfg["padding"])
     hold_sec = float(cfg["hold_sec"])
     plate_mode = cfg["plate_blur_mode"]
     plate_style = cfg["plate_blur_style"]
-    selected_ids = set(cfg["selected_face_ids"])
+    selected_ids = set() if force_blur_all else set(cfg["selected_face_ids"])
     selected_plate_ids = set(cfg["selected_plate_ids"])
 
     cluster_items: list[tuple[str, np.ndarray]] = []
-    if face_active:
+    if face_active and not force_blur_all:
         if mode == "blur_selected" and not selected_ids:
             face_active = False
         else:
@@ -2315,3 +2329,149 @@ def apply_face_privacy_to_clip(
 
     os.replace(tmp_out, clip_path)
     return True
+
+
+def apply_force_blur_ranges_to_video(
+    src_mp4: Path,
+    dst_mp4: Path,
+    ranges: list[tuple[float, float]],
+    project_root: Path,
+    override_cfg: dict[str, Any] | None = None,
+    ffmpeg_bin: str = "ffmpeg",
+) -> bool:
+    """Cắt nhanh các khoảng thời gian cần che mặt, áp dụng force_blur_all và ghép đè lại lên src_mp4."""
+    import shutil
+    import subprocess
+
+    norm_ranges: list[tuple[float, float]] = []
+    for item in ranges or []:
+        if not isinstance(item, (list, tuple)) or len(item) < 2:
+            continue
+        try:
+            st = max(0.0, float(item[0]))
+            en = float(item[1])
+        except Exception:
+            continue
+        if en <= st + 0.1:
+            continue
+        norm_ranges.append((st, en))
+    if not norm_ranges:
+        return False
+
+    norm_ranges.sort(key=lambda x: x[0])
+    merged: list[tuple[float, float]] = []
+    for st, en in norm_ranges:
+        if merged and st <= merged[-1][1] + 0.2:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], en))
+        else:
+            merged.append((st, en))
+
+    cv2 = _ensure_cv2()
+    cap = cv2.VideoCapture(str(src_mp4))
+    if not cap.isOpened():
+        raise RuntimeError(f"Không mở được video nguồn: {src_mp4}")
+    orig_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920)
+    orig_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1080)
+    cap.release()
+
+    vcodec, vargs = _detect_h264_encoder_fast(ffmpeg_bin, max(orig_w, orig_h))
+    tmp_dir = dst_mp4.parent / f".fbr_{dst_mp4.stem}_{os.getpid()}"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp_out = dst_mp4.with_suffix(".fbr.tmp.mp4")
+    if tmp_out.exists():
+        tmp_out.unlink(missing_ok=True)
+
+    try:
+        patched: list[tuple[float, float, Path]] = []
+        base_override = dict(override_cfg or {})
+        base_override["force_blur_all"] = True
+
+        for idx, (st, en) in enumerate(merged):
+            dur = max(0.2, en - st)
+            seg_p = tmp_dir / f"seg_{idx:02d}.mp4"
+            cut_cmd = [
+                ffmpeg_bin,
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-ss",
+                f"{st:.3f}",
+                "-i",
+                str(src_mp4),
+                "-t",
+                f"{dur:.3f}",
+                "-c:v",
+                vcodec,
+                *vargs,
+                "-pix_fmt",
+                "yuv420p",
+                "-an",
+                str(seg_p),
+            ]
+            r_cut = subprocess.run(cut_cmd, capture_output=True, text=True)
+            if r_cut.returncode != 0 or not seg_p.exists() or seg_p.stat().st_size <= 512:
+                raise RuntimeError(f"FFmpeg cắt đoạn che mặt lỗi ({r_cut.returncode}): {(r_cut.stderr or '')[-300:]}")
+            if apply_face_privacy_to_clip(
+                seg_p,
+                project_root,
+                override_cfg=base_override,
+                ffmpeg_bin=ffmpeg_bin,
+            ):
+                patched.append((st, en, seg_p))
+
+        if not patched:
+            return False
+
+        cmd = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(src_mp4)]
+        fc_parts: list[str] = []
+        cur_label = "0:v"
+        for i, (st, en, seg_p) in enumerate(patched, start=1):
+            cmd.extend(["-i", str(seg_p)])
+            ov_label = f"ov{i}"
+            out_label = f"v{i}"
+            fc_parts.append(f"[{i}:v]setpts=PTS-STARTPTS+{st:.3f}/TB[{ov_label}]")
+            fc_parts.append(
+                f"[{cur_label}][{ov_label}]overlay=0:0:eof_action=pass:shortest=0:enable='between(t,{st:.3f},{en:.3f})'[{out_label}]"
+            )
+            cur_label = out_label
+
+        cmd.extend([
+            "-filter_complex",
+            ";".join(fc_parts),
+            "-map",
+            f"[{cur_label}]",
+            "-map",
+            "0:a?",
+            "-c:v",
+            vcodec,
+            *vargs,
+            "-pix_fmt",
+            "yuv420p",
+            "-colorspace",
+            "bt709",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-color_range",
+            "tv",
+            "-c:a",
+            "copy",
+            "-movflags",
+            "+faststart",
+            str(tmp_out),
+        ])
+        r_ov = subprocess.run(cmd, capture_output=True, text=True)
+        if r_ov.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size <= 1024:
+            raise RuntimeError(f"FFmpeg ghép đoạn che mặt lỗi ({r_ov.returncode}): {(r_ov.stderr or '')[-400:]}")
+
+        os.replace(tmp_out, dst_mp4)
+        return True
+    finally:
+        if tmp_out.exists():
+            tmp_out.unlink(missing_ok=True)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+

@@ -9381,16 +9381,21 @@
         const resLabel = (c.width && c.height) ? `${c.width}×${c.height}${c.is_4k ? ' (4K)' : ''}` : 'N/A';
         const techBadge = `<span class="px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 mono">🎞️ ${escapeHtml(resLabel)} · ${c.fps || 0}fps · ${escapeHtml(c.codec || '?')} · ${Number(c.duration_sec || 0).toFixed(1)}s · ${Number(c.size_mb || 0).toFixed(1)} MB</span>`;
         const encBadge = c.encoder ? `<span class="px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800">${escapeHtml(c.encoder)}</span>` : '';
+        const blurBtnCls = c.force_blur
+          ? 'bg-amber-500/25 hover:bg-amber-500/40 border-amber-400/60 text-amber-200'
+          : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-300';
         return `
           <div class="rounded-xl border ${dup?.is_recommended_delete ? 'border-rose-500/50 bg-rose-950/15' : (isChecked ? 'border-indigo-500/60 bg-indigo-950/20' : 'border-zinc-800 bg-zinc-950/75')} p-3 space-y-2 ${locked ? 'opacity-75' : ''}">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0 flex items-center gap-2">
                 <input type="checkbox" ${isChecked ? 'checked' : ''} ${disAttr} onchange="toggleTab8RawSelect('${escapeHtml(c.rel_path)}', this.checked)" class="w-4 h-4 rounded accent-indigo-500 shrink-0 cursor-pointer disabled:cursor-not-allowed">
+                ${c.thumb_url ? `<img loading="lazy" src="${escapeHtml(c.thumb_url)}" alt="" onerror="this.style.display='none'" onclick="openTab8VideoPreview('${escapeHtml(c.rel_path)}')" class="w-14 h-9 rounded-md object-cover bg-zinc-900 border border-zinc-800 shrink-0 cursor-pointer" title="Bấm để xem trước">` : ''}
                 <span class="shrink-0 w-6 h-6 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center justify-center">${idx + 1}</span>
                 <span class="text-xs sm:text-sm font-semibold text-white truncate" title="${escapeHtml(c.rel_path)}">${escapeHtml(c.name || c.rel_path)}</span>
               </div>
-              <div class="shrink-0 flex items-center gap-1">
+              <div class="shrink-0 flex items-center gap-1 flex-wrap justify-end">
                 <button type="button" onclick="openTab8VideoPreview('${escapeHtml(c.rel_path)}')" class="px-2 py-1 rounded bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 text-[11px]">▶️ Xem</button>
+                <button type="button" onclick="toggleTab8RawForceBlur('${escapeHtml(c.rel_path)}', ${!c.force_blur})" title="Đánh dấu luôn che toàn bộ mặt trong clip này khi render" class="px-2 py-1 rounded border text-[11px] font-semibold ${blurBtnCls}">${c.force_blur ? '😷 Đang che' : '😷 Che mặt'}</button>
                 <button type="button" ${disAttr} onclick="moveTab8RawVideo(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] disabled:opacity-30">⬆️</button>
                 <button type="button" ${disAttr} onclick="moveTab8RawVideo(${idx}, 1)" ${idx === clips.length - 1 ? 'disabled' : ''} class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] disabled:opacity-30">⬇️</button>
                 <button type="button" ${disAttr} onclick="renameTab8RawVideo('${escapeHtml(c.rel_path)}', '${escapeHtml(c.name || '')}')" class="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] disabled:opacity-35 disabled:cursor-not-allowed">✏️ Đổi tên</button>
@@ -9423,6 +9428,25 @@
         url: c.url,
         project_id: state.tab8SelectedProjectId || '',
       });
+    }
+
+    async function toggleTab8RawForceBlur(relPath, nextBlur) {
+      const pid = state.tab8SelectedProjectId;
+      if (!pid) return;
+      const clipName = String(relPath || '').split('/').pop();
+      try {
+        const res = await api('/api/face-privacy/toggle-clip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, clip_name: clipName, force_blur: !!nextBlur }),
+        });
+        const target = (state.tab8RawClips || []).find(x => x.rel_path === relPath);
+        if (target) target.force_blur = !!res?.force_blur;
+        renderTab8RawVideos();
+        toast(res?.force_blur ? `😷 Đã bật che mặt riêng cho ${clipName}` : `Đã tắt che mặt riêng cho ${clipName}`, 'success');
+      } catch (e) {
+        toast('Lỗi cập nhật che mặt clip: ' + e.message, 'error');
+      }
     }
 
     async function saveTab8RawOrder(sortMode = 'custom', silent = false, msgPrefix = '') {
@@ -11009,6 +11033,45 @@
       document.getElementById('gallery-toolbar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
+    async function quickBlurCurrentSegment(projectId, outputName, videoDomId, btnEl) {
+      const vid = document.getElementById(videoDomId);
+      const curT = Number(vid?.currentTime || 0);
+      const dur = Number.isFinite(vid?.duration) && vid.duration > 0 ? vid.duration : (curT + 3.0);
+      const st = Math.max(0, Number((curT - 2.0).toFixed(2)));
+      const en = Math.min(dur, Number((curT + 2.0).toFixed(2)));
+      if (en <= st + 0.2) {
+        return toast('Hãy tua video tới đoạn có khuôn mặt cần che rồi bấm lại!', 'warn');
+      }
+      const origTxt = btnEl ? btnEl.textContent : '';
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = `⏳ Đang che ${st.toFixed(1)}s–${en.toFixed(1)}s...`;
+      }
+      try {
+        await api('/api/outputs/quick-tweak', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            project_id: projectId,
+            output_name: outputName,
+            tweak_mode: 'face_blur_ranges',
+            ranges: [[st, en]],
+            overwrite_original: true,
+            enqueue: false,
+          }),
+        });
+        toast(`😷 Đã che mặt đoạn ${st.toFixed(1)}s–${en.toFixed(1)}s!`, 'success');
+        if (typeof loadOutputsGallery === 'function') await loadOutputsGallery();
+      } catch (e) {
+        toast('Lỗi che mặt đoạn đang xem: ' + e.message, 'error');
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = origTxt;
+        }
+      }
+    }
+
     function toggleGallerySelectVideo(key) {
       if (!key) return;
       if (state._gallerySelected.has(key)) state._gallerySelected.delete(key);
@@ -11186,10 +11249,20 @@
                         }
                       </div>
                     </div>
-                    <video src="${playUrl}" ${o.thumbnail_url ? `poster="${escapeHtml(o.thumbnail_url)}"` : ''} controls playsinline preload="none" class="w-full h-60 bg-black object-contain"></video>
+                    <video id="gallery-vid-${safeDomId}" src="${playUrl}" ${o.thumbnail_url ? `poster="${escapeHtml(o.thumbnail_url)}"` : ''} controls playsinline preload="none" class="w-full h-60 bg-black object-contain"></video>
                     <div class="p-3 space-y-2 text-xs">
                       <div class="flex items-center justify-between gap-2">
-                        <span class="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-500/35 text-indigo-200 text-[10px] font-semibold truncate">${escapeHtml(o.project_name)}</span>
+                        <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
+                          <span class="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-500/35 text-indigo-200 text-[10px] font-semibold truncate">${escapeHtml(o.project_name)}</span>
+                          ${(() => {
+                            const serName = String(o.render_meta?.series_name || '').trim();
+                            const serEp = Number(o.render_meta?.series_ep_index || 0);
+                            const serTot = Number(o.render_meta?.series_ep_total || 0);
+                            if (!serName && serEp <= 0) return '';
+                            const serLbl = `🔗 ${serName || 'Series'}${serEp > 0 ? ` · Tập ${serEp}${serTot > 0 ? '/' + serTot : ''}` : ''}`;
+                            return `<span class="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[10px] font-semibold truncate">${escapeHtml(serLbl)}</span>`;
+                          })()}
+                        </div>
                         <span class="mono text-[11px] text-zinc-400 shrink-0">${o.duration_sec}s · ${o.size_mb} MB</span>
                       </div>
                       <div class="font-medium text-zinc-100 truncate" title="${escapeHtml(o.name)}">${escapeHtml(o.name)}</div>
@@ -11229,7 +11302,8 @@
                         <button type="button" onclick="cloneOutputAspect('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '16:9' : '9:16'}', 'rerender-q-${safeDomId}')" title="Giữ nguyên 100% kịch bản, giọng đọc, vibe & style — chỉ đổi khung hình" class="py-1 px-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-semibold truncate">${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '🖥️ Đổi sang 16:9' : '📱 Đổi sang 9:16'}</button>
                         <button type="button" onclick="openSwapInsertClipsModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Chỉ đổi nhanh Clip Opening / Chuyển cảnh / Ending (giữ nguyên thân video)" class="py-1 px-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 font-semibold truncate">🎞️ Đổi Clip Chèn</button>
                       </div>
-                      <div>
+                      <div class="space-y-1.5">
+                        <button type="button" onclick="quickBlurCurrentSegment('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'gallery-vid-${safeDomId}', this)" title="Dừng video tại đoạn cần che mặt rồi bấm — tự động che toàn bộ mặt trong khoảng [t-2s, t+2s] mà không cần render lại cả video" class="w-full py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/45 text-[11px] font-semibold text-rose-200 truncate">😷 Che mặt đoạn đang xem (±2s)</button>
                         <button type="button" onclick="editAndRerenderOutput('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Nạp lại toàn bộ cấu hình của video này (gồm Note AI sửa lời, chèn Opening/Transition từng chặng/Ending, Mặt/Biển số, Nhạc, Giọng) và đưa vào Hàng đợi" class="w-full py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/45 text-[11px] font-semibold text-amber-200 truncate">✏️ Sửa toàn bộ &amp; Hậu kỳ</button>
                       </div>
                     </div>
