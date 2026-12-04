@@ -1095,6 +1095,93 @@
   </div>
 
   <!-- Clone Output to Another Vibe Modal -->
+  <!-- Quick Swap Insert Clips Modal (Output Card) -->
+  <div id="swap-insert-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeSwapInsertModal()">
+    <div class="w-full max-w-xl rounded-2xl bg-zinc-900 border border-cyan-500/40 shadow-2xl overflow-hidden" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-zinc-950/90">
+        <div>
+          <h3 class="text-sm font-bold text-cyan-200">🎞️ Đổi Clip Chèn (Opening / Chuyển cảnh / Ending)</h3>
+          <p id="swap-ins-sub" class="text-[11px] text-zinc-400 truncate max-w-md"></p>
+        </div>
+        <button type="button" onclick="closeSwapInsertModal()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Đóng</button>
+      </div>
+      <div class="p-4 space-y-3 text-xs max-h-[78vh] overflow-y-auto">
+        <div id="swap-ins-title-status" class="rounded-lg bg-indigo-950/35 border border-indigo-500/35 px-3 py-2 text-[11px] text-indigo-200"></div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div>
+            <label class="block text-[10px] text-zinc-400 mb-1">🎬 Clip Opening:</label>
+            <div class="flex items-center gap-1">
+              <select id="swap-ins-opening" onchange="previewSwapInsertClip(this.value, 'Opening'); _updateSwapInsertTitleHint();" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100"></select>
+              <button type="button" onclick="previewSwapInsertClip(document.getElementById('swap-ins-opening')?.value, 'Opening')" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">👁️</button>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[10px] text-zinc-400 mb-1">🔀 Chuyển cảnh chung:</label>
+            <div class="flex items-center gap-1">
+              <select id="swap-ins-transition" onchange="previewSwapInsertClip(this.value, 'Chuyển cảnh')" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100"></select>
+              <button type="button" onclick="previewSwapInsertClip(document.getElementById('swap-ins-transition')?.value, 'Chuyển cảnh')" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">👁️</button>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[10px] text-zinc-400 mb-1">🏁 Clip Ending:</label>
+            <div class="flex items-center gap-1">
+              <select id="swap-ins-ending" onchange="previewSwapInsertClip(this.value, 'Ending')" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100"></select>
+              <button type="button" onclick="previewSwapInsertClip(document.getElementById('swap-ins-ending')?.value, 'Ending')" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">👁️</button>
+            </div>
+          </div>
+        </div>
+        <div id="swap-ins-preview-wrap" class="hidden rounded-xl bg-black/90 border border-cyan-500/40 p-2 space-y-1">
+          <div class="flex items-center justify-between">
+            <span id="swap-ins-preview-lbl" class="text-[10px] font-semibold text-cyan-200"></span>
+            <button type="button" onclick="document.getElementById('swap-ins-preview-wrap')?.classList.add('hidden'); document.getElementById('swap-ins-preview-video')?.pause();" class="px-2 py-0.5 rounded bg-zinc-800 text-[10px] text-zinc-300">Đóng</button>
+          </div>
+          <video id="swap-ins-preview-video" controls playsinline class="w-full max-h-40 rounded-lg bg-black"></video>
+        </div>
+        <details id="swap-ins-per-chap-details" class="hidden rounded-lg bg-zinc-950/75 border border-zinc-800 p-2">
+          <summary class="cursor-pointer text-[10px] font-semibold text-amber-200">🔀 Chuyển cảnh riêng cho từng chặng (Chương 1→2, 2→3...)</summary>
+          <div id="swap-ins-per-chap-list" class="mt-2 space-y-1.5 max-h-32 overflow-y-auto pr-1"></div>
+        </details>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] text-zinc-400 mb-1">✨ Kiểu chuyển cảnh:</label>
+            <select id="swap-ins-xfade" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+              <option value="fade">Fade mượt (Mặc định)</option>
+              <option value="dissolve">Dissolve hòa tan</option>
+              <option value="smoothleft">Trượt êm sang trái</option>
+              <option value="slideleft">Slide sang trái</option>
+              <option value="wipeleft">Wipe quét ngang</option>
+              <option value="circleopen">Mở vòng tròn</option>
+              <option value="zoomin">Zoom nhẹ</option>
+              <option value="fadeblack">Qua đen điện ảnh</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-zinc-400 mb-1">⏱️ Thời lượng xfade (s):</label>
+            <input id="swap-ins-xfade-dur" type="number" min="0.2" max="0.8" step="0.1" value="0.5" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100" />
+          </div>
+        </div>
+        <div class="rounded-lg bg-emerald-950/20 border border-emerald-500/30 p-2.5 space-y-2">
+          <label class="flex items-center gap-2 cursor-pointer text-[11px] text-emerald-200">
+            <input id="swap-ins-title-on-opening" type="checkbox" onchange="_updateSwapInsertTitleHint()" class="accent-emerald-500" />
+            <span>🎬 <b>Đặt Khung Tiêu đề lên Clip Opening</b> (tự đồng bộ vị trí tiêu đề, không bị trùng)</span>
+          </label>
+          <div id="swap-ins-title-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input id="swap-ins-open-title" type="text" placeholder="Tiêu đề trên Opening..." class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100" />
+            <input id="swap-ins-open-subtitle" type="text" placeholder="Phụ đề ngắn (tùy chọn)..." class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100" />
+          </div>
+        </div>
+        <label class="flex items-center gap-2 cursor-pointer text-[11px] text-amber-200">
+          <input id="swap-ins-overwrite" type="checkbox" checked class="accent-amber-500" />
+          <span>💾 Ghi đè video hiện tại (bỏ tick để xuất thành file mới giữ bản cũ)</span>
+        </label>
+        <div class="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+          <button type="button" onclick="closeSwapInsertModal()" class="px-3.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Hủy</button>
+          <button type="button" id="btn-swap-ins-submit" onclick="submitSwapInsertClips()" class="px-4 py-1.5 rounded-xl bg-gradient-to-r from-cyan-600 to-teal-500 hover:from-cyan-500 hover:to-teal-400 text-xs font-semibold text-white shadow">🚀 Ghép Clip Chèn Ngay</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="clone-vibe-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeCloneVibeModal()">
     <div class="w-full max-w-md bg-studio-card border border-pink-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
       <div class="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-2 bg-pink-950/20">
@@ -11138,8 +11225,9 @@
                         </select>
                         <button type="button" onclick="rerenderGalleryOutputQuality('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'rerender-q-${safeDomId}')" title="Giữ nguyên kịch bản, giọng đọc & cấu hình — chỉ xuất lại độ phân giải mới" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[11px] font-semibold text-amber-200">🚀 Xuất lại chuẩn này</button>
                       </div>
-                      <div class="text-[11px]">
-                        <button type="button" onclick="cloneOutputAspect('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '16:9' : '9:16'}', 'rerender-q-${safeDomId}')" title="Giữ nguyên 100% kịch bản, giọng đọc, vibe & style — chỉ đổi khung hình" class="w-full py-1 px-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-semibold truncate">${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '🖥️ Đổi sang 16:9' : '📱 Đổi sang 9:16'}</button>
+                      <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                        <button type="button" onclick="cloneOutputAspect('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '16:9' : '9:16'}', 'rerender-q-${safeDomId}')" title="Giữ nguyên 100% kịch bản, giọng đọc, vibe & style — chỉ đổi khung hình" class="py-1 px-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-semibold truncate">${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '🖥️ Đổi sang 16:9' : '📱 Đổi sang 9:16'}</button>
+                        <button type="button" onclick="openSwapInsertClipsModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Chỉ đổi nhanh Clip Opening / Chuyển cảnh / Ending (giữ nguyên thân video)" class="py-1 px-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 font-semibold truncate">🎞️ Đổi Clip Chèn</button>
                       </div>
                       <div>
                         <button type="button" onclick="editAndRerenderOutput('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Nạp lại toàn bộ cấu hình của video này (gồm Note AI sửa lời, chèn Opening/Transition từng chặng/Ending, Mặt/Biển số, Nhạc, Giọng) và đưa vào Hàng đợi" class="w-full py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/45 text-[11px] font-semibold text-amber-200 truncate">✏️ Sửa toàn bộ &amp; Hậu kỳ</button>
@@ -11229,6 +11317,170 @@
         if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
       } catch (e) {
         toast(e.message, 'error');
+      }
+    }
+
+    async function openSwapInsertClipsModal(projectId, outputName) {
+      try {
+        const [cfgRes, insRes] = await Promise.all([
+          api(`/api/outputs/load-config?project_id=${encodeURIComponent(projectId)}&output_name=${encodeURIComponent(outputName)}`),
+          api('/api/inserts').catch(() => ({ items: [] })),
+        ]);
+        const items = Array.isArray(insRes?.items) ? insRes.items : [];
+        insertClipsState.items = items;
+        const spec = cfgRes?.spec || {};
+        const ins = spec.insert_cfg || {};
+        const cfg = cfgRes?.config || {};
+        const ar = spec.aspect_ratio || '16:9';
+        const oldTitleOnOp = !!ins.title_on_opening;
+        state._swapInsCtx = {
+          projectId,
+          outputName,
+          aspectRatio: ar,
+          oldTitleOnOpening: oldTitleOnOp,
+          hasSnapshot: !!cfgRes?.has_snapshot,
+        };
+        const subEl = document.getElementById('swap-ins-sub');
+        if (subEl) subEl.textContent = `${projectId} · ${outputName} (${ar})`;
+
+        const sortForAr = (role) => [...items].sort((a, b) => {
+          const sa = (a.role === role ? 0 : 2) + (a.aspect_ratio === ar ? 0 : 1);
+          const sb = (b.role === role ? 0 : 2) + (b.aspect_ratio === ar ? 0 : 1);
+          return sa - sb;
+        });
+        const fillSel = (id, role, val) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.innerHTML = `<option value="">-- Không dùng --</option>` + sortForAr(role).map((it) =>
+            `<option value="${escapeHtml(it.filename)}">${it.aspect_ratio === '9:16' ? '📱' : '🖥️'} ${escapeHtml(it.label || it.filename)} (${it.duration_sec || 0}s)</option>`
+          ).join('');
+          if (val && items.some((x) => x.filename === val)) el.value = val;
+        };
+        fillSel('swap-ins-opening', 'opening', ins.opening_clip || cfg.insert_opening || '');
+        fillSel('swap-ins-transition', 'transition', ins.transition_default || cfg.insert_transition_default || '');
+        fillSel('swap-ins-ending', 'ending', ins.ending_clip || cfg.insert_ending || '');
+
+        const xfEl = document.getElementById('swap-ins-xfade');
+        const xfdEl = document.getElementById('swap-ins-xfade-dur');
+        if (xfEl) xfEl.value = ins.xfade_style || cfg.insert_xfade_style || 'fade';
+        if (xfdEl) xfdEl.value = String(ins.xfade_dur || cfg.insert_xfade_dur || 0.5);
+
+        const titChk = document.getElementById('swap-ins-title-on-opening');
+        if (titChk) titChk.checked = oldTitleOnOp;
+        const titInp = document.getElementById('swap-ins-open-title');
+        const subInp = document.getElementById('swap-ins-open-subtitle');
+        if (titInp) titInp.value = spec.title || cfgRes?.chapters_meta?.video_title || '';
+        if (subInp) subInp.value = cfgRes?.chapters_meta?.video_subtitle || '';
+
+        const chDetails = document.getElementById('swap-ins-per-chap-details');
+        const chList = document.getElementById('swap-ins-per-chap-list');
+        const chBreaks = Array.isArray(cfgRes?.chapter_breaks) ? cfgRes.chapter_breaks : [];
+        if (chDetails && chList) {
+          if (chBreaks.length) {
+            const ovMap = ins.transition_overrides || {};
+            const trOpts = sortForAr('transition').map((it) => `<option value="${escapeHtml(it.filename)}">🔀 ${escapeHtml(it.label || it.filename)} (${it.duration_sec || 0}s)</option>`).join('');
+            chList.innerHTML = chBreaks.map((br) => {
+              const curOv = ovMap[String(br.chapter_index)] || '';
+              return `<div class="flex items-center gap-2 text-[10px]">
+                <span class="w-28 shrink-0 text-zinc-300 truncate">Ch.${br.chapter_index} (${Math.round(br.time || 0)}s)</span>
+                <select data-swap-ch-tr="${br.chapter_index}" class="flex-1 rounded bg-zinc-900 border border-zinc-700 px-2 py-1 text-zinc-100">
+                  <option value="">(Theo clip chung)</option><option value="__none__">⛔ Bỏ qua</option>${trOpts}
+                </select>
+              </div>`;
+            }).join('');
+            chBreaks.forEach((br) => {
+              const sel = chList.querySelector(`[data-swap-ch-tr="${br.chapter_index}"]`);
+              if (sel && ovMap[String(br.chapter_index)]) sel.value = ovMap[String(br.chapter_index)];
+            });
+            chDetails.classList.remove('hidden');
+          } else {
+            chDetails.classList.add('hidden');
+            chList.innerHTML = '';
+          }
+        }
+        _updateSwapInsertTitleHint();
+        document.getElementById('swap-ins-preview-wrap')?.classList.add('hidden');
+        const m = document.getElementById('swap-insert-modal');
+        if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+      } catch (e) {
+        toast('Không tải được cấu hình video: ' + e.message, 'error');
+      }
+    }
+
+    function closeSwapInsertModal() {
+      const v = document.getElementById('swap-ins-preview-video');
+      if (v) v.pause();
+      const m = document.getElementById('swap-insert-modal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+
+    function previewSwapInsertClip(fn, roleLabel) {
+      const wrap = document.getElementById('swap-ins-preview-wrap');
+      const v = document.getElementById('swap-ins-preview-video');
+      const lbl = document.getElementById('swap-ins-preview-lbl');
+      if (!wrap || !v) return;
+      if (!fn) { v.pause(); wrap.classList.add('hidden'); return; }
+      if (lbl) lbl.textContent = `${roleLabel}: ${fn}`;
+      v.src = `/api/inserts/file/${encodeURIComponent(fn)}`;
+      wrap.classList.remove('hidden');
+    }
+
+    function _updateSwapInsertTitleHint() {
+      const ctx = state._swapInsCtx || {};
+      const stEl = document.getElementById('swap-ins-title-status');
+      const opVal = document.getElementById('swap-ins-opening')?.value || '';
+      const wantOnOp = !!document.getElementById('swap-ins-title-on-opening')?.checked && !!opVal;
+      const fields = document.getElementById('swap-ins-title-fields');
+      if (fields) fields.classList.toggle('hidden', !wantOnOp);
+      if (!stEl) return;
+      if (!opVal) {
+        stEl.textContent = ctx.oldTitleOnOpening
+          ? '🤖 Tự động: Đã bỏ Opening — nếu cần đưa Khung Tiêu đề về Chương 1, hệ thống sẽ tự đồng bộ từ bản gốc.'
+          : '🤖 Tự động: Video đang giữ Khung Tiêu đề ở Chương 1.';
+      } else if (wantOnOp && ctx.oldTitleOnOpening) {
+        stEl.textContent = '✅ Tự động: Khung Tiêu đề đang đặt ở Opening — sẽ render lại khớp độ dài Clip Opening mới (không trùng).';
+      } else if (!wantOnOp && !ctx.oldTitleOnOpening) {
+        stEl.textContent = '✅ Tự động: Video gốc đã có Khung Tiêu đề ở Chương 1 — giữ tắt trên Opening để tránh lặp 2 lần.';
+      } else {
+        stEl.textContent = '🔄 Bạn đã đổi vị trí Khung Tiêu đề — hệ thống sẽ tự động đồng bộ lại từ bản gốc để tránh trùng/mất tiêu đề.';
+      }
+    }
+
+    async function submitSwapInsertClips() {
+      const ctx = state._swapInsCtx;
+      if (!ctx) return;
+      const transition_overrides = {};
+      document.querySelectorAll('[data-swap-ch-tr]').forEach((el) => {
+        const k = el.getAttribute('data-swap-ch-tr');
+        if (k && el.value) transition_overrides[k] = el.value;
+      });
+      const payload = {
+        enqueue: true,
+        project_id: ctx.projectId,
+        output_name: ctx.outputName,
+        tweak_mode: 'insert_clips',
+        opening_clip: document.getElementById('swap-ins-opening')?.value || '',
+        transition_default: document.getElementById('swap-ins-transition')?.value || '',
+        transition_overrides,
+        ending_clip: document.getElementById('swap-ins-ending')?.value || '',
+        xfade_style: document.getElementById('swap-ins-xfade')?.value || 'fade',
+        xfade_dur: parseFloat(document.getElementById('swap-ins-xfade-dur')?.value || '0.5') || 0.5,
+        title_on_opening: !!document.getElementById('swap-ins-title-on-opening')?.checked,
+        opening_title: document.getElementById('swap-ins-open-title')?.value?.trim() || '',
+        opening_subtitle: document.getElementById('swap-ins-open-subtitle')?.value?.trim() || '',
+        overwrite_original: !!document.getElementById('swap-ins-overwrite')?.checked,
+      };
+      closeSwapInsertModal();
+      try {
+        const res = await api('/api/outputs/quick-tweak', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        toast(res?.queued ? '🎞️ Đã thêm tác vụ Đổi Clip Chèn vào hàng đợi!' : '🎞️ Đang ghép lại Clip Chèn...', 'success');
+        if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
+      } catch (e) {
+        toast('Lỗi đổi clip chèn: ' + e.message, 'error');
       }
     }
 

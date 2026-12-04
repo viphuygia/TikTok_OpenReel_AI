@@ -8196,6 +8196,7 @@ def _execute_longform_vlog_pipeline(
                 "audio_cues": eff_audio_cues,
                 "insert_cfg": insert_cfg,
                 "insert_clip_warning": insert_clip_warning,
+                "series_badge": series_badge_label,
                 "ai_source": ai_src_lbl,
                 "ai_errors": ai_err_list,
             },
@@ -11389,10 +11390,27 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         tr_ov = payload.get("transition_overrides") if isinstance(payload.get("transition_overrides"), dict) else {}
         xf_style = str(payload.get("xfade_style") or "fade").strip()
         xf_dur = float(payload.get("xfade_dur") or 0.5)
+        cur_ar_ins = str(spec.get("aspect_ratio") or "16:9")
 
-        op_fp = _ic.resolve_insert_clip(op_fn) if op_fn else None
-        en_fp = _ic.resolve_insert_clip(en_fn) if en_fn else None
-        tr_fp = _ic.resolve_insert_clip(tr_fn) if tr_fn else None
+        op_fp, _ = _ic.resolve_insert_clip_for_aspect(op_fn, cur_ar_ins, role="opening") if op_fn else (None, "none")
+        en_fp, _ = _ic.resolve_insert_clip_for_aspect(en_fn, cur_ar_ins, role="ending") if en_fn else (None, "none")
+        tr_fp, _ = _ic.resolve_insert_clip_for_aspect(tr_fn, cur_ar_ins, role="transition") if tr_fn else (None, "none")
+        eff_tr_ov: dict[str, str] = {}
+        for k_ov, v_ov in tr_ov.items():
+            sv = str(v_ov or "").strip()
+            if not sv or sv == "__none__":
+                eff_tr_ov[k_ov] = sv
+            else:
+                ov_fp, _ = _ic.resolve_insert_clip_for_aspect(sv, cur_ar_ins, role="transition")
+                eff_tr_ov[k_ov] = ov_fp.name if ov_fp is not None else sv
+
+        old_ins_cfg = spec.get("insert_cfg") if isinstance(spec.get("insert_cfg"), dict) else {}
+        old_title_on_op = bool(old_ins_cfg.get("title_on_opening", False))
+        req_title_on_op = payload.get("title_on_opening")
+        if req_title_on_op is None:
+            eff_title_on_op = bool(old_title_on_op and op_fp is not None)
+        else:
+            eff_title_on_op = bool(req_title_on_op and op_fp is not None)
 
         # Always preserve clean source (without previously inserted Opening/Transition/Ending)
         clean_src = snap.get("main_clean_video") if (snap and snap.get("main_clean_video") and Path(snap["main_clean_video"]).exists()) else None
@@ -11401,27 +11419,79 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
             snap_dir_cur.mkdir(parents=True, exist_ok=True)
             clean_src = snap_dir_cur / "main_clean.mp4"
             shutil.copy2(src_mp4, clean_src)
+
+        ch_sc = dict(snap.get("chapters") or {}) if snap else {}
+        vd_s = ch_sc.get("visual_direction") if isinstance(ch_sc.get("visual_direction"), dict) else {}
+        ov_title_txt = str(payload.get("opening_title") or spec.get("title") or ch_sc.get("video_title") or "CHUYẾN ĐI ĐÁNG NHỚ").strip()
+        ov_sub_txt = str(payload.get("opening_subtitle") if payload.get("opening_subtitle") is not None else (ch_sc.get("video_subtitle") or "")).strip()
+        ser_badge_txt = str(spec.get("series_badge") or "").strip()
+
+        # If title placement changed (Chapter 1 <-> Opening) and base_video exists, sync main_clean automatically so title never duplicates or vanishes
+        if (eff_title_on_op != old_title_on_op) and snap and snap.get("base_video") and snap.get("plan") and ch_sc:
+            clean_rebuilt = ws_dir / f".tmp_clean_ins_{int(time.time())}_{out_name}"
+            ov_dir_ins = ws_dir / f"_tweak_ov_{int(time.time())}"
+            ov_dir_ins.mkdir(parents=True, exist_ok=True)
+            rebuilt_overlays = _lf.render_vlog_remotion_overlays(
+                plan=snap["plan"],
+                chapter_script=ch_sc,
+                out_dir=ov_dir_ins,
+                aspect_ratio=cur_ar_ins,
+                channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
+                sticker_density=str(spec.get("sticker_density") or "normal"),
+                sticker_style=str(spec.get("sticker_style") or "pill_minimal"),
+                disclaimer_text=str(spec.get("disclaimer_text") or ""),
+                skip_intro_overlay=eff_title_on_op,
+                series_badge=ser_badge_txt,
+                cancel_event=PIPELINE_CANCEL_EVENT,
+            )
+            bgm_name_ins = str(spec.get("bgm_track") or "").strip()
+            bgm_fp_ins = (DIR_BGM / Path(bgm_name_ins).name) if bgm_name_ins else None
+            _lf.render_longform_ffmpeg_vlog(
+                plan=snap["plan"],
+                voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
+                srt_path=(None if (spec.get("hide_subtitles") or spec.get("mute_voice")) else snap.get("srt_path")),
+                bgm_path=(bgm_fp_ins if bgm_fp_ins and bgm_fp_ins.exists() else None),
+                output_mp4=clean_rebuilt,
+                overlays=rebuilt_overlays,
+                bgm_volume=float(spec.get("bgm_volume") if spec.get("bgm_volume") is not None else 0.13),
+                subtitle_style=str(spec.get("subtitle_style") or "editorial_clean"),
+                accent_color=str(vd_s.get("accent_color") or "#F59E0B"),
+                color_preset=str(spec.get("color_preset") or "natural"),
+                content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
+                enable_motion_zoom=bool(spec.get("enable_motion_zoom", False)),
+                disable_vibe_filter=bool(spec.get("disable_vibe_filter", False)),
+                face_privacy_cfg=spec.get("face_privacy_cfg"),
+                project_root=p_root,
+                subtitle_lang=str(spec.get("subtitle_lang") or "vi"),
+                audio_cues=(None if spec.get("mute_voice") else spec.get("audio_cues")),
+                pacing_preset=str(spec.get("pacing_preset") or "auto"),
+                keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
+                clip_audio_mode=str(spec.get("clip_audio_mode") or ("auto_duck" if spec.get("keep_clip_audio") else "off")),
+                series_badge=ser_badge_txt,
+                reuse_base_video_path=snap["base_video"],
+                cancel_event=PIPELINE_CANCEL_EVENT,
+            )
+            clean_src = clean_rebuilt
+            shutil.rmtree(ov_dir_ins, ignore_errors=True)
         main_clean_save_p = clean_src
 
         ch_breaks = _ic.extract_chapter_breaks(snap["plan"]) if (snap and snap.get("plan")) else []
         bgm_name_ins = str(spec.get("bgm_track") or "").strip()
         bgm_fp_ins = (DIR_BGM / Path(bgm_name_ins).name) if bgm_name_ins else None
-        title_on_op = bool(payload.get("title_on_opening", True))
         opening_title_webm: Path | None = None
-        if title_on_op and op_fp is not None and snap and snap.get("chapters"):
-            ch_sc = snap["chapters"]
-            vd_s = ch_sc.get("visual_direction") if isinstance(ch_sc.get("visual_direction"), dict) else {}
+        if eff_title_on_op and op_fp is not None and ch_sc:
             op_meta = _ic.probe_video_info(ffprobe_bin, op_fp)
             op_dur = float(op_meta.get("duration_sec") or 4.5)
             opening_title_webm = _lf.render_opening_title_overlay(
-                title=str(spec.get("title") or ch_sc.get("video_title") or "CHUYẾN ĐI ĐÁNG NHỚ"),
-                subtitle=str(ch_sc.get("video_subtitle") or ""),
+                title=ov_title_txt,
+                subtitle=ov_sub_txt,
                 channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
                 disclaimer_text=str(spec.get("disclaimer_text") or ""),
                 accent_color=str(vd_s.get("accent_color") or "#F59E0B"),
                 title_style=str(vd_s.get("title_style") or "cinematic_glass"),
-                aspect_ratio=str(spec.get("aspect_ratio") or "16:9"),
+                aspect_ratio=cur_ar_ins,
                 duration_sec=min(op_dur, 5.0),
+                series_badge=ser_badge_txt,
                 out_webm=ws_dir / f"_tweak_open_title_{int(time.time())}.webm",
                 cancel_event=PIPELINE_CANCEL_EVENT,
             )
@@ -11432,7 +11502,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 chapter_breaks=ch_breaks,
                 opening_mp4=op_fp,
                 transition_default_mp4=tr_fp,
-                transition_overrides=tr_ov,
+                transition_overrides=eff_tr_ov,
                 ending_mp4=en_fp,
                 xfade_style=xf_style,
                 xfade_dur=xf_dur,
@@ -11446,18 +11516,21 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
 
         new_spec = {
             **spec,
+            "title": ov_title_txt,
+            "insert_clip_warning": "",
             "insert_cfg": {
-                "opening_clip": op_fn,
-                "ending_clip": en_fn,
-                "transition_default": tr_fn,
-                "transition_overrides": tr_ov,
+                "opening_clip": op_fp.name if op_fp is not None else op_fn,
+                "ending_clip": en_fp.name if en_fp is not None else en_fn,
+                "transition_default": tr_fp.name if tr_fp is not None else tr_fn,
+                "transition_overrides": eff_tr_ov,
                 "xfade_style": xf_style,
                 "xfade_dur": xf_dur,
+                "title_on_opening": eff_title_on_op,
             },
         }
         eff_voice_wav = snap.get("voice_wav") if snap else None
         eff_srt_path = snap.get("srt_path") if snap else None
-        ch_script = dict(snap.get("chapters") or {}) if snap else {}
+        ch_script = ch_sc
 
     elif tweak_mode in ("face_privacy", "banner_subs"):
         if not snap or not snap.get("plan"):
