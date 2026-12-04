@@ -8395,6 +8395,22 @@ def _execute_longform_vlog_pipeline(
 
 def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | None = None) -> None:
     try:
+        try:
+            _du = shutil.disk_usage(PROJECT_ROOT)
+            _free_gb = _du.free / (1024 ** 3)
+            _is_ft = isinstance(getattr(req, "fast_tweak_payload", None), dict) and bool(req.fast_tweak_payload.get("output_name"))
+            _is_long = getattr(req, "pipeline_category", "short_tiktok") == "long_vlog" or float(getattr(req, "target_duration_sec", 0) or 0) > 90.0
+            _q_str = str(getattr(req, "video_quality", "") or "4k").strip().lower()
+            _min_gb = 1.0 if _is_ft else (4.0 if (_is_long or _q_str in ("4k", "2k")) else 2.0)
+            if _free_gb < _min_gb:
+                raise RuntimeError(
+                    f"Ổ đĩa ({PROJECT_ROOT.drive or '/'}) chỉ còn {_free_gb:.1f} GB trống — không đủ để render an toàn (cần tối thiểu {_min_gb:.0f} GB). Hãy dọn bớt video ở Tab 8 hoặc Kho Output!"
+                )
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
+
         ft_payload = getattr(req, "fast_tweak_payload", None)
         if isinstance(ft_payload, dict) and ft_payload.get("output_name"):
             out_n = str(ft_payload.get("output_name") or "")
@@ -11940,6 +11956,81 @@ def api_retry_failed_jobs(payload: dict[str, Any]):
             if str(h.get("retry_id") or "") not in done_ids
         ]
     return {"ok": True, "requeued": requeued}
+
+
+def _calc_dir_size_bytes(root: Path) -> int:
+    if not root.exists() or not root.is_dir():
+        return 0
+    total = 0
+    stack = [root]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                        elif entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+    return total
+
+
+@app.get("/api/system/disk-usage")
+def api_system_disk_usage(include_breakdown: bool = Query(default=False)):
+    usage = shutil.disk_usage(PROJECT_ROOT)
+    gb = 1024 ** 3
+    total_gb = round(usage.total / gb, 2)
+    used_gb = round(usage.used / gb, 2)
+    free_gb = round(usage.free / gb, 2)
+    used_pct = round((usage.used / usage.total) * 100.0, 1) if usage.total > 0 else 0.0
+    status = "critical" if free_gb < 5.0 else ("warn" if free_gb < 15.0 else "ok")
+    res: dict[str, Any] = {
+        "ok": True,
+        "drive": PROJECT_ROOT.drive or str(PROJECT_ROOT.anchor or "/"),
+        "root_path": str(PROJECT_ROOT),
+        "total_gb": total_gb,
+        "used_gb": used_gb,
+        "free_gb": free_gb,
+        "used_pct": used_pct,
+        "status": status,
+    }
+    if include_breakdown:
+        top_projects: list[dict[str, Any]] = []
+        proj_dir = PROJECT_ROOT / "projects"
+        projects_total_bytes = 0
+        if proj_dir.exists() and proj_dir.is_dir():
+            try:
+                for p_entry in os.scandir(proj_dir):
+                    if not p_entry.is_dir(follow_symlinks=False):
+                        continue
+                    sz = _calc_dir_size_bytes(Path(p_entry.path))
+                    projects_total_bytes += sz
+                    top_projects.append({
+                        "id": p_entry.name,
+                        "size_gb": round(sz / gb, 2),
+                    })
+            except Exception:
+                pass
+        top_projects.sort(key=lambda x: x["size_gb"], reverse=True)
+        ws_bytes = _calc_dir_size_bytes(PROJECT_ROOT / "04_workspace")
+        out_bytes = _calc_dir_size_bytes(PROJECT_ROOT / "05_output")
+        raw_bytes = _calc_dir_size_bytes(PROJECT_ROOT / "02_video_tho")
+        app_total_gb = round((projects_total_bytes + ws_bytes + out_bytes + raw_bytes) / gb, 2)
+        res["breakdown"] = {
+            "app_media_gb": app_total_gb,
+            "projects_gb": round(projects_total_bytes / gb, 2),
+            "workspace_gb": round(ws_bytes / gb, 2),
+            "output_gb": round(out_bytes / gb, 2),
+            "top_projects": top_projects[:6],
+        }
+    return res
 
 
 @app.get("/api/inserts")
