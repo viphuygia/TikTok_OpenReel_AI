@@ -5600,7 +5600,7 @@ def api_face_privacy_config(req: FacePrivacyConfigReq):
 
 
 @app.post("/api/face-privacy/toggle-clip")
-def api_face_privacy_toggle_clip(payload: dict[str, Any] = Body(...)):
+def api_face_privacy_toggle_clip(payload: dict[str, Any]):
     import face_privacy as _fp
 
     pid = str(payload.get("project_id") or "").strip() or ACTIVE_PROJECT_ID
@@ -11865,7 +11865,7 @@ def _agy_text_caller(model: str | None = None):
 
 
 @app.post("/api/ai/polish-brief")
-def api_ai_polish_brief(payload: dict[str, Any] = Body(...)):
+def api_ai_polish_brief(payload: dict[str, Any]):
     raw_text = str(payload.get("text") or "").strip()
     if not raw_text:
         raise HTTPException(status_code=400, detail="Hãy nhập nháp nội dung Brief trước khi nhờ AI chuốt.")
