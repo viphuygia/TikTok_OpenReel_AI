@@ -12011,6 +12011,377 @@ def api_system_disk_usage():
     }
 
 
+BACKUP_PREFS_FILE = PROJECT_ROOT / "04_workspace" / "backup_prefs.json"
+BACKUP_JOB_LOCK = threading.Lock()
+BACKUP_JOB_STATE: dict[str, Any] = {
+    "running": False,
+    "action": "",
+    "project_id": "",
+    "percent": 0,
+    "message": "",
+    "error": "",
+    "done_files": 0,
+    "total_files": 0,
+    "copied_mb": 0.0,
+    "total_mb": 0.0,
+    "finished_at": 0,
+}
+
+
+def _load_backup_prefs() -> dict[str, Any]:
+    if BACKUP_PREFS_FILE.exists():
+        try:
+            data = json.loads(BACKUP_PREFS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {"backup_root": ""}
+
+
+def _save_backup_prefs(backup_root: str) -> None:
+    try:
+        BACKUP_PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        BACKUP_PREFS_FILE.write_text(
+            json.dumps({"backup_root": str(backup_root or "").strip()}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+@app.get("/api/system/browse-dirs")
+def api_system_browse_dirs(path: str = Query(default="")):
+    prefs = _load_backup_prefs()
+    raw = str(path or "").strip()
+    if not raw:
+        drives: list[dict[str, Any]] = []
+        if os.name == "nt":
+            for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+                dp = f"{letter}:\\"
+                if os.path.exists(dp):
+                    try:
+                        du = shutil.disk_usage(dp)
+                        free_gb = round(du.free / (1024 ** 3), 1)
+                        total_gb = round(du.total / (1024 ** 3), 0)
+                    except Exception:
+                        free_gb, total_gb = 0.0, 0.0
+                    drives.append({
+                        "name": f"Ổ {letter}: (Trống {free_gb} GB / {total_gb:.0f} GB)",
+                        "path": dp,
+                        "free_gb": free_gb,
+                    })
+        else:
+            drives.append({"name": "/", "path": "/", "free_gb": round(shutil.disk_usage("/").free / (1024 ** 3), 1)})
+        return {
+            "ok": True,
+            "current_path": "",
+            "parent_path": "",
+            "dirs": drives,
+            "saved_backup_root": prefs.get("backup_root") or "",
+        }
+
+    target = Path(raw).expanduser()
+    if not target.exists() or not target.is_dir():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy thư mục: {raw}")
+    resolved = target.resolve()
+    parent_p = ""
+    if resolved.parent != resolved:
+        parent_p = str(resolved.parent)
+
+    dirs: list[dict[str, Any]] = []
+    try:
+        with os.scandir(resolved) as it:
+            for entry in it:
+                try:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                    nm = entry.name
+                    if nm.startswith("$") or nm in ("System Volume Information", "Recovery", "$RECYCLE.BIN"):
+                        continue
+                    dirs.append({"name": nm, "path": str(Path(entry.path))})
+                except Exception:
+                    pass
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=f"Không có quyền đọc thư mục: {resolved}") from exc
+    dirs.sort(key=lambda x: x["name"].lower())
+    return {
+        "ok": True,
+        "current_path": str(resolved),
+        "parent_path": parent_p,
+        "dirs": dirs,
+        "saved_backup_root": prefs.get("backup_root") or "",
+    }
+
+
+@app.post("/api/system/create-dir")
+def api_system_create_dir(payload: dict[str, Any]):
+    raw = str(payload.get("path") or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Thiếu đường dẫn thư mục cần tạo.")
+    target = Path(raw).expanduser()
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không tạo được thư mục: {exc}") from exc
+    return {"ok": True, "path": str(target.resolve())}
+
+
+def _collect_tree_files(root: Path) -> tuple[list[tuple[Path, Path, int]], int]:
+    items: list[tuple[Path, Path, int]] = []
+    total_bytes = 0
+    stack = [root]
+    while stack:
+        cur = stack.pop()
+        with os.scandir(cur) as it:
+            for entry in it:
+                if entry.is_symlink():
+                    continue
+                if entry.is_file(follow_symlinks=False):
+                    sz = entry.stat(follow_symlinks=False).st_size
+                    p = Path(entry.path)
+                    items.append((p, p.relative_to(root), sz))
+                    total_bytes += sz
+                elif entry.is_dir(follow_symlinks=False):
+                    stack.append(Path(entry.path))
+    return items, total_bytes
+
+
+def _run_backup_restore_worker(
+    action: str,
+    project_id: str,
+    src_dir: Path,
+    dst_dir: Path,
+    move_mode: bool,
+) -> None:
+    try:
+        items, total_bytes = _collect_tree_files(src_dir)
+        total_files = len(items)
+        total_mb = round(total_bytes / (1024 ** 2), 1)
+        with BACKUP_JOB_LOCK:
+            BACKUP_JOB_STATE.update({
+                "total_files": total_files,
+                "total_mb": total_mb,
+                "message": f"Đang sao chép {total_files} file ({total_mb} MB)...",
+            })
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        copied_bytes = 0
+        for idx, (src_f, rel_f, sz) in enumerate(items, start=1):
+            dst_f = dst_dir / rel_f
+            dst_f.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_f, dst_f)
+            copied_bytes += sz
+            pct = int((copied_bytes / max(1, total_bytes)) * 95) if total_bytes > 0 else int((idx / max(1, total_files)) * 95)
+            with BACKUP_JOB_LOCK:
+                BACKUP_JOB_STATE.update({
+                    "done_files": idx,
+                    "copied_mb": round(copied_bytes / (1024 ** 2), 1),
+                    "percent": min(95, max(1, pct)),
+                })
+
+        if move_mode:
+            with BACKUP_JOB_LOCK:
+                BACKUP_JOB_STATE["message"] = "Đang kiểm tra toàn vẹn & dọn bản gốc..."
+            # Verify file count at destination before removing source
+            dst_items, _ = _collect_tree_files(dst_dir)
+            if len(dst_items) < total_files:
+                raise RuntimeError(f"Kiểm tra toàn vẹn thất bại ({len(dst_items)}/{total_files} file) — giữ nguyên bản gốc!")
+            shutil.rmtree(src_dir)
+
+        verb = "Đã cất kho" if (action == "backup" and move_mode) else ("Đã sao lưu" if action == "backup" else "Đã khôi phục")
+        with BACKUP_JOB_LOCK:
+            BACKUP_JOB_STATE.update({
+                "running": False,
+                "percent": 100,
+                "message": f"✅ {verb} `{project_id}` ({total_files} file · {total_mb} MB)!",
+                "error": "",
+                "finished_at": int(time.time()),
+            })
+    except Exception as exc:
+        with BACKUP_JOB_LOCK:
+            BACKUP_JOB_STATE.update({
+                "running": False,
+                "error": str(exc),
+                "message": f"❌ Lỗi: {exc}",
+                "finished_at": int(time.time()),
+            })
+
+
+@app.get("/api/projects/backup/status")
+def api_project_backup_status():
+    prefs = _load_backup_prefs()
+    with BACKUP_JOB_LOCK:
+        st = dict(BACKUP_JOB_STATE)
+    return {"ok": True, "saved_backup_root": prefs.get("backup_root") or "", **st}
+
+
+@app.get("/api/projects/backup/list")
+def api_project_backup_list(backup_root: str = Query(...)):
+    raw = str(backup_root or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Hãy nhập hoặc chọn đường dẫn thư mục Backup.")
+    root = Path(raw).expanduser()
+    if not root.exists() or not root.is_dir():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy thư mục Backup: {raw}")
+    resolved = root.resolve()
+    _save_backup_prefs(str(resolved))
+
+    active_projects_dir = (PROJECT_ROOT / "projects").resolve()
+    items: list[dict[str, Any]] = []
+    try:
+        with os.scandir(resolved) as it:
+            for entry in it:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                p = Path(entry.path)
+                is_proj = any((p / sub).exists() for sub in ("02_video_tho", "04_workspace", "05_output", "project.json"))
+                if not is_proj:
+                    continue
+                display_name = entry.name
+                pj = p / "project.json"
+                if pj.exists():
+                    try:
+                        meta = json.loads(pj.read_text(encoding="utf-8"))
+                        if isinstance(meta, dict) and meta.get("name"):
+                            display_name = str(meta["name"])
+                    except Exception:
+                        pass
+                raw_cnt = len(list((p / "02_video_tho").iterdir())) if (p / "02_video_tho").is_dir() else 0
+                out_cnt = len([x for x in (p / "05_output").iterdir() if x.suffix.lower() == ".mp4"]) if (p / "05_output").is_dir() else 0
+                items.append({
+                    "folder_name": entry.name,
+                    "display_name": display_name,
+                    "raw_count": raw_cnt,
+                    "output_count": out_cnt,
+                    "exists_in_active": (active_projects_dir / entry.name).exists(),
+                    "mtime": int(entry.stat(follow_symlinks=False).st_mtime),
+                })
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=f"Không có quyền đọc: {resolved}") from exc
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    return {"ok": True, "backup_root": str(resolved), "items": items}
+
+
+@app.post("/api/projects/backup")
+def api_project_backup(payload: dict[str, Any]):
+    pid = str(payload.get("project_id") or "").strip()
+    backup_root_raw = str(payload.get("backup_root") or "").strip()
+    mode = str(payload.get("mode") or "copy").strip().lower()
+    if mode not in ("copy", "move"):
+        mode = "copy"
+    if not pid or not backup_root_raw:
+        raise HTTPException(status_code=400, detail="Thiếu project_id hoặc đường dẫn thư mục Backup.")
+    if mode == "move":
+        _assert_project_mutable(pid)
+
+    src_dir = get_project_root(pid).resolve()
+    if not src_dir.exists() or not src_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy thư mục project: {pid}")
+    if src_dir == PROJECT_ROOT.resolve():
+        raise HTTPException(status_code=400, detail="Không thể backup thư mục gốc mặc định.")
+
+    dest_root = Path(backup_root_raw).expanduser()
+    try:
+        dest_root.mkdir(parents=True, exist_ok=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không tạo được thư mục đích: {exc}") from exc
+    dest_root_res = dest_root.resolve()
+    dst_dir = (dest_root_res / src_dir.name).resolve()
+    if dst_dir == src_dir or dst_dir.is_relative_to(src_dir):
+        raise HTTPException(status_code=400, detail="Thư mục Backup không được nằm bên trong chính Project nguồn.")
+
+    _, src_bytes = _collect_tree_files(src_dir)
+    free_dst = shutil.disk_usage(dest_root_res).free
+    if free_dst < int(src_bytes * 1.02):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Ổ đĩa đích chỉ còn {free_dst / (1024**3):.1f} GB, không đủ chứa project ({src_bytes / (1024**3):.1f} GB).",
+        )
+
+    _save_backup_prefs(str(dest_root_res))
+    with BACKUP_JOB_LOCK:
+        if BACKUP_JOB_STATE.get("running"):
+            raise HTTPException(status_code=409, detail="Đang có tác vụ Backup/Khôi phục khác đang chạy.")
+        BACKUP_JOB_STATE.update({
+            "running": True,
+            "action": "backup",
+            "project_id": pid,
+            "percent": 1,
+            "message": f"Đang chuẩn bị {'cất kho' if mode == 'move' else 'sao lưu'} `{pid}`...",
+            "error": "",
+            "done_files": 0,
+            "total_files": 0,
+            "copied_mb": 0.0,
+            "total_mb": 0.0,
+        })
+
+    threading.Thread(
+        target=_run_backup_restore_worker,
+        args=("backup", pid, src_dir, dst_dir, mode == "move"),
+        daemon=True,
+    ).start()
+    return {"ok": True, "started": True, "dst_dir": str(dst_dir)}
+
+
+@app.post("/api/projects/restore")
+def api_project_restore(payload: dict[str, Any]):
+    backup_root_raw = str(payload.get("backup_root") or "").strip()
+    folder_name = Path(str(payload.get("folder_name") or "").strip()).name
+    mode = str(payload.get("mode") or "copy").strip().lower()
+    overwrite = bool(payload.get("overwrite", False))
+    if mode not in ("copy", "move"):
+        mode = "copy"
+    if not backup_root_raw or not folder_name:
+        raise HTTPException(status_code=400, detail="Thiếu đường dẫn kho Backup hoặc tên Project cần khôi phục.")
+
+    src_dir = (Path(backup_root_raw).expanduser().resolve() / folder_name).resolve()
+    if not src_dir.exists() or not src_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy bản backup: {src_dir}")
+
+    active_projects_dir = (PROJECT_ROOT / "projects").resolve()
+    active_projects_dir.mkdir(parents=True, exist_ok=True)
+    target_name = folder_name
+    dst_dir = (active_projects_dir / target_name).resolve()
+    if dst_dir.exists():
+        if overwrite:
+            _assert_project_mutable(target_name)
+        else:
+            target_name = f"{folder_name}_restored_{int(time.time()) % 10000}"
+            dst_dir = (active_projects_dir / target_name).resolve()
+
+    _, src_bytes = _collect_tree_files(src_dir)
+    free_ssd = shutil.disk_usage(active_projects_dir).free
+    if free_ssd < int(src_bytes * 1.02):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Ổ đĩa App chỉ còn {free_ssd / (1024**3):.1f} GB, không đủ để khôi phục ({src_bytes / (1024**3):.1f} GB).",
+        )
+
+    _save_backup_prefs(str(Path(backup_root_raw).expanduser().resolve()))
+    with BACKUP_JOB_LOCK:
+        if BACKUP_JOB_STATE.get("running"):
+            raise HTTPException(status_code=409, detail="Đang có tác vụ Backup/Khôi phục khác đang chạy.")
+        BACKUP_JOB_STATE.update({
+            "running": True,
+            "action": "restore",
+            "project_id": target_name,
+            "percent": 1,
+            "message": f"Đang khôi phục `{target_name}` về ổ App...",
+            "error": "",
+            "done_files": 0,
+            "total_files": 0,
+            "copied_mb": 0.0,
+            "total_mb": 0.0,
+        })
+
+    threading.Thread(
+        target=_run_backup_restore_worker,
+        args=("restore", target_name, src_dir, dst_dir, mode == "move"),
+        daemon=True,
+    ).start()
+    return {"ok": True, "started": True, "target_project_id": target_name}
+
+
 @app.get("/api/inserts")
 def api_list_inserts(role: str = Query("")):
     import insert_clips as _ic
