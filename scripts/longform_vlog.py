@@ -603,6 +603,137 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
 }
 
 
+def _detect_clip_audio_pauses_and_speech(
+    clip_path: Path,
+    ffmpeg_bin: str,
+    clip_dur: float = 0.0,
+) -> tuple[list[float], list[tuple[float, float]]]:
+    """Detect silence pause midpoints and active speech intervals using FFmpeg silencedetect."""
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg_bin,
+                "-hide_banner",
+                "-nostats",
+                "-i",
+                str(clip_path),
+                "-vn",
+                "-af",
+                "silencedetect=n=-30dB:d=0.28",
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=25,
+        )
+    except Exception:
+        return [], []
+
+    stderr = proc.stderr or ""
+    if "Audio:" not in stderr:
+        return [], []
+
+    pauses: list[float] = []
+    speech_intervals: list[tuple[float, float]] = []
+    cur_sil_start: float | None = None
+    prev_sil_end = 0.0
+    re_start = re.compile(r"silence_start:\s*([0-9]+(?:\.[0-9]+)?)")
+    re_end = re.compile(r"silence_end:\s*([0-9]+(?:\.[0-9]+)?)")
+
+    for line in stderr.splitlines():
+        m_st = re_start.search(line)
+        if m_st:
+            s_st = float(m_st.group(1))
+            if s_st - prev_sil_end >= 0.55:
+                speech_intervals.append((round(prev_sil_end, 3), round(s_st, 3)))
+            cur_sil_start = s_st
+            continue
+        m_en = re_end.search(line)
+        if m_en:
+            s_en = float(m_en.group(1))
+            if cur_sil_start is not None:
+                pauses.append(round((cur_sil_start + s_en) / 2.0, 3))
+                cur_sil_start = None
+            prev_sil_end = s_en
+
+    if cur_sil_start is not None and clip_dur > cur_sil_start + 0.1:
+        pauses.append(round((cur_sil_start + clip_dur) / 2.0, 3))
+    elif cur_sil_start is None and clip_dur > prev_sil_end + 0.55:
+        speech_intervals.append((round(prev_sil_end, 3), round(clip_dur, 3)))
+
+    return pauses, speech_intervals
+
+
+def _snap_segments_to_speech_pauses(segments: list[dict[str, Any]], ffmpeg_bin: str) -> None:
+    """Snap segment end boundaries to nearby audio pauses and annotate has_speech."""
+    if not segments:
+        return
+    from concurrent.futures import ThreadPoolExecutor
+
+    unique_clips: dict[str, tuple[Path, float]] = {}
+    for seg in segments:
+        ap = str(seg.get("abs_path") or "").strip()
+        if not ap or ap in unique_clips:
+            continue
+        p = Path(ap)
+        if p.exists() and p.is_file():
+            unique_clips[ap] = (p, float(seg.get("clip_duration_sec") or seg.get("end") or 0.0))
+
+    audio_map: dict[str, tuple[list[float], list[tuple[float, float]]]] = {}
+    if unique_clips:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futs = {
+                ap: pool.submit(_detect_clip_audio_pauses_and_speech, cp, ffmpeg_bin, cdur)
+                for ap, (cp, cdur) in unique_clips.items()
+            }
+            for ap, fut in futs.items():
+                try:
+                    audio_map[ap] = fut.result(timeout=30)
+                except Exception:
+                    audio_map[ap] = ([], [])
+
+    n_segs = len(segments)
+    for i, seg in enumerate(segments):
+        ap = str(seg.get("abs_path") or "").strip()
+        pauses, speech_intervals = audio_map.get(ap, ([], []))
+        st = float(seg.get("start") or 0.0)
+        en = float(seg.get("end") or st)
+        clip_dur = float(seg.get("clip_duration_sec") or 0.0)
+        upper_bound = clip_dur if clip_dur > st else (en + 1.8)
+
+        new_en = en
+        if pauses:
+            cands = [p for p in pauses if (en - 1.2) <= p <= min(upper_bound, en + 1.8) and (p - st) >= 1.6]
+            if cands:
+                fwd = [p for p in cands if p >= en - 0.5]
+                pick_pool = fwd if fwd else cands
+                new_en = min(pick_pool, key=lambda p: abs(p - en))
+
+        if i + 1 < n_segs:
+            nxt = segments[i + 1]
+            if str(nxt.get("abs_path") or "").strip() == ap:
+                nxt_st = float(nxt.get("start") or 0.0)
+                if nxt_st > st and new_en > nxt_st and (nxt_st - st) >= 1.6:
+                    new_en = nxt_st
+
+        new_en = max(st + 1.5, min(upper_bound, new_en))
+        seg_dur = max(0.1, new_en - st)
+        seg["end"] = round(new_en, 2)
+        seg["duration"] = round(seg_dur, 2)
+
+        ov_total = 0.0
+        has_long_speech = False
+        for sp_st, sp_en in speech_intervals:
+            ov = min(new_en, sp_en) - max(st, sp_st)
+            if ov > 0.0:
+                ov_total += ov
+                if ov >= 0.8:
+                    has_long_speech = True
+        seg["has_speech"] = bool(has_long_speech and ov_total >= 0.35 * seg_dur)
+
+
 PACING_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
     "auto": {},
     "chill": {
@@ -738,6 +869,7 @@ def build_longform_timeline_plan(
                         "start": round(st, 2),
                         "end": en,
                         "duration": round(en - st, 2),
+                        "clip_duration_sec": round(c_dur, 2),
                         "speed": 1.0,
                     }
                 )
@@ -770,10 +902,17 @@ def build_longform_timeline_plan(
                             "start": st,
                             "end": round(st + use_dur, 2),
                             "duration": use_dur,
+                            "clip_duration_sec": round(c_dur, 2),
                             "speed": 1.0,
                         }
                     )
                     needed -= use_dur
+
+    # Smart Cut: snap shot boundaries to nearby audio pauses & mark speech shots (fast FFmpeg silencedetect)
+    try:
+        _snap_segments_to_speech_pauses(segments, ffmpeg_bin=find_binary("ffmpeg"))
+    except Exception:
+        pass
 
     # Assign timeline timestamps and clean Chapters
     cursor = 0.0
@@ -2750,6 +2889,11 @@ def build_longform_voice_and_srt(
     sfx_events: list[dict[str, Any]] = []
     chaps_with_inline_sfx: set[int] = set()
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
+    speech_tl_windows: list[tuple[float, float]] = [
+        (float(s.get("timeline_start") or 0.0), float(s.get("timeline_end") or 0.0))
+        for s in (plan.get("segments") or [])
+        if s.get("has_speech") and float(s.get("timeline_end") or 0.0) > float(s.get("timeline_start") or 0.0) + 0.5
+    ]
 
     for ch_idx in sorted(blocks_by_chap.keys()):
         ch_blocks = blocks_by_chap[ch_idx]
@@ -2793,6 +2937,13 @@ def build_longform_voice_and_srt(
                 max_early_lead = 0.75 if tight_mode else 1.25
                 desired_t = min(latest_start, max(win_st, anchor_t - max_early_lead))
                 cursor_t = max(cursor_t, desired_t)
+                if speech_tl_windows and ch_idx not in (0, 999):
+                    for sp_st, sp_en in speech_tl_windows:
+                        if sp_st - 0.15 <= cursor_t < sp_en - 0.35:
+                            nudge_t = sp_en + 0.12
+                            if nudge_t <= latest_start and (nudge_t - cursor_t) <= (1.6 if tight_mode else 2.8):
+                                cursor_t = nudge_t
+                            break
             if cursor_t + 0.8 >= win_en:
                 break
             max_samples_in_win = max(0, int(round((win_en - cursor_t) * sr)))
@@ -4080,7 +4231,9 @@ def render_longform_ffmpeg_vlog(
                         "-vf", c_vf, *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                     ]
                     if keep_clip_audio:
-                        c.extend(["-af", "aresample=44100", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k"])
+                        _fo_st = max(0.05, cand_dur - 0.08)
+                        _af_seg = f"aresample=44100,afade=t=in:st=0:d=0.06,afade=t=out:st={_fo_st:.3f}:d=0.08"
+                        c.extend(["-af", _af_seg, "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k"])
                     else:
                         c.append("-an")
                     c.append(str(seg_out))
@@ -4497,6 +4650,12 @@ def render_longform_ffmpeg_vlog(
                 has_bgm_bed = True
 
             a_map = ""
+            _is_fast_pace = bool(vp_prof.get("tight_pacing"))
+            _clip_duck_flt = (
+                "[clipa][v_sc_clip]sidechaincompress=threshold=0.035:ratio=2.0:attack=40:release=180:makeup=1[clip_ducked]"
+                if _is_fast_pace
+                else "[clipa][v_sc_clip]sidechaincompress=threshold=0.032:ratio=2.4:attack=50:release=260:makeup=1[clip_ducked]"
+            )
             if voice_idx is not None and has_clip_bed and has_bgm_bed:
                 if raw_full_clip:
                     filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_bgm][v_mix]")
@@ -4504,7 +4663,7 @@ def render_longform_ffmpeg_vlog(
                     filter_parts.append("[v_mix][clipa][bgm_ducked]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 else:
                     filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=3[v_sc_clip][v_sc_bgm][v_mix]")
-                    filter_parts.append("[clipa][v_sc_clip]sidechaincompress=threshold=0.030:ratio=2.8:attack=60:release=450:makeup=1[clip_ducked]")
+                    filter_parts.append(_clip_duck_flt)
                     filter_parts.append("[bgma][v_sc_bgm]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bgm_ducked]")
                     filter_parts.append("[v_mix][clip_ducked][bgm_ducked]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
@@ -4514,7 +4673,7 @@ def render_longform_ffmpeg_vlog(
                     filter_parts.append("[v_mix][clipa]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 else:
                     filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_clip][v_mix]")
-                    filter_parts.append("[clipa][v_sc_clip]sidechaincompress=threshold=0.030:ratio=2.8:attack=60:release=450:makeup=1[clip_ducked]")
+                    filter_parts.append(_clip_duck_flt)
                     filter_parts.append("[v_mix][clip_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif voice_idx is not None and has_bgm_bed:
