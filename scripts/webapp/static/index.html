@@ -5873,7 +5873,8 @@
         const hist = Array.isArray(p.session_history) ? p.session_history : [];
         if (hist.length > 0 && (p.stopped || !p.running || hist.length > 1)) {
           sessEl.classList.remove('hidden');
-          sessEl.innerHTML = `<div class="text-[10px] text-cyan-300 font-semibold">📊 Kết quả trong lượt chạy (${hist.length} tác vụ):</div>` + hist.map((hItem) => {
+          const hasRetryableErr = hist.some((x) => x.status === 'error' && x.retry_id);
+          sessEl.innerHTML = `<div class="flex items-center justify-between gap-2"><div class="text-[10px] text-cyan-300 font-semibold">📊 Kết quả trong lượt chạy (${hist.length} tác vụ):</div>${hasRetryableErr ? `<button type="button" onclick="retryFailedPipelineJobs([])" class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-[10px] font-semibold text-rose-200">🔄 Chạy lại tất cả lỗi</button>` : ''}</div>` + hist.map((hItem) => {
             const isL = hItem.pipeline_category === 'long_vlog';
             const stIcon = hItem.status === 'done' ? '✅' : (hItem.status === 'stopped' ? '⏹️' : '❌');
             const stCls = hItem.status === 'done'
@@ -5889,6 +5890,7 @@
               </div>
               <div class="flex items-center gap-1.5 shrink-0 text-[10px] opacity-85">
                 ${hItem.status === 'done' ? `<button type="button" onclick="switchTab('tab6')" class="px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200">🎬 Mở Kho Video</button>` : ''}
+                ${(hItem.status === 'error' && hItem.retry_id) ? `<button type="button" onclick="retryFailedPipelineJobs(['${escapeHtml(hItem.retry_id)}'])" class="px-1.5 py-0.5 rounded bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-100 font-semibold">🔄 Thử lại</button>` : ''}
                 <span class="mono">${escapeHtml(hItem.finished_at || '')}</span>
               </div>
             </div>`;
@@ -8603,6 +8605,20 @@
         pollPipelineStatus(false);
       } catch (e) {
         toast(e.message, 'error');
+      }
+    }
+
+    async function retryFailedPipelineJobs(retryIds = []) {
+      try {
+        const res = await api('/api/pipeline/retry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ retry_ids: Array.isArray(retryIds) ? retryIds : [] }),
+        });
+        toast(`🔄 Đã đưa lại ${res?.requeued || 1} tác vụ lỗi vào hàng đợi!`, 'success');
+        if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
+      } catch (e) {
+        toast('Không thể chạy lại tác vụ lỗi: ' + e.message, 'error');
       }
     }
 

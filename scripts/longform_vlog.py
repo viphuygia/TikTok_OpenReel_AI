@@ -4426,6 +4426,11 @@ def render_longform_ffmpeg_vlog(
                 )
                 p_ov = _run_cancellable_subprocess(comp_cmd, cancel_event=cancel_event, timeout=1800)
                 if p_ov.returncode != 0 and vcodec_seg == "h264_nvenc":
+                    nv_err = "\n".join(
+                        ln for ln in (p_ov.stderr or "").splitlines()
+                        if any(k in ln.lower() for k in ("error", "failed", "cannot", "invalid", "no space", "nvenc", "cuda"))
+                    )[-260:]
+                    print(f"[LongForm WARN] Overlay pass NVENC lỗi, fallback libx264: {nv_err}")
                     comp_cmd_cpu = comp_cmd[:ov_tail_idx] + [
                         *thread_args,
                         "-c:v", "libx264", "-preset", "fast", "-crf", cpu_crf_seg,
@@ -4435,7 +4440,12 @@ def render_longform_ffmpeg_vlog(
                     ]
                     p_ov = _run_cancellable_subprocess(comp_cmd_cpu, cancel_event=cancel_event, timeout=1800)
                 if p_ov.returncode != 0:
-                    raise RuntimeError(f"FFmpeg overlay pass lỗi: {(p_ov.stderr or '')[-300:]}")
+                    err_lines = [
+                        ln.strip() for ln in (p_ov.stderr or "").splitlines()
+                        if ln.strip() and not ln.strip().startswith("[libx264 @")
+                    ]
+                    err_summary = (" | ".join(err_lines[-8:]) if err_lines else (p_ov.stderr or ""))[-600:]
+                    raise RuntimeError(f"FFmpeg overlay pass lỗi: {err_summary}")
                 if cur_video_in != merged_video and cur_video_in.exists():
                     cur_video_in.unlink(missing_ok=True)
                 elif cur_video_in == merged_video and merged_video.exists():

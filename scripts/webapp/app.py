@@ -6869,6 +6869,8 @@ ACTIVE_PIPELINE_PROCS: list[subprocess.Popen[Any]] = []
 _PIPELINE_THREAD_ID: int | None = None
 _ORIG_SUBPROCESS_RUN = subprocess.run
 
+FAILED_JOB_REQUESTS: dict[str, dict[str, Any]] = {}
+
 PIPELINE_STATE: dict[str, Any] = {
     "running": False,
     "stop_after_current": False,
@@ -9467,6 +9469,10 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     last_single_message = str(PIPELINE_STATE.get("message") or "")
                     last_single_tab = str(PIPELINE_STATE.get("current_tab") or "tab5")
                     out_files = _extract_result_output_files(last_single_result)
+                    retry_id = ""
+                    if err:
+                        retry_id = f"{pid}_{int(time.time() * 1000)}_{q_idx}"
+                        FAILED_JOB_REQUESTS[retry_id] = job_req.model_dump()
                     PIPELINE_STATE["queue_completed"] = int(PIPELINE_STATE.get("queue_completed") or 0) + 1
                     PIPELINE_STATE["session_history"] = (
                         PIPELINE_STATE.get("session_history", [])
@@ -9477,6 +9483,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                                 "pipeline_category": job_summary["pipeline_category"],
                                 "duration_sec": job_summary["duration_sec"],
                                 "status": "done" if not err else "error",
+                                "retry_id": retry_id,
                                 "output_files": out_files,
                                 "detail": err or (", ".join(out_files) if out_files else "Hoàn tất"),
                                 "finished_at": time.strftime("%H:%M:%S"),
@@ -9534,6 +9541,8 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 with PIPELINE_LOCK:
                     ACTIVE_PIPELINE_JOB_ITEM = None
                     _persist_live_queue_locked()
+                    retry_id = f"{pid}_{int(time.time() * 1000)}_{q_idx}"
+                    FAILED_JOB_REQUESTS[retry_id] = job_req.model_dump()
                     PIPELINE_STATE["queue_completed"] = int(PIPELINE_STATE.get("queue_completed") or 0) + 1
                     PIPELINE_STATE["session_history"] = (
                         PIPELINE_STATE.get("session_history", [])
@@ -9544,6 +9553,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                                 "pipeline_category": job_summary["pipeline_category"],
                                 "duration_sec": job_summary["duration_sec"],
                                 "status": "error",
+                                "retry_id": retry_id,
                                 "output_files": [],
                                 "detail": str(exc)[:140],
                                 "finished_at": time.strftime("%H:%M:%S"),
@@ -11891,6 +11901,45 @@ def api_ai_polish_brief(payload: dict[str, Any]):
     if (out.startswith('"') and out.endswith('"')) or (out.startswith("'") and out.endswith("'")):
         out = out[1:-1].strip()
     return {"ok": True, "polished_text": out}
+
+
+@app.post("/api/pipeline/retry")
+def api_retry_failed_jobs(payload: dict[str, Any]):
+    raw_ids = payload.get("retry_ids")
+    target_ids: list[str] = []
+    if isinstance(raw_ids, list) and raw_ids:
+        target_ids = [str(x).strip() for x in raw_ids if str(x).strip()]
+    else:
+        with PIPELINE_LOCK:
+            target_ids = [
+                str(h.get("retry_id") or "").strip()
+                for h in (PIPELINE_STATE.get("session_history") or [])
+                if h.get("status") == "error" and str(h.get("retry_id") or "").strip()
+            ]
+    if not target_ids:
+        raise HTTPException(status_code=400, detail="Không có tác vụ lỗi nào để chạy lại.")
+
+    requeued = 0
+    done_ids: set[str] = set()
+    for rid in target_ids:
+        req_dict = FAILED_JOB_REQUESTS.get(rid)
+        if not req_dict:
+            continue
+        q_req = OneClickPipelineReq(**{**req_dict, "sync": False})
+        api_run_all_pipeline(q_req)
+        requeued += 1
+        done_ids.add(rid)
+        FAILED_JOB_REQUESTS.pop(rid, None)
+
+    if requeued == 0:
+        raise HTTPException(status_code=404, detail="Không còn cấu hình gốc của tác vụ lỗi (có thể server vừa khởi động lại).")
+
+    with PIPELINE_LOCK:
+        PIPELINE_STATE["session_history"] = [
+            h for h in (PIPELINE_STATE.get("session_history") or [])
+            if str(h.get("retry_id") or "") not in done_ids
+        ]
+    return {"ok": True, "requeued": requeued}
 
 
 @app.get("/api/inserts")

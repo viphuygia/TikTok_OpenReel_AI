@@ -2266,7 +2266,6 @@ def apply_face_privacy_to_clip(
         "tv",
         "-c:a",
         "copy",
-        "-shortest",
         "-movflags",
         "+faststart",
         str(tmp_out),
