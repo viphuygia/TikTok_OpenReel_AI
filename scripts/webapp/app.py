@@ -11876,7 +11876,7 @@ def api_quick_tweak_output(payload: dict[str, Any]):
             fast_tweak_payload=payload,
             sync=False,
         )
-        res_q = api_run_all_pipeline(q_req)
+        res_q = api_pipeline_run_all(q_req)
         return {"ok": True, "queued": True, "pipeline": res_q}
     return _execute_quick_tweak_output(payload)
 
@@ -11950,7 +11950,7 @@ def api_retry_failed_jobs(payload: dict[str, Any]):
         if not req_dict:
             continue
         q_req = OneClickPipelineReq(**{**req_dict, "sync": False})
-        api_run_all_pipeline(q_req)
+        api_pipeline_run_all(q_req)
         requeued += 1
         done_ids.add(rid)
         FAILED_JOB_REQUESTS.pop(rid, None)
