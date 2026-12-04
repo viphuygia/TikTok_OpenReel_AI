@@ -382,9 +382,13 @@
                 </div>
               </div>
               <div>
-                <div class="flex items-center justify-between gap-2 mb-1">
+                <div class="flex items-center justify-between gap-2 mb-1 flex-wrap">
                   <label class="text-[11px] text-amber-200 font-medium">📝 AI Brief / Nội dung &amp; Bối cảnh Vlog (Để AI viết sát cảnh &amp; đúng ý)</label>
-                  <button type="button" id="btn-save-lf-brief" onclick="saveModalProjectBrief('long')" class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[10px] font-semibold text-amber-200">💾 Lưu Brief này</button>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" id="btn-undo-lf-brief" onclick="undoPolishProjectBrief()" class="hidden px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-[10px] font-semibold text-zinc-200" title="Quay lại bản gõ thô trước khi AI chuốt">↩️ Hoàn tác</button>
+                    <button type="button" id="btn-polish-lf-brief" onclick="polishModalProjectBrief()" class="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-[10px] font-semibold text-cyan-200" title="AI sửa lỗi chính tả &amp; make up câu chữ mượt mà đúng bối cảnh">✨ AI Chuốt</button>
+                    <button type="button" id="btn-save-lf-brief" onclick="saveModalProjectBrief('long')" class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[10px] font-semibold text-amber-200">💾 Lưu</button>
+                  </div>
                 </div>
                 <textarea id="longform-topic-note" rows="4" placeholder="Mô tả chi tiết chuyến đi / bối cảnh, địa điểm, nhân vật, cảm xúc từng chặng, lưu ý từ cấm hoặc thông điệp muốn nhấn mạnh..." class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 leading-relaxed"></textarea>
               </div>
@@ -8224,6 +8228,48 @@
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = origTxt; }
       }
+    }
+
+    async function polishModalProjectBrief() {
+      const ta = document.getElementById('longform-topic-note');
+      const rawText = (ta?.value || '').trim();
+      if (!rawText) return toast('Hãy gõ nháp vài ý trước để AI chuốt giúp bạn!', 'warn');
+      const btn = document.getElementById('btn-polish-lf-brief');
+      const undoBtn = document.getElementById('btn-undo-lf-brief');
+      const origTxt = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang chuốt...'; }
+      try {
+        state._lfBriefBackup = ta.value;
+        const res = await api('/api/ai/polish-brief', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: rawText,
+            vibe: document.getElementById('auto-content-vibe')?.value || '',
+            title: document.getElementById('longform-title')?.value?.trim() || '',
+            project_id: getActiveModalProjectId() || '',
+          }),
+        });
+        if (res?.polished_text && ta) {
+          ta.value = res.polished_text;
+          if (undoBtn) undoBtn.classList.remove('hidden');
+          toast('✨ AI đã chuốt lại Brief! Bấm 💾 Lưu nếu ưng ý hoặc ↩️ Hoàn tác.', 'success');
+        }
+      } catch (e) {
+        toast('Lỗi AI chuốt Brief: ' + e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+      }
+    }
+
+    function undoPolishProjectBrief() {
+      const ta = document.getElementById('longform-topic-note');
+      const undoBtn = document.getElementById('btn-undo-lf-brief');
+      if (ta && typeof state._lfBriefBackup === 'string') {
+        ta.value = state._lfBriefBackup;
+      }
+      if (undoBtn) undoBtn.classList.add('hidden');
+      toast('↩️ Đã quay lại bản Brief gốc.', 'info');
     }
 
     async function loadLongformClips(projectId = '') {

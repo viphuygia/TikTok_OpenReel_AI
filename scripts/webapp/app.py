@@ -11864,6 +11864,35 @@ def _agy_text_caller(model: str | None = None):
     return _call
 
 
+@app.post("/api/ai/polish-brief")
+def api_ai_polish_brief(payload: dict[str, Any] = Body(...)):
+    raw_text = str(payload.get("text") or "").strip()
+    if not raw_text:
+        raise HTTPException(status_code=400, detail="Hãy nhập nháp nội dung Brief trước khi nhờ AI chuốt.")
+    vibe = str(payload.get("vibe") or "").strip()
+    title = str(payload.get("title") or "").strip()
+
+    prompt = (
+        "Bạn là biên tập viên nội dung Vlog / TikTok chuyên nghiệp.\n"
+        "Hãy đọc bản nháp Brief do người dùng gõ nhanh bên dưới và tinh chỉnh lại:\n"
+        "1. Sửa sạch lỗi chính tả, dấu tiếng Việt, lỗi đánh máy và các từ viết tắt (vd: ts, ko, dc, đc...).\n"
+        "2. Giữ nguyên 100% tên riêng, địa danh, tên xe/sản phẩm, con số; TUYỆT ĐỐI KHÔNG tự bịa thêm sự kiện không có trong bản nháp.\n"
+        "3. Sắp xếp câu chữ mượt mà, tự nhiên, giàu bối cảnh & cảm xúc hơn"
+        + (f" theo tone/vibe '{vibe}'" if vibe else "")
+        + " để làm đầu vào cho AI viết kịch bản Vlog sát cảnh (khoảng 2–6 câu súc tích).\n"
+        "4. Chỉ trả về DUY NHẤT đoạn Brief đã chuốt, không lời chào, không giải thích, không ngoặc kép, không markdown.\n\n"
+        + (f"Tiêu đề tham khảo: {title}\n" if title else "")
+        + f"Bản nháp gốc:\n{raw_text}"
+    )
+    caller = _agy_text_caller()
+    out = caller(prompt).strip()
+    if not out:
+        raise HTTPException(status_code=502, detail="AI tạm thời chưa phản hồi, bạn thử bấm lại sau vài giây nhé.")
+    if (out.startswith('"') and out.endswith('"')) or (out.startswith("'") and out.endswith("'")):
+        out = out[1:-1].strip()
+    return {"ok": True, "polished_text": out}
+
+
 @app.get("/api/inserts")
 def api_list_inserts(role: str = Query("")):
     import insert_clips as _ic
