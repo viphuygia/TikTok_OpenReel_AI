@@ -373,6 +373,168 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     );
   }
 
+  if (variant === 'route_tracker') {
+    const parts = label.split(/→|->/).map((x) => x.trim()).filter(Boolean);
+    const origin = parts.length >= 2 ? parts[0] : (sublabel || 'XUẤT PHÁT');
+    const dest = parts.length >= 2 ? parts.slice(1).join(' → ') : label;
+    const progressPct = interpolate(frame, [10, Math.max(26, durationInFrames - 18)], [0, 100], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+    const iconSize = isLandscape ? 52 : 44;
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
+        <div
+          style={{
+            position: 'absolute',
+            ...posStyle,
+            transform: `translateY(${interpolate(enter, [0, 1], [18, 0])}px) scale(${interpolate(enter, [0, 1], [0.92, 1])})`,
+            opacity: enter * exit,
+            padding: isLandscape ? '14px 22px' : '12px 16px',
+            borderRadius: 18,
+            background: 'rgba(11, 15, 25, 0.84)',
+            border: `1.5px solid ${accentColor}99`,
+            boxShadow: `0 16px 36px rgba(0,0,0,0.42)`,
+            minWidth: isLandscape ? 320 : 250,
+            maxWidth: isLandscape ? 480 : 340,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 700, fontSize: isLandscape ? 14 : 12, color: '#CBD5E1', textTransform: 'uppercase' }}>{origin}</span>
+            <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 800, fontSize: isLandscape ? 15 : 13, color: accentColor, textTransform: 'uppercase' }}>{dest}</span>
+          </div>
+          <div style={{ position: 'relative', height: iconSize, display: 'flex', alignItems: 'center' }}>
+            <div style={{ width: '100%', height: 4, borderRadius: 99, background: 'rgba(255,255,255,0.16)', overflow: 'hidden' }}>
+              <div style={{ width: `${progressPct}%`, height: '100%', background: accentColor, borderRadius: 99 }} />
+            </div>
+            <div style={{ position: 'absolute', left: `calc(${progressPct}% - ${Math.round(iconSize / 2)}px)`, top: 0, filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.45))' }}>
+              <SharedLottieSticker stem={lottieStem} size={iconSize} startFrame={0} />
+            </div>
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (variant === 'context_note') {
+    const barH = interpolate(frame, [4, 22], [0, 100], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
+        <div
+          style={{
+            position: 'absolute',
+            ...posStyle,
+            transform: `translateX(${interpolate(enter, [0, 1], [slideFromX, 0])}px)`,
+            opacity: enter * exit,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            padding: isLandscape ? '12px 18px' : '10px 14px',
+            borderRadius: 16,
+            background: 'rgba(15, 23, 42, 0.78)',
+            border: '1px solid rgba(255,255,255,0.18)',
+            boxShadow: '0 14px 30px rgba(0,0,0,0.38)',
+            maxWidth: isLandscape ? 460 : 320,
+          }}
+        >
+          <div style={{ width: 5, height: isLandscape ? 44 : 38, borderRadius: 99, background: 'rgba(255,255,255,0.14)', overflow: 'hidden', flexShrink: 0 }}>
+            <div style={{ width: '100%', height: `${barH}%`, background: accentColor, borderRadius: 99 }} />
+          </div>
+          <div style={{ flexShrink: 0 }}>
+            <SharedLottieSticker stem={lottieStem} size={isLandscape ? 48 : 40} startFrame={0} />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 800, fontSize: isLandscape ? 12 : 11, color: accentColor, letterSpacing: 1, textTransform: 'uppercase' }}>
+              {sublabel || 'GHI CHÚ BỐI CẢNH'}
+            </span>
+            <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 700, fontSize: isLandscape ? 17 : 15, color: '#F8FAFC', lineHeight: 1.25 }}>
+              {label}
+            </span>
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (variant === 'reaction_bubble') {
+    const bubblePop = spring({ frame: Math.max(0, frame - 3), fps, config: { damping: 9, stiffness: 210 } });
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
+        <div
+          style={{
+            position: 'absolute',
+            ...posStyle,
+            transform: `translateY(${bobY * 0.8}px) scale(${interpolate(bubblePop, [0, 1], [0.5, 1])}) rotate(${isLeft ? -1.5 : 1.5}deg)`,
+            opacity: enter * exit,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: isLandscape ? '11px 18px' : '9px 14px',
+            borderRadius: '22px 22px 22px 6px',
+            background: '#FFFFFF',
+            border: `3px solid #0F172A`,
+            boxShadow: `6px 6px 0px ${accentColor}`,
+            maxWidth: isLandscape ? 420 : 300,
+          }}
+        >
+          <div style={{ flexShrink: 0 }}>
+            <SharedLottieSticker stem={lottieStem} size={isLandscape ? 54 : 46} startFrame={0} />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span style={{ fontFamily: "'Baloo 2', 'Be Vietnam Pro', sans-serif", fontWeight: 800, fontSize: isLandscape ? 19 : 16, color: '#0F172A', lineHeight: 1.2 }}>
+              {label}
+            </span>
+            {sublabel ? (
+              <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 600, fontSize: isLandscape ? 13 : 11, color: '#475569' }}>
+                {sublabel}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (variant === 'rating_card') {
+    const fillPct = interpolate(frame, [8, 30], [0, 92], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
+        <div
+          style={{
+            position: 'absolute',
+            ...posStyle,
+            transform: `translateY(${interpolate(enter, [0, 1], [20, 0])}px)`,
+            opacity: enter * exit,
+            padding: isLandscape ? '13px 18px' : '11px 14px',
+            borderRadius: 16,
+            background: 'rgba(11, 15, 25, 0.86)',
+            border: `1.5px solid ${accentColor}`,
+            boxShadow: `0 14px 32px rgba(0,0,0,0.45)`,
+            minWidth: isLandscape ? 270 : 220,
+            maxWidth: isLandscape ? 420 : 300,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <SharedLottieSticker stem={lottieStem} size={isLandscape ? 48 : 42} startFrame={0} />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 800, fontSize: isLandscape ? 17 : 15, color: '#FFFFFF' }}>{label}</span>
+              <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 700, fontSize: isLandscape ? 13 : 11, color: accentColor }}>{sublabel || '⭐ 9.5/10 · ĐÁNG THỬ'}</span>
+            </div>
+          </div>
+          <div style={{ width: '100%', height: 6, borderRadius: 99, background: 'rgba(255,255,255,0.14)', overflow: 'hidden' }}>
+            <div style={{ width: `${fillPct}%`, height: '100%', background: `linear-gradient(90deg, ${accentColor}, #FFFFFF)`, borderRadius: 99 }} />
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
   if (variant === 'floating_lottie') {
     const bigSize = isLandscape ? 116 : 98;
     return (

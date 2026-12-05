@@ -1895,8 +1895,8 @@ def generate_longform_chapter_script(
         '      "chapter_subtitle": "Mô tả nhanh 1 dòng (<= 45 ký tự)",\n'
         '      "sticker": {"emoji": "🏕️", "label": "DỰNG TRẠI BÊN HỒ", "sublabel": "Khởi đầu hành trình", "position": "top-right"},\n'
         '      "visual_cues": [\n'
-        '        {"frame_id": "F01", "variant": "pointer | free_pop", "target_x": 58, "target_y": 62, "show_arrow": true, "emoji": "🦀", "label": "Gọi đúng tên vật thể nhìn thấy trong frame_id đó", "sublabel": "Mô tả ngắn đúng chi tiết trên ảnh", "position": "center-left", "offset_ratio": 0.36},\n'
-        '        {"frame_id": "F02", "variant": "lower_third | free_pop", "show_arrow": false, "emoji": "🐱", "label": "Điểm nhấn hoặc từ khóa khớp lời thoại frame_id", "sublabel": "Ghi chú bối cảnh thực tế trong ảnh", "position": "bottom-left", "offset_ratio": 0.72}\n'
+        '        {"frame_id": "F01", "variant": "route_tracker | context_note | reaction_bubble | rating_card | free_pop | pointer", "target_x": 58, "target_y": 62, "show_arrow": false, "emoji": "🚗", "label": "Nếu route_tracker ghi A -> B (VD: Đà Nẵng -> Huế); nếu reaction_bubble/context_note ghi câu cảm thán hoặc giải thích bối cảnh ngắn gọn", "sublabel": "Ghi chú ngắn (giờ/thời tiết/⭐ 9.5/10)", "position": "center-left", "offset_ratio": 0.36},\n'
+        '        {"frame_id": "F02", "variant": "reaction_bubble | context_note | rating_card | lower_third | free_pop", "show_arrow": false, "emoji": "🌧️", "label": "Điểm nhấn bối cảnh hoặc phản ứng tự nhiên theo ảnh/thoại", "sublabel": "Ghi chú thực tế ngắn", "position": "bottom-left", "offset_ratio": 0.72}\n'
         '      ],\n'
         '      "narration_blocks": [\n'
         '        {"offset_ratio": 0.14, "text": "Đoạn lời bình mở chương bám sát ảnh đầu chương (~20-26 từ)."},\n'
@@ -2190,7 +2190,10 @@ def generate_longform_chapter_script(
         }
         raw_cues = ai_ch.get("visual_cues") if isinstance(ai_ch.get("visual_cues"), list) else []
         clean_cues: list[dict[str, Any]] = []
-        valid_variants = {"callout", "lower_third", "floating_lottie", "pill", "pointer", "free_pop"}
+        valid_variants = {
+            "callout", "lower_third", "floating_lottie", "pill", "pointer", "free_pop",
+            "route_tracker", "context_note", "reaction_bubble", "rating_card",
+        }
         valid_positions = {"top-right", "top-left", "bottom-right", "bottom-left", "center-left", "center-right"}
         fallback_variants = ["callout", "lower_third", "floating_lottie"]
         fallback_positions = ["center-left", "bottom-left", "center-right", "top-right"]
@@ -3607,7 +3610,8 @@ def render_vlog_remotion_overlays(
                 for s_i, s_rat in enumerate(stk_ratios):
                     stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * s_rat)
                     if stk_t < min(ch_end - 1.5, total_dur - 5.5) and stk:
-                        _pm_variant = "free_pop" if s_i > 0 else "pill"
+                        _sec_pool = ["context_note", "reaction_bubble", "free_pop"]
+                        _pm_variant = _sec_pool[(c_idx + s_i) % len(_sec_pool)] if s_i > 0 else "pill"
                         _render_one(
                             "VlogStickerOverlay",
                             {
@@ -3629,7 +3633,7 @@ def render_vlog_remotion_overlays(
             else:
                 raw_cues = [c for c in (ch.get("visual_cues") or []) if isinstance(c, dict)]
                 if not raw_cues:
-                    fb_variants = ["free_pop", "callout", "lower_third", "floating_lottie"]
+                    fb_variants = ["context_note", "reaction_bubble", "route_tracker", "rating_card", "free_pop"]
                     fb_positions = ["center-left", "bottom-left", "center-right", "top-right"]
                     n_blocks = ch.get("narration_blocks") or []
                     b_snip = ""
@@ -4474,7 +4478,10 @@ def render_longform_ffmpeg_vlog(
                     ]
                     if keep_clip_audio:
                         _fo_st = max(0.05, cand_dur - 0.08)
-                        _af_seg = f"aresample=44100,afade=t=in:st=0:d=0.06,afade=t=out:st={_fo_st:.3f}:d=0.08"
+                        _af_seg = (
+                            f"aresample=44100:async=1,apad,atrim=0:{cand_dur:.3f},asetpts=PTS-STARTPTS,"
+                            f"afade=t=in:st=0:d=0.06,afade=t=out:st={_fo_st:.3f}:d=0.08"
+                        )
                         c.extend(["-af", _af_seg, "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k"])
                     else:
                         c.append("-an")
@@ -4879,7 +4886,7 @@ def render_longform_ffmpeg_vlog(
                     clip_bed_vol = "1.12" if ambient_swell else "1.02"
                     filter_parts.append(
                         f"[0:a]aresample=44100,aformat=channel_layouts=stereo,"
-                        f"dynaudnorm=f=150:g=15:p=0.90:m=6.0,volume={clip_bed_vol}[clipa]"
+                        f"acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=2,volume={clip_bed_vol}[clipa]"
                     )
                 else:
                     clip_bed_vol = "1.00" if ambient_swell else "0.95"

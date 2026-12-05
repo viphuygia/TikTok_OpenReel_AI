@@ -47,7 +47,17 @@ export type VlogOutroProps = {
   aspectRatio?: '16:9' | '9:16';
 };
 
-export type VlogStickerVariant = 'pill' | 'callout' | 'lower_third' | 'floating_lottie' | 'pointer' | 'free_pop';
+export type VlogStickerVariant =
+  | 'pill'
+  | 'callout'
+  | 'lower_third'
+  | 'floating_lottie'
+  | 'pointer'
+  | 'free_pop'
+  | 'route_tracker'
+  | 'context_note'
+  | 'reaction_bubble'
+  | 'rating_card';
 
 export type VlogStickerProps = {
   emoji: string;
