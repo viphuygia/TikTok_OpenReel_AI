@@ -7686,6 +7686,15 @@ def _execute_longform_vlog_pipeline(
             if not next_proj_title and tr_label_in and tr_label_in.upper() != "TẬP TIẾP THEO":
                 next_proj_title = tr_label_in
 
+        def _lf_intel_progress(done_i: int, total_n: int, msg_lbl: str) -> None:
+            _check_pipeline_cancelled()
+            pct = 11 + int((done_i / max(1, total_n)) * 10)
+            _update_pipeline(
+                percent=min(21, pct),
+                message=f"Bước 1/5 (Phân tích Nghe-Nhìn): {msg_lbl}...",
+                step_status=(1, "running", msg_lbl),
+            )
+
         plan = _lf.build_longform_timeline_plan(
             ordered,
             target_duration_sec=float(req.target_duration_sec or 300.0),
@@ -7701,16 +7710,23 @@ def _execute_longform_vlog_pipeline(
             trailer_duration_sec=6.0,
             trailer_label=tr_label_in,
             trailer_title=next_proj_title,
+            cache_dir=proj_ws,
+            progress_cb=_lf_intel_progress,
+            cancel_event=PIPELINE_CANCEL_EVENT,
         )
         actual_target = float(plan["target_duration_sec"])
         n_shots = len(plan.get("segments") or [])
         n_chaps = len(plan.get("chapters") or [])
         q_label = str(plan.get("quality_label") or req_quality)
+        intel_cnt = len(plan.get("media_intel_summary") or [])
+        trash_cnt = int(plan.get("trash_skipped_count") or 0)
+        intel_note = f" · Đã nghe {intel_cnt} câu thoại" if intel_cnt > 0 else ""
+        trash_note = f" · Bỏ {trash_cnt} clip tối/nhòe" if trash_cnt > 0 else ""
         max_src_dim = max([max(int(c.get("width") or 0), int(c.get("height") or 0)) for c in ordered] or [1920])
         _update_pipeline(
             step_status=(1, "done", f"{n_shots} cảnh · {n_chaps} chương · {q_label}"),
             percent=22,
-            log_line=f"[Bước 1/5] Đã chia {n_shots} cảnh vào {n_chaps} chương ({req_aspect} {q_label}, {actual_target:.0f}s).",
+            log_line=f"[Bước 1/5] Đã chia {n_shots} cảnh vào {n_chaps} chương ({req_aspect} {q_label}, {actual_target:.0f}s{intel_note}{trash_note}).",
         )
 
         _check_pipeline_cancelled()

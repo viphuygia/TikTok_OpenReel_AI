@@ -7,6 +7,7 @@ import asyncio
 import base64
 from difflib import SequenceMatcher
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -860,6 +861,262 @@ def get_vibe_editing_profile(
     return prof
 
 
+_MEDIA_INTEL_HALLUCINATION_RE = re.compile(
+    r"(?:"
+    r"subscribe|ghiền mì gõ|đăng ký kênh|like\s*(?:và|&)?\s*share|bấm chuông|"
+    r"cảm ơn các bạn đã xem|cảm ơn bạn đã xem|hẹn gặp lại các bạn|nhớ nhấn nút|"
+    r"thank you for watching|thanks for watching|am nhac|âm nhạc|nhạc nền|vỗ tay|tiếng cười"
+    r")",
+    flags=re.IGNORECASE,
+)
+
+
+def _is_whisper_hallucination(text: str, no_speech_prob: float = 0.0) -> bool:
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return True
+    if no_speech_prob > 0.65:
+        return True
+    if _MEDIA_INTEL_HALLUCINATION_RE.search(clean):
+        return True
+    # Filter degenerate repeated single-token loops like "à à à à" or "la la la"
+    words = [w.strip(".,!?;:\"'()[]{}") for w in clean.split()]
+    words = [w for w in words if w]
+    if len(words) < 2 and len(clean) < 8:
+        return True
+    if len(words) >= 4 and len(set(w.lower() for w in words)) <= 1:
+        return True
+    return False
+
+
+def _inspect_clip_visual_quality(clip_path: Path, duration_sec: float) -> tuple[float, float, bool]:
+    """Sample up to 3 frames with OpenCV to measure sharpness, brightness, and unusable dark/blurry trash."""
+    try:
+        import cv2
+        import numpy as np
+    except Exception:
+        return 100.0, 110.0, False
+
+    cap = cv2.VideoCapture(str(clip_path))
+    if not cap.isOpened():
+        return 100.0, 110.0, False
+    try:
+        dur = max(0.2, float(duration_sec or 0.0))
+        ratios = (0.2, 0.5, 0.8) if dur >= 1.5 else (0.5,)
+        sharp_vals: list[float] = []
+        bright_vals: list[float] = []
+        for r in ratios:
+            cap.set(cv2.CAP_PROP_POS_MSEC, dur * r * 1000.0)
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                continue
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            sharp_vals.append(float(cv2.Laplacian(gray, cv2.CV_64F).var()))
+            bright_vals.append(float(np.mean(gray)))
+        if not sharp_vals:
+            return 100.0, 110.0, False
+        sharpness = round(sum(sharp_vals) / len(sharp_vals), 2)
+        brightness = round(sum(bright_vals) / len(bright_vals), 2)
+        is_trash = bool((sharpness < 14.0 and brightness < 65.0) or brightness < 18.0)
+        return sharpness, brightness, is_trash
+    except Exception:
+        return 100.0, 110.0, False
+    finally:
+        cap.release()
+
+
+def analyze_project_media_intel(
+    ordered_clips: list[dict[str, Any]],
+    cache_dir: Path | str | None = None,
+    progress_cb: Any = None,
+    cancel_event: Any = None,
+    whisper_model_size: str = "base",
+) -> dict[str, dict[str, Any]]:
+    """Pre-analyze every raw clip once (Whisper speech transcript + visual quality) and cache by file size+mtime."""
+    if not ordered_clips:
+        return {}
+
+    def _chk_cancel() -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("PIPELINE_CANCELLED: Người dùng đã bấm Dừng ngay.")
+
+    def _emit_progress(done_n: int, tot_n: int, msg_lbl: str) -> None:
+        if not callable(progress_cb):
+            return
+        try:
+            progress_cb(done_n, tot_n, msg_lbl)
+        except Exception as cb_exc:
+            if type(cb_exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(cb_exc):
+                raise
+            _chk_cancel()
+
+    cache_path: Path | None = (Path(cache_dir) / "_media_intel_cache.json") if cache_dir else None
+    cached_clips: dict[str, dict[str, Any]] = {}
+    if cache_path is not None and cache_path.exists():
+        try:
+            raw_obj = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(raw_obj, dict) and isinstance(raw_obj.get("clips"), dict):
+                cached_clips = {
+                    str(k): v for k, v in raw_obj["clips"].items() if isinstance(v, dict)
+                }
+        except Exception:
+            cached_clips = {}
+
+    results_by_abs: dict[str, dict[str, Any]] = {}
+    pending: list[tuple[dict[str, Any], Path, str]] = []
+    for clip in ordered_clips:
+        _chk_cancel()
+        abs_str = str(clip.get("abs_path") or "").strip()
+        if not abs_str:
+            continue
+        cp = Path(abs_str)
+        if not cp.exists() or not cp.is_file():
+            continue
+        try:
+            st = cp.stat()
+            cache_key = f"{cp.name}|{st.st_size}|{st.st_mtime_ns}"
+        except Exception:
+            cache_key = cp.name
+        cached = cached_clips.get(cache_key)
+        if isinstance(cached, dict) and "speech_segments" in cached and "is_trash" in cached:
+            results_by_abs[abs_str] = cached
+        else:
+            pending.append((clip, cp, cache_key))
+
+    if not pending:
+        _emit_progress(len(ordered_clips), len(ordered_clips), "Đã nạp cache phân tích nghe-nhìn toàn bộ clip")
+        return results_by_abs
+
+    ffmpeg_bin = find_binary("ffmpeg")
+    ffprobe_bin = find_binary("ffprobe")
+    dirty = False
+    audio_pending: list[tuple[dict[str, Any], Path, str, dict[str, Any]]] = []
+
+    total_n = len(ordered_clips)
+    cached_n = total_n - len(pending)
+    for idx_p, (clip, cp, cache_key) in enumerate(pending, start=1):
+        _chk_cancel()
+        dur_c = float(clip.get("duration_sec") or 0.0)
+        sharpness, brightness, is_trash = _inspect_clip_visual_quality(cp, dur_c)
+        has_aud = _has_audio_stream(ffprobe_bin, cp) if ffprobe_bin else True
+        entry: dict[str, Any] = {
+            "clip_name": cp.name,
+            "duration_sec": round(dur_c, 2),
+            "sharpness": sharpness,
+            "brightness": brightness,
+            "is_trash": is_trash,
+            "has_audio": bool(has_aud),
+            "speech_segments": [],
+            "speech_sec": 0.0,
+        }
+        results_by_abs[str(clip.get("abs_path") or cp)] = entry
+        cached_clips[cache_key] = entry
+        dirty = True
+        if has_aud and ffmpeg_bin:
+            audio_pending.append((clip, cp, cache_key, entry))
+        else:
+            _emit_progress(cached_n + idx_p, total_n, f"Phân tích hình ảnh {cp.name} ({cached_n + idx_p}/{total_n})")
+
+    if audio_pending and ffmpeg_bin:
+        w_model = None
+        tmp_dir = Path(tempfile.mkdtemp(prefix="lf_media_intel_"))
+        try:
+            try:
+                w_model = _ve.load_whisper(whisper_model_size)
+            except Exception:
+                try:
+                    w_model = _ve.load_whisper("small")
+                except Exception:
+                    w_model = None
+
+            if w_model is not None:
+                for a_idx, (clip, cp, cache_key, entry) in enumerate(audio_pending, start=1):
+                    _chk_cancel()
+                    _emit_progress(
+                        min(total_n, cached_n + a_idx),
+                        total_n,
+                        f"Nghe & chép lời thoại clip {cp.name} ({a_idx}/{len(audio_pending)})",
+                    )
+                    wav_p = tmp_dir / f"clip_{a_idx:03d}.wav"
+                    try:
+                        r = subprocess.run(
+                            [
+                                ffmpeg_bin,
+                                "-y",
+                                "-hide_banner",
+                                "-loglevel",
+                                "error",
+                                "-i",
+                                str(cp),
+                                "-vn",
+                                "-ar",
+                                "16000",
+                                "-ac",
+                                "1",
+                                str(wav_p),
+                            ],
+                            capture_output=True,
+                            timeout=45,
+                        )
+                        if r.returncode != 0 or not wav_p.exists() or wav_p.stat().st_size <= 1024:
+                            continue
+                        segs_gen, _ = w_model.transcribe(
+                            str(wav_p),
+                            language="vi",
+                            vad_filter=True,
+                            beam_size=1,
+                        )
+                        utterances: list[dict[str, Any]] = []
+                        sp_sec = 0.0
+                        for ws in segs_gen:
+                            txt = re.sub(r"\s+", " ", str(getattr(ws, "text", "") or "")).strip()
+                            no_sp = float(getattr(ws, "no_speech_prob", 0.0) or 0.0)
+                            if _is_whisper_hallucination(txt, no_speech_prob=no_sp):
+                                continue
+                            u_st = round(max(0.0, float(getattr(ws, "start", 0.0) or 0.0)), 2)
+                            u_en = round(max(u_st + 0.1, float(getattr(ws, "end", u_st) or u_st)), 2)
+                            utterances.append({"start": u_st, "end": u_en, "text": txt[:240]})
+                            sp_sec += max(0.0, u_en - u_st)
+                        entry["speech_segments"] = utterances
+                        entry["speech_sec"] = round(sp_sec, 2)
+                        cached_clips[cache_key] = entry
+                        dirty = True
+                    except Exception:
+                        continue
+        finally:
+            if w_model is not None:
+                try:
+                    del w_model
+                except Exception:
+                    pass
+            try:
+                import gc
+                gc.collect()
+            except Exception:
+                pass
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    if dirty and cache_path is not None:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_cache = cache_path.with_suffix(".tmp")
+            tmp_cache.write_text(
+                json.dumps({"version": 1, "clips": cached_clips}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            tmp_cache.replace(cache_path)
+        except Exception:
+            pass
+
+    return results_by_abs
+
+
 def build_longform_timeline_plan(
     ordered_clips: list[dict[str, Any]],
     target_duration_sec: float = 300.0,
@@ -875,6 +1132,9 @@ def build_longform_timeline_plan(
     trailer_duration_sec: float = 6.0,
     trailer_label: str = "TẬP TIẾP THEO",
     trailer_title: str = "",
+    cache_dir: Path | str | None = None,
+    progress_cb: Any = None,
+    cancel_event: Any = None,
 ) -> dict[str, Any]:
     """Slice raw clips into crisp chronological 4.5-8.5s vlog highlight cuts grouped into chapters."""
     if not ordered_clips:
@@ -886,14 +1146,37 @@ def build_longform_timeline_plan(
     else:
         eff_target = max(95.0, min(1200.0, float(target_duration_sec)))
 
+    intel_by_path: dict[str, dict[str, Any]] = {}
+    try:
+        intel_by_path = analyze_project_media_intel(
+            ordered_clips,
+            cache_dir=cache_dir,
+            progress_cb=progress_cb,
+            cancel_event=cancel_event,
+        )
+    except Exception as exc:
+        if type(exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(exc):
+            raise
+        intel_by_path = {}
+
+    working_clips = list(ordered_clips)
+    if total_raw >= eff_target * 1.15 and len(working_clips) >= 3 and intel_by_path:
+        non_trash = [
+            c for c in working_clips
+            if not bool((intel_by_path.get(str(c.get("abs_path") or "")) or {}).get("is_trash"))
+        ]
+        if len(non_trash) >= max(2, int(math.ceil(len(working_clips) * 0.5))):
+            working_clips = non_trash
+    total_raw_working = sum(float(c.get("duration_sec") or 0.0) for c in working_clips)
+
     target_w, target_h, quality_label = resolve_target_resolution(
-        ordered_clips, aspect_ratio=aspect_ratio, quality_preset=quality_preset
+        working_clips, aspect_ratio=aspect_ratio, quality_preset=quality_preset
     )
     segments: list[dict[str, Any]] = []
 
-    if total_raw >= eff_target * 0.92:
-        ratio = eff_target / max(1.0, total_raw)
-        for c in ordered_clips:
+    if total_raw_working >= eff_target * 0.92:
+        ratio = eff_target / max(1.0, total_raw_working)
+        for c in working_clips:
             c_dur = float(c["duration_sec"])
             alloc_dur = max(3.5, min(c_dur, c_dur * ratio))
             # Trim shaky camera start/stop edges on longer raw clips
@@ -951,7 +1234,7 @@ def build_longform_timeline_plan(
         pass_idx = 0
         while needed > 1.5 and pass_idx < 8:
             pass_idx += 1
-            for c in ordered_clips:
+            for c in working_clips:
                 if needed <= 1.2:
                     break
                 c_dur = float(c["duration_sec"])
@@ -986,12 +1269,72 @@ def build_longform_timeline_plan(
     except Exception:
         pass
 
+    # Audio-Visual First Phrase Preservation: prevent cutting mid-sentence (extend <= 2.2s when safe)
+    if intel_by_path and segments:
+        n_segs_i = len(segments)
+        for i_seg, seg in enumerate(segments):
+            ap = str(seg.get("abs_path") or "").strip()
+            utterances = (intel_by_path.get(ap) or {}).get("speech_segments") or []
+            if not utterances:
+                continue
+            st = float(seg.get("start") or 0.0)
+            en = float(seg.get("end") or st)
+            clip_dur = float(seg.get("clip_duration_sec") or en)
+            upper_b = clip_dur if clip_dur > st else en
+            if i_seg + 1 < n_segs_i:
+                nxt = segments[i_seg + 1]
+                if str(nxt.get("abs_path") or "").strip() == ap:
+                    nxt_st = float(nxt.get("start") or 0.0)
+                    if nxt_st > st:
+                        upper_b = min(upper_b, nxt_st)
+            best_en = en
+            for utt in utterances:
+                u_st = float(utt.get("start") or 0.0)
+                u_en = float(utt.get("end") or u_st)
+                if u_st < best_en - 0.12 < u_en:
+                    cand_en = min(upper_b, u_en + 0.18)
+                    if 0.05 < (cand_en - best_en) <= 2.2:
+                        best_en = cand_en
+            if best_en > en + 0.04:
+                seg["end"] = round(best_en, 2)
+                seg["duration"] = round(max(0.5, best_en - st), 2)
+
     # Assign timeline timestamps and clean Chapters
     cursor = 0.0
     for seg in segments:
         seg["timeline_start"] = round(cursor, 2)
         cursor += float(seg["duration"])
         seg["timeline_end"] = round(cursor, 2)
+        ap = str(seg.get("abs_path") or "").strip()
+        utterances = (intel_by_path.get(ap) or {}).get("speech_segments") or []
+        if utterances:
+            st = float(seg.get("start") or 0.0)
+            en = float(seg.get("end") or st)
+            tl_st = float(seg["timeline_start"])
+            seg_dur = max(0.1, float(seg["duration"]))
+            ov_windows: list[list[float]] = []
+            ov_texts: list[str] = []
+            ov_speech_sec = 0.0
+            for utt in utterances:
+                u_st = float(utt.get("start") or 0.0)
+                u_en = float(utt.get("end") or u_st)
+                ov_s = max(st, u_st)
+                ov_e = min(en, u_en)
+                if ov_e - ov_s >= 0.35:
+                    ov_speech_sec += ov_e - ov_s
+                    ov_windows.append([
+                        round(tl_st + (ov_s - st), 2),
+                        round(tl_st + (ov_e - st), 2),
+                    ])
+                    u_txt = str(utt.get("text") or "").strip()
+                    if u_txt:
+                        ov_texts.append(u_txt)
+            if ov_windows:
+                seg["speech_windows_tl"] = ov_windows
+                seg["speech_text"] = " ".join(ov_texts)[:280]
+                if ov_speech_sec >= 0.7 or ov_speech_sec >= 0.25 * seg_dur:
+                    seg["has_speech"] = True
+                    seg["keep_original_speech"] = True
 
     actual_total = round(cursor, 2)
     num_chapters = min(6, max(3, int(round(actual_total / 60.0))))
@@ -1150,6 +1493,32 @@ def build_longform_timeline_plan(
             trailer_window = [tr_start, tr_end]
             actual_total = tr_end
 
+    # Build token-budgeted chronological speech summary across chapters (max 28 entries)
+    media_intel_summary: list[dict[str, Any]] = []
+    per_chap_cap = 5
+    chap_seen_cnt: dict[int, int] = {}
+    for seg in segments:
+        if not seg.get("speech_windows_tl") or not seg.get("speech_text"):
+            continue
+        c_idx = int(seg.get("chapter_index") or 1)
+        if chap_seen_cnt.get(c_idx, 0) >= per_chap_cap:
+            continue
+        wins = seg.get("speech_windows_tl") or []
+        t_st = float(wins[0][0]) if wins else float(seg.get("timeline_start") or 0.0)
+        t_en = float(wins[-1][1]) if wins else float(seg.get("timeline_end") or t_st)
+        media_intel_summary.append(
+            {
+                "chapter_index": c_idx,
+                "timeline_sec": round(t_st, 2),
+                "end_sec": round(t_en, 2),
+                "clip_name": Path(str(seg.get("source") or seg.get("abs_path") or "")).name,
+                "text": str(seg.get("speech_text") or "")[:180],
+            }
+        )
+        chap_seen_cnt[c_idx] = chap_seen_cnt.get(c_idx, 0) + 1
+        if len(media_intel_summary) >= 28:
+            break
+
     return {
         "mode": "long_vlog",
         "aspect_ratio": aspect_ratio,
@@ -1165,6 +1534,8 @@ def build_longform_timeline_plan(
         "trailer_title": str(trailer_title or "").strip()[:60],
         "segments": segments,
         "chapters": chapters,
+        "media_intel_summary": media_intel_summary,
+        "trash_skipped_count": max(0, len(ordered_clips) - len(working_clips)),
     }
 
 
@@ -1815,10 +2186,18 @@ def generate_longform_chapter_script(
         "gợi tò mò nhẹ cho chặng tiếp theo (VD: 'Nhưng bất ngờ thật sự lại nằm ở điểm dừng ngay sau đây...') để giữ nhịp cuốn hút xuyên suốt video dài.\n"
     )
     try:
-        speech_snips = _extract_on_camera_speech_snippets(plan, find_binary("ffmpeg"), max_shots=6)
+        intel_summary = plan.get("media_intel_summary") or []
+        if intel_summary:
+            speech_snips = [
+                f'- Chương {int(item.get("chapter_index") or 1)} ({float(item.get("timeline_sec") or 0.0):.1f}s -> {float(item.get("end_sec") or 0.0):.1f}s | {item.get("clip_name") or "clip"}): "{str(item.get("text") or "").strip()}"'
+                for item in intel_summary
+                if str(item.get("text") or "").strip()
+            ]
+        else:
+            speech_snips = _extract_on_camera_speech_snippets(plan, find_binary("ffmpeg"), max_shots=6)
         if speech_snips:
             extra_teaser_rules += (
-                "\nLỜI THOẠI THẬT NHÂN VẬT NÓI TRONG CLIP GỐC (hãy bám sát tình huống thật & tung hứng tự nhiên, không bịa trái ngược):\n"
+                "\nLỜI THOẠI THẬT NHÂN VẬT NÓI TRONG CLIP GỐC (hãy bám sát tình huống thật, tung hứng tự nhiên, không nói đè lên câu thoại và có thể gắn sticker động 'at_sec' đúng khoảnh khắc thoại đắt giá):\n"
                 + "\n".join(speech_snips)
                 + "\n"
             )
@@ -1903,8 +2282,8 @@ def generate_longform_chapter_script(
         '      "chapter_subtitle": "Mô tả nhanh 1 dòng (<= 45 ký tự)",\n'
         '      "sticker": {"emoji": "🏕️", "label": "DỰNG TRẠI BÊN HỒ", "sublabel": "Khởi đầu hành trình", "position": "top-right"},\n'
         '      "visual_cues": [\n'
-        '        {"frame_id": "F01", "variant": "route_tracker | context_note | reaction_bubble | rating_card | free_pop | pointer", "target_x": 58, "target_y": 62, "show_arrow": false, "emoji": "🚗", "label": "Nếu route_tracker ghi A -> B (VD: Đà Nẵng -> Huế); nếu reaction_bubble/context_note ghi câu cảm thán hoặc giải thích bối cảnh ngắn gọn", "sublabel": "Ghi chú ngắn (giờ/thời tiết/⭐ 9.5/10)", "position": "center-left", "offset_ratio": 0.36},\n'
-        '        {"frame_id": "F02", "variant": "reaction_bubble | context_note | rating_card | lower_third | free_pop", "show_arrow": false, "emoji": "🌧️", "label": "Điểm nhấn bối cảnh hoặc phản ứng tự nhiên theo ảnh/thoại", "sublabel": "Ghi chú thực tế ngắn", "position": "bottom-left", "offset_ratio": 0.72}\n'
+        '        {"frame_id": "F01", "variant": "route_tracker | context_note | reaction_bubble | rating_card | free_pop | pointer", "target_x": 58, "target_y": 62, "show_arrow": false, "emoji": "🚗", "label": "Nếu route_tracker ghi A -> B (VD: Đà Nẵng -> Huế); nếu reaction_bubble/context_note ghi câu cảm thán hoặc giải thích bối cảnh ngắn gọn", "sublabel": "Ghi chú ngắn (giờ/thời tiết/⭐ 9.5/10)", "position": "center-left", "offset_ratio": 0.36, "at_sec": null},\n'
+        '        {"frame_id": "F02", "variant": "reaction_bubble | context_note | rating_card | lower_third | free_pop", "show_arrow": false, "emoji": "🌧️", "label": "Điểm nhấn bối cảnh hoặc phản ứng tự nhiên theo ảnh/thoại", "sublabel": "Ghi chú thực tế ngắn", "position": "bottom-left", "offset_ratio": 0.72, "at_sec": null}\n'
         '      ],\n'
         '      "narration_blocks": [\n'
         '        {"offset_ratio": 0.14, "text": "Đoạn lời bình mở chương bám sát ảnh đầu chương (~20-26 từ)."},\n'
@@ -2254,6 +2633,16 @@ def generate_longform_chapter_script(
                 if tl_e - tl_s >= 1.8:
                     cue_obj["start_sec"] = round(tl_s + 0.15, 2)
                     cue_obj["end_sec"] = round(tl_e - 0.1, 2)
+            raw_at_sec = rc.get("at_sec")
+            if raw_at_sec is not None and str(raw_at_sec).strip() != "":
+                try:
+                    at_val = float(raw_at_sec)
+                    ch_s_v = float(ch_plan.get("start_sec") or 0.0)
+                    ch_e_v = float(ch_plan.get("end_sec") or total_dur)
+                    if math.isfinite(at_val) and (ch_s_v - 1.5) <= at_val <= (ch_e_v + 1.5):
+                        cue_obj["at_sec"] = round(max(0.0, at_val), 2)
+                except Exception:
+                    pass
             clean_cues.append(cue_obj)
         raw_blocks = ai_ch.get("narration_blocks") if isinstance(ai_ch.get("narration_blocks"), list) else []
 
@@ -3105,11 +3494,15 @@ def build_longform_voice_and_srt(
         sfx_events.append({"t": round(float(ov_win[0]) + 0.12, 3), "kind": "whoosh", "gain": 0.42})
     chaps_with_inline_sfx: set[int] = set()
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
-    speech_tl_windows: list[tuple[float, float]] = [
-        (float(s.get("timeline_start") or 0.0), float(s.get("timeline_end") or 0.0))
-        for s in (plan.get("segments") or [])
-        if s.get("has_speech") and float(s.get("timeline_end") or 0.0) > float(s.get("timeline_start") or 0.0) + 0.5
-    ]
+    speech_tl_windows: list[tuple[float, float]] = []
+    for s in (plan.get("segments") or []):
+        if s.get("keep_original_speech") and isinstance(s.get("speech_windows_tl"), list) and s.get("speech_windows_tl"):
+            for w_pair in s["speech_windows_tl"]:
+                if isinstance(w_pair, (list, tuple)) and len(w_pair) == 2 and float(w_pair[1]) > float(w_pair[0]) + 0.3:
+                    speech_tl_windows.append((float(w_pair[0]), float(w_pair[1])))
+        elif s.get("has_speech") and float(s.get("timeline_end") or 0.0) > float(s.get("timeline_start") or 0.0) + 0.5:
+            speech_tl_windows.append((float(s.get("timeline_start") or 0.0), float(s.get("timeline_end") or 0.0)))
+    speech_tl_windows.sort(key=lambda w: w[0])
 
     for ch_idx in sorted(blocks_by_chap.keys()):
         ch_blocks = blocks_by_chap[ch_idx]
@@ -3154,12 +3547,15 @@ def build_longform_voice_and_srt(
                 desired_t = min(latest_start, max(win_st, anchor_t - max_early_lead))
                 cursor_t = max(cursor_t, desired_t)
                 if speech_tl_windows and ch_idx not in (0, 999):
+                    max_nudge_span = 2.6 if tight_mode else 4.5
+                    base_cursor = cursor_t
                     for sp_st, sp_en in speech_tl_windows:
-                        if sp_st - 0.15 <= cursor_t < sp_en - 0.35:
-                            nudge_t = sp_en + 0.12
-                            if nudge_t <= latest_start and (nudge_t - cursor_t) <= (1.6 if tight_mode else 2.8):
+                        if sp_st - 0.18 <= cursor_t < sp_en - 0.25:
+                            nudge_t = sp_en + 0.15
+                            if nudge_t <= latest_start and (nudge_t - base_cursor) <= max_nudge_span:
                                 cursor_t = nudge_t
-                            break
+                            else:
+                                break
             if cursor_t + 0.8 >= win_en:
                 break
             max_samples_in_win = max(0, int(round((win_en - cursor_t) * sr)))
@@ -3812,7 +4208,16 @@ def render_vlog_remotion_overlays(
                 for s_i, cue in enumerate(cue_items):
                     off_r = float(cue.get("offset_ratio") or (0.36 + s_i * 0.34))
                     cue_dur = 4.5
-                    if cue.get("start_sec") is not None and cue.get("end_sec") is not None:
+                    if cue.get("at_sec") is not None:
+                        try:
+                            at_s = float(cue["at_sec"])
+                        except Exception:
+                            at_s = -1.0
+                        if (ch_start - 1.0) <= at_s <= (ch_end - 1.2):
+                            stk_t = max(place_t + 2.8, at_s + 0.15)
+                        else:
+                            stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * off_r)
+                    elif cue.get("start_sec") is not None and cue.get("end_sec") is not None:
                         c_s = float(cue["start_sec"])
                         c_e = float(cue["end_sec"])
                         stk_t = max(place_t + 3.6, c_s)
