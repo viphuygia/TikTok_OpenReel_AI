@@ -2228,6 +2228,7 @@ def apply_face_privacy_to_clip(
     if tmp_out.exists():
         tmp_out.unlink(missing_ok=True)
 
+    _out_fps = 30.0 if abs(fps - 30.0) < 0.25 else fps
     cmd = [
         ffmpeg_bin,
         "-y",
@@ -2241,7 +2242,7 @@ def apply_face_privacy_to_clip(
         "-s",
         f"{orig_w}x{orig_h}",
         "-r",
-        f"{fps:.3f}",
+        f"{_out_fps:.3f}",
         "-i",
         "-",
         "-i",

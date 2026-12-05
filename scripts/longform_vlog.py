@@ -1045,15 +1045,23 @@ def build_longform_timeline_plan(
     trailer_window: list[float] | None = None
 
     if bool(overview_enabled) and segments:
-        ov_target = max(3.0, min(10.0, float(overview_duration_sec or 5.0)))
-        n_ov = min(len(segments), max(3, min(5, int(round(ov_target / 1.15)))))
+        ov_target = max(3.5, min(8.0, float(overview_duration_sec or 5.0)))
+        n_ov = min(len(segments), max(2, min(3, int(round(ov_target / 2.0)))))
         ov_per = round(ov_target / max(1, n_ov), 2)
-        ov_picks: list[dict[str, Any]] = []
+        # Prioritize energetic speech/highlight moments spread cleanly across the timeline
+        ov_indices: list[int] = []
+        bucket_n = len(segments) / float(max(1, n_ov))
         for oi in range(n_ov):
-            si = min(len(segments) - 1, int(round(oi * (len(segments) - 1) / max(1, n_ov - 1)))) if n_ov > 1 else 0
+            b_lo = int(oi * bucket_n)
+            b_hi = min(len(segments), max(b_lo + 1, int((oi + 1) * bucket_n)))
+            speech_cands = [j for j in range(b_lo, b_hi) if segments[j].get("has_speech")]
+            pick_j = speech_cands[len(speech_cands) // 2] if speech_cands else (b_lo + (b_hi - b_lo) // 2)
+            ov_indices.append(min(len(segments) - 1, pick_j))
+        ov_picks: list[dict[str, Any]] = []
+        for oi, si in enumerate(ov_indices):
             src_s = segments[si]
             ov_start_in_clip = float(src_s.get("start") or 0.0)
-            ov_dur_s = min(ov_per, max(0.7, float(src_s.get("duration") or ov_per)))
+            ov_dur_s = min(ov_per, max(1.4, float(src_s.get("duration") or ov_per)))
             ov_picks.append(
                 {
                     "source": src_s.get("source", ""),
@@ -3547,7 +3555,31 @@ def render_vlog_remotion_overlays(
                 raise
             print(f"[LongForm Remotion] Skip {comp_id} ({exc})")
 
-    # 1. Intro Card (4.5s at main start, right after Overview montage if enabled; skipped if placed onto Opening clip)
+    # 1. Intro Card & Animated Overview Hook Sticker
+    ov_win_plan = plan.get("overview_window")
+    if isinstance(ov_win_plan, (list, tuple)) and len(ov_win_plan) == 2 and float(ov_win_plan[1]) > float(ov_win_plan[0]) + 0.8:
+        _ov_s, _ov_e = float(ov_win_plan[0]), float(ov_win_plan[1])
+        _ov_lbl = str(chapter_script.get("hook_headline") or chapter_script.get("video_title") or "HIGHLIGHT").strip()[:34]
+        _ov_dur = round(min(3.8, max(1.8, _ov_e - _ov_s - 0.15)), 2)
+        _render_one(
+            "VlogStickerOverlay",
+            {
+                "emoji": "🔥",
+                "label": _ov_lbl,
+                "sublabel": "ĐIỂM NHẤN HÀNH TRÌNH",
+                "position": "top-left",
+                "variant": "reaction_bubble",
+                "accentColor": accent_color,
+                "durationSec": _ov_dur,
+                "width": ov_w,
+                "height": ov_h,
+                "aspectRatio": aspect_ratio,
+            },
+            "ov_hook_overlay.webm",
+            round(_ov_s + 0.18, 2),
+            _ov_dur,
+        )
+
     main_win = plan.get("main_window") or [0.0, total_dur]
     main_st = float(main_win[0])
     main_en = float(main_win[1])
@@ -4463,14 +4495,22 @@ def render_longform_ffmpeg_vlog(
                 not (pz_en < seg_tl_st or pz_st > seg_tl_en) for pz_st, pz_en in punch_zoom_wins
             )
             seg_out = tmp_path / f"seg_{idx:04d}.mkv"
-            fade_part = ",fade=t=in:st=0:d=0.35" if (seg.get("is_chapter_start") and idx > 1) else (",fade=t=in:st=0:d=0.14" if (use_flash and idx > 1) else "")
+            fade_part = (
+                ",fade=t=in:st=0:d=0.22:color=white"
+                if (seg.get("is_chapter_start") and idx > 1)
+                else (",fade=t=in:st=0:d=0.14" if (use_flash and idx > 1) else "")
+            )
             color_filter = COLOR_PRESET_FILTERS.get(str(color_preset or "natural"), COLOR_PRESET_FILTERS["natural"])
+            _auto_broll_zoom = (not use_zoom) and (not seg.get("has_speech")) and dur >= 3.0 and (idx % 3 == 0) and max(target_w, target_h) <= 2200
+            _eff_zoom = use_zoom or _auto_broll_zoom
             if has_punch:
                 zoom_expr = f",zoompan=z='min(1.13,1+0.12*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
-            elif use_zoom and idx % 2 == 1:
+            elif _eff_zoom and idx % 2 == 1:
                 zoom_expr = f",zoompan=z='min(1.07,1+0.065*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
-            elif use_zoom and idx % 4 == 2:
+            elif _eff_zoom and idx % 4 == 2:
                 zoom_expr = f",zoompan=z='max(1.0,1.07-0.065*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
+            elif _auto_broll_zoom:
+                zoom_expr = f",zoompan=z='min(1.06,1+0.055*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
             else:
                 zoom_expr = ""
             vig_expr = ",vignette=PI/4.8" if use_vignette else ""
@@ -4503,17 +4543,21 @@ def render_longform_ffmpeg_vlog(
                 c_silent = bool(keep_clip_audio and not _has_audio_stream(ffprobe_bin, cand_p))
 
                 def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool) -> list[str]:
+                    _pre_ss = max(0.0, cand_st - 2.0)
+                    _post_ss = max(0.0, cand_st - _pre_ss)
                     if force_silent_audio:
+                        sil_vf = f"trim=start={_post_ss:.3f}:duration={cand_dur:.3f},setpts=PTS-STARTPTS,{c_vf}" if _post_ss > 0.01 else c_vf
                         return [
-                            ffmpeg_bin, "-y", "-ss", f"{cand_st:.3f}", "-t", f"{cand_dur:.3f}", "-i", str(cand_p),
+                            ffmpeg_bin, "-y", "-ss", f"{_pre_ss:.3f}", "-i", str(cand_p),
                             "-f", "lavfi", "-t", f"{cand_dur:.3f}", "-i", "anullsrc=r=44100:cl=stereo",
-                            "-map", "0:v:0", "-map", "1:a:0", "-vf", c_vf,
+                            "-map", "0:v:0", "-map", "1:a:0", "-vf", sil_vf, "-fps_mode", "cfr",
                             *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
-                            "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", "-shortest", str(seg_out),
+                            "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", "-t", f"{cand_dur:.3f}", str(seg_out),
                         ]
                     c = [
-                        ffmpeg_bin, "-y", "-ss", f"{cand_st:.3f}", "-t", f"{cand_dur:.3f}", "-i", str(cand_p),
-                        "-vf", c_vf, *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
+                        ffmpeg_bin, "-y", "-ss", f"{_pre_ss:.3f}", "-i", str(cand_p),
+                        "-ss", f"{_post_ss:.3f}", "-t", f"{cand_dur:.3f}",
+                        "-vf", c_vf, "-fps_mode", "cfr", *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                     ]
                     if keep_clip_audio:
                         _fo_st = max(0.05, cand_dur - 0.08)
@@ -4760,25 +4804,9 @@ def render_longform_ffmpeg_vlog(
                 max_bw = max(280, target_w - bx * 2)
                 if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
                     ov_st, ov_en = float(ov_win[0]), float(ov_win[1])
-                    ov_png = _render_vibe_badge_png(
-                        tmp_path / "ov_badge.png",
-                        title="✨ TÓM TẮT NỘI DUNG",
-                        accent_color=accent_color,
-                        content_vibe=content_vibe,
-                        scale=sc_b,
-                        max_width=max_bw,
-                    )
-                    if ov_png is not None and ov_png.exists():
-                        comp_cmd.extend(["-i", str(ov_png)])
-                        ov_b_idx = next_idx
-                        next_idx += 1
-                        filter_parts.append(f"[{ov_b_idx}:v]format=yuva420p[b_ov]")
-                        filter_parts.append(
-                            f"[{cur_v}][b_ov]overlay=x={bx}:y={by}:enable='between(t,{ov_st:.2f},{ov_en:.2f})'[vovbadge]"
-                        )
-                        cur_v = "vovbadge"
+                    has_remotion_ov_hook = any("ov_hook_overlay" in str(ov.get("path") or "") for ov in valid_overlays)
                     hh_txt = str(hook_headline or "").strip()
-                    if hh_txt:
+                    if hh_txt and not has_remotion_ov_hook:
                         hh_end = min(ov_en, ov_st + 4.0)
                         hh_y = int(round(target_h * (0.20 if target_h > target_w else 0.14)))
                         hh_png = _render_vibe_badge_png(

@@ -36,16 +36,16 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
 
   const posStyle: React.CSSProperties =
     position === 'top-left'
-      ? { top: isLandscape ? 54 : 110, left: isLandscape ? 60 : 40 }
+      ? { top: isLandscape ? 54 : '13%', left: isLandscape ? 60 : '7%' }
       : position === 'bottom-right'
-        ? { bottom: isLandscape ? 145 : 270, right: isLandscape ? 60 : 40 }
+        ? { bottom: isLandscape ? 145 : '24%', right: isLandscape ? 60 : '14%' }
         : position === 'bottom-left'
-          ? { bottom: isLandscape ? 145 : 270, left: isLandscape ? 60 : 40 }
+          ? { bottom: isLandscape ? 145 : '24%', left: isLandscape ? 60 : '7%' }
           : position === 'center-left'
-            ? { top: isLandscape ? '38%' : '32%', left: isLandscape ? 64 : 40 }
+            ? { top: isLandscape ? '38%' : '36%', left: isLandscape ? 64 : '7%' }
             : position === 'center-right'
-              ? { top: isLandscape ? '38%' : '32%', right: isLandscape ? 64 : 40 }
-              : { top: isLandscape ? 54 : 110, right: isLandscape ? 60 : 40 };
+              ? { top: isLandscape ? '38%' : '36%', right: isLandscape ? 64 : '14%' }
+              : { top: isLandscape ? 54 : '13%', right: isLandscape ? 60 : '14%' };
 
   const isLeft = position.includes('left');
   const slideFromX = isLeft ? -48 : 48;
@@ -395,8 +395,8 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
             background: 'rgba(11, 15, 25, 0.84)',
             border: `1.5px solid ${accentColor}99`,
             boxShadow: `0 16px 36px rgba(0,0,0,0.42)`,
-            minWidth: isLandscape ? 320 : 250,
-            maxWidth: isLandscape ? 480 : 340,
+            minWidth: isLandscape ? 320 : undefined,
+            maxWidth: isLandscape ? 480 : '74%',
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
@@ -437,7 +437,7 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
             background: 'rgba(15, 23, 42, 0.78)',
             border: '1px solid rgba(255,255,255,0.18)',
             boxShadow: '0 14px 30px rgba(0,0,0,0.38)',
-            maxWidth: isLandscape ? 460 : 320,
+            maxWidth: isLandscape ? 460 : '74%',
           }}
         >
           <div style={{ width: 5, height: isLandscape ? 44 : 38, borderRadius: 99, background: 'rgba(255,255,255,0.14)', overflow: 'hidden', flexShrink: 0 }}>
@@ -477,7 +477,7 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
             background: '#FFFFFF',
             border: `3px solid #0F172A`,
             boxShadow: `6px 6px 0px ${accentColor}`,
-            maxWidth: isLandscape ? 420 : 300,
+            maxWidth: isLandscape ? 420 : '74%',
           }}
         >
           <div style={{ flexShrink: 0 }}>
@@ -513,8 +513,8 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
             background: 'rgba(11, 15, 25, 0.86)',
             border: `1.5px solid ${accentColor}`,
             boxShadow: `0 14px 32px rgba(0,0,0,0.45)`,
-            minWidth: isLandscape ? 270 : 220,
-            maxWidth: isLandscape ? 420 : 300,
+            minWidth: isLandscape ? 270 : undefined,
+            maxWidth: isLandscape ? 420 : '74%',
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
