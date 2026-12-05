@@ -2223,7 +2223,8 @@ def apply_face_privacy_to_clip(
 
     # Pass 2: Apply face + plate ROI masking and stream to FFmpeg encoder preserving audio & bt709 color profile
     vcodec, vargs = _detect_h264_encoder_fast(ffmpeg_bin, max(orig_w, orig_h))
-    tmp_out = clip_path.with_suffix(".fmask.tmp.mp4")
+    _cp_ext = clip_path.suffix or ".mp4"
+    tmp_out = clip_path.with_name(f"{clip_path.stem}.fmask.tmp{_cp_ext}")
     if tmp_out.exists():
         tmp_out.unlink(missing_ok=True)
 
@@ -2266,8 +2267,7 @@ def apply_face_privacy_to_clip(
         "tv",
         "-c:a",
         "copy",
-        "-movflags",
-        "+faststart",
+        *(["-movflags", "+faststart"] if _cp_ext.lower() in (".mp4", ".mov", ".m4v") else []),
         str(tmp_out),
     ]
 

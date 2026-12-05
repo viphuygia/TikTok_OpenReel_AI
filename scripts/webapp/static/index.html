@@ -731,8 +731,8 @@
             <div id="wrap-auto-sticker-style" class="hidden min-w-0">
               <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">🎨 Kiểu Đồ Họa &amp; Chú Thích Vlog</label>
               <select id="auto-sticker-style" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
-                <option value="pill_minimal" selected>🏷️ Nhãn Góc Tối Giản (Classic)</option>
-                <option value="ai_director_rich">🎬 AI Đạo Diễn Đồ Họa (Classic+)</option>
+                <option value="pill_minimal">🏷️ Nhãn Góc Tối Giản (Classic)</option>
+                <option value="ai_director_rich" selected>🎬 AI Đạo Diễn Đồ Họa (Khuyên dùng)</option>
                 <option value="hybrid">✨ Kết hợp (Nhãn góc + Chú thích điểm nhấn)</option>
                 <option value="ai_vision_pointer">🎯 AI Chỉ Điểm Vật Thể (Mũi tên + Sticker theo hình)</option>
                 <option value="ai_pop_sticker">🎭 Sticker Tự Do Năng Động (Pop-up + Mũi tên)</option>
@@ -7456,7 +7456,7 @@
         transition_level: document.getElementById('auto-transition-level')?.value || 'gentle',
         icon_density: document.getElementById('auto-icon-density')?.value || 'balanced',
         sticker_density: document.getElementById('auto-sticker-density')?.value || 'normal',
-        sticker_style: document.getElementById('auto-sticker-style')?.value || 'pill_minimal',
+        sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
         visual_theme: document.getElementById('auto-badge-theme')?.value || 'auto',
         bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
         preserve_clips: !!document.getElementById('chk-preserve-clips')?.checked,
@@ -7557,7 +7557,7 @@
       setVal('auto-transition-level', cfg.transition_level);
       setVal('auto-icon-density', cfg.icon_density);
       setVal('auto-sticker-density', cfg.sticker_density);
-      setVal('auto-sticker-style', cfg.sticker_style || 'pill_minimal');
+      setVal('auto-sticker-style', cfg.sticker_style || 'ai_director_rich');
       setVal('auto-badge-theme', cfg.visual_theme);
       setVal('auto-bgm-track', cfg.bgm_track);
       setChk('chk-preserve-clips', cfg.preserve_clips);
@@ -8476,7 +8476,7 @@
       const transition_level = document.getElementById('auto-transition-level')?.value || 'balanced';
       const icon_density = document.getElementById('auto-icon-density')?.value || 'balanced';
       const sticker_density = document.getElementById('auto-sticker-density')?.value || 'normal';
-      const sticker_style = document.getElementById('auto-sticker-style')?.value || 'pill_minimal';
+      const sticker_style = document.getElementById('auto-sticker-style')?.value || 'ai_director_rich';
       const disable_flash_shake = document.getElementById('chk-disable-flash-shake')?.checked !== false;
       const mix_engines = !!document.getElementById('chk-batch-mix-engines')?.checked;
       const rawTtsSel = document.getElementById('auto-tts-engine')?.value || 'random_neural';

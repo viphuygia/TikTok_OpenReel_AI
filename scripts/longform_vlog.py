@@ -3712,31 +3712,70 @@ def render_vlog_remotion_overlays(
                             pop_items.append(qd)
                         cue_items = pop_items
 
-                # Sprinkle extra random corner sticker / label cues across longer chapters so video never feels static
+                # Generate contextual story widgets anchored to chapter title & real narration instead of generic boilerplate
                 ch_len = ch_end - ch_start
                 target_extra = (2 if stk_mode == "rich" else 1) if ch_len >= 22.0 else 0
                 if target_extra > 0:
-                    ambient_pool = [
-                        ("👀", "CHÚ Ý CHI TIẾT", "Xem kỹ khoảnh khắc này", "top-left", "pill"),
-                        ("💡", "ĐIỂM NHẤN", "Góc quay thực tế", "top-right", "floating_lottie"),
-                        ("🔥", "ĐOẠN HAY", "Đừng bỏ lỡ chi tiết này", "bottom-left", "lower_third"),
-                        ("✨", "KHOẢNH KHẮC", "Nhịp sống chân thực", "center-right", "free_pop"),
-                        ("🎯", "TIÊU ĐIỂM", "Đang vào cao trào", "top-left", "callout"),
-                    ]
+                    ch_title_clean = str(ch.get("chapter_title") or f"PHẦN {c_idx}").strip()
+                    ch_sub_clean = str(ch.get("chapter_subtitle") or "").strip()
+                    ch_blocks = [str(b.get("text") or "").strip() for b in (ch.get("narration_blocks") or []) if isinstance(b, dict)]
+                    ch_ctx_low = f"{ch_title_clean} {ch_sub_clean} {' '.join(ch_blocks)}".lower()
                     extra_ratios = [0.24, 0.78] if target_extra >= 2 else [0.76]
+                    ctx_pos_rot = ["top-left", "bottom-left", "top-right", "center-right"]
                     for ex_i, ex_rat in enumerate(extra_ratios):
-                        em_a, lbl_a, sub_a, pos_a, var_a = ambient_pool[(ci + ex_i * 2) % len(ambient_pool)]
-                        cue_items.append(
-                            {
-                                "variant": "free_pop" if stk_style == "ai_pop_sticker" else var_a,
-                                "emoji": str((stk or {}).get("emoji") or em_a),
-                                "label": lbl_a,
-                                "sublabel": sub_a,
+                        blk_src = ch_blocks[min(ex_i, len(ch_blocks) - 1)] if ch_blocks else ch_sub_clean
+                        blk_words = blk_src.split()
+                        snip_txt = " ".join(blk_words[:7]) + ("..." if len(blk_words) > 7 else "")
+                        pos_a = ctx_pos_rot[(ci + ex_i * 2) % len(ctx_pos_rot)]
+
+                        if ex_i == 0 and re.search(r"bay|sân bay|hạ cánh|lái xe|vf3|đường|ra huế|đà nẵng|di chuyển|->|→", ch_ctx_low):
+                            veh_em = "✈️" if re.search(r"bay|sân bay|hạ cánh", ch_ctx_low) else "🚗"
+                            rt_lbl = ch_title_clean
+                            if "hạ cánh" in ch_ctx_low and "vf3" in ch_ctx_low:
+                                rt_lbl = "Sân bay → Nhận VF3"
+                            elif "đà nẵng" in ch_ctx_low and "huế" in ch_ctx_low:
+                                rt_lbl = "Đà Nẵng → Huế"
+                            cue_items.append({
+                                "variant": "route_tracker",
+                                "emoji": veh_em,
+                                "label": rt_lbl,
+                                "sublabel": ch_sub_clean or "Lộ trình",
                                 "position": pos_a,
                                 "show_arrow": False,
                                 "offset_ratio": ex_rat,
-                            }
-                        )
+                            })
+                        elif ex_i == 0 and re.search(r"ăn|quán|cà phê|cafe|phở|bún|món|nhận phòng|check-in|khách sạn|xinh", ch_ctx_low):
+                            fd_em = "☕" if re.search(r"cà phê|cafe|quán xinh", ch_ctx_low) else ("🏨" if re.search(r"nhận phòng|khách sạn", ch_ctx_low) else "🍜")
+                            cue_items.append({
+                                "variant": "rating_card",
+                                "emoji": fd_em,
+                                "label": ch_title_clean[:28],
+                                "sublabel": "⭐ 9.5/10 · TRẢI NGHIỆM ĐÁNG THỬ",
+                                "position": pos_a,
+                                "show_arrow": False,
+                                "offset_ratio": ex_rat,
+                            })
+                        elif ex_i == 0 and re.search(r"mưa|sáng sớm|đêm|hoàng hôn|cố đô|nắng|gió", ch_ctx_low):
+                            wx_em = "🌧️" if "mưa" in ch_ctx_low else ("🌙" if "đêm" in ch_ctx_low else "🌤️")
+                            cue_items.append({
+                                "variant": "context_note",
+                                "emoji": wx_em,
+                                "label": ch_sub_clean or snip_txt or ch_title_clean,
+                                "sublabel": ch_title_clean[:24],
+                                "position": pos_a,
+                                "show_arrow": False,
+                                "offset_ratio": ex_rat,
+                            })
+                        else:
+                            cue_items.append({
+                                "variant": "reaction_bubble",
+                                "emoji": str((stk or {}).get("emoji") or "💬"),
+                                "label": snip_txt or ch_sub_clean or ch_title_clean,
+                                "sublabel": ch_title_clean[:24],
+                                "position": pos_a,
+                                "show_arrow": False,
+                                "offset_ratio": ex_rat,
+                            })
 
                 for s_i, cue in enumerate(cue_items):
                     off_r = float(cue.get("offset_ratio") or (0.36 + s_i * 0.34))
@@ -4423,7 +4462,7 @@ def render_longform_ffmpeg_vlog(
             has_punch = (not bool(disable_vibe_filter)) and bool(vp_prof.get("punch_zoom_on_sfx")) and any(
                 not (pz_en < seg_tl_st or pz_st > seg_tl_en) for pz_st, pz_en in punch_zoom_wins
             )
-            seg_out = tmp_path / f"seg_{idx:04d}.mp4"
+            seg_out = tmp_path / f"seg_{idx:04d}.mkv"
             fade_part = ",fade=t=in:st=0:d=0.35" if (seg.get("is_chapter_start") and idx > 1) else (",fade=t=in:st=0:d=0.14" if (use_flash and idx > 1) else "")
             color_filter = COLOR_PRESET_FILTERS.get(str(color_preset or "natural"), COLOR_PRESET_FILTERS["natural"])
             if has_punch:
@@ -4470,7 +4509,7 @@ def render_longform_ffmpeg_vlog(
                             "-f", "lavfi", "-t", f"{cand_dur:.3f}", "-i", "anullsrc=r=44100:cl=stereo",
                             "-map", "0:v:0", "-map", "1:a:0", "-vf", c_vf,
                             *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
-                            "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k", "-shortest", str(seg_out),
+                            "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", "-shortest", str(seg_out),
                         ]
                     c = [
                         ffmpeg_bin, "-y", "-ss", f"{cand_st:.3f}", "-t", f"{cand_dur:.3f}", "-i", str(cand_p),
@@ -4482,7 +4521,7 @@ def render_longform_ffmpeg_vlog(
                             f"aresample=44100:async=1,apad,atrim=0:{cand_dur:.3f},asetpts=PTS-STARTPTS,"
                             f"afade=t=in:st=0:d=0.06,afade=t=out:st={_fo_st:.3f}:d=0.08"
                         )
-                        c.extend(["-af", _af_seg, "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k"])
+                        c.extend(["-af", _af_seg, "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2"])
                     else:
                         c.append("-an")
                     c.append(str(seg_out))
@@ -4592,10 +4631,12 @@ def render_longform_ffmpeg_vlog(
                     progress_cb(done_count, total_segs)
             return idx, seg_out
 
-        merged_video = tmp_path / "merged_raw.mp4"
         if reuse_base_video_path is not None and Path(reuse_base_video_path).exists() and Path(reuse_base_video_path).stat().st_size > 8192:
+            _rb_ext = Path(reuse_base_video_path).suffix or ".mp4"
+            merged_video = tmp_path / f"merged_raw{_rb_ext}"
             shutil.copy2(Path(reuse_base_video_path), merged_video)
         else:
+            merged_video = tmp_path / "merged_raw.mkv"
             worker_cap = int(rg_limits.get("ffmpeg_workers") or (2 if (max(target_w, target_h) >= 3000 and vcodec_seg == "h264_nvenc") else 3))
             max_workers = min(worker_cap, max(1, total_segs))
             with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
@@ -4621,8 +4662,16 @@ def render_longform_ffmpeg_vlog(
                 raise RuntimeError(f"Ghép concat video lỗi: {(c_proc.stderr or '')[-300:]}")
             if save_base_video_path is not None:
                 try:
-                    Path(save_base_video_path).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(merged_video, Path(save_base_video_path))
+                    _sb_p = Path(save_base_video_path)
+                    _sb_p.parent.mkdir(parents=True, exist_ok=True)
+                    if _sb_p.suffix.lower() == ".mp4" and keep_clip_audio:
+                        _run_cancellable_subprocess(
+                            [ffmpeg_bin, "-y", "-i", str(merged_video), "-c:v", "copy", "-c:a", "aac", "-ar", "44100", "-b:a", "192k", str(_sb_p)],
+                            cancel_event=cancel_event,
+                            timeout=240,
+                        )
+                    if not _sb_p.exists() or _sb_p.stat().st_size <= 8192:
+                        shutil.copy2(merged_video, _sb_p)
                 except Exception:
                     pass
 
