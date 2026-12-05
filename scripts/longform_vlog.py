@@ -2057,6 +2057,18 @@ def generate_longform_chapter_script(
         f"Cảnh {c['order']}: {Path(c['name']).stem} ({c['duration_sec']:.0f}s)" for c in ordered_clips[:24]
     )
 
+    # Discover real BGM tracks so AI director can assign per-chapter mood BGM
+    bgm_dir_p = PROJECT_ROOT / "06_assets_audio" / "bgm"
+    bgm_catalog: list[str] = []
+    if bgm_dir_p.exists():
+        bgm_catalog = sorted(
+            p.name
+            for p in bgm_dir_p.iterdir()
+            if p.is_file() and p.suffix.lower() in (".wav", ".mp3", ".m4a", ".aac", ".ogg")
+        )
+    bgm_catalog_set = set(bgm_catalog)
+    bgm_stem_map = {Path(fn).stem.lower(): fn for fn in bgm_catalog}
+
     # Group timeline segments & representative frames strictly by Chapter so AI sees what happens in EACH chapter
     chapter_frame_specs: list[dict[str, Any]] = []
     chap_desc_lines: list[str] = []
@@ -2072,12 +2084,31 @@ def generate_longform_chapter_script(
                 if float(s.get("timeline_end") or 0.0) > ch_st and float(s.get("timeline_start") or 0.0) < ch_en
             ]
         ch_clip_names: list[str] = []
+        speech_sec_ch = 0.0
         for s in ch_segs:
             nm = Path(str(s.get("source") or s.get("abs_path") or "")).stem
             if nm and nm not in ch_clip_names:
                 ch_clip_names.append(nm)
+            wins_s = s.get("speech_windows_tl") or []
+            if wins_s:
+                speech_sec_ch += sum(
+                    max(0.0, float(w[1]) - float(w[0]))
+                    for w in wins_s
+                    if isinstance(w, (list, tuple)) and len(w) == 2
+                )
+            elif s.get("has_speech"):
+                speech_sec_ch += float(s.get("duration") or 0.0) * 0.65
+        ch_span_s = max(1.0, ch_en - ch_st)
+        speech_ratio_ch = min(1.0, speech_sec_ch / ch_span_s)
+        sp_pct = int(round(speech_ratio_ch * 100))
+        if speech_ratio_ch >= 0.30:
+            speech_cue_tag = f" [Thoại gốc {sp_pct}% — viết ÍT lời bình AI (1-2 đoạn ngắn) nhường tiếng nhân vật]"
+        elif speech_ratio_ch >= 0.12:
+            speech_cue_tag = f" [Có thoại gốc {sp_pct}% — cân bằng lời bình & tiếng thật]"
+        else:
+            speech_cue_tag = f" [B-roll ít thoại — dẫn dắt tự nhiên 2-5 đoạn tùy nhịp]"
         clip_tag = f" [Cảnh quay: {', '.join(ch_clip_names[:5])}]" if ch_clip_names else ""
-        chap_desc_lines.append(f"- Chương {ch_idx} ({ch_st:.0f}s -> {ch_en:.0f}s){clip_tag}")
+        chap_desc_lines.append(f"- Chương {ch_idx} ({ch_st:.0f}s -> {ch_en:.0f}s | {len(ch_segs)} shot){clip_tag}{speech_cue_tag}")
 
         if ch_segs:
             if frames_per_chap >= 4:
@@ -2101,6 +2132,7 @@ def generate_longform_chapter_script(
                         {
                             "frame_id": f"F{len(chapter_frame_specs) + 1:02d}",
                             "chapter_index": ch_idx,
+                            "segment_index": int(seg.get("index") or 0),
                             "ch_start": ch_st,
                             "ch_end": ch_en,
                             "tl_start": tl_st,
@@ -2242,9 +2274,16 @@ def generate_longform_chapter_script(
         ),
     }.get(str(content_vibe or "").strip(), "")
 
+    bgm_prompt_rule = ""
+    if bgm_catalog:
+        bgm_sample = bgm_catalog[:24]
+        bgm_prompt_rule = (
+            f"- KHO NHẠC NỀN ĐA TÂM TRẠNG ({len(bgm_sample)} bài gợi ý): {', '.join(bgm_sample)}.\n"
+            "  Bạn toàn quyền chọn `'bgm_track'` riêng cho từng chương khi không khí câu chuyện đổi mood (VD: vui tươi -> chill -> mưa trầm lắng), hoặc đặt `'keep'` nếu giữ bài đang phát.\n"
+        )
     json_prompt = (
-        f"Bạn là Đạo diễn Vlog YouTube & TikTok chuyên nghiệp. Hãy viết kịch bản lời bình cho video Vlog dài {total_dur:.0f} giây (~{total_dur/60:.1f} phút) "
-        f"chia thành đúng {n_chap} Chương theo đúng trình tự thời gian:\n{chapter_desc}\n\n"
+        f"Bạn là Đạo diễn Vlog YouTube & TikTok chuyên nghiệp có TOÀN QUYỀN SÁNG TẠO. Hãy viết kịch bản & chỉ đạo dựng cho video Vlog dài {total_dur:.0f} giây (~{total_dur/60:.1f} phút) "
+        f"chia thành {n_chap} Chương theo trình tự thời gian:\n{chapter_desc}\n\n"
         f"Chủ đề / Ghi chú: {topic}\n"
         f"Tiêu đề gợi ý: {vlog_title or topic}\n"
         f"Phong cách: {vibe_meta.get('prompt_hint') or vibe_meta.get('label')}\n"
@@ -2252,23 +2291,30 @@ def generate_longform_chapter_script(
         "YÊU CẦU CỰC KỲ QUAN TRỌNG:\n"
         f"{extra_teaser_rules}"
         f"{vibe_writing_dna}"
+        f"{bgm_prompt_rule}"
         "- ĐỘ HOOK & GIỮ CHÂN (RETENTION): Đoạn mở đầu Chương 1 phải vào thẳng tình huống hoặc cảm xúc nổi bật (không mở bài lê thê). Cuối các Chương 1 đến Chương gần cuối cần có 1 câu dẫn nhẹ gợi tò mò sang chặng tiếp theo.\n"
         "- CHỐNG VĂN MẪU SÁO RỖNG (ANTI-CLICHÉ): TUYỆT ĐỐI TRÁNH các cụm nhàm chán như 'chuyến đi đáng nhớ', 'hành trình tuyệt vời', 'một ngày thật ý nghĩa', 'kỷ niệm không thể nào quên', 'hãy cùng mình khám phá'. Hãy tả đúng chi tiết thật đang thấy trên khung hình.\n"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
         "- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI: Các `narration_blocks` trong mỗi chương phải đặt `offset_ratio` tăng dần đều từ ~0.06 tới ~0.85; mỗi đoạn CHỈ nói về hình ảnh xuất hiện TẠI hoặc TRƯỚC mốc `offset_ratio` đó, TUYỆT ĐỐI không nói trước cảnh sau khi hình chưa lên.\n"
         "- PHONG CÁCH ĐẠO DIỄN: Nếu Chủ đề/Ghi chú có chỉ định vai diễn đột phá (như Thám tử điều tra, POV Hài hước, Phóng sự kịch tính...), hãy nhập vai TRIỆT ĐỂ giọng điệu đó (đặt câu hỏi bí ẩn, châm biếm duyên dáng hoặc dẫn dắt hồi hộp); nếu không chỉ định thì giữ giọng kể chuyện tự nhiên.\n"
+        "- QUYỀN ĐẠO DIỄN TOÀN DIỆN:\n"
+        "  * Bạn tự thiết kế 2-5 `visual_cues` (sticker/overlay sáng tạo) mỗi chương, kèm `at_sec` (mốc giây chính xác nếu bám câu thoại/khoảnh khắc đắt) và `duration_sec` (`2.0` đến `5.5` giây) theo đúng nhịp cảnh, KHÔNG cần dùng mẫu sáo rỗng.\n"
+        "  * `chapter_shift_shots` (số nguyên `-2..+2`, Chương 1 luôn `0`): dời ranh giới đầu chương nếu thấy cảnh đầu hiện tại vẫn thuộc diễn biến chương trước.\n"
+        "  * `sfx_transition`: chọn hiệu ứng chuyển chương (`whoosh | swoosh_soft | pop | camera_shutter | vine_boom | dramatic_boom | none`).\n"
+        "  * `speed_cues`: gợi ý tua nhanh `1.5` đến `2.8` (VD: `[{\"frame_id\": \"F03\", \"speed\": 2.0}]`) CHỈ cho cảnh B-roll không thoại như lái xe/di chuyển dài.\n"
+        "  * `punch_zoom_at`: danh sách mốc giây timeline (VD: `[18.5]`) để nhấn zoom đột ngột vào khoảnh khắc hài/bất ngờ ở bất kỳ vibe nào.\n"
         f"{director_rules}"
         f"{pacing_prompt_rule}"
-        f"- Tổng lời thoại toàn video khoảng {target_total_words} từ (~{words_per_chap} từ mỗi chương, chia thành {blocks_per_chap} đoạn ngắn {word_range_hint} rải đều trong chương).\n"
-        "- Viết dàn trải đều cho TẤT CẢ các chương từ đầu tới cuối video, không dồn chữ vào đầu video.\n"
-        "- TUYỆT ĐỐI KHÔNG lặp lại câu văn hoặc ý diễn đạt giữa các chương.\n"
+        f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, chia 1-6 đoạn ngắn {word_range_hint} rải đều), nhưng chương nào có `[Thoại gốc >=30%]` HÃY chủ động viết ít (1-2 đoạn ngắn) để nhường sân cho tiếng nhân vật.\n"
+        "- Viết dàn trải đều theo nhịp câu chuyện tới tận chương cuối, không lặp câu giữa các chương.\n"
         "- TUYỆT ĐỐI KHÔNG nhắc giỏ hàng, chốt đơn, freeship hay bán hàng.\n"
         "- Trả về DUY NHẤT JSON hợp lệ theo đúng cấu trúc sau (không giải thích thêm):\n"
         "{\n"
         '  "video_title": "TIÊU ĐỀ NGẮN GỌN ẤN TƯỢNG (<= 45 ký tự)",\n'
         '  "video_subtitle": "Dòng mô tả ngắn (<= 65 ký tự)",\n'
         '  "outro_title": "CẢM ƠN BẠN ĐÃ ĐỒNG HÀNH!",\n'
+        '  "outro_subtitle": "Câu kết ngắn giàu cảm xúc bám sát đúng chuyến đi/chủ đề tập này (<= 65 ký tự)",\n'
         f'  "outro_cta": "{vibe_meta.get("cta_default") or "Theo dõi để xem những hành trình tiếp theo nhé!"}",\n'
         '  "visual_direction": {\n'
         '    "title_style": "cinematic_glass | editorial_minimal | campfire_warm | adventure_bold | pastel_soft",\n'
@@ -2280,10 +2326,15 @@ def generate_longform_chapter_script(
         '      "index": 1,\n'
         '      "chapter_title": "TÊN CHƯƠNG NGẮN (<= 26 ký tự)",\n'
         '      "chapter_subtitle": "Mô tả nhanh 1 dòng (<= 45 ký tự)",\n'
+        '      "chapter_shift_shots": 0,\n'
+        '      "bgm_track": "keep",\n'
+        '      "sfx_transition": "whoosh",\n'
+        '      "speed_cues": [],\n'
+        '      "punch_zoom_at": [],\n'
         '      "sticker": {"emoji": "🏕️", "label": "DỰNG TRẠI BÊN HỒ", "sublabel": "Khởi đầu hành trình", "position": "top-right"},\n'
         '      "visual_cues": [\n'
-        '        {"frame_id": "F01", "variant": "route_tracker | context_note | reaction_bubble | rating_card | free_pop | pointer", "target_x": 58, "target_y": 62, "show_arrow": false, "emoji": "🚗", "label": "Nếu route_tracker ghi A -> B (VD: Đà Nẵng -> Huế); nếu reaction_bubble/context_note ghi câu cảm thán hoặc giải thích bối cảnh ngắn gọn", "sublabel": "Ghi chú ngắn (giờ/thời tiết/⭐ 9.5/10)", "position": "center-left", "offset_ratio": 0.36, "at_sec": null},\n'
-        '        {"frame_id": "F02", "variant": "reaction_bubble | context_note | rating_card | lower_third | free_pop", "show_arrow": false, "emoji": "🌧️", "label": "Điểm nhấn bối cảnh hoặc phản ứng tự nhiên theo ảnh/thoại", "sublabel": "Ghi chú thực tế ngắn", "position": "bottom-left", "offset_ratio": 0.72, "at_sec": null}\n'
+        '        {"frame_id": "F01", "variant": "route_tracker | context_note | reaction_bubble | rating_card | free_pop | pointer", "target_x": 58, "target_y": 62, "show_arrow": false, "emoji": "🚗", "label": "Nếu route_tracker ghi A -> B (VD: Đà Nẵng -> Huế); nếu reaction_bubble/context_note ghi câu cảm thán hoặc giải thích bối cảnh ngắn gọn", "sublabel": "Ghi chú ngắn gọn đúng ngữ cảnh thật", "position": "center-left", "offset_ratio": 0.36, "at_sec": null, "duration_sec": 3.8},\n'
+        '        {"frame_id": "F02", "variant": "reaction_bubble | context_note | rating_card | lower_third | free_pop", "show_arrow": false, "emoji": "🌧️", "label": "Điểm nhấn bối cảnh hoặc phản ứng tự nhiên theo ảnh/thoại", "sublabel": "Ghi chú thực tế ngắn", "position": "bottom-left", "offset_ratio": 0.72, "at_sec": null, "duration_sec": 3.5}\n'
         '      ],\n'
         '      "narration_blocks": [\n'
         '        {"offset_ratio": 0.14, "text": "Đoạn lời bình mở chương bám sát ảnh đầu chương (~20-26 từ)."},\n'
@@ -2584,7 +2635,7 @@ def generate_longform_chapter_script(
         valid_positions = {"top-right", "top-left", "bottom-right", "bottom-left", "center-left", "center-right"}
         fallback_variants = ["callout", "lower_third", "floating_lottie"]
         fallback_positions = ["center-left", "bottom-left", "center-right", "top-right"]
-        for cue_i, rc in enumerate(raw_cues[:2]):
+        for cue_i, rc in enumerate(raw_cues[:5]):
             if not isinstance(rc, dict):
                 continue
             cv = str(rc.get("variant") or fallback_variants[(ci + cue_i) % len(fallback_variants)]).strip()
@@ -2643,6 +2694,14 @@ def generate_longform_chapter_script(
                         cue_obj["at_sec"] = round(max(0.0, at_val), 2)
                 except Exception:
                     pass
+            raw_cdur = rc.get("duration_sec")
+            if raw_cdur is not None and str(raw_cdur).strip() != "":
+                try:
+                    cdur_val = float(raw_cdur)
+                    if math.isfinite(cdur_val):
+                        cue_obj["duration_sec"] = round(max(2.0, min(5.5, cdur_val)), 2)
+                except Exception:
+                    pass
             clean_cues.append(cue_obj)
         raw_blocks = ai_ch.get("narration_blocks") if isinstance(ai_ch.get("narration_blocks"), list) else []
 
@@ -2651,7 +2710,7 @@ def generate_longform_chapter_script(
         if ci == n_chap - 1 and n_chap > 2:
             phase_key = "closing"
 
-        max_blks = max(4, blocks_per_chap)
+        max_blks = max(6, blocks_per_chap)
         for bi, blk in enumerate(raw_blocks[:max_blks]):
             if not isinstance(blk, dict):
                 continue
@@ -2681,15 +2740,76 @@ def generate_longform_chapter_script(
             if t2:
                 clean_blocks.append({"offset_ratio": 0.58, "text": t2})
 
+        try:
+            raw_shift = int(ai_ch.get("chapter_shift_shots") or 0)
+        except Exception:
+            raw_shift = 0
+        chap_shift = 0 if ci == 0 else max(-2, min(2, raw_shift))
+
+        raw_bgm_in = str(ai_ch.get("bgm_track") or "").strip()
+        if raw_bgm_in.lower() == "keep":
+            clean_bgm = "keep"
+        elif raw_bgm_in in bgm_catalog_set:
+            clean_bgm = raw_bgm_in
+        elif Path(raw_bgm_in).stem.lower() in bgm_stem_map:
+            clean_bgm = bgm_stem_map[Path(raw_bgm_in).stem.lower()]
+        else:
+            clean_bgm = ""
+
+        valid_sfx_keys = {
+            "whoosh", "swoosh_soft", "pop", "camera_shutter", "vine_boom",
+            "dramatic_boom", "record_scratch", "boing", "clock_tick",
+            "heartbeat_low", "suspense_sting", "typewriter_tick", "riser_short",
+            "cricket", "none",
+        }
+        raw_sfx_tr = str(ai_ch.get("sfx_transition") or "").strip().lower()
+        clean_sfx_tr = raw_sfx_tr if raw_sfx_tr in valid_sfx_keys else ""
+
+        clean_speed_cues: list[dict[str, Any]] = []
+        for sc in (ai_ch.get("speed_cues") or [])[:4]:
+            if not isinstance(sc, dict):
+                continue
+            sc_fid = str(sc.get("frame_id") or "").strip().upper()
+            try:
+                sc_spd = float(sc.get("speed") or 1.0)
+            except Exception:
+                sc_spd = 1.0
+            if not sc_fid or not math.isfinite(sc_spd) or sc_spd <= 1.05:
+                continue
+            matched_sp = next((sp for sp in chapter_frame_specs if sp.get("frame_id") == sc_fid), None)
+            clean_speed_cues.append(
+                {
+                    "frame_id": sc_fid,
+                    "segment_index": int((matched_sp or {}).get("segment_index") or 0),
+                    "speed": round(max(1.25, min(3.0, sc_spd)), 2),
+                }
+            )
+
+        clean_punch_at: list[float] = []
+        ch_s_bound = float(ch_plan["start_sec"])
+        ch_e_bound = float(ch_plan["end_sec"])
+        for pt in (ai_ch.get("punch_zoom_at") or [])[:4]:
+            try:
+                pt_f = float(pt)
+                if math.isfinite(pt_f) and (ch_s_bound - 1.0) <= pt_f <= (ch_e_bound + 1.0):
+                    clean_punch_at.append(round(max(0.0, pt_f), 2))
+            except Exception:
+                continue
+
         final_chapters.append(
             {
                 "index": ch_plan["index"],
                 "chapter_title": c_title,
                 "chapter_subtitle": c_sub,
+                "chapter_shift_shots": chap_shift,
+                "bgm_track": clean_bgm,
+                "sfx_transition": clean_sfx_tr,
+                "speed_cues": clean_speed_cues,
+                "punch_zoom_at": clean_punch_at,
                 "sticker": clean_sticker,
                 "visual_cues": clean_cues,
-                "start_sec": float(ch_plan["start_sec"]),
-                "end_sec": float(ch_plan["end_sec"]),
+                "start_sec": ch_s_bound,
+                "end_sec": ch_e_bound,
                 "narration_blocks": clean_blocks,
             }
         )
@@ -2698,6 +2818,7 @@ def generate_longform_chapter_script(
     final_sub = str((parsed_ai or {}).get("video_subtitle") or vibe_meta.get("label") or "Nhật ký Vlog").strip()[:68]
     outro_title = str((parsed_ai or {}).get("outro_title") or "CẢM ƠN BẠN ĐÃ ĐỒNG HÀNH!").strip()[:50]
     outro_cta = str((parsed_ai or {}).get("outro_cta") or vibe_meta.get("cta_default") or "Lưu lại & hẹn gặp ở tập sau nha!").strip()[:70]
+    outro_subtitle = str((parsed_ai or {}).get("outro_subtitle") or outro_cta or "Hẹn gặp lại trong những hành trình tiếp theo").strip()[:72]
 
     ov_hook = str(overview_hook_text or (parsed_ai or {}).get("overview_hook") or "").strip()
     if overview_enabled and not ov_hook:
@@ -2730,6 +2851,7 @@ def generate_longform_chapter_script(
         "video_title": final_title,
         "video_subtitle": final_sub,
         "outro_title": outro_title,
+        "outro_subtitle": outro_subtitle,
         "outro_cta": outro_cta,
         "overview_hook": ov_hook,
         "hook_headline": hook_headline,
@@ -2739,6 +2861,18 @@ def generate_longform_chapter_script(
         "hook_seek_sec": hook_seek_sec,
         "trailer_hook": tr_hook,
         "visual_direction": final_visual_dir,
+        "frame_specs": [
+            {
+                "frame_id": str(sp.get("frame_id") or ""),
+                "chapter_index": int(sp.get("chapter_index") or 1),
+                "segment_index": int(sp.get("segment_index") or 0),
+                "abs_path": str(sp.get("abs_path") or ""),
+                "tl_start": float(sp.get("tl_start") or 0.0),
+                "tl_end": float(sp.get("tl_end") or 0.0),
+            }
+            for sp in chapter_frame_specs
+            if sp.get("frame_id")
+        ],
         "chapters": final_chapters,
     }
 
@@ -3007,31 +3141,43 @@ def _build_audio_cues(
     sfx_events: list[dict[str, Any]],
     vp_prof: dict[str, Any],
     total_dur: float,
+    extra_punch_times: list[float] | None = None,
 ) -> dict[str, Any]:
-    """Compute BGM audio drop windows and punch-zoom windows from scheduled SFX events."""
+    """Compute BGM audio drop windows and punch-zoom windows from scheduled SFX events & AI director cues."""
     raw_drops: list[tuple[float, float]] = []
     punch_zooms: list[list[float]] = []
-    allow_bgm_drop = bool(vp_prof.get("bgm_drop_on_twist"))
-    allow_punch = bool(vp_prof.get("punch_zoom_on_sfx"))
 
     for ev in sorted(sfx_events, key=lambda x: float(x.get("time_sec") or 0.0)):
         key = str(ev.get("sfx") or "").strip().lower()
         t_sec = float(ev.get("time_sec") or 0.0)
-        if (allow_bgm_drop and key in ("dramatic_boom", "record_scratch", "suspense_sting")) or key in ("dramatic_boom", "record_scratch"):
+        if key in ("dramatic_boom", "record_scratch", "suspense_sting"):
             ds = max(0.5, round(t_sec - 0.85, 2))
             de = min(max(ds + 0.3, total_dur - 0.3), round(t_sec + 0.15, 2))
             raw_drops.append((ds, de))
-        if allow_punch and key in ("vine_boom", "record_scratch", "boing", "cricket"):
+        if key in ("vine_boom", "record_scratch", "boing", "cricket", "dramatic_boom", "pop"):
             ps = max(0.0, round(t_sec - 0.15, 2))
             pe = min(total_dur, round(t_sec + 0.60, 2))
-            if pe > ps and len(punch_zooms) < 8:
+            if pe > ps and len(punch_zooms) < 14:
                 punch_zooms.append([ps, pe])
+
+    for pt in (extra_punch_times or []):
+        try:
+            pt_f = float(pt)
+        except Exception:
+            continue
+        ps = max(0.0, round(pt_f - 0.15, 2))
+        pe = min(total_dur, round(pt_f + 0.55, 2))
+        if pe <= ps or len(punch_zooms) >= 14:
+            continue
+        if not any(abs(ps - ex[0]) < 0.4 for ex in punch_zooms):
+            punch_zooms.append([ps, pe])
+    punch_zooms.sort(key=lambda w: w[0])
 
     merged_drops: list[list[float]] = []
     for ds, de in raw_drops:
         if merged_drops and ds <= merged_drops[-1][1] + 0.2:
             merged_drops[-1][1] = max(merged_drops[-1][1], de)
-        elif len(merged_drops) < 6:
+        elif len(merged_drops) < 8:
             merged_drops.append([ds, de])
 
     return {"bgm_drops": merged_drops, "punch_zooms": punch_zooms}
@@ -3693,26 +3839,35 @@ def build_longform_voice_and_srt(
 
     # Add chapter-start SFX and per-chapter fallback beat SFX after Whisper alignment
     sfx_theme = str(vp_prof.get("sfx_theme") or "").strip().lower()
-    if bool(vp_prof.get("chapter_sfx")):
-        chap_sfx_key = {
-            "detective": "riser_short",
-            "field_report": "camera_shutter",
-            "comedy": "pop",
-            "cinematic": "swoosh_soft",
-        }.get(sfx_theme, "swoosh_soft")
-        for ci, ch in enumerate(chapters_plan):
-            if ci == 0:
-                continue
-            ch_st = float(ch.get("start_sec") or 0.0)
-            if 1.0 < ch_st < total_dur - 1.0:
-                sfx_events.append(
-                    {
-                        "chapter_index": int(ch.get("index") or (ci + 1)),
-                        "time_sec": round(ch_st + 0.08, 2),
-                        "sfx": chap_sfx_key,
-                        "gain": 0.45,
-                    }
-                )
+    chap_sfx_key = {
+        "detective": "riser_short",
+        "field_report": "camera_shutter",
+        "comedy": "pop",
+        "cinematic": "swoosh_soft",
+    }.get(sfx_theme, "swoosh_soft")
+    ch_script_map = {
+        int(ch.get("index") or (i + 1)): ch
+        for i, ch in enumerate(chapters_all)
+        if isinstance(ch, dict)
+    }
+    for ci, ch in enumerate(chapters_plan):
+        if ci == 0:
+            continue
+        ch_id = int(ch.get("index") or (ci + 1))
+        ch_st = float(ch.get("start_sec") or 0.0)
+        ai_sfx = str((ch_script_map.get(ch_id) or {}).get("sfx_transition") or "").strip().lower()
+        if ai_sfx == "none":
+            continue
+        eff_chap_sfx = ai_sfx if ai_sfx else (chap_sfx_key if bool(vp_prof.get("chapter_sfx")) else "")
+        if eff_chap_sfx and 1.0 < ch_st < total_dur - 1.0:
+            sfx_events.append(
+                {
+                    "chapter_index": ch_id,
+                    "time_sec": round(ch_st + 0.08, 2),
+                    "sfx": eff_chap_sfx,
+                    "gain": 0.45,
+                }
+            )
 
     if sfx_theme in ("comedy", "detective", "field_report"):
         fallback_cycle = {
@@ -3735,8 +3890,17 @@ def build_longform_voice_and_srt(
                     }
                 )
 
+    extra_punch_times: list[float] = []
+    for ch in chapters_all:
+        if isinstance(ch, dict):
+            for pt in (ch.get("punch_zoom_at") or []):
+                try:
+                    extra_punch_times.append(float(pt))
+                except Exception:
+                    continue
+
     sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events, volume_scale=0.62)
-    audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur)
+    audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur, extra_punch_times=extra_punch_times)
     try:
         from resource_governor import release_gpu_vram as _rg_release_vram
     except ImportError:
@@ -4103,7 +4267,7 @@ def render_vlog_remotion_overlays(
                         c0["offset_ratio"] = max(0.62, float(c0.get("offset_ratio") or 0.68))
                         cue_items.append(c0)
                 else:
-                    max_cues = 2 if stk_mode == "rich" else 1
+                    max_cues = 5 if stk_mode == "rich" else (3 if stk_mode == "normal" else 1)
                     cue_items = raw_cues[:max_cues]
                     if stk_style == "ai_vision_pointer" and cue_items:
                         ptr_presets = [(58.0, 62.0), (42.0, 56.0), (64.0, 52.0), (46.0, 64.0)]
@@ -4140,9 +4304,9 @@ def render_vlog_remotion_overlays(
                             pop_items.append(qd)
                         cue_items = pop_items
 
-                # Generate contextual story widgets anchored to chapter title & real narration instead of generic boilerplate
+                # Emergency fallback widgets only when AI supplied zero visual cues
                 ch_len = ch_end - ch_start
-                target_extra = (2 if stk_mode == "rich" else 1) if ch_len >= 22.0 else 0
+                target_extra = (2 if stk_mode == "rich" else 1) if (len(cue_items) == 0 and ch_len >= 22.0) else 0
                 if target_extra > 0:
                     ch_title_clean = str(ch.get("chapter_title") or f"PHẦN {c_idx}").strip()
                     ch_sub_clean = str(ch.get("chapter_subtitle") or "").strip()
@@ -4207,7 +4371,10 @@ def render_vlog_remotion_overlays(
 
                 for s_i, cue in enumerate(cue_items):
                     off_r = float(cue.get("offset_ratio") or (0.36 + s_i * 0.34))
-                    cue_dur = 4.5
+                    try:
+                        cue_dur = round(max(2.0, min(5.5, float(cue.get("duration_sec") or 4.2))), 2)
+                    except Exception:
+                        cue_dur = 4.2
                     if cue.get("at_sec") is not None:
                         try:
                             at_s = float(cue["at_sec"])
@@ -4222,7 +4389,7 @@ def render_vlog_remotion_overlays(
                         c_e = float(cue["end_sec"])
                         stk_t = max(place_t + 3.6, c_s)
                         if c_e - stk_t >= 1.8:
-                            cue_dur = round(max(2.0, min(4.5, c_e - stk_t)), 2)
+                            cue_dur = round(max(2.0, min(5.5, c_e - stk_t)), 2)
                         else:
                             stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * off_r)
                     else:
@@ -4257,7 +4424,11 @@ def render_vlog_remotion_overlays(
         "VlogOutro",
         {
             "title": chapter_script.get("outro_title") or "CẢM ƠN BẠN ĐÃ ĐỒNG HÀNH!",
-            "subtitle": "Hẹn gặp lại trong những hành trình tiếp theo",
+            "subtitle": str(
+                chapter_script.get("outro_subtitle")
+                or chapter_script.get("outro_cta")
+                or "Hẹn gặp lại trong những hành trình tiếp theo"
+            ).strip()[:72],
             "ctaText": chapter_script.get("outro_cta") or "",
             "channelName": channel_name,
             "accentColor": accent_color,
@@ -4657,6 +4828,288 @@ def promote_hook_clip_to_overview(plan: dict[str, Any], chapter_script: dict[str
     return True
 
 
+def apply_ai_director_cut(plan: dict[str, Any], chapter_script: dict[str, Any]) -> dict[str, int]:
+    """Apply AI director creative decisions (chapter boundary shifts + B-roll speed ramps) safely with A/V sync preserved."""
+    segs = plan.get("segments")
+    chaps_plan = plan.get("chapters")
+    ai_chaps = chapter_script.get("chapters") or []
+    if not isinstance(segs, list) or not segs or not isinstance(chaps_plan, list) or not ai_chaps:
+        return {"shifted_chapters": 0, "speed_ramps": 0}
+
+    main_indices = [i for i, s in enumerate(segs) if isinstance(s, dict) and not s.get("is_overview") and not s.get("is_trailer")]
+    if not main_indices:
+        return {"shifted_chapters": 0, "speed_ramps": 0}
+
+    ai_by_idx = {
+        int(ch.get("index") or (ci + 1)): ch
+        for ci, ch in enumerate(ai_chaps)
+        if isinstance(ch, dict)
+    }
+
+    # 1. Chapter boundary shifts (always preserve >= 2 shots per chapter)
+    shifted_cnt = 0
+    if len(chaps_plan) >= 2 and len(main_indices) >= len(chaps_plan) * 2:
+        chap_order = [int(ch.get("index") or (ci + 1)) for ci, ch in enumerate(chaps_plan)]
+        starts_in_main: list[int] = []
+        for c_id in chap_order:
+            pos = next(
+                (mi for mi, s_i in enumerate(main_indices) if int(segs[s_i].get("chapter_index") or 1) == c_id),
+                None,
+            )
+            if pos is None:
+                starts_in_main = []
+                break
+            starts_in_main.append(pos)
+
+        if len(starts_in_main) == len(chap_order):
+            new_starts = list(starts_in_main)
+            for ci in range(1, len(chap_order)):
+                c_id = chap_order[ci]
+                try:
+                    shift = int((ai_by_idx.get(c_id) or {}).get("chapter_shift_shots") or 0)
+                except Exception:
+                    shift = 0
+                if shift == 0:
+                    continue
+                shift = max(-2, min(2, shift))
+                rem_chaps = len(chap_order) - ci
+                min_pos = new_starts[ci - 1] + 2
+                max_pos = len(main_indices) - rem_chaps * 2
+                cand = max(min_pos, min(max_pos, starts_in_main[ci] + shift))
+                if cand != new_starts[ci]:
+                    new_starts[ci] = cand
+                    shifted_cnt += 1
+
+            if shifted_cnt > 0:
+                for ci, st_m in enumerate(new_starts):
+                    en_m = new_starts[ci + 1] if ci + 1 < len(new_starts) else len(main_indices)
+                    c_id = chap_order[ci]
+                    for mi in range(st_m, en_m):
+                        s_obj = segs[main_indices[mi]]
+                        s_obj["chapter_index"] = c_id
+                        s_obj["is_chapter_start"] = (mi == st_m)
+
+    # 2. B-roll Speed-Ramps (strictly skipped on shots containing character speech)
+    speed_cnt = 0
+    fspecs_by_id = {
+        str(sp.get("frame_id") or "").upper(): sp
+        for sp in (chapter_script.get("frame_specs") or [])
+        if isinstance(sp, dict) and sp.get("frame_id")
+    }
+    seg_by_num = {int(s.get("index") or 0): i for i, s in enumerate(segs) if isinstance(s, dict) and s.get("index")}
+    touched_seg_pos: set[int] = set()
+
+    for ch in ai_chaps:
+        if not isinstance(ch, dict):
+            continue
+        for sc in (ch.get("speed_cues") or []):
+            if not isinstance(sc, dict):
+                continue
+            try:
+                spd = float(sc.get("speed") or 1.0)
+            except Exception:
+                spd = 1.0
+            if not math.isfinite(spd) or spd < 1.25:
+                continue
+            spd = round(min(3.0, spd), 2)
+
+            target_pos: int | None = None
+            sc_seg_num = int(sc.get("segment_index") or 0)
+            if sc_seg_num and sc_seg_num in seg_by_num:
+                target_pos = seg_by_num[sc_seg_num]
+            else:
+                fid = str(sc.get("frame_id") or "").upper()
+                sp = fspecs_by_id.get(fid)
+                if sp and int(sp.get("segment_index") or 0) in seg_by_num:
+                    target_pos = seg_by_num[int(sp["segment_index"])]
+
+            if target_pos is None or target_pos in touched_seg_pos:
+                continue
+            seg = segs[target_pos]
+            if seg.get("is_overview") or seg.get("is_trailer"):
+                continue
+            if float(seg.get("speed") or 1.0) > 1.05:
+                continue
+            if seg.get("has_speech") or seg.get("keep_original_speech"):
+                continue
+
+            st = float(seg.get("start") or 0.0)
+            orig_dur = float(seg.get("duration") or 0.0)
+            clip_dur = float(seg.get("clip_duration_sec") or 0.0)
+            ap = str(seg.get("abs_path") or "").strip()
+            max_end = clip_dur if clip_dur > st else (st + orig_dur * spd)
+            for nxt_i in range(target_pos + 1, len(segs)):
+                nxt_s = segs[nxt_i]
+                if not nxt_s.get("is_overview") and not nxt_s.get("is_trailer") and str(nxt_s.get("abs_path") or "").strip() == ap:
+                    nxt_st = float(nxt_s.get("start") or 0.0)
+                    if nxt_st > st:
+                        max_end = min(max_end, nxt_st)
+                        break
+
+            avail = max(0.0, max_end - st)
+            if avail < orig_dur * 1.25:
+                continue
+            src_span = min(avail, orig_dur * spd)
+            new_out_dur = round(max(1.5, src_span / spd), 2)
+            new_end = round(st + new_out_dur * spd, 2)
+            if new_end > max_end:
+                new_end = round(max_end, 2)
+                new_out_dur = round(max(1.5, (new_end - st) / spd), 2)
+            if new_out_dur < 1.5 or (new_end - st) <= orig_dur * 1.1:
+                continue
+
+            seg["speed"] = spd
+            seg["end"] = new_end
+            seg["duration"] = new_out_dur
+            touched_seg_pos.add(target_pos)
+            speed_cnt += 1
+
+    # 3. Recompute timeline bounds cleanly whenever chapters or speeds changed
+    if shifted_cnt > 0 or speed_cnt > 0:
+        cursor = 0.0
+        for s in segs:
+            if not isinstance(s, dict):
+                continue
+            old_tl = float(s.get("timeline_start") or 0.0)
+            new_tl = round(cursor, 2)
+            dur_s = float(s.get("duration") or 0.0)
+            new_en = round(cursor + dur_s, 2)
+            delta = new_tl - old_tl
+            if abs(delta) > 1e-4 and isinstance(s.get("speech_windows_tl"), list):
+                s["speech_windows_tl"] = [
+                    [round(float(w[0]) + delta, 2), round(float(w[1]) + delta, 2)]
+                    for w in s["speech_windows_tl"]
+                    if isinstance(w, (list, tuple)) and len(w) == 2
+                ]
+            s["timeline_start"] = new_tl
+            s["timeline_end"] = new_en
+            cursor = new_en
+
+        plan["target_duration_sec"] = round(cursor, 2)
+        ov_segs = [s for s in segs if s.get("is_overview")]
+        main_body = [s for s in segs if not s.get("is_overview") and not s.get("is_trailer")]
+        tr_segs = [s for s in segs if s.get("is_trailer")]
+        if ov_segs:
+            plan["overview_window"] = [float(ov_segs[0]["timeline_start"]), float(ov_segs[-1]["timeline_end"])]
+        if main_body:
+            plan["main_window"] = [float(main_body[0]["timeline_start"]), float(main_body[-1]["timeline_end"])]
+        if tr_segs:
+            plan["trailer_window"] = [float(tr_segs[0]["timeline_start"]), float(tr_segs[-1]["timeline_end"])]
+
+        for ci, ch in enumerate(chaps_plan):
+            c_id = int(ch.get("index") or (ci + 1))
+            c_segs = [s for s in main_body if int(s.get("chapter_index") or 0) == c_id]
+            if c_segs:
+                ch["start_sec"] = float(c_segs[0]["timeline_start"])
+                ch["end_sec"] = float(c_segs[-1]["timeline_end"])
+                ch["shot_count"] = len(c_segs)
+                ch["lead_clip"] = c_segs[0]["abs_path"]
+                ch["lead_duration"] = float(c_segs[0]["duration"])
+                ai_match = ai_by_idx.get(c_id)
+                if ai_match is not None:
+                    ai_match["start_sec"] = ch["start_sec"]
+                    ai_match["end_sec"] = ch["end_sec"]
+                    for vc in (ai_match.get("visual_cues") or []):
+                        if isinstance(vc, dict) and vc.get("at_sec") is not None:
+                            try:
+                                clamped_at = max(ch["start_sec"], min(ch["end_sec"] - 0.5, float(vc["at_sec"])))
+                                vc["at_sec"] = round(clamped_at, 2)
+                            except Exception:
+                                pass
+
+    return {"shifted_chapters": shifted_cnt, "speed_ramps": speed_cnt}
+
+
+def build_multi_chapter_bgm_wav(
+    plan: dict[str, Any],
+    chapter_script: dict[str, Any],
+    bgm_dir: Path,
+    default_bgm_path: Path | None,
+    out_wav_path: Path,
+    ffmpeg_bin: str = "",
+) -> Path | None:
+    """Synthesize a smooth crossfaded stereo WAV across chapters when AI selects multiple mood BGM tracks."""
+    ai_chaps = chapter_script.get("chapters") or []
+    chaps_plan = plan.get("chapters") or []
+    total_dur = float(plan.get("target_duration_sec") or 0.0)
+    if not ai_chaps or not chaps_plan or total_dur <= 5.0 or not bgm_dir.exists():
+        return default_bgm_path
+
+    def _resolve_track(name_or_keep: str, current_p: Path | None) -> Path | None:
+        raw = str(name_or_keep or "").strip()
+        if not raw or raw.lower() == "keep":
+            return current_p
+        cand = bgm_dir / Path(raw).name
+        if cand.exists() and cand.is_file():
+            return cand
+        stem_low = Path(raw).stem.lower()
+        for f in bgm_dir.iterdir():
+            if f.is_file() and f.stem.lower() == stem_low:
+                return f
+        return current_p
+
+    # Assign a resolved track path across contiguous timeline spans from 0.0 -> total_dur
+    spans: list[list[Any]] = []  # [start_sec, end_sec, Path]
+    cur_track: Path | None = default_bgm_path
+    last_end = 0.0
+    for ci, ch in enumerate(chaps_plan):
+        c_st = float(ch.get("start_sec") or 0.0)
+        c_en = float(ch.get("end_sec") or total_dur)
+        ai_ch = ai_chaps[ci] if ci < len(ai_chaps) and isinstance(ai_chaps[ci], dict) else {}
+        chosen = _resolve_track(str(ai_ch.get("bgm_track") or "keep"), cur_track)
+        span_st = 0.0 if ci == 0 else last_end
+        span_en = total_dur if ci == len(chaps_plan) - 1 else max(span_st + 2.0, c_en)
+        last_end = span_en
+        if chosen is None or not chosen.exists():
+            continue
+        cur_track = chosen
+        if spans and spans[-1][2] == chosen:
+            spans[-1][1] = span_en
+        else:
+            spans.append([span_st, span_en, chosen])
+
+    distinct_tracks = {str(sp[2]) for sp in spans}
+    if len(distinct_tracks) <= 1:
+        return spans[0][2] if spans else default_bgm_path
+
+    ff_bin = ffmpeg_bin or find_binary("ffmpeg")
+    if not ff_bin:
+        return default_bgm_path
+
+    n_sp = len(spans)
+    min_sp = min(float(sp[1]) - float(sp[0]) for sp in spans)
+    d_fade = round(max(0.8, min(2.0, min_sp * 0.35)), 2)
+
+    cmd = [ff_bin, "-y", "-hide_banner", "-loglevel", "error"]
+    flt_parts: list[str] = []
+    for k, (s_st, s_en, tr_p) in enumerate(spans):
+        dur_k = max(1.5, float(s_en) - float(s_st))
+        if k == 0 or k == n_sp - 1:
+            trim_k = round(dur_k + 0.5 * d_fade, 3)
+        else:
+            trim_k = round(dur_k + d_fade, 3)
+        cmd.extend(["-stream_loop", "-1", "-i", str(tr_p)])
+        flt_parts.append(
+            f"[{k}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:{trim_k:.3f},asetpts=PTS-STARTPTS[b{k}]"
+        )
+
+    prev_lbl = "b0"
+    for k in range(1, n_sp):
+        out_lbl = f"m{k}" if k < n_sp - 1 else "bout_raw"
+        flt_parts.append(f"[{prev_lbl}][b{k}]acrossfade=d={d_fade:.2f}:c1=tri:c2=tri[{out_lbl}]")
+        prev_lbl = out_lbl
+    flt_parts.append(f"[{prev_lbl}]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS[bout]")
+
+    cmd.extend(["-filter_complex", ";".join(flt_parts), "-map", "[bout]", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav_path)])
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=120)
+        if proc.returncode == 0 and out_wav_path.exists() and out_wav_path.stat().st_size > 8192:
+            return out_wav_path
+    except Exception:
+        pass
+    return default_bgm_path
+
+
 def _render_vibe_badge_png(
     out_png: Path,
     *,
@@ -4896,7 +5349,9 @@ def render_longform_ffmpeg_vlog(
             dur = max(0.5, round(float(seg.get("duration") or 3.0) * 30.0) / 30.0)
             seg_tl_st = float(seg.get("timeline_start") or 0.0)
             seg_tl_en = float(seg.get("timeline_end") or (seg_tl_st + dur))
-            has_punch = (not bool(disable_vibe_filter)) and bool(vp_prof.get("punch_zoom_on_sfx")) and any(
+            seg_speed = max(1.0, min(3.0, float(seg.get("speed") or 1.0)))
+            is_sped = seg_speed > 1.05
+            has_punch = (not bool(disable_vibe_filter)) and any(
                 not (pz_en < seg_tl_st or pz_st > seg_tl_en) for pz_st, pz_en in punch_zoom_wins
             )
             seg_out = tmp_path / f"seg_{idx:04d}.mkv"
@@ -4945,13 +5400,19 @@ def render_longform_ffmpeg_vlog(
                     f"scale={target_w}:{target_h}:flags=lanczos{zoom_expr},unsharp=3:3:0.35:3:3:0.0,"
                     f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
                 )
-                c_silent = bool(keep_clip_audio and not _has_audio_stream(ffprobe_bin, cand_p))
+                c_silent = bool(keep_clip_audio and (is_sped or not _has_audio_stream(ffprobe_bin, cand_p)))
 
                 def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool) -> list[str]:
                     _pre_ss = max(0.0, cand_st - 2.0)
                     _post_ss = max(0.0, cand_st - _pre_ss)
+                    src_read_dur = round(cand_dur * seg_speed, 3) if is_sped else cand_dur
+                    speed_f = f",setpts=(PTS-STARTPTS)/{seg_speed:.4f}" if is_sped else ""
                     if force_silent_audio:
-                        sil_vf = f"trim=start={_post_ss:.3f}:duration={cand_dur:.3f},setpts=PTS-STARTPTS,{c_vf}" if _post_ss > 0.01 else c_vf
+                        sil_vf = (
+                            f"trim=start={_post_ss:.3f}:duration={src_read_dur:.3f},setpts=PTS-STARTPTS{speed_f},{c_vf}"
+                            if (_post_ss > 0.01 or is_sped)
+                            else c_vf
+                        )
                         return [
                             ffmpeg_bin, "-y", "-ss", f"{_pre_ss:.3f}", "-i", str(cand_p),
                             "-f", "lavfi", "-t", f"{cand_dur:.3f}", "-i", "anullsrc=r=44100:cl=stereo",
@@ -4959,10 +5420,11 @@ def render_longform_ffmpeg_vlog(
                             *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                             "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", "-t", f"{cand_dur:.3f}", str(seg_out),
                         ]
+                    eff_c_vf = f"setpts=(PTS-STARTPTS)/{seg_speed:.4f},{c_vf}" if is_sped else c_vf
                     c = [
                         ffmpeg_bin, "-y", "-ss", f"{_pre_ss:.3f}", "-i", str(cand_p),
-                        "-ss", f"{_post_ss:.3f}", "-t", f"{cand_dur:.3f}",
-                        "-vf", c_vf, "-fps_mode", "cfr", *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
+                        "-ss", f"{_post_ss:.3f}", "-t", f"{src_read_dur:.3f}",
+                        "-vf", eff_c_vf, "-fps_mode", "cfr", *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                     ]
                     if keep_clip_audio:
                         _fo_st = max(0.05, cand_dur - 0.08)
@@ -4972,7 +5434,7 @@ def render_longform_ffmpeg_vlog(
                         )
                         c.extend(["-af", _af_seg, "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2"])
                     else:
-                        c.append("-an")
+                        c.extend(["-an", "-t", f"{cand_dur:.3f}"])
                     c.append(str(seg_out))
                     return c
 

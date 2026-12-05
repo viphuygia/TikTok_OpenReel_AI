@@ -7896,6 +7896,16 @@ def _execute_longform_vlog_pipeline(
         )
         if ov_enabled and _lf.promote_hook_clip_to_overview(plan, ch_script):
             _update_pipeline(log_line=f"[Cold-Open Hook] Đưa cảnh đắt giá ({ch_script.get('hook_frame_id') or 'AI'}) lên mở màn 0s: \"{ch_script.get('hook_headline') or ''}\"")
+        dc_res = _lf.apply_ai_director_cut(plan, ch_script)
+        if dc_res.get("shifted_chapters") or dc_res.get("speed_ramps"):
+            _update_pipeline(
+                log_line=f"[AI Director Cut] Dời ranh giới {dc_res.get('shifted_chapters', 0)} chương · Tua nhanh B-roll {dc_res.get('speed_ramps', 0)} cảnh theo chỉ đạo AI."
+            )
+            try:
+                ckpt_step1_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+                ch_json_path.write_text(json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
         vd_saved = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
         saved_lf_cfg = {
             **prev_lf_cfg,
@@ -8065,6 +8075,18 @@ def _execute_longform_vlog_pipeline(
         if not bgm_file.exists():
             bgm_cand = sorted((PROJECT_ROOT / "06_assets_audio" / "bgm").glob("*.wav"))
             bgm_file = bgm_cand[0] if bgm_cand else bgm_file
+        if str(req.bgm_track or "auto_ai").strip().lower() in ("", "auto", "auto_ai"):
+            multi_bgm_out = _lf.build_multi_chapter_bgm_wav(
+                plan=plan,
+                chapter_script=ch_script,
+                bgm_dir=PROJECT_ROOT / "06_assets_audio" / "bgm",
+                default_bgm_path=bgm_file if bgm_file.exists() else None,
+                out_wav_path=proj_ws / "longform_multi_bgm.wav",
+                ffmpeg_bin=_lf.find_binary("ffmpeg") or "",
+            )
+            if multi_bgm_out is not None and multi_bgm_out.exists() and multi_bgm_out != bgm_file:
+                bgm_file = multi_bgm_out
+                _update_pipeline(log_line="[AI Multi-BGM] Đã phối trộn & crossfade nhiều bài nhạc nền theo cảm xúc từng chương.")
 
         vd = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
         ch_prof = api_get_channel_profile()
