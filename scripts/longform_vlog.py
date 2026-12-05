@@ -1493,6 +1493,123 @@ def _extract_json_block(raw: str) -> dict[str, Any] | None:
         return None
 
 
+def _extract_on_camera_speech_snippets(
+    plan: dict[str, Any],
+    ffmpeg_bin: str,
+    max_shots: int = 6,
+) -> list[str]:
+    """Sample up to max_shots on-camera has_speech shots and transcribe short Vietnamese cues via Whisper."""
+    raw_segs = [
+        s for s in (plan.get("segments") or [])
+        if isinstance(s, dict)
+        and s.get("has_speech")
+        and str(s.get("abs_path") or "").strip()
+        and Path(str(s["abs_path"])).exists()
+    ]
+    if not raw_segs:
+        return []
+
+    chapters = plan.get("chapters") or []
+    def _chap_for_t(t_sec: float) -> int:
+        for ci, ch in enumerate(chapters):
+            st_c = float(ch.get("start_sec") or 0.0)
+            en_c = float(ch.get("end_sec") or 0.0)
+            if st_c <= t_sec <= en_c:
+                return int(ch.get("index") or (ci + 1))
+        return 1
+
+    # Distribute evenly across chapters (at most 2 per chapter)
+    picked: list[dict[str, Any]] = []
+    chap_counts: dict[int, int] = {}
+    step = max(1, len(raw_segs) // max(1, max_shots))
+    for seg in raw_segs[::step]:
+        c_idx = _chap_for_t(float(seg.get("timeline_start") or 0.0))
+        if chap_counts.get(c_idx, 0) >= 2:
+            continue
+        chap_counts[c_idx] = chap_counts.get(c_idx, 0) + 1
+        picked.append(seg)
+        if len(picked) >= max_shots:
+            break
+    if not picked:
+        picked = raw_segs[:max_shots]
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lf_speech_"))
+    w_model = None
+    snippets: list[str] = []
+    try:
+        try:
+            w_model = _ve.load_whisper("base")
+        except Exception:
+            try:
+                w_model = _ve.load_whisper("small")
+            except Exception:
+                return []
+
+        for idx, seg in enumerate(picked):
+            src_p = Path(str(seg["abs_path"]))
+            st_s = max(0.0, float(seg.get("start") or 0.0))
+            dur_s = min(8.0, max(1.5, float(seg.get("duration") or 4.0)))
+            wav_p = tmp_dir / f"sp_{idx:02d}.wav"
+            try:
+                r = subprocess.run(
+                    [
+                        ffmpeg_bin,
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-ss",
+                        f"{st_s:.3f}",
+                        "-t",
+                        f"{dur_s:.3f}",
+                        "-i",
+                        str(src_p),
+                        "-vn",
+                        "-ar",
+                        "16000",
+                        "-ac",
+                        "1",
+                        str(wav_p),
+                    ],
+                    capture_output=True,
+                    timeout=15,
+                )
+                if r.returncode != 0 or not wav_p.exists() or wav_p.stat().st_size <= 1024:
+                    continue
+                segs_gen, _ = w_model.transcribe(
+                    str(wav_p),
+                    language="vi",
+                    vad_filter=True,
+                    beam_size=1,
+                )
+                txt = " ".join(
+                    str(getattr(ws, "text", "") or "").strip()
+                    for ws in segs_gen
+                ).strip()
+                txt = re.sub(r"\s+", " ", txt)
+                if len(txt.split()) >= 3:
+                    tl_st = float(seg.get("timeline_start") or 0.0)
+                    c_idx = _chap_for_t(tl_st)
+                    snippets.append(f'- Chương {c_idx} ({tl_st:.0f}s): "{txt[:120]}"')
+            except Exception:
+                continue
+    except Exception:
+        return []
+    finally:
+        if w_model is not None:
+            try:
+                del w_model
+            except Exception:
+                pass
+        try:
+            import gc
+            gc.collect()
+        except Exception:
+            pass
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    return snippets
+
+
 def generate_longform_chapter_script(
     plan: dict[str, Any],
     ordered_clips: list[dict[str, Any]],
@@ -1689,6 +1806,16 @@ def generate_longform_chapter_script(
         "- OPEN-LOOP GIỮ CHÂN NGƯỜI XEM: Ở cuối mỗi chương (trừ chương cuối cùng), hãy chèn 1 câu chuyển ý ngắn gọn (6-12 từ) "
         "gợi tò mò nhẹ cho chặng tiếp theo (VD: 'Nhưng bất ngờ thật sự lại nằm ở điểm dừng ngay sau đây...') để giữ nhịp cuốn hút xuyên suốt video dài.\n"
     )
+    try:
+        speech_snips = _extract_on_camera_speech_snippets(plan, find_binary("ffmpeg"), max_shots=6)
+        if speech_snips:
+            extra_teaser_rules += (
+                "\nLỜI THOẠI THẬT NHÂN VẬT NÓI TRONG CLIP GỐC (hãy bám sát tình huống thật & tung hứng tự nhiên, không bịa trái ngược):\n"
+                + "\n".join(speech_snips)
+                + "\n"
+            )
+    except Exception:
+        pass
 
     vibe_writing_dna = {
         "vlog_genz": (
@@ -3867,6 +3994,7 @@ def srt_to_ass_file(
             cache_dir=cache_dir or srt_path.parent.parent,
         )
 
+    fad_tag = str(st_cfg.get("fad") or "").strip() or r"\fad(80,80)"
     events: list[str] = []
     for blk_idx, (st, en, vi_txt) in enumerate(parsed_events):
         en_raw = en_texts[blk_idx] if blk_idx < len(en_texts) else ""
@@ -3881,18 +4009,51 @@ def srt_to_ass_file(
             tail_txt = " ".join(words[split_at:])
             styled_txt = f"{head_txt} {{\\c{accent_ass}&}}{tail_txt}{{\\c{st_cfg['primary']}&}}"
         else:
-            styled_txt = primary_txt
+            styled_txt = _highlight_ass_keywords(primary_txt, accent_ass, st_cfg["primary"])
 
         if sub_lang == "bilingual" and en_clean:
             styled_txt = f"{styled_txt}\\N{{\\fs{en_font_size}\\c&H00A5F3FC&\\b0}}{en_clean}"
 
         events.append(
-            f"Dialogue: 0,{_sec_to_ass_time(st)},{_sec_to_ass_time(en)},Default,,0,0,0,,{{{st_cfg['fad']}}}{styled_txt}"
+            f"Dialogue: 0,{_sec_to_ass_time(st)},{_sec_to_ass_time(en)},Default,,0,0,0,,{{{fad_tag}}}{styled_txt}"
         )
 
     ass_path.parent.mkdir(parents=True, exist_ok=True)
     ass_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return ass_path
+
+
+def _highlight_ass_keywords(text: str, accent_ass: str, base_col: str) -> str:
+    """Accent up to 2 high-signal tokens (numbers, capitalized names, emphasis words) cleanly in ASS."""
+    words = str(text or "").split()
+    if len(words) < 3:
+        return str(text or "")
+    emph_words = {
+        "cực", "siêu", "đỉnh", "ngon", "sốc", "cháy", "khủng",
+        "delay", "mưa", "ngỡ", "wow", "bất", "tuyệt", "quá",
+    }
+    num_re = re.compile(r"^\d+[\d.,]*(?:k|tr|triệu|đ|%|phút|giờ|km|s|cảnh|tập|lít|m|x)?$", re.I)
+    out: list[str] = []
+    hits = 0
+    for idx, tok in enumerate(words):
+        if hits >= 2:
+            out.append(tok)
+            continue
+        core = re.sub(r"^[^\wÀ-ỹ]+|[^\wÀ-ỹ%]+$", "", tok)
+        is_hit = False
+        if core:
+            if num_re.fullmatch(core):
+                is_hit = True
+            elif idx > 0 and len(core) >= 2 and core[0].isupper() and (any(c.islower() or c.isdigit() for c in core) or len(core) <= 4):
+                is_hit = True
+            elif core.lower() in emph_words:
+                is_hit = True
+        if is_hit:
+            hits += 1
+            out.append(f"{{\\c{accent_ass}&}}{tok}{{\\c{base_col}&}}")
+        else:
+            out.append(tok)
+    return " ".join(out)
 
 
 def _detect_h264_encoder(ffmpeg_bin: str, width: int = 1920, is_master: bool = True) -> tuple[str, list[str]]:
@@ -4728,13 +4889,17 @@ def render_longform_ffmpeg_vlog(
                     )
                 has_clip_bed = True
             if bgm_idx is not None:
-                base_bgm_vol = min(float(bgm_volume), 0.13) if has_voice else float(bgm_volume)
+                base_bgm_vol = min(float(bgm_volume), 0.24) if has_voice else float(bgm_volume)
                 if bgm_drop_wins:
                     drop_cond = "+".join(f"between(t,{ds:.2f},{de:.2f})" for ds, de in bgm_drop_wins)
                     bgm_vol_expr = f"volume='if({drop_cond},0.02,{base_bgm_vol:.3f})':eval=frame"
                 else:
                     bgm_vol_expr = f"volume={base_bgm_vol:.3f}"
-                filter_parts.append(f"[{bgm_idx}:a]aresample=44100,aformat=channel_layouts=stereo,{bgm_vol_expr}[bgma]")
+                bgm_fade_out_st = max(2.0, float(plan.get("target_duration_sec") or 300.0) - 2.5)
+                filter_parts.append(
+                    f"[{bgm_idx}:a]aresample=44100,aformat=channel_layouts=stereo,{bgm_vol_expr},"
+                    f"afade=t=in:st=0:d=1.5,afade=t=out:st={bgm_fade_out_st:.2f}:d=2.5[bgma]"
+                )
                 has_bgm_bed = True
 
             a_map = ""
@@ -4744,15 +4909,16 @@ def render_longform_ffmpeg_vlog(
                 if _is_fast_pace
                 else "[clipa][v_sc_clip]sidechaincompress=threshold=0.038:ratio=1.9:attack=45:release=220:makeup=1[clip_ducked]"
             )
+            _bgm_duck_flt = "[bgma][v_sc_bgm]sidechaincompress=threshold=0.020:ratio=4.0:attack=35:release=380:makeup=1[bgm_ducked]"
             if voice_idx is not None and has_clip_bed and has_bgm_bed:
                 if raw_full_clip:
                     filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_bgm][v_mix]")
-                    filter_parts.append("[bgma][v_sc_bgm]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bgm_ducked]")
+                    filter_parts.append(_bgm_duck_flt)
                     filter_parts.append("[v_mix][clipa][bgm_ducked]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 else:
                     filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=3[v_sc_clip][v_sc_bgm][v_mix]")
                     filter_parts.append(_clip_duck_flt)
-                    filter_parts.append("[bgma][v_sc_bgm]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bgm_ducked]")
+                    filter_parts.append(_bgm_duck_flt)
                     filter_parts.append("[v_mix][clip_ducked][bgm_ducked]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif voice_idx is not None and has_clip_bed:
@@ -4766,7 +4932,7 @@ def render_longform_ffmpeg_vlog(
                 a_map = "[aout]"
             elif voice_idx is not None and has_bgm_bed:
                 filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_bgm][v_mix]")
-                filter_parts.append("[bgma][v_sc_bgm]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bgm_ducked]")
+                filter_parts.append(_bgm_duck_flt)
                 filter_parts.append("[v_mix][bgm_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif voice_idx is not None:
