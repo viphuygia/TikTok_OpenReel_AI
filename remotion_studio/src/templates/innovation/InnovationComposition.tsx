@@ -22,6 +22,7 @@ import { flip } from '@remotion/transitions/flip';
 import { Trail } from '@remotion/motion-blur';
 import { evolvePath } from '@remotion/paths';
 import { Star } from '@remotion/shapes';
+import { AVAILABLE_LOTTIE_STEMS } from '../../components/lottieStickerManifest';
 import { loadProjectFonts } from '../../fonts';
 import { resolveVisualTheme } from '../../themes';
 import { TikTokVideoProps } from '../../types';
@@ -72,7 +73,14 @@ const FrameLockedLottieSticker: React.FC<{
   const [animReady, setAnimReady] = useState(false);
 
   const fileName = assetPath.split('/').pop() || '';
-  const stem = fileName.replace(/\.(webp|gif|png|json)$/i, '');
+  const rawStem = fileName.replace(/\.(webp|gif|png|json)$/i, '');
+  const stem = AVAILABLE_LOTTIE_STEMS.has(rawStem)
+    ? rawStem
+    : (AVAILABLE_LOTTIE_STEMS.has(`${rawStem}_fe0f`)
+      ? `${rawStem}_fe0f`
+      : (AVAILABLE_LOTTIE_STEMS.has(rawStem.replace(/_fe0f$/i, ''))
+        ? rawStem.replace(/_fe0f$/i, '')
+        : rawStem));
   const jsonUrl = stem ? staticFile(`assets/lottie_stickers/${stem}.json`) : '';
 
   useEffect(() => {

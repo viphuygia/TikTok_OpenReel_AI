@@ -15,6 +15,7 @@ import { FloralHookBadge } from './components/FloralHookBadge';
 import { MulticolorCallout } from './components/MulticolorCallout';
 import { KaraokeSubtitles } from './components/KaraokeSubtitles';
 import { SharedLottieSticker, resolveLottieStem } from './components/SharedLottieSticker';
+import { AVAILABLE_LOTTIE_STEMS } from './components/lottieStickerManifest';
 import { TikTokVideoProps, VideoClipItem } from './types';
 import { VisualThemeTokens, resolveVisualTheme } from './themes';
 
@@ -478,14 +479,52 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
       ) : null}
 
       {props.stickerDensity !== 'off' ? (() => {
-        const stkStems = props.stickerDensity === 'rich'
-          ? ['1f525', '2728', '1f680', '1f389', '26a1', '2764_fe0f']
-          : ['1f525', '2728', '1f389', '2764_fe0f'];
-        const segDurF = Math.max(45, Math.floor(durationInFrames / stkStems.length));
-        return stkStems.map((st, sIdx) => {
+        const slotCount = props.stickerDensity === 'rich' ? 6 : 4;
+        const segDurF = Math.max(45, Math.floor(durationInFrames / slotCount));
+        const fallbackPool = ['1f525', '2728', '1f929', '1f4a1', '1f389', '26a1', '1f680', '2764_fe0f', '1f44d', '1f31f'].filter((x) =>
+          AVAILABLE_LOTTIE_STEMS.has(x)
+        );
+        const usedStems = new Set<string>();
+        const aiStickerEvs = props.wildcardSpec?.stickerEvents || [];
+
+        const slots = Array.from({ length: slotCount }, (_, sIdx) => {
           const stF = sIdx * segDurF + 10;
-          const durF = Math.min(84, Math.max(30, segDurF - 14));
           if (stF >= durationInFrames - 18) return null;
+          const durF = Math.min(84, Math.max(30, segDurF - 14));
+          const t0 = stF / fps;
+          const t1 = (stF + segDurF) / fps;
+
+          const aiEv = aiStickerEvs[sIdx];
+          let cand = '';
+          if (aiEv) {
+            cand = resolveLottieStem(aiEv.emoji, aiEv.label);
+          } else {
+            const wordTxt = (props.words || [])
+              .filter((w) => w.end >= t0 && w.start <= t1)
+              .map((w) => w.word)
+              .join(' ');
+            const calloutTxt = (props.callouts || [])
+              .filter((c) => c.end >= t0 && c.start <= t1)
+              .flatMap((c) => (c.lines || []).flatMap((ln) => (ln.tokens || []).map((tk) => tk.text)))
+              .join(' ');
+            const clipTxt = (props.clips || [])
+              .filter((cl) => (cl.startInTimeline + cl.duration) >= t0 && cl.startInTimeline <= t1)
+              .map((cl) => `${cl.spokenText || ''} ${cl.calloutText || ''} ${cl.featurePill || ''}`)
+              .join(' ');
+            const segText = `${sIdx === 0 ? (props.title || '') : ''} ${calloutTxt} ${wordTxt} ${clipTxt}`.trim();
+            const emMatch = segText.match(/\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/u);
+            cand = resolveLottieStem(emMatch ? emMatch[0] : undefined, segText);
+          }
+
+          if (!cand || (cand === '2728' && usedStems.has('2728')) || usedStems.has(cand)) {
+            const alt = fallbackPool.find((x) => !usedStems.has(x)) || fallbackPool[sIdx % Math.max(1, fallbackPool.length)] || '2728';
+            cand = alt;
+          }
+          usedStems.add(cand);
+          return { sIdx, stF, durF, st: cand };
+        }).filter((x): x is { sIdx: number; stF: number; durF: number; st: string } => Boolean(x));
+
+        return slots.map(({ sIdx, stF, durF, st }) => {
           const isRight = sIdx % 2 === 0;
           return (
             <Sequence key={`stk-${sIdx}`} from={stF} durationInFrames={durF}>
@@ -500,7 +539,7 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
                   filter: 'drop-shadow(0 8px 18px rgba(0,0,0,0.45))',
                 }}
               >
-                <SharedLottieSticker stem={resolveLottieStem(undefined, st) === '2728' ? st : st} size={126} startFrame={0} />
+                <SharedLottieSticker stem={st} size={126} startFrame={0} />
               </div>
             </Sequence>
           );
