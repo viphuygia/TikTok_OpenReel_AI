@@ -802,6 +802,18 @@ PACING_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
         "tight_pacing": False,
         "pacing_preset": "chill",
     },
+    "balanced": {
+        "shot_sec": 3.4,
+        "sentence_pause_sec": 0.42,
+        "voice_rate_offset": "+2%",
+        "word_multiplier": 1.45,
+        "blocks_per_chap": 4,
+        "tight_pacing": False,
+        "max_block_gap_sec": 1.65,
+        "lead_gap_cap_sec": 0.90,
+        "tail_reserve_ratio": 0.06,
+        "pacing_preset": "balanced",
+    },
     "fast": {
         "shot_sec": 2.8,
         "sentence_pause_sec": 0.22,
@@ -3468,6 +3480,7 @@ def render_vlog_remotion_overlays(
                 for s_i, s_rat in enumerate(stk_ratios):
                     stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * s_rat)
                     if stk_t < min(ch_end - 1.5, total_dur - 5.5) and stk:
+                        _pm_variant = "free_pop" if s_i > 0 else "pill"
                         _render_one(
                             "VlogStickerOverlay",
                             {
@@ -3475,7 +3488,7 @@ def render_vlog_remotion_overlays(
                                 "label": str(stk.get("label") or ch.get("chapter_title") or "KHOẢNH KHẮC"),
                                 "sublabel": str(stk.get("sublabel") or ""),
                                 "position": str(stk.get("position") or ("top-right" if (c_idx + s_i) % 2 == 1 else "top-left")),
-                                "variant": "pill",
+                                "variant": _pm_variant,
                                 "accentColor": accent_color,
                                 "durationSec": 4.5,
                                 "width": ov_w,
@@ -3489,7 +3502,7 @@ def render_vlog_remotion_overlays(
             else:
                 raw_cues = [c for c in (ch.get("visual_cues") or []) if isinstance(c, dict)]
                 if not raw_cues:
-                    fb_variants = ["callout", "lower_third", "floating_lottie"]
+                    fb_variants = ["free_pop", "callout", "lower_third", "floating_lottie"]
                     fb_positions = ["center-left", "bottom-left", "center-right", "top-right"]
                     n_blocks = ch.get("narration_blocks") or []
                     b_snip = ""
@@ -4252,6 +4265,8 @@ def render_longform_ffmpeg_vlog(
                 zoom_expr = f",zoompan=z='min(1.13,1+0.12*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
             elif use_zoom and idx % 2 == 1:
                 zoom_expr = f",zoompan=z='min(1.07,1+0.065*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
+            elif use_zoom and idx % 4 == 2:
+                zoom_expr = f",zoompan=z='max(1.0,1.07-0.065*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
             else:
                 zoom_expr = ""
             vig_expr = ",vignette=PI/4.8" if use_vignette else ""
@@ -4700,10 +4715,10 @@ def render_longform_ffmpeg_vlog(
                 if raw_full_clip:
                     filter_parts.append("[0:a]aresample=44100,aformat=channel_layouts=stereo[clipa]")
                 elif has_voice:
-                    clip_bed_vol = "0.95" if ambient_swell else "0.80"
+                    clip_bed_vol = "1.12" if ambient_swell else "1.02"
                     filter_parts.append(
                         f"[0:a]aresample=44100,aformat=channel_layouts=stereo,"
-                        f"loudnorm=I=-18:TP=-1.5:LRA=11,volume={clip_bed_vol}[clipa]"
+                        f"dynaudnorm=f=150:g=15:p=0.90:m=6.0,volume={clip_bed_vol}[clipa]"
                     )
                 else:
                     clip_bed_vol = "1.00" if ambient_swell else "0.95"
@@ -4725,9 +4740,9 @@ def render_longform_ffmpeg_vlog(
             a_map = ""
             _is_fast_pace = bool(vp_prof.get("tight_pacing"))
             _clip_duck_flt = (
-                "[clipa][v_sc_clip]sidechaincompress=threshold=0.035:ratio=2.0:attack=40:release=180:makeup=1[clip_ducked]"
+                "[clipa][v_sc_clip]sidechaincompress=threshold=0.042:ratio=1.7:attack=35:release=160:makeup=1[clip_ducked]"
                 if _is_fast_pace
-                else "[clipa][v_sc_clip]sidechaincompress=threshold=0.032:ratio=2.4:attack=50:release=260:makeup=1[clip_ducked]"
+                else "[clipa][v_sc_clip]sidechaincompress=threshold=0.038:ratio=1.9:attack=45:release=220:makeup=1[clip_ducked]"
             )
             if voice_idx is not None and has_clip_bed and has_bgm_bed:
                 if raw_full_clip:

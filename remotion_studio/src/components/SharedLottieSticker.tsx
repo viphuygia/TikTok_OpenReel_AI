@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { continueRender, delayRender, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AVAILABLE_LOTTIE_STEMS } from './lottieStickerManifest';
 
 const sharedLottieCache = new Map<string, any>();
 let sharedLottiePromise: Promise<any> | null = null;
@@ -21,50 +22,73 @@ function loadSharedLottieLib(): Promise<any> {
 }
 
 export function resolveLottieStem(emoji?: string, label?: string): string {
-  const txt = `${emoji || ''} ${label || ''}`.toLowerCase();
-  if (/🐱|🐈|mèo|meo/.test(txt)) return '1f431';
-  if (/🦀|cua|ghẹ|hải sản/.test(txt)) return '1f980';
-  if (/🐟|🐠|cá |ao cá|bắt cá/.test(txt)) return '1f41f';
-  if (/🎂|bánh kem|sinh nhật/.test(txt)) return '1f382';
-  if (/🎁|quà|tặng/.test(txt)) return '1f381';
-  if (/🥳|tiệc|party/.test(txt)) return '1f973';
-  if (/☕|cà phê|cafe|coffee/.test(txt)) return '2615';
-  if (/🧋|trà sữa/.test(txt)) return '1f9cb';
-  if (/🍻|bia|cụng ly|nhậu/.test(txt)) return '1f37b';
-  if (/🍜|phở|bún|mì|lẩu/.test(txt)) return '1f35c';
-  if (/🍔|burger/.test(txt)) return '1f354';
-  if (/🍕|pizza/.test(txt)) return '1f355';
-  if (/🍽|bữa ăn|món ngon|cơm/.test(txt)) return '1f37d_fe0f';
-  if (/🚗|xe |lái xe|ô tô/.test(txt)) return '1f697';
-  if (/📸|chụp ảnh|máy ảnh|check-in/.test(txt)) return '1f4f8';
-  if (/🌊|sóng|biển|bãi biển/.test(txt)) return '1f30a';
-  if (/🏕|cắm trại|lều/.test(txt)) return '1f3d5_fe0f';
-  if (/👀|nhìn|xem kìa|soi/.test(txt)) return '1f440';
-  if (/😂|🤣|cười|hài/.test(txt)) return '1f602';
-  if (/😍|🥰|mê|yêu quá/.test(txt)) return '1f60d';
-  if (/🤩|đỉnh|xuất sắc|xịn/.test(txt)) return '1f929';
-  if (/😮|😲|wow|bất ngờ|trời ơi/.test(txt)) return '1f62e';
-  if (/🔥|lửa|nướng|bếp|cháy|hot|deal/.test(txt)) return '1f525';
-  if (/🌈|cầu vồng|đảo|mùa hè/.test(txt)) return '1f308';
-  if (/☀️|🌞|nắng|sáng|bình minh|hoàng hôn|🌅/.test(txt)) return '1f31e';
-  if (/🌙|đêm|khuya|ngủ|sao đêm/.test(txt)) return '1f31b';
-  if (/🌸|hoa|cảnh|vườn|đẹp/.test(txt)) return '1f338';
-  if (/🍀|🌿|🍃|rừng|cây|cỏ|thiên nhiên/.test(txt)) return '1f340';
-  if (/🎉|🎊|chúc mừng|vui|lễ/.test(txt)) return '1f389';
-  if (/🚀|đi|đường|hành trình|du lịch|✈/.test(txt)) return '1f680';
-  if (/❤️|💖|tim|yêu|thích|chill/.test(txt)) return '2764_fe0f';
-  if (/⚡|năng lượng|nhanh|sốc/.test(txt)) return '26a1';
-  if (/✅|chuẩn|ok|xong/.test(txt)) return '2705';
-  if (/👍|hay|tốt/.test(txt)) return '1f44d';
-  if (/💡|mẹo|ý tưởng/.test(txt)) return '1f4a1';
-  if (/🌟|⭐|kỷ niệm/.test(txt)) return '1f31f';
+  // Priority 1: Direct Unicode matching from emoji against all 434 Lottie JSON stems
   const em = (emoji || '').trim();
   if (em) {
-    const cps = Array.from(em)
-      .map((ch) => ch.codePointAt(0)?.toString(16))
-      .filter((x): x is string => Boolean(x) && x !== 'fe0f');
-    if (cps.length === 1) return cps[0];
+    const rawCps = Array.from(em)
+      .map((ch) => ch.codePointAt(0)?.toString(16).toLowerCase())
+      .filter((x): x is string => Boolean(x));
+    const noFe0f = rawCps.filter((x) => x !== 'fe0f');
+    const cands = [
+      rawCps.join('_'),
+      noFe0f.join('_'),
+      rawCps.length === 1 ? `${rawCps[0]}_fe0f` : '',
+      noFe0f.length >= 1 ? noFe0f[0] : '',
+      noFe0f.length >= 1 ? `${noFe0f[0]}_fe0f` : '',
+    ];
+    for (const cand of cands) {
+      if (cand && AVAILABLE_LOTTIE_STEMS.has(cand)) return cand;
+    }
   }
+
+  // Priority 2: Vietnamese keyword fallback validated against AVAILABLE_LOTTIE_STEMS
+  const txt = `${em} ${label || ''}`.toLowerCase();
+  const kwRules: Array<[RegExp, string]> = [
+    [/🐱|🐈|mèo|meo/, '1f431'],
+    [/🦀|cua|ghẹ|hải sản/, '1f980'],
+    [/🐟|🐠|cá |ao cá|bắt cá/, '1f41f'],
+    [/🎂|bánh kem|sinh nhật/, '1f382'],
+    [/🎁|quà|tặng/, '1f381'],
+    [/🥳|tiệc|party/, '1f973'],
+    [/☕|cà phê|cafe|coffee/, '2615'],
+    [/🧋|trà sữa/, '1f9cb'],
+    [/🍻|bia|cụng ly|nhậu/, '1f37b'],
+    [/🍜|phở|bún|mì|lẩu/, '1f35c'],
+    [/🍔|burger/, '1f354'],
+    [/🍕|pizza/, '1f355'],
+    [/🍽|bữa ăn|món ngon|cơm/, '1f37d_fe0f'],
+    [/🚗|xe |lái xe|ô tô/, '1f697'],
+    [/✈|máy bay|bay|sân bay/, '2708_fe0f'],
+    [/📸|chụp ảnh|máy ảnh|check-in/, '1f4f8'],
+    [/🌧|☔|mưa|dầm mưa/, '1f327_fe0f'],
+    [/🌊|sóng|biển|bãi biển/, '1f30a'],
+    [/🏔|⛰|núi|đèo|hang đá/, '1f3d4_fe0f'],
+    [/🗺|bản đồ|lộ trình/, '1f5fa_fe0f'],
+    [/🏕|cắm trại|lều/, '1f3d5_fe0f'],
+    [/👀|nhìn|xem kìa|soi/, '1f440'],
+    [/😂|🤣|cười|hài/, '1f602'],
+    [/😍|🥰|mê|yêu quá/, '1f60d'],
+    [/🤩|đỉnh|xuất sắc|xịn/, '1f929'],
+    [/😮|😲|wow|bất ngờ|trời ơi/, '1f62e'],
+    [/🔥|lửa|nướng|bếp|cháy|hot|deal/, '1f525'],
+    [/🌈|cầu vồng|đảo|mùa hè/, '1f308'],
+    [/☀️|🌞|nắng|sáng|bình minh|hoàng hôn|🌅/, '1f31e'],
+    [/🌙|đêm|khuya|ngủ|sao đêm/, '1f31b'],
+    [/🌸|hoa|cảnh|vườn|đẹp/, '1f338'],
+    [/🍀|🌿|🍃|rừng|cây|cỏ|thiên nhiên/, '1f340'],
+    [/🎉|🎊|chúc mừng|vui|lễ/, '1f389'],
+    [/🚀|đi|đường|hành trình|du lịch/, '1f680'],
+    [/❤️|💖|tim|yêu|thích|chill/, '2764_fe0f'],
+    [/⚡|năng lượng|nhanh|sốc/, '26a1'],
+    [/✅|chuẩn|ok|xong/, '2705'],
+    [/👍|hay|tốt/, '1f44d'],
+    [/💡|mẹo|ý tưởng/, '1f4a1'],
+    [/🌟|⭐|kỷ niệm/, '1f31f'],
+  ];
+  for (const [re, stem] of kwRules) {
+    if (re.test(txt) && AVAILABLE_LOTTIE_STEMS.has(stem)) return stem;
+  }
+
   return '2728';
 }
 
