@@ -1,5 +1,6 @@
 export type VlogTitleStyle =
   | 'cinematic_glass'
+  | 'frameless_cinematic'
   | 'editorial_minimal'
   | 'campfire_warm'
   | 'adventure_bold'

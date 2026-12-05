@@ -1294,6 +1294,7 @@ class OneClickPipelineReq(BaseModel):
     project_configs: dict[str, dict[str, Any]] = Field(default_factory=dict)
     queue_jobs: list[dict[str, Any]] = Field(default_factory=list)
     fast_tweak_payload: dict[str, Any] | None = None
+    resume_from_checkpoint: bool = False
     sync: bool = False
 
 
@@ -7821,8 +7822,14 @@ def _execute_longform_vlog_pipeline(
         )
 
         ch_json_path = proj_ws / "longform_chapters.json"
+        ckpt_step3_path = proj_ws / "_lf_step3_checkpoint.json"
+        _ckpt_resume_ok = bool(
+            getattr(req, "resume_from_checkpoint", False)
+            and ckpt_step3_path.exists()
+            and (time.time() - ckpt_step3_path.stat().st_mtime) < 21600
+        )
         ch_script = None
-        if bool(getattr(req, "preserve_longform_script", False)) and ch_json_path.exists():
+        if (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok) and ch_json_path.exists():
             try:
                 loaded_cs = json.loads(ch_json_path.read_text(encoding="utf-8-sig"))
                 if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
@@ -7950,17 +7957,28 @@ def _execute_longform_vlog_pipeline(
                 log_line="[Bước 3/5] Đang bật Ẩn giọng đọc AI — giữ nhạc nền & hiệu ứng.",
             )
         elif (
-            bool(getattr(req, "preserve_longform_script", False))
+            (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok)
             and not bool(getattr(req, "force_tts", False))
             and proj_tts_wav.exists()
             and proj_tts_wav.stat().st_size > 1024
             and proj_tts_srt.exists()
             and proj_tts_srt.stat().st_size > 16
         ):
+            if _ckpt_resume_ok and ckpt_step3_path.exists():
+                try:
+                    _ck = json.loads(ckpt_step3_path.read_text(encoding="utf-8"))
+                    if isinstance(_ck, dict) and isinstance(_ck.get("audio_cues"), dict):
+                        voice_res = {"audio_cues": _ck["audio_cues"]}
+                except Exception:
+                    pass
             _update_pipeline(
-                step_status=(3, "done", "✅ Giữ nguyên giọng & phụ đề đã có"),
+                step_status=(3, "done", "✅ Checkpoint: Giữ giọng & phụ đề" if _ckpt_resume_ok else "✅ Giữ nguyên giọng & phụ đề đã có"),
                 percent=66,
-                log_line="[Bước 3/5] Giữ nguyên file giọng đọc TTS & phụ đề SRT đã tạo từ bản trước.",
+                log_line=(
+                    "[Bước 3/5 · Checkpoint Retry] Tái sử dụng kịch bản + giọng đọc + SRT từ lần chạy trước -> nhảy thẳng vào Bước 4!"
+                    if _ckpt_resume_ok
+                    else "[Bước 3/5] Giữ nguyên file giọng đọc TTS & phụ đề SRT đã tạo từ bản trước."
+                ),
             )
         else:
             sync_voice_clone_files()
@@ -8002,6 +8020,19 @@ def _execute_longform_vlog_pipeline(
                 percent=66,
                 log_line=f"[Bước 3/5] Hoàn tất giọng ({voice_res['preset_label']}{sfx_note}), đồng bộ {voice_res['srt_lines']} dòng phụ đề.",
             )
+            try:
+                ckpt_step3_path.write_text(
+                    json.dumps(
+                        {
+                            "saved_at": time.time(),
+                            "audio_cues": voice_res.get("audio_cues") if isinstance(voice_res, dict) else None,
+                        },
+                        ensure_ascii=False,
+                    ),
+                    encoding="utf-8",
+                )
+            except Exception:
+                pass
 
         bgm_name, bgm_pick_info = _resolve_pipeline_bgm_track(
             str(req.bgm_track or "auto_ai"),
@@ -11949,7 +11980,7 @@ def api_retry_failed_jobs(payload: dict[str, Any]):
         req_dict = FAILED_JOB_REQUESTS.get(rid)
         if not req_dict:
             continue
-        q_req = OneClickPipelineReq(**{**req_dict, "sync": False})
+        q_req = OneClickPipelineReq(**{**req_dict, "sync": False, "resume_from_checkpoint": True})
         api_pipeline_run_all(q_req)
         requeued += 1
         done_ids.add(rid)

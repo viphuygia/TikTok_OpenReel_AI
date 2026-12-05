@@ -666,6 +666,63 @@ def _detect_clip_audio_pauses_and_speech(
     return pauses, speech_intervals
 
 
+def _pick_best_visual_start(clip_path: Path, slot_start: float, slot_end: float, dur_s: float) -> float:
+    """Quickly score 3 candidate offsets with OpenCV (sharpness + exposure) to avoid blurry/dark starts."""
+    default_st = slot_start + max(0.0, ((slot_end - slot_start) - dur_s) * 0.35)
+    span_free = (slot_end - slot_start) - dur_s
+    if span_free < 1.2 or not clip_path.exists():
+        return default_st
+    try:
+        import cv2  # type: ignore
+    except Exception:
+        return default_st
+
+    cands = [
+        slot_start + span_free * 0.15,
+        slot_start + span_free * 0.50,
+        slot_start + span_free * 0.85,
+    ]
+    best_st = default_st
+    best_score = -1.0
+    cap = None
+    try:
+        cap = cv2.VideoCapture(str(clip_path))
+        if not cap.isOpened():
+            return default_st
+        for cst in cands:
+            probe_t = max(0.0, cst + min(dur_s * 0.4, 1.5))
+            cap.set(cv2.CAP_PROP_POS_MSEC, probe_t * 1000.0)
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                continue
+            h, w = frame.shape[:2]
+            if w > 240:
+                scale = 240.0 / float(w)
+                frame = cv2.resize(frame, (240, max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+            mean_b = float(gray.mean())
+            if mean_b < 32.0:
+                exp_f = 0.25
+            elif mean_b > 235.0:
+                exp_f = 0.45
+            else:
+                exp_f = 1.0 - min(0.35, abs(mean_b - 128.0) / 280.0)
+            score = sharp * exp_f
+            if score > best_score:
+                best_score = score
+                best_st = cst
+    except Exception:
+        return default_st
+    finally:
+        if cap is not None:
+            try:
+                cap.release()
+            except Exception:
+                pass
+    return best_st
+
+
 def _snap_segments_to_speech_pauses(segments: list[dict[str, Any]], ffmpeg_bin: str) -> None:
     """Snap segment end boundaries to nearby audio pauses and annotate has_speech."""
     if not segments:
@@ -851,9 +908,12 @@ def build_longform_timeline_plan(
                     slot = usable_span / n_shots
                     max_shift = max(0.0, slot - per_shot)
                     jitter = min(max_shift, max(0.0, float(shot_jitter_sec or 0.0)))
-                    st = usable_start + si * slot + max(0.0, (slot - per_shot) * 0.35)
+                    slot_st = usable_start + si * slot
+                    slot_en = min(usable_end, slot_st + slot)
                     if jitter > 0.05:
-                        st = min(usable_end - per_shot, usable_start + si * slot + jitter)
+                        st = min(usable_end - per_shot, slot_st + jitter)
+                    else:
+                        st = _pick_best_visual_start(Path(c["abs_path"]), slot_st, slot_en, per_shot)
                     dur_s = min(per_shot, usable_end - st)
                 min_clip_sec = 1.8 if shot_step < 2.6 else 2.5
                 dur_s = round(max(min_clip_sec, dur_s), 2)
@@ -1613,6 +1673,10 @@ def generate_longform_chapter_script(
         )
     if series_ctx_lines:
         extra_teaser_rules += "\nNGỮ CẢNH LIÊN KẾT SERIES NHIỀU TẬP:\n" + "\n".join(series_ctx_lines) + "\n"
+    extra_teaser_rules += (
+        "- OPEN-LOOP GIỮ CHÂN NGƯỜI XEM: Ở cuối mỗi chương (trừ chương cuối cùng), hãy chèn 1 câu chuyển ý ngắn gọn (6-12 từ) "
+        "gợi tò mò nhẹ cho chặng tiếp theo (VD: 'Nhưng bất ngờ thật sự lại nằm ở điểm dừng ngay sau đây...') để giữ nhịp cuốn hút xuyên suốt video dài.\n"
+    )
 
     vibe_writing_dna = {
         "vlog_genz": (
@@ -1904,16 +1968,16 @@ def generate_longform_chapter_script(
         content_vibe, all_style_combos[4]
     )
     vibe_style_pools: dict[str, list[str]] = {
-        "detective_mystery": ["detective_noir", "cinema_letterbox", "cinematic_glass", "editorial_minimal"],
-        "pov_comedy": ["comic_pop", "adventure_bold", "pastel_soft", "cinematic_glass"],
+        "detective_mystery": ["detective_noir", "cinema_letterbox", "frameless_cinematic", "cinematic_glass", "editorial_minimal"],
+        "pov_comedy": ["comic_pop", "adventure_bold", "frameless_cinematic", "pastel_soft", "cinematic_glass"],
         "field_report": ["detective_noir", "adventure_bold", "editorial_minimal", "cinema_letterbox"],
-        "cinematic_deep": ["cinema_letterbox", "cinematic_glass", "editorial_minimal", "pastel_soft"],
-        "outdoor_picnic": ["campfire_warm", "adventure_bold", "cinematic_glass", "editorial_minimal"],
-        "travel_vlog": ["adventure_bold", "cinematic_glass", "campfire_warm", "comic_pop"],
-        "vlog_genz": ["adventure_bold", "comic_pop", "cinematic_glass", "pastel_soft"],
-        "food_cafe": ["pastel_soft", "campfire_warm", "editorial_minimal", "cinematic_glass"],
-        "daily_story": ["editorial_minimal", "cinematic_glass", "pastel_soft", "campfire_warm"],
-        "creative_internet": ["comic_pop", "adventure_bold", "cinematic_glass", "editorial_minimal"],
+        "cinematic_deep": ["frameless_cinematic", "cinema_letterbox", "cinematic_glass", "editorial_minimal", "pastel_soft"],
+        "outdoor_picnic": ["frameless_cinematic", "campfire_warm", "adventure_bold", "cinematic_glass", "editorial_minimal"],
+        "travel_vlog": ["frameless_cinematic", "adventure_bold", "cinematic_glass", "campfire_warm", "comic_pop"],
+        "vlog_genz": ["frameless_cinematic", "adventure_bold", "comic_pop", "cinematic_glass", "pastel_soft"],
+        "food_cafe": ["frameless_cinematic", "pastel_soft", "campfire_warm", "editorial_minimal", "cinematic_glass"],
+        "daily_story": ["frameless_cinematic", "editorial_minimal", "cinematic_glass", "pastel_soft", "campfire_warm"],
+        "creative_internet": ["comic_pop", "frameless_cinematic", "adventure_bold", "cinematic_glass", "editorial_minimal"],
     }
     pool_for_vibe = vibe_style_pools.get(content_vibe, [c[0] for c in all_style_combos])
     if avoid_title_style and def_ts == avoid_title_style:
@@ -1923,7 +1987,7 @@ def generate_longform_chapter_script(
             def_ts = pool_for_vibe[0]
     raw_vd = (parsed_ai or {}).get("visual_direction") if isinstance((parsed_ai or {}).get("visual_direction"), dict) else {}
     valid_title_styles = {
-        "cinematic_glass", "editorial_minimal", "campfire_warm",
+        "frameless_cinematic", "cinematic_glass", "editorial_minimal", "campfire_warm",
         "adventure_bold", "pastel_soft", "detective_noir",
         "comic_pop", "cinema_letterbox",
     }
@@ -2887,6 +2951,8 @@ def build_longform_voice_and_srt(
     placed_blocks = 0
     placed_sentences: list[tuple[float, float, str]] = []
     sfx_events: list[dict[str, Any]] = []
+    if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
+        sfx_events.append({"t": round(float(ov_win[0]) + 0.12, 3), "kind": "whoosh", "gain": 0.42})
     chaps_with_inline_sfx: set[int] = set()
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
     speech_tl_windows: list[tuple[float, float]] = [
@@ -4398,7 +4464,8 @@ def render_longform_ffmpeg_vlog(
             ov for ov in (overlays or [])
             if isinstance(ov, dict) and ov.get("path") and Path(ov["path"]).exists()
         ]
-        OV_BATCH = 8
+        # Pack up to 36 overlays into a single master pass to avoid multi-pass 4K re-encoding & temp disk bloat
+        OV_BATCH = 36
         ov_chunks = [valid_overlays[i : i + OV_BATCH] for i in range(0, len(valid_overlays), OV_BATCH)] or [[]]
         cur_video_in = merged_video
 
@@ -4495,8 +4562,14 @@ def render_longform_ffmpeg_vlog(
                             hh_idx = next_idx
                             next_idx += 1
                             filter_parts.append(f"[{hh_idx}:v]format=yuva420p[b_hh]")
+                            hh_st = ov_st + 0.12
+                            hh_slide_y = (
+                                f"if(lt(t-{hh_st:.2f},0.35),"
+                                f"{hh_y}+56*(1-(t-{hh_st:.2f})/0.35)*(1-(t-{hh_st:.2f})/0.35),"
+                                f"{hh_y})"
+                            )
                             filter_parts.append(
-                                f"[{cur_v}][b_hh]overlay=x=(W-w)/2:y={hh_y}:enable='between(t,{ov_st + 0.15:.2f},{hh_end:.2f})'[vhookbanner]"
+                                f"[{cur_v}][b_hh]overlay=x=(W-w)/2:y='{hh_slide_y}':enable='between(t,{hh_st:.2f},{hh_end:.2f})'[vhookbanner]"
                             )
                             cur_v = "vhookbanner"
                 if isinstance(tr_win, (list, tuple)) and len(tr_win) == 2 and float(tr_win[1]) > float(tr_win[0]):
@@ -4551,7 +4624,7 @@ def render_longform_ffmpeg_vlog(
                 ov_lbl = f"ov{oi}"
                 out_lbl = f"vov{oi}"
                 filter_parts.append(
-                    f"[{in_idx}:v]scale={target_w}:{target_h}:flags=lanczos,format=yuva420p,setpts=PTS-STARTPTS+{st_sec:.3f}/TB[{ov_lbl}]"
+                    f"[{in_idx}:v]scale={target_w}:{target_h}:flags=bilinear,format=yuva420p,setpts=PTS-STARTPTS+{st_sec:.3f}/TB[{ov_lbl}]"
                 )
                 en_expr = f":enable='between(t,{st_sec:.3f},{st_sec + dur_ov + 0.1:.3f})'" if dur_ov > 0.0 else ""
                 filter_parts.append(f"[{cur_v}][{ov_lbl}]overlay=0:0:eof_action=pass:shortest=0{en_expr}[{out_lbl}]")

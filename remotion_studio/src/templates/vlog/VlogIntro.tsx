@@ -106,11 +106,23 @@ export const VlogIntro: React.FC<VlogIntroProps> = ({
       titleFont: "'Be Vietnam Pro', 'Montserrat Black', sans-serif",
       badgeRadius: 4,
     },
+    frameless_cinematic: {
+      scrim: 'linear-gradient(180deg, rgba(0,0,0,0.0) 0%, rgba(0,0,0,0.10) 48%, rgba(0,0,0,0.74) 100%)',
+      cardBg: 'transparent',
+      cardBorder: 'none',
+      cardRadius: 0,
+      badgeBg: accentColor,
+      badgeColor: '#090D16',
+      titleColor: '#FFFFFF',
+      titleFont: "'Be Vietnam Pro', 'Montserrat Black', sans-serif",
+      badgeRadius: 999,
+    },
   } as const;
   const theme = styleMap[titleStyle] || styleMap.cinematic_glass;
   const isDetective = titleStyle === 'detective_noir';
   const isComic = titleStyle === 'comic_pop';
   const isLetterbox = titleStyle === 'cinema_letterbox';
+  const isFrameless = titleStyle === 'frameless_cinematic';
 
   const masterAlpha = interpolate(
     frame,
@@ -154,11 +166,13 @@ export const VlogIntro: React.FC<VlogIntroProps> = ({
         backgroundColor: 'transparent',
         opacity: masterAlpha,
         perspective: '1200px',
-        justifyContent: isLeftLayout ? 'flex-end' : 'center',
+        justifyContent: (isLeftLayout || isFrameless) ? 'flex-end' : 'center',
         alignItems: isLeftLayout ? 'flex-start' : 'center',
         padding: isLeftLayout
           ? (isLandscape ? '0 10% 10% 8%' : '0 8% 18% 8%')
-          : (isLandscape ? '0 10%' : '0 8%'),
+          : isFrameless
+            ? (isLandscape ? '0 8% 7% 8%' : '0 7% 16% 7%')
+            : (isLandscape ? '0 10%' : '0 8%'),
       }}
     >
       {/* Subtle cinematic vignette scrim behind title so opening 4K clip stays vivid */}

@@ -73,6 +73,13 @@ export const VlogChapterCard: React.FC<VlogChapterProps> = ({
       titleColor: '#FFFFFF',
       subColor: '#CBD5E1',
     },
+    frameless_cinematic: {
+      bg: 'rgba(9, 13, 22, 0.68)',
+      border: `1px solid ${accentColor}66`,
+      radius: 14,
+      titleColor: '#FFFFFF',
+      subColor: '#E2E8F0',
+    },
   } as const;
   const cTheme = cardThemes[titleStyle] || cardThemes.cinematic_glass;
 
