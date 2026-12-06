@@ -625,15 +625,20 @@ def list_voice_save_directories() -> list[dict[str, str]]:
 
 def list_voice_profiles() -> list[dict[str, Any]]:
     """Discover default voice plus all speaker profiles inside 03_voice_clone/voices/ (including subfolders)."""
+    import voice_engine as _ve
+
     DIR_VOICE_PROFILES.mkdir(parents=True, exist_ok=True)
+    labels = _ve.load_voice_labels()
     profiles: list[dict[str, Any]] = []
     if MODEL_VOICE_WAV.exists():
         meta = probe_media(MODEL_VOICE_WAV)
         ref_t = MODEL_REF_TEXT.read_text(encoding="utf-8-sig").strip() if MODEL_REF_TEXT.exists() else ""
+        disp_def = labels.get("default") or "Giọng Mẫu Chính"
         profiles.append(
             {
                 "id": "default",
-                "name": "Giọng Mẫu Chính (giong_mau.wav)",
+                "name": f"{disp_def} (giong_mau.wav)",
+                "display_name": disp_def,
                 "wav_path": str(MODEL_VOICE_WAV),
                 "ref_text_path": str(MODEL_REF_TEXT) if MODEL_REF_TEXT.exists() else "",
                 "ref_text": ref_t,
@@ -649,10 +654,13 @@ def list_voice_profiles() -> list[dict[str, Any]]:
             ref_t = txt_cand.read_text(encoding="utf-8-sig").strip() if txt_cand.exists() else ""
             rel_id = wp.relative_to(DIR_VOICE_PROFILES).with_suffix("").as_posix()
             rel_url = to_rel_posix(wp)
+            disp_p = labels.get(rel_id) or labels.get(wp.stem) or rel_id
             profiles.append(
                 {
                     "id": rel_id,
-                    "name": rel_id,
+                    "name": disp_p,
+                    "display_name": disp_p,
+                    "raw_name": rel_id,
                     "wav_path": str(wp),
                     "ref_text_path": str(txt_cand) if txt_cand.exists() else "",
                     "ref_text": ref_t,
@@ -2572,6 +2580,31 @@ async def api_voice_profile_upload(
     }
 
 
+class RenameVoiceProfileReq(BaseModel):
+    profile_id: str
+    display_name: str = ""
+
+
+@app.post("/api/voice/profiles/rename")
+def api_voice_profile_rename(req: RenameVoiceProfileReq):
+    import voice_engine as _ve
+
+    pid = str(req.profile_id or "").strip()
+    if not pid:
+        raise HTTPException(status_code=400, detail="Thiếu profile_id.")
+    if pid != "default":
+        wav_p = _resolve_profile_in_voices(pid)
+        if not wav_p.exists():
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy giọng mẫu: {pid}")
+    labels = _ve.save_voice_label(pid, str(req.display_name or "").strip())
+    return {
+        "ok": True,
+        "profile_id": pid,
+        "display_name": labels.get(pid, ""),
+        "voice": get_voice_status_payload(),
+    }
+
+
 @app.post("/api/voice/profiles/set-default")
 def api_voice_profile_set_default(req: VoiceProfileIdReq):
     if req.profile_id == "default":
@@ -2625,6 +2658,12 @@ def api_voice_profile_delete(profile_id: str):
     wav_p.unlink()
     if txt_p.exists():
         txt_p.unlink()
+    try:
+        import voice_engine as _ve
+
+        _ve.save_voice_label(profile_id, "")
+    except Exception:
+        pass
     return {"ok": True, "voice": get_voice_status_payload()}
 
 
@@ -13314,6 +13353,73 @@ def _extract_project_visual_and_speech_context(pid: str, max_frames: int = 4) ->
     }
 
 
+def _insert_prompts_cache_path(pid: str) -> Path:
+    return get_project_root(pid) / "04_workspace" / "insert_clip_prompts.json"
+
+
+def _save_insert_prompts_record(pids: list[str], mode_key: str, series_key: str, record: dict[str, Any]) -> None:
+    targets = [p for p in pids if str(p).strip()] or [ACTIVE_PROJECT_ID]
+    for p_id in targets:
+        try:
+            fp = _insert_prompts_cache_path(p_id)
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            cur: dict[str, Any] = {}
+            if fp.exists():
+                try:
+                    raw = json.loads(fp.read_text(encoding="utf-8-sig"))
+                    if isinstance(raw, dict):
+                        cur = raw
+                except Exception:
+                    cur = {}
+            if mode_key == "series":
+                cur["series"] = record
+                if series_key:
+                    s_map = cur.get("series_by_id") if isinstance(cur.get("series_by_id"), dict) else {}
+                    s_map[series_key] = record
+                    cur["series_by_id"] = s_map
+            else:
+                cur["project"] = record
+            tmp_p = fp.with_suffix(".tmp.json")
+            tmp_p.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp_p.replace(fp)
+        except Exception:
+            pass
+
+
+@app.get("/api/inserts/saved-prompts")
+def api_get_saved_insert_prompts(
+    project_id: str = Query(""),
+    context_mode: str = Query("project"),
+    series_id: str = Query(""),
+):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    mode_key = "series" if str(context_mode or "").strip().lower() == "series" else "project"
+    fp = _insert_prompts_cache_path(pid)
+    if not fp.exists():
+        return {"ok": True, "found": False, "project_id": pid, "context_mode": mode_key, "data": None}
+    try:
+        raw = json.loads(fp.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return {"ok": True, "found": False, "project_id": pid, "context_mode": mode_key, "data": None}
+    if not isinstance(raw, dict):
+        return {"ok": True, "found": False, "project_id": pid, "context_mode": mode_key, "data": None}
+    entry = None
+    if mode_key == "series":
+        if series_id and isinstance(raw.get("series_by_id"), dict):
+            entry = raw["series_by_id"].get(series_id)
+        if entry is None:
+            entry = raw.get("series")
+    else:
+        entry = raw.get("project")
+    return {
+        "ok": True,
+        "found": isinstance(entry, dict) and bool(entry.get("suggestions")),
+        "project_id": pid,
+        "context_mode": mode_key,
+        "data": entry if isinstance(entry, dict) else None,
+    }
+
+
 @app.post("/api/inserts/suggest-prompts")
 def api_suggest_insert_prompts(payload: dict[str, Any]):
     import insert_clips as _ic
@@ -13359,7 +13465,7 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
                 pass
         if req_aspect_in in ("9:16", "16:9"):
             aspect = req_aspect_in
-        ar_desc = "9:16 vertical mobile frame" if aspect == "9:16" else "16:9 widescreen cinematic frame"
+        ar_desc = "khung hình dọc 9:16 cho điện thoại" if aspect == "9:16" else "khung hình ngang 16:9 điện ảnh"
 
         ep_lines: list[str] = []
         boundaries: list[dict[str, Any]] = []
@@ -13382,7 +13488,7 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
             f"PHONG CÁCH & YÊU CẦU BẮT BUỘC CỦA NGƯỜI DÙNG (Áp dụng xuyên suốt cả Opening, Transitions và Ending):\n"
             f"- Phong cách hình ảnh: {style_hint or 'Cinematic tự nhiên, đồng nhất ánh sáng & màu sắc xuyên suốt Series'}\n"
             + (f"- Ý tưởng / Chi tiết bổ sung từ người dùng: {extra_note}\n" if extra_note else "")
-            + "- Quy tắc tạo video Veo/Gemini: Mô tả rõ chuyển động camera, ánh sáng, chất liệu hình ảnh, NO text, NO subtitle, NO watermark.\n"
+            + '- NGÔN NGỮ BẮT BUỘC: Viết TOÀN BỘ trường `gemini_prompt_vi` bằng TIẾNG VIỆT tự nhiên, giàu hình ảnh điện ảnh (mô tả rõ bối cảnh Việt Nam, góc máy, chuyển động camera, ánh sáng, chất liệu phong cách, kết thúc bằng: không chữ, không phụ đề, không watermark).\n'
         )
         visual_block = (
             "=== ẢNH THỰC TẾ TỪ CÁC TẬP SERIES (HÃY ĐỌC FILE ẢNH ĐỂ NHÌN ĐÚNG BỐI CẢNH & NHÂN VẬT THẬT) ===\n"
@@ -13407,9 +13513,9 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
             f"{speech_block}"
             f"{visual_block}\n"
             "CHỈ trả về JSON hợp lệ theo mẫu:\n"
-            '{"opening":{"idea_vi":"...","gemini_prompt_en":"..."},'
-            '"transitions":[{"chapter_index":2,"from_chapter":"Chủ đề trước","to_chapter":"Chủ đề tiếp theo","idea_vi":"...","gemini_prompt_en":"..."}],'
-            '"ending":{"idea_vi":"...","gemini_prompt_en":"..."}}'
+            '{"opening":{"idea_vi":"...","gemini_prompt_vi":"..."},'
+            '"transitions":[{"chapter_index":2,"from_chapter":"Chủ đề trước","to_chapter":"Chủ đề tiếp theo","idea_vi":"...","gemini_prompt_vi":"..."}],'
+            '"ending":{"idea_vi":"...","gemini_prompt_vi":"..."}}'
         )
         context_summary = f"Series '{series_title}' ({len(ep_snaps)} tập)"
         title = series_title
@@ -13445,7 +13551,7 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
         aspect = str(spec.get("aspect_ratio") or lf_cfg.get("aspect_ratio") or "16:9").strip()
         if req_aspect_in in ("9:16", "16:9"):
             aspect = req_aspect_in
-        ar_desc = "9:16 vertical mobile frame" if aspect == "9:16" else "16:9 widescreen cinematic frame"
+        ar_desc = "khung hình dọc 9:16 cho điện thoại" if aspect == "9:16" else "khung hình ngang 16:9 điện ảnh"
 
         ch_list = [c for c in (ch_script.get("chapters") or []) if isinstance(c, dict)]
         ch_count_ctx = len(ch_list)
@@ -13487,7 +13593,7 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
             f"PHONG CÁCH & YÊU CẦU BẮT BUỘC CỦA NGƯỜI DÙNG (Áp dụng xuyên suốt cả Opening, Transitions và Ending):\n"
             f"- Phong cách hình ảnh: {style_hint or 'Cinematic tự nhiên, mượt mà, đồng bộ ánh sáng'}\n"
             + (f"- Ý tưởng / Chi tiết bổ sung từ người dùng: {extra_note}\n" if extra_note else "")
-            + "- Quy tắc tạo video Veo/Gemini: Mô tả rõ chuyển động camera, ánh sáng, chất liệu hình ảnh, NO text, NO subtitle, NO watermark.\n"
+            + '- NGÔN NGỮ BẮT BUỘC: Viết TOÀN BỘ trường `gemini_prompt_vi` bằng TIẾNG VIỆT tự nhiên, giàu hình ảnh điện ảnh (mô tả rõ bối cảnh Việt Nam, góc máy, chuyển động camera, ánh sáng, chất liệu phong cách, kết thúc bằng: không chữ, không phụ đề, không watermark).\n'
         )
         visual_block = (
             "=== ẢNH THỰC TẾ TỪ VIDEO THÔ (HÃY ĐỌC CÁC FILE ẢNH NÀY TRƯỚC KHI VIẾT PROMPT) ===\n"
@@ -13515,9 +13621,9 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
             f"{speech_block}"
             f"{visual_block}\n"
             "CHỈ trả về JSON hợp lệ theo mẫu:\n"
-            '{"opening":{"idea_vi":"...","gemini_prompt_en":"..."},'
-            '"transitions":[{"chapter_index":2,"from_chapter":"...","to_chapter":"...","idea_vi":"...","gemini_prompt_en":"..."}],'
-            '"ending":{"idea_vi":"...","gemini_prompt_en":"..."}}'
+            '{"opening":{"idea_vi":"...","gemini_prompt_vi":"..."},'
+            '"transitions":[{"chapter_index":2,"from_chapter":"...","to_chapter":"...","idea_vi":"...","gemini_prompt_vi":"..."}],'
+            '"ending":{"idea_vi":"...","gemini_prompt_vi":"..."}}'
         )
 
     parsed: dict[str, Any] = {}
@@ -13535,13 +13641,13 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
 
     if not parsed or not isinstance(parsed.get("opening"), dict):
         used_fallback = True
-    style_suffix = f", style: {style_hint}" if style_hint else ""
+    style_suffix = f", phong cách: {style_hint}" if style_hint else ""
     extra_suffix = f", {extra_note}" if extra_note else ""
 
     if not isinstance(parsed.get("opening"), dict):
         parsed["opening"] = {
             "idea_vi": f"Cảnh mở đầu thiết lập không khí cho '{title}'",
-            "gemini_prompt_en": f"Cinematic 5-second opening establishing shot for '{title}', {ar_desc}{style_suffix}{extra_suffix}, warm natural lighting, gentle camera push-in, shallow depth of field, no text, no watermark.",
+            "gemini_prompt_vi": f"Cảnh mở đầu điện ảnh 5 giây thiết lập bối cảnh cho '{title}', {ar_desc}{style_suffix}{extra_suffix}, ánh sáng tự nhiên ấm áp, máy quay tiến chậm mượt mà, xóa phông nhẹ, không chữ, không phụ đề, không watermark.",
         }
     if not isinstance(parsed.get("transitions"), list) or not parsed["transitions"]:
         used_fallback = True
@@ -13552,7 +13658,7 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
                     "from_chapter": b["from_chapter"],
                     "to_chapter": b["to_chapter"],
                     "idea_vi": f"Cảnh chuyển nhịp giữa '{b['from_chapter']}' và '{b['to_chapter']}'",
-                    "gemini_prompt_en": f"Smooth 3-second atmospheric visual transition moving from '{b['from_chapter']}' to '{b['to_chapter']}', {ar_desc}{style_suffix}{extra_suffix}, fluid lateral camera glide, warm light leak blur, no text overlay.",
+                    "gemini_prompt_vi": f"Cảnh chuyển tiếp giàu không khí dài 3 giây dẫn từ '{b['from_chapter']}' sang '{b['to_chapter']}', {ar_desc}{style_suffix}{extra_suffix}, máy quay lia ngang mượt mà, ánh nắng lướt nhẹ qua ống kính, không chữ, không watermark.",
                 }
                 for b in boundaries
             ]
@@ -13563,15 +13669,27 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
                     "from_chapter": "Cảnh trước",
                     "to_chapter": "Cảnh tiếp theo",
                     "idea_vi": "Cảnh chuyển nhịp mượt (ánh sáng / cảnh thiên nhiên lướt nhẹ)",
-                    "gemini_prompt_en": f"Smooth 3-second transition clip with gentle camera pan and soft natural bokeh, {ar_desc}{style_suffix}{extra_suffix}, clean frame with no text.",
+                    "gemini_prompt_vi": f"Cảnh chuyển nhịp mượt dài 3 giây với cú lia máy nhẹ qua ánh nắng và bokeh thiên nhiên, {ar_desc}{style_suffix}{extra_suffix}, khung hình sạch không chữ, không watermark.",
                 }
             ]
     if not isinstance(parsed.get("ending"), dict):
         used_fallback = True
         parsed["ending"] = {
             "idea_vi": "Cảnh kết êm ái, máy quay kéo lùi nhẹ tạo cảm giác trọn vẹn",
-            "gemini_prompt_en": f"Serene 5-second closing shot pulling back slowly into warm ambient light, {ar_desc}{style_suffix}{extra_suffix}, peaceful atmosphere, soft bokeh background, no text.",
+            "gemini_prompt_vi": f"Cảnh kết sâu lắng 5 giây, máy quay kéo lùi chậm dần vào ánh sáng ấm áp, {ar_desc}{style_suffix}{extra_suffix}, hậu cảnh bokeh dịu mắt, cảm giác trọn vẹn, không chữ, không watermark.",
         }
+
+    def _norm_prompt_item(item: dict[str, Any]) -> dict[str, Any]:
+        p_txt = str(item.get("gemini_prompt_vi") or item.get("gemini_prompt_en") or "").strip()
+        item["gemini_prompt_vi"] = p_txt
+        item["gemini_prompt_en"] = p_txt
+        return item
+
+    _norm_prompt_item(parsed["opening"])
+    for _tr in parsed["transitions"]:
+        if isinstance(_tr, dict):
+            _norm_prompt_item(_tr)
+    _norm_prompt_item(parsed["ending"])
 
     context_sources = {
         "frames": len(all_frame_paths),
@@ -13579,14 +13697,23 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
         "chapters": ch_count_ctx,
         "has_brief": has_brief_ctx,
     }
-    return {
+    resp_obj = {
         "ok": True,
+        "context_mode": "series" if is_series else "project",
+        "project_id": pid,
+        "project_ids": pids,
         "aspect_ratio": aspect,
+        "style_hint": style_hint,
+        "extra_note": extra_note,
         "context_summary": context_summary,
         "context_sources": context_sources,
         "used_fallback": used_fallback,
+        "saved_at": time.time(),
         "suggestions": parsed,
     }
+    series_key = str(payload.get("series_id") or "").strip()
+    _save_insert_prompts_record(pids, "series" if is_series else "project", series_key, resp_obj)
+    return resp_obj
 
 
 @app.post("/api/outputs/rewrite-script")

@@ -676,42 +676,22 @@
               </select>
             </div>
           </div>
-          <div id="wrap-dual-voice-row" class="hidden">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end rounded-xl bg-zinc-950/65 border border-cyan-500/25 p-2.5">
-              <div class="min-w-0">
-                <label class="block text-[11px] text-cyan-200 font-medium mb-1 truncate">🎭 Giọng đọc phụ <span class="text-zinc-400 font-normal">(Tùy chọn dẫn đôi 2 giọng)</span></label>
-                <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-                  <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
-                  <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
-                  <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
-                  <option value="f5_clone_default">🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn</option>
-                  <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
-                  <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
-                </select>
-              </div>
-              <div id="wrap-dual-voice-mode" class="hidden min-w-0">
-                <label class="block text-[11px] text-amber-200 font-medium mb-1 truncate">🔀 Kiểu chia 2 giọng trong video</label>
-                <select id="auto-dual-voice-mode" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-                  <option value="by_chapter" selected>📑 Tuần tự theo Chương (C1 Giọng 1 → C2 Giọng 2)</option>
-                  <option value="alternate_block">💬 Xen kẽ từng đoạn (Giọng 1 ↔ Giọng 2)</option>
-                  <option value="ai_auto">🤖 AI tự phân vai (Tự động xen kẽ)</option>
-                </select>
-              </div>
-            </div>
-          </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div class="min-w-0">
             <label class="block text-[11px] text-cyan-300 font-medium mb-1 truncate">🎙️ Giọng Đọc AI <span class="hidden sm:inline">(F5-TTS Giọng Mẫu &amp; Edge Chuẩn)</span></label>
-            <select id="auto-tts-engine" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-              <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
-              <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
-              <option value="f5_clone_default" selected>🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn (Tự nhiên nhất)</option>
-              <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
-              <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
-              <option value="random_neural">🎲 Random: Edge Neural Chuẩn (Nam/Nữ)</option>
-              <option value="random_all">🎲 Random: Mix F5-TTS + Edge Chuẩn</option>
-              <option value="piper_vais1000">🎙️ Piper · VAIS1000 (Offline dự phòng)</option>
-            </select>
+            <div class="flex items-center gap-1.5">
+              <select id="auto-tts-engine" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
+                <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
+                <option value="f5_clone_default" selected>🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn (Tự nhiên nhất)</option>
+                <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
+                <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
+                <option value="random_neural">🎲 Random: Edge Neural Chuẩn (Nam/Nữ)</option>
+                <option value="random_all">🎲 Random: Mix F5-TTS + Edge Chuẩn</option>
+                <option value="piper_vais1000">🎙️ Piper · VAIS1000 (Offline dự phòng)</option>
+              </select>
+              <button type="button" onclick="previewSelectedVoice('auto-tts-engine', this)" title="Nghe thử giọng đang chọn" class="shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-cyan-600/30 border border-zinc-700 hover:border-cyan-400/50 text-xs text-cyan-200">🔊</button>
+            </div>
           </div>
             <div class="min-w-0">
               <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">⚡ Tiết tấu &amp; Độ dày thoại <span class="hidden md:inline text-zinc-400">(Điều chỉnh nhịp)</span></label>
@@ -728,14 +708,17 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end rounded-xl bg-zinc-950/65 border border-cyan-500/25 p-2.5">
               <div class="min-w-0">
                 <label class="block text-[11px] text-cyan-200 font-medium mb-1 truncate">🎭 Giọng đọc phụ <span class="text-zinc-400 font-normal">(Tùy chọn dẫn đôi 2 giọng)</span></label>
-                <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-                  <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
-                  <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
-                  <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
-                  <option value="f5_clone_default">🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn</option>
-                  <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
-                  <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
-                </select>
+                <div class="flex items-center gap-1.5">
+                  <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi()" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                    <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
+                    <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
+                    <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
+                    <option value="f5_clone_default">🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn</option>
+                    <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
+                    <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
+                  </select>
+                  <button type="button" onclick="previewSelectedVoice('auto-secondary-voice', this)" title="Nghe thử giọng phụ đang chọn" class="shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-cyan-600/30 border border-zinc-700 hover:border-cyan-400/50 text-xs text-cyan-200">🔊</button>
+                </div>
               </div>
               <div id="wrap-dual-voice-mode" class="hidden min-w-0">
                 <label class="block text-[11px] text-amber-200 font-medium mb-1 truncate">🔀 Kiểu chia 2 giọng trong video</label>
@@ -763,29 +746,6 @@
                 <option value="balanced" selected>⚖️ Cân bằng (6–8 cảnh mượt)</option>
                 <option value="energetic">💥 Dày &amp; Mạnh (9–12 cảnh nhanh)</option>
               </select>
-            </div>
-          </div>
-          <div id="wrap-dual-voice-row" class="hidden">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end rounded-xl bg-zinc-950/65 border border-cyan-500/25 p-2.5">
-              <div class="min-w-0">
-                <label class="block text-[11px] text-cyan-200 font-medium mb-1 truncate">🎭 Giọng đọc phụ <span class="text-zinc-400 font-normal">(Tùy chọn dẫn đôi 2 giọng)</span></label>
-                <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-                  <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
-                  <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
-                  <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
-                  <option value="f5_clone_default">🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn</option>
-                  <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
-                  <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
-                </select>
-              </div>
-              <div id="wrap-dual-voice-mode" class="hidden min-w-0">
-                <label class="block text-[11px] text-amber-200 font-medium mb-1 truncate">🔀 Kiểu chia 2 giọng trong video</label>
-                <select id="auto-dual-voice-mode" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-                  <option value="by_chapter" selected>📑 Tuần tự theo Chương (C1 Giọng 1 → C2 Giọng 2)</option>
-                  <option value="alternate_block">💬 Xen kẽ từng đoạn (Giọng 1 ↔ Giọng 2)</option>
-                  <option value="ai_auto">🤖 AI tự phân vai (Tự động xen kẽ)</option>
-                </select>
-              </div>
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
@@ -3416,8 +3376,8 @@
               </select>
             </div>
             <div id="tab9-proj-wrap" class="sm:col-span-2">
-              <label class="block text-[10px] text-zinc-400 mb-0.5">Chọn Project</label>
-              <select id="tab9-proj-select" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-zinc-100"></select>
+              <label class="block text-[10px] text-zinc-400 mb-0.5">Chọn Project <span class="text-emerald-400/90">(tự nạp lại gợi ý cũ nếu đã tạo)</span></label>
+              <select id="tab9-proj-select" onchange="loadSavedInsertPromptsTab9()" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-zinc-100"></select>
             </div>
             <div id="tab9-series-wrap" class="hidden sm:col-span-2 space-y-1.5">
               <div class="flex items-center justify-between gap-2">
@@ -4189,7 +4149,10 @@
           <div class="p-3.5 rounded-xl bg-zinc-900/80 border ${p.is_default ? 'border-emerald-500/45' : 'border-zinc-800'} space-y-2.5 flex flex-col justify-between">
             <div class="space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-1.5">
-                <span class="text-xs font-semibold text-white truncate" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-white truncate" title="${escapeHtml(p.name)}">${escapeHtml(p.display_name || p.name)}</div>
+                  ${p.raw_name && p.raw_name !== (p.display_name || p.name) ? `<div class="text-[10px] text-zinc-500 mono truncate">${escapeHtml(p.raw_name)}</div>` : ''}
+                </div>
                 ${badge}
               </div>
               <div class="flex items-center justify-between text-[11px] text-zinc-400">
@@ -4200,6 +4163,7 @@
               <textarea id="vp-txt-${escapeHtml(p.id)}" rows="2" class="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-[11px] text-zinc-200 focus:outline-none focus:border-indigo-500" placeholder="Nội dung giọng mẫu...">${escapeHtml(p.ref_text || '')}</textarea>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-1">
+              <button type="button" onclick="renameVoiceProfile('${escapeHtml(p.id)}', '${escapeHtml(p.display_name || p.name)}')" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500/40 text-[11px] font-medium text-cyan-100">✏️ Đổi tên</button>
               <button type="button" onclick="saveVoiceProfileText('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-[11px] font-medium text-white">Lưu Text</button>
               <button type="button" onclick="transcribeVoiceProfile('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-amber-300">🤖 Bóc băng</button>
               ${!p.is_default ? `<button type="button" onclick="setDefaultVoiceProfile('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-[11px] text-white">⭐ Đặt Chính</button>` : ''}
@@ -4208,6 +4172,23 @@
           </div>
         `;
       }).join('');
+    }
+
+    async function renameVoiceProfile(profileId, currentName) {
+      const nextName = prompt(`Đặt tên dễ nhớ cho giọng mẫu "${currentName}" (để trống để khôi phục tên gốc):`, currentName || '');
+      if (nextName === null) return;
+      try {
+        const res = await api('/api/voice/profiles/rename', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profile_id: profileId, display_name: nextName.trim() })
+        });
+        renderVoiceStatus(res.voice);
+        if (typeof loadVoiceCatalog === 'function') await loadVoiceCatalog();
+        toast(nextName.trim() ? `✅ Đã đổi tên thành "${nextName.trim()}"!` : 'Đã khôi phục tên mặc định.', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
     }
 
     async function uploadVoiceProfileFile(file) {
@@ -4221,6 +4202,7 @@
       try {
         const res = await api('/api/voice/profiles/upload', { method: 'POST', body: fd });
         renderVoiceStatus(res.voice);
+        if (typeof loadVoiceCatalog === 'function') await loadVoiceCatalog();
         toast(`Đã thêm giọng "${res.profile_id}" vào kho!`, 'success');
       } catch (e) {
         toast(e.message, 'error');
@@ -4235,6 +4217,7 @@
           body: JSON.stringify({ profile_id: profileId })
         });
         renderVoiceStatus(res.voice);
+        if (typeof loadVoiceCatalog === 'function') await loadVoiceCatalog();
         toast(`Đã đặt "${profileId}" làm Giọng Mẫu Chính!`, 'success');
       } catch (e) {
         toast(e.message, 'error');
@@ -4276,6 +4259,7 @@
       try {
         const res = await api(`/api/voice/profiles/${encodeURIComponent(profileId)}`, { method: 'DELETE' });
         renderVoiceStatus(res.voice);
+        if (typeof loadVoiceCatalog === 'function') await loadVoiceCatalog();
         toast(`Đã xóa giọng "${profileId}".`, 'success');
       } catch (e) {
         toast(e.message, 'error');
@@ -12839,6 +12823,7 @@
       const mode = document.getElementById('tab9-ctx-mode')?.value || 'project';
       document.getElementById('tab9-proj-wrap')?.classList.toggle('hidden', mode !== 'project');
       document.getElementById('tab9-series-wrap')?.classList.toggle('hidden', mode !== 'series');
+      loadSavedInsertPromptsTab9();
     }
 
     function pickTab9StylePreset(presetText) {
@@ -12895,11 +12880,13 @@
           }
           renderTab9SeriesPreview();
         }
+        await loadSavedInsertPromptsTab9();
       } catch (_) {}
     }
 
     function onTab9SavedSeriesChange() {
       renderTab9SeriesPreview();
+      loadSavedInsertPromptsTab9();
     }
 
     function toggleTab9ManualEp(pid, checked) {
@@ -12970,21 +12957,116 @@
       box.innerHTML = orderedRows.concat(uncheckedRows).join('') || '<div class="text-zinc-500">Chưa có Project nào.</div>';
     }
 
-    async function suggestInsertPromptsTab9() {
-      const btn = document.getElementById('btn-tab9-suggest');
+    function renderTab9PromptResult(res, isSavedLoad = false) {
       const box = document.getElementById('tab9-prompts-box');
       const badgeEl = document.getElementById('tab9-ctx-badge');
+      if (isSavedLoad) {
+        const sHintEl = document.getElementById('tab9-style-hint');
+        const exNoteEl = document.getElementById('tab9-extra-note');
+        const arEl = document.getElementById('tab9-aspect-select');
+        if (sHintEl && typeof res?.style_hint === 'string') sHintEl.value = res.style_hint;
+        if (exNoteEl && typeof res?.extra_note === 'string') exNoteEl.value = res.extra_note;
+        if (arEl && res?.aspect_ratio && [...arEl.options].some((o) => o.value === res.aspect_ratio)) {
+          arEl.value = res.aspect_ratio;
+        }
+      }
+      if (badgeEl) {
+        const src = res?.context_sources || {};
+        const srcParts = [];
+        if (src.frames) srcParts.push(`📸 ${src.frames} ảnh thật`);
+        if (src.speeches) srcParts.push(`🎙️ ${src.speeches} câu thoại`);
+        if (src.chapters) srcParts.push(`📑 ${src.chapters} chương`);
+        if (src.has_brief) srcParts.push('📝 Brief');
+        const srcTxt = srcParts.length ? ` (${srcParts.join(' · ')})` : '';
+        const savedTimeTxt = res?.saved_at ? ` · Lưu lúc ${new Date(Number(res.saved_at) * 1000).toLocaleString('vi-VN')}` : '';
+        if (res?.used_fallback) {
+          badgeEl.className = 'text-[11px] font-semibold text-amber-300';
+          badgeEl.textContent = `${isSavedLoad ? '💾 [Đã lưu]' : '⚠️'} Gợi ý mẫu Tiếng Việt — ${res?.context_summary || res?.project_id || ''}${srcTxt}${savedTimeTxt}`;
+        } else {
+          badgeEl.className = 'text-[11px] font-semibold text-emerald-300';
+          badgeEl.textContent = `${isSavedLoad ? '💾 Đã nạp lại gợi ý đã lưu' : '✅ Đã đọc ngữ cảnh & lưu vào Project'} [${res?.aspect_ratio || '16:9'}]: ${res?.context_summary || res?.project_id || ''}${srcTxt}${savedTimeTxt}`;
+        }
+        badgeEl.classList.remove('hidden');
+      }
+      const sug = res?.suggestions || {};
+      const cards = [];
+      const addCard = (badge, idea, promptTxt) => {
+        const pEsc = escapeHtml(promptTxt || '');
+        cards.push(`
+          <div class="rounded-xl bg-zinc-950/90 border border-zinc-800 p-2.5 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold text-cyan-300">${escapeHtml(badge)}</span>
+              <button type="button" data-copy-txt="${pEsc}" onclick="navigator.clipboard.writeText(this.dataset.copyTxt).then(()=>toast('📋 Đã copy Prompt Gemini!','success'))" class="px-2 py-0.5 rounded bg-indigo-600/45 hover:bg-indigo-600/65 text-[10px] text-indigo-100">📋 Copy</button>
+            </div>
+            <div class="text-[10px] text-zinc-400">${escapeHtml(idea || '')}</div>
+            <div class="text-[10px] text-zinc-100 break-words leading-relaxed">${pEsc}</div>
+          </div>`);
+      };
+      if (sug.opening) addCard('🎬 OPENING', sug.opening.idea_vi, sug.opening.gemini_prompt_vi || sug.opening.gemini_prompt_en);
+      (sug.transitions || []).forEach((tr) => {
+        addCard(`🔀 ${tr.from_chapter || 'Chương trước'} → ${tr.to_chapter || 'Chương sau'}`, tr.idea_vi, tr.gemini_prompt_vi || tr.gemini_prompt_en);
+      });
+      if (sug.ending) addCard('🏁 ENDING', sug.ending.idea_vi, sug.ending.gemini_prompt_vi || sug.ending.gemini_prompt_en);
+      if (box) {
+        box.innerHTML = cards.join('');
+        box.classList.toggle('hidden', !cards.length);
+      }
+    }
+
+    async function loadSavedInsertPromptsTab9() {
+      const box = document.getElementById('tab9-prompts-box');
+      const badgeEl = document.getElementById('tab9-ctx-badge');
+      const mode = document.getElementById('tab9-ctx-mode')?.value || 'project';
+      let pid = '';
+      let seriesId = '';
+      if (mode === 'series') {
+        const gVal = document.getElementById('tab9-saved-series-select')?.value || '__manual__';
+        const grp = _tab9SeriesGroups.find((g) => g.id === gVal);
+        if (grp && Array.isArray(grp.episode_ids) && grp.episode_ids.length) {
+          pid = grp.episode_ids[0];
+          seriesId = grp.id || '';
+        } else if (_tab9ManualOrder.length) {
+          pid = _tab9ManualOrder[0];
+        }
+      } else {
+        pid = (document.getElementById('tab9-proj-select')?.value || document.getElementById('active-project-select')?.value || '').trim();
+      }
+      if (!pid) {
+        if (box) { box.innerHTML = ''; box.classList.add('hidden'); }
+        if (badgeEl) badgeEl.classList.add('hidden');
+        return;
+      }
+      try {
+        const qs = new URLSearchParams({ project_id: pid, context_mode: mode, series_id: seriesId });
+        const res = await api(`/api/inserts/saved-prompts?${qs.toString()}`);
+        if (res?.found && res?.data) {
+          renderTab9PromptResult(res.data, true);
+        } else {
+          if (box) { box.innerHTML = ''; box.classList.add('hidden'); }
+          if (badgeEl) {
+            badgeEl.className = 'text-[11px] text-zinc-400';
+            badgeEl.textContent = `ℹ️ Project "${pid}" chưa có gợi ý clip chèn đã lưu — bấm "✨ AI Gợi ý Prompt" để tạo & tự lưu.`;
+            badgeEl.classList.remove('hidden');
+          }
+        }
+      } catch (_) {}
+    }
+
+    async function suggestInsertPromptsTab9() {
+      const btn = document.getElementById('btn-tab9-suggest');
       const hint = document.getElementById('tab9-style-hint')?.value?.trim() || '';
       const extraNote = document.getElementById('tab9-extra-note')?.value?.trim() || '';
       const aspectRatio = document.getElementById('tab9-aspect-select')?.value || 'auto';
       const mode = document.getElementById('tab9-ctx-mode')?.value || 'project';
 
       let projectIds = [];
+      let seriesId = '';
       if (mode === 'series') {
         const gVal = document.getElementById('tab9-saved-series-select')?.value || '__manual__';
         const grp = _tab9SeriesGroups.find((g) => g.id === gVal);
         if (grp && Array.isArray(grp.episode_ids) && grp.episode_ids.length) {
           projectIds = grp.episode_ids.slice();
+          seriesId = grp.id || '';
         } else {
           projectIds = _tab9ManualOrder.slice();
         }
@@ -12994,7 +13076,7 @@
         if (singlePid) projectIds = [singlePid];
       }
 
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang đọc ảnh & tạo Prompt...'; }
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang đọc ảnh & tạo Prompt Tiếng Việt...'; }
       try {
         const res = await api('/api/inserts/suggest-prompts', {
           method: 'POST',
@@ -13003,51 +13085,14 @@
             context_mode: mode,
             project_ids: projectIds,
             project_id: projectIds[0] || '',
+            series_id: seriesId,
             style_hint: hint,
             extra_note: extraNote,
             aspect_ratio: aspectRatio,
           }),
         });
-        if (badgeEl) {
-          const src = res?.context_sources || {};
-          const srcParts = [];
-          if (src.frames) srcParts.push(`📸 ${src.frames} ảnh thật`);
-          if (src.speeches) srcParts.push(`🎙️ ${src.speeches} câu thoại`);
-          if (src.chapters) srcParts.push(`📑 ${src.chapters} chương`);
-          if (src.has_brief) srcParts.push('📝 Brief');
-          const srcTxt = srcParts.length ? ` (${srcParts.join(' · ')})` : '';
-          if (res?.used_fallback) {
-            badgeEl.className = 'text-[11px] font-semibold text-amber-300';
-            badgeEl.textContent = `⚠️ AI phản hồi chậm nên dùng gợi ý mẫu — ${res?.context_summary || projectIds.join(', ')}${srcTxt}`;
-          } else {
-            badgeEl.className = 'text-[11px] font-semibold text-emerald-300';
-            badgeEl.textContent = `✅ Đã đọc ngữ cảnh [${res?.aspect_ratio || '16:9'}]: ${res?.context_summary || projectIds.join(', ')}${srcTxt}`;
-          }
-          badgeEl.classList.remove('hidden');
-        }
-        const sug = res?.suggestions || {};
-        const cards = [];
-        const addCard = (badge, idea, promptTxt) => {
-          const pEsc = escapeHtml(promptTxt || '');
-          cards.push(`
-            <div class="rounded-xl bg-zinc-950/90 border border-zinc-800 p-2.5 space-y-1">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-[10px] font-bold text-cyan-300">${escapeHtml(badge)}</span>
-                <button type="button" data-copy-txt="${pEsc}" onclick="navigator.clipboard.writeText(this.dataset.copyTxt).then(()=>toast('📋 Đã copy Prompt Gemini!','success'))" class="px-2 py-0.5 rounded bg-indigo-600/45 hover:bg-indigo-600/65 text-[10px] text-indigo-100">📋 Copy</button>
-              </div>
-              <div class="text-[10px] text-zinc-400">${escapeHtml(idea || '')}</div>
-              <div class="text-[10px] text-zinc-200 mono break-words">${pEsc}</div>
-            </div>`);
-        };
-        if (sug.opening) addCard('🎬 OPENING', sug.opening.idea_vi, sug.opening.gemini_prompt_en);
-        (sug.transitions || []).forEach((tr) => {
-          addCard(`🔀 ${tr.from_chapter || 'Chương trước'} → ${tr.to_chapter || 'Chương sau'}`, tr.idea_vi, tr.gemini_prompt_en);
-        });
-        if (sug.ending) addCard('🏁 ENDING', sug.ending.idea_vi, sug.ending.gemini_prompt_en);
-        if (box) {
-          box.innerHTML = cards.join('');
-          box.classList.remove('hidden');
-        }
+        renderTab9PromptResult(res, false);
+        toast('✅ Đã tạo gợi ý Tiếng Việt & lưu thẳng vào Project!', 'success');
       } catch (e) {
         toast(e.message, 'error');
       } finally {
@@ -13259,11 +13304,11 @@
               <div class="text-[10px] text-zinc-200 mono break-words">${pEsc}</div>
             </div>`);
         };
-        if (sug.opening) addCard('🎬 OPENING', sug.opening.idea_vi, sug.opening.gemini_prompt_en);
+        if (sug.opening) addCard('🎬 OPENING', sug.opening.idea_vi, sug.opening.gemini_prompt_vi || sug.opening.gemini_prompt_en);
         (sug.transitions || []).forEach((tr) => {
-          addCard(`🔀 ${tr.from_chapter || 'Chương trước'} → ${tr.to_chapter || 'Chương sau'}`, tr.idea_vi, tr.gemini_prompt_en);
+          addCard(`🔀 ${tr.from_chapter || 'Chương trước'} → ${tr.to_chapter || 'Chương sau'}`, tr.idea_vi, tr.gemini_prompt_vi || tr.gemini_prompt_en);
         });
-        if (sug.ending) addCard('🏁 ENDING', sug.ending.idea_vi, sug.ending.gemini_prompt_en);
+        if (sug.ending) addCard('🏁 ENDING', sug.ending.idea_vi, sug.ending.gemini_prompt_vi || sug.ending.gemini_prompt_en);
         if (box) {
           box.innerHTML = cards.join('');
           box.classList.remove('hidden');
@@ -13620,6 +13665,45 @@
       }
     }
 
+    function previewSelectedVoice(selectId, btnEl) {
+      const sel = document.getElementById(selectId);
+      const vpId = String(sel?.value || '').trim();
+      if (!vpId) {
+        toast('Chưa chọn giọng nào để nghe thử.', 'warn');
+        return;
+      }
+      const meta = state._voiceCatalogMap?.[vpId] || null;
+      const audioUrl = meta?.audio_url || '';
+      if (!audioUrl) {
+        toast('Giọng Online/Random không có sẵn file mẫu cục bộ — hãy chọn giọng trong nhóm "Giọng Mẫu Của Bạn" hoặc Local để nghe thử.', 'info');
+        return;
+      }
+      if (state._voicePreviewAudio && state._voicePreviewBtn === btnEl && !state._voicePreviewAudio.paused) {
+        state._voicePreviewAudio.pause();
+        state._voicePreviewAudio.currentTime = 0;
+        if (btnEl) btnEl.textContent = '🔊';
+        return;
+      }
+      if (state._voicePreviewAudio) {
+        try { state._voicePreviewAudio.pause(); } catch (_) {}
+        if (state._voicePreviewBtn) state._voicePreviewBtn.textContent = '🔊';
+      }
+      const sep = audioUrl.includes('?') ? '&' : '?';
+      const aud = new Audio(`${audioUrl}${sep}t=${Date.now()}`);
+      state._voicePreviewAudio = aud;
+      state._voicePreviewBtn = btnEl;
+      if (btnEl) btnEl.textContent = '⏹️';
+      aud.onended = () => { if (btnEl) btnEl.textContent = '🔊'; };
+      aud.onerror = () => {
+        if (btnEl) btnEl.textContent = '🔊';
+        toast('Không phát được file âm thanh mẫu của giọng này.', 'error');
+      };
+      aud.play().catch(() => {
+        if (btnEl) btnEl.textContent = '🔊';
+        toast('Trình duyệt chặn phát tự động, bấm lại lần nữa để nghe.', 'warn');
+      });
+    }
+
     async function loadVoiceCatalog() {
       const sel = document.getElementById('auto-tts-engine');
       if (!sel) return;
@@ -13628,7 +13712,9 @@
         const modes = res.random_modes || [];
         const presets = res.presets || [];
         if (!presets.length) return;
-        const prev = sel.value || 'random_neural';
+        state._voiceCatalogMap = {};
+        presets.forEach((p) => { state._voiceCatalogMap[p.id] = p; });
+        const prev = sel.value || 'f5_clone_default';
         const groups = new Map();
         for (const p of presets) {
           const g = p.group || 'Khác';
@@ -13637,13 +13723,13 @@
         }
         let html = '<optgroup label="🎲 Chế Độ Random (Tự Đổi Giọng Cho Video Batch 3)">';
         for (const m of modes) {
-          html += `<option value="${esc(m.id)}">${esc(m.label)}</option>`;
+          html += `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`;
         }
         html += '</optgroup>';
         for (const [gName, items] of groups.entries()) {
-          html += `<optgroup label="${esc(gName)}">`;
+          html += `<optgroup label="${escapeHtml(gName)}">`;
           for (const p of items) {
-            html += `<option value="${esc(p.id)}">${esc(p.label)}</option>`;
+            html += `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`;
           }
           html += '</optgroup>';
         }
@@ -13651,16 +13737,16 @@
         if ([...sel.options].some(o => o.value === prev)) {
           sel.value = prev;
         } else {
-          sel.value = 'random_neural';
+          sel.value = [...sel.options].some(o => o.value === 'f5_clone_default') ? 'f5_clone_default' : 'random_neural';
         }
         const secSel = document.getElementById('auto-secondary-voice');
         if (secSel) {
           const prevSec = secSel.value || '';
           let secHtml = '<option value="">— Tắt (Chỉ dùng 1 giọng chính) —</option>';
           for (const [gName, items] of groups.entries()) {
-            secHtml += `<optgroup label="${esc(gName)}">`;
+            secHtml += `<optgroup label="${escapeHtml(gName)}">`;
             for (const p of items) {
-              secHtml += `<option value="${esc(p.id)}">${esc(p.label)}</option>`;
+              secHtml += `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`;
             }
             secHtml += '</optgroup>';
           }

@@ -206,30 +206,170 @@ RANDOM_VOICE_MODES: list[dict[str, str]] = [
 ]
 
 
+VOICE_LABELS_FILE = PROJECT_ROOT / "03_voice_clone" / "voice_labels.json"
+
+
+def load_voice_labels() -> dict[str, str]:
+    """Load custom user display names for voice clone profiles."""
+    if not VOICE_LABELS_FILE.exists():
+        return {}
+    try:
+        data = json.loads(VOICE_LABELS_FILE.read_text(encoding="utf-8-sig"))
+        if isinstance(data, dict):
+            return {str(k): str(v).strip() for k, v in data.items() if str(k).strip() and str(v).strip()}
+    except Exception:
+        pass
+    return {}
+
+
+def save_voice_label(profile_id: str, display_name: str) -> dict[str, str]:
+    """Persist or clear a friendly display name for a voice clone profile."""
+    pid = str(profile_id or "").strip()
+    if not pid:
+        return load_voice_labels()
+    labels = load_voice_labels()
+    clean_name = str(display_name or "").strip()
+    if clean_name:
+        labels[pid] = clean_name[:80]
+    else:
+        labels.pop(pid, None)
+    VOICE_LABELS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp_p = VOICE_LABELS_FILE.with_suffix(".tmp.json")
+    tmp_p.write_text(json.dumps(labels, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_p.replace(VOICE_LABELS_FILE)
+    return labels
+
+
+def _read_voice_snippet_and_dur(audio_path: Path, txt_candidates: list[Path]) -> tuple[float, str]:
+    """Read audio duration (seconds) and short reference text preview quickly."""
+    dur = 0.0
+    if audio_path.suffix.lower() == ".wav" and audio_path.exists():
+        try:
+            with wave.open(str(audio_path), "rb") as wf:
+                fr = wf.getframerate()
+                if fr > 0:
+                    dur = wf.getnframes() / float(fr)
+        except Exception:
+            dur = 0.0
+    if dur <= 0.0 and audio_path.exists():
+        try:
+            import soundfile as _sf
+
+            info = _sf.info(str(audio_path))
+            dur = float(info.duration or 0.0)
+        except Exception:
+            dur = 0.0
+    snip = ""
+    for tp in txt_candidates:
+        if tp.exists():
+            try:
+                raw = tp.read_text(encoding="utf-8-sig").strip()
+                if raw:
+                    snip = re.sub(r"\s+", " ", raw)
+                    if len(snip) > 42:
+                        snip = snip[:42].rstrip() + "..."
+                    break
+            except Exception:
+                pass
+    return dur, snip
+
+
 def _discover_f5_voice_profiles() -> list[dict[str, Any]]:
-    voices_dir = PROJECT_ROOT / "03_voice_clone" / "voices"
-    if not voices_dir.exists():
-        return []
+    labels = load_voice_labels()
     profiles: list[dict[str, Any]] = []
-    for p in sorted(voices_dir.iterdir()):
-        if p.is_file() and p.suffix.lower() in SUPPORTED_AUDIO_EXTS:
+    group_user = "🎙️ Giọng Mẫu Của Bạn (F5-TTS Clone · 0đ)"
+
+    main_wav: Path | None = None
+    for vdir in (PROJECT_ROOT / "03_voice_clone" / "model", PROJECT_ROOT / "03_voice_clone"):
+        for ext in SUPPORTED_AUDIO_EXTS:
+            cand = vdir / f"giong_mau{ext}"
+            if cand.exists():
+                main_wav = cand
+                break
+        if main_wav is not None:
+            break
+    if main_wav is not None:
+        m_dur, m_snip = _read_voice_snippet_and_dur(main_wav, [DEFAULT_REF_TEXT_FILE, FALLBACK_REF_TEXT_FILE])
+        m_name = labels.get("default") or "Giọng Mẫu Chính"
+        meta_parts = []
+        if m_dur > 0.1:
+            meta_parts.append(f"{m_dur:.0f}s")
+        if m_snip:
+            meta_parts.append(f'"{m_snip}"')
+        meta_txt = f" ({' · '.join(meta_parts)})" if meta_parts else ""
+        try:
+            rel_main = main_wav.relative_to(PROJECT_ROOT).as_posix()
+        except Exception:
+            rel_main = "03_voice_clone/model/giong_mau.wav"
+        profiles.append(
+            {
+                "id": "f5_clone_default",
+                "profile_id": "default",
+                "display_name": m_name,
+                "label": f"⭐ {m_name}{meta_txt}",
+                "group": group_user,
+                "tts_engine": "f5_tts",
+                "ref_audio": None,
+                "audio_url": f"/files/{rel_main}",
+                "speed": 1.04,
+                "vocal_eq": "neutral",
+                "gender": "custom",
+                "is_default": True,
+            }
+        )
+
+    voices_dir = PROJECT_ROOT / "03_voice_clone" / "voices"
+    if voices_dir.exists():
+        for p in sorted(voices_dir.rglob("*")):
+            if not p.is_file() or p.suffix.lower() not in SUPPORTED_AUDIO_EXTS:
+                continue
+            rel_id = p.relative_to(voices_dir).with_suffix("").as_posix()
+            if rel_id in ("nam_minh_local_ref", "hoai_my_local_ref"):
+                continue
+            dur, snip = _read_voice_snippet_and_dur(p, [p.with_suffix(".txt")])
+            disp_name = labels.get(rel_id) or labels.get(p.stem) or p.stem
+            meta_parts = []
+            if dur > 0.1:
+                meta_parts.append(f"{dur:.0f}s")
+            if snip:
+                meta_parts.append(f'"{snip}"')
+            meta_txt = f" ({' · '.join(meta_parts)})" if meta_parts else ""
+            rel_file = p.relative_to(PROJECT_ROOT).as_posix()
             profiles.append(
                 {
-                    "id": f"f5_profile:{p.stem}",
-                    "label": f"F5-TTS · Giọng Riêng ({p.stem})",
-                    "group": "F5-TTS Clone Giọng Mẫu (0đ · Local GPU)",
+                    "id": f"f5_profile:{rel_id}",
+                    "profile_id": rel_id,
+                    "display_name": disp_name,
+                    "label": f"🎙️ {disp_name}{meta_txt}",
+                    "group": group_user,
                     "tts_engine": "f5_tts",
                     "ref_audio": str(p),
+                    "audio_url": f"/files/{rel_file}",
                     "speed": 1.05,
                     "vocal_eq": "neutral",
                     "gender": "custom",
+                    "is_default": False,
                 }
             )
     return profiles
 
 
 def list_free_voice_catalog() -> dict[str, Any]:
-    presets = _discover_f5_voice_profiles() + [dict(p) for p in FREE_VOICE_CATALOG]
+    user_profiles = _discover_f5_voice_profiles()
+    has_main_clone = any(p.get("id") == "f5_clone_default" for p in user_profiles)
+    builtin_presets: list[dict[str, Any]] = []
+    for p in FREE_VOICE_CATALOG:
+        item = dict(p)
+        if has_main_clone and item.get("id") == "f5_clone_default":
+            continue
+        if item.get("tts_engine") == "f5_tts":
+            ref_rel = str(item.get("ref_audio") or "").strip()
+            if ref_rel and (PROJECT_ROOT / ref_rel).exists():
+                item["audio_url"] = f"/files/{ref_rel.lstrip('/')}"
+            elif (PROJECT_ROOT / "03_voice_clone" / "model" / "giong_mau.wav").exists():
+                item["audio_url"] = "/files/03_voice_clone/model/giong_mau.wav"
+        builtin_presets.append(item)
+    presets = user_profiles + builtin_presets
     return {
         "presets": presets,
         "random_modes": [dict(m) for m in RANDOM_VOICE_MODES],
