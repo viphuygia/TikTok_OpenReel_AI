@@ -5313,6 +5313,10 @@ VIBE_DISCLAIMER_PRESETS: dict[str, str] = {
     "detective_mystery": "⚠️ LƯU Ý: Phong cách Thám Tử lồng tiếng vui vẻ gia đình — Không phải chuyên án hay sự vụ thật!",
     "field_report": "📢 LƯU Ý: Kịch bản dựng phong cách Phóng Sự giải trí gia đình — Không phải bản tin thời sự!",
     "pov_comedy": "😄 LƯU Ý: Lời bình POV trêu đùa vui vẻ trong gia đình — Chỉ mang tính giải trí!",
+    "couple_debate": "⚖️ LƯU Ý: Màn tranh luận hài hước vui vẻ — Nội dung chỉ mang tính giải trí!",
+    "rpg_quest": "🎮 LƯU Ý: Dựng theo phong cách Nhiệm Vụ Game nhập vai — Nội dung chỉ mang tính giải trí!",
+    "movie_recap": "📺 LƯU Ý: Kể chuyện phong cách Review Phim kịch tính — Nội dung đời thường mang tính giải trí!",
+    "docu_natgeo": "🌍 LƯU Ý: Phong cách Phim Tài Liệu mô phỏng hài hước — Nội dung mang tính giải trí!",
     "creative_internet": "✨ LƯU Ý: Nội dung sáng tạo theo trend giải trí gia đình & bạn bè.",
     "cinematic_deep": "🎬 Thước phim kỷ niệm gia đình dựng theo phong cách Điện Ảnh.",
     "default": "🏡 Video lưu giữ kỷ niệm vui vẻ gia đình — Nội dung chỉ mang tính giải trí!",
@@ -8588,6 +8592,12 @@ def _execute_longform_vlog_pipeline(
             "outdoor_picnic": "picnic",
             "daily_story": "daily",
             "creative_internet": "trend",
+            "couple_podcast": "podcast",
+            "couple_debate": "debate",
+            "rpg_quest": "quest",
+            "movie_recap": "recap",
+            "docu_natgeo": "docu",
+            "retro_nostalgia": "retro",
         }
         _v_slug = _vibe_slug_map.get(str(eff_vibe or "").strip(), "")
         _smoke_tag = f"_SMOKE{int(round(actual_target))}s" if is_smoke_test else ("_SEL" if is_selective_draft else "")
@@ -9000,6 +9010,8 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                     "detective_mystery", "pov_comedy", "field_report",
                     "cinematic_deep", "outdoor_picnic", "travel_vlog",
                     "daily_story", "food_cafe", "creative_internet",
+                    "couple_podcast", "couple_debate", "rpg_quest",
+                    "movie_recap", "docu_natgeo", "retro_nostalgia",
                 ]
                 color_pool = ["warm_sunset", "fresh_cool", "natural", "soft_film", "cinema_contrast"]
                 jitter_pool = [0.0, 1.8, 3.4, 1.1, 2.6]

@@ -681,6 +681,12 @@
                 <option value="pov_comedy">😂 POV Hài hước dí dỏm</option>
                 <option value="field_report">🎙️ Phóng sự hiện trường kịch tính</option>
                 <option value="cinematic_deep">🎬 Điện ảnh sâu lắng</option>
+                <option value="couple_podcast">🎙️ Podcast Trò Chuyện (2 người tâm sự)</option>
+                <option value="couple_debate">⚖️ Tranh Luận / Cà Khịa Cặp Đôi</option>
+                <option value="rpg_quest">🎮 Nhiệm Vụ Game / Sinh Tồn (Quest)</option>
+                <option value="movie_recap">📺 Review Phim Kịch Tính (Tóm tắt)</option>
+                <option value="docu_natgeo">🌍 Phim Tài Liệu Khám Phá (Hài duyên)</option>
+                <option value="retro_nostalgia">🎞️ Hoài Niệm Phim Nhựa (Kỷ niệm)</option>
               </select>
               <div class="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
                 <button type="button" id="btn-toggle-multi-vibe" onclick="toggleMultiVibePanel()" class="px-2 py-0.5 rounded-md bg-zinc-900 hover:bg-pink-600/25 border border-zinc-700 hover:border-pink-400/50 text-[10px] font-medium text-pink-200 transition">+ So sánh nhiều Vibe</button>
@@ -10905,8 +10911,8 @@
       const isLong = state.pipelineCategory === 'long_vlog';
       const vibe = document.getElementById('auto-content-vibe')?.value || '';
       const randOn = !!document.getElementById('chk-longform-random')?.checked;
-      const zoomVibes = ['detective_mystery', 'field_report', 'pov_comedy', 'creative_internet', 'vlog_genz'];
-      const filterVibes = ['detective_mystery', 'field_report', 'pov_comedy', 'creative_internet', 'cinematic_deep', 'vlog_genz', 'travel_vlog', 'food_cafe'];
+      const zoomVibes = ['detective_mystery', 'field_report', 'pov_comedy', 'creative_internet', 'vlog_genz', 'couple_debate', 'rpg_quest', 'movie_recap'];
+      const filterVibes = ['detective_mystery', 'field_report', 'pov_comedy', 'creative_internet', 'cinematic_deep', 'vlog_genz', 'travel_vlog', 'food_cafe', 'couple_podcast', 'couple_debate', 'rpg_quest', 'movie_recap', 'docu_natgeo', 'retro_nostalgia'];
       const showZoom = isLong && (randOn || zoomVibes.includes(vibe));
       const showFilter = isLong && (randOn || filterVibes.includes(vibe));
       const wrapZoom = document.getElementById('wrap-longform-motion-zoom');
@@ -10928,6 +10934,10 @@
       detective_mystery: '⚠️ LƯU Ý: Phong cách Thám Tử lồng tiếng vui vẻ gia đình — Không phải chuyên án hay sự vụ thật!',
       field_report: '📢 LƯU Ý: Kịch bản dựng phong cách Phóng Sự giải trí gia đình — Không phải bản tin thời sự!',
       pov_comedy: '😄 LƯU Ý: Lời bình POV trêu đùa vui vẻ trong gia đình — Chỉ mang tính giải trí!',
+      couple_debate: '⚖️ LƯU Ý: Màn tranh luận hài hước vui vẻ — Nội dung chỉ mang tính giải trí!',
+      rpg_quest: '🎮 LƯU Ý: Dựng theo phong cách Nhiệm Vụ Game nhập vai — Nội dung chỉ mang tính giải trí!',
+      movie_recap: '📺 LƯU Ý: Kể chuyện phong cách Review Phim kịch tính — Nội dung đời thường mang tính giải trí!',
+      docu_natgeo: '🌍 LƯU Ý: Phong cách Phim Tài Liệu mô phỏng hài hước — Nội dung mang tính giải trí!',
       creative_internet: '✨ LƯU Ý: Nội dung sáng tạo theo trend giải trí gia đình & bạn bè.',
       cinematic_deep: '🎬 Thước phim kỷ niệm gia đình dựng theo phong cách Điện Ảnh.',
       default: '🏡 Video lưu giữ kỷ niệm vui vẻ gia đình — Nội dung chỉ mang tính giải trí!',

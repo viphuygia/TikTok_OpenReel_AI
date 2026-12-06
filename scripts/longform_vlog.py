@@ -495,20 +495,21 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "chapter_sfx": True,
     },
     "creative_internet": {
-        "shot_sec": 3.5,
-        "sentence_pause_sec": 0.34,
-        "voice_rate_offset": "+5%",
-        "word_multiplier": 1.60,
+        "shot_sec": 3.2,
+        "sentence_pause_sec": 0.30,
+        "voice_rate_offset": "+6%",
+        "word_multiplier": 1.70,
         "blocks_per_chap": 4,
         "tight_pacing": True,
-        "max_block_gap_sec": 1.6,
-        "lead_gap_cap_sec": 0.9,
-        "tail_reserve_ratio": 0.10,
+        "max_block_gap_sec": 1.4,
+        "lead_gap_cap_sec": 0.8,
+        "tail_reserve_ratio": 0.08,
         "sfx_theme": "comedy",
+        "punch_zoom_on_sfx": True,
         "color_preset": "fresh_cool",
         "title_style": "comic_pop",
         "subtitle_style": "highlight_bold",
-        "accent_color": "#38BDF8",
+        "accent_color": "#E879F9",
         "force_vfx": True,
         "motion_zoom": True,
         "vignette": False,
@@ -544,34 +545,35 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "chapter_sfx": True,
     },
     "travel_vlog": {
-        "shot_sec": 5.2,
-        "sentence_pause_sec": 0.68,
+        "shot_sec": 4.8,
+        "sentence_pause_sec": 0.62,
         "voice_rate_offset": "+2%",
-        "word_multiplier": 1.12,
+        "word_multiplier": 1.18,
         "ambient_swell": True,
         "sfx_theme": "cinematic",
-        "color_preset": "fresh_cool",
-        "title_style": "adventure_bold",
-        "subtitle_style": "mint_nature",
-        "accent_color": "#38BDF8",
+        "color_preset": "warm_sunset",
+        "title_style": "cinematic_glass",
+        "subtitle_style": "aesthetic_clean",
+        "accent_color": "#F59E0B",
         "force_vfx": True,
         "chapter_sfx": True,
     },
     "vlog_genz": {
-        "shot_sec": 4.5,
-        "sentence_pause_sec": 0.48,
-        "voice_rate_offset": "+4%",
-        "word_multiplier": 1.25,
+        "shot_sec": 3.6,
+        "sentence_pause_sec": 0.40,
+        "voice_rate_offset": "+5%",
+        "word_multiplier": 1.40,
         "blocks_per_chap": 4,
         "tight_pacing": True,
-        "max_block_gap_sec": 1.5,
-        "lead_gap_cap_sec": 0.85,
-        "tail_reserve_ratio": 0.08,
+        "max_block_gap_sec": 1.3,
+        "lead_gap_cap_sec": 0.75,
+        "tail_reserve_ratio": 0.06,
         "sfx_theme": "comedy",
+        "punch_zoom_on_sfx": True,
         "color_preset": "fresh_cool",
         "title_style": "adventure_bold",
         "subtitle_style": "highlight_bold",
-        "accent_color": "#38BDF8",
+        "accent_color": "#22C55E",
         "force_vfx": True,
         "motion_zoom": True,
         "chapter_sfx": True,
@@ -580,12 +582,12 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "shot_sec": 5.0,
         "sentence_pause_sec": 0.65,
         "voice_rate_offset": "+1%",
-        "word_multiplier": 1.10,
+        "word_multiplier": 1.12,
         "ambient_swell": True,
-        "sfx_theme": "comedy",
+        "sfx_theme": "cinematic",
         "color_preset": "warm_sunset",
         "title_style": "pastel_soft",
-        "subtitle_style": "cinema_box",
+        "subtitle_style": "warm_vlog_gold",
         "accent_color": "#FB7185",
         "force_vfx": True,
         "chapter_sfx": True,
@@ -601,6 +603,118 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "title_style": "editorial_minimal",
         "subtitle_style": "editorial_clean",
         "accent_color": "#34D399",
+        "force_vfx": True,
+    },
+    "couple_podcast": {
+        "shot_sec": 5.0,
+        "sentence_pause_sec": 0.45,
+        "voice_rate_offset": "+0%",
+        "word_multiplier": 1.45,
+        "blocks_per_chap": 5,
+        "ambient_swell": True,
+        "sfx_theme": "cinematic",
+        "color_preset": "soft_film",
+        "title_style": "editorial_minimal",
+        "subtitle_style": "aesthetic_clean",
+        "accent_color": "#F59E0B",
+        "force_vfx": True,
+        "chapter_sfx": True,
+    },
+    "couple_debate": {
+        "shot_sec": 3.3,
+        "sentence_pause_sec": 0.24,
+        "voice_rate_offset": "+5%",
+        "word_multiplier": 1.90,
+        "blocks_per_chap": 5,
+        "tight_pacing": True,
+        "max_block_gap_sec": 1.0,
+        "lead_gap_cap_sec": 0.6,
+        "tail_reserve_ratio": 0.05,
+        "sfx_theme": "comedy",
+        "punch_zoom_on_sfx": True,
+        "bgm_drop_on_twist": True,
+        "color_preset": "fresh_cool",
+        "title_style": "comic_pop",
+        "subtitle_style": "highlight_bold",
+        "accent_color": "#F97316",
+        "force_vfx": True,
+        "motion_zoom": True,
+        "flash_cut": True,
+        "chapter_sfx": True,
+    },
+    "rpg_quest": {
+        "shot_sec": 3.2,
+        "sentence_pause_sec": 0.28,
+        "voice_rate_offset": "+5%",
+        "word_multiplier": 1.75,
+        "blocks_per_chap": 5,
+        "tight_pacing": True,
+        "max_block_gap_sec": 1.2,
+        "lead_gap_cap_sec": 0.7,
+        "tail_reserve_ratio": 0.06,
+        "sfx_theme": "comedy",
+        "punch_zoom_on_sfx": True,
+        "bgm_drop_on_twist": True,
+        "color_preset": "cinema_contrast",
+        "title_style": "adventure_bold",
+        "subtitle_style": "highlight_bold",
+        "accent_color": "#A855F7",
+        "force_vfx": True,
+        "motion_zoom": True,
+        "flash_cut": True,
+        "chapter_sfx": True,
+    },
+    "movie_recap": {
+        "shot_sec": 2.8,
+        "sentence_pause_sec": 0.22,
+        "voice_rate_offset": "+7%",
+        "word_multiplier": 2.20,
+        "blocks_per_chap": 6,
+        "tight_pacing": True,
+        "max_block_gap_sec": 0.75,
+        "lead_gap_cap_sec": 0.45,
+        "tail_reserve_ratio": 0.04,
+        "sfx_theme": "detective",
+        "bgm_drop_on_twist": True,
+        "color_preset": "cinema_contrast",
+        "title_style": "detective_noir",
+        "subtitle_style": "highlight_bold",
+        "accent_color": "#EF4444",
+        "force_vfx": True,
+        "motion_zoom": True,
+        "vignette": True,
+        "flash_cut": True,
+        "chapter_sfx": True,
+    },
+    "docu_natgeo": {
+        "shot_sec": 4.8,
+        "sentence_pause_sec": 0.58,
+        "voice_rate_offset": "-2%",
+        "word_multiplier": 1.35,
+        "blocks_per_chap": 4,
+        "ambient_swell": True,
+        "sfx_theme": "cinematic",
+        "color_preset": "cinema_contrast",
+        "title_style": "cinema_letterbox",
+        "subtitle_style": "cinema_box",
+        "accent_color": "#EAB308",
+        "force_vfx": True,
+        "vignette": True,
+        "chapter_sfx": True,
+    },
+    "retro_nostalgia": {
+        "shot_sec": 6.0,
+        "sentence_pause_sec": 0.88,
+        "voice_rate_offset": "-3%",
+        "word_multiplier": 1.0,
+        "ambient_swell": True,
+        "film_grain": True,
+        "vignette": True,
+        "sfx_theme": "cinematic",
+        "color_preset": "warm_sunset",
+        "title_style": "campfire_warm",
+        "subtitle_style": "warm_vlog_gold",
+        "accent_color": "#F59E0B",
         "force_vfx": True,
     },
 }
@@ -1969,6 +2083,30 @@ def _build_vibe_director_rules(content_vibe: str, n_chap: int) -> str:
         return (
             "- NHỊP VIRAL TREND / REVIEW SÁNG TẠO: Mở đầu bằng hook tò mò ngay câu đầu tiên, đưa ra nhận xét thú vị / xếp hạng / góc nhìn độc đáo; có thể chèn `[SFX:pop]`, `[SFX:whoosh]`, hoặc `[SFX:vine_boom]` ở điểm nhấn.\n"
         )
+    if key == "couple_podcast":
+        return (
+            "- PHONG CÁCH PODCAST TÂM SỰ: Viết như buổi thu podcast ôn lại chuyến đi — hỏi sâu cảm giác thật lúc đó ('Lúc đấy trong đầu nghĩ gì?'), trêu nhau nhẹ nhàng, nhường khoảng thở âm thanh tự nhiên.\n"
+        )
+    if key == "couple_debate":
+        return (
+            "- PHONG CÁCH TRANH LUẬN CẶP ĐÔI (1 KHEN – 1 BÓC PHỐT): Luôn giữ hai góc nhìn đối lập dễ thương (một người lạc quan khen hết lời, người kia soi thực tế & chấm điểm gắt), chèn `[SFX:boing]` hoặc `[SFX:record_scratch]` ở pha cãi yêu.\n"
+        )
+    if key == "rpg_quest":
+        return (
+            "- PHONG CÁCH NHIỆM VỤ GAME (RPG QUEST): Coi mỗi chương là 1 Quest cụ thể (VD: Quest 1: Mở khóa sân bay, Boss ẩn: Cơn mưa cố đô), nhắc nhẹ chỉ số thể lực/tinh thần/vật phẩm trong khung hình, chèn `[SFX:pop]` khi hoàn thành màn.\n"
+        )
+    if key == "movie_recap":
+        return (
+            "- PHONG CÁCH REVIEW PHIM BOM TẤN: Dẫn chuyện nhịp nhanh, câu ngắn gọn kịch tính như tóm tắt phim điện ảnh ('Ngỡ tưởng chuyến đi sẽ êm đềm, nhưng không ngờ...'), chèn `[SFX:dramatic_boom]` hoặc `[SFX:suspense_sting]` ngay bước ngoặt.\n"
+        )
+    if key == "docu_natgeo":
+        return (
+            "- PHONG CÁCH PHIM TÀI LIỆU KHÁM PHÁ: Giọng điệu bình luận khoa học 'nghiêm túc quá mức' khi mô tả thói quen, thời tiết, phương tiện di chuyển và món ăn đời thường, tạo nét hài trí tuệ duyên dáng.\n"
+        )
+    if key == "retro_nostalgia":
+        return (
+            "- PHONG CÁCH HOÀI NIỆM PHIM NHỰA: Văn phong mộc mạc, chậm rãi như cuốn băng kỷ niệm viết gửi nhiều năm sau, không dùng tiếng lóng gấp gáp.\n"
+        )
     return "- GIỮ NHỊP KỂ TỰ NHIÊN: Bám sát diễn biến từng chương một cách gần gũi, chân thực.\n"
 
 
@@ -2419,6 +2557,24 @@ def generate_longform_chapter_script(
         "field_report": (
             "- DNA VĂN PHONG PHÓNG SỰ HIỆN TRƯỜNG: Khách quan, sắc bén, ghi nhận đúng diễn biến thực tế từng mốc thời gian như phóng viên tác nghiệp.\n"
         ),
+        "couple_podcast": (
+            "- DNA VĂN PHONG PODCAST TRÒ CHUYỆN: Nhịp tâm sự thân mật, câu hỏi mở cảm xúc, bình luận chiêm nghiệm sau chuyến đi.\n"
+        ),
+        "couple_debate": (
+            "- DNA VĂN PHONG TRANH LUẬN CẶP ĐÔI: Đối đáp nhanh 1 người tung 1 người 'bắt bài', đối lập vui giữa kỳ vọng và thực tế.\n"
+        ),
+        "rpg_quest": (
+            "- DNA VĂN PHONG NHIỆM VỤ GAME: Gọi tên thử thách như Quest / Ải / Boss ẩn, tường thuật hào hứng kiểu đồng đội đi phó bản.\n"
+        ),
+        "movie_recap": (
+            "- DNA VĂN PHONG REVIEW PHIM: Kể theo diễn biến kịch bản phim, câu hook úp mở tình tiết tiếp theo và nhịp gấp gáp lôi cuốn.\n"
+        ),
+        "docu_natgeo": (
+            "- DNA VĂN PHONG TÀI LIỆU KHÁM PHÁ: Quan sát chuẩn xác như nhà nghiên cứu thiên nhiên nhưng mô tả chuyện đời thường tạo duyên hài.\n"
+        ),
+        "retro_nostalgia": (
+            "- DNA VĂN PHONG HOÀI NIỆM: Nhẹ nhàng, chân phương, trân trọng từng khoảnh khắc nhỏ bên gia đình và người thương.\n"
+        ),
     }.get(str(content_vibe or "").strip(), "")
 
     dialogue_rules = ""
@@ -2437,6 +2593,15 @@ def generate_longform_chapter_script(
             "food_cafe": "Hai tín đồ ẩm thực cùng đi review — A mô tả món/không gian, B đặt câu hỏi thật/chấm điểm vị giác/cà khịa nhẹ cho chân thực.",
             "pov_comedy": "Hai người bạn thân cà khịa duyên dáng — người tung miếng người hứng miếng ngắn gọn sắc sảo.",
             "vlog_genz": "Hai người bạn trẻ bắt nhịp nhanh — tung hứng câu ngắn bắt trend, hỏi đáp tự nhiên.",
+            "creative_internet": "Hai reviewer bắt trend mạng — A tung góc nhìn mới lạ/xếp hạng nhanh, B hưởng ứng hoặc thả câu chốt hài hước.",
+            "cinematic_deep": "Hai người tri kỷ chiêm nghiệm nhẹ nhàng — A gợi nhớ khung cảnh, B chia sẻ cảm xúc tinh tế ngắn gọn.",
+            "daily_story": "Hai thành viên gia đình/bạn thân tâm sự đời thường — A kể lại sự việc, B nhắc chi tiết nhỏ dễ thương.",
+            "couple_podcast": "Hai Host thu Podcast — A đặt câu hỏi chạm cảm xúc thật về khoảnh khắc trong clip, B chia sẻ suy nghĩ và bật cười ôn kỷ niệm.",
+            "couple_debate": "Cặp đôi tranh luận đối lập — A đóng vai 'Phe Lạc Quan' luôn khen và bao dung, B đóng vai 'Phe Thực Tế' soi chi tiết khó ở/chấm điểm gắt một cách duyên dáng.",
+            "rpg_quest": "Hai đồng đội đi ải (Player 1 — người cầm lái/mở đường giao nhiệm vụ; Player 2 — hỗ trợ cảnh báo Boss ẩn, kiểm đồ tiếp tế & báo chỉ số năng lượng).",
+            "movie_recap": "Hai bình luận viên tóm tắt phim — A dẫn dắt tình huống kịch tính như narrator phim, B chen vào bình luận thực tế/đoán trước cú twist.",
+            "docu_natgeo": "Giáo sư tài liệu (A — giọng bình luận nghiêm túc, phân tích hành vi & thời tiết) & Trợ lý thực địa (B — ghi nhận số liệu/phản hồi dí dỏm).",
+            "retro_nostalgia": "Hai người kể chuyện ký ức — cùng xem lại thước phim cũ với giọng ấm áp, trân trọng từng khoảnh khắc nhỏ.",
         }.get(
             str(content_vibe or "").strip(),
             "Hai người bạn/người thân trò chuyện ấm áp khi xem lại hành trình — A gợi chuyện, B phản hồi cảm xúc và hỏi đáp tự nhiên.",
@@ -2732,11 +2897,17 @@ def generate_longform_chapter_script(
     ]
     vibe_visual_defaults = {
         "outdoor_picnic": all_style_combos[0],
-        "travel_vlog": all_style_combos[1],
-        "vlog_genz": all_style_combos[1],
+        "travel_vlog": ("cinematic_glass", "aesthetic_clean", "#F59E0B"),
+        "vlog_genz": ("adventure_bold", "highlight_bold", "#22C55E"),
         "daily_story": all_style_combos[2],
-        "food_cafe": all_style_combos[3],
-        "creative_internet": all_style_combos[4],
+        "food_cafe": ("pastel_soft", "warm_vlog_gold", "#FB7185"),
+        "creative_internet": ("comic_pop", "highlight_bold", "#E879F9"),
+        "couple_podcast": ("editorial_minimal", "aesthetic_clean", "#F59E0B"),
+        "couple_debate": ("comic_pop", "highlight_bold", "#F97316"),
+        "rpg_quest": ("adventure_bold", "highlight_bold", "#A855F7"),
+        "movie_recap": ("detective_noir", "highlight_bold", "#EF4444"),
+        "docu_natgeo": ("cinema_letterbox", "cinema_box", "#EAB308"),
+        "retro_nostalgia": ("campfire_warm", "warm_vlog_gold", "#F59E0B"),
     }
     def_ts, def_ss, def_ac = vibe_visual_defaults.get(
         content_vibe, all_style_combos[4]
@@ -2747,11 +2918,17 @@ def generate_longform_chapter_script(
         "field_report": ["detective_noir", "adventure_bold", "editorial_minimal", "cinema_letterbox"],
         "cinematic_deep": ["frameless_cinematic", "cinema_letterbox", "cinematic_glass", "editorial_minimal", "pastel_soft"],
         "outdoor_picnic": ["frameless_cinematic", "campfire_warm", "adventure_bold", "cinematic_glass", "editorial_minimal"],
-        "travel_vlog": ["frameless_cinematic", "adventure_bold", "cinematic_glass", "campfire_warm", "comic_pop"],
-        "vlog_genz": ["frameless_cinematic", "adventure_bold", "comic_pop", "cinematic_glass", "pastel_soft"],
-        "food_cafe": ["frameless_cinematic", "pastel_soft", "campfire_warm", "editorial_minimal", "cinematic_glass"],
-        "daily_story": ["frameless_cinematic", "editorial_minimal", "cinematic_glass", "pastel_soft", "campfire_warm"],
+        "travel_vlog": ["cinematic_glass", "frameless_cinematic", "adventure_bold", "campfire_warm", "editorial_minimal"],
+        "vlog_genz": ["adventure_bold", "frameless_cinematic", "comic_pop", "cinematic_glass", "pastel_soft"],
+        "food_cafe": ["pastel_soft", "frameless_cinematic", "campfire_warm", "editorial_minimal", "cinematic_glass"],
+        "daily_story": ["editorial_minimal", "frameless_cinematic", "cinematic_glass", "pastel_soft", "campfire_warm"],
         "creative_internet": ["comic_pop", "frameless_cinematic", "adventure_bold", "cinematic_glass", "editorial_minimal"],
+        "couple_podcast": ["editorial_minimal", "cinematic_glass", "pastel_soft", "frameless_cinematic"],
+        "couple_debate": ["comic_pop", "adventure_bold", "frameless_cinematic"],
+        "rpg_quest": ["adventure_bold", "comic_pop", "detective_noir", "frameless_cinematic"],
+        "movie_recap": ["detective_noir", "cinema_letterbox", "adventure_bold"],
+        "docu_natgeo": ["cinema_letterbox", "editorial_minimal", "cinematic_glass"],
+        "retro_nostalgia": ["campfire_warm", "cinema_letterbox", "pastel_soft", "frameless_cinematic"],
     }
     pool_for_vibe = vibe_style_pools.get(content_vibe, [c[0] for c in all_style_combos])
     if avoid_title_style and def_ts == avoid_title_style:
@@ -3066,6 +3243,12 @@ def generate_longform_chapter_script(
             "field_report": ("Phóng viên", "🎙️", "BTV", "📡"),
             "food_cafe": ("Review A", "🍜", "Review B", "☕"),
             "pov_comedy": ("Bạn A", "😂", "Bạn B", "💬"),
+            "couple_podcast": ("Host A", "🎙️", "Host B", "☕"),
+            "couple_debate": ("Phe Khen", "✨", "Phe Bóc", "⚖️"),
+            "rpg_quest": ("Player 1", "🎮", "Player 2", "🛡️"),
+            "movie_recap": ("Kể Phim", "📺", "Bình Luận", "🍿"),
+            "docu_natgeo": ("Giáo Sư", "🌍", "Trợ Lý", "🧭"),
+            "retro_nostalgia": ("Ký Ức A", "🎞️", "Ký Ức B", "📻"),
         }.get(str(content_vibe or "").strip(), ("Dẫn A", "🧢", "Dẫn B", "✨"))
         _def_na, _def_ea, _def_nb, _def_eb = _vibe_cast_def
         if str(dialogue_persona or "").strip():
@@ -6015,14 +6198,21 @@ def _render_vibe_badge_png(
         return None
 
     vibe_accents = {
-        "vlog_genz": "#38BDF8",
-        "cinematic_deep": "#F59E0B",
-        "travel_vlog": "#34D399",
+        "vlog_genz": "#22C55E",
+        "cinematic_deep": "#A78BFA",
+        "travel_vlog": "#F59E0B",
+        "creative_internet": "#E879F9",
         "detective_mystery": "#EF4444",
         "pov_comedy": "#FACC15",
         "field_report": "#22D3EE",
-        "food_cafe": "#FB923C",
+        "food_cafe": "#FB7185",
         "outdoor_picnic": "#10B981",
+        "couple_podcast": "#F59E0B",
+        "couple_debate": "#F97316",
+        "rpg_quest": "#A855F7",
+        "movie_recap": "#EF4444",
+        "docu_natgeo": "#EAB308",
+        "retro_nostalgia": "#F59E0B",
     }
     eff_hex = vibe_accents.get(str(content_vibe or "").strip(), accent_color or "#F59E0B")
     ar, ag, ab = _hex_to_rgb(eff_hex, (245, 158, 11))
@@ -6142,14 +6332,21 @@ def _render_boxless_hook_png(
     s_clean = str(subtitle or "").strip()
 
     vibe_accents = {
-        "vlog_genz": "#38BDF8",
-        "cinematic_deep": "#F59E0B",
-        "travel_vlog": "#4ADE80",
+        "vlog_genz": "#22C55E",
+        "cinematic_deep": "#A78BFA",
+        "travel_vlog": "#F59E0B",
+        "creative_internet": "#E879F9",
         "detective_mystery": "#EF4444",
         "pov_comedy": "#FACC15",
         "field_report": "#22D3EE",
-        "food_cafe": "#FB923C",
+        "food_cafe": "#FB7185",
         "outdoor_picnic": "#4ADE80",
+        "couple_podcast": "#F59E0B",
+        "couple_debate": "#F97316",
+        "rpg_quest": "#A855F7",
+        "movie_recap": "#EF4444",
+        "docu_natgeo": "#EAB308",
+        "retro_nostalgia": "#F59E0B",
     }
     eff_hex = vibe_accents.get(str(content_vibe or "").strip(), accent_color or "#F59E0B")
     ar, ag, ab = _hex_to_rgb(eff_hex, (74, 222, 128))

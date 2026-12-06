@@ -950,9 +950,16 @@ def select_ai_bgm_track(
         "field_report": ["field_report", "detective_mystery", "tiktok_sale"],
         "outdoor_picnic": ["vlog_acoustic", "travel_adventure"],
         "travel_vlog": ["travel_adventure", "vlog_acoustic"],
+        "vlog_genz": ["review_upbeat", "tiktok_sale", "travel_adventure"],
         "food_cafe": ["cafe_chill", "comedy_pov"],
         "daily_story": ["vlog_acoustic", "review_upbeat", "cinema_piano"],
         "cinematic_deep": ["cinema_piano", "vlog_acoustic"],
+        "couple_podcast": ["cafe_chill", "vlog_acoustic", "cinema_piano"],
+        "couple_debate": ["comedy_pov", "review_upbeat", "tiktok_sale"],
+        "rpg_quest": ["tiktok_sale", "field_report", "travel_adventure"],
+        "movie_recap": ["detective_mystery", "field_report", "cinema_piano"],
+        "docu_natgeo": ["cinema_piano", "detective_mystery", "travel_adventure"],
+        "retro_nostalgia": ["vlog_acoustic", "cinema_piano", "cafe_chill"],
     }
 
     scored: list[tuple[float, dict[str, Any], str]] = []

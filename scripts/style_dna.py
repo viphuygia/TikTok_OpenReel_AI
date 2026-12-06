@@ -446,6 +446,48 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "cta_default": "Lưu lại khoảnh khắc bình yên này nhé.",
         "prompt_hint": "Phong cách điện ảnh tự sự sâu lắng, giàu chất thơ và cảm xúc, câu văn tinh tế như lời dẫn phim. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
+    "couple_podcast": {
+        "id": "couple_podcast",
+        "label": "🎙️ Podcast Trò Chuyện (2 người tâm sự, tung hứng sâu)",
+        "is_vlog": True,
+        "cta_default": "Bạn thường kể chuyện đi chơi với ai giống tụi mình không?",
+        "prompt_hint": "Phong cách Podcast trò chuyện ấm áp, gần gũi: hai người ngồi ôn lại từng khoảnh khắc trong clip, hỏi cảm nhận thật, trêu nhẹ và chia sẻ góc nhìn riêng đầy đời thường. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
+    },
+    "couple_debate": {
+        "id": "couple_debate",
+        "label": "⚖️ Tranh Luận / Cà Khịa Cặp Đôi (1 khen 1 bóc phốt)",
+        "is_vlog": True,
+        "cta_default": "Bạn đứng phe nào trong pha tranh luận này, bình luận nha!",
+        "prompt_hint": "Phong cách tranh luận hài hước duyên dáng: một người khen hết lời / lạc quan, người kia phản biện thực tế / chấm điểm gắt nhưng vẫn vui vẻ thân tình. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
+    },
+    "rpg_quest": {
+        "id": "rpg_quest",
+        "label": "🎮 Nhiệm Vụ Game / Sinh Tồn (Quest & Boss ẩn)",
+        "is_vlog": True,
+        "cta_default": "Theo dõi để mở khóa màn chơi ở tập kế tiếp nha!",
+        "prompt_hint": "Biến chuyến đi thành màn chơi game sinh tồn / nhập vai: mỗi chặng là một Quest có mục tiêu, vật phẩm, chỉ số năng lượng và thử thách bất ngờ ('Boss ẩn'). TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
+    },
+    "movie_recap": {
+        "id": "movie_recap",
+        "label": "📺 Review Phim Kịch Tính (Tóm tắt triệu view)",
+        "is_vlog": True,
+        "cta_default": "Đón xem hồi kết tập sau xem cặp đôi có vượt ải không nhé!",
+        "prompt_hint": "Phong cách Tóm tắt phim TikTok kịch tính: kể chuyện đời thường như phim bom tấn có tình huống éo le, bước ngoặt bất ngờ và nhịp dẫn cuốn hút liên tục. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
+    },
+    "docu_natgeo": {
+        "id": "docu_natgeo",
+        "label": "🌍 Phim Tài Liệu Khám Phá (Nghiêm túc hài duyên)",
+        "is_vlog": True,
+        "cta_default": "Lưu lại tư liệu thực địa thú vị này nhé.",
+        "prompt_hint": "Phong cách phim tài liệu khám phá kiểu National Geographic nhưng 'nghiêm túc quá mức' cho chuyện đời thường, tạo nét hài trí tuệ tinh tế. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
+    },
+    "retro_nostalgia": {
+        "id": "retro_nostalgia",
+        "label": "🎞️ Hoài Niệm Phim Nhựa (Mộc mạc, giữ kỷ niệm)",
+        "is_vlog": True,
+        "cta_default": "Giữ lại thước phim kỷ niệm này để mai sau xem lại nhé.",
+        "prompt_hint": "Phong cách hoài niệm phim nhựa mộc mạc, lời bình chậm rãi tinh tế như viết nhật ký gửi tương lai, nhường không gian cho tiếng cười và âm thanh gốc. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
+    },
 }
 
 
