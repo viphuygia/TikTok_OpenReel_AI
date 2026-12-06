@@ -7118,28 +7118,46 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
 FILE_GLOBAL_PIPELINE_DEFAULTS = PROJECT_ROOT / "global_pipeline_defaults.json"
 FILE_PIPELINE_QUEUE_STATE = PROJECT_ROOT / "pipeline_queue_state.json"
 FILE_PIPELINE_JOB_HISTORY = PROJECT_ROOT / "pipeline_job_history.json"
+FILE_PIPELINE_JOB_HISTORY_BACKUP = PROJECT_ROOT / "04_workspace" / "pipeline_job_history.backup.json"
 JOB_HISTORY_LOCK = threading.Lock()
 ACTIVE_PIPELINE_JOB_ITEM: dict[str, Any] | None = None
 
 
 def _load_job_history_unlocked() -> list[dict[str, Any]]:
-    if not FILE_PIPELINE_JOB_HISTORY.exists():
-        return []
-    try:
-        raw = json.loads(FILE_PIPELINE_JOB_HISTORY.read_text(encoding="utf-8-sig"))
-        if isinstance(raw, list):
-            return [x for x in raw if isinstance(x, dict)]
-    except Exception:
-        pass
+    for src_p, is_bk in ((FILE_PIPELINE_JOB_HISTORY, False), (FILE_PIPELINE_JOB_HISTORY_BACKUP, True)):
+        if not src_p.exists():
+            continue
+        try:
+            raw = json.loads(src_p.read_text(encoding="utf-8-sig"))
+            if isinstance(raw, list):
+                items = [x for x in raw if isinstance(x, dict)]
+                if is_bk and items:
+                    try:
+                        tmp_r = FILE_PIPELINE_JOB_HISTORY.with_suffix(".tmp")
+                        tmp_r.write_text(json.dumps(items[:400], ensure_ascii=False, indent=2), encoding="utf-8")
+                        os.replace(str(tmp_r), str(FILE_PIPELINE_JOB_HISTORY))
+                    except Exception:
+                        pass
+                return items
+        except Exception:
+            continue
     return []
 
 
 def _save_job_history_unlocked(entries: list[dict[str, Any]]) -> None:
     try:
         trimmed = list(entries[:400])
+        payload_txt = json.dumps(trimmed, ensure_ascii=False, indent=2)
         tmp_p = FILE_PIPELINE_JOB_HISTORY.with_suffix(".tmp")
-        tmp_p.write_text(json.dumps(trimmed, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp_p.write_text(payload_txt, encoding="utf-8")
         os.replace(str(tmp_p), str(FILE_PIPELINE_JOB_HISTORY))
+        try:
+            FILE_PIPELINE_JOB_HISTORY_BACKUP.parent.mkdir(parents=True, exist_ok=True)
+            tmp_bk = FILE_PIPELINE_JOB_HISTORY_BACKUP.with_suffix(".tmp")
+            tmp_bk.write_text(payload_txt, encoding="utf-8")
+            os.replace(str(tmp_bk), str(FILE_PIPELINE_JOB_HISTORY_BACKUP))
+        except Exception:
+            pass
     except Exception:
         pass
 

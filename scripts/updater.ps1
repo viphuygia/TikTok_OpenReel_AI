@@ -69,6 +69,7 @@ try {
             -e "phong_cach_kenh.md" `
             -e "config.json" `
             -e "pipeline_queue_state.json" `
+            -e "pipeline_job_history.json" `
             -e "global_pipeline_defaults.json" `
             -e "resource_profile.json" `
             -e "assets/bin/" `

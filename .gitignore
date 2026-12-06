@@ -32,6 +32,7 @@ phong_cach_kenh.md
 style_dna.json
 config.json
 pipeline_queue_state.json
+pipeline_job_history.json
 global_pipeline_defaults.json
 resource_profile.json
 openreel_app/
