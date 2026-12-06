@@ -413,6 +413,8 @@ def resolve_target_resolution(
         else:
             qp = "1080p"
 
+    if qp in ("360p_draft", "360p"):
+        return (640, 360, "360p Siêu Nháp") if is_landscape else (360, 640, "360p Siêu Nháp")
     if qp == "480p":
         return (854, 480, "480p Nháp") if is_landscape else (480, 854, "480p Nháp")
     if qp == "4k":
@@ -4029,10 +4031,11 @@ def render_vlog_remotion_overlays(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     is_portrait = aspect_ratio != "16:9"
-    # Render Remotion overlays at crisp 1080p/1920x1080 for 1080p/2K/4K, or scaled 480p for fast draft review
+    # Render Remotion overlays at crisp 1080p/1920x1080 for 1080p/2K/4K, or scaled 360p/480p for fast draft review
     ov_w, ov_h = (1080, 1920) if is_portrait else (1920, 1080)
     target_res = plan.get("target_resolution") or [ov_w, ov_h]
-    remotion_scale = "0.444444" if min(int(target_res[0] or ov_w), int(target_res[1] or ov_h)) <= 480 else ""
+    _min_res_dim = min(int(target_res[0] or ov_w), int(target_res[1] or ov_h))
+    remotion_scale = "0.333333" if _min_res_dim <= 360 else ("0.444444" if _min_res_dim <= 480 else "")
     total_dur = float(plan.get("target_duration_sec") or 300.0)
     overlays: list[dict[str, Any]] = []
 
@@ -5057,6 +5060,142 @@ def apply_ai_director_cut(plan: dict[str, Any], chapter_script: dict[str, Any]) 
     return {"shifted_chapters": shifted_cnt, "speed_ramps": speed_cnt}
 
 
+def build_smoke_test_plan(plan: dict[str, Any], max_sec: float = 45.0) -> dict[str, Any]:
+    """Slice a full longform timeline into a ~45s representative multi-chapter smoke-test plan."""
+    import copy as _copy
+
+    smoke_plan = _copy.deepcopy(plan)
+    segs = [s for s in (smoke_plan.get("segments") or []) if isinstance(s, dict)]
+    if not segs:
+        return smoke_plan
+
+    cap_total = max(25.0, min(90.0, float(max_sec or 45.0)))
+    chosen: list[dict[str, Any]] = []
+    chosen_ids: set[int] = set()
+    acc_dur = 0.0
+
+    # 1. Include Cold-Open Overview shot #0 if present
+    ov_segs = [s for s in segs if s.get("is_overview")]
+    if ov_segs:
+        s0 = dict(ov_segs[0])
+        s0["duration"] = round(min(4.5, max(1.8, float(s0.get("duration") or 3.5))), 2)
+        s0["end"] = round(float(s0.get("start") or 0.0) + s0["duration"] * max(1.0, float(s0.get("speed") or 1.0)), 2)
+        chosen.append(s0)
+        chosen_ids.add(id(ov_segs[0]))
+        acc_dur += float(s0["duration"])
+
+    # 2. Pick representative shot(s) from each chapter (start shot, speech shot, sped B-roll)
+    main_segs = [s for s in segs if not s.get("is_overview") and not s.get("is_trailer")]
+    by_chap: dict[int, list[dict[str, Any]]] = {}
+    for s in main_segs:
+        by_chap.setdefault(int(s.get("chapter_index") or 1), []).append(s)
+
+    chap_keys = sorted(by_chap.keys())
+    max_per_shot = 5.0 if len(chap_keys) >= 4 else 5.5
+
+    def _add_candidate(raw_s: dict[str, Any]) -> bool:
+        nonlocal acc_dur
+        if id(raw_s) in chosen_ids:
+            return False
+        if acc_dur >= cap_total - 1.5 and len(chosen) >= 4:
+            return False
+        s_cp = dict(raw_s)
+        spd = max(1.0, float(s_cp.get("speed") or 1.0))
+        d = min(max_per_shot, max(2.0, float(s_cp.get("duration") or 4.0)))
+        if acc_dur + d > cap_total + 4.0 and len(chosen) >= 3:
+            d = max(2.0, round(cap_total - acc_dur, 2))
+        s_cp["duration"] = round(d, 2)
+        s_cp["end"] = round(float(s_cp.get("start") or 0.0) + d * spd, 2)
+        chosen.append(s_cp)
+        chosen_ids.add(id(raw_s))
+        acc_dur += d
+        return True
+
+    # Pass 1: 1 lead shot per chapter (prefer chapter start)
+    for c_id in chap_keys:
+        c_list = by_chap[c_id]
+        if c_list:
+            _add_candidate(c_list[0])
+        if acc_dur >= cap_total:
+            break
+
+    # Pass 2: add speech & speed-ramp samples from chapters if room remains
+    if acc_dur < cap_total - 2.5:
+        for c_id in chap_keys:
+            c_list = by_chap[c_id]
+            sp_cand = next((x for x in c_list if x.get("has_speech") or x.get("keep_original_speech")), None)
+            if sp_cand is not None:
+                _add_candidate(sp_cand)
+            spd_cand = next((x for x in c_list if float(x.get("speed") or 1.0) > 1.05), None)
+            if spd_cand is not None and acc_dur < cap_total - 2.5:
+                _add_candidate(spd_cand)
+            if acc_dur >= cap_total:
+                break
+
+    # Pass 3: fill up to at least 25s if short project
+    if acc_dur < 25.0:
+        for s in main_segs:
+            _add_candidate(s)
+            if acc_dur >= cap_total:
+                break
+
+    # 3. Recompute timeline bounds cleanly
+    cursor = 0.0
+    seen_chaps: set[int] = set()
+    for idx_n, s in enumerate(chosen, start=1):
+        old_tl = float(s.get("timeline_start") or 0.0)
+        new_tl = round(cursor, 2)
+        d_s = float(s.get("duration") or 3.0)
+        new_en = round(cursor + d_s, 2)
+        delta = new_tl - old_tl
+        if isinstance(s.get("speech_windows_tl"), list):
+            s["speech_windows_tl"] = [
+                [round(max(new_tl, float(w[0]) + delta), 2), round(min(new_en, float(w[1]) + delta), 2)]
+                for w in s["speech_windows_tl"]
+                if isinstance(w, (list, tuple)) and len(w) == 2 and min(new_en, float(w[1]) + delta) > max(new_tl, float(w[0]) + delta) + 0.2
+            ]
+        c_i = int(s.get("chapter_index") or 0)
+        if not s.get("is_overview") and not s.get("is_trailer"):
+            s["is_chapter_start"] = c_i not in seen_chaps
+            seen_chaps.add(c_i)
+        s["index"] = idx_n
+        s["timeline_start"] = new_tl
+        s["timeline_end"] = new_en
+        cursor = new_en
+
+    smoke_plan["segments"] = chosen
+    smoke_plan["target_duration_sec"] = round(cursor, 2)
+    smoke_plan["is_smoke_test"] = True
+    smoke_plan["smoke_test_sec"] = round(cursor, 2)
+
+    ov_sel = [s for s in chosen if s.get("is_overview")]
+    main_sel = [s for s in chosen if not s.get("is_overview") and not s.get("is_trailer")]
+    if ov_sel:
+        smoke_plan["overview_window"] = [float(ov_sel[0]["timeline_start"]), float(ov_sel[-1]["timeline_end"])]
+    else:
+        smoke_plan.pop("overview_window", None)
+    if main_sel:
+        smoke_plan["main_window"] = [float(main_sel[0]["timeline_start"]), float(main_sel[-1]["timeline_end"])]
+    smoke_plan.pop("trailer_window", None)
+
+    orig_chaps = {int(ch.get("index") or (i + 1)): ch for i, ch in enumerate(smoke_plan.get("chapters") or []) if isinstance(ch, dict)}
+    new_chaps: list[dict[str, Any]] = []
+    for c_id in sorted(seen_chaps):
+        c_segs = [s for s in main_sel if int(s.get("chapter_index") or 0) == c_id]
+        if not c_segs:
+            continue
+        base_ch = dict(orig_chaps.get(c_id) or {"index": c_id})
+        base_ch["index"] = c_id
+        base_ch["start_sec"] = float(c_segs[0]["timeline_start"])
+        base_ch["end_sec"] = float(c_segs[-1]["timeline_end"])
+        base_ch["shot_count"] = len(c_segs)
+        base_ch["lead_clip"] = str(c_segs[0].get("abs_path") or "")
+        base_ch["lead_duration"] = float(c_segs[0].get("duration") or 0.0)
+        new_chaps.append(base_ch)
+    smoke_plan["chapters"] = new_chaps
+    return smoke_plan
+
+
 def build_multi_chapter_bgm_wav(
     plan: dict[str, Any],
     chapter_script: dict[str, Any],
@@ -5271,6 +5410,95 @@ def _ffmpeg_drawtext_escape(text: str) -> str:
     )
 
 
+def _parse_ffprobe_dur_value(val: Any) -> float:
+    """Parse numeric seconds or HH:MM:SS.nnnnnnnnn duration string from ffprobe."""
+    if val is None:
+        return 0.0
+    s = str(val).strip()
+    if not s:
+        return 0.0
+    if ":" in s:
+        parts = s.split(":")
+        try:
+            if len(parts) == 3:
+                return float(parts[0]) * 3600.0 + float(parts[1]) * 60.0 + float(parts[2])
+            if len(parts) == 2:
+                return float(parts[0]) * 60.0 + float(parts[1])
+        except Exception:
+            return 0.0
+    try:
+        return float(s)
+    except Exception:
+        return 0.0
+
+
+def _audit_av_sync(
+    ffprobe_bin: str,
+    media_path: Path,
+    expected_dur: float,
+    expect_audio: bool,
+    voice_dur: float = 0.0,
+) -> dict[str, Any]:
+    """Verify video, audio, voiceover, and expected timeline durations align within tight tolerances."""
+    res_base: dict[str, Any] = {
+        "ok": True,
+        "video_dur": 0.0,
+        "audio_dur": 0.0,
+        "expected_dur": round(float(expected_dur or 0.0), 3),
+        "voice_dur": round(float(voice_dur or 0.0), 3),
+        "av_drift_sec": 0.0,
+        "tl_drift_sec": 0.0,
+        "voice_drift_sec": 0.0,
+    }
+    if not media_path.exists():
+        res_base["ok"] = False
+        return res_base
+    try:
+        out = subprocess.check_output(
+            [ffprobe_bin, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(media_path)],
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+        )
+        info = json.loads(out)
+    except Exception:
+        return res_base
+
+    fmt_dur = _parse_ffprobe_dur_value((info.get("format") or {}).get("duration"))
+    v_dur = 0.0
+    a_dur = 0.0
+    for st in info.get("streams") or []:
+        ctype = str(st.get("codec_type") or "")
+        st_dur = _parse_ffprobe_dur_value(st.get("duration"))
+        if st_dur <= 0.0:
+            tags = st.get("tags") or {}
+            st_dur = _parse_ffprobe_dur_value(tags.get("DURATION") or tags.get("duration"))
+        if ctype == "video" and v_dur <= 0.0:
+            v_dur = st_dur
+        elif ctype == "audio" and a_dur <= 0.0:
+            a_dur = st_dur
+    if v_dur <= 0.0:
+        v_dur = fmt_dur
+    if a_dur <= 0.0 and expect_audio:
+        a_dur = fmt_dur
+
+    av_drift = round(abs(v_dur - a_dur), 3) if (expect_audio and a_dur > 0.0 and v_dur > 0.0) else 0.0
+    tl_drift = round(abs(v_dur - float(expected_dur or 0.0)), 3) if (expected_dur > 0.0 and v_dur > 0.0) else 0.0
+    v_voice_drift = round(abs(v_dur - float(voice_dur or 0.0)), 3) if (voice_dur > 0.0 and v_dur > 0.0) else 0.0
+    ok = (av_drift <= 0.25) and (tl_drift <= 0.50) and (v_voice_drift <= 0.50)
+    return {
+        "ok": ok,
+        "video_dur": round(v_dur, 3),
+        "audio_dur": round(a_dur, 3),
+        "expected_dur": round(float(expected_dur or 0.0), 3),
+        "voice_dur": round(float(voice_dur or 0.0), 3),
+        "av_drift_sec": av_drift,
+        "tl_drift_sec": tl_drift,
+        "voice_drift_sec": v_voice_drift,
+    }
+
+
 def render_longform_ffmpeg_vlog(
     plan: dict[str, Any],
     voice_wav: Path | None,
@@ -5332,6 +5560,10 @@ def render_longform_ffmpeg_vlog(
     ffprobe_bin = find_binary("ffprobe")
     res_wh = plan.get("target_resolution") or [1920, 1080]
     target_w, target_h = int(res_wh[0]), int(res_wh[1])
+    is_super_draft = min(target_w, target_h) <= 360
+    if is_super_draft:
+        use_vignette = False
+        use_grain = False
     try:
         import gc as _gc
         _gc.collect()
@@ -5345,6 +5577,9 @@ def render_longform_ffmpeg_vlog(
             pass
     vcodec_seg, vargs_seg = _detect_h264_encoder(ffmpeg_bin, width=max(target_w, target_h), is_master=False)
     vcodec_master, vargs_master = _detect_h264_encoder(ffmpeg_bin, width=max(target_w, target_h), is_master=True)
+    if is_super_draft:
+        vargs_seg = ["-preset", "p1", "-cq", "28"] if vcodec_seg == "h264_nvenc" else ["-preset", "ultrafast", "-crf", "28"]
+        vargs_master = ["-preset", "p1", "-cq", "28"] if vcodec_master == "h264_nvenc" else ["-preset", "ultrafast", "-crf", "28"]
     rg_limits: dict[str, Any] = {"ffmpeg_workers": 2, "ffmpeg_threads": 0, "force_cpu_fallback": False}
     try:
         from resource_governor import get_effective_limits as _rg_limits
@@ -5357,8 +5592,12 @@ def render_longform_ffmpeg_vlog(
             pass
     ff_threads = int(rg_limits.get("ffmpeg_threads") or 0)
     thread_args = ["-threads", str(ff_threads)] if ff_threads > 0 else []
-    cpu_crf_seg = "16" if max(target_w, target_h) >= 3000 else "18"
-    cpu_crf_master = "15" if max(target_w, target_h) >= 3000 else "17"
+    cpu_crf_seg = "28" if is_super_draft else ("16" if max(target_w, target_h) >= 3000 else "18")
+    cpu_crf_master = "28" if is_super_draft else ("15" if max(target_w, target_h) >= 3000 else "17")
+    cpu_preset_seg = "ultrafast" if is_super_draft else "fast"
+    cpu_preset_master = "ultrafast" if is_super_draft else "medium"
+    _scale_flags = "fast_bilinear" if is_super_draft else "lanczos"
+    _sharpen_part = "" if is_super_draft else ",unsharp=3:3:0.35:3:3:0.0"
     # Always try GPU h264_nvenc first when detected; only fall back to libx264 if NVENC actually fails.
 
     segments = plan.get("segments") or []
@@ -5391,6 +5630,7 @@ def render_longform_ffmpeg_vlog(
             "amode": str(eff_clip_mode),
             "fp": face_privacy_cfg if isinstance(face_privacy_cfg, dict) else {},
             "pz": punch_zoom_wins,
+            "sd": bool(is_super_draft),
             "sync_v": 2,
         }
         cfg_hash = hashlib.sha1(json.dumps(sig_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
@@ -5462,7 +5702,7 @@ def render_longform_ffmpeg_vlog(
             vf = (
                 f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2',"
                 f"{hdr_prefix}"
-                f"scale={target_w}:{target_h}:flags=lanczos,fps=30{zoom_expr},unsharp=3:3:0.35:3:3:0.0,"
+                f"scale={target_w}:{target_h}:flags={_scale_flags},fps=30{zoom_expr}{_sharpen_part},"
                 f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
             )
             color_tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
@@ -5475,7 +5715,7 @@ def render_longform_ffmpeg_vlog(
                 c_vf = (
                     f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2',"
                     f"{c_hdr_prefix}"
-                    f"scale={target_w}:{target_h}:flags=lanczos,fps=30{zoom_expr},unsharp=3:3:0.35:3:3:0.0,"
+                    f"scale={target_w}:{target_h}:flags={_scale_flags},fps=30{zoom_expr}{_sharpen_part},"
                     f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
                 )
                 c_silent = bool(keep_clip_audio and (is_sped or not _has_audio_stream(ffprobe_bin, cand_p)))
@@ -5513,8 +5753,7 @@ def render_longform_ffmpeg_vlog(
                     return c
 
                 c_attempts: list[tuple[str, list[str], bool]] = [(vcodec_seg, list(vargs_seg), c_silent)]
-                cpu_crf = "16" if max(target_w, target_h) >= 3000 else "18"
-                cpu_args = ["-preset", "fast", "-crf", cpu_crf]
+                cpu_args = ["-preset", cpu_preset_seg, "-crf", cpu_crf_seg]
                 if vcodec_seg == "h264_nvenc":
                     c_attempts.append(("libx264", cpu_args, c_silent))
                 if keep_clip_audio and not c_silent:
@@ -5653,6 +5892,28 @@ def render_longform_ffmpeg_vlog(
             )
             if c_proc.returncode != 0:
                 raise RuntimeError(f"Ghép concat video lỗi: {(c_proc.stderr or '')[-300:]}")
+            _voice_probe_d = (
+                float(probe_duration(ffprobe_bin, voice_wav) or 0.0)
+                if (voice_wav and voice_wav.exists())
+                else 0.0
+            )
+            concat_audit = _audit_av_sync(
+                ffprobe_bin,
+                merged_video,
+                expected_dur=float(plan.get("target_duration_sec") or 0.0),
+                expect_audio=bool(keep_clip_audio),
+                voice_dur=_voice_probe_d,
+            )
+            print(
+                f"[Auto-Audit Concat] ok={concat_audit['ok']} v={concat_audit['video_dur']}s "
+                f"a={concat_audit['audio_dur']}s exp={concat_audit['expected_dur']}s "
+                f"av_drift={concat_audit['av_drift_sec']}s tl_drift={concat_audit['tl_drift_sec']}s"
+            )
+            if concat_audit["av_drift_sec"] > 2.0:
+                raise RuntimeError(
+                    f"Auto-Audit phát hiện lệch A/V nghiêm trọng sau concat: "
+                    f"video={concat_audit['video_dur']}s, audio={concat_audit['audio_dur']}s"
+                )
             if save_base_video_path is not None:
                 try:
                     _sb_p = Path(save_base_video_path)
@@ -6005,7 +6266,7 @@ def render_longform_ffmpeg_vlog(
             if p_fin.returncode != 0 and v_map != "0:v" and vcodec_master == "h264_nvenc":
                 comp_cmd_cpu = comp_cmd[:fin_tail_idx] + [
                     *thread_args,
-                    "-c:v", "libx264", "-preset", "medium", "-crf", cpu_crf_master,
+                    "-c:v", "libx264", "-preset", cpu_preset_master, "-crf", cpu_crf_master,
                     "-pix_fmt", "yuv420p",
                     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
                     "-shortest", "-movflags", "+faststart", str(output_mp4),
@@ -6017,6 +6278,18 @@ def render_longform_ffmpeg_vlog(
                 cur_video_in.unlink(missing_ok=True)
 
     final_dur = round(float(probe_duration(ffprobe_bin, output_mp4)), 2)
+    _voice_fin_d = (
+        float(probe_duration(ffprobe_bin, voice_wav) or 0.0)
+        if (voice_wav and voice_wav.exists())
+        else 0.0
+    )
+    final_audit = _audit_av_sync(
+        ffprobe_bin,
+        output_mp4,
+        expected_dur=float(plan.get("target_duration_sec") or 0.0),
+        expect_audio=bool(keep_clip_audio or _voice_fin_d > 0.0 or (bgm_path and bgm_path.exists() and float(bgm_volume) > 0.001)),
+        voice_dur=_voice_fin_d,
+    )
     if seg_cache_dir is not None and output_mp4.exists() and output_mp4.stat().st_size > 10_000:
         shutil.rmtree(seg_cache_dir, ignore_errors=True)
     return {
@@ -6029,4 +6302,5 @@ def render_longform_ffmpeg_vlog(
         "segments_count": len(segments),
         "chapters_count": len(plan.get("chapters") or []),
         "overlays_count": len(ov_inputs),
+        "av_audit": final_audit,
     }

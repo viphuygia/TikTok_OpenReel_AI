@@ -314,14 +314,22 @@
             </div>
             <div class="min-w-0">
               <label class="block text-[11px] text-cyan-200 font-medium mb-1">💎 Chất lượng Xuất (Nét 4K &amp; Remotion Motion)</label>
-              <select id="longform-quality" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+              <select id="longform-quality" onchange="updateDraftSkipPrivacyUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                 <option value="auto_source" selected>🔥 Tự động theo gốc (Giữ 4K nếu nguồn 4K)</option>
                 <option value="4k">💎 4K UHD (3840×2160 / 2160×3840)</option>
                 <option value="2k">✨ 2K QHD (2560×1440 / 1440×2560)</option>
                 <option value="1080p">📺 Full HD 1080p (Nhẹ &amp; Nhanh)</option>
                 <option value="480p">⚡ 480p Nháp (Render nhanh để Review)</option>
+                <option value="360p_draft">🚀 360p Siêu Nháp (Duyệt siêu nhanh 1–2 phút)</option>
               </select>
             </div>
+          </div>
+          <div id="draft-helper-bar" class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zinc-950/75 border border-zinc-800 px-2.5 py-1.5 text-[11px]">
+            <label id="lbl-draft-skip-privacy" class="flex items-center gap-1.5 text-cyan-200 cursor-pointer select-none" title="Khi chọn 360p Siêu Nháp hoặc 480p Nháp, tạm bỏ qua Che mặt/Biển số AI để duyệt kịch bản, giọng và đồng bộ cực nhanh. Khi bấm Lên 4K sẽ tự bật lại đầy đủ.">
+              <input id="chk-draft-skip-privacy" type="checkbox" checked class="rounded bg-zinc-800 border-cyan-500 text-cyan-500" />
+              <span>⚡ Tạm tắt Che mặt/Biển số khi Nháp (Lên 4K tự bật lại)</span>
+            </label>
+            <button type="button" id="btn-quick-smoke-45s" onclick="runQuickSmokeTest45s()" title="Chạy thử nhanh 45 giây đại diện (có đủ kịch bản, giọng đọc, sticker động, che mặt/biển số &amp; Auto-Audit A/V) để phát hiện lỗi lớn ngay — không làm hỏng cấu hình chính" class="shrink-0 px-2.5 py-1 rounded-md bg-violet-500/20 hover:bg-violet-500/35 border border-violet-400/50 text-violet-200 font-semibold transition">🧪 Test Mẫu 45s</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
             <label class="flex items-center gap-2 text-amber-100 cursor-pointer">
@@ -7665,6 +7673,7 @@
         title_style: document.getElementById('longform-title-style')?.value || 'auto',
         subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
         auto_render_360p: !!document.getElementById('chk-auto-render-360p')?.checked,
+        draft_skip_privacy: document.getElementById('chk-draft-skip-privacy')?.checked !== false,
         short_content_mode: state.shortContentMode || 'brand_brief',
         product_note: state.pipelineCategory === 'long_vlog'
           ? (document.getElementById('longform-topic-note')?.value?.trim() || '')
@@ -7758,6 +7767,8 @@
       setVal('longform-title-style', cfg.title_style || 'auto');
       setVal('longform-subtitle-style', cfg.subtitle_style || 'auto');
       if (cfg.auto_render_360p !== undefined) setChk('chk-auto-render-360p', !!cfg.auto_render_360p);
+      if (cfg.draft_skip_privacy !== undefined) setChk('chk-draft-skip-privacy', !!cfg.draft_skip_privacy);
+      if (typeof updateDraftSkipPrivacyUi === 'function') updateDraftSkipPrivacyUi();
       if (cfg.product_note !== undefined) {
         setVal('longform-topic-note', cfg.product_note);
         setVal('short-story-note', cfg.product_note);
@@ -8838,6 +8849,8 @@
         title_style: document.getElementById('longform-title-style')?.value || 'auto',
         subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
         auto_render_360p: !!document.getElementById('chk-auto-render-360p')?.checked,
+        draft_skip_privacy: document.getElementById('chk-draft-skip-privacy')?.checked !== false,
+        smoke_test_sec: 0,
         preserve_longform_script,
         overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
         overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
@@ -8871,6 +8884,58 @@
         project_configs,
         sync: false,
       };
+    }
+
+    function updateDraftSkipPrivacyUi() {
+      const qVal = String(document.getElementById('longform-quality')?.value || '').toLowerCase();
+      const isDraft = (qVal === '360p_draft' || qVal === '480p');
+      const bar = document.getElementById('draft-helper-bar');
+      const lbl = document.getElementById('lbl-draft-skip-privacy');
+      if (bar) {
+        bar.classList.toggle('border-cyan-500/50', isDraft);
+        bar.classList.toggle('bg-cyan-950/25', isDraft);
+        bar.classList.toggle('border-zinc-800', !isDraft);
+        bar.classList.toggle('bg-zinc-950/75', !isDraft);
+      }
+      if (lbl) {
+        lbl.classList.toggle('text-cyan-100', isDraft);
+        lbl.classList.toggle('font-semibold', isDraft);
+        lbl.classList.toggle('text-zinc-400', !isDraft);
+      }
+    }
+
+    async function runQuickSmokeTest45s() {
+      const isLongVlog = state.pipelineCategory === 'long_vlog';
+      if (!isLongVlog) {
+        toast('Tính năng Test Mẫu 45s dùng cho chế độ Clip Dài / Vlog!', 'warn');
+        return;
+      }
+      const payload = buildCurrentAutoPipelinePayload(false, []);
+      payload.pipeline_category = 'long_vlog';
+      payload.quality_preset = '360p_draft';
+      payload.smoke_test_sec = 45;
+      payload.draft_skip_privacy = false;
+      payload.auto_render_360p = false;
+      payload.preserve_longform_script = false;
+      payload.longform_random_mode = false;
+      _lastAutoTab = null;
+      try {
+        const p = await api('/api/pipeline/run-all', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        renderPipelineState(p);
+        toast(
+          p?.appended > 0
+            ? '🧪 Đã xếp Test Mẫu 45s (360p + đủ Che mặt/Biển số & Auto-Audit) vào hàng đợi!'
+            : '🧪 Đang chạy Test Mẫu 45s (360p + đủ Che mặt/Biển số & Auto-Audit)...',
+          'success'
+        );
+        pollPipelineStatus(false);
+      } catch (e) {
+        toast(e.message, 'error');
+      }
     }
 
     async function runOneClickPipeline(batchAll = false, projectIds = []) {
@@ -11854,16 +11919,29 @@
                 const playUrl = (activeQ === '360p' && has360) ? o.review_360_stream_url : o.stream_url;
                 const safeKey = escapeHtml(key).replace(/'/g, '&#39;');
                 const safeDomId = key.replace(/[^a-zA-Z0-9_-]/g, '_');
+                const isSmoke = !!o.is_smoke_test || /_SMOKE/i.test(o.name || '');
+                const isSuperDraft = !!o.is_super_draft || (Math.min(Number(o.width || 0), Number(o.height || 0)) <= 360 && !isSmoke);
                 const isLowRes = Math.min(Number(o.width || 0), Number(o.height || 0)) <= 480;
-                const defaultTargetQ = isLowRes ? '4k' : '1080p';
+                const defaultTargetQ = (isLowRes || isSuperDraft) ? '4k' : '1080p';
+                const avAudit = o.av_audit || o.render_meta?.av_audit || null;
                 return `
-                  <div class="rounded-xl bg-zinc-900 border ${isSel ? 'border-rose-500 ring-1 ring-rose-500/60' : 'border-zinc-800'} overflow-hidden flex flex-col transition">
+                  <div class="rounded-xl bg-zinc-900 border ${isSel ? 'border-rose-500 ring-1 ring-rose-500/60' : (isSmoke ? 'border-violet-500/45' : (isSuperDraft ? 'border-cyan-500/45' : 'border-zinc-800'))} overflow-hidden flex flex-col transition">
                     <div class="px-2.5 py-1.5 bg-zinc-950/90 border-b border-zinc-800 flex items-center justify-between gap-2">
                       <label class="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-900 border ${isSel ? 'border-rose-400 text-rose-200' : 'border-zinc-700 text-zinc-300'} text-[10px] font-semibold cursor-pointer select-none">
                         <input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleGallerySelectVideo('${safeKey}')" class="rounded bg-zinc-800 border-zinc-500 text-rose-500" />
                         <span>Chọn</span>
                       </label>
-                      <div class="flex items-center gap-1.5">
+                      <div class="flex items-center gap-1.5 flex-wrap justify-end">
+                        ${isSmoke
+                          ? '<span class="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/50 text-[10px] font-semibold text-violet-200">🧪 Test Mẫu 45s</span>'
+                          : (isSuperDraft ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-semibold text-cyan-200">🚀 360p Siêu Nháp</span>' : '')
+                        }
+                        ${avAudit
+                          ? (avAudit.ok
+                              ? `<span title="Video=${avAudit.video_dur}s · Audio=${avAudit.audio_dur}s · Lệch timeline=${avAudit.tl_drift_sec}s" class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-semibold text-emerald-300">✅ A/V ±${Number(avAudit.av_drift_sec || 0).toFixed(2)}s</span>`
+                              : `<span title="Video=${avAudit.video_dur}s · Audio=${avAudit.audio_dur}s · Voice=${avAudit.voice_dur}s" class="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/50 text-[10px] font-semibold text-rose-200">⚠️ Lệch A/V ${Number(avAudit.av_drift_sec || 0).toFixed(2)}s</span>`)
+                          : ''
+                        }
                         ${(o.render_meta?.ai_source === 'structured_fallback' || (Array.isArray(o.render_meta?.ai_errors) && o.render_meta.ai_errors.length > 0))
                           ? `<button type="button" onclick="openOutputMetaModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="AI gặp lỗi hoặc fallback — bấm để xem chi tiết" class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-[10px] font-semibold text-amber-200">⚠️ ${o.render_meta?.ai_source === 'structured_fallback' ? 'Fallback' : 'AI Cảnh báo'}</button>`
                           : ''
@@ -11874,7 +11952,7 @@
                         }
                         ${has360
                           ? `<button type="button" onclick="toggleGalleryVideoQuality('${safeKey}')" title="Chuyển chất lượng xem thử ${escapeHtml(revQual)} / Bản chính" class="px-2 py-0.5 rounded-md bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-500/40 text-[10px] font-semibold text-cyan-200">${activeQ === '360p' ? `⚡ Đang phát ${escapeHtml(revQual)} → Gốc` : `🎬 Đang phát Gốc → ${escapeHtml(revQual)}`}</button>`
-                          : `<span class="text-[10px] text-zinc-500 mono">${isLowRes ? '480p Nháp' : `${o.width}×${o.height}`}</span>`
+                          : `<span class="text-[10px] text-zinc-500 mono">${isSuperDraft ? '360p Nháp' : (isLowRes ? '480p Nháp' : `${o.width}×${o.height}`)}</span>`
                         }
                       </div>
                     </div>
@@ -11917,6 +11995,10 @@
                         <button type="button" onclick="openProjectOutputInExplorer('${escapeHtml(o.project_id)}', '${escapeHtml(o.rel_path)}')" class="py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 truncate">📂 Thư mục</button>
                         <button type="button" onclick="deleteGalleryVideo('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 truncate">🗑️ Xóa</button>
                       </div>
+                      ${(isLowRes || isSuperDraft) && !isSmoke
+                        ? `<button type="button" onclick="promoteDraftTo4K('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Giữ nguyên 100% kịch bản, giọng đọc, sticker &amp; timeline — render bản 4K UHD chính thức (tự bật lại Che mặt/Biển số)" class="w-full py-1.5 px-2.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-bold shadow-sm truncate">🚀 Duyệt ổn → Xuất 4K (Giữ nguyên Kịch bản &amp; Giọng)</button>`
+                        : ''
+                      }
                       <div class="flex items-center gap-1.5 pt-1 border-t border-zinc-800/80">
                         <select id="rerender-q-${safeDomId}" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200">
                           <option value="4k" ${defaultTargetQ === '4k' ? 'selected' : ''}>💎 4K UHD</option>
@@ -11924,6 +12006,7 @@
                           <option value="1080p" ${defaultTargetQ === '1080p' ? 'selected' : ''}>📺 1080p Full HD</option>
                           <option value="auto_source">🔥 Theo nguồn gốc</option>
                           <option value="480p">⚡ 480p Nháp</option>
+                          <option value="360p_draft">🚀 360p Siêu Nháp</option>
                         </select>
                         <button type="button" onclick="rerenderGalleryOutputQuality('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'rerender-q-${safeDomId}')" title="Giữ nguyên kịch bản, giọng đọc & cấu hình — chỉ xuất lại độ phân giải mới" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[11px] font-semibold text-amber-200">🚀 Xuất lại chuẩn này</button>
                       </div>
@@ -11990,9 +12073,24 @@
       }
     }
 
+    async function promoteDraftTo4K(projectId, outputName) {
+      if (!confirm(`Duyệt bản nháp "${outputName}" và xuất bản 4K UHD chính thức?\n\n✅ Giữ nguyên 100% kịch bản, giọng đọc, sticker & timeline.\n🔒 Tự bật lại đầy đủ Che mặt / Biển số AI.`)) return;
+      try {
+        const res = await api('/api/outputs/rerender-quality', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: projectId, output_name: outputName, quality_preset: '4k' }),
+        });
+        toast(res.pipeline?.appended ? '➕ Đã xếp lệnh Xuất 4K chính thức vào hàng đợi!' : '🚀 Đang bắt đầu Xuất 4K UHD chính thức từ bản Nháp!', 'success');
+        if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
     async function rerenderGalleryOutputQuality(projectId, outputName, selectId) {
       const targetQ = document.getElementById(selectId)?.value || '4k';
-      const labelMap = { '4k': '4K UHD', '2k': '2K QHD', '1080p': '1080p Full HD', 'auto_source': 'Theo nguồn gốc', '480p': '480p Nháp' };
+      const labelMap = { '4k': '4K UHD', '2k': '2K QHD', '1080p': '1080p Full HD', 'auto_source': 'Theo nguồn gốc', '480p': '480p Nháp', '360p_draft': '360p Siêu Nháp' };
       if (!confirm(`Xuất lại "${outputName}" ở chuẩn ${labelMap[targetQ] || targetQ}?\n(Giữ nguyên kịch bản, giọng đọc & mọi cấu hình khác — không chạy lại AI viết kịch bản)`)) return;
       try {
         const res = await api('/api/outputs/rerender-quality', {

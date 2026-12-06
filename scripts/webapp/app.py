@@ -1240,6 +1240,8 @@ class OneClickPipelineReq(BaseModel):
     title_style: str = "auto"
     subtitle_style: str = "auto"
     auto_render_360p: bool = False
+    draft_skip_privacy: bool = False
+    smoke_test_sec: float = 0.0
     preserve_longform_script: bool = False
     rerender_snapshot_name: str = ""
     overview_enabled: bool = False
@@ -7670,6 +7672,12 @@ def _execute_longform_vlog_pipeline(
     vp_prof = _lf.get_vibe_editing_profile(req_vibe, pacing_preset=req_pacing)
     req_quality = str(getattr(req, "quality_preset", "auto_source") or "auto_source").strip()
     req_vlog_title = str(getattr(req, "vlog_title", "") or "").strip()
+    smoke_sec = max(0.0, min(90.0, float(getattr(req, "smoke_test_sec", 0.0) or 0.0)))
+    is_smoke_test = smoke_sec >= 20.0
+    if is_smoke_test:
+        proj_script = proj_ws / "_smoke_kich_ban.txt"
+        proj_tts_wav = proj_ready / "_smoke_voice.wav"
+        proj_tts_srt = proj_ready / "_smoke_subs.srt"
 
     with PIPELINE_LOCK:
         PIPELINE_STATE["steps"] = [
@@ -7680,7 +7688,7 @@ def _execute_longform_vlog_pipeline(
             {"id": 5, "tab": "tab5", "label": f"Bước 5: Xuất MP4 Chất Lượng Cao vào Kho Video", "status": "idle", "detail": ""},
         ]
 
-    snap_name = str(getattr(req, "rerender_snapshot_name", "") or "").strip()
+    snap_name = "" if is_smoke_test else str(getattr(req, "rerender_snapshot_name", "") or "").strip()
     snap = _load_longform_render_snapshot(proj_ws, snap_name) if snap_name else None
 
     if snap is not None:
@@ -7835,9 +7843,10 @@ def _execute_longform_vlog_pipeline(
                 step_status=(1, "running", msg_lbl),
             )
 
-        ckpt_step1_path = proj_ws / "_lf_step1_plan.json"
+        ckpt_step1_path = proj_ws / ("_smoke_step1_plan.json" if is_smoke_test else "_lf_step1_plan.json")
         _step1_resume_ok = bool(
-            getattr(req, "resume_from_checkpoint", False)
+            not is_smoke_test
+            and getattr(req, "resume_from_checkpoint", False)
             and ckpt_step1_path.exists()
             and (time.time() - ckpt_step1_path.stat().st_mtime) < 259200
         )
@@ -7873,10 +7882,16 @@ def _execute_longform_vlog_pipeline(
                 progress_cb=_lf_intel_progress,
                 cancel_event=PIPELINE_CANCEL_EVENT,
             )
-            try:
-                ckpt_step1_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
-            except Exception:
-                pass
+            if is_smoke_test:
+                plan = _lf.build_smoke_test_plan(plan, max_sec=smoke_sec)
+                _update_pipeline(
+                    log_line=f"[🧪 Test Mẫu {smoke_sec:.0f}s] Rút gọn timeline còn {len(plan.get('segments') or [])} shot đại diện ({float(plan.get('target_duration_sec') or 0):.1f}s) để soi lỗi nhanh."
+                )
+            else:
+                try:
+                    ckpt_step1_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+                except Exception:
+                    pass
         actual_target = float(plan["target_duration_sec"])
         n_shots = len(plan.get("segments") or [])
         n_chaps = len(plan.get("chapters") or [])
@@ -8000,15 +8015,16 @@ def _execute_longform_vlog_pipeline(
             )
         )
 
-        ch_json_path = proj_ws / "longform_chapters.json"
-        ckpt_step3_path = proj_ws / "_lf_step3_checkpoint.json"
+        ch_json_path = proj_ws / ("_smoke_chapters.json" if is_smoke_test else "longform_chapters.json")
+        ckpt_step3_path = proj_ws / ("_smoke_step3_checkpoint.json" if is_smoke_test else "_lf_step3_checkpoint.json")
         _ckpt_resume_ok = bool(
-            getattr(req, "resume_from_checkpoint", False)
+            not is_smoke_test
+            and getattr(req, "resume_from_checkpoint", False)
             and ckpt_step3_path.exists()
             and (time.time() - ckpt_step3_path.stat().st_mtime) < 259200
         )
         ch_script = None
-        if (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok) and ch_json_path.exists():
+        if (not is_smoke_test) and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok) and ch_json_path.exists():
             try:
                 loaded_cs = json.loads(ch_json_path.read_text(encoding="utf-8-sig"))
                 if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
@@ -8064,11 +8080,12 @@ def _execute_longform_vlog_pipeline(
             _update_pipeline(
                 log_line=f"[AI Director Cut] Dời ranh giới {dc_res.get('shifted_chapters', 0)} chương · Tua nhanh B-roll {dc_res.get('speed_ramps', 0)} cảnh theo chỉ đạo AI."
             )
-            try:
-                ckpt_step1_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
-                ch_json_path.write_text(json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8")
-            except Exception:
-                pass
+            if not is_smoke_test:
+                try:
+                    ckpt_step1_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+                    ch_json_path.write_text(json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8")
+                except Exception:
+                    pass
         vd_saved = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
         saved_lf_cfg = {
             **prev_lf_cfg,
@@ -8109,13 +8126,15 @@ def _execute_longform_vlog_pipeline(
             "insert_transition_default_916": str(getattr(req, "insert_transition_default_916", "") or ""),
             "insert_xfade_style": str(getattr(req, "insert_xfade_style", "fade") or "fade"),
         }
-        lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        if not is_smoke_test:
+            lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         disp_txt = " ".join(
             blk["text"] for ch in ch_script.get("chapters") or [] for blk in ch.get("narration_blocks") or []
         ).strip()
         tts_txt = _sd.convert_display_to_tts_script(disp_txt)
         proj_script.write_text(tts_txt + "\n", encoding="utf-8")
-        (proj_ws / "kich_ban_hien_thi.md").write_text(disp_txt + "\n", encoding="utf-8")
+        if not is_smoke_test:
+            (proj_ws / "kich_ban_hien_thi.md").write_text(disp_txt + "\n", encoding="utf-8")
         ai_src_lbl = str(ch_script.get("ai_source") or "ai")
         ai_err_list: list[str] = [str(e) for e in (ch_script.get("ai_errors") or []) if str(e).strip()]
         for ae in ai_err_list:
@@ -8146,7 +8165,8 @@ def _execute_longform_vlog_pipeline(
                 log_line="[Bước 3/5] Đang bật Ẩn giọng đọc AI — giữ nhạc nền & hiệu ứng.",
             )
         elif (
-            (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok)
+            (not is_smoke_test)
+            and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok)
             and not bool(getattr(req, "force_tts", False))
             and proj_tts_wav.exists()
             and proj_tts_wav.stat().st_size > 1024
@@ -8209,19 +8229,20 @@ def _execute_longform_vlog_pipeline(
                 percent=66,
                 log_line=f"[Bước 3/5] Hoàn tất giọng ({voice_res['preset_label']}{sfx_note}), đồng bộ {voice_res['srt_lines']} dòng phụ đề.",
             )
-            try:
-                ckpt_step3_path.write_text(
-                    json.dumps(
-                        {
-                            "saved_at": time.time(),
-                            "audio_cues": voice_res.get("audio_cues") if isinstance(voice_res, dict) else None,
-                        },
-                        ensure_ascii=False,
-                    ),
-                    encoding="utf-8",
-                )
-            except Exception:
-                pass
+            if not is_smoke_test:
+                try:
+                    ckpt_step3_path.write_text(
+                        json.dumps(
+                            {
+                                "saved_at": time.time(),
+                                "audio_cues": voice_res.get("audio_cues") if isinstance(voice_res, dict) else None,
+                            },
+                            ensure_ascii=False,
+                        ),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
 
         bgm_name, bgm_pick_info = _resolve_pipeline_bgm_track(
             str(req.bgm_track or "auto_ai"),
@@ -8244,7 +8265,7 @@ def _execute_longform_vlog_pipeline(
                 chapter_script=ch_script,
                 bgm_dir=PROJECT_ROOT / "06_assets_audio" / "bgm",
                 default_bgm_path=bgm_file if bgm_file.exists() else None,
-                out_wav_path=proj_ws / "longform_multi_bgm.wav",
+                out_wav_path=proj_ws / ("_smoke_multi_bgm.wav" if is_smoke_test else "longform_multi_bgm.wav"),
                 ffmpeg_bin=_lf.find_binary("ffmpeg") or "",
             )
             if multi_bgm_out is not None and multi_bgm_out.exists() and multi_bgm_out != bgm_file:
@@ -8368,9 +8389,18 @@ def _execute_longform_vlog_pipeline(
         _update_pipeline(
             log_line=f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion ({stk_rendered} Sticker Lottie).",
         )
-        tag_slug = f"_{variant_tag}" if variant_tag else ""
+        _smoke_tag = f"_SMOKE{int(round(actual_target))}s" if is_smoke_test else ""
+        tag_slug = f"{_smoke_tag}_{variant_tag}" if variant_tag else _smoke_tag
         out_mp4 = proj_out / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
         base_save_p = _snapshot_dir_for_output(proj_ws, out_mp4.name) / "base_video.mp4"
+        _is_draft_q = str(req_quality or "").strip().lower() in ("360p_draft", "360p", "480p")
+        _draft_skip_priv = bool(getattr(req, "draft_skip_privacy", False)) and _is_draft_q and (not is_smoke_test) and (snap is None)
+        _eff_fp_for_render = fp_cfg
+        if _draft_skip_priv and isinstance(fp_cfg, dict) and (fp_cfg.get("enabled") or fp_cfg.get("plate_blur_enabled")):
+            _eff_fp_for_render = None
+            _update_pipeline(
+                log_line="[⚡ Siêu Nháp] Tạm bỏ qua Che mặt/Biển số AI để duyệt kịch bản, giọng & đồng bộ siêu nhanh (Khi bấm Lên 4K sẽ tự bật lại)."
+            )
         render_res = _lf.render_longform_ffmpeg_vlog(
             plan=ar_plan,
             voice_wav=(None if req_mute_voice else eff_voice_wav),
@@ -8385,7 +8415,7 @@ def _execute_longform_vlog_pipeline(
             content_vibe=eff_vibe,
             enable_motion_zoom=eff_motion_zoom,
             disable_vibe_filter=disable_vf,
-            face_privacy_cfg=fp_cfg,
+            face_privacy_cfg=_eff_fp_for_render,
             project_root=proj_root,
             subtitle_lang=req_sub_lang,
             audio_cues=(None if req_mute_voice else eff_audio_cues),
@@ -8395,9 +8425,27 @@ def _execute_longform_vlog_pipeline(
             series_badge=series_badge_label,
             hook_headline=str(ch_script.get("hook_headline") or ""),
             save_base_video_path=base_save_p,
-            resume_cache_dir=(None if snapshot_spec_path else lf_resume_root),
+            resume_cache_dir=(None if (snap is not None or is_smoke_test) else lf_resume_root),
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
+        _av_audit = render_res.get("av_audit") if isinstance(render_res, dict) else None
+        if isinstance(_av_audit, dict):
+            if _av_audit.get("ok"):
+                _update_pipeline(
+                    log_line=(
+                        f"[🛡️ Auto-Audit A/V] ✅ Khớp đồng bộ ({cur_ar}): "
+                        f"video={_av_audit.get('video_dur')}s · audio={_av_audit.get('audio_dur')}s · "
+                        f"lệch A/V={_av_audit.get('av_drift_sec')}s · lệch timeline={_av_audit.get('tl_drift_sec')}s"
+                    )
+                )
+            else:
+                _update_pipeline(
+                    log_line=(
+                        f"[🛡️ Auto-Audit A/V] ⚠️ Cảnh báo lệch ({cur_ar}): "
+                        f"video={_av_audit.get('video_dur')}s · audio={_av_audit.get('audio_dur')}s · "
+                        f"timeline={_av_audit.get('expected_dur')}s · voice={_av_audit.get('voice_dur')}s"
+                    )
+                )
 
         # Opt-in Post-Stage: Opening / Per-chapter or Shared Transition / Ending via FFmpeg xfade
         insert_cfg = {
@@ -8594,6 +8642,10 @@ def _execute_longform_vlog_pipeline(
                 "series_ep_index": series_ep_idx_eff,
                 "series_ep_total": series_ep_tot_eff,
                 "auto_render_360p": bool(getattr(req, "auto_render_360p", False)),
+                "is_smoke_test": is_smoke_test,
+                "is_super_draft": str(req_quality).strip().lower() in ("360p_draft", "360p"),
+                "draft_skip_privacy": _draft_skip_priv,
+                "av_audit": _av_audit,
                 "product_note": str(req.product_note or "")[:240],
                 "thumb_seek_sec": round(float((ar_plan.get("main_window") or [0.0, 0.0])[0]) + 2.0, 2),
                 "has_snapshot": True,
@@ -8616,8 +8668,9 @@ def _execute_longform_vlog_pipeline(
     )
     try:
         shutil.rmtree(proj_ws / "_render_resume_cache", ignore_errors=True)
-        (proj_ws / "_lf_step1_plan.json").unlink(missing_ok=True)
-        (proj_ws / "_lf_step3_checkpoint.json").unlink(missing_ok=True)
+        if not is_smoke_test:
+            (proj_ws / "_lf_step1_plan.json").unlink(missing_ok=True)
+            (proj_ws / "_lf_step3_checkpoint.json").unlink(missing_ok=True)
     except Exception:
         pass
     out_names = ", ".join(x["filename"] for x in exported_list)
@@ -9534,6 +9587,10 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 "face_blur_enabled": bool(fp_short_cfg.get("enabled")),
                 "plate_blur_enabled": bool(fp_short_cfg.get("plate_blur_enabled")),
                 "auto_render_360p": bool(getattr(req, "auto_render_360p", False)),
+                "is_smoke_test": is_smoke_test,
+                "is_super_draft": str(req_quality).strip().lower() in ("360p_draft", "360p"),
+                "draft_skip_privacy": _draft_skip_priv,
+                "av_audit": _av_audit,
                 "product_note": str(req.product_note or "")[:240],
             },
             script_text=(FILE_SCRIPT.read_text(encoding="utf-8-sig") if FILE_SCRIPT.exists() else ""),
@@ -11469,6 +11526,11 @@ def api_list_project_outputs(project_id: str = Query("all")):
                 r360_size = 0.0
             t_file = _thumb_path(p_root, mp4.name)
             t_ready = t_file.exists() and t_file.is_file() and t_file.stat().st_size > 1024
+            r_meta = hist_map.get(mp4.name) if isinstance(hist_map.get(mp4.name), dict) else None
+            w_val = int(meta.get("width", 1080) or 1080)
+            h_val = int(meta.get("height", 1920) or 1920)
+            is_smoke_item = bool((r_meta or {}).get("is_smoke_test")) or ("_SMOKE" in mp4.name)
+            is_super_draft_item = bool((r_meta or {}).get("is_super_draft")) or (min(w_val, h_val) <= 360 and not is_smoke_item)
             outputs.append(
                 {
                     "project_id": pid,
@@ -11479,10 +11541,13 @@ def api_list_project_outputs(project_id: str = Query("all")):
                     "download_url": f"/api/files/download?project_id={pid}&path=05_output/{mp4.name}",
                     "size_mb": meta.get("size_mb", round(stat.st_size / (1024 * 1024), 2)),
                     "duration_sec": meta.get("duration_sec", 0.0),
-                    "width": meta.get("width", 1080),
-                    "height": meta.get("height", 1920),
+                    "width": w_val,
+                    "height": h_val,
                     "mtime": int(stat.st_mtime),
-                    "render_meta": hist_map.get(mp4.name),
+                    "render_meta": r_meta,
+                    "is_smoke_test": is_smoke_item,
+                    "is_super_draft": is_super_draft_item,
+                    "av_audit": (r_meta or {}).get("av_audit"),
                     "thumbnail_ready": t_ready,
                     "thumbnail_url": f"/api/projects/outputs/thumbnail?project_id={pid}&name={mp4.name}&t={int(t_file.stat().st_mtime)}" if t_ready else "",
                     "thumbnail_rel_path": f"05_output/_thumbnails/{t_file.name}",
@@ -11605,7 +11670,7 @@ def api_rerender_output_quality(req: RerenderQualityReq):
     target_ar = str(getattr(req, "aspect_ratio", "") or "").strip()
     target_vibe = str(getattr(req, "content_vibe", "") or "").strip()
     rewrite_vibe = bool(getattr(req, "rewrite_for_new_vibe", False))
-    if target_q not in ("4k", "2k", "1080p", "480p", "auto_source"):
+    if target_q not in ("4k", "2k", "1080p", "480p", "360p_draft", "auto_source"):
         raise HTTPException(status_code=400, detail=f"Chuẩn chất lượng không hợp lệ: {target_q}")
     if target_ar and target_ar not in ("9:16", "16:9", "both"):
         raise HTTPException(status_code=400, detail=f"Tỷ lệ khung hình không hợp lệ: {target_ar}")
@@ -11643,8 +11708,17 @@ def api_rerender_output_quality(req: RerenderQualityReq):
         if k in merged_src and merged_src[k] is not None:
             req_kwargs[k] = merged_src[k]
 
+    if render_meta.get("is_smoke_test") or ("_SMOKE" in out_name):
+        raise HTTPException(
+            status_code=400,
+            detail="Đây là bản Test Mẫu 45s cắt ngắn — hãy quay lại Tab 3 (Xuất Video Auto) để xuất bản 4K đầy đủ!",
+        )
     req_kwargs["project_ids"] = [pid]
     req_kwargs["quality_preset"] = target_q
+    if target_q in ("4k", "2k", "1080p", "auto_source"):
+        req_kwargs["draft_skip_privacy"] = False
+        req_kwargs["smoke_test_sec"] = 0.0
+        req_kwargs["resume_from_checkpoint"] = False
     if target_ar:
         req_kwargs["aspect_ratio"] = target_ar
     is_long_out = _load_longform_render_snapshot(p_root / "04_workspace", out_name) is not None or render_meta.get("mode") in ("long_vlog", "long_random")
