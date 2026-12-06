@@ -4832,18 +4832,33 @@ def promote_hook_clip_to_overview(plan: dict[str, Any], chapter_script: dict[str
     hp = str(chapter_script.get("hook_clip_path") or "").strip()
     if not hp or not Path(hp).exists():
         return False
+    seg_dur = max(0.5, float(first.get("duration") or 3.0))
+    clip_dur = 0.0
+    try:
+        ffprobe_bin = find_binary("ffprobe")
+        clip_dur = float(probe_duration(ffprobe_bin, Path(hp)) or 0.0)
+    except Exception:
+        clip_dur = 0.0
     first["abs_path"] = hp
     first["source"] = Path(hp).name
     try:
         seek_s = max(0.0, float(chapter_script.get("hook_seek_sec") or 0.0))
     except Exception:
         seek_s = 0.0
-    first["start"] = round(max(0.0, seek_s - 0.35), 2)
+    start_s = round(max(0.0, seek_s - 0.35), 2)
+    if clip_dur > 0.1:
+        max_st = max(0.0, clip_dur - seg_dur - 0.10)
+        start_s = round(min(start_s, max_st), 2)
+        first["clip_duration_sec"] = round(clip_dur, 2)
+        first["end"] = round(min(clip_dur, start_s + seg_dur), 2)
+    first["start"] = start_s
     return True
 
 
 def apply_ai_director_cut(plan: dict[str, Any], chapter_script: dict[str, Any]) -> dict[str, int]:
     """Apply AI director creative decisions (chapter boundary shifts + B-roll speed ramps) safely with A/V sync preserved."""
+    if plan.get("_director_cut_applied"):
+        return {"shifted_chapters": 0, "speed_ramps": 0}
     segs = plan.get("segments")
     chaps_plan = plan.get("chapters")
     ai_chaps = chapter_script.get("chapters") or []
@@ -4951,6 +4966,13 @@ def apply_ai_director_cut(plan: dict[str, Any], chapter_script: dict[str, Any]) 
             orig_dur = float(seg.get("duration") or 0.0)
             clip_dur = float(seg.get("clip_duration_sec") or 0.0)
             ap = str(seg.get("abs_path") or "").strip()
+            if clip_dur <= 0.1 and ap and Path(ap).exists():
+                try:
+                    clip_dur = float(probe_duration(find_binary("ffprobe"), Path(ap)) or 0.0)
+                    if clip_dur > 0.1:
+                        seg["clip_duration_sec"] = round(clip_dur, 2)
+                except Exception:
+                    pass
             max_end = clip_dur if clip_dur > st else (st + orig_dur * spd)
             for nxt_i in range(target_pos + 1, len(segs)):
                 nxt_s = segs[nxt_i]
@@ -5031,6 +5053,7 @@ def apply_ai_director_cut(plan: dict[str, Any], chapter_script: dict[str, Any]) 
                             except Exception:
                                 pass
 
+    plan["_director_cut_applied"] = True
     return {"shifted_chapters": shifted_cnt, "speed_ramps": speed_cnt}
 
 
@@ -5368,6 +5391,7 @@ def render_longform_ffmpeg_vlog(
             "amode": str(eff_clip_mode),
             "fp": face_privacy_cfg if isinstance(face_privacy_cfg, dict) else {},
             "pz": punch_zoom_wins,
+            "sync_v": 2,
         }
         cfg_hash = hashlib.sha1(json.dumps(sig_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
         seg_cache_dir = Path(resume_cache_dir) / f"segs_{cfg_hash}"
@@ -5438,7 +5462,7 @@ def render_longform_ffmpeg_vlog(
             vf = (
                 f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2',"
                 f"{hdr_prefix}"
-                f"scale={target_w}:{target_h}:flags=lanczos{zoom_expr},unsharp=3:3:0.35:3:3:0.0,"
+                f"scale={target_w}:{target_h}:flags=lanczos,fps=30{zoom_expr},unsharp=3:3:0.35:3:3:0.0,"
                 f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
             )
             color_tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
@@ -5451,7 +5475,7 @@ def render_longform_ffmpeg_vlog(
                 c_vf = (
                     f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2',"
                     f"{c_hdr_prefix}"
-                    f"scale={target_w}:{target_h}:flags=lanczos{zoom_expr},unsharp=3:3:0.35:3:3:0.0,"
+                    f"scale={target_w}:{target_h}:flags=lanczos,fps=30{zoom_expr},unsharp=3:3:0.35:3:3:0.0,"
                     f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
                 )
                 c_silent = bool(keep_clip_audio and (is_sped or not _has_audio_stream(ffprobe_bin, cand_p)))
@@ -5461,32 +5485,28 @@ def render_longform_ffmpeg_vlog(
                     _post_ss = max(0.0, cand_st - _pre_ss)
                     src_read_dur = round(cand_dur * seg_speed, 3) if is_sped else cand_dur
                     speed_f = f",setpts=(PTS-STARTPTS)/{seg_speed:.4f}" if is_sped else ""
+                    v_trim = f"trim=start={_post_ss:.3f}:duration={src_read_dur:.3f},setpts=PTS-STARTPTS{speed_f}"
+                    full_vf = f"{v_trim},{c_vf},tpad=stop_mode=clone:stop=-1"
                     if force_silent_audio:
-                        sil_vf = (
-                            f"trim=start={_post_ss:.3f}:duration={src_read_dur:.3f},setpts=PTS-STARTPTS{speed_f},{c_vf}"
-                            if (_post_ss > 0.01 or is_sped)
-                            else c_vf
-                        )
                         return [
                             ffmpeg_bin, "-y", "-ss", f"{_pre_ss:.3f}", "-i", str(cand_p),
                             "-f", "lavfi", "-t", f"{cand_dur:.3f}", "-i", "anullsrc=r=44100:cl=stereo",
-                            "-map", "0:v:0", "-map", "1:a:0", "-vf", sil_vf, "-fps_mode", "cfr",
+                            "-map", "0:v:0", "-map", "1:a:0", "-vf", full_vf, "-fps_mode", "cfr",
                             *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                             "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", "-t", f"{cand_dur:.3f}", str(seg_out),
                         ]
-                    eff_c_vf = f"setpts=(PTS-STARTPTS)/{seg_speed:.4f},{c_vf}" if is_sped else c_vf
                     c = [
                         ffmpeg_bin, "-y", "-ss", f"{_pre_ss:.3f}", "-i", str(cand_p),
-                        "-ss", f"{_post_ss:.3f}", "-t", f"{src_read_dur:.3f}",
-                        "-vf", eff_c_vf, "-fps_mode", "cfr", *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
+                        "-vf", full_vf, "-fps_mode", "cfr", *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                     ]
                     if keep_clip_audio:
                         _fo_st = max(0.05, cand_dur - 0.08)
                         _af_seg = (
-                            f"aresample=44100:async=1,apad,atrim=0:{cand_dur:.3f},asetpts=PTS-STARTPTS,"
+                            f"atrim=start={_post_ss:.3f}:duration={cand_dur:.3f},asetpts=PTS-STARTPTS,"
+                            f"aresample=44100:async=1:first_pts=0,apad,atrim=0:{cand_dur:.3f},asetpts=PTS-STARTPTS,"
                             f"afade=t=in:st=0:d=0.06,afade=t=out:st={_fo_st:.3f}:d=0.08"
                         )
-                        c.extend(["-af", _af_seg, "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2"])
+                        c.extend(["-af", _af_seg, "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", "-t", f"{cand_dur:.3f}"])
                     else:
                         c.extend(["-an", "-t", f"{cand_dur:.3f}"])
                     c.append(str(seg_out))
@@ -5676,7 +5696,7 @@ def render_longform_ffmpeg_vlog(
 
         for c_i, chunk_ovs in enumerate(ov_chunks):
             is_last_pass = (c_i == len(ov_chunks) - 1)
-            pass_out = output_mp4 if is_last_pass else (tmp_path / f"ov_pass_{c_i:02d}.mp4")
+            pass_out = output_mp4 if is_last_pass else (tmp_path / f"ov_pass_{c_i:02d}.mkv")
 
             comp_cmd = [ffmpeg_bin, "-y", "-i", str(cur_video_in)]
             next_idx = 1
@@ -5887,17 +5907,17 @@ def render_longform_ffmpeg_vlog(
             raw_full_clip = eff_clip_mode == "raw_full"
             if keep_clip_audio:
                 if raw_full_clip:
-                    filter_parts.append("[0:a]aresample=44100,aformat=channel_layouts=stereo[clipa]")
+                    filter_parts.append("[0:a]aresample=44100:async=1:first_pts=0,aformat=channel_layouts=stereo[clipa]")
                 elif has_voice:
                     clip_bed_vol = "1.12" if ambient_swell else "1.02"
                     filter_parts.append(
-                        f"[0:a]aresample=44100,aformat=channel_layouts=stereo,"
+                        f"[0:a]aresample=44100:async=1:first_pts=0,aformat=channel_layouts=stereo,"
                         f"acompressor=threshold=-24dB:ratio=3:attack=5:release=80:makeup=2,volume={clip_bed_vol}[clipa]"
                     )
                 else:
                     clip_bed_vol = "1.00" if ambient_swell else "0.95"
                     filter_parts.append(
-                        f"[0:a]aresample=44100,aformat=channel_layouts=stereo,"
+                        f"[0:a]aresample=44100:async=1:first_pts=0,aformat=channel_layouts=stereo,"
                         f"loudnorm=I=-16:TP=-1.5:LRA=11,volume={clip_bed_vol}[clipa]"
                     )
                 has_clip_bed = True

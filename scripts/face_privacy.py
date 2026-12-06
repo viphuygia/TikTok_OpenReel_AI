@@ -2344,6 +2344,77 @@ def _build_masked_frame_boxes(
     return frame_boxes
 
 
+def _probe_clip_fps_and_duration(clip_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[float, float]:
+    """Probe exact video stream FPS and container/audio duration via ffprobe."""
+    import json as _json
+    import shutil as _shutil
+
+    ff_p = Path(str(ffmpeg_bin or "ffmpeg"))
+    ffprobe_exe = "ffprobe"
+    if ff_p.name.lower().startswith("ffmpeg"):
+        cand = ff_p.with_name(ff_p.name.replace("ffmpeg", "ffprobe").replace("FFMPEG", "ffprobe"))
+        if cand.exists():
+            ffprobe_exe = str(cand)
+    if ffprobe_exe == "ffprobe" and not _shutil.which("ffprobe"):
+        return 0.0, 0.0
+
+    try:
+        out = subprocess.check_output(
+            [
+                ffprobe_exe,
+                "-v",
+                "error",
+                "-show_streams",
+                "-show_format",
+                "-of",
+                "json",
+                str(clip_path),
+            ],
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        info = _json.loads(out)
+    except Exception:
+        return 0.0, 0.0
+
+    fps_val = 0.0
+    v_dur = 0.0
+    a_dur = 0.0
+    for st in info.get("streams") or []:
+        ctype = str(st.get("codec_type") or "")
+        if ctype == "video" and fps_val <= 0.0:
+            for rate_key in ("avg_frame_rate", "r_frame_rate"):
+                raw_r = str(st.get(rate_key) or "").strip()
+                if "/" in raw_r:
+                    try:
+                        num_s, den_s = raw_r.split("/", 1)
+                        num, den = float(num_s), float(den_s)
+                        if den > 0 and num > 0:
+                            r = num / den
+                            if 1.0 <= r <= 120.0:
+                                fps_val = r
+                                break
+                    except Exception:
+                        pass
+            try:
+                v_dur = float(st.get("duration") or 0.0)
+            except Exception:
+                v_dur = 0.0
+        elif ctype == "audio" and a_dur <= 0.0:
+            try:
+                a_dur = float(st.get("duration") or 0.0)
+            except Exception:
+                a_dur = 0.0
+    try:
+        fmt_dur = float((info.get("format") or {}).get("duration") or 0.0)
+    except Exception:
+        fmt_dur = 0.0
+    dur_val = a_dur if a_dur > 0.1 else (v_dur if v_dur > 0.1 else fmt_dur)
+    return fps_val, max(0.0, dur_val)
+
+
 def apply_face_privacy_to_clip(
     clip_path: Path,
     project_root: Path,
@@ -2458,18 +2529,19 @@ def apply_face_privacy_to_clip(
     if not cap.isOpened():
         return False
 
+    probed_fps, probed_dur = _probe_clip_fps_and_duration(clip_path, ffmpeg_bin=ffmpeg_bin)
     orig_w = 0
     orig_h = 0
-    fps = 30.0
+    fps = probed_fps if 1.0 <= probed_fps <= 120.0 else 30.0
     total_frames = 0
     keyframes: list[tuple[int, list[dict[str, Any]]]] = []
     plate_keyframes: list[tuple[int, list[dict[str, Any]]]] = []
     try:
         orig_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
         orig_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
-        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
-        if fps < 1.0 or fps > 120.0:
-            fps = 30.0
+        if probed_fps <= 0.0:
+            cv_fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+            fps = cv_fps if (1.0 <= cv_fps <= 120.0) else 30.0
         known_total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         if orig_w <= 0 or orig_h <= 0:
             return False
@@ -2590,6 +2662,7 @@ def apply_face_privacy_to_clip(
         tmp_out.unlink(missing_ok=True)
 
     _out_fps = 30.0 if abs(fps - 30.0) < 0.25 else fps
+    expected_frames = int(round(probed_dur * _out_fps)) if probed_dur > 0.1 else 0
     cmd = [
         ffmpeg_bin,
         "-y",
@@ -2644,9 +2717,12 @@ def apply_face_privacy_to_clip(
         stderr=subprocess.PIPE,
     )
     broken_pipe = False
+    last_frame: np.ndarray | None = None
     try:
         fi = 0
         while True:
+            if expected_frames > 0 and fi >= expected_frames:
+                break
             ok, frame = cap2.read()
             if not ok or frame is None:
                 break
@@ -2654,12 +2730,13 @@ def apply_face_privacy_to_clip(
                 frame = cv2.resize(frame, (orig_w, orig_h), interpolation=cv2.INTER_LINEAR)
             boxes = frame_boxes.get(fi)
             if boxes:
-                _apply_roi_mask(cv2, frame, boxes, style, frame_idx=fi, fps=fps)
+                _apply_roi_mask(cv2, frame, boxes, style, frame_idx=fi, fps=_out_fps)
             pboxes = plate_frame_boxes.get(fi)
             if pboxes:
                 _apply_plate_mask(cv2, frame, pboxes, plate_style)
             if not frame.flags["C_CONTIGUOUS"]:
                 frame = np.ascontiguousarray(frame)
+            last_frame = frame
             if proc.stdin is not None:
                 try:
                     proc.stdin.write(memoryview(frame))
@@ -2667,6 +2744,21 @@ def apply_face_privacy_to_clip(
                     broken_pipe = True
                     break
             fi += 1
+        if (
+            not broken_pipe
+            and expected_frames > 0
+            and 0 < fi < expected_frames
+            and last_frame is not None
+            and (expected_frames - fi) <= int(round(_out_fps * 1.5))
+            and proc.stdin is not None
+        ):
+            while fi < expected_frames:
+                try:
+                    proc.stdin.write(memoryview(last_frame))
+                except BrokenPipeError:
+                    broken_pipe = True
+                    break
+                fi += 1
     finally:
         cap2.release()
         if proc.stdin is not None:
