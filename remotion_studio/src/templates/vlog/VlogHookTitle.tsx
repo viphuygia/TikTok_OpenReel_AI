@@ -41,6 +41,27 @@ export const VlogHookTitle: React.FC<VlogHookTitleProps> = ({
   const titleFs = isLandscape ? Math.round(height * 0.056) : Math.round(width * 0.068);
   const subFs = isLandscape ? Math.round(height * 0.032) : Math.round(width * 0.042);
 
+  const subChars = subtitle ? Array.from(subtitle) : [];
+  const typeStart = 4;
+  const typeEnd = Math.max(typeStart + 8, Math.round(durationInFrames * 0.56));
+  const typedCount = subChars.length
+    ? Math.max(
+        0,
+        Math.min(
+          subChars.length,
+          Math.round(
+            interpolate(frame, [typeStart, typeEnd], [0, subChars.length], {
+              extrapolateLeft: 'clamp',
+              extrapolateRight: 'clamp',
+            })
+          )
+        )
+      )
+    : 0;
+  const typedSubtitle = subChars.slice(0, typedCount).join('');
+  const isTyping = subChars.length > 0 && frame >= typeStart && typedCount < subChars.length;
+  const showCaret = isTyping && Math.floor(frame / 4) % 2 === 0;
+
   return (
     <AbsoluteFill
       style={{
@@ -111,7 +132,8 @@ export const VlogHookTitle: React.FC<VlogHookTitleProps> = ({
               maxWidth: '92%',
             }}
           >
-            {subtitle}
+            {typedSubtitle}
+            {showCaret ? <span style={{ opacity: 0.9 }}>|</span> : null}
           </div>
         ) : null}
       </div>

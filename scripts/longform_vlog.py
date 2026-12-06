@@ -3844,7 +3844,27 @@ def build_longform_voice_and_srt(
     placed_sentences: list[tuple[float, float, str]] = []
     sfx_events: list[dict[str, Any]] = []
     if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
-        sfx_events.append({"t": round(float(ov_win[0]) + 0.12, 3), "kind": "whoosh", "gain": 0.42})
+        ov_s0, ov_e0 = float(ov_win[0]), float(ov_win[1])
+        ov_segs_all = [s for s in (plan.get("segments") or []) if isinstance(s, dict) and s.get("is_overview")]
+        if is_flash_ov:
+            cut_sfx_kind = "snap_finger" if str(content_vibe or "").strip() in ("vlog_genz", "pov_comedy") else "camera_shutter"
+            sfx_events.append({"t": round(ov_s0 + 0.05, 3), "kind": "whoosh", "gain": 0.36})
+            for ov_seg_item in ov_segs_all[1:]:
+                t_cut = float(ov_seg_item.get("timeline_start") or 0.0)
+                if t_cut > ov_s0 + 0.12 and t_cut < ov_e0 - 0.18:
+                    sfx_events.append({"t": round(t_cut, 3), "kind": cut_sfx_kind, "gain": 0.34})
+            if ov_e0 - ov_s0 >= 1.2:
+                sfx_events.append({"t": round(max(ov_s0 + 0.25, ov_e0 - 0.78), 3), "kind": "riser_short", "gain": 0.35})
+            sfx_events.append({"t": round(max(ov_s0 + 0.2, ov_e0 - 0.04), 3), "kind": "bass_drop_soft", "gain": 0.46})
+        else:
+            sfx_events.append({"t": round(ov_s0 + 0.12, 3), "kind": "whoosh", "gain": 0.42})
+            for ov_seg_item in ov_segs_all[1:]:
+                t_cut = float(ov_seg_item.get("timeline_start") or 0.0)
+                if t_cut > ov_s0 + 0.4 and t_cut < ov_e0 - 0.4:
+                    sfx_events.append({"t": round(t_cut, 3), "kind": "swoosh_soft", "gain": 0.26})
+            if ov_e0 - ov_s0 >= 2.0:
+                sfx_events.append({"t": round(max(ov_s0 + 0.5, ov_e0 - 0.80), 3), "kind": "riser_short", "gain": 0.30})
+            sfx_events.append({"t": round(max(ov_s0 + 0.4, ov_e0 - 0.04), 3), "kind": "bass_drop_soft", "gain": 0.40})
     chaps_with_inline_sfx: set[int] = set()
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
     speech_tl_windows: list[tuple[float, float]] = []
@@ -6102,7 +6122,8 @@ def render_longform_ffmpeg_vlog(
 
             src_p = Path(seg["abs_path"])
             st = float(seg.get("start") or 0.0)
-            dur = max(0.5, round(float(seg.get("duration") or 3.0) * 30.0) / 30.0)
+            min_seg_dur = 0.15 if seg.get("is_flash_cut") else 0.5
+            dur = max(min_seg_dur, round(float(seg.get("duration") or 3.0) * 30.0) / 30.0)
             seg_tl_st = float(seg.get("timeline_start") or 0.0)
             seg_tl_en = float(seg.get("timeline_end") or (seg_tl_st + dur))
             seg_speed = max(1.0, min(3.0, float(seg.get("speed") or 1.0)))
@@ -6114,7 +6135,7 @@ def render_longform_ffmpeg_vlog(
             fade_part = (
                 ",fade=t=in:st=0:d=0.20:color=white"
                 if (seg.get("is_chapter_start") and idx > 1)
-                else ("" if seg.get("is_flash_cut") else (",fade=t=in:st=0:d=0.14" if (use_flash and idx > 1) else ""))
+                else ((",fade=t=in:st=0:d=0.06:color=white" if idx > 1 else "") if seg.get("is_flash_cut") else (",fade=t=in:st=0:d=0.14" if (use_flash and idx > 1) else ""))
             )
             color_filter = COLOR_PRESET_FILTERS.get(str(color_preset or "natural"), COLOR_PRESET_FILTERS["natural"])
             _auto_broll_zoom = (not use_zoom) and (not seg.get("has_speech")) and dur >= 3.0 and (idx % 3 == 0) and max(target_w, target_h) <= 2200
@@ -6630,7 +6651,28 @@ def render_longform_ffmpeg_vlog(
                 has_clip_bed = True
             if bgm_idx is not None:
                 base_bgm_vol = min(float(bgm_volume), 0.24) if has_voice else float(bgm_volume)
-                if bgm_drop_wins:
+                ov_bgm_win = plan.get("overview_window")
+                is_flash_bgm = (
+                    isinstance(ov_bgm_win, (list, tuple))
+                    and len(ov_bgm_win) == 2
+                    and float(ov_bgm_win[1]) > float(ov_bgm_win[0]) + 0.8
+                    and str(plan.get("overview_mode") or "").strip().lower() == "flash_cut"
+                )
+                bgm_fade_in_d = 0.15 if is_flash_bgm else 1.5
+                if is_flash_bgm:
+                    ov_e_b = float(ov_bgm_win[1])
+                    intro_bgm_v = min(0.62, max(0.46, base_bgm_vol * 2.8))
+                    if bgm_drop_wins:
+                        drop_cond = "+".join(f"between(t,{ds:.2f},{de:.2f})" for ds, de in bgm_drop_wins)
+                        normal_expr = f"if({drop_cond},0.02,{base_bgm_vol:.3f})"
+                    else:
+                        normal_expr = f"{base_bgm_vol:.3f}"
+                    ramp_expr = f"({intro_bgm_v:.3f}-({intro_bgm_v:.3f}-{base_bgm_vol:.3f})*((t-{ov_e_b:.2f})/0.45))"
+                    bgm_vol_expr = (
+                        f"volume='if(lt(t,{ov_e_b:.2f}),{intro_bgm_v:.3f},"
+                        f"if(lt(t,{ov_e_b + 0.45:.2f}),{ramp_expr},{normal_expr}))':eval=frame"
+                    )
+                elif bgm_drop_wins:
                     drop_cond = "+".join(f"between(t,{ds:.2f},{de:.2f})" for ds, de in bgm_drop_wins)
                     bgm_vol_expr = f"volume='if({drop_cond},0.02,{base_bgm_vol:.3f})':eval=frame"
                 else:
@@ -6638,7 +6680,7 @@ def render_longform_ffmpeg_vlog(
                 bgm_fade_out_st = max(2.0, float(plan.get("target_duration_sec") or 300.0) - 2.5)
                 filter_parts.append(
                     f"[{bgm_idx}:a]aresample=44100,aformat=channel_layouts=stereo,{bgm_vol_expr},"
-                    f"afade=t=in:st=0:d=1.5,afade=t=out:st={bgm_fade_out_st:.2f}:d=2.5[bgma]"
+                    f"afade=t=in:st=0:d={bgm_fade_in_d:.2f},afade=t=out:st={bgm_fade_out_st:.2f}:d=2.5[bgma]"
                 )
                 has_bgm_bed = True
 

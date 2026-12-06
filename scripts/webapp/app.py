@@ -7820,6 +7820,32 @@ def _execute_longform_vlog_pipeline(
         ai_src_lbl = str(spec.get("ai_source") or ch_script.get("ai_source") or "snapshot")
         ai_err_list = [str(e) for e in (spec.get("ai_errors") or []) if str(e).strip()]
 
+        snap_lf_cfg: dict[str, Any] = {}
+        try:
+            snap_lf_p = proj_ws / "longform_config.json"
+            if snap_lf_p.exists():
+                snap_lf_cfg = json.loads(snap_lf_p.read_text(encoding="utf-8-sig"))
+                if not isinstance(snap_lf_cfg, dict):
+                    snap_lf_cfg = {}
+        except Exception:
+            snap_lf_cfg = {}
+        series_name_eff = str(spec.get("series_name") or getattr(req, "series_name", "") or snap_lf_cfg.get("series_name") or "").strip()
+        series_ep_idx_eff = int(spec.get("series_ep_index") or getattr(req, "series_ep_index", 0) or snap_lf_cfg.get("series_ep_index") or 0)
+        series_ep_tot_eff = int(spec.get("series_ep_total") or getattr(req, "series_ep_total", 0) or snap_lf_cfg.get("series_ep_total") or 0)
+        show_sb_eff = bool(getattr(req, "show_series_badge", True))
+        if snap_lf_cfg.get("show_series_badge") is False and getattr(req, "show_series_badge", True) is True:
+            show_sb_eff = False
+        series_badge_label = str(spec.get("series_badge") or "").strip()
+        if show_sb_eff and not series_badge_label and (series_name_eff or series_ep_idx_eff > 0):
+            if series_name_eff and series_ep_idx_eff > 0:
+                tot_s = f"/{series_ep_tot_eff}" if series_ep_tot_eff > 0 else ""
+                series_badge_label = f"{series_name_eff} · TẬP {series_ep_idx_eff}{tot_s}"
+            elif series_ep_idx_eff > 0:
+                tot_s = f"/{series_ep_tot_eff}" if series_ep_tot_eff > 0 else ""
+                series_badge_label = f"SERIES · TẬP {series_ep_idx_eff}{tot_s}"
+            else:
+                series_badge_label = series_name_eff
+
         eff_voice_wav = snap.get("voice_wav")
         eff_srt_path = snap.get("srt_path")
         eff_audio_cues = spec.get("audio_cues")
