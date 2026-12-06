@@ -8768,6 +8768,19 @@
           const el = document.getElementById('longform-overview-hook');
           if (el) el.value = cfg.overview_hook_text || '';
         }
+        if (cfg.secondary_voice_preset !== undefined) {
+          const el = document.getElementById('auto-secondary-voice');
+          if (el) el.value = cfg.secondary_voice_preset || '';
+        }
+        if (cfg.dual_voice_mode) {
+          const el = document.getElementById('auto-dual-voice-mode');
+          if (el) el.value = cfg.dual_voice_mode;
+        }
+        if (cfg.dialogue_persona !== undefined) {
+          const el = document.getElementById('auto-dialogue-persona');
+          if (el) el.value = cfg.dialogue_persona || '';
+        }
+        if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
         if (cfg.overview_hook_style !== undefined) {
           const el = document.getElementById('longform-overview-hook-style');
           if (el) el.value = cfg.overview_hook_style || 'auto';
@@ -11888,6 +11901,10 @@
       };
       const aiSrcTxt = m.ai_source ? (aiSourceMap[m.ai_source] || m.ai_source) : '';
       const aiErrs = Array.isArray(m.ai_errors) ? m.ai_errors.filter(Boolean) : [];
+      const dualModeMap = { dialogue: 'Đối thoại 2 người', by_chapter: 'Xen kẽ theo chương', alternate: 'Xen kẽ từng đoạn' };
+      const secVoiceTxt = m.secondary_voice_preset
+        ? ` + ${m.secondary_voice_preset} (${dualModeMap[m.dual_voice_mode] || m.dual_voice_mode || 'by_chapter'})`
+        : '';
       const lines = [
         `📅 Tạo lúc: ${m.created_at || ''}`,
         `🎬 Chế độ: ${m.mode || ''} (${m.aspect_ratio || ''} · ${m.quality || m.engine || ''}${durTxt ? ` · ${durTxt}` : ''})`,
@@ -11896,7 +11913,7 @@
         m.insert_clip_warning ? `⚠️ Cảnh báo clip chèn: ${m.insert_clip_warning}` : '',
         vibeTxt ? `🎭 Vibe: ${vibeTxt}` : '',
         pacingTxt ? `⚡ Tiết tấu: ${pacingTxt}` : '',
-        `🎙️ Giọng đọc: ${m.voice_preset || ''}${m.mute_voice ? ' (Đã tắt)' : ''}${m.clip_audio_mode === 'raw_full' ? ' · Giữ nguyên âm gốc 100%' : (m.keep_clip_audio ? ' · Giữ âm gốc (Auto-Duck)' : '')}`,
+        `🎙️ Giọng đọc: ${m.voice_preset || ''}${secVoiceTxt}${m.mute_voice ? ' (Đã tắt)' : ''}${m.clip_audio_mode === 'raw_full' ? ' · Giữ nguyên âm gốc 100%' : (m.keep_clip_audio ? ' · Giữ âm gốc (Auto-Duck)' : '')}`,
         `🎵 Nhạc nền: ${m.bgm_track || 'Mặc định'}${m.bgm_reason ? ` (${m.bgm_reason})` : ''}`,
         `🎨 Tiêu đề & Màu: ${m.title_style || m.visual_theme || 'auto'}${colorTxt ? ` · Màu: ${colorTxt}` : ''}${m.enable_motion_zoom ? ' · Zoom động' : ''}`,
         `💬 Phụ đề: ${m.hide_subtitles ? 'Đã ẩn' : `${m.subtitle_style || 'mặc định'} (${subLangMap[m.subtitle_lang || 'vi'] || m.subtitle_lang || 'vi'})`}`,

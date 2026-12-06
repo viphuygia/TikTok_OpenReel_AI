@@ -2438,14 +2438,15 @@ def generate_longform_chapter_script(
             f"  * Vai diễn cặp đôi: {vibe_duo}\n"
             f"{persona_line}"
             '  * Mỗi phần tử trong `"narration_blocks"` BẮT BUỘC có trường `"speaker": "A"` hoặc `"speaker": "B"`.\n'
-            "  * Viết thành các lượt ĐỐI ĐÁP NGẮN GỌN (10–18 từ/lượt, 3–6 lượt mỗi chương ở cảnh B-roll) — có HỎI, ĐÁP, PHẢN BIỆN, TRÊU NHẸ hoặc NỐI Ý trực tiếp với câu liền trước.\n"
+            "  * Viết thành các lượt ĐỐI ĐÁP NGẮN GỌN (10–16 từ/lượt, 5–7 lượt đối đáp mỗi chương, trung bình 1 lượt mỗi 8–12 giây để không bị khoảng trống im lặng quá dài) — có HỎI, ĐÁP, PHẢN BIỆN, TRÊU NHẸ hoặc NỐI Ý trực tiếp với câu liền trước.\n"
             '  * CẤM độc thoại 3 lượt liên tiếp cùng 1 speaker, CẤM 2 người nói lặp ý nhau, và TUYỆT ĐỐI KHÔNG viết chữ "A:" hoặc "B:" vào trong `"text"`.\n'
         )
         dialogue_blocks_schema = (
             '      "narration_blocks": [\n'
-            '        {"speaker": "A", "offset_ratio": 0.12, "text": "Lời thoại người A mở tình huống/đặt nghi vấn (~12-16 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.38, "text": "Lời thoại người B phản hồi/hỏi ngược/tung hứng ngay (~10-15 từ)."},\n'
-            '        {"speaker": "A", "offset_ratio": 0.68, "text": "Lời thoại người A chốt ý hoặc dẫn sang chi tiết tiếp (~12-16 từ)."}\n'
+            '        {"speaker": "A", "offset_ratio": 0.10, "text": "Lời thoại người A mở tình huống/đặt nghi vấn (~12-16 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.30, "text": "Lời thoại người B phản hồi/hỏi ngược/tung hứng ngay (~10-15 từ)."},\n'
+            '        {"speaker": "A", "offset_ratio": 0.54, "text": "Lời thoại người A giải thích hoặc chỉ chi tiết đắt (~12-16 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.76, "text": "Lời thoại người B chốt cảm xúc hoặc chuyển ý sang cảnh tiếp (~10-15 từ)."}\n'
             '      ]\n'
         )
 
@@ -2884,7 +2885,7 @@ def generate_longform_chapter_script(
         if ci == n_chap - 1 and n_chap > 2:
             phase_key = "closing"
 
-        max_blks = max(6, blocks_per_chap)
+        max_blks = max(8 if bool(dialogue_mode) else 6, blocks_per_chap)
         for bi, blk in enumerate(raw_blocks[:max_blks]):
             if not isinstance(blk, dict):
                 continue
@@ -3711,6 +3712,9 @@ def build_longform_voice_and_srt(
                     return True
             except Exception:
                 pass
+        if slot_idx != 0:
+            print(f"[LongForm Dual-Voice Fallback] Giọng phụ (slot {slot_idx}) lỗi mọi engine -> fallback về giọng chính (slot 0) để không mất câu thoại & phụ đề.")
+            return _synth_one_sentence(sent_txt, out_w, slot_idx=0, seed_val=seed_val)
         return False
 
     # Pass 1: Synthesize all blocks sentence-by-sentence with 0.85s natural breathing pauses
@@ -4512,21 +4516,30 @@ def render_vlog_remotion_overlays(
         stk_style = str(sticker_style or "pill_minimal").strip().lower()
         if stk_style not in {"pill_minimal", "ai_director_rich", "hybrid", "ai_vision_pointer", "ai_pop_sticker"}:
             stk_style = "pill_minimal"
-        if stk_mode != "off" and (stk or ch.get("visual_cues")) and (ch_end - ch_start) >= 10.0:
+        if stk_mode != "off" and (ch_end - ch_start) >= 10.0:
             if stk_style == "pill_minimal":
+                stk_eff = stk
+                if not stk_eff:
+                    _vc0 = next((c for c in (ch.get("visual_cues") or []) if isinstance(c, dict)), None)
+                    stk_eff = {
+                        "emoji": str((_vc0 or {}).get("emoji") or "✨"),
+                        "label": str((_vc0 or {}).get("label") or ch.get("chapter_title") or f"PHẦN {c_idx}")[:28],
+                        "sublabel": str((_vc0 or {}).get("sublabel") or ch.get("chapter_subtitle") or "")[:36],
+                        "position": str((_vc0 or {}).get("position") or ""),
+                    }
                 stk_ratios = [0.32, 0.70] if stk_mode == "rich" else [0.45]
                 for s_i, s_rat in enumerate(stk_ratios):
                     stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * s_rat)
-                    if stk_t < min(ch_end - 1.5, total_dur - 5.5) and stk:
+                    if stk_t < min(ch_end - 1.5, total_dur - 5.5) and stk_eff:
                         _sec_pool = ["context_note", "reaction_bubble", "free_pop"]
                         _pm_variant = _sec_pool[(c_idx + s_i) % len(_sec_pool)] if s_i > 0 else "pill"
                         _render_one(
                             "VlogStickerOverlay",
                             {
-                                "emoji": str(stk.get("emoji") or "✨"),
-                                "label": str(stk.get("label") or ch.get("chapter_title") or "KHOẢNH KHẮC"),
-                                "sublabel": str(stk.get("sublabel") or ""),
-                                "position": str(stk.get("position") or ("top-right" if (c_idx + s_i) % 2 == 1 else "top-left")),
+                                "emoji": str(stk_eff.get("emoji") or "✨"),
+                                "label": str(stk_eff.get("label") or ch.get("chapter_title") or "KHOẢNH KHẮC"),
+                                "sublabel": str(stk_eff.get("sublabel") or ""),
+                                "position": str(stk_eff.get("position") or ("top-right" if (c_idx + s_i) % 2 == 1 else "top-left")),
                                 "variant": _pm_variant,
                                 "accentColor": accent_color,
                                 "durationSec": 4.5,
@@ -6400,7 +6413,7 @@ def render_longform_ffmpeg_vlog(
             fade_part = (
                 ",fade=t=in:st=0:d=0.20:color=white"
                 if (seg.get("is_chapter_start") and idx > 1)
-                else ((",fade=t=in:st=0:d=0.06:color=white" if idx > 1 else "") if seg.get("is_flash_cut") else (",fade=t=in:st=0:d=0.14" if (use_flash and idx > 1) else ""))
+                else ("" if seg.get("is_flash_cut") else (",fade=t=in:st=0:d=0.14" if (use_flash and idx > 1) else ""))
             )
             color_filter = COLOR_PRESET_FILTERS.get(str(color_preset or "natural"), COLOR_PRESET_FILTERS["natural"])
             _auto_broll_zoom = (not use_zoom) and (not seg.get("has_speech")) and dur >= 3.0 and (idx % 3 == 0) and max(target_w, target_h) <= 2200

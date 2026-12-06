@@ -8147,19 +8147,34 @@ def _execute_longform_vlog_pipeline(
             and (time.time() - ckpt_step3_path.stat().st_mtime) < 259200
         )
         ch_script = None
+        _want_dialogue = bool(
+            str(getattr(req, "secondary_voice_preset", "") or "").strip()
+            and str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower() == "dialogue"
+        )
         if (not is_smoke_test) and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok) and ch_json_path.exists():
             try:
                 loaded_cs = json.loads(ch_json_path.read_text(encoding="utf-8-sig"))
                 if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
-                    plan_chs = plan.get("chapters") or []
-                    for ci, ch in enumerate(loaded_cs["chapters"]):
-                        if ci < len(plan_chs):
-                            ch["start_sec"] = float(plan_chs[ci].get("start_sec") or ch.get("start_sec") or 0.0)
-                            ch["end_sec"] = float(plan_chs[ci].get("end_sec") or ch.get("end_sec") or actual_target)
-                    if req_vlog_title:
-                        loaded_cs["video_title"] = req_vlog_title
-                    loaded_cs["ai_source"] = "user_edited"
-                    ch_script = loaded_cs
+                    _has_spk_b = any(
+                        isinstance(b, dict)
+                        and str(b.get("speaker") or "").strip().upper() in ("B", "2", "SECONDARY", "COHOST")
+                        for _ch in loaded_cs["chapters"]
+                        for b in (_ch.get("narration_blocks") or [])
+                    )
+                    if _want_dialogue and not _has_spk_b:
+                        _update_pipeline(
+                            log_line="[Bước 2/5] Kịch bản cũ là đơn thoại (không có speaker B) -> bỏ qua preserve để AI viết lại kịch bản Đối thoại 2 người."
+                        )
+                    else:
+                        plan_chs = plan.get("chapters") or []
+                        for ci, ch in enumerate(loaded_cs["chapters"]):
+                            if ci < len(plan_chs):
+                                ch["start_sec"] = float(plan_chs[ci].get("start_sec") or ch.get("start_sec") or 0.0)
+                                ch["end_sec"] = float(plan_chs[ci].get("end_sec") or ch.get("end_sec") or actual_target)
+                        if req_vlog_title:
+                            loaded_cs["video_title"] = req_vlog_title
+                        loaded_cs["ai_source"] = "user_edited"
+                        ch_script = loaded_cs
             except Exception:
                 ch_script = None
 
