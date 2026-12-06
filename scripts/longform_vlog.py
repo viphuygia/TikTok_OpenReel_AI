@@ -1274,7 +1274,15 @@ def _score_segment_visual_quality(abs_path: str, time_sec: float) -> float:
         top_edges = float(edges[:h_cut, :].mean())
         bot_edges = float(edges[h_cut:, :].mean())
         top_score = 14.0 if (top_edges >= bot_edges * 0.68 or bot_edges < 5.0) else 5.0
-        return round(min(100.0, max(0.0, sharp_score + bright_score + sat_score + top_score)), 2)
+        center_edges = float(edges[20:70, 35:125].mean())
+        raw_score = sharp_score + bright_score + sat_score + top_score
+        if lap_var < 35.0:
+            raw_score *= 0.25
+        elif lap_var < 65.0:
+            raw_score *= 0.55
+        if center_edges < 4.5:
+            raw_score = max(0.0, raw_score - 22.0)
+        return round(min(100.0, max(0.0, raw_score)), 2)
     except Exception:
         return 50.0
 
@@ -2657,6 +2665,11 @@ def generate_longform_chapter_script(
         if str(content_vibe or "").strip() in _non_review_vibes
         else "- GIỌNG REVIEW NHẬT KÝ ĐỜI THƯỜNG: Viết như người bạn đang kể lại trải nghiệm thật — câu ngắn gãy gọn, có cảm nhận khen/chê thẳng thắn (VD đồ ăn ổn hay tạm, trời đẹp hay đổ mưa bất ngờ, điểm chấm vui nếu hợp ngữ cảnh), có chi tiết nhỏ đắt giá thay vì liệt kê lịch trình.\n"
     )
+    _narration_density_rule = (
+        f"- ĐỘ DÀI & ĐỘ PHỦ ĐỐI THOẠI (BẮT BUỘC): Viết đủ {max(4, dlg_turns_target)} lượt thoại ngắn (10-15 từ/lượt) rải đều từ `offset_ratio` 0.06 đến 0.86; KHÔNG được co cụm chỉ viết 1-2 đoạn ở đầu chương kể cả khi gặp nhãn `[Thoại gốc >=30%]` (vì đó có thể chỉ là tiếng ồn nền/sảnh chờ) — tuyệt đối không để trống im lặng quá 15 giây liên tiếp.\n"
+        if bool(dialogue_mode)
+        else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, viết ít nhất {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
+    )
     json_prompt = (
         f"Bạn là Đạo diễn Vlog YouTube & TikTok chuyên nghiệp có TOÀN QUYỀN SÁNG TẠO. Hãy viết kịch bản & chỉ đạo dựng cho video Vlog dài {total_dur:.0f} giây (~{total_dur/60:.1f} phút) "
         f"chia thành {n_chap} Chương theo trình tự thời gian:\n{chapter_desc}\n\n"
@@ -2674,7 +2687,7 @@ def generate_longform_chapter_script(
         f"{_tone_rule_line}"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
-        "- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI: Các `narration_blocks` trong mỗi chương phải đặt `offset_ratio` tăng dần đều từ ~0.06 tới ~0.85; mỗi đoạn CHỈ nói về hình ảnh xuất hiện TẠI hoặc TRƯỚC mốc `offset_ratio` đó, TUYỆT ĐỐI không nói trước cảnh sau khi hình chưa lên.\n"
+        "- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI: Các `narration_blocks` trong mỗi chương phải đặt `offset_ratio` tăng dần đều từ ~0.06 tới ~0.85; mỗi đoạn CHỈ nói về hình ảnh xuất hiện TẠI hoặc TRƯỚC mốc `offset_ratio` đó — đoạn đầu (0.06–0.35) CHỈ tả các ảnh đầu chương, đoạn giữa (0.36–0.62) tả ảnh giữa chương, đoạn cuối (0.63–0.86) mới tả ảnh cuối chương. TUYỆT ĐỐI KHÔNG spoil hay nói trước đồ ăn/sự vật ở ảnh cuối khi video mới ở 1/3 đầu chương.\n"
         "- PHONG CÁCH ĐẠO DIỄN: Nếu Chủ đề/Ghi chú có chỉ định vai diễn đột phá (như Thám tử điều tra, POV Hài hước, Phóng sự kịch tính...), hãy nhập vai TRIỆT ĐỂ giọng điệu đó (đặt câu hỏi bí ẩn, châm biếm duyên dáng hoặc dẫn dắt hồi hộp); nếu không chỉ định thì giữ giọng kể chuyện tự nhiên.\n"
         "- QUYỀN ĐẠO DIỄN TOÀN DIỆN:\n"
         "  * Bạn tự thiết kế 2-5 `visual_cues` (sticker/overlay sáng tạo) mỗi chương, kèm `at_sec` (mốc giây chính xác nếu bám câu thoại/khoảnh khắc đắt) và `duration_sec` (`2.0` đến `5.5` giây) theo đúng nhịp cảnh, KHÔNG cần dùng mẫu sáo rỗng.\n"
@@ -2684,7 +2697,7 @@ def generate_longform_chapter_script(
         "  * `punch_zoom_at`: danh sách mốc giây timeline (VD: `[18.5]`) để nhấn zoom đột ngột vào khoảnh khắc hài/bất ngờ ở bất kỳ vibe nào.\n"
         f"{director_rules}"
         f"{pacing_prompt_rule}"
-        f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, chia 1-6 đoạn ngắn {word_range_hint} rải đều), nhưng chương nào có `[Thoại gốc >=30%]` HÃY chủ động viết ít (1-2 đoạn ngắn) để nhường sân cho tiếng nhân vật.\n"
+        f"{_narration_density_rule}"
         "- Viết dàn trải đều theo nhịp câu chuyện tới tận chương cuối, không lặp câu giữa các chương.\n"
         "- TUYỆT ĐỐI KHÔNG nhắc giỏ hàng, chốt đơn, freeship hay bán hàng.\n"
         "- Trả về DUY NHẤT JSON hợp lệ theo đúng cấu trúc sau (không giải thích thêm):\n"
@@ -4215,8 +4228,9 @@ def build_longform_voice_and_srt(
         for b_idx_c, b_info in enumerate(ch_blocks):
             b_pcm = b_info["pcm"]
             cur_slot_c = int(b_info.get("voice_slot") or 0)
+            prev_slot_before = prev_slot_in_ch
             _turn_gap = 0.24 if dmode == "dialogue" else 0.40
-            if prev_slot_in_ch is not None and cur_slot_c != prev_slot_in_ch:
+            if prev_slot_before is not None and cur_slot_c != prev_slot_before:
                 cursor_t = max(cursor_t, cursor_t)
                 min_gap_eff = max(min_gap, _turn_gap)
             else:
@@ -4226,8 +4240,9 @@ def build_longform_voice_and_srt(
                 is_clustered_reply = (
                     dmode == "dialogue"
                     and (b_idx_c % 2 == 1)
-                    and (prev_slot_in_ch is not None)
-                    and (cur_slot_c != prev_slot_in_ch)
+                    and (prev_slot_before is not None)
+                    and (cur_slot_c != prev_slot_before)
+                    and not (n_c == 2 and ch_span >= 35.0)
                 )
                 rem_speech = sum(block_durs[b_idx_c:])
                 rem_gaps = 0.14 * max(0, n_c - 1 - b_idx_c)
@@ -4238,7 +4253,7 @@ def build_longform_voice_and_srt(
                 else:
                     if dmode == "dialogue":
                         n_pairs = max(1, (n_c + 1) // 2)
-                        even_ratio = float(b_idx_c // 2) / float(n_pairs)
+                        even_ratio = 0.05 + (float(b_idx_c // 2) / float(n_pairs)) * 0.80
                     else:
                         even_ratio = float(b_idx_c) / float(n_c)
                     raw_off = b_info.get("offset_ratio")
@@ -5229,9 +5244,9 @@ def srt_to_ass_file(
 ) -> Path:
     """Convert SRT subtitles into AI-directed Vlog ASS subtitles across 5 distinct visual presets."""
     is_landscape = width > height
-    font_size = int(round(height * (0.040 if is_landscape else 0.033)))
+    font_size = int(round(height * (0.047 if is_landscape else 0.038)))
     if str(subtitle_style or "").strip() == "aesthetic_clean":
-        font_size = max(14, int(round(font_size * 0.90)))
+        font_size = max(15, int(round(font_size * 0.90)))
     margin_v = int(round(height * (0.056 if is_landscape else 0.165)))
     margin_lr = int(round(width * 0.07))
     outline_px = max(1, int(round(font_size * 0.055)))
@@ -5239,7 +5254,7 @@ def srt_to_ass_file(
     sub_lang = str(subtitle_lang or "vi").strip().lower()
     if sub_lang not in ("vi", "bilingual", "en"):
         sub_lang = "vi"
-    en_font_size = max(10, int(round(font_size * 0.72)))
+    en_font_size = max(12, int(round(font_size * 0.72)))
 
     thick_bump = 1 if font_size >= 24 else 0
     presets = {
@@ -5281,8 +5296,8 @@ def srt_to_ass_file(
         },
         "cinema_box": {
             "primary": "&H00F8FAFC",
-            "outline_col": "&HB50B101B",
-            "back_col": "&HB50B101B",
+            "outline_col": "&H680B101B",
+            "back_col": "&H680B101B",
             "border_style": 3,
             "outline": max(4, int(round(font_size * 0.25))),
             "shadow": 0,
