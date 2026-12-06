@@ -1019,15 +1019,14 @@
         </div>
         <div id="auto-queue-list" class="space-y-1.5"></div>
       </div>
-      <div class="px-3 sm:px-5 py-3 border-t border-zinc-800 flex flex-col items-end gap-2 bg-zinc-950/60 shrink-0">
-        <div class="w-full flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-          <button type="button" onclick="addCurrentConfigToRenderQueue()" title="Lưu cấu hình Project đang chọn (Ngắn hoặc Dài) vào hàng đợi để chạy ghép nhiều kiểu liên tiếp" class="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-[11px] sm:text-xs font-semibold text-amber-200">➕ Thêm vào hàng đợi</button>
-          <button type="button" onclick="toggleAutoSeriesPanel()" title="Nhập 1 Brief chung cho 2-6 video, AI đánh giá &amp; nối mạch Tập trước ↔ Tập sau và lưu liên kết" class="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/45 text-[11px] sm:text-xs font-semibold text-indigo-200">🔗 Liên kết Series</button>
-          <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số chung hiện tại (Vibe, Tiết tấu, Giọng, Nhạc, Phụ đề, Chất lượng, Che mặt...) làm mặc định cho mọi lần mở sau" class="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] sm:text-xs font-semibold text-cyan-200">💾 Lưu làm mặc định</button>
+      <div class="px-3 sm:px-5 py-2.5 sm:py-3 border-t border-zinc-800 flex flex-col items-stretch sm:items-end gap-1.5 sm:gap-2 bg-zinc-950/60 shrink-0">
+        <div class="w-full grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-1.5 sm:gap-2">
+          <button type="button" onclick="addCurrentConfigToRenderQueue()" title="Lưu cấu hình Project đang chọn (Ngắn hoặc Dài) vào hàng đợi để chạy ghép nhiều kiểu liên tiếp" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-[11px] sm:text-xs font-semibold text-amber-200 text-center truncate">➕ <span class="sm:hidden">Hàng đợi</span><span class="hidden sm:inline">Thêm vào hàng đợi</span></button>
+          <button type="button" onclick="toggleAutoSeriesPanel()" title="Nhập 1 Brief chung cho 2-6 video, AI đánh giá &amp; nối mạch Tập trước ↔ Tập sau và lưu liên kết" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/45 text-[11px] sm:text-xs font-semibold text-indigo-200 text-center truncate">🔗 <span class="sm:hidden">Series</span><span class="hidden sm:inline">Liên kết Series</span></button>
+          <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số chung hiện tại (Vibe, Tiết tấu, Giọng, Nhạc, Phụ đề, Chất lượng, Che mặt...) làm mặc định cho mọi lần mở sau" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] sm:text-xs font-semibold text-cyan-200 text-center truncate">💾 <span class="sm:hidden">Mặc định</span><span class="hidden sm:inline">Lưu làm mặc định</span></button>
         </div>
-        <div class="w-full flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-          <button type="button" onclick="closeAutoPipelineModal()" class="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[11px] sm:text-xs text-zinc-200">Hủy</button>
-          <div id="auto-footer-draft-btns" class="hidden relative">
+        <div class="w-full flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-1.5 sm:gap-2">
+          <div id="auto-footer-draft-btns" class="hidden order-1 sm:order-2 w-full sm:w-auto relative">
             <div id="selective-draft-popover" class="hidden fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 bottom-20 sm:bottom-full sm:mb-2 sm:w-96 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-zinc-900 border border-fuchsia-500/50 shadow-2xl p-3.5 space-y-2.5 z-50 text-xs">
               <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-800">
                 <span class="font-semibold text-fuchsia-200">🎯 Review Nháp Chọn Phần (360p)</span>
@@ -1056,13 +1055,16 @@
               </label>
               <button type="button" onclick="runQuickDraftFromModal('selective360')" class="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-600 hover:from-fuchsia-500 hover:to-cyan-500 text-white font-semibold shadow-md">🚀 Chạy Nháp 360p phần đã chọn</button>
             </div>
-            <div class="flex flex-wrap items-center justify-end gap-1.5">
-              <button type="button" onclick="runQuickDraftFromModal('smoke45')" title="Soi lỗi nhanh ~45 giây (360p, có đủ Che mặt/Biển số, Sticker &amp; Auto-Audit). Duyệt xong bấm 1 nút để chạy thật đúng cấu hình đã set." class="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/55 text-[11px] sm:text-xs font-semibold text-violet-200">🧪 Test 45s</button>
-              <button type="button" onclick="toggleSelectiveDraftPopover()" title="Chọn chỉ render 1 chương + Tóm tắt + Opening/Trailer ở 360p để review cực nhanh ~30s" class="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-fuchsia-600/25 hover:bg-fuchsia-600/40 border border-fuchsia-400/55 text-[11px] sm:text-xs font-semibold text-fuchsia-200">🎯 Nháp Chọn Phần ▾</button>
-              <button type="button" onclick="runQuickDraftFromModal('draft360')" title="Xuất nháp toàn bài 360p (1–2 phút, giữ nguyên cài đặt 4K gốc trong form). Duyệt xong bấm 1 nút để chạy thật đúng cấu hình đã set." class="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/55 text-[11px] sm:text-xs font-semibold text-cyan-200">⚡ Siêu Nháp 360p</button>
+            <div class="grid grid-cols-3 sm:flex sm:items-center sm:justify-end gap-1.5">
+              <button type="button" onclick="runQuickDraftFromModal('smoke45')" title="Soi lỗi nhanh ~45 giây (360p, có đủ Che mặt/Biển số, Sticker &amp; Auto-Audit). Duyệt xong bấm 1 nút để chạy thật đúng cấu hình đã set." class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/55 text-[11px] sm:text-xs font-semibold text-violet-200 text-center truncate">🧪 Test 45s</button>
+              <button type="button" onclick="toggleSelectiveDraftPopover()" title="Chọn chỉ render 1 chương + Tóm tắt + Opening/Trailer ở 360p để review cực nhanh ~30s" class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-fuchsia-600/25 hover:bg-fuchsia-600/40 border border-fuchsia-400/55 text-[11px] sm:text-xs font-semibold text-fuchsia-200 text-center truncate">🎯 <span class="sm:hidden">Chọn Phần ▾</span><span class="hidden sm:inline">Nháp Chọn Phần ▾</span></button>
+              <button type="button" onclick="runQuickDraftFromModal('draft360')" title="Xuất nháp toàn bài 360p (1–2 phút, giữ nguyên cài đặt 4K gốc trong form). Duyệt xong bấm 1 nút để chạy thật đúng cấu hình đã set." class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/55 text-[11px] sm:text-xs font-semibold text-cyan-200 text-center truncate">⚡ <span class="sm:hidden">Nháp 360p</span><span class="hidden sm:inline">Siêu Nháp 360p</span></button>
             </div>
           </div>
-          <button id="btn-confirm-auto-pipeline" type="button" onclick="confirmRunOneClickPipeline()" class="px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-[11px] sm:text-xs font-semibold text-white shadow-lg">✅ Xác nhận &amp; Bắt đầu Tạo Video</button>
+          <div class="order-2 sm:order-none sm:contents grid grid-cols-4 gap-1.5">
+            <button type="button" onclick="closeAutoPipelineModal()" class="col-span-1 sm:order-1 px-2 sm:px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 text-center">Hủy</button>
+            <button id="btn-confirm-auto-pipeline" type="button" onclick="confirmRunOneClickPipeline()" class="col-span-3 sm:order-3 px-3 sm:px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow-lg text-center truncate"><span class="sm:hidden">✅ Bắt đầu Tạo Video</span><span class="hidden sm:inline">✅ Xác nhận &amp; Bắt đầu Tạo Video</span></button>
+          </div>
         </div>
       </div>
     </div>
