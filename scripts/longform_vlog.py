@@ -4062,7 +4062,18 @@ def render_vlog_remotion_overlays(
     ) -> None:
         props_file = out_dir / f"{Path(filename).stem}_props.json"
         out_webm = out_dir / filename
+        if out_webm.exists() and out_webm.stat().st_size > 4096:
+            overlays.append(
+                {
+                    "path": out_webm,
+                    "start_sec": round(max(0.0, start_sec), 2),
+                    "duration_sec": round(max(0.5, dur_sec), 2),
+                }
+            )
+            return
         props_file.write_text(json.dumps(props_dict, ensure_ascii=False), encoding="utf-8")
+        part_webm = out_webm.with_suffix(".part.webm")
+        part_webm.unlink(missing_ok=True)
         rem_conc = 2
         try:
             from resource_governor import get_effective_limits as _rg_limits
@@ -4079,7 +4090,7 @@ def render_vlog_remotion_overlays(
             "render",
             entry_arg,
             comp_id,
-            str(out_webm),
+            str(part_webm),
             f"--props={props_file}",
             "--image-format=png",
             "--codec=vp9",
@@ -4099,7 +4110,8 @@ def render_vlog_remotion_overlays(
                 cwd=str(DIR_REMOTION),
                 timeout=180,
             )
-            if proc.returncode == 0 and out_webm.exists() and out_webm.stat().st_size > 2000:
+            if proc.returncode == 0 and part_webm.exists() and part_webm.stat().st_size > 2000:
+                os.replace(str(part_webm), str(out_webm))
                 overlays.append(
                     {
                         "path": out_webm,
@@ -4108,9 +4120,11 @@ def render_vlog_remotion_overlays(
                     }
                 )
             else:
+                part_webm.unlink(missing_ok=True)
                 err_tail = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[-300:]
                 print(f"[LongForm Remotion WARN] {comp_id} failed ({proc.returncode}): {err_tail}")
         except Exception as exc:
+            part_webm.unlink(missing_ok=True)
             if "PIPELINE_CANCELLED" in str(exc):
                 raise
             print(f"[LongForm Remotion] Skip {comp_id} ({exc})")
@@ -5260,6 +5274,7 @@ def render_longform_ffmpeg_vlog(
     hook_headline: str = "",
     save_base_video_path: Path | None = None,
     reuse_base_video_path: Path | None = None,
+    resume_cache_dir: Path | None = None,
     progress_cb: Any = None,
     cancel_event: Any = None,
 ) -> dict[str, Any]:
@@ -5328,8 +5343,39 @@ def render_longform_ffmpeg_vlog(
         raise RuntimeError("Không có segment nào trong timeline vlog.")
 
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
+    seg_cache_dir: Path | None = None
+    if resume_cache_dir is not None:
+        import hashlib
+
+        sig_payload = {
+            "segs": [
+                [
+                    str(s.get("abs_path") or ""),
+                    round(float(s.get("start") or 0.0), 3),
+                    round(float(s.get("end") or 0.0), 3),
+                    round(float(s.get("duration") or 0.0), 3),
+                    round(float(s.get("speed") or 1.0), 3),
+                    bool(s.get("is_chapter_start")),
+                ]
+                for s in segments
+            ],
+            "res": [target_w, target_h],
+            "color": str(color_preset or "natural"),
+            "vibe": str(content_vibe or ""),
+            "zoom": bool(use_zoom),
+            "dvf": bool(disable_vibe_filter),
+            "kaud": bool(keep_clip_audio),
+            "amode": str(eff_clip_mode),
+            "fp": face_privacy_cfg if isinstance(face_privacy_cfg, dict) else {},
+            "pz": punch_zoom_wins,
+        }
+        cfg_hash = hashlib.sha1(json.dumps(sig_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+        seg_cache_dir = Path(resume_cache_dir) / f"segs_{cfg_hash}"
+        seg_cache_dir.mkdir(parents=True, exist_ok=True)
+
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = Path(tmpdir)
+        seg_dir = seg_cache_dir if seg_cache_dir is not None else tmp_path
         seg_files: list[Path] = []
         total_segs = len(segments)
 
@@ -5344,6 +5390,14 @@ def render_longform_ffmpeg_vlog(
             nonlocal done_count
             if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeError("PIPELINE_CANCELLED")
+            seg_final = seg_dir / f"seg_{idx:04d}.mkv"
+            if seg_cache_dir is not None and seg_final.exists() and seg_final.stat().st_size > 4096:
+                if progress_cb:
+                    with prog_lock:
+                        done_count += 1
+                        progress_cb(done_count, total_segs)
+                return idx, seg_final
+
             src_p = Path(seg["abs_path"])
             st = float(seg.get("start") or 0.0)
             dur = max(0.5, round(float(seg.get("duration") or 3.0) * 30.0) / 30.0)
@@ -5354,7 +5408,7 @@ def render_longform_ffmpeg_vlog(
             has_punch = (not bool(disable_vibe_filter)) and any(
                 not (pz_en < seg_tl_st or pz_st > seg_tl_en) for pz_st, pz_en in punch_zoom_wins
             )
-            seg_out = tmp_path / f"seg_{idx:04d}.mkv"
+            seg_out = (seg_dir / f"seg_{idx:04d}.part.mkv") if seg_cache_dir is not None else seg_final
             fade_part = (
                 ",fade=t=in:st=0:d=0.22:color=white"
                 if (seg.get("is_chapter_start") and idx > 1)
@@ -5536,11 +5590,16 @@ def render_longform_ffmpeg_vlog(
                     if idx % 10 == 0:
                         import gc as _gc
                         _gc.collect()
+            if seg_out != seg_final:
+                if cancel_event is not None and cancel_event.is_set():
+                    seg_out.unlink(missing_ok=True)
+                    raise RuntimeError("PIPELINE_CANCELLED")
+                os.replace(str(seg_out), str(seg_final))
             if progress_cb:
                 with prog_lock:
                     done_count += 1
                     progress_cb(done_count, total_segs)
-            return idx, seg_out
+            return idx, seg_final
 
         if reuse_base_video_path is not None and Path(reuse_base_video_path).exists() and Path(reuse_base_video_path).stat().st_size > 8192:
             _rb_ext = Path(reuse_base_video_path).suffix or ".mp4"
@@ -5559,6 +5618,9 @@ def render_longform_ffmpeg_vlog(
                 except Exception:
                     for f in futs:
                         f.cancel()
+                    if seg_cache_dir is not None:
+                        for pf in seg_cache_dir.glob("*.part.mkv"):
+                            pf.unlink(missing_ok=True)
                     raise
             seg_files = [seg_results[i] for i in range(1, total_segs + 1)]
 
@@ -5935,6 +5997,8 @@ def render_longform_ffmpeg_vlog(
                 cur_video_in.unlink(missing_ok=True)
 
     final_dur = round(float(probe_duration(ffprobe_bin, output_mp4)), 2)
+    if seg_cache_dir is not None and output_mp4.exists() and output_mp4.stat().st_size > 10_000:
+        shutil.rmtree(seg_cache_dir, ignore_errors=True)
     return {
         "ok": True,
         "output_path": str(output_mp4),

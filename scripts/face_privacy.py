@@ -58,8 +58,27 @@ FACE_EMOJI_CATALOG: dict[str, str] = {
     "giggle": "1f92d.webp",
     "hearts": "1f970.webp",
     "cat": "1f638.webp",
+    "cat_love": "1f63b.webp",
+    "dog": "1f415.webp",
+    "pig": "1f416.webp",
+    "panda": "1f43c.webp",
+    "rabbit": "1f407.webp",
+    "fox": "1f98a.webp",
+    "frog": "1f438.webp",
+    "bear": "1f43b.webp",
+    "monkey": "1f648.webp",
+    "chick": "1f425.webp",
+    "lion": "1f981.webp",
+    "cow": "1f42e.webp",
+    "penguin": "1f427.webp",
+    "unicorn": "1f984.webp",
     "robot": "1f916.webp",
 }
+
+ANIMAL_EMOJI_KEYS: list[str] = [
+    "cat", "cat_love", "dog", "pig", "panda", "rabbit", "fox",
+    "frog", "bear", "monkey", "chick", "lion", "cow", "penguin", "unicorn",
+]
 
 DEFAULT_FACE_PRIVACY_CONFIG: dict[str, Any] = {
     "enabled": False,
@@ -86,6 +105,33 @@ _PLATE_OCR_CACHE: "_PlateOcrEngine | None" = None
 _HW_ENC_CACHE: tuple[str, list[str]] | None = None
 _EMOJI_BGRA_CACHE: np.ndarray | None = None
 _EMOJI_ICON_CACHE: dict[str, np.ndarray] = {}
+_EMOJI_FRAMES_CACHE: dict[str, tuple[list[np.ndarray], float]] = {}
+
+
+def release_privacy_models() -> None:
+    """Unload cached ONNX sessions and animated sticker frame buffers to free RAM and GPU VRAM."""
+    global _PLATE_ENGINE_CACHE, _PLATE_OCR_CACHE, _EMOJI_BGRA_CACHE
+    with _PLATE_ENGINE_LOCK:
+        _PLATE_ENGINE_CACHE = None
+    with _PLATE_OCR_LOCK:
+        _PLATE_OCR_CACHE = None
+    with _MODEL_LOCK:
+        _EMOJI_BGRA_CACHE = None
+        _EMOJI_ICON_CACHE.clear()
+        _EMOJI_FRAMES_CACHE.clear()
+    try:
+        import gc
+        gc.collect()
+    except Exception:
+        pass
+    try:
+        import sys as _sys
+        if "torch" in _sys.modules:
+            _torch = _sys.modules["torch"]
+            if _torch.cuda.is_available():
+                _torch.cuda.empty_cache()
+    except Exception:
+        pass
 
 
 def _ensure_cv2() -> Any:
@@ -824,7 +870,7 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     if style not in ("gaussian", "pixelate", "emoji"):
         style = "gaussian"
     icon = str(raw.get("icon") or "cool").strip()
-    if icon != "random_person" and icon not in FACE_EMOJI_CATALOG:
+    if icon not in ("random_person", "random_animal") and icon not in FACE_EMOJI_CATALOG:
         icon = "cool"
     try:
         padding = float(raw.get("padding") or 1.25)
@@ -1749,19 +1795,62 @@ def _get_sunglasses_emoji_bgra(cv2: Any) -> np.ndarray:
     return img
 
 
-def _get_emoji_icon_bgra(cv2: Any, icon_id: str) -> np.ndarray:
-    """Load high-res 512x512 Noto emoji .webp with alpha from assets/animated_stickers, cached thread-safely."""
+def _get_emoji_frames_bgra(cv2: Any, icon_id: str) -> tuple[list[np.ndarray], float]:
+    """Load full animated Noto emoji .webp frame sequence (BGRA <=256px) + playback FPS, auto-downloading if needed."""
     clean_id = icon_id if icon_id in FACE_EMOJI_CATALOG else "cool"
-    cached = _EMOJI_ICON_CACHE.get(clean_id)
+    cached = _EMOJI_FRAMES_CACHE.get(clean_id)
     if cached is not None:
         return cached
     with _MODEL_LOCK:
-        cached = _EMOJI_ICON_CACHE.get(clean_id)
+        cached = _EMOJI_FRAMES_CACHE.get(clean_id)
         if cached is not None:
             return cached
         fname = FACE_EMOJI_CATALOG.get(clean_id, "1f60e.webp")
-        icon_path = REPO_ROOT / "assets" / "animated_stickers" / fname
+        sticker_dir = REPO_ROOT / "assets" / "animated_stickers"
+        icon_path = sticker_dir / fname
+        if not icon_path.exists():
+            noto_code = Path(fname).stem
+            noto_url = f"https://fonts.gstatic.com/s/e/notoemoji/latest/{noto_code}/512.webp"
+            try:
+                sticker_dir.mkdir(parents=True, exist_ok=True)
+                _download_file([noto_url], icon_path, min_bytes=5_000)
+            except Exception:
+                pass
         if icon_path.exists():
+            try:
+                from PIL import Image, ImageSequence
+
+                frames_out: list[np.ndarray] = []
+                dur_ms_list: list[float] = []
+                with Image.open(str(icon_path)) as im:
+                    for fr in ImageSequence.Iterator(im):
+                        rgba = fr.convert("RGBA")
+                        arr = np.asarray(rgba, dtype=np.uint8)
+                        bgra = cv2.cvtColor(arr, cv2.COLOR_RGBA2BGRA)
+                        bh, bw = bgra.shape[:2]
+                        if max(bh, bw) > 256 and bh > 0 and bw > 0:
+                            sc = 256.0 / float(max(bh, bw))
+                            bgra = cv2.resize(
+                                bgra,
+                                (max(2, int(round(bw * sc))), max(2, int(round(bh * sc)))),
+                                interpolation=cv2.INTER_AREA,
+                            )
+                        frames_out.append(bgra)
+                        try:
+                            d_ms = float(fr.info.get("duration") or 40.0)
+                        except Exception:
+                            d_ms = 40.0
+                        if 10.0 <= d_ms <= 500.0:
+                            dur_ms_list.append(d_ms)
+                if frames_out:
+                    avg_ms = (sum(dur_ms_list) / len(dur_ms_list)) if dur_ms_list else 41.67
+                    anim_fps = max(8.0, min(30.0, 1000.0 / max(15.0, avg_ms)))
+                    res_tup = (frames_out, anim_fps)
+                    _EMOJI_FRAMES_CACHE[clean_id] = res_tup
+                    _EMOJI_ICON_CACHE[clean_id] = frames_out[0]
+                    return res_tup
+            except Exception:
+                pass
             try:
                 raw_bytes = np.fromfile(str(icon_path), dtype=np.uint8)
                 decoded = cv2.imdecode(raw_bytes, cv2.IMREAD_UNCHANGED)
@@ -1770,13 +1859,23 @@ def _get_emoji_icon_bgra(cv2: Any, icon_id: str) -> np.ndarray:
                         alpha_ch = np.full((decoded.shape[0], decoded.shape[1], 1), 255, dtype=np.uint8)
                         decoded = np.concatenate([decoded, alpha_ch], axis=2)
                     if decoded.shape[2] == 4:
+                        res_tup = ([decoded], 24.0)
+                        _EMOJI_FRAMES_CACHE[clean_id] = res_tup
                         _EMOJI_ICON_CACHE[clean_id] = decoded
-                        return decoded
+                        return res_tup
             except Exception:
                 pass
         fallback = _get_sunglasses_emoji_bgra(cv2)
+        res_fb = ([fallback], 24.0)
+        _EMOJI_FRAMES_CACHE[clean_id] = res_fb
         _EMOJI_ICON_CACHE[clean_id] = fallback
-        return fallback
+        return res_fb
+
+
+def _get_emoji_icon_bgra(cv2: Any, icon_id: str) -> np.ndarray:
+    """Return representative first frame of a face emoji sticker."""
+    frames, _ = _get_emoji_frames_bgra(cv2, icon_id)
+    return frames[0]
 
 
 def _apply_roi_mask(
@@ -1784,10 +1883,12 @@ def _apply_roi_mask(
     frame: np.ndarray,
     boxes: list[tuple[Any, ...]],
     style: str,
+    frame_idx: int = 0,
+    fps: float = 30.0,
 ) -> None:
     fh, fw = frame.shape[:2]
 
-    for box in boxes:
+    for box_i, box in enumerate(boxes):
         if len(box) >= 5:
             x1, y1, x2, y2, icon_id = int(box[0]), int(box[1]), int(box[2]), int(box[3]), str(box[4] or "cool")
         else:
@@ -1802,7 +1903,14 @@ def _apply_roi_mask(
             continue
 
         if style == "emoji":
-            emoji_src = _get_emoji_icon_bgra(cv2, icon_id)
+            frames_seq, anim_fps = _get_emoji_frames_bgra(cv2, icon_id)
+            n_anim = len(frames_seq)
+            if n_anim > 1:
+                phase = (sum(ord(ch) for ch in icon_id) + box_i * 13) % n_anim
+                step_i = int(round(max(0, int(frame_idx)) * anim_fps / max(1.0, float(fps))))
+                emoji_src = frames_seq[(step_i + phase) % n_anim]
+            else:
+                emoji_src = frames_seq[0]
             cx = (x1 + x2) * 0.5
             cy = (y1 + y2) * 0.5
             d = max(12, int(round(max(x2 - x1, y2 - y1) * 1.04)))
@@ -2176,8 +2284,9 @@ def _build_masked_frame_boxes(
     icon_keys = list(FACE_EMOJI_CATALOG.keys())
 
     def _pick_seg_icon(seg: list[dict[str, Any]], seg_idx: int) -> str:
-        if icon_mode != "random_person":
+        if icon_mode not in ("random_person", "random_animal"):
             return icon_mode if icon_mode in FACE_EMOJI_CATALOG else "cool"
+        pool = ANIMAL_EMOJI_KEYS if icon_mode == "random_animal" else icon_keys
         counts: dict[str, int] = {}
         for item in seg:
             c = item.get("resolved_cid")
@@ -2187,8 +2296,8 @@ def _build_masked_frame_boxes(
             dom = max(counts.items(), key=lambda kv: kv[1])[0]
             digits = "".join(ch for ch in dom if ch.isdigit())
             idx_pick = (int(digits) - 1) if digits else sum(ord(ch) for ch in dom)
-            return icon_keys[idx_pick % len(icon_keys)]
-        return icon_keys[seg_idx % len(icon_keys)]
+            return pool[idx_pick % len(pool)]
+        return pool[seg_idx % len(pool)]
 
     def _add_box(fi: int, cx: float, cy: float, bw: float, bh: float, icon_id: str) -> None:
         ew = bw * padding
@@ -2545,7 +2654,7 @@ def apply_face_privacy_to_clip(
                 frame = cv2.resize(frame, (orig_w, orig_h), interpolation=cv2.INTER_LINEAR)
             boxes = frame_boxes.get(fi)
             if boxes:
-                _apply_roi_mask(cv2, frame, boxes, style)
+                _apply_roi_mask(cv2, frame, boxes, style, frame_idx=fi, fps=fps)
             pboxes = plate_frame_boxes.get(fi)
             if pboxes:
                 _apply_plate_mask(cv2, frame, pboxes, plate_style)

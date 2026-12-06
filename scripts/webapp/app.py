@@ -6926,6 +6926,29 @@ def _kill_active_pipeline_procs() -> None:
         _kill_proc_tree(proc)
 
 
+def _release_all_pipeline_resources() -> None:
+    """Free ONNX privacy sessions, GPU VRAM caches, and Python GC objects after stop or pause."""
+    try:
+        import face_privacy as _fp
+        _fp.release_privacy_models()
+    except Exception:
+        pass
+    try:
+        from resource_governor import release_gpu_vram as _rg_free
+        _rg_free()
+    except Exception:
+        try:
+            from scripts.resource_governor import release_gpu_vram as _rg_free
+            _rg_free()
+        except Exception:
+            pass
+    try:
+        import gc
+        gc.collect()
+    except Exception:
+        pass
+
+
 def _check_pipeline_cancelled() -> None:
     if PIPELINE_CANCEL_EVENT.is_set() and (
         _PIPELINE_THREAD_ID is None or threading.get_ident() == _PIPELINE_THREAD_ID
@@ -7695,25 +7718,48 @@ def _execute_longform_vlog_pipeline(
                 step_status=(1, "running", msg_lbl),
             )
 
-        plan = _lf.build_longform_timeline_plan(
-            ordered,
-            target_duration_sec=float(req.target_duration_sec or 300.0),
-            auto_fit_duration=bool(getattr(req, "auto_fit_duration", False)),
-            aspect_ratio=req_aspect,
-            quality_preset=req_quality,
-            shot_jitter_sec=shot_jitter_sec,
-            target_shot_sec=float(vp_prof.get("shot_sec") or 6.2),
-            overview_enabled=ov_enabled,
-            overview_duration_sec=ov_dur_sec,
-            trailer_enabled=tr_enabled,
-            trailer_clips=tr_clips or None,
-            trailer_duration_sec=6.0,
-            trailer_label=tr_label_in,
-            trailer_title=next_proj_title,
-            cache_dir=proj_ws,
-            progress_cb=_lf_intel_progress,
-            cancel_event=PIPELINE_CANCEL_EVENT,
+        ckpt_step1_path = proj_ws / "_lf_step1_plan.json"
+        _step1_resume_ok = bool(
+            getattr(req, "resume_from_checkpoint", False)
+            and ckpt_step1_path.exists()
+            and (time.time() - ckpt_step1_path.stat().st_mtime) < 259200
         )
+        plan = None
+        if _step1_resume_ok:
+            try:
+                loaded_plan = json.loads(ckpt_step1_path.read_text(encoding="utf-8-sig"))
+                if isinstance(loaded_plan, dict) and loaded_plan.get("segments"):
+                    plan = loaded_plan
+                    _update_pipeline(
+                        log_line="[Checkpoint Bước 1] Tái sử dụng nguyên vẹn Timeline & phân tích nghe-nhìn từ lần chạy dở.",
+                    )
+            except Exception:
+                plan = None
+
+        if plan is None:
+            plan = _lf.build_longform_timeline_plan(
+                ordered,
+                target_duration_sec=float(req.target_duration_sec or 300.0),
+                auto_fit_duration=bool(getattr(req, "auto_fit_duration", False)),
+                aspect_ratio=req_aspect,
+                quality_preset=req_quality,
+                shot_jitter_sec=shot_jitter_sec,
+                target_shot_sec=float(vp_prof.get("shot_sec") or 6.2),
+                overview_enabled=ov_enabled,
+                overview_duration_sec=ov_dur_sec,
+                trailer_enabled=tr_enabled,
+                trailer_clips=tr_clips or None,
+                trailer_duration_sec=6.0,
+                trailer_label=tr_label_in,
+                trailer_title=next_proj_title,
+                cache_dir=proj_ws,
+                progress_cb=_lf_intel_progress,
+                cancel_event=PIPELINE_CANCEL_EVENT,
+            )
+            try:
+                ckpt_step1_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
         actual_target = float(plan["target_duration_sec"])
         n_shots = len(plan.get("segments") or [])
         n_chaps = len(plan.get("chapters") or [])
@@ -7842,7 +7888,7 @@ def _execute_longform_vlog_pipeline(
         _ckpt_resume_ok = bool(
             getattr(req, "resume_from_checkpoint", False)
             and ckpt_step3_path.exists()
-            and (time.time() - ckpt_step3_path.stat().st_mtime) < 21600
+            and (time.time() - ckpt_step3_path.stat().st_mtime) < 259200
         )
         ch_script = None
         if (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok) and ch_json_path.exists():
@@ -8172,8 +8218,22 @@ def _execute_longform_vlog_pipeline(
         )
         eff_title_on_opening = bool(ins_title_on_opening and op_fp is not None)
 
-        ov_dir = proj_ws / "vlog_overlays"
-        shutil.rmtree(ov_dir, ignore_errors=True)
+        import hashlib as _hl
+        ov_sig_obj = {
+            "ar": cur_ar,
+            "ch_script": ch_script,
+            "sd": eff_sticker_density,
+            "ss": eff_sticker_style,
+            "disc": eff_disclaimer,
+            "sio": eff_title_on_opening,
+            "sb": series_badge_label,
+            "ch_name": ch_name,
+        }
+        ov_hash = _hl.sha1(json.dumps(ov_sig_obj, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:10]
+        lf_resume_root = proj_ws / "_render_resume_cache"
+        ov_dir = lf_resume_root / f"ov_{ov_hash}"
+        if not bool(getattr(req, "resume_from_checkpoint", False)):
+            shutil.rmtree(ov_dir, ignore_errors=True)
         overlays = _lf.render_vlog_remotion_overlays(
             plan=ar_plan,
             chapter_script=ch_script,
@@ -8218,6 +8278,7 @@ def _execute_longform_vlog_pipeline(
             series_badge=series_badge_label,
             hook_headline=str(ch_script.get("hook_headline") or ""),
             save_base_video_path=base_save_p,
+            resume_cache_dir=(None if snapshot_spec_path else lf_resume_root),
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
 
@@ -8436,6 +8497,12 @@ def _execute_longform_vlog_pipeline(
         step_status=(4, "done", f"{q_label} · {len(exported_list)} MP4 OK"),
         percent=94,
     )
+    try:
+        shutil.rmtree(proj_ws / "_render_resume_cache", ignore_errors=True)
+        (proj_ws / "_lf_step1_plan.json").unlink(missing_ok=True)
+        (proj_ws / "_lf_step3_checkpoint.json").unlink(missing_ok=True)
+    except Exception:
+        pass
     out_names = ", ".join(x["filename"] for x in exported_list)
     _q_managed = threading.get_ident() == _PIPELINE_THREAD_ID
     _update_pipeline(
@@ -9584,10 +9651,15 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 })
             except PipelineCancelledError:
                 cancelled_mid_job = True
+                _release_all_pipeline_resources()
                 with PIPELINE_LOCK:
                     ACTIVE_PIPELINE_JOB_ITEM = None
                     cur_step = int(PIPELINE_STATE.get("current_step") or 1)
                     job_item["interrupted"] = True
+                    try:
+                        job_item["req"].resume_from_checkpoint = True
+                    except Exception:
+                        pass
                     LIVE_PIPELINE_QUEUE.insert(0, job_item)
                     _sync_pending_queue_locked()
                     for st_s in PIPELINE_STATE["steps"]:
@@ -10403,6 +10475,7 @@ def api_pipeline_stop(req: PipelineStopReq):
             + [f"[Dừng ngay] Đang ngắt tiến trình render (giữ lại {kept} tác vụ chờ + tác vụ dở hiện tại)."]
         )[-80:]
     _kill_active_pipeline_procs()
+    _release_all_pipeline_resources()
     with PIPELINE_LOCK:
         return {"ok": True, "mode": mode, "kept_queue": kept, **json.loads(json.dumps(PIPELINE_STATE))}
 
