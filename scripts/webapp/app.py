@@ -1253,6 +1253,7 @@ class OneClickPipelineReq(BaseModel):
     auto_render_360p: bool = False
     draft_skip_privacy: bool = False
     smoke_test_sec: float = 0.0
+    draft_sections: dict[str, Any] | None = None
     origin_req: dict[str, Any] | None = None
     preserve_longform_script: bool = False
     rerender_snapshot_name: str = ""
@@ -7759,10 +7760,17 @@ def _execute_longform_vlog_pipeline(
     req_vlog_title = str(getattr(req, "vlog_title", "") or "").strip()
     smoke_sec = max(0.0, min(90.0, float(getattr(req, "smoke_test_sec", 0.0) or 0.0)))
     is_smoke_test = smoke_sec >= 20.0
+    raw_ds = getattr(req, "draft_sections", None)
+    is_selective_draft = bool((not is_smoke_test) and isinstance(raw_ds, dict) and raw_ds.get("enabled"))
+    sel_draft_label = ""
     if is_smoke_test:
         proj_script = proj_ws / "_smoke_kich_ban.txt"
         proj_tts_wav = proj_ready / "_smoke_voice.wav"
         proj_tts_srt = proj_ready / "_smoke_subs.srt"
+    elif is_selective_draft:
+        proj_script = proj_ws / "_sel_kich_ban.txt"
+        proj_tts_wav = proj_ready / "_sel_voice.wav"
+        proj_tts_srt = proj_ready / "_sel_subs.srt"
 
     with PIPELINE_LOCK:
         PIPELINE_STATE["steps"] = [
@@ -8271,6 +8279,20 @@ def _execute_longform_vlog_pipeline(
             log_line=f"[Bước 2/5] Xong kịch bản {n_chaps} chương ({ai_src_lbl}): {ch_script.get('video_title')} · {len(disp_txt.split())} từ.",
         )
 
+        if is_selective_draft and isinstance(raw_ds, dict):
+            plan, ch_script, sel_draft_label = _lf.build_selective_draft_plan(plan, ch_script, raw_ds)
+            actual_target = float(plan.get("target_duration_sec") or actual_target)
+            n_shots = len(plan.get("segments") or [])
+            n_chaps = len(plan.get("chapters") or [])
+            disp_txt = " ".join(
+                blk["text"] for ch in ch_script.get("chapters") or [] for blk in ch.get("narration_blocks") or []
+            ).strip()
+            tts_txt = _sd.convert_display_to_tts_script(disp_txt)
+            proj_script.write_text(tts_txt + "\n", encoding="utf-8")
+            _update_pipeline(
+                log_line=f"[🎯 Nháp Chọn Lọc] Chỉ render: {sel_draft_label} ({n_shots} cảnh · {actual_target:.1f}s) — Giữ nguyên kịch bản Full để bấm Chốt 4K sau.",
+            )
+
         _update_pipeline(
             current_step=3,
             percent=50,
@@ -8284,7 +8306,7 @@ def _execute_longform_vlog_pipeline(
         eff_voice_preset = str(getattr(req, "voice_preset", "") or "edge_hoaimy_koc").strip()
         eff_secondary_voice = str(getattr(req, "secondary_voice_preset", "") or "").strip()
         eff_dual_mode = str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower()
-        if eff_dual_mode not in ("by_chapter", "alternate_block", "ai_auto"):
+        if eff_dual_mode not in ("by_chapter", "alternate_block", "ai_auto", "dialogue"):
             eff_dual_mode = "by_chapter"
         if req_mute_voice:
             _update_pipeline(
@@ -8293,7 +8315,7 @@ def _execute_longform_vlog_pipeline(
                 log_line="[Bước 3/5] Đang bật Ẩn giọng đọc AI — giữ nhạc nền & hiệu ứng.",
             )
         elif (
-            (not is_smoke_test)
+            (not is_smoke_test and not is_selective_draft)
             and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok)
             and not bool(getattr(req, "force_tts", False))
             and proj_tts_wav.exists()
@@ -8365,7 +8387,7 @@ def _execute_longform_vlog_pipeline(
                 percent=66,
                 log_line=f"[Bước 3/5] Hoàn tất giọng ({voice_res['preset_label']}{dual_note}{sfx_note}), đồng bộ {voice_res['srt_lines']} dòng phụ đề.",
             )
-            if not is_smoke_test:
+            if not is_smoke_test and not is_selective_draft:
                 try:
                     ckpt_step3_path.write_text(
                         json.dumps(
@@ -8478,6 +8500,13 @@ def _execute_longform_vlog_pipeline(
         ins_open_916_fn = Path(str(getattr(req, "insert_opening_916", "") or "").strip()).name
         ins_end_fn = Path(str(getattr(req, "insert_ending", "") or "").strip()).name
         ins_end_916_fn = Path(str(getattr(req, "insert_ending_916", "") or "").strip()).name
+        if is_selective_draft and isinstance(raw_ds, dict):
+            if not raw_ds.get("include_opening", True):
+                ins_open_fn = ""
+                ins_open_916_fn = ""
+            if not raw_ds.get("include_ending", True):
+                ins_end_fn = ""
+                ins_end_916_fn = ""
         ins_tr_def_fn = Path(str(getattr(req, "insert_transition_default", "") or "").strip()).name
         ins_tr_def_916_fn = Path(str(getattr(req, "insert_transition_default_916", "") or "").strip()).name
         ins_tr_ov = dict(getattr(req, "insert_transition_overrides", None) or {})
@@ -8525,7 +8554,7 @@ def _execute_longform_vlog_pipeline(
         _update_pipeline(
             log_line=f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion ({stk_rendered} Sticker Lottie).",
         )
-        _smoke_tag = f"_SMOKE{int(round(actual_target))}s" if is_smoke_test else ""
+        _smoke_tag = f"_SMOKE{int(round(actual_target))}s" if is_smoke_test else ("_SEL" if is_selective_draft else "")
         tag_slug = f"{_smoke_tag}_{variant_tag}" if variant_tag else _smoke_tag
         out_mp4 = proj_out / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
         base_save_p = _snapshot_dir_for_output(proj_ws, out_mp4.name) / "base_video.mp4"
@@ -8561,7 +8590,7 @@ def _execute_longform_vlog_pipeline(
             series_badge=series_badge_label,
             hook_headline=str(ch_script.get("hook_headline") or ""),
             save_base_video_path=base_save_p,
-            resume_cache_dir=(None if (snap is not None or is_smoke_test) else lf_resume_root),
+            resume_cache_dir=(None if (snap is not None or is_smoke_test or is_selective_draft) else lf_resume_root),
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         _av_audit = render_res.get("av_audit") if isinstance(render_res, dict) else None
@@ -8738,14 +8767,17 @@ def _execute_longform_vlog_pipeline(
         )
         _origin_raw = getattr(req, "origin_req", None)
         _drop_orig_keys = {"queue_jobs", "project_configs", "origin_req", "fast_tweak_payload", "sync"}
-        if is_smoke_test or str(req_quality).strip().lower() in ("360p_draft", "360p", "480p"):
+        if is_smoke_test or is_selective_draft or str(req_quality).strip().lower() in ("360p_draft", "360p", "480p"):
             if isinstance(_origin_raw, dict) and _origin_raw:
                 saved_origin_req = {k: v for k, v in _origin_raw.items() if k not in _drop_orig_keys}
             else:
                 saved_origin_req = req.model_dump(exclude=_drop_orig_keys)
             saved_origin_req["smoke_test_sec"] = 0.0
+            saved_origin_req["draft_sections"] = None
             saved_origin_req["draft_skip_privacy"] = False
             saved_origin_req["resume_from_checkpoint"] = False
+            if is_selective_draft:
+                saved_origin_req["preserve_longform_script"] = True
         else:
             saved_origin_req = None
 
@@ -8796,6 +8828,8 @@ def _execute_longform_vlog_pipeline(
                 "series_ep_total": series_ep_tot_eff,
                 "auto_render_360p": bool(getattr(req, "auto_render_360p", False)),
                 "is_smoke_test": is_smoke_test,
+                "is_selective_draft": is_selective_draft,
+                "draft_sections_label": sel_draft_label,
                 "is_super_draft": str(req_quality).strip().lower() in ("360p_draft", "360p"),
                 "draft_skip_privacy": _draft_skip_priv,
                 "origin_req": saved_origin_req,
@@ -9742,6 +9776,8 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 "plate_blur_enabled": bool(fp_short_cfg.get("plate_blur_enabled")),
                 "auto_render_360p": bool(getattr(req, "auto_render_360p", False)),
                 "is_smoke_test": is_smoke_test,
+                "is_selective_draft": is_selective_draft,
+                "draft_sections_label": sel_draft_label,
                 "is_super_draft": str(req_quality).strip().lower() in ("360p_draft", "360p"),
                 "draft_skip_privacy": _draft_skip_priv,
                 "origin_req": saved_origin_req,
@@ -9821,6 +9857,8 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["smoke_test_sec"] = float(pc["smoke_test_sec"])
         if isinstance(pc.get("origin_req"), dict):
             upd["origin_req"] = dict(pc["origin_req"])
+        if isinstance(pc.get("draft_sections"), dict):
+            upd["draft_sections"] = dict(pc["draft_sections"])
         if "face_blur_padding" in pc and pc["face_blur_padding"] is not None:
             upd["face_blur_padding"] = float(pc["face_blur_padding"])
         if "face_blur_hold_sec" in pc and pc["face_blur_hold_sec"] is not None:
@@ -11896,10 +11934,10 @@ def api_rerender_output_quality(req: RerenderQualityReq):
         if k in merged_src and merged_src[k] is not None:
             req_kwargs[k] = merged_src[k]
 
-    if render_meta.get("is_smoke_test") or ("_SMOKE" in out_name):
+    if render_meta.get("is_smoke_test") or ("_SMOKE" in out_name) or render_meta.get("is_selective_draft") or ("_SEL" in out_name):
         raise HTTPException(
             status_code=400,
-            detail="Đây là bản Test Mẫu 45s cắt ngắn — hãy quay lại Tab 3 (Xuất Video Auto) để xuất bản 4K đầy đủ!",
+            detail="Đây là bản Nháp cắt ngắn — hãy bấm nút '🚀 Chốt ổn → Chạy thật' ngay trên thẻ video để xuất bản Full đầy đủ!",
         )
     req_kwargs["project_ids"] = [pid]
     req_kwargs["quality_preset"] = target_q
@@ -11988,6 +12026,7 @@ def api_promote_draft_exact_config(req: PromoteDraftReq):
     req_kwargs["project_ids"] = [pid]
     req_kwargs["pipeline_category"] = "long_vlog"
     req_kwargs["smoke_test_sec"] = 0.0
+    req_kwargs["draft_sections"] = None
     req_kwargs["draft_skip_privacy"] = False
     req_kwargs["resume_from_checkpoint"] = False
 
@@ -11996,10 +12035,17 @@ def api_promote_draft_exact_config(req: PromoteDraftReq):
         req_kwargs["quality_preset"] = "auto_source"
 
     is_smoke = bool(render_meta.get("is_smoke_test")) or ("_SMOKE" in out_name)
+    is_sel_draft = bool(render_meta.get("is_selective_draft")) or ("_SEL" in out_name)
     if is_smoke:
         req_kwargs["rerender_snapshot_name"] = ""
         req_kwargs["preserve_longform_script"] = False
         req_kwargs["force_tts"] = False
+        req_kwargs["preserve_clips"] = False
+        req_kwargs["regenerate_script"] = False
+    elif is_sel_draft:
+        req_kwargs["rerender_snapshot_name"] = ""
+        req_kwargs["preserve_longform_script"] = True
+        req_kwargs["force_tts"] = True
         req_kwargs["preserve_clips"] = False
         req_kwargs["regenerate_script"] = False
     else:

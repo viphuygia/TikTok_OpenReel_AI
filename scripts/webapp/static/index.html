@@ -1027,9 +1027,38 @@
         </div>
         <div class="flex flex-wrap items-center gap-2 ml-auto">
           <button type="button" onclick="closeAutoPipelineModal()" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Hủy</button>
-          <div id="auto-footer-draft-btns" class="hidden">
+          <div id="auto-footer-draft-btns" class="hidden relative">
+            <div id="selective-draft-popover" class="hidden absolute bottom-full right-0 mb-2 w-80 sm:w-96 rounded-2xl bg-zinc-900 border border-fuchsia-500/50 shadow-2xl p-3.5 space-y-2.5 z-50 text-xs">
+              <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-800">
+                <span class="font-semibold text-fuchsia-200">🎯 Review Nháp Chọn Phần (360p)</span>
+                <button type="button" onclick="toggleSelectiveDraftPopover(false)" class="text-zinc-400 hover:text-white text-xs px-1.5">✕</button>
+              </div>
+              <p class="text-[10px] text-zinc-400 leading-relaxed">Giữ nguyên kịch bản Full ở Bước 2 để Chốt 4K sau, nhưng chỉ dựng 360p đúng phần bạn muốn soi trong ~25–45s.</p>
+              <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                <label class="flex items-center gap-1.5 text-zinc-200 cursor-pointer"><input id="sel-draft-ov" type="checkbox" checked class="rounded bg-zinc-800 border-fuchsia-500 text-fuchsia-500" /><span>⚡ Tóm tắt (Overview)</span></label>
+                <label class="flex items-center gap-1.5 text-zinc-200 cursor-pointer"><input id="sel-draft-open" type="checkbox" checked class="rounded bg-zinc-800 border-fuchsia-500 text-fuchsia-500" /><span>🎬 Clip Opening</span></label>
+                <label class="flex items-center gap-1.5 text-zinc-200 cursor-pointer col-span-2"><input id="sel-draft-tr" type="checkbox" checked class="rounded bg-zinc-800 border-fuchsia-500 text-fuchsia-500" /><span>🎞️ Ending &amp; Trailer cuối clip</span></label>
+              </div>
+              <div>
+                <label class="block text-[10px] text-zinc-400 mb-1">📖 Chọn Chương muốn xem trọn vẹn:</label>
+                <select id="sel-draft-chapter" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+                  <option value="1" selected>📖 Chỉ Chương 1 (Mở đầu)</option>
+                  <option value="2">📖 Chỉ Chương 2</option>
+                  <option value="3">📖 Chỉ Chương 3</option>
+                  <option value="-1">📖 Chỉ Chương cuối</option>
+                  <option value="1,2">📖 Chương 1 + Chương 2</option>
+                  <option value="all">📋 Tất cả các chương (Full bài)</option>
+                </select>
+              </div>
+              <label class="flex items-center gap-1.5 text-[11px] text-cyan-200 cursor-pointer">
+                <input id="sel-draft-keep-script" type="checkbox" class="rounded bg-zinc-800 border-cyan-500 text-cyan-500" />
+                <span>🔒 Giữ kịch bản cũ (nếu đã có, render lại ~20s)</span>
+              </label>
+              <button type="button" onclick="runQuickDraftFromModal('selective360')" class="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-600 hover:from-fuchsia-500 hover:to-cyan-500 text-white font-semibold shadow-md">🚀 Chạy Nháp 360p phần đã chọn</button>
+            </div>
             <div class="flex items-center gap-1.5">
               <button type="button" onclick="runQuickDraftFromModal('smoke45')" title="Soi lỗi nhanh ~45 giây (360p, có đủ Che mặt/Biển số, Sticker &amp; Auto-Audit). Duyệt xong bấm 1 nút để chạy thật đúng cấu hình đã set." class="px-3 py-2 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/55 text-xs font-semibold text-violet-200">🧪 Test 45s</button>
+              <button type="button" onclick="toggleSelectiveDraftPopover()" title="Chọn chỉ render 1 chương + Tóm tắt + Opening/Trailer ở 360p để review cực nhanh ~30s" class="px-3 py-2 rounded-xl bg-fuchsia-600/25 hover:bg-fuchsia-600/40 border border-fuchsia-400/55 text-xs font-semibold text-fuchsia-200">🎯 Nháp Chọn Phần ▾</button>
               <button type="button" onclick="runQuickDraftFromModal('draft360')" title="Xuất nháp toàn bài 360p (1–2 phút, giữ nguyên cài đặt 4K gốc trong form). Duyệt xong bấm 1 nút để chạy thật đúng cấu hình đã set." class="px-3 py-2 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/55 text-xs font-semibold text-cyan-200">⚡ Siêu Nháp 360p</button>
             </div>
           </div>
@@ -9033,11 +9062,20 @@
       }
     }
 
+    function toggleSelectiveDraftPopover(forceState = null) {
+      const pop = document.getElementById('selective-draft-popover');
+      if (!pop) return;
+      if (forceState === true) pop.classList.remove('hidden');
+      else if (forceState === false) pop.classList.add('hidden');
+      else pop.classList.toggle('hidden');
+    }
+
     async function runQuickDraftFromModal(mode = 'smoke45') {
       if (state.pipelineCategory !== 'long_vlog') {
         toast('Tính năng Test 45s / Siêu Nháp 360p dùng cho chế độ Clip Dài / Vlog!', 'warn');
         return;
       }
+      toggleSelectiveDraftPopover(false);
       if (state.activeConfigProjId && typeof captureCurrentModalConfig === 'function') {
         captureCurrentModalConfig(state.activeConfigProjId);
       }
@@ -9047,6 +9085,25 @@
         return;
       }
       const isSmoke = mode === 'smoke45';
+      const isSelective = mode === 'selective360';
+      let draftSections = null;
+      let selKeepScript = false;
+      if (isSelective) {
+        const chapRaw = String(document.getElementById('sel-draft-chapter')?.value || '1').trim();
+        const chapsParsed = chapRaw === 'all'
+          ? 'all'
+          : chapRaw.split(',').map((x) => parseInt(x.trim(), 10)).filter((n) => !Number.isNaN(n));
+        const incTr = !!document.getElementById('sel-draft-tr')?.checked;
+        draftSections = {
+          enabled: true,
+          include_overview: !!document.getElementById('sel-draft-ov')?.checked,
+          include_opening: !!document.getElementById('sel-draft-open')?.checked,
+          include_ending: incTr,
+          include_trailer: incTr,
+          chapters: chapsParsed,
+        };
+        selKeepScript = !!document.getElementById('sel-draft-keep-script')?.checked;
+      }
       const skipPriv = isSmoke ? false : (document.getElementById('chk-draft-skip-privacy')?.checked !== false);
       const basePayload = buildCurrentAutoPipelinePayload(false, projectIds);
       const cleanOrigin = { ...basePayload };
@@ -9055,6 +9112,7 @@
       delete cleanOrigin.origin_req;
       delete cleanOrigin.fast_tweak_payload;
       delete cleanOrigin.sync;
+      cleanOrigin.draft_sections = null;
 
       const draftProjectConfigs = {};
       if (basePayload.project_configs && typeof basePayload.project_configs === 'object') {
@@ -9062,15 +9120,17 @@
           if (!pc || typeof pc !== 'object') continue;
           const origPc = { ...pc };
           delete origPc.origin_req;
+          origPc.draft_sections = null;
           draftProjectConfigs[pidKey] = {
             ...pc,
             origin_req: origPc,
             quality_preset: '360p_draft',
             smoke_test_sec: isSmoke ? 45 : 0,
+            draft_sections: draftSections,
             draft_skip_privacy: skipPriv,
             auto_render_360p: false,
             longform_random_mode: false,
-            preserve_longform_script: isSmoke ? false : !!pc.preserve_longform_script,
+            preserve_longform_script: isSmoke ? false : (isSelective ? selKeepScript : !!pc.preserve_longform_script),
           };
         }
       }
@@ -9080,10 +9140,11 @@
         pipeline_category: 'long_vlog',
         quality_preset: '360p_draft',
         smoke_test_sec: isSmoke ? 45 : 0,
+        draft_sections: draftSections,
         draft_skip_privacy: skipPriv,
         auto_render_360p: false,
         longform_random_mode: false,
-        preserve_longform_script: isSmoke ? false : !!basePayload.preserve_longform_script,
+        preserve_longform_script: isSmoke ? false : (isSelective ? selKeepScript : !!basePayload.preserve_longform_script),
         origin_req: cleanOrigin,
         project_configs: draftProjectConfigs,
       };
@@ -9099,7 +9160,9 @@
         toast(
           isSmoke
             ? (p?.appended > 0 ? '🧪 Đã xếp Test Mẫu 45s vào hàng đợi (giữ nguyên cấu hình gốc)!' : '🧪 Đang chạy Test Mẫu 45s để soi lỗi nhanh...')
-            : (p?.appended > 0 ? '⚡ Đã xếp Siêu Nháp 360p vào hàng đợi (giữ nguyên cấu hình gốc)!' : '⚡ Đang chạy Siêu Nháp 360p toàn bài...'),
+            : (isSelective
+              ? (p?.appended > 0 ? '🎯 Đã xếp Nháp Chọn Phần 360p vào hàng đợi (giữ kịch bản Full để Chốt 4K)!' : '🎯 Đang chạy Nháp Chọn Phần 360p (~30s)...')
+              : (p?.appended > 0 ? '⚡ Đã xếp Siêu Nháp 360p vào hàng đợi (giữ nguyên cấu hình gốc)!' : '⚡ Đang chạy Siêu Nháp 360p toàn bài...')),
           'success'
         );
         pollPipelineStatus(false);
@@ -12124,12 +12187,14 @@
                 const safeKey = escapeHtml(key).replace(/'/g, '&#39;');
                 const safeDomId = key.replace(/[^a-zA-Z0-9_-]/g, '_');
                 const isSmoke = !!o.is_smoke_test || /_SMOKE/i.test(o.name || '');
-                const isSuperDraft = !!o.is_super_draft || (Math.min(Number(o.width || 0), Number(o.height || 0)) <= 360 && !isSmoke);
+                const isSelDraft = !!o.render_meta?.is_selective_draft || /_SEL/i.test(o.name || '');
+                const selDraftLbl = String(o.render_meta?.draft_sections_label || '').trim();
+                const isSuperDraft = !!o.is_super_draft || (Math.min(Number(o.width || 0), Number(o.height || 0)) <= 360 && !isSmoke && !isSelDraft);
                 const isLowRes = Math.min(Number(o.width || 0), Number(o.height || 0)) <= 480;
-                const defaultTargetQ = (isLowRes || isSuperDraft) ? '4k' : '1080p';
+                const defaultTargetQ = (isLowRes || isSuperDraft || isSelDraft) ? '4k' : '1080p';
                 const avAudit = o.av_audit || o.render_meta?.av_audit || null;
                 return `
-                  <div class="rounded-xl bg-zinc-900 border ${isSel ? 'border-rose-500 ring-1 ring-rose-500/60' : (isSmoke ? 'border-violet-500/45' : (isSuperDraft ? 'border-cyan-500/45' : 'border-zinc-800'))} overflow-hidden flex flex-col transition">
+                  <div class="rounded-xl bg-zinc-900 border ${isSel ? 'border-rose-500 ring-1 ring-rose-500/60' : (isSmoke ? 'border-violet-500/45' : (isSelDraft ? 'border-fuchsia-500/50' : (isSuperDraft ? 'border-cyan-500/45' : 'border-zinc-800')))} overflow-hidden flex flex-col transition">
                     <div class="px-2.5 py-1.5 bg-zinc-950/90 border-b border-zinc-800 flex items-center justify-between gap-2">
                       <label class="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-900 border ${isSel ? 'border-rose-400 text-rose-200' : 'border-zinc-700 text-zinc-300'} text-[10px] font-semibold cursor-pointer select-none">
                         <input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleGallerySelectVideo('${safeKey}')" class="rounded bg-zinc-800 border-zinc-500 text-rose-500" />
@@ -12138,7 +12203,9 @@
                       <div class="flex items-center gap-1.5 flex-wrap justify-end">
                         ${isSmoke
                           ? '<span class="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/50 text-[10px] font-semibold text-violet-200">🧪 Test Mẫu 45s</span>'
-                          : (isSuperDraft ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-semibold text-cyan-200">🚀 360p Siêu Nháp</span>' : '')
+                          : (isSelDraft
+                            ? `<span class="px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-[10px] font-semibold text-fuchsia-200">🎯 Nháp (${escapeHtml(selDraftLbl || 'Chọn lọc')})</span>`
+                            : (isSuperDraft ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-semibold text-cyan-200">🚀 360p Siêu Nháp</span>' : ''))
                         }
                         ${avAudit
                           ? (avAudit.ok
@@ -12199,7 +12266,7 @@
                         <button type="button" onclick="openProjectOutputInExplorer('${escapeHtml(o.project_id)}', '${escapeHtml(o.rel_path)}')" class="py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 truncate">📂 Thư mục</button>
                         <button type="button" onclick="deleteGalleryVideo('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 truncate">🗑️ Xóa</button>
                       </div>
-                      ${(isLowRes || isSuperDraft || isSmoke)
+                      ${(isLowRes || isSuperDraft || isSmoke || isSelDraft)
                         ? `<button type="button" onclick="promoteDraftExactConfig('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Chạy thật bản chính thức dựa trên 100% cấu hình bạn đã set trước đó (tự giữ đúng Chất lượng, Tỷ lệ, Giọng, Nhạc, Sticker &amp; Che mặt/Biển số)" class="w-full py-1.5 px-2.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-bold shadow-sm truncate">🚀 Chốt ổn → Chạy thật theo cấu hình đã set</button>`
                         : ''
                       }

@@ -5537,6 +5537,185 @@ def build_smoke_test_plan(plan: dict[str, Any], max_sec: float = 45.0) -> dict[s
     return smoke_plan
 
 
+def build_selective_draft_plan(
+    plan: dict[str, Any],
+    chapter_script: dict[str, Any],
+    draft_sections: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Slice a full Vlog plan & script to user-selected review sections (Overview, selected chapter(s), Trailer)."""
+    import copy as _copy
+
+    sub_plan = _copy.deepcopy(plan)
+    sub_script = _copy.deepcopy(chapter_script)
+    segs = [s for s in (sub_plan.get("segments") or []) if isinstance(s, dict)]
+    if not segs:
+        return sub_plan, sub_script, "Full"
+
+    ds = draft_sections if isinstance(draft_sections, dict) else {}
+    inc_ov = bool(ds.get("include_overview", True))
+    inc_tr = bool(ds.get("include_trailer", True))
+
+    all_main_chaps = sorted(
+        {int(s.get("chapter_index") or 1) for s in segs if not s.get("is_overview") and not s.get("is_trailer")}
+    )
+    max_chap = max(all_main_chaps) if all_main_chaps else 1
+    raw_chaps = ds.get("chapters")
+    sel_chap_set: set[int] = set()
+    if raw_chaps == "all" or (isinstance(raw_chaps, str) and raw_chaps.strip().lower() == "all"):
+        sel_chap_set = set(all_main_chaps)
+    elif isinstance(raw_chaps, (list, tuple)):
+        for c_val in raw_chaps:
+            try:
+                ci = int(c_val)
+            except Exception:
+                continue
+            if ci == -1:
+                sel_chap_set.add(max_chap)
+            elif ci > 0:
+                sel_chap_set.add(ci)
+    elif raw_chaps is not None:
+        try:
+            ci = int(raw_chaps)
+            sel_chap_set.add(max_chap if ci == -1 else max(1, ci))
+        except Exception:
+            pass
+    if not sel_chap_set and all_main_chaps:
+        sel_chap_set = {all_main_chaps[0]}
+    # Clamp to existing chapters if caller picked a chapter higher than actual count
+    valid_chaps = sel_chap_set & set(all_main_chaps)
+    if not valid_chaps and all_main_chaps:
+        valid_chaps = {max_chap if any(int(x) == -1 for x in (raw_chaps if isinstance(raw_chaps, (list, tuple)) else [raw_chaps]) if str(x).lstrip("-").isdigit()) else all_main_chaps[0]}
+    sel_chap_set = valid_chaps
+
+    chosen: list[dict[str, Any]] = []
+    for s in segs:
+        if s.get("is_overview"):
+            if inc_ov:
+                chosen.append(dict(s))
+        elif s.get("is_trailer"):
+            if inc_tr:
+                chosen.append(dict(s))
+        else:
+            if int(s.get("chapter_index") or 1) in sel_chap_set:
+                chosen.append(dict(s))
+
+    if not chosen:
+        return sub_plan, sub_script, "Full"
+
+    cursor = 0.0
+    seen_chaps: set[int] = set()
+    chap_old_start: dict[int, float] = {}
+    chap_new_start: dict[int, float] = {}
+    for idx_n, s in enumerate(chosen, start=1):
+        old_tl = float(s.get("timeline_start") or 0.0)
+        new_tl = round(cursor, 2)
+        d_s = float(s.get("duration") or 3.0)
+        new_en = round(cursor + d_s, 2)
+        delta = new_tl - old_tl
+        if isinstance(s.get("speech_windows_tl"), list):
+            s["speech_windows_tl"] = [
+                [round(max(new_tl, float(w[0]) + delta), 2), round(min(new_en, float(w[1]) + delta), 2)]
+                for w in s["speech_windows_tl"]
+                if isinstance(w, (list, tuple)) and len(w) == 2 and min(new_en, float(w[1]) + delta) > max(new_tl, float(w[0]) + delta) + 0.15
+            ]
+        c_i = int(s.get("chapter_index") or 0)
+        if not s.get("is_overview") and not s.get("is_trailer"):
+            if c_i not in seen_chaps:
+                s["is_chapter_start"] = True
+                chap_old_start[c_i] = old_tl
+                chap_new_start[c_i] = new_tl
+                seen_chaps.add(c_i)
+            else:
+                s["is_chapter_start"] = False
+        s["index"] = idx_n
+        s["timeline_start"] = new_tl
+        s["timeline_end"] = new_en
+        cursor = new_en
+
+    sub_plan["segments"] = chosen
+    sub_plan["target_duration_sec"] = round(cursor, 2)
+    sub_plan["is_selective_draft"] = True
+
+    ov_sel = [s for s in chosen if s.get("is_overview")]
+    main_sel = [s for s in chosen if not s.get("is_overview") and not s.get("is_trailer")]
+    tr_sel = [s for s in chosen if s.get("is_trailer")]
+    if ov_sel:
+        sub_plan["overview_window"] = [float(ov_sel[0]["timeline_start"]), float(ov_sel[-1]["timeline_end"])]
+    else:
+        sub_plan.pop("overview_window", None)
+        sub_script["overview_hook"] = ""
+        sub_script["hook_headline"] = ""
+    if main_sel:
+        sub_plan["main_window"] = [float(main_sel[0]["timeline_start"]), float(main_sel[-1]["timeline_end"])]
+    if tr_sel:
+        sub_plan["trailer_window"] = [float(tr_sel[0]["timeline_start"]), float(tr_sel[-1]["timeline_end"])]
+    else:
+        sub_plan.pop("trailer_window", None)
+        sub_script["trailer_hook"] = ""
+
+    orig_chaps = {int(ch.get("index") or (i + 1)): ch for i, ch in enumerate(sub_plan.get("chapters") or []) if isinstance(ch, dict)}
+    new_chaps: list[dict[str, Any]] = []
+    for c_id in sorted(seen_chaps):
+        c_segs = [s for s in main_sel if int(s.get("chapter_index") or 0) == c_id]
+        if not c_segs:
+            continue
+        base_ch = dict(orig_chaps.get(c_id) or {"index": c_id})
+        base_ch["index"] = c_id
+        base_ch["start_sec"] = float(c_segs[0]["timeline_start"])
+        base_ch["end_sec"] = float(c_segs[-1]["timeline_end"])
+        base_ch["shot_count"] = len(c_segs)
+        base_ch["lead_clip"] = str(c_segs[0].get("abs_path") or "")
+        base_ch["lead_duration"] = float(c_segs[0].get("duration") or 0.0)
+        new_chaps.append(base_ch)
+    sub_plan["chapters"] = new_chaps
+
+    old_ch_list = [ch for ch in (sub_script.get("chapters") or []) if isinstance(ch, dict)]
+    kept_ai_chaps: list[dict[str, Any]] = []
+    for ci, ch in enumerate(old_ch_list):
+        c_id = int(ch.get("index") or (ci + 1))
+        if c_id not in seen_chaps:
+            continue
+        c_plan_m = next((pc for pc in new_chaps if int(pc.get("index") or 0) == c_id), None)
+        if c_plan_m is not None:
+            old_c_st = float(ch.get("start_sec") if ch.get("start_sec") is not None else chap_old_start.get(c_id, 0.0))
+            new_c_st = float(c_plan_m["start_sec"])
+            new_c_en = float(c_plan_m["end_sec"])
+            ch_delta = new_c_st - old_c_st
+            ch["start_sec"] = new_c_st
+            ch["end_sec"] = new_c_en
+            for vc in (ch.get("visual_cues") or []):
+                if isinstance(vc, dict) and vc.get("at_sec") is not None:
+                    try:
+                        vc["at_sec"] = round(max(new_c_st, min(new_c_en - 0.4, float(vc["at_sec"]) + ch_delta)), 2)
+                    except Exception:
+                        pass
+            if isinstance(ch.get("punch_zoom_at"), list):
+                new_pzs: list[float] = []
+                for pz in ch["punch_zoom_at"]:
+                    try:
+                        npz = float(pz) + ch_delta
+                        if new_c_st <= npz <= new_c_en:
+                            new_pzs.append(round(npz, 2))
+                    except Exception:
+                        pass
+                ch["punch_zoom_at"] = new_pzs
+        kept_ai_chaps.append(ch)
+    sub_script["chapters"] = kept_ai_chaps
+
+    lbl_parts: list[str] = []
+    if ov_sel:
+        lbl_parts.append("Tóm tắt")
+    if ds.get("include_opening", True):
+        lbl_parts.append("Opening")
+    if sorted(seen_chaps) == all_main_chaps and len(all_main_chaps) > 1:
+        lbl_parts.append(f"Full {len(all_main_chaps)}C")
+    elif seen_chaps:
+        lbl_parts.append("+".join(f"C{c}" for c in sorted(seen_chaps)))
+    if tr_sel or ds.get("include_ending", True):
+        lbl_parts.append("Trailer/Kết" if tr_sel else "Ending")
+    return sub_plan, sub_script, " · ".join(lbl_parts) or "Chọn lọc"
+
+
 def build_multi_chapter_bgm_wav(
     plan: dict[str, Any],
     chapter_script: dict[str, Any],
