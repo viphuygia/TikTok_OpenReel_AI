@@ -26,12 +26,12 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   const isRight = side === 'right';
   const anchorStyle: React.CSSProperties = isRight
     ? {
-        bottom: isLandscape ? 128 : 270,
-        right: isLandscape ? 44 : 28,
+        bottom: isLandscape ? 128 : 490,
+        right: isLandscape ? 44 : 180,
       }
     : {
-        bottom: isLandscape ? 128 : 270,
-        left: isLandscape ? 44 : 28,
+        bottom: isLandscape ? 128 : 490,
+        left: isLandscape ? 44 : 56,
       };
 
   const bars = [0, 1, 2].map((bi) => 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(phase * 3 + bi * 1.4)));

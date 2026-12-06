@@ -4845,28 +4845,10 @@ def render_vlog_remotion_overlays(
 
     # 4. Dual-speaker animated corner badges (2 seamless loop WebMs toggled across active speaker windows)
     if stk_mode != "off" and isinstance(speaker_windows, list) and speaker_windows:
-        def _merge_slot_wins(target_slot: int) -> list[list[float]]:
-            raw_ws: list[list[float]] = []
-            for sw in speaker_windows:
-                if isinstance(sw, (list, tuple)) and len(sw) >= 3:
-                    try:
-                        if int(sw[2]) != target_slot:
-                            continue
-                        w_s = max(0.0, float(sw[0]) - 0.08)
-                        w_e = min(total_dur, float(sw[1]) + 0.14)
-                        if w_e <= w_s + 0.15:
-                            continue
-                        if raw_ws and w_s <= raw_ws[-1][1] + 0.65:
-                            raw_ws[-1][1] = round(max(raw_ws[-1][1], w_e), 2)
-                        else:
-                            raw_ws.append([round(w_s, 2), round(w_e, 2)])
-                    except Exception:
-                        continue
-            return raw_ws[:40]
-
-        wins_a = _merge_slot_wins(0)
-        wins_b = _merge_slot_wins(1)
+        wins_a = _merge_speaker_slot_windows(speaker_windows, 0, total_dur)
+        wins_b = _merge_speaker_slot_windows(speaker_windows, 1, total_dur)
         if wins_a and wins_b:
+            _, _, spk_a_col, spk_b_col = _resolve_speaker_b_palette("", accent_color)
             d_cast = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
             cast_a = d_cast.get("A") if isinstance(d_cast.get("A"), dict) else {}
             cast_b = d_cast.get("B") if isinstance(d_cast.get("B"), dict) else {}
@@ -4880,7 +4862,7 @@ def render_vlog_remotion_overlays(
                     "name": name_a,
                     "emoji": emoji_a,
                     "side": "left",
-                    "accentColor": accent_color,
+                    "accentColor": spk_a_col,
                     "durationSec": 2.4,
                     "width": ov_w,
                     "height": ov_h,
@@ -4897,7 +4879,7 @@ def render_vlog_remotion_overlays(
                     "name": name_b,
                     "emoji": emoji_b,
                     "side": "right",
-                    "accentColor": "#38BDF8",
+                    "accentColor": spk_b_col,
                     "durationSec": 2.4,
                     "width": ov_w,
                     "height": ov_h,
@@ -4994,6 +4976,46 @@ def _hex_to_ass_bgr(hex_col: str, alpha_hex: str = "00") -> str:
     return f"&H{alpha_hex}0BF59E"
 
 
+def _resolve_speaker_b_palette(subtitle_style: str, accent_color: str) -> tuple[str, str, str, str]:
+    """Return high-contrast hex colors (spk_b_primary, spk_b_accent, badge_a, badge_b) avoiding accent collisions."""
+    ac_clean = str(accent_color or "").strip() or "#F59E0B"
+    r, _, b = _hex_to_rgb(ac_clean, (245, 158, 11))
+    is_warm_accent = r > b + 40
+    st = str(subtitle_style or "").strip()
+    if st == "warm_vlog_gold":
+        return ("#BAE6FD", "#38BDF8", ac_clean, "#38BDF8")
+    if st == "mint_nature":
+        return ("#FDE68A", "#FB923C", ac_clean, "#FB923C")
+    if is_warm_accent:
+        return ("#BAE6FD", "#22D3EE", ac_clean, "#22D3EE")
+    return ("#FEF08A", "#FF6B9D", ac_clean, "#FF6B9D")
+
+
+def _merge_speaker_slot_windows(
+    speaker_windows: list[Any] | None,
+    target_slot: int,
+    max_dur: float = 3600.0,
+) -> list[list[float]]:
+    """Merge nearby speaking timestamps for a given speaker slot into clean display windows."""
+    raw_ws: list[list[float]] = []
+    for sw in (speaker_windows or []):
+        if isinstance(sw, (list, tuple)) and len(sw) >= 3:
+            try:
+                if int(sw[2]) != target_slot:
+                    continue
+                w_s = max(0.0, float(sw[0]) - 0.08)
+                w_e = min(float(max_dur), float(sw[1]) + 0.14)
+                if w_e <= w_s + 0.15:
+                    continue
+                if raw_ws and w_s <= raw_ws[-1][1] + 0.65:
+                    raw_ws[-1][1] = round(max(raw_ws[-1][1], w_e), 2)
+                else:
+                    raw_ws.append([round(w_s, 2), round(w_e, 2)])
+            except Exception:
+                continue
+    return raw_ws[:40]
+
+
 def srt_to_ass_file(
     srt_path: Path,
     ass_path: Path,
@@ -5005,6 +5027,7 @@ def srt_to_ass_file(
     subtitle_lang: str = "vi",
     speaker_windows: list[list[Any]] | None = None,
     dialogue_cast: dict[str, Any] | None = None,
+    show_inline_speaker_tag: bool = False,
     cache_dir: Path | None = None,
 ) -> Path:
     """Convert SRT subtitles into AI-directed Vlog ASS subtitles across 5 distinct visual presets."""
@@ -5079,7 +5102,9 @@ def srt_to_ass_file(
     }
     st_cfg = presets.get(subtitle_style, presets["editorial_clean"])
     accent_ass = _hex_to_ass_bgr(accent_color, "00")
-    spk_b_primary = "&H00F8E6A8" if str(subtitle_style or "").strip() == "warm_vlog_gold" else "&H008AE2FF"
+    b_prim_hex, b_acc_hex, badge_a_hex, badge_b_hex = _resolve_speaker_b_palette(subtitle_style, accent_color)
+    spk_b_primary = _hex_to_ass_bgr(b_prim_hex, "00")
+    spk_b_accent_ass = _hex_to_ass_bgr(b_acc_hex, "00")
 
     header = (
         "[Script Info]\n"
@@ -5138,8 +5163,8 @@ def srt_to_ass_file(
     has_dual_spk = len({w[2] for w in spk_wins_clean}) >= 2
     cast_a_name = str(((dialogue_cast or {}).get("A") or {}).get("name") or "A").strip()[:14] or "A"
     cast_b_name = str(((dialogue_cast or {}).get("B") or {}).get("name") or "B").strip()[:14] or "B"
-    tag_col_a = _hex_to_ass_bgr(accent_color, "00")
-    tag_col_b = _hex_to_ass_bgr("#38BDF8", "00")
+    tag_col_a = _hex_to_ass_bgr(badge_a_hex, "00")
+    tag_col_b = _hex_to_ass_bgr(badge_b_hex, "00")
 
     fad_tag = str(st_cfg.get("fad") or "").strip() or r"\fad(80,80)"
     events: list[str] = []
@@ -5158,17 +5183,18 @@ def srt_to_ass_file(
                     break
         ev_style = "SpeakerB" if ev_slot == 1 else "Default"
         ev_base_col = spk_b_primary if ev_slot == 1 else st_cfg["primary"]
+        ev_accent_ass = spk_b_accent_ass if (has_dual_spk and ev_slot == 1) else accent_ass
 
         if subtitle_style == "highlight_bold" or (blk_idx % 3 == 1 and len(primary_txt.split()) >= 5):
             words = primary_txt.split()
             split_at = max(1, len(words) - 2)
             head_txt = " ".join(words[:split_at])
             tail_txt = " ".join(words[split_at:])
-            styled_txt = f"{head_txt} {{\\c{accent_ass}&}}{tail_txt}{{\\c{ev_base_col}&}}"
+            styled_txt = f"{head_txt} {{\\c{ev_accent_ass}&}}{tail_txt}{{\\c{ev_base_col}&}}"
         else:
-            styled_txt = _highlight_ass_keywords(primary_txt, accent_ass, ev_base_col)
+            styled_txt = _highlight_ass_keywords(primary_txt, ev_accent_ass, ev_base_col)
 
-        if has_dual_spk:
+        if has_dual_spk and show_inline_speaker_tag:
             spk_tag_name = cast_b_name if ev_slot == 1 else cast_a_name
             spk_tag_col = tag_col_b if ev_slot == 1 else tag_col_a
             styled_txt = f"{{\\c{spk_tag_col}&\\b1}}[{spk_tag_name}] {{\\c{ev_base_col}&}}{styled_txt}"
@@ -6282,6 +6308,98 @@ def _render_minimal_series_pill_png(
     return out_png
 
 
+def _render_speaker_badge_png(
+    out_png: Path,
+    *,
+    name: str,
+    badge_color: str = "#F59E0B",
+    scale: float = 1.0,
+    max_width: int = 360,
+    align_right: bool = False,
+) -> Path | None:
+    """Render a crisp translucent animated-ready speaker pill PNG for dual-voice FFmpeg bounce compositing."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return None
+
+    txt_clean = str(name or "").strip()[:14]
+    if not txt_clean:
+        return None
+    ar, ag, ab = _hex_to_rgb(badge_color or "#F59E0B", (245, 158, 11))
+    sc = max(0.32, min(2.0, float(scale)))
+    fs = max(12, int(round(24 * sc)))
+    pad_x = max(10, int(round(16 * sc)))
+    pad_y = max(6, int(round(9 * sc)))
+    dot_r = max(4, int(round(5 * sc)))
+    bars_w = max(14, int(round(20 * sc)))
+    gap = max(6, int(round(9 * sc)))
+
+    f_path = next(
+        (
+            fp
+            for fp in (
+                PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Black.ttf",
+                PROJECT_ROOT / "assets" / "fonts" / "Oswald-Bold.ttf",
+                PROJECT_ROOT / "assets" / "fonts" / "arialbd.ttf",
+            )
+            if fp.exists()
+        ),
+        None,
+    )
+    try:
+        font = ImageFont.truetype(str(f_path), fs) if f_path else ImageFont.load_default()
+    except Exception:
+        font = ImageFont.load_default()
+
+    dummy = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    d_draw = ImageDraw.Draw(dummy)
+    avail_w = max(72, int(max_width) - pad_x * 2 - dot_r * 2 - bars_w - gap * 2)
+    txt_fit = _fit_badge_text(d_draw, txt_clean, font, avail_w)
+    bb = d_draw.textbbox((0, 0), txt_fit, font=font)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    box_w = min(int(max_width), pad_x * 2 + dot_r * 2 + bars_w + gap * 2 + tw + 6)
+    box_h = max(pad_y * 2 + th + 4, int(round(40 * sc)))
+    img = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    border_w = max(1, int(round(2.0 * sc)))
+    draw.rounded_rectangle(
+        (border_w, border_w, box_w - 1 - border_w, box_h - 1 - border_w),
+        radius=box_h // 2,
+        fill=(15, 23, 42, 212),
+        outline=(ar, ag, ab, 240),
+        width=border_w,
+    )
+    mid_y = box_h // 2
+    bar_w = max(2, int(round(3.5 * sc)))
+    bar_gap = max(2, int(round(3 * sc)))
+    bar_hs = [max(4, int(round(h_base * sc))) for h_base in (9, 16, 11)]
+
+    if align_right:
+        dot_cx = box_w - pad_x - dot_r
+        draw.ellipse((dot_cx - dot_r, mid_y - dot_r, dot_cx + dot_r, mid_y + dot_r), fill=(ar, ag, ab, 255))
+        tx = dot_cx - dot_r - gap - tw - bb[0]
+        ty = mid_y - th // 2 - bb[1]
+        draw.text((tx, ty), txt_fit, font=font, fill=(248, 250, 252, 255))
+        bx_start = pad_x
+    else:
+        dot_cx = pad_x + dot_r
+        draw.ellipse((dot_cx - dot_r, mid_y - dot_r, dot_cx + dot_r, mid_y + dot_r), fill=(ar, ag, ab, 255))
+        tx = pad_x + dot_r * 2 + gap - bb[0]
+        ty = mid_y - th // 2 - bb[1]
+        draw.text((tx, ty), txt_fit, font=font, fill=(248, 250, 252, 255))
+        bx_start = box_w - pad_x - bars_w
+
+    for bi, bh in enumerate(bar_hs):
+        bx0 = bx_start + bi * (bar_w + bar_gap)
+        by0 = mid_y - bh // 2
+        draw.rounded_rectangle((bx0, by0, bx0 + bar_w, by0 + bh), radius=max(1, bar_w // 2), fill=(ar, ag, ab, 235))
+
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    img.save(str(out_png), "PNG")
+    return out_png
+
+
 def _ffmpeg_drawtext_escape(text: str) -> str:
     """Escape text safely for FFmpeg drawtext filtergraph single-quoted string."""
     s = str(text or "").replace("\r", " ").replace("\n", " ").strip()
@@ -6817,6 +6935,47 @@ def render_longform_ffmpeg_vlog(
                 except Exception:
                     pass
 
+        valid_overlays = [
+            ov for ov in (overlays or [])
+            if isinstance(ov, dict) and ov.get("path") and Path(ov["path"]).exists()
+        ]
+        has_remotion_spk_badges = (
+            any("speaker_badge_a" in str(ov.get("path") or "") for ov in valid_overlays)
+            and any("speaker_badge_b" in str(ov.get("path") or "") for ov in valid_overlays)
+        )
+        fb_spk_badges: list[tuple[Path, list[list[float]], bool]] = []
+        if not has_remotion_spk_badges and isinstance(cues_dict.get("speaker_windows"), list):
+            _total_dur_spk = float(plan.get("target_duration_sec") or 300.0)
+            _wins_a_fb = _merge_speaker_slot_windows(cues_dict.get("speaker_windows"), 0, _total_dur_spk)
+            _wins_b_fb = _merge_speaker_slot_windows(cues_dict.get("speaker_windows"), 1, _total_dur_spk)
+            if _wins_a_fb and _wins_b_fb:
+                _, _, _col_a_fb, _col_b_fb = _resolve_speaker_b_palette(subtitle_style, accent_color)
+                _cast_d = cues_dict.get("dialogue_cast") if isinstance(cues_dict.get("dialogue_cast"), dict) else {}
+                _na_fb = str((_cast_d.get("A") or {}).get("name") or "Dẫn A").strip()[:14] or "Dẫn A"
+                _nb_fb = str((_cast_d.get("B") or {}).get("name") or "Dẫn B").strip()[:14] or "Dẫn B"
+                _sc_spk = max(0.32, min(2.0, float(max(target_w, target_h)) / 1920.0))
+                _max_spk_w = max(110, int(target_w * 0.28))
+                _pa = _render_speaker_badge_png(
+                    tmp_path / "spk_badge_a.png",
+                    name=_na_fb,
+                    badge_color=_col_a_fb,
+                    scale=_sc_spk,
+                    max_width=_max_spk_w,
+                    align_right=False,
+                )
+                _pb = _render_speaker_badge_png(
+                    tmp_path / "spk_badge_b.png",
+                    name=_nb_fb,
+                    badge_color=_col_b_fb,
+                    scale=_sc_spk,
+                    max_width=_max_spk_w,
+                    align_right=True,
+                )
+                if _pa is not None and _pa.exists() and _pb is not None and _pb.exists():
+                    fb_spk_badges = [(_pa, _wins_a_fb, False), (_pb, _wins_b_fb, True)]
+
+        has_any_speaker_badge = bool(has_remotion_spk_badges or fb_spk_badges)
+
         # Single final master pass: Remotion transparent overlays + ASS subs + sidechain ducked audio
         ass_file = tmp_path / "subs.ass"
         has_ass = False
@@ -6832,14 +6991,11 @@ def render_longform_ffmpeg_vlog(
                 subtitle_lang=subtitle_lang,
                 speaker_windows=cues_dict.get("speaker_windows"),
                 dialogue_cast=cues_dict.get("dialogue_cast"),
+                show_inline_speaker_tag=(not has_any_speaker_badge),
                 cache_dir=(Path(project_root) / "04_workspace" if project_root else None),
             )
             has_ass = True
 
-        valid_overlays = [
-            ov for ov in (overlays or [])
-            if isinstance(ov, dict) and ov.get("path") and Path(ov["path"]).exists()
-        ]
         # Pack up to 36 overlays into a single master pass to avoid multi-pass 4K re-encoding & temp disk bloat
         OV_BATCH = 36
         ov_chunks = [valid_overlays[i : i + OV_BATCH] for i in range(0, len(valid_overlays), OV_BATCH)] or [[]]
@@ -6990,6 +7146,27 @@ def render_longform_ffmpeg_vlog(
                             f"[{cur_v}][b_ser]overlay=x=W-w-{sb_x}:y={sb_y}:enable='between(t,{sb_start:.2f},{sb_end:.2f})'[vserbadge]"
                         )
                         cur_v = "vserbadge"
+
+            if is_last_pass and fb_spk_badges:
+                _sc_fb = max(0.32, min(2.0, float(max(target_w, target_h)) / 1920.0))
+                _amp_fb = max(2, int(round(5 * _sc_fb)))
+                _is_port = target_h > target_w
+                _spk_x_l = max(14, int(round(target_w * (0.055 if _is_port else 0.035))))
+                _spk_x_r_pad = max(14, int(round(target_w * (0.18 if _is_port else 0.035))))
+                _spk_base_y = int(round(target_h * (0.715 if _is_port else 0.77)))
+                for _sbi, (_sbp, _sb_wins, _sb_right) in enumerate(fb_spk_badges):
+                    comp_cmd.extend(["-i", str(_sbp)])
+                    _sb_in = next_idx
+                    next_idx += 1
+                    _sb_lbl = f"spkb{_sbi}"
+                    _sb_out = f"vspkb{_sbi}"
+                    filter_parts.append(f"[{_sb_in}:v]format=yuva420p[{_sb_lbl}]")
+                    _bet_fb = "+".join(f"between(t,{float(w[0]):.2f},{float(w[1]):.2f})" for w in _sb_wins)
+                    _x_fb = f"W-w-{_spk_x_r_pad}" if _sb_right else str(_spk_x_l)
+                    filter_parts.append(
+                        f"[{cur_v}][{_sb_lbl}]overlay=x={_x_fb}:y='{_spk_base_y}+round({_amp_fb}*sin(2*PI*t/1.15))':enable='{_bet_fb}'[{_sb_out}]"
+                    )
+                    cur_v = _sb_out
 
             for oi, (in_idx, st_sec, dur_ov, loop_ws) in enumerate(ov_inputs):
                 ov_lbl = f"ov{oi}"
