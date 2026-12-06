@@ -6683,6 +6683,7 @@
         autoBgm.value = tab3Bgm.value;
       }
       await loadBgmTracks();
+      if (typeof loadInsertClipOptions === 'function') await loadInsertClipOptions(false);
 
       await renderAutoProjectChecklist(preferredProjectId);
 
@@ -6733,7 +6734,7 @@
         const exEl = document.getElementById('face-exclude-ranges');
         if (exEl) exEl.value = '';
       }
-      if (typeof loadInsertClipOptions === 'function') await loadInsertClipOptions();
+      if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
     }
 
     function closeAutoPipelineModal() {
@@ -7907,10 +7908,11 @@
       if (cfg.trailer_label !== undefined) setVal('longform-trailer-label', cfg.trailer_label || 'TẬP TIẾP THEO');
       if (cfg.trailer_hook_text !== undefined) setVal('longform-trailer-hook', cfg.trailer_hook_text);
       if (cfg.insert_opening !== undefined) setVal('longform-insert-opening', cfg.insert_opening);
-      if (cfg.insert_opening_916 !== undefined) setVal('longform-insert-opening-916', cfg.insert_opening_916);
       if (cfg.insert_transition_default !== undefined) setVal('longform-insert-transition', cfg.insert_transition_default);
-      if (cfg.insert_transition_default_916 !== undefined) setVal('longform-insert-transition-916', cfg.insert_transition_default_916);
       if (cfg.insert_ending !== undefined) setVal('longform-insert-ending', cfg.insert_ending);
+      if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
+      if (cfg.insert_opening_916 !== undefined) setVal('longform-insert-opening-916', cfg.insert_opening_916);
+      if (cfg.insert_transition_default_916 !== undefined) setVal('longform-insert-transition-916', cfg.insert_transition_default_916);
       if (cfg.insert_ending_916 !== undefined) setVal('longform-insert-ending-916', cfg.insert_ending_916);
       if (cfg.insert_xfade_style !== undefined) setVal('longform-insert-xfade', cfg.insert_xfade_style || 'fade');
       if (cfg.insert_xfade_dur !== undefined) setVal('longform-insert-xfade-dur', cfg.insert_xfade_dur || 0.5);
@@ -8037,6 +8039,15 @@
         series_shared_brief: savedCfg.series_shared_brief || base.series_shared_brief || '',
         series_episode_focus: savedCfg.series_episode_focus || '',
         series_prev_recap_hook: savedCfg.series_prev_recap_hook || '',
+        insert_opening: savedCfg.insert_opening ?? base.insert_opening ?? '',
+        insert_opening_916: savedCfg.insert_opening_916 ?? base.insert_opening_916 ?? '',
+        insert_ending: savedCfg.insert_ending ?? base.insert_ending ?? '',
+        insert_ending_916: savedCfg.insert_ending_916 ?? base.insert_ending_916 ?? '',
+        insert_transition_default: savedCfg.insert_transition_default ?? base.insert_transition_default ?? '',
+        insert_transition_default_916: savedCfg.insert_transition_default_916 ?? base.insert_transition_default_916 ?? '',
+        insert_xfade_style: savedCfg.insert_xfade_style || base.insert_xfade_style || 'fade',
+        insert_xfade_dur: savedCfg.insert_xfade_dur ?? base.insert_xfade_dur ?? 0.5,
+        insert_title_on_opening: savedCfg.insert_title_on_opening !== undefined ? !!savedCfg.insert_title_on_opening : (base.insert_title_on_opening !== undefined ? !!base.insert_title_on_opening : true),
       };
       return state.projConfigMap[pid];
     }
@@ -8802,6 +8813,43 @@
         if (cfg.trailer_hook_text !== undefined) {
           const el = document.getElementById('longform-trailer-hook');
           if (el) el.value = cfg.trailer_hook_text || '';
+        }
+        if (cfg.insert_opening !== undefined) {
+          const el = document.getElementById('longform-insert-opening');
+          if (el) el.value = cfg.insert_opening || '';
+        }
+        if (cfg.insert_transition_default !== undefined) {
+          const el = document.getElementById('longform-insert-transition');
+          if (el) el.value = cfg.insert_transition_default || '';
+        }
+        if (cfg.insert_ending !== undefined) {
+          const el = document.getElementById('longform-insert-ending');
+          if (el) el.value = cfg.insert_ending || '';
+        }
+        if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
+        if (cfg.insert_opening_916 !== undefined) {
+          const el = document.getElementById('longform-insert-opening-916');
+          if (el) el.value = cfg.insert_opening_916 || '';
+        }
+        if (cfg.insert_transition_default_916 !== undefined) {
+          const el = document.getElementById('longform-insert-transition-916');
+          if (el) el.value = cfg.insert_transition_default_916 || '';
+        }
+        if (cfg.insert_ending_916 !== undefined) {
+          const el = document.getElementById('longform-insert-ending-916');
+          if (el) el.value = cfg.insert_ending_916 || '';
+        }
+        if (cfg.insert_xfade_style !== undefined) {
+          const el = document.getElementById('longform-insert-xfade');
+          if (el) el.value = cfg.insert_xfade_style || 'fade';
+        }
+        if (cfg.insert_xfade_dur !== undefined) {
+          const el = document.getElementById('longform-insert-xfade-dur');
+          if (el) el.value = String(cfg.insert_xfade_dur ?? 0.5);
+        }
+        if (cfg.insert_title_on_opening !== undefined) {
+          const el = document.getElementById('chk-longform-title-on-opening');
+          if (el) el.checked = !!cfg.insert_title_on_opening;
         }
         toggleOverviewTrailerUi();
         renderLongformClipList();
@@ -12950,7 +12998,7 @@
                 <button type="button" onclick="deleteHistoryJob('${escapeHtml(item.log_id)}')" title="Xóa bản ghi này" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-rose-600/35 border border-zinc-700 text-[11px] text-zinc-400 hover:text-rose-200">✕</button>
               </div>
             </div>
-            <div class="text-[11px] text-zinc-300 truncate">${titleHtml}🎭 ${escapeHtml(vLbl)} · 🎙️ ${escapeHtml(sm.voice_preset || '')}${sm.face_blur_enabled ? ' · 🔒 Che mặt' : ''}${sm.plate_blur_enabled ? ' · 🚗 Che biển' : ''}</div>
+            <div class="text-[11px] text-zinc-300 truncate">${titleHtml}🎭 ${escapeHtml(vLbl)} · 🎙️ ${escapeHtml(sm.voice_preset || '')}${sm.face_blur_enabled ? ' · 🔒 Che mặt' : ''}${sm.plate_blur_enabled ? ' · 🚗 Che biển' : ''}${sm.insert_opening ? ' · 🎬 Opening' : ''}${sm.insert_ending ? ' · 🏁 Ending' : ''}</div>
             ${noteHtml}
             ${outs}
             ${detHtml}

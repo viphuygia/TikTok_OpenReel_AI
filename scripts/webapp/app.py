@@ -7137,6 +7137,9 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
         "series_ep_total": s_ep_t,
         "smoke_test_sec": float(getattr(jreq, "smoke_test_sec", 0.0) or 0.0),
         "resume_from_checkpoint": bool(getattr(jreq, "resume_from_checkpoint", False)),
+        "insert_opening": str(getattr(jreq, "insert_opening", "") or ""),
+        "insert_ending": str(getattr(jreq, "insert_ending", "") or ""),
+        "insert_transition_default": str(getattr(jreq, "insert_transition_default", "") or ""),
     }
 
 
@@ -8269,6 +8272,9 @@ def _execute_longform_vlog_pipeline(
             "insert_transition_default": str(getattr(req, "insert_transition_default", "") or ""),
             "insert_transition_default_916": str(getattr(req, "insert_transition_default_916", "") or ""),
             "insert_xfade_style": str(getattr(req, "insert_xfade_style", "fade") or "fade"),
+            "insert_xfade_dur": float(getattr(req, "insert_xfade_dur", 0.5) or 0.5),
+            "insert_title_on_opening": bool(getattr(req, "insert_title_on_opening", True)),
+            "insert_transition_overrides": dict(getattr(req, "insert_transition_overrides", None) or {}),
             "secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),
             "dual_voice_mode": str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter"),
             "dialogue_persona": str(getattr(req, "dialogue_persona", "") or ""),
@@ -9863,13 +9869,17 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "disclaimer_enabled",
             "batch_all_scripts", "mix_variants", "mix_engines",
             "preserve_clips", "regenerate_script", "force_tts", "disable_flash_shake",
-            "face_blur_enabled", "plate_blur_enabled",
+            "face_blur_enabled", "plate_blur_enabled", "insert_title_on_opening",
         )
         for bf_k in bool_fields:
             if bf_k in pc:
                 upd[bf_k] = bool(pc[bf_k])
         if "smoke_test_sec" in pc and pc["smoke_test_sec"] is not None:
             upd["smoke_test_sec"] = float(pc["smoke_test_sec"])
+        if "insert_xfade_dur" in pc and pc["insert_xfade_dur"] is not None:
+            upd["insert_xfade_dur"] = float(pc["insert_xfade_dur"])
+        if isinstance(pc.get("insert_transition_overrides"), dict):
+            upd["insert_transition_overrides"] = dict(pc["insert_transition_overrides"])
         if isinstance(pc.get("origin_req"), dict):
             upd["origin_req"] = dict(pc["origin_req"])
         if isinstance(pc.get("draft_sections"), dict):
@@ -10826,6 +10836,9 @@ PIPELINE_DEFAULT_KEYS = (
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
     "disable_flash_shake", "disclaimer_enabled", "disclaimer_text",
     "overview_enabled", "overview_duration_sec", "overview_mode", "trailer_enabled", "trailer_label",
+    "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
+    "insert_transition_default", "insert_transition_default_916",
+    "insert_xfade_style", "insert_xfade_dur", "insert_title_on_opening",
     "face_blur_enabled", "face_blur_mode", "face_blur_style", "face_blur_icon",
     "face_blur_padding", "face_blur_hold_sec",
     "plate_blur_enabled", "plate_blur_mode", "plate_blur_style",
