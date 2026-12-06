@@ -7,8 +7,16 @@ import { VlogChapterCard } from './templates/vlog/VlogChapterCard';
 import { VlogOutro } from './templates/vlog/VlogOutro';
 import { VlogStickerOverlay } from './templates/vlog/VlogStickerOverlay';
 import { VlogHookTitle } from './templates/vlog/VlogHookTitle';
+import { VlogSpeakerBadge } from './templates/vlog/VlogSpeakerBadge';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
-import { VlogIntroProps, VlogChapterProps, VlogOutroProps, VlogStickerProps, VlogHookTitleProps } from './templates/vlog/types';
+import {
+  VlogIntroProps,
+  VlogChapterProps,
+  VlogOutroProps,
+  VlogStickerProps,
+  VlogHookTitleProps,
+  VlogSpeakerBadgeProps,
+} from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
 const defaultProps: TikTokVideoProps = {
@@ -132,6 +140,14 @@ export const RemotionRoot: React.FC = () => {
     durationSec: 2.2,
     aspectRatio: '16:9',
   };
+  const defaultVlogSpeakerBadge: VlogSpeakerBadgeProps = {
+    name: 'Huy',
+    emoji: '🎙️',
+    side: 'left',
+    accentColor: '#F59E0B',
+    durationSec: 2.4,
+    aspectRatio: '16:9',
+  };
 
   return (
     <>
@@ -203,6 +219,16 @@ export const RemotionRoot: React.FC = () => {
         width={1920}
         height={1080}
         defaultProps={defaultVlogHookTitle}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogSpeakerBadge"
+        component={VlogSpeakerBadge}
+        durationInFrames={72}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={defaultVlogSpeakerBadge}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

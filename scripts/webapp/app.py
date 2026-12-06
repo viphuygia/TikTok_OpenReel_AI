@@ -8569,6 +8569,7 @@ def _execute_longform_vlog_pipeline(
             disclaimer_text=eff_disclaimer,
             skip_intro_overlay=eff_title_on_opening,
             series_badge=series_badge_label,
+            speaker_windows=(eff_audio_cues.get("speaker_windows") if isinstance(eff_audio_cues, dict) else None),
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         stk_rendered = sum(1 for ov in overlays if "sticker_" in str(ov.get("path") or ""))
@@ -12569,6 +12570,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     disclaimer_text=str(spec.get("disclaimer_text") or ""),
                     skip_intro_overlay=eff_title_on_op,
                     series_badge=ser_badge_txt,
+                    speaker_windows=((spec.get("audio_cues") or {}).get("speaker_windows") if isinstance(spec.get("audio_cues"), dict) else None),
                     cancel_event=PIPELINE_CANCEL_EVENT,
                 )
                 bgm_name_ins = str(spec.get("bgm_track") or "").strip()

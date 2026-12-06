@@ -2185,6 +2185,19 @@ def generate_longform_chapter_script(
         pacing_prompt_rule = (
             f"- MẬT ĐỘ THOẠI CHẬM RÃI (CHILL): Viết {blocks_per_chap} đoạn gọn tinh tế ({word_range_hint}) mỗi chương để nhường khoảng thở B-roll và âm thanh môi trường.\n"
         )
+    elif eff_pacing in ("balanced", "auto"):
+        word_range_hint = "18-26 từ/đoạn"
+        pacing_prompt_rule = (
+            f"- MẬT ĐỘ THOẠI NĂNG ĐỘNG VỪA ({eff_pacing.upper()}): Viết đủ {blocks_per_chap} đoạn ({word_range_hint}) mỗi chương phân bố hợp lý trên cảnh B-roll, tránh để trống im lặng quá 8–10 giây liên tiếp.\n"
+        )
+
+    avg_ch_dur = total_dur / max(1, n_chap)
+    if eff_pacing == "chill":
+        dlg_turns_target = max(4, min(7, int(round(avg_ch_dur / 13.0))))
+    elif eff_pacing in ("fast", "turbo"):
+        dlg_turns_target = max(8, min(12, int(round(avg_ch_dur / 6.5))))
+    else:
+        dlg_turns_target = max(6, min(10, int(round(avg_ch_dur / 8.5))))
 
     segments_plan = plan.get("segments") or []
     clip_summary = ", ".join(
@@ -2437,18 +2450,26 @@ def generate_longform_chapter_script(
             "- CHẾ ĐỘ KỊCH BẢN ĐỐI THOẠI 2 NGƯỜI (BẮT BUỘC TUÂN THỦ):\n"
             f"  * Vai diễn cặp đôi: {vibe_duo}\n"
             f"{persona_line}"
+            '  * Trong JSON trả về BẮT BUỘC có trường `"dialogue_cast": {"A": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}, "B": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}}` để hiển thị nhãn phụ đề & sticker người đang nói.\n'
             '  * Mỗi phần tử trong `"narration_blocks"` BẮT BUỘC có trường `"speaker": "A"` hoặc `"speaker": "B"`.\n'
-            "  * Viết thành các lượt ĐỐI ĐÁP NGẮN GỌN (10–16 từ/lượt, 5–7 lượt đối đáp mỗi chương, trung bình 1 lượt mỗi 8–12 giây để không bị khoảng trống im lặng quá dài) — có HỎI, ĐÁP, PHẢN BIỆN, TRÊU NHẸ hoặc NỐI Ý trực tiếp với câu liền trước.\n"
+            f"  * Viết đủ {dlg_turns_target} lượt ĐỐI ĐÁP NGẮN GỌN mỗi chương ở cảnh B-roll (10–16 từ/lượt), gom thành các cụm tung hứng nhanh A↔B liên tiếp nhau (A hỏi/mở ý → B đáp/phản biện ngay sau đó, cách 1 cụm 0.25–0.45 `offset_ratio`) để tạo cảm giác trò chuyện thật sôi nổi.\n"
             '  * CẤM độc thoại 3 lượt liên tiếp cùng 1 speaker, CẤM 2 người nói lặp ý nhau, và TUYỆT ĐỐI KHÔNG viết chữ "A:" hoặc "B:" vào trong `"text"`.\n'
         )
         dialogue_blocks_schema = (
             '      "narration_blocks": [\n'
-            '        {"speaker": "A", "offset_ratio": 0.10, "text": "Lời thoại người A mở tình huống/đặt nghi vấn (~12-16 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.30, "text": "Lời thoại người B phản hồi/hỏi ngược/tung hứng ngay (~10-15 từ)."},\n'
-            '        {"speaker": "A", "offset_ratio": 0.54, "text": "Lời thoại người A giải thích hoặc chỉ chi tiết đắt (~12-16 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.76, "text": "Lời thoại người B chốt cảm xúc hoặc chuyển ý sang cảnh tiếp (~10-15 từ)."}\n'
+            '        {"speaker": "A", "offset_ratio": 0.08, "text": "Lời thoại người A mở tình huống/đặt nghi vấn (~12-16 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.14, "text": "Lời thoại người B đáp ngay lập tức để nối nhịp đối thoại (~10-15 từ)."},\n'
+            '        {"speaker": "A", "offset_ratio": 0.36, "text": "Lời thoại người A giải thích hoặc chỉ chi tiết mới trên ảnh (~12-16 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.43, "text": "Lời thoại người B phản hồi/trêu nhẹ/bổ sung góc nhìn (~10-15 từ)."},\n'
+            '        {"speaker": "A", "offset_ratio": 0.68, "text": "Lời thoại người A dẫn dắt chi tiết kế tiếp (~11-15 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.76, "text": "Lời thoại người B chốt cảm xúc chương (~10-15 từ)."}\n'
             '      ]\n'
         )
+        dialogue_cast_schema = (
+            '  "dialogue_cast": {"A": {"name": "Tên A (<=12 ký tự)", "emoji": "🎙️"}, "B": {"name": "Tên B (<=12 ký tự)", "emoji": "✨"}},\n'
+        )
+    else:
+        dialogue_cast_schema = ""
 
     bgm_prompt_rule = ""
     if bgm_catalog:
@@ -2499,6 +2520,7 @@ def generate_longform_chapter_script(
         '    "subtitle_style": "aesthetic_clean | editorial_clean | warm_vlog_gold | mint_nature | cinema_box | highlight_bold",\n'
         '    "accent_color": "#F59E0B"\n'
         '  },\n'
+        f"{dialogue_cast_schema}"
         '  "chapters": [\n'
         '    {\n'
         '      "index": 1,\n'
@@ -2885,7 +2907,7 @@ def generate_longform_chapter_script(
         if ci == n_chap - 1 and n_chap > 2:
             phase_key = "closing"
 
-        max_blks = max(8 if bool(dialogue_mode) else 6, blocks_per_chap)
+        max_blks = max(12 if bool(dialogue_mode) else 6, blocks_per_chap)
         for bi, blk in enumerate(raw_blocks[:max_blks]):
             if not isinstance(blk, dict):
                 continue
@@ -3037,10 +3059,39 @@ def generate_longform_chapter_script(
         else:
             tr_hook = "Đừng bỏ lỡ những diễn biến tiếp theo ở phần sau nhé!"
 
+    clean_dialogue_cast: dict[str, dict[str, str]] = {}
+    if bool(dialogue_mode):
+        _vibe_cast_def = {
+            "detective_mystery": ("Thám tử", "🕵️", "Trợ lý", "🔍"),
+            "field_report": ("Phóng viên", "🎙️", "BTV", "📡"),
+            "food_cafe": ("Review A", "🍜", "Review B", "☕"),
+            "pov_comedy": ("Bạn A", "😂", "Bạn B", "💬"),
+        }.get(str(content_vibe or "").strip(), ("Dẫn A", "🧢", "Dẫn B", "✨"))
+        _def_na, _def_ea, _def_nb, _def_eb = _vibe_cast_def
+        if str(dialogue_persona or "").strip():
+            _p_parts = [p.strip() for p in re.split(r"[&/,]+|\bvà\b", str(dialogue_persona).strip(), flags=re.I) if p.strip()]
+            if len(_p_parts) >= 2:
+                _def_na = _p_parts[0].split("(")[0].strip()[:14] or _def_na
+                _def_nb = _p_parts[1].split("(")[0].strip()[:14] or _def_nb
+        _raw_cast = (parsed_ai or {}).get("dialogue_cast") if isinstance((parsed_ai or {}).get("dialogue_cast"), dict) else {}
+        _ra = _raw_cast.get("A") if isinstance(_raw_cast.get("A"), dict) else {}
+        _rb = _raw_cast.get("B") if isinstance(_raw_cast.get("B"), dict) else {}
+        clean_dialogue_cast = {
+            "A": {
+                "name": str(_ra.get("name") or _def_na).strip()[:14] or _def_na,
+                "emoji": str(_ra.get("emoji") or _def_ea).strip()[:4] or _def_ea,
+            },
+            "B": {
+                "name": str(_rb.get("name") or _def_nb).strip()[:14] or _def_nb,
+                "emoji": str(_rb.get("emoji") or _def_eb).strip()[:4] or _def_eb,
+            },
+        }
+
     return {
         "ai_source": ai_source,
         "ai_errors": ai_errors,
         "video_title": final_title,
+        "dialogue_cast": clean_dialogue_cast,
         "video_subtitle": final_sub,
         "outro_title": outro_title,
         "outro_subtitle": outro_subtitle,
@@ -3975,24 +4026,38 @@ def build_longform_voice_and_srt(
                 min_gap_eff = min_gap
             prev_slot_in_ch = cur_slot_c
             if n_c >= 2:
-                even_ratio = float(b_idx_c) / float(n_c)
-                raw_off = b_info.get("offset_ratio")
-                if raw_off is not None and 0.0 <= float(raw_off) <= 0.92:
-                    target_ratio = max(
-                        max(0.0, even_ratio - 0.10),
-                        min(min(0.88, even_ratio + 0.10), 0.60 * even_ratio + 0.40 * float(raw_off)),
-                    )
-                else:
-                    target_ratio = even_ratio
-                anchor_t = win_st + target_ratio * ch_span
+                is_clustered_reply = (
+                    dmode == "dialogue"
+                    and (b_idx_c % 2 == 1)
+                    and (prev_slot_in_ch is not None)
+                    and (cur_slot_c != prev_slot_in_ch)
+                )
                 rem_speech = sum(block_durs[b_idx_c:])
                 rem_gaps = 0.14 * max(0, n_c - 1 - b_idx_c)
                 latest_start = max(win_st, win_en - rem_speech - rem_gaps)
-                max_early_lead = 0.75 if tight_mode else 1.25
-                desired_t = min(latest_start, max(win_st, anchor_t - max_early_lead))
+                if is_clustered_reply:
+                    # Keep the reply turn right after the opening turn (0.24s conversational bounce)
+                    desired_t = min(latest_start, cursor_t)
+                else:
+                    if dmode == "dialogue":
+                        n_pairs = max(1, (n_c + 1) // 2)
+                        even_ratio = float(b_idx_c // 2) / float(n_pairs)
+                    else:
+                        even_ratio = float(b_idx_c) / float(n_c)
+                    raw_off = b_info.get("offset_ratio")
+                    if raw_off is not None and 0.0 <= float(raw_off) <= 0.92:
+                        target_ratio = max(
+                            max(0.0, even_ratio - 0.10),
+                            min(min(0.88, even_ratio + 0.10), 0.60 * even_ratio + 0.40 * float(raw_off)),
+                        )
+                    else:
+                        target_ratio = even_ratio
+                    anchor_t = win_st + target_ratio * ch_span
+                    max_early_lead = 0.75 if tight_mode else 1.25
+                    desired_t = min(latest_start, max(win_st, anchor_t - max_early_lead))
                 cursor_t = max(cursor_t, desired_t)
                 if speech_tl_windows and ch_idx not in (0, 999):
-                    max_nudge_span = 2.6 if tight_mode else 4.5
+                    max_nudge_span = 1.8 if is_clustered_reply else (2.6 if tight_mode else 4.5)
                     base_cursor = cursor_t
                     for sp_st, sp_en in speech_tl_windows:
                         if sp_st - 0.18 <= cursor_t < sp_en - 0.25:
@@ -4204,6 +4269,8 @@ def build_longform_voice_and_srt(
     audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur, extra_punch_times=extra_punch_times)
     if speaker_windows:
         audio_cues["speaker_windows"] = speaker_windows
+    if isinstance(chapter_script.get("dialogue_cast"), dict) and chapter_script["dialogue_cast"]:
+        audio_cues["dialogue_cast"] = chapter_script["dialogue_cast"]
     try:
         from resource_governor import release_gpu_vram as _rg_release_vram
     except ImportError:
@@ -4321,6 +4388,7 @@ def render_vlog_remotion_overlays(
     disclaimer_text: str = "",
     skip_intro_overlay: bool = False,
     series_badge: str = "",
+    speaker_windows: list[Any] | None = None,
     cancel_event: Any = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
@@ -4365,17 +4433,19 @@ def render_vlog_remotion_overlays(
         filename: str,
         start_sec: float,
         dur_sec: float = 4.0,
+        loop_windows: list[list[float]] | None = None,
     ) -> None:
         props_file = out_dir / f"{Path(filename).stem}_props.json"
         out_webm = out_dir / filename
         if out_webm.exists() and out_webm.stat().st_size > 600:
-            overlays.append(
-                {
-                    "path": out_webm,
-                    "start_sec": round(max(0.0, start_sec), 2),
-                    "duration_sec": round(max(0.5, dur_sec), 2),
-                }
-            )
+            ov_entry: dict[str, Any] = {
+                "path": out_webm,
+                "start_sec": round(max(0.0, start_sec), 2),
+                "duration_sec": round(max(0.5, dur_sec), 2),
+            }
+            if loop_windows:
+                ov_entry["loop_windows"] = loop_windows
+            overlays.append(ov_entry)
             return
         props_file.write_text(json.dumps(props_dict, ensure_ascii=False), encoding="utf-8")
         part_webm = out_webm.with_suffix(".part.webm")
@@ -4418,13 +4488,14 @@ def render_vlog_remotion_overlays(
             )
             if proc.returncode == 0 and part_webm.exists() and part_webm.stat().st_size > 600:
                 os.replace(str(part_webm), str(out_webm))
-                overlays.append(
-                    {
-                        "path": out_webm,
-                        "start_sec": round(max(0.0, start_sec), 2),
-                        "duration_sec": round(max(0.5, dur_sec), 2),
-                    }
-                )
+                ov_entry_new: dict[str, Any] = {
+                    "path": out_webm,
+                    "start_sec": round(max(0.0, start_sec), 2),
+                    "duration_sec": round(max(0.5, dur_sec), 2),
+                }
+                if loop_windows:
+                    ov_entry_new["loop_windows"] = loop_windows
+                overlays.append(ov_entry_new)
             else:
                 part_webm.unlink(missing_ok=True)
                 err_tail = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[-300:]
@@ -4771,6 +4842,73 @@ def render_vlog_remotion_overlays(
         max(main_st, round(main_en - outro_dur, 2)),
         outro_dur,
     )
+
+    # 4. Dual-speaker animated corner badges (2 seamless loop WebMs toggled across active speaker windows)
+    if stk_mode != "off" and isinstance(speaker_windows, list) and speaker_windows:
+        def _merge_slot_wins(target_slot: int) -> list[list[float]]:
+            raw_ws: list[list[float]] = []
+            for sw in speaker_windows:
+                if isinstance(sw, (list, tuple)) and len(sw) >= 3:
+                    try:
+                        if int(sw[2]) != target_slot:
+                            continue
+                        w_s = max(0.0, float(sw[0]) - 0.08)
+                        w_e = min(total_dur, float(sw[1]) + 0.14)
+                        if w_e <= w_s + 0.15:
+                            continue
+                        if raw_ws and w_s <= raw_ws[-1][1] + 0.65:
+                            raw_ws[-1][1] = round(max(raw_ws[-1][1], w_e), 2)
+                        else:
+                            raw_ws.append([round(w_s, 2), round(w_e, 2)])
+                    except Exception:
+                        continue
+            return raw_ws[:40]
+
+        wins_a = _merge_slot_wins(0)
+        wins_b = _merge_slot_wins(1)
+        if wins_a and wins_b:
+            d_cast = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
+            cast_a = d_cast.get("A") if isinstance(d_cast.get("A"), dict) else {}
+            cast_b = d_cast.get("B") if isinstance(d_cast.get("B"), dict) else {}
+            name_a = str(cast_a.get("name") or "Dẫn A").strip()[:14] or "Dẫn A"
+            emoji_a = str(cast_a.get("emoji") or "🎙️").strip()[:4] or "🎙️"
+            name_b = str(cast_b.get("name") or "Dẫn B").strip()[:14] or "Dẫn B"
+            emoji_b = str(cast_b.get("emoji") or "✨").strip()[:4] or "✨"
+            _render_one(
+                "VlogSpeakerBadge",
+                {
+                    "name": name_a,
+                    "emoji": emoji_a,
+                    "side": "left",
+                    "accentColor": accent_color,
+                    "durationSec": 2.4,
+                    "width": ov_w,
+                    "height": ov_h,
+                    "aspectRatio": aspect_ratio,
+                },
+                "speaker_badge_a.webm",
+                wins_a[0][0],
+                2.4,
+                loop_windows=wins_a,
+            )
+            _render_one(
+                "VlogSpeakerBadge",
+                {
+                    "name": name_b,
+                    "emoji": emoji_b,
+                    "side": "right",
+                    "accentColor": "#38BDF8",
+                    "durationSec": 2.4,
+                    "width": ov_w,
+                    "height": ov_h,
+                    "aspectRatio": aspect_ratio,
+                },
+                "speaker_badge_b.webm",
+                wins_b[0][0],
+                2.4,
+                loop_windows=wins_b,
+            )
+
     return overlays
 
 
@@ -4866,6 +5004,7 @@ def srt_to_ass_file(
     accent_color: str = "#F59E0B",
     subtitle_lang: str = "vi",
     speaker_windows: list[list[Any]] | None = None,
+    dialogue_cast: dict[str, Any] | None = None,
     cache_dir: Path | None = None,
 ) -> Path:
     """Convert SRT subtitles into AI-directed Vlog ASS subtitles across 5 distinct visual presets."""
@@ -4996,6 +5135,11 @@ def srt_to_ass_file(
                 spk_wins_clean.append((float(sw[0]), float(sw[1]), int(sw[2])))
             except Exception:
                 pass
+    has_dual_spk = len({w[2] for w in spk_wins_clean}) >= 2
+    cast_a_name = str(((dialogue_cast or {}).get("A") or {}).get("name") or "A").strip()[:14] or "A"
+    cast_b_name = str(((dialogue_cast or {}).get("B") or {}).get("name") or "B").strip()[:14] or "B"
+    tag_col_a = _hex_to_ass_bgr(accent_color, "00")
+    tag_col_b = _hex_to_ass_bgr("#38BDF8", "00")
 
     fad_tag = str(st_cfg.get("fad") or "").strip() or r"\fad(80,80)"
     events: list[str] = []
@@ -5023,6 +5167,11 @@ def srt_to_ass_file(
             styled_txt = f"{head_txt} {{\\c{accent_ass}&}}{tail_txt}{{\\c{ev_base_col}&}}"
         else:
             styled_txt = _highlight_ass_keywords(primary_txt, accent_ass, ev_base_col)
+
+        if has_dual_spk:
+            spk_tag_name = cast_b_name if ev_slot == 1 else cast_a_name
+            spk_tag_col = tag_col_b if ev_slot == 1 else tag_col_a
+            styled_txt = f"{{\\c{spk_tag_col}&\\b1}}[{spk_tag_name}] {{\\c{ev_base_col}&}}{styled_txt}"
 
         if sub_lang == "bilingual" and en_clean:
             styled_txt = f"{styled_txt}\\N{{\\fs{en_font_size}\\c&H00A5F3FC&\\b0}}{en_clean}"
@@ -6682,6 +6831,7 @@ def render_longform_ffmpeg_vlog(
                 accent_color=accent_color,
                 subtitle_lang=subtitle_lang,
                 speaker_windows=cues_dict.get("speaker_windows"),
+                dialogue_cast=cues_dict.get("dialogue_cast"),
                 cache_dir=(Path(project_root) / "04_workspace" if project_root else None),
             )
             has_ass = True
@@ -6701,12 +6851,17 @@ def render_longform_ffmpeg_vlog(
 
             comp_cmd = [ffmpeg_bin, "-y", "-i", str(cur_video_in)]
             next_idx = 1
-            ov_inputs: list[tuple[int, float, float]] = []
+            total_dur_ov = float(plan.get("target_duration_sec") or 300.0)
+            ov_inputs: list[tuple[int, float, float, list[Any] | None]] = []
             for ov in chunk_ovs:
                 st_sec = max(0.0, float(ov.get("start_sec") or 0.0))
                 dur_ov = float(ov.get("duration_sec") or 0.0)
-                comp_cmd.extend(["-c:v", "libvpx-vp9", "-i", str(ov["path"])])
-                ov_inputs.append((next_idx, st_sec, dur_ov))
+                loop_ws = ov.get("loop_windows") if isinstance(ov.get("loop_windows"), list) and ov.get("loop_windows") else None
+                if loop_ws is not None:
+                    comp_cmd.extend(["-stream_loop", "-1", "-t", f"{total_dur_ov + 0.5:.2f}", "-c:v", "libvpx-vp9", "-i", str(ov["path"])])
+                else:
+                    comp_cmd.extend(["-c:v", "libvpx-vp9", "-i", str(ov["path"])])
+                ov_inputs.append((next_idx, st_sec, dur_ov, loop_ws))
                 next_idx += 1
 
             filter_parts: list[str] = []
@@ -6836,13 +6991,20 @@ def render_longform_ffmpeg_vlog(
                         )
                         cur_v = "vserbadge"
 
-            for oi, (in_idx, st_sec, dur_ov) in enumerate(ov_inputs):
+            for oi, (in_idx, st_sec, dur_ov, loop_ws) in enumerate(ov_inputs):
                 ov_lbl = f"ov{oi}"
                 out_lbl = f"vov{oi}"
-                filter_parts.append(
-                    f"[{in_idx}:v]scale={target_w}:{target_h}:flags=bilinear,format=yuva420p,setpts=PTS-STARTPTS+{st_sec:.3f}/TB[{ov_lbl}]"
-                )
-                en_expr = f":enable='between(t,{st_sec:.3f},{st_sec + dur_ov + 0.1:.3f})'" if dur_ov > 0.0 else ""
+                if loop_ws:
+                    filter_parts.append(
+                        f"[{in_idx}:v]scale={target_w}:{target_h}:flags=bilinear,format=yuva420p,setpts=PTS-STARTPTS[{ov_lbl}]"
+                    )
+                    bet_parts = [f"between(t,{float(w[0]):.2f},{float(w[1]):.2f})" for w in loop_ws if isinstance(w, (list, tuple)) and len(w) >= 2]
+                    en_expr = f":enable='{'+'.join(bet_parts)}'" if bet_parts else ""
+                else:
+                    filter_parts.append(
+                        f"[{in_idx}:v]scale={target_w}:{target_h}:flags=bilinear,format=yuva420p,setpts=PTS-STARTPTS+{st_sec:.3f}/TB[{ov_lbl}]"
+                    )
+                    en_expr = f":enable='between(t,{st_sec:.3f},{st_sec + dur_ov + 0.1:.3f})'" if dur_ov > 0.0 else ""
                 filter_parts.append(f"[{cur_v}][{ov_lbl}]overlay=0:0:eof_action=pass:shortest=0{en_expr}[{out_lbl}]")
                 cur_v = out_lbl
 
