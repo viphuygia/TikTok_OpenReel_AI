@@ -709,9 +709,10 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "word_multiplier": 1.0,
         "ambient_swell": True,
         "film_grain": True,
+        "grain_strength": 9,
         "vignette": True,
         "sfx_theme": "cinematic",
-        "color_preset": "warm_sunset",
+        "color_preset": "vintage_film",
         "title_style": "campfire_warm",
         "subtitle_style": "warm_vlog_gold",
         "accent_color": "#F59E0B",
@@ -2498,10 +2499,11 @@ def generate_longform_chapter_script(
         )
     if series_ctx_lines:
         extra_teaser_rules += "\nNGỮ CẢNH LIÊN KẾT SERIES NHIỀU TẬP:\n" + "\n".join(series_ctx_lines) + "\n"
-    extra_teaser_rules += (
-        "- OPEN-LOOP GIỮ CHÂN NGƯỜI XEM: Ở cuối mỗi chương (trừ chương cuối cùng), hãy chèn 1 câu chuyển ý ngắn gọn (6-12 từ) "
-        "gợi tò mò nhẹ cho chặng tiếp theo (VD: 'Nhưng bất ngờ thật sự lại nằm ở điểm dừng ngay sau đây...') để giữ nhịp cuốn hút xuyên suốt video dài.\n"
-    )
+    if str(content_vibe or "").strip() not in ("retro_nostalgia", "cinematic_deep", "couple_podcast", "docu_natgeo"):
+        extra_teaser_rules += (
+            "- OPEN-LOOP GIỮ CHÂN NGƯỜI XEM: Ở cuối mỗi chương (trừ chương cuối cùng), hãy chèn 1 câu chuyển ý ngắn gọn (6-12 từ) "
+            "gợi tò mò nhẹ cho chặng tiếp theo (VD: 'Nhưng bất ngờ thật sự lại nằm ở điểm dừng ngay sau đây...') để giữ nhịp cuốn hút xuyên suốt video dài.\n"
+        )
     try:
         intel_summary = plan.get("media_intel_summary") or []
         if intel_summary:
@@ -2615,6 +2617,7 @@ def generate_longform_chapter_script(
             "- CHẾ ĐỘ KỊCH BẢN ĐỐI THOẠI 2 NGƯỜI (BẮT BUỘC TUÂN THỦ):\n"
             f"  * Vai diễn cặp đôi: {vibe_duo}\n"
             f"{persona_line}"
+            '  * BẮT BUỘC DÙNG CHỦ NGỮ & XƯNG HÔ TRỰC TIẾP: Ít nhất 75% số câu thoại PHẢI có đại từ xưng hô tự nhiên hướng thẳng sang người đối diện (VD: `anh ơi – em`, `cậu – tớ`, `ông – tôi`, `Huy – Vy`, hoặc theo đúng cặp nhân vật đã chỉ định). CẤM viết câu trống không thiếu chủ ngữ kiểu thuyết minh đọc 1 mình ("Sáng sớm lên xe...", "Ăn tô mì..."). Hai người phải thật sự GỌI TÊN / XƯNG HÔ và NÓI CHUYỆN VỚI NHAU!\n'
             '  * Trong JSON trả về BẮT BUỘC có trường `"dialogue_cast": {"A": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}, "B": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}}` để hiển thị nhãn phụ đề & sticker người đang nói.\n'
             '  * Mỗi phần tử trong `"narration_blocks"` BẮT BUỘC có trường `"speaker": "A"` hoặc `"speaker": "B"`.\n'
             f"  * Viết đủ {dlg_turns_target} lượt ĐỐI ĐÁP NGẮN GỌN mỗi chương ở cảnh B-roll (10–16 từ/lượt), gom thành các cụm tung hứng nhanh A↔B liên tiếp nhau (A hỏi/mở ý → B đáp/phản biện ngay sau đó, cách 1 cụm 0.25–0.45 `offset_ratio`) để tạo cảm giác trò chuyện thật sôi nổi.\n"
@@ -2622,12 +2625,12 @@ def generate_longform_chapter_script(
         )
         dialogue_blocks_schema = (
             '      "narration_blocks": [\n'
-            '        {"speaker": "A", "offset_ratio": 0.08, "text": "Lời thoại người A mở tình huống/đặt nghi vấn (~12-16 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.14, "text": "Lời thoại người B đáp ngay lập tức để nối nhịp đối thoại (~10-15 từ)."},\n'
-            '        {"speaker": "A", "offset_ratio": 0.36, "text": "Lời thoại người A giải thích hoặc chỉ chi tiết mới trên ảnh (~12-16 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.43, "text": "Lời thoại người B phản hồi/trêu nhẹ/bổ sung góc nhìn (~10-15 từ)."},\n'
-            '        {"speaker": "A", "offset_ratio": 0.68, "text": "Lời thoại người A dẫn dắt chi tiết kế tiếp (~11-15 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.76, "text": "Lời thoại người B chốt cảm xúc chương (~10-15 từ)."}\n'
+            '        {"speaker": "A", "offset_ratio": 0.08, "text": "Em nhìn xem, mới sáng sớm trời đã lất phất mưa rồi nè (~12-16 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.14, "text": "Công nhận anh ơi, may mà tụi mình đi sớm không là trễ chuyến bay (~11-15 từ)."},\n'
+            '        {"speaker": "A", "offset_ratio": 0.36, "text": "Anh tranh thủ tấp vào quán ăn nhanh tô bún rồi chạy thẳng luôn nha (~12-16 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.43, "text": "Ok anh, em thấy tô này nhìn nóng hổi hợp trời mưa ghê á (~11-15 từ)."},\n'
+            '        {"speaker": "A", "offset_ratio": 0.68, "text": "Lên cao tốc đoạn này vắng thật, em giữ máy quay cảnh ngoài kính đi (~12-15 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.76, "text": "Rồi nè anh, nhìn màn mưa trắng xóa ngoài kia chill phết luôn (~10-15 từ)."}\n'
             '      ]\n'
         )
         dialogue_cast_schema = (
@@ -2643,6 +2646,15 @@ def generate_longform_chapter_script(
             f"- KHO NHẠC NỀN ĐA TÂM TRẠNG ({len(bgm_sample)} bài gợi ý): {', '.join(bgm_sample)}.\n"
             "  Bạn toàn quyền chọn `'bgm_track'` riêng cho từng chương khi không khí câu chuyện đổi mood (VD: vui tươi -> chill -> mưa trầm lắng), hoặc đặt `'keep'` nếu giữ bài đang phát.\n"
         )
+    _non_review_vibes = {
+        "retro_nostalgia", "cinematic_deep", "docu_natgeo",
+        "detective_mystery", "field_report", "couple_podcast", "rpg_quest", "movie_recap",
+    }
+    _tone_rule_line = (
+        "- TRUNG THÀNH TUYỆT ĐỐI VỚI VIBE ĐÃ CHỌN: Giữ trọn màu sắc ngôn từ, nhịp kể và tinh thần của đúng Phong cách đã chỉ định ở trên; KHÔNG tự kéo về giọng review vlog đại trà.\n"
+        if str(content_vibe or "").strip() in _non_review_vibes
+        else "- GIỌNG REVIEW NHẬT KÝ ĐỜI THƯỜNG: Viết như người bạn đang kể lại trải nghiệm thật — câu ngắn gãy gọn, có cảm nhận khen/chê thẳng thắn (VD đồ ăn ổn hay tạm, trời đẹp hay đổ mưa bất ngờ, điểm chấm vui nếu hợp ngữ cảnh), có chi tiết nhỏ đắt giá thay vì liệt kê lịch trình.\n"
+    )
     json_prompt = (
         f"Bạn là Đạo diễn Vlog YouTube & TikTok chuyên nghiệp có TOÀN QUYỀN SÁNG TẠO. Hãy viết kịch bản & chỉ đạo dựng cho video Vlog dài {total_dur:.0f} giây (~{total_dur/60:.1f} phút) "
         f"chia thành {n_chap} Chương theo trình tự thời gian:\n{chapter_desc}\n\n"
@@ -2657,7 +2669,7 @@ def generate_longform_chapter_script(
         f"{bgm_prompt_rule}"
         "- ĐỘ HOOK & GIỮ CHÂN (RETENTION): Đoạn mở đầu Chương 1 phải vào thẳng tình huống hoặc cảm xúc nổi bật (không mở bài lê thê). Cuối các Chương 1 đến Chương gần cuối cần có 1 câu dẫn nhẹ gợi tò mò sang chặng tiếp theo.\n"
         "- CHỐNG VĂN MẪU SÁO RỖNG (ANTI-CLICHÉ): TUYỆT ĐỐI TRÁNH các cụm nhàm chán như 'chuyến đi đáng nhớ', 'hành trình tuyệt vời', 'một ngày thật ý nghĩa', 'kỷ niệm không thể nào quên', 'hãy cùng mình khám phá'. Hãy tả đúng chi tiết thật đang thấy trên khung hình.\n"
-        "- GIỌNG REVIEW NHẬT KÝ ĐỜI THƯỜNG: Viết như người bạn đang kể lại trải nghiệm thật — câu ngắn gãy gọn, có cảm nhận khen/chê thẳng thắn (VD đồ ăn ổn hay tạm, trời đẹp hay đổ mưa bất ngờ, điểm chấm vui nếu hợp ngữ cảnh), có chi tiết nhỏ đắt giá thay vì liệt kê lịch trình.\n"
+        f"{_tone_rule_line}"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
         "- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI: Các `narration_blocks` trong mỗi chương phải đặt `offset_ratio` tăng dần đều từ ~0.06 tới ~0.85; mỗi đoạn CHỈ nói về hình ảnh xuất hiện TẠI hoặc TRƯỚC mốc `offset_ratio` đó, TUYỆT ĐỐI không nói trước cảnh sau khi hình chưa lên.\n"
@@ -5495,6 +5507,7 @@ def _has_audio_stream(ffprobe_bin: str, media_path: Path) -> bool:
 COLOR_PRESET_FILTERS: dict[str, str] = {
     "natural": "eq=contrast=1.02:saturation=1.05",
     "warm_sunset": "colorbalance=rs=0.06:gs=0.02:bs=-0.05:rm=0.04:bm=-0.04,eq=contrast=1.05:saturation=1.12",
+    "vintage_film": "colorbalance=rs=0.11:gs=0.04:bs=-0.10:rm=0.07:gm=0.02:bm=-0.07,curves=m='0/0.05 0.5/0.52 1/0.94',eq=contrast=0.96:saturation=0.84:brightness=0.02",
     "fresh_cool": "colorbalance=rs=-0.04:gs=0.02:bs=0.06:rm=-0.03:bm=0.05,eq=contrast=1.03:saturation=1.08",
     "cinema_contrast": "colorbalance=rs=0.03:bs=-0.03:gs=-0.01,eq=contrast=1.09:brightness=-0.02:saturation=0.96",
     "soft_film": "colorbalance=rs=0.03:gs=0.02:bs=0.01,eq=contrast=0.98:brightness=0.02:saturation=1.06",
@@ -6895,8 +6908,9 @@ def render_longform_ffmpeg_vlog(
                 zoom_expr = f",zoompan=z='min(1.06,1+0.055*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
             else:
                 zoom_expr = ""
-            vig_expr = ",vignette=PI/4.8" if use_vignette else ""
-            grain_expr = ",noise=alls=4:allf=t+u" if use_grain else ""
+            vig_expr = (",vignette=PI/3.8" if str(content_vibe or "").strip() == "retro_nostalgia" else ",vignette=PI/4.8") if use_vignette else ""
+            _grain_s = int(vp_prof.get("grain_strength") or 4)
+            grain_expr = f",noise=alls={_grain_s}:allf=t+u" if use_grain else ""
             try:
                 from hdr_utils import build_hdr_to_sdr_vf as _build_hdr_vf
             except ImportError:

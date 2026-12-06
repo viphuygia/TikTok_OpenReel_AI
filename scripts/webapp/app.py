@@ -8139,7 +8139,8 @@ def _execute_longform_vlog_pipeline(
         req_ss = str(getattr(req, "subtitle_style", "auto") or "auto").strip()
         pref_ts = forced_style[0] if forced_style else ("" if req_ts in ("", "auto") else req_ts)
         pref_ss = forced_style[1] if forced_style else ("" if req_ss in ("", "auto") else req_ss)
-        pref_ac = forced_style[2] if forced_style else str(prev_lf_cfg.get("preferred_accent_color") or "").strip()
+        _same_vibe_cfg = (not prev_lf_cfg.get("content_vibe")) or (prev_lf_cfg.get("content_vibe") == req_vibe) or (req_vibe == "learned_dna")
+        pref_ac = forced_style[2] if forced_style else (str(prev_lf_cfg.get("preferred_accent_color") or "").strip() if _same_vibe_cfg else "")
         req_color_raw = str(getattr(req, "color_preset", "") or "natural").strip()
         disable_vf = bool(getattr(req, "disable_vibe_filter", False))
         eff_color_preset = "natural" if disable_vf else (
