@@ -2614,23 +2614,25 @@ def generate_longform_chapter_script(
             else ""
         )
         dialogue_rules = (
-            "- CHẾ ĐỘ KỊCH BẢN ĐỐI THOẠI 2 NGƯỜI (BẮT BUỘC TUÂN THỦ):\n"
+            "- CHẾ ĐỘ KỊCH BẢN ĐỐI THOẠI 2 NGƯỜI — ÁP DỤNG CHO MỌI VIBE (BẮT BUỘC TUÂN THỦ):\n"
             f"  * Vai diễn cặp đôi: {vibe_duo}\n"
             f"{persona_line}"
-            '  * BẮT BUỘC DÙNG CHỦ NGỮ & XƯNG HÔ TRỰC TIẾP: Ít nhất 75% số câu thoại PHẢI có đại từ xưng hô tự nhiên hướng thẳng sang người đối diện (VD: `anh ơi – em`, `cậu – tớ`, `ông – tôi`, `Huy – Vy`, hoặc theo đúng cặp nhân vật đã chỉ định). CẤM viết câu trống không thiếu chủ ngữ kiểu thuyết minh đọc 1 mình ("Sáng sớm lên xe...", "Ăn tô mì..."). Hai người phải thật sự GỌI TÊN / XƯNG HÔ và NÓI CHUYỆN VỚI NHAU!\n'
+            '  * CẤM SẾN & CẤM SPAM GỌI TÊN + "ƠI": Tối đa 0–1 lần cả chương được gọi tên/kêu "ơi" (`"Huy ơi"`, `"Vy ơi"`, `"Anh ơi"`, `"Em ơi"`). Hai người đang đi cạnh nhau trò chuyện thật nên KHÔNG gọi tên kiểu diễn kịch ở đầu câu.\n'
+            '  * BẮT BUỘC PHẢN XẠ NỐI Ý (CÂU ĐÁP KHÔNG ĐƯỢC ĐỨNG ĐỘC LẬP): Lượt B PHẢI nối trực tiếp vào ý cuối của A bằng phản xạ tự nhiên đúng tông Vibe (VD: `"Ủa..."`, `"Ai dè..."`, `"Chuẩn luôn..."`, `"Chứ sao!"`, `"Khoan đã..."`, `"Hên là..."`, `"Thiệt luôn á?"`, `"Công nhận..."`) hoặc phản biện/trêu/bổ sung ngay chi tiết A vừa nhắc — TUYỆT ĐỐI CẤM 2 câu tường thuật rời rạc như 2 MC đọc luân phiên.\n'
+            '  * XƯNG HÔ LỒNG NHẸ GIỮA CÂU (~30% LƯỢT): Khi cần chủ ngữ, đặt đại từ nhẹ nhàng ở giữa câu (`anh/em`, `tụi mình`, `ông/tôi`, `cậu/tớ` đúng vai của Vibe & Persona) thay vì kêu tên đầu câu.\n'
             '  * Trong JSON trả về BẮT BUỘC có trường `"dialogue_cast": {"A": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}, "B": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}}` để hiển thị nhãn phụ đề & sticker người đang nói.\n'
             '  * Mỗi phần tử trong `"narration_blocks"` BẮT BUỘC có trường `"speaker": "A"` hoặc `"speaker": "B"`.\n'
-            f"  * Viết đủ {dlg_turns_target} lượt ĐỐI ĐÁP NGẮN GỌN mỗi chương ở cảnh B-roll (10–16 từ/lượt), gom thành các cụm tung hứng nhanh A↔B liên tiếp nhau (A hỏi/mở ý → B đáp/phản biện ngay sau đó, cách 1 cụm 0.25–0.45 `offset_ratio`) để tạo cảm giác trò chuyện thật sôi nổi.\n"
+            f"  * Viết đủ {dlg_turns_target} lượt ĐỐI ĐÁP NGẮN GỌN mỗi chương ở cảnh B-roll (10–16 từ/lượt), gom thành các cụm tung hứng nhanh A↔B liên tiếp nhau (cách 1 cụm 0.25–0.45 `offset_ratio`) để tạo cảm giác trò chuyện thật cuốn hút.\n"
             '  * CẤM độc thoại 3 lượt liên tiếp cùng 1 speaker, CẤM 2 người nói lặp ý nhau, và TUYỆT ĐỐI KHÔNG viết chữ "A:" hoặc "B:" vào trong `"text"`.\n'
         )
         dialogue_blocks_schema = (
             '      "narration_blocks": [\n'
-            '        {"speaker": "A", "offset_ratio": 0.08, "text": "Em nhìn xem, mới sáng sớm trời đã lất phất mưa rồi nè (~12-16 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.14, "text": "Công nhận anh ơi, may mà tụi mình đi sớm không là trễ chuyến bay (~11-15 từ)."},\n'
-            '        {"speaker": "A", "offset_ratio": 0.36, "text": "Anh tranh thủ tấp vào quán ăn nhanh tô bún rồi chạy thẳng luôn nha (~12-16 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.43, "text": "Ok anh, em thấy tô này nhìn nóng hổi hợp trời mưa ghê á (~11-15 từ)."},\n'
-            '        {"speaker": "A", "offset_ratio": 0.68, "text": "Lên cao tốc đoạn này vắng thật, em giữ máy quay cảnh ngoài kính đi (~12-15 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.76, "text": "Rồi nè anh, nhìn màn mưa trắng xóa ngoài kia chill phết luôn (~10-15 từ)."}\n'
+            '        {"speaker": "A", "offset_ratio": 0.08, "text": "Tưởng ra tới nơi trời nắng đẹp để sống ảo chứ (~11-15 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.14, "text": "Ai dè mưa trắng xóa luôn, hên là tụi mình thuê chiếc VF3 (~11-15 từ)."},\n'
+            '        {"speaker": "A", "offset_ratio": 0.36, "text": "Thôi tấp vô làm tô bún nóng cho tỉnh người đã (~11-15 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.43, "text": "Chuẩn luôn, đói meo từ lúc mới xuống máy bay rồi (~10-14 từ)."},\n'
+            '        {"speaker": "A", "offset_ratio": 0.68, "text": "Đoạn cao tốc này vắng ghê, giữ chắc máy quay cảnh kính lái nha (~12-15 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.76, "text": "Đang quay nè, nhìn màn mưa trượt trên kính điện ảnh phết (~11-14 từ)."}\n'
             '      ]\n'
         )
         dialogue_cast_schema = (
