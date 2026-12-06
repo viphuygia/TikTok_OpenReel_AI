@@ -9313,6 +9313,12 @@
       } else if (qp === '4k' || qp === '2k' || qp === '1080p') {
         out.push(`<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/45 text-indigo-200 text-[10px] font-semibold shrink-0">🎬 ${escapeHtml(qp.toUpperCase())}</span>`);
       }
+      const vId = String(item.content_vibe || '').trim();
+      if (vId && vId !== 'learned_dna') {
+        const rawV = typeof getVibeLabel === 'function' ? getVibeLabel(vId) : vId;
+        const shortV = String(rawV || vId).replace(/\s*\([^)]*\)/g, '').trim().slice(0, 22);
+        out.push(`<span class="px-1.5 py-0.5 rounded bg-pink-500/20 border border-pink-400/45 text-pink-200 text-[10px] font-semibold shrink-0">${escapeHtml(shortV)}</span>`);
+      }
       if (item.resume_from_checkpoint) {
         out.push('<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-semibold shrink-0">♻️ Tiếp Checkpoint</span>');
       }

@@ -1258,6 +1258,7 @@ class OneClickPipelineReq(BaseModel):
     origin_req: dict[str, Any] | None = None
     preserve_longform_script: bool = False
     rerender_snapshot_name: str = ""
+    promote_full_script_snapshot: str = ""
     overview_enabled: bool = False
     overview_duration_sec: float = 5.0
     overview_mode: str = "trailer_montage"
@@ -7791,6 +7792,7 @@ def _execute_longform_vlog_pipeline(
 
     snap_name = "" if is_smoke_test else str(getattr(req, "rerender_snapshot_name", "") or "").strip()
     snap = _load_longform_render_snapshot(proj_ws, snap_name) if snap_name else None
+    full_ch_script_before_slice: dict[str, Any] | None = None
 
     if snap is not None:
         plan = dict(snap["plan"])
@@ -8159,9 +8161,20 @@ def _execute_longform_vlog_pipeline(
             str(getattr(req, "secondary_voice_preset", "") or "").strip()
             and str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower() == "dialogue"
         )
-        if (not is_smoke_test) and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok) and ch_json_path.exists():
+        _promote_snap = Path(str(getattr(req, "promote_full_script_snapshot", "") or "").strip()).name
+        _promote_full_p = (
+            _snapshot_dir_for_output(proj_ws, _promote_snap) / "full_chapters.json"
+            if _promote_snap
+            else None
+        )
+        _script_load_p = (
+            _promote_full_p
+            if (_promote_full_p is not None and _promote_full_p.exists())
+            else ch_json_path
+        )
+        if (not is_smoke_test) and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok) and _script_load_p.exists():
             try:
-                loaded_cs = json.loads(ch_json_path.read_text(encoding="utf-8-sig"))
+                loaded_cs = json.loads(_script_load_p.read_text(encoding="utf-8-sig"))
                 if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
                     _has_spk_b = any(
                         isinstance(b, dict)
@@ -8174,6 +8187,10 @@ def _execute_longform_vlog_pipeline(
                             log_line="[Bước 2/5] Kịch bản cũ là đơn thoại (không có speaker B) -> bỏ qua preserve để AI viết lại kịch bản Đối thoại 2 người."
                         )
                     else:
+                        if _script_load_p == _promote_full_p:
+                            _update_pipeline(
+                                log_line=f"[🎯 Chốt Nháp Chọn Phần] Đã khôi phục đúng kịch bản Full riêng của `{_promote_snap}` (không bị ghi đè bởi các Vibe khác)."
+                            )
                         plan_chs = plan.get("chapters") or []
                         for ci, ch in enumerate(loaded_cs["chapters"]):
                             if ci < len(plan_chs):
@@ -8306,6 +8323,7 @@ def _execute_longform_vlog_pipeline(
         )
 
         if is_selective_draft and isinstance(raw_ds, dict):
+            full_ch_script_before_slice = ch_script
             plan, ch_script, sel_draft_label = _lf.build_selective_draft_plan(plan, ch_script, raw_ds)
             actual_target = float(plan.get("target_duration_sec") or actual_target)
             n_shots = len(plan.get("segments") or [])
@@ -8813,6 +8831,16 @@ def _execute_longform_vlog_pipeline(
                 "ai_errors": ai_err_list,
             },
         )
+        if is_selective_draft and isinstance(full_ch_script_before_slice, dict):
+            try:
+                _snap_full_p = _snapshot_dir_for_output(proj_ws, out_mp4.name) / "full_chapters.json"
+                _snap_full_p.parent.mkdir(parents=True, exist_ok=True)
+                _snap_full_p.write_text(
+                    json.dumps(full_ch_script_before_slice, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+            except Exception:
+                pass
         _origin_raw = getattr(req, "origin_req", None)
         _drop_orig_keys = {"queue_jobs", "project_configs", "origin_req", "fast_tweak_payload", "sync"}
         if is_smoke_test or is_selective_draft or str(req_quality).strip().lower() in ("360p_draft", "360p", "480p"):
@@ -12134,6 +12162,7 @@ def api_promote_draft_exact_config(req: PromoteDraftReq):
         req_kwargs["regenerate_script"] = False
     elif is_sel_draft:
         req_kwargs["rerender_snapshot_name"] = ""
+        req_kwargs["promote_full_script_snapshot"] = out_name
         req_kwargs["preserve_longform_script"] = True
         req_kwargs["force_tts"] = True
         req_kwargs["preserve_clips"] = False
