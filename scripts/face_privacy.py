@@ -29,7 +29,7 @@ MEDIA_VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v")
 
 YUNET_MODEL_NAME = "face_detection_yunet_2023mar.onnx"
 SFACE_MODEL_NAME = "face_recognition_sface_2021dec.onnx"
-PLATE_MODEL_NAME = "license_plate_yolo.onnx"
+PLATE_MODEL_NAME = "license_plate_v1s_vn.onnx"
 PLATE_OCR_MODEL_NAME = "cct_xs_v1_global.onnx"
 
 YUNET_URLS = [
@@ -41,7 +41,8 @@ SFACE_URLS = [
     "https://huggingface.co/opencv/face_recognition_sface/resolve/main/face_recognition_sface_2021dec.onnx",
 ]
 PLATE_URLS = [
-    "https://huggingface.co/morsetechlab/yolov11-license-plate-detection/resolve/main/license-plate-finetune-v1n.onnx",
+    "https://huggingface.co/morsetechlab/yolov11-license-plate-detection/resolve/main/license-plate-finetune-v1s.onnx",
+    "https://huggingface.co/neitpm/vn-plate-detection-benchmark/resolve/main/weights/yolov8l_server.onnx",
     "https://huggingface.co/joker5914/yolov8n-license-plate/resolve/main/best.onnx",
     "https://huggingface.co/ml-debi/yolov8-license-plate-detection/resolve/main/best.onnx",
 ]
@@ -183,7 +184,7 @@ class _PlateEngine:
     def detect(
         self,
         bgr_img: np.ndarray,
-        conf_threshold: float = 0.35,
+        conf_threshold: float = 0.45,
         nms_threshold: float = 0.45,
     ) -> list[dict[str, float]]:
         cv2 = self.cv2
@@ -240,7 +241,8 @@ class _PlateEngine:
                 oy2 = (y2 - pad_y) / ratio
                 bw = ox2 - ox1
                 bh = oy2 - oy1
-                if bw < 16 or bh < 8 or bw > ow * 0.65 or bh > oh * 0.45:
+                ar = bw / max(1.0, bh)
+                if bw < 22 or bh < 10 or bw > ow * 0.65 or bh > oh * 0.45 or ar < 1.05 or ar > 5.8:
                     continue
                 results.append({"cx": (ox1 + ox2) * 0.5, "cy": (oy1 + oy2) * 0.5, "w": bw, "h": bh, "score": score})
             return results
@@ -268,7 +270,8 @@ class _PlateEngine:
             cy = (float(row[1]) - pad_y) / ratio
             bw = float(row[2]) / ratio
             bh = float(row[3]) / ratio
-            if bw < 16 or bh < 8 or bw > ow * 0.65 or bh > oh * 0.45:
+            ar = bw / max(1.0, bh)
+            if bw < 22 or bh < 10 or bw > ow * 0.65 or bh > oh * 0.45 or ar < 1.05 or ar > 5.8:
                 continue
             if cx + bw * 0.5 <= 0 or cy + bh * 0.5 <= 0 or cx - bw * 0.5 >= ow or cy - bh * 0.5 >= oh:
                 continue
@@ -419,6 +422,166 @@ def _get_plate_ocr_engine() -> _PlateOcrEngine | None:
             return None
 
 
+def _is_plausible_vn_plate_text(text: str) -> bool:
+    """Validate whether OCR text structurally matches a realistic Vietnamese license plate."""
+    clean = re.sub(r"[^A-Z0-9]", "", str(text or "").upper())
+    if len(clean) < 4 or len(set(clean)) < 3:
+        return False
+    counts: dict[str, int] = {}
+    for ch in clean:
+        counts[ch] = counts.get(ch, 0) + 1
+    if (max(counts.values()) / float(len(clean))) >= 0.55:
+        return False
+    n_digits = sum(1 for ch in clean if ch.isdigit())
+    n_alpha = sum(1 for ch in clean if ch.isalpha())
+    if n_digits < 2:
+        return False
+    vn_prefix = bool(re.match(r"^(?:\d{2}[A-Z0-9]|[A-Z]{2}\d{2}|[0-9][A-Z][0-9])", clean))
+    return vn_prefix or (n_digits >= 3 and n_alpha >= 1)
+
+
+def _compute_skin_ratio(cv2: Any, bgr_patch: np.ndarray) -> float:
+    """Return fraction of pixels falling within YCrCb human skin tone gamut."""
+    if bgr_patch is None or bgr_patch.size == 0:
+        return 0.0
+    ycrcb = cv2.cvtColor(bgr_patch, cv2.COLOR_BGR2YCrCb)
+    y = ycrcb[:, :, 0]
+    cr = ycrcb[:, :, 1]
+    cb = ycrcb[:, :, 2]
+    skin = (y > 60) & (cr >= 133) & (cr <= 173) & (cb >= 77) & (cb <= 127)
+    return float(np.mean(skin))
+
+
+def _compute_border_skin_ratio(
+    cv2: Any,
+    orig_frame: np.ndarray,
+    cx: float,
+    cy: float,
+    bw: float,
+    bh: float,
+) -> float:
+    """Return skin-tone pixel fraction strictly in the outer border surrounding the candidate box."""
+    oh, ow = orig_frame.shape[:2]
+    ring_x1 = max(0, int(round(cx - bw * 0.80)))
+    ring_y1 = max(0, int(round(cy - bh * 0.85)))
+    ring_x2 = min(ow, int(round(cx + bw * 0.80)))
+    ring_y2 = min(oh, int(round(cy + bh * 0.85)))
+    if ring_x2 - ring_x1 < 6 or ring_y2 - ring_y1 < 6:
+        return 0.0
+    patch = orig_frame[ring_y1:ring_y2, ring_x1:ring_x2]
+    mask = np.ones(patch.shape[:2], dtype=bool)
+    in_x1 = max(0, int(round(cx - bw * 0.5)) - ring_x1)
+    in_y1 = max(0, int(round(cy - bh * 0.5)) - ring_y1)
+    in_x2 = min(patch.shape[1], int(round(cx + bw * 0.5)) - ring_x1)
+    in_y2 = min(patch.shape[0], int(round(cy + bh * 0.5)) - ring_y1)
+    if in_x2 > in_x1 and in_y2 > in_y1:
+        mask[in_y1:in_y2, in_x1:in_x2] = False
+    if not np.any(mask):
+        return 0.0
+    ycrcb = cv2.cvtColor(patch, cv2.COLOR_BGR2YCrCb)
+    y = ycrcb[:, :, 0]
+    cr = ycrcb[:, :, 1]
+    cb = ycrcb[:, :, 2]
+    skin = (y > 60) & (cr >= 133) & (cr <= 173) & (cb >= 77) & (cb <= 127)
+    return float(np.mean(skin[mask]))
+
+
+def _filter_plate_detections(
+    cv2: Any,
+    orig_frame: np.ndarray,
+    raw_dets: list[dict[str, float]],
+    *,
+    face_boxes: list[tuple[float, float, float, float]] | None = None,
+    ocr_engine: "_PlateOcrEngine | None" = None,
+) -> list[dict[str, Any]]:
+    """Apply 3 per-frame anti-false-positive gates (face exclusion, VN geometry + skin rejection, OCR check)."""
+    if not raw_dets or orig_frame is None or orig_frame.size == 0:
+        return []
+    oh, ow = orig_frame.shape[:2]
+    if oh <= 0 or ow <= 0:
+        return []
+
+    expanded_faces: list[tuple[float, float, float, float]] = []
+    for fbox in (face_boxes or []):
+        fx1, fy1, fx2, fy2 = float(fbox[0]), float(fbox[1]), float(fbox[2]), float(fbox[3])
+        fw = max(1.0, fx2 - fx1)
+        fh = max(1.0, fy2 - fy1)
+        expanded_faces.append(
+            (fx1 - 0.12 * fw, fy1 - 0.12 * fh, fx2 + 0.12 * fw, fy2 + 0.22 * fh)
+        )
+
+    kept: list[dict[str, Any]] = []
+    for d in raw_dets:
+        cx, cy = float(d["cx"]), float(d["cy"])
+        bw, bh = float(d["w"]), float(d["h"])
+        score = float(d["score"])
+
+        # Gate 2a: Vietnamese plate proportions & minimum size
+        ar = bw / max(1.0, bh)
+        if bw < 22.0 or bh < 10.0 or ar < 1.05 or ar > 5.8:
+            continue
+
+        px1 = cx - bw * 0.5
+        py1 = cy - bh * 0.5
+        px2 = cx + bw * 0.5
+        py2 = cy + bh * 0.5
+        p_area = max(1.0, bw * bh)
+
+        # Gate 1: Reject detections overlapping an expanded detected face region (catches teeth, mouths, chin)
+        on_face = False
+        for fx1, fy1, fx2, fy2 in expanded_faces:
+            if fx1 <= cx <= fx2 and fy1 <= cy <= fy2:
+                on_face = True
+                break
+            ix1 = max(px1, fx1)
+            iy1 = max(py1, fy1)
+            ix2 = min(px2, fx2)
+            iy2 = min(py2, fy2)
+            if ix2 > ix1 and iy2 > iy1:
+                if ((ix2 - ix1) * (iy2 - iy1)) / p_area >= 0.20:
+                    on_face = True
+                    break
+        if on_face:
+            continue
+
+        # Gate 2b: Skin-tone & contrast check on tight crop + surrounding context ring
+        crop = _extract_plate_crop(orig_frame, cx, cy, bw, bh)
+        if crop is None or crop.size == 0:
+            continue
+        gray_std = float(np.std(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)))
+        if gray_std < 18.0:
+            continue
+
+        crop_skin = _compute_skin_ratio(cv2, crop)
+        if crop_skin >= 0.40:
+            continue
+
+        border_skin = _compute_border_skin_ratio(cv2, orig_frame, cx, cy, bw, bh)
+        if border_skin >= 0.52 and score < 0.85:
+            continue
+
+        # Gate 3: VN OCR structural verification + dual-confidence threshold
+        ptxt = ""
+        if ocr_engine is not None and bw >= 36.0:
+            try:
+                ptxt = ocr_engine.read_text(crop)
+            except Exception:
+                ptxt = ""
+        ocr_ok = _is_plausible_vn_plate_text(ptxt)
+
+        accepted = (
+            score >= 0.72
+            or (ocr_ok and score >= 0.45)
+            or (bw < 56.0 and score >= 0.58 and crop_skin < 0.16 and border_skin < 0.30 and gray_std >= 26.0)
+        )
+        if not accepted:
+            continue
+
+        kept.append({**d, "ocr_text": ptxt, "ocr_ok": ocr_ok})
+
+    return kept
+
+
 def _plate_visual_embed(cv2: Any, crop: np.ndarray) -> np.ndarray:
     if crop is None or crop.size == 0:
         return np.zeros((160,), dtype=np.float32)
@@ -547,6 +710,38 @@ class _FaceEngine:
         patch = cv2.resize(gray, (8, 8), interpolation=cv2.INTER_AREA).astype(np.float32).flatten()
         vec = np.concatenate([hist_h / (hist_h.sum() + 1e-6), hist_s / (hist_s.sum() + 1e-6), patch / 255.0]).astype(np.float32)
         return _l2_norm(vec)
+
+    def detect_boxes(
+        self,
+        bgr_img: np.ndarray,
+        score_threshold: float = 0.55,
+        min_box_px: int = 18,
+    ) -> list[tuple[float, float, float, float]]:
+        """Lightweight face-only bounding box detection without SFace embedding computation."""
+        cv2 = self.cv2
+        ih, iw = bgr_img.shape[:2]
+        boxes: list[tuple[float, float, float, float]] = []
+        if ih <= 0 or iw <= 0:
+            return boxes
+        if self.use_onnx and self.detector is not None:
+            self.detector.setInputSize((iw, ih))
+            if hasattr(self.detector, "setScoreThreshold"):
+                self.detector.setScoreThreshold(float(score_threshold))
+            _, faces = self.detector.detect(bgr_img)
+            if faces is not None and len(faces) > 0:
+                for row in faces:
+                    bx, by, bw, bh = float(row[0]), float(row[1]), float(row[2]), float(row[3])
+                    score = float(row[14]) if len(row) > 14 else 0.75
+                    if score < score_threshold or bw < min_box_px or bh < min_box_px:
+                        continue
+                    boxes.append((bx, by, bx + bw, by + bh))
+            return boxes
+        if self.haar is not None and not self.haar.empty():
+            gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
+            dets = self.haar.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=5, minSize=(min_box_px, min_box_px))
+            for bx, by, bw, bh in dets:
+                boxes.append((float(bx), float(by), float(bx + bw), float(by + bh)))
+        return boxes
 
     def detect_and_embed(
         self,
@@ -1251,6 +1446,7 @@ def scan_project_plates(
     if plate_engine is None:
         raise RuntimeError("Không khởi tạo được model nhận diện biển số ONNX.")
     ocr_engine = _get_plate_ocr_engine()
+    face_guard = _FaceEngine()
     cv2 = plate_engine.cv2
 
     clusters: list[dict[str, Any]] = []
@@ -1270,7 +1466,23 @@ def scan_project_plates(
             oh, ow = orig_frame.shape[:2]
             if oh <= 0 or ow <= 0:
                 continue
-            dets = plate_engine.detect(orig_frame, conf_threshold=0.35, nms_threshold=0.45)
+            raw_dets = plate_engine.detect(orig_frame, conf_threshold=0.45, nms_threshold=0.45)
+            if not raw_dets:
+                continue
+            f_scale = min(1.0, 640.0 / float(max(oh, ow)))
+            f_scan = cv2.resize(
+                orig_frame,
+                (max(1, int(round(ow * f_scale))), max(1, int(round(oh * f_scale)))),
+                interpolation=cv2.INTER_AREA,
+            ) if f_scale < 1.0 else orig_frame
+            raw_fboxes = face_guard.detect_boxes(f_scan, score_threshold=0.52, min_box_px=16)
+            face_boxes = [
+                (fx1 / f_scale, fy1 / f_scale, fx2 / f_scale, fy2 / f_scale)
+                for fx1, fy1, fx2, fy2 in raw_fboxes
+            ]
+            dets = _filter_plate_detections(
+                cv2, orig_frame, raw_dets, face_boxes=face_boxes, ocr_engine=ocr_engine
+            )
             if not dets:
                 continue
 
@@ -1281,7 +1493,9 @@ def scan_project_plates(
                 crop = _extract_plate_crop(orig_frame, cx, cy, bw, bh)
                 if crop is None:
                     continue
-                text = ocr_engine.read_text(crop) if ocr_engine is not None else ""
+                text = str(d.get("ocr_text") or "")
+                if not text and ocr_engine is not None:
+                    text = ocr_engine.read_text(crop)
                 emb = _plate_visual_embed(cv2, crop)
                 area_bonus = min(1.0, (bw * bh) / float(max(1, (min(ow, oh) * 0.16) ** 2)))
                 q = float(score * (0.55 + 0.30 * area_bonus + (0.15 if len(text) >= 5 else 0.0)))
@@ -1743,6 +1957,17 @@ def _build_plate_frame_boxes(
             if di not in matched_d:
                 tracks.append([{"frame": float(f_idx), **d}])
 
+    # Layer 4 (Temporal Persistence): reject single-keyframe low-confidence phantom flickers
+    tracks = [
+        trk
+        for trk in tracks
+        if len(trk) >= 2
+        or max(float(n.get("score") or 0.0) for n in trk) >= 0.72
+        or any(bool(n.get("ocr_ok")) for n in trk)
+    ]
+    if not tracks:
+        return {}
+
     target_segments: list[list[dict[str, Any]]] = []
     if mode == "blur_all":
         target_segments = tracks
@@ -1898,6 +2123,17 @@ def _build_masked_frame_boxes(
                 spatial_tracks.append([{"frame": f_idx, **d}])
 
     # 2. Classify each track observation (inheriting identity cleanly across brief head turns)
+    # Layer 4 (Temporal Persistence): reject single-keyframe low-confidence phantom flickers
+    tracks = [
+        trk
+        for trk in tracks
+        if len(trk) >= 2
+        or max(float(n.get("score") or 0.0) for n in trk) >= 0.72
+        or any(bool(n.get("ocr_ok")) for n in trk)
+    ]
+    if not tracks:
+        return {}
+
     target_segments: list[list[dict[str, Any]]] = []
     id_hold_frames = max(10, int(round(fps * max(1.00, hold_sec * 1.75))))
 
@@ -2101,7 +2337,8 @@ def apply_face_privacy_to_clip(
     plate_engine = _get_plate_engine() if plate_active else None
     if plate_engine is None:
         plate_active = False
-    plate_ocr_engine = _get_plate_ocr_engine() if (plate_active and plate_mode != "blur_all") else None
+    face_guard_engine = face_engine if face_engine is not None else (_FaceEngine() if plate_active else None)
+    plate_ocr_engine = _get_plate_ocr_engine() if plate_active else None
     if not face_active and not plate_active:
         return False
 
@@ -2144,6 +2381,7 @@ def apply_face_privacy_to_clip(
             if not ok or frame is None:
                 break
 
+            cur_face_boxes: list[tuple[float, float, float, float]] = []
             if face_active and face_engine is not None:
                 scan_frame = cv2.resize(frame, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else frame
                 dets = face_engine.detect_and_embed(scan_frame, score_threshold=0.58, min_box_px=18)
@@ -2151,6 +2389,7 @@ def apply_face_privacy_to_clip(
                     kf_list: list[dict[str, Any]] = []
                     for d in dets:
                         bx, by, bw, bh = d["box"]
+                        cur_face_boxes.append((bx / scale, by / scale, (bx + bw) / scale, (by + bh) / scale))
                         cid, sim = _match_cluster_id(d["emb"], cluster_items, match_thresh) if cluster_items else (None, -1.0)
                         kf_list.append(
                             {
@@ -2165,19 +2404,32 @@ def apply_face_privacy_to_clip(
                     keyframes.append((fi, kf_list))
 
             if plate_active and plate_engine is not None:
-                p_dets = plate_engine.detect(frame, conf_threshold=0.35, nms_threshold=0.45)
-                if p_dets:
-                    if plate_mode != "blur_all" and plate_clusters:
-                        enriched: list[dict[str, Any]] = []
-                        for pd in p_dets:
-                            pcrop = _extract_plate_crop(frame, pd["cx"], pd["cy"], pd["w"], pd["h"])
-                            ptxt = plate_ocr_engine.read_text(pcrop) if (plate_ocr_engine is not None and pcrop is not None) else ""
-                            pemb = _plate_visual_embed(cv2, pcrop) if pcrop is not None else np.zeros((0,), dtype=np.float32)
-                            pid, _ = _match_plate_cluster_id(ptxt, pemb, plate_clusters)
-                            enriched.append({**pd, "best_id": pid})
-                        plate_keyframes.append((fi, enriched))
-                    else:
-                        plate_keyframes.append((fi, p_dets))
+                raw_p_dets = plate_engine.detect(frame, conf_threshold=0.45, nms_threshold=0.45)
+                if raw_p_dets:
+                    if not face_active and face_guard_engine is not None:
+                        scan_f_p = cv2.resize(frame, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else frame
+                        raw_fb = face_guard_engine.detect_boxes(scan_f_p, score_threshold=0.52, min_box_px=16)
+                        cur_face_boxes = [
+                            (fx1 / scale, fy1 / scale, fx2 / scale, fy2 / scale)
+                            for fx1, fy1, fx2, fy2 in raw_fb
+                        ]
+                    p_dets = _filter_plate_detections(
+                        cv2, frame, raw_p_dets, face_boxes=cur_face_boxes, ocr_engine=plate_ocr_engine
+                    )
+                    if p_dets:
+                        if plate_mode != "blur_all" and plate_clusters:
+                            enriched: list[dict[str, Any]] = []
+                            for pd in p_dets:
+                                pcrop = _extract_plate_crop(frame, pd["cx"], pd["cy"], pd["w"], pd["h"])
+                                ptxt = str(pd.get("ocr_text") or "")
+                                if not ptxt and plate_ocr_engine is not None and pcrop is not None:
+                                    ptxt = plate_ocr_engine.read_text(pcrop)
+                                pemb = _plate_visual_embed(cv2, pcrop) if pcrop is not None else np.zeros((0,), dtype=np.float32)
+                                pid, _ = _match_plate_cluster_id(ptxt, pemb, plate_clusters)
+                                enriched.append({**pd, "best_id": pid})
+                            plate_keyframes.append((fi, enriched))
+                        else:
+                            plate_keyframes.append((fi, p_dets))
 
             fi += 1
         total_frames = fi
