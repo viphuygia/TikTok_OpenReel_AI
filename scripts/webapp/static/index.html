@@ -382,6 +382,7 @@
                   <label class="block text-[11px] text-amber-200 font-medium mb-1">💬 Kiểu Khung Phụ Đề</label>
                   <select id="longform-subtitle-style" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                     <option value="auto" selected>🤖 Tự động khớp theo Vibe</option>
+                    <option value="aesthetic_clean">✨ Aesthetic Clean (Không hộp, chữ mảnh tô màu từ khóa)</option>
                     <option value="editorial_clean">📰 Editorial Clean (Sạch rõ dễ đọc)</option>
                     <option value="highlight_bold">⚡ Highlight Bold (To rõ bắt mắt)</option>
                     <option value="warm_vlog_gold">☀️ Warm Vlog Gold (Vàng ấm vlog)</option>
@@ -412,20 +413,28 @@
                     <input id="chk-overview-enabled" type="checkbox" onchange="toggleOverviewTrailerUi()" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
                     <span>⚡ Overview đầu clip (Tóm tắt nhanh các cảnh đắt giá)</span>
                   </label>
-                  <div id="wrap-overview-opts" class="hidden pl-5 grid grid-cols-1 sm:grid-cols-4 gap-2">
-                    <select id="longform-overview-dur" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                      <option value="4">4 giây</option>
-                      <option value="5" selected>5 giây (Khuyên dùng)</option>
-                      <option value="6">6 giây</option>
-                      <option value="8">8 giây</option>
-                    </select>
-                    <select id="longform-overview-hook-style" title="Kiểu Hook 3s đầu" class="rounded-lg bg-zinc-950 border border-amber-500/40 px-2 py-1.5 text-[11px] text-amber-200">
-                      <option value="auto" selected>🔥 Hook: Tự động theo Vibe</option>
-                      <option value="contrast">⚡ Hook: Tương phản / Bất ngờ</option>
-                      <option value="curiosity">❓ Hook: Câu hỏi tò mò</option>
-                      <option value="peak_moment">🎯 Hook: Đỉnh điểm / Cao trào</option>
-                    </select>
-                    <input id="longform-overview-hook" type="text" placeholder="Câu dẫn Hook (để trống = AI tự viết)..." class="sm:col-span-2 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder-zinc-500" />
+                  <div id="wrap-overview-opts" class="hidden pl-5 space-y-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                      <select id="longform-overview-mode" onchange="onOverviewModeChange()" title="Kiểu dựng Overview" class="sm:col-span-2 rounded-lg bg-zinc-950 border border-emerald-500/45 px-2 py-1.5 text-[11px] text-emerald-200 font-medium">
+                        <option value="flash_cut" selected>⚡ Flash-Cut 2s (Chớp 10–12 cảnh cực cuốn)</option>
+                        <option value="trailer_montage">🎬 Trailer Montage 4–6s (3–4 cảnh + Voice Hook)</option>
+                      </select>
+                      <select id="longform-overview-dur" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                        <option value="2.2" selected>2.2 giây (Flash-Cut chuẩn)</option>
+                        <option value="2.8">2.8 giây (Flash-Cut vừa)</option>
+                        <option value="4">4 giây</option>
+                        <option value="5">5 giây (Trailer chuẩn)</option>
+                        <option value="6">6 giây</option>
+                        <option value="8">8 giây</option>
+                      </select>
+                      <select id="longform-overview-hook-style" title="Kiểu Hook đầu clip" class="rounded-lg bg-zinc-950 border border-amber-500/40 px-2 py-1.5 text-[11px] text-amber-200">
+                        <option value="auto" selected>🔥 Hook: Tự động</option>
+                        <option value="contrast">⚡ Hook: Tương phản / Bất ngờ</option>
+                        <option value="curiosity">❓ Hook: Câu hỏi tò mò</option>
+                        <option value="peak_moment">🎯 Hook: Đỉnh điểm / Cao trào</option>
+                      </select>
+                    </div>
+                    <input id="longform-overview-hook" type="text" placeholder="Câu dẫn / Tiêu đề Hook (Flash-Cut chỉ hiện chữ lớn; Trailer sẽ đọc Voice + hiện chữ)..." class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder-zinc-500" />
                   </div>
                 </div>
                 <div class="space-y-1.5 pt-1 border-t border-zinc-800/70">
@@ -2630,6 +2639,7 @@
                 <label class="block text-[11px] text-cyan-200 mb-1">💬 Style Phụ đề</label>
                 <select id="lf-tab-sub-style" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-xs text-zinc-100">
                   <option value="">🤖 AI Tự Chọn</option>
+                  <option value="aesthetic_clean">✨ Aesthetic Clean (Không hộp)</option>
                   <option value="editorial_clean">Trắng Thanh Thoát</option>
                   <option value="warm_vlog_gold">Vàng Ấm Vlog</option>
                   <option value="mint_nature">Xanh Mint Thiên Nhiên</option>
@@ -6573,6 +6583,7 @@
         disclaimer_text: fullCfg.disclaimer_text,
         overview_enabled: fullCfg.overview_enabled,
         overview_duration_sec: fullCfg.overview_duration_sec,
+        overview_mode: fullCfg.overview_mode || 'flash_cut',
         trailer_enabled: fullCfg.trailer_enabled,
         trailer_label: fullCfg.trailer_label,
         face_blur_enabled: fullCfg.face_blur_enabled,
@@ -7741,7 +7752,8 @@
           : (document.getElementById('short-story-note')?.value?.trim() || ''),
         preserve_longform_script: !!document.getElementById('chk-longform-preserve-script')?.checked,
         overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
-        overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
+        overview_mode: document.getElementById('longform-overview-mode')?.value || 'flash_cut',
+        overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '2.2') || 2.2,
         overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
         overview_hook_style: document.getElementById('longform-overview-hook-style')?.value || 'auto',
         trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
@@ -7839,7 +7851,12 @@
       if (cfg.short_content_mode) setShortContentMode(cfg.short_content_mode);
       setChk('chk-longform-preserve-script', cfg.preserve_longform_script);
       if (cfg.overview_enabled !== undefined) setChk('chk-overview-enabled', !!cfg.overview_enabled);
-      if (cfg.overview_duration_sec) setVal('longform-overview-dur', Math.round(cfg.overview_duration_sec));
+      if (cfg.overview_mode !== undefined) setVal('longform-overview-mode', cfg.overview_mode || 'flash_cut');
+      if (cfg.overview_duration_sec) {
+        const _ovD = Number(cfg.overview_duration_sec);
+        const _ovS = Math.abs(_ovD - 2.2) < 0.25 ? '2.2' : (Math.abs(_ovD - 2.8) < 0.25 ? '2.8' : String(Math.round(_ovD)));
+        setVal('longform-overview-dur', _ovS);
+      }
       if (cfg.overview_hook_text !== undefined) setVal('longform-overview-hook', cfg.overview_hook_text);
       if (cfg.overview_hook_style !== undefined) setVal('longform-overview-hook-style', cfg.overview_hook_style || 'auto');
       if (cfg.trailer_enabled !== undefined) setChk('chk-trailer-enabled', !!cfg.trailer_enabled);
@@ -8196,6 +8213,17 @@
       } catch (e) {
         state.trailerSourceClips = [];
         renderTrailerClipPicker();
+      }
+    }
+
+    function onOverviewModeChange() {
+      const m = document.getElementById('longform-overview-mode')?.value || 'flash_cut';
+      const durEl = document.getElementById('longform-overview-dur');
+      if (!durEl) return;
+      if (m === 'flash_cut' && parseFloat(durEl.value || '5') > 3.5) {
+        durEl.value = '2.2';
+      } else if (m === 'trailer_montage' && parseFloat(durEl.value || '2.2') < 3.5) {
+        durEl.value = '5';
       }
     }
 
@@ -8583,7 +8611,8 @@
               title_style: document.getElementById('longform-title-style')?.value || 'auto',
               subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
               overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
-              overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
+              overview_mode: document.getElementById('longform-overview-mode')?.value || 'flash_cut',
+              overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '2.2') || 2.2,
               overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
               trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
               trailer_next_project_id: document.getElementById('longform-trailer-next-proj')?.value || '',
@@ -8681,9 +8710,16 @@
           const el = document.getElementById('chk-overview-enabled');
           if (el) el.checked = !!cfg.overview_enabled;
         }
+        if (cfg.overview_mode !== undefined) {
+          const el = document.getElementById('longform-overview-mode');
+          if (el) el.value = cfg.overview_mode || 'flash_cut';
+        }
         if (cfg.overview_duration_sec) {
           const el = document.getElementById('longform-overview-dur');
-          if (el) el.value = String(Math.round(cfg.overview_duration_sec));
+          if (el) {
+            const _ovD = Number(cfg.overview_duration_sec);
+            el.value = Math.abs(_ovD - 2.2) < 0.25 ? '2.2' : (Math.abs(_ovD - 2.8) < 0.25 ? '2.8' : String(Math.round(_ovD)));
+          }
         }
         if (cfg.overview_hook_text !== undefined) {
           const el = document.getElementById('longform-overview-hook');
@@ -8923,7 +8959,8 @@
         smoke_test_sec: 0,
         preserve_longform_script,
         overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
-        overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
+        overview_mode: document.getElementById('longform-overview-mode')?.value || 'flash_cut',
+        overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '2.2') || 2.2,
         overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
         overview_hook_style: document.getElementById('longform-overview-hook-style')?.value || 'auto',
         trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,

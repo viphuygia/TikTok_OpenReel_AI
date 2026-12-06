@@ -6,8 +6,9 @@ import { VlogIntro } from './templates/vlog/VlogIntro';
 import { VlogChapterCard } from './templates/vlog/VlogChapterCard';
 import { VlogOutro } from './templates/vlog/VlogOutro';
 import { VlogStickerOverlay } from './templates/vlog/VlogStickerOverlay';
+import { VlogHookTitle } from './templates/vlog/VlogHookTitle';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
-import { VlogIntroProps, VlogChapterProps, VlogOutroProps, VlogStickerProps } from './templates/vlog/types';
+import { VlogIntroProps, VlogChapterProps, VlogOutroProps, VlogStickerProps, VlogHookTitleProps } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
 const defaultProps: TikTokVideoProps = {
@@ -123,6 +124,14 @@ export const RemotionRoot: React.FC = () => {
     durationSec: 3.5,
     aspectRatio: '16:9',
   };
+  const defaultVlogHookTitle: VlogHookTitleProps = {
+    title: 'VLOG 4N3Đ: ĐÀ NẴNG · HUẾ',
+    subtitle: 'Trải nghiệm thật từng chặng đường',
+    mode: 'flash_cut',
+    accentColor: '#4ADE80',
+    durationSec: 2.2,
+    aspectRatio: '16:9',
+  };
 
   return (
     <>
@@ -184,6 +193,16 @@ export const RemotionRoot: React.FC = () => {
         width={1920}
         height={1080}
         defaultProps={defaultVlogSticker}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogHookTitle"
+        component={VlogHookTitle}
+        durationInFrames={66}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={defaultVlogHookTitle}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

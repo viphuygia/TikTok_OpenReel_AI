@@ -74,3 +74,14 @@ export type VlogStickerProps = {
   height?: number;
   aspectRatio?: '16:9' | '9:16';
 };
+
+export type VlogHookTitleProps = {
+  title: string;
+  subtitle?: string;
+  mode?: 'flash_cut' | 'trailer_montage' | string;
+  accentColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};

@@ -1256,7 +1256,8 @@ class OneClickPipelineReq(BaseModel):
     preserve_longform_script: bool = False
     rerender_snapshot_name: str = ""
     overview_enabled: bool = False
-    overview_duration_sec: float = 5.0
+    overview_duration_sec: float = 2.2
+    overview_mode: str = "flash_cut"
     overview_hook_text: str = ""
     overview_hook_style: str = "auto"
     trailer_enabled: bool = False
@@ -7825,7 +7826,8 @@ def _execute_longform_vlog_pipeline(
             raise RuntimeError("Chưa có video thô nào trong 02_video_tho/. Vui lòng upload video trước khi tạo Clip Dài.")
 
         ov_enabled = bool(getattr(req, "overview_enabled", False))
-        ov_dur_sec = float(getattr(req, "overview_duration_sec", 5.0) or 5.0)
+        ov_mode = str(getattr(req, "overview_mode", "flash_cut") or "flash_cut").strip().lower()
+        ov_dur_sec = float(getattr(req, "overview_duration_sec", 2.2) or 2.2)
         ov_hook_in = str(getattr(req, "overview_hook_text", "") or "").strip()
         tr_enabled = bool(getattr(req, "trailer_enabled", False))
         tr_next_pid = str(getattr(req, "trailer_next_project_id", "") or "").strip()
@@ -7917,6 +7919,7 @@ def _execute_longform_vlog_pipeline(
                 target_shot_sec=float(vp_prof.get("shot_sec") or 6.2),
                 overview_enabled=ov_enabled,
                 overview_duration_sec=ov_dur_sec,
+                overview_mode=ov_mode,
                 trailer_enabled=tr_enabled,
                 trailer_clips=tr_clips or None,
                 trailer_duration_sec=6.0,
@@ -8147,6 +8150,7 @@ def _execute_longform_vlog_pipeline(
             "last_subtitle_style": str(vd_saved.get("subtitle_style") or ""),
             "overview_enabled": ov_enabled,
             "overview_duration_sec": ov_dur_sec,
+            "overview_mode": ov_mode,
             "overview_hook_text": ov_hook_in,
             "overview_hook_style": str(getattr(req, "overview_hook_style", "auto") or "auto"),
             "trailer_enabled": tr_enabled,
@@ -9718,7 +9722,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
-            "overview_hook_text", "overview_hook_style", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
+            "overview_hook_text", "overview_hook_style", "overview_mode", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
             "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
             "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
             "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
@@ -10676,7 +10680,7 @@ PIPELINE_DEFAULT_KEYS = (
     "sfx_level", "transition_level", "icon_density", "visual_theme",
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
     "disable_flash_shake", "disclaimer_enabled", "disclaimer_text",
-    "overview_enabled", "overview_duration_sec", "trailer_enabled", "trailer_label",
+    "overview_enabled", "overview_duration_sec", "overview_mode", "trailer_enabled", "trailer_label",
     "face_blur_enabled", "face_blur_mode", "face_blur_style", "face_blur_icon",
     "face_blur_padding", "face_blur_hold_sec",
     "plate_blur_enabled", "plate_blur_mode", "plate_blur_style",

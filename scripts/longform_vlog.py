@@ -1119,6 +1119,51 @@ def analyze_project_media_intel(
     return results_by_abs
 
 
+def _score_segment_visual_quality(abs_path: str, time_sec: float) -> float:
+    """Fast frame aesthetic scorer (0-100): rewards crisp, bright, colorful scenes; penalizes dark/blurry/ground shots."""
+    try:
+        import cv2
+        import numpy as np
+    except Exception:
+        return 50.0
+    try:
+        cap = cv2.VideoCapture(str(abs_path))
+        if not cap.isOpened():
+            return 50.0
+        try:
+            cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, float(time_sec)) * 1000.0)
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                cap.set(cv2.CAP_PROP_POS_MSEC, 0.0)
+                ok, frame = cap.read()
+        finally:
+            cap.release()
+        if not ok or frame is None:
+            return 50.0
+        small = cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+        lap_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        sharp_score = min(34.0, (lap_var / 220.0) * 34.0)
+        mean_luma = float(gray.mean())
+        if mean_luma < 42.0:
+            bright_score = max(0.0, (mean_luma / 42.0) * 14.0)
+        elif mean_luma > 235.0:
+            bright_score = 12.0
+        else:
+            bright_score = 28.0 - min(14.0, abs(mean_luma - 128.0) / 110.0 * 14.0)
+        sat_mean = float(hsv[:, :, 1].mean())
+        sat_score = min(24.0, (sat_mean / 95.0) * 24.0)
+        edges = cv2.Canny(gray, 50, 140)
+        h_cut = max(1, int(edges.shape[0] * 0.6))
+        top_edges = float(edges[:h_cut, :].mean())
+        bot_edges = float(edges[h_cut:, :].mean())
+        top_score = 14.0 if (top_edges >= bot_edges * 0.68 or bot_edges < 5.0) else 5.0
+        return round(min(100.0, max(0.0, sharp_score + bright_score + sat_score + top_score)), 2)
+    except Exception:
+        return 50.0
+
+
 def build_longform_timeline_plan(
     ordered_clips: list[dict[str, Any]],
     target_duration_sec: float = 300.0,
@@ -1129,6 +1174,7 @@ def build_longform_timeline_plan(
     target_shot_sec: float = 6.2,
     overview_enabled: bool = False,
     overview_duration_sec: float = 5.0,
+    overview_mode: str = "flash_cut",
     trailer_enabled: bool = False,
     trailer_clips: list[dict[str, Any]] | None = None,
     trailer_duration_sec: float = 6.0,
@@ -1388,38 +1434,117 @@ def build_longform_timeline_plan(
     main_end = actual_total
     overview_window: list[float] | None = None
     trailer_window: list[float] | None = None
+    overview_mode_clean = str(overview_mode or "flash_cut").strip().lower()
+    if overview_mode_clean not in ("flash_cut", "trailer_montage"):
+        overview_mode_clean = "flash_cut"
 
     if bool(overview_enabled) and segments:
-        ov_target = max(3.5, min(8.0, float(overview_duration_sec or 5.0)))
-        n_ov = min(len(segments), max(2, min(3, int(round(ov_target / 2.0)))))
-        ov_per = round(ov_target / max(1, n_ov), 2)
-        # Prioritize energetic speech/highlight moments spread cleanly across the timeline
-        ov_indices: list[int] = []
-        bucket_n = len(segments) / float(max(1, n_ov))
-        for oi in range(n_ov):
-            b_lo = int(oi * bucket_n)
-            b_hi = min(len(segments), max(b_lo + 1, int((oi + 1) * bucket_n)))
-            speech_cands = [j for j in range(b_lo, b_hi) if segments[j].get("has_speech")]
-            pick_j = speech_cands[len(speech_cands) // 2] if speech_cands else (b_lo + (b_hi - b_lo) // 2)
-            ov_indices.append(min(len(segments) - 1, pick_j))
+        _visual_score_cache: dict[tuple[str, float], float] = {}
+
+        def _get_seg_vis_score(seg_obj: dict[str, Any], offset_sec: float) -> float:
+            ap = str(seg_obj.get("abs_path") or "")
+            k = (ap, round(float(offset_sec), 1))
+            if k not in _visual_score_cache:
+                _visual_score_cache[k] = _score_segment_visual_quality(ap, float(offset_sec))
+            return _visual_score_cache[k]
+
         ov_picks: list[dict[str, Any]] = []
-        for oi, si in enumerate(ov_indices):
-            src_s = segments[si]
-            ov_start_in_clip = float(src_s.get("start") or 0.0)
-            ov_dur_s = min(ov_per, max(1.4, float(src_s.get("duration") or ov_per)))
-            ov_picks.append(
-                {
-                    "source": src_s.get("source", ""),
-                    "abs_path": src_s["abs_path"],
-                    "start": round(ov_start_in_clip, 2),
-                    "duration": round(ov_dur_s, 2),
-                    "timeline_start": 0.0,
-                    "timeline_end": 0.0,
-                    "chapter_index": 0,
-                    "is_chapter_start": oi == 0,
-                    "is_overview": True,
-                }
-            )
+        if overview_mode_clean == "flash_cut":
+            ov_target_raw = float(overview_duration_sec or 2.2)
+            ov_target = max(1.6, min(3.2, ov_target_raw if ov_target_raw <= 3.5 else 2.2))
+            n_ov = max(8, min(12, int(round(ov_target / 0.20))))
+            ov_per = max(0.16, min(0.28, round(ov_target / float(n_ov), 2)))
+            bucket_n = len(segments) / float(max(1, n_ov))
+            used_keys: set[tuple[str, float]] = set()
+            for oi in range(n_ov):
+                b_lo = min(len(segments) - 1, int(oi * bucket_n))
+                b_hi = min(len(segments), max(b_lo + 1, int((oi + 1) * bucket_n)))
+                cand_idxs = list(range(b_lo, b_hi))
+                if len(cand_idxs) > 3:
+                    step_c = max(1, len(cand_idxs) // 3)
+                    cand_idxs = [cand_idxs[0], cand_idxs[len(cand_idxs) // 2], cand_idxs[-1]]
+                best_seg = segments[cand_idxs[0]]
+                best_st = float(best_seg.get("start") or 0.0)
+                best_score = -1.0
+                for j in cand_idxs:
+                    cs = segments[j]
+                    c_dur = max(0.25, float(cs.get("duration") or 1.0))
+                    c_st = float(cs.get("start") or 0.0) + min(0.65, c_dur * 0.28)
+                    c_st = max(0.0, min(c_st, float(cs.get("start") or 0.0) + max(0.0, c_dur - ov_per - 0.05)))
+                    sc_v = _get_seg_vis_score(cs, c_st)
+                    if cs.get("has_speech"):
+                        sc_v += 4.0
+                    key_u = (str(cs.get("abs_path") or ""), round(c_st, 1))
+                    if key_u in used_keys:
+                        sc_v -= 25.0
+                    if sc_v > best_score:
+                        best_score = sc_v
+                        best_seg = cs
+                        best_st = c_st
+                # Offset slightly if same clip got picked due to very few segments
+                key_u = (str(best_seg.get("abs_path") or ""), round(best_st, 1))
+                if key_u in used_keys:
+                    alt_st = best_st + max(0.35, float(best_seg.get("duration") or 1.0) * 0.3)
+                    max_allowed = float(best_seg.get("start") or 0.0) + max(0.0, float(best_seg.get("duration") or 1.0) - ov_per - 0.05)
+                    if alt_st <= max_allowed:
+                        best_st = alt_st
+                used_keys.add((str(best_seg.get("abs_path") or ""), round(best_st, 1)))
+                ov_dur_s = min(ov_per, max(0.16, float(best_seg.get("duration") or ov_per)))
+                ov_picks.append(
+                    {
+                        "source": best_seg.get("source", ""),
+                        "abs_path": best_seg["abs_path"],
+                        "start": round(best_st, 2),
+                        "duration": round(ov_dur_s, 2),
+                        "timeline_start": 0.0,
+                        "timeline_end": 0.0,
+                        "chapter_index": 0,
+                        "is_chapter_start": oi == 0,
+                        "is_overview": True,
+                        "is_flash_cut": True,
+                    }
+                )
+        else:
+            ov_target = max(3.5, min(7.0, float(overview_duration_sec or 5.0)))
+            n_ov = min(len(segments), max(3, min(4, int(round(ov_target / 1.35)))))
+            ov_per = round(ov_target / max(1, n_ov), 2)
+            bucket_n = len(segments) / float(max(1, n_ov))
+            for oi in range(n_ov):
+                b_lo = int(oi * bucket_n)
+                b_hi = min(len(segments), max(b_lo + 1, int((oi + 1) * bucket_n)))
+                cand_idxs = list(range(b_lo, b_hi))
+                if len(cand_idxs) > 4:
+                    cand_idxs = [
+                        cand_idxs[0],
+                        cand_idxs[len(cand_idxs) // 3],
+                        cand_idxs[(2 * len(cand_idxs)) // 3],
+                        cand_idxs[-1],
+                    ]
+                best_seg = segments[cand_idxs[0]]
+                best_score = -1.0
+                for j in cand_idxs:
+                    cs = segments[j]
+                    c_st = float(cs.get("start") or 0.0) + min(0.5, float(cs.get("duration") or 1.0) * 0.2)
+                    sc_v = _get_seg_vis_score(cs, c_st) + (8.0 if cs.get("has_speech") else 0.0)
+                    if sc_v > best_score:
+                        best_score = sc_v
+                        best_seg = cs
+                ov_start_in_clip = float(best_seg.get("start") or 0.0)
+                ov_dur_s = min(ov_per, max(1.1, float(best_seg.get("duration") or ov_per)))
+                ov_picks.append(
+                    {
+                        "source": best_seg.get("source", ""),
+                        "abs_path": best_seg["abs_path"],
+                        "start": round(ov_start_in_clip, 2),
+                        "duration": round(ov_dur_s, 2),
+                        "timeline_start": 0.0,
+                        "timeline_end": 0.0,
+                        "chapter_index": 0,
+                        "is_chapter_start": oi == 0,
+                        "is_overview": True,
+                        "is_flash_cut": False,
+                    }
+                )
         ov_cur = 0.0
         for s in ov_picks:
             s["timeline_start"] = round(ov_cur, 2)
@@ -1531,6 +1656,7 @@ def build_longform_timeline_plan(
         "raw_total_duration_sec": round(total_raw, 2),
         "main_window": [round(main_start, 2), round(main_end, 2)],
         "overview_window": overview_window,
+        "overview_mode": overview_mode_clean,
         "trailer_window": trailer_window,
         "trailer_label": str(trailer_label or "TẬP TIẾP THEO").strip()[:36],
         "trailer_title": str(trailer_title or "").strip()[:60],
@@ -2179,8 +2305,8 @@ def generate_longform_chapter_script(
     }.get(hook_style_clean, "Tự chọn kiểu Hook cuốn nhất theo Vibe (tương phản, câu hỏi tò mò hoặc khoảnh khắc đỉnh điểm).")
     if overview_enabled:
         extra_teaser_rules += (
-            f'- THÊM FIELD "overview_hook": 1 câu HOOK 3-5 GIÂY CỰC CUỐN (10-16 từ) cho đoạn Overview đầu clip. {hook_style_guide} TUYỆT ĐỐI KHÔNG viết kiểu báo cáo nhạt như "Hôm nay cùng mình đi khám phá...".\n'
-            '- THÊM FIELD "hook_headline": 4-7 chữ IN HOA NGẮN GỌN CỰC HÚT MẮT để hiện banner lớn trên màn hình 3.5 giây đầu (VD: "TƯỞNG NHẸ NHÀNG AI NGỜ...", "GÓC KHUẤT PHỐ CỔ MƯA").\n'
+            f'- THÊM FIELD "overview_hook": 1 câu HOOK 3-5 GIÂY CỰC CUỐN (10-16 từ) cho đoạn Overview đầu clip. {hook_style_guide} TUYỆT ĐỐI KHÔNG viết kiểu báo cáo nhạt như "Hôm nay cùng mình đi khám phá...", "Lần đầu bay và lái..." hay liệt kê tên file.\n'
+            '- THÊM FIELD "hook_headline": 3-6 chữ NGẮN GỌN, ĐẬM CHẤT VLOG NHẬT KÝ / GỢI TÒ MÒ để hiện chữ lớn không hộp (boxless) mở màn video. CẤM tuyệt đối tiêu đề kiểu báo cáo khô khan như "LẦN ĐẦU BAY VÀ LÁI VF3", "HÀNH TRÌNH ĐÀ NẴNG". Hãy viết tự nhiên/hút mắt như: "VLOG 4N3Đ: ĐÀ NẴNG · HUẾ", "MƯA HUẾ THỬ THÁCH VF3", "CHUYẾN ĐI BẤT ỔN NHẤT NĂM?", "6.5 ĐIỂM HAY ĐỈNH NÓC?".\n'
             '- THÊM FIELD "hook_frame_id": đúng 1 mã frame_id (VD: "F04") trong bảng ảnh mà bạn thấy đắt giá/ấn tượng nhất để đưa lên mở màn giây 0 của Overview (Cold Open).\n'
         )
     if trailer_enabled:
@@ -2296,6 +2422,7 @@ def generate_longform_chapter_script(
         f"{bgm_prompt_rule}"
         "- ĐỘ HOOK & GIỮ CHÂN (RETENTION): Đoạn mở đầu Chương 1 phải vào thẳng tình huống hoặc cảm xúc nổi bật (không mở bài lê thê). Cuối các Chương 1 đến Chương gần cuối cần có 1 câu dẫn nhẹ gợi tò mò sang chặng tiếp theo.\n"
         "- CHỐNG VĂN MẪU SÁO RỖNG (ANTI-CLICHÉ): TUYỆT ĐỐI TRÁNH các cụm nhàm chán như 'chuyến đi đáng nhớ', 'hành trình tuyệt vời', 'một ngày thật ý nghĩa', 'kỷ niệm không thể nào quên', 'hãy cùng mình khám phá'. Hãy tả đúng chi tiết thật đang thấy trên khung hình.\n"
+        "- GIỌNG REVIEW NHẬT KÝ ĐỜI THƯỜNG: Viết như người bạn đang kể lại trải nghiệm thật — câu ngắn gãy gọn, có cảm nhận khen/chê thẳng thắn (VD đồ ăn ổn hay tạm, trời đẹp hay đổ mưa bất ngờ, điểm chấm vui nếu hợp ngữ cảnh), có chi tiết nhỏ đắt giá thay vì liệt kê lịch trình.\n"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
         "- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI: Các `narration_blocks` trong mỗi chương phải đặt `offset_ratio` tăng dần đều từ ~0.06 tới ~0.85; mỗi đoạn CHỈ nói về hình ảnh xuất hiện TẠI hoặc TRƯỚC mốc `offset_ratio` đó, TUYỆT ĐỐI không nói trước cảnh sau khi hình chưa lên.\n"
@@ -2320,7 +2447,7 @@ def generate_longform_chapter_script(
         f'  "outro_cta": "{vibe_meta.get("cta_default") or "Theo dõi để xem những hành trình tiếp theo nhé!"}",\n'
         '  "visual_direction": {\n'
         '    "title_style": "cinematic_glass | editorial_minimal | campfire_warm | adventure_bold | pastel_soft",\n'
-        '    "subtitle_style": "editorial_clean | warm_vlog_gold | mint_nature | cinema_box | highlight_bold",\n'
+        '    "subtitle_style": "aesthetic_clean | editorial_clean | warm_vlog_gold | mint_nature | cinema_box | highlight_bold",\n'
         '    "accent_color": "#F59E0B"\n'
         '  },\n'
         '  "chapters": [\n'
@@ -2570,7 +2697,7 @@ def generate_longform_chapter_script(
         "adventure_bold", "pastel_soft", "detective_noir",
         "comic_pop", "cinema_letterbox",
     }
-    valid_sub_styles = {"editorial_clean", "warm_vlog_gold", "mint_nature", "cinema_box", "highlight_bold"}
+    valid_sub_styles = {"aesthetic_clean", "editorial_clean", "warm_vlog_gold", "mint_nature", "cinema_box", "highlight_bold"}
     raw_ts = str(raw_vd.get("title_style") or "").strip().split("|")[0].strip()
     raw_ss = str(raw_vd.get("subtitle_style") or "").strip().split("|")[0].strip()
     raw_ac = str(raw_vd.get("accent_color") or "").strip()
@@ -3531,7 +3658,8 @@ def build_longform_voice_and_srt(
     ov_win = plan.get("overview_window")
     tr_win = plan.get("trailer_window")
     extra_teaser_blocks: list[tuple[int, str]] = []
-    if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
+    is_flash_ov = str(plan.get("overview_mode") or "").strip().lower() == "flash_cut"
+    if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]) and not is_flash_ov:
         ov_txt = str(chapter_script.get("overview_hook") or "").strip()
         if ov_txt:
             extra_teaser_blocks.append((0, ov_txt))
@@ -4215,20 +4343,20 @@ def render_vlog_remotion_overlays(
                 raise
             print(f"[LongForm Remotion] Skip {comp_id} ({exc})")
 
-    # 1. Intro Card & Animated Overview Hook Sticker
+    # 1. Intro Card & Boxless Aesthetic Overview Hook Title
     ov_win_plan = plan.get("overview_window")
     if isinstance(ov_win_plan, (list, tuple)) and len(ov_win_plan) == 2 and float(ov_win_plan[1]) > float(ov_win_plan[0]) + 0.8:
         _ov_s, _ov_e = float(ov_win_plan[0]), float(ov_win_plan[1])
-        _ov_lbl = str(chapter_script.get("hook_headline") or chapter_script.get("video_title") or "HIGHLIGHT").strip()[:34]
-        _ov_dur = round(min(3.8, max(1.8, _ov_e - _ov_s - 0.15)), 2)
+        _ov_mode = str(plan.get("overview_mode") or "flash_cut").strip().lower()
+        _ov_lbl = str(chapter_script.get("hook_headline") or chapter_script.get("video_title") or "HIGHLIGHT").strip()[:40]
+        _ov_sub = str(chapter_script.get("video_subtitle") or "").strip()[:56]
+        _ov_dur = round(max(1.5, min(4.2, _ov_e - _ov_s - 0.08)), 2)
         _render_one(
-            "VlogStickerOverlay",
+            "VlogHookTitle",
             {
-                "emoji": "🔥",
-                "label": _ov_lbl,
-                "sublabel": "ĐIỂM NHẤN HÀNH TRÌNH",
-                "position": "top-left",
-                "variant": "reaction_bubble",
+                "title": _ov_lbl,
+                "subtitle": _ov_sub,
+                "mode": _ov_mode,
                 "accentColor": accent_color,
                 "durationSec": _ov_dur,
                 "width": ov_w,
@@ -4236,7 +4364,7 @@ def render_vlog_remotion_overlays(
                 "aspectRatio": aspect_ratio,
             },
             "ov_hook_overlay.webm",
-            round(_ov_s + 0.18, 2),
+            round(_ov_s + 0.08, 2),
             _ov_dur,
         )
 
@@ -4641,6 +4769,8 @@ def srt_to_ass_file(
     """Convert SRT subtitles into AI-directed Vlog ASS subtitles across 5 distinct visual presets."""
     is_landscape = width > height
     font_size = int(round(height * (0.040 if is_landscape else 0.033)))
+    if str(subtitle_style or "").strip() == "aesthetic_clean":
+        font_size = max(14, int(round(font_size * 0.90)))
     margin_v = int(round(height * (0.056 if is_landscape else 0.165)))
     margin_lr = int(round(width * 0.07))
     outline_px = max(2, int(round(font_size * 0.055)))
@@ -4651,6 +4781,15 @@ def srt_to_ass_file(
     en_font_size = max(16, int(round(font_size * 0.72)))
 
     presets = {
+        "aesthetic_clean": {
+            "primary": "&H00FFFFFF",
+            "outline_col": "&H1810141E",
+            "back_col": "&H66000000",
+            "border_style": 1,
+            "outline": max(2, int(round(font_size * 0.05))),
+            "shadow": max(1, int(round(font_size * 0.035))),
+            "fad": r"\fad(100,100)\blur0.35",
+        },
         "editorial_clean": {
             "primary": "&H00F8FAFC",
             "outline_col": "&H220F172A",
@@ -4918,7 +5057,7 @@ def promote_hook_clip_to_overview(plan: dict[str, Any], chapter_script: dict[str
     hp = str(chapter_script.get("hook_clip_path") or "").strip()
     if not hp or not Path(hp).exists():
         return False
-    seg_dur = max(0.5, float(first.get("duration") or 3.0))
+    seg_dur = max(0.12, float(first.get("duration") or 2.5))
     clip_dur = 0.0
     try:
         ffprobe_bin = find_binary("ffprobe")
@@ -5157,15 +5296,24 @@ def build_smoke_test_plan(plan: dict[str, Any], max_sec: float = 45.0) -> dict[s
     chosen_ids: set[int] = set()
     acc_dur = 0.0
 
-    # 1. Include Cold-Open Overview shot #0 if present
+    # 1. Include Cold-Open Overview (full Flash-Cut montage or up to 3 Trailer Montage shots)
     ov_segs = [s for s in segs if s.get("is_overview")]
     if ov_segs:
-        s0 = dict(ov_segs[0])
-        s0["duration"] = round(min(4.5, max(1.8, float(s0.get("duration") or 3.5))), 2)
-        s0["end"] = round(float(s0.get("start") or 0.0) + s0["duration"] * max(1.0, float(s0.get("speed") or 1.0)), 2)
-        chosen.append(s0)
-        chosen_ids.add(id(ov_segs[0]))
-        acc_dur += float(s0["duration"])
+        is_flash_ov = len(ov_segs) > 1 and str(smoke_plan.get("overview_mode") or "").lower() == "flash_cut"
+        if is_flash_ov:
+            for raw_ov in ov_segs:
+                s0 = dict(raw_ov)
+                chosen.append(s0)
+                chosen_ids.add(id(raw_ov))
+                acc_dur += float(s0.get("duration") or 0.2)
+        else:
+            for raw_ov in ov_segs[:3]:
+                s0 = dict(raw_ov)
+                s0["duration"] = round(min(4.5, max(1.1, float(s0.get("duration") or 1.8))), 2)
+                s0["end"] = round(float(s0.get("start") or 0.0) + s0["duration"] * max(1.0, float(s0.get("speed") or 1.0)), 2)
+                chosen.append(s0)
+                chosen_ids.add(id(raw_ov))
+                acc_dur += float(s0["duration"])
 
     # 2. Pick representative shot(s) from each chapter (start shot, speech shot, sped B-roll)
     main_segs = [s for s in segs if not s.get("is_overview") and not s.get("is_trailer")]
@@ -5399,14 +5547,14 @@ def _render_vibe_badge_png(
     eff_hex = vibe_accents.get(str(content_vibe or "").strip(), accent_color or "#F59E0B")
     ar, ag, ab = _hex_to_rgb(eff_hex, (245, 158, 11))
 
-    sc = max(0.55, min(2.2, float(scale)))
-    fs_title = max(16, int(round(25 * sc)))
-    fs_sub = max(13, int(round(21 * sc)))
-    pad_x = int(round(22 * sc))
-    pad_y = int(round(13 * sc))
-    bar_w = max(4, int(round(6 * sc)))
-    gap_bar = int(round(14 * sc))
-    line_gap = int(round(7 * sc))
+    sc = max(0.28, min(2.2, float(scale)))
+    fs_title = max(10, int(round(24 * sc)))
+    fs_sub = max(9, int(round(19 * sc)))
+    pad_x = max(8, int(round(20 * sc)))
+    pad_y = max(5, int(round(11 * sc)))
+    bar_w = max(3, int(round(5 * sc)))
+    gap_bar = max(6, int(round(12 * sc)))
+    line_gap = max(3, int(round(6 * sc)))
 
     f_path = font_path
     if f_path is None or not f_path.exists():
@@ -5475,6 +5623,197 @@ def _render_vibe_badge_png(
         sy = pad_y + t_h + line_gap - s_bb[1]
         draw.text((tx, sy), s_txt, font=font_s, fill=(248, 250, 252, 245))
 
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    img.save(str(out_png), "PNG")
+    return out_png
+
+
+def _render_boxless_hook_png(
+    out_png: Path,
+    *,
+    title: str,
+    subtitle: str = "",
+    accent_color: str = "#F59E0B",
+    content_vibe: str = "outdoor_picnic",
+    scale: float = 1.0,
+    max_width: int = 1200,
+) -> Path | None:
+    """Render a crisp transparent Boxless Aesthetic Hook title PNG (no dark card, no vertical bar)."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return None
+
+    t_clean = str(title or "").strip()
+    if not t_clean:
+        return None
+    s_clean = str(subtitle or "").strip()
+
+    vibe_accents = {
+        "vlog_genz": "#38BDF8",
+        "cinematic_deep": "#F59E0B",
+        "travel_vlog": "#4ADE80",
+        "detective_mystery": "#EF4444",
+        "pov_comedy": "#FACC15",
+        "field_report": "#22D3EE",
+        "food_cafe": "#FB923C",
+        "outdoor_picnic": "#4ADE80",
+    }
+    eff_hex = vibe_accents.get(str(content_vibe or "").strip(), accent_color or "#F59E0B")
+    ar, ag, ab = _hex_to_rgb(eff_hex, (74, 222, 128))
+
+    sc = max(0.28, min(2.2, float(scale)))
+    fs_title = max(16, int(round(46 * sc)))
+    fs_sub = max(11, int(round(26 * sc)))
+    stroke_t = max(2, int(round(4 * sc)))
+    stroke_s = max(1, int(round(3 * sc)))
+    pad = max(8, int(round(16 * sc)))
+    line_gap = max(4, int(round(10 * sc)))
+
+    f_title_p = next(
+        (
+            fp
+            for fp in (
+                PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Black.ttf",
+                PROJECT_ROOT / "assets" / "fonts" / "Baloo2-ExtraBold.ttf",
+                PROJECT_ROOT / "assets" / "fonts" / "Montserrat-Black.ttf",
+            )
+            if fp.exists()
+        ),
+        None,
+    )
+    f_sub_p = next(
+        (
+            fp
+            for fp in (
+                PROJECT_ROOT / "assets" / "fonts" / "Baloo2-ExtraBold.ttf",
+                PROJECT_ROOT / "assets" / "fonts" / "Quicksand-Bold.ttf",
+                PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Black.ttf",
+            )
+            if fp.exists()
+        ),
+        f_title_p,
+    )
+    try:
+        font_t = ImageFont.truetype(str(f_title_p), fs_title) if f_title_p else ImageFont.load_default()
+        font_s = ImageFont.truetype(str(f_sub_p), fs_sub) if f_sub_p else ImageFont.load_default()
+    except Exception:
+        font_t = ImageFont.load_default()
+        font_s = ImageFont.load_default()
+
+    dummy = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    d_draw = ImageDraw.Draw(dummy)
+    avail_w = max(180, int(max_width) - pad * 2)
+    t_txt = _fit_badge_text(d_draw, t_clean, font_t, avail_w)
+    s_txt = _fit_badge_text(d_draw, s_clean, font_s, avail_w) if s_clean else ""
+
+    t_bb = d_draw.textbbox((0, 0), t_txt, font=font_t, stroke_width=stroke_t)
+    t_w, t_h = t_bb[2] - t_bb[0], t_bb[3] - t_bb[1]
+    s_w, s_h = (0, 0)
+    if s_txt:
+        s_bb = d_draw.textbbox((0, 0), s_txt, font=font_s, stroke_width=stroke_s)
+        s_w, s_h = s_bb[2] - s_bb[0], s_bb[3] - s_bb[1]
+
+    box_w = min(int(max_width), max(t_w, s_w) + pad * 2)
+    box_h = pad * 2 + t_h + (line_gap + s_h if s_txt else 0)
+    img = Image.new("RGBA", (max(4, box_w), max(4, box_h)), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+
+    tx = max(pad, (box_w - t_w) // 2) - t_bb[0]
+    ty = pad - t_bb[1]
+    sh_off = max(2, int(round(3 * sc)))
+    draw.text((tx + sh_off, ty + sh_off), t_txt, font=font_t, fill=(6, 10, 18, 155))
+    draw.text(
+        (tx, ty),
+        t_txt,
+        font=font_t,
+        fill=(255, 255, 255, 255),
+        stroke_width=stroke_t,
+        stroke_fill=(12, 18, 30, 230),
+    )
+
+    if s_txt:
+        s_bb = draw.textbbox((0, 0), s_txt, font=font_s, stroke_width=stroke_s)
+        sx = max(pad, (box_w - (s_bb[2] - s_bb[0])) // 2) - s_bb[0]
+        sy = pad + t_h + line_gap - s_bb[1]
+        draw.text((sx + sh_off, sy + sh_off), s_txt, font=font_s, fill=(6, 10, 18, 150))
+        draw.text(
+            (sx, sy),
+            s_txt,
+            font=font_s,
+            fill=(ar, ag, ab, 255),
+            stroke_width=stroke_s,
+            stroke_fill=(12, 18, 30, 225),
+        )
+
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    img.save(str(out_png), "PNG")
+    return out_png
+
+
+def _render_minimal_series_pill_png(
+    out_png: Path,
+    *,
+    label: str,
+    accent_color: str = "#F59E0B",
+    scale: float = 1.0,
+    max_width: int = 720,
+) -> Path | None:
+    """Render a subtle lightweight translucent glass pill for top-right series episode badge."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return None
+
+    txt_clean = str(label or "").strip()
+    if not txt_clean:
+        return None
+    ar, ag, ab = _hex_to_rgb(accent_color or "#F59E0B", (245, 158, 11))
+    sc = max(0.28, min(2.0, float(scale)))
+    fs = max(10, int(round(20 * sc)))
+    pad_x = max(8, int(round(16 * sc)))
+    pad_y = max(4, int(round(8 * sc)))
+    dot_r = max(3, int(round(4 * sc)))
+    gap = max(5, int(round(8 * sc)))
+
+    f_path = next(
+        (
+            fp
+            for fp in (
+                PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Black.ttf",
+                PROJECT_ROOT / "assets" / "fonts" / "Oswald-Bold.ttf",
+            )
+            if fp.exists()
+        ),
+        None,
+    )
+    try:
+        font = ImageFont.truetype(str(f_path), fs) if f_path else ImageFont.load_default()
+    except Exception:
+        font = ImageFont.load_default()
+
+    dummy = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    d_draw = ImageDraw.Draw(dummy)
+    avail_w = max(120, int(max_width) - pad_x * 2 - dot_r * 2 - gap)
+    txt_fit = _fit_badge_text(d_draw, txt_clean, font, avail_w)
+    bb = d_draw.textbbox((0, 0), txt_fit, font=font)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    box_w = min(int(max_width), pad_x * 2 + dot_r * 2 + gap + tw + 4)
+    box_h = pad_y * 2 + th + 2
+    img = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle(
+        (0, 0, box_w - 1, box_h - 1),
+        radius=box_h // 2,
+        fill=(10, 14, 22, 120),
+        outline=(255, 255, 255, 65),
+        width=max(1, int(round(1.2 * sc))),
+    )
+    dy_c = box_h // 2
+    draw.ellipse((pad_x, dy_c - dot_r, pad_x + dot_r * 2, dy_c + dot_r), fill=(ar, ag, ab, 255))
+    tx = pad_x + dot_r * 2 + gap - bb[0]
+    ty = pad_y - bb[1]
+    draw.text((tx, ty), txt_fit, font=font, fill=(248, 250, 252, 240))
     out_png.parent.mkdir(parents=True, exist_ok=True)
     img.save(str(out_png), "PNG")
     return out_png
@@ -5757,9 +6096,9 @@ def render_longform_ffmpeg_vlog(
             )
             seg_out = (seg_dir / f"seg_{idx:04d}.part.mkv") if seg_cache_dir is not None else seg_final
             fade_part = (
-                ",fade=t=in:st=0:d=0.22:color=white"
+                ",fade=t=in:st=0:d=0.20:color=white"
                 if (seg.get("is_chapter_start") and idx > 1)
-                else (",fade=t=in:st=0:d=0.14" if (use_flash and idx > 1) else "")
+                else ("" if seg.get("is_flash_cut") else (",fade=t=in:st=0:d=0.14" if (use_flash and idx > 1) else ""))
             )
             color_filter = COLOR_PRESET_FILTERS.get(str(color_preset or "natural"), COLOR_PRESET_FILTERS["natural"])
             _auto_broll_zoom = (not use_zoom) and (not seg.get("has_speech")) and dur >= 3.0 and (idx % 3 == 0) and max(target_w, target_h) <= 2200
@@ -5823,11 +6162,13 @@ def render_longform_ffmpeg_vlog(
                         "-vf", full_vf, "-fps_mode", "cfr", *thread_args, "-c:v", use_codec, *use_args, "-pix_fmt", "yuv420p", *color_tags,
                     ]
                     if keep_clip_audio:
-                        _fo_st = max(0.05, cand_dur - 0.08)
+                        _af_d = 0.03 if cand_dur < 0.35 else 0.06
+                        _af_o = 0.04 if cand_dur < 0.35 else 0.08
+                        _fo_st = max(0.02, cand_dur - _af_o)
                         _af_seg = (
                             f"atrim=start={_post_ss:.3f}:duration={cand_dur:.3f},asetpts=PTS-STARTPTS,"
                             f"aresample=44100:async=1:first_pts=0,apad,atrim=0:{cand_dur:.3f},asetpts=PTS-STARTPTS,"
-                            f"afade=t=in:st=0:d=0.06,afade=t=out:st={_fo_st:.3f}:d=0.08"
+                            f"afade=t=in:st=0:d={_af_d:.2f},afade=t=out:st={_fo_st:.3f}:d={_af_o:.2f}"
                         )
                         c.extend(["-af", _af_seg, "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", "-t", f"{cand_dur:.3f}"])
                     else:
@@ -6091,34 +6432,34 @@ def render_longform_ffmpeg_vlog(
             ov_win = plan.get("overview_window")
             tr_win = plan.get("trailer_window")
             if is_last_pass and (ov_win or tr_win):
-                sc_b = max(0.55, min(2.2, float(max(target_w, target_h)) / 1920.0))
-                bx = int(round(32 * sc_b))
-                by = int(round((130 if target_h > target_w else 32) * sc_b))
-                max_bw = max(280, target_w - bx * 2)
+                sc_b = max(0.28, min(2.2, float(max(target_w, target_h)) / 1920.0))
+                bx = max(12, int(round(32 * sc_b)))
+                by = max(14, int(round((130 if target_h > target_w else 32) * sc_b)))
+                max_bw = max(200, target_w - bx * 2)
                 if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
                     ov_st, ov_en = float(ov_win[0]), float(ov_win[1])
                     has_remotion_ov_hook = any("ov_hook_overlay" in str(ov.get("path") or "") for ov in valid_overlays)
                     hh_txt = str(hook_headline or "").strip()
                     if hh_txt and not has_remotion_ov_hook:
-                        hh_end = min(ov_en, ov_st + 4.0)
-                        hh_y = int(round(target_h * (0.20 if target_h > target_w else 0.14)))
-                        hh_png = _render_vibe_badge_png(
-                            tmp_path / "hook_headline_badge.png",
-                            title=f"🔥 {hh_txt}",
+                        hh_end = max(ov_st + 0.8, ov_en - 0.05)
+                        hh_y = int(round(target_h * (0.13 if target_h > target_w else 0.11)))
+                        hh_png = _render_boxless_hook_png(
+                            tmp_path / "hook_boxless_title.png",
+                            title=hh_txt,
                             accent_color=accent_color,
                             content_vibe=content_vibe,
-                            scale=sc_b * 1.24,
-                            max_width=max(320, int(target_w * 0.86)),
+                            scale=sc_b,
+                            max_width=max(240, int(target_w * 0.86)),
                         )
                         if hh_png is not None and hh_png.exists():
                             comp_cmd.extend(["-i", str(hh_png)])
                             hh_idx = next_idx
                             next_idx += 1
                             filter_parts.append(f"[{hh_idx}:v]format=yuva420p[b_hh]")
-                            hh_st = ov_st + 0.12
+                            hh_st = ov_st + 0.08
                             hh_slide_y = (
-                                f"if(lt(t-{hh_st:.2f},0.35),"
-                                f"{hh_y}+56*(1-(t-{hh_st:.2f})/0.35)*(1-(t-{hh_st:.2f})/0.35),"
+                                f"if(lt(t-{hh_st:.2f},0.28),"
+                                f"{hh_y}+28*(1-(t-{hh_st:.2f})/0.28)*(1-(t-{hh_st:.2f})/0.28),"
                                 f"{hh_y})"
                             )
                             filter_parts.append(
@@ -6151,27 +6492,33 @@ def render_longform_ffmpeg_vlog(
                         cur_v = "vtrbadge"
 
             if is_last_pass and str(series_badge or "").strip():
-                sc_sb = max(0.55, min(2.0, float(max(target_w, target_h)) / 1920.0))
-                sb_x = int(round(32 * sc_sb))
-                sb_y = int(round((72 if target_h > target_w else 28) * sc_sb))
-                sb_png = _render_vibe_badge_png(
+                sc_sb = max(0.28, min(2.0, float(max(target_w, target_h)) / 1920.0))
+                sb_x = max(12, int(round(28 * sc_sb)))
+                sb_y = max(14, int(round((72 if target_h > target_w else 24) * sc_sb)))
+                sb_png = _render_minimal_series_pill_png(
                     tmp_path / "series_badge.png",
-                    title=f"🎞️ {str(series_badge).strip().upper()}",
+                    label=str(series_badge).strip().upper(),
                     accent_color=accent_color,
-                    content_vibe=content_vibe,
-                    scale=sc_sb * 0.88,
-                    max_width=max(260, int(target_w * 0.6)),
+                    scale=sc_sb,
+                    max_width=max(180, int(target_w * 0.52)),
                 )
                 if sb_png is not None and sb_png.exists():
                     comp_cmd.extend(["-i", str(sb_png)])
                     sb_idx = next_idx
                     next_idx += 1
-                    sb_end = min(float(plan.get("target_duration_sec") or 300.0), 12.0)
-                    filter_parts.append(f"[{sb_idx}:v]format=yuva420p[b_ser]")
-                    filter_parts.append(
-                        f"[{cur_v}][b_ser]overlay=x=W-w-{sb_x}:y={sb_y}:enable='between(t,0.3,{sb_end:.2f})'[vserbadge]"
+                    ov_end_t = (
+                        float(ov_win[1])
+                        if (isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]))
+                        else 0.0
                     )
-                    cur_v = "vserbadge"
+                    sb_start = round(max(0.4, ov_end_t + 0.35), 2)
+                    sb_end = min(float(plan.get("target_duration_sec") or 300.0), sb_start + 10.0)
+                    if sb_end > sb_start + 0.5:
+                        filter_parts.append(f"[{sb_idx}:v]format=yuva420p[b_ser]")
+                        filter_parts.append(
+                            f"[{cur_v}][b_ser]overlay=x=W-w-{sb_x}:y={sb_y}:enable='between(t,{sb_start:.2f},{sb_end:.2f})'[vserbadge]"
+                        )
+                        cur_v = "vserbadge"
 
             for oi, (in_idx, st_sec, dur_ov) in enumerate(ov_inputs):
                 ov_lbl = f"ov{oi}"
