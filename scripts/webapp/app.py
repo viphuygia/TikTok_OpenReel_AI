@@ -9826,6 +9826,167 @@ def _read_project_series_snapshot(pid: str) -> dict[str, Any]:
     }
 
 
+def _build_saved_series_groups(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group individual project series snapshots into ordered saved Series groups."""
+    by_id = {str(ep.get("project_id") or ""): ep for ep in episodes if ep.get("project_id")}
+    groups: list[dict[str, Any]] = []
+    assigned: set[str] = set()
+
+    # 1. Group episodes sharing an explicit series_name
+    by_name_key: dict[str, list[dict[str, Any]]] = {}
+    for ep in episodes:
+        sname = str(ep.get("series_name") or "").strip()
+        if sname:
+            by_name_key.setdefault(sname.lower(), []).append(ep)
+
+    for _, ep_list in by_name_key.items():
+        if not ep_list:
+            continue
+        display_name = str(ep_list[0].get("series_name") or "").strip()
+        ep_list_sorted = sorted(
+            ep_list,
+            key=lambda e: (
+                int(e.get("series_ep_index") or 0) if int(e.get("series_ep_index") or 0) > 0 else 999,
+                str(e.get("project_id") or ""),
+            ),
+        )
+        # Try topological head-to-tail link walk within the group if links exist cleanly
+        ids_in_grp = {str(e["project_id"]) for e in ep_list_sorted}
+        heads = [
+            e for e in ep_list_sorted
+            if str(e.get("prev_project_id") or "") not in ids_in_grp
+        ]
+        ordered_eps: list[dict[str, Any]] = []
+        seen_in_grp: set[str] = set()
+        if len(heads) == 1 and any(str(e.get("trailer_next_project_id") or "") in ids_in_grp for e in ep_list_sorted):
+            cur_id = str(heads[0]["project_id"])
+            while cur_id and cur_id in ids_in_grp and cur_id not in seen_in_grp:
+                ordered_eps.append(by_id[cur_id])
+                seen_in_grp.add(cur_id)
+                cur_id = str(by_id[cur_id].get("trailer_next_project_id") or "")
+        for e in ep_list_sorted:
+            if str(e["project_id"]) not in seen_in_grp:
+                ordered_eps.append(e)
+                seen_in_grp.add(str(e["project_id"]))
+
+        ep_ids = [str(e["project_id"]) for e in ordered_eps]
+        assigned.update(ep_ids)
+        shared_brief = next((str(e.get("series_shared_brief") or "").strip() for e in ordered_eps if str(e.get("series_shared_brief") or "").strip()), "")
+        groups.append(
+            {
+                "id": f"name:{display_name.lower()}",
+                "name": display_name,
+                "shared_brief": shared_brief,
+                "episode_ids": ep_ids,
+                "episodes": [
+                    {
+                        "project_id": str(e["project_id"]),
+                        "project_name": str(e.get("project_name") or e["project_id"]),
+                        "vlog_title": str(e.get("vlog_title") or ""),
+                        "ep_index": int(e.get("series_ep_index") or (i + 1)),
+                        "clip_count": int(e.get("clip_count") or 0),
+                    }
+                    for i, e in enumerate(ordered_eps)
+                ],
+            }
+        )
+
+    # 2. Walk explicit prev/next chains among remaining ungrouped episodes
+    remaining = [ep for ep in episodes if str(ep.get("project_id") or "") not in assigned]
+    rem_ids = {str(ep["project_id"]) for ep in remaining}
+    for ep in remaining:
+        pid = str(ep["project_id"])
+        if pid in assigned:
+            continue
+        prev_id = str(ep.get("prev_project_id") or "").strip()
+        next_id = str(ep.get("trailer_next_project_id") or "").strip()
+        has_link = (prev_id and prev_id in rem_ids) or (next_id and next_id in rem_ids)
+        if not has_link:
+            continue
+        # Walk back to head
+        cur = pid
+        back_seen = {cur}
+        while str(by_id[cur].get("prev_project_id") or "") in rem_ids:
+            prv = str(by_id[cur]["prev_project_id"])
+            if prv in back_seen or prv in assigned:
+                break
+            cur = prv
+            back_seen.add(cur)
+        chain_eps: list[dict[str, Any]] = []
+        fwd_seen: set[str] = set()
+        while cur and cur in rem_ids and cur not in assigned and cur not in fwd_seen:
+            chain_eps.append(by_id[cur])
+            fwd_seen.add(cur)
+            nxt = str(by_id[cur].get("trailer_next_project_id") or "").strip()
+            cur = nxt if nxt else ""
+        if len(chain_eps) >= 2:
+            ep_ids = [str(e["project_id"]) for e in chain_eps]
+            assigned.update(ep_ids)
+            lead_name = str(chain_eps[0].get("vlog_title") or chain_eps[0].get("project_name") or ep_ids[0]).strip()
+            shared_brief = next((str(e.get("series_shared_brief") or "").strip() for e in chain_eps if str(e.get("series_shared_brief") or "").strip()), "")
+            groups.append(
+                {
+                    "id": f"chain:{ep_ids[0]}",
+                    "name": lead_name,
+                    "shared_brief": shared_brief,
+                    "episode_ids": ep_ids,
+                    "episodes": [
+                        {
+                            "project_id": str(e["project_id"]),
+                            "project_name": str(e.get("project_name") or e["project_id"]),
+                            "vlog_title": str(e.get("vlog_title") or ""),
+                            "ep_index": int(e.get("series_ep_index") or (i + 1)),
+                            "clip_count": int(e.get("clip_count") or 0),
+                        }
+                        for i, e in enumerate(chain_eps)
+                    ],
+                }
+            )
+
+    # 3. Fallback: ungrouped episodes sharing identical non-empty series_shared_brief (>= 2 eps)
+    by_brief: dict[str, list[dict[str, Any]]] = {}
+    for ep in episodes:
+        pid = str(ep.get("project_id") or "")
+        if pid in assigned:
+            continue
+        sb = str(ep.get("series_shared_brief") or "").strip()
+        if len(sb) >= 12:
+            by_brief.setdefault(sb, []).append(ep)
+    for sb, ep_list in by_brief.items():
+        if len(ep_list) < 2:
+            continue
+        ep_list_sorted = sorted(
+            ep_list,
+            key=lambda e: (
+                int(e.get("series_ep_index") or 0) if int(e.get("series_ep_index") or 0) > 0 else 999,
+                str(e.get("project_id") or ""),
+            ),
+        )
+        ep_ids = [str(e["project_id"]) for e in ep_list_sorted]
+        assigned.update(ep_ids)
+        lead_name = str(ep_list_sorted[0].get("vlog_title") or ep_list_sorted[0].get("project_name") or ep_ids[0]).strip()
+        groups.append(
+            {
+                "id": f"brief:{ep_ids[0]}",
+                "name": lead_name,
+                "shared_brief": sb,
+                "episode_ids": ep_ids,
+                "episodes": [
+                    {
+                        "project_id": str(e["project_id"]),
+                        "project_name": str(e.get("project_name") or e["project_id"]),
+                        "vlog_title": str(e.get("vlog_title") or ""),
+                        "ep_index": int(e.get("series_ep_index") or (i + 1)),
+                        "clip_count": int(e.get("clip_count") or 0),
+                    }
+                    for i, e in enumerate(ep_list_sorted)
+                ],
+            }
+        )
+
+    return groups
+
+
 @app.get("/api/series/info")
 def api_get_series_info(project_ids: str = ""):
     pids = [p.strip() for p in str(project_ids or "").split(",") if p.strip()]
@@ -9840,7 +10001,8 @@ def api_get_series_info(project_ids: str = ""):
         snap = _read_project_series_snapshot(pid)
         if snap.get("exists"):
             items.append(snap)
-    return {"ok": True, "episodes": items}
+    series_groups = _build_saved_series_groups(items)
+    return {"ok": True, "episodes": items, "series_groups": series_groups}
 
 
 @app.post("/api/series/analyze-link")
@@ -12506,6 +12668,96 @@ def api_delete_insert_clip(filename: str):
     return {"ok": True, "deleted": Path(filename).name}
 
 
+def _extract_project_visual_and_speech_context(pid: str, max_frames: int = 4) -> dict[str, Any]:
+    """Gather real preview frames, Whisper transcripts, and raw clip names from a project workspace."""
+    p_root = get_project_root(pid)
+    ws_dir = p_root / "04_workspace"
+    raw_dir = p_root / "02_video_tho"
+
+    speech_quotes: list[str] = []
+    intel_p = ws_dir / "_media_intel_cache.json"
+    if intel_p.exists():
+        try:
+            raw_intel = json.loads(intel_p.read_text(encoding="utf-8-sig"))
+            clips_map = raw_intel.get("clips") if isinstance(raw_intel, dict) else {}
+            if isinstance(clips_map, dict):
+                for entry in clips_map.values():
+                    if not isinstance(entry, dict):
+                        continue
+                    cname = str(entry.get("clip_name") or "").strip()
+                    for utt in (entry.get("speech_segments") or []):
+                        if not isinstance(utt, dict):
+                            continue
+                        txt = str(utt.get("text") or "").strip()
+                        if len(txt) >= 6:
+                            speech_quotes.append(f"[{cname}]: {txt[:110]}")
+                            if len(speech_quotes) >= 8:
+                                break
+                    if len(speech_quotes) >= 8:
+                        break
+        except Exception:
+            pass
+
+    exts = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}
+    raw_videos = sorted(
+        [p for p in raw_dir.rglob("*") if p.is_file() and p.suffix.lower() in exts]
+    ) if raw_dir.exists() else []
+    clip_names = [p.stem for p in raw_videos[:16]]
+
+    frame_paths: list[str] = []
+    lf_prev_dir = ws_dir / "frames" / "longform_preview"
+    if lf_prev_dir.exists():
+        existing_jpgs = sorted(lf_prev_dir.glob("*.jpg"))
+        if existing_jpgs:
+            step = max(1, len(existing_jpgs) // max(1, max_frames))
+            for jp in existing_jpgs[::step][:max_frames]:
+                if jp.stat().st_size > 1024:
+                    frame_paths.append(str(jp))
+
+    if not frame_paths and raw_videos and max_frames > 0:
+        out_dir = ws_dir / "frames" / "insert_prompt_preview"
+        try:
+            import cv2
+
+            out_dir.mkdir(parents=True, exist_ok=True)
+            step = max(1, len(raw_videos) // max(1, max_frames))
+            sampled_vids = raw_videos[::step][:max_frames]
+            for idx_v, vp in enumerate(sampled_vids, start=1):
+                out_jpg = out_dir / f"ins_prev_{idx_v:02d}_{vp.stem[:24]}.jpg"
+                if out_jpg.exists() and out_jpg.stat().st_size > 1024:
+                    frame_paths.append(str(out_jpg))
+                    continue
+                cap = cv2.VideoCapture(str(vp))
+                if not cap.isOpened():
+                    continue
+                try:
+                    n_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                    if n_frames > 1:
+                        cap.set(cv2.CAP_PROP_POS_FRAMES, int(round(n_frames * 0.35)))
+                    ok, frame = cap.read()
+                    if not ok or frame is None:
+                        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                        ok, frame = cap.read()
+                    if ok and frame is not None:
+                        fh, fw = frame.shape[:2]
+                        if max(fh, fw) > 640 and fw > 0 and fh > 0:
+                            sc = 640.0 / float(max(fh, fw))
+                            frame = cv2.resize(frame, (max(2, int(round(fw * sc))), max(2, int(round(fh * sc)))), interpolation=cv2.INTER_AREA)
+                        cv2.imwrite(str(out_jpg), frame, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
+                        if out_jpg.exists() and out_jpg.stat().st_size > 1024:
+                            frame_paths.append(str(out_jpg))
+                finally:
+                    cap.release()
+        except Exception:
+            pass
+
+    return {
+        "frame_paths": frame_paths[:max_frames],
+        "speech_quotes": speech_quotes,
+        "clip_names": clip_names,
+    }
+
+
 @app.post("/api/inserts/suggest-prompts")
 def api_suggest_insert_prompts(payload: dict[str, Any]):
     import insert_clips as _ic
@@ -12520,10 +12772,17 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
 
     out_name = Path(str(payload.get("output_name") or "")).name
     style_hint = str(payload.get("style_hint") or "").strip()
+    extra_note = str(payload.get("extra_note") or "").strip()
+    req_aspect_in = str(payload.get("aspect_ratio") or "auto").strip()
     agy_model = str(payload.get("agy_model") or "").strip() or None
 
     is_series = (ctx_mode == "series") or (len(pids) > 1)
     caller = _agy_text_caller(agy_model)
+
+    all_frame_paths: list[str] = []
+    all_speech_quotes: list[str] = []
+    ch_count_ctx = 0
+    has_brief_ctx = False
 
     if is_series:
         ep_snaps = [_read_project_series_snapshot(p_id) for p_id in pids[:10]]
@@ -12532,6 +12791,7 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
             raise HTTPException(status_code=404, detail="Không tìm thấy Project nào trong Series đã chọn.")
 
         shared_brief = next((s["series_shared_brief"] for s in ep_snaps if s.get("series_shared_brief")), "")
+        has_brief_ctx = bool(shared_brief or any(s.get("product_note") or s.get("series_episode_focus") for s in ep_snaps))
         first_lf = get_project_root(ep_snaps[0]["project_id"]) / "04_workspace" / "longform_config.json"
         aspect = "16:9"
         if first_lf.exists():
@@ -12541,44 +12801,61 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
                     aspect = str(raw_lf["aspect_ratio"])
             except Exception:
                 pass
+        if req_aspect_in in ("9:16", "16:9"):
+            aspect = req_aspect_in
         ar_desc = "9:16 vertical mobile frame" if aspect == "9:16" else "16:9 widescreen cinematic frame"
 
         ep_lines: list[str] = []
         boundaries: list[dict[str, Any]] = []
+        per_ep_frames = 2 if len(ep_snaps) <= 3 else 1
         for idx_ep, ep in enumerate(ep_snaps, start=1):
-            ep_title = ep.get("vlog_title") or ep.get("project_name") or ep["project_id"]
+            ep_pid = str(ep["project_id"])
+            ep_title = ep.get("vlog_title") or ep.get("project_name") or ep_pid
             ep_focus = ep.get("series_episode_focus") or ep.get("product_note") or ""
-            ep_lines.append(f"- Tập {idx_ep} (`{ep['project_id']}`): {ep_title} — Trọng tâm: {ep_focus[:220]}")
-            if idx_ep > 1:
-                prev_ep = ep_snaps[idx_ep - 2]
-                prev_t = prev_ep.get("vlog_title") or prev_ep.get("project_name") or prev_ep["project_id"]
-                boundaries.append({
-                    "chapter_index": idx_ep,
-                    "from_chapter": f"Tập {idx_ep - 1}: {prev_t}",
-                    "to_chapter": f"Tập {idx_ep}: {ep_title}",
-                })
+            ep_lines.append(f"- Tập {idx_ep} (`{ep_pid}`): {ep_title} — Trọng tâm: {ep_focus[:220]}")
+            mm = _extract_project_visual_and_speech_context(ep_pid, max_frames=per_ep_frames)
+            for fp in mm.get("frame_paths") or []:
+                if len(all_frame_paths) < 6:
+                    all_frame_paths.append(fp)
+            for sq in mm.get("speech_quotes") or []:
+                if len(all_speech_quotes) < 10:
+                    all_speech_quotes.append(f"[Tập {idx_ep}] {sq}")
 
-        series_title = ep_snaps[0].get("vlog_title") or ep_snaps[0].get("project_name") or ep_snaps[0]["project_id"]
-        bnd_summary = "\n".join(
-            f"- Chuyển tập {b['chapter_index'] - 1}→{b['chapter_index']}: từ '{b['from_chapter']}' sang '{b['to_chapter']}'"
-            for b in boundaries
+        series_title = str(ep_snaps[0].get("series_name") or ep_snaps[0].get("vlog_title") or ep_snaps[0].get("project_name") or ep_snaps[0]["project_id"]).strip()
+        style_block = (
+            f"PHONG CÁCH & YÊU CẦU BẮT BUỘC CỦA NGƯỜI DÙNG (Áp dụng xuyên suốt cả Opening, Transitions và Ending):\n"
+            f"- Phong cách hình ảnh: {style_hint or 'Cinematic tự nhiên, đồng nhất ánh sáng & màu sắc xuyên suốt Series'}\n"
+            + (f"- Ý tưởng / Chi tiết bổ sung từ người dùng: {extra_note}\n" if extra_note else "")
+            + "- Quy tắc tạo video Veo/Gemini: Mô tả rõ chuyển động camera, ánh sáng, chất liệu hình ảnh, NO text, NO subtitle, NO watermark.\n"
+        )
+        visual_block = (
+            "=== ẢNH THỰC TẾ TỪ CÁC TẬP SERIES (HÃY ĐỌC FILE ẢNH ĐỂ NHÌN ĐÚNG BỐI CẢNH & NHÂN VẬT THẬT) ===\n"
+            + "\n".join(f"- {p}" for p in all_frame_paths) + "\n"
+            if all_frame_paths else ""
+        )
+        speech_block = (
+            "=== LỜI THOẠI THẬT TRONG VIDEO GỐC ===\n" + "\n".join(f"- {q}" for q in all_speech_quotes) + "\n"
+            if all_speech_quotes else ""
         )
         prompt = (
             "Bạn là Đạo diễn Hình ảnh & Chuyên gia Prompt Video AI (Google Gemini / Veo).\n"
-            "Người dùng đang làm một **SERIES VIDEO NHIỀU TẬP** và muốn tạo các clip chèn **đồng nhất phong cách, nhân vật, bối cảnh xuyên suốt cả Series**:\n"
-            "1. `opening`: 1 clip mở đầu 4-5s dùng chung cho cả Series (hoặc mở màn ấn tượng).\n"
-            "2. `transitions`: Danh sách gợi ý clip chuyển tiếp giữa các tập (hoặc chuyển chương).\n"
-            "3. `ending`: 1 clip kết thúc 4-5s đồng bộ, lắng đọng.\n"
-            f"Khung hình: {ar_desc}. Phong cách gợi ý thêm: {style_hint or 'Cinematic tự nhiên, đồng nhất ánh sáng & màu sắc xuyên suốt Series'}.\n"
+            "Người dùng đang làm một **SERIES VIDEO NHIỀU TẬP** và muốn tạo bộ clip chèn **đồng nhất phong cách, nhân vật, bối cảnh dùng chung xuyên suốt các tập trong Series**:\n"
+            "1. `opening`: 1 clip mở đầu (4-5 giây) mang bản sắc cả Series.\n"
+            "2. `transitions`: 3-4 clip chuyển cảnh theo CHỦ ĐỀ DÙNG CHUNG cho mọi tập trong Series (VD: chuyển cảnh di chuyển/trên đường, chuyển cảnh ăn uống/nghỉ chân, chuyển thời gian sáng→tối/mưa nắng) để chèn giữa các chương bên trong mỗi tập.\n"
+            "3. `ending`: 1 clip kết thúc (4-5 giây) đồng bộ không khí, trọn vẹn cảm xúc.\n"
+            f"Khung hình: {ar_desc}.\n"
+            f"{style_block}"
+            f"Tên Series: {series_title}\n"
             f"Bối cảnh chung Series: {shared_brief[:800] or series_title}\n"
             f"Các tập trong Series:\n" + "\n".join(ep_lines) + "\n"
-            f"Các điểm chuyển tiếp:\n{bnd_summary or '(Series 1 tập)'}\n\n"
+            f"{speech_block}"
+            f"{visual_block}\n"
             "CHỈ trả về JSON hợp lệ theo mẫu:\n"
             '{"opening":{"idea_vi":"...","gemini_prompt_en":"..."},'
-            '"transitions":[{"chapter_index":2,"from_chapter":"...","to_chapter":"...","idea_vi":"...","gemini_prompt_en":"..."}],'
+            '"transitions":[{"chapter_index":2,"from_chapter":"Chủ đề trước","to_chapter":"Chủ đề tiếp theo","idea_vi":"...","gemini_prompt_en":"..."}],'
             '"ending":{"idea_vi":"...","gemini_prompt_en":"..."}}'
         )
-        context_summary = f"Series {len(ep_snaps)} tập: " + ", ".join(s["project_id"] for s in ep_snaps)
+        context_summary = f"Series '{series_title}' ({len(ep_snaps)} tập)"
         title = series_title
     else:
         p_root = get_project_root(pid)
@@ -12608,46 +12885,79 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
 
         title = str(spec.get("title") or ch_script.get("video_title") or lf_cfg.get("vlog_title") or pid).strip()
         brief = str(lf_cfg.get("product_note") or lf_cfg.get("series_shared_brief") or "").strip()
+        has_brief_ctx = bool(brief)
         aspect = str(spec.get("aspect_ratio") or lf_cfg.get("aspect_ratio") or "16:9").strip()
+        if req_aspect_in in ("9:16", "16:9"):
+            aspect = req_aspect_in
         ar_desc = "9:16 vertical mobile frame" if aspect == "9:16" else "16:9 widescreen cinematic frame"
 
         ch_list = [c for c in (ch_script.get("chapters") or []) if isinstance(c, dict)]
+        ch_count_ctx = len(ch_list)
         ch_breaks = _ic.extract_chapter_breaks(snap.get("plan") if snap else None)
         boundaries = []
         if ch_breaks:
             for br in ch_breaks:
                 ci = int(br.get("chapter_index") or 2)
-                prev_t = str(ch_list[ci - 2].get("title") or f"Chương {ci - 1}") if ci - 2 < len(ch_list) and ci >= 2 else f"Chương {ci - 1}"
-                next_t = str(br.get("title") or f"Chương {ci}")
+                prev_ch = ch_list[ci - 2] if ci - 2 < len(ch_list) and ci >= 2 else {}
+                prev_t = str(prev_ch.get("chapter_title") or prev_ch.get("title") or f"Chương {ci - 1}").strip()
+                next_ch = ch_list[ci - 1] if ci - 1 < len(ch_list) and ci >= 1 else {}
+                next_t = str(next_ch.get("chapter_title") or br.get("title") or f"Chương {ci}").strip()
                 boundaries.append({"chapter_index": ci, "from_chapter": prev_t, "to_chapter": next_t})
         elif len(ch_list) > 1:
             for i in range(1, len(ch_list)):
                 boundaries.append({
                     "chapter_index": i + 1,
-                    "from_chapter": str(ch_list[i - 1].get("title") or f"Chương {i}"),
-                    "to_chapter": str(ch_list[i].get("title") or f"Chương {i + 1}"),
+                    "from_chapter": str(ch_list[i - 1].get("chapter_title") or ch_list[i - 1].get("title") or f"Chương {i}").strip(),
+                    "to_chapter": str(ch_list[i].get("chapter_title") or ch_list[i].get("title") or f"Chương {i + 1}").strip(),
                 })
 
         ch_summary = "\n".join(
-            f"- Chương {int(c.get('index') or (i + 1))}: {c.get('title') or ''} — {_extract_chapter_narration_text(c)[:160]}"
+            f"- Chương {int(c.get('index') or (i + 1))}: {(c.get('chapter_title') or c.get('title') or '').strip()} — {_extract_chapter_narration_text(c)[:160]}"
             for i, c in enumerate(ch_list[:10])
         )
         bnd_summary = "\n".join(
             f"- Chặng chapter_index={b['chapter_index']}: từ '{b['from_chapter']}' sang '{b['to_chapter']}'"
             for b in boundaries
         )
+
+        mm = _extract_project_visual_and_speech_context(pid, max_frames=4)
+        all_frame_paths = list(mm.get("frame_paths") or [])
+        all_speech_quotes = list(mm.get("speech_quotes") or [])
+        clip_names = list(mm.get("clip_names") or [])
+
         context_summary = f"Project: {pid}" + (f" ({title})" if title and title != pid else "")
+
+        style_block = (
+            f"PHONG CÁCH & YÊU CẦU BẮT BUỘC CỦA NGƯỜI DÙNG (Áp dụng xuyên suốt cả Opening, Transitions và Ending):\n"
+            f"- Phong cách hình ảnh: {style_hint or 'Cinematic tự nhiên, mượt mà, đồng bộ ánh sáng'}\n"
+            + (f"- Ý tưởng / Chi tiết bổ sung từ người dùng: {extra_note}\n" if extra_note else "")
+            + "- Quy tắc tạo video Veo/Gemini: Mô tả rõ chuyển động camera, ánh sáng, chất liệu hình ảnh, NO text, NO subtitle, NO watermark.\n"
+        )
+        visual_block = (
+            "=== ẢNH THỰC TẾ TỪ VIDEO THÔ (HÃY ĐỌC CÁC FILE ẢNH NÀY TRƯỚC KHI VIẾT PROMPT) ===\n"
+            + "\n".join(f"- {p}" for p in all_frame_paths) + "\n"
+            if all_frame_paths else ""
+        )
+        speech_block = (
+            "=== LỜI THOẠI THẬT TRONG CLIP GỐC ===\n" + "\n".join(f"- {q}" for q in all_speech_quotes) + "\n"
+            if all_speech_quotes else ""
+        )
+        clips_block = f"Tên file clip gốc ({len(clip_names)}): {', '.join(clip_names)}\n" if clip_names else ""
 
         prompt = (
             "Bạn là Đạo diễn Hình ảnh & Chuyên gia Prompt Video AI (Google Gemini / Veo).\n"
-            "Hãy đề xuất ý tưởng clip chèn ngắn (3-5 giây) giúp video mượt mà, không gượng:\n"
+            "Hãy dựa vào HÌNH ẢNH THẬT, LỜI THOẠI, BRIEF và PHONG CÁCH BẮT BUỘC để viết prompt tạo clip chèn ngắn (3-5 giây) khớp 100% bối cảnh:\n"
             "1. `opening`: 1 clip mở đầu 4-5s đặt không khí cho toàn video.\n"
-            "2. `transitions`: Danh sách gợi ý cho TỪNG chặng chuyển chương (nếu có danh sách chặng bên dưới), hoặc 1 gợi ý chung nếu chưa có chặng.\n"
+            "2. `transitions`: Danh sách gợi ý cho TỪNG chặng chuyển chương (nếu có danh sách chặng bên dưới), hoặc 2-3 gợi ý chuyển cảnh thực tế dựa trên cảnh quay/thoại nếu chưa chia chương.\n"
             "3. `ending`: 1 clip kết thúc 4-5s lắng đọng, trọn vẹn.\n"
-            f"Khung hình: {ar_desc}. Phong cách gợi ý thêm: {style_hint or 'Cinematic tự nhiên, mượt mà, đồng bộ ánh sáng'}.\n"
-            f"Tiêu đề video: {title}\nBrief dự án: {brief[:800]}\n"
-            f"Các chương:\n{ch_summary or '(Chưa có kịch bản chương)'}\n"
-            f"Các điểm chuyển chương:\n{bnd_summary or '(Chưa chia điểm chuyển)'}\n\n"
+            f"Khung hình: {ar_desc}.\n"
+            f"{style_block}"
+            f"Tiêu đề video: {title}\nBrief dự án: {brief[:800] or '(Chưa nhập Brief — hãy suy ra bối cảnh từ ảnh thật & thoại gốc bên dưới)'}\n"
+            f"{clips_block}"
+            f"Các chương:\n{ch_summary or '(Chưa có kịch bản chương — dựa vào ảnh & thoại thật)'}\n"
+            f"Các điểm chuyển chương:\n{bnd_summary or '(Chưa chia điểm chuyển)'}\n"
+            f"{speech_block}"
+            f"{visual_block}\n"
             "CHỈ trả về JSON hợp lệ theo mẫu:\n"
             '{"opening":{"idea_vi":"...","gemini_prompt_en":"..."},'
             '"transitions":[{"chapter_index":2,"from_chapter":"...","to_chapter":"...","idea_vi":"...","gemini_prompt_en":"..."}],'
@@ -12655,6 +12965,7 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
         )
 
     parsed: dict[str, Any] = {}
+    used_fallback = False
     raw_resp = caller(prompt)
     if raw_resp:
         m = re.search(r"\{[\s\S]*\}", raw_resp)
@@ -12666,12 +12977,18 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
             except Exception:
                 parsed = {}
 
+    if not parsed or not isinstance(parsed.get("opening"), dict):
+        used_fallback = True
+    style_suffix = f", style: {style_hint}" if style_hint else ""
+    extra_suffix = f", {extra_note}" if extra_note else ""
+
     if not isinstance(parsed.get("opening"), dict):
         parsed["opening"] = {
             "idea_vi": f"Cảnh mở đầu thiết lập không khí cho '{title}'",
-            "gemini_prompt_en": f"Cinematic 5-second opening establishing shot for '{title}', {ar_desc}, warm natural lighting, gentle camera push-in, shallow depth of field, filmic color grading, seamless fade-friendly ending.",
+            "gemini_prompt_en": f"Cinematic 5-second opening establishing shot for '{title}', {ar_desc}{style_suffix}{extra_suffix}, warm natural lighting, gentle camera push-in, shallow depth of field, no text, no watermark.",
         }
     if not isinstance(parsed.get("transitions"), list) or not parsed["transitions"]:
+        used_fallback = True
         if boundaries:
             parsed["transitions"] = [
                 {
@@ -12679,7 +12996,7 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
                     "from_chapter": b["from_chapter"],
                     "to_chapter": b["to_chapter"],
                     "idea_vi": f"Cảnh chuyển nhịp giữa '{b['from_chapter']}' và '{b['to_chapter']}'",
-                    "gemini_prompt_en": f"Smooth 3-second atmospheric visual transition moving from '{b['from_chapter']}' to '{b['to_chapter']}', {ar_desc}, fluid lateral camera glide, warm light leak blur, no text overlay.",
+                    "gemini_prompt_en": f"Smooth 3-second atmospheric visual transition moving from '{b['from_chapter']}' to '{b['to_chapter']}', {ar_desc}{style_suffix}{extra_suffix}, fluid lateral camera glide, warm light leak blur, no text overlay.",
                 }
                 for b in boundaries
             ]
@@ -12687,18 +13004,33 @@ def api_suggest_insert_prompts(payload: dict[str, Any]):
             parsed["transitions"] = [
                 {
                     "chapter_index": 2,
-                    "from_chapter": "Chương trước",
-                    "to_chapter": "Chương sau",
-                    "idea_vi": "Cảnh chuyển chương mượt (ánh sáng / cảnh thiên nhiên lướt nhẹ)",
-                    "gemini_prompt_en": f"Smooth 3-second cinematic transition clip with gentle camera pan and soft natural bokeh, {ar_desc}, golden hour atmosphere, clean frame with no text.",
+                    "from_chapter": "Cảnh trước",
+                    "to_chapter": "Cảnh tiếp theo",
+                    "idea_vi": "Cảnh chuyển nhịp mượt (ánh sáng / cảnh thiên nhiên lướt nhẹ)",
+                    "gemini_prompt_en": f"Smooth 3-second transition clip with gentle camera pan and soft natural bokeh, {ar_desc}{style_suffix}{extra_suffix}, clean frame with no text.",
                 }
             ]
     if not isinstance(parsed.get("ending"), dict):
+        used_fallback = True
         parsed["ending"] = {
             "idea_vi": "Cảnh kết êm ái, máy quay kéo lùi nhẹ tạo cảm giác trọn vẹn",
-            "gemini_prompt_en": f"Serene 5-second closing shot pulling back slowly into warm sunset light, {ar_desc}, peaceful atmosphere, soft bokeh background ready for end credits.",
+            "gemini_prompt_en": f"Serene 5-second closing shot pulling back slowly into warm ambient light, {ar_desc}{style_suffix}{extra_suffix}, peaceful atmosphere, soft bokeh background, no text.",
         }
-    return {"ok": True, "aspect_ratio": aspect, "context_summary": context_summary, "suggestions": parsed}
+
+    context_sources = {
+        "frames": len(all_frame_paths),
+        "speeches": len(all_speech_quotes),
+        "chapters": ch_count_ctx,
+        "has_brief": has_brief_ctx,
+    }
+    return {
+        "ok": True,
+        "aspect_ratio": aspect,
+        "context_summary": context_summary,
+        "context_sources": context_sources,
+        "used_fallback": used_fallback,
+        "suggestions": parsed,
+    }
 
 
 @app.post("/api/outputs/rewrite-script")
