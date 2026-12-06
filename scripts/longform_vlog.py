@@ -3510,7 +3510,7 @@ def build_longform_voice_and_srt(
     preset = slot_cfgs[0]["preset"]
     preset_2 = slot_cfgs[1]["preset"] if len(slot_cfgs) > 1 else None
     dmode = str(dual_voice_mode or "by_chapter").strip().lower()
-    if dmode not in ("by_chapter", "alternate_block", "ai_auto"):
+    if dmode not in ("by_chapter", "alternate_block", "ai_auto", "dialogue"):
         dmode = "by_chapter"
 
     sr = 24000
@@ -4368,7 +4368,7 @@ def render_vlog_remotion_overlays(
     ) -> None:
         props_file = out_dir / f"{Path(filename).stem}_props.json"
         out_webm = out_dir / filename
-        if out_webm.exists() and out_webm.stat().st_size > 4096:
+        if out_webm.exists() and out_webm.stat().st_size > 600:
             overlays.append(
                 {
                     "path": out_webm,
@@ -4416,7 +4416,7 @@ def render_vlog_remotion_overlays(
                 cwd=str(DIR_REMOTION),
                 timeout=180,
             )
-            if proc.returncode == 0 and part_webm.exists() and part_webm.stat().st_size > 2000:
+            if proc.returncode == 0 and part_webm.exists() and part_webm.stat().st_size > 600:
                 os.replace(str(part_webm), str(out_webm))
                 overlays.append(
                     {
