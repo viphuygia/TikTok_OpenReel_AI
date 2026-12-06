@@ -2232,14 +2232,13 @@ def _build_masked_frame_boxes(
 
     # 2. Classify each track observation (inheriting identity cleanly across brief head turns)
     # Layer 4 (Temporal Persistence): reject single-keyframe low-confidence phantom flickers
-    tracks = [
+    spatial_tracks = [
         trk
-        for trk in tracks
+        for trk in spatial_tracks
         if len(trk) >= 2
-        or max(float(n.get("score") or 0.0) for n in trk) >= 0.72
-        or any(bool(n.get("ocr_ok")) for n in trk)
+        or max(float(n.get("score") or n.get("best_sim") or 0.0) for n in trk) >= 0.72
     ]
-    if not tracks:
+    if not spatial_tracks:
         return {}
 
     target_segments: list[list[dict[str, Any]]] = []
