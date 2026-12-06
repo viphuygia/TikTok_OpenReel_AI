@@ -2590,8 +2590,8 @@ def generate_longform_chapter_script(
     dialogue_rules = ""
     dialogue_blocks_schema = (
         '      "narration_blocks": [\n'
-        '        {"offset_ratio": 0.14, "text": "Đoạn lời bình mở chương bám sát ảnh đầu chương (~20-26 từ)."},\n'
-        '        {"offset_ratio": 0.58, "text": "Đoạn lời bình tiếp nối bám sát ảnh sau của chương (~20-26 từ)."}\n'
+        '        {"offset_ratio": 0.14, "emotion": "excited", "text": "Đoạn lời bình mở chương bám sát ảnh đầu chương (~20-26 từ)."},\n'
+        '        {"offset_ratio": 0.58, "emotion": "chill", "text": "Đoạn lời bình tiếp nối bám sát ảnh sau của chương (~20-26 từ)."}\n'
         '      ]\n'
     )
     if bool(dialogue_mode):
@@ -2635,12 +2635,12 @@ def generate_longform_chapter_script(
         )
         dialogue_blocks_schema = (
             '      "narration_blocks": [\n'
-            '        {"speaker": "A", "offset_ratio": 0.08, "text": "Tưởng ra tới nơi trời nắng đẹp để sống ảo chứ (~11-15 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.14, "text": "Ai dè mưa trắng xóa luôn, hên là tụi mình thuê chiếc VF3 (~11-15 từ)."},\n'
-            '        {"speaker": "A", "offset_ratio": 0.36, "text": "Thôi tấp vô làm tô bún nóng cho tỉnh người đã (~11-15 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.43, "text": "Chuẩn luôn, đói meo từ lúc mới xuống máy bay rồi (~10-14 từ)."},\n'
-            '        {"speaker": "A", "offset_ratio": 0.68, "text": "Đoạn cao tốc này vắng ghê, giữ chắc máy quay cảnh kính lái nha (~12-15 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.76, "text": "Đang quay nè, nhìn màn mưa trượt trên kính điện ảnh phết (~11-14 từ)."}\n'
+            '        {"speaker": "A", "offset_ratio": 0.08, "emotion": "neutral", "text": "Tưởng ra tới nơi trời nắng đẹp để sống ảo chứ (~11-15 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.14, "emotion": "sigh", "text": "Ai dè mưa trắng xóa luôn, hên là tụi mình thuê chiếc VF3 (~11-15 từ)."},\n'
+            '        {"speaker": "A", "offset_ratio": 0.36, "emotion": "chill", "text": "Thôi tấp vô làm tô bún nóng cho tỉnh người đã (~11-15 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.43, "emotion": "amused", "text": "Chuẩn luôn, đói meo từ lúc mới xuống máy bay rồi (~10-14 từ)."},\n'
+            '        {"speaker": "A", "offset_ratio": 0.68, "emotion": "surprised", "text": "Đoạn cao tốc này vắng ghê, giữ chắc máy quay cảnh kính lái nha (~12-15 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.76, "emotion": "excited", "text": "Đang quay nè, nhìn màn mưa trượt trên kính điện ảnh phết (~11-14 từ)."}\n'
             '      ]\n'
         )
         dialogue_cast_schema = (
@@ -2670,6 +2670,12 @@ def generate_longform_chapter_script(
         if bool(dialogue_mode)
         else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, viết ít nhất {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
     )
+    _formal_vibes = {"docu_natgeo", "cinematic_deep"}
+    _spoken_style_rule = (
+        '- VĂN NÓI TỰ NHIÊN & NGẮT HƠI (BẮT BUỘC): Viết câu gọn 8–15 từ vừa một hơi đọc, dùng dấu phẩy `,` ở chỗ cần ngắt nghỉ để giọng AI có nhịp thở tự nhiên; TUYỆT ĐỐI KHÔNG viết chữ cười/thở than kiểu `"Haha"`, `"Hihi"`, `"Hehe"`, `"Haizz"`, `"Huhu"` trong `"text"`. Mỗi phần tử `"narration_blocks"` chọn thêm trường `"emotion"` (`"neutral" | "chill" | "dramatic" | "surprised"`) khớp tâm trạng câu nói (giữ chuẩn mực từ ngữ của Vibe).\n'
+        if str(content_vibe or "").strip() in _formal_vibes
+        else '- VĂN NÓI ĐỜI THƯỜNG & CẢM XÚC THẬT (BẮT BUỘC): Viết đúng như người thật đang trò chuyện ngoài đời (8–15 từ/câu, đặt dấu phẩy `,` đúng nhịp lấy hơi, dùng thán từ tự nhiên khi hợp cảnh như `ủa`, `hên ghê`, `tiếc thiệt`, `thiệt luôn`, `trời ơi` vừa phải — KHÔNG sáo rỗng kiểu văn viết sách). TUYỆT ĐỐI KHÔNG viết thành chữ các tiếng `"Haha"`, `"Hihi"`, `"Hehe"`, `"Haizz"`, `"Huhu"` trong `"text"`. Mỗi phần tử `"narration_blocks"` BẮT BUỘC có trường `"emotion"` thuộc `neutral | excited | surprised | amused | chill | sigh | dramatic` để AI đọc đúng cảm xúc nhấn nhá.\n'
+    )
     json_prompt = (
         f"Bạn là Đạo diễn Vlog YouTube & TikTok chuyên nghiệp có TOÀN QUYỀN SÁNG TẠO. Hãy viết kịch bản & chỉ đạo dựng cho video Vlog dài {total_dur:.0f} giây (~{total_dur/60:.1f} phút) "
         f"chia thành {n_chap} Chương theo trình tự thời gian:\n{chapter_desc}\n\n"
@@ -2685,6 +2691,7 @@ def generate_longform_chapter_script(
         "- ĐỘ HOOK & GIỮ CHÂN (RETENTION): Đoạn mở đầu Chương 1 phải vào thẳng tình huống hoặc cảm xúc nổi bật (không mở bài lê thê). Cuối các Chương 1 đến Chương gần cuối cần có 1 câu dẫn nhẹ gợi tò mò sang chặng tiếp theo.\n"
         "- CHỐNG VĂN MẪU SÁO RỖNG (ANTI-CLICHÉ): TUYỆT ĐỐI TRÁNH các cụm nhàm chán như 'chuyến đi đáng nhớ', 'hành trình tuyệt vời', 'một ngày thật ý nghĩa', 'kỷ niệm không thể nào quên', 'hãy cùng mình khám phá'. Hãy tả đúng chi tiết thật đang thấy trên khung hình.\n"
         f"{_tone_rule_line}"
+        f"{_spoken_style_rule}"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
         "- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI: Các `narration_blocks` trong mỗi chương phải đặt `offset_ratio` tăng dần đều từ ~0.06 tới ~0.85; mỗi đoạn CHỈ nói về hình ảnh xuất hiện TẠI hoặc TRƯỚC mốc `offset_ratio` đó — đoạn đầu (0.06–0.35) CHỈ tả các ảnh đầu chương, đoạn giữa (0.36–0.62) tả ảnh giữa chương, đoạn cuối (0.63–0.86) mới tả ảnh cuối chương. TUYỆT ĐỐI KHÔNG spoil hay nói trước đồ ăn/sự vật ở ảnh cuối khi video mới ở 1/3 đầu chương.\n"
@@ -3128,8 +3135,10 @@ def generate_longform_chapter_script(
                     norm_spk = "A" if (len(clean_blocks) % 2 == 0) else "B"
                 else:
                     norm_spk = ""
+                norm_emo, _, _, _, _ = _resolve_emotion_prosody(str(blk.get("emotion") or ""), deduped)
                 blk_clean: dict[str, Any] = {
                     "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else def_off),
+                    "emotion": norm_emo,
                     "text": deduped,
                 }
                 if norm_spk:
@@ -3428,9 +3437,81 @@ def _split_display_caption_lines(text: str, max_words: int = 9) -> list[str]:
     return lines
 
 
+_ROBOTIC_ONOMATOPOEIA_RE = re.compile(
+    r"\b(?:ha+ha+|hi+hi+|he+he+|haiz+|huhu+|hì+hì+|kaka+)\b",
+    re.I,
+)
+
+_EMOTION_PROSODY_MAP: dict[str, tuple[int, int, float, float]] = {
+    "excited": (4, 3, 0.04, 0.18),
+    "surprised": (2, 3, 0.02, 0.20),
+    "amused": (3, 2, 0.03, 0.20),
+    "dramatic": (-4, -2, -0.04, 0.34),
+    "chill": (-5, -1, -0.04, 0.42),
+    "sigh": (-7, -2, -0.06, 0.50),
+    "neutral": (0, 0, 0.0, 0.24),
+}
+
+_EMOTION_ALIASES: dict[str, str] = {
+    "happy": "excited",
+    "hyped": "excited",
+    "joy": "excited",
+    "laugh": "amused",
+    "funny": "amused",
+    "playful": "amused",
+    "teasing": "amused",
+    "calm": "chill",
+    "warm": "chill",
+    "relaxed": "chill",
+    "nostalgic": "chill",
+    "sad": "sigh",
+    "tired": "sigh",
+    "relieved": "sigh",
+    "tense": "dramatic",
+    "serious": "dramatic",
+    "mystery": "dramatic",
+    "curious": "surprised",
+    "shocked": "surprised",
+}
+
+
+def _resolve_emotion_prosody(emotion: str, text: str = "") -> tuple[str, int, int, float, float]:
+    """Map an AI emotion tag (or light punctuation cues) to (emotion, rate_delta_pct, pitch_delta_hz, f5_speed_delta, turn_pause_sec)."""
+    emo = str(emotion or "").strip().lower()
+    emo = _EMOTION_ALIASES.get(emo, emo)
+    if emo not in _EMOTION_PROSODY_MAP or emo == "neutral":
+        low = str(text or "").strip().lower()
+        if "?" in low:
+            emo = "surprised"
+        elif "!" in low or any(k in low for k in ("quá trời", "đỉnh", "trời ơi", "hú hồn", "đã quá", "bất ngờ")):
+            emo = "excited"
+        elif any(k in low for k in ("thở phào", "hú vía", "mệt", "cuối cùng", "may quá", "toang")):
+            emo = "sigh"
+        elif any(k in low for k in ("yên bình", "nhẹ nhàng", "chiều tà", "hoàng hôn", "chill", "êm đềm")):
+            emo = "chill"
+        else:
+            emo = "neutral"
+    return (emo, *_EMOTION_PROSODY_MAP.get(emo, _EMOTION_PROSODY_MAP["neutral"]))
+
+
+def _shift_edge_param(base_str: str, delta: int, unit: str, lo: int, hi: int) -> str:
+    """Shift an Edge-TTS rate/pitch string such as '+4%' or '-2Hz' by delta within [lo, hi]."""
+    m = re.search(r"([+-]?\d+)", str(base_str or ""))
+    base_val = int(m.group(1)) if m else 0
+    clamped = max(int(lo), min(int(hi), base_val + int(delta)))
+    return f"{clamped:+d}{unit}"
+
+
 def _clean_tts_text(text: str) -> str:
     txt = _SFX_TAG_RE.sub(" ", str(text or ""))
+    txt = _ROBOTIC_ONOMATOPOEIA_RE.sub(" ", txt)
     txt = re.sub(r"[*_`~#\[\](){}<>]", " ", txt)
+    txt = re.sub(r"(?:…|\.{2,})\s*(?=[\wÀ-ỹ\"'])", ", ", txt)
+    txt = re.sub(r"(?:…|\.{2,})", ".", txt)
+    txt = re.sub(r"!{2,}", "!", txt)
+    txt = re.sub(r"\?{2,}", "?", txt)
+    txt = re.sub(r"\s+([,.!?])", r"\1", txt)
+    txt = re.sub(r"^[\s,]+", "", txt)
     txt = re.sub(r"\s+", " ", txt).strip()
     return txt
 
@@ -3445,7 +3526,15 @@ def _trim_pcm_silence(pcm: np.ndarray, sample_rate: int, thresh: float = 0.008) 
     pad = int(sample_rate * 0.03)
     st = max(0, int(idx[0]) - pad)
     en = min(len(arr), int(idx[-1]) + pad)
-    return arr[st:en]
+    trimmed = arr[st:en].copy()
+    n = len(trimmed)
+    fade_in_n = min(int(sample_rate * 0.018), n // 3)
+    fade_out_n = min(int(sample_rate * 0.024), n // 3)
+    if fade_in_n > 1:
+        trimmed[:fade_in_n] *= np.linspace(0.0, 1.0, fade_in_n, dtype=np.float32)
+    if fade_out_n > 1:
+        trimmed[-fade_out_n:] *= np.linspace(1.0, 0.0, fade_out_n, dtype=np.float32)
+    return trimmed
 
 
 def _parse_phonetic_overrides(raw_map: str | dict[str, str] | None) -> list[tuple[str, str]]:
@@ -3906,13 +3995,21 @@ def build_longform_voice_and_srt(
                 print(f"[LongForm F5-TTS Infer WARN] {exc}")
         return False
 
-    def _synth_one_sentence(sent_txt: str, out_w: Path, slot_idx: int = 0, seed_val: int = 42) -> bool:
+    def _synth_one_sentence(
+        sent_txt: str,
+        out_w: Path,
+        slot_idx: int = 0,
+        seed_val: int = 42,
+        emotion: str = "neutral",
+    ) -> bool:
         nonlocal edge_consecutive_fails, edge_circuit_open
         s_cfg = slot_cfgs[slot_idx if 0 <= slot_idx < len(slot_cfgs) else 0]
         s_preset = s_cfg["preset"]
         s_engine = s_cfg["engine"]
-        s_edge_rate = s_cfg["edge_rate"]
-        s_f5_speed = float(s_cfg["f5_speed"])
+        _, rate_delta, pitch_delta, speed_delta, _ = _resolve_emotion_prosody(emotion, sent_txt)
+        s_edge_rate = _shift_edge_param(str(s_cfg["edge_rate"]), rate_delta, "%", -18, 22)
+        s_edge_pitch = _shift_edge_param(str(s_preset.get("edge_pitch") or "+0Hz"), pitch_delta, "Hz", -8, 8)
+        s_f5_speed = round(max(0.80, min(1.16, float(s_cfg["f5_speed"]) + speed_delta)), 3)
         if s_engine == "f5_tts":
             ref_pair = _ensure_f5_model_and_ref(s_preset.get("ref_audio"))
             if ref_pair is not None and _run_f5_infer(sent_txt, out_w, ref_pair[0], ref_pair[1], s_f5_speed, seed_val=seed_val):
@@ -3943,7 +4040,7 @@ def build_longform_voice_and_srt(
                     out_w,
                     str(s_preset.get("edge_voice") or "vi-VN-HoaiMyNeural"),
                     s_edge_rate,
-                    str(s_preset.get("edge_pitch") or "+0Hz"),
+                    s_edge_pitch,
                 ):
                     edge_consecutive_fails = 0
                     time.sleep(0.22)
@@ -3975,7 +4072,7 @@ def build_longform_voice_and_srt(
                 pass
         if slot_idx != 0:
             print(f"[LongForm Dual-Voice Fallback] Giọng phụ (slot {slot_idx}) lỗi mọi engine -> fallback về giọng chính (slot 0) để không mất câu thoại & phụ đề.")
-            return _synth_one_sentence(sent_txt, out_w, slot_idx=0, seed_val=seed_val)
+            return _synth_one_sentence(sent_txt, out_w, slot_idx=0, seed_val=seed_val, emotion=emotion)
         return False
 
     # Pass 1: Synthesize all blocks sentence-by-sentence with 0.85s natural breathing pauses
@@ -4023,6 +4120,7 @@ def build_longform_voice_and_srt(
                 if not disp_txt:
                     continue
                 use_slot = _assign_dual_voice_slot(ch_pos, global_blk_idx, blk, dmode, preset_2 is not None)
+                blk_emotion = str(blk.get("emotion") or "neutral").strip().lower()
                 global_blk_idx += 1
                 raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", disp_txt) if s.strip()] or [disp_txt]
                 sent_pcms: list[np.ndarray] = []
@@ -4038,7 +4136,7 @@ def build_longform_voice_and_srt(
                         continue
                     s_wav = tmp_p / f"ch{ch_idx}_b{bi}_s{si}.wav"
                     seed_v = 42 + ((ch_idx * 31 + bi * 13 + si * 7) % 900)
-                    ok_s = _synth_one_sentence(s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v)
+                    ok_s = _synth_one_sentence(s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v, emotion=blk_emotion)
                     _check_voice_cancel()
                     if not ok_s:
                         continue
@@ -4073,6 +4171,7 @@ def build_longform_voice_and_srt(
                     {
                         "chapter_index": ch_idx,
                         "voice_slot": use_slot,
+                        "emotion": _resolve_emotion_prosody(blk_emotion, disp_txt)[0],
                         "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
                         "pcm": blk_pcm,
                         "duration": len(blk_pcm) / float(sr),
@@ -4309,7 +4408,8 @@ def build_longform_voice_and_srt(
                     )
                     chaps_with_inline_sfx.add(ch_idx)
 
-            _turn_gap_tail = 0.24 if dmode == "dialogue" else 0.40
+            _, _, _, _, _emo_turn_gap = _resolve_emotion_prosody(str(b_info.get("emotion") or "neutral"))
+            _turn_gap_tail = _emo_turn_gap if dmode == "dialogue" else max(0.40, _emo_turn_gap)
             cursor_t += (copy_len / float(sr)) + max(min_gap, _turn_gap_tail if (b_idx_c + 1 < len(ch_blocks) and int(ch_blocks[b_idx_c + 1].get("voice_slot") or 0) != cur_slot_c) else min_gap)
 
     out_wav_path.parent.mkdir(parents=True, exist_ok=True)
