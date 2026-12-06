@@ -682,6 +682,18 @@
                 <option value="field_report">🎙️ Phóng sự hiện trường kịch tính</option>
                 <option value="cinematic_deep">🎬 Điện ảnh sâu lắng</option>
               </select>
+              <div class="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
+                <button type="button" id="btn-toggle-multi-vibe" onclick="toggleMultiVibePanel()" class="px-2 py-0.5 rounded-md bg-zinc-900 hover:bg-pink-600/25 border border-zinc-700 hover:border-pink-400/50 text-[10px] font-medium text-pink-200 transition">+ So sánh nhiều Vibe</button>
+                <span id="multi-vibe-count-badge" class="hidden px-2 py-0.5 rounded-md bg-fuchsia-600/25 border border-fuchsia-400/50 text-[10px] font-semibold text-fuchsia-200"></span>
+              </div>
+              <div id="wrap-multi-vibe-panel" class="hidden mt-1.5 p-2 rounded-lg bg-zinc-950/90 border border-pink-500/35 space-y-1.5">
+                <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-300">
+                  <span>Chọn nhiều Vibe để <b class="text-pink-200">chạy tuần tự từng bản</b> (nên dùng 360p / Nháp Chọn Phần để review)</span>
+                  <button type="button" onclick="clearMultiVibes()" class="shrink-0 text-zinc-400 hover:text-white underline">Bỏ chọn</button>
+                </div>
+                <div id="multi-vibe-chips" class="flex flex-wrap gap-1.5"></div>
+                <div id="multi-vibe-4k-hint" class="hidden text-[10px] text-amber-300">💡 Đang để độ phân giải cao: nên bấm <b>Nháp Chọn Phần</b> hoặc <b>Siêu Nháp 360p</b> để so sánh nhiều Vibe nhanh hơn.</div>
+              </div>
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
@@ -6684,6 +6696,7 @@
       }
       await loadBgmTracks();
       if (typeof loadInsertClipOptions === 'function') await loadInsertClipOptions(false);
+      if (typeof resetMultiVibeSelection === 'function') resetMultiVibeSelection();
 
       await renderAutoProjectChecklist(preferredProjectId);
 
@@ -7693,6 +7706,7 @@
       const basePayload = buildCurrentAutoPipelinePayload(batchMode === 'batch3', []);
       const vibeSel = document.getElementById('auto-content-vibe');
 
+      const multiVibes = typeof getSelectedMultiVibes === 'function' ? getSelectedMultiVibes() : [];
       checkedEls.forEach((el) => {
         const pid = el.value;
         const projName = el.dataset.projName || pid;
@@ -7701,7 +7715,7 @@
         delete pc.name;
         delete pc.total_duration_sec;
 
-        const jobPayload = {
+        const baseJobPayload = {
           ...basePayload,
           ...pc,
           project_id: pid,
@@ -7709,24 +7723,33 @@
           project_configs: {},
           pipeline_category: state.pipelineCategory || 'short_tiktok',
         };
-        if (jobPayload.pipeline_category !== 'long_vlog') {
-          jobPayload.ordered_clips = [];
+        if (baseJobPayload.pipeline_category !== 'long_vlog') {
+          baseJobPayload.ordered_clips = [];
         }
-        const vibeId = jobPayload.content_vibe || 'learned_dna';
-        const vibeOpt = vibeSel ? Array.from(vibeSel.options).find((o) => o.value === vibeId) : null;
-        state._renderQueue.push({
-          projectId: pid,
-          projectName: projName,
-          pipelineCategory: jobPayload.pipeline_category,
-          durationSec: jobPayload.target_duration_sec,
-          vibeId,
-          vibeLabel: vibeOpt ? vibeOpt.textContent.trim() : vibeId,
-          payload: jobPayload,
+        const vibeList = multiVibes.length >= 2 ? multiVibes : [baseJobPayload.content_vibe || 'learned_dna'];
+        vibeList.forEach((vId) => {
+          const jp = {
+            ...baseJobPayload,
+            content_vibe: vId,
+            content_vibes: [],
+            preserve_longform_script: multiVibes.length >= 2 ? false : !!baseJobPayload.preserve_longform_script,
+          };
+          const vibeOpt = vibeSel ? Array.from(vibeSel.options).find((o) => o.value === vId) : null;
+          state._renderQueue.push({
+            projectId: pid,
+            projectName: projName,
+            pipelineCategory: jp.pipeline_category,
+            durationSec: jp.target_duration_sec,
+            vibeId: vId,
+            vibeLabel: vibeOpt ? vibeOpt.textContent.trim() : vId,
+            payload: jp,
+          });
         });
       });
 
+      const addedCnt = checkedEls.length * (multiVibes.length >= 2 ? multiVibes.length : 1);
       renderAutoQueuePanel();
-      toast(`Đã thêm ${checkedEls.length} tác vụ (${isLong ? 'Clip Dài' : 'Video Ngắn'}) vào hàng đợi!`, 'success');
+      toast(`Đã thêm ${addedCnt} tác vụ (${isLong ? 'Clip Dài' : 'Video Ngắn'}) vào hàng đợi tuần tự!`, 'success');
     }
 
     state.pipelineCategory = 'short_tiktok';
@@ -9048,6 +9071,7 @@
         sfx_level,
         aspect_ratio,
         content_vibe,
+        content_vibes: typeof getSelectedMultiVibes === 'function' ? getSelectedMultiVibes() : [],
         pacing_preset,
         short_content_mode: shortContentMode,
         pipeline_category: state.pipelineCategory || 'short_tiktok',
@@ -10810,6 +10834,70 @@
         toast(e.message, 'error');
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = '📦 Chuyển ngay'; }
+      }
+    }
+
+    state.multiVibes = [];
+
+    function getSelectedMultiVibes() {
+      return Array.isArray(state.multiVibes) ? state.multiVibes.filter(Boolean) : [];
+    }
+
+    function resetMultiVibeSelection() {
+      state.multiVibes = [];
+      const wrap = document.getElementById('wrap-multi-vibe-panel');
+      if (wrap) wrap.classList.add('hidden');
+      renderMultiVibeChips();
+    }
+
+    function toggleMultiVibePanel() {
+      const wrap = document.getElementById('wrap-multi-vibe-panel');
+      if (!wrap) return;
+      wrap.classList.toggle('hidden');
+      renderMultiVibeChips();
+    }
+
+    function clearMultiVibes() {
+      state.multiVibes = [];
+      renderMultiVibeChips();
+    }
+
+    function toggleMultiVibeChip(vibeId) {
+      const id = String(vibeId || '').trim();
+      if (!id) return;
+      const cur = getSelectedMultiVibes();
+      const idx = cur.indexOf(id);
+      if (idx >= 0) cur.splice(idx, 1);
+      else cur.push(id);
+      state.multiVibes = cur;
+      renderMultiVibeChips();
+    }
+
+    function renderMultiVibeChips() {
+      const box = document.getElementById('multi-vibe-chips');
+      const sel = document.getElementById('auto-content-vibe');
+      const badge = document.getElementById('multi-vibe-count-badge');
+      const hint4k = document.getElementById('multi-vibe-4k-hint');
+      const cur = new Set(getSelectedMultiVibes());
+      if (box && sel) {
+        const opts = Array.from(sel.options).filter((o) => o.value && o.value !== 'learned_dna');
+        box.innerHTML = opts.map((o) => {
+          const active = cur.has(o.value);
+          return `<button type="button" onclick="toggleMultiVibeChip('${escapeHtml(o.value)}')" class="px-2 py-1 rounded-md border text-[10px] font-medium transition ${active ? 'bg-pink-600/35 border-pink-400 text-pink-100 shadow-sm' : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'}">${escapeHtml(o.textContent.trim())}</button>`;
+        }).join('');
+      }
+      if (badge) {
+        if (cur.size >= 2) {
+          badge.textContent = `🔁 Sẽ chạy tuần tự ${cur.size} Vibe`;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      }
+      if (hint4k) {
+        const qVal = String(document.getElementById('longform-quality')?.value || '').toLowerCase();
+        const isHighQ = (state.pipelineCategory === 'long_vlog') && qVal !== '360p_draft' && qVal !== '480p';
+        hint4k.classList.toggle('hidden', !(cur.size >= 2 && isHighQ));
       }
     }
 

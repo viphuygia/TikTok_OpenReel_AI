@@ -4180,13 +4180,13 @@ def build_longform_voice_and_srt(
         tokens = s_disp.split()
         if sent_ww and tokens:
             aligned_w = _sd._align_tokens_to_beat_window(tokens, s_start, s_end, sent_ww)
-            grp = _sd._group_words_to_srt_entries(aligned_w, max_words=9)
+            grp = _sd._group_words_to_srt_entries(aligned_w, max_words=12)
             for gs, ge, gt in grp:
                 if ge > gs + 0.12 and gt:
                     srt_entries.append((gs, ge, gt))
             continue
 
-        lines = _split_display_caption_lines(s_disp, max_words=9)
+        lines = _split_display_caption_lines(s_disp, max_words=12)
         total_chars = max(1, sum(len(ln) for ln in lines))
         cur_l = s_start
         span_s = max(0.2, s_end - s_start)
@@ -5037,20 +5037,21 @@ def srt_to_ass_file(
         font_size = max(14, int(round(font_size * 0.90)))
     margin_v = int(round(height * (0.056 if is_landscape else 0.165)))
     margin_lr = int(round(width * 0.07))
-    outline_px = max(2, int(round(font_size * 0.055)))
-    shadow_px = max(2, int(round(font_size * 0.05)))
+    outline_px = max(1, int(round(font_size * 0.055)))
+    shadow_px = max(1, int(round(font_size * 0.045)))
     sub_lang = str(subtitle_lang or "vi").strip().lower()
     if sub_lang not in ("vi", "bilingual", "en"):
         sub_lang = "vi"
-    en_font_size = max(16, int(round(font_size * 0.72)))
+    en_font_size = max(10, int(round(font_size * 0.72)))
 
+    thick_bump = 1 if font_size >= 24 else 0
     presets = {
         "aesthetic_clean": {
             "primary": "&H00FFFFFF",
             "outline_col": "&H1810141E",
             "back_col": "&H66000000",
             "border_style": 1,
-            "outline": max(2, int(round(font_size * 0.05))),
+            "outline": max(1, int(round(font_size * 0.05))),
             "shadow": max(1, int(round(font_size * 0.035))),
             "fad": r"\fad(100,100)\blur0.35",
         },
@@ -5068,8 +5069,8 @@ def srt_to_ass_file(
             "outline_col": "&H15080D16",
             "back_col": "&H90060B14",
             "border_style": 1,
-            "outline": outline_px + 1,
-            "shadow": shadow_px + 1,
+            "outline": outline_px + thick_bump,
+            "shadow": shadow_px + thick_bump,
             "fad": r"\fad(180,180)\blur0.4",
         },
         "mint_nature": {
@@ -5078,7 +5079,7 @@ def srt_to_ass_file(
             "back_col": "&H85041812",
             "border_style": 1,
             "outline": outline_px,
-            "shadow": shadow_px + 1,
+            "shadow": shadow_px + thick_bump,
             "fad": r"\fad(150,150)\blur0.5",
         },
         "cinema_box": {
@@ -5086,7 +5087,7 @@ def srt_to_ass_file(
             "outline_col": "&HB50B101B",
             "back_col": "&HB50B101B",
             "border_style": 3,
-            "outline": max(10, int(round(font_size * 0.25))),
+            "outline": max(4, int(round(font_size * 0.25))),
             "shadow": 0,
             "fad": r"\fad(140,140)",
         },
@@ -5095,8 +5096,8 @@ def srt_to_ass_file(
             "outline_col": "&H18000000",
             "back_col": "&H88000000",
             "border_style": 1,
-            "outline": outline_px + 1,
-            "shadow": shadow_px + 1,
+            "outline": outline_px + thick_bump,
+            "shadow": shadow_px + thick_bump,
             "fad": r"\fad(130,130)\blur0.4",
         },
     }
@@ -5200,7 +5201,9 @@ def srt_to_ass_file(
             styled_txt = f"{{\\c{spk_tag_col}&\\b1}}[{spk_tag_name}] {{\\c{ev_base_col}&}}{styled_txt}"
 
         if sub_lang == "bilingual" and en_clean:
-            styled_txt = f"{styled_txt}\\N{{\\fs{en_font_size}\\c&H00A5F3FC&\\b0}}{en_clean}"
+            en_bord = max(1, outline_px - 1) if font_size >= 20 else 1
+            en_shad = max(1, shadow_px - 1) if font_size >= 20 else 0
+            styled_txt = f"{styled_txt}\\N{{\\fs{en_font_size}\\c&H00F2F0EA&\\b0\\bord{en_bord}\\shad{en_shad}}}{en_clean}"
 
         events.append(
             f"Dialogue: 0,{_sec_to_ass_time(st)},{_sec_to_ass_time(en)},{ev_style},,0,0,0,,{{{fad_tag}}}{styled_txt}"

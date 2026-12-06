@@ -1239,6 +1239,7 @@ class OneClickPipelineReq(BaseModel):
     sfx_level: str = "subtle"
     aspect_ratio: str = "9:16"
     content_vibe: str = "learned_dna"
+    content_vibes: list[str] = Field(default_factory=list)
     short_content_mode: str = "brand_brief"
     pipeline_category: str = "short_tiktok"
     ordered_clips: list[str] = Field(default_factory=list)
@@ -8576,8 +8577,23 @@ def _execute_longform_vlog_pipeline(
         _update_pipeline(
             log_line=f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion ({stk_rendered} Sticker Lottie).",
         )
+        _vibe_slug_map = {
+            "vlog_genz": "genz",
+            "detective_mystery": "detective",
+            "pov_comedy": "comedy",
+            "travel_vlog": "travel",
+            "food_cafe": "food",
+            "field_report": "report",
+            "cinematic_deep": "cinema",
+            "outdoor_picnic": "picnic",
+            "daily_story": "daily",
+            "creative_internet": "trend",
+        }
+        _v_slug = _vibe_slug_map.get(str(eff_vibe or "").strip(), "")
         _smoke_tag = f"_SMOKE{int(round(actual_target))}s" if is_smoke_test else ("_SEL" if is_selective_draft else "")
-        tag_slug = f"{_smoke_tag}_{variant_tag}" if variant_tag else _smoke_tag
+        _v_tag_sfx = f"_{_v_slug}" if _v_slug else ""
+        _var_sfx = f"_{variant_tag}" if variant_tag else ""
+        tag_slug = f"{_smoke_tag}{_v_tag_sfx}{_var_sfx}"
         out_mp4 = proj_out / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
         base_save_p = _snapshot_dir_for_output(proj_ws, out_mp4.name) / "base_video.mp4"
         _is_draft_q = str(req_quality or "").strip().lower() in ("360p_draft", "360p", "480p")
@@ -9929,6 +9945,40 @@ def _expand_req_to_queue_jobs(
 ) -> list[dict[str, Any]]:
     import uuid as _uuid
 
+    def _expand_by_vibes(base_jreq: OneClickPipelineReq, p_id: str, p_name: str) -> list[dict[str, Any]]:
+        raw_vs = [str(v).strip() for v in (getattr(base_jreq, "content_vibes", None) or []) if str(v).strip()]
+        seen_v: list[str] = []
+        for v in raw_vs:
+            if v not in seen_v:
+                seen_v.append(v)
+        if len(seen_v) >= 2:
+            return [
+                {
+                    "id": _uuid.uuid4().hex[:8],
+                    "project_id": p_id,
+                    "project_name": p_name,
+                    "req": base_jreq.model_copy(
+                        update={
+                            "content_vibe": v,
+                            "content_vibes": [],
+                            "preserve_longform_script": False,
+                            "resume_from_checkpoint": False,
+                        }
+                    ),
+                }
+                for v in seen_v
+            ]
+        eff_req = (
+            base_jreq.model_copy(update={"content_vibe": seen_v[0], "content_vibes": []})
+            if len(seen_v) == 1
+            else (
+                base_jreq.model_copy(update={"content_vibes": []})
+                if getattr(base_jreq, "content_vibes", None)
+                else base_jreq
+            )
+        )
+        return [{"id": _uuid.uuid4().hex[:8], "project_id": p_id, "project_name": p_name, "req": eff_req}]
+
     proj_map = all_projs if all_projs is not None else {p["id"]: p for p in pm_list_projects().get("projects", [])}
     jobs: list[dict[str, Any]] = []
     queue_jobs = [j for j in (getattr(req, "queue_jobs", None) or []) if isinstance(j, dict)]
@@ -9936,7 +9986,7 @@ def _expand_req_to_queue_jobs(
         for job_dict in queue_jobs:
             pid, job_req = _build_queue_job_req(req, job_dict)
             pname = str((proj_map.get(pid) or {}).get("name") or job_dict.get("project_name") or pid)
-            jobs.append({"id": _uuid.uuid4().hex[:8], "project_id": pid, "project_name": pname, "req": job_req})
+            jobs.extend(_expand_by_vibes(job_req, pid, pname))
         return jobs
 
     target_pids = [str(p).strip() for p in (req.project_ids or []) if str(p).strip()]
@@ -9945,14 +9995,13 @@ def _expand_req_to_queue_jobs(
         for pid in target_pids:
             job_req = _req_for_project(req, pid, multi)
             pname = str((proj_map.get(pid) or {}).get("name") or pid)
-            jobs.append({"id": _uuid.uuid4().hex[:8], "project_id": pid, "project_name": pname, "req": job_req})
+            jobs.extend(_expand_by_vibes(job_req, pid, pname))
         return jobs
 
     pid = ACTIVE_PROJECT_ID
     job_req = _req_for_project(req, pid, False)
     pname = str((proj_map.get(pid) or {}).get("name") or pid)
-    jobs.append({"id": _uuid.uuid4().hex[:8], "project_id": pid, "project_name": pname, "req": job_req})
-    return jobs
+    return _expand_by_vibes(job_req, pid, pname)
 
 
 def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> None:
