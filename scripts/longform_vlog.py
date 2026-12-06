@@ -1174,7 +1174,7 @@ def build_longform_timeline_plan(
     target_shot_sec: float = 6.2,
     overview_enabled: bool = False,
     overview_duration_sec: float = 5.0,
-    overview_mode: str = "flash_cut",
+    overview_mode: str = "trailer_montage",
     trailer_enabled: bool = False,
     trailer_clips: list[dict[str, Any]] | None = None,
     trailer_duration_sec: float = 6.0,
@@ -1434,9 +1434,9 @@ def build_longform_timeline_plan(
     main_end = actual_total
     overview_window: list[float] | None = None
     trailer_window: list[float] | None = None
-    overview_mode_clean = str(overview_mode or "flash_cut").strip().lower()
+    overview_mode_clean = str(overview_mode or "trailer_montage").strip().lower()
     if overview_mode_clean not in ("flash_cut", "trailer_montage"):
-        overview_mode_clean = "flash_cut"
+        overview_mode_clean = "trailer_montage"
 
     if bool(overview_enabled) and segments:
         _visual_score_cache: dict[tuple[str, float], float] = {}
@@ -1450,10 +1450,10 @@ def build_longform_timeline_plan(
 
         ov_picks: list[dict[str, Any]] = []
         if overview_mode_clean == "flash_cut":
-            ov_target_raw = float(overview_duration_sec or 2.2)
-            ov_target = max(1.6, min(3.2, ov_target_raw if ov_target_raw <= 3.5 else 2.2))
-            n_ov = max(8, min(12, int(round(ov_target / 0.20))))
-            ov_per = max(0.16, min(0.28, round(ov_target / float(n_ov), 2)))
+            ov_target_raw = float(overview_duration_sec or 2.8)
+            ov_target = max(2.2, min(3.4, ov_target_raw if ov_target_raw <= 3.6 else 2.8))
+            n_ov = max(5, min(7, int(round(ov_target / 0.43))))
+            ov_per = max(0.36, min(0.50, round(ov_target / float(n_ov), 2)))
             bucket_n = len(segments) / float(max(1, n_ov))
             used_keys: set[tuple[str, float]] = set()
             for oi in range(n_ov):
@@ -1489,7 +1489,7 @@ def build_longform_timeline_plan(
                     if alt_st <= max_allowed:
                         best_st = alt_st
                 used_keys.add((str(best_seg.get("abs_path") or ""), round(best_st, 1)))
-                ov_dur_s = min(ov_per, max(0.16, float(best_seg.get("duration") or ov_per)))
+                ov_dur_s = min(ov_per, max(0.32, float(best_seg.get("duration") or ov_per)))
                 ov_picks.append(
                     {
                         "source": best_seg.get("source", ""),
@@ -1658,8 +1658,12 @@ def build_longform_timeline_plan(
         "overview_window": overview_window,
         "overview_mode": overview_mode_clean,
         "trailer_window": trailer_window,
-        "trailer_label": str(trailer_label or "TẬP TIẾP THEO").strip()[:36],
-        "trailer_title": str(trailer_title or "").strip()[:60],
+        "trailer_label": (
+            (lambda s: s if len(s) <= 84 else (s[:84].rsplit(" ", 1)[0] or s[:84]))(
+                str(trailer_label or "TẬP TIẾP THEO").strip()
+            )
+        ),
+        "trailer_title": str(trailer_title or "").strip()[:84],
         "segments": segments,
         "chapters": chapters,
         "media_intel_summary": media_intel_summary,
@@ -5580,6 +5584,18 @@ def _render_vibe_badge_png(
     dummy = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
     d_draw = ImageDraw.Draw(dummy)
     avail_text_w = max(180, int(max_width) - pad_x * 2 - bar_w - gap_bar)
+    if f_path is not None and title:
+        min_fs_t = max(9, int(round(fs_title * 0.65)))
+        cur_fs_t = fs_title
+        while cur_fs_t > min_fs_t:
+            t_bb_chk = d_draw.textbbox((0, 0), str(title).strip(), font=font_t)
+            if (t_bb_chk[2] - t_bb_chk[0]) <= avail_text_w:
+                break
+            cur_fs_t -= 1
+            try:
+                font_t = ImageFont.truetype(str(f_path), cur_fs_t)
+            except Exception:
+                break
     t_txt = _fit_badge_text(d_draw, title, font_t, avail_text_w)
     s_txt = _fit_badge_text(d_draw, subtitle, font_s, avail_text_w) if subtitle else ""
 
@@ -6140,7 +6156,7 @@ def render_longform_ffmpeg_vlog(
                     f"scale={target_w}:{target_h}:flags={_scale_flags},fps=30{zoom_expr}{_sharpen_part},"
                     f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
                 )
-                c_silent = bool(keep_clip_audio and (is_sped or not _has_audio_stream(ffprobe_bin, cand_p)))
+                c_silent = bool(keep_clip_audio and (is_sped or bool(seg.get("is_flash_cut")) or not _has_audio_stream(ffprobe_bin, cand_p)))
 
                 def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool) -> list[str]:
                     _pre_ss = max(0.0, cand_st - 2.0)

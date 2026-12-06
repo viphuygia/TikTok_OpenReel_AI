@@ -416,14 +416,13 @@
                   <div id="wrap-overview-opts" class="hidden pl-5 space-y-2">
                     <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
                       <select id="longform-overview-mode" onchange="onOverviewModeChange()" title="Kiểu dựng Overview" class="sm:col-span-2 rounded-lg bg-zinc-950 border border-emerald-500/45 px-2 py-1.5 text-[11px] text-emerald-200 font-medium">
-                        <option value="flash_cut" selected>⚡ Flash-Cut 2s (Chớp 10–12 cảnh cực cuốn)</option>
-                        <option value="trailer_montage">🎬 Trailer Montage 4–6s (3–4 cảnh + Voice Hook)</option>
+                        <option value="trailer_montage" selected>🎬 Trailer Montage 4–6s (3–4 cảnh + Voice Hook · Khuyên dùng)</option>
+                        <option value="flash_cut">⚡ Flash-Cut 2.8s (Chớp 6–7 cảnh mượt, tắt tiếng thô)</option>
                       </select>
                       <select id="longform-overview-dur" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                        <option value="2.2" selected>2.2 giây (Flash-Cut chuẩn)</option>
-                        <option value="2.8">2.8 giây (Flash-Cut vừa)</option>
+                        <option value="2.8">2.8 giây (Flash-Cut chuẩn)</option>
                         <option value="4">4 giây</option>
-                        <option value="5">5 giây (Trailer chuẩn)</option>
+                        <option value="5" selected>5 giây (Trailer chuẩn)</option>
                         <option value="6">6 giây</option>
                         <option value="8">8 giây</option>
                       </select>
@@ -6583,7 +6582,7 @@
         disclaimer_text: fullCfg.disclaimer_text,
         overview_enabled: fullCfg.overview_enabled,
         overview_duration_sec: fullCfg.overview_duration_sec,
-        overview_mode: fullCfg.overview_mode || 'flash_cut',
+        overview_mode: fullCfg.overview_mode || 'trailer_montage',
         trailer_enabled: fullCfg.trailer_enabled,
         trailer_label: fullCfg.trailer_label,
         face_blur_enabled: fullCfg.face_blur_enabled,
@@ -7752,8 +7751,8 @@
           : (document.getElementById('short-story-note')?.value?.trim() || ''),
         preserve_longform_script: !!document.getElementById('chk-longform-preserve-script')?.checked,
         overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
-        overview_mode: document.getElementById('longform-overview-mode')?.value || 'flash_cut',
-        overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '2.2') || 2.2,
+        overview_mode: document.getElementById('longform-overview-mode')?.value || 'trailer_montage',
+        overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
         overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
         overview_hook_style: document.getElementById('longform-overview-hook-style')?.value || 'auto',
         trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
@@ -7851,10 +7850,10 @@
       if (cfg.short_content_mode) setShortContentMode(cfg.short_content_mode);
       setChk('chk-longform-preserve-script', cfg.preserve_longform_script);
       if (cfg.overview_enabled !== undefined) setChk('chk-overview-enabled', !!cfg.overview_enabled);
-      if (cfg.overview_mode !== undefined) setVal('longform-overview-mode', cfg.overview_mode || 'flash_cut');
+      if (cfg.overview_mode !== undefined) setVal('longform-overview-mode', cfg.overview_mode || 'trailer_montage');
       if (cfg.overview_duration_sec) {
         const _ovD = Number(cfg.overview_duration_sec);
-        const _ovS = Math.abs(_ovD - 2.2) < 0.25 ? '2.2' : (Math.abs(_ovD - 2.8) < 0.25 ? '2.8' : String(Math.round(_ovD)));
+        const _ovS = _ovD < 3.4 ? '2.8' : String(Math.round(_ovD));
         setVal('longform-overview-dur', _ovS);
       }
       if (cfg.overview_hook_text !== undefined) setVal('longform-overview-hook', cfg.overview_hook_text);
@@ -8217,12 +8216,12 @@
     }
 
     function onOverviewModeChange() {
-      const m = document.getElementById('longform-overview-mode')?.value || 'flash_cut';
+      const m = document.getElementById('longform-overview-mode')?.value || 'trailer_montage';
       const durEl = document.getElementById('longform-overview-dur');
       if (!durEl) return;
       if (m === 'flash_cut' && parseFloat(durEl.value || '5') > 3.5) {
-        durEl.value = '2.2';
-      } else if (m === 'trailer_montage' && parseFloat(durEl.value || '2.2') < 3.5) {
+        durEl.value = '2.8';
+      } else if (m === 'trailer_montage' && parseFloat(durEl.value || '2.8') < 3.5) {
         durEl.value = '5';
       }
     }
@@ -8611,8 +8610,8 @@
               title_style: document.getElementById('longform-title-style')?.value || 'auto',
               subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
               overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
-              overview_mode: document.getElementById('longform-overview-mode')?.value || 'flash_cut',
-              overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '2.2') || 2.2,
+              overview_mode: document.getElementById('longform-overview-mode')?.value || 'trailer_montage',
+              overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
               overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
               trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
               trailer_next_project_id: document.getElementById('longform-trailer-next-proj')?.value || '',
@@ -8712,13 +8711,13 @@
         }
         if (cfg.overview_mode !== undefined) {
           const el = document.getElementById('longform-overview-mode');
-          if (el) el.value = cfg.overview_mode || 'flash_cut';
+          if (el) el.value = cfg.overview_mode || 'trailer_montage';
         }
         if (cfg.overview_duration_sec) {
           const el = document.getElementById('longform-overview-dur');
           if (el) {
             const _ovD = Number(cfg.overview_duration_sec);
-            el.value = Math.abs(_ovD - 2.2) < 0.25 ? '2.2' : (Math.abs(_ovD - 2.8) < 0.25 ? '2.8' : String(Math.round(_ovD)));
+            el.value = _ovD < 3.4 ? '2.8' : String(Math.round(_ovD));
           }
         }
         if (cfg.overview_hook_text !== undefined) {
@@ -8959,8 +8958,8 @@
         smoke_test_sec: 0,
         preserve_longform_script,
         overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
-        overview_mode: document.getElementById('longform-overview-mode')?.value || 'flash_cut',
-        overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '2.2') || 2.2,
+        overview_mode: document.getElementById('longform-overview-mode')?.value || 'trailer_montage',
+        overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
         overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
         overview_hook_style: document.getElementById('longform-overview-hook-style')?.value || 'auto',
         trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,

@@ -1256,8 +1256,8 @@ class OneClickPipelineReq(BaseModel):
     preserve_longform_script: bool = False
     rerender_snapshot_name: str = ""
     overview_enabled: bool = False
-    overview_duration_sec: float = 2.2
-    overview_mode: str = "flash_cut"
+    overview_duration_sec: float = 5.0
+    overview_mode: str = "trailer_montage"
     overview_hook_text: str = ""
     overview_hook_style: str = "auto"
     trailer_enabled: bool = False
@@ -7844,8 +7844,8 @@ def _execute_longform_vlog_pipeline(
             raise RuntimeError("Chưa có video thô nào trong 02_video_tho/. Vui lòng upload video trước khi tạo Clip Dài.")
 
         ov_enabled = bool(getattr(req, "overview_enabled", False))
-        ov_mode = str(getattr(req, "overview_mode", "flash_cut") or "flash_cut").strip().lower()
-        ov_dur_sec = float(getattr(req, "overview_duration_sec", 2.2) or 2.2)
+        ov_mode = str(getattr(req, "overview_mode", "trailer_montage") or "trailer_montage").strip().lower()
+        ov_dur_sec = float(getattr(req, "overview_duration_sec", 5.0) or 5.0)
         ov_hook_in = str(getattr(req, "overview_hook_text", "") or "").strip()
         tr_enabled = bool(getattr(req, "trailer_enabled", False))
         tr_next_pid = str(getattr(req, "trailer_next_project_id", "") or "").strip()
