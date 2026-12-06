@@ -676,6 +676,29 @@
               </select>
             </div>
           </div>
+          <div id="wrap-dual-voice-row" class="hidden">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end rounded-xl bg-zinc-950/65 border border-cyan-500/25 p-2.5">
+              <div class="min-w-0">
+                <label class="block text-[11px] text-cyan-200 font-medium mb-1 truncate">🎭 Giọng đọc phụ <span class="text-zinc-400 font-normal">(Tùy chọn dẫn đôi 2 giọng)</span></label>
+                <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
+                  <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
+                  <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
+                  <option value="f5_clone_default">🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn</option>
+                  <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
+                  <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
+                </select>
+              </div>
+              <div id="wrap-dual-voice-mode" class="hidden min-w-0">
+                <label class="block text-[11px] text-amber-200 font-medium mb-1 truncate">🔀 Kiểu chia 2 giọng trong video</label>
+                <select id="auto-dual-voice-mode" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="by_chapter" selected>📑 Tuần tự theo Chương (C1 Giọng 1 → C2 Giọng 2)</option>
+                  <option value="alternate_block">💬 Xen kẽ từng đoạn (Giọng 1 ↔ Giọng 2)</option>
+                  <option value="ai_auto">🤖 AI tự phân vai (Tự động xen kẽ)</option>
+                </select>
+              </div>
+            </div>
+          </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           <div class="min-w-0">
             <label class="block text-[11px] text-cyan-300 font-medium mb-1 truncate">🎙️ Giọng Đọc AI <span class="hidden sm:inline">(F5-TTS Giọng Mẫu &amp; Edge Chuẩn)</span></label>
@@ -701,6 +724,29 @@
               </select>
             </div>
           </div>
+          <div id="wrap-dual-voice-row" class="hidden">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end rounded-xl bg-zinc-950/65 border border-cyan-500/25 p-2.5">
+              <div class="min-w-0">
+                <label class="block text-[11px] text-cyan-200 font-medium mb-1 truncate">🎭 Giọng đọc phụ <span class="text-zinc-400 font-normal">(Tùy chọn dẫn đôi 2 giọng)</span></label>
+                <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
+                  <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
+                  <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
+                  <option value="f5_clone_default">🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn</option>
+                  <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
+                  <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
+                </select>
+              </div>
+              <div id="wrap-dual-voice-mode" class="hidden min-w-0">
+                <label class="block text-[11px] text-amber-200 font-medium mb-1 truncate">🔀 Kiểu chia 2 giọng trong video</label>
+                <select id="auto-dual-voice-mode" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="by_chapter" selected>📑 Tuần tự theo Chương (C1 Giọng 1 → C2 Giọng 2)</option>
+                  <option value="alternate_block">💬 Xen kẽ từng đoạn (Giọng 1 ↔ Giọng 2)</option>
+                  <option value="ai_auto">🤖 AI tự phân vai (Tự động xen kẽ)</option>
+                </select>
+              </div>
+            </div>
+          </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
             <div id="wrap-auto-sfx" class="min-w-0">
               <label class="block text-[11px] text-emerald-300 font-medium mb-1 truncate">🔊 Hiệu ứng Âm thanh (SFX)</label>
@@ -717,6 +763,29 @@
                 <option value="balanced" selected>⚖️ Cân bằng (6–8 cảnh mượt)</option>
                 <option value="energetic">💥 Dày &amp; Mạnh (9–12 cảnh nhanh)</option>
               </select>
+            </div>
+          </div>
+          <div id="wrap-dual-voice-row" class="hidden">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end rounded-xl bg-zinc-950/65 border border-cyan-500/25 p-2.5">
+              <div class="min-w-0">
+                <label class="block text-[11px] text-cyan-200 font-medium mb-1 truncate">🎭 Giọng đọc phụ <span class="text-zinc-400 font-normal">(Tùy chọn dẫn đôi 2 giọng)</span></label>
+                <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
+                  <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
+                  <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
+                  <option value="f5_clone_default">🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn</option>
+                  <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
+                  <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
+                </select>
+              </div>
+              <div id="wrap-dual-voice-mode" class="hidden min-w-0">
+                <label class="block text-[11px] text-amber-200 font-medium mb-1 truncate">🔀 Kiểu chia 2 giọng trong video</label>
+                <select id="auto-dual-voice-mode" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="by_chapter" selected>📑 Tuần tự theo Chương (C1 Giọng 1 → C2 Giọng 2)</option>
+                  <option value="alternate_block">💬 Xen kẽ từng đoạn (Giọng 1 ↔ Giọng 2)</option>
+                  <option value="ai_auto">🤖 AI tự phân vai (Tự động xen kẽ)</option>
+                </select>
+              </div>
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
@@ -6497,6 +6566,8 @@
         content_vibe: fullCfg.content_vibe,
         pacing_preset: fullCfg.pacing_preset,
         voice_preset: fullCfg.voice_preset,
+        secondary_voice_preset: fullCfg.secondary_voice_preset || '',
+        dual_voice_mode: fullCfg.dual_voice_mode || 'by_chapter',
         bgm_track: fullCfg.bgm_track,
         title_style: fullCfg.title_style,
         subtitle_style: fullCfg.subtitle_style,
@@ -7722,6 +7793,8 @@
         content_vibe: document.getElementById('auto-content-vibe')?.value || 'outdoor_picnic',
         pacing_preset: document.getElementById('auto-pacing-preset')?.value || 'auto',
         voice_preset: document.getElementById('auto-tts-engine')?.value || 'f5_clone_default',
+        secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
+        dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
         sfx_level: document.getElementById('auto-sfx-level')?.value || 'off',
         transition_level: document.getElementById('auto-transition-level')?.value || 'gentle',
         icon_density: document.getElementById('auto-icon-density')?.value || 'balanced',
@@ -7825,6 +7898,9 @@
       setVal('auto-content-vibe', cfg.content_vibe);
       setVal('auto-pacing-preset', cfg.pacing_preset || 'auto');
       setVal('auto-tts-engine', cfg.voice_preset);
+      setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
+      setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
+      if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
       setVal('auto-sfx-level', cfg.sfx_level);
       setVal('auto-transition-level', cfg.transition_level);
       setVal('auto-icon-density', cfg.icon_density);
@@ -8267,6 +8343,7 @@
           : 'text-left rounded-xl border border-zinc-700 bg-zinc-900/70 p-3 transition';
       }
       document.getElementById('longform-config-box')?.classList.toggle('hidden', !isLong);
+      document.getElementById('wrap-dual-voice-row')?.classList.toggle('hidden', !isLong);
       document.getElementById('auto-footer-draft-btns')?.classList.toggle('hidden', !isLong);
       document.getElementById('shortform-content-mode-box')?.classList.toggle('hidden', isLong);
       document.getElementById('shortform-engine-box')?.classList.toggle('hidden', isLong);
@@ -8841,6 +8918,8 @@
         tts_engine,
         edge_voice,
         voice_preset,
+        secondary_voice_preset: isLongVlog ? (document.getElementById('auto-secondary-voice')?.value || '') : '',
+        dual_voice_mode: isLongVlog ? (document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter') : 'by_chapter',
         sfx_level,
         aspect_ratio,
         content_vibe,
@@ -8891,6 +8970,12 @@
         project_configs,
         sync: false,
       };
+    }
+
+    function toggleDualVoiceModeUi() {
+      const secVal = String(document.getElementById('auto-secondary-voice')?.value || '').trim();
+      const wrapMode = document.getElementById('wrap-dual-voice-mode');
+      if (wrapMode) wrapMode.classList.toggle('hidden', !secVal);
     }
 
     function updateDraftSkipPrivacyUi() {
@@ -13567,6 +13652,21 @@
           sel.value = prev;
         } else {
           sel.value = 'random_neural';
+        }
+        const secSel = document.getElementById('auto-secondary-voice');
+        if (secSel) {
+          const prevSec = secSel.value || '';
+          let secHtml = '<option value="">— Tắt (Chỉ dùng 1 giọng chính) —</option>';
+          for (const [gName, items] of groups.entries()) {
+            secHtml += `<optgroup label="${esc(gName)}">`;
+            for (const p of items) {
+              secHtml += `<option value="${esc(p.id)}">${esc(p.label)}</option>`;
+            }
+            secHtml += '</optgroup>';
+          }
+          secSel.innerHTML = secHtml;
+          secSel.value = [...secSel.options].some(o => o.value === prevSec) ? prevSec : '';
+          if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
         }
       } catch (e) {
         console.warn('loadVoiceCatalog failed:', e);

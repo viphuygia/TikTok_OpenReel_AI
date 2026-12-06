@@ -1225,6 +1225,8 @@ class OneClickPipelineReq(BaseModel):
     tts_engine: str = "edge_tts"
     edge_voice: str = "vi-VN-HoaiMyNeural"
     voice_preset: str = "random_neural"
+    secondary_voice_preset: str = ""
+    dual_voice_mode: str = "by_chapter"
     sfx_level: str = "subtle"
     aspect_ratio: str = "9:16"
     content_vibe: str = "learned_dna"
@@ -7729,6 +7731,8 @@ def _execute_longform_vlog_pipeline(
         eff_bgm_vol = float(spec.get("bgm_volume") if spec.get("bgm_volume") is not None else (getattr(req, "bgm_volume", 0.13) if getattr(req, "bgm_volume", None) is not None else 0.13))
         eff_motion_zoom = bool(spec.get("enable_motion_zoom", getattr(req, "enable_motion_zoom", False)))
         eff_voice_preset = str(spec.get("voice_preset") or getattr(req, "voice_preset", "edge_hoaimy_koc") or "edge_hoaimy_koc")
+        eff_secondary_voice = str(spec.get("secondary_voice_preset") or getattr(req, "secondary_voice_preset", "") or "").strip()
+        eff_dual_mode = str(spec.get("dual_voice_mode") or getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower()
         eff_vlog_title = str(spec.get("title") or ch_script.get("video_title") or req_vlog_title or "")
         eff_disclaimer = str(spec.get("disclaimer_text") or "")
         fp_cfg = spec.get("face_privacy_cfg") if isinstance(spec.get("face_privacy_cfg"), dict) else {}
@@ -8126,6 +8130,8 @@ def _execute_longform_vlog_pipeline(
             "insert_transition_default": str(getattr(req, "insert_transition_default", "") or ""),
             "insert_transition_default_916": str(getattr(req, "insert_transition_default_916", "") or ""),
             "insert_xfade_style": str(getattr(req, "insert_xfade_style", "fade") or "fade"),
+            "secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),
+            "dual_voice_mode": str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter"),
         }
         if not is_smoke_test:
             lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -8159,6 +8165,10 @@ def _execute_longform_vlog_pipeline(
         req_hide_subs = bool(getattr(req, "hide_subtitles", False))
         voice_res: dict[str, Any] | None = None
         eff_voice_preset = str(getattr(req, "voice_preset", "") or "edge_hoaimy_koc").strip()
+        eff_secondary_voice = str(getattr(req, "secondary_voice_preset", "") or "").strip()
+        eff_dual_mode = str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower()
+        if eff_dual_mode not in ("by_chapter", "alternate_block", "ai_auto"):
+            eff_dual_mode = "by_chapter"
         if req_mute_voice:
             _update_pipeline(
                 step_status=(3, "done", "Đã tắt giọng đọc (Story)"),
@@ -8196,6 +8206,9 @@ def _execute_longform_vlog_pipeline(
             if vp.startswith("random_"):
                 vp = _ve.pick_random_voice_presets(vp, count=1)[0]["id"]
             eff_voice_preset = vp
+            if eff_secondary_voice.startswith("random_"):
+                eff_secondary_voice = _ve.pick_random_voice_presets(eff_secondary_voice, count=1)[0]["id"]
+            eff_hq_f5 = (str(req_quality).strip().lower() not in ("360p_draft", "360p", "480p")) and (not is_smoke_test)
 
             def _lf_voice_progress(done_i: int, total_n: int, msg_lbl: str) -> None:
                 _check_pipeline_cancelled()
@@ -8215,6 +8228,9 @@ def _execute_longform_vlog_pipeline(
                 out_wav_path=proj_tts_wav,
                 out_srt_path=proj_tts_srt,
                 voice_preset=vp,
+                secondary_voice_preset=eff_secondary_voice,
+                dual_voice_mode=eff_dual_mode,
+                high_quality_f5=eff_hq_f5,
                 sentence_pause_sec=eff_pause,
                 voice_rate_override=eff_vrate,
                 phonetic_overrides=prev_lf_cfg.get("phonetic_overrides") or "",
@@ -8225,10 +8241,12 @@ def _execute_longform_vlog_pipeline(
             )
             sfx_cnt = int(voice_res.get("sfx_count") or 0)
             sfx_note = f" + {sfx_cnt} SFX" if sfx_cnt > 0 else ""
+            sec_lbl = str(voice_res.get("secondary_preset_label") or "").strip()
+            dual_note = f" + {sec_lbl} ({eff_dual_mode})" if sec_lbl else ""
             _update_pipeline(
                 step_status=(3, "done", f"{voice_res['placed_blocks']} đoạn{sfx_note} · {voice_res['srt_lines']} dòng SRT"),
                 percent=66,
-                log_line=f"[Bước 3/5] Hoàn tất giọng ({voice_res['preset_label']}{sfx_note}), đồng bộ {voice_res['srt_lines']} dòng phụ đề.",
+                log_line=f"[Bước 3/5] Hoàn tất giọng ({voice_res['preset_label']}{dual_note}{sfx_note}), đồng bộ {voice_res['srt_lines']} dòng phụ đề.",
             )
             if not is_smoke_test:
                 try:
@@ -8585,6 +8603,8 @@ def _execute_longform_vlog_pipeline(
                 "bgm_volume": eff_bgm_vol,
                 "enable_motion_zoom": eff_motion_zoom,
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
+                "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
+                "dual_voice_mode": eff_dual_mode,
                 "title": str(ch_script.get("video_title") or eff_vlog_title or ""),
                 "disclaimer_text": eff_disclaimer,
                 "face_privacy_cfg": fp_cfg,
@@ -8625,6 +8645,8 @@ def _execute_longform_vlog_pipeline(
                 "quality": q_label,
                 "duration_sec": render_res.get("duration_sec"),
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
+                "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
+                "dual_voice_mode": eff_dual_mode,
                 "ai_source": ai_src_lbl,
                 "ai_errors": ai_err_list,
                 "insert_clip_warning": insert_clip_warning,
@@ -9653,7 +9675,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset",
-            "short_content_mode", "voice_preset", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",

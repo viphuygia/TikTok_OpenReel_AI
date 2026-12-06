@@ -510,31 +510,37 @@ def normalize_reference_audio(src_audio: Path, dst_wav: Path) -> tuple[Path, boo
     ffmpeg_exe = shutil.which("ffmpeg")
     load_path = src_audio
     if ffmpeg_exe:
-        try:
-            subprocess.run(
-                [
-                    ffmpeg_exe,
-                    "-y",
-                    "-i",
-                    str(src_audio),
-                    "-vn",
-                    "-ac",
-                    "1",
-                    "-ar",
-                    "24000",
-                    "-af",
-                    "highpass=f=80,lowpass=f=11000,loudnorm=I=-16:TP=-1.5:LRA=11",
-                    "-c:a",
-                    "pcm_s16le",
-                    str(cleaned_tmp),
-                ],
-                capture_output=True,
-                check=True,
-            )
-            if cleaned_tmp.exists() and cleaned_tmp.stat().st_size > 1000:
-                load_path = cleaned_tmp
-        except Exception:
-            load_path = src_audio
+        _clean_filters = (
+            "highpass=f=80,lowpass=f=11000,afftdn=nf=-25,loudnorm=I=-16:TP=-1.5:LRA=11",
+            "highpass=f=80,lowpass=f=11000,loudnorm=I=-16:TP=-1.5:LRA=11",
+        )
+        for _af_clean in _clean_filters:
+            try:
+                subprocess.run(
+                    [
+                        ffmpeg_exe,
+                        "-y",
+                        "-i",
+                        str(src_audio),
+                        "-vn",
+                        "-ac",
+                        "1",
+                        "-ar",
+                        "24000",
+                        "-af",
+                        _af_clean,
+                        "-c:a",
+                        "pcm_s16le",
+                        str(cleaned_tmp),
+                    ],
+                    capture_output=True,
+                    check=True,
+                )
+                if cleaned_tmp.exists() and cleaned_tmp.stat().st_size > 1000:
+                    load_path = cleaned_tmp
+                    break
+            except Exception:
+                load_path = src_audio
 
     audio = AudioSegment.from_file(str(load_path))
     if cleaned_tmp.exists():
@@ -794,6 +800,39 @@ def normalize_vietnamese_script(raw_text: str) -> str:
     if text and text[-1] not in ".!?":
         text += "."
     return text
+
+
+_VLOG_PHONETIC_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (r"\bvf3\b", "vê ép ba"),
+    (r"\bvf5\b", "vê ép năm"),
+    (r"\bvf6\b", "vê ép sáu"),
+    (r"\bvf7\b", "vê ép bảy"),
+    (r"\bvf8\b", "vê ép tám"),
+    (r"\bvf9\b", "vê ép chín"),
+    (r"\bgen\s*z\b", "gien zét"),
+    (r"\bcheck[\s\-]?in\b", "chếch in"),
+    (r"\bcheck[\s\-]?out\b", "chếch ao"),
+    (r"\breview\b", "rì viu"),
+    (r"\bchill\b", "chiu"),
+    (r"\bhomestay\b", "hôm sờ tây"),
+    (r"\bresort\b", "rì giọt"),
+    (r"\bbuffet\b", "búp phê"),
+    (r"\bcamping\b", "cam ping"),
+    (r"\bglamping\b", "glam ping"),
+    (r"\bvlog\b", "vờ lốc"),
+    (r"\btiktok\b", "tích tốc"),
+    (r"\byoutube\b", "du túp"),
+    (r"\boutfit\b", "ao phít"),
+    (r"\bcaf[eé]\b", "cà phê"),
+)
+
+
+def apply_default_vlog_phonetics(text: str) -> str:
+    """Transliterate common English vlog loanwords/brands into smooth Vietnamese phonetics for TTS."""
+    out = str(text or "")
+    for pat, repl in _VLOG_PHONETIC_REPLACEMENTS:
+        out = re.sub(pat, repl, out, flags=re.IGNORECASE)
+    return out
 
 
 def format_srt_timestamp(seconds: float) -> str:

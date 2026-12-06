@@ -3231,12 +3231,55 @@ def _atempo_pcm_24k(pcm: np.ndarray, sr: int, ratio: float, ffmpeg_bin: str) -> 
     return arr, 1.0
 
 
+def _match_voice_rms(pcm: np.ndarray, target_rms: float = 0.085) -> np.ndarray:
+    """Normalize non-silent speech loudness so dual voices match volume smoothly."""
+    if pcm.size == 0:
+        return pcm
+    active = pcm[np.abs(pcm) > 0.015]
+    if active.size < 64:
+        return pcm
+    rms = float(np.sqrt(np.mean(np.square(active))))
+    if rms <= 1e-5:
+        return pcm
+    gain = max(0.4, min(2.5, target_rms / rms))
+    scaled = pcm * gain
+    peak = float(np.max(np.abs(scaled)))
+    if peak > 0.95:
+        scaled = scaled * (0.95 / peak)
+    return scaled.astype(np.float32, copy=False)
+
+
+def _assign_dual_voice_slot(
+    ch_pos: int,
+    global_blk_idx: int,
+    blk: dict[str, Any] | None,
+    dual_mode: str,
+    has_secondary: bool,
+) -> int:
+    """Choose voice slot (0=primary, 1=secondary) according to dual-voice strategy."""
+    if not has_secondary:
+        return 0
+    mode = str(dual_mode or "by_chapter").strip().lower()
+    if mode == "by_chapter":
+        return 0 if (ch_pos % 2 == 1) else 1
+    if mode == "ai_auto" and isinstance(blk, dict):
+        spk = str(blk.get("speaker") or "").strip().lower()
+        if spk in ("2", "voice2", "secondary", "b", "cohost", "female", "nu"):
+            return 1
+        if spk in ("1", "voice1", "primary", "a", "host", "male", "nam"):
+            return 0
+    return global_blk_idx % 2
+
+
 def build_longform_voice_and_srt(
     chapter_script: dict[str, Any],
     plan: dict[str, Any],
     out_wav_path: Path,
     out_srt_path: Path,
     voice_preset: str = "edge_hoaimy_koc",
+    secondary_voice_preset: str = "",
+    dual_voice_mode: str = "by_chapter",
+    high_quality_f5: bool = True,
     sentence_pause_sec: float = 0.85,
     voice_rate_override: str = "",
     phonetic_overrides: str | dict[str, str] | None = None,
@@ -3245,15 +3288,41 @@ def build_longform_voice_and_srt(
     progress_cb: Any = None,
     cancel_event: Any = None,
 ) -> dict[str, Any]:
-    """Synthesize calm sentence-spaced vlog narration distributed evenly across the entire video."""
-    preset = _ve.resolve_voice_preset(voice_preset)
-    engine = str(preset.get("tts_engine") or "edge_tts")
-    vlog_edge_rate = _vlog_edge_rate(str(preset.get("edge_rate") or "+0%"), override_rate=voice_rate_override)
-    rate_pct = 0
-    m_rate = re.match(r"([+-]?\d+)%", vlog_edge_rate)
-    if m_rate:
-        rate_pct = int(m_rate.group(1))
-    vlog_piper_scale = max(0.88, min(1.30, float(preset.get("piper_length_scale") or 1.0) * (1.0 - rate_pct / 100.0 + 0.05)))
+    """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
+    def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
+        pr = _ve.resolve_voice_preset(vp_id)
+        eng = str(pr.get("tts_engine") or "edge_tts")
+        e_rate = _vlog_edge_rate(str(pr.get("edge_rate") or "+0%"), override_rate=voice_rate_override)
+        r_pct = 0
+        m_r = re.match(r"([+-]?\d+)%", e_rate)
+        if m_r:
+            r_pct = int(m_r.group(1))
+        p_scale = max(0.88, min(1.30, float(pr.get("piper_length_scale") or 1.0) * (1.0 - r_pct / 100.0 + 0.05)))
+        b_f5 = float(pr.get("speed") or 1.0) * 0.94
+        if str(voice_rate_override or "").strip():
+            b_f5 = 1.0 + (r_pct / 100.0)
+        f_spd = max(0.80, min(1.14, b_f5))
+        is_m = str(pr.get("gender") or "").lower() == "male" or "namminh" in str(pr.get("edge_voice") or "").lower()
+        return {
+            "preset": pr,
+            "engine": eng,
+            "edge_rate": e_rate,
+            "piper_scale": p_scale,
+            "f5_speed": f_spd,
+            "hybrid_f5_ref": "03_voice_clone/voices/nam_minh_local_ref.wav" if is_m else "03_voice_clone/voices/hoai_my_local_ref.wav",
+        }
+
+    slot_cfgs: list[dict[str, Any]] = [_build_slot_cfg(voice_preset)]
+    sec_clean = str(secondary_voice_preset or "").strip()
+    if sec_clean and sec_clean.lower() not in ("off", "none") and sec_clean != str(voice_preset or "").strip():
+        slot_cfgs.append(_build_slot_cfg(sec_clean))
+
+    preset = slot_cfgs[0]["preset"]
+    preset_2 = slot_cfgs[1]["preset"] if len(slot_cfgs) > 1 else None
+    dmode = str(dual_voice_mode or "by_chapter").strip().lower()
+    if dmode not in ("by_chapter", "alternate_block", "ai_auto"):
+        dmode = "by_chapter"
+
     sr = 24000
     total_dur = float(plan.get("target_duration_sec") or 300.0)
     master_samples = np.zeros(int(round(total_dur * sr)), dtype=np.float32)
@@ -3263,27 +3332,23 @@ def build_longform_voice_and_srt(
     sentence_pause_sec = max(0.12, min(2.5, float(sentence_pause_sec if sentence_pause_sec is not None else 0.85)))
     phonetic_pairs = _parse_phonetic_overrides(phonetic_overrides)
 
-    piper_voice_obj = None
-    piper_syn_cfg = None
+    piper_cache: dict[str, tuple[Any, Any]] = {}
     f5_model = None
-    f5_ref_wav: Path | None = None
-    f5_ref_text = ""
+    f5_ref_cache: dict[str, tuple[Path, str]] = {}
     f5_tmp_dir_obj = None
-    base_f5 = float(preset.get("speed") or 1.0) * 0.94
-    if str(voice_rate_override or "").strip():
-        base_f5 = 1.0 + (rate_pct / 100.0)
-    # Keep F5-TTS Clone crisp <= 1.14 so high-rate pacing stays intelligible
-    vlog_f5_speed = max(0.80, min(1.14, base_f5))
 
-    def _ensure_f5_model_and_ref(explicit_ref: str | None = None) -> bool:
-        nonlocal f5_model, f5_ref_wav, f5_ref_text, f5_tmp_dir_obj
-        if f5_model is not None and f5_ref_wav is not None:
-            return True
+    def _ensure_f5_model_and_ref(explicit_ref: str | None = None) -> tuple[Path, str] | None:
+        nonlocal f5_model, f5_tmp_dir_obj
+        ref_key = str(explicit_ref or "__default__")
+        if f5_model is not None and ref_key in f5_ref_cache:
+            return f5_ref_cache[ref_key]
         try:
             ref_raw = _ve.find_ref_audio(explicit_ref)
-            f5_tmp_dir_obj = tempfile.TemporaryDirectory()
-            ref_norm_p = Path(f5_tmp_dir_obj.name) / "ref_norm.wav"
-            f5_ref_wav, was_clipped = _ve.normalize_reference_audio(ref_raw, ref_norm_p)
+            if f5_tmp_dir_obj is None:
+                f5_tmp_dir_obj = tempfile.TemporaryDirectory()
+            ref_idx = len(f5_ref_cache)
+            ref_norm_p = Path(f5_tmp_dir_obj.name) / f"ref_norm_{ref_idx}.wav"
+            norm_wav, was_clipped = _ve.normalize_reference_audio(ref_raw, ref_norm_p)
             r_txt_p = ref_raw.with_suffix(".txt")
             if not r_txt_p.exists() and _ve.DEFAULT_REF_TEXT_FILE.exists():
                 r_txt_p = _ve.DEFAULT_REF_TEXT_FILE
@@ -3291,31 +3356,32 @@ def build_longform_voice_and_srt(
                 r_txt_p = _ve.FALLBACK_REF_TEXT_FILE
             r_txt = r_txt_p.read_text(encoding="utf-8-sig").strip() if r_txt_p.exists() and not was_clipped else ""
             if not r_txt:
-                r_txt = _ve.transcribe_audio_text(f5_ref_wav, model_size="small")
+                r_txt = _ve.transcribe_audio_text(norm_wav, model_size="small")
                 if not r_txt_p.exists():
                     r_txt_p.write_text(r_txt + "\n", encoding="utf-8")
-            f5_ref_text = r_txt.strip().lower()
-            if f5_ref_text and f5_ref_text[-1] not in ".!?":
-                f5_ref_text += "."
-            f5_model = _ve.get_cached_f5_model()
-            return True
+            ref_txt = r_txt.strip().lower()
+            if ref_txt and ref_txt[-1] not in ".!?":
+                ref_txt += "."
+            if f5_model is None:
+                f5_model = _ve.get_cached_f5_model()
+            f5_ref_cache[ref_key] = (norm_wav, ref_txt)
+            return f5_ref_cache[ref_key]
         except Exception as exc:
             print(f"[LongForm F5-TTS Init WARN] {exc}")
-            f5_model = None
-            if f5_tmp_dir_obj is not None:
-                f5_tmp_dir_obj.cleanup()
-                f5_tmp_dir_obj = None
-            return False
+            return None
 
-    if engine == "f5_tts":
-        if not _ensure_f5_model_and_ref(preset.get("ref_audio")):
-            print("[LongForm F5-TTS Init WARN] -> fallback Edge-TTS")
-    elif engine == "piper_tts":
+    def _ensure_piper_for_slot(s_cfg: dict[str, Any]) -> tuple[Any, Any] | None:
+        pr = s_cfg["preset"]
+        model_key = str(pr.get("piper_model") or "vi_VN-vais1000-medium")
+        sp_id = pr.get("piper_speaker")
+        p_scale = float(s_cfg["piper_scale"])
+        cache_k = f"{model_key}:{sp_id}:{p_scale:.2f}"
+        if cache_k in piper_cache:
+            return piper_cache[cache_k]
         try:
             from piper.voice import PiperVoice
             from piper.config import SynthesisConfig
 
-            model_key = str(preset.get("piper_model") or "vi_VN-vais1000-medium")
             meta = _ve.PIPER_VOICE_MODELS.get(model_key) or _ve.PIPER_VOICE_MODELS["vi_VN-vais1000-medium"]
             _ve.PIPER_VOICES_DIR.mkdir(parents=True, exist_ok=True)
             onnx_p = _ve.PIPER_VOICES_DIR / meta["filename"]
@@ -3324,74 +3390,64 @@ def build_longform_voice_and_srt(
 
                 urllib.request.urlretrieve(f"{_ve.PIPER_HF_BASE}{meta['hf_path']}", str(onnx_p))
                 urllib.request.urlretrieve(f"{_ve.PIPER_HF_BASE}{meta['hf_path']}.json", f"{onnx_p}.json")
-            piper_voice_obj = PiperVoice.load(str(onnx_p))
-            sp_id = preset.get("piper_speaker")
-            piper_syn_cfg = SynthesisConfig(
-                length_scale=vlog_piper_scale,
+            p_voice = PiperVoice.load(str(onnx_p))
+            p_cfg = SynthesisConfig(
+                length_scale=p_scale,
                 speaker_id=(sp_id if sp_id is not None and sp_id >= 0 else None),
             )
+            piper_cache[cache_k] = (p_voice, p_cfg)
+            return piper_cache[cache_k]
         except Exception as exc:
             print(f"[LongForm Piper Init WARN] {exc}")
-            piper_voice_obj = None
+            return None
 
-    def _ensure_piper_fallback() -> bool:
-        nonlocal piper_voice_obj, piper_syn_cfg
-        if piper_voice_obj is not None and piper_syn_cfg is not None:
-            return True
-        try:
-            from piper.voice import PiperVoice
-            from piper.config import SynthesisConfig
+    for s_cfg in slot_cfgs:
+        if s_cfg["engine"] == "f5_tts":
+            if _ensure_f5_model_and_ref(s_cfg["preset"].get("ref_audio")) is None:
+                print(f"[LongForm F5-TTS Init WARN] ({s_cfg['preset'].get('id')}) -> fallback Edge-TTS")
+        elif s_cfg["engine"] == "piper_tts":
+            _ensure_piper_for_slot(s_cfg)
 
-            model_key = str(preset.get("piper_model") or "vi_VN-vais1000-medium")
-            meta = _ve.PIPER_VOICE_MODELS.get(model_key) or _ve.PIPER_VOICE_MODELS["vi_VN-vais1000-medium"]
-            _ve.PIPER_VOICES_DIR.mkdir(parents=True, exist_ok=True)
-            onnx_p = _ve.PIPER_VOICES_DIR / meta["filename"]
-            if not onnx_p.exists():
-                import urllib.request
-
-                urllib.request.urlretrieve(f"{_ve.PIPER_HF_BASE}{meta['hf_path']}", str(onnx_p))
-                urllib.request.urlretrieve(f"{_ve.PIPER_HF_BASE}{meta['hf_path']}.json", f"{onnx_p}.json")
-            piper_voice_obj = PiperVoice.load(str(onnx_p))
-            sp_id = preset.get("piper_speaker")
-            piper_syn_cfg = SynthesisConfig(
-                length_scale=vlog_piper_scale,
-                speaker_id=(sp_id if sp_id is not None and sp_id >= 0 else None),
-            )
-            return True
-        except Exception as exc:
-            print(f"[LongForm Piper Fallback WARN] {exc}")
+    def _run_f5_infer(
+        sent_txt: str,
+        out_w: Path,
+        ref_wav_p: Path,
+        ref_txt_s: str,
+        f5_speed: float,
+        seed_val: int = 42,
+    ) -> bool:
+        if f5_model is None:
             return False
-
-    def _run_f5_infer(sent_txt: str, out_w: Path) -> bool:
-        if f5_model is None or f5_ref_wav is None:
-            return False
+        eff_nfe = 32 if high_quality_f5 else 16
+        eff_cfg = 2.25 if high_quality_f5 else 2.0
         for _attempt in range(2):
             try:
-                gen_norm = _ve.normalize_vietnamese_script(sent_txt)
+                spoken_txt = _ve.apply_default_vlog_phonetics(sent_txt) if hasattr(_ve, "apply_default_vlog_phonetics") else sent_txt
+                gen_norm = _ve.normalize_vietnamese_script(spoken_txt)
                 part_wav, part_sr, _ = f5_model.infer(
-                    ref_file=str(f5_ref_wav),
-                    ref_text=f5_ref_text,
+                    ref_file=str(ref_wav_p),
+                    ref_text=ref_txt_s,
                     gen_text=gen_norm,
-                    speed=vlog_f5_speed,
-                    nfe_step=16,
-                    cfg_strength=2.0,
+                    speed=f5_speed,
+                    nfe_step=eff_nfe,
+                    cfg_strength=eff_cfg,
                     sway_sampling_coef=-1.0,
-                    seed=42,
+                    seed=int(seed_val),
                     remove_silence=False,
                 )
                 if part_wav is not None and len(part_wav) > 0:
                     arr_1d = np.asarray(part_wav, dtype=np.float32).reshape(-1)
                     out_sr = int(part_sr or sr)
-                    if out_sr == sr:
+                    if out_sr == sr and not (high_quality_f5 and ffmpeg_bin):
                         sf.write(str(out_w), arr_1d, sr, subtype="PCM_16")
                     else:
                         tmp_raw = out_w.with_name(f"{out_w.stem}_f5raw.wav")
                         sf.write(str(tmp_raw), arr_1d, out_sr)
-                        subprocess.run(
-                            [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)],
-                            check=True,
-                            timeout=60,
-                        )
+                        ff_args = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw)]
+                        if high_quality_f5:
+                            ff_args.extend(["-af", "equalizer=f=200:t=q:w=1.2:g=1.8,equalizer=f=3600:t=q:w=1.4:g=1.5,equalizer=f=7200:t=q:w=1.8:g=-2.0"])
+                        ff_args.extend(["-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)])
+                        subprocess.run(ff_args, check=True, timeout=60)
                         tmp_raw.unlink(missing_ok=True)
                     if out_w.exists() and out_w.stat().st_size > 800:
                         return True
@@ -3399,29 +3455,34 @@ def build_longform_voice_and_srt(
                 print(f"[LongForm F5-TTS Infer WARN] {exc}")
         return False
 
-    is_male_preset = str(preset.get("gender") or "").lower() == "male" or "namminh" in str(preset.get("edge_voice") or "").lower()
-    hybrid_f5_ref = "03_voice_clone/voices/nam_minh_local_ref.wav" if is_male_preset else "03_voice_clone/voices/hoai_my_local_ref.wav"
-
-    def _synth_one_sentence(sent_txt: str, out_w: Path) -> bool:
+    def _synth_one_sentence(sent_txt: str, out_w: Path, slot_idx: int = 0, seed_val: int = 42) -> bool:
         nonlocal edge_consecutive_fails, edge_circuit_open
-        if engine == "f5_tts" and f5_model is not None and f5_ref_wav is not None:
-            if _run_f5_infer(sent_txt, out_w):
+        s_cfg = slot_cfgs[slot_idx if 0 <= slot_idx < len(slot_cfgs) else 0]
+        s_preset = s_cfg["preset"]
+        s_engine = s_cfg["engine"]
+        s_edge_rate = s_cfg["edge_rate"]
+        s_f5_speed = float(s_cfg["f5_speed"])
+        if s_engine == "f5_tts":
+            ref_pair = _ensure_f5_model_and_ref(s_preset.get("ref_audio"))
+            if ref_pair is not None and _run_f5_infer(sent_txt, out_w, ref_pair[0], ref_pair[1], s_f5_speed, seed_val=seed_val):
                 return True
-        if engine == "piper_tts" and _ensure_piper_fallback():
-            try:
-                tmp_raw = out_w.with_name(f"{out_w.stem}_praw.wav")
-                with wave.open(str(tmp_raw), "wb") as wf:
-                    piper_voice_obj.synthesize_wav(sent_txt, wf, syn_config=piper_syn_cfg)
-                subprocess.run(
-                    [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)],
-                    check=True,
-                    timeout=60,
-                )
-                tmp_raw.unlink(missing_ok=True)
-                if out_w.exists() and out_w.stat().st_size > 800:
-                    return True
-            except Exception:
-                pass
+        if s_engine == "piper_tts":
+            p_pair = _ensure_piper_for_slot(s_cfg)
+            if p_pair is not None:
+                try:
+                    tmp_raw = out_w.with_name(f"{out_w.stem}_praw.wav")
+                    with wave.open(str(tmp_raw), "wb") as wf:
+                        p_pair[0].synthesize_wav(sent_txt, wf, syn_config=p_pair[1])
+                    subprocess.run(
+                        [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)],
+                        check=True,
+                        timeout=60,
+                    )
+                    tmp_raw.unlink(missing_ok=True)
+                    if out_w.exists() and out_w.stat().st_size > 800:
+                        return True
+                except Exception:
+                    pass
         if edge_circuit_open:
             pass
         else:
@@ -3429,9 +3490,9 @@ def build_longform_voice_and_srt(
                 if _synth_edge_tts_wav(
                     sent_txt,
                     out_w,
-                    str(preset.get("edge_voice") or "vi-VN-HoaiMyNeural"),
-                    vlog_edge_rate,
-                    str(preset.get("edge_pitch") or "+0Hz"),
+                    str(s_preset.get("edge_voice") or "vi-VN-HoaiMyNeural"),
+                    s_edge_rate,
+                    str(s_preset.get("edge_pitch") or "+0Hz"),
                 ):
                     edge_consecutive_fails = 0
                     time.sleep(0.22)
@@ -3442,13 +3503,15 @@ def build_longform_voice_and_srt(
             if edge_consecutive_fails >= 2:
                 edge_circuit_open = True
                 print("[LongForm Edge-TTS] Mạng/API Edge-TTS bị giới hạn liên tiếp -> chuyển sang F5-TTS Local cùng màu giọng cho các câu tiếp theo.")
-        if _ensure_f5_model_and_ref(hybrid_f5_ref) and _run_f5_infer(sent_txt, out_w):
+        fb_pair = _ensure_f5_model_and_ref(s_cfg["hybrid_f5_ref"])
+        if fb_pair is not None and _run_f5_infer(sent_txt, out_w, fb_pair[0], fb_pair[1], s_f5_speed, seed_val=seed_val):
             return True
-        if _ensure_piper_fallback():
+        p_fb = _ensure_piper_for_slot(s_cfg)
+        if p_fb is not None:
             try:
                 tmp_raw = out_w.with_name(f"{out_w.stem}_pfb.wav")
                 with wave.open(str(tmp_raw), "wb") as wf:
-                    piper_voice_obj.synthesize_wav(sent_txt, wf, syn_config=piper_syn_cfg)
+                    p_fb[0].synthesize_wav(sent_txt, wf, syn_config=p_fb[1])
                 subprocess.run(
                     [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)],
                     check=True,
@@ -3483,6 +3546,7 @@ def build_longform_voice_and_srt(
 
     total_blocks = sum(len(ch.get("narration_blocks") or []) for ch in chapters_all) + len(extra_teaser_blocks)
     done_blocks = 0
+    global_blk_idx = 0
     synthesized_blocks: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_p = Path(tmpdir)
@@ -3503,6 +3567,8 @@ def build_longform_voice_and_srt(
                 disp_txt = str(blk.get("text") or "").strip()
                 if not disp_txt:
                     continue
+                use_slot = _assign_dual_voice_slot(ch_pos, global_blk_idx, blk, dmode, preset_2 is not None)
+                global_blk_idx += 1
                 raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", disp_txt) if s.strip()] or [disp_txt]
                 sent_pcms: list[np.ndarray] = []
                 sent_disp: list[str] = []
@@ -3516,13 +3582,16 @@ def build_longform_voice_and_srt(
                             sent_tags_list[-1].extend(s_tags)
                         continue
                     s_wav = tmp_p / f"ch{ch_idx}_b{bi}_s{si}.wav"
-                    ok_s = _synth_one_sentence(s_speak, s_wav)
+                    seed_v = 42 + ((ch_idx * 31 + bi * 13 + si * 7) % 900)
+                    ok_s = _synth_one_sentence(s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v)
                     _check_voice_cancel()
                     if not ok_s:
                         continue
                     pcm, p_sr = sf.read(str(s_wav), dtype="float32")
                     pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
                     if len(pcm_1d) >= 300:
+                        if preset_2 is not None or slot_cfgs[use_slot]["engine"] == "f5_tts":
+                            pcm_1d = _match_voice_rms(pcm_1d)
                         sent_pcms.append(pcm_1d)
                         sent_disp.append(s_disp)
                         sent_tags_list.append(s_tags)
@@ -3548,6 +3617,7 @@ def build_longform_voice_and_srt(
                 synthesized_blocks.append(
                     {
                         "chapter_index": ch_idx,
+                        "voice_slot": use_slot,
                         "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
                         "pcm": blk_pcm,
                         "duration": len(blk_pcm) / float(sr),
@@ -3569,15 +3639,18 @@ def build_longform_voice_and_srt(
             if not t_speak:
                 continue
             t_wav = tmp_p / f"teaser_{t_ch_idx}.wav"
-            if not _synth_one_sentence(t_speak, t_wav):
+            if not _synth_one_sentence(t_speak, t_wav, slot_idx=0, seed_val=42 + t_ch_idx):
                 continue
             pcm, p_sr = sf.read(str(t_wav), dtype="float32")
             pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
             if len(pcm_1d) >= 300:
+                if preset_2 is not None or slot_cfgs[0]["engine"] == "f5_tts":
+                    pcm_1d = _match_voice_rms(pcm_1d)
                 tdur = len(pcm_1d) / float(sr)
                 synthesized_blocks.append(
                     {
                         "chapter_index": t_ch_idx,
+                        "voice_slot": 0,
                         "offset_ratio": 0.05,
                         "pcm": pcm_1d,
                         "duration": tdur,
@@ -3674,9 +3747,17 @@ def build_longform_voice_and_srt(
         cursor_t = win_st + lead_gap
         min_gap = 0.20 if tight_mode else max(0.35, min(0.85, gap_after_each * 0.45))
         block_durs = [float(x["duration"]) for x in ch_blocks]
+        prev_slot_in_ch: int | None = None
 
         for b_idx_c, b_info in enumerate(ch_blocks):
             b_pcm = b_info["pcm"]
+            cur_slot_c = int(b_info.get("voice_slot") or 0)
+            if prev_slot_in_ch is not None and cur_slot_c != prev_slot_in_ch:
+                cursor_t = max(cursor_t, cursor_t)
+                min_gap_eff = max(min_gap, 0.40)
+            else:
+                min_gap_eff = min_gap
+            prev_slot_in_ch = cur_slot_c
             if n_c >= 2:
                 even_ratio = float(b_idx_c) / float(n_c)
                 raw_off = b_info.get("offset_ratio")
@@ -3734,7 +3815,7 @@ def build_longform_voice_and_srt(
                     )
                     chaps_with_inline_sfx.add(ch_idx)
 
-            cursor_t += (copy_len / float(sr)) + min_gap
+            cursor_t += (copy_len / float(sr)) + max(min_gap, 0.40 if (b_idx_c + 1 < len(ch_blocks) and int(ch_blocks[b_idx_c + 1].get("voice_slot") or 0) != cur_slot_c) else min_gap)
 
     out_wav_path.parent.mkdir(parents=True, exist_ok=True)
     raw_master = out_wav_path.with_name(f"{out_wav_path.stem}_raw.wav")
@@ -3915,6 +3996,8 @@ def build_longform_voice_and_srt(
         "srt_lines": len(srt_entries),
         "preset_id": preset.get("id"),
         "preset_label": preset.get("label"),
+        "secondary_preset_label": str(preset_2.get("label") or "") if preset_2 else "",
+        "dual_voice_mode": dmode if preset_2 else "",
         "sfx_count": sfx_mixed,
         "audio_cues": audio_cues,
     }
