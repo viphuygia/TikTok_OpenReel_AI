@@ -1235,6 +1235,7 @@ class OneClickPipelineReq(BaseModel):
     voice_preset: str = "random_neural"
     secondary_voice_preset: str = ""
     dual_voice_mode: str = "by_chapter"
+    dialogue_persona: str = ""
     sfx_level: str = "subtle"
     aspect_ratio: str = "9:16"
     content_vibe: str = "learned_dna"
@@ -8155,6 +8156,9 @@ def _execute_longform_vlog_pipeline(
                 ch_script = None
 
         if ch_script is None:
+            _step2_sec_v = str(getattr(req, "secondary_voice_preset", "") or "").strip()
+            _step2_dmode = str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower()
+            _step2_persona = str(getattr(req, "dialogue_persona", "") or "").strip()
             ch_script = _lf.generate_longform_chapter_script(
                 plan=plan,
                 ordered_clips=ordered,
@@ -8182,6 +8186,8 @@ def _execute_longform_vlog_pipeline(
                 series_shared_brief=series_shared_brief_eff,
                 series_episode_focus=series_episode_focus_eff,
                 series_prev_recap_hook=series_prev_recap_eff,
+                dialogue_mode=bool(_step2_sec_v and _step2_dmode == "dialogue"),
+                dialogue_persona=_step2_persona,
                 strict_ai=bool(getattr(req, "strict_ai", True)),
             )
         ch_json_path.write_text(
@@ -8242,6 +8248,7 @@ def _execute_longform_vlog_pipeline(
             "insert_xfade_style": str(getattr(req, "insert_xfade_style", "fade") or "fade"),
             "secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),
             "dual_voice_mode": str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter"),
+            "dialogue_persona": str(getattr(req, "dialogue_persona", "") or ""),
         }
         if not is_smoke_test:
             lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -9785,7 +9792,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset",
-            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
@@ -10759,7 +10766,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec",
     "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
-    "content_vibe", "pacing_preset", "voice_preset", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "subtitle_lang",
     "sticker_density", "sticker_style", "render_engine", "innovation_preset",
     "sfx_level", "transition_level", "icon_density", "visual_theme",

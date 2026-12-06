@@ -2148,6 +2148,8 @@ def generate_longform_chapter_script(
     series_shared_brief: str = "",
     series_episode_focus: str = "",
     series_prev_recap_hook: str = "",
+    dialogue_mode: bool = False,
+    dialogue_persona: str = "",
     strict_ai: bool = True,
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
@@ -2406,6 +2408,47 @@ def generate_longform_chapter_script(
         ),
     }.get(str(content_vibe or "").strip(), "")
 
+    dialogue_rules = ""
+    dialogue_blocks_schema = (
+        '      "narration_blocks": [\n'
+        '        {"offset_ratio": 0.14, "text": "Đoạn lời bình mở chương bám sát ảnh đầu chương (~20-26 từ)."},\n'
+        '        {"offset_ratio": 0.58, "text": "Đoạn lời bình tiếp nối bám sát ảnh sau của chương (~20-26 từ)."}\n'
+        '      ]\n'
+    )
+    if bool(dialogue_mode):
+        vibe_duo = {
+            "detective_mystery": "Cặp đôi Thám tử chính (A — sắc bén, suy luận, soi chi tiết lạ) & Trợ lý (B — đặt câu hỏi nghi vấn, phát hiện manh mối bất ngờ, phản biện duyên dáng kiểu Holmes & Watson).",
+            "field_report": "Phóng viên hiện trường (A — tường thuật sắc bén đúng diễn biến) & Biên tập viên trường quay (B — hỏi xoáy sâu tình tiết & tóm tắt góc nhìn).",
+            "travel_vlog": "Hai người bạn đồng hành cùng bình luận hành trình — A dẫn chuyện/kể trải nghiệm, B phản hồi/hỏi xoáy/nhận xét thật tạo cảm giác tung hứng sinh động.",
+            "outdoor_picnic": "Hai người bạn đồng hành cùng bình luận hành trình — A dẫn chuyện/kể trải nghiệm, B phản hồi/hỏi xoáy/nhận xét thật tạo cảm giác tung hứng sinh động.",
+            "food_cafe": "Hai tín đồ ẩm thực cùng đi review — A mô tả món/không gian, B đặt câu hỏi thật/chấm điểm vị giác/cà khịa nhẹ cho chân thực.",
+            "pov_comedy": "Hai người bạn thân cà khịa duyên dáng — người tung miếng người hứng miếng ngắn gọn sắc sảo.",
+            "vlog_genz": "Hai người bạn trẻ bắt nhịp nhanh — tung hứng câu ngắn bắt trend, hỏi đáp tự nhiên.",
+        }.get(
+            str(content_vibe or "").strip(),
+            "Hai người bạn/người thân trò chuyện ấm áp khi xem lại hành trình — A gợi chuyện, B phản hồi cảm xúc và hỏi đáp tự nhiên.",
+        )
+        persona_line = (
+            f"  * Nhân vật & xưng hô bắt buộc bám theo: {dialogue_persona.strip()[:140]}.\n"
+            if str(dialogue_persona or "").strip()
+            else ""
+        )
+        dialogue_rules = (
+            "- CHẾ ĐỘ KỊCH BẢN ĐỐI THOẠI 2 NGƯỜI (BẮT BUỘC TUÂN THỦ):\n"
+            f"  * Vai diễn cặp đôi: {vibe_duo}\n"
+            f"{persona_line}"
+            '  * Mỗi phần tử trong `"narration_blocks"` BẮT BUỘC có trường `"speaker": "A"` hoặc `"speaker": "B"`.\n'
+            "  * Viết thành các lượt ĐỐI ĐÁP NGẮN GỌN (10–18 từ/lượt, 3–6 lượt mỗi chương ở cảnh B-roll) — có HỎI, ĐÁP, PHẢN BIỆN, TRÊU NHẸ hoặc NỐI Ý trực tiếp với câu liền trước.\n"
+            '  * CẤM độc thoại 3 lượt liên tiếp cùng 1 speaker, CẤM 2 người nói lặp ý nhau, và TUYỆT ĐỐI KHÔNG viết chữ "A:" hoặc "B:" vào trong `"text"`.\n'
+        )
+        dialogue_blocks_schema = (
+            '      "narration_blocks": [\n'
+            '        {"speaker": "A", "offset_ratio": 0.12, "text": "Lời thoại người A mở tình huống/đặt nghi vấn (~12-16 từ)."},\n'
+            '        {"speaker": "B", "offset_ratio": 0.38, "text": "Lời thoại người B phản hồi/hỏi ngược/tung hứng ngay (~10-15 từ)."},\n'
+            '        {"speaker": "A", "offset_ratio": 0.68, "text": "Lời thoại người A chốt ý hoặc dẫn sang chi tiết tiếp (~12-16 từ)."}\n'
+            '      ]\n'
+        )
+
     bgm_prompt_rule = ""
     if bgm_catalog:
         bgm_sample = bgm_catalog[:24]
@@ -2423,6 +2466,7 @@ def generate_longform_chapter_script(
         "YÊU CẦU CỰC KỲ QUAN TRỌNG:\n"
         f"{extra_teaser_rules}"
         f"{vibe_writing_dna}"
+        f"{dialogue_rules}"
         f"{bgm_prompt_rule}"
         "- ĐỘ HOOK & GIỮ CHÂN (RETENTION): Đoạn mở đầu Chương 1 phải vào thẳng tình huống hoặc cảm xúc nổi bật (không mở bài lê thê). Cuối các Chương 1 đến Chương gần cuối cần có 1 câu dẫn nhẹ gợi tò mò sang chặng tiếp theo.\n"
         "- CHỐNG VĂN MẪU SÁO RỖNG (ANTI-CLICHÉ): TUYỆT ĐỐI TRÁNH các cụm nhàm chán như 'chuyến đi đáng nhớ', 'hành trình tuyệt vời', 'một ngày thật ý nghĩa', 'kỷ niệm không thể nào quên', 'hãy cùng mình khám phá'. Hãy tả đúng chi tiết thật đang thấy trên khung hình.\n"
@@ -2469,10 +2513,7 @@ def generate_longform_chapter_script(
         '        {"frame_id": "F01", "variant": "route_tracker | context_note | reaction_bubble | rating_card | free_pop | pointer", "target_x": 58, "target_y": 62, "show_arrow": false, "emoji": "🚗", "label": "Nếu route_tracker ghi A -> B (VD: Đà Nẵng -> Huế); nếu reaction_bubble/context_note ghi câu cảm thán hoặc giải thích bối cảnh ngắn gọn", "sublabel": "Ghi chú ngắn gọn đúng ngữ cảnh thật", "position": "center-left", "offset_ratio": 0.36, "at_sec": null, "duration_sec": 3.8},\n'
         '        {"frame_id": "F02", "variant": "reaction_bubble | context_note | rating_card | lower_third | free_pop", "show_arrow": false, "emoji": "🌧️", "label": "Điểm nhấn bối cảnh hoặc phản ứng tự nhiên theo ảnh/thoại", "sublabel": "Ghi chú thực tế ngắn", "position": "bottom-left", "offset_ratio": 0.72, "at_sec": null, "duration_sec": 3.5}\n'
         '      ],\n'
-        '      "narration_blocks": [\n'
-        '        {"offset_ratio": 0.14, "text": "Đoạn lời bình mở chương bám sát ảnh đầu chương (~20-26 từ)."},\n'
-        '        {"offset_ratio": 0.58, "text": "Đoạn lời bình tiếp nối bám sát ảnh sau của chương (~20-26 từ)."}\n'
-        '      ]\n'
+        f"{dialogue_blocks_schema}"
         '    }\n'
         '  ]\n'
         '}'
@@ -2847,15 +2888,26 @@ def generate_longform_chapter_script(
         for bi, blk in enumerate(raw_blocks[:max_blks]):
             if not isinstance(blk, dict):
                 continue
-            deduped = _deduplicate_sentences(str(blk.get("text") or ""), seen_norms)
+            raw_t_blk = re.sub(r"^(?:[AB]|Người\s*[AB]|Thám tử|Trợ lý)\s*[:：\-]\s*", "", str(blk.get("text") or "").strip(), flags=re.I)
+            deduped = _deduplicate_sentences(raw_t_blk, seen_norms)
             if deduped:
                 def_off = round(0.12 + bi * (0.72 / max(1, max_blks - 1)), 2) if max_blks > 1 else 0.14
-                clean_blocks.append(
-                    {
-                        "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else def_off),
-                        "text": deduped,
-                    }
-                )
+                raw_spk = str(blk.get("speaker") or "").strip().upper()
+                if raw_spk in ("1", "PRIMARY", "HOST", "A"):
+                    norm_spk = "A"
+                elif raw_spk in ("2", "SECONDARY", "COHOST", "B"):
+                    norm_spk = "B"
+                elif bool(dialogue_mode):
+                    norm_spk = "A" if (len(clean_blocks) % 2 == 0) else "B"
+                else:
+                    norm_spk = ""
+                blk_clean: dict[str, Any] = {
+                    "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else def_off),
+                    "text": deduped,
+                }
+                if norm_spk:
+                    blk_clean["speaker"] = norm_spk
+                clean_blocks.append(blk_clean)
 
         if not clean_blocks:
             prefix_topic = ""
@@ -2869,9 +2921,15 @@ def generate_longform_chapter_script(
                 seen_norms,
             )
             if t1:
-                clean_blocks.append({"offset_ratio": 0.14, "text": t1})
+                b1: dict[str, Any] = {"offset_ratio": 0.14, "text": t1}
+                if bool(dialogue_mode):
+                    b1["speaker"] = "A"
+                clean_blocks.append(b1)
             if t2:
-                clean_blocks.append({"offset_ratio": 0.58, "text": t2})
+                b2: dict[str, Any] = {"offset_ratio": 0.58, "text": t2}
+                if bool(dialogue_mode):
+                    b2["speaker"] = "B"
+                clean_blocks.append(b2)
 
         try:
             raw_shift = int(ai_ch.get("chapter_shift_shots") or 0)
@@ -3393,7 +3451,7 @@ def _assign_dual_voice_slot(
     mode = str(dual_mode or "by_chapter").strip().lower()
     if mode == "by_chapter":
         return 0 if (ch_pos % 2 == 1) else 1
-    if mode == "ai_auto" and isinstance(blk, dict):
+    if mode in ("ai_auto", "dialogue") and isinstance(blk, dict):
         spk = str(blk.get("speaker") or "").strip().lower()
         if spk in ("2", "voice2", "secondary", "b", "cohost", "female", "nu"):
             return 1
@@ -3842,6 +3900,7 @@ def build_longform_voice_and_srt(
 
     placed_blocks = 0
     placed_sentences: list[tuple[float, float, str]] = []
+    speaker_windows: list[list[Any]] = []
     sfx_events: list[dict[str, Any]] = []
     if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
         ov_s0, ov_e0 = float(ov_win[0]), float(ov_win[1])
@@ -3904,9 +3963,10 @@ def build_longform_voice_and_srt(
         for b_idx_c, b_info in enumerate(ch_blocks):
             b_pcm = b_info["pcm"]
             cur_slot_c = int(b_info.get("voice_slot") or 0)
+            _turn_gap = 0.24 if dmode == "dialogue" else 0.40
             if prev_slot_in_ch is not None and cur_slot_c != prev_slot_in_ch:
                 cursor_t = max(cursor_t, cursor_t)
-                min_gap_eff = max(min_gap, 0.40)
+                min_gap_eff = max(min_gap, _turn_gap)
             else:
                 min_gap_eff = min_gap
             prev_slot_in_ch = cur_slot_c
@@ -3955,6 +4015,7 @@ def build_longform_voice_and_srt(
                 if abs_en <= abs_st + 0.15:
                     continue
                 placed_sentences.append((abs_st, abs_en, s_disp))
+                speaker_windows.append([round(abs_st, 2), round(abs_en, 2), int(cur_slot_c)])
                 chap_sent_windows.setdefault(ch_idx, []).append((abs_st, abs_en))
                 s_tags = b_sfx_list[s_i] if s_i < len(b_sfx_list) else []
                 for tg in s_tags:
@@ -3967,7 +4028,8 @@ def build_longform_voice_and_srt(
                     )
                     chaps_with_inline_sfx.add(ch_idx)
 
-            cursor_t += (copy_len / float(sr)) + max(min_gap, 0.40 if (b_idx_c + 1 < len(ch_blocks) and int(ch_blocks[b_idx_c + 1].get("voice_slot") or 0) != cur_slot_c) else min_gap)
+            _turn_gap_tail = 0.24 if dmode == "dialogue" else 0.40
+            cursor_t += (copy_len / float(sr)) + max(min_gap, _turn_gap_tail if (b_idx_c + 1 < len(ch_blocks) and int(ch_blocks[b_idx_c + 1].get("voice_slot") or 0) != cur_slot_c) else min_gap)
 
     out_wav_path.parent.mkdir(parents=True, exist_ok=True)
     raw_master = out_wav_path.with_name(f"{out_wav_path.stem}_raw.wav")
@@ -4136,6 +4198,8 @@ def build_longform_voice_and_srt(
 
     sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events, volume_scale=0.62)
     audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur, extra_punch_times=extra_punch_times)
+    if speaker_windows:
+        audio_cues["speaker_windows"] = speaker_windows
     try:
         from resource_governor import release_gpu_vram as _rg_release_vram
     except ImportError:
@@ -4788,6 +4852,7 @@ def srt_to_ass_file(
     subtitle_style: str = "editorial_clean",
     accent_color: str = "#F59E0B",
     subtitle_lang: str = "vi",
+    speaker_windows: list[list[Any]] | None = None,
     cache_dir: Path | None = None,
 ) -> Path:
     """Convert SRT subtitles into AI-directed Vlog ASS subtitles across 5 distinct visual presets."""
@@ -4862,6 +4927,7 @@ def srt_to_ass_file(
     }
     st_cfg = presets.get(subtitle_style, presets["editorial_clean"])
     accent_ass = _hex_to_ass_bgr(accent_color, "00")
+    spk_b_primary = "&H00F8E6A8" if str(subtitle_style or "").strip() == "warm_vlog_gold" else "&H008AE2FF"
 
     header = (
         "[Script Info]\n"
@@ -4875,6 +4941,8 @@ def srt_to_ass_file(
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Default,{font_name},{font_size},{st_cfg['primary']},&H0067E8F9,{st_cfg['outline_col']},{st_cfg['back_col']},"
+        f"-1,0,0,0,100,100,0.4,0,{st_cfg['border_style']},{st_cfg['outline']},{st_cfg['shadow']},2,{margin_lr},{margin_lr},{margin_v},1\n"
+        f"Style: SpeakerB,{font_name},{font_size},{spk_b_primary},&H0067E8F9,{st_cfg['outline_col']},{st_cfg['back_col']},"
         f"-1,0,0,0,100,100,0.4,0,{st_cfg['border_style']},{st_cfg['outline']},{st_cfg['shadow']},2,{margin_lr},{margin_lr},{margin_v},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
@@ -4908,6 +4976,14 @@ def srt_to_ass_file(
             cache_dir=cache_dir or srt_path.parent.parent,
         )
 
+    spk_wins_clean: list[tuple[float, float, int]] = []
+    for sw in (speaker_windows or []):
+        if isinstance(sw, (list, tuple)) and len(sw) >= 3:
+            try:
+                spk_wins_clean.append((float(sw[0]), float(sw[1]), int(sw[2])))
+            except Exception:
+                pass
+
     fad_tag = str(st_cfg.get("fad") or "").strip() or r"\fad(80,80)"
     events: list[str] = []
     for blk_idx, (st, en, vi_txt) in enumerate(parsed_events):
@@ -4916,20 +4992,30 @@ def srt_to_ass_file(
         vi_clean = re.sub(r"[{}]", "", vi_txt).strip()
         primary_txt = en_clean if (sub_lang == "en" and en_clean) else vi_clean
 
+        ev_slot = 0
+        if spk_wins_clean:
+            mid_t = (st + en) * 0.5
+            for sw_st, sw_en, sw_slot in spk_wins_clean:
+                if (sw_st - 0.15) <= mid_t <= (sw_en + 0.15):
+                    ev_slot = sw_slot
+                    break
+        ev_style = "SpeakerB" if ev_slot == 1 else "Default"
+        ev_base_col = spk_b_primary if ev_slot == 1 else st_cfg["primary"]
+
         if subtitle_style == "highlight_bold" or (blk_idx % 3 == 1 and len(primary_txt.split()) >= 5):
             words = primary_txt.split()
             split_at = max(1, len(words) - 2)
             head_txt = " ".join(words[:split_at])
             tail_txt = " ".join(words[split_at:])
-            styled_txt = f"{head_txt} {{\\c{accent_ass}&}}{tail_txt}{{\\c{st_cfg['primary']}&}}"
+            styled_txt = f"{head_txt} {{\\c{accent_ass}&}}{tail_txt}{{\\c{ev_base_col}&}}"
         else:
-            styled_txt = _highlight_ass_keywords(primary_txt, accent_ass, st_cfg["primary"])
+            styled_txt = _highlight_ass_keywords(primary_txt, accent_ass, ev_base_col)
 
         if sub_lang == "bilingual" and en_clean:
             styled_txt = f"{styled_txt}\\N{{\\fs{en_font_size}\\c&H00A5F3FC&\\b0}}{en_clean}"
 
         events.append(
-            f"Dialogue: 0,{_sec_to_ass_time(st)},{_sec_to_ass_time(en)},Default,,0,0,0,,{{{fad_tag}}}{styled_txt}"
+            f"Dialogue: 0,{_sec_to_ass_time(st)},{_sec_to_ass_time(en)},{ev_style},,0,0,0,,{{{fad_tag}}}{styled_txt}"
         )
 
     ass_path.parent.mkdir(parents=True, exist_ok=True)
@@ -6403,6 +6489,7 @@ def render_longform_ffmpeg_vlog(
                 subtitle_style=subtitle_style,
                 accent_color=accent_color,
                 subtitle_lang=subtitle_lang,
+                speaker_windows=cues_dict.get("speaker_windows"),
                 cache_dir=(Path(project_root) / "04_workspace" if project_root else None),
             )
             has_ass = True

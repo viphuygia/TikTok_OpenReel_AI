@@ -730,12 +730,17 @@
               </div>
               <div id="wrap-dual-voice-mode" class="hidden min-w-0">
                 <label class="block text-[11px] text-amber-200 font-medium mb-1 truncate">🔀 Kiểu chia 2 giọng trong video</label>
-                <select id="auto-dual-voice-mode" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                <select id="auto-dual-voice-mode" onchange="toggleDualVoiceModeUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                   <option value="by_chapter" selected>📑 Tuần tự theo Chương (C1 Giọng 1 → C2 Giọng 2)</option>
-                  <option value="alternate_block">💬 Xen kẽ từng đoạn (Giọng 1 ↔ Giọng 2)</option>
+                  <option value="alternate_block">🔁 Xen kẽ từng đoạn (Giọng 1 ↔ Giọng 2)</option>
+                  <option value="dialogue">💬 Đối thoại / Tung hứng 2 người (AI viết kịch bản hỏi-đáp)</option>
                   <option value="ai_auto">🤖 AI tự phân vai (Tự động xen kẽ)</option>
                 </select>
               </div>
+            </div>
+            <div id="wrap-dialogue-persona" class="hidden mt-2 rounded-xl bg-fuchsia-950/20 border border-fuchsia-500/30 p-2.5">
+              <label class="block text-[11px] text-fuchsia-200 font-medium mb-1">🗣️ Nhân vật &amp; Xưng hô cặp đôi (Tùy chọn cho Đối thoại 2 người)</label>
+              <input id="auto-dialogue-persona" type="text" placeholder="VD: Thám tử chính &amp; Trợ lý, Huy (anh) &amp; Vy (em), Con &amp; Mẹ... (để trống = AI tự phối theo Vibe)" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500" />
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
@@ -6566,6 +6571,7 @@
         voice_preset: fullCfg.voice_preset,
         secondary_voice_preset: fullCfg.secondary_voice_preset || '',
         dual_voice_mode: fullCfg.dual_voice_mode || 'by_chapter',
+        dialogue_persona: fullCfg.dialogue_persona || '',
         bgm_track: fullCfg.bgm_track,
         title_style: fullCfg.title_style,
         subtitle_style: fullCfg.subtitle_style,
@@ -7795,6 +7801,7 @@
         voice_preset: document.getElementById('auto-tts-engine')?.value || 'f5_clone_default',
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
         dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
+        dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
         sfx_level: document.getElementById('auto-sfx-level')?.value || 'off',
         transition_level: document.getElementById('auto-transition-level')?.value || 'gentle',
         icon_density: document.getElementById('auto-icon-density')?.value || 'balanced',
@@ -7905,6 +7912,7 @@
       setVal('auto-tts-engine', cfg.voice_preset);
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
+      setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
       if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
       setVal('auto-sfx-level', cfg.sfx_level);
       setVal('auto-transition-level', cfg.transition_level);
@@ -8944,6 +8952,7 @@
         voice_preset,
         secondary_voice_preset: isLongVlog ? (document.getElementById('auto-secondary-voice')?.value || '') : '',
         dual_voice_mode: isLongVlog ? (document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter') : 'by_chapter',
+        dialogue_persona: isLongVlog ? (document.getElementById('auto-dialogue-persona')?.value?.trim() || '') : '',
         sfx_level,
         aspect_ratio,
         content_vibe,
@@ -9001,6 +9010,9 @@
       const secVal = String(document.getElementById('auto-secondary-voice')?.value || '').trim();
       const wrapMode = document.getElementById('wrap-dual-voice-mode');
       if (wrapMode) wrapMode.classList.toggle('hidden', !secVal);
+      const dMode = String(document.getElementById('auto-dual-voice-mode')?.value || '').trim();
+      const wrapPers = document.getElementById('wrap-dialogue-persona');
+      if (wrapPers) wrapPers.classList.toggle('hidden', !(secVal && dMode === 'dialogue'));
     }
 
     function updateDraftSkipPrivacyUi() {
