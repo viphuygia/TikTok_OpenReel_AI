@@ -329,7 +329,7 @@
               <input id="chk-draft-skip-privacy" type="checkbox" checked class="rounded bg-zinc-800 border-cyan-500 text-cyan-500" />
               <span>⚡ Tạm tắt Che mặt/Biển số khi Nháp (Lên 4K tự bật lại)</span>
             </label>
-            <button type="button" id="btn-quick-smoke-45s" onclick="runQuickSmokeTest45s()" title="Chạy thử nhanh 45 giây đại diện (có đủ kịch bản, giọng đọc, sticker động, che mặt/biển số &amp; Auto-Audit A/V) để phát hiện lỗi lớn ngay — không làm hỏng cấu hình chính" class="shrink-0 px-2.5 py-1 rounded-md bg-violet-500/20 hover:bg-violet-500/35 border border-violet-400/50 text-violet-200 font-semibold transition">🧪 Test Mẫu 45s</button>
+            <button type="button" id="btn-quick-smoke-45s" onclick="runQuickDraftFromModal('smoke45')" title="Chạy thử nhanh 45 giây đại diện (có đủ kịch bản, giọng đọc, sticker động, che mặt/biển số &amp; Auto-Audit A/V) để phát hiện lỗi lớn ngay — giữ nguyên cấu hình chính" class="shrink-0 px-2.5 py-1 rounded-md bg-violet-500/20 hover:bg-violet-500/35 border border-violet-400/50 text-violet-200 font-semibold transition">🧪 Test Mẫu 45s</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
             <label class="flex items-center gap-2 text-amber-100 cursor-pointer">
@@ -983,8 +983,14 @@
           <button type="button" onclick="toggleAutoSeriesPanel()" title="Nhập 1 Brief chung cho 2-6 video, AI đánh giá &amp; nối mạch Tập trước ↔ Tập sau và lưu liên kết" class="px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/45 text-xs font-semibold text-indigo-200">🔗 Liên kết Series</button>
           <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số chung hiện tại (Vibe, Tiết tấu, Giọng, Nhạc, Phụ đề, Chất lượng, Che mặt...) làm mặc định cho mọi lần mở sau" class="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-xs font-semibold text-cyan-200">💾 Lưu làm mặc định</button>
         </div>
-        <div class="flex items-center gap-2 ml-auto">
-          <button type="button" onclick="closeAutoPipelineModal()" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Hủy</button>
+        <div class="flex flex-wrap items-center gap-2 ml-auto">
+          <button type="button" onclick="closeAutoPipelineModal()" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Hủy</button>
+          <div id="auto-footer-draft-btns" class="hidden">
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="runQuickDraftFromModal('smoke45')" title="Soi lỗi nhanh ~45 giây (360p, có đủ Che mặt/Biển số, Sticker &amp; Auto-Audit). Duyệt xong bấm 1 nút để chạy thật đúng cấu hình đã set." class="px-3 py-2 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/55 text-xs font-semibold text-violet-200">🧪 Test 45s</button>
+              <button type="button" onclick="runQuickDraftFromModal('draft360')" title="Xuất nháp toàn bài 360p (1–2 phút, giữ nguyên cài đặt 4K gốc trong form). Duyệt xong bấm 1 nút để chạy thật đúng cấu hình đã set." class="px-3 py-2 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/55 text-xs font-semibold text-cyan-200">⚡ Siêu Nháp 360p</button>
+            </div>
+          </div>
           <button id="btn-confirm-auto-pipeline" type="button" onclick="confirmRunOneClickPipeline()" class="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow-lg">✅ Xác nhận &amp; Bắt đầu Tạo Video</button>
         </div>
       </div>
@@ -8261,6 +8267,7 @@
           : 'text-left rounded-xl border border-zinc-700 bg-zinc-900/70 p-3 transition';
       }
       document.getElementById('longform-config-box')?.classList.toggle('hidden', !isLong);
+      document.getElementById('auto-footer-draft-btns')?.classList.toggle('hidden', !isLong);
       document.getElementById('shortform-content-mode-box')?.classList.toggle('hidden', isLong);
       document.getElementById('shortform-engine-box')?.classList.toggle('hidden', isLong);
       document.getElementById('shortform-batch-box')?.classList.toggle('hidden', isLong);
@@ -8904,21 +8911,62 @@
       }
     }
 
-    async function runQuickSmokeTest45s() {
-      const isLongVlog = state.pipelineCategory === 'long_vlog';
-      if (!isLongVlog) {
-        toast('Tính năng Test Mẫu 45s dùng cho chế độ Clip Dài / Vlog!', 'warn');
+    async function runQuickDraftFromModal(mode = 'smoke45') {
+      if (state.pipelineCategory !== 'long_vlog') {
+        toast('Tính năng Test 45s / Siêu Nháp 360p dùng cho chế độ Clip Dài / Vlog!', 'warn');
         return;
       }
-      const payload = buildCurrentAutoPipelinePayload(false, []);
-      payload.pipeline_category = 'long_vlog';
-      payload.quality_preset = '360p_draft';
-      payload.smoke_test_sec = 45;
-      payload.draft_skip_privacy = false;
-      payload.auto_render_360p = false;
-      payload.preserve_longform_script = false;
-      payload.longform_random_mode = false;
+      if (state.activeConfigProjId && typeof captureCurrentModalConfig === 'function') {
+        captureCurrentModalConfig(state.activeConfigProjId);
+      }
+      const projectIds = Array.from(document.querySelectorAll('input[name="auto-proj-id"]:checked')).map((el) => el.value);
+      if (!projectIds.length) {
+        toast('Vui lòng chọn ít nhất 1 Project có video thô trong 02_video_tho!', 'warn');
+        return;
+      }
+      const isSmoke = mode === 'smoke45';
+      const skipPriv = isSmoke ? false : (document.getElementById('chk-draft-skip-privacy')?.checked !== false);
+      const basePayload = buildCurrentAutoPipelinePayload(false, projectIds);
+      const cleanOrigin = { ...basePayload };
+      delete cleanOrigin.queue_jobs;
+      delete cleanOrigin.project_configs;
+      delete cleanOrigin.origin_req;
+      delete cleanOrigin.fast_tweak_payload;
+      delete cleanOrigin.sync;
+
+      const draftProjectConfigs = {};
+      if (basePayload.project_configs && typeof basePayload.project_configs === 'object') {
+        for (const [pidKey, pc] of Object.entries(basePayload.project_configs)) {
+          if (!pc || typeof pc !== 'object') continue;
+          const origPc = { ...pc };
+          delete origPc.origin_req;
+          draftProjectConfigs[pidKey] = {
+            ...pc,
+            origin_req: origPc,
+            quality_preset: '360p_draft',
+            smoke_test_sec: isSmoke ? 45 : 0,
+            draft_skip_privacy: skipPriv,
+            auto_render_360p: false,
+            longform_random_mode: false,
+            preserve_longform_script: isSmoke ? false : !!pc.preserve_longform_script,
+          };
+        }
+      }
+
+      const payload = {
+        ...basePayload,
+        pipeline_category: 'long_vlog',
+        quality_preset: '360p_draft',
+        smoke_test_sec: isSmoke ? 45 : 0,
+        draft_skip_privacy: skipPriv,
+        auto_render_360p: false,
+        longform_random_mode: false,
+        preserve_longform_script: isSmoke ? false : !!basePayload.preserve_longform_script,
+        origin_req: cleanOrigin,
+        project_configs: draftProjectConfigs,
+      };
       _lastAutoTab = null;
+      closeAutoPipelineModal();
       try {
         const p = await api('/api/pipeline/run-all', {
           method: 'POST',
@@ -8927,9 +8975,9 @@
         });
         renderPipelineState(p);
         toast(
-          p?.appended > 0
-            ? '🧪 Đã xếp Test Mẫu 45s (360p + đủ Che mặt/Biển số & Auto-Audit) vào hàng đợi!'
-            : '🧪 Đang chạy Test Mẫu 45s (360p + đủ Che mặt/Biển số & Auto-Audit)...',
+          isSmoke
+            ? (p?.appended > 0 ? '🧪 Đã xếp Test Mẫu 45s vào hàng đợi (giữ nguyên cấu hình gốc)!' : '🧪 Đang chạy Test Mẫu 45s để soi lỗi nhanh...')
+            : (p?.appended > 0 ? '⚡ Đã xếp Siêu Nháp 360p vào hàng đợi (giữ nguyên cấu hình gốc)!' : '⚡ Đang chạy Siêu Nháp 360p toàn bài...'),
           'success'
         );
         pollPipelineStatus(false);
@@ -11995,8 +12043,8 @@
                         <button type="button" onclick="openProjectOutputInExplorer('${escapeHtml(o.project_id)}', '${escapeHtml(o.rel_path)}')" class="py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 truncate">📂 Thư mục</button>
                         <button type="button" onclick="deleteGalleryVideo('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 truncate">🗑️ Xóa</button>
                       </div>
-                      ${(isLowRes || isSuperDraft) && !isSmoke
-                        ? `<button type="button" onclick="promoteDraftTo4K('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Giữ nguyên 100% kịch bản, giọng đọc, sticker &amp; timeline — render bản 4K UHD chính thức (tự bật lại Che mặt/Biển số)" class="w-full py-1.5 px-2.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-bold shadow-sm truncate">🚀 Duyệt ổn → Xuất 4K (Giữ nguyên Kịch bản &amp; Giọng)</button>`
+                      ${(isLowRes || isSuperDraft || isSmoke)
+                        ? `<button type="button" onclick="promoteDraftExactConfig('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Chạy thật bản chính thức dựa trên 100% cấu hình bạn đã set trước đó (tự giữ đúng Chất lượng, Tỷ lệ, Giọng, Nhạc, Sticker &amp; Che mặt/Biển số)" class="w-full py-1.5 px-2.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-bold shadow-sm truncate">🚀 Chốt ổn → Chạy thật theo cấu hình đã set</button>`
                         : ''
                       }
                       <div class="flex items-center gap-1.5 pt-1 border-t border-zinc-800/80">
@@ -12073,15 +12121,36 @@
       }
     }
 
-    async function promoteDraftTo4K(projectId, outputName) {
-      if (!confirm(`Duyệt bản nháp "${outputName}" và xuất bản 4K UHD chính thức?\n\n✅ Giữ nguyên 100% kịch bản, giọng đọc, sticker & timeline.\n🔒 Tự bật lại đầy đủ Che mặt / Biển số AI.`)) return;
+    async function promoteDraftExactConfig(projectId, outputName) {
+      const o = state._galleryOutputsMap?.[`${projectId}::${outputName}`] || {};
+      const orig = o.origin_req_summary || null;
+      const isSmoke = !!o.is_smoke_test || /_SMOKE/i.test(outputName || '');
+      const qNames = { '4k': '4K UHD', '2k': '2K QHD', '1080p': '1080p Full HD', 'auto_source': 'Tự động theo gốc (4K/2K/1080p)' };
+      const qRaw = String(orig?.quality_preset || 'auto_source').toLowerCase();
+      const qTxt = qNames[qRaw] || qNames.auto_source;
+      const arRaw = String(orig?.aspect_ratio || o.render_meta?.aspect_ratio || '16:9');
+      const arTxt = arRaw === 'both' ? 'Cả 16:9 & 9:16' : arRaw;
+      const privList = [];
+      if (orig ? orig.face_blur_enabled : o.render_meta?.face_blur_enabled) privList.push('Che mặt');
+      if (orig ? orig.plate_blur_enabled : o.render_meta?.plate_blur_enabled) privList.push('Che biển số');
+      const privTxt = privList.length ? privList.join(' + ') : 'Không che';
+      const durTxt = orig?.target_duration_sec ? `${Math.round(orig.target_duration_sec)}s` : 'Đầy đủ';
+      const msg = isSmoke
+        ? `Chốt bản Test 45s "${outputName}" và CHẠY THẬT theo đúng cấu hình đã set?\n\n💎 Chất lượng: ${qTxt}\n📐 Khung hình: ${arTxt}\n⏱️ Thời lượng: ${durTxt}\n🔒 Riêng tư: ${privTxt}`
+        : `Chốt bản Nháp "${outputName}" và CHẠY THẬT theo đúng cấu hình đã set?\n\n💎 Chất lượng: ${qTxt}\n📐 Khung hình: ${arTxt}\n✅ Giữ nguyên Kịch bản + Giọng + Timeline đã duyệt\n🔒 Riêng tư: ${privTxt}`;
+      if (!confirm(msg)) return;
       try {
-        const res = await api('/api/outputs/rerender-quality', {
+        const res = await api('/api/outputs/promote-draft', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: projectId, output_name: outputName, quality_preset: '4k' }),
+          body: JSON.stringify({ project_id: projectId, output_name: outputName }),
         });
-        toast(res.pipeline?.appended ? '➕ Đã xếp lệnh Xuất 4K chính thức vào hàng đợi!' : '🚀 Đang bắt đầu Xuất 4K UHD chính thức từ bản Nháp!', 'success');
+        toast(
+          res.pipeline?.appended
+            ? `➕ Đã xếp lệnh Chạy thật (${res.quality_preset} · ${res.aspect_ratio}) vào hàng đợi!`
+            : `🚀 Đang chạy thật theo cấu hình đã set (${res.quality_preset} · ${res.aspect_ratio})!`,
+          'success'
+        );
         if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
       } catch (e) {
         toast(e.message, 'error');

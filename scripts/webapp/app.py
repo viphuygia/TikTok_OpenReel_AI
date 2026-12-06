@@ -1242,6 +1242,7 @@ class OneClickPipelineReq(BaseModel):
     auto_render_360p: bool = False
     draft_skip_privacy: bool = False
     smoke_test_sec: float = 0.0
+    origin_req: dict[str, Any] | None = None
     preserve_longform_script: bool = False
     rerender_snapshot_name: str = ""
     overview_enabled: bool = False
@@ -8598,6 +8599,19 @@ def _execute_longform_vlog_pipeline(
                 "ai_errors": ai_err_list,
             },
         )
+        _origin_raw = getattr(req, "origin_req", None)
+        _drop_orig_keys = {"queue_jobs", "project_configs", "origin_req", "fast_tweak_payload", "sync"}
+        if is_smoke_test or str(req_quality).strip().lower() in ("360p_draft", "360p", "480p"):
+            if isinstance(_origin_raw, dict) and _origin_raw:
+                saved_origin_req = {k: v for k, v in _origin_raw.items() if k not in _drop_orig_keys}
+            else:
+                saved_origin_req = req.model_dump(exclude=_drop_orig_keys)
+            saved_origin_req["smoke_test_sec"] = 0.0
+            saved_origin_req["draft_skip_privacy"] = False
+            saved_origin_req["resume_from_checkpoint"] = False
+        else:
+            saved_origin_req = None
+
         lf_meta = _attach_output_assets(
             proj_root,
             out_mp4,
@@ -8645,6 +8659,7 @@ def _execute_longform_vlog_pipeline(
                 "is_smoke_test": is_smoke_test,
                 "is_super_draft": str(req_quality).strip().lower() in ("360p_draft", "360p"),
                 "draft_skip_privacy": _draft_skip_priv,
+                "origin_req": saved_origin_req,
                 "av_audit": _av_audit,
                 "product_note": str(req.product_note or "")[:240],
                 "thumb_seek_sec": round(float((ar_plan.get("main_window") or [0.0, 0.0])[0]) + 2.0, 2),
@@ -9590,6 +9605,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 "is_smoke_test": is_smoke_test,
                 "is_super_draft": str(req_quality).strip().lower() in ("360p_draft", "360p"),
                 "draft_skip_privacy": _draft_skip_priv,
+                "origin_req": saved_origin_req,
                 "av_audit": _av_audit,
                 "product_note": str(req.product_note or "")[:240],
             },
@@ -9651,7 +9667,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             if sf_k in pc and pc[sf_k] is not None:
                 upd[sf_k] = str(pc[sf_k]).strip()
         bool_fields = (
-            "auto_fit_duration", "keep_clip_audio", "auto_render_360p", "preserve_longform_script",
+            "auto_fit_duration", "keep_clip_audio", "auto_render_360p", "draft_skip_privacy", "preserve_longform_script",
             "overview_enabled", "trailer_enabled",
             "longform_random_mode", "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
             "disclaimer_enabled",
@@ -9662,6 +9678,10 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
         for bf_k in bool_fields:
             if bf_k in pc:
                 upd[bf_k] = bool(pc[bf_k])
+        if "smoke_test_sec" in pc and pc["smoke_test_sec"] is not None:
+            upd["smoke_test_sec"] = float(pc["smoke_test_sec"])
+        if isinstance(pc.get("origin_req"), dict):
+            upd["origin_req"] = dict(pc["origin_req"])
         if "face_blur_padding" in pc and pc["face_blur_padding"] is not None:
             upd["face_blur_padding"] = float(pc["face_blur_padding"])
         if "face_blur_hold_sec" in pc and pc["face_blur_hold_sec"] is not None:
@@ -11531,6 +11551,16 @@ def api_list_project_outputs(project_id: str = Query("all")):
             h_val = int(meta.get("height", 1920) or 1920)
             is_smoke_item = bool((r_meta or {}).get("is_smoke_test")) or ("_SMOKE" in mp4.name)
             is_super_draft_item = bool((r_meta or {}).get("is_super_draft")) or (min(w_val, h_val) <= 360 and not is_smoke_item)
+            orig_req_dict = (r_meta or {}).get("origin_req") if isinstance((r_meta or {}).get("origin_req"), dict) else None
+            orig_summary = None
+            if orig_req_dict:
+                orig_summary = {
+                    "quality_preset": str(orig_req_dict.get("quality_preset") or "auto_source"),
+                    "aspect_ratio": str(orig_req_dict.get("aspect_ratio") or (r_meta or {}).get("aspect_ratio") or "16:9"),
+                    "target_duration_sec": float(orig_req_dict.get("target_duration_sec") or 0.0),
+                    "face_blur_enabled": bool(orig_req_dict.get("face_blur_enabled")),
+                    "plate_blur_enabled": bool(orig_req_dict.get("plate_blur_enabled")),
+                }
             outputs.append(
                 {
                     "project_id": pid,
@@ -11547,6 +11577,7 @@ def api_list_project_outputs(project_id: str = Query("all")):
                     "render_meta": r_meta,
                     "is_smoke_test": is_smoke_item,
                     "is_super_draft": is_super_draft_item,
+                    "origin_req_summary": orig_summary,
                     "av_audit": (r_meta or {}).get("av_audit"),
                     "thumbnail_ready": t_ready,
                     "thumbnail_url": f"/api/projects/outputs/thumbnail?project_id={pid}&name={mp4.name}&t={int(t_file.stat().st_mtime)}" if t_ready else "",
@@ -11750,6 +11781,87 @@ def api_rerender_output_quality(req: RerenderQualityReq):
     rerender_req = OneClickPipelineReq(**req_kwargs)
     snap = api_pipeline_run_all(rerender_req)
     return {"ok": True, "project_id": pid, "quality_preset": target_q, "aspect_ratio": target_ar, "content_vibe": target_vibe, "pipeline": snap}
+
+
+class PromoteDraftReq(BaseModel):
+    project_id: str
+    output_name: str
+
+
+@app.post("/api/outputs/promote-draft")
+def api_promote_draft_exact_config(req: PromoteDraftReq):
+    """Promote a Smoke Test or 360p/480p Draft to the user's exact pre-configured full production settings."""
+    pid = str(req.project_id or "").strip()
+    out_name = Path(str(req.output_name or "")).name
+    if not pid or not out_name:
+        raise HTTPException(status_code=400, detail="Thiếu project_id hoặc output_name.")
+
+    p_root = get_project_root(pid).resolve()
+    if not p_root.exists():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy Project: {pid}")
+
+    hist_file = p_root / "04_workspace" / "render_history.json"
+    render_meta: dict[str, Any] = {}
+    if hist_file.exists():
+        try:
+            loaded_h = json.loads(hist_file.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded_h, dict) and isinstance(loaded_h.get(out_name), dict):
+                render_meta = loaded_h[out_name]
+        except Exception:
+            render_meta = {}
+
+    lf_cfg_file = p_root / "04_workspace" / "longform_config.json"
+    lf_cfg: dict[str, Any] = {}
+    if lf_cfg_file.exists():
+        try:
+            loaded_lf = json.loads(lf_cfg_file.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded_lf, dict):
+                lf_cfg = loaded_lf
+        except Exception:
+            lf_cfg = {}
+
+    orig_req = render_meta.get("origin_req") if isinstance(render_meta.get("origin_req"), dict) else None
+    merged_src = dict(orig_req) if orig_req else {**lf_cfg, **render_meta}
+    valid_fields = set(OneClickPipelineReq.model_fields.keys()) - {"queue_jobs", "project_ids", "project_configs", "origin_req", "fast_tweak_payload", "sync"}
+    req_kwargs: dict[str, Any] = {}
+    for k in valid_fields:
+        if k in merged_src and merged_src[k] is not None:
+            req_kwargs[k] = merged_src[k]
+
+    req_kwargs["project_ids"] = [pid]
+    req_kwargs["pipeline_category"] = "long_vlog"
+    req_kwargs["smoke_test_sec"] = 0.0
+    req_kwargs["draft_skip_privacy"] = False
+    req_kwargs["resume_from_checkpoint"] = False
+
+    q_val = str(req_kwargs.get("quality_preset") or "").strip().lower()
+    if q_val in ("", "360p_draft", "360p", "480p"):
+        req_kwargs["quality_preset"] = "auto_source"
+
+    is_smoke = bool(render_meta.get("is_smoke_test")) or ("_SMOKE" in out_name)
+    if is_smoke:
+        req_kwargs["rerender_snapshot_name"] = ""
+        req_kwargs["preserve_longform_script"] = False
+        req_kwargs["force_tts"] = False
+        req_kwargs["preserve_clips"] = False
+        req_kwargs["regenerate_script"] = False
+    else:
+        req_kwargs["rerender_snapshot_name"] = out_name
+        req_kwargs["preserve_longform_script"] = True
+        req_kwargs["force_tts"] = False
+        req_kwargs["preserve_clips"] = True
+        req_kwargs["regenerate_script"] = False
+
+    promote_req = OneClickPipelineReq(**req_kwargs)
+    snap = api_pipeline_run_all(promote_req)
+    return {
+        "ok": True,
+        "project_id": pid,
+        "is_smoke_test": is_smoke,
+        "quality_preset": req_kwargs.get("quality_preset"),
+        "aspect_ratio": req_kwargs.get("aspect_ratio"),
+        "pipeline": snap,
+    }
 
 
 @app.get("/api/outputs/load-config")
