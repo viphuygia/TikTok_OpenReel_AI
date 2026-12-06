@@ -1697,6 +1697,10 @@
         <span>🎞️ Kho Clip Chèn</span>
         <span id="cnt-tab9" class="text-[11px] opacity-80"></span>
       </button>
+      <button data-tab="tab10" onclick="switchTab('tab10')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-amber-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
+        <span>📜 Nhật ký</span>
+        <span id="cnt-tab10" class="text-[11px] opacity-80"></span>
+      </button>
       <button data-tab="tab8" onclick="switchTab('tab8')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
         📁 Quản lý Project
       </button>
@@ -3399,6 +3403,38 @@
       </div>
     </section>
 
+    <!-- TAB 10: JOB HISTORY & CONFIG RECOVERY LOG -->
+    <section id="tab10" class="tab-panel hidden space-y-4">
+      <div class="glass rounded-2xl border border-amber-500/30 p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-amber-200">📜 Nhật ký Tác vụ &amp; Khôi phục Cấu hình</h2>
+            <p class="text-[11px] text-zinc-400">Tự động lưu vĩnh viễn toàn bộ cấu hình video đã tạo, tạm dừng, lỗi, gián đoạn do cúp điện hoặc bị xóa khỏi hàng đợi — bấm <b>Sửa &amp; Đưa vào hàng đợi</b> hoặc <b>Đưa lại 1-click</b> bất kỳ lúc nào.</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0 text-xs">
+            <button type="button" onclick="loadPipelineHistoryTab()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200">🔄 Làm mới</button>
+            <button type="button" onclick="clearAllPipelineHistory()" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-rose-600/30 border border-zinc-700 hover:border-rose-500/50 text-zinc-300 hover:text-rose-200">🗑️ Xóa nhật ký</button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5 text-xs" id="tab10-filter-bar">
+            <button type="button" data-hist-filter="all" onclick="setHistoryFilter('all')" class="px-3 py-1.5 rounded-xl bg-amber-600/30 border border-amber-400/60 text-amber-100 font-semibold">Tất cả (<span id="tab10-cnt-all">0</span>)</button>
+            <button type="button" data-hist-filter="done" onclick="setHistoryFilter('done')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">✅ Hoàn tất (<span id="tab10-cnt-done">0</span>)</button>
+            <button type="button" data-hist-filter="paused" onclick="setHistoryFilter('paused')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">⏸️ Dừng / Cúp điện (<span id="tab10-cnt-paused">0</span>)</button>
+            <button type="button" data-hist-filter="error" onclick="setHistoryFilter('error')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">❌ Lỗi (<span id="tab10-cnt-error">0</span>)</button>
+            <button type="button" data-hist-filter="deleted" onclick="setHistoryFilter('deleted')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">🗑️ Đã xóa (<span id="tab10-cnt-deleted">0</span>)</button>
+            <button type="button" data-hist-filter="queued" onclick="setHistoryFilter('queued')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">📋 Chờ chạy (<span id="tab10-cnt-queued">0</span>)</button>
+          </div>
+          <input id="tab10-search" type="text" oninput="renderPipelineHistoryList()" placeholder="🔍 Tìm theo Project, tiêu đề, brief, lỗi..." class="w-full sm:w-72 rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100" />
+        </div>
+
+        <div id="tab10-history-list" class="space-y-2.5">
+          <div class="text-xs text-zinc-500 py-10 text-center">Đang tải nhật ký cấu hình tác vụ...</div>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB 8 MOVE VIDEOS MODAL -->
     <div id="tab8-move-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeTab8MoveModal()">
       <div class="w-full max-w-md glass rounded-2xl border border-zinc-700 p-5 space-y-4" onclick="event.stopPropagation()">
@@ -3512,6 +3548,7 @@
       if (tabId === 'tab7') loadTab7PhotoStudio();
       if (tabId === 'tab8') loadTab8Projects();
       if (tabId === 'tab9') loadInsertLibraryTab();
+      if (tabId === 'tab10') loadPipelineHistoryTab();
     }
 
     async function openExplorer(relPath, selectFile = false, projectId = '') {
@@ -6040,6 +6077,7 @@
                 <span class="font-semibold text-amber-200">⏸️ Hàng đợi đang tạm dừng (${pq.length} tác vụ)</span>
                 <div class="flex items-center gap-1.5">
                   <button type="button" onclick="resumePipelineQueue()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">▶️ Tiếp tục hàng đợi (${pq.length})</button>
+                  <button type="button" onclick="switchTab('tab10')" title="Xem lịch sử cấu hình các video đã chạy hoặc bị xóa" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-amber-600/30 border border-zinc-700 text-amber-200 transition">📜 Nhật ký</button>
                   <button type="button" onclick="clearLivePipelineQueue()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-rose-600/35 border border-zinc-700 text-zinc-200 hover:text-rose-200 transition">🗑️ Xóa hàng đợi</button>
                 </div>
               </div>`;
@@ -7338,6 +7376,22 @@
           projectId: item.projectId || jobData.project_id || '',
           projectName: projName,
         };
+      } else if (sourceType === 'history') {
+        try {
+          const res = await api(`/api/pipeline/history/${encodeURIComponent(String(key))}`);
+          const hItem = res.item || {};
+          jobData = { ...(hItem.req || {}), ...(hItem.summary || {}) };
+          projName = hItem.project_name || hItem.project_id || String(key);
+          state.editingQueueJob = {
+            sourceType: 'history',
+            logId: String(key),
+            projectId: hItem.project_id || jobData.project_id || '',
+            projectName: projName,
+            origStatus: hItem.status || '',
+          };
+        } catch (e) {
+          return toast(e.message, 'warn');
+        }
       } else {
         try {
           const res = await api(`/api/pipeline/queue/${encodeURIComponent(String(key))}`);
@@ -7363,8 +7417,17 @@
         pipeline_category: jobData.pipeline_category || (Number(jobData.target_duration_sec || 0) > 90 ? 'long_vlog' : 'short_tiktok'),
       });
       const confirmBtn = document.getElementById('btn-confirm-auto-pipeline');
-      if (confirmBtn) confirmBtn.textContent = `💾 Lưu cấu hình Hàng đợi (${projName})`;
-      toast(`✏️ Đang sửa đầy đủ cấu hình Hàng đợi cho "${projName}"`, 'info');
+      if (confirmBtn) {
+        confirmBtn.textContent = sourceType === 'history'
+          ? `🚀 Lưu & Đưa vào hàng đợi (${projName})`
+          : `💾 Lưu cấu hình Hàng đợi (${projName})`;
+      }
+      toast(
+        sourceType === 'history'
+          ? `📜 Đang khôi phục cấu hình cũ cho "${projName}" — chỉnh xong bấm Lưu để đưa vào hàng đợi!`
+          : `✏️ Đang sửa đầy đủ cấu hình Hàng đợi cho "${projName}"`,
+        'info'
+      );
     }
 
     async function saveUnifiedQueueJobEdit() {
@@ -7379,6 +7442,23 @@
       delete updates.project_ids;
       delete updates.project_configs;
       delete updates.sync;
+
+      if (qCtx.sourceType === 'history') {
+        try {
+          const res = await api(`/api/pipeline/history/${encodeURIComponent(qCtx.logId)}/requeue`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ updates, start_now: false }),
+          });
+          if (res?.pipeline) renderPipelineState(res.pipeline);
+          closeAutoPipelineModal();
+          if (typeof loadPipelineHistoryTab === 'function') loadPipelineHistoryTab();
+          toast(`🚀 Đã lưu cấu hình sửa và đưa "${qCtx.projectName}" vào hàng đợi!`, 'success');
+        } catch (e) {
+          toast(e.message, 'error');
+        }
+        return;
+      }
 
       if (qCtx.sourceType === 'local') {
         const item = (state._renderQueue || [])[qCtx.idx];
@@ -8861,6 +8941,9 @@
         const res = await api(`/api/pipeline/queue/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
         renderPipelineState(res);
         toast('🗑️ Đã xóa tác vụ khỏi hàng đợi chờ.', 'info');
+        if (!document.getElementById('tab10')?.classList.contains('hidden') && typeof loadPipelineHistoryTab === 'function') {
+          loadPipelineHistoryTab();
+        }
       } catch (e) {
         toast(e.message, 'error');
       }
@@ -8882,6 +8965,9 @@
         const res = await api('/api/pipeline/queue', { method: 'DELETE' });
         renderPipelineState(res);
         toast('🗑️ Đã xóa sạch hàng đợi chờ.', 'info');
+        if (!document.getElementById('tab10')?.classList.contains('hidden') && typeof loadPipelineHistoryTab === 'function') {
+          loadPipelineHistoryTab();
+        }
       } catch (e) {
         toast(e.message, 'error');
       }
@@ -12337,6 +12423,156 @@
         await loadInsertLibraryTab();
         await loadInsertClipOptions(true);
         toast('🗑️ Đã xóa clip khỏi Kho!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    let _tab10HistoryItems = [];
+    let _tab10HistoryFilter = 'all';
+
+    async function loadPipelineHistoryTab() {
+      try {
+        const res = await api('/api/pipeline/history?limit=250');
+        _tab10HistoryItems = Array.isArray(res?.items) ? res.items : [];
+        const c = res?.counts || {};
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v || 0); };
+        setTxt('cnt-tab10', c.all ? `(${c.all})` : '');
+        setTxt('tab10-cnt-all', c.all || 0);
+        setTxt('tab10-cnt-done', c.done || 0);
+        setTxt('tab10-cnt-paused', (c.stopped || 0) + (c.interrupted || 0));
+        setTxt('tab10-cnt-error', c.error || 0);
+        setTxt('tab10-cnt-deleted', c.deleted || 0);
+        setTxt('tab10-cnt-queued', (c.queued || 0) + (c.running || 0));
+        renderPipelineHistoryList();
+      } catch (e) {
+        const listEl = document.getElementById('tab10-history-list');
+        if (listEl) listEl.innerHTML = `<div class="text-xs text-rose-300 py-6 text-center">Lỗi tải nhật ký: ${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    function setHistoryFilter(st) {
+      _tab10HistoryFilter = st || 'all';
+      document.querySelectorAll('#tab10-filter-bar button[data-hist-filter]').forEach((btn) => {
+        const active = btn.dataset.histFilter === _tab10HistoryFilter;
+        btn.className = active
+          ? 'px-3 py-1.5 rounded-xl bg-amber-600/30 border border-amber-400/60 text-amber-100 font-semibold'
+          : 'px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800';
+      });
+      renderPipelineHistoryList();
+    }
+
+    function renderPipelineHistoryList() {
+      const listEl = document.getElementById('tab10-history-list');
+      if (!listEl) return;
+      const q = (document.getElementById('tab10-search')?.value || '').trim().toLowerCase();
+      const statusMeta = {
+        done: { lbl: '✅ Hoàn tất', cls: 'bg-emerald-500/20 border-emerald-500/45 text-emerald-200' },
+        stopped: { lbl: '⏸️ Đã dừng', cls: 'bg-amber-500/20 border-amber-500/45 text-amber-200' },
+        interrupted: { lbl: '⚡ Cúp điện / Tắt đột ngột', cls: 'bg-orange-500/25 border-orange-400/60 text-orange-200' },
+        error: { lbl: '❌ Lỗi', cls: 'bg-rose-500/20 border-rose-500/45 text-rose-200' },
+        deleted: { lbl: '🗑️ Đã xóa khỏi hàng đợi', cls: 'bg-zinc-700/40 border-zinc-500/50 text-zinc-300' },
+        queued: { lbl: '📋 Đang chờ', cls: 'bg-indigo-500/20 border-indigo-400/45 text-indigo-200' },
+        running: { lbl: '⏳ Đang chạy', cls: 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200' },
+      };
+
+      const filtered = (_tab10HistoryItems || []).filter((item) => {
+        const st = String(item.status || '').toLowerCase();
+        if (_tab10HistoryFilter === 'paused') {
+          if (st !== 'stopped' && st !== 'interrupted') return false;
+        } else if (_tab10HistoryFilter === 'queued') {
+          if (st !== 'queued' && st !== 'running') return false;
+        } else if (_tab10HistoryFilter !== 'all' && st !== _tab10HistoryFilter) {
+          return false;
+        }
+        if (q) {
+          const sm = item.summary || {};
+          const hay = `${item.project_id || ''} ${item.project_name || ''} ${sm.vlog_title || ''} ${sm.product_note || ''} ${item.detail || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="text-xs text-zinc-500 py-10 text-center">Chưa có bản ghi nào khớp bộ lọc.</div>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((item) => {
+        const st = String(item.status || '').toLowerCase();
+        const badge = statusMeta[st] || { lbl: st || 'log', cls: 'bg-zinc-800 border-zinc-700 text-zinc-300' };
+        const sm = item.summary || {};
+        const isLong = sm.pipeline_category === 'long_vlog';
+        const durTxt = isLong ? `${Math.round(Number(sm.duration_sec || 300) / 60)}p` : `${Math.round(Number(sm.duration_sec || 30))}s`;
+        const vLbl = getVibeLabel(sm.content_vibe || '');
+        const ar = sm.aspect_ratio || '16:9';
+        const qual = sm.quality_preset || 'auto';
+        const outs = Array.isArray(item.output_files) && item.output_files.length
+          ? `<div class="text-[10px] text-emerald-300 mono truncate">🎬 Output: ${escapeHtml(item.output_files.join(', '))}</div>`
+          : '';
+        const detHtml = item.detail
+          ? `<div class="text-[10px] text-zinc-400 truncate">📌 ${escapeHtml(item.detail)}</div>`
+          : '';
+        const titleHtml = sm.vlog_title
+          ? `<span class="text-amber-200 font-semibold">${escapeHtml(sm.vlog_title)}</span> · `
+          : '';
+        const noteHtml = sm.product_note
+          ? `<div class="text-[10px] text-zinc-400 line-clamp-1">📝 ${escapeHtml(sm.product_note)}</div>`
+          : '';
+        const resumeHint = (st === 'stopped' || st === 'interrupted') ? ' (từ Checkpoint)' : '';
+        return `
+          <div class="p-3 rounded-xl bg-zinc-950/85 border border-zinc-800 hover:border-zinc-700 space-y-1.5 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ${badge.cls}">${badge.lbl}</span>
+                <span class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-200">${isLong ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt} · ${escapeHtml(ar)} · ${escapeHtml(qual)}</span>
+                <span class="font-semibold text-zinc-100 truncate">${escapeHtml(item.project_name || item.project_id)}</span>
+                <span class="text-[10px] text-zinc-500 mono">${escapeHtml(item.updated_at || item.created_at || '')}</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button type="button" onclick="openQueueJobEditModal('history', '${escapeHtml(item.log_id)}')" class="px-2.5 py-1 rounded-lg bg-indigo-600/35 hover:bg-indigo-600/55 border border-indigo-400/50 text-[11px] font-semibold text-indigo-100">✏️ Sửa &amp; Đưa vào hàng đợi</button>
+                <button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', false)" class="px-2.5 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">🔁 Đưa lại hàng đợi${resumeHint}</button>
+                <button type="button" onclick="deleteHistoryJob('${escapeHtml(item.log_id)}')" title="Xóa bản ghi này" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-rose-600/35 border border-zinc-700 text-[11px] text-zinc-400 hover:text-rose-200">✕</button>
+              </div>
+            </div>
+            <div class="text-[11px] text-zinc-300 truncate">${titleHtml}🎭 ${escapeHtml(vLbl)} · 🎙️ ${escapeHtml(sm.voice_preset || '')}${sm.face_blur_enabled ? ' · 🔒 Che mặt' : ''}${sm.plate_blur_enabled ? ' · 🚗 Che biển' : ''}</div>
+            ${noteHtml}
+            ${outs}
+            ${detHtml}
+          </div>`;
+      }).join('');
+    }
+
+    async function requeueHistoryJob(logId, startNow = false) {
+      try {
+        const res = await api(`/api/pipeline/history/${encodeURIComponent(logId)}/requeue`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ start_now: !!startNow }),
+        });
+        if (res?.pipeline) renderPipelineState(res.pipeline);
+        await loadPipelineHistoryTab();
+        toast('🚀 Đã khôi phục cấu hình & đưa vào hàng đợi chờ!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function deleteHistoryJob(logId) {
+      try {
+        await api(`/api/pipeline/history/${encodeURIComponent(logId)}`, { method: 'DELETE' });
+        await loadPipelineHistoryTab();
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function clearAllPipelineHistory() {
+      if (!confirm('Xóa toàn bộ Nhật ký cấu hình tác vụ đã lưu? (Không ảnh hưởng video MP4 đã xuất)')) return;
+      try {
+        await api('/api/pipeline/history', { method: 'DELETE' });
+        await loadPipelineHistoryTab();
+        toast('🗑️ Đã dọn sạch Nhật ký tác vụ.', 'info');
       } catch (e) {
         toast(e.message, 'error');
       }

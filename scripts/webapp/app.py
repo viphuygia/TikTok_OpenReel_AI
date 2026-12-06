@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 import unicodedata
+import uuid as _uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -7071,7 +7072,100 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
 
 FILE_GLOBAL_PIPELINE_DEFAULTS = PROJECT_ROOT / "global_pipeline_defaults.json"
 FILE_PIPELINE_QUEUE_STATE = PROJECT_ROOT / "pipeline_queue_state.json"
+FILE_PIPELINE_JOB_HISTORY = PROJECT_ROOT / "pipeline_job_history.json"
+JOB_HISTORY_LOCK = threading.Lock()
 ACTIVE_PIPELINE_JOB_ITEM: dict[str, Any] | None = None
+
+
+def _load_job_history_unlocked() -> list[dict[str, Any]]:
+    if not FILE_PIPELINE_JOB_HISTORY.exists():
+        return []
+    try:
+        raw = json.loads(FILE_PIPELINE_JOB_HISTORY.read_text(encoding="utf-8-sig"))
+        if isinstance(raw, list):
+            return [x for x in raw if isinstance(x, dict)]
+    except Exception:
+        pass
+    return []
+
+
+def _save_job_history_unlocked(entries: list[dict[str, Any]]) -> None:
+    try:
+        trimmed = list(entries[:400])
+        tmp_p = FILE_PIPELINE_JOB_HISTORY.with_suffix(".tmp")
+        tmp_p.write_text(json.dumps(trimmed, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(str(tmp_p), str(FILE_PIPELINE_JOB_HISTORY))
+    except Exception:
+        pass
+
+
+def _record_job_history_event(
+    job_item: dict[str, Any],
+    status: str,
+    *,
+    detail: str = "",
+    output_files: list[str] | None = None,
+    create_new: bool = False,
+) -> str:
+    """Persist or update a job configuration + status record atomically in `pipeline_job_history.json`."""
+    req_obj = job_item.get("req")
+    req_dict = (
+        req_obj.model_dump()
+        if hasattr(req_obj, "model_dump")
+        else (dict(req_obj) if isinstance(req_obj, dict) else {})
+    )
+    summary = _job_summary({**job_item, "req": req_obj}) if req_obj is not None else {}
+    now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    pid = str(job_item.get("project_id") or "")
+    pname = str(job_item.get("project_name") or pid)
+    jid = str(job_item.get("id") or "")
+    cur_log_id = str(job_item.get("log_id") or "")
+
+    with JOB_HISTORY_LOCK:
+        entries = _load_job_history_unlocked()
+        idx_found = -1
+        if not create_new:
+            for i, e in enumerate(entries):
+                if cur_log_id and e.get("log_id") == cur_log_id:
+                    idx_found = i
+                    break
+                if jid and e.get("job_id") == jid and e.get("project_id") == pid:
+                    idx_found = i
+                    break
+
+        if idx_found >= 0:
+            rec = entries.pop(idx_found)
+            rec["status"] = str(status)
+            rec["updated_at"] = now_str
+            if detail:
+                rec["detail"] = str(detail)[:260]
+            if output_files is not None:
+                rec["output_files"] = list(output_files)
+            rec["req"] = req_dict
+            rec["summary"] = summary
+            rec["project_id"] = pid
+            rec["project_name"] = pname
+            log_id = str(rec.get("log_id") or cur_log_id or _uuid.uuid4().hex[:10])
+            rec["log_id"] = log_id
+        else:
+            log_id = _uuid.uuid4().hex[:10]
+            rec = {
+                "log_id": log_id,
+                "job_id": jid,
+                "project_id": pid,
+                "project_name": pname,
+                "status": str(status),
+                "detail": str(detail or "")[:260],
+                "output_files": list(output_files or []),
+                "created_at": now_str,
+                "updated_at": now_str,
+                "summary": summary,
+                "req": req_dict,
+            }
+        job_item["log_id"] = log_id
+        entries.insert(0, rec)
+        _save_job_history_unlocked(entries)
+        return log_id
 
 
 def _persist_live_queue_locked() -> None:
@@ -7087,6 +7181,8 @@ def _persist_live_queue_locked() -> None:
             items.append(
                 {
                     "id": str(q.get("id") or ""),
+                    "log_id": str(q.get("log_id") or ""),
+                    "interrupted": bool(q.get("interrupted", False)),
                     "project_id": str(q.get("project_id") or ""),
                     "project_name": str(q.get("project_name") or ""),
                     "req": req_dict,
@@ -7105,6 +7201,20 @@ def _sync_pending_queue_locked() -> None:
 
 
 def _restore_live_queue_on_startup() -> int:
+    # Mark any unfinished 'running' ledger entries from prior crash/power outage as 'interrupted'
+    now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    with JOB_HISTORY_LOCK:
+        hist = _load_job_history_unlocked()
+        hist_dirty = False
+        for e in hist:
+            if e.get("status") == "running":
+                e["status"] = "interrupted"
+                e["detail"] = "Gián đoạn do tắt máy / cúp điện (có thể chạy tiếp từ Checkpoint)"
+                e["updated_at"] = now_str
+                hist_dirty = True
+        if hist_dirty:
+            _save_job_history_unlocked(hist)
+
     if not FILE_PIPELINE_QUEUE_STATE.exists():
         return 0
     try:
@@ -7112,16 +7222,23 @@ def _restore_live_queue_on_startup() -> int:
         if not isinstance(raw, list) or not raw:
             return 0
         restored: list[dict[str, Any]] = []
-        for item in raw:
+        for idx_r, item in enumerate(raw):
             if not isinstance(item, dict) or not isinstance(item.get("req"), dict):
                 continue
             try:
                 req_obj = OneClickPipelineReq(**item["req"])
             except Exception:
                 continue
+            if idx_r == 0:
+                try:
+                    req_obj.resume_from_checkpoint = True
+                except Exception:
+                    pass
             restored.append(
                 {
                     "id": str(item.get("id") or ""),
+                    "log_id": str(item.get("log_id") or ""),
+                    "interrupted": bool(item.get("interrupted", idx_r == 0)),
                     "project_id": str(item.get("project_id") or ""),
                     "project_name": str(item.get("project_name") or item.get("project_id") or ""),
                     "req": req_obj,
@@ -9585,6 +9702,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 job_item["interrupted"] = False
                 global ACTIVE_PIPELINE_JOB_ITEM
                 ACTIVE_PIPELINE_JOB_ITEM = job_item
+                _record_job_history_event(job_item, "running", detail="Đang xử lý...")
                 _sync_pending_queue_locked()
                 job_summary = _job_summary(job_item)
                 PIPELINE_STATE["active_job"] = job_summary
@@ -9625,6 +9743,12 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     if err:
                         retry_id = f"{pid}_{int(time.time() * 1000)}_{q_idx}"
                         FAILED_JOB_REQUESTS[retry_id] = job_req.model_dump()
+                    _record_job_history_event(
+                        job_item,
+                        "error" if err else "done",
+                        detail=(err or (", ".join(out_files) if out_files else "Hoàn tất")),
+                        output_files=out_files,
+                    )
                     PIPELINE_STATE["queue_completed"] = int(PIPELINE_STATE.get("queue_completed") or 0) + 1
                     PIPELINE_STATE["session_history"] = (
                         PIPELINE_STATE.get("session_history", [])
@@ -9661,6 +9785,11 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     except Exception:
                         pass
                     LIVE_PIPELINE_QUEUE.insert(0, job_item)
+                    _record_job_history_event(
+                        job_item,
+                        "stopped",
+                        detail=f"Dừng dở ở Bước {cur_step} (đã xếp lại đầu hàng đợi)",
+                    )
                     _sync_pending_queue_locked()
                     for st_s in PIPELINE_STATE["steps"]:
                         if st_s.get("status") == "running":
@@ -9700,6 +9829,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     _persist_live_queue_locked()
                     retry_id = f"{pid}_{int(time.time() * 1000)}_{q_idx}"
                     FAILED_JOB_REQUESTS[retry_id] = job_req.model_dump()
+                    _record_job_history_event(job_item, "error", detail=str(exc)[:220])
                     PIPELINE_STATE["queue_completed"] = int(PIPELINE_STATE.get("queue_completed") or 0) + 1
                     PIPELINE_STATE["session_history"] = (
                         PIPELINE_STATE.get("session_history", [])
@@ -10366,6 +10496,8 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
             if PIPELINE_STOP_AFTER_CURRENT.is_set():
                 PIPELINE_STOP_AFTER_CURRENT.clear()
                 PIPELINE_STATE["stop_after_current"] = False
+            for _jb in new_jobs:
+                _record_job_history_event(_jb, "queued", detail="Đang xếp hàng đợi chờ", create_new=True)
             LIVE_PIPELINE_QUEUE.extend(new_jobs)
             _sync_pending_queue_locked()
             PIPELINE_STATE["queue_total"] = int(PIPELINE_STATE.get("queue_total") or 0) + len(new_jobs)
@@ -10379,6 +10511,8 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 
         preserve_paused = bool(LIVE_PIPELINE_QUEUE)
         _reset_pipeline_state_locked(preserve_queue=preserve_paused, preserve_history=False)
+        for _jb in new_jobs:
+            _record_job_history_event(_jb, "queued", detail="Đang xếp hàng đợi chờ", create_new=True)
         LIVE_PIPELINE_QUEUE.extend(new_jobs)
         _sync_pending_queue_locked()
         PIPELINE_STATE["queue_total"] = len(LIVE_PIPELINE_QUEUE)
@@ -10502,8 +10636,11 @@ def api_pipeline_resume():
 @app.delete("/api/pipeline/queue")
 def api_pipeline_queue_clear_all():
     with PIPELINE_LOCK:
-        cnt = len(LIVE_PIPELINE_QUEUE)
+        removed_items = list(LIVE_PIPELINE_QUEUE)
+        cnt = len(removed_items)
         LIVE_PIPELINE_QUEUE.clear()
+        for _rm in removed_items:
+            _record_job_history_event(_rm, "deleted", detail="Đã xóa toàn bộ hàng đợi chờ")
         _sync_pending_queue_locked()
         done_n = int(PIPELINE_STATE.get("queue_completed") or 0)
         act_n = 1 if PIPELINE_STATE.get("active_job") else 0
@@ -10540,6 +10677,7 @@ def api_pipeline_queue_update(job_id: str, updates: dict[str, Any]):
             item["req"] = item["req"].model_copy(update=clean_upd)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Dữ liệu cấu hình không hợp lệ: {exc}") from exc
+        _record_job_history_event(item, "queued", detail="Đã chỉnh sửa cấu hình trong hàng đợi")
         _sync_pending_queue_locked()
         PIPELINE_STATE["logs"] = (
             PIPELINE_STATE.get("logs", [])
@@ -10556,6 +10694,7 @@ def api_pipeline_queue_delete(job_id: str):
         if idx < 0:
             raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ trong hàng đợi (có thể đã bắt đầu chạy).")
         removed = LIVE_PIPELINE_QUEUE.pop(idx)
+        _record_job_history_event(removed, "deleted", detail="Đã xóa khỏi hàng đợi chờ")
         _sync_pending_queue_locked()
         done_n = int(PIPELINE_STATE.get("queue_completed") or 0)
         act_n = 1 if PIPELINE_STATE.get("active_job") else 0
@@ -10565,6 +10704,142 @@ def api_pipeline_queue_delete(job_id: str):
             + [f"[Hàng đợi] Đã xóa `{removed.get('project_name') or removed.get('project_id')}` khỏi hàng đợi chờ."]
         )[-40:]
         return {"ok": True, "removed_id": jid, **json.loads(json.dumps(PIPELINE_STATE))}
+
+
+@app.get("/api/pipeline/history")
+def api_pipeline_history_list(status: str = "", q: str = "", limit: int = 200):
+    st_filter = str(status or "").strip().lower()
+    q_low = str(q or "").strip().lower()
+    lim = max(1, min(400, int(limit or 200)))
+    with JOB_HISTORY_LOCK:
+        all_entries = _load_job_history_unlocked()
+    counts = {
+        "all": len(all_entries),
+        "done": 0,
+        "stopped": 0,
+        "interrupted": 0,
+        "error": 0,
+        "deleted": 0,
+        "queued": 0,
+        "running": 0,
+    }
+    filtered: list[dict[str, Any]] = []
+    for e in all_entries:
+        st = str(e.get("status") or "").lower()
+        if st in counts:
+            counts[st] += 1
+        if st_filter:
+            if st_filter == "paused":
+                if st not in ("stopped", "interrupted"):
+                    continue
+            elif st != st_filter:
+                continue
+        if q_low:
+            sm = e.get("summary") or {}
+            hay = f"{e.get('project_id', '')} {e.get('project_name', '')} {sm.get('vlog_title', '')} {sm.get('product_note', '')} {e.get('detail', '')}".lower()
+            if q_low not in hay:
+                continue
+        if len(filtered) < lim:
+            filtered.append({k: v for k, v in e.items() if k != "req"})
+    return {"ok": True, "items": filtered, "counts": counts}
+
+
+@app.get("/api/pipeline/history/{log_id}")
+def api_pipeline_history_get(log_id: str):
+    lid = str(log_id or "").strip()
+    with JOB_HISTORY_LOCK:
+        entries = _load_job_history_unlocked()
+        item = next((e for e in entries if str(e.get("log_id") or "") == lid), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi nhật ký tác vụ.")
+    return {"ok": True, "item": item}
+
+
+@app.post("/api/pipeline/history/{log_id}/requeue")
+def api_pipeline_history_requeue(log_id: str, payload: dict[str, Any] | None = None):
+    lid = str(log_id or "").strip()
+    body = payload if isinstance(payload, dict) else {}
+    updates = body.get("updates") if isinstance(body.get("updates"), dict) else {}
+    start_now = bool(body.get("start_now", False))
+    resume_opt = body.get("resume_checkpoint")
+
+    with JOB_HISTORY_LOCK:
+        entries = _load_job_history_unlocked()
+        entry = next((e for e in entries if str(e.get("log_id") or "") == lid), None)
+    if entry is None or not isinstance(entry.get("req"), dict):
+        raise HTTPException(status_code=404, detail="Không tìm thấy cấu hình tác vụ trong nhật ký.")
+
+    valid_fields = set(OneClickPipelineReq.model_fields.keys()) - {"queue_jobs", "project_ids", "project_configs", "sync"}
+    clean_upd = {k: v for k, v in updates.items() if k in valid_fields and v is not None}
+    merged_req = {**entry["req"], **clean_upd}
+    merged_req["sync"] = False
+    merged_req.pop("queue_jobs", None)
+    merged_req.pop("project_ids", None)
+    merged_req.pop("project_configs", None)
+    if resume_opt is not None:
+        merged_req["resume_from_checkpoint"] = bool(resume_opt)
+    elif entry.get("status") in ("stopped", "interrupted") and not clean_upd:
+        merged_req["resume_from_checkpoint"] = True
+    else:
+        merged_req["resume_from_checkpoint"] = False
+
+    try:
+        req_obj = OneClickPipelineReq(**merged_req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Cấu hình khôi phục không hợp lệ: {exc}") from exc
+
+    pid = str(entry.get("project_id") or req_obj.project_id or ACTIVE_PROJECT_ID)
+    pname = str(entry.get("project_name") or pid)
+    new_job: dict[str, Any] = {
+        "id": _uuid.uuid4().hex[:8],
+        "project_id": pid,
+        "project_name": pname,
+        "req": req_obj,
+    }
+    _record_job_history_event(new_job, "queued", detail=f"Khôi phục từ nhật ký (#{lid})", create_new=True)
+
+    should_start_worker = False
+    with PIPELINE_LOCK:
+        LIVE_PIPELINE_QUEUE.append(new_job)
+        _sync_pending_queue_locked()
+        if not PIPELINE_STATE.get("running"):
+            PIPELINE_STATE["stopped"] = True
+            PIPELINE_STATE["queue_total"] = len(LIVE_PIPELINE_QUEUE)
+            if start_now:
+                _reset_pipeline_state_locked(preserve_queue=True, preserve_history=True)
+                should_start_worker = True
+        else:
+            PIPELINE_STATE["queue_total"] = int(PIPELINE_STATE.get("queue_total") or 0) + 1
+        PIPELINE_STATE["logs"] = (
+            PIPELINE_STATE.get("logs", [])
+            + [f"[Nhật ký → Hàng đợi] Đã đưa `{pname}` trở lại hàng đợi chờ."]
+        )[-80:]
+
+    if should_start_worker:
+        t = threading.Thread(target=_run_pipeline_worker, args=(None,), daemon=True)
+        t.start()
+
+    return {"ok": True, "job": _job_summary(new_job), "pipeline": api_pipeline_status()}
+
+
+@app.delete("/api/pipeline/history/{log_id}")
+def api_pipeline_history_delete(log_id: str):
+    lid = str(log_id or "").strip()
+    with JOB_HISTORY_LOCK:
+        entries = _load_job_history_unlocked()
+        kept = [e for e in entries if str(e.get("log_id") or "") != lid]
+        if len(kept) == len(entries):
+            raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi nhật ký.")
+        _save_job_history_unlocked(kept)
+    return {"ok": True, "deleted": lid}
+
+
+@app.delete("/api/pipeline/history")
+def api_pipeline_history_clear():
+    with JOB_HISTORY_LOCK:
+        cnt = len(_load_job_history_unlocked())
+        _save_job_history_unlocked([])
+    return {"ok": True, "cleared": cnt}
 
 
 @app.get("/api/pipeline/status")
