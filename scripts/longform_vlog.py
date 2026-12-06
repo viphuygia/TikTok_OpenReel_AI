@@ -4618,7 +4618,7 @@ def render_vlog_remotion_overlays(
     ov_w, ov_h = (1080, 1920) if is_portrait else (1920, 1080)
     target_res = plan.get("target_resolution") or [ov_w, ov_h]
     _min_res_dim = min(int(target_res[0] or ov_w), int(target_res[1] or ov_h))
-    remotion_scale = "0.333333" if _min_res_dim <= 360 else ("0.444444" if _min_res_dim <= 480 else "")
+    remotion_scale = "0.5" if _min_res_dim <= 480 else ""
     total_dur = float(plan.get("target_duration_sec") or 300.0)
     overlays: list[dict[str, Any]] = []
 
@@ -7206,6 +7206,7 @@ def render_longform_ffmpeg_vlog(
                     fb_spk_badges = [(_pa, _wins_a_fb, False), (_pb, _wins_b_fb, True)]
 
         has_any_speaker_badge = bool(has_remotion_spk_badges or fb_spk_badges)
+        has_remotion_ch_cards = any("chapter_" in str(ov.get("path") or "") for ov in valid_overlays)
 
         # Single final master pass: Remotion transparent overlays + ASS subs + sidechain ducked audio
         ass_file = tmp_path / "subs.ass"
@@ -7398,6 +7399,41 @@ def render_longform_ffmpeg_vlog(
                         f"[{cur_v}][{_sb_lbl}]overlay=x={_x_fb}:y='{_spk_base_y}+round({_amp_fb}*sin(2*PI*t/1.15))':enable='{_bet_fb}'[{_sb_out}]"
                     )
                     cur_v = _sb_out
+
+            if is_last_pass and (not has_remotion_ch_cards) and isinstance(plan.get("chapters"), list):
+                _sc_ch = max(0.32, min(2.0, float(max(target_w, target_h)) / 1920.0))
+                _ch_x = max(14, int(round(32 * _sc_ch)))
+                _ch_y = max(16, int(round((125 if target_h > target_w else 32) * _sc_ch)))
+                _total_d_ch = float(plan.get("target_duration_sec") or 300.0)
+                for _chi, _ch_item in enumerate(plan["chapters"][:12]):
+                    if not isinstance(_ch_item, dict):
+                        continue
+                    _c_num = int(_ch_item.get("index") or _ch_item.get("chapter_index") or (_chi + 1))
+                    _ch_st_t = float(_ch_item.get("start_sec") or 0.0)
+                    _place_ch_t = max(5.2, _ch_st_t + 0.4) if _c_num == 1 else (_ch_st_t + 0.3)
+                    if _place_ch_t >= _total_d_ch - 8.5:
+                        continue
+                    _ch_sub_txt = str(_ch_item.get("chapter_title") or _ch_item.get("title") or "").strip()
+                    _ch_png = _render_vibe_badge_png(
+                        tmp_path / f"ch_fb_{_c_num:02d}.png",
+                        title=f"CHƯƠNG {_c_num:02d}",
+                        subtitle=_ch_sub_txt,
+                        accent_color=accent_color,
+                        content_vibe=content_vibe,
+                        scale=_sc_ch,
+                        max_width=max(200, int(target_w * 0.62)),
+                    )
+                    if _ch_png is not None and _ch_png.exists():
+                        comp_cmd.extend(["-i", str(_ch_png)])
+                        _ch_in = next_idx
+                        next_idx += 1
+                        _ch_lbl = f"chfb{_chi}"
+                        _ch_out = f"vchfb{_chi}"
+                        filter_parts.append(f"[{_ch_in}:v]format=yuva420p[{_ch_lbl}]")
+                        filter_parts.append(
+                            f"[{cur_v}][{_ch_lbl}]overlay=x={_ch_x}:y={_ch_y}:enable='between(t,{_place_ch_t:.2f},{_place_ch_t + 3.5:.2f})'[{_ch_out}]"
+                        )
+                        cur_v = _ch_out
 
             for oi, (in_idx, st_sec, dur_ov, loop_ws) in enumerate(ov_inputs):
                 ov_lbl = f"ov{oi}"
