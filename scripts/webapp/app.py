@@ -7085,11 +7085,29 @@ def _update_pipeline(
 
 def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
     jreq = item["req"]
+    pid = str(item.get("project_id") or "")
     is_long = getattr(jreq, "pipeline_category", "short_tiktok") == "long_vlog" or float(getattr(jreq, "target_duration_sec", 0) or 0) > 90.0
+    s_name = str(getattr(jreq, "series_name", "") or "").strip()
+    s_ep_i = int(getattr(jreq, "series_ep_index", 0) or 0)
+    s_ep_t = int(getattr(jreq, "series_ep_total", 0) or 0)
+    if (not s_name or s_ep_i <= 0) and pid:
+        try:
+            lf_p = get_project_root(pid) / "04_workspace" / "longform_config.json"
+            if lf_p.exists():
+                lf_d = json.loads(lf_p.read_text(encoding="utf-8-sig"))
+                if isinstance(lf_d, dict):
+                    if not s_name:
+                        s_name = str(lf_d.get("series_name") or "").strip()
+                    if s_ep_i <= 0:
+                        s_ep_i = int(lf_d.get("series_ep_index") or 0)
+                    if s_ep_t <= 0:
+                        s_ep_t = int(lf_d.get("series_ep_total") or 0)
+        except Exception:
+            pass
     return {
         "id": item["id"],
-        "project_id": item["project_id"],
-        "project_name": item.get("project_name") or item["project_id"],
+        "project_id": pid,
+        "project_name": item.get("project_name") or pid,
         "pipeline_category": "long_vlog" if is_long else "short_tiktok",
         "target_duration_sec": float(getattr(jreq, "target_duration_sec", 30.0) or 30.0),
         "duration_sec": float(getattr(jreq, "target_duration_sec", 30.0) or 30.0),
@@ -7112,6 +7130,11 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
         "plate_blur_enabled": bool(getattr(jreq, "plate_blur_enabled", False)),
         "interrupted": bool(item.get("interrupted", False)),
         "batch_all_scripts": bool(getattr(jreq, "batch_all_scripts", False)),
+        "series_name": s_name,
+        "series_ep_index": s_ep_i,
+        "series_ep_total": s_ep_t,
+        "smoke_test_sec": float(getattr(jreq, "smoke_test_sec", 0.0) or 0.0),
+        "resume_from_checkpoint": bool(getattr(jreq, "resume_from_checkpoint", False)),
     }
 
 
@@ -9918,6 +9941,12 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                                 "project_name": pname,
                                 "pipeline_category": job_summary["pipeline_category"],
                                 "duration_sec": job_summary["duration_sec"],
+                                "series_name": job_summary.get("series_name") or "",
+                                "series_ep_index": int(job_summary.get("series_ep_index") or 0),
+                                "series_ep_total": int(job_summary.get("series_ep_total") or 0),
+                                "quality_preset": job_summary.get("quality_preset") or "",
+                                "smoke_test_sec": float(job_summary.get("smoke_test_sec") or 0.0),
+                                "log_id": str(job_item.get("log_id") or ""),
                                 "status": "done" if not err else "error",
                                 "retry_id": retry_id,
                                 "output_files": out_files,
@@ -9963,6 +9992,12 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                                 "project_name": pname,
                                 "pipeline_category": job_summary["pipeline_category"],
                                 "duration_sec": job_summary["duration_sec"],
+                                "series_name": job_summary.get("series_name") or "",
+                                "series_ep_index": int(job_summary.get("series_ep_index") or 0),
+                                "series_ep_total": int(job_summary.get("series_ep_total") or 0),
+                                "quality_preset": job_summary.get("quality_preset") or "",
+                                "smoke_test_sec": float(job_summary.get("smoke_test_sec") or 0.0),
+                                "log_id": str(job_item.get("log_id") or ""),
                                 "status": "stopped",
                                 "output_files": [],
                                 "detail": f"Dừng dở ở Bước {cur_step} (đã xếp lại đầu hàng đợi)",
@@ -9999,6 +10034,12 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                                 "project_name": pname,
                                 "pipeline_category": job_summary["pipeline_category"],
                                 "duration_sec": job_summary["duration_sec"],
+                                "series_name": job_summary.get("series_name") or "",
+                                "series_ep_index": int(job_summary.get("series_ep_index") or 0),
+                                "series_ep_total": int(job_summary.get("series_ep_total") or 0),
+                                "quality_preset": job_summary.get("quality_preset") or "",
+                                "smoke_test_sec": float(job_summary.get("smoke_test_sec") or 0.0),
+                                "log_id": str(job_item.get("log_id") or ""),
                                 "status": "error",
                                 "retry_id": retry_id,
                                 "output_files": [],
@@ -10938,7 +10979,7 @@ def api_pipeline_history_requeue(log_id: str, payload: dict[str, Any] | None = N
     merged_req.pop("project_configs", None)
     if resume_opt is not None:
         merged_req["resume_from_checkpoint"] = bool(resume_opt)
-    elif entry.get("status") in ("stopped", "interrupted") and not clean_upd:
+    elif entry.get("status") in ("stopped", "interrupted", "error") and not clean_upd:
         merged_req["resume_from_checkpoint"] = True
     else:
         merged_req["resume_from_checkpoint"] = False
@@ -12778,6 +12819,7 @@ def api_ai_polish_brief(payload: dict[str, Any]):
 @app.post("/api/pipeline/retry")
 def api_retry_failed_jobs(payload: dict[str, Any]):
     raw_ids = payload.get("retry_ids")
+    resume_cp = bool(payload.get("resume_checkpoint", True))
     target_ids: list[str] = []
     if isinstance(raw_ids, list) and raw_ids:
         target_ids = [str(x).strip() for x in raw_ids if str(x).strip()]
@@ -12797,7 +12839,7 @@ def api_retry_failed_jobs(payload: dict[str, Any]):
         req_dict = FAILED_JOB_REQUESTS.get(rid)
         if not req_dict:
             continue
-        q_req = OneClickPipelineReq(**{**req_dict, "sync": False, "resume_from_checkpoint": True})
+        q_req = OneClickPipelineReq(**{**req_dict, "sync": False, "resume_from_checkpoint": resume_cp})
         api_pipeline_run_all(q_req)
         requeued += 1
         done_ids.add(rid)

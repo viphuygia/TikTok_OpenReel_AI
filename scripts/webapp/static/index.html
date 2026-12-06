@@ -3741,13 +3741,7 @@
     function copyCmdText(elId, label) {
       const el = document.getElementById(elId);
       if (!el || !el.value) return;
-      navigator.clipboard.writeText(el.value).then(() => {
-        toast(`Đã copy ${label}!`, 'success');
-      }).catch(() => {
-        el.select();
-        document.execCommand('copy');
-        toast(`Đã copy ${label}!`, 'success');
-      });
+      copyTextValue(el.value, `Đã copy ${label}!`);
     }
 
     function updateAgyCommandPreviews() {
@@ -6103,23 +6097,25 @@
         if (hist.length > 0 && (p.stopped || !p.running || hist.length > 1)) {
           sessEl.classList.remove('hidden');
           const hasRetryableErr = hist.some((x) => x.status === 'error' && x.retry_id);
-          sessEl.innerHTML = `<div class="flex items-center justify-between gap-2"><div class="text-[10px] text-cyan-300 font-semibold">📊 Kết quả trong lượt chạy (${hist.length} tác vụ):</div>${hasRetryableErr ? `<button type="button" onclick="retryFailedPipelineJobs([])" class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-[10px] font-semibold text-rose-200">🔄 Chạy lại tất cả lỗi</button>` : ''}</div>` + hist.map((hItem) => {
+          sessEl.innerHTML = `<div class="flex items-center justify-between gap-2"><div class="text-[10px] text-cyan-300 font-semibold">📊 Kết quả trong lượt chạy (${hist.length} tác vụ):</div>${hasRetryableErr ? `<button type="button" onclick="retryFailedPipelineJobs([], true)" class="px-2 py-0.5 rounded bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-[10px] font-semibold text-emerald-100">▶️ Tiếp tất cả lỗi (Checkpoint)</button>` : ''}</div>` + hist.map((hItem) => {
             const isL = hItem.pipeline_category === 'long_vlog';
             const stIcon = hItem.status === 'done' ? '✅' : (hItem.status === 'stopped' ? '⏹️' : '❌');
             const stCls = hItem.status === 'done'
               ? 'border-emerald-500/35 bg-emerald-950/25 text-emerald-200'
               : (hItem.status === 'stopped' ? 'border-amber-500/35 bg-amber-950/25 text-amber-200' : 'border-rose-500/35 bg-rose-950/25 text-rose-200');
             const filesTxt = Array.isArray(hItem.output_files) && hItem.output_files.length ? hItem.output_files.join(', ') : (hItem.detail || '');
+            const metaBadges = formatJobSeriesAndQualityBadges(hItem);
             return `<div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-lg border text-[11px] ${stCls}">
-              <div class="flex items-center gap-1.5 min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                 <span>${stIcon}</span>
                 <span class="font-semibold truncate">${escapeHtml(hItem.project_name || hItem.project_id)}</span>
                 <span class="text-[10px] opacity-80">(${isL ? '🎬 Dài' : '⚡ Ngắn'})</span>
+                ${metaBadges}
                 <span class="text-[10px] opacity-90 truncate">· ${escapeHtml(filesTxt)}</span>
               </div>
-              <div class="flex items-center gap-1.5 shrink-0 text-[10px] opacity-85">
+              <div class="flex items-center gap-1.5 shrink-0 text-[10px] opacity-95">
                 ${hItem.status === 'done' ? `<button type="button" onclick="switchTab('tab6')" class="px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200">🎬 Mở Kho Video</button>` : ''}
-                ${(hItem.status === 'error' && hItem.retry_id) ? `<button type="button" onclick="retryFailedPipelineJobs(['${escapeHtml(hItem.retry_id)}'])" class="px-1.5 py-0.5 rounded bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-100 font-semibold">🔄 Thử lại</button>` : ''}
+                ${(hItem.status === 'error' && hItem.retry_id) ? `<button type="button" onclick="retryFailedPipelineJobs(['${escapeHtml(hItem.retry_id)}'], true)" title="Giữ kết quả các bước trước &amp; chạy tiếp đúng từ chỗ lỗi" class="px-2 py-0.5 rounded bg-emerald-600/35 hover:bg-emerald-600/55 border border-emerald-400/55 text-emerald-100 font-semibold">▶️ Tiếp từ chỗ lỗi</button><button type="button" onclick="retryFailedPipelineJobs(['${escapeHtml(hItem.retry_id)}'], false)" title="Bỏ qua Checkpoint, chạy mới lại từ đầu" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-rose-600/40 border border-zinc-600 text-zinc-200">🔄 Từ đầu</button>` : ''}
                 <span class="mono">${escapeHtml(hItem.finished_at || '')}</span>
               </div>
             </div>`;
@@ -6147,10 +6143,17 @@
         const pq = Array.isArray(p.pending_queue) ? p.pending_queue : [];
         if (pq.length > 0) {
           liveQEl.classList.remove('hidden');
+          const srItems = pq.filter((x) => (x.series_name && String(x.series_name).trim()) || Number(x.series_ep_index || 0) > 0);
+          const srLabelTxt = srItems.length > 0
+            ? (srItems[0].series_name ? `🎞️ Series: ${escapeHtml(srItems[0].series_name)} · ${srItems.length} tập` : `🎞️ Series (${srItems.length} tập)`)
+            : '';
+          const srBannerHtml = srLabelTxt
+            ? `<span class="px-2 py-0.5 rounded-md bg-fuchsia-500/25 border border-fuchsia-400/50 text-fuchsia-200 text-[10px] font-semibold">${srLabelTxt}</span>`
+            : '';
           const headerBar = p.running
-            ? `<div class="text-[10px] text-amber-300 font-semibold">📋 Đang xếp hàng chờ chạy tiếp (${pq.length} tác vụ):</div>`
+            ? `<div class="flex flex-wrap items-center gap-2 text-[10px] text-amber-300 font-semibold"><span>📋 Đang xếp hàng chờ chạy tiếp (${pq.length} tác vụ):</span>${srBannerHtml}</div>`
             : `<div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-950/30 border border-amber-500/40 text-[11px]">
-                <span class="font-semibold text-amber-200">⏸️ Hàng đợi đang tạm dừng (${pq.length} tác vụ)</span>
+                <div class="flex flex-wrap items-center gap-2"><span class="font-semibold text-amber-200">⏸️ Hàng đợi đang tạm dừng (${pq.length} tác vụ)</span>${srBannerHtml}</div>
                 <div class="flex items-center gap-1.5">
                   <button type="button" onclick="resumePipelineQueue()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">▶️ Tiếp tục hàng đợi (${pq.length})</button>
                   <button type="button" onclick="switchTab('tab10')" title="Xem lịch sử cấu hình các video đã chạy hoặc bị xóa" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-amber-600/30 border border-zinc-700 text-amber-200 transition">📜 Nhật ký</button>
@@ -6162,11 +6165,13 @@
             const durTxt = isL ? `${Math.round(Number(qItem.duration_sec || 300) / 60)}p` : `${Math.round(Number(qItem.duration_sec || 30))}s`;
             const vLbl = getVibeLabel(qItem.content_vibe);
             const intrBadge = qItem.interrupted ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[10px] font-semibold shrink-0">⏸️ Dừng dở</span>' : '';
+            const metaBadges = formatJobSeriesAndQualityBadges(qItem);
             return `<div class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-zinc-900/75 border border-zinc-800 text-[11px]">
-              <div class="flex items-center gap-2 min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                 <span class="mono text-zinc-400">#${idx + 1}</span>
                 <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${isL ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span>
                 ${intrBadge}
+                ${metaBadges}
                 <span class="text-zinc-200 font-medium truncate">${escapeHtml(qItem.project_name || qItem.project_id)}</span>
                 <span class="text-zinc-400 truncate hidden sm:inline">· ${escapeHtml(vLbl)}${qItem.auto_render_360p ? ' · 480p' : ''}</span>
               </div>
@@ -9120,14 +9125,48 @@
       }
     }
 
-    async function retryFailedPipelineJobs(retryIds = []) {
+    function formatJobSeriesAndQualityBadges(item) {
+      if (!item || typeof item !== 'object') return '';
+      const out = [];
+      const sName = String(item.series_name || '').trim();
+      const sIdx = Number(item.series_ep_index || 0);
+      const sTot = Number(item.series_ep_total || 0);
+      if (sName || sIdx > 0) {
+        const epTxt = sIdx > 0 ? (sTot > 0 ? `Tập ${sIdx}/${sTot}` : `Tập ${sIdx}`) : '';
+        const lbl = (sName && epTxt) ? `🎞️ ${sName} · ${epTxt}` : (sName ? `🎞️ Series: ${sName}` : `🎞️ ${epTxt}`);
+        out.push(`<span class="px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200 text-[10px] font-semibold shrink-0">${escapeHtml(lbl)}</span>`);
+      }
+      const smokeSec = Number(item.smoke_test_sec || 0);
+      const qp = String(item.quality_preset || '').toLowerCase();
+      if (smokeSec > 0) {
+        out.push(`<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-amber-200 text-[10px] font-semibold shrink-0">🧪 Test ${Math.round(smokeSec)}s</span>`);
+      } else if (qp === '360p_draft') {
+        out.push('<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/45 text-cyan-200 text-[10px] font-semibold shrink-0">⚡ 360p Nháp</span>');
+      } else if (qp === '4k' || qp === '2k' || qp === '1080p') {
+        out.push(`<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/45 text-indigo-200 text-[10px] font-semibold shrink-0">🎬 ${escapeHtml(qp.toUpperCase())}</span>`);
+      }
+      if (item.resume_from_checkpoint) {
+        out.push('<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-semibold shrink-0">♻️ Tiếp Checkpoint</span>');
+      }
+      return out.join('');
+    }
+
+    async function retryFailedPipelineJobs(retryIds = [], resumeCheckpoint = true) {
       try {
         const res = await api('/api/pipeline/retry', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ retry_ids: Array.isArray(retryIds) ? retryIds : [] }),
+          body: JSON.stringify({
+            retry_ids: Array.isArray(retryIds) ? retryIds : [],
+            resume_checkpoint: !!resumeCheckpoint,
+          }),
         });
-        toast(`🔄 Đã đưa lại ${res?.requeued || 1} tác vụ lỗi vào hàng đợi!`, 'success');
+        toast(
+          resumeCheckpoint
+            ? `▶️ Đang tiếp tục ${res?.requeued || 1} tác vụ lỗi từ Checkpoint!`
+            : `🔄 Đã đưa ${res?.requeued || 1} tác vụ chạy mới từ đầu!`,
+          'success'
+        );
         if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
       } catch (e) {
         toast('Không thể chạy lại tác vụ lỗi: ' + e.message, 'error');
@@ -12759,7 +12798,7 @@
         }
         if (q) {
           const sm = item.summary || {};
-          const hay = `${item.project_id || ''} ${item.project_name || ''} ${sm.vlog_title || ''} ${sm.product_note || ''} ${item.detail || ''}`.toLowerCase();
+          const hay = `${item.project_id || ''} ${item.project_name || ''} ${sm.series_name || ''} ${sm.vlog_title || ''} ${sm.product_note || ''} ${item.detail || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -12779,6 +12818,7 @@
         const vLbl = getVibeLabel(sm.content_vibe || '');
         const ar = sm.aspect_ratio || '16:9';
         const qual = sm.quality_preset || 'auto';
+        const metaBadges = formatJobSeriesAndQualityBadges(sm);
         const outs = Array.isArray(item.output_files) && item.output_files.length
           ? `<div class="text-[10px] text-emerald-300 mono truncate">🎬 Output: ${escapeHtml(item.output_files.join(', '))}</div>`
           : '';
@@ -12791,19 +12831,24 @@
         const noteHtml = sm.product_note
           ? `<div class="text-[10px] text-zinc-400 line-clamp-1">📝 ${escapeHtml(sm.product_note)}</div>`
           : '';
-        const resumeHint = (st === 'stopped' || st === 'interrupted') ? ' (từ Checkpoint)' : '';
+        const canResume = (st === 'stopped' || st === 'interrupted' || st === 'error');
+        const resumeBtn = canResume
+          ? `<button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', true, true)" title="Giữ Bước 1–3 &amp; file đã cắt, chạy tiếp ngay từ chỗ lỗi/dừng" class="px-2.5 py-1 rounded-lg bg-amber-600/35 hover:bg-amber-500/50 border border-amber-400/60 text-[11px] font-semibold text-amber-100">▶️ Chạy tiếp từ Checkpoint</button>`
+          : '';
         return `
           <div class="p-3 rounded-xl bg-zinc-950/85 border border-zinc-800 hover:border-zinc-700 space-y-1.5 text-xs">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                 <span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ${badge.cls}">${badge.lbl}</span>
                 <span class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-200">${isLong ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt} · ${escapeHtml(ar)} · ${escapeHtml(qual)}</span>
+                ${metaBadges}
                 <span class="font-semibold text-zinc-100 truncate">${escapeHtml(item.project_name || item.project_id)}</span>
                 <span class="text-[10px] text-zinc-500 mono">${escapeHtml(item.updated_at || item.created_at || '')}</span>
               </div>
               <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                ${resumeBtn}
                 <button type="button" onclick="openQueueJobEditModal('history', '${escapeHtml(item.log_id)}')" class="px-2.5 py-1 rounded-lg bg-indigo-600/35 hover:bg-indigo-600/55 border border-indigo-400/50 text-[11px] font-semibold text-indigo-100">✏️ Sửa &amp; Đưa vào hàng đợi</button>
-                <button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', false)" class="px-2.5 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">🔁 Đưa lại hàng đợi${resumeHint}</button>
+                <button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', false, false)" class="px-2.5 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">🔁 Đưa lại hàng đợi</button>
                 <button type="button" onclick="deleteHistoryJob('${escapeHtml(item.log_id)}')" title="Xóa bản ghi này" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-rose-600/35 border border-zinc-700 text-[11px] text-zinc-400 hover:text-rose-200">✕</button>
               </div>
             </div>
@@ -12815,16 +12860,20 @@
       }).join('');
     }
 
-    async function requeueHistoryJob(logId, startNow = false) {
+    async function requeueHistoryJob(logId, startNow = false, resumeCheckpoint = null) {
       try {
+        const reqBody = { start_now: !!startNow };
+        if (resumeCheckpoint !== null && resumeCheckpoint !== undefined) {
+          reqBody.resume_checkpoint = !!resumeCheckpoint;
+        }
         const res = await api(`/api/pipeline/history/${encodeURIComponent(logId)}/requeue`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ start_now: !!startNow }),
+          body: JSON.stringify(reqBody),
         });
         if (res?.pipeline) renderPipelineState(res.pipeline);
         await loadPipelineHistoryTab();
-        toast('🚀 Đã khôi phục cấu hình & đưa vào hàng đợi chờ!', 'success');
+        toast(resumeCheckpoint ? '▶️ Đã khôi phục & chạy tiếp từ Checkpoint!' : '🚀 Đã khôi phục cấu hình & đưa vào hàng đợi chờ!', 'success');
       } catch (e) {
         toast(e.message, 'error');
       }
@@ -13032,7 +13081,7 @@
           <div class="rounded-xl bg-zinc-950/90 border border-zinc-800 p-2.5 space-y-1">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[10px] font-bold text-cyan-300">${escapeHtml(badge)}</span>
-              <button type="button" data-copy-txt="${pEsc}" onclick="navigator.clipboard.writeText(this.dataset.copyTxt).then(()=>toast('📋 Đã copy Prompt Gemini!','success'))" class="px-2 py-0.5 rounded bg-indigo-600/45 hover:bg-indigo-600/65 text-[10px] text-indigo-100">📋 Copy</button>
+              <button type="button" data-copy-txt="${pEsc}" onclick="copyTextValue(this.dataset.copyTxt, '📋 Đã copy Prompt Gemini!')" class="px-2 py-0.5 rounded bg-indigo-600/45 hover:bg-indigo-600/65 text-[10px] text-indigo-100">📋 Copy</button>
             </div>
             <div class="text-[10px] text-zinc-400">${escapeHtml(idea || '')}</div>
             <div class="text-[10px] text-zinc-100 break-words leading-relaxed">${pEsc}</div>
@@ -13334,7 +13383,7 @@
             <div class="rounded-lg bg-zinc-950/90 border border-zinc-800 p-2 space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[10px] font-bold text-cyan-300">${escapeHtml(badge)}</span>
-                <button type="button" data-copy-txt="${pEsc}" onclick="navigator.clipboard.writeText(this.dataset.copyTxt).then(()=>toast('📋 Đã copy Prompt Gemini!','success'))" class="px-2 py-0.5 rounded bg-indigo-600/45 hover:bg-indigo-600/65 text-[10px] text-indigo-100">📋 Copy</button>
+                <button type="button" data-copy-txt="${pEsc}" onclick="copyTextValue(this.dataset.copyTxt, '📋 Đã copy Prompt Gemini!')" class="px-2 py-0.5 rounded bg-indigo-600/45 hover:bg-indigo-600/65 text-[10px] text-indigo-100">📋 Copy</button>
               </div>
               <div class="text-[10px] text-zinc-400">${escapeHtml(idea || '')}</div>
               <div class="text-[10px] text-zinc-200 mono break-words">${pEsc}</div>
