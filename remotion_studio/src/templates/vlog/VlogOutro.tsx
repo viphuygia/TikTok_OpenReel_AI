@@ -47,7 +47,14 @@ export const VlogOutro: React.FC<VlogOutroProps> = ({
         style={{
           position: 'absolute',
           inset: 0,
-          background: 'linear-gradient(180deg, rgba(8,12,20,0.45) 0%, rgba(8,12,20,0.78) 55%, rgba(8,12,20,0.86) 100%)',
+          background: 'linear-gradient(180deg, rgba(6,10,18,0.88) 0%, rgba(8,12,22,0.94) 55%, rgba(5,8,15,0.97) 100%)',
+        }}
+      />
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: `radial-gradient(circle at 50% 42%, ${accentColor}24 0%, transparent 62%)`,
         }}
       />
 

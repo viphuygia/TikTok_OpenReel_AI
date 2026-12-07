@@ -3531,13 +3531,23 @@ _ROBOTIC_ONOMATOPOEIA_RE = re.compile(
 )
 
 _EMOTION_PROSODY_MAP: dict[str, tuple[int, int, float, float]] = {
-    "excited": (4, 3, 0.04, 0.18),
-    "surprised": (2, 3, 0.02, 0.20),
-    "amused": (3, 2, 0.03, 0.20),
-    "dramatic": (-4, -2, -0.04, 0.34),
-    "chill": (-5, -1, -0.04, 0.42),
-    "sigh": (-7, -2, -0.06, 0.50),
+    "excited": (4, 3, 0.06, 0.18),
+    "surprised": (2, 3, 0.03, 0.20),
+    "amused": (3, 2, 0.04, 0.20),
+    "dramatic": (-4, -2, -0.05, 0.34),
+    "chill": (-5, -1, -0.05, 0.42),
+    "sigh": (-7, -2, -0.07, 0.50),
     "neutral": (0, 0, 0.0, 0.24),
+}
+
+_F5_EMOTION_EXPRESSION_MAP: dict[str, tuple[float, float]] = {
+    "excited": (0.25, 2.2),
+    "surprised": (0.20, 2.6),
+    "amused": (0.15, 1.6),
+    "dramatic": (0.15, -1.8),
+    "chill": (-0.25, -1.2),
+    "sigh": (-0.35, -2.4),
+    "neutral": (0.0, 0.0),
 }
 
 _EMOTION_ALIASES: dict[str, str] = {
@@ -4043,11 +4053,13 @@ def build_longform_voice_and_srt(
         ref_txt_s: str,
         f5_speed: float,
         seed_val: int = 42,
+        emotion: str = "neutral",
     ) -> bool:
         if f5_model is None:
             return False
         eff_nfe = 32 if high_quality_f5 else 16
-        eff_cfg = 2.25 if high_quality_f5 else 2.0
+        cfg_delta, pitch_pct = _F5_EMOTION_EXPRESSION_MAP.get(str(emotion or "neutral").strip().lower(), (0.0, 0.0))
+        eff_cfg = round(max(1.5, min(2.75, (2.25 if high_quality_f5 else 2.0) + cfg_delta)), 2)
         for _attempt in range(2):
             try:
                 spoken_txt = _ve.apply_default_vlog_phonetics(sent_txt) if hasattr(_ve, "apply_default_vlog_phonetics") else sent_txt
@@ -4066,14 +4078,26 @@ def build_longform_voice_and_srt(
                 if part_wav is not None and len(part_wav) > 0:
                     arr_1d = np.asarray(part_wav, dtype=np.float32).reshape(-1)
                     out_sr = int(part_sr or sr)
-                    if out_sr == sr and not (high_quality_f5 and ffmpeg_bin):
+                    needs_fx = bool(ffmpeg_bin) and (high_quality_f5 or abs(pitch_pct) > 0.1 or out_sr != sr)
+                    if not needs_fx:
                         sf.write(str(out_w), arr_1d, sr, subtype="PCM_16")
                     else:
                         tmp_raw = out_w.with_name(f"{out_w.stem}_f5raw.wav")
                         sf.write(str(tmp_raw), arr_1d, out_sr)
-                        ff_args = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw)]
+                        af_filters: list[str] = []
+                        if abs(pitch_pct) > 0.1:
+                            pf = 1.0 + (pitch_pct / 100.0)
+                            af_filters.append(f"asetrate={int(round(out_sr * pf))},atempo={1.0 / pf:.5f},aresample={out_sr}")
                         if high_quality_f5:
-                            ff_args.extend(["-af", "equalizer=f=200:t=q:w=1.2:g=1.8,equalizer=f=3600:t=q:w=1.4:g=1.5,equalizer=f=7200:t=q:w=1.8:g=-2.0"])
+                            af_filters.append(
+                                "equalizer=f=200:t=q:w=1.2:g=1.8,"
+                                "equalizer=f=3600:t=q:w=1.4:g=1.6,"
+                                "equalizer=f=7200:t=q:w=1.8:g=-2.0,"
+                                "acompressor=threshold=-18dB:ratio=2.3:attack=12:release=120:makeup=1.8"
+                            )
+                        ff_args = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw)]
+                        if af_filters:
+                            ff_args.extend(["-af", ",".join(af_filters)])
                         ff_args.extend(["-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)])
                         subprocess.run(ff_args, check=True, timeout=60)
                         tmp_raw.unlink(missing_ok=True)
@@ -4094,13 +4118,13 @@ def build_longform_voice_and_srt(
         s_cfg = slot_cfgs[slot_idx if 0 <= slot_idx < len(slot_cfgs) else 0]
         s_preset = s_cfg["preset"]
         s_engine = s_cfg["engine"]
-        _, rate_delta, pitch_delta, speed_delta, _ = _resolve_emotion_prosody(emotion, sent_txt)
+        norm_emo, rate_delta, pitch_delta, speed_delta, _ = _resolve_emotion_prosody(emotion, sent_txt)
         s_edge_rate = _shift_edge_param(str(s_cfg["edge_rate"]), rate_delta, "%", -18, 22)
         s_edge_pitch = _shift_edge_param(str(s_preset.get("edge_pitch") or "+0Hz"), pitch_delta, "Hz", -8, 8)
         s_f5_speed = round(max(0.80, min(1.16, float(s_cfg["f5_speed"]) + speed_delta)), 3)
         if s_engine == "f5_tts":
             ref_pair = _ensure_f5_model_and_ref(s_preset.get("ref_audio"))
-            if ref_pair is not None and _run_f5_infer(sent_txt, out_w, ref_pair[0], ref_pair[1], s_f5_speed, seed_val=seed_val):
+            if ref_pair is not None and _run_f5_infer(sent_txt, out_w, ref_pair[0], ref_pair[1], s_f5_speed, seed_val=seed_val, emotion=norm_emo):
                 return True
         if s_engine == "piper_tts":
             p_pair = _ensure_piper_for_slot(s_cfg)
@@ -5655,9 +5679,9 @@ def srt_to_ass_file(
     if str(subtitle_style or "").strip() == "aesthetic_clean":
         font_size = max(15, int(round(font_size * 0.90)))
     margin_v = int(round(height * (0.056 if is_landscape else 0.165)))
-    margin_lr = int(round(width * 0.07))
-    outline_px = max(1, int(round(font_size * 0.055)))
-    shadow_px = max(1, int(round(font_size * 0.045)))
+    margin_lr = int(round(width * (0.15 if is_landscape else 0.08)))
+    outline_px = max(2, int(round(font_size * 0.085)))
+    shadow_px = max(2, int(round(font_size * 0.065)))
     sub_lang = str(subtitle_lang or "vi").strip().lower()
     if sub_lang not in ("vi", "bilingual", "en"):
         sub_lang = "vi"
@@ -5667,39 +5691,39 @@ def srt_to_ass_file(
     presets = {
         "aesthetic_clean": {
             "primary": "&H00FFFFFF",
-            "outline_col": "&H1810141E",
-            "back_col": "&H66000000",
+            "outline_col": "&H00080C14",
+            "back_col": "&H88000000",
             "border_style": 1,
-            "outline": max(1, int(round(font_size * 0.05))),
-            "shadow": max(1, int(round(font_size * 0.035))),
-            "fad": r"\fad(100,100)\blur0.35",
+            "outline": max(2, int(round(font_size * 0.075))),
+            "shadow": max(2, int(round(font_size * 0.055))),
+            "fad": r"\fad(80,80)\blur0.3",
         },
         "editorial_clean": {
             "primary": "&H00F8FAFC",
-            "outline_col": "&H220F172A",
-            "back_col": "&H78000000",
+            "outline_col": "&H000A101D",
+            "back_col": "&H90000000",
             "border_style": 1,
             "outline": outline_px,
             "shadow": shadow_px,
-            "fad": r"\fad(160,160)\blur0.5",
+            "fad": r"\fad(80,80)\blur0.35",
         },
         "warm_vlog_gold": {
             "primary": "&H007CE0FF",
-            "outline_col": "&H15080D16",
-            "back_col": "&H90060B14",
+            "outline_col": "&H00080D16",
+            "back_col": "&HA0060B14",
             "border_style": 1,
             "outline": outline_px + thick_bump,
             "shadow": shadow_px + thick_bump,
-            "fad": r"\fad(180,180)\blur0.4",
+            "fad": r"\fad(80,80)\blur0.3",
         },
         "mint_nature": {
             "primary": "&H00D4FFE8",
-            "outline_col": "&H20061C14",
-            "back_col": "&H85041812",
+            "outline_col": "&H00061C14",
+            "back_col": "&H96041812",
             "border_style": 1,
             "outline": outline_px,
             "shadow": shadow_px + thick_bump,
-            "fad": r"\fad(150,150)\blur0.5",
+            "fad": r"\fad(80,80)\blur0.35",
         },
         "cinema_box": {
             "primary": "&H00F8FAFC",
@@ -5712,12 +5736,12 @@ def srt_to_ass_file(
         },
         "highlight_bold": {
             "primary": "&H00FFFFFF",
-            "outline_col": "&H18000000",
-            "back_col": "&H88000000",
+            "outline_col": "&H00000000",
+            "back_col": "&HA0000000",
             "border_style": 1,
             "outline": outline_px + thick_bump,
             "shadow": shadow_px + thick_bump,
-            "fad": r"\fad(130,130)\blur0.4",
+            "fad": r"\fad(80,80)\blur0.3",
         },
     }
     st_cfg = presets.get(subtitle_style, presets["editorial_clean"])
