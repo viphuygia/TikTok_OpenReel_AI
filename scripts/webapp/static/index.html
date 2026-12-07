@@ -270,16 +270,26 @@
         <div id="shortform-projects-box" class="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">0. Chọn 1 hoặc Nhiều Project (Chạy Tuần Tự)</div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
               <button type="button" onclick="selectAutoProjectsMode('active')" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200">Chỉ Project hiện tại</button>
-              <button type="button" onclick="selectAutoProjectsMode('all_ready')" class="px-2 py-0.5 rounded bg-indigo-600/80 hover:bg-indigo-500 text-[10px] text-white font-semibold">Chọn tất cả sẵn sàng</button>
+              <button type="button" id="btn-proj-select-all-ready" onclick="selectAutoProjectsMode('all_ready')" class="px-2 py-0.5 rounded bg-indigo-600/80 hover:bg-indigo-500 text-[10px] text-white font-semibold">Chọn tất cả sẵn sàng</button>
+              <button type="button" onclick="selectAutoProjectsMode('none')" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-rose-600/40 border border-zinc-700 hover:border-rose-500/50 text-[10px] text-zinc-300 hover:text-rose-100">Bỏ chọn hết</button>
             </div>
           </div>
           <div id="auto-series-lock-banner" class="hidden flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-indigo-950/50 border border-indigo-500/45 text-[11px]">
             <span id="auto-series-lock-text" class="text-indigo-200 font-semibold">🔒 Đang khóa cụm Series</span>
             <button type="button" onclick="setSeriesLockState(false)" class="px-2 py-0.5 rounded bg-amber-600/30 hover:bg-amber-600/50 border border-amber-400/50 text-amber-100 font-semibold">🔓 Mở khóa Series</button>
           </div>
-          <div id="auto-project-checklist" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-1"></div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <input id="auto-proj-search" type="text" oninput="filterAutoProjectChecklist()" placeholder="🔍 Tìm nhanh tên project..." class="flex-1 min-w-[160px] rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1 text-[11px] text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+            <div class="inline-flex rounded-lg bg-zinc-950 border border-zinc-800 p-0.5 text-[10px]">
+              <button type="button" data-proj-filter="all" onclick="setAutoProjFilter('all')" class="px-2 py-0.5 rounded font-semibold bg-emerald-600 text-white">Tất cả</button>
+              <button type="button" data-proj-filter="brief" onclick="setAutoProjFilter('brief')" class="px-2 py-0.5 rounded font-medium text-zinc-300 hover:text-white">🛍️ Có Brief</button>
+              <button type="button" data-proj-filter="selected" onclick="setAutoProjFilter('selected')" class="px-2 py-0.5 rounded font-medium text-zinc-300 hover:text-white">✅ Đang chọn</button>
+            </div>
+          </div>
+          <div id="auto-proj-selected-bar" class="hidden flex flex-wrap items-center gap-1.5 rounded-lg bg-emerald-950/30 border border-emerald-500/35 px-2.5 py-1.5 text-[11px]"></div>
+          <div id="auto-project-checklist" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-1"></div>
         </div>
 
         <!-- Multi-Project Pager & Inherit from Project #1 (for both Short & Long) -->
@@ -611,73 +621,35 @@
           </div>
         </div>
 
-        <!-- 3 Engine Cards -->
-        <div id="shortform-engine-box" class="space-y-1.5">
-          <div class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">1. Chọn Engine Dựng Video</div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <label id="eng-card-remotion_classic" onclick="selectAutoEngine('remotion_classic')" class="cursor-pointer rounded-xl border-2 border-emerald-500 bg-emerald-950/25 p-3 space-y-1 transition">
-              <div class="flex items-center justify-between">
-                <span class="font-semibold text-white">🎬 Remotion Classic</span>
-                <input type="radio" name="auto-render-engine" value="remotion_classic" checked class="text-emerald-500" />
-              </div>
-              <p class="text-[11px] text-zinc-300">Giữ nguyên 100% cấu hình &amp; bố cục hiện tại.</p>
-            </label>
-            <label id="eng-card-remotion_innovation" onclick="selectAutoEngine('remotion_innovation')" class="cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900/70 p-3 space-y-1 transition">
-              <div class="flex items-center justify-between">
-                <span class="font-semibold text-purple-200">⚡ Innovation Remotion</span>
-                <input type="radio" name="auto-render-engine" value="remotion_innovation" class="text-purple-500" />
-              </div>
-              <p class="text-[11px] text-zinc-300">Nâng cấp Motion: tách nhịp, spring nảy, Living Clips, Karaoke động.</p>
-            </label>
-            <label id="eng-card-hyperframes" onclick="selectAutoEngine('hyperframes')" class="cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900/70 p-3 space-y-1 transition">
-              <div class="flex items-center justify-between">
-                <span class="font-semibold text-cyan-200">🌐 HyperFrames</span>
-                <input type="radio" name="auto-render-engine" value="hyperframes" class="text-cyan-500" />
-              </div>
-              <p class="text-[11px] text-zinc-300">HTML5 + GSAP Timeline Engine. <span id="hf-status-badge" class="text-cyan-300 font-semibold">Đang kiểm tra...</span></p>
-            </label>
+        <!-- 1. Output Style Selector (replaces low-level Engine & Batch 3 controls) -->
+        <div id="shortform-style-box" class="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">1. Phong Cách Dựng Video (Output Style)</div>
+            <button type="button" id="btn-toggle-multi-style" onclick="toggleMultiStylePanel()" class="px-2.5 py-1 rounded-md bg-purple-600/20 hover:bg-purple-600/35 border border-purple-500/40 text-[11px] font-semibold text-purple-200 transition">+ Render nhiều phong cách</button>
           </div>
-        </div>
-
-        <!-- Engine-specific options -->
-        <div id="auto-innovation-opts" class="hidden rounded-xl bg-purple-950/25 border border-purple-500/35 p-3 space-y-2">
-          <div class="font-semibold text-purple-200 flex items-center justify-between gap-2">
-            <span>Phong cách Innovation Remotion</span>
-            <span id="auto-inno-mix-badge" class="hidden text-[10px] font-medium px-2 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/40 text-purple-200">🎲 Đang Mix tự động</span>
-          </div>
-          <select id="auto-innovation-preset" onchange="syncInnovationPresetUi(this.value)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-            <option value="kinetic_pop">⚡ Kinetic Pop (Chốt đơn nhanh · Thẻ nổi bật nảy Spring)</option>
-            <option value="flash_deal_banner">🔥 Flash Sale / Giỏ Hàng Đỏ Vàng (Deal hời · Giá sốc · CTA mạnh)</option>
-            <option value="koc_authentic">🛍️ KOC Trải Nghiệm Thật (Thẻ review ấm áp, tự nhiên)</option>
-            <option value="before_after_card">✨ So Sánh &amp; Chứng Minh Công Dụng (Dầu gội / Skincare / Gia dụng)</option>
-            <option value="magazine_split">📰 Magazine Editorial (Mỹ phẩm sạch sang chuẩn tạp chí)</option>
-            <option value="neon_pulse">💜 Neon Pulse (Công nghệ / Phụ kiện viền phát sáng)</option>
+          <select id="auto-output-style" onchange="syncOutputStyleUi(this.value)" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+            <option value="classic_dna" data-style-scope="all">🎬 Chuẩn DNA Kênh (Tối giản · Nhanh · Ổn định)</option>
+            <option value="kinetic_pop" data-style-scope="all" selected>⚡ Kinetic Pop (Nhịp nhanh · Thẻ nổi bật nảy Spring)</option>
+            <option value="flash_deal_banner" data-style-scope="short_shop">🔥 Flash Sale / Giỏ Hàng Đỏ Vàng (Deal hời · Giá sốc · CTA mạnh)</option>
+            <option value="koc_authentic" data-style-scope="short_shop">🛍️ KOC Trải Nghiệm Thật (Thẻ review ấm áp, tự nhiên)</option>
+            <option value="before_after_card" data-style-scope="short_shop">✨ So Sánh &amp; Chứng Minh Công Dụng (Dầu gội / Skincare / Gia dụng)</option>
+            <option value="magazine_split" data-style-scope="all">📰 Magazine Editorial (Sạch sang chuẩn tạp chí)</option>
+            <option value="neon_pulse" data-style-scope="all">💜 Neon Pulse (Hiện đại / Công nghệ viền phát sáng)</option>
           </select>
-        </div>
-
-        <!-- Export Mode -->
-        <div id="shortform-batch-box" class="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 space-y-2">
-          <div class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">2. Chế Độ Xuất &amp; Kịch Bản</div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <label class="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-950/60 px-3 py-2 cursor-pointer">
-              <input type="radio" name="auto-batch-mode" value="single" checked onchange="updateAutoModalMixUi()" class="text-emerald-500" />
-              <span>🚀 Xuất 1 Video (Kịch bản đang chọn)</span>
-            </label>
-            <label class="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-950/60 px-3 py-2 cursor-pointer">
-              <input type="radio" name="auto-batch-mode" value="batch3" onchange="updateAutoModalMixUi()" class="text-purple-500" />
-              <span>🎬 Xuất Cả 3 Kịch Bản (.MP4 x3)</span>
-            </label>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+            <span>Chọn 1 phong cách chuẩn đẹp, hoặc bấm <b>+ Render nhiều phong cách</b> để xuất nhiều bản tuần tự.</span>
+            <span id="multi-style-count-badge" class="hidden px-2 py-0.5 rounded-md bg-purple-600/25 border border-purple-400/50 text-[10px] font-semibold text-purple-200"></span>
           </div>
-          <label id="wrap-batch-mix-style" class="flex items-center gap-2 text-purple-300 cursor-pointer pt-1">
-            <input id="chk-batch-mix" type="checkbox" checked onchange="updateAutoModalMixUi()" class="rounded bg-zinc-800 border-purple-500 text-purple-500" />
-            <span>🎲 Mix Ngẫu Nhiên 3 Style (Random Theme, Layout, BGM, Màu &amp; Đảo thứ tự cảnh)</span>
-          </label>
-          <label id="wrap-mix-engines" class="flex items-center gap-2 text-cyan-300 cursor-pointer">
-            <input id="chk-batch-mix-engines" type="checkbox" checked class="rounded bg-zinc-800 border-cyan-500 text-cyan-500" />
-            <span>🔀 Mix cả 3 Engine cho 3 video (Classic + Innovation + HyperFrames)</span>
-          </label>
-          <div id="auto-mix-notice" class="hidden rounded-lg bg-purple-950/40 border border-purple-500/40 px-3 py-2 text-[11px] text-purple-200">
-            🎲 Đang bật <b>Mix Ngẫu Nhiên 3 Style</b>: mỗi lần bấm chạy sẽ random 3 bộ Theme, Layout, Phong cách, Nhạc nền &amp; Đảo cảnh khác nhau (không cố định theo ô chọn lẻ bên dưới).
+          <div id="wrap-multi-style-panel" class="hidden rounded-lg bg-zinc-950/90 border border-purple-500/35 p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-300">
+              <span>Chọn 2+ phong cách để <b class="text-purple-200">xếp hàng chạy tuần tự từng bản</b> (mỗi bản 1 MP4 riêng)</span>
+              <button type="button" onclick="clearMultiStyles()" class="shrink-0 text-zinc-400 hover:text-white underline">Bỏ chọn</button>
+            </div>
+            <div id="multi-style-chips" class="flex flex-wrap gap-1.5"></div>
+            <label id="wrap-multi-style-vary-script" class="flex items-center gap-2 text-[11px] text-emerald-300 cursor-pointer pt-1 border-t border-zinc-800/80">
+              <input id="chk-multi-style-vary-script" type="checkbox" checked class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
+              <span>🔀 Tự động đổi kịch bản (A/B/C) cho từng phong cách để tránh trùng lặp đa kênh</span>
+            </label>
           </div>
         </div>
 
@@ -6440,15 +6412,107 @@
       }
     }
 
+    state.autoProjFilter = 'all';
+
+    function setAutoProjFilter(mode) {
+      state.autoProjFilter = (mode === 'brief' || mode === 'selected') ? mode : 'all';
+      document.querySelectorAll('[data-proj-filter]').forEach((btn) => {
+        const active = btn.dataset.projFilter === state.autoProjFilter;
+        btn.className = active
+          ? 'px-2 py-0.5 rounded font-semibold bg-emerald-600 text-white'
+          : 'px-2 py-0.5 rounded font-medium text-zinc-300 hover:text-white';
+      });
+      filterAutoProjectChecklist();
+    }
+
+    function filterAutoProjectChecklist() {
+      const q = String(document.getElementById('auto-proj-search')?.value || '').trim().toLowerCase();
+      const filterMode = state.autoProjFilter || 'all';
+      const box = document.getElementById('auto-project-checklist');
+      if (!box) return;
+      box.querySelectorAll('label[data-proj-item]').forEach((lbl) => {
+        const cb = lbl.querySelector('input[name="auto-proj-id"]');
+        const nameLc = String(lbl.dataset.projNameLc || '').toLowerCase();
+        const briefOk = lbl.dataset.briefReady === '1';
+        const isChecked = !!cb?.checked;
+        let show = true;
+        if (q && !nameLc.includes(q)) show = false;
+        if (show && filterMode === 'brief' && !briefOk) show = false;
+        if (show && filterMode === 'selected' && !isChecked) show = false;
+        lbl.classList.toggle('hidden', !show);
+      });
+    }
+
+    function uncheckAutoProject(pid) {
+      if (state._seriesLocked) {
+        return toast('Cụm Series đang khóa — bấm "🔓 Mở khóa Series" nếu muốn đổi Project!', 'warn');
+      }
+      const cb = Array.from(document.querySelectorAll('input[name="auto-proj-id"]')).find((el) => el.value === pid);
+      if (cb && !cb.disabled) {
+        cb.checked = false;
+        onAutoProjectSelectionChange();
+      }
+    }
+
+    function syncAutoProjectSelectionUi() {
+      const boxes = Array.from(document.querySelectorAll('input[name="auto-proj-id"]'));
+      const selected = [];
+      const isLong = state.pipelineCategory === 'long_vlog';
+      const scm = isLong ? 'brand_brief' : (state.shortContentMode || 'brand_brief');
+      let shopReadyCount = 0;
+      let clipReadyCount = 0;
+      boxes.forEach((cb) => {
+        const lbl = cb.closest('label[data-proj-item]');
+        if (!cb.disabled) {
+          clipReadyCount += 1;
+          if (cb.dataset.briefReady === '1') shopReadyCount += 1;
+        }
+        if (cb.checked) {
+          selected.push({ id: cb.value, name: cb.dataset.projName || cb.value });
+        }
+        if (lbl && !state._seriesLocked) {
+          if (cb.disabled) {
+            lbl.className = 'flex items-center gap-2 rounded-lg border px-2.5 py-1.5 border-zinc-800/70 bg-zinc-950/30 opacity-50 cursor-not-allowed';
+          } else if (cb.checked) {
+            lbl.className = 'flex items-center gap-2 rounded-lg border-2 px-2.5 py-1.5 border-emerald-500 bg-emerald-950/35 shadow-sm cursor-pointer';
+          } else {
+            lbl.className = 'flex items-center gap-2 rounded-lg border px-2.5 py-1.5 border-zinc-700 bg-zinc-950/60 hover:border-zinc-500 cursor-pointer';
+          }
+        }
+      });
+      const allBtn = document.getElementById('btn-proj-select-all-ready');
+      if (allBtn) {
+        allBtn.textContent = (!isLong && scm === 'brand_brief')
+          ? `Chọn tất cả có Brief (${shopReadyCount})`
+          : `Chọn tất cả sẵn sàng (${clipReadyCount})`;
+      }
+      const bar = document.getElementById('auto-proj-selected-bar');
+      if (bar) {
+        if (!selected.length) {
+          bar.classList.add('hidden');
+          bar.innerHTML = '';
+        } else {
+          bar.classList.remove('hidden');
+          bar.innerHTML = `<span class="text-emerald-200 font-semibold shrink-0">Đã chọn (${selected.length}):</span>` +
+            selected.map((p) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600/25 border border-emerald-400/50 text-emerald-100 text-[10px] font-medium"><span>${escapeHtml(p.name)}</span>${state._seriesLocked ? '' : `<button type="button" onclick="uncheckAutoProject('${escapeHtml(p.id)}')" class="text-emerald-200 hover:text-white font-bold">✕</button>`}</span>`).join('');
+        }
+      }
+      filterAutoProjectChecklist();
+    }
+
     function selectAutoProjectsMode(mode) {
       if (state._seriesLocked) {
         return toast('Cụm Series đang khóa — bấm "🔓 Mở khóa Series" nếu muốn đổi Project!', 'warn');
       }
+      const isLong = state.pipelineCategory === 'long_vlog';
+      const scm = isLong ? 'brand_brief' : (state.shortContentMode || 'brand_brief');
       const boxes = document.querySelectorAll('input[name="auto-proj-id"]');
       boxes.forEach((cb) => {
         if (cb.disabled) { cb.checked = false; return; }
-        if (mode === 'all_ready') {
-          cb.checked = true;
+        if (mode === 'none') {
+          cb.checked = false;
+        } else if (mode === 'all_ready') {
+          cb.checked = (!isLong && scm === 'brand_brief') ? (cb.dataset.briefReady === '1') : true;
         } else {
           cb.checked = cb.dataset.isActive === '1';
         }
@@ -6514,7 +6578,7 @@
                   : (isLong ? `✅ ${rawCnt} thô · Sẵn sàng` : `🎬 ${rawCnt} thô · Chưa có Brief (Dùng Story hoặc điền Brief)`));
             statusCls = hasRaw && (isLong || p.ready) ? 'text-emerald-300/90' : (hasRaw ? 'text-cyan-300/90' : 'text-amber-300');
           }
-          return `<label class="flex items-center gap-2 rounded-lg border px-2.5 py-1.5 ${cardCls}">
+          return `<label data-proj-item="1" data-proj-id="${escapeHtml(p.id)}" data-proj-name-lc="${escapeHtml(String(p.name || p.id).toLowerCase())}" data-brief-ready="${p.ready ? '1' : '0'}" class="flex items-center gap-2 rounded-lg border px-2.5 py-1.5 ${cardCls}">
             <input type="checkbox" name="auto-proj-id" value="${escapeHtml(p.id)}" data-is-active="${isAct ? '1' : '0'}" data-raw-count="${rawCnt}" data-brief-ready="${p.ready ? '1' : '0'}" data-proj-name="${escapeHtml(p.name)}" onchange="onAutoProjectSelectionChange()" ${checked} ${disabled} class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
             <div class="min-w-0 flex-1">
               <div class="font-semibold text-zinc-100 truncate">${escapeHtml(p.name)}${isInSeries ? ` <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/30 text-indigo-200">🔒 Tập ${seriesEpTag}</span>` : (isAct && lCnt === 0 ? ' <span class="text-[10px] text-emerald-400">(Đang mở)</span>' : '')}</div>
@@ -6522,47 +6586,50 @@
             </div>
           </label>`;
         }).join('');
+        syncAutoProjectSelectionUi();
       } catch (e) {}
     }
 
-    function updateAutoModalMixUi() {
-      const batchMode = state.pipelineCategory === 'long_vlog' ? 'single' : (document.querySelector('input[name="auto-batch-mode"]:checked')?.value || 'single');
-      const mixOn = !!document.getElementById('chk-batch-mix')?.checked;
-      const isBatch3 = batchMode === 'batch3';
-      const isRandom3 = isBatch3 && mixOn;
-      const notice = document.getElementById('auto-mix-notice');
-      const wrapMixStyle = document.getElementById('wrap-batch-mix-style');
-      const wrapMixEng = document.getElementById('wrap-mix-engines');
-      const singleGrid = document.getElementById('auto-single-style-grid');
-      const innoBox = document.getElementById('auto-innovation-opts');
-      const innoBadge = document.getElementById('auto-inno-mix-badge');
-      if (notice) notice.classList.toggle('hidden', !isRandom3);
-      if (wrapMixStyle) wrapMixStyle.classList.toggle('hidden', !isBatch3);
-      if (wrapMixEng) wrapMixEng.classList.toggle('hidden', !isBatch3);
-      if (singleGrid) singleGrid.classList.toggle('opacity-45', isRandom3);
-      if (innoBox) innoBox.classList.toggle('opacity-55', isRandom3);
-      if (innoBadge) innoBadge.classList.toggle('hidden', !isRandom3);
+    function resolveEngineFromOutputStyle(styleId) {
+      const s = String(styleId || 'kinetic_pop').trim() || 'kinetic_pop';
+      if (s === 'classic_dna') {
+        return { render_engine: 'remotion_classic', innovation_preset: 'kinetic_pop' };
+      }
+      return { render_engine: 'remotion_innovation', innovation_preset: s };
     }
 
-    function selectAutoEngine(engine) {
-      const radios = document.querySelectorAll('input[name="auto-render-engine"]');
-      radios.forEach((r) => { r.checked = r.value === engine; });
-      const cards = {
-        remotion_classic: 'border-emerald-500 bg-emerald-950/25',
-        remotion_innovation: 'border-purple-500 bg-purple-950/25',
-        hyperframes: 'border-cyan-500 bg-cyan-950/25',
-      };
-      ['remotion_classic', 'remotion_innovation', 'hyperframes'].forEach((k) => {
-        const el = document.getElementById(`eng-card-${k}`);
-        if (!el) return;
-        el.className = `cursor-pointer rounded-xl p-3 space-y-1 transition ${
-          k === engine ? `border-2 ${cards[k]}` : 'border border-zinc-700 bg-zinc-900/70'
-        }`;
-      });
-      const innoBox = document.getElementById('auto-innovation-opts');
-      if (innoBox) innoBox.classList.toggle('hidden', engine !== 'remotion_innovation');
+    function resolveOutputStyleFromEnginePreset(engine, preset) {
+      const eng = String(engine || '').trim();
+      const pre = String(preset || 'kinetic_pop').trim() || 'kinetic_pop';
+      if (eng === 'remotion_classic') return 'classic_dna';
+      return pre;
+    }
+
+    function syncOutputStyleUi(styleId) {
+      const resolved = resolveEngineFromOutputStyle(styleId || document.getElementById('auto-output-style')?.value || 'kinetic_pop');
       const tab3Eng = document.getElementById('rm-render-engine');
-      if (tab3Eng) tab3Eng.value = engine;
+      if (tab3Eng) tab3Eng.value = resolved.render_engine;
+      const tab3Inno = document.getElementById('rm-innovation-preset');
+      if (tab3Inno) tab3Inno.value = resolved.innovation_preset;
+      if (state.activeConfigProjId && state.pipelineCategory !== 'long_vlog' && typeof captureCurrentModalConfig === 'function') {
+        captureCurrentModalConfig(state.activeConfigProjId);
+      }
+    }
+
+    function updateAutoModalMixUi() {
+      if (typeof renderMultiStyleChips === 'function') renderMultiStyleChips();
+    }
+
+    function selectAutoEngine(engine, preset = '') {
+      const styleSel = document.getElementById('auto-output-style');
+      if (styleSel) {
+        const curPre = preset || (styleSel.value && styleSel.value !== 'classic_dna' ? styleSel.value : 'kinetic_pop');
+        const targetStyle = resolveOutputStyleFromEnginePreset(engine, curPre);
+        const opt = Array.from(styleSel.options).find((o) => o.value === targetStyle && !o.disabled && !o.hidden);
+        if (opt) styleSel.value = targetStyle;
+      }
+      const tab3Eng = document.getElementById('rm-render-engine');
+      if (tab3Eng && engine) tab3Eng.value = engine;
     }
 
     state.bgmTracks = state.bgmTracks || [];
@@ -6778,12 +6845,9 @@
         const el360 = document.getElementById('chk-auto-render-360p');
         if (el360 && saved360 !== null) el360.checked = (saved360 === '1');
       } catch (e) {}
-      const tab3Eng = document.getElementById('rm-render-engine')?.value || 'remotion_classic';
-      selectAutoEngine(tab3Eng);
-
-      const innoSel = document.getElementById('auto-innovation-preset');
-      const tab3Inno = document.getElementById('rm-innovation-preset');
-      if (innoSel && tab3Inno) innoSel.value = tab3Inno.value;
+      const tab3Eng = document.getElementById('rm-render-engine')?.value || 'remotion_innovation';
+      const tab3Inno = document.getElementById('rm-innovation-preset')?.value || 'kinetic_pop';
+      selectAutoEngine(tab3Eng, tab3Inno);
 
       const transSel = document.getElementById('auto-transition-level');
       const tab3Trans = document.getElementById('rm-transition-level');
@@ -6802,6 +6866,7 @@
       await loadBgmTracks();
       if (typeof loadInsertClipOptions === 'function') await loadInsertClipOptions(false);
       if (typeof resetMultiVibeSelection === 'function') resetMultiVibeSelection();
+      if (typeof resetMultiStyleSelection === 'function') resetMultiStyleSelection();
 
       await renderAutoProjectChecklist(preferredProjectId);
 
@@ -6822,6 +6887,7 @@
         }
       }
       if (typeof syncContentVibeOptionsByMode === 'function') syncContentVibeOptionsByMode();
+      if (typeof syncOutputStyleOptionsByMode === 'function') syncOutputStyleOptionsByMode();
 
       updateAutoModalMixUi();
       renderAutoQueuePanel();
@@ -6881,12 +6947,14 @@
       if (state.activeConfigProjId) {
         captureCurrentModalConfig(state.activeConfigProjId);
       }
-      const engine = document.querySelector('input[name="auto-render-engine"]:checked')?.value || 'remotion_classic';
-      const innoPreset = document.getElementById('auto-innovation-preset')?.value || 'kinetic_pop';
+      const outStyle = document.getElementById('auto-output-style')?.value || 'kinetic_pop';
+      const resolvedStyle = resolveEngineFromOutputStyle(outStyle);
+      const engine = resolvedStyle.render_engine;
+      const innoPreset = resolvedStyle.innovation_preset;
       const transLevel = document.getElementById('auto-transition-level')?.value || 'balanced';
       const themeVal = document.getElementById('auto-badge-theme')?.value || 'auto';
       const bgmVal = document.getElementById('auto-bgm-track')?.value || 'auto_ai';
-      const batchMode = state.pipelineCategory === 'long_vlog' ? 'single' : (document.querySelector('input[name="auto-batch-mode"]:checked')?.value || 'single');
+      const batchMode = 'single';
 
       // Sync back to Tab 3 controls
       const tab3Eng = document.getElementById('rm-render-engine');
@@ -7536,6 +7604,7 @@
                 ${sBadge}
                 <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${badgeCls}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span>
                 <span class="text-zinc-100 font-semibold truncate">${escapeHtml(pName)}</span>
+                ${!isL && item.styleLabel ? `<span class="px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-purple-200 text-[10px] shrink-0">${escapeHtml(item.styleLabel)}</span>` : ''}
                 <span class="text-zinc-400 truncate hidden sm:inline">· ${escapeHtml(item.vibeLabel || item.vibeId || '')}</span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
@@ -7826,11 +7895,15 @@
         }
       }
 
-      const batchMode = isLong ? 'single' : (document.querySelector('input[name="auto-batch-mode"]:checked')?.value || 'single');
-      const basePayload = buildCurrentAutoPipelinePayload(batchMode === 'batch3', []);
+      const basePayload = buildCurrentAutoPipelinePayload(false, []);
       const vibeSel = document.getElementById('auto-content-vibe');
+      const styleSel = document.getElementById('auto-output-style');
 
       const multiVibes = typeof getSelectedMultiVibes === 'function' ? getSelectedMultiVibes() : [];
+      const multiStyles = (!isLong && typeof getSelectedMultiStyles === 'function') ? getSelectedMultiStyles() : [];
+      const varyScript = !!document.getElementById('chk-multi-style-vary-script')?.checked;
+      let addedCnt = 0;
+
       checkedEls.forEach((el) => {
         const pid = el.value;
         const projName = el.dataset.projName || pid;
@@ -7853,28 +7926,48 @@
           const rawShortDur = Number(baseJobPayload.target_duration_sec || shortDurFallback);
           baseJobPayload.target_duration_sec = Math.min(90, Math.max(10, rawShortDur > 90 ? shortDurFallback : rawShortDur));
         }
-        const vibeList = multiVibes.length >= 2 ? multiVibes : [baseJobPayload.content_vibe || 'learned_dna'];
+        const vibeList = multiVibes.length >= 2 ? multiVibes : [baseJobPayload.content_vibe || (isLong ? 'travel_vlog' : 'learned_dna')];
+        const fallbackStyle = resolveOutputStyleFromEnginePreset(baseJobPayload.render_engine, baseJobPayload.innovation_preset);
+        const styleList = (!isLong && multiStyles.length >= 2) ? multiStyles : [fallbackStyle];
+
         vibeList.forEach((vId) => {
-          const jp = {
-            ...baseJobPayload,
-            content_vibe: vId,
-            content_vibes: [],
-            preserve_longform_script: multiVibes.length >= 2 ? false : !!baseJobPayload.preserve_longform_script,
-          };
-          const vibeOpt = vibeSel ? Array.from(vibeSel.options).find((o) => o.value === vId) : null;
-          state._renderQueue.push({
-            projectId: pid,
-            projectName: projName,
-            pipelineCategory: jp.pipeline_category,
-            durationSec: jp.target_duration_sec,
-            vibeId: vId,
-            vibeLabel: vibeOpt ? vibeOpt.textContent.trim() : vId,
-            payload: jp,
+          styleList.forEach((stId, stIdx) => {
+            const stCfg = resolveEngineFromOutputStyle(stId);
+            const jp = {
+              ...baseJobPayload,
+              content_vibe: vId,
+              content_vibes: [],
+              output_styles: [],
+              preserve_longform_script: (multiVibes.length >= 2 || styleList.length >= 2) ? false : !!baseJobPayload.preserve_longform_script,
+            };
+            if (!isLong) {
+              jp.render_engine = stCfg.render_engine;
+              jp.innovation_preset = stCfg.innovation_preset;
+              jp.batch_all_scripts = false;
+              jp.mix_variants = false;
+              if (styleList.length >= 2 && varyScript) {
+                jp.selected_option_id = `opt${(stIdx % 3) + 1}`;
+              }
+            }
+            const vibeOpt = vibeSel ? Array.from(vibeSel.options).find((o) => o.value === vId) : null;
+            const styleOpt = styleSel ? Array.from(styleSel.options).find((o) => o.value === stId) : null;
+            const shortStyleTag = styleOpt ? styleOpt.textContent.trim().split('(')[0].trim() : stId;
+            state._renderQueue.push({
+              projectId: pid,
+              projectName: projName,
+              pipelineCategory: jp.pipeline_category,
+              durationSec: jp.target_duration_sec,
+              vibeId: vId,
+              vibeLabel: vibeOpt ? vibeOpt.textContent.trim() : vId,
+              styleId: stId,
+              styleLabel: shortStyleTag,
+              payload: jp,
+            });
+            addedCnt += 1;
           });
         });
       });
 
-      const addedCnt = checkedEls.length * (multiVibes.length >= 2 ? multiVibes.length : 1);
       renderAutoQueuePanel();
       toast(`Đã thêm ${addedCnt} tác vụ (${isLong ? 'Clip Dài' : 'Video Ngắn'}) vào hàng đợi tuần tự!`, 'success');
     }
@@ -7900,7 +7993,7 @@
         if (isLong) {
           visible = (scope === 'long_vlog');
         } else if (scm === 'story_note') {
-          visible = (scope === 'short_all' || scope === 'long_vlog');
+          visible = (scope === 'long_vlog');
         } else {
           visible = (scope === 'short_all' || scope === 'short_shop');
         }
@@ -7909,8 +8002,31 @@
       });
       const curOpt = sel.options[sel.selectedIndex];
       if (!curOpt || curOpt.hidden || curOpt.disabled) {
-        sel.value = isLong ? 'travel_vlog' : 'learned_dna';
+        sel.value = isLong ? 'travel_vlog' : (scm === 'story_note' ? 'daily_story' : 'learned_dna');
       }
+    }
+
+    function syncOutputStyleOptionsByMode() {
+      const sel = document.getElementById('auto-output-style');
+      const isLong = state.pipelineCategory === 'long_vlog';
+      const scm = isLong ? 'brand_brief' : (state.shortContentMode || 'brand_brief');
+      if (sel) {
+        Array.from(sel.options).forEach((opt) => {
+          const scope = opt.dataset.styleScope || 'all';
+          const visible = (scm === 'story_note') ? (scope !== 'short_shop') : true;
+          opt.hidden = !visible;
+          opt.disabled = !visible;
+        });
+        const curOpt = sel.options[sel.selectedIndex];
+        if (!curOpt || curOpt.hidden || curOpt.disabled) {
+          sel.value = 'kinetic_pop';
+        }
+      }
+      if (scm === 'story_note' && Array.isArray(state.multiStyles) && state.multiStyles.length) {
+        const allowed = new Set(Array.from(sel?.options || []).filter((o) => !o.hidden && !o.disabled).map((o) => o.value));
+        state.multiStyles = state.multiStyles.filter((s) => allowed.has(s));
+      }
+      if (typeof renderMultiStyleChips === 'function') renderMultiStyleChips();
     }
 
     function setShortContentMode(mode) {
@@ -7933,6 +8049,8 @@
       if (pBrief) pBrief.classList.toggle('hidden', m !== 'brand_brief');
       if (pStory) pStory.classList.toggle('hidden', m !== 'story_note');
       syncContentVibeOptionsByMode();
+      syncOutputStyleOptionsByMode();
+      syncAutoProjectSelectionUi();
     }
 
     function getCheckedAutoProjectIds() {
@@ -7946,8 +8064,8 @@
       if (!pid) return null;
       const prev = state.projConfigMap[pid] || {};
       const isLong = state.pipelineCategory === 'long_vlog';
-      const batchMode = document.querySelector('input[name="auto-batch-mode"]:checked')?.value || 'single';
-      const engine = document.querySelector('input[name="auto-render-engine"]:checked')?.value || 'remotion_classic';
+      const outStyleVal = document.getElementById('auto-output-style')?.value || 'kinetic_pop';
+      const resolvedStyle = resolveEngineFromOutputStyle(outStyleVal);
       const shortDurRaw = parseFloat(document.getElementById('shortform-duration-sec')?.value || document.getElementById('global-target-duration')?.value || '30') || 30.0;
       const cfg = {
         ...prev,
@@ -8003,11 +8121,13 @@
         insert_title_on_opening: document.getElementById('chk-longform-title-on-opening')?.checked !== false,
         longform_random_mode: false,
         longform_random_count: 1,
-        render_engine: engine,
-        innovation_preset: document.getElementById('auto-innovation-preset')?.value || 'kinetic_pop',
-        batch_all_scripts: batchMode === 'batch3',
-        mix_variants: !!document.getElementById('chk-batch-mix')?.checked,
-        mix_engines: !!document.getElementById('chk-batch-mix-engines')?.checked,
+        render_engine: resolvedStyle.render_engine,
+        innovation_preset: resolvedStyle.innovation_preset,
+        output_styles: isLong ? [] : getSelectedMultiStyles(),
+        multi_style_vary_script: !!document.getElementById('chk-multi-style-vary-script')?.checked,
+        batch_all_scripts: false,
+        mix_variants: false,
+        mix_engines: false,
         aspect_ratio: document.getElementById('auto-aspect-ratio')?.value || '16:9',
         content_vibe: document.getElementById('auto-content-vibe')?.value || (isLong ? 'outdoor_picnic' : 'learned_dna'),
         pacing_preset: document.getElementById('auto-pacing-preset')?.value || 'auto',
@@ -8083,6 +8203,7 @@
         setVal('short-story-note', cfg.product_note);
       }
       if (cfg.short_content_mode) setShortContentMode(cfg.short_content_mode);
+      if (typeof syncOutputStyleOptionsByMode === 'function') syncOutputStyleOptionsByMode();
       setChk('chk-longform-preserve-script', cfg.preserve_longform_script);
       if (cfg.overview_enabled !== undefined) setChk('chk-overview-enabled', !!cfg.overview_enabled);
       if (cfg.overview_mode !== undefined) setVal('longform-overview-mode', cfg.overview_mode || 'trailer_montage');
@@ -8121,17 +8242,15 @@
         renderLongformClipList();
       }
 
-      if (cfg.render_engine && state.pipelineCategory !== 'long_vlog') selectAutoEngine(cfg.render_engine);
-      if (cfg.innovation_preset) {
-        setVal('auto-innovation-preset', cfg.innovation_preset);
-        setVal('rm-innovation-preset', cfg.innovation_preset);
+      if (state.pipelineCategory !== 'long_vlog') {
+        selectAutoEngine(cfg.render_engine || 'remotion_innovation', cfg.innovation_preset || 'kinetic_pop');
+        if (cfg.innovation_preset) setVal('rm-innovation-preset', cfg.innovation_preset);
+        if (Array.isArray(cfg.output_styles) && cfg.output_styles.length >= 2) {
+          state.multiStyles = [...cfg.output_styles];
+          if (typeof renderMultiStyleChips === 'function') renderMultiStyleChips();
+        }
+        setChk('chk-multi-style-vary-script', cfg.multi_style_vary_script !== false);
       }
-      const bMode = cfg.batch_all_scripts ? 'batch3' : 'single';
-      const bRadio = document.querySelector(`input[name="auto-batch-mode"][value="${bMode}"]`);
-      if (bRadio) bRadio.checked = true;
-      setChk('chk-batch-mix', cfg.mix_variants);
-      setChk('chk-batch-mix-engines', cfg.mix_engines);
-      updateAutoModalMixUi();
 
       if (typeof syncContentVibeOptionsByMode === 'function') syncContentVibeOptionsByMode();
       setVal('auto-aspect-ratio', cfg.aspect_ratio);
@@ -8366,6 +8485,7 @@
     }
 
     async function onAutoProjectSelectionChange() {
+      syncAutoProjectSelectionUi();
       if (state.pipelineCategory === 'long_vlog') {
         await syncLongformProjectsUi();
         const pid = state.activeConfigProjId || getActiveModalProjectId();
@@ -8612,8 +8732,7 @@
       document.getElementById('wrap-dual-voice-row')?.classList.toggle('hidden', !isLong);
       document.getElementById('auto-footer-draft-btns')?.classList.toggle('hidden', !isLong);
       document.getElementById('shortform-content-mode-box')?.classList.toggle('hidden', isLong);
-      document.getElementById('shortform-engine-box')?.classList.toggle('hidden', isLong);
-      document.getElementById('shortform-batch-box')?.classList.toggle('hidden', isLong);
+      document.getElementById('shortform-style-box')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-preserve-clips')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-pipeline-regen')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-auto-sfx')?.classList.toggle('hidden', isLong);
@@ -8645,7 +8764,7 @@
       if (sec3Title) {
         sec3Title.textContent = isLong
           ? '3. Giọng Đọc, Nhạc Nền & AI Đạo Diễn Vlog'
-          : '3. Giọng Đọc AI, Nhịp Dựng & Nhạc Nền (Dùng cho cả 3 Engine)';
+          : '2. Giọng Đọc AI, Nhịp Dựng & Nhạc Nền';
       }
       const stLabel = document.getElementById('wrap-auto-sticker-label');
       if (stLabel) {
@@ -8653,14 +8772,9 @@
           ? '✨ Sticker Động Vlog (AI Đạo diễn)'
           : '✨ Mức độ Sticker (Lottie + Chat)';
       }
-      if (isLong) {
-        document.getElementById('auto-innovation-opts')?.classList.add('hidden');
-      } else {
-        const curEng = document.querySelector('input[name="auto-render-engine"]:checked')?.value || 'remotion_classic';
-        document.getElementById('auto-innovation-opts')?.classList.toggle('hidden', curEng !== 'remotion_innovation');
-      }
 
       if (typeof syncContentVibeOptionsByMode === 'function') syncContentVibeOptionsByMode();
+      if (typeof syncOutputStyleOptionsByMode === 'function') syncOutputStyleOptionsByMode();
       if (isLong) {
         // Apply recommended unified settings for Long-Form Vlog (>90s)
         const ar = document.getElementById('auto-aspect-ratio');
@@ -9148,7 +9262,7 @@
       const regenerate_script = !!document.getElementById('chk-pipeline-regen')?.checked;
       const preserve_clips = getPreserveClipsFlag();
       const selected_option_id = state.workshop?.script_options?.selected_id || '';
-      const mix_variants = !!document.getElementById('chk-batch-mix')?.checked;
+      const mix_variants = false;
       const badge_style = document.getElementById('rm-badge-style')?.value || 'floral_plus_callouts';
       const visual_theme = document.getElementById('rm-badge-theme')?.value || 'auto';
       const layout_style = document.getElementById('rm-layout-style')?.value || 'full';
@@ -9156,14 +9270,16 @@
       const creative_mode = document.getElementById('rm-creative-mode')?.value || 'breakthrough_ai';
       const camera_intensity = document.getElementById('rm-camera-intensity')?.value || 'dynamic_ai';
       const bgm_track = document.getElementById('rm-bgm-track')?.value || 'auto_ai';
-      const render_engine = document.getElementById('rm-render-engine')?.value || 'remotion_classic';
-      const innovation_preset = document.getElementById('auto-innovation-preset')?.value || document.getElementById('rm-innovation-preset')?.value || 'kinetic_pop';
+      const outStyleVal = document.getElementById('auto-output-style')?.value || 'kinetic_pop';
+      const resolvedStyle = resolveEngineFromOutputStyle(outStyleVal);
+      const render_engine = resolvedStyle.render_engine;
+      const innovation_preset = resolvedStyle.innovation_preset;
       const transition_level = document.getElementById('auto-transition-level')?.value || 'balanced';
       const icon_density = document.getElementById('auto-icon-density')?.value || 'balanced';
       const sticker_density = document.getElementById('auto-sticker-density')?.value || 'normal';
       const sticker_style = document.getElementById('auto-sticker-style')?.value || 'ai_director_rich';
       const disable_flash_shake = document.getElementById('chk-disable-flash-shake')?.checked !== false;
-      const mix_engines = !!document.getElementById('chk-batch-mix-engines')?.checked;
+      const mix_engines = false;
       const rawTtsSel = document.getElementById('auto-tts-engine')?.value || 'random_neural';
       const tts_engine = rawTtsSel.startsWith('f5_') ? 'f5_tts' : (rawTtsSel.startsWith('piper_') ? 'piper_tts' : 'edge_tts');
       const edge_voice = rawTtsSel.includes('namminh') ? 'vi-VN-NamMinhNeural' : 'vi-VN-HoaiMyNeural';
@@ -9226,6 +9342,8 @@
         bgm_volume,
         render_engine,
         innovation_preset,
+        output_styles: isLongVlog ? [] : (typeof getSelectedMultiStyles === 'function' ? getSelectedMultiStyles() : []),
+        multi_style_vary_script: !!document.getElementById('chk-multi-style-vary-script')?.checked,
         transition_level,
         icon_density,
         sticker_density,
@@ -11045,6 +11163,64 @@
         toast(e.message, 'error');
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = '📦 Chuyển ngay'; }
+      }
+    }
+
+    state.multiStyles = [];
+
+    function getSelectedMultiStyles() {
+      return Array.isArray(state.multiStyles) ? state.multiStyles.filter(Boolean) : [];
+    }
+
+    function resetMultiStyleSelection() {
+      state.multiStyles = [];
+      const wrap = document.getElementById('wrap-multi-style-panel');
+      if (wrap) wrap.classList.add('hidden');
+      renderMultiStyleChips();
+    }
+
+    function toggleMultiStylePanel() {
+      const wrap = document.getElementById('wrap-multi-style-panel');
+      if (!wrap) return;
+      wrap.classList.toggle('hidden');
+      renderMultiStyleChips();
+    }
+
+    function clearMultiStyles() {
+      state.multiStyles = [];
+      renderMultiStyleChips();
+    }
+
+    function toggleMultiStyleChip(styleId) {
+      const id = String(styleId || '').trim();
+      if (!id) return;
+      const cur = getSelectedMultiStyles();
+      const idx = cur.indexOf(id);
+      if (idx >= 0) cur.splice(idx, 1);
+      else cur.push(id);
+      state.multiStyles = cur;
+      renderMultiStyleChips();
+    }
+
+    function renderMultiStyleChips() {
+      const box = document.getElementById('multi-style-chips');
+      const sel = document.getElementById('auto-output-style');
+      const badge = document.getElementById('multi-style-count-badge');
+      const cur = new Set(getSelectedMultiStyles());
+      if (box && sel) {
+        const opts = Array.from(sel.options).filter((o) => o.value && !o.hidden && !o.disabled);
+        box.innerHTML = opts.map((o) => {
+          const active = cur.has(o.value);
+          return `<button type="button" onclick="toggleMultiStyleChip('${escapeHtml(o.value)}')" class="px-2 py-1 rounded-md border text-[10px] font-medium transition ${active ? 'bg-purple-600/35 border-purple-400 text-purple-100 shadow-sm' : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'}">${escapeHtml(o.textContent.trim())}</button>`;
+        }).join('');
+      }
+      if (badge) {
+        if (cur.size >= 2) {
+          badge.textContent = `🔁 Sẽ chạy tuần tự ${cur.size} phong cách`;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
       }
     }
 

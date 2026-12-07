@@ -234,10 +234,11 @@ def _infer_floral_parts(
     hook_text: str,
     title: str = "",
     brand_brief: dict[str, Any] | None = None,
+    story_mode: bool = False,
 ) -> tuple[str, str, str]:
-    brief = brand_brief or {}
-    b_brand = str(brief.get("brand") or "").strip()
-    raw_info = str(brief.get("usps") or brief.get("raw_brief") or "").strip()
+    brief = {} if story_mode else (brand_brief or {})
+    b_brand = "" if story_mode else str(brief.get("brand") or "").strip()
+    raw_info = "" if story_mode else str(brief.get("usps") or brief.get("raw_brief") or "").strip()
     if raw_info:
         first_seg = re.split(r"[\n;]+", raw_info)[0]
         first_seg = re.sub(r"\[[^\]]+\]", " ", first_seg)
@@ -252,12 +253,19 @@ def _infer_floral_parts(
             inf_cat = " ".join(seg_words[split_idx : split_idx + 4]).lower() if len(seg_words) > split_idx else "chính hãng deal hời"
             return inf_brand, inf_prod, inf_cat
 
-    combined = f"{title} {hook_text}".lower()
-    if "dell" in combined and "laptop" in combined:
-        return "LAPTOP", "DELL", "bền mượt giá hời"
+    if not story_mode:
+        combined = f"{title} {hook_text}".lower()
+        if "dell" in combined and "laptop" in combined:
+            return "LAPTOP", "DELL", "bền mượt giá hời"
     src = hook_text.strip() or title.strip()
     clean = re.sub(r"[^\w\sÀ-ỹà-ỹ0-9-]", " ", src).strip()
     words = [w for w in clean.split() if len(w) > 1]
+    if story_mode:
+        if len(words) >= 4:
+            return "STORY", " ".join(words[:3]).upper(), "nhật ký cảm xúc"
+        if len(words) >= 2:
+            return "STORY", " ".join(words[:2]).upper(), "khoảnh khắc thật"
+        return "STORY", "NHẬT KÝ", "khoảnh khắc đời thường"
     if b_brand and words:
         return b_brand.upper(), " ".join(words[:3]).upper(), "deal hời giỏ hàng"
     if len(words) >= 4:
@@ -420,7 +428,13 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
     dna = load_style_dna() if FILE_STYLE_DNA.exists() else update_style_dna()
     bgm_track = str(ov.get("bgm_track") or dna.get("bgm_track") or "bgm_upbeat_tiktok.wav")
     synced = sync_media_to_remotion_public(bgm_track=bgm_track)
-    brand_brief = load_brand_brief()
+    content_vibe = str(ov.get("content_vibe") or "learned_dna").strip()
+    vibe_meta = _style_dna_mod.get_content_vibe_meta(content_vibe)
+    is_story_or_vlog = (
+        bool(vibe_meta["is_vlog"])
+        or str(ov.get("short_content_mode") or "").strip().lower() == "story_note"
+    )
+    brand_brief = {} if is_story_or_vlog else load_brand_brief()
     rep_res = repair_subtitles_and_beats()
     words = ensure_words_json_from_srt()
 
@@ -589,7 +603,7 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
                 return ""
         return txt
 
-    brief_hook_fb = " - ".join(
+    brief_hook_fb = "" if is_story_or_vlog else " - ".join(
         p for p in (str(brand_brief.get("brand") or "").strip(), str(brand_brief.get("product_line") or "").strip()) if p
     )
     hook_text = (
@@ -598,15 +612,20 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
         or _clean_non_stale(hook_cfg.get("hook_text"))
         or _clean_non_stale(director_plan.get("best_hook"))
         or brief_hook_fb
-        or "Deal hời siêu xịn đừng bỏ lỡ!"
+        or ("Khoảnh khắc đáng nhớ" if is_story_or_vlog else "Deal hời siêu xịn đừng bỏ lỡ!")
+    )
+    story_cta_fb = (
+        str(vibe_meta.get("cta_default") or "").strip()
+        if vibe_meta["is_vlog"]
+        else "Lưu lại khoảnh khắc này nhé."
     )
     cta_text = (
         str(ov.get("cta_text") or "").strip()
         or str(selected_meta.get("cta_text") or "").strip()
-        or str(brand_brief.get("offer_cta") or "").strip()
-        or _clean_non_stale(hook_cfg.get("cta_text"))
+        or ("" if is_story_or_vlog else str(brand_brief.get("offer_cta") or "").strip())
+        or ("" if is_story_or_vlog else _clean_non_stale(hook_cfg.get("cta_text")))
         or _clean_non_stale(director_plan.get("cta_text"))
-        or "Chốt đơn ngay giỏ hàng góc trái 👇"
+        or (story_cta_fb if is_story_or_vlog else "Chốt đơn ngay giỏ hàng góc trái 👇")
     )
 
     palette = list(THEME_CALLOUT_PALETTES.get(resolved_theme) or dna.get("palette") or ["#FFF380", "#FFFFFF", "#FF4D6D"])
@@ -623,12 +642,17 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
 
     fb_dir = director_plan.get("floral_badge") if isinstance(director_plan.get("floral_badge"), dict) else {}
     safe_plan_title = _clean_non_stale(edit_plan.get("title"))
-    inf_brand, inf_prod, inf_cat = _infer_floral_parts(hook_text, safe_plan_title, brand_brief=brand_brief)
+    inf_brand, inf_prod, inf_cat = _infer_floral_parts(
+        hook_text,
+        safe_plan_title,
+        brand_brief=brand_brief,
+        story_mode=is_story_or_vlog,
+    )
     floral_badge = {
         "enabled": badge_style in ("floral_badge", "floral_plus_callouts"),
-        "brand": str(ov.get("brand") or brand_brief.get("brand") or _clean_non_stale(fb_dir.get("brand")) or inf_brand),
-        "productLine": str(ov.get("product_line") or brand_brief.get("product_line") or _clean_non_stale(fb_dir.get("product_line")) or inf_prod),
-        "category": str(ov.get("category") or brand_brief.get("category") or _clean_non_stale(fb_dir.get("category")) or inf_cat),
+        "brand": str(ov.get("brand") or ("" if is_story_or_vlog else brand_brief.get("brand")) or _clean_non_stale(fb_dir.get("brand")) or inf_brand),
+        "productLine": str(ov.get("product_line") or ("" if is_story_or_vlog else brand_brief.get("product_line")) or _clean_non_stale(fb_dir.get("product_line")) or inf_prod),
+        "category": str(ov.get("category") or ("" if is_story_or_vlog else brand_brief.get("category")) or _clean_non_stale(fb_dir.get("category")) or inf_cat),
         "brandColor": "#FFFFFF",
         "productColor": "#38BDF8",
         "categoryColor": "#FFF380",
@@ -682,10 +706,8 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
             }
         )
 
-    content_vibe = str(ov.get("content_vibe") or "learned_dna").strip()
-    vibe_meta = _style_dna_mod.get_content_vibe_meta(content_vibe)
-    if vibe_meta["is_vlog"]:
-        cta_text = str(ov.get("cta_text") or vibe_meta["cta_default"])
+    if is_story_or_vlog:
+        cta_text = str(ov.get("cta_text") or story_cta_fb or cta_text)
 
     cta_start = round(max(4.0, total_duration - 3.6), 2)
     if total_duration > 5.0:
@@ -850,7 +872,7 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
             pass
 
     props = {
-        "title": str(edit_plan.get("title") or ("Vlog Story" if vibe_meta["is_vlog"] else "TikTok Shop Review")),
+        "title": str(edit_plan.get("title") or ("Vlog Story" if is_story_or_vlog else "TikTok Shop Review")),
         "disclaimerText": str(ov.get("disclaimer_text") or "").strip(),
         "subtitleLang": subtitle_lang,
         "enSubtitles": en_subtitles,
@@ -901,7 +923,7 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
     # Global + Brand Banned Words guardrail across all rendered visual text & captions
     banned_list = _style_dna_mod.get_effective_banned_words(brand_brief)
     if banned_list:
-        props["title"] = _style_dna_mod.sanitize_banned_text(props["title"], banned_words=banned_list) or "TikTok Shop Review"
+        props["title"] = _style_dna_mod.sanitize_banned_text(props["title"], banned_words=banned_list) or ("Vlog Story" if is_story_or_vlog else "TikTok Shop Review")
         if isinstance(props.get("floralBadge"), dict):
             for fk in ("brand", "productLine", "category"):
                 if props["floralBadge"].get(fk):
@@ -916,7 +938,7 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
                 cleaned_fp = _style_dna_mod.sanitize_banned_text(cl["featurePill"], banned_words=banned_list)
                 cl["featurePill"] = (
                     (_style_dna_mod.strip_slop_emojis(cleaned_fp) if icon_density == "minimal" else cleaned_fp)
-                    or "🔥 Deal Hot"
+                    or ("✨ Khoảnh khắc" if is_story_or_vlog else "🔥 Deal Hot")
                 )
         for wd in props.get("words") or []:
             if wd.get("word"):
@@ -932,12 +954,12 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
                 wc_obj["tickerText"] = _style_dna_mod.strip_slop_emojis(cleaned_tk) if icon_density == "minimal" else cleaned_tk
             if wc_obj.get("ctaLabel"):
                 cleaned_cta = _style_dna_mod.sanitize_banned_text(wc_obj["ctaLabel"], banned_words=banned_list)
-                wc_obj["ctaLabel"] = cleaned_cta or "🛒 Giỏ Hàng Góc Trái"
+                wc_obj["ctaLabel"] = cleaned_cta or ("✨ Lưu Lại Xem Sau" if is_story_or_vlog else "🛒 Giỏ Hàng Góc Trái")
             for si, st in enumerate(wc_obj.get("stickerEvents") or []):
                 if isinstance(st, dict) and st.get("label"):
                     st["label"] = _style_dna_mod.strip_slop_emojis(
                         _style_dna_mod.sanitize_banned_text(st["label"], banned_words=banned_list)
-                    ) or "DEAL HOT"
+                    ) or ("STORY" if is_story_or_vlog else "DEAL HOT")
                     if not st.get("stickerAsset"):
                         st["stickerAsset"] = _style_dna_mod.resolve_animated_sticker_asset(str(st.get("emoji") or ""), si)
 

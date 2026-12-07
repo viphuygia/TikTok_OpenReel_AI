@@ -1174,6 +1174,8 @@ class RemotionRenderReq(BaseModel):
     bgm_volume: float | None = None
     render_engine: str = "remotion_classic"
     innovation_preset: str = "kinetic_pop"
+    output_styles: list[str] = Field(default_factory=list)
+    multi_style_vary_script: bool = True
     transition_level: str = "balanced"
     disable_flash_shake: bool = True
     icon_density: str = "balanced"
@@ -1223,6 +1225,8 @@ class OneClickPipelineReq(BaseModel):
     bgm_track: str = "auto_ai"
     render_engine: str = "remotion_classic"
     innovation_preset: str = "kinetic_pop"
+    output_styles: list[str] = Field(default_factory=list)
+    multi_style_vary_script: bool = True
     transition_level: str = "balanced"
     disable_flash_shake: bool = True
     icon_density: str = "balanced"
@@ -9577,7 +9581,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                     slot_engine = mix_prof.get("render_engine") or req.render_engine or "remotion_classic"
                     slot_wildcard = (
                         generate_ai_wildcard_style_spec(
-                            brief,
+                            None if is_story_mode else brief,
                             gemini_api_key=wildcard_cache_key,
                             sticker_density=req.sticker_density or "normal",
                             icon_density=req.icon_density or "balanced",
@@ -9585,6 +9589,8 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                             exclude_palettes=used_wc_palettes,
                             exclude_hook_layouts=used_wc_hooks,
                             exclude_sub_variants=used_wc_subs,
+                            content_vibe=("daily_story" if is_story_mode and not vibe_meta.get("is_vlog") else req_vibe),
+                            aspect_ratio=req_aspect,
                         )
                         if slot_engine in ("remotion_innovation", "hyperframes")
                         else None
@@ -9628,6 +9634,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                             "sfx_level": getattr(req, "sfx_level", "subtle") or "subtle",
                             "aspect_ratio": req_aspect,
                             "content_vibe": req_vibe,
+                            "short_content_mode": "story_note" if is_story_mode else "brand_brief",
                             "disclaimer_text": _resolve_effective_disclaimer(req, req_vibe, is_random_variant=False),
                             "subtitle_lang": str(getattr(req, "subtitle_lang", "vi") or "vi"),
                             "mute_voice": bool(getattr(req, "mute_voice", False)),
@@ -9825,10 +9832,12 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
         single_engine = req.render_engine or "remotion_classic"
         single_wildcard = (
             generate_ai_wildcard_style_spec(
-                brief,
+                None if is_story_mode else brief,
                 gemini_api_key=str(load_config().get("gemini_api_key") or ""),
                 sticker_density=req.sticker_density or "normal",
                 icon_density=req.icon_density or "balanced",
+                content_vibe=("daily_story" if is_story_mode and not vibe_meta.get("is_vlog") else req_vibe),
+                aspect_ratio=req_aspect,
             )
             if single_engine in ("remotion_innovation", "hyperframes")
             else None
@@ -9840,7 +9849,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             content_vibe=req_vibe,
             pacing_preset=getattr(req, "pacing_preset", "auto") or "auto",
             pipeline_category="short_tiktok",
-            title=str(brief.get("product_line") or brief.get("brand") or ""),
+            title="" if is_story_mode else str(brief.get("product_line") or brief.get("brand") or ""),
             product_note=note,
             use_ai=True,
             log_to_pipeline=True,
@@ -9863,6 +9872,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 "sfx_level": getattr(req, "sfx_level", "subtle") or "subtle",
                 "aspect_ratio": req_aspect,
                 "content_vibe": req_vibe,
+                "short_content_mode": "story_note" if is_story_mode else "brand_brief",
                 "disclaimer_text": _resolve_effective_disclaimer(req, req_vibe, is_random_variant=False),
                 "subtitle_lang": str(getattr(req, "subtitle_lang", "vi") or "vi"),
                 "mute_voice": bool(getattr(req, "mute_voice", False)),
@@ -9970,11 +9980,13 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "disclaimer_enabled",
             "batch_all_scripts", "mix_variants", "mix_engines",
             "preserve_clips", "regenerate_script", "force_tts", "disable_flash_shake",
-            "face_blur_enabled", "plate_blur_enabled", "insert_title_on_opening",
+            "face_blur_enabled", "plate_blur_enabled", "insert_title_on_opening", "multi_style_vary_script",
         )
         for bf_k in bool_fields:
             if bf_k in pc:
                 upd[bf_k] = bool(pc[bf_k])
+        if isinstance(pc.get("output_styles"), list):
+            upd["output_styles"] = [str(x).strip() for x in pc["output_styles"] if str(x).strip()]
         if "smoke_test_sec" in pc and pc["smoke_test_sec"] is not None:
             upd["smoke_test_sec"] = float(pc["smoke_test_sec"])
         if "insert_xfade_dur" in pc and pc["insert_xfade_dur"] is not None:
@@ -10028,10 +10040,54 @@ def _build_queue_job_req(base_req: OneClickPipelineReq, job: dict[str, Any]) -> 
     return pid, base_req.model_copy(update=upd)
 
 
+def _apply_output_style_to_update(style_id: str) -> dict[str, Any]:
+    s = str(style_id or "").strip() or "kinetic_pop"
+    if s == "classic_dna":
+        return {"render_engine": "remotion_classic", "innovation_preset": "kinetic_pop"}
+    return {"render_engine": "remotion_innovation", "innovation_preset": s}
+
+
 def _expand_req_to_queue_jobs(
     req: OneClickPipelineReq, all_projs: dict[str, dict[str, Any]] | None = None
 ) -> list[dict[str, Any]]:
     import uuid as _uuid
+
+    def _expand_by_output_styles(base_jreq: OneClickPipelineReq, p_id: str, p_name: str) -> list[dict[str, Any]]:
+        if _is_long_pipeline_req(base_jreq):
+            return [{"id": _uuid.uuid4().hex[:8], "project_id": p_id, "project_name": p_name, "req": base_jreq}]
+        raw_styles = [str(s).strip() for s in (getattr(base_jreq, "output_styles", None) or []) if str(s).strip()]
+        seen_s: list[str] = []
+        for s in raw_styles:
+            if s not in seen_s:
+                seen_s.append(s)
+        if len(seen_s) >= 2:
+            vary_script = bool(getattr(base_jreq, "multi_style_vary_script", True))
+            out_jobs: list[dict[str, Any]] = []
+            for idx_s, st in enumerate(seen_s):
+                upd_s: dict[str, Any] = {
+                    **_apply_output_style_to_update(st),
+                    "output_styles": [],
+                    "batch_all_scripts": False,
+                    "mix_variants": False,
+                }
+                if vary_script:
+                    upd_s["selected_option_id"] = f"opt{(idx_s % 3) + 1}"
+                out_jobs.append(
+                    {
+                        "id": _uuid.uuid4().hex[:8],
+                        "project_id": p_id,
+                        "project_name": p_name,
+                        "req": base_jreq.model_copy(update=upd_s),
+                    }
+                )
+            return out_jobs
+        if len(seen_s) == 1:
+            eff_s = base_jreq.model_copy(update={**_apply_output_style_to_update(seen_s[0]), "output_styles": []})
+            return [{"id": _uuid.uuid4().hex[:8], "project_id": p_id, "project_name": p_name, "req": eff_s}]
+        if getattr(base_jreq, "output_styles", None):
+            eff_s = base_jreq.model_copy(update={"output_styles": []})
+            return [{"id": _uuid.uuid4().hex[:8], "project_id": p_id, "project_name": p_name, "req": eff_s}]
+        return [{"id": _uuid.uuid4().hex[:8], "project_id": p_id, "project_name": p_name, "req": base_jreq}]
 
     def _expand_by_vibes(base_jreq: OneClickPipelineReq, p_id: str, p_name: str) -> list[dict[str, Any]]:
         raw_vs = [str(v).strip() for v in (getattr(base_jreq, "content_vibes", None) or []) if str(v).strip()]
@@ -10040,22 +10096,18 @@ def _expand_req_to_queue_jobs(
             if v not in seen_v:
                 seen_v.append(v)
         if len(seen_v) >= 2:
-            return [
-                {
-                    "id": _uuid.uuid4().hex[:8],
-                    "project_id": p_id,
-                    "project_name": p_name,
-                    "req": base_jreq.model_copy(
-                        update={
-                            "content_vibe": v,
-                            "content_vibes": [],
-                            "preserve_longform_script": False,
-                            "resume_from_checkpoint": False,
-                        }
-                    ),
-                }
-                for v in seen_v
-            ]
+            expanded_v: list[dict[str, Any]] = []
+            for v in seen_v:
+                v_req = base_jreq.model_copy(
+                    update={
+                        "content_vibe": v,
+                        "content_vibes": [],
+                        "preserve_longform_script": False,
+                        "resume_from_checkpoint": False,
+                    }
+                )
+                expanded_v.extend(_expand_by_output_styles(v_req, p_id, p_name))
+            return expanded_v
         eff_req = (
             base_jreq.model_copy(update={"content_vibe": seen_v[0], "content_vibes": []})
             if len(seen_v) == 1
@@ -10065,7 +10117,7 @@ def _expand_req_to_queue_jobs(
                 else base_jreq
             )
         )
-        return [{"id": _uuid.uuid4().hex[:8], "project_id": p_id, "project_name": p_name, "req": eff_req}]
+        return _expand_by_output_styles(eff_req, p_id, p_name)
 
     proj_map = all_projs if all_projs is not None else {p["id"]: p for p in pm_list_projects().get("projects", [])}
     jobs: list[dict[str, Any]] = []
