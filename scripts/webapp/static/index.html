@@ -6171,7 +6171,15 @@
         if (hist.length > 0 && (p.stopped || !p.running || hist.length > 1)) {
           sessEl.classList.remove('hidden');
           const hasRetryableErr = hist.some((x) => x.status === 'error' && x.retry_id);
-          sessEl.innerHTML = `<div class="flex items-center justify-between gap-2"><div class="text-[10px] text-cyan-300 font-semibold">📊 Kết quả trong lượt chạy (${hist.length} tác vụ):</div>${hasRetryableErr ? `<button type="button" onclick="retryFailedPipelineJobs([], true)" class="px-2 py-0.5 rounded bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-[10px] font-semibold text-emerald-100">▶️ Tiếp tất cả lỗi (Checkpoint)</button>` : ''}</div>` + hist.map((hItem) => {
+          const indexedHist = hist.map((hItem, origIdx) => ({ hItem, origIdx })).reverse();
+          const headerHtml = `<div class="flex items-center justify-between gap-2 mb-1">
+            <div class="text-[10px] text-cyan-300 font-semibold">📊 Kết quả trong lượt chạy (${hist.length} tác vụ):</div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${hasRetryableErr ? `<button type="button" onclick="retryFailedPipelineJobs([], true)" class="px-2 py-0.5 rounded bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-[10px] font-semibold text-emerald-100">▶️ Tiếp tất cả lỗi (Checkpoint)</button>` : ''}
+              <button type="button" onclick="dismissSessionHistory(null, true)" title="Đóng toàn bộ danh sách kết quả lượt chạy" class="px-2 py-0.5 rounded bg-zinc-800/90 hover:bg-rose-600/40 border border-zinc-700 hover:border-rose-400/50 text-[10px] font-semibold text-zinc-300 hover:text-rose-100">✕ Đóng tất cả</button>
+            </div>
+          </div>`;
+          const rowsHtml = indexedHist.map(({ hItem, origIdx }) => {
             const isL = hItem.pipeline_category === 'long_vlog';
             const stIcon = hItem.status === 'done' ? '✅' : (hItem.status === 'stopped' ? '⏹️' : '❌');
             const stCls = hItem.status === 'done'
@@ -6191,9 +6199,11 @@
                 ${hItem.status === 'done' ? `<button type="button" onclick="switchTab('tab6')" class="px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200">🎬 Mở Kho Video</button>` : ''}
                 ${(hItem.status === 'error' && hItem.retry_id) ? `<button type="button" onclick="retryFailedPipelineJobs(['${escapeHtml(hItem.retry_id)}'], true)" title="Giữ kết quả các bước trước &amp; chạy tiếp đúng từ chỗ lỗi" class="px-2 py-0.5 rounded bg-emerald-600/35 hover:bg-emerald-600/55 border border-emerald-400/55 text-emerald-100 font-semibold">▶️ Tiếp từ chỗ lỗi</button><button type="button" onclick="retryFailedPipelineJobs(['${escapeHtml(hItem.retry_id)}'], false)" title="Bỏ qua Checkpoint, chạy mới lại từ đầu" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-rose-600/40 border border-zinc-600 text-zinc-200">🔄 Từ đầu</button>` : ''}
                 <span class="mono">${escapeHtml(hItem.finished_at || '')}</span>
+                <button type="button" onclick="dismissSessionHistory(${origIdx}, false)" title="Ẩn thông báo này" class="px-1.5 py-0.5 rounded bg-zinc-900/70 hover:bg-rose-600/45 border border-zinc-700/70 hover:border-rose-400/60 text-zinc-300 hover:text-white leading-none">✕</button>
               </div>
             </div>`;
           }).join('');
+          sessEl.innerHTML = `${headerHtml}<div class="space-y-1.5 max-h-52 overflow-y-auto pr-1">${rowsHtml}</div>`;
         } else {
           sessEl.classList.add('hidden');
           sessEl.innerHTML = '';
@@ -9362,6 +9372,19 @@
         out.push('<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-semibold shrink-0">♻️ Tiếp Checkpoint</span>');
       }
       return out.join('');
+    }
+
+    async function dismissSessionHistory(idx = null, clearAll = false) {
+      try {
+        await api('/api/pipeline/session-history/dismiss', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ all: !!clearAll, index: clearAll ? null : idx }),
+        });
+        if (typeof pollPipelineStatus === 'function') await pollPipelineStatus(true);
+      } catch (e) {
+        toast('Không thể ẩn thông báo: ' + e.message, 'error');
+      }
     }
 
     async function retryFailedPipelineJobs(retryIds = [], resumeCheckpoint = true) {

@@ -13090,6 +13090,35 @@ def api_retry_failed_jobs(payload: dict[str, Any]):
     return {"ok": True, "requeued": requeued}
 
 
+@app.post("/api/pipeline/session-history/dismiss")
+def api_dismiss_session_history(payload: dict[str, Any] | None = None):
+    data = payload or {}
+    clear_all = bool(data.get("all"))
+    idx_raw = data.get("index")
+    pid = str(data.get("project_id") or "").strip()
+    fin = str(data.get("finished_at") or "").strip()
+    with PIPELINE_LOCK:
+        hist = list(PIPELINE_STATE.get("session_history") or [])
+        if clear_all:
+            PIPELINE_STATE["session_history"] = []
+        elif idx_raw is not None:
+            try:
+                idx = int(idx_raw)
+                if 0 <= idx < len(hist):
+                    hist.pop(idx)
+                    PIPELINE_STATE["session_history"] = hist
+            except Exception:
+                pass
+        elif pid or fin:
+            for i, item in enumerate(hist):
+                if (not pid or str(item.get("project_id") or "") == pid) and (not fin or str(item.get("finished_at") or "") == fin):
+                    hist.pop(i)
+                    PIPELINE_STATE["session_history"] = hist
+                    break
+        remaining = len(PIPELINE_STATE.get("session_history") or [])
+    return {"ok": True, "remaining": remaining}
+
+
 def _calc_dir_size_bytes(root: Path) -> int:
     if not root.exists() or not root.is_dir():
         return 0
