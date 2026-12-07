@@ -2715,7 +2715,7 @@ def generate_longform_chapter_script(
         '- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI (SEE-THEN-SAY): Mỗi `narration_blocks` (hoặc lượt A mở đầu cụm đối thoại) NÊN gắn đúng `"frame_id"` (`"F01"`, `"F02"`...) và `"offset_ratio"` trùng khớp với nhãn ảnh đang mô tả để hình hiện lên trước rồi tiếng mới cất lên ngay lập tức; đoạn đầu CHỈ tả ảnh đầu chương, đoạn cuối mới tả ảnh cuối chương. TUYỆT ĐỐI KHÔNG spoil đồ ăn/sự vật khi cảnh chưa xuất hiện.\n'
         "- PHONG CÁCH ĐẠO DIỄN: Nếu Chủ đề/Ghi chú có chỉ định vai diễn đột phá (như Thám tử điều tra, POV Hài hước, Phóng sự kịch tính...), hãy nhập vai TRIỆT ĐỂ giọng điệu đó (đặt câu hỏi bí ẩn, châm biếm duyên dáng hoặc dẫn dắt hồi hộp); nếu không chỉ định thì giữ giọng kể chuyện tự nhiên.\n"
         "- QUYỀN ĐẠO DIỄN TOÀN DIỆN:\n"
-        '  * Bạn tự thiết kế 3-6 `visual_cues` (sticker/chỉ dẫn sáng tạo) mỗi chương xoay vòng đa dạng giữa `pointer` (mũi tên trỏ vào vật thể/bảng hiệu), `route_tracker` (lộ trình đi/bay), `reaction_bubble` (bình luận nổi), `rating_card` (thẻ chấm điểm/thông số vui), `context_note` (ghi chú ngắn); chọn emoji riêng hợp ngữ cảnh (tránh lạm dụng `✨`), kèm `at_sec` và `duration_sec` (`2.5` đến `5.5` giây).\n'
+        '  * Bạn tự thiết kế 3-6 `visual_cues` (sticker/chỉ dẫn sáng tạo) mỗi chương xoay vòng đa dạng giữa `pointer` (mũi tên trỏ vào vật thể/bảng hiệu), `route_tracker` (lộ trình đi/bay), `reaction_bubble` (bình luận nổi), `rating_card` (thẻ chấm điểm/thông số vui), `context_note` (ghi chú ngắn); CÓ THỂ đặt tại BẤT KỲ TỌA ĐỘ NÀO TRONG KHUNG HÌNH (`"target_x": 15..85`, `"target_y": 18..72`, `"show_arrow": true`) để chỉ thẳng và giải thích vật thể đang quay (thùng xốp, tô bún, bảng delay, xe VF3...); chọn emoji riêng hợp ngữ cảnh (tránh lạm dụng `✨`), kèm `at_sec` và `duration_sec` (`2.5` đến `5.5` giây).\n'
         "  * `chapter_shift_shots` (số nguyên `-2..+2`, Chương 1 luôn `0`): dời ranh giới đầu chương nếu thấy cảnh đầu hiện tại vẫn thuộc diễn biến chương trước.\n"
         "  * `sfx_transition`: chọn hiệu ứng chuyển chương (`whoosh | swoosh_soft | pop | camera_shutter | vine_boom | dramatic_boom | none`).\n"
         "  * `speed_cues`: gợi ý tua nhanh `1.5` đến `2.8` (VD: `[{\"frame_id\": \"F03\", \"speed\": 2.0}]`) CHỈ cho cảnh B-roll không thoại như lái xe/di chuyển dài.\n"
@@ -4883,28 +4883,53 @@ def _fill_chapter_visual_cue_gaps(
                 "offset_ratio": ex_rat,
             })
         elif pick_var == "context_note":
+            tx, ty = ptr_targets[(ci + ex_i) % len(ptr_targets)]
             out.append({
                 "variant": "context_note",
                 "emoji": em_ctx,
                 "label": snip_med or ch_sub_clean or ch_title_clean,
                 "sublabel": ch_title_clean[:24],
                 "position": pos_a,
-                "show_arrow": False,
+                "target_x": tx,
+                "target_y": ty,
+                "show_arrow": True,
                 "offset_ratio": ex_rat,
             })
         else:
+            tx, ty = ptr_targets[(ci + ex_i + 1) % len(ptr_targets)]
             out.append({
                 "variant": "reaction_bubble",
                 "emoji": em_ctx,
                 "label": snip_med or ch_sub_clean or ch_title_clean,
                 "sublabel": ch_title_clean[:24],
                 "position": pos_a,
-                "show_arrow": False,
+                "target_x": tx,
+                "target_y": ty,
+                "show_arrow": True,
                 "offset_ratio": ex_rat,
             })
 
     out.sort(key=lambda item: float(item.get("offset_ratio") or 0.5))
     return out
+
+
+def _resolve_vibe_overlay_asset(content_vibe: str) -> tuple[Path | None, str, float]:
+    """Select an ambient texture, HUD, or chapter light-leak overlay from assets/overlays/ matching the Vibe."""
+    ov_dir = PROJECT_ROOT / "assets" / "overlays"
+    if not ov_dir.exists():
+        return (None, "", 0.0)
+    vibe = str(content_vibe or "").strip().lower()
+    if vibe in ("retro_nostalgia", "daily_story"):
+        p = ov_dir / "paper_texture_warm.png"
+        return (p if p.exists() else None, "image_texture", 0.12)
+    if vibe in ("detective_mystery", "field_report", "rpg_quest"):
+        p = ov_dir / "grid_hud_overlay.png"
+        return (p if p.exists() else None, "image_hud", 0.15)
+    if vibe in ("cinematic_deep", "docu_natgeo"):
+        p = ov_dir / "light_leak_cool.mp4"
+        return (p if p.exists() else None, "chapter_leak", 0.28)
+    p = ov_dir / "light_leak_warm.mp4"
+    return (p if p.exists() else None, "chapter_leak", 0.30)
 
 
 def _sync_lottie_stickers_to_remotion_public() -> int:
@@ -7563,6 +7588,36 @@ def render_longform_ffmpeg_vlog(
 
             filter_parts: list[str] = []
             cur_v = "0:v"
+            if is_last_pass and (not bool(disable_vibe_filter)):
+                _ov_p, _ov_kind, _ov_op = _resolve_vibe_overlay_asset(content_vibe)
+                if _ov_p is not None and _ov_p.exists():
+                    if _ov_kind in ("image_texture", "image_hud"):
+                        comp_cmd.extend(["-loop", "1", "-t", f"{total_dur_ov + 0.5:.2f}", "-i", str(_ov_p)])
+                        _tex_idx = next_idx
+                        next_idx += 1
+                        filter_parts.append(
+                            f"[{_tex_idx}:v]scale={target_w}:{target_h}:flags=bilinear,setsar=1,format=yuva420p,colorchannelmixer=aa={_ov_op:.2f}[vtexov]"
+                        )
+                        filter_parts.append(f"[{cur_v}][vtexov]overlay=0:0:shortest=1[vbaseov]")
+                        cur_v = "vbaseov"
+                    elif _ov_kind == "chapter_leak":
+                        _ch_starts = [
+                            round(max(0.0, float(ch_it.get("start_sec") or 0.0)), 2)
+                            for ch_it in (plan.get("chapters") or [])
+                            if isinstance(ch_it, dict)
+                        ] or [0.0]
+                        _leak_en = "+".join(f"between(t,{cs:.2f},{cs + 1.8:.2f})" for cs in _ch_starts[:12])
+                        comp_cmd.extend(["-stream_loop", "-1", "-t", f"{total_dur_ov + 0.5:.2f}", "-i", str(_ov_p)])
+                        _lk_idx = next_idx
+                        next_idx += 1
+                        filter_parts.append(f"[{cur_v}]format=yuv420p[v_prelk]")
+                        filter_parts.append(
+                            f"[{_lk_idx}:v]scale={target_w}:{target_h}:flags=bilinear,setsar=1,fps=30,format=yuv420p[vlkov]"
+                        )
+                        filter_parts.append(
+                            f"[v_prelk][vlkov]blend=all_mode=screen:all_opacity={_ov_op:.2f}:shortest=1:enable='{_leak_en}'[vbaseov]"
+                        )
+                        cur_v = "vbaseov"
             if is_last_pass and has_ass:
                 ass_esc = ass_file.as_posix().replace(":", "\\:")
                 filter_parts.append(f"[{cur_v}]ass='{ass_esc}'[vsub]")

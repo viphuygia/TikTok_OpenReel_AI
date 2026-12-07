@@ -50,20 +50,34 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
   const isLeft = position.includes('left');
   const slideFromX = isLeft ? -48 : 48;
 
+  const computeAnchorFromTarget = (cardPadX: number, cardPadY: number) => {
+    const tx = Math.max(14, Math.min(86, Number(targetX ?? 56)));
+    const ty = Math.max(16, Math.min(74, Number(targetY ?? 52)));
+    const px = (tx / 100) * width;
+    const py = (ty / 100) * height;
+    const dx = tx > 54 ? (isLandscape ? -195 : -135) : (isLandscape ? 195 : 135);
+    const dy = ty > 52 ? (isLandscape ? -145 : -130) : (isLandscape ? 125 : 115);
+    const cx = Math.max(cardPadX, Math.min(width - cardPadX, px + dx));
+    const cy = Math.max(cardPadY, Math.min(height - (isLandscape ? 185 : 320), py + dy));
+    return { tx, ty, px, py, cx, cy };
+  };
+
   if (variant === 'free_pop') {
     const popSize = isLandscape ? 142 : 118;
     const wiggle = Math.sin(frame * 0.16) * 5.5;
-    const tx = Math.max(12, Math.min(88, Number(targetX ?? 56)));
-    const ty = Math.max(16, Math.min(82, Number(targetY ?? 58)));
-    const px = (tx / 100) * width;
-    const py = (ty / 100) * height;
+    const { tx, ty, px, py } = computeAnchorFromTarget(130, 120);
     const hasPtr = Boolean(showArrow);
+    const hasCustomXY = targetX !== 56 || targetY !== 58;
     const sx = hasPtr
       ? Math.max(130, Math.min(width - 130, px + (tx > 52 ? (isLandscape ? -175 : -125) : (isLandscape ? 175 : 125))))
-      : (isLeft ? (isLandscape ? 145 : 110) : width - (isLandscape ? 145 : 110));
+      : hasCustomXY
+        ? Math.max(120, Math.min(width - 120, px))
+        : (isLeft ? (isLandscape ? 145 : 110) : width - (isLandscape ? 145 : 110));
     const sy = hasPtr
-      ? Math.max(120, Math.min(height - 160, py + (ty > 52 ? (isLandscape ? -135 : -130) : (isLandscape ? 115 : 110))))
-      : (position.includes('bottom') ? height - (isLandscape ? 210 : 320) : (isLandscape ? 145 : 195));
+      ? Math.max(120, Math.min(height - (isLandscape ? 165 : 300), py + (ty > 52 ? (isLandscape ? -135 : -130) : (isLandscape ? 115 : 110))))
+      : hasCustomXY
+        ? Math.max(110, Math.min(height - (isLandscape ? 170 : 300), py))
+        : (position.includes('bottom') ? height - (isLandscape ? 210 : 320) : (isLandscape ? 145 : 195));
 
     return (
       <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', opacity: exit }}>
@@ -423,23 +437,56 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
 
   if (variant === 'context_note') {
     const barH = interpolate(frame, [4, 22], [0, 100], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    const useTarget = Boolean(showArrow);
+    const { px, py, cx, cy } = computeAnchorFromTarget(isLandscape ? 235 : 185, isLandscape ? 115 : 145);
+    const noteCardStyle: React.CSSProperties = useTarget
+      ? {
+          position: 'absolute',
+          left: cx,
+          top: cy,
+          transform: `translate(-50%, -50%) scale(${interpolate(enter, [0, 1], [0.85, 1])})`,
+        }
+      : {
+          position: 'absolute',
+          ...posStyle,
+          transform: `translateX(${interpolate(enter, [0, 1], [slideFromX, 0])}px)`,
+        };
     return (
       <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
+        {useTarget ? (
+          <svg width={width} height={height} style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
+            <defs>
+              <marker id="vlogNoteArrow" markerWidth="10" markerHeight="10" refX="7" refY="3.5" orient="auto">
+                <polygon points="0 0, 8 3.5, 0 7" fill={accentColor} />
+              </marker>
+            </defs>
+            <path
+              d={`M ${cx} ${cy} Q ${(cx + px) / 2} ${cy - 22} ${px} ${py}`}
+              fill="none"
+              stroke={accentColor}
+              strokeWidth={isLandscape ? 4 : 3.5}
+              strokeLinecap="round"
+              markerEnd="url(#vlogNoteArrow)"
+              opacity={enter * exit}
+              style={{ filter: `drop-shadow(0 0 8px ${accentColor})` }}
+            />
+            <circle cx={px} cy={py} r={(isLandscape ? 22 : 18) * ringPulse} fill={`${accentColor}26`} stroke={accentColor} strokeWidth={2} opacity={enter * exit} />
+            <circle cx={px} cy={py} r={isLandscape ? 7 : 6} fill={accentColor} opacity={enter * exit} />
+          </svg>
+        ) : null}
         <div
           style={{
-            position: 'absolute',
-            ...posStyle,
-            transform: `translateX(${interpolate(enter, [0, 1], [slideFromX, 0])}px)`,
+            ...noteCardStyle,
             opacity: enter * exit,
             display: 'flex',
             alignItems: 'center',
             gap: 12,
             padding: isLandscape ? '12px 18px' : '10px 14px',
             borderRadius: 16,
-            background: 'rgba(15, 23, 42, 0.78)',
-            border: '1px solid rgba(255,255,255,0.18)',
-            boxShadow: '0 14px 30px rgba(0,0,0,0.38)',
-            maxWidth: isLandscape ? 460 : '74%',
+            background: 'rgba(15, 23, 42, 0.84)',
+            border: `1.5px solid ${useTarget ? accentColor : 'rgba(255,255,255,0.20)'}`,
+            boxShadow: '0 14px 30px rgba(0,0,0,0.44)',
+            maxWidth: isLandscape ? 440 : '74%',
           }}
         >
           <div style={{ width: 5, height: isLandscape ? 44 : 38, borderRadius: 99, background: 'rgba(255,255,255,0.14)', overflow: 'hidden', flexShrink: 0 }}>
@@ -463,13 +510,46 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
 
   if (variant === 'reaction_bubble') {
     const bubblePop = spring({ frame: Math.max(0, frame - 3), fps, config: { damping: 9, stiffness: 210 } });
+    const useTarget = Boolean(showArrow);
+    const { px, py, cx, cy } = computeAnchorFromTarget(isLandscape ? 225 : 175, isLandscape ? 115 : 145);
+    const bubbleStyle: React.CSSProperties = useTarget
+      ? {
+          position: 'absolute',
+          left: cx,
+          top: cy,
+          transform: `translate(-50%, -50%) translateY(${bobY * 0.8}px) scale(${interpolate(bubblePop, [0, 1], [0.5, 1])}) rotate(${cx > px ? 1.5 : -1.5}deg)`,
+        }
+      : {
+          position: 'absolute',
+          ...posStyle,
+          transform: `translateY(${bobY * 0.8}px) scale(${interpolate(bubblePop, [0, 1], [0.5, 1])}) rotate(${isLeft ? -1.5 : 1.5}deg)`,
+        };
     return (
       <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
+        {useTarget ? (
+          <svg width={width} height={height} style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
+            <defs>
+              <marker id="vlogBubbleArrow" markerWidth="10" markerHeight="10" refX="7" refY="3.5" orient="auto">
+                <polygon points="0 0, 8 3.5, 0 7" fill={accentColor} />
+              </marker>
+            </defs>
+            <path
+              d={`M ${cx} ${cy} Q ${(cx + px) / 2} ${cy - 22} ${px} ${py}`}
+              fill="none"
+              stroke={accentColor}
+              strokeWidth={isLandscape ? 4 : 3.5}
+              strokeLinecap="round"
+              markerEnd="url(#vlogBubbleArrow)"
+              opacity={enter * exit}
+              style={{ filter: `drop-shadow(0 0 8px ${accentColor})` }}
+            />
+            <circle cx={px} cy={py} r={(isLandscape ? 20 : 16) * ringPulse} fill={`${accentColor}26`} stroke={accentColor} strokeWidth={2} opacity={enter * exit} />
+            <circle cx={px} cy={py} r={isLandscape ? 7 : 6} fill={accentColor} opacity={enter * exit} />
+          </svg>
+        ) : null}
         <div
           style={{
-            position: 'absolute',
-            ...posStyle,
-            transform: `translateY(${bobY * 0.8}px) scale(${interpolate(bubblePop, [0, 1], [0.5, 1])}) rotate(${isLeft ? -1.5 : 1.5}deg)`,
+            ...bubbleStyle,
             opacity: enter * exit,
             display: 'flex',
             alignItems: 'center',

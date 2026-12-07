@@ -2,6 +2,8 @@ import React from 'react';
 import {
   AbsoluteFill,
   Audio,
+  Img,
+  Loop,
   OffthreadVideo,
   Sequence,
   interpolate,
@@ -292,6 +294,86 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
           );
         })}
 
+      {/* Ambient Texture / Light-Leak Layer from assets/overlays */}
+      {!props.badgeOnly && !props.transparentBg && creativeMode !== 'classic_dna' ? (() => {
+        const vibeHint = `${props.overlayEffect || ''} ${props.wildcardSpec?.layoutArchetype || ''} ${props.contentVibe || ''} ${props.visualTheme || ''}`.toLowerCase();
+        const isHud = /hud|tech|cyber|detective|report|rpg/.test(vibeHint);
+        const isPaper = /retro|nostalgia|editorial|polaroid|daily|paper|warm/.test(vibeHint);
+        const hookLeakFrames = Math.min(durationInFrames, Math.max(12, Math.round(fps * 1.2)));
+        return (
+          <>
+            {isHud ? (
+              <Img
+                src={staticFile('assets/overlays/grid_hud_overlay.png')}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  opacity: 0.16,
+                  mixBlendMode: 'screen',
+                  pointerEvents: 'none',
+                  zIndex: 18,
+                }}
+              />
+            ) : isPaper ? (
+              <Img
+                src={staticFile('assets/overlays/paper_texture_warm.png')}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  opacity: 0.14,
+                  mixBlendMode: 'soft-light',
+                  pointerEvents: 'none',
+                  zIndex: 18,
+                }}
+              />
+            ) : (
+              <Loop durationInFrames={Math.max(30, Math.round(fps * 6.0))}>
+                <OffthreadVideo
+                  src={staticFile('assets/overlays/bokeh_sparkle.mp4')}
+                  muted
+                  volume={0}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    opacity: 0.18,
+                    mixBlendMode: 'screen',
+                    pointerEvents: 'none',
+                    zIndex: 18,
+                  }}
+                />
+              </Loop>
+            )}
+            <Sequence from={0} durationInFrames={hookLeakFrames}>
+              <OffthreadVideo
+                src={staticFile('assets/overlays/light_leak_warm.mp4')}
+                muted
+                volume={0}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  opacity: 0.30,
+                  mixBlendMode: 'screen',
+                  pointerEvents: 'none',
+                  zIndex: 19,
+                }}
+              />
+            </Sequence>
+          </>
+        );
+      })() : null}
+
       {!props.badgeOnly && props.layoutStyle === 'top_banner' ? (
         <div
           style={{
@@ -532,6 +614,18 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
           const slotLabel = (rawPill || fallbackWords).trim().slice(0, 32);
           const slotSublabel = rawPill ? (winClips.find((cl) => cl.calloutText && cl.calloutText !== rawPill)?.calloutText || '').trim().slice(0, 36) : '';
 
+          const focalPts: Array<[number, number]> = [
+            [64, 44],
+            [36, 52],
+            [62, 56],
+            [38, 44],
+            [58, 48],
+            [42, 54],
+          ];
+          const [defTx, defTy] = focalPts[sIdx % focalPts.length];
+          const slotTargetX = typeof aiEv?.xPct === 'number' && Number.isFinite(aiEv.xPct) ? Math.max(14, Math.min(86, aiEv.xPct)) : defTx;
+          const slotTargetY = typeof aiEv?.yPct === 'number' && Number.isFinite(aiEv.yPct) ? Math.max(16, Math.min(72, aiEv.yPct)) : defTy;
+
           let slotVariant: VlogStickerVariant | 'bare_lottie' = 'bare_lottie';
           if (slotLabel) {
             if (/→|->/.test(slotLabel)) {
@@ -539,12 +633,12 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
             } else if (/\d+\s*\/\s*10|điểm|ngon|đỉnh|chất|đáng mua|giá|sale|deal|triệu|k\b/i.test(`${slotLabel} ${segText}`)) {
               slotVariant = 'rating_card';
             } else {
-              const rot: VlogStickerVariant[] = ['reaction_bubble', 'context_note', 'floating_lottie'];
+              const rot: VlogStickerVariant[] = ['pointer', 'reaction_bubble', 'context_note', 'free_pop'];
               slotVariant = rot[sIdx % rot.length];
             }
           }
 
-          return { sIdx, stF, durF, st: cand, slotEmoji, slotLabel, slotSublabel, slotVariant };
+          return { sIdx, stF, durF, st: cand, slotEmoji, slotLabel, slotSublabel, slotVariant, slotTargetX, slotTargetY };
         }).filter((x): x is {
           sIdx: number;
           stF: number;
@@ -554,19 +648,22 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
           slotLabel: string;
           slotSublabel: string;
           slotVariant: VlogStickerVariant | 'bare_lottie';
+          slotTargetX: number;
+          slotTargetY: number;
         } => Boolean(x));
 
-        return slots.map(({ sIdx, stF, durF, st, slotEmoji, slotLabel, slotSublabel, slotVariant }) => {
+        return slots.map(({ sIdx, stF, durF, st, slotEmoji, slotLabel, slotSublabel, slotVariant, slotTargetX, slotTargetY }) => {
           const isRight = sIdx % 2 === 0;
+          const showPtrArrow = slotVariant === 'pointer' || slotVariant === 'reaction_bubble' || slotVariant === 'free_pop';
           if (slotVariant === 'bare_lottie') {
             return (
               <Sequence key={`stk-${sIdx}`} from={stF} durationInFrames={durF}>
                 <div
                   style={{
                     position: 'absolute',
-                    top: '14%',
-                    right: isRight ? 36 : undefined,
-                    left: isRight ? undefined : 36,
+                    top: `${Math.round(slotTargetY * 0.45)}%`,
+                    left: `${Math.round(slotTargetX)}%`,
+                    transform: 'translate(-50%, -50%)',
                     zIndex: 44,
                     pointerEvents: 'none',
                     filter: 'drop-shadow(0 8px 18px rgba(0,0,0,0.45))',
@@ -580,11 +677,14 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
           return (
             <Sequence key={`stk-${sIdx}`} from={stF} durationInFrames={durF}>
               <VlogStickerOverlay
-                emoji={slotEmoji || '✨'}
+                emoji={slotEmoji || '🔥'}
                 label={slotLabel}
                 sublabel={slotSublabel}
                 position={isRight ? 'top-right' : 'top-left'}
                 variant={slotVariant}
+                targetX={slotTargetX}
+                targetY={slotTargetY}
+                showArrow={showPtrArrow}
                 accentColor={accentCol}
                 durationSec={durF / fps}
                 width={width}
