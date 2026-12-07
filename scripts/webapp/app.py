@@ -1191,6 +1191,7 @@ class RemotionAiEditReq(BaseModel):
 
 
 class BrandBriefReq(BaseModel):
+    project_id: str = ""
     target_duration_sec: float = 25.0
     raw_brief: str = ""
     brand: str = ""
@@ -1203,6 +1204,7 @@ class BrandBriefReq(BaseModel):
 
 
 class BrandBriefExtractReq(BaseModel):
+    project_id: str = ""
     raw_brief: str
     target_duration_sec: float = 25.0
 
@@ -6803,14 +6805,83 @@ def api_remotion_ai_edit(req: RemotionAiEditReq):
 # ---------------------------------------------------------------------------
 
 
+def _load_brand_brief_for_project(project_id: str = "") -> dict[str, Any]:
+    pid = str(project_id or "").strip()
+    if not pid or pid == ACTIVE_PROJECT_ID:
+        return load_brand_brief()
+    import style_dna as _sd_b
+
+    base = _sd_b.EMPTY_BRAND_BRIEF
+    brief: dict[str, Any] = {**base, "phonetic_map": dict(base["phonetic_map"])}
+    proj_dir = PROJECT_ROOT / "projects" / pid
+    if not proj_dir.is_dir():
+        return brief
+    bf_path = proj_dir / "04_workspace" / "brand_brief.json"
+    if bf_path.exists():
+        try:
+            loaded = json.loads(bf_path.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                pm = loaded.pop("phonetic_map", None)
+                brief.update(loaded)
+                if isinstance(pm, dict):
+                    merged_pm = dict(base["phonetic_map"])
+                    merged_pm.update({str(k): str(v) for k, v in pm.items() if str(k).strip() and str(v).strip()})
+                    brief["phonetic_map"] = merged_pm
+        except Exception:
+            pass
+    return brief
+
+
+def _save_brand_brief_for_project(patch: dict[str, Any] | None, project_id: str = "") -> dict[str, Any]:
+    pid = str(project_id or "").strip()
+    if not pid or pid == ACTIVE_PROJECT_ID:
+        return save_brand_brief(patch)
+    proj_dir = PROJECT_ROOT / "projects" / pid
+    if not proj_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy Project '{pid}' để lưu Brief.")
+    import style_dna as _sd_b
+
+    brief = _load_brand_brief_for_project(pid)
+    if patch:
+        for k, v in patch.items():
+            if k == "phonetic_map" and isinstance(v, dict):
+                merged = dict(brief.get("phonetic_map") or {})
+                merged.update({str(pk): str(pv) for pk, pv in v.items() if str(pk).strip() and str(pv).strip()})
+                brief["phonetic_map"] = merged
+            elif k == "target_duration_sec" and v is not None:
+                try:
+                    brief["target_duration_sec"] = round(max(8.0, min(90.0, float(v))), 1)
+                except Exception:
+                    pass
+            elif k in ("usps", "banned_words") and v is not None:
+                brief[k] = _sd_b._normalize_brief_text_field(v)
+            elif v is not None:
+                brief[k] = v
+    raw_b = str(brief.get("raw_brief") or "").strip()
+    if len(raw_b) >= 12 and not str(brief.get("brand") or "").strip():
+        heur = _sd_b.parse_raw_brand_brief_heuristic(raw_b, target_duration_sec=float(brief.get("target_duration_sec") or 25.0))
+        for hk in ("brand", "product_line", "category", "usps", "offer_cta"):
+            if not str(brief.get(hk) or "").strip() and heur.get(hk):
+                brief[hk] = _sd_b._normalize_brief_text_field(heur[hk])
+    bf_path = proj_dir / "04_workspace" / "brand_brief.json"
+    bf_path.parent.mkdir(parents=True, exist_ok=True)
+    bf_path.write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf-8")
+    return brief
+
+
 @app.get("/api/brand-brief")
-def api_get_brand_brief():
-    return load_brand_brief()
+def api_get_brand_brief(project_id: str = ""):
+    return _load_brand_brief_for_project(project_id)
 
 
 @app.post("/api/brand-brief")
 def api_save_brand_brief(req: BrandBriefReq):
-    saved = save_brand_brief(req.model_dump())
+    target_pid = str(req.project_id or "").strip()
+    patch = req.model_dump(exclude={"project_id"})
+    if target_pid and target_pid != ACTIVE_PROJECT_ID:
+        saved = _save_brand_brief_for_project(patch, target_pid)
+        return {"ok": True, "brand_brief": saved, "project_id": target_pid, "remotion_props": None}
+    saved = save_brand_brief(patch)
     update_style_dna(
         {
             "brand": saved.get("brand"),
@@ -6824,7 +6895,7 @@ def api_save_brand_brief(req: BrandBriefReq):
         props = build_remotion_props()
     except Exception:
         pass
-    return {"ok": True, "brand_brief": saved, "remotion_props": props}
+    return {"ok": True, "brand_brief": saved, "project_id": ACTIVE_PROJECT_ID, "remotion_props": props}
 
 
 @app.post("/api/brand-brief/extract-ai")
@@ -6890,8 +6961,9 @@ def api_extract_brand_brief(req: BrandBriefExtractReq):
             merged_pm.update({str(k): str(v) for k, v in llm_data["phonetic_map"].items() if str(k).strip() and str(v).strip()})
             extracted["phonetic_map"] = merged_pm
 
-    saved = save_brand_brief(extracted)
-    return {"ok": True, "brand_brief": saved, "engine": used_engine}
+    target_pid = str(getattr(req, "project_id", "") or "").strip()
+    saved = _save_brand_brief_for_project(extracted, target_pid)
+    return {"ok": True, "brand_brief": saved, "project_id": target_pid or ACTIVE_PROJECT_ID, "engine": used_engine}
 
 
 @app.post("/api/remotion/apply-critic")

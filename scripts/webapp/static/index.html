@@ -599,7 +599,7 @@
               <span>Trạng thái Brief: </span>
               <span id="modal-brand-brief-pill" class="font-semibold text-amber-300">Chưa thiết lập</span>
             </div>
-            <button type="button" onclick="openBrandBriefModal()" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-200 font-semibold text-[11px] transition">📋 Thiết lập / Sửa Brief Nhãn Hàng</button>
+            <button type="button" onclick="openBrandBriefModal(state.activeConfigProjId || getActiveModalProjectId())" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-200 font-semibold text-[11px] transition">📋 Thiết lập / Sửa Brief Nhãn Hàng</button>
           </div>
           <div id="short-story-panel" class="hidden space-y-1.5">
             <div class="flex items-center justify-between gap-2">
@@ -1506,7 +1506,10 @@
     <div class="w-full max-w-2xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
       <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
         <div>
-          <h3 class="text-base font-semibold text-white">Hồ Sơ Nhãn Hàng Gửi (Brand Brief) &amp; Phiên Âm Chuẩn</h3>
+          <h3 class="text-base font-semibold text-white flex flex-wrap items-center gap-2">
+            <span>Hồ Sơ Nhãn Hàng Gửi (Brand Brief) &amp; Phiên Âm Chuẩn</span>
+            <span id="bb-modal-project-badge" class="hidden px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/45 text-[11px] font-semibold text-amber-200"></span>
+          </h3>
           <p class="text-xs text-zinc-400">AI dùng thông tin này để viết kịch bản đúng ý nhãn, tạo Floral Hook Badge và phục hồi chữ tiếng Anh đẹp trên phụ đề</p>
         </div>
         <button type="button" onclick="closeBrandBriefModal()" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng (Esc)</button>
@@ -5902,8 +5905,8 @@
     let _pipelineTimer = null;
     let _lastAutoTab = null;
 
-    function isBrandBriefReadyClient() {
-      const b = state.brandBrief || {};
+    function isBrandBriefReadyClient(briefObj = null) {
+      const b = briefObj || state.brandBrief || {};
       const brand = String(b.brand || '').trim();
       const usps = String(b.usps || '').trim();
       const raw = String(b.raw_brief || '').trim();
@@ -5955,7 +5958,8 @@
         autoBtn.title = 'Mở bảng cấu hình & Tạo Video Auto';
       }
       const modalPill = document.getElementById('modal-brand-brief-pill');
-      if (modalPill && brief) {
+      const activeCfgPid = state.activeConfigProjId || '';
+      if (modalPill && brief && (!activeCfgPid || activeCfgPid === state.activeProjectId)) {
         const label = [brief.brand, brief.product_line].filter(Boolean).join(' · ') || 'Chưa thiết lập';
         modalPill.textContent = ready ? `✓ ${label}` : label;
         modalPill.className = ready ? 'font-semibold text-emerald-300' : 'font-semibold text-amber-300';
@@ -5996,6 +6000,55 @@
       }
     }
 
+    state.modalBriefByProject = {};
+    state._editingBriefProjectId = '';
+
+    function _populateBrandBriefFormInputs(brief) {
+      if (!brief) return;
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+      setVal('bb-raw-brief', brief.raw_brief);
+      setVal('bb-brand', brief.brand);
+      setVal('bb-product-line', brief.product_line);
+      setVal('bb-category', brief.category);
+      setVal('bb-usps', brief.usps);
+      setVal('bb-offer-cta', brief.offer_cta);
+      setVal('bb-banned-words', brief.banned_words);
+      const bbDur = document.getElementById('bb-target-duration');
+      if (bbDur) bbDur.value = String(Math.round(Number(brief.target_duration_sec || 25)));
+      const pmEl = document.getElementById('bb-phonetic-map');
+      if (pmEl) pmEl.value = JSON.stringify(brief.phonetic_map || {}, null, 2);
+    }
+
+    function updateModalBrandBriefPill(brief, projName = '') {
+      const modalPill = document.getElementById('modal-brand-brief-pill');
+      if (!modalPill) return;
+      const b = brief || {};
+      const ready = isBrandBriefReadyClient(b);
+      const label = [b.brand, b.product_line].filter(Boolean).join(' · ')
+        || (String(b.raw_brief || '').trim() ? 'Brief thô (Chờ AI bóc tách)' : 'Chưa thiết lập');
+      const scope = projName ? ` (${projName})` : '';
+      modalPill.textContent = (ready ? `✓ ${label}` : label) + scope;
+      modalPill.className = ready ? 'font-semibold text-emerald-300' : 'font-semibold text-amber-300';
+    }
+
+    async function loadModalProjectBrandBrief(pid) {
+      const targetPid = String(pid || '').trim();
+      if (!targetPid) return null;
+      const cb = Array.from(document.querySelectorAll('input[name="auto-proj-id"]')).find((el) => el.value === targetPid);
+      const projName = cb?.dataset?.projName || targetPid;
+      try {
+        const brief = await api(`/api/brand-brief?project_id=${encodeURIComponent(targetPid)}`);
+        state.modalBriefByProject[targetPid] = brief;
+        const curPid = state.activeConfigProjId || getActiveModalProjectId();
+        if (!curPid || curPid === targetPid) {
+          updateModalBrandBriefPill(brief, projName);
+        }
+        return brief;
+      } catch (e) {
+        return null;
+      }
+    }
+
     function _populateBrandBriefUi(brief) {
       if (!brief) return;
       state.brandBrief = brief;
@@ -6011,33 +6064,45 @@
         pill.textContent = label;
       }
       updateBriefGateUi(brief);
-      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
-      setVal('bb-raw-brief', brief.raw_brief);
-      setVal('bb-brand', brief.brand);
-      setVal('bb-product-line', brief.product_line);
-      setVal('bb-category', brief.category);
-      setVal('bb-usps', brief.usps);
-      setVal('bb-offer-cta', brief.offer_cta);
-      setVal('bb-banned-words', brief.banned_words);
-      const bbDur = document.getElementById('bb-target-duration');
-      if (bbDur && brief.target_duration_sec) bbDur.value = String(Math.round(Number(brief.target_duration_sec)));
-      const pmEl = document.getElementById('bb-phonetic-map');
-      if (pmEl) pmEl.value = JSON.stringify(brief.phonetic_map || {}, null, 2);
+      _populateBrandBriefFormInputs(brief);
     }
 
-    async function loadBrandBrief() {
+    async function loadBrandBrief(targetPid = '') {
+      const pid = String(targetPid || '').trim();
       try {
-        const brief = await api('/api/brand-brief');
-        _populateBrandBriefUi(brief);
+        const url = pid ? `/api/brand-brief?project_id=${encodeURIComponent(pid)}` : '/api/brand-brief';
+        const brief = await api(url);
+        if (!pid || pid === state.activeProjectId) {
+          _populateBrandBriefUi(brief);
+        } else {
+          state.modalBriefByProject[pid] = brief;
+          _populateBrandBriefFormInputs(brief);
+        }
+        return brief;
       } catch (e) {
         console.warn(e);
+        return null;
       }
     }
 
-    function openBrandBriefModal() {
+    function openBrandBriefModal(targetPid = '') {
       const m = document.getElementById('brand-brief-modal');
       if (!m) return;
-      loadBrandBrief();
+      const pid = String(targetPid || '').trim();
+      state._editingBriefProjectId = pid;
+      const badgeEl = document.getElementById('bb-modal-project-badge');
+      if (badgeEl) {
+        const projLabel = pid
+          ? (Array.from(document.querySelectorAll('input[name="auto-proj-id"]')).find((el) => el.value === pid)?.dataset?.projName || pid)
+          : (state.activeProjectId || '');
+        if (projLabel) {
+          badgeEl.textContent = `📁 ${projLabel}`;
+          badgeEl.classList.remove('hidden');
+        } else {
+          badgeEl.classList.add('hidden');
+        }
+      }
+      loadBrandBrief(pid);
       m.classList.remove('hidden');
       m.classList.add('flex');
     }
@@ -6045,6 +6110,7 @@
     function closeBrandBriefModal() {
       const m = document.getElementById('brand-brief-modal');
       if (!m) return;
+      state._editingBriefProjectId = '';
       m.classList.add('hidden');
       m.classList.remove('flex');
     }
@@ -6080,12 +6146,20 @@
       btn.disabled = true;
       btn.textContent = 'AI đang bóc tách...';
       try {
+        const targetPid = String(state._editingBriefProjectId || '').trim();
         const res = await api('/api/brand-brief/extract-ai', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ raw_brief: raw, target_duration_sec: dur })
+          body: JSON.stringify({ project_id: targetPid, raw_brief: raw, target_duration_sec: dur })
         });
-        if (res.brand_brief) _populateBrandBriefUi(res.brand_brief);
+        if (res.brand_brief) {
+          if (!targetPid || targetPid === state.activeProjectId) {
+            _populateBrandBriefUi(res.brand_brief);
+          } else {
+            state.modalBriefByProject[targetPid] = res.brand_brief;
+            _populateBrandBriefFormInputs(res.brand_brief);
+          }
+        }
         toast(`Đã tự động bóc tách Brief (${res.engine})!`, 'success');
       } catch (e) {
         toast(e.message, 'error');
@@ -6102,7 +6176,9 @@
       } catch (e) {
         return toast('JSON Từ điển Phiên âm chưa hợp lệ: ' + e.message, 'error');
       }
+      const targetPid = String(state._editingBriefProjectId || '').trim();
       const payload = {
+        project_id: targetPid,
         target_duration_sec: parseFloat(document.getElementById('bb-target-duration')?.value || '25') || 25.0,
         raw_brief: document.getElementById('bb-raw-brief')?.value?.trim() || '',
         brand: document.getElementById('bb-brand')?.value?.trim() || '',
@@ -6119,10 +6195,34 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        if (res.brand_brief) _populateBrandBriefUi(res.brand_brief);
+        const savedBrief = res.brand_brief;
+        const savedPid = targetPid || state.activeProjectId || '';
+        if (savedBrief) {
+          if (!targetPid || targetPid === state.activeProjectId) {
+            _populateBrandBriefUi(savedBrief);
+          }
+          if (savedPid) {
+            state.modalBriefByProject[savedPid] = savedBrief;
+            const cb = Array.from(document.querySelectorAll('input[name="auto-proj-id"]')).find((el) => el.value === savedPid);
+            const pName = cb?.dataset?.projName || savedPid;
+            const curModalPid = state.activeConfigProjId || getActiveModalProjectId();
+            if (curModalPid === savedPid) {
+              updateModalBrandBriefPill(savedBrief, pName);
+            }
+            if (cb) {
+              const readyNow = isBrandBriefReadyClient(savedBrief);
+              cb.dataset.briefReady = readyNow ? '1' : '0';
+              const lbl = cb.closest('label[data-proj-item]');
+              if (lbl) lbl.dataset.briefReady = readyNow ? '1' : '0';
+              if (typeof syncAutoProjectSelectionUi === 'function') syncAutoProjectSelectionUi();
+            }
+          }
+        }
         closeBrandBriefModal();
-        loadOpenReelStatus();
-        toast('Đã lưu Hồ Sơ Nhãn Hàng & đồng bộ sang Remotion!', 'success');
+        if (!targetPid || targetPid === state.activeProjectId) {
+          loadOpenReelStatus();
+        }
+        toast(`Đã lưu Hồ Sơ Nhãn Hàng${targetPid ? ` (${targetPid})` : ''} & đồng bộ xong!`, 'success');
       } catch (e) {
         toast(e.message, 'error');
       }
@@ -8399,6 +8499,7 @@
       const item = selected.find((x) => x.id === pid);
       const cfg = await ensureProjectConfigLoaded(pid, item?.name || pid, firstCfg);
       applyModalConfigToDom(cfg);
+      await loadModalProjectBrandBrief(pid);
       renderFaceBlurGrid(pid);
       renderPlateBlurGrid(pid);
       renderMultiProjectPager(selected);
@@ -8466,6 +8567,7 @@
         state.activeConfigProjId = onlyId;
         renderMultiProjectPager(selected);
         if (onlyId) {
+          await loadModalProjectBrandBrief(onlyId);
           await loadFacePrivacyState(onlyId, true);
           captureCurrentModalConfig(onlyId);
         }
@@ -8479,6 +8581,7 @@
         await ensureProjectConfigLoaded(item.id, item.name, firstCfg);
       }
       applyModalConfigToDom(state.projConfigMap[state.activeConfigProjId]);
+      await loadModalProjectBrandBrief(state.activeConfigProjId);
       await loadFacePrivacyState(state.activeConfigProjId, true);
       captureCurrentModalConfig(state.activeConfigProjId);
       renderMultiProjectPager(selected);
