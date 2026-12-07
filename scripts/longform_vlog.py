@@ -30,6 +30,52 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DIR_REMOTION = PROJECT_ROOT / "remotion_studio"
 MEDIA_VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v")
 
+DUO_COLOR_PALETTES: dict[str, tuple[str, str]] = {
+    "amber_coral": ("#F59E0B", "#FB7185"),
+    "gold_cyan": ("#FACC15", "#38BDF8"),
+    "orange_teal": ("#F97316", "#14B8A6"),
+    "rose_mint": ("#FB7185", "#34D399"),
+    "emerald_gold": ("#22C55E", "#FACC15"),
+    "violet_cyan": ("#A855F7", "#22D3EE"),
+}
+
+VIBE_DUO_PALETTES: dict[str, tuple[str, str]] = {
+    "vlog_genz": ("#FACC15", "#38BDF8"),
+    "travel_vlog": ("#F59E0B", "#38BDF8"),
+    "outdoor_picnic": ("#22C55E", "#FACC15"),
+    "food_cafe": ("#FB7185", "#34D399"),
+    "daily_story": ("#FB7185", "#FACC15"),
+    "creative_internet": ("#E879F9", "#38BDF8"),
+    "couple_podcast": ("#F59E0B", "#FB7185"),
+    "couple_debate": ("#F97316", "#38BDF8"),
+    "rpg_quest": ("#A855F7", "#22D3EE"),
+    "movie_recap": ("#EF4444", "#FACC15"),
+    "docu_natgeo": ("#EAB308", "#38BDF8"),
+    "retro_nostalgia": ("#F59E0B", "#FB7185"),
+    "detective_mystery": ("#EF4444", "#38BDF8"),
+    "field_report": ("#F59E0B", "#22D3EE"),
+    "cinematic_deep": ("#F59E0B", "#A78BFA"),
+    "pov_comedy": ("#F97316", "#22D3EE"),
+}
+
+
+def resolve_duo_color_palette(
+    color_palette: str = "auto",
+    content_vibe: str = "",
+    fallback_primary: str = "#F59E0B",
+) -> tuple[str, str]:
+    """Return harmonized (primary_hex, secondary_hex) Duo-Tone colors for the selected palette or Vibe."""
+    cp = str(color_palette or "auto").strip().lower()
+    if cp in DUO_COLOR_PALETTES:
+        return DUO_COLOR_PALETTES[cp]
+    vb = str(content_vibe or "").strip().lower()
+    if vb in VIBE_DUO_PALETTES:
+        return VIBE_DUO_PALETTES[vb]
+    fb = str(fallback_primary or "#F59E0B").strip()
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", fb):
+        fb = "#F59E0B"
+    return (fb, "#38BDF8")
+
 FALLBACK_VLOG_POOL: dict[str, list[str]] = {
     "opening": [
         "Mở đầu đoạn phim là toàn cảnh công việc và sự chuẩn bị của mọi người ngay từ những phút đầu tiên.",
@@ -573,7 +619,7 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "color_preset": "fresh_cool",
         "title_style": "adventure_bold",
         "subtitle_style": "highlight_bold",
-        "accent_color": "#22C55E",
+        "accent_color": "#FACC15",
         "force_vfx": True,
         "motion_zoom": True,
         "chapter_sfx": True,
@@ -2281,6 +2327,7 @@ def generate_longform_chapter_script(
     preferred_title_style: str = "",
     preferred_subtitle_style: str = "",
     preferred_accent_color: str = "",
+    preferred_color_palette: str = "auto",
     pacing_preset: str = "auto",
     overview_enabled: bool = False,
     overview_hook_text: str = "",
@@ -2950,7 +2997,7 @@ def generate_longform_chapter_script(
     vibe_visual_defaults = {
         "outdoor_picnic": all_style_combos[0],
         "travel_vlog": ("cinematic_glass", "aesthetic_clean", "#F59E0B"),
-        "vlog_genz": ("adventure_bold", "highlight_bold", "#22C55E"),
+        "vlog_genz": ("adventure_bold", "highlight_bold", "#FACC15"),
         "daily_story": all_style_combos[2],
         "food_cafe": ("pastel_soft", "warm_vlog_gold", "#FB7185"),
         "creative_internet": ("comic_pop", "highlight_bold", "#E879F9"),
@@ -3020,10 +3067,16 @@ def generate_longform_chapter_script(
         picked_ss = str(vp_prof.get("subtitle_style") or picked_ss)
     if re.fullmatch(r"#[0-9a-fA-F]{6}", str(preferred_accent_color or "").strip()):
         picked_ac = str(preferred_accent_color).strip()
+    pal_prim, pal_sec = resolve_duo_color_palette(preferred_color_palette, content_vibe, picked_ac)
+    cp_clean = str(preferred_color_palette or "auto").strip().lower()
+    if cp_clean in DUO_COLOR_PALETTES:
+        picked_ac = pal_prim
     final_visual_dir = {
         "title_style": picked_ts,
         "subtitle_style": picked_ss,
         "accent_color": picked_ac,
+        "secondary_accent_color": pal_sec,
+        "color_palette": cp_clean if cp_clean in DUO_COLOR_PALETTES else "auto",
     }
     default_chapter_stickers = [
         ("🏕️", "KHỞI HÀNH", "Mở đầu chuyến đi", "top-right"),
@@ -5330,6 +5383,9 @@ def render_vlog_remotion_overlays(
                         cue_em = str(cue.get("emoji") or "").strip()
                         if not cue_em or cue_em == "✨":
                             cue_em = _pick_context_emoji(f"{cue_lbl} {cue.get('sublabel') or ''}", fallback="🔥")
+                        _cue_var = str(cue.get("variant") or "callout")
+                        _sec_ac_ov = str(vd.get("secondary_accent_color") or "").strip()
+                        _cue_ac = _sec_ac_ov if (_cue_var in ("reaction_bubble", "rating_card") and re.fullmatch(r"#[0-9a-fA-F]{6}", _sec_ac_ov)) else accent_color
                         _render_one(
                             "VlogStickerOverlay",
                             {
@@ -5337,11 +5393,11 @@ def render_vlog_remotion_overlays(
                                 "label": cue_lbl,
                                 "sublabel": str(cue.get("sublabel") or ""),
                                 "position": cue_pos,
-                                "variant": str(cue.get("variant") or "callout"),
+                                "variant": _cue_var,
                                 "targetX": float(cue.get("target_x") or 56.0),
                                 "targetY": float(cue.get("target_y") or 58.0),
                                 "showArrow": bool(cue.get("show_arrow", True)),
-                                "accentColor": accent_color,
+                                "accentColor": _cue_ac,
                                 "durationSec": cue_dur,
                                 "width": ov_w,
                                 "height": ov_h,
@@ -5383,7 +5439,8 @@ def render_vlog_remotion_overlays(
         wins_a = _merge_speaker_slot_windows(speaker_windows, 0, total_dur)
         wins_b = _merge_speaker_slot_windows(speaker_windows, 1, total_dur)
         if wins_a and wins_b:
-            _, _, spk_a_col, spk_b_col = _resolve_speaker_b_palette("", accent_color)
+            _sec_ac_spk = str(vd.get("secondary_accent_color") or "").strip()
+            _, _, spk_a_col, spk_b_col = _resolve_speaker_b_palette("", accent_color, _sec_ac_spk)
             d_cast = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
             cast_a = d_cast.get("A") if isinstance(d_cast.get("A"), dict) else {}
             cast_b = d_cast.get("B") if isinstance(d_cast.get("B"), dict) else {}
@@ -5521,9 +5578,18 @@ def _hex_to_ass_bgr(hex_col: str, alpha_hex: str = "00") -> str:
     return f"&H{alpha_hex}0BF59E"
 
 
-def _resolve_speaker_b_palette(subtitle_style: str, accent_color: str) -> tuple[str, str, str, str]:
-    """Return high-contrast hex colors (spk_b_primary, spk_b_accent, badge_a, badge_b) avoiding accent collisions."""
+def _resolve_speaker_b_palette(
+    subtitle_style: str,
+    accent_color: str,
+    secondary_accent_color: str = "",
+) -> tuple[str, str, str, str]:
+    """Return high-contrast hex colors (spk_b_primary, spk_b_accent, badge_a, badge_b) honoring Duo-Tone secondary."""
     ac_clean = str(accent_color or "").strip() or "#F59E0B"
+    sec_clean = str(secondary_accent_color or "").strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", sec_clean):
+        r_s, g_s, b_s = _hex_to_rgb(sec_clean, (56, 189, 248))
+        soft_prim = f"#{int((r_s + 510) / 3):02X}{int((g_s + 510) / 3):02X}{int((b_s + 510) / 3):02X}"
+        return (soft_prim, sec_clean, ac_clean, sec_clean)
     r, _, b = _hex_to_rgb(ac_clean, (245, 158, 11))
     is_warm_accent = r > b + 40
     st = str(subtitle_style or "").strip()
@@ -5569,6 +5635,7 @@ def srt_to_ass_file(
     font_name: str = "Baloo 2",
     subtitle_style: str = "editorial_clean",
     accent_color: str = "#F59E0B",
+    secondary_accent_color: str = "",
     subtitle_lang: str = "vi",
     speaker_windows: list[list[Any]] | None = None,
     dialogue_cast: dict[str, Any] | None = None,
@@ -5648,7 +5715,9 @@ def srt_to_ass_file(
     }
     st_cfg = presets.get(subtitle_style, presets["editorial_clean"])
     accent_ass = _hex_to_ass_bgr(accent_color, "00")
-    b_prim_hex, b_acc_hex, badge_a_hex, badge_b_hex = _resolve_speaker_b_palette(subtitle_style, accent_color)
+    b_prim_hex, b_acc_hex, badge_a_hex, badge_b_hex = _resolve_speaker_b_palette(
+        subtitle_style, accent_color, secondary_accent_color
+    )
     spk_b_primary = _hex_to_ass_bgr(b_prim_hex, "00")
     spk_b_accent_ass = _hex_to_ass_bgr(b_acc_hex, "00")
 
@@ -7078,6 +7147,7 @@ def render_longform_ffmpeg_vlog(
     font_name: str = "Baloo 2",
     subtitle_style: str = "editorial_clean",
     accent_color: str = "#F59E0B",
+    secondary_accent_color: str = "",
     color_preset: str = "natural",
     content_vibe: str = "outdoor_picnic",
     enable_motion_zoom: bool = False,
@@ -7513,7 +7583,9 @@ def render_longform_ffmpeg_vlog(
             _wins_a_fb = _merge_speaker_slot_windows(cues_dict.get("speaker_windows"), 0, _total_dur_spk)
             _wins_b_fb = _merge_speaker_slot_windows(cues_dict.get("speaker_windows"), 1, _total_dur_spk)
             if _wins_a_fb and _wins_b_fb:
-                _, _, _col_a_fb, _col_b_fb = _resolve_speaker_b_palette(subtitle_style, accent_color)
+                _, _, _col_a_fb, _col_b_fb = _resolve_speaker_b_palette(
+                    subtitle_style, accent_color, secondary_accent_color
+                )
                 _cast_d = cues_dict.get("dialogue_cast") if isinstance(cues_dict.get("dialogue_cast"), dict) else {}
                 _na_fb = str((_cast_d.get("A") or {}).get("name") or "Dẫn A").strip()[:14] or "Dẫn A"
                 _nb_fb = str((_cast_d.get("B") or {}).get("name") or "Dẫn B").strip()[:14] or "Dẫn B"
@@ -7553,6 +7625,7 @@ def render_longform_ffmpeg_vlog(
                 font_name=font_name,
                 subtitle_style=subtitle_style,
                 accent_color=accent_color,
+                secondary_accent_color=secondary_accent_color,
                 subtitle_lang=subtitle_lang,
                 speaker_windows=cues_dict.get("speaker_windows"),
                 dialogue_cast=cues_dict.get("dialogue_cast"),

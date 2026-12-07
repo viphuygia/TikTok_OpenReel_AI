@@ -1252,6 +1252,7 @@ class OneClickPipelineReq(BaseModel):
     vlog_title: str = ""
     title_style: str = "auto"
     subtitle_style: str = "auto"
+    color_palette: str = "auto"
     auto_render_360p: bool = False
     draft_skip_privacy: bool = False
     smoke_test_sec: float = 0.0
@@ -8138,6 +8139,9 @@ def _execute_longform_vlog_pipeline(
         avoid_ts = str(prev_lf_cfg.get("last_title_style") or "").strip()
         req_ts = str(getattr(req, "title_style", "auto") or "auto").strip()
         req_ss = str(getattr(req, "subtitle_style", "auto") or "auto").strip()
+        req_cp = str(getattr(req, "color_palette", "auto") or "auto").strip().lower()
+        if req_cp != "auto" and req_cp not in _lf.DUO_COLOR_PALETTES:
+            req_cp = "auto"
         pref_ts = forced_style[0] if forced_style else ("" if req_ts in ("", "auto") else req_ts)
         pref_ss = forced_style[1] if forced_style else ("" if req_ss in ("", "auto") else req_ss)
         _same_vibe_cfg = (not prev_lf_cfg.get("content_vibe")) or (prev_lf_cfg.get("content_vibe") == req_vibe) or (req_vibe == "learned_dna")
@@ -8222,6 +8226,7 @@ def _execute_longform_vlog_pipeline(
                 preferred_title_style=pref_ts,
                 preferred_subtitle_style=pref_ss,
                 preferred_accent_color=pref_ac,
+                preferred_color_palette=req_cp,
                 pacing_preset=req_pacing,
                 overview_enabled=ov_enabled,
                 overview_hook_text=ov_hook_in,
@@ -8240,6 +8245,19 @@ def _execute_longform_vlog_pipeline(
                 dialogue_persona=_step2_persona,
                 strict_ai=bool(getattr(req, "strict_ai", True)),
             )
+        if isinstance(ch_script, dict):
+            _vd_eff = ch_script.get("visual_direction")
+            if not isinstance(_vd_eff, dict):
+                _vd_eff = {}
+                ch_script["visual_direction"] = _vd_eff
+            if req_cp in _lf.DUO_COLOR_PALETTES:
+                _cp_p, _cp_s = _lf.resolve_duo_color_palette(req_cp, req_vibe)
+                _vd_eff["accent_color"] = _cp_p
+                _vd_eff["secondary_accent_color"] = _cp_s
+                _vd_eff["color_palette"] = req_cp
+            elif not re.fullmatch(r"#[0-9a-fA-F]{6}", str(_vd_eff.get("secondary_accent_color") or "").strip()):
+                _cp_p, _cp_s = _lf.resolve_duo_color_palette("auto", req_vibe, str(_vd_eff.get("accent_color") or "#F59E0B"))
+                _vd_eff["secondary_accent_color"] = _cp_s
         ch_json_path.write_text(
             json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8"
         )
@@ -8271,6 +8289,7 @@ def _execute_longform_vlog_pipeline(
             "pacing_preset": req_pacing,
             "last_title_style": str(vd_saved.get("title_style") or ""),
             "last_subtitle_style": str(vd_saved.get("subtitle_style") or ""),
+            "color_palette": req_cp,
             "overview_enabled": ov_enabled,
             "overview_duration_sec": ov_dur_sec,
             "overview_mode": ov_mode,
@@ -8579,6 +8598,7 @@ def _execute_longform_vlog_pipeline(
             "sd": eff_sticker_density,
             "ss": eff_sticker_style,
             "sbs": eff_speaker_badge_style,
+            "cp": req_cp,
             "disc": eff_disclaimer,
             "sio": eff_title_on_opening,
             "sb": series_badge_label,
@@ -8651,6 +8671,7 @@ def _execute_longform_vlog_pipeline(
             bgm_volume=eff_bgm_vol,
             subtitle_style=str(vd.get("subtitle_style") or "editorial_clean"),
             accent_color=str(vd.get("accent_color") or "#F59E0B"),
+            secondary_accent_color=str(vd.get("secondary_accent_color") or ""),
             color_preset=eff_color_preset,
             content_vibe=eff_vibe,
             enable_motion_zoom=eff_motion_zoom,
@@ -9916,7 +9937,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
         if isinstance(pc.get("ordered_clips"), list):
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
-            "pipeline_category", "vlog_title", "title_style", "subtitle_style", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset",
+            "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset",
             "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
@@ -10932,7 +10953,7 @@ PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec",
     "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
     "content_vibe", "pacing_preset", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice",
-    "bgm_track", "title_style", "subtitle_style", "subtitle_lang",
+    "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "render_engine", "innovation_preset",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
@@ -12688,6 +12709,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     bgm_volume=float(spec.get("bgm_volume") if spec.get("bgm_volume") is not None else 0.13),
                     subtitle_style=str(spec.get("subtitle_style") or "editorial_clean"),
                     accent_color=str(vd_s.get("accent_color") or "#F59E0B"),
+                    secondary_accent_color=str(vd_s.get("secondary_accent_color") or ""),
                     color_preset=str(spec.get("color_preset") or "natural"),
                     content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
                     enable_motion_zoom=bool(spec.get("enable_motion_zoom", False)),

@@ -392,6 +392,18 @@
                 </div>
               </div>
               <div>
+                <label class="block text-[11px] text-amber-200 font-medium mb-1">🌈 Cặp Màu Chủ Đạo (Màu 1: Giọng chính &amp; Tiêu đề · Màu 2: Giọng phụ &amp; Thẻ nổi)</label>
+                <select id="longform-color-palette" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="auto" selected>🤖 Tự động 2 màu theo Vibe</option>
+                  <option value="amber_coral">🌅 Vàng Hổ Phách + Hồng San Hô (Ấm áp du lịch · Cặp đôi)</option>
+                  <option value="gold_cyan">⚡ Vàng Nắng + Xanh Trời (Nổi bật sáng/tối · GenZ)</option>
+                  <option value="orange_teal">🎬 Cam Điện Ảnh + Xanh Ngọc (Teal &amp; Orange)</option>
+                  <option value="rose_mint">🌸 Hồng Đào + Xanh Bạc Hà (Nhẹ nhàng · Cafe &amp; Đời thường)</option>
+                  <option value="emerald_gold">🌿 Xanh Lá + Vàng Nắng (Tươi mát · Dã ngoại)</option>
+                  <option value="violet_cyan">🔮 Tím Neon + Xanh Cyan (Hiện đại · Phố đêm &amp; RPG)</option>
+                </select>
+              </div>
+              <div>
                 <div class="flex items-center justify-between gap-2 mb-1 flex-wrap">
                   <label class="text-[11px] text-amber-200 font-medium">📝 AI Brief / Nội dung &amp; Bối cảnh Vlog (Để AI viết sát cảnh &amp; đúng ý)</label>
                   <div class="flex items-center gap-1.5 shrink-0">
@@ -6633,6 +6645,7 @@
         bgm_track: fullCfg.bgm_track,
         title_style: fullCfg.title_style,
         subtitle_style: fullCfg.subtitle_style,
+        color_palette: fullCfg.color_palette || 'auto',
         subtitle_lang: fullCfg.subtitle_lang,
         sticker_density: fullCfg.sticker_density,
         sticker_style: fullCfg.sticker_style,
@@ -7824,6 +7837,7 @@
         vlog_title: document.getElementById('longform-title')?.value?.trim() || '',
         title_style: document.getElementById('longform-title-style')?.value || 'auto',
         subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
+        color_palette: document.getElementById('longform-color-palette')?.value || 'auto',
         auto_render_360p: !!document.getElementById('chk-auto-render-360p')?.checked,
         draft_skip_privacy: document.getElementById('chk-draft-skip-privacy')?.checked !== false,
         short_content_mode: state.shortContentMode || 'brand_brief',
@@ -7923,6 +7937,7 @@
       if (cfg.vlog_title !== undefined) setVal('longform-title', cfg.vlog_title);
       setVal('longform-title-style', cfg.title_style || 'auto');
       setVal('longform-subtitle-style', cfg.subtitle_style || 'auto');
+      setVal('longform-color-palette', cfg.color_palette || 'auto');
       if (cfg.auto_render_360p !== undefined) setChk('chk-auto-render-360p', !!cfg.auto_render_360p);
       if (cfg.draft_skip_privacy !== undefined) setChk('chk-draft-skip-privacy', !!cfg.draft_skip_privacy);
       if (typeof updateDraftSkipPrivacyUi === 'function') updateDraftSkipPrivacyUi();
@@ -8704,6 +8719,7 @@
               product_note: document.getElementById('longform-topic-note')?.value?.trim() || '',
               title_style: document.getElementById('longform-title-style')?.value || 'auto',
               subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
+              color_palette: document.getElementById('longform-color-palette')?.value || 'auto',
               overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
               overview_mode: document.getElementById('longform-overview-mode')?.value || 'trailer_montage',
               overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
@@ -8834,6 +8850,10 @@
         if (cfg.speaker_badge_style) {
           const el = document.getElementById('auto-speaker-badge-style');
           if (el) el.value = cfg.speaker_badge_style;
+        }
+        if (cfg.color_palette) {
+          const el = document.getElementById('longform-color-palette');
+          if (el) el.value = cfg.color_palette;
         }
         if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
         if (cfg.overview_hook_style !== undefined) {
@@ -9105,6 +9125,7 @@
         vlog_title,
         title_style: document.getElementById('longform-title-style')?.value || 'auto',
         subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
+        color_palette: document.getElementById('longform-color-palette')?.value || 'auto',
         auto_render_360p: !!document.getElementById('chk-auto-render-360p')?.checked,
         draft_skip_privacy: document.getElementById('chk-draft-skip-privacy')?.checked !== false,
         smoke_test_sec: 0,
