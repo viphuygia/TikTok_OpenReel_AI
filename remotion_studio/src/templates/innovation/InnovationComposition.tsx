@@ -191,8 +191,20 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
       ? 'editorial_zine'
       : preset === 'neon_pulse'
         ? 'tech_hud'
-        : 'kinetic_poster');
-  const motifKind = wc?.motifKind || (preset === 'neon_pulse' ? 'cyber_grid' : 'sparkle_burst');
+        : preset === 'koc_authentic'
+          ? 'polaroid_scrapbook'
+          : preset === 'before_after_card'
+            ? 'bento_split'
+            : 'kinetic_poster');
+  const motifKind =
+    wc?.motifKind ||
+    (preset === 'neon_pulse'
+      ? 'cyber_grid'
+      : preset === 'koc_authentic'
+        ? 'wave_ribbon'
+        : preset === 'before_after_card'
+          ? 'geometric_orbit'
+          : 'sparkle_burst');
   const accentCol = wc?.accentColor || theme.productColor || '#FFE500';
   const popPalette = wc?.popPalette && wc.popPalette.length > 0 ? wc.popPalette : ['#FF4D6D', '#FFE500', '#00F5D4', '#38BDF8', '#A855F7'];
   const stickerEvents = props.stickerDensity === 'off' ? [] : (wc?.stickerEvents || []);
@@ -235,18 +247,33 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
 
   const isMagazine = preset === 'magazine_split';
   const isNeon = preset === 'neon_pulse';
+  const isFlashDeal = preset === 'flash_deal_banner';
+  const isKoc = preset === 'koc_authentic';
+  const isBeforeAfter = preset === 'before_after_card';
 
   const cardBackground = isNeon
     ? 'linear-gradient(135deg, rgba(10,12,28,0.9), rgba(67,16,112,0.88))'
     : isMagazine
       ? 'rgba(255, 255, 255, 0.96)'
-      : theme.cardBg || 'linear-gradient(135deg, rgba(15,23,42,0.9), rgba(30,41,59,0.88))';
+      : isFlashDeal
+        ? 'linear-gradient(135deg, rgba(185,28,28,0.94), rgba(234,88,12,0.92))'
+        : isKoc
+          ? 'rgba(255, 251, 245, 0.95)'
+          : isBeforeAfter
+            ? 'linear-gradient(135deg, rgba(6,78,59,0.93), rgba(15,118,110,0.90))'
+            : theme.cardBg || 'linear-gradient(135deg, rgba(15,23,42,0.9), rgba(30,41,59,0.88))';
 
   const cardBorder = isNeon
     ? `3px solid ${theme.productColor}`
     : isMagazine
       ? '4px solid #0F172A'
-      : theme.cardBorder || '2px solid rgba(255,255,255,0.35)';
+      : isFlashDeal
+        ? '3px solid #FACC15'
+        : isKoc
+          ? '3px solid #F97316'
+          : isBeforeAfter
+            ? '3px solid #34D399'
+            : theme.cardBorder || '2px solid rgba(255,255,255,0.35)';
 
   // Evolve SVG underline path during hook
   const drawProg = interpolate(frame, [6, 26], [0, 1], {
@@ -1074,11 +1101,15 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
                     position: 'relative',
                     background: cardBackground,
                     border: cardBorder,
-                    borderRadius: isMagazine ? 16 : 30,
+                    borderRadius: isMagazine ? 16 : isKoc ? 22 : isFlashDeal ? 18 : 30,
                     padding: '26px 36px 22px',
                     boxShadow: isNeon
                       ? `0 0 42px ${theme.productColor}66, 0 22px 48px rgba(0,0,0,0.6)`
-                      : '0 24px 52px rgba(0,0,0,0.52)',
+                      : isFlashDeal
+                        ? '0 0 38px rgba(250,204,21,0.45), 0 22px 48px rgba(0,0,0,0.58)'
+                        : isBeforeAfter
+                          ? '0 0 34px rgba(52,211,153,0.4), 0 22px 48px rgba(0,0,0,0.55)'
+                          : '0 24px 52px rgba(0,0,0,0.52)',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -1121,8 +1152,8 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
                         fontSize: 66,
                         lineHeight: 1.06,
                         textAlign: 'center',
-                        color: isMagazine ? '#0F172A' : theme.productColor,
-                        textShadow: isMagazine ? 'none' : '0 4px 16px rgba(0,0,0,0.7)',
+                        color: (isMagazine || isKoc) ? '#0F172A' : isFlashDeal ? '#FEF08A' : isBeforeAfter ? '#6EE7B7' : theme.productColor,
+                        textShadow: (isMagazine || isKoc) ? 'none' : '0 4px 16px rgba(0,0,0,0.7)',
                       }}
                     >
                       {props.floralBadge.productLine || props.title}
@@ -1149,7 +1180,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
                           fontFamily: `'${fontHeading}', sans-serif`,
                           fontWeight: 800,
                           fontSize: 34,
-                          color: isMagazine ? '#334155' : '#FFFFFF',
+                          color: (isMagazine || isKoc) ? '#334155' : '#FFFFFF',
                         }}
                       >
                         {props.floralBadge.category}
@@ -1316,7 +1347,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
           words={props.words || []}
           subtitleY={wc?.subtitleY || props.subtitleY || 0.73}
           activeColor={wc?.accentColor || props.subtitleActiveColor || '#FFE500'}
-          pillColor={wc?.accentColor || (isNeon ? '#7C3AED' : '#E11D48')}
+          pillColor={wc?.accentColor || (isNeon ? '#7C3AED' : isFlashDeal ? '#DC2626' : isKoc ? '#EA580C' : isBeforeAfter ? '#059669' : '#E11D48')}
           variant={wc?.subtitleVariant || 'clean_stroke'}
           fontHeading={fontHeading}
           subtitleLang={props.subtitleLang}

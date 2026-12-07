@@ -159,7 +159,13 @@ export type TikTokVideoProps = {
   sfxEvents?: SfxEvent[];
   sfxVolume?: number;
   renderEngine?: 'remotion_classic' | 'remotion_innovation' | 'hyperframes';
-  innovationPreset?: 'kinetic_pop' | 'magazine_split' | 'neon_pulse';
+  innovationPreset?:
+    | 'kinetic_pop'
+    | 'magazine_split'
+    | 'neon_pulse'
+    | 'flash_deal_banner'
+    | 'koc_authentic'
+    | 'before_after_card';
   transitionLevel?: 'gentle' | 'balanced' | 'energetic';
   disableFlashShake?: boolean;
   iconDensity?: 'minimal' | 'balanced' | 'expressive';

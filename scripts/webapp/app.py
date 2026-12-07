@@ -7093,10 +7093,19 @@ def _update_pipeline(
             PIPELINE_STATE["logs"] = (PIPELINE_STATE["logs"] + [log_line])[-80:]
 
 
+def _is_long_pipeline_req(req_obj: Any) -> bool:
+    cat = str(getattr(req_obj, "pipeline_category", "") or "").strip().lower()
+    if cat == "short_tiktok":
+        return False
+    if cat == "long_vlog":
+        return True
+    return float(getattr(req_obj, "target_duration_sec", 0) or 0) > 90.0
+
+
 def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
     jreq = item["req"]
     pid = str(item.get("project_id") or "")
-    is_long = getattr(jreq, "pipeline_category", "short_tiktok") == "long_vlog" or float(getattr(jreq, "target_duration_sec", 0) or 0) > 90.0
+    is_long = _is_long_pipeline_req(jreq)
     s_name = str(getattr(jreq, "series_name", "") or "").strip()
     s_ep_i = int(getattr(jreq, "series_ep_index", 0) or 0)
     s_ep_t = int(getattr(jreq, "series_ep_total", 0) or 0)
@@ -7114,13 +7123,15 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
                         s_ep_t = int(lf_d.get("series_ep_total") or 0)
         except Exception:
             pass
+    raw_dur_sec = float(getattr(jreq, "target_duration_sec", 30.0) or 30.0)
+    dur_sec = raw_dur_sec if is_long else min(90.0, max(10.0, raw_dur_sec))
     return {
         "id": item["id"],
         "project_id": pid,
         "project_name": item.get("project_name") or pid,
         "pipeline_category": "long_vlog" if is_long else "short_tiktok",
-        "target_duration_sec": float(getattr(jreq, "target_duration_sec", 30.0) or 30.0),
-        "duration_sec": float(getattr(jreq, "target_duration_sec", 30.0) or 30.0),
+        "target_duration_sec": dur_sec,
+        "duration_sec": dur_sec,
         "content_vibe": str(getattr(jreq, "content_vibe", "") or ""),
         "pacing_preset": str(getattr(jreq, "pacing_preset", "auto") or "auto"),
         "title_style": str(getattr(jreq, "title_style", "auto") or "auto"),
@@ -9001,7 +9012,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             _du = shutil.disk_usage(PROJECT_ROOT)
             _free_gb = _du.free / (1024 ** 3)
             _is_ft = isinstance(getattr(req, "fast_tweak_payload", None), dict) and bool(req.fast_tweak_payload.get("output_name"))
-            _is_long = getattr(req, "pipeline_category", "short_tiktok") == "long_vlog" or float(getattr(req, "target_duration_sec", 0) or 0) > 90.0
+            _is_long = _is_long_pipeline_req(req)
             _q_str = str(getattr(req, "video_quality", "") or "4k").strip().lower()
             _min_gb = 1.0 if _is_ft else (4.0 if (_is_long or _q_str in ("4k", "2k")) else 2.0)
             if _free_gb < _min_gb:
@@ -9036,7 +9047,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             )
             return
 
-        if getattr(req, "pipeline_category", "short_tiktok") == "long_vlog" or float(req.target_duration_sec or 0) > 90.0:
+        if _is_long_pipeline_req(req):
             if bool(getattr(req, "longform_random_mode", False)):
                 import random as _rnd
                 n_rand = max(1, min(5, int(getattr(req, "longform_random_count", 1) or 1)))
@@ -9127,6 +9138,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             _execute_longform_vlog_pipeline(req, project_id=project_id)
             return
 
+        req.target_duration_sec = min(90.0, max(10.0, float(getattr(req, "target_duration_sec", 30.0) or 30.0)))
         short_ar = str(getattr(req, "aspect_ratio", "9:16") or "9:16").strip()
         if short_ar not in ("9:16", "16:9"):
             short_ar = "9:16"
@@ -9930,7 +9942,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
 
 def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -> OneClickPipelineReq:
     cfgs = getattr(req, "project_configs", None) or {}
-    is_long = getattr(req, "pipeline_category", "short_tiktok") == "long_vlog" or float(req.target_duration_sec or 0) > 90.0
+    is_long = _is_long_pipeline_req(req)
     if isinstance(cfgs.get(pid), dict):
         pc = cfgs[pid]
         upd: dict[str, Any] = {}
@@ -9984,7 +9996,11 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
         if isinstance(pc.get("trailer_clip_rels"), list):
             upd["trailer_clip_rels"] = [str(x) for x in pc["trailer_clip_rels"] if str(x).strip()]
         if "target_duration_sec" in pc and pc["target_duration_sec"]:
-            upd["target_duration_sec"] = float(pc["target_duration_sec"])
+            pc_dur = float(pc["target_duration_sec"])
+            eff_cat = str(upd.get("pipeline_category") or getattr(req, "pipeline_category", "") or "").strip().lower()
+            if eff_cat == "short_tiktok" or (not is_long and eff_cat != "long_vlog"):
+                pc_dur = min(90.0, max(10.0, pc_dur))
+            upd["target_duration_sec"] = pc_dur
         if "overview_duration_sec" in pc and pc["overview_duration_sec"]:
             upd["overview_duration_sec"] = float(pc["overview_duration_sec"])
         if "bgm_volume" in pc and pc["bgm_volume"] is not None:
@@ -10849,7 +10865,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
     all_projs = {p["id"]: p for p in pm_list_projects().get("projects", [])}
     queue_jobs = [j for j in (getattr(req, "queue_jobs", None) or []) if isinstance(j, dict)]
     target_pids = [str(p).strip() for p in (req.project_ids or []) if str(p).strip()]
-    is_long_mode = getattr(req, "pipeline_category", "short_tiktok") == "long_vlog" or float(req.target_duration_sec or 0) > 90.0
+    is_long_mode = _is_long_pipeline_req(req)
     if queue_jobs:
         not_ready = []
         for idx_j, job_dict in enumerate(queue_jobs, start=1):
@@ -10858,7 +10874,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
             if not p_obj:
                 not_ready.append(f"#{idx_j}:{pid}")
                 continue
-            j_is_long = getattr(job_req, "pipeline_category", "short_tiktok") == "long_vlog" or float(job_req.target_duration_sec or 0) > 90.0
+            j_is_long = _is_long_pipeline_req(job_req)
             if j_is_long:
                 if int(p_obj.get("raw_video_count") or 0) <= 0:
                     not_ready.append(f"#{idx_j}:{pid} (thiếu video thô)")

@@ -598,6 +598,17 @@
             </div>
             <textarea id="short-story-note" rows="2" placeholder="VD: Đi dạo biển cuối tuần, trời mát gió nhẹ, kể lại cảm giác thư giãn... (Có thể để trống để AI tự nhìn khung hình)" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500"></textarea>
           </div>
+          <div class="pt-1 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2">
+            <label for="shortform-duration-sec" class="text-[11px] text-emerald-300 font-medium">⏱️ Thời lượng Video Ngắn (TikTok / Shopee)</label>
+            <select id="shortform-duration-sec" onchange="syncShortDurationInput(this.value)" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+              <option value="15">⚡ 15 giây (Nhanh, chốt deal)</option>
+              <option value="25">🎯 25 giây (Chuẩn TikTok Shop)</option>
+              <option value="30" selected>🔥 30 giây (Review ngắn gọn · Khuyên dùng)</option>
+              <option value="45">🛍️ 45 giây (Review chi tiết + Test)</option>
+              <option value="60">📦 60 giây (Full Review chuyên sâu)</option>
+              <option value="90">🎬 90 giây (Tối đa clip ngắn)</option>
+            </select>
+          </div>
         </div>
 
         <!-- 3 Engine Cards -->
@@ -634,10 +645,13 @@
             <span>Phong cách Innovation Remotion</span>
             <span id="auto-inno-mix-badge" class="hidden text-[10px] font-medium px-2 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/40 text-purple-200">🎲 Đang Mix tự động</span>
           </div>
-          <select id="auto-innovation-preset" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-            <option value="kinetic_pop">⚡ Kinetic Pop (Thẻ nổi bật nảy Spring + Thanh nhịp độ)</option>
-            <option value="magazine_split">📰 Magazine Editorial (Thẻ trắng tối giản chuẩn tạp chí)</option>
-            <option value="neon_pulse">💜 Neon Pulse (Viền phát sáng nổi khối ban đêm)</option>
+          <select id="auto-innovation-preset" onchange="syncInnovationPresetUi(this.value)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+            <option value="kinetic_pop">⚡ Kinetic Pop (Chốt đơn nhanh · Thẻ nổi bật nảy Spring)</option>
+            <option value="flash_deal_banner">🔥 Flash Sale / Giỏ Hàng Đỏ Vàng (Deal hời · Giá sốc · CTA mạnh)</option>
+            <option value="koc_authentic">🛍️ KOC Trải Nghiệm Thật (Thẻ review ấm áp, tự nhiên)</option>
+            <option value="before_after_card">✨ So Sánh &amp; Chứng Minh Công Dụng (Dầu gội / Skincare / Gia dụng)</option>
+            <option value="magazine_split">📰 Magazine Editorial (Mỹ phẩm sạch sang chuẩn tạp chí)</option>
+            <option value="neon_pulse">💜 Neon Pulse (Công nghệ / Phụ kiện viền phát sáng)</option>
           </select>
         </div>
 
@@ -682,23 +696,28 @@
             <div class="min-w-0">
               <label class="block text-[11px] text-pink-300 font-medium mb-1 truncate">🎬 Vibe Nội dung <span class="hidden md:inline text-zinc-400">(Không ghi đè DNA)</span></label>
               <select id="auto-content-vibe" onchange="syncMotionZoomUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-                <option value="learned_dna" selected>✨ Theo DNA đã học (Mặc định)</option>
-                <option value="outdoor_picnic">🏕️ Dã ngoại / Camping / Picnic</option>
-                <option value="travel_vlog">✈️ Du lịch / Travel Vlog</option>
-                <option value="vlog_genz">⚡ Vlog GenZ · Vui tươi (Không sến)</option>
-                <option value="food_cafe">🍜 Ẩm thực / Cafe / Chill</option>
-                <option value="daily_story">📖 Daily Vlog / Storytelling</option>
-                <option value="creative_internet">🌐 Tự do Sáng tạo (Trend mạng)</option>
-                <option value="detective_mystery">🕵️ Thám tử điều tra (Soi manh mối, bí ẩn)</option>
-                <option value="pov_comedy">😂 POV Hài hước dí dỏm</option>
-                <option value="field_report">🎙️ Phóng sự hiện trường kịch tính</option>
-                <option value="cinematic_deep">🎬 Điện ảnh sâu lắng</option>
-                <option value="couple_podcast">🎙️ Podcast Trò Chuyện (2 người tâm sự)</option>
-                <option value="couple_debate">⚖️ Tranh Luận / Cà Khịa Cặp Đôi</option>
-                <option value="rpg_quest">🎮 Nhiệm Vụ Game / Sinh Tồn (Quest)</option>
-                <option value="movie_recap">📺 Review Phim Kịch Tính (Tóm tắt)</option>
-                <option value="docu_natgeo">🌍 Phim Tài Liệu Khám Phá (Hài duyên)</option>
-                <option value="retro_nostalgia">🎞️ Hoài Niệm Phim Nhựa (Kỷ niệm)</option>
+                <option value="learned_dna" data-vibe-scope="short_all" selected>✨ Theo DNA đã học (Mặc định)</option>
+                <option value="shop_koc_review" data-vibe-scope="short_shop">🛍️ KOC Review Chân Thực (Trải nghiệm → Giỏ hàng)</option>
+                <option value="shop_flash_deal" data-vibe-scope="short_shop">🔥 Săn Deal / Flash Sale (Hook giá hời → Chốt đơn)</option>
+                <option value="shop_pain_solution" data-vibe-scope="short_shop">💡 Nỗi Đau → Giải Pháp (Gọi vấn đề → Đưa sản phẩm)</option>
+                <option value="shop_compare_test" data-vibe-scope="short_shop">🧪 Test &amp; So Sánh Thực Tế (Chứng minh trước/sau)</option>
+                <option value="shop_beauty_clean" data-vibe-scope="short_shop">✨ Beauty / Aesthetic Sạch Sang (Mỹ phẩm &amp; Chăm sóc)</option>
+                <option value="outdoor_picnic" data-vibe-scope="long_vlog">🏕️ Dã ngoại / Camping / Picnic</option>
+                <option value="travel_vlog" data-vibe-scope="long_vlog">✈️ Du lịch / Travel Vlog</option>
+                <option value="vlog_genz" data-vibe-scope="long_vlog">⚡ Vlog GenZ · Vui tươi (Không sến)</option>
+                <option value="food_cafe" data-vibe-scope="long_vlog">🍜 Ẩm thực / Cafe / Chill</option>
+                <option value="daily_story" data-vibe-scope="long_vlog">📖 Daily Vlog / Storytelling</option>
+                <option value="creative_internet" data-vibe-scope="long_vlog">🌐 Tự do Sáng tạo (Trend mạng)</option>
+                <option value="detective_mystery" data-vibe-scope="long_vlog">🕵️ Thám tử điều tra (Soi manh mối, bí ẩn)</option>
+                <option value="pov_comedy" data-vibe-scope="long_vlog">😂 POV Hài hước dí dỏm</option>
+                <option value="field_report" data-vibe-scope="long_vlog">🎙️ Phóng sự hiện trường kịch tính</option>
+                <option value="cinematic_deep" data-vibe-scope="long_vlog">🎬 Điện ảnh sâu lắng</option>
+                <option value="couple_podcast" data-vibe-scope="long_vlog">🎙️ Podcast Trò Chuyện (2 người tâm sự)</option>
+                <option value="couple_debate" data-vibe-scope="long_vlog">⚖️ Tranh Luận / Cà Khịa Cặp Đôi</option>
+                <option value="rpg_quest" data-vibe-scope="long_vlog">🎮 Nhiệm Vụ Game / Sinh Tồn (Quest)</option>
+                <option value="movie_recap" data-vibe-scope="long_vlog">📺 Review Phim Kịch Tính (Tóm tắt)</option>
+                <option value="docu_natgeo" data-vibe-scope="long_vlog">🌍 Phim Tài Liệu Khám Phá (Hài duyên)</option>
+                <option value="retro_nostalgia" data-vibe-scope="long_vlog">🎞️ Hoài Niệm Phim Nhựa (Kỷ niệm)</option>
               </select>
               <div id="wrap-multi-vibe-trigger" class="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
                 <button type="button" id="btn-toggle-multi-vibe" onclick="toggleMultiVibePanel()" class="px-2 py-0.5 rounded-md bg-zinc-900 hover:bg-pink-600/25 border border-zinc-700 hover:border-pink-400/50 text-[10px] font-medium text-pink-200 transition">+ So sánh nhiều Vibe</button>
@@ -1870,7 +1889,7 @@
           </div>
           <div class="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-1">
             <span class="text-zinc-400">Thời lượng:</span>
-            <input id="global-target-duration" type="number" min="10" max="60" step="1" value="25" onchange="setTargetDurationPreset(this.value, true)" class="w-11 bg-transparent text-white font-semibold mono text-center focus:outline-none" />
+            <input id="global-target-duration" type="number" min="10" max="90" step="1" value="25" onchange="setTargetDurationPreset(this.value, true)" class="w-11 bg-transparent text-white font-semibold mono text-center focus:outline-none" />
             <button type="button" onclick="setTargetDurationPreset(15, true)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">15s</button>
             <button type="button" onclick="setTargetDurationPreset(25, true)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">25s</button>
             <button type="button" onclick="setTargetDurationPreset(30, true)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">30s</button>
@@ -2877,9 +2896,12 @@
           <div>
             <label class="block text-xs font-medium text-purple-200 mb-1">Phong Cách Innovation Remotion</label>
             <select id="rm-innovation-preset" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-              <option value="kinetic_pop" selected>⚡ Kinetic Pop (Thẻ nổi bật nảy Spring + Thanh nhịp độ)</option>
-              <option value="magazine_split">📰 Magazine Editorial (Thẻ trắng tối giản chuẩn tạp chí)</option>
-              <option value="neon_pulse">💜 Neon Pulse (Viền phát sáng nổi khối ban đêm)</option>
+              <option value="kinetic_pop" selected>⚡ Kinetic Pop (Chốt đơn nhanh · Thẻ nổi bật nảy Spring)</option>
+              <option value="flash_deal_banner">🔥 Flash Sale / Giỏ Hàng Đỏ Vàng (Deal hời · Giá sốc · CTA mạnh)</option>
+              <option value="koc_authentic">🛍️ KOC Trải Nghiệm Thật (Thẻ review ấm áp, tự nhiên)</option>
+              <option value="before_after_card">✨ So Sánh &amp; Chứng Minh Công Dụng (Dầu gội / Skincare / Gia dụng)</option>
+              <option value="magazine_split">📰 Magazine Editorial (Mỹ phẩm sạch sang chuẩn tạp chí)</option>
+              <option value="neon_pulse">💜 Neon Pulse (Công nghệ / Phụ kiện viền phát sáng)</option>
             </select>
           </div>
           <div>
@@ -5968,12 +5990,48 @@
       }
     }
 
+    function _setShortDurationSelectValue(sec) {
+      const sel = document.getElementById('shortform-duration-sec');
+      if (!sel) return;
+      const val = Math.max(10, Math.min(90, Math.round(Number(sec || 30))));
+      const valStr = String(val);
+      let opt = Array.from(sel.options).find((o) => String(o.value) === valStr);
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = valStr;
+        opt.textContent = `⏱️ ${val} giây (Tùy chỉnh)`;
+        sel.appendChild(opt);
+      }
+      sel.value = valStr;
+    }
+
+    function syncShortDurationInput(val) {
+      const clamped = Math.max(10, Math.min(90, Math.round(Number(val || 30))));
+      _setShortDurationSelectValue(clamped);
+      const gDur = document.getElementById('global-target-duration');
+      if (gDur) gDur.value = String(clamped);
+      if (state.activeConfigProjId && state.pipelineCategory !== 'long_vlog') {
+        captureCurrentModalConfig(state.activeConfigProjId);
+      }
+    }
+
+    function syncInnovationPresetUi(val) {
+      const v = String(val || 'kinetic_pop');
+      const tab3Inno = document.getElementById('rm-innovation-preset');
+      if (tab3Inno && tab3Inno.value !== v) tab3Inno.value = v;
+      if (state.activeConfigProjId && typeof captureCurrentModalConfig === 'function') {
+        captureCurrentModalConfig(state.activeConfigProjId);
+      }
+    }
+
     function _populateBrandBriefUi(brief) {
       if (!brief) return;
       state.brandBrief = brief;
       const gDur = document.getElementById('global-target-duration');
       if (gDur && document.activeElement !== gDur && brief.target_duration_sec) {
-        gDur.value = String(Math.round(Number(brief.target_duration_sec)));
+        const dVal = Math.max(10, Math.min(90, Math.round(Number(brief.target_duration_sec))));
+        gDur.value = String(dVal);
+        _setShortDurationSelectValue(dVal);
       }
       const pill = document.getElementById('brand-brief-pill');
       if (pill) {
@@ -6020,11 +6078,12 @@
     }
 
     async function setTargetDurationPreset(sec, persist = true) {
-      const val = Math.max(8, Math.min(90, Math.round(Number(sec || 25))));
+      const val = Math.max(10, Math.min(90, Math.round(Number(sec || 25))));
       const gDur = document.getElementById('global-target-duration');
       const bbDur = document.getElementById('bb-target-duration');
       if (gDur) gDur.value = String(val);
       if (bbDur) bbDur.value = String(val);
+      _setShortDurationSelectValue(val);
       if (persist) {
         try {
           const cur = state.brandBrief || {};
@@ -6756,6 +6815,13 @@
       } catch (e) {}
 
       await loadAutoPipelineDefaults(!preferredProjectId);
+      if (state.pipelineCategory !== 'long_vlog') {
+        const fallbackShortDur = Number(state.brandBrief?.target_duration_sec || document.getElementById('global-target-duration')?.value || 30);
+        if (!state._globalPipelineDefaults || state._globalPipelineDefaults.pipeline_category === 'long_vlog') {
+          _setShortDurationSelectValue(fallbackShortDur);
+        }
+      }
+      if (typeof syncContentVibeOptionsByMode === 'function') syncContentVibeOptionsByMode();
 
       updateAutoModalMixUi();
       renderAutoQueuePanel();
@@ -7447,11 +7513,13 @@
       listEl.innerHTML = q.map((item, idx) => {
         const pay = item.payload || {};
         const cat = item.pipelineCategory || pay.pipeline_category || 'short_tiktok';
-        const isL = cat === 'long_vlog' || Number(item.durationSec || pay.target_duration_sec || 0) > 90;
+        const isL = cat === 'long_vlog' || (cat !== 'short_tiktok' && Number(item.durationSec || pay.target_duration_sec || 0) > 90);
         const badgeCls = isL
           ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
           : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200';
-        const durNum = Number(item.durationSec || pay.target_duration_sec || (isL ? 300 : 30));
+        const durNum = isL
+          ? Number(item.durationSec || pay.target_duration_sec || 300)
+          : Math.min(90, Math.max(10, Number(item.durationSec || pay.target_duration_sec || 30)));
         const durTxt = isL ? `${Math.round(durNum / 60)}p` : `${Math.round(durNum)}s`;
         const pName = item.projectName || item.projectId || pay.project_id || 'Project';
         const sBadge = item.seriesTag
@@ -7539,7 +7607,15 @@
       pairs.forEach(([destId, srcId]) => {
         const d = document.getElementById(destId);
         const s = document.getElementById(srcId);
-        if (d && s && s.innerHTML) d.innerHTML = s.innerHTML;
+        if (d && s && s.innerHTML) {
+          d.innerHTML = s.innerHTML;
+          if (destId === 'qedit-vibe') {
+            Array.from(d.options).forEach((o) => {
+              o.hidden = false;
+              o.disabled = false;
+            });
+          }
+        }
       });
     }
 
@@ -7595,7 +7671,9 @@
       if (typeof loadBgmTracks === 'function') await loadBgmTracks();
       applyModalConfigToDom({
         ...jobData,
-        pipeline_category: jobData.pipeline_category || (Number(jobData.target_duration_sec || 0) > 90 ? 'long_vlog' : 'short_tiktok'),
+        pipeline_category: (jobData.pipeline_category === 'short_tiktok' || jobData.pipeline_category === 'long_vlog')
+          ? jobData.pipeline_category
+          : (Number(jobData.target_duration_sec || 0) > 90 ? 'long_vlog' : 'short_tiktok'),
       });
       const confirmBtn = document.getElementById('btn-confirm-auto-pipeline');
       if (confirmBtn) {
@@ -7771,6 +7849,9 @@
         };
         if (baseJobPayload.pipeline_category !== 'long_vlog') {
           baseJobPayload.ordered_clips = [];
+          const shortDurFallback = Number(basePayload.target_duration_sec || 30);
+          const rawShortDur = Number(baseJobPayload.target_duration_sec || shortDurFallback);
+          baseJobPayload.target_duration_sec = Math.min(90, Math.max(10, rawShortDur > 90 ? shortDurFallback : rawShortDur));
         }
         const vibeList = multiVibes.length >= 2 ? multiVibes : [baseJobPayload.content_vibe || 'learned_dna'];
         vibeList.forEach((vId) => {
@@ -7808,6 +7889,30 @@
     state.currentFaceBlurIds = [];
     state.faceScanPollTimers = {};
 
+    function syncContentVibeOptionsByMode() {
+      const sel = document.getElementById('auto-content-vibe');
+      if (!sel) return;
+      const isLong = state.pipelineCategory === 'long_vlog';
+      const scm = isLong ? 'brand_brief' : (state.shortContentMode || 'brand_brief');
+      Array.from(sel.options).forEach((opt) => {
+        const scope = opt.dataset.vibeScope || 'long_vlog';
+        let visible = true;
+        if (isLong) {
+          visible = (scope === 'long_vlog');
+        } else if (scm === 'story_note') {
+          visible = (scope === 'short_all' || scope === 'long_vlog');
+        } else {
+          visible = (scope === 'short_all' || scope === 'short_shop');
+        }
+        opt.hidden = !visible;
+        opt.disabled = !visible;
+      });
+      const curOpt = sel.options[sel.selectedIndex];
+      if (!curOpt || curOpt.hidden || curOpt.disabled) {
+        sel.value = isLong ? 'travel_vlog' : 'learned_dna';
+      }
+    }
+
     function setShortContentMode(mode) {
       const m = mode === 'story_note' ? 'story_note' : 'brand_brief';
       state.shortContentMode = m;
@@ -7827,6 +7932,7 @@
       }
       if (pBrief) pBrief.classList.toggle('hidden', m !== 'brand_brief');
       if (pStory) pStory.classList.toggle('hidden', m !== 'story_note');
+      syncContentVibeOptionsByMode();
     }
 
     function getCheckedAutoProjectIds() {
@@ -7839,11 +7945,16 @@
     function captureCurrentModalConfig(pid) {
       if (!pid) return null;
       const prev = state.projConfigMap[pid] || {};
+      const isLong = state.pipelineCategory === 'long_vlog';
       const batchMode = document.querySelector('input[name="auto-batch-mode"]:checked')?.value || 'single';
       const engine = document.querySelector('input[name="auto-render-engine"]:checked')?.value || 'remotion_classic';
+      const shortDurRaw = parseFloat(document.getElementById('shortform-duration-sec')?.value || document.getElementById('global-target-duration')?.value || '30') || 30.0;
       const cfg = {
         ...prev,
-        target_duration_sec: parseFloat(document.getElementById('longform-duration-sec')?.value || '300') || 300.0,
+        pipeline_category: isLong ? 'long_vlog' : 'short_tiktok',
+        target_duration_sec: isLong
+          ? (parseFloat(document.getElementById('longform-duration-sec')?.value || '300') || 300.0)
+          : Math.min(90, Math.max(10, shortDurRaw)),
         quality_preset: document.getElementById('longform-quality')?.value || 'auto_source',
         auto_fit_duration: !!document.getElementById('chk-longform-autofit')?.checked,
         clip_audio_mode: document.getElementById('longform-clip-audio-mode')?.value || 'auto_duck',
@@ -7898,7 +8009,7 @@
         mix_variants: !!document.getElementById('chk-batch-mix')?.checked,
         mix_engines: !!document.getElementById('chk-batch-mix-engines')?.checked,
         aspect_ratio: document.getElementById('auto-aspect-ratio')?.value || '16:9',
-        content_vibe: document.getElementById('auto-content-vibe')?.value || 'outdoor_picnic',
+        content_vibe: document.getElementById('auto-content-vibe')?.value || (isLong ? 'outdoor_picnic' : 'learned_dna'),
         pacing_preset: document.getElementById('auto-pacing-preset')?.value || 'auto',
         voice_preset: document.getElementById('auto-tts-engine')?.value || 'f5_clone_default',
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
@@ -7943,15 +8054,23 @@
       const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = String(v); };
       const setChk = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.checked = !!v; };
 
-      setVal('longform-duration-sec', cfg.target_duration_sec ? Math.round(cfg.target_duration_sec) : undefined);
+      if (cfg.pipeline_category && cfg.pipeline_category !== state.pipelineCategory && typeof selectPipelineCategory === 'function') {
+        selectPipelineCategory(cfg.pipeline_category, cfg.project_id || state.activeConfigProjId || '');
+      }
+      const effIsLong = (cfg.pipeline_category || state.pipelineCategory) === 'long_vlog';
+      if (effIsLong) {
+        setVal('longform-duration-sec', cfg.target_duration_sec ? Math.round(cfg.target_duration_sec) : undefined);
+      } else {
+        const sDur = cfg.target_duration_sec ? Math.min(90, Math.max(10, Math.round(Number(cfg.target_duration_sec)))) : 30;
+        _setShortDurationSelectValue(sDur);
+        const gDur = document.getElementById('global-target-duration');
+        if (gDur) gDur.value = String(sDur);
+      }
       setVal('longform-quality', cfg.quality_preset);
       setChk('chk-longform-autofit', cfg.auto_fit_duration);
       const camVal = cfg.clip_audio_mode || (cfg.keep_clip_audio === false ? 'off' : 'auto_duck');
       setVal('longform-clip-audio-mode', camVal);
       if (cfg.bgm_volume !== undefined && cfg.bgm_volume !== null) setVal('auto-bgm-volume', String(cfg.bgm_volume));
-      if (cfg.pipeline_category && cfg.pipeline_category !== state.pipelineCategory && typeof selectPipelineCategory === 'function') {
-        selectPipelineCategory(cfg.pipeline_category, cfg.project_id || state.activeConfigProjId || '');
-      }
       if (cfg.vlog_title !== undefined) setVal('longform-title', cfg.vlog_title);
       setVal('longform-title-style', cfg.title_style || 'auto');
       setVal('longform-subtitle-style', cfg.subtitle_style || 'auto');
@@ -8003,7 +8122,10 @@
       }
 
       if (cfg.render_engine && state.pipelineCategory !== 'long_vlog') selectAutoEngine(cfg.render_engine);
-      setVal('auto-innovation-preset', cfg.innovation_preset);
+      if (cfg.innovation_preset) {
+        setVal('auto-innovation-preset', cfg.innovation_preset);
+        setVal('rm-innovation-preset', cfg.innovation_preset);
+      }
       const bMode = cfg.batch_all_scripts ? 'batch3' : 'single';
       const bRadio = document.querySelector(`input[name="auto-batch-mode"][value="${bMode}"]`);
       if (bRadio) bRadio.checked = true;
@@ -8011,8 +8133,13 @@
       setChk('chk-batch-mix-engines', cfg.mix_engines);
       updateAutoModalMixUi();
 
+      if (typeof syncContentVibeOptionsByMode === 'function') syncContentVibeOptionsByMode();
       setVal('auto-aspect-ratio', cfg.aspect_ratio);
-      setVal('auto-content-vibe', cfg.content_vibe);
+      if (cfg.content_vibe) {
+        const vibeSel = document.getElementById('auto-content-vibe');
+        const targetOpt = vibeSel ? Array.from(vibeSel.options).find((o) => o.value === cfg.content_vibe && !o.disabled && !o.hidden) : null;
+        if (targetOpt) setVal('auto-content-vibe', cfg.content_vibe);
+      }
       setVal('auto-pacing-preset', cfg.pacing_preset || 'auto');
       setVal('auto-tts-engine', cfg.voice_preset);
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
@@ -8533,28 +8660,14 @@
         document.getElementById('auto-innovation-opts')?.classList.toggle('hidden', curEng !== 'remotion_innovation');
       }
 
-      if (!isLong) {
-        const vibe = document.getElementById('auto-content-vibe');
-        const dnaOpt = vibe ? vibe.querySelector('option[value="learned_dna"]') : null;
-        if (dnaOpt) {
-          dnaOpt.hidden = false;
-          dnaOpt.disabled = false;
-        }
-      }
+      if (typeof syncContentVibeOptionsByMode === 'function') syncContentVibeOptionsByMode();
       if (isLong) {
         // Apply recommended unified settings for Long-Form Vlog (>90s)
         const ar = document.getElementById('auto-aspect-ratio');
-        const vibe = document.getElementById('auto-content-vibe');
-        const dnaOpt = vibe ? vibe.querySelector('option[value="learned_dna"]') : null;
-        if (dnaOpt) {
-          dnaOpt.hidden = true;
-          dnaOpt.disabled = true;
-        }
         const tts = document.getElementById('auto-tts-engine');
         const sfx = document.getElementById('auto-sfx-level');
         const tr = document.getElementById('auto-transition-level');
         if (ar) ar.value = '16:9';
-        if (vibe && vibe.value === 'learned_dna') vibe.value = 'travel_vlog';
         if (tts && (tts.value || '').startsWith('random_')) tts.value = 'f5_hoaimy_local';
         if (sfx) sfx.value = 'off';
         if (tr) tr.value = 'gentle';
@@ -9018,9 +9131,10 @@
         toast('Vui lòng điền & Lưu Brief Nhãn Hàng hoặc chuyển sang "Mô tả Video / Story"!', 'warn');
         return openBrandBriefModal();
       }
+      const shortDurVal = parseFloat(document.getElementById('shortform-duration-sec')?.value || document.getElementById('global-target-duration')?.value || '30') || 30.0;
       const target_duration_sec = isLongVlog
         ? (parseFloat(document.getElementById('longform-duration-sec')?.value || '600') || 600.0)
-        : (parseFloat(document.getElementById('global-target-duration')?.value || '30') || 30.0);
+        : Math.min(90, Math.max(10, shortDurVal));
       const ordered_clips = isLongVlog ? (state.longformClips || []).map((c) => c.rel_path) : [];
       const clip_audio_mode = isLongVlog ? (document.getElementById('longform-clip-audio-mode')?.value || 'auto_duck') : 'off';
       const keep_clip_audio = isLongVlog ? (clip_audio_mode !== 'off') : false;
@@ -9043,7 +9157,7 @@
       const camera_intensity = document.getElementById('rm-camera-intensity')?.value || 'dynamic_ai';
       const bgm_track = document.getElementById('rm-bgm-track')?.value || 'auto_ai';
       const render_engine = document.getElementById('rm-render-engine')?.value || 'remotion_classic';
-      const innovation_preset = document.getElementById('rm-innovation-preset')?.value || 'kinetic_pop';
+      const innovation_preset = document.getElementById('auto-innovation-preset')?.value || document.getElementById('rm-innovation-preset')?.value || 'kinetic_pop';
       const transition_level = document.getElementById('auto-transition-level')?.value || 'balanced';
       const icon_density = document.getElementById('auto-icon-density')?.value || 'balanced';
       const sticker_density = document.getElementById('auto-sticker-density')?.value || 'normal';

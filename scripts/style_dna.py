@@ -376,6 +376,46 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "cta_default": "Bấm giỏ hàng góc trái chốt liền nha.",
         "prompt_hint": "",
     },
+    "shop_koc_review": {
+        "id": "shop_koc_review",
+        "label": "🛍️ KOC Review Chân Thực (Trải nghiệm thật → chốt nhẹ giỏ hàng)",
+        "is_vlog": False,
+        "is_shop": True,
+        "cta_default": "Mình có gắn sẵn ở giỏ hàng góc trái, bạn bấm xem ưu đãi nha.",
+        "prompt_hint": "Phong cách KOC trải nghiệm thật tại nhà (TikTok Shop / Shopee Video): mở đầu bằng cảm nhận hoặc thắc mắc thực tế khi cầm sản phẩm, mô tả kết cấu/mùi hương/công dụng quan sát được một cách tự nhiên như chia sẻ với bạn bè, kết bằng lời gợi ý nhẹ nhàng bấm giỏ hàng góc trái. CẤM phóng đại quá đà hoặc dùng từ cấm chính sách.",
+    },
+    "shop_flash_deal": {
+        "id": "shop_flash_deal",
+        "label": "🔥 Săn Deal / Flash Sale (Hook giá hời → thúc giục giỏ hàng)",
+        "is_vlog": False,
+        "is_shop": True,
+        "cta_default": "Deal đang giảm sâu ở giỏ hàng góc trái, chốt liền kẻo hết suất nha.",
+        "prompt_hint": "Phong cách Săn Deal / Flash Sale TikTok Shop & Shopee: câu mở đầu 2 giây đầu đánh thẳng vào độ hời, combo tiết kiệm hoặc dịp sale hiếm có, nhịp câu nhanh dứt khoát, nêu gọn 2-3 điểm đáng tiền nhất rồi kêu gọi bấm giỏ hàng góc trái ngay. Tuân thủ chính sách sàn, không cam kết 100% hay dùng từ cấm.",
+    },
+    "shop_pain_solution": {
+        "id": "shop_pain_solution",
+        "label": "💡 Đánh Trúng Nỗi Đau → Giải Pháp (Vấn đề → Sản phẩm)",
+        "is_vlog": False,
+        "is_shop": True,
+        "cta_default": "Ai đang gặp tình trạng này cứ bấm giỏ hàng góc trái tham khảo ngay nha.",
+        "prompt_hint": "Phong cách Nỗi đau → Giải pháp (Problem-Agitate-Solution) cho TikTok/Shopee: 3 giây đầu gọi đúng tình huống khó chịu người xem hay gặp (tóc khô xơ, gàu ngứa, da dầu, đồ lỉnh kỉnh...), sau đó giới thiệu sản phẩm như giải pháp tiện lợi thực tế, nêu cảm giác khác biệt khi dùng và dẫn mượt về giỏ hàng góc trái.",
+    },
+    "shop_compare_test": {
+        "id": "shop_compare_test",
+        "label": "🧪 Test & So Sánh Thực Tế (Chứng minh hiệu quả trước/sau)",
+        "is_vlog": False,
+        "is_shop": True,
+        "cta_default": "Kết quả rõ rệt vậy luôn, bấm giỏ hàng góc trái xem chi tiết sản phẩm nha.",
+        "prompt_hint": "Phong cách Test trực tiếp & So sánh trước/sau cho TikTok Shop / Shopee: tập trung vào bằng chứng trực quan trong khung hình (độ tạo bọt, độ mềm mượt, độ thấm nhanh, kích thước thực tế), giải thích ngắn gọn vì sao hiệu quả rồi chốt nhẹ về giỏ hàng góc trái. CẤM khẳng định như thuốc hay trị bệnh.",
+    },
+    "shop_beauty_clean": {
+        "id": "shop_beauty_clean",
+        "label": "✨ Beauty / Aesthetic Sạch Sang (Mỹ phẩm & Chăm sóc cá nhân)",
+        "is_vlog": False,
+        "is_shop": True,
+        "cta_default": "Link sản phẩm chính hãng mình để gọn ở giỏ hàng góc trái nhé.",
+        "prompt_hint": "Phong cách Beauty & Lifestyle tinh tế, sạch sang: câu chữ mượt mà, nhấn vào cảm giác dễ chịu, mùi hương thư giãn, thiết kế chai lọ đẹp mắt và routine chăm sóc bản thân hằng ngày, kết nhẹ nhàng dẫn về giỏ hàng góc trái. Không ồn ào, không sến.",
+    },
     "outdoor_picnic": {
         "id": "outdoor_picnic",
         "label": "🏕️ Dã ngoại / Camping / Picnic (Thiên nhiên & Nhật ký)",
@@ -2397,7 +2437,14 @@ def generate_random_batch_mix_profiles(
 
     rng = random.Random()
     themes = ["fresh_mint", "floral_rose", "flash_gold", "luxury_dark", "ribbon_sticker"]
-    inno_presets = ["kinetic_pop", "magazine_split", "neon_pulse"]
+    inno_presets = [
+        "kinetic_pop",
+        "flash_deal_banner",
+        "koc_authentic",
+        "before_after_card",
+        "magazine_split",
+        "neon_pulse",
+    ]
     layouts = ["full", "card_blur", "top_banner"]
     colors = ["natural", "warm_film", "cool_vivid"]
     sub_colors = ["#FFE500", "#00F2FE", "#FB7185", "#34D399"]
