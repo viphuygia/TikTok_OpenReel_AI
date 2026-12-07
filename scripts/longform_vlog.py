@@ -5171,6 +5171,9 @@ def render_vlog_remotion_overlays(
     main_win = plan.get("main_window") or [0.0, total_dur]
     main_st = float(main_win[0])
     main_en = float(main_win[1])
+    intro_start = round(main_st + 0.2, 2)
+    intro_dur = 4.5
+    intro_end = (intro_start + intro_dur) if not skip_intro_overlay else main_st
     if not skip_intro_overlay:
         _render_one(
             "VlogIntro",
@@ -5181,14 +5184,14 @@ def render_vlog_remotion_overlays(
                 "disclaimerText": str(disclaimer_text or "").strip(),
                 "accentColor": accent_color,
                 "titleStyle": title_style,
-                "durationSec": 4.5,
+                "durationSec": intro_dur,
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
             },
             "intro_overlay.webm",
-            round(main_st + 0.2, 2),
-            4.5,
+            intro_start,
+            intro_dur,
         )
 
     # 2. Chapter Cards & Contextual Animated Stickers
@@ -5198,7 +5201,11 @@ def render_vlog_remotion_overlays(
         c_idx = int(ch.get("index") or 1)
         ch_start = float(ch.get("start_sec") or 0.0)
         ch_end = float(ch.get("end_sec") or total_dur)
-        place_t = max(5.2, ch_start + 0.4) if c_idx == 1 else ch_start + 0.3
+        place_t = (
+            round(max(intro_end + 0.5, ch_start + 0.4), 2)
+            if c_idx == 1
+            else round(ch_start + 0.3, 2)
+        )
         if place_t >= total_dur - 8.5:
             continue
         _render_one(
@@ -7843,12 +7850,19 @@ def render_longform_ffmpeg_vlog(
                 _ch_x = max(14, int(round(32 * _sc_ch)))
                 _ch_y = max(16, int(round((125 if target_h > target_w else 32) * _sc_ch)))
                 _total_d_ch = float(plan.get("target_duration_sec") or 300.0)
+                _main_st_fb = float((plan.get("main_window") or [0.0])[0] or 0.0)
+                _has_intro_fb = any(isinstance(ov, dict) and ov.get("kind") == "intro" for ov in (overlays or []))
+                _intro_end_fb = (round(_main_st_fb + 0.2, 2) + 4.5) if _has_intro_fb else _main_st_fb
                 for _chi, _ch_item in enumerate(plan["chapters"][:12]):
                     if not isinstance(_ch_item, dict):
                         continue
                     _c_num = int(_ch_item.get("index") or _ch_item.get("chapter_index") or (_chi + 1))
                     _ch_st_t = float(_ch_item.get("start_sec") or 0.0)
-                    _place_ch_t = max(5.2, _ch_st_t + 0.4) if _c_num == 1 else (_ch_st_t + 0.3)
+                    _place_ch_t = (
+                        round(max(_intro_end_fb + 0.5, _ch_st_t + 0.4), 2)
+                        if _c_num == 1
+                        else round(_ch_st_t + 0.3, 2)
+                    )
                     if _place_ch_t >= _total_d_ch - 8.5:
                         continue
                     _ch_sub_txt = str(_ch_item.get("chapter_title") or _ch_item.get("title") or "").strip()
