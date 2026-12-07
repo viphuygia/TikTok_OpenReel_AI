@@ -2715,7 +2715,7 @@ def generate_longform_chapter_script(
         '- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI (SEE-THEN-SAY): Mỗi `narration_blocks` (hoặc lượt A mở đầu cụm đối thoại) NÊN gắn đúng `"frame_id"` (`"F01"`, `"F02"`...) và `"offset_ratio"` trùng khớp với nhãn ảnh đang mô tả để hình hiện lên trước rồi tiếng mới cất lên ngay lập tức; đoạn đầu CHỈ tả ảnh đầu chương, đoạn cuối mới tả ảnh cuối chương. TUYỆT ĐỐI KHÔNG spoil đồ ăn/sự vật khi cảnh chưa xuất hiện.\n'
         "- PHONG CÁCH ĐẠO DIỄN: Nếu Chủ đề/Ghi chú có chỉ định vai diễn đột phá (như Thám tử điều tra, POV Hài hước, Phóng sự kịch tính...), hãy nhập vai TRIỆT ĐỂ giọng điệu đó (đặt câu hỏi bí ẩn, châm biếm duyên dáng hoặc dẫn dắt hồi hộp); nếu không chỉ định thì giữ giọng kể chuyện tự nhiên.\n"
         "- QUYỀN ĐẠO DIỄN TOÀN DIỆN:\n"
-        "  * Bạn tự thiết kế 2-5 `visual_cues` (sticker/overlay sáng tạo) mỗi chương, kèm `at_sec` (mốc giây chính xác nếu bám câu thoại/khoảnh khắc đắt) và `duration_sec` (`2.0` đến `5.5` giây) theo đúng nhịp cảnh, KHÔNG cần dùng mẫu sáo rỗng.\n"
+        '  * Bạn tự thiết kế 3-6 `visual_cues` (sticker/chỉ dẫn sáng tạo) mỗi chương xoay vòng đa dạng giữa `pointer` (mũi tên trỏ vào vật thể/bảng hiệu), `route_tracker` (lộ trình đi/bay), `reaction_bubble` (bình luận nổi), `rating_card` (thẻ chấm điểm/thông số vui), `context_note` (ghi chú ngắn); chọn emoji riêng hợp ngữ cảnh (tránh lạm dụng `✨`), kèm `at_sec` và `duration_sec` (`2.5` đến `5.5` giây).\n'
         "  * `chapter_shift_shots` (số nguyên `-2..+2`, Chương 1 luôn `0`): dời ranh giới đầu chương nếu thấy cảnh đầu hiện tại vẫn thuộc diễn biến chương trước.\n"
         "  * `sfx_transition`: chọn hiệu ứng chuyển chương (`whoosh | swoosh_soft | pop | camera_shutter | vine_boom | dramatic_boom | none`).\n"
         "  * `speed_cues`: gợi ý tua nhanh `1.5` đến `2.8` (VD: `[{\"frame_id\": \"F03\", \"speed\": 2.0}]`) CHỈ cho cảnh B-roll không thoại như lái xe/di chuyển dài.\n"
@@ -3061,7 +3061,7 @@ def generate_longform_chapter_script(
         valid_positions = {"top-right", "top-left", "bottom-right", "bottom-left", "center-left", "center-right"}
         fallback_variants = ["callout", "lower_third", "floating_lottie"]
         fallback_positions = ["center-left", "bottom-left", "center-right", "top-right"]
-        for cue_i, rc in enumerate(raw_cues[:5]):
+        for cue_i, rc in enumerate(raw_cues[:7]):
             if not isinstance(rc, dict):
                 continue
             cv = str(rc.get("variant") or fallback_variants[(ci + cue_i) % len(fallback_variants)]).strip()
@@ -4741,6 +4741,172 @@ _SPEAKER_CHARACTER_LOTTIE_STEMS: tuple[str, ...] = (
 )
 
 
+def _pick_context_emoji(txt: str, fallback: str = "🔥") -> str:
+    """Pick a vivid emoji matching Vietnamese vlog context instead of generic sparkles."""
+    low = str(txt or "").lower()
+    rules = (
+        (r"thùng|xốp|hành lý|vali|va li|đóng gói|gửi hàng", "🎁"),
+        (r"cân|ký|kg|nặng", "💪"),
+        (r"delay|trễ|chờ|đợi|sảnh chờ", "😮"),
+        (r"máy bay|sân bay|bay|hạ cánh|cất cánh", "🚀"),
+        (r"trạm sạc|sạc pin|vf3|điện", "⚡"),
+        (r"cầu|lái xe|xe |ô tô|đường|trả xe|cao tốc", "🚗"),
+        (r"phở|bún|cơm|món|ăn|quán|nhà hàng", "🍜"),
+        (r"cà phê|cafe|trà sữa", "☕"),
+        (r"mưa|ướt|dầm", "💧"),
+        (r"biển|sóng", "🌊"),
+        (r"nắng|sáng|bình minh", "☀️"),
+        (r"đêm|tối|khuya", "🌙"),
+        (r"bảng|thông báo|nội quy", "🔔"),
+        (r"bill|tiền|thanh toán|giá", "💸"),
+    )
+    for pat, em in rules:
+        if re.search(pat, low):
+            return em
+    return fallback if (fallback and fallback != "✨") else "🔥"
+
+
+def _fill_chapter_visual_cue_gaps(
+    cue_items: list[dict[str, Any]],
+    ch: dict[str, Any],
+    ci: int,
+    c_idx: int,
+    ch_len: float,
+    stk_mode: str,
+    stk: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Top up visual cues across uncovered chapter intervals with rotating variants and contextual emojis."""
+    out = [dict(c) for c in (cue_items or []) if isinstance(c, dict)]
+    mode = str(stk_mode or "normal").strip().lower()
+    if mode == "rich" and ch_len >= 18.0:
+        desired_min = min(6, max(3, int(round(ch_len / 13.0))))
+    elif mode == "normal" and ch_len >= 24.0:
+        desired_min = min(4, max(2, int(round(ch_len / 20.0))))
+    else:
+        desired_min = 0
+    if len(out) >= desired_min:
+        return out
+
+    ch_title_clean = str(ch.get("chapter_title") or f"PHẦN {c_idx}").strip()
+    ch_sub_clean = str(ch.get("chapter_subtitle") or "").strip()
+    raw_blocks = [b for b in (ch.get("narration_blocks") or []) if isinstance(b, dict) and str(b.get("text") or "").strip()]
+    ch_text_all = " ".join(str(b.get("text") or "") for b in raw_blocks)
+    ch_ctx_low = f"{ch_title_clean} {ch_sub_clean} {ch_text_all}".lower()
+
+    existing_ratios = [
+        float(c.get("offset_ratio"))
+        for c in out
+        if c.get("offset_ratio") is not None
+    ]
+    slot_pool = [0.18, 0.33, 0.48, 0.63, 0.77, 0.88]
+    chosen_slots: list[float] = []
+    need = desired_min - len(out)
+    for cand_r in slot_pool:
+        if len(chosen_slots) >= need:
+            break
+        all_taken = existing_ratios + chosen_slots
+        if not all_taken or min(abs(cand_r - er) for er in all_taken) >= 0.14:
+            chosen_slots.append(cand_r)
+    if len(chosen_slots) < need:
+        remaining = [r for r in slot_pool if r not in chosen_slots]
+        remaining.sort(
+            key=lambda r: min((abs(r - er) for er in (existing_ratios + chosen_slots)), default=1.0),
+            reverse=True,
+        )
+        chosen_slots.extend(remaining[: need - len(chosen_slots)])
+
+    variant_ring = ["pointer", "route_tracker", "reaction_bubble", "rating_card", "context_note"]
+    pos_ring = ["top-left", "top-right", "center-left", "center-right"]
+    ptr_targets = [(58.0, 56.0), (42.0, 60.0), (62.0, 50.0), (44.0, 54.0)]
+    last_var = str(out[-1].get("variant") or "") if out else ""
+    has_route_kw = bool(re.search(r"bay|sân bay|hạ cánh|lái xe|vf3|đường|ra huế|đà nẵng|sài gòn|cầu|trả xe|->", ch_ctx_low))
+
+    for ex_i, ex_rat in enumerate(chosen_slots):
+        nearest_blk = (
+            min(raw_blocks, key=lambda b: abs(float(b.get("offset_ratio") or 0.5) - ex_rat))
+            if raw_blocks
+            else None
+        )
+        blk_txt = str((nearest_blk or {}).get("text") or ch_sub_clean or ch_title_clean).strip()
+        blk_words = blk_txt.split()
+        snip_short = " ".join(blk_words[:5]) + ("..." if len(blk_words) > 5 else "")
+        snip_med = " ".join(blk_words[:8]) + ("..." if len(blk_words) > 8 else "")
+        em_ctx = _pick_context_emoji(f"{blk_txt} {ch_title_clean}", fallback=str((stk or {}).get("emoji") or "🔥"))
+        pos_a = pos_ring[(ci + len(out) + ex_i) % len(pos_ring)]
+
+        pick_var = variant_ring[(ci + ex_i) % len(variant_ring)]
+        if pick_var == "route_tracker" and not has_route_kw:
+            pick_var = "context_note"
+        if pick_var == last_var:
+            pick_var = variant_ring[(variant_ring.index(pick_var) + 1) % len(variant_ring)]
+        last_var = pick_var
+
+        if pick_var == "route_tracker":
+            if "sài gòn" in ch_ctx_low and ("đà nẵng" in ch_ctx_low or "sân bay" in ch_ctx_low):
+                rt_lbl = "Đà Nẵng → Sài Gòn"
+            elif "sân bay" in ch_ctx_low:
+                rt_lbl = "Trung tâm → Sân bay"
+            elif "cầu" in ch_ctx_low or "vf3" in ch_ctx_low:
+                rt_lbl = "Lộ trình VF3"
+            else:
+                rt_lbl = ch_title_clean[:28]
+            out.append({
+                "variant": "route_tracker",
+                "emoji": "🚀" if re.search(r"bay|sân bay", f"{blk_txt} {ch_ctx_low}".lower()) else "🚗",
+                "label": rt_lbl,
+                "sublabel": snip_short or ch_sub_clean or "Di chuyển thực tế",
+                "position": pos_a,
+                "show_arrow": False,
+                "offset_ratio": ex_rat,
+            })
+        elif pick_var == "pointer":
+            tx, ty = ptr_targets[(ci + ex_i) % len(ptr_targets)]
+            out.append({
+                "variant": "pointer",
+                "emoji": em_ctx,
+                "label": snip_short or ch_title_clean[:26],
+                "sublabel": ch_title_clean[:24],
+                "position": pos_a,
+                "target_x": tx,
+                "target_y": ty,
+                "show_arrow": True,
+                "offset_ratio": ex_rat,
+            })
+        elif pick_var == "rating_card":
+            out.append({
+                "variant": "rating_card",
+                "emoji": "🏆" if not re.search(r"ăn|quán|bún|cafe", ch_ctx_low) else "🍜",
+                "label": ch_title_clean[:28],
+                "sublabel": "⭐ 9.5/10 · ĐIỂM NHẤN TẬP NÀY",
+                "position": pos_a,
+                "show_arrow": False,
+                "offset_ratio": ex_rat,
+            })
+        elif pick_var == "context_note":
+            out.append({
+                "variant": "context_note",
+                "emoji": em_ctx,
+                "label": snip_med or ch_sub_clean or ch_title_clean,
+                "sublabel": ch_title_clean[:24],
+                "position": pos_a,
+                "show_arrow": False,
+                "offset_ratio": ex_rat,
+            })
+        else:
+            out.append({
+                "variant": "reaction_bubble",
+                "emoji": em_ctx,
+                "label": snip_med or ch_sub_clean or ch_title_clean,
+                "sublabel": ch_title_clean[:24],
+                "position": pos_a,
+                "show_arrow": False,
+                "offset_ratio": ex_rat,
+            })
+
+    out.sort(key=lambda item: float(item.get("offset_ratio") or 0.5))
+    return out
+
+
 def _sync_lottie_stickers_to_remotion_public() -> int:
     """Copy any missing Lottie JSON files from tracked assets/lottie_stickers into remotion_studio/public/assets/lottie_stickers."""
     src_dir = PROJECT_ROOT / "assets" / "lottie_stickers"
@@ -4980,7 +5146,8 @@ def render_vlog_remotion_overlays(
             3.5,
         )
 
-        # Render contextual animated sticker(s) inside EVERY chapter (4.5s each)
+        # Render contextual animated sticker(s) inside EVERY chapter (4.5s each; speaker-safe corners)
+        has_dual_speakers = bool(speaker_windows)
         stk = ch.get("sticker") if isinstance(ch.get("sticker"), dict) else None
         stk_style = str(sticker_style or "pill_minimal").strip().lower()
         if stk_style not in {"pill_minimal", "ai_director_rich", "hybrid", "ai_vision_pointer", "ai_pop_sticker"}:
@@ -5065,7 +5232,7 @@ def render_vlog_remotion_overlays(
                         c0["offset_ratio"] = max(0.62, float(c0.get("offset_ratio") or 0.68))
                         cue_items.append(c0)
                 else:
-                    max_cues = 5 if stk_mode == "rich" else (3 if stk_mode == "normal" else 1)
+                    max_cues = 7 if stk_mode == "rich" else (4 if stk_mode == "normal" else 1)
                     cue_items = raw_cues[:max_cues]
                     if stk_style == "ai_vision_pointer" and cue_items:
                         ptr_presets = [(58.0, 62.0), (42.0, 56.0), (64.0, 52.0), (46.0, 64.0)]
@@ -5102,70 +5269,9 @@ def render_vlog_remotion_overlays(
                             pop_items.append(qd)
                         cue_items = pop_items
 
-                # Emergency fallback widgets only when AI supplied zero visual cues
+                # Auto-fill uncovered chapter intervals (especially long chapters or rich mode)
                 ch_len = ch_end - ch_start
-                target_extra = (2 if stk_mode == "rich" else 1) if (len(cue_items) == 0 and ch_len >= 22.0) else 0
-                if target_extra > 0:
-                    ch_title_clean = str(ch.get("chapter_title") or f"PHẦN {c_idx}").strip()
-                    ch_sub_clean = str(ch.get("chapter_subtitle") or "").strip()
-                    ch_blocks = [str(b.get("text") or "").strip() for b in (ch.get("narration_blocks") or []) if isinstance(b, dict)]
-                    ch_ctx_low = f"{ch_title_clean} {ch_sub_clean} {' '.join(ch_blocks)}".lower()
-                    extra_ratios = [0.24, 0.78] if target_extra >= 2 else [0.76]
-                    ctx_pos_rot = ["top-left", "bottom-left", "top-right", "center-right"]
-                    for ex_i, ex_rat in enumerate(extra_ratios):
-                        blk_src = ch_blocks[min(ex_i, len(ch_blocks) - 1)] if ch_blocks else ch_sub_clean
-                        blk_words = blk_src.split()
-                        snip_txt = " ".join(blk_words[:7]) + ("..." if len(blk_words) > 7 else "")
-                        pos_a = ctx_pos_rot[(ci + ex_i * 2) % len(ctx_pos_rot)]
-
-                        if ex_i == 0 and re.search(r"bay|sân bay|hạ cánh|lái xe|vf3|đường|ra huế|đà nẵng|di chuyển|->|→", ch_ctx_low):
-                            veh_em = "✈️" if re.search(r"bay|sân bay|hạ cánh", ch_ctx_low) else "🚗"
-                            rt_lbl = ch_title_clean
-                            if "hạ cánh" in ch_ctx_low and "vf3" in ch_ctx_low:
-                                rt_lbl = "Sân bay → Nhận VF3"
-                            elif "đà nẵng" in ch_ctx_low and "huế" in ch_ctx_low:
-                                rt_lbl = "Đà Nẵng → Huế"
-                            cue_items.append({
-                                "variant": "route_tracker",
-                                "emoji": veh_em,
-                                "label": rt_lbl,
-                                "sublabel": ch_sub_clean or "Lộ trình",
-                                "position": pos_a,
-                                "show_arrow": False,
-                                "offset_ratio": ex_rat,
-                            })
-                        elif ex_i == 0 and re.search(r"ăn|quán|cà phê|cafe|phở|bún|món|nhận phòng|check-in|khách sạn|xinh", ch_ctx_low):
-                            fd_em = "☕" if re.search(r"cà phê|cafe|quán xinh", ch_ctx_low) else ("🏨" if re.search(r"nhận phòng|khách sạn", ch_ctx_low) else "🍜")
-                            cue_items.append({
-                                "variant": "rating_card",
-                                "emoji": fd_em,
-                                "label": ch_title_clean[:28],
-                                "sublabel": "⭐ 9.5/10 · TRẢI NGHIỆM ĐÁNG THỬ",
-                                "position": pos_a,
-                                "show_arrow": False,
-                                "offset_ratio": ex_rat,
-                            })
-                        elif ex_i == 0 and re.search(r"mưa|sáng sớm|đêm|hoàng hôn|cố đô|nắng|gió", ch_ctx_low):
-                            wx_em = "🌧️" if "mưa" in ch_ctx_low else ("🌙" if "đêm" in ch_ctx_low else "🌤️")
-                            cue_items.append({
-                                "variant": "context_note",
-                                "emoji": wx_em,
-                                "label": ch_sub_clean or snip_txt or ch_title_clean,
-                                "sublabel": ch_title_clean[:24],
-                                "position": pos_a,
-                                "show_arrow": False,
-                                "offset_ratio": ex_rat,
-                            })
-                        else:
-                            cue_items.append({
-                                "variant": "reaction_bubble",
-                                "emoji": str((stk or {}).get("emoji") or "💬"),
-                                "label": snip_txt or ch_sub_clean or ch_title_clean,
-                                "sublabel": ch_title_clean[:24],
-                                "position": pos_a,
-                                "show_arrow": False,
-                                "offset_ratio": ex_rat,
-                            })
+                cue_items = _fill_chapter_visual_cue_gaps(cue_items, ch, ci, c_idx, ch_len, stk_mode, stk)
 
                 for s_i, cue in enumerate(cue_items):
                     off_r = float(cue.get("offset_ratio") or (0.36 + s_i * 0.34))
@@ -5193,13 +5299,20 @@ def render_vlog_remotion_overlays(
                     else:
                         stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * off_r)
                     if stk_t < min(ch_end - 1.5, total_dur - 5.5):
+                        cue_pos = str(cue.get("position") or "center-left").strip()
+                        if has_dual_speakers and cue_pos in ("bottom-left", "bottom-right"):
+                            cue_pos = "top-left" if cue_pos == "bottom-left" else "top-right"
+                        cue_lbl = str(cue.get("label") or ch.get("chapter_title") or "KHOẢNH KHẮC")
+                        cue_em = str(cue.get("emoji") or "").strip()
+                        if not cue_em or cue_em == "✨":
+                            cue_em = _pick_context_emoji(f"{cue_lbl} {cue.get('sublabel') or ''}", fallback="🔥")
                         _render_one(
                             "VlogStickerOverlay",
                             {
-                                "emoji": str(cue.get("emoji") or "✨"),
-                                "label": str(cue.get("label") or ch.get("chapter_title") or "KHOẢNH KHẮC"),
+                                "emoji": cue_em,
+                                "label": cue_lbl,
                                 "sublabel": str(cue.get("sublabel") or ""),
-                                "position": str(cue.get("position") or "center-left"),
+                                "position": cue_pos,
                                 "variant": str(cue.get("variant") or "callout"),
                                 "targetX": float(cue.get("target_x") or 56.0),
                                 "targetY": float(cue.get("target_y") or 58.0),

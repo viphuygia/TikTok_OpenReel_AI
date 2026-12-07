@@ -120,9 +120,11 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
               style={{
                 fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
                 fontWeight: 900,
-                fontSize: isLandscape ? 21 : 19,
+                fontSize: isLandscape ? 28 : 24,
                 color: '#FFFFFF',
-                textShadow: `0 2px 10px rgba(0,0,0,0.95), 0 0 14px ${accentColor}99`,
+                WebkitTextStroke: `${isLandscape ? 4 : 3.5}px rgba(8, 12, 22, 0.94)`,
+                paintOrder: 'stroke fill',
+                textShadow: `0 4px 14px rgba(0,0,0,0.95), 0 0 16px ${accentColor}99`,
                 letterSpacing: 0.3,
                 whiteSpace: 'nowrap',
               }}
