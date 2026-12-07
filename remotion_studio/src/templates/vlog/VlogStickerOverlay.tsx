@@ -495,11 +495,11 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
           <div style={{ flexShrink: 0 }}>
             <SharedLottieSticker stem={lottieStem} size={isLandscape ? 48 : 40} startFrame={0} />
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 800, fontSize: isLandscape ? 12 : 11, color: accentColor, letterSpacing: 1, textTransform: 'uppercase' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 800, fontSize: isLandscape ? 14 : 12, color: accentColor, letterSpacing: 1, textTransform: 'uppercase' }}>
               {sublabel || 'GHI CHÚ BỐI CẢNH'}
             </span>
-            <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 700, fontSize: isLandscape ? 17 : 15, color: '#F8FAFC', lineHeight: 1.25 }}>
+            <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 700, fontSize: isLandscape ? 21 : 18, color: '#F8FAFC', lineHeight: 1.25 }}>
               {label}
             </span>
           </div>
@@ -565,12 +565,12 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
           <div style={{ flexShrink: 0 }}>
             <SharedLottieSticker stem={lottieStem} size={isLandscape ? 54 : 46} startFrame={0} />
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={{ fontFamily: "'Baloo 2', 'Be Vietnam Pro', sans-serif", fontWeight: 800, fontSize: isLandscape ? 19 : 16, color: '#0F172A', lineHeight: 1.2 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <span style={{ fontFamily: "'Baloo 2', 'Be Vietnam Pro', sans-serif", fontWeight: 800, fontSize: isLandscape ? 23 : 19, color: '#0F172A', lineHeight: 1.2 }}>
               {label}
             </span>
             {sublabel ? (
-              <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 600, fontSize: isLandscape ? 13 : 11, color: '#475569' }}>
+              <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 600, fontSize: isLandscape ? 15 : 13, color: '#475569' }}>
                 {sublabel}
               </span>
             ) : null}
@@ -604,9 +604,9 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <SharedLottieSticker stem={lottieStem} size={isLandscape ? 48 : 42} startFrame={0} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 800, fontSize: isLandscape ? 17 : 15, color: '#FFFFFF' }}>{label}</span>
-              <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 700, fontSize: isLandscape ? 13 : 11, color: accentColor }}>{sublabel || '⭐ 9.5/10 · ĐÁNG THỬ'}</span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 800, fontSize: isLandscape ? 21 : 18, color: '#FFFFFF' }}>{label}</span>
+              <span style={{ fontFamily: "'Be Vietnam Pro', sans-serif", fontWeight: 700, fontSize: isLandscape ? 15 : 13, color: accentColor }}>{sublabel || '⭐ 9.5/10 · ĐÁNG THỬ'}</span>
             </div>
           </div>
           <div style={{ width: '100%', height: 6, borderRadius: 99, background: 'rgba(255,255,255,0.14)', overflow: 'hidden' }}>

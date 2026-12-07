@@ -4815,16 +4815,21 @@ def _fill_chapter_visual_cue_gaps(
         )
         chosen_slots.extend(remaining[: need - len(chosen_slots)])
 
-    variant_ring = ["pointer", "route_tracker", "reaction_bubble", "rating_card", "context_note"]
+    variant_ring = ["route_tracker", "context_note", "reaction_bubble", "rating_card"]
     pos_ring = ["top-left", "top-right", "center-left", "center-right"]
-    ptr_targets = [(58.0, 56.0), (42.0, 60.0), (62.0, 50.0), (44.0, 54.0)]
     last_var = str(out[-1].get("variant") or "") if out else ""
     has_route_kw = bool(re.search(r"bay|sân bay|hạ cánh|lái xe|vf3|đường|ra huế|đà nẵng|sài gòn|cầu|trả xe|->", ch_ctx_low))
+    has_incident_kw = bool(re.search(r"delay|trễ|chờ|mệt|kẹt xe|toang|hư|sự cố|mưa to|ướt nhẹp", ch_ctx_low))
 
     for ex_i, ex_rat in enumerate(chosen_slots):
         nearest_blk = (
             min(raw_blocks, key=lambda b: abs(float(b.get("offset_ratio") or 0.5) - ex_rat))
             if raw_blocks
+            else None
+        )
+        blk_anchor_sec = (
+            round(float(nearest_blk["anchor_sec"]), 2)
+            if (nearest_blk and nearest_blk.get("anchor_sec") is not None)
             else None
         )
         blk_txt = str((nearest_blk or {}).get("text") or ch_sub_clean or ch_title_clean).strip()
@@ -4837,8 +4842,14 @@ def _fill_chapter_visual_cue_gaps(
         pick_var = variant_ring[(ci + ex_i) % len(variant_ring)]
         if pick_var == "route_tracker" and not has_route_kw:
             pick_var = "context_note"
+        if pick_var == "rating_card" and has_incident_kw:
+            pick_var = "reaction_bubble"
         if pick_var == last_var:
             pick_var = variant_ring[(variant_ring.index(pick_var) + 1) % len(variant_ring)]
+            if pick_var == "route_tracker" and not has_route_kw:
+                pick_var = "context_note"
+            if pick_var == "rating_card" and has_incident_kw:
+                pick_var = "reaction_bubble"
         last_var = pick_var
 
         if pick_var == "route_tracker":
@@ -4850,7 +4861,7 @@ def _fill_chapter_visual_cue_gaps(
                 rt_lbl = "Lộ trình VF3"
             else:
                 rt_lbl = ch_title_clean[:28]
-            out.append({
+            syn_cue: dict[str, Any] = {
                 "variant": "route_tracker",
                 "emoji": "🚀" if re.search(r"bay|sân bay", f"{blk_txt} {ch_ctx_low}".lower()) else "🚗",
                 "label": rt_lbl,
@@ -4858,22 +4869,9 @@ def _fill_chapter_visual_cue_gaps(
                 "position": pos_a,
                 "show_arrow": False,
                 "offset_ratio": ex_rat,
-            })
-        elif pick_var == "pointer":
-            tx, ty = ptr_targets[(ci + ex_i) % len(ptr_targets)]
-            out.append({
-                "variant": "pointer",
-                "emoji": em_ctx,
-                "label": snip_short or ch_title_clean[:26],
-                "sublabel": ch_title_clean[:24],
-                "position": pos_a,
-                "target_x": tx,
-                "target_y": ty,
-                "show_arrow": True,
-                "offset_ratio": ex_rat,
-            })
+            }
         elif pick_var == "rating_card":
-            out.append({
+            syn_cue = {
                 "variant": "rating_card",
                 "emoji": "🏆" if not re.search(r"ăn|quán|bún|cafe", ch_ctx_low) else "🍜",
                 "label": ch_title_clean[:28],
@@ -4881,33 +4879,30 @@ def _fill_chapter_visual_cue_gaps(
                 "position": pos_a,
                 "show_arrow": False,
                 "offset_ratio": ex_rat,
-            })
+            }
         elif pick_var == "context_note":
-            tx, ty = ptr_targets[(ci + ex_i) % len(ptr_targets)]
-            out.append({
+            syn_cue = {
                 "variant": "context_note",
                 "emoji": em_ctx,
                 "label": snip_med or ch_sub_clean or ch_title_clean,
                 "sublabel": ch_title_clean[:24],
                 "position": pos_a,
-                "target_x": tx,
-                "target_y": ty,
-                "show_arrow": True,
+                "show_arrow": False,
                 "offset_ratio": ex_rat,
-            })
+            }
         else:
-            tx, ty = ptr_targets[(ci + ex_i + 1) % len(ptr_targets)]
-            out.append({
+            syn_cue = {
                 "variant": "reaction_bubble",
                 "emoji": em_ctx,
                 "label": snip_med or ch_sub_clean or ch_title_clean,
                 "sublabel": ch_title_clean[:24],
                 "position": pos_a,
-                "target_x": tx,
-                "target_y": ty,
-                "show_arrow": True,
+                "show_arrow": False,
                 "offset_ratio": ex_rat,
-            })
+            }
+        if blk_anchor_sec is not None:
+            syn_cue["at_sec"] = blk_anchor_sec
+        out.append(syn_cue)
 
     out.sort(key=lambda item: float(item.get("offset_ratio") or 0.5))
     return out
@@ -5298,6 +5293,7 @@ def render_vlog_remotion_overlays(
                 ch_len = ch_end - ch_start
                 cue_items = _fill_chapter_visual_cue_gaps(cue_items, ch, ci, c_idx, ch_len, stk_mode, stk)
 
+                prev_stk_end = 0.0
                 for s_i, cue in enumerate(cue_items):
                     off_r = float(cue.get("offset_ratio") or (0.36 + s_i * 0.34))
                     try:
@@ -5323,7 +5319,10 @@ def render_vlog_remotion_overlays(
                             stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * off_r)
                     else:
                         stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * off_r)
+                    if prev_stk_end > 0.0:
+                        stk_t = max(stk_t, prev_stk_end + 0.8)
                     if stk_t < min(ch_end - 1.5, total_dur - 5.5):
+                        prev_stk_end = stk_t + cue_dur
                         cue_pos = str(cue.get("position") or "center-left").strip()
                         if has_dual_speakers and cue_pos in ("bottom-left", "bottom-right"):
                             cue_pos = "top-left" if cue_pos == "bottom-left" else "top-right"
