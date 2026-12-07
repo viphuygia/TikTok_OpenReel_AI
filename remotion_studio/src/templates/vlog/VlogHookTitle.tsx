@@ -77,8 +77,8 @@ export const VlogHookTitle: React.FC<VlogHookTitleProps> = ({
           top: 0,
           left: 0,
           right: 0,
-          height: isLandscape ? '34%' : '28%',
-          background: 'linear-gradient(180deg, rgba(6,10,18,0.42) 0%, rgba(6,10,18,0.12) 55%, rgba(6,10,18,0) 100%)',
+          height: isLandscape ? '38%' : '32%',
+          background: 'linear-gradient(180deg, rgba(6,10,18,0.68) 0%, rgba(6,10,18,0.34) 55%, rgba(6,10,18,0) 100%)',
         }}
       />
 
@@ -126,9 +126,9 @@ export const VlogHookTitle: React.FC<VlogHookTitleProps> = ({
               fontSize: subFs,
               lineHeight: 1.2,
               color: accentColor,
-              WebkitTextStroke: `${isLandscape ? 2 : 1.8}px rgba(10, 14, 24, 0.88)`,
+              WebkitTextStroke: `${isLandscape ? 2.8 : 2.5}px rgba(8, 12, 22, 0.94)`,
               paintOrder: 'stroke fill',
-              textShadow: '0 3px 12px rgba(0, 0, 0, 0.65)',
+              textShadow: '0 3px 14px rgba(0, 0, 0, 0.85), 0 1px 4px rgba(0, 0, 0, 0.95)',
               maxWidth: '92%',
             }}
           >

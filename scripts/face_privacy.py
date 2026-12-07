@@ -757,10 +757,49 @@ class _FaceEngine:
         vec = np.concatenate([hist_h / (hist_h.sum() + 1e-6), hist_s / (hist_s.sum() + 1e-6), patch / 255.0]).astype(np.float32)
         return _l2_norm(vec)
 
+    @staticmethod
+    def _dedupe_overlapping_face_boxes(
+        items: list[dict[str, Any]],
+        iou_thresh: float = 0.35,
+    ) -> list[dict[str, Any]]:
+        """Keep only the strongest detection when multiple boxes overlap or point to the same face."""
+        if len(items) <= 1:
+            return items
+        ordered = sorted(items, key=lambda d: (float(d.get("score") or 0.0), float(d.get("area") or 0.0)), reverse=True)
+        kept: list[dict[str, Any]] = []
+        for cand in ordered:
+            x1, y1, x2, y2 = cand["xyxy"]
+            cw = max(1.0, x2 - x1)
+            ch = max(1.0, y2 - y1)
+            cx = 0.5 * (x1 + x2)
+            cy = 0.5 * (y1 + y2)
+            dup = False
+            for prev in kept:
+                px1, py1, px2, py2 = prev["xyxy"]
+                pw = max(1.0, px2 - px1)
+                ph = max(1.0, py2 - py1)
+                px = 0.5 * (px1 + px2)
+                py = 0.5 * (py1 + py2)
+                ix1, iy1 = max(x1, px1), max(y1, py1)
+                ix2, iy2 = min(x2, px2), min(y2, py2)
+                iw_box = max(0.0, ix2 - ix1)
+                ih_box = max(0.0, iy2 - iy1)
+                inter = iw_box * ih_box
+                union = (cw * ch) + (pw * ph) - inter
+                iou = (inter / union) if union > 0 else 0.0
+                center_dist = ((cx - px) ** 2 + (cy - py) ** 2) ** 0.5
+                min_dim = min(cw, ch, pw, ph)
+                if iou >= iou_thresh or center_dist < 0.45 * min_dim:
+                    dup = True
+                    break
+            if not dup:
+                kept.append(cand)
+        return kept
+
     def detect_boxes(
         self,
         bgr_img: np.ndarray,
-        score_threshold: float = 0.55,
+        score_threshold: float = 0.62,
         min_box_px: int = 18,
     ) -> list[tuple[float, float, float, float]]:
         """Lightweight face-only bounding box detection without SFace embedding computation."""
@@ -774,25 +813,29 @@ class _FaceEngine:
             if hasattr(self.detector, "setScoreThreshold"):
                 self.detector.setScoreThreshold(float(score_threshold))
             _, faces = self.detector.detect(bgr_img)
+            raw_items: list[dict[str, Any]] = []
             if faces is not None and len(faces) > 0:
                 for row in faces:
                     bx, by, bw, bh = float(row[0]), float(row[1]), float(row[2]), float(row[3])
                     score = float(row[14]) if len(row) > 14 else 0.75
                     if score < score_threshold or bw < min_box_px or bh < min_box_px:
                         continue
-                    boxes.append((bx, by, bx + bw, by + bh))
-            return boxes
+                    raw_items.append({"xyxy": (bx, by, bx + bw, by + bh), "score": score, "area": bw * bh})
+            return [tuple(it["xyxy"]) for it in self._dedupe_overlapping_face_boxes(raw_items)]
         if self.haar is not None and not self.haar.empty():
             gray = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2GRAY)
             dets = self.haar.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=5, minSize=(min_box_px, min_box_px))
-            for bx, by, bw, bh in dets:
-                boxes.append((float(bx), float(by), float(bx + bw), float(by + bh)))
+            raw_items = [
+                {"xyxy": (float(bx), float(by), float(bx + bw), float(by + bh)), "score": 0.7, "area": float(bw * bh)}
+                for bx, by, bw, bh in dets
+            ]
+            return [tuple(it["xyxy"]) for it in self._dedupe_overlapping_face_boxes(raw_items)]
         return boxes
 
     def detect_and_embed(
         self,
         bgr_img: np.ndarray,
-        score_threshold: float = 0.62,
+        score_threshold: float = 0.66,
         min_box_px: int = 20,
     ) -> list[dict[str, Any]]:
         cv2 = self.cv2
@@ -806,6 +849,7 @@ class _FaceEngine:
             _, faces = self.detector.detect(bgr_img)
             if faces is None or len(faces) == 0:
                 return []
+            raw_cands: list[dict[str, Any]] = []
             for row in faces:
                 bx, by, bw, bh = float(row[0]), float(row[1]), float(row[2]), float(row[3])
                 score = float(row[14]) if len(row) > 14 else 0.75
@@ -813,6 +857,11 @@ class _FaceEngine:
                     continue
                 if bx + bw <= 0 or by + bh <= 0 or bx >= iw or by >= ih:
                     continue
+                raw_cands.append({"xyxy": (bx, by, bx + bw, by + bh), "score": score, "area": bw * bh, "row": row})
+            for cand in self._dedupe_overlapping_face_boxes(raw_cands):
+                row = cand["row"]
+                bx, by, bw, bh = float(row[0]), float(row[1]), float(row[2]), float(row[3])
+                score = float(cand["score"])
                 # Frontal symmetry check using eye + nose landmarks
                 rx, lx, nx = float(row[4]), float(row[6]), float(row[8])
                 eye_span = abs(lx - rx)

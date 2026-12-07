@@ -2405,23 +2405,40 @@ def generate_longform_chapter_script(
         chap_desc_lines.append(f"- Chương {ch_idx} ({ch_st:.0f}s -> {ch_en:.0f}s | {len(ch_segs)} shot){clip_tag}{speech_cue_tag}")
 
         if ch_segs:
-            if frames_per_chap >= 4:
-                ratios = [0.10, 0.36, 0.64, 0.88]
+            if ch_span_s >= 35.0 or frames_per_chap >= 4:
+                ratios = [0.08, 0.34, 0.62, 0.86]
             elif frames_per_chap == 3:
-                ratios = [0.18, 0.52, 0.84]
+                ratios = [0.16, 0.50, 0.84]
             else:
-                ratios = [0.24, 0.72]
+                ratios = [0.22, 0.72]
             picked_indices: list[int] = []
             for r in ratios:
-                si = min(len(ch_segs) - 1, max(0, int(round(r * (len(ch_segs) - 1)))))
+                target_t = ch_st + r * ch_span_s
+                si = next(
+                    (
+                        idx_seg
+                        for idx_seg, seg_cand in enumerate(ch_segs)
+                        if float(seg_cand.get("timeline_start") or 0.0) <= target_t <= float(seg_cand.get("timeline_end") or 0.0)
+                    ),
+                    -1,
+                )
+                if si < 0:
+                    si = min(
+                        range(len(ch_segs)),
+                        key=lambda idx_seg: abs(
+                            0.5 * (float(ch_segs[idx_seg].get("timeline_start") or 0.0) + float(ch_segs[idx_seg].get("timeline_end") or 0.0))
+                            - target_t
+                        ),
+                    )
                 if si not in picked_indices or len(ch_segs) == 1:
                     picked_indices.append(si)
                     seg = ch_segs[si]
                     seg_dur = float(seg.get("duration") or 2.0)
-                    seek_in_clip = float(seg.get("start") or 0.0) + seg_dur * (0.25 if len(picked_indices) == 1 else 0.65)
+                    seek_in_clip = float(seg.get("start") or 0.0) + seg_dur * (0.25 if len(picked_indices) == 1 else 0.55)
                     tl_st = float(seg.get("timeline_start") or ch_st)
                     tl_en = float(seg.get("timeline_end") or (tl_st + seg_dur))
                     tl_t = tl_st + seg_dur * 0.5
+                    off_r = round(max(0.02, min(0.92, (tl_st - ch_st) / ch_span_s)), 2)
                     chapter_frame_specs.append(
                         {
                             "frame_id": f"F{len(chapter_frame_specs) + 1:02d}",
@@ -2432,6 +2449,7 @@ def generate_longform_chapter_script(
                             "tl_start": tl_st,
                             "tl_end": tl_en,
                             "timeline_sec": tl_t,
+                            "offset_ratio": off_r,
                             "abs_path": str(seg.get("abs_path") or ""),
                             "duration_sec": seg_dur,
                             "seek_sec": seek_in_clip,
@@ -2480,7 +2498,7 @@ def generate_longform_chapter_script(
         if next_project_title or next_project_brief:
             next_ctx = f" (Thông tin Tập tiếp theo: Tiêu đề='{next_project_title}', Brief='{next_project_brief[:220]}')"
         extra_teaser_rules += (
-            f'- THÊM FIELD "trailer_hook": 1-2 câu gợi tò mò (12-20 từ) giới thiệu phần tiếp theo để đọc ở đoạn Trailer cuối clip{next_ctx}.\n'
+            f'- THÊM FIELD "trailer_hook": 1 câu ngắn gọn gợi tò mò (10-15 từ) giới thiệu phần tiếp theo để đọc trọn vẹn trong đoạn Trailer 6s cuối clip{next_ctx}.\n'
         )
     series_ctx_lines: list[str] = []
     if series_shared_brief.strip():
@@ -2590,8 +2608,8 @@ def generate_longform_chapter_script(
     dialogue_rules = ""
     dialogue_blocks_schema = (
         '      "narration_blocks": [\n'
-        '        {"offset_ratio": 0.14, "emotion": "excited", "text": "Đoạn lời bình mở chương bám sát ảnh đầu chương (~20-26 từ)."},\n'
-        '        {"offset_ratio": 0.58, "emotion": "chill", "text": "Đoạn lời bình tiếp nối bám sát ảnh sau của chương (~20-26 từ)."}\n'
+        '        {"frame_id": "F01", "offset_ratio": 0.14, "emotion": "excited", "text": "Đoạn lời bình mở chương bám sát đúng ảnh F01 (~20-26 từ)."},\n'
+        '        {"frame_id": "F02", "offset_ratio": 0.58, "emotion": "chill", "text": "Đoạn lời bình tiếp nối bám sát đúng ảnh F02 (~20-26 từ)."}\n'
         '      ]\n'
     )
     if bool(dialogue_mode):
@@ -2635,11 +2653,11 @@ def generate_longform_chapter_script(
         )
         dialogue_blocks_schema = (
             '      "narration_blocks": [\n'
-            '        {"speaker": "A", "offset_ratio": 0.08, "emotion": "neutral", "text": "Tưởng ra tới nơi trời nắng đẹp để sống ảo chứ (~11-15 từ)."},\n'
+            '        {"speaker": "A", "frame_id": "F01", "offset_ratio": 0.08, "emotion": "neutral", "text": "Tưởng ra tới nơi trời nắng đẹp để sống ảo chứ (~11-15 từ)."},\n'
             '        {"speaker": "B", "offset_ratio": 0.14, "emotion": "sigh", "text": "Ai dè mưa trắng xóa luôn, hên là tụi mình thuê chiếc VF3 (~11-15 từ)."},\n'
-            '        {"speaker": "A", "offset_ratio": 0.36, "emotion": "chill", "text": "Thôi tấp vô làm tô bún nóng cho tỉnh người đã (~11-15 từ)."},\n'
+            '        {"speaker": "A", "frame_id": "F02", "offset_ratio": 0.36, "emotion": "chill", "text": "Thôi tấp vô làm tô bún nóng cho tỉnh người đã (~11-15 từ)."},\n'
             '        {"speaker": "B", "offset_ratio": 0.43, "emotion": "amused", "text": "Chuẩn luôn, đói meo từ lúc mới xuống máy bay rồi (~10-14 từ)."},\n'
-            '        {"speaker": "A", "offset_ratio": 0.68, "emotion": "surprised", "text": "Đoạn cao tốc này vắng ghê, giữ chắc máy quay cảnh kính lái nha (~12-15 từ)."},\n'
+            '        {"speaker": "A", "frame_id": "F03", "offset_ratio": 0.68, "emotion": "surprised", "text": "Đoạn cao tốc này vắng ghê, giữ chắc máy quay cảnh kính lái nha (~12-15 từ)."},\n'
             '        {"speaker": "B", "offset_ratio": 0.76, "emotion": "excited", "text": "Đang quay nè, nhìn màn mưa trượt trên kính điện ảnh phết (~11-14 từ)."}\n'
             '      ]\n'
         )
@@ -2694,7 +2712,7 @@ def generate_longform_chapter_script(
         f"{_spoken_style_rule}"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
-        "- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI: Các `narration_blocks` trong mỗi chương phải đặt `offset_ratio` tăng dần đều từ ~0.06 tới ~0.85; mỗi đoạn CHỈ nói về hình ảnh xuất hiện TẠI hoặc TRƯỚC mốc `offset_ratio` đó — đoạn đầu (0.06–0.35) CHỈ tả các ảnh đầu chương, đoạn giữa (0.36–0.62) tả ảnh giữa chương, đoạn cuối (0.63–0.86) mới tả ảnh cuối chương. TUYỆT ĐỐI KHÔNG spoil hay nói trước đồ ăn/sự vật ở ảnh cuối khi video mới ở 1/3 đầu chương.\n"
+        '- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI (SEE-THEN-SAY): Mỗi `narration_blocks` (hoặc lượt A mở đầu cụm đối thoại) NÊN gắn đúng `"frame_id"` (`"F01"`, `"F02"`...) và `"offset_ratio"` trùng khớp với nhãn ảnh đang mô tả để hình hiện lên trước rồi tiếng mới cất lên ngay lập tức; đoạn đầu CHỈ tả ảnh đầu chương, đoạn cuối mới tả ảnh cuối chương. TUYỆT ĐỐI KHÔNG spoil đồ ăn/sự vật khi cảnh chưa xuất hiện.\n'
         "- PHONG CÁCH ĐẠO DIỄN: Nếu Chủ đề/Ghi chú có chỉ định vai diễn đột phá (như Thám tử điều tra, POV Hài hước, Phóng sự kịch tính...), hãy nhập vai TRIỆT ĐỂ giọng điệu đó (đặt câu hỏi bí ẩn, châm biếm duyên dáng hoặc dẫn dắt hồi hộp); nếu không chỉ định thì giữ giọng kể chuyện tự nhiên.\n"
         "- QUYỀN ĐẠO DIỄN TOÀN DIỆN:\n"
         "  * Bạn tự thiết kế 2-5 `visual_cues` (sticker/overlay sáng tạo) mỗi chương, kèm `at_sec` (mốc giây chính xác nếu bám câu thoại/khoảnh khắc đắt) và `duration_sec` (`2.0` đến `5.5` giây) theo đúng nhịp cảnh, KHÔNG cần dùng mẫu sáo rỗng.\n"
@@ -2797,7 +2815,7 @@ def generate_longform_chapter_script(
                             "text": (
                                 f"[{spec.get('frame_id', 'F00')} | Chương {spec['chapter_index']} | "
                                 f"Cảnh {spec.get('tl_start', spec['timeline_sec']):.1f}s->{spec.get('tl_end', spec['timeline_sec'] + 4.0):.1f}s "
-                                f"| {spec['clip_name']}]"
+                                f"| offset={float(spec.get('offset_ratio') or 0.0):.2f} | {spec['clip_name']}]"
                             )
                         }
                     )
@@ -3141,6 +3159,23 @@ def generate_longform_chapter_script(
                     "emotion": norm_emo,
                     "text": deduped,
                 }
+                blk_fid = str(blk.get("frame_id") or "").strip().upper()
+                if blk_fid:
+                    matched_blk_sp = next(
+                        (
+                            sp
+                            for sp in chapter_frame_specs
+                            if str(sp.get("frame_id") or "").upper() == blk_fid
+                            and int(sp.get("chapter_index") or 0) == int(ch_plan.get("index") or 0)
+                        ),
+                        None,
+                    )
+                    if matched_blk_sp is not None:
+                        blk_clean["frame_id"] = blk_fid
+                        blk_clean["anchor_sec"] = round(
+                            float(matched_blk_sp.get("tl_start") if matched_blk_sp.get("tl_start") is not None else (matched_blk_sp.get("timeline_sec") or 0.0)),
+                            2,
+                        )
                 if norm_spk:
                     blk_clean["speaker"] = norm_spk
                 clean_blocks.append(blk_clean)
@@ -4173,6 +4208,7 @@ def build_longform_voice_and_srt(
                         "voice_slot": use_slot,
                         "emotion": _resolve_emotion_prosody(blk_emotion, disp_txt)[0],
                         "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
+                        "anchor_sec": blk.get("anchor_sec"),
                         "pcm": blk_pcm,
                         "duration": len(blk_pcm) / float(sr),
                         "sent_offsets": sent_offsets,
@@ -4307,7 +4343,8 @@ def build_longform_voice_and_srt(
         ch_speech = sum(float(b["duration"]) for b in ch_blocks)
         n_c = len(ch_blocks)
         if ch_speech > ch_span:
-            fit_ratio = min(1.15, (ch_speech + 0.18 * max(0, n_c - 1)) / ch_span)
+            max_fit_cap = 1.22 if ch_idx == 999 else 1.15
+            fit_ratio = min(max_fit_cap, (ch_speech + 0.18 * max(0, n_c - 1) + (0.15 if ch_idx == 999 else 0.0)) / ch_span)
             if fit_ratio > 1.02:
                 for b_info in ch_blocks:
                     new_pcm, scale_t = _atempo_pcm_24k(b_info["pcm"], sr, fit_ratio, ffmpeg_bin)
@@ -4350,22 +4387,30 @@ def build_longform_voice_and_srt(
                     # Keep the reply turn right after the opening turn (0.24s conversational bounce)
                     desired_t = min(latest_start, cursor_t)
                 else:
-                    if dmode == "dialogue":
-                        n_pairs = max(1, (n_c + 1) // 2)
-                        even_ratio = 0.05 + (float(b_idx_c // 2) / float(n_pairs)) * 0.80
+                    raw_anchor = b_info.get("anchor_sec")
+                    has_visual_anchor = (
+                        raw_anchor is not None
+                        and (win_st - 1.0) <= float(raw_anchor) <= (win_en - 0.8)
+                    )
+                    if has_visual_anchor:
+                        # See-then-Say: let the visual shot appear 0.20s before voice starts
+                        anchor_t = max(win_st, float(raw_anchor) + 0.20)
                     else:
-                        even_ratio = float(b_idx_c) / float(n_c)
-                    raw_off = b_info.get("offset_ratio")
-                    if raw_off is not None and 0.0 <= float(raw_off) <= 0.92:
-                        target_ratio = max(
-                            max(0.0, even_ratio - 0.10),
-                            min(min(0.88, even_ratio + 0.10), 0.60 * even_ratio + 0.40 * float(raw_off)),
-                        )
-                    else:
-                        target_ratio = even_ratio
-                    anchor_t = win_st + target_ratio * ch_span
-                    max_early_lead = 0.75 if tight_mode else 1.25
-                    desired_t = min(latest_start, max(win_st, anchor_t - max_early_lead))
+                        if dmode == "dialogue":
+                            n_pairs = max(1, (n_c + 1) // 2)
+                            even_ratio = 0.05 + (float(b_idx_c // 2) / float(n_pairs)) * 0.80
+                        else:
+                            even_ratio = float(b_idx_c) / float(n_c)
+                        raw_off = b_info.get("offset_ratio")
+                        if raw_off is not None and 0.0 <= float(raw_off) <= 0.92:
+                            target_ratio = max(
+                                max(0.0, even_ratio - 0.22),
+                                min(min(0.88, even_ratio + 0.22), 0.20 * even_ratio + 0.80 * float(raw_off)),
+                            )
+                        else:
+                            target_ratio = even_ratio
+                        anchor_t = win_st + target_ratio * ch_span
+                    desired_t = min(latest_start, max(win_st, anchor_t))
                 cursor_t = max(cursor_t, desired_t)
                 if speech_tl_windows and ch_idx not in (0, 999):
                     max_nudge_span = 1.8 if is_clustered_reply else (2.6 if tight_mode else 4.5)
@@ -4689,6 +4734,45 @@ def _run_cancellable_subprocess(
             continue
 
 
+_SPEAKER_CHARACTER_LOTTIE_STEMS: tuple[str, ...] = (
+    "1f60e", "1f920", "1f973", "1f916", "1f431", "1f929", "1f9d0", "1f913",
+    "1f60f", "1f604", "1f60a", "1f61c", "1f978", "1f47d", "1f47b", "1f47e",
+    "1f31e", "1f31b", "1f638", "1f63a", "1f63c", "1f92a", "1f607", "1f970",
+)
+
+
+def _sync_lottie_stickers_to_remotion_public() -> int:
+    """Copy any missing Lottie JSON files from tracked assets/lottie_stickers into remotion_studio/public/assets/lottie_stickers."""
+    src_dir = PROJECT_ROOT / "assets" / "lottie_stickers"
+    dst_dir = DIR_REMOTION / "public" / "assets" / "lottie_stickers"
+    if not src_dir.exists():
+        return 0
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    for jf in src_dir.glob("*.json"):
+        target = dst_dir / jf.name
+        if not target.exists():
+            try:
+                shutil.copy2(jf, target)
+                copied += 1
+            except Exception:
+                pass
+    return copied
+
+
+def _pick_speaker_lottie_pair(seed_key: str) -> tuple[str, str]:
+    """Deterministically pick 2 distinct character Lottie stems per video so A and B never collide."""
+    pool = _SPEAKER_CHARACTER_LOTTIE_STEMS
+    if len(pool) < 2:
+        return ("1f60e", "1f973")
+    seed_str = str(seed_key or "vlog").strip() or "vlog"
+    h = sum((idx + 1) * ord(ch) for idx, ch in enumerate(seed_str))
+    idx_a = h % len(pool)
+    step = 1 + ((h // len(pool)) % (len(pool) - 1))
+    idx_b = (idx_a + step) % len(pool)
+    return (pool[idx_a], pool[idx_b])
+
+
 def render_vlog_remotion_overlays(
     plan: dict[str, Any],
     chapter_script: dict[str, Any],
@@ -4701,12 +4785,14 @@ def render_vlog_remotion_overlays(
     skip_intro_overlay: bool = False,
     series_badge: str = "",
     speaker_windows: list[Any] | None = None,
+    speaker_badge_style: str = "arrow_handdrawn",
     cancel_event: Any = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
     if not npx or not (DIR_REMOTION / "src" / "Root.tsx").exists():
         return []
+    _sync_lottie_stickers_to_remotion_public()
 
     vd = chapter_script.get("visual_direction") if isinstance(chapter_script.get("visual_direction"), dict) else {}
     title_style = str(vd.get("title_style") or "cinematic_glass")
@@ -5168,11 +5254,19 @@ def render_vlog_remotion_overlays(
             emoji_a = str(cast_a.get("emoji") or "🎙️").strip()[:4] or "🎙️"
             name_b = str(cast_b.get("name") or "Dẫn B").strip()[:14] or "Dẫn B"
             emoji_b = str(cast_b.get("emoji") or "✨").strip()[:4] or "✨"
+            eff_badge_style = str(speaker_badge_style or "arrow_handdrawn").strip().lower()
+            if eff_badge_style not in ("arrow_handdrawn", "comic_dots", "peek_edge"):
+                eff_badge_style = "arrow_handdrawn"
+            stem_a, stem_b = _pick_speaker_lottie_pair(
+                f"{chapter_script.get('video_title') or ''}|{name_a}|{name_b}|{channel_name}"
+            )
             _render_one(
                 "VlogSpeakerBadge",
                 {
                     "name": name_a,
                     "emoji": emoji_a,
+                    "lottieStem": stem_a,
+                    "badgeStyle": eff_badge_style,
                     "side": "left",
                     "accentColor": spk_a_col,
                     "durationSec": 2.4,
@@ -5190,6 +5284,8 @@ def render_vlog_remotion_overlays(
                 {
                     "name": name_b,
                     "emoji": emoji_b,
+                    "lottieStem": stem_b,
+                    "badgeStyle": eff_badge_style,
                     "side": "right",
                     "accentColor": spk_b_col,
                     "durationSec": 2.4,
@@ -7035,7 +7131,7 @@ def render_longform_ffmpeg_vlog(
             hdr_vf = _build_hdr_vf(src_p, ffprobe_bin=ffprobe_bin, ffmpeg_bin=ffmpeg_bin)
             hdr_prefix = f"{hdr_vf}," if hdr_vf else ""
             vf = (
-                f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2',"
+                f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2':'(iw-ow)/2':'if(gt(ih-oh,2),(ih-oh)*0.22,0)',"
                 f"{hdr_prefix}"
                 f"scale={target_w}:{target_h}:flags={_scale_flags},fps=30{zoom_expr}{_sharpen_part},"
                 f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
@@ -7048,7 +7144,7 @@ def render_longform_ffmpeg_vlog(
                     c_hdr_vf = ""
                 c_hdr_prefix = f"{c_hdr_vf}," if c_hdr_vf else ""
                 c_vf = (
-                    f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2',"
+                    f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2':'(iw-ow)/2':'if(gt(ih-oh,2),(ih-oh)*0.22,0)',"
                     f"{c_hdr_prefix}"
                     f"scale={target_w}:{target_h}:flags={_scale_flags},fps=30{zoom_expr}{_sharpen_part},"
                     f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
@@ -7431,6 +7527,8 @@ def render_longform_ffmpeg_vlog(
                     if tr_lbl == "TAP TIEP THEO":
                         tr_lbl = "TẬP TIẾP THEO"
                     tr_tit = str(plan.get("trailer_title") or "").strip()
+                    if tr_tit and (tr_tit.lower() in tr_lbl.lower() or tr_lbl.lower() in tr_tit.lower()):
+                        tr_tit = ""
                     tr_png = _render_vibe_badge_png(
                         tmp_path / "tr_badge.png",
                         title=f"🎬 {tr_lbl}",

@@ -9,100 +9,244 @@ loadProjectFonts();
 export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   name = 'Người A',
   emoji = '🎙️',
+  lottieStem: lottieStemProp = '',
+  badgeStyle = 'arrow_handdrawn',
   side = 'left',
   accentColor = '#F59E0B',
 }) => {
   const frame = useCurrentFrame();
   const { durationInFrames, width, height } = useVideoConfig();
   const isLandscape = width > height;
+  const isRight = side === 'right';
 
   // Seamless periodic cycle so looping at any window duration never jumps
   const phase = (frame / Math.max(1, durationInFrames)) * Math.PI * 2;
-  const bobY = Math.sin(phase) * 5;
-  const ringScale = 1 + 0.045 * Math.sin(phase * 2);
-  const lottieStem = resolveLottieStem(emoji, `${emoji} ${name}`);
-  const stickerSize = isLandscape ? 56 : 50;
+  const bobY = Math.sin(phase) * 5.5;
+  const pulse = 1 + 0.05 * Math.sin(phase * 2);
+  const tiltDeg = (isRight ? 4 : -4) + Math.sin(phase) * 2.5;
+  const lottieStem = lottieStemProp.trim() || resolveLottieStem(emoji, `${emoji} ${name}`);
 
-  const isRight = side === 'right';
+  const safeStyle =
+    badgeStyle === 'comic_dots' || badgeStyle === 'peek_edge' ? badgeStyle : 'arrow_handdrawn';
+
+  const bars = [0, 1, 2].map((bi) => 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(phase * 3 + bi * 1.45)));
+
+  const stickerSize = isLandscape ? 82 : 72;
+
+  // Keep cleanly above 2-line bilingual subtitles and clear TikTok right action bar on 9:16
   const anchorStyle: React.CSSProperties = isRight
     ? {
-        bottom: isLandscape ? 128 : 490,
-        right: isLandscape ? 44 : 180,
+        bottom: isLandscape ? 132 : 620,
+        right: isLandscape ? 48 : 118,
       }
     : {
-        bottom: isLandscape ? 128 : 490,
-        left: isLandscape ? 44 : 56,
+        bottom: isLandscape ? 132 : 620,
+        left: isLandscape ? 48 : 32,
       };
 
-  const bars = [0, 1, 2].map((bi) => 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(phase * 3 + bi * 1.4)));
+  const labelStyle: React.CSSProperties = {
+    fontFamily: "'Baloo 2', 'Be Vietnam Pro', sans-serif",
+    fontWeight: 900,
+    fontSize: isLandscape ? 25 : 22,
+    lineHeight: 1.05,
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
+    whiteSpace: 'nowrap',
+    WebkitTextStroke: `${isLandscape ? 4.5 : 4}px rgba(10, 14, 24, 0.92)`,
+    paintOrder: 'stroke fill',
+    textShadow: `0 3px 10px rgba(0,0,0,0.85), 0 0 12px ${accentColor}88`,
+  };
 
-  return (
-    <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
-      <div
-        style={{
-          position: 'absolute',
-          ...anchorStyle,
-          transform: `translateY(${bobY}px) scale(${ringScale})`,
-          display: 'flex',
-          flexDirection: isRight ? 'row-reverse' : 'row',
-          alignItems: 'center',
-          gap: isLandscape ? 10 : 8,
-          padding: isLandscape ? '7px 16px 7px 10px' : '6px 13px 6px 8px',
-          borderRadius: 999,
-          backgroundColor: 'rgba(15, 23, 42, 0.80)',
-          border: `2px solid ${accentColor}`,
-          boxShadow: `0 10px 26px rgba(0, 0, 0, 0.45), 0 0 18px ${accentColor}55`,
-          backdropFilter: 'blur(8px)',
-        }}
-      >
+  if (safeStyle === 'peek_edge') {
+    const peekSize = isLandscape ? 90 : 78;
+    const edgeOffset = isLandscape ? 20 : 12;
+    const peekAnchor: React.CSSProperties = isRight
+      ? { bottom: isLandscape ? 150 : 620, right: edgeOffset }
+      : { bottom: isLandscape ? 150 : 620, left: edgeOffset };
+    const peekSlideX = (isRight ? -1 : 1) * (4 + Math.sin(phase) * 5);
+
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
         <div
           style={{
-            width: stickerSize,
-            height: stickerSize,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-            filter: `drop-shadow(0 4px 10px ${accentColor}66)`,
-          }}
-        >
-          <SharedLottieSticker stem={lottieStem} size={stickerSize} startFrame={0} />
-        </div>
-        <div
-          style={{
+            position: 'absolute',
+            ...peekAnchor,
+            transform: `translateX(${peekSlideX}px) translateY(${bobY * 0.6}px)`,
             display: 'flex',
             flexDirection: 'column',
             alignItems: isRight ? 'flex-end' : 'flex-start',
             gap: 2,
           }}
         >
-          <span
+          <div
             style={{
-              fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
-              fontWeight: 900,
-              fontSize: isLandscape ? 22 : 19,
-              lineHeight: 1.1,
-              color: '#F8FAFC',
-              letterSpacing: 0.3,
-              whiteSpace: 'nowrap',
-              textShadow: `0 2px 8px rgba(0,0,0,0.85)`,
+              display: 'flex',
+              alignItems: 'center',
+              flexDirection: isRight ? 'row-reverse' : 'row',
+              gap: 6,
+              transform: `rotate(${isRight ? 4 : -4}deg)`,
             }}
           >
-            {name}
-          </span>
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 11 }}>
-            {bars.map((val, bi) => (
-              <div
-                key={bi}
-                style={{
-                  width: 4,
-                  height: Math.max(3, Math.round(val * 11)),
-                  borderRadius: 2,
-                  backgroundColor: accentColor,
-                }}
+            <span style={labelStyle}>{name}</span>
+            <svg width="24" height="22" viewBox="0 0 24 22" fill="none" style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.8))' }}>
+              <path
+                d={isRight ? 'M20 4 C14 4, 10 10, 9 18 M5 13 L9 19 L14 14' : 'M4 4 C10 4, 14 10, 15 18 M10 14 L15 19 L19 13'}
+                stroke={accentColor}
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
-            ))}
+            </svg>
           </div>
+          <div
+            style={{
+              width: peekSize,
+              height: peekSize,
+              transform: `scale(${pulse})`,
+              filter: `drop-shadow(0 6px 14px rgba(0,0,0,0.65)) drop-shadow(0 0 12px ${accentColor}77)`,
+            }}
+          >
+            <SharedLottieSticker stem={lottieStem} size={peekSize} startFrame={0} />
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (safeStyle === 'comic_dots') {
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
+        <div
+          style={{
+            position: 'absolute',
+            ...anchorStyle,
+            transform: `translateY(${bobY}px) scale(${pulse})`,
+            display: 'flex',
+            flexDirection: isRight ? 'row-reverse' : 'row',
+            alignItems: 'center',
+            gap: isLandscape ? 10 : 8,
+          }}
+        >
+          <div
+            style={{
+              width: stickerSize,
+              height: stickerSize,
+              flexShrink: 0,
+              filter: `drop-shadow(0 6px 14px rgba(0,0,0,0.65)) drop-shadow(0 0 12px ${accentColor}66)`,
+            }}
+          >
+            <SharedLottieSticker stem={lottieStem} size={stickerSize} startFrame={0} />
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: isRight ? 'flex-end' : 'flex-start',
+              gap: 4,
+            }}
+          >
+            <span style={labelStyle}>{name}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              {bars.map((val, bi) => (
+                <div
+                  key={bi}
+                  style={{
+                    width: isLandscape ? 8 : 7,
+                    height: isLandscape ? 8 : 7,
+                    borderRadius: 999,
+                    backgroundColor: accentColor,
+                    transform: `scale(${0.65 + val * 0.55})`,
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.75)',
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  // Default: 'arrow_handdrawn' (Frameless Lottie Sticker + tilted hand-written name + curved SVG hand-drawn arrow)
+  return (
+    <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }}>
+      <div
+        style={{
+          position: 'absolute',
+          ...anchorStyle,
+          transform: `translateY(${bobY}px)`,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: isRight ? 'flex-end' : 'flex-start',
+          gap: 2,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: isRight ? 'row-reverse' : 'row',
+            alignItems: 'flex-end',
+            gap: 4,
+            marginBottom: -4,
+            transform: `rotate(${isRight ? 4 : -4}deg)`,
+          }}
+        >
+          <span style={labelStyle}>{name}</span>
+          <svg
+            width={isLandscape ? 30 : 26}
+            height={isLandscape ? 26 : 22}
+            viewBox="0 0 32 28"
+            fill="none"
+            style={{ filter: 'drop-shadow(0 2px 5px rgba(0,0,0,0.85))' }}
+          >
+            <path
+              d={
+                isRight
+                  ? 'M28 5 C19 4, 13 11, 11 23 M6 17 L11 24 L17 18'
+                  : 'M4 5 C13 4, 19 11, 21 23 M15 18 L21 24 L26 17'
+              }
+              stroke={accentColor}
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+
+        <div
+          style={{
+            width: stickerSize,
+            height: stickerSize,
+            transform: `scale(${pulse}) rotate(${tiltDeg * 0.4}deg)`,
+            filter: `drop-shadow(0 8px 16px rgba(0,0,0,0.68)) drop-shadow(0 0 14px ${accentColor}77)`,
+          }}
+        >
+          <SharedLottieSticker stem={lottieStem} size={stickerSize} startFrame={0} />
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            paddingLeft: isRight ? 0 : 12,
+            paddingRight: isRight ? 12 : 0,
+            marginTop: -2,
+          }}
+        >
+          {bars.map((val, bi) => (
+            <div
+              key={bi}
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 999,
+                backgroundColor: accentColor,
+                opacity: 0.55 + val * 0.45,
+                boxShadow: '0 2px 5px rgba(0,0,0,0.8)',
+              }}
+            />
+          ))}
         </div>
       </div>
     </AbsoluteFill>

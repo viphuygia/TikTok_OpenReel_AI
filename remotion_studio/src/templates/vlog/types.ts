@@ -86,9 +86,13 @@ export type VlogHookTitleProps = {
   aspectRatio?: '16:9' | '9:16';
 };
 
+export type VlogSpeakerBadgeStyle = 'arrow_handdrawn' | 'comic_dots' | 'peek_edge';
+
 export type VlogSpeakerBadgeProps = {
   name: string;
   emoji: string;
+  lottieStem?: string;
+  badgeStyle?: VlogSpeakerBadgeStyle;
   side: 'left' | 'right';
   accentColor?: string;
   durationSec?: number;

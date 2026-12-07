@@ -756,6 +756,14 @@
                 </select>
               </div>
             </div>
+            <div id="wrap-speaker-badge-style" class="hidden mt-2 rounded-xl bg-amber-950/20 border border-amber-500/30 p-2.5">
+              <label class="block text-[11px] text-amber-200 font-medium mb-1">✨ Kiểu hiển thị nhân vật nói (Sticker Lottie động không khung)</label>
+              <select id="auto-speaker-badge-style" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+                <option value="arrow_handdrawn" selected>🖍️ Mũi tên vẽ tay (Sticker động + Tên nghiêng + Mũi tên trỏ)</option>
+                <option value="comic_dots">💬 Tối giản + 3 chấm thoại (Sticker động + Sóng chấm nhỏ)</option>
+                <option value="peek_edge">👀 Ló đầu từ mép màn hình (Sticker trượt ló bên mép)</option>
+              </select>
+            </div>
             <div id="wrap-dialogue-persona" class="hidden mt-2 rounded-xl bg-fuchsia-950/20 border border-fuchsia-500/30 p-2.5">
               <label class="block text-[11px] text-fuchsia-200 font-medium mb-1">🗣️ Nhân vật &amp; Xưng hô cặp đôi (Tùy chọn cho Đối thoại 2 người)</label>
               <input id="auto-dialogue-persona" type="text" placeholder="VD: Thám tử chính &amp; Trợ lý, Huy (anh) &amp; Vy (em), Con &amp; Mẹ... (để trống = AI tự phối theo Vibe)" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500" />
@@ -6621,6 +6629,7 @@
         secondary_voice_preset: fullCfg.secondary_voice_preset || '',
         dual_voice_mode: fullCfg.dual_voice_mode || 'by_chapter',
         dialogue_persona: fullCfg.dialogue_persona || '',
+        speaker_badge_style: fullCfg.speaker_badge_style || 'arrow_handdrawn',
         bgm_track: fullCfg.bgm_track,
         title_style: fullCfg.title_style,
         subtitle_style: fullCfg.subtitle_style,
@@ -7863,6 +7872,7 @@
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
         dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
         dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
+        speaker_badge_style: document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn',
         sfx_level: document.getElementById('auto-sfx-level')?.value || 'off',
         transition_level: document.getElementById('auto-transition-level')?.value || 'gentle',
         icon_density: document.getElementById('auto-icon-density')?.value || 'balanced',
@@ -7975,6 +7985,7 @@
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
+      setVal('auto-speaker-badge-style', cfg.speaker_badge_style || 'arrow_handdrawn');
       if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
       setVal('auto-sfx-level', cfg.sfx_level);
       setVal('auto-transition-level', cfg.transition_level);
@@ -8820,6 +8831,10 @@
           const el = document.getElementById('auto-dialogue-persona');
           if (el) el.value = cfg.dialogue_persona || '';
         }
+        if (cfg.speaker_badge_style) {
+          const el = document.getElementById('auto-speaker-badge-style');
+          if (el) el.value = cfg.speaker_badge_style;
+        }
         if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
         if (cfg.overview_hook_style !== undefined) {
           const el = document.getElementById('longform-overview-hook-style');
@@ -9074,6 +9089,7 @@
         secondary_voice_preset: isLongVlog ? (document.getElementById('auto-secondary-voice')?.value || '') : '',
         dual_voice_mode: isLongVlog ? (document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter') : 'by_chapter',
         dialogue_persona: isLongVlog ? (document.getElementById('auto-dialogue-persona')?.value?.trim() || '') : '',
+        speaker_badge_style: isLongVlog ? (document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn') : 'arrow_handdrawn',
         sfx_level,
         aspect_ratio,
         content_vibe,
@@ -9132,6 +9148,8 @@
       const secVal = String(document.getElementById('auto-secondary-voice')?.value || '').trim();
       const wrapMode = document.getElementById('wrap-dual-voice-mode');
       if (wrapMode) wrapMode.classList.toggle('hidden', !secVal);
+      const wrapBadgeStyle = document.getElementById('wrap-speaker-badge-style');
+      if (wrapBadgeStyle) wrapBadgeStyle.classList.toggle('hidden', !secVal);
       const dMode = String(document.getElementById('auto-dual-voice-mode')?.value || '').trim();
       const wrapPers = document.getElementById('wrap-dialogue-persona');
       if (wrapPers) wrapPers.classList.toggle('hidden', !(secVal && dMode === 'dialogue'));

@@ -1236,6 +1236,7 @@ class OneClickPipelineReq(BaseModel):
     secondary_voice_preset: str = ""
     dual_voice_mode: str = "by_chapter"
     dialogue_persona: str = ""
+    speaker_badge_style: str = "arrow_handdrawn"
     sfx_level: str = "subtle"
     aspect_ratio: str = "9:16"
     content_vibe: str = "learned_dna"
@@ -8301,6 +8302,7 @@ def _execute_longform_vlog_pipeline(
             "secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),
             "dual_voice_mode": str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter"),
             "dialogue_persona": str(getattr(req, "dialogue_persona", "") or ""),
+            "speaker_badge_style": str(getattr(req, "speaker_badge_style", "arrow_handdrawn") or "arrow_handdrawn"),
         }
         if not is_smoke_test:
             lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -8566,12 +8568,17 @@ def _execute_longform_vlog_pipeline(
         )
         eff_title_on_opening = bool(ins_title_on_opening and op_fp is not None)
 
+        eff_speaker_badge_style = str(getattr(req, "speaker_badge_style", "arrow_handdrawn") or "arrow_handdrawn").strip().lower()
+        if eff_speaker_badge_style not in ("arrow_handdrawn", "comic_dots", "peek_edge"):
+            eff_speaker_badge_style = "arrow_handdrawn"
+
         import hashlib as _hl
         ov_sig_obj = {
             "ar": cur_ar,
             "ch_script": ch_script,
             "sd": eff_sticker_density,
             "ss": eff_sticker_style,
+            "sbs": eff_speaker_badge_style,
             "disc": eff_disclaimer,
             "sio": eff_title_on_opening,
             "sb": series_badge_label,
@@ -8594,6 +8601,7 @@ def _execute_longform_vlog_pipeline(
             skip_intro_overlay=eff_title_on_opening,
             series_badge=series_badge_label,
             speaker_windows=(eff_audio_cues.get("speaker_windows") if isinstance(eff_audio_cues, dict) else None),
+            speaker_badge_style=eff_speaker_badge_style,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         stk_rendered = sum(1 for ov in overlays if "sticker_" in str(ov.get("path") or ""))
@@ -8818,6 +8826,7 @@ def _execute_longform_vlog_pipeline(
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dual_voice_mode": eff_dual_mode,
+                "speaker_badge_style": eff_speaker_badge_style,
                 "title": str(ch_script.get("video_title") or eff_vlog_title or ""),
                 "disclaimer_text": eff_disclaimer,
                 "face_privacy_cfg": fp_cfg,
@@ -8873,6 +8882,7 @@ def _execute_longform_vlog_pipeline(
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dual_voice_mode": eff_dual_mode,
+                "speaker_badge_style": eff_speaker_badge_style,
                 "ai_source": ai_src_lbl,
                 "ai_errors": ai_err_list,
                 "insert_clip_warning": insert_clip_warning,
@@ -9907,7 +9917,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset",
-            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
@@ -10754,6 +10764,7 @@ def api_series_save_links(req: SeriesSaveLinksReq):
         cur_cfg["prev_project_id"] = prev_pid
         cur_cfg["trailer_next_project_id"] = next_pid
         cur_cfg["trailer_enabled"] = bool(next_pid)
+        cur_cfg["trailer_label"] = f"TẬP TIẾP THEO · TẬP {i + 2}/{n_tot}" if next_pid else "TẬP TIẾP THEO"
         cur_cfg["series_shared_brief"] = shared_brief
         cur_cfg["series_name"] = str(req.series_name or "").strip()
         cur_cfg["series_ep_index"] = i + 1
@@ -10920,13 +10931,13 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec",
     "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
-    "content_vibe", "pacing_preset", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "subtitle_lang",
     "sticker_density", "sticker_style", "render_engine", "innovation_preset",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
     "disable_flash_shake", "disclaimer_enabled", "disclaimer_text",
-    "overview_enabled", "overview_duration_sec", "overview_mode", "trailer_enabled", "trailer_label",
+    "overview_enabled", "overview_duration_sec", "overview_mode", "trailer_enabled",
     "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
     "insert_transition_default", "insert_transition_default_916",
     "insert_xfade_style", "insert_xfade_dur", "insert_title_on_opening",
@@ -12662,6 +12673,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     skip_intro_overlay=eff_title_on_op,
                     series_badge=ser_badge_txt,
                     speaker_windows=((spec.get("audio_cues") or {}).get("speaker_windows") if isinstance(spec.get("audio_cues"), dict) else None),
+                    speaker_badge_style=str(spec.get("speaker_badge_style") or "arrow_handdrawn"),
                     cancel_event=PIPELINE_CANCEL_EVENT,
                 )
                 bgm_name_ins = str(spec.get("bgm_track") or "").strip()
