@@ -654,7 +654,7 @@
               <span>🎬 Xuất Cả 3 Kịch Bản (.MP4 x3)</span>
             </label>
           </div>
-          <label class="flex items-center gap-2 text-purple-300 cursor-pointer pt-1">
+          <label id="wrap-batch-mix-style" class="flex items-center gap-2 text-purple-300 cursor-pointer pt-1">
             <input id="chk-batch-mix" type="checkbox" checked onchange="updateAutoModalMixUi()" class="rounded bg-zinc-800 border-purple-500 text-purple-500" />
             <span>🎲 Mix Ngẫu Nhiên 3 Style (Random Theme, Layout, BGM, Màu &amp; Đảo thứ tự cảnh)</span>
           </label>
@@ -700,7 +700,7 @@
                 <option value="docu_natgeo">🌍 Phim Tài Liệu Khám Phá (Hài duyên)</option>
                 <option value="retro_nostalgia">🎞️ Hoài Niệm Phim Nhựa (Kỷ niệm)</option>
               </select>
-              <div class="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
+              <div id="wrap-multi-vibe-trigger" class="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
                 <button type="button" id="btn-toggle-multi-vibe" onclick="toggleMultiVibePanel()" class="px-2 py-0.5 rounded-md bg-zinc-900 hover:bg-pink-600/25 border border-zinc-700 hover:border-pink-400/50 text-[10px] font-medium text-pink-200 transition">+ So sánh nhiều Vibe</button>
                 <span id="multi-vibe-count-badge" class="hidden px-2 py-0.5 rounded-md bg-fuchsia-600/25 border border-fuchsia-400/50 text-[10px] font-semibold text-fuchsia-200"></span>
               </div>
@@ -731,7 +731,7 @@
               <button type="button" onclick="previewSelectedVoice('auto-tts-engine', this)" title="Nghe thử giọng đang chọn" class="shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-cyan-600/30 border border-zinc-700 hover:border-cyan-400/50 text-xs text-cyan-200">🔊</button>
             </div>
           </div>
-            <div class="min-w-0">
+            <div id="wrap-auto-pacing" class="min-w-0">
               <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">⚡ Tiết tấu &amp; Độ dày thoại <span class="hidden md:inline text-zinc-400">(Điều chỉnh nhịp)</span></label>
               <select id="auto-pacing-preset" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                 <option value="auto" selected>✨ Tự động theo Vibe (Mặc định)</option>
@@ -855,25 +855,9 @@
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-            <label id="wrap-preserve-clips" class="flex items-center gap-2 text-emerald-300 cursor-pointer">
-              <input id="chk-preserve-clips" type="checkbox" checked onchange="syncPreserveClipsBadge()" class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
-              <span>🔒 Giữ nguyên Clips 9:16 (Không ghi đè)</span>
-            </label>
-            <label id="wrap-pipeline-regen" class="flex items-center gap-2 text-zinc-300 cursor-pointer">
+            <label id="wrap-pipeline-regen" class="flex items-center gap-2 text-zinc-300 cursor-pointer sm:col-span-2">
               <input id="chk-pipeline-regen" type="checkbox" class="rounded bg-zinc-800 border-zinc-600 text-indigo-500" />
               <span>🔄 Tạo mới 3 kịch bản theo Brief</span>
-            </label>
-            <label class="flex items-center gap-2 text-zinc-300 cursor-pointer">
-              <input id="chk-auto-switch-tab" type="checkbox" checked class="rounded bg-zinc-800 border-zinc-600 text-indigo-500" />
-              <span>Tự chuyển Tab theo tiến độ</span>
-            </label>
-            <label class="flex items-center gap-2 text-amber-300 cursor-pointer">
-              <input id="chk-mute-voice" type="checkbox" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
-              <span>🔇 Ẩn giọng đọc AI (Chỉ nhạc nền)</span>
-            </label>
-            <label class="flex items-center gap-2 text-rose-300 cursor-pointer">
-              <input id="chk-hide-subtitles" type="checkbox" class="rounded bg-zinc-800 border-rose-500 text-rose-500" />
-              <span>🚫 Ẩn phụ đề (Video sạch đăng Story)</span>
             </label>
             <div class="sm:col-span-2 flex flex-wrap items-center gap-2">
               <label for="auto-subtitle-lang" class="text-[11px] text-cyan-200 font-medium shrink-0">🌐 Ngôn ngữ Phụ đề:</label>
@@ -891,27 +875,48 @@
               <input id="chk-longform-disable-filter" type="checkbox" class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
               <span>🧹 Tắt lớp filter tối góc &amp; Giữ màu gốc (Render nhanh hơn)</span>
             </label>
-            <label id="wrap-auto-flash-shake" class="flex items-center gap-2 text-cyan-300 cursor-pointer sm:col-span-2">
-              <input id="chk-disable-flash-shake" type="checkbox" checked class="rounded bg-zinc-800 border-cyan-500 text-cyan-500" />
-              <span>🛡️ Chống chớp &amp; Chống rung (Tắt chớp trắng Flash, Rung camera &amp; Motion Trail)</span>
-            </label>
-            <label class="flex items-center gap-2 text-teal-300 cursor-pointer sm:col-span-2">
-              <input id="chk-auto-render-360p" type="checkbox" onchange="try{localStorage.setItem('openreel_auto_360p',this.checked?'1':'0')}catch(e){}" class="rounded bg-zinc-800 border-teal-500 text-teal-500" />
-              <span>📱 Tự động tạo luôn bản xem nhanh 480p sau khi xuất MP4 (nét hơn để review trên iPhone / LAN)</span>
-            </label>
-            <div id="wrap-disclaimer-box" class="sm:col-span-2 pt-1 border-t border-zinc-800/80 space-y-2">
-              <label class="flex items-center gap-2 text-amber-200 font-medium cursor-pointer">
-                <input id="chk-disclaimer-enabled" type="checkbox" onchange="onDisclaimerToggleChange()" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
-                <span>⚠️ Hiện nhãn Cảnh báo / Miễn trừ đầu clip (Tránh hiểu lầm chuyên án / thời sự / drama)</span>
-              </label>
-              <div id="disclaimer-panel" class="hidden rounded-xl bg-zinc-950/80 border border-amber-500/35 p-2.5 space-y-1.5">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-[11px] text-amber-200/90">Nội dung hiện 4.5 giây đầu clip (tự khớp theo Vibe hoặc sửa tự do):</span>
-                  <button type="button" onclick="syncDisclaimerWithVibe(true)" class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[10px] font-semibold text-amber-200">🔄 Tự khớp theo Vibe</button>
+            <details id="auto-advanced-drawer" class="sm:col-span-2 rounded-xl border border-zinc-800/90 bg-zinc-950/55 px-3 py-2">
+              <summary class="cursor-pointer select-none text-[11px] font-semibold text-zinc-300 hover:text-white">⚙️ Tùy chỉnh nâng cao (Ẩn giọng/phụ đề, Chống chớp, Nhãn miễn trừ...)</summary>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2.5 mt-2 border-t border-zinc-800/70">
+                <label id="wrap-preserve-clips" class="flex items-center gap-2 text-emerald-300 cursor-pointer">
+                  <input id="chk-preserve-clips" type="checkbox" checked onchange="syncPreserveClipsBadge()" class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
+                  <span>🔒 Giữ nguyên Clips 9:16 (Không ghi đè)</span>
+                </label>
+                <label class="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                  <input id="chk-auto-switch-tab" type="checkbox" checked class="rounded bg-zinc-800 border-zinc-600 text-indigo-500" />
+                  <span>Tự chuyển Tab theo tiến độ</span>
+                </label>
+                <label class="flex items-center gap-2 text-amber-300 cursor-pointer">
+                  <input id="chk-mute-voice" type="checkbox" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
+                  <span>🔇 Ẩn giọng đọc AI (Chỉ nhạc nền)</span>
+                </label>
+                <label class="flex items-center gap-2 text-rose-300 cursor-pointer">
+                  <input id="chk-hide-subtitles" type="checkbox" class="rounded bg-zinc-800 border-rose-500 text-rose-500" />
+                  <span>🚫 Ẩn phụ đề (Video sạch đăng Story)</span>
+                </label>
+                <label id="wrap-auto-flash-shake" class="flex items-center gap-2 text-cyan-300 cursor-pointer sm:col-span-2">
+                  <input id="chk-disable-flash-shake" type="checkbox" checked class="rounded bg-zinc-800 border-cyan-500 text-cyan-500" />
+                  <span>🛡️ Chống chớp &amp; Chống rung (Tắt chớp trắng Flash, Rung camera &amp; Motion Trail)</span>
+                </label>
+                <label id="wrap-auto-480p" class="flex items-center gap-2 text-teal-300 cursor-pointer sm:col-span-2">
+                  <input id="chk-auto-render-360p" type="checkbox" onchange="try{localStorage.setItem('openreel_auto_360p',this.checked?'1':'0')}catch(e){}" class="rounded bg-zinc-800 border-teal-500 text-teal-500" />
+                  <span>📱 Tự động tạo luôn bản xem nhanh 480p sau khi xuất MP4 (nét hơn để review trên iPhone / LAN)</span>
+                </label>
+                <div id="wrap-disclaimer-box" class="sm:col-span-2 pt-1 border-t border-zinc-800/80 space-y-2">
+                  <label class="flex items-center gap-2 text-amber-200 font-medium cursor-pointer">
+                    <input id="chk-disclaimer-enabled" type="checkbox" onchange="onDisclaimerToggleChange()" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
+                    <span>⚠️ Hiện nhãn Cảnh báo / Miễn trừ đầu clip (Tránh hiểu lầm chuyên án / thời sự / drama)</span>
+                  </label>
+                  <div id="disclaimer-panel" class="hidden rounded-xl bg-zinc-950/80 border border-amber-500/35 p-2.5 space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="text-[11px] text-amber-200/90">Nội dung hiện 4.5 giây đầu clip (tự khớp theo Vibe hoặc sửa tự do):</span>
+                      <button type="button" onclick="syncDisclaimerWithVibe(true)" class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[10px] font-semibold text-amber-200">🔄 Tự khớp theo Vibe</button>
+                    </div>
+                    <input id="disclaimer-text-input" type="text" placeholder="⚠️ LƯU Ý: Đây chỉ là yếu tố vui vẻ gia đình — Không phải chuyên án hay sự vụ thật!" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder-zinc-500" />
+                  </div>
                 </div>
-                <input id="disclaimer-text-input" type="text" placeholder="⚠️ LƯU Ý: Đây chỉ là yếu tố vui vẻ gia đình — Không phải chuyên án hay sự vụ thật!" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder-zinc-500" />
               </div>
-            </div>
+            </details>
             <div id="wrap-face-blur-box" class="sm:col-span-2 pt-1 border-t border-zinc-800/80 space-y-2.5">
               <label class="flex items-center gap-2 text-sky-200 font-medium cursor-pointer">
                 <input id="chk-face-blur-enabled" type="checkbox" onchange="onFaceBlurToggleChange()" class="rounded bg-zinc-800 border-sky-500 text-sky-500" />
@@ -1038,7 +1043,7 @@
                   <div class="col-span-full text-[11px] text-zinc-500 p-2 border border-dashed border-zinc-800 rounded-lg w-full text-center">Bấm "🔍 Quét Biển Số Xe" để AI trích ảnh &amp; đọc ký tự biển số trong clip thô.</div>
                 </div>
               </div>
-              <div class="pt-1.5 border-t border-zinc-800/70">
+              <div id="wrap-face-exclude-ranges" class="hidden pt-1.5 border-t border-zinc-800/70">
                 <label class="block text-[10px] text-amber-200 mb-1">⏱️ Khoảng giây BỎ CHE mặt/biển số (nếu nhận nhầm, VD: 12-18, 01:15-01:22):</label>
                 <input id="face-exclude-ranges" type="text" placeholder="Để trống nếu giữ nguyên" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 mono" />
               </div>
@@ -1060,7 +1065,7 @@
       <div class="px-3 sm:px-5 py-2.5 sm:py-3 border-t border-zinc-800 flex flex-col items-stretch sm:items-end gap-1.5 sm:gap-2 bg-zinc-950/60 shrink-0">
         <div class="w-full grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-1.5 sm:gap-2">
           <button type="button" onclick="addCurrentConfigToRenderQueue()" title="Lưu cấu hình Project đang chọn (Ngắn hoặc Dài) vào hàng đợi để chạy ghép nhiều kiểu liên tiếp" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-[11px] sm:text-xs font-semibold text-amber-200 text-center truncate">➕ <span class="sm:hidden">Hàng đợi</span><span class="hidden sm:inline">Thêm vào hàng đợi</span></button>
-          <button type="button" onclick="toggleAutoSeriesPanel()" title="Nhập 1 Brief chung cho 2-6 video, AI đánh giá &amp; nối mạch Tập trước ↔ Tập sau và lưu liên kết" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/45 text-[11px] sm:text-xs font-semibold text-indigo-200 text-center truncate">🔗 <span class="sm:hidden">Series</span><span class="hidden sm:inline">Liên kết Series</span></button>
+          <button type="button" id="btn-auto-series-link" onclick="toggleAutoSeriesPanel()" title="Nhập 1 Brief chung cho 2-6 video, AI đánh giá &amp; nối mạch Tập trước ↔ Tập sau và lưu liên kết" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/45 text-[11px] sm:text-xs font-semibold text-indigo-200 text-center truncate">🔗 <span class="sm:hidden">Series</span><span class="hidden sm:inline">Liên kết Series</span></button>
           <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số chung hiện tại (Vibe, Tiết tấu, Giọng, Nhạc, Phụ đề, Chất lượng, Che mặt...) làm mặc định cho mọi lần mở sau" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] sm:text-xs font-semibold text-cyan-200 text-center truncate">💾 <span class="sm:hidden">Mặc định</span><span class="hidden sm:inline">Lưu làm mặc định</span></button>
         </div>
         <div class="w-full flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-1.5 sm:gap-2">
@@ -6464,14 +6469,17 @@
     function updateAutoModalMixUi() {
       const batchMode = state.pipelineCategory === 'long_vlog' ? 'single' : (document.querySelector('input[name="auto-batch-mode"]:checked')?.value || 'single');
       const mixOn = !!document.getElementById('chk-batch-mix')?.checked;
-      const isRandom3 = batchMode === 'batch3' && mixOn;
+      const isBatch3 = batchMode === 'batch3';
+      const isRandom3 = isBatch3 && mixOn;
       const notice = document.getElementById('auto-mix-notice');
+      const wrapMixStyle = document.getElementById('wrap-batch-mix-style');
       const wrapMixEng = document.getElementById('wrap-mix-engines');
       const singleGrid = document.getElementById('auto-single-style-grid');
       const innoBox = document.getElementById('auto-innovation-opts');
       const innoBadge = document.getElementById('auto-inno-mix-badge');
       if (notice) notice.classList.toggle('hidden', !isRandom3);
-      if (wrapMixEng) wrapMixEng.classList.toggle('opacity-45', batchMode !== 'batch3');
+      if (wrapMixStyle) wrapMixStyle.classList.toggle('hidden', !isBatch3);
+      if (wrapMixEng) wrapMixEng.classList.toggle('hidden', !isBatch3);
       if (singleGrid) singleGrid.classList.toggle('opacity-45', isRandom3);
       if (innoBox) innoBox.classList.toggle('opacity-55', isRandom3);
       if (innoBadge) innoBadge.classList.toggle('hidden', !isRandom3);
@@ -8487,6 +8495,19 @@
       document.getElementById('wrap-auto-badge-theme')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-auto-sticker-style')?.classList.toggle('hidden', !isLong);
       document.getElementById('wrap-auto-flash-shake')?.classList.toggle('hidden', isLong);
+      document.getElementById('wrap-auto-pacing')?.classList.toggle('hidden', !isLong);
+      document.getElementById('wrap-auto-480p')?.classList.toggle('hidden', !isLong);
+      document.getElementById('btn-auto-series-link')?.classList.toggle('hidden', !isLong);
+      document.getElementById('wrap-multi-vibe-trigger')?.classList.toggle('hidden', !isLong);
+      if (!isLong) {
+        document.getElementById('wrap-multi-vibe-panel')?.classList.add('hidden');
+        const discChk = document.getElementById('chk-disclaimer-enabled');
+        const discTxt = String(document.getElementById('disclaimer-text-input')?.value || '');
+        if (discChk && discChk.checked && /kỷ niệm|gia đình|chuyên án/i.test(discTxt)) {
+          discChk.checked = false;
+          document.getElementById('disclaimer-panel')?.classList.add('hidden');
+        }
+      }
       document.getElementById('opt-ar-both')?.classList.toggle('hidden', !isLong);
       if (!isLong) {
         const arEl = document.getElementById('auto-aspect-ratio');
@@ -8545,6 +8566,8 @@
         await syncMultiProjectPager();
       }
       toggleLongformRandomUi();
+      if (typeof updateAutoModalMixUi === 'function') updateAutoModalMixUi();
+      if (typeof syncFaceExcludeRangeVisibility === 'function') syncFaceExcludeRangeVisibility();
     }
 
     function switchScriptSubTab(mode) {
@@ -11155,11 +11178,18 @@
       } catch (e) {}
     }
 
+    function syncFaceExcludeRangeVisibility() {
+      const fOn = !!document.getElementById('chk-face-blur-enabled')?.checked;
+      const pOn = !!document.getElementById('chk-plate-blur-enabled')?.checked;
+      document.getElementById('wrap-face-exclude-ranges')?.classList.toggle('hidden', !(fOn || pOn));
+    }
+
     function toggleFaceBlurPanel(skipSave = false) {
       const enabled = !!document.getElementById('chk-face-blur-enabled')?.checked;
       const panel = document.getElementById('face-blur-panel');
       if (panel) panel.classList.toggle('hidden', !enabled);
       syncFaceBlurIconUi();
+      syncFaceExcludeRangeVisibility();
       const pid = getActiveModalProjectId();
       if (enabled && pid) {
         if (!state.facePrivacyMap[pid]) {
@@ -11182,6 +11212,7 @@
 
     function onFaceBlurOptionChange() {
       syncFaceBlurIconUi();
+      syncFaceExcludeRangeVisibility();
       const pid = getActiveModalProjectId();
       if (pid) {
         const cfgObj = _readModalFaceConfigObj();
