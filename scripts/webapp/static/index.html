@@ -145,8 +145,19 @@
               <div id="ai-codex-result-slot" hidden></div>
               <details id="ai-codex-advanced" class="ai-settings-disclosure">
                 <summary><span><span aria-hidden="true">🎛️</span> Tùy chỉnh model Codex</span></summary>
-                <label for="ai-codex-model" class="block text-zinc-300 mb-1">Tên model</label>
-                <input id="ai-codex-model" type="text" maxlength="80" placeholder="Để trống để dùng mặc định" class="ai-settings-input" />
+                <div class="space-y-2">
+                  <label for="ai-codex-model-choice" class="block text-zinc-300">Model Codex</label>
+                  <select id="ai-codex-model-choice" class="ai-settings-input">
+                    <option value="">Mặc định của Codex</option>
+                    <option value="__custom__">Nhập mã model…</option>
+                  </select>
+                  <div id="ai-codex-custom-model" hidden>
+                    <label for="ai-codex-model" class="block text-zinc-300 mb-1">Mã model</label>
+                    <input id="ai-codex-model" type="text" maxlength="80" autocomplete="off" spellcheck="false" class="ai-settings-input" />
+                  </div>
+                  <p id="ai-codex-model-status" role="status" class="text-xs text-zinc-300"></p>
+                  <button id="ai-codex-model-reload" type="button" onclick="loadCodexModels()" class="ai-settings-action w-full border border-cyan-500/40 bg-cyan-950/50 text-cyan-100"><span aria-hidden="true">↻</span> Tải lại danh sách model</button>
+                </div>
               </details>
             </section>
 
@@ -3751,6 +3762,7 @@
     }
 
     const aiProviderNames = { agy: 'Antigravity', codex: 'Codex CLI' };
+    const customCodexModel = '__custom__';
     let aiSettingsSession = null;
 
     function readAiSettingsForm() {
@@ -3758,7 +3770,8 @@
       return {
         ai_provider: field('ai-provider'),
         ai_provider_fallback: document.getElementById('ai-provider-fallback').checked,
-        codex_model: field('ai-codex-model').trim(),
+        codex_model: field('ai-codex-model-choice') === customCodexModel
+          ? field('ai-codex-model').trim() : field('ai-codex-model-choice'),
         agy_model: field('ai-agy-model'),
         agy_effort: field('ai-agy-effort'),
         gemini_model: field('ai-gemini-model'),
@@ -3782,6 +3795,9 @@
       const dirty = JSON.stringify(form) !== JSON.stringify(session.saved);
       document.getElementById('ai-codex-panel').hidden = provider !== 'codex';
       document.getElementById('ai-agy-panel').hidden = provider !== 'agy';
+      document.getElementById('ai-codex-custom-model').hidden =
+        document.getElementById('ai-codex-model-choice').value !== customCodexModel;
+      if (provider === 'codex' && !session.codexModels) loadCodexModels();
       document.getElementById('ai-settings-saved').textContent = 'Đã lưu cho tác vụ mới · ' + saved;
       document.getElementById('ai-fallback-label').textContent =
         'Dùng ' + alternate + ' khi ' + name + ' lỗi hoặc hết hạn mức';
@@ -3861,6 +3877,45 @@
       field.value = value;
     }
 
+    async function loadCodexModels() {
+      const session = aiSettingsSession;
+      if (!session?.saved || session.codexModels === 'loading') return;
+      const status = document.getElementById('ai-codex-model-status');
+      const reload = document.getElementById('ai-codex-model-reload');
+      session.codexModels = 'loading';
+      status.textContent = 'Đang tải danh sách model từ Codex CLI…';
+      reload.disabled = true;
+      try {
+        const { models } = await api('/api/ai/codex-models', { cache: 'no-store' });
+        if (aiSettingsSession !== session) return;
+        const select = document.getElementById('ai-codex-model-choice');
+        const selected = readAiSettingsForm().codex_model;
+        const manual = select.value === customCodexModel;
+        const options = models.map(model => new Option(
+          model.label + (model.recommended ? ' · Khuyên dùng' : ''), model.id,
+        ));
+        select.replaceChildren(new Option('Mặc định của Codex', ''), ...options,
+          new Option('Nhập mã model…', customCodexModel));
+        if (manual || (selected && !models.some(model => model.id === selected))) {
+          document.getElementById('ai-codex-model').value = selected;
+          select.value = customCodexModel;
+        } else {
+          select.value = selected;
+        }
+        status.textContent = models.length
+          ? 'Đã tải ' + models.length + ' model từ Codex CLI.'
+          : 'Codex CLI chưa trả model nào. Bạn vẫn có thể dùng mặc định hoặc nhập mã model.';
+        session.codexModels = 'loaded';
+        syncAiSettingsView();
+      } catch (error) {
+        if (aiSettingsSession !== session) return;
+        session.codexModels = 'failed';
+        status.textContent = error.message;
+      } finally {
+        if (aiSettingsSession === session) reload.disabled = false;
+      }
+    }
+
     async function openAiSettingsModal() {
       if (aiSettingsSession) return;
       const modal = document.getElementById('ai-settings-modal');
@@ -3897,6 +3952,12 @@
         document.getElementById('ai-provider').value = cfg.ai_provider === 'codex' ? 'codex' : 'agy';
         document.getElementById('ai-provider-fallback').checked = !!cfg.ai_provider_fallback;
         document.getElementById('ai-codex-model').value = cfg.codex_model || '';
+        const codexChoice = document.getElementById('ai-codex-model-choice');
+        codexChoice.replaceChildren(new Option('Mặc định của Codex', ''),
+          new Option('Nhập mã model…', customCodexModel));
+        setAiSettingsSelect('ai-codex-model-choice', cfg.codex_model || '');
+        document.getElementById('ai-codex-model-status').textContent = '';
+        document.getElementById('ai-codex-model-reload').disabled = false;
         setAiSettingsSelect('ai-agy-model', cfg.agy_model || 'gemini-4-hydrogen-medium');
         setAiSettingsSelect('ai-agy-effort', cfg.agy_effort || 'medium');
         setAiSettingsSelect('ai-gemini-model', cfg.gemini_model || 'gemini-2.5-flash');
@@ -3971,9 +4032,12 @@
         });
         if (provider === 'codex' && result.ok && result.detail) {
           session.detection.codex = { message: result.detail };
+          if (aiSettingsSession === session && session.codexModels === 'failed') loadCodexModels();
         }
         session.tests[provider] = result.ok
-          ? { key, attempt, status: 'ok', message: name + ' đã phản hồi yêu cầu thử từ máy chạy app.' }
+          ? { key, attempt, status: 'ok', message: result.model && provider === 'codex'
+            ? 'Model đã phản hồi: ' + result.model + '.'
+            : name + ' đã phản hồi yêu cầu thử từ máy chạy app.' }
           : { key, attempt, status: 'error', message: name + ' trả kết quả ngoài dự kiến.' };
       } catch (error) {
         session.tests[provider] = { key, attempt, status: 'error', message: error.message };

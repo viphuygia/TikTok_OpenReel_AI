@@ -49,7 +49,7 @@ SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from ai_cli import call_codex_cli, find_codex_cli, get_codex_cli_status
+from ai_cli import call_codex_cli, find_codex_cli, get_codex_cli_status, list_codex_models
 from narration_coverage import apply_gap_suggestions
 
 
@@ -1925,6 +1925,17 @@ def api_codex_status():
     return get_codex_cli_status()
 
 
+@app.get("/api/ai/codex-models")
+def api_codex_models():
+    status = get_codex_cli_status()
+    if not status["authenticated"]:
+        raise HTTPException(status_code=400, detail=status["detail"])
+    try:
+        return {"models": list_codex_models()}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @app.post("/api/ai/codex-test")
 def api_test_codex(req: AgyTestReq):
     status = get_codex_cli_status()
@@ -1937,7 +1948,7 @@ def api_test_codex(req: AgyTestReq):
     except (RuntimeError, OSError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"ok": json.loads(result["response"]).get("ready") is True,
-            "duration_sec": result["duration_sec"], "detail": status["detail"]}
+            "duration_sec": result["duration_sec"], "detail": status["detail"], "model": result["reported_model"]}
 
 
 @app.get("/api/ai/agy-models")

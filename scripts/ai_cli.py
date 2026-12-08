@@ -9,6 +9,8 @@ import tempfile
 import time
 from functools import lru_cache
 from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
 from typing import Any
 
 
@@ -141,6 +143,98 @@ def get_codex_cli_status() -> dict[str, Any]:
     return {**status, "detail": f"Đã tìm thấy {source}, nhưng kiểm tra đăng nhập thất bại (mã {result.returncode})."}
 
 
+def list_codex_models() -> list[dict[str, Any]]:
+    launcher, _ = _resolve_codex()
+    if not launcher:
+        raise RuntimeError("Chưa tìm thấy Codex CLI trên máy chạy app.")
+    try:
+        with tempfile.TemporaryDirectory(prefix="openreel-codex-models-") as work:
+            return _read_codex_models(launcher, work)
+    except OSError as exc:
+        raise RuntimeError("Không mở được danh sách model từ Codex CLI trên máy chạy app.") from exc
+
+
+def _read_codex_models(launcher: list[str], work: str) -> list[dict[str, Any]]:
+    deadline = time.monotonic() + 15
+    models: dict[str, dict[str, Any]] = {}
+    with subprocess.Popen(
+        [*launcher, "app-server", "--listen", "stdio://"], cwd=work,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        encoding="utf-8", errors="replace",
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+    ) as process:
+        assert process.stdin is not None and process.stdout is not None
+        messages: Queue[str | None] = Queue()
+
+        def read_messages() -> None:
+            try:
+                for line in process.stdout:
+                    messages.put(line)
+            finally:
+                messages.put(None)
+
+        reader = Thread(target=read_messages, daemon=True)
+        reader.start()
+
+        def send(message: dict[str, Any]) -> None:
+            process.stdin.write(json.dumps(message) + "\n")
+            process.stdin.flush()
+
+        def receive(request_id: int) -> dict[str, Any]:
+            while (remaining := deadline - time.monotonic()) > 0:
+                try:
+                    line = messages.get(timeout=remaining)
+                except Empty:
+                    break
+                if line is None:
+                    raise RuntimeError("Codex CLI đã đóng kết nối trước khi trả danh sách model.")
+                try:
+                    message = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(message, dict) and message.get("id") == request_id:
+                    result = message.get("result")
+                    if not isinstance(result, dict):
+                        raise RuntimeError("Codex CLI từ chối trả danh sách model.")
+                    return result
+            raise RuntimeError("Codex CLI hết thời gian chờ khi tải danh sách model.")
+
+        try:
+            send({"id": 0, "method": "initialize", "params": {
+                "clientInfo": {"name": "openreel", "version": "1.0.0"},
+            }})
+            receive(0)
+            send({"method": "initialized"})
+            params: dict[str, Any] = {"limit": 100, "includeHidden": False}
+            cursors: set[str] = set()
+            for request_id in range(1, 11):
+                send({"id": request_id, "method": "model/list", "params": params})
+                result = receive(request_id)
+                entries = result.get("data")
+                if not isinstance(entries, list):
+                    raise RuntimeError("Codex CLI trả danh sách model sai định dạng.")
+                for model in entries:
+                    if not isinstance(model, dict) or model.get("hidden"):
+                        continue
+                    model_id = model.get("model") or model.get("id")
+                    if isinstance(model_id, str) and 0 < len(model_id) <= 80:
+                        models[model_id] = {
+                            "id": model_id, "label": model.get("displayName") or model_id,
+                            "recommended": model.get("isDefault") is True,
+                        }
+                cursor = result.get("nextCursor")
+                if cursor is None:
+                    return list(models.values())
+                if not isinstance(cursor, str) or cursor in cursors:
+                    break
+                cursors.add(cursor)
+                params["cursor"] = cursor
+            raise RuntimeError("Codex CLI trả phân trang danh sách model không hợp lệ.")
+        finally:
+            process.kill()
+            reader.join(timeout=2)
+
+
 def call_codex_cli(
     prompt: str,
     *,
@@ -200,7 +294,9 @@ def call_codex_cli(
         if schema:
             json.loads(response)
         model_line = re.search(r"^model:\s*([a-zA-Z0-9_.-]+)\s*$", result.stderr or "", re.M)
+        reported_model = model_line[1] if model_line else ""
         return {
-            "response": response, "provider": "codex_cli", "model": model_line[1] if model_line else model,
+            "response": response, "provider": "codex_cli", "model": reported_model or model,
+            "reported_model": reported_model,
             "image_count": len(images), "duration_sec": round(time.monotonic() - started, 2),
         }
