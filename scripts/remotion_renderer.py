@@ -811,6 +811,10 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
             content_vibe=content_vibe,
             aspect_ratio=aspect_ratio,
         )
+    if innovation_preset == "flash_deal_banner" and isinstance(resolved_wildcard, dict) and not is_story_or_vlog:
+        offer = str(brand_brief.get("offer_cta") or "").strip()
+        resolved_wildcard = {**resolved_wildcard, "tickerText": offer or brief_hook_fb or "Xem thông tin sản phẩm",
+                             "ctaLabel": "Xem sản phẩm"}
 
     eff_hook_y = float(ov.get("hook_y") if ov.get("hook_y") is not None else hook_y)
     eff_sub_y = float(ov.get("subtitle_y") if ov.get("subtitle_y") is not None else subtitle_y)

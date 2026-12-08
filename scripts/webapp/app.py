@@ -74,6 +74,7 @@ from style_dna import (
     convert_display_to_tts_script,
     ensure_script_meets_duration,
     generate_three_script_options_fallback,
+    get_content_vibe_meta,
     get_effective_banned_words,
     is_brand_brief_ready,
     load_brand_brief,
@@ -1133,6 +1134,7 @@ class AgyWorkshopPlanReq(BaseModel):
     target_duration: float = 30.0
     preserve_clips: bool = True
     short_content_mode: str = "brand_brief"
+    content_vibe: str = "learned_dna"
     model: str | None = None
     effort: str | None = Field(default=None, pattern="^(low|medium|high|xhigh|max)$")
 
@@ -1169,6 +1171,7 @@ class GeminiWorkshopPlanReq(BaseModel):
     preserve_clips: bool = True
     transition_level: str = "balanced"
     short_content_mode: str = "brand_brief"
+    content_vibe: str = "learned_dna"
     model: str | None = None
     effort: str | None = Field(default=None, pattern="^(low|medium|high)$")
 
@@ -1192,7 +1195,7 @@ class RemotionRenderReq(BaseModel):
     render_engine: str = "remotion_classic"
     innovation_preset: str = "kinetic_pop"
     output_styles: list[str] = Field(default_factory=list)
-    multi_style_vary_script: bool = True
+    multi_style_vary_script: bool = False
     transition_level: str = "balanced"
     disable_flash_shake: bool = True
     icon_density: str = "balanced"
@@ -1235,6 +1238,7 @@ class OneClickPipelineReq(BaseModel):
     target_duration_sec: float = 30.0
     product_note: str = ""
     regenerate_script: bool = False
+    reuse_short_style_script: bool = False
     force_tts: bool = False
     preserve_clips: bool = True
     selected_option_id: str = ""
@@ -1250,7 +1254,7 @@ class OneClickPipelineReq(BaseModel):
     render_engine: str = "remotion_classic"
     innovation_preset: str = "kinetic_pop"
     output_styles: list[str] = Field(default_factory=list)
-    multi_style_vary_script: bool = True
+    multi_style_vary_script: bool = False
     transition_level: str = "balanced"
     disable_flash_shake: bool = True
     icon_density: str = "balanced"
@@ -3301,9 +3305,10 @@ def _finalize_workshop_plan(
     preserve_clips: bool,
     product_note: str = "",
     engine: str = "smart_brief",
+    content_vibe: str = "learned_dna",
 ) -> dict[str, Any]:
     """Normalize 3 script options, auto-apply AI Critic duration & phonetic fixes, and respect clip lock."""
-    fallback_bundle = generate_three_script_options_fallback(brief, target_dur, product_note)
+    fallback_bundle = generate_three_script_options_fallback(brief, target_dur, product_note, content_vibe)
     fallback_opts = fallback_bundle["options"]
 
     raw_opts = raw_parsed.get("script_options")
@@ -3317,7 +3322,7 @@ def _finalize_workshop_plan(
             if not disp and not tts:
                 continue
             fixed_disp, fixed_tts, spoken_cnt = ensure_script_meets_duration(
-                disp, tts, target_duration_sec=target_dur, brand_brief=brief, option_index=idx
+                disp, tts, target_duration_sec=target_dur, brand_brief=brief, option_index=idx, content_vibe=content_vibe,
             )
             fb_ref = fallback_opts[min(idx - 1, len(fallback_opts) - 1)]
             eff_banned = get_effective_banned_words(brief)
@@ -3349,7 +3354,8 @@ def _finalize_workshop_plan(
     top_tts = str(raw_parsed.get("script_text") or "").strip()
     if (not isinstance(raw_opts, list) or not raw_opts) and (top_disp or top_tts):
         fixed_disp, fixed_tts, spoken_cnt = ensure_script_meets_duration(
-            top_disp or top_tts, top_tts, target_duration_sec=target_dur, brand_brief=brief, option_index=1
+            top_disp or top_tts, top_tts, target_duration_sec=target_dur, brand_brief=brief,
+            option_index=1, content_vibe=content_vibe,
         )
         final_options[0].update(
             {
@@ -3439,6 +3445,7 @@ def _finalize_workshop_plan(
     options_payload = save_script_options(
         {
             "engine": engine,
+            "content_vibe": content_vibe,
             "editorial_brief": str(brief.get("editorial_brief") or ""),
             "target_duration_sec": target_dur,
             "recommended_id": chosen["id"],
@@ -3470,6 +3477,13 @@ def _finalize_workshop_plan(
     }
 
 
+def _short_workshop_vibe(content_mode: str, content_vibe: str) -> dict[str, Any]:
+    meta = get_content_vibe_meta(content_vibe)
+    if content_mode == "story_note":
+        return meta if meta["is_vlog"] else get_content_vibe_meta("daily_story")
+    return get_content_vibe_meta("learned_dna") if meta["is_vlog"] else meta
+
+
 def _build_three_option_planner_prompt(
     *,
     brief: dict[str, Any],
@@ -3480,8 +3494,11 @@ def _build_three_option_planner_prompt(
     target_dur: float,
     preserve_clips: bool,
     short_content_mode: str = "brand_brief",
+    content_vibe: str = "learned_dna",
 ) -> str:
     target_words, min_words, target_sents = compute_target_word_budget(target_dur)
+    vibe = _short_workshop_vibe(short_content_mode, content_vibe)
+    direction = f"=== CÁCH KỂ CHO VIDEO NÀY ===\n{vibe['prompt_hint']}\n\n" if vibe.get("prompt_hint") else ""
     clip_rule = (
         "- Người dùng đang BẬT khóa bảo vệ Clips: không cần thay đổi cấu trúc clip có sẵn, vẫn gợi ý 3–4 `callouts` theo giây để hiển thị nhãn đa sắc.\n"
         if preserve_clips
@@ -3511,6 +3528,7 @@ def _build_three_option_planner_prompt(
             "5. `floral_badge`: Object `brand` (tên chủ đề ngắn), `product_line` (phụ đề mood ngắn), `category` (\"Story\").\n"
             f"6. `edit_plan`: Object gồm `title` và `clips`.\n{clip_rule}\n"
             f"=== MÔ TẢ VIDEO / STORY TỪ NGƯỜI DÙNG ===\n{note_clean}\n\n"
+            f"{direction}"
             f"=== DANH SÁCH VIDEO THÔ HỢP LỆ ===\n{raw_meta_lines}\n\n"
             f"=== TÓM TẮT KHUNG HÌNH ===\n{frames_summary[:2200]}\n"
         )
@@ -3526,6 +3544,7 @@ def _build_three_option_planner_prompt(
         "TRƯỚC KHI người dùng bấm Tạo Giọng hay Cắt Clip, bạn phải LÊN KẾ HOẠCH + TỰ PHÊ BÌNH VÀ TỰ ÁP DỤNG ĐỀ XUẤT LUÔN.\n"
         "Dựa vào dữ kiện trong brief để viết công dụng, giá và ưu đãi. Khi brief chưa xác nhận ưu đãi, chỉ mời xem sản phẩm. "
         "Góc review là chỉ dẫn dựng, không phải bằng chứng về trải nghiệm hay hiệu quả sản phẩm.\n"
+        "Khi có hướng kể riêng, áp dụng hướng đó cho cả ba phương án. Giữ cách xưng hô của kênh và ưu tiên dữ kiện đã xác nhận.\n"
         "Trả về DUY NHẤT một JSON hợp lệ gồm:\n"
         "1. `script_options`: Mảng ĐÚNG 3 phương án kịch bản lồng tiếng tự nhiên, KHÔNG viết văn mẫu sáo rỗng, áp dụng 3 format kể chuyện ĐA DẠNG "
         "(tự chọn 3 format phù hợp nhất từ: POV Tâm sự đời thường / So sánh Trải nghiệm thật / Bắt trend Hỏi-Đáp / Mở hộp nhanh & Săn Deal). Mỗi item gồm:\n"
@@ -3543,6 +3562,7 @@ def _build_three_option_planner_prompt(
         "5. `floral_badge`: Object `brand`, `product_line`, `category`.\n"
         f"6. `edit_plan`: Object gồm `title` và `clips`.\n{clip_rule}\n"
         f"{_format_brand_brief_prompt_block(brief)}\n"
+        f"{direction}"
         f"=== DANH SÁCH VIDEO THÔ HỢP LỆ ===\n{raw_meta_lines}\n\n"
         f"=== GHI CHÚ BỔ SUNG ===\n{product_note.strip() or brief.get('usps') or 'Tự nhận diện từ khung hình video thô.'}\n\n"
         f"=== PHONG CÁCH KÊNH (phong_cach_kenh.md) ===\n{(style_guide or ch_ctx.get('style_guide') or 'Chốt đơn nhanh, Hook 3s đầu, ngôn ngữ tự nhiên.')[:3200]}\n\n"
@@ -3587,6 +3607,7 @@ def api_workshop_plan_gemini(req: GeminiWorkshopPlanReq):
         target_dur=target_dur,
         preserve_clips=req.preserve_clips,
         short_content_mode=str(getattr(req, "short_content_mode", "brand_brief") or "brand_brief"),
+        content_vibe=req.content_vibe,
     )
 
     parts: list[dict[str, Any]] = [{"text": prompt_text}]
@@ -3627,6 +3648,7 @@ def api_workshop_plan_gemini(req: GeminiWorkshopPlanReq):
         preserve_clips=req.preserve_clips,
         product_note=req.product_note,
         engine="gemini",
+        content_vibe=_short_workshop_vibe(req.short_content_mode, req.content_vibe)["id"],
     )
     return {
         "ok": True,
@@ -3671,6 +3693,7 @@ def api_workshop_plan_agy(req: AgyWorkshopPlanReq):
         target_dur=target_dur,
         preserve_clips=req.preserve_clips,
         short_content_mode=str(getattr(req, "short_content_mode", "brand_brief") or "brand_brief"),
+        content_vibe=req.content_vibe,
     )
     clip_save_note = (
         "4. KHÔNG ghi đè `04_workspace/edit_plan.json` vì người dùng đang khóa giữ Clips.\n"
@@ -3729,6 +3752,7 @@ def api_workshop_plan_agy(req: AgyWorkshopPlanReq):
         preserve_clips=req.preserve_clips,
         product_note=req.product_note,
         engine=engine_id,
+        content_vibe=_short_workshop_vibe(req.short_content_mode, req.content_vibe)["id"],
     )
     return {
         "ok": True,
@@ -3780,6 +3804,7 @@ def api_workshop_plan_auto(req: GeminiWorkshopPlanReq):
                     target_duration=req.target_duration,
                     preserve_clips=req.preserve_clips,
                     short_content_mode=content_mode,
+                    content_vibe=req.content_vibe,
                 )
             )
         except Exception:
@@ -3789,11 +3814,12 @@ def api_workshop_plan_auto(req: GeminiWorkshopPlanReq):
     brief = load_brand_brief()
     target_dur = float(req.target_duration or brief.get("target_duration_sec") or 30.0)
     brief = save_brand_brief({"target_duration_sec": target_dur})
+    content_vibe = _short_workshop_vibe(content_mode, req.content_vibe)["id"]
     fb = generate_three_script_options_fallback(
         brief,
         target_dur,
         req.product_note,
-        content_vibe="daily_story" if content_mode == "story_note" else "learned_dna",
+        content_vibe=content_vibe,
     )
     fin = _finalize_workshop_plan(
         raw_parsed={
@@ -3807,6 +3833,7 @@ def api_workshop_plan_auto(req: GeminiWorkshopPlanReq):
         preserve_clips=req.preserve_clips,
         product_note=req.product_note,
         engine="smart_brief",
+        content_vibe=content_vibe,
     )
     return {
         "ok": True,
@@ -9655,29 +9682,30 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
         bundle_dur = float(bundle.get("target_duration_sec") or 0.0)
         bundle_mismatch = bundle_dur > 0 and abs(bundle_dur - req.target_duration_sec) > 2.0
 
-        req_vibe = str(getattr(req, "content_vibe", "learned_dna") or "learned_dna").strip()
+        content_mode = "story_note" if is_story_mode else "brand_brief"
+        req_vibe = _short_workshop_vibe(content_mode, req.content_vibe)["id"]
         req_aspect = str(getattr(req, "aspect_ratio", "9:16") or "9:16").strip()
         if req_aspect not in ("9:16", "16:9"):
             req_aspect = "9:16"
         import style_dna as _sd
-        vibe_meta = _sd.get_content_vibe_meta(req_vibe)
         note = req.product_note.strip() if is_story_mode else (req.product_note.strip() or str(brief.get("usps") or ""))
-        if vibe_meta.get("is_vlog") and vibe_meta.get("prompt_hint"):
-            note = f"{note}\n[Phong cách nội dung: {vibe_meta['prompt_hint']}]".strip()
-        vibe_changed = bool(vibe_meta.get("is_vlog") or is_story_mode) and str(bundle.get("content_vibe") or "learned_dna") != (
-            "story_note" if is_story_mode and not vibe_meta.get("is_vlog") else req_vibe
-        )
+        previous_vibe = str(bundle.get("content_vibe") or "learned_dna")
+        if previous_vibe == "story_note":
+            previous_vibe = "daily_story"
+        vibe_changed = previous_vibe != req_vibe
         editorial = "" if is_story_mode else str(brief.get("editorial_brief") or "")
         editorial_changed = not is_story_mode and editorial != str(bundle.get("editorial_brief") or "")
-        if req.regenerate_script or not cur_script_txt or cur_word_count < min_words or bundle_mismatch or vibe_changed or editorial_changed:
-            if (vibe_meta.get("is_vlog") or is_story_mode) and not (_ai_cli_available() or str(load_config().get("gemini_api_key") or "").strip()):
+        script_context_changed = bundle_mismatch or vibe_changed or editorial_changed
+        reuse_style_script = req.reuse_short_style_script and bool(cur_script_txt) and not script_context_changed
+        if not reuse_style_script and (req.regenerate_script or not cur_script_txt or cur_word_count < min_words or script_context_changed):
+            if is_story_mode and not (_ai_cli_available() or str(load_config().get("gemini_api_key") or "").strip()):
                 bundle = _sd.generate_three_script_options_fallback(
                     brief,
                     target_duration_sec=req.target_duration_sec,
                     product_note=req.product_note.strip(),
-                    content_vibe=("daily_story" if is_story_mode and not vibe_meta.get("is_vlog") else req_vibe),
+                    content_vibe=req_vibe,
                 )
-                bundle["content_vibe"] = "story_note" if is_story_mode and not vibe_meta.get("is_vlog") else req_vibe
+                bundle["content_vibe"] = req_vibe
                 bundle["editorial_brief"] = editorial
                 _sd.save_script_options(bundle)
             else:
@@ -9686,13 +9714,11 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                         product_note=note,
                         target_duration=req.target_duration_sec,
                         preserve_clips=req.preserve_clips,
-                        short_content_mode="story_note" if is_story_mode else "brand_brief",
+                        short_content_mode=content_mode,
+                        content_vibe=req_vibe,
                     )
                 )
                 bundle = plan_res.get("script_options") or load_script_options()
-                if (vibe_meta.get("is_vlog") or is_story_mode) and bundle:
-                    bundle["content_vibe"] = "story_note" if is_story_mode and not vibe_meta.get("is_vlog") else req_vibe
-                    _sd.save_script_options(bundle)
             if req.selected_option_id and req.selected_option_id != bundle.get("selected_id"):
                 api_workshop_select_script(
                     SelectScriptReq(
@@ -9702,7 +9728,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                         badge_style=req.badge_style,
                     )
                 )
-        elif req.selected_option_id and bundle and req.selected_option_id != bundle.get("selected_id"):
+        elif not reuse_style_script and req.selected_option_id and bundle and req.selected_option_id != bundle.get("selected_id"):
             api_workshop_select_script(
                 SelectScriptReq(
                     option_id=req.selected_option_id,
@@ -9711,7 +9737,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                     badge_style=req.badge_style,
                 )
             )
-        else:
+        elif not reuse_style_script:
             disp_file = DIR_WORKSPACE / "kich_ban_hien_thi.md"
             cur_disp = (
                 disp_file.read_text(encoding="utf-8-sig").strip()
@@ -9719,7 +9745,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 else restore_display_text(cur_script_txt, brief)
             )
             fixed_disp, fixed_tts, _ = ensure_script_meets_duration(
-                cur_disp, cur_script_txt, req.target_duration_sec, brief, 1
+                cur_disp, cur_script_txt, req.target_duration_sec, brief, 1, content_vibe=req_vibe,
             )
             FILE_SCRIPT.write_text(fixed_tts + "\n", encoding="utf-8")
             disp_file.write_text(fixed_disp + "\n", encoding="utf-8")
@@ -9772,7 +9798,8 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                         target_duration=req.target_duration_sec,
                         preserve_clips=req.preserve_clips,
                         transition_level=req.transition_level,
-                        short_content_mode="story_note" if is_story_mode else "brand_brief",
+                        short_content_mode=content_mode,
+                        content_vibe=req_vibe,
                     )
                 )
                 batch_bundle = plan_res.get("script_options") or load_script_options()
@@ -9996,7 +10023,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                             exclude_palettes=used_wc_palettes,
                             exclude_hook_layouts=used_wc_hooks,
                             exclude_sub_variants=used_wc_subs,
-                            content_vibe=("daily_story" if is_story_mode and not vibe_meta.get("is_vlog") else req_vibe),
+                            content_vibe=req_vibe,
                             aspect_ratio=req_aspect,
                         )
                         if slot_engine in ("remotion_innovation", "hyperframes")
@@ -10246,7 +10273,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 gemini_api_key=str(load_config().get("gemini_api_key") or ""),
                 sticker_density=req.sticker_density or "normal",
                 icon_density=req.icon_density or "balanced",
-                content_vibe=("daily_story" if is_story_mode and not vibe_meta.get("is_vlog") else req_vibe),
+                content_vibe=req_vibe,
                 aspect_ratio=req_aspect,
             )
             if single_engine in ("remotion_innovation", "hyperframes")
@@ -10474,7 +10501,7 @@ def _expand_req_to_queue_jobs(
             if s not in seen_s:
                 seen_s.append(s)
         if len(seen_s) >= 2:
-            vary_script = bool(getattr(base_jreq, "multi_style_vary_script", True))
+            vary_script = base_jreq.multi_style_vary_script
             out_jobs: list[dict[str, Any]] = []
             for idx_s, st in enumerate(seen_s):
                 upd_s: dict[str, Any] = {
@@ -10485,6 +10512,9 @@ def _expand_req_to_queue_jobs(
                 }
                 if vary_script:
                     upd_s["selected_option_id"] = f"opt{(idx_s % 3) + 1}"
+                if idx_s:
+                    upd_s["regenerate_script"] = False
+                    upd_s["reuse_short_style_script"] = not vary_script
                 out_jobs.append(
                     {
                         "id": _uuid.uuid4().hex[:8],
@@ -11482,7 +11512,7 @@ PIPELINE_DEFAULT_KEYS = (
     "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
     "content_vibe", "pacing_preset", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
-    "sticker_density", "sticker_style", "render_engine", "innovation_preset",
+    "sticker_density", "sticker_style", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
     "disable_flash_shake", "disclaimer_enabled", "disclaimer_text",

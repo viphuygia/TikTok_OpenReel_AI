@@ -39,6 +39,16 @@ const COLOR_FILTERS: Record<NonNullable<TikTokVideoProps['colorPreset']>, string
 
 const SWOOSH_PATH = 'M 18 28 Q 260 4 540 22 T 760 14';
 
+type WildcardStyle = NonNullable<TikTokVideoProps['wildcardSpec']>;
+const PRESET_VISUAL: Partial<Record<NonNullable<TikTokVideoProps['innovationPreset']>,
+  Pick<WildcardStyle, 'layoutArchetype' | 'motifKind'>>> = {
+  magazine_split: { layoutArchetype: 'editorial_zine' },
+  neon_pulse: { layoutArchetype: 'tech_hud', motifKind: 'cyber_grid' },
+  koc_authentic: { layoutArchetype: 'polaroid_scrapbook', motifKind: 'wave_ribbon' },
+  before_after_card: { layoutArchetype: 'bento_split', motifKind: 'geometric_orbit' },
+  flash_deal_banner: { layoutArchetype: 'kinetic_poster', motifKind: 'sparkle_burst' },
+};
+
 export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) => {
   const props = React.useMemo(() => cleanShortProps(inputProps), [inputProps]);
   const frame = useCurrentFrame();
@@ -58,26 +68,9 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
 
   const clips = props.clips || [];
   const wc = props.wildcardSpec;
-  const archetype =
-    wc?.layoutArchetype ||
-    (preset === 'magazine_split'
-      ? 'editorial_zine'
-      : preset === 'neon_pulse'
-        ? 'tech_hud'
-        : preset === 'koc_authentic'
-          ? 'polaroid_scrapbook'
-          : preset === 'before_after_card'
-            ? 'bento_split'
-            : 'kinetic_poster');
-  const motifKind =
-    wc?.motifKind ||
-    (preset === 'neon_pulse'
-      ? 'cyber_grid'
-      : preset === 'koc_authentic'
-        ? 'wave_ribbon'
-        : preset === 'before_after_card'
-          ? 'geometric_orbit'
-          : 'sparkle_burst');
+  const presetVisual = PRESET_VISUAL[preset];
+  const archetype = presetVisual?.layoutArchetype || wc?.layoutArchetype || 'kinetic_poster';
+  const motifKind = presetVisual?.motifKind || wc?.motifKind || 'sparkle_burst';
   const accentCol = wc?.accentColor || theme.productColor || '#FFE500';
   const popPalette = wc?.popPalette && wc.popPalette.length > 0 ? wc.popPalette : ['#FF4D6D', '#FFE500', '#00F5D4', '#38BDF8', '#A855F7'];
   const isWildcard = Boolean(wc);
@@ -167,7 +160,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
   const brandLabel = (props.floralBadge?.brand || 'TIKTOK SHOP').toUpperCase();
   const tickerText =
     wc?.tickerText ||
-    `${brandLabel} · ${(props.floralBadge?.productLine || 'SIÊU DEAL HOT').toUpperCase()} · GIỎ HÀNG GÓC TRÁI`;
+    `${brandLabel} · ${(props.floralBadge?.productLine || 'XEM SẢN PHẨM').toUpperCase()} · GIỎ HÀNG GÓC TRÁI`;
   const tickerOffset = -((frame * 4.5) % 1400);
 
   return (

@@ -390,8 +390,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🔥 Săn Deal / Flash Sale (Hook giá hời → thúc giục giỏ hàng)",
         "is_vlog": False,
         "is_shop": True,
-        "cta_default": "Deal đang giảm sâu ở giỏ hàng góc trái, chốt liền kẻo hết suất nha.",
-        "prompt_hint": "Phong cách Săn Deal / Flash Sale TikTok Shop & Shopee: câu mở đầu 2 giây đầu đánh thẳng vào độ hời, combo tiết kiệm hoặc dịp sale hiếm có, nhịp câu nhanh dứt khoát, nêu gọn 2-3 điểm đáng tiền nhất rồi kêu gọi bấm giỏ hàng góc trái ngay. Tuân thủ chính sách sàn, không cam kết 100% hay dùng từ cấm.",
+        "cta_default": "Bạn có thể bấm vào giỏ hàng để xem thông tin sản phẩm.",
+        "prompt_hint": "Cách kể Săn Deal / Flash Sale dùng câu ngắn, nhịp nhanh, đưa ưu đãi lên đầu chỉ khi brief đã xác nhận. Khi brief chưa có ưu đãi, mở bằng thông tin nổi bật đã biết về sản phẩm rồi mời người xem xem thêm. Không thêm giá, phần trăm giảm, Freeship hay giới hạn số lượng.",
     },
     "shop_pain_solution": {
         "id": "shop_pain_solution",
@@ -1630,6 +1630,7 @@ def ensure_script_meets_duration(
     target_duration_sec: float = 30.0,
     brand_brief: dict[str, Any] | None = None,
     option_index: int = 1,
+    content_vibe: str = "learned_dna",
 ) -> tuple[str, str, int]:
     """Ensure a script hits the target spoken syllable budget so TTS does not come out too short."""
     brief = brand_brief or load_brand_brief()
@@ -1685,6 +1686,12 @@ def ensure_script_meets_duration(
             ],
         }
         candidates = [c for c in pool_by_opt.get(((option_index - 1) % 3) + 1, pool_by_opt[1]) if c]
+        if get_content_vibe_meta(content_vibe).get("is_shop"):
+            candidates = [
+                "Trước khi chọn, bạn có thể xem kỹ tên phiên bản và thông tin trên bao bì để đối chiếu với nhu cầu của mình.",
+                "Phần hướng dẫn của nhà sản xuất sẽ giúp bạn kiểm tra sản phẩm phù hợp với cách sử dụng nào.",
+                "Nếu cần thêm chi tiết, bạn có thể đọc phần mô tả của nhà bán và đối chiếu với thông tin vừa xem.",
+            ]
         insert_pos = max(1, len(disp_sents) - 1)
         for add_sent in candidates:
             if len(tts_full.split()) >= target_words - 4:
@@ -1820,6 +1827,36 @@ def generate_three_script_options_fallback(
                 ],
             },
         ]
+    elif vibe_meta.get("is_shop"):
+        angles = {
+            "shop_koc_review": ("Review chân thật", "Cùng nhìn gần sản phẩm và xem những gì thể hiện rõ trong clip."),
+            "shop_flash_deal": ("Xem sản phẩm và ưu đãi", "Cùng xem nhanh thông tin sản phẩm trước khi quyết định."),
+            "shop_pain_solution": ("Nhu cầu và lựa chọn", f"Nếu đang cân nhắc {cat}, bạn ưu tiên tiêu chí nào?"),
+            "shop_compare_test": ("Quan sát và đối chiếu", "Cùng quan sát từng chi tiết thể hiện rõ trong cảnh quay."),
+            "shop_beauty_clean": ("Beauty tối giản", "Hôm nay mình dành một chút thời gian để xem kỹ từng chi tiết trên bao bì."),
+        }
+        angle, intro = angles[vibe_meta["id"]]
+        facts = _trim_phrase_words(info["usps"], 20)
+        leads = (
+            (intro, f"Đây là {prod_full}."),
+            (f"Cùng xem kỹ {prod_full}.", intro),
+            (f"Bạn muốn biết gì trước khi chọn {prod_full}?", intro),
+        )
+        draft_specs = [
+            {
+                "id": f"opt{idx}",
+                "title": f"Góc {idx} · {angle}",
+                "angle": angle,
+                "hook_badge": f"{angle.upper()} · {prod_full.upper()}"[:44],
+                "sentences": [
+                    *lead,
+                    *([f"Theo thông tin nhãn hàng, {facts}."] if facts else []),
+                    "Bạn có thể đối chiếu phiên bản và hướng dẫn trên bao bì trước khi chọn.",
+                    cta,
+                ],
+            }
+            for idx, lead in enumerate(leads, start=1)
+        ]
     else:
         draft_specs = [
         {
@@ -1873,6 +1910,7 @@ def generate_three_script_options_fallback(
             target_duration_sec=target_dur,
             brand_brief=brief,
             option_index=i,
+            content_vibe=content_vibe,
         )
         est_sec = round(spoken_cnt / 3.85, 1)
         options.append(
