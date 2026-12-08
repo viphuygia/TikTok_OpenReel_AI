@@ -97,6 +97,11 @@ export const KineticKaraoke: React.FC<{
         ? `${pillColor}D9`
         : 'transparent';
 
+  let lastStarted = -1;
+  activeChunk.words.forEach((word, index) => {
+    if (currentTime >= word.start - 0.03) lastStarted = index;
+  });
+
   return (
     <div
       style={{
@@ -117,7 +122,7 @@ export const KineticKaraoke: React.FC<{
             flexWrap: 'wrap',
             justifyContent: 'center',
             alignItems: 'center',
-            gap: '8px 14px',
+            gap: '8px 22px',
             padding: variant === 'clean_stroke' ? '0px' : '12px 24px',
             borderRadius: 20,
             background: containerBg,
@@ -126,8 +131,8 @@ export const KineticKaraoke: React.FC<{
           }}
         >
           {activeChunk.words.map((w, idx) => {
-            const isActive = currentTime >= w.start - 0.03 && currentTime <= w.end + 0.09;
-            const isPast = currentTime > w.end + 0.09;
+            const isActive = idx === lastStarted && currentTime <= w.end + 0.09;
+            const isPast = idx < lastStarted || currentTime > w.end + 0.09;
 
             return (
               <span

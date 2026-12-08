@@ -1210,10 +1210,6 @@ def render_remotion_video(
     if proc.returncode != 0 or not target_output_path.exists():
         raise RuntimeError(f"Remotion render failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
 
-    if target_output_path != FILE_DEFAULT_OUTPUT:
-        FILE_DEFAULT_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(target_output_path, FILE_DEFAULT_OUTPUT)
-
     frames = extract_verification_frames(target_output_path)
     out_dur = probe_duration_sec(target_output_path)
     return {

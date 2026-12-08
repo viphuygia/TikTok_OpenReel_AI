@@ -9715,13 +9715,15 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                         }
                     )
                     r_res = _render_by_engine(slot_engine)
-                    b_out_name = str(r_res.get("output_filename") or "")
+                    b_out_name = str(r_res["output_filename"])
                     b_meta = _attach_output_assets(
                         ACTIVE_PROJECT_ROOT,
                         DIR_OUTPUT / b_out_name,
                         {
                             "mode": "short_story" if is_story_mode else "short_batch",
                             "engine": slot_engine,
+                            "innovation_preset": str(mix_prof.get("innovation_preset") or req.innovation_preset or ""),
+                            "target_duration_sec": float(req.target_duration_sec or 0),
                             "aspect_ratio": req_aspect,
                             "duration_sec": r_res.get("duration_sec"),
                             "voice_preset": "muted" if bool(getattr(req, "mute_voice", False)) else str(slot_preset["id"] if slot_preset else req.voice_preset),
@@ -9953,7 +9955,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             }
         )
         render_res = _render_by_engine(req.render_engine or "remotion_classic")
-        out_fname = str(render_res.get("output_filename") or "final_tiktok.mp4")
+        out_fname = str(render_res["output_filename"])
         sel_meta = render_res.get("selected_script") or {}
         s_meta = _attach_output_assets(
             ACTIVE_PROJECT_ROOT,
@@ -9979,14 +9981,16 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 "face_blur_enabled": bool(fp_short_cfg.get("enabled")),
                 "plate_blur_enabled": bool(fp_short_cfg.get("plate_blur_enabled")),
                 "auto_render_360p": bool(getattr(req, "auto_render_360p", False)),
-                "is_smoke_test": is_smoke_test,
-                "is_selective_draft": is_selective_draft,
-                "draft_sections_label": sel_draft_label,
-                "is_super_draft": str(req_quality).strip().lower() in ("360p_draft", "360p"),
-                "draft_skip_privacy": _draft_skip_priv,
-                "origin_req": saved_origin_req,
-                "av_audit": _av_audit,
+                "is_smoke_test": False,
+                "is_selective_draft": False,
+                "draft_sections_label": "",
+                "is_super_draft": False,
+                "draft_skip_privacy": False,
+                "origin_req": {k: v for k, v in req.model_dump().items() if k not in ("queue_jobs", "project_configs", "project_ids", "fast_tweak_payload")},
                 "product_note": str(req.product_note or "")[:240],
+                "innovation_preset": str(req.innovation_preset or ""),
+                "output_style": ("classic_dna" if single_engine == "remotion_classic" else str(req.innovation_preset or "kinetic_pop")),
+                "target_duration_sec": float(req.target_duration_sec or 0),
             },
             script_text=(FILE_SCRIPT.read_text(encoding="utf-8-sig") if FILE_SCRIPT.exists() else ""),
             brand_brief=None if is_story_mode else brief,

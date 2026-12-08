@@ -8163,6 +8163,8 @@
     function captureCurrentModalConfig(pid) {
       if (!pid) return null;
       const prev = state.projConfigMap[pid] || {};
+      const briefInput = document.getElementById('longform-topic-note');
+      const ownsBrief = briefInput?.dataset.projectId === pid;
       const isLong = state.pipelineCategory === 'long_vlog';
       const outStyleVal = document.getElementById('auto-output-style')?.value || 'kinetic_pop';
       const resolvedStyle = resolveEngineFromOutputStyle(outStyleVal);
@@ -8181,7 +8183,7 @@
         ordered_clips: (state.longformClips || []).map((c) => c.rel_path),
         clips_full: state.longformClips || [],
         total_duration_sec: prev.total_duration_sec || 0,
-        vlog_title: document.getElementById('longform-title')?.value?.trim() || '',
+        vlog_title: ownsBrief ? (document.getElementById('longform-title')?.value?.trim() || '') : (prev.vlog_title || ''),
         title_style: document.getElementById('longform-title-style')?.value || 'auto',
         subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
         color_palette: document.getElementById('longform-color-palette')?.value || 'auto',
@@ -8189,7 +8191,7 @@
         draft_skip_privacy: document.getElementById('chk-draft-skip-privacy')?.checked !== false,
         short_content_mode: state.shortContentMode || 'brand_brief',
         product_note: state.pipelineCategory === 'long_vlog'
-          ? (document.getElementById('longform-topic-note')?.value?.trim() || '')
+          ? (ownsBrief ? briefInput.value.trim() : (prev.product_note || ''))
           : (document.getElementById('short-story-note')?.value?.trim() || ''),
         preserve_longform_script: !!document.getElementById('chk-longform-preserve-script')?.checked,
         overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
@@ -8299,7 +8301,12 @@
       if (cfg.draft_skip_privacy !== undefined) setChk('chk-draft-skip-privacy', !!cfg.draft_skip_privacy);
       if (typeof updateDraftSkipPrivacyUi === 'function') updateDraftSkipPrivacyUi();
       if (cfg.product_note !== undefined) {
-        setVal('longform-topic-note', cfg.product_note);
+        const briefInput = document.getElementById('longform-topic-note');
+        if (effIsLong && briefInput) {
+          briefInput.value = cfg.product_note || '';
+          briefInput.dataset.projectId = getActiveModalProjectId();
+          syncBriefPolishButtons();
+        }
         setVal('short-story-note', cfg.product_note);
       }
       if (cfg.short_content_mode) setShortContentMode(cfg.short_content_mode);
@@ -8494,10 +8501,12 @@
         captureCurrentModalConfig(state.activeConfigProjId);
       }
       state.activeConfigProjId = pid;
+      syncBriefPolishButtons();
       const selected = getCheckedAutoProjectIds();
       const firstCfg = selected.length ? state.projConfigMap[selected[0].id] : null;
       const item = selected.find((x) => x.id === pid);
       const cfg = await ensureProjectConfigLoaded(pid, item?.name || pid, firstCfg);
+      if (pid !== getActiveModalProjectId()) return;
       applyModalConfigToDom(cfg);
       await loadModalProjectBrandBrief(pid);
       renderFaceBlurGrid(pid);
@@ -8748,8 +8757,7 @@
       }
       const p1Id = selected[0].id;
       if (!state.projConfigMap[p1Id]) {
-        await loadLongformClips(p1Id);
-        captureCurrentModalConfig(p1Id);
+        await ensureProjectConfigLoaded(p1Id, selected[0].name, null);
       }
       const p1Cfg = state.projConfigMap[p1Id];
       for (const item of selected) {
@@ -9071,6 +9079,7 @@
     async function saveModalProjectBrief(mode = 'long') {
       const pid = getActiveModalProjectId();
       if (!pid) return toast('Chưa chọn Project!', 'warn');
+      if (mode === 'long' && document.getElementById('longform-topic-note')?.dataset.projectId !== pid) return;
       const btn = document.getElementById(mode === 'short' ? 'btn-save-sf-story' : 'btn-save-lf-brief');
       const origTxt = btn ? btn.textContent : '';
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang lưu...'; }
@@ -9107,56 +9116,79 @@
       }
     }
 
-    async function polishModalProjectBrief() {
+    const briefPolishRequests = new Map();
+    const briefPolishBackups = new Map();
+
+    function syncBriefPolishButtons() {
+      const pid = getActiveModalProjectId();
       const ta = document.getElementById('longform-topic-note');
-      const rawText = (ta?.value || '').trim();
-      if (!rawText) return toast('Hãy gõ nháp vài ý trước để AI chuốt giúp bạn!', 'warn');
+      const ready = !!pid && ta?.dataset.projectId === pid;
+      const busy = ready && briefPolishRequests.has(pid);
       const btn = document.getElementById('btn-polish-lf-brief');
-      const undoBtn = document.getElementById('btn-undo-lf-brief');
-      const origTxt = btn ? btn.textContent : '';
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang chuốt...'; }
+      if (btn) {
+        btn.disabled = !ready || busy;
+        btn.textContent = busy ? '⏳ Đang chuốt...' : '✨ AI Chuốt';
+      }
+      document.getElementById('btn-undo-lf-brief')?.classList.toggle('hidden', !ready || busy || !briefPolishBackups.has(pid));
+    }
+
+    async function polishModalProjectBrief() {
+      const pid = getActiveModalProjectId();
+      const ta = document.getElementById('longform-topic-note');
+      if (!pid || ta?.dataset.projectId !== pid || briefPolishRequests.has(pid)) return;
+      const original = ta.value;
+      if (!original.trim()) return toast('Hãy gõ nháp vài ý trước để AI chuốt giúp bạn!', 'warn');
+      const request = api('/api/ai/polish-brief', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: original.trim(),
+          vibe: document.getElementById('auto-content-vibe')?.value || '',
+          title: document.getElementById('longform-title')?.value?.trim() || '',
+          project_id: pid,
+        }),
+      });
+      briefPolishRequests.set(pid, request);
+      syncBriefPolishButtons();
       try {
-        state._lfBriefBackup = ta.value;
-        const res = await api('/api/ai/polish-brief', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: rawText,
-            vibe: document.getElementById('auto-content-vibe')?.value || '',
-            title: document.getElementById('longform-title')?.value?.trim() || '',
-            project_id: getActiveModalProjectId() || '',
-          }),
-        });
-        if (res?.polished_text && ta) {
+        const res = await request;
+        if (getActiveModalProjectId() !== pid || ta.dataset.projectId !== pid || ta.value !== original) return;
+        if (res?.polished_text) {
+          briefPolishBackups.set(pid, original);
           ta.value = res.polished_text;
-          if (undoBtn) undoBtn.classList.remove('hidden');
-          toast('✨ AI đã chuốt lại Brief! Bấm 💾 Lưu nếu ưng ý hoặc ↩️ Hoàn tác.', 'success');
+          captureCurrentModalConfig(pid);
+          toast('AI đã chuốt Brief. Bấm Lưu nếu ưng ý hoặc Hoàn tác.', 'success');
         }
       } catch (e) {
-        toast('Lỗi AI chuốt Brief: ' + e.message, 'error');
+        if (getActiveModalProjectId() === pid) toast('Lỗi AI chuốt Brief: ' + e.message, 'error');
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+        briefPolishRequests.delete(pid);
+        syncBriefPolishButtons();
       }
     }
 
     function undoPolishProjectBrief() {
+      const pid = getActiveModalProjectId();
       const ta = document.getElementById('longform-topic-note');
-      const undoBtn = document.getElementById('btn-undo-lf-brief');
-      if (ta && typeof state._lfBriefBackup === 'string') {
-        ta.value = state._lfBriefBackup;
-      }
-      if (undoBtn) undoBtn.classList.add('hidden');
-      toast('↩️ Đã quay lại bản Brief gốc.', 'info');
+      if (ta?.dataset.projectId !== pid || briefPolishRequests.has(pid) || !briefPolishBackups.has(pid)) return;
+      ta.value = briefPolishBackups.get(pid);
+      briefPolishBackups.delete(pid);
+      captureCurrentModalConfig(pid);
+      syncBriefPolishButtons();
+      toast('Đã quay lại bản Brief gốc.', 'info');
     }
 
     async function loadLongformClips(projectId = '') {
+      const pid = projectId || getActiveModalProjectId();
+      syncBriefPolishButtons();
       const listEl = document.getElementById('longform-clip-list');
       const totEl = document.getElementById('longform-raw-total');
       if (!listEl) return;
       try {
-        const url = projectId ? `/api/longform/clips?project_id=${encodeURIComponent(projectId)}` : '/api/longform/clips';
-        const stUrl = projectId ? `/api/longform/state?project_id=${encodeURIComponent(projectId)}` : '/api/longform/state';
+        const url = pid ? `/api/longform/clips?project_id=${encodeURIComponent(pid)}` : '/api/longform/clips';
+        const stUrl = pid ? `/api/longform/state?project_id=${encodeURIComponent(pid)}` : '/api/longform/state';
         const [res, stRes] = await Promise.all([api(url), api(stUrl).catch(() => ({}))]);
+        if (pid !== getActiveModalProjectId()) return;
         state.longformClips = res.clips || [];
         if (totEl) totEl.textContent = `${state.longformClips.length} clip · Tổng ${Math.round(res.total_duration_sec || 0)}s`;
         const cfg = stRes?.config || {};
@@ -9168,7 +9200,11 @@
         const kaEl = document.getElementById('longform-clip-audio-mode');
         const bvEl = document.getElementById('auto-bgm-volume');
         if (tEl && cfg.vlog_title !== undefined) tEl.value = cfg.vlog_title || '';
-        if (nEl && cfg.product_note !== undefined) nEl.value = cfg.product_note || '';
+        if (nEl && pid) {
+          nEl.value = cfg.product_note || '';
+          nEl.dataset.projectId = pid;
+          syncBriefPolishButtons();
+        }
         const sNoteEl = document.getElementById('short-story-note');
         if (sNoteEl && cfg.short_story_note !== undefined) sNoteEl.value = cfg.short_story_note || '';
         if (dEl && cfg.target_duration_sec) dEl.value = String(Math.round(cfg.target_duration_sec));

@@ -460,6 +460,8 @@ ENGLISH_PHONETIC_MAP: list[tuple[str, str]] = [
     (r"\btonic\b", "tô ních"),
     (r"\bleave[- ]on\b", "líp on"),
     (r"\b(\d+)\s*ml\b", r"\1 mi li lít"),
+    (r"\bpantene\b", "Pan ten"),
+    (r"\bmiracles\b", "Mi ra cồ"),
     (r"\bfreeship\s+xtra\b", "miễn phí vận chuyển"),
     (r"\bfree\s*ship\b", "miễn phí vận chuyển"),
     (r"\bflash\s*sale\b", "giảm giá sốc"),
@@ -964,6 +966,9 @@ _VLOG_PHONETIC_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     (r"\byoutube\b", "du túp"),
     (r"\boutfit\b", "ao phít"),
     (r"\bcaf[eé]\b", "cà phê"),
+    (r"(\d+)\s*ml\b", r"\1 mi li lít"),
+    (r"\bpantene\b", "Pan ten"),
+    (r"\bmiracles\b", "Mi ra cồ"),
 )
 
 

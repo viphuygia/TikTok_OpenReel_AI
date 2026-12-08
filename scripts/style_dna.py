@@ -1836,7 +1836,7 @@ def generate_three_script_options_fallback(
             "sentences": [
                 f"Hôm nay mình review nhanh em {prod_full} đang được nhiều người tìm mua nha.",
                 f"Điểm ăn tiền đầu tiên là {usps}, mang lại cảm giác thoải mái ngay lần đầu dùng.",
-                "Đóng gói chỉn chu chắc tay, cực kỳ gọn để mang theo trong túi mỗi ngày.",
+                "Đóng gói chỉn chu chắc tay, dùng thuận tiện mỗi lần chăm sóc bản thân.",
                 "Dùng đều mỗi ngày giúp mình nhẹ nhàng và tự tin giao tiếp suốt cả ngày.",
                 cta,
             ],
@@ -1848,7 +1848,7 @@ def generate_three_script_options_fallback(
             "hook_badge": f"DEAL HỜI {brand.upper()} ĐANG SALE"[:44],
             "sentences": [
                 f"Muốn chọn {cat} vừa chất lượng vừa tiết kiệm thì đừng bỏ qua em {prod_full} hôm nay nha.",
-                f"Ưu điểm lớn nhất là {usps}, bỏ túi mang theo dùng mọi lúc mọi nơi.",
+                f"Ưu điểm lớn nhất là {usps}, dùng đều đặn mỗi tuần sẽ thấy khác biệt rõ rệt.",
                 f"Chọn kèm {second_p} trong hôm nay sẽ có mức giá hời hơn mua lẻ rất nhiều.",
                 "Hàng chính hãng đóng gói cẩn thận, kèm miễn phí vận chuyển đang còn giới hạn.",
                 cta,

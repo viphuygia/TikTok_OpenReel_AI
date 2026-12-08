@@ -16,10 +16,7 @@ import { loadProjectFonts } from './fonts';
 import { FloralHookBadge } from './components/FloralHookBadge';
 import { MulticolorCallout } from './components/MulticolorCallout';
 import { KaraokeSubtitles } from './components/KaraokeSubtitles';
-import { SharedLottieSticker, resolveLottieStem } from './components/SharedLottieSticker';
-import { AVAILABLE_LOTTIE_STEMS } from './components/lottieStickerManifest';
-import { VlogStickerOverlay } from './templates/vlog/VlogStickerOverlay';
-import { VlogStickerVariant } from './templates/vlog/types';
+import { cleanShortProps, PillSticker, ShortStickerTrack } from './components/ShortVideoStickers';
 import { TikTokVideoProps, VideoClipItem } from './types';
 import { VisualThemeTokens, resolveVisualTheme } from './themes';
 
@@ -35,6 +32,7 @@ const ClipLayer: React.FC<{
   disableFlashShake?: boolean;
   fontHeading?: string;
   theme: VisualThemeTokens;
+  showPillSticker: boolean;
 }> = ({
   clip,
   clipIdx,
@@ -45,6 +43,7 @@ const ClipLayer: React.FC<{
   disableFlashShake = true,
   fontHeading = 'Baloo 2',
   theme,
+  showPillSticker,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -123,7 +122,7 @@ const ClipLayer: React.FC<{
   const safeMinScale = (panX !== 0 || panY !== 0 || slideOffset !== 0) ? 1.06 : 1.0;
   const finalScale = Math.max(safeMinScale, baseScale * transZoomBurst);
 
-  const showPill = creativeMode !== 'classic_dna' && Boolean(clip.featurePill);
+  const showPill = Boolean(clip.featurePill);
   const pillSpring = showPill
     ? spring({ frame, fps, config: { damping: 13, stiffness: 210, mass: 0.68 } })
     : 0;
@@ -209,11 +208,12 @@ const ClipLayer: React.FC<{
             boxShadow: '0 8px 22px rgba(0,0,0,0.45)',
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 8,
+            overflow: 'visible',
             zIndex: 25,
             pointerEvents: 'none',
           }}
         >
+          {showPillSticker ? <PillSticker label={clip.featurePill} alignLeft={pillAlignLeft} /> : null}
           <span
             style={{
               fontFamily: `"${fontHeading}", "Montserrat Black", sans-serif`,
@@ -225,7 +225,7 @@ const ClipLayer: React.FC<{
               whiteSpace: 'nowrap',
             }}
           >
-            {isChecklist ? `☑ ${clip.featurePill.replace(/^[^\w\u00C0-\u1EF9]+\s*/, '')}` : clip.featurePill}
+            {clip.featurePill}
           </span>
         </div>
       ) : null}
@@ -233,7 +233,8 @@ const ClipLayer: React.FC<{
   );
 };
 
-export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
+export const TikTokComposition: React.FC<TikTokVideoProps> = (inputProps) => {
+  const props = React.useMemo(() => cleanShortProps(inputProps), [inputProps]);
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
   const creativeMode = props.creativeMode || 'breakthrough_ai';
@@ -259,6 +260,10 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
         }
         return true;
       });
+
+  const hookCalloutEnd = visibleCallouts.find((callout) => callout.id === 'callout_hook')?.end ?? 0;
+  const hookEndFrame = Math.ceil(Math.max(showFloralBadge ? floralEnd : 0, hookCalloutEnd) * fps);
+  const hookVisible = frame < hookEndFrame;
 
   const progressPct = Math.min(100, Math.max(0, (frame / Math.max(1, durationInFrames - 1)) * 100));
   const ctaWinStart = Math.max(4.0, (props.durationSec || durationInFrames / fps) - 3.6);
@@ -289,6 +294,7 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
                 disableFlashShake={props.disableFlashShake !== false}
                 fontHeading={props.fontHeading || 'Baloo 2'}
                 theme={theme}
+                showPillSticker={props.stickerDensity !== 'off' && frame >= hookEndFrame}
               />
             </Sequence>
           );
@@ -516,7 +522,7 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
         />
       ) : null}
 
-      {visibleCallouts.map((c) => (
+      {visibleCallouts.filter((callout) => !hookVisible || callout.id === 'callout_hook' || (callout.y ?? props.hookY) >= 0.4).map((c) => (
         <MulticolorCallout
           key={c.id}
           item={c}
@@ -562,139 +568,7 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
         </div>
       ) : null}
 
-      {props.stickerDensity !== 'off' ? (() => {
-        const slotCount = props.stickerDensity === 'rich' ? 6 : 4;
-        const segDurF = Math.max(45, Math.floor(durationInFrames / slotCount));
-        const fallbackPool = ['1f525', '2728', '1f929', '1f4a1', '1f389', '26a1', '1f680', '2764_fe0f', '1f44d', '1f31f'].filter((x) =>
-          AVAILABLE_LOTTIE_STEMS.has(x)
-        );
-        const usedStems = new Set<string>();
-        const aiStickerEvs = props.wildcardSpec?.stickerEvents || [];
-        const accentCol = props.wildcardSpec?.accentColor || props.subtitleActiveColor || '#F59E0B';
-
-        const slots = Array.from({ length: slotCount }, (_, sIdx) => {
-          const stF = sIdx * segDurF + 10;
-          if (stF >= durationInFrames - 18) return null;
-          const durF = Math.min(84, Math.max(30, segDurF - 14));
-          const t0 = stF / fps;
-          const t1 = (stF + segDurF) / fps;
-
-          const aiEv = aiStickerEvs[sIdx];
-          const winClips = (props.clips || []).filter((cl) => (cl.startInTimeline + cl.duration) >= t0 && cl.startInTimeline <= t1);
-          const wordTxt = (props.words || [])
-            .filter((w) => w.end >= t0 && w.start <= t1)
-            .map((w) => w.word)
-            .join(' ');
-          const calloutTxt = (props.callouts || [])
-            .filter((c) => c.end >= t0 && c.start <= t1)
-            .flatMap((c) => (c.lines || []).flatMap((ln) => (ln.tokens || []).map((tk) => tk.text)))
-            .join(' ');
-          const clipTxt = winClips
-            .map((cl) => `${cl.spokenText || ''} ${cl.calloutText || ''} ${cl.featurePill || ''}`)
-            .join(' ');
-          const segText = `${sIdx === 0 ? (props.title || '') : ''} ${calloutTxt} ${wordTxt} ${clipTxt}`.trim();
-          const emMatch = segText.match(/\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/u);
-          const slotEmoji = aiEv?.emoji || (emMatch ? emMatch[0] : '');
-
-          let cand = '';
-          if (aiEv) {
-            cand = resolveLottieStem(aiEv.emoji, aiEv.label);
-          } else {
-            cand = resolveLottieStem(slotEmoji || undefined, segText);
-          }
-
-          if (!cand || (cand === '2728' && usedStems.has('2728')) || usedStems.has(cand)) {
-            const alt = fallbackPool.find((x) => !usedStems.has(x)) || fallbackPool[sIdx % Math.max(1, fallbackPool.length)] || '2728';
-            cand = alt;
-          }
-          usedStems.add(cand);
-
-          const rawPill = aiEv?.label || winClips.find((cl) => cl.featurePill)?.featurePill || winClips.find((cl) => cl.calloutText)?.calloutText || '';
-          const fallbackWords = calloutTxt.trim().split(/\s+/).filter(Boolean).slice(0, 5).join(' ');
-          const slotLabel = (rawPill || fallbackWords).trim().slice(0, 32);
-          const slotSublabel = rawPill ? (winClips.find((cl) => cl.calloutText && cl.calloutText !== rawPill)?.calloutText || '').trim().slice(0, 36) : '';
-
-          const focalPts: Array<[number, number]> = [
-            [64, 44],
-            [36, 52],
-            [62, 56],
-            [38, 44],
-            [58, 48],
-            [42, 54],
-          ];
-          const [defTx, defTy] = focalPts[sIdx % focalPts.length];
-          const slotTargetX = typeof aiEv?.xPct === 'number' && Number.isFinite(aiEv.xPct) ? Math.max(14, Math.min(86, aiEv.xPct)) : defTx;
-          const slotTargetY = typeof aiEv?.yPct === 'number' && Number.isFinite(aiEv.yPct) ? Math.max(16, Math.min(72, aiEv.yPct)) : defTy;
-
-          let slotVariant: VlogStickerVariant | 'bare_lottie' = 'bare_lottie';
-          if (slotLabel) {
-            if (/→|->/.test(slotLabel)) {
-              slotVariant = 'route_tracker';
-            } else if (/\d+\s*\/\s*10|điểm|ngon|đỉnh|chất|đáng mua|giá|sale|deal|triệu|k\b/i.test(`${slotLabel} ${segText}`)) {
-              slotVariant = 'rating_card';
-            } else {
-              const rot: VlogStickerVariant[] = ['pointer', 'reaction_bubble', 'context_note', 'free_pop'];
-              slotVariant = rot[sIdx % rot.length];
-            }
-          }
-
-          return { sIdx, stF, durF, st: cand, slotEmoji, slotLabel, slotSublabel, slotVariant, slotTargetX, slotTargetY };
-        }).filter((x): x is {
-          sIdx: number;
-          stF: number;
-          durF: number;
-          st: string;
-          slotEmoji: string;
-          slotLabel: string;
-          slotSublabel: string;
-          slotVariant: VlogStickerVariant | 'bare_lottie';
-          slotTargetX: number;
-          slotTargetY: number;
-        } => Boolean(x));
-
-        return slots.map(({ sIdx, stF, durF, st, slotEmoji, slotLabel, slotSublabel, slotVariant, slotTargetX, slotTargetY }) => {
-          const isRight = sIdx % 2 === 0;
-          const showPtrArrow = slotVariant === 'pointer' || slotVariant === 'reaction_bubble' || slotVariant === 'free_pop';
-          if (slotVariant === 'bare_lottie') {
-            return (
-              <Sequence key={`stk-${sIdx}`} from={stF} durationInFrames={durF}>
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: `${Math.round(slotTargetY * 0.45)}%`,
-                    left: `${Math.round(slotTargetX)}%`,
-                    transform: 'translate(-50%, -50%)',
-                    zIndex: 44,
-                    pointerEvents: 'none',
-                    filter: 'drop-shadow(0 8px 18px rgba(0,0,0,0.45))',
-                  }}
-                >
-                  <SharedLottieSticker stem={st} size={126} startFrame={0} />
-                </div>
-              </Sequence>
-            );
-          }
-          return (
-            <Sequence key={`stk-${sIdx}`} from={stF} durationInFrames={durF}>
-              <VlogStickerOverlay
-                emoji={slotEmoji || '🔥'}
-                label={slotLabel}
-                sublabel={slotSublabel}
-                position={isRight ? 'top-right' : 'top-left'}
-                variant={slotVariant}
-                targetX={slotTargetX}
-                targetY={slotTargetY}
-                showArrow={showPtrArrow}
-                accentColor={accentCol}
-                durationSec={durF / fps}
-                width={width}
-                height={height}
-                aspectRatio={props.aspectRatio || (width > height ? '16:9' : '9:16')}
-              />
-            </Sequence>
-          );
-        });
-      })() : null}
+      <ShortStickerTrack props={props} hookEndFrame={hookEndFrame} subtitleY={props.subtitleY || 0.73} />
 
       {showCartPointer ? (
         <div
@@ -722,7 +596,7 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (props) => {
               whiteSpace: 'nowrap',
             }}
           >
-            🛒 Chốt Đơn Giỏ Hàng Góc Trái 👇
+            Chốt Đơn Giỏ Hàng Góc Trái
           </span>
         </div>
       ) : null}

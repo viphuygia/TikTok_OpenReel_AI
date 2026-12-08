@@ -85,6 +85,11 @@ export const KaraokeSubtitles: React.FC<Props> = ({
   const textLen = activeChunk.words.map((w) => w.word).join(' ').length;
   const fontSize = textLen <= 18 ? 58 : textLen <= 24 ? 50 : 44;
 
+  let lastStarted = -1;
+  activeChunk.words.forEach((word, index) => {
+    if (currentTime >= word.start - 0.04) lastStarted = index;
+  });
+
   return (
     <div
       style={{
@@ -109,7 +114,7 @@ export const KaraokeSubtitles: React.FC<Props> = ({
             flexWrap: 'wrap',
             justifyContent: 'center',
             alignItems: 'center',
-            gap: '8px 14px',
+            gap: '8px 22px',
             maxWidth: 880,
             backgroundColor: 'rgba(0, 0, 0, 0.28)',
             borderRadius: 20,
@@ -118,8 +123,8 @@ export const KaraokeSubtitles: React.FC<Props> = ({
           }}
         >
           {activeChunk.words.map((w, idx) => {
-            const isActive = currentTime >= w.start - 0.04 && currentTime <= w.end + 0.08;
-            const isSpoken = currentTime > w.end + 0.08;
+            const isActive = idx === lastStarted && currentTime <= w.end + 0.08;
+            const isSpoken = idx < lastStarted || currentTime > w.end + 0.08;
             return (
               <span
                 key={`${idx}-${w.word}`}
@@ -134,7 +139,7 @@ export const KaraokeSubtitles: React.FC<Props> = ({
                   filter: isActive
                     ? 'drop-shadow(0 0 12px rgba(255,229,0,0.45)) drop-shadow(0 4px 8px rgba(0,0,0,0.85))'
                     : 'drop-shadow(0 4px 8px rgba(0,0,0,0.85))',
-                  transform: isActive ? 'scale(1.16) translateY(-3px)' : 'scale(1)',
+                  transform: isActive ? 'scale(1.07) translateY(-3px)' : 'scale(1)',
                   transition: 'transform 80ms ease-out',
                   display: 'inline-block',
                 }}

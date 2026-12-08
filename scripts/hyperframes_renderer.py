@@ -1479,16 +1479,14 @@ def render_hyperframes_video(
     if proc_comp.returncode != 0 or not target_output_path.exists():
         raise RuntimeError(f"FFmpeg composite lỗi ({proc_comp.returncode}):\n{proc_comp.stderr[-600:]}")
 
-    if target_output_path != FILE_DEFAULT_OUTPUT:
-        FILE_DEFAULT_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(target_output_path, FILE_DEFAULT_OUTPUT)
-
     return {
         "ok": True,
         "engine": "hyperframes",
         "output_path": str(target_output_path),
-        "default_output_path": str(FILE_DEFAULT_OUTPUT),
+        "output_filename": target_output_path.name,
+        "duration_sec": _remotion_mod.probe_duration_sec(target_output_path),
         "elapsed_sec": elapsed,
+        "selected_script": selected_meta,
         "selected_script_id": selected_meta["selected_id"],
         "selected_script_label": selected_meta["label"],
         "props": props,

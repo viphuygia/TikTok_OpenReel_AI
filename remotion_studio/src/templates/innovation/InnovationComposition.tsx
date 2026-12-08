@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React from 'react';
 import {
   AbsoluteFill,
   Audio,
@@ -6,8 +6,6 @@ import {
   Loop,
   OffthreadVideo,
   Sequence,
-  continueRender,
-  delayRender,
   interpolate,
   spring,
   staticFile,
@@ -22,7 +20,6 @@ import { flip } from '@remotion/transitions/flip';
 import { Trail } from '@remotion/motion-blur';
 import { evolvePath } from '@remotion/paths';
 import { Star } from '@remotion/shapes';
-import { AVAILABLE_LOTTIE_STEMS } from '../../components/lottieStickerManifest';
 import { loadProjectFonts } from '../../fonts';
 import { resolveVisualTheme } from '../../themes';
 import { TikTokVideoProps } from '../../types';
@@ -30,7 +27,7 @@ import { AsymmetricBox } from '../../primitives/AsymmetricBox';
 import { KineticKaraoke } from '../../primitives/KineticKaraoke';
 import { LivingVideoClip } from '../../primitives/LivingVideoClip';
 import { StaggeredLayer } from '../../primitives/StaggeredLayer';
-import { TwemojiText } from '../../primitives/TwemojiText';
+import { cleanShortProps, PillSticker, ShortStickerTrack } from '../../components/ShortVideoStickers';
 
 loadProjectFonts();
 
@@ -42,132 +39,8 @@ const COLOR_FILTERS: Record<NonNullable<TikTokVideoProps['colorPreset']>, string
 
 const SWOOSH_PATH = 'M 18 28 Q 260 4 540 22 T 760 14';
 
-const lottieJsonCache = new Map<string, any>();
-let lottieLibPromise: Promise<any> | null = null;
-
-function ensureLottieLib(): Promise<any> {
-  if (typeof window === 'undefined') return Promise.resolve(null);
-  if ((window as any).lottie) return Promise.resolve((window as any).lottie);
-  if (!lottieLibPromise) {
-    lottieLibPromise = new Promise((resolve) => {
-      const sc = document.createElement('script');
-      sc.src = staticFile('assets/lottie.min.js');
-      sc.async = true;
-      sc.onload = () => resolve((window as any).lottie || null);
-      sc.onerror = () => resolve(null);
-      document.head.appendChild(sc);
-    });
-  }
-  return lottieLibPromise;
-}
-
-const FrameLockedLottieSticker: React.FC<{
-  assetPath: string;
-  localFrame: number;
-  fps: number;
-  size?: number;
-}> = ({ assetPath, localFrame, fps, size = 132 }) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const animRef = useRef<any>(null);
-  const [fallbackImg, setFallbackImg] = useState(false);
-  const [animReady, setAnimReady] = useState(false);
-
-  const fileName = assetPath.split('/').pop() || '';
-  const rawStem = fileName.replace(/\.(webp|gif|png|json)$/i, '');
-  const stem = AVAILABLE_LOTTIE_STEMS.has(rawStem)
-    ? rawStem
-    : (AVAILABLE_LOTTIE_STEMS.has(`${rawStem}_fe0f`)
-      ? `${rawStem}_fe0f`
-      : (AVAILABLE_LOTTIE_STEMS.has(rawStem.replace(/_fe0f$/i, ''))
-        ? rawStem.replace(/_fe0f$/i, '')
-        : rawStem));
-  const jsonUrl = stem ? staticFile(`assets/lottie_stickers/${stem}.json`) : '';
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!stem || !jsonUrl) {
-      setFallbackImg(true);
-      return;
-    }
-    const handle = delayRender(`Loading Lottie sticker ${stem}`);
-
-    const setup = async () => {
-      try {
-        const lottieLib = await ensureLottieLib();
-        if (!lottieLib) throw new Error('lottie.min.js unavailable');
-        let animData = lottieJsonCache.get(stem);
-        if (!animData) {
-          const resp = await fetch(jsonUrl);
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-          animData = await resp.json();
-          lottieJsonCache.set(stem, animData);
-        }
-        if (cancelled || !containerRef.current) return;
-        containerRef.current.innerHTML = '';
-        const anim = lottieLib.loadAnimation({
-          container: containerRef.current,
-          renderer: 'svg',
-          loop: true,
-          autoplay: false,
-          animationData: JSON.parse(JSON.stringify(animData)),
-        });
-        animRef.current = anim;
-        const fr = Number(anim.frameRate || animData.fr || 30);
-        const tot = Math.max(1, Number(anim.totalFrames || animData.op || 60));
-        const localSec = Math.max(0, localFrame / Math.max(1, fps));
-        anim.goToAndStop((localSec * fr * 0.8) % tot, true);
-        if (!cancelled) setAnimReady(true);
-      } catch {
-        if (!cancelled) setFallbackImg(true);
-      } finally {
-        continueRender(handle);
-      }
-    };
-
-    setup();
-    return () => {
-      cancelled = true;
-      if (animRef.current && typeof animRef.current.destroy === 'function') {
-        try {
-          animRef.current.destroy();
-        } catch {}
-      }
-      animRef.current = null;
-      setAnimReady(false);
-    };
-  }, [stem, jsonUrl]);
-
-  useLayoutEffect(() => {
-    const anim = animRef.current;
-    if (!anim || !animReady) return;
-    const fr = Number(anim.frameRate || 30);
-    const tot = Math.max(1, Number(anim.totalFrames || 60));
-    const localSec = Math.max(0, localFrame / Math.max(1, fps));
-    anim.goToAndStop((localSec * fr * 0.8) % tot, true);
-  }, [localFrame, fps, animReady]);
-
-  if (fallbackImg) {
-    return (
-      <Img
-        src={staticFile(assetPath)}
-        style={{ width: size, height: size, objectFit: 'contain' }}
-      />
-    );
-  }
-
-  return (
-    <div
-      ref={containerRef}
-      style={{
-        width: size,
-        height: size,
-        filter: 'drop-shadow(0 10px 22px rgba(0,0,0,0.45))',
-      }}
-    />
-  );
-};
-
-export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
+export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) => {
+  const props = React.useMemo(() => cleanShortProps(inputProps), [inputProps]);
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
 
@@ -207,8 +80,6 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
           : 'sparkle_burst');
   const accentCol = wc?.accentColor || theme.productColor || '#FFE500';
   const popPalette = wc?.popPalette && wc.popPalette.length > 0 ? wc.popPalette : ['#FF4D6D', '#FFE500', '#00F5D4', '#38BDF8', '#A855F7'];
-  const stickerEvents = props.stickerDensity === 'off' ? [] : (wc?.stickerEvents || []);
-  const iconDensity = props.iconDensity || 'balanced';
   const isWildcard = Boolean(wc);
   const transLevel = props.transitionLevel || 'balanced';
   const disableFlashShake = props.disableFlashShake !== false;
@@ -219,6 +90,10 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
   const badgeEnd = props.floralBadge?.end ?? 3.8;
   const badgeStartFrame = Math.max(0, Math.round(badgeStart * fps));
   const badgeDurationFrames = Math.max(30, Math.round((badgeEnd - badgeStart) * fps));
+  const hookEndFrame = props.floralBadge?.enabled
+    ? badgeStartFrame + badgeDurationFrames
+    : Math.ceil((props.callouts.find((callout) => callout.id === 'callout_hook')?.end ?? 0) * fps);
+  const hookVisible = frame < hookEndFrame;
   const hookSettle = spring({
     frame: Math.max(0, frame - Math.round(fps * 1.1)),
     fps,
@@ -240,7 +115,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
     if (uniqueUsps.length >= 3) break;
   }
 
-  const checklistStart = Math.round(durationInFrames * 0.24);
+  const checklistStart = Math.max(hookEndFrame, Math.round(durationInFrames * 0.24));
   const checklistDur = Math.max(45, Math.round(durationInFrames * 0.44));
   const ctaStartFrame = Math.round(durationInFrames * 0.82);
   const ctaDurationFrames = Math.max(30, durationInFrames - ctaStartFrame);
@@ -292,7 +167,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
   const brandLabel = (props.floralBadge?.brand || 'TIKTOK SHOP').toUpperCase();
   const tickerText =
     wc?.tickerText ||
-    `🔥 ${brandLabel} · ${(props.floralBadge?.productLine || 'SIÊU DEAL HOT').toUpperCase()} · GIỎ HÀNG GÓC TRÁI`;
+    `${brandLabel} · ${(props.floralBadge?.productLine || 'SIÊU DEAL HOT').toUpperCase()} · GIỎ HÀNG GÓC TRÁI`;
   const tickerOffset = -((frame * 4.5) % 1400);
 
   return (
@@ -503,7 +378,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
                     letterSpacing: 1.5,
                   }}
                 >
-                  {`⚡ ${brandLabel} · ${uniqueUsps[0] || props.floralBadge?.productLine || 'REVIEW THỰC TẾ'}`}
+                  {`${brandLabel} · ${uniqueUsps[0] || props.floralBadge?.productLine || 'REVIEW THỰC TẾ'}`}
                 </span>
               </div>
             </>
@@ -562,39 +437,41 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
           )}
 
           {/* Rotating Authentic Starburst Stamp Seal + Hand-Drawn SVG Pointer during USP phase */}
-          <div
-            style={{
-              position: 'absolute',
-              top: 320,
-              right: 28,
-              width: 136,
-              height: 136,
-              transform: `rotate(${frame * 1.1}deg)`,
-              opacity: 0.92,
-            }}
-          >
-            <Star points={12} innerRadius={52} outerRadius={66} fill={accentCol} />
+          {!hookVisible && (
             <div
               style={{
                 position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transform: `rotate(${-frame * 1.1}deg)`,
-                color: '#090D16',
-                fontFamily: `'${fontBrand}', sans-serif`,
-                fontWeight: 900,
-                fontSize: 17,
-                lineHeight: 1.1,
-                textAlign: 'center',
+                top: 320,
+                right: 28,
+                width: 136,
+                height: 136,
+                transform: `rotate(${frame * 1.1}deg)`,
+                opacity: 0.92,
               }}
             >
-              <span>TIKTOK</span>
-              <span>SHOP · GỢI Ý</span>
+              <Star points={12} innerRadius={52} outerRadius={66} fill={accentCol} />
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transform: `rotate(${-frame * 1.1}deg)`,
+                  color: '#090D16',
+                  fontFamily: `'${fontBrand}', sans-serif`,
+                  fontWeight: 900,
+                  fontSize: 17,
+                  lineHeight: 1.1,
+                  textAlign: 'center',
+                }}
+              >
+                <span>TIKTOK</span>
+                <span>SHOP · GỢI Ý</span>
+              </div>
             </div>
-          </div>
+          )}
 
           {frame >= checklistStart && frame <= checklistStart + checklistDur && (
             <svg width={220} height={140} viewBox="0 0 220 140" style={{ position: 'absolute', top: 690, right: 36, overflow: 'visible' }}>
@@ -661,24 +538,26 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
                   borderRight: `5px solid ${accentCol}`,
                 }}
               />
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 76,
-                  right: 48,
-                  padding: '6px 16px',
-                  borderRadius: 10,
-                  background: 'rgba(9, 13, 22, 0.78)',
-                  border: `2px solid ${accentCol}`,
-                  color: accentCol,
-                  fontFamily: `'${fontBrand}', sans-serif`,
-                  fontWeight: 800,
-                  fontSize: 20,
-                  letterSpacing: 1.4,
-                }}
-              >
-                ● REC · CAM 0{safeClipIdx + 1}
-              </div>
+              {!hookVisible && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 76,
+                    right: 48,
+                    padding: '6px 16px',
+                    borderRadius: 10,
+                    background: 'rgba(9, 13, 22, 0.78)',
+                    border: `2px solid ${accentCol}`,
+                    color: accentCol,
+                    fontFamily: `'${fontBrand}', sans-serif`,
+                    fontWeight: 800,
+                    fontSize: 20,
+                    letterSpacing: 1.4,
+                  }}
+                >
+                  ● REC · CAM 0{safeClipIdx + 1}
+                </div>
+              )}
               {isWildcard && (
                 <div
                   style={{
@@ -821,7 +700,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
                     opacity: 0.8,
                   }}
                 >
-                  VERIFIED PRODUCT REVIEW ★
+                  VERIFIED PRODUCT REVIEW
                 </div>
               )}
             </>
@@ -907,95 +786,6 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
             </AbsoluteFill>
           )}
 
-          {/* Dynamic Animated WebP Stickers & Messenger-Style Chat Bubbles */}
-          {stickerEvents.map((st, si) => {
-            const sStart = Math.max(0, Math.round(st.start * fps));
-            const sDur = Math.max(24, Math.round(st.duration * fps));
-            if (frame < sStart || frame > sStart + sDur) return null;
-            const popIn = spring({
-              frame: frame - sStart,
-              fps,
-              config: { damping: 10, stiffness: 220, mass: 0.65 },
-            });
-            const popOut =
-              frame > sStart + sDur - 8
-                ? interpolate(frame, [sStart + sDur - 8, sStart + sDur], [1, 0], { extrapolateRight: 'clamp' })
-                : 1;
-            const sc = interpolate(popIn, [0, 1], [0.2, 1]) * popOut;
-            const isAnimStk = st.styleKind === 'animated_sticker' && st.stickerAsset;
-            const hookEndSec = props.floralBadge?.enabled ? (props.floralBadge?.end ?? 3.8) : 0;
-            const safeYPct = st.start < hookEndSec && st.yPct < 0.40 ? 0.42 : st.yPct;
-            if (isAnimStk && st.stickerAsset) {
-              return (
-                <div
-                  key={`stk-${si}`}
-                  style={{
-                    position: 'absolute',
-                    left: `${(st.xPct * 100).toFixed(1)}%`,
-                    top: `${(safeYPct * 100).toFixed(1)}%`,
-                    transform: `scale(${sc.toFixed(3)}) rotate(${st.rotateDeg ?? (si % 2 === 0 ? -6 : 6)}deg)`,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 4,
-                    pointerEvents: 'none',
-                  }}
-                >
-                  <FrameLockedLottieSticker
-                    assetPath={st.stickerAsset}
-                    localFrame={Math.max(0, frame - sStart)}
-                    fps={fps}
-                    size={132}
-                  />
-                  <span
-                    style={{
-                      padding: '4px 14px',
-                      borderRadius: 999,
-                      background: st.bg || popPalette[si % popPalette.length],
-                      border: '3px solid #FFFFFF',
-                      fontFamily: `'${fontBrand}', sans-serif`,
-                      fontWeight: 900,
-                      fontSize: 19,
-                      color: '#090D16',
-                      boxShadow: '0 8px 20px rgba(0,0,0,0.45)',
-                    }}
-                  >
-                    {st.label}
-                  </span>
-                </div>
-              );
-            }
-            return (
-                <div
-                  key={`stk-${si}`}
-                  style={{
-                    position: 'absolute',
-                    left: `${(st.xPct * 100).toFixed(1)}%`,
-                    top: `${(safeYPct * 100).toFixed(1)}%`,
-                    transform: `scale(${sc.toFixed(3)}) rotate(${st.rotateDeg ?? (si % 2 === 0 ? -5 : 5)}deg)`,
-                    padding: '12px 22px',
-                  borderRadius: '24px 24px 24px 6px',
-                  background: st.bg || popPalette[si % popPalette.length],
-                  border: '3.5px solid #FFFFFF',
-                  boxShadow: '0 14px 32px rgba(0,0,0,0.45)',
-                  pointerEvents: 'none',
-                }}
-              >
-                <span
-                  style={{
-                    fontFamily: `'${fontBrand}', sans-serif`,
-                    fontWeight: 900,
-                    fontSize: 22,
-                    color: '#090D16',
-                    letterSpacing: 0.5,
-                  }}
-                >
-                  {st.label}
-                </span>
-              </div>
-            );
-          })}
-
           {/* Breaking News / Promo Marquee Ticker Ribbon */}
           {isWildcard && (archetype === 'bento_split' || wc?.hookLayout === 'breaking_ticker') && (
             <div
@@ -1022,7 +812,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
                   transform: `translateX(${tickerOffset}px)`,
                 }}
               >
-                {`${tickerText}   ★   ${tickerText}   ★   ${tickerText}`}
+                {`${tickerText}   ·   ${tickerText}   ·   ${tickerText}`}
               </div>
             </div>
           )}
@@ -1077,6 +867,8 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
           })}
         </div>
       )}
+
+      <ShortStickerTrack props={props} hookEndFrame={hookEndFrame} subtitleY={wc?.subtitleY || props.subtitleY || 0.73} />
 
       {/* 3. Spotlight Kinetic Hook Card with Motion-Blur Trail & Evolving SVG Swoosh */}
       {props.floralBadge?.enabled && (
@@ -1229,7 +1021,6 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
                     fps,
                     config: { damping: 14, stiffness: 210, mass: 0.6 },
                   });
-                  const checked = localF > 6;
                   return (
                     <div
                       key={idx}
@@ -1241,31 +1032,24 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
                         transform: `translateX(${interpolate(pop, [0, 1], [-24, 0])}px)`,
                       }}
                     >
+
                       <span
                         style={{
-                          width: 30,
-                          height: 30,
+                          position: 'relative',
+                          background: 'rgba(255,255,255,0.12)',
                           borderRadius: 999,
-                          background: checked ? '#10B981' : 'rgba(255,255,255,0.18)',
-                          color: '#FFFFFF',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontWeight: 900,
-                          fontSize: 18,
-                        }}
-                      >
-                        ✓
-                      </span>
-                      <span
-                        style={{
-                          fontFamily: `'${fontHeading}', sans-serif`,
+                          padding: '8px 28px 8px 14px',
+                          marginRight: 16,
+                          fontFamily: fontHeading,
                           fontWeight: 800,
                           fontSize: 28,
                           color: '#FFFFFF',
                         }}
                       >
-                        {iconDensity === 'expressive' ? <TwemojiText text={usp} iconSize={28} /> : usp}
+                        {usp}
+                        {props.stickerDensity !== 'off' && localF > 0 ? (
+                          <PillSticker label={usp} startFrame={itemDelay} />
+                        ) : null}
                       </span>
                     </div>
                   );
@@ -1281,6 +1065,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
         (props.callouts || [])
           .filter((c) => {
             if (c.id === 'callout_cta') return false;
+            if (hookVisible && (c.y ?? props.hookY) < 0.4 && c.id !== 'callout_hook') return null;
             if (props.floralBadge?.enabled && (c.id === 'callout_hook' || c.start < (props.floralBadge?.end ?? 3.8) - 0.2)) {
               return false;
             }
@@ -1416,7 +1201,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (props) => {
                   transform: disableFlashShake ? 'none' : `scale(${1 + Math.sin(frame * 0.24) * 0.035})`,
                 }}
               >
-                <TwemojiText text={wc?.ctaLabel || '🛒 Giỏ Hàng Góc Trái'} iconSize={34} />
+                {wc?.ctaLabel || 'Giỏ Hàng Góc Trái'}
               </div>
             </AsymmetricBox>
           </div>
