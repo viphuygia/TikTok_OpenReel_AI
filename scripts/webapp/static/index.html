@@ -1864,13 +1864,6 @@
             <select id="project-select" onchange="switchProject(this.value)" class="bg-zinc-900 text-white font-semibold focus:outline-none min-w-[140px] max-w-[230px] rounded px-1 py-0.5 cursor-pointer"></select>
             <button id="btn-new-project" type="button" onclick="createNewProject()" class="px-1.5 py-0.5 rounded bg-indigo-600/80 hover:bg-indigo-500 text-[10px] text-white font-semibold" title="Tạo thư mục Project mới giữ riêng Video Thô &amp; Output">+ Mới</button>
           </div>
-          <div class="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-1">
-            <span class="text-zinc-400">Thời lượng:</span>
-            <input id="global-target-duration" type="number" min="10" max="90" step="1" value="25" onchange="setTargetDurationPreset(this.value, true)" class="w-11 bg-transparent text-white font-semibold mono text-center focus:outline-none" />
-            <button type="button" onclick="setTargetDurationPreset(15, true)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">15s</button>
-            <button type="button" onclick="setTargetDurationPreset(25, true)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">25s</button>
-            <button type="button" onclick="setTargetDurationPreset(30, true)" class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-300">30s</button>
-          </div>
         </div>
         <span id="pipeline-status-text" class="text-[11px] text-zinc-400">Sẵn sàng</span>
       </div>
@@ -1888,7 +1881,7 @@
         <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
           <div id="pipeline-progress-bar" class="h-full bg-gradient-to-r from-indigo-500 via-emerald-400 to-teal-400 transition-all duration-300" style="width: 0%"></div>
         </div>
-        <p id="pipeline-resource-status" hidden class="mt-1 text-xs text-zinc-300"></p>
+        <p id="pipeline-resource-status" hidden class="mt-1 rounded-md bg-zinc-900 px-2 py-1 text-xs text-zinc-200"></p>
         <div id="pipeline-steps-row" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]"></div>
         <div id="pipeline-session-summary" class="hidden pt-1 space-y-1"></div>
         <div id="pipeline-live-queue" class="hidden pt-1 space-y-1"></div>
@@ -4873,7 +4866,7 @@
       }
       const btn = document.getElementById('btn-ws-auto-plan');
       const product_note = document.getElementById('ws-product-note')?.value || '';
-      const target_duration = parseFloat(document.getElementById('global-target-duration')?.value || '30') || 30.0;
+      const target_duration = getShortTargetDuration();
       const preserve_clips = getPreserveClipsFlag();
       if (btn) {
         btn.disabled = true;
@@ -4902,7 +4895,7 @@
 
     async function selectScriptOption(optionId, autoExport = false) {
       const preserve_clips = getPreserveClipsFlag();
-      const target_duration_sec = parseFloat(document.getElementById('global-target-duration')?.value || '30') || 30.0;
+      const target_duration_sec = getShortTargetDuration();
       const badge_style = document.getElementById('rm-badge-style')?.value || 'floral_plus_callouts';
       const visual_theme = document.getElementById('rm-badge-theme')?.value || 'auto';
       const layout_style = document.getElementById('rm-layout-style')?.value || 'full';
@@ -4950,7 +4943,7 @@
       }
       const btn = document.getElementById('btn-ws-agy');
       const product_note = document.getElementById('ws-product-note')?.value || '';
-      const target_duration = parseFloat(document.getElementById('global-target-duration')?.value || '30') || 30.0;
+      const target_duration = getShortTargetDuration();
       const preserve_clips = getPreserveClipsFlag();
       btn.disabled = true;
       btn.textContent = 'Antigravity CLI đang dựng plan (~1-2 phút)...';
@@ -4978,7 +4971,7 @@
       }
       const btn = document.getElementById('btn-ws-gemini');
       const product_note = document.getElementById('ws-product-note')?.value || '';
-      const target_duration = parseFloat(document.getElementById('global-target-duration')?.value || '30') || 30.0;
+      const target_duration = getShortTargetDuration();
       const preserve_clips = getPreserveClipsFlag();
       btn.disabled = true;
       btn.textContent = 'Gemini AI đang phân tích & lập plan...';
@@ -5988,11 +5981,14 @@
       sel.value = valStr;
     }
 
+    function getShortTargetDuration() {
+      return Number(document.getElementById('shortform-duration-sec')?.value) ||
+        Number(state.brandBrief?.target_duration_sec) || 30;
+    }
+
     function syncShortDurationInput(val) {
       const clamped = Math.max(10, Math.min(90, Math.round(Number(val || 30))));
       _setShortDurationSelectValue(clamped);
-      const gDur = document.getElementById('global-target-duration');
-      if (gDur) gDur.value = String(clamped);
       if (state.activeConfigProjId && state.pipelineCategory !== 'long_vlog') {
         captureCurrentModalConfig(state.activeConfigProjId);
       }
@@ -6059,11 +6055,9 @@
     function _populateBrandBriefUi(brief) {
       if (!brief) return;
       state.brandBrief = brief;
-      const gDur = document.getElementById('global-target-duration');
-      if (gDur && document.activeElement !== gDur && brief.target_duration_sec) {
-        const dVal = Math.max(10, Math.min(90, Math.round(Number(brief.target_duration_sec))));
-        gDur.value = String(dVal);
-        _setShortDurationSelectValue(dVal);
+      const durationSelect = document.getElementById('shortform-duration-sec');
+      if (document.activeElement !== durationSelect && brief.target_duration_sec) {
+        _setShortDurationSelectValue(brief.target_duration_sec);
       }
       const pill = document.getElementById('brand-brief-pill');
       if (pill) {
@@ -6120,29 +6114,6 @@
       state._editingBriefProjectId = '';
       m.classList.add('hidden');
       m.classList.remove('flex');
-    }
-
-    async function setTargetDurationPreset(sec, persist = true) {
-      const val = Math.max(10, Math.min(90, Math.round(Number(sec || 25))));
-      const gDur = document.getElementById('global-target-duration');
-      const bbDur = document.getElementById('bb-target-duration');
-      if (gDur) gDur.value = String(val);
-      if (bbDur) bbDur.value = String(val);
-      _setShortDurationSelectValue(val);
-      if (persist) {
-        try {
-          const cur = state.brandBrief || {};
-          const res = await api('/api/brand-brief', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...cur, target_duration_sec: val })
-          });
-          if (res.brand_brief) _populateBrandBriefUi(res.brand_brief);
-          toast(`Đã đặt thời lượng mục tiêu: ${val}s`, 'info');
-        } catch (e) {
-          toast(e.message, 'error');
-        }
-      }
     }
 
     async function extractBrandBriefWithAi() {
@@ -6251,6 +6222,14 @@
       }
     }
 
+    function formatJobDuration(value) {
+      const seconds = Math.round(Number(value));
+      if (!Number.isFinite(seconds) || seconds <= 0) return 'Chưa rõ thời lượng';
+      const minutes = Math.floor(seconds / 60);
+      const remainder = seconds % 60;
+      return minutes ? minutes + 'p' + (remainder ? ' ' + remainder + 's' : '') : seconds + 's';
+    }
+
     function renderPipelineState(p) {
       if (!p) return;
       const resourceLine = document.getElementById('pipeline-resource-status');
@@ -6258,6 +6237,11 @@
       const reviews = p.review_activity || {};
       if (resourceLine) {
         const modes = { eco: 'Êm', balanced: 'Cân bằng', turbo: 'Tối đa' };
+        const currentMode = modes[state.resourceEffectiveMode];
+        const currentStep = p.steps?.find(step => step.status === 'running') ||
+          p.steps?.find(step => step.id === p.current_step);
+        const stage = currentStep?.label?.replace(/^Bước\s*\d+:\s*/, '').split(' (')[0] ||
+          (p.cancelling ? 'Đang dừng' : 'Đang xử lý');
         const detail = actual ? [
           actual.stage,
           actual.mode ? 'Giới hạn lúc bắt đầu: ' + modes[actual.mode] : 'Chưa có giới hạn đo được',
@@ -6265,12 +6249,16 @@
           actual.threads ? actual.threads + ' luồng mã hóa mỗi tiến trình' : '',
           actual.encoder || '',
           actual.fallback ? 'Đã thử chuyển sang CPU' : '',
-          actual.mode && state.resourceEffectiveMode && actual.mode !== state.resourceEffectiveMode ? 'Lịch hiện tại: ' + modes[state.resourceEffectiveMode] : '',
+          currentMode && actual.mode !== state.resourceEffectiveMode ? 'Chế độ máy hiện tại: ' + currentMode : '',
+        ] : p.running ? [
+          stage,
+          currentMode ? 'Chế độ máy hiện tại: ' + currentMode : 'Chưa có trạng thái tài nguyên',
         ] : [];
         if (reviews.running) detail.push(reviews.running + ' bản xem thử đang xử lý');
         if (reviews.waiting) detail.push(reviews.waiting + ' bản xem thử đang chờ tài nguyên');
         resourceLine.hidden = !detail.length;
-        resourceLine.textContent = detail.filter(Boolean).join(' · ');
+        const text = detail.filter(Boolean).join(' · ');
+        if (resourceLine.textContent !== text) resourceLine.textContent = text;
       }
       const stepper = document.getElementById('pipeline-stepper');
       const bar = document.getElementById('pipeline-progress-bar');
@@ -6311,7 +6299,7 @@
         const totCnt = Math.max(Number(p.queue_total || 0), doneCnt + (aj ? 1 : 0) + pendCnt);
         if (aj) {
           const isL = aj.pipeline_category === 'long_vlog';
-          const durTxt = isL ? `${Math.round(Number(aj.duration_sec || 300) / 60)}p` : `${Math.round(Number(aj.duration_sec || 30))}s`;
+          const durTxt = formatJobDuration(aj.duration_sec);
           activeJobEl.innerHTML = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isL ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span><span class="truncate">Đang chạy: <b>${escapeHtml(aj.project_name || aj.project_id)}</b></span><span class="text-zinc-400 shrink-0">(${doneCnt + 1}/${totCnt}${pendCnt ? ` · Chờ ${pendCnt}` : ''})</span>`;
         } else {
           activeJobEl.innerHTML = `<span class="text-zinc-300">⏳ Đang khởi chạy pipeline...</span>`;
@@ -6408,7 +6396,7 @@
               </div>`;
           liveQEl.innerHTML = headerBar + pq.map((qItem, idx) => {
             const isL = qItem.pipeline_category === 'long_vlog';
-            const durTxt = isL ? `${Math.round(Number(qItem.duration_sec || 300) / 60)}p` : `${Math.round(Number(qItem.duration_sec || 30))}s`;
+            const durTxt = formatJobDuration(qItem.duration_sec);
             const vLbl = getVibeLabel(qItem.content_vibe);
             const intrBadge = qItem.interrupted ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[10px] font-semibold shrink-0">⏸️ Dừng dở</span>' : '';
             const metaBadges = formatJobSeriesAndQualityBadges(qItem);
@@ -7011,7 +6999,7 @@
 
       await loadAutoPipelineDefaults(!preferredProjectId);
       if (state.pipelineCategory !== 'long_vlog') {
-        const fallbackShortDur = Number(state.brandBrief?.target_duration_sec || document.getElementById('global-target-duration')?.value || 30);
+        const fallbackShortDur = Number(state.brandBrief?.target_duration_sec) || getShortTargetDuration();
         if (!state._globalPipelineDefaults || state._globalPipelineDefaults.pipeline_category === 'long_vlog') {
           _setShortDurationSelectValue(fallbackShortDur);
         }
@@ -7729,7 +7717,7 @@
         const durNum = isL
           ? Number(item.durationSec || pay.target_duration_sec || 300)
           : Math.min(90, Math.max(10, Number(item.durationSec || pay.target_duration_sec || 30)));
-        const durTxt = isL ? `${Math.round(durNum / 60)}p` : `${Math.round(durNum)}s`;
+        const durTxt = formatJobDuration(durNum);
         const pName = item.projectName || item.projectId || pay.project_id || 'Project';
         const sBadge = item.seriesTag
           ? `<span class="px-1.5 py-0.5 rounded bg-indigo-500/25 border border-indigo-400/45 text-indigo-200 text-[10px] font-semibold shrink-0">🔗 ${escapeHtml(item.seriesTag)}</span>`
@@ -8209,7 +8197,7 @@
       const isLong = state.pipelineCategory === 'long_vlog';
       const outStyleVal = document.getElementById('auto-output-style')?.value || 'kinetic_pop';
       const resolvedStyle = resolveEngineFromOutputStyle(outStyleVal);
-      const shortDurRaw = parseFloat(document.getElementById('shortform-duration-sec')?.value || document.getElementById('global-target-duration')?.value || '30') || 30.0;
+      const shortDurRaw = getShortTargetDuration();
       const cfg = {
         ...prev,
         pipeline_category: isLong ? 'long_vlog' : 'short_tiktok',
@@ -8326,8 +8314,6 @@
       } else {
         const sDur = cfg.target_duration_sec ? Math.min(90, Math.max(10, Math.round(Number(cfg.target_duration_sec)))) : 30;
         _setShortDurationSelectValue(sDur);
-        const gDur = document.getElementById('global-target-duration');
-        if (gDur) gDur.value = String(sDur);
       }
       setVal('longform-quality', cfg.quality_preset);
       setChk('chk-longform-autofit', cfg.auto_fit_duration);
@@ -9436,7 +9422,7 @@
         toast('Vui lòng điền & Lưu Brief Nhãn Hàng hoặc chuyển sang "Mô tả Video / Story"!', 'warn');
         return openBrandBriefModal();
       }
-      const shortDurVal = parseFloat(document.getElementById('shortform-duration-sec')?.value || document.getElementById('global-target-duration')?.value || '30') || 30.0;
+      const shortDurVal = getShortTargetDuration();
       const target_duration_sec = isLongVlog
         ? (parseFloat(document.getElementById('longform-duration-sec')?.value || '600') || 600.0)
         : Math.min(90, Math.max(10, shortDurVal));
