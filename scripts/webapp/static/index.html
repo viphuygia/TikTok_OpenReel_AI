@@ -39,6 +39,23 @@
     @media (max-width: 640px) {
       input, select, textarea { font-size: 16px !important; }
     }
+    .ai-settings-panel { max-height: min(48rem, calc(100dvh - 2rem)); }
+    .ai-settings-header { padding: .875rem 1rem; }
+    .ai-settings-footer { padding: .75rem 1rem; }
+    .ai-settings-action, .ai-settings-input { min-height: 44px; border-radius: .625rem; padding: .5rem .75rem; }
+    .ai-settings-action:disabled { opacity: .65; cursor: wait; }
+    .ai-settings-input { width: 100%; min-width: 0; background: #09090b; border: 1px solid #52525b; color: #fafafa; color-scheme: dark; }
+    .ai-settings-input::placeholder { color: #a1a1aa; }
+    .ai-settings-panel :focus-visible { outline: 2px solid #a5b4fc; outline-offset: 2px; }
+    .ai-settings-disclosure { border-top: 1px solid #3f3f46; }
+    .ai-settings-disclosure summary { min-height: 44px; padding: .75rem 0; cursor: pointer; color: #e4e4e7; }
+    .ai-settings-disclosure[open] summary { margin-bottom: .25rem; }
+    @media (max-width: 639px) {
+      #ai-settings-modal { top: var(--ai-viewport-top, 0px); bottom: auto; height: 100vh; height: var(--ai-viewport-height, 100dvh); }
+      .ai-settings-panel { height: 100%; max-height: none; }
+      .ai-settings-header { padding-top: max(.875rem, env(safe-area-inset-top)); }
+      .ai-settings-footer { padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+    }
     .mobile-scroll-row {
       overflow-x: auto !important;
       flex-wrap: nowrap !important;
@@ -89,106 +106,98 @@
     </div>
   </div>
 
-  <!-- AI Models & Gemini API Settings Modal -->
-  <div id="ai-settings-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeAiSettingsModal()">
-    <div class="w-full max-w-xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden" onclick="event.stopPropagation()">
-      <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
-        <div>
-          <h3 class="text-base font-semibold text-white">Cấu hình AI</h3>
-          <p class="text-xs text-zinc-400">F5-TTS và Whisper chạy trên máy · Chọn AI cho kịch bản và chỉnh nội dung</p>
+  <!-- AI settings -->
+  <div id="ai-settings-modal" class="fixed inset-0 z-50 bg-black/85 hidden items-center justify-center sm:p-4" onclick="closeAiSettingsModal()" onkeydown="handleAiSettingsKeys(event)">
+    <div role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" class="ai-settings-panel w-full sm:max-w-xl bg-studio-card sm:border border-zinc-700 sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden" onclick="event.stopPropagation()">
+      <header class="ai-settings-header shrink-0 flex justify-between items-center gap-3 border-b border-zinc-800">
+        <div class="min-w-0">
+          <h3 id="ai-settings-title" class="text-lg font-semibold text-white">Cấu hình AI</h3>
+          <p id="ai-settings-saved" class="text-xs text-zinc-300 mt-1">Đang tải cấu hình…</p>
         </div>
-        <button onclick="closeAiSettingsModal()" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng (Esc)</button>
-      </div>
-      <div class="p-5 space-y-4 text-xs">
-        <div class="p-3 rounded-xl bg-zinc-900/90 border border-zinc-800 space-y-1.5 text-zinc-300">
-          <div class="font-semibold text-indigo-300">Engine đang chạy Local trên máy:</div>
-          <div>• <strong>TTS (Voice Clone):</strong> <span class="mono">hynt/F5-TTS-Vietnamese-100h</span> (`03_voice_clone/model/`)</div>
-          <div>• <strong>STT (Phụ đề / Bóc thoại):</strong> <span class="mono">Faster-Whisper (CTranslate2 CUDA/CPU)</span></div>
-          <div>• <strong>Antigravity CLI (`agy.exe`):</strong> Chạy trực tiếp Skills <span class="mono text-emerald-300">/hoc-phong-cach</span> & <span class="mono text-emerald-300">/dung-tiktok</span> từ Webapp (0đ thêm, không tốn VRAM).</div>
-        </div>
-
-        <div class="rounded-xl border border-zinc-700 bg-zinc-900 p-3 space-y-2">
-          <label for="ai-provider" class="block text-zinc-300">Nhà cung cấp AI cho job mới</label>
-          <select id="ai-provider" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 p-2">
-            <option value="agy">Antigravity (agy)</option><option value="codex">Codex CLI</option>
-          </select>
-          <label class="flex items-center gap-2"><input id="ai-provider-fallback" type="checkbox" />Dùng CLI còn lại khi có lỗi hoặc hết hạn mức</label>
-          <div class="flex flex-wrap gap-2 items-center">
-            <input id="ai-codex-model" type="text" maxlength="80" aria-label="Model Codex" placeholder="Model mặc định của Codex" class="flex-1 min-w-40 rounded-lg bg-zinc-950 border border-zinc-700 p-2" />
-            <button type="button" onclick="testCodexCli(this)" class="px-3 py-2 rounded-lg bg-indigo-800 text-white">Kiểm tra Codex CLI</button>
+        <button id="ai-settings-close" type="button" onclick="closeAiSettingsModal()" class="ai-settings-action shrink-0 bg-zinc-800 text-zinc-100">Đóng</button>
+      </header>
+      <div id="ai-settings-scroll" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+        <fieldset id="ai-settings-fields" disabled class="min-w-0 space-y-4 text-sm" onchange="syncAiSettingsView()" oninput="syncAiSettingsView()">
+          <div class="space-y-2">
+            <label for="ai-provider" class="block font-medium text-white">Nhà cung cấp cho tác vụ mới</label>
+            <select id="ai-provider" class="ai-settings-input">
+              <option value="agy">Antigravity (agy)</option>
+              <option value="codex">Codex CLI</option>
+            </select>
+            <p id="ai-provider-status" role="status" class="text-sm text-zinc-200"></p>
+            <p id="ai-provider-warning" hidden class="rounded-lg border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-sm text-amber-200"></p>
           </div>
-          <p id="ai-codex-status" aria-live="polite" class="text-zinc-300"></p>
-        </div>
 
-        <div class="p-3.5 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="font-semibold text-emerald-300">Antigravity CLI (`agy.exe`) — Khuyên dùng</span>
-            <span id="ai-agy-status" class="mono text-[11px] text-zinc-400">Đang kiểm tra...</span>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-zinc-400 mb-1">Antigravity Model</label>
-              <select id="ai-agy-model" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100">
-                <option value="gemini-4-hydrogen-medium" selected>Gemini 4 Hydrogen (Medium)</option>
+          <section id="ai-codex-panel" hidden class="space-y-3" aria-label="Codex CLI">
+            <button id="btn-test-codex" type="button" onclick="testCodexCli(this)" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra Codex CLI trên máy chạy app</button>
+            <details id="ai-codex-advanced" class="ai-settings-disclosure">
+              <summary>Tùy chỉnh model Codex</summary>
+              <label for="ai-codex-model" class="block text-zinc-300 mb-1">Tên model</label>
+              <input id="ai-codex-model" type="text" maxlength="80" placeholder="Để trống để dùng mặc định" class="ai-settings-input" />
+            </details>
+          </section>
+
+          <section id="ai-agy-panel" class="space-y-3" aria-label="Antigravity">
+            <button id="btn-test-agy" type="button" onclick="testAgyConnection()" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra Antigravity trên máy chạy app</button>
+            <details id="ai-agy-advanced" class="ai-settings-disclosure">
+              <summary>Tùy chỉnh Antigravity</summary>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div class="min-w-0"><label for="ai-agy-model" class="block text-zinc-300 mb-1">Model</label>
+                  <select id="ai-agy-model" class="ai-settings-input"><option value="gemini-4-hydrogen-medium" selected>Gemini 4 Hydrogen (Medium)</option>
                 <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
                 <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
                 <option value="gemini-4-neon-medium">Gemini 4 Neon (Medium)</option>
-                <option value="claude-sonnet-5-5-medium">Claude Sonnet 5.5 (Medium)</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-zinc-400 mb-1">Reasoning Effort (`--effort`)</label>
-              <select id="ai-agy-effort" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100">
-                <option value="low">low</option>
+                <option value="claude-sonnet-5-5-medium">Claude Sonnet 5.5 (Medium)</option></select></div>
+                <div class="min-w-0"><label for="ai-agy-effort" class="block text-zinc-300 mb-1">Mức suy luận</label>
+                  <select id="ai-agy-effort" class="ai-settings-input"><option value="low">low</option>
                 <option value="medium" selected>medium (Cân bằng)</option>
                 <option value="high">high</option>
                 <option value="xhigh">xhigh</option>
-                <option value="max">max</option>
-              </select>
-            </div>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] text-zinc-400">Mỗi lượt gọi CLI cần ~30s khởi động agent.</span>
-            <button id="btn-test-agy" type="button" onclick="testAgyConnection()" class="px-3 py-1.5 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-xs font-medium text-white">Test Antigravity CLI</button>
-          </div>
-        </div>
+                <option value="max">max</option></select></div>
+              </div>
+            </details>
+          </section>
 
-        <div class="space-y-3 pt-1">
-          <div class="flex items-center justify-between">
-            <label class="font-medium text-zinc-200">Gemini API Key (Tùy chọn chạy nhanh không qua CLI)</label>
-            <span id="ai-key-status" class="mono text-[11px] text-zinc-400">Chưa nhập key</span>
-          </div>
-          <div class="flex gap-2">
-            <input id="ai-gemini-key" type="password" placeholder="Dán Gemini API Key (AIza...)" class="flex-1 rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-xs text-zinc-100 mono focus:outline-none focus:border-indigo-500" />
-            <button type="button" onclick="clearGeminiKey()" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-rose-900/50 border border-zinc-700 text-zinc-300">Xóa key</button>
-          </div>
+          <details id="ai-fallback-settings" class="ai-settings-disclosure">
+            <summary>CLI dự phòng</summary>
+            <label class="flex min-h-11 items-center gap-3 text-zinc-200">
+              <input id="ai-provider-fallback" type="checkbox" class="w-5 h-5 shrink-0 accent-indigo-500" />
+              <span id="ai-fallback-label">Dùng CLI dự phòng khi gặp lỗi</span>
+            </label>
+          </details>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-zinc-400 mb-1">Gemini Model</label>
-              <select id="ai-gemini-model" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100">
-                <option value="gemini-2.5-flash">gemini-2.5-flash (Nhanh & Chuẩn)</option>
+          <details id="ai-gemini-settings" class="ai-settings-disclosure">
+            <summary>Gemini API</summary>
+            <div class="space-y-3">
+              <label for="ai-gemini-key" class="block text-zinc-300">API Key</label>
+              <p id="ai-key-status" class="text-xs text-zinc-300">Chưa nhập key</p>
+              <input id="ai-gemini-key" type="password" placeholder="Nhập Gemini API Key" class="ai-settings-input" />
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div class="min-w-0"><label for="ai-gemini-model" class="block text-zinc-300 mb-1">Model Gemini</label>
+                  <select id="ai-gemini-model" class="ai-settings-input"><option value="gemini-2.5-flash">gemini-2.5-flash (Nhanh & Chuẩn)</option>
                 <option value="gemini-2.5-pro">gemini-2.5-pro (Phân tích sâu nhất)</option>
-                <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Siêu tiết kiệm)</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-zinc-400 mb-1">Effort (Thinking Budget)</label>
-              <select id="ai-gemini-effort" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100">
-                <option value="low">low (Nhanh — 512 tokens)</option>
+                <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Siêu tiết kiệm)</option></select></div>
+                <div class="min-w-0"><label for="ai-gemini-effort" class="block text-zinc-300 mb-1">Mức suy luận</label>
+                  <select id="ai-gemini-effort" class="ai-settings-input"><option value="low">low (Nhanh — 512 tokens)</option>
                 <option value="medium" selected>medium (Cân bằng — 2048 tokens)</option>
-                <option value="high">high (Kỹ lưỡng — 8192 tokens)</option>
-              </select>
+                <option value="high">high (Kỹ lưỡng — 8192 tokens)</option></select></div>
+              </div>
+              <button id="btn-test-gemini" type="button" onclick="testGeminiConnection()" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra Gemini API</button>
+              <button type="button" onclick="clearGeminiKey()" class="ai-settings-action w-full text-rose-200 bg-zinc-800">Xóa Gemini API Key</button>
+              <p id="ai-test-result" role="status" class="hidden break-words text-sm text-zinc-300"></p>
             </div>
-          </div>
+          </details>
 
-          <div id="ai-test-result" class="hidden p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] mono text-zinc-300"></div>
-        </div>
+          <details class="ai-settings-disclosure">
+            <summary>Thông tin hệ thống</summary>
+            <p class="text-zinc-300">F5-TTS tạo giọng và Faster-Whisper nhận dạng lời thoại trên máy chạy app.</p>
+          </details>
+        </fieldset>
       </div>
-      <div class="px-5 py-3.5 border-t border-zinc-800 bg-studio-panel flex flex-wrap items-center justify-between gap-2">
-        <button id="btn-test-gemini" type="button" onclick="testGeminiConnection()" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200">Kiểm tra kết nối</button>
-        <button type="button" onclick="saveAiSettings()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white">Lưu cấu hình AI</button>
-      </div>
+      <footer class="ai-settings-footer shrink-0 border-t border-zinc-800 bg-studio-panel">
+        <p id="ai-settings-note" role="status" class="text-xs text-zinc-300 mb-2">Áp dụng khi thêm tác vụ mới.</p>
+        <button id="ai-settings-save" type="button" onclick="saveAiSettings()" disabled class="ai-settings-action w-full bg-indigo-600 font-semibold text-white">Lưu cho tác vụ mới</button>
+      </footer>
     </div>
   </div>
 
@@ -3717,96 +3726,254 @@
       }
     }
 
-    async function openAiSettingsModal() {
+    const aiProviderNames = { agy: 'Antigravity', codex: 'Codex CLI' };
+    let aiSettingsSession = null;
+
+    function readAiSettingsForm() {
+      const field = id => document.getElementById(id).value;
+      return {
+        ai_provider: field('ai-provider'),
+        ai_provider_fallback: document.getElementById('ai-provider-fallback').checked,
+        codex_model: field('ai-codex-model').trim(),
+        agy_model: field('ai-agy-model'),
+        agy_effort: field('ai-agy-effort'),
+        gemini_model: field('ai-gemini-model'),
+        gemini_effort: field('ai-gemini-effort'),
+        gemini_api_key: field('ai-gemini-key').trim(),
+      };
+    }
+
+    function aiTestKey(form, provider) {
+      return provider === 'codex' ? form.codex_model : JSON.stringify([form.agy_model, form.agy_effort]);
+    }
+
+    function syncAiSettingsView() {
+      const session = aiSettingsSession;
+      if (!session?.saved) return;
+      const form = readAiSettingsForm();
+      const provider = form.ai_provider;
+      const name = aiProviderNames[provider];
+      const alternate = aiProviderNames[provider === 'codex' ? 'agy' : 'codex'];
+      const saved = aiProviderNames[session.saved.ai_provider];
+      const dirty = JSON.stringify(form) !== JSON.stringify(session.saved);
+      document.getElementById('ai-codex-panel').hidden = provider !== 'codex';
+      document.getElementById('ai-agy-panel').hidden = provider !== 'agy';
+      document.getElementById('ai-settings-saved').textContent = 'Đã lưu cho tác vụ mới · ' + saved;
+      document.getElementById('ai-fallback-label').textContent =
+        'Dùng ' + alternate + ' khi ' + name + ' lỗi hoặc hết hạn mức';
+      document.getElementById('ai-settings-note').textContent = dirty
+        ? name + ' · Có thay đổi chưa lưu'
+        : 'Áp dụng khi thêm tác vụ mới.';
+      document.getElementById('ai-settings-save').disabled = session.saving || !dirty;
+
+      const test = session.tests[provider];
+      const detected = session.detection[provider];
+      const tested = test?.key === aiTestKey(form, provider) ? test : null;
+      document.getElementById('ai-provider-status').textContent =
+        tested?.message || detected?.message || 'Đang kiểm tra trên máy chạy app…';
+      const warning = document.getElementById('ai-provider-warning');
+      warning.hidden = !(tested?.blocked || (!tested && detected?.blocked));
+      warning.textContent = form.ai_provider_fallback
+        ? 'Nếu ' + name + ' vẫn gặp lỗi khi chạy, app sẽ thử ' + alternate + '.'
+        : 'Tác vụ mới có thể dừng ở bước AI. Kiểm tra trên máy chạy app hoặc bật CLI dự phòng.';
+    }
+
+    function syncAiSettingsViewport() {
+      const viewport = window.visualViewport;
+      if (!viewport) return;
       const modal = document.getElementById('ai-settings-modal');
-      modal.classList.remove('hidden');
-      modal.classList.add('flex');
-      document.getElementById('ai-test-result').classList.add('hidden');
-      try {
-        const [cfg, agyData] = await Promise.all([
-          api('/api/config'),
-          api('/api/ai/agy-models').catch(() => ({ available: false, models: [] })),
-        ]);
-        document.getElementById('ai-provider').value = cfg.ai_provider || 'agy';
-        document.getElementById('ai-provider-fallback').checked = !!cfg.ai_provider_fallback;
-        document.getElementById('ai-codex-model').value = cfg.codex_model || '';
-        const agySel = document.getElementById('ai-agy-model');
-        if (agySel && Array.isArray(agyData.models) && agyData.models.length) {
-          agySel.innerHTML = agyData.models
-            .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label || m.id)}</option>`)
-            .join('');
-        }
-        if (agySel) agySel.value = cfg.agy_model || 'gemini-4-hydrogen-medium';
-        document.getElementById('ai-agy-effort').value = cfg.agy_effort || 'medium';
-        const agyStatus = document.getElementById('ai-agy-status');
-        if (agyStatus) {
-          agyStatus.textContent = agyData.available ? 'Sẵn sàng (agy.exe)' : 'Chưa tìm thấy agy.exe';
-          agyStatus.className = agyData.available
-            ? 'mono text-[11px] text-emerald-300'
-            : 'mono text-[11px] text-amber-300';
-        }
-        document.getElementById('ai-gemini-model').value = cfg.gemini_model || 'gemini-2.5-flash';
-        document.getElementById('ai-gemini-effort').value = cfg.gemini_effort || 'medium';
-        document.getElementById('ai-gemini-key').value = '';
-        document.getElementById('ai-key-status').textContent = cfg.gemini_api_key_set
-          ? `Đã lưu key (${cfg.gemini_api_key_masked})`
-          : 'Chưa nhập key (có thể dùng Antigravity CLI)';
-      } catch (e) {
-        toast(e.message, 'error');
+      modal.style.setProperty('--ai-viewport-height', viewport.height + 'px');
+      modal.style.setProperty('--ai-viewport-top', viewport.offsetTop + 'px');
+    }
+
+    function handleAiSettingsKeys(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeAiSettingsModal();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const controls = [...event.currentTarget.querySelectorAll('button, input, select, summary')]
+        .filter(element => !element.matches(':disabled') && element.getClientRects().length);
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
       }
     }
 
-    async function testCodexCli(button) {
-      const status = document.getElementById('ai-codex-status');
-      button.disabled = true;
-      status.textContent = 'Đang kiểm tra đăng nhập và gửi yêu cầu mẫu…';
+    function setAiSettingsSelect(id, value) {
+      const field = document.getElementById(id);
+      if (![...field.options].some(option => option.value === value)) {
+        field.add(new Option(value, value));
+      }
+      field.value = value;
+    }
+
+    async function openAiSettingsModal() {
+      if (aiSettingsSession) return;
+      const modal = document.getElementById('ai-settings-modal');
+      const fields = document.getElementById('ai-settings-fields');
+      const session = { saved: null, saving: false, detection: {}, tests: {}, opener: document.activeElement,
+        bodyOverflow: document.body.style.overflow };
+      aiSettingsSession = session;
+      fields.disabled = true;
+      fields.hidden = true;
+      document.getElementById('ai-settings-save').disabled = true;
+      document.getElementById('btn-test-codex').disabled = false;
+      document.getElementById('btn-test-agy').disabled = false;
+      document.getElementById('ai-settings-saved').textContent = 'Đang tải cấu hình…';
+      document.getElementById('ai-settings-note').textContent = 'Áp dụng khi thêm tác vụ mới.';
+      document.getElementById('ai-test-result').classList.add('hidden');
+      modal.querySelectorAll('details').forEach(details => { details.open = false; });
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      document.body.style.overflow = 'hidden';
+      syncAiSettingsViewport();
+      window.visualViewport?.addEventListener('resize', syncAiSettingsViewport);
+      window.visualViewport?.addEventListener('scroll', syncAiSettingsViewport);
+      document.getElementById('ai-settings-close').focus({ preventScroll: true });
+      document.getElementById('ai-settings-scroll').scrollTop = 0;
       try {
-        const result = await api('/api/ai/codex-test', {
+        const cfg = await api('/api/config');
+        if (aiSettingsSession !== session) return;
+        document.getElementById('ai-provider').value = cfg.ai_provider === 'codex' ? 'codex' : 'agy';
+        document.getElementById('ai-provider-fallback').checked = !!cfg.ai_provider_fallback;
+        document.getElementById('ai-codex-model').value = cfg.codex_model || '';
+        setAiSettingsSelect('ai-agy-model', cfg.agy_model || 'gemini-4-hydrogen-medium');
+        setAiSettingsSelect('ai-agy-effort', cfg.agy_effort || 'medium');
+        setAiSettingsSelect('ai-gemini-model', cfg.gemini_model || 'gemini-2.5-flash');
+        setAiSettingsSelect('ai-gemini-effort', cfg.gemini_effort || 'medium');
+        document.getElementById('ai-gemini-key').value = '';
+        document.getElementById('ai-key-status').textContent = cfg.gemini_api_key_set
+          ? 'Đã lưu key (' + cfg.gemini_api_key_masked + ')' : 'Chưa nhập key';
+        session.saved = readAiSettingsForm();
+        fields.hidden = false;
+        fields.disabled = false;
+        syncAiSettingsView();
+        api('/api/ai/agy-models').then(result => {
+          if (aiSettingsSession !== session) return;
+          const agy = document.getElementById('ai-agy-model');
+          const selected = agy.value;
+          if (result.models?.length) {
+            agy.replaceChildren(...result.models.map(model => new Option(model.label || model.id, model.id)));
+            setAiSettingsSelect('ai-agy-model', selected);
+          }
+          session.detection.agy = result.available
+            ? { message: 'Đã tìm thấy Antigravity. Chưa kiểm tra kết nối.' }
+            : { message: 'Chưa tìm thấy Antigravity trên máy chạy app.', blocked: true };
+          syncAiSettingsView();
+        }).catch(() => {
+          if (aiSettingsSession !== session) return;
+          session.detection.agy = { message: 'Chưa đọc được trạng thái Antigravity.' };
+          syncAiSettingsView();
+        });
+        api('/api/ai/codex-status').then(result => {
+          if (aiSettingsSession !== session) return;
+          session.detection.codex = !result.available
+            ? { message: 'Chưa tìm thấy Codex CLI trên máy chạy app.', blocked: true }
+            : result.authenticated
+              ? { message: 'Codex CLI đã đăng nhập. Chưa kiểm tra kết nối.' }
+              : { message: 'Codex CLI chưa xác nhận đăng nhập trên máy chạy app.', blocked: true };
+          syncAiSettingsView();
+        }).catch(() => {
+          if (aiSettingsSession !== session) return;
+          session.detection.codex = { message: 'Chưa đọc được trạng thái Codex CLI.' };
+          syncAiSettingsView();
+        });
+      } catch (error) {
+        if (aiSettingsSession !== session) return;
+        document.getElementById('ai-settings-saved').textContent = 'Tải cấu hình thất bại';
+        document.getElementById('ai-settings-note').textContent = error.message;
+      }
+    }
+
+    async function testAiProvider(provider, button) {
+      const session = aiSettingsSession;
+      if (!session?.saved) return;
+      const form = readAiSettingsForm();
+      const key = aiTestKey(form, provider);
+      const name = aiProviderNames[provider];
+      session.tests[provider] = { key, message: 'Đang kiểm tra ' + name + ' trên máy chạy app…' };
+      button.disabled = true;
+      syncAiSettingsView();
+      try {
+        const result = await api(provider === 'codex' ? '/api/ai/codex-test' : '/api/ai/test-agy', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: document.getElementById('ai-codex-model').value.trim() }),
+          body: JSON.stringify(provider === 'codex' ? { model: form.codex_model }
+            : { model: form.agy_model, effort: form.agy_effort }),
         });
-        status.textContent = result.ok ? 'Codex CLI đã phản hồi yêu cầu mẫu.' : 'Codex CLI trả kết quả ngoài dự kiến.';
+        session.tests[provider] = result.ok
+          ? { key, message: name + ' · Kiểm tra kết nối thành công.' }
+          : { key, message: name + ' trả kết quả ngoài dự kiến.', blocked: true };
       } catch (error) {
-        status.textContent = error.message;
+        session.tests[provider] = { key, message: error.message, blocked: true };
       } finally {
-        button.disabled = false;
+        if (aiSettingsSession === session) {
+          button.disabled = false;
+          syncAiSettingsView();
+        }
       }
+    }
+
+    function testCodexCli(button) {
+      return testAiProvider('codex', button);
     }
 
     function closeAiSettingsModal() {
+      const session = aiSettingsSession;
+      if (!session) return;
       const modal = document.getElementById('ai-settings-modal');
+      aiSettingsSession = null;
       modal.classList.add('hidden');
       modal.classList.remove('flex');
+      document.body.style.overflow = session.bodyOverflow;
+      window.visualViewport?.removeEventListener('resize', syncAiSettingsViewport);
+      window.visualViewport?.removeEventListener('scroll', syncAiSettingsViewport);
+      session.opener?.focus({ preventScroll: true });
     }
 
     async function saveAiSettings() {
-      const keyInput = document.getElementById('ai-gemini-key').value.trim();
-      const gemini_model = document.getElementById('ai-gemini-model').value;
-      const gemini_effort = document.getElementById('ai-gemini-effort').value;
-      const agy_model = document.getElementById('ai-agy-model').value;
-      const agy_effort = document.getElementById('ai-agy-effort').value;
-      const payload = {
-        gemini_model, gemini_effort, agy_model, agy_effort,
-        ai_provider: document.getElementById('ai-provider').value,
-        ai_provider_fallback: document.getElementById('ai-provider-fallback').checked,
-        codex_model: document.getElementById('ai-codex-model').value.trim(),
-      };
-      if (keyInput) payload.gemini_api_key = keyInput;
+      const session = aiSettingsSession;
+      if (!session?.saved || session.saving) return;
+      session.saving = true;
+      const form = readAiSettingsForm();
+      const payload = { ...form };
+      if (!payload.gemini_api_key) delete payload.gemini_api_key;
+      const fields = document.getElementById('ai-settings-fields');
+      fields.disabled = true;
+      syncAiSettingsView();
       try {
         const cfg = await api('/api/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        document.getElementById('ai-gemini-key').value = '';
-        document.getElementById('ai-key-status').textContent = cfg.gemini_api_key_set
-          ? `Đã lưu key (${cfg.gemini_api_key_masked})`
-          : 'Chưa nhập key (có thể dùng Antigravity CLI)';
-        toast(`Đã lưu AI: agy=${cfg.agy_model} (${cfg.agy_effort}) | Gemini=${cfg.gemini_model}`, 'success');
+        if (aiSettingsSession === session) {
+          document.getElementById('ai-gemini-key').value = '';
+          document.getElementById('ai-key-status').textContent = cfg.gemini_api_key_set
+            ? 'Đã lưu key (' + cfg.gemini_api_key_masked + ')' : 'Chưa nhập key';
+          session.saved = { ...form, ai_provider: cfg.ai_provider || 'agy', gemini_api_key: '' };
+          session.saving = false;
+          fields.disabled = false;
+          syncAiSettingsView();
+          document.getElementById('ai-settings-note').textContent = 'Đã lưu. Tác vụ đã gửi dùng cấu hình đã chốt.';
+        }
         await loadOverview();
-      } catch (e) {
-        toast(e.message, 'error');
+      } catch (error) {
+        if (aiSettingsSession === session) document.getElementById('ai-settings-note').textContent = 'Chưa lưu được. ' + error.message;
+      } finally {
+        if (aiSettingsSession === session && session.saving) {
+          session.saving = false;
+          fields.disabled = false;
+          document.getElementById('ai-settings-save').disabled = false;
+        }
       }
     }
 
@@ -3819,7 +3986,7 @@
           body: JSON.stringify({ gemini_api_key: '' })
         });
         document.getElementById('ai-gemini-key').value = '';
-        document.getElementById('ai-key-status').textContent = 'Chưa nhập key (đang dùng Antigravity)';
+        document.getElementById('ai-key-status').textContent = 'Chưa nhập key';
         toast('Đã xóa Gemini API Key.', 'info');
         await loadOverview();
       } catch (e) {
@@ -3850,7 +4017,7 @@
         toast(e.message, 'error');
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Kiểm tra kết nối';
+        btn.textContent = 'Kiểm tra Gemini API';
       }
     }
 
@@ -3879,34 +4046,8 @@
       if (wCli) wCli.value = `agy -p "/dung-tiktok ${notePart}Chỉ viết 04_workspace/kich_ban.txt, kich_ban_hien_thi.md và edit_plan.json" --model ${model}${effortFlag} --mode auto --dangerously-skip-permissions`;
     }
 
-    async function testAgyConnection() {
-      const btn = document.getElementById('btn-test-agy');
-      const box = document.getElementById('ai-test-result');
-      const model = document.getElementById('ai-agy-model').value;
-      const effort = document.getElementById('ai-agy-effort').value;
-      btn.disabled = true;
-      btn.textContent = 'Đang gọi agy (~30-45s)...';
-      box.classList.remove('hidden');
-      box.textContent = `Đang khởi động Antigravity CLI (${model}, effort=${effort})...`;
-      try {
-        const res = await api('/api/ai/test-agy', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model, effort })
-        });
-        box.textContent = `[OK agy.exe] ${res.model} (effort=${res.effort}, ${Math.round(res.latency_ms / 1000)}s): ${res.reply}`;
-        toast('Antigravity CLI hoạt động bình thường!', 'success');
-      } catch (e) {
-        const msg = String(e.message || '');
-        const hint = msg.includes('Not Found')
-          ? ' -> Server cũ trên cổng 8000 chưa nạp code mới! Hãy đóng cửa sổ terminal Dashboard cũ và mở lại start_dashboard.bat.'
-          : '';
-        box.textContent = `[LỖI agy.exe] ${msg}${hint}`;
-        toast(msg + hint, 'error');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Test Antigravity CLI';
-      }
+    function testAgyConnection() {
+      return testAiProvider('agy', document.getElementById('btn-test-agy'));
     }
 
     async function loadOverview() {

@@ -1920,6 +1920,12 @@ def _longform_cli_request(prompt: str, images: tuple[Path, ...], cfg: dict[str, 
     )
 
 
+@app.get("/api/ai/codex-status")
+def api_codex_status():
+    available = bool(find_codex_cli())
+    return {"available": available, "authenticated": codex_login_ready() if available else False}
+
+
 @app.post("/api/ai/codex-test")
 def api_test_codex(req: AgyTestReq):
     if not find_codex_cli():
