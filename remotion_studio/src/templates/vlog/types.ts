@@ -86,7 +86,7 @@ export type VlogHookTitleProps = {
   aspectRatio?: '16:9' | '9:16';
 };
 
-export type VlogSpeakerBadgeStyle = 'arrow_handdrawn' | 'comic_dots' | 'peek_edge';
+export type VlogSpeakerBadgeStyle = 'arrow_handdrawn' | 'comic_dots' | 'peek_edge' | 'speaker_pop_moments';
 
 export type VlogSpeakerBadgeProps = {
   name: string;
@@ -95,6 +95,8 @@ export type VlogSpeakerBadgeProps = {
   badgeStyle?: VlogSpeakerBadgeStyle;
   side: 'left' | 'right';
   accentColor?: string;
+  leadSec?: number;
+  motion?: 'reaction' | 'comeback' | 'punchline';
   durationSec?: number;
   width?: number;
   height?: number;

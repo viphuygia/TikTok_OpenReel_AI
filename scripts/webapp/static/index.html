@@ -832,12 +832,14 @@
               </div>
             </div>
             <div id="wrap-speaker-badge-style" class="hidden mt-2 rounded-xl bg-amber-950/20 border border-amber-500/30 p-2.5">
-              <label class="block text-[11px] text-amber-200 font-medium mb-1">✨ Kiểu hiển thị nhân vật nói (Sticker Lottie động không khung)</label>
-              <select id="auto-speaker-badge-style" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+              <label for="auto-speaker-badge-style" class="block text-xs text-amber-200 font-medium mb-1">✨ Hiệu ứng nhân vật khi nói</label>
+              <select id="auto-speaker-badge-style" onchange="selectVlogSpeakerBadgeStyle()" aria-describedby="auto-speaker-badge-help" class="w-full min-h-11 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
                 <option value="arrow_handdrawn" selected>🖍️ Mũi tên vẽ tay (Sticker động + Tên nghiêng + Mũi tên trỏ)</option>
                 <option value="comic_dots">💬 Tối giản + 3 chấm thoại (Sticker động + Sóng chấm nhỏ)</option>
                 <option value="peek_edge">👀 Ló đầu từ mép màn hình (Sticker trượt ló bên mép)</option>
+                <option value="speaker_pop_moments">✨ Bật mép đúng câu · Chỉ vài lần</option>
               </select>
+              <p id="auto-speaker-badge-help" class="mt-1.5 text-xs text-zinc-300" role="status"></p>
             </div>
             <div id="wrap-dialogue-persona" class="hidden mt-2 rounded-xl bg-fuchsia-950/20 border border-fuchsia-500/30 p-2.5">
               <label class="block text-[11px] text-fuchsia-200 font-medium mb-1">🗣️ Nhân vật &amp; Xưng hô cặp đôi (Tùy chọn cho Đối thoại 2 người)</label>
@@ -7565,6 +7567,7 @@
         dual_voice_mode: fullCfg.dual_voice_mode || 'by_chapter',
         dialogue_persona: fullCfg.dialogue_persona || '',
         speaker_badge_style: fullCfg.speaker_badge_style || 'arrow_handdrawn',
+        ...(state.pipelineCategory === 'long_vlog' ? { preserve_longform_script: fullCfg.preserve_longform_script } : {}),
         bgm_track: fullCfg.bgm_track,
         title_style: fullCfg.title_style,
         subtitle_style: fullCfg.subtitle_style,
@@ -9015,7 +9018,7 @@
       }
       if (cfg.short_content_mode) setShortContentMode(cfg.short_content_mode);
       if (typeof syncOutputStyleOptionsByMode === 'function') syncOutputStyleOptionsByMode();
-      setChk('chk-longform-preserve-script', cfg.preserve_longform_script);
+      setChk('chk-longform-preserve-script', cfg.preserve_longform_script ?? (cfg.speaker_badge_style === 'speaker_pop_moments'));
       if (cfg.overview_enabled !== undefined) setChk('chk-overview-enabled', !!cfg.overview_enabled);
       if (cfg.overview_mode !== undefined) setVal('longform-overview-mode', cfg.overview_mode || 'trailer_montage');
       if (cfg.overview_duration_sec) {
@@ -9074,6 +9077,7 @@
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
       setVal('auto-speaker-badge-style', cfg.speaker_badge_style || 'arrow_handdrawn');
+      syncVlogSpeakerBadgeHelp();
       if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
       setVal('auto-sfx-level', cfg.sfx_level);
       setVal('auto-transition-level', cfg.transition_level);
@@ -9964,6 +9968,7 @@
         if (cfg.speaker_badge_style) {
           const el = document.getElementById('auto-speaker-badge-style');
           if (el) el.value = cfg.speaker_badge_style;
+          syncVlogSpeakerBadgeHelp();
         }
         if (cfg.color_palette) {
           const el = document.getElementById('longform-color-palette');
@@ -10293,6 +10298,26 @@
       const dMode = String(document.getElementById('auto-dual-voice-mode')?.value || '').trim();
       const wrapPers = document.getElementById('wrap-dialogue-persona');
       if (wrapPers) wrapPers.classList.toggle('hidden', !(secVal && dMode === 'dialogue'));
+      syncVlogSpeakerBadgeHelp();
+    }
+
+    function syncVlogSpeakerBadgeHelp() {
+      const style = document.getElementById('auto-speaker-badge-style');
+      const help = document.getElementById('auto-speaker-badge-help');
+      const isPop = style.value === 'speaker_pop_moments';
+      const dialogue = document.getElementById('auto-dual-voice-mode').value === 'dialogue';
+      help.textContent = isPop
+        ? 'Sticker bật từ giữa cạnh trái ở vài câu đáp nổi bật. ' + (dialogue ? '' : 'Hợp nhất với Đối thoại / Tung hứng. ')
+          + 'Bỏ chọn Giữ kịch bản cũ nếu muốn viết lời mới.'
+        : 'Hiện sticker theo lượt nói. Cách viết lời thoại nằm ở mục Kiểu chia 2 giọng.';
+    }
+
+    function selectVlogSpeakerBadgeStyle() {
+      if (document.getElementById('auto-speaker-badge-style').value === 'speaker_pop_moments') {
+        document.getElementById('chk-longform-preserve-script').checked = true;
+      }
+      syncVlogSpeakerBadgeHelp();
+      if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
     }
 
     function updateDraftSkipPrivacyUi() {

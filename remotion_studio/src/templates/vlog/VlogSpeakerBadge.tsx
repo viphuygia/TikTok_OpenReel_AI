@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { loadProjectFonts } from '../../fonts';
 import { SharedLottieSticker, resolveLottieStem } from '../../components/SharedLottieSticker';
 import { VlogSpeakerBadgeProps } from './types';
@@ -13,9 +13,11 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   badgeStyle = 'arrow_handdrawn',
   side = 'left',
   accentColor = '#F59E0B',
+  leadSec = 0.16,
+  motion = 'reaction',
 }) => {
   const frame = useCurrentFrame();
-  const { durationInFrames, width, height } = useVideoConfig();
+  const { durationInFrames, width, height, fps } = useVideoConfig();
   const isLandscape = width > height;
   const isRight = side === 'right';
 
@@ -56,6 +58,46 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
     paintOrder: 'stroke fill',
     textShadow: `0 3px 10px rgba(0,0,0,0.85), 0 0 12px ${accentColor}88`,
   };
+
+  if (badgeStyle === 'speaker_pop_moments') {
+    const size = isLandscape ? 138 : 124;
+    const introFrames = Math.max(3, Math.round(leadSec * fps));
+    const outroFrames = Math.max(4, Math.round(0.23 * fps));
+    const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+    const into = interpolate(frame, [0, introFrames], [0, 1], {
+      ...clamp, easing: Easing.out(Easing.cubic),
+    });
+    const exit = interpolate(frame, [durationInFrames - outroFrames - 1, durationInFrames - 1], [0, 1], {
+      ...clamp, easing: Easing.in(Easing.quad),
+    });
+    const overshoot = motion === 'punchline' ? 1.17 : motion === 'comeback' ? 1.10 : 1.06;
+    const hit = interpolate(frame, [introFrames, introFrames + 3, introFrames + 9], [0.94, overshoot, 1], clamp);
+    const slide = (into - 1 - exit) * (size + 140);
+    const angle = (motion === 'comeback' ? -16 : motion === 'punchline' ? 10 : -5) * (1 - into + exit);
+    const accentOpacity = interpolate(frame, [0, introFrames, introFrames + 8], [0, 0.8, 0], clamp);
+    return (
+      <AbsoluteFill style={{ pointerEvents: 'none' }}>
+        <div style={{
+          position: 'absolute', left: isLandscape ? 38 : 22, top: motion === 'comeback' ? '43%' : '46%',
+          display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: size,
+          transform: `translateX(${slide}px) translateY(-50%) rotate(${angle}deg) scale(${hit})`,
+          opacity: 1 - exit,
+        }}>
+          <div style={{ position: 'absolute', inset: 0, opacity: accentOpacity, pointerEvents: 'none' }}>
+            <svg width={size + 25} height={size} viewBox="0 0 145 120" fill="none" aria-hidden="true">
+              <path d="M115 26l17-13m-9 31 18-5m-18 22 16 3" stroke={accentColor} strokeWidth="5" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div style={{ filter: 'drop-shadow(0 5px 9px rgba(0,0,0,0.65))' }}>
+            <SharedLottieSticker stem={lottieStem} size={size} startFrame={0} />
+          </div>
+          <span style={{ ...labelStyle, color: accentColor, maxWidth: size + 48, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {name}
+          </span>
+        </div>
+      </AbsoluteFill>
+    );
+  }
 
   if (safeStyle === 'peek_edge') {
     const peekSize = isLandscape ? 90 : 78;

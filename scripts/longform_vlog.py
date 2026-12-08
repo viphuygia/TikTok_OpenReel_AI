@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from bisect import bisect_left
 from difflib import SequenceMatcher
 import json
 import math
@@ -2697,6 +2698,7 @@ def generate_longform_chapter_script(
             '  * XƯNG HÔ LỒNG NHẸ GIỮA CÂU (~30% LƯỢT): Khi cần chủ ngữ, đặt đại từ nhẹ nhàng ở giữa câu (`anh/em`, `tụi mình`, `ông/tôi`, `cậu/tớ` đúng vai của Vibe & Persona) thay vì kêu tên đầu câu.\n'
             '  * Trong JSON trả về BẮT BUỘC có trường `"dialogue_cast": {"A": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}, "B": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}}` để hiển thị nhãn phụ đề & sticker người đang nói.\n'
             '  * Mỗi phần tử trong `"narration_blocks"` BẮT BUỘC có trường `"speaker": "A"` hoặc `"speaker": "B"`.\n'
+            '  * Có thể thêm `"visual_highlight"` bằng `"reaction"`, `"comeback"` hoặc `"punchline"` cho một vài câu đắt khi đổi người nói. Chỉ đánh dấu câu tự nhiên đã cần cho kịch bản. Không thêm câu chỉ để tạo hiệu ứng.\n'
             f"  * Viết các lượt ĐỐI ĐÁP NGẮN GỌN ở cảnh B-roll (tham khảo {dlg_turns_target} lượt/chương; nếu Dồn dập, theo ngân sách từng chương bên dưới; 10–16 từ/lượt), gom thành các cụm tung hứng nhanh A↔B liên tiếp nhau (cách 1 cụm 0.25–0.45 `offset_ratio`) để tạo cảm giác trò chuyện thật cuốn hút.\n"
             '  * CẤM độc thoại 3 lượt liên tiếp cùng 1 speaker, CẤM 2 người nói lặp ý nhau, và TUYỆT ĐỐI KHÔNG viết chữ "A:" hoặc "B:" vào trong `"text"`.\n'
         )
@@ -3272,6 +3274,9 @@ def generate_longform_chapter_script(
                         )
                 if norm_spk:
                     blk_clean["speaker"] = norm_spk
+                    highlight = blk.get("visual_highlight")
+                    if dialogue_mode and highlight in ("reaction", "comeback", "punchline"):
+                        blk_clean["visual_highlight"] = highlight
                 clean_blocks.append(blk_clean)
 
         if not clean_blocks:
@@ -4328,6 +4333,7 @@ def build_longform_voice_and_srt(
                         "emotion": _resolve_emotion_prosody(blk_emotion, disp_txt)[0],
                         "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
                         "anchor_sec": blk.get("anchor_sec"),
+                        "visual_highlight": blk.get("visual_highlight"),
                         "coverage_fill": bool(blk.get("coverage_fill")),
                         "pcm": blk_pcm,
                         "duration": len(blk_pcm) / float(sr),
@@ -4565,7 +4571,11 @@ def build_longform_voice_and_srt(
                 if abs_en <= abs_st + 0.15:
                     continue
                 placed_sentences.append((abs_st, abs_en, s_disp))
-                speaker_windows.append([round(abs_st, 2), round(abs_en, 2), int(cur_slot_c)])
+                window = [round(abs_st, 2), round(abs_en, 2), int(cur_slot_c)]
+                highlight = b_info.get("visual_highlight")
+                if s_i == 0 and dmode == "dialogue" and highlight in ("reaction", "comeback", "punchline"):
+                    window.append(highlight)
+                speaker_windows.append(window)
                 chap_sent_windows.setdefault(ch_idx, []).append((abs_st, abs_en))
                 s_tags = b_sfx_list[s_i] if s_i < len(b_sfx_list) else []
                 for tg in s_tags:
@@ -5094,6 +5104,94 @@ def _pick_speaker_lottie_pair(seed_key: str) -> tuple[str, str]:
     return (pool[idx_a], pool[idx_b])
 
 
+SPARSE_SPEAKER_BADGE_STYLE = "speaker_pop_moments"
+SPEAKER_BADGE_STYLES = ("arrow_handdrawn", "comic_dots", "peek_edge", SPARSE_SPEAKER_BADGE_STYLE)
+_SPEAKER_REACTION = re.compile(r"^(?:ủa|ai dè|thiệt luôn|thật á|hả|hên là|trời ơi)\b", re.I)
+_SPEAKER_COMEBACK = re.compile(r"^(?:khoan(?: đã)?|chứ sao|chuẩn luôn|công nhận|đâu có|thì ra|vậy hả)\b", re.I)
+
+
+def _select_speaker_pop_moments(
+    plan: dict[str, Any], speaker_windows: list[Any], caption_sentences: list[Any],
+) -> list[dict[str, Any]]:
+    total = float(plan.get("target_duration_sec") or 0)
+    main_start, main_end = plan.get("main_window") or (0.0, total)
+    low, high = float(main_start), min(total, float(main_end))
+    if high - low >= 20:
+        low, high = low + 4.8, high - 6.0
+
+    turns = []
+    for row in speaker_windows:
+        if not isinstance(row, (list, tuple)):
+            continue
+        try:
+            start, end, slot = float(row[0]), float(row[1]), int(row[2])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if slot in (0, 1) and 0 <= start < end <= total + 0.1:
+            turns.append((start, end, slot, row[3] if len(row) > 3 else ""))
+    turns.sort(key=lambda turn: turn[0])
+    if len({turn[2] for turn in turns}) < 2:
+        return []
+
+    captions = []
+    for row in caption_sentences:
+        if not isinstance(row, (list, tuple)):
+            continue
+        try:
+            cap_start, cap_end = float(row[0]), float(row[1])
+            if 0 <= cap_start < cap_end <= total + 0.1:
+                captions.append((cap_start, cap_end, str(row[2]).strip()))
+        except (TypeError, ValueError, IndexError):
+            continue
+    captions.sort(key=lambda item: item[0])
+    caption_starts = [item[0] for item in captions]
+    chapter_starts = [
+        float(ch["start_sec"]) for ch in plan.get("chapters") or []
+        if isinstance(ch, dict) and ch.get("start_sec") is not None
+    ]
+
+    candidates = []
+    for previous, turn in zip(turns, turns[1:]):
+        start, end, slot, marker = turn
+        if previous[2] == slot or not -0.02 <= start - previous[1] <= 1.8 or not low <= start < high:
+            continue
+        if any(start - 2.8 <= boundary <= end + 0.12 for boundary in chapter_starts):
+            continue
+        caption_index = bisect_left(caption_starts, start - 0.09)
+        if caption_index < len(captions) and captions[caption_index][0] < end - 0.15:
+            cap_start, cap_end, text = captions[caption_index]
+            start, end = max(start, cap_start), min(end + 0.14, cap_end)
+        else:
+            text = ""
+        marked = marker in ("reaction", "comeback", "punchline")
+        if not marked:
+            if _SPEAKER_REACTION.match(text):
+                marker = "reaction"
+            elif _SPEAKER_COMEBACK.match(text):
+                marker = "comeback"
+            else:
+                continue
+        if end - start < 0.5:
+            continue
+        begins = max(low, previous[1], start - 0.16)
+        ends = min(high, end + 0.20, start + 2.8)
+        if ends - begins < 0.5:
+            continue
+        candidates.append((marked, start, {
+            "start_sec": round(begins, 3), "duration_sec": round(ends - begins, 3),
+            "lead_sec": round(max(0.0, start - begins), 3), "slot": slot, "motion": marker,
+        }))
+
+    limit = max(1, min(6, math.ceil((high - low) / 65)))
+    chosen = []
+    for _, _, event in sorted(candidates, key=lambda item: (-item[0], item[1])):
+        if all(abs(event["start_sec"] - other["start_sec"]) >= 25 for other in chosen):
+            chosen.append(event)
+            if len(chosen) >= limit:
+                break
+    return sorted(chosen, key=lambda event: event["start_sec"])
+
+
 def render_vlog_remotion_overlays(
     plan: dict[str, Any],
     chapter_script: dict[str, Any],
@@ -5109,6 +5207,7 @@ def render_vlog_remotion_overlays(
     speaker_badge_style: str = "arrow_handdrawn",
     cancel_event: Any = None,
     resource_cb: Any = None,
+    caption_sentences: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
@@ -5527,8 +5626,44 @@ def render_vlog_remotion_overlays(
         outro_dur,
     )
 
-    # 4. Dual-speaker animated corner badges (2 seamless loop WebMs toggled across active speaker windows)
+    # 4. Speaker stickers for selected reactions or for every active turn.
     if stk_mode != "off" and isinstance(speaker_windows, list) and speaker_windows:
+        eff_badge_style = str(speaker_badge_style or "arrow_handdrawn").strip().lower()
+        if eff_badge_style not in SPEAKER_BADGE_STYLES:
+            eff_badge_style = "arrow_handdrawn"
+        if eff_badge_style == SPARSE_SPEAKER_BADGE_STYLE:
+            moments = _select_speaker_pop_moments(plan, speaker_windows, caption_sentences or [])
+            if not moments:
+                return overlays
+            cast = chapter_script.get("dialogue_cast")
+            cast = cast if isinstance(cast, dict) else {}
+            names = [
+                (str(cast[key].get("name") or "").strip()[:14] if isinstance(cast.get(key), dict) else "")
+                or f"Dẫn {key}"
+                for key in ("A", "B")
+            ]
+            stems = _pick_speaker_lottie_pair(f"{chapter_script.get('video_title') or ''}|{'|'.join(names)}|{channel_name}")
+            _, _, color_a, color_b = _resolve_speaker_b_palette(
+                "", accent_color, str(vd.get("secondary_accent_color") or ""),
+            )
+            for event in moments:
+                slot = event["slot"]
+                duration = event["duration_sec"]
+                lead = event["lead_sec"]
+                motion = event["motion"]
+                file_key = f"{slot}_{motion}_{duration:.3f}_{lead:.3f}".replace(".", "_")
+                _render_one(
+                    "VlogSpeakerBadge",
+                    {
+                        "name": names[slot], "emoji": "🎙️",
+                        "lottieStem": stems[slot], "badgeStyle": eff_badge_style, "side": "left",
+                        "accentColor": (color_a, color_b)[slot], "durationSec": duration,
+                        "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                    },
+                    f"speaker_pop_{file_key}.webm", event["start_sec"], duration,
+                )
+            return overlays
+
         wins_a = _merge_speaker_slot_windows(speaker_windows, 0, total_dur)
         wins_b = _merge_speaker_slot_windows(speaker_windows, 1, total_dur)
         if wins_a and wins_b:
@@ -5541,9 +5676,6 @@ def render_vlog_remotion_overlays(
             emoji_a = str(cast_a.get("emoji") or "🎙️").strip()[:4] or "🎙️"
             name_b = str(cast_b.get("name") or "Dẫn B").strip()[:14] or "Dẫn B"
             emoji_b = str(cast_b.get("emoji") or "✨").strip()[:4] or "✨"
-            eff_badge_style = str(speaker_badge_style or "arrow_handdrawn").strip().lower()
-            if eff_badge_style not in ("arrow_handdrawn", "comic_dots", "peek_edge"):
-                eff_badge_style = "arrow_handdrawn"
             stem_a, stem_b = _pick_speaker_lottie_pair(
                 f"{chapter_script.get('video_title') or ''}|{name_a}|{name_b}|{channel_name}"
             )
@@ -7291,6 +7423,7 @@ def render_longform_ffmpeg_vlog(
     progress_cb: Any = None,
     cancel_event: Any = None,
     resource_cb: Any = None,
+    speaker_badge_style: str = "arrow_handdrawn",
 ) -> dict[str, Any]:
     """Render 4K/2K/1080p Vlog master with Remotion transparent overlays, sidechain ducking, & crisp ASS subs."""
     eff_clip_mode = str(clip_audio_mode or ("auto_duck" if keep_clip_audio else "off")).strip().lower()
@@ -7714,7 +7847,8 @@ def render_longform_ffmpeg_vlog(
             and any("speaker_badge_b" in str(ov.get("path") or "") for ov in valid_overlays)
         )
         fb_spk_badges: list[tuple[Path, list[list[float]], bool]] = []
-        if not has_remotion_spk_badges and isinstance(cues_dict.get("speaker_windows"), list):
+        if (speaker_badge_style != SPARSE_SPEAKER_BADGE_STYLE
+                and not has_remotion_spk_badges and isinstance(cues_dict.get("speaker_windows"), list)):
             _total_dur_spk = float(plan.get("target_duration_sec") or 300.0)
             _wins_a_fb = _merge_speaker_slot_windows(cues_dict.get("speaker_windows"), 0, _total_dur_spk)
             _wins_b_fb = _merge_speaker_slot_windows(cues_dict.get("speaker_windows"), 1, _total_dur_spk)

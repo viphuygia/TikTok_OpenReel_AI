@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import ctypes
+import filecmp
 import gc
 import getpass
 import json
@@ -8182,6 +8183,25 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
         return None
 
 
+def _recover_longform_voice_cues(ws_dir: Path, voice_wav: Path) -> dict[str, Any] | None:
+    voice_size = voice_wav.stat().st_size
+    for spec_path in (ws_dir / "_render_snapshots").glob("*/render_spec.json"):
+        saved_wav = spec_path.with_name("tts_voice.wav")
+        try:
+            if saved_wav.stat().st_size != voice_size:
+                continue
+            spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
+            cues = spec.get("audio_cues") if isinstance(spec, dict) else None
+            if (
+                isinstance(cues, dict) and cues.get("speaker_windows") and cues.get("caption_sentences")
+                and filecmp.cmp(saved_wav, voice_wav, shallow=False)
+            ):
+                return {"audio_cues": cues, "narration_coverage": spec.get("narration_coverage")}
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def _repair_dense_narration(
     script: dict[str, Any], plan: dict[str, Any], coverage: dict[str, Any], images: tuple[Path, ...],
 ) -> tuple[dict[str, Any], int]:
@@ -8697,6 +8717,7 @@ def _execute_longform_vlog_pipeline(
             except Exception:
                 ch_script = None
 
+        reused_longform_script = ch_script is not None
         if ch_script is None:
             _step2_sec_v = str(getattr(req, "secondary_voice_preset", "") or "").strip()
             _step2_dmode = str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower()
@@ -8871,6 +8892,7 @@ def _execute_longform_vlog_pipeline(
         elif (
             (not is_smoke_test and not is_selective_draft)
             and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok)
+            and reused_longform_script
             and not bool(getattr(req, "force_tts", False))
             and proj_tts_wav.exists()
             and proj_tts_wav.stat().st_size > 1024
@@ -8884,6 +8906,11 @@ def _execute_longform_vlog_pipeline(
                         voice_res = {"audio_cues": _ck["audio_cues"], "narration_coverage": _ck.get("narration_coverage")}
                 except Exception:
                     pass
+            if (
+                not (voice_res or {}).get("audio_cues", {}).get("speaker_windows")
+                and getattr(req, "speaker_badge_style", "") == _lf.SPARSE_SPEAKER_BADGE_STYLE
+            ):
+                voice_res = _recover_longform_voice_cues(proj_ws, proj_tts_wav) or voice_res
             _update_pipeline(
                 step_status=(3, "done", "✅ Checkpoint: Giữ giọng & phụ đề" if _ckpt_resume_ok else "✅ Giữ nguyên giọng & phụ đề đã có"),
                 percent=66,
@@ -9125,7 +9152,7 @@ def _execute_longform_vlog_pipeline(
         eff_title_on_opening = bool(ins_title_on_opening and op_fp is not None)
 
         eff_speaker_badge_style = str(getattr(req, "speaker_badge_style", "arrow_handdrawn") or "arrow_handdrawn").strip().lower()
-        if eff_speaker_badge_style not in ("arrow_handdrawn", "comic_dots", "peek_edge"):
+        if eff_speaker_badge_style not in _lf.SPEAKER_BADGE_STYLES:
             eff_speaker_badge_style = "arrow_handdrawn"
 
         import hashlib as _hl
@@ -9146,6 +9173,9 @@ def _execute_longform_vlog_pipeline(
         ov_dir = lf_resume_root / f"ov_{ov_hash}"
         if not bool(getattr(req, "resume_from_checkpoint", False)):
             shutil.rmtree(ov_dir, ignore_errors=True)
+        speaker_cues = eff_audio_cues if isinstance(eff_audio_cues, dict) else {}
+        if req_mute_voice and eff_speaker_badge_style == _lf.SPARSE_SPEAKER_BADGE_STYLE:
+            speaker_cues = {}
         overlays = _lf.render_vlog_remotion_overlays(
             plan=ar_plan,
             chapter_script=ch_script,
@@ -9157,7 +9187,8 @@ def _execute_longform_vlog_pipeline(
             disclaimer_text=eff_disclaimer,
             skip_intro_overlay=eff_title_on_opening,
             series_badge=series_badge_label,
-            speaker_windows=(eff_audio_cues.get("speaker_windows") if isinstance(eff_audio_cues, dict) else None),
+            speaker_windows=speaker_cues.get("speaker_windows"),
+            caption_sentences=speaker_cues.get("caption_sentences"),
             speaker_badge_style=eff_speaker_badge_style,
             resource_cb=_report_pipeline_resources,
             cancel_event=PIPELINE_CANCEL_EVENT,
@@ -9166,6 +9197,12 @@ def _execute_longform_vlog_pipeline(
         _update_pipeline(
             log_line=f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion ({stk_rendered} Sticker Lottie).",
         )
+        if eff_speaker_badge_style == _lf.SPARSE_SPEAKER_BADGE_STYLE:
+            pops = sum(Path(ov["path"]).name.startswith("speaker_pop_") for ov in overlays)
+            pop_status = f"{pops} điểm nhấn nhân vật."
+            if not req_mute_voice and not speaker_cues.get("speaker_windows"):
+                pop_status = "Chưa có mốc đổi người nói cho bản giọng này."
+            _update_pipeline(log_line=f"[Bật mép đúng câu] {cur_ar} · {pop_status}")
         _vibe_slug_map = {
             "vlog_genz": "genz",
             "detective_mystery": "detective",
@@ -9218,6 +9255,7 @@ def _execute_longform_vlog_pipeline(
             project_root=proj_root,
             subtitle_lang=req_sub_lang,
             audio_cues=(None if req_mute_voice else eff_audio_cues),
+            speaker_badge_style=eff_speaker_badge_style,
             pacing_preset=eff_pacing,
             keep_clip_audio=eff_keep_clip_audio,
             clip_audio_mode=eff_clip_audio_mode,
@@ -11624,7 +11662,7 @@ PIPELINE_DEFAULT_KEYS = (
     "face_blur_enabled", "face_blur_mode", "face_blur_style", "face_blur_icon",
     "face_blur_padding", "face_blur_hold_sec",
     "plate_blur_enabled", "plate_blur_mode", "plate_blur_style",
-    "short_content_mode", "longform_random_mode", "longform_random_count",
+    "short_content_mode", "longform_random_mode", "longform_random_count", "preserve_longform_script",
 )
 
 
@@ -13222,6 +13260,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 project_root=p_root,
                 subtitle_lang=str(spec.get("subtitle_lang") or "vi"),
                 audio_cues=(None if mute_voice else spec.get("audio_cues")),
+                speaker_badge_style=str(spec.get("speaker_badge_style") or "arrow_handdrawn"),
                 pacing_preset=str(spec.get("pacing_preset") or "auto"),
                 keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
                 clip_audio_mode=str(spec.get("clip_audio_mode") or ("auto_duck" if spec.get("keep_clip_audio") else "off")),
@@ -13387,6 +13426,10 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
             try:
                 clean_rebuilt = ws_dir / f".tmp_clean_ins_{int(time.time())}_{out_name}"
                 ov_dir_ins.mkdir(parents=True, exist_ok=True)
+                speaker_cues_ins = spec.get("audio_cues") if isinstance(spec.get("audio_cues"), dict) else {}
+                speaker_style_ins = str(spec.get("speaker_badge_style") or "arrow_handdrawn")
+                if spec.get("mute_voice") and speaker_style_ins == _lf.SPARSE_SPEAKER_BADGE_STYLE:
+                    speaker_cues_ins = {}
                 rebuilt_overlays = _lf.render_vlog_remotion_overlays(
                     plan=snap["plan"],
                     chapter_script=ch_sc,
@@ -13398,8 +13441,9 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     disclaimer_text=str(spec.get("disclaimer_text") or ""),
                     skip_intro_overlay=eff_title_on_op,
                     series_badge=ser_badge_txt,
-                    speaker_windows=((spec.get("audio_cues") or {}).get("speaker_windows") if isinstance(spec.get("audio_cues"), dict) else None),
-                    speaker_badge_style=str(spec.get("speaker_badge_style") or "arrow_handdrawn"),
+                    speaker_windows=speaker_cues_ins.get("speaker_windows"),
+                    caption_sentences=speaker_cues_ins.get("caption_sentences"),
+                    speaker_badge_style=speaker_style_ins,
                     cancel_event=PIPELINE_CANCEL_EVENT,
                 )
                 bgm_name_ins = str(spec.get("bgm_track") or "").strip()
@@ -13423,6 +13467,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     project_root=p_root,
                     subtitle_lang=str(spec.get("subtitle_lang") or "vi"),
                     audio_cues=(None if spec.get("mute_voice") else spec.get("audio_cues")),
+                    speaker_badge_style=speaker_style_ins,
                     pacing_preset=str(spec.get("pacing_preset") or "auto"),
                     keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
                     clip_audio_mode=str(spec.get("clip_audio_mode") or ("auto_duck" if spec.get("keep_clip_audio") else "off")),
@@ -13562,6 +13607,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
             project_root=p_root,
             subtitle_lang=str(spec.get("subtitle_lang") or "vi"),
             audio_cues=spec.get("audio_cues"),
+            speaker_badge_style=str(spec.get("speaker_badge_style") or "arrow_handdrawn"),
             pacing_preset=str(spec.get("pacing_preset") or "auto"),
             keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
             clip_audio_mode=str(spec.get("clip_audio_mode") or ("auto_duck" if spec.get("keep_clip_audio") else "off")),
