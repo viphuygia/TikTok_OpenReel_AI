@@ -5050,6 +5050,7 @@ def render_vlog_remotion_overlays(
     speaker_windows: list[Any] | None = None,
     speaker_badge_style: str = "arrow_handdrawn",
     cancel_event: Any = None,
+    resource_cb: Any = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
@@ -5111,16 +5112,19 @@ def render_vlog_remotion_overlays(
         props_file.write_text(json.dumps(props_dict, ensure_ascii=False), encoding="utf-8")
         part_webm = out_webm.with_suffix(".part.webm")
         part_webm.unlink(missing_ok=True)
-        rem_conc = 2
+        rem_limits = {}
         try:
             from resource_governor import get_effective_limits as _rg_limits
-            rem_conc = int(_rg_limits(is_nvenc=False).get("remotion_concurrency") or 2)
+            rem_limits = _rg_limits(is_nvenc=False)
         except Exception:
             try:
                 from scripts.resource_governor import get_effective_limits as _rg_limits
-                rem_conc = int(_rg_limits(is_nvenc=False).get("remotion_concurrency") or 2)
+                rem_limits = _rg_limits(is_nvenc=False)
             except Exception:
-                rem_conc = 2
+                pass
+        rem_conc = int(rem_limits.get("remotion_concurrency") or 2)
+        if resource_cb:
+            resource_cb(stage="Remotion · đồ họa", mode=rem_limits.get("effective_mode"), workers=rem_conc, encoder="VP9")
         cmd = [
             npx,
             "remotion",
@@ -7195,6 +7199,7 @@ def render_longform_ffmpeg_vlog(
     resume_cache_dir: Path | None = None,
     progress_cb: Any = None,
     cancel_event: Any = None,
+    resource_cb: Any = None,
 ) -> dict[str, Any]:
     """Render 4K/2K/1080p Vlog master with Remotion transparent overlays, sidechain ducking, & crisp ASS subs."""
     eff_clip_mode = str(clip_audio_mode or ("auto_duck" if keep_clip_audio else "off")).strip().lower()
@@ -7257,6 +7262,11 @@ def render_longform_ffmpeg_vlog(
             rg_limits = _rg_limits(target_max_dim=max(target_w, target_h), is_nvenc=(vcodec_seg == "h264_nvenc"))
         except Exception:
             pass
+    def report_resources(stage: str, encoder: str = "", workers: int = 1, **extra: Any) -> None:
+        if resource_cb:
+            resource_cb(stage=stage, mode=rg_limits.get("effective_mode"), encoder=encoder,
+                        workers=workers, threads=ff_threads or None, **extra)
+
     ff_threads = int(rg_limits.get("ffmpeg_threads") or 0)
     thread_args = ["-threads", str(ff_threads)] if ff_threads > 0 else []
     cpu_crf_seg = "28" if is_super_draft else ("16" if max(target_w, target_h) >= 3000 else "18")
@@ -7432,6 +7442,9 @@ def render_longform_ffmpeg_vlog(
 
                 err_msg = ""
                 for a_codec, a_args, a_silent in c_attempts:
+                    if a_codec != vcodec_seg:
+                        report_resources("FFmpeg · xử lý đoạn video", f"{vcodec_seg} / {a_codec}",
+                                         max_workers, fallback=True)
                     cmd = _build_seg_cmd(a_codec, a_args, a_silent)
                     proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, timeout=600)
                     if proc.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
@@ -7539,6 +7552,7 @@ def render_longform_ffmpeg_vlog(
             merged_video = tmp_path / "merged_raw.mkv"
             worker_cap = int(rg_limits.get("ffmpeg_workers") or (2 if (max(target_w, target_h) >= 3000 and vcodec_seg == "h264_nvenc") else 3))
             max_workers = min(worker_cap, max(1, total_segs))
+            report_resources("FFmpeg · xử lý đoạn video", vcodec_seg, max_workers)
             with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
                 futs = [pool.submit(_cut_one_seg, idx, seg) for idx, seg in enumerate(segments, start=1)]
                 try:
@@ -7948,6 +7962,7 @@ def render_longform_ffmpeg_vlog(
                         str(pass_out),
                     ]
                 )
+                report_resources("FFmpeg · ghép đồ họa", vcodec_seg)
                 p_ov = _run_cancellable_subprocess(comp_cmd, cancel_event=cancel_event, timeout=1800)
                 if p_ov.returncode != 0 and vcodec_seg == "h264_nvenc":
                     nv_err = "\n".join(
@@ -7962,6 +7977,7 @@ def render_longform_ffmpeg_vlog(
                         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
                         str(pass_out),
                     ]
+                    report_resources("FFmpeg · ghép đồ họa", "libx264", fallback=True)
                     p_ov = _run_cancellable_subprocess(comp_cmd_cpu, cancel_event=cancel_event, timeout=1800)
                 if p_ov.returncode != 0:
                     err_lines = [
@@ -8111,6 +8127,7 @@ def render_longform_ffmpeg_vlog(
                 )
 
             comp_cmd.extend(["-shortest", "-movflags", "+faststart", str(output_mp4)])
+            report_resources("FFmpeg · hoàn thiện", "copy" if v_map == "0:v" else vcodec_master)
             p_fin = _run_cancellable_subprocess(comp_cmd, cancel_event=cancel_event, timeout=1800)
             if p_fin.returncode != 0 and v_map != "0:v" and vcodec_master == "h264_nvenc":
                 comp_cmd_cpu = comp_cmd[:fin_tail_idx] + [
@@ -8120,6 +8137,7 @@ def render_longform_ffmpeg_vlog(
                     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
                     "-shortest", "-movflags", "+faststart", str(output_mp4),
                 ]
+                report_resources("FFmpeg · hoàn thiện", "libx264", fallback=True)
                 p_fin = _run_cancellable_subprocess(comp_cmd_cpu, cancel_event=cancel_event, timeout=1800)
             if p_fin.returncode != 0:
                 raise RuntimeError(f"FFmpeg master render lỗi: {(p_fin.stderr or '')[-300:]}")

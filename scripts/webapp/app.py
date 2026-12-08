@@ -24,6 +24,7 @@ import threading
 import time
 import unicodedata
 import uuid as _uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -6112,10 +6113,22 @@ def api_remotion_preview_badge(req: RemotionRenderReq):
     }
 
 
+def _report_pipeline_resources(**details: Any) -> None:
+    with PIPELINE_LOCK:
+        previous = PIPELINE_STATE.get("render_resources") or {}
+        if details and all(previous.get(key) == value for key, value in details.items()):
+            return
+        PIPELINE_STATE["render_resources"] = {**details, "sampled_at": int(time.time())} if details else None
+
+
 def _render_by_engine(engine: str) -> dict[str, Any]:
-    if str(engine or "").strip() == "hyperframes":
-        return render_hyperframes_video(rebuild_props=False)
-    return render_remotion_video(rebuild_props=False)
+    try:
+        if str(engine or "").strip() == "hyperframes":
+            _report_pipeline_resources(stage="HyperFrames")
+            return render_hyperframes_video(rebuild_props=False)
+        return render_remotion_video(rebuild_props=False, resource_cb=_report_pipeline_resources)
+    finally:
+        _report_pipeline_resources()
 
 
 class CreateProjectReq(BaseModel):
@@ -8709,6 +8722,7 @@ def _execute_longform_vlog_pipeline(
             series_badge=series_badge_label,
             speaker_windows=(eff_audio_cues.get("speaker_windows") if isinstance(eff_audio_cues, dict) else None),
             speaker_badge_style=eff_speaker_badge_style,
+            resource_cb=_report_pipeline_resources,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         stk_rendered = sum(1 for ov in overlays if "sticker_" in str(ov.get("path") or ""))
@@ -8774,8 +8788,10 @@ def _execute_longform_vlog_pipeline(
             hook_headline=str(ch_script.get("hook_headline") or ""),
             save_base_video_path=base_save_p,
             resume_cache_dir=(None if (snap is not None or is_smoke_test or is_selective_draft) else lf_resume_root),
+            resource_cb=_report_pipeline_resources,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
+        _report_pipeline_resources()
         _av_audit = render_res.get("av_audit") if isinstance(render_res, dict) else None
         if isinstance(_av_audit, dict):
             if _av_audit.get("ok"):
@@ -10250,6 +10266,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 _record_job_history_event(job_item, "running", detail="Đang xử lý...")
                 _sync_pending_queue_locked()
                 job_summary = _job_summary(job_item)
+                PIPELINE_STATE["render_resources"] = None
                 PIPELINE_STATE["active_job"] = job_summary
                 completed_so_far = int(PIPELINE_STATE.get("queue_completed") or 0)
                 total_so_far = max(int(PIPELINE_STATE.get("queue_total") or 0), completed_so_far + 1 + len(LIVE_PIPELINE_QUEUE))
@@ -10966,6 +10983,37 @@ class ResourceProfileReq(BaseModel):
     vram_reserve_mb: int = 1800
 
 
+_RESOURCE_SAMPLE_LOCK = threading.Lock()
+_resource_sample_at = float("-inf")
+_resource_sample: dict[str, Any] = {}
+_resource_disk_sample: tuple[float, int] | None = None
+
+
+def _sample_system_resources(get_limits: Any) -> dict[str, Any]:
+    global _resource_sample_at, _resource_sample, _resource_disk_sample
+    with _RESOURCE_SAMPLE_LOCK:
+        now = time.monotonic()
+        if now - _resource_sample_at < 10:
+            return _resource_sample
+        limits = get_limits(target_max_dim=3840, is_nvenc=True)
+        measures: dict[str, Any] = {"measured_at": int(time.time())}
+        try:
+            import psutil
+            measures["cpu_percent"] = psutil.cpu_percent(interval=0.1)
+            disk = psutil.disk_io_counters()
+            if disk is not None:
+                total = disk.read_bytes + disk.write_bytes
+                if _resource_disk_sample is not None:
+                    started, seen = _resource_disk_sample
+                    measures["disk_mb_sec"] = round(max(0, total - seen) / (now - started) / 1048576, 1)
+                _resource_disk_sample = (now, total)
+        except (ImportError, OSError, RuntimeError):
+            pass
+        _resource_sample_at = now
+        _resource_sample = {"limits": limits, "measures": measures}
+        return _resource_sample
+
+
 @app.get("/api/system/resource-profile")
 def api_get_resource_profile():
     try:
@@ -10973,17 +11021,19 @@ def api_get_resource_profile():
     except ImportError:
         from scripts.resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim
     prof = _load_rp()
-    limits = _get_lim(target_max_dim=3840, is_nvenc=True)
-    return {"ok": True, "profile": prof, "limits": limits}
+    return {"ok": True, "profile": prof, **_sample_system_resources(_get_lim)}
 
 
 @app.post("/api/system/resource-profile")
 def api_save_resource_profile(req: ResourceProfileReq):
+    global _resource_sample_at
     try:
         from resource_governor import save_resource_profile as _save_rp, get_effective_limits as _get_lim
     except ImportError:
         from scripts.resource_governor import save_resource_profile as _save_rp, get_effective_limits as _get_lim
     prof = _save_rp(req.model_dump())
+    with _RESOURCE_SAMPLE_LOCK:
+        _resource_sample_at = float("-inf")
     limits = _get_lim(target_max_dim=3840, is_nvenc=True)
     return {"ok": True, "profile": prof, "limits": limits}
 
@@ -11412,7 +11462,13 @@ def api_pipeline_history_clear():
 @app.get("/api/pipeline/status")
 def api_pipeline_status():
     with PIPELINE_LOCK:
-        return json.loads(json.dumps(PIPELINE_STATE))
+        status = json.loads(json.dumps(PIPELINE_STATE))
+    with REVIEW_360_LOCK:
+        status["review_activity"] = {
+            key: sum(job.get("status") == key for job in REVIEW_360_JOBS.values())
+            for key in ("running", "waiting")
+        }
+    return status
 
 
 # ==============================================================================
@@ -11860,6 +11916,37 @@ def api_download_file(
 
 REVIEW_360_LOCK = threading.Lock()
 REVIEW_360_JOBS: dict[str, dict[str, Any]] = {}
+_AUTO_REVIEW_PENDING: dict[str, tuple[Path, Path]] = {}
+_auto_review_thread: threading.Thread | None = None
+
+
+def _drain_auto_reviews() -> None:
+    global _auto_review_thread
+    try:
+        from resource_governor import get_effective_limits
+    except ImportError:
+        from scripts.resource_governor import get_effective_limits
+
+    while True:
+        with REVIEW_360_LOCK:
+            if not _AUTO_REVIEW_PENDING:
+                _auto_review_thread = None
+                return
+        with PIPELINE_LOCK:
+            busy = bool(PIPELINE_STATE.get("running"))
+        allowed = not busy or get_effective_limits().get("allow_parallel_480p", False)
+        if not allowed:
+            time.sleep(5)
+            continue
+        with REVIEW_360_LOCK:
+            key = next(iter(_AUTO_REVIEW_PENDING))
+            src, dest = _AUTO_REVIEW_PENDING.pop(key)
+            if not src.is_file():
+                REVIEW_360_JOBS.pop(key, None)
+                continue
+            REVIEW_360_JOBS[key] = {"status": "running", "error": ""}
+        _run_review_360_transcode(key, src, dest)
+
 
 
 def _review_480_path(p_root: Path, src_name: str) -> Path:
@@ -11943,19 +12030,24 @@ def _maybe_schedule_auto_360p(p_root: Path, src_mp4: Path) -> bool:
     if dest_path.exists() and dest_path.stat().st_size > 1024:
         return False
     job_key = f"{p_root.name}::{src_mp4.name}"
+    global _auto_review_thread
     with REVIEW_360_LOCK:
-        cur = REVIEW_360_JOBS.get(job_key)
-        if cur and cur.get("status") == "running":
+        cur = REVIEW_360_JOBS.get(job_key) or {}
+        if cur.get("status") in ("waiting", "running"):
             return False
-        REVIEW_360_JOBS[job_key] = {"status": "running", "error": ""}
-    _update_pipeline(log_line=f"[Auto 480p] Bắt đầu tạo bản xem nhanh 480p cho `{src_mp4.name}`...")
-    t = threading.Thread(
-        target=_run_review_360_transcode,
-        args=(job_key, src_mp4, dest_path),
-        daemon=True,
-    )
-    t.start()
+        REVIEW_360_JOBS[job_key] = {"status": "waiting", "error": ""}
+        _AUTO_REVIEW_PENDING[job_key] = (src_mp4, dest_path)
+        if _auto_review_thread is None:
+            _auto_review_thread = threading.Thread(target=_drain_auto_reviews, daemon=True)
+            _auto_review_thread.start()
     return True
+
+
+@lru_cache(maxsize=1024)
+def _probe_gallery_mp4(path: Path, mtime_ns: int, size: int, ctime_ns: int) -> tuple[int, int, float]:
+    # The file signature invalidates stale probes without caching project-specific URLs.
+    meta = probe_media(path)
+    return int(meta["width"]), int(meta["height"]), float(meta["duration_sec"])
 
 
 @app.get("/api/projects/outputs")
@@ -12015,8 +12107,12 @@ def api_list_project_outputs(project_id: str = Query("all")):
             except Exception:
                 hist_map = {}
         for mp4 in mp4s:
-            meta = probe_media(mp4)
-            stat = mp4.stat()
+            try:
+                stat = mp4.stat()
+                width, height, duration = _probe_gallery_mp4(mp4, stat.st_mtime_ns, stat.st_size, stat.st_ctime_ns)
+                meta = {"width": width, "height": height, "duration_sec": duration}
+            except FileNotFoundError:
+                continue
             r_file, r_qual = _find_existing_review_path(p_root, mp4.name)
             r360 = r_file if r_file is not None else _review_480_path(p_root, mp4.name)
             j_key = f"{pid}::{mp4.name}"
@@ -12025,8 +12121,8 @@ def api_list_project_outputs(project_id: str = Query("all")):
                 r360_status = "ready"
                 r360_stat = r_file.stat()
                 r360_size = round(r360_stat.st_size / (1024 * 1024), 2)
-            elif j_info.get("status") == "running":
-                r360_status = "running"
+            elif j_info.get("status") in ("waiting", "running"):
+                r360_status = j_info["status"]
                 r360_size = 0.0
             elif j_info.get("status") == "error":
                 r360_status = "error"
@@ -12166,8 +12262,8 @@ def api_prepare_project_output_360p(payload: dict[str, Any]):
     j_key = f"{pid}::{name}"
     with REVIEW_360_LOCK:
         cur = REVIEW_360_JOBS.get(j_key) or {}
-        if cur.get("status") == "running":
-            return {"ok": True, "status": "running"}
+        if cur.get("status") in ("waiting", "running"):
+            return {"ok": True, "status": cur["status"]}
         REVIEW_360_JOBS[j_key] = {"status": "running", "error": ""}
     t = threading.Thread(target=_run_review_360_transcode, args=(j_key, src_fp, dest_fp), daemon=True)
     t.start()

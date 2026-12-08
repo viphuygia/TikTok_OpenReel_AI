@@ -1142,6 +1142,7 @@ def render_remotion_video(
     output_path: Path | None = None,
     rebuild_props: bool = True,
     overrides: dict[str, Any] | None = None,
+    resource_cb: Any = None,
 ) -> dict[str, Any]:
     """Render full 1080x1920 MP4 via headless Remotion using a script-named output file."""
     if rebuild_props or not FILE_REMOTION_PROPS.exists():
@@ -1163,6 +1164,7 @@ def render_remotion_video(
     rel_out = os.path.relpath(target_output_path, DIR_REMOTION)
     rel_props = os.path.relpath(FILE_REMOTION_PROPS, DIR_REMOTION)
     composition_id = "TikTokInnovation" if props.get("renderEngine") == "remotion_innovation" else "TikTokVideo"
+    _lim: dict[str, Any] = {}
     rem_conc = 2
     rem_cflags = 0
     try:
@@ -1192,6 +1194,8 @@ def render_remotion_video(
     ]
     if browser_exe:
         cmd.append(f"--browser-executable={browser_exe}")
+    if resource_cb:
+        resource_cb(stage="Remotion · clip ngắn", mode=_lim.get("effective_mode"), workers=rem_conc, encoder="H.264")
     t0 = time.time()
     run_kw: dict[str, Any] = {}
     if rem_cflags:

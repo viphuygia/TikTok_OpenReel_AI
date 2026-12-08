@@ -149,7 +149,7 @@ def get_gpu_vram_info() -> dict[str, int | bool]:
     """Query live free/total GPU VRAM (MB) via nvidia-smi."""
     try:
         res = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"],
+            ["nvidia-smi", "--query-gpu=memory.free,memory.total,utilization.gpu", "--format=csv,noheader,nounits"],
             capture_output=True,
             text=True,
             timeout=4,
@@ -158,7 +158,11 @@ def get_gpu_vram_info() -> dict[str, int | bool]:
             first = res.stdout.strip().splitlines()[0]
             parts = [int(x.strip()) for x in first.split(",")[:2]]
             if len(parts) == 2 and parts[1] > 0:
-                return {"available": True, "free_mb": parts[0], "total_mb": parts[1]}
+                info = {"available": True, "free_mb": parts[0], "total_mb": parts[1]}
+                gpu_pct = first.split(",")[-1].strip()
+                if gpu_pct.isdigit():
+                    info["gpu_percent"] = int(gpu_pct)
+                return info
     except Exception:
         pass
     return {"available": False, "free_mb": 0, "total_mb": 0}
@@ -200,7 +204,7 @@ def get_effective_limits(
             "configured_mode": prof["mode"],
             "effective_mode": "eco",
             "ffmpeg_workers": 1,
-            "ffmpeg_threads": max(2, cpu_cnt // 2),
+            "ffmpeg_threads": max(2, min(4, cpu_cnt // 2)),
             "remotion_concurrency": 1,
             "creationflags": below_normal,
             "allow_parallel_480p": False,
