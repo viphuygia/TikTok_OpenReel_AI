@@ -1045,7 +1045,7 @@
       <!-- Mixed Short + Long Render Queue Panel -->
       <div id="auto-queue-panel" class="hidden px-4 sm:px-5 py-3 border-t border-amber-500/35 bg-amber-950/15 space-y-2 max-h-56 sm:max-h-64 overflow-y-auto transition-all">
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span class="font-semibold text-amber-200">📋 Hàng đợi chạy tuần tự (<span id="auto-queue-count">0</span> tác vụ · Ngắn &amp; Dài kết hợp)</span>
+          <span class="font-semibold text-amber-200">📋 Đang chuẩn bị · chưa gửi (<span id="auto-queue-count">0</span> tác vụ · Ngắn &amp; Dài kết hợp)</span>
           <div class="flex items-center gap-1.5">
             <button type="button" id="btn-expand-auto-queue" onclick="toggleExpandAutoQueue()" class="px-2.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-[11px] text-zinc-200">⤢ Mở rộng</button>
             <button type="button" onclick="clearAutoRenderQueue()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-rose-600/35 border border-zinc-700 text-[11px] text-zinc-300 hover:text-rose-200">🗑️ Xóa hàng đợi</button>
@@ -1055,10 +1055,11 @@
       </div>
       <div class="px-3 sm:px-5 py-2.5 sm:py-3 border-t border-zinc-800 flex flex-col items-stretch sm:items-end gap-1.5 sm:gap-2 bg-zinc-950/60 shrink-0">
         <div class="w-full grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-1.5 sm:gap-2">
-          <button type="button" onclick="addCurrentConfigToRenderQueue()" title="Lưu cấu hình Project đang chọn (Ngắn hoặc Dài) vào hàng đợi để chạy ghép nhiều kiểu liên tiếp" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-[11px] sm:text-xs font-semibold text-amber-200 text-center truncate">➕ <span class="sm:hidden">Hàng đợi</span><span class="hidden sm:inline">Thêm vào hàng đợi</span></button>
+          <button type="button" onclick="addCurrentConfigToRenderQueue()" title="Lưu cấu hình Project đang chọn (Ngắn hoặc Dài) vào hàng đợi để chạy ghép nhiều kiểu liên tiếp" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-[11px] sm:text-xs font-semibold text-amber-200 text-center truncate">➕ <span class="sm:hidden">Thêm tác vụ</span><span class="hidden sm:inline">Thêm vào danh sách chuẩn bị</span></button>
           <button type="button" id="btn-auto-series-link" onclick="toggleAutoSeriesPanel()" title="Nhập 1 Brief chung cho 2-6 video, AI đánh giá &amp; nối mạch Tập trước ↔ Tập sau và lưu liên kết" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/45 text-[11px] sm:text-xs font-semibold text-indigo-200 text-center truncate">🔗 <span class="sm:hidden">Series</span><span class="hidden sm:inline">Liên kết Series</span></button>
-          <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số chung hiện tại (Vibe, Tiết tấu, Giọng, Nhạc, Phụ đề, Chất lượng, Che mặt...) làm mặc định cho mọi lần mở sau" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] sm:text-xs font-semibold text-cyan-200 text-center truncate">💾 <span class="sm:hidden">Mặc định</span><span class="hidden sm:inline">Lưu làm mặc định</span></button>
+          <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số chung hiện tại (Vibe, Tiết tấu, Giọng, Nhạc, Phụ đề, Chất lượng, Che mặt...) làm mặc định cho mọi lần mở sau" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] sm:text-xs font-semibold text-cyan-200 text-center truncate">💾 <span class="sm:hidden">Lưu mặc định</span><span class="hidden sm:inline">Lưu làm mặc định</span></button>
         </div>
+        <details hidden id="defaults-receipt" class="text-xs text-zinc-300"><summary class="cursor-pointer"></summary><pre class="max-h-48 overflow-auto"></pre></details>
         <div class="w-full flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-1.5 sm:gap-2">
           <div id="auto-footer-draft-btns" class="hidden order-1 sm:order-2 w-full sm:w-auto relative">
             <div id="selective-draft-popover" class="hidden fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 bottom-20 sm:bottom-full sm:mb-2 sm:w-96 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-zinc-900 border border-fuchsia-500/50 shadow-2xl p-3.5 space-y-2.5 z-50 text-xs">
@@ -3085,6 +3086,9 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             <input id="gallery-search" type="text" oninput="onGalleryFilterChange()" placeholder="🔍 Tìm tên video / project..." class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500" />
+            <select id="gallery-kind" aria-label="Lọc theo loại clip" onchange="onGalleryFilterChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5">
+              <option value="">Mọi loại clip</option><option>Clip ngắn</option><option>Clip dài</option><option>Chưa xác định</option>
+            </select>
             <select id="gallery-filter-aspect" onchange="onGalleryFilterChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
               <option value="all" selected>📐 Mọi tỷ lệ (9:16 &amp; 16:9)</option>
               <option value="9:16">📱 Chỉ Video Dọc (9:16)</option>
@@ -4032,7 +4036,7 @@
     async function loadTab1Files() {
       const dir = document.getElementById('dl-target-dir').value || '02_video_tho';
       const targetPid = state.pipelineRunning && state.uploadTargetProjectId ? state.uploadTargetProjectId : '';
-      document.getElementById('tab1-cur-dir').textContent = targetPid ? `${dir} (Upload -> ${targetPid})` : dir;
+      document.getElementById('tab1-cur-dir').textContent = (targetPid || state.activeProjectId) ? `${dir} · Tải lên ${targetPid || state.activeProjectId}` : dir;
       const tab1Pid = getTab1ProjectId();
       if (tab1Pid) {
         loadFacePrivacyState(tab1Pid, false);
@@ -6931,7 +6935,11 @@
         });
         state._globalPipelineDefaults = { ...defaultsPayload };
         try { localStorage.setItem('openreel_auto_360p', defaultsPayload.auto_render_360p ? '1' : '0'); } catch (e) {}
-        toast(`Đã lưu ${res.saved_keys || 0} thông số mặc định cho mọi lần Tạo Video sau!`, 'success');
+        const receipt = document.getElementById('defaults-receipt');
+        receipt.hidden = false;
+        receipt.querySelector('summary').textContent = 'Đã lưu ' + Object.keys(res.defaults || {}).length + ' thông số mặc định · Xem chi tiết';
+        receipt.querySelector('pre').textContent = JSON.stringify(res.defaults || {}, null, 2);
+        toast('Đã lưu mặc định. Âm lượng nhạc và chế độ âm thanh chi tiết nằm ngoài bộ mặc định.', 'success');
       } catch (e) {
         toast(e.message, 'error');
       } finally {
@@ -8558,6 +8566,15 @@
       const p1Id = selected[0].id;
       const p1Cfg = state.projConfigMap[p1Id];
       if (!p1Cfg) return;
+      const targets = selected.slice(1).map(item => item.name || item.id).join(', ');
+      if (!confirm([
+        'Áp dụng từ ' + (selected[0].name || p1Id) + ' sang ' + targets + '?',
+        'Sao chép các thiết lập chung như giọng, nhạc, phụ đề và chất lượng.',
+        'Giữ clip, thứ tự, tiêu đề, mô tả và các đối tượng che đã chọn của từng project.',
+        'Giữ bật/tắt che mặt của đích. Bật/tắt che biển số lấy từ nguồn.',
+        'Brief chung của series đang trống có thể nhận giá trị từ nguồn.',
+        'Thay đổi áp dụng vào cấu hình đang chuẩn bị.'
+      ].join('\n'))) return;
       for (const item of selected.slice(1)) {
         const cur = await ensureProjectConfigLoaded(item.id, item.name, p1Cfg);
         state.projConfigMap[item.id] = _copyTechFieldsFromProj1(cur, p1Cfg);
@@ -8565,7 +8582,7 @@
       if (state.activeConfigProjId && state.projConfigMap[state.activeConfigProjId]) {
         applyModalConfigToDom(state.projConfigMap[state.activeConfigProjId]);
       }
-      toast(`Đã áp dụng cấu hình Dự án #1 cho cả ${selected.length} dự án (giữ nguyên clip & brief riêng)!`, 'success');
+      toast(`Đã áp dụng vào bản cấu hình đang chuẩn bị của ${selected.length - 1} project.`, 'success');
     }
 
     async function syncMultiProjectPager() {
@@ -9123,6 +9140,8 @@
       const pid = getActiveModalProjectId();
       const ta = document.getElementById('longform-topic-note');
       const ready = !!pid && ta?.dataset.projectId === pid;
+      const saveBrief = document.getElementById('btn-save-lf-brief');
+      if (saveBrief && !saveBrief.disabled) saveBrief.textContent = pid ? 'Lưu Brief cho ' + pid : 'Lưu Brief';
       const busy = ready && briefPolishRequests.has(pid);
       const btn = document.getElementById('btn-polish-lf-brief');
       if (btn) {
@@ -12758,12 +12777,23 @@
       renderOutputGalleryView();
     }
 
+    function galleryClipKind(output) {
+      const meta = output.render_meta || {};
+      // Older metadata can contain a mode inferred from the filename alone.
+      if (!meta.engine && !meta.origin_req && !meta.voice_preset) return 'Chưa xác định';
+      if (String(meta.mode).startsWith('short_')) return 'Clip ngắn';
+      if (String(meta.mode).startsWith('long_')) return 'Clip dài';
+      return 'Chưa xác định';
+    }
+
     function getFilteredSortedGalleryOutputs(rawOutputs) {
       const q = String(document.getElementById('gallery-search')?.value || '').trim().toLowerCase();
       const aspect = document.getElementById('gallery-filter-aspect')?.value || 'all';
       const sortBy = document.getElementById('gallery-sort')?.value || 'newest';
 
+      const kind = document.getElementById('gallery-kind')?.value;
       let list = (rawOutputs || []).filter((o) => {
+        if (kind && galleryClipKind(o) !== kind) return false;
         if (q) {
           const hay = `${o.name || ''} ${o.project_name || ''} ${o.project_id || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -12925,6 +12955,7 @@
                       <div class="flex items-center justify-between gap-2">
                         <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
                           <span class="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-500/35 text-indigo-200 text-[10px] font-semibold truncate">${escapeHtml(o.project_name)}</span>
+                          <span class="text-xs text-cyan-200">${galleryClipKind(o)}</span>
                           ${(() => {
                             const serName = String(o.render_meta?.series_name || '').trim();
                             const serEp = Number(o.render_meta?.series_ep_index || 0);
@@ -12936,9 +12967,10 @@
                         </div>
                         <span class="mono text-[11px] text-zinc-400 shrink-0">${o.duration_sec}s · ${o.size_mb} MB</span>
                       </div>
+                      <div class="text-[11px] text-zinc-400">Ảnh bìa ${o.thumbnail_ready ? '✓' : '—'} · Nội dung đăng ${o.render_meta?.social_title && o.render_meta?.social_description ? '✓' : '—'} · Cấu hình gốc ${o.render_meta?.origin_req ? '✓' : 'chưa xác nhận'}</div>
                       <div class="font-medium text-zinc-100 truncate" title="${escapeHtml(o.name)}">${escapeHtml(o.name)}</div>
                       <div class="flex items-center justify-between gap-1.5 text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-lg px-2 py-1">
-                        <span class="truncate">${o.render_meta ? `🎙️ ${escapeHtml(o.render_meta.voice_preset || '')} · 🎵 ${escapeHtml((o.render_meta.bgm_track || '').replace('bgm_', '').replace('.wav', ''))}` : 'Chưa có SEO & Thumbnail'}</span>
+                        <span class="truncate">${o.render_meta ? `🎙️ ${escapeHtml(o.render_meta.voice_preset || '')} · 🎵 ${escapeHtml((o.render_meta.bgm_track || '').replace('bgm_', '').replace('.wav', ''))}` : 'Chưa có thông tin giọng và nhạc'}</span>
                         <div class="flex items-center gap-2 shrink-0">
                           ${o.thumbnail_ready ? `<button type="button" onclick="triggerFileDownload('${escapeHtml(o.thumbnail_rel_path)}', '${escapeHtml(o.project_id)}')" class="text-amber-300 hover:text-amber-200 font-semibold">🖼️ Thumb</button>` : ''}
                           <button type="button" onclick="openOutputMetaModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="text-cyan-300 hover:text-cyan-200 font-semibold">📋 Cấu hình &amp; Copy</button>
