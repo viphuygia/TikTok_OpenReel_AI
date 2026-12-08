@@ -1588,77 +1588,106 @@
         <button id="bb-close" type="button" onclick="closeBrandBriefModal()" class="ai-settings-action shrink-0 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
       </div>
       <div id="bb-scroll" class="p-4 sm:p-5 text-sm min-h-0 overflow-y-auto">
-        <fieldset id="bb-fields" class="min-w-0 space-y-3.5">
+        <fieldset id="bb-fields" class="min-w-0 space-y-3.5" oninput="refreshBrandBriefFieldPreview()">
         <div class="space-y-1.5">
           <label for="bb-raw-brief" class="font-medium text-indigo-300">Brief gốc hoặc tên sản phẩm</label>
           <textarea id="bb-raw-brief" rows="3" placeholder="Dán tên sản phẩm, brief nhãn hàng hoặc nội dung trang sản phẩm…" class="ai-settings-input"></textarea>
         </div>
         <div class="space-y-2">
-          <label for="bb-label-image" class="block text-zinc-300">Ảnh bao bì (tùy chọn)</label>
-          <input id="bb-label-image" type="file" accept="image/jpeg,image/png,image/webp" class="ai-settings-input file:mr-2 file:rounded file:border-0 file:bg-zinc-700 file:text-zinc-100" />
-          <button id="btn-bb-extract" type="button" onclick="editBrandBriefWithAi()" class="ai-settings-action w-full border border-indigo-500/40 bg-indigo-500/15 text-indigo-100 font-medium hover:bg-indigo-500/25">
-            ✨ AI Biên Tập Brief
-          </button>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <div class="min-w-0 space-y-1">
+              <label for="bb-label-image" class="block text-zinc-300">Ảnh bao bì (tùy chọn)</label>
+              <input id="bb-label-image" type="file" accept="image/jpeg,image/png,image/webp" class="ai-settings-input file:mr-2 file:rounded file:border-0 file:bg-zinc-700 file:text-zinc-100" />
+            </div>
+            <button id="btn-bb-extract" type="button" onclick="editBrandBriefWithAi()" class="ai-settings-action border border-indigo-500/40 bg-indigo-500/15 text-indigo-100 font-medium hover:bg-indigo-500/25">
+              ✨ AI Biên Tập Brief
+            </button>
+          </div>
           <p id="bb-ai-status" role="status" class="text-xs text-zinc-300 empty:hidden"></p>
         </div>
         <section id="bb-ai-preview" aria-labelledby="bb-preview-title" hidden class="rounded-xl border border-indigo-500/35 bg-indigo-950/25 p-3 space-y-2 break-words">
           <h4 id="bb-preview-title" class="font-semibold text-indigo-200">Bản AI đề xuất</h4>
-          <p id="bb-preview-text" class="whitespace-pre-wrap text-zinc-100"></p>
-          <p id="bb-preview-angle" class="text-indigo-200"></p>
-          <div id="bb-preview-missing" hidden>
-            <p class="text-zinc-300">Thông tin có thể bổ sung</p>
-            <ul id="bb-preview-questions" class="list-disc pl-5 text-zinc-300"></ul>
+          <div id="bb-preview-content" class="space-y-2">
+            <p id="bb-preview-text" class="whitespace-pre-wrap text-zinc-100"></p>
+            <p id="bb-preview-angle" class="text-indigo-200 empty:hidden"></p>
+            <div id="bb-preview-missing" hidden>
+              <p class="text-zinc-300">Thông tin có thể bổ sung</p>
+              <ul id="bb-preview-questions" class="list-disc pl-5 text-zinc-300"></ul>
+            </div>
           </div>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" id="bb-apply-editorial" onclick="applyBrandBriefSuggestion()" class="ai-settings-action border border-emerald-500/45 bg-emerald-950/55 text-emerald-100">Dùng bản này</button>
-            <button type="button" onclick="dismissBrandBriefSuggestion()" class="ai-settings-action bg-zinc-800 text-zinc-200">Bỏ gợi ý</button>
+          <div id="bb-preview-policy" hidden class="border-t border-amber-500/30 pt-2">
+            <h5 class="font-medium text-amber-200">Cảnh báo theo sàn</h5>
+            <ul id="bb-preview-warnings" class="space-y-2 pt-1.5 text-sm"></ul>
+            <p class="pt-2 text-xs text-zinc-300">Kiểm tra lại nguồn trước khi đăng.</p>
+            <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-amber-200">
+              <a class="underline underline-offset-2" href="https://seller-vn.tiktok.com/university/essay?default_language=vi-VN&amp;knowledge_id=6837791128323842" target="_blank" rel="noopener noreferrer">TikTok Shop</a>
+              <a class="underline underline-offset-2" href="https://help.shopee.vn/portal/10/article/185893-" target="_blank" rel="noopener noreferrer">Shopee Video</a>
+            </div>
+          </div>
+          <div id="bb-preview-fill" class="border-t border-indigo-500/25 pt-2">
+            <p class="font-medium text-zinc-100">Các ô sẽ được điền</p>
+            <p id="bb-preview-no-fields" class="text-xs text-zinc-300">Các ô hiện có được giữ nguyên.</p>
+            <dl id="bb-preview-fields" class="grid grid-cols-1 gap-x-4 sm:grid-cols-2"></dl>
+          </div>
+          <div id="bb-preview-actions">
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="bb-apply-editorial" onclick="applyBrandBriefSuggestion()" class="ai-settings-action border border-emerald-500/45 bg-emerald-950/55 text-emerald-100">Dùng bản này</button>
+              <button type="button" onclick="dismissBrandBriefSuggestion()" class="ai-settings-action bg-zinc-800 text-zinc-200">Bỏ gợi ý</button>
+            </div>
           </div>
         </section>
         <div class="space-y-1.5">
-          <label for="bb-editorial-brief" class="block font-medium text-zinc-300">Brief biên tập cho kịch bản</label>
-          <textarea id="bb-editorial-brief" rows="3" maxlength="4000" placeholder="Nhập tay hoặc dùng bản AI đề xuất" class="ai-settings-input" oninput="clearBrandBriefUndo()"></textarea>
-          <button type="button" id="bb-undo-editorial" hidden onclick="undoBrandBriefSuggestion()" class="ai-settings-action bg-zinc-800 text-zinc-200">↩ Hoàn tác</button>
+          <div class="flex flex-wrap items-center justify-between gap-x-2">
+            <label id="bb-editorial-label" for="bb-editorial-brief" tabindex="-1" class="font-medium text-zinc-300">Brief biên tập cho kịch bản</label>
+            <button type="button" id="bb-undo-editorial" hidden onclick="undoBrandBriefSuggestion()" class="ai-settings-action bg-zinc-800 text-xs text-zinc-200">↩ Hoàn tác</button>
+          </div>
+          <textarea id="bb-editorial-brief" rows="5" maxlength="4000" placeholder="Nhập tay hoặc dùng bản AI đề xuất" class="ai-settings-input resize-y"></textarea>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <section aria-labelledby="bb-details-title" class="space-y-3 border-t border-zinc-800 pt-3">
+        <h4 id="bb-details-title" class="font-semibold text-zinc-100">Chi tiết sản phẩm</h4>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-zinc-400 mb-1">Thương hiệu (Brand)</label>
-            <input id="bb-brand" type="text" placeholder="HEAD & SHOULDERS" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100" />
+            <label for="bb-brand" class="block text-zinc-300 mb-1">Thương hiệu</label>
+            <input id="bb-brand" type="text" class="ai-settings-input" />
           </div>
           <div>
-            <label class="block text-zinc-400 mb-1">Dòng sản phẩm</label>
-            <input id="bb-product-line" type="text" placeholder="5in1 Tonic" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100" />
+            <label for="bb-product-line" class="block text-zinc-300 mb-1">Dòng sản phẩm</label>
+            <textarea id="bb-product-line" rows="1" class="ai-settings-input resize-y"></textarea>
           </div>
           <div>
-            <label class="block text-zinc-400 mb-1">Danh mục ngắn (Badge)</label>
-            <input id="bb-category" type="text" placeholder="xịt dưỡng da đầu" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100" />
+            <label for="bb-category" class="block text-zinc-300 mb-1">Danh mục</label>
+            <input id="bb-category" type="text" class="ai-settings-input" />
           </div>
           <div>
-            <label class="block text-zinc-400 mb-1">Thời lượng mục tiêu (giây)</label>
-            <input id="bb-target-duration" type="number" min="8" max="90" step="1" value="25" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100 mono" />
+            <label for="bb-target-duration" class="block text-zinc-300 mb-1">Thời lượng (giây)</label>
+            <input id="bb-target-duration" type="number" min="8" max="90" step="1" value="25" class="ai-settings-input" />
           </div>
         </div>
 
         <div>
-          <label class="block text-zinc-400 mb-1">Điểm mạnh / Hoạt chất / Công dụng bắt buộc (Key USPs)</label>
-          <textarea id="bb-usps" rows="2" placeholder="Chai 50ml, vòi xịt dài, 2.8% Niacinamide &amp; Menthol, không cần xả lại..." class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100"></textarea>
+          <label for="bb-usps" class="block text-zinc-300 mb-1">Điểm mạnh &amp; công dụng theo brief</label>
+          <textarea id="bb-usps" rows="3" class="ai-settings-input resize-y"></textarea>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-zinc-400 mb-1">Ưu đãi &amp; CTA chốt đơn</label>
-            <input id="bb-offer-cta" type="text" placeholder="Ưu đãi đã xác nhận hoặc câu chốt muốn giữ" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100" />
+            <label for="bb-offer-cta" class="block text-zinc-300 mb-1">Ưu đãi &amp; câu chốt</label>
+            <textarea id="bb-offer-cta" rows="2" class="ai-settings-input resize-y"></textarea>
           </div>
           <div>
-            <label class="block text-zinc-400 mb-1">Từ cấm kỵ / Lưu ý tránh (nếu có)</label>
-            <input id="bb-banned-words" type="text" placeholder="VD: trị dứt điểm vĩnh viễn..." class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100" />
+            <label for="bb-banned-words" class="block text-zinc-300 mb-1">Từ cấm riêng của nhãn</label>
+            <textarea id="bb-banned-words" rows="2" class="ai-settings-input resize-y"></textarea>
           </div>
         </div>
 
-        <div>
-          <label class="block text-zinc-400 mb-1">Từ điển Phiên âm (JSON: Chữ đẹp trên Phụ đề &rarr; Cách đọc F5-TTS)</label>
-          <textarea id="bb-phonetic-map" rows="4" class="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-[11px] text-emerald-300 mono"></textarea>
-        </div>
+        <p class="text-xs text-zinc-400">Bộ lọc từ cấm chung vẫn áp dụng khi tạo kịch bản.</p>
+        <details id="bb-pronunciation" class="ai-settings-disclosure">
+          <summary>Phiên âm nâng cao</summary>
+          <label for="bb-phonetic-map" class="block text-xs text-zinc-300 mb-1">Chữ trên phụ đề và cách đọc F5-TTS (JSON)</label>
+          <textarea id="bb-phonetic-map" rows="4" class="ai-settings-input mono resize-y"></textarea>
+        </details>
+        </section>
         </fieldset>
       </div>
       <div class="ai-settings-footer border-t border-zinc-800 bg-studio-panel flex justify-end">
@@ -6391,6 +6420,14 @@
 
     state.modalBriefByProject = {};
     let brandBriefSession = null;
+    const briefFillFields = {
+      brand: ['bb-brand', 'Thương hiệu'],
+      product_line: ['bb-product-line', 'Dòng sản phẩm'],
+      category: ['bb-category', 'Danh mục'],
+      usps: ['bb-usps', 'Điểm mạnh & công dụng'],
+      offer_cta: ['bb-offer-cta', 'Ưu đãi & câu chốt'],
+      banned_words: ['bb-banned-words', 'Từ cấm riêng của nhãn'],
+    };
 
     function _populateBrandBriefFormInputs(brief) {
       if (!brief) return;
@@ -6480,7 +6517,7 @@
       if (!m) return;
       const pid = String(targetPid || state.activeProjectId || '').trim();
       if (!pid) return toast('Hãy chọn project trước khi mở brief.', 'warn');
-      const session = { pid, priorEditorial: null, suggestion: null };
+      const session = { pid, applied: [], suggestion: null };
       brandBriefSession = session;
       const fields = document.getElementById('bb-fields');
       const saveButton = document.getElementById('btn-save-brand-brief');
@@ -6493,7 +6530,8 @@
       editButton.textContent = '✨ AI Biên Tập Brief';
       _populateBrandBriefFormInputs({});
       document.getElementById('bb-label-image').value = '';
-      clearBrandBriefUndo();
+      document.getElementById('bb-pronunciation').open = false;
+      document.getElementById('bb-undo-editorial').hidden = true;
       dismissBrandBriefSuggestion();
       status.textContent = 'Đang tải brief…';
       const badgeEl = document.getElementById('bb-modal-project-badge');
@@ -6544,31 +6582,95 @@
         target_duration_sec: parseFloat(value('bb-target-duration')) || 25.0,
         raw_brief: value('bb-raw-brief'),
         editorial_brief: value('bb-editorial-brief'),
-        brand: value('bb-brand'),
-        product_line: value('bb-product-line'),
-        category: value('bb-category'),
-        usps: value('bb-usps'),
-        offer_cta: value('bb-offer-cta'),
-        banned_words: value('bb-banned-words'),
+        ...Object.fromEntries(Object.entries(briefFillFields).map(([key, [id]]) => [key, value(id)])),
       };
     }
 
-    function dismissBrandBriefSuggestion() {
-      if (brandBriefSession) brandBriefSession.suggestion = null;
-      document.getElementById('bb-ai-preview').hidden = true;
+    function readBrandBriefPronunciations() {
+      const entries = JSON.parse(document.getElementById('bb-phonetic-map').value || '{}');
+      if (!entries || typeof entries !== 'object' || Array.isArray(entries)
+        || Object.values(entries).some(value => typeof value !== 'string')) {
+        throw new Error('Cần một bảng từ và cách đọc dạng chữ.');
+      }
+      return entries;
     }
 
-    function clearBrandBriefUndo() {
-      if (brandBriefSession) brandBriefSession.priorEditorial = null;
-      document.getElementById('bb-undo-editorial').hidden = true;
+    function dismissBrandBriefSuggestion(keepWarnings = false) {
+      if (brandBriefSession) brandBriefSession.suggestion = null;
+      const showWarnings = keepWarnings && !document.getElementById('bb-preview-policy').hidden;
+      document.getElementById('bb-ai-preview').hidden = !showWarnings;
+      document.getElementById('bb-preview-title').hidden = showWarnings;
+      document.getElementById('bb-preview-content').hidden = showWarnings;
+      document.getElementById('bb-preview-fill').hidden = showWarnings;
+      document.getElementById('bb-preview-actions').hidden = showWarnings;
+    }
+
+    function brandBriefPendingFields(result) {
+      const pending = Object.entries(result.fields || {}).flatMap(([key, proposal]) => {
+        const field = briefFillFields[key];
+        if (!field || document.getElementById(field[0]).value.trim()) return [];
+        const source = { text: 'Từ brief', image: 'Từ ảnh bao bì · đối chiếu ảnh',
+          neutral: 'Câu chốt trung tính · không thêm ưu đãi' }[proposal.source];
+        return [{ id: field[0], label: field[1], value: proposal.value, source }];
+      });
+      try {
+        const current = readBrandBriefPronunciations();
+        const normalize = word => word.toLowerCase().replace(/\s+/g, '');
+        const keys = new Set(Object.keys(current).map(normalize));
+        const additions = Object.entries(result.pronunciations || {}).filter(([word]) => !keys.has(normalize(word)));
+        if (additions.length) {
+          pending.push({ id: 'bb-phonetic-map', label: 'Phiên âm nâng cao',
+            value: JSON.stringify({ ...current, ...Object.fromEntries(additions) }, null, 2),
+            preview: additions.map(([word, reading]) => word + ' → ' + reading).join(' · ') });
+        }
+      } catch {
+        // Keep the user's draft intact until the dictionary JSON is corrected.
+      }
+      return pending;
+    }
+
+    function refreshBrandBriefFieldPreview() {
+      const pending = brandBriefSession?.suggestion;
+      if (!pending) return;
+      const fields = brandBriefPendingFields(pending.result);
+      document.getElementById('bb-preview-no-fields').hidden = fields.length > 0;
+      document.getElementById('bb-preview-fields').replaceChildren(...fields.map(field => {
+        const row = document.createElement('div');
+        row.className = 'border-b border-zinc-700/70 py-1.5';
+        const term = document.createElement('dt');
+        term.className = 'font-medium text-zinc-200';
+        term.textContent = field.label;
+        const detail = document.createElement('dd');
+        detail.className = 'whitespace-pre-line text-zinc-300';
+        detail.textContent = field.preview ?? field.value;
+        row.append(term, detail);
+        if (field.source) {
+          const source = document.createElement('dd');
+          source.className = 'text-xs text-zinc-400';
+          source.textContent = field.source;
+          row.append(source);
+        }
+        return row;
+      }));
     }
 
     function undoBrandBriefSuggestion() {
       const session = brandBriefSession;
-      if (!session || session.priorEditorial === null) return;
-      document.getElementById('bb-editorial-brief').value = session.priorEditorial;
-      clearBrandBriefUndo();
-      document.getElementById('bb-ai-status').textContent = 'Đã khôi phục bản nháp trước khi dùng gợi ý.';
+      if (!session?.applied.length) return;
+      let count = 0;
+      for (const { id, before, after } of session.applied) {
+        const field = document.getElementById(id);
+        if (field.value !== after) continue;
+        field.value = before;
+        count++;
+      }
+      session.applied = [];
+      document.getElementById('bb-undo-editorial').hidden = true;
+      document.getElementById('bb-ai-status').textContent = count
+        ? 'Đã hoàn tác các ô còn giữ nội dung AI.'
+        : 'Đã giữ các ô bạn chỉnh sau khi áp dụng.';
+      refreshBrandBriefFieldPreview();
+      document.getElementById('bb-editorial-label').focus({ preventScroll: true });
     }
 
     function applyBrandBriefSuggestion() {
@@ -6576,18 +6678,29 @@
       if (!session?.suggestion) return;
       const { draft, image, result } = session.suggestion;
       const status = document.getElementById('bb-ai-status');
-      if (draft !== JSON.stringify(readBrandBriefDraft(session.pid)) || image !== document.getElementById('bb-label-image').files[0]) {
+      const current = readBrandBriefDraft(session.pid);
+      if (draft.raw_brief !== current.raw_brief || image !== document.getElementById('bb-label-image').files[0]) {
         status.textContent = 'Nguồn brief đã thay đổi. Hãy bấm AI Biên Tập Brief để cập nhật gợi ý.';
         return;
       }
-      const editorial = document.getElementById('bb-editorial-brief');
-      session.priorEditorial = editorial.value;
-      editorial.value = [result.brief.trim(), result.review_angle.trim() && 'Góc review — ' + result.review_angle.trim()]
-        .filter(Boolean).join('\n\n');
-      dismissBrandBriefSuggestion();
-      document.getElementById('bb-undo-editorial').hidden = false;
-      status.textContent = 'Đã dùng bản gợi ý trong bản nháp. Bấm Lưu Brief Nhãn Hàng để xác nhận.';
-      editorial.focus();
+      const editable = brandBriefPendingFields(result);
+      const keepEditorial = draft.editorial_brief !== current.editorial_brief;
+      if (!keepEditorial) {
+        editable.unshift({ id: 'bb-editorial-brief', value: [
+          result.brief.trim(), result.review_angle.trim() && 'Góc review — ' + result.review_angle.trim(),
+        ].filter(Boolean).join('\n\n') });
+      }
+      session.applied = editable.map(({ id, value }) => {
+        const field = document.getElementById(id);
+        const before = field.value;
+        field.value = value;
+        return { id, before, after: field.value };
+      }).filter(change => change.before !== change.after);
+      dismissBrandBriefSuggestion(true);
+      document.getElementById('bb-undo-editorial').hidden = !session.applied.length;
+      status.textContent = (keepEditorial ? 'Đã giữ brief biên tập bạn vừa sửa. ' : '')
+        + (session.applied.length ? 'Đã cập nhật bản nháp. Bấm Lưu Brief Nhãn Hàng để xác nhận.' : 'Bản nháp giữ nguyên.');
+      document.getElementById('bb-editorial-label').focus({ preventScroll: true });
     }
 
     async function editBrandBriefWithAi() {
@@ -6598,9 +6711,10 @@
       if (!fields.raw_brief && !fields.editorial_brief && !fields.brand && !fields.product_line && !fields.usps && !image) {
         return toast('Hãy nhập tên sản phẩm, brief hoặc chọn ảnh bao bì.', 'warn');
       }
-      const draft = JSON.stringify(fields);
+      let pronunciations = {};
+      try { pronunciations = readBrandBriefPronunciations(); } catch { /* Allow suggestions for the other fields. */ }
       const body = new FormData();
-      body.append('draft', draft);
+      body.append('draft', JSON.stringify({ ...fields, phonetic_map: pronunciations }));
       if (image) body.append('label_image', image);
       const btn = document.getElementById('btn-bb-extract');
       const status = document.getElementById('bb-ai-status');
@@ -6612,7 +6726,7 @@
       try {
         const { suggestion } = await api('/api/brand-brief/edit-ai', { method: 'POST', body });
         if (brandBriefSession !== session) return;
-        session.suggestion = { draft, image, result: suggestion };
+        session.suggestion = { draft: fields, image, result: suggestion };
         document.getElementById('bb-preview-text').textContent = suggestion.brief;
         document.getElementById('bb-preview-angle').textContent = suggestion.review_angle ? 'Góc review — ' + suggestion.review_angle : '';
         document.getElementById('bb-preview-missing').hidden = !suggestion.missing_info.length;
@@ -6621,6 +6735,21 @@
           li.textContent = text;
           return li;
         }));
+        refreshBrandBriefFieldPreview();
+        const warnings = suggestion.policy_warnings || [];
+        const platforms = { tiktok: 'TikTok Shop', shopee: 'Shopee Video' };
+        document.getElementById('bb-preview-warnings').replaceChildren(...warnings.map(warning => {
+          const item = document.createElement('li');
+          const phrase = document.createElement('p');
+          phrase.className = 'font-medium text-amber-200';
+          phrase.textContent = '“' + warning.phrase + '” · ' + warning.platforms.map(platform => platforms[platform]).join(' / ');
+          const reason = document.createElement('p');
+          reason.className = 'text-xs text-zinc-200';
+          reason.textContent = warning.message;
+          item.append(phrase, reason);
+          return item;
+        }));
+        document.getElementById('bb-preview-policy').hidden = !warnings.length;
         document.getElementById('bb-ai-preview').hidden = false;
         status.textContent = 'Bản AI đề xuất đã sẵn sàng để xem lại.';
       } catch (e) {
@@ -6641,12 +6770,9 @@
       if (!session || fields.disabled) return;
       let pmObj = {};
       try {
-        pmObj = JSON.parse(document.getElementById('bb-phonetic-map')?.value || '{}');
-        if (!pmObj || typeof pmObj !== 'object' || Array.isArray(pmObj)
-          || Object.values(pmObj).some(value => typeof value !== 'string')) {
-          throw new Error('Cần một bảng từ và cách đọc dạng chữ.');
-        }
+        pmObj = readBrandBriefPronunciations();
       } catch (e) {
+        document.getElementById('bb-pronunciation').open = true;
         return toast('JSON Từ điển Phiên âm chưa hợp lệ: ' + e.message, 'error');
       }
       const targetPid = session.pid;
