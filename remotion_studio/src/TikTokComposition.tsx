@@ -32,6 +32,7 @@ const ClipLayer: React.FC<{
   disableFlashShake?: boolean;
   fontHeading?: string;
   theme: VisualThemeTokens;
+  showFeaturePill: boolean;
   showPillSticker: boolean;
 }> = ({
   clip,
@@ -43,6 +44,7 @@ const ClipLayer: React.FC<{
   disableFlashShake = true,
   fontHeading = 'Baloo 2',
   theme,
+  showFeaturePill,
   showPillSticker,
 }) => {
   const frame = useCurrentFrame();
@@ -122,7 +124,7 @@ const ClipLayer: React.FC<{
   const safeMinScale = (panX !== 0 || panY !== 0 || slideOffset !== 0) ? 1.06 : 1.0;
   const finalScale = Math.max(safeMinScale, baseScale * transZoomBurst);
 
-  const showPill = Boolean(clip.featurePill);
+  const showPill = showFeaturePill && Boolean(clip.featurePill);
   const pillSpring = showPill
     ? spring({ frame, fps, config: { damping: 13, stiffness: 210, mass: 0.68 } })
     : 0;
@@ -240,7 +242,7 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (inputProps) => {
   const creativeMode = props.creativeMode || 'breakthrough_ai';
   const cameraIntensity = props.cameraIntensity || 'dynamic_ai';
   const theme = resolveVisualTheme(props.visualTheme);
-  const showBreakthrough = !props.badgeOnly && creativeMode !== 'classic_dna';
+  const showBreakthrough = !props.badgeOnly && props.stickerDensity === 'rich' && creativeMode !== 'classic_dna';
 
   const showFloralBadge =
     Boolean(props.floralBadge?.enabled) &&
@@ -252,6 +254,9 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (inputProps) => {
   const visibleCallouts = props.badgeOnly
     ? []
     : (props.callouts || []).filter((c) => {
+        if (props.stickerDensity === 'off' && c.id !== 'callout_hook' && c.id !== 'callout_cta') {
+          return false;
+        }
         if (props.badgeStyle === 'floral_badge') {
           return false;
         }
@@ -294,14 +299,15 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (inputProps) => {
                 disableFlashShake={props.disableFlashShake !== false}
                 fontHeading={props.fontHeading || 'Baloo 2'}
                 theme={theme}
-                showPillSticker={props.stickerDensity !== 'off' && frame >= hookEndFrame}
+                showFeaturePill={props.stickerDensity !== 'off' && frame >= hookEndFrame}
+                showPillSticker={props.stickerDensity === 'rich' && frame >= hookEndFrame}
               />
             </Sequence>
           );
         })}
 
       {/* Ambient Texture / Light-Leak Layer from assets/overlays */}
-      {!props.badgeOnly && !props.transparentBg && creativeMode !== 'classic_dna' ? (() => {
+      {showBreakthrough && !props.transparentBg ? (() => {
         const vibeHint = `${props.overlayEffect || ''} ${props.wildcardSpec?.layoutArchetype || ''} ${props.contentVibe || ''} ${props.visualTheme || ''}`.toLowerCase();
         const isHud = /hud|tech|cyber|detective|report|rpg/.test(vibeHint);
         const isPaper = /retro|nostalgia|editorial|polaroid|daily|paper|warm/.test(vibeHint);

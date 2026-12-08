@@ -16,6 +16,7 @@ export function cleanShortProps(props: TikTokVideoProps): TikTokVideoProps {
   return {
     ...props,
     title: cleanShortText(props.title || ''),
+    flashOffer: cleanShortText(props.flashOffer || ''),
     disclaimerText: cleanShortText(props.disclaimerText || ''),
     floralBadge: badge && {
       ...badge,
@@ -61,12 +62,12 @@ export const PillSticker: React.FC<{ label: string; alignLeft?: boolean; startFr
 
 const fallbackStems = ['1f525', '1f4a1', '2728', '1f389', '26a1', '1f44d'];
 
-export const ShortStickerTrack: React.FC<{ props: TikTokVideoProps; hookEndFrame: number; subtitleY: number }> = ({ props, hookEndFrame, subtitleY }) => {
+export const ShortStickerTrack: React.FC<{ props: TikTokVideoProps; hookEndFrame: number; subtitleY: number; endFrame?: number; maxCount?: number }> = ({ props, hookEndFrame, subtitleY, endFrame, maxCount }) => {
   const { fps, durationInFrames, height } = useVideoConfig();
   if (props.badgeOnly || props.stickerDensity === 'off') return null;
 
-  const remaining = durationInFrames - hookEndFrame;
-  const count = Math.min(props.stickerDensity === 'rich' ? 6 : 4, Math.floor(remaining / fps));
+  const remaining = Math.min(durationInFrames, endFrame ?? durationInFrames) - hookEndFrame;
+  const count = Math.min(maxCount ?? Infinity, props.stickerDensity === 'rich' ? 6 : 4, Math.floor(remaining / fps));
   if (count < 1) return null;
 
   const events = props.wildcardSpec?.stickerEvents || [];

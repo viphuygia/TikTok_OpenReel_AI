@@ -16,18 +16,17 @@ import { TransitionSeries, springTiming } from '@remotion/transitions';
 import { fade } from '@remotion/transitions/fade';
 import { slide } from '@remotion/transitions/slide';
 import { wipe } from '@remotion/transitions/wipe';
-import { flip } from '@remotion/transitions/flip';
 import { Trail } from '@remotion/motion-blur';
 import { evolvePath } from '@remotion/paths';
 import { Star } from '@remotion/shapes';
 import { loadProjectFonts } from '../../fonts';
 import { resolveVisualTheme } from '../../themes';
-import { TikTokVideoProps } from '../../types';
+import { TikTokVideoProps, VideoClipItem } from '../../types';
 import { AsymmetricBox } from '../../primitives/AsymmetricBox';
 import { KineticKaraoke } from '../../primitives/KineticKaraoke';
 import { LivingVideoClip } from '../../primitives/LivingVideoClip';
 import { StaggeredLayer } from '../../primitives/StaggeredLayer';
-import { cleanShortProps, PillSticker, ShortStickerTrack } from '../../components/ShortVideoStickers';
+import { cleanShortProps, ShortStickerTrack } from '../../components/ShortVideoStickers';
 
 loadProjectFonts();
 
@@ -39,15 +38,25 @@ const COLOR_FILTERS: Record<NonNullable<TikTokVideoProps['colorPreset']>, string
 
 const SWOOSH_PATH = 'M 18 28 Q 260 4 540 22 T 760 14';
 
-type WildcardStyle = NonNullable<TikTokVideoProps['wildcardSpec']>;
-const PRESET_VISUAL: Partial<Record<NonNullable<TikTokVideoProps['innovationPreset']>,
-  Pick<WildcardStyle, 'layoutArchetype' | 'motifKind'>>> = {
-  magazine_split: { layoutArchetype: 'editorial_zine' },
-  neon_pulse: { layoutArchetype: 'tech_hud', motifKind: 'cyber_grid' },
-  koc_authentic: { layoutArchetype: 'polaroid_scrapbook', motifKind: 'wave_ribbon' },
-  before_after_card: { layoutArchetype: 'bento_split', motifKind: 'geometric_orbit' },
-  flash_deal_banner: { layoutArchetype: 'kinetic_poster', motifKind: 'sparkle_burst' },
+const PRESET_ACCENTS: Record<NonNullable<TikTokVideoProps['innovationPreset']>, string> = {
+  kinetic_pop: '#FDE047',
+  magazine_split: '#F5E5CC',
+  neon_pulse: '#C084FC',
+  koc_authentic: '#FDBA91',
+  before_after_card: '#6EE7B7',
+  flash_deal_banner: '#FACC15',
 };
+
+const ComparisonPane: React.FC<{clip: VideoClipItem; label: string; accent: string}> = ({clip, label, accent}) => (
+  <div style={{position: 'relative', flex: 1, minWidth: 0, overflow: 'hidden', background: '#101916',
+    border: '2px solid #6EE7B755', borderRadius: 12}}>
+    <OffthreadVideo src={staticFile(clip.src)} muted style={{width: '100%', height: '100%', objectFit: 'contain'}} />
+    <span style={{position: 'absolute', left: '6%', top: '5%', padding: '5px 14px',
+      background: '#071812', color: accent, border: `2px solid ${accent}`, borderRadius: 8, fontWeight: 800, fontSize: 36}}>
+      {label}
+    </span>
+  </div>
+);
 
 export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) => {
   const props = React.useMemo(() => cleanShortProps(inputProps), [inputProps]);
@@ -55,25 +64,16 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
   const { fps, durationInFrames, width, height } = useVideoConfig();
 
   const theme = resolveVisualTheme(props.visualTheme);
-  const preset = props.innovationPreset || 'kinetic_pop';
-  const baseFilter = COLOR_FILTERS[props.colorPreset || 'natural'] || 'none';
-  const colorFilter =
-    props.colorPreset && props.colorPreset !== 'natural'
-      ? baseFilter
-      : props.wildcardSpec
-        ? 'contrast(1.07) saturate(1.18) brightness(1.02)'
-        : baseFilter;
+  const requestedPreset = props.innovationPreset || 'kinetic_pop';
+  const preset = Object.prototype.hasOwnProperty.call(PRESET_ACCENTS, requestedPreset) ? requestedPreset : 'kinetic_pop';
+  const colorFilter = COLOR_FILTERS[props.colorPreset || 'natural'] || 'none';
   const fontHeading = props.fontHeading || 'Baloo 2';
   const fontBrand = props.fontBrand || 'Montserrat Black';
 
   const clips = props.clips || [];
-  const wc = props.wildcardSpec;
-  const presetVisual = PRESET_VISUAL[preset];
-  const archetype = presetVisual?.layoutArchetype || wc?.layoutArchetype || 'kinetic_poster';
-  const motifKind = presetVisual?.motifKind || wc?.motifKind || 'sparkle_burst';
-  const accentCol = wc?.accentColor || theme.productColor || '#FFE500';
-  const popPalette = wc?.popPalette && wc.popPalette.length > 0 ? wc.popPalette : ['#FF4D6D', '#FFE500', '#00F5D4', '#38BDF8', '#A855F7'];
-  const isWildcard = Boolean(wc);
+  const accentCol = PRESET_ACCENTS[preset];
+  const rich = props.stickerDensity === 'rich';
+  const decorated = props.stickerDensity !== 'off';
   const transLevel = props.transitionLevel || 'balanced';
   const disableFlashShake = props.disableFlashShake !== false;
   const transFrames = transLevel === 'gentle' ? 6 : transLevel === 'balanced' ? 7 : 8;
@@ -93,31 +93,20 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
     config: { damping: 14, stiffness: 150, mass: 0.85 },
   });
   const dynamicHookTop = interpolate(hookSettle, [0, 1], [height * 0.34, height * (props.hookY || 0.16)]);
-  const introBlur =
-    frame < Math.round(fps * 1.3)
-      ? interpolate(frame, [0, Math.round(fps * 0.9), Math.round(fps * 1.3)], [7, 4, 0], {
-          extrapolateRight: 'clamp',
-        })
-      : 0;
-
-  // Deduplicated USP checklist items from clips
-  const uniqueUsps: string[] = [];
-  for (const c of clips) {
-    const p = String(c.featurePill || '').trim();
-    if (p && !uniqueUsps.includes(p)) uniqueUsps.push(p);
-    if (uniqueUsps.length >= 3) break;
-  }
-
-  const checklistStart = Math.max(hookEndFrame, Math.round(durationInFrames * 0.24));
-  const checklistDur = Math.max(45, Math.round(durationInFrames * 0.44));
   const ctaStartFrame = Math.round(durationInFrames * 0.82);
-  const ctaDurationFrames = Math.max(30, durationInFrames - ctaStartFrame);
+  const ctaDurationFrames = Math.max(1, durationInFrames - ctaStartFrame);
+  const subtitleY = props.subtitleY || (width > height ? 0.82 : 0.73);
+  const calloutCta = props.callouts.find((callout) => callout.id === 'callout_cta');
+  const ctaLabel = calloutCta?.lines.flatMap((line) => line.tokens.map((token) => token.text)).join(' ');
 
   const isMagazine = preset === 'magazine_split';
   const isNeon = preset === 'neon_pulse';
   const isFlashDeal = preset === 'flash_deal_banner';
   const isKoc = preset === 'koc_authentic';
   const isBeforeAfter = preset === 'before_after_card';
+  const isKinetic = preset === 'kinetic_pop';
+  const kocFrame = isKoc && rich;
+  const magazineFrame = isMagazine && decorated;
 
   const cardBackground = isNeon
     ? 'linear-gradient(135deg, rgba(10,12,28,0.9), rgba(67,16,112,0.88))'
@@ -132,7 +121,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
             : theme.cardBg || 'linear-gradient(135deg, rgba(15,23,42,0.9), rgba(30,41,59,0.88))';
 
   const cardBorder = isNeon
-    ? `3px solid ${theme.productColor}`
+    ? '3px solid #C084FC'
     : isMagazine
       ? '4px solid #0F172A'
       : isFlashDeal
@@ -156,121 +145,34 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
     (c) => frame / fps >= c.startInTimeline && frame / fps <= c.startInTimeline + c.duration
   );
   const safeClipIdx = activeClipIdx >= 0 ? activeClipIdx : 0;
-  const nextClip = clips.length > 1 ? clips[(safeClipIdx + 1) % clips.length] : undefined;
+  const activeClip = clips[activeClipIdx];
+  const before = clips.find((clip) => clip.id === props.comparisonPair?.beforeId);
+  const after = clips.find((clip) => clip.id === props.comparisonPair?.afterId);
+  const compareStart = Math.max(hookEndFrame + Math.round(fps * 0.25), Math.round((before?.startInTimeline ?? 0) * fps));
+  const compareDuration = before && after && before.src !== after.src
+    ? Math.min(Math.floor(Math.min(before.duration, after.duration, 2.4) * fps), ctaStartFrame - compareStart - 1)
+    : 0;
+  const compareVisible = isBeforeAfter && compareDuration >= Math.ceil(0.8 * fps)
+    && frame >= compareStart && frame < compareStart + compareDuration;
+  const pulseVisible = decorated && !hookVisible && Boolean(activeClip?.featurePill)
+    && frame < ctaStartFrame && frame - Math.round((activeClip?.startInTimeline ?? 0) * fps) < fps * (rich ? 1.8 : 1.2);
+  const hudVisible = isNeon && pulseVisible;
   const brandLabel = (props.floralBadge?.brand || 'TIKTOK SHOP').toUpperCase();
-  const tickerText =
-    wc?.tickerText ||
-    `${brandLabel} · ${(props.floralBadge?.productLine || 'XEM SẢN PHẨM').toUpperCase()} · GIỎ HÀNG GÓC TRÁI`;
-  const tickerOffset = -((frame * 4.5) % 1400);
 
   return (
     <AbsoluteFill
-      style={{
-        backgroundColor: props.transparentBg ? 'transparent' : '#050810',
-        backgroundImage: !props.transparentBg && wc?.bgGradient ? wc.bgGradient : undefined,
-      }}
+      style={{backgroundColor: props.transparentBg ? 'transparent' : magazineFrame ? '#272117' : '#0D0908'}}
     >
-      {/* 0. Wildcard Kinetic Backdrop (visible around scaled/tilted frames) */}
-      {!props.transparentBg && !props.badgeOnly && isWildcard && (
-        <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
-          {archetype === 'kinetic_poster' && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: -180,
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-around',
-                transform: 'rotate(-14deg)',
-                opacity: 0.16,
-              }}
-            >
-              {[0, 1, 2, 3, 4].map((row) => (
-                <div
-                  key={row}
-                  style={{
-                    whiteSpace: 'nowrap',
-                    fontFamily: `'${fontBrand}', sans-serif`,
-                    fontWeight: 900,
-                    fontSize: 128,
-                    letterSpacing: 8,
-                    color: row % 2 === 0 ? accentCol : '#FFFFFF',
-                    transform: `translateX(${((row % 2 === 0 ? -1 : 1) * (frame * 2.2)) % 420}px)`,
-                  }}
-                >
-                  {`${brandLabel} • ${brandLabel} • ${brandLabel} • ${brandLabel}`}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {motifKind === 'cyber_grid' && (
-            <svg width={width} height={height} style={{ position: 'absolute', inset: 0, opacity: 0.25 }}>
-              {Array.from({ length: 12 }).map((_, i) => (
-                <line
-                  key={`v-${i}`}
-                  x1={i * Math.round(width / 11)}
-                  y1={0}
-                  x2={i * Math.round(width / 11)}
-                  y2={height}
-                  stroke={accentCol}
-                  strokeWidth={1.5}
-                />
-              ))}
-              {Array.from({ length: 16 }).map((_, i) => {
-                const yPos = ((i * 130 + frame * 2.5) % height);
-                return (
-                  <line
-                    key={`h-${i}`}
-                    x1={0}
-                    y1={yPos}
-                    x2={width}
-                    y2={yPos}
-                    stroke={accentCol}
-                    strokeWidth={1.5}
-                  />
-                );
-              })}
-            </svg>
-          )}
-        </AbsoluteFill>
-      )}
-
-      {/* 1. Living Video Clips with real @remotion/transitions (or True 54/46 Split-Screen in bento_split!) */}
       {!props.transparentBg && !props.badgeOnly && clips.length > 0 && (
         <AbsoluteFill
           style={{
-            filter: introBlur > 0.2 ? `blur(${introBlur.toFixed(1)}px)` : 'none',
-            clipPath:
-              frame < 16
-                ? `circle(${interpolate(frame, [0, 16], [12, 125], { extrapolateRight: 'clamp' }).toFixed(1)}% at 50% 45%)`
-                : undefined,
-            transform: wc && archetype !== 'bento_split'
-              ? `scale(${wc.frameScale ?? 1}) rotate(${wc.frameTiltDeg ?? 0}deg)`
-              : undefined,
-            borderRadius: wc?.frameRadius && archetype !== 'bento_split' ? wc.frameRadius : 0,
-            border:
-              archetype === 'polaroid_scrapbook'
-                ? '18px solid #FAF8F5'
-                : wc?.frameScale && wc.frameScale < 0.99 && archetype !== 'bento_split'
-                  ? `5px solid ${wc.frameBorderColor || '#FFFFFF'}`
-                  : undefined,
-            paddingBottom: archetype === 'polaroid_scrapbook' ? 56 : 0,
-            backgroundColor: archetype === 'polaroid_scrapbook' ? '#FAF8F5' : undefined,
+            transform: magazineFrame ? 'scale(0.92)' : kocFrame ? 'scale(0.94)' : undefined,
+            border: magazineFrame ? '2px solid #F5E5CC' : kocFrame ? '4px solid #FFE5D2' : undefined,
+            borderRadius: kocFrame ? 22 : 0,
             overflow: 'hidden',
-            boxShadow: wc?.frameScale && wc.frameScale < 0.99 ? '0 30px 70px rgba(0,0,0,0.65)' : undefined,
           }}
         >
-          <div
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              height: archetype === 'bento_split' && nextClip ? '54%' : '100%',
-              overflow: 'hidden',
-            }}
-          >
+          <AbsoluteFill style={{overflow: 'hidden'}}>
             <TransitionSeries>
               {clips.map((clip, idx) => {
                 const hasNext = idx < clips.length - 1;
@@ -320,502 +222,54 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                 );
               })}
             </TransitionSeries>
-          </div>
+          </AbsoluteFill>
 
-          {/* Bottom 46% Split-Screen Secondary Angle + Kinetic Divider Banner */}
-          {archetype === 'bento_split' && nextClip && (
-            <>
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '54%',
-                  left: 0,
-                  right: 0,
-                  height: '46%',
-                  overflow: 'hidden',
-                  borderTop: `6px solid ${accentCol}`,
-                }}
-              >
-                <Loop durationInFrames={Math.max(18, Math.round(nextClip.duration * fps))}>
-                  <LivingVideoClip
-                    clip={nextClip}
-                    clipIdx={(safeClipIdx + 1) % clips.length}
-                    cameraIntensity="energetic"
-                    colorFilter={colorFilter}
-                    disableFlashShake
-                  />
-                </Loop>
-              </div>
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '51.5%',
-                  left: -20,
-                  right: -20,
-                  height: 68,
-                  background: accentCol,
-                  transform: 'rotate(-1.8deg)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: '0 10px 28px rgba(0,0,0,0.55)',
-                  zIndex: 5,
-                }}
-              >
-                <span
-                  style={{
-                    fontFamily: `'${fontBrand}', sans-serif`,
-                    fontWeight: 900,
-                    fontSize: 30,
-                    color: '#090D16',
-                    letterSpacing: 1.5,
-                  }}
-                >
-                  {`${brandLabel} · ${uniqueUsps[0] || props.floralBadge?.productLine || 'REVIEW THỰC TẾ'}`}
-                </span>
-              </div>
-            </>
-          )}
         </AbsoluteFill>
       )}
 
-      {/* Cinematic top/bottom vignette + optional Wildcard Cinema Letterbox */}
-      {!props.transparentBg && (
-        <AbsoluteFill
-          style={{
-            background:
-              'linear-gradient(180deg, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.0) 28%, rgba(0,0,0,0.0) 60%, rgba(0,0,0,0.65) 100%)',
-            pointerEvents: 'none',
-          }}
-        />
-      )}
-      {!props.transparentBg && wc && wc.letterboxPx > 0 && (
-        <>
-          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: wc.letterboxPx, background: '#050810', pointerEvents: 'none' }} />
-          <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: wc.letterboxPx, background: '#050810', pointerEvents: 'none' }} />
-        </>
+      {isBeforeAfter && before && after && compareDuration >= Math.ceil(0.8 * fps) && !props.badgeOnly && !props.transparentBg && (
+        <Sequence from={compareStart} durationInFrames={compareDuration}>
+          <AbsoluteFill style={{display: 'flex', flexDirection: 'row', gap: '2%', background: '#071812DB',
+            padding: width > height ? '7% 4% 21%' : '19% 4% 54%', boxSizing: 'border-box'}}>
+            <ComparisonPane clip={before} label="Trước" accent={accentCol} />
+            <ComparisonPane clip={after} label="Sau" accent={accentCol} />
+          </AbsoluteFill>
+        </Sequence>
       )}
 
-      {/* 2. Procedural Vector Motifs & Layout Archetype Graphics */}
-      {!props.badgeOnly && !props.transparentBg && (
-        <AbsoluteFill style={{ pointerEvents: 'none' }}>
-          {/* Polaroid Masking Tape Corners */}
-          {isWildcard && archetype === 'polaroid_scrapbook' && (
-            <>
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 120,
-                  left: 70,
-                  width: 150,
-                  height: 38,
-                  background: 'rgba(253, 224, 71, 0.72)',
-                  transform: 'rotate(-24deg)',
-                  boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-                }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 125,
-                  right: 70,
-                  width: 150,
-                  height: 38,
-                  background: 'rgba(253, 224, 71, 0.72)',
-                  transform: 'rotate(22deg)',
-                  boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-                }}
-              />
-            </>
-          )}
-
-          {/* Rotating Authentic Starburst Stamp Seal + Hand-Drawn SVG Pointer during USP phase */}
-          {!hookVisible && (
-            <div
-              style={{
-                position: 'absolute',
-                top: 320,
-                right: 28,
-                width: 136,
-                height: 136,
-                transform: `rotate(${frame * 1.1}deg)`,
-                opacity: 0.92,
-              }}
-            >
-              <Star points={12} innerRadius={52} outerRadius={66} fill={accentCol} />
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  transform: `rotate(${-frame * 1.1}deg)`,
-                  color: '#090D16',
-                  fontFamily: `'${fontBrand}', sans-serif`,
-                  fontWeight: 900,
-                  fontSize: 17,
-                  lineHeight: 1.1,
-                  textAlign: 'center',
-                }}
-              >
-                <span>TIKTOK</span>
-                <span>SHOP · GỢI Ý</span>
-              </div>
+      {!props.transparentBg && !props.badgeOnly && decorated && !compareVisible && (
+        <AbsoluteFill style={{pointerEvents: 'none'}}>
+          {magazineFrame && (
+            <div style={{position: 'absolute', top: '5%', left: '7%', right: '7%', display: 'flex',
+              justifyContent: 'space-between', borderBottom: '2px solid #F5E5CC', paddingBottom: 10,
+              fontFamily: 'Georgia, serif', fontSize: 26, color: '#FFF8EC', textShadow: '0 2px 6px #201508'}}>
+              <span>{brandLabel}</span>
+              <span>{String(safeClipIdx + 1).padStart(2, '0')}</span>
             </div>
           )}
-
-          {frame >= checklistStart && frame <= checklistStart + checklistDur && (
-            <svg width={220} height={140} viewBox="0 0 220 140" style={{ position: 'absolute', top: 690, right: 36, overflow: 'visible' }}>
-              <path
-                d="M 190 16 Q 110 8 42 86 M 42 86 L 72 82 M 42 86 L 48 56"
-                fill="none"
-                stroke={accentCol}
-                strokeWidth={7}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeDasharray={320}
-                strokeDashoffset={interpolate(frame, [checklistStart, checklistStart + 22], [320, 0], {
-                  extrapolateLeft: 'clamp',
-                  extrapolateRight: 'clamp',
-                })}
-              />
-            </svg>
-          )}
-
-          {/* Tech HUD Viewfinder Brackets, Scanline & Live Audio Waveform */}
-          {(archetype === 'tech_hud' || isNeon) && (
-            <>
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 56,
-                  left: 28,
-                  width: 64,
-                  height: 64,
-                  borderTop: `5px solid ${accentCol}`,
-                  borderLeft: `5px solid ${accentCol}`,
-                }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 56,
-                  right: 28,
-                  width: 64,
-                  height: 64,
-                  borderTop: `5px solid ${accentCol}`,
-                  borderRight: `5px solid ${accentCol}`,
-                }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: 66,
-                  left: 28,
-                  width: 64,
-                  height: 64,
-                  borderBottom: `5px solid ${accentCol}`,
-                  borderLeft: `5px solid ${accentCol}`,
-                }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: 66,
-                  right: 28,
-                  width: 64,
-                  height: 64,
-                  borderBottom: `5px solid ${accentCol}`,
-                  borderRight: `5px solid ${accentCol}`,
-                }}
-              />
-              {!hookVisible && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 76,
-                    right: 48,
-                    padding: '6px 16px',
-                    borderRadius: 10,
-                    background: 'rgba(9, 13, 22, 0.78)',
-                    border: `2px solid ${accentCol}`,
-                    color: accentCol,
-                    fontFamily: `'${fontBrand}', sans-serif`,
-                    fontWeight: 800,
-                    fontSize: 20,
-                    letterSpacing: 1.4,
-                  }}
-                >
-                  ● REC · CAM 0{safeClipIdx + 1}
-                </div>
-              )}
-              {isWildcard && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    right: 0,
-                    top: `${((frame * 5) % height)}px`,
-                    height: 3,
-                    background: `linear-gradient(90deg, transparent, ${accentCol}, transparent)`,
-                    opacity: 0.45,
-                  }}
-                />
-              )}
-              {/* Animated 16-bar Audio Equalizer */}
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: 118,
-                  right: 52,
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  gap: 6,
-                  height: 54,
-                }}
-              >
-                {Array.from({ length: 16 }).map((_, bi) => {
-                  const barH = 12 + Math.abs(Math.sin(frame * 0.25 + bi * 0.7)) * 38;
-                  return (
-                    <div
-                      key={bi}
-                      style={{
-                        width: 7,
-                        height: barH,
-                        borderRadius: 4,
-                        background: accentCol,
-                        opacity: 0.85,
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          {/* Film Grain / Light Leak / Texture Overlay */}
-          {(() => {
-            const rawOv = props.overlayEffect || 'auto';
-            const ovFile =
-              rawOv !== 'auto'
-                ? rawOv
-                : archetype === 'tech_hud'
-                  ? 'grid_hud_overlay.png'
-                  : archetype === 'polaroid_scrapbook' || archetype === 'editorial_zine'
-                    ? 'paper_texture_warm.png'
-                    : props.colorPreset === 'warm_film'
-                      ? 'light_leak_warm.mp4'
-                      : props.colorPreset === 'cool_vivid'
-                        ? 'light_leak_cool.mp4'
-                        : 'none';
-            if (!ovFile || ovFile === 'none') return null;
-            const isVideoOv = ovFile.endsWith('.mp4') || ovFile.endsWith('.webm');
-            const isPaperOv = ovFile.startsWith('paper_');
-            return (
-              <AbsoluteFill
-                style={{
-                  pointerEvents: 'none',
-                  mixBlendMode: isPaperOv ? 'overlay' : 'screen',
-                  opacity: isPaperOv ? 0.16 : ovFile.includes('grain') ? 0.24 : 0.30,
-                }}
-              >
-                {isVideoOv ? (
-                  <Loop durationInFrames={ovFile.includes('grain') ? 120 : 180}>
-                    <OffthreadVideo
-                      src={staticFile(`assets/overlays/${ovFile}`)}
-                      muted
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    />
-                  </Loop>
-                ) : (
-                  <Img
-                    src={staticFile(`assets/overlays/${ovFile}`)}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                  />
-                )}
-              </AbsoluteFill>
-            );
-          })()}
-
-          {/* Editorial Magazine Masthead & Scene Index */}
-          {(archetype === 'editorial_zine' || isMagazine) && (
-            <>
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 52,
-                  left: 36,
-                  right: 36,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  borderBottom: `2px solid ${accentCol}`,
-                  paddingBottom: 10,
-                }}
-              >
-                <span
-                  style={{
-                    fontFamily: `'${fontBrand}', sans-serif`,
-                    fontWeight: 900,
-                    fontSize: 22,
-                    letterSpacing: 2,
-                    color: '#FFFFFF',
-                    textShadow: '0 2px 8px rgba(0,0,0,0.8)',
-                  }}
-                >
-                  {`ISSUE #0${safeClipIdx + 1} · ${brandLabel}`}
-                </span>
-                <span
-                  style={{
-                    fontFamily: `'${fontHeading}', sans-serif`,
-                    fontWeight: 900,
-                    fontSize: 22,
-                    color: accentCol,
-                  }}
-                >
-                  TIKTOK EDIT 2026
-                </span>
-              </div>
-              {isWildcard && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 620,
-                    left: -130,
-                    transform: 'rotate(-90deg)',
-                    fontFamily: `'${fontBrand}', sans-serif`,
-                    fontWeight: 800,
-                    fontSize: 22,
-                    letterSpacing: 4,
-                    color: accentCol,
-                    opacity: 0.8,
-                  }}
-                >
-                  VERIFIED PRODUCT REVIEW
-                </div>
-              )}
-            </>
-          )}
-
-          {/* Floating Product-Themed Vector Motifs (Bubbles, Leaves, Sparkles, Wave) */}
-          {isWildcard && (motifKind === 'bubbles_ice' || motifKind === 'botanical_leaf' || motifKind === 'geometric_orbit') && (
-            <svg width={width} height={height} style={{ position: 'absolute', inset: 0 }}>
-              {motifKind === 'bubbles_ice' &&
-                [0, 1, 2, 3, 4, 5].map((i) => {
-                  const cx = i % 2 === 0 ? 75 + i * 24 : (width - 100) - i * 22;
-                  const cy = (height - 70) - ((frame * (2.6 + i * 0.4) + i * 290) % Math.max(600, height - 120));
-                  const r = 16 + (i % 3) * 10;
-                  return (
-                    <circle
-                      key={i}
-                      cx={cx}
-                      cy={cy}
-                      r={r}
-                      fill="rgba(255,255,255,0.14)"
-                      stroke={popPalette[i % popPalette.length]}
-                      strokeWidth={3}
-                    />
-                  );
-                })}
-              {motifKind === 'botanical_leaf' &&
-                [0, 1, 2, 3].map((i) => {
-                  const lx = i % 2 === 0 ? 74 : 996;
-                  const ly = 360 + i * 320 + Math.sin(frame * 0.06 + i) * 26;
-                  const rot = Math.sin(frame * 0.05 + i) * 24 + (i % 2 === 0 ? -20 : 20);
-                  return (
-                    <path
-                      key={i}
-                      d="M 0 -28 C 22 -14 22 14 0 28 C -22 14 -22 -14 0 -28 Z"
-                      transform={`translate(${lx}, ${ly}) rotate(${rot})`}
-                      fill={popPalette[i % popPalette.length]}
-                      opacity={0.62}
-                    />
-                  );
-                })}
-              {motifKind === 'geometric_orbit' && (
-                <g transform={`translate(930, 320) rotate(${frame * 1.4})`} opacity={0.55}>
-                  <circle cx={0} cy={0} r={58} fill="none" stroke={accentCol} strokeWidth={3} strokeDasharray="12 10" />
-                  <circle cx={58} cy={0} r={9} fill="#FFE500" />
-                </g>
-              )}
-            </svg>
-          )}
-
-          {/* Gemini AI-Generated Multi-Color SVG Overlay */}
-          {isWildcard && wc?.customSvgOverlay && (
-            <AbsoluteFill
-              style={{ pointerEvents: 'none', opacity: 0.82 }}
-              dangerouslySetInnerHTML={{ __html: wc.customSvgOverlay }}
-            />
-          )}
-
-          {/* Multi-Color Confetti: opt-in only (disabled by default for clean creator look) */}
-          {props.overlayEffect === 'bokeh_sparkle.mp4' && (frame < Math.round(fps * 3.2) || frame >= ctaStartFrame) && (
-            <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
-              {Array.from({ length: 18 }).map((_, ci) => {
-                const localF = frame < Math.round(fps * 3.2) ? frame : frame - ctaStartFrame;
-                const px = ((ci * 137 + 40) % 980) + 45;
-                const py = ((ci * 97 + localF * (8 + (ci % 4) * 3)) % 1800);
-                const col = popPalette[ci % popPalette.length];
-                return (
-                  <div
-                    key={`cf-${ci}`}
-                    style={{
-                      position: 'absolute',
-                      left: px,
-                      top: py,
-                      width: ci % 2 === 0 ? 16 : 12,
-                      height: ci % 2 === 0 ? 16 : 24,
-                      borderRadius: ci % 3 === 0 ? 999 : 4,
-                      background: col,
-                      transform: `rotate(${localF * (5 + ci % 5)}deg)`,
-                      opacity: 0.85,
-                    }}
-                  />
-                );
-              })}
+          {kocFrame && rich && <Img src={staticFile('assets/overlays/paper_texture_warm.png')}
+            style={{width: '100%', height: '100%', objectFit: 'cover', opacity: 0.12, mixBlendMode: 'soft-light'}} />}
+          {hudVisible && (
+            <AbsoluteFill style={{inset: '4%', width: '92%', height: '92%', border: '3px solid #C084FC',
+              boxShadow: 'inset 0 0 30px #7E22CEAA, 0 0 20px #7E22CEAA'}}>
+              {rich && <Img src={staticFile('assets/overlays/grid_hud_overlay.png')}
+                style={{width: '100%', height: '100%', objectFit: 'cover', opacity: 0.14}} />}
             </AbsoluteFill>
           )}
-
-          {/* Breaking News / Promo Marquee Ticker Ribbon */}
-          {isWildcard && (archetype === 'bento_split' || wc?.hookLayout === 'breaking_ticker') && (
-            <div
-              style={{
-                position: 'absolute',
-                bottom: 42,
-                left: 0,
-                right: 0,
-                height: 48,
-                background: accentCol,
-                display: 'flex',
-                alignItems: 'center',
-                overflow: 'hidden',
-                boxShadow: '0 -4px 18px rgba(0,0,0,0.45)',
-              }}
-            >
-              <div
-                style={{
-                  whiteSpace: 'nowrap',
-                  fontFamily: `'${fontBrand}', sans-serif`,
-                  fontWeight: 900,
-                  fontSize: 24,
-                  color: '#090D16',
-                  transform: `translateX(${tickerOffset}px)`,
-                }}
-              >
-                {`${tickerText}   ·   ${tickerText}   ·   ${tickerText}`}
-              </div>
-            </div>
+          {rich && props.overlayEffect && !['auto', 'none', 'paper_texture_warm.png', 'grid_hud_overlay.png'].includes(props.overlayEffect) && (
+            /\.(mp4|webm)$/i.test(props.overlayEffect)
+              ? <Loop durationInFrames={120}>
+                  <OffthreadVideo src={staticFile('assets/overlays/' + props.overlayEffect)} muted
+                    style={{width: '100%', height: '100%', objectFit: 'cover', opacity: 0.16, mixBlendMode: 'screen'}} />
+                </Loop>
+              : <Img src={staticFile('assets/overlays/' + props.overlayEffect)}
+                  style={{width: '100%', height: '100%', objectFit: 'cover', opacity: 0.12, mixBlendMode: 'screen'}} />
           )}
-
-          {/* Rating badge removed for TikTok Shop policy compliance */}
         </AbsoluteFill>
       )}
 
       {/* 2B. Segmented Story Progress Bar (one segment per clip) */}
-      {!props.badgeOnly && (
+      {!props.badgeOnly && !props.transparentBg && decorated && (isKinetic || isFlashDeal) && (
         <div
           style={{
             position: 'absolute',
@@ -852,7 +306,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                   style={{
                     width: `${fillPct.toFixed(1)}%`,
                     height: '100%',
-                    background: theme.progressGradient,
+                    background: isFlashDeal ? 'linear-gradient(90deg, #DC2626, #FACC15)' : accentCol,
                   }}
                 />
               </div>
@@ -861,7 +315,10 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
         </div>
       )}
 
-      <ShortStickerTrack props={props} hookEndFrame={hookEndFrame} subtitleY={wc?.subtitleY || props.subtitleY || 0.73} />
+      {(isKinetic || isFlashDeal || isKoc) && (
+        <ShortStickerTrack props={props} hookEndFrame={hookEndFrame} subtitleY={subtitleY} endFrame={ctaStartFrame}
+          maxCount={isKoc ? (rich ? 2 : 1) : isFlashDeal ? (rich ? 2 : 0) : (rich ? 4 : 2)} />
+      )}
 
       {/* 3. Spotlight Kinetic Hook Card with Motion-Blur Trail & Evolving SVG Swoosh */}
       {props.floralBadge?.enabled && (
@@ -869,12 +326,12 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
           <div
             style={{
               position: 'absolute',
-              top: dynamicHookTop,
+              top: isFlashDeal ? '13%' : isMagazine ? '22%' : isKoc ? '19%' : isKinetic && decorated ? dynamicHookTop : height * (props.hookY || 0.16),
               left: 48,
               right: 48,
               transform: 'translateY(-50%)',
               display: 'flex',
-              justifyContent: 'center',
+              justifyContent: isMagazine || isKoc ? 'flex-start' : 'center',
               pointerEvents: 'none',
             }}
           >
@@ -886,8 +343,8 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                     position: 'relative',
                     background: cardBackground,
                     border: cardBorder,
-                    borderRadius: isMagazine ? 16 : isKoc ? 22 : isFlashDeal ? 18 : 30,
-                    padding: '26px 36px 22px',
+                    borderRadius: isMagazine || isFlashDeal ? 4 : isKoc ? 18 : 24,
+                    padding: isKoc ? '18px 22px' : '22px 30px',
                     boxShadow: isNeon
                       ? `0 0 42px ${theme.productColor}66, 0 22px 48px rgba(0,0,0,0.6)`
                       : isFlashDeal
@@ -897,19 +354,18 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                           : '0 24px 52px rgba(0,0,0,0.52)',
                     display: 'flex',
                     flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 10,
-                    minWidth: 740,
-                    maxWidth: 940,
+                    alignItems: isMagazine || isKoc ? 'flex-start' : 'center',
+                    gap: 8,
+                    width: isFlashDeal ? Math.round(width * 0.78) : undefined,
+                    maxWidth: Math.min(width * (isKoc ? 0.54 : isMagazine ? 0.64 : 0.84), 1080),
                   }}
                 >
                   {/* Animated Star sparkles from @remotion/shapes */}
-                  <div style={{ position: 'absolute', top: -18, right: 24, transform: `rotate(${starSpin}deg)` }}>
-                    <Star points={4} innerRadius={8} outerRadius={20} fill={theme.productColor} />
-                  </div>
-                  <div style={{ position: 'absolute', bottom: -14, left: 26, transform: `rotate(${-starSpin}deg)` }}>
-                    <Star points={4} innerRadius={6} outerRadius={16} fill="#FFE500" />
-                  </div>
+                  {rich && (isKinetic || isFlashDeal) && (
+                    <div style={{ position: 'absolute', top: -18, right: 24, transform: `rotate(${starSpin}deg)` }}>
+                      <Star points={4} innerRadius={8} outerRadius={20} fill={accentCol} />
+                    </div>
+                  )}
 
                   <StaggeredLayer delayFrames={0} offsetY={16}>
                     <div
@@ -934,7 +390,9 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                       style={{
                         fontFamily: `'${fontHeading}', sans-serif`,
                         fontWeight: 900,
-                        fontSize: 66,
+                        fontSize: isKoc ? 44 : isMagazine ? 56 : 58,
+                        ...(isMagazine ? {fontFamily: 'Georgia, serif'} : {}),
+                        overflowWrap: 'anywhere',
                         lineHeight: 1.06,
                         textAlign: 'center',
                         color: (isMagazine || isKoc) ? '#0F172A' : isFlashDeal ? '#FEF08A' : isBeforeAfter ? '#6EE7B7' : theme.productColor,
@@ -946,17 +404,19 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                   </StaggeredLayer>
 
                   {/* Live-drawn SVG swoosh underline (@remotion/paths) */}
-                  <svg width={780} height={34} viewBox="0 0 780 34" style={{ marginTop: -4, overflow: 'visible' }}>
+                  {decorated && (isKinetic || isFlashDeal) && (
+                  <svg width="100%" height={19} viewBox="0 0 780 34" preserveAspectRatio="none">
                     <path
                       d={SWOOSH_PATH}
                       fill="none"
-                      stroke={theme.productColor}
+                      stroke={accentCol}
                       strokeWidth={6}
                       strokeLinecap="round"
                       strokeDasharray={evolved.strokeDasharray}
                       strokeDashoffset={evolved.strokeDashoffset}
                     />
                   </svg>
+                  )}
 
                   {props.floralBadge.category && (
                     <StaggeredLayer delayFrames={8} offsetY={14}>
@@ -964,7 +424,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                         style={{
                           fontFamily: `'${fontHeading}', sans-serif`,
                           fontWeight: 800,
-                          fontSize: 34,
+                          fontSize: isKoc ? 24 : 30,
                           color: (isMagazine || isKoc) ? '#334155' : '#FFFFFF',
                         }}
                       >
@@ -975,89 +435,32 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                 </div>
               </AsymmetricBox>
               );
-              return disableFlashShake ? hookBox : <Trail layers={3} lagInFrames={0.45} trailOpacity={0.35}>{hookBox}</Trail>;
+              return rich && isKinetic && !disableFlashShake
+                ? <Trail layers={3} lagInFrames={0.45} trailOpacity={0.35}>{hookBox}</Trail>
+                : hookBox;
             })()}
           </div>
         </Sequence>
       )}
 
-      {/* 4. Bento USP Checklist (Sequential Green Checkmarks) */}
-      {!props.badgeOnly && uniqueUsps.length > 0 && (
-        <Sequence from={checklistStart} durationInFrames={checklistDur}>
-          <div
-            style={{
-              position: 'absolute',
-              top: Math.round(height * 0.24),
-              left: 46,
-              pointerEvents: 'none',
-            }}
-          >
-            <AsymmetricBox totalFrames={checklistDur} enterOffsetY={24} exitOffsetY={-20}>
-              <div
-                style={{
-                  background: 'rgba(9, 13, 22, 0.78)',
-                  backdropFilter: 'blur(10px)',
-                  border: `2px solid ${theme.productColor}66`,
-                  borderRadius: 22,
-                  padding: '14px 20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                  boxShadow: '0 14px 32px rgba(0,0,0,0.45)',
-                }}
-              >
-                {uniqueUsps.map((usp, idx) => {
-                  const itemDelay = idx * 18;
-                  const localF = Math.max(0, frame - checklistStart - itemDelay);
-                  const pop = spring({
-                    frame: localF,
-                    fps,
-                    config: { damping: 14, stiffness: 210, mass: 0.6 },
-                  });
-                  return (
-                    <div
-                      key={idx}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        opacity: interpolate(pop, [0, 1], [0, 1]),
-                        transform: `translateX(${interpolate(pop, [0, 1], [-24, 0])}px)`,
-                      }}
-                    >
-
-                      <span
-                        style={{
-                          position: 'relative',
-                          background: 'rgba(255,255,255,0.12)',
-                          borderRadius: 999,
-                          padding: '8px 28px 8px 14px',
-                          marginRight: 16,
-                          fontFamily: fontHeading,
-                          fontWeight: 800,
-                          fontSize: 28,
-                          color: '#FFFFFF',
-                        }}
-                      >
-                        {usp}
-                        {props.stickerDensity !== 'off' && localF > 0 ? (
-                          <PillSticker label={usp} startFrame={itemDelay} />
-                        ) : null}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </AsymmetricBox>
-          </div>
-        </Sequence>
+      {!props.badgeOnly && pulseVisible && !compareVisible && (isKinetic || isNeon) && activeClip && (
+        <div style={{position: 'absolute', top: isNeon ? '32%' : '24%', [safeClipIdx % 2 === 0 ? 'left' : 'right']: '5%',
+          maxWidth: '70%', border: '2px solid ' + accentCol, color: isKinetic ? '#211902' : '#F5EAFF',
+          background: isKinetic ? accentCol : '#230C39E8', borderRadius: isKinetic ? 20 : 6,
+          boxShadow: isNeon ? '0 0 18px #A855F7CC' : '0 7px 18px #0007', padding: '9px 20px',
+          fontFamily: fontHeading, fontSize: 34, fontWeight: 800, lineHeight: 1.14,
+          transform: isKinetic ? 'scale(' + spring({frame: Math.max(0, frame - Math.round(activeClip.startInTimeline * fps)),
+            fps, config: {damping: 13, stiffness: 180}}) + ')' : undefined}}>
+          {activeClip.featurePill}
+        </div>
       )}
 
       {/* 5. Asymmetric Callout Banners */}
-      {!props.badgeOnly &&
+      {!props.badgeOnly && !compareVisible &&
         (props.callouts || [])
           .filter((c) => {
             if (c.id === 'callout_cta') return false;
+            if (c.id !== 'callout_hook' && (!decorated || isFlashDeal || isNeon || (isKinetic && pulseVisible))) return false;
             if (hookVisible && (c.y ?? props.hookY) < 0.4 && c.id !== 'callout_hook') return null;
             if (props.floralBadge?.enabled && (c.id === 'callout_hook' || c.start < (props.floralBadge?.end ?? 3.8) - 0.2)) {
               return false;
@@ -1123,10 +526,10 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
       {!props.badgeOnly && (
         <KineticKaraoke
           words={props.words || []}
-          subtitleY={wc?.subtitleY || props.subtitleY || 0.73}
-          activeColor={wc?.accentColor || props.subtitleActiveColor || '#FFE500'}
-          pillColor={wc?.accentColor || (isNeon ? '#7C3AED' : isFlashDeal ? '#DC2626' : isKoc ? '#EA580C' : isBeforeAfter ? '#059669' : '#E11D48')}
-          variant={wc?.subtitleVariant || 'clean_stroke'}
+          subtitleY={subtitleY}
+          activeColor={accentCol}
+          pillColor={isNeon ? '#581C87' : isFlashDeal ? '#991B1B' : '#18181B'}
+          variant={decorated && isFlashDeal ? 'accent_band' : 'clean_stroke'}
           fontHeading={fontHeading}
           subtitleLang={props.subtitleLang}
           enSubtitles={props.enSubtitles}
@@ -1157,7 +560,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
             <div
               style={{
                 backgroundColor: 'rgba(15, 23, 42, 0.88)',
-                border: `2px solid ${wc?.accentColor || '#F59E0B'}`,
+                border: '2px solid ' + accentCol,
                 borderRadius: 999,
                 padding: '9px 22px',
                 boxShadow: '0 10px 26px rgba(0,0,0,0.5)',
@@ -1176,25 +579,25 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
         );
       })() : null}
 
-      {!props.badgeOnly && (
+      {!props.badgeOnly && (isFlashDeal || ctaLabel) && (
         <Sequence from={ctaStartFrame} durationInFrames={ctaDurationFrames}>
-          <div style={{ position: 'absolute', bottom: 220, left: 52, pointerEvents: 'none' }}>
-            <AsymmetricBox totalFrames={ctaDurationFrames} enterOffsetY={24} exitOffsetY={16}>
+          <div style={{position: 'absolute', bottom: width > height ? '24%' : '13%',
+            left: '6%', right: isNeon ? '14%' : '13%', textAlign: isNeon ? 'right' : isBeforeAfter ? 'center' : 'left',
+            pointerEvents: 'none'}}>
+            <AsymmetricBox totalFrames={ctaDurationFrames} enterOffsetY={isFlashDeal ? 30 : 10}>
               <div
                 style={{
-                  background: wc?.accentColor ? wc.accentColor : theme.ctaBg,
-                  border: wc?.frameBorderColor ? `2px solid ${wc.frameBorderColor}` : theme.ctaBorder,
-                  color: wc?.textColor || '#FFFFFF',
-                  fontFamily: `'${fontHeading}', sans-serif`,
-                  fontWeight: 900,
-                  fontSize: 32,
-                  padding: '12px 26px',
-                  borderRadius: 999,
-                  boxShadow: '0 12px 28px rgba(0,0,0,0.48)',
-                  transform: disableFlashShake ? 'none' : `scale(${1 + Math.sin(frame * 0.24) * 0.035})`,
+                  display: isFlashDeal || isMagazine ? 'block' : 'inline-block', maxWidth: '100%', boxSizing: 'border-box',
+                  padding: isFlashDeal ? '18px 28px' : '10px 18px',
+                  background: isFlashDeal ? '#9F1818' : isMagazine || isKoc ? '#FFF4E8' : '#111827E8',
+                  borderLeft: isNeon ? undefined : '5px solid ' + accentCol, borderRadius: isKoc ? 14 : 4,
+                  boxShadow: isNeon ? '0 0 14px #A855F7AA' : undefined,
+                  fontFamily: isMagazine ? 'Georgia, serif' : fontHeading, fontWeight: 800,
+                  fontSize: isFlashDeal ? 37 : 28, lineHeight: 1.14,
+                  color: isFlashDeal ? '#FFF2BE' : isMagazine || isKoc ? '#272117' : '#FFFFFF',
                 }}
               >
-                {wc?.ctaLabel || 'Giỏ Hàng Góc Trái'}
+                {isFlashDeal ? props.flashOffer || 'Xem sản phẩm' : ctaLabel}
               </div>
             </AsymmetricBox>
           </div>

@@ -736,7 +736,7 @@
           </div>
           <div id="wrap-multi-style-panel" class="hidden border-t border-zinc-800 pt-3 space-y-2">
             <div class="flex items-center justify-between gap-2 text-xs text-zinc-300">
-              <span>Chọn ít nhất hai giao diện. Mỗi giao diện xuất một MP4.</span>
+              <span>Chọn ít nhất hai giao diện. Mỗi giao diện lưu một MP4 riêng và có nhãn trong Kho Video.</span>
               <button type="button" onclick="clearMultiStyles()" class="min-h-11 shrink-0 text-zinc-300 hover:text-white underline">Bỏ chọn</button>
             </div>
             <div id="multi-style-chips" class="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap"></div>
@@ -874,12 +874,13 @@
               </select>
             </div>
             <div class="min-w-0">
-              <label id="wrap-auto-sticker-label" class="block text-[11px] text-pink-300 font-medium mb-1 truncate">✨ Mức độ Sticker <span class="hidden sm:inline">(Lottie + Chat)</span></label>
-              <select id="auto-sticker-density" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
-                <option value="off">🚫 Tắt Sticker Động</option>
-                <option value="normal" selected>⚖️ Vừa phải (4 Sticker)</option>
-                <option value="rich">🎉 Sôi động (7–8 Sticker)</option>
+              <label for="auto-sticker-density" id="wrap-auto-sticker-label" class="block text-xs text-pink-300 font-medium mb-1">✨ Mức trang trí</label>
+              <select id="auto-sticker-density" aria-describedby="short-decoration-help" class="ai-settings-input text-sm">
+                <option value="off">Nhẹ · Ít trang trí</option>
+                <option value="normal" selected>Vừa · Có điểm nhấn</option>
+                <option value="rich">Nhiều · Thêm hiệu ứng</option>
               </select>
+              <p id="short-decoration-help" class="mt-1 text-xs text-zinc-300">Áp dụng cho mọi giao diện đã chọn. Mức Nhẹ vẫn giữ tiêu đề, phụ đề và lời chốt.</p>
             </div>
             <div id="wrap-auto-sticker-style" class="hidden min-w-0">
               <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">🎨 Kiểu Đồ Họa &amp; Chú Thích Vlog</label>
@@ -7376,7 +7377,9 @@
       if (vibe === 'shop_flash_deal' || active.includes('flash_deal_banner')) {
         notes.push('Chỉ dùng giá, mức giảm hoặc Freeship khi brief đã xác nhận.');
       }
-      if (vibe === 'shop_compare_test' || active.includes('before_after_card')) {
+      if (active.includes('before_after_card')) {
+        notes.push('Để hiện khung trước/sau, đặt tên hai clip nguồn cùng gốc, như toc_truoc.mp4 và toc_sau.mp4. Cần có cả hai trong phần dựng. Thiếu cặp, app xuất toàn màn hình.');
+      } else if (vibe === 'shop_compare_test') {
         notes.push('Dùng cảnh đối chiếu thực tế trước khi nêu kết quả.');
       }
       if (vibe === 'shop_koc_review' && active.includes('flash_deal_banner')) {
@@ -9598,8 +9601,15 @@
       if (stLabel) {
         stLabel.textContent = isLong
           ? '✨ Sticker Động Vlog (AI Đạo diễn)'
-          : '✨ Mức độ Sticker (Lottie + Chat)';
+          : '✨ Mức trang trí';
       }
+      const stickerDensity = document.getElementById('auto-sticker-density');
+      ['off', 'normal', 'rich'].forEach((value, index) => {
+        stickerDensity.querySelector(`option[value="${value}"]`).textContent = isLong
+          ? ['🚫 Tắt Sticker Động', '⚖️ Vừa phải (4 Sticker)', '🎉 Sôi động (7–8 Sticker)'][index]
+          : ['Nhẹ · Ít trang trí', 'Vừa · Có điểm nhấn', 'Nhiều · Thêm hiệu ứng'][index];
+      });
+      document.getElementById('short-decoration-help').classList.toggle('hidden', isLong);
 
       if (typeof syncContentVibeOptionsByMode === 'function') syncContentVibeOptionsByMode();
       if (typeof syncOutputStyleOptionsByMode === 'function') syncOutputStyleOptionsByMode();
@@ -13410,6 +13420,7 @@
       const lines = [
         `📅 Tạo lúc: ${m.created_at || ''}`,
         `🎬 Chế độ: ${m.mode || ''} (${m.aspect_ratio || ''} · ${m.quality || m.engine || ''}${durTxt ? ` · ${durTxt}` : ''})`,
+        galleryShortStyle(o) ? 'Giao diện · ' + galleryShortStyle(o) : '',
         'Tệp đang xem · ' + (reviewOnly ? 'Bản xem thử · ' : '') + o.width + '×' + o.height,
         'Thời lượng kế hoạch ' + (m.target_duration_sec ? formatJobDuration(m.target_duration_sec) : 'chưa có dữ liệu') +
           ' · MP4 ' + (measuredDuration > 0 ? measuredDuration.toFixed(2) + 's' : 'chưa có dữ liệu'),
@@ -13424,7 +13435,9 @@
         `🎵 Nhạc nền: ${m.bgm_track || 'Mặc định'}${m.bgm_reason ? ` (${m.bgm_reason})` : ''}`,
         `🎨 Tiêu đề & Màu: ${m.title_style || m.visual_theme || 'auto'}${colorTxt ? ` · Màu: ${colorTxt}` : ''}${m.enable_motion_zoom ? ' · Zoom động' : ''}`,
         `💬 Phụ đề: ${m.hide_subtitles ? 'Đã ẩn' : `${m.subtitle_style || 'mặc định'} (${subLangMap[m.subtitle_lang || 'vi'] || m.subtitle_lang || 'vi'})`}`,
-        m.sticker_density ? `✨ Sticker: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}` : '',
+        m.sticker_density ? (galleryClipKind(o) === 'Clip ngắn'
+          ? '✨ Trang trí · ' + ({off: 'Nhẹ', normal: 'Vừa', rich: 'Nhiều'}[m.sticker_density] || m.sticker_density)
+          : `✨ Sticker: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}`) : '',
         privacyParts.length ? 'Kiểm tra thêm giấy tờ và chữ nhạy cảm khi duyệt bản chính.' : '',
         privacyParts.length ? `🔒 Riêng tư AI: ${privacyParts.join(' · ')}` : '',
         m.disclaimer_text ? `⚠️ Nhãn cảnh báo: ${m.disclaimer_text}` : '',
@@ -13596,13 +13609,31 @@
       renderOutputGalleryView();
     }
 
+    function galleryNamedShortStyle(output) {
+      return String(output.name || '').match(/^tiktok_.+_\d+s_(classic_dna|kinetic_pop|flash_deal_banner|koc_authentic|before_after_card|magazine_split|neon_pulse)(?:_(?:360|480)p)?\.mp4$/i)?.[1]?.toLowerCase() || '';
+    }
+
     function galleryClipKind(output) {
       const meta = output.render_meta || {};
       // Older metadata can contain a mode inferred from the filename alone.
-      if (!meta.engine && !meta.origin_req && !meta.voice_preset) return 'Chưa xác định';
-      if (String(meta.mode).startsWith('short_')) return 'Clip ngắn';
-      if (String(meta.mode).startsWith('long_')) return 'Clip dài';
-      return 'Chưa xác định';
+      if (meta.engine || meta.origin_req || meta.voice_preset) {
+        if (String(meta.mode).startsWith('short_')) return 'Clip ngắn';
+        if (String(meta.mode).startsWith('long_')) return 'Clip dài';
+      }
+      return galleryNamedShortStyle(output) ? 'Clip ngắn' : 'Chưa xác định';
+    }
+
+    function galleryShortStyle(output) {
+      const meta = output.render_meta || {};
+      if (galleryClipKind(output) !== 'Clip ngắn') return '';
+      const labels = {
+        classic_dna: 'Classic', kinetic_pop: 'Kinetic Pop', flash_deal_banner: 'Flash Sale',
+        koc_authentic: 'KOC', before_after_card: 'So sánh', magazine_split: 'Magazine', neon_pulse: 'Neon Pulse',
+      };
+      if (meta.engine === 'hyperframes') return 'HyperFrames';
+      const style = meta.output_style || (meta.engine === 'remotion_classic' ? 'classic_dna'
+        : meta.engine === 'remotion_innovation' ? meta.innovation_preset : '') || galleryNamedShortStyle(output);
+      return Object.prototype.hasOwnProperty.call(labels, style) ? labels[style] : '';
     }
 
     function getFilteredSortedGalleryOutputs(rawOutputs) {
@@ -13614,7 +13645,7 @@
       let list = (rawOutputs || []).filter((o) => {
         if (kind && galleryClipKind(o) !== kind) return false;
         if (q) {
-          const hay = `${o.name || ''} ${o.project_name || ''} ${o.project_id || ''}`.toLowerCase();
+          const hay = `${o.name || ''} ${o.project_name || ''} ${o.project_id || ''} ${galleryShortStyle(o)}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         if (aspect === '9:16' && !(Number(o.height || 0) > Number(o.width || 0))) return false;
@@ -13775,6 +13806,7 @@
                         <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
                           <span class="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-500/35 text-indigo-200 text-[10px] font-semibold truncate">${escapeHtml(o.project_name)}</span>
                           <span class="text-xs text-cyan-200">${galleryClipKind(o)}</span>
+                          ${galleryShortStyle(o) ? `<span class="px-2 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px] font-semibold">${galleryShortStyle(o)}</span>` : ''}
                           ${(() => {
                             const serName = String(o.render_meta?.series_name || '').trim();
                             const serEp = Number(o.render_meta?.series_ep_index || 0);

@@ -378,7 +378,50 @@ def _slug_ascii(text: str, max_len: int = 24) -> str:
     return (joined or "SanPham")[:max_len]
 
 
-def resolve_script_named_output_path(total_duration: float | None = None) -> tuple[Path, dict[str, Any]]:
+SHORT_OUTPUT_STYLES = {
+    "kinetic_pop", "flash_deal_banner", "koc_authentic",
+    "before_after_card", "magazine_split", "neon_pulse",
+}
+
+
+def short_output_style(render_engine: str, innovation_preset: str) -> str:
+    if render_engine == "remotion_classic":
+        return "classic_dna"
+    if render_engine == "remotion_innovation":
+        return innovation_preset if innovation_preset in SHORT_OUTPUT_STYLES else "kinetic_pop"
+    return ""
+
+
+def _short_composition_id(props: dict[str, Any]) -> str:
+    return "TikTokInnovation" if props.get("renderEngine") == "remotion_innovation" else "TikTokVideo"
+
+
+def _comparison_pair(sources: list[tuple[str, str]]) -> dict[str, str] | None:
+    """Only pair explicitly marked clips with the same base name."""
+    pairs: dict[str, dict[str, tuple[str, str]]] = {}
+    for clip_id, source in sources:
+        path = Path(source)
+        marked = re.fullmatch(r"(.+?)(?:\s*\[(truoc|sau|trước|before|after)\]|_(truoc|sau|before|after))", path.stem, re.IGNORECASE)
+        if not marked:
+            continue
+        name, bracket_tag, suffix_tag = marked.groups()
+        tag = bracket_tag or suffix_tag
+        role = "afterId" if tag.casefold() in ("sau", "after") else "beforeId"
+        pair = pairs.setdefault(name.strip().casefold(), {})
+        # Repeated cuts of the same source are fine. Conflicting sources are ambiguous.
+        if role in pair and pair[role][1] != source:
+            pair[role] = ("", "")
+        else:
+            pair.setdefault(role, (clip_id, source))
+    for pair in pairs.values():
+        if pair.get("beforeId", ("", ""))[0] and pair.get("afterId", ("", ""))[0]:
+            return {role: entry[0] for role, entry in pair.items()}
+    return None
+
+
+def resolve_script_named_output_path(
+    total_duration: float | None = None, output_style: str = "",
+) -> tuple[Path, dict[str, Any]]:
     """Build a script-identifiable output filename in 05_output/ matching the chosen script option."""
     bundle = load_script_options()
     brief = load_brand_brief()
@@ -393,7 +436,8 @@ def resolve_script_named_output_path(total_duration: float | None = None) -> tup
     brand_slug = _slug_ascii(str(brief.get("brand") or "TikTokShop"), 18)
     dur_int = max(5, int(round(float(total_duration or brief.get("target_duration_sec") or 30.0))))
 
-    filename = f"tiktok_{kb_tag}_{angle_slug}_{brand_slug}_{dur_int}s.mp4"
+    style_suffix = f"_{output_style}" if output_style in SHORT_OUTPUT_STYLES or output_style == "classic_dna" else ""
+    filename = f"tiktok_{kb_tag}_{angle_slug}_{brand_slug}_{dur_int}s{style_suffix}.mp4"
     label = (
         f"{kb_tag}: {(chosen or {}).get('title') or angle_raw}"
         if chosen
@@ -465,6 +509,7 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
 
     plan_clips = edit_plan.get("clips") if isinstance(edit_plan.get("clips"), list) else []
     cursor = 0.0
+    comparison_sources: list[tuple[str, str]] = []
     if manifest_clips:
         for idx, mc in enumerate(manifest_clips):
             out_file = Path(str(mc.get("clip") or mc.get("output") or "")).name
@@ -530,6 +575,8 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
             if c_note:
                 clip_entry["note"] = c_note
             clip_items.append(clip_entry)
+            if dur >= 0.8:
+                comparison_sources.append((clip_entry["id"], str(mc.get("source") or "")))
             cursor += dur
     if not clip_items:
         for idx, src_rel in enumerate(synced["clips"]):
@@ -792,11 +839,12 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
     color_preset = str(ov.get("color_preset") or dna.get("color_preset") or "natural")
     render_engine = str(ov.get("render_engine") or dna.get("render_engine") or "remotion_classic")
     innovation_preset = str(ov.get("innovation_preset") or dna.get("innovation_preset") or "kinetic_pop")
+    output_style = short_output_style(render_engine, innovation_preset)
     transition_level = str(ov.get("transition_level") or dna.get("transition_level") or "balanced")
     icon_density = str(ov.get("icon_density") or dna.get("icon_density") or "balanced")
     sticker_density = str(ov.get("sticker_density") or dna.get("sticker_density") or "normal")
     disable_flash_shake = ov.get("disable_flash_shake") if ov.get("disable_flash_shake") is not None else dna.get("disable_flash_shake", True)
-    named_out_path, selected_meta = resolve_script_named_output_path(total_duration)
+    named_out_path, selected_meta = resolve_script_named_output_path(total_duration, output_style)
     bgm_vol_val = ov.get("bgm_volume") if ov.get("bgm_volume") is not None else dna.get("bgm_volume")
     aspect_ratio = str(ov.get("aspect_ratio") or dna.get("aspect_ratio") or "9:16").strip()
     if aspect_ratio not in ("9:16", "16:9"):
@@ -894,6 +942,11 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
         "cameraIntensity": camera_intensity,
         "renderEngine": render_engine,
         "innovationPreset": innovation_preset,
+        "comparisonPair": _comparison_pair(comparison_sources) if output_style == "before_after_card" else None,
+        "flashOffer": "" if is_story_or_vlog else _style_dna_mod.sanitize_banned_text(
+            str(brand_brief.get("offer_cta") or "").strip(),
+            banned_words=_style_dna_mod.get_effective_banned_words(brand_brief),
+        )[:120],
         "transitionLevel": transition_level,
         "iconDensity": icon_density,
         "stickerDensity": sticker_density,
@@ -993,6 +1046,9 @@ def render_title_badge_preview(
         badge_props["badgeOnly"] = False
         badge_props["clips"] = []
         badge_props["words"] = []
+        badge_props["enSubtitles"] = []
+        if isinstance(badge_props.get("floralBadge"), dict):
+            badge_props["floralBadge"]["enabled"] = False
 
     tmp_props = DIR_WORKSPACE / "_badge_preview_props.json"
     tmp_props.write_text(json.dumps(badge_props, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1007,7 +1063,7 @@ def render_title_badge_preview(
         "remotion",
         "still",
         "src/index.ts",
-        "TikTokVideo",
+        _short_composition_id(badge_props),
         rel_out,
         f"--props={rel_props}",
         "--frame=25",
@@ -1106,7 +1162,7 @@ def render_creative_review_frames(
             "remotion",
             "still",
             "src/index.ts",
-            "TikTokVideo",
+            _short_composition_id(props),
             rel_dst,
             f"--props={rel_props}",
             f"--frame={frame_no}",
@@ -1158,7 +1214,10 @@ def render_remotion_video(
     if not props.get("clips"):
         raise RuntimeError("Chưa có clip video nào trong `04_workspace/ready_for_openreel/01_clips/`. Hãy chạy Bước cắt clip trước.")
 
-    named_out_path, selected_meta = resolve_script_named_output_path(float(props.get("durationSec") or 30.0))
+    named_out_path, selected_meta = resolve_script_named_output_path(
+        float(props.get("durationSec") or 30.0),
+        short_output_style(str(props.get("renderEngine") or "remotion_classic"), str(props.get("innovationPreset") or "")),
+    )
     use_script_naming = output_path is None or Path(output_path) == FILE_DEFAULT_OUTPUT
     target_output_path = named_out_path if use_script_naming else Path(output_path)
 
@@ -1167,7 +1226,7 @@ def render_remotion_video(
     browser_exe = find_browser_executable()
     rel_out = os.path.relpath(target_output_path, DIR_REMOTION)
     rel_props = os.path.relpath(FILE_REMOTION_PROPS, DIR_REMOTION)
-    composition_id = "TikTokInnovation" if props.get("renderEngine") == "remotion_innovation" else "TikTokVideo"
+    composition_id = _short_composition_id(props)
     _lim: dict[str, Any] = {}
     rem_conc = 2
     rem_cflags = 0

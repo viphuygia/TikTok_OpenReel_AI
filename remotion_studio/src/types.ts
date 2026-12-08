@@ -171,5 +171,7 @@ export type TikTokVideoProps = {
   iconDensity?: 'minimal' | 'balanced' | 'expressive';
   stickerDensity?: 'off' | 'normal' | 'rich';
   overlayEffect?: string;
+  comparisonPair?: {beforeId: string; afterId: string} | null;
+  flashOffer?: string;
   wildcardSpec?: WildcardStyleSpec;
 };

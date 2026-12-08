@@ -95,7 +95,6 @@ from style_dna import (
     update_style_dna,
 )
 from remotion_renderer import (
-    FILE_DEFAULT_OUTPUT,
     FILE_PREVIEW_FRAMES_DIR,
     FILE_REMOTION_PROPS,
     build_remotion_props,
@@ -103,6 +102,7 @@ from remotion_renderer import (
     render_remotion_video,
     render_title_badge_preview,
     resolve_script_named_output_path,
+    short_output_style,
 )
 from hyperframes_renderer import (
     get_hyperframes_status,
@@ -162,7 +162,7 @@ def refresh_app_project_paths() -> None:
     global FILE_SCRIPT, FILE_EDIT_PLAN, FILE_TTS_WAV, FILE_TTS_SRT, FILE_DRAFT_MP4, FILE_CLIPS_MANIFEST, FILE_WEBAPP_CONFIG
     global FILE_CRITIC_REPORT, FILE_SCRIPT_OPTIONS, FILE_VOICE_BEATS
     global FILE_OPENREEL_HOOK_MD, FILE_DIRECTOR_PLAN, FILE_CRITIC_MD
-    global FILE_DEFAULT_OUTPUT, FILE_PREVIEW_FRAMES_DIR, FILE_REMOTION_PROPS
+    global FILE_PREVIEW_FRAMES_DIR, FILE_REMOTION_PROPS
     ACTIVE_PROJECT_ID = get_active_project_id()
     ACTIVE_PROJECT_ROOT = get_project_root(ACTIVE_PROJECT_ID)
     pm_ensure_project_dirs(ACTIVE_PROJECT_ROOT)
@@ -185,7 +185,6 @@ def refresh_app_project_paths() -> None:
     FILE_OPENREEL_HOOK_MD = DIR_WORKSPACE / "openreel_hook_cta.md"
     FILE_DIRECTOR_PLAN = DIR_WORKSPACE / "director_plan.json"
     FILE_CRITIC_MD = DIR_WORKSPACE / "ai_critic_report.md"
-    FILE_DEFAULT_OUTPUT = DIR_OUTPUT / "final_tiktok.mp4"
     FILE_PREVIEW_FRAMES_DIR = DIR_WORKSPACE / "render_preview_frames"
     FILE_REMOTION_PROPS = DIR_WORKSPACE / "remotion_props.json"
     _refresh_renderer_paths(ACTIVE_PROJECT_ROOT)
@@ -5296,17 +5295,14 @@ def api_remotion_status():
     ref_hook = DIR_WORKSPACE / "style_ref_hook.jpg"
     brief = load_brand_brief()
     brief_ready, brief_reason = is_brand_brief_ready(brief)
+    saved_props = remotion_props or {}
     named_out_path, selected_meta = resolve_script_named_output_path(
-        float((remotion_props or {}).get("durationSec") or brief.get("target_duration_sec") or 30.0)
+        float(saved_props.get("durationSec") or brief.get("target_duration_sec") or 30.0),
+        short_output_style(str(saved_props.get("renderEngine") or ""), str(saved_props.get("innovationPreset") or "")),
     )
 
     outputs = list_media_in_dir(DIR_OUTPUT)
-    if named_out_path.exists():
-        latest_output = probe_media(named_out_path)
-    elif FILE_DEFAULT_OUTPUT.exists():
-        latest_output = probe_media(FILE_DEFAULT_OUTPUT)
-    else:
-        latest_output = outputs[0] if outputs else None
+    latest_output = probe_media(named_out_path) if named_out_path.exists() else (outputs[0] if outputs else None)
     if latest_output and "url" not in latest_output:
         latest_output["url"] = f"/files/05_output/{latest_output['name']}?t={int(time.time())}"
     elif latest_output:
@@ -5348,8 +5344,10 @@ def api_remotion_preview_review(req: RemotionRenderReq):
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     badge_png = DIR_WORKSPACE / "hook_badge_preview.png"
+    props = res.get("remotion_props") or {}
     _, selected_meta = resolve_script_named_output_path(
-        float((res.get("remotion_props") or {}).get("durationSec") or 30.0)
+        float(props.get("durationSec") or 30.0),
+        short_output_style(str(props.get("renderEngine") or ""), str(props.get("innovationPreset") or "")),
     )
     return {
         "ok": True,
@@ -10223,6 +10221,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                         {
                             "mode": "short_story" if is_story_mode else "short_batch",
                             "engine": slot_engine,
+                            "output_style": short_output_style(slot_engine, str(mix_prof.get("innovation_preset") or req.innovation_preset or "")),
                             "ai_calls": list(_AI_JOB_TRACE.get() or []),
                             "innovation_preset": str(mix_prof.get("innovation_preset") or req.innovation_preset or ""),
                             "target_duration_sec": float(req.target_duration_sec or 0),
@@ -10430,7 +10429,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             use_ai=True,
             log_to_pipeline=True,
         )
-        build_remotion_props(
+        short_props = build_remotion_props(
             {
                 "badge_style": req.badge_style,
                 "visual_theme": req.visual_theme or "auto",
@@ -10456,6 +10455,9 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 **({"wildcard_spec": single_wildcard} if single_wildcard else {}),
             }
         )
+        selected_output_style = short_output_style(single_engine, str(req.innovation_preset or ""))
+        if selected_output_style == "before_after_card" and not short_props.get("comparisonPair"):
+            _update_pipeline(log_line="[So sánh] Chưa có cặp cảnh _truoc / _sau trong timeline. Dựng toàn màn hình.")
         render_res = _render_by_engine(req.render_engine or "remotion_classic")
         out_fname = str(render_res["output_filename"])
         sel_meta = render_res.get("selected_script") or {}
@@ -10492,7 +10494,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 "origin_req": {k: v for k, v in req.model_dump().items() if k not in ("queue_jobs", "project_configs", "project_ids", "fast_tweak_payload")},
                 "product_note": str(req.product_note or "")[:240],
                 "innovation_preset": str(req.innovation_preset or ""),
-                "output_style": ("classic_dna" if single_engine == "remotion_classic" else str(req.innovation_preset or "kinetic_pop")),
+                "output_style": selected_output_style,
                 "target_duration_sec": float(req.target_duration_sec or 0),
             },
             script_text=(FILE_SCRIPT.read_text(encoding="utf-8-sig") if FILE_SCRIPT.exists() else ""),
