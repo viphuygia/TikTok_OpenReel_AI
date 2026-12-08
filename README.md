@@ -43,6 +43,12 @@ Hệ thống sản xuất video ngắn TikTok Shop tự động 100% (chạy Loc
      * Đồng bộ đủ 1,200+ tài nguyên sang `remotion_studio/public/assets/`.
 3. Bấm **`start_studio.bat`** để mở giao diện web (hoặc **`start_server_24_7.bat`** nếu chạy trên PC 24/7).
 
+### Dùng Codex CLI trong app web
+
+Mở **Cấu hình AI → Codex CLI → Kiểm tra Codex CLI**. Phép kiểm tra dùng tài khoản Windows đang chạy server. App tự tìm bản CLI trên `PATH`, bản đi kèm Codex Desktop và bản cài qua npm.
+
+Nếu Windows từ chối chạy bản Microsoft Store hoặc app vẫn báo chưa tìm thấy, cài bản riêng bằng `npm install -g @openai/codex` trên tài khoản chạy server. Mở một cửa sổ PowerShell mới, chạy `codex login` nếu cần, rồi khởi động lại server và kiểm tra lại. Nếu cần chọn một bản `codex.exe` cụ thể, đặt biến môi trường `OPENREEL_CODEX_PATH` bằng đường dẫn tuyệt đối trước khi khởi động server.
+
 ---
 
 ## Cách 2: Mang toàn bộ sang PC 24/7 mạnh hơn (Bỏ qua `projects/` cũ)

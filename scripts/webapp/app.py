@@ -49,7 +49,7 @@ SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from ai_cli import call_codex_cli, codex_login_ready, find_codex_cli
+from ai_cli import call_codex_cli, find_codex_cli, get_codex_cli_status
 from narration_coverage import apply_gap_suggestions
 
 
@@ -1922,23 +1922,22 @@ def _longform_cli_request(prompt: str, images: tuple[Path, ...], cfg: dict[str, 
 
 @app.get("/api/ai/codex-status")
 def api_codex_status():
-    available = bool(find_codex_cli())
-    return {"available": available, "authenticated": codex_login_ready() if available else False}
+    return get_codex_cli_status()
 
 
 @app.post("/api/ai/codex-test")
 def api_test_codex(req: AgyTestReq):
-    if not find_codex_cli():
-        raise HTTPException(status_code=400, detail="Chưa tìm thấy Codex CLI trên máy chạy app.")
-    if not codex_login_ready():
-        raise HTTPException(status_code=400, detail="Codex CLI chưa đăng nhập hoặc chưa kiểm tra được xác thực.")
+    status = get_codex_cli_status()
+    if not status["authenticated"]:
+        raise HTTPException(status_code=400, detail=status["detail"])
     schema = {"type": "object", "properties": {"ready": {"type": "boolean"}},
               "required": ["ready"], "additionalProperties": False}
     try:
         result = call_codex_cli("Trả về ready=true.", model=(req.model or "").strip(), schema=schema, timeout=45)
     except (RuntimeError, OSError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return {"ok": json.loads(result["response"]).get("ready") is True, "duration_sec": result["duration_sec"]}
+    return {"ok": json.loads(result["response"]).get("ready") is True,
+            "duration_sec": result["duration_sec"], "detail": status["detail"]}
 
 
 @app.get("/api/ai/agy-models")

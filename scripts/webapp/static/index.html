@@ -3927,11 +3927,15 @@
         });
         api('/api/ai/codex-status').then(result => {
           if (aiSettingsSession !== session) return;
-          session.detection.codex = !result.available
-            ? { message: 'Chưa tìm thấy Codex CLI trên máy chạy app.', blocked: true }
-            : result.authenticated
-              ? { message: 'Codex CLI đã đăng nhập. Chưa kiểm tra kết nối.' }
-              : { message: 'Codex CLI chưa xác nhận đăng nhập trên máy chạy app.', blocked: true };
+          if (session.tests.codex?.status === 'ok') return;
+          const message = result.detail || (result.authenticated
+            ? 'Codex CLI đã đăng nhập.'
+            : result.available ? 'Codex CLI chưa xác nhận đăng nhập trên máy chạy app.'
+              : 'Chưa tìm thấy Codex CLI trên máy chạy app.');
+          session.detection.codex = {
+            message: result.authenticated ? message + ' Chưa kiểm tra kết nối.' : message,
+            blocked: !result.authenticated,
+          };
           syncAiSettingsView();
         }).catch(() => {
           if (aiSettingsSession !== session) return;
@@ -3965,6 +3969,9 @@
           body: JSON.stringify(provider === 'codex' ? { model: form.codex_model }
             : { model: form.agy_model, effort: form.agy_effort }),
         });
+        if (provider === 'codex' && result.ok && result.detail) {
+          session.detection.codex = { message: result.detail };
+        }
         session.tests[provider] = result.ok
           ? { key, attempt, status: 'ok', message: name + ' đã phản hồi yêu cầu thử từ máy chạy app.' }
           : { key, attempt, status: 'error', message: name + ' trả kết quả ngoài dự kiến.' };
