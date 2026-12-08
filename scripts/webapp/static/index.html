@@ -47,6 +47,9 @@
     .ai-settings-input { width: 100%; min-width: 0; background: #09090b; border: 1px solid #52525b; color: #fafafa; color-scheme: dark; }
     .ai-settings-input::placeholder { color: #a1a1aa; }
     .ai-settings-panel :focus-visible { outline: 2px solid #a5b4fc; outline-offset: 2px; }
+    .ai-cli-result[data-state="pending"] { background: #172554; border-color: #4338ca; color: #e0e7ff; }
+    .ai-cli-result[data-state="ok"] { background: #052e25; border-color: #047857; color: #d1fae5; }
+    .ai-cli-result[data-state="error"] { background: #351b0d; border-color: #a16207; color: #fef3c7; }
     .ai-settings-disclosure { background: #18181b; border: 1px solid #3f3f46; border-radius: .75rem; padding: 0 .75rem; }
     .ai-settings-disclosure summary { min-height: 44px; padding: .625rem 0; cursor: pointer; color: #e4e4e7; display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
     .ai-settings-disclosure summary::-webkit-details-marker { display: none; }
@@ -119,7 +122,7 @@
     <div role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" class="ai-settings-panel w-full sm:max-w-xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden" onclick="event.stopPropagation()">
       <header class="ai-settings-header shrink-0 flex justify-between items-center gap-3 border-b border-zinc-800">
         <div class="min-w-0">
-          <h3 id="ai-settings-title" class="text-sm sm:text-base font-semibold text-white">Cấu hình AI</h3>
+          <h3 id="ai-settings-title" class="text-sm sm:text-base font-semibold text-white"><span aria-hidden="true">⚙️</span> Cấu hình AI</h3>
           <p id="ai-settings-saved" class="text-xs text-zinc-300 mt-1">Đang tải cấu hình…</p>
         </div>
         <button id="ai-settings-close" type="button" onclick="closeAiSettingsModal()" class="ai-settings-action shrink-0 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
@@ -127,26 +130,31 @@
       <div id="ai-settings-scroll" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
         <fieldset id="ai-settings-fields" disabled class="min-w-0 space-y-4 text-sm" onchange="syncAiSettingsView()" oninput="syncAiSettingsView()">
           <div class="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 space-y-2">
-            <label for="ai-provider" class="block font-medium text-white">Nhà cung cấp cho tác vụ mới</label>
+            <label for="ai-provider" class="block font-medium text-white"><span aria-hidden="true">🤖</span> Nhà cung cấp cho tác vụ mới</label>
             <select id="ai-provider" class="ai-settings-input">
               <option value="agy">Antigravity (agy)</option>
               <option value="codex">Codex CLI</option>
             </select>
-            <p id="ai-provider-status" role="status" class="text-sm text-zinc-200"></p>
-            <p id="ai-provider-warning" hidden class="rounded-lg border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-sm text-amber-200"></p>
+            <p id="ai-provider-status" role="status" class="text-xs text-zinc-300"></p>
+            <div id="ai-cli-result" hidden role="status" aria-atomic="true" class="ai-cli-result rounded-lg border px-3 py-2 text-xs">
+              <p class="font-semibold"><span id="ai-cli-result-icon" aria-hidden="true"></span> <span id="ai-cli-result-title"></span></p>
+              <p id="ai-cli-result-detail" class="mt-1 break-words"></p>
+            </div>
             <section id="ai-codex-panel" hidden class="space-y-3" aria-label="Codex CLI">
-              <button id="btn-test-codex" type="button" onclick="testCodexCli(this)" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra Codex CLI trên máy chạy app</button>
+              <button id="btn-test-codex" type="button" onclick="testCodexCli(this)" class="ai-settings-action w-full border border-cyan-500/40 bg-cyan-950/50 font-medium text-cyan-100"><span aria-hidden="true">🔌</span> <span data-cli-test-label>Kiểm tra Codex CLI</span></button>
+              <div id="ai-codex-result-slot" hidden></div>
               <details id="ai-codex-advanced" class="ai-settings-disclosure">
-                <summary>Tùy chỉnh model Codex</summary>
+                <summary><span><span aria-hidden="true">🎛️</span> Tùy chỉnh model Codex</span></summary>
                 <label for="ai-codex-model" class="block text-zinc-300 mb-1">Tên model</label>
                 <input id="ai-codex-model" type="text" maxlength="80" placeholder="Để trống để dùng mặc định" class="ai-settings-input" />
               </details>
             </section>
 
             <section id="ai-agy-panel" class="space-y-3" aria-label="Antigravity">
-              <button id="btn-test-agy" type="button" onclick="testAgyConnection()" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra Antigravity trên máy chạy app</button>
+              <button id="btn-test-agy" type="button" onclick="testAgyConnection()" class="ai-settings-action w-full border border-cyan-500/40 bg-cyan-950/50 font-medium text-cyan-100"><span aria-hidden="true">🔌</span> <span data-cli-test-label>Kiểm tra Antigravity</span></button>
+              <div id="ai-agy-result-slot" hidden></div>
               <details id="ai-agy-advanced" class="ai-settings-disclosure">
-                <summary>Tùy chỉnh Antigravity</summary>
+                <summary><span><span aria-hidden="true">🎛️</span> Tùy chỉnh Antigravity</span></summary>
                 <div class="grid gap-3 sm:grid-cols-2">
                   <div class="min-w-0"><label for="ai-agy-model" class="block text-zinc-300 mb-1">Model</label>
                     <select id="ai-agy-model" class="ai-settings-input"><option value="gemini-4-hydrogen-medium" selected>Gemini 4 Hydrogen (Medium)</option>
@@ -166,7 +174,7 @@
           </div>
 
           <details id="ai-fallback-settings" class="ai-settings-disclosure">
-            <summary>CLI dự phòng</summary>
+            <summary><span><span aria-hidden="true">🔁</span> CLI dự phòng</span></summary>
             <label class="flex min-h-11 items-center gap-3 text-zinc-200">
               <input id="ai-provider-fallback" type="checkbox" class="w-5 h-5 shrink-0 accent-indigo-500" />
               <span id="ai-fallback-label">Dùng CLI dự phòng khi gặp lỗi</span>
@@ -174,7 +182,7 @@
           </details>
 
           <details id="ai-gemini-settings" class="ai-settings-disclosure">
-            <summary>Gemini API</summary>
+            <summary><span><span aria-hidden="true">🔑</span> Gemini API</span></summary>
             <div class="space-y-3">
               <label for="ai-gemini-key" class="block text-zinc-300">API Key</label>
               <p id="ai-key-status" class="text-xs text-zinc-300">Chưa nhập key</p>
@@ -196,14 +204,17 @@
           </details>
 
           <details class="ai-settings-disclosure">
-            <summary>Thông tin hệ thống</summary>
+            <summary><span><span aria-hidden="true">ℹ️</span> Thông tin hệ thống</span></summary>
             <p class="text-zinc-300">F5-TTS tạo giọng và Faster-Whisper nhận dạng lời thoại trên máy chạy app.</p>
           </details>
         </fieldset>
       </div>
       <footer class="ai-settings-footer shrink-0 border-t border-zinc-800 bg-zinc-950/60">
+        <p id="ai-provider-warning" hidden class="mb-2 rounded-lg border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-xs text-amber-200">
+          <span aria-hidden="true">⚠️</span> <span id="ai-provider-warning-text"></span>
+        </p>
         <p id="ai-settings-note" role="status" class="text-xs text-zinc-300 mb-2">Áp dụng khi thêm tác vụ mới.</p>
-        <button id="ai-settings-save" type="button" onclick="saveAiSettings()" disabled class="ai-settings-action w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 font-semibold text-white">Lưu cấu hình AI</button>
+        <button id="ai-settings-save" type="button" onclick="saveAiSettings()" disabled class="ai-settings-action w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 font-semibold text-white"><span aria-hidden="true">💾</span> Lưu cấu hình AI</button>
       </footer>
     </div>
   </div>
@@ -3783,12 +3794,32 @@
       const detected = session.detection[provider];
       const tested = test?.key === aiTestKey(form, provider) ? test : null;
       document.getElementById('ai-provider-status').textContent =
-        tested?.message || detected?.message || 'Đang kiểm tra trên máy chạy app…';
+        detected?.message || 'Đang đọc trạng thái trên máy chạy app…';
+      const result = document.getElementById('ai-cli-result');
+      const slot = document.getElementById('ai-' + provider + '-result-slot');
+      if (result.parentElement !== slot) {
+        if (result.parentElement.id.endsWith('-result-slot')) result.parentElement.hidden = true;
+        slot.append(result);
+      }
+      slot.hidden = !tested;
+      result.hidden = !tested;
+      if (tested) {
+        const statusLabels = {
+          pending: ['⏳', 'Đang kiểm tra'],
+          ok: ['✓', 'Kết nối thành công'],
+          error: ['⚠️', 'Kiểm tra thất bại'],
+        };
+        const [icon, title] = statusLabels[tested.status];
+        result.dataset.state = tested.status;
+        document.getElementById('ai-cli-result-icon').textContent = icon;
+        document.getElementById('ai-cli-result-title').textContent = title + ' · Lần ' + tested.attempt;
+        document.getElementById('ai-cli-result-detail').textContent = tested.message;
+      }
       const warning = document.getElementById('ai-provider-warning');
-      warning.hidden = !(tested?.blocked || (!tested && detected?.blocked));
-      warning.textContent = form.ai_provider_fallback
-        ? 'Nếu ' + name + ' vẫn gặp lỗi khi chạy, app sẽ thử ' + alternate + '.'
-        : 'Tác vụ mới có thể dừng ở bước AI. Kiểm tra trên máy chạy app hoặc bật CLI dự phòng.';
+      warning.hidden = !(tested?.status === 'error' || (tested?.status !== 'ok' && detected?.blocked));
+      document.getElementById('ai-provider-warning-text').textContent = form.ai_provider_fallback
+        ? 'Nếu ' + name + ' gặp lỗi khi chạy, app sẽ thử ' + alternate + '.'
+        : name + ' chưa sẵn sàng. Nếu lưu lựa chọn này, tác vụ mới có thể dừng ở bước AI.';
     }
 
     function syncAiSettingsViewport() {
@@ -3840,8 +3871,14 @@
       fields.disabled = true;
       fields.hidden = true;
       document.getElementById('ai-settings-save').disabled = true;
-      document.getElementById('btn-test-codex').disabled = false;
-      document.getElementById('btn-test-agy').disabled = false;
+      for (const [provider, name] of Object.entries(aiProviderNames)) {
+        const button = document.getElementById('btn-test-' + provider);
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        button.querySelector('[data-cli-test-label]').textContent = 'Kiểm tra ' + name;
+      }
+      document.getElementById('ai-cli-result').hidden = true;
+      document.getElementById('ai-provider-warning').hidden = true;
       document.getElementById('ai-settings-saved').textContent = 'Đang tải cấu hình…';
       document.getElementById('ai-settings-note').textContent = 'Áp dụng khi thêm tác vụ mới.';
       document.getElementById('ai-test-result').classList.add('hidden');
@@ -3914,8 +3951,12 @@
       const form = readAiSettingsForm();
       const key = aiTestKey(form, provider);
       const name = aiProviderNames[provider];
-      session.tests[provider] = { key, message: 'Đang kiểm tra ' + name + ' trên máy chạy app…' };
+      const attempt = (session.tests[provider]?.attempt || 0) + 1;
+      session.tests[provider] = { key, attempt, status: 'pending', message: name + ' trên máy Windows chạy app.' };
+      const label = button.querySelector('[data-cli-test-label]');
+      label.textContent = 'Đang kiểm tra ' + name + '…';
       button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
       syncAiSettingsView();
       try {
         const result = await api(provider === 'codex' ? '/api/ai/codex-test' : '/api/ai/test-agy', {
@@ -3925,13 +3966,15 @@
             : { model: form.agy_model, effort: form.agy_effort }),
         });
         session.tests[provider] = result.ok
-          ? { key, message: name + ' · Kiểm tra kết nối thành công.' }
-          : { key, message: name + ' trả kết quả ngoài dự kiến.', blocked: true };
+          ? { key, attempt, status: 'ok', message: name + ' đã phản hồi yêu cầu thử từ máy chạy app.' }
+          : { key, attempt, status: 'error', message: name + ' trả kết quả ngoài dự kiến.' };
       } catch (error) {
-        session.tests[provider] = { key, message: error.message, blocked: true };
+        session.tests[provider] = { key, attempt, status: 'error', message: error.message };
       } finally {
         if (aiSettingsSession === session) {
           button.disabled = false;
+          button.removeAttribute('aria-busy');
+          label.textContent = 'Kiểm tra ' + name;
           syncAiSettingsView();
         }
       }
