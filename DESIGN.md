@@ -73,6 +73,8 @@ Dùng rounded-2xl cho khung hộp, rounded-xl cho nhóm và nút chính, rounded
 
 **Cấu hình AI.** Chỉ hiện nhóm của nhà cung cấp đang chọn. Trạng thái phát hiện CLI, xác thực và kiểm tra kết nối đặt ngay cạnh tên nhà cung cấp. Model, CLI dự phòng và Gemini API nằm trong các nhóm thu gọn. Phân biệt rõ cấu hình đã lưu cho tác vụ mới và thay đổi chưa lưu. Cảnh báo ghi rõ việc kiểm tra diễn ra trên máy chạy app.
 
+**Kiểm tra kết nối.** Tách trạng thái phát hiện ban đầu, trạng thái đang kiểm tra, kết quả lần bấm và cấu hình đã lưu. Giữ kết quả ngay cạnh nút sau khi yêu cầu kết thúc. Dùng chữ cùng icon và màu trạng thái. Khi đổi nhà cung cấp hoặc model, ẩn kết quả của cấu hình trước đó. Khi máy chủ báo chưa sẵn sàng, đặt cảnh báo về tác vụ mới cạnh nút Lưu.
+
 **Cấu hình clip dài.** Vibe nội dung là Bước 3 riêng, rộng toàn khối. Hiện thứ tự vibe đã chọn và số tác vụ dự kiến trước khi gửi. Bước 4 chứa khung hình, lời thoại và âm thanh dùng chung. Một vibe đã chọn phải có cùng kết quả ở Thêm tác vụ và Bắt đầu.
 
 **Cấu hình và đầu ra.** Nêu phạm vi chung, riêng project hoặc gắn với một tác vụ. Dùng nhãn Clip ngắn, Clip dài hoặc Chưa xác định theo bằng chứng. Hiện độc lập trạng thái ảnh bìa, nội dung đăng và cấu hình gốc.
@@ -84,5 +86,6 @@ Trước khi sửa giao diện, chọn thành phần đang chạy có cùng vai 
 - **Hình thức** — kiểm tra lề, bo góc, viền, tiêu đề, nút và cách nhóm thông tin. Khoảng trống lớn từ nội dung gập tới footer cho thấy hộp đang cao quá mức.
 - **iPhone** — kiểm tra ở 320 px và khoảng 390 px, cả khi nhóm nâng cao đóng và mở. Thử bàn phím, cuộn, Đóng và Lưu. Ghi rõ nếu chỉ thử trên giả lập.
 - **Trạng thái** — kiểm tra tải, lỗi, chưa có dữ liệu, chưa lưu, đã lưu và vô hiệu khi có liên quan. Kiểm tra nhãn dài, focus, vùng chạm và phản hồi.
+- **Thử lại kết nối** — mô phỏng hai lần trả cùng một lỗi, rồi một lần thành công. Cả hai lần lỗi phải hiện phản hồi riêng và kết quả thành công phải cập nhật cảnh báo. Thử đổi model hoặc nhà cung cấp trong lúc chờ để xác nhận kết quả cũ không bị hiểu nhầm là của lựa chọn mới.
 - **Tác động** — kiểm tra project đích, phạm vi lưu và payload vào hàng đợi. Với thay đổi UX thuần, đối chiếu hành vi xuất video với bản trước.
 - Nếu cần lệch mẫu, nêu rõ lý do và cho xem biến thể trước khi dùng nó ở các màn khác.
