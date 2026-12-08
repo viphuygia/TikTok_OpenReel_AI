@@ -24,6 +24,7 @@ import soundfile as sf
 
 import style_dna as _sd
 import voice_engine as _ve
+from narration_coverage import measure_narration
 from prepare_clips import find_binary, probe_duration
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -2345,6 +2346,7 @@ def generate_longform_chapter_script(
     dialogue_mode: bool = False,
     dialogue_persona: str = "",
     strict_ai: bool = True,
+    cli_vision_caller: Any = None,
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -2372,7 +2374,7 @@ def generate_longform_chapter_script(
     elif eff_pacing == "turbo":
         word_range_hint = "26-34 từ/đoạn"
         pacing_prompt_rule = (
-            f"- MẬT ĐỘ THOẠI DỒN DẬP KÍN CLIP (TURBO): BẮT BUỘC viết đủ {blocks_per_chap} đoạn (`narration_blocks`) cho MỖI chương, mỗi đoạn dài {word_range_hint} theo phong cách review phim / kể chuyện TikTok tốc độ cao, nối tiếp liền mạch phủ kín ~90-95% thời lượng, TUYỆT ĐỐI không bỏ trống cảnh.\n"
+            f"- MẬT ĐỘ THOẠI DỒN DẬP (TURBO): Với một giọng, dùng ít nhất {blocks_per_chap} đoạn (`narration_blocks`) cho MỖI chương, mỗi đoạn dài {word_range_hint} theo phong cách review phim / kể chuyện TikTok tốc độ cao, nối tiếp liền mạch bám mục tiêu theo từng chương bên dưới, chừa khoảng cho lời gốc và âm cảnh có chủ đích.\n"
         )
     elif eff_pacing == "chill":
         word_range_hint = "16-22 từ/đoạn"
@@ -2538,7 +2540,7 @@ def generate_longform_chapter_script(
         extra_teaser_rules += (
             f'- THÊM FIELD "overview_hook": 1 câu HOOK 3-5 GIÂY CỰC CUỐN (10-16 từ) cho đoạn Overview đầu clip. {hook_style_guide} TUYỆT ĐỐI KHÔNG viết kiểu báo cáo nhạt như "Hôm nay cùng mình đi khám phá...", "Lần đầu bay và lái..." hay liệt kê tên file.\n'
             '- THÊM FIELD "hook_headline": 3-6 chữ NGẮN GỌN, ĐẬM CHẤT VLOG NHẬT KÝ / GỢI TÒ MÒ để hiện chữ lớn không hộp (boxless) mở màn video. CẤM tuyệt đối tiêu đề kiểu báo cáo khô khan như "LẦN ĐẦU BAY VÀ LÁI VF3", "HÀNH TRÌNH ĐÀ NẴNG". Hãy viết tự nhiên/hút mắt như: "VLOG 4N3Đ: ĐÀ NẴNG · HUẾ", "MƯA HUẾ THỬ THÁCH VF3", "CHUYẾN ĐI BẤT ỔN NHẤT NĂM?", "6.5 ĐIỂM HAY ĐỈNH NÓC?".\n'
-            '- THÊM FIELD "hook_frame_id": đúng 1 mã frame_id (VD: "F04") trong bảng ảnh mà bạn thấy đắt giá/ấn tượng nhất để đưa lên mở màn giây 0 của Overview (Cold Open).\n'
+            '- THÊM FIELD "hook_frame_id": đúng 1 mã frame_id (VD: "F04") trong bảng ảnh thể hiện rõ nhất lời hứa của tiêu đề; ưu tiên cảnh cao trào có thật (ví dụ lái xe trong mưa nếu tiêu đề nói về chuyến đi mưa) để đưa lên mở màn giây 0 của Overview (Cold Open).\n'
         )
     if trailer_enabled:
         next_ctx = ""
@@ -2695,7 +2697,7 @@ def generate_longform_chapter_script(
             '  * XƯNG HÔ LỒNG NHẸ GIỮA CÂU (~30% LƯỢT): Khi cần chủ ngữ, đặt đại từ nhẹ nhàng ở giữa câu (`anh/em`, `tụi mình`, `ông/tôi`, `cậu/tớ` đúng vai của Vibe & Persona) thay vì kêu tên đầu câu.\n'
             '  * Trong JSON trả về BẮT BUỘC có trường `"dialogue_cast": {"A": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}, "B": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}}` để hiển thị nhãn phụ đề & sticker người đang nói.\n'
             '  * Mỗi phần tử trong `"narration_blocks"` BẮT BUỘC có trường `"speaker": "A"` hoặc `"speaker": "B"`.\n'
-            f"  * Viết đủ {dlg_turns_target} lượt ĐỐI ĐÁP NGẮN GỌN mỗi chương ở cảnh B-roll (10–16 từ/lượt), gom thành các cụm tung hứng nhanh A↔B liên tiếp nhau (cách 1 cụm 0.25–0.45 `offset_ratio`) để tạo cảm giác trò chuyện thật cuốn hút.\n"
+            f"  * Viết các lượt ĐỐI ĐÁP NGẮN GỌN ở cảnh B-roll (tham khảo {dlg_turns_target} lượt/chương; nếu Dồn dập, theo ngân sách từng chương bên dưới; 10–16 từ/lượt), gom thành các cụm tung hứng nhanh A↔B liên tiếp nhau (cách 1 cụm 0.25–0.45 `offset_ratio`) để tạo cảm giác trò chuyện thật cuốn hút.\n"
             '  * CẤM độc thoại 3 lượt liên tiếp cùng 1 speaker, CẤM 2 người nói lặp ý nhau, và TUYỆT ĐỐI KHÔNG viết chữ "A:" hoặc "B:" vào trong `"text"`.\n'
         )
         dialogue_blocks_schema = (
@@ -2735,6 +2737,17 @@ def generate_longform_chapter_script(
         if bool(dialogue_mode)
         else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, viết ít nhất {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
     )
+    if eff_pacing == "turbo":
+        budgets = {
+            int(ch.get("index") or i): max(12, round((float(ch["end_sec"]) - float(ch["start_sec"])) * 2.3))
+            for i, ch in enumerate(chapters_plan, 1)
+        }
+        _narration_density_rule = (
+            f"- DỒN DẬP: Mục tiêu số đơn vị tách bằng khoảng trắng theo chương: {budgets}. "
+            "Áp dụng giống nhau cho một giọng và đối thoại. Rải câu theo cảnh, ưu tiên bám khung hình. "
+            "Mục tiêu phủ 75–85% B-roll; tránh khoảng trống trên 6 giây trừ cảnh có lời gốc/âm cảnh cần giữ. "
+            "Khi đối thoại, tăng số lượt theo thời lượng chương; mỗi lượt 10–16 từ, không co lời vào một cụm.\n"
+        )
     _formal_vibes = {"docu_natgeo", "cinematic_deep"}
     _spoken_style_rule = (
         '- VĂN NÓI TỰ NHIÊN & NGẮT HƠI (BẮT BUỘC): Viết câu gọn 8–15 từ vừa một hơi đọc, dùng dấu phẩy `,` ở chỗ cần ngắt nghỉ để giọng AI có nhịp thở tự nhiên; TUYỆT ĐỐI KHÔNG viết chữ cười/thở than kiểu `"Haha"`, `"Hihi"`, `"Hehe"`, `"Haizz"`, `"Huhu"` trong `"text"`. Mỗi phần tử `"narration_blocks"` chọn thêm trường `"emotion"` (`"neutral" | "chill" | "dramatic" | "surprised"`) khớp tâm trạng câu nói (giữ chuẩn mực từ ngữ của Vibe).\n'
@@ -2770,6 +2783,8 @@ def generate_longform_chapter_script(
         f"{director_rules}"
         f"{pacing_prompt_rule}"
         f"{_narration_density_rule}"
+        "- Ưu tiên cảnh đáp ứng lời hứa tiêu đề ở Overview nếu bật; chọn điểm nhìn khác nhau trong các cảnh đường lặp. "
+        "Không để thêm sticker đè lên giấy tờ hay màn hình và không chép nội dung nhận dạng được trên giấy tờ vào lời hoặc phụ đề.\n"
         "- Viết dàn trải đều theo nhịp câu chuyện tới tận chương cuối, không lặp câu giữa các chương.\n"
         "- TUYỆT ĐỐI KHÔNG nhắc giỏ hàng, chốt đơn, freeship hay bán hàng.\n"
         "- Trả về DUY NHẤT JSON hợp lệ theo đúng cấu trúc sau (không giải thích thêm):\n"
@@ -2810,10 +2825,22 @@ def generate_longform_chapter_script(
     ai_source = "structured_fallback"
     ai_errors: list[str] = []
 
-    def _parse_ai_response_to_chapters(raw_text: str, source_tag: str) -> tuple[dict[str, Any] | None, str]:
+    def _parse_ai_response_to_chapters(raw_text: str, source_tag: str, *, strict_json: bool = False) -> tuple[dict[str, Any] | None, str]:
         cand_json = _extract_json_block(raw_text)
-        if cand_json and isinstance(cand_json.get("chapters"), list) and cand_json["chapters"]:
-            return cand_json, ""
+        chapters = cand_json.get("chapters") if isinstance(cand_json, dict) else None
+        if isinstance(chapters, list) and chapters:
+            if not strict_json:
+                return cand_json, ""
+            expected = [str(ch["index"]) for ch in chapters_plan]
+            found = [
+                str(ch.get("index")) for ch in chapters if isinstance(ch, dict)
+                and isinstance(ch.get("narration_blocks"), list)
+                and any(isinstance(block, dict) and str(block.get("text") or "").strip() for block in ch["narration_blocks"])
+            ]
+            if found == expected and len(chapters) == len(expected):
+                return cand_json, ""
+        if strict_json:
+            return None, f"{source_tag} không trả đủ chương và lời thoại theo timeline."
         if len(raw_text.split()) >= 80:
             clean_prose = re.sub(r"```[a-zA-Z]*\s*", "", raw_text).replace("```", "")
             clean_prose = re.sub(r"^#+\s+.*$", "", clean_prose, flags=re.M).strip()
@@ -2893,13 +2920,15 @@ def generate_longform_chapter_script(
             ai_errors.append(err_msg)
             print(f"[LongForm] {err_msg}")
 
-    if parsed_ai is None and agy_caller is not None:
+    if parsed_ai is None and (agy_caller is not None or cli_vision_caller is not None):
         sheet_lines: list[str] = []
+        sheet_paths: list[Path] = []
         if preview_dir is not None:
             shutil.rmtree(preview_dir, ignore_errors=True)
             preview_dir.mkdir(parents=True, exist_ok=True)
             batch_sheets = _build_batch_contact_sheets(chapter_frame_specs, preview_dir, max_sheets=2)
             for bs in batch_sheets:
+                sheet_paths.append(Path(bs["path"]))
                 ch_tag = ", ".join(f"C{c}" for c in bs["chapters"])
                 sheet_lines.append(f"- [Bảng ảnh tổng hợp {ch_tag} | {bs['frame_ids']}]: {bs['path']}")
             if not sheet_lines:
@@ -2915,6 +2944,7 @@ def generate_longform_chapter_script(
                             out_jpg,
                             seek_sec=spec.get("seek_sec"),
                         ):
+                            sheet_paths.append(out_jpg)
                             sheet_lines.append(
                                 f"- [{spec.get('frame_id', f'F{idx_s:02d}')} | Chương {ch_k}]: {out_jpg}"
                             )
@@ -2928,14 +2958,18 @@ def generate_longform_chapter_script(
                 + "\n".join(sheet_lines)
             )
         try:
-            agy_raw = str(agy_caller(agy_prompt) or "").strip()
-            parsed_ai, parse_err = _parse_ai_response_to_chapters(agy_raw, "agy_cli Vision")
+            result = cli_vision_caller(agy_prompt, tuple(sheet_paths)) if cli_vision_caller else {
+                "response": agy_caller(agy_prompt), "provider": "agy_cli",
+            }
+            provider = str(result.get("provider") or "agy_cli")
+            raw_text = str(result.get("response") or "").strip()
+            parsed_ai, parse_err = _parse_ai_response_to_chapters(raw_text, provider, strict_json=provider == "codex_cli")
             if parsed_ai is not None:
-                ai_source = "agy_cli"
+                ai_source = provider if sheet_paths else provider + "_brief_retry"
             elif parse_err:
                 ai_errors.append(f"Bước 2 · {parse_err}")
         except Exception as exc:
-            err_msg = f"Bước 2 · agy_cli Vision lỗi: {str(exc)[:180]}"
+            err_msg = f"Bước 2 · AI CLI xem ảnh lỗi: {str(exc)[:180]}"
             ai_errors.append(err_msg)
             print(f"[LongForm] {err_msg}")
 
@@ -2948,18 +2982,22 @@ def generate_longform_chapter_script(
                     "Hãy viết JSON kịch bản bám sát 100% Chủ đề / Brief và Tiêu đề ở trên, "
                     "chia đúng số chương và số đoạn theo yêu cầu. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa có trong Brief (như sơn tường, hoàn thiện, hoàng hôn). Bỏ qua tọa độ visual_cues nếu chưa xem ảnh."
                 )
-                retry_raw = str(agy_caller(brief_retry_prompt) or "").strip()
-                parsed_ai, retry_err = _parse_ai_response_to_chapters(retry_raw, "agy_cli Brief Retry")
+                result = cli_vision_caller(brief_retry_prompt, ()) if cli_vision_caller else {
+                    "response": agy_caller(brief_retry_prompt), "provider": "agy_cli",
+                }
+                provider = str(result.get("provider") or "agy_cli")
+                retry_raw = str(result.get("response") or "").strip()
+                parsed_ai, retry_err = _parse_ai_response_to_chapters(retry_raw, provider, strict_json=provider == "codex_cli")
                 if parsed_ai is not None:
-                    ai_source = "agy_cli_brief_retry"
+                    ai_source = provider + "_brief_retry"
                 elif retry_err:
                     ai_errors.append(f"Bước 2 · {retry_err}")
             except Exception as exc2:
-                err_msg2 = f"Bước 2 · agy_cli Brief Retry lỗi: {str(exc2)[:180]}"
+                err_msg2 = f"Bước 2 · AI CLI thử lại bằng Brief lỗi: {str(exc2)[:180]}"
                 ai_errors.append(err_msg2)
                 print(f"[LongForm] {err_msg2}")
 
-    if parsed_ai is None and strict_ai and (api_key or agy_caller is not None):
+    if parsed_ai is None and strict_ai and (api_key or agy_caller is not None or cli_vision_caller is not None):
         err_summary = " | ".join(ai_errors[-2:]) if ai_errors else "AI không trả về kịch bản hợp lệ"
         raise RuntimeError(f"AI viết kịch bản thất bại (đã dừng để tránh render Fallback mẫu): {err_summary}")
 
@@ -3190,6 +3228,9 @@ def generate_longform_chapter_script(
             phase_key = "closing"
 
         max_blks = max(12 if bool(dialogue_mode) else 6, blocks_per_chap)
+        if eff_pacing == "turbo":
+            chapter_span = float(ch_plan["end_sec"]) - float(ch_plan["start_sec"])
+            max_blks = max(max_blks, min(80, math.ceil(chapter_span * 2.3 / (11 if dialogue_mode else 22))))
         for bi, blk in enumerate(raw_blocks[:max_blks]):
             if not isinstance(blk, dict):
                 continue
@@ -3925,6 +3966,7 @@ def build_longform_voice_and_srt(
     pacing_preset: str = "auto",
     progress_cb: Any = None,
     cancel_event: Any = None,
+    keep_original_speech_for_coverage: bool = True,
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
     def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
@@ -4286,6 +4328,7 @@ def build_longform_voice_and_srt(
                         "emotion": _resolve_emotion_prosody(blk_emotion, disp_txt)[0],
                         "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
                         "anchor_sec": blk.get("anchor_sec"),
+                        "coverage_fill": bool(blk.get("coverage_fill")),
                         "pcm": blk_pcm,
                         "duration": len(blk_pcm) / float(sr),
                         "sent_offsets": sent_offsets,
@@ -4403,12 +4446,16 @@ def build_longform_voice_and_srt(
             sfx_events.append({"t": round(max(ov_s0 + 0.4, ov_e0 - 0.04), 3), "kind": "bass_drop_soft", "gain": 0.40})
     chaps_with_inline_sfx: set[int] = set()
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
+    measured_original_speech: list[tuple[float, float]] = []
     speech_tl_windows: list[tuple[float, float]] = []
     for s in (plan.get("segments") or []):
         if s.get("keep_original_speech") and isinstance(s.get("speech_windows_tl"), list) and s.get("speech_windows_tl"):
             for w_pair in s["speech_windows_tl"]:
                 if isinstance(w_pair, (list, tuple)) and len(w_pair) == 2 and float(w_pair[1]) > float(w_pair[0]) + 0.3:
-                    speech_tl_windows.append((float(w_pair[0]), float(w_pair[1])))
+                    window = (float(w_pair[0]), float(w_pair[1]))
+                    speech_tl_windows.append(window)
+                    if keep_original_speech_for_coverage:
+                        measured_original_speech.append(window)
         elif s.get("has_speech") and float(s.get("timeline_end") or 0.0) > float(s.get("timeline_start") or 0.0) + 0.5:
             speech_tl_windows.append((float(s.get("timeline_start") or 0.0), float(s.get("timeline_end") or 0.0)))
     speech_tl_windows.sort(key=lambda w: w[0])
@@ -4453,6 +4500,7 @@ def build_longform_voice_and_srt(
                 is_clustered_reply = (
                     dmode == "dialogue"
                     and (b_idx_c % 2 == 1)
+                    and not b_info.get("coverage_fill")
                     and (prev_slot_before is not None)
                     and (cur_slot_c != prev_slot_before)
                     and not (n_c == 2 and ch_span >= 35.0)
@@ -4603,8 +4651,13 @@ def build_longform_voice_and_srt(
             except Exception:
                 pass
 
+    voiced_windows: list[tuple[float, float]] = []
+    caption_sentences: list[list[Any]] = []
     for abs_st, abs_en, s_disp in placed_sentences:
         s_start, s_end = _sd._trim_wav_beat_silence(out_wav_path, abs_st, abs_en)
+        if s_end > s_start:
+            voiced_windows.append((s_start, s_end))
+            caption_sentences.append([round(s_start, 3), round(s_end, 3), s_disp])
         sent_ww = [
             w
             for w in whisper_words
@@ -4701,6 +4754,7 @@ def build_longform_voice_and_srt(
 
     sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events, volume_scale=0.62)
     audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur, extra_punch_times=extra_punch_times)
+    audio_cues["caption_sentences"] = caption_sentences
     if speaker_windows:
         audio_cues["speaker_windows"] = speaker_windows
     if isinstance(chapter_script.get("dialogue_cast"), dict) and chapter_script["dialogue_cast"]:
@@ -4714,6 +4768,10 @@ def build_longform_voice_and_srt(
     return {
         "ok": True,
         "placed_blocks": placed_blocks,
+        "narration_coverage": measure_narration(
+            chapters_plan, voiced_windows, measured_original_speech, chap_windows,
+            total_dur, total_blocks, placed_blocks, pacing_preset == "turbo",
+        ),
         "srt_lines": len(srt_entries),
         "preset_id": preset.get("id"),
         "preset_label": preset.get("label"),
@@ -5676,6 +5734,7 @@ def srt_to_ass_file(
     dialogue_cast: dict[str, Any] | None = None,
     show_inline_speaker_tag: bool = False,
     cache_dir: Path | None = None,
+    caption_sentences: list[list[Any]] | None = None,
 ) -> Path:
     """Convert SRT subtitles into AI-directed Vlog ASS subtitles across 5 distinct visual presets."""
     is_landscape = width > height
@@ -5798,10 +5857,24 @@ def srt_to_ass_file(
 
     en_texts: list[str] = []
     if sub_lang in ("bilingual", "en") and parsed_events:
-        en_texts = _sd.translate_srt_lines_to_english(
-            [ev[2] for ev in parsed_events],
-            cache_dir=cache_dir or srt_path.parent.parent,
-        )
+        events_inputs = [ev[2] for ev in parsed_events]
+        translated_spans = [
+            (float(row[0]), float(row[1]), str(row[2]))
+            for row in (caption_sentences or [])
+            if isinstance(row, (list, tuple)) and len(row) == 3
+            and isinstance(row[0], (int, float)) and isinstance(row[1], (int, float))
+        ]
+        if translated_spans:
+            spans = sorted(translated_spans)
+            span_idx = 0
+            for idx, (start, stop, _) in enumerate(parsed_events):
+                mid = (start + stop) / 2
+                while span_idx + 1 < len(spans) and mid > spans[span_idx][1] + 0.15:
+                    span_idx += 1
+                left, right, text = spans[span_idx]
+                if left - 0.15 <= mid <= right + 0.15:
+                    events_inputs[idx] = text
+        en_texts = _sd.translate_srt_lines_to_english(events_inputs, cache_dir=cache_dir or srt_path.parent.parent)
 
     spk_wins_clean: list[tuple[float, float, int]] = []
     for sw in (speaker_windows or []):
@@ -5835,7 +5908,7 @@ def srt_to_ass_file(
         ev_base_col = spk_b_primary if ev_slot == 1 else st_cfg["primary"]
         ev_accent_ass = spk_b_accent_ass if (has_dual_spk and ev_slot == 1) else accent_ass
 
-        if subtitle_style == "highlight_bold" or (blk_idx % 3 == 1 and len(primary_txt.split()) >= 5):
+        if len(primary_txt.split()) > 1 and (subtitle_style == "highlight_bold" or (blk_idx % 3 == 1 and len(primary_txt.split()) >= 5)):
             words = primary_txt.split()
             split_at = max(1, len(words) - 2)
             head_txt = " ".join(words[:split_at])
@@ -7169,6 +7242,24 @@ def _audit_av_sync(
     }
 
 
+def _measure_vlog_mix(ffmpeg_bin: str, output_path: Path) -> dict[str, float] | None:
+    """Measure the final mix without re-encoding or changing any gain settings."""
+    try:
+        proc = subprocess.run(
+            [ffmpeg_bin, "-hide_banner", "-nostats", "-i", str(output_path), "-vn",
+             "-af", "ebur128=peak=true", "-f", "null", "-"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45,
+        )
+        summary = (proc.stderr or "").rsplit("Summary:", 1)[-1]
+        loudness = re.search(r"\bI:\s*(-?\d+\.\d+)\s+LUFS", summary)
+        peak = re.search(r"\bPeak:\s*(-?\d+\.\d+)\s+dBFS", summary)
+        if proc.returncode == 0 and loudness and peak:
+            return {"integrated_lufs": float(loudness[1]), "true_peak_dbtp": float(peak[1])}
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
 def render_longform_ffmpeg_vlog(
     plan: dict[str, Any],
     voice_wav: Path | None,
@@ -7674,6 +7765,7 @@ def render_longform_ffmpeg_vlog(
                 subtitle_lang=subtitle_lang,
                 speaker_windows=cues_dict.get("speaker_windows"),
                 dialogue_cast=cues_dict.get("dialogue_cast"),
+                caption_sentences=cues_dict.get("caption_sentences"),
                 show_inline_speaker_tag=(not has_any_speaker_badge),
                 cache_dir=(Path(project_root) / "04_workspace" if project_root else None),
             )
@@ -8170,4 +8262,5 @@ def render_longform_ffmpeg_vlog(
         "chapters_count": len(plan.get("chapters") or []),
         "overlays_count": len(ov_inputs),
         "av_audit": final_audit,
+        "audio_mix": _measure_vlog_mix(ffmpeg_bin, output_mp4) if keep_clip_audio or _voice_fin_d or bgm_path else None,
     }

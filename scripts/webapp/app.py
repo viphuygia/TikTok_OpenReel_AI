@@ -24,6 +24,7 @@ import threading
 import time
 import unicodedata
 import uuid as _uuid
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -47,6 +48,10 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+
+from ai_cli import call_codex_cli, codex_login_ready, find_codex_cli
+from narration_coverage import apply_gap_suggestions
+
 
 from audio_bgm import (
     BGM_MOOD_PRESETS,
@@ -1094,6 +1099,9 @@ def download_via_ytdlp(url: str, target_dir: Path, mode: str) -> dict[str, Any]:
 
 
 class ConfigUpdateReq(BaseModel):
+    ai_provider: str | None = Field(default=None, pattern="^(agy|codex)$")
+    ai_provider_fallback: bool | None = None
+    codex_model: str | None = Field(default=None, max_length=80)
     cobalt_url: str | None = None
     gemini_api_key: str | None = None
     gemini_model: str | None = None
@@ -1211,6 +1219,9 @@ class BrandBriefExtractReq(BaseModel):
 
 
 class OneClickPipelineReq(BaseModel):
+    ai_provider: str | None = Field(default=None, pattern="^(agy|codex)$")
+    ai_provider_fallback: bool | None = None
+    codex_model: str | None = Field(default=None, max_length=80)
     target_duration_sec: float = 30.0
     product_note: str = ""
     regenerate_script: bool = False
@@ -1472,6 +1483,9 @@ def get_public_config() -> dict[str, Any]:
         "gemini_effort": cfg.get("gemini_effort", DEFAULT_CONFIG["gemini_effort"]),
         "gemini_api_key_set": bool(raw_key),
         "gemini_api_key_masked": masked,
+        "ai_provider": cfg.get("ai_provider") or "agy",
+        "ai_provider_fallback": bool(cfg.get("ai_provider_fallback")),
+        "codex_model": str(cfg.get("codex_model") or ""),
         "agy_model": cfg.get("agy_model", DEFAULT_CONFIG["agy_model"]),
         "agy_effort": cfg.get("agy_effort", DEFAULT_CONFIG["agy_effort"]),
     }
@@ -1784,6 +1798,9 @@ def api_overview():
             "stt": "Faster-Whisper (CTranslate2)",
             "agent": "Antigravity CLI (agy.exe)" if agy_ok else "Antigravity Chat (/hoc-phong-cach, /dung-tiktok)",
             "agy_available": agy_ok,
+            "ai_provider": cfg["ai_provider"],
+            "codex_available": bool(find_codex_cli()),
+            "codex_model": cfg["codex_model"],
             "agy_path": agy_path or "",
             "agy_model": cfg["agy_model"],
             "agy_effort": cfg["agy_effort"],
@@ -1817,8 +1834,105 @@ def api_save_config(req: ConfigUpdateReq):
         updates["agy_model"] = req.agy_model.strip()
     if req.agy_effort is not None:
         updates["agy_effort"] = req.agy_effort
+    for key in ("ai_provider", "ai_provider_fallback", "codex_model"):
+        value = getattr(req, key)
+        if value is not None:
+            updates[key] = value.strip() if isinstance(value, str) else value
     save_config(updates)
     return get_public_config()
+
+
+_AI_JOB_SETTINGS: ContextVar[dict[str, Any] | None] = ContextVar("openreel_ai_job", default=None)
+_AI_JOB_TRACE: ContextVar[list[dict[str, Any]] | None] = ContextVar("openreel_ai_trace", default=None)
+
+
+def _configured_ai() -> dict[str, Any]:
+    return _AI_JOB_SETTINGS.get() or load_config()
+
+
+def _prefers_codex() -> bool:
+    return _configured_ai().get("ai_provider") == "codex"
+
+
+def _ai_cli_available() -> bool:
+    # An explicit Codex selection reaches the adapter even if installation is missing,
+    # so users see the configuration error or the enabled fallback.
+    cfg = _configured_ai()
+    return (cfg.get("ai_provider") == "codex" or bool(find_agy_executable())
+            or bool(cfg.get("ai_provider_fallback") and find_codex_cli()))
+
+
+def _call_configured_cli(
+    prompt: str, *, images: tuple[Path, ...] = (), schema: dict[str, Any] | None = None,
+    codex_prompt: str | None = None, **options: Any,
+) -> dict[str, Any]:
+    cfg = _configured_ai()
+    selected = "codex" if cfg.get("ai_provider") == "codex" else "agy"
+    providers = [selected]
+    if cfg.get("ai_provider_fallback"):
+        providers.append("agy" if selected == "codex" else "codex")
+    trace = _AI_JOB_TRACE.get()
+    last_error: Exception | None = None
+    for provider in providers:
+        if trace is not None:
+            _check_pipeline_cancelled()
+        try:
+            if provider == "codex":
+                result = call_codex_cli(
+                    codex_prompt or prompt, images=images, schema=schema, model=str(cfg.get("codex_model") or "").strip(),
+                    timeout=int(options.get("timeout") or 240),
+                )
+            else:
+                agy_options = {**options, "model": options.get("model") or cfg.get("agy_model"),
+                               "effort": options.get("effort") or cfg.get("agy_effort")}
+                agy_prompt = prompt
+                if images:
+                    agy_prompt += "\nẢnh đại diện đã chuẩn bị: " + ", ".join(str(path.resolve()) for path in images)
+                result = call_agy_cli(agy_prompt, **agy_options)
+                result.update(provider="agy_cli", model=agy_options["model"] or "", image_count=len(images))
+            if not str(result.get("response") or "").strip():
+                raise RuntimeError("AI CLI không trả lời.")
+        except (HTTPException, RuntimeError, ValueError, OSError) as exc:
+            last_error = exc
+            if trace is not None:
+                trace.append({"provider": provider + "_cli", "status": "error", "reason": str(getattr(exc, "detail", exc))[:180]})
+            continue
+        entry = {"provider": result["provider"], "model": result.get("model") or "",
+                 "image_count": result.get("image_count", 0), "status": "ok"}
+        if provider != selected:
+            entry["fallback_from"] = selected
+        if trace is not None:
+            trace.append(entry)
+            _update_pipeline(log_line=f"[AI] {entry['provider']} · {entry['image_count']} ảnh"
+                             + (f" · dự phòng từ {selected}" if provider != selected else ""))
+        return result
+    raise HTTPException(status_code=502, detail=str(getattr(last_error, "detail", last_error) or "AI CLI không phản hồi."))
+
+
+def _longform_cli_request(prompt: str, images: tuple[Path, ...], cfg: dict[str, Any], timeout: int) -> dict[str, Any]:
+    attached_prompt = prompt
+    for path in images:
+        attached_prompt = attached_prompt.replace(str(path), path.name)
+    return _call_configured_cli(
+        prompt, images=images, codex_prompt=attached_prompt,
+        model=cfg.get("agy_model"), effort=cfg.get("agy_effort"),
+        mode="auto", disable_slash_commands=True, timeout=timeout,
+    )
+
+
+@app.post("/api/ai/codex-test")
+def api_test_codex(req: AgyTestReq):
+    if not find_codex_cli():
+        raise HTTPException(status_code=400, detail="Chưa tìm thấy Codex CLI trên máy chạy app.")
+    if not codex_login_ready():
+        raise HTTPException(status_code=400, detail="Codex CLI chưa đăng nhập hoặc chưa kiểm tra được xác thực.")
+    schema = {"type": "object", "properties": {"ready": {"type": "boolean"}},
+              "required": ["ready"], "additionalProperties": False}
+    try:
+        result = call_codex_cli("Trả về ready=true.", model=(req.model or "").strip(), schema=schema, timeout=45)
+    except (RuntimeError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"ok": json.loads(result["response"]).get("ready") is True, "duration_sec": result["duration_sec"]}
 
 
 @app.get("/api/ai/agy-models")
@@ -3536,9 +3650,17 @@ def api_workshop_plan_agy(req: AgyWorkshopPlanReq):
         f"{clip_save_note}"
         "5. KHÔNG chạy `voice_engine.py`, `prepare_clips.py` hay `remotion_renderer.py`. Trả lời ngắn gọn: DONE."
     )
-    cli_res = call_agy_cli(prompt, model=model, effort=effort, mode="auto", timeout=300)
-
-    raw_parsed: dict[str, Any] = load_script_options()
+    codex_selected = _prefers_codex()
+    frames = tuple(select_representative_frames(sorted(frames_base.rglob("*.jpg")), 8)) if (
+        codex_selected or _configured_ai().get("ai_provider_fallback")
+    ) else ()
+    json_prompt = planner_spec + "\nChỉ trả về JSON đầy đủ theo yêu cầu. Không ghi tệp. Bám ảnh đại diện đã gửi nếu có."
+    cli_res = _call_configured_cli(
+        json_prompt if codex_selected else prompt, images=frames, codex_prompt=json_prompt,
+        model=model, effort=effort, mode="auto", timeout=300,
+    )
+    expects_json = codex_selected or cli_res.get("provider") == "codex_cli"
+    raw_parsed: dict[str, Any] = {} if expects_json else load_script_options()
     if not raw_parsed.get("options") and isinstance(cli_res.get("response"), str):
         txt = cli_res["response"]
         si, ei = txt.find("{"), txt.rfind("}")
@@ -3547,13 +3669,21 @@ def api_workshop_plan_agy(req: AgyWorkshopPlanReq):
                 raw_parsed = json.loads(txt[si : ei + 1])
             except Exception:
                 pass
-    if FILE_SCRIPT.exists() and not raw_parsed.get("script_text"):
+    options = raw_parsed.get("script_options") or raw_parsed.get("options")
+    if expects_json and (
+        not isinstance(options, list) or len(options) != 3
+        or not all(isinstance(item, dict) and str(item.get("script_display") or item.get("script_text") or "").strip()
+                   for item in options)
+    ):
+        raise HTTPException(status_code=502, detail="AI chưa trả đủ 3 phương án kịch bản clip ngắn hợp lệ.")
+    if not expects_json and FILE_SCRIPT.exists() and not raw_parsed.get("script_text"):
         raw_parsed["script_text"] = FILE_SCRIPT.read_text(encoding="utf-8-sig").strip()
-    if (DIR_WORKSPACE / "kich_ban_hien_thi.md").exists() and not raw_parsed.get("script_display"):
+    if not expects_json and (DIR_WORKSPACE / "kich_ban_hien_thi.md").exists() and not raw_parsed.get("script_display"):
         raw_parsed["script_display"] = (DIR_WORKSPACE / "kich_ban_hien_thi.md").read_text(encoding="utf-8-sig").strip()
     if not raw_parsed.get("script_options") and isinstance(raw_parsed.get("options"), list):
         raw_parsed["script_options"] = raw_parsed["options"]
 
+    engine_id = "codex_cli" if cli_res.get("provider") == "codex_cli" else "agy"
     fin = _finalize_workshop_plan(
         raw_parsed=raw_parsed,
         brief=brief,
@@ -3561,14 +3691,14 @@ def api_workshop_plan_agy(req: AgyWorkshopPlanReq):
         raw_videos=raw_videos,
         preserve_clips=req.preserve_clips,
         product_note=req.product_note,
-        engine="agy",
+        engine=engine_id,
     )
     return {
         "ok": True,
-        "engine": "agy",
-        "model": model,
+        "engine": engine_id,
+        "model": cli_res.get("model") or "",
         "effort": effort,
-        "duration_seconds": cli_res.get("duration_seconds"),
+        "duration_seconds": cli_res.get("duration_seconds") or cli_res.get("duration_sec"),
         **fin,
         "state": collect_workshop_state(),
     }
@@ -3600,12 +3730,12 @@ def api_workshop_plan_auto(req: GeminiWorkshopPlanReq):
             detail="Thư mục 02_video_tho đang trống. Hãy tải hoặc kéo thả video thô vào trước.",
         )
     cfg = load_config()
-    if str(cfg.get("gemini_api_key") or "").strip():
+    if not _prefers_codex() and str(cfg.get("gemini_api_key") or "").strip():
         try:
             return api_workshop_plan_gemini(req)
         except Exception:
             pass
-    if find_agy_executable():
+    if _ai_cli_available():
         try:
             return api_workshop_plan_agy(
                 AgyWorkshopPlanReq(
@@ -3616,7 +3746,8 @@ def api_workshop_plan_auto(req: GeminiWorkshopPlanReq):
                 )
             )
         except Exception:
-            pass
+            if _prefers_codex():
+                raise
 
     brief = load_brand_brief()
     target_dur = float(req.target_duration or brief.get("target_duration_sec") or 30.0)
@@ -3989,7 +4120,7 @@ def _suggest_hook_and_cta_via_ai() -> dict[str, str]:
         f"Kịch bản:\n{script_txt}\n\nPhong cách kênh:\n{style_txt}"
     )
     api_key = str(cfg.get("gemini_api_key") or "").strip()
-    if api_key:
+    if api_key and not _prefers_codex():
         raw = call_gemini_multimodal(
             [{"text": prompt}],
             api_key=api_key,
@@ -4003,8 +4134,8 @@ def _suggest_hook_and_cta_via_ai() -> dict[str, str]:
             "hook_text": str(data.get("hook_text") or _default_hook_from_workspace()).strip(),
             "cta_text": str(data.get("cta_text") or "CHỐT ĐƠN NGAY GIỎ HÀNG 👇").strip(),
         }
-    if find_agy_executable():
-        res = call_agy_cli(
+    if _ai_cli_available():
+        res = _call_configured_cli(
             prompt + "\nChỉ trả về JSON thuần, không giải thích thêm.",
             model=cfg.get("agy_model") or DEFAULT_CONFIG["agy_model"],
             effort=cfg.get("agy_effort") or DEFAULT_CONFIG["agy_effort"],
@@ -4097,14 +4228,17 @@ def api_openreel_ai_director(req: OpenReelDirectorReq):
 
     raw_json_str = ""
     api_key = str(cfg.get("gemini_api_key") or "").strip()
-    if find_agy_executable():
+    if _ai_cli_available():
         agy_prompt = (
             director_prompt
             + "\nHãy dùng `view_file` xem một số ảnh đại diện trong `04_workspace/frames/02_video_tho/` trước khi trả lời.\n"
             + "Chỉ trả về DUY NHẤT một khối JSON hợp lệ (không bọc giải thích thừa)."
         )
-        cli_res = call_agy_cli(
+        cli_res = _call_configured_cli(
             agy_prompt,
+            codex_prompt=director_prompt + "\nChỉ trả JSON hợp lệ, dựa trên ảnh đính kèm và dữ liệu đã cho.",
+            images=tuple(select_representative_frames(sorted(frames_base.rglob("*.jpg")), 8))
+            if _prefers_codex() or _configured_ai().get("ai_provider_fallback") else (),
             model=cfg.get("agy_model") or DEFAULT_CONFIG["agy_model"],
             effort=cfg.get("agy_effort") or DEFAULT_CONFIG["agy_effort"],
             mode="auto",
@@ -4933,11 +5067,11 @@ def _resolve_pipeline_bgm_track(
         cfg = load_config()
         api_key = str(cfg.get("gemini_api_key") or "").strip() if use_ai else ""
         agy_caller = None
-        if use_ai and find_agy_executable():
+        if use_ai and _ai_cli_available():
             agy_model = str(cfg.get("agy_model") or "").strip() or None
             agy_effort = str(cfg.get("agy_effort") or "").strip() or None
             agy_caller = lambda p: str(
-                call_agy_cli(
+                _call_configured_cli(
                     p,
                     model=agy_model,
                     effort=agy_effort,
@@ -5285,21 +5419,14 @@ def api_longform_generate_script(req: LongformGenScriptReq):
     )
     app_cfg = load_config()
     api_key = str(app_cfg.get("gemini_api_key") or "").strip()
-    agy_caller = None
-    if find_agy_executable():
-        agy_model = str(app_cfg.get("agy_model") or "").strip() or None
-        agy_effort = str(app_cfg.get("agy_effort") or "").strip() or None
-        agy_caller = lambda p: str(
-            call_agy_cli(p, model=agy_model, effort=agy_effort, mode="auto", disable_slash_commands=True, timeout=240).get("response") or ""
-        )
     ch_script = _lf.generate_longform_chapter_script(
         plan=plan,
         ordered_clips=ordered,
         topic_note=req.product_note or str(prev_cfg.get("product_note") or ""),
         content_vibe=req.content_vibe or str(prev_cfg.get("content_vibe") or "outdoor_picnic"),
         vlog_title=req.vlog_title or str(prev_cfg.get("vlog_title") or ""),
-        gemini_api_key=api_key,
-        agy_caller=agy_caller,
+        gemini_api_key="" if _prefers_codex() else api_key,
+        cli_vision_caller=(lambda prompt, images: _longform_cli_request(prompt, images, app_cfg, 240)) if _ai_cli_available() else None,
         preview_dir=ws_dir / "frames" / "longform_preview",
         avoid_title_style=str(prev_cfg.get("last_title_style") or ""),
         preferred_title_style=req.title_style,
@@ -5824,12 +5951,12 @@ def api_best_photos_extract(req: BestPhotosExtractReq):
     agy_model = str(cfg.get("agy_model") or "gemini-4-hydrogen-medium").strip()
 
     def _agy_fallback(prompt_text: str, _sheet_paths: list[Path]) -> str:
-        if not find_agy_executable():
+        if not _ai_cli_available():
             raise RuntimeError("Antigravity CLI chưa sẵn sàng.")
-        res = call_agy_cli(prompt_text, model=agy_model, effort="low", timeout=120)
+        res = _call_configured_cli(prompt_text, images=tuple(_sheet_paths), model=agy_model, effort="low", timeout=120)
         return str(res.get("response") or "")
 
-    agy_cb = _agy_fallback if find_agy_executable() else None
+    agy_cb = _agy_fallback if _ai_cli_available() else None
 
     def _bg_worker() -> None:
         def _on_prog(pct: int, msg: str) -> None:
@@ -6745,7 +6872,7 @@ def api_remotion_ai_edit(req: RemotionAiEditReq):
 
     used_engine = "rule_fallback"
     updated_subset: dict[str, Any] | None = None
-    if api_key:
+    if api_key and not _prefers_codex():
         try:
             raw = call_gemini_multimodal(
                 [{"text": prompt}],
@@ -6759,9 +6886,9 @@ def api_remotion_ai_edit(req: RemotionAiEditReq):
             used_engine = "gemini_api"
         except Exception:
             updated_subset = None
-    elif find_agy_executable():
+    elif _ai_cli_available():
         try:
-            res = call_agy_cli(
+            res = _call_configured_cli(
                 prompt,
                 model=cfg.get("agy_model") or DEFAULT_CONFIG["agy_model"],
                 effort="low",
@@ -6933,7 +7060,7 @@ def api_extract_brand_brief(req: BrandBriefExtractReq):
     )
 
     llm_data: dict[str, Any] | None = None
-    if api_key:
+    if api_key and not _prefers_codex():
         try:
             resp_txt = call_gemini_multimodal(
                 [{"text": extract_prompt}],
@@ -6947,9 +7074,9 @@ def api_extract_brand_brief(req: BrandBriefExtractReq):
             used_engine = "gemini_api"
         except Exception:
             llm_data = None
-    elif find_agy_executable():
+    elif _ai_cli_available():
         try:
-            res = call_agy_cli(
+            res = _call_configured_cli(
                 extract_prompt,
                 model=cfg.get("agy_model") or DEFAULT_CONFIG["agy_model"],
                 effort="low",
@@ -7222,6 +7349,7 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
         "target_duration_sec": dur_sec,
         "duration_sec": dur_sec,
         "content_vibe": str(getattr(jreq, "content_vibe", "") or ""),
+        "ai_provider": getattr(jreq, "ai_provider", None),
         "pacing_preset": str(getattr(jreq, "pacing_preset", "auto") or "auto"),
         "title_style": str(getattr(jreq, "title_style", "auto") or "auto"),
         "subtitle_style": str(getattr(jreq, "subtitle_style", "auto") or "auto"),
@@ -7833,6 +7961,58 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
         return None
 
 
+def _repair_dense_narration(
+    script: dict[str, Any], plan: dict[str, Any], coverage: dict[str, Any], images: tuple[Path, ...],
+) -> tuple[dict[str, Any], int]:
+    slots = sorted(
+        ({"index": row["index"], **gap} for row in coverage["chapters"]
+         if row["coverage_pct"] is not None
+         for gap in row["gaps"]),
+        key=lambda gap: gap["end_sec"] - gap["start_sec"], reverse=True,
+    )[:16]
+    if not slots or not _ai_cli_available():
+        return script, 0
+    by_chapter = {int(ch["index"]): ch for ch in script.get("chapters") or []}
+    frames = script.get("frame_specs") or []
+    context = []
+    for index, gap in enumerate(slots, 1):
+        gap["slot"] = index
+        chap = by_chapter.get(gap["index"]) or {}
+        frames_in_gap = [
+            frame["frame_id"] for frame in frames if frame.get("chapter_index") == gap["index"]
+            and frame.get("tl_start", 0) < gap["end_sec"] and frame.get("tl_end", 0) > gap["start_sec"]
+        ]
+        context.append({
+            **gap, "chapter_title": chap.get("chapter_title"),
+            "frame_ids": frames_in_gap,
+            "existing": [b.get("text") for b in chap.get("narration_blocks") or []],
+            "max_words": min(34, int((gap["end_sec"] - gap["start_sec"] - 0.7) * 2.6)),
+        })
+    prompt = (
+        "Bổ sung lời thoại tiếng Việt vào những khoảng thiếu của vlog. Đầu vào là các khoảng đã đo, "
+        "tóm tắt/chương và ảnh nếu có. Mỗi slot chỉ đề xuất một câu 5 đến max_words từ, không lặp lời đã có. "
+        "Chỉ dùng chi tiết kiểm chứng được từ lời đã có hoặc khung hình, bỏ qua slot thiếu căn cứ. "
+        "Không sửa câu cũ, không thêm lời vào đoạn đã dành cho giọng gốc. "
+        'Trả JSON {"additions":[{"slot":1,"speaker":"A","text":"..."}]}.\n'
+        + json.dumps(context, ensure_ascii=False)
+    )
+    schema = {"type": "object", "properties": {"additions": {"type": "array", "items": {
+        "type": "object", "properties": {"slot": {"type": "integer"}, "speaker": {"type": "string", "enum": ["A", "B"]},
+                                        "text": {"type": "string"}},
+        "required": ["slot", "speaker", "text"], "additionalProperties": False,
+    }}}, "required": ["additions"], "additionalProperties": False}
+    result = _call_configured_cli(prompt, images=images, schema=schema, timeout=180, disable_slash_commands=True)
+    text = str(result.get("response") or "")
+    match = re.search(r"\{[\s\S]*\}", text)
+    if not match:
+        return script, 0
+    additions = json.loads(match.group()).get("additions")
+    if not isinstance(additions, list):
+        return script, 0
+    candidate = json.loads(json.dumps(script))
+    return candidate, apply_gap_suggestions(candidate, additions, slots, plan)
+
+
 def _execute_longform_vlog_pipeline(
     req: OneClickPipelineReq,
     variant_tag: str = "",
@@ -7895,6 +8075,7 @@ def _execute_longform_vlog_pipeline(
     snap_name = "" if is_smoke_test else str(getattr(req, "rerender_snapshot_name", "") or "").strip()
     snap = _load_longform_render_snapshot(proj_ws, snap_name) if snap_name else None
     full_ch_script_before_slice: dict[str, Any] | None = None
+    narration_coverage = None
 
     if snap is not None:
         plan = dict(snap["plan"])
@@ -7970,6 +8151,7 @@ def _execute_longform_vlog_pipeline(
         eff_voice_wav = snap.get("voice_wav")
         eff_srt_path = snap.get("srt_path")
         eff_audio_cues = spec.get("audio_cues")
+        narration_coverage = spec.get("narration_coverage")
         bgm_name = str(spec.get("bgm_track") or "")
         bgm_pick_info = {"reason": str(spec.get("bgm_reason") or "Giữ nguyên nhạc nền từ bản nháp")}
         bgm_file = PROJECT_ROOT / "06_assets_audio" / "bgm" / Path(bgm_name).name if bgm_name else Path("")
@@ -8152,21 +8334,6 @@ def _execute_longform_vlog_pipeline(
         )
         cfg = load_config()
         api_key = str(cfg.get("gemini_api_key") or "").strip()
-        agy_caller = None
-        if find_agy_executable():
-            agy_model = str(cfg.get("agy_model") or "").strip() or None
-            agy_effort = str(cfg.get("agy_effort") or "").strip() or None
-            agy_caller = lambda p: str(
-                call_agy_cli(
-                    p,
-                    model=agy_model,
-                    effort=agy_effort,
-                    mode="auto",
-                    disable_slash_commands=True,
-                    timeout=480,
-                ).get("response")
-                or ""
-            )
         lf_cfg_file = proj_ws / "longform_config.json"
         prev_lf_cfg: dict[str, Any] = {}
         if lf_cfg_file.exists():
@@ -8319,8 +8486,8 @@ def _execute_longform_vlog_pipeline(
                 topic_note=req.product_note or "",
                 content_vibe=req_vibe,
                 vlog_title=req_vlog_title,
-                gemini_api_key=api_key,
-                agy_caller=agy_caller,
+                gemini_api_key="" if _prefers_codex() else api_key,
+                cli_vision_caller=(lambda prompt, images: _longform_cli_request(prompt, images, cfg, 480)) if _ai_cli_available() else None,
                 preview_dir=proj_ws / "frames" / "longform_preview",
                 avoid_title_style=avoid_ts,
                 preferred_title_style=pref_ts,
@@ -8489,11 +8656,11 @@ def _execute_longform_vlog_pipeline(
             and proj_tts_srt.exists()
             and proj_tts_srt.stat().st_size > 16
         ):
-            if _ckpt_resume_ok and ckpt_step3_path.exists():
+            if ckpt_step3_path.exists() and ckpt_step3_path.stat().st_mtime >= proj_tts_wav.stat().st_mtime:
                 try:
                     _ck = json.loads(ckpt_step3_path.read_text(encoding="utf-8"))
                     if isinstance(_ck, dict) and isinstance(_ck.get("audio_cues"), dict):
-                        voice_res = {"audio_cues": _ck["audio_cues"]}
+                        voice_res = {"audio_cues": _ck["audio_cues"], "narration_coverage": _ck.get("narration_coverage")}
                 except Exception:
                     pass
             _update_pipeline(
@@ -8527,23 +8694,70 @@ def _execute_longform_vlog_pipeline(
             force_pace_or_vfx = bool(vp_prof.get("force_pacing") or vp_prof.get("force_vfx"))
             eff_pause = float(vp_prof.get("sentence_pause_sec") or 0.85) if force_pace_or_vfx else float(prev_lf_cfg.get("sentence_pause_sec") or vp_prof.get("sentence_pause_sec") or 0.85)
             eff_vrate = str(vp_prof.get("voice_rate_offset") or "") if force_pace_or_vfx else str(prev_lf_cfg.get("voice_rate_offset") or vp_prof.get("voice_rate_offset") or "")
-            voice_res = _lf.build_longform_voice_and_srt(
-                chapter_script=ch_script,
-                plan=plan,
-                out_wav_path=proj_tts_wav,
-                out_srt_path=proj_tts_srt,
-                voice_preset=vp,
-                secondary_voice_preset=eff_secondary_voice,
-                dual_voice_mode=eff_dual_mode,
-                high_quality_f5=eff_hq_f5,
-                sentence_pause_sec=eff_pause,
-                voice_rate_override=eff_vrate,
+            voice_options = dict(
+                plan=plan, voice_preset=vp, secondary_voice_preset=eff_secondary_voice,
+                dual_voice_mode=eff_dual_mode, high_quality_f5=eff_hq_f5,
+                sentence_pause_sec=eff_pause, voice_rate_override=eff_vrate,
                 phonetic_overrides=prev_lf_cfg.get("phonetic_overrides") or "",
-                content_vibe=req_vibe,
-                pacing_preset=req_pacing,
-                progress_cb=_lf_voice_progress,
+                content_vibe=req_vibe, pacing_preset=req_pacing, progress_cb=_lf_voice_progress,
                 cancel_event=PIPELINE_CANCEL_EVENT,
+                keep_original_speech_for_coverage=bool(getattr(req, "keep_clip_audio", False))
+                    and str(getattr(req, "clip_audio_mode", "") or "") != "off",
             )
+            voice_res = _lf.build_longform_voice_and_srt(
+                chapter_script=ch_script, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **voice_options,
+            )
+            coverage = voice_res["narration_coverage"]
+            if (req_pacing == "turbo" and not req_mute_voice and not is_smoke_test and not is_selective_draft
+                    and not req.preserve_longform_script and req.clip_audio_mode != "raw_full"):
+                try:
+                    sheets_dir = proj_ws / "frames" / "longform_preview"
+                    images = tuple(sorted(sheets_dir.glob("*batch*.jpg"))[:2])
+                    candidate, added = _repair_dense_narration(ch_script, plan, coverage, images)
+                    if added:
+                        _update_pipeline(log_line=f"[Mật độ thoại] Thử thêm {added} lượt vào những khoảng trống đã đo.")
+                        with tempfile.TemporaryDirectory(prefix="narration-", dir=proj_ws) as tmp:
+                            wav = Path(tmp) / proj_tts_wav.name
+                            srt = Path(tmp) / proj_tts_srt.name
+                            revised = _lf.build_longform_voice_and_srt(
+                                chapter_script=candidate, out_wav_path=wav, out_srt_path=srt, **voice_options,
+                            )
+                            new = revised["narration_coverage"]
+                            before = {row["index"]: row["coverage_pct"] or 0 for row in coverage["chapters"]}
+                            old_gap = max((gap["end_sec"] - gap["start_sec"]
+                                           for row in coverage["chapters"] for gap in row["gaps"]), default=0)
+                            new_gap = max((gap["end_sec"] - gap["start_sec"]
+                                           for row in new["chapters"] for gap in row["gaps"]), default=0)
+                            old_pct, new_pct = coverage["broll_pct"] or 0, new["broll_pct"] or 0
+                            acceptable = (
+                                (new_pct > old_pct + 0.5 or (new_gap < old_gap - 1 and new_pct >= old_pct - 0.5))
+                                and new_gap <= old_gap + 1
+                                and all((row["coverage_pct"] or 0) >= before.get(row["index"], 0) - 1
+                                        for row in new["chapters"])
+                            )
+                            if acceptable:
+                                _check_pipeline_cancelled()
+                                os.replace(wav, proj_tts_wav)
+                                os.replace(srt, proj_tts_srt)
+                                coverage, voice_res, ch_script = new, revised, candidate
+                                disp_txt = " ".join(
+                                    block["text"] for ch in ch_script.get("chapters") or []
+                                    for block in ch.get("narration_blocks") or []
+                                )
+                                tts_txt = _sd.convert_display_to_tts_script(disp_txt)
+                                proj_script.write_text(tts_txt + "\n", encoding="utf-8")
+                                (proj_ws / "longform_chapters.json").write_text(
+                                    json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8",
+                                )
+                            else:
+                                _update_pipeline(log_line="[Mật độ thoại] Giữ bản đầu vì lượt thử không tăng độ phủ ổn định.")
+                except PipelineCancelledError:
+                    raise
+                except (HTTPException, ValueError, RuntimeError, OSError) as exc:
+                    _check_pipeline_cancelled()
+                    _update_pipeline(log_line=f"[Mật độ thoại] Giữ bản đã tạo · {str(getattr(exc, 'detail', exc))[:160]}")
+            if coverage["broll_pct"] is not None:
+                _update_pipeline(log_line=f"[Mật độ thoại] Giọng AI phủ {coverage['broll_pct']}% B-roll đủ điều kiện.")
             sfx_cnt = int(voice_res.get("sfx_count") or 0)
             sfx_note = f" + {sfx_cnt} SFX" if sfx_cnt > 0 else ""
             sec_lbl = str(voice_res.get("secondary_preset_label") or "").strip()
@@ -8559,7 +8773,8 @@ def _execute_longform_vlog_pipeline(
                         json.dumps(
                             {
                                 "saved_at": time.time(),
-                                "audio_cues": voice_res.get("audio_cues") if isinstance(voice_res, dict) else None,
+                                "audio_cues": voice_res.get("audio_cues"),
+                                "narration_coverage": voice_res.get("narration_coverage"),
                             },
                             ensure_ascii=False,
                         ),
@@ -8635,6 +8850,7 @@ def _execute_longform_vlog_pipeline(
         eff_voice_wav = proj_tts_wav if proj_tts_wav.exists() else None
         eff_srt_path = proj_tts_srt if proj_tts_srt.exists() else None
         eff_audio_cues = voice_res.get("audio_cues") if isinstance(voice_res, dict) else None
+        narration_coverage = (voice_res or {}).get("narration_coverage")
 
     proj_out.mkdir(parents=True, exist_ok=True)
     exported_list: list[dict[str, Any]] = []
@@ -8958,6 +9174,8 @@ def _execute_longform_vlog_pipeline(
                 "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),
                 "channel_name": ch_name,
                 "audio_cues": eff_audio_cues,
+                "ai_calls": (spec.get("ai_calls") if snap is not None else None) or list(_AI_JOB_TRACE.get() or []),
+                "narration_coverage": narration_coverage,
                 "insert_cfg": insert_cfg,
                 "insert_clip_warning": insert_clip_warning,
                 "series_badge": series_badge_label,
@@ -9009,6 +9227,8 @@ def _execute_longform_vlog_pipeline(
                 "speaker_badge_style": eff_speaker_badge_style,
                 "ai_source": ai_src_lbl,
                 "ai_errors": ai_err_list,
+                "ai_calls": (spec.get("ai_calls") if snap is not None else None) or list(_AI_JOB_TRACE.get() or []),
+                "narration_coverage": None if req_mute_voice else narration_coverage,
                 "insert_clip_warning": insert_clip_warning,
                 "bgm_track": bgm_file.name if bgm_file.exists() else "",
                 "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),
@@ -9033,6 +9253,7 @@ def _execute_longform_vlog_pipeline(
                 "disclaimer_text": eff_disclaimer,
                 "face_blur_enabled": bool(fp_cfg.get("enabled")),
                 "face_blur_mode": str(fp_cfg.get("mode") or ""),
+                "face_blur_style": str(fp_cfg.get("style") or ""),
                 "plate_blur_enabled": bool(fp_cfg.get("plate_blur_enabled")),
                 "series_name": series_name_eff,
                 "series_ep_index": series_ep_idx_eff,
@@ -9045,6 +9266,7 @@ def _execute_longform_vlog_pipeline(
                 "draft_skip_privacy": _draft_skip_priv,
                 "origin_req": saved_origin_req,
                 "av_audit": _av_audit,
+                "audio_mix": render_res.get("audio_mix"),
                 "product_note": str(req.product_note or "")[:240],
                 "thumb_seek_sec": round(float((ar_plan.get("main_window") or [0.0, 0.0])[0]) + 2.0, 2),
                 "has_snapshot": True,
@@ -9352,7 +9574,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             "story_note" if is_story_mode and not vibe_meta.get("is_vlog") else req_vibe
         )
         if req.regenerate_script or not cur_script_txt or cur_word_count < min_words or bundle_mismatch or vibe_changed:
-            if (vibe_meta.get("is_vlog") or is_story_mode) and not (find_agy_executable() or str(load_config().get("gemini_api_key") or "").strip()):
+            if (vibe_meta.get("is_vlog") or is_story_mode) and not (_ai_cli_available() or str(load_config().get("gemini_api_key") or "").strip()):
                 bundle = _sd.generate_three_script_options_fallback(
                     brief,
                     target_duration_sec=req.target_duration_sec,
@@ -9433,7 +9655,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
 
         # Batch mode: run AI Visual Director once when preserve_clips=False so scenes match real frames & speed-ramps
         if req.batch_all_scripts:
-            if not req.preserve_clips and (find_agy_executable() or str(load_config().get("gemini_api_key") or "").strip()):
+            if not req.preserve_clips and (_ai_cli_available() or str(load_config().get("gemini_api_key") or "").strip()):
                 try:
                     api_openreel_ai_director(
                         OpenReelDirectorReq(
@@ -9738,6 +9960,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                         {
                             "mode": "short_story" if is_story_mode else "short_batch",
                             "engine": slot_engine,
+                            "ai_calls": list(_AI_JOB_TRACE.get() or []),
                             "innovation_preset": str(mix_prof.get("innovation_preset") or req.innovation_preset or ""),
                             "target_duration_sec": float(req.target_duration_sec or 0),
                             "aspect_ratio": req_aspect,
@@ -9882,7 +10105,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
         cfg = load_config()
         if (not req.preserve_clips or not FILE_EDIT_PLAN.exists()) and (
             req.regenerate_script or not FILE_DIRECTOR_PLAN.exists()
-        ) and (find_agy_executable() or str(cfg.get("gemini_api_key") or "").strip()):
+        ) and (_ai_cli_available() or str(cfg.get("gemini_api_key") or "").strip()):
             try:
                 api_openreel_ai_director(
                     OpenReelDirectorReq(
@@ -9979,6 +10202,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             {
                 "mode": "short_story" if is_story_mode else "short_tiktok",
                 "engine": single_engine,
+                "ai_calls": list(_AI_JOB_TRACE.get() or []),
                 "aspect_ratio": req_aspect,
                 "duration_sec": render_res.get("duration_sec"),
                 "voice_preset": "muted" if bool(getattr(req, "mute_voice", False)) else str(getattr(req, "voice_preset", "") or "random_neural"),
@@ -10292,7 +10516,17 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     message=f"{prefix}Đang xử lý...",
                     log_line=f"=== [Hàng đợi {q_idx}/{total_so_far}] Bắt đầu `{pname}` ({cat_lbl} · vibe={job_req.content_vibe}) ===",
                 )
-                _run_single_project_pipeline(job_req, project_id=pid)
+                ai_settings = load_config()
+                for key in ("ai_provider", "ai_provider_fallback", "codex_model"):
+                    if getattr(job_req, key) is not None:
+                        ai_settings[key] = getattr(job_req, key)
+                settings_token = _AI_JOB_SETTINGS.set(ai_settings)
+                trace_token = _AI_JOB_TRACE.set([])
+                try:
+                    _run_single_project_pipeline(job_req, project_id=pid)
+                finally:
+                    _AI_JOB_TRACE.reset(trace_token)
+                    _AI_JOB_SETTINGS.reset(settings_token)
                 with PIPELINE_LOCK:
                     ACTIVE_PIPELINE_JOB_ITEM = None
                     _persist_live_queue_locked()
@@ -10837,20 +11071,14 @@ def api_series_analyze_link(req: SeriesAnalyzeReq):
     raw_ai = ""
     ai_source = "fallback"
     try:
-        if find_agy_executable():
-            raw_ai = str(
-                call_agy_cli(
-                    prompt,
-                    model=str(cfg.get("agy_model") or "").strip() or None,
-                    effort=str(cfg.get("agy_effort") or "").strip() or None,
-                    mode="auto",
-                    disable_slash_commands=True,
-                    timeout=180,
-                ).get("response")
-                or ""
-            ).strip()
+        if _ai_cli_available():
+            result = _call_configured_cli(
+                prompt, model=cfg.get("agy_model"), effort=cfg.get("agy_effort"),
+                mode="auto", disable_slash_commands=True, timeout=180,
+            )
+            raw_ai = str(result.get("response") or "").strip()
             if raw_ai:
-                ai_source = "agy_cli"
+                ai_source = result["provider"]
     except Exception:
         raw_ai = ""
 
@@ -11102,6 +11330,13 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
             raise HTTPException(status_code=400, detail=brief_reason)
 
     new_jobs = _expand_req_to_queue_jobs(req, all_projs=all_projs)
+    ai_config = load_config()
+    for job in new_jobs:
+        job_req = job["req"]
+        job["req"] = job_req.model_copy(update={
+            key: getattr(job_req, key) if getattr(job_req, key) is not None else ai_config.get(key, default)
+            for key, default in (("ai_provider", "agy"), ("ai_provider_fallback", False), ("codex_model", ""))
+        })
     started_fresh = False
     with PIPELINE_LOCK:
         if PIPELINE_STATE["running"]:
@@ -13247,7 +13482,7 @@ def api_quick_tweak_output(payload: dict[str, Any]):
 def _agy_text_caller(model: str | None = None):
     def _call(prompt: str) -> str:
         try:
-            res = call_agy_cli(
+            res = _call_configured_cli(
                 prompt,
                 model=model,
                 effort="low",

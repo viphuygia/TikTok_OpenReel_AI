@@ -94,8 +94,8 @@
     <div class="w-full max-w-xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden" onclick="event.stopPropagation()">
       <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
         <div>
-          <h3 class="text-base font-semibold text-white">Cấu hình Model AI & Gemini API</h3>
-          <p class="text-xs text-zinc-400">Local (F5-TTS + Whisper) · Antigravity Skills · Optional Gemini API</p>
+          <h3 class="text-base font-semibold text-white">Cấu hình AI</h3>
+          <p class="text-xs text-zinc-400">F5-TTS và Whisper chạy trên máy · Chọn AI cho kịch bản và chỉnh nội dung</p>
         </div>
         <button onclick="closeAiSettingsModal()" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng (Esc)</button>
       </div>
@@ -105,6 +105,19 @@
           <div>• <strong>TTS (Voice Clone):</strong> <span class="mono">hynt/F5-TTS-Vietnamese-100h</span> (`03_voice_clone/model/`)</div>
           <div>• <strong>STT (Phụ đề / Bóc thoại):</strong> <span class="mono">Faster-Whisper (CTranslate2 CUDA/CPU)</span></div>
           <div>• <strong>Antigravity CLI (`agy.exe`):</strong> Chạy trực tiếp Skills <span class="mono text-emerald-300">/hoc-phong-cach</span> & <span class="mono text-emerald-300">/dung-tiktok</span> từ Webapp (0đ thêm, không tốn VRAM).</div>
+        </div>
+
+        <div class="rounded-xl border border-zinc-700 bg-zinc-900 p-3 space-y-2">
+          <label for="ai-provider" class="block text-zinc-300">Nhà cung cấp AI cho job mới</label>
+          <select id="ai-provider" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 p-2">
+            <option value="agy">Antigravity (agy)</option><option value="codex">Codex CLI</option>
+          </select>
+          <label class="flex items-center gap-2"><input id="ai-provider-fallback" type="checkbox" />Dùng CLI còn lại khi có lỗi hoặc hết hạn mức</label>
+          <div class="flex flex-wrap gap-2 items-center">
+            <input id="ai-codex-model" type="text" maxlength="80" aria-label="Model Codex" placeholder="Model mặc định của Codex" class="flex-1 min-w-40 rounded-lg bg-zinc-950 border border-zinc-700 p-2" />
+            <button type="button" onclick="testCodexCli(this)" class="px-3 py-2 rounded-lg bg-indigo-800 text-white">Kiểm tra Codex CLI</button>
+          </div>
+          <p id="ai-codex-status" aria-live="polite" class="text-zinc-300"></p>
         </div>
 
         <div class="p-3.5 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-3">
@@ -729,7 +742,7 @@
                 <option value="chill">🌿 Chậm rãi / Nhiều khoảng thở (Chill)</option>
                 <option value="balanced">🎬 Năng động vừa — Cắt nhanh, nghe rõ tiếng gốc (Khuyên dùng)</option>
                 <option value="fast">⚡ Nhanh &amp; Dày thoại (~145 từ/phút)</option>
-                <option value="turbo">🔥 Dồn dập / Đọc kín toàn clip (~180 từ/phút)</option>
+                <option value="turbo">🔥 Dồn dập · Mục tiêu phủ 75–85% B-roll</option>
               </select>
             </div>
           </div>
@@ -1636,6 +1649,8 @@
         <!-- Technical Config Log -->
         <div class="space-y-1">
           <div class="font-semibold text-zinc-400">⚙️ Chi tiết cấu hình đã render</div>
+          <div id="om-coverage" class="space-y-2"></div>
+          <video id="om-coverage-preview" hidden controls playsinline preload="none" class="w-full max-h-64 bg-black rounded-lg"></video>
           <pre id="om-tech-details" class="rounded-lg bg-zinc-950 border border-zinc-800 p-3 text-[11px] text-zinc-300 whitespace-pre-wrap leading-relaxed mono"></pre>
         </div>
         <div class="pt-1 flex justify-end">
@@ -3712,6 +3727,9 @@
           api('/api/config'),
           api('/api/ai/agy-models').catch(() => ({ available: false, models: [] })),
         ]);
+        document.getElementById('ai-provider').value = cfg.ai_provider || 'agy';
+        document.getElementById('ai-provider-fallback').checked = !!cfg.ai_provider_fallback;
+        document.getElementById('ai-codex-model').value = cfg.codex_model || '';
         const agySel = document.getElementById('ai-agy-model');
         if (agySel && Array.isArray(agyData.models) && agyData.models.length) {
           agySel.innerHTML = agyData.models
@@ -3738,6 +3756,24 @@
       }
     }
 
+    async function testCodexCli(button) {
+      const status = document.getElementById('ai-codex-status');
+      button.disabled = true;
+      status.textContent = 'Đang kiểm tra đăng nhập và gửi yêu cầu mẫu…';
+      try {
+        const result = await api('/api/ai/codex-test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: document.getElementById('ai-codex-model').value.trim() }),
+        });
+        status.textContent = result.ok ? 'Codex CLI đã phản hồi yêu cầu mẫu.' : 'Codex CLI trả kết quả ngoài dự kiến.';
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     function closeAiSettingsModal() {
       const modal = document.getElementById('ai-settings-modal');
       modal.classList.add('hidden');
@@ -3750,7 +3786,12 @@
       const gemini_effort = document.getElementById('ai-gemini-effort').value;
       const agy_model = document.getElementById('ai-agy-model').value;
       const agy_effort = document.getElementById('ai-agy-effort').value;
-      const payload = { gemini_model, gemini_effort, agy_model, agy_effort };
+      const payload = {
+        gemini_model, gemini_effort, agy_model, agy_effort,
+        ai_provider: document.getElementById('ai-provider').value,
+        ai_provider_fallback: document.getElementById('ai-provider-fallback').checked,
+        codex_model: document.getElementById('ai-codex-model').value.trim(),
+      };
       if (keyInput) payload.gemini_api_key = keyInput;
       try {
         const cfg = await api('/api/config', {
@@ -3904,7 +3945,9 @@
         }
         const mBadge = document.getElementById('badge-models');
         if (mBadge && data.ai_models) {
-          const agentLabel = data.ai_models.agy_available
+          const agentLabel = data.ai_models.ai_provider === 'codex'
+            ? ('Codex CLI' + (data.ai_models.codex_available ? (data.ai_models.codex_model ? ' · ' + data.ai_models.codex_model : '') : ' · chưa tìm thấy'))
+            : data.ai_models.agy_available
             ? `agy: ${data.ai_models.agy_model}`
             : (data.ai_models.gemini_ready ? `${data.ai_models.gemini_model}` : 'Antigravity Chat');
           mBadge.textContent = `AI: F5-TTS · Whisper | ${agentLabel}`;
@@ -4937,7 +4980,7 @@
     }
 
     async function runWorkshopAgyPlan() {
-      if (!state.overview?.ai_models?.agy_available) {
+      if (state.overview?.ai_models?.ai_provider !== 'codex' && !state.overview?.ai_models?.agy_available) {
         toast('Không tìm thấy agy.exe trên máy. Hãy cấu hình hoặc dùng Gemini API Key.', 'warn');
         return openAiSettingsModal();
       }
@@ -7785,7 +7828,7 @@
         auto: '✨ Tự động theo Vibe',
         chill: '🌿 Chậm rãi / Khoảng thở (Chill)',
         fast: '⚡ Nhanh & Dày thoại (~145 từ/phút)',
-        turbo: '🔥 Dồn dập / Kín clip (~180 từ/phút)',
+        turbo: '🔥 Dồn dập · Mục tiêu phủ 75–85% B-roll',
       };
       return map[String(pacingId || 'auto')] || String(pacingId || 'auto');
     }
@@ -12569,11 +12612,52 @@
       }
     }
 
+    function renderOutputCoverage(output, meta) {
+      const box = document.getElementById('om-coverage');
+      const preview = document.getElementById('om-coverage-preview');
+      preview.pause();
+      preview.removeAttribute('src');
+      preview.load();
+      preview.hidden = true;
+      box.replaceChildren();
+      const coverage = meta.narration_coverage;
+      if (!coverage && galleryClipKind(output) !== 'Clip dài') return;
+      const summary = document.createElement('p');
+      summary.textContent = coverage
+        ? 'Giọng AI ' + coverage.ai_sec + 's · Phủ ' + (coverage.broll_pct ?? 'chưa đo được') +
+          (coverage.broll_pct == null ? '' : '% B-roll') + ' · ' + coverage.placed_blocks + '/' + coverage.scripted_blocks + ' lượt đã đặt'
+        : 'Mật độ lời thoại: chưa có dữ liệu.';
+      if (coverage?.target_pct != null) summary.append(' · Mục tiêu tối thiểu ' + coverage.target_pct + '%');
+      box.append(summary);
+      for (const chapter of coverage?.chapters || []) {
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap items-center gap-2 text-zinc-300';
+        row.append('Chương ' + chapter.index + ' · ' + (chapter.coverage_pct == null ? 'không có B-roll đủ điều kiện' : chapter.coverage_pct + '%'));
+        for (const gap of chapter.gaps || []) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'rounded border border-amber-500/40 px-2 py-1 text-amber-200';
+          button.textContent = 'Xem khoảng ' + formatJobDuration(gap.start_sec) + '–' + formatJobDuration(gap.end_sec);
+          button.addEventListener('click', () => {
+            const url = output.review_360_stream_url || output.stream_url;
+            if (!url) return;
+            if (preview.getAttribute('src') !== url) preview.src = url;
+            preview.hidden = false;
+            preview.currentTime = gap.start_sec;
+            preview.play().catch(() => {});
+          });
+          row.append(button);
+        }
+        box.append(row);
+      }
+    }
+
     function openOutputMetaModal(pid, name) {
       const o = state._galleryOutputsMap[`${pid}::${name}`];
       if (!o) return;
       state._activeMetaItem = o;
       const m = o.render_meta || {};
+      renderOutputCoverage(o, m);
       document.getElementById('om-filename').textContent = `${o.project_name || pid} / ${name}`;
       document.getElementById('om-ar-badge').textContent = m.aspect_ratio || (o.width > o.height ? '16:9' : '9:16');
       const seekInp = document.getElementById('om-thumb-seek-input');
@@ -12602,10 +12686,12 @@
       const colorTxt = m.disable_vibe_filter ? 'Màu gốc (Tắt bộ lọc)' : (m.color_preset || '');
       const durTxt = m.duration_sec ? `${m.duration_sec}s` : '';
       const privacyParts = [];
-      if (m.face_blur_enabled) privacyParts.push(`Che mặt (${m.face_blur_mode || 'bật'})`);
+      if (m.face_blur_enabled) privacyParts.push('Che mặt (' + [m.face_blur_mode || 'bật', m.face_blur_style].filter(Boolean).join(' · ') + ')');
       if (m.plate_blur_enabled) privacyParts.push('Che biển số');
       const aiSourceMap = {
-        agy_cli: '✅ agy_cli (Đã xem bảng ảnh khung hình)',
+        codex_cli: 'Codex CLI · nhận bảng ảnh',
+        codex_cli_brief_retry: 'Codex CLI · chỉ dùng Brief',
+        agy_cli: 'agy CLI · bảng ảnh được cung cấp',
         gemini_vision: '✅ Gemini Vision (Đã xem ảnh)',
         agy_cli_brief_retry: '⚡ agy_cli (Retry theo Brief — Vision lỗi)',
         user_edited: '✏️ Kịch bản người dùng tự sửa',
@@ -12617,9 +12703,20 @@
       const secVoiceTxt = m.secondary_voice_preset
         ? ` + ${m.secondary_voice_preset} (${dualModeMap[m.dual_voice_mode] || m.dual_voice_mode || 'by_chapter'})`
         : '';
+      const aiCalls = (m.ai_calls || []).map(call => [
+        call.provider, call.model, call.status === 'error' ? call.reason : Number(call.image_count || 0) + ' ảnh',
+        call.fallback_from ? 'dự phòng từ ' + call.fallback_from : '',
+      ].filter(Boolean).join(' · '));
+      const reviewOnly = /_(360|480)p\.mp4$/i.test(o.name);
+      const measuredDuration = Number(o.duration_sec);
       const lines = [
         `📅 Tạo lúc: ${m.created_at || ''}`,
         `🎬 Chế độ: ${m.mode || ''} (${m.aspect_ratio || ''} · ${m.quality || m.engine || ''}${durTxt ? ` · ${durTxt}` : ''})`,
+        'Tệp đang xem · ' + (reviewOnly ? 'Bản xem thử · ' : '') + o.width + '×' + o.height,
+        'Thời lượng kế hoạch ' + (m.target_duration_sec ? formatJobDuration(m.target_duration_sec) : 'chưa có dữ liệu') +
+          ' · MP4 ' + (measuredDuration > 0 ? measuredDuration.toFixed(2) + 's' : 'chưa có dữ liệu'),
+        ...aiCalls.map(line => 'AI · ' + line),
+        m.audio_mix ? 'Âm lượng bản trộn ' + m.audio_mix.integrated_lufs + ' LUFS · đỉnh ' + m.audio_mix.true_peak_dbtp + ' dBTP' : '',
         aiSrcTxt ? `🤖 Nguồn kịch bản: ${aiSrcTxt}` : '',
         aiErrs.length ? `⚠️ Lỗi AI chi tiết:\n  - ${aiErrs.join('\n  - ')}` : '',
         m.insert_clip_warning ? `⚠️ Cảnh báo clip chèn: ${m.insert_clip_warning}` : '',
@@ -12630,6 +12727,7 @@
         `🎨 Tiêu đề & Màu: ${m.title_style || m.visual_theme || 'auto'}${colorTxt ? ` · Màu: ${colorTxt}` : ''}${m.enable_motion_zoom ? ' · Zoom động' : ''}`,
         `💬 Phụ đề: ${m.hide_subtitles ? 'Đã ẩn' : `${m.subtitle_style || 'mặc định'} (${subLangMap[m.subtitle_lang || 'vi'] || m.subtitle_lang || 'vi'})`}`,
         m.sticker_density ? `✨ Sticker: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}` : '',
+        privacyParts.length ? 'Kiểm tra thêm giấy tờ và chữ nhạy cảm khi duyệt bản chính.' : '',
         privacyParts.length ? `🔒 Riêng tư AI: ${privacyParts.join(' · ')}` : '',
         m.disclaimer_text ? `⚠️ Nhãn cảnh báo: ${m.disclaimer_text}` : '',
         m.auto_render_360p ? '📱 Tự xuất kèm 480p: Có' : '',
@@ -12647,6 +12745,10 @@
     }
 
     function closeOutputMetaModal() {
+      const preview = document.getElementById('om-coverage-preview');
+      preview.pause();
+      preview.removeAttribute('src');
+      preview.load();
       const modal = document.getElementById('output-meta-modal');
       if (modal) {
         modal.classList.add('hidden');

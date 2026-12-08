@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import math
+from typing import Any
+
+Window = tuple[float, float]
+DENSE_TARGET = 0.75
+DENSE_GAP_SECONDS = 6.0
+
+
+def _merge(windows: list[Window], start: float, end: float) -> list[Window]:
+    result: list[Window] = []
+    for left, right in sorted(windows):
+        left, right = max(start, left), min(end, right)
+        if left >= right:
+            continue
+        if result and result[-1][1] >= left:
+            result[-1] = result[-1][0], max(result[-1][1], right)
+        else:
+            result.append((left, right))
+    return result
+
+
+def measure_narration(
+    chapters: list[dict[str, Any]],
+    sentence_windows: list[Window],
+    raw_speech_windows: list[Window],
+    chapter_windows: dict[int, Window],
+    total_seconds: float,
+    scripted_blocks: int,
+    placed_blocks: int,
+    dense: bool,
+) -> dict[str, Any]:
+    """Measure scheduled synthesized speech before music, SFX and microphone audio are mixed."""
+    speech = _merge(sentence_windows, 0, total_seconds)
+    rows = []
+    total_broll_seconds = total_narrated_seconds = 0.0
+    for index, chapter in enumerate(chapters, 1):
+        chapter_id = int(chapter.get("index") or index)
+        chapter_start = float(chapter["start_sec"])
+        chapter_end = float(chapter["end_sec"])
+        start, end = chapter_windows.get(chapter_id, (chapter_start, chapter_end))
+        if end <= start:
+            continue
+        raw = _merge(raw_speech_windows, start, end)
+        spoken = _merge(speech, start, end)
+        excluded = sum(right - left for left, right in raw)
+        overlap = sum(max(0, min(b, d) - max(a, c)) for a, b in spoken for c, d in raw)
+        voiced = max(0.0, sum(b - a for a, b in spoken) - overlap)
+        eligible = max(0.0, end - start - excluded)
+        total_broll_seconds += eligible
+        total_narrated_seconds += voiced
+        gaps = []
+        cursor = start
+        for left, right in [*_merge([*spoken, *raw], start, end), (end, end)]:
+            if left - cursor > DENSE_GAP_SECONDS:
+                gaps.append({"start_sec": round(cursor, 2), "end_sec": round(left, 2)})
+            cursor = right
+        rows.append({
+            "index": chapter_id,
+            "eligible_sec": round(eligible, 2),
+            "ai_sec": round(voiced, 2),
+            "raw_speech_excluded_sec": round(excluded, 2),
+            "coverage_pct": round(100 * voiced / eligible, 1) if eligible else None,
+            "gaps": gaps,
+        })
+    return {
+        "timeline_sec": round(total_seconds, 2),
+        "ai_sec": round(sum(b - a for a, b in speech), 2),
+        "broll_pct": round(100 * total_narrated_seconds / total_broll_seconds, 1) if total_broll_seconds else None,
+        "scripted_blocks": scripted_blocks,
+        "placed_blocks": placed_blocks,
+        "target_pct": round(DENSE_TARGET * 100) if dense else None,
+        "chapters": rows,
+    }
+
+
+def apply_gap_suggestions(
+    script: dict[str, Any], suggestions: list[dict[str, Any]], slots: list[dict[str, Any]], plan: dict[str, Any],
+) -> int:
+    """Keep generated additions inside measured windows and preserve original chapter content."""
+    by_slot = {slot["slot"]: slot for slot in slots}
+    chapters = {int(row["index"]): row for row in script.get("chapters") or []}
+    windows = {int(row["index"]): row for row in plan.get("chapters") or []}
+    known = {
+        " ".join(str(block.get("text") or "").casefold().split())
+        for chapter in chapters.values() for block in chapter.get("narration_blocks") or []
+    }
+    count = 0
+    for item in suggestions:
+        if not isinstance(item, dict) or type(item.get("slot")) is not int:
+            continue
+        slot = by_slot.get(item["slot"])
+        if slot is None:
+            continue
+        chapter = chapters.get(slot["index"])
+        window = windows.get(slot["index"])
+        value = " ".join(str(item.get("text") or "").split())
+        budget = int((slot["end_sec"] - slot["start_sec"] - 0.7) * 2.6)
+        if not chapter or not window or not 5 <= len(value.split()) <= min(34, budget) or value.casefold() in known:
+            continue
+        start, end = float(window["start_sec"]), float(window["end_sec"])
+        anchor = slot["start_sec"] + 0.2
+        if not math.isfinite(anchor) or not start <= anchor < end:
+            continue
+        blocks = chapter.setdefault("narration_blocks", [])
+        blocks.append({
+            "text": value, "speaker": "B" if item.get("speaker") == "B" else "A",
+            "offset_ratio": (anchor - start) / max(0.1, end - start),
+            "anchor_sec": anchor, "coverage_fill": True,
+        })
+        blocks.sort(key=lambda block: float(block.get("offset_ratio") or 0))
+        known.add(value.casefold())
+        by_slot.pop(item["slot"])
+        count += 1
+    return count
