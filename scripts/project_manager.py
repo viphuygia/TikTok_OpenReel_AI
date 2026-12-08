@@ -134,14 +134,15 @@ def _describe_project(pid: str, proj_root: Path, active_id: str) -> dict[str, An
             brand = str(b.get("brand") or "").strip()
             usps = str(b.get("usps") or "").strip()
             raw_b = str(b.get("raw_brief") or "").strip()
+            editorial = str(b.get("editorial_brief") or "").strip()
             prod = str(b.get("product_line") or "").strip()
             dur = float(b.get("target_duration_sec") or 0)
             brief_ready = bool(
-                (len(raw_b) >= 12 and dur >= 8)
+                (max(len(raw_b), len(editorial)) >= 12 and dur >= 8)
                 or (brand and brand.lower() != "chưa thiết lập" and max(len(usps), len(raw_b), len(prod)) >= 5 and dur >= 8)
             )
-            if not brand and len(raw_b) >= 12:
-                brand = "Brief Thô (Chờ AI)"
+            if not brand and brief_ready:
+                brand = "Brief biên tập" if editorial else "Brief gốc"
         except Exception:
             pass
 

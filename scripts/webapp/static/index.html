@@ -58,7 +58,7 @@
     .ai-settings-disclosure[open] summary { margin-bottom: .25rem; }
     .ai-settings-disclosure[open] summary::after { content: '▴'; }
     @media (max-width: 639px) {
-      #ai-settings-modal {
+      #ai-settings-modal, #brand-brief-modal {
         top: var(--ai-viewport-top, 0px); left: var(--ai-viewport-left, 0px);
         bottom: auto; right: auto;
         width: 100vw; width: var(--ai-viewport-width, 100dvw);
@@ -1567,27 +1567,48 @@
   </div>
 
   <!-- Brand Brief Modal -->
-  <div id="brand-brief-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeBrandBriefModal()">
-    <div class="w-full max-w-2xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
-      <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
-        <div>
+  <div id="brand-brief-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-2 sm:p-4" onclick="closeBrandBriefModal()">
+    <div role="dialog" aria-modal="true" aria-labelledby="bb-dialog-title" class="ai-settings-panel w-full max-w-2xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+      <div class="ai-settings-header border-b border-zinc-800 flex items-center justify-between gap-2">
+        <div class="min-w-0 break-words">
           <h3 class="text-base font-semibold text-white flex flex-wrap items-center gap-2">
-            <span>Hồ Sơ Nhãn Hàng Gửi (Brand Brief) &amp; Phiên Âm Chuẩn</span>
+            <span id="bb-dialog-title">Hồ sơ nhãn hàng</span>
             <span id="bb-modal-project-badge" class="hidden px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/45 text-[11px] font-semibold text-amber-200"></span>
           </h3>
-          <p class="text-xs text-zinc-400">AI dùng thông tin này để viết kịch bản đúng ý nhãn, tạo Floral Hook Badge và phục hồi chữ tiếng Anh đẹp trên phụ đề</p>
         </div>
-        <button type="button" onclick="closeBrandBriefModal()" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng (Esc)</button>
+        <button id="bb-close" type="button" onclick="closeBrandBriefModal()" class="ai-settings-action shrink-0 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
       </div>
-      <div class="p-5 space-y-3.5 text-xs overflow-y-auto">
+      <div id="bb-scroll" class="p-4 sm:p-5 text-sm min-h-0 overflow-y-auto">
+        <fieldset id="bb-fields" class="min-w-0 space-y-3.5">
         <div class="space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <label class="font-medium text-indigo-300">1. Dán nguyên văn tin nhắn / file Brief nhãn hàng gửi (Zalo, Shopee, Booking):</label>
-            <button id="btn-bb-extract" type="button" onclick="extractBrandBriefWithAi()" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/50 text-amber-200 font-medium transition">
-              ✨ AI Tự Bóc Tách Brief
-            </button>
+          <label for="bb-raw-brief" class="font-medium text-indigo-300">Brief gốc hoặc tên sản phẩm</label>
+          <textarea id="bb-raw-brief" rows="3" placeholder="Dán tên sản phẩm, brief nhãn hàng hoặc nội dung trang sản phẩm…" class="ai-settings-input"></textarea>
+        </div>
+        <div class="space-y-2">
+          <label for="bb-label-image" class="block text-zinc-300">Ảnh bao bì (tùy chọn)</label>
+          <input id="bb-label-image" type="file" accept="image/jpeg,image/png,image/webp" class="ai-settings-input file:mr-2 file:rounded file:border-0 file:bg-zinc-700 file:text-zinc-100" />
+          <button id="btn-bb-extract" type="button" onclick="editBrandBriefWithAi()" class="ai-settings-action w-full border border-indigo-500/40 bg-indigo-500/15 text-indigo-100 font-medium hover:bg-indigo-500/25">
+            ✨ AI Biên Tập Brief
+          </button>
+          <p id="bb-ai-status" role="status" class="text-xs text-zinc-300 empty:hidden"></p>
+        </div>
+        <section id="bb-ai-preview" aria-labelledby="bb-preview-title" hidden class="rounded-xl border border-indigo-500/35 bg-indigo-950/25 p-3 space-y-2 break-words">
+          <h4 id="bb-preview-title" class="font-semibold text-indigo-200">Bản AI đề xuất</h4>
+          <p id="bb-preview-text" class="whitespace-pre-wrap text-zinc-100"></p>
+          <p id="bb-preview-angle" class="text-indigo-200"></p>
+          <div id="bb-preview-missing" hidden>
+            <p class="text-zinc-300">Thông tin có thể bổ sung</p>
+            <ul id="bb-preview-questions" class="list-disc pl-5 text-zinc-300"></ul>
           </div>
-          <textarea id="bb-raw-brief" rows="4" placeholder="Dán mô tả sản phẩm, USP, ưu đãi, từ cấm kỵ từ nhãn hàng vào đây rồi bấm 'AI Tự Bóc Tách Brief'..." class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"></textarea>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="bb-apply-editorial" onclick="applyBrandBriefSuggestion()" class="ai-settings-action border border-emerald-500/45 bg-emerald-950/55 text-emerald-100">Dùng bản này</button>
+            <button type="button" onclick="dismissBrandBriefSuggestion()" class="ai-settings-action bg-zinc-800 text-zinc-200">Bỏ gợi ý</button>
+          </div>
+        </section>
+        <div class="space-y-1.5">
+          <label for="bb-editorial-brief" class="block font-medium text-zinc-300">Brief biên tập cho kịch bản</label>
+          <textarea id="bb-editorial-brief" rows="3" maxlength="4000" placeholder="Nhập tay hoặc dùng bản AI đề xuất" class="ai-settings-input" oninput="clearBrandBriefUndo()"></textarea>
+          <button type="button" id="bb-undo-editorial" hidden onclick="undoBrandBriefSuggestion()" class="ai-settings-action bg-zinc-800 text-zinc-200">↩ Hoàn tác</button>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -1617,7 +1638,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block text-zinc-400 mb-1">Ưu đãi &amp; CTA chốt đơn</label>
-            <input id="bb-offer-cta" type="text" placeholder="Deal hời kèm Freeship, bấm giỏ hàng góc trái..." class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100" />
+            <input id="bb-offer-cta" type="text" placeholder="Ưu đãi đã xác nhận hoặc câu chốt muốn giữ" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100" />
           </div>
           <div>
             <label class="block text-zinc-400 mb-1">Từ cấm kỵ / Lưu ý tránh (nếu có)</label>
@@ -1629,10 +1650,10 @@
           <label class="block text-zinc-400 mb-1">Từ điển Phiên âm (JSON: Chữ đẹp trên Phụ đề &rarr; Cách đọc F5-TTS)</label>
           <textarea id="bb-phonetic-map" rows="4" class="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-[11px] text-emerald-300 mono"></textarea>
         </div>
+        </fieldset>
       </div>
-      <div class="px-5 py-3.5 border-t border-zinc-800 bg-studio-panel flex items-center justify-end gap-2">
-        <button type="button" onclick="closeBrandBriefModal()" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">Đóng</button>
-        <button id="btn-save-brand-brief" type="button" onclick="saveBrandBriefModal()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Lưu Brief Nhãn Hàng</button>
+      <div class="ai-settings-footer border-t border-zinc-800 bg-studio-panel flex justify-end">
+        <button id="btn-save-brand-brief" type="button" onclick="saveBrandBriefModal()" class="ai-settings-action w-full sm:w-auto rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 text-sm font-semibold text-white">Lưu Brief Nhãn Hàng</button>
       </div>
     </div>
   </div>
@@ -3847,14 +3868,17 @@
         : name + ' chưa sẵn sàng. Nếu lưu lựa chọn này, tác vụ mới có thể dừng ở bước AI.';
     }
 
-    function syncAiSettingsViewport() {
+    function syncSettingsViewport(modal) {
       const viewport = window.visualViewport;
       if (!viewport) return;
-      const modal = document.getElementById('ai-settings-modal');
       modal.style.setProperty('--ai-viewport-height', viewport.height + 'px');
       modal.style.setProperty('--ai-viewport-width', viewport.width + 'px');
       modal.style.setProperty('--ai-viewport-left', viewport.offsetLeft + 'px');
       modal.style.setProperty('--ai-viewport-top', viewport.offsetTop + 'px');
+    }
+
+    function syncAiSettingsViewport() {
+      syncSettingsViewport(document.getElementById('ai-settings-modal'));
     }
 
     function handleAiSettingsKeys(event) {
@@ -6266,7 +6290,7 @@
       const prod = String(b.product_line || '').trim();
       const dur = Number(b.target_duration_sec || 0);
       if (dur < 8) return false;
-      if (raw.length >= 12) return true;
+      if (raw.length >= 12 || String(b.editorial_brief || '').trim().length >= 12) return true;
       if (!brand || brand.toLowerCase() === 'chưa thiết lập') return false;
       if (Math.max(usps.length, raw.length, prod.length) < 5) return false;
       return true;
@@ -6357,12 +6381,13 @@
     }
 
     state.modalBriefByProject = {};
-    state._editingBriefProjectId = '';
+    let brandBriefSession = null;
 
     function _populateBrandBriefFormInputs(brief) {
       if (!brief) return;
       const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
       setVal('bb-raw-brief', brief.raw_brief);
+      setVal('bb-editorial-brief', brief.editorial_brief);
       setVal('bb-brand', brief.brand);
       setVal('bb-product-line', brief.product_line);
       setVal('bb-category', brief.category);
@@ -6381,7 +6406,8 @@
       const b = brief || {};
       const ready = isBrandBriefReadyClient(b);
       const label = [b.brand, b.product_line].filter(Boolean).join(' · ')
-        || (String(b.raw_brief || '').trim() ? 'Brief thô (Chờ AI bóc tách)' : 'Chưa thiết lập');
+        || (String(b.editorial_brief || '').trim() ? 'Brief biên tập'
+          : String(b.raw_brief || '').trim() ? 'Brief gốc' : 'Chưa thiết lập');
       const scope = projName ? ` (${projName})` : '';
       modalPill.textContent = (ready ? `✓ ${label}` : label) + scope;
       modalPill.className = ready ? 'font-semibold text-emerald-300' : 'font-semibold text-amber-300';
@@ -6418,7 +6444,6 @@
         pill.textContent = label;
       }
       updateBriefGateUi(brief);
-      _populateBrandBriefFormInputs(brief);
     }
 
     async function loadBrandBrief(targetPid = '') {
@@ -6428,10 +6453,8 @@
         const brief = await api(url);
         if (!pid || pid === state.activeProjectId) {
           _populateBrandBriefUi(brief);
-        } else {
-          state.modalBriefByProject[pid] = brief;
-          _populateBrandBriefFormInputs(brief);
         }
+        if (pid) state.modalBriefByProject[pid] = brief;
         return brief;
       } catch (e) {
         console.warn(e);
@@ -6439,11 +6462,31 @@
       }
     }
 
-    function openBrandBriefModal(targetPid = '') {
+    function syncBrandBriefViewport() {
+      syncSettingsViewport(document.getElementById('brand-brief-modal'));
+    }
+
+    async function openBrandBriefModal(targetPid = '') {
       const m = document.getElementById('brand-brief-modal');
       if (!m) return;
-      const pid = String(targetPid || '').trim();
-      state._editingBriefProjectId = pid;
+      const pid = String(targetPid || state.activeProjectId || '').trim();
+      if (!pid) return toast('Hãy chọn project trước khi mở brief.', 'warn');
+      const session = { pid, priorEditorial: null, suggestion: null };
+      brandBriefSession = session;
+      const fields = document.getElementById('bb-fields');
+      const saveButton = document.getElementById('btn-save-brand-brief');
+      const editButton = document.getElementById('btn-bb-extract');
+      const status = document.getElementById('bb-ai-status');
+      fields.disabled = true;
+      saveButton.disabled = true;
+      editButton.disabled = false;
+      editButton.removeAttribute('aria-busy');
+      editButton.textContent = '✨ AI Biên Tập Brief';
+      _populateBrandBriefFormInputs({});
+      document.getElementById('bb-label-image').value = '';
+      clearBrandBriefUndo();
+      dismissBrandBriefSuggestion();
+      status.textContent = 'Đang tải brief…';
       const badgeEl = document.getElementById('bb-modal-project-badge');
       if (badgeEl) {
         const projLabel = pid
@@ -6456,70 +6499,151 @@
           badgeEl.classList.add('hidden');
         }
       }
-      loadBrandBrief(pid);
       m.classList.remove('hidden');
       m.classList.add('flex');
+      syncBrandBriefViewport();
+      window.visualViewport?.addEventListener('resize', syncBrandBriefViewport);
+      window.visualViewport?.addEventListener('scroll', syncBrandBriefViewport);
+      document.getElementById('bb-scroll').scrollTop = 0;
+      document.getElementById('bb-close').focus({ preventScroll: true });
+      const brief = await loadBrandBrief(pid);
+      if (brandBriefSession !== session) return;
+      if (!brief) {
+        status.textContent = 'Chưa tải được brief. Hãy đóng rồi mở lại để thử lại.';
+        return;
+      }
+      _populateBrandBriefFormInputs(brief);
+      status.textContent = '';
+      fields.disabled = false;
+      saveButton.disabled = false;
     }
 
     function closeBrandBriefModal() {
       const m = document.getElementById('brand-brief-modal');
       if (!m) return;
-      state._editingBriefProjectId = '';
+      brandBriefSession = null;
+      window.visualViewport?.removeEventListener('resize', syncBrandBriefViewport);
+      window.visualViewport?.removeEventListener('scroll', syncBrandBriefViewport);
       m.classList.add('hidden');
       m.classList.remove('flex');
     }
 
-    async function extractBrandBriefWithAi() {
-      const raw = document.getElementById('bb-raw-brief')?.value?.trim() || '';
-      if (!raw) return toast('Hãy dán đoạn mô tả / Brief từ nhãn hàng trước.', 'warn');
-      const dur = parseFloat(document.getElementById('bb-target-duration')?.value || '25') || 25.0;
+    function readBrandBriefDraft(pid) {
+      const value = id => document.getElementById(id).value.trim();
+      return {
+        project_id: pid,
+        target_duration_sec: parseFloat(value('bb-target-duration')) || 25.0,
+        raw_brief: value('bb-raw-brief'),
+        editorial_brief: value('bb-editorial-brief'),
+        brand: value('bb-brand'),
+        product_line: value('bb-product-line'),
+        category: value('bb-category'),
+        usps: value('bb-usps'),
+        offer_cta: value('bb-offer-cta'),
+        banned_words: value('bb-banned-words'),
+      };
+    }
+
+    function dismissBrandBriefSuggestion() {
+      if (brandBriefSession) brandBriefSession.suggestion = null;
+      document.getElementById('bb-ai-preview').hidden = true;
+    }
+
+    function clearBrandBriefUndo() {
+      if (brandBriefSession) brandBriefSession.priorEditorial = null;
+      document.getElementById('bb-undo-editorial').hidden = true;
+    }
+
+    function undoBrandBriefSuggestion() {
+      const session = brandBriefSession;
+      if (!session || session.priorEditorial === null) return;
+      document.getElementById('bb-editorial-brief').value = session.priorEditorial;
+      clearBrandBriefUndo();
+      document.getElementById('bb-ai-status').textContent = 'Đã khôi phục bản nháp trước khi dùng gợi ý.';
+    }
+
+    function applyBrandBriefSuggestion() {
+      const session = brandBriefSession;
+      if (!session?.suggestion) return;
+      const { draft, image, result } = session.suggestion;
+      const status = document.getElementById('bb-ai-status');
+      if (draft !== JSON.stringify(readBrandBriefDraft(session.pid)) || image !== document.getElementById('bb-label-image').files[0]) {
+        status.textContent = 'Nguồn brief đã thay đổi. Hãy bấm AI Biên Tập Brief để cập nhật gợi ý.';
+        return;
+      }
+      const editorial = document.getElementById('bb-editorial-brief');
+      session.priorEditorial = editorial.value;
+      editorial.value = [result.brief.trim(), result.review_angle.trim() && 'Góc review — ' + result.review_angle.trim()]
+        .filter(Boolean).join('\n\n');
+      dismissBrandBriefSuggestion();
+      document.getElementById('bb-undo-editorial').hidden = false;
+      status.textContent = 'Đã dùng bản gợi ý trong bản nháp. Bấm Lưu Brief Nhãn Hàng để xác nhận.';
+      editorial.focus();
+    }
+
+    async function editBrandBriefWithAi() {
+      const session = brandBriefSession;
+      if (!session) return;
+      const fields = readBrandBriefDraft(session.pid);
+      const image = document.getElementById('bb-label-image').files[0];
+      if (!fields.raw_brief && !fields.editorial_brief && !fields.brand && !fields.product_line && !fields.usps && !image) {
+        return toast('Hãy nhập tên sản phẩm, brief hoặc chọn ảnh bao bì.', 'warn');
+      }
+      const draft = JSON.stringify(fields);
+      const body = new FormData();
+      body.append('draft', draft);
+      if (image) body.append('label_image', image);
       const btn = document.getElementById('btn-bb-extract');
+      const status = document.getElementById('bb-ai-status');
+      dismissBrandBriefSuggestion();
       btn.disabled = true;
-      btn.textContent = 'AI đang bóc tách...';
+      btn.setAttribute('aria-busy', 'true');
+      btn.textContent = 'AI đang biên tập…';
+      status.textContent = '';
       try {
-        const targetPid = String(state._editingBriefProjectId || '').trim();
-        const res = await api('/api/brand-brief/extract-ai', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: targetPid, raw_brief: raw, target_duration_sec: dur })
-        });
-        if (res.brand_brief) {
-          if (!targetPid || targetPid === state.activeProjectId) {
-            _populateBrandBriefUi(res.brand_brief);
-          } else {
-            state.modalBriefByProject[targetPid] = res.brand_brief;
-            _populateBrandBriefFormInputs(res.brand_brief);
-          }
-        }
-        toast(`Đã tự động bóc tách Brief (${res.engine})!`, 'success');
+        const { suggestion } = await api('/api/brand-brief/edit-ai', { method: 'POST', body });
+        if (brandBriefSession !== session) return;
+        session.suggestion = { draft, image, result: suggestion };
+        document.getElementById('bb-preview-text').textContent = suggestion.brief;
+        document.getElementById('bb-preview-angle').textContent = suggestion.review_angle ? 'Góc review — ' + suggestion.review_angle : '';
+        document.getElementById('bb-preview-missing').hidden = !suggestion.missing_info.length;
+        document.getElementById('bb-preview-questions').replaceChildren(...suggestion.missing_info.map(text => {
+          const li = document.createElement('li');
+          li.textContent = text;
+          return li;
+        }));
+        document.getElementById('bb-ai-preview').hidden = false;
+        status.textContent = 'Bản AI đề xuất đã sẵn sàng để xem lại.';
       } catch (e) {
-        toast(e.message, 'error');
+        if (brandBriefSession === session) status.textContent = e.message;
       } finally {
-        btn.disabled = false;
-        btn.textContent = '✨ AI Tự Bóc Tách Brief';
+        if (brandBriefSession === session) {
+          btn.disabled = false;
+          btn.removeAttribute('aria-busy');
+          btn.textContent = '✨ AI Biên Tập Brief';
+        }
       }
     }
 
     async function saveBrandBriefModal() {
+      const session = brandBriefSession;
+      const fields = document.getElementById('bb-fields');
+      const button = document.getElementById('btn-save-brand-brief');
+      if (!session || fields.disabled) return;
       let pmObj = {};
       try {
         pmObj = JSON.parse(document.getElementById('bb-phonetic-map')?.value || '{}');
+        if (!pmObj || typeof pmObj !== 'object' || Array.isArray(pmObj)
+          || Object.values(pmObj).some(value => typeof value !== 'string')) {
+          throw new Error('Cần một bảng từ và cách đọc dạng chữ.');
+        }
       } catch (e) {
         return toast('JSON Từ điển Phiên âm chưa hợp lệ: ' + e.message, 'error');
       }
-      const targetPid = String(state._editingBriefProjectId || '').trim();
-      const payload = {
-        project_id: targetPid,
-        target_duration_sec: parseFloat(document.getElementById('bb-target-duration')?.value || '25') || 25.0,
-        raw_brief: document.getElementById('bb-raw-brief')?.value?.trim() || '',
-        brand: document.getElementById('bb-brand')?.value?.trim() || '',
-        product_line: document.getElementById('bb-product-line')?.value?.trim() || '',
-        category: document.getElementById('bb-category')?.value?.trim() || '',
-        usps: document.getElementById('bb-usps')?.value?.trim() || '',
-        offer_cta: document.getElementById('bb-offer-cta')?.value?.trim() || '',
-        banned_words: document.getElementById('bb-banned-words')?.value?.trim() || '',
-        phonetic_map: pmObj
-      };
+      const targetPid = session.pid;
+      const payload = { ...readBrandBriefDraft(targetPid), phonetic_map: pmObj };
+      fields.disabled = true;
+      button.disabled = true;
       try {
         const res = await api('/api/brand-brief', {
           method: 'POST',
@@ -6527,7 +6651,7 @@
           body: JSON.stringify(payload)
         });
         const savedBrief = res.brand_brief;
-        const savedPid = targetPid || state.activeProjectId || '';
+        const savedPid = res.project_id || targetPid;
         if (savedBrief) {
           if (!targetPid || targetPid === state.activeProjectId) {
             _populateBrandBriefUi(savedBrief);
@@ -6549,13 +6673,18 @@
             }
           }
         }
-        closeBrandBriefModal();
+        if (brandBriefSession === session) closeBrandBriefModal();
         if (!targetPid || targetPid === state.activeProjectId) {
           loadOpenReelStatus();
         }
         toast(`Đã lưu Hồ Sơ Nhãn Hàng${targetPid ? ` (${targetPid})` : ''} & đồng bộ xong!`, 'success');
       } catch (e) {
         toast(e.message, 'error');
+      } finally {
+        if (brandBriefSession === session) {
+          fields.disabled = false;
+          button.disabled = false;
+        }
       }
     }
 

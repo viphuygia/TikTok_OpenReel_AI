@@ -282,6 +282,7 @@ def refresh_project_paths(project_root: Path | None = None) -> Path:
 EMPTY_BRAND_BRIEF: dict[str, Any] = {
     "target_duration_sec": 25.0,
     "raw_brief": "",
+    "editorial_brief": "",
     "brand": "",
     "product_line": "",
     "category": "",
@@ -1050,16 +1051,17 @@ def _probe_duration_sec(media_path: Path) -> float:
     return 0.0
 
 
-def load_brand_brief() -> dict[str, Any]:
+def load_brand_brief(path: Path | None = None) -> dict[str, Any]:
     """Load 04_workspace/brand_brief.json for the active project."""
     base = EMPTY_BRAND_BRIEF
     brief: dict[str, Any] = {
         **base,
         "phonetic_map": dict(base["phonetic_map"]),
     }
-    if FILE_BRAND_BRIEF.exists():
+    brief_path = path if path is not None else FILE_BRAND_BRIEF
+    if brief_path.exists():
         try:
-            loaded = json.loads(FILE_BRAND_BRIEF.read_text(encoding="utf-8-sig"))
+            loaded = json.loads(brief_path.read_text(encoding="utf-8-sig"))
             if isinstance(loaded, dict):
                 pm = loaded.pop("phonetic_map", None)
                 brief.update(loaded)
@@ -1088,9 +1090,10 @@ def _normalize_brief_text_field(val: Any) -> str:
     return s
 
 
-def save_brand_brief(patch: dict[str, Any] | None = None) -> dict[str, Any]:
+def save_brand_brief(patch: dict[str, Any] | None = None, *, path: Path | None = None) -> dict[str, Any]:
     """Persist brand_brief.json after merging any updates (auto-heuristic if only raw_brief provided)."""
-    brief = load_brand_brief()
+    brief_path = path if path is not None else FILE_BRAND_BRIEF
+    brief = load_brand_brief(brief_path)
     if patch:
         for k, v in patch.items():
             if k == "phonetic_map" and isinstance(v, dict):
@@ -1108,12 +1111,14 @@ def save_brand_brief(patch: dict[str, Any] | None = None) -> dict[str, Any]:
                 brief[k] = v
     raw_b = str(brief.get("raw_brief") or "").strip()
     if len(raw_b) >= 12 and not str(brief.get("brand") or "").strip():
-        heur = parse_raw_brand_brief_heuristic(raw_b, target_duration_sec=float(brief.get("target_duration_sec") or 25.0))
+        heur = parse_raw_brand_brief_heuristic(
+            raw_b, target_duration_sec=float(brief.get("target_duration_sec") or 25.0), base_brief=brief,
+        )
         for hk in ("brand", "product_line", "category", "usps", "offer_cta"):
             if not str(brief.get(hk) or "").strip() and heur.get(hk):
                 brief[hk] = _normalize_brief_text_field(heur[hk])
-    FILE_BRAND_BRIEF.parent.mkdir(parents=True, exist_ok=True)
-    FILE_BRAND_BRIEF.write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf-8")
+    brief_path.parent.mkdir(parents=True, exist_ok=True)
+    brief_path.write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf-8")
     return brief
 
 
@@ -1128,13 +1133,14 @@ def is_brand_brief_ready(brief: dict[str, Any] | None = None) -> tuple[bool, str
     brand = str(data.get("brand") or "").strip()
     usps = str(data.get("usps") or "").strip()
     raw_brief = str(data.get("raw_brief") or "").strip()
+    editorial = str(data.get("editorial_brief") or "").strip()
     prod = str(data.get("product_line") or "").strip()
     try:
         dur = float(data.get("target_duration_sec") or 0.0)
     except Exception:
         dur = 0.0
 
-    if len(raw_brief) >= 12 and dur >= 8.0:
+    if max(len(raw_brief), len(editorial)) >= 12 and dur >= 8.0:
         return True, "OK"
 
     if not brand or brand.lower() in ("chưa thiết lập", "chưa có"):
@@ -1155,10 +1161,12 @@ def is_brand_brief_ready(brief: dict[str, Any] | None = None) -> tuple[bool, str
 def parse_raw_brand_brief_heuristic(
     raw_brief: str,
     target_duration_sec: float = 25.0,
+    *,
+    base_brief: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Extract brand brief fields & phonetic hints cleanly without requiring an LLM."""
     text = (raw_brief or "").strip()
-    cur = load_brand_brief()
+    cur = load_brand_brief() if base_brief is None else base_brief
     out: dict[str, Any] = {
         **cur,
         "raw_brief": text,
@@ -1592,7 +1600,7 @@ def _extract_brief_product_angles(brand_brief: dict[str, Any]) -> dict[str, str]
     prod = str(brand_brief.get("product_line") or "").strip()
     cat = str(brand_brief.get("category") or "sản phẩm chăm sóc").strip()
     usps = re.sub(r"[.,]+$", "", str(brand_brief.get("usps") or "").strip())
-    cta = str(brand_brief.get("offer_cta") or "Đang có giá hời kèm miễn phí vận chuyển, mấy bà bấm giỏ hàng góc trái chốt liền nha.").strip()
+    cta = str(brand_brief.get("offer_cta") or "Bấm vào giỏ hàng để xem thêm thông tin sản phẩm nha.").strip()
     raw_brief = str(brand_brief.get("raw_brief") or "").strip()
 
     extra_lines = [ln.strip() for ln in raw_brief.splitlines() if ln.strip()]
@@ -1671,9 +1679,9 @@ def ensure_script_meets_duration(
             ],
             3: [
                 combo_note,
-                f"Thay vì mua lẻ từng món, chọn đúng {info['brand']} {info['product_line']} trong phiên hôm nay sẽ hời hơn hẳn.",
-                f"Vừa có {usp_snip}, vừa được ưu đãi tốt ngay tại giỏ hàng góc trái màn hình.",
-                "Bấm vào giỏ hàng góc trái xem chi tiết ưu đãi đang áp dụng hôm nay trước khi hết lượt nhé.",
+                f"Nếu đang cân nhắc {info['brand']} {info['product_line']}, mọi người có thể xem kỹ thông tin trên hộp.",
+                "Khi chọn, đối chiếu đúng phiên bản và đọc kỹ hướng dẫn của nhà sản xuất để xem có hợp nhu cầu của mình không.",
+                "Có thể mở mục thông tin sản phẩm trong giỏ hàng để xem thêm trước khi quyết định.",
             ],
         }
         candidates = [c for c in pool_by_opt.get(((option_index - 1) % 3) + 1, pool_by_opt[1]) if c]
@@ -1843,14 +1851,14 @@ def generate_three_script_options_fallback(
         },
         {
             "id": "opt3",
-            "title": "Góc 3: Combo Chăm sóc Toàn diện & Săn Deal",
-            "angle": "Combo & Săn Deal",
-            "hook_badge": f"DEAL HỜI {brand.upper()} ĐANG SALE"[:44],
+            "title": "Góc 3: Xem kỹ trước khi chọn",
+            "angle": "Hướng dẫn chọn sản phẩm",
+            "hook_badge": f"XEM KỸ {prod_full.upper()}"[:44],
             "sentences": [
-                f"Muốn chọn {cat} vừa chất lượng vừa tiết kiệm thì đừng bỏ qua em {prod_full} hôm nay nha.",
-                f"Ưu điểm lớn nhất là {usps}, dùng đều đặn mỗi tuần sẽ thấy khác biệt rõ rệt.",
-                f"Chọn kèm {second_p} trong hôm nay sẽ có mức giá hời hơn mua lẻ rất nhiều.",
-                "Hàng chính hãng đóng gói cẩn thận, kèm miễn phí vận chuyển đang còn giới hạn.",
+                f"Nếu bạn đang tìm {cat}, cùng xem kỹ thông tin về {prod_full} trong clip này nha.",
+                f"Thông tin đáng chú ý từ phần giới thiệu sản phẩm là {usps}.",
+                "Khi chọn, mình ưu tiên kiểm tra đúng phiên bản và xem hướng dẫn sử dụng trên bao bì.",
+                "Bạn cũng có thể đối chiếu với mô tả của nhà bán để biết thêm chi tiết trước khi chọn.",
                 cta,
             ],
         },
