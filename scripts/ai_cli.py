@@ -14,6 +14,9 @@ from threading import Thread
 from typing import Any
 
 
+CODEX_EFFORT_PATTERN = r"^(?:[a-z][a-z0-9_-]{0,23})?$"
+
+
 def _file(path: Path) -> bool:
     try:
         return path.is_file()
@@ -218,9 +221,18 @@ def _read_codex_models(launcher: list[str], work: str) -> list[dict[str, Any]]:
                         continue
                     model_id = model.get("model") or model.get("id")
                     if isinstance(model_id, str) and 0 < len(model_id) <= 80:
+                        efforts = [
+                            value for option in model.get("supportedReasoningEfforts") or []
+                            if isinstance(option, dict)
+                            and isinstance(value := option.get("reasoningEffort"), str)
+                            and value and re.fullmatch(CODEX_EFFORT_PATTERN, value)
+                        ]
+                        default_effort = model.get("defaultReasoningEffort")
                         models[model_id] = {
                             "id": model_id, "label": model.get("displayName") or model_id,
                             "recommended": model.get("isDefault") is True,
+                            "efforts": list(dict.fromkeys(efforts)),
+                            "default_effort": default_effort if default_effort in efforts else "",
                         }
                 cursor = result.get("nextCursor")
                 if cursor is None:
@@ -239,10 +251,13 @@ def call_codex_cli(
     prompt: str,
     *,
     model: str = "",
+    effort: str = "",
     images: tuple[Path, ...] = (),
     schema: dict[str, Any] | None = None,
     timeout: int = 240,
 ) -> dict[str, Any]:
+    if not re.fullmatch(CODEX_EFFORT_PATTERN, effort):
+        raise ValueError("Mức suy luận Codex không hợp lệ.")
     started = time.monotonic()
     launcher, _ = _resolve_codex()
     if not launcher:
@@ -257,6 +272,8 @@ def call_codex_cli(
         ]
         if model:
             command.extend(["--model", model])
+        if effort:
+            command.extend(["--config", f"model_reasoning_effort={json.dumps(effort)}"])
         for image in images:
             path = Path(image).resolve(strict=True)
             if not path.is_file() or path.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
@@ -293,10 +310,15 @@ def call_codex_cli(
             raise RuntimeError("Codex CLI không trả kết quả.")
         if schema:
             json.loads(response)
-        model_line = re.search(r"^model:\s*([a-zA-Z0-9_.-]+)\s*$", result.stderr or "", re.M)
+        # Only inspect the CLI header before the first event or agent output.
+        header = re.split(r"(?m)^-{8,}$", result.stderr or "", maxsplit=2)
+        settings = header[1] if len(header) == 3 else ""
+        model_line = re.search(r"^model:\s*([a-zA-Z0-9_.-]+)\s*$", settings, re.M)
+        effort_line = re.search(r"^reasoning effort:\s*([a-z0-9_-]+)\s*$", settings, re.M)
         reported_model = model_line[1] if model_line else ""
         return {
             "response": response, "provider": "codex_cli", "model": reported_model or model,
             "reported_model": reported_model,
+            "reported_effort": effort_line[1] if effort_line else "",
             "image_count": len(images), "duration_sec": round(time.monotonic() - started, 2),
         }

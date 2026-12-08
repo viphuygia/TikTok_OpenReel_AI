@@ -155,6 +155,12 @@
                     <label for="ai-codex-model" class="block text-zinc-300 mb-1">Mã model</label>
                     <input id="ai-codex-model" type="text" maxlength="80" autocomplete="off" spellcheck="false" class="ai-settings-input" />
                   </div>
+                  <label for="ai-codex-effort" class="block text-zinc-300">Mức suy luận</label>
+                  <select id="ai-codex-effort" class="ai-settings-input" aria-describedby="ai-codex-effort-note"
+                    onchange="document.getElementById('ai-codex-effort-note').textContent = ''">
+                    <option value="">Mặc định của CLI</option>
+                  </select>
+                  <p id="ai-codex-effort-note" role="status" class="text-xs text-zinc-300 empty:hidden"></p>
                   <p id="ai-codex-model-status" role="status" class="text-xs text-zinc-300"></p>
                   <button id="ai-codex-model-reload" type="button" onclick="loadCodexModels()" class="ai-settings-action w-full border border-cyan-500/40 bg-cyan-950/50 text-cyan-100"><span aria-hidden="true">↻</span> Tải lại danh sách model</button>
                 </div>
@@ -3772,6 +3778,7 @@
         ai_provider_fallback: document.getElementById('ai-provider-fallback').checked,
         codex_model: field('ai-codex-model-choice') === customCodexModel
           ? field('ai-codex-model').trim() : field('ai-codex-model-choice'),
+        codex_effort: field('ai-codex-effort'),
         agy_model: field('ai-agy-model'),
         agy_effort: field('ai-agy-effort'),
         gemini_model: field('ai-gemini-model'),
@@ -3781,12 +3788,14 @@
     }
 
     function aiTestKey(form, provider) {
-      return provider === 'codex' ? form.codex_model : JSON.stringify([form.agy_model, form.agy_effort]);
+      return JSON.stringify(provider === 'codex'
+        ? [form.codex_model, form.codex_effort] : [form.agy_model, form.agy_effort]);
     }
 
     function syncAiSettingsView() {
       const session = aiSettingsSession;
       if (!session?.saved) return;
+      syncCodexEffort(session);
       const form = readAiSettingsForm();
       const provider = form.ai_provider;
       const name = aiProviderNames[provider];
@@ -3877,6 +3886,33 @@
       field.value = value;
     }
 
+    function syncCodexEffort(session) {
+      const modelChoice = document.getElementById('ai-codex-model-choice').value;
+      const modelId = modelChoice === customCodexModel
+        ? document.getElementById('ai-codex-model').value.trim() : modelChoice;
+      const model = session.codexCatalog?.find(entry => entry.id === modelId);
+      if (session.effortModelId === modelId && session.effortModel === model) return;
+      const switchedModel = session.effortModelId !== undefined && session.effortModelId !== modelId;
+      session.effortModelId = modelId;
+      session.effortModel = model;
+      const effort = document.getElementById('ai-codex-effort');
+      const note = document.getElementById('ai-codex-effort-note');
+      const previous = effort.value;
+      const supported = model?.efforts || [];
+      effort.replaceChildren(new Option('Mặc định của CLI', ''), ...supported.map(value =>
+        new Option(value + (value === model.default_effort ? ' · Khuyên dùng' : ''), value),
+      ));
+      if (previous && supported.includes(previous)) {
+        effort.value = previous;
+      } else if (previous && !model?.efforts?.length && !switchedModel) {
+        effort.add(new Option(previous + ' · Đã lưu', previous));
+        effort.value = previous;
+      }
+      note.textContent = previous && !effort.value
+        ? 'Đã chuyển về mặc định của CLI vì danh sách của model này không có mức ' + previous + '.'
+        : '';
+    }
+
     async function loadCodexModels() {
       const session = aiSettingsSession;
       if (!session?.saved || session.codexModels === 'loading') return;
@@ -3905,6 +3941,7 @@
         status.textContent = models.length
           ? 'Đã tải ' + models.length + ' model từ Codex CLI.'
           : 'Codex CLI chưa trả model nào. Bạn vẫn có thể dùng mặc định hoặc nhập mã model.';
+        session.codexCatalog = models;
         session.codexModels = 'loaded';
         syncAiSettingsView();
       } catch (error) {
@@ -3956,6 +3993,9 @@
         codexChoice.replaceChildren(new Option('Mặc định của Codex', ''),
           new Option('Nhập mã model…', customCodexModel));
         setAiSettingsSelect('ai-codex-model-choice', cfg.codex_model || '');
+        document.getElementById('ai-codex-effort').replaceChildren(new Option('Mặc định của CLI', ''));
+        setAiSettingsSelect('ai-codex-effort', cfg.codex_effort || '');
+        document.getElementById('ai-codex-effort-note').textContent = '';
         document.getElementById('ai-codex-model-status').textContent = '';
         document.getElementById('ai-codex-model-reload').disabled = false;
         setAiSettingsSelect('ai-agy-model', cfg.agy_model || 'gemini-4-hydrogen-medium');
@@ -4027,7 +4067,7 @@
         const result = await api(provider === 'codex' ? '/api/ai/codex-test' : '/api/ai/test-agy', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(provider === 'codex' ? { model: form.codex_model }
+          body: JSON.stringify(provider === 'codex' ? { model: form.codex_model, effort: form.codex_effort }
             : { model: form.agy_model, effort: form.agy_effort }),
         });
         if (provider === 'codex' && result.ok && result.detail) {
@@ -4036,7 +4076,7 @@
         }
         session.tests[provider] = result.ok
           ? { key, attempt, status: 'ok', message: result.model && provider === 'codex'
-            ? 'Model đã phản hồi: ' + result.model + '.'
+            ? 'Model đã phản hồi: ' + result.model + (result.effort ? ' · Mức suy luận: ' + result.effort : '') + '.'
             : name + ' đã phản hồi yêu cầu thử từ máy chạy app.' }
           : { key, attempt, status: 'error', message: name + ' trả kết quả ngoài dự kiến.' };
       } catch (error) {
@@ -13003,7 +13043,8 @@
         ? ` + ${m.secondary_voice_preset} (${dualModeMap[m.dual_voice_mode] || m.dual_voice_mode || 'by_chapter'})`
         : '';
       const aiCalls = (m.ai_calls || []).map(call => [
-        call.provider, call.model, call.status === 'error' ? call.reason : Number(call.image_count || 0) + ' ảnh',
+        call.provider, call.model, call.effort ? 'Mức suy luận ' + call.effort : '',
+        call.status === 'error' ? call.reason : Number(call.image_count || 0) + ' ảnh',
         call.fallback_from ? 'dự phòng từ ' + call.fallback_from : '',
       ].filter(Boolean).join(' · '));
       const reviewOnly = /_(360|480)p\.mp4$/i.test(o.name);

@@ -49,7 +49,7 @@ SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from ai_cli import call_codex_cli, find_codex_cli, get_codex_cli_status, list_codex_models
+from ai_cli import CODEX_EFFORT_PATTERN, call_codex_cli, find_codex_cli, get_codex_cli_status, list_codex_models
 from narration_coverage import apply_gap_suggestions
 
 
@@ -224,7 +224,10 @@ DEFAULT_CONFIG = {
     "gemini_effort": "medium",
     "agy_model": "gemini-4-hydrogen-medium",
     "agy_effort": "medium",
+    "codex_effort": "",
 }
+
+AI_JOB_DEFAULTS = {"ai_provider": "agy", "ai_provider_fallback": False, "codex_model": "", "codex_effort": ""}
 
 GEMINI_EFFORT_BUDGET = {
     "low": 512,
@@ -1102,6 +1105,7 @@ class ConfigUpdateReq(BaseModel):
     ai_provider: str | None = Field(default=None, pattern="^(agy|codex)$")
     ai_provider_fallback: bool | None = None
     codex_model: str | None = Field(default=None, max_length=80)
+    codex_effort: str | None = Field(default=None, pattern=CODEX_EFFORT_PATTERN)
     cobalt_url: str | None = None
     gemini_api_key: str | None = None
     gemini_model: str | None = None
@@ -1114,6 +1118,10 @@ class AgyTestReq(BaseModel):
     model: str | None = None
     effort: str | None = Field(default=None, pattern="^(low|medium|high|xhigh|max)$")
 
+
+class CodexTestReq(BaseModel):
+    model: str | None = Field(default=None, max_length=80)
+    effort: str | None = Field(default=None, pattern=CODEX_EFFORT_PATTERN)
 
 class AgyStyleAnalyzeReq(BaseModel):
     model: str | None = None
@@ -1222,6 +1230,7 @@ class OneClickPipelineReq(BaseModel):
     ai_provider: str | None = Field(default=None, pattern="^(agy|codex)$")
     ai_provider_fallback: bool | None = None
     codex_model: str | None = Field(default=None, max_length=80)
+    codex_effort: str | None = Field(default=None, pattern=CODEX_EFFORT_PATTERN)
     target_duration_sec: float = 30.0
     product_note: str = ""
     regenerate_script: bool = False
@@ -1486,6 +1495,7 @@ def get_public_config() -> dict[str, Any]:
         "ai_provider": cfg.get("ai_provider") or "agy",
         "ai_provider_fallback": bool(cfg.get("ai_provider_fallback")),
         "codex_model": str(cfg.get("codex_model") or ""),
+        "codex_effort": str(cfg.get("codex_effort") or ""),
         "agy_model": cfg.get("agy_model", DEFAULT_CONFIG["agy_model"]),
         "agy_effort": cfg.get("agy_effort", DEFAULT_CONFIG["agy_effort"]),
     }
@@ -1834,7 +1844,7 @@ def api_save_config(req: ConfigUpdateReq):
         updates["agy_model"] = req.agy_model.strip()
     if req.agy_effort is not None:
         updates["agy_effort"] = req.agy_effort
-    for key in ("ai_provider", "ai_provider_fallback", "codex_model"):
+    for key in AI_JOB_DEFAULTS:
         value = getattr(req, key)
         if value is not None:
             updates[key] = value.strip() if isinstance(value, str) else value
@@ -1879,7 +1889,8 @@ def _call_configured_cli(
         try:
             if provider == "codex":
                 result = call_codex_cli(
-                    codex_prompt or prompt, images=images, schema=schema, model=str(cfg.get("codex_model") or "").strip(),
+                    codex_prompt or prompt, images=images, schema=schema,
+                    model=str(cfg.get("codex_model") or "").strip(), effort=str(cfg.get("codex_effort") or ""),
                     timeout=int(options.get("timeout") or 240),
                 )
             else:
@@ -1899,6 +1910,8 @@ def _call_configured_cli(
             continue
         entry = {"provider": result["provider"], "model": result.get("model") or "",
                  "image_count": result.get("image_count", 0), "status": "ok"}
+        if result.get("reported_effort"):
+            entry["effort"] = result["reported_effort"]
         if provider != selected:
             entry["fallback_from"] = selected
         if trace is not None:
@@ -1937,18 +1950,21 @@ def api_codex_models():
 
 
 @app.post("/api/ai/codex-test")
-def api_test_codex(req: AgyTestReq):
+def api_test_codex(req: CodexTestReq):
     status = get_codex_cli_status()
     if not status["authenticated"]:
         raise HTTPException(status_code=400, detail=status["detail"])
     schema = {"type": "object", "properties": {"ready": {"type": "boolean"}},
               "required": ["ready"], "additionalProperties": False}
     try:
-        result = call_codex_cli("Trả về ready=true.", model=(req.model or "").strip(), schema=schema, timeout=45)
+        result = call_codex_cli(
+            "Trả về ready=true.", model=(req.model or "").strip(), effort=req.effort or "", schema=schema, timeout=45,
+        )
     except (RuntimeError, OSError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"ok": json.loads(result["response"]).get("ready") is True,
-            "duration_sec": result["duration_sec"], "detail": status["detail"], "model": result["reported_model"]}
+            "duration_sec": result["duration_sec"], "detail": status["detail"],
+            "model": result["reported_model"], "effort": result["reported_effort"]}
 
 
 @app.get("/api/ai/agy-models")
@@ -10533,7 +10549,9 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     log_line=f"=== [Hàng đợi {q_idx}/{total_so_far}] Bắt đầu `{pname}` ({cat_lbl} · vibe={job_req.content_vibe}) ===",
                 )
                 ai_settings = load_config()
-                for key in ("ai_provider", "ai_provider_fallback", "codex_model"):
+                # Jobs saved before effort was added used the CLI default.
+                ai_settings["codex_effort"] = AI_JOB_DEFAULTS["codex_effort"]
+                for key in AI_JOB_DEFAULTS:
                     if getattr(job_req, key) is not None:
                         ai_settings[key] = getattr(job_req, key)
                 settings_token = _AI_JOB_SETTINGS.set(ai_settings)
@@ -11351,7 +11369,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
         job_req = job["req"]
         job["req"] = job_req.model_copy(update={
             key: getattr(job_req, key) if getattr(job_req, key) is not None else ai_config.get(key, default)
-            for key, default in (("ai_provider", "agy"), ("ai_provider_fallback", False), ("codex_model", ""))
+            for key, default in AI_JOB_DEFAULTS.items()
         })
     started_fresh = False
     with PIPELINE_LOCK:
