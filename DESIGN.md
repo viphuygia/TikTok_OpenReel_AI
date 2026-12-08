@@ -1,0 +1,88 @@
+---
+name: TikTok OpenReel AI
+description: Chuẩn giao diện dashboard vận hành video trên PC và iPhone.
+colors:
+  studio-bg: "#09090b"
+  studio-panel: "#121216"
+  studio-card: "#18181d"
+  studio-border: "#27272f"
+  studio-accent: "#6366f1"
+  studio-accent-hover: "#818cf8"
+  studio-emerald: "#10b981"
+  studio-rose: "#f43f5e"
+  studio-amber: "#f59e0b"
+typography:
+  body:
+    fontFamily: "Inter, system-ui, -apple-system, sans-serif"
+  dialog-title:
+    fontSize: "1rem"
+    fontWeight: 600
+  mobile-input:
+    fontSize: "1rem"
+rounded:
+  button: "0.5rem"
+  group: "0.75rem"
+  dialog: "1rem"
+spacing:
+  dialog-inset-mobile: "0.5rem"
+  dialog-inset-desktop: "1rem"
+---
+
+# Chuẩn giao diện TikTok OpenReel AI
+
+## Overview
+
+Dashboard phục vụ việc chọn project, chỉnh cấu hình, quản lý hàng đợi và tìm đầu ra trên PC lẫn iPhone. Ưu tiên thao tác rõ ràng và dễ đối chiếu trạng thái. Tài liệu này áp dụng cho giao diện dashboard. DNA kênh, đồ họa trong MP4 và phong cách dựng thuộc phần cấu hình video riêng.
+
+**Mẫu chuẩn cho hộp cài đặt là Cấu hình Tạo Video Auto** (ID auto-pipeline-modal) trong [giao diện dashboard](scripts/webapp/static/index.html). Đây là khung người dùng đã chọn làm mốc đối chiếu. Hộp output-meta-modal là mẫu bổ sung cho bảng chi tiết. Hộp resource-profile-modal là ví dụ về màu nhấn theo ngữ cảnh. Bảng ai-settings-modal dùng cùng kiểu khung trên iPhone, với nội dung thu gọn và vùng cuộn riêng.
+
+## Colors
+
+Dùng màu studio đã khai báo trong Tailwind nội tuyến. Giữ nền tối, viền zinc mảnh và chữ sáng. Đối chiếu vai trò với nút hiện có trước khi chọn màu mới.
+
+| Vai trò | Mẫu trong app |
+|---|---|
+| Xác nhận chính, bắt đầu, gửi công việc | Emerald–teal ở nút btn-confirm-auto-pipeline. Mỗi hộp có một hành động chính dễ thấy. |
+| Cấu hình phụ | Indigo cho Series, cyan cho lưu mặc định. Dùng nền nhạt và viền cùng tông. |
+| Clip dài, tài nguyên, cảnh báo | Amber tại lựa chọn Clip Dài và hộp tài nguyên. Có chữ mô tả trạng thái để người dùng hiểu cả khi khó phân biệt màu. |
+| Xóa và hành động nguy hiểm | Rose với nhãn hành động cụ thể. |
+| Đã lưu, vô hiệu, đang tải | Chữ vẫn đủ đọc. Hạ độ nhấn của nút đang vô hiệu. |
+
+## Typography
+
+Dùng hệ sans của dashboard. Tiêu đề nổi hơn nhãn trường, nhãn trường nổi hơn mô tả. Dùng monospace cho tên file, số đo và mã định danh khi cần đối chiếu. Dùng cỡ chữ nhập liệu 16 px trên iPhone như quy tắc hiện có. Nhãn hành động bắt đầu bằng động từ và chỉ rõ đối tượng khi có thể nhầm.
+
+## Layout
+
+- **Khung hộp.** Đặt giữa màn hình trên lớp nền mờ, chừa lề hai bên từ p-2 trên điện thoại và sm:p-4 trên màn hình rộng. Dùng cấu trúc header, nội dung và footer của hộp Tạo Video Auto. Kiểu sát mép chỉ dành cho trải nghiệm có chủ đích, chẳng hạn trình xem media.
+- **Chiều cao theo nội dung.** Khi các mục nâng cao đóng, hộp cao vừa nội dung. Khi cần thêm chỗ, phần giữa cuộn bên trong. Tiêu đề, nút Đóng và nút hành động chính vẫn truy cập được. Tính theo chiều cao khả dụng khi bàn phím iPhone mở.
+- **Một cột trên điện thoại.** Nhãn, trường nhập, trạng thái và nút kiểm tra đi theo chiều đọc. Nút chính và nút Đóng có thể dùng vùng chạm tối thiểu 44 px và giữ cùng kiểu nút, bán kính và lề. Chỉ tăng số cột khi đủ chỗ.
+- **Trạng thái đặt cạnh hành động.** Kết quả kiểm tra nằm cạnh nhà cung cấp. Phạm vi lưu nằm cạnh nút Lưu. Project đích và trạng thái bản nháp phải nhìn được trước thao tác có tác động.
+
+## Elevation & Depth
+
+Hộp chuẩn nổi lên bằng nền phủ bg-black/85, viền mảnh và bóng shadow-2xl, như hộp Tạo Video Auto. Dùng studio-bg, studio-panel và studio-card để tạo phân cấp. Footer có viền ngăn phía trên giúp nhận ra vùng nội dung cuộn.
+
+## Shapes
+
+Dùng rounded-2xl cho khung hộp, rounded-xl cho nhóm và nút chính, rounded-lg cho nút Đóng và các điều khiển nhỏ. Dùng chip gọn cho trạng thái cần đọc nhanh. Các nhóm thu gọn dùng cùng kiểu hàng, dấu mở/đóng và trạng thái focus.
+
+## Components
+
+**Hộp cài đặt.** Nút Đóng trung tính ở bên phải tiêu đề. Nội dung chứa lựa chọn, nhóm cấu hình và phản hồi. Footer có hành động chính. Dùng lại khung mẫu trước khi tạo biến thể.
+
+**Cấu hình AI.** Chỉ hiện nhóm của nhà cung cấp đang chọn. Trạng thái phát hiện CLI, xác thực và kiểm tra kết nối đặt ngay cạnh tên nhà cung cấp. Model, CLI dự phòng và Gemini API nằm trong các nhóm thu gọn. Phân biệt rõ cấu hình đã lưu cho tác vụ mới và thay đổi chưa lưu. Cảnh báo ghi rõ việc kiểm tra diễn ra trên máy chạy app.
+
+**Cấu hình clip dài.** Vibe nội dung là Bước 3 riêng, rộng toàn khối. Hiện thứ tự vibe đã chọn và số tác vụ dự kiến trước khi gửi. Bước 4 chứa khung hình, lời thoại và âm thanh dùng chung. Một vibe đã chọn phải có cùng kết quả ở Thêm tác vụ và Bắt đầu.
+
+**Cấu hình và đầu ra.** Nêu phạm vi chung, riêng project hoặc gắn với một tác vụ. Dùng nhãn Clip ngắn, Clip dài hoặc Chưa xác định theo bằng chứng. Hiện độc lập trạng thái ảnh bìa, nội dung đăng và cấu hình gốc.
+
+## Do's and Don'ts
+
+Trước khi sửa giao diện, chọn thành phần đang chạy có cùng vai trò. Với hộp cài đặt, dùng Tạo Video Auto làm mẫu mặc định. Đối chiếu mẫu và bản sửa ở cùng kích thước trước khi bàn giao.
+
+- **Hình thức** — kiểm tra lề, bo góc, viền, tiêu đề, nút và cách nhóm thông tin. Khoảng trống lớn từ nội dung gập tới footer cho thấy hộp đang cao quá mức.
+- **iPhone** — kiểm tra ở 320 px và khoảng 390 px, cả khi nhóm nâng cao đóng và mở. Thử bàn phím, cuộn, Đóng và Lưu. Ghi rõ nếu chỉ thử trên giả lập.
+- **Trạng thái** — kiểm tra tải, lỗi, chưa có dữ liệu, chưa lưu, đã lưu và vô hiệu khi có liên quan. Kiểm tra nhãn dài, focus, vùng chạm và phản hồi.
+- **Tác động** — kiểm tra project đích, phạm vi lưu và payload vào hàng đợi. Với thay đổi UX thuần, đối chiếu hành vi xuất video với bản trước.
+- Nếu cần lệch mẫu, nêu rõ lý do và cho xem biến thể trước khi dùng nó ở các màn khác.

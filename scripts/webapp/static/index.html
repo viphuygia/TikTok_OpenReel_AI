@@ -43,18 +43,26 @@
     .ai-settings-header { padding: .875rem 1rem; }
     .ai-settings-footer { padding: .75rem 1rem; }
     .ai-settings-action, .ai-settings-input { min-height: 44px; border-radius: .625rem; padding: .5rem .75rem; }
-    .ai-settings-action:disabled { opacity: .65; cursor: wait; }
+    .ai-settings-action:disabled { background: #27272a; color: #a1a1aa; cursor: default; }
     .ai-settings-input { width: 100%; min-width: 0; background: #09090b; border: 1px solid #52525b; color: #fafafa; color-scheme: dark; }
     .ai-settings-input::placeholder { color: #a1a1aa; }
     .ai-settings-panel :focus-visible { outline: 2px solid #a5b4fc; outline-offset: 2px; }
-    .ai-settings-disclosure { border-top: 1px solid #3f3f46; }
-    .ai-settings-disclosure summary { min-height: 44px; padding: .75rem 0; cursor: pointer; color: #e4e4e7; }
+    .ai-settings-disclosure { background: #18181b; border: 1px solid #3f3f46; border-radius: .75rem; padding: 0 .75rem; }
+    .ai-settings-disclosure summary { min-height: 44px; padding: .625rem 0; cursor: pointer; color: #e4e4e7; display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+    .ai-settings-disclosure summary::-webkit-details-marker { display: none; }
+    .ai-settings-disclosure summary::after { content: '▾'; color: #a1a1aa; }
+    .ai-settings-disclosure[open] { padding-bottom: .75rem; }
     .ai-settings-disclosure[open] summary { margin-bottom: .25rem; }
+    .ai-settings-disclosure[open] summary::after { content: '▴'; }
     @media (max-width: 639px) {
-      #ai-settings-modal { top: var(--ai-viewport-top, 0px); bottom: auto; height: 100vh; height: var(--ai-viewport-height, 100dvh); }
-      .ai-settings-panel { height: 100%; max-height: none; }
-      .ai-settings-header { padding-top: max(.875rem, env(safe-area-inset-top)); }
-      .ai-settings-footer { padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+      #ai-settings-modal {
+        top: var(--ai-viewport-top, 0px); left: var(--ai-viewport-left, 0px);
+        bottom: auto; right: auto;
+        width: 100vw; width: var(--ai-viewport-width, 100dvw);
+        height: 100vh; height: var(--ai-viewport-height, 100dvh);
+      }
+      #auto-pipeline-modal { width: 100vw; width: 100dvw; right: auto; }
+      .ai-settings-panel { max-height: min(48rem, calc(var(--ai-viewport-height, 100dvh) - 1rem)); }
     }
     .mobile-scroll-row {
       overflow-x: auto !important;
@@ -107,18 +115,18 @@
   </div>
 
   <!-- AI settings -->
-  <div id="ai-settings-modal" class="fixed inset-0 z-50 bg-black/85 hidden items-center justify-center sm:p-4" onclick="closeAiSettingsModal()" onkeydown="handleAiSettingsKeys(event)">
-    <div role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" class="ai-settings-panel w-full sm:max-w-xl bg-studio-card sm:border border-zinc-700 sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden" onclick="event.stopPropagation()">
+  <div id="ai-settings-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-2 sm:p-4" onclick="closeAiSettingsModal()" onkeydown="handleAiSettingsKeys(event)">
+    <div role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" class="ai-settings-panel w-full sm:max-w-xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden" onclick="event.stopPropagation()">
       <header class="ai-settings-header shrink-0 flex justify-between items-center gap-3 border-b border-zinc-800">
         <div class="min-w-0">
-          <h3 id="ai-settings-title" class="text-lg font-semibold text-white">Cấu hình AI</h3>
+          <h3 id="ai-settings-title" class="text-sm sm:text-base font-semibold text-white">Cấu hình AI</h3>
           <p id="ai-settings-saved" class="text-xs text-zinc-300 mt-1">Đang tải cấu hình…</p>
         </div>
-        <button id="ai-settings-close" type="button" onclick="closeAiSettingsModal()" class="ai-settings-action shrink-0 bg-zinc-800 text-zinc-100">Đóng</button>
+        <button id="ai-settings-close" type="button" onclick="closeAiSettingsModal()" class="ai-settings-action shrink-0 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
       </header>
       <div id="ai-settings-scroll" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
         <fieldset id="ai-settings-fields" disabled class="min-w-0 space-y-4 text-sm" onchange="syncAiSettingsView()" oninput="syncAiSettingsView()">
-          <div class="space-y-2">
+          <div class="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 space-y-2">
             <label for="ai-provider" class="block font-medium text-white">Nhà cung cấp cho tác vụ mới</label>
             <select id="ai-provider" class="ai-settings-input">
               <option value="agy">Antigravity (agy)</option>
@@ -126,37 +134,36 @@
             </select>
             <p id="ai-provider-status" role="status" class="text-sm text-zinc-200"></p>
             <p id="ai-provider-warning" hidden class="rounded-lg border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-sm text-amber-200"></p>
+            <section id="ai-codex-panel" hidden class="space-y-3" aria-label="Codex CLI">
+              <button id="btn-test-codex" type="button" onclick="testCodexCli(this)" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra Codex CLI trên máy chạy app</button>
+              <details id="ai-codex-advanced" class="ai-settings-disclosure">
+                <summary>Tùy chỉnh model Codex</summary>
+                <label for="ai-codex-model" class="block text-zinc-300 mb-1">Tên model</label>
+                <input id="ai-codex-model" type="text" maxlength="80" placeholder="Để trống để dùng mặc định" class="ai-settings-input" />
+              </details>
+            </section>
+
+            <section id="ai-agy-panel" class="space-y-3" aria-label="Antigravity">
+              <button id="btn-test-agy" type="button" onclick="testAgyConnection()" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra Antigravity trên máy chạy app</button>
+              <details id="ai-agy-advanced" class="ai-settings-disclosure">
+                <summary>Tùy chỉnh Antigravity</summary>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div class="min-w-0"><label for="ai-agy-model" class="block text-zinc-300 mb-1">Model</label>
+                    <select id="ai-agy-model" class="ai-settings-input"><option value="gemini-4-hydrogen-medium" selected>Gemini 4 Hydrogen (Medium)</option>
+                  <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
+                  <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
+                  <option value="gemini-4-neon-medium">Gemini 4 Neon (Medium)</option>
+                  <option value="claude-sonnet-5-5-medium">Claude Sonnet 5.5 (Medium)</option></select></div>
+                  <div class="min-w-0"><label for="ai-agy-effort" class="block text-zinc-300 mb-1">Mức suy luận</label>
+                    <select id="ai-agy-effort" class="ai-settings-input"><option value="low">low</option>
+                  <option value="medium" selected>medium (Cân bằng)</option>
+                  <option value="high">high</option>
+                  <option value="xhigh">xhigh</option>
+                  <option value="max">max</option></select></div>
+                </div>
+              </details>
+            </section>
           </div>
-
-          <section id="ai-codex-panel" hidden class="space-y-3" aria-label="Codex CLI">
-            <button id="btn-test-codex" type="button" onclick="testCodexCli(this)" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra Codex CLI trên máy chạy app</button>
-            <details id="ai-codex-advanced" class="ai-settings-disclosure">
-              <summary>Tùy chỉnh model Codex</summary>
-              <label for="ai-codex-model" class="block text-zinc-300 mb-1">Tên model</label>
-              <input id="ai-codex-model" type="text" maxlength="80" placeholder="Để trống để dùng mặc định" class="ai-settings-input" />
-            </details>
-          </section>
-
-          <section id="ai-agy-panel" class="space-y-3" aria-label="Antigravity">
-            <button id="btn-test-agy" type="button" onclick="testAgyConnection()" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra Antigravity trên máy chạy app</button>
-            <details id="ai-agy-advanced" class="ai-settings-disclosure">
-              <summary>Tùy chỉnh Antigravity</summary>
-              <div class="grid gap-3 sm:grid-cols-2">
-                <div class="min-w-0"><label for="ai-agy-model" class="block text-zinc-300 mb-1">Model</label>
-                  <select id="ai-agy-model" class="ai-settings-input"><option value="gemini-4-hydrogen-medium" selected>Gemini 4 Hydrogen (Medium)</option>
-                <option value="gemini-4-hydrogen-high">Gemini 4 Hydrogen (High)</option>
-                <option value="gemini-4-carbon-medium">Gemini 4 Carbon (Medium)</option>
-                <option value="gemini-4-neon-medium">Gemini 4 Neon (Medium)</option>
-                <option value="claude-sonnet-5-5-medium">Claude Sonnet 5.5 (Medium)</option></select></div>
-                <div class="min-w-0"><label for="ai-agy-effort" class="block text-zinc-300 mb-1">Mức suy luận</label>
-                  <select id="ai-agy-effort" class="ai-settings-input"><option value="low">low</option>
-                <option value="medium" selected>medium (Cân bằng)</option>
-                <option value="high">high</option>
-                <option value="xhigh">xhigh</option>
-                <option value="max">max</option></select></div>
-              </div>
-            </details>
-          </section>
 
           <details id="ai-fallback-settings" class="ai-settings-disclosure">
             <summary>CLI dự phòng</summary>
@@ -194,9 +201,9 @@
           </details>
         </fieldset>
       </div>
-      <footer class="ai-settings-footer shrink-0 border-t border-zinc-800 bg-studio-panel">
+      <footer class="ai-settings-footer shrink-0 border-t border-zinc-800 bg-zinc-950/60">
         <p id="ai-settings-note" role="status" class="text-xs text-zinc-300 mb-2">Áp dụng khi thêm tác vụ mới.</p>
-        <button id="ai-settings-save" type="button" onclick="saveAiSettings()" disabled class="ai-settings-action w-full bg-indigo-600 font-semibold text-white">Lưu cho tác vụ mới</button>
+        <button id="ai-settings-save" type="button" onclick="saveAiSettings()" disabled class="ai-settings-action w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 font-semibold text-white">Lưu cấu hình AI</button>
       </footer>
     </div>
   </div>
@@ -675,9 +682,25 @@
           </div>
         </div>
 
+        <section id="longform-vibe-step" class="hidden rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 space-y-3" aria-labelledby="longform-vibe-title">
+          <h4 id="longform-vibe-title" class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">3. Phong cách nội dung</h4>
+          <div class="grid grid-cols-2 gap-2" role="group" aria-label="Chế độ chọn vibe">
+            <button id="btn-single-vibe" type="button" onclick="setMultiVibeMode(false)" aria-pressed="true" class="min-h-11 rounded-lg border border-zinc-700 px-2 text-xs font-semibold text-zinc-100 aria-pressed:border-pink-400 aria-pressed:bg-pink-950/60">Một vibe</button>
+            <button id="btn-toggle-multi-vibe" type="button" onclick="setMultiVibeMode(true)" aria-pressed="false" class="min-h-11 rounded-lg border border-zinc-700 px-2 text-xs font-semibold text-zinc-100 aria-pressed:border-pink-400 aria-pressed:bg-pink-950/60">So sánh nhiều vibe</button>
+          </div>
+          <div id="long-vibe-slot"></div>
+          <div id="wrap-multi-vibe-panel" hidden class="space-y-2">
+            <div id="multi-vibe-selected" class="flex flex-wrap gap-1.5" aria-label="Vibe đã chọn theo thứ tự chạy"></div>
+            <p id="multi-vibe-count-badge" role="status" class="text-xs text-pink-200"></p>
+            <p id="multi-vibe-4k-hint" class="hidden text-xs text-amber-200">Dùng Nháp 360p hoặc Nháp chọn phần để so sánh nhanh hơn.</p>
+            <div id="multi-vibe-chips" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+          </div>
+        </section>
+
         <!-- Quick Visual / Audio / Pipeline Toggles -->
         <div class="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 space-y-2.5">
           <div id="auto-sec3-title" class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">3. Giọng Đọc AI, Nhịp Dựng &amp; Nhạc Nền (Dùng cho cả 3 Engine)</div>
+          <p id="longform-vibe-shared-settings" hidden class="text-xs text-zinc-300">Thiết lập dưới đây dùng chung cho các vibe đã chọn.</p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
             <div class="min-w-0">
               <label class="block text-[11px] text-sky-300 font-medium mb-1 truncate">📐 Tỷ lệ Khung hình</label>
@@ -687,43 +710,33 @@
                 <option id="opt-ar-both" value="both" class="hidden">🔄 Cả 2: 16:9 + 9:16 (Tuần tự 1 lần bấm)</option>
               </select>
             </div>
-            <div class="min-w-0">
-              <label class="block text-[11px] text-pink-300 font-medium mb-1 truncate">🎬 Vibe Nội dung <span class="hidden md:inline text-zinc-400">(Không ghi đè DNA)</span></label>
-              <select id="auto-content-vibe" onchange="syncMotionZoomUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-                <option value="learned_dna" data-vibe-scope="short_all" selected>✨ Theo DNA đã học (Mặc định)</option>
-                <option value="shop_koc_review" data-vibe-scope="short_shop">🛍️ KOC Review Chân Thực (Trải nghiệm → Giỏ hàng)</option>
-                <option value="shop_flash_deal" data-vibe-scope="short_shop">🔥 Săn Deal / Flash Sale (Hook giá hời → Chốt đơn)</option>
-                <option value="shop_pain_solution" data-vibe-scope="short_shop">💡 Nỗi Đau → Giải Pháp (Gọi vấn đề → Đưa sản phẩm)</option>
-                <option value="shop_compare_test" data-vibe-scope="short_shop">🧪 Test &amp; So Sánh Thực Tế (Chứng minh trước/sau)</option>
-                <option value="shop_beauty_clean" data-vibe-scope="short_shop">✨ Beauty / Aesthetic Sạch Sang (Mỹ phẩm &amp; Chăm sóc)</option>
-                <option value="outdoor_picnic" data-vibe-scope="long_vlog">🏕️ Dã ngoại / Camping / Picnic</option>
-                <option value="travel_vlog" data-vibe-scope="long_vlog">✈️ Du lịch / Travel Vlog</option>
-                <option value="vlog_genz" data-vibe-scope="long_vlog">⚡ Vlog GenZ · Vui tươi (Không sến)</option>
-                <option value="food_cafe" data-vibe-scope="long_vlog">🍜 Ẩm thực / Cafe / Chill</option>
-                <option value="daily_story" data-vibe-scope="long_vlog">📖 Daily Vlog / Storytelling</option>
-                <option value="creative_internet" data-vibe-scope="long_vlog">🌐 Tự do Sáng tạo (Trend mạng)</option>
-                <option value="detective_mystery" data-vibe-scope="long_vlog">🕵️ Thám tử điều tra (Soi manh mối, bí ẩn)</option>
-                <option value="pov_comedy" data-vibe-scope="long_vlog">😂 POV Hài hước dí dỏm</option>
-                <option value="field_report" data-vibe-scope="long_vlog">🎙️ Phóng sự hiện trường kịch tính</option>
-                <option value="cinematic_deep" data-vibe-scope="long_vlog">🎬 Điện ảnh sâu lắng</option>
-                <option value="couple_podcast" data-vibe-scope="long_vlog">🎙️ Podcast Trò Chuyện (2 người tâm sự)</option>
-                <option value="couple_debate" data-vibe-scope="long_vlog">⚖️ Tranh Luận / Cà Khịa Cặp Đôi</option>
-                <option value="rpg_quest" data-vibe-scope="long_vlog">🎮 Nhiệm Vụ Game / Sinh Tồn (Quest)</option>
-                <option value="movie_recap" data-vibe-scope="long_vlog">📺 Review Phim Kịch Tính (Tóm tắt)</option>
-                <option value="docu_natgeo" data-vibe-scope="long_vlog">🌍 Phim Tài Liệu Khám Phá (Hài duyên)</option>
-                <option value="retro_nostalgia" data-vibe-scope="long_vlog">🎞️ Hoài Niệm Phim Nhựa (Kỷ niệm)</option>
-              </select>
-              <div id="wrap-multi-vibe-trigger" class="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
-                <button type="button" id="btn-toggle-multi-vibe" onclick="toggleMultiVibePanel()" class="px-2 py-0.5 rounded-md bg-zinc-900 hover:bg-pink-600/25 border border-zinc-700 hover:border-pink-400/50 text-[10px] font-medium text-pink-200 transition">+ So sánh nhiều Vibe</button>
-                <span id="multi-vibe-count-badge" class="hidden px-2 py-0.5 rounded-md bg-fuchsia-600/25 border border-fuchsia-400/50 text-[10px] font-semibold text-fuchsia-200"></span>
-              </div>
-              <div id="wrap-multi-vibe-panel" class="hidden mt-1.5 p-2 rounded-lg bg-zinc-950/90 border border-pink-500/35 space-y-1.5">
-                <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-300">
-                  <span>Chọn nhiều Vibe để <b class="text-pink-200">chạy tuần tự từng bản</b> (nên dùng 360p / Nháp Chọn Phần để review)</span>
-                  <button type="button" onclick="clearMultiVibes()" class="shrink-0 text-zinc-400 hover:text-white underline">Bỏ chọn</button>
-                </div>
-                <div id="multi-vibe-chips" class="flex flex-wrap gap-1.5"></div>
-                <div id="multi-vibe-4k-hint" class="hidden text-[10px] text-amber-300">💡 Đang để độ phân giải cao: nên bấm <b>Nháp Chọn Phần</b> hoặc <b>Siêu Nháp 360p</b> để so sánh nhiều Vibe nhanh hơn.</div>
+            <div id="short-vibe-slot" class="min-w-0">
+              <div id="auto-vibe-control" class="min-w-0 space-y-2">
+                <label id="auto-content-vibe-label" for="auto-content-vibe" class="block text-xs text-pink-300 font-medium mb-1">🎬 Vibe Nội dung <span class="hidden md:inline text-zinc-400">(Không ghi đè DNA)</span></label>
+                <select id="auto-content-vibe" onchange="syncMotionZoomUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="learned_dna" data-vibe-scope="short_all" selected>✨ Theo DNA đã học (Mặc định)</option>
+                  <option value="shop_koc_review" data-vibe-scope="short_shop">🛍️ KOC Review Chân Thực (Trải nghiệm → Giỏ hàng)</option>
+                  <option value="shop_flash_deal" data-vibe-scope="short_shop">🔥 Săn Deal / Flash Sale (Hook giá hời → Chốt đơn)</option>
+                  <option value="shop_pain_solution" data-vibe-scope="short_shop">💡 Nỗi Đau → Giải Pháp (Gọi vấn đề → Đưa sản phẩm)</option>
+                  <option value="shop_compare_test" data-vibe-scope="short_shop">🧪 Test &amp; So Sánh Thực Tế (Chứng minh trước/sau)</option>
+                  <option value="shop_beauty_clean" data-vibe-scope="short_shop">✨ Beauty / Aesthetic Sạch Sang (Mỹ phẩm &amp; Chăm sóc)</option>
+                  <option value="outdoor_picnic" data-vibe-scope="long_vlog">🏕️ Dã ngoại / Camping / Picnic</option>
+                  <option value="travel_vlog" data-vibe-scope="long_vlog">✈️ Du lịch / Travel Vlog</option>
+                  <option value="vlog_genz" data-vibe-scope="long_vlog">⚡ Vlog GenZ · Vui tươi (Không sến)</option>
+                  <option value="food_cafe" data-vibe-scope="long_vlog">🍜 Ẩm thực / Cafe / Chill</option>
+                  <option value="daily_story" data-vibe-scope="long_vlog">📖 Daily Vlog / Storytelling</option>
+                  <option value="creative_internet" data-vibe-scope="long_vlog">🌐 Tự do Sáng tạo (Trend mạng)</option>
+                  <option value="detective_mystery" data-vibe-scope="long_vlog">🕵️ Thám tử điều tra (Soi manh mối, bí ẩn)</option>
+                  <option value="pov_comedy" data-vibe-scope="long_vlog">😂 POV Hài hước dí dỏm</option>
+                  <option value="field_report" data-vibe-scope="long_vlog">🎙️ Phóng sự hiện trường kịch tính</option>
+                  <option value="cinematic_deep" data-vibe-scope="long_vlog">🎬 Điện ảnh sâu lắng</option>
+                  <option value="couple_podcast" data-vibe-scope="long_vlog">🎙️ Podcast Trò Chuyện (2 người tâm sự)</option>
+                  <option value="couple_debate" data-vibe-scope="long_vlog">⚖️ Tranh Luận / Cà Khịa Cặp Đôi</option>
+                  <option value="rpg_quest" data-vibe-scope="long_vlog">🎮 Nhiệm Vụ Game / Sinh Tồn (Quest)</option>
+                  <option value="movie_recap" data-vibe-scope="long_vlog">📺 Review Phim Kịch Tính (Tóm tắt)</option>
+                  <option value="docu_natgeo" data-vibe-scope="long_vlog">🌍 Phim Tài Liệu Khám Phá (Hài duyên)</option>
+                  <option value="retro_nostalgia" data-vibe-scope="long_vlog">🎞️ Hoài Niệm Phim Nhựa (Kỷ niệm)</option>
+                </select>
               </div>
             </div>
           </div>
@@ -3783,6 +3796,8 @@
       if (!viewport) return;
       const modal = document.getElementById('ai-settings-modal');
       modal.style.setProperty('--ai-viewport-height', viewport.height + 'px');
+      modal.style.setProperty('--ai-viewport-width', viewport.width + 'px');
+      modal.style.setProperty('--ai-viewport-left', viewport.offsetLeft + 'px');
       modal.style.setProperty('--ai-viewport-top', viewport.offsetTop + 'px');
     }
 
@@ -6753,6 +6768,7 @@
     }
 
     function syncAutoProjectSelectionUi() {
+      updateMultiVibeSummary();
       const boxes = Array.from(document.querySelectorAll('input[name="auto-proj-id"]'));
       const selected = [];
       const isLong = state.pipelineCategory === 'long_vlog';
@@ -8239,7 +8255,7 @@
           const rawShortDur = Number(baseJobPayload.target_duration_sec || shortDurFallback);
           baseJobPayload.target_duration_sec = Math.min(90, Math.max(10, rawShortDur > 90 ? shortDurFallback : rawShortDur));
         }
-        const vibeList = multiVibes.length >= 2 ? multiVibes : [baseJobPayload.content_vibe || (isLong ? 'travel_vlog' : 'learned_dna')];
+        const vibeList = isLong && multiVibes.length ? multiVibes : [baseJobPayload.content_vibe || (isLong ? 'travel_vlog' : 'learned_dna')];
         const fallbackStyle = resolveOutputStyleFromEnginePreset(baseJobPayload.render_engine, baseJobPayload.innovation_preset);
         const styleList = (!isLong && multiStyles.length >= 2) ? multiStyles : [fallbackStyle];
 
@@ -8317,6 +8333,7 @@
       if (!curOpt || curOpt.hidden || curOpt.disabled) {
         sel.value = isLong ? 'travel_vlog' : (scm === 'story_note' ? 'daily_story' : 'learned_dna');
       }
+      renderMultiVibeChips();
     }
 
     function syncOutputStyleOptionsByMode() {
@@ -9075,9 +9092,11 @@
       document.getElementById('wrap-auto-pacing')?.classList.toggle('hidden', !isLong);
       document.getElementById('wrap-auto-480p')?.classList.toggle('hidden', !isLong);
       document.getElementById('btn-auto-series-link')?.classList.toggle('hidden', !isLong);
-      document.getElementById('wrap-multi-vibe-trigger')?.classList.toggle('hidden', !isLong);
+      document.getElementById('longform-vibe-step').classList.toggle('hidden', !isLong);
+      document.getElementById('short-vibe-slot').classList.toggle('hidden', isLong);
+      document.getElementById(isLong ? 'long-vibe-slot' : 'short-vibe-slot').append(document.getElementById('auto-vibe-control'));
+      if (!isLong) setMultiVibeMode(false);
       if (!isLong) {
-        document.getElementById('wrap-multi-vibe-panel')?.classList.add('hidden');
         const discChk = document.getElementById('chk-disclaimer-enabled');
         const discTxt = String(document.getElementById('disclaimer-text-input')?.value || '');
         if (discChk && discChk.checked && /kỷ niệm|gia đình|chuyên án/i.test(discTxt)) {
@@ -9094,7 +9113,7 @@
       const sec3Title = document.getElementById('auto-sec3-title');
       if (sec3Title) {
         sec3Title.textContent = isLong
-          ? '3. Giọng Đọc, Nhạc Nền & AI Đạo Diễn Vlog'
+          ? '4. Khung hình, lời thoại & âm thanh'
           : '2. Giọng Đọc AI, Nhịp Dựng & Nhạc Nền';
       }
       const stLabel = document.getElementById('wrap-auto-sticker-label');
@@ -11586,67 +11605,92 @@
     }
 
     state.multiVibes = [];
+    state.compareLongformVibes = false;
+
+    function getLongformVibeOptions() {
+      const select = document.getElementById('auto-content-vibe');
+      return Array.from(select?.options || []).filter(option =>
+        option.value && option.dataset.vibeScope === 'long_vlog' && !option.hidden && !option.disabled);
+    }
 
     function getSelectedMultiVibes() {
-      return Array.isArray(state.multiVibes) ? state.multiVibes.filter(Boolean) : [];
+      if (state.pipelineCategory !== 'long_vlog' || !state.compareLongformVibes) return [];
+      const allowed = new Set(getLongformVibeOptions().map(option => option.value));
+      return [...new Set(state.multiVibes || [])].filter(value => allowed.has(value));
     }
 
     function resetMultiVibeSelection() {
-      state.multiVibes = [];
-      const wrap = document.getElementById('wrap-multi-vibe-panel');
-      if (wrap) wrap.classList.add('hidden');
+      setMultiVibeMode(false);
+    }
+
+    function setMultiVibeMode(compare) {
+      const enabled = compare && state.pipelineCategory === 'long_vlog';
+      if (enabled && !state.compareLongformVibes) {
+        const selected = document.getElementById('auto-content-vibe')?.value;
+        state.multiVibes = getLongformVibeOptions().some(option => option.value === selected) ? [selected] : [];
+      }
+      if (!enabled) state.multiVibes = [];
+      state.compareLongformVibes = enabled;
+      document.getElementById('long-vibe-slot').hidden = enabled;
+      document.getElementById('wrap-multi-vibe-panel').hidden = !enabled;
+      document.getElementById('btn-single-vibe').setAttribute('aria-pressed', String(!enabled));
+      document.getElementById('btn-toggle-multi-vibe').setAttribute('aria-pressed', String(enabled));
       renderMultiVibeChips();
     }
 
-    function toggleMultiVibePanel() {
-      const wrap = document.getElementById('wrap-multi-vibe-panel');
-      if (!wrap) return;
-      wrap.classList.toggle('hidden');
+    function toggleMultiVibeChip(id, restoreFocus = false) {
+      if (!getLongformVibeOptions().some(option => option.value === id)) return;
+      const current = getSelectedMultiVibes();
+      state.multiVibes = current.includes(id) ? current.filter(value => value !== id) : [...current, id];
       renderMultiVibeChips();
+      if (restoreFocus) document.getElementById('multi-vibe-' + id)?.focus({ preventScroll: true });
     }
 
-    function clearMultiVibes() {
-      state.multiVibes = [];
-      renderMultiVibeChips();
-    }
-
-    function toggleMultiVibeChip(vibeId) {
-      const id = String(vibeId || '').trim();
-      if (!id) return;
-      const cur = getSelectedMultiVibes();
-      const idx = cur.indexOf(id);
-      if (idx >= 0) cur.splice(idx, 1);
-      else cur.push(id);
-      state.multiVibes = cur;
-      renderMultiVibeChips();
+    function updateMultiVibeSummary() {
+      const badge = document.getElementById('multi-vibe-count-badge');
+      const hint = document.getElementById('multi-vibe-4k-hint');
+      const shared = document.getElementById('longform-vibe-shared-settings');
+      const selected = getSelectedMultiVibes();
+      const projects = getCheckedAutoProjectIds().length;
+      const quality = document.getElementById('longform-quality')?.value;
+      if (badge) {
+        badge.textContent = selected.length
+          ? (projects
+            ? selected.length + ' vibe × ' + projects + ' project = ' + (selected.length * projects) + ' tác vụ'
+            : selected.length + ' vibe đã chọn · Chọn project để tính số tác vụ')
+          : 'Chưa chọn vibe · Sẽ dùng cấu hình Một vibe.';
+      }
+      if (hint) hint.classList.toggle('hidden', selected.length < 2 || ['360p', '360p_draft', '480p'].includes(quality));
+      if (shared) shared.hidden = state.pipelineCategory !== 'long_vlog' || selected.length < 2;
     }
 
     function renderMultiVibeChips() {
       const box = document.getElementById('multi-vibe-chips');
-      const sel = document.getElementById('auto-content-vibe');
-      const badge = document.getElementById('multi-vibe-count-badge');
-      const hint4k = document.getElementById('multi-vibe-4k-hint');
-      const cur = new Set(getSelectedMultiVibes());
-      if (box && sel) {
-        const opts = Array.from(sel.options).filter((o) => o.value && o.value !== 'learned_dna');
-        box.innerHTML = opts.map((o) => {
-          const active = cur.has(o.value);
-          return `<button type="button" onclick="toggleMultiVibeChip('${escapeHtml(o.value)}')" class="px-2 py-1 rounded-md border text-[10px] font-medium transition ${active ? 'bg-pink-600/35 border-pink-400 text-pink-100 shadow-sm' : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'}">${escapeHtml(o.textContent.trim())}</button>`;
-        }).join('');
-      }
-      if (badge) {
-        if (cur.size >= 2) {
-          badge.textContent = `🔁 Sẽ chạy tuần tự ${cur.size} Vibe`;
-          badge.classList.remove('hidden');
-        } else {
-          badge.classList.add('hidden');
-        }
-      }
-      if (hint4k) {
-        const qVal = String(document.getElementById('longform-quality')?.value || '').toLowerCase();
-        const isHighQ = (state.pipelineCategory === 'long_vlog') && qVal !== '360p_draft' && qVal !== '480p';
-        hint4k.classList.toggle('hidden', !(cur.size >= 2 && isHighQ));
-      }
+      const summary = document.getElementById('multi-vibe-selected');
+      if (!box || !summary) return;
+      const options = getLongformVibeOptions();
+      const selected = getSelectedMultiVibes();
+      const labels = new Map(options.map(option => [option.value, option.textContent.trim()]));
+      box.replaceChildren(...options.map(option => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.id = 'multi-vibe-' + option.value;
+        button.className = 'min-h-11 text-left rounded-lg border border-zinc-700 bg-zinc-950/60 px-2.5 py-2 text-xs text-zinc-200 aria-pressed:border-pink-400 aria-pressed:bg-pink-950/70 aria-pressed:text-pink-100';
+        button.textContent = labels.get(option.value);
+        button.setAttribute('aria-pressed', String(selected.includes(option.value)));
+        button.addEventListener('click', () => toggleMultiVibeChip(option.value, true));
+        return button;
+      }));
+      summary.replaceChildren(...selected.map((id, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'min-h-11 rounded-lg border border-pink-500/35 bg-pink-950/50 px-2.5 text-xs text-pink-100';
+        button.textContent = (index + 1) + '. ' + labels.get(id) + ' ×';
+        button.setAttribute('aria-label', 'Bỏ ' + labels.get(id));
+        button.addEventListener('click', () => toggleMultiVibeChip(id, true));
+        return button;
+      }));
+      updateMultiVibeSummary();
     }
 
     function syncMotionZoomUi() {
