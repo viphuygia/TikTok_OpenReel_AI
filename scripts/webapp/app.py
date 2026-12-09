@@ -9607,7 +9607,7 @@ def _execute_longform_vlog_pipeline(
         )
         _record_render_history(proj_ws, out_mp4.name, lf_meta)
         if bool(getattr(req, "auto_render_360p", False)):
-            _maybe_schedule_auto_360p(proj_root, out_mp4)
+            _render_auto_480p(proj_root, out_mp4)
         exported_list.append({"filename": out_mp4.name, "aspect_ratio": cur_ar, "duration_sec": render_res.get("duration_sec")})
         last_out_mp4 = out_mp4
         last_render_res = render_res
@@ -10322,7 +10322,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                     )
                     _record_render_history(DIR_WORKSPACE, b_out_name, b_meta)
                     if bool(getattr(req, "auto_render_360p", False)) and b_out_name:
-                        _maybe_schedule_auto_360p(ACTIVE_PROJECT_ROOT, DIR_OUTPUT / b_out_name)
+                        _render_auto_480p(ACTIVE_PROJECT_ROOT, DIR_OUTPUT / b_out_name)
                     rendered_batch.append(
                         {
                             "option_id": opt_id,
@@ -10574,7 +10574,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
         )
         _record_render_history(DIR_WORKSPACE, out_fname, s_meta)
         if bool(getattr(req, "auto_render_360p", False)) and out_fname:
-            _maybe_schedule_auto_360p(ACTIVE_PROJECT_ROOT, DIR_OUTPUT / out_fname)
+            _render_auto_480p(ACTIVE_PROJECT_ROOT, DIR_OUTPUT / out_fname)
         frames = _collect_remotion_preview_frames()
         _q_managed = threading.get_ident() == _PIPELINE_THREAD_ID
         _update_pipeline(
@@ -12492,37 +12492,8 @@ def api_download_file(
 
 
 REVIEW_360_LOCK = threading.Lock()
+REVIEW_360_CHANGED = threading.Condition(REVIEW_360_LOCK)
 REVIEW_360_JOBS: dict[str, dict[str, Any]] = {}
-_AUTO_REVIEW_PENDING: dict[str, tuple[Path, Path]] = {}
-_auto_review_thread: threading.Thread | None = None
-
-
-def _drain_auto_reviews() -> None:
-    global _auto_review_thread
-    try:
-        from resource_governor import get_effective_limits
-    except ImportError:
-        from scripts.resource_governor import get_effective_limits
-
-    while True:
-        with REVIEW_360_LOCK:
-            if not _AUTO_REVIEW_PENDING:
-                _auto_review_thread = None
-                return
-        with PIPELINE_LOCK:
-            busy = bool(PIPELINE_STATE.get("running"))
-        allowed = not busy or get_effective_limits().get("allow_parallel_480p", False)
-        if not allowed:
-            time.sleep(5)
-            continue
-        with REVIEW_360_LOCK:
-            key = next(iter(_AUTO_REVIEW_PENDING))
-            src, dest = _AUTO_REVIEW_PENDING.pop(key)
-            if not src.is_file():
-                REVIEW_360_JOBS.pop(key, None)
-                continue
-            REVIEW_360_JOBS[key] = {"status": "running", "error": ""}
-        _run_review_360_transcode(key, src, dest)
 
 
 
@@ -12546,8 +12517,9 @@ def _find_existing_review_path(p_root: Path, src_name: str) -> tuple[Path | None
     return None, "480p"
 
 
-def _run_review_360_transcode(job_key: str, src_path: Path, dest_path: Path) -> None:
+def _run_review_360_transcode(job_key: str, src_path: Path, dest_path: Path, *, pipeline: bool = False) -> None:
     tmp_path = dest_path.with_name(f".tmp_{dest_path.name}")
+    outcome = {"status": "error", "error": "FFmpeg 480p failed"}
     try:
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         ffmpeg_bin = find_binary("ffmpeg") or "ffmpeg"
@@ -12568,56 +12540,76 @@ def _run_review_360_transcode(job_key: str, src_path: Path, dest_path: Path) -> 
         last_err = ""
         for cmd in cmds:
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+                if pipeline:
+                    from longform_vlog import _run_cancellable_subprocess
+
+                    proc = _run_cancellable_subprocess(cmd, cancel_event=PIPELINE_CANCEL_EVENT, timeout=600)
+                else:
+                    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
                 if proc.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 1024:
                     ok = True
                     break
                 last_err = (proc.stderr or "")[-300:]
             except Exception as exc:
+                if pipeline and PIPELINE_CANCEL_EVENT.is_set():
+                    raise PipelineCancelledError("Đã dừng nén bản xem trước 480p.") from exc
                 last_err = str(exc)
-        if not ok:
-            if tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
-            with REVIEW_360_LOCK:
-                REVIEW_360_JOBS[job_key] = {"status": "error", "error": last_err or "FFmpeg 480p failed"}
-            return
-        tmp_path.replace(dest_path)
-        with REVIEW_360_LOCK:
-            REVIEW_360_JOBS[job_key] = {"status": "ready", "error": ""}
+        if ok:
+            tmp_path.replace(dest_path)
+            outcome = {"status": "ready", "error": ""}
+        elif last_err:
+            outcome["error"] = last_err
+    except PipelineCancelledError:
+        outcome["error"] = "Đã dừng nén bản xem trước 480p."
+        raise
     except Exception as exc:
-        if tmp_path.exists():
+        outcome["error"] = str(exc)
+    finally:
+        try:
             tmp_path.unlink(missing_ok=True)
-        with REVIEW_360_LOCK:
-            REVIEW_360_JOBS[job_key] = {"status": "error", "error": str(exc)}
+        except OSError:
+            pass
+        with REVIEW_360_CHANGED:
+            REVIEW_360_JOBS[job_key] = outcome
+            REVIEW_360_CHANGED.notify_all()
 
 
-def _maybe_schedule_auto_360p(p_root: Path, src_mp4: Path) -> bool:
-    """Schedule background 480p transcoding for a freshly exported MP4 (skipped if source is already <= 480p)."""
+def _render_auto_480p(p_root: Path, src_mp4: Path) -> None:
+    """Complete the optional review copy before advancing to the next render."""
     if not src_mp4.exists() or not src_mp4.is_file():
-        return False
+        return
     try:
         src_meta = probe_media(src_mp4)
         sw = int(src_meta.get("width") or 0)
         sh = int(src_meta.get("height") or 0)
         if sw > 0 and sh > 0 and min(sw, sh) <= 480:
-            return False
+            return
+    except PipelineCancelledError:
+        raise
     except Exception:
         pass
     dest_path = _review_480_path(p_root, src_mp4.name)
-    if dest_path.exists() and dest_path.stat().st_size > 1024:
-        return False
     job_key = f"{p_root.name}::{src_mp4.name}"
-    global _auto_review_thread
+    _check_pipeline_cancelled()
+    _update_pipeline(message=f"Đã xuất bản chính · Đang nén 480p cho {src_mp4.name}")
+    with REVIEW_360_CHANGED:
+        # A manual request for this output may have arrived just after it was published.
+        while REVIEW_360_JOBS.get(job_key, {}).get("status") == "running":
+            REVIEW_360_CHANGED.wait(timeout=0.5)
+            _check_pipeline_cancelled()
+        try:
+            if dest_path.stat().st_size > 1024 and dest_path.is_file():
+                return
+        except OSError:
+            pass
+        REVIEW_360_JOBS[job_key] = {"status": "running", "error": ""}
+    _run_review_360_transcode(job_key, src_mp4, dest_path, pipeline=True)
     with REVIEW_360_LOCK:
-        cur = REVIEW_360_JOBS.get(job_key) or {}
-        if cur.get("status") in ("waiting", "running"):
-            return False
-        REVIEW_360_JOBS[job_key] = {"status": "waiting", "error": ""}
-        _AUTO_REVIEW_PENDING[job_key] = (src_mp4, dest_path)
-        if _auto_review_thread is None:
-            _auto_review_thread = threading.Thread(target=_drain_auto_reviews, daemon=True)
-            _auto_review_thread.start()
-    return True
+        review_ready = REVIEW_360_JOBS[job_key]["status"] == "ready"
+    if review_ready:
+        _update_pipeline(log_line=f"[480p] Đã tạo bản xem trước cho {src_mp4.name}.")
+    else:
+        _update_pipeline(log_line=f"[480p] Nén thất bại cho {src_mp4.name}. Hàng đợi tiếp tục, bản chính đã lưu.")
 
 
 @lru_cache(maxsize=1024)

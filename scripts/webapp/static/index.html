@@ -13915,7 +13915,7 @@
                           : (['waiting', 'running'].includes(o.review_360_status)
                             ? `<button type="button" disabled class="col-span-2 py-1.5 px-2 rounded-lg bg-amber-600/25 border border-amber-500/40 text-amber-200 font-semibold cursor-wait truncate">⏳ ${o.review_360_status === 'waiting' ? '480p đang chờ tài nguyên' : 'Đang nén 480p...'}</button>`
                             : (!isLowRes
-                              ? `<button type="button" onclick="prepareReview360('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="col-span-2 py-1.5 px-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/35 text-cyan-200 font-semibold truncate">⚙️ Tạo 480p (Review)</button>`
+                              ? `<button type="button" onclick="prepareReview360('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="col-span-2 py-1.5 px-2 rounded-lg border font-semibold truncate ${o.review_360_status === 'error' ? 'bg-amber-600/25 hover:bg-amber-500/30 border-amber-500/40 text-amber-200' : 'bg-cyan-500/15 hover:bg-cyan-500/30 border-cyan-500/35 text-cyan-200'}">${o.review_360_status === 'error' ? '⚠️ Nén 480p lỗi · Thử lại' : '⚙️ Tạo 480p (Review)'}</button>`
                               : ''))
                         }
                         <button type="button" onclick="openProjectOutputInExplorer('${escapeHtml(o.project_id)}', '${escapeHtml(o.rel_path)}')" class="py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 truncate">📂 Thư mục</button>
