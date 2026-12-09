@@ -910,6 +910,7 @@
               <div class="flex items-center gap-1.5">
                 <select id="auto-bgm-track" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100"></select>
                 <select id="auto-bgm-volume" title="Âm lượng nhạc nền" class="w-28 shrink-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-amber-200">
+                  <option value="0.32">🎵 Rõ kiểu vlog (32%)</option>
                   <option value="0.13" selected>🔊 Vừa (13%)</option>
                   <option value="0.07">🔉 Nhỏ (7%)</option>
                   <option value="0.04">🔈 Rất nhỏ (4%)</option>
@@ -10392,7 +10393,7 @@
       const dialogue = document.getElementById('auto-dual-voice-mode').value === 'dialogue';
       help.textContent = isPop
         ? 'Sticker bật từ giữa cạnh trái ở vài câu đáp nổi bật. ' + (dialogue ? '' : 'Hợp nhất với Đối thoại / Tung hứng. ')
-          + 'Bỏ chọn Giữ kịch bản cũ nếu muốn viết lời mới.'
+          + 'Nếu bản giọng cũ thiếu mốc người nói, app tạo lại giọng theo lời thoại đã lưu.'
         : 'Hiện sticker theo lượt nói. Cách viết lời thoại nằm ở mục Kiểu chia 2 giọng.';
     }
 
@@ -13514,7 +13515,8 @@
         `💬 Phụ đề: ${m.hide_subtitles ? 'Đã ẩn' : `${m.subtitle_style || 'mặc định'} (${subLangMap[m.subtitle_lang || 'vi'] || m.subtitle_lang || 'vi'})`}`,
         m.sticker_density ? (galleryClipKind(o) === 'Clip ngắn'
           ? '✨ Trang trí · ' + ({off: 'Nhẹ', normal: 'Vừa', rich: 'Nhiều'}[m.sticker_density] || m.sticker_density)
-          : `✨ Sticker: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}`) : '',
+          : `✨ Sticker trang trí: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}`) : '',
+        Number.isInteger(m.speaker_pop_count) ? `🎙️ Điểm nhấn nhân vật: ${m.speaker_pop_count}` : '',
         privacyParts.length ? 'Kiểm tra thêm giấy tờ và chữ nhạy cảm khi duyệt bản chính.' : '',
         privacyParts.length ? `🔒 Riêng tư AI: ${privacyParts.join(' · ')}` : '',
         m.disclaimer_text ? `⚠️ Nhãn cảnh báo: ${m.disclaimer_text}` : '',

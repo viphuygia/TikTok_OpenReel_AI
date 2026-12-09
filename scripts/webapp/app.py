@@ -1230,6 +1230,16 @@ class BrandBriefExtractReq(BaseModel):
     target_duration_sec: float = 25.0
 
 
+class VlogPrivacyRegion(BaseModel):
+    start_sec: float = Field(ge=0, allow_inf_nan=False)
+    end_sec: float = Field(gt=0, allow_inf_nan=False)
+    left: float = Field(ge=0, lt=1)
+    top: float = Field(ge=0, lt=1)
+    right: float = Field(gt=0, le=1)
+    bottom: float = Field(gt=0, le=1)
+    aspect_ratio: Literal["16:9", "9:16"]
+
+
 class OneClickPipelineReq(BaseModel):
     ai_provider: str | None = Field(default=None, pattern="^(agy|codex)$")
     ai_provider_fallback: bool | None = None
@@ -1292,6 +1302,9 @@ class OneClickPipelineReq(BaseModel):
     origin_req: dict[str, Any] | None = None
     preserve_longform_script: bool = False
     rerender_snapshot_name: str = ""
+    snapshot_bgm_volume: float | None = Field(default=None, ge=0, le=1)
+    snapshot_overview_order: list[int] = Field(default_factory=list, max_length=20)
+    snapshot_privacy_regions: list[VlogPrivacyRegion] = Field(default_factory=list, max_length=40)
     promote_full_script_snapshot: str = ""
     overview_enabled: bool = False
     overview_duration_sec: float = 5.0
@@ -8320,6 +8333,13 @@ def _execute_longform_vlog_pipeline(
         plan = dict(snap["plan"])
         ch_script = dict(snap["chapters"])
         spec = dict(snap["spec"])
+        if req.snapshot_overview_order:
+            plan["segments"] = _lf.replace_overview_shots(plan, req.snapshot_overview_order)
+        if req.snapshot_privacy_regions:
+            plan["privacy_regions"] = [
+                *plan.get("privacy_regions", []),
+                *(region.model_dump() for region in req.snapshot_privacy_regions),
+            ]
         req_ar_explicit = str(getattr(req, "aspect_ratio", "") or "").strip()
         cur_ar = req_ar_explicit if req_ar_explicit in ("9:16", "16:9") else str(spec.get("aspect_ratio") or plan.get("aspect_ratio") or req_aspect or "16:9")
         aspect_list = ["16:9", "9:16"] if req_ar_explicit == "both" else [cur_ar]
@@ -8351,6 +8371,8 @@ def _execute_longform_vlog_pipeline(
         elif eff_clip_audio_mode == "off":
             eff_keep_clip_audio = False
         eff_bgm_vol = float(spec.get("bgm_volume") if spec.get("bgm_volume") is not None else (getattr(req, "bgm_volume", 0.13) if getattr(req, "bgm_volume", None) is not None else 0.13))
+        if req.snapshot_bgm_volume is not None:
+            eff_bgm_vol = req.snapshot_bgm_volume
         eff_motion_zoom = bool(spec.get("enable_motion_zoom", getattr(req, "enable_motion_zoom", False)))
         eff_voice_preset = str(spec.get("voice_preset") or getattr(req, "voice_preset", "edge_hoaimy_koc") or "edge_hoaimy_koc")
         eff_secondary_voice = str(spec.get("secondary_voice_preset") or getattr(req, "secondary_voice_preset", "") or "").strip()
@@ -8391,10 +8413,31 @@ def _execute_longform_vlog_pipeline(
         eff_srt_path = snap.get("srt_path")
         eff_audio_cues = spec.get("audio_cues")
         narration_coverage = spec.get("narration_coverage")
+        rebuild_snapshot_voice = (
+            not req_mute_voice and eff_secondary_voice
+            and (spec.get("speaker_badge_style") or getattr(req, "speaker_badge_style", ""))
+            == _lf.SPARSE_SPEAKER_BADGE_STYLE
+            and not (eff_audio_cues or {}).get("speaker_windows")
+        )
+        if rebuild_snapshot_voice and eff_voice_wav:
+            recovered = _recover_longform_voice_cues(proj_ws, eff_voice_wav)
+            if recovered:
+                eff_audio_cues = recovered["audio_cues"]
+                narration_coverage = recovered.get("narration_coverage")
+                rebuild_snapshot_voice = False
         bgm_name = str(spec.get("bgm_track") or "")
         bgm_pick_info = {"reason": str(spec.get("bgm_reason") or "Giữ nguyên nhạc nền từ bản nháp")}
-        bgm_file = PROJECT_ROOT / "06_assets_audio" / "bgm" / Path(bgm_name).name if bgm_name else Path("")
-        if not bgm_name or not bgm_file.exists():
+        bgm_file = PROJECT_ROOT / "06_assets_audio" / "bgm" / Path(bgm_name).name
+        if bgm_name == "longform_multi_bgm.wav":
+            bgm_file = _lf.build_multi_chapter_bgm_wav(
+                plan=plan,
+                chapter_script=ch_script,
+                bgm_dir=PROJECT_ROOT / "06_assets_audio" / "bgm",
+                default_bgm_path=None,
+                out_wav_path=proj_ws / "longform_multi_bgm.wav",
+                ffmpeg_bin=_lf.find_binary("ffmpeg") or "",
+            ) or bgm_file
+        if not bgm_name or not bgm_file.is_file():
             bgm_cand = sorted((PROJECT_ROOT / "06_assets_audio" / "bgm").glob("*.wav"))
             bgm_file = bgm_cand[0] if bgm_cand else bgm_file
 
@@ -8413,11 +8456,28 @@ def _execute_longform_vlog_pipeline(
             step_status=(2, "done", f"✅ Giữ nguyên kịch bản ({len(disp_txt.split())} từ)"),
             percent=44,
         )
-        _update_pipeline(
-            step_status=(3, "done", "✅ Giữ nguyên giọng đọc & phụ đề"),
-            percent=66,
-            log_line=f"[Snapshot 1-1] Giữ nguyên 100% giọng đọc, phụ đề & nhạc nền (`{bgm_file.name if bgm_file.exists() else 'none'}`).",
-        )
+        if rebuild_snapshot_voice:
+            _update_pipeline(
+                step_status=(3, "running", "Tạo lại giọng từ lời thoại đã lưu"),
+                log_line="[Bật mép đúng câu] Bản giọng lưu thiếu mốc người nói. Đang tạo lại giọng và phụ đề từ đúng kịch bản đã lưu.",
+            )
+            sync_voice_clone_files()
+            # Keep generated files alive until the new render snapshot has copied them.
+            snapshot_voice_tmp = tempfile.TemporaryDirectory(prefix="speaker-cues-", dir=proj_ws)
+            eff_voice_wav = Path(snapshot_voice_tmp.name) / "tts_voice.wav"
+            eff_srt_path = Path(snapshot_voice_tmp.name) / "tts_voice.srt"
+            rebuilt = _lf.build_longform_voice_and_srt(
+                chapter_script=ch_script, plan=plan, voice_preset=eff_voice_preset,
+                secondary_voice_preset=eff_secondary_voice, dual_voice_mode=eff_dual_mode,
+                out_wav_path=eff_voice_wav, out_srt_path=eff_srt_path,
+                high_quality_f5=str(req_quality).lower() not in ("360p_draft", "360p", "480p"),
+                phonetic_overrides=snap_lf_cfg.get("phonetic_overrides") or "",
+                content_vibe=eff_vibe, pacing_preset=eff_pacing, cancel_event=PIPELINE_CANCEL_EVENT,
+            )
+            eff_audio_cues = rebuilt.get("audio_cues")
+            narration_coverage = rebuilt.get("narration_coverage")
+        voice_status = "Đã đồng bộ lại giọng và phụ đề" if rebuild_snapshot_voice else "Giữ nguyên giọng và phụ đề"
+        _update_pipeline(step_status=(3, "done", voice_status), percent=66)
     else:
         pacing_log = f" [Tiết tấu: {req_pacing.upper()}]" if req_pacing != "auto" else ""
         _update_pipeline(
@@ -8881,14 +8941,12 @@ def _execute_longform_vlog_pipeline(
         eff_dual_mode = str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower()
         if eff_dual_mode not in ("by_chapter", "alternate_block", "ai_auto", "dialogue"):
             eff_dual_mode = "by_chapter"
-        if req_mute_voice:
-            _update_pipeline(
-                step_status=(3, "done", "Đã tắt giọng đọc (Story)"),
-                percent=66,
-                log_line="[Bước 3/5] Đang bật Ẩn giọng đọc AI — giữ nhạc nền & hiệu ứng.",
-            )
-        elif (
-            (not is_smoke_test and not is_selective_draft)
+        wants_speaker_pops = (
+            bool(eff_secondary_voice)
+            and getattr(req, "speaker_badge_style", "") == _lf.SPARSE_SPEAKER_BADGE_STYLE
+        )
+        reuse_voice = (
+            not req_mute_voice and not is_smoke_test and not is_selective_draft
             and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok)
             and reused_longform_script
             and not bool(getattr(req, "force_tts", False))
@@ -8896,7 +8954,8 @@ def _execute_longform_vlog_pipeline(
             and proj_tts_wav.stat().st_size > 1024
             and proj_tts_srt.exists()
             and proj_tts_srt.stat().st_size > 16
-        ):
+        )
+        if reuse_voice:
             if ckpt_step3_path.exists() and ckpt_step3_path.stat().st_mtime >= proj_tts_wav.stat().st_mtime:
                 try:
                     _ck = json.loads(ckpt_step3_path.read_text(encoding="utf-8"))
@@ -8906,9 +8965,19 @@ def _execute_longform_vlog_pipeline(
                     pass
             if (
                 not (voice_res or {}).get("audio_cues", {}).get("speaker_windows")
-                and getattr(req, "speaker_badge_style", "") == _lf.SPARSE_SPEAKER_BADGE_STYLE
+                and wants_speaker_pops
             ):
                 voice_res = _recover_longform_voice_cues(proj_ws, proj_tts_wav) or voice_res
+                if not (voice_res or {}).get("audio_cues", {}).get("speaker_windows"):
+                    reuse_voice = False
+                    _update_pipeline(log_line="[Bật mép đúng câu] Bản giọng cũ thiếu mốc người nói. Tạo lại giọng từ lời thoại đã lưu.")
+        if req_mute_voice:
+            _update_pipeline(
+                step_status=(3, "done", "Đã tắt giọng đọc (Story)"),
+                percent=66,
+                log_line="[Bước 3/5] Đang bật Ẩn giọng đọc AI — giữ nhạc nền & hiệu ứng.",
+            )
+        elif reuse_voice:
             _update_pipeline(
                 step_status=(3, "done", "✅ Checkpoint: Giữ giọng & phụ đề" if _ckpt_resume_ok else "✅ Giữ nguyên giọng & phụ đề đã có"),
                 percent=66,
@@ -8955,7 +9024,7 @@ def _execute_longform_vlog_pipeline(
             )
             coverage = voice_res["narration_coverage"]
             if (req_pacing == "turbo" and not req_mute_voice and not is_smoke_test and not is_selective_draft
-                    and not req.preserve_longform_script and req.clip_audio_mode != "raw_full"):
+                    and not reused_longform_script and not req.preserve_longform_script and req.clip_audio_mode != "raw_full"):
                 try:
                     sheets_dir = proj_ws / "frames" / "longform_preview"
                     images = tuple(sorted(sheets_dir.glob("*batch*.jpg"))[:2])
@@ -9149,7 +9218,8 @@ def _execute_longform_vlog_pipeline(
         )
         eff_title_on_opening = bool(ins_title_on_opening and op_fp is not None)
 
-        eff_speaker_badge_style = str(getattr(req, "speaker_badge_style", "arrow_handdrawn") or "arrow_handdrawn").strip().lower()
+        saved_badge_style = spec.get("speaker_badge_style") if snap is not None else None
+        eff_speaker_badge_style = str(saved_badge_style or getattr(req, "speaker_badge_style", "") or "arrow_handdrawn").strip().lower()
         if eff_speaker_badge_style not in _lf.SPEAKER_BADGE_STYLES:
             eff_speaker_badge_style = "arrow_handdrawn"
 
@@ -9192,12 +9262,13 @@ def _execute_longform_vlog_pipeline(
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         stk_rendered = sum(1 for ov in overlays if "sticker_" in str(ov.get("path") or ""))
+        speaker_pop_count = None
         _update_pipeline(
             log_line=f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion ({stk_rendered} Sticker Lottie).",
         )
         if eff_speaker_badge_style == _lf.SPARSE_SPEAKER_BADGE_STYLE:
-            pops = sum(Path(ov["path"]).name.startswith("speaker_pop_") for ov in overlays)
-            pop_status = f"{pops} điểm nhấn nhân vật."
+            speaker_pop_count = sum(Path(ov["path"]).name.startswith("speaker_pop_") for ov in overlays)
+            pop_status = f"{speaker_pop_count} điểm nhấn nhân vật."
             if not req_mute_voice and not speaker_cues.get("speaker_windows"):
                 pop_status = "Chưa có mốc đổi người nói cho bản giọng này."
             _update_pipeline(log_line=f"[Bật mép đúng câu] {cur_ar} · {pop_status}")
@@ -9500,6 +9571,7 @@ def _execute_longform_vlog_pipeline(
                 "sticker_density": eff_sticker_density,
                 "sticker_style": eff_sticker_style,
                 "stickers_count": stk_rendered,
+                "speaker_pop_count": speaker_pop_count,
                 "mute_voice": req_mute_voice,
                 "hide_subtitles": req_hide_subs,
                 "keep_clip_audio": eff_keep_clip_audio,
@@ -12782,6 +12854,9 @@ class RerenderQualityReq(BaseModel):
     aspect_ratio: str = ""
     content_vibe: str = ""
     rewrite_for_new_vibe: bool = False
+    bgm_volume: float | None = Field(default=None, ge=0, le=1)
+    overview_order: list[int] = Field(default_factory=list, max_length=20)
+    privacy_regions: list[VlogPrivacyRegion] = Field(default_factory=list, max_length=40)
 
 
 @app.post("/api/outputs/rerender-quality")
@@ -12854,6 +12929,23 @@ def api_rerender_output_quality(req: RerenderQualityReq):
         )
     if target_vibe:
         req_kwargs["content_vibe"] = target_vibe
+    if req.bgm_volume is not None or req.overview_order or req.privacy_regions:
+        snapshot = _load_longform_render_snapshot(p_root / "04_workspace", out_name)
+        if snapshot is None or (target_vibe and rewrite_vibe):
+            raise HTTPException(status_code=400, detail="Các chỉnh sửa này cần bản dựng vlog đã lưu.")
+        if req.overview_order:
+            import longform_vlog as _lf
+            try:
+                _lf.replace_overview_shots(snapshot["plan"], req.overview_order)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        for region in req.privacy_regions:
+            if region.end_sec <= region.start_sec or region.right <= region.left or region.bottom <= region.top:
+                raise HTTPException(status_code=400, detail="Vùng che phải có kích thước và thời lượng dương.")
+        req_kwargs.update(
+            snapshot_bgm_volume=req.bgm_volume, snapshot_overview_order=req.overview_order,
+            snapshot_privacy_regions=req.privacy_regions,
+        )
     if target_vibe and rewrite_vibe:
         req_kwargs["rerender_snapshot_name"] = ""
         req_kwargs["preserve_longform_script"] = False

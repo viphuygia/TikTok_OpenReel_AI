@@ -5989,7 +5989,19 @@ def srt_to_ass_file(
 
     en_texts: list[str] = []
     if sub_lang in ("bilingual", "en") and parsed_events:
-        events_inputs = [ev[2] for ev in parsed_events]
+        # Karaoke splits one sentence across cues. Keep the English sentence stable
+        # across those cues, including older renders without saved caption sentences.
+        events_inputs = []
+        sentence_start = 0
+        for idx, (start, stop, text) in enumerate(parsed_events):
+            following = parsed_events[idx + 1] if idx + 1 < len(parsed_events) else None
+            if (
+                following is None or text.endswith((".", "?", "!", "…"))
+                or following[0] - stop > 0.30 or stop - parsed_events[sentence_start][0] >= 5.0
+            ):
+                sentence = " ".join(row[2] for row in parsed_events[sentence_start:idx + 1])
+                events_inputs.extend([sentence] * (idx + 1 - sentence_start))
+                sentence_start = idx + 1
         translated_spans = [
             (float(row[0]), float(row[1]), str(row[2]))
             for row in (caption_sentences or [])
@@ -7313,6 +7325,7 @@ def _audit_av_sync(
     expected_dur: float,
     expect_audio: bool,
     voice_dur: float = 0.0,
+    trailer_start: float | None = None,
 ) -> dict[str, Any]:
     """Verify video, audio, voiceover, and expected timeline durations align within tight tolerances."""
     res_base: dict[str, Any] = {
@@ -7361,7 +7374,10 @@ def _audit_av_sync(
     av_drift = round(abs(v_dur - a_dur), 3) if (expect_audio and a_dur > 0.0 and v_dur > 0.0) else 0.0
     tl_drift = round(abs(v_dur - float(expected_dur or 0.0)), 3) if (expected_dur > 0.0 and v_dur > 0.0) else 0.0
     v_voice_drift = round(abs(v_dur - float(voice_dur or 0.0)), 3) if (voice_dur > 0.0 and v_dur > 0.0) else 0.0
-    ok = (av_drift <= 0.25) and (tl_drift <= 0.50) and (v_voice_drift <= 0.50)
+    voice_matches_end = v_voice_drift <= 0.50 or (
+        trailer_start is not None and trailer_start - 0.50 <= voice_dur <= v_dur + 0.50
+    )
+    ok = (av_drift <= 0.25) and (tl_drift <= 0.50) and voice_matches_end
     return {
         "ok": ok,
         "video_dur": round(v_dur, 3),
@@ -7390,6 +7406,28 @@ def _measure_vlog_mix(ffmpeg_bin: str, output_path: Path) -> dict[str, float] | 
     except (OSError, subprocess.TimeoutExpired):
         pass
     return None
+
+
+def replace_overview_shots(plan: dict[str, Any], shot_numbers: list[int]) -> list[dict[str, Any]]:
+    """Use existing timeline shots in the opening without moving chapter or audio timings."""
+    segments = list(plan["segments"])
+    slots = [index for index, segment in enumerate(segments) if segment.get("is_overview")]
+    if len(shot_numbers) != len(slots) or any(not 1 <= number <= len(segments) for number in shot_numbers):
+        raise ValueError("Chọn đúng số cảnh mở đầu bằng số thứ tự cảnh có trong timeline.")
+    source_segments = list(segments)
+    for index, number in zip(slots, shot_numbers):
+        slot, source = segments[index], source_segments[number - 1]
+        duration = float(slot["duration"])
+        if float(source["duration"]) < duration:
+            raise ValueError(f"Cảnh {number} ngắn hơn vị trí cần thay trong đoạn mở đầu.")
+        start = float(source["start"])
+        speed = float(source.get("speed") or 1.0)
+        segments[index] = {
+            **slot, "source": source["source"], "abs_path": source["abs_path"],
+            "start": start, "end": start + duration * speed, "speed": speed,
+            "clip_duration_sec": source.get("clip_duration_sec"),
+        }
+    return segments
 
 
 def render_longform_ffmpeg_vlog(
@@ -7933,6 +7971,21 @@ def render_longform_ffmpeg_vlog(
 
             filter_parts: list[str] = []
             cur_v = "0:v"
+            if is_last_pass:
+                for mask_index, region in enumerate(plan.get("privacy_regions") or []):
+                    if region.get("aspect_ratio") != plan.get("aspect_ratio"):
+                        continue
+                    x = math.floor(float(region["left"]) * target_w)
+                    y = math.floor(float(region["top"]) * target_h)
+                    w = math.ceil(float(region["right"]) * target_w) - x
+                    h = math.ceil(float(region["bottom"]) * target_h) - y
+                    start, end = float(region["start_sec"]), float(region["end_sec"])
+                    out_label = f"vprivacy{mask_index}"
+                    filter_parts.append(
+                        f"[{cur_v}]drawbox=x={x}:y={y}:w={w}:h={h}:color=black:t=fill:"
+                        f"enable='gte(t,{start:.6f})*lt(t,{end:.6f})'[{out_label}]"
+                    )
+                    cur_v = out_label
             if is_last_pass and (not bool(disable_vibe_filter)):
                 _ov_p, _ov_kind, _ov_op = _resolve_vibe_overlay_asset(content_vibe)
                 if _ov_p is not None and _ov_p.exists():
@@ -8238,6 +8291,8 @@ def render_longform_ffmpeg_vlog(
             has_clip_bed = False
             has_bgm_bed = False
             raw_full_clip = eff_clip_mode == "raw_full"
+            vlog_music_mix = float(bgm_volume) == 0.32 and has_bgm
+            voice_chain = "aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,apad"
             if keep_clip_audio:
                 if raw_full_clip:
                     filter_parts.append("[0:a]aresample=44100:async=1:first_pts=0,aformat=channel_layouts=stereo[clipa]")
@@ -8255,7 +8310,7 @@ def render_longform_ffmpeg_vlog(
                     )
                 has_clip_bed = True
             if bgm_idx is not None:
-                base_bgm_vol = min(float(bgm_volume), 0.24) if has_voice else float(bgm_volume)
+                base_bgm_vol = min(float(bgm_volume), 0.24) if has_voice and not vlog_music_mix else float(bgm_volume)
                 ov_bgm_win = plan.get("overview_window")
                 is_flash_bgm = (
                     isinstance(ov_bgm_win, (list, tuple))
@@ -8296,34 +8351,35 @@ def render_longform_ffmpeg_vlog(
                 if _is_fast_pace
                 else "[clipa][v_sc_clip]sidechaincompress=threshold=0.038:ratio=1.9:attack=45:release=220:makeup=1[clip_ducked]"
             )
-            _bgm_duck_flt = "[bgma][v_sc_bgm]sidechaincompress=threshold=0.020:ratio=4.0:attack=35:release=380:makeup=1[bgm_ducked]"
+            bgm_duck = "threshold=0.030:ratio=3.0:attack=35:release=250" if vlog_music_mix else "threshold=0.020:ratio=4.0:attack=35:release=380"
+            _bgm_duck_flt = f"[bgma][v_sc_bgm]sidechaincompress={bgm_duck}:makeup=1[bgm_ducked]"
             if voice_idx is not None and has_clip_bed and has_bgm_bed:
                 if raw_full_clip:
-                    filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_bgm][v_mix]")
+                    filter_parts.append(f"[{voice_idx}:a]{voice_chain},asplit=2[v_sc_bgm][v_mix]")
                     filter_parts.append(_bgm_duck_flt)
                     filter_parts.append("[v_mix][clipa][bgm_ducked]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 else:
-                    filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=3[v_sc_clip][v_sc_bgm][v_mix]")
+                    filter_parts.append(f"[{voice_idx}:a]{voice_chain},asplit=3[v_sc_clip][v_sc_bgm][v_mix]")
                     filter_parts.append(_clip_duck_flt)
                     filter_parts.append(_bgm_duck_flt)
                     filter_parts.append("[v_mix][clip_ducked][bgm_ducked]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif voice_idx is not None and has_clip_bed:
                 if raw_full_clip:
-                    filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8[v_mix]")
+                    filter_parts.append(f"[{voice_idx}:a]{voice_chain}[v_mix]")
                     filter_parts.append("[v_mix][clipa]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 else:
-                    filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_clip][v_mix]")
+                    filter_parts.append(f"[{voice_idx}:a]{voice_chain},asplit=2[v_sc_clip][v_mix]")
                     filter_parts.append(_clip_duck_flt)
                     filter_parts.append("[v_mix][clip_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif voice_idx is not None and has_bgm_bed:
-                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc_bgm][v_mix]")
+                filter_parts.append(f"[{voice_idx}:a]{voice_chain},asplit=2[v_sc_bgm][v_mix]")
                 filter_parts.append(_bgm_duck_flt)
                 filter_parts.append("[v_mix][bgm_ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif voice_idx is not None:
-                filter_parts.append(f"[{voice_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,alimiter=limit=0.95[aout]")
+                filter_parts.append(f"[{voice_idx}:a]{voice_chain},alimiter=limit=0.95[aout]")
                 a_map = "[aout]"
             elif has_clip_bed and has_bgm_bed:
                 filter_parts.append("[clipa][bgma]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
@@ -8333,6 +8389,10 @@ def render_longform_ffmpeg_vlog(
             elif has_bgm_bed:
                 a_map = "[bgma]"
 
+            if a_map:
+                headroom = ",aresample=44100,alimiter=limit=0.84:level=0:latency=1" if vlog_music_mix else ""
+                filter_parts.append(f"{a_map}apad{headroom}[a_master]")
+                a_map = "[a_master]"
             if filter_parts:
                 comp_cmd.extend(["-filter_complex", ";".join(filter_parts)])
             comp_cmd.extend(["-map", v_map])
@@ -8378,12 +8438,14 @@ def render_longform_ffmpeg_vlog(
         if (voice_wav and voice_wav.exists())
         else 0.0
     )
+    trailer_window = plan.get("trailer_window")
     final_audit = _audit_av_sync(
         ffprobe_bin,
         output_mp4,
         expected_dur=float(plan.get("target_duration_sec") or 0.0),
         expect_audio=bool(keep_clip_audio or _voice_fin_d > 0.0 or (bgm_path and bgm_path.exists() and float(bgm_volume) > 0.001)),
         voice_dur=_voice_fin_d,
+        trailer_start=float(trailer_window[0]) if trailer_window else None,
     )
     if seg_cache_dir is not None and output_mp4.exists() and output_mp4.stat().st_size > 10_000:
         shutil.rmtree(seg_cache_dir, ignore_errors=True)
