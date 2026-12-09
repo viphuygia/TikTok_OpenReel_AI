@@ -1272,16 +1272,19 @@
 
   <!-- Resource Governor (CPU/GPU/Schedule) Modal -->
   <div id="resource-profile-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeResourceProfileModal()">
-    <div class="w-full max-w-lg bg-studio-card border border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
-      <div class="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-2 bg-amber-950/20">
+    <div class="w-full max-w-lg max-h-[calc(100dvh-2rem)] bg-studio-card border border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+      <div class="shrink-0 px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-2 bg-amber-950/20">
         <div>
           <h3 class="text-sm sm:text-base font-semibold text-amber-100">⚡ Giới hạn CPU / GPU &amp; Lịch chạy đêm</h3>
-          <p id="rp-vram-status" class="text-[11px] text-zinc-400">Đang kiểm tra VRAM GPU...</p>
-          <p id="rp-system-metrics" class="text-[11px] text-zinc-400"></p>
+          <p id="rp-vram-status" class="text-[11px] text-zinc-300"></p>
         </div>
         <button type="button" onclick="closeResourceProfileModal()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Đóng</button>
       </div>
-      <div class="p-5 space-y-3 text-xs">
+      <div class="p-5 space-y-3 text-xs min-h-0 overflow-y-auto">
+        <div class="rounded-xl bg-zinc-900/90 border border-zinc-700 p-2.5 space-y-1">
+          <p id="rp-system-metrics" class="text-xs text-zinc-200 whitespace-pre-line break-words">Đang lấy số liệu máy render…</p>
+          <p id="rp-metrics-time" class="text-[11px] text-zinc-400"></p>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <label class="flex items-start gap-2 p-2.5 rounded-xl bg-zinc-900/90 border border-zinc-700 cursor-pointer hover:border-emerald-400/60">
             <input type="radio" name="rp-mode" value="eco" onchange="toggleRpScheduleRow()" class="mt-0.5 accent-emerald-500" />
@@ -1337,7 +1340,7 @@
           <input id="rp-vram-reserve" type="number" min="1024" max="4096" step="100" value="1800" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-white mono" />
         </div>
       </div>
-      <div class="px-5 py-3 border-t border-zinc-800 bg-zinc-950/70 flex justify-end gap-2">
+      <div class="shrink-0 px-5 py-3 border-t border-zinc-800 bg-zinc-950/70 flex justify-end gap-2">
         <button type="button" onclick="closeResourceProfileModal()" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Hủy</button>
         <button type="button" onclick="saveResourceProfile()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-500 hover:from-amber-500 hover:to-orange-400 text-xs font-semibold text-white">💾 Lưu chế độ tài nguyên</button>
       </div>
@@ -7972,22 +7975,12 @@
       await runOneClickPipeline(batchMode === 'batch3', projectIds);
     }
 
-    async function loadResourceProfile() {
+    async function loadResourceProfile(includeMetrics = false) {
       try {
-        const res = await api('/api/system/resource-profile');
+        const res = await api(`/api/system/resource-profile?include_metrics=${includeMetrics}`);
         const lim = res?.limits || {};
         const badge = document.getElementById('badge-resource-mode');
-        const measures = res?.measures || {};
-        const vram = lim.vram || {};
         state.resourceEffectiveMode = lim.effective_mode;
-        const metrics = [
-          Number.isFinite(measures.cpu_percent) ? 'CPU ' + measures.cpu_percent + '%' : 'CPU chưa có số liệu',
-          Number.isFinite(vram.gpu_percent) ? 'GPU ' + vram.gpu_percent + '%' : 'GPU chưa có số liệu',
-          vram.available ? 'VRAM trống ' + vram.free_mb + '/' + vram.total_mb + ' MB' : '',
-          Number.isFinite(measures.disk_mb_sec) ? 'Ổ đĩa ' + measures.disk_mb_sec + ' MiB/s' : 'Ổ đĩa chưa có số liệu',
-        ].filter(Boolean).join(' · ');
-        const rpMetrics = document.getElementById('rp-system-metrics');
-        if (rpMetrics) rpMetrics.textContent = metrics + (measures.measured_at ? ' · ' + new Date(measures.measured_at * 1000).toLocaleTimeString('vi-VN') : '');
         if (badge) {
           const labels = { eco: '🌿 Êm', balanced: '⚖️ Cân bằng', turbo: '🚀 Tối đa' };
           badge.textContent = `⚡ Tài nguyên · ${labels[lim.effective_mode] || 'Chưa rõ'}`;
@@ -7996,6 +7989,53 @@
       } catch (_) {
         return null;
       }
+    }
+
+    function renderResourceMetrics(res) {
+      const measures = res?.measures || {};
+      const lim = res?.limits || {};
+      const gpu = lim.vram || {};
+      const metricLines = document.getElementById('rp-system-metrics');
+      const moment = document.getElementById('rp-metrics-time');
+      const status = document.getElementById('rp-vram-status');
+      const modeLabels = { eco: 'Êm', balanced: 'Cân bằng', turbo: 'Tối đa' };
+      const mode = modeLabels[lim.effective_mode];
+      status.textContent = mode ? `Đang áp dụng ${mode}` : 'Chưa đọc được chế độ tài nguyên';
+      if (!measures.measured_at) {
+        metricLines.textContent = res?.sample_pending ? 'Đang lấy số liệu máy render…' : 'Chưa lấy được số liệu máy render.';
+        moment.textContent = '';
+        return;
+      }
+      const percent = value => Number.isFinite(value) ? `${value}%` : 'chưa có dữ liệu';
+      const gb = value => (value / 1024).toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+      const specs = [measures.cpu_name,
+        measures.cpu_cores && measures.cpu_threads ? `${measures.cpu_cores} nhân / ${measures.cpu_threads} luồng` : ''
+      ].filter(Boolean).join(' · ');
+      const ram = Number.isFinite(measures.ram_used_mb) && Number.isFinite(measures.ram_total_mb)
+        ? `${gb(measures.ram_used_mb)} / ${gb(measures.ram_total_mb)} GiB` : 'chưa có dữ liệu';
+      const temperature = Number.isFinite(gpu.temperature_c) ? `${gpu.temperature_c} °C` : 'chưa có dữ liệu';
+      metricLines.textContent = [
+        `CPU ${percent(measures.cpu_percent)}${specs ? ' · ' + specs : ''}`,
+        `RAM ${ram}`,
+        `GPU ${percent(gpu.gpu_percent)} · Nhiệt độ ${temperature} · NVENC ${percent(gpu.encoder_percent)}`,
+        gpu.available ? `VRAM trống ${gb(gpu.free_mb)} / ${gb(gpu.total_mb)} GiB` : 'VRAM chưa có dữ liệu',
+        Number.isFinite(measures.disk_mb_sec) ? `Ổ đĩa ${measures.disk_mb_sec} MiB/s` : 'Ổ đĩa chưa có dữ liệu',
+      ].join('\n');
+      moment.textContent = `Đo lúc ${new Date(measures.measured_at * 1000).toLocaleTimeString('vi-VN')}${res.sample_pending ? ' · Đang cập nhật' : ''}`;
+      if (mode && gpu.available) {
+        status.textContent += ` · Tối đa ${lim.ffmpeg_workers} FFmpeg, Remotion ${lim.remotion_concurrency}`;
+      }
+    }
+
+    function scheduleResourceMetrics(generation, samplePending) {
+      state.resourceMetricsTimer = setTimeout(async () => {
+        if (state.resourceMetricsGeneration !== generation) return;
+        if (document.hidden) return scheduleResourceMetrics(generation, false);
+        const res = await loadResourceProfile(true);
+        if (state.resourceMetricsGeneration !== generation) return;
+        renderResourceMetrics(res);
+        scheduleResourceMetrics(generation, res?.sample_pending);
+      }, samplePending ? 1000 : 15000);
     }
 
     function toggleRpScheduleRow() {
@@ -8007,11 +8047,15 @@
     async function openResourceProfileModal() {
       const modal = document.getElementById('resource-profile-modal');
       if (!modal) return;
+      clearTimeout(state.resourceMetricsTimer);
+      const generation = state.resourceMetricsGeneration = (state.resourceMetricsGeneration || 0) + 1;
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      const res = await loadResourceProfile();
+      document.getElementById('rp-system-metrics').textContent = 'Đang lấy số liệu máy render…';
+      document.getElementById('rp-metrics-time').textContent = '';
+      const res = await loadResourceProfile(true);
+      if (state.resourceMetricsGeneration !== generation) return;
       const prof = res?.profile || { mode: 'balanced', day_start_time: '08:00', night_start_time: '22:00', day_mode: 'eco', night_mode: 'turbo', vram_reserve_mb: 1800 };
-      const lim = res?.limits || {};
       const radio = document.querySelector(`input[name="rp-mode"][value="${prof.mode || 'balanced'}"]`);
       if (radio) radio.checked = true;
       const dt = document.getElementById('rp-day-time');
@@ -8025,18 +8069,15 @@
       if (nm) nm.value = String(prof.night_mode || 'turbo');
       if (vr) vr.value = String(prof.vram_reserve_mb ?? 1800);
       toggleRpScheduleRow();
-      const vSt = document.getElementById('rp-vram-status');
-      if (vSt) {
-        const vram = lim.vram || {};
-        vSt.textContent = vram.available
-          ? `GPU VRAM trống: ${vram.free_mb} / ${vram.total_mb} MB · Đang áp dụng: ${lim.effective_mode} (${lim.ffmpeg_workers} tiến trình FFmpeg tối đa, Remotion=${lim.remotion_concurrency})`
-          : `Đang áp dụng: ${lim.effective_mode || 'balanced'} (${lim.ffmpeg_workers || 2} tiến trình FFmpeg tối đa)`;
-      }
+      renderResourceMetrics(res);
+      scheduleResourceMetrics(generation, res?.sample_pending);
     }
 
     function closeResourceProfileModal() {
       const modal = document.getElementById('resource-profile-modal');
       if (!modal) return;
+      state.resourceMetricsGeneration = (state.resourceMetricsGeneration || 0) + 1;
+      clearTimeout(state.resourceMetricsTimer);
       modal.classList.add('hidden');
       modal.classList.remove('flex');
     }

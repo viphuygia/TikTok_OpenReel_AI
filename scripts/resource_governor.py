@@ -145,23 +145,27 @@ def resolve_effective_mode(
     return day_m if (cur_min >= day_min or cur_min < night_min) else night_m
 
 
-def get_gpu_vram_info() -> dict[str, int | bool]:
+def get_gpu_vram_info(*, include_metrics: bool = False) -> dict[str, int | bool]:
     """Query live free/total GPU VRAM (MB) via nvidia-smi."""
+    fields = "memory.free,memory.total,utilization.gpu"
+    if include_metrics:
+        fields += ",temperature.gpu,utilization.encoder"
     try:
         res = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.free,memory.total,utilization.gpu", "--format=csv,noheader,nounits"],
+            ["nvidia-smi", f"--query-gpu={fields}", "--format=csv,noheader,nounits"],
             capture_output=True,
             text=True,
             timeout=4,
         )
         if res.returncode == 0 and res.stdout:
             first = res.stdout.strip().splitlines()[0]
-            parts = [int(x.strip()) for x in first.split(",")[:2]]
+            values = [field.strip() for field in first.split(",")]
+            parts = [int(value) for value in values[:2]]
             if len(parts) == 2 and parts[1] > 0:
                 info = {"available": True, "free_mb": parts[0], "total_mb": parts[1]}
-                gpu_pct = first.split(",")[-1].strip()
-                if gpu_pct.isdigit():
-                    info["gpu_percent"] = int(gpu_pct)
+                for key, value in zip(("gpu_percent", "temperature_c", "encoder_percent"), values[2:]):
+                    if value.isdigit():
+                        info[key] = int(value)
                 return info
     except Exception:
         pass
@@ -188,11 +192,14 @@ def get_effective_limits(
     target_max_dim: int = 1920,
     is_nvenc: bool = True,
     now_hour: int | None = None,
+    vram_sample: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute safe CPU/GPU/VRAM concurrency & priority limits for the current mode."""
     prof = load_resource_profile()
     eff_mode = resolve_effective_mode(prof, now_hour=now_hour)
-    vram = get_gpu_vram_info() if is_nvenc else {"available": False, "free_mb": 0, "total_mb": 0}
+    vram = vram_sample
+    if vram is None:
+        vram = get_gpu_vram_info() if is_nvenc else {"available": False, "free_mb": 0, "total_mb": 0}
     reserve_mb = int(prof.get("vram_reserve_mb", 1800))
     cpu_cnt = max(2, int(os.cpu_count() or 4))
     is_4k = int(target_max_dim or 1920) >= 3000

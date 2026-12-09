@@ -11747,55 +11747,101 @@ class ResourceProfileReq(BaseModel):
 _RESOURCE_SAMPLE_LOCK = threading.Lock()
 _resource_sample_at = float("-inf")
 _resource_sample: dict[str, Any] = {}
+_resource_sample_running = False
 _resource_disk_sample: tuple[float, int] | None = None
 
 
-def _sample_system_resources(get_limits: Any) -> dict[str, Any]:
-    global _resource_sample_at, _resource_sample, _resource_disk_sample
-    with _RESOURCE_SAMPLE_LOCK:
-        now = time.monotonic()
-        if now - _resource_sample_at < 10:
-            return _resource_sample
-        limits = get_limits(target_max_dim=3840, is_nvenc=True)
-        measures: dict[str, Any] = {"measured_at": int(time.time())}
+@lru_cache(maxsize=1)
+def _resource_cpu_specs() -> dict[str, Any]:
+    specs: dict[str, Any] = {"cpu_threads": os.cpu_count()}
+    try:
+        import psutil
+        specs["cpu_cores"] = psutil.cpu_count(logical=False)
+    except (ImportError, OSError, RuntimeError):
+        pass
+    if sys.platform == "win32":
         try:
-            import psutil
-            measures["cpu_percent"] = psutil.cpu_percent(interval=0.1)
-            disk = psutil.disk_io_counters()
-            if disk is not None:
-                total = disk.read_bytes + disk.write_bytes
-                if _resource_disk_sample is not None:
-                    started, seen = _resource_disk_sample
-                    measures["disk_mb_sec"] = round(max(0, total - seen) / (now - started) / 1048576, 1)
-                _resource_disk_sample = (now, total)
-        except (ImportError, OSError, RuntimeError):
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                name, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+            specs["cpu_name"] = str(name).strip()
+        except OSError:
             pass
-        _resource_sample_at = now
-        _resource_sample = {"limits": limits, "measures": measures}
-        return _resource_sample
+    return specs
+
+
+def _collect_system_resources(get_gpu: Any) -> None:
+    global _resource_sample_at, _resource_sample, _resource_disk_sample, _resource_sample_running
+    gpu: dict[str, Any] = {"available": False, "free_mb": 0, "total_mb": 0}
+    measures: dict[str, Any] = {}
+    try:
+        gpu = get_gpu(include_metrics=True)
+        measures.update(_resource_cpu_specs())
+        import psutil
+        measures["cpu_percent"] = psutil.cpu_percent(interval=0.1)
+        ram = psutil.virtual_memory()
+        measures["ram_total_mb"] = round(ram.total / 1048576)
+        measures["ram_used_mb"] = round((ram.total - ram.available) / 1048576)
+        disk = psutil.disk_io_counters()
+        if disk is not None:
+            now = time.monotonic()
+            total = disk.read_bytes + disk.write_bytes
+            if _resource_disk_sample is not None:
+                started, seen = _resource_disk_sample
+                if now > started:
+                    measures["disk_mb_sec"] = round(max(0, total - seen) / (now - started) / 1048576, 1)
+            _resource_disk_sample = (now, total)
+    except (ImportError, OSError, RuntimeError):
+        pass
+    finally:
+        with _RESOURCE_SAMPLE_LOCK:
+            _resource_sample = {"vram": gpu, "measures": {**measures, "measured_at": int(time.time())}}
+            _resource_sample_at = time.monotonic()
+            _resource_sample_running = False
+
+
+def _sample_system_resources(get_gpu: Any) -> tuple[dict[str, Any], bool]:
+    global _resource_sample_running
+    with _RESOURCE_SAMPLE_LOCK:
+        launch = not _resource_sample_running and time.monotonic() - _resource_sample_at >= 10
+        if launch:
+            _resource_sample_running = True
+        sample, pending = _resource_sample, _resource_sample_running
+    if launch:
+        try:
+            threading.Thread(target=_collect_system_resources, args=(get_gpu,), daemon=True).start()
+        except RuntimeError:
+            with _RESOURCE_SAMPLE_LOCK:
+                _resource_sample_running = False
+            pending = False
+    return sample, pending
 
 
 @app.get("/api/system/resource-profile")
-def api_get_resource_profile():
+def api_get_resource_profile(include_metrics: bool = True):
     try:
-        from resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim
+        from resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim, get_gpu_vram_info
     except ImportError:
-        from scripts.resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim
+        from scripts.resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim, get_gpu_vram_info
     prof = _load_rp()
-    return {"ok": True, "profile": prof, **_sample_system_resources(_get_lim)}
+    sample, pending = _sample_system_resources(get_gpu_vram_info) if include_metrics else ({}, False)
+    limits = _get_lim(
+        target_max_dim=3840, vram_sample=sample.get("vram", {"available": False, "free_mb": 0, "total_mb": 0}),
+    )
+    return {
+        "ok": True, "profile": prof, "limits": limits,
+        "measures": sample.get("measures", {}), "sample_pending": pending,
+    }
 
 
 @app.post("/api/system/resource-profile")
 def api_save_resource_profile(req: ResourceProfileReq):
-    global _resource_sample_at
     try:
         from resource_governor import save_resource_profile as _save_rp, get_effective_limits as _get_lim
     except ImportError:
         from scripts.resource_governor import save_resource_profile as _save_rp, get_effective_limits as _get_lim
     prof = _save_rp(req.model_dump())
-    with _RESOURCE_SAMPLE_LOCK:
-        _resource_sample_at = float("-inf")
-    limits = _get_lim(target_max_dim=3840, is_nvenc=True)
+    limits = _get_lim(target_max_dim=3840, is_nvenc=False)
     return {"ok": True, "profile": prof, "limits": limits}
 
 
