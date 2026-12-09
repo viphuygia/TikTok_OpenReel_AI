@@ -422,6 +422,13 @@
                   <button type="button" onclick="loadLongformClips()" class="text-[11px] text-amber-300 hover:text-amber-200">Làm mới</button>
                 </div>
               </div>
+              <div id="longform-order-notice" class="hidden rounded-lg border border-amber-500/40 bg-amber-950/35 p-2.5 text-[11px] text-amber-100 space-y-2">
+                <div id="longform-order-warning" role="status" class="break-words"></div>
+                <div id="longform-order-actions" class="flex flex-wrap gap-2">
+                  <button type="button" onclick="sortLongformClipsByRecordedDate(true)" class="min-h-11 rounded-lg border border-amber-500/45 bg-amber-500/15 px-3 font-semibold">Sắp từ cũ đến mới</button>
+                  <button type="button" onclick="keepLongformClipOrder()" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 font-semibold text-zinc-200">Giữ thứ tự thủ công</button>
+                </div>
+              </div>
               <div id="longform-clip-list" class="max-h-40 overflow-y-auto space-y-1 pr-1"></div>
             </div>
             <div class="space-y-2.5">
@@ -7262,7 +7269,7 @@
       const request = state.autoProjectChecklistRequest = (state.autoProjectChecklistRequest || 0) + 1;
       const isLong = state.pipelineCategory === 'long_vlog';
       const lockedMap = {};
-      if (state._seriesLocked && Array.isArray(state._seriesEpisodes)) {
+      if (!state.editingQueueJob && state._seriesLocked && Array.isArray(state._seriesEpisodes)) {
         state._seriesEpisodes.forEach((ep, idx) => {
           lockedMap[ep.project_id] = `${idx + 1}/${state._seriesEpisodes.length}`;
         });
@@ -7636,6 +7643,7 @@
     }
 
     async function openAutoPipelineModal(preferredProjectId = '') {
+      document.getElementById('shortform-projects-box')?.classList.toggle('hidden', !!(preferredProjectId && state.editingQueueJob));
       try {
         const saved360 = localStorage.getItem('openreel_auto_360p');
         const el360 = document.getElementById('chk-auto-render-360p');
@@ -7726,6 +7734,7 @@
 
     function closeAutoPipelineModal() {
       state.editingQueueJob = null;
+      document.querySelectorAll('#auto-pipeline-modal option[data-queue-saved]').forEach(option => option.remove());
       updateAutoModalMixUi();
       if (typeof renderAutoQueuePanel === 'function') renderAutoQueuePanel();
       const m = document.getElementById('auto-pipeline-modal');
@@ -8520,7 +8529,7 @@
         try {
           const res = await api(`/api/pipeline/history/${encodeURIComponent(String(key))}`);
           const hItem = res.item || {};
-          jobData = { ...(hItem.req || {}), ...(hItem.summary || {}) };
+          jobData = { ...(hItem.summary || {}), ...(hItem.req || {}) };
           projName = hItem.project_name || hItem.project_id || String(key);
           state.editingQueueJob = {
             sourceType: 'history',
@@ -8535,7 +8544,8 @@
       } else {
         try {
           const res = await api(`/api/pipeline/queue/${encodeURIComponent(String(key))}`);
-          jobData = res.job || {};
+          if (!res.config) return toast('Máy chạy app chưa trả cấu hình đầy đủ. Cập nhật app rồi mở lại tác vụ.', 'warn');
+          jobData = { ...(res.job || {}), ...res.config };
           projName = jobData.project_name || jobData.project_id || String(key);
           state.editingQueueJob = {
             sourceType: 'live',
@@ -8549,15 +8559,18 @@
       }
       state.editingOutput = null;
       document.getElementById('edit-output-advanced-box')?.classList.add('hidden');
-      const targetPid = state.editingQueueJob.projectId || state.activeProjectId || '';
+      const qCtx = state.editingQueueJob;
+      const targetPid = qCtx.projectId || state.activeProjectId || '';
+      const category = (jobData.pipeline_category === 'short_tiktok' || jobData.pipeline_category === 'long_vlog')
+        ? jobData.pipeline_category : (Number(jobData.target_duration_sec || 0) > 90 ? 'long_vlog' : 'short_tiktok');
+      qCtx.orderedClips = jobData.ordered_clips || [];
       await openAutoPipelineModal(targetPid);
-      if (typeof loadBgmTracks === 'function') await loadBgmTracks();
-      applyModalConfigToDom({
-        ...jobData,
-        pipeline_category: (jobData.pipeline_category === 'short_tiktok' || jobData.pipeline_category === 'long_vlog')
-          ? jobData.pipeline_category
-          : (Number(jobData.target_duration_sec || 0) > 90 ? 'long_vlog' : 'short_tiktok'),
-      });
+      if (state.pipelineCategory !== category) await selectPipelineCategory(category, targetPid);
+      if (state.editingQueueJob !== qCtx) return;
+      state.activeConfigProjId = targetPid;
+      document.getElementById('multi-proj-pager')?.classList.add('hidden');
+      applyModalConfigToDom({ ...jobData, project_id: targetPid, pipeline_category: category });
+      qCtx.initial = buildCurrentAutoPipelinePayload(false, [targetPid]);
       const confirmBtn = document.getElementById('btn-confirm-auto-pipeline');
       if (confirmBtn) {
         confirmBtn.textContent = sourceType === 'history'
@@ -8574,17 +8587,28 @@
 
     async function saveUnifiedQueueJobEdit() {
       const qCtx = state.editingQueueJob;
-      if (!qCtx) return;
+      if (!qCtx?.initial) return;
       const targetPid = qCtx.projectId || state.activeConfigProjId || getActiveModalProjectId();
       if (state.pipelineCategory === 'long_vlog' && !requireLongformTimelines([targetPid])) return;
-      if (state.activeConfigProjId) {
-        captureCurrentModalConfig(state.activeConfigProjId);
-      }
       const fullPayload = buildCurrentAutoPipelinePayload(false, targetPid ? [targetPid] : []);
-      const updates = { ...fullPayload };
+      const updates = Object.fromEntries(Object.entries(fullPayload).filter(
+        ([key, value]) => JSON.stringify(value) !== JSON.stringify(qCtx.initial[key]),
+      ));
       delete updates.project_ids;
       delete updates.project_configs;
       delete updates.sync;
+      if (!qCtx.timelineEdited && fullPayload.pipeline_category === qCtx.initial.pipeline_category) delete updates.ordered_clips;
+      if (!Object.keys(updates).length && qCtx.sourceType !== 'history') {
+        closeAutoPipelineModal();
+        return toast('Cấu hình tác vụ giữ nguyên.', 'info');
+      }
+      const changesTimeline = Object.keys(updates).some(key => [
+        'ordered_clips', 'target_duration_sec', 'auto_fit_duration', 'aspect_ratio', 'quality_preset',
+        'content_vibe', 'pacing_preset', 'overview_enabled', 'overview_mode', 'overview_duration_sec',
+        'trailer_enabled', 'trailer_next_project_id', 'trailer_clip_rels', 'trailer_label',
+      ].includes(key));
+      if (qCtx.sourceType !== 'local' && qCtx.initial.pipeline_category === 'long_vlog'
+          && changesTimeline && !confirm('Thay đổi này sẽ tính lại timeline và các bước phụ thuộc khi chạy tiếp. Tiếp tục lưu?')) return;
 
       if (qCtx.sourceType === 'history') {
         try {
@@ -8607,10 +8631,10 @@
         const item = (state._renderQueue || [])[qCtx.idx];
         if (!item) return closeAutoPipelineModal();
         item.payload = { ...(item.payload || {}), ...updates };
-        item.durationSec = updates.target_duration_sec;
-        item.pipelineCategory = updates.pipeline_category;
-        item.vibeId = updates.content_vibe;
-        item.vibeLabel = getVibeLabel(updates.content_vibe);
+        item.durationSec = item.payload.target_duration_sec;
+        item.pipelineCategory = item.payload.pipeline_category;
+        item.vibeId = item.payload.content_vibe;
+        item.vibeLabel = getVibeLabel(item.vibeId);
         closeAutoPipelineModal();
         renderAutoQueuePanel();
         toast('💾 Đã cập nhật toàn bộ cấu hình trong hàng đợi!', 'success');
@@ -8893,6 +8917,7 @@
     function captureCurrentModalConfig(pid) {
       if (!pid) return null;
       const prev = state.projConfigMap[pid] || {};
+      if (state.editingQueueJob) return prev;
       const briefInput = document.getElementById('longform-topic-note');
       const ownsBrief = briefInput?.dataset.projectId === pid;
       const isLong = state.pipelineCategory === 'long_vlog';
@@ -9003,7 +9028,17 @@
 
     function applyModalConfigToDom(cfg) {
       if (!cfg) return;
-      const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = String(v); };
+      const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (!el || v === undefined || v === null) return;
+        const value = String(v);
+        if (state.editingQueueJob && el.tagName === 'SELECT' && !Array.from(el.options).some(option => option.value === value)) {
+          const option = new Option(value || 'Không chọn', value);
+          option.dataset.queueSaved = 'true';
+          el.add(option);
+        }
+        el.value = value;
+      };
       const setChk = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.checked = !!v; };
 
       if (cfg.pipeline_category && cfg.pipeline_category !== state.pipelineCategory && typeof selectPipelineCategory === 'function') {
@@ -9415,15 +9450,18 @@
       const trOn = !!document.getElementById('chk-trailer-enabled')?.checked;
       if (!trOn) return;
       const targetPid = document.getElementById('longform-trailer-next-proj')?.value || state.activeConfigProjId || state.activeProjectId || '';
+      const request = state.trailerSourceRequest = (state.trailerSourceRequest || 0) + 1;
       if (resetSelection) state.trailerSelectedRels = [];
       try {
         const url = targetPid ? `/api/longform/clips?project_id=${encodeURIComponent(targetPid)}` : '/api/longform/clips';
         const res = await api(url);
+        if (request !== state.trailerSourceRequest) return;
         state.trailerSourceClips = res.clips || [];
         const validSet = new Set(state.trailerSourceClips.map(c => c.rel_path));
-        state.trailerSelectedRels = (state.trailerSelectedRels || []).filter(r => validSet.has(r));
+        if (!state.editingQueueJob) state.trailerSelectedRels = (state.trailerSelectedRels || []).filter(r => validSet.has(r));
         renderTrailerClipPicker();
       } catch (e) {
+        if (request !== state.trailerSourceRequest) return;
         state.trailerSourceClips = [];
         renderTrailerClipPicker();
       }
@@ -9931,8 +9969,16 @@
         try {
           const res = await api(`/api/longform/clips?project_id=${encodeURIComponent(pid)}`);
           if (res.project_id !== pid || !Array.isArray(res.clips)) throw new Error('Timeline thuộc project khác');
-          const timeline = { clips: res.clips, duration: Number(res.total_duration_sec || 0) };
+          const timeline = { clips: res.clips, duration: Number(res.total_duration_sec || 0), savedOrder: res.saved_order || [] };
           state.longformTimelines.set(pid, timeline);
+          if (state.editingQueueJob?.projectId === pid) {
+            const edit = state.editingQueueJob;
+            const order = edit.timeline?.clips.map(c => c.rel_path) || edit.orderedClips;
+            const positions = new Map((order || []).map((name, i) => [name.replaceAll('\\', '/'), i]));
+            const clips = [...timeline.clips];
+            clips.sort((a, b) => (positions.get(a.rel_path) ?? Infinity) - (positions.get(b.rel_path) ?? Infinity));
+            edit.timeline = { ...timeline, clips, savedOrder: edit.orderedClips?.length ? edit.orderedClips : timeline.savedOrder };
+          }
           return timeline;
         } catch {
           state.longformTimelines.delete(pid);
@@ -9945,9 +9991,14 @@
       return request;
     }
 
+    function getModalLongformTimeline(pid) {
+      return (state.editingQueueJob?.projectId === pid && state.editingQueueJob.timeline)
+        || state.longformTimelines.get(pid);
+    }
+
     function showLongformTimeline(pid, status = '') {
       if (pid !== getActiveModalProjectId()) return;
-      const timeline = status ? null : state.longformTimelines.get(pid);
+      const timeline = status ? null : getModalLongformTimeline(pid);
       state.longformTimelineProjectId = timeline ? pid : '';
       state.longformClips = timeline?.clips || [];
       const message = status || 'Chưa tải được timeline. Bấm Làm mới để thử lại.';
@@ -9955,11 +10006,14 @@
       if (totEl) totEl.textContent = timeline ? `${timeline.clips.length} clip · Tổng ${Math.round(timeline.duration)}s` : message;
       const listEl = document.getElementById('longform-clip-list');
       if (timeline) renderLongformClipList();
-      else if (listEl) listEl.replaceChildren();
+      else {
+        listEl?.replaceChildren();
+        document.getElementById('longform-order-notice')?.classList.add('hidden');
+      }
     }
 
     function getLongformClipOrder(pid) {
-      return state.longformTimelines.get(pid)?.clips.map(c => c.rel_path) || [];
+      return getModalLongformTimeline(pid)?.clips.map(c => c.rel_path) || [];
     }
 
     function requireLongformTimelines(projectIds, requireCurrent = true) {
@@ -9987,6 +10041,7 @@
         const [timeline, stRes] = await Promise.all([fetchLongformTimeline(pid, true), api(stUrl).catch(() => ({}))]);
         if (pageRequest !== state.longformPageRequest || pid !== getActiveModalProjectId()) return;
         if (!timeline) return showLongformTimeline(pid);
+        if (state.editingQueueJob?.projectId === pid) return showLongformTimeline(pid);
         const cfg = stRes?.config || {};
         const tEl = document.getElementById('longform-title');
         const nEl = document.getElementById('longform-topic-note');
@@ -10122,6 +10177,7 @@
       const listEl = document.getElementById('longform-clip-list');
       if (!listEl) return;
       const clips = state.longformClips || [];
+      renderLongformOrderNotice();
       if (!clips.length) {
         listEl.innerHTML = '<div class="text-[11px] text-zinc-500 p-2 border border-dashed border-zinc-800 rounded-lg">Chưa có video thô trong 02_video_tho/.</div>';
         return;
@@ -10143,10 +10199,44 @@
       `).join('');
     }
 
+    function renderLongformOrderNotice() {
+      const panel = document.getElementById('longform-order-notice');
+      const warning = document.getElementById('longform-order-warning');
+      const actions = document.getElementById('longform-order-actions');
+      if (!panel || !warning || !actions) return;
+      const timeline = getModalLongformTimeline(state.longformTimelineProjectId);
+      const clips = timeline?.clips || [];
+      const known = clips.filter(clip => Number(clip.recorded_ts) > 0);
+      const backwards = known.flatMap((clip, i) => i && Number(known[i - 1].recorded_ts) - Number(clip.recorded_ts) > 5
+        ? [[known[i - 1], clip]] : []);
+      const order = new Set((timeline?.savedOrder || []).map(name => name.replaceAll('\\', '/')));
+      const available = new Set(clips.map(clip => clip.rel_path));
+      const appended = order.size ? clips.filter(clip => !order.has(clip.rel_path)).length : 0;
+      const removed = [...order].filter(path => !available.has(path)).length;
+      const approved = timeline?.acknowledgedOrder === JSON.stringify([...available]);
+      const first = backwards[0];
+      const messages = [];
+      if (first) messages.push(approved ? 'Giữ thứ tự thủ công cho danh sách này.'
+        : `⚠️ ${backwards.length} chỗ giờ quay đi lùi. Ví dụ ${first[0].rel_path} (${first[0].recorded_display}) → ${first[1].rel_path} (${first[1].recorded_display}).`);
+      if (clips.length > known.length) messages.push(`${clips.length - known.length} clip thiếu giờ quay gốc.`);
+      if (appended) messages.push(`${appended} clip ngoài danh sách đã lưu được nối cuối.`);
+      if (removed) messages.push(`${removed} clip trong danh sách đã lưu không còn trong thư mục.`);
+      warning.textContent = messages.join(' ');
+      panel.classList.toggle('hidden', !messages.length);
+      actions.classList.toggle('hidden', !backwards.length || approved);
+    }
+
+    function keepLongformClipOrder() {
+      const timeline = getModalLongformTimeline(state.longformTimelineProjectId);
+      if (!timeline) return;
+      timeline.acknowledgedOrder = JSON.stringify(timeline.clips.map(clip => clip.rel_path));
+      renderLongformOrderNotice();
+    }
+
     function previewLongformTimelineClip(relPath) {
       const pid = getActiveModalProjectId();
       if (pid !== state.longformTimelineProjectId) return;
-      const c = state.longformTimelines.get(pid)?.clips.find(x => x.rel_path === relPath);
+      const c = getModalLongformTimeline(pid)?.clips.find(x => x.rel_path === relPath);
       if (!c?.url?.startsWith(`/files/projects/${pid}/02_video_tho/`)) {
         return toast('Không tìm thấy đường dẫn video của project này.', 'warn');
       }
@@ -10174,6 +10264,10 @@
       arr[idx] = arr[target];
       arr[target] = tmp;
       renderLongformClipList();
+      if (state.editingQueueJob) {
+        state.editingQueueJob.timelineEdited = true;
+        return;
+      }
       captureCurrentModalConfig(pid);
       const order = getLongformClipOrder(pid);
       clearTimeout(state.longformOrderTimers.get(pid));
@@ -11162,18 +11256,25 @@
       const btn = document.getElementById('btn-lf-sort-name');
       if (btn) btn.textContent = state._lfSortAsc ? '🔤 Tên A→Z' : '🔤 Tên Z→A';
       renderLongformClipList();
+      if (state.editingQueueJob) {
+        state.editingQueueJob.timelineEdited = true;
+        return toast('Đã sắp clip cho tác vụ này. Bấm Lưu để áp dụng.', 'info');
+      }
       if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
       saveLongformModalClipOrder('name');
       toast(`Đã sắp xếp & lưu mặc định theo tên (${asc ? 'A → Z' : 'Z → A'})!`, 'success');
     }
 
     state._lfRecordedAsc = true;
-    function sortLongformClipsByRecordedDate() {
+    function sortLongformClipsByRecordedDate(forceAscending = false) {
       if (state.longformTimelineProjectId !== getActiveModalProjectId() || !state.longformClips.length) return;
-      const asc = state._lfRecordedAsc !== false;
+      const asc = forceAscending || state._lfRecordedAsc !== false;
       state.longformClips.sort((a, b) => {
-        const ta = Number(a.recorded_ts || a.mtime || 0);
-        const tb = Number(b.recorded_ts || b.mtime || 0);
+        const ar = Number(a.recorded_ts || 0);
+        const br = Number(b.recorded_ts || 0);
+        if ((ar > 0) !== (br > 0)) return ar > 0 ? -1 : 1;
+        const ta = ar || Number(a.mtime || 0);
+        const tb = br || Number(b.mtime || 0);
         if (ta !== tb) return asc ? (ta - tb) : (tb - ta);
         return String(a.rel_path || '').localeCompare(String(b.rel_path || ''), undefined, { numeric: true, sensitivity: 'base' });
       });
@@ -11181,10 +11282,14 @@
       const btn = document.getElementById('btn-lf-sort-recorded');
       if (btn) btn.textContent = state._lfRecordedAsc ? '🕒 Ngày quay gốc (Cũ→Mới)' : '🕒 Ngày quay gốc (Mới→Cũ)';
       renderLongformClipList();
+      if (state.editingQueueJob) {
+        state.editingQueueJob.timelineEdited = true;
+        return toast('Đã sắp clip cho tác vụ này. Bấm Lưu để áp dụng.', 'info');
+      }
       if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
       saveLongformModalClipOrder('recorded');
       const missingMeta = state.longformClips.filter(c => !c.has_recorded_meta).length;
-      toast(`Đã sắp xếp & lưu mặc định theo ngày quay gốc (${asc ? 'Cũ → Mới' : 'Mới → Cũ'})${missingMeta ? ` · ${missingMeta} clip dùng ngày file` : ''}!`, 'success');
+      toast(`Đã lưu thứ tự theo ngày quay (${asc ? 'Cũ → Mới' : 'Mới → Cũ'})${missingMeta ? ` · ${missingMeta} clip thiếu ngày quay nằm cuối` : ''}.`, 'success');
     }
 
     async function saveLongformModalClipOrder(sortMode = 'custom', pid = state.longformTimelineProjectId, order = getLongformClipOrder(pid)) {
@@ -11200,6 +11305,9 @@
             sort_mode: sortMode,
           }),
         });
+        const timeline = state.longformTimelines.get(pid);
+        if (timeline) timeline.savedOrder = order;
+        if (pid === state.longformTimelineProjectId) renderLongformOrderNotice();
         if (state.tab8SelectedProjectId === pid && typeof loadTab8RawVideos === 'function') {
           loadTab8RawVideos(pid, true);
         }
@@ -12367,6 +12475,7 @@
 
     function getActiveModalProjectId() {
       return (
+        state.editingQueueJob?.projectId ||
         state.activeConfigProjId ||
         getCheckedAutoProjectIds()[0]?.id ||
         state.activeProjectId ||
@@ -12414,6 +12523,7 @@
     }
 
     function _applyFaceConfigToModalDom(pid, c) {
+      if (state.editingQueueJob?.projectId === pid) return;
       if (!pid || !c || pid !== getActiveModalProjectId()) return;
       const chk = document.getElementById('chk-face-blur-enabled');
       const mEl = document.getElementById('face-blur-mode');
@@ -12458,7 +12568,7 @@
     }
 
     async function saveFacePrivacyConfigObj(pid, cfgObj) {
-      if (!pid || !cfgObj) return;
+      if (!pid || !cfgObj || state.editingQueueJob?.projectId === pid) return;
       state._lastFaceConfigSaveAt = state._lastFaceConfigSaveAt || {};
       state._lastFaceConfigSaveAt[pid] = Date.now();
       const prev = state.facePrivacyMap[pid] || { ok: true, project_id: pid, faces: [], updated_at: 0, scan_job: { status: 'idle' } };

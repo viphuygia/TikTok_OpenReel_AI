@@ -5405,6 +5405,7 @@ def api_longform_clips(project_id: str | None = None):
         "project_id": eff_pid,
         "clips": clips,
         "sort_mode": sort_mode,
+        "saved_order": saved_order,
         "count": len(clips),
         "total_duration_sec": total_dur,
     }
@@ -8265,6 +8266,35 @@ def _repair_dense_narration(
     return candidate, apply_gap_suggestions(candidate, additions, slots, plan)
 
 
+_LONGFORM_TIMELINE_FIELDS = {
+    "target_duration_sec", "auto_fit_duration", "aspect_ratio", "quality_preset", "content_vibe",
+    "pacing_preset", "overview_enabled", "overview_mode", "overview_duration_sec", "trailer_enabled",
+    "trailer_next_project_id", "trailer_clip_rels", "trailer_label",
+}
+_LONGFORM_VOICE_FIELDS = {
+    "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona",
+    "product_note", "preserve_longform_script", "regenerate_script", "vlog_title",
+    "overview_hook_text", "overview_hook_style", "trailer_hook_text", "mute_voice",
+    "clip_audio_mode", "keep_clip_audio",
+}
+
+
+def _longform_source_signature(clips: list[dict[str, Any]]) -> list[list[Any]]:
+    return [[clip["rel_path"], clip.get("size_bytes"), clip.get("mtime")] for clip in clips]
+
+
+def _warn_longform_chronology(clips: list[dict[str, Any]]) -> None:
+    recorded = [clip for clip in clips if float(clip.get("recorded_ts") or 0) > 0]
+    backwards = [(previous, current) for previous, current in zip(recorded, recorded[1:])
+                 if previous["recorded_ts"] - current["recorded_ts"] > 5]
+    if backwards:
+        previous, current = backwards[0]
+        _update_pipeline(log_line=(
+            f"[Cảnh báo Timeline] Phần thân có {len(backwards)} lần giờ quay đi lùi. "
+            f"Ví dụ: {previous['rel_path']} → {current['rel_path']}. Giữ thứ tự đã chọn."
+        ))
+
+
 def _execute_longform_vlog_pipeline(
     req: OneClickPipelineReq,
     variant_tag: str = "",
@@ -8493,6 +8523,17 @@ def _execute_longform_vlog_pipeline(
         ordered = _lf.collect_ordered_raw_clips(proj_raw, ordered_names=eff_ordered_names)
         if not ordered:
             raise RuntimeError("Chưa có video thô nào trong 02_video_tho/. Vui lòng upload video trước khi tạo Clip Dài.")
+        if eff_ordered_names:
+            planned = {str(name).replace("\\", "/") for name in eff_ordered_names}
+            available = {clip["rel_path"] for clip in ordered}
+            if planned != available:
+                _update_pipeline(log_line=(
+                    f"[Cảnh báo Timeline] {len(planned - available)} clip đã xếp không còn trên đĩa. "
+                    f"{len(available - planned)} clip ngoài danh sách được nối cuối."
+                ))
+        missing_dates = sum(not clip.get("recorded_ts") for clip in ordered)
+        if missing_dates:
+            _update_pipeline(log_line=f"[Cảnh báo Timeline] {missing_dates} clip thiếu ngày giờ quay gốc.")
 
         ov_enabled = bool(getattr(req, "overview_enabled", False))
         ov_mode = str(getattr(req, "overview_mode", "trailer_montage") or "trailer_montage").strip().lower()
@@ -8559,17 +8600,27 @@ def _execute_longform_vlog_pipeline(
             )
 
         ckpt_step1_path = proj_ws / ("_smoke_step1_plan.json" if is_smoke_test else "_lf_step1_plan.json")
+        timeline_signature = {
+            "settings": req.model_dump(mode="json", include=_LONGFORM_TIMELINE_FIELDS),
+            "main": _longform_source_signature(ordered),
+            "trailer": _longform_source_signature(tr_clips),
+            "shot_sec": float(vp_prof.get("shot_sec") or 6.2),
+            "shot_jitter_sec": shot_jitter_sec,
+        }
+        resume_requested = not is_smoke_test and bool(req.resume_from_checkpoint)
         _step1_resume_ok = bool(
-            not is_smoke_test
-            and getattr(req, "resume_from_checkpoint", False)
+            resume_requested
             and ckpt_step1_path.exists()
             and (time.time() - ckpt_step1_path.stat().st_mtime) < 259200
         )
         plan = None
+        legacy_timeline = False
         if _step1_resume_ok:
             try:
                 loaded_plan = json.loads(ckpt_step1_path.read_text(encoding="utf-8-sig"))
-                if isinstance(loaded_plan, dict) and loaded_plan.get("segments"):
+                legacy_timeline = isinstance(loaded_plan, dict) and "checkpoint_timeline_inputs" not in loaded_plan
+                if (isinstance(loaded_plan, dict) and loaded_plan.get("segments")
+                        and loaded_plan.get("checkpoint_timeline_inputs") == timeline_signature):
                     plan = loaded_plan
                     _update_pipeline(
                         log_line="[Checkpoint Bước 1] Tái sử dụng nguyên vẹn Timeline & phân tích nghe-nhìn từ lần chạy dở.",
@@ -8577,6 +8628,9 @@ def _execute_longform_vlog_pipeline(
             except Exception:
                 plan = None
 
+        timeline_rebuilt = resume_requested and plan is None
+        if timeline_rebuilt:
+            _update_pipeline(log_line="[Checkpoint] Timeline cũ thiếu dữ liệu kiểm tra hoặc đã khác. Lập lại timeline và tạo lại các bước phụ thuộc.")
         if plan is None:
             plan = _lf.build_longform_timeline_plan(
                 ordered,
@@ -8604,6 +8658,7 @@ def _execute_longform_vlog_pipeline(
                     log_line=f"[🧪 Test Mẫu {smoke_sec:.0f}s] Rút gọn timeline còn {len(plan.get('segments') or [])} shot đại diện ({float(plan.get('target_duration_sec') or 0):.1f}s) để soi lỗi nhanh."
                 )
             else:
+                plan["checkpoint_timeline_inputs"] = timeline_signature
                 try:
                     ckpt_step1_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
                 except Exception:
@@ -8640,6 +8695,11 @@ def _execute_longform_vlog_pipeline(
                 prev_lf_cfg = json.loads(lf_cfg_file.read_text(encoding="utf-8-sig"))
             except Exception:
                 prev_lf_cfg = {}
+        legacy_script_matches = legacy_timeline and (
+            prev_lf_cfg.get("ordered_clips") == [clip["rel_path"] for clip in ordered]
+            and all(key not in prev_lf_cfg or prev_lf_cfg[key] == getattr(req, key)
+                    for key in _LONGFORM_TIMELINE_FIELDS)
+        )
         prev_pid_eff = str(getattr(req, "prev_project_id", "") or prev_lf_cfg.get("prev_project_id") or "").strip()
         series_shared_brief_eff = str(getattr(req, "series_shared_brief", "") or prev_lf_cfg.get("series_shared_brief") or "").strip()
         series_episode_focus_eff = str(getattr(req, "series_episode_focus", "") or prev_lf_cfg.get("series_episode_focus") or "").strip()
@@ -8722,11 +8782,19 @@ def _execute_longform_vlog_pipeline(
 
         ch_json_path = proj_ws / ("_smoke_chapters.json" if is_smoke_test else "longform_chapters.json")
         ckpt_step3_path = proj_ws / ("_smoke_step3_checkpoint.json" if is_smoke_test else "_lf_step3_checkpoint.json")
+        voice_signature = req.model_dump(mode="json", include=_LONGFORM_VOICE_FIELDS)
+        voice_checkpoint: dict[str, Any] = {}
+        if resume_requested and not timeline_rebuilt and ckpt_step3_path.is_file():
+            try:
+                saved_voice = json.loads(ckpt_step3_path.read_text(encoding="utf-8"))
+                if isinstance(saved_voice, dict):
+                    voice_checkpoint = saved_voice
+            except (OSError, ValueError):
+                pass
         _ckpt_resume_ok = bool(
-            not is_smoke_test
-            and getattr(req, "resume_from_checkpoint", False)
-            and ckpt_step3_path.exists()
-            and (time.time() - ckpt_step3_path.stat().st_mtime) < 259200
+            voice_checkpoint.get("timeline_inputs") == timeline_signature
+            and voice_checkpoint.get("voice_inputs") == voice_signature
+            and (time.time() - float(voice_checkpoint.get("saved_at") or 0)) < 259200
         )
         ch_script = None
         _want_dialogue = bool(
@@ -8744,7 +8812,8 @@ def _execute_longform_vlog_pipeline(
             if (_promote_full_p is not None and _promote_full_p.exists())
             else ch_json_path
         )
-        if (not is_smoke_test) and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok) and _script_load_p.exists():
+        if (not is_smoke_test and (not timeline_rebuilt or legacy_script_matches)
+                and (req.preserve_longform_script or _ckpt_resume_ok) and _script_load_p.exists()):
             try:
                 loaded_cs = json.loads(_script_load_p.read_text(encoding="utf-8-sig"))
                 if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
@@ -8831,6 +8900,11 @@ def _execute_longform_vlog_pipeline(
         if ov_enabled and _lf.promote_hook_clip_to_overview(plan, ch_script):
             _update_pipeline(log_line=f"[Cold-Open Hook] Đưa cảnh đắt giá ({ch_script.get('hook_frame_id') or 'AI'}) lên mở màn 0s: \"{ch_script.get('hook_headline') or ''}\"")
         dc_res = _lf.apply_ai_director_cut(plan, ch_script)
+        clips_by_path = {clip["abs_path"]: clip for clip in ordered}
+        _warn_longform_chronology([
+            clips_by_path[seg["abs_path"]] for seg in plan["segments"]
+            if not seg.get("is_overview") and not seg.get("is_trailer") and seg.get("abs_path") in clips_by_path
+        ])
         if dc_res.get("shifted_chapters") or dc_res.get("speed_ramps"):
             _update_pipeline(
                 log_line=f"[AI Director Cut] Dời ranh giới {dc_res.get('shifted_chapters', 0)} chương · Tua nhanh B-roll {dc_res.get('speed_ramps', 0)} cảnh theo chỉ đạo AI."
@@ -8947,6 +9021,7 @@ def _execute_longform_vlog_pipeline(
         )
         reuse_voice = (
             not req_mute_voice and not is_smoke_test and not is_selective_draft
+            and (not resume_requested or _ckpt_resume_ok)
             and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok)
             and reused_longform_script
             and not bool(getattr(req, "force_tts", False))
@@ -9088,6 +9163,8 @@ def _execute_longform_vlog_pipeline(
                         json.dumps(
                             {
                                 "saved_at": time.time(),
+                                "timeline_inputs": timeline_signature,
+                                "voice_inputs": voice_signature,
                                 "audio_cues": voice_res.get("audio_cues"),
                                 "narration_coverage": voice_res.get("narration_coverage"),
                             },
@@ -11853,7 +11930,10 @@ def api_pipeline_queue_get(job_id: str):
         item = next((i for i in LIVE_PIPELINE_QUEUE if i.get("id") == jid), None)
         if item is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ trong hàng đợi chờ (có thể đã bắt đầu chạy).")
-        return {"ok": True, "job": _job_summary(item)}
+        config = item["req"].model_dump(mode="json", exclude={
+            "queue_jobs", "project_configs", "project_ids", "sync", "fast_tweak_payload", "origin_req",
+        })
+        return {"ok": True, "job": _job_summary(item), "config": config}
 
 
 @app.put("/api/pipeline/queue/{job_id}")
@@ -11868,7 +11948,9 @@ def api_pipeline_queue_update(job_id: str, updates: dict[str, Any]):
         if item is None:
             raise HTTPException(status_code=404, detail="Tác vụ không còn trong hàng đợi chờ (đã chạy hoặc đã bị xóa).")
         try:
-            item["req"] = item["req"].model_copy(update=clean_upd)
+            original = item["req"].model_dump()
+            updated = OneClickPipelineReq.model_validate({**original, **clean_upd})
+            item["req"] = updated
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Dữ liệu cấu hình không hợp lệ: {exc}") from exc
         _record_job_history_event(item, "queued", detail="Đã chỉnh sửa cấu hình trong hàng đợi")
@@ -11972,7 +12054,9 @@ def api_pipeline_history_requeue(log_id: str, payload: dict[str, Any] | None = N
     merged_req.pop("project_configs", None)
     if resume_opt is not None:
         merged_req["resume_from_checkpoint"] = bool(resume_opt)
-    elif entry.get("status") in ("stopped", "interrupted", "error") and not clean_upd:
+    elif entry.get("status") in ("stopped", "interrupted", "error") and (
+        not clean_upd or merged_req.get("pipeline_category") == "long_vlog"
+    ):
         merged_req["resume_from_checkpoint"] = True
     else:
         merged_req["resume_from_checkpoint"] = False
