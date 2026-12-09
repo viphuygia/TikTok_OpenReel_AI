@@ -1983,22 +1983,21 @@
     <!-- Scrollable System Status, Project Bar & Live Progress Stepper (Scrolls away when reading content) -->
     <div class="rounded-2xl border border-studio-border bg-studio-panel/70 p-3 space-y-2.5 text-xs">
       <!-- Status Pills -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span id="badge-models" onclick="openAiSettingsModal()" title="Bấm để cấu hình Gemini API Key, Model & Effort" class="cursor-pointer px-2.5 py-1 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-200 transition">AI: Neural + F5-TTS · Whisper</span>
-          <span id="badge-banned-words" onclick="openBannedWordsModal()" title="Quản lý danh sách từ ngữ cấm kỵ toàn App (TikTok Shop)" class="cursor-pointer px-2.5 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 transition">🚫 Từ Cấm Kỵ</span>
+      <div id="system-status-bar" class="flex flex-wrap items-center gap-1.5">
+        <button type="button" id="badge-resource-mode" onclick="openResourceProfileModal()" title="Xem chế độ hiện tại và lịch tài nguyên" class="px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 transition">⚡ Tài nguyên · Chưa rõ</button>
+        <button type="button" id="badge-models" onclick="openAiSettingsModal()" title="Mở cấu hình AI" class="px-2.5 py-1 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-200 transition">AI · Đang tải</button>
+        <span id="badge-ffmpeg" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">FFmpeg · Đang tải</span>
+        <button type="button" id="system-status-toggle" aria-expanded="false" aria-controls="system-status-details" onclick="toggleSystemStatusDetails()" class="px-2.5 py-1 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 transition sm:hidden">Thông tin hệ thống ▾</button>
+        <div id="system-status-details" class="hidden basis-full flex-wrap items-center gap-1.5 sm:contents">
           <span id="badge-gpu" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">GPU: ...</span>
-          <span id="badge-resource-mode" onclick="openResourceProfileModal()" title="Bấm để cấu hình giới hạn CPU/GPU (chế độ Êm, Tối đa hoặc lịch tự động theo giờ)" class="cursor-pointer px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 transition">⚡ Tài nguyên: Cân bằng</span>
-          <span id="badge-ffmpeg" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">FFmpeg: ...</span>
-          <span id="badge-openreel" onclick="switchTab('tab5')" title="Chuyển tới Tab Render Tự Động (Remotion & HyperFrames)" class="cursor-pointer px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Remotion · HyperFrames</span>
           <button type="button" id="btn-header-disk-usage" onclick="openDiskUsageTab()" title="Dung lượng ổ đĩa trống (Bấm để mở Tab Quản lý Project)" class="px-2.5 py-1 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 font-medium transition whitespace-nowrap inline-flex items-center gap-1 mono">💾 --G</button>
+          <button type="button" id="badge-openreel" onclick="switchTab('tab5')" title="Chuyển tới Tab Render Tự Động (Remotion & HyperFrames)" class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Remotion · HyperFrames</button>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span id="badge-remote-access" onclick="openRemoteAccessModal()" title="Mở mã QR cho iPhone & Bật/Tắt truy cập Internet qua Cloudflare" class="cursor-pointer px-2.5 py-1 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 transition whitespace-nowrap"><span class="sm:hidden">🏠 QR</span><span class="hidden sm:inline">🏠 QR / LAN</span></span>
-          <button type="button" onclick="openExplorer('')" class="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 transition">
-            Mở thư mục Dự án
-          </button>
-        </div>
+        <button type="button" id="badge-banned-words" onclick="openBannedWordsModal()" title="Quản lý danh sách từ ngữ cấm kỵ toàn App (TikTok Shop)" class="px-2.5 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 transition">🚫 Từ Cấm Kỵ</button>
+        <button type="button" id="badge-remote-access" onclick="openRemoteAccessModal()" title="Mở mã QR cho iPhone & Bật/Tắt truy cập Internet qua Cloudflare" class="px-2.5 py-1 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 transition whitespace-nowrap"><span class="sm:hidden">🏠 QR</span><span class="hidden sm:inline">🏠 QR / LAN</span></button>
+        <button type="button" onclick="openExplorer('')" class="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 transition">
+          Mở thư mục Dự án
+        </button>
       </div>
 
       <!-- Project, Duration & Brief Bar -->
@@ -4303,6 +4302,16 @@
       return testAiProvider('agy', document.getElementById('btn-test-agy'));
     }
 
+    function toggleSystemStatusDetails() {
+      const toggle = document.getElementById('system-status-toggle');
+      const details = document.getElementById('system-status-details');
+      const expanded = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = `Thông tin hệ thống ${expanded ? '▴' : '▾'}`;
+      details.classList.toggle('hidden', !expanded);
+      details.classList.toggle('flex', expanded);
+    }
+
     async function loadOverview() {
       try {
         const data = await api('/api/overview');
@@ -4326,29 +4335,40 @@
         loadAutoPipelineDefaults();
         if (ffBadge) {
           if (!data.ffmpeg_ready) {
-            ffBadge.textContent = 'FFmpeg: Thiếu';
+            ffBadge.textContent = '⚠️ FFmpeg · Thiếu';
+            ffBadge.title = 'Máy chạy app chưa tìm thấy FFmpeg.';
             ffBadge.className = 'px-2.5 py-1 rounded-full bg-rose-500/20 border border-rose-500/50 text-rose-200';
           } else if (nv.ready) {
-            ffBadge.textContent = 'FFmpeg: Sẵn sàng (🚀 NVENC GPU)';
+            ffBadge.textContent = 'FFmpeg · NVENC';
+            ffBadge.title = 'FFmpeg sẵn sàng mã hóa bằng GPU NVIDIA (NVENC).';
             ffBadge.className = 'px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-200';
           } else {
-            ffBadge.textContent = 'FFmpeg: Sẵn sàng (⚠️ CPU Only)';
+            ffBadge.textContent = nv.driver_too_old ? '⚠️ FFmpeg · CPU (driver cũ)' : '⚠️ FFmpeg · CPU';
             ffBadge.title = nv.detail || 'FFmpeg đang chạy bằng CPU libx264';
             ffBadge.className = 'px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/45 text-amber-200';
           }
         }
         const mBadge = document.getElementById('badge-models');
         if (mBadge && data.ai_models) {
-          const agentLabel = data.ai_models.ai_provider === 'codex'
-            ? ('Codex CLI' + (data.ai_models.codex_available ? (data.ai_models.codex_model ? ' · ' + data.ai_models.codex_model : '') : ' · chưa tìm thấy'))
-            : data.ai_models.agy_available
-            ? `agy: ${data.ai_models.agy_model}`
-            : (data.ai_models.gemini_ready ? `${data.ai_models.gemini_model}` : 'Antigravity Chat');
-          mBadge.textContent = `AI: F5-TTS · Whisper | ${agentLabel}`;
-          mBadge.title = `TTS: ${data.ai_models.tts}\nSTT: ${data.ai_models.stt}\nCLI: ${data.ai_models.agy_available ? data.ai_models.agy_model + ' (' + data.ai_models.agy_effort + ')' : 'Không tìm thấy'}\nGemini API: ${data.ai_models.gemini_model} (effort: ${data.ai_models.gemini_effort})\nBấm để cấu hình`;
+          const ai = data.ai_models;
+          const usesCodex = ai.ai_provider === 'codex';
+          const provider = usesCodex ? 'Codex CLI' : ai.agy_available ? 'Antigravity CLI'
+            : ai.gemini_ready ? 'Gemini API' : 'Antigravity Chat';
+          const model = usesCodex ? (ai.codex_available ? ai.codex_model : '')
+            : ai.agy_available ? ai.agy_model : ai.gemini_ready ? ai.gemini_model : '';
+          const missingCli = usesCodex && !ai.codex_available;
+          const agentLabel = provider + (missingCli ? ' · chưa tìm thấy' : model ? ' · ' + model : '');
+          mBadge.textContent = `AI · ${provider}${missingCli ? ' · chưa tìm thấy' : ''}`;
+          if (model) {
+            const modelText = document.createElement('span');
+            modelText.className = 'hidden sm:inline';
+            modelText.textContent = ' · ' + model;
+            mBadge.append(modelText);
+          }
+          mBadge.title = `AI: ${agentLabel}\nTTS: ${data.ai_models.tts}\nSTT: ${data.ai_models.stt}\nGemini API: ${data.ai_models.gemini_model} (effort: ${data.ai_models.gemini_effort})\nBấm để cấu hình`;
           mBadge.className = data.ai_models.model_ready
-            ? 'cursor-pointer px-2.5 py-1 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-200 transition'
-            : 'cursor-pointer px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 transition';
+            ? 'max-w-full break-words px-2.5 py-1 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-200 transition'
+            : 'max-w-full break-words px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 transition';
         }
         const orBadge = document.getElementById('badge-openreel');
         if (orBadge) {
@@ -7955,7 +7975,6 @@
     async function loadResourceProfile() {
       try {
         const res = await api('/api/system/resource-profile');
-        const prof = res?.profile || {};
         const lim = res?.limits || {};
         const badge = document.getElementById('badge-resource-mode');
         const measures = res?.measures || {};
@@ -7969,18 +7988,9 @@
         ].filter(Boolean).join(' · ');
         const rpMetrics = document.getElementById('rp-system-metrics');
         if (rpMetrics) rpMetrics.textContent = metrics + (measures.measured_at ? ' · ' + new Date(measures.measured_at * 1000).toLocaleTimeString('vi-VN') : '');
-        const shortLbl = { eco: '🌿 Êm', balanced: '⚖️ Cân bằng', turbo: '🚀 Max' };
-        const dayT = prof.day_start_time || '08:00';
-        const nightT = prof.night_start_time || '22:00';
-        const modeMap = {
-          eco: '🌿 Êm',
-          balanced: '⚖️ Cân bằng',
-          turbo: '🚀 Max đêm',
-          schedule: `⏰ Lịch (${dayT} ${shortLbl[prof.day_mode || 'eco']} / ${nightT} ${shortLbl[prof.night_mode || 'turbo']})`,
-        };
         if (badge) {
-          const effLbl = prof.mode === 'schedule' ? ` → Hiện tại: ${shortLbl[lim.effective_mode] || lim.effective_mode}` : '';
-          badge.textContent = `⚡ Tài nguyên: ${modeMap[prof.mode] || '⚖️ Cân bằng'}${effLbl}`;
+          const labels = { eco: '🌿 Êm', balanced: '⚖️ Cân bằng', turbo: '🚀 Tối đa' };
+          badge.textContent = `⚡ Tài nguyên · ${labels[lim.effective_mode] || 'Chưa rõ'}`;
         }
         return res;
       } catch (_) {
