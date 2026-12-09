@@ -349,6 +349,15 @@
           <div id="auto-project-checklist" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-1"></div>
         </div>
 
+        <div id="queue-ai-settings" class="hidden rounded-xl border border-zinc-800 bg-zinc-900/70 p-3">
+          <label for="queue-ai-provider" class="block text-xs font-semibold text-zinc-200 mb-1.5">Nhà cung cấp AI của tác vụ</label>
+          <select id="queue-ai-provider" class="w-full sm:max-w-xs rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-2 text-base sm:text-sm text-zinc-100">
+            <option value="" disabled>Theo cài đặt mặc định của app</option>
+            <option value="agy">Antigravity CLI</option>
+            <option value="codex">Codex CLI</option>
+          </select>
+        </div>
+
         <!-- Multi-Project Pager & Inherit from Project #1 (for both Short & Long) -->
         <div id="multi-proj-pager" class="hidden rounded-xl bg-indigo-950/25 border border-indigo-500/40 p-2.5 space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2020,6 +2029,7 @@
         <div id="pipeline-steps-row" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]"></div>
         <div id="pipeline-session-summary" class="hidden pt-1 space-y-1"></div>
         <div id="pipeline-live-queue" class="hidden pt-1 space-y-1"></div>
+        <div id="pipeline-attention" class="hidden pt-1 space-y-1"></div>
         <details id="pipeline-log-drawer" class="hidden rounded-xl bg-zinc-950/90 border border-zinc-800 px-2.5 py-1.5 text-[11px]">
           <summary class="cursor-pointer select-none font-semibold text-zinc-300 hover:text-white flex items-center justify-between gap-2">
             <span id="pipeline-log-title">📜 Xem Log tiến trình (0 dòng)</span>
@@ -6858,8 +6868,57 @@
       return minutes ? minutes + 'p' + (remainder ? ' ' + remainder + 's' : '') : seconds + 's';
     }
 
+    function renderPipelineAttention(items) {
+      const panel = document.getElementById('pipeline-attention');
+      if (!panel) return;
+      const signature = JSON.stringify(items);
+      if (panel.dataset.signature === signature) return;
+      panel.dataset.signature = signature;
+      panel.classList.toggle('hidden', !items.length);
+      if (!items.length) {
+        panel.replaceChildren();
+        return;
+      }
+      panel.innerHTML = `
+        <div class="rounded-xl border border-amber-500/40 bg-amber-950/25 p-2.5 space-y-2">
+          <div class="text-xs font-semibold text-amber-200">⚠️ Cần xử lý (${items.length})</div>
+          ${items.map(item => {
+            const id = escapeHtml(item.log_id);
+            const label = item.provider === 'codex' ? 'Codex CLI' : item.provider === 'agy' ? 'Antigravity CLI' : 'CLI';
+            return `<div class="rounded-lg border border-zinc-700 bg-zinc-950/65 p-2.5 space-y-1.5">
+              <div class="break-words text-xs font-semibold text-zinc-100">${escapeHtml(item.project_name || '')}</div>
+              <div class="break-words text-[11px] text-amber-100">${escapeHtml(item.quota ? label + ' đã hết hạn mức.' : (item.detail || 'Tác vụ gặp lỗi khi chạy.'))}</div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="retryPipelineAttention('${id}', this)" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">▶️ Thử lại</button>
+                <button type="button" onclick="openQueueJobEditModal('history', '${id}', true)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Đổi nhà cung cấp AI</button>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>`;
+    }
+
+    async function retryPipelineAttention(logId, button) {
+      button.disabled = true;
+      try {
+        const res = await api(`/api/pipeline/history/${encodeURIComponent(logId)}/requeue`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ recover_error: true, resume_checkpoint: true }),
+        });
+        if (res.pipeline) renderPipelineState(res.pipeline);
+        toast('Đã đưa tác vụ lên đầu hàng đợi.', 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     function renderPipelineState(p) {
       if (!p) return;
+      if (Array.isArray(p.attention_jobs)) state.pipelineAttentionJobs = p.attention_jobs;
+      const attentionJobs = state.pipelineAttentionJobs || [];
+      renderPipelineAttention(attentionJobs);
       const resourceLine = document.getElementById('pipeline-resource-status');
       const actual = p.running ? p.render_resources : null;
       const reviews = p.review_activity || {};
@@ -6895,7 +6954,7 @@
       const btn = document.getElementById('btn-one-click-mp4');
       const btnBatch = document.getElementById('btn-batch-3-mp4');
 
-      if (p.running || p.percent > 0 || p.error || p.stopped) {
+      if (p.running || p.percent > 0 || p.error || p.stopped || attentionJobs.length) {
         stepper?.classList.remove('hidden');
       }
       if (bar) bar.style.width = `${p.percent || 0}%`;
@@ -6945,7 +7004,8 @@
       }
       const sessEl = document.getElementById('pipeline-session-summary');
       if (sessEl) {
-        const hist = Array.isArray(p.session_history) ? p.session_history : [];
+        const attentionIds = new Set(attentionJobs.map(item => item.log_id));
+        const hist = (Array.isArray(p.session_history) ? p.session_history : []).filter(item => !attentionIds.has(item.log_id));
         if (hist.length > 0 && (p.stopped || !p.running || hist.length > 1)) {
           sessEl.classList.remove('hidden');
           const hasRetryableErr = hist.some((x) => x.status === 'error' && x.retry_id);
@@ -7643,6 +7703,7 @@
     }
 
     async function openAutoPipelineModal(preferredProjectId = '') {
+      document.getElementById('queue-ai-settings')?.classList.add('hidden');
       document.getElementById('shortform-projects-box')?.classList.toggle('hidden', !!(preferredProjectId && state.editingQueueJob));
       try {
         const saved360 = localStorage.getItem('openreel_auto_360p');
@@ -7734,6 +7795,7 @@
 
     function closeAutoPipelineModal() {
       state.editingQueueJob = null;
+      document.getElementById('queue-ai-settings')?.classList.add('hidden');
       document.querySelectorAll('#auto-pipeline-modal option[data-queue-saved]').forEach(option => option.remove());
       updateAutoModalMixUi();
       if (typeof renderAutoQueuePanel === 'function') renderAutoQueuePanel();
@@ -8511,7 +8573,7 @@
       });
     }
 
-    async function openQueueJobEditModal(sourceType, key) {
+    async function openQueueJobEditModal(sourceType, key, focusAi = false) {
       let jobData = null;
       let projName = '';
       if (sourceType === 'local') {
@@ -8537,6 +8599,7 @@
             projectId: hItem.project_id || jobData.project_id || '',
             projectName: projName,
             origStatus: hItem.status || '',
+            recoverError: hItem.status === 'error',
           };
         } catch (e) {
           return toast(e.message, 'warn');
@@ -8571,6 +8634,14 @@
       document.getElementById('multi-proj-pager')?.classList.add('hidden');
       applyModalConfigToDom({ ...jobData, project_id: targetPid, pipeline_category: category });
       qCtx.initial = buildCurrentAutoPipelinePayload(false, [targetPid]);
+      const provider = document.getElementById('queue-ai-provider');
+      provider.value = jobData.ai_provider || '';
+      qCtx.initial.ai_provider = provider.value;
+      document.getElementById('queue-ai-settings').classList.remove('hidden');
+      if (focusAi) {
+        provider.scrollIntoView({ block: 'center' });
+        provider.focus({ preventScroll: true });
+      }
       const confirmBtn = document.getElementById('btn-confirm-auto-pipeline');
       if (confirmBtn) {
         confirmBtn.textContent = sourceType === 'history'
@@ -8591,6 +8662,7 @@
       const targetPid = qCtx.projectId || state.activeConfigProjId || getActiveModalProjectId();
       if (state.pipelineCategory === 'long_vlog' && !requireLongformTimelines([targetPid])) return;
       const fullPayload = buildCurrentAutoPipelinePayload(false, targetPid ? [targetPid] : []);
+      fullPayload.ai_provider = document.getElementById('queue-ai-provider').value;
       const updates = Object.fromEntries(Object.entries(fullPayload).filter(
         ([key, value]) => JSON.stringify(value) !== JSON.stringify(qCtx.initial[key]),
       ));
@@ -8615,7 +8687,7 @@
           const res = await api(`/api/pipeline/history/${encodeURIComponent(qCtx.logId)}/requeue`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ updates, start_now: false }),
+            body: JSON.stringify({ updates, start_now: false, recover_error: qCtx.recoverError }),
           });
           if (res?.pipeline) renderPipelineState(res.pipeline);
           closeAutoPipelineModal();

@@ -8280,7 +8280,76 @@ _LONGFORM_VOICE_FIELDS = {
 
 
 def _longform_source_signature(clips: list[dict[str, Any]]) -> list[list[Any]]:
-    return [[clip["rel_path"], clip.get("size_bytes"), clip.get("mtime")] for clip in clips]
+    return [[clip.get("abs_path"), clip["rel_path"], clip.get("size_bytes"), clip.get("mtime")] for clip in clips]
+
+
+def _longform_checkpoint_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    normalized = {key: value for key, value in settings.items()
+                  if key in _LONGFORM_TIMELINE_FIELDS - {"trailer_next_project_id", "trailer_clip_rels"}}
+    if normalized.get("aspect_ratio") == "both":
+        normalized["aspect_ratio"] = "16:9"
+    if not normalized.get("overview_enabled"):
+        normalized.pop("overview_mode", None)
+        normalized.pop("overview_duration_sec", None)
+    if not normalized.get("trailer_enabled"):
+        normalized.pop("trailer_label", None)
+    return normalized
+
+
+def _longform_checkpoint_matches(stored: Any, expected: dict[str, Any], trailer_pid: str) -> bool:
+    if stored == expected:
+        return True
+    if not isinstance(stored, dict) or not isinstance(stored.get("settings"), dict):
+        return False
+    previous_settings = stored["settings"]
+    if stored.get("trailer") and previous_settings.get("trailer_next_project_id") != trailer_pid:
+        return False
+    # Previous checkpoints stored paths relative to this project (and a separate trailer project).
+    return {**stored, "settings": _longform_checkpoint_settings(previous_settings)} == {
+        **expected,
+        "main": [item[1:] for item in expected["main"]],
+        "trailer": [item[1:] for item in expected["trailer"]],
+    }
+
+
+def _retime_saved_longform_script(script: dict[str, Any], plan: dict[str, Any], *, rebuilt: bool = False) -> None:
+    saved = script.get("chapters") or []
+    planned = plan.get("chapters") or []
+    if not saved or len(saved) != len(planned):
+        raise ValueError(f"Kịch bản đã lưu có {len(saved)} chương, timeline hiện có {len(planned)} chương.")
+    frames = {frame.get("frame_id"): frame for frame in script.get("frame_specs") or []}
+    for old, new in zip(saved, planned):
+        if int(old["index"]) != int(new["index"]):
+            raise ValueError("Thứ tự chương trong kịch bản đã lưu khác timeline.")
+        start, end = float(new["start_sec"]), float(new["end_sec"])
+        if end <= start:
+            raise ValueError("Có chương chưa có khoảng thời gian hợp lệ.")
+        previous_start = float(old.get("start_sec") if old.get("start_sec") is not None else start)
+        previous_end = float(old.get("end_sec") if old.get("end_sec") is not None else end)
+        if rebuilt or (previous_start, previous_end) != (start, end):
+            for block in old.get("narration_blocks") or []:
+                if block.get("anchor_sec") is None:
+                    continue
+                if previous_end <= previous_start:
+                    raise ValueError("Kịch bản có mốc đọc nhưng thiếu thời gian chương gốc.")
+                ratio = (float(block["anchor_sec"]) - previous_start) / (previous_end - previous_start)
+                new_anchor = start + min(1.0, max(0.0, ratio)) * (end - start)
+                if rebuilt and block.get("frame_id"):
+                    frame = frames.get(block["frame_id"]) or {}
+                    candidates = [
+                        segment for segment in plan.get("segments") or []
+                        if segment.get("chapter_index") == new["index"]
+                        and segment.get("abs_path") == frame.get("abs_path")
+                        and segment.get("abs_path")
+                        and not (segment.get("is_overview") or segment.get("is_trailer"))
+                    ]
+                    if not candidates:
+                        raise ValueError(f"Cảnh gắn với lời thoại chương {new['index']} không còn trong chương đó.")
+                    shot = min(candidates, key=lambda segment: abs(float(segment["timeline_start"]) - new_anchor))
+                    new_anchor = float(shot["timeline_start"])
+                    frame.update(tl_start=new_anchor, tl_end=shot["timeline_end"], segment_index=shot.get("index"))
+                block["anchor_sec"] = round(new_anchor, 3)
+        old["start_sec"], old["end_sec"] = start, end
 
 
 def _warn_longform_chronology(clips: list[dict[str, Any]]) -> None:
@@ -8601,7 +8670,7 @@ def _execute_longform_vlog_pipeline(
 
         ckpt_step1_path = proj_ws / ("_smoke_step1_plan.json" if is_smoke_test else "_lf_step1_plan.json")
         timeline_signature = {
-            "settings": req.model_dump(mode="json", include=_LONGFORM_TIMELINE_FIELDS),
+            "settings": _longform_checkpoint_settings(req.model_dump(mode="json", include=_LONGFORM_TIMELINE_FIELDS)),
             "main": _longform_source_signature(ordered),
             "trailer": _longform_source_signature(tr_clips),
             "shot_sec": float(vp_prof.get("shot_sec") or 6.2),
@@ -8614,13 +8683,13 @@ def _execute_longform_vlog_pipeline(
             and (time.time() - ckpt_step1_path.stat().st_mtime) < 259200
         )
         plan = None
-        legacy_timeline = False
         if _step1_resume_ok:
             try:
                 loaded_plan = json.loads(ckpt_step1_path.read_text(encoding="utf-8-sig"))
-                legacy_timeline = isinstance(loaded_plan, dict) and "checkpoint_timeline_inputs" not in loaded_plan
                 if (isinstance(loaded_plan, dict) and loaded_plan.get("segments")
-                        and loaded_plan.get("checkpoint_timeline_inputs") == timeline_signature):
+                        and _longform_checkpoint_matches(
+                            loaded_plan.get("checkpoint_timeline_inputs"), timeline_signature, tr_next_pid,
+                        )):
                     plan = loaded_plan
                     _update_pipeline(
                         log_line="[Checkpoint Bước 1] Tái sử dụng nguyên vẹn Timeline & phân tích nghe-nhìn từ lần chạy dở.",
@@ -8630,7 +8699,7 @@ def _execute_longform_vlog_pipeline(
 
         timeline_rebuilt = resume_requested and plan is None
         if timeline_rebuilt:
-            _update_pipeline(log_line="[Checkpoint] Timeline cũ thiếu dữ liệu kiểm tra hoặc đã khác. Lập lại timeline và tạo lại các bước phụ thuộc.")
+            _update_pipeline(log_line="[Checkpoint] Timeline cũ thiếu dữ liệu kiểm tra hoặc đã khác. Lập lại timeline rồi đối chiếu kịch bản đã lưu.")
         if plan is None:
             plan = _lf.build_longform_timeline_plan(
                 ordered,
@@ -8695,11 +8764,6 @@ def _execute_longform_vlog_pipeline(
                 prev_lf_cfg = json.loads(lf_cfg_file.read_text(encoding="utf-8-sig"))
             except Exception:
                 prev_lf_cfg = {}
-        legacy_script_matches = legacy_timeline and (
-            prev_lf_cfg.get("ordered_clips") == [clip["rel_path"] for clip in ordered]
-            and all(key not in prev_lf_cfg or prev_lf_cfg[key] == getattr(req, key)
-                    for key in _LONGFORM_TIMELINE_FIELDS)
-        )
         prev_pid_eff = str(getattr(req, "prev_project_id", "") or prev_lf_cfg.get("prev_project_id") or "").strip()
         series_shared_brief_eff = str(getattr(req, "series_shared_brief", "") or prev_lf_cfg.get("series_shared_brief") or "").strip()
         series_episode_focus_eff = str(getattr(req, "series_episode_focus", "") or prev_lf_cfg.get("series_episode_focus") or "").strip()
@@ -8792,7 +8856,7 @@ def _execute_longform_vlog_pipeline(
             except (OSError, ValueError):
                 pass
         _ckpt_resume_ok = bool(
-            voice_checkpoint.get("timeline_inputs") == timeline_signature
+            _longform_checkpoint_matches(voice_checkpoint.get("timeline_inputs"), timeline_signature, tr_next_pid)
             and voice_checkpoint.get("voice_inputs") == voice_signature
             and (time.time() - float(voice_checkpoint.get("saved_at") or 0)) < 259200
         )
@@ -8812,8 +8876,9 @@ def _execute_longform_vlog_pipeline(
             if (_promote_full_p is not None and _promote_full_p.exists())
             else ch_json_path
         )
-        if (not is_smoke_test and (not timeline_rebuilt or legacy_script_matches)
-                and (req.preserve_longform_script or _ckpt_resume_ok) and _script_load_p.exists()):
+        reuse_saved_words = not is_smoke_test and (req.preserve_longform_script or _ckpt_resume_ok)
+        script_reuse_error = "Chưa tìm thấy kịch bản đã lưu."
+        if reuse_saved_words and _script_load_p.exists():
             try:
                 loaded_cs = json.loads(_script_load_p.read_text(encoding="utf-8-sig"))
                 if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
@@ -8824,25 +8889,29 @@ def _execute_longform_vlog_pipeline(
                         for b in (_ch.get("narration_blocks") or [])
                     )
                     if _want_dialogue and not _has_spk_b:
-                        _update_pipeline(
-                            log_line="[Bước 2/5] Kịch bản cũ là đơn thoại (không có speaker B) -> bỏ qua preserve để AI viết lại kịch bản Đối thoại 2 người."
-                        )
+                        script_reuse_error = "Kịch bản đã lưu chỉ có một người nói, tác vụ đang chọn chế độ Đối thoại hai người."
                     else:
                         if _script_load_p == _promote_full_p:
                             _update_pipeline(
                                 log_line=f"[🎯 Chốt Nháp Chọn Phần] Đã khôi phục đúng kịch bản Full riêng của `{_promote_snap}` (không bị ghi đè bởi các Vibe khác)."
                             )
-                        plan_chs = plan.get("chapters") or []
-                        for ci, ch in enumerate(loaded_cs["chapters"]):
-                            if ci < len(plan_chs):
-                                ch["start_sec"] = float(plan_chs[ci].get("start_sec") or ch.get("start_sec") or 0.0)
-                                ch["end_sec"] = float(plan_chs[ci].get("end_sec") or ch.get("end_sec") or actual_target)
+                        _retime_saved_longform_script(loaded_cs, plan, rebuilt=timeline_rebuilt)
                         if req_vlog_title:
                             loaded_cs["video_title"] = req_vlog_title
                         loaded_cs["ai_source"] = "user_edited"
                         ch_script = loaded_cs
-            except Exception:
-                ch_script = None
+                        if timeline_rebuilt:
+                            _update_pipeline(log_line="[Checkpoint] Đã giữ lời thoại đã lưu và căn lại thời gian theo timeline mới.")
+                else:
+                    script_reuse_error = "Kịch bản đã lưu thiếu dữ liệu chương."
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                script_reuse_error = str(exc)
+
+        if ch_script is None and reuse_saved_words and req.preserve_longform_script and (resume_requested or _script_load_p.exists()):
+            raise RuntimeError(
+                f"Không thể giữ kịch bản đã lưu. {script_reuse_error} "
+                "Kiểm tra kịch bản và timeline ở Tab 2, hoặc bỏ chọn Giữ kịch bản nếu muốn AI viết lại."
+            )
 
         reused_longform_script = ch_script is not None
         if ch_script is None:
@@ -10877,6 +10946,28 @@ def _expand_req_to_queue_jobs(
     return _expand_by_vibes(job_req, pid, pname)
 
 
+def _is_ai_quota_error(error: str) -> bool:
+    return bool(re.search(r"individual quota reached|insufficient[_ ]quota|quota exceeded|"
+                          r"usage limit(?:s)? (?:reached|exceeded)|(?:hit|reached) your usage limit", error, re.I))
+
+
+def _queue_quota_blocker(item: dict[str, Any], defaults: dict[str, Any], exhausted: set[str]) -> str:
+    req = item["req"]
+    provider = req.ai_provider or defaults.get("ai_provider") or "agy"
+    fallback = req.ai_provider_fallback if req.ai_provider_fallback is not None else defaults.get("ai_provider_fallback")
+    alternative = "agy" if provider == "codex" else "codex"
+    if provider not in exhausted or (fallback and alternative not in exhausted):
+        return ""
+    if req.pipeline_category == "long_vlog":
+        if req.rerender_snapshot_name:
+            return ""
+        if req.preserve_longform_script and (
+            get_project_root(item["project_id"]) / "04_workspace" / "longform_chapters.json"
+        ).is_file():
+            return ""
+    return provider
+
+
 def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> None:
     global _PIPELINE_THREAD_ID
     _PIPELINE_THREAD_ID = threading.get_ident()
@@ -10885,6 +10976,8 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
     last_single_result: dict[str, Any] | None = None
     last_single_message: str = ""
     last_single_tab: str = "tab5"
+    exhausted_providers: set[str] = set()
+    quota_blocker = ""
 
     try:
         while True:
@@ -10900,6 +10993,11 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     break
                 if not LIVE_PIPELINE_QUEUE:
                     break
+                if exhausted_providers:
+                    quota_blocker = _queue_quota_blocker(LIVE_PIPELINE_QUEUE[0], load_config(), exhausted_providers)
+                    if quota_blocker:
+                        PIPELINE_STOP_AFTER_CURRENT.set()
+                        break
                 job_item = LIVE_PIPELINE_QUEUE.pop(0)
                 job_item["interrupted"] = False
                 global ACTIVE_PIPELINE_JOB_ITEM
@@ -10944,12 +11042,22 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 try:
                     _run_single_project_pipeline(job_req, project_id=pid)
                 finally:
+                    ai_calls = list(_AI_JOB_TRACE.get() or [])
                     _AI_JOB_TRACE.reset(trace_token)
                     _AI_JOB_SETTINGS.reset(settings_token)
                 with PIPELINE_LOCK:
                     ACTIVE_PIPELINE_JOB_ITEM = None
                     _persist_live_queue_locked()
                     err = str(PIPELINE_STATE.get("error") or "")
+                    if _is_ai_quota_error(err):
+                        for call in ai_calls:
+                            provider = str(call["provider"]).removesuffix("_cli")
+                            if call["status"] == "ok":
+                                exhausted_providers.discard(provider)
+                            elif _is_ai_quota_error(str(call.get("reason") or "")):
+                                exhausted_providers.add(provider)
+                        if not exhausted_providers and not ai_settings.get("ai_provider_fallback"):
+                            exhausted_providers.add(ai_settings.get("ai_provider") or "agy")
                     last_single_result = PIPELINE_STATE.get("result")
                     last_single_message = str(PIPELINE_STATE.get("message") or "")
                     last_single_tab = str(PIPELINE_STATE.get("current_tab") or "tab5")
@@ -11125,7 +11233,9 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 PIPELINE_STATE["percent"] = 100 if paused_cnt == 0 else PIPELINE_STATE.get("percent", 50)
                 PIPELINE_STATE["current_step"] = 5
                 PIPELINE_STATE["current_tab"] = last_single_tab or "tab5"
-                parts = [f"⏭️ Đã dừng sau video hiện tại (Xong: {done_preview or f'{ok_cnt} tác vụ'})"]
+                provider_label = "Codex CLI" if quota_blocker == "codex" else "Antigravity CLI"
+                parts = ([f"⏸️ Tạm dừng hàng đợi · {provider_label} hết hạn mức"]
+                         if quota_blocker else [f"⏭️ Đã dừng sau video hiện tại (Xong: {done_preview or f'{ok_cnt} tác vụ'})"])
                 if paused_cnt > 0:
                     parts.append(f"Còn {paused_cnt} tác vụ đang tạm dừng chờ Tiếp tục")
                 PIPELINE_STATE["message"] = " · ".join(parts)
@@ -12066,19 +12176,35 @@ def api_pipeline_history_requeue(log_id: str, payload: dict[str, Any] | None = N
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Cấu hình khôi phục không hợp lệ: {exc}") from exc
 
-    pid = str(entry.get("project_id") or req_obj.project_id or ACTIVE_PROJECT_ID)
+    pid = str(entry.get("project_id") or ACTIVE_PROJECT_ID)
     pname = str(entry.get("project_name") or pid)
+    recovering_error = entry.get("status") == "error"
+    if body.get("recover_error") and not recovering_error:
+        raise HTTPException(status_code=409, detail="Tác vụ này đã được đưa lại vào hàng đợi.")
     new_job: dict[str, Any] = {
         "id": _uuid.uuid4().hex[:8],
         "project_id": pid,
         "project_name": pname,
         "req": req_obj,
     }
-    _record_job_history_event(new_job, "queued", detail=f"Khôi phục từ nhật ký (#{lid})", create_new=True)
+    if recovering_error:
+        new_job["id"] = str(entry.get("job_id") or new_job["id"])
+        new_job["log_id"] = lid
 
     should_start_worker = False
     with PIPELINE_LOCK:
-        LIVE_PIPELINE_QUEUE.append(new_job)
+        if recovering_error:
+            with JOB_HISTORY_LOCK:
+                current = next((row for row in _load_job_history_unlocked() if row.get("log_id") == lid), None)
+            if not current or current.get("status") != "error":
+                raise HTTPException(status_code=409, detail="Tác vụ này đã được đưa lại vào hàng đợi.")
+            LIVE_PIPELINE_QUEUE.insert(0, new_job)
+        else:
+            LIVE_PIPELINE_QUEUE.append(new_job)
+        _record_job_history_event(new_job, "queued", detail=f"Khôi phục từ nhật ký (#{lid})", create_new=not recovering_error)
+        if recovering_error:
+            PIPELINE_STATE["session_history"] = [row for row in PIPELINE_STATE.get("session_history", [])
+                                                 if row.get("log_id") != lid]
         _sync_pending_queue_locked()
         if not PIPELINE_STATE.get("running"):
             PIPELINE_STATE["stopped"] = True
@@ -12124,12 +12250,41 @@ def api_pipeline_history_clear():
 def api_pipeline_status():
     with PIPELINE_LOCK:
         status = json.loads(json.dumps(PIPELINE_STATE))
+    def modified(path: Path) -> int:
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return 0
+    status["attention_jobs"] = _attention_jobs(
+        modified(FILE_PIPELINE_JOB_HISTORY), modified(FILE_PIPELINE_JOB_HISTORY_BACKUP),
+    )
     with REVIEW_360_LOCK:
         status["review_activity"] = {
             key: sum(job.get("status") == key for job in REVIEW_360_JOBS.values())
             for key in ("running", "waiting")
         }
     return status
+
+
+@lru_cache(maxsize=1)
+def _attention_jobs(_history_mtime: int, _backup_mtime: int) -> list[dict[str, Any]]:
+    with JOB_HISTORY_LOCK:
+        rows = _load_job_history_unlocked()
+    attention = []
+    for row in rows:
+        if row.get("status") != "error" or not row.get("log_id") or not isinstance(row.get("req"), dict):
+            continue
+        detail = str(row.get("detail") or "")
+        attention.append({
+            "log_id": row["log_id"],
+            "project_name": row.get("project_name") or row.get("project_id"),
+            "provider": row["req"].get("ai_provider"),
+            "detail": detail,
+            "quota": _is_ai_quota_error(detail),
+        })
+        if len(attention) >= 12:
+            break
+    return attention
 
 
 # ==============================================================================
