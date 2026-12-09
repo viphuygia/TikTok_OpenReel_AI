@@ -5706,7 +5706,7 @@ def render_vlog_remotion_overlays(
                             "side": ("left", "right")[slot], "accentColor": (color_a, color_b)[slot],
                             "durationSec": 1.2, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
                         },
-                        f"speaker_turn_{slot}.webm", windows[0][0], 1.2, loop_windows=windows,
+                        f"speaker_turn_{slot}_large.webm", windows[0][0], 1.2, loop_windows=windows,
                     )
             for event in moments:
                 slot = event["slot"]
@@ -5722,7 +5722,7 @@ def render_vlog_remotion_overlays(
                         "accentColor": (color_a, color_b)[slot], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
                     },
-                    f"speaker_pop_edge_{file_key}.webm", event["start_sec"], duration,
+                    f"speaker_pop_edge_large_{file_key}.webm", event["start_sec"], duration,
                 )
             return overlays
 
@@ -5914,6 +5914,34 @@ def _merge_speaker_slot_windows(
     return raw_ws[:40]
 
 
+def _fit_english_caption_beats(
+    cues: list[tuple[float, float, str]], translation: str, page_limit: int,
+) -> list[str]:
+    """Keep one contextual translation and reveal its clauses as the source cues advance."""
+    if len(cues) < 2 or len(translation) <= page_limit:
+        return [translation] * len(cues)
+
+    words = translation.split()
+    if len(words) < 2:
+        return [translation] * len(cues)
+    mid = (cues[0][0] + cues[-1][1]) / 2
+    possible = range(1, len(cues))
+    cue_cut = min(possible, key=lambda i: (
+        abs(cues[i][0] - mid)
+        + (0.0 if cues[i - 1][2].rstrip().endswith((",", ";", ":", "—")) else 0.4)
+    ))
+    ratio = (cues[cue_cut][0] - cues[0][0]) / max(0.01, cues[-1][1] - cues[0][0])
+    word_cut = min(range(1, len(words)), key=lambda i: (
+        abs(i - len(words) * ratio)
+        + (0 if words[i - 1].endswith((",", ";", ":", ".", "!", "?", "—"))
+           or words[i].lower() in ("but", "yet", "so", "because", "then", "while") else 1.7)
+    ))
+    return (
+        _fit_english_caption_beats(cues[:cue_cut], " ".join(words[:word_cut]), page_limit)
+        + _fit_english_caption_beats(cues[cue_cut:], " ".join(words[word_cut:]), page_limit)
+    )
+
+
 def srt_to_ass_file(
     srt_path: Path,
     ass_path: Path,
@@ -5943,7 +5971,7 @@ def srt_to_ass_file(
     sub_lang = str(subtitle_lang or "vi").strip().lower()
     if sub_lang not in ("vi", "bilingual", "en"):
         sub_lang = "vi"
-    en_font_size = max(12, int(round(font_size * 0.72)))
+    en_font_size = max(12, int(round(font_size * (0.72 if is_landscape else 0.66))))
 
     thick_bump = 1 if font_size >= 24 else 0
     presets = {
@@ -6052,8 +6080,7 @@ def srt_to_ass_file(
 
     en_texts: list[str] = []
     if sub_lang in ("bilingual", "en") and parsed_events:
-        # Karaoke splits one sentence across cues. Keep the English sentence stable
-        # across those cues, including older renders without saved caption sentences.
+        # Translate with sentence context, including older renders without saved caption sentences.
         events_inputs = []
         sentence_start = 0
         for idx, (start, stop, text) in enumerate(parsed_events):
@@ -6082,6 +6109,19 @@ def srt_to_ass_file(
                 if left - 0.15 <= mid <= right + 0.15:
                     events_inputs[idx] = text
         en_texts = _sd.translate_srt_lines_to_english(events_inputs, cache_dir=cache_dir or srt_path.parent.parent)
+        if sub_lang == "bilingual" and len(en_texts) == len(parsed_events):
+            page_limit = 68 if is_landscape else 66
+            group_start = 0
+            for idx in range(1, len(parsed_events) + 1):
+                same_sentence = (
+                    idx < len(parsed_events) and events_inputs[idx] == events_inputs[group_start]
+                    and parsed_events[idx][0] - parsed_events[idx - 1][1] <= 0.30
+                )
+                if not same_sentence:
+                    en_texts[group_start:idx] = _fit_english_caption_beats(
+                        parsed_events[group_start:idx], en_texts[group_start], page_limit,
+                    )
+                    group_start = idx
 
     spk_wins_clean: list[tuple[float, float, int]] = []
     for sw in (speaker_windows or []):
@@ -6128,14 +6168,15 @@ def srt_to_ass_file(
             styled_txt = _highlight_ass_keywords(primary_txt, ev_accent_ass, ev_base_col)
 
         if has_dual_spk and compact_speaker_tags and has_matching_turn:
-            tag_color = tag_col_b if ev_slot == 1 else tag_col_a
             first_cue = ev_slot != prev_slot or st - prev_end > 0.8
-            cast_name = cast_b_name if ev_slot == 1 else cast_a_name
-            label = re.sub(r"[{}\\]", "", cast_name) if show_inline_speaker_tag and first_cue else "●"
-            styled_txt = (
-                f"{{\\fs{round(font_size * 0.66)}\\c{tag_color}&\\b1}}{label} "
-                f"{{\\fs{font_size}\\c{ev_base_col}&}}{styled_txt}"
-            )
+            if show_inline_speaker_tag and first_cue:
+                tag_color = tag_col_b if ev_slot == 1 else tag_col_a
+                cast_name = cast_b_name if ev_slot == 1 else cast_a_name
+                label = re.sub(r"[{}\\]", "", cast_name)
+                styled_txt = (
+                    f"{{\\fs{round(font_size * 0.66)}\\c{tag_color}&\\b1}}{label} "
+                    f"{{\\fs{font_size}\\c{ev_base_col}&}}{styled_txt}"
+                )
         elif has_dual_spk and show_inline_speaker_tag and not compact_speaker_tags:
             spk_tag_name = cast_b_name if ev_slot == 1 else cast_a_name
             spk_tag_col = tag_col_b if ev_slot == 1 else tag_col_a
@@ -7999,7 +8040,7 @@ def render_longform_ffmpeg_vlog(
         has_any_speaker_badge = bool(has_remotion_spk_badges or fb_spk_badges)
         compact_speaker_tags = speaker_badge_style == SPARSE_SPEAKER_BADGE_STYLE
         has_turn_stickers = all(
-            any(Path(ov["path"]).stem == f"speaker_turn_{slot}" for ov in valid_overlays)
+            any(Path(ov["path"]).stem.startswith(f"speaker_turn_{slot}_") for ov in valid_overlays)
             for slot in (0, 1)
         )
         has_remotion_ch_cards = any("chapter_" in str(ov.get("path") or "") for ov in valid_overlays)

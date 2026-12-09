@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from longform_vlog import (
     _select_speaker_pop_moments,
@@ -47,11 +48,38 @@ class LongformSpeakerStickersTest(unittest.TestCase):
                     lines = [line for line in out.read_text(encoding="utf-8").splitlines()
                              if line.startswith("Dialogue:")]
                     self.assertEqual(len(lines), 3)
-                    self.assertIn("Huy" if show_names else "●", lines[0])
-                    self.assertIn("●", lines[1])
-                    self.assertIn("Vy" if show_names else "●", lines[2])
+                    self.assertEqual("Huy" in lines[0], show_names)
+                    self.assertNotIn("Huy", lines[1])
+                    self.assertEqual("Vy" in lines[2], show_names)
+                    self.assertTrue(all("●" not in line for line in lines))
                     self.assertNotIn("[Huy]", lines[0])
                     self.assertNotIn("[Vy]", lines[2])
+
+    def test_bilingual_intro_reveals_translation_at_the_source_clause(self):
+        source_cues = [
+            ("00:00:00,317", "00:00:00,920", "Tưởng ra miền Trung"),
+            ("00:00:00,920", "00:00:01,680", "nắng đẹp sống ảo,"),
+            ("00:00:01,680", "00:00:02,460", "ai dè mưa Huế thử"),
+            ("00:00:02,460", "00:00:03,100", "thách cả hai!"),
+        ]
+        opening = "I thought the Central region would be sunny and beautiful,"
+        reply = "but who would have thought that the Hue rain would challenge both!"
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "voice.srt"
+            out = Path(tmp) / "voice.ass"
+            src.write_text("\n\n".join(
+                f"{i}\n{start} --> {end}\n{text}"
+                for i, (start, end, text) in enumerate(source_cues, 1)
+            ), encoding="utf-8")
+            for width, height in ((1920, 1080), (1080, 1920)):
+                with self.subTest(width=width), patch(
+                    "longform_vlog._sd.translate_srt_lines_to_english", return_value=[f"{opening} {reply}"] * 4,
+                ) as translate:
+                    srt_to_ass_file(src, out, width=width, height=height, subtitle_lang="bilingual")
+                    english = [line.rsplit("}", 1)[-1] for line in out.read_text(encoding="utf-8").splitlines()
+                               if line.startswith("Dialogue:")]
+                    self.assertEqual(english, [opening, opening, reply, reply])
+                    self.assertEqual(len(set(translate.call_args.args[0])), 1)
 
 
 if __name__ == "__main__":

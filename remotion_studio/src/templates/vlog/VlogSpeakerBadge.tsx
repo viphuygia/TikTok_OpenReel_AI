@@ -60,11 +60,11 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   };
 
   if (badgeStyle === 'speaker_turn') {
-    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.086 : 0.082));
+    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.101 : 0.097));
     return (
       <AbsoluteFill style={{ pointerEvents: 'none' }}>
         <div style={{
-          position: 'absolute', bottom: isLandscape ? '17%' : '29%',
+          position: 'absolute', bottom: isLandscape ? '19%' : '31%',
           [isRight ? 'right' : 'left']: isRight && !isLandscape ? '13%' : '3.5%',
           display: 'flex', alignItems: 'center', flexDirection: isRight ? 'row-reverse' : 'row',
           gap: 3,
@@ -87,7 +87,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   }
 
   if (badgeStyle === 'speaker_pop_moments') {
-    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.215 : 0.205));
+    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.275 : 0.26));
     const direction = isRight ? 1 : -1;
     const introFrames = Math.max(3, Math.round(leadSec * fps));
     const outroFrames = Math.max(4, Math.round(0.23 * fps));
@@ -109,7 +109,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
       <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
         <div style={{
           position: 'absolute', [isRight ? 'right' : 'left']: -size * 0.23,
-          top: isRight && !isLandscape ? '33%' : '44%', width: size,
+          top: isRight && !isLandscape ? '30%' : '43%', width: size,
           transform: `translate(${slide}px, calc(-50% + ${lift}px)) rotate(${angle}deg) scale(${hit})`,
           opacity: 1 - exit,
         }}>
