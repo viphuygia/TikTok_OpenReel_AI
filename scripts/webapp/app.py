@@ -7642,7 +7642,7 @@ def _load_job_history_unlocked() -> list[dict[str, Any]]:
     return []
 
 
-def _save_job_history_unlocked(entries: list[dict[str, Any]]) -> None:
+def _save_job_history_unlocked(entries: list[dict[str, Any]]) -> bool:
     try:
         trimmed = list(entries[:400])
         payload_txt = json.dumps(trimmed, ensure_ascii=False, indent=2)
@@ -7656,8 +7656,9 @@ def _save_job_history_unlocked(entries: list[dict[str, Any]]) -> None:
             os.replace(str(tmp_bk), str(FILE_PIPELINE_JOB_HISTORY_BACKUP))
         except Exception:
             pass
+        return True
     except Exception:
-        pass
+        return False
 
 
 def _record_job_history_event(
@@ -7697,6 +7698,9 @@ def _record_job_history_event(
         if idx_found >= 0:
             rec = entries.pop(idx_found)
             rec["status"] = str(status)
+            if status != "error":
+                rec.pop("attention_hidden", None)
+                rec.pop("attention_restored_at", None)
             rec["updated_at"] = now_str
             if detail:
                 rec["detail"] = str(detail)[:260]
@@ -12246,6 +12250,28 @@ def api_pipeline_history_clear():
     return {"ok": True, "cleared": cnt}
 
 
+@app.put("/api/pipeline/history/{log_id}/attention")
+def api_pipeline_history_set_attention(log_id: str, payload: dict[str, Any]):
+    hidden = payload.get("hidden")
+    if not isinstance(hidden, bool):
+        raise HTTPException(status_code=400, detail="Chọn ẩn hoặc hiện thẻ lỗi.")
+    with JOB_HISTORY_LOCK:
+        entries = _load_job_history_unlocked()
+        entry = next((row for row in entries if row.get("log_id") == log_id), None)
+        if not entry or entry.get("status") != "error":
+            raise HTTPException(status_code=404, detail="Tác vụ không còn trong danh sách lỗi.")
+        if bool(entry.get("attention_hidden")) != hidden:
+            if hidden:
+                entry["attention_hidden"] = True
+                entry.pop("attention_restored_at", None)
+            else:
+                entry.pop("attention_hidden", None)
+                entry["attention_restored_at"] = time.time_ns()
+            if not _save_job_history_unlocked(entries):
+                raise HTTPException(status_code=500, detail="Không lưu được trạng thái hiển thị. Hãy thử lại.")
+    return {"ok": True, "pipeline": api_pipeline_status()}
+
+
 @app.get("/api/pipeline/status")
 def api_pipeline_status():
     with PIPELINE_LOCK:
@@ -12255,7 +12281,7 @@ def api_pipeline_status():
             return path.stat().st_mtime_ns
         except OSError:
             return 0
-    status["attention_jobs"] = _attention_jobs(
+    status["attention_jobs"], status["hidden_attention_jobs"] = _attention_jobs(
         modified(FILE_PIPELINE_JOB_HISTORY), modified(FILE_PIPELINE_JOB_HISTORY_BACKUP),
     )
     with REVIEW_360_LOCK:
@@ -12267,24 +12293,27 @@ def api_pipeline_status():
 
 
 @lru_cache(maxsize=1)
-def _attention_jobs(_history_mtime: int, _backup_mtime: int) -> list[dict[str, Any]]:
+def _attention_jobs(_history_mtime: int, _backup_mtime: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     with JOB_HISTORY_LOCK:
         rows = _load_job_history_unlocked()
+    rows.sort(key=lambda row: row.get("attention_restored_at") or 0, reverse=True)
     attention = []
+    hidden = []
     for row in rows:
         if row.get("status") != "error" or not row.get("log_id") or not isinstance(row.get("req"), dict):
             continue
         detail = str(row.get("detail") or "")
-        attention.append({
+        group = hidden if row.get("attention_hidden") else attention
+        if group is attention and len(attention) >= 12:
+            continue
+        group.append({
             "log_id": row["log_id"],
             "project_name": row.get("project_name") or row.get("project_id"),
             "provider": row["req"].get("ai_provider"),
             "detail": detail,
             "quota": _is_ai_quota_error(detail),
         })
-        if len(attention) >= 12:
-            break
-    return attention
+    return attention, hidden
 
 
 # ==============================================================================

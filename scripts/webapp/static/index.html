@@ -356,6 +356,7 @@
             <option value="agy">Antigravity CLI</option>
             <option value="codex">Codex CLI</option>
           </select>
+          <p id="queue-ai-saved-note" class="hidden mt-2 text-xs text-amber-200"></p>
         </div>
 
         <!-- Multi-Project Pager & Inherit from Project #1 (for both Short & Long) -->
@@ -6868,33 +6869,84 @@
       return minutes ? minutes + 'p' + (remainder ? ' ' + remainder + 's' : '') : seconds + 's';
     }
 
-    function renderPipelineAttention(items) {
+    function renderPipelineAttention(items = state.pipelineAttentionJobs || [], hidden = state.pipelineHiddenAttentionJobs || []) {
       const panel = document.getElementById('pipeline-attention');
       if (!panel) return;
-      const signature = JSON.stringify(items);
+      if (state.pipelineAttentionCollapsed === undefined) {
+        try { state.pipelineAttentionCollapsed = localStorage.getItem('openreel_attention_collapsed') === '1'; } catch {}
+      }
+      const collapsed = !!state.pipelineAttentionCollapsed;
+      const showHidden = !!state.showHiddenAttentionJobs && hidden.length > 0;
+      const signature = JSON.stringify([items, hidden, collapsed, showHidden]);
       if (panel.dataset.signature === signature) return;
       panel.dataset.signature = signature;
-      panel.classList.toggle('hidden', !items.length);
-      if (!items.length) {
+      panel.classList.toggle('hidden', !items.length && !hidden.length);
+      if (!items.length && !hidden.length) {
         panel.replaceChildren();
         return;
       }
       panel.innerHTML = `
         <div class="rounded-xl border border-amber-500/40 bg-amber-950/25 p-2.5 space-y-2">
-          <div class="text-xs font-semibold text-amber-200">⚠️ Cần xử lý (${items.length})</div>
-          ${items.map(item => {
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-semibold text-amber-200">⚠️ Cần xử lý (${items.length})</div>
+            <button id="pipeline-attention-collapse" type="button" aria-expanded="${!collapsed}" aria-controls="pipeline-attention-body"
+              onclick="togglePipelineAttention(${!collapsed})" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">${collapsed ? 'Mở rộng' : 'Thu gọn'}</button>
+          </div>
+          <div id="pipeline-attention-body" class="${collapsed ? 'hidden' : 'space-y-2'}">
+          ${hidden.length ? `<button id="pipeline-attention-show-hidden" type="button" aria-expanded="${showHidden}" aria-controls="pipeline-attention-items"
+            onclick="toggleHiddenPipelineAttention()" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">
+            ${showHidden ? 'Quay lại mục cần xử lý' : `Hiện mục đã ẩn (${hidden.length})`}
+          </button>` : ''}
+          <div id="pipeline-attention-items" class="space-y-2">
+          ${!items.length && !showHidden ? '<p class="text-xs text-zinc-300">Không có lỗi đang hiện.</p>' : ''}
+          ${(showHidden ? hidden : items).map(item => {
             const id = escapeHtml(item.log_id);
             const label = item.provider === 'codex' ? 'Codex CLI' : item.provider === 'agy' ? 'Antigravity CLI' : 'CLI';
             return `<div class="rounded-lg border border-zinc-700 bg-zinc-950/65 p-2.5 space-y-1.5">
               <div class="break-words text-xs font-semibold text-zinc-100">${escapeHtml(item.project_name || '')}</div>
               <div class="break-words text-[11px] text-amber-100">${escapeHtml(item.quota ? label + ' đã hết hạn mức.' : (item.detail || 'Tác vụ gặp lỗi khi chạy.'))}</div>
               <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="retryPipelineAttention('${id}', this)" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">▶️ Thử lại</button>
-                <button type="button" onclick="openQueueJobEditModal('history', '${id}', true)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Đổi nhà cung cấp AI</button>
+                ${showHidden ? '' : `<button type="button" onclick="retryPipelineAttention('${id}', this)" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">▶️ Thử lại</button>
+                <button type="button" onclick="openQueueJobEditModal('history', '${id}', true)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Đổi nhà cung cấp AI</button>`}
+                <button type="button" onclick="setPipelineAttentionHidden('${id}', ${!showHidden}, this)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">${showHidden ? 'Hiện lại' : 'Ẩn khỏi Cần xử lý'}</button>
               </div>
             </div>`;
           }).join('')}
+          </div>
+          </div>
         </div>`;
+    }
+
+    function togglePipelineAttention(collapsed) {
+      state.pipelineAttentionCollapsed = collapsed;
+      try { localStorage.setItem('openreel_attention_collapsed', collapsed ? '1' : '0'); } catch {}
+      renderPipelineAttention();
+      document.getElementById('pipeline-attention-collapse')?.focus({ preventScroll: true });
+    }
+
+    function toggleHiddenPipelineAttention() {
+      state.showHiddenAttentionJobs = !state.showHiddenAttentionJobs;
+      renderPipelineAttention();
+      document.getElementById('pipeline-attention-show-hidden')?.focus({ preventScroll: true });
+    }
+
+    async function setPipelineAttentionHidden(logId, hidden, button) {
+      button.disabled = true;
+      try {
+        const res = await api(`/api/pipeline/history/${encodeURIComponent(logId)}/attention`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hidden }),
+        });
+        if (res.pipeline) renderPipelineState(res.pipeline);
+        (document.getElementById('pipeline-attention-show-hidden') ||
+          document.getElementById('pipeline-attention-collapse'))?.focus({ preventScroll: true });
+        toast(hidden ? 'Đã ẩn thẻ. Cấu hình vẫn còn trong Nhật ký.' : 'Đã hiện lại thẻ lỗi.', 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        button.disabled = false;
+      }
     }
 
     async function retryPipelineAttention(logId, button) {
@@ -6917,8 +6969,10 @@
     function renderPipelineState(p) {
       if (!p) return;
       if (Array.isArray(p.attention_jobs)) state.pipelineAttentionJobs = p.attention_jobs;
+      if (Array.isArray(p.hidden_attention_jobs)) state.pipelineHiddenAttentionJobs = p.hidden_attention_jobs;
       const attentionJobs = state.pipelineAttentionJobs || [];
-      renderPipelineAttention(attentionJobs);
+      const hiddenAttentionJobs = state.pipelineHiddenAttentionJobs || [];
+      renderPipelineAttention(attentionJobs, hiddenAttentionJobs);
       const resourceLine = document.getElementById('pipeline-resource-status');
       const actual = p.running ? p.render_resources : null;
       const reviews = p.review_activity || {};
@@ -6954,7 +7008,7 @@
       const btn = document.getElementById('btn-one-click-mp4');
       const btnBatch = document.getElementById('btn-batch-3-mp4');
 
-      if (p.running || p.percent > 0 || p.error || p.stopped || attentionJobs.length) {
+      if (p.running || p.percent > 0 || p.error || p.stopped || attentionJobs.length || hiddenAttentionJobs.length) {
         stepper?.classList.remove('hidden');
       }
       if (bar) bar.style.width = `${p.percent || 0}%`;
@@ -7004,7 +7058,7 @@
       }
       const sessEl = document.getElementById('pipeline-session-summary');
       if (sessEl) {
-        const attentionIds = new Set(attentionJobs.map(item => item.log_id));
+        const attentionIds = new Set([...attentionJobs, ...hiddenAttentionJobs].map(item => item.log_id));
         const hist = (Array.isArray(p.session_history) ? p.session_history : []).filter(item => !attentionIds.has(item.log_id));
         if (hist.length > 0 && (p.stopped || !p.running || hist.length > 1)) {
           sessEl.classList.remove('hidden');
@@ -8591,7 +8645,10 @@
         try {
           const res = await api(`/api/pipeline/history/${encodeURIComponent(String(key))}`);
           const hItem = res.item || {};
-          jobData = { ...(hItem.summary || {}), ...(hItem.req || {}) };
+          if (!hItem.req || Array.isArray(hItem.req) || typeof hItem.req !== 'object' || !Object.keys(hItem.req).length) {
+            return toast('Bản ghi này không có cấu hình gốc để mở lại.', 'warn');
+          }
+          jobData = { ...(hItem.summary || {}), ...hItem.req };
           projName = hItem.project_name || hItem.project_id || String(key);
           state.editingQueueJob = {
             sourceType: 'history',
@@ -8600,6 +8657,7 @@
             projectName: projName,
             origStatus: hItem.status || '',
             recoverError: hItem.status === 'error',
+            missingSavedProvider: !Object.hasOwn(hItem.req, 'ai_provider'),
           };
         } catch (e) {
           return toast(e.message, 'warn');
@@ -8637,6 +8695,11 @@
       const provider = document.getElementById('queue-ai-provider');
       provider.value = jobData.ai_provider || '';
       qCtx.initial.ai_provider = provider.value;
+      const providerNote = document.getElementById('queue-ai-saved-note');
+      providerNote.textContent = qCtx.missingSavedProvider
+        ? 'Nhật ký cũ chưa lưu nhà cung cấp AI. Khi chạy lại, tác vụ sẽ dùng mặc định hiện tại của app nếu bạn để nguyên.'
+        : '';
+      providerNote.classList.toggle('hidden', !qCtx.missingSavedProvider);
       document.getElementById('queue-ai-settings').classList.remove('hidden');
       if (focusAi) {
         provider.scrollIntoView({ block: 'center' });
