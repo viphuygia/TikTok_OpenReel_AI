@@ -1963,12 +1963,7 @@ def _apply_roi_mask(
             cx = (x1 + x2) * 0.5
             cy = (y1 + y2) * 0.5
             full_size = max(x2 - x1, y2 - y1)
-            if full_size > fw * 0.24:
-                # Obscure the entire face region before adding a smaller decoration.
-                roi = frame[y1c:y2c, x1c:x2c]
-                mosaic = cv2.resize(roi, (4, 4), interpolation=cv2.INTER_AREA)
-                roi[:] = cv2.resize(mosaic, (rw, rh), interpolation=cv2.INTER_NEAREST)
-            d = max(12, min(int(round(full_size * 1.04)), int(round(fw * 0.25))))
+            d = max(12, int(round(full_size * 1.04)))
             ex1 = int(round(cx - d * 0.5))
             ey1 = int(round(cy - d * 0.5))
             ex2 = ex1 + d

@@ -7534,6 +7534,8 @@ def render_longform_ffmpeg_vlog(
             "sd": bool(is_super_draft),
             "sync_v": 2,
         }
+        if sig_payload["fp"].get("enabled") and sig_payload["fp"].get("style") == "emoji":
+            sig_payload["emoji_mask_version"] = 2
         cfg_hash = hashlib.sha1(json.dumps(sig_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
         seg_cache_dir = Path(resume_cache_dir) / f"segs_{cfg_hash}"
         seg_cache_dir.mkdir(parents=True, exist_ok=True)
