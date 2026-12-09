@@ -5151,6 +5151,7 @@ def _select_speaker_pop_moments(
     ]
 
     candidates = []
+    natural_replies = []
     for previous, turn in zip(turns, turns[1:]):
         start, end, slot, marker = turn
         if previous[2] == slot or not -0.02 <= start - previous[1] <= 1.8 or not low <= start < high:
@@ -5164,32 +5165,83 @@ def _select_speaker_pop_moments(
         else:
             text = ""
         marked = marker in ("reaction", "comeback", "punchline")
+        emphasis = 2 if marked else 1
         if not marked:
             if _SPEAKER_REACTION.match(text):
                 marker = "reaction"
             elif _SPEAKER_COMEBACK.match(text):
                 marker = "comeback"
             else:
-                continue
+                marker = "reaction"
+                emphasis = 0
         if end - start < 0.5:
             continue
-        begins = max(low, previous[1], start - 0.16)
-        ends = min(high, end + 0.20, start + 2.8)
-        if ends - begins < 0.5:
+        # Let the small turn sticker establish the speaker before the larger accent.
+        begins = start + 0.42
+        ends = min(high, end + 0.20, begins + 1.85)
+        if ends - begins < 0.65:
             continue
-        candidates.append((marked, start, {
+        event = {
             "start_sec": round(begins, 3), "duration_sec": round(ends - begins, 3),
-            "lead_sec": round(max(0.0, start - begins), 3), "slot": slot, "motion": marker,
-        }))
+            "lead_sec": 0.18, "slot": slot, "motion": marker,
+        }
+        if emphasis:
+            candidates.append((emphasis, start, event))
+        else:
+            natural_replies.append(event)
 
     limit = max(1, min(6, math.ceil((high - low) / 65)))
+    ranked = [event for _, _, event in sorted(candidates, key=lambda item: (-item[0], item[1]))]
     chosen = []
-    for _, _, event in sorted(candidates, key=lambda item: (-item[0], item[1])):
+    if limit >= 2:
+        for event in ranked:
+            partner = next((other for other in (*ranked, *natural_replies) if other["slot"] != event["slot"]
+                            and abs(event["start_sec"] - other["start_sec"]) >= 25), None)
+            if partner is not None:
+                chosen.extend((event, partner))
+                break
+    for event in ranked:
+        if len(chosen) >= limit:
+            break
         if all(abs(event["start_sec"] - other["start_sec"]) >= 25 for other in chosen):
             chosen.append(event)
-            if len(chosen) >= limit:
-                break
     return sorted(chosen, key=lambda event: event["start_sec"])
+
+
+def _speaker_turn_sticker_windows(
+    plan: dict[str, Any], speaker_windows: list[Any], pops: list[dict[str, Any]],
+) -> dict[int, list[list[float]]]:
+    total = float(plan.get("target_duration_sec") or 0)
+    low, high = plan.get("main_window") or (0.0, total)
+    turns = []
+    for row in speaker_windows:
+        try:
+            start, end, slot = float(row[0]), float(row[1]), int(row[2])
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        if slot in (0, 1) and low <= start < end <= min(high, total) + 0.1:
+            turns.append((start, end, slot))
+    turns.sort()
+    windows: dict[int, list[list[float]]] = {0: [], 1: []}
+    prev_slot, prev_end = None, 0.0
+    for index, (start, end, slot) in enumerate(turns):
+        new_turn = slot != prev_slot or start - prev_end > 0.8
+        prev_slot, prev_end = slot, end
+        if not new_turn:
+            continue
+        stop = min(end, start + 1.15)
+        if index + 1 < len(turns):
+            stop = min(stop, turns[index + 1][0] - 0.04)
+        for pop in pops:
+            pop_start = pop["start_sec"]
+            if pop_start <= start < pop_start + pop["duration_sec"]:
+                stop = start
+                break
+            if start < pop_start < stop + 0.05:
+                stop = pop_start - 0.05
+        if stop - start >= 0.25:
+            windows[slot].append([round(start, 3), round(stop, 3)])
+    return windows
 
 
 def render_vlog_remotion_overlays(
@@ -5633,8 +5685,6 @@ def render_vlog_remotion_overlays(
             eff_badge_style = "arrow_handdrawn"
         if eff_badge_style == SPARSE_SPEAKER_BADGE_STYLE:
             moments = _select_speaker_pop_moments(plan, speaker_windows, caption_sentences or [])
-            if not moments:
-                return overlays
             cast = chapter_script.get("dialogue_cast")
             cast = cast if isinstance(cast, dict) else {}
             names = [
@@ -5646,6 +5696,18 @@ def render_vlog_remotion_overlays(
             _, _, color_a, color_b = _resolve_speaker_b_palette(
                 "", accent_color, str(vd.get("secondary_accent_color") or ""),
             )
+            turn_windows = _speaker_turn_sticker_windows(plan, speaker_windows, moments)
+            for slot, windows in turn_windows.items():
+                if windows:
+                    _render_one(
+                        "VlogSpeakerBadge",
+                        {
+                            "name": names[slot], "lottieStem": stems[slot], "badgeStyle": "speaker_turn",
+                            "side": ("left", "right")[slot], "accentColor": (color_a, color_b)[slot],
+                            "durationSec": 1.2, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                        },
+                        f"speaker_turn_{slot}.webm", windows[0][0], 1.2, loop_windows=windows,
+                    )
             for event in moments:
                 slot = event["slot"]
                 duration = event["duration_sec"]
@@ -5656,11 +5718,11 @@ def render_vlog_remotion_overlays(
                     "VlogSpeakerBadge",
                     {
                         "name": names[slot], "emoji": "🎙️",
-                        "lottieStem": stems[slot], "badgeStyle": eff_badge_style, "side": "left",
+                        "lottieStem": stems[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot],
                         "accentColor": (color_a, color_b)[slot], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
                     },
-                    f"speaker_pop_{file_key}.webm", event["start_sec"], duration,
+                    f"speaker_pop_edge_{file_key}.webm", event["start_sec"], duration,
                 )
             return overlays
 
@@ -5867,6 +5929,7 @@ def srt_to_ass_file(
     show_inline_speaker_tag: bool = False,
     cache_dir: Path | None = None,
     caption_sentences: list[list[Any]] | None = None,
+    compact_speaker_tags: bool = False,
 ) -> Path:
     """Convert SRT subtitles into AI-directed Vlog ASS subtitles across 5 distinct visual presets."""
     is_landscape = width > height
@@ -6035,6 +6098,7 @@ def srt_to_ass_file(
 
     fad_tag = str(st_cfg.get("fad") or "").strip() or r"\fad(80,80)"
     events: list[str] = []
+    prev_slot, prev_end = None, 0.0
     for blk_idx, (st, en, vi_txt) in enumerate(parsed_events):
         en_raw = en_texts[blk_idx] if blk_idx < len(en_texts) else ""
         en_clean = re.sub(r"[{}]", "", en_raw).strip()
@@ -6042,11 +6106,13 @@ def srt_to_ass_file(
         primary_txt = en_clean if (sub_lang == "en" and en_clean) else vi_clean
 
         ev_slot = 0
+        has_matching_turn = False
         if spk_wins_clean:
             mid_t = (st + en) * 0.5
             for sw_st, sw_en, sw_slot in spk_wins_clean:
                 if (sw_st - 0.15) <= mid_t <= (sw_en + 0.15):
                     ev_slot = sw_slot
+                    has_matching_turn = True
                     break
         ev_style = "SpeakerB" if ev_slot == 1 else "Default"
         ev_base_col = spk_b_primary if ev_slot == 1 else st_cfg["primary"]
@@ -6061,10 +6127,20 @@ def srt_to_ass_file(
         else:
             styled_txt = _highlight_ass_keywords(primary_txt, ev_accent_ass, ev_base_col)
 
-        if has_dual_spk and show_inline_speaker_tag:
+        if has_dual_spk and compact_speaker_tags and has_matching_turn:
+            tag_color = tag_col_b if ev_slot == 1 else tag_col_a
+            first_cue = ev_slot != prev_slot or st - prev_end > 0.8
+            cast_name = cast_b_name if ev_slot == 1 else cast_a_name
+            label = re.sub(r"[{}\\]", "", cast_name) if show_inline_speaker_tag and first_cue else "●"
+            styled_txt = (
+                f"{{\\fs{round(font_size * 0.66)}\\c{tag_color}&\\b1}}{label} "
+                f"{{\\fs{font_size}\\c{ev_base_col}&}}{styled_txt}"
+            )
+        elif has_dual_spk and show_inline_speaker_tag and not compact_speaker_tags:
             spk_tag_name = cast_b_name if ev_slot == 1 else cast_a_name
             spk_tag_col = tag_col_b if ev_slot == 1 else tag_col_a
             styled_txt = f"{{\\c{spk_tag_col}&\\b1}}[{spk_tag_name}] {{\\c{ev_base_col}&}}{styled_txt}"
+        prev_slot, prev_end = (ev_slot if has_matching_turn else None), en
 
         if sub_lang == "bilingual" and en_clean:
             en_bord = max(1, outline_px - 1) if font_size >= 20 else 1
@@ -7921,6 +7997,11 @@ def render_longform_ffmpeg_vlog(
                     fb_spk_badges = [(_pa, _wins_a_fb, False), (_pb, _wins_b_fb, True)]
 
         has_any_speaker_badge = bool(has_remotion_spk_badges or fb_spk_badges)
+        compact_speaker_tags = speaker_badge_style == SPARSE_SPEAKER_BADGE_STYLE
+        has_turn_stickers = all(
+            any(Path(ov["path"]).stem == f"speaker_turn_{slot}" for ov in valid_overlays)
+            for slot in (0, 1)
+        )
         has_remotion_ch_cards = any("chapter_" in str(ov.get("path") or "") for ov in valid_overlays)
 
         # Single final master pass: Remotion transparent overlays + ASS subs + sidechain ducked audio
@@ -7940,7 +8021,8 @@ def render_longform_ffmpeg_vlog(
                 speaker_windows=cues_dict.get("speaker_windows"),
                 dialogue_cast=cues_dict.get("dialogue_cast"),
                 caption_sentences=cues_dict.get("caption_sentences"),
-                show_inline_speaker_tag=(not has_any_speaker_badge),
+                show_inline_speaker_tag=not (has_turn_stickers if compact_speaker_tags else has_any_speaker_badge),
+                compact_speaker_tags=compact_speaker_tags,
                 cache_dir=(Path(project_root) / "04_workspace" if project_root else None),
             )
             has_ass = True

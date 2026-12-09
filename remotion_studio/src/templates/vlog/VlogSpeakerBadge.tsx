@@ -59,8 +59,36 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
     textShadow: `0 3px 10px rgba(0,0,0,0.85), 0 0 12px ${accentColor}88`,
   };
 
+  if (badgeStyle === 'speaker_turn') {
+    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.086 : 0.082));
+    return (
+      <AbsoluteFill style={{ pointerEvents: 'none' }}>
+        <div style={{
+          position: 'absolute', bottom: isLandscape ? '17%' : '29%',
+          [isRight ? 'right' : 'left']: isRight && !isLandscape ? '13%' : '3.5%',
+          display: 'flex', alignItems: 'center', flexDirection: isRight ? 'row-reverse' : 'row',
+          gap: 3,
+        }}>
+          <div style={{ filter: 'drop-shadow(0 3px 5px #14121ab3)' }}>
+            <SharedLottieSticker stem={lottieStem} size={size} />
+          </div>
+          <svg width={size * 0.34} height={size * 0.26} viewBox="0 0 32 24" fill="none" aria-hidden="true"
+            style={{ transform: isRight ? 'scaleX(-1)' : undefined, filter: 'drop-shadow(0 1px 2px #16131c)' }}>
+            <path d="M29 5 Q21 3 5 15 M10 6 L4 16 L16 17" stroke={accentColor} strokeWidth="2.8"
+              strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span style={{ ...labelStyle, fontSize: Math.round(size * 0.34), color: accentColor,
+            maxWidth: width * 0.19, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {name}
+          </span>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
   if (badgeStyle === 'speaker_pop_moments') {
-    const size = isLandscape ? 138 : 124;
+    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.215 : 0.205));
+    const direction = isRight ? 1 : -1;
     const introFrames = Math.max(3, Math.round(leadSec * fps));
     const outroFrames = Math.max(4, Math.round(0.23 * fps));
     const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
@@ -70,20 +98,23 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
     const exit = interpolate(frame, [durationInFrames - outroFrames - 1, durationInFrames - 1], [0, 1], {
       ...clamp, easing: Easing.in(Easing.quad),
     });
-    const overshoot = motion === 'punchline' ? 1.17 : motion === 'comeback' ? 1.10 : 1.06;
-    const hit = interpolate(frame, [introFrames, introFrames + 3, introFrames + 9], [0.94, overshoot, 1], clamp);
-    const slide = (into - 1 - exit) * (size + 140);
-    const angle = (motion === 'comeback' ? -16 : motion === 'punchline' ? 10 : -5) * (1 - into + exit);
+    const overshoot = motion === 'reaction' ? 1.10 : 1.18;
+    const hit = interpolate(frame, [0, introFrames, introFrames + 3, introFrames + 10], [0.8, 0.95, overshoot, 1], clamp);
+    const bounce = interpolate(frame, [0, introFrames, introFrames + 5, introFrames + 11], [0, 1, -0.18, 0], clamp);
+    const slide = direction * size * ((1 - into + exit) * 1.24 - bounce * 0.17);
+    const lift = size * (0.25 * (1 - into) - 0.13 * bounce + 0.11 * exit);
+    const angle = direction * (isRight ? 17 : 11) * (1 - into + exit - bounce * 0.35);
     const accentOpacity = interpolate(frame, [0, introFrames, introFrames + 8], [0, 0.8, 0], clamp);
     return (
-      <AbsoluteFill style={{ pointerEvents: 'none' }}>
+      <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
         <div style={{
-          position: 'absolute', left: isLandscape ? 38 : 22, top: motion === 'comeback' ? '43%' : '46%',
-          display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: size,
-          transform: `translateX(${slide}px) translateY(-50%) rotate(${angle}deg) scale(${hit})`,
+          position: 'absolute', [isRight ? 'right' : 'left']: -size * 0.23,
+          top: isRight && !isLandscape ? '33%' : '44%', width: size,
+          transform: `translate(${slide}px, calc(-50% + ${lift}px)) rotate(${angle}deg) scale(${hit})`,
           opacity: 1 - exit,
         }}>
-          <div style={{ position: 'absolute', inset: 0, opacity: accentOpacity, pointerEvents: 'none' }}>
+          <div style={{ position: 'absolute', inset: 0, opacity: accentOpacity, pointerEvents: 'none',
+            transform: isRight ? 'scaleX(-1)' : undefined }}>
             <svg width={size + 25} height={size} viewBox="0 0 145 120" fill="none" aria-hidden="true">
               <path d="M115 26l17-13m-9 31 18-5m-18 22 16 3" stroke={accentColor} strokeWidth="5" strokeLinecap="round" />
             </svg>
@@ -91,7 +122,8 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
           <div style={{ filter: 'drop-shadow(0 5px 9px rgba(0,0,0,0.65))' }}>
             <SharedLottieSticker stem={lottieStem} size={size} startFrame={0} />
           </div>
-          <span style={{ ...labelStyle, color: accentColor, maxWidth: size + 48, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <span style={{ ...labelStyle, position: 'absolute', top: '86%', [isRight ? 'right' : 'left']: '35%',
+            fontSize: Math.round(size * 0.15), color: accentColor, maxWidth: width * 0.24, textOverflow: 'ellipsis', overflow: 'hidden' }}>
             {name}
           </span>
         </div>
