@@ -881,7 +881,7 @@
               </select>
             </div>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-start">
             <div id="wrap-auto-icon-density" class="min-w-0">
               <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">🎨 Mức độ Icon chữ <span class="hidden sm:inline">(Twemoji)</span></label>
               <select id="auto-icon-density" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
@@ -891,8 +891,8 @@
               </select>
             </div>
             <div class="min-w-0">
-              <label for="auto-sticker-density" id="wrap-auto-sticker-label" class="block text-xs text-pink-300 font-medium mb-1">✨ Mức trang trí</label>
-              <select id="auto-sticker-density" aria-describedby="short-decoration-help" class="ai-settings-input text-sm">
+              <label for="auto-sticker-density" id="wrap-auto-sticker-label" class="block text-[11px] text-pink-300 font-medium mb-1">✨ Mức trang trí</label>
+              <select id="auto-sticker-density" aria-describedby="short-decoration-help" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
                 <option value="off">Nhẹ · Ít trang trí</option>
                 <option value="normal" selected>Vừa · Có điểm nhấn</option>
                 <option value="rich">Nhiều · Thêm hiệu ứng</option>
@@ -900,7 +900,7 @@
               <p id="short-decoration-help" class="mt-1 text-xs text-zinc-300">Áp dụng cho mọi giao diện đã chọn. Mức Nhẹ vẫn giữ tiêu đề, phụ đề và lời chốt.</p>
             </div>
             <div id="wrap-auto-sticker-style" class="hidden min-w-0">
-              <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">🎨 Kiểu Đồ Họa &amp; Chú Thích Vlog</label>
+              <label for="auto-sticker-style" class="block text-[11px] text-amber-300 font-medium mb-1">🎨 Kiểu Đồ Họa &amp; Chú Thích Vlog</label>
               <select id="auto-sticker-style" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
                 <option value="pill_minimal">🏷️ Nhãn Góc Tối Giản (Classic)</option>
                 <option value="ai_director_rich" selected>🎬 AI Đạo Diễn Đồ Họa (Khuyên dùng)</option>
@@ -9797,6 +9797,8 @@
           : ['Nhẹ · Ít trang trí', 'Vừa · Có điểm nhấn', 'Nhiều · Thêm hiệu ứng'][index];
       });
       document.getElementById('short-decoration-help').classList.toggle('hidden', isLong);
+      if (isLong) stickerDensity.removeAttribute('aria-describedby');
+      else stickerDensity.setAttribute('aria-describedby', 'short-decoration-help');
 
       if (typeof syncContentVibeOptionsByMode === 'function') syncContentVibeOptionsByMode();
       if (typeof syncOutputStyleOptionsByMode === 'function') syncOutputStyleOptionsByMode();
