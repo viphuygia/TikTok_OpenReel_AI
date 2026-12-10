@@ -52,6 +52,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from ai_cli import CODEX_EFFORT_PATTERN, call_codex_cli, find_codex_cli, get_codex_cli_status, list_codex_models
 from narration_coverage import apply_gap_suggestions
+from narration_alignment import align_narration_to_frames
 
 
 from audio_bgm import (
@@ -8225,7 +8226,8 @@ def _recover_longform_voice_cues(ws_dir: Path, voice_wav: Path) -> dict[str, Any
                 isinstance(cues, dict) and cues.get("speaker_windows") and cues.get("caption_sentences")
                 and filecmp.cmp(saved_wav, voice_wav, shallow=False)
             ):
-                return {"audio_cues": cues, "narration_coverage": spec.get("narration_coverage")}
+                return {"audio_cues": cues, "narration_coverage": spec.get("narration_coverage"),
+                        "narration_alignment": spec.get("narration_alignment")}
         except (OSError, ValueError):
             continue
     return None
@@ -8538,6 +8540,7 @@ def _execute_longform_vlog_pipeline(
     snap = _load_longform_render_snapshot(proj_ws, snap_name) if snap_name else None
     full_ch_script_before_slice: dict[str, Any] | None = None
     narration_coverage = None
+    narration_alignment = None
     snapshot_aspect = ""
 
     if snap is not None:
@@ -8636,6 +8639,7 @@ def _execute_longform_vlog_pipeline(
         eff_srt_path = snap.get("srt_path")
         eff_audio_cues = spec.get("audio_cues")
         narration_coverage = spec.get("narration_coverage")
+        narration_alignment = spec.get("narration_alignment")
         rebuild_snapshot_voice = (
             not req_mute_voice and eff_secondary_voice
             and (spec.get("speaker_badge_style") or getattr(req, "speaker_badge_style", ""))
@@ -8699,6 +8703,7 @@ def _execute_longform_vlog_pipeline(
             )
             eff_audio_cues = rebuilt.get("audio_cues")
             narration_coverage = rebuilt.get("narration_coverage")
+            narration_alignment = rebuilt.get("narration_alignment")
         voice_status = "Đã đồng bộ lại giọng và phụ đề" if rebuild_snapshot_voice else "Giữ nguyên giọng và phụ đề"
         _update_pipeline(step_status=(3, "done", voice_status), percent=66)
     else:
@@ -9104,6 +9109,21 @@ def _execute_longform_vlog_pipeline(
                     ch_json_path.write_text(json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8")
                 except Exception:
                     pass
+        alignment_changed = False
+        checked_alignment = {}
+        if not is_smoke_test and not is_tail_review and not req.mute_voice:
+            _update_pipeline(log_line="[Căn lời theo cảnh] Đang đối chiếu lời đã duyệt với khung hình trong timeline.")
+            vision = (lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150)) if _ai_cli_available() else None
+            checked_alignment, alignment_changed = align_narration_to_frames(
+                ch_script, plan, _lf._build_batch_contact_sheets, vision, _check_pipeline_cancelled,
+                preview_parent=proj_ws,
+            )
+            if checked_alignment.get("checked_lines"):
+                _update_pipeline(log_line=(f"[Căn lời theo cảnh] Đã đối chiếu {checked_alignment['checked_lines']} câu · "
+                                           f"{len(checked_alignment['matches'])} mốc hình · {len(checked_alignment['review'])} câu cần xem lại."))
+            else:
+                _update_pipeline(log_line="[Căn lời theo cảnh] Chưa kiểm tra được khung hình. Giữ lịch đặt lời hiện tại.")
+            ch_json_path.write_text(json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8")
         vd_saved = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
         saved_lf_cfg = {
             **prev_lf_cfg,
@@ -9215,6 +9235,7 @@ def _execute_longform_vlog_pipeline(
         )
         reuse_voice = (
             not req_mute_voice and not is_smoke_test and not is_selective_draft
+            and not alignment_changed
             and (not resume_requested or _ckpt_resume_ok)
             and (not timeline_signature.get("series_ending") or _ckpt_resume_ok)
             and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok)
@@ -9230,9 +9251,13 @@ def _execute_longform_vlog_pipeline(
                 try:
                     _ck = json.loads(ckpt_step3_path.read_text(encoding="utf-8"))
                     if isinstance(_ck, dict) and isinstance(_ck.get("audio_cues"), dict):
-                        voice_res = {"audio_cues": _ck["audio_cues"], "narration_coverage": _ck.get("narration_coverage")}
+                        if not checked_alignment.get("matches") or _ck.get("alignment_matches") == checked_alignment["matches"]:
+                            voice_res = {"audio_cues": _ck["audio_cues"], "narration_coverage": _ck.get("narration_coverage"),
+                                         "narration_alignment": _ck.get("narration_alignment")}
                 except Exception:
                     pass
+            if checked_alignment.get("matches") and voice_res is None:
+                reuse_voice = False
             if (
                 not (voice_res or {}).get("audio_cues", {}).get("speaker_windows")
                 and wants_speaker_pops
@@ -9365,6 +9390,8 @@ def _execute_longform_vlog_pipeline(
                                 "voice_inputs": voice_signature,
                                 "audio_cues": voice_res.get("audio_cues"),
                                 "narration_coverage": voice_res.get("narration_coverage"),
+                                "narration_alignment": voice_res.get("narration_alignment"),
+                                "alignment_matches": (ch_script.get("narration_alignment") or {}).get("matches", []),
                             },
                             ensure_ascii=False,
                         ),
@@ -9441,6 +9468,13 @@ def _execute_longform_vlog_pipeline(
         eff_srt_path = proj_tts_srt if not tail_without_narration and proj_tts_srt.exists() else None
         eff_audio_cues = voice_res.get("audio_cues") if isinstance(voice_res, dict) else None
         narration_coverage = (voice_res or {}).get("narration_coverage")
+        narration_alignment = (voice_res or {}).get("narration_alignment")
+        if narration_alignment is None and checked_alignment:
+            narration_alignment = {"status": checked_alignment["status"], "checked_lines": checked_alignment["checked_lines"],
+                                   "moved_lines": 0, "review": checked_alignment["review"]}
+        if narration_alignment and narration_alignment.get("checked_lines"):
+            _update_pipeline(log_line=(f"[Căn lời theo cảnh] Đã dời {narration_alignment['moved_lines']} câu · "
+                                       f"{len(narration_alignment['review'])} câu cần duyệt."))
 
     proj_out.mkdir(parents=True, exist_ok=True)
     exported_list: list[dict[str, Any]] = []
@@ -9786,6 +9820,7 @@ def _execute_longform_vlog_pipeline(
                 "audio_cues": eff_audio_cues,
                 "ai_calls": (spec.get("ai_calls") if snap is not None else None) or list(_AI_JOB_TRACE.get() or []),
                 "narration_coverage": narration_coverage,
+                "narration_alignment": narration_alignment,
                 "insert_cfg": insert_cfg,
                 "insert_clip_warning": insert_clip_warning,
                 "series_badge": series_badge_label,
@@ -9839,6 +9874,7 @@ def _execute_longform_vlog_pipeline(
                 "ai_errors": ai_err_list,
                 "ai_calls": (spec.get("ai_calls") if snap is not None else None) or list(_AI_JOB_TRACE.get() or []),
                 "narration_coverage": None if req_mute_voice else narration_coverage,
+                "narration_alignment": None if req_mute_voice else narration_alignment,
                 "insert_clip_warning": insert_clip_warning,
                 "bgm_track": bgm_file.name if bgm_file.exists() else "",
                 "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),

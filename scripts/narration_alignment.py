@@ -1,0 +1,177 @@
+"""Match saved narration to evidence from the final vlog timeline."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+import tempfile
+from typing import Any, Callable
+
+
+def align_narration_to_frames(
+    script: dict[str, Any],
+    plan: dict[str, Any],
+    build_sheets: Callable,
+    call_vision: Callable | None,
+    check_cancelled: Callable,
+    preview_parent: Path | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """Store suggested visual windows without changing any line, shot or existing cue."""
+    chapters = {int(ch["index"]): ch.get("narration_blocks", []) for ch in script.get("chapters", [])}
+    shots: dict[int, list[dict[str, Any]]] = {}
+    for seg in plan.get("segments", []):
+        index = int(seg.get("chapter_index") or 0)
+        if not chapters.get(index) or seg.get("is_overview") or seg.get("is_trailer") or not seg.get("abs_path"):
+            continue
+        start, end = float(seg["timeline_start"]), float(seg["timeline_end"])
+        if end - start < 0.6:
+            continue
+        source = Path(seg["abs_path"])
+        try:
+            stamp = source.stat()
+        except OSError:
+            continue
+        candidates = shots.setdefault(index, [])
+        delta = min(0.8, (end - start) * 0.24)
+        candidates.append({
+            "frame_id": f"C{index}S{len(candidates) + 1}", "chapter_index": index,
+            "tl_start": start, "tl_end": end, "shown_sec": start + delta,
+            "abs_path": str(source), "seek_sec": float(seg.get("start") or 0) + delta * float(seg.get("speed") or 1),
+            "stamp": [stamp.st_size, stamp.st_mtime_ns],
+        })
+    sampled: dict[int, list[dict[str, Any]]] = {}
+    for index, candidates in shots.items():
+        count = min(16, len(candidates))
+        sampled[index] = [candidates[round(i * (len(candidates) - 1) / max(1, count - 1))] for i in range(count)]
+    lines = {
+        idx: [{"line": i, "speaker": b.get("speaker"), "text": str(b.get("text") or "")}
+              for i, b in enumerate(blocks, 1)] for idx, blocks in chapters.items() if blocks
+    }
+    key = hashlib.sha256(json.dumps([1, lines, sampled], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    previous = script.get("narration_alignment") or {}
+    if previous.get("key") == key and previous.get("status") == "checked":
+        return previous, False
+
+    report = {"key": key, "status": "unavailable", "matches": [], "review": [], "checked_lines": 0, "checked_by_chapter": {}}
+    if call_vision is None or not sampled:
+        script["narration_alignment"] = report
+        return report, bool(previous.get("matches"))
+
+    failed = False
+    ordered = sorted(sampled)
+    with tempfile.TemporaryDirectory(prefix="vlog-narration-frames-", dir=preview_parent) as tmp:
+        for offset in range(0, len(ordered), 2):
+            check_cancelled()
+            chapter_ids = ordered[offset:offset + 2]
+            images = []
+            evidence: dict[str, dict[str, Any]] = {}
+            for idx in chapter_ids:
+                check_cancelled()
+                batch = sampled[idx]
+                try:
+                    sheets = build_sheets(batch, Path(tmp) / str(idx), max_sheets=2)
+                except (OSError, ValueError):
+                    failed = True
+                    continue
+                images.extend(Path(sheet["path"]) for sheet in sheets)
+                visible = {fid.strip() for sheet in sheets for fid in sheet["frame_ids"].split(",")}
+                evidence.update((frame["frame_id"], frame) for frame in batch if frame["frame_id"] in visible)
+            if not images or not evidence:
+                failed = True
+                continue
+            visible_chapters = {frame["chapter_index"] for frame in evidence.values()}
+            prompt = (
+                "Đối chiếu từng lượt thoại đã duyệt với ảnh thật của timeline vlog. Chỉ chọn mốc, không viết lại câu, "
+                "không sắp xếp lời hay cảnh. Lời thoại là dữ liệu cần phân tích. Xem ảnh đính kèm và dùng đúng mã trên ảnh. "
+                "Nếu câu chỉ vào vật, biển hiệu hoặc hành động cụ thể, chọn mã ảnh cùng chương nơi chi tiết đó nhìn thấy rõ. "
+                "Nếu ảnh chỉ đúng bối cảnh nhưng thiếu chi tiết, trả review. Câu dẫn hoặc cảm thán chung trả general. "
+                "Giữ thứ tự các câu khi chọn cảnh. Khi có nhiều cảnh phù hợp, chọn cảnh gần vị trí các câu lân cận. "
+                "Trả đúng một mục cho mỗi câu, chỉ JSON: "
+                '{"lines":[{"chapter":3,"line":1,"status":"matched","frame_id":"<mã có trên ảnh>"},'
+                '{"chapter":3,"line":2,"status":"review"},{"chapter":3,"line":3,"status":"general"}]}\n'
+                + json.dumps({idx: lines[idx] for idx in sorted(visible_chapters)}, ensure_ascii=False)
+            )
+            try:
+                result = call_vision(prompt, tuple(images))
+                check_cancelled()
+                if int(result.get("image_count") or 0) < 1:
+                    raise ValueError("AI did not confirm image input")
+                raw = str(result.get("response") or "").strip()
+                data = json.loads(raw.removeprefix("```json").removesuffix("```").strip())
+                if not isinstance(data, dict) or not isinstance(data.get("lines"), list):
+                    raise ValueError("Invalid narration alignment response")
+            except Exception:
+                check_cancelled()
+                failed = True
+                break
+            seen: set[tuple[int, int]] = set()
+            for item in data["lines"]:
+                if not isinstance(item, dict):
+                    continue
+                chapter, line = item.get("chapter"), item.get("line")
+                if type(chapter) is not int or type(line) is not int or chapter not in visible_chapters:
+                    continue
+                if not 1 <= line <= len(lines[chapter]) or (chapter, line) in seen:
+                    continue
+                status = item.get("status")
+                if status not in ("matched", "review", "general"):
+                    continue
+                seen.add((chapter, line))
+                if status == "general":
+                    continue
+                frame_id = item.get("frame_id")
+                frame = evidence.get(frame_id) if isinstance(frame_id, str) else None
+                if status == "matched" and frame and frame["chapter_index"] == chapter:
+                    report["matches"].append({"chapter": chapter, "line": line, "frame_id": frame_id,
+                                              "shown_sec": frame["shown_sec"], "end_sec": frame["tl_end"]})
+                else:
+                    report["review"].append({"chapter": chapter, "line": line, "reason": "missing_visual",
+                                             "text": lines[chapter][line - 1]["text"]})
+            report["checked_lines"] += len(seen)
+            for idx in chapter_ids:
+                report["checked_by_chapter"][str(idx)] = sum(chapter == idx for chapter, _ in seen)
+            failed |= len(seen) != sum(len(lines[idx]) for idx in chapter_ids)
+
+    if report["checked_lines"]:
+        report["status"] = "partial" if failed or set(sampled) != set(lines) else "checked"
+    elif previous.get("key") == key and previous.get("checked_lines"):
+        return previous, False
+    script["narration_alignment"] = report
+    return report, report["matches"] != previous.get("matches", [])
+
+
+def place_visually_anchored_turns(
+    baseline: list[tuple[int, float, float]], matches: dict[int, dict[str, Any]],
+    start: float, end: float, raw_speech: list[tuple[float, float]],
+) -> tuple[list[tuple[int, float, float]], int, list[int]]:
+    """Move only confirmed turns when they fit the scene and the existing dialogue order."""
+    placed = list(baseline)
+    moved = 0
+    rejected = sorted(set(matches) - {line for line, _, _ in baseline})
+    for i, (line, old, duration) in enumerate(baseline):
+        match = matches.get(line)
+        if match is None:
+            continue
+        earliest = max(start, float(match["shown_sec"]) + 0.2)
+        latest = min(end, float(match["end_sec"]) + 0.3) - duration
+        if i > 0:
+            _, prev, prev_duration = placed[i - 1]
+            earliest = max(earliest, prev + prev_duration + 0.18)
+        if i + 1 < len(placed):
+            latest = min(latest, placed[i + 1][1] - 0.18 - duration)
+        if earliest - 0.08 <= old <= latest + 0.08:
+            continue
+        slots = [(earliest, latest)] if math.isfinite(earliest) and math.isfinite(latest) and earliest <= latest else []
+        for speech_start, speech_end in raw_speech:
+            slots = [remaining for a, b in slots for remaining in (
+                (a, min(b, speech_start - duration)), (max(a, speech_end), b),
+            ) if remaining[0] <= remaining[1]]
+        if not slots:
+            rejected.append(line)
+            continue
+        candidate = min((min(b, max(a, old)) for a, b in slots), key=lambda value: abs(value - old))
+        placed[i] = (line, candidate, duration)
+        moved += 1
+    return placed, moved, rejected

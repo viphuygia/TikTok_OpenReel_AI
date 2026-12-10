@@ -27,6 +27,7 @@ import soundfile as sf
 import style_dna as _sd
 import voice_engine as _ve
 from narration_coverage import measure_narration
+from narration_alignment import place_visually_anchored_turns
 from prepare_clips import find_binary, probe_duration
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -4365,6 +4366,7 @@ def build_longform_voice_and_srt(
                 synthesized_blocks.append(
                     {
                         "chapter_index": ch_idx,
+                        "line": bi,
                         "voice_slot": use_slot,
                         "emotion": _resolve_emotion_prosody(blk_emotion, disp_txt)[0],
                         "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
@@ -4502,6 +4504,12 @@ def build_longform_voice_and_srt(
             speech_tl_windows.append((float(s.get("timeline_start") or 0.0), float(s.get("timeline_end") or 0.0)))
     speech_tl_windows.sort(key=lambda w: w[0])
 
+    visual_report = chapter_script.get("narration_alignment") or {}
+    visual_matches: dict[int, dict[int, dict[str, Any]]] = {}
+    for match in visual_report.get("matches", []):
+        visual_matches.setdefault(match["chapter"], {})[match["line"]] = match
+    timing_notes = list(visual_report.get("review", []))
+    moved_turns = 0
     for ch_idx in sorted(blocks_by_chap.keys()):
         ch_blocks = blocks_by_chap[ch_idx]
         win_st, win_en = chap_windows.get(ch_idx, (safe_start, safe_end))
@@ -4526,17 +4534,12 @@ def build_longform_voice_and_srt(
         min_gap = 0.20 if tight_mode else max(0.35, min(0.85, gap_after_each * 0.45))
         block_durs = [float(x["duration"]) for x in ch_blocks]
         prev_slot_in_ch: int | None = None
+        baseline: list[tuple[int, float, float]] = []
 
         for b_idx_c, b_info in enumerate(ch_blocks):
             b_pcm = b_info["pcm"]
             cur_slot_c = int(b_info.get("voice_slot") or 0)
             prev_slot_before = prev_slot_in_ch
-            _turn_gap = 0.24 if dmode == "dialogue" else 0.40
-            if prev_slot_before is not None and cur_slot_c != prev_slot_before:
-                cursor_t = max(cursor_t, cursor_t)
-                min_gap_eff = max(min_gap, _turn_gap)
-            else:
-                min_gap_eff = min_gap
             prev_slot_in_ch = cur_slot_c
             if n_c >= 2:
                 is_clustered_reply = (
@@ -4597,6 +4600,25 @@ def build_longform_voice_and_srt(
             copy_len = en_idx - st_idx
             if copy_len <= 0:
                 break
+            baseline.append((int(b_info.get("line") or 0), cursor_t, copy_len / float(sr)))
+            _, _, _, _, _emo_turn_gap = _resolve_emotion_prosody(str(b_info.get("emotion") or "neutral"))
+            _turn_gap_tail = _emo_turn_gap if dmode == "dialogue" else max(0.40, _emo_turn_gap)
+            cursor_t += (copy_len / float(sr)) + max(min_gap, _turn_gap_tail if (b_idx_c + 1 < len(ch_blocks) and int(ch_blocks[b_idx_c + 1].get("voice_slot") or 0) != cur_slot_c) else min_gap)
+
+        placements, moved, rejected = place_visually_anchored_turns(
+            baseline, visual_matches.get(ch_idx, {}), win_st, win_en, measured_original_speech,
+        )
+        moved_turns += moved
+        chapter_lines = next((ch.get("narration_blocks", []) for ch in chapters_all if ch.get("index") == ch_idx), [])
+        for line in rejected:
+            timing_notes.append({"chapter": ch_idx, "line": line, "reason": "timing_conflict",
+                                 "text": str(chapter_lines[line - 1].get("text") or "") if 1 <= line <= len(chapter_lines) else ""})
+        for b_info, (_, cursor_t, duration) in zip(ch_blocks, placements):
+            b_pcm = b_info["pcm"]
+            cur_slot_c = int(b_info.get("voice_slot") or 0)
+            st_idx = int(round(cursor_t * sr))
+            copy_len = min(int(round(duration * sr)), len(master_samples) - st_idx)
+            en_idx = st_idx + copy_len
             master_samples[st_idx:en_idx] += b_pcm[:copy_len]
             placed_blocks += 1
 
@@ -4624,9 +4646,6 @@ def build_longform_voice_and_srt(
                     )
                     chaps_with_inline_sfx.add(ch_idx)
 
-            _, _, _, _, _emo_turn_gap = _resolve_emotion_prosody(str(b_info.get("emotion") or "neutral"))
-            _turn_gap_tail = _emo_turn_gap if dmode == "dialogue" else max(0.40, _emo_turn_gap)
-            cursor_t += (copy_len / float(sr)) + max(min_gap, _turn_gap_tail if (b_idx_c + 1 < len(ch_blocks) and int(ch_blocks[b_idx_c + 1].get("voice_slot") or 0) != cur_slot_c) else min_gap)
 
     out_wav_path.parent.mkdir(parents=True, exist_ok=True)
     raw_master = out_wav_path.with_name(f"{out_wav_path.stem}_raw.wav")
@@ -4814,6 +4833,12 @@ def build_longform_voice_and_srt(
     return {
         "ok": True,
         "placed_blocks": placed_blocks,
+        "narration_alignment": {
+            "status": visual_report.get("status", "unavailable"),
+            "checked_lines": visual_report.get("checked_lines", 0),
+            "moved_lines": moved_turns,
+            "review": timing_notes,
+        } if visual_report else None,
         "narration_coverage": measure_narration(
             chapters_plan, voiced_windows, measured_original_speech, chap_windows,
             total_dur, total_blocks, placed_blocks, pacing_preset == "turbo",
@@ -6929,6 +6954,17 @@ def build_selective_draft_plan(
                 ch["punch_zoom_at"] = new_pzs
         kept_ai_chaps.append(ch)
     sub_script["chapters"] = kept_ai_chaps
+    alignment = sub_script.get("narration_alignment")
+    if isinstance(alignment, dict):
+        shifts = {c: chap_new_start[c] - chap_old_start[c] for c in seen_chaps}
+        alignment["matches"] = [
+            {**match, "shown_sec": match["shown_sec"] + shifts[match["chapter"]],
+             "end_sec": match["end_sec"] + shifts[match["chapter"]]}
+            for match in alignment.get("matches", []) if match["chapter"] in shifts
+        ]
+        alignment["review"] = [row for row in alignment.get("review", []) if row["chapter"] in shifts]
+        if "checked_by_chapter" in alignment:
+            alignment["checked_lines"] = sum(alignment["checked_by_chapter"].get(str(chapter), 0) for chapter in shifts)
 
     lbl_parts: list[str] = []
     if ov_sel:

@@ -13973,6 +13973,34 @@
       box.replaceChildren();
       const coverage = meta.narration_coverage;
       if (!coverage && galleryClipKind(output) !== 'Clip dài') return;
+      const alignment = meta.narration_alignment;
+      if (alignment) {
+        const heading = document.createElement('p');
+        heading.className = 'font-semibold text-zinc-200';
+        heading.textContent = alignment.checked_lines
+          ? 'Căn lời theo cảnh · ' + alignment.checked_lines + ' câu đã đối chiếu · ' + alignment.moved_lines + ' câu đã dời'
+          : 'Căn lời theo cảnh · Chưa kiểm tra được khung hình, giữ lịch đặt lời hiện tại';
+        if (alignment.status === 'partial' && alignment.checked_lines) heading.append(' · Đã kiểm tra một phần');
+        box.append(heading);
+        if (alignment.review?.length) {
+          const details = document.createElement('details');
+          details.className = 'rounded-lg border border-amber-500/35 bg-amber-950/25 px-3 text-amber-100';
+          const title = document.createElement('summary');
+          title.className = 'min-h-11 cursor-pointer py-3 font-semibold';
+          title.textContent = alignment.review.length + ' câu cần duyệt';
+          details.append(title);
+          const list = document.createElement('ul');
+          list.className = 'space-y-2 pb-3 break-words';
+          for (const row of alignment.review) {
+            const item = document.createElement('li');
+            const reason = row.reason === 'timing_conflict' ? 'Khó đặt lời trong cảnh mà vẫn giữ đúng thứ tự' : 'Chưa thấy hình đủ rõ để đặt lời';
+            item.textContent = 'Chương ' + row.chapter + ' · câu ' + row.line + ' · ' + reason + (row.text ? ' — ' + row.text : '');
+            list.append(item);
+          }
+          details.append(list);
+          box.append(details);
+        }
+      }
       const summary = document.createElement('p');
       summary.textContent = coverage
         ? 'Giọng AI ' + coverage.ai_sec + 's · Phủ ' + (coverage.broll_pct ?? 'chưa đo được') +

@@ -82,6 +82,7 @@ def apply_gap_suggestions(
     by_slot = {slot["slot"]: slot for slot in slots}
     chapters = {int(row["index"]): row for row in script.get("chapters") or []}
     windows = {int(row["index"]): row for row in plan.get("chapters") or []}
+    original_blocks = {index: list(chapter.get("narration_blocks") or []) for index, chapter in chapters.items()}
     known = {
         " ".join(str(block.get("text") or "").casefold().split())
         for chapter in chapters.values() for block in chapter.get("narration_blocks") or []
@@ -113,4 +114,15 @@ def apply_gap_suggestions(
         known.add(value.casefold())
         by_slot.pop(item["slot"])
         count += 1
+    alignment = script.get("narration_alignment")
+    if count and isinstance(alignment, dict):
+        positions = {
+            idx: {id(block): line for line, block in enumerate(ch.get("narration_blocks") or [], 1)}
+            for idx, ch in chapters.items()
+        }
+        for key in ("matches", "review"):
+            for row in alignment.get(key, []):
+                original = original_blocks.get(row["chapter"], [])
+                if 1 <= row["line"] <= len(original):
+                    row["line"] = positions[row["chapter"]][id(original[row["line"] - 1])]
     return count
