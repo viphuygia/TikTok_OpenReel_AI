@@ -1914,6 +1914,25 @@
           <label for="settings-transfer-file" class="block font-medium text-zinc-200">Chọn gói ZIP từ máy nguồn</label>
           <input id="settings-transfer-file" type="file" accept=".zip,application/zip" onchange="previewSettingsTransfer()" class="w-full min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 p-2 text-base text-zinc-200 sm:text-xs">
           <ul id="settings-transfer-reasons" class="space-y-1 break-words text-amber-200"></ul>
+          <button id="settings-reset-preview" type="button" onclick="previewSettingsReset()" class="hidden min-h-11 rounded-lg border border-amber-500/45 bg-amber-950/35 px-3 font-semibold text-amber-200">Xem trước đặt lại app</button>
+          <section id="settings-reset-panel" class="hidden space-y-2 rounded-xl border border-rose-500/40 bg-rose-950/20 p-3">
+            <h4 class="font-semibold text-rose-200">Đặt lại app để nhập gói</h4>
+            <p id="settings-reset-target" class="break-words text-zinc-200"></p>
+            <p class="text-zinc-300">Dữ liệu hiện tại được chuyển vào thư mục lưu riêng cùng ổ đĩa. App giữ mã nguồn, model AI và môi trường đã cài.</p>
+            <details class="rounded-lg border border-zinc-700 px-2">
+              <summary class="min-h-11 cursor-pointer py-3 text-zinc-200">Xem dữ liệu sẽ chuyển</summary>
+              <ul id="settings-reset-items" class="space-y-1 break-words pb-2 text-zinc-300"></ul>
+            </details>
+            <p id="settings-reset-backup" class="break-all text-zinc-400"></p>
+            <label for="settings-reset-confirm" class="block text-zinc-200">Nhập DAT LAI để xác nhận</label>
+            <input id="settings-reset-confirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" oninput="syncSettingsTransferActions()" class="min-h-11 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-base text-zinc-100">
+            <button id="settings-reset-apply" type="button" onclick="applySettingsReset()" disabled class="min-h-11 rounded-lg border border-rose-500/50 bg-rose-900/50 px-3 font-semibold text-rose-100 disabled:opacity-50">Chuyển dữ liệu cũ và đặt lại</button>
+          </section>
+          <div id="settings-reset-result" class="hidden space-y-2 rounded-lg border border-emerald-500/35 bg-emerald-950/25 p-2 text-emerald-200">
+            <p id="settings-reset-result-text"></p>
+            <p id="settings-reset-result-path" class="break-all"></p>
+            <button type="button" onclick="copyTextValue(document.getElementById('settings-reset-result-path').textContent)" class="min-h-11 rounded-lg border border-zinc-700 px-2 text-zinc-200">Chép đường dẫn bản lưu</button>
+          </div>
           <div id="settings-transfer-import-list" class="space-y-2"></div>
         </section>
         <section id="settings-transfer-check" class="hidden space-y-2">
@@ -3879,12 +3898,18 @@
       document.getElementById('settings-transfer-close').disabled = settingsTransfer.busy;
       document.getElementById('settings-transfer-file').disabled = settingsTransfer.busy;
       document.querySelectorAll('[data-transfer-tab]').forEach(item => item.disabled = settingsTransfer.busy);
+      document.getElementById('settings-reset-preview').disabled = settingsTransfer.busy;
+      const confirmation = document.getElementById('settings-reset-confirm');
+      confirmation.disabled = settingsTransfer.busy || !!settingsTransfer.resetPlan?.busy;
+      document.getElementById('settings-reset-apply').disabled = settingsTransfer.busy || !settingsTransfer.resetPlan
+        || settingsTransfer.resetPlan.busy || confirmation.value.trim().toUpperCase() !== 'DAT LAI';
     }
 
     function openSettingsTransfer(tab = 'export', firstRun = false) {
       const modal = document.getElementById('settings-transfer-modal');
       settingsTransfer.returnFocus = document.activeElement;
       settingsTransfer.firstRun = firstRun;
+      clearSettingsResetPreview();
       const channelModal = document.getElementById('channel-profile-modal');
       channelModal.classList.add('hidden');
       channelModal.classList.remove('flex');
@@ -4013,6 +4038,7 @@
 
     function showSettingsTransferPreview(result) {
       settingsTransfer.preview = result;
+      document.getElementById('settings-reset-preview').classList.toggle('hidden', !result.can_reset);
       setSettingsTransferStatus(result.voice_count + ' giọng · ' + result.config_count + ' file cấu hình' +
         (result.has_default_voice ? ' · Có giọng mẫu chính' : '') + (result.can_import ? ' · Máy nhận sẵn sàng' : ' · Chưa thể nhập'), !result.can_import);
       const reasons = document.getElementById('settings-transfer-reasons');
@@ -4027,6 +4053,8 @@
 
     async function previewSettingsTransfer() {
       settingsTransfer.preview = null;
+      clearSettingsResetPreview();
+      document.getElementById('settings-reset-preview').classList.add('hidden');
       document.getElementById('settings-transfer-reasons').replaceChildren();
       document.getElementById('settings-transfer-import-list').replaceChildren();
       syncSettingsTransferActions();
@@ -4037,6 +4065,81 @@
         data.set('file', file);
         showSettingsTransferPreview(await api('/api/settings-transfer/import', { method: 'POST', body: data }));
       }, 'Đang đọc gói và kiểm tra máy nhận…');
+    }
+
+    function clearSettingsResetPreview() {
+      settingsTransfer.resetPlan = null;
+      document.getElementById('settings-reset-panel').classList.add('hidden');
+      document.getElementById('settings-reset-confirm').value = '';
+    }
+
+    async function previewSettingsReset() {
+      clearSettingsResetPreview();
+      await settingsTransferWork(async () => {
+        const plan = await api('/api/settings-transfer/reset-plan');
+        settingsTransfer.resetPlan = plan;
+        document.getElementById('settings-reset-panel').classList.remove('hidden');
+        document.getElementById('settings-reset-target').textContent = plan.computer + ' · ' + plan.host
+          + ' · ' + plan.projects.length + ' project · ' + (plan.total_bytes / 1048576).toFixed(1) + ' MB';
+        document.getElementById('settings-reset-backup').textContent = 'Thư mục lưu · ' + plan.backup_root;
+        const items = document.getElementById('settings-reset-items');
+        items.replaceChildren();
+        for (const text of [
+          ...plan.projects.map(project => 'Project · ' + project),
+          ...plan.items.map(item => item.path + ' · ' + item.files + ' file · ' + (item.bytes / 1048576).toFixed(1) + ' MB'),
+          ...(plan.queued ? ['Hàng đợi đang chờ · ' + plan.queued + ' tác vụ sẽ được lưu cùng dữ liệu cũ'] : []),
+        ]) {
+          const row = document.createElement('li');
+          row.textContent = text;
+          items.append(row);
+        }
+        if (plan.busy) setSettingsTransferStatus('Máy nhận còn tác vụ đang chạy. Chờ kết thúc rồi bấm Xem trước đặt lại app lần nữa.', true);
+        else setSettingsTransferStatus('Kiểm tra đúng máy và dữ liệu trước khi xác nhận đặt lại.');
+      }, 'Đang kiểm kê dữ liệu trên máy nhận…');
+    }
+
+    async function applySettingsReset() {
+      const plan = settingsTransfer.resetPlan;
+      const confirmation = document.getElementById('settings-reset-confirm').value.trim();
+      if (!plan || plan.busy || confirmation.toUpperCase() !== 'DAT LAI' || settingsTransfer.busy) return;
+      let resetDone = false;
+      // Invalidate the preview even if applying fails. A retry should inspect the current disk state.
+      clearSettingsResetPreview();
+      await settingsTransferWork(async () => {
+        const result = await api('/api/settings-transfer/reset', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: plan.token, confirmation }) });
+        settingsTransfer.preview = null;
+        settingsTransfer.sourceLoaded = false;
+        document.getElementById('settings-transfer-reasons').replaceChildren();
+        document.getElementById('settings-transfer-import-list').replaceChildren();
+        document.getElementById('settings-reset-preview').classList.add('hidden');
+        document.getElementById('settings-reset-result').classList.remove('hidden');
+        document.getElementById('settings-reset-result-path').textContent = result.backup;
+        document.getElementById('settings-reset-result-text').textContent = result.restart_required
+          ? 'Đã lưu dữ liệu. Hãy mở lại app rồi chọn gói ZIP để nhập.'
+          : 'Đã lưu dữ liệu cũ. Bạn có thể nhập cấu hình và giọng đọc từ gói đang chọn.';
+        for (const key of ['openreel_auto_360p', 'openreel_autoscan_faces', 'openreel_attention_collapsed']) {
+          try { localStorage.removeItem(key); } catch (e) {}
+        }
+        const autoScan = document.getElementById('chk-tab1-autoscan-faces');
+        if (autoScan) autoScan.checked = false;
+        state._renderQueue = [];
+        state._globalPipelineDefaults = {};
+        state.editingQueueJob = null;
+        state.editingOutput = null;
+        state.activeConfigProjId = '';
+        state.longformTimelines.clear();
+        state.projConfigMap = {};
+        if (!result.restart_required) {
+          settingsTransfer.firstRun = true;
+          syncUrlHash('tab8');
+          await Promise.allSettled([loadChannelProfile(false), loadVoiceCatalog(), loadProjects(), loadTab8Projects(),
+            loadOverview(), loadOutputGallery('all'), pollPipelineStatus(true)]);
+          resetDone = true;
+        }
+        setSettingsTransferStatus('Đã chuyển dữ liệu cũ vào thư mục lưu riêng.');
+      }, 'Đang chuyển dữ liệu vào thư mục lưu riêng…');
+      if (resetDone) await previewSettingsTransfer();
     }
 
     async function checkSettingsTransferFiles() {

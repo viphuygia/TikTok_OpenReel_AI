@@ -43,10 +43,10 @@ from starlette.background import BackgroundTask
 
 try:
     from .tunnel_service import tunnel_service
-    from . import settings_transfer
+    from . import settings_reset, settings_transfer
 except ImportError:
     from scripts.webapp.tunnel_service import tunnel_service
-    from scripts.webapp import settings_transfer
+    from scripts.webapp import settings_reset, settings_transfer
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -1484,6 +1484,30 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+_RESET_REQUEST_LOCK = threading.Lock()
+_RESET_ACTIVE = False
+_APP_WRITES_IN_FLIGHT = 0
+
+
+@app.middleware("http")
+async def _guard_requests_during_settings_reset(request: Request, call_next):
+    global _APP_WRITES_IN_FLIGHT
+    path = request.url.path
+    if path == "/api/settings-transfer/reset":
+        return await call_next(request)
+    writes = request.method in {"POST", "PUT", "PATCH", "DELETE"} and path.startswith("/api/")
+    with _RESET_REQUEST_LOCK:
+        if _RESET_ACTIVE and path.startswith(("/api/", "/files/")):
+            return JSONResponse({"detail": "App đang chuyển dữ liệu cũ vào thư mục lưu riêng."}, status_code=409)
+        if writes:
+            _APP_WRITES_IN_FLIGHT += 1
+    try:
+        return await call_next(request)
+    finally:
+        if writes:
+            with _RESET_REQUEST_LOCK:
+                _APP_WRITES_IN_FLIGHT -= 1
 
 DIR_FRAMES_MAU.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -12746,6 +12770,77 @@ def api_settings_transfer_manual_status(request: Request):
         return settings_transfer.manual_status(PROJECT_ROOT)
     except (OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=f"Không kiểm tra được file: {exc}") from exc
+
+
+class SettingsResetReq(BaseModel):
+    token: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirmation: str = Field(max_length=32)
+
+
+def _settings_reset_busy() -> bool:
+    return (bool(PIPELINE_STATE.get("running") or PIPELINE_STATE.get("cancelling") or ACTIVE_PIPELINE_JOB_ITEM)
+            or bool(BACKUP_JOB_STATE.get("running"))
+            or any(row.get("status") in {"running", "waiting"}
+                   for jobs in (FACE_SCAN_JOBS, PLATE_SCAN_JOBS, BEST_PHOTOS_JOBS, REVIEW_360_JOBS)
+                   for row in list(jobs.values())))
+
+
+@app.get("/api/settings-transfer/reset-plan")
+def api_settings_reset_plan(request: Request):
+    _require_transfer_lan(request)
+    try:
+        result = settings_reset.reset_plan(PROJECT_ROOT)
+        result.pop("stock")
+        return {**result, "host": request.url.netloc, "computer": socket.gethostname(),
+                "busy": _settings_reset_busy(), "queued": len(LIVE_PIPELINE_QUEUE)}
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/settings-transfer/reset")
+def api_settings_reset(req: SettingsResetReq, request: Request):
+    global _RESET_ACTIVE
+    _require_transfer_lan(request)
+    if req.confirmation.strip().upper() != settings_reset.RESET_PHRASE:
+        raise HTTPException(status_code=400, detail="Nhập DAT LAI để xác nhận máy nhận.")
+    with _RESET_REQUEST_LOCK:
+        if _RESET_ACTIVE or _APP_WRITES_IN_FLIGHT:
+            raise HTTPException(status_code=409, detail="App còn thao tác đang xử lý. Chờ hoàn tất rồi kiểm tra lại.")
+        _RESET_ACTIVE = True
+    try:
+        with PIPELINE_LOCK:
+            if _settings_reset_busy():
+                raise HTTPException(status_code=409, detail="Máy nhận còn tác vụ đang chạy. Hãy chờ tác vụ kết thúc.")
+            if LIVE_PIPELINE_QUEUE and not FILE_PIPELINE_QUEUE_STATE.is_file():
+                raise HTTPException(status_code=409, detail="Hàng đợi đang chờ chưa lưu được. Giữ nguyên dữ liệu và thử lại.")
+            backup = settings_reset.apply_reset(PROJECT_ROOT, req.token)
+            LIVE_PIPELINE_QUEUE.clear()
+            FAILED_JOB_REQUESTS.clear()
+            PIPELINE_CANCEL_EVENT.clear()
+            PIPELINE_STOP_AFTER_CURRENT.clear()
+            PIPELINE_STATE.update(running=False, stop_after_current=False, cancelling=False, stopped=False,
+                                  active_job=None, pending_queue=[], session_history=[], queue_completed=0,
+                                  queue_total=0, current_step=0, current_tab="tab4", percent=0,
+                                  message="Sẵn sàng nhập cấu hình và giọng đọc.", logs=[], error="", result=None)
+            for step in PIPELINE_STATE["steps"]:
+                step.update(status="idle", detail="")
+            for jobs in (FACE_SCAN_JOBS, PLATE_SCAN_JOBS, BEST_PHOTOS_JOBS, REVIEW_360_JOBS):
+                jobs.clear()
+            os.environ.pop("TIKTOK_PROJECT_ID", None)
+            try:
+                refresh_app_project_paths()
+                directories = {"dir_02_video_tho": DIR_VIDEO_THO, "dir_04_workspace": DIR_WORKSPACE, "dir_05_output": DIR_OUTPUT}
+                for route in app.routes:
+                    if route.name in directories:
+                        route.app = StaticFiles(directory=str(directories[route.name]))
+            except OSError as exc:
+                return {"ok": True, "restart_required": True, "backup": str(backup), "detail": str(exc)}
+        return {"ok": True, "backup": str(backup), "restart_required": False}
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        with _RESET_REQUEST_LOCK:
+            _RESET_ACTIVE = False
 
 
 @app.get("/api/system/network-status")

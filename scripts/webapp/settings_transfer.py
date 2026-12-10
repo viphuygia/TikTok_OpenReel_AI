@@ -18,6 +18,7 @@ RECEIPT = "04_workspace/settings_transfer_receipt.json"
 MANIFEST = "openreel-transfer.json"
 GUIDE = "HUONG_DAN_CHEP_TAY.txt"
 SCHEMA = 1
+FIRST_TRANSFER_RELEASE = "66368eb67a1ed0c44b0fea5b8c2d86a693f856de"
 MAX_BYTES = 512 * 1024 * 1024
 MAX_MANIFEST = 8 * 1024 * 1024
 MAX_FILES = 4096
@@ -103,6 +104,14 @@ def _git(root: Path, *args: str) -> bytes:
 
 def revision(root: Path) -> str:
     return _git(root, "rev-parse", "HEAD").decode("ascii", errors="ignore").strip()
+
+
+def _compatible_revision(root: Path, source: str, current: str) -> bool:
+    if not source or source == current or source == FIRST_TRANSFER_RELEASE:
+        return True
+    if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40,64}", source):
+        return False
+    return _git(root, "merge-base", source, current).decode("ascii", errors="ignore").strip() == source
 
 
 def _voices(root: Path) -> set[str]:
@@ -361,10 +370,12 @@ def preview_import(root: Path, archive: ZipFile) -> dict:
     manifest = read_archive(archive)
     reasons = clean_install_reasons(root)
     source = manifest.get("revision")
-    if source and source != revision(root):
-        reasons.append(f"Bản cài cần cùng commit với máy nguồn ({str(source)[:12]}).")
+    current = revision(root)
+    compatible = _compatible_revision(root, source, current)
+    if not compatible:
+        reasons.append(f"Bản cài cần phiên bản tương thích với gói ({str(source)[:12]}).")
     files = manifest["files"]
-    return {"reasons": reasons, "can_import": not reasons, "revision": source,
+    return {"reasons": reasons, "can_import": not reasons, "can_reset": bool(reasons and current and compatible), "revision": source,
             "voice_count": sum(PurePosixPath(name).suffix.lower() in VOICE_EXTS - {".txt"}
                                for name in files if name.startswith("03_voice_clone/voices/")),
             "has_default_voice": "03_voice_clone/model/giong_mau.wav" in files,
