@@ -1885,9 +1885,45 @@
           </div>
         </div>
       </div>
-      <div class="px-5 py-3.5 border-t border-zinc-800 bg-studio-panel flex items-center justify-end gap-2">
+      <div class="px-5 py-3.5 border-t border-zinc-800 bg-studio-panel flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2">
+        <button type="button" onclick="openSettingsTransfer('import', true)" class="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/30 px-3 text-xs font-semibold text-cyan-200">📥 Nhập cấu hình &amp; giọng đọc</button>
         <button id="btn-save-cp-modal" type="button" onclick="saveChannelProfile()" class="w-full sm:w-auto px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">Lưu Tên Kênh</button>
       </div>
+    </div>
+  </div>
+
+  <div id="settings-transfer-modal" class="fixed inset-y-0 left-0 z-[60] hidden w-[100dvw] items-center justify-center bg-black/85 backdrop-blur-sm p-2 sm:p-4" onclick="closeSettingsTransfer()" onkeydown="handleSettingsTransferKeys(event)">
+    <div role="dialog" aria-modal="true" aria-labelledby="settings-transfer-title" class="flex min-w-0 max-h-[calc(100dvh-1rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-700 bg-studio-card shadow-2xl" onclick="event.stopPropagation()">
+      <header class="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 px-4 py-3 sm:px-5">
+        <h3 id="settings-transfer-title" class="font-semibold text-white">📦 Chuyển cấu hình &amp; giọng đọc</h3>
+        <button id="settings-transfer-close" type="button" onclick="closeSettingsTransfer()" class="min-h-11 shrink-0 rounded-lg bg-zinc-800 px-3 text-xs text-zinc-100 hover:bg-zinc-700">Đóng</button>
+      </header>
+      <div class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 text-xs sm:px-5">
+        <nav class="flex flex-wrap gap-2" aria-label="Thao tác chuyển máy">
+          <button type="button" data-transfer-tab="export" onclick="showSettingsTransferTab('export')" class="min-h-11 rounded-lg border px-3">Xuất gói</button>
+          <button type="button" data-transfer-tab="import" onclick="showSettingsTransferTab('import')" class="min-h-11 rounded-lg border px-3">Nhập gói</button>
+          <button type="button" data-transfer-tab="check" onclick="showSettingsTransferTab('check')" class="min-h-11 rounded-lg border px-3">Kiểm tra file đã chép</button>
+        </nav>
+        <p id="settings-transfer-status" class="text-zinc-300" role="status" aria-live="polite"></p>
+        <section id="settings-transfer-export" class="space-y-2">
+          <p class="text-zinc-300">Gói ZIP gồm cấu hình, DNA và giọng mẫu, kèm file hướng dẫn chép tay các mục bên dưới.</p>
+          <div id="settings-transfer-source-list" class="space-y-2"></div>
+        </section>
+        <section id="settings-transfer-import" class="hidden space-y-3">
+          <p class="text-zinc-300">Dùng bản cài sạch cùng phiên bản. Nhập gói trước, sau đó tự chép project và clip chèn.</p>
+          <label for="settings-transfer-file" class="block font-medium text-zinc-200">Chọn gói ZIP từ máy nguồn</label>
+          <input id="settings-transfer-file" type="file" accept=".zip,application/zip" onchange="previewSettingsTransfer()" class="w-full min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 p-2 text-base text-zinc-200 sm:text-xs">
+          <ul id="settings-transfer-reasons" class="space-y-1 break-words text-amber-200"></ul>
+          <div id="settings-transfer-import-list" class="space-y-2"></div>
+        </section>
+        <section id="settings-transfer-check" class="hidden space-y-2">
+          <p class="text-zinc-400">Video thô được kiểm tra theo tên và dung lượng. Clip chèn và nhạc có dấu kiểm theo nội dung file.</p>
+          <div id="settings-transfer-destination-list" class="space-y-2"></div>
+        </section>
+      </div>
+      <footer class="shrink-0 border-t border-zinc-800 bg-studio-panel px-4 py-3 sm:px-5">
+        <button id="settings-transfer-action" type="button" onclick="runSettingsTransferAction()" class="min-h-11 w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-3 text-sm font-semibold text-white disabled:opacity-50">Tải gói ZIP</button>
+      </footer>
     </div>
   </div>
 
@@ -3488,6 +3524,7 @@
           <p class="text-xs text-zinc-400 mt-0.5">Đồng bộ tên hiển thị từ tên thư mục trên ổ đĩa, xem metadata gốc từ iPhone/Camera, đổi tên &amp; đánh số thứ tự timeline 01_, 02_... Project đang chạy hoặc chờ hàng đợi sẽ tự khóa chỉ-xem để tránh xung đột.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" onclick="openSettingsTransfer()" class="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/30 px-3 text-xs font-semibold text-cyan-200">📦 Chuyển cấu hình &amp; giọng đọc</button>
           <button type="button" onclick="openProjectBackupModal('backup')" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-amber-200 text-xs font-semibold transition">
             📦 Backup / Cất kho
           </button>
@@ -3823,6 +3860,237 @@
 
     function escapeHtml(str) {
       return String(str ?? '').replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+    }
+
+    const settingsTransfer = { tab: 'export', busy: false, preview: null, sourceLoaded: false };
+
+    function setSettingsTransferStatus(message, error = false) {
+      const node = document.getElementById('settings-transfer-status');
+      node.textContent = message;
+      node.classList.toggle('text-amber-200', error);
+      node.classList.toggle('text-zinc-300', !error);
+    }
+
+    function syncSettingsTransferActions() {
+      const btn = document.getElementById('settings-transfer-action');
+      btn.textContent = { export: 'Tải gói ZIP', import: 'Nhập vào app sạch', check: 'Kiểm tra lại' }[settingsTransfer.tab];
+      btn.disabled = settingsTransfer.busy || (settingsTransfer.tab === 'export' && !settingsTransfer.sourceLoaded)
+        || (settingsTransfer.tab === 'import' && !settingsTransfer.preview?.can_import);
+      document.getElementById('settings-transfer-close').disabled = settingsTransfer.busy;
+      document.getElementById('settings-transfer-file').disabled = settingsTransfer.busy;
+      document.querySelectorAll('[data-transfer-tab]').forEach(item => item.disabled = settingsTransfer.busy);
+    }
+
+    function openSettingsTransfer(tab = 'export', firstRun = false) {
+      const modal = document.getElementById('settings-transfer-modal');
+      settingsTransfer.returnFocus = document.activeElement;
+      settingsTransfer.firstRun = firstRun;
+      const channelModal = document.getElementById('channel-profile-modal');
+      channelModal.classList.add('hidden');
+      channelModal.classList.remove('flex');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      showSettingsTransferTab(tab);
+      document.getElementById('settings-transfer-close').focus();
+    }
+
+    function closeSettingsTransfer() {
+      if (settingsTransfer.busy) return;
+      const modal = document.getElementById('settings-transfer-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      if (settingsTransfer.firstRun && !state.channelProfile?.configured) openChannelProfileModal(true);
+      else settingsTransfer.returnFocus?.focus();
+    }
+
+    function handleSettingsTransferKeys(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeSettingsTransfer();
+      }
+      if (event.key !== 'Tab') return;
+      const controls = [...event.currentTarget.querySelectorAll('button, input, summary')]
+        .filter(node => !node.disabled && node.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (!first) return;
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+
+    function renderSettingsTransferChecklist(id, data) {
+      const container = document.getElementById(id);
+      container.replaceChildren();
+      for (const [title, rows] of [['Project để tự chép', data.projects || []], ['Clip chèn và tài nguyên', data.assets || []]]) {
+        const details = document.createElement('details');
+        details.className = 'rounded-lg border border-zinc-700 bg-zinc-950/65 px-3';
+        const heading = document.createElement('summary');
+        heading.className = 'min-h-11 cursor-pointer py-3 font-semibold text-zinc-200';
+        heading.textContent = title + ' (' + rows.length + ')';
+        details.append(heading);
+        const list = document.createElement('ul');
+        list.className = 'space-y-2 pb-3';
+        for (const row of rows) {
+          const rel = row.path || ('projects/' + row.id + '/');
+          const entry = document.createElement('li');
+          entry.className = 'flex flex-wrap items-start justify-between gap-2 rounded-lg border border-zinc-800 p-2 text-zinc-300';
+          const main = document.createElement('div');
+          main.className = 'min-w-0 flex-1 break-words';
+          const name = document.createElement('div');
+          name.className = 'font-medium text-zinc-200';
+          const status = { present: 'Đã có', missing: 'Còn thiếu', different: 'Trùng tên, khác dữ liệu', unverified: 'Đã có, nguồn thiếu bản đối chiếu' };
+          name.textContent = (row.name || row.label || rel) + ' · ' + (status[row.status] || 'Tự chép');
+          main.append(name);
+          const desc = document.createElement('div');
+          desc.className = 'mt-1 text-zinc-400';
+          const lines = [rel];
+          if (row.raw_count != null) lines.push(row.raw_count + ' video thô' + (row.bytes != null ? ' · ' + (row.bytes / 1048576).toFixed(1) + ' MB' : ''));
+          if (row.series) lines.push(row.series + ' · Tập ' + row.episode + '/' + row.episode_total);
+          if (row.trailer_enabled && row.next_project) lines.push('Nguồn trailer · ' + row.next_project);
+          if (row.role || row.aspect) lines.push([row.role, row.aspect].filter(Boolean).join(' · '));
+          if (row.pair) lines.push('Bản ghép cặp · ' + row.pair);
+          if (row.projects?.length) lines.push('Dùng trong · ' + row.projects.join(', '));
+          if (row.missing?.length) lines.push('Còn thiếu · ' + row.missing.slice(0, 4).join(', ') + (row.missing.length > 4 ? '…' : ''));
+          if (row.different?.length) lines.push('Khác dung lượng · ' + row.different.slice(0, 4).join(', '));
+          if (row.path && row.bytes === null) lines.push('File chưa có trên máy nguồn');
+          for (const line of lines) {
+            const text = document.createElement('p');
+            text.textContent = line;
+            desc.append(text);
+          }
+          main.append(desc);
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.className = 'min-h-11 shrink-0 rounded-lg border border-zinc-700 px-2 text-zinc-200 hover:bg-zinc-800';
+          copy.textContent = 'Chép đường dẫn';
+          copy.addEventListener('click', () => copyTextValue(rel));
+          entry.append(main, copy);
+          list.append(entry);
+        }
+        details.append(list);
+        container.append(details);
+      }
+    }
+
+    async function showSettingsTransferTab(tab) {
+      if (settingsTransfer.busy) return;
+      settingsTransfer.tab = tab;
+      document.querySelectorAll('[data-transfer-tab]').forEach(item => {
+        const selected = item.dataset.transferTab === tab;
+        item.setAttribute('aria-pressed', String(selected));
+        item.className = 'min-h-11 rounded-lg border px-3 ' + (selected ? 'border-indigo-400/50 bg-indigo-500/20 text-indigo-100' : 'border-zinc-700 bg-zinc-800 text-zinc-200');
+      });
+      for (const name of ['export', 'import', 'check']) {
+        document.getElementById('settings-transfer-' + name).classList.toggle('hidden', name !== tab);
+      }
+      setSettingsTransferStatus('');
+      syncSettingsTransferActions();
+      if (tab === 'export') {
+        settingsTransfer.sourceLoaded = false;
+        await settingsTransferWork(async () => {
+          const data = await api('/api/settings-transfer/inventory');
+          renderSettingsTransferChecklist('settings-transfer-source-list', data);
+          settingsTransfer.sourceLoaded = true;
+          setSettingsTransferStatus(data.projects.length + ' project · ' + data.assets.length + ' file tham chiếu để tự chép.');
+        }, 'Đang kiểm kê trên máy nguồn…');
+      } else if (tab === 'check') await checkSettingsTransferFiles();
+      else if (settingsTransfer.preview) showSettingsTransferPreview(settingsTransfer.preview);
+    }
+
+    async function settingsTransferWork(action, message) {
+      if (settingsTransfer.busy) return;
+      settingsTransfer.busy = true;
+      setSettingsTransferStatus(message);
+      syncSettingsTransferActions();
+      try { await action(); }
+      catch (e) { setSettingsTransferStatus(e.message, true); }
+      finally {
+        settingsTransfer.busy = false;
+        syncSettingsTransferActions();
+        if (document.activeElement === document.body) document.getElementById('settings-transfer-close').focus();
+      }
+    }
+
+    function showSettingsTransferPreview(result) {
+      settingsTransfer.preview = result;
+      setSettingsTransferStatus(result.voice_count + ' giọng · ' + result.config_count + ' file cấu hình' +
+        (result.has_default_voice ? ' · Có giọng mẫu chính' : '') + (result.can_import ? ' · Máy nhận sẵn sàng' : ' · Chưa thể nhập'), !result.can_import);
+      const reasons = document.getElementById('settings-transfer-reasons');
+      reasons.replaceChildren();
+      for (const reason of result.reasons) {
+        const item = document.createElement('li');
+        item.textContent = reason;
+        reasons.append(item);
+      }
+      renderSettingsTransferChecklist('settings-transfer-import-list', result.manual);
+    }
+
+    async function previewSettingsTransfer() {
+      settingsTransfer.preview = null;
+      document.getElementById('settings-transfer-reasons').replaceChildren();
+      document.getElementById('settings-transfer-import-list').replaceChildren();
+      syncSettingsTransferActions();
+      const file = document.getElementById('settings-transfer-file').files[0];
+      if (!file) { setSettingsTransferStatus('Chọn một file ZIP đã xuất.'); return; }
+      await settingsTransferWork(async () => {
+        const data = new FormData();
+        data.set('file', file);
+        showSettingsTransferPreview(await api('/api/settings-transfer/import', { method: 'POST', body: data }));
+      }, 'Đang đọc gói và kiểm tra máy nhận…');
+    }
+
+    async function checkSettingsTransferFiles() {
+      await settingsTransferWork(async () => {
+        const data = await api('/api/settings-transfer/manual-status');
+        renderSettingsTransferChecklist('settings-transfer-destination-list', data);
+        setSettingsTransferStatus(data.imported ? 'Đã đối chiếu file trên máy nhận.' : 'Nhập gói trước để có danh sách đối chiếu.');
+      }, 'Đang kiểm tra file trên máy nhận…');
+    }
+
+    async function runSettingsTransferAction() {
+      if (settingsTransfer.tab === 'check') return checkSettingsTransferFiles();
+      if (settingsTransfer.tab === 'export') {
+        return settingsTransferWork(async () => {
+          const params = new URLSearchParams();
+          for (const [key, param] of [['openreel_auto_360p', 'preview_480p'], ['openreel_autoscan_faces', 'autoscan_faces']]) {
+            const value = localStorage.getItem(key);
+            if (value !== null) params.set(param, value === '1' ? 'true' : 'false');
+          }
+          const response = await fetch('/api/settings-transfer/export?' + params);
+          if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Không tải được gói.');
+          const url = URL.createObjectURL(await response.blob());
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = 'OpenReel-Cau-hinh-va-giong-doc.zip';
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+          setSettingsTransferStatus('Đã tải gói ZIP. Danh sách chép tay nằm trong HUONG_DAN_CHEP_TAY.txt.');
+        }, 'Đang đóng gói và tải xuống…');
+      }
+      const file = document.getElementById('settings-transfer-file').files[0];
+      if (!file || !settingsTransfer.preview?.can_import) return;
+      let imported = false;
+      await settingsTransferWork(async () => {
+        const data = new FormData();
+        data.set('file', file);
+        data.set('apply', 'true');
+        const result = await api('/api/settings-transfer/import', { method: 'POST', body: data });
+        imported = true;
+        settingsTransfer.preview = null;
+        document.getElementById('settings-transfer-file').value = '';
+        for (const [key, value] of Object.entries(result.browser || {})) {
+          if (['openreel_auto_360p', 'openreel_autoscan_faces'].includes(key)) {
+            try { localStorage.setItem(key, value ? '1' : '0'); } catch (e) {}
+          }
+        }
+        const autoScan = document.getElementById('chk-tab1-autoscan-faces');
+        if (autoScan && Object.hasOwn(result.browser || {}, 'openreel_autoscan_faces')) autoScan.checked = result.browser.openreel_autoscan_faces;
+        await Promise.allSettled([loadChannelProfile(false), loadVoiceCatalog()]);
+        toast('Đã nhập cấu hình và giọng đọc. Bây giờ bạn có thể chép project.', 'success');
+      }, 'Đang nhập vào app sạch…');
+      if (imported) await showSettingsTransferTab('check');
     }
 
     function syncUrlHash(tabId, projId = null) {

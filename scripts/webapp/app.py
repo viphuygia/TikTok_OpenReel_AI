@@ -12,6 +12,7 @@ import ctypes
 import filecmp
 import gc
 import getpass
+import ipaddress
 import json
 import os
 import random
@@ -30,6 +31,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import unquote, urlparse
+from zipfile import BadZipFile, ZipFile
 
 import requests
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -37,11 +39,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
+from starlette.background import BackgroundTask
 
 try:
     from .tunnel_service import tunnel_service
+    from . import settings_transfer
 except ImportError:
     from scripts.webapp.tunnel_service import tunnel_service
+    from scripts.webapp import settings_transfer
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -455,6 +460,14 @@ def list_media_in_dir(target_dir: Path) -> list[dict[str, Any]]:
 
 def load_config() -> dict[str, Any]:
     cfg = dict(DEFAULT_CONFIG)
+    imported_ai = PROJECT_ROOT / settings_transfer.AI_DEFAULTS
+    if imported_ai.is_file():
+        try:
+            data = json.loads(imported_ai.read_text(encoding="utf-8-sig"))
+            if isinstance(data, dict):
+                cfg.update({k: v for k, v in data.items() if k in settings_transfer.AI_FIELDS})
+        except (OSError, ValueError):
+            pass
     if FILE_WEBAPP_CONFIG.exists():
         try:
             stored = json.loads(FILE_WEBAPP_CONFIG.read_text(encoding="utf-8-sig"))
@@ -12671,6 +12684,68 @@ def api_save_channel_profile(req: ChannelProfileReq):
     }
     FILE_CHANNEL_PROFILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"ok": True, "configured": True, **payload}
+
+
+def _require_transfer_lan(request: Request) -> None:
+    host = request.url.hostname or ""
+    try:
+        local_host = host.lower() == "localhost" or ipaddress.ip_address(host).is_private
+        local_peer = bool(request.client and ipaddress.ip_address(request.client.host).is_private)
+    except ValueError:
+        local_host = False
+        local_peer = False
+    origin = request.headers.get("origin")
+    if not local_host or not local_peer or (origin and urlparse(origin).netloc.lower() != request.url.netloc.lower()):
+        raise HTTPException(status_code=403, detail="Mở app bằng localhost hoặc địa chỉ IP LAN của máy chạy app để chuyển giọng và cấu hình.")
+
+
+@app.get("/api/settings-transfer/inventory")
+def api_settings_transfer_inventory(request: Request):
+    _require_transfer_lan(request)
+    return settings_transfer.manual_overview(settings_transfer.inventory(PROJECT_ROOT))
+
+
+@app.get("/api/settings-transfer/export")
+def api_settings_transfer_export(request: Request, preview_480p: bool | None = None, autoscan_faces: bool | None = None):
+    _require_transfer_lan(request)
+    fd, temp = tempfile.mkstemp(prefix="openreel-settings-", suffix=".zip")
+    os.close(fd)
+    path = Path(temp)
+    try:
+        settings_transfer.create_archive(PROJECT_ROOT, path, load_config(), {
+            "openreel_auto_360p": preview_480p, "openreel_autoscan_faces": autoscan_faces,
+        }, api_get_pipeline_defaults()["defaults"])
+    except (OSError, ValueError) as exc:
+        path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=f"Không tạo được gói: {exc}") from exc
+    return FileResponse(path, filename="OpenReel-Cau-hinh-va-giong-doc.zip", media_type="application/zip",
+                        headers={"Cache-Control": "no-store"}, background=BackgroundTask(path.unlink, missing_ok=True))
+
+
+@app.post("/api/settings-transfer/import")
+def api_settings_transfer_import(request: Request, file: UploadFile = File(...), apply: bool = Form(False)):
+    _require_transfer_lan(request)
+    if file.size is not None and file.size > settings_transfer.MAX_BYTES + settings_transfer.MAX_MANIFEST * 2:
+        raise HTTPException(status_code=413, detail="Gói vượt quá giới hạn dung lượng.")
+    try:
+        with ZipFile(file.file) as archive:
+            if not apply:
+                return settings_transfer.preview_import(PROJECT_ROOT, archive)
+            with PIPELINE_LOCK:
+                if PIPELINE_STATE.get("running") or LIVE_PIPELINE_QUEUE:
+                    raise settings_transfer.TransferError("Máy nhận đang có tác vụ. Hãy dùng bản cài sạch ở thư mục riêng.")
+                return {**settings_transfer.import_archive(PROJECT_ROOT, archive), "imported": True}
+    except (OSError, BadZipFile, ValueError, NotImplementedError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=f"Không nhập được gói: {exc}") from exc
+
+
+@app.get("/api/settings-transfer/manual-status")
+def api_settings_transfer_manual_status(request: Request):
+    _require_transfer_lan(request)
+    try:
+        return settings_transfer.manual_status(PROJECT_ROOT)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"Không kiểm tra được file: {exc}") from exc
 
 
 @app.get("/api/system/network-status")
