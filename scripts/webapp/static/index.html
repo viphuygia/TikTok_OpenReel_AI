@@ -533,28 +533,31 @@
                   </div>
                 </div>
                 <div class="space-y-1.5 pt-1 border-t border-zinc-800/70">
-                  <label class="flex items-center gap-2 text-emerald-200 cursor-pointer">
+                  <div id="longform-trailer-status" class="text-emerald-200 font-semibold" role="status" aria-live="polite">Đoạn kết clip</div>
+                  <input id="longform-trailer-next-proj" type="hidden" />
+                  <input id="longform-trailer-label" type="hidden" />
+                  <label id="longform-trailer-toggle" class="hidden flex items-center gap-2 text-emerald-200 cursor-pointer">
                     <input id="chk-trailer-enabled" type="checkbox" onchange="toggleOverviewTrailerUi()" class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
-                    <span>🎞️ Trailer cuối clip (Giới thiệu Tập tiếp theo)</span>
+                    <span>🎞️ Dùng trailer tập kế tiếp</span>
                   </label>
-                  <div id="wrap-trailer-opts" class="hidden pl-5 space-y-2">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <select id="longform-trailer-next-proj" onchange="loadTrailerSourceClips(true)" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                        <option value="">(Tự lấy cảnh cuối của Project này)</option>
-                      </select>
-                      <input id="longform-trailer-label" type="text" value="TẬP TIẾP THEO" placeholder="Nhãn (VD: TẬP TIẾP THEO)" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100" />
-                    </div>
-                    <input id="longform-trailer-hook" type="text" placeholder="Lời dẫn Trailer (để trống = AI tự viết từ Brief tập sau)..." class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder-zinc-500" />
+                  <div id="wrap-trailer-opts" class="hidden space-y-2">
+                    <label class="block text-zinc-300" for="longform-trailer-hook">Lời nhá hàng (tùy chọn · tối đa 14 từ)</label>
+                    <input id="longform-trailer-hook" type="text" placeholder="Để trống để dùng âm thanh cảnh hoặc lời dẫn AI theo brief tập sau" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder-zinc-500" />
                     <div class="rounded-lg bg-zinc-950/75 border border-zinc-800 p-2 space-y-1.5">
                       <div class="flex items-center justify-between gap-2 text-[10px]">
-                        <span class="text-emerald-300 font-medium">🎬 Chọn vài video chỉ định làm Trailer (<span id="trailer-clip-sel-count">0</span> đã chọn · bỏ trống = tự chọn):</span>
+                        <span class="text-emerald-300 font-medium">🎬 Ghim cảnh từ tập kế tiếp (<span id="trailer-clip-sel-count">0</span>/3)</span>
                         <button type="button" onclick="clearTrailerSelectedClips()" class="text-zinc-400 hover:text-zinc-200">Bỏ chọn hết</button>
                       </div>
                       <div id="longform-trailer-clip-picker" class="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1 pr-1 text-[10px]">
                         <div class="col-span-full text-zinc-500">Đang tải danh sách video...</div>
                       </div>
                     </div>
+                    <div class="text-zinc-400">Tự chọn nếu bỏ trống. Ghim 1 cảnh để mở màn, hoặc ghim 2–3 cảnh theo thứ tự chọn.</div>
+                    <button type="button" onclick="reviewSeriesTrailerShots()" class="w-full sm:w-auto min-h-11 px-3 rounded-lg border border-cyan-500/40 bg-cyan-950/30 text-cyan-200">Xem cảnh được chọn</button>
+                    <ol id="longform-trailer-review" class="space-y-1 text-zinc-300 break-all" aria-live="polite"></ol>
                   </div>
+                  <button type="button" id="longform-trailer-draft" onclick="runQuickDraftFromModal('tail360')" disabled class="w-full sm:w-auto min-h-11 px-3 rounded-lg border border-violet-500/40 bg-violet-950/40 text-violet-200 disabled:opacity-50">Duyệt 10 giây cuối · 360p</button>
+                  <div class="text-zinc-400">Bản duyệt dựng 10 giây cuối của timeline theo tỉ lệ đã chọn, kèm nhạc và lời nhá hàng bạn nhập.</div>
                 </div>
               </div>
               <!-- Opt-in Insert Clips: Opening / Transition / Ending (Does NOT enter 02_video_tho / AI script) -->
@@ -7745,8 +7748,6 @@
         overview_enabled: fullCfg.overview_enabled,
         overview_duration_sec: fullCfg.overview_duration_sec,
         overview_mode: fullCfg.overview_mode || 'trailer_montage',
-        trailer_enabled: fullCfg.trailer_enabled,
-        trailer_label: fullCfg.trailer_label,
         face_blur_enabled: fullCfg.face_blur_enabled,
         face_blur_mode: fullCfg.face_blur_mode,
         face_blur_style: fullCfg.face_blur_style,
@@ -8441,7 +8442,7 @@
         insert_title_on_opening: basePayload.insert_title_on_opening,
       } : {};
       try {
-        await api('/api/series/save-links', {
+        const savedSeries = await api('/api/series/save-links', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -8461,15 +8462,12 @@
         });
         arr.forEach((ep, idx) => {
           const prevId = idx > 0 ? arr[idx - 1].project_id : '';
-          const nextId = idx < arr.length - 1 ? arr[idx + 1].project_id : '';
           state.projConfigMap[ep.project_id] = {
             ...(state.projConfigMap[ep.project_id] || {}),
             ...(syncIdentity ? identityCfg : {}),
             product_note: ep.episode_brief || (state.projConfigMap[ep.project_id]?.product_note || ''),
             prev_project_id: prevId,
-            trailer_next_project_id: nextId,
-            trailer_enabled: !!nextId,
-            trailer_hook_text: ep.trailer_hook || '',
+            ...savedSeries.trailers?.[ep.project_id],
             series_shared_brief: sharedBrief,
             series_episode_focus: ep.episode_focus_note || '',
             series_prev_recap_hook: ep.prev_recap_hook || '',
@@ -8481,6 +8479,7 @@
         });
         if (!andQueue) {
           await setSeriesLockState(true);
+          await refreshSeriesTrailer(state.projConfigMap[getActiveModalProjectId()]);
           toast(`💾 Đã lưu, gắn nhãn & khóa cụm Series ${arr.length} Project!`, 'success');
           return;
         }
@@ -8488,7 +8487,6 @@
         arr.forEach((ep, idx) => {
           const pid = ep.project_id;
           const prevId = idx > 0 ? arr[idx - 1].project_id : '';
-          const nextId = idx < arr.length - 1 ? arr[idx + 1].project_id : '';
           const pc = state.projConfigMap[pid] ? { ...state.projConfigMap[pid] } : {};
           delete pc.clips_full;
           delete pc.name;
@@ -8503,9 +8501,7 @@
             project_configs: {},
             product_note: ep.episode_brief || pc.product_note || basePayload.product_note || '',
             prev_project_id: prevId,
-            trailer_next_project_id: nextId,
-            trailer_enabled: !!nextId,
-            trailer_hook_text: ep.trailer_hook || '',
+            ...savedSeries.trailers?.[pid],
             series_shared_brief: sharedBrief,
             series_episode_focus: ep.episode_focus_note || '',
             series_prev_recap_hook: ep.prev_recap_hook || '',
@@ -9145,6 +9141,7 @@
         trailer_clip_rels: getSelectedTrailerClipRels(),
         trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
         trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
+        trailer_hook_for_project_id: document.getElementById('longform-trailer-hook')?.dataset.target || '',
         insert_opening: document.getElementById('longform-insert-opening')?.value || '',
         insert_opening_916: document.getElementById('longform-insert-opening-916')?.value || '',
         insert_transition_default: document.getElementById('longform-insert-transition')?.value || '',
@@ -9274,7 +9271,7 @@
       if (cfg.trailer_next_project_id !== undefined) setVal('longform-trailer-next-proj', cfg.trailer_next_project_id);
       if (Array.isArray(cfg.trailer_clip_rels)) state.trailerSelectedRels = [...cfg.trailer_clip_rels];
       if (cfg.trailer_label !== undefined) setVal('longform-trailer-label', cfg.trailer_label || 'TẬP TIẾP THEO');
-      if (cfg.trailer_hook_text !== undefined) setVal('longform-trailer-hook', cfg.trailer_hook_text);
+      refreshSeriesTrailer(cfg);
       if (cfg.insert_opening !== undefined) setVal('longform-insert-opening', cfg.insert_opening);
       if (cfg.insert_transition_default !== undefined) setVal('longform-insert-transition', cfg.insert_transition_default);
       if (cfg.insert_ending !== undefined) setVal('longform-insert-ending', cfg.insert_ending);
@@ -9400,6 +9397,12 @@
         trailer_next_project_id: savedCfg.trailer_next_project_id || '',
         trailer_clip_rels: Array.isArray(savedCfg.trailer_clip_rels) ? [...savedCfg.trailer_clip_rels] : [],
         trailer_hook_text: savedCfg.trailer_hook_text || '',
+        trailer_hook_for_project_id: savedCfg.trailer_hook_for_project_id || '',
+        trailer_label: savedCfg.trailer_label || '',
+        series_name: savedCfg.series_name || '',
+        series_ep_index: savedCfg.series_ep_index || 0,
+        series_ep_total: savedCfg.series_ep_total || 0,
+        show_series_badge: savedCfg.show_series_badge !== false,
         series_shared_brief: savedCfg.series_shared_brief || base.series_shared_brief || '',
         series_episode_focus: savedCfg.series_episode_focus || '',
         series_prev_recap_hook: savedCfg.series_prev_recap_hook || '',
@@ -9467,6 +9470,12 @@
         trailer_next_project_id: targetCfg.trailer_next_project_id || '',
         trailer_clip_rels: Array.isArray(targetCfg.trailer_clip_rels) ? [...targetCfg.trailer_clip_rels] : [],
         trailer_hook_text: targetCfg.trailer_hook_text || '',
+        trailer_hook_for_project_id: targetCfg.trailer_hook_for_project_id || '',
+        trailer_label: targetCfg.trailer_label || '',
+        series_name: targetCfg.series_name || '',
+        series_ep_index: targetCfg.series_ep_index || 0,
+        series_ep_total: targetCfg.series_ep_total || 0,
+        show_series_badge: targetCfg.show_series_badge !== false,
         series_shared_brief: targetCfg.series_shared_brief || p1Cfg.series_shared_brief || '',
         series_episode_focus: targetCfg.series_episode_focus || '',
         series_prev_recap_hook: targetCfg.series_prev_recap_hook || '',
@@ -9567,6 +9576,7 @@
 
     function clearTrailerSelectedClips() {
       state.trailerSelectedRels = [];
+      clearSeriesTrailerReview();
       renderTrailerClipPicker();
       if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
     }
@@ -9574,12 +9584,17 @@
     function toggleTrailerClipPick(relPath, checked) {
       const arr = Array.isArray(state.trailerSelectedRels) ? [...state.trailerSelectedRels] : [];
       if (checked) {
+        if (arr.length >= 3) {
+          renderTrailerClipPicker();
+          return toast('Có thể ghim tối đa 3 cảnh.', 'warn');
+        }
         if (!arr.includes(relPath)) arr.push(relPath);
       } else {
         const idx = arr.indexOf(relPath);
         if (idx >= 0) arr.splice(idx, 1);
       }
       state.trailerSelectedRels = arr;
+      clearSeriesTrailerReview();
       renderTrailerClipPicker();
       if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
     }
@@ -9601,12 +9616,12 @@
         return `
           <label class="flex items-center justify-between gap-1.5 px-2 py-1 rounded border cursor-pointer ${isChk ? 'border-emerald-500/60 bg-emerald-950/30 text-emerald-100' : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700'}">
             <span class="flex items-center gap-1.5 min-w-0">
-              <input type="checkbox" ${isChk ? 'checked' : ''} onchange="toggleTrailerClipPick('${escapeHtml(c.rel_path)}', this.checked)" class="rounded accent-emerald-500 shrink-0">
+              <input type="checkbox" ${isChk ? 'checked' : ''} data-rel="${escapeHtml(c.rel_path)}" onchange="toggleTrailerClipPick(this.dataset.rel, this.checked)" class="rounded accent-emerald-500 shrink-0">
               <span class="truncate" title="${escapeHtml(c.rel_path)}">${idx + 1}. ${escapeHtml(c.name || c.rel_path)}</span>
             </span>
             <span class="shrink-0 flex items-center gap-1.5">
               <span class="text-zinc-400 mono">${orderNum ? `#${orderNum} · ` : ''}${Number(c.duration_sec || 0).toFixed(0)}s</span>
-              <button type="button" onclick="event.preventDefault();event.stopPropagation();previewTrailerSourceClip('${escapeHtml(c.rel_path)}')" title="Xem trước video này" class="px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/40 text-indigo-200 text-[10px]">▶️</button>
+              <button type="button" data-rel="${escapeHtml(c.rel_path)}" onclick="event.preventDefault();event.stopPropagation();previewTrailerSourceClip(this.dataset.rel)" title="Xem trước video này" class="px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/40 text-indigo-200 text-[10px]">▶️</button>
             </span>
           </label>`;
       }).join('');
@@ -9632,12 +9647,14 @@
       });
     }
 
-    async function loadTrailerSourceClips(resetSelection = false) {
+    async function loadTrailerSourceClips() {
       const trOn = !!document.getElementById('chk-trailer-enabled')?.checked;
       if (!trOn) return;
-      const targetPid = document.getElementById('longform-trailer-next-proj')?.value || state.activeConfigProjId || state.activeProjectId || '';
+      const targetPid = document.getElementById('longform-trailer-next-proj')?.value;
+      if (!targetPid) return;
       const request = state.trailerSourceRequest = (state.trailerSourceRequest || 0) + 1;
-      if (resetSelection) state.trailerSelectedRels = [];
+      state.trailerClipsLoadedFor = targetPid;
+      renderTrailerClipPicker();
       try {
         const url = targetPid ? `/api/longform/clips?project_id=${encodeURIComponent(targetPid)}` : '/api/longform/clips';
         const res = await api(url);
@@ -9669,22 +9686,98 @@
       const trOn = !!document.getElementById('chk-trailer-enabled')?.checked;
       document.getElementById('wrap-overview-opts')?.classList.toggle('hidden', !ovOn);
       document.getElementById('wrap-trailer-opts')?.classList.toggle('hidden', !trOn);
-      if (trOn) loadTrailerSourceClips(false);
+      if (trOn && state.trailerClipsLoadedFor !== document.getElementById('longform-trailer-next-proj')?.value) loadTrailerSourceClips();
     }
 
-    function populateTrailerNextProjectOptions(curPid) {
-      const sel = document.getElementById('longform-trailer-next-proj');
-      if (!sel) return;
-      const prevVal = sel.value;
-      const list = (state.allProjects || []).filter(p => p.id !== curPid);
-      sel.innerHTML = '<option value="">(Tự lấy cảnh cuối của Project này)</option>' +
-        list.map(p => `<option value="${escapeHtml(p.id)}">🎞️ ${escapeHtml(p.name)} (${p.raw_video_count || 0} video thô)</option>`).join('');
-      if (prevVal && list.some(p => p.id === prevVal)) sel.value = prevVal;
+    async function refreshSeriesTrailer(cfg = {}) {
+      if (state.pipelineCategory !== 'long_vlog') return;
+      const pid = getActiveModalProjectId();
+      if (!pid) return;
+      const request = state.seriesTrailerRequest = (state.seriesTrailerRequest || 0) + 1;
+      const status = document.getElementById('longform-trailer-status');
+      const toggle = document.getElementById('longform-trailer-toggle');
+      const enabled = document.getElementById('chk-trailer-enabled');
+      const target = document.getElementById('longform-trailer-next-proj');
+      const label = document.getElementById('longform-trailer-label');
+      const hook = document.getElementById('longform-trailer-hook');
+      const draft = document.getElementById('longform-trailer-draft');
+      state.trailerSourceRequest = (state.trailerSourceRequest || 0) + 1;
+      state.trailerSourceClips = [];
+      state.trailerClipsLoadedFor = null;
+      state.trailerSelectedRels = [];
+      clearSeriesTrailerReview();
+      toggle.classList.add('hidden');
+      draft.disabled = true;
+      status.textContent = 'Đang kiểm tra tập kế tiếp…';
+      target.value = '';
+      label.value = '';
+      hook.value = '';
+      hook.dataset.target = '';
+      enabled.checked = false;
+      toggleOverviewTrailerUi();
+      try {
+        const result = await api(`/api/longform/series-trailer?project_id=${encodeURIComponent(pid)}`);
+        if (request !== state.seriesTrailerRequest || pid !== getActiveModalProjectId()) return;
+        const next = result.next_project_id || '';
+        const sameTarget = !!next && cfg.trailer_next_project_id === next;
+        const name = state.allProjects?.find(p => p.id === next)?.name || next;
+        target.value = next;
+        label.value = result.label || '';
+        hook.dataset.target = next;
+        if (sameTarget && cfg.trailer_hook_for_project_id === next) hook.value = cfg.trailer_hook_text || '';
+        else if (next) hook.value = result.hook || '';
+        state.trailerSelectedRels = sameTarget && Array.isArray(cfg.trailer_clip_rels) ? cfg.trailer_clip_rels.slice(0, 3) : (result.pinned || []);
+        enabled.checked = !!next && (sameTarget && cfg.trailer_enabled !== undefined ? !!cfg.trailer_enabled : !!result.enabled);
+        toggle.classList.toggle('hidden', !next);
+        draft.disabled = result.kind === 'broken' || !!state.editingQueueJob;
+        if (next) {
+          const changed = cfg.trailer_next_project_id && !sameTarget;
+          status.textContent = `Trailer dẫn tới Tập ${result.episode} · ${name}${changed ? ' · Đích đã đổi, hãy duyệt lại cảnh và lời dẫn.' : ''}`;
+        } else {
+          status.textContent = result.kind === 'finale' ? 'Kết Series · Tập cuối'
+            : result.kind === 'broken' ? 'Liên kết tập kế tiếp bị lệch. Mở Series và lưu lại thứ tự.' : 'Outro · Clip độc lập';
+        }
+        toggleOverviewTrailerUi();
+      } catch (e) {
+        if (request === state.seriesTrailerRequest && pid === getActiveModalProjectId()) status.textContent = `Không kiểm tra được trailer · ${e.message}`;
+      }
+    }
+
+    function clearSeriesTrailerReview() {
+      const box = document.getElementById('longform-trailer-review');
+      box.replaceChildren();
+      state.trailerReviewRequest = (state.trailerReviewRequest || 0) + 1;
+    }
+
+    async function reviewSeriesTrailerShots() {
+      clearSeriesTrailerReview();
+      const request = state.trailerReviewRequest;
+      const pid = getActiveModalProjectId();
+      const next = document.getElementById('longform-trailer-next-proj').value;
+      const box = document.getElementById('longform-trailer-review');
+      box.textContent = 'Đang chọn cảnh từ tập kế tiếp…';
+      try {
+        const params = new URLSearchParams({ project_id: pid, expected_next: next, shots: 'true', picked: getSelectedTrailerClipRels().join('\n') });
+        const result = await api(`/api/longform/series-trailer?${params}`);
+        if (request !== state.trailerReviewRequest || pid !== getActiveModalProjectId()) return;
+        if (result.next_project_id !== next) {
+          box.textContent = 'Thứ tự Series đã đổi. Mở lại cấu hình để duyệt đúng tập.';
+          return;
+        }
+        box.replaceChildren();
+        for (const [index, shot] of (result.shots || []).entries()) {
+          const item = document.createElement('li');
+          item.textContent = `${index + 1}. ${shot.rel_path} · ${shot.start_sec.toFixed(1)}–${(shot.start_sec + shot.duration_sec).toFixed(1)}s`;
+          box.append(item);
+        }
+        if (!result.shots?.length) box.textContent = `Chưa có cảnh phù hợp · sẽ hiện Hẹn gặp ở Tập ${result.episode}.`;
+      } catch (e) {
+        if (request === state.trailerReviewRequest && pid === getActiveModalProjectId()) box.textContent = e.message;
+      }
     }
 
     async function syncLongformProjectsUi() {
       const request = ++state.longformPageRequest;
-      populateTrailerNextProjectOptions(state.activeConfigProjId || state.activeProjectId);
       if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
       const selected = getCheckedAutoProjectIds();
       const singleBox = document.getElementById('longform-single-proj-box');
@@ -10070,6 +10163,7 @@
               trailer_clip_rels: getSelectedTrailerClipRels(),
               trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
               trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
+              trailer_hook_for_project_id: document.getElementById('longform-trailer-hook')?.dataset.target || '',
             };
         await api('/api/longform/save', {
           method: 'POST',
@@ -10308,15 +10402,11 @@
           if (el) el.value = cfg.trailer_next_project_id || '';
         }
         state.trailerSelectedRels = Array.isArray(cfg.trailer_clip_rels) ? [...cfg.trailer_clip_rels] : [];
-        loadTrailerSourceClips(false);
         if (cfg.trailer_label !== undefined) {
           const el = document.getElementById('longform-trailer-label');
           if (el) el.value = cfg.trailer_label || 'TẬP TIẾP THEO';
         }
-        if (cfg.trailer_hook_text !== undefined) {
-          const el = document.getElementById('longform-trailer-hook');
-          if (el) el.value = cfg.trailer_hook_text || '';
-        }
+        refreshSeriesTrailer(cfg);
         if (cfg.insert_opening !== undefined) {
           const el = document.getElementById('longform-insert-opening');
           if (el) el.value = cfg.insert_opening || '';
@@ -10631,6 +10721,7 @@
         trailer_clip_rels: getSelectedTrailerClipRels(),
         trailer_label: document.getElementById('longform-trailer-label')?.value?.trim() || 'TẬP TIẾP THEO',
         trailer_hook_text: document.getElementById('longform-trailer-hook')?.value?.trim() || '',
+        trailer_hook_for_project_id: document.getElementById('longform-trailer-hook')?.dataset.target || '',
         insert_opening: document.getElementById('longform-insert-opening')?.value || '',
         insert_opening_916: document.getElementById('longform-insert-opening-916')?.value || '',
         insert_transition_default: document.getElementById('longform-insert-transition')?.value || '',
@@ -10722,7 +10813,9 @@
       if (state.activeConfigProjId && typeof captureCurrentModalConfig === 'function') {
         captureCurrentModalConfig(state.activeConfigProjId);
       }
-      const projectIds = Array.from(document.querySelectorAll('input[name="auto-proj-id"]:checked')).map((el) => el.value);
+      const isTail = mode === 'tail360';
+      const projectIds = isTail ? [getActiveModalProjectId()].filter(Boolean)
+        : Array.from(document.querySelectorAll('input[name="auto-proj-id"]:checked')).map((el) => el.value);
       if (!projectIds.length) {
         toast('Vui lòng chọn ít nhất 1 Project có video thô trong 02_video_tho!', 'warn');
         return;
@@ -10748,7 +10841,10 @@
         };
         selKeepScript = !!document.getElementById('sel-draft-keep-script')?.checked;
       }
-      const skipPriv = isSmoke ? false : (document.getElementById('chk-draft-skip-privacy')?.checked !== false);
+      if (isTail) {
+        draftSections = { enabled: true, tail_review: true, include_overview: false, include_opening: false, include_ending: false, include_trailer: true, chapters: 'all' };
+      }
+      const skipPriv = isSmoke || isTail ? false : (document.getElementById('chk-draft-skip-privacy')?.checked !== false);
       const basePayload = buildCurrentAutoPipelinePayload(false, projectIds);
       const cleanOrigin = { ...basePayload };
       delete cleanOrigin.queue_jobs;
@@ -10802,7 +10898,9 @@
         });
         renderPipelineState(p);
         toast(
-          isSmoke
+          isTail
+            ? '🎞️ Đã gửi bản duyệt 10 giây cuối. Xem kết quả trong Kho Video.'
+            : isSmoke
             ? (p?.appended > 0 ? '🧪 Đã xếp Test Mẫu 45s vào hàng đợi (giữ nguyên cấu hình gốc)!' : '🧪 Đang chạy Test Mẫu 45s để soi lỗi nhanh...')
             : (isSelective
               ? (p?.appended > 0 ? '🎯 Đã xếp Nháp Chọn Phần 360p vào hàng đợi (giữ kịch bản Full để Chốt 4K)!' : '🎯 Đang chạy Nháp Chọn Phần 360p (~30s)...')
@@ -13819,6 +13917,9 @@
         privacyParts.length ? `🔒 Riêng tư AI: ${privacyParts.join(' · ')}` : '',
         m.disclaimer_text ? `⚠️ Nhãn cảnh báo: ${m.disclaimer_text}` : '',
         m.auto_render_360p ? '📱 Tự xuất kèm 480p: Có' : '',
+        m.series_ending?.closing_label ? '🎞️ Đoạn kết · ' + m.series_ending.closing_label : '',
+        m.trailer_shots?.length ? '🎞️ ' + (m.series_ending?.label || 'Trailer') + '\n  - ' + m.trailer_shots.map(s =>
+          `${s.source} · ${Number(s.start_sec || 0).toFixed(1)}–${(Number(s.start_sec || 0) + Number(s.duration_sec || 0)).toFixed(1)}s`).join('\n  - ') : '',
         m.title ? `🏷️ Tiêu đề gốc: ${m.title}` : '',
         Array.isArray(m.chapters_summary) && m.chapters_summary.length ? `📑 Chương:\n  - ${m.chapters_summary.join('\n  - ')}` : '',
         m.product_note ? `📝 Brief: ${m.product_note}` : '',

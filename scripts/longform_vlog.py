@@ -1335,6 +1335,47 @@ def _score_segment_visual_quality(abs_path: str, time_sec: float) -> float:
         return 50.0
 
 
+def select_series_trailer_shots(
+    clips: list[dict[str, Any]], pinned_paths: list[str], duration: float = 6.0,
+) -> list[dict[str, Any]]:
+    """Select a short hook from ordered footage of the next episode."""
+    eligible = {str(c["rel_path"]): c for c in clips if float(c.get("duration_sec") or 0) >= 1.0}
+    pinned = [eligible[path] for path in dict.fromkeys(pinned_paths) if path in eligible][:3]
+    selected = list(pinned)
+    if len(pinned) < 2:
+        available = [c for c in eligible.values() if c not in pinned]
+        count = len(available)
+        indices = sorted(set(range(min(4, count))) | {round((count - 1) * i / 4) for i in range(1, 5)}) if count else []
+        scores = []
+        for index in indices:
+            clip = available[index]
+            seek = min(2.0, float(clip["duration_sec"]) * 0.2)
+            score = _score_segment_visual_quality(clip["abs_path"], seek)
+            if score >= 24:
+                scores.append((score, index, clip))
+        if scores and not selected:
+            opener = max(scores, key=lambda item: item[0] + (15 if item[1] < 4 else 0))
+            selected.append(opener[2])
+            scores.remove(opener)
+        position = {rel: index for index, rel in enumerate(eligible)}
+        while scores and len(selected) < 3:
+            used_positions = [position[c["rel_path"]] for c in selected]
+            best = max(scores, key=lambda item: item[0] + 12 * min(
+                abs(position[item[2]["rel_path"]] - used) for used in used_positions
+            ) / max(1, len(eligible) - 1))
+            selected.append(best[2])
+            scores.remove(best)
+
+    weights = {1: (1.0,), 2: (0.35, 0.65), 3: (0.25, 0.42, 0.33)}
+    shots = []
+    for clip, weight in zip(selected, weights.get(len(selected), ())):
+        length = float(clip["duration_sec"])
+        span = min(duration * weight, length)
+        start = min(2.0, length * 0.2, length - span)
+        shots.append({**clip, "trailer_start_sec": round(start, 2), "trailer_span_sec": round(span, 2)})
+    return shots
+
+
 def build_longform_timeline_plan(
     ordered_clips: list[dict[str, Any]],
     target_duration_sec: float = 300.0,
@@ -1354,6 +1395,7 @@ def build_longform_timeline_plan(
     cache_dir: Path | str | None = None,
     progress_cb: Any = None,
     cancel_event: Any = None,
+    series_ending: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Slice raw clips into crisp chronological 4.5-8.5s vlog highlight cuts grouped into chapters."""
     if not ordered_clips:
@@ -1739,38 +1781,19 @@ def build_longform_timeline_plan(
         tr_src_clips = list(trailer_clips or [])
         tr_picks: list[dict[str, Any]] = []
         if tr_src_clips:
-            n_tr = min(4, max(2, len(tr_src_clips)))
+            n_tr = min(3, len(tr_src_clips))
             tr_per = round(tr_target / n_tr, 2)
             for ti in range(n_tr):
                 ci = min(len(tr_src_clips) - 1, int(round(ti * (len(tr_src_clips) - 1) / max(1, n_tr - 1)))) if n_tr > 1 else 0
                 tc = tr_src_clips[ci]
                 tc_dur = float(tc.get("duration_sec") or 4.0)
-                st_in = round(min(max(0.0, tc_dur * 0.2), max(0.0, tc_dur - tr_per)), 2)
-                dur_t = round(min(tr_per, max(0.8, tc_dur - st_in)), 2)
+                st_in = float(tc.get("trailer_start_sec", min(tc_dur * 0.2, max(0.0, tc_dur - tr_per))))
+                dur_t = round(float(tc.get("trailer_span_sec", min(tr_per, tc_dur - st_in))), 2)
                 tr_picks.append(
                     {
                         "source": str(tc.get("rel_path") or tc.get("name") or ""),
                         "abs_path": str(tc["abs_path"]),
                         "start": st_in,
-                        "duration": dur_t,
-                        "timeline_start": 0.0,
-                        "timeline_end": 0.0,
-                        "chapter_index": 999,
-                        "is_chapter_start": ti == 0,
-                        "is_trailer": True,
-                    }
-                )
-        elif segments:
-            main_tail = [s for s in segments if not s.get("is_overview")][-4:]
-            n_tr = min(len(main_tail), 3)
-            tr_per = round(tr_target / max(1, n_tr), 2)
-            for ti, src_s in enumerate(main_tail[:n_tr]):
-                dur_t = round(min(tr_per, max(0.8, float(src_s.get("duration") or tr_per))), 2)
-                tr_picks.append(
-                    {
-                        "source": src_s.get("source", ""),
-                        "abs_path": src_s["abs_path"],
-                        "start": round(float(src_s.get("start") or 0.0), 2),
                         "duration": dur_t,
                         "timeline_start": 0.0,
                         "timeline_end": 0.0,
@@ -1829,6 +1852,7 @@ def build_longform_timeline_plan(
         "overview_window": overview_window,
         "overview_mode": overview_mode_clean,
         "trailer_window": trailer_window,
+        "series_ending": series_ending,
         "trailer_label": (
             (lambda s: s if len(s) <= 84 else (s[:84].rsplit(" ", 1)[0] or s[:84]))(
                 str(trailer_label or "TẬP TIẾP THEO").strip()
@@ -2531,6 +2555,7 @@ def generate_longform_chapter_script(
     chapter_desc = "\n".join(chap_desc_lines)
 
     extra_teaser_rules = ""
+    trailer_frames = [seg for seg in plan.get("segments", []) if seg.get("is_trailer")][:3]
     hook_style_clean = str(hook_style or "auto").strip().lower()
     hook_style_guide = {
         "contrast": "ƯU TIÊN KIỂU HOOK TƯƠNG PHẢN / BẤT NGỜ (VD: 'Tưởng đi chơi nhẹ nhàng, ai ngờ gặp ngay cảnh này...').",
@@ -2548,7 +2573,9 @@ def generate_longform_chapter_script(
         if next_project_title or next_project_brief:
             next_ctx = f" (Thông tin Tập tiếp theo: Tiêu đề='{next_project_title}', Brief='{next_project_brief[:220]}')"
         extra_teaser_rules += (
-            f'- THÊM FIELD "trailer_hook": 1 câu ngắn gọn gợi tò mò (10-15 từ) giới thiệu phần tiếp theo để đọc trọn vẹn trong đoạn Trailer 6s cuối clip{next_ctx}.\n'
+            f'- THÊM FIELD "trailer_hook": câu hỏi hoặc chi tiết tương phản gợi tò mò (8–14 từ) cho đoạn nhá hàng{next_ctx}. '
+            'Bám brief tập sau và ảnh nhá hàng T1–T3 nếu có. Ảnh này chỉ dùng cho trailer. '
+            'Không lặp câu chào cuối tập hiện tại, không bịa diễn biến. Để trống nếu thiếu căn cứ.\n'
         )
     series_ctx_lines: list[str] = []
     if series_shared_brief.strip():
@@ -2896,6 +2923,12 @@ def generate_longform_chapter_script(
                         }
                     )
                     parts_payload.append({"inline_data": {"mime_type": "image/jpeg", "data": b64}})
+            for index, seg in enumerate(trailer_frames, 1):
+                seek = float(seg["start"]) + float(seg["duration"]) / 2
+                b64 = _extract_clip_preview_frame_b64(seg["abs_path"], seek + 0.1, seek_sec=seek)
+                if b64:
+                    parts_payload.append({"text": f"[T{index} | Ảnh nhá hàng tập kế tiếp]"})
+                    parts_payload.append({"inline_data": {"mime_type": "image/jpeg", "data": b64}})
             url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
             req = urllib.request.Request(
                 url,
@@ -2959,6 +2992,13 @@ def generate_longform_chapter_script(
                 "Hãy đọc 1-2 file bảng ảnh `.jpg` này rồi viết JSON đạo diễn đầy đủ, bám sát 100% bối cảnh thật trong ảnh và Brief (KHÔNG bịa chi tiết ngoài ảnh):\n"
                 + "\n".join(sheet_lines)
             )
+        if preview_dir is not None:
+            for index, seg in enumerate(trailer_frames, 1):
+                seek = float(seg["start"]) + float(seg["duration"]) / 2
+                out_jpg = preview_dir / f"trailer_t{index}.jpg"
+                if _extract_clip_preview_frame_jpg(seg["abs_path"], seek + 0.1, out_jpg, seek_sec=seek):
+                    sheet_paths.append(out_jpg)
+                    agy_prompt += f"\n[T{index} | Chỉ dùng cho trailer tập kế tiếp]: {out_jpg}"
         try:
             result = cli_vision_caller(agy_prompt, tuple(sheet_paths)) if cli_vision_caller else {
                 "response": agy_caller(agy_prompt), "provider": "agy_cli",
@@ -3399,12 +3439,7 @@ def generate_longform_chapter_script(
             hook_frame_id = str(matched_hf.get("frame_id") or "")
             hook_clip_path = str(matched_hf.get("abs_path") or "")
             hook_seek_sec = float(matched_hf.get("seek_sec") or 0.0)
-    tr_hook = str(trailer_hook_text or (parsed_ai or {}).get("trailer_hook") or "").strip()
-    if trailer_enabled and not tr_hook:
-        if next_project_title:
-            tr_hook = f"Đừng bỏ lỡ tập tiếp theo: {next_project_title}, hẹn gặp mọi người ở phần sau nhé!"
-        else:
-            tr_hook = "Đừng bỏ lỡ những diễn biến tiếp theo ở phần sau nhé!"
+    tr_hook = " ".join(str(trailer_hook_text or (parsed_ai or {}).get("trailer_hook") or "").split()[:14]) if trailer_enabled else ""
 
     clean_dialogue_cast: dict[str, dict[str, str]] = {}
     if bool(dialogue_mode):
@@ -6729,6 +6764,23 @@ def build_selective_draft_plan(
     ds = draft_sections if isinstance(draft_sections, dict) else {}
     inc_ov = bool(ds.get("include_overview", True))
     inc_tr = bool(ds.get("include_trailer", True))
+    tail_review = bool(ds.get("tail_review"))
+    if tail_review:
+        cutoff = max(0.0, float(sub_plan["target_duration_sec"]) - 10.0)
+        tail = []
+        for segment in segs:
+            end = float(segment["timeline_end"])
+            if end - cutoff < 0.05:
+                continue
+            start = float(segment["timeline_start"])
+            trim = max(0.0, cutoff - start)
+            tail.append({
+                **segment,
+                "start": round(float(segment["start"]) + trim * float(segment.get("speed") or 1.0), 2),
+                "timeline_start": round(start + trim, 2),
+                "duration": round(end - start - trim, 2),
+            })
+        segs = tail
 
     all_main_chaps = sorted(
         {int(s.get("chapter_index") or 1) for s in segs if not s.get("is_overview") and not s.get("is_trailer")}
@@ -6888,7 +6940,7 @@ def build_selective_draft_plan(
         lbl_parts.append("+".join(f"C{c}" for c in sorted(seen_chaps)))
     if tr_sel or ds.get("include_ending", True):
         lbl_parts.append("Trailer/Kết" if tr_sel else "Ending")
-    return sub_plan, sub_script, " · ".join(lbl_parts) or "Chọn lọc"
+    return sub_plan, sub_script, "Duyệt 10 giây cuối" if tail_review else (" · ".join(lbl_parts) or "Chọn lọc")
 
 
 def build_multi_chapter_bgm_wav(
@@ -7660,6 +7712,21 @@ def render_longform_ffmpeg_vlog(
     if not segments:
         raise RuntimeError("Không có segment nào trong timeline vlog.")
 
+    trailer_project_root: Path | None = None
+    trailer_privacy: dict[str, Any] | None = None
+    next_pid = str((plan.get("series_ending") or {}).get("next_project_id") or "")
+    if project_root and next_pid and Path(next_pid).name == next_pid and any(s.get("is_trailer") for s in segments):
+        import face_privacy as _fp
+
+        trailer_project_root = project_root.parent / next_pid
+        trailer_privacy = _fp.load_face_privacy_state(trailer_project_root)["config"]
+        main_privacy = face_privacy_cfg or {}
+        if main_privacy.get("enabled") and not trailer_privacy.get("enabled"):
+            trailer_privacy = {**trailer_privacy, "enabled": True, "force_blur_all": True,
+                               "style": main_privacy.get("style"), "icon": main_privacy.get("icon")}
+        if main_privacy.get("plate_blur_enabled") and not trailer_privacy.get("plate_blur_enabled"):
+            trailer_privacy = {**trailer_privacy, "plate_blur_enabled": True, "plate_blur_mode": "blur_all"}
+
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
     seg_cache_dir: Path | None = None
     if resume_cache_dir is not None:
@@ -7691,6 +7758,8 @@ def render_longform_ffmpeg_vlog(
         }
         if sig_payload["fp"].get("enabled") and sig_payload["fp"].get("style") == "emoji":
             sig_payload["emoji_mask_version"] = 2
+        if trailer_privacy is not None:
+            sig_payload["trailer_privacy"] = trailer_privacy
         cfg_hash = hashlib.sha1(json.dumps(sig_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
         seg_cache_dir = Path(resume_cache_dir) / f"segs_{cfg_hash}"
         seg_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -7834,11 +7903,13 @@ def render_longform_ffmpeg_vlog(
                 return False, err_msg
 
             seg_ok, last_err = _try_cut_source(src_p, st, dur)
-            if not seg_ok:
+            if not seg_ok and not seg.get("is_trailer"):
                 # Corrupt/incomplete raw file fallback: swap with another valid segment so 1 broken file never kills a 60+ shot render
                 seen_fb = {str(src_p)}
                 fb_cands = []
                 for alt in segments:
+                    if alt.get("is_trailer"):
+                        continue
                     alt_p = Path(str(alt.get("abs_path") or ""))
                     if str(alt_p) not in seen_fb and alt_p.exists():
                         seen_fb.add(str(alt_p))
@@ -7853,18 +7924,20 @@ def render_longform_ffmpeg_vlog(
                         break
             if not seg_ok:
                 raise RuntimeError(f"Cắt shot seg_{idx:04d} ({src_p.name}) thất bại: {last_err}")
+            clip_privacy = trailer_privacy if seg.get("is_trailer") and trailer_privacy is not None else face_privacy_cfg
+            privacy_root = trailer_project_root if seg.get("is_trailer") and trailer_project_root else project_root
             _fbc_set = (
                 {
                     str(x).strip().lower()
-                    for x in (face_privacy_cfg.get("force_blur_clips") or [])
+                    for x in (clip_privacy.get("force_blur_clips") or [])
                     if str(x).strip()
                 }
-                if isinstance(face_privacy_cfg, dict)
+                if isinstance(clip_privacy, dict)
                 else set()
             )
             _fb_ranges = (
-                (face_privacy_cfg.get("force_blur_ranges") or [])
-                if isinstance(face_privacy_cfg, dict)
+                (clip_privacy.get("force_blur_ranges") or [])
+                if isinstance(clip_privacy, dict)
                 else []
             )
             _seg_force_blur = bool(src_p.name.strip().lower() in _fbc_set)
@@ -7879,14 +7952,14 @@ def render_longform_ffmpeg_vlog(
                                 break
                         except Exception:
                             pass
-            if isinstance(face_privacy_cfg, dict) and (
-                face_privacy_cfg.get("enabled")
-                or face_privacy_cfg.get("plate_blur_enabled")
+            if isinstance(clip_privacy, dict) and (
+                clip_privacy.get("enabled")
+                or clip_privacy.get("plate_blur_enabled")
                 or _seg_force_blur
             ):
                 skip_seg_privacy = False
                 if not _seg_force_blur:
-                    ex_ranges = face_privacy_cfg.get("exclude_timeline_ranges") or []
+                    ex_ranges = clip_privacy.get("exclude_timeline_ranges") or []
                     for rng in ex_ranges:
                         if isinstance(rng, (list, tuple)) and len(rng) >= 2:
                             try:
@@ -7901,13 +7974,13 @@ def render_longform_ffmpeg_vlog(
                     import face_privacy as _fp
 
                     seg_fp_cfg = (
-                        {**face_privacy_cfg, "force_blur_all": True}
+                        {**clip_privacy, "force_blur_all": True}
                         if _seg_force_blur
-                        else face_privacy_cfg
+                        else clip_privacy
                     )
                     _fp.apply_face_privacy_to_clip(
                         seg_out,
-                        project_root or PROJECT_ROOT,
+                        privacy_root or PROJECT_ROOT,
                         override_cfg=seg_fp_cfg,
                         ffmpeg_bin=ffmpeg_bin,
                     )
@@ -8175,6 +8248,11 @@ def render_longform_ffmpeg_vlog(
 
             ov_win = plan.get("overview_window")
             tr_win = plan.get("trailer_window")
+            ending = plan.get("series_ending") or {}
+            ending_label = str(ending.get("closing_label") or "")
+            if not tr_win and ending_label:
+                ending_end = float((plan.get("main_window") or [0, 0])[1])
+                tr_win = [max(0.0, ending_end - 2.0), ending_end]
             if is_last_pass and (ov_win or tr_win):
                 sc_b = max(0.28, min(2.2, float(max(target_w, target_h)) / 1920.0))
                 bx = max(12, int(round(32 * sc_b)))
@@ -8212,10 +8290,10 @@ def render_longform_ffmpeg_vlog(
                             cur_v = "vhookbanner"
                 if isinstance(tr_win, (list, tuple)) and len(tr_win) == 2 and float(tr_win[1]) > float(tr_win[0]):
                     tr_st, tr_en = float(tr_win[0]), float(tr_win[1])
-                    tr_lbl = str(plan.get("trailer_label") or "TẬP TIẾP THEO").strip().upper()
+                    tr_lbl = str(ending_label or plan.get("trailer_label") or "TẬP TIẾP THEO").strip().upper()
                     if tr_lbl == "TAP TIEP THEO":
                         tr_lbl = "TẬP TIẾP THEO"
-                    tr_tit = str(plan.get("trailer_title") or "").strip()
+                    tr_tit = str(plan.get("trailer_title") or "").strip() if not ending_label else ""
                     if tr_tit and (tr_tit.lower() in tr_lbl.lower() or tr_lbl.lower() in tr_tit.lower()):
                         tr_tit = ""
                     tr_png = _render_vibe_badge_png(
@@ -8232,8 +8310,10 @@ def render_longform_ffmpeg_vlog(
                         tr_b_idx = next_idx
                         next_idx += 1
                         filter_parts.append(f"[{tr_b_idx}:v]format=yuva420p[b_tr]")
+                        badge_st = max(tr_st, tr_en - 2.0)
+                        badge_y = f"{by}+24*max(0,1-(t-{badge_st:.2f})/0.25)"
                         filter_parts.append(
-                            f"[{cur_v}][b_tr]overlay=x={bx}:y={by}:enable='between(t,{tr_st:.2f},{tr_en:.2f})'[vtrbadge]"
+                            f"[{cur_v}][b_tr]overlay=x={bx}:y='{badge_y}':enable='between(t,{badge_st:.2f},{tr_en:.2f})'[vtrbadge]"
                         )
                         cur_v = "vtrbadge"
 
