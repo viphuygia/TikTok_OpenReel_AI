@@ -1286,6 +1286,8 @@ class OneClickPipelineReq(BaseModel):
     content_vibes: list[str] = Field(default_factory=list)
     short_content_mode: str = "brand_brief"
     pipeline_category: str = "short_tiktok"
+    portrait_landscape_mode: Literal["auto", "fit", "center", "upper"] | None = None
+    portrait_landscape_overrides: dict[str, Literal["auto", "fit", "center", "upper"]] | None = None
     ordered_clips: list[str] = Field(default_factory=list)
     keep_clip_audio: bool = False
     clip_audio_mode: str = "auto_duck"
@@ -8517,6 +8519,11 @@ def _execute_longform_vlog_pipeline(
 
     lf_cfg_file = proj_ws / "longform_config.json"
     prev_lf_cfg = _read_longform_config(proj_root)
+    portrait_layout = _lf.portrait_landscape_layout(
+        req.portrait_landscape_mode or prev_lf_cfg.get("portrait_landscape_mode"),
+        req.portrait_landscape_overrides if req.portrait_landscape_overrides is not None
+        else prev_lf_cfg.get("portrait_landscape_overrides"),
+    )
     series_target = _series_trailer_target(eff_pid, prev_lf_cfg)
     requested_next = str(req.trailer_next_project_id or "").strip()
     tr_next_pid = series_target["next_project_id"]
@@ -8531,9 +8538,11 @@ def _execute_longform_vlog_pipeline(
     snap = _load_longform_render_snapshot(proj_ws, snap_name) if snap_name else None
     full_ch_script_before_slice: dict[str, Any] | None = None
     narration_coverage = None
+    snapshot_aspect = ""
 
     if snap is not None:
         plan = dict(snap["plan"])
+        snapshot_aspect = str(plan.get("aspect_ratio") or snap["spec"].get("aspect_ratio") or "")
         stored_ending = plan.get("series_ending") or {}
         if (plan.get("trailer_window") or stored_ending) and (
             stored_ending.get("next_project_id", "") != tr_next_pid
@@ -9146,6 +9155,9 @@ def _execute_longform_vlog_pipeline(
             "speaker_badge_style": str(getattr(req, "speaker_badge_style", "arrow_handdrawn") or "arrow_handdrawn"),
         }
         if not is_smoke_test and not is_tail_review:
+            if "16:9" in aspect_list:
+                saved_lf_cfg["portrait_landscape_mode"] = portrait_layout["mode"]
+                saved_lf_cfg["portrait_landscape_overrides"] = portrait_layout["overrides"]
             lf_cfg_file.write_text(json.dumps(saved_lf_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         disp_txt = " ".join(
             blk["text"] for ch in ch_script.get("chapters") or [] for blk in ch.get("narration_blocks") or []
@@ -9449,6 +9461,10 @@ def _execute_longform_vlog_pipeline(
             tw, th, _ = _lf.resolve_target_resolution(ordered, aspect_ratio=cur_ar, quality_preset=req_quality)
             ar_plan["target_resolution"] = [tw, th]
             ar_plan["aspect_ratio"] = cur_ar
+        if cur_ar == "16:9" and snapshot_aspect != "16:9":
+            ar_plan["portrait_landscape_layout"] = portrait_layout
+        elif cur_ar == "9:16":
+            ar_plan.pop("portrait_landscape_layout", None)
         _update_pipeline(
             current_step=4,
             percent=72 + (ar_idx - 1) * 12,
@@ -9854,6 +9870,9 @@ def _execute_longform_vlog_pipeline(
                 "series_ep_index": series_ep_idx_eff,
                 "series_ep_total": series_ep_tot_eff,
                 "series_ending": ar_plan.get("series_ending"),
+                **({"portrait_landscape_mode": ar_plan["portrait_landscape_layout"]["mode"],
+                    "portrait_landscape_overrides": ar_plan["portrait_landscape_layout"]["overrides"]}
+                   if ar_plan.get("portrait_landscape_layout") is not None else {}),
                 "trailer_shots": [
                     {"source": seg.get("source"), "start_sec": seg.get("start"), "duration_sec": seg.get("duration")}
                     for seg in (ar_plan.get("segments") or []) if seg.get("is_trailer")
@@ -10933,6 +10952,10 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["plate_blur_ids"] = [str(x) for x in pc["plate_blur_ids"] if str(x).strip()]
         if isinstance(pc.get("trailer_clip_rels"), list):
             upd["trailer_clip_rels"] = [str(x) for x in pc["trailer_clip_rels"] if str(x).strip()]
+        if isinstance(pc.get("portrait_landscape_mode"), str):
+            upd["portrait_landscape_mode"] = pc["portrait_landscape_mode"]
+        if isinstance(pc.get("portrait_landscape_overrides"), dict):
+            upd["portrait_landscape_overrides"] = dict(pc["portrait_landscape_overrides"])
         if "target_duration_sec" in pc and pc["target_duration_sec"]:
             pc_dur = float(pc["target_duration_sec"])
             eff_cat = str(upd.get("pipeline_category") or getattr(req, "pipeline_category", "") or "").strip().lower()
@@ -12095,7 +12118,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 
 
 PIPELINE_DEFAULT_KEYS = (
-    "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec",
+    "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
     "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
     "content_vibe", "pacing_preset", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",

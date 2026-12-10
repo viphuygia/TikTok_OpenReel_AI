@@ -440,6 +440,35 @@
                 </div>
               </div>
               <div id="longform-clip-list" class="max-h-40 overflow-y-auto space-y-1 pr-1"></div>
+              <details id="portrait-landscape-settings" class="hidden rounded-lg border border-zinc-700 bg-zinc-950/75 px-3 text-xs">
+                <summary class="min-h-11 cursor-pointer py-3 font-semibold text-amber-200">🎞️ Clip dọc trong bản 16:9</summary>
+                <div class="space-y-2 pb-3">
+                  <p class="text-zinc-400">Áp dụng riêng cho bản ngang. Tự động giữ khung dọc đầy đủ trên nền tối.</p>
+                  <label for="portrait-landscape-mode" class="block text-zinc-200">Mặc định cho project</label>
+                  <select id="portrait-landscape-mode" onchange="updatePortraitLandscapeLayout()" class="w-full min-h-11 rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-base sm:text-xs">
+                    <option value="auto">Tự động</option>
+                    <option value="fit">Giữ toàn khung</option>
+                    <option value="center">Cắt tràn khung · giữa</option>
+                    <option value="upper">Cắt tràn khung · lệch trên</option>
+                  </select>
+                  <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label class="min-w-0 text-zinc-200">Chỉnh riêng video nguồn
+                      <select id="portrait-landscape-clip" onchange="changePortraitLandscapeClip()" class="mt-1 w-full min-h-11 rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-base sm:text-xs"><option value="">Chọn video để xem thử</option></select>
+                    </label>
+                    <label class="min-w-0 text-zinc-200">Bố cục của video này
+                      <select id="portrait-landscape-override" onchange="updatePortraitLandscapeLayout(true)" disabled class="mt-1 w-full min-h-11 rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-base disabled:opacity-50 sm:text-xs">
+                        <option value="">Theo mặc định project</option>
+                        <option value="fit">Giữ toàn khung</option>
+                        <option value="center">Cắt tràn khung · giữa</option>
+                        <option value="upper">Cắt tràn khung · lệch trên</option>
+                      </select>
+                    </label>
+                  </div>
+                  <video id="portrait-landscape-preview" onloadedmetadata="paintPortraitLandscapePreview()" controls playsinline preload="metadata" class="hidden w-full max-w-lg aspect-video rounded-lg bg-[#18181d] object-contain" aria-label="Xem bố cục 16:9 của video nguồn"></video>
+                  <p id="portrait-landscape-note" class="text-zinc-400" aria-live="polite"></p>
+                  <button id="portrait-landscape-save" type="button" onclick="savePortraitLandscapeLayout()" class="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/30 px-3 font-semibold text-cyan-200 disabled:opacity-50">💾 Lưu bố cục project</button>
+                </div>
+              </details>
             </div>
             <div class="space-y-2.5">
               <div>
@@ -789,7 +818,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
             <div class="min-w-0">
               <label class="block text-[11px] text-sky-300 font-medium mb-1 truncate">📐 Tỷ lệ Khung hình</label>
-              <select id="auto-aspect-ratio" onchange="refreshInsertPairHints()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+              <select id="auto-aspect-ratio" onchange="refreshInsertPairHints(); syncPortraitLandscapePanel()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                 <option value="9:16" selected>📱 9:16 Dọc (TikTok / Reels)</option>
                 <option value="16:9">🖥️ 16:9 Ngang (YouTube / Vlog)</option>
                 <option id="opt-ar-both" value="both" class="hidden">🔄 Cả 2: 16:9 + 9:16 (Tuần tự 1 lần bấm)</option>
@@ -7706,6 +7735,7 @@
       const pid = state.activeConfigProjId || state.activeProjectId || '_defaults';
       const fullCfg = captureCurrentModalConfig(pid) || {};
       const defaultsPayload = {
+        portrait_landscape_mode: fullCfg.portrait_landscape_mode,
         pipeline_category: state.pipelineCategory || 'short_tiktok',
         aspect_ratio: fullCfg.aspect_ratio,
         quality_preset: fullCfg.quality_preset,
@@ -7872,6 +7902,8 @@
     }
 
     function closeAutoPipelineModal() {
+      resetPortraitLandscapePreview();
+      state.portraitLandscape = null;
       state.editingQueueJob = null;
       document.getElementById('queue-ai-settings')?.classList.add('hidden');
       document.querySelectorAll('#auto-pipeline-modal option[data-queue-saved]').forEach(option => option.remove());
@@ -9120,6 +9152,7 @@
         keep_clip_audio: (document.getElementById('longform-clip-audio-mode')?.value || 'auto_duck') !== 'off',
         bgm_volume: parseFloat(document.getElementById('auto-bgm-volume')?.value ?? '0.13'),
         ordered_clips: timeline?.clips.map(c => c.rel_path) || [],
+        ...(isLong ? getPortraitLandscapeConfig(pid, prev) : {}),
         vlog_title: ownsBrief ? (document.getElementById('longform-title')?.value?.trim() || '') : (prev.vlog_title || ''),
         title_style: document.getElementById('longform-title-style')?.value || 'auto',
         subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
@@ -9300,6 +9333,8 @@
 
       if (typeof syncContentVibeOptionsByMode === 'function') syncContentVibeOptionsByMode();
       setVal('auto-aspect-ratio', cfg.aspect_ratio);
+      if (effIsLong) setPortraitLandscapeConfig(getActiveModalProjectId(), cfg);
+      else syncPortraitLandscapePanel();
       if (cfg.content_vibe) {
         const vibeSel = document.getElementById('auto-content-vibe');
         const targetOpt = vibeSel ? Array.from(vibeSel.options).find((o) => o.value === cfg.content_vibe && !o.disabled && !o.hidden) : null;
@@ -9378,6 +9413,8 @@
         target_duration_sec: savedCfg.target_duration_sec || base.target_duration_sec || 300,
         quality_preset: savedCfg.quality_preset || base.quality_preset || 'auto_source',
         pacing_preset: savedCfg.pacing_preset || base.pacing_preset || 'auto',
+        portrait_landscape_mode: savedCfg.portrait_landscape_mode || base.portrait_landscape_mode || 'auto',
+        portrait_landscape_overrides: savedCfg.portrait_landscape_overrides || {},
         auto_fit_duration: savedCfg.auto_fit_duration !== undefined ? !!savedCfg.auto_fit_duration : !!base.auto_fit_duration,
         keep_clip_audio: savedCfg.keep_clip_audio !== undefined ? !!savedCfg.keep_clip_audio : (base.keep_clip_audio !== undefined ? !!base.keep_clip_audio : true),
         face_blur_enabled: fpCfg.enabled !== undefined ? !!fpCfg.enabled : false,
@@ -9462,6 +9499,7 @@
       const keepFields = {
         name: targetCfg.name,
         ordered_clips: targetCfg.ordered_clips,
+        portrait_landscape_overrides: targetCfg.portrait_landscape_overrides || {},
         vlog_title: targetCfg.vlog_title,
         product_note: targetCfg.product_note,
         overview_hook_text: targetCfg.overview_hook_text || '',
@@ -10283,6 +10321,7 @@
       const timeline = status ? null : getModalLongformTimeline(pid);
       state.longformTimelineProjectId = timeline ? pid : '';
       state.longformClips = timeline?.clips || [];
+      syncPortraitLandscapePanel();
       const message = status || 'Chưa tải được timeline. Bấm Làm mới để thử lại.';
       const totEl = document.getElementById('longform-raw-total');
       if (totEl) totEl.textContent = timeline ? `${timeline.clips.length} clip · Tổng ${Math.round(timeline.duration)}s` : message;
@@ -10325,6 +10364,9 @@
         if (!timeline) return showLongformTimeline(pid);
         if (state.editingQueueJob?.projectId === pid) return showLongformTimeline(pid);
         const cfg = stRes?.config || {};
+        if (state.portraitLandscape?.projectId !== pid || !state.portraitLandscape.dirty) {
+          setPortraitLandscapeConfig(pid, cfg);
+        }
         const tEl = document.getElementById('longform-title');
         const nEl = document.getElementById('longform-topic-note');
         const dEl = document.getElementById('longform-duration-sec');
@@ -10448,6 +10490,133 @@
         showLongformTimeline(pid);
       } catch (e) {
         if (pageRequest === state.longformPageRequest) showLongformTimeline(pid, 'Lỗi tải timeline. Bấm Làm mới để thử lại.');
+      }
+    }
+
+    function getPortraitLandscapeConfig(pid, fallback = state.projConfigMap[pid] || {}) {
+      const current = state.portraitLandscape;
+      const own = current?.projectId === pid;
+      return {
+        portrait_landscape_mode: own ? current.mode : (fallback.portrait_landscape_mode || 'auto'),
+        portrait_landscape_overrides: { ...(own ? current.overrides : fallback.portrait_landscape_overrides) },
+      };
+    }
+
+    function setPortraitLandscapeConfig(pid, config = {}) {
+      if (!pid) return;
+      const saved = config.portrait_landscape_mode || state._globalPipelineDefaults?.portrait_landscape_mode;
+      const mode = ['auto', 'fit', 'center', 'upper'].includes(saved) ? saved : 'auto';
+      state.portraitLandscape = { projectId: pid, mode, overrides: { ...config.portrait_landscape_overrides }, dirty: false };
+      document.getElementById('portrait-landscape-mode').value = mode;
+      syncPortraitLandscapePanel();
+    }
+
+    function syncPortraitLandscapePanel() {
+      const panel = document.getElementById('portrait-landscape-settings');
+      const pid = getActiveModalProjectId();
+      const match = state.portraitLandscape?.projectId === pid && !!pid;
+      const aspect = document.getElementById('auto-aspect-ratio').value;
+      const show = match && state.pipelineCategory === 'long_vlog' && !state.editingOutput && ['16:9', 'both'].includes(aspect);
+      panel.classList.toggle('hidden', !show);
+      if (!show) {
+        resetPortraitLandscapePreview();
+        return;
+      }
+      const picker = document.getElementById('portrait-landscape-clip');
+      const old = picker.dataset.projectId === pid ? picker.value : '';
+      picker.dataset.projectId = pid;
+      picker.replaceChildren(new Option('Chọn video để xem thử', ''));
+      if (state.longformTimelineProjectId === pid) {
+        for (const clip of state.longformClips) {
+          const portrait = Number(clip.height) > Number(clip.width);
+          picker.add(new Option((portrait ? 'Dọc · ' : '') + clip.rel_path, clip.rel_path));
+        }
+      }
+      if (Array.from(picker.options).some(option => option.value === old)) picker.value = old;
+      const save = document.getElementById('portrait-landscape-save');
+      save.classList.toggle('hidden', !!state.editingQueueJob);
+      save.disabled = !state.portraitLandscape.dirty;
+      changePortraitLandscapeClip();
+    }
+
+    function resetPortraitLandscapePreview() {
+      const preview = document.getElementById('portrait-landscape-preview');
+      if (preview.hasAttribute('src')) {
+        preview.pause();
+        preview.removeAttribute('src');
+        preview.load();
+      }
+      preview.classList.add('hidden');
+    }
+
+    function changePortraitLandscapeClip() {
+      const picker = document.getElementById('portrait-landscape-clip');
+      const clip = state.longformTimelineProjectId === state.portraitLandscape?.projectId
+        ? state.longformClips.find(item => item.rel_path === picker.value) : null;
+      const override = document.getElementById('portrait-landscape-override');
+      const preview = document.getElementById('portrait-landscape-preview');
+      override.disabled = !clip;
+      override.value = clip ? state.portraitLandscape.overrides[clip.rel_path] || '' : '';
+      document.getElementById('portrait-landscape-note').textContent = '';
+      if (!clip?.url) {
+        resetPortraitLandscapePreview();
+        return;
+      }
+      if (preview.getAttribute('src') !== clip.url) preview.setAttribute('src', clip.url);
+      preview.classList.remove('hidden');
+      paintPortraitLandscapePreview();
+    }
+
+    function paintPortraitLandscapePreview() {
+      const preview = document.getElementById('portrait-landscape-preview');
+      if (!preview.videoWidth || !preview.videoHeight) return;
+      const portrait = preview.videoHeight > preview.videoWidth;
+      const override = document.getElementById('portrait-landscape-override');
+      override.disabled = !portrait;
+      const mode = override.value || state.portraitLandscape?.mode;
+      preview.style.objectFit = portrait && ['auto', 'fit'].includes(mode) ? 'contain' : 'cover';
+      preview.style.objectPosition = portrait && mode === 'upper' ? 'center 22%' : 'center';
+      document.getElementById('portrait-landscape-note').textContent = portrait
+        ? 'Xem nhanh bố cục. Kiểm tra phụ đề và che mặt trên bản nháp.'
+        : 'Video quay ngang dùng bố cục ngang hiện tại.';
+    }
+
+    function updatePortraitLandscapeLayout(perClip = false) {
+      const current = state.portraitLandscape;
+      if (!current || current.projectId !== getActiveModalProjectId()) return;
+      if (perClip) {
+        const rel = document.getElementById('portrait-landscape-clip').value;
+        const mode = document.getElementById('portrait-landscape-override').value;
+        if (!rel) return;
+        if (mode) current.overrides[rel] = mode;
+        else delete current.overrides[rel];
+      } else {
+        current.mode = document.getElementById('portrait-landscape-mode').value;
+      }
+      current.dirty = true;
+      document.getElementById('portrait-landscape-save').disabled = false;
+      if (!state.editingQueueJob) captureCurrentModalConfig(current.projectId);
+      paintPortraitLandscapePreview();
+    }
+
+    async function savePortraitLandscapeLayout() {
+      const current = state.portraitLandscape;
+      if (!current || current.projectId !== getActiveModalProjectId() || state.editingQueueJob || state.editingOutput) return;
+      const button = document.getElementById('portrait-landscape-save');
+      const config = getPortraitLandscapeConfig(current.projectId);
+      button.disabled = true;
+      try {
+        await api('/api/longform/save', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: current.projectId, config }),
+        });
+        if (state.portraitLandscape !== current) return;
+        current.dirty = JSON.stringify(config) !== JSON.stringify(getPortraitLandscapeConfig(current.projectId));
+        toast('Đã lưu bố cục 16:9 cho project.', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (state.portraitLandscape === current) button.disabled = !current.dirty;
       }
     }
 
@@ -10641,6 +10810,7 @@
       }
       return {
         target_duration_sec,
+        ...(isLongVlog ? getPortraitLandscapeConfig(pidList[0] || getActiveModalProjectId()) : {}),
         product_note,
         regenerate_script,
         force_tts: regenerate_script,
@@ -13917,6 +14087,11 @@
         privacyParts.length ? `🔒 Riêng tư AI: ${privacyParts.join(' · ')}` : '',
         m.disclaimer_text ? `⚠️ Nhãn cảnh báo: ${m.disclaimer_text}` : '',
         m.auto_render_360p ? '📱 Tự xuất kèm 480p: Có' : '',
+        m.portrait_landscape_mode ? '🎞️ Clip dọc trong bản 16:9 · ' + ({
+          auto: 'Tự động', fit: 'Giữ toàn khung', center: 'Cắt tràn khung ở giữa', upper: 'Cắt tràn khung lệch trên',
+        }[m.portrait_landscape_mode] || m.portrait_landscape_mode) +
+          (Object.keys(m.portrait_landscape_overrides || {}).length
+            ? ' · ' + Object.keys(m.portrait_landscape_overrides).length + ' video nguồn chỉnh riêng' : '') : '',
         m.series_ending?.closing_label ? '🎞️ Đoạn kết · ' + m.series_ending.closing_label : '',
         m.trailer_shots?.length ? '🎞️ ' + (m.series_ending?.label || 'Trailer') + '\n  - ' + m.trailer_shots.map(s =>
           `${s.source} · ${Number(s.start_sec || 0).toFixed(1)}–${(Number(s.start_sec || 0) + Number(s.duration_sec || 0)).toFixed(1)}s`).join('\n  - ') : '',

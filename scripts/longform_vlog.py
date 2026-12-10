@@ -7,6 +7,7 @@ import asyncio
 import base64
 from bisect import bisect_left
 from difflib import SequenceMatcher
+from functools import lru_cache
 import json
 import math
 import os
@@ -7599,6 +7600,41 @@ def replace_overview_shots(plan: dict[str, Any], shot_numbers: list[int]) -> lis
     return segments
 
 
+PORTRAIT_LANDSCAPE_MODES = {"auto", "fit", "center", "upper"}
+
+
+def portrait_landscape_layout(mode: Any, overrides: Any) -> dict[str, Any]:
+    return {
+        "mode": mode if isinstance(mode, str) and mode in PORTRAIT_LANDSCAPE_MODES else "auto",
+        "overrides": {
+            path.replace("\\", "/"): value for path, value in overrides.items()
+            if isinstance(path, str) and isinstance(value, str) and value in PORTRAIT_LANDSCAPE_MODES
+        } if isinstance(overrides, dict) else {},
+    }
+
+
+@lru_cache(maxsize=1024)
+def _portrait_display_source(ffprobe_bin: str, path: Path, mtime_ns: int, size_bytes: int) -> bool:
+    try:
+        result = subprocess.run(
+            [ffprobe_bin, "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=width,height,sample_aspect_ratio:stream_side_data=rotation:stream_tags=rotate", "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=10, check=True,
+        )
+        stream = json.loads(result.stdout)["streams"][0]
+        width, height = int(stream["width"]), int(stream["height"])
+        sar = str(stream.get("sample_aspect_ratio") or "1:1").split(":")
+        if len(sar) == 2 and int(sar[0]) > 0 and int(sar[1]) > 0:
+            width = width * int(sar[0]) / int(sar[1])
+        angle = next((item["rotation"] for item in stream.get("side_data_list", []) if "rotation" in item),
+                     stream.get("tags", {}).get("rotate", 0))
+        if round(float(angle) / 90) % 2:
+            width, height = height, width
+        return height > width
+    except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError):
+        return False
+
+
 def render_longform_ffmpeg_vlog(
     plan: dict[str, Any],
     voice_wav: Path | None,
@@ -7711,6 +7747,9 @@ def render_longform_ffmpeg_vlog(
     segments = plan.get("segments") or []
     if not segments:
         raise RuntimeError("Không có segment nào trong timeline vlog.")
+    portrait_layout = plan.get("portrait_landscape_layout") if (
+        plan.get("aspect_ratio") == "16:9" and target_w > target_h
+    ) else None
 
     trailer_project_root: Path | None = None
     trailer_privacy: dict[str, Any] | None = None
@@ -7760,6 +7799,8 @@ def render_longform_ffmpeg_vlog(
             sig_payload["emoji_mask_version"] = 2
         if trailer_privacy is not None:
             sig_payload["trailer_privacy"] = trailer_privacy
+        if portrait_layout is not None:
+            sig_payload["portrait_landscape_layout"] = portrait_layout
         cfg_hash = hashlib.sha1(json.dumps(sig_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
         seg_cache_dir = Path(resume_cache_dir) / f"segs_{cfg_hash}"
         seg_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -7826,14 +7867,6 @@ def render_longform_ffmpeg_vlog(
                 from hdr_utils import build_hdr_to_sdr_vf as _build_hdr_vf
             except ImportError:
                 from scripts.hdr_utils import build_hdr_to_sdr_vf as _build_hdr_vf
-            hdr_vf = _build_hdr_vf(src_p, ffprobe_bin=ffprobe_bin, ffmpeg_bin=ffmpeg_bin)
-            hdr_prefix = f"{hdr_vf}," if hdr_vf else ""
-            vf = (
-                f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2':'(iw-ow)/2':'if(gt(ih-oh,2),(ih-oh)*0.22,0)',"
-                f"{hdr_prefix}"
-                f"scale={target_w}:{target_h}:flags={_scale_flags},fps=30{zoom_expr}{_sharpen_part},"
-                f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
-            )
             color_tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
             def _try_cut_source(cand_p: Path, cand_st: float, cand_dur: float) -> tuple[bool, str]:
                 try:
@@ -7841,12 +7874,32 @@ def render_longform_ffmpeg_vlog(
                 except Exception:
                     c_hdr_vf = ""
                 c_hdr_prefix = f"{c_hdr_vf}," if c_hdr_vf else ""
-                c_vf = (
-                    f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2':'(iw-ow)/2':'if(gt(ih-oh,2),(ih-oh)*0.22,0)',"
-                    f"{c_hdr_prefix}"
-                    f"scale={target_w}:{target_h}:flags={_scale_flags},fps=30{zoom_expr}{_sharpen_part},"
-                    f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
-                )
+                crop_y = "if(gt(ih-oh,2),(ih-oh)*0.22,0)"
+                layout_mode = "upper"
+                if portrait_layout is not None:
+                    try:
+                        stat = cand_p.stat()
+                    except OSError as exc:
+                        return False, str(exc)
+                    if _portrait_display_source(ffprobe_bin, cand_p, stat.st_mtime_ns, stat.st_size):
+                        source = str(seg.get("source") or "") if cand_p == src_p and not seg.get("is_trailer") else ""
+                        layout_mode = portrait_layout["overrides"].get(source, portrait_layout["mode"])
+                if layout_mode in ("auto", "fit"):
+                    c_vf = (
+                        f"{c_hdr_prefix}scale=w='max(2,trunc(min({target_w},{target_h}*dar)/2)*2)':"
+                        f"h='max(2,trunc(min({target_h},{target_w}/dar)/2)*2)':flags={_scale_flags},"
+                        f"fps=30{_sharpen_part},{color_filter}{vig_expr}{grain_expr},"
+                        f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=0x18181d,setsar=1,fps=30,format=yuv420p{fade_part}"
+                    )
+                else:
+                    if layout_mode == "center":
+                        crop_y = "(ih-oh)/2"
+                    c_vf = (
+                        f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2':'(iw-ow)/2':'{crop_y}',"
+                        f"{c_hdr_prefix}"
+                        f"scale={target_w}:{target_h}:flags={_scale_flags},fps=30{zoom_expr}{_sharpen_part},"
+                        f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
+                    )
                 c_silent = bool(keep_clip_audio and (is_sped or bool(seg.get("is_flash_cut")) or not _has_audio_stream(ffprobe_bin, cand_p)))
 
                 def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool) -> list[str]:
