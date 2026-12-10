@@ -68,6 +68,25 @@ def _custom_bgm_paths(root: Path) -> set[str]:
     return {f"{rel}/{name}" for name in names}
 
 
+def _backup_root(root: Path) -> Path:
+    return root.parent / f"{root.name}-sao-luu-dat-lai"
+
+
+def reset_receipt(root: Path, token: str) -> dict:
+    backups = _backup_root(root.resolve())
+    if backups.resolve() == backups and backups.is_dir():
+        for folder in sorted(backups.iterdir(), reverse=True):
+            if not folder.is_dir() or folder.resolve() != folder:
+                continue
+            manifest_file = folder / "DANH_SACH_DU_LIEU.json"
+            if manifest_file.resolve() != manifest_file:
+                continue
+            manifest = transfer._json(manifest_file)
+            if manifest.get("token") == token:
+                return {"status": manifest.get("status"), "backup": str(folder)}
+    return {"status": "unknown"}
+
+
 def reset_plan(root: Path) -> dict:
     root = root.resolve()
     revision = transfer.revision(root)
@@ -88,7 +107,7 @@ def reset_plan(root: Path) -> dict:
     staged = transfer._git(root, "diff", "--cached", "--name-only", "-z", "HEAD", "--", *sorted(scope))
     if staged:
         raise transfer.TransferError("Có dữ liệu đã được đưa vào Git staging. Hãy xử lý phần staging trước khi đặt lại.")
-    outside = root.parent / f"{root.name}-sao-luu-dat-lai"
+    outside = _backup_root(root)
     if outside.resolve() != outside or (outside.exists() and not outside.is_dir()):
         raise transfer.TransferError("Thư mục lưu dữ liệu cũ đang là một liên kết hoặc không khả dụng.")
     projects = sorted(p.name for p in (root / "projects").glob("*") if p.is_dir() and not p.name.startswith("."))
@@ -110,7 +129,7 @@ def apply_reset(root: Path, token: str) -> Path:
     installed: list[Path] = []
     created: list[Path] = []
     manifest_path = backup / "DANH_SACH_DU_LIEU.json"
-    manifest = {"app_root": str(root), "paths": plan["items"], "restored_stock": list(plan["stock"])}
+    manifest = {"token": token, "app_root": str(root), "paths": plan["items"], "restored_stock": list(plan["stock"])}
     manifest_path.write_bytes(transfer._encode({**manifest, "status": "preparing"}))
     (backup / "HUONG_DAN_LAY_LAI.txt").write_text(
         "Tắt app OpenReel trước khi lấy lại dữ liệu. Lưu riêng dữ liệu mới nếu bạn đã nhập gói.\n"

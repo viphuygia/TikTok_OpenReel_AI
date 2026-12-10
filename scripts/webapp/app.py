@@ -1494,7 +1494,7 @@ _APP_WRITES_IN_FLIGHT = 0
 async def _guard_requests_during_settings_reset(request: Request, call_next):
     global _APP_WRITES_IN_FLIGHT
     path = request.url.path
-    if path == "/api/settings-transfer/reset":
+    if path in ("/api/settings-transfer/reset", "/api/settings-transfer/reset-status"):
         return await call_next(request)
     writes = request.method in {"POST", "PUT", "PATCH", "DELETE"} and path.startswith("/api/")
     with _RESET_REQUEST_LOCK:
@@ -12775,6 +12775,18 @@ def api_settings_transfer_manual_status(request: Request):
 class SettingsResetReq(BaseModel):
     token: str = Field(pattern=r"^[0-9a-f]{64}$")
     confirmation: str = Field(max_length=32)
+
+
+@app.get("/api/settings-transfer/reset-status")
+def api_settings_reset_status(request: Request, token: str = Query(pattern=r"^[0-9a-f]{64}$")):
+    _require_transfer_lan(request)
+    with _RESET_REQUEST_LOCK:
+        if _RESET_ACTIVE:
+            return {"status": "running"}
+    receipt = settings_reset.reset_receipt(PROJECT_ROOT, token)
+    if receipt.get("status") == "complete":
+        receipt["restart_required"] = not DIR_WORKSPACE.is_dir()
+    return receipt
 
 
 def _settings_reset_busy() -> bool:

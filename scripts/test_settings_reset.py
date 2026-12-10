@@ -34,6 +34,8 @@ class SettingsResetTest(unittest.TestCase):
         self.assertIn("hue_01", plan["projects"])
         backup = reset.apply_reset(self.b, plan["token"])
         self.assertEqual(self.b.parent, backup.parent.parent)
+        self.assertEqual(reset.reset_receipt(self.b, plan["token"]), {"status": "complete", "backup": str(backup)})
+        self.assertEqual(reset.reset_receipt(self.b, "0" * 64), {"status": "unknown"})
         prior = backup / "data"
         self.assertEqual((prior / "projects/hue_01/02_video_tho/source.mov").read_text(), "raw video")
         self.assertEqual((prior / "assets/insert_clips/intro.mp4").read_text(), "intro fixture")
@@ -66,6 +68,7 @@ class SettingsResetTest(unittest.TestCase):
         self.fixture.write(self.b, "projects/hue_01/02_video_tho/new.mov", "updated since preview")
         with self.assertRaisesRegex(transfer.TransferError, "đã thay đổi"):
             reset.apply_reset(self.b, plan["token"])
+        self.assertEqual(reset.reset_receipt(self.b, plan["token"]), {"status": "unknown"})
         self.assertTrue((self.b / "projects/hue_01/02_video_tho/new.mov").exists())
         self.assertTrue((self.b / "channel_profile.json").exists())
 
@@ -81,6 +84,7 @@ class SettingsResetTest(unittest.TestCase):
         with patch.object(reset.os, "replace", side_effect=fail_when_restoring_stock):
             with self.assertRaisesRegex(transfer.TransferError, "đưa về chỗ cũ"):
                 reset.apply_reset(self.b, plan["token"])
+        self.assertEqual(reset.reset_receipt(self.b, plan["token"])["status"], "rolled_back")
         self.assertTrue((self.b / "projects/hue_01/02_video_tho/source.mov").exists())
         self.assertEqual((self.b / "03_voice_clone/model/giong_mau.wav").read_text(), "old B voice")
         self.assertEqual((self.b / "03_voice_clone/voices/custom.wav").read_text(), "B custom voice")
