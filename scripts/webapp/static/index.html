@@ -2111,7 +2111,7 @@
       <!-- Collapsible Live 5-Step Progress Stepper (scrollable!) -->
       <div id="pipeline-stepper" class="hidden pt-1 space-y-2">
         <div id="pipeline-live-controls" class="hidden flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-zinc-900/90 border border-zinc-800 text-[11px]">
-          <div id="pipeline-active-job-info" class="flex items-center gap-2 min-w-0 text-zinc-200 font-medium"></div>
+          <div id="pipeline-active-job-info" class="flex flex-wrap items-center gap-2 min-w-0 text-zinc-200 font-medium"></div>
           <div class="flex flex-wrap items-center gap-1.5 ml-auto shrink-0">
             <button type="button" onclick="openAutoPipelineModal()" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/45 text-emerald-200 font-semibold transition">➕ Thêm việc</button>
             <button id="btn-stop-after-current" type="button" onclick="stopPipeline('after_current')" class="px-2.5 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-amber-200 font-semibold transition">⏭️ Dừng sau video này</button>
@@ -4392,12 +4392,12 @@
       document.getElementById('ai-codex-custom-model').hidden =
         document.getElementById('ai-codex-model-choice').value !== customCodexModel;
       if (provider === 'codex' && !session.codexModels) loadCodexModels();
-      document.getElementById('ai-settings-saved').textContent = 'Đã lưu cho tác vụ mới · ' + saved;
+      document.getElementById('ai-settings-saved').textContent = 'Cấu hình chung · ' + saved;
       document.getElementById('ai-fallback-label').textContent =
         'Dùng ' + alternate + ' khi ' + name + ' lỗi hoặc hết hạn mức';
       document.getElementById('ai-settings-note').textContent = dirty
         ? name + ' · Có thay đổi chưa lưu'
-        : 'Áp dụng khi thêm tác vụ mới.';
+        : 'Dùng cho tác vụ mới ở mọi Project.';
       document.getElementById('ai-settings-save').disabled = session.saving || !dirty;
 
       const test = session.tests[provider];
@@ -4720,7 +4720,7 @@
           session.saving = false;
           fields.disabled = false;
           syncAiSettingsView();
-          document.getElementById('ai-settings-note').textContent = 'Đã lưu. Tác vụ đã gửi dùng cấu hình đã chốt.';
+          document.getElementById('ai-settings-note').textContent = 'Đã lưu cho mọi Project. Có thể áp dụng riêng cho tác vụ đang chờ.';
         }
         await loadOverview();
       } catch (error) {
@@ -7394,6 +7394,18 @@
       return minutes ? minutes + 'p' + (remainder ? ' ' + remainder + 's' : '') : seconds + 's';
     }
 
+    function formatJobAi(job) {
+      const provider = job.ai_provider || job.provider;
+      const primary = aiProviderNames[provider];
+      if (!primary) return 'AI · Theo cấu hình chung';
+      const codex = provider === 'codex';
+      const model = codex ? job.codex_model : job.agy_model;
+      const effort = codex ? job.codex_effort : job.agy_effort;
+      const fallback = job.ai_provider_fallback == null ? 'dự phòng theo cấu hình chung'
+        : job.ai_provider_fallback ? 'dự phòng ' + aiProviderNames[codex ? 'agy' : 'codex'] : 'tắt dự phòng';
+      return ['AI', primary, model || (codex ? 'model mặc định' : 'model theo cấu hình chung'), effort, fallback].filter(Boolean).join(' · ');
+    }
+
     function renderPipelineAttention(items = state.pipelineAttentionJobs || [], hidden = state.pipelineHiddenAttentionJobs || []) {
       const panel = document.getElementById('pipeline-attention');
       if (!panel) return;
@@ -7426,12 +7438,13 @@
           ${!items.length && !showHidden ? '<p class="text-xs text-zinc-300">Không có lỗi đang hiện.</p>' : ''}
           ${(showHidden ? hidden : items).map(item => {
             const id = escapeHtml(item.log_id);
-            const label = item.provider === 'codex' ? 'Codex CLI' : item.provider === 'agy' ? 'Antigravity CLI' : 'CLI';
             return `<div class="rounded-lg border border-zinc-700 bg-zinc-950/65 p-2.5 space-y-1.5">
               <div class="break-words text-xs font-semibold text-zinc-100">${escapeHtml(item.project_name || '')}</div>
-              <div class="break-words text-[11px] text-amber-100">${escapeHtml(item.quota ? label + ' đã hết hạn mức.' : (item.detail || 'Tác vụ gặp lỗi khi chạy.'))}</div>
+              <div class="break-words text-[11px] text-zinc-300">${escapeHtml(formatJobAi(item))}</div>
+              <div class="break-words text-[11px] text-amber-100">${escapeHtml(item.quota ? 'Một CLI đã hết hạn mức. Xem nhật ký để biết lần gọi bị lỗi.' : (item.detail || 'Tác vụ gặp lỗi khi chạy.'))}</div>
               <div class="flex flex-wrap gap-2">
-                ${showHidden ? '' : `<button type="button" onclick="retryPipelineAttention('${id}', this)" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">▶️ Thử lại</button>
+                ${showHidden ? '' : `<button type="button" onclick="retryPipelineAttention('${id}', this, true)" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">Thử lại bằng AI đang lưu</button>
+                <button type="button" onclick="retryPipelineAttention('${id}', this)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Thử lại cấu hình cũ</button>
                 <button type="button" onclick="openQueueJobEditModal('history', '${id}', true)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Đổi nhà cung cấp AI</button>`}
                 <button type="button" onclick="setPipelineAttentionHidden('${id}', ${!showHidden}, this)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">${showHidden ? 'Hiện lại' : 'Ẩn khỏi Cần xử lý'}</button>
               </div>
@@ -7474,20 +7487,22 @@
       }
     }
 
-    async function retryPipelineAttention(logId, button) {
-      button.disabled = true;
+    async function retryPipelineAttention(logId, button, useCurrentAi = false) {
+      const controls = [...button.parentElement.querySelectorAll('button')].filter(control => !control.disabled);
+      controls.forEach(control => control.disabled = true);
       try {
         const res = await api(`/api/pipeline/history/${encodeURIComponent(logId)}/requeue`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ recover_error: true, resume_checkpoint: true }),
+          body: JSON.stringify({ recover_error: true, resume_checkpoint: true, use_current_ai: useCurrentAi }),
         });
         if (res.pipeline) renderPipelineState(res.pipeline);
-        toast('Đã đưa tác vụ lên đầu hàng đợi.', 'success');
+        if (!document.getElementById('tab10')?.classList.contains('hidden')) void loadPipelineHistoryTab();
+        toast(useCurrentAi ? 'Đã đưa tác vụ lên đầu hàng đợi với AI đang lưu.' : 'Đã đưa tác vụ lên đầu hàng đợi với cấu hình cũ.', 'success');
       } catch (err) {
         toast(err.message, 'error');
       } finally {
-        button.disabled = false;
+        controls.forEach(control => control.disabled = false);
       }
     }
 
@@ -7566,7 +7581,7 @@
         if (aj) {
           const isL = aj.pipeline_category === 'long_vlog';
           const durTxt = formatJobDuration(aj.duration_sec);
-          activeJobEl.innerHTML = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isL ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span><span class="truncate">Đang chạy: <b>${escapeHtml(aj.project_name || aj.project_id)}</b></span><span class="text-zinc-400 shrink-0">(${doneCnt + 1}/${totCnt}${pendCnt ? ` · Chờ ${pendCnt}` : ''})</span>`;
+          activeJobEl.innerHTML = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isL ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span><span class="truncate">Đang chạy: <b>${escapeHtml(aj.project_name || aj.project_id)}</b></span><span class="text-zinc-400 shrink-0">(${doneCnt + 1}/${totCnt}${pendCnt ? ` · Chờ ${pendCnt}` : ''})</span><span class="basis-full break-words text-zinc-300">${escapeHtml(formatJobAi(aj))}</span>`;
         } else {
           activeJobEl.innerHTML = `<span class="text-zinc-300">⏳ Đang khởi chạy pipeline...</span>`;
         }
@@ -7661,7 +7676,10 @@
                   <button type="button" onclick="clearLivePipelineQueue()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-rose-600/35 border border-zinc-700 text-zinc-200 hover:text-rose-200 transition">🗑️ Xóa hàng đợi</button>
                 </div>
               </div>`;
-          liveQEl.innerHTML = headerBar + pq.map((qItem, idx) => {
+          const restoreApplyFocus = document.activeElement?.id === 'btn-apply-queue-ai';
+          liveQEl.innerHTML = headerBar + `
+            <button id="btn-apply-queue-ai" type="button" onclick="applyCurrentAiToQueue(this)" ${state.applyingQueueAi ? 'disabled' : ''}
+              class="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-3 text-xs font-semibold text-cyan-100 disabled:opacity-50">${state.applyingQueueAi ? 'Đang áp dụng cấu hình AI…' : 'Áp dụng AI đang lưu cho tác vụ chờ'}</button>` + pq.map((qItem, idx) => {
             const isL = qItem.pipeline_category === 'long_vlog';
             const durTxt = formatJobDuration(qItem.duration_sec);
             const vLbl = getVibeLabel(qItem.content_vibe);
@@ -7675,6 +7693,7 @@
                 ${metaBadges}
                 <span class="text-zinc-200 font-medium truncate">${escapeHtml(qItem.project_name || qItem.project_id)}</span>
                 <span class="text-zinc-400 truncate hidden sm:inline">· ${escapeHtml(vLbl)}${qItem.auto_render_360p ? ' · 480p' : ''}</span>
+                <span class="basis-full break-words text-zinc-300">${escapeHtml(formatJobAi(qItem))}</span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
                 <button type="button" onclick="openQueueJobEditModal('live', '${escapeHtml(qItem.id)}')" title="Xem &amp; chỉnh sửa cấu hình tác vụ này" class="px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/40 text-indigo-200">✏️</button>
@@ -7682,6 +7701,7 @@
               </div>
             </div>`;
           }).join('');
+          if (restoreApplyFocus) document.getElementById('btn-apply-queue-ai')?.focus({ preventScroll: true });
         } else {
           liveQEl.classList.add('hidden');
           liveQEl.innerHTML = '';
@@ -11683,6 +11703,30 @@
       }
     }
 
+    async function applyCurrentAiToQueue(button) {
+      if (state.applyingQueueAi || !confirm('Áp dụng nhà cung cấp, dự phòng, model và mức suy luận đang lưu cho tất cả tác vụ đang chờ?')) return;
+      state.applyingQueueAi = true;
+      button.disabled = true;
+      button.textContent = 'Đang áp dụng cấu hình AI…';
+      try {
+        const res = await api('/api/pipeline/queue-ai/apply', { method: 'POST' });
+        state.applyingQueueAi = false;
+        if (res.pipeline) renderPipelineState(res.pipeline);
+        if (!document.getElementById('tab10')?.classList.contains('hidden')) void loadPipelineHistoryTab();
+        toast(res.updated ? 'Đã đổi AI cho ' + res.updated + ' tác vụ đang chờ.' : 'Hàng đợi đã dùng cấu hình AI đang lưu.', 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        state.applyingQueueAi = false;
+        const current = document.getElementById('btn-apply-queue-ai');
+        if (current) {
+          current.disabled = false;
+          current.textContent = 'Áp dụng AI đang lưu cho tác vụ chờ';
+          if (document.activeElement === document.body) current.focus({ preventScroll: true });
+        }
+      }
+    }
+
     async function resumePipelineQueue() {
       try {
         const res = await api('/api/pipeline/resume', { method: 'POST' });
@@ -15639,7 +15683,8 @@
           : '';
         const canResume = (st === 'stopped' || st === 'interrupted' || st === 'error');
         const resumeBtn = canResume
-          ? `<button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', true, true)" title="Giữ Bước 1–3 &amp; file đã cắt, chạy tiếp ngay từ chỗ lỗi/dừng" class="px-2.5 py-1 rounded-lg bg-amber-600/35 hover:bg-amber-500/50 border border-amber-400/60 text-[11px] font-semibold text-amber-100">▶️ Chạy tiếp từ Checkpoint</button>`
+          ? `<button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', true, true)" title="Tiếp tục từ checkpoint với cấu hình đã chốt" class="px-2.5 py-1 rounded-lg bg-amber-600/35 hover:bg-amber-500/50 border border-amber-400/60 text-[11px] font-semibold text-amber-100">▶️ Tiếp tục cấu hình cũ</button>
+            ${st === 'error' ? `<button type="button" onclick="retryPipelineAttention('${escapeHtml(item.log_id)}', this, true)" class="min-h-11 px-2.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">Thử lại bằng AI đang lưu</button>` : ''}`
           : '';
         return `
           <div class="p-3 rounded-xl bg-zinc-950/85 border border-zinc-800 hover:border-zinc-700 space-y-1.5 text-xs">
@@ -15659,6 +15704,7 @@
               </div>
             </div>
             <div class="text-[11px] text-zinc-300 truncate">${titleHtml}🎭 ${escapeHtml(vLbl)} · 🎙️ ${escapeHtml(sm.voice_preset || '')}${sm.face_blur_enabled ? ' · 🔒 Che mặt' : ''}${sm.plate_blur_enabled ? ' · 🚗 Che biển' : ''}${sm.insert_opening ? ' · 🎬 Opening' : ''}${sm.insert_ending ? ' · 🏁 Ending' : ''}</div>
+            <div class="break-words text-[11px] text-zinc-300">${escapeHtml(formatJobAi(sm))}</div>
             ${noteHtml}
             ${outs}
             ${detHtml}

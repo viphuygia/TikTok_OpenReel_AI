@@ -235,7 +235,11 @@ DEFAULT_CONFIG = {
     "codex_effort": "",
 }
 
-AI_JOB_DEFAULTS = {"ai_provider": "agy", "ai_provider_fallback": False, "codex_model": "", "codex_effort": ""}
+AI_JOB_DEFAULTS = {
+    "ai_provider": "agy", "ai_provider_fallback": False, "codex_model": "", "codex_effort": "",
+    "agy_model": DEFAULT_CONFIG["agy_model"], "agy_effort": DEFAULT_CONFIG["agy_effort"],
+}
+_CONFIG_LOCK = threading.Lock()
 
 GEMINI_EFFORT_BUDGET = {
     "low": 512,
@@ -458,23 +462,31 @@ def list_media_in_dir(target_dir: Path) -> list[dict[str, Any]]:
     return [probe_media(p) for p in files]
 
 
+def _load_app_ai_defaults() -> dict[str, Any]:
+    shared = PROJECT_ROOT / settings_transfer.AI_DEFAULTS
+    if shared.is_file():
+        return settings_transfer._json(shared)
+    # Older releases saved AI preferences in whichever project was open at the time.
+    latest: tuple[int, str] = (-1, "")
+    defaults = {}
+    legacy_paths = (PROJECT_ROOT / "projects").glob("*/04_workspace/webapp_config.json")
+    for path in (PROJECT_ROOT / "04_workspace" / "webapp_config.json", *legacy_paths):
+        try:
+            stamp = (path.stat().st_mtime_ns, path.as_posix())
+        except OSError:
+            continue
+        if stamp > latest:
+            prefs = settings_transfer._json(path)
+            if any(key in prefs for key in settings_transfer.AI_FIELDS):
+                latest, defaults = stamp, prefs
+    return defaults
+
+
 def load_config() -> dict[str, Any]:
-    cfg = dict(DEFAULT_CONFIG)
-    imported_ai = PROJECT_ROOT / settings_transfer.AI_DEFAULTS
-    if imported_ai.is_file():
-        try:
-            data = json.loads(imported_ai.read_text(encoding="utf-8-sig"))
-            if isinstance(data, dict):
-                cfg.update({k: v for k, v in data.items() if k in settings_transfer.AI_FIELDS})
-        except (OSError, ValueError):
-            pass
-    if FILE_WEBAPP_CONFIG.exists():
-        try:
-            stored = json.loads(FILE_WEBAPP_CONFIG.read_text(encoding="utf-8-sig"))
-            if isinstance(stored, dict):
-                cfg.update(stored)
-        except Exception:
-            pass
+    cfg = {**DEFAULT_CONFIG, **AI_JOB_DEFAULTS}
+    cfg.update({k: v for k, v in settings_transfer._json(FILE_WEBAPP_CONFIG).items()
+                if k not in settings_transfer.AI_FIELDS})
+    cfg.update({k: v for k, v in _load_app_ai_defaults().items() if k in settings_transfer.AI_FIELDS})
     if not str(cfg.get("agy_model") or "").strip() or str(cfg.get("agy_model") or "").strip() in (
         "gemini-3.8-flash-medium",
         "gemini-3.8-flash-high",
@@ -483,13 +495,27 @@ def load_config() -> dict[str, Any]:
     return cfg
 
 
-def save_config(cfg: dict[str, Any]) -> dict[str, Any]:
-    merged = load_config()
-    merged.update(cfg)
-    FILE_WEBAPP_CONFIG.write_text(
-        json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    return merged
+def _write_config_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.{_uuid.uuid4().hex}.tmp")
+    try:
+        temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def save_config(cfg: dict[str, Any]) -> None:
+    ai_updates = {k: v for k, v in cfg.items() if k in settings_transfer.AI_FIELDS}
+    project_updates = {k: v for k, v in cfg.items() if k not in settings_transfer.AI_FIELDS}
+    with _CONFIG_LOCK:
+        if ai_updates or (project_updates and not (PROJECT_ROOT / settings_transfer.AI_DEFAULTS).is_file()):
+            merged = {**load_config(), **ai_updates}
+            _write_config_json(PROJECT_ROOT / settings_transfer.AI_DEFAULTS,
+                               {k: v for k, v in merged.items() if k in settings_transfer.AI_FIELDS})
+        if project_updates:
+            path = FILE_WEBAPP_CONFIG
+            _write_config_json(path, {**settings_transfer._json(path), **project_updates})
 
 
 def patch_av_open() -> None:
@@ -1260,6 +1286,8 @@ class OneClickPipelineReq(BaseModel):
     ai_provider_fallback: bool | None = None
     codex_model: str | None = Field(default=None, max_length=80)
     codex_effort: str | None = Field(default=None, pattern=CODEX_EFFORT_PATTERN)
+    agy_model: str | None = None
+    agy_effort: str | None = Field(default=None, pattern="^(low|medium|high|xhigh|max)$")
     target_duration_sec: float = 30.0
     product_note: str = ""
     regenerate_script: bool = False
@@ -1920,6 +1948,10 @@ def _configured_ai() -> dict[str, Any]:
     return _AI_JOB_SETTINGS.get() or load_config()
 
 
+def _job_ai_defaults(config: dict[str, Any]) -> dict[str, Any]:
+    return {key: config.get(key, default) for key, default in AI_JOB_DEFAULTS.items()}
+
+
 def _prefers_codex() -> bool:
     return _configured_ai().get("ai_provider") == "codex"
 
@@ -1966,7 +1998,9 @@ def _call_configured_cli(
         except (HTTPException, RuntimeError, ValueError, OSError) as exc:
             last_error = exc
             if trace is not None:
-                trace.append({"provider": provider + "_cli", "status": "error", "reason": str(getattr(exc, "detail", exc))[:180]})
+                reason = str(getattr(exc, "detail", exc))[:180]
+                trace.append({"provider": provider + "_cli", "status": "error", "reason": reason})
+                _update_pipeline(log_line=f"[AI] {provider}_cli lỗi · {reason}")
             continue
         entry = {"provider": result["provider"], "model": result.get("model") or "",
                  "image_count": result.get("image_count", 0), "status": "ok"}
@@ -3717,7 +3751,7 @@ def api_workshop_plan_gemini(req: GeminiWorkshopPlanReq):
 
 @app.post("/api/workshop/plan-agy")
 def api_workshop_plan_agy(req: AgyWorkshopPlanReq):
-    cfg = load_config()
+    cfg = _configured_ai()
     model = (req.model or cfg.get("agy_model") or DEFAULT_CONFIG["agy_model"]).strip()
     effort = req.effort or cfg.get("agy_effort") or DEFAULT_CONFIG["agy_effort"]
 
@@ -4299,7 +4333,7 @@ def api_openreel_save_hook(req: OpenReelHookSaveReq):
 
 @app.post("/api/openreel/ai-director")
 def api_openreel_ai_director(req: OpenReelDirectorReq):
-    cfg = load_config()
+    cfg = _configured_ai()
     raw_videos = list_media_in_dir(DIR_VIDEO_THO)
     if not raw_videos:
         raise HTTPException(status_code=400, detail="Thư mục 02_video_tho đang trống.")
@@ -5183,7 +5217,7 @@ def _resolve_pipeline_bgm_track(
         recent = _recent_rendered_bgm_tracks(DIR_WORKSPACE, limit=4)
         if extra_recent:
             recent = [str(x) for x in extra_recent if str(x).strip()] + recent
-        cfg = load_config()
+        cfg = _configured_ai()
         api_key = str(cfg.get("gemini_api_key") or "").strip() if use_ai else ""
         agy_caller = None
         if use_ai and _ai_cli_available():
@@ -7634,7 +7668,7 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
         "target_duration_sec": dur_sec,
         "duration_sec": dur_sec,
         "content_vibe": str(getattr(jreq, "content_vibe", "") or ""),
-        "ai_provider": getattr(jreq, "ai_provider", None),
+        **{key: getattr(jreq, key, None) for key in AI_JOB_DEFAULTS},
         "pacing_preset": str(getattr(jreq, "pacing_preset", "auto") or "auto"),
         "title_style": str(getattr(jreq, "title_style", "auto") or "auto"),
         "subtitle_style": str(getattr(jreq, "subtitle_style", "auto") or "auto"),
@@ -7784,7 +7818,7 @@ def _record_job_history_event(
         return log_id
 
 
-def _persist_live_queue_locked() -> None:
+def _persist_live_queue_locked(*, strict: bool = False) -> None:
     try:
         items = []
         queue_to_save = (
@@ -7804,11 +7838,10 @@ def _persist_live_queue_locked() -> None:
                     "req": req_dict,
                 }
             )
-        FILE_PIPELINE_QUEUE_STATE.write_text(
-            json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-    except Exception:
-        pass
+        _write_config_json(FILE_PIPELINE_QUEUE_STATE, items)
+    except (OSError, ValueError):
+        if strict:
+            raise
 
 
 def _sync_pending_queue_locked() -> None:
@@ -8912,7 +8945,7 @@ def _execute_longform_vlog_pipeline(
             step_status=(2, "running", f"{n_chaps} Chương · ~{actual_target:.0f}s"),
             log_line="[Bước 2/5] Tạo kịch bản Vlog chia chương (chừa khoảng thở B-roll, chống lặp câu)...",
         )
-        cfg = load_config()
+        cfg = _configured_ai()
         api_key = str(cfg.get("gemini_api_key") or "").strip()
         prev_pid_eff = str(getattr(req, "prev_project_id", "") or prev_lf_cfg.get("prev_project_id") or "").strip()
         series_shared_brief_eff = str(getattr(req, "series_shared_brief", "") or prev_lf_cfg.get("series_shared_brief") or "").strip()
@@ -11222,6 +11255,13 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                         PIPELINE_STOP_AFTER_CURRENT.set()
                         break
                 job_item = LIVE_PIPELINE_QUEUE.pop(0)
+                job_req = job_item["req"]
+                defaults = _job_ai_defaults(load_config())
+                # Jobs saved before Codex effort was added used the CLI default.
+                defaults["codex_effort"] = AI_JOB_DEFAULTS["codex_effort"]
+                job_item["req"] = job_req.model_copy(update={
+                    key: value for key, value in defaults.items() if getattr(job_req, key) is None
+                })
                 job_item["interrupted"] = False
                 global ACTIVE_PIPELINE_JOB_ITEM
                 ACTIVE_PIPELINE_JOB_ITEM = job_item
@@ -11254,12 +11294,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     message=f"{prefix}Đang xử lý...",
                     log_line=f"=== [Hàng đợi {q_idx}/{total_so_far}] Bắt đầu `{pname}` ({cat_lbl} · vibe={job_req.content_vibe}) ===",
                 )
-                ai_settings = load_config()
-                # Jobs saved before effort was added used the CLI default.
-                ai_settings["codex_effort"] = AI_JOB_DEFAULTS["codex_effort"]
-                for key in AI_JOB_DEFAULTS:
-                    if getattr(job_req, key) is not None:
-                        ai_settings[key] = getattr(job_req, key)
+                ai_settings = {**load_config(), **{key: getattr(job_req, key) for key in AI_JOB_DEFAULTS}}
                 settings_token = _AI_JOB_SETTINGS.set(ai_settings)
                 trace_token = _AI_JOB_TRACE.set([])
                 try:
@@ -12142,12 +12177,11 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
             raise HTTPException(status_code=400, detail=brief_reason)
 
     new_jobs = _expand_req_to_queue_jobs(req, all_projs=all_projs)
-    ai_config = load_config()
+    ai_config = _job_ai_defaults(load_config())
     for job in new_jobs:
         job_req = job["req"]
         job["req"] = job_req.model_copy(update={
-            key: getattr(job_req, key) if getattr(job_req, key) is not None else ai_config.get(key, default)
-            for key, default in AI_JOB_DEFAULTS.items()
+            key: default for key, default in ai_config.items() if getattr(job_req, key) is None
         })
     started_fresh = False
     with PIPELINE_LOCK:
@@ -12329,6 +12363,41 @@ def api_pipeline_queue_get(job_id: str):
         return {"ok": True, "job": _job_summary(item), "config": config}
 
 
+@app.post("/api/pipeline/queue-ai/apply")
+def api_apply_ai_to_pending_queue():
+    with PIPELINE_LOCK:
+        shared = _job_ai_defaults(load_config())
+        originals = [(item, item["req"]) for item in LIVE_PIPELINE_QUEUE
+                     if any(getattr(item["req"], key) != value for key, value in shared.items())]
+        for item, original in originals:
+            item["req"] = original.model_copy(update=shared)
+        if originals:
+            try:
+                _persist_live_queue_locked(strict=True)
+            except (OSError, ValueError) as exc:
+                for item, original in originals:
+                    item["req"] = original
+                raise HTTPException(status_code=500, detail="Chưa lưu được cấu hình AI cho hàng đợi.") from exc
+            changed_ids = {item.get("log_id") for item, _ in originals if item.get("log_id")}
+            with JOB_HISTORY_LOCK:
+                history = _load_job_history_unlocked()
+                matches = [row for row in history if row.get("log_id") in changed_ids]
+                for row in matches:
+                    row["req"] = {**(row.get("req") or {}), **shared}
+                    row["summary"] = {**(row.get("summary") or {}), **shared}
+                    row["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                if matches and not _save_job_history_unlocked(history):
+                    for item, original in originals:
+                        item["req"] = original
+                    try:
+                        _persist_live_queue_locked(strict=True)
+                    except (OSError, ValueError) as exc:
+                        raise HTTPException(status_code=500, detail="Chưa xác nhận được cấu hình AI sau lỗi lưu nhật ký.") from exc
+                    raise HTTPException(status_code=500, detail="Chưa lưu được nhật ký. Hàng đợi giữ cấu hình cũ.")
+            PIPELINE_STATE["pending_queue"] = [_job_summary(item) for item in LIVE_PIPELINE_QUEUE]
+    return {"updated": len(originals), "pipeline": api_pipeline_status()}
+
+
 @app.put("/api/pipeline/queue/{job_id}")
 def api_pipeline_queue_update(job_id: str, updates: dict[str, Any]):
     jid = str(job_id or "").strip()
@@ -12440,6 +12509,8 @@ def api_pipeline_history_requeue(log_id: str, payload: dict[str, Any] | None = N
 
     valid_fields = set(OneClickPipelineReq.model_fields.keys()) - {"queue_jobs", "project_ids", "project_configs", "sync"}
     clean_upd = {k: v for k, v in updates.items() if k in valid_fields and v is not None}
+    if body.get("use_current_ai") is True:
+        clean_upd.update(_job_ai_defaults(load_config()))
     merged_req = {**entry["req"], **clean_upd}
     merged_req["sync"] = False
     merged_req.pop("queue_jobs", None)
@@ -12589,6 +12660,7 @@ def _attention_jobs(_history_mtime: int, _backup_mtime: int) -> tuple[list[dict[
             "log_id": row["log_id"],
             "project_name": row.get("project_name") or row.get("project_id"),
             "provider": row["req"].get("ai_provider"),
+            **{key: row["req"].get(key) for key in AI_JOB_DEFAULTS},
             "detail": detail,
             "quota": _is_ai_quota_error(detail),
         })
