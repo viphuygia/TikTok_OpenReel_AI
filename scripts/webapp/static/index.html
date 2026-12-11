@@ -846,13 +846,14 @@
           </div>
             <div id="wrap-auto-pacing" class="min-w-0">
               <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">⚡ Tiết tấu &amp; Độ dày thoại <span class="hidden md:inline text-zinc-400">(Điều chỉnh nhịp)</span></label>
-              <select id="auto-pacing-preset" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+              <select id="auto-pacing-preset" aria-describedby="longform-coverage-hint" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                 <option value="auto" selected>✨ Tự động theo Vibe (Mặc định)</option>
                 <option value="chill">🌿 Chậm rãi / Nhiều khoảng thở (Chill)</option>
                 <option value="balanced">🎬 Năng động vừa — Cắt nhanh, nghe rõ tiếng gốc (Khuyên dùng)</option>
                 <option value="fast">⚡ Nhanh &amp; Dày thoại (~145 từ/phút)</option>
                 <option value="turbo">🔥 Dồn dập · Mục tiêu phủ 75–85% B-roll</option>
               </select>
+              <p id="longform-coverage-hint" class="mt-1 text-xs text-zinc-300">Với Dồn dập, app đo độ phủ lời AI trên B-roll và chờ duyệt nếu bản chính chưa đạt 75%.</p>
             </div>
           </div>
           <div id="wrap-dual-voice-row" class="hidden">
@@ -7406,6 +7407,20 @@
       return ['AI', primary, model || (codex ? 'model mặc định' : 'model theo cấu hình chung'), effort, fallback].filter(Boolean).join(' · ');
     }
 
+    function narrationReviewControls(logId, review) {
+      const target = review.target_pct ?? 75;
+      const chapters = (review.chapters || []).filter(ch => ch.coverage_pct != null && ch.coverage_pct < target);
+      const detail = chapters.map(ch => `Chương ${ch.index} · ${ch.coverage_pct}%`).join('  |  ');
+      return `<div class="space-y-2">
+        <p class="text-xs text-amber-200">${review.broll_pct == null ? 'Chưa đo được độ phủ lời AI' : `Lời AI phủ ${escapeHtml(String(review.broll_pct))}% B-roll · Mục tiêu ${escapeHtml(String(target))}%`}</p>
+        ${detail ? `<p class="text-xs text-zinc-300">${escapeHtml(detail)}</p>` : ''}
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="retryPipelineAttention('${escapeHtml(logId)}', this, false, 'expand')" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">Bổ sung thoại</button>
+          <button type="button" onclick="retryPipelineAttention('${escapeHtml(logId)}', this, false, 'accept')" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Xuất với độ phủ hiện tại</button>
+        </div>
+      </div>`;
+    }
+
     function renderPipelineAttention(items = state.pipelineAttentionJobs || [], hidden = state.pipelineHiddenAttentionJobs || []) {
       const panel = document.getElementById('pipeline-attention');
       if (!panel) return;
@@ -7442,8 +7457,9 @@
               <div class="break-words text-xs font-semibold text-zinc-100">${escapeHtml(item.project_name || '')}</div>
               <div class="break-words text-[11px] text-zinc-300">${escapeHtml(formatJobAi(item))}</div>
               <div class="break-words text-[11px] text-amber-100">${escapeHtml(item.quota ? 'Một CLI đã hết hạn mức. Xem nhật ký để biết lần gọi bị lỗi.' : (item.detail || 'Tác vụ gặp lỗi khi chạy.'))}</div>
+              ${item.narration_review && !showHidden ? narrationReviewControls(item.log_id, item.narration_review) : ''}
               <div class="flex flex-wrap gap-2">
-                ${showHidden ? '' : `<button type="button" onclick="retryPipelineAttention('${id}', this, true)" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">Thử lại bằng AI đang lưu</button>
+                ${showHidden || item.narration_review ? '' : `<button type="button" onclick="retryPipelineAttention('${id}', this, true)" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">Thử lại bằng AI đang lưu</button>
                 <button type="button" onclick="retryPipelineAttention('${id}', this)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Thử lại cấu hình cũ</button>
                 <button type="button" onclick="openQueueJobEditModal('history', '${id}', true)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Đổi nhà cung cấp AI</button>`}
                 <button type="button" onclick="setPipelineAttentionHidden('${id}', ${!showHidden}, this)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">${showHidden ? 'Hiện lại' : 'Ẩn khỏi Cần xử lý'}</button>
@@ -7487,18 +7503,20 @@
       }
     }
 
-    async function retryPipelineAttention(logId, button, useCurrentAi = false) {
+    async function retryPipelineAttention(logId, button, useCurrentAi = false, narrationAction = '') {
       const controls = [...button.parentElement.querySelectorAll('button')].filter(control => !control.disabled);
       controls.forEach(control => control.disabled = true);
       try {
         const res = await api(`/api/pipeline/history/${encodeURIComponent(logId)}/requeue`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ recover_error: true, resume_checkpoint: true, use_current_ai: useCurrentAi }),
+          body: JSON.stringify({ recover_error: true, resume_checkpoint: true, use_current_ai: useCurrentAi,
+            ...(narrationAction ? { narration_action: narrationAction, start_now: true } : {}) }),
         });
         if (res.pipeline) renderPipelineState(res.pipeline);
         if (!document.getElementById('tab10')?.classList.contains('hidden')) void loadPipelineHistoryTab();
-        toast(useCurrentAi ? 'Đã đưa tác vụ lên đầu hàng đợi với AI đang lưu.' : 'Đã đưa tác vụ lên đầu hàng đợi với cấu hình cũ.', 'success');
+        toast(narrationAction ? 'Đã gửi lựa chọn cho tác vụ.' : (useCurrentAi
+          ? 'Đã đưa tác vụ lên đầu hàng đợi với AI đang lưu.' : 'Đã đưa tác vụ lên đầu hàng đợi với cấu hình cũ.'), 'success');
       } catch (err) {
         toast(err.message, 'error');
       } finally {
@@ -15682,7 +15700,7 @@
           ? `<div class="text-[10px] text-zinc-400 line-clamp-1">📝 ${escapeHtml(sm.product_note)}</div>`
           : '';
         const canResume = (st === 'stopped' || st === 'interrupted' || st === 'error');
-        const resumeBtn = canResume
+        const resumeBtn = canResume && !item.narration_review
           ? `<button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', true, true)" title="Tiếp tục từ checkpoint với cấu hình đã chốt" class="px-2.5 py-1 rounded-lg bg-amber-600/35 hover:bg-amber-500/50 border border-amber-400/60 text-[11px] font-semibold text-amber-100">▶️ Tiếp tục cấu hình cũ</button>
             ${st === 'error' ? `<button type="button" onclick="retryPipelineAttention('${escapeHtml(item.log_id)}', this, true)" class="min-h-11 px-2.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">Thử lại bằng AI đang lưu</button>` : ''}`
           : '';
@@ -15705,6 +15723,7 @@
             </div>
             <div class="text-[11px] text-zinc-300 truncate">${titleHtml}🎭 ${escapeHtml(vLbl)} · 🎙️ ${escapeHtml(sm.voice_preset || '')}${sm.face_blur_enabled ? ' · 🔒 Che mặt' : ''}${sm.plate_blur_enabled ? ' · 🚗 Che biển' : ''}${sm.insert_opening ? ' · 🎬 Opening' : ''}${sm.insert_ending ? ' · 🏁 Ending' : ''}</div>
             <div class="break-words text-[11px] text-zinc-300">${escapeHtml(formatJobAi(sm))}</div>
+            ${item.narration_review ? narrationReviewControls(item.log_id, item.narration_review) : ''}
             ${noteHtml}
             ${outs}
             ${detHtml}

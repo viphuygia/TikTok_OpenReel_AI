@@ -12,6 +12,7 @@ import ctypes
 import filecmp
 import gc
 import getpass
+import hashlib
 import ipaddress
 import json
 import os
@@ -56,7 +57,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from ai_cli import CODEX_EFFORT_PATTERN, call_codex_cli, find_codex_cli, get_codex_cli_status, list_codex_models
-from narration_coverage import apply_gap_suggestions
+from narration_coverage import DENSE_TARGET, MIN_FILL_SECONDS, apply_gap_suggestions
 from narration_alignment import align_narration_to_frames
 
 
@@ -1282,6 +1283,9 @@ class VlogPrivacyRegion(BaseModel):
 
 
 class OneClickPipelineReq(BaseModel):
+    narration_review_action: Literal["", "expand", "accept"] = ""
+    narration_review_token: str = Field(default="", max_length=64)
+    narration_random_progress: dict[str, Any] | None = None
     ai_provider: str | None = Field(default=None, pattern="^(agy|codex)$")
     ai_provider_fallback: bool | None = None
     codex_model: str | None = Field(default=None, max_length=80)
@@ -7452,6 +7456,14 @@ class PipelineCancelledError(RuntimeError):
     """Raised when the user cancels the running render pipeline."""
 
 
+class NarrationReviewRequired(RuntimeError):
+    def __init__(self, coverage: dict[str, Any], token: str):
+        self.review = {**coverage, "token": token}
+        pct = coverage.get("broll_pct")
+        text = f"Độ phủ lời AI {pct}% trên B-roll, dưới mục tiêu 75%." if pct is not None else "Chưa đo được độ phủ lời AI."
+        super().__init__(text + " Tác vụ đang chờ duyệt trước khi xuất.")
+
+
 PIPELINE_LOCK = threading.Lock()
 PIPELINE_CANCEL_EVENT = threading.Event()
 PIPELINE_STOP_AFTER_CURRENT = threading.Event()
@@ -7813,6 +7825,10 @@ def _record_job_history_event(
                 "req": req_dict,
             }
         job_item["log_id"] = log_id
+        if status == "error" and job_item.get("narration_review"):
+            rec["narration_review"] = job_item["narration_review"]
+        else:
+            rec.pop("narration_review", None)
         entries.insert(0, rec)
         _save_job_history_unlocked(entries)
         return log_id
@@ -8303,20 +8319,37 @@ def _recover_longform_voice_cues(ws_dir: Path, voice_wav: Path) -> dict[str, Any
     return None
 
 
+def _narration_review_token(*paths: Path) -> str:
+    try:
+        stamps = [(info.st_mtime_ns, info.st_size) for info in (path.stat() for path in paths)]
+    except OSError:
+        return ""
+    return hashlib.sha256(json.dumps(stamps).encode()).hexdigest()
+
+
 def _repair_dense_narration(
     script: dict[str, Any], plan: dict[str, Any], coverage: dict[str, Any], images: tuple[Path, ...],
 ) -> tuple[dict[str, Any], int]:
-    slots = sorted(
-        ({"index": row["index"], **gap} for row in coverage["chapters"]
-         if row["coverage_pct"] is not None
-         for gap in row["gaps"]),
-        key=lambda gap: gap["end_sec"] - gap["start_sec"], reverse=True,
-    )[:16]
+    import longform_vlog as lf
+
+    slots = []
+    for row in coverage["chapters"]:
+        if row["coverage_pct"] is None or row["coverage_pct"] >= DENSE_TARGET * 100:
+            continue
+        for gap in row.get("fill_windows", row["gaps"]):
+            start, end = gap["start_sec"], gap["end_sec"]
+            parts = max(1, math.ceil((end - start) / 10))
+            span = (end - start) / parts
+            if span >= MIN_FILL_SECONDS:
+                slots.extend({"index": row["index"], "start_sec": start + i * span,
+                              "end_sec": start + (i + 1) * span} for i in range(parts))
+    slots = sorted(slots, key=lambda gap: gap["end_sec"] - gap["start_sec"], reverse=True)[:16]
     if not slots or not _ai_cli_available():
         return script, 0
     by_chapter = {int(ch["index"]): ch for ch in script.get("chapters") or []}
     frames = script.get("frame_specs") or []
     context = []
+    slot_frames = []
     for index, gap in enumerate(slots, 1):
         gap["slot"] = index
         chap = by_chapter.get(gap["index"]) or {}
@@ -8324,6 +8357,18 @@ def _repair_dense_narration(
             frame["frame_id"] for frame in frames if frame.get("chapter_index") == gap["index"]
             and frame.get("tl_start", 0) < gap["end_sec"] and frame.get("tl_end", 0) > gap["start_sec"]
         ]
+        for segment in plan.get("segments") or []:
+            start, end = float(segment["timeline_start"]), float(segment["timeline_end"])
+            left, right = max(gap["start_sec"], start), min(gap["end_sec"], end)
+            if right <= left or segment.get("chapter_index") != gap["index"] or not segment.get("abs_path"):
+                continue
+            frame_id = f"D{index:02d}"
+            seek = float(segment.get("start") or 0) + ((left + right) / 2 - start) * float(segment.get("speed") or 1)
+            slot_frames.append({"frame_id": frame_id, "chapter_index": gap["index"], "abs_path": segment["abs_path"],
+                                "seek_sec": seek, "duration_sec": segment.get("clip_duration_sec") or seek + 1,
+                                "tl_start": left, "tl_end": right})
+            frames_in_gap.insert(0, frame_id)
+            break
         context.append({
             **gap, "chapter_title": chap.get("chapter_title"),
             "frame_ids": frames_in_gap,
@@ -8343,7 +8388,10 @@ def _repair_dense_narration(
                                         "text": {"type": "string"}},
         "required": ["slot", "speaker", "text"], "additionalProperties": False,
     }}}, "required": ["additions"], "additionalProperties": False}
-    result = _call_configured_cli(prompt, images=images, schema=schema, timeout=180, disable_slash_commands=True)
+    with tempfile.TemporaryDirectory(prefix="openreel-density-frames-") as scratch:
+        frames_for_slots = lf._build_batch_contact_sheets(slot_frames, Path(scratch))
+        supplied = tuple(sheet["path"] for sheet in frames_for_slots) or images
+        result = _call_configured_cli(prompt, images=supplied, schema=schema, timeout=180, disable_slash_commands=True)
     text = str(result.get("response") or "")
     match = re.search(r"\{[\s\S]*\}", text)
     if not match:
@@ -8510,6 +8558,13 @@ def _retime_saved_longform_script(script: dict[str, Any], plan: dict[str, Any], 
                     new_anchor = float(shot["timeline_start"])
                     frame.update(tl_start=new_anchor, tl_end=shot["timeline_end"], segment_index=shot.get("index"))
                 block["anchor_sec"] = round(new_anchor, 3)
+                fill_window = block.get("coverage_window")
+                if isinstance(fill_window, list) and len(fill_window) == 2:
+                    block["coverage_window"] = [
+                        round(start + min(1.0, max(0.0, (float(bound) - previous_start) /
+                                                   (previous_end - previous_start))) * (end - start), 3)
+                        for bound in fill_window
+                    ]
         old["start_sec"], old["end_sec"] = start, end
 
 
@@ -8854,6 +8909,7 @@ def _execute_longform_vlog_pipeline(
 
         ckpt_step1_path = proj_ws / ("_smoke_step1_plan.json" if is_smoke_test else "_lf_step1_plan.json")
         timeline_signature = {
+            **({"speech_timeline_version": 2} if ov_enabled else {}),
             "settings": _longform_checkpoint_settings({
                 **req.model_dump(mode="json", include=_LONGFORM_TIMELINE_FIELDS),
                 "trailer_enabled": tr_enabled,
@@ -9044,6 +9100,18 @@ def _execute_longform_vlog_pipeline(
             and voice_checkpoint.get("voice_inputs") == voice_signature
             and (time.time() - float(voice_checkpoint.get("saved_at") or 0)) < 259200
         )
+        review_files = (ckpt_step1_path, ckpt_step3_path, ch_json_path, proj_tts_wav, proj_tts_srt)
+        review_action = req.narration_review_action if (
+            _ckpt_resume_ok and req.narration_review_token
+            and req.narration_review_token == _narration_review_token(*review_files)
+        ) else ""
+        if req.narration_review_action and not review_action:
+            _update_pipeline(log_line="[Mật độ thoại] Bản chờ duyệt đã thay đổi. Kiểm tra lại độ phủ trước khi xuất.")
+        keep_original_for_coverage = req.clip_audio_mode == "raw_full" or (
+            bool(req.keep_clip_audio) and req.clip_audio_mode != "off"
+        )
+        check_dense_coverage = (req_pacing == "turbo" and not req.mute_voice and not is_smoke_test
+                                and not is_selective_draft and req_quality not in ("360p", "360p_draft"))
         ch_script = None
         _want_dialogue = bool(
             str(getattr(req, "secondary_voice_preset", "") or "").strip()
@@ -9138,6 +9206,7 @@ def _execute_longform_vlog_pipeline(
                 dialogue_mode=bool(_step2_sec_v and _step2_dmode == "dialogue"),
                 dialogue_persona=_step2_persona,
                 strict_ai=bool(getattr(req, "strict_ai", True)),
+                keep_original_speech_for_coverage=keep_original_for_coverage,
             )
         if not plan.get("trailer_window"):
             ch_script["trailer_hook"] = ""
@@ -9181,7 +9250,9 @@ def _execute_longform_vlog_pipeline(
                     pass
         alignment_changed = False
         checked_alignment = {}
-        if not is_smoke_test and not is_tail_review and not req.mute_voice:
+        if review_action and reused_longform_script:
+            checked_alignment = ch_script.get("narration_alignment") or {}
+        elif not is_smoke_test and not is_tail_review and not req.mute_voice:
             _update_pipeline(log_line="[Căn lời theo cảnh] Đang đối chiếu lời đã duyệt với khung hình trong timeline.")
             vision = (lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150)) if _ai_cli_available() else None
             checked_alignment, alignment_changed = align_narration_to_frames(
@@ -9310,7 +9381,8 @@ def _execute_longform_vlog_pipeline(
             and (not timeline_signature.get("series_ending") or _ckpt_resume_ok)
             and (bool(getattr(req, "preserve_longform_script", False)) or _ckpt_resume_ok)
             and reused_longform_script
-            and not bool(getattr(req, "force_tts", False))
+            and review_action != "expand"
+            and (review_action == "accept" or not req.force_tts)
             and proj_tts_wav.exists()
             and proj_tts_wav.stat().st_size > 1024
             and proj_tts_srt.exists()
@@ -9384,20 +9456,23 @@ def _execute_longform_vlog_pipeline(
                 phonetic_overrides=prev_lf_cfg.get("phonetic_overrides") or "",
                 content_vibe=req_vibe, pacing_preset=req_pacing, progress_cb=_lf_voice_progress,
                 cancel_event=PIPELINE_CANCEL_EVENT,
-                keep_original_speech_for_coverage=bool(getattr(req, "keep_clip_audio", False))
-                    and str(getattr(req, "clip_audio_mode", "") or "") != "off",
+                keep_original_speech_for_coverage=keep_original_for_coverage,
             )
             voice_res = _lf.build_longform_voice_and_srt(
                 chapter_script=ch_script, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **voice_options,
             )
             coverage = voice_res["narration_coverage"]
-            if (req_pacing == "turbo" and not req_mute_voice and not is_smoke_test and not is_selective_draft
-                    and not reused_longform_script and not req.preserve_longform_script and req.clip_audio_mode != "raw_full"):
+            if check_dense_coverage and (review_action == "expand" or (
+                    req.clip_audio_mode != "raw_full" and not reused_longform_script and not req.preserve_longform_script)):
                 try:
                     sheets_dir = proj_ws / "frames" / "longform_preview"
                     images = tuple(sorted(sheets_dir.glob("*batch*.jpg"))[:2])
-                    candidate, added = _repair_dense_narration(ch_script, plan, coverage, images)
-                    if added:
+                    for _ in range(2):
+                        if coverage.get("target_met") is True or coverage["broll_pct"] is None:
+                            break
+                        candidate, added = _repair_dense_narration(ch_script, plan, coverage, images)
+                        if not added:
+                            break
                         _update_pipeline(log_line=f"[Mật độ thoại] Thử thêm {added} lượt vào những khoảng trống đã đo.")
                         with tempfile.TemporaryDirectory(prefix="narration-", dir=proj_ws) as tmp:
                             wav = Path(tmp) / proj_tts_wav.name
@@ -9433,7 +9508,8 @@ def _execute_longform_vlog_pipeline(
                                     json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8",
                                 )
                             else:
-                                _update_pipeline(log_line="[Mật độ thoại] Giữ bản đầu vì lượt thử không tăng độ phủ ổn định.")
+                                _update_pipeline(log_line="[Mật độ thoại] Giữ bản trước vì lượt thử không tăng độ phủ ổn định.")
+                                break
                 except PipelineCancelledError:
                     raise
                 except (HTTPException, ValueError, RuntimeError, OSError) as exc:
@@ -9469,6 +9545,16 @@ def _execute_longform_vlog_pipeline(
                     )
                 except Exception:
                     pass
+
+        if check_dense_coverage:
+            measured = (voice_res or {}).get("narration_coverage")
+            pct = (measured or {}).get("broll_pct")
+            below_target = (not isinstance(measured, dict) or measured.get("target_met") is False
+                            or (pct is not None and pct < DENSE_TARGET * 100))
+            if below_target and not (review_action == "accept" and reuse_voice):
+                raise NarrationReviewRequired(measured or {}, _narration_review_token(*review_files))
+            if below_target:
+                _update_pipeline(log_line="[Mật độ thoại] Người dùng đã duyệt xuất với độ phủ hiện tại.")
 
         bgm_name, bgm_pick_info = _resolve_pipeline_bgm_track(
             str(req.bgm_track or "auto_ai"),
@@ -9909,7 +9995,8 @@ def _execute_longform_vlog_pipeline(
             except Exception:
                 pass
         _origin_raw = getattr(req, "origin_req", None)
-        _drop_orig_keys = {"queue_jobs", "project_configs", "origin_req", "fast_tweak_payload", "sync"}
+        _drop_orig_keys = {"queue_jobs", "project_configs", "origin_req", "fast_tweak_payload", "sync",
+                           "narration_review_action", "narration_review_token", "narration_random_progress"}
         if is_smoke_test or is_selective_draft or str(req_quality).strip().lower() in ("360p_draft", "360p", "480p"):
             if isinstance(_origin_raw, dict) and _origin_raw:
                 saved_origin_req = {k: v for k, v in _origin_raw.items() if k not in _drop_orig_keys}
@@ -10089,8 +10176,10 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
 
         if _is_long_pipeline_req(req):
             if bool(getattr(req, "longform_random_mode", False)):
-                import random as _rnd
                 n_rand = max(1, min(5, int(getattr(req, "longform_random_count", 1) or 1)))
+                progress = req.narration_random_progress or {}
+                seed = int(progress.get("seed") or random.getrandbits(64))
+                _rnd = random.Random(seed)
                 all_bgms = ensure_royalty_free_bgm_library()
                 real_or_custom = [b["id"] for b in all_bgms if b.get("is_custom") or b.get("is_real")]
                 vlog_bgms = real_or_custom or [
@@ -10098,7 +10187,10 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                     for b in all_bgms
                     if any(tag in b["label"] for tag in ("[Vlog]", "[Du Lịch]", "[Piano]", "[Lo-Fi]", "[Lifestyle]", "[Jazz]", "[Ambient]", "Chill", "Acoustic", "[TikTok]", "Retro", "Future"))
                 ] or [b["id"] for b in all_bgms]
-                _rnd.shuffle(vlog_bgms)
+                if progress.get("bgms"):
+                    vlog_bgms = progress["bgms"]
+                else:
+                    random.Random(seed).shuffle(vlog_bgms)
                 angles = [
                     "🕵️ Thám tử điều tra: soi từng chi tiết như tìm manh mối, đặt câu hỏi bí ẩn & kích thích tò mò",
                     "😂 POV Hài hước dí dỏm: bình luận bất ngờ, duyên dáng, tạo tiếng cười tự nhiên",
@@ -10129,8 +10221,9 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 _rnd.shuffle(style_combos)
                 _rnd.shuffle(vibe_pool)
                 _rnd.shuffle(color_pool)
-                all_exported: list[dict[str, Any]] = []
-                for v_idx in range(1, n_rand + 1):
+                all_exported = list(progress.get("exports") or [])
+                first_variant = int(progress.get("next") or 1)
+                for v_idx in range(first_variant, n_rand + 1):
                     _check_pipeline_cancelled()
                     pick_bgm = vlog_bgms[(v_idx - 1) % len(vlog_bgms)]
                     pick_stk = "normal" if v_idx % 2 == 1 else "rich"
@@ -10155,14 +10248,16 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                         running=True,
                         log_line=f"🎲 [Random Vlog #{v_idx}/{n_rand}] Vibe={pick_vibe}, Style={pick_style[0]}, Color={pick_color}, BGM={pick_bgm}, Voice={req.voice_preset}",
                     )
-                    res_list = _execute_longform_vlog_pipeline(
-                        rand_req,
-                        variant_tag=f"R{v_idx}",
-                        forced_style=pick_style,
-                        forced_color_preset=pick_color,
-                        shot_jitter_sec=pick_jitter,
-                        project_id=project_id,
-                    )
+                    try:
+                        res_list = _execute_longform_vlog_pipeline(
+                            rand_req, variant_tag=f"R{v_idx}", forced_style=pick_style,
+                            forced_color_preset=pick_color, shot_jitter_sec=pick_jitter, project_id=project_id,
+                        )
+                    except NarrationReviewRequired:
+                        req.narration_random_progress = {
+                            "seed": seed, "bgms": vlog_bgms, "next": v_idx, "exports": all_exported,
+                        }
+                        raise
                     all_exported.extend(res_list)
                 names_joined = ", ".join(x["filename"] for x in all_exported)
                 _q_managed = threading.get_ident() == _PIPELINE_THREAD_ID
@@ -10997,6 +11092,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             message=f"Lỗi ở bước {cur_step}: {exc}",
             step_status=(int(cur_step), "error", str(exc)[:120]),
             log_line=f"[LỖI] {exc}",
+            result={"narration_review": exc.review} if isinstance(exc, NarrationReviewRequired) else {},
         )
 
 
@@ -11270,6 +11366,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 job_summary = _job_summary(job_item)
                 PIPELINE_STATE["render_resources"] = None
                 PIPELINE_STATE["active_job"] = job_summary
+                PIPELINE_STATE["result"] = None
                 completed_so_far = int(PIPELINE_STATE.get("queue_completed") or 0)
                 total_so_far = max(int(PIPELINE_STATE.get("queue_total") or 0), completed_so_far + 1 + len(LIVE_PIPELINE_QUEUE))
                 PIPELINE_STATE["queue_total"] = total_so_far
@@ -11317,6 +11414,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                         if not exhausted_providers and not ai_settings.get("ai_provider_fallback"):
                             exhausted_providers.add(ai_settings.get("ai_provider") or "agy")
                     last_single_result = PIPELINE_STATE.get("result")
+                    job_item["narration_review"] = (last_single_result or {}).get("narration_review")
                     last_single_message = str(PIPELINE_STATE.get("message") or "")
                     last_single_tab = str(PIPELINE_STATE.get("current_tab") or "tab5")
                     out_files = _extract_result_output_files(last_single_result)
@@ -12507,16 +12605,31 @@ def api_pipeline_history_requeue(log_id: str, payload: dict[str, Any] | None = N
     if entry is None or not isinstance(entry.get("req"), dict):
         raise HTTPException(status_code=404, detail="Không tìm thấy cấu hình tác vụ trong nhật ký.")
 
-    valid_fields = set(OneClickPipelineReq.model_fields.keys()) - {"queue_jobs", "project_ids", "project_configs", "sync"}
+    review_action = body.get("narration_action")
+    review = entry.get("narration_review") or {}
+    if review_action is not None and (
+        review_action not in ("expand", "accept") or entry.get("status") != "error" or not review
+    ):
+        raise HTTPException(status_code=409, detail="Tác vụ này không còn chờ duyệt độ phủ lời thoại.")
+    valid_fields = set(OneClickPipelineReq.model_fields.keys()) - {
+        "queue_jobs", "project_ids", "project_configs", "sync",
+        "narration_review_action", "narration_review_token", "narration_random_progress",
+    }
     clean_upd = {k: v for k, v in updates.items() if k in valid_fields and v is not None}
     if body.get("use_current_ai") is True:
         clean_upd.update(_job_ai_defaults(load_config()))
     merged_req = {**entry["req"], **clean_upd}
+    merged_req["narration_review_action"] = review_action or ""
+    merged_req["narration_review_token"] = review.get("token") if review_action and review.get("token") else ""
+    if not review_action:
+        merged_req.pop("narration_random_progress", None)
     merged_req["sync"] = False
     merged_req.pop("queue_jobs", None)
     merged_req.pop("project_ids", None)
     merged_req.pop("project_configs", None)
-    if resume_opt is not None:
+    if review_action:
+        merged_req["resume_from_checkpoint"] = True
+    elif resume_opt is not None:
         merged_req["resume_from_checkpoint"] = bool(resume_opt)
     elif entry.get("status") in ("stopped", "interrupted", "error") and (
         not clean_upd or merged_req.get("pipeline_category") == "long_vlog"
@@ -12653,6 +12766,7 @@ def _attention_jobs(_history_mtime: int, _backup_mtime: int) -> tuple[list[dict[
         if row.get("status") != "error" or not row.get("log_id") or not isinstance(row.get("req"), dict):
             continue
         detail = str(row.get("detail") or "")
+        review = row.get("narration_review")
         group = hidden if row.get("attention_hidden") else attention
         if group is attention and len(attention) >= 12:
             continue
@@ -12663,6 +12777,7 @@ def _attention_jobs(_history_mtime: int, _backup_mtime: int) -> tuple[list[dict[
             **{key: row["req"].get(key) for key in AI_JOB_DEFAULTS},
             "detail": detail,
             "quota": _is_ai_quota_error(detail),
+            "narration_review": {k: v for k, v in review.items() if k != "token"} if isinstance(review, dict) else None,
         })
     return attention, hidden
 

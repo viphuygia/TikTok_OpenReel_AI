@@ -6,6 +6,7 @@ from typing import Any
 Window = tuple[float, float]
 DENSE_TARGET = 0.75
 DENSE_GAP_SECONDS = 6.0
+MIN_FILL_SECONDS = 2.7
 
 
 def _merge(windows: list[Window], start: float, end: float) -> list[Window]:
@@ -19,6 +20,33 @@ def _merge(windows: list[Window], start: float, end: float) -> list[Window]:
         else:
             result.append((left, right))
     return result
+
+
+def original_speech_windows(plan: dict[str, Any], enabled: bool) -> list[Window]:
+    if not enabled:
+        return []
+    result = []
+    for segment in plan.get("segments") or []:
+        if not segment.get("keep_original_speech"):
+            continue
+        start, end = float(segment["timeline_start"]), float(segment["timeline_end"])
+        for window in segment.get("speech_windows_tl") or []:
+            if not isinstance(window, (list, tuple)) or len(window) != 2:
+                continue
+            left, right = max(start, float(window[0])), min(end, float(window[1]))
+            if right - left > 0.3:
+                result.append((left, right))
+    return result
+
+
+def free_windows(occupied: list[Window], start: float, end: float) -> list[Window]:
+    gaps = []
+    cursor = start
+    for left, right in [*_merge(occupied, start, end), (end, end)]:
+        if left > cursor:
+            gaps.append((cursor, left))
+        cursor = right
+    return gaps
 
 
 def measure_narration(
@@ -50,12 +78,11 @@ def measure_narration(
         eligible = max(0.0, end - start - excluded)
         total_broll_seconds += eligible
         total_narrated_seconds += voiced
-        gaps = []
-        cursor = start
-        for left, right in [*_merge([*spoken, *raw], start, end), (end, end)]:
-            if left - cursor > DENSE_GAP_SECONDS:
-                gaps.append({"start_sec": round(cursor, 2), "end_sec": round(left, 2)})
-            cursor = right
+        free = free_windows([*spoken, *raw], start, end)
+        gaps = [{"start_sec": round(left, 2), "end_sec": round(right, 2)}
+                for left, right in free if right - left > DENSE_GAP_SECONDS]
+        fill_windows = [{"start_sec": round(left, 2), "end_sec": round(right, 2)}
+                        for left, right in free if right - left >= MIN_FILL_SECONDS]
         rows.append({
             "index": chapter_id,
             "eligible_sec": round(eligible, 2),
@@ -63,14 +90,18 @@ def measure_narration(
             "raw_speech_excluded_sec": round(excluded, 2),
             "coverage_pct": round(100 * voiced / eligible, 1) if eligible else None,
             "gaps": gaps,
+            "fill_windows": fill_windows,
         })
     return {
         "timeline_sec": round(total_seconds, 2),
         "ai_sec": round(sum(b - a for a, b in speech), 2),
+        "eligible_sec": round(total_broll_seconds, 2),
+        "broll_ai_sec": round(total_narrated_seconds, 2),
         "broll_pct": round(100 * total_narrated_seconds / total_broll_seconds, 1) if total_broll_seconds else None,
         "scripted_blocks": scripted_blocks,
         "placed_blocks": placed_blocks,
         "target_pct": round(DENSE_TARGET * 100) if dense else None,
+        "target_met": total_narrated_seconds >= total_broll_seconds * DENSE_TARGET if dense and total_broll_seconds else None,
         "chapters": rows,
     }
 
@@ -109,6 +140,7 @@ def apply_gap_suggestions(
             "text": value, "speaker": "B" if item.get("speaker") == "B" else "A",
             "offset_ratio": (anchor - start) / max(0.1, end - start),
             "anchor_sec": anchor, "coverage_fill": True,
+            "coverage_window": [slot["start_sec"], slot["end_sec"]],
         })
         blocks.sort(key=lambda block: float(block.get("offset_ratio") or 0))
         known.add(value.casefold())

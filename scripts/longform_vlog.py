@@ -26,7 +26,7 @@ import soundfile as sf
 
 import style_dna as _sd
 import voice_engine as _ve
-from narration_coverage import measure_narration
+from narration_coverage import DENSE_TARGET, free_windows, measure_narration, original_speech_windows
 from narration_alignment import place_visually_anchored_turns
 from prepare_clips import find_binary, probe_duration
 
@@ -1769,6 +1769,11 @@ def build_longform_timeline_plan(
         for s in segments:
             s["timeline_start"] = round(float(s["timeline_start"]) + ov_total, 2)
             s["timeline_end"] = round(float(s["timeline_end"]) + ov_total, 2)
+            if s.get("speech_windows_tl"):
+                s["speech_windows_tl"] = [
+                    [round(left + ov_total, 2), round(right + ov_total, 2)]
+                    for left, right in s["speech_windows_tl"]
+                ]
         for ch in chapters:
             ch["start_sec"] = round(float(ch["start_sec"]) + ov_total, 2)
             ch["end_sec"] = round(float(ch["end_sec"]) + ov_total, 2)
@@ -2374,6 +2379,7 @@ def generate_longform_chapter_script(
     dialogue_persona: str = "",
     strict_ai: bool = True,
     cli_vision_caller: Any = None,
+    keep_original_speech_for_coverage: bool = True,
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -2399,9 +2405,9 @@ def generate_longform_chapter_script(
             f"- MẬT ĐỘ THOẠI NHANH & DÀY (FAST): BẮT BUỘC viết đủ {blocks_per_chap} đoạn (`narration_blocks`) cho MỖI chương, mỗi đoạn dài {word_range_hint}, câu văn cuốn hút liên tiếp nhau, hạn chế tối đa khoảng trống im lặng.\n"
         )
     elif eff_pacing == "turbo":
-        word_range_hint = "26-34 từ/đoạn"
+        word_range_hint = "10–16 từ/lượt"
         pacing_prompt_rule = (
-            f"- MẬT ĐỘ THOẠI DỒN DẬP (TURBO): Với một giọng, dùng ít nhất {blocks_per_chap} đoạn (`narration_blocks`) cho MỖI chương, mỗi đoạn dài {word_range_hint} theo phong cách review phim / kể chuyện TikTok tốc độ cao, nối tiếp liền mạch bám mục tiêu theo từng chương bên dưới, chừa khoảng cho lời gốc và âm cảnh có chủ đích.\n"
+            f"- MẬT ĐỘ THOẠI DỒN DẬP: Dùng các lượt {word_range_hint} ở cả một giọng và đối thoại, phân bổ số lượt theo ngân sách B-roll từng chương bên dưới.\n"
         )
     elif eff_pacing == "chill":
         word_range_hint = "16-22 từ/đoạn"
@@ -2769,12 +2775,18 @@ def generate_longform_chapter_script(
         else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, viết ít nhất {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
     )
     if eff_pacing == "turbo":
-        budgets = {
-            int(ch.get("index") or i): max(12, round((float(ch["end_sec"]) - float(ch["start_sec"])) * 2.3))
-            for i, ch in enumerate(chapters_plan, 1)
-        }
+        protected = original_speech_windows(plan, keep_original_speech_for_coverage)
+        budgets = {}
+        for i, ch in enumerate(chapters_plan, 1):
+            start, end = float(ch["start_sec"]), float(ch["end_sec"])
+            eligible = sum(right - left for left, right in free_windows(protected, start, end))
+            budgets[int(ch.get("index") or i)] = {
+                "broll_sec": round(eligible, 1),
+                "target_voice_sec": round(eligible * DENSE_TARGET, 1),
+                "target_words": round(eligible * DENSE_TARGET * 2.6),
+            }
         _narration_density_rule = (
-            f"- DỒN DẬP: Mục tiêu số đơn vị tách bằng khoảng trắng theo chương: {budgets}. "
+            f"- DỒN DẬP: Ngân sách theo B-roll đủ điều kiện mỗi chương: {budgets}. "
             "Áp dụng giống nhau cho một giọng và đối thoại. Rải câu theo cảnh, ưu tiên bám khung hình. "
             "Mục tiêu phủ 75–85% B-roll; tránh khoảng trống trên 6 giây trừ cảnh có lời gốc/âm cảnh cần giữ. "
             "Khi đối thoại, tăng số lượt theo thời lượng chương; mỗi lượt 10–16 từ, không co lời vào một cụm.\n"
@@ -4373,6 +4385,7 @@ def build_longform_voice_and_srt(
                         "anchor_sec": blk.get("anchor_sec"),
                         "visual_highlight": blk.get("visual_highlight"),
                         "coverage_fill": bool(blk.get("coverage_fill")),
+                        "coverage_window": blk.get("coverage_window"),
                         "pcm": blk_pcm,
                         "duration": len(blk_pcm) / float(sr),
                         "sent_offsets": sent_offsets,
@@ -4490,17 +4503,11 @@ def build_longform_voice_and_srt(
             sfx_events.append({"t": round(max(ov_s0 + 0.4, ov_e0 - 0.04), 3), "kind": "bass_drop_soft", "gain": 0.40})
     chaps_with_inline_sfx: set[int] = set()
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
-    measured_original_speech: list[tuple[float, float]] = []
-    speech_tl_windows: list[tuple[float, float]] = []
+    measured_original_speech = original_speech_windows(plan, keep_original_speech_for_coverage)
+    speech_tl_windows = list(measured_original_speech)
     for s in (plan.get("segments") or []):
-        if s.get("keep_original_speech") and isinstance(s.get("speech_windows_tl"), list) and s.get("speech_windows_tl"):
-            for w_pair in s["speech_windows_tl"]:
-                if isinstance(w_pair, (list, tuple)) and len(w_pair) == 2 and float(w_pair[1]) > float(w_pair[0]) + 0.3:
-                    window = (float(w_pair[0]), float(w_pair[1]))
-                    speech_tl_windows.append(window)
-                    if keep_original_speech_for_coverage:
-                        measured_original_speech.append(window)
-        elif s.get("has_speech") and float(s.get("timeline_end") or 0.0) > float(s.get("timeline_start") or 0.0) + 0.5:
+        if (keep_original_speech_for_coverage and s.get("has_speech") and not s.get("speech_windows_tl")
+                and float(s.get("timeline_end") or 0.0) > float(s.get("timeline_start") or 0.0) + 0.5):
             speech_tl_windows.append((float(s.get("timeline_start") or 0.0), float(s.get("timeline_end") or 0.0)))
     speech_tl_windows.sort(key=lambda w: w[0])
 
@@ -4511,7 +4518,8 @@ def build_longform_voice_and_srt(
     timing_notes = list(visual_report.get("review", []))
     moved_turns = 0
     for ch_idx in sorted(blocks_by_chap.keys()):
-        ch_blocks = blocks_by_chap[ch_idx]
+        all_blocks = blocks_by_chap[ch_idx]
+        ch_blocks = [block for block in all_blocks if not block.get("coverage_window")]
         win_st, win_en = chap_windows.get(ch_idx, (safe_start, safe_end))
         ch_span = max(1.0, win_en - win_st)
         ch_speech = sum(float(b["duration"]) for b in ch_blocks)
@@ -4608,12 +4616,27 @@ def build_longform_voice_and_srt(
         placements, moved, rejected = place_visually_anchored_turns(
             baseline, visual_matches.get(ch_idx, {}), win_st, win_en, measured_original_speech,
         )
+        by_line = {int(block.get("line") or 0): block for block in all_blocks}
+        occupied = [*speech_tl_windows, *((at, at + length) for _, at, length in placements)]
+        for block in all_blocks:
+            window = block.get("coverage_window")
+            if not isinstance(window, (list, tuple)) or len(window) != 2:
+                continue
+            left, right = max(win_st, float(window[0])), min(win_en, float(window[1]))
+            length = float(block["duration"])
+            for begin, end in free_windows(occupied, left, right):
+                at = begin + 0.15
+                if at + length + 0.15 <= end:
+                    placements.append((int(block.get("line") or 0), at, length))
+                    occupied.append((at, at + length))
+                    break
         moved_turns += moved
         chapter_lines = next((ch.get("narration_blocks", []) for ch in chapters_all if ch.get("index") == ch_idx), [])
         for line in rejected:
             timing_notes.append({"chapter": ch_idx, "line": line, "reason": "timing_conflict",
                                  "text": str(chapter_lines[line - 1].get("text") or "") if 1 <= line <= len(chapter_lines) else ""})
-        for b_info, (_, cursor_t, duration) in zip(ch_blocks, placements):
+        for line, cursor_t, duration in sorted(placements, key=lambda item: item[1]):
+            b_info = by_line[line]
             b_pcm = b_info["pcm"]
             cur_slot_c = int(b_info.get("voice_slot") or 0)
             st_idx = int(round(cursor_t * sr))

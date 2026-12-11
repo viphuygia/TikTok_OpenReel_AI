@@ -10,9 +10,34 @@ import soundfile as sf
 
 import longform_vlog as vlog
 from narration_alignment import align_narration_to_frames, place_visually_anchored_turns
+from narration_coverage import apply_gap_suggestions, measure_narration, original_speech_windows
 
 
 class NarrationAlignmentTest(unittest.TestCase):
+    def test_overview_moves_protected_speech_with_its_clip(self):
+        clips = [{"abs_path": "garden.mp4", "rel_path": "garden.mp4", "duration_sec": 110, "order": 1}]
+        intel = {"garden.mp4": {"speech_segments": [{"start": 1, "end": 104, "text": "Lời hiện trường"}]}}
+        with patch.object(vlog, "analyze_project_media_intel", return_value=intel):
+            plan = vlog.build_longform_timeline_plan(clips, 100, overview_enabled=True, overview_duration_sec=5)
+        self.assertEqual(plan["overview_window"], [0, 5])
+        speech = original_speech_windows(plan, True)
+        self.assertTrue(speech)
+        for seg in plan["segments"]:
+            for left, right in seg.get("speech_windows_tl", []):
+                self.assertLessEqual(seg["timeline_start"], left)
+                self.assertLessEqual(right, seg["timeline_end"])
+        self.assertGreaterEqual(min(left for left, _ in speech), 5)
+        self.assertEqual(original_speech_windows(plan, False), [])
+
+    def test_dense_report_exposes_shorter_slots_without_counting_raw_speech(self):
+        chapters = [{"index": 1, "start_sec": 0, "end_sec": 15}]
+        coverage = measure_narration(chapters, [(1, 3), (9, 10)], [(4, 8)], {}, 15, 2, 2, True)
+        self.assertEqual(coverage["eligible_sec"], 11)
+        self.assertEqual(coverage["broll_ai_sec"], 3)
+        self.assertEqual(coverage["broll_pct"], 27.3)
+        self.assertEqual(coverage["chapters"][0]["gaps"], [])
+        self.assertIn({"start_sec": 10, "end_sec": 15}, coverage["chapters"][0]["fill_windows"])
+
     def test_vision_requires_visible_same_chapter_evidence_and_rechecks_edits(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "clip.mp4"
@@ -108,3 +133,16 @@ class NarrationAlignmentTest(unittest.TestCase):
             self.assertAlmostEqual(after["audio_cues"]["caption_sentences"][0][0], new_st, delta=0.15)
             self.assertEqual(before["audio_cues"]["speaker_windows"][1], after["audio_cues"]["speaker_windows"][1])
             self.assertEqual(sf.info(out / "before.wav").frames, sf.info(out / "after.wav").frames)
+
+            slot = {"slot": 1, "index": 1, "start_sec": 10, "end_sec": 14}
+            self.assertEqual(apply_gap_suggestions(
+                script, [{"slot": 1, "speaker": "A", "text": "Chiếc ly xanh trên bàn"}], [slot], plan,
+            ), 1)
+            filled = place(script, "filled")
+            new_windows = filled["audio_cues"]["speaker_windows"]
+            old_windows = after["audio_cues"]["speaker_windows"]
+            self.assertTrue(all(window in new_windows for window in old_windows))
+            extra = [window for window in new_windows if window not in old_windows]
+            self.assertEqual(len(extra), 1)
+            self.assertGreaterEqual(extra[0][0], 10)
+            self.assertLessEqual(extra[0][1], 14)
