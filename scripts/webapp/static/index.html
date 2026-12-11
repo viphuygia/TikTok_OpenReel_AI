@@ -846,14 +846,20 @@
           </div>
             <div id="wrap-auto-pacing" class="min-w-0">
               <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">⚡ Tiết tấu &amp; Độ dày thoại <span class="hidden md:inline text-zinc-400">(Điều chỉnh nhịp)</span></label>
-              <select id="auto-pacing-preset" aria-describedby="longform-coverage-hint" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+              <select id="auto-pacing-preset" onchange="syncNarrationReviewOption()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                 <option value="auto" selected>✨ Tự động theo Vibe (Mặc định)</option>
                 <option value="chill">🌿 Chậm rãi / Nhiều khoảng thở (Chill)</option>
                 <option value="balanced">🎬 Năng động vừa — Cắt nhanh, nghe rõ tiếng gốc (Khuyên dùng)</option>
                 <option value="fast">⚡ Nhanh &amp; Dày thoại (~145 từ/phút)</option>
                 <option value="turbo">🔥 Dồn dập · Mục tiêu phủ 75–85% B-roll</option>
               </select>
-              <p id="longform-coverage-hint" class="mt-1 text-xs text-zinc-300">Với Dồn dập, app đo độ phủ lời AI trên B-roll và chờ duyệt nếu bản chính chưa đạt 75%.</p>
+              <div id="longform-narration-review" class="mt-1" hidden>
+                <label class="inline-flex min-h-11 items-center gap-2 text-xs text-zinc-200">
+                  <input id="chk-pause-narration-review" type="checkbox" class="h-4 w-4 shrink-0 accent-indigo-500" aria-describedby="longform-coverage-hint">
+                  Dừng để duyệt khi dưới 75%
+                </label>
+                <p id="longform-coverage-hint" class="text-xs text-zinc-300">Mặc định app tự xuất và ghi độ phủ thực tế.</p>
+              </div>
             </div>
           </div>
           <div id="wrap-dual-voice-row" class="hidden">
@@ -7421,6 +7427,15 @@
       </div>`;
     }
 
+    function narrationCoverageLabel(coverage) {
+      if (coverage?.target_pct == null) return '';
+      if (!Number.isFinite(coverage.broll_pct)) {
+        return coverage.eligible_sec === 0 ? 'Lời AI · Không có B-roll đủ điều kiện' : 'Lời AI · Chưa đo được độ phủ';
+      }
+      return `Lời AI · ${coverage.broll_pct}% B-roll · Mục tiêu ${coverage.target_pct}%` +
+        (coverage.target_met === false || coverage.broll_pct < coverage.target_pct ? ' · Chưa đạt' : '');
+    }
+
     function renderPipelineAttention(items = state.pipelineAttentionJobs || [], hidden = state.pipelineHiddenAttentionJobs || []) {
       const panel = document.getElementById('pipeline-attention');
       if (!panel) return;
@@ -8253,6 +8268,7 @@
         auto_render_360p: fullCfg.auto_render_360p,
         content_vibe: fullCfg.content_vibe,
         pacing_preset: fullCfg.pacing_preset,
+        ...(state.pipelineCategory === 'long_vlog' ? { pause_for_narration_review: fullCfg.pause_for_narration_review } : {}),
         voice_preset: fullCfg.voice_preset,
         secondary_voice_preset: fullCfg.secondary_voice_preset || '',
         dual_voice_mode: fullCfg.dual_voice_mode || 'by_chapter',
@@ -8304,7 +8320,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ defaults: defaultsPayload }),
         });
-        state._globalPipelineDefaults = { ...defaultsPayload };
+        state._globalPipelineDefaults = { ...(res.defaults || defaultsPayload) };
         try { localStorage.setItem('openreel_auto_360p', defaultsPayload.auto_render_360p ? '1' : '0'); } catch (e) {}
         const receipt = document.getElementById('defaults-receipt');
         receipt.hidden = false;
@@ -9712,6 +9728,7 @@
         aspect_ratio: document.getElementById('auto-aspect-ratio')?.value || '16:9',
         content_vibe: document.getElementById('auto-content-vibe')?.value || (isLong ? 'outdoor_picnic' : 'learned_dna'),
         pacing_preset: document.getElementById('auto-pacing-preset')?.value || 'auto',
+        pause_for_narration_review: isLong && !!document.getElementById('chk-pause-narration-review')?.checked,
         voice_preset: document.getElementById('auto-tts-engine')?.value || 'f5_clone_default',
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
         dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
@@ -9748,6 +9765,11 @@
       };
       state.projConfigMap[pid] = cfg;
       return cfg;
+    }
+
+    function syncNarrationReviewOption() {
+      document.getElementById('longform-narration-review').hidden =
+        document.getElementById('auto-pacing-preset').value !== 'turbo';
     }
 
     function applyModalConfigToDom(cfg) {
@@ -9849,6 +9871,8 @@
         if (targetOpt) setVal('auto-content-vibe', cfg.content_vibe);
       }
       setVal('auto-pacing-preset', cfg.pacing_preset || 'auto');
+      setChk('chk-pause-narration-review', cfg.pause_for_narration_review === true);
+      syncNarrationReviewOption();
       setVal('auto-tts-engine', cfg.voice_preset);
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
@@ -9921,6 +9945,7 @@
         target_duration_sec: savedCfg.target_duration_sec || base.target_duration_sec || 300,
         quality_preset: savedCfg.quality_preset || base.quality_preset || 'auto_source',
         pacing_preset: savedCfg.pacing_preset || base.pacing_preset || 'auto',
+        pause_for_narration_review: savedCfg.pause_for_narration_review ?? base.pause_for_narration_review ?? false,
         portrait_landscape_mode: savedCfg.portrait_landscape_mode || base.portrait_landscape_mode || 'auto',
         portrait_landscape_overrides: savedCfg.portrait_landscape_overrides || {},
         auto_fit_duration: savedCfg.auto_fit_duration !== undefined ? !!savedCfg.auto_fit_duration : !!base.auto_fit_duration,
@@ -11305,6 +11330,8 @@
       const plate_blur_style = document.getElementById('plate-blur-style')?.value || 'pixelate';
       const plate_blur_ids = Array.isArray(state.currentPlateBlurIds) ? [...state.currentPlateBlurIds] : [];
       const project_configs = {};
+      const pauseForNarrationReview = isLongVlog && !!document.getElementById('chk-pause-narration-review')?.checked;
+      const displayedProject = state.activeConfigProjId || getActiveModalProjectId();
       for (const pid of pidList) {
         const pc = state.projConfigMap[pid];
         if (pc || isLongVlog) {
@@ -11313,6 +11340,9 @@
           delete cloned.name;
           delete cloned.total_duration_sec;
           if (isLongVlog) cloned.ordered_clips = getLongformClipOrder(pid);
+          if (isLongVlog && pid === displayedProject && pid === state.longformTimelineProjectId) {
+            cloned.pause_for_narration_review = pauseForNarrationReview;
+          }
           project_configs[pid] = cloned;
         }
       }
@@ -11374,6 +11404,7 @@
         content_vibe,
         content_vibes: typeof getSelectedMultiVibes === 'function' ? getSelectedMultiVibes() : [],
         pacing_preset,
+        pause_for_narration_review: pauseForNarrationReview,
         short_content_mode: shortContentMode,
         pipeline_category: state.pipelineCategory || 'short_tiktok',
         ordered_clips,
@@ -14538,7 +14569,10 @@
         ? 'Giọng AI ' + coverage.ai_sec + 's · Phủ ' + (coverage.broll_pct ?? 'chưa đo được') +
           (coverage.broll_pct == null ? '' : '% B-roll') + ' · ' + coverage.placed_blocks + '/' + coverage.scripted_blocks + ' lượt đã đặt'
         : 'Mật độ lời thoại: chưa có dữ liệu.';
-      if (coverage?.target_pct != null) summary.append(' · Mục tiêu tối thiểu ' + coverage.target_pct + '%');
+      if (coverage?.target_pct != null) {
+        summary.textContent = narrationCoverageLabel(coverage) +
+          (coverage.ai_sec != null ? ` · ${coverage.ai_sec}s thoại · ${coverage.placed_blocks}/${coverage.scripted_blocks} lượt đã đặt` : '');
+      }
       box.append(summary);
       for (const chapter of coverage?.chapters || []) {
         const row = document.createElement('div');
@@ -15033,6 +15067,7 @@
                       </div>
                       <div class="text-[11px] text-zinc-400">Ảnh bìa ${o.thumbnail_ready ? '✓' : '—'} · Nội dung đăng ${o.render_meta?.social_title && o.render_meta?.social_description ? '✓' : '—'} · Cấu hình gốc ${o.render_meta?.origin_req ? '✓' : 'chưa xác nhận'}</div>
                       <div class="font-medium text-zinc-100 truncate" title="${escapeHtml(o.name)}">${escapeHtml(o.name)}</div>
+                      ${narrationCoverageLabel(o.render_meta?.narration_coverage) ? `<div class="text-[11px] text-zinc-300">${escapeHtml(narrationCoverageLabel(o.render_meta.narration_coverage))}</div>` : ''}
                       <div class="flex items-center justify-between gap-1.5 text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-lg px-2 py-1">
                         <span class="truncate">${o.render_meta ? `🎙️ ${escapeHtml(o.render_meta.voice_preset || '')} · 🎵 ${escapeHtml((o.render_meta.bgm_track || '').replace('bgm_', '').replace('.wav', ''))}` : 'Chưa có thông tin giọng và nhạc'}</span>
                         <div class="flex items-center gap-2 shrink-0">
@@ -15699,6 +15734,11 @@
         const noteHtml = sm.product_note
           ? `<div class="text-[10px] text-zinc-400 line-clamp-1">📝 ${escapeHtml(sm.product_note)}</div>`
           : '';
+        const measuredOutputs = item.narration_outputs || [];
+        const coverageLabels = [...new Set(measuredOutputs.map(narrationCoverageLabel).filter(Boolean))];
+        const coverageHtml = (coverageLabels.length > 1
+          ? measuredOutputs.map(output => `${output.filename} · ${narrationCoverageLabel(output)}`)
+          : coverageLabels).map(label => `<div class="break-words text-[11px] text-zinc-300">${escapeHtml(label)}</div>`).join('');
         const canResume = (st === 'stopped' || st === 'interrupted' || st === 'error');
         const resumeBtn = canResume && !item.narration_review
           ? `<button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', true, true)" title="Tiếp tục từ checkpoint với cấu hình đã chốt" class="px-2.5 py-1 rounded-lg bg-amber-600/35 hover:bg-amber-500/50 border border-amber-400/60 text-[11px] font-semibold text-amber-100">▶️ Tiếp tục cấu hình cũ</button>
@@ -15724,6 +15764,7 @@
             <div class="text-[11px] text-zinc-300 truncate">${titleHtml}🎭 ${escapeHtml(vLbl)} · 🎙️ ${escapeHtml(sm.voice_preset || '')}${sm.face_blur_enabled ? ' · 🔒 Che mặt' : ''}${sm.plate_blur_enabled ? ' · 🚗 Che biển' : ''}${sm.insert_opening ? ' · 🎬 Opening' : ''}${sm.insert_ending ? ' · 🏁 Ending' : ''}</div>
             <div class="break-words text-[11px] text-zinc-300">${escapeHtml(formatJobAi(sm))}</div>
             ${item.narration_review ? narrationReviewControls(item.log_id, item.narration_review) : ''}
+            ${coverageHtml}
             ${noteHtml}
             ${outs}
             ${detHtml}

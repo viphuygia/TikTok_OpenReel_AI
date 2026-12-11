@@ -1390,6 +1390,7 @@ class OneClickPipelineReq(BaseModel):
     hide_subtitles: bool = False
     subtitle_lang: str = "vi"
     pacing_preset: str = "auto"
+    pause_for_narration_review: bool = False
     enable_motion_zoom: bool = False
     disable_vibe_filter: bool = False
     strict_ai: bool = True
@@ -7829,6 +7830,10 @@ def _record_job_history_event(
             rec["narration_review"] = job_item["narration_review"]
         else:
             rec.pop("narration_review", None)
+        if status == "done" and job_item.get("narration_outputs"):
+            rec["narration_outputs"] = job_item["narration_outputs"]
+        else:
+            rec.pop("narration_outputs", None)
         entries.insert(0, rec)
         _save_job_history_unlocked(entries)
         return log_id
@@ -9278,6 +9283,7 @@ def _execute_longform_vlog_pipeline(
             "aspect_ratio": req_aspect,
             "content_vibe": req_vibe,
             "pacing_preset": req_pacing,
+            "pause_for_narration_review": req.pause_for_narration_review,
             "last_title_style": str(vd_saved.get("title_style") or ""),
             "last_subtitle_style": str(vd_saved.get("subtitle_style") or ""),
             "color_palette": req_cp,
@@ -9551,10 +9557,13 @@ def _execute_longform_vlog_pipeline(
             pct = (measured or {}).get("broll_pct")
             below_target = (not isinstance(measured, dict) or measured.get("target_met") is False
                             or (pct is not None and pct < DENSE_TARGET * 100))
-            if below_target and not (review_action == "accept" and reuse_voice):
+            accepted = review_action == "accept" and reuse_voice
+            if below_target and (req.pause_for_narration_review or req.narration_review_action) and not accepted:
                 raise NarrationReviewRequired(measured or {}, _narration_review_token(*review_files))
             if below_target:
-                _update_pipeline(log_line="[Mật độ thoại] Người dùng đã duyệt xuất với độ phủ hiện tại.")
+                detail = f"{pct}% B-roll · mục tiêu 75%" if pct is not None else "chưa đo được độ phủ"
+                mode = "Đã duyệt xuất" if accepted else "Tiếp tục xuất tự động"
+                _update_pipeline(log_line=f"[Mật độ thoại] {mode} · {detail}.")
 
         bgm_name, bgm_pick_info = _resolve_pipeline_bgm_track(
             str(req.bgm_track or "auto_ai"),
@@ -9624,6 +9633,8 @@ def _execute_longform_vlog_pipeline(
         eff_srt_path = proj_tts_srt if not tail_without_narration and proj_tts_srt.exists() else None
         eff_audio_cues = voice_res.get("audio_cues") if isinstance(voice_res, dict) else None
         narration_coverage = (voice_res or {}).get("narration_coverage")
+        if check_dense_coverage and not isinstance(narration_coverage, dict):
+            narration_coverage = {"target_pct": round(DENSE_TARGET * 100), "broll_pct": None}
         narration_alignment = (voice_res or {}).get("narration_alignment")
         if narration_alignment is None and checked_alignment:
             narration_alignment = {"status": checked_alignment["status"], "checked_lines": checked_alignment["checked_lines"],
@@ -10092,7 +10103,11 @@ def _execute_longform_vlog_pipeline(
         _record_render_history(proj_ws, out_mp4.name, lf_meta)
         if bool(getattr(req, "auto_render_360p", False)):
             _render_auto_480p(proj_root, out_mp4)
-        exported_list.append({"filename": out_mp4.name, "aspect_ratio": cur_ar, "duration_sec": render_res.get("duration_sec")})
+        exported = {"filename": out_mp4.name, "aspect_ratio": cur_ar, "duration_sec": render_res.get("duration_sec")}
+        if not req_mute_voice and narration_coverage and narration_coverage.get("target_pct") is not None:
+            exported["narration_coverage"] = {key: narration_coverage.get(key)
+                                              for key in ("broll_pct", "target_pct", "target_met", "eligible_sec")}
+        exported_list.append(exported)
         last_out_mp4 = out_mp4
         last_render_res = render_res
 
@@ -10268,6 +10283,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                     percent=96 if _q_managed else 100,
                     message=f"🎲 Hoàn tất {len(all_exported)} Video Random: {names_joined}",
                     step_status=(5, "done", f"Xong {len(all_exported)} MP4 Random"),
+                    result={**(PIPELINE_STATE.get("result") or {}), "exported": all_exported},
                 )
                 return
             _execute_longform_vlog_pipeline(req, project_id=project_id)
@@ -11122,6 +11138,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
                 upd[sf_k] = str(pc[sf_k]).strip()
         bool_fields = (
             "auto_fit_duration", "keep_clip_audio", "auto_render_360p", "draft_skip_privacy", "preserve_longform_script",
+            "pause_for_narration_review",
             "overview_enabled", "trailer_enabled",
             "longform_random_mode", "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
             "disclaimer_enabled",
@@ -11415,6 +11432,11 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                             exhausted_providers.add(ai_settings.get("ai_provider") or "agy")
                     last_single_result = PIPELINE_STATE.get("result")
                     job_item["narration_review"] = (last_single_result or {}).get("narration_review")
+                    job_item["narration_outputs"] = [
+                        {"filename": item["filename"], **item["narration_coverage"]}
+                        for item in (last_single_result or {}).get("exported", [])
+                        if isinstance(item, dict) and item.get("filename") and item.get("narration_coverage")
+                    ]
                     last_single_message = str(PIPELINE_STATE.get("message") or "")
                     last_single_tab = str(PIPELINE_STATE.get("current_tab") or "tab5")
                     out_files = _extract_result_output_files(last_single_result)
@@ -12325,7 +12347,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
     "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
-    "content_vibe", "pacing_preset", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "pause_for_narration_review", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
@@ -12366,6 +12388,10 @@ def api_save_pipeline_defaults(payload: dict[str, Any]):
     if not isinstance(raw_in, dict):
         raise HTTPException(status_code=400, detail="Payload defaults không hợp lệ.")
     clean = {k: raw_in[k] for k in PIPELINE_DEFAULT_KEYS if k in raw_in and raw_in[k] is not None}
+    if "pause_for_narration_review" not in clean:
+        previous = api_get_pipeline_defaults()["defaults"].get("pause_for_narration_review")
+        if isinstance(previous, bool):
+            clean["pause_for_narration_review"] = previous
     FILE_GLOBAL_PIPELINE_DEFAULTS.write_text(
         json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8"
     )
