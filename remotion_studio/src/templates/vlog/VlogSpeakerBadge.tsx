@@ -3,6 +3,7 @@ import { AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig } fr
 import { loadProjectFonts } from '../../fonts';
 import { SharedLottieSticker, resolveLottieStem } from '../../components/SharedLottieSticker';
 import { VlogSpeakerBadgeProps } from './types';
+import { VlogReactionSticker } from './VlogReactionSticker';
 
 loadProjectFonts();
 
@@ -15,6 +16,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   accentColor = '#F59E0B',
   leadSec = 0.16,
   motion = 'reaction',
+  reactionSticker,
 }) => {
   const frame = useCurrentFrame();
   const { durationInFrames, width, height, fps } = useVideoConfig();
@@ -126,6 +128,15 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
             fontSize: Math.round(size * 0.15), color: accentColor, maxWidth: width * 0.24, textOverflow: 'ellipsis', overflow: 'hidden' }}>
             {name}
           </span>
+          {reactionSticker && (
+            <div style={{
+              position: 'absolute', top: '16%', [isRight ? 'left' : 'right']: '-7%',
+              transform: `translateY(${-bounce * size * 0.10}px) rotate(${direction * (8 + bounce * 18)}deg)`,
+              opacity: into, filter: 'drop-shadow(0 3px 4px #18121b99)',
+            }}>
+              <VlogReactionSticker kind={reactionSticker} size={Math.round(size * 0.36)} />
+            </div>
+          )}
         </div>
       </AbsoluteFill>
     );

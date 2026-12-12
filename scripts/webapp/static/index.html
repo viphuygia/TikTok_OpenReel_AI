@@ -522,7 +522,8 @@
                   <label class="text-[11px] text-amber-200 font-medium">📝 AI Brief / Nội dung &amp; Bối cảnh Vlog (Để AI viết sát cảnh &amp; đúng ý)</label>
                   <div class="flex items-center gap-1.5 shrink-0">
                     <button type="button" id="btn-undo-lf-brief" onclick="undoPolishProjectBrief()" class="hidden px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-[10px] font-semibold text-zinc-200" title="Quay lại bản gõ thô trước khi AI chuốt">↩️ Hoàn tác</button>
-                    <button type="button" id="btn-polish-lf-brief" onclick="polishModalProjectBrief()" class="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-[10px] font-semibold text-cyan-200" title="AI sửa lỗi chính tả &amp; make up câu chữ mượt mà đúng bối cảnh">✨ AI Chuốt</button>
+                    <button type="button" id="btn-polish-lf-brief" onclick="polishModalProjectBrief()" class="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-[10px] font-semibold text-cyan-200">✨ AI Chuốt Brief</button>
+                    <span id="lf-brief-feedback" role="status" class="basis-full text-xs text-zinc-300"></span>
                     <button type="button" id="btn-save-lf-brief" onclick="saveModalProjectBrief('long')" class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[10px] font-semibold text-amber-200">💾 Lưu</button>
                   </div>
                 </div>
@@ -2927,6 +2928,7 @@
             <div class="flex items-center gap-2">
               <button type="button" onclick="loadLongformTabState()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">Làm mới</button>
               <button type="button" id="btn-lf-gen-script" onclick="generateLongformTabScript()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">🤖 AI Viết Kịch Bản</button>
+              <button type="button" onclick="polishLongformNarration()" class="min-h-11 px-3 rounded-lg border border-cyan-400/40 bg-cyan-500/15 text-xs font-semibold text-cyan-200">✨ AI Chuốt lời thoại</button>
               <button type="button" onclick="saveLongformTabState()" class="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white">💾 Lưu Tất Cả</button>
             </div>
           </div>
@@ -2991,6 +2993,7 @@
               <textarea id="lf-tab-phonetics" rows="2" placeholder="vd:&#10;camping = cam ping&#10;chill = chiu" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100 mono"></textarea>
             </div>
           </div>
+          <div id="lf-polish-feedback" role="status" aria-live="polite" class="text-sm text-zinc-300"></div>
           <div id="lf-tab-chapters-list" class="space-y-3"></div>
         </div>
       </div>
@@ -9820,7 +9823,7 @@
       }
       if (cfg.short_content_mode) setShortContentMode(cfg.short_content_mode);
       if (typeof syncOutputStyleOptionsByMode === 'function') syncOutputStyleOptionsByMode();
-      setChk('chk-longform-preserve-script', cfg.preserve_longform_script ?? (cfg.speaker_badge_style === 'speaker_pop_moments'));
+      setChk('chk-longform-preserve-script', cfg.preserve_longform_script ?? false);
       if (cfg.overview_enabled !== undefined) setChk('chk-overview-enabled', !!cfg.overview_enabled);
       if (cfg.overview_mode !== undefined) setVal('longform-overview-mode', cfg.overview_mode || 'trailer_montage');
       if (cfg.overview_duration_sec) {
@@ -10564,10 +10567,15 @@
 
     async function loadLongformTabState() {
       try {
-        const res = await api('/api/longform/state');
+        const pid = state.activeProjectId || '';
+        const res = await api('/api/longform/state?project_id=' + encodeURIComponent(pid));
+        if (pid !== (state.activeProjectId || '')) return;
         const cfg = res.config || {};
         const chData = res.chapters_data || null;
         state.longformTabChapters = chData;
+        state.longformTabProjectId = res.project_id;
+        state.longformTabVibe = cfg.content_vibe || '';
+        document.getElementById('lf-polish-feedback').replaceChildren();
         const titleEl = document.getElementById('lf-tab-title');
         const noteEl = document.getElementById('lf-tab-note');
         const badgeEl = document.getElementById('lf-tab-vd-badge');
@@ -10602,6 +10610,7 @@
                   <div class="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-2">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <span class="text-xs font-semibold text-amber-300">Chương ${ch.index || ci + 1} (${Math.round(ch.start_sec || 0)}s → ${Math.round(ch.end_sec || 0)}s)</span>
+                      <button type="button" onclick="polishLongformNarration(${ci})" class="min-h-11 px-2 rounded-lg bg-zinc-800 border border-zinc-700 text-xs text-cyan-200">✨ Chuốt chương</button>
                       <div class="flex items-center gap-1.5">
                         <input type="text" data-lf-stk-emoji="${ci}" value="${escapeHtml(stk.emoji || '✨')}" class="w-10 text-center rounded bg-zinc-900 border border-zinc-700 px-1 py-0.5 text-xs" title="Emoji Sticker" />
                         <input type="text" data-lf-stk-label="${ci}" value="${escapeHtml(stk.label || '')}" placeholder="Nhãn sticker..." class="w-40 rounded bg-zinc-900 border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-200" title="Chữ trên Sticker động" />
@@ -10620,6 +10629,8 @@
     }
 
     async function generateLongformTabScript() {
+      const pid = state.longformTabProjectId;
+      if (!pid || (state.activeProjectId && pid !== state.activeProjectId)) return;
       const btn = document.getElementById('btn-lf-gen-script');
       const title = document.getElementById('lf-tab-title')?.value?.trim() || '';
       const note = document.getElementById('lf-tab-note')?.value?.trim() || '';
@@ -10632,6 +10643,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            project_id: pid,
             vlog_title: title,
             product_note: note,
             title_style: ts,
@@ -10639,7 +10651,7 @@
             accent_color: ac,
           }),
         });
-        await loadLongformTabState();
+        if (!state.activeProjectId || pid === state.activeProjectId) await loadLongformTabState();
         toast('Đã tạo kịch bản Video dài! Bạn có thể sửa câu chữ, sticker rồi bấm Lưu.', 'success');
       } catch (e) {
         toast('Lỗi tạo kịch bản: ' + e.message, 'error');
@@ -10648,7 +10660,78 @@
       }
     }
 
+    async function polishLongformNarration(onlyChapter = null) {
+      const pid = state.longformTabProjectId;
+      const script = state.longformTabChapters;
+      const feedback = document.getElementById('lf-polish-feedback');
+      if (!pid || !script || (state.activeProjectId && pid !== state.activeProjectId) || state.longformPolishBusy) return;
+      const fields = new Map();
+      const chapters = script.chapters.map((chapter, ci) => {
+        if (onlyChapter !== null && ci !== onlyChapter) return null;
+        const number = chapter.index || ci + 1;
+        const lines = (chapter.narration_blocks || []).map((block, bi) => {
+          const field = document.querySelector(`[data-lf-blk="${ci}:${bi}"]`);
+          if (!field?.value.trim()) return null;
+          fields.set(`${number}:${bi + 1}`, {field, original: field.value});
+          return {line: bi + 1, text: field.value.trim(), speaker: block.speaker || ''};
+        }).filter(Boolean);
+        return lines.length ? {chapter: number, title: chapter.chapter_title || '', lines} : null;
+      }).filter(Boolean);
+      if (!chapters.length) {
+        feedback.textContent = 'Chưa có lời thoại để chuốt.';
+        return;
+      }
+      const current = () => state.longformTabProjectId === pid && state.longformTabChapters === script &&
+        (!state.activeProjectId || state.activeProjectId === pid);
+      state.longformPolishBusy = true;
+      feedback.textContent = 'AI đang rà lời thoại…';
+      try {
+        const result = await api('/api/longform/polish-narration', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({chapters, vibe: state.longformTabVibe, brief: document.getElementById('lf-tab-note').value}),
+        });
+        if (!current()) return;
+        const edits = result.edits.map(edit => ({...edit, ...fields.get(`${edit.chapter}:${edit.line}`)})).filter(edit => edit.field);
+        const status = document.createElement('p');
+        status.textContent = [result.provider === 'codex_cli' ? 'Codex CLI' : 'Antigravity CLI', result.model,
+          edits.length ? `${edits.length} câu đề xuất` : 'Chưa có đề xuất thay đổi'].filter(Boolean).join(' · ');
+        feedback.replaceChildren(status);
+        if (!edits.length) return;
+        const list = document.createElement('ul');
+        list.className = 'my-2 space-y-2 break-words';
+        for (const edit of edits) {
+          const row = document.createElement('li');
+          row.className = 'rounded-lg border border-zinc-700 p-2';
+          row.textContent = `Chương ${edit.chapter} · Câu ${edit.line} · ${edit.original} → ${edit.text || 'Bỏ câu này'}`;
+          list.append(row);
+        }
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.className = 'min-h-11 px-3 rounded-lg bg-emerald-700 text-white font-semibold';
+        action.textContent = 'Dùng bản đề xuất';
+        let applied = false;
+        action.onclick = () => {
+          if (!current()) return;
+          if (edits.some(edit => edit.field.value !== (applied ? edit.text : edit.original))) {
+            status.textContent = 'Lời thoại đã thay đổi. Hãy chuốt lại để xem bản cập nhật.';
+            return;
+          }
+          for (const edit of edits) edit.field.value = applied ? edit.original : edit.text;
+          applied = !applied;
+          action.textContent = applied ? '↩️ Hoàn tác' : 'Dùng bản đề xuất';
+          status.textContent = applied ? 'Đã áp dụng vào ô lời thoại. Bấm Lưu Tất Cả để lưu cho project.' : 'Đã trả lại lời thoại trước khi chuốt.';
+        };
+        feedback.append(list, action);
+      } catch (error) {
+        if (current()) feedback.textContent = 'AI Chuốt lời thoại · ' + error.message;
+      } finally {
+        state.longformPolishBusy = false;
+      }
+    }
+
     async function saveLongformTabState() {
+      const pid = state.longformTabProjectId;
+      if (!pid || (state.activeProjectId && pid !== state.activeProjectId)) return;
       const title = document.getElementById('lf-tab-title')?.value?.trim() || '';
       const note = document.getElementById('lf-tab-note')?.value?.trim() || '';
       const ts = document.getElementById('lf-tab-title-style')?.value || '';
@@ -10689,10 +10772,11 @@
           }
         });
       }
-      await api('/api/longform/save', {
+      const saved = await api('/api/longform/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          project_id: pid,
           config: {
             vlog_title: title,
             product_note: note,
@@ -10705,8 +10789,13 @@
           },
           chapters_data: chData,
         }),
+      }).catch(error => {
+        toast('Lỗi lưu kịch bản · ' + error.message, 'error');
+        return null;
       });
-      toast('Đã lưu Tiêu đề, Brief, Cách đọc & Kịch bản Video dài!', 'success');
+      if (saved && pid === state.longformTabProjectId) {
+        toast('Đã lưu kịch bản. Chọn Giữ kịch bản trong Cấu hình Tạo Video Auto để xuất đúng lời đã duyệt.', 'success');
+      }
     }
 
     async function saveModalProjectBrief(mode = 'long') {
@@ -10752,6 +10841,7 @@
 
     const briefPolishRequests = new Map();
     const briefPolishBackups = new Map();
+    const briefPolishFeedback = new Map();
 
     function syncBriefPolishButtons() {
       const pid = getActiveModalProjectId();
@@ -10763,9 +10853,10 @@
       const btn = document.getElementById('btn-polish-lf-brief');
       if (btn) {
         btn.disabled = !ready || busy;
-        btn.textContent = busy ? '⏳ Đang chuốt...' : '✨ AI Chuốt';
+        btn.textContent = busy ? '⏳ Đang chuốt...' : '✨ AI Chuốt Brief';
       }
       document.getElementById('btn-undo-lf-brief')?.classList.toggle('hidden', !ready || busy || !briefPolishBackups.has(pid));
+      document.getElementById('lf-brief-feedback').textContent = busy ? 'Đang biên tập Brief…' : (briefPolishFeedback.get(pid) || '');
     }
 
     async function polishModalProjectBrief() {
@@ -10785,17 +10876,23 @@
         }),
       });
       briefPolishRequests.set(pid, request);
+      briefPolishFeedback.delete(pid);
       syncBriefPolishButtons();
       try {
         const res = await request;
-        if (getActiveModalProjectId() !== pid || ta.dataset.projectId !== pid || ta.value !== original) return;
+        if (getActiveModalProjectId() !== pid || ta.dataset.projectId !== pid || ta.value !== original) {
+          briefPolishFeedback.set(pid, 'Brief đã đổi hoặc bạn đã chuyển project. Bấm AI Chuốt Brief để chạy lại.');
+          return;
+        }
         if (res?.polished_text) {
           briefPolishBackups.set(pid, original);
           ta.value = res.polished_text;
           captureCurrentModalConfig(pid);
+          briefPolishFeedback.set(pid, ['Đã chuốt Brief', res.provider === 'codex_cli' ? 'Codex CLI' : 'Antigravity CLI', res.model].filter(Boolean).join(' · '));
           toast('AI đã chuốt Brief. Bấm Lưu nếu ưng ý hoặc Hoàn tác.', 'success');
         }
       } catch (e) {
+        briefPolishFeedback.set(pid, e.message);
         if (getActiveModalProjectId() === pid) toast('Lỗi AI chuốt Brief: ' + e.message, 'error');
       } finally {
         briefPolishRequests.delete(pid);
@@ -10809,6 +10906,7 @@
       if (ta?.dataset.projectId !== pid || briefPolishRequests.has(pid) || !briefPolishBackups.has(pid)) return;
       ta.value = briefPolishBackups.get(pid);
       briefPolishBackups.delete(pid);
+      briefPolishFeedback.delete(pid);
       captureCurrentModalConfig(pid);
       syncBriefPolishButtons();
       toast('Đã quay lại bản Brief gốc.', 'info');
@@ -11480,9 +11578,6 @@
     }
 
     function selectVlogSpeakerBadgeStyle() {
-      if (document.getElementById('auto-speaker-badge-style').value === 'speaker_pop_moments') {
-        document.getElementById('chk-longform-preserve-script').checked = true;
-      }
       syncVlogSpeakerBadgeHelp();
       if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
     }

@@ -2007,7 +2007,7 @@ def _build_batch_contact_sheets(
     preview_dir: Path,
     max_sheets: int = 2,
 ) -> list[dict[str, Any]]:
-    """Group all chapter frames into at most 1-2 multi-panel contact sheets so agy_cli Vision reads everything in 1-2 tool calls."""
+    """Build labelled sheets, sharing the frame budget across chapters."""
     if not specs:
         return []
     try:
@@ -2016,11 +2016,19 @@ def _build_batch_contact_sheets(
         return []
 
     preview_dir.mkdir(parents=True, exist_ok=True)
-    # Keep up to 16 frames total across at most 2 sheets (~8 frames/sheet)
-    trimmed = list(specs[:16])
-    n_sheets = 1 if len(trimmed) <= 8 else max(1, min(max_sheets, 2))
-    mid = (len(trimmed) + 1) // 2
-    chunks = [trimmed] if n_sheets == 1 else [trimmed[:mid], trimmed[mid:]]
+    chapters: dict[int, list[dict[str, Any]]] = {}
+    for spec in specs:
+        chapters.setdefault(spec.get("chapter_index", 1), []).append(spec)
+    budget = max(16, len(chapters))
+    chosen = [
+        id(group[depth]) for depth in range(max(map(len, chapters.values())))
+        for group in chapters.values() if depth < len(group)
+    ][:budget]
+    selected = set(chosen)
+    trimmed = [spec for spec in specs if id(spec) in selected]
+    n_sheets = max(1, min(max_sheets, 2), math.ceil(len(trimmed) / 8)) if len(trimmed) > 8 else 1
+    size = math.ceil(len(trimmed) / n_sheets)
+    chunks = [trimmed[i:i + size] for i in range(0, len(trimmed), size)]
 
     results: list[dict[str, Any]] = []
     for s_idx, chunk in enumerate(chunks, start=1):
@@ -2729,13 +2737,13 @@ def generate_longform_chapter_script(
             f"  * Vai diễn cặp đôi: {vibe_duo}\n"
             f"{persona_line}"
             '  * CẤM SẾN & CẤM SPAM GỌI TÊN + "ƠI": Tối đa 0–1 lần cả chương được gọi tên/kêu "ơi" (`"Huy ơi"`, `"Vy ơi"`, `"Anh ơi"`, `"Em ơi"`). Hai người đang đi cạnh nhau trò chuyện thật nên KHÔNG gọi tên kiểu diễn kịch ở đầu câu.\n'
-            '  * BẮT BUỘC PHẢN XẠ NỐI Ý (CÂU ĐÁP KHÔNG ĐƯỢC ĐỨNG ĐỘC LẬP): Lượt B PHẢI nối trực tiếp vào ý cuối của A bằng phản xạ tự nhiên đúng tông Vibe (VD: `"Ủa..."`, `"Ai dè..."`, `"Chuẩn luôn..."`, `"Chứ sao!"`, `"Khoan đã..."`, `"Hên là..."`, `"Thiệt luôn á?"`, `"Công nhận..."`) hoặc phản biện/trêu/bổ sung ngay chi tiết A vừa nhắc — TUYỆT ĐỐI CẤM 2 câu tường thuật rời rạc như 2 MC đọc luân phiên.\n'
+            '  * Chỉ thêm lượt đáp khi có chi tiết mới, hỏi điều người xem thực sự muốn biết, hoặc tạo tiếng cười từ tình huống. Bỏ lượt chỉ đồng tình, nhắc lại lời vừa nghe hay bảo người xem chờ cảnh kế.\n'
             '  * XƯNG HÔ LỒNG NHẸ GIỮA CÂU (~30% LƯỢT): Khi cần chủ ngữ, đặt đại từ nhẹ nhàng ở giữa câu (`anh/em`, `tụi mình`, `ông/tôi`, `cậu/tớ` đúng vai của Vibe & Persona) thay vì kêu tên đầu câu.\n'
             '  * Trong JSON trả về BẮT BUỘC có trường `"dialogue_cast": {"A": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}, "B": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}}` để hiển thị nhãn phụ đề & sticker người đang nói.\n'
             '  * Mỗi phần tử trong `"narration_blocks"` BẮT BUỘC có trường `"speaker": "A"` hoặc `"speaker": "B"`.\n'
             '  * Có thể thêm `"visual_highlight"` bằng `"reaction"`, `"comeback"` hoặc `"punchline"` cho một vài câu đắt khi đổi người nói. Chỉ đánh dấu câu tự nhiên đã cần cho kịch bản. Không thêm câu chỉ để tạo hiệu ứng.\n'
             f"  * Viết các lượt ĐỐI ĐÁP NGẮN GỌN ở cảnh B-roll (tham khảo {dlg_turns_target} lượt/chương; nếu Dồn dập, theo ngân sách từng chương bên dưới; 10–16 từ/lượt), gom thành các cụm tung hứng nhanh A↔B liên tiếp nhau (cách 1 cụm 0.25–0.45 `offset_ratio`) để tạo cảm giác trò chuyện thật cuốn hút.\n"
-            '  * CẤM độc thoại 3 lượt liên tiếp cùng 1 speaker, CẤM 2 người nói lặp ý nhau, và TUYỆT ĐỐI KHÔNG viết chữ "A:" hoặc "B:" vào trong `"text"`.\n'
+            '  * Một người có thể dẫn nhiều lượt liên tiếp. Hai người không nói lặp ý nhau. Đặt mã người nói trong speaker và giữ text chỉ gồm lời đọc.\n'
         )
         dialogue_blocks_schema = (
             '      "narration_blocks": [\n'
@@ -2770,7 +2778,7 @@ def generate_longform_chapter_script(
         else "- GIỌNG REVIEW NHẬT KÝ ĐỜI THƯỜNG: Viết như người bạn đang kể lại trải nghiệm thật — câu ngắn gãy gọn, có cảm nhận khen/chê thẳng thắn (VD đồ ăn ổn hay tạm, trời đẹp hay đổ mưa bất ngờ, điểm chấm vui nếu hợp ngữ cảnh), có chi tiết nhỏ đắt giá thay vì liệt kê lịch trình.\n"
     )
     _narration_density_rule = (
-        f"- ĐỘ DÀI & ĐỘ PHỦ ĐỐI THOẠI (BẮT BUỘC): Viết đủ {max(4, dlg_turns_target)} lượt thoại ngắn (10-15 từ/lượt) rải đều từ `offset_ratio` 0.06 đến 0.86; KHÔNG được co cụm chỉ viết 1-2 đoạn ở đầu chương kể cả khi gặp nhãn `[Thoại gốc >=30%]` (vì đó có thể chỉ là tiếng ồn nền/sảnh chờ) — tuyệt đối không để trống im lặng quá 15 giây liên tiếp.\n"
+        f"- NHỊP ĐỐI THOẠI: Tham khảo {dlg_turns_target} lượt/chương khi đủ chất liệu. Cho một người dẫn câu chuyện; người kia góp chi tiết mới, câu hỏi thật hoặc câu đùa có căn cứ. Chừa khoảng nghe tiếng hiện trường khi cảnh tự kể được.\n"
         if bool(dialogue_mode)
         else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, viết ít nhất {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
     )
@@ -2809,7 +2817,7 @@ def generate_longform_chapter_script(
         f"{vibe_writing_dna}"
         f"{dialogue_rules}"
         f"{bgm_prompt_rule}"
-        "- ĐỘ HOOK & GIỮ CHÂN (RETENTION): Đoạn mở đầu Chương 1 phải vào thẳng tình huống hoặc cảm xúc nổi bật (không mở bài lê thê). Cuối các Chương 1 đến Chương gần cuối cần có 1 câu dẫn nhẹ gợi tò mò sang chặng tiếp theo.\n"
+        "- MẠCH KỂ: Mở đầu bằng tình huống thật. Mỗi chương có một diễn biến, cảm nhận hoặc chi tiết đáng nhớ giúp người xem theo dõi hành trình. Nối chương khi có sự kiện liên quan. Tránh câu đệm về góc quay, màu ảnh, chất lượng hình, hoặc nhắc lại chữ vừa nghe trong tiếng gốc.\n"
         "- CHỐNG VĂN MẪU SÁO RỖNG (ANTI-CLICHÉ): TUYỆT ĐỐI TRÁNH các cụm nhàm chán như 'chuyến đi đáng nhớ', 'hành trình tuyệt vời', 'một ngày thật ý nghĩa', 'kỷ niệm không thể nào quên', 'hãy cùng mình khám phá'. Hãy tả đúng chi tiết thật đang thấy trên khung hình.\n"
         f"{_tone_rule_line}"
         f"{_spoken_style_rule}"
@@ -2972,12 +2980,14 @@ def generate_longform_chapter_script(
     if parsed_ai is None and (agy_caller is not None or cli_vision_caller is not None):
         sheet_lines: list[str] = []
         sheet_paths: list[Path] = []
+        pictured_chapters: set[int] = set()
         if preview_dir is not None:
             shutil.rmtree(preview_dir, ignore_errors=True)
             preview_dir.mkdir(parents=True, exist_ok=True)
             batch_sheets = _build_batch_contact_sheets(chapter_frame_specs, preview_dir, max_sheets=2)
             for bs in batch_sheets:
                 sheet_paths.append(Path(bs["path"]))
+                pictured_chapters.update(bs["chapters"])
                 ch_tag = ", ".join(f"C{c}" for c in bs["chapters"])
                 sheet_lines.append(f"- [Bảng ảnh tổng hợp {ch_tag} | {bs['frame_ids']}]: {bs['path']}")
             if not sheet_lines:
@@ -2994,16 +3004,20 @@ def generate_longform_chapter_script(
                             seek_sec=spec.get("seek_sec"),
                         ):
                             sheet_paths.append(out_jpg)
+                            pictured_chapters.add(ch_k)
                             sheet_lines.append(
                                 f"- [{spec.get('frame_id', f'F{idx_s:02d}')} | Chương {ch_k}]: {out_jpg}"
                             )
 
         agy_prompt = json_prompt
+        missing_chapters = [str(ch["index"]) for ch in chapters_plan if ch["index"] not in pictured_chapters]
+        if missing_chapters:
+            agy_prompt += "\nChưa gửi được ảnh cho chương " + ", ".join(missing_chapters) + ". Chỉ dùng chi tiết đã xác nhận hoặc chừa cảnh tự kể.\n"
         if sheet_lines:
             agy_prompt += (
                 "\n\n=== BẮT BUỘC XEM BẢNG ẢNH TỔNG HỢP TRƯỚC KHI TRẢ LỜI ===\n"
-                "Các ảnh dưới đây đã ghép sẵn toàn bộ khung hình các Chương theo ô (gắn nhãn F01 | Ch1...). "
-                "Hãy đọc 1-2 file bảng ảnh `.jpg` này rồi viết JSON đạo diễn đầy đủ, bám sát 100% bối cảnh thật trong ảnh và Brief (KHÔNG bịa chi tiết ngoài ảnh):\n"
+                "Các bảng ảnh chứa khung hình đại diện có nhãn F01 | Ch1... "
+                "Dùng đúng các mốc ảnh được cung cấp. Với chương thiếu ảnh, chỉ dùng Brief và lời gốc có căn cứ, hoặc để cảnh tự kể.\n"
                 + "\n".join(sheet_lines)
             )
         if preview_dir is not None:
@@ -3512,6 +3526,8 @@ def generate_longform_chapter_script(
                 "chapter_index": int(sp.get("chapter_index") or 1),
                 "segment_index": int(sp.get("segment_index") or 0),
                 "abs_path": str(sp.get("abs_path") or ""),
+                "seek_sec": sp.get("seek_sec"),
+                "duration_sec": float(sp.get("duration_sec") or 2.0),
                 "tl_start": float(sp.get("tl_start") or 0.0),
                 "tl_end": float(sp.get("tl_end") or 0.0),
             }
@@ -5786,12 +5802,15 @@ def render_vlog_remotion_overlays(
                         },
                         f"speaker_turn_{slot}_large.webm", windows[0][0], 1.2, loop_windows=windows,
                     )
-            for event in moments:
+            reactions = {"reaction": "cat", "comeback": "shiba", "punchline": "capybara"}
+            playful = vd.get("content_vibe") in ("pov_comedy", "vlog_genz") and sticker_density != "off"
+            for index, event in enumerate(moments):
                 slot = event["slot"]
                 duration = event["duration_sec"]
                 lead = event["lead_sec"]
                 motion = event["motion"]
-                file_key = f"{slot}_{motion}_{duration:.3f}_{lead:.3f}".replace(".", "_")
+                reaction = ("duck" if motion == "reaction" and index % 2 else reactions.get(motion)) if playful else None
+                file_key = f"{slot}_{motion}_{reaction or 'plain'}_{duration:.3f}_{lead:.3f}".replace(".", "_")
                 _render_one(
                     "VlogSpeakerBadge",
                     {
@@ -5799,6 +5818,7 @@ def render_vlog_remotion_overlays(
                         "lottieStem": stems[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot],
                         "accentColor": (color_a, color_b)[slot], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                        **({"reactionSticker": reaction} if reaction else {}),
                     },
                     f"speaker_pop_edge_large_{file_key}.webm", event["start_sec"], duration,
                 )

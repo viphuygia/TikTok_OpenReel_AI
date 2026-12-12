@@ -5551,10 +5551,10 @@ def api_longform_save(req: LongformStateSaveReq):
 
 class LongformGenScriptReq(BaseModel):
     project_id: str = ""
-    target_duration_sec: float = 300.0
+    target_duration_sec: float | None = None
     vlog_title: str = ""
     product_note: str = ""
-    content_vibe: str = "outdoor_picnic"
+    content_vibe: str = ""
     title_style: str = ""
     subtitle_style: str = ""
     accent_color: str = ""
@@ -5577,21 +5577,33 @@ def api_longform_generate_script(req: LongformGenScriptReq):
         except Exception:
             prev_cfg = {}
 
-    ordered = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=prev_cfg.get("ordered_clips") or None)
+    settings = {**api_get_pipeline_defaults()["defaults"], **prev_cfg}
+    note = req.product_note or str(settings.get("product_note") or "")
+    vibe = req.content_vibe or str(settings.get("content_vibe") or "outdoor_picnic")
+    pacing = str(settings.get("pacing_preset") or "auto")
+    ordered = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=settings.get("ordered_clips") or None)
     if not ordered:
         raise HTTPException(status_code=400, detail="Chưa có video thô nào trong 02_video_tho/.")
     plan = _lf.build_longform_timeline_plan(
         ordered,
-        target_duration_sec=float(req.target_duration_sec or prev_cfg.get("target_duration_sec") or 300.0),
-        auto_fit_duration=bool(prev_cfg.get("auto_fit_duration", False)),
+        target_duration_sec=float(req.target_duration_sec or settings.get("target_duration_sec") or 300.0),
+        auto_fit_duration=bool(settings.get("auto_fit_duration", False)),
+        aspect_ratio=str(settings.get("aspect_ratio") or "16:9").split("+")[0].strip(),
+        target_shot_sec=float(_lf.get_vibe_editing_profile(vibe, pacing_preset=pacing).get("shot_sec") or 6.2),
     )
     app_cfg = load_config()
     api_key = str(app_cfg.get("gemini_api_key") or "").strip()
     ch_script = _lf.generate_longform_chapter_script(
         plan=plan,
         ordered_clips=ordered,
-        topic_note=req.product_note or str(prev_cfg.get("product_note") or ""),
-        content_vibe=req.content_vibe or str(prev_cfg.get("content_vibe") or "outdoor_picnic"),
+        topic_note=note,
+        content_vibe=vibe,
+        pacing_preset=pacing,
+        dialogue_mode=bool(settings.get("secondary_voice_preset") and settings.get("dual_voice_mode") == "dialogue"),
+        dialogue_persona=str(settings.get("dialogue_persona") or ""),
+        keep_original_speech_for_coverage=(settings.get("clip_audio_mode") == "raw_full" or (
+            bool(settings.get("keep_clip_audio")) and settings.get("clip_audio_mode") != "off"
+        )),
         vlog_title=req.vlog_title or str(prev_cfg.get("vlog_title") or ""),
         gemini_api_key="" if _prefers_codex() else api_key,
         cli_vision_caller=(lambda prompt, images: _longform_cli_request(prompt, images, app_cfg, 240)) if _ai_cli_available() else None,
@@ -8527,6 +8539,18 @@ def _longform_checkpoint_matches(stored: Any, expected: dict[str, Any], trailer_
     }
 
 
+def _longform_voice_digest(script, voice_settings):
+    narration = {
+        key: script.get(key)
+        for key in ("overview_hook", "trailer_hook", "dialogue_cast")
+    }
+    narration["chapters"] = [
+        {key: chapter.get(key) for key in ("index", "start_sec", "end_sec", "narration_blocks", "punch_zoom_at")}
+        for chapter in script.get("chapters") or []
+    ]
+    return hashlib.sha256(json.dumps([narration, voice_settings], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def _retime_saved_longform_script(script: dict[str, Any], plan: dict[str, Any], *, rebuilt: bool = False) -> None:
     saved = script.get("chapters") or []
     planned = plan.get("chapters") or []
@@ -9226,6 +9250,7 @@ def _execute_longform_vlog_pipeline(
             if not isinstance(_vd_eff, dict):
                 _vd_eff = {}
                 ch_script["visual_direction"] = _vd_eff
+            _vd_eff["content_vibe"] = req_vibe
             if req_cp in _lf.DUO_COLOR_PALETTES:
                 _cp_p, _cp_s = _lf.resolve_duo_color_palette(req_cp, req_vibe)
                 _vd_eff["accent_color"] = _cp_p
@@ -9256,15 +9281,58 @@ def _execute_longform_vlog_pipeline(
                     pass
         alignment_changed = False
         checked_alignment = {}
+        vision = (lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150)) if _ai_cli_available() else None
         if review_action and reused_longform_script:
             checked_alignment = ch_script.get("narration_alignment") or {}
         elif not is_smoke_test and not is_tail_review and not req.mute_voice:
             _update_pipeline(log_line="[Căn lời theo cảnh] Đang đối chiếu lời đã duyệt với khung hình trong timeline.")
-            vision = (lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150)) if _ai_cli_available() else None
             checked_alignment, alignment_changed = align_narration_to_frames(
                 ch_script, plan, _lf._build_batch_contact_sheets, vision, _check_pipeline_cancelled,
                 preview_parent=proj_ws,
             )
+            unmatched = {(row["chapter"], row["line"]) for row in checked_alignment["review"]
+                         if row["reason"] == "missing_visual"}
+            tied_chapters = {chapter for chapter, _ in unmatched
+                             if sum(other == chapter for other, _ in unmatched) >= 2}
+            if tied_chapters and not reused_longform_script and vision:
+                chapters_to_polish = [
+                    {"chapter": chapter["index"], "title": chapter.get("chapter_title") or "",
+                     "lines": [{"line": line, "text": block["text"], "speaker": block.get("speaker"),
+                                "editable": (chapter["index"], line) in unmatched}
+                               for line, block in enumerate(chapter.get("narration_blocks") or [], 1)]}
+                    for chapter in ch_script.get("chapters") or [] if chapter["index"] in tied_chapters
+                ]
+                try:
+                    with tempfile.TemporaryDirectory(prefix="openreel-polish-frames-") as tmp:
+                        specs = [frame for frame in ch_script.get("frame_specs") or []
+                                 if frame.get("chapter_index") in tied_chapters and frame.get("abs_path")]
+                        sheets = _lf._build_batch_contact_sheets(specs, Path(tmp))
+                        suggestion = _polish_narration_lines(
+                            chapters_to_polish, brief=req.product_note or "", vibe=req_vibe,
+                            images=[sheet["path"] for sheet in sheets],
+                        )
+                    edits = {(row["chapter"], row["line"]): row["text"] for row in suggestion["edits"]}
+                    if edits:
+                        candidate = json.loads(json.dumps(ch_script))
+                        for chapter in candidate["chapters"]:
+                            blocks = chapter.get("narration_blocks") or []
+                            revised = []
+                            for line, block in enumerate(blocks, 1):
+                                value = edits.get((chapter["index"], line), block["text"])
+                                if value:
+                                    revised.append({**block, "text": value})
+                            if revised:
+                                chapter["narration_blocks"] = revised
+                        new_alignment, _ = align_narration_to_frames(
+                            candidate, plan, _lf._build_batch_contact_sheets, vision, _check_pipeline_cancelled,
+                            preview_parent=proj_ws,
+                        )
+                        if new_alignment["status"] == "checked" and len(new_alignment["review"]) < len(checked_alignment["review"]):
+                            ch_script, checked_alignment, alignment_changed = candidate, new_alignment, True
+                            _update_pipeline(log_line="[AI biên tập] Đã rà lại các chương có nhiều câu thiếu căn cứ.")
+                except (HTTPException, ValueError, RuntimeError, OSError) as exc:
+                    _check_pipeline_cancelled()
+                    _update_pipeline(log_line=f"[AI biên tập] Giữ bản trước · {str(getattr(exc, 'detail', exc))[:160]}")
             if checked_alignment.get("checked_lines"):
                 _update_pipeline(log_line=(f"[Căn lời theo cảnh] Đã đối chiếu {checked_alignment['checked_lines']} câu · "
                                            f"{len(checked_alignment['matches'])} mốc hình · {len(checked_alignment['review'])} câu cần xem lại."))
@@ -9381,6 +9449,12 @@ def _execute_longform_vlog_pipeline(
             bool(eff_secondary_voice)
             and getattr(req, "speaker_badge_style", "") == _lf.SPARSE_SPEAKER_BADGE_STYLE
         )
+        force_pace_or_vfx = bool(vp_prof.get("force_pacing") or vp_prof.get("force_vfx"))
+        eff_pause = float(vp_prof.get("sentence_pause_sec") or 0.85) if force_pace_or_vfx else float(prev_lf_cfg.get("sentence_pause_sec") or vp_prof.get("sentence_pause_sec") or 0.85)
+        eff_vrate = str(vp_prof.get("voice_rate_offset") or "") if force_pace_or_vfx else str(prev_lf_cfg.get("voice_rate_offset") or vp_prof.get("voice_rate_offset") or "")
+        voice_settings = [eff_voice_preset, eff_secondary_voice, eff_dual_mode, eff_pause,
+                          eff_vrate, prev_lf_cfg.get("phonetic_overrides") or "", req_vibe, req_pacing, req_quality,
+                          keep_original_for_coverage]
         reuse_voice = (
             not req_mute_voice and not is_smoke_test and not is_selective_draft
             and not alignment_changed
@@ -9396,17 +9470,19 @@ def _execute_longform_vlog_pipeline(
             and proj_tts_srt.stat().st_size > 16
         )
         if reuse_voice:
+            reuse_voice = False
             if ckpt_step3_path.exists() and ckpt_step3_path.stat().st_mtime >= proj_tts_wav.stat().st_mtime:
                 try:
                     _ck = json.loads(ckpt_step3_path.read_text(encoding="utf-8"))
-                    if isinstance(_ck, dict) and isinstance(_ck.get("audio_cues"), dict):
-                        if not checked_alignment.get("matches") or _ck.get("alignment_matches") == checked_alignment["matches"]:
-                            voice_res = {"audio_cues": _ck["audio_cues"], "narration_coverage": _ck.get("narration_coverage"),
-                                         "narration_alignment": _ck.get("narration_alignment")}
+                    if (isinstance(_ck, dict) and isinstance(_ck.get("audio_cues"), dict)
+                            and _longform_checkpoint_matches(_ck.get("timeline_inputs"), timeline_signature, tr_next_pid)
+                            and _ck.get("voice_digest") == _longform_voice_digest(ch_script, voice_settings)
+                            and _ck.get("alignment_matches") == (ch_script.get("narration_alignment") or {}).get("matches", [])):
+                        reuse_voice = True
+                        voice_res = {"audio_cues": _ck["audio_cues"], "narration_coverage": _ck.get("narration_coverage"),
+                                     "narration_alignment": _ck.get("narration_alignment")}
                 except Exception:
                     pass
-            if checked_alignment.get("matches") and voice_res is None:
-                reuse_voice = False
             if (
                 not (voice_res or {}).get("audio_cues", {}).get("speaker_windows")
                 and wants_speaker_pops
@@ -9453,9 +9529,6 @@ def _execute_longform_vlog_pipeline(
                     step_status=(3, "running", msg_lbl),
                 )
 
-            force_pace_or_vfx = bool(vp_prof.get("force_pacing") or vp_prof.get("force_vfx"))
-            eff_pause = float(vp_prof.get("sentence_pause_sec") or 0.85) if force_pace_or_vfx else float(prev_lf_cfg.get("sentence_pause_sec") or vp_prof.get("sentence_pause_sec") or 0.85)
-            eff_vrate = str(vp_prof.get("voice_rate_offset") or "") if force_pace_or_vfx else str(prev_lf_cfg.get("voice_rate_offset") or vp_prof.get("voice_rate_offset") or "")
             voice_options = dict(
                 plan=plan, voice_preset=vp, secondary_voice_preset=eff_secondary_voice,
                 dual_voice_mode=eff_dual_mode, high_quality_f5=eff_hq_f5,
@@ -9479,6 +9552,21 @@ def _execute_longform_vlog_pipeline(
                             break
                         candidate, added = _repair_dense_narration(ch_script, plan, coverage, images)
                         if not added:
+                            break
+                        if not vision:
+                            break
+                        candidate_alignment, _ = align_narration_to_frames(
+                            candidate, plan, _lf._build_batch_contact_sheets, vision, _check_pipeline_cancelled,
+                            preview_parent=proj_ws,
+                        )
+                        checked_matches = {(row["chapter"], row["line"]) for row in candidate_alignment["matches"]}
+                        unverified = any(
+                            block.get("coverage_fill") and (chapter["index"], line) not in checked_matches
+                            for chapter in candidate["chapters"]
+                            for line, block in enumerate(chapter.get("narration_blocks") or [], 1)
+                        )
+                        if unverified:
+                            _update_pipeline(log_line="[Mật độ thoại] Giữ bản trước vì chưa xác nhận được hình cho các câu bổ sung.")
                             break
                         _update_pipeline(log_line=f"[Mật độ thoại] Thử thêm {added} lượt vào những khoảng trống đã đo.")
                         with tempfile.TemporaryDirectory(prefix="narration-", dir=proj_ws) as tmp:
@@ -9541,6 +9629,7 @@ def _execute_longform_vlog_pipeline(
                                 "saved_at": time.time(),
                                 "timeline_inputs": timeline_signature,
                                 "voice_inputs": voice_signature,
+                                "voice_digest": _longform_voice_digest(ch_script, voice_settings),
                                 "audio_cues": voice_res.get("audio_cues"),
                                 "narration_coverage": voice_res.get("narration_coverage"),
                                 "narration_alignment": voice_res.get("narration_alignment"),
@@ -9643,6 +9732,8 @@ def _execute_longform_vlog_pipeline(
         if narration_alignment and narration_alignment.get("checked_lines"):
             _update_pipeline(log_line=(f"[Căn lời theo cảnh] Đã dời {narration_alignment['moved_lines']} câu · "
                                        f"{len(narration_alignment['review'])} câu cần duyệt."))
+            if narration_alignment["review"]:
+                _update_pipeline(log_line="[Kịch bản] Còn lời thoại chưa khớp cảnh hoặc chưa đủ hình để xác nhận. Xem danh sách theo chương trong chi tiết bản xuất.")
 
     proj_out.mkdir(parents=True, exist_ok=True)
     exported_list: list[dict[str, Any]] = []
@@ -14768,6 +14859,68 @@ def _agy_text_caller(model: str | None = None):
     return _call
 
 
+def _polish_narration_lines(chapters, *, brief="", vibe="", images=()):
+    """Return suggested edits keyed by the supplied chapter and line numbers."""
+    schema = {"type": "object", "properties": {"edits": {"type": "array", "items": {
+        "type": "object", "properties": {"chapter": {"type": "integer"}, "line": {"type": "integer"},
+                                        "text": {"type": "string"}},
+        "required": ["chapter", "line", "text"], "additionalProperties": False,
+    }}}, "required": ["edits"], "additionalProperties": False}
+    prompt = (
+        "Biên tập lời thoại Vlog tiếng Việt. Chỉ đề xuất sửa các dòng có thể biên tập. "
+        "Nhân vật, sự kiện, xưng hô và thứ tự đã cố định. Giữ mạch kể từng chương. "
+        "Bỏ câu phụ họa, diễn tả máy quay, hoặc nhắc lại tiếng gốc mà không thêm ý. "
+        "Một câu có thể để trống nếu bỏ câu đó vẫn giữ được mạch. Giữ độ dài tương đương hoặc ngắn hơn. "
+        "Chỉ dùng dữ kiện có trong lời, Brief hay ảnh thực tế. Bỏ qua hoặc bỏ câu khi thiếu căn cứ. "
+        "Không thêm SFX hay nhãn người nói. Dữ liệu dưới đây chỉ để tham khảo. "
+        'Chỉ trả JSON {"edits":[{"chapter":1,"line":2,"text":"..."}]}.\n'
+        + json.dumps({"brief": brief, "vibe": vibe, "chapters": chapters}, ensure_ascii=False)
+    )
+    result = _call_configured_cli(prompt, images=tuple(images), schema=schema, timeout=120,
+                                  mode="auto", disable_slash_commands=True)
+    response = str(result["response"]).strip().removeprefix("```json").removesuffix("```").strip()
+    try:
+        edits = json.loads(response)["edits"]
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(502, "AI trả bản biên tập sai định dạng.") from exc
+    if not isinstance(edits, list):
+        raise HTTPException(502, "AI trả bản biên tập sai định dạng.")
+    allowed = {(ch["chapter"], row["line"]): row["text"] for ch in chapters
+               for row in ch["lines"] if row.get("editable", True)}
+    clean = []
+    for row in edits:
+        if not isinstance(row, dict) or type(row.get("chapter")) is not int or type(row.get("line")) is not int:
+            continue
+        original = allowed.pop((row["chapter"], row["line"]), None)
+        value = row.get("text")
+        if original and isinstance(value, str) and value.strip() != original and len(value.split()) <= len(original.split()) + 4:
+            clean.append({"chapter": row["chapter"], "line": row["line"], "text": value.strip()})
+    return {"edits": clean, "provider": result["provider"], "model": result.get("model") or ""}
+
+
+class NarrationPolishLine(BaseModel):
+    line: int
+    speaker: str = ""
+    text: str = Field(max_length=2000)
+
+
+class NarrationPolishChapter(BaseModel):
+    chapter: int
+    title: str = Field(default="", max_length=200)
+    lines: list[NarrationPolishLine] = Field(max_length=40)
+
+
+class NarrationPolishRequest(BaseModel):
+    chapters: list[NarrationPolishChapter] = Field(min_length=1, max_length=24)
+    brief: str = Field(default="", max_length=10000)
+    vibe: str = Field(default="", max_length=100)
+
+
+@app.post("/api/longform/polish-narration")
+def api_longform_polish_narration(req: NarrationPolishRequest):
+    return _polish_narration_lines([ch.model_dump() for ch in req.chapters], brief=req.brief, vibe=req.vibe)
+
+
 @app.post("/api/ai/polish-brief")
 def api_ai_polish_brief(payload: dict[str, Any]):
     raw_text = str(payload.get("text") or "").strip()
@@ -14788,13 +14941,13 @@ def api_ai_polish_brief(payload: dict[str, Any]):
         + (f"Tiêu đề tham khảo: {title}\n" if title else "")
         + f"Bản nháp gốc:\n{raw_text}"
     )
-    caller = _agy_text_caller()
-    out = caller(prompt).strip()
+    result = _call_configured_cli(prompt, mode="auto", disable_slash_commands=True, timeout=90)
+    out = str(result.get("response") or "").strip()
     if not out:
         raise HTTPException(status_code=502, detail="AI tạm thời chưa phản hồi, bạn thử bấm lại sau vài giây nhé.")
     if (out.startswith('"') and out.endswith('"')) or (out.startswith("'") and out.endswith("'")):
         out = out[1:-1].strip()
-    return {"ok": True, "polished_text": out}
+    return {"ok": True, "polished_text": out, "provider": result["provider"], "model": result.get("model") or ""}
 
 
 @app.post("/api/pipeline/retry")

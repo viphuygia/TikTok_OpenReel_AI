@@ -8,6 +8,24 @@ import longform_vlog
 
 
 class LongformMasterTailTest(unittest.TestCase):
+    def test_contact_sheet_budget_keeps_later_chapters(self):
+        from PIL import Image
+
+        def extract_fixture(_clip, _duration, output, *, seek_sec=None):
+            Image.new("RGB", (48, 32), "#728041").save(output, "JPEG")
+            return True
+
+        specs = [
+            {"frame_id": f"C{chapter}F{frame}", "chapter_index": chapter}
+            for chapter in range(1, 7) for frame in range(1, 5)
+        ]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                longform_vlog, "_extract_clip_preview_frame_jpg", side_effect=extract_fixture):
+            sheets = longform_vlog._build_batch_contact_sheets(specs, Path(tmp))
+        self.assertEqual(len(sheets), 2)
+        self.assertEqual({chapter for sheet in sheets for chapter in sheet["chapters"]}, set(range(1, 7)))
+        self.assertEqual(sum(len(sheet["frame_ids"].split(",")) for sheet in sheets), 16)
+
     def test_vibes_keep_only_explicit_static_overlays(self):
         static_assets = {
             "retro_nostalgia": ("paper_texture_warm.png", 0.12),

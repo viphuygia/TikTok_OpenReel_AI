@@ -97,6 +97,7 @@ export type VlogSpeakerBadgeProps = {
   accentColor?: string;
   leadSec?: number;
   motion?: 'reaction' | 'comeback' | 'punchline';
+  reactionSticker?: 'cat' | 'shiba' | 'capybara' | 'duck';
   durationSec?: number;
   width?: number;
   height?: number;
