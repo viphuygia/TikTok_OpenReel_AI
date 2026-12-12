@@ -1393,6 +1393,7 @@ class OneClickPipelineReq(BaseModel):
     hide_subtitles: bool = False
     subtitle_lang: str = "vi"
     pacing_preset: str = "auto"
+    cut_pace: str = "linked"
     pause_for_narration_review: bool = False
     enable_motion_zoom: bool = False
     disable_vibe_filter: bool = False
@@ -5591,7 +5592,7 @@ def api_longform_generate_script(req: LongformGenScriptReq):
         target_duration_sec=float(req.target_duration_sec or settings.get("target_duration_sec") or 300.0),
         auto_fit_duration=bool(settings.get("auto_fit_duration", False)),
         aspect_ratio=str(settings.get("aspect_ratio") or "16:9").split("+")[0].strip(),
-        target_shot_sec=float(_lf.get_vibe_editing_profile(vibe, pacing_preset=pacing).get("shot_sec") or 6.2),
+        target_shot_sec=_lf.vlog_cuts.shot_seconds(settings.get("cut_pace"), _lf.get_vibe_editing_profile(vibe, pacing_preset=pacing)),
     )
     app_cfg = load_config()
     api_key = str(app_cfg.get("gemini_api_key") or "").strip()
@@ -7823,6 +7824,7 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
         "duration_sec": dur_sec,
         "content_vibe": str(getattr(jreq, "content_vibe", "") or ""),
         **{key: getattr(jreq, key, None) for key in AI_JOB_DEFAULTS},
+        "cut_pace": getattr(jreq, "cut_pace", "linked"),
         "pacing_preset": str(getattr(jreq, "pacing_preset", "auto") or "auto"),
         "title_style": str(getattr(jreq, "title_style", "auto") or "auto"),
         "subtitle_style": str(getattr(jreq, "subtitle_style", "auto") or "auto"),
@@ -8588,7 +8590,7 @@ def _repair_dense_narration(
 
 _LONGFORM_TIMELINE_FIELDS = {
     "target_duration_sec", "auto_fit_duration", "aspect_ratio", "quality_preset", "content_vibe",
-    "pacing_preset", "overview_enabled", "overview_mode", "overview_duration_sec", "trailer_enabled",
+    "pacing_preset", "cut_pace", "overview_enabled", "overview_mode", "overview_duration_sec", "trailer_enabled",
     "trailer_next_project_id", "trailer_clip_rels", "trailer_label",
 }
 
@@ -8813,7 +8815,7 @@ def _execute_longform_vlog_pipeline(
     if req_vibe == "learned_dna":
         req_vibe = "outdoor_picnic"
     req_pacing = str(getattr(req, "pacing_preset", "auto") or "auto").strip().lower()
-    if req_pacing not in ("auto", "chill", "fast", "turbo"):
+    if req_pacing not in ("auto", "chill", "balanced", "fast", "turbo"):
         req_pacing = "auto"
     vp_prof = _lf.get_vibe_editing_profile(req_vibe, pacing_preset=req_pacing)
     req_quality = str(getattr(req, "quality_preset", "auto_source") or "auto_source").strip()
@@ -9103,6 +9105,7 @@ def _execute_longform_vlog_pipeline(
 
         ckpt_step1_path = proj_ws / ("_smoke_step1_plan.json" if is_smoke_test else "_lf_step1_plan.json")
         timeline_signature = {
+            "cut_version": 2,
             **({"speech_timeline_version": 2} if ov_enabled else {}),
             "settings": _longform_checkpoint_settings({
                 **req.model_dump(mode="json", include=_LONGFORM_TIMELINE_FIELDS),
@@ -9112,7 +9115,7 @@ def _execute_longform_vlog_pipeline(
             **({"series_ending": ending} if series_target["kind"] != "standalone" or req.trailer_enabled else {}),
             "main": _longform_source_signature(ordered),
             "trailer": _longform_source_signature(tr_clips),
-            "shot_sec": float(vp_prof.get("shot_sec") or 6.2),
+            "shot_sec": _lf.vlog_cuts.shot_seconds(req.cut_pace, vp_prof),
             "shot_jitter_sec": shot_jitter_sec,
         }
         resume_requested = not is_smoke_test and bool(req.resume_from_checkpoint)
@@ -9147,7 +9150,7 @@ def _execute_longform_vlog_pipeline(
                 aspect_ratio=req_aspect,
                 quality_preset=req_quality,
                 shot_jitter_sec=shot_jitter_sec,
-                target_shot_sec=float(vp_prof.get("shot_sec") or 6.2),
+                target_shot_sec=_lf.vlog_cuts.shot_seconds(req.cut_pace, vp_prof),
                 overview_enabled=ov_enabled,
                 overview_duration_sec=ov_dur_sec,
                 overview_mode=ov_mode,
@@ -9161,6 +9164,11 @@ def _execute_longform_vlog_pipeline(
                 progress_cb=_lf_intel_progress,
                 cancel_event=PIPELINE_CANCEL_EVENT,
             )
+            if not is_smoke_test and not is_selective_draft:
+                main_length = plan["main_window"][1] - plan["main_window"][0]
+                gap = main_length - plan.get("requested_main_sec", main_length)
+                if abs(gap) > 3:
+                    _update_pipeline(log_line=f"[Thời lượng] Phần chính {main_length:.1f}s · lệch mục tiêu {gap:+.1f}s.")
             if is_smoke_test:
                 plan = _lf.build_smoke_test_plan(plan, max_sec=smoke_sec)
                 _update_pipeline(
@@ -9369,6 +9377,19 @@ def _execute_longform_vlog_pipeline(
                 "video_title": req_vlog_title, "trailer_hook": tr_hook_in,
             }
         if ch_script is None:
+            if not is_smoke_test and _ai_cli_available() and not plan.get("_director_cut_applied"):
+                try:
+                    swaps = _lf.choose_story_shots(
+                        plan, req.product_note or "", req_vibe,
+                        lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150),
+                        _check_pipeline_cancelled,
+                    )
+                    if swaps:
+                        plan["director_swaps"] = swaps
+                        _update_pipeline(log_line=f"[Đạo diễn] AI chọn {swaps} góc thay thế trước khi viết lời.")
+                except Exception as exc:
+                    _check_pipeline_cancelled()
+                    _update_pipeline(log_line=f"[Đạo diễn] Dùng lựa chọn theo hình và âm gốc ({exc}).")
             _step2_sec_v = str(getattr(req, "secondary_voice_preset", "") or "").strip()
             _step2_dmode = str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower()
             _step2_persona = str(getattr(req, "dialogue_persona", "") or "").strip()
@@ -9436,7 +9457,9 @@ def _execute_longform_vlog_pipeline(
             clips_by_path[seg["abs_path"]] for seg in plan["segments"]
             if not seg.get("is_overview") and not seg.get("is_trailer") and seg.get("abs_path") in clips_by_path
         ])
-        if dc_res.get("shifted_chapters") or dc_res.get("speed_ramps"):
+        if plan.get("director_holds"):
+            _update_pipeline(log_line=f"[Đạo diễn] Giữ lâu hơn {plan['director_holds']} cảnh trọng tâm.")
+        if dc_res.get("shifted_chapters") or dc_res.get("speed_ramps") or plan.get("director_holds") or plan.get("director_swaps"):
             _update_pipeline(
                 log_line=f"[AI Director Cut] Dời ranh giới {dc_res.get('shifted_chapters', 0)} chương · Tua nhanh B-roll {dc_res.get('speed_ramps', 0)} cảnh theo chỉ đạo AI."
             )
@@ -9529,6 +9552,7 @@ def _execute_longform_vlog_pipeline(
             "aspect_ratio": req_aspect,
             "content_vibe": req_vibe,
             "pacing_preset": req_pacing,
+            "cut_pace": req.cut_pace,
             "pause_for_narration_review": req.pause_for_narration_review,
             "last_title_style": str(vd_saved.get("title_style") or ""),
             "last_subtitle_style": str(vd_saved.get("subtitle_style") or ""),
@@ -9940,6 +9964,11 @@ def _execute_longform_vlog_pipeline(
         if narration_alignment is None and checked_alignment:
             narration_alignment = {"status": checked_alignment["status"], "checked_lines": checked_alignment["checked_lines"],
                                    "moved_lines": 0, "review": checked_alignment["review"]}
+        if narration_alignment and not is_selective_draft and not req_mute_voice:
+            plan = {**plan, "segments": [dict(shot) for shot in plan["segments"]]}
+            _lf.vlog_cuts.align_picture(plan, narration_alignment, checked_alignment.get("matches", []))
+            if narration_alignment.get("held_shots"):
+                _update_pipeline(log_line=f"[Căn hình theo lời] Kéo dài {narration_alignment['held_shots']} cảnh theo giọng đọc.")
         if narration_alignment and narration_alignment.get("checked_lines"):
             _update_pipeline(log_line=(f"[Căn lời theo cảnh] Đã dời {narration_alignment['moved_lines']} câu · "
                                        f"{len(narration_alignment['review'])} câu cần duyệt."))
@@ -10288,6 +10317,7 @@ def _execute_longform_vlog_pipeline(
                 "target_duration_sec": actual_target,
                 "content_vibe": eff_vibe,
                 "pacing_preset": eff_pacing,
+                "cut_pace": spec.get("cut_pace", "linked") if snap else req.cut_pace,
                 "mute_voice": req_mute_voice,
                 "hide_subtitles": req_hide_subs,
                 "subtitle_lang": req_sub_lang,
@@ -10381,6 +10411,7 @@ def _execute_longform_vlog_pipeline(
                 "color_preset": eff_color_preset,
                 "content_vibe": eff_vibe,
                 "pacing_preset": eff_pacing,
+                "cut_pace": spec.get("cut_pace", "linked") if snap else req.cut_pace,
                 "accent_color": str(vd.get("accent_color") or "#F59E0B"),
                 "sticker_density": eff_sticker_density,
                 "sticker_style": eff_sticker_style,
@@ -10432,6 +10463,25 @@ def _execute_longform_vlog_pipeline(
         _record_render_history(project_ws, out_mp4.name, lf_meta)
         if bool(getattr(req, "auto_render_360p", False)):
             _render_auto_480p(proj_root, out_mp4)
+        try:
+            proxy = _review_480_path(proj_root, out_mp4.name)
+            review = proxy if proxy.is_file() else out_mp4
+            _update_pipeline(message="Kiểm tra chuyển cảnh và thời lượng…")
+            report = _lf.vlog_cuts.inspect_output(review, _lf.find_binary("ffmpeg"), PIPELINE_CANCEL_EVENT,
+                                                  probe_media(review).get("fps") or 30)
+            shots = [s for s in ar_plan["segments"] if not s.get("is_overview") and not s.get("is_trailer")]
+            report["short"] = sum(s["duration"] < 1.5 for s in shots)
+            report["repeats"] = len(shots) - len({(s.get("abs_path"), s["start"], s["end"]) for s in shots})
+            report["speech_cuts"] = sum(any(abs(b-s["timeline_end"]) < .02 for a,b in s.get("speech_windows_tl", [])) for s in shots)
+            report["plan_delta"] = round(report["seconds"] - actual_target, 2)
+            if ar_plan.get("requested_main_sec") and not (is_smoke_test or is_selective_draft):
+                report["main_delta"] = round(sum(s["duration"] for s in shots) - ar_plan["requested_main_sec"], 2)
+            lf_meta["cut_review"] = report
+            _record_render_history(project_ws, out_mp4.name, lf_meta)
+            _update_pipeline(log_line=f"[Kiểm tra] Đen {len(report['dark'])} · Trắng {len(report['white'])} · Lặp {report['repeats']} · Cảnh ngắn {report['short']} · Sát lời gốc {report['speech_cuts']} · Lệch kế hoạch {report['plan_delta']:+}s")
+        except Exception as exc:
+            _check_pipeline_cancelled()
+            _update_pipeline(log_line=f"[Kiểm tra] Chưa đo được chuyển cảnh: {exc}")
         exported = {"filename": out_mp4.name, "aspect_ratio": cur_ar, "duration_sec": render_res.get("duration_sec")}
         if not req_mute_voice and narration_coverage and narration_coverage.get("target_pct") is not None:
             exported["narration_coverage"] = {key: narration_coverage.get(key)
@@ -11450,7 +11500,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
         if isinstance(pc.get("ordered_clips"), list):
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
-            "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset",
+            "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
             "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
@@ -12676,7 +12726,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
     "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
-    "content_vibe", "pacing_preset", "pause_for_narration_review", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",

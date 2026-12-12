@@ -1,0 +1,53 @@
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import longform_vlog as vlog
+import vlog_cuts
+
+
+class VlogCutsTest(unittest.TestCase):
+    def test_single_45_minute_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source.mp4"
+            subprocess.run([vlog.find_binary("ffmpeg"), "-v", "error", "-f", "lavfi", "-i",
+                            "testsrc2=size=96x54:rate=1:duration=2700", "-g", "2",
+                            "-c:v", "libx264", "-preset", "ultrafast", str(path)], check=True)
+            clip = dict(abs_path=str(path), rel_path=path.name, duration_sec=2700, order=1)
+            with patch.object(vlog, "analyze_project_media_intel", return_value={}):
+                plan = vlog.build_longform_timeline_plan([clip], target_duration_sec=600,
+                    target_shot_sec=2.1, overview_enabled=False, cache_dir=Path(tmp))
+            shots = plan["segments"]
+            self.assertGreater(len(shots), 16)
+            self.assertGreater(shots[-1]["end"], 2650)
+            self.assertAlmostEqual(sum(s["duration"] for s in shots), 600, delta=3)
+            self.assertTrue(all(a["end"] <= b["start"] for a,b in zip(shots, shots[1:])))
+            with patch.object(vlog_cuts, "samples", side_effect=AssertionError):
+                self.assertGreater(len(vlog_cuts.source_samples(path, tmp, "ffmpeg", None)), 2600)
+
+    def test_hold_preserves_chapter_and_original_speech(self):
+        shots = [dict(start=0, end=3, duration=3, timeline_start=3*i, timeline_end=3*i+3,
+                      chapter_index=1, hold_room=1) for i in range(2)]
+        shots[1]["has_speech"] = True
+        self.assertFalse(vlog_cuts.hold_shot(shots, 0, 1))
+        shots[1]["has_speech"] = False
+        report = {"visual_holds": [[1, 1, 3, 1]]}
+        vlog_cuts.align_picture({"segments": shots}, report, [{"shown_sec": 3.5}])
+        self.assertEqual(shots[0]["duration"], 3)
+        vlog_cuts.align_picture({"segments": shots}, report, [])
+        self.assertEqual([s["duration"] for s in shots], [4, 2])
+        self.assertEqual(shots[0]["timeline_end"], shots[1]["timeline_start"])
+        self.assertEqual(shots[1]["timeline_end"], 6)
+
+    def test_director_chooses_only_offered_b_roll(self):
+        shot = dict(start=1, end=4, duration=3, clip_duration_sec=15, timeline_start=0,
+                    timeline_end=3, abs_path="a.mp4", chapter_index=1, hold_room=6)
+        dialogue = dict(shot, has_speech=True)
+        with patch.object(vlog, "_build_batch_contact_sheets", return_value=[
+                dict(frame_ids="P1A, P1B", path=Path("sheet.jpg"))]):
+            count = vlog.choose_story_shots({"segments": [shot, dialogue]}, "", "movie_recap",
+                lambda *_: {"response": '{"use_b":[1,1,2,99]}'}, lambda: None)
+        self.assertEqual(count, 1)
+        self.assertEqual((shot["start"], shot["end"], dialogue["start"]), (4, 7, 1))

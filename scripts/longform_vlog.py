@@ -22,6 +22,7 @@ from typing import Any
 import wave
 
 import numpy as np
+import vlog_cuts
 import soundfile as sf
 
 import style_dna as _sd
@@ -496,7 +497,6 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "force_vfx": True,
         "motion_zoom": True,
         "vignette": True,
-        "flash_cut": True,
         "chapter_sfx": True,
     },
     "field_report": {
@@ -519,7 +519,6 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "force_vfx": True,
         "motion_zoom": True,
         "vignette": True,
-        "flash_cut": True,
         "chapter_sfx": True,
     },
     "pov_comedy": {
@@ -542,7 +541,6 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "force_vfx": True,
         "motion_zoom": True,
         "vignette": False,
-        "flash_cut": True,
         "chapter_sfx": True,
     },
     "creative_internet": {
@@ -564,7 +562,6 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "force_vfx": True,
         "motion_zoom": True,
         "vignette": False,
-        "flash_cut": True,
         "chapter_sfx": True,
     },
     "cinematic_deep": {
@@ -690,7 +687,6 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "accent_color": "#F97316",
         "force_vfx": True,
         "motion_zoom": True,
-        "flash_cut": True,
         "chapter_sfx": True,
     },
     "rpg_quest": {
@@ -712,7 +708,6 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "accent_color": "#A855F7",
         "force_vfx": True,
         "motion_zoom": True,
-        "flash_cut": True,
         "chapter_sfx": True,
     },
     "movie_recap": {
@@ -734,7 +729,6 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "force_vfx": True,
         "motion_zoom": True,
         "vignette": True,
-        "flash_cut": True,
         "chapter_sfx": True,
     },
     "docu_natgeo": {
@@ -957,6 +951,8 @@ def _snap_segments_to_speech_pauses(segments: list[dict[str, Any]], ffmpeg_bin: 
                 ov_total += ov
                 if ov >= 0.8:
                     has_long_speech = True
+        if speech_intervals:
+            seg["next_audio_sec"] = min((max(en, a) for a, b in speech_intervals if b > en), default=clip_dur)
         seg["has_speech"] = bool(has_long_speech and ov_total >= 0.35 * seg_dur)
 
 
@@ -1224,7 +1220,7 @@ def analyze_project_media_intel(
                                 str(wav_p),
                             ],
                             capture_output=True,
-                            timeout=45,
+                            timeout=max(45, float(clip.get("duration_sec") or 0) / 15),
                         )
                         if r.returncode != 0 or not wav_p.exists() or wav_p.stat().st_size <= 1024:
                             continue
@@ -1237,6 +1233,7 @@ def analyze_project_media_intel(
                         utterances: list[dict[str, Any]] = []
                         sp_sec = 0.0
                         for ws in segs_gen:
+                            _chk_cancel()
                             txt = re.sub(r"\s+", " ", str(getattr(ws, "text", "") or "")).strip()
                             no_sp = float(getattr(ws, "no_speech_prob", 0.0) or 0.0)
                             if _is_whisper_hallucination(txt, no_speech_prob=no_sp):
@@ -1250,6 +1247,7 @@ def analyze_project_media_intel(
                         cached_clips[cache_key] = entry
                         dirty = True
                     except Exception:
+                        _chk_cancel()
                         continue
         finally:
             if w_model is not None:
@@ -1455,12 +1453,22 @@ def build_longform_timeline_plan(
             if alloc_dur <= max(6.5, shot_step * 1.4):
                 n_shots = 1
             else:
-                n_shots = max(2, min(16, int(round(alloc_dur / shot_step))))
+                n_shots = max(2, int(round(alloc_dur / shot_step)))
 
             per_shot = max(min_shot, min(max_shot, alloc_dur / n_shots))
-            # Pick highlight sub-shots evenly distributed chronologically across usable_span
+            selections = None
+            speech = (intel_by_path.get(str(c["abs_path"])) or {}).get("speech_segments") or []
+            if c_dur >= 60 and n_shots > 1:
+                per_shot = min(per_shot, usable_span / n_shots)
+                if callable(progress_cb):
+                    progress_cb(c["order"], len(ordered_clips), f"Tìm cảnh trong {c['rel_path']}")
+                frames = vlog_cuts.source_samples(Path(c["abs_path"]), cache_dir, find_binary("ffmpeg"), cancel_event)
+                if frames is not None and len(frames) >= c_dur * .9:
+                    selections = vlog_cuts.select_shots(frames, usable_start, usable_span, n_shots, per_shot, speech)
             for si in range(n_shots):
-                if usable_span <= per_shot * n_shots + 0.5:
+                if selections is not None:
+                    st, dur_s = next(selections)
+                elif usable_span <= per_shot * n_shots + 0.5:
                     st = usable_start + si * (usable_span / n_shots)
                     dur_s = min(per_shot, usable_end - st)
                 else:
@@ -1475,7 +1483,7 @@ def build_longform_timeline_plan(
                         st = _pick_best_visual_start(Path(c["abs_path"]), slot_st, slot_en, per_shot)
                     dur_s = min(per_shot, usable_end - st)
                 min_clip_sec = 1.8 if shot_step < 2.6 else 2.5
-                dur_s = round(max(min_clip_sec, dur_s), 2)
+                dur_s = round(max(1.6 if selections else min_clip_sec, dur_s), 2)
                 en = round(min(c_dur, st + dur_s), 2)
                 if en - st < 1.5:
                     continue
@@ -1562,6 +1570,15 @@ def build_longform_timeline_plan(
             if best_en > en + 0.04:
                 seg["end"] = round(best_en, 2)
                 seg["duration"] = round(max(0.5, best_en - st), 2)
+
+    for pos, shot in enumerate(segments):
+        boundary = min(shot["clip_duration_sec"], shot.pop("next_audio_sec", shot["clip_duration_sec"]))
+        if pos+1 < len(segments) and segments[pos+1]["abs_path"] == shot["abs_path"]:
+            boundary = min(boundary, segments[pos+1]["start"])
+        for phrase in (intel_by_path.get(str(shot["abs_path"])) or {}).get("speech_segments") or []:
+            if phrase["end"] > shot["end"]:
+                boundary = min(boundary, phrase["start"])
+        shot["hold_room"] = max(0, round(boundary - shot["end"], 2))
 
     # Assign timeline timestamps and clean Chapters
     cursor = 0.0
@@ -1856,6 +1873,7 @@ def build_longform_timeline_plan(
         "target_resolution": [target_w, target_h],
         "target_duration_sec": actual_total,
         "raw_total_duration_sec": round(total_raw, 2),
+        "requested_main_sec": eff_target,
         "main_window": [round(main_start, 2), round(main_end, 2)],
         "overview_window": overview_window,
         "overview_mode": overview_mode_clean,
@@ -2831,6 +2849,7 @@ def generate_longform_chapter_script(
         "- PHONG CÁCH ĐẠO DIỄN: Nếu Chủ đề/Ghi chú có chỉ định vai diễn đột phá (như Thám tử điều tra, POV Hài hước, Phóng sự kịch tính...), hãy nhập vai TRIỆT ĐỂ giọng điệu đó (đặt câu hỏi bí ẩn, châm biếm duyên dáng hoặc dẫn dắt hồi hộp); nếu không chỉ định thì giữ giọng kể chuyện tự nhiên.\n"
         "- QUYỀN ĐẠO DIỄN TOÀN DIỆN:\n"
         '  * Bạn tự thiết kế 3-6 `visual_cues` (sticker/chỉ dẫn sáng tạo) mỗi chương xoay vòng đa dạng giữa `pointer` (mũi tên trỏ vào vật thể/bảng hiệu), `route_tracker` (lộ trình đi/bay), `reaction_bubble` (bình luận nổi), `rating_card` (thẻ chấm điểm/thông số vui), `context_note` (ghi chú ngắn); CÓ THỂ đặt tại BẤT KỲ TỌA ĐỘ NÀO TRONG KHUNG HÌNH (`"target_x": 15..85`, `"target_y": 18..72`, `"show_arrow": true`) để chỉ thẳng và giải thích vật thể đang quay (thùng xốp, tô bún, bảng delay, xe VF3...); chọn emoji riêng hợp ngữ cảnh (tránh lạm dụng `✨`), kèm `at_sec` và `duration_sec` (`2.5` đến `5.5` giây).\n'
+        "  * `hold_frame_id`: chọn một ID ảnh trong chương cho hành động quan trọng hoặc kết quả cần giữ lâu hơn. Để trống nếu không cần.\n"
         "  * `chapter_shift_shots` (số nguyên `-2..+2`, Chương 1 luôn `0`): dời ranh giới đầu chương nếu thấy cảnh đầu hiện tại vẫn thuộc diễn biến chương trước.\n"
         "  * `sfx_transition`: chọn hiệu ứng chuyển chương (`whoosh | swoosh_soft | pop | camera_shutter | vine_boom | dramatic_boom | none`).\n"
         "  * `speed_cues`: gợi ý tua nhanh `1.5` đến `2.8` (VD: `[{\"frame_id\": \"F03\", \"speed\": 2.0}]`) CHỈ cho cảnh B-roll không thoại như lái xe/di chuyển dài.\n"
@@ -2860,7 +2879,7 @@ def generate_longform_chapter_script(
         '      "index": 1,\n'
         '      "chapter_title": "TÊN CHƯƠNG NGẮN (<= 26 ký tự)",\n'
         '      "chapter_subtitle": "Mô tả nhanh 1 dòng (<= 45 ký tự)",\n'
-        '      "chapter_shift_shots": 0,\n'
+        '      "hold_frame_id": "", "chapter_shift_shots": 0,\n'
         '      "bgm_track": "keep",\n'
         '      "sfx_transition": "whoosh",\n'
         '      "speed_cues": [],\n'
@@ -3437,6 +3456,7 @@ def generate_longform_chapter_script(
                 "chapter_title": c_title,
                 "chapter_subtitle": c_sub,
                 "chapter_shift_shots": chap_shift,
+                "hold_frame_id": str(ai_ch.get("hold_frame_id") or "").strip().upper(),
                 "bgm_track": clean_bgm,
                 "sfx_transition": clean_sfx_tr,
                 "speed_cues": clean_speed_cues,
@@ -4537,6 +4557,7 @@ def build_longform_voice_and_srt(
     visual_matches: dict[int, dict[int, dict[str, Any]]] = {}
     for match in visual_report.get("matches", []):
         visual_matches.setdefault(match["chapter"], {})[match["line"]] = match
+    visual_holds = []
     timing_notes = list(visual_report.get("review", []))
     moved_turns = 0
     for ch_idx in sorted(blocks_by_chap.keys()):
@@ -4662,6 +4683,13 @@ def build_longform_voice_and_srt(
                     break
             else:
                 rejected.append(line)
+        for line, at, length in placements:
+            match = chapter_matches.get(line)
+            if not match or at < match["shown_sec"] - .8 or at > match["end_sec"]:
+                continue
+            extra = round(at + length - match["end_sec"], 3)
+            if extra > .05:
+                visual_holds.append([ch_idx, line, match["end_sec"], extra])
         moved_turns += moved
         chapter_lines = next((ch.get("narration_blocks", []) for ch in chapters_all if ch.get("index") == ch_idx), [])
         for line in rejected:
@@ -4892,6 +4920,7 @@ def build_longform_voice_and_srt(
             "status": visual_report.get("status", "unavailable"),
             "checked_lines": visual_report.get("checked_lines", 0),
             "moved_lines": moved_turns,
+            "visual_holds": visual_holds,
             "review": timing_notes,
         } if visual_report else None,
         "narration_coverage": measure_narration(
@@ -6479,6 +6508,51 @@ def promote_hook_clip_to_overview(plan: dict[str, Any], chapter_script: dict[str
     return True
 
 
+def choose_story_shots(plan, brief, vibe, vision, check_cancelled):
+    """Compare alternate takes in unused source time before writing the script."""
+    eligible = [s for s in plan["segments"]
+                if not (s.get("is_overview") or s.get("is_trailer") or s.get("has_speech")
+                        or s.get("speech_windows_tl") or s.get("keep_original_speech"))
+                and s.get("hold_room", 0) >= s["duration"] + .5]
+    if not eligible:
+        return 0
+    chosen = [eligible[i] for i in np.linspace(0, len(eligible)-1, min(8, len(eligible)), dtype=int)]
+    specs = []
+    for number, shot in enumerate(chosen, 1):
+        for side, offset in (("A", 0), ("B", shot["duration"])):
+            specs.append(dict(frame_id=f"P{number}{side}", chapter_index=shot["chapter_index"],
+                              tl_start=shot["timeline_start"], tl_end=shot["timeline_end"],
+                              abs_path=shot["abs_path"], duration_sec=shot["clip_duration_sec"],
+                              seek_sec=shot["start"] + offset + .5*shot["duration"]))
+    with tempfile.TemporaryDirectory() as folder:
+        check_cancelled()
+        sheets = _build_batch_contact_sheets(specs, Path(folder))
+        ids = {fid.strip() for sheet in sheets for fid in sheet["frame_ids"].split(",")}
+        pairs = [i for i in range(1, len(chosen)+1) if {f"P{i}A", f"P{i}B"} <= ids]
+        if not pairs:
+            return 0
+        images = tuple(sheet["path"] for sheet in sheets)
+        prompt = (
+            "Đạo diễn vlog. Mỗi cặp P1A/P1B, P2A/P2B... là hai lựa chọn cho cùng một vị trí. "
+            "Chọn B chỉ khi kể rõ diễn biến, hành động hoặc kết quả hơn A, tránh trùng hình với cảnh bên cạnh. "
+            'Trả duy nhất JSON {"use_b":[1,3]} gồm số thứ tự các cặp chọn B. '
+            f"Vibe {vibe}. Brief {brief}. Bảng ảnh: " + ", ".join(map(str, images))
+        )
+        check_cancelled()
+        result = vision(prompt, images)
+        check_cancelled()
+        decisions = (_extract_json_block(str(result.get("response") or "")) or {}).get("use_b")
+        if not isinstance(decisions, list):
+            return 0
+        selected = {n for n in decisions if type(n) is int and n in pairs}
+        for n in selected:
+            shot = chosen[n-1]
+            shot["start"] = shot["end"]
+            shot["end"] = round(shot["start"] + shot["duration"], 2)
+            shot["hold_room"] = round(shot["hold_room"] - shot["duration"], 2)
+        return len(selected)
+
+
 def apply_ai_director_cut(plan: dict[str, Any], chapter_script: dict[str, Any]) -> dict[str, int]:
     """Apply AI director creative decisions (chapter boundary shifts + B-roll speed ramps) safely with A/V sync preserved."""
     if plan.get("_director_cut_applied"):
@@ -6555,6 +6629,12 @@ def apply_ai_director_cut(plan: dict[str, Any], chapter_script: dict[str, Any]) 
     for ch in ai_chaps:
         if not isinstance(ch, dict):
             continue
+        focus = fspecs_by_id.get(str(ch.get("hold_frame_id") or "").upper())
+        if focus and focus.get("chapter_index") == ch.get("index"):
+            pos = seg_by_num.get(focus.get("segment_index"))
+            if pos is not None and pos not in touched_seg_pos and vlog_cuts.hold_shot(segs, pos, min(1.5, segs[pos].get("hold_room", 0))):
+                touched_seg_pos.update((pos, pos+1))
+                plan["director_holds"] = plan.get("director_holds", 0) + 1
         for sc in (ch.get("speed_cues") or []):
             if not isinstance(sc, dict):
                 continue
@@ -7784,7 +7864,6 @@ def render_longform_ffmpeg_vlog(
     ]
     if disable_vibe_filter:
         color_preset = "natural"
-    use_flash = bool(vp_prof.get("flash_cut"))
     ffmpeg_bin = find_binary("ffmpeg")
     ffprobe_bin = find_binary("ffprobe")
     res_wh = plan.get("target_resolution") or [1920, 1080]
@@ -7862,6 +7941,7 @@ def render_longform_ffmpeg_vlog(
         import hashlib
 
         sig_payload = {
+            "cut_version": 2,
             "segs": [
                 [
                     str(s.get("abs_path") or ""),
@@ -7933,11 +8013,6 @@ def render_longform_ffmpeg_vlog(
                 not (pz_en < seg_tl_st or pz_st > seg_tl_en) for pz_st, pz_en in punch_zoom_wins
             )
             seg_out = (seg_dir / f"seg_{idx:04d}.part.mkv") if seg_cache_dir is not None else seg_final
-            fade_part = (
-                ",fade=t=in:st=0:d=0.20:color=white"
-                if (seg.get("is_chapter_start") and idx > 1)
-                else ("" if seg.get("is_flash_cut") else (",fade=t=in:st=0:d=0.14" if (use_flash and idx > 1) else ""))
-            )
             color_filter = COLOR_PRESET_FILTERS.get(str(color_preset or "natural"), COLOR_PRESET_FILTERS["natural"])
             _auto_broll_zoom = (not use_zoom) and (not seg.get("has_speech")) and dur >= 3.0 and (idx % 3 == 0) and max(target_w, target_h) <= 2200
             _eff_zoom = use_zoom or _auto_broll_zoom
@@ -7980,7 +8055,7 @@ def render_longform_ffmpeg_vlog(
                         f"{c_hdr_prefix}scale=w='max(2,trunc(min({target_w},{target_h}*dar)/2)*2)':"
                         f"h='max(2,trunc(min({target_h},{target_w}/dar)/2)*2)':flags={_scale_flags},"
                         f"fps=30{_sharpen_part},{color_filter}{vig_expr}{grain_expr},"
-                        f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=0x18181d,setsar=1,fps=30,format=yuv420p{fade_part}"
+                        f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=0x18181d,setsar=1,fps=30,format=yuv420p"
                     )
                 else:
                     if layout_mode == "center":
@@ -7989,7 +8064,7 @@ def render_longform_ffmpeg_vlog(
                         f"crop='trunc(min(iw,ih*{target_w}/{target_h})/2)*2':'trunc(min(ih,iw*{target_h}/{target_w})/2)*2':'(iw-ow)/2':'{crop_y}',"
                         f"{c_hdr_prefix}"
                         f"scale={target_w}:{target_h}:flags={_scale_flags},fps=30{zoom_expr}{_sharpen_part},"
-                        f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p{fade_part}"
+                        f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p"
                     )
                 c_silent = bool(keep_clip_audio and (is_sped or bool(seg.get("is_flash_cut")) or not _has_audio_stream(ffprobe_bin, cand_p)))
 

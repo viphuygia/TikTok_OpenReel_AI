@@ -847,13 +847,20 @@
             </div>
           </div>
             <div id="wrap-auto-pacing" class="min-w-0">
-              <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">⚡ Tiết tấu &amp; Độ dày thoại <span class="hidden md:inline text-zinc-400">(Điều chỉnh nhịp)</span></label>
+              <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">⚡ Nhịp &amp; độ dày lời thoại <span class="hidden md:inline text-zinc-400">(Điều chỉnh nhịp)</span></label>
               <select id="auto-pacing-preset" onchange="syncNarrationReviewOption()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                 <option value="auto" selected>✨ Tự động theo Vibe (Mặc định)</option>
                 <option value="chill">🌿 Chậm rãi / Nhiều khoảng thở (Chill)</option>
-                <option value="balanced">🎬 Năng động vừa — Cắt nhanh, nghe rõ tiếng gốc (Khuyên dùng)</option>
+                <option value="balanced">🎬 Năng động vừa · Nghe rõ tiếng gốc</option>
                 <option value="fast">⚡ Nhanh &amp; Dày thoại (~145 từ/phút)</option>
                 <option value="turbo">🔥 Dồn dập · Mục tiêu phủ 75–85% B-roll</option>
+              </select>
+              <label for="auto-cut-pace" class="block text-[11px] text-cyan-300 font-medium mb-1 mt-2">✂️ Nhịp cắt cảnh</label>
+              <select id="auto-cut-pace" class="min-h-11 md:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                <option value="linked">🔗 Theo nhịp lời thoại</option>
+                <option value="slow">🌿 Thong thả · khoảng 7 giây/cảnh</option>
+                <option value="balanced">🎬 Vừa · khoảng 4–5 giây/cảnh</option>
+                <option value="fast">⚡ Nhanh · khoảng 2–3 giây/cảnh</option>
               </select>
               <div id="longform-narration-review" class="mt-1" hidden>
                 <label class="inline-flex min-h-11 items-center gap-2 text-xs text-zinc-200">
@@ -1542,7 +1549,7 @@
             <select id="qedit-vibe" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100"></select>
           </div>
           <div>
-            <label class="block text-[11px] text-amber-300 mb-1">⚡ Tiết tấu &amp; Độ dày thoại</label>
+            <label class="block text-[11px] text-amber-300 mb-1">⚡ Nhịp &amp; độ dày lời thoại</label>
             <select id="qedit-pacing" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100"></select>
           </div>
           <div>
@@ -8272,6 +8279,7 @@
         auto_render_360p: fullCfg.auto_render_360p,
         content_vibe: fullCfg.content_vibe,
         pacing_preset: fullCfg.pacing_preset,
+        cut_pace: fullCfg.cut_pace || "linked",
         ...(state.pipelineCategory === 'long_vlog' ? { pause_for_narration_review: fullCfg.pause_for_narration_review } : {}),
         voice_preset: fullCfg.voice_preset,
         secondary_voice_preset: fullCfg.secondary_voice_preset || '',
@@ -9363,7 +9371,7 @@
       }
       const changesTimeline = Object.keys(updates).some(key => [
         'ordered_clips', 'target_duration_sec', 'auto_fit_duration', 'aspect_ratio', 'quality_preset',
-        'content_vibe', 'pacing_preset', 'overview_enabled', 'overview_mode', 'overview_duration_sec',
+        'content_vibe', 'pacing_preset', 'cut_pace', 'overview_enabled', 'overview_mode', 'overview_duration_sec',
         'trailer_enabled', 'trailer_next_project_id', 'trailer_clip_rels', 'trailer_label',
       ].includes(key));
       if (qCtx.sourceType !== 'local' && qCtx.initial.pipeline_category === 'long_vlog'
@@ -9748,6 +9756,7 @@
         mix_engines: false,
         aspect_ratio: document.getElementById('auto-aspect-ratio')?.value || '16:9',
         content_vibe: document.getElementById('auto-content-vibe')?.value || (isLong ? 'outdoor_picnic' : 'learned_dna'),
+        cut_pace: document.getElementById('auto-cut-pace').value || 'linked',
         pacing_preset: document.getElementById('auto-pacing-preset')?.value || 'auto',
         pause_for_narration_review: isLong && !!document.getElementById('chk-pause-narration-review')?.checked,
         voice_preset: document.getElementById('auto-tts-engine')?.value || 'f5_clone_default',
@@ -9891,6 +9900,7 @@
         const targetOpt = vibeSel ? Array.from(vibeSel.options).find((o) => o.value === cfg.content_vibe && !o.disabled && !o.hidden) : null;
         if (targetOpt) setVal('auto-content-vibe', cfg.content_vibe);
       }
+      setVal('auto-cut-pace', cfg.cut_pace || 'linked');
       setVal('auto-pacing-preset', cfg.pacing_preset || 'auto');
       setChk('chk-pause-narration-review', cfg.pause_for_narration_review === true);
       syncNarrationReviewOption();
@@ -9965,6 +9975,7 @@
         product_note: savedCfg.product_note || '',
         target_duration_sec: savedCfg.target_duration_sec || base.target_duration_sec || 300,
         quality_preset: savedCfg.quality_preset || base.quality_preset || 'auto_source',
+        cut_pace: savedCfg.cut_pace || base.cut_pace || 'linked',
         pacing_preset: savedCfg.pacing_preset || base.pacing_preset || 'auto',
         pause_for_narration_review: savedCfg.pause_for_narration_review ?? base.pause_for_narration_review ?? false,
         portrait_landscape_mode: savedCfg.portrait_landscape_mode || base.portrait_landscape_mode || 'auto',
@@ -11527,6 +11538,7 @@
         content_vibe,
         content_vibes: typeof getSelectedMultiVibes === 'function' ? getSelectedMultiVibes() : [],
         pacing_preset,
+        cut_pace: document.getElementById('auto-cut-pace').value || 'linked',
         pause_for_narration_review: pauseForNarrationReview,
         short_content_mode: shortContentMode,
         pipeline_category: state.pipelineCategory || 'short_tiktok',
@@ -14863,6 +14875,8 @@
       const subLangMap = { vi: 'Tiếng Việt', bilingual: 'Song ngữ Việt – Anh', en: 'Tiếng Anh' };
       const vibeTxt = m.content_vibe ? getVibeLabel(m.content_vibe) : '';
       const pacingTxt = m.pacing_preset ? getPacingLabel(m.pacing_preset) : '';
+      const cutLabel = Array.from(document.getElementById('auto-cut-pace').options).find(o => o.value === m.cut_pace)?.text;
+      const qc = m.cut_review;
       const colorTxt = m.disable_vibe_filter ? 'Màu gốc (Tắt bộ lọc)' : (m.color_preset || '');
       const durTxt = m.duration_sec ? `${m.duration_sec}s` : '';
       const privacyParts = [];
@@ -14903,6 +14917,10 @@
         aiErrs.length ? `⚠️ Lỗi AI chi tiết:\n  - ${aiErrs.join('\n  - ')}` : '',
         m.insert_clip_warning ? `⚠️ Cảnh báo clip chèn: ${m.insert_clip_warning}` : '',
         vibeTxt ? `🎭 Vibe: ${vibeTxt}` : '',
+        cutLabel && m.pipeline_category === 'long_vlog' ? `✂️ Nhịp cắt cảnh · ${cutLabel}` : '',
+        qc ? `🔎 Chuyển cảnh cần xem · Tối ${qc.dark.length} · Sáng ${qc.white.length} · Lặp ${qc.repeats} · Dưới 1,5s ${qc.short} · Sát lời gốc ${qc.speech_cuts}` : '',
+        qc && (qc.dark.length || qc.white.length) ? `Mốc nghi chớp (giây) · ${[...qc.dark,...qc.white].sort((a,b)=>a-b).slice(0,8).join(', ')}` : '',
+        qc && Math.abs(qc.main_delta) > 3 ? `⚠️ Phần chính lệch ${qc.main_delta}s so với mục tiêu` : '',
         pacingTxt ? `⚡ Tiết tấu: ${pacingTxt}` : '',
         `🎙️ Giọng đọc: ${m.voice_preset || ''}${secVoiceTxt}${m.mute_voice ? ' (Đã tắt)' : ''}${m.clip_audio_mode === 'raw_full' ? ' · Giữ nguyên âm gốc 100%' : (m.keep_clip_audio ? ' · Giữ âm gốc (Auto-Duck)' : '')}`,
         m.source_audio_cleanup_count ? '🎧 Đã xử lý âm gốc · ' + m.source_audio_cleanup_count + ' clip' : '',
