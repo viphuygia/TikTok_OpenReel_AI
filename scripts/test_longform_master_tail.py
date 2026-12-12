@@ -2,11 +2,73 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import longform_vlog
 
 
 class LongformMasterTailTest(unittest.TestCase):
+    def test_vibes_keep_only_explicit_static_overlays(self):
+        static_assets = {
+            "retro_nostalgia": ("paper_texture_warm.png", 0.12),
+            "daily_story": ("paper_texture_warm.png", 0.12),
+            "detective_mystery": ("grid_hud_overlay.png", 0.15),
+            "field_report": ("grid_hud_overlay.png", 0.15),
+            "rpg_quest": ("grid_hud_overlay.png", 0.15),
+        }
+        with tempfile.TemporaryDirectory() as tmp, patch.object(longform_vlog, "PROJECT_ROOT", Path(tmp)):
+            overlays = Path(tmp) / "assets" / "overlays"
+            overlays.mkdir(parents=True)
+            for asset in ("paper_texture_warm.png", "grid_hud_overlay.png", "light_leak_warm.mp4", "light_leak_cool.mp4"):
+                (overlays / asset).touch()
+            for vibe in {*longform_vlog.VIBE_EDITING_PROFILES, *static_assets, "unknown_vibe"}:
+                with self.subTest(vibe=vibe):
+                    asset, opacity = static_assets.get(vibe, (None, 0.0))
+                    self.assertEqual(longform_vlog._resolve_vibe_overlay_asset(vibe), (overlays / asset if asset else None, opacity))
+
+    def test_chapter_start_preserves_footage_color(self):
+        ffmpeg = longform_vlog.find_binary("ffmpeg")
+        if not ffmpeg or not longform_vlog.find_binary("ffprobe"):
+            self.skipTest("FFmpeg and FFprobe are required")
+
+        def pixel_at(path, second):
+            return subprocess.check_output([
+                ffmpeg, "-v", "error", "-ss", str(second), "-i", str(path),
+                "-vf", "scale=1:1,format=rgb24", "-frames:v", "1", "-f", "rawvideo", "-",
+            ])
+
+        for aspect, vibe, width, height, color in (
+            ("9:16", "pov_comedy", 180, 320, "0x43A3BE"),
+            ("16:9", "cinematic_deep", 320, 180, "0x965CBD"),
+        ):
+            with self.subTest(aspect=aspect, vibe=vibe), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                base, output = root / "base.mp4", root / "final.mp4"
+                subprocess.run([
+                    ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"color=c={color}:s={width}x{height}:r=30:d=4",
+                    "-f", "lavfi", "-i", "sine=frequency=400:duration=4", "-c:v", "libx264", "-c:a", "aac", str(base),
+                ], check=True)
+                plan = {
+                    "segments": [{}],
+                    "target_resolution": [width, height],
+                    "target_duration_sec": 4,
+                    "main_window": [0, 4],
+                    "chapters": [{"start_sec": 0, "end_sec": 1}, {"start_sec": 1, "end_sec": 4}],
+                    "aspect_ratio": aspect,
+                }
+                rendered = longform_vlog.render_longform_ffmpeg_vlog(
+                    plan, None, None, None, output, keep_clip_audio=True,
+                    content_vibe=vibe, reuse_base_video_path=base,
+                )
+                self.assertTrue(rendered["av_audit"]["ok"], rendered["av_audit"])
+                for second in (0.6, 1.5, 3.2):
+                    with self.subTest(second=second):
+                        source_pixel = pixel_at(base, second)
+                        rendered_pixel = pixel_at(output, second)
+                        self.assertEqual(len(rendered_pixel), 3)
+                        for source, actual in zip(source_pixel, rendered_pixel):
+                            self.assertAlmostEqual(actual, source, delta=4)
+
     def test_narration_ending_early_preserves_trailer(self):
         ffmpeg = longform_vlog.find_binary("ffmpeg")
         if not ffmpeg or not longform_vlog.find_binary("ffprobe"):

@@ -5137,23 +5137,17 @@ def _fill_chapter_visual_cue_gaps(
     return out
 
 
-def _resolve_vibe_overlay_asset(content_vibe: str) -> tuple[Path | None, str, float]:
-    """Select an ambient texture, HUD, or chapter light-leak overlay from assets/overlays/ matching the Vibe."""
+def _resolve_vibe_overlay_asset(content_vibe: str) -> tuple[Path | None, float]:
+    """Return an explicitly selected static texture or HUD for the vibe."""
     ov_dir = PROJECT_ROOT / "assets" / "overlays"
-    if not ov_dir.exists():
-        return (None, "", 0.0)
     vibe = str(content_vibe or "").strip().lower()
     if vibe in ("retro_nostalgia", "daily_story"):
-        p = ov_dir / "paper_texture_warm.png"
-        return (p if p.exists() else None, "image_texture", 0.12)
-    if vibe in ("detective_mystery", "field_report", "rpg_quest"):
-        p = ov_dir / "grid_hud_overlay.png"
-        return (p if p.exists() else None, "image_hud", 0.15)
-    if vibe in ("cinematic_deep", "docu_natgeo"):
-        p = ov_dir / "light_leak_cool.mp4"
-        return (p if p.exists() else None, "chapter_leak", 0.28)
-    p = ov_dir / "light_leak_warm.mp4"
-    return (p if p.exists() else None, "chapter_leak", 0.30)
+        path, opacity = ov_dir / "paper_texture_warm.png", 0.12
+    elif vibe in ("detective_mystery", "field_report", "rpg_quest"):
+        path, opacity = ov_dir / "grid_hud_overlay.png", 0.15
+    else:
+        return None, 0.0
+    return (path, opacity) if path.is_file() else (None, 0.0)
 
 
 def _sync_lottie_stickers_to_remotion_public() -> int:
@@ -8295,35 +8289,17 @@ def render_longform_ffmpeg_vlog(
                     )
                     cur_v = out_label
             if is_last_pass and (not bool(disable_vibe_filter)):
-                _ov_p, _ov_kind, _ov_op = _resolve_vibe_overlay_asset(content_vibe)
-                if _ov_p is not None and _ov_p.exists():
-                    if _ov_kind in ("image_texture", "image_hud"):
-                        comp_cmd.extend(["-loop", "1", "-t", f"{total_dur_ov + 0.5:.2f}", "-i", str(_ov_p)])
-                        _tex_idx = next_idx
-                        next_idx += 1
-                        filter_parts.append(
-                            f"[{_tex_idx}:v]scale={target_w}:{target_h}:flags=bilinear,setsar=1,format=yuva420p,colorchannelmixer=aa={_ov_op:.2f}[vtexov]"
-                        )
-                        filter_parts.append(f"[{cur_v}][vtexov]overlay=0:0:shortest=1[vbaseov]")
-                        cur_v = "vbaseov"
-                    elif _ov_kind == "chapter_leak":
-                        _ch_starts = [
-                            round(max(0.0, float(ch_it.get("start_sec") or 0.0)), 2)
-                            for ch_it in (plan.get("chapters") or [])
-                            if isinstance(ch_it, dict)
-                        ] or [0.0]
-                        _leak_en = "+".join(f"between(t,{cs:.2f},{cs + 1.8:.2f})" for cs in _ch_starts[:12])
-                        comp_cmd.extend(["-stream_loop", "-1", "-t", f"{total_dur_ov + 0.5:.2f}", "-i", str(_ov_p)])
-                        _lk_idx = next_idx
-                        next_idx += 1
-                        filter_parts.append(f"[{cur_v}]format=yuv420p[v_prelk]")
-                        filter_parts.append(
-                            f"[{_lk_idx}:v]scale={target_w}:{target_h}:flags=bilinear,setsar=1,fps=30,format=yuv420p[vlkov]"
-                        )
-                        filter_parts.append(
-                            f"[v_prelk][vlkov]blend=all_mode=screen:all_opacity={_ov_op:.2f}:shortest=1:enable='{_leak_en}'[vbaseov]"
-                        )
-                        cur_v = "vbaseov"
+                overlay_path, overlay_opacity = _resolve_vibe_overlay_asset(content_vibe)
+                if overlay_path is not None:
+                    comp_cmd.extend(["-loop", "1", "-t", f"{total_dur_ov + 0.5:.2f}", "-i", str(overlay_path)])
+                    texture_index = next_idx
+                    next_idx += 1
+                    filter_parts.append(
+                        f"[{texture_index}:v]scale={target_w}:{target_h}:flags=bilinear,setsar=1,"
+                        f"format=yuva420p,colorchannelmixer=aa={overlay_opacity:.2f}[vtexov]"
+                    )
+                    filter_parts.append(f"[{cur_v}][vtexov]overlay=0:0:shortest=1[vbaseov]")
+                    cur_v = "vbaseov"
             if is_last_pass and has_ass:
                 ass_esc = ass_file.as_posix().replace(":", "\\:")
                 filter_parts.append(f"[{cur_v}]ass='{ass_esc}'[vsub]")
