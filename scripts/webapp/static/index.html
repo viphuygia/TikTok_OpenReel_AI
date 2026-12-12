@@ -517,17 +517,16 @@
                   <option value="violet_cyan">🔮 Tím Neon + Xanh Cyan (Hiện đại · Phố đêm &amp; RPG)</option>
                 </select>
               </div>
-              <div>
-                <div class="flex items-center justify-between gap-2 mb-1 flex-wrap">
-                  <label class="text-[11px] text-amber-200 font-medium">📝 AI Brief / Nội dung &amp; Bối cảnh Vlog (Để AI viết sát cảnh &amp; đúng ý)</label>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" id="btn-undo-lf-brief" onclick="undoPolishProjectBrief()" class="hidden px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-[10px] font-semibold text-zinc-200" title="Quay lại bản gõ thô trước khi AI chuốt">↩️ Hoàn tác</button>
-                    <button type="button" id="btn-polish-lf-brief" onclick="polishModalProjectBrief()" class="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-[10px] font-semibold text-cyan-200">✨ AI Chuốt Brief</button>
-                    <span id="lf-brief-feedback" role="status" class="basis-full text-xs text-zinc-300"></span>
-                    <button type="button" id="btn-save-lf-brief" onclick="saveModalProjectBrief('long')" class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[10px] font-semibold text-amber-200">💾 Lưu</button>
-                  </div>
+              <div class="min-w-0 space-y-2">
+                <label for="longform-topic-note" class="block text-[11px] text-amber-200 font-medium">📝 Brief · Nội dung &amp; bối cảnh Vlog</label>
+                <p id="lf-brief-project" class="break-all text-xs text-zinc-300"></p>
+                <textarea id="longform-topic-note" rows="4" aria-describedby="lf-brief-project" placeholder="Mô tả chi tiết chuyến đi / bối cảnh, địa điểm, nhân vật, cảm xúc từng chặng, lưu ý từ cấm hoặc thông điệp muốn nhấn mạnh..." class="block w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-base sm:text-xs text-zinc-100 placeholder-zinc-500 leading-relaxed"></textarea>
+                <p id="lf-brief-feedback" role="status" class="whitespace-normal text-xs text-zinc-300 [overflow-wrap:anywhere]"></p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" id="btn-polish-lf-brief" onclick="polishModalProjectBrief()" class="min-h-11 whitespace-nowrap rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-3 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/35 disabled:opacity-60">✨ AI Chuốt Brief</button>
+                  <button type="button" id="btn-undo-lf-brief" onclick="undoPolishProjectBrief()" class="hidden min-h-11 whitespace-nowrap rounded-lg border border-zinc-600 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200 hover:bg-zinc-700">↩️ Hoàn tác</button>
+                  <button type="button" id="btn-save-lf-brief" onclick="saveModalProjectBrief('long')" class="min-h-11 whitespace-nowrap rounded-lg border border-amber-500/45 bg-amber-500/20 px-3 text-xs font-semibold text-amber-200 hover:bg-amber-500/35 disabled:opacity-60">💾 Lưu Brief</button>
                 </div>
-                <textarea id="longform-topic-note" rows="4" placeholder="Mô tả chi tiết chuyến đi / bối cảnh, địa điểm, nhân vật, cảm xúc từng chặng, lưu ý từ cấm hoặc thông điệp muốn nhấn mạnh..." class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 leading-relaxed"></textarea>
               </div>
               <label id="wrap-longform-preserve-script" class="flex items-center gap-2 text-cyan-200 cursor-pointer">
                 <input id="chk-longform-preserve-script" type="checkbox" class="rounded bg-zinc-800 border-cyan-500 text-cyan-500" />
@@ -10803,8 +10802,10 @@
       if (!pid) return toast('Chưa chọn Project!', 'warn');
       if (mode === 'long' && document.getElementById('longform-topic-note')?.dataset.projectId !== pid) return;
       const btn = document.getElementById(mode === 'short' ? 'btn-save-sf-story' : 'btn-save-lf-brief');
+      if (btn?.disabled) return;
       const origTxt = btn ? btn.textContent : '';
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang lưu...'; }
+      if (mode === 'long' && btn) btn.dataset.saving = 'true';
       try {
         const cfgPayload = mode === 'short'
           ? { short_story_note: document.getElementById('short-story-note')?.value?.trim() || '' }
@@ -10830,12 +10831,16 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ project_id: pid, config: cfgPayload }),
         });
-        captureCurrentModalConfig(pid);
+        if (getActiveModalProjectId() === pid) captureCurrentModalConfig(pid);
         toast(mode === 'short' ? `Đã lưu mô tả ngắn cho Project ${pid}!` : `Đã lưu Brief & cấu hình Project ${pid}!`, 'success');
       } catch (e) {
         toast('Lỗi lưu: ' + e.message, 'error');
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+        if (mode === 'long') {
+          if (btn) delete btn.dataset.saving;
+          syncBriefPolishButtons();
+        }
       }
     }
 
@@ -10848,7 +10853,8 @@
       const ta = document.getElementById('longform-topic-note');
       const ready = !!pid && ta?.dataset.projectId === pid;
       const saveBrief = document.getElementById('btn-save-lf-brief');
-      if (saveBrief && !saveBrief.disabled) saveBrief.textContent = pid ? 'Lưu Brief cho ' + pid : 'Lưu Brief';
+      saveBrief.disabled = !ready || saveBrief.dataset.saving === 'true';
+      document.getElementById('lf-brief-project').textContent = pid ? (ready ? 'Project · ' : 'Đang tải Brief · ') + pid : '';
       const busy = ready && briefPolishRequests.has(pid);
       const btn = document.getElementById('btn-polish-lf-brief');
       if (btn) {
