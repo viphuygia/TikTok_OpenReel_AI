@@ -58,7 +58,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from ai_cli import CODEX_EFFORT_PATTERN, call_codex_cli, find_codex_cli, get_codex_cli_status, list_codex_models
-from narration_coverage import DENSE_TARGET, MIN_FILL_SECONDS, apply_gap_suggestions
+from narration_coverage import DENSE_TARGET, MIN_FILL_SECONDS, apply_gap_suggestions, is_empty_commentary, prune_narration
 from narration_alignment import align_narration_to_frames
 
 
@@ -8347,6 +8347,7 @@ def _narration_review_token(*paths: Path) -> str:
 
 def _repair_dense_narration(
     script: dict[str, Any], plan: dict[str, Any], coverage: dict[str, Any], images: tuple[Path, ...],
+    *, brief: str = "", vibe: str = "", dialogue: bool = False,
 ) -> tuple[dict[str, Any], int]:
     import longform_vlog as lf
 
@@ -8395,16 +8396,21 @@ def _repair_dense_narration(
         })
     prompt = (
         "Bổ sung lời thoại tiếng Việt vào những khoảng thiếu của vlog. Đầu vào là các khoảng đã đo, "
-        "tóm tắt/chương và ảnh nếu có. Mỗi slot chỉ đề xuất một câu 5 đến max_words từ, không lặp lời đã có. "
-        "Chỉ dùng chi tiết kiểm chứng được từ lời đã có hoặc khung hình, bỏ qua slot thiếu căn cứ. "
+        "tóm tắt/chương và ảnh nếu có. Mỗi slot nhận một lượt nói 5 đến max_words từ. "
+        "Loại visual mô tả chi tiết cần thấy trong chính khoảng này. Loại contextual kể chuyện ngoài khung hình nhưng liên quan chủ đề, "
+        "chẳng hạn chia sẻ cách làm, sở thích, câu hỏi có phần đáp, hoặc một tình huống giả định nói rõ là tưởng tượng. "
+        "Không tự tạo kỷ niệm thật, địa điểm, sự kiện hoặc phản ứng của người thật. "
+        "Các slot lân cận trong cùng chương có thể nối thành mở–đáp–chốt. Một giọng kể theo mạch, hai giọng chỉ đổi lượt khi có ý mới. "
+        "Bỏ qua slot nếu chỉ nói được câu đệm, mô tả góc quay, nhắc chữ vừa nghe hoặc lặp lời đã có. "
         "Không sửa câu cũ, không thêm lời vào đoạn đã dành cho giọng gốc. "
-        'Trả JSON {"additions":[{"slot":1,"speaker":"A","text":"..."}]}.\n'
-        + json.dumps(context, ensure_ascii=False)
+        'Trả JSON {"additions":[{"slot":1,"speaker":"A","kind":"contextual","text":"..."}]}.\n'
+        + json.dumps({"brief": brief, "vibe": vibe, "dialogue": dialogue, "slots": context}, ensure_ascii=False)
     )
     schema = {"type": "object", "properties": {"additions": {"type": "array", "items": {
         "type": "object", "properties": {"slot": {"type": "integer"}, "speaker": {"type": "string", "enum": ["A", "B"]},
+                                        "kind": {"type": "string", "enum": ["visual", "contextual"]},
                                         "text": {"type": "string"}},
-        "required": ["slot", "speaker", "text"], "additionalProperties": False,
+        "required": ["slot", "speaker", "kind", "text"], "additionalProperties": False,
     }}}, "required": ["additions"], "additionalProperties": False}
     with tempfile.TemporaryDirectory(prefix="openreel-density-frames-") as scratch:
         frames_for_slots = lf._build_batch_contact_sheets(slot_frames, Path(scratch))
@@ -9288,10 +9294,10 @@ def _execute_longform_vlog_pipeline(
             _update_pipeline(log_line="[Căn lời theo cảnh] Đang đối chiếu lời đã duyệt với khung hình trong timeline.")
             checked_alignment, alignment_changed = align_narration_to_frames(
                 ch_script, plan, _lf._build_batch_contact_sheets, vision, _check_pipeline_cancelled,
-                preview_parent=proj_ws,
+                preview_parent=proj_ws, brief=req.product_note or "",
             )
             unmatched = {(row["chapter"], row["line"]) for row in checked_alignment["review"]
-                         if row["reason"] == "missing_visual"}
+                         if row["reason"] in ("missing_visual", "filler")}
             tied_chapters = {chapter for chapter, _ in unmatched
                              if sum(other == chapter for other, _ in unmatched) >= 2}
             if tied_chapters and not reused_longform_script and vision:
@@ -9325,7 +9331,7 @@ def _execute_longform_vlog_pipeline(
                                 chapter["narration_blocks"] = revised
                         new_alignment, _ = align_narration_to_frames(
                             candidate, plan, _lf._build_batch_contact_sheets, vision, _check_pipeline_cancelled,
-                            preview_parent=proj_ws,
+                            preview_parent=proj_ws, brief=req.product_note or "",
                         )
                         if new_alignment["status"] == "checked" and len(new_alignment["review"]) < len(checked_alignment["review"]):
                             ch_script, checked_alignment, alignment_changed = candidate, new_alignment, True
@@ -9333,6 +9339,16 @@ def _execute_longform_vlog_pipeline(
                 except (HTTPException, ValueError, RuntimeError, OSError) as exc:
                     _check_pipeline_cancelled()
                     _update_pipeline(log_line=f"[AI biên tập] Giữ bản trước · {str(getattr(exc, 'detail', exc))[:160]}")
+            if not reused_longform_script:
+                filler = {(row["chapter"], row["line"]) for row in checked_alignment.get("review", [])
+                          if row["reason"] == "filler"}
+                removed = prune_narration(
+                    ch_script, checked_alignment,
+                    lambda chapter, line, block: (chapter, line) in filler or is_empty_commentary(block.get("text") or ""),
+                )
+                if removed:
+                    alignment_changed = True
+                    _update_pipeline(log_line=f"[AI biên tập] Đã bỏ {removed} lượt thoại đệm trước khi tạo giọng.")
             if checked_alignment.get("checked_lines"):
                 _update_pipeline(log_line=(f"[Căn lời theo cảnh] Đã đối chiếu {checked_alignment['checked_lines']} câu · "
                                            f"{len(checked_alignment['matches'])} mốc hình · {len(checked_alignment['review'])} câu cần xem lại."))
@@ -9550,24 +9566,51 @@ def _execute_longform_vlog_pipeline(
                     for _ in range(2):
                         if coverage.get("target_met") is True or coverage["broll_pct"] is None:
                             break
-                        candidate, added = _repair_dense_narration(ch_script, plan, coverage, images)
+                        candidate, added = _repair_dense_narration(
+                            ch_script, plan, coverage, images, brief=req.product_note or "",
+                            vibe=req_vibe, dialogue=bool(eff_secondary_voice and eff_dual_mode == "dialogue"),
+                        )
                         if not added:
                             break
                         if not vision:
                             break
+                        prior_alignment = candidate.get("narration_alignment") or {}
                         candidate_alignment, _ = align_narration_to_frames(
                             candidate, plan, _lf._build_batch_contact_sheets, vision, _check_pipeline_cancelled,
-                            preview_parent=proj_ws,
+                            preview_parent=proj_ws, brief=req.product_note or "",
                         )
-                        checked_matches = {(row["chapter"], row["line"]) for row in candidate_alignment["matches"]}
-                        unverified = any(
-                            block.get("coverage_fill") and (chapter["index"], line) not in checked_matches
+                        def fill_key(chapter, block):
+                            return chapter, block.get("anchor_sec"), block.get("text")
+
+                        accepted = {
+                            fill_key(chapter["index"], block)
+                            for chapter in ch_script["chapters"]
+                            for block in chapter.get("narration_blocks") or [] if block.get("coverage_fill")
+                        }
+                        visual = {(row["chapter"], row["line"]) for row in candidate_alignment["matches"]}
+                        contextual = {(row["chapter"], row["line"]) for row in candidate_alignment["contextual"]}
+                        new_positions = {
+                            (chapter["index"], line)
                             for chapter in candidate["chapters"]
                             for line, block in enumerate(chapter.get("narration_blocks") or [], 1)
+                            if block.get("coverage_fill") and fill_key(chapter["index"], block) not in accepted
+                        }
+                        for category in ("matches", "review", "contextual"):
+                            candidate_alignment[category] = prior_alignment.get(category, []) + [
+                                row for row in candidate_alignment[category]
+                                if (row["chapter"], row["line"]) in new_positions
+                            ]
+                        candidate_alignment.pop("key", None)
+                        rejected = prune_narration(
+                            candidate, candidate_alignment,
+                            lambda chapter, line, block: (chapter, line) in new_positions
+                            and (chapter, line) not in (contextual if block.get("narration_kind") == "contextual" else visual),
                         )
-                        if unverified:
-                            _update_pipeline(log_line="[Mật độ thoại] Giữ bản trước vì chưa xác nhận được hình cho các câu bổ sung.")
-                            break
+                        if rejected:
+                            _update_pipeline(log_line=f"[Mật độ thoại] Đã bỏ {rejected} lượt bổ sung chưa đạt. Giữ {added - rejected} lượt để đo.")
+                            added -= rejected
+                        if not added:
+                            continue
                         _update_pipeline(log_line=f"[Mật độ thoại] Thử thêm {added} lượt vào những khoảng trống đã đo.")
                         with tempfile.TemporaryDirectory(prefix="narration-", dir=proj_ws) as tmp:
                             wav = Path(tmp) / proj_tts_wav.name

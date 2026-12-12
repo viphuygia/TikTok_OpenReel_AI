@@ -10,10 +10,46 @@ import soundfile as sf
 
 import longform_vlog as vlog
 from narration_alignment import align_narration_to_frames, place_visually_anchored_turns
-from narration_coverage import apply_gap_suggestions, measure_narration, original_speech_windows
+from narration_coverage import apply_gap_suggestions, is_empty_commentary, measure_narration, original_speech_windows, prune_narration
 
 
 class NarrationAlignmentTest(unittest.TestCase):
+    def test_dense_discussion_survives_when_a_visual_fill_fails_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = Path(tmp) / "source.mp4"
+            clip.touch()
+            plan = {"chapters": [{"index": 1, "start_sec": 0, "end_sec": 28}],
+                    "segments": [{"chapter_index": 1, "abs_path": str(clip), "timeline_start": 0, "timeline_end": 6}]}
+            script = {"chapters": [{"index": 1, "narration_blocks": [
+                {"text": "Từ cảng Phan Thiết, cả nhà đón tàu.", "offset_ratio": 0.05}
+            ]}]}
+            slots = [{"slot": n, "index": 1, "start_sec": start, "end_sec": start + 6}
+                     for n, start in enumerate((7, 14, 21), 1)]
+            suggestions = [
+                {"slot": 1, "kind": "visual", "text": "Đây là lúc chiếc thuyền rời bến."},
+                {"slot": 2, "kind": "contextual", "text": "Nếu chỉ được mang một món lên đảo, em chọn gì?"},
+                {"slot": 3, "kind": "contextual", "text": "Rõ ghê. Mới đổi góc, tôi thấy mỗi màu trắng.[SFX:boing]"},
+            ]
+            self.assertTrue(is_empty_commentary(suggestions[2]["text"]))
+            self.assertEqual(apply_gap_suggestions(script, suggestions, slots, plan), 2)
+            report, _ = align_narration_to_frames(
+                script, plan,
+                lambda frames, path, **kw: [{"path": path / "frame.jpg", "frame_ids": "C1S1"}],
+                lambda *_: {"image_count": 1, "response": json.dumps({"lines": [
+                    {"chapter": 1, "line": 1, "status": "matched", "frame_id": "C1S1"},
+                    {"chapter": 1, "line": 2, "status": "matched", "frame_id": "C1S1"},
+                    {"chapter": 1, "line": 3, "status": "general"},
+                ]})},
+                lambda: None,
+            )
+            self.assertEqual([match["line"] for match in report["matches"]], [1])
+            self.assertEqual(report["review"][0]["line"], 2)
+            self.assertEqual(report["contextual"], [{"chapter": 1, "line": 3}])
+            self.assertEqual(prune_narration(script, report, lambda _, line, __: line == 2), 1)
+            self.assertEqual(report["contextual"], [{"chapter": 1, "line": 2}])
+            self.assertEqual(script["chapters"][0]["narration_blocks"][1]["text"], suggestions[1]["text"])
+            self.assertNotIn("key", report)
+
     def test_overview_moves_protected_speech_with_its_clip(self):
         clips = [{"abs_path": "garden.mp4", "rel_path": "garden.mp4", "duration_sec": 110, "order": 1}]
         intel = {"garden.mp4": {"speech_segments": [{"start": 1, "end": 104, "text": "Lời hiện trường"}]}}

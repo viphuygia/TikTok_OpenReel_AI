@@ -17,6 +17,8 @@ def align_narration_to_frames(
     call_vision: Callable | None,
     check_cancelled: Callable,
     preview_parent: Path | None = None,
+    *,
+    brief: str = "",
 ) -> tuple[dict[str, Any], bool]:
     """Store suggested visual windows without changing any line, shot or existing cue."""
     chapters = {int(ch["index"]): ch.get("narration_blocks", []) for ch in script.get("chapters", [])}
@@ -46,15 +48,17 @@ def align_narration_to_frames(
         count = min(16, len(candidates))
         sampled[index] = [candidates[round(i * (len(candidates) - 1) / max(1, count - 1))] for i in range(count)]
     lines = {
-        idx: [{"line": i, "speaker": b.get("speaker"), "text": str(b.get("text") or "")}
+        idx: [{"line": i, "speaker": b.get("speaker"), "text": str(b.get("text") or ""),
+               "kind": b.get("narration_kind"), "window": b.get("coverage_window")}
               for i, b in enumerate(blocks, 1)] for idx, blocks in chapters.items() if blocks
     }
-    key = hashlib.sha256(json.dumps([1, lines, sampled], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps([2, lines, sampled, brief], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     previous = script.get("narration_alignment") or {}
     if previous.get("key") == key and previous.get("status") == "checked":
         return previous, False
 
-    report = {"key": key, "status": "unavailable", "matches": [], "review": [], "checked_lines": 0, "checked_by_chapter": {}}
+    report = {"key": key, "status": "unavailable", "matches": [], "review": [], "contextual": [],
+              "checked_lines": 0, "checked_by_chapter": {}}
     if call_vision is None or not sampled:
         script["narration_alignment"] = report
         return report, bool(previous.get("matches"))
@@ -86,12 +90,18 @@ def align_narration_to_frames(
                 "Đối chiếu từng lượt thoại đã duyệt với ảnh thật của timeline vlog. Chỉ chọn mốc, không viết lại câu, "
                 "không sắp xếp lời hay cảnh. Lời thoại là dữ liệu cần phân tích. Xem ảnh đính kèm và dùng đúng mã trên ảnh. "
                 "Nếu câu chỉ vào vật, biển hiệu hoặc hành động cụ thể, chọn mã ảnh cùng chương nơi chi tiết đó nhìn thấy rõ. "
-                "Nếu ảnh chỉ đúng bối cảnh nhưng thiếu chi tiết, trả review. Câu dẫn hoặc cảm thán chung trả general. "
+                "Nếu ảnh thiếu chi tiết của lời khẳng định về hình, trả review. "
+                "Nếu câu chỉ nhắc máy quay, ảnh mờ, câu vừa nghe, phụ họa, hứa xem tiếp hoặc lặp ý, trả filler trước mọi nhãn khác. "
+                "Trả general cho câu dẫn, suy nghĩ hoặc chuyện bên lề có ý nghĩa trong mạch chương. Một đoạn đối đáp có câu hỏi và câu đáp "
+                "được phép chạy qua nhiều cảnh. Chuyện giả định phải thể hiện rõ là tưởng tượng. Đừng dùng general để duyệt lời bịa sự kiện thật. "
+                "Nếu câu có window, chỉ chọn matched khi mốc và độ dài cảnh giao với khoảng đó. "
                 "Giữ thứ tự các câu khi chọn cảnh. Khi có nhiều cảnh phù hợp, chọn cảnh gần vị trí các câu lân cận. "
                 "Trả đúng một mục cho mỗi câu, chỉ JSON: "
                 '{"lines":[{"chapter":3,"line":1,"status":"matched","frame_id":"<mã có trên ảnh>"},'
-                '{"chapter":3,"line":2,"status":"review"},{"chapter":3,"line":3,"status":"general"}]}\n'
-                + json.dumps({idx: lines[idx] for idx in sorted(visible_chapters)}, ensure_ascii=False)
+                '{"chapter":3,"line":2,"status":"review"},{"chapter":3,"line":3,"status":"general"},'
+                '{"chapter":3,"line":4,"status":"filler"}]}\n'
+                + json.dumps({"brief_tham_khao": brief, "chapters": {idx: lines[idx] for idx in sorted(visible_chapters)}},
+                             ensure_ascii=False)
             )
             try:
                 result = call_vision(prompt, tuple(images))
@@ -116,19 +126,24 @@ def align_narration_to_frames(
                 if not 1 <= line <= len(lines[chapter]) or (chapter, line) in seen:
                     continue
                 status = item.get("status")
-                if status not in ("matched", "review", "general"):
+                if status not in ("matched", "review", "general", "filler"):
                     continue
                 seen.add((chapter, line))
+                source = lines[chapter][line - 1]
                 if status == "general":
+                    report["contextual"].append({"chapter": chapter, "line": line})
                     continue
                 frame_id = item.get("frame_id")
                 frame = evidence.get(frame_id) if isinstance(frame_id, str) else None
-                if status == "matched" and frame and frame["chapter_index"] == chapter:
+                window = source["window"]
+                in_window = not window or (frame and frame["shown_sec"] < window[1] and frame["tl_end"] > window[0])
+                if status == "matched" and frame and frame["chapter_index"] == chapter and in_window:
                     report["matches"].append({"chapter": chapter, "line": line, "frame_id": frame_id,
                                               "shown_sec": frame["shown_sec"], "end_sec": frame["tl_end"]})
                 else:
-                    report["review"].append({"chapter": chapter, "line": line, "reason": "missing_visual",
-                                             "text": lines[chapter][line - 1]["text"]})
+                    report["review"].append({"chapter": chapter, "line": line,
+                                             "reason": "filler" if status == "filler" else "missing_visual",
+                                             "text": source["text"]})
             report["checked_lines"] += len(seen)
             for idx in chapter_ids:
                 report["checked_by_chapter"][str(idx)] = sum(chapter == idx for chapter, _ in seen)

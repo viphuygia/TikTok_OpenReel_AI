@@ -26,7 +26,7 @@ import soundfile as sf
 
 import style_dna as _sd
 import voice_engine as _ve
-from narration_coverage import DENSE_TARGET, free_windows, measure_narration, original_speech_windows
+from narration_coverage import DENSE_TARGET, free_windows, is_empty_commentary, measure_narration, original_speech_windows
 from narration_alignment import place_visually_anchored_turns
 from prepare_clips import find_binary, probe_duration
 
@@ -2797,7 +2797,10 @@ def generate_longform_chapter_script(
             f"- DỒN DẬP: Ngân sách theo B-roll đủ điều kiện mỗi chương: {budgets}. "
             "Áp dụng giống nhau cho một giọng và đối thoại. Rải câu theo cảnh, ưu tiên bám khung hình. "
             "Mục tiêu phủ 75–85% B-roll; tránh khoảng trống trên 6 giây trừ cảnh có lời gốc/âm cảnh cần giữ. "
-            "Khi đối thoại, tăng số lượt theo thời lượng chương; mỗi lượt 10–16 từ, không co lời vào một cụm.\n"
+            "Khi cạn chi tiết trên hình, phát triển một đoạn chuyện bên lề hợp chủ đề: một quan sát, lựa chọn, kỷ niệm đã có trong Brief "
+            "hoặc tình huống giả định ghi rõ bằng câu như ‘nếu…’. Hai người có thể tung hứng thành mở–đáp–chốt, một giọng có thể kể thành một đoạn. "
+            "Câu nói về vật hay hành động đang thấy phải khớp cảnh. Chuyện bên lề không cần khớp từng khung hình. "
+            "Chỉ thêm khi lời có ý mới, cảm xúc cụ thể hoặc cú đáp có duyên. Tránh bình luận góc máy và nhắc lại câu vừa nghe.\n"
         )
     _formal_vibes = {"docu_natgeo", "cinematic_deep"}
     _spoken_style_rule = (
@@ -3305,6 +3308,8 @@ def generate_longform_chapter_script(
             if not isinstance(blk, dict):
                 continue
             raw_t_blk = re.sub(r"^(?:[AB]|Người\s*[AB]|Thám tử|Trợ lý)\s*[:：\-]\s*", "", str(blk.get("text") or "").strip(), flags=re.I)
+            if is_empty_commentary(raw_t_blk):
+                continue
             deduped = _deduplicate_sentences(raw_t_blk, seen_norms)
             if deduped:
                 def_off = round(0.12 + bi * (0.72 / max(1, max_blks - 1)), 2) if max_blks > 1 else 0.14
@@ -3347,7 +3352,7 @@ def generate_longform_chapter_script(
                         blk_clean["visual_highlight"] = highlight
                 clean_blocks.append(blk_clean)
 
-        if not clean_blocks:
+        if not clean_blocks and parsed_ai is None:
             prefix_topic = ""
             if ci == 0 and topic and topic != "Chuyến dã ngoại trải nghiệm thiên nhiên cuối tuần":
                 short_tp = topic.splitlines()[0].strip().rstrip(".!?")[:90]
@@ -4629,8 +4634,11 @@ def build_longform_voice_and_srt(
             _turn_gap_tail = _emo_turn_gap if dmode == "dialogue" else max(0.40, _emo_turn_gap)
             cursor_t += (copy_len / float(sr)) + max(min_gap, _turn_gap_tail if (b_idx_c + 1 < len(ch_blocks) and int(ch_blocks[b_idx_c + 1].get("voice_slot") or 0) != cur_slot_c) else min_gap)
 
+        fill_lines = {int(block.get("line") or 0) for block in all_blocks if block.get("coverage_window")}
+        chapter_matches = visual_matches.get(ch_idx, {})
         placements, moved, rejected = place_visually_anchored_turns(
-            baseline, visual_matches.get(ch_idx, {}), win_st, win_en, measured_original_speech,
+            baseline, {line: match for line, match in chapter_matches.items() if line not in fill_lines},
+            win_st, win_en, measured_original_speech,
         )
         by_line = {int(block.get("line") or 0): block for block in all_blocks}
         occupied = [*speech_tl_windows, *((at, at + length) for _, at, length in placements)]
@@ -4639,13 +4647,20 @@ def build_longform_voice_and_srt(
             if not isinstance(window, (list, tuple)) or len(window) != 2:
                 continue
             left, right = max(win_st, float(window[0])), min(win_en, float(window[1]))
+            line = int(block.get("line") or 0)
+            match = chapter_matches.get(line)
+            if match:
+                left = max(left, float(match["shown_sec"]))
+                right = min(right, float(match["end_sec"]))
             length = float(block["duration"])
             for begin, end in free_windows(occupied, left, right):
                 at = begin + 0.15
                 if at + length + 0.15 <= end:
-                    placements.append((int(block.get("line") or 0), at, length))
+                    placements.append((line, at, length))
                     occupied.append((at, at + length))
                     break
+            else:
+                rejected.append(line)
         moved_turns += moved
         chapter_lines = next((ch.get("narration_blocks", []) for ch in chapters_all if ch.get("index") == ch_idx), [])
         for line in rejected:

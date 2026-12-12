@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 Window = tuple[float, float]
@@ -106,6 +107,46 @@ def measure_narration(
     }
 
 
+_EMPTY_COMMENTARY = re.compile(
+    r"(?:mới đổi góc.{0,32}(?:màu trắng|mờ|nhòe)|"
+    r"(?:đổi góc|góc kế|góc khác).{0,25}(?:thấy được gì|nhìn ra gì|rõ hơn không)|"
+    r"(?:nghe lại đi|câu sau nối kiểu gì|ông hỏi câu gì|còn câu nào bật ra)|"
+    r"(?:tôi|mình) (?:vừa |mới )?.{0,10}(?:nghe kịp|bắt được) (?:một câu|đoạn cuối)|"
+    r"(?:người ló vào đúng một góc thôi|tôi thấy một góc xanh sáng|mép phải vẫn tối nguyên một dải))",
+    re.IGNORECASE,
+)
+
+
+def is_empty_commentary(text: str) -> bool:
+    """Recognize recurring filler from generated vlog scripts."""
+    clean = re.sub(r"\[SFX:[^\]]+\]", "", text).strip()
+    return bool(clean and len(clean.split()) <= 32 and _EMPTY_COMMENTARY.search(clean))
+
+
+def prune_narration(script, alignment, discard):
+    """Remove selected lines and retain the review/match positions of the surviving lines."""
+    positions = {}
+    removed = 0
+    for chapter in script["chapters"]:
+        index = chapter["index"]
+        kept = []
+        for line, block in enumerate(chapter.get("narration_blocks") or [], 1):
+            if discard(index, line, block):
+                removed += 1
+                continue
+            kept.append(block)
+            positions[index, line] = len(kept)
+        chapter["narration_blocks"] = kept
+    if removed:
+        alignment.pop("key", None)
+        for key in ("matches", "review", "contextual"):
+            alignment[key] = [
+                {**row, "line": positions[row["chapter"], row["line"]]}
+                for row in alignment.get(key, []) if (row["chapter"], row["line"]) in positions
+            ]
+    return removed
+
+
 def apply_gap_suggestions(
     script: dict[str, Any], suggestions: list[dict[str, Any]], slots: list[dict[str, Any]], plan: dict[str, Any],
 ) -> int:
@@ -129,7 +170,8 @@ def apply_gap_suggestions(
         window = windows.get(slot["index"])
         value = " ".join(str(item.get("text") or "").split())
         budget = int((slot["end_sec"] - slot["start_sec"] - 0.7) * 2.6)
-        if not chapter or not window or not 5 <= len(value.split()) <= min(34, budget) or value.casefold() in known:
+        if (not chapter or not window or not 5 <= len(value.split()) <= min(34, budget)
+                or value.casefold() in known or is_empty_commentary(value)):
             continue
         start, end = float(window["start_sec"]), float(window["end_sec"])
         anchor = slot["start_sec"] + 0.2
@@ -141,6 +183,7 @@ def apply_gap_suggestions(
             "offset_ratio": (anchor - start) / max(0.1, end - start),
             "anchor_sec": anchor, "coverage_fill": True,
             "coverage_window": [slot["start_sec"], slot["end_sec"]],
+            "narration_kind": "contextual" if item.get("kind") == "contextual" else "visual",
         })
         blocks.sort(key=lambda block: float(block.get("offset_ratio") or 0))
         known.add(value.casefold())
@@ -152,7 +195,7 @@ def apply_gap_suggestions(
             idx: {id(block): line for line, block in enumerate(ch.get("narration_blocks") or [], 1)}
             for idx, ch in chapters.items()
         }
-        for key in ("matches", "review"):
+        for key in ("matches", "review", "contextual"):
             for row in alignment.get(key, []):
                 original = original_blocks.get(row["chapter"], [])
                 if 1 <= row["line"] <= len(original):
