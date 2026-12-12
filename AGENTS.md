@@ -4,3 +4,9 @@
 - Tái sử dụng cấu trúc, màu chức năng và kiểu điều khiển hiện có. Nếu chủ đích thay mẫu chung, cập nhật DESIGN.md cùng thay đổi và giải thích phạm vi tác động.
 - Trước khi bàn giao thay đổi giao diện, đối chiếu với mẫu trên PC và kích thước iPhone. Kiểm tra các trạng thái, thao tác cuộn, bàn phím và Lưu có liên quan. Ghi rõ nếu chỉ kiểm tra trên giả lập.
 - Khi yêu cầu chỉ thay đổi UX, kiểm tra phạm vi lưu, dữ liệu gửi vào hàng đợi và hành vi xuất video qua các điểm vào hiện có.
+
+## Ponytail
+
+- Với tác vụ lập trình, ưu tiên thay đổi nhỏ nhất giải quyết trọn yêu cầu và tái sử dụng cấu trúc, thành phần có sẵn. Kiểm tra qua các thao tác người dùng thường dùng và các luồng liên quan, nhất là cấu hình, hàng đợi, dữ liệu đã lưu và xuất video.
+- Chỉ kích hoạt Ponytail cho tác vụ lập trình trong repo khi người dùng yêu cầu dùng Ponytail cho tác vụ đó. Dùng `full` nếu người dùng không chỉ định mức. Quy ước này chỉ áp dụng trong phiên phát triển dự án.
+- Yêu cầu chỉ “đánh giá” thì đọc và phân tích. Chờ người dùng yêu cầu triển khai trước khi sửa tệp.
