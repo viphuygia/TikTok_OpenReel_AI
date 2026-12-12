@@ -5,9 +5,58 @@ from pathlib import Path
 from unittest.mock import patch
 
 import longform_vlog
+from source_audio import classify_audio, treatment_windows
 
 
 class LongformMasterTailTest(unittest.TestCase):
+    def test_stationary_hum_with_speech_is_a_review_item(self):
+        import numpy as np
+
+        samples = 0.1 * np.sin(2 * np.pi * 60 * np.arange(8000 * 5) / 8000)
+        clean = classify_audio(samples, [])
+        self.assertEqual(len(clean), 1)
+        self.assertEqual(treatment_windows({"marks": clean})[0]["action"], "notch")
+        protected = classify_audio(samples, [(0, 5)])
+        self.assertTrue(protected[0]["speech"])
+        self.assertEqual(treatment_windows({"marks": protected}), [])
+
+    def test_source_treatment_respects_clip_window_and_raw_audio_mode(self):
+        ffmpeg = longform_vlog.find_binary("ffmpeg")
+        if not ffmpeg or not longform_vlog.find_binary("ffprobe"):
+            self.skipTest("FFmpeg and FFprobe are required")
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "source.mp4"
+            subprocess.run([
+                ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=5",
+                "-f", "lavfi", "-i", "sine=frequency=600:duration=5", "-c:v", "libx264", "-c:a", "aac", str(src),
+            ], check=True)
+            plan = {"segments": [{"abs_path": str(src), "start": 1, "duration": 4}],
+                    "target_resolution": [320, 180], "target_duration_sec": 4, "aspect_ratio": "16:9",
+                    "source_audio_treatments": {str(src): [{"start": 2, "end": 4, "action": "lower"}]}}
+            for mode in ("auto_duck", "raw_full"):
+                base = root / f"{mode}-base.mp4"
+                result = longform_vlog.render_longform_ffmpeg_vlog(
+                    plan, None, None, None, root / f"{mode}.mp4", keep_clip_audio=True,
+                    clip_audio_mode=mode, disable_vibe_filter=True, save_base_video_path=base,
+                )
+                self.assertTrue(result["av_audit"]["ok"])
+
+                def amplitude(second):
+                    data = subprocess.check_output([
+                        ffmpeg, "-v", "error", "-ss", str(second), "-i", str(base),
+                        "-t", "0.2", "-map", "0:a:0", "-f", "f32le", "-",
+                    ])
+                    return np.sqrt(np.mean(np.frombuffer(data, dtype="<f4") ** 2))
+
+                if mode == "auto_duck":
+                    self.assertLess(amplitude(1.4), amplitude(0.4) * 0.4)
+                    self.assertAlmostEqual(amplitude(3.4), amplitude(0.4), delta=0.007)
+                else:
+                    self.assertAlmostEqual(amplitude(1.4), amplitude(0.4), delta=0.007)
+
     def test_contact_sheet_budget_keeps_later_chapters(self):
         from PIL import Image
 

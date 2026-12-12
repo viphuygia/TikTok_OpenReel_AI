@@ -423,6 +423,7 @@
                 <option value="off">🔇 Tắt âm thanh gốc</option>
               </select>
             </div>
+            <p class="text-xs text-zinc-400">Auto-Duck tự giảm tiếng ù đều. Duyệt các đoạn ồn khác trong Quản lý Project &amp; Video Thô.</p>
           </div>
           <div id="longform-single-proj-box" class="space-y-2.5">
             <div class="space-y-1.5">
@@ -12986,15 +12987,15 @@
           ? 'bg-amber-500/25 hover:bg-amber-500/40 border-amber-400/60 text-amber-200'
           : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-300';
         return `
-          <div class="rounded-xl border ${dup?.is_recommended_delete ? 'border-rose-500/50 bg-rose-950/15' : (isChecked ? 'border-indigo-500/60 bg-indigo-950/20' : 'border-zinc-800 bg-zinc-950/75')} p-3 space-y-2 ${locked ? 'opacity-75' : ''}">
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0 flex items-center gap-2">
+          <div class="min-w-0 rounded-xl border ${dup?.is_recommended_delete ? 'border-rose-500/50 bg-rose-950/15' : (isChecked ? 'border-indigo-500/60 bg-indigo-950/20' : 'border-zinc-800 bg-zinc-950/75')} p-3 space-y-2 ${locked ? 'opacity-75' : ''}">
+            <div class="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap">
+              <div class="min-w-0 basis-full flex items-center gap-2 sm:basis-auto">
                 <input type="checkbox" ${isChecked ? 'checked' : ''} ${disAttr} onchange="toggleTab8RawSelect('${escapeHtml(c.rel_path)}', this.checked)" class="w-4 h-4 rounded accent-indigo-500 shrink-0 cursor-pointer disabled:cursor-not-allowed">
                 ${c.thumb_url ? `<img loading="lazy" src="${escapeHtml(c.thumb_url)}" alt="" onerror="this.style.display='none'" onclick="openTab8VideoPreview('${escapeHtml(c.rel_path)}')" class="w-14 h-9 rounded-md object-cover bg-zinc-900 border border-zinc-800 shrink-0 cursor-pointer" title="Bấm để xem trước">` : ''}
                 <span class="shrink-0 w-6 h-6 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center justify-center">${idx + 1}</span>
                 <span class="text-xs sm:text-sm font-semibold text-white truncate" title="${escapeHtml(c.rel_path)}">${escapeHtml(c.name || c.rel_path)}</span>
               </div>
-              <div class="shrink-0 flex items-center gap-1 flex-wrap justify-end">
+              <div class="max-w-full min-w-0 flex items-center gap-1 flex-wrap sm:justify-end">
                 <button type="button" onclick="openTab8VideoPreview('${escapeHtml(c.rel_path)}')" class="px-2 py-1 rounded bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 text-[11px]">▶️ Xem</button>
                 <button type="button" onclick="toggleTab8RawForceBlur('${escapeHtml(c.rel_path)}', ${!c.force_blur})" title="Đánh dấu luôn che toàn bộ mặt trong clip này khi render" class="px-2 py-1 rounded border text-[11px] font-semibold ${blurBtnCls}">${c.force_blur ? '😷 Đang che' : '😷 Che mặt'}</button>
                 <button type="button" ${disAttr} onclick="moveTab8RawVideo(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] disabled:opacity-30">⬆️</button>
@@ -13010,8 +13011,112 @@
               ${techBadge}
               ${encBadge}
             </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="openTab8RawAudio(${idx}, this)" aria-expanded="false" aria-controls="tab8-audio-${idx}" class="min-h-11 max-w-full rounded-lg border border-cyan-500/40 bg-cyan-950/25 px-3 text-xs font-semibold text-cyan-200">
+                🎧 ${({light:'Ồn nhẹ',review:'Cần nghe lại',clear:'Đã quét âm thanh',no_audio:'Không có âm gốc'})[c.audio_noise] || 'Kiểm tra âm thanh'}
+              </button>
+            </div>
+            <div id="tab8-audio-${idx}" class="hidden min-w-0 space-y-2 rounded-lg border border-zinc-700 p-2 text-xs text-zinc-300"></div>
           </div>`;
       }).join('');
+    }
+
+    async function openTab8RawAudio(index, button) {
+      const clip = (state.tab8RawClips || [])[index];
+      const project = state.tab8SelectedProjectId;
+      const panel = document.getElementById('tab8-audio-' + index);
+      if (!clip || !project || !panel) return;
+      const open = panel.classList.toggle('hidden') === false;
+      button.setAttribute('aria-expanded', String(open));
+      if (!open) {
+        panel.querySelectorAll('audio').forEach(audio => audio.pause());
+        return;
+      }
+      if (panel.dataset.loaded) return;
+      const base = '/api/projects/' + encodeURIComponent(project) + '/raw-audio';
+      const query = 'rel_path=' + encodeURIComponent(clip.rel_path);
+      const status = document.createElement('p');
+      status.setAttribute('role', 'status');
+      status.textContent = 'Đang quét âm gốc…';
+      panel.replaceChildren(status);
+      try {
+        const report = await api(base + '/scan?' + query, {method:'POST'});
+        if (!panel.isConnected || project !== state.tab8SelectedProjectId) return;
+        panel.dataset.loaded = '1';
+        const descriptions = {
+          review: 'Có đoạn cần nghe lại', light: 'Phát hiện tiếng ù đều', clear: 'Chưa thấy dấu hiệu ồn nổi bật', no_audio: 'Clip không có rãnh âm thanh',
+        };
+        clip.audio_noise = report.status;
+        button.textContent = '🎧 ' + (descriptions[report.status] || 'Kiểm tra âm thanh');
+        const partial = Number(report.scan_seconds) > 0 && Number(report.scan_seconds) < Number(clip.duration_sec) - 1;
+        status.textContent = (descriptions[report.status] || 'Đã quét') + (partial ? ' · Đã quét ' + report.scan_seconds + ' giây đầu' : '');
+        if (!report.marks?.length) return;
+        const box = document.createElement('div');
+        box.className = 'space-y-2 max-h-80 overflow-y-auto';
+        for (const mark of report.marks) {
+          const row = document.createElement('div');
+          row.className = 'min-w-0 space-y-2 rounded-lg border border-zinc-800 bg-zinc-900 p-2';
+          const heading = document.createElement('p');
+          heading.className = 'font-semibold text-amber-200';
+          heading.textContent = formatJobDuration(mark.start) + ' – ' + formatJobDuration(mark.end) + ' · ' +
+            ({hum:'Tiếng ù đều',review:'Tiếng lớn hoặc trầm',clipping:'Có dấu hiệu vỡ tiếng'})[mark.reason] +
+            (mark.speech ? ' · Có lời cần giữ' : '');
+          const group = document.createElement('div');
+          group.className = 'flex flex-wrap items-center gap-2';
+          const select = document.createElement('select');
+          select.className = 'min-h-11 max-w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-base sm:text-xs';
+          select.setAttribute('aria-label', 'Xử lý âm ở mốc ' + mark.start + ' giây');
+          for (const [value, label] of [['auto', 'Tự động'], ['keep', 'Giữ nguyên'], ['reduce', 'Giảm ồn nhẹ'], ['lower', 'Hạ âm đoạn này']]) {
+            select.add(new Option(label, value));
+          }
+          select.value = mark.action || 'auto';
+          const selectedAction = select.value;
+          const player = document.createElement('audio');
+          player.className = 'hidden h-10 w-full max-w-full';
+          player.controls = true;
+          player.preload = 'none';
+          const actionButton = (text, click) => {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold';
+            item.textContent = text;
+            item.onclick = click;
+            return item;
+          };
+          const play = (action) => {
+            panel.querySelectorAll('audio').forEach(audio => audio.pause());
+            player.classList.remove('hidden');
+            player.src = base + '/preview?' + query + '&start=' + mark.start + '&action=' + action;
+            player.play().catch(() => { status.textContent = 'Không phát được đoạn nghe thử.'; });
+          };
+          let savedAction = selectedAction;
+          const save = actionButton('Lưu xử lý', async () => {
+            save.disabled = true;
+            try {
+              await api(base + '/review', {
+                method:'PUT', headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({rel_path:clip.rel_path, start:mark.start, action:select.value}),
+              });
+              savedAction = select.value;
+              status.textContent = 'Đã lưu cho clip này · Áp dụng khi xuất với Auto-Duck.';
+            } catch (error) {
+              status.textContent = error.message;
+            } finally {
+              save.disabled = !!state.tab8RawLock?.locked || select.value === savedAction;
+            }
+          });
+          select.onchange = () => { save.disabled = !!state.tab8RawLock?.locked || select.value === savedAction; };
+          save.disabled = true;
+          select.disabled = !!state.tab8RawLock?.locked;
+          group.append(select, actionButton('Nghe gốc', () => play('keep')),
+            actionButton('Nghe thử xử lý', () => play(select.value)), save);
+          row.append(heading, group, player);
+          box.append(row);
+        }
+        panel.append(box);
+      } catch (error) {
+        status.textContent = error.message;
+      }
     }
 
     function openTab8VideoPreview(relPath) {
@@ -14800,6 +14905,7 @@
         vibeTxt ? `🎭 Vibe: ${vibeTxt}` : '',
         pacingTxt ? `⚡ Tiết tấu: ${pacingTxt}` : '',
         `🎙️ Giọng đọc: ${m.voice_preset || ''}${secVoiceTxt}${m.mute_voice ? ' (Đã tắt)' : ''}${m.clip_audio_mode === 'raw_full' ? ' · Giữ nguyên âm gốc 100%' : (m.keep_clip_audio ? ' · Giữ âm gốc (Auto-Duck)' : '')}`,
+        m.source_audio_cleanup_count ? '🎧 Đã xử lý âm gốc · ' + m.source_audio_cleanup_count + ' clip' : '',
         `🎵 Nhạc nền: ${m.bgm_track || 'Mặc định'}${m.bgm_reason ? ` (${m.bgm_reason})` : ''}`,
         `🎨 Tiêu đề & Màu: ${m.title_style || m.visual_theme || 'auto'}${colorTxt ? ` · Màu: ${colorTxt}` : ''}${m.enable_motion_zoom ? ' · Zoom động' : ''}`,
         `💬 Phụ đề: ${m.hide_subtitles ? 'Đã ẩn' : `${m.subtitle_style || 'mặc định'} (${subLangMap[m.subtitle_lang || 'vi'] || m.subtitle_lang || 'vi'})`}`,

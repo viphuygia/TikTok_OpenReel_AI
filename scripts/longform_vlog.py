@@ -28,6 +28,7 @@ import style_dna as _sd
 import voice_engine as _ve
 from narration_coverage import DENSE_TARGET, free_windows, is_empty_commentary, measure_narration, original_speech_windows
 from narration_alignment import place_visually_anchored_turns
+from source_audio import treatment_filters
 from prepare_clips import find_binary, probe_duration
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -7763,6 +7764,7 @@ def render_longform_ffmpeg_vlog(
     if not keep_clip_audio and eff_clip_mode == "auto_duck":
         eff_clip_mode = "off"
     keep_clip_audio = eff_clip_mode != "off"
+    source_audio_treatments = (plan.get("source_audio_treatments") or {}) if eff_clip_mode == "auto_duck" else {}
 
     vp_prof = get_vibe_editing_profile(content_vibe, pacing_preset=pacing_preset)
     use_zoom = bool(enable_motion_zoom) and bool(vp_prof.get("motion_zoom"))
@@ -7878,6 +7880,7 @@ def render_longform_ffmpeg_vlog(
             "dvf": bool(disable_vibe_filter),
             "kaud": bool(keep_clip_audio),
             "amode": str(eff_clip_mode),
+            "source_audio_treatments": source_audio_treatments,
             "fp": face_privacy_cfg if isinstance(face_privacy_cfg, dict) else {},
             "pz": punch_zoom_wins,
             "sd": bool(is_super_draft),
@@ -7990,7 +7993,9 @@ def render_longform_ffmpeg_vlog(
                     )
                 c_silent = bool(keep_clip_audio and (is_sped or bool(seg.get("is_flash_cut")) or not _has_audio_stream(ffprobe_bin, cand_p)))
 
-                def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool) -> list[str]:
+                cleanup = treatment_filters(source_audio_treatments.get(str(cand_p), []), cand_st, cand_dur)
+
+                def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool, audio_filter: str) -> list[str]:
                     _pre_ss = max(0.0, cand_st - 2.0)
                     _post_ss = max(0.0, cand_st - _pre_ss)
                     src_read_dur = round(cand_dur * seg_speed, 3) if is_sped else cand_dur
@@ -8015,6 +8020,7 @@ def render_longform_ffmpeg_vlog(
                         _fo_st = max(0.02, cand_dur - _af_o)
                         _af_seg = (
                             f"atrim=start={_post_ss:.3f}:duration={cand_dur:.3f},asetpts=PTS-STARTPTS,"
+                            + (audio_filter + "," if audio_filter else "") +
                             f"aresample=44100:async=1:first_pts=0,apad,atrim=0:{cand_dur:.3f},asetpts=PTS-STARTPTS,"
                             f"afade=t=in:st=0:d={_af_d:.2f},afade=t=out:st={_fo_st:.3f}:d={_af_o:.2f}"
                         )
@@ -8024,19 +8030,21 @@ def render_longform_ffmpeg_vlog(
                     c.append(str(seg_out))
                     return c
 
-                c_attempts: list[tuple[str, list[str], bool]] = [(vcodec_seg, list(vargs_seg), c_silent)]
+                c_attempts = [(vcodec_seg, list(vargs_seg), c_silent, cleanup)]
                 cpu_args = ["-preset", cpu_preset_seg, "-crf", cpu_crf_seg]
                 if vcodec_seg == "h264_nvenc":
-                    c_attempts.append(("libx264", cpu_args, c_silent))
+                    c_attempts.append(("libx264", cpu_args, c_silent, cleanup))
                 if keep_clip_audio and not c_silent:
-                    c_attempts.append(("libx264", cpu_args, True))
+                    if cleanup:
+                        c_attempts.append(("libx264", cpu_args, False, ""))
+                    c_attempts.append(("libx264", cpu_args, True, ""))
 
                 err_msg = ""
-                for a_codec, a_args, a_silent in c_attempts:
+                for a_codec, a_args, a_silent, audio_filter in c_attempts:
                     if a_codec != vcodec_seg:
                         report_resources("FFmpeg · xử lý đoạn video", f"{vcodec_seg} / {a_codec}",
                                          max_workers, fallback=True)
-                    cmd = _build_seg_cmd(a_codec, a_args, a_silent)
+                    cmd = _build_seg_cmd(a_codec, a_args, a_silent, audio_filter)
                     proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, timeout=600)
                     if proc.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
                         return True, ""

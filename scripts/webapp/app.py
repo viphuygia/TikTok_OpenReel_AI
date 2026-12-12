@@ -6642,6 +6642,7 @@ def api_project_raw_videos(project_id: str):
     from urllib.parse import quote
     import face_privacy as _fp
     import longform_vlog as _lf
+    from source_audio import read_source_audio
 
     pid = str(project_id or "").strip()
     proj_root = get_project_root(pid)
@@ -6660,6 +6661,8 @@ def api_project_raw_videos(project_id: str):
         c["thumb_url"] = f"/api/files/raw-thumb?project_id={quote(pid)}&rel_path={quote(rel)}"
         c["force_blur"] = Path(rel).name.strip().lower() in fbc_set
         c["has_recorded_meta"] = float(c.get("recorded_ts") or 0.0) > 0.0
+        audio_report = read_source_audio(proj_root / "04_workspace", Path(c["abs_path"]))
+        c["audio_noise"] = audio_report.get("status", "unscanned")
     total_dur = round(sum(float(c.get("duration_sec") or 0.0) for c in clips), 2)
     total_mb = round(sum(float(c.get("size_mb") or 0.0) for c in clips), 2)
     return {
@@ -6687,6 +6690,129 @@ def _resolve_project_raw_file(proj_root: Path, rel_path: str) -> tuple[Path, str
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail=f"Không tìm thấy video: {clean_rel}")
     return target, target.relative_to(raw_dir).as_posix()
+
+
+class RawAudioReviewReq(BaseModel):
+    rel_path: str
+    start: int = Field(ge=0)
+    action: Literal["auto", "keep", "reduce", "lower"]
+
+
+RAW_AUDIO_REVIEW_LOCK = threading.Lock()
+
+
+@app.post("/api/projects/{project_id}/raw-audio/scan")
+def api_scan_raw_audio(project_id: str, rel_path: str):
+    from longform_vlog import find_binary
+    from source_audio import load_speech_cache, read_source_audio, scan_source_audio, source_speech, write_source_audio
+
+    root = get_project_root(project_id)
+    source, _ = _resolve_project_raw_file(root, rel_path)
+    ws = root / "04_workspace"
+    with RAW_AUDIO_REVIEW_LOCK:
+        report = read_source_audio(ws, source)
+        if not report:
+            try:
+                ffmpeg = find_binary("ffmpeg")
+                if not ffmpeg:
+                    raise RuntimeError("Chưa tìm thấy FFmpeg.")
+                report = scan_source_audio(ffmpeg, source, source_speech(source, load_speech_cache(ws)))
+                report = write_source_audio(ws, source, report)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                raise HTTPException(422, "Không quét được âm thanh của clip này.") from exc
+    return report
+
+
+@app.put("/api/projects/{project_id}/raw-audio/review")
+def api_review_raw_audio(project_id: str, req: RawAudioReviewReq):
+    from source_audio import read_source_audio, write_source_audio
+
+    _assert_project_mutable(project_id)
+    root = get_project_root(project_id)
+    source, _ = _resolve_project_raw_file(root, req.rel_path)
+    ws = root / "04_workspace"
+    with RAW_AUDIO_REVIEW_LOCK:
+        _assert_project_mutable(project_id)
+        report = read_source_audio(ws, source)
+        mark = next((item for item in report.get("marks", []) if item["start"] == req.start), None)
+        if mark is None:
+            raise HTTPException(409, "Đoạn âm thanh đã đổi hoặc chưa quét. Mở lại clip để quét.")
+        mark["action"] = req.action
+        return write_source_audio(ws, source, report)
+
+
+@app.get("/api/projects/{project_id}/raw-audio/preview")
+def api_preview_raw_audio(
+    project_id: str, rel_path: str, start: int = Query(ge=0),
+    action: Literal["auto", "keep", "reduce", "lower"] = "keep",
+):
+    from longform_vlog import find_binary
+    from source_audio import read_source_audio, treatment_filters, treatment_windows
+
+    root = get_project_root(project_id)
+    source, _ = _resolve_project_raw_file(root, rel_path)
+    report = read_source_audio(root / "04_workspace", source)
+    mark = next((item for item in report.get("marks", []) if item["start"] == start), None)
+    if mark is None:
+        raise HTTPException(404, "Không tìm thấy đoạn nghe thử.")
+    read_start = max(0, start - 1)
+    duration = min(8, mark["end"] - read_start + 1)
+    ffmpeg = find_binary("ffmpeg")
+    if not ffmpeg:
+        raise HTTPException(503, "Chưa tìm thấy FFmpeg.")
+    filters = treatment_filters(treatment_windows({"marks": [{**mark, "action": action}]}), read_start, duration)
+    cmd = [ffmpeg, "-nostdin", "-v", "error", "-ss", str(read_start), "-i", str(source),
+           "-t", str(duration), "-map", "0:a:0", "-vn", "-ar", "44100", "-ac", "2"]
+    if filters:
+        cmd.extend(["-af", filters])
+    try:
+        audio = subprocess.run([*cmd, "-c:a", "libmp3lame", "-f", "mp3", "pipe:1"],
+                               capture_output=True, timeout=20, check=True).stdout
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise HTTPException(422, "Không tạo được đoạn nghe thử.") from exc
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
+def _prepare_source_audio(plan, workspace: Path, speech_workspace: Path, ffmpeg: str) -> tuple[int, int]:
+    from source_audio import (load_speech_cache, read_source_audio, scan_source_audio,
+                              source_speech, treatment_windows, write_source_audio)
+
+    speech_cache = {**load_speech_cache(workspace), **load_speech_cache(speech_workspace)}
+    files = {}
+    for segment in plan.get("segments") or []:
+        if (not segment.get("abs_path") or segment.get("is_trailer") or segment.get("is_flash_cut")
+                or float(segment.get("speed") or 1.0) > 1.05):
+            continue
+        start = float(segment.get("start") or 0)
+        files.setdefault(Path(segment["abs_path"]), []).append((start, start + float(segment["duration"])))
+    applied = {}
+    needs_review = 0
+    for source in files:
+        _check_pipeline_cancelled()
+        try:
+            speech = source_speech(source, speech_cache)
+            report = read_source_audio(workspace, source)
+            if not report:
+                report = scan_source_audio(ffmpeg, source, speech)
+                with RAW_AUDIO_REVIEW_LOCK:
+                    report = read_source_audio(workspace, source) or write_source_audio(workspace, source, report)
+            marks = [
+                {**mark, "auto": mark.get("auto", False) and not any(
+                    left < mark["end"] and right > mark["start"] for left, right in speech
+                )}
+                for mark in report.get("marks", [])
+            ]
+            marks = [mark for mark in marks if any(
+                left < mark["end"] and right > mark["start"] for left, right in files[source]
+            )]
+            needs_review += bool(any(not mark["auto"] and mark.get("action", "auto") == "auto" for mark in marks))
+            windows = treatment_windows({"marks": marks})
+            if windows:
+                applied[str(source)] = windows
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            needs_review += 1
+    plan["source_audio_treatments"] = applied
+    return len(applied), needs_review
 
 
 @app.post("/api/projects/{project_id}/raw-videos/rename")
@@ -9820,6 +9946,15 @@ def _execute_longform_vlog_pipeline(
             if narration_alignment["review"]:
                 _update_pipeline(log_line="[Kịch bản] Còn lời thoại chưa khớp cảnh hoặc chưa đủ hình để xác nhận. Xem danh sách theo chương trong chi tiết bản xuất.")
 
+    if eff_clip_audio_mode == "auto_duck":
+        if source_output and project_snapshot:
+            plan["source_audio_treatments"] = project_snapshot["plan"].get("source_audio_treatments", {})
+        elif (noise_ffmpeg := _lf.find_binary("ffmpeg")):
+            _update_pipeline(log_line="[Âm gốc] Kiểm tra đoạn ồn trên các clip có trong timeline.")
+            treated, pending_audio_review = _prepare_source_audio(plan, project_ws, proj_ws, noise_ffmpeg)
+            _update_pipeline(log_line=f"[Âm gốc] {treated} clip có xử lý · {pending_audio_review} clip cần nghe lại.")
+    audio_cleanup_count = len(plan.get("source_audio_treatments") or {}) if eff_clip_audio_mode == "auto_duck" else 0
+
     proj_out.mkdir(parents=True, exist_ok=True)
     exported_list: list[dict[str, Any]] = []
     try:
@@ -10162,6 +10297,7 @@ def _execute_longform_vlog_pipeline(
                 "sticker_style": eff_sticker_style,
                 "keep_clip_audio": eff_keep_clip_audio,
                 "clip_audio_mode": eff_clip_audio_mode,
+                "source_audio_cleanup_count": audio_cleanup_count,
                 "bgm_volume": eff_bgm_vol,
                 "enable_motion_zoom": eff_motion_zoom,
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
@@ -10254,6 +10390,7 @@ def _execute_longform_vlog_pipeline(
                 "hide_subtitles": req_hide_subs,
                 "keep_clip_audio": eff_keep_clip_audio,
                 "clip_audio_mode": eff_clip_audio_mode,
+                "source_audio_cleanup_count": audio_cleanup_count,
                 "bgm_volume": eff_bgm_vol,
                 "enable_motion_zoom": eff_motion_zoom,
                 "disable_vibe_filter": disable_vf,
