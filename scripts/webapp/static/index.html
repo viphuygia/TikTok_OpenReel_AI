@@ -296,9 +296,10 @@
         <!-- Unified Edit Output Panel (Only shown when opened via "✏️ Sửa toàn bộ") -->
         <div id="edit-output-advanced-box" class="hidden rounded-xl bg-cyan-950/25 border border-cyan-500/45 p-3 space-y-2.5 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="font-bold text-cyan-200 truncate" id="edit-output-banner-title">✏️ Đang chỉnh sửa Output</div>
+            <div class="min-w-0 break-all font-bold text-cyan-200" id="edit-output-banner-title">✏️ Đang chỉnh sửa bản xuất</div>
             <span id="edit-output-layer-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300"></span>
           </div>
+          <p id="edit-output-config-notice" class="text-xs text-amber-200 [overflow-wrap:anywhere]" role="status"></p>
           <div class="flex flex-wrap items-center gap-4 text-[11px]">
             <label class="flex items-center gap-2 cursor-pointer text-emerald-200 font-semibold">
               <input id="chk-edit-fast-reuse" type="checkbox" checked class="accent-emerald-500" />
@@ -8427,12 +8428,21 @@
       if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
     }
 
-    function closeAutoPipelineModal() {
+    function restoreProjectConfigAfterOutputEdit() {
+      const ed = state.editingOutput;
+      if (!ed) return;
+      if (ed.previousProjectConfig) state.projConfigMap[ed.projectId] = ed.previousProjectConfig;
+      else delete state.projConfigMap[ed.projectId];
+      state.editingOutput = null;
+    }
+
+    function closeAutoPipelineModal(keepOutputConfig = false) {
+      if (!keepOutputConfig) restoreProjectConfigAfterOutputEdit();
       resetPortraitLandscapePreview();
       state.portraitLandscape = null;
       state.editingQueueJob = null;
       document.getElementById('queue-ai-settings')?.classList.add('hidden');
-      document.querySelectorAll('#auto-pipeline-modal option[data-queue-saved]').forEach(option => option.remove());
+      if (!keepOutputConfig) document.querySelectorAll('#auto-pipeline-modal option[data-queue-saved]').forEach(option => option.remove());
       updateAutoModalMixUi();
       if (typeof renderAutoQueuePanel === 'function') renderAutoQueuePanel();
       const m = document.getElementById('auto-pipeline-modal');
@@ -8530,8 +8540,16 @@
       }
 
       if (state.pipelineCategory === 'long_vlog' && !requireLongformTimelines(projectIds)) return;
-      closeAutoPipelineModal();
-      await runOneClickPipeline(batchMode === 'batch3', projectIds);
+      const edit = state.editingOutput;
+      closeAutoPipelineModal(!!edit);
+      try {
+        await runOneClickPipeline(batchMode === 'batch3', projectIds);
+      } finally {
+        if (edit && state.editingOutput === edit) {
+          restoreProjectConfigAfterOutputEdit();
+          document.querySelectorAll('#auto-pipeline-modal option[data-queue-saved]').forEach(option => option.remove());
+        }
+      }
     }
 
     async function loadResourceProfile(includeMetrics = false) {
@@ -11732,6 +11750,17 @@
         return openBrandBriefModal();
       }
       const payload = buildCurrentAutoPipelinePayload(batchAll, projectIds);
+      const outputEdit = state.editingOutput;
+      if (outputEdit && payload.pipeline_category === 'long_vlog') {
+        payload.source_output_name = outputEdit.outputName;
+        payload.source_narration_turns = getEditedOutputTurns(outputEdit);
+        if (outputEdit.orderedClips?.length) {
+          payload.ordered_clips = [...outputEdit.orderedClips];
+          if (payload.project_configs?.[outputEdit.projectId]) {
+            payload.project_configs[outputEdit.projectId].ordered_clips = [...outputEdit.orderedClips];
+          }
+        }
+      }
       const mix_variants = !!payload.mix_variants;
       _lastAutoTab = null;
       try {
@@ -13688,7 +13717,7 @@
     }
 
     async function saveFacePrivacyConfigObj(pid, cfgObj) {
-      if (!pid || !cfgObj || state.editingQueueJob?.projectId === pid) return;
+      if (!pid || !cfgObj || state.editingQueueJob?.projectId === pid || state.editingOutput?.projectId === pid) return;
       state._lastFaceConfigSaveAt = state._lastFaceConfigSaveAt || {};
       state._lastFaceConfigSaveAt[pid] = Date.now();
       const prev = state.facePrivacyMap[pid] || { ok: true, project_id: pid, faces: [], updated_at: 0, scan_job: { status: 'idle' } };
@@ -15166,7 +15195,7 @@
                         </div>
                         <span class="mono text-[11px] text-zinc-400 shrink-0">${o.duration_sec}s · ${o.size_mb} MB</span>
                       </div>
-                      <div class="text-[11px] text-zinc-400">Ảnh bìa ${o.thumbnail_ready ? '✓' : '—'} · Nội dung đăng ${o.render_meta?.social_title && o.render_meta?.social_description ? '✓' : '—'} · Cấu hình gốc ${o.render_meta?.origin_req ? '✓' : 'chưa xác nhận'}</div>
+                      <div class="text-[11px] text-zinc-400">Ảnh bìa ${o.thumbnail_ready ? '✓' : '—'} · Nội dung đăng ${o.render_meta?.social_title && o.render_meta?.social_description ? '✓' : '—'} · Cấu hình bản xuất ${o.render_meta?.has_render_snapshot || o.render_meta?.origin_req ? '✓' : 'chưa xác nhận'}</div>
                       <div class="font-medium text-zinc-100 truncate" title="${escapeHtml(o.name)}">${escapeHtml(o.name)}</div>
                       ${narrationCoverageLabel(o.render_meta?.narration_coverage) ? `<div class="text-[11px] text-zinc-300">${escapeHtml(narrationCoverageLabel(o.render_meta.narration_coverage))}</div>` : ''}
                       <div class="flex items-center justify-between gap-1.5 text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-lg px-2 py-1">
@@ -16441,10 +16470,20 @@
       if (wrap) wrap.classList.add('hidden');
     }
 
+    function getEditedOutputTurns(ed) {
+      return [...document.querySelectorAll('[data-modal-turn]')].flatMap(el => {
+        const [chapter, turn] = el.dataset.modalTurn.split(':').map(Number);
+        return el.value.trim() === (ed.chapters[chapter]?.turns?.[turn]?.text || '').trim()
+          ? [] : [{chapter, turn, text: el.value.trim()}];
+      });
+    }
+
     async function submitUnifiedFastTweakToQueue() {
       const ed = state.editingOutput;
       if (!ed) return;
-      const chapters_texts = Array.from(document.querySelectorAll('[data-modal-ch]')).map((el) => el.value);
+      const chapters_texts = [];
+      document.querySelectorAll('[data-modal-ch]').forEach(el => { chapters_texts[Number(el.dataset.modalCh)] = el.value; });
+      const narration_turns = getEditedOutputTurns(ed);
       const transition_overrides = {};
       document.querySelectorAll('[data-lf-ch-tr]').forEach((el) => {
         const k = el.getAttribute('data-lf-ch-tr');
@@ -16456,8 +16495,9 @@
       const xfVal = document.getElementById('longform-insert-xfade')?.value || 'fade';
       const xfdVal = parseFloat(document.getElementById('longform-insert-xfade-dur')?.value || '0.5') || 0.5;
       const exRanges = document.getElementById('face-exclude-ranges')?.value?.trim() || '';
-      const fpEn = !!document.getElementById('chk-face-blur-enabled')?.checked;
-      const plEn = !!document.getElementById('chk-plate-blur-enabled')?.checked;
+      const faceConfig = _readModalFaceConfigObj();
+      const fpEn = faceConfig.enabled;
+      const plEn = faceConfig.plate_blur_enabled;
       const newTitle = document.getElementById('longform-title')?.value?.trim() || '';
       const newDiscl = document.getElementById('disclaimer-text-input')?.value?.trim() || '';
       const newSubSt = document.getElementById('longform-subtitle-style')?.value || 'editorial_clean';
@@ -16466,16 +16506,24 @@
       const oldSpec = ed.spec || {};
       const oldFp = ed.facePrivacy || {};
       const oldIns = oldSpec.insert_cfg || {};
-      const textChanged = chapters_texts.some((t, i) => t.trim() !== String((ed.chapters[i]?.narration || '')).trim());
-      const fpChanged = (fpEn !== !!oldFp.enabled) || (plEn !== !!oldFp.plate_blur_enabled) || (exRanges !== (ed.initExcludeRanges || ''));
+      const textChanged = narration_turns.length > 0 || chapters_texts.some((t, i) => t.trim() !== String((ed.chapters[i]?.narration || '')).trim());
+      const previousFaceConfig = ed.initialFaceConfig || oldFp;
+      const trackedPrivacy = [
+        ...(fpEn ? ['mode', 'style', 'icon', 'padding', 'hold_sec', 'selected_face_ids'] : []),
+        ...(plEn ? ['plate_blur_mode', 'plate_blur_style', 'selected_plate_ids'] : []),
+      ];
+      const fpChanged = fpEn !== !!oldFp.enabled || plEn !== !!oldFp.plate_blur_enabled ||
+        exRanges !== (ed.initExcludeRanges || '') ||
+        trackedPrivacy.some(key => JSON.stringify(faceConfig[key]) !== JSON.stringify(previousFaceConfig[key]));
       const bannerChanged = (newTitle !== String(oldSpec.title || '').trim()) || (newDiscl !== String(oldSpec.disclaimer_text || '').trim()) || (newSubSt !== String(oldSpec.subtitle_style || 'editorial_clean')) || (newHideSub !== !!oldSpec.hide_subtitles);
-      const insChanged = (opVal !== String(oldIns.opening_clip || '')) || (trVal !== String(oldIns.transition_default || '')) || (enVal !== String(oldIns.ending_clip || '')) || (JSON.stringify(transition_overrides) !== JSON.stringify(oldIns.transition_overrides || {})) || (xfVal !== String(oldIns.xfade_style || 'fade'));
+      const insChanged = (opVal !== String(oldIns.opening_clip || '')) || (trVal !== String(oldIns.transition_default || '')) || (enVal !== String(oldIns.ending_clip || '')) || (JSON.stringify(transition_overrides) !== JSON.stringify(oldIns.transition_overrides || {})) || (xfVal !== String(oldIns.xfade_style || 'fade')) || (xfdVal !== Number(oldIns.xfade_dur || 0.5));
 
       let tweakMode = 'audio_only';
       if (fpChanged && ed.hasSnapshot) tweakMode = 'face_privacy';
       else if (bannerChanged && ed.hasSnapshot && !textChanged) tweakMode = 'banner_subs';
       else if (insChanged && !textChanged) tweakMode = 'insert_clips';
 
+      const volume = document.getElementById('auto-bgm-volume')?.value;
       const payload = {
         enqueue: true,
         project_id: ed.projectId,
@@ -16483,9 +16531,12 @@
         tweak_mode: tweakMode,
         voice_preset: document.getElementById('auto-tts-engine')?.value || '',
         bgm_track: document.getElementById('auto-bgm-track')?.value || '',
-        bgm_volume: 0.20,
+        bgm_volume: volume === '' || volume == null ? oldSpec.bgm_volume ?? 0.13 : Number(volume),
+        secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
+        dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
         mute_voice: !!document.getElementById('chk-mute-voice')?.checked,
         chapters_texts: chapters_texts.length ? chapters_texts : null,
+        narration_turns: narration_turns.length ? narration_turns : null,
         opening_clip: opVal,
         transition_default: trVal,
         transition_overrides,
@@ -16494,7 +16545,7 @@
         xfade_dur: xfdVal,
         title_on_opening: document.getElementById('chk-longform-title-on-opening')?.checked !== false,
         has_insert_overrides: true,
-        face_privacy_cfg: { enabled: fpEn, plate_blur_enabled: plEn },
+        face_privacy_cfg: faceConfig,
         exclude_time_ranges: exRanges,
         title: newTitle,
         disclaimer_text: newDiscl,
@@ -16502,13 +16553,24 @@
         hide_subtitles: newHideSub,
         overwrite_original: !!document.getElementById('chk-edit-overwrite')?.checked,
       };
-      closeAutoPipelineModal();
+      const audioChanged = textChanged || payload.bgm_track !== (oldSpec.bgm_track || '') ||
+        payload.bgm_volume !== (oldSpec.bgm_volume ?? 0.13) ||
+        payload.voice_preset !== (oldSpec.voice_preset || '') || payload.mute_voice !== !!oldSpec.mute_voice ||
+        payload.secondary_voice_preset !== (oldSpec.secondary_voice_preset || '') ||
+        payload.dual_voice_mode !== (oldSpec.dual_voice_mode || 'by_chapter');
+      if ([audioChanged, fpChanged, bannerChanged, insChanged].filter(Boolean).length > 1) {
+        return toast('Hậu kỳ nhanh chỉ áp dụng một nhóm thay đổi mỗi lượt. Lưu từng nhóm thành bản mới hoặc bỏ chọn Hậu kỳ nhanh.', 'warn');
+      }
+      if (!audioChanged && !fpChanged && !bannerChanged && !insChanged) {
+        return toast('Chưa có thay đổi hậu kỳ để lưu.', 'info');
+      }
       try {
         const res = await api('/api/outputs/quick-tweak', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
+        closeAutoPipelineModal();
         if (res?.pipeline) renderPipelineState(res.pipeline);
         toast(`⚡ Đã đưa tác vụ hậu kỳ nhanh "${ed.outputName}" vào Hàng đợi!`, 'success');
         if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false);
@@ -16531,6 +16593,7 @@
           api(`/api/outputs/tweak-info?project_id=${encodeURIComponent(projectId)}&output_name=${encodeURIComponent(outputName)}`).catch(() => ({})),
         ]);
         const cfg = res?.config || {};
+        const previousProjectConfig = state.projConfigMap[projectId];
         if (state._seriesLocked) {
           state._seriesLocked = false;
         }
@@ -16547,6 +16610,17 @@
         state.activeConfigProjId = projectId;
         state.projConfigMap[projectId] = { ...(state.projConfigMap[projectId] || {}), ...cfg };
         if (effCat === 'long_vlog') await syncLongformProjectsUi();
+        for (const [id, value, label] of [
+          ['auto-bgm-track', cfg.bgm_track, (res.has_saved_bgm ? 'Nhạc đã lưu · ' : 'Nhạc bản gốc · ') + (cfg.bgm_track || '')],
+          ['auto-bgm-volume', cfg.bgm_volume, `${Math.round(Number(cfg.bgm_volume) * 100)}%`],
+        ]) {
+          const select = document.getElementById(id);
+          if (select && value !== undefined && value !== null && String(value) && ![...select.options].some(opt => opt.value === String(value))) {
+            const option = new Option(label, String(value));
+            option.dataset.queueSaved = '1';
+            select.add(option);
+          }
+        }
         applyModalConfigToDom(cfg);
 
         // Populate Unified Edit Output Panel (AI Rewrite Note + Per-chapter Transitions + Fast Reuse)
@@ -16559,18 +16633,29 @@
         state.editingOutput = {
           projectId,
           outputName,
+          previousProjectConfig,
+          orderedClips: Array.isArray(cfg.ordered_clips) ? cfg.ordered_clips : [],
           hasSnapshot: !!twRes?.has_snapshot,
           hasBaseVideo: !!twRes?.has_base_video,
           chapters: chList,
           chapterBreaks: chBreaks,
-          spec: twSpec,
+          spec: { ...cfg, ...twSpec },
           facePrivacy: twRes?.face_privacy_cfg || cfg.face_privacy_cfg || {},
           initExcludeRanges: initExStr,
         };
         const advBox = document.getElementById('edit-output-advanced-box');
         if (advBox) advBox.classList.remove('hidden');
         const banTit = document.getElementById('edit-output-banner-title');
-        if (banTit) banTit.textContent = `✏️ Đang sửa Output: ${projectId} / ${outputName}`;
+        if (banTit) banTit.textContent = `✏️ Đang sửa bản xuất · ${projectId} / ${outputName}`;
+        const notice = document.getElementById('edit-output-config-notice');
+        const fallbackLabels = {ordered_clips: 'thứ tự clip', face_privacy_cfg: 'che mặt / biển số',
+          overview_enabled: 'mở đầu', trailer_enabled: 'trailer', bgm_track: 'nhạc nền', bgm_volume: 'âm lượng nhạc',
+          product_note: 'Brief', clip_audio_mode: 'âm gốc', portrait_landscape_overrides: 'bố cục từng clip'};
+        notice.textContent = [
+          res.fallback_fields?.length ? 'Điền từ project hiện tại · ' + res.fallback_fields.map(key => fallbackLabels[key] || key).join(', ') : '',
+          cfg.bgm_track === 'longform_multi_bgm.wav' && !res.has_saved_bgm ? 'Bản cũ thiếu file nhạc riêng. Chọn một bài trong kho nếu cần phối lại.' : '',
+        ].filter(Boolean).join(' · ');
+        document.getElementById('chk-edit-overwrite').checked = false;
         const lBadge = document.getElementById('edit-output-layer-badge');
         if (lBadge) {
           lBadge.textContent = twRes?.has_base_video
@@ -16586,7 +16671,10 @@
           chBox.innerHTML = chList.map((c, idx) => `
             <div class="space-y-1">
               <div class="text-[10px] text-zinc-400 font-semibold">${escapeHtml(c.title)}</div>
-              <textarea data-modal-ch="${idx}" rows="2" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">${escapeHtml(c.narration)}</textarea>
+                ${c.turns?.length ? c.turns.map((turn, turnIndex) => `
+                  <label class="block text-xs text-zinc-300">${escapeHtml(turn.speaker || 'Lời bình')}
+                    <textarea data-modal-turn="${idx}:${turnIndex}" rows="2" class="block w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100">${escapeHtml(turn.text)}</textarea>
+                  </label>`).join('') : `<textarea data-modal-ch="${idx}" rows="2" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100">${escapeHtml(c.narration)}</textarea>`}
             </div>`).join('');
         }
         const noteEl = document.getElementById('modal-ai-note');
@@ -16637,6 +16725,8 @@
           if (fpSnap.mode) { const el = document.getElementById('face-blur-mode'); if (el) el.value = fpSnap.mode; }
           if (fpSnap.style) { const el = document.getElementById('face-blur-style'); if (el) el.value = fpSnap.style; }
           if (fpSnap.icon) { const el = document.getElementById('face-blur-icon'); if (el) el.value = fpSnap.icon; }
+          if (fpSnap.padding != null) { const el = document.getElementById('face-blur-padding'); if (el) el.value = String(fpSnap.padding); }
+          if (fpSnap.hold_sec != null) { const el = document.getElementById('face-blur-hold-sec'); if (el) el.value = String(fpSnap.hold_sec); }
           if (Array.isArray(fpSnap.selected_face_ids)) state.currentFaceBlurIds = [...fpSnap.selected_face_ids];
           if (fpSnap.plate_blur_enabled !== undefined) {
             const el = document.getElementById('chk-plate-blur-enabled');
@@ -16650,6 +16740,7 @@
         }
         const presEl = document.getElementById('chk-longform-preserve-script');
         if (presEl) presEl.checked = true;
+        state.editingOutput.initialFaceConfig = _readModalFaceConfigObj();
         captureCurrentModalConfig(projectId);
         toast(`✏️ Đã nạp "${outputName}" — sửa xong bấm Xác nhận để đưa vào Hàng đợi!`, 'success');
       } catch (e) {

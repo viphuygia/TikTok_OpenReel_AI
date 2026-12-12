@@ -1352,6 +1352,8 @@ class OneClickPipelineReq(BaseModel):
     origin_req: dict[str, Any] | None = None
     preserve_longform_script: bool = False
     rerender_snapshot_name: str = ""
+    source_output_name: str = ""
+    source_narration_turns: list[dict[str, Any]] = Field(default_factory=list)
     snapshot_bgm_volume: float | None = Field(default=None, ge=0, le=1)
     snapshot_overview_order: list[int] = Field(default_factory=list, max_length=20)
     snapshot_privacy_regions: list[VlogPrivacyRegion] = Field(default_factory=list, max_length=40)
@@ -8241,10 +8243,23 @@ def _save_longform_render_snapshot(
     srt_path: Path | None,
     render_spec: dict[str, Any],
     main_clean_video: Path | None = None,
+    bgm_path: Path | None = None,
 ) -> Path | None:
     try:
         snap_dir = _snapshot_dir_for_output(ws_dir, output_name)
         snap_dir.mkdir(parents=True, exist_ok=True)
+        render_spec = {**render_spec}
+        render_spec.pop("bgm_snapshot_file", None)
+        if bgm_path and bgm_path.is_file():
+            asset = snap_dir / ("render_bgm" + bgm_path.suffix.lower())
+            if asset.resolve() != bgm_path.resolve():
+                tmp_asset = asset.with_name(f".{asset.name}.{_uuid.uuid4().hex}.tmp")
+                try:
+                    shutil.copyfile(bgm_path, tmp_asset)
+                    os.replace(tmp_asset, asset)
+                finally:
+                    tmp_asset.unlink(missing_ok=True)
+            render_spec["bgm_snapshot_file"] = asset.name
         (snap_dir / "plan.json").write_text(
             json.dumps(plan, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
         )
@@ -8303,11 +8318,14 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
         srt_p = snap_dir / "tts_voice.srt"
         base_p = snap_dir / "base_video.mp4"
         clean_p = snap_dir / "main_clean.mp4"
+        bgm_name = Path(str(spec.get("bgm_snapshot_file") or "")).name
+        bgm_file = snap_dir / bgm_name
         return {
             "dir": snap_dir,
             "plan": plan,
             "chapters": chapters,
             "spec": spec,
+            "bgm_path": bgm_file if bgm_name.startswith("render_bgm.") and bgm_file.is_file() else None,
             "voice_wav": wav_p if (wav_p.exists() and wav_p.stat().st_size > 1024) else None,
             "srt_path": srt_p if (srt_p.exists() and srt_p.stat().st_size > 8) else None,
             "base_video": base_p if (base_p.exists() and base_p.stat().st_size > 8192) else None,
@@ -8315,6 +8333,21 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
         }
     except Exception:
         return None
+
+
+def _resolve_output_bgm(snapshot: dict[str, Any] | None, name: str, *, required: bool = False) -> Path | None:
+    """Resolve the original audio asset for an output, or a newly selected library track."""
+    snap = snapshot or {}
+    original = (snap.get("spec") or {}).get("bgm_track")
+    asset = snap.get("bgm_path")
+    if asset and name == original:
+        return asset
+    library_path = DIR_BGM / Path(name).name
+    if name and library_path.is_file():
+        return library_path
+    if required and name:
+        raise HTTPException(409, "Bản xuất này thiếu file nhạc gốc. Chọn một bài trong kho nhạc trước khi phối lại.")
+    return None
 
 
 def _recover_longform_voice_cues(ws_dir: Path, voice_wav: Path) -> dict[str, Any] | None:
@@ -8633,8 +8666,15 @@ def _execute_longform_vlog_pipeline(
     proj_root = get_project_root(eff_pid)
     pm_ensure_project_dirs(proj_root)
     proj_raw = proj_root / "02_video_tho"
-    proj_ws = proj_root / "04_workspace"
+    project_ws = proj_root / "04_workspace"
+    source_output = Path(str(req.source_output_name or req.rerender_snapshot_name or "")).name
+    project_snapshot = _load_longform_render_snapshot(project_ws, source_output) if source_output else None
+    proj_ws = project_ws
+    if source_output:
+        edit_key = hashlib.sha256(source_output.encode("utf-8")).hexdigest()[:20]
+        proj_ws = project_ws / "_output_edits" / edit_key
     proj_ready = proj_ws / "ready_for_openreel"
+    proj_ready.mkdir(parents=True, exist_ok=True)
     proj_out = proj_root / "05_output"
     proj_script = proj_ws / "kich_ban.txt"
     proj_tts_wav = proj_ready / "02_giong_doc_ai.wav"
@@ -8698,7 +8738,9 @@ def _execute_longform_vlog_pipeline(
         _update_pipeline(log_line=f"[Trailer] Đã khôi phục đích theo Series: Tập {series_target['episode']} · {tr_next_pid}.")
 
     snap_name = "" if is_smoke_test or is_tail_review else str(getattr(req, "rerender_snapshot_name", "") or "").strip()
-    snap = _load_longform_render_snapshot(proj_ws, snap_name) if snap_name else None
+    snap = project_snapshot if snap_name else None
+    if snap_name and snap is None:
+        raise RuntimeError("Bản xuất này không còn snapshot. Mở hậu kỳ để xem cấu hình còn có thể khôi phục.")
     full_ch_script_before_slice: dict[str, Any] | None = None
     narration_coverage = None
     narration_alignment = None
@@ -8770,10 +8812,10 @@ def _execute_longform_vlog_pipeline(
         ai_src_lbl = str(spec.get("ai_source") or ch_script.get("ai_source") or "snapshot")
         ai_err_list = [str(e) for e in (spec.get("ai_errors") or []) if str(e).strip()]
 
-        snap_lf_cfg: dict[str, Any] = {}
+        snap_lf_cfg = spec.get("requested_config") or {}
         try:
             snap_lf_p = proj_ws / "longform_config.json"
-            if snap_lf_p.exists():
+            if not snap_lf_cfg and snap_lf_p.exists():
                 snap_lf_cfg = json.loads(snap_lf_p.read_text(encoding="utf-8-sig"))
                 if not isinstance(snap_lf_cfg, dict):
                     snap_lf_cfg = {}
@@ -8815,19 +8857,9 @@ def _execute_longform_vlog_pipeline(
                 rebuild_snapshot_voice = False
         bgm_name = str(spec.get("bgm_track") or "")
         bgm_pick_info = {"reason": str(spec.get("bgm_reason") or "Giữ nguyên nhạc nền từ bản nháp")}
-        bgm_file = PROJECT_ROOT / "06_assets_audio" / "bgm" / Path(bgm_name).name
-        if bgm_name == "longform_multi_bgm.wav":
-            bgm_file = _lf.build_multi_chapter_bgm_wav(
-                plan=plan,
-                chapter_script=ch_script,
-                bgm_dir=PROJECT_ROOT / "06_assets_audio" / "bgm",
-                default_bgm_path=None,
-                out_wav_path=proj_ws / "longform_multi_bgm.wav",
-                ffmpeg_bin=_lf.find_binary("ffmpeg") or "",
-            ) or bgm_file
-        if not bgm_name or not bgm_file.is_file():
-            bgm_cand = sorted((PROJECT_ROOT / "06_assets_audio" / "bgm").glob("*.wav"))
-            bgm_file = bgm_cand[0] if bgm_cand else bgm_file
+        bgm_file = _resolve_output_bgm(snap, bgm_name) or (proj_ws / ".no_bgm")
+        if bgm_name and not bgm_file.is_file() and eff_bgm_vol > 0.001:
+            raise RuntimeError("Bản xuất thiếu file nhạc đã dùng. Mở Hậu kỳ để chọn bài thay thế hoặc tắt nhạc.")
 
         disp_txt = " ".join(
             blk["text"] for ch in ch_script.get("chapters") or [] for blk in ch.get("narration_blocks") or []
@@ -9155,14 +9187,15 @@ def _execute_longform_vlog_pipeline(
         )
         _promote_snap = Path(str(getattr(req, "promote_full_script_snapshot", "") or "").strip()).name
         _promote_full_p = (
-            _snapshot_dir_for_output(proj_ws, _promote_snap) / "full_chapters.json"
+            _snapshot_dir_for_output(project_ws, _promote_snap) / "full_chapters.json"
             if _promote_snap
             else None
         )
         _script_load_p = (
             _promote_full_p
             if (_promote_full_p is not None and _promote_full_p.exists())
-            else ch_json_path
+            else (project_snapshot["dir"] / "chapters.json" if req.preserve_longform_script and project_snapshot
+                  and not _ckpt_resume_ok else ch_json_path)
         )
         reuse_saved_words = not is_smoke_test and not is_tail_review and (req.preserve_longform_script or _ckpt_resume_ok)
         script_reuse_error = "Chưa tìm thấy kịch bản đã lưu."
@@ -9184,6 +9217,8 @@ def _execute_longform_vlog_pipeline(
                                 log_line=f"[🎯 Chốt Nháp Chọn Phần] Đã khôi phục đúng kịch bản Full riêng của `{_promote_snap}` (không bị ghi đè bởi các Vibe khác)."
                             )
                         _retime_saved_longform_script(loaded_cs, plan, rebuilt=timeline_rebuilt)
+                        if source_output:
+                            _apply_output_narration_turns(loaded_cs, req.source_narration_turns)
                         if req_vlog_title:
                             loaded_cs["video_title"] = req_vlog_title
                         loaded_cs["ai_source"] = "user_edited"
@@ -9698,7 +9733,11 @@ def _execute_longform_vlog_pipeline(
                 mode = "Đã duyệt xuất" if accepted else "Tiếp tục xuất tự động"
                 _update_pipeline(log_line=f"[Mật độ thoại] {mode} · {detail}.")
 
-        bgm_name, bgm_pick_info = _resolve_pipeline_bgm_track(
+        requested_bgm_name = str(req.bgm_track or "auto_ai")
+        pinned_bgm = _resolve_output_bgm(project_snapshot, requested_bgm_name) if source_output else None
+        if source_output and requested_bgm_name == "longform_multi_bgm.wav" and pinned_bgm is None and req.bgm_volume > 0.001:
+            raise RuntimeError("Bản xuất cũ thiếu file nhạc ghép riêng. Chọn một bài trong kho nhạc trước khi xuất lại.")
+        bgm_name, bgm_pick_info = (requested_bgm_name, {"reason": "Giữ nhạc của bản xuất"}) if pinned_bgm else _resolve_pipeline_bgm_track(
             str(req.bgm_track or "auto_ai"),
             script_text=disp_txt,
             content_vibe=req_vibe,
@@ -9709,7 +9748,7 @@ def _execute_longform_vlog_pipeline(
             use_ai=True,
             log_to_pipeline=True,
         )
-        bgm_file = PROJECT_ROOT / "06_assets_audio" / "bgm" / Path(bgm_name).name
+        bgm_file = pinned_bgm or (PROJECT_ROOT / "06_assets_audio" / "bgm" / Path(bgm_name).name)
         if not bgm_file.exists():
             bgm_cand = sorted((PROJECT_ROOT / "06_assets_audio" / "bgm").glob("*.wav"))
             bgm_file = bgm_cand[0] if bgm_cand else bgm_file
@@ -9730,8 +9769,11 @@ def _execute_longform_vlog_pipeline(
         ch_prof = api_get_channel_profile()
         ch_name = str(ch_prof.get("name") or "VLOG JOURNAL").strip()
         import face_privacy as _fp
-        fp_saved = _fp.save_face_privacy_config(proj_root, _req_face_privacy_dict(req))
-        fp_cfg = fp_saved["config"]
+        if source_output:
+            original_privacy = (project_snapshot or {}).get("spec", {}).get("face_privacy_cfg") or {}
+            fp_cfg = _fp.normalize_face_config({**original_privacy, **_req_face_privacy_dict(req)})
+        else:
+            fp_cfg = _fp.save_face_privacy_config(proj_root, _req_face_privacy_dict(req))["config"]
         if fp_cfg.get("enabled"):
             _update_pipeline(
                 log_line=f"[Che mặt AI] BẬT ({fp_cfg['mode']} · kiểu={fp_cfg['style']} · icon={fp_cfg.get('icon', 'cool')} · giữ={fp_cfg.get('hold_sec', 0.65)}s · đã chọn={len(fp_cfg['selected_face_ids'])} mặt).",
@@ -9914,7 +9956,7 @@ def _execute_longform_vlog_pipeline(
         _var_sfx = f"_{variant_tag}" if variant_tag else ""
         tag_slug = f"{_smoke_tag}{_v_tag_sfx}{_var_sfx}"
         out_mp4 = proj_out / f"VLOG_{int(round(actual_target))}s_{cur_ar.replace(':', 'x')}_{q_label.split()[0]}{tag_slug}_{int(time.time())}.mp4"
-        base_save_p = _snapshot_dir_for_output(proj_ws, out_mp4.name) / "base_video.mp4"
+        base_save_p = _snapshot_dir_for_output(project_ws, out_mp4.name) / "base_video.mp4"
         _is_draft_q = str(req_quality or "").strip().lower() in ("360p_draft", "360p", "480p")
         _draft_skip_priv = bool(getattr(req, "draft_skip_privacy", False)) and _is_draft_q and (not is_smoke_test) and (snap is None)
         _eff_fp_for_render = fp_cfg
@@ -10034,7 +10076,7 @@ def _execute_longform_vlog_pipeline(
                     insert_clip_warning = f"Không tìm thấy clip chèn: {', '.join(missing_ins)}"
                     _update_pipeline(log_line=f"[Cảnh báo clip chèn] Không tìm thấy file trong Kho clip chèn cho: {', '.join(missing_ins)}.")
                 if op_fp or en_fp or tr_fp or ins_tr_ov:
-                    snap_dir_cur = _snapshot_dir_for_output(proj_ws, out_mp4.name)
+                    snap_dir_cur = _snapshot_dir_for_output(project_ws, out_mp4.name)
                     snap_dir_cur.mkdir(parents=True, exist_ok=True)
                     clean_copy = snap_dir_cur / "main_clean.mp4"
                     shutil.copy2(out_mp4, clean_copy)
@@ -10084,16 +10126,29 @@ def _execute_longform_vlog_pipeline(
                     log_line=f"[Cảnh báo clip chèn] Giữ nguyên video chính ({exc_ins}).",
                 )
 
-        _save_longform_render_snapshot(
-            proj_ws,
+        saved_output_snapshot = _save_longform_render_snapshot(
+            project_ws,
             out_mp4.name,
             plan=ar_plan,
             chapter_script=ch_script,
             voice_wav=(None if req_mute_voice else eff_voice_wav),
             srt_path=(None if (req_hide_subs or req_mute_voice) else eff_srt_path),
             main_clean_video=main_clean_save_p,
+            bgm_path=bgm_file if bgm_file.is_file() else None,
             render_spec={
+                "requested_config": (spec.get("requested_config") if snap else None) or req.model_dump(
+                    mode="json", exclude={"origin_req", "queue_jobs", "project_configs", "fast_tweak_payload",
+                                          "sync", "narration_review_token", "narration_random_progress"},
+                ),
+                "source_output": source_output,
                 "aspect_ratio": cur_ar,
+                "quality_preset": req_quality,
+                "title_style": str(vd.get("title_style") or "cinematic_glass"),
+                "subtitle_style": str(vd.get("subtitle_style") or "editorial_clean"),
+                "product_note": str(req.product_note or ""),
+                "overview_enabled": bool(ar_plan.get("overview_window")),
+                "overview_mode": ar_plan.get("overview_mode"),
+                "trailer_enabled": bool(ar_plan.get("trailer_window")),
                 "max_src_dim": max_src_dim,
                 "target_duration_sec": actual_target,
                 "content_vibe": eff_vibe,
@@ -10116,7 +10171,7 @@ def _execute_longform_vlog_pipeline(
                 "title": str(ch_script.get("video_title") or eff_vlog_title or ""),
                 "disclaimer_text": eff_disclaimer,
                 "face_privacy_cfg": fp_cfg,
-                "bgm_track": bgm_file.name if bgm_file.exists() else "",
+                "bgm_track": (bgm_name if project_snapshot and project_snapshot.get("bgm_path") == bgm_file else bgm_file.name) if bgm_file.is_file() else "",
                 "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),
                 "channel_name": ch_name,
                 "audio_cues": eff_audio_cues,
@@ -10132,7 +10187,7 @@ def _execute_longform_vlog_pipeline(
         )
         if is_selective_draft and isinstance(full_ch_script_before_slice, dict):
             try:
-                _snap_full_p = _snapshot_dir_for_output(proj_ws, out_mp4.name) / "full_chapters.json"
+                _snap_full_p = _snapshot_dir_for_output(project_ws, out_mp4.name) / "full_chapters.json"
                 _snap_full_p.parent.mkdir(parents=True, exist_ok=True)
                 _snap_full_p.write_text(
                     json.dumps(full_ch_script_before_slice, ensure_ascii=False, indent=2),
@@ -10162,6 +10217,8 @@ def _execute_longform_vlog_pipeline(
             out_mp4,
             {
                 "mode": "long_random" if variant_tag else "long_vlog",
+                "has_render_snapshot": bool(saved_output_snapshot),
+                "source_output": source_output,
                 "pipeline_category": "long_vlog",
                 "target_duration_sec": actual_target,
                 "variant": variant_tag or "standard",
@@ -10179,7 +10236,7 @@ def _execute_longform_vlog_pipeline(
                 "narration_coverage": None if req_mute_voice else narration_coverage,
                 "narration_alignment": None if req_mute_voice else narration_alignment,
                 "insert_clip_warning": insert_clip_warning,
-                "bgm_track": bgm_file.name if bgm_file.exists() else "",
+                "bgm_track": (bgm_name if project_snapshot and project_snapshot.get("bgm_path") == bgm_file else bgm_file.name) if bgm_file.is_file() else "",
                 "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),
                 "title": str(ch_script.get("video_title") or eff_vlog_title or ""),
                 "title_style": str(vd.get("title_style") or "cinematic_glass"),
@@ -10235,7 +10292,7 @@ def _execute_longform_vlog_pipeline(
             },
             script_text=disp_txt,
         )
-        _record_render_history(proj_ws, out_mp4.name, lf_meta)
+        _record_render_history(project_ws, out_mp4.name, lf_meta)
         if bool(getattr(req, "auto_render_360p", False)):
             _render_auto_480p(proj_root, out_mp4)
         exported = {"filename": out_mp4.name, "aspect_ratio": cur_ar, "duration_sec": render_res.get("duration_sec")}
@@ -13930,7 +13987,8 @@ def api_rerender_output_quality(req: RerenderQualityReq):
         except Exception:
             lf_cfg = {}
 
-    merged_src = {**lf_cfg, **render_meta}
+    source = api_load_output_full_config(project_id=pid, output_name=out_name)
+    merged_src = source["config"]
     valid_fields = set(OneClickPipelineReq.model_fields.keys()) - {"queue_jobs", "project_ids", "project_configs", "sync"}
     req_kwargs: dict[str, Any] = {}
     for k in valid_fields:
@@ -13950,9 +14008,10 @@ def api_rerender_output_quality(req: RerenderQualityReq):
         req_kwargs["resume_from_checkpoint"] = False
     if target_ar:
         req_kwargs["aspect_ratio"] = target_ar
-    is_long_out = _load_longform_render_snapshot(p_root / "04_workspace", out_name) is not None or render_meta.get("mode") in ("long_vlog", "long_random")
+    is_long_out = merged_src.get("pipeline_category") == "long_vlog"
     if is_long_out:
         req_kwargs["pipeline_category"] = "long_vlog"
+        req_kwargs["source_output_name"] = out_name
         req_kwargs["target_duration_sec"] = float(
             render_meta.get("target_duration_sec")
             or render_meta.get("duration_sec")
@@ -13986,7 +14045,7 @@ def api_rerender_output_quality(req: RerenderQualityReq):
         req_kwargs["regenerate_script"] = True
         req_kwargs["vlog_title"] = ""
     else:
-        req_kwargs["rerender_snapshot_name"] = out_name
+        req_kwargs["rerender_snapshot_name"] = out_name if source["has_snapshot"] else ""
         # Keep existing script, voice, clips, and config untouched — only re-render at the requested resolution/aspect
         req_kwargs["preserve_longform_script"] = True
         req_kwargs["force_tts"] = False
@@ -14131,9 +14190,32 @@ def api_load_output_full_config(project_id: str = Query(...), output_name: str =
     fp_state = _fp.load_face_privacy_state(p_root)
     fp_cur = dict(fp_state.get("config") or {})
     fp_snap = spec.get("face_privacy_cfg") if isinstance(spec.get("face_privacy_cfg"), dict) else {}
-    fp_eff = {**fp_cur, **fp_snap}
-
-    merged = {**lf_cfg, **render_meta, **spec}
+    fp_eff = fp_snap if "face_privacy_cfg" in spec else fp_cur
+    requested = spec.get("requested_config") or render_meta.get("origin_req") or {}
+    plan = snap["plan"] if snap else {}
+    plan_config = {}
+    if snap:
+        plan_config["overview_enabled"] = bool(plan.get("overview_window"))
+        plan_config["trailer_enabled"] = bool(plan.get("trailer_window"))
+        if plan.get("overview_window"):
+            start, end = plan["overview_window"]
+            plan_config["overview_duration_sec"] = end - start
+        if plan.get("overview_mode"):
+            plan_config["overview_mode"] = plan["overview_mode"]
+        plan_config["trailer_next_project_id"] = (plan.get("series_ending") or {}).get("next_project_id", "")
+        timeline_inputs = plan.get("checkpoint_timeline_inputs") or {}
+        if timeline_inputs.get("main"):
+            plan_config["ordered_clips"] = [row[-3] for row in timeline_inputs["main"] if len(row) >= 3]
+        if isinstance(plan.get("portrait_landscape_layout"), dict):
+            layout = plan["portrait_landscape_layout"]
+            plan_config.update(portrait_landscape_mode=layout.get("mode"), portrait_landscape_overrides=layout.get("overrides") or {})
+    effective = {**requested, **render_meta, **plan_config, **spec}
+    fallback_fields = sorted(
+        key for key in lf_cfg if key in OneClickPipelineReq.model_fields and key not in effective
+    )
+    if "face_privacy_cfg" not in spec and fp_cur:
+        fallback_fields.append("face_privacy_cfg")
+    merged = {**lf_cfg, **effective}
     merged["project_id"] = pid
     merged["output_name"] = out_name
     merged["vlog_title"] = str(merged.get("title") or merged.get("vlog_title") or "")
@@ -14144,7 +14226,9 @@ def api_load_output_full_config(project_id: str = Query(...), output_name: str =
         or out_name.upper().startswith("VLOG_")
     ) else "short_tiktok"
     merged["face_privacy_cfg"] = fp_eff
-    return {"ok": True, "config": merged, "has_snapshot": snap is not None}
+    return {"ok": True, "config": merged, "has_snapshot": snap is not None,
+            "fallback_fields": fallback_fields, "has_saved_bgm": bool(snap and snap.get("bgm_path")),
+            "has_requested_config": bool(requested)}
 
 
 def _parse_tweak_time_ranges(raw: Any) -> list[list[float]]:
@@ -14231,6 +14315,25 @@ def _apply_chapter_narration_text(ch: dict[str, Any], new_text: str) -> None:
         ch["narration_blocks"] = [{"offset_ratio": 0.14, "text": clean}]
 
 
+def _apply_output_narration_turns(script: dict[str, Any], edits: list[dict[str, Any]]) -> bool:
+    chapters = script.get("chapters") or []
+    changed = False
+    for row in edits:
+        if not isinstance(row, dict):
+            continue
+        chapter, turn, text = row.get("chapter"), row.get("turn"), row.get("text")
+        if type(chapter) is not int or type(turn) is not int or not isinstance(text, str) or not 0 <= chapter < len(chapters):
+            continue
+        blocks = chapters[chapter].get("narration_blocks") or []
+        if 0 <= turn < len(blocks) and isinstance(blocks[turn], dict) and blocks[turn].get("text") != text.strip():
+            blocks[turn]["text"] = text.strip()
+            chapters[chapter].pop("narration", None)
+            changed = True
+    if changed:
+        script.pop("narration_alignment", None)
+    return changed
+
+
 @app.get("/api/outputs/tweak-info")
 def api_get_output_tweak_info(project_id: str = Query(...), output_name: str = Query(...)):
     import voice_engine as _ve
@@ -14255,7 +14358,7 @@ def api_get_output_tweak_info(project_id: str = Query(...), output_name: str = Q
     fp_state = _fp.load_face_privacy_state(p_root)
     fp_cur = dict(fp_state.get("config") or {})
     fp_snap = spec.get("face_privacy_cfg") if isinstance(spec.get("face_privacy_cfg"), dict) else {}
-    fp_eff = {**fp_cur, **fp_snap}
+    fp_eff = fp_snap if "face_privacy_cfg" in spec else fp_cur
 
     voices = _ve.list_voice_presets(p_root) if hasattr(_ve, "list_voice_presets") else []
     bgms: list[str] = []
@@ -14276,8 +14379,12 @@ def api_get_output_tweak_info(project_id: str = Query(...), output_name: str = Q
         "chapters": [
             {
                 "index": int(c.get("index") or (i + 1)),
-                "title": str(c.get("title") or f"Chương {i + 1}"),
+                "title": str(c.get("chapter_title") or c.get("title") or f"Chương {i + 1}"),
                 "narration": _extract_chapter_narration_text(c),
+                "turns": [
+                    {"speaker": str(block.get("speaker") or ""), "text": str(block.get("text") or "")}
+                    for block in c.get("narration_blocks") or []
+                ],
             }
             for i, c in enumerate(ch_list)
             if isinstance(c, dict)
@@ -14311,10 +14418,11 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
     snap = _load_longform_render_snapshot(ws_dir, out_name)
     spec = dict(snap.get("spec") or {}) if isinstance(snap, dict) else {}
     overwrite_orig = bool(payload.get("overwrite_original", False))
+    revision = f"{int(time.time())}_{_uuid.uuid4().hex[:8]}"
     if overwrite_orig:
-        dst_mp4 = out_dir / f".tmp_tweak_{int(time.time())}_{out_name}"
+        dst_mp4 = out_dir / f".tmp_tweak_{revision}_{out_name}"
     else:
-        dst_mp4 = out_dir / f"{src_mp4.stem}_tweak_{int(time.time())}.mp4"
+        dst_mp4 = out_dir / f"{src_mp4.stem}_tweak_{revision}.mp4"
 
     ffmpeg_bin = _lf.find_binary("ffmpeg")
     ffprobe_bin = _lf.find_binary("ffprobe")
@@ -14324,9 +14432,13 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         mute_voice = bool(payload.get("mute_voice", spec.get("mute_voice", False)))
         new_voice_preset = str(payload.get("voice_preset") or spec.get("voice_preset") or "edge_hoaimy_koc").strip()
         old_voice_preset = str(spec.get("voice_preset") or "")
+        secondary_voice = str(payload.get("secondary_voice_preset", spec.get("secondary_voice_preset") or "") or "")
+        dual_voice_mode = str(payload.get("dual_voice_mode") or spec.get("dual_voice_mode") or "by_chapter")
         bgm_name = str(payload.get("bgm_track") or spec.get("bgm_track") or "").strip()
-        bgm_vol = max(0.0, min(1.0, float(payload.get("bgm_volume") if payload.get("bgm_volume") is not None else 0.20)))
+        bgm_vol = max(0.0, min(1.0, float(payload.get("bgm_volume") if payload.get("bgm_volume") is not None else spec.get("bgm_volume", 0.20))))
+        bgm_path = _resolve_output_bgm(snap, bgm_name, required=bgm_vol > 0.001)
         chapters_texts = payload.get("chapters_texts") if isinstance(payload.get("chapters_texts"), list) else None
+        edited_turns = payload.get("narration_turns")
 
         eff_voice_wav: Path | None = snap.get("voice_wav") if snap else None
         eff_srt_path: Path | None = snap.get("srt_path") if snap else None
@@ -14336,17 +14448,22 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         need_re_tts = False
         narration_changed = False
         if not mute_voice and snap and snap.get("plan") and ch_script:
+            if isinstance(edited_turns, list):
+                narration_changed = _apply_output_narration_turns(ch_script, edited_turns)
+                need_re_tts = narration_changed
             if chapters_texts is not None:
                 ch_list = ch_script.get("chapters") if isinstance(ch_script.get("chapters"), list) else []
                 for idx_c, new_txt in enumerate(chapters_texts):
-                    if idx_c < len(ch_list) and isinstance(ch_list[idx_c], dict):
+                    if isinstance(new_txt, str) and idx_c < len(ch_list) and isinstance(ch_list[idx_c], dict):
                         txt_s = str(new_txt or "").strip()
                         old_s = _extract_chapter_narration_text(ch_list[idx_c])
-                        if txt_s and txt_s != old_s:
+                        if txt_s != old_s:
                             _apply_chapter_narration_text(ch_list[idx_c], txt_s)
                             need_re_tts = True
                             narration_changed = True
             if new_voice_preset and new_voice_preset != "muted" and new_voice_preset != old_voice_preset:
+                need_re_tts = True
+            if secondary_voice != str(spec.get("secondary_voice_preset") or "") or dual_voice_mode != str(spec.get("dual_voice_mode") or "by_chapter"):
                 need_re_tts = True
             if eff_voice_wav is None or not eff_voice_wav.exists():
                 need_re_tts = True
@@ -14354,22 +14471,27 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
             if need_re_tts:
                 tweak_wav = ws_dir / f"_tweak_voice_{int(time.time())}.wav"
                 tweak_srt = ws_dir / f"_tweak_voice_{int(time.time())}.srt"
-                _lf.build_longform_voice_and_srt(
+                saved_voice_config = spec.get("requested_config") or {}
+                rebuilt_voice = _lf.build_longform_voice_and_srt(
                     chapter_script=ch_script,
                     plan=snap["plan"],
                     out_wav_path=tweak_wav,
                     out_srt_path=tweak_srt,
                     voice_preset=new_voice_preset,
+                    secondary_voice_preset=secondary_voice,
+                    dual_voice_mode=dual_voice_mode,
+                    sentence_pause_sec=float(saved_voice_config.get("sentence_pause_sec") or 0.85),
+                    voice_rate_override=str(saved_voice_config.get("voice_rate_offset") or ""),
+                    phonetic_overrides=saved_voice_config.get("phonetic_overrides"),
                     content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
                     pacing_preset=str(spec.get("pacing_preset") or "auto"),
                     cancel_event=PIPELINE_CANCEL_EVENT,
                 )
                 eff_voice_wav = tweak_wav
                 eff_srt_path = tweak_srt
-
-        bgm_path = (DIR_BGM / Path(bgm_name).name) if bgm_name else None
-        if bgm_path is not None and not bgm_path.exists():
-            bgm_path = None
+                spec["audio_cues"] = rebuilt_voice.get("audio_cues")
+                spec["narration_coverage"] = rebuilt_voice.get("narration_coverage")
+                spec["narration_alignment"] = rebuilt_voice.get("narration_alignment")
 
         # If narration text changed and base_video is available, re-render from base_video so burned-in subtitles stay 100% synced
         if narration_changed and snap and snap.get("base_video") and snap.get("plan") and not bool(spec.get("hide_subtitles", False)):
@@ -14469,7 +14591,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
 
             a_map = ""
             if v_idx is not None and b_idx is not None:
-                eff_bgm_vol = min(bgm_vol, 0.14)
+                eff_bgm_vol = bgm_vol
                 filter_parts.append(f"[{b_idx}:a]aresample=44100,aformat=channel_layouts=stereo,volume={eff_bgm_vol:.3f}[bgma]")
                 filter_parts.append(f"[{v_idx}:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,asplit=2[v_sc][v_mix]")
                 filter_parts.append("[bgma][v_sc]sidechaincompress=threshold=0.015:ratio=10:attack=30:release=700:makeup=1[bed_ducked]")
@@ -14494,7 +14616,9 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
             if proc.returncode != 0 or not dst_mp4.exists():
                 raise HTTPException(status_code=500, detail=f"Ghép audio nhanh thất bại: {(proc.stderr or '')[-300:]}")
 
-        new_spec = {**spec, "voice_preset": ("muted" if mute_voice else new_voice_preset), "mute_voice": mute_voice, "bgm_track": bgm_name}
+        new_spec = {**spec, "voice_preset": ("muted" if mute_voice else new_voice_preset), "mute_voice": mute_voice,
+                    "bgm_track": bgm_name, "bgm_volume": bgm_vol, "secondary_voice_preset": secondary_voice,
+                    "dual_voice_mode": dual_voice_mode}
         if payload.get("has_insert_overrides"):
             new_spec["insert_cfg"] = {
                 "opening_clip": Path(str(payload.get("opening_clip") or "").strip()).name,
@@ -14577,7 +14701,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     cancel_event=PIPELINE_CANCEL_EVENT,
                 )
                 bgm_name_ins = str(spec.get("bgm_track") or "").strip()
-                bgm_fp_ins = (DIR_BGM / Path(bgm_name_ins).name) if bgm_name_ins else None
+                bgm_fp_ins = _resolve_output_bgm(snap, bgm_name_ins)
                 _lf.render_longform_ffmpeg_vlog(
                     plan=snap["plan"],
                     voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
@@ -14614,7 +14738,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
 
         ch_breaks = _ic.extract_chapter_breaks(snap["plan"]) if (snap and snap.get("plan")) else []
         bgm_name_ins = str(spec.get("bgm_track") or "").strip()
-        bgm_fp_ins = (DIR_BGM / Path(bgm_name_ins).name) if bgm_name_ins else None
+        bgm_fp_ins = _resolve_output_bgm(snap, bgm_name_ins)
         opening_title_webm: Path | None = None
         if eff_title_on_op and op_fp is not None and ch_sc:
             try:
@@ -14696,7 +14820,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         sub_style = str(payload.get("subtitle_style") or spec.get("subtitle_style") or "editorial_clean")
         hide_subs = bool(payload.get("hide_subtitles", spec.get("hide_subtitles", False)))
         bgm_name = str(spec.get("bgm_track") or "")
-        bgm_fp = (DIR_BGM / Path(bgm_name).name) if bgm_name else None
+        bgm_fp = _resolve_output_bgm(snap, bgm_name, required=float(spec.get("bgm_volume", 0.13)) > 0.001)
         base_save_p = None if reuse_base else (_snapshot_dir_for_output(ws_dir, dst_mp4.name) / "base_video.mp4")
 
         render_target = dst_mp4
@@ -14835,16 +14959,18 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         shutil.move(str(dst_mp4), str(src_mp4))
         final_mp4 = src_mp4
 
+    saved_output_snapshot = None
     if snap and snap.get("plan"):
-        _save_longform_render_snapshot(
+        saved_output_snapshot = _save_longform_render_snapshot(
             ws_dir,
             final_mp4.name,
             plan=snap["plan"],
             chapter_script=ch_script or snap.get("chapters") or {},
             voice_wav=eff_voice_wav,
             srt_path=eff_srt_path,
-            render_spec=new_spec,
+            render_spec={**new_spec, "source_output": out_name if not overwrite_orig else spec.get("source_output", "")},
             main_clean_video=main_clean_save_p,
+            bgm_path=_resolve_output_bgm(snap, str(new_spec.get("bgm_track") or "")),
         )
     if main_clean_save_p and main_clean_save_p.name.startswith(".tmp_clean_") and main_clean_save_p.exists():
         main_clean_save_p.unlink(missing_ok=True)
@@ -14854,12 +14980,16 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         final_mp4,
         {
             "mode": "long_vlog_tweak",
+            "has_render_snapshot": bool(saved_output_snapshot),
             "pipeline_category": "long_vlog",
             "tweak_mode": tweak_mode,
             "source_output": out_name,
             "aspect_ratio": str(new_spec.get("aspect_ratio") or "16:9"),
             "voice_preset": str(new_spec.get("voice_preset") or ""),
+            "secondary_voice_preset": str(new_spec.get("secondary_voice_preset") or ""),
+            "dual_voice_mode": str(new_spec.get("dual_voice_mode") or ""),
             "bgm_track": str(new_spec.get("bgm_track") or ""),
+            "bgm_volume": new_spec.get("bgm_volume"),
             "title": str(new_spec.get("title") or ""),
         },
     )
