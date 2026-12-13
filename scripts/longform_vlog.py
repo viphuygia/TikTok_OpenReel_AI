@@ -1139,7 +1139,8 @@ def analyze_project_media_intel(
             continue
         try:
             st = cp.stat()
-            cache_key = f"{cp.name}|{st.st_size}|{st.st_mtime_ns}"
+            relative_name = clip.get("rel_path") or cp.name
+            cache_key = f"{relative_name}|{st.st_size}|{st.st_mtime_ns}"
         except Exception:
             cache_key = cp.name
         cached = cached_clips.get(cache_key)
@@ -1148,7 +1149,7 @@ def analyze_project_media_intel(
         else:
             pending.append((clip, cp, cache_key))
 
-    needs_audio = any(entry.get("has_audio") and "foreground_v1" not in entry
+    needs_audio = any(entry.get("has_audio") and "foreground_v2" not in entry
                       for entry in results_by_abs.values())
     if not pending and not needs_audio:
         _emit_progress(len(ordered_clips), len(ordered_clips), "Đã nạp cache phân tích nghe-nhìn toàn bộ clip")
@@ -1274,7 +1275,7 @@ def analyze_project_media_intel(
     # Upgrade older media caches without transcribing the same source again.
     if ffmpeg_bin:
         for i, (name, entry) in enumerate(results_by_abs.items(), 1):
-            if not entry.get("has_audio") or "foreground_v1" in entry:
+            if not entry.get("has_audio") or "foreground_v2" in entry:
                 continue
             _chk_cancel()
             _emit_progress(i, total_n, f"Phân biệt tiếng nói, giai điệu và âm nền · {Path(name).name}")
@@ -1282,7 +1283,7 @@ def analyze_project_media_intel(
                 pcm = subprocess.check_output(
                     [ffmpeg_bin, "-v", "error", "-i", name, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
                     timeout=max(45, float(entry.get("duration_sec") or 0)/15), stderr=subprocess.DEVNULL)
-                entry["foreground_v1"] = detect_foreground_audio(np.frombuffer(pcm, dtype=np.float32))
+                entry["foreground_v2"] = detect_foreground_audio(np.frombuffer(pcm, dtype=np.float32))
                 dirty = True
             except (OSError, subprocess.SubprocessError, ImportError, RuntimeError, ValueError) as exc:
                 _emit_progress(i, total_n, f"Dùng mốc lời gốc đã chép · {type(exc).__name__}")
@@ -1416,6 +1417,7 @@ def build_longform_timeline_plan(
     progress_cb: Any = None,
     cancel_event: Any = None,
     series_ending: dict[str, Any] | None = None,
+    duck_distant: bool = False,
 ) -> dict[str, Any]:
     """Slice raw clips into crisp chronological 4.5-8.5s vlog highlight cuts grouped into chapters."""
     if not ordered_clips:
@@ -1593,12 +1595,14 @@ def build_longform_timeline_plan(
                 seg["duration"] = round(max(0.5, best_en - st), 2)
 
     for pos, shot in enumerate(segments):
-        foreground = (intel_by_path.get(str(shot["abs_path"])) or {}).get("foreground_v1")
+        foreground = (intel_by_path.get(str(shot["abs_path"])) or {}).get("foreground_v2")
         noisy_boundary = shot.pop("next_audio_sec", shot["clip_duration_sec"])
         boundary = noisy_boundary if foreground is None else shot["clip_duration_sec"]
         if foreground is not None:
             shot["has_speech"] = False
             for left, right, kind in foreground:
+                if duck_distant and kind == "distant":
+                    continue
                 if right > shot["end"]:
                     boundary = min(boundary, left)
                 a, b = max(shot["start"], left), min(shot["end"], right)
@@ -2830,15 +2834,19 @@ def generate_longform_chapter_script(
         budgets = {}
         for i, ch in enumerate(chapters_plan, 1):
             start, end = available[int(ch.get("index") or i)]
-            eligible = sum(right - left for left, right in free_windows(protected, start, end))
+            spans = [right-left for left, right in free_windows(protected, start, end) if right-left >= 1.5]
+            eligible = sum(spans)
             budgets[int(ch.get("index") or i)] = {
                 "broll_sec": round(eligible, 1),
                 "target_voice_sec": round(eligible * DENSE_TARGET, 1),
                 "target_words": round(eligible * DENSE_TARGET * 4),
-                "target_turns": round(eligible * DENSE_TARGET * 4 / 14),
+                "target_turns": sum(max(1, round(span * DENSE_TARGET * 4 / 14)) for span in spans),
+                "turn_word_limits": [int((span-.35)*4) for span in spans],
             }
         _narration_density_rule = (
             f"- DỒN DẬP: Ngân sách theo B-roll đủ điều kiện mỗi chương: {budgets}. "
+            "turn_word_limits là số từ tối đa từng khoảng trống theo thứ tự. Chia câu dài thành lượt ngắn, "
+            "gộp ý khi ít thời gian, giữ cả câu hỏi lẫn câu trả lời. Khoảng dưới 6 từ chỉ dùng ý ngắn có nghĩa. "
             "Áp dụng giống nhau cho một giọng và đối thoại. Rải câu theo cảnh, ưu tiên bám khung hình. "
             "Mục tiêu phủ 75–85% B-roll; tránh khoảng trống trên 6 giây trừ cảnh có lời gốc/âm cảnh cần giữ. "
             "Khi cạn chi tiết trên hình, phát triển một đoạn chuyện bên lề hợp chủ đề: một quan sát, lựa chọn, kỷ niệm đã có trong Brief "
@@ -5446,22 +5454,26 @@ def render_vlog_remotion_overlays(
     total_dur = float(plan.get("target_duration_sec") or 300.0)
     overlays: list[dict[str, Any]] = []
 
-    bundle_dir = out_dir / "_bundle"
-    entry_arg = "src/index.ts"
-    try:
-        b_proc = subprocess.run(
-            [npx, "remotion", "bundle", "src/index.ts", str(bundle_dir), "--log=error"],
-            cwd=str(DIR_REMOTION),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        if b_proc.returncode == 0 and (bundle_dir / "index.html").exists():
-            entry_arg = str(bundle_dir)
-    except Exception:
-        pass
+    entry_arg = None
+
+    def bundle_entry():
+        bundle_dir = out_dir / "_bundle"
+        entry_arg = "src/index.ts"
+        try:
+            b_proc = subprocess.run(
+                [npx, "remotion", "bundle", "src/index.ts", str(bundle_dir), "--log=error"],
+                cwd=str(DIR_REMOTION),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+            )
+            if b_proc.returncode == 0 and (bundle_dir / "index.html").exists():
+                entry_arg = str(bundle_dir)
+        except Exception:
+            pass
+        return entry_arg
 
     def _render_one(
         comp_id: str,
@@ -5471,9 +5483,14 @@ def render_vlog_remotion_overlays(
         dur_sec: float = 4.0,
         loop_windows: list[list[float]] | None = None,
     ) -> None:
+        nonlocal entry_arg
         props_file = out_dir / f"{Path(filename).stem}_props.json"
         out_webm = out_dir / filename
-        if out_webm.exists() and out_webm.stat().st_size > 600:
+        if dur_sec <= 0 or start_sec + dur_sec <= 0:
+            return
+        props_json = json.dumps(props_dict, ensure_ascii=False)
+        if (out_webm.exists() and out_webm.stat().st_size > 600 and props_file.is_file()
+                and props_file.read_bytes() == props_json.encode("utf-8")):
             ov_entry: dict[str, Any] = {
                 "path": out_webm,
                 "start_sec": round(max(0.0, start_sec), 2),
@@ -5483,7 +5500,10 @@ def render_vlog_remotion_overlays(
                 ov_entry["loop_windows"] = loop_windows
             overlays.append(ov_entry)
             return
-        props_file.write_text(json.dumps(props_dict, ensure_ascii=False), encoding="utf-8")
+        if entry_arg is None:
+            entry_arg = bundle_entry()
+        out_webm.unlink(missing_ok=True)
+        props_file.write_text(props_json, encoding="utf-8")
         part_webm = out_webm.with_suffix(".part.webm")
         part_webm.unlink(missing_ok=True)
         rem_limits = {}
@@ -7966,8 +7986,13 @@ def render_longform_ffmpeg_vlog(
     if resume_cache_dir is not None:
         import hashlib
 
+        sources = {}
+        for source in {str(seg["abs_path"]) for seg in segments}:
+            stat = Path(source).stat()
+            sources[source] = (stat.st_size, stat.st_mtime_ns)
         sig_payload = {
-            "cut_version": 2,
+            "cut_version": 3,
+            "sources": sources,
             "segs": [
                 [
                     str(s.get("abs_path") or ""),
@@ -8013,16 +8038,18 @@ def render_longform_ffmpeg_vlog(
 
         seg_results: dict[int, Path] = {}
         done_count = 0
+        cached_segments = 0
         prog_lock = _th.Lock()
 
         def _cut_one_seg(idx: int, seg: dict[str, Any]) -> tuple[int, Path]:
-            nonlocal done_count
+            nonlocal done_count, cached_segments
             if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeError("PIPELINE_CANCELLED")
             seg_final = seg_dir / f"seg_{idx:04d}.mkv"
             if seg_cache_dir is not None and seg_final.exists() and seg_final.stat().st_size > 4096:
-                if progress_cb:
-                    with prog_lock:
+                with prog_lock:
+                    cached_segments += 1
+                    if progress_cb:
                         done_count += 1
                         progress_cb(done_count, total_segs)
                 return idx, seg_final
@@ -8885,6 +8912,7 @@ def render_longform_ffmpeg_vlog(
     if seg_cache_dir is not None and output_mp4.exists() and output_mp4.stat().st_size > 10_000:
         shutil.rmtree(seg_cache_dir, ignore_errors=True)
     return {
+        "cached_segments": cached_segments,
         "ok": True,
         "output_path": str(output_mp4),
         "duration_sec": final_dur,

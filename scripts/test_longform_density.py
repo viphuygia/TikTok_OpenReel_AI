@@ -10,6 +10,20 @@ from narration_coverage import (
 
 
 class DensityTests(unittest.TestCase):
+    def test_compact_contextual_line_frees_one_usable_gap(self):
+        placed, _, _ = schedule_dense([dict(line=1, duration=2)], [(1, 1, 2)], {}, 0, 4, [])
+        self.assertEqual(placed, [(1, 0, 2)])
+        matched = {1: {"shown_sec": 1, "end_sec": 3}}
+        placed, _, _ = schedule_dense([dict(line=1, duration=2)], [(1, 1, 2)], matched, 0, 4, [])
+        self.assertEqual(placed, [(1, 1, 2)])
+
+    def test_short_gap_and_whole_clip_coverage(self):
+        report = measure_narration([dict(start_sec=0, end_sec=10)], [(0, 4)], [(6, 10)],
+                                   {1: (0, 10)}, 10, 1, 1, True)
+        self.assertEqual(report["timeline_pct"], 40)
+        self.assertEqual(report["broll_pct"], 66.7)
+        self.assertEqual(report["chapters"][0]["fill_windows"], [{"start_sec": 4, "end_sec": 6}])
+
     def test_dense_dialogue_avoids_raw_and_reserves_room_for_answers(self):
         blocks = [dict(line=i+1, duration=4, voice_slot=i%2, chapter_index=1,
                        word_count=16+4*(i%2)) for i in range(6)]

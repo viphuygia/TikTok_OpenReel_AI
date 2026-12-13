@@ -7444,7 +7444,9 @@
       if (!Number.isFinite(coverage.broll_pct)) {
         return coverage.eligible_sec === 0 ? 'Lời AI · Không có B-roll đủ điều kiện' : 'Lời AI · Chưa đo được độ phủ';
       }
-      return `Lời AI · ${coverage.broll_pct}% B-roll · Mục tiêu ${coverage.target_pct}%` +
+      const total = Number.isFinite(coverage.ai_sec) && coverage.timeline_sec > 0
+        ? ` · ${(coverage.ai_sec * 100 / coverage.timeline_sec).toFixed(1)}% toàn clip` : '';
+      return `Lời AI · ${coverage.broll_pct}% B-roll · Mục tiêu ${coverage.target_pct}%` + total +
         (coverage.target_met === false || coverage.broll_pct < coverage.target_pct ? ' · Chưa đạt' : '');
     }
 
@@ -7722,7 +7724,10 @@
                 </div>
               </div>`;
           const restoreApplyFocus = document.activeElement?.id === 'btn-apply-queue-ai';
-          liveQEl.innerHTML = headerBar + `
+          const estimate = p.queue_estimate;
+          const estimateLine = estimate && Number.isFinite(estimate.minutes) && Number.isFinite(estimate.gb)
+            ? `<p class="text-xs text-zinc-300 break-words">⏱️ Việc đang chờ · Ước tính ${estimate.minutes} phút · ${estimate.gb} GB bản chính</p>` : '';
+          liveQEl.innerHTML = headerBar + estimateLine + `
             <button id="btn-apply-queue-ai" type="button" onclick="applyCurrentAiToQueue(this)" ${state.applyingQueueAi ? 'disabled' : ''}
               class="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-3 text-xs font-semibold text-cyan-100 disabled:opacity-50">${state.applyingQueueAi ? 'Đang áp dụng cấu hình AI…' : 'Áp dụng AI đang lưu cho tác vụ chờ'}</button>` + pq.map((qItem, idx) => {
             const isL = qItem.pipeline_category === 'long_vlog';
@@ -8469,6 +8474,26 @@
     }
 
     async function confirmRunOneClickPipeline() {
+      if (state.submittingPipeline) return;
+      state.submittingPipeline = true;
+      const button = document.getElementById('btn-confirm-auto-pipeline');
+      button.disabled = true;
+      try {
+        await submitPipelineSelection();
+      } finally {
+        state.submittingPipeline = false;
+        button.disabled = false;
+      }
+    }
+
+    function queueSubmissionLabel(result) {
+      if (!result?.appended) return '';
+      const where = !result.running ? 'Hàng đợi vẫn tạm dừng' :
+        result.stop_after_current ? 'Sẽ dừng sau video hiện tại' : 'Hàng đợi đang chạy';
+      return `➕ Đã thêm ${result.appended} tác vụ · ${where}`;
+    }
+
+    async function submitPipelineSelection() {
       if (state.editingQueueJob) {
         await saveUnifiedQueueJobEdit();
         return;
@@ -8500,9 +8525,7 @@
       if (Array.isArray(state._renderQueue) && state._renderQueue.length > 0) {
         const queueJobs = state._renderQueue.map((q) => q.payload);
         const firstPayload = queueJobs[0] || buildCurrentAutoPipelinePayload(false, []);
-        state._renderQueue = [];
-        renderAutoQueuePanel();
-        closeAutoPipelineModal();
+        const submitted = new Set(state._renderQueue);
         try {
           const res = await api('/api/pipeline/run-all', {
             method: 'POST',
@@ -8515,14 +8538,17 @@
               sync: false,
             }),
           });
+          state._renderQueue = state._renderQueue.filter(job => !submitted.has(job));
+          renderAutoQueuePanel();
+          if (!state._renderQueue.length) closeAutoPipelineModal();
           renderPipelineState(res);
           toast(
             res?.appended > 0
-              ? `➕ Đã nối thêm ${res.appended} tác vụ vào hàng đợi đang chạy!`
+              ? queueSubmissionLabel(res)
               : `🚀 Đã khởi động Hàng đợi ${queueJobs.length} tác vụ (Ngắn & Dài chạy tuần tự)!`,
             'success'
           );
-          pollPipelineStatus(false);
+          if (res.running) pollPipelineStatus(false);
         } catch (e) {
           toast(e.message, 'error');
         }
@@ -11759,6 +11785,10 @@
           body: JSON.stringify(payload),
         });
         renderPipelineState(p);
+        if (p.appended && (!p.running || p.stop_after_current)) {
+          toast(queueSubmissionLabel(p), 'success');
+          return;
+        }
         toast(
           isTail
             ? '🎞️ Đã gửi bản duyệt 10 giây cuối. Xem kết quả trong Kho Video.'
@@ -11806,11 +11836,11 @@
         renderPipelineState(p);
         toast(
           p?.appended > 0
-            ? `➕ Đã nối thêm ${p.appended} tác vụ vào hàng đợi đang chạy!`
+            ? queueSubmissionLabel(p)
             : (batchAll ? (mix_variants ? 'Đã khởi động Xuất & Mix 3 Biến Thể (.MP4 x3)!' : 'Đã khởi động Xuất Cả 3 Kịch Bản (.MP4 x3)!') : 'Đã khởi động Pipeline tự động 100% -> Xuất MP4!'),
           'success'
         );
-        pollPipelineStatus(false);
+        if (p.running) pollPipelineStatus(false);
       } catch (e) {
         toast(e.message, 'error');
       }

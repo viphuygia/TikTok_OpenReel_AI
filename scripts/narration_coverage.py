@@ -7,7 +7,7 @@ from typing import Any
 Window = tuple[float, float]
 DENSE_TARGET = 0.75
 DENSE_GAP_SECONDS = 6.0
-MIN_FILL_SECONDS = 2.7
+MIN_FILL_SECONDS = 1.5
 
 
 def _merge(windows: list[Window], start: float, end: float) -> list[Window]:
@@ -30,7 +30,15 @@ def detect_foreground_audio(samples):
 
     speech = get_speech_timestamps(samples, VadOptions(
         threshold=.55, min_speech_duration_ms=350, min_silence_duration_ms=350, speech_pad_ms=100))
-    windows = [[row["start"]/16000, row["end"]/16000, "voice"] for row in speech]
+    windows = []
+    for row in speech:
+        left, right = row["start"], row["end"]
+        chunk = samples[left:right]
+        # Quiet background voices can duck under commentary. Recognized dialogue
+        # is independently protected by the transcript, even at a low level.
+        rms = float(np.sqrt(np.mean(chunk ** 2))) if len(chunk) else 0
+        kind = "distant" if rms < .006 and right-left < 32000 else "voice"
+        windows.append([left/16000, right/16000, kind])
     # Require both melodic movement and sustained energy. A steady motor tone is insufficient.
     melodic = []
     for offset in range(0, len(samples)-47999, 64000):
@@ -51,9 +59,9 @@ def detect_foreground_audio(samples):
 def foreground_phrases(entry):
     """Whisper can assign a short phrase to a long stretch including background sound."""
     phrases = entry.get("speech_segments") or []
-    if "foreground_v1" not in entry:
+    if "foreground_v2" not in entry and "foreground_v1" not in entry:
         return phrases
-    voice = [(a,b) for a,b,kind in entry["foreground_v1"] if kind == "voice"]
+    voice = [(a,b) for a,b,kind in entry.get("foreground_v2", entry.get("foreground_v1", [])) if kind in ("voice", "distant")]
     refined = []
     for phrase in phrases:
         start, end = phrase["start"], phrase["end"]
@@ -135,6 +143,20 @@ def schedule_dense(blocks, baseline, matches, start, end, protected):
         if match and (at < match["shown_sec"]-.8 or at+length > match["end_sec"]+.3):
             rejected.append(line)
         cursor = at+length+.18
+    # Consolidate unusable fragments around contextual lines within the same gap.
+    # Leave anchored speech and the original order intact.
+    for i, (line, at, length) in enumerate(placed):
+        if line in matches:
+            continue
+        left = max(start, placed[i-1][1] + placed[i-1][2] + .18) if i else start
+        right = placed[i+1][1] - .18 if i+1 < len(placed) else end
+        for a, b in gaps:
+            if a <= at and at + length <= b + .001:
+                left, right = max(a, left), min(b, right)
+                break
+        before, after = at-left, right-at-length
+        if 0 < before < MIN_FILL_SECONDS and 0 <= after < MIN_FILL_SECONDS and before+after >= MIN_FILL_SECONDS:
+            placed[i] = (line, left, length)
     return placed, sum(abs(at-desired.get(line,at))>.08 for line,at,_ in placed), rejected
 
 
@@ -210,6 +232,7 @@ def measure_narration(
         })
     return {
         "timeline_sec": round(total_seconds, 2),
+        "timeline_pct": round(100 * sum(b-a for a,b in speech) / total_seconds, 1) if total_seconds else None,
         "ai_sec": round(sum(b - a for a, b in speech), 2),
         "eligible_sec": round(total_broll_seconds, 2),
         "broll_ai_sec": round(total_narrated_seconds, 2),
@@ -285,7 +308,8 @@ def apply_gap_suggestions(
         window = windows.get(slot["index"])
         value = " ".join(str(item.get("text") or "").split())
         budget = slot.get("max_words", int((slot["end_sec"] - slot["start_sec"] - 0.7) * 2.6))
-        if (not chapter or not window or not 5 <= len(value.split()) <= min(48, budget)
+        min_words = 3 if slot.get("max_words", 5) < 6 else 5
+        if (not chapter or not window or not min_words <= len(value.split()) <= min(48, budget)
                 or value.casefold() in known or is_empty_commentary(value)):
             continue
         start, end = float(window["start_sec"]), float(window["end_sec"])

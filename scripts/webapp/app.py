@@ -7761,6 +7761,15 @@ def _update_pipeline(
         if running is not None:
             PIPELINE_STATE["running"] = running
         if current_step is not None:
+            active = ACTIVE_PIPELINE_JOB_ITEM
+            if active and "phase_clock" in active and active["phase"] != current_step:
+                now = time.monotonic()
+                phase = active["phase"]
+                elapsed = now - active["phase_clock"]
+                label = f"Bước {phase}" if phase else "Kiểm tra đầu vào"
+                PIPELINE_STATE["logs"].append(f"[Thời gian] {label} · {elapsed:.1f}s")
+                active["phase"] = current_step
+                active["phase_clock"] = now
             PIPELINE_STATE["current_step"] = current_step
         if current_tab is not None:
             PIPELINE_STATE["current_tab"] = current_tab
@@ -7954,7 +7963,7 @@ def _record_job_history_event(
             log_id = str(rec.get("log_id") or cur_log_id or _uuid.uuid4().hex[:10])
             rec["log_id"] = log_id
         else:
-            log_id = _uuid.uuid4().hex[:10]
+            log_id = cur_log_id if cur_log_id and not create_new else _uuid.uuid4().hex[:10]
             rec = {
                 "log_id": log_id,
                 "job_id": jid,
@@ -7969,6 +7978,14 @@ def _record_job_history_event(
                 "req": req_dict,
             }
         job_item["log_id"] = log_id
+        if status in ("done", "error", "stopped") and job_item.get("started_clock"):
+            rec["elapsed_seconds"] = round(time.monotonic() - job_item["started_clock"], 1)
+        if status == "done" and output_files:
+            try:
+                out = get_project_root(pid) / "05_output"
+                rec["output_bytes"] = sum((out / Path(f).name).stat().st_size for f in output_files)
+            except OSError:
+                pass
         if status == "error" and job_item.get("narration_review"):
             rec["narration_review"] = job_item["narration_review"]
         else:
@@ -8291,7 +8308,7 @@ def _generate_video_thumbnail(
             [
                 ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
                 "-ss", f"{t_seek:.2f}", "-i", str(mp4_path),
-                "-vf", scale_vf, "-vframes", "1", "-q:v", "2", str(dest_jpg),
+                "-vf", scale_vf + ",format=yuvj420p", "-vframes", "1", "-q:v", "2", str(dest_jpg),
             ],
             check=True,
             timeout=30,
@@ -8521,7 +8538,7 @@ def _repair_dense_narration(
             start, end = gap["start_sec"], gap["end_sec"]
             parts = max(1, math.ceil((end - start) / 10))
             span = (end - start) / parts
-            if span >= MIN_FILL_SECONDS:
+            if span >= MIN_FILL_SECONDS and (span-.4)*slowest*.94 >= 3:
                 slots.extend({"index": row["index"], "start_sec": start + i * span,
                               "end_sec": start + (i + 1) * span} for i in range(parts))
     slots = sorted(slots, key=lambda gap: gap["end_sec"] - gap["start_sec"], reverse=True)[:16]
@@ -8534,7 +8551,8 @@ def _repair_dense_narration(
     slot_frames = []
     for index, gap in enumerate(slots, 1):
         gap["slot"] = index
-        gap["max_words"] = max(5, min(48, int((gap["end_sec"] - gap["start_sec"] - .4) * slowest * .94)))
+        gap["max_words"] = min(48, int((gap["end_sec"] - gap["start_sec"] - .4) * slowest * .94))
+        gap["min_words"] = 3 if gap["max_words"] < 6 else 5
         chap = by_chapter.get(gap["index"]) or {}
         frames_in_gap = [
             frame["frame_id"] for frame in frames if frame.get("chapter_index") == gap["index"]
@@ -8556,11 +8574,11 @@ def _repair_dense_narration(
             **gap, "chapter_title": chap.get("chapter_title"),
             "frame_ids": frames_in_gap,
             "existing": [b.get("text") for b in chap.get("narration_blocks") or []],
-            "target_words": max(5, round(gap["max_words"] * .9)),
+            "target_words": max(gap["min_words"], round(gap["max_words"] * .9)),
         })
     prompt = (
         "Bổ sung lời thoại tiếng Việt vào những khoảng thiếu của vlog. Đầu vào là các khoảng đã đo, "
-        "tóm tắt/chương và ảnh nếu có. Mỗi slot nhận một lượt nói 5 đến max_words từ. "
+        "tóm tắt/chương và ảnh nếu có. Mỗi slot nhận một lượt nói từ min_words đến max_words từ. Bỏ qua nếu không thêm được ý mới. "
         "Nhắm gần target_words. Ưu tiên contextual ở phần lớn khoảng trống, nối câu trước và sau, "
         "đừng chen ngang một cặp hỏi đáp. Kết chương cuối bằng một suy nghĩ gắn với mở đầu. "
         "A dẫn chuyện, B có góc nhìn riêng theo vai đã chọn. Không liệt kê màu, đồ vật hay vị trí. "
@@ -8677,6 +8695,16 @@ _LONGFORM_VOICE_FIELDS = {
     "overview_hook_text", "overview_hook_style", "trailer_hook_text", "mute_voice",
     "clip_audio_mode", "keep_clip_audio",
 }
+
+
+def _file_identity(path: Path | None):
+    if not path:
+        return None
+    try:
+        stat = path.stat()
+        return [str(path), stat.st_size, stat.st_mtime_ns]
+    except OSError:
+        return None
 
 
 def _longform_source_signature(clips: list[dict[str, Any]]) -> list[list[Any]]:
@@ -9084,6 +9112,8 @@ def _execute_longform_vlog_pipeline(
                 tr_hook_in = " ".join(str(prev_lf_cfg.get("trailer_hook_text") or "").split()[:14])
 
         tr_clips = _plan_series_trailer(_lf, tr_next_pid, tr_clip_rels) if tr_enabled else []
+        if tr_enabled and not tr_clips:
+            _update_pipeline(log_line="[Kiểm tra] Chưa tìm thấy cảnh trailer hợp lệ của tập tiếp theo.")
         ending = {
             "kind": series_target["kind"],
             "next_project_id": tr_next_pid,
@@ -9111,7 +9141,8 @@ def _execute_longform_vlog_pipeline(
 
         ckpt_step1_path = proj_ws / ("_smoke_step1_plan.json" if is_smoke_test else "_lf_step1_plan.json")
         timeline_signature = {
-            "cut_version": 3,
+            "cut_version": 4,
+            "duck_distant": req_pacing == "turbo" and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
             **({"speech_timeline_version": 2} if ov_enabled else {}),
             "settings": _longform_checkpoint_settings({
                 **req.model_dump(mode="json", include=_LONGFORM_TIMELINE_FIELDS),
@@ -9134,6 +9165,12 @@ def _execute_longform_vlog_pipeline(
         if _step1_resume_ok:
             try:
                 loaded_plan = json.loads(ckpt_step1_path.read_text(encoding="utf-8-sig"))
+                old_signature = loaded_plan.get("checkpoint_timeline_inputs") if isinstance(loaded_plan, dict) else None
+                if isinstance(old_signature, dict) and old_signature.get("cut_version") == 3:
+                    legacy = {**timeline_signature, "cut_version": 3}
+                    legacy.pop("duck_distant", None)
+                    if old_signature == legacy:
+                        timeline_signature = legacy
                 if (isinstance(loaded_plan, dict) and loaded_plan.get("segments")
                         and _longform_checkpoint_matches(
                             loaded_plan.get("checkpoint_timeline_inputs"), timeline_signature, tr_next_pid,
@@ -9151,6 +9188,7 @@ def _execute_longform_vlog_pipeline(
         if plan is None:
             plan = _lf.build_longform_timeline_plan(
                 ordered,
+                duck_distant=timeline_signature.get("duck_distant", False),
                 target_duration_sec=float(req.target_duration_sec or 300.0),
                 auto_fit_duration=bool(getattr(req, "auto_fit_duration", False)),
                 aspect_ratio=req_aspect,
@@ -9343,12 +9381,7 @@ def _execute_longform_vlog_pipeline(
             try:
                 loaded_cs = json.loads(_script_load_p.read_text(encoding="utf-8-sig"))
                 if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
-                    _has_spk_b = any(
-                        isinstance(b, dict)
-                        and str(b.get("speaker") or "").strip().upper() in ("B", "2", "SECONDARY", "COHOST")
-                        for _ch in loaded_cs["chapters"]
-                        for b in (_ch.get("narration_blocks") or [])
-                    )
+                    _has_spk_b = _has_second_speaker(loaded_cs)
                     if _want_dialogue and not _has_spk_b:
                         script_reuse_error = "Kịch bản đã lưu chỉ có một người nói, tác vụ đang chọn chế độ Đối thoại hai người."
                     else:
@@ -9361,7 +9394,8 @@ def _execute_longform_vlog_pipeline(
                             _apply_output_narration_turns(loaded_cs, req.source_narration_turns)
                         if req_vlog_title:
                             loaded_cs["video_title"] = req_vlog_title
-                        loaded_cs["ai_source"] = "user_edited"
+                        if not _ckpt_resume_ok:
+                            loaded_cs["ai_source"] = "user_edited"
                         ch_script = loaded_cs
                         if timeline_rebuilt:
                             _update_pipeline(log_line="[Checkpoint] Đã giữ lời thoại đã lưu và căn lại thời gian theo timeline mới.")
@@ -9453,11 +9487,18 @@ def _execute_longform_vlog_pipeline(
             elif not re.fullmatch(r"#[0-9a-fA-F]{6}", str(_vd_eff.get("secondary_accent_color") or "").strip()):
                 _cp_p, _cp_s = _lf.resolve_duo_color_palette("auto", req_vibe, str(_vd_eff.get("accent_color") or "#F59E0B"))
                 _vd_eff["secondary_accent_color"] = _cp_s
-        if not is_tail_review:
+        checkpoint_script = False
+        if _ckpt_resume_ok and reused_longform_script and not source_output and ch_json_path.is_file():
+            script_digest = voice_checkpoint.get("script_digest")
+            checkpoint_script = (
+                _longform_voice_digest(ch_script, []) == script_digest if script_digest
+                else ch_json_path.stat().st_mtime_ns <= ckpt_step3_path.stat().st_mtime_ns
+            ) and voice_checkpoint.get("alignment_matches") == (ch_script.get("narration_alignment") or {}).get("matches", [])
+        if not is_tail_review and not checkpoint_script:
             ch_json_path.write_text(json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8")
-        if ov_enabled and _lf.promote_hook_clip_to_overview(plan, ch_script):
+        if not checkpoint_script and ov_enabled and _lf.promote_hook_clip_to_overview(plan, ch_script):
             _update_pipeline(log_line=f"[Cold-Open Hook] Đưa cảnh đắt giá ({ch_script.get('hook_frame_id') or 'AI'}) lên mở màn 0s: \"{ch_script.get('hook_headline') or ''}\"")
-        dc_res = _lf.apply_ai_director_cut(plan, ch_script)
+        dc_res = {} if checkpoint_script else _lf.apply_ai_director_cut(plan, ch_script)
         clips_by_path = {clip["abs_path"]: clip for clip in ordered}
         _warn_longform_chronology([
             clips_by_path[seg["abs_path"]] for seg in plan["segments"]
@@ -9469,16 +9510,16 @@ def _execute_longform_vlog_pipeline(
             _update_pipeline(
                 log_line=f"[AI Director Cut] Dời ranh giới {dc_res.get('shifted_chapters', 0)} chương · Tua nhanh B-roll {dc_res.get('speed_ramps', 0)} cảnh theo chỉ đạo AI."
             )
-            if not is_smoke_test:
-                try:
-                    ckpt_step1_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
-                    ch_json_path.write_text(json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8")
-                except Exception:
-                    pass
+        if not is_smoke_test and not checkpoint_script and not is_tail_review:
+            try:
+                _write_config_json(ckpt_step1_path, plan)
+                _write_config_json(ch_json_path, ch_script)
+            except OSError as exc:
+                _update_pipeline(log_line=f"[Checkpoint] Chưa lưu được timeline đạo diễn · {exc}")
         alignment_changed = False
         checked_alignment = {}
         vision = (lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150)) if _ai_cli_available() else None
-        if review_action and reused_longform_script:
+        if checkpoint_script or (review_action and reused_longform_script):
             checked_alignment = ch_script.get("narration_alignment") or {}
         elif not is_smoke_test and not is_tail_review and not req.mute_voice:
             _update_pipeline(log_line="[Căn lời theo cảnh] Đang đối chiếu lời đã duyệt với khung hình trong timeline.")
@@ -9755,7 +9796,9 @@ def _execute_longform_vlog_pipeline(
                     sheets_dir = proj_ws / "frames" / "longform_preview"
                     images = tuple(sorted(sheets_dir.glob("*batch*.jpg"))[:2])
                     for _ in range(4):
-                        if coverage.get("target_met") is True or coverage["broll_pct"] is None:
+                        if coverage["broll_pct"] is None or all(
+                            row["coverage_pct"] is None or row["coverage_pct"] >= 75 for row in coverage["chapters"]
+                        ):
                             break
                         candidate, added = _repair_dense_narration(
                             ch_script, plan, coverage, images, brief=req.product_note or "",
@@ -9868,6 +9911,7 @@ def _execute_longform_vlog_pipeline(
                                 "timeline_inputs": timeline_signature,
                                 "voice_inputs": voice_signature,
                                 "voice_digest": _longform_voice_digest(ch_script, voice_settings),
+                                "script_digest": _longform_voice_digest(ch_script, []),
                                 "audio_cues": voice_res.get("audio_cues"),
                                 "narration_coverage": voice_res.get("narration_coverage"),
                                 "narration_alignment": voice_res.get("narration_alignment"),
@@ -9897,6 +9941,12 @@ def _execute_longform_vlog_pipeline(
         pinned_bgm = _resolve_output_bgm(project_snapshot, requested_bgm_name) if source_output else None
         if source_output and requested_bgm_name == "longform_multi_bgm.wav" and pinned_bgm is None and req.bgm_volume > 0.001:
             raise RuntimeError("Bản xuất cũ thiếu file nhạc ghép riêng. Chọn một bài trong kho nhạc trước khi xuất lại.")
+        previous_mix = proj_ws / "longform_multi_bgm.wav"
+        use_previous_mix = (checkpoint_script and requested_bgm_name in ("auto", "auto_ai")
+                            and voice_checkpoint.get("mix_identity") == _file_identity(previous_mix)
+                            and previous_mix.is_file() and voice_checkpoint.get("mix_identity") is not None)
+        if use_previous_mix:
+            pinned_bgm = previous_mix
         bgm_name, bgm_pick_info = (requested_bgm_name, {"reason": "Giữ nhạc của bản xuất"}) if pinned_bgm else _resolve_pipeline_bgm_track(
             str(req.bgm_track or "auto_ai"),
             script_text=disp_txt,
@@ -9912,7 +9962,10 @@ def _execute_longform_vlog_pipeline(
         if not bgm_file.exists():
             bgm_cand = sorted((PROJECT_ROOT / "06_assets_audio" / "bgm").glob("*.wav"))
             bgm_file = bgm_cand[0] if bgm_cand else bgm_file
-        if str(req.bgm_track or "auto_ai").strip().lower() in ("", "auto", "auto_ai"):
+        if use_previous_mix:
+            bgm_file = previous_mix
+            _update_pipeline(log_line="[Checkpoint] Giữ bản phối nhạc của tác vụ đang dựng.")
+        elif str(req.bgm_track or "auto_ai").strip().lower() in ("", "auto", "auto_ai"):
             multi_bgm_out = _lf.build_multi_chapter_bgm_wav(
                 plan=plan,
                 chapter_script=ch_script,
@@ -9923,6 +9976,14 @@ def _execute_longform_vlog_pipeline(
             )
             if multi_bgm_out is not None and multi_bgm_out.exists() and multi_bgm_out != bgm_file:
                 bgm_file = multi_bgm_out
+                if not is_smoke_test and not is_selective_draft and ckpt_step3_path.is_file():
+                    try:
+                        audio_checkpoint = json.loads(ckpt_step3_path.read_text(encoding="utf-8"))
+                        if isinstance(audio_checkpoint, dict) and audio_checkpoint.get("timeline_inputs") == timeline_signature:
+                            audio_checkpoint["mix_identity"] = _file_identity(bgm_file)
+                            _write_config_json(ckpt_step3_path, audio_checkpoint)
+                    except (OSError, ValueError):
+                        _update_pipeline(log_line="[Checkpoint] Không lưu được mốc nhạc nền.")
                 _update_pipeline(log_line="[AI Multi-BGM] Đã phối trộn & crossfade nhiều bài nhạc nền theo cảm xúc từng chương.")
 
         vd = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
@@ -10006,6 +10067,25 @@ def _execute_longform_vlog_pipeline(
     last_out_mp4: Path | None = None
     last_render_res: dict[str, Any] = {}
 
+    lf_resume_root = proj_ws / "_render_resume_cache"
+    cacheable = snap is None and not (is_smoke_test or is_selective_draft)
+    active_id = (ACTIVE_PIPELINE_JOB_ITEM or {}).get("id", "")
+    # A fresh run uses a new generation even if the previous cuts have identical timestamps.
+    generation_path = lf_resume_root / "generation.json"
+    generation = ""
+    if cacheable:
+        if req.resume_from_checkpoint and generation_path.is_file():
+            try:
+                saved = json.loads(generation_path.read_text(encoding="utf-8"))
+                if isinstance(saved, dict) and saved.get("job") == active_id:
+                    generation = str(saved.get("generation") or "")
+            except (ValueError, OSError):
+                pass
+        if not generation:
+            generation = _uuid.uuid4().hex
+            _write_config_json(generation_path, {"job": active_id, "generation": generation})
+        lf_resume_root = lf_resume_root / hashlib.sha256(generation.encode()).hexdigest()[:20]
+
     for ar_idx, cur_ar in enumerate(aspect_list, start=1):
         _check_pipeline_cancelled()
         ar_plan = dict(plan)
@@ -10070,8 +10150,38 @@ def _execute_longform_vlog_pipeline(
             "sb": series_badge_label,
             "ch_name": ch_name,
         }
-        ov_hash = _hl.sha1(json.dumps(ov_sig_obj, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:10]
-        lf_resume_root = proj_ws / "_render_resume_cache"
+        ov_sig_obj["layout"] = ar_plan.get("portrait_landscape_layout")
+        ov_sig_obj["resolution"] = ar_plan.get("target_resolution")
+        ov_sig_obj["events"] = eff_audio_cues.get("speaker_windows") if isinstance(eff_audio_cues, dict) else None
+        ov_sig_obj["cuts"] = [(seg.get("timeline_start"), seg.get("timeline_end")) for seg in ar_plan["segments"]]
+        ov_hash = _hl.sha256(json.dumps(ov_sig_obj, sort_keys=True, default=str).encode()).hexdigest()[:20]
+        aspect_path = lf_resume_root / f"completed_{ar_idx}.json"
+        if cacheable and len(aspect_list) > 1:
+            aspect_signature = hashlib.sha256(json.dumps([
+                req.model_dump(mode="json", exclude={"resume_from_checkpoint", "sync"}),
+                timeline_signature, cur_ar, ov_hash, fp_cfg, eff_color_preset, eff_clip_audio_mode,
+                _file_identity(eff_voice_wav), _file_identity(eff_srt_path), _file_identity(bgm_file),
+                [_file_identity(_ic.resolve_insert_clip(name)) for name in (
+                    ins_open_fn, ins_open_916_fn, ins_end_fn, ins_end_916_fn, ins_tr_def_fn,
+                    ins_tr_def_916_fn, *ins_tr_ov.values()) if name],
+            ], sort_keys=True, default=str).encode()).hexdigest()
+            if req.resume_from_checkpoint and checkpoint_script and aspect_path.is_file():
+                try:
+                    completed = json.loads(aspect_path.read_text(encoding="utf-8"))
+                    prior = completed["exported"]
+                    previous_file = proj_out / Path(prior["filename"]).name
+                    stat = previous_file.stat()
+                    valid = (completed["signature"] == aspect_signature and prior["aspect_ratio"] == cur_ar
+                             and [stat.st_size, stat.st_mtime_ns] == completed["file"])
+                except (OSError, ValueError, KeyError, TypeError):
+                    valid = False
+                if valid:
+                    _update_pipeline(log_line=f"[Checkpoint] Đã xác nhận bản {cur_ar} · {previous_file.name}")
+                    if req.auto_render_360p and not _review_480_path(proj_root, previous_file.name).is_file():
+                        _render_auto_480p(proj_root, previous_file)
+                    exported_list.append(prior)
+                    last_out_mp4, last_render_res = previous_file, prior
+                    continue
         ov_dir = lf_resume_root / f"ov_{ov_hash}"
         if not bool(getattr(req, "resume_from_checkpoint", False)):
             shutil.rmtree(ov_dir, ignore_errors=True)
@@ -10139,6 +10249,18 @@ def _execute_longform_vlog_pipeline(
             _update_pipeline(
                 log_line="[⚡ Siêu Nháp] Tạm bỏ qua Che mặt/Biển số AI để duyệt kịch bản, giọng & đồng bộ siêu nhanh (Khi bấm Lên 4K sẽ tự bật lại)."
             )
+        def segment_progress(done, total):
+            if done == total or done % 10 == 0:
+                _update_pipeline(message=f"Bước 4/5 · {cur_ar} · Đã dựng {done}/{total} cảnh")
+
+        def render_resources(**details):
+            if details.get("stage") in ("FFmpeg · ghép đồ họa", "FFmpeg · hoàn thiện"):
+                _update_pipeline(current_step=5, message=f"Bước 5/5 · {cur_ar} · Xuất MP4 và kiểm tra",
+                                 step_status=(4, "done", f"{cur_ar} · Đã dựng cảnh"),
+                                 percent=80 if ar_idx < len(aspect_list) else 94)
+                _update_pipeline(step_status=(5, "running", f"{cur_ar} · Xuất MP4 và kiểm tra"))
+            _report_pipeline_resources(**details)
+
         render_res = _lf.render_longform_ffmpeg_vlog(
             plan=ar_plan,
             voice_wav=(None if req_mute_voice else eff_voice_wav),
@@ -10166,10 +10288,12 @@ def _execute_longform_vlog_pipeline(
             hook_headline=str(ch_script.get("hook_headline") or ""),
             save_base_video_path=base_save_p,
             resume_cache_dir=(None if (snap is not None or is_smoke_test or is_selective_draft) else lf_resume_root),
-            resource_cb=_report_pipeline_resources,
+            progress_cb=segment_progress,
+            resource_cb=render_resources,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         _report_pipeline_resources()
+        _update_pipeline(log_line=f"[Cache] {cur_ar} · Dùng lại {render_res.get('cached_segments', 0)}/{len(ar_plan['segments'])} cảnh.")
         _av_audit = render_res.get("av_audit") if isinstance(render_res, dict) else None
         if isinstance(_av_audit, dict):
             if _av_audit.get("ok"):
@@ -10471,6 +10595,15 @@ def _execute_longform_vlog_pipeline(
             script_text=disp_txt,
         )
         _record_render_history(project_ws, out_mp4.name, lf_meta)
+        _update_pipeline(current_step=5, step_status=(5, "running", f"{cur_ar} · Kiểm tra bản xuất"))
+        exported = {"filename": out_mp4.name, "aspect_ratio": cur_ar, "duration_sec": render_res.get("duration_sec")}
+        if not req_mute_voice and narration_coverage and narration_coverage.get("target_pct") is not None:
+            exported["narration_coverage"] = {key: narration_coverage.get(key) for key in (
+                "broll_pct", "target_pct", "target_met", "eligible_sec", "ai_sec", "timeline_sec")}
+        if cacheable and len(aspect_list) > 1:
+            stat = out_mp4.stat()
+            _write_config_json(aspect_path, {"signature": aspect_signature, "exported": exported,
+                                             "file": [stat.st_size, stat.st_mtime_ns]})
         if bool(getattr(req, "auto_render_360p", False)):
             _render_auto_480p(proj_root, out_mp4)
         try:
@@ -10492,11 +10625,8 @@ def _execute_longform_vlog_pipeline(
         except Exception as exc:
             _check_pipeline_cancelled()
             _update_pipeline(log_line=f"[Kiểm tra] Chưa đo được chuyển cảnh: {exc}")
-        exported = {"filename": out_mp4.name, "aspect_ratio": cur_ar, "duration_sec": render_res.get("duration_sec")}
-        if not req_mute_voice and narration_coverage and narration_coverage.get("target_pct") is not None:
-            exported["narration_coverage"] = {key: narration_coverage.get(key)
-                                              for key in ("broll_pct", "target_pct", "target_met", "eligible_sec")}
         exported_list.append(exported)
+        _update_pipeline(step_status=(5, "done", f"{cur_ar} · Đã xuất và kiểm tra"))
         last_out_mp4 = out_mp4
         last_render_res = render_res
 
@@ -10568,7 +10698,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             )
             res_ft = _execute_quick_tweak_output(ft_payload)
             _update_pipeline(
-                running=False,
+                running=None if threading.get_ident() == _PIPELINE_THREAD_ID else False,
                 current_step=5,
                 percent=100,
                 current_tab="tab6",
@@ -11726,6 +11856,71 @@ def _queue_quota_blocker(item: dict[str, Any], defaults: dict[str, Any], exhaust
     return provider
 
 
+def _preflight_job(req: OneClickPipelineReq) -> None:
+    """Check local dependencies after binding the job project and AI settings."""
+    if req.fast_tweak_payload or req.rerender_snapshot_name:
+        return
+    _update_pipeline(message="Kiểm tra đầu vào và tài nguyên…", log_line="[Kiểm tra] Đang kiểm tra trước khi dựng.")
+    _check_pipeline_cancelled()
+    import longform_vlog as lf
+    if not lf.find_binary("ffmpeg") or not lf.find_binary("ffprobe"):
+        raise RuntimeError("Thiếu FFmpeg hoặc FFprobe trên máy render.")
+    if not any(p.suffix.lower() in lf.MEDIA_VIDEO_EXTS and p.is_file() for p in DIR_VIDEO_THO.rglob("*")):
+        raise RuntimeError("Project chưa có video thô. Kiểm tra thư mục 02_video_tho.")
+    if req.source_output_name and req.bgm_track == "longform_multi_bgm.wav" and req.bgm_volume > .001:
+        snapshot = _load_longform_render_snapshot(DIR_WORKSPACE, Path(req.source_output_name).name)
+        if not _resolve_output_bgm(snapshot, req.bgm_track):
+            raise RuntimeError("Bản xuất cũ thiếu nhạc ghép riêng. Chọn lại nhạc trước khi xuất.")
+    if not req.mute_voice:
+        voices = [req.voice_preset]
+        if _is_long_pipeline_req(req):
+            voices.append(req.secondary_voice_preset)
+        for voice in voices:
+            if voice and voice.startswith("f5_profile:"):
+                profile = voice.split(":", 1)[1]
+                if not _resolve_profile_in_voices(profile).is_file():
+                    raise RuntimeError(f"Thiếu giọng mẫu {profile}. Chọn lại giọng hoặc chép file WAV sang máy render.")
+    cfg = _configured_ai()
+    if not (req.preserve_longform_script or req.resume_from_checkpoint or req.source_output_name):
+        codex = cfg.get("ai_provider") == "codex"
+        primary, backup = (find_codex_cli, find_agy_executable) if codex else (find_agy_executable, find_codex_cli)
+        if not primary() and not (cfg.get("ai_provider_fallback") and backup()):
+            if _is_long_pipeline_req(req) and not (cfg.get("gemini_api_key") and not codex) and not req.smoke_test_sec:
+                raise RuntimeError("Thiếu CLI viết kịch bản. Kiểm tra nhà cung cấp AI trên máy render.")
+            _update_pipeline(log_line="[Kiểm tra] Chưa tìm thấy CLI. Kiểm tra cấu hình AI nếu cần viết mới.")
+    if not _is_long_pipeline_req(req):
+        return
+    import insert_clips
+    for name in set(req.insert_transition_overrides.values()):
+        if name and name != "__none__" and not insert_clips.resolve_insert_clip(name):
+            _update_pipeline(log_line=f"[Kiểm tra] Thiếu clip chuyển chương · {name}")
+    if req.preserve_longform_script and not (req.source_output_name or req.promote_full_script_snapshot):
+        script = DIR_WORKSPACE / "longform_chapters.json"
+        if script.is_file() and req.secondary_voice_preset and req.dual_voice_mode == "dialogue":
+            saved = json.loads(script.read_text(encoding="utf-8-sig"))
+            if saved.get("chapters") and not _has_second_speaker(saved):
+                raise RuntimeError("Kịch bản đã lưu chỉ có một người nói. Chọn một giọng hoặc bỏ giữ kịch bản để viết đối thoại.")
+    for field in ("opening", "ending", "transition_default"):
+        name = getattr(req, "insert_" + field)
+        vertical = getattr(req, "insert_" + field + "_916")
+        for aspect in (["16:9", "9:16"] if req.aspect_ratio == "both" else [req.aspect_ratio]):
+            if name or (aspect == "9:16" and vertical):
+                file, _ = insert_clips.resolve_insert_clip_for_aspect(
+                    name, aspect, override_916=vertical, role=field.removesuffix("_default"))
+                if not file:
+                    _update_pipeline(log_line=f"[Kiểm tra] Thiếu clip chèn {aspect} · {name or vertical}.")
+    if req.bgm_volume > 0 and req.bgm_track not in ("", "auto", "auto_ai", "longform_multi_bgm.wav"):
+        if not (DIR_BGM / Path(req.bgm_track).name).is_file():
+            _update_pipeline(log_line=f"[Kiểm tra] Không thấy nhạc đã chọn · {req.bgm_track}. Kiểm tra lựa chọn nhạc khi trộn.")
+
+
+def _has_second_speaker(script):
+    return any(
+        isinstance(block, dict) and str(block.get("speaker") or "").strip().upper() in ("B", "2", "SECONDARY", "COHOST")
+        for chapter in script["chapters"] for block in (chapter.get("narration_blocks") or [])
+    )
+
+
 def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> None:
     global _PIPELINE_THREAD_ID
     _PIPELINE_THREAD_ID = threading.get_ident()
@@ -11772,6 +11967,9 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 job_summary = _job_summary(job_item)
                 PIPELINE_STATE["render_resources"] = None
                 PIPELINE_STATE["active_job"] = job_summary
+                job_item["started_clock"] = time.monotonic()
+                job_item["phase_clock"] = job_item["started_clock"]
+                job_item["phase"] = 0
                 PIPELINE_STATE["result"] = None
                 completed_so_far = int(PIPELINE_STATE.get("queue_completed") or 0)
                 total_so_far = max(int(PIPELINE_STATE.get("queue_total") or 0), completed_so_far + 1 + len(LIVE_PIPELINE_QUEUE))
@@ -11792,7 +11990,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 _update_pipeline(
                     running=True,
                     error="",
-                    current_step=1,
+                    current_step=0,
                     percent=max(5, min(95, int(((q_idx - 1) / max(1, total_so_far)) * 100))),
                     message=f"{prefix}Đang xử lý...",
                     log_line=f"=== [Hàng đợi {q_idx}/{total_so_far}] Bắt đầu `{pname}` ({cat_lbl} · vibe={job_req.content_vibe}) ===",
@@ -11801,7 +11999,10 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 settings_token = _AI_JOB_SETTINGS.set(ai_settings)
                 trace_token = _AI_JOB_TRACE.set([])
                 try:
-                    _run_single_project_pipeline(job_req, project_id=pid)
+                    import style_dna
+                    _preflight_job(job_req)
+                    with style_dna.isolated_render_settings():
+                        _run_single_project_pipeline(job_req, project_id=pid)
                 finally:
                     ai_calls = list(_AI_JOB_TRACE.get() or [])
                     _AI_JOB_TRACE.reset(trace_token)
@@ -11969,8 +12170,9 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
         soft_stopped = PIPELINE_STOP_AFTER_CURRENT.is_set() and not cancelled_mid_job
 
         with PIPELINE_LOCK:
-            if not (cancelled_mid_job or soft_stopped):
-                LIVE_PIPELINE_QUEUE.clear()
+            # A submission can arrive between the empty check and this lock.
+            if LIVE_PIPELINE_QUEUE and not cancelled_mid_job:
+                soft_stopped = True
             _sync_pending_queue_locked()
             paused_cnt = len(LIVE_PIPELINE_QUEUE)
             done_names = [
@@ -11980,6 +12182,9 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
             ]
             done_preview = ", ".join(done_names[-3:]) + ("..." if len(done_names) > 3 else "")
             PIPELINE_STATE["active_job"] = None
+            _PIPELINE_THREAD_ID = None
+            PIPELINE_CANCEL_EVENT.clear()
+            PIPELINE_STOP_AFTER_CURRENT.clear()
             PIPELINE_STATE["running"] = False
             PIPELINE_STATE["stop_after_current"] = False
             PIPELINE_STATE["cancelling"] = False
@@ -12034,9 +12239,17 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 PIPELINE_STATE["logs"] = (PIPELINE_STATE["logs"] + [f"[HOÀN TẤT HÀNG ĐỢI] {summary_msg}"])[-40:]
                 PIPELINE_STATE["result"] = {"multi_project": batch_summary}
     finally:
-        _PIPELINE_THREAD_ID = None
-        PIPELINE_CANCEL_EVENT.clear()
-        PIPELINE_STOP_AFTER_CURRENT.clear()
+        with PIPELINE_LOCK:
+            if _PIPELINE_THREAD_ID == threading.get_ident():
+                _PIPELINE_THREAD_ID = None
+                PIPELINE_CANCEL_EVENT.clear()
+                PIPELINE_STOP_AFTER_CURRENT.clear()
+                PIPELINE_STATE.update(running=False, stopped=True, cancelling=False, stop_after_current=False)
+                if ACTIVE_PIPELINE_JOB_ITEM is not None:
+                    ACTIVE_PIPELINE_JOB_ITEM["interrupted"] = True
+                    LIVE_PIPELINE_QUEUE.insert(0, ACTIVE_PIPELINE_JOB_ITEM)
+                    ACTIVE_PIPELINE_JOB_ITEM = None
+                _sync_pending_queue_locked()
 
 
 class GlobalBannedWordsReq(BaseModel):
@@ -12687,48 +12900,43 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
             raise HTTPException(status_code=400, detail=brief_reason)
 
     new_jobs = _expand_req_to_queue_jobs(req, all_projs=all_projs)
+    if not new_jobs:
+        raise HTTPException(400, "Không có tác vụ hợp lệ để thêm.")
     ai_config = _job_ai_defaults(load_config())
     for job in new_jobs:
         job_req = job["req"]
         job["req"] = job_req.model_copy(update={
             key: default for key, default in ai_config.items() if getattr(job_req, key) is None
         })
-    started_fresh = False
     with PIPELINE_LOCK:
-        if PIPELINE_STATE["running"]:
-            if PIPELINE_CANCEL_EVENT.is_set() or PIPELINE_STATE.get("cancelling"):
-                raise HTTPException(status_code=409, detail="Pipeline đang dừng ngay, vui lòng đợi vài giây rồi tạo lượt mới.")
-            if PIPELINE_STOP_AFTER_CURRENT.is_set():
-                PIPELINE_STOP_AFTER_CURRENT.clear()
-                PIPELINE_STATE["stop_after_current"] = False
-            for _jb in new_jobs:
-                _record_job_history_event(_jb, "queued", detail="Đang xếp hàng đợi chờ", create_new=True)
-            LIVE_PIPELINE_QUEUE.extend(new_jobs)
-            _sync_pending_queue_locked()
-            PIPELINE_STATE["queue_total"] = int(PIPELINE_STATE.get("queue_total") or 0) + len(new_jobs)
-            PIPELINE_STATE["logs"] = (
-                PIPELINE_STATE.get("logs", [])
-                + [f"[Hàng đợi +{len(new_jobs)}] Đã nối thêm {len(new_jobs)} tác vụ vào hàng đợi đang chạy (Đang chờ: {len(LIVE_PIPELINE_QUEUE)})."]
-            )[-40:]
-            snap = json.loads(json.dumps(PIPELINE_STATE))
-            snap["appended"] = len(new_jobs)
-            return snap
-
-        preserve_paused = bool(LIVE_PIPELINE_QUEUE)
-        _reset_pipeline_state_locked(preserve_queue=preserve_paused, preserve_history=False)
-        for _jb in new_jobs:
-            _record_job_history_event(_jb, "queued", detail="Đang xếp hàng đợi chờ", create_new=True)
+        if PIPELINE_STATE.get("cancelling") or (PIPELINE_STATE["running"] and PIPELINE_CANCEL_EVENT.is_set()):
+            raise HTTPException(409, "Đang dừng tác vụ. Vui lòng thử lại sau vài giây.")
+        started_fresh = not PIPELINE_STATE["running"] and not LIVE_PIPELINE_QUEUE
+        for job in new_jobs:
+            job["log_id"] = _uuid.uuid4().hex[:10]
         LIVE_PIPELINE_QUEUE.extend(new_jobs)
-        _sync_pending_queue_locked()
-        PIPELINE_STATE["queue_total"] = len(LIVE_PIPELINE_QUEUE)
-        started_fresh = True
-
-    if started_fresh:
-        if req.sync:
-            _run_pipeline_worker(req)
+        try:
+            _persist_live_queue_locked(strict=True)
+        except (OSError, ValueError) as exc:
+            del LIVE_PIPELINE_QUEUE[-len(new_jobs):]
+            raise HTTPException(503, "Không lưu được hàng đợi. Hãy thử lại.") from exc
+        if started_fresh:
+            _reset_pipeline_state_locked(preserve_queue=True, preserve_history=False)
         else:
-            t = threading.Thread(target=_run_pipeline_worker, args=(req,), daemon=True)
-            t.start()
+            PIPELINE_STATE["queue_total"] += len(new_jobs)
+            PIPELINE_STATE["logs"] = (PIPELINE_STATE["logs"] + [
+                f"[Hàng đợi] Đã thêm {len(new_jobs)} tác vụ · Còn {len(LIVE_PIPELINE_QUEUE)} việc chờ."
+            ])[-40:]
+        PIPELINE_STATE["pending_queue"] = [_job_summary(j) for j in LIVE_PIPELINE_QUEUE]
+        for job in new_jobs:
+            _record_job_history_event(job, "queued", detail="Đang xếp hàng đợi chờ")
+        if not started_fresh:
+            return {**json.loads(json.dumps(PIPELINE_STATE)), "appended": len(new_jobs)}
+
+    if req.sync:
+        _run_pipeline_worker(req)
+    else:
+        threading.Thread(target=_run_pipeline_worker, args=(req,), daemon=True).start()
     snap = api_pipeline_status()
     snap["appended"] = 0
     return snap
@@ -13171,15 +13379,52 @@ def api_pipeline_history_set_attention(log_id: str, payload: dict[str, Any]):
     return {"ok": True, "pipeline": api_pipeline_status()}
 
 
+_FORECAST_FIELDS = (
+    "pipeline_category", "quality_preset", "aspect_ratio", "auto_fit_duration",
+    "target_duration_sec", "auto_render_360p", "batch_all_scripts",
+)
+
+
+def _forecast_key(req):
+    return tuple(req.get(k) for k in _FORECAST_FIELDS)
+
+
+@lru_cache(maxsize=1)
+def _render_samples(history_version):
+    from statistics import median
+    with JOB_HISTORY_LOCK:
+        history = _load_job_history_unlocked()
+    samples = {}
+    for entry in history:
+        req = entry.get("req") or {}
+        if (entry.get("status") != "done" or req.get("resume_from_checkpoint") or req.get("smoke_test_sec")
+                or req.get("fast_tweak_payload") or not entry.get("elapsed_seconds") or not entry.get("output_bytes")):
+            continue
+        group = samples.setdefault(_forecast_key(req), [])
+        group.append((entry["elapsed_seconds"], entry["output_bytes"]))
+    return {key: (median(t for t, _ in group), median(b for _, b in group))
+            for key, group in samples.items() if len(group) >= 2}
+
+
 @app.get("/api/pipeline/status")
 def api_pipeline_status():
     with PIPELINE_LOCK:
         status = json.loads(json.dumps(PIPELINE_STATE))
+        pending = [job["req"] for job in LIVE_PIPELINE_QUEUE]
     def modified(path: Path) -> int:
         try:
             return path.stat().st_mtime_ns
         except OSError:
             return 0
+    if pending:
+        samples = _render_samples(modified(FILE_PIPELINE_JOB_HISTORY))
+        estimates = [samples.get(tuple(getattr(req, k) for k in _FORECAST_FIELDS))
+                     for req in pending if not req.fast_tweak_payload and not req.smoke_test_sec]
+        if len(estimates) == len(pending) and all(estimates):
+            status["queue_estimate"] = {
+                "minutes": max(1, round(sum(t for t, _ in estimates) / 60)),
+                "gb": round(sum(b for _, b in estimates) / 1e9, 2),
+            }
     status["attention_jobs"], status["hidden_attention_jobs"] = _attention_jobs(
         modified(FILE_PIPELINE_JOB_HISTORY), modified(FILE_PIPELINE_JOB_HISTORY_BACKUP),
     )

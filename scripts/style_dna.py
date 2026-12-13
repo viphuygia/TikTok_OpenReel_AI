@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -764,7 +766,22 @@ def extract_reference_frames() -> list[str]:
     return refs
 
 
+_render_settings = ContextVar("render_settings", default=None)
+
+
+@contextmanager
+def isolated_render_settings():
+    token = _render_settings.set({})
+    try:
+        yield
+    finally:
+        _render_settings.reset(token)
+
+
 def load_style_dna() -> dict[str, Any]:
+    local = _render_settings.get()
+    if local is not None and "dna" in local:
+        return dict(local["dna"])
     dna = dict(DEFAULT_STYLE_DNA)
     if FILE_STYLE_DNA.exists():
         try:
@@ -806,6 +823,10 @@ def update_style_dna(
             if v is not None:
                 dna[k] = v
 
+    local = _render_settings.get()
+    if local is not None:
+        local["dna"] = dna
+        return dna
     FILE_STYLE_DNA.parent.mkdir(parents=True, exist_ok=True)
     FILE_STYLE_DNA.write_text(json.dumps(dna, ensure_ascii=False, indent=2), encoding="utf-8")
     return dna
@@ -1053,6 +1074,9 @@ def _probe_duration_sec(media_path: Path) -> float:
 
 def load_brand_brief(path: Path | None = None) -> dict[str, Any]:
     """Load 04_workspace/brand_brief.json for the active project."""
+    local = _render_settings.get()
+    if local is not None and "brief" in local and path in (None, FILE_BRAND_BRIEF):
+        return {**local["brief"], "phonetic_map": dict(local["brief"].get("phonetic_map") or {})}
     base = EMPTY_BRAND_BRIEF
     brief: dict[str, Any] = {
         **base,
@@ -1117,6 +1141,10 @@ def save_brand_brief(patch: dict[str, Any] | None = None, *, path: Path | None =
         for hk in ("brand", "product_line", "category", "usps", "offer_cta"):
             if not str(brief.get(hk) or "").strip() and heur.get(hk):
                 brief[hk] = _normalize_brief_text_field(heur[hk])
+    local = _render_settings.get()
+    if local is not None and brief_path == FILE_BRAND_BRIEF:
+        local["brief"] = brief
+        return brief
     brief_path.parent.mkdir(parents=True, exist_ok=True)
     brief_path.write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf-8")
     return brief
