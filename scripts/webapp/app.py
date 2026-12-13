@@ -36,7 +36,7 @@ from urllib.parse import unquote, urlparse
 from zipfile import BadZipFile, ZipFile
 
 import requests
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -7997,6 +7997,7 @@ def _persist_live_queue_locked(*, strict: bool = False) -> None:
                     "id": str(q.get("id") or ""),
                     "log_id": str(q.get("log_id") or ""),
                     "interrupted": bool(q.get("interrupted", False)),
+                    "active": q is ACTIVE_PIPELINE_JOB_ITEM,
                     "project_id": str(q.get("project_id") or ""),
                     "project_name": str(q.get("project_name") or ""),
                     "req": req_dict,
@@ -8042,16 +8043,14 @@ def _restore_live_queue_on_startup() -> int:
                 req_obj = OneClickPipelineReq(**item["req"])
             except Exception:
                 continue
-            if idx_r == 0:
-                try:
-                    req_obj.resume_from_checkpoint = True
-                except Exception:
-                    pass
+            was_active = item.get("active", idx_r == 0 and not item.get("interrupted"))
+            if was_active:
+                req_obj.resume_from_checkpoint = True
             restored.append(
                 {
                     "id": str(item.get("id") or ""),
                     "log_id": str(item.get("log_id") or ""),
-                    "interrupted": bool(item.get("interrupted", idx_r == 0)),
+                    "interrupted": bool(was_active or item.get("interrupted")),
                     "project_id": str(item.get("project_id") or ""),
                     "project_name": str(item.get("project_name") or item.get("project_id") or ""),
                     "req": req_obj,
@@ -12598,9 +12597,9 @@ def _sample_system_resources(get_gpu: Any) -> tuple[dict[str, Any], bool]:
 @app.get("/api/system/resource-profile")
 def api_get_resource_profile(include_metrics: bool = True):
     try:
-        from resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim, get_gpu_vram_info
+        from resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim, get_gpu_vram_info, get_console_idle_seconds
     except ImportError:
-        from scripts.resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim, get_gpu_vram_info
+        from scripts.resource_governor import load_resource_profile as _load_rp, get_effective_limits as _get_lim, get_gpu_vram_info, get_console_idle_seconds
     prof = _load_rp()
     sample, pending = _sample_system_resources(get_gpu_vram_info) if include_metrics else ({}, False)
     limits = _get_lim(
@@ -12609,6 +12608,7 @@ def api_get_resource_profile(include_metrics: bool = True):
     return {
         "ok": True, "profile": prof, "limits": limits,
         "measures": sample.get("measures", {}), "sample_pending": pending,
+        "console_idle_seconds": get_console_idle_seconds(),
     }
 
 
@@ -12936,6 +12936,26 @@ def api_pipeline_queue_update(job_id: str, updates: dict[str, Any]):
             + [f"[Hàng đợi] Đã cập nhật cấu hình `{item.get('project_name') or item.get('project_id')}`."]
         )[-40:]
         return {"ok": True, "job": _job_summary(item), **json.loads(json.dumps(PIPELINE_STATE))}
+
+
+@app.put("/api/pipeline/queue/{job_id}/restart-mode")
+def api_pipeline_queue_restart_mode(job_id: str, mode: Literal["checkpoint", "start_over"] = Body(embed=True)):
+    with PIPELINE_LOCK:
+        if PIPELINE_STATE.get("running") or PIPELINE_STATE.get("cancelling"):
+            raise HTTPException(status_code=409, detail="Hãy đợi hàng đợi tạm dừng trước khi chọn cách chạy lại.")
+        item = next((job for job in LIVE_PIPELINE_QUEUE if job.get("id") == job_id), None)
+        if item is None or not item.get("interrupted"):
+            raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ dừng dở trong hàng đợi.")
+        req = item["req"]
+        previous = req.resume_from_checkpoint
+        req.resume_from_checkpoint = mode == "checkpoint"
+        try:
+            _persist_live_queue_locked(strict=True)
+        except (OSError, ValueError) as exc:
+            req.resume_from_checkpoint = previous
+            raise HTTPException(status_code=500, detail="Chưa lưu được cách chạy lại. Hãy thử lại.") from exc
+        PIPELINE_STATE["pending_queue"] = [_job_summary(job) for job in LIVE_PIPELINE_QUEUE]
+    return {"ok": True, **api_pipeline_status()}
 
 
 @app.delete("/api/pipeline/queue/{job_id}")

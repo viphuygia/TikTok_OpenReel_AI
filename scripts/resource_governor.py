@@ -145,6 +145,36 @@ def resolve_effective_mode(
     return day_m if (cur_min >= day_min or cur_min < night_min) else night_m
 
 
+def get_console_idle_seconds() -> int | None:
+    """Time since the most recent input in the interactive Windows console."""
+    if sys.platform != "win32":
+        return None
+
+    import ctypes
+    from ctypes import wintypes
+
+    class LastInputInfo(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+    try:
+        kernel = ctypes.WinDLL("kernel32")
+        user = ctypes.WinDLL("user32")
+        kernel.WTSGetActiveConsoleSessionId.restype = wintypes.DWORD
+        kernel.GetTickCount.restype = wintypes.DWORD
+        console_session = kernel.WTSGetActiveConsoleSessionId()
+        process_session = wintypes.DWORD()
+        if console_session == 0xFFFFFFFF or not kernel.ProcessIdToSessionId(
+            wintypes.DWORD(os.getpid()), ctypes.byref(process_session)
+        ) or process_session.value != console_session:
+            return None
+        info = LastInputInfo(ctypes.sizeof(LastInputInfo), 0)
+        if not user.GetLastInputInfo(ctypes.byref(info)):
+            return None
+        return ((kernel.GetTickCount() - info.dwTime) & 0xFFFFFFFF) // 1000
+    except (AttributeError, OSError):
+        return None
+
+
 def get_gpu_vram_info(*, include_metrics: bool = False) -> dict[str, int | bool]:
     """Query live free/total GPU VRAM (MB) via nvidia-smi."""
     fields = "memory.free,memory.total,utilization.gpu"

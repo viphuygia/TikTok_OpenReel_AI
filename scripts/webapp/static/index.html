@@ -2097,6 +2097,7 @@
       <!-- Status Pills -->
       <div id="system-status-bar" class="flex flex-wrap items-center gap-1.5">
         <button type="button" id="badge-resource-mode" onclick="openResourceProfileModal()" title="Xem chế độ hiện tại và lịch tài nguyên" class="px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 transition">⚡ Tài nguyên · Chưa rõ</button>
+        <span id="badge-console-idle" title="Thời gian từ lần cuối dùng chuột hoặc bàn phím trên máy render" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">🖱️ Máy render · Chưa rõ</span>
         <button type="button" id="badge-models" onclick="openAiSettingsModal()" title="Mở cấu hình AI" class="px-2.5 py-1 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-200 transition">AI · Đang tải</button>
         <span id="badge-ffmpeg" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">FFmpeg · Đang tải</span>
         <button type="button" id="system-status-toggle" aria-expanded="false" aria-controls="system-status-details" onclick="toggleSystemStatusDetails()" class="px-2.5 py-1 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 transition sm:hidden">Thông tin hệ thống ▾</button>
@@ -7714,7 +7715,7 @@
             ? `<div class="flex flex-wrap items-center gap-2 text-[10px] text-amber-300 font-semibold"><span>📋 Đang xếp hàng chờ chạy tiếp (${pq.length} tác vụ):</span>${srBannerHtml}</div>`
             : `<div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-950/30 border border-amber-500/40 text-[11px]">
                 <div class="flex flex-wrap items-center gap-2"><span class="font-semibold text-amber-200">⏸️ Hàng đợi đang tạm dừng (${pq.length} tác vụ)</span>${srBannerHtml}</div>
-                <div class="flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5">
                   <button type="button" onclick="resumePipelineQueue()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">▶️ Tiếp tục hàng đợi (${pq.length})</button>
                   <button type="button" onclick="switchTab('tab10')" title="Xem lịch sử cấu hình các video đã chạy hoặc bị xóa" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-amber-600/30 border border-zinc-700 text-amber-200 transition">📜 Nhật ký</button>
                   <button type="button" onclick="clearLivePipelineQueue()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-rose-600/35 border border-zinc-700 text-zinc-200 hover:text-rose-200 transition">🗑️ Xóa hàng đợi</button>
@@ -7729,8 +7730,10 @@
             const vLbl = getVibeLabel(qItem.content_vibe);
             const intrBadge = qItem.interrupted ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[10px] font-semibold shrink-0">⏸️ Dừng dở</span>' : '';
             const metaBadges = formatJobSeriesAndQualityBadges(qItem);
-            return `<div class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-zinc-900/75 border border-zinc-800 text-[11px]">
-              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+            const restartChoices = qItem.interrupted && !p.running && !p.cancelling;
+            const checkpoint = !!qItem.resume_from_checkpoint;
+            return `<div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-zinc-900/75 border border-zinc-800 text-[11px]">
+              <div class="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
                 <span class="mono text-zinc-400">#${idx + 1}</span>
                 <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${isL ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span>
                 ${intrBadge}
@@ -7743,6 +7746,10 @@
                 <button type="button" onclick="openQueueJobEditModal('live', '${escapeHtml(qItem.id)}')" title="Xem &amp; chỉnh sửa cấu hình tác vụ này" class="px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/40 text-indigo-200">✏️</button>
                 <button type="button" onclick="removeLiveQueueJob('${escapeHtml(qItem.id)}')" title="Xóa khỏi hàng đợi chờ" class="px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/35 text-rose-300">✕</button>
               </div>
+              ${restartChoices ? `<div class="flex basis-full flex-wrap gap-1.5 border-t border-zinc-800 pt-1.5" role="group" aria-label="Cách chạy lại tác vụ dừng dở">
+                <button type="button" aria-pressed="${checkpoint}" data-job-id="${escapeHtml(qItem.id)}" onclick="setInterruptedJobMode(this, 'checkpoint')" class="min-h-11 rounded-lg border px-2.5 text-xs font-semibold ${checkpoint ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-100' : 'bg-zinc-800 border-zinc-700 text-zinc-200'}">♻️ Tiếp từ checkpoint</button>
+                <button type="button" aria-pressed="${!checkpoint}" data-job-id="${escapeHtml(qItem.id)}" onclick="setInterruptedJobMode(this, 'start_over')" class="min-h-11 rounded-lg border px-2.5 text-xs font-semibold ${!checkpoint ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-100' : 'bg-zinc-800 border-zinc-700 text-zinc-200'}">🔄 Chạy lại từ đầu</button>
+              </div>` : ''}
             </div>`;
           }).join('');
           if (restoreApplyFocus) document.getElementById('btn-apply-queue-ai')?.focus({ preventScroll: true });
@@ -8561,18 +8568,32 @@
       }
     }
 
+    let consoleIdleExpiry;
+    function renderConsoleIdle(seconds) {
+      const badge = document.getElementById('badge-console-idle');
+      const minutes = Math.floor(seconds / 60);
+      const duration = minutes >= 60 ? `${Math.floor(minutes / 60)} giờ ${minutes % 60} phút` : `${minutes} phút`;
+      const label = !Number.isFinite(seconds) || seconds < 0 ? 'Chưa rõ' :
+        minutes < 1 ? 'Vừa có thao tác' : `${duration} chưa thao tác`;
+      if (badge) badge.textContent = `🖱️ Máy render · ${label}`;
+    }
+
     async function loadResourceProfile(includeMetrics = false) {
       try {
         const res = await api(`/api/system/resource-profile?include_metrics=${includeMetrics}`);
         const lim = res?.limits || {};
         const badge = document.getElementById('badge-resource-mode');
         state.resourceEffectiveMode = lim.effective_mode;
+        renderConsoleIdle(res?.console_idle_seconds);
+        clearTimeout(consoleIdleExpiry);
+        consoleIdleExpiry = setTimeout(renderConsoleIdle, 30000);
         if (badge) {
           const labels = { eco: '🌿 Êm', balanced: '⚖️ Cân bằng', turbo: '🚀 Tối đa' };
           badge.textContent = `⚡ Tài nguyên · ${labels[lim.effective_mode] || 'Chưa rõ'}`;
         }
         return res;
       } catch (_) {
+        renderConsoleIdle(null);
         return null;
       }
     }
@@ -11916,6 +11937,31 @@
           current.textContent = 'Áp dụng AI đang lưu cho tác vụ chờ';
           if (document.activeElement === document.body) current.focus({ preventScroll: true });
         }
+      }
+    }
+
+    async function setInterruptedJobMode(button, mode) {
+      if (button.getAttribute('aria-pressed') === 'true') return;
+      const group = button.parentElement;
+      const choices = [...group.querySelectorAll('button')];
+      const choiceIndex = choices.indexOf(button);
+      const jobId = button.dataset.jobId;
+      choices.forEach(choice => { choice.disabled = true; });
+      try {
+        const status = await api(`/api/pipeline/queue/${encodeURIComponent(jobId)}/restart-mode`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode }),
+        });
+        renderPipelineState(status);
+        const updatedChoices = [...document.querySelectorAll('#pipeline-live-queue [data-job-id]')]
+          .filter(choice => choice.dataset.jobId === jobId);
+        updatedChoices[choiceIndex]?.focus({ preventScroll: true });
+        toast(status.running ? 'Đã lưu cách chạy lại.' : 'Đã lưu cách chạy lại. Hàng đợi vẫn tạm dừng.', 'success');
+      } catch (e) {
+        toast('Không thể lưu cách chạy lại: ' + e.message, 'error');
+      } finally {
+        choices.forEach(choice => { choice.disabled = false; });
       }
     }
 
