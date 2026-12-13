@@ -207,7 +207,11 @@ if ($NeedVenvBuild) {
     $hasGpu = $null -ne (Get-Command nvidia-smi -ErrorAction SilentlyContinue)
     if ($hasGpu) {
         Write-Info "Phat hien NVIDIA GPU -> cai PyTorch CUDA..."
-        & $VenvPy -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+        & $VenvPy -m pip install torch==2.11.0+cu128 torchaudio==2.11.0+cu128 --index-url https://download.pytorch.org/whl/cu128
+        if ($LASTEXITCODE -ne 0) {
+            Write-Info "CUDA chua san sang. App se tu kiem tra lai sau khi khoi dong."
+            & $VenvPy -m pip install torch torchaudio
+        }
     } else {
         Write-Info "Cai PyTorch CPU..."
         & $VenvPy -m pip install torch torchaudio

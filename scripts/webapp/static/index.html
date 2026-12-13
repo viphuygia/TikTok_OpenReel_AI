@@ -1335,6 +1335,8 @@
       </div>
       <div class="p-5 space-y-3 text-xs min-h-0 overflow-y-auto">
         <div class="rounded-xl bg-zinc-900/90 border border-zinc-700 p-2.5 space-y-1">
+          <p id="rp-gpu-detail" class="text-xs text-cyan-200 whitespace-pre-line break-words"></p>
+          <button type="button" hidden id="rp-gpu-retry" class="px-3 py-2 rounded-lg border border-cyan-700 bg-cyan-950 text-cyan-100" onclick="retryGpuSetup(this)">↻ Thử lại CUDA</button>
           <p id="rp-system-metrics" class="text-xs text-zinc-200 whitespace-pre-line break-words">Đang lấy số liệu máy render…</p>
           <p id="rp-metrics-time" class="text-[11px] text-zinc-400"></p>
         </div>
@@ -2101,6 +2103,7 @@
       <!-- Status Pills -->
       <div id="system-status-bar" class="flex flex-wrap items-center gap-1.5">
         <button type="button" id="badge-resource-mode" onclick="openResourceProfileModal()" title="Xem chế độ hiện tại và lịch tài nguyên" class="px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 transition">⚡ Tài nguyên · Chưa rõ</button>
+        <button type="button" id="badge-gpu-runtime" onclick="openResourceProfileModal()" class="px-2.5 py-1 rounded-full bg-cyan-950/50 border border-cyan-800 text-cyan-200">🎙 F5 · Kiểm tra…</button>
         <span id="badge-console-idle" title="Thời gian từ lần cuối dùng chuột hoặc bàn phím trên máy render" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">🖱️ Máy render · Chưa rõ</span>
         <button type="button" id="badge-models" onclick="openAiSettingsModal()" title="Mở cấu hình AI" class="px-2.5 py-1 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-200 transition">AI · Đang tải</button>
         <span id="badge-ffmpeg" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">FFmpeg · Đang tải</span>
@@ -8627,6 +8630,16 @@
       if (badge) badge.textContent = `🖱️ Máy render · ${label}`;
     }
 
+    async function retryGpuSetup(btn) {
+      btn.disabled = true;
+      try {
+        await api('/api/system/gpu-retry', {method:'POST'});
+        await loadResourceProfile(true);
+      } catch (err) {
+        document.getElementById('rp-gpu-detail').textContent = err.message;
+      } finally { btn.disabled = false; }
+    }
+
     async function loadResourceProfile(includeMetrics = false) {
       try {
         const res = await api(`/api/system/resource-profile?include_metrics=${includeMetrics}`);
@@ -8634,6 +8647,15 @@
         const badge = document.getElementById('badge-resource-mode');
         state.resourceEffectiveMode = lim.effective_mode;
         renderConsoleIdle(res?.console_idle_seconds);
+        const gpu = res?.gpu_runtime || {};
+        const devices = gpu.devices || {};
+        const phase = {plate:'CUDA · Đang thử biển số', ready:'CUDA sẵn sàng', failed:'Kiểm tra lỗi', test:'Đang thử', install:'Đang tải CUDA', cpu:'Chưa thấy GPU'};
+        const chip = document.getElementById('badge-gpu-runtime');
+        chip.textContent = '🎙 F5 · ' + (devices.F5 || phase[gpu.phase] || 'Chưa rõ');
+        chip.title = gpu.message || '';
+        document.getElementById('rp-gpu-detail').textContent = [gpu.message,
+          ...Object.entries(devices).map(([key, value]) => key + ' gần nhất · ' + value)].filter(Boolean).join('\n');
+        document.getElementById('rp-gpu-retry').hidden = gpu.phase !== 'failed';
         clearTimeout(consoleIdleExpiry);
         consoleIdleExpiry = setTimeout(renderConsoleIdle, 30000);
         if (badge) {

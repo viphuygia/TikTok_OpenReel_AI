@@ -57,6 +57,8 @@ SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import gpu_runtime
+
 from ai_cli import CODEX_EFFORT_PATTERN, call_codex_cli, find_codex_cli, get_codex_cli_status, list_codex_models
 from narration_coverage import DENSE_TARGET, MIN_FILL_SECONDS, apply_gap_suggestions, is_empty_commentary, prune_narration
 from narration_alignment import align_narration_to_frames
@@ -749,7 +751,9 @@ def run_python_script(
 ) -> dict[str, Any]:
     script_path = (PROJECT_ROOT / script_rel).resolve()
     cmd = [sys.executable, str(script_path), *args]
-    env = os.environ.copy()
+    if script_path.name in ("voice_engine.py", "extract_frames.py"):
+        gpu_runtime.READY.wait()
+    env = gpu_runtime.child_env()
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
     env["TIKTOK_PROJECT_ID"] = ACTIVE_PROJECT_ID
@@ -9781,6 +9785,8 @@ def _execute_longform_vlog_pipeline(
             voice_options = dict(
                 plan=plan, voice_preset=vp, secondary_voice_preset=eff_secondary_voice,
                 sentence_cache={} if check_dense_coverage else None,
+                sentence_dir=_lf.voice_checkpoint_dir(proj_ws, (ACTIVE_PIPELINE_JOB_ITEM or {}).get("id"),
+                    resume_requested and not timeline_rebuilt) if not (is_smoke_test or is_selective_draft) else None,
                 dual_voice_mode=eff_dual_mode, high_quality_f5=eff_hq_f5,
                 sentence_pause_sec=eff_pause, voice_rate_override=eff_vrate,
                 phonetic_overrides=prev_lf_cfg.get("phonetic_overrides") or "",
@@ -9923,6 +9929,7 @@ def _execute_longform_vlog_pipeline(
                         ),
                         encoding="utf-8",
                     )
+                    _lf.finish_voice_checkpoint(voice_options.get("sentence_dir"))
                 except Exception:
                     pass
 
@@ -11936,6 +11943,10 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
     quota_blocker = ""
 
     try:
+        while not gpu_runtime.READY.wait(0.5):
+            if PIPELINE_CANCEL_EVENT.is_set():
+                break
+            _update_pipeline(message=gpu_runtime.status()["message"])
         while True:
             if PIPELINE_CANCEL_EVENT.is_set():
                 cancelled_mid_job = True
@@ -12825,7 +12836,16 @@ def api_get_resource_profile(include_metrics: bool = True):
         "ok": True, "profile": prof, "limits": limits,
         "measures": sample.get("measures", {}), "sample_pending": pending,
         "console_idle_seconds": get_console_idle_seconds(),
+        "gpu_runtime": gpu_runtime.status(),
     }
+
+
+@app.post("/api/system/gpu-retry")
+def retry_gpu_install():
+    with PIPELINE_LOCK:
+        if PIPELINE_STATE["running"] or gpu_runtime.STATE["phase"] != "failed":
+            raise HTTPException(409, "Chỉ thử lại khi tác vụ đã dừng và kiểm tra GPU thất bại.")
+        return {"started": gpu_runtime.start()}
 
 
 @app.post("/api/system/resource-profile")
@@ -13535,6 +13555,7 @@ def _resolve_server_port(request: Request) -> int:
 
 @app.on_event("startup")
 async def _install_win_socket_silencer() -> None:
+    gpu_runtime.start()
     try:
         loop = asyncio.get_running_loop()
         orig_handler = loop.get_exception_handler()
@@ -14134,6 +14155,10 @@ def _run_review_360_transcode(job_key: str, src_path: Path, dest_path: Path, *, 
                 "-c:a", "aac", "-b:a", "112k", "-movflags", "+faststart", str(tmp_path),
             ],
         ]
+        from gpu_video import review_command
+        gpu_cmd = review_command(cmds[0], find_binary("ffprobe") or "ffprobe", src_path)
+        if gpu_cmd:
+            cmds.insert(0, gpu_cmd)
         ok = False
         last_err = ""
         for cmd in cmds:
@@ -14145,6 +14170,8 @@ def _run_review_360_transcode(job_key: str, src_path: Path, dest_path: Path, *, 
                 else:
                     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
                 if proc.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 1024:
+                    gpu_runtime.report("480p", "NVDEC + CUDA + NVENC" if cmd is gpu_cmd else
+                                       "CPU + NVENC" if "h264_nvenc" in cmd else "CPU")
                     ok = True
                     break
                 last_err = (proc.stderr or "")[-300:]

@@ -209,9 +209,8 @@ def release_gpu_vram() -> None:
     except Exception:
         pass
     try:
-        import torch  # type: ignore
-
-        if torch.cuda.is_available():
+        torch = sys.modules.get("torch")
+        if torch and torch.cuda.is_available():
             torch.cuda.empty_cache()
     except Exception:
         pass

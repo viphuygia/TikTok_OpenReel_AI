@@ -28,6 +28,7 @@ import soundfile as sf
 
 import style_dna as _sd
 import voice_engine as _ve
+import gpu_runtime
 from narration_coverage import DENSE_TARGET, free_windows, is_empty_commentary, measure_narration, original_speech_windows
 from narration_alignment import place_visually_anchored_turns
 from source_audio import treatment_filters
@@ -1228,8 +1229,8 @@ def analyze_project_media_intel(
                         )
                         if r.returncode != 0 or not wav_p.exists() or wav_p.stat().st_size <= 1024:
                             continue
-                        segs_gen, _ = w_model.transcribe(
-                            str(wav_p),
+                        segs_gen, _ = _ve.transcribe_checked(w_model,
+                            str(wav_p), check_cancel=_chk_cancel,
                             language="vi",
                             vad_filter=True,
                             beam_size=1,
@@ -2383,7 +2384,7 @@ def _extract_on_camera_speech_snippets(
                 )
                 if r.returncode != 0 or not wav_p.exists() or wav_p.stat().st_size <= 1024:
                     continue
-                segs_gen, _ = w_model.transcribe(
+                segs_gen, _ = _ve.transcribe_checked(w_model,
                     str(wav_p),
                     language="vi",
                     vad_filter=True,
@@ -4083,6 +4084,57 @@ def _assign_dual_voice_slot(
     return global_blk_idx % 2
 
 
+def voice_checkpoint_dir(workspace, job_id, resume):
+    import hashlib
+    import uuid
+    if not job_id:
+        return None
+    root = Path(workspace) / ".voice_progress" / hashlib.sha256(str(job_id).encode()).hexdigest()[:24]
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        marker = root / "current"
+        generation = marker.read_text().strip() if resume and marker.is_file() else ""
+        if not re.fullmatch("[0-9a-f]{32}", generation):
+            generation = uuid.uuid4().hex
+            tmp = root / (generation + ".tmp")
+            tmp.write_text(generation)
+            tmp.replace(marker)
+            for old in root.iterdir():
+                if old.is_dir() and old.resolve().parent == root.resolve() and not old.is_symlink():
+                    try:
+                        finish_voice_checkpoint(old)
+                    except OSError:
+                        pass
+        directory = root / generation
+        directory.mkdir(exist_ok=True)
+        return directory if directory.resolve().parent == root.resolve() else None
+    except OSError:
+        return None
+
+
+def finish_voice_checkpoint(directory):
+    if directory and directory.parent.parent.name == ".voice_progress" and re.fullmatch("[0-9a-f]{32}", directory.name):
+        for wav in directory.glob("*.wav"):
+            if re.fullmatch("[0-9a-f]{64}", wav.stem):
+                wav.unlink(missing_ok=True)
+        directory.rmdir()
+
+
+def _sentence_file(directory, ref, settings):
+    import hashlib
+    if not directory:
+        return None
+    try:
+        signature = hashlib.sha256(Path(ref).read_bytes())
+        for p in (_ve.DEFAULT_MODEL_CKPT, _ve.DEFAULT_VOCAB_FILE):
+            st = p.stat()
+            signature.update(f"{p}:{st.st_size}:{st.st_mtime_ns}".encode())
+        signature.update(json.dumps(settings, default=str).encode())
+        return directory / (signature.hexdigest() + ".wav")
+    except OSError:
+        return None
+
+
 def build_longform_voice_and_srt(
     chapter_script: dict[str, Any],
     plan: dict[str, Any],
@@ -4101,6 +4153,7 @@ def build_longform_voice_and_srt(
     cancel_event: Any = None,
     keep_original_speech_for_coverage: bool = True,
     sentence_cache: dict | None = None,
+    sentence_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
     def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
@@ -4231,6 +4284,7 @@ def build_longform_voice_and_srt(
         seed_val: int = 42,
         emotion: str = "neutral",
     ) -> bool:
+        nonlocal f5_model
         if f5_model is None:
             return False
         eff_nfe = 32 if high_quality_f5 else 16
@@ -4240,6 +4294,17 @@ def build_longform_voice_and_srt(
             try:
                 spoken_txt = _ve.apply_default_vlog_phonetics(sent_txt) if hasattr(_ve, "apply_default_vlog_phonetics") else sent_txt
                 gen_norm = _ve.normalize_vietnamese_script(spoken_txt)
+                saved = _sentence_file(sentence_dir, ref_wav_p, [
+                    "f5-v1", ref_txt_s, gen_norm, f5_speed, seed_val, eff_nfe, eff_cfg,
+                    pitch_pct, sr, bool(ffmpeg_bin), phonetic_overrides, emotion])
+                if saved and saved.is_file():
+                    try:
+                        samples, rate = sf.read(str(saved), dtype="float32")
+                        if rate == sr and samples.ndim == 1 and samples.size >= 300 and np.isfinite(samples).all() and samples.any():
+                            sf.write(str(out_w), samples, rate, subtype="PCM_16")
+                            return True
+                    except (OSError, RuntimeError, ValueError):
+                        pass
                 part_wav, part_sr, _ = f5_model.infer(
                     ref_file=str(ref_wav_p),
                     ref_text=ref_txt_s,
@@ -4278,9 +4343,22 @@ def build_longform_voice_and_srt(
                         subprocess.run(ff_args, check=True, timeout=60)
                         tmp_raw.unlink(missing_ok=True)
                     if out_w.exists() and out_w.stat().st_size > 800:
+                        gpu_runtime.report("F5", str(getattr(f5_model, "device", "?")).upper())
+                        if saved:
+                            try:
+                                tmp = saved.with_suffix(".part")
+                                tmp.write_bytes(out_w.read_bytes())
+                                tmp.replace(saved)
+                            except OSError:
+                                pass
                         return True
             except Exception as exc:
                 print(f"[LongForm F5-TTS Infer WARN] {exc}")
+                if not _attempt and str(getattr(f5_model, "device", "")).startswith("cuda") and _ve.cuda_failure(exc):
+                    try:
+                        f5_model = _ve.get_cached_f5_model(cpu_retry=True)
+                    except Exception:
+                        return False
         return False
 
     def _synth_one_sentence(
@@ -4386,6 +4464,7 @@ def build_longform_voice_and_srt(
 
     total_blocks = sum(len(ch.get("narration_blocks") or []) for ch in chapters_all) + len(extra_teaser_blocks)
     done_blocks = 0
+    voice_started = time.monotonic()
     global_blk_idx = 0
     synthesized_blocks: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -4396,9 +4475,17 @@ def build_longform_voice_and_srt(
             for bi, blk in enumerate(ch.get("narration_blocks") or [], start=1):
                 _check_voice_cancel()
                 done_blocks += 1
+                use_slot = _assign_dual_voice_slot(ch_pos, global_blk_idx, blk, dmode, preset_2 is not None)
                 if callable(progress_cb):
                     try:
-                        progress_cb(done_blocks, max(1, total_blocks), f"Chương {ch_idx} · Đoạn {done_blocks}/{max(1, total_blocks)}")
+                        engine = slot_cfgs[use_slot]["engine"]
+                        if engine == "f5_tts" and f5_model is not None:
+                            engine = "F5 " + str(getattr(f5_model, "device", "?")).upper()
+                        eta = ""
+                        if done_blocks >= 3:
+                            remaining = (time.monotonic() - voice_started) * (total_blocks - done_blocks + 1) / (done_blocks - 1)
+                            eta = f" · còn ~{int(remaining)//60}p {int(remaining)%60}s tạo giọng"
+                        progress_cb(done_blocks, max(1, total_blocks), f"Chương {ch_idx} · Đoạn {done_blocks}/{max(1, total_blocks)} {engine}{eta}")
                     except Exception as cb_exc:
                         if type(cb_exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(cb_exc):
                             raise
@@ -4407,7 +4494,6 @@ def build_longform_voice_and_srt(
                 disp_txt = str(blk.get("text") or "").strip()
                 if not disp_txt:
                     continue
-                use_slot = _assign_dual_voice_slot(ch_pos, global_blk_idx, blk, dmode, preset_2 is not None)
                 blk_emotion = str(blk.get("emotion") or "neutral").strip().lower()
                 global_blk_idx += 1
                 raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", disp_txt) if s.strip()] or [disp_txt]
@@ -4515,6 +4601,8 @@ def build_longform_voice_and_srt(
 
     if f5_model is not None:
         try:
+            _ve.release_f5_if_needed(f5_model)
+            f5_model = None
             import torch
 
             if torch.cuda.is_available():
@@ -4804,8 +4892,8 @@ def build_longform_voice_and_srt(
         try:
             w_model = _ve.load_whisper("small")
             _check_voice_cancel()
-            segs_gen, _ = w_model.transcribe(
-                str(out_wav_path),
+            segs_gen, _ = _ve.transcribe_checked(w_model,
+                str(out_wav_path), check_cancel=_check_voice_cancel,
                 language="vi",
                 vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 350},
@@ -7944,6 +8032,9 @@ def render_longform_ffmpeg_vlog(
             rg_limits = _rg_limits(target_max_dim=max(target_w, target_h), is_nvenc=(vcodec_seg == "h264_nvenc"))
         except Exception:
             pass
+    import threading as _gpu_threads
+    gpu_cut_failed = _gpu_threads.Event()
+
     def report_resources(stage: str, encoder: str = "", workers: int = 1, **extra: Any) -> None:
         if resource_cb:
             resource_cb(stage=stage, mode=rg_limits.get("effective_mode"), encoder=encoder,
@@ -8173,6 +8264,19 @@ def render_longform_ffmpeg_vlog(
                         report_resources("FFmpeg · xử lý đoạn video", f"{vcodec_seg} / {a_codec}",
                                          max_workers, fallback=True)
                     cmd = _build_seg_cmd(a_codec, a_args, a_silent, audio_filter)
+                    if a_codec == "h264_nvenc" and not c_hdr_prefix and not zoom_expr and not gpu_cut_failed.is_set():
+                        from gpu_video import cut_command
+                        accelerated = cut_command(cmd, ffprobe_bin, cand_p, target_w, target_h)
+                        if accelerated:
+                            try:
+                                trial = _run_cancellable_subprocess(accelerated, cancel_event=cancel_event, timeout=600)
+                            except subprocess.TimeoutExpired:
+                                trial = None
+                            if trial and trial.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
+                                gpu_runtime.report("Cắt cảnh", "NVDEC + CUDA + NVENC")
+                                return True, ""
+                            gpu_cut_failed.set()
+                            gpu_runtime.report("Cắt cảnh", "CPU + NVENC")
                     proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, timeout=600)
                     if proc.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
                         return True, ""
@@ -8878,7 +8982,19 @@ def render_longform_ffmpeg_vlog(
 
             comp_cmd.extend(["-shortest", "-movflags", "+faststart", str(output_mp4)])
             report_resources("FFmpeg · hoàn thiện", "copy" if v_map == "0:v" else vcodec_master)
-            p_fin = _run_cancellable_subprocess(comp_cmd, cancel_event=cancel_event, timeout=1800)
+            from gpu_video import overlay_command
+            cuda_master = overlay_command(comp_cmd, len(ov_inputs), rg_limits)
+            p_fin = None
+            if cuda_master:
+                try:
+                    p_fin = _run_cancellable_subprocess(cuda_master, cancel_event=cancel_event, timeout=1800)
+                except subprocess.TimeoutExpired:
+                    pass
+            if p_fin is None or p_fin.returncode != 0:
+                p_fin = _run_cancellable_subprocess(comp_cmd, cancel_event=cancel_event, timeout=1800)
+                gpu_runtime.report("Ghép lớp", "CPU")
+            else:
+                gpu_runtime.report("Ghép lớp", "CUDA")
             if p_fin.returncode != 0 and v_map != "0:v" and vcodec_master == "h264_nvenc":
                 comp_cmd_cpu = comp_cmd[:fin_tail_idx] + [
                     *thread_args,

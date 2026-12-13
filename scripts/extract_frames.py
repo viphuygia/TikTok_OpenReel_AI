@@ -204,7 +204,8 @@ def _preload_cuda_dlls() -> bool:
 
     configure_windows_tool_paths()
     site_pkgs = Path(sys.executable).resolve().parent.parent / "Lib" / "site-packages"
-    search_dirs = [site_pkgs / "torch" / "lib", site_pkgs / "ctranslate2"]
+    import gpu_runtime
+    search_dirs = [gpu_runtime.torch_lib(), site_pkgs / "ctranslate2"]
     nvidia_dir = site_pkgs / "nvidia"
     if nvidia_dir.exists():
         search_dirs.extend(p for p in nvidia_dir.glob("*/bin") if p.is_dir())

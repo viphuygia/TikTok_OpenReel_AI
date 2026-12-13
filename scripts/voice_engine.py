@@ -28,6 +28,8 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import gpu_runtime
+
 from project_manager import get_project_root
 from style_dna import (
     FILE_VOICE_BEATS,
@@ -548,7 +550,7 @@ def _preload_cuda_dlls() -> bool:
 
     configure_runtime_paths()
     site_pkgs = Path(sys.executable).resolve().parent.parent / "Lib" / "site-packages"
-    search_dirs = [site_pkgs / "torch" / "lib", site_pkgs / "ctranslate2"]
+    search_dirs = [gpu_runtime.torch_lib(), site_pkgs / "ctranslate2"]
     nvidia_dir = site_pkgs / "nvidia"
     if nvidia_dir.exists():
         search_dirs.extend(p for p in nvidia_dir.glob("*/bin") if p.is_dir())
@@ -578,8 +580,11 @@ def patch_torchaudio_load() -> None:
     (tránh lỗi thiếu DLL của torchcodec khi đọc file .wav).
     """
     import soundfile as sf
+    gpu_runtime.READY.wait()
     import torch
     import torchaudio
+    if getattr(torchaudio.load, "_openreel", False):
+        return
 
     orig_load = torchaudio.load
 
@@ -592,16 +597,21 @@ def patch_torchaudio_load() -> None:
             tensor = torch.from_numpy(data.T.copy())
             return tensor, sr
 
+    safe_load._openreel = True
     torchaudio.load = safe_load
 
 
 _CACHED_F5_MODEL: Any = None
 
 
-def get_cached_f5_model() -> Any:
+def cuda_failure(exc):
+    return any(token in str(exc).lower() for token in ("cuda", "cudnn", "cublas", "out of memory"))
+
+
+def get_cached_f5_model(cpu_retry=False) -> Any:
     """Lazy-load and cache F5TTS_Base in memory across sequential videos."""
     global _CACHED_F5_MODEL
-    if _CACHED_F5_MODEL is not None:
+    if _CACHED_F5_MODEL is not None and not cpu_retry:
         return _CACHED_F5_MODEL
     if not DEFAULT_MODEL_CKPT.exists() or not DEFAULT_VOCAB_FILE.exists():
         raise FileNotFoundError("Thiếu model F5-TTS-Vietnamese (model_last.pt / vocab.txt).")
@@ -609,13 +619,32 @@ def get_cached_f5_model() -> Any:
     patch_torchaudio_load()
     from f5_tts.api import F5TTS
 
-    _CACHED_F5_MODEL = F5TTS(
-        model="F5TTS_Base",
-        ckpt_file=str(DEFAULT_MODEL_CKPT),
-        vocab_file=str(DEFAULT_VOCAB_FILE),
-        device=select_device(),
-    )
+    def create(device):
+        return F5TTS(model="F5TTS_Base", ckpt_file=str(DEFAULT_MODEL_CKPT),
+                     vocab_file=str(DEFAULT_VOCAB_FILE), device=device)
+
+    if not cpu_retry:
+        device = select_device()
+        try:
+            _CACHED_F5_MODEL = create(device)
+        except Exception as exc:
+            if device != "cuda" or not cuda_failure(exc):
+                raise
+            cpu_retry = True
+    if cpu_retry:
+        _CACHED_F5_MODEL = None
+        gpu_runtime.report("F5", "CPU · lỗi CUDA")
+        return create("cpu")
     return _CACHED_F5_MODEL
+
+
+def release_f5_if_needed(model):
+    global _CACHED_F5_MODEL
+    torch = sys.modules.get("torch")
+    if model is _CACHED_F5_MODEL and torch and torch.cuda.is_available():
+        free, total = torch.cuda.mem_get_info()
+        if total <= 4 * 1024**3 or free < 2 * 1024**3:
+            _CACHED_F5_MODEL = None
 
 
 def find_ref_audio(explicit_path: str | None) -> Path:
@@ -744,6 +773,30 @@ def patch_av_open() -> None:
     av.open = compat_open
 
 
+def transcribe_checked(model, audio, check_cancel=None, **kwargs):
+    # Consume lazy segments before returning so a CUDA failure never duplicates half a transcript.
+    def run(current):
+        segments, info = current.transcribe(audio, **kwargs)
+        result = []
+        for segment in segments:
+            if check_cancel:
+                check_cancel()
+            result.append(segment)
+        gpu_runtime.report("Whisper", getattr(getattr(current, "model", None), "device", "?"))
+        return result, info
+
+    try:
+        return run(getattr(model, "_cpu_retry", model))
+    except Exception:
+        if check_cancel:
+            check_cancel()
+        if getattr(getattr(model, "model", None), "device", "") != "cuda" or hasattr(model, "_cpu_retry"):
+            raise
+        from faster_whisper import WhisperModel
+        model._cpu_retry = WhisperModel(model._openreel_size, device="cpu", compute_type="int8")
+        return run(model._cpu_retry)
+
+
 def load_whisper(model_size: str):
     patch_av_open()
     from faster_whisper import WhisperModel
@@ -760,7 +813,9 @@ def load_whisper(model_size: str):
     if use_cuda:
         for compute_type in ("float16", "int8_float16", "int8"):
             try:
-                return WhisperModel(model_size, device="cuda", compute_type=compute_type)
+                model = WhisperModel(model_size, device="cuda", compute_type=compute_type)
+                model._openreel_size = model_size
+                return model
             except Exception:
                 pass
     return WhisperModel(model_size, device="cpu", compute_type="int8")
@@ -1157,6 +1212,7 @@ def generate_srt_from_audio(
 
 
 def select_device() -> str:
+    gpu_runtime.READY.wait()
     import torch
 
     if torch.cuda.is_available():

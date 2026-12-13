@@ -204,10 +204,40 @@ def _ensure_plate_model() -> Path | None:
         return plate_p if ok else None
 
 
+def _runtime():
+    try:
+        import gpu_runtime
+    except ImportError:
+        from scripts import gpu_runtime
+    return gpu_runtime
+
+
+def _plate_runtime():
+    runtime = _runtime()
+    runtime.READY.wait()
+    if runtime.STATE["phase"] == "ready":
+        import torch  # Preload CUDA and cuDNN DLLs before ORT.
+    return runtime
+
+
+def _run_plate(engine, tensor):
+    try:
+        result = engine.session.run(None, {engine.input_name: tensor})
+    except Exception:
+        if "CUDAExecutionProvider" not in engine.session.get_providers():
+            raise
+        engine.session.set_providers(["CPUExecutionProvider"])
+        result = engine.session.run(None, {engine.input_name: tensor})
+    gpu = "CUDAExecutionProvider" in engine.session.get_providers()
+    engine.runtime.report("OCR" if isinstance(engine, _PlateOcrEngine) else "Biển số", "CUDA" if gpu else "CPU")
+    return result
+
+
 class _PlateEngine:
     """YOLOv8/YOLO11 ONNX license plate detector running via onnxruntime."""
 
     def __init__(self, model_path: Path) -> None:
+        self.runtime = _plate_runtime()
         import onnxruntime as ort  # type: ignore
 
         self.cv2 = _ensure_cv2()
@@ -256,7 +286,7 @@ class _PlateEngine:
         blob = np.transpose(rgb, (2, 0, 1))[None, ...]
 
         with self._run_lock:
-            outputs = self.session.run(None, {self.input_name: blob})
+            outputs = _run_plate(self, blob)
         if not outputs:
             return []
 
@@ -375,6 +405,7 @@ class _PlateOcrEngine:
     """Lightweight ONNX license plate OCR recognizer (`cct_xs_v1_global.onnx`)."""
 
     def __init__(self, model_path: Path) -> None:
+        self.runtime = _plate_runtime()
         import onnxruntime as ort  # type: ignore
 
         self.cv2 = _ensure_cv2()
@@ -422,7 +453,7 @@ class _PlateOcrEngine:
         batch = tensor[None, ...]
 
         with self._run_lock:
-            outputs = self.session.run(None, {self.input_name: batch})
+            outputs = _run_plate(self, batch)
         if not outputs:
             return ""
 
@@ -711,6 +742,7 @@ class _FaceEngine:
         self.cv2 = _ensure_cv2()
         yunet_p, sface_p = _ensure_face_models()
         self.use_onnx = False
+        self.cpu_pair = None
         self.detector: Any = None
         self.recognizer: Any = None
         self.haar: Any = None
@@ -732,6 +764,20 @@ class _FaceEngine:
                 )
                 self.recognizer = self.cv2.FaceRecognizerSF.create(str(sface_p), "")
                 self.use_onnx = True
+                _runtime().report("Khuôn mặt", "CPU")
+                try:
+                    cv = self.cv2
+                    backend, target = cv.dnn.DNN_BACKEND_CUDA, cv.dnn.DNN_TARGET_CUDA
+                    if cv.cuda.getCudaEnabledDeviceCount() and target in cv.dnn.getAvailableTargets(backend):
+                        detector = cv.FaceDetectorYN.create(str(yunet_p), "", (320, 320), 0.62, 0.3, 5000, backend, target)
+                        recognizer = cv.FaceRecognizerSF.create(str(sface_p), "", backend, target)
+                        detector.detect(np.zeros((320, 320, 3), np.uint8))
+                        recognizer.feature(np.zeros((112, 112, 3), np.uint8))
+                        self.cpu_pair = self.detector, self.recognizer
+                        self.detector, self.recognizer = detector, recognizer
+                        _runtime().report("Khuôn mặt", "CUDA")
+                except Exception:
+                    pass  # Retain initialized CPU detectors on non-CUDA OpenCV builds.
             except Exception as exc:
                 print(f"[FacePrivacy WARN] Không khởi tạo được YuNet/SFace ({exc}), chuyển sang fallback.")
                 self.use_onnx = False
@@ -739,6 +785,24 @@ class _FaceEngine:
         if not self.use_onnx:
             haar_xml = Path(self.cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
             self.haar = self.cv2.CascadeClassifier(str(haar_xml))
+
+    def _face_call(self, image, threshold=None):
+        def run():
+            if threshold is None:
+                return self.recognizer.feature(image)
+            self.detector.setInputSize((image.shape[1], image.shape[0]))
+            if hasattr(self.detector, "setScoreThreshold"):
+                self.detector.setScoreThreshold(float(threshold))
+            return self.detector.detect(image)
+        try:
+            return run()
+        except Exception:
+            if self.cpu_pair is None:
+                raise
+            self.detector, self.recognizer = self.cpu_pair
+            self.cpu_pair = None
+            _runtime().report("Khuôn mặt", "CPU")
+            return run()
 
     def _fallback_embed(self, bgr_img: np.ndarray, x: int, y: int, w: int, h: int) -> np.ndarray:
         cv2 = self.cv2
@@ -809,10 +873,7 @@ class _FaceEngine:
         if ih <= 0 or iw <= 0:
             return boxes
         if self.use_onnx and self.detector is not None:
-            self.detector.setInputSize((iw, ih))
-            if hasattr(self.detector, "setScoreThreshold"):
-                self.detector.setScoreThreshold(float(score_threshold))
-            _, faces = self.detector.detect(bgr_img)
+            _, faces = self._face_call(bgr_img, score_threshold)
             raw_items: list[dict[str, Any]] = []
             if faces is not None and len(faces) > 0:
                 for row in faces:
@@ -843,10 +904,7 @@ class _FaceEngine:
         results: list[dict[str, Any]] = []
 
         if self.use_onnx and self.detector is not None and self.recognizer is not None:
-            self.detector.setInputSize((iw, ih))
-            if hasattr(self.detector, "setScoreThreshold"):
-                self.detector.setScoreThreshold(float(score_threshold))
-            _, faces = self.detector.detect(bgr_img)
+            _, faces = self._face_call(bgr_img, score_threshold)
             if faces is None or len(faces) == 0:
                 return []
             raw_cands: list[dict[str, Any]] = []
@@ -872,7 +930,7 @@ class _FaceEngine:
                     frontal = max(0.3, 1.0 - min(0.7, asym * 0.45))
                 try:
                     aligned = self.recognizer.alignCrop(bgr_img, row)
-                    feat = self.recognizer.feature(aligned).reshape(-1).astype(np.float32)
+                    feat = self._face_call(aligned).reshape(-1).astype(np.float32)
                     emb = _l2_norm(feat)
                 except Exception:
                     emb = self._fallback_embed(bgr_img, int(bx), int(by), int(bw), int(bh))

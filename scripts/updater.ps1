@@ -42,46 +42,21 @@ try {
     # 2. Fetch latest commit & fast-sync code without touching user data
     Write-Info "Dang kiem tra ban cap nhat tu GitHub..."
     git fetch origin main --prune
+    if ($LASTEXITCODE -ne 0) { throw "Khong tai duoc ban cap nhat." }
     $oldHead = ((cmd /c "git rev-parse --verify HEAD 2>nul") | Out-String).Trim()
     $newHead = ((cmd /c "git rev-parse --verify origin/main 2>nul") | Out-String).Trim()
 
     if ($oldHead -and $newHead -and ($oldHead -eq $newHead) -and (-not $ForceDeps)) {
         Write-Ok "Ma nguon da o phien ban moi nhat ($($newHead.Substring(0,7)))."
     } else {
-        if ($oldHead) {
-            Write-Info "Cap nhat code: $($oldHead.Substring(0,7)) -> $($newHead.Substring(0,7))"
-            git reset --hard origin/main
-        } else {
-            Write-Info "Dong bo code lan dau tu origin/main ($($newHead.Substring(0,7)))..."
-            git checkout -f -B main origin/main
-        }
-
-        # Clean obsolete tracked/untracked code files while strictly preserving user data & local models
-        git clean -fd `
-            -e "projects/" `
-            -e "04_workspace/" `
-            -e "03_voice_clone/" `
-            -e "01_video_mau/" `
-            -e "02_video_tho/" `
-            -e "channel_profile.json" `
-            -e "active_project.json" `
-            -e "style_dna.json" `
-            -e "phong_cach_kenh.md" `
-            -e "config.json" `
-            -e "pipeline_queue_state.json" `
-            -e "pipeline_job_history.json" `
-            -e "global_pipeline_defaults.json" `
-            -e "resource_profile.json" `
-            -e "assets/bin/" `
-            -e "assets/3d_cache/" `
-            -e "assets/3d_models/" `
-            -e "assets/insert_clips/" `
-            -e "assets/vn_geo_cache.json" `
-            -e ".update_cache.json" `
-            -e "remotion_studio/node_modules/" `
-            -e "hyperframes_studio/node_modules/" `
-            -e "remotion_studio/public/workspace/"
-        Write-Ok "Da cap nhat code & loai bo file cu khong con dung."
+        if (-not $newHead) { throw "Khong doc duoc origin/main." }
+        # Preserve local voice samples, dictionaries and untracked runtime state.
+        # Restore tracked application files only. Never clean the user's workspace.
+        git restore --source=origin/main --staged --worktree -- . ':(exclude)03_voice_clone/**' ':(exclude)global_banned_words.json'
+        if ($LASTEXITCODE -ne 0) { throw "Khong the cap nhat ma nguon." }
+        git reset --mixed origin/main
+        if ($LASTEXITCODE -ne 0) { throw "Khong the xac nhan phien ban." }
+        Write-Ok "Da cap nhat ma nguon, giu nguyen du lieu cuc bo."
     }
 
     # 3. Load previous dependency hash cache
