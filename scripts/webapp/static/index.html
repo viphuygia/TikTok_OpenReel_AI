@@ -1004,10 +1004,14 @@
               <input id="chk-longform-motion-zoom" type="checkbox" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
               <span>🔍 Bật Zoom-in chuyển động (zoompan CPU · Chậm hơn ở 4K)</span>
             </label>
-            <label id="wrap-longform-disable-filter" class="hidden flex items-center gap-2 text-emerald-200 cursor-pointer sm:col-span-2">
-              <input id="chk-longform-disable-filter" type="checkbox" class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
-              <span>🧹 Tắt lớp filter tối góc &amp; Giữ màu gốc (Render nhanh hơn)</span>
-            </label>
+            <div id="wrap-longform-disable-filter" class="hidden min-w-0 sm:col-span-2">
+              <label for="longform-color-mode" class="block text-[11px] text-emerald-300 font-medium mb-1">🎨 Màu sắc video</label>
+              <select id="longform-color-mode" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+                <option value="original">🌿 Giữ màu gốc</option>
+                <option value="vibe">🎬 Theo phong cách Vibe</option>
+              </select>
+              <p class="mt-1 text-[11px] text-zinc-400">Áp dụng cho mọi vibe của project này. Chọn màu gốc để bỏ chỉnh màu, tối góc, hạt phim và lớp phủ màu.</p>
+            </div>
             <details id="auto-advanced-drawer" class="sm:col-span-2 rounded-xl border border-zinc-800/90 bg-zinc-950/55 px-3 py-2">
               <summary class="cursor-pointer select-none text-[11px] font-semibold text-zinc-300 hover:text-white">⚙️ Tùy chỉnh nâng cao (Ẩn giọng/phụ đề, Chống chớp, Nhãn miễn trừ...)</summary>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2.5 mt-2 border-t border-zinc-800/70">
@@ -7723,13 +7727,17 @@
                   <button type="button" onclick="clearLivePipelineQueue()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-rose-600/35 border border-zinc-700 text-zinc-200 hover:text-rose-200 transition">🗑️ Xóa hàng đợi</button>
                 </div>
               </div>`;
+          const colorIds = pq.filter(q => q.can_apply_original && !q.disable_vibe_filter).map(q => q.id);
+          const colorAction = !p.running && !p.cancelling && colorIds.length
+            ? `<button id="btn-queue-original" type="button" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-3 text-xs font-semibold text-emerald-100 disabled:opacity-50"
+                ${state.applyingQueueColor ? 'disabled' : ''}>🌿 Giữ màu gốc cho ${colorIds.length} tác vụ clip dài</button>` : '';
           const restoreApplyFocus = document.activeElement?.id === 'btn-apply-queue-ai';
           const estimate = p.queue_estimate;
           const estimateLine = estimate && Number.isFinite(estimate.minutes) && Number.isFinite(estimate.gb)
             ? `<p class="text-xs text-zinc-300 break-words">⏱️ Việc đang chờ · Ước tính ${estimate.minutes} phút · ${estimate.gb} GB bản chính</p>` : '';
           liveQEl.innerHTML = headerBar + estimateLine + `
             <button id="btn-apply-queue-ai" type="button" onclick="applyCurrentAiToQueue(this)" ${state.applyingQueueAi ? 'disabled' : ''}
-              class="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-3 text-xs font-semibold text-cyan-100 disabled:opacity-50">${state.applyingQueueAi ? 'Đang áp dụng cấu hình AI…' : 'Áp dụng AI đang lưu cho tác vụ chờ'}</button>` + pq.map((qItem, idx) => {
+              class="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-3 text-xs font-semibold text-cyan-100 disabled:opacity-50">${state.applyingQueueAi ? 'Đang áp dụng cấu hình AI…' : 'Áp dụng AI đang lưu cho tác vụ chờ'}</button> ${colorAction}` + pq.map((qItem, idx) => {
             const isL = qItem.pipeline_category === 'long_vlog';
             const durTxt = formatJobDuration(qItem.duration_sec);
             const vLbl = getVibeLabel(qItem.content_vibe);
@@ -7743,6 +7751,7 @@
                 <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${isL ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span>
                 ${intrBadge}
                 ${metaBadges}
+                ${isL && qItem.can_apply_original ? `<span class="text-zinc-300">${qItem.disable_vibe_filter ? '🌿 Màu gốc' : '🎨 Màu Vibe'}</span>` : ''}
                 <span class="text-zinc-200 font-medium truncate">${escapeHtml(qItem.project_name || qItem.project_id)}</span>
                 <span class="text-zinc-400 truncate hidden sm:inline">· ${escapeHtml(vLbl)}${qItem.auto_render_360p ? ' · 480p' : ''}</span>
                 <span class="basis-full break-words text-zinc-300">${escapeHtml(formatJobAi(qItem))}</span>
@@ -7757,6 +7766,7 @@
               </div>` : ''}
             </div>`;
           }).join('');
+          document.getElementById('btn-queue-original')?.addEventListener('click', () => applyQueueOriginalColor(colorIds));
           if (restoreApplyFocus) document.getElementById('btn-apply-queue-ai')?.focus({ preventScroll: true });
         } else {
           liveQEl.classList.add('hidden');
@@ -8319,7 +8329,9 @@
         mute_voice: fullCfg.mute_voice,
         hide_subtitles: fullCfg.hide_subtitles,
         enable_motion_zoom: fullCfg.enable_motion_zoom,
-        disable_vibe_filter: fullCfg.disable_vibe_filter,
+        disable_vibe_filter: state.pipelineCategory === 'long_vlog'
+          ? document.getElementById('longform-color-mode').value !== 'vibe'
+          : (state._globalPipelineDefaults?.disable_vibe_filter ?? true),
         disable_flash_shake: fullCfg.disable_flash_shake,
         disclaimer_enabled: fullCfg.disclaimer_enabled,
         disclaimer_text: fullCfg.disclaimer_text,
@@ -8401,6 +8413,14 @@
       } catch (e) {}
 
       await loadAutoPipelineDefaults(!preferredProjectId);
+      if (!preferredProjectId) {
+        const original = state._globalPipelineDefaults?.disable_vibe_filter ?? true;
+        document.getElementById('longform-color-mode').value = original ? 'original' : 'vibe';
+        // Only reset drafts. Jobs already added to the queue own their saved settings.
+        for (const [pid, cfg] of Object.entries(state.projConfigMap)) {
+          state.projConfigMap[pid] = { ...cfg, disable_vibe_filter: original };
+        }
+      }
       if (state.pipelineCategory !== 'long_vlog') {
         const fallbackShortDur = Number(state.brandBrief?.target_duration_sec) || getShortTargetDuration();
         if (!state._globalPipelineDefaults || state._globalPipelineDefaults.pipeline_category === 'long_vlog') {
@@ -8556,6 +8576,9 @@
       }
 
       if (state.editingOutput && document.getElementById('chk-edit-fast-reuse')?.checked) {
+        if (state.pipelineCategory === 'long_vlog' && (document.getElementById('longform-color-mode').value !== 'vibe') !== state.editingOutput.originalColor) {
+          return toast('Để đổi màu, hãy bỏ chọn “Hậu kỳ nhanh từ nền cũ” rồi xuất lại từ video thô.', 'warn');
+        }
         await submitUnifiedFastTweakToQueue();
         return;
       }
@@ -9126,6 +9149,7 @@
           const jobPayload = {
             ...basePayload,
             ...pc,
+            disable_vibe_filter: basePayload.project_configs[pid]?.disable_vibe_filter ?? pc.disable_vibe_filter ?? basePayload.disable_vibe_filter,
             pipeline_category: 'long_vlog',
             project_id: pid,
             project_ids: [pid],
@@ -9567,6 +9591,7 @@
         const baseJobPayload = {
           ...basePayload,
           ...pc,
+          disable_vibe_filter: basePayload.project_configs[pid]?.disable_vibe_filter ?? basePayload.disable_vibe_filter,
           project_id: pid,
           project_ids: [pid],
           project_configs: {},
@@ -9824,7 +9849,7 @@
         hide_subtitles: !!document.getElementById('chk-hide-subtitles')?.checked,
         subtitle_lang: document.getElementById('auto-subtitle-lang')?.value || 'vi',
         enable_motion_zoom: !!document.getElementById('chk-longform-motion-zoom')?.checked,
-        disable_vibe_filter: !!document.getElementById('chk-longform-disable-filter')?.checked,
+        disable_vibe_filter: document.getElementById('longform-color-mode').value !== 'vibe',
         disable_flash_shake: document.getElementById('chk-disable-flash-shake')?.checked !== false,
         disclaimer_enabled: !!document.getElementById('chk-disclaimer-enabled')?.checked,
         disclaimer_text: document.getElementById('disclaimer-text-input')?.value?.trim() || '',
@@ -9971,7 +9996,8 @@
       setChk('chk-hide-subtitles', cfg.hide_subtitles);
       setVal('auto-subtitle-lang', cfg.subtitle_lang || 'vi');
       setChk('chk-longform-motion-zoom', !!cfg.enable_motion_zoom);
-      setChk('chk-longform-disable-filter', !!cfg.disable_vibe_filter);
+      const originalColor = cfg.disable_vibe_filter ?? state._globalPipelineDefaults?.disable_vibe_filter ?? true;
+      setVal('longform-color-mode', originalColor ? 'original' : 'vibe');
       setChk('chk-disclaimer-enabled', !!cfg.disclaimer_enabled);
       setVal('disclaimer-text-input', cfg.disclaimer_text ?? '');
       onDisclaimerToggleChange();
@@ -10017,6 +10043,7 @@
       const fpCfg = fpState?.config || {};
       state.projConfigMap[pid] ??= {
         ...base,
+        disable_vibe_filter: base.disable_vibe_filter ?? state._globalPipelineDefaults?.disable_vibe_filter ?? true,
         name,
         vlog_title: savedCfg.vlog_title || '',
         product_note: savedCfg.product_note || '',
@@ -10550,6 +10577,7 @@
       document.getElementById('wrap-auto-icon-density')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-auto-badge-theme')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-auto-sticker-style')?.classList.toggle('hidden', !isLong);
+      document.getElementById('wrap-longform-disable-filter').classList.toggle('hidden', !isLong);
       document.getElementById('wrap-auto-flash-shake')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-auto-pacing')?.classList.toggle('hidden', !isLong);
       document.getElementById('wrap-auto-480p')?.classList.toggle('hidden', !isLong);
@@ -11496,7 +11524,7 @@
       const hide_subtitles = !!document.getElementById('chk-hide-subtitles')?.checked;
       const subtitle_lang = document.getElementById('auto-subtitle-lang')?.value || 'vi';
       const enable_motion_zoom = isLongVlog ? !!document.getElementById('chk-longform-motion-zoom')?.checked : false;
-      const disable_vibe_filter = isLongVlog ? !!document.getElementById('chk-longform-disable-filter')?.checked : false;
+      const disable_vibe_filter = isLongVlog && document.getElementById('longform-color-mode').value !== 'vibe';
       const disclaimer_enabled = !!document.getElementById('chk-disclaimer-enabled')?.checked;
       const disclaimer_text = document.getElementById('disclaimer-text-input')?.value?.trim() || '';
       const face_blur_enabled = !!document.getElementById('chk-face-blur-enabled')?.checked;
@@ -11520,7 +11548,10 @@
           delete cloned.clips_full;
           delete cloned.name;
           delete cloned.total_duration_sec;
-          if (isLongVlog) cloned.ordered_clips = getLongformClipOrder(pid);
+          if (isLongVlog) {
+            cloned.ordered_clips = getLongformClipOrder(pid);
+            if (pid === displayedProject || cloned.disable_vibe_filter == null) cloned.disable_vibe_filter = disable_vibe_filter;
+          }
           if (isLongVlog && pid === displayedProject && pid === state.longformTimelineProjectId) {
             cloned.pause_for_narration_review = pauseForNarrationReview;
           }
@@ -11943,6 +11974,28 @@
         }
       } catch (e) {
         toast(e.message, 'error');
+      }
+    }
+
+    async function applyQueueOriginalColor(ids) {
+      if (state.applyingQueueColor || !confirm(`Giữ màu gốc cho ${ids.length} tác vụ clip dài đang dùng màu Vibe? Các thiết lập khác giữ nguyên. Hàng đợi vẫn tạm dừng.`)) return;
+      state.applyingQueueColor = true;
+      const btn = document.getElementById('btn-queue-original');
+      if (btn) btn.disabled = true;
+      try {
+        const result = await api('/api/pipeline/queue-color/original', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ job_ids: ids }),
+        });
+        renderPipelineState(result.pipeline);
+        toast(`Đã giữ màu gốc cho ${result.updated} tác vụ. Hàng đợi vẫn tạm dừng.`, 'success');
+        if (!document.getElementById('tab10')?.classList.contains('hidden')) loadPipelineHistoryTab();
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        state.applyingQueueColor = false;
+        const current = document.getElementById('btn-queue-original');
+        if (current) current.disabled = false;
       }
     }
 
@@ -13747,20 +13800,12 @@
       const vibe = document.getElementById('auto-content-vibe')?.value || '';
       const randOn = !!document.getElementById('chk-longform-random')?.checked;
       const zoomVibes = ['detective_mystery', 'field_report', 'pov_comedy', 'creative_internet', 'vlog_genz', 'couple_debate', 'rpg_quest', 'movie_recap'];
-      const filterVibes = ['detective_mystery', 'field_report', 'pov_comedy', 'creative_internet', 'cinematic_deep', 'vlog_genz', 'travel_vlog', 'food_cafe', 'couple_podcast', 'couple_debate', 'rpg_quest', 'movie_recap', 'docu_natgeo', 'retro_nostalgia'];
       const showZoom = isLong && (randOn || zoomVibes.includes(vibe));
-      const showFilter = isLong && (randOn || filterVibes.includes(vibe));
       const wrapZoom = document.getElementById('wrap-longform-motion-zoom');
       if (wrapZoom) wrapZoom.classList.toggle('hidden', !showZoom);
       if (!showZoom) {
         const chk = document.getElementById('chk-longform-motion-zoom');
         if (chk) chk.checked = false;
-      }
-      const wrapFlt = document.getElementById('wrap-longform-disable-filter');
-      if (wrapFlt) wrapFlt.classList.toggle('hidden', !showFilter);
-      if (!showFilter) {
-        const chkF = document.getElementById('chk-longform-disable-filter');
-        if (chkF) chkF.checked = false;
       }
       syncDisclaimerWithVibe(false);
       syncShortStyleGuidance();
@@ -16798,6 +16843,7 @@
           state._seriesLocked = false;
         }
         const effCat = cfg.pipeline_category || (String(outputName || '').toUpperCase().startsWith('VLOG_') ? 'long_vlog' : 'short_tiktok');
+        if (effCat === 'long_vlog') cfg.disable_vibe_filter ??= twRes?.spec?.disable_vibe_filter ?? false;
         state.pipelineCategory = effCat;
         if (typeof selectPipelineCategory === 'function') await selectPipelineCategory(effCat, projectId);
         await openAutoPipelineModal(projectId);
@@ -16834,6 +16880,7 @@
           projectId,
           outputName,
           previousProjectConfig,
+          originalColor: cfg.disable_vibe_filter,
           orderedClips: Array.isArray(cfg.ordered_clips) ? cfg.ordered_clips : [],
           hasSnapshot: !!twRes?.has_snapshot,
           hasBaseVideo: !!twRes?.has_base_video,

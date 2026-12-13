@@ -1396,7 +1396,7 @@ class OneClickPipelineReq(BaseModel):
     cut_pace: str = "linked"
     pause_for_narration_review: bool = False
     enable_motion_zoom: bool = False
-    disable_vibe_filter: bool = False
+    disable_vibe_filter: bool = True
     strict_ai: bool = True
     disclaimer_enabled: bool = False
     disclaimer_text: str = ""
@@ -7829,6 +7829,8 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
         "project_id": pid,
         "project_name": item.get("project_name") or pid,
         "pipeline_category": "long_vlog" if is_long else "short_tiktok",
+        "disable_vibe_filter": jreq.disable_vibe_filter if is_long else False,
+        "can_apply_original": is_long and not (jreq.fast_tweak_payload or jreq.rerender_snapshot_name),
         "target_duration_sec": dur_sec,
         "duration_sec": dur_sec,
         "content_vibe": str(getattr(jreq, "content_vibe", "") or ""),
@@ -9320,7 +9322,7 @@ def _execute_longform_vlog_pipeline(
         _same_vibe_cfg = (not prev_lf_cfg.get("content_vibe")) or (prev_lf_cfg.get("content_vibe") == req_vibe) or (req_vibe == "learned_dna")
         pref_ac = forced_style[2] if forced_style else (str(prev_lf_cfg.get("preferred_accent_color") or "").strip() if _same_vibe_cfg else "")
         req_color_raw = str(getattr(req, "color_preset", "") or "natural").strip()
-        disable_vf = bool(getattr(req, "disable_vibe_filter", False))
+        disable_vf = bool(getattr(req, "disable_vibe_filter", True))
         eff_color_preset = "natural" if disable_vf else (
             forced_color_preset or (
                 str(vp_prof.get("color_preset") or "natural") if (req_color_raw == "natural" and vp_prof.get("force_vfx")) else req_color_raw
@@ -10160,6 +10162,7 @@ def _execute_longform_vlog_pipeline(
             aspect_signature = hashlib.sha256(json.dumps([
                 req.model_dump(mode="json", exclude={"resume_from_checkpoint", "sync"}),
                 timeline_signature, cur_ar, ov_hash, fp_cfg, eff_color_preset, eff_clip_audio_mode,
+                *(["original_v2"] if disable_vf else []),
                 _file_identity(eff_voice_wav), _file_identity(eff_srt_path), _file_identity(bgm_file),
                 [_file_identity(_ic.resolve_insert_clip(name)) for name in (
                     ins_open_fn, ins_open_916_fn, ins_end_fn, ins_end_916_fn, ins_tr_def_fn,
@@ -12986,6 +12989,8 @@ def api_save_pipeline_defaults(payload: dict[str, Any]):
     if not isinstance(raw_in, dict):
         raise HTTPException(status_code=400, detail="Payload defaults không hợp lệ.")
     clean = {k: raw_in[k] for k in PIPELINE_DEFAULT_KEYS if k in raw_in and raw_in[k] is not None}
+    if clean.get("pipeline_category") == "short_tiktok" or "disable_vibe_filter" not in clean:
+        clean["disable_vibe_filter"] = api_get_pipeline_defaults()["defaults"].get("disable_vibe_filter", True)
     if "pause_for_narration_review" not in clean:
         previous = api_get_pipeline_defaults()["defaults"].get("pause_for_narration_review")
         if isinstance(previous, bool):
@@ -13085,38 +13090,69 @@ def api_pipeline_queue_get(job_id: str):
         return {"ok": True, "job": _job_summary(item), "config": config}
 
 
+def _apply_queue_changes_locked(originals, updates, summary_fields):
+    """Caller holds PIPELINE_LOCK. Keep the matching history requests in sync."""
+    for item, original in originals:
+        item["req"] = original.model_copy(update=updates(original.model_dump()))
+    if originals:
+        try:
+            _persist_live_queue_locked(strict=True)
+        except (OSError, ValueError) as exc:
+            for item, original in originals:
+                item["req"] = original
+            raise HTTPException(status_code=500, detail="Chưa lưu được cấu hình cho hàng đợi.") from exc
+        changed_ids = {item.get("log_id") for item, _ in originals if item.get("log_id")}
+        with JOB_HISTORY_LOCK:
+            history = _load_job_history_unlocked()
+            matches = [row for row in history if row.get("log_id") in changed_ids]
+            for row in matches:
+                saved = row.get("req") or {}
+                row["req"] = {**saved, **updates(saved)}
+                row["summary"] = {**(row.get("summary") or {}), **summary_fields}
+                row["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            if matches and not _save_job_history_unlocked(history):
+                for item, original in originals:
+                    item["req"] = original
+                try:
+                    _persist_live_queue_locked(strict=True)
+                except (OSError, ValueError) as exc:
+                    raise HTTPException(status_code=500, detail="Chưa xác nhận được cấu hình sau lỗi lưu nhật ký.") from exc
+                raise HTTPException(status_code=500, detail="Chưa lưu được nhật ký. Hàng đợi giữ cấu hình cũ.")
+        PIPELINE_STATE["pending_queue"] = [_job_summary(item) for item in LIVE_PIPELINE_QUEUE]
+
+
+def _queue_color_patch(data: dict[str, Any], original: bool = True) -> dict[str, Any]:
+    patch: dict[str, Any] = {"disable_vibe_filter": original}
+    configs = data.get("project_configs")
+    if configs:
+        patch["project_configs"] = {
+            pid: {**cfg, "disable_vibe_filter": original} if isinstance(cfg, dict) else cfg
+            for pid, cfg in configs.items()
+        }
+    return patch
+
+
+@app.post("/api/pipeline/queue-color/original")
+def api_queue_original_color(job_ids: list[str] = Body(embed=True)):
+    with PIPELINE_LOCK:
+        if PIPELINE_STATE.get("running") or PIPELINE_STATE.get("cancelling") or ACTIVE_PIPELINE_JOB_ITEM is not None:
+            raise HTTPException(status_code=409, detail="Hãy đợi hàng đợi tạm dừng trước khi đổi màu.")
+        originals = [(item, item["req"]) for item in LIVE_PIPELINE_QUEUE
+                     if _is_long_pipeline_req(item["req"]) and not item["req"].disable_vibe_filter
+                     and not (item["req"].fast_tweak_payload or item["req"].rerender_snapshot_name)]
+        if job_ids != [item["id"] for item, _ in originals]:
+            raise HTTPException(status_code=409, detail="Hàng đợi đã thay đổi. Hãy kiểm tra lại trước khi áp dụng.")
+        _apply_queue_changes_locked(originals, _queue_color_patch, {"disable_vibe_filter": True})
+    return {"updated": len(originals), "pipeline": api_pipeline_status()}
+
+
 @app.post("/api/pipeline/queue-ai/apply")
 def api_apply_ai_to_pending_queue():
     with PIPELINE_LOCK:
         shared = _job_ai_defaults(load_config())
         originals = [(item, item["req"]) for item in LIVE_PIPELINE_QUEUE
                      if any(getattr(item["req"], key) != value for key, value in shared.items())]
-        for item, original in originals:
-            item["req"] = original.model_copy(update=shared)
-        if originals:
-            try:
-                _persist_live_queue_locked(strict=True)
-            except (OSError, ValueError) as exc:
-                for item, original in originals:
-                    item["req"] = original
-                raise HTTPException(status_code=500, detail="Chưa lưu được cấu hình AI cho hàng đợi.") from exc
-            changed_ids = {item.get("log_id") for item, _ in originals if item.get("log_id")}
-            with JOB_HISTORY_LOCK:
-                history = _load_job_history_unlocked()
-                matches = [row for row in history if row.get("log_id") in changed_ids]
-                for row in matches:
-                    row["req"] = {**(row.get("req") or {}), **shared}
-                    row["summary"] = {**(row.get("summary") or {}), **shared}
-                    row["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-                if matches and not _save_job_history_unlocked(history):
-                    for item, original in originals:
-                        item["req"] = original
-                    try:
-                        _persist_live_queue_locked(strict=True)
-                    except (OSError, ValueError) as exc:
-                        raise HTTPException(status_code=500, detail="Chưa xác nhận được cấu hình AI sau lỗi lưu nhật ký.") from exc
-                    raise HTTPException(status_code=500, detail="Chưa lưu được nhật ký. Hàng đợi giữ cấu hình cũ.")
-            PIPELINE_STATE["pending_queue"] = [_job_summary(item) for item in LIVE_PIPELINE_QUEUE]
+        _apply_queue_changes_locked(originals, lambda _: shared, shared)
     return {"updated": len(originals), "pipeline": api_pipeline_status()}
 
 
@@ -13134,6 +13170,8 @@ def api_pipeline_queue_update(job_id: str, updates: dict[str, Any]):
         try:
             original = item["req"].model_dump()
             updated = OneClickPipelineReq.model_validate({**original, **clean_upd})
+            if _is_long_pipeline_req(updated) and "disable_vibe_filter" in clean_upd:
+                updated = updated.model_copy(update=_queue_color_patch(original, updated.disable_vibe_filter))
             item["req"] = updated
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Dữ liệu cấu hình không hợp lệ: {exc}") from exc

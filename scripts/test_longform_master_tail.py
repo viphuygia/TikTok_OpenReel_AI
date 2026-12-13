@@ -9,6 +9,38 @@ from source_audio import classify_audio, treatment_windows
 
 
 class LongformMasterTailTest(unittest.TestCase):
+    def test_original_color_default_preserves_source_chroma_and_invalidates_vibe_cache(self):
+        ffmpeg = longform_vlog.find_binary("ffmpeg")
+        if not ffmpeg or not longform_vlog.find_binary("ffprobe"):
+            self.skipTest("FFmpeg and FFprobe are required")
+
+        def chroma(clip):
+            raw = subprocess.check_output([
+                ffmpeg, "-v", "error", "-ss", "1", "-i", str(clip), "-frames:v", "1",
+                "-pix_fmt", "yuv420p", "-f", "rawvideo", "-",
+            ])
+            self.assertEqual(len(raw), 320 * 180 * 3 // 2)
+            return raw[-320 * 180 // 8]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "source.mp4"
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                            "color=c=red:s=320x180:r=30:d=2", "-c:v", "libx264", str(src)], check=True)
+            plan = {"segments": [{"abs_path": str(src), "start": 0, "duration": 2}],
+                    "target_resolution": [320, 180], "target_duration_sec": 2, "aspect_ratio": "16:9"}
+            for name, options in (("vibe", {"disable_vibe_filter": False}), ("original", {})):
+                base = root / f"{name}-base.mp4"
+                longform_vlog.render_longform_ffmpeg_vlog(
+                    plan, None, None, None, root / f"{name}.mp4", color_preset="natural",
+                    resume_cache_dir=root / "cache", save_base_video_path=base, **options,
+                )
+                delta = abs(chroma(base) - chroma(src))
+                if name == "original":
+                    self.assertLessEqual(delta, 1)
+                else:
+                    self.assertGreater(delta, 1)
+
     def test_stationary_hum_with_speech_is_a_review_item(self):
         import numpy as np
 

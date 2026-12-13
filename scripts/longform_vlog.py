@@ -7867,7 +7867,7 @@ def render_longform_ffmpeg_vlog(
     color_preset: str = "natural",
     content_vibe: str = "outdoor_picnic",
     enable_motion_zoom: bool = False,
-    disable_vibe_filter: bool = False,
+    disable_vibe_filter: bool = True,
     face_privacy_cfg: dict[str, Any] | None = None,
     project_root: Path | None = None,
     subtitle_lang: str = "vi",
@@ -8008,7 +8008,7 @@ def render_longform_ffmpeg_vlog(
             "color": str(color_preset or "natural"),
             "vibe": str(content_vibe or ""),
             "zoom": bool(use_zoom),
-            "dvf": bool(disable_vibe_filter),
+            "dvf": "original_v2" if disable_vibe_filter else False,
             "kaud": bool(keep_clip_audio),
             "amode": str(eff_clip_mode),
             "source_audio_treatments": source_audio_treatments,
@@ -8062,11 +8062,11 @@ def render_longform_ffmpeg_vlog(
             seg_tl_en = float(seg.get("timeline_end") or (seg_tl_st + dur))
             seg_speed = max(1.0, min(3.0, float(seg.get("speed") or 1.0)))
             is_sped = seg_speed > 1.05
-            has_punch = (not bool(disable_vibe_filter)) and any(
+            has_punch = any(
                 not (pz_en < seg_tl_st or pz_st > seg_tl_en) for pz_st, pz_en in punch_zoom_wins
             )
             seg_out = (seg_dir / f"seg_{idx:04d}.part.mkv") if seg_cache_dir is not None else seg_final
-            color_filter = COLOR_PRESET_FILTERS.get(str(color_preset or "natural"), COLOR_PRESET_FILTERS["natural"])
+            color_filter = "null" if disable_vibe_filter else COLOR_PRESET_FILTERS.get(str(color_preset or "natural"), COLOR_PRESET_FILTERS["natural"])
             _auto_broll_zoom = (not use_zoom) and (not seg.get("has_speech")) and dur >= 3.0 and (idx % 3 == 0) and max(target_w, target_h) <= 2200
             _eff_zoom = use_zoom or _auto_broll_zoom
             if has_punch:
@@ -8476,7 +8476,7 @@ def render_longform_ffmpeg_vlog(
                 filter_parts.append(f"[{cur_v}]ass='{ass_esc}'[vsub]")
                 cur_v = "vsub"
 
-            if is_last_pass and (not bool(disable_vibe_filter)) and bool(vp_prof.get("rec_hud")):
+            if is_last_pass and bool(vp_prof.get("rec_hud")):
                 hud_font = next(
                     (
                         fp
