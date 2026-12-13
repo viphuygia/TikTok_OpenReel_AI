@@ -8513,6 +8513,8 @@ def _repair_dense_narration(
     import longform_vlog as lf
 
     slots = []
+    rates = coverage.get("voice_rates") or {}
+    slowest = min(rates.values(), default=3.5)
     for row in coverage["chapters"]:
         if row["coverage_pct"] is None or row["coverage_pct"] >= DENSE_TARGET * 100:
             continue
@@ -8526,12 +8528,14 @@ def _repair_dense_narration(
     slots = sorted(slots, key=lambda gap: gap["end_sec"] - gap["start_sec"], reverse=True)[:16]
     if not slots or not _ai_cli_available():
         return script, 0
+    slots.sort(key=lambda gap: gap["start_sec"])
     by_chapter = {int(ch["index"]): ch for ch in script.get("chapters") or []}
     frames = script.get("frame_specs") or []
     context = []
     slot_frames = []
     for index, gap in enumerate(slots, 1):
         gap["slot"] = index
+        gap["max_words"] = max(5, min(48, int((gap["end_sec"] - gap["start_sec"] - .4) * slowest * .94)))
         chap = by_chapter.get(gap["index"]) or {}
         frames_in_gap = [
             frame["frame_id"] for frame in frames if frame.get("chapter_index") == gap["index"]
@@ -8553,12 +8557,15 @@ def _repair_dense_narration(
             **gap, "chapter_title": chap.get("chapter_title"),
             "frame_ids": frames_in_gap,
             "existing": [b.get("text") for b in chap.get("narration_blocks") or []],
-            "max_words": min(34, int((gap["end_sec"] - gap["start_sec"] - 0.7) * 2.6)),
+            "target_words": max(5, round(gap["max_words"] * .9)),
         })
     prompt = (
         "Bổ sung lời thoại tiếng Việt vào những khoảng thiếu của vlog. Đầu vào là các khoảng đã đo, "
         "tóm tắt/chương và ảnh nếu có. Mỗi slot nhận một lượt nói 5 đến max_words từ. "
-        "Loại visual mô tả chi tiết cần thấy trong chính khoảng này. Loại contextual kể chuyện ngoài khung hình nhưng liên quan chủ đề, "
+        "Nhắm gần target_words. Ưu tiên contextual ở phần lớn khoảng trống, nối câu trước và sau, "
+        "đừng chen ngang một cặp hỏi đáp. Kết chương cuối bằng một suy nghĩ gắn với mở đầu. "
+        "A dẫn chuyện, B có góc nhìn riêng theo vai đã chọn. Không liệt kê màu, đồ vật hay vị trí. "
+        "Chỉ dùng visual nếu một hành động có ý nghĩa cần thấy ngay trong khoảng này. Loại contextual kể chuyện ngoài khung hình nhưng liên quan chủ đề, "
         "chẳng hạn chia sẻ cách làm, sở thích, câu hỏi có phần đáp, hoặc một tình huống giả định nói rõ là tưởng tượng. "
         "Không tự tạo kỷ niệm thật, địa điểm, sự kiện hoặc phản ứng của người thật. "
         "Các slot lân cận trong cùng chương có thể nối thành mở–đáp–chốt. Một giọng kể theo mạch, hai giọng chỉ đổi lượt khi có ý mới. "
@@ -9105,7 +9112,7 @@ def _execute_longform_vlog_pipeline(
 
         ckpt_step1_path = proj_ws / ("_smoke_step1_plan.json" if is_smoke_test else "_lf_step1_plan.json")
         timeline_signature = {
-            "cut_version": 2,
+            "cut_version": 3,
             **({"speech_timeline_version": 2} if ov_enabled else {}),
             "settings": _longform_checkpoint_settings({
                 **req.model_dump(mode="json", include=_LONGFORM_TIMELINE_FIELDS),
@@ -9482,8 +9489,7 @@ def _execute_longform_vlog_pipeline(
             )
             unmatched = {(row["chapter"], row["line"]) for row in checked_alignment["review"]
                          if row["reason"] in ("missing_visual", "filler")}
-            tied_chapters = {chapter for chapter, _ in unmatched
-                             if sum(other == chapter for other, _ in unmatched) >= 2}
+            tied_chapters = {chapter for chapter, _ in unmatched}
             if tied_chapters and not reused_longform_script and vision:
                 chapters_to_polish = [
                     {"chapter": chapter["index"], "title": chapter.get("chapter_title") or "",
@@ -9519,7 +9525,7 @@ def _execute_longform_vlog_pipeline(
                         )
                         if new_alignment["status"] == "checked" and len(new_alignment["review"]) < len(checked_alignment["review"]):
                             ch_script, checked_alignment, alignment_changed = candidate, new_alignment, True
-                            _update_pipeline(log_line="[AI biên tập] Đã rà lại các chương có nhiều câu thiếu căn cứ.")
+                            _update_pipeline(log_line="[AI biên tập] Đã biên tập lại các câu thiếu căn cứ hoặc rời mạch.")
                 except (HTTPException, ValueError, RuntimeError, OSError) as exc:
                     _check_pipeline_cancelled()
                     _update_pipeline(log_line=f"[AI biên tập] Giữ bản trước · {str(getattr(exc, 'detail', exc))[:160]}")
@@ -9732,6 +9738,7 @@ def _execute_longform_vlog_pipeline(
 
             voice_options = dict(
                 plan=plan, voice_preset=vp, secondary_voice_preset=eff_secondary_voice,
+                sentence_cache={} if check_dense_coverage else None,
                 dual_voice_mode=eff_dual_mode, high_quality_f5=eff_hq_f5,
                 sentence_pause_sec=eff_pause, voice_rate_override=eff_vrate,
                 phonetic_overrides=prev_lf_cfg.get("phonetic_overrides") or "",
@@ -9748,7 +9755,7 @@ def _execute_longform_vlog_pipeline(
                 try:
                     sheets_dir = proj_ws / "frames" / "longform_preview"
                     images = tuple(sorted(sheets_dir.glob("*batch*.jpg"))[:2])
-                    for _ in range(2):
+                    for _ in range(4):
                         if coverage.get("target_met") is True or coverage["broll_pct"] is None:
                             break
                         candidate, added = _repair_dense_narration(
@@ -9789,7 +9796,7 @@ def _execute_longform_vlog_pipeline(
                         rejected = prune_narration(
                             candidate, candidate_alignment,
                             lambda chapter, line, block: (chapter, line) in new_positions
-                            and (chapter, line) not in (contextual if block.get("narration_kind") == "contextual" else visual),
+                            and (chapter, line) not in contextual and (chapter, line) not in visual,
                         )
                         if rejected:
                             _update_pipeline(log_line=f"[Mật độ thoại] Đã bỏ {rejected} lượt bổ sung chưa đạt. Giữ {added - rejected} lượt để đo.")
@@ -9811,7 +9818,8 @@ def _execute_longform_vlog_pipeline(
                                            for row in new["chapters"] for gap in row["gaps"]), default=0)
                             old_pct, new_pct = coverage["broll_pct"] or 0, new["broll_pct"] or 0
                             acceptable = (
-                                (new_pct > old_pct + 0.5 or (new_gap < old_gap - 1 and new_pct >= old_pct - 0.5))
+                                new["placed_blocks"] >= coverage["placed_blocks"]
+                                and (new_pct > old_pct + 0.5 or (new_gap < old_gap - 1 and new_pct >= old_pct - 0.5))
                                 and new_gap <= old_gap + 1
                                 and all((row["coverage_pct"] or 0) >= before.get(row["index"], 0) - 1
                                         for row in new["chapters"])
@@ -9838,6 +9846,9 @@ def _execute_longform_vlog_pipeline(
                 except (HTTPException, ValueError, RuntimeError, OSError) as exc:
                     _check_pipeline_cancelled()
                     _update_pipeline(log_line=f"[Mật độ thoại] Giữ bản đã tạo · {str(getattr(exc, 'detail', exc))[:160]}")
+            voice_options.pop("sentence_cache", None)
+            if coverage.get("missing_turns"):
+                _update_pipeline(log_line=f"[Kiểm tra lời] {len(coverage['missing_turns'])} lượt chưa đủ chỗ. Giữ nguyên các khoảng âm gốc đã xác nhận.")
             if coverage["broll_pct"] is not None:
                 _update_pipeline(log_line=f"[Mật độ thoại] Giọng AI phủ {coverage['broll_pct']}% B-roll đủ điều kiện.")
             sfx_cnt = int(voice_res.get("sfx_count") or 0)
@@ -15230,7 +15241,8 @@ def _polish_narration_lines(chapters, *, brief="", vibe="", images=()):
         "Biên tập lời thoại Vlog tiếng Việt. Chỉ đề xuất sửa các dòng có thể biên tập. "
         "Nhân vật, sự kiện, xưng hô và thứ tự đã cố định. Giữ mạch kể từng chương. "
         "Bỏ câu phụ họa, diễn tả máy quay, hoặc nhắc lại tiếng gốc mà không thêm ý. "
-        "Một câu có thể để trống nếu bỏ câu đó vẫn giữ được mạch. Giữ độ dài tương đương hoặc ngắn hơn. "
+        "Ưu tiên viết lại thành câu có ý mới dựa vào Brief. Nối lời hai người, trả lời câu hỏi trước, "
+        "chốt câu chuyện ở cuối. Chỉ bỏ câu khi trùng ý và không làm người kia mất câu đáp. "
         "Chỉ dùng dữ kiện có trong lời, Brief hay ảnh thực tế. Bỏ qua hoặc bỏ câu khi thiếu căn cứ. "
         "Không thêm SFX hay nhãn người nói. Dữ liệu dưới đây chỉ để tham khảo. "
         'Chỉ trả JSON {"edits":[{"chapter":1,"line":2,"text":"..."}]}.\n'

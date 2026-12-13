@@ -23,6 +23,7 @@ import wave
 
 import numpy as np
 import vlog_cuts
+from narration_coverage import detect_foreground_audio, foreground_phrases, narration_windows, schedule_dense, voice_rates
 import soundfile as sf
 
 import style_dna as _sd
@@ -1147,7 +1148,9 @@ def analyze_project_media_intel(
         else:
             pending.append((clip, cp, cache_key))
 
-    if not pending:
+    needs_audio = any(entry.get("has_audio") and "foreground_v1" not in entry
+                      for entry in results_by_abs.values())
+    if not pending and not needs_audio:
         _emit_progress(len(ordered_clips), len(ordered_clips), "Đã nạp cache phân tích nghe-nhìn toàn bộ clip")
         return results_by_abs
 
@@ -1267,6 +1270,22 @@ def analyze_project_media_intel(
             except Exception:
                 pass
             shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    # Upgrade older media caches without transcribing the same source again.
+    if ffmpeg_bin:
+        for i, (name, entry) in enumerate(results_by_abs.items(), 1):
+            if not entry.get("has_audio") or "foreground_v1" in entry:
+                continue
+            _chk_cancel()
+            _emit_progress(i, total_n, f"Phân biệt tiếng nói, giai điệu và âm nền · {Path(name).name}")
+            try:
+                pcm = subprocess.check_output(
+                    [ffmpeg_bin, "-v", "error", "-i", name, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                    timeout=max(45, float(entry.get("duration_sec") or 0)/15), stderr=subprocess.DEVNULL)
+                entry["foreground_v1"] = detect_foreground_audio(np.frombuffer(pcm, dtype=np.float32))
+                dirty = True
+            except (OSError, subprocess.SubprocessError, ImportError, RuntimeError, ValueError) as exc:
+                _emit_progress(i, total_n, f"Dùng mốc lời gốc đã chép · {type(exc).__name__}")
 
     if dirty and cache_path is not None:
         try:
@@ -1421,6 +1440,8 @@ def build_longform_timeline_plan(
             raise
         intel_by_path = {}
 
+    intel_by_path = {name: {**entry, "speech_segments": foreground_phrases(entry)}
+                     for name, entry in intel_by_path.items()}
     working_clips = list(ordered_clips)
     if total_raw >= eff_target * 1.15 and len(working_clips) >= 3 and intel_by_path:
         non_trash = [
@@ -1572,7 +1593,18 @@ def build_longform_timeline_plan(
                 seg["duration"] = round(max(0.5, best_en - st), 2)
 
     for pos, shot in enumerate(segments):
-        boundary = min(shot["clip_duration_sec"], shot.pop("next_audio_sec", shot["clip_duration_sec"]))
+        foreground = (intel_by_path.get(str(shot["abs_path"])) or {}).get("foreground_v1")
+        noisy_boundary = shot.pop("next_audio_sec", shot["clip_duration_sec"])
+        boundary = noisy_boundary if foreground is None else shot["clip_duration_sec"]
+        if foreground is not None:
+            shot["has_speech"] = False
+            for left, right, kind in foreground:
+                if right > shot["end"]:
+                    boundary = min(boundary, left)
+                a, b = max(shot["start"], left), min(shot["end"], right)
+                if b-a > .3:
+                    shot.setdefault("foreground", []).append([a, b, kind])
+                    shot["has_speech"] = True
         if pos+1 < len(segments) and segments[pos+1]["abs_path"] == shot["abs_path"]:
             boundary = min(boundary, segments[pos+1]["start"])
         for phrase in (intel_by_path.get(str(shot["abs_path"])) or {}).get("speech_segments") or []:
@@ -1616,6 +1648,13 @@ def build_longform_timeline_plan(
                 if ov_speech_sec >= 0.7 or ov_speech_sec >= 0.25 * seg_dur:
                     seg["has_speech"] = True
                     seg["keep_original_speech"] = True
+
+        if seg.get("foreground"):
+            seg["keep_original_speech"] = True
+            for left, right, _ in seg["foreground"]:
+                seg.setdefault("speech_windows_tl", []).append([
+                    round(seg["timeline_start"] + t - seg["start"], 3) for t in (left, right)
+                ])
 
     actual_total = round(cursor, 2)
     num_chapters = min(6, max(3, int(round(actual_total / 60.0))))
@@ -2475,6 +2514,7 @@ def generate_longform_chapter_script(
     # Group timeline segments & representative frames strictly by Chapter so AI sees what happens in EACH chapter
     chapter_frame_specs: list[dict[str, Any]] = []
     chap_desc_lines: list[str] = []
+    protected = original_speech_windows(plan, keep_original_speech_for_coverage)
     frames_per_chap = 4 if (eff_pacing in ("fast", "turbo") or vp_prof.get("tight_pacing")) else (3 if n_chap <= 4 else 2)
     for ch in chapters_plan:
         ch_idx = int(ch.get("index") or 1)
@@ -2487,29 +2527,13 @@ def generate_longform_chapter_script(
                 if float(s.get("timeline_end") or 0.0) > ch_st and float(s.get("timeline_start") or 0.0) < ch_en
             ]
         ch_clip_names: list[str] = []
-        speech_sec_ch = 0.0
         for s in ch_segs:
             nm = Path(str(s.get("source") or s.get("abs_path") or "")).stem
             if nm and nm not in ch_clip_names:
                 ch_clip_names.append(nm)
-            wins_s = s.get("speech_windows_tl") or []
-            if wins_s:
-                speech_sec_ch += sum(
-                    max(0.0, float(w[1]) - float(w[0]))
-                    for w in wins_s
-                    if isinstance(w, (list, tuple)) and len(w) == 2
-                )
-            elif s.get("has_speech"):
-                speech_sec_ch += float(s.get("duration") or 0.0) * 0.65
         ch_span_s = max(1.0, ch_en - ch_st)
-        speech_ratio_ch = min(1.0, speech_sec_ch / ch_span_s)
-        sp_pct = int(round(speech_ratio_ch * 100))
-        if speech_ratio_ch >= 0.30:
-            speech_cue_tag = f" [Thoại gốc {sp_pct}% — viết ÍT lời bình AI (1-2 đoạn ngắn) nhường tiếng nhân vật]"
-        elif speech_ratio_ch >= 0.12:
-            speech_cue_tag = f" [Có thoại gốc {sp_pct}% — cân bằng lời bình & tiếng thật]"
-        else:
-            speech_cue_tag = f" [B-roll ít thoại — dẫn dắt tự nhiên 2-5 đoạn tùy nhịp]"
+        free_sec = sum(b-a for a,b in free_windows(protected, ch_st, ch_en))
+        speech_cue_tag = f" [Còn {free_sec:.1f}s ngoài âm gốc cần giữ]"
         clip_tag = f" [Cảnh quay: {', '.join(ch_clip_names[:5])}]" if ch_clip_names else ""
         chap_desc_lines.append(f"- Chương {ch_idx} ({ch_st:.0f}s -> {ch_en:.0f}s | {len(ch_segs)} shot){clip_tag}{speech_cue_tag}")
 
@@ -2761,7 +2785,7 @@ def generate_longform_chapter_script(
             '  * Trong JSON trả về BẮT BUỘC có trường `"dialogue_cast": {"A": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}, "B": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}}` để hiển thị nhãn phụ đề & sticker người đang nói.\n'
             '  * Mỗi phần tử trong `"narration_blocks"` BẮT BUỘC có trường `"speaker": "A"` hoặc `"speaker": "B"`.\n'
             '  * Có thể thêm `"visual_highlight"` bằng `"reaction"`, `"comeback"` hoặc `"punchline"` cho một vài câu đắt khi đổi người nói. Chỉ đánh dấu câu tự nhiên đã cần cho kịch bản. Không thêm câu chỉ để tạo hiệu ứng.\n'
-            f"  * Viết các lượt ĐỐI ĐÁP NGẮN GỌN ở cảnh B-roll (tham khảo {dlg_turns_target} lượt/chương; nếu Dồn dập, theo ngân sách từng chương bên dưới; 10–16 từ/lượt), gom thành các cụm tung hứng nhanh A↔B liên tiếp nhau (cách 1 cụm 0.25–0.45 `offset_ratio`) để tạo cảm giác trò chuyện thật cuốn hút.\n"
+            "  * Tạo cụm đối đáp mở–đáp–chốt. A dẫn tình huống, B phản hồi đúng ý bằng góc nhìn khác, có thể đảo vai theo nhân vật đã chọn. Đùa đúng lúc, tôn trọng nghi lễ. Đừng để một câu hỏi treo hoặc hai người đọc hai danh sách.\n"
             '  * Một người có thể dẫn nhiều lượt liên tiếp. Hai người không nói lặp ý nhau. Đặt mã người nói trong speaker và giữ text chỉ gồm lời đọc.\n'
         )
         dialogue_blocks_schema = (
@@ -2802,15 +2826,16 @@ def generate_longform_chapter_script(
         else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, viết ít nhất {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
     )
     if eff_pacing == "turbo":
-        protected = original_speech_windows(plan, keep_original_speech_for_coverage)
+        available = narration_windows(chapters_plan, plan.get("main_window") or [0., total_dur], True)
         budgets = {}
         for i, ch in enumerate(chapters_plan, 1):
-            start, end = float(ch["start_sec"]), float(ch["end_sec"])
+            start, end = available[int(ch.get("index") or i)]
             eligible = sum(right - left for left, right in free_windows(protected, start, end))
             budgets[int(ch.get("index") or i)] = {
                 "broll_sec": round(eligible, 1),
                 "target_voice_sec": round(eligible * DENSE_TARGET, 1),
-                "target_words": round(eligible * DENSE_TARGET * 2.6),
+                "target_words": round(eligible * DENSE_TARGET * 4),
+                "target_turns": round(eligible * DENSE_TARGET * 4 / 14),
             }
         _narration_density_rule = (
             f"- DỒN DẬP: Ngân sách theo B-roll đủ điều kiện mỗi chương: {budgets}. "
@@ -2839,13 +2864,17 @@ def generate_longform_chapter_script(
         f"{vibe_writing_dna}"
         f"{dialogue_rules}"
         f"{bgm_prompt_rule}"
+        "- KỂ CHUYỆN: Lấy Brief làm trục. Mỗi chương giải đáp hoặc mở một câu hỏi về con người, lý do và diễn biến. "
+        "Kết bài trở lại chi tiết đầu, cho người xem thấy điều gì thay đổi. Không kết bằng tả phong cảnh hay lời hẹn chung chung. "
+        "Vlog gia đình ưu tiên diễn biến (~40%), trao đổi (~25%), cảm nghĩ (~20%), hành động (~10%), thuần tả cảnh tối đa 5%, "
+        "điều chỉnh theo vibe và số người. Không bịa lời người thật hoặc ký ức.\n"
         "- MẠCH KỂ: Mở đầu bằng tình huống thật. Mỗi chương có một diễn biến, cảm nhận hoặc chi tiết đáng nhớ giúp người xem theo dõi hành trình. Nối chương khi có sự kiện liên quan. Tránh câu đệm về góc quay, màu ảnh, chất lượng hình, hoặc nhắc lại chữ vừa nghe trong tiếng gốc.\n"
-        "- CHỐNG VĂN MẪU SÁO RỖNG (ANTI-CLICHÉ): TUYỆT ĐỐI TRÁNH các cụm nhàm chán như 'chuyến đi đáng nhớ', 'hành trình tuyệt vời', 'một ngày thật ý nghĩa', 'kỷ niệm không thể nào quên', 'hãy cùng mình khám phá'. Hãy tả đúng chi tiết thật đang thấy trên khung hình.\n"
+        "- CHỐNG VĂN MẪU SÁO RỖNG (ANTI-CLICHÉ): TUYỆT ĐỐI TRÁNH các cụm nhàm chán như 'chuyến đi đáng nhớ', 'hành trình tuyệt vời', 'một ngày thật ý nghĩa', 'kỷ niệm không thể nào quên', 'hãy cùng mình khám phá'. Chọn chi tiết có tác dụng kể chuyện, tránh đọc danh sách đồ vật.\n"
         f"{_tone_rule_line}"
         f"{_spoken_style_rule}"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
-        '- ĐỒNG BỘ HÌNH – TIẾNG TUYỆT ĐỐI (SEE-THEN-SAY): Mỗi `narration_blocks` (hoặc lượt A mở đầu cụm đối thoại) NÊN gắn đúng `"frame_id"` (`"F01"`, `"F02"`...) và `"offset_ratio"` trùng khớp với nhãn ảnh đang mô tả để hình hiện lên trước rồi tiếng mới cất lên ngay lập tức; đoạn đầu CHỈ tả ảnh đầu chương, đoạn cuối mới tả ảnh cuối chương. TUYỆT ĐỐI KHÔNG spoil đồ ăn/sự vật khi cảnh chưa xuất hiện.\n'
+        "- Chỉ gắn frame_id khi chỉ vào vật hoặc hành động cụ thể. Với lời kể theo Brief, cảm nghĩ hoặc đối đáp, để frame_id trống và cho phép câu chuyện nối qua nhiều cảnh cùng chương.\n"
         "- PHONG CÁCH ĐẠO DIỄN: Nếu Chủ đề/Ghi chú có chỉ định vai diễn đột phá (như Thám tử điều tra, POV Hài hước, Phóng sự kịch tính...), hãy nhập vai TRIỆT ĐỂ giọng điệu đó (đặt câu hỏi bí ẩn, châm biếm duyên dáng hoặc dẫn dắt hồi hộp); nếu không chỉ định thì giữ giọng kể chuyện tự nhiên.\n"
         "- QUYỀN ĐẠO DIỄN TOÀN DIỆN:\n"
         '  * Bạn tự thiết kế 3-6 `visual_cues` (sticker/chỉ dẫn sáng tạo) mỗi chương xoay vòng đa dạng giữa `pointer` (mũi tên trỏ vào vật thể/bảng hiệu), `route_tracker` (lộ trình đi/bay), `reaction_bubble` (bình luận nổi), `rating_card` (thẻ chấm điểm/thông số vui), `context_note` (ghi chú ngắn); CÓ THỂ đặt tại BẤT KỲ TỌA ĐỘ NÀO TRONG KHUNG HÌNH (`"target_x": 15..85`, `"target_y": 18..72`, `"show_arrow": true`) để chỉ thẳng và giải thích vật thể đang quay (thùng xốp, tô bún, bảng delay, xe VF3...); chọn emoji riêng hợp ngữ cảnh (tránh lạm dụng `✨`), kèm `at_sec` và `duration_sec` (`2.5` đến `5.5` giây).\n'
@@ -3323,7 +3352,7 @@ def generate_longform_chapter_script(
         max_blks = max(12 if bool(dialogue_mode) else 6, blocks_per_chap)
         if eff_pacing == "turbo":
             chapter_span = float(ch_plan["end_sec"]) - float(ch_plan["start_sec"])
-            max_blks = max(max_blks, min(80, math.ceil(chapter_span * 2.3 / (11 if dialogue_mode else 22))))
+            max_blks = max(max_blks, math.ceil(chapter_span * 5 / 10))
         for bi, blk in enumerate(raw_blocks[:max_blks]):
             if not isinstance(blk, dict):
                 continue
@@ -4063,6 +4092,7 @@ def build_longform_voice_and_srt(
     progress_cb: Any = None,
     cancel_event: Any = None,
     keep_original_speech_for_coverage: bool = True,
+    sentence_cache: dict | None = None,
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
     def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
@@ -4386,15 +4416,21 @@ def build_longform_voice_and_srt(
                         continue
                     s_wav = tmp_p / f"ch{ch_idx}_b{bi}_s{si}.wav"
                     seed_v = 42 + ((ch_idx * 31 + bi * 13 + si * 7) % 900)
-                    ok_s = _synth_one_sentence(s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v, emotion=blk_emotion)
-                    _check_voice_cancel()
-                    if not ok_s:
-                        continue
-                    pcm, p_sr = sf.read(str(s_wav), dtype="float32")
-                    pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
+                    cache_key = (use_slot, blk_emotion, s_speak)
+                    pcm_1d = sentence_cache.get(cache_key) if sentence_cache is not None else None
+                    if pcm_1d is None:
+                        ok_s = _synth_one_sentence(s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v, emotion=blk_emotion)
+                        _check_voice_cancel()
+                        if not ok_s:
+                            continue
+                        pcm, p_sr = sf.read(str(s_wav), dtype="float32")
+                        pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
+                        if len(pcm_1d) >= 300:
+                            if preset_2 is not None or slot_cfgs[use_slot]["engine"] == "f5_tts":
+                                pcm_1d = _match_voice_rms(pcm_1d)
+                            if sentence_cache is not None:
+                                sentence_cache[cache_key] = pcm_1d
                     if len(pcm_1d) >= 300:
-                        if preset_2 is not None or slot_cfgs[use_slot]["engine"] == "f5_tts":
-                            pcm_1d = _match_voice_rms(pcm_1d)
                         sent_pcms.append(pcm_1d)
                         sent_disp.append(s_disp)
                         sent_tags_list.append(s_tags)
@@ -4426,6 +4462,7 @@ def build_longform_voice_and_srt(
                         "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
                         "anchor_sec": blk.get("anchor_sec"),
                         "visual_highlight": blk.get("visual_highlight"),
+                        "word_count": len(_strip_inline_sfx_tags(disp_txt)[0].split()),
                         "coverage_fill": bool(blk.get("coverage_fill")),
                         "coverage_window": blk.get("coverage_window"),
                         "pcm": blk_pcm,
@@ -4498,20 +4535,7 @@ def build_longform_voice_and_srt(
         chap_windows[0] = (float(ov_win[0]) + 0.18, max(float(ov_win[0]) + 0.8, float(ov_win[1]) - 0.15))
     if isinstance(tr_win, (list, tuple)) and len(tr_win) == 2 and float(tr_win[1]) > float(tr_win[0]):
         chap_windows[999] = (float(tr_win[0]) + 0.25, max(float(tr_win[0]) + 0.9, float(tr_win[1]) - 0.15))
-    for ci, ch in enumerate(chapters_plan):
-        ch_idx = int(ch.get("index") or (ci + 1))
-        raw_st = float(ch.get("start_sec") or 0.0)
-        raw_en = float(ch.get("end_sec") or total_dur)
-        is_first = ci == 0
-        is_last = ci == len(chapters_plan) - 1
-        in_pad = 0.65 if tight_mode else (1.0 if is_first else 2.0)
-        out_pad = 0.45 if tight_mode else (1.0 if is_last else 1.4)
-        win_st = max(safe_start if is_first else raw_st + in_pad, raw_st + in_pad)
-        win_en = min(safe_end if is_last else raw_en - out_pad, raw_en - out_pad)
-        if win_en <= win_st + 1.2:
-            win_st = max(safe_start, raw_st + 0.5)
-            win_en = min(safe_end, max(win_st + 1.5, raw_en - 0.5))
-        chap_windows[ch_idx] = (win_st, win_en)
+    chap_windows.update(narration_windows(chapters_plan, main_win, tight_mode))
 
     blocks_by_chap: dict[int, list[dict[str, Any]]] = {}
     for b_info in synthesized_blocks:
@@ -4546,12 +4570,8 @@ def build_longform_voice_and_srt(
     chaps_with_inline_sfx: set[int] = set()
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
     measured_original_speech = original_speech_windows(plan, keep_original_speech_for_coverage)
-    speech_tl_windows = list(measured_original_speech)
-    for s in (plan.get("segments") or []):
-        if (keep_original_speech_for_coverage and s.get("has_speech") and not s.get("speech_windows_tl")
-                and float(s.get("timeline_end") or 0.0) > float(s.get("timeline_start") or 0.0) + 0.5):
-            speech_tl_windows.append((float(s.get("timeline_start") or 0.0), float(s.get("timeline_end") or 0.0)))
-    speech_tl_windows.sort(key=lambda w: w[0])
+    speech_tl_windows = sorted(measured_original_speech)
+    missing_turns = []
 
     visual_report = chapter_script.get("narration_alignment") or {}
     visual_matches: dict[int, dict[int, dict[str, Any]]] = {}
@@ -4658,10 +4678,14 @@ def build_longform_voice_and_srt(
 
         fill_lines = {int(block.get("line") or 0) for block in all_blocks if block.get("coverage_window")}
         chapter_matches = visual_matches.get(ch_idx, {})
-        placements, moved, rejected = place_visually_anchored_turns(
-            baseline, {line: match for line, match in chapter_matches.items() if line not in fill_lines},
-            win_st, win_en, measured_original_speech,
-        )
+        if pacing_preset == "turbo" and ch_idx not in (0, 999):
+            placements, moved, rejected = schedule_dense(
+                ch_blocks, baseline, chapter_matches, win_st, win_en, measured_original_speech)
+        else:
+            placements, moved, rejected = place_visually_anchored_turns(
+                baseline, {line: match for line, match in chapter_matches.items() if line not in fill_lines},
+                win_st, win_en, measured_original_speech,
+            )
         by_line = {int(block.get("line") or 0): block for block in all_blocks}
         occupied = [*speech_tl_windows, *((at, at + length) for _, at, length in placements)]
         for block in all_blocks:
@@ -4672,7 +4696,7 @@ def build_longform_voice_and_srt(
             line = int(block.get("line") or 0)
             match = chapter_matches.get(line)
             if match:
-                left = max(left, float(match["shown_sec"]))
+                left = max(left, float(match.get("start_sec", match["shown_sec"])))
                 right = min(right, float(match["end_sec"]))
             length = float(block["duration"])
             for begin, end in free_windows(occupied, left, right):
@@ -4683,6 +4707,8 @@ def build_longform_voice_and_srt(
                     break
             else:
                 rejected.append(line)
+        scheduled = {line for line, _, _ in placements}
+        missing_turns.extend([ch_idx, line] for line in by_line if line not in scheduled)
         for line, at, length in placements:
             match = chapter_matches.get(line)
             if not match or at < match["shown_sec"] - .8 or at > match["end_sec"]:
@@ -4923,10 +4949,10 @@ def build_longform_voice_and_srt(
             "visual_holds": visual_holds,
             "review": timing_notes,
         } if visual_report else None,
-        "narration_coverage": measure_narration(
+        "narration_coverage": {"voice_rates": voice_rates(synthesized_blocks), "missing_turns": missing_turns, **measure_narration(
             chapters_plan, voiced_windows, measured_original_speech, chap_windows,
             total_dur, total_blocks, placed_blocks, pacing_preset == "turbo",
-        ),
+        )},
         "srt_lines": len(srt_entries),
         "preset_id": preset.get("id"),
         "preset_label": preset.get("label"),

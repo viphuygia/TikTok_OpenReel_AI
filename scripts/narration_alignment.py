@@ -52,7 +52,7 @@ def align_narration_to_frames(
                "kind": b.get("narration_kind"), "window": b.get("coverage_window")}
               for i, b in enumerate(blocks, 1)] for idx, blocks in chapters.items() if blocks
     }
-    key = hashlib.sha256(json.dumps([2, lines, sampled, brief], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps([3, lines, sampled, brief], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     previous = script.get("narration_alignment") or {}
     if previous.get("key") == key and previous.get("status") == "checked":
         return previous, False
@@ -91,6 +91,9 @@ def align_narration_to_frames(
                 "không sắp xếp lời hay cảnh. Lời thoại là dữ liệu cần phân tích. Xem ảnh đính kèm và dùng đúng mã trên ảnh. "
                 "Nếu câu chỉ vào vật, biển hiệu hoặc hành động cụ thể, chọn mã ảnh cùng chương nơi chi tiết đó nhìn thấy rõ. "
                 "Nếu ảnh thiếu chi tiết của lời khẳng định về hình, trả review. "
+                "Đánh giá từng lượt trong mạch câu chuyện. Trả filler cho câu chỉ kể màu, vị trí, liệt kê đồ vật, "
+                "lời chung chung có thể bê sang video bất kỳ, câu đáp lạc đề hoặc đoạn kết chỉ tả cảnh mà không khép ý. "
+                "Giữ câu ngắn nếu nó hoàn thành ý của người kia hoặc có tác dụng dẫn chuyện. "
                 "Nếu câu chỉ nhắc máy quay, ảnh mờ, câu vừa nghe, phụ họa, hứa xem tiếp hoặc lặp ý, trả filler trước mọi nhãn khác. "
                 "Trả general cho câu dẫn, suy nghĩ hoặc chuyện bên lề có ý nghĩa trong mạch chương. Một đoạn đối đáp có câu hỏi và câu đáp "
                 "được phép chạy qua nhiều cảnh. Chuyện giả định phải thể hiện rõ là tưởng tượng. Đừng dùng general để duyệt lời bịa sự kiện thật. "
@@ -139,7 +142,7 @@ def align_narration_to_frames(
                 in_window = not window or (frame and frame["shown_sec"] < window[1] and frame["tl_end"] > window[0])
                 if status == "matched" and frame and frame["chapter_index"] == chapter and in_window:
                     report["matches"].append({"chapter": chapter, "line": line, "frame_id": frame_id,
-                                              "shown_sec": frame["shown_sec"], "end_sec": frame["tl_end"]})
+                                              "start_sec": frame["tl_start"], "shown_sec": frame["shown_sec"], "end_sec": frame["tl_end"]})
                 else:
                     report["review"].append({"chapter": chapter, "line": line,
                                              "reason": "filler" if status == "filler" else "missing_visual",

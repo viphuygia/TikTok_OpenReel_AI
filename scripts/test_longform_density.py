@@ -1,0 +1,53 @@
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from narration_coverage import (
+    detect_foreground_audio, foreground_phrases, measure_narration,
+    original_speech_windows, schedule_dense, voice_rates,
+)
+
+
+class DensityTests(unittest.TestCase):
+    def test_dense_dialogue_avoids_raw_and_reserves_room_for_answers(self):
+        blocks = [dict(line=i+1, duration=4, voice_slot=i%2, chapter_index=1,
+                       word_count=16+4*(i%2)) for i in range(6)]
+        raw = [(13, 17)]
+        placed, _, _ = schedule_dense(blocks, [(1, 22, 4)], {}, 0, 30, raw)
+        self.assertEqual([line for line, _, _ in placed], list(range(1, 7)))
+        windows = [(a, a+d) for _, a, d in placed]
+        self.assertTrue(all(b <= 13 or a >= 17 for a, b in windows))
+        self.assertTrue(all(b <= c for (_, b), (c, _) in zip(windows, windows[1:])))
+        report = measure_narration([dict(start_sec=0, end_sec=30)], windows,
+                                   raw, {1: (0, 30)}, 30, 6, 6, True)
+        self.assertTrue(report["target_met"])
+        self.assertEqual(report["eligible_sec"], 26)
+        self.assertEqual(voice_rates(blocks), {"A": 4, "B": 5})
+
+    def test_never_cut_a_sentence_to_fit(self):
+        blocks = [dict(line=i, duration=3) for i in range(3)]
+        placed, _, rejected = schedule_dense(blocks, [], {}, 0, 10, [(4, 6)])
+        self.assertEqual(placed, [(0, 0, 3), (1, 6, 3)])
+        self.assertEqual(rejected, [2])
+
+    def test_noise_flag_alone_does_not_lock_a_shot(self):
+        plan = {"segments": [dict(has_speech=True, keep_original_speech=True,
+                                  timeline_start=0, timeline_end=10)]}
+        self.assertEqual(original_speech_windows(plan, True), [])
+
+    def test_quiet_phrase_and_old_cache(self):
+        phrases = [dict(start=6.5, end=16.01, text="Hội thoại")]
+        entry = {"speech_segments": phrases}
+        self.assertEqual(foreground_phrases(entry), phrases)
+        entry["foreground_v1"] = [[14.748, 15.68, "voice"]]
+        self.assertEqual(foreground_phrases(entry), phrases)
+
+    @patch("faster_whisper.vad.get_speech_timestamps", return_value=[])
+    def test_sustained_melody_vs_steady_engine(self, _vad):
+        t = np.arange(128000)/16000
+        def signal(freq):
+            return (.2*np.sin(2*np.pi*freq*t)).astype(np.float32)
+        self.assertEqual(detect_foreground_audio(signal(240)), [])
+        melody = signal(240 + 60*(np.floor(t*2)%5))
+        self.assertEqual(detect_foreground_audio(melody), [[0, 8, "melody"]])

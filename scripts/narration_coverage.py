@@ -23,6 +23,121 @@ def _merge(windows: list[Window], start: float, end: float) -> list[Window]:
     return result
 
 
+def detect_foreground_audio(samples):
+    """16 kHz mono. Keep VAD speech and sustained, moving tonal peaks (e.g. singing)."""
+    import numpy as np
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    speech = get_speech_timestamps(samples, VadOptions(
+        threshold=.55, min_speech_duration_ms=350, min_silence_duration_ms=350, speech_pad_ms=100))
+    windows = [[row["start"]/16000, row["end"]/16000, "voice"] for row in speech]
+    # Require both melodic movement and sustained energy. A steady motor tone is insufficient.
+    melodic = []
+    for offset in range(0, len(samples)-47999, 64000):
+        chunk = samples[offset:offset+64000]
+        frames = chunk[:len(chunk)//1600*1600].reshape(-1,1600)
+        power = abs(np.fft.rfft(frames * np.hanning(1600)))[:,18:150] ** 2
+        peaks = power.max(axis=1)
+        notes = power.argmax(axis=1)[(peaks > 80) & (peaks > .18 * power.sum(axis=1))]
+        if len(notes) >= len(frames)*.28 and len(np.unique(notes//3)) >= 4:
+            melodic.append((offset/16000, (offset+len(chunk))/16000))
+    for left, right in _merge(melodic, 0, len(samples)/16000):
+        speech_time = sum(max(0, min(b,right)-max(a,left)) for a,b,_ in windows)
+        if right-left >= 8 and speech_time < .25*(right-left):
+            windows.append([left, right, "melody"])
+    return windows
+
+
+def foreground_phrases(entry):
+    """Whisper can assign a short phrase to a long stretch including background sound."""
+    phrases = entry.get("speech_segments") or []
+    if "foreground_v1" not in entry:
+        return phrases
+    voice = [(a,b) for a,b,kind in entry["foreground_v1"] if kind == "voice"]
+    refined = []
+    for phrase in phrases:
+        start, end = phrase["start"], phrase["end"]
+        if end-start <= 4 or not voice:
+            refined.append(phrase)
+            continue
+        overlaps = [(max(a,start),min(b,end)) for a,b in voice if min(b,end)-max(a,start) > .3]
+        # A single VAD hit may catch only the last word of a quiet conversation.
+        if not overlaps or (len(overlaps) == 1 and overlaps[0][0] > start + .7*(end-start)):
+            refined.append(phrase)
+        else:
+            for i, (a,b) in enumerate(overlaps):
+                refined.append({**phrase, "start": a, "end": b, "text": phrase.get("text", "") if not i else ""})
+    return refined
+
+
+def narration_windows(chapters, main, tight):
+    """Use the same title, chapter and ending margins during writing and voice placement."""
+    first, last = main
+    long = last-first >= 20
+    safe_start = first + ((4.4 if tight else 4.8) if long else .3)
+    safe_end = max(safe_start+3, last - ((5.2 if tight else 6.5) if long else .4))
+    result = {}
+    for i, ch in enumerate(chapters):
+        a, b = float(ch["start_sec"]), float(ch["end_sec"])
+        left = max(safe_start, a + (.65 if tight else (1 if not i else 2)))
+        right = min(safe_end, b - (.45 if tight else (1 if i == len(chapters)-1 else 1.4)))
+        if right-left <= 1.2:
+            left, right = a+.5, b-.5
+        result[int(ch.get("index") or i+1)] = (left, right)
+    return result
+
+
+def voice_rates(blocks):
+    totals = {}
+    for block in blocks:
+        if block["chapter_index"] in (0, 999) or not block.get("word_count"):
+            continue
+        count, duration = totals.get(block["voice_slot"], (0, 0))
+        totals[block["voice_slot"]] = (count+block["word_count"], duration+block["duration"])
+    return {"AB"[slot]: round(max(1.5, min(6, count/duration)), 2)
+            for slot, (count, duration) in totals.items() if duration > 0 and slot in (0,1)}
+
+
+def schedule_dense(blocks, baseline, matches, start, end, protected):
+    """Pack complete turns in order. Prefer an anchor only if later turns still fit."""
+    gaps = free_windows(protected, start, end)
+    desired = {line: at for line, at, _ in baseline}
+    latest = {}
+    cursor = end
+    for block in reversed(blocks):
+        length = block["duration"]
+        for left, right in reversed(gaps):
+            at = min(cursor, right) - length
+            if at >= left:
+                latest[block["line"]] = at
+                cursor = at - .18
+                break
+    placed, rejected = [], []
+    crowded = len(latest) < len(blocks)
+    cursor = start
+    for block in blocks:
+        line, length = block["line"], block["duration"]
+        match = matches.get(line)
+        target = match["shown_sec"] if match else desired.get(line, cursor)
+        options = []
+        for left, right in gaps:
+            a, b = max(cursor, left), right-length
+            if a > b:
+                continue
+            limit = a if crowded else min(b, latest.get(line, a))
+            if limit + .001 >= a:
+                options.append(max(a, min(limit, target)))
+        if not options:
+            rejected.append(line)
+            continue
+        at = options[0] if crowded else min(options, key=lambda x: abs(x-target))
+        placed.append((line, at, length))
+        if match and (at < match["shown_sec"]-.8 or at+length > match["end_sec"]+.3):
+            rejected.append(line)
+        cursor = at+length+.18
+    return placed, sum(abs(at-desired.get(line,at))>.08 for line,at,_ in placed), rejected
+
+
 def original_speech_windows(plan: dict[str, Any], enabled: bool) -> list[Window]:
     if not enabled:
         return []
@@ -169,8 +284,8 @@ def apply_gap_suggestions(
         chapter = chapters.get(slot["index"])
         window = windows.get(slot["index"])
         value = " ".join(str(item.get("text") or "").split())
-        budget = int((slot["end_sec"] - slot["start_sec"] - 0.7) * 2.6)
-        if (not chapter or not window or not 5 <= len(value.split()) <= min(34, budget)
+        budget = slot.get("max_words", int((slot["end_sec"] - slot["start_sec"] - 0.7) * 2.6))
+        if (not chapter or not window or not 5 <= len(value.split()) <= min(48, budget)
                 or value.casefold() in known or is_empty_commentary(value)):
             continue
         start, end = float(window["start_sec"]), float(window["end_sec"])
