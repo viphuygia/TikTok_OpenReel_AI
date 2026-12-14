@@ -499,14 +499,21 @@ def load_config() -> dict[str, Any]:
     return cfg
 
 
-def _write_config_json(path: Path, data: Any) -> None:
+def _write_text_durable(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.name}.{_uuid.uuid4().hex}.tmp")
     try:
-        temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        with temp.open("w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
         temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def _write_config_json(path: Path, data: Any) -> None:
+    _write_text_durable(path, json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def save_config(cfg: dict[str, Any]) -> None:
@@ -7902,30 +7909,104 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
 
 FILE_GLOBAL_PIPELINE_DEFAULTS = PROJECT_ROOT / "global_pipeline_defaults.json"
 FILE_PIPELINE_QUEUE_STATE = PROJECT_ROOT / "pipeline_queue_state.json"
+FILE_PIPELINE_QUEUE_STATE_BACKUP = PROJECT_ROOT / "04_workspace" / "pipeline_queue_state.backup.json"
 FILE_PIPELINE_JOB_HISTORY = PROJECT_ROOT / "pipeline_job_history.json"
 FILE_PIPELINE_JOB_HISTORY_BACKUP = PROJECT_ROOT / "04_workspace" / "pipeline_job_history.backup.json"
 JOB_HISTORY_LOCK = threading.Lock()
 ACTIVE_PIPELINE_JOB_ITEM: dict[str, Any] | None = None
 
 
-def _load_job_history_unlocked() -> list[dict[str, Any]]:
-    for src_p, is_bk in ((FILE_PIPELINE_JOB_HISTORY, False), (FILE_PIPELINE_JOB_HISTORY_BACKUP, True)):
-        if not src_p.exists():
-            continue
+def _recover_json_dict_array(raw_bytes: bytes) -> list[dict[str, Any]]:
+    first_nul = raw_bytes.find(b"\x00")
+    if first_nul >= 0:
+        raw_bytes = raw_bytes[:first_nul]
+    text = raw_bytes.decode("utf-8-sig", errors="ignore")
+    start = text.find("[")
+    if start < 0:
+        return []
+    decoder = json.JSONDecoder()
+    pos = start + 1
+    recovered: list[dict[str, Any]] = []
+    n = len(text)
+    while pos < n:
+        while pos < n and text[pos] in " \r\n\t,":
+            pos += 1
+        if pos >= n or text[pos] == "]":
+            break
         try:
-            raw = json.loads(src_p.read_text(encoding="utf-8-sig"))
-            if isinstance(raw, list):
-                items = [x for x in raw if isinstance(x, dict)]
-                if is_bk and items:
-                    try:
-                        tmp_r = FILE_PIPELINE_JOB_HISTORY.with_suffix(".tmp")
-                        tmp_r.write_text(json.dumps(items[:400], ensure_ascii=False, indent=2), encoding="utf-8")
-                        os.replace(str(tmp_r), str(FILE_PIPELINE_JOB_HISTORY))
-                    except Exception:
-                        pass
-                return items
+            obj, next_pos = decoder.raw_decode(text, pos)
+        except json.JSONDecodeError:
+            break
+        if isinstance(obj, dict):
+            recovered.append(obj)
+        pos = next_pos
+    return recovered
+
+
+def _read_json_dict_list(path: Path) -> list[dict[str, Any]] | None:
+    if not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return None
+    if not isinstance(raw, list):
+        return None
+    return [x for x in raw if isinstance(x, dict)]
+
+
+def _archive_corrupt_state_file(path: Path) -> None:
+    try:
+        if not path.is_file() or path.stat().st_size <= 0:
+            return
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        dest_dir = PROJECT_ROOT / "04_workspace" / "corrupt_recovery"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / f"{path.stem}.{stamp}_{_uuid.uuid4().hex[:6]}{path.suffix}"
+        shutil.copy2(path, dest)
+    except Exception:
+        pass
+
+
+def _load_job_history_unlocked() -> list[dict[str, Any]]:
+    primary = _read_json_dict_list(FILE_PIPELINE_JOB_HISTORY)
+    if primary is not None:
+        return primary
+    primary_corrupt = FILE_PIPELINE_JOB_HISTORY.is_file() and FILE_PIPELINE_JOB_HISTORY.stat().st_size > 0
+    backup = _read_json_dict_list(FILE_PIPELINE_JOB_HISTORY_BACKUP)
+    if backup is not None:
+        if primary_corrupt:
+            _archive_corrupt_state_file(FILE_PIPELINE_JOB_HISTORY)
+        if backup:
+            try:
+                _write_config_json(FILE_PIPELINE_JOB_HISTORY, backup[:400])
+            except Exception:
+                pass
+        return backup
+
+    best: list[dict[str, Any]] = []
+    corrupt_paths: list[Path] = []
+    for src_p in (FILE_PIPELINE_JOB_HISTORY, FILE_PIPELINE_JOB_HISTORY_BACKUP):
+        try:
+            if not src_p.is_file() or src_p.stat().st_size <= 0:
+                continue
+            corrupt_paths.append(src_p)
+            cand = _recover_json_dict_array(src_p.read_bytes())
+            if len(cand) > len(best):
+                best = cand
         except Exception:
             continue
+    for src_p in corrupt_paths:
+        _archive_corrupt_state_file(src_p)
+    if best:
+        trimmed = best[:400]
+        try:
+            payload_txt = json.dumps(trimmed, ensure_ascii=False, indent=2)
+            _write_text_durable(FILE_PIPELINE_JOB_HISTORY, payload_txt)
+            _write_text_durable(FILE_PIPELINE_JOB_HISTORY_BACKUP, payload_txt)
+        except Exception:
+            pass
+        return trimmed
     return []
 
 
@@ -7933,16 +8014,21 @@ def _save_job_history_unlocked(entries: list[dict[str, Any]]) -> bool:
     try:
         trimmed = list(entries[:400])
         payload_txt = json.dumps(trimmed, ensure_ascii=False, indent=2)
-        tmp_p = FILE_PIPELINE_JOB_HISTORY.with_suffix(".tmp")
-        tmp_p.write_text(payload_txt, encoding="utf-8")
-        os.replace(str(tmp_p), str(FILE_PIPELINE_JOB_HISTORY))
-        try:
-            FILE_PIPELINE_JOB_HISTORY_BACKUP.parent.mkdir(parents=True, exist_ok=True)
-            tmp_bk = FILE_PIPELINE_JOB_HISTORY_BACKUP.with_suffix(".tmp")
-            tmp_bk.write_text(payload_txt, encoding="utf-8")
-            os.replace(str(tmp_bk), str(FILE_PIPELINE_JOB_HISTORY_BACKUP))
-        except Exception:
-            pass
+        prev_primary = _read_json_dict_list(FILE_PIPELINE_JOB_HISTORY)
+        if prev_primary:
+            try:
+                _write_text_durable(
+                    FILE_PIPELINE_JOB_HISTORY_BACKUP,
+                    json.dumps(prev_primary[:400], ensure_ascii=False, indent=2),
+                )
+            except Exception:
+                pass
+        _write_text_durable(FILE_PIPELINE_JOB_HISTORY, payload_txt)
+        if _read_json_dict_list(FILE_PIPELINE_JOB_HISTORY_BACKUP) is None:
+            try:
+                _write_text_durable(FILE_PIPELINE_JOB_HISTORY_BACKUP, payload_txt)
+            except Exception:
+                pass
         return True
     except Exception:
         return False
@@ -8060,7 +8146,18 @@ def _persist_live_queue_locked(*, strict: bool = False) -> None:
                     "req": req_dict,
                 }
             )
+        prev_queue = _read_json_dict_list(FILE_PIPELINE_QUEUE_STATE)
+        if prev_queue is not None:
+            try:
+                _write_config_json(FILE_PIPELINE_QUEUE_STATE_BACKUP, prev_queue)
+            except Exception:
+                pass
         _write_config_json(FILE_PIPELINE_QUEUE_STATE, items)
+        if _read_json_dict_list(FILE_PIPELINE_QUEUE_STATE_BACKUP) is None:
+            try:
+                _write_config_json(FILE_PIPELINE_QUEUE_STATE_BACKUP, items)
+            except Exception:
+                pass
     except (OSError, ValueError):
         if strict:
             raise
@@ -8071,14 +8168,34 @@ def _sync_pending_queue_locked() -> None:
     _persist_live_queue_locked()
 
 
+def _history_queue_item(entry: dict[str, Any], *, was_active: bool) -> dict[str, Any]:
+    req_dict = dict(entry["req"])
+    if was_active:
+        req_dict["resume_from_checkpoint"] = True
+    return {
+        "id": str(entry.get("job_id") or ""),
+        "log_id": str(entry.get("log_id") or ""),
+        "interrupted": bool(was_active),
+        "active": bool(was_active),
+        "project_id": str(entry.get("project_id") or ""),
+        "project_name": str(entry.get("project_name") or entry.get("project_id") or ""),
+        "req": req_dict,
+    }
+
+
 def _restore_live_queue_on_startup() -> int:
     # Mark any unfinished 'running' ledger entries from prior crash/power outage as 'interrupted'
     now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    running_indices: set[int] = set()
+    running_log_ids: set[str] = set()
     with JOB_HISTORY_LOCK:
         hist = _load_job_history_unlocked()
         hist_dirty = False
-        for e in hist:
+        for idx_h, e in enumerate(hist):
             if e.get("status") == "running":
+                running_indices.add(idx_h)
+                if e.get("log_id"):
+                    running_log_ids.add(str(e["log_id"]))
                 e["status"] = "interrupted"
                 e["detail"] = "Gián đoạn do tắt máy / cúp điện (có thể chạy tiếp từ Checkpoint)"
                 e["updated_at"] = now_str
@@ -8086,12 +8203,64 @@ def _restore_live_queue_on_startup() -> int:
         if hist_dirty:
             _save_job_history_unlocked(hist)
 
-    if not FILE_PIPELINE_QUEUE_STATE.exists():
+    raw = _read_json_dict_list(FILE_PIPELINE_QUEUE_STATE)
+    repaired_queue = False
+    if raw is None:
+        queue_corrupt = FILE_PIPELINE_QUEUE_STATE.is_file() and FILE_PIPELINE_QUEUE_STATE.stat().st_size > 0
+        raw = _read_json_dict_list(FILE_PIPELINE_QUEUE_STATE_BACKUP)
+        if raw is not None:
+            repaired_queue = True
+        else:
+            best_q: list[dict[str, Any]] = []
+            for src_q in (FILE_PIPELINE_QUEUE_STATE, FILE_PIPELINE_QUEUE_STATE_BACKUP):
+                try:
+                    if not src_q.is_file() or src_q.stat().st_size <= 0:
+                        continue
+                    cand_q = _recover_json_dict_array(src_q.read_bytes())
+                    if len(cand_q) > len(best_q):
+                        best_q = cand_q
+                except Exception:
+                    continue
+            if best_q:
+                raw = best_q
+                repaired_queue = True
+            elif queue_corrupt:
+                rebuilt: list[dict[str, Any]] = []
+                seen_logs: set[str] = set()
+                for idx_h, e in enumerate(hist):
+                    if not isinstance(e.get("req"), dict):
+                        continue
+                    lid = str(e.get("log_id") or "")
+                    if idx_h in running_indices or (lid and lid in running_log_ids):
+                        rebuilt.append(_history_queue_item(e, was_active=True))
+                        if lid:
+                            seen_logs.add(lid)
+                for e in reversed(hist):
+                    if e.get("status") != "queued" or not isinstance(e.get("req"), dict):
+                        continue
+                    lid = str(e.get("log_id") or "")
+                    if lid and lid in seen_logs:
+                        continue
+                    rebuilt.append(_history_queue_item(e, was_active=False))
+                    if lid:
+                        seen_logs.add(lid)
+                raw = rebuilt
+                repaired_queue = True
+
+        if queue_corrupt:
+            _archive_corrupt_state_file(FILE_PIPELINE_QUEUE_STATE)
+        if FILE_PIPELINE_QUEUE_STATE_BACKUP.is_file() and _read_json_dict_list(FILE_PIPELINE_QUEUE_STATE_BACKUP) is None:
+            _archive_corrupt_state_file(FILE_PIPELINE_QUEUE_STATE_BACKUP)
+
+    if not raw:
+        if repaired_queue:
+            try:
+                _write_config_json(FILE_PIPELINE_QUEUE_STATE, [])
+                _write_config_json(FILE_PIPELINE_QUEUE_STATE_BACKUP, [])
+            except Exception:
+                pass
         return 0
     try:
-        raw = json.loads(FILE_PIPELINE_QUEUE_STATE.read_text(encoding="utf-8-sig"))
-        if not isinstance(raw, list) or not raw:
-            return 0
         restored: list[dict[str, Any]] = []
         for idx_r, item in enumerate(raw):
             if not isinstance(item, dict) or not isinstance(item.get("req"), dict):
@@ -8113,6 +8282,24 @@ def _restore_live_queue_on_startup() -> int:
                     "req": req_obj,
                 }
             )
+        if repaired_queue:
+            try:
+                serializable = [
+                    {
+                        "id": r["id"],
+                        "log_id": r["log_id"],
+                        "interrupted": r["interrupted"],
+                        "active": bool(idx_s == 0 and r["interrupted"]),
+                        "project_id": r["project_id"],
+                        "project_name": r["project_name"],
+                        "req": r["req"].model_dump(),
+                    }
+                    for idx_s, r in enumerate(restored)
+                ]
+                _write_config_json(FILE_PIPELINE_QUEUE_STATE, serializable)
+                _write_config_json(FILE_PIPELINE_QUEUE_STATE_BACKUP, serializable)
+            except Exception:
+                pass
         if not restored:
             return 0
         with PIPELINE_LOCK:

@@ -1,0 +1,141 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from webapp import app as web_app
+
+
+class PipelineStateRecoveryTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.history_file = self.root / "pipeline_job_history.json"
+        self.history_backup = self.root / "04_workspace" / "pipeline_job_history.backup.json"
+        self.queue_file = self.root / "pipeline_queue_state.json"
+        self.queue_backup = self.root / "04_workspace" / "pipeline_queue_state.backup.json"
+
+        self.saved_queue = list(web_app.LIVE_PIPELINE_QUEUE)
+        self.saved_state = dict(web_app.PIPELINE_STATE)
+        self.addCleanup(self._restore_globals)
+
+        web_app.LIVE_PIPELINE_QUEUE.clear()
+        web_app.PIPELINE_STATE["pending_queue"] = []
+        web_app.PIPELINE_STATE["queue_total"] = 0
+        web_app.PIPELINE_STATE["stopped"] = False
+        web_app.PIPELINE_STATE["message"] = ""
+
+    def _restore_globals(self):
+        web_app.LIVE_PIPELINE_QUEUE.clear()
+        web_app.LIVE_PIPELINE_QUEUE.extend(self.saved_queue)
+        web_app.PIPELINE_STATE.update(self.saved_state)
+
+    def _patch_paths(self):
+        return patch.multiple(
+            web_app,
+            PROJECT_ROOT=self.root,
+            FILE_PIPELINE_JOB_HISTORY=self.history_file,
+            FILE_PIPELINE_JOB_HISTORY_BACKUP=self.history_backup,
+            FILE_PIPELINE_QUEUE_STATE=self.queue_file,
+            FILE_PIPELINE_QUEUE_STATE_BACKUP=self.queue_backup,
+        )
+
+    def test_write_text_durable_calls_fsync_and_writes_utf8(self):
+        target = self.root / "nested" / "state.json"
+        with patch.object(web_app.os, "fsync", wraps=web_app.os.fsync) as fsync_spy:
+            web_app._write_text_durable(target, '{"ok": "tiếng Việt"}')
+        self.assertGreaterEqual(fsync_spy.call_count, 1)
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"ok": "tiếng Việt"})
+
+    def test_load_job_history_recovers_truncated_null_tail_and_heals_both_files(self):
+        entries = [
+            {"log_id": "new1", "job_id": "j1", "project_id": "p1", "status": "running", "req": {"project_id": "p1"}},
+            {"log_id": "old1", "job_id": "j0", "project_id": "p0", "status": "done", "req": {"project_id": "p0"}},
+        ]
+        raw_json = json.dumps(entries, ensure_ascii=False, indent=2)
+        truncated = (raw_json[:-12] + "\x00" * 64).encode("utf-8")
+        # Keep only the first complete object before truncation by cutting inside the 2nd object.
+        second_pos = raw_json.find('"old1"')
+        cut_prefix = raw_json[:second_pos].encode("utf-8") + (b"\x00" * 64)
+        self.history_file.write_bytes(cut_prefix)
+        self.history_backup.parent.mkdir(parents=True, exist_ok=True)
+        self.history_backup.write_bytes(b"\x00" * 128)
+        self.assertGreater(len(truncated), 0)
+
+        with self._patch_paths():
+            recovered = web_app._load_job_history_unlocked()
+
+        self.assertEqual([row["log_id"] for row in recovered], ["new1"])
+        self.assertEqual(json.loads(self.history_file.read_text(encoding="utf-8")), recovered)
+        self.assertEqual(json.loads(self.history_backup.read_text(encoding="utf-8")), recovered)
+        archives = list((self.root / "04_workspace" / "corrupt_recovery").glob("pipeline_job_history*"))
+        self.assertEqual(len(archives), 2)
+
+    def test_save_job_history_rotates_previous_primary_to_backup(self):
+        first = [{"log_id": "l1", "status": "done"}]
+        second = [{"log_id": "l2", "status": "done"}, {"log_id": "l1", "status": "done"}]
+        with self._patch_paths():
+            self.assertTrue(web_app._save_job_history_unlocked(first))
+            self.assertTrue(web_app._save_job_history_unlocked(second))
+        self.assertEqual(json.loads(self.history_file.read_text(encoding="utf-8")), second)
+        self.assertEqual(json.loads(self.history_backup.read_text(encoding="utf-8")), first)
+
+    def test_restore_queue_uses_backup_when_primary_is_all_nulls(self):
+        self.history_file.write_text("[]", encoding="utf-8")
+        self.history_backup.parent.mkdir(parents=True, exist_ok=True)
+        self.history_backup.write_text("[]", encoding="utf-8")
+        self.queue_file.write_bytes(b"\x00" * 256)
+        backup_items = [
+            {"id": "q1", "log_id": "l1", "active": False, "interrupted": False, "project_id": "p1", "project_name": "P1", "req": {"project_id": "p1"}},
+        ]
+        self.queue_backup.write_text(json.dumps(backup_items), encoding="utf-8")
+
+        with self._patch_paths():
+            count = web_app._restore_live_queue_on_startup()
+
+        self.assertEqual(count, 1)
+        self.assertEqual([j["id"] for j in web_app.LIVE_PIPELINE_QUEUE], ["q1"])
+        self.assertEqual(json.loads(self.queue_file.read_text(encoding="utf-8"))[0]["id"], "q1")
+
+    def test_restore_queue_rebuilds_fifo_from_history_when_queue_and_backup_are_corrupt(self):
+        hist = [
+            {"log_id": "run_log", "job_id": "j_run", "project_id": "p_run", "project_name": "Run", "status": "running", "req": {"project_id": "p_run", "content_vibe": "movie_recap"}},
+            {"log_id": "done_log", "job_id": "j_done", "project_id": "p_done", "project_name": "Done", "status": "done", "req": {"project_id": "p_done"}},
+            {"log_id": "q2_log", "job_id": "j_q2", "project_id": "p2", "project_name": "P2", "status": "queued", "req": {"project_id": "p2", "content_vibe": "cinematic_deep"}},
+            {"log_id": "q1_log", "job_id": "j_q1", "project_id": "p1", "project_name": "P1", "status": "queued", "req": {"project_id": "p1", "content_vibe": "docu_natgeo"}},
+        ]
+        self.history_file.write_text(json.dumps(hist, ensure_ascii=False), encoding="utf-8")
+        self.history_backup.parent.mkdir(parents=True, exist_ok=True)
+        self.history_backup.write_text(json.dumps(hist, ensure_ascii=False), encoding="utf-8")
+        self.queue_file.write_bytes(b"\x00" * 512)
+        self.queue_backup.write_bytes(b"\x00" * 512)
+
+        with self._patch_paths():
+            count = web_app._restore_live_queue_on_startup()
+            saved_hist = json.loads(self.history_file.read_text(encoding="utf-8"))
+
+        self.assertEqual(count, 3)
+        self.assertEqual([j["id"] for j in web_app.LIVE_PIPELINE_QUEUE], ["j_run", "j_q1", "j_q2"])
+        self.assertTrue(web_app.LIVE_PIPELINE_QUEUE[0]["req"].resume_from_checkpoint)
+        self.assertFalse(web_app.LIVE_PIPELINE_QUEUE[1]["req"].resume_from_checkpoint)
+        self.assertEqual(saved_hist[0]["status"], "interrupted")
+        self.assertTrue(web_app.PIPELINE_STATE["stopped"])
+
+    def test_restore_queue_does_not_rebuild_when_queue_file_is_valid_empty(self):
+        hist = [
+            {"log_id": "q1_log", "job_id": "j_q1", "project_id": "p1", "project_name": "P1", "status": "queued", "req": {"project_id": "p1"}},
+        ]
+        self.history_file.write_text(json.dumps(hist), encoding="utf-8")
+        self.queue_file.write_text("[]", encoding="utf-8")
+
+        with self._patch_paths():
+            count = web_app._restore_live_queue_on_startup()
+
+        self.assertEqual(count, 0)
+        self.assertEqual(len(web_app.LIVE_PIPELINE_QUEUE), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

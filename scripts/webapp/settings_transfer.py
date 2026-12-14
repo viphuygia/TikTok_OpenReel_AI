@@ -129,7 +129,8 @@ def clean_install_reasons(root: Path) -> list[str]:
                 "resource_profile.json", AI_DEFAULTS, RECEIPT):
         if (root / rel).exists():
             reasons.append(rel)
-    for rel in ("pipeline_queue_state.json", "pipeline_job_history.json", "04_workspace/pipeline_job_history.backup.json"):
+    for rel in ("pipeline_queue_state.json", "04_workspace/pipeline_queue_state.backup.json",
+                "pipeline_job_history.json", "04_workspace/pipeline_job_history.backup.json"):
         if (root / rel).exists():
             reasons.append(rel)
     for project in (root / "projects").iterdir() if (root / "projects").is_dir() else ():
