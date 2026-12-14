@@ -8128,6 +8128,7 @@ def render_longform_ffmpeg_vlog(
             sig_payload["trailer_privacy"] = trailer_privacy
         if portrait_layout is not None:
             sig_payload["portrait_landscape_layout"] = portrait_layout
+            sig_payload["portrait_pad_color"] = "black"
         cfg_hash = hashlib.sha1(json.dumps(sig_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
         seg_cache_dir = Path(resume_cache_dir) / f"segs_{cfg_hash}"
         seg_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -8213,7 +8214,7 @@ def render_longform_ffmpeg_vlog(
                         f"{c_hdr_prefix}scale=w='max(2,trunc(min({target_w},{target_h}*dar)/2)*2)':"
                         f"h='max(2,trunc(min({target_h},{target_w}/dar)/2)*2)':flags={_scale_flags},"
                         f"fps=30{_sharpen_part},{color_filter}{vig_expr}{grain_expr},"
-                        f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=0x18181d,setsar=1,fps=30,format=yuv420p"
+                        f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p"
                     )
                 else:
                     if layout_mode == "center":

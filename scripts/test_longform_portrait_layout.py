@@ -51,7 +51,7 @@ class LongformPortraitLayoutTest(unittest.TestCase):
             wide_fit = render("16:9", "wide_fit", auto)
             wide_center = render("16:9", "wide_center", override)
             side = sample(wide_fit, .5, 20, 90)
-            self.assertLess(max(side), 60)
+            self.assertLess(max(side), 10)
             self.assertGreater(sample(wide_fit, .5, 160, 154)[1], 100)
             self.assertGreater(sample(wide_center, .5, 20, 90)[0], 150)
             self.assertEqual(sample(wide_fit, 1.5, 100, 90), sample(wide_legacy, 1.5, 100, 90))
