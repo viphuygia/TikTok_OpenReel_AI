@@ -19,13 +19,16 @@ def align_narration_to_frames(
     preview_parent: Path | None = None,
     *,
     brief: str = "",
+    positions: set[tuple[int, int]] | None = None,
+    on_cache_hit: Callable | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Store suggested visual windows without changing any line, shot or existing cue."""
     chapters = {int(ch["index"]): ch.get("narration_blocks", []) for ch in script.get("chapters", [])}
+    selected_chapters = {chapter for chapter, _ in positions} if positions is not None else chapters.keys()
     shots: dict[int, list[dict[str, Any]]] = {}
     for seg in plan.get("segments", []):
         index = int(seg.get("chapter_index") or 0)
-        if not chapters.get(index) or seg.get("is_overview") or seg.get("is_trailer") or not seg.get("abs_path"):
+        if index not in selected_chapters or not chapters.get(index) or seg.get("is_overview") or seg.get("is_trailer") or not seg.get("abs_path"):
             continue
         start, end = float(seg["timeline_start"]), float(seg["timeline_end"])
         if end - start < 0.6:
@@ -52,15 +55,27 @@ def align_narration_to_frames(
                "kind": b.get("narration_kind"), "window": b.get("coverage_window")}
               for i, b in enumerate(blocks, 1)] for idx, blocks in chapters.items() if blocks
     }
+    context = {}
+    if positions is not None:
+        for idx in selected_chapters:
+            selected = [row for row in lines.get(idx, []) if (idx, row["line"]) in positions]
+            neighbors = {row["line"] + delta for row in selected for delta in (-1, 1)}
+            context[idx] = [row for row in lines.get(idx, []) if row["line"] in neighbors and (idx, row["line"]) not in positions]
+            lines[idx] = selected
+        lines = {idx: rows for idx, rows in lines.items() if idx in selected_chapters and rows}
+        sampled = {idx: frames for idx, frames in sampled.items() if idx in lines}
     key = hashlib.sha256(json.dumps([3, lines, sampled, brief], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     previous = script.get("narration_alignment") or {}
-    if previous.get("key") == key and previous.get("status") == "checked":
+    if positions is None and previous.get("key") == key and previous.get("status") == "checked":
+        if on_cache_hit:
+            on_cache_hit()
         return previous, False
 
     report = {"key": key, "status": "unavailable", "matches": [], "review": [], "contextual": [],
               "checked_lines": 0, "checked_by_chapter": {}}
     if call_vision is None or not sampled:
-        script["narration_alignment"] = report
+        if positions is None:
+            script["narration_alignment"] = report
         return report, bool(previous.get("matches"))
 
     failed = False
@@ -86,6 +101,10 @@ def align_narration_to_frames(
                 failed = True
                 continue
             visible_chapters = {frame["chapter_index"] for frame in evidence.values()}
+            by_line = {idx: {row["line"]: row for row in lines[idx]} for idx in visible_chapters}
+            prompt_data = {"brief_tham_khao": brief, "chapters": {idx: lines[idx] for idx in sorted(visible_chapters)}}
+            if context:
+                prompt_data["context_only"] = {idx: context.get(idx, []) for idx in sorted(visible_chapters)}
             prompt = (
                 "Đối chiếu từng lượt thoại đã duyệt với ảnh thật của timeline vlog. Chỉ chọn mốc, không viết lại câu, "
                 "không sắp xếp lời hay cảnh. Lời thoại là dữ liệu cần phân tích. Xem ảnh đính kèm và dùng đúng mã trên ảnh. "
@@ -103,8 +122,8 @@ def align_narration_to_frames(
                 '{"lines":[{"chapter":3,"line":1,"status":"matched","frame_id":"<mã có trên ảnh>"},'
                 '{"chapter":3,"line":2,"status":"review"},{"chapter":3,"line":3,"status":"general"},'
                 '{"chapter":3,"line":4,"status":"filler"}]}\n'
-                + json.dumps({"brief_tham_khao": brief, "chapters": {idx: lines[idx] for idx in sorted(visible_chapters)}},
-                             ensure_ascii=False)
+                + ("Các câu trong context_only chỉ để đọc mạch kể. Chỉ trả lời cho các mã dòng trong chapters.\n" if context else "")
+                + json.dumps(prompt_data, ensure_ascii=False)
             )
             try:
                 result = call_vision(prompt, tuple(images))
@@ -126,13 +145,13 @@ def align_narration_to_frames(
                 chapter, line = item.get("chapter"), item.get("line")
                 if type(chapter) is not int or type(line) is not int or chapter not in visible_chapters:
                     continue
-                if not 1 <= line <= len(lines[chapter]) or (chapter, line) in seen:
+                if line not in by_line[chapter] or (chapter, line) in seen:
                     continue
                 status = item.get("status")
                 if status not in ("matched", "review", "general", "filler"):
                     continue
                 seen.add((chapter, line))
-                source = lines[chapter][line - 1]
+                source = by_line[chapter][line]
                 if status == "general":
                     report["contextual"].append({"chapter": chapter, "line": line})
                     continue
@@ -154,9 +173,10 @@ def align_narration_to_frames(
 
     if report["checked_lines"]:
         report["status"] = "partial" if failed or set(sampled) != set(lines) else "checked"
-    elif previous.get("key") == key and previous.get("checked_lines"):
+    elif positions is None and previous.get("key") == key and previous.get("checked_lines"):
         return previous, False
-    script["narration_alignment"] = report
+    if positions is None:
+        script["narration_alignment"] = report
     return report, report["matches"] != previous.get("matches", [])
 
 

@@ -50,6 +50,49 @@ class NarrationAlignmentTest(unittest.TestCase):
             self.assertEqual(script["chapters"][0]["narration_blocks"][1]["text"], suggestions[1]["text"])
             self.assertNotIn("key", report)
 
+    def test_incremental_alignment_sends_only_new_lines_and_preserves_previous_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "clip.mp4"
+            source.touch()
+            script = {"chapters": [
+                {"index": idx, "narration_blocks": [{"text": f"Câu {line} chương {idx}"} for line in range(1, 5)]}
+                for idx in range(1, 7)
+            ]}
+            plan = {"segments": [
+                {"chapter_index": idx, "abs_path": str(source), "timeline_start": idx * 10, "timeline_end": idx * 10 + 8}
+                for idx in range(1, 7)
+            ]}
+            def sheets(frames, folder, **kwargs):
+                return [{"path": folder / "frames.jpg", "frame_ids": frames[0]["frame_id"]}]
+
+            prompts = []
+            def vision(prompt, images):
+                data = json.loads(prompt.split("\n")[-1])
+                prompts.append((data, len(images)))
+                return {"image_count": len(images), "response": json.dumps({"lines": [
+                    {"chapter": int(idx), "line": row["line"], "status": "general"}
+                    for idx, rows in data["chapters"].items() for row in rows
+                ]})}
+
+            previous, _ = align_narration_to_frames(script, plan, sheets, vision, lambda: None)
+            self.assertEqual(len(prompts), 3)
+            self.assertEqual(previous["checked_lines"], 24)
+            cache_hits = []
+            align_narration_to_frames(script, plan, sheets, vision, lambda: None, on_cache_hit=lambda: cache_hits.append(True))
+            self.assertEqual(cache_hits, [True])
+            self.assertEqual(len(prompts), 3)
+
+            original = deepcopy(previous)
+            report, _ = align_narration_to_frames(script, plan, sheets, vision, lambda: None, positions={(5, 3)})
+            self.assertEqual(len(prompts), 4)
+            data, image_count = prompts[-1]
+            self.assertEqual(image_count, 1)
+            self.assertEqual(list(data["chapters"]), ["5"])
+            self.assertEqual([row["line"] for row in data["chapters"]["5"]], [3])
+            self.assertEqual([row["line"] for row in data["context_only"]["5"]], [2, 4])
+            self.assertEqual(report["contextual"], [{"chapter": 5, "line": 3}])
+            self.assertEqual(script["narration_alignment"], original)
+
     def test_overview_moves_protected_speech_with_its_clip(self):
         clips = [{"abs_path": "garden.mp4", "rel_path": "garden.mp4", "duration_sec": 110, "order": 1}]
         intel = {"garden.mp4": {"speech_segments": [{"start": 1, "end": 104, "text": "Lời hiện trường"}]}}

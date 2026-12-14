@@ -1782,6 +1782,8 @@ def call_gemini_multimodal(
         gen_cfg["thinkingConfig"] = {"thinkingBudget": GEMINI_EFFORT_BUDGET[effort_key]}
 
     endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={key}"
+    call = _record_ai_call("other", "gemini_api", model=model_id, effort=effort_key, status="error",
+                           image_count=sum("inline_data" in part or "inlineData" in part for part in parts))
     resp = requests.post(
         endpoint,
         json={"contents": [{"parts": parts}], "generationConfig": gen_cfg},
@@ -1796,6 +1798,7 @@ def call_gemini_multimodal(
         raise HTTPException(status_code=502, detail=f"Gemini API lỗi ({resp.status_code}): {err_msg}")
 
     data = resp.json()
+    _add_ai_usage(call, data.get("usageMetadata"))
     candidates = data.get("candidates") or []
     if not candidates:
         raise HTTPException(status_code=502, detail=f"Gemini không trả về nội dung: {data}")
@@ -1806,6 +1809,7 @@ def call_gemini_multimodal(
     result = "\n".join(texts).strip()
     if not result:
         raise HTTPException(status_code=502, detail="Gemini trả về phản hồi rỗng.")
+    call["status"] = "ok"
     return result
 
 
@@ -1957,6 +1961,31 @@ _AI_JOB_SETTINGS: ContextVar[dict[str, Any] | None] = ContextVar("openreel_ai_jo
 _AI_JOB_TRACE: ContextVar[list[dict[str, Any]] | None] = ContextVar("openreel_ai_trace", default=None)
 
 
+def _add_ai_usage(entry, usage):
+    if isinstance(usage, dict):
+        for label, keys in {
+            "input_tokens": ("input_tokens", "prompt_tokens", "promptTokenCount"),
+            "output_tokens": ("output_tokens", "completion_tokens", "candidatesTokenCount"),
+            "total_tokens": ("total_tokens", "totalTokenCount"),
+        }.items():
+            for key in keys:
+                value = usage.get(key)
+                if type(value) is int and value >= 0:
+                    entry[label] = value
+                    break
+
+
+def _record_ai_call(stage: str, provider: str, *, model="", effort="", status="ok",
+                    usage=None, image_count=0, **extra) -> dict[str, Any]:
+    entry = {"stage": stage, "provider": provider, "model": model, "effort": effort,
+             "status": status, "image_count": image_count, **extra}
+    _add_ai_usage(entry, usage)
+    trace = _AI_JOB_TRACE.get()
+    if trace is not None:
+        trace.append(entry)
+    return entry
+
+
 def _configured_ai() -> dict[str, Any]:
     return _AI_JOB_SETTINGS.get() or load_config()
 
@@ -1979,7 +2008,7 @@ def _ai_cli_available() -> bool:
 
 def _call_configured_cli(
     prompt: str, *, images: tuple[Path, ...] = (), schema: dict[str, Any] | None = None,
-    codex_prompt: str | None = None, **options: Any,
+    codex_prompt: str | None = None, stage: str = "other", retry: bool = False, **options: Any,
 ) -> dict[str, Any]:
     cfg = _configured_ai()
     selected = "codex" if cfg.get("ai_provider") == "codex" else "agy"
@@ -1989,6 +2018,9 @@ def _call_configured_cli(
     trace = _AI_JOB_TRACE.get()
     last_error: Exception | None = None
     for provider in providers:
+        model = str((cfg.get("codex_model") if provider == "codex" else options.get("model") or cfg.get("agy_model")) or "").strip()
+        effort = str((cfg.get("codex_effort") if provider == "codex" else options.get("effort") or cfg.get("agy_effort")) or "")
+        attempt = {"retry": retry, "fallback_from": selected if provider != selected else ""}
         if trace is not None:
             _check_pipeline_cancelled()
         try:
@@ -2012,29 +2044,27 @@ def _call_configured_cli(
             last_error = exc
             if trace is not None:
                 reason = str(getattr(exc, "detail", exc))[:180]
-                trace.append({"provider": provider + "_cli", "status": "error", "reason": reason})
+                _record_ai_call(stage, provider + "_cli", model=model, effort=effort, status="error",
+                                reason=reason, image_count=len(images), **attempt)
                 _update_pipeline(log_line=f"[AI] {provider}_cli lỗi · {reason}")
             continue
-        entry = {"provider": result["provider"], "model": result.get("model") or "",
-                 "image_count": result.get("image_count", 0), "status": "ok"}
-        if result.get("reported_effort"):
-            entry["effort"] = result["reported_effort"]
-        if provider != selected:
-            entry["fallback_from"] = selected
+        entry = _record_ai_call(stage, result["provider"], model=result.get("model") or model,
+                                effort=result.get("reported_effort") or effort, usage=result.get("usage"),
+                                image_count=result.get("image_count", 0), **attempt)
         if trace is not None:
-            trace.append(entry)
             _update_pipeline(log_line=f"[AI] {entry['provider']} · {entry['image_count']} ảnh"
                              + (f" · dự phòng từ {selected}" if provider != selected else ""))
         return result
     raise HTTPException(status_code=502, detail=str(getattr(last_error, "detail", last_error) or "AI CLI không phản hồi."))
 
 
-def _longform_cli_request(prompt: str, images: tuple[Path, ...], cfg: dict[str, Any], timeout: int) -> dict[str, Any]:
+def _longform_cli_request(prompt: str, images: tuple[Path, ...], cfg: dict[str, Any], timeout: int,
+                          *, stage: str = "script", retry: bool = False) -> dict[str, Any]:
     attached_prompt = prompt
     for path in images:
         attached_prompt = attached_prompt.replace(str(path), path.name)
     return _call_configured_cli(
-        prompt, images=images, codex_prompt=attached_prompt,
+        prompt, images=images, codex_prompt=attached_prompt, stage=stage, retry=retry,
         model=cfg.get("agy_model"), effort=cfg.get("agy_effort"),
         mode="auto", disable_slash_commands=True, timeout=timeout,
     )
@@ -8001,8 +8031,11 @@ def _record_job_history_event(
             rec["narration_outputs"] = job_item["narration_outputs"]
         else:
             rec.pop("narration_outputs", None)
+        if job_item.get("ai_calls"):
+            rec["ai_calls"] = [*rec.get("ai_calls", []), *job_item["ai_calls"]]
         entries.insert(0, rec)
         _save_job_history_unlocked(entries)
+        job_item.pop("ai_calls", None)
         return log_id
 
 
@@ -8245,8 +8278,10 @@ def _generate_social_seo_pack(
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
+            call = _record_ai_call("seo", "gemini_api", model="gemini-2.5-flash", status="error")
             with urllib.request.urlopen(req_http, timeout=25) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
+                _add_ai_usage(call, data.get("usageMetadata"))
                 cands = data.get("candidates") or []
                 if cands:
                     raw = " ".join(str(p.get("text") or "") for p in ((cands[0].get("content") or {}).get("parts") or []))
@@ -8256,6 +8291,7 @@ def _generate_social_seo_pack(
                         st = str(obj.get("social_title") or "").strip()[:90]
                         sd = str(obj.get("social_description") or "").strip()[:900]
                         if st and sd:
+                            call["status"] = "ok"
                             return st, sd
         except Exception:
             pass
@@ -8555,12 +8591,19 @@ def _repair_dense_narration(
     by_chapter = {int(ch["index"]): ch for ch in script.get("chapters") or []}
     frames = script.get("frame_specs") or []
     context = []
+    chapter_context = {}
     slot_frames = []
     for index, gap in enumerate(slots, 1):
         gap["slot"] = index
         gap["max_words"] = min(48, int((gap["end_sec"] - gap["start_sec"] - .4) * slowest * .94))
         gap["min_words"] = 3 if gap["max_words"] < 6 else 5
-        chap = by_chapter.get(gap["index"]) or {}
+        chapter_idx = gap["index"]
+        if chapter_idx not in chapter_context:
+            chapter = by_chapter.get(chapter_idx) or {}
+            chapter_context[chapter_idx] = {
+                "title": chapter.get("chapter_title"),
+                "existing": [block.get("text") for block in chapter.get("narration_blocks") or []],
+            }
         frames_in_gap = [
             frame["frame_id"] for frame in frames if frame.get("chapter_index") == gap["index"]
             and frame.get("tl_start", 0) < gap["end_sec"] and frame.get("tl_end", 0) > gap["start_sec"]
@@ -8578,14 +8621,12 @@ def _repair_dense_narration(
             frames_in_gap.insert(0, frame_id)
             break
         context.append({
-            **gap, "chapter_title": chap.get("chapter_title"),
-            "frame_ids": frames_in_gap,
-            "existing": [b.get("text") for b in chap.get("narration_blocks") or []],
+            **gap, "frame_ids": frames_in_gap,
             "target_words": max(gap["min_words"], round(gap["max_words"] * .9)),
         })
     prompt = (
         "Bổ sung lời thoại tiếng Việt vào những khoảng thiếu của vlog. Đầu vào là các khoảng đã đo, "
-        "tóm tắt/chương và ảnh nếu có. Mỗi slot nhận một lượt nói từ min_words đến max_words từ. Bỏ qua nếu không thêm được ý mới. "
+        "lời đã có theo chương và ảnh nếu có. Tra chapters bằng số index của slot. Mỗi slot nhận một lượt nói từ min_words đến max_words từ. Bỏ qua nếu không thêm được ý mới. "
         "Nhắm gần target_words. Ưu tiên contextual ở phần lớn khoảng trống, nối câu trước và sau, "
         "đừng chen ngang một cặp hỏi đáp. Kết chương cuối bằng một suy nghĩ gắn với mở đầu. "
         "A dẫn chuyện, B có góc nhìn riêng theo vai đã chọn. Không liệt kê màu, đồ vật hay vị trí. "
@@ -8596,7 +8637,8 @@ def _repair_dense_narration(
         "Bỏ qua slot nếu chỉ nói được câu đệm, mô tả góc quay, nhắc chữ vừa nghe hoặc lặp lời đã có. "
         "Không sửa câu cũ, không thêm lời vào đoạn đã dành cho giọng gốc. "
         'Trả JSON {"additions":[{"slot":1,"speaker":"A","kind":"contextual","text":"..."}]}.\n'
-        + json.dumps({"brief": brief, "vibe": vibe, "dialogue": dialogue, "slots": context}, ensure_ascii=False)
+        + json.dumps({"brief": brief, "vibe": vibe, "dialogue": dialogue,
+                      "chapters": chapter_context, "slots": context}, ensure_ascii=False)
     )
     schema = {"type": "object", "properties": {"additions": {"type": "array", "items": {
         "type": "object", "properties": {"slot": {"type": "integer"}, "speaker": {"type": "string", "enum": ["A", "B"]},
@@ -8607,7 +8649,7 @@ def _repair_dense_narration(
     with tempfile.TemporaryDirectory(prefix="openreel-density-frames-") as scratch:
         frames_for_slots = lf._build_batch_contact_sheets(slot_frames, Path(scratch))
         supplied = tuple(sheet["path"] for sheet in frames_for_slots) or images
-        result = _call_configured_cli(prompt, images=supplied, schema=schema, timeout=180, disable_slash_commands=True)
+        result = _call_configured_cli(prompt, images=supplied, schema=schema, timeout=180, disable_slash_commands=True, stage="fill")
     text = str(result.get("response") or "")
     match = re.search(r"\{[\s\S]*\}", text)
     if not match:
@@ -9418,6 +9460,8 @@ def _execute_longform_vlog_pipeline(
             )
 
         reused_longform_script = ch_script is not None
+        if reused_longform_script:
+            _record_ai_call("script", "", status="cache")
         if is_tail_review:
             ch_script = {
                 "chapters": [], "ai_source": "trailer_review",
@@ -9428,7 +9472,7 @@ def _execute_longform_vlog_pipeline(
                 try:
                     swaps = _lf.choose_story_shots(
                         plan, req.product_note or "", req_vibe,
-                        lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150),
+                        lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150, stage="director"),
                         _check_pipeline_cancelled,
                     )
                     if swaps:
@@ -9448,6 +9492,8 @@ def _execute_longform_vlog_pipeline(
                 vlog_title=req_vlog_title,
                 gemini_api_key="" if _prefers_codex() else api_key,
                 cli_vision_caller=(lambda prompt, images: _longform_cli_request(prompt, images, cfg, 480)) if _ai_cli_available() else None,
+                cli_retry_caller=(lambda prompt, images: _longform_cli_request(prompt, images, cfg, 480, retry=True)) if _ai_cli_available() else None,
+                record_api_call=_record_ai_call,
                 preview_dir=proj_ws / "frames" / "longform_preview",
                 avoid_title_style=avoid_ts,
                 preferred_title_style=pref_ts,
@@ -9525,14 +9571,17 @@ def _execute_longform_vlog_pipeline(
                 _update_pipeline(log_line=f"[Checkpoint] Chưa lưu được timeline đạo diễn · {exc}")
         alignment_changed = False
         checked_alignment = {}
-        vision = (lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150)) if _ai_cli_available() else None
+        vision = (lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150, stage="align")) if _ai_cli_available() else None
         if checkpoint_script or (review_action and reused_longform_script):
             checked_alignment = ch_script.get("narration_alignment") or {}
+            if checked_alignment:
+                _record_ai_call("align", "", status="cache")
         elif not is_smoke_test and not is_tail_review and not req.mute_voice:
             _update_pipeline(log_line="[Căn lời theo cảnh] Đang đối chiếu lời đã duyệt với khung hình trong timeline.")
             checked_alignment, alignment_changed = align_narration_to_frames(
                 ch_script, plan, _lf._build_batch_contact_sheets, vision, _check_pipeline_cancelled,
                 preview_parent=proj_ws, brief=req.product_note or "",
+                on_cache_hit=lambda: _record_ai_call("align", "", status="cache"),
             )
             unmatched = {(row["chapter"], row["line"]) for row in checked_alignment["review"]
                          if row["reason"] in ("missing_visual", "filler")}
@@ -9817,11 +9866,6 @@ def _execute_longform_vlog_pipeline(
                             break
                         if not vision:
                             break
-                        prior_alignment = candidate.get("narration_alignment") or {}
-                        candidate_alignment, _ = align_narration_to_frames(
-                            candidate, plan, _lf._build_batch_contact_sheets, vision, _check_pipeline_cancelled,
-                            preview_parent=proj_ws, brief=req.product_note or "",
-                        )
                         def fill_key(chapter, block):
                             return chapter, block.get("anchor_sec"), block.get("text")
 
@@ -9830,19 +9874,26 @@ def _execute_longform_vlog_pipeline(
                             for chapter in ch_script["chapters"]
                             for block in chapter.get("narration_blocks") or [] if block.get("coverage_fill")
                         }
-                        visual = {(row["chapter"], row["line"]) for row in candidate_alignment["matches"]}
-                        contextual = {(row["chapter"], row["line"]) for row in candidate_alignment["contextual"]}
                         new_positions = {
                             (chapter["index"], line)
                             for chapter in candidate["chapters"]
                             for line, block in enumerate(chapter.get("narration_blocks") or [], 1)
                             if block.get("coverage_fill") and fill_key(chapter["index"], block) not in accepted
                         }
+                        if not new_positions:
+                            break
+                        checked, _ = align_narration_to_frames(
+                            candidate, plan, _lf._build_batch_contact_sheets,
+                            lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150, stage="align_added"),
+                            _check_pipeline_cancelled, preview_parent=proj_ws,
+                            brief=req.product_note or "", positions=new_positions,
+                        )
+                        visual = {(row["chapter"], row["line"]) for row in checked["matches"]}
+                        contextual = {(row["chapter"], row["line"]) for row in checked["contextual"]}
+                        candidate_alignment = candidate.get("narration_alignment") or {}
+                        candidate["narration_alignment"] = candidate_alignment
                         for category in ("matches", "review", "contextual"):
-                            candidate_alignment[category] = prior_alignment.get(category, []) + [
-                                row for row in candidate_alignment[category]
-                                if (row["chapter"], row["line"]) in new_positions
-                            ]
+                            candidate_alignment.setdefault(category, []).extend(checked[category])
                         candidate_alignment.pop("key", None)
                         rejected = prune_narration(
                             candidate, candidate_alignment,
@@ -9853,7 +9904,17 @@ def _execute_longform_vlog_pipeline(
                             _update_pipeline(log_line=f"[Mật độ thoại] Đã bỏ {rejected} lượt bổ sung chưa đạt. Giữ {added - rejected} lượt để đo.")
                             added -= rejected
                         if not added:
-                            continue
+                            _update_pipeline(log_line="[Mật độ thoại] Dừng bổ sung vì lượt vừa rồi không có câu đạt đối chiếu.")
+                            break
+                        by_chapter = {}
+                        for category in ("matches", "review", "contextual"):
+                            for row in candidate_alignment[category]:
+                                chapter = str(row["chapter"])
+                                by_chapter[chapter] = by_chapter.get(chapter, 0) + 1
+                        candidate_alignment["checked_by_chapter"] = by_chapter
+                        candidate_alignment["checked_lines"] = sum(by_chapter.values())
+                        line_count = sum(len(ch.get("narration_blocks") or []) for ch in candidate["chapters"])
+                        candidate_alignment["status"] = "checked" if candidate_alignment["checked_lines"] == line_count else "partial"
                         _update_pipeline(log_line=f"[Mật độ thoại] Thử thêm {added} lượt vào những khoảng trống đã đo.")
                         with tempfile.TemporaryDirectory(prefix="narration-", dir=proj_ws) as tmp:
                             wav = Path(tmp) / proj_tts_wav.name
@@ -12020,6 +12081,7 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                         _run_single_project_pipeline(job_req, project_id=pid)
                 finally:
                     ai_calls = list(_AI_JOB_TRACE.get() or [])
+                    job_item["ai_calls"] = ai_calls
                     _AI_JOB_TRACE.reset(trace_token)
                     _AI_JOB_SETTINGS.reset(settings_token)
                 with PIPELINE_LOCK:
@@ -12028,6 +12090,8 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     err = str(PIPELINE_STATE.get("error") or "")
                     if _is_ai_quota_error(err):
                         for call in ai_calls:
+                            if call["provider"] not in ("codex_cli", "agy_cli"):
+                                continue
                             provider = str(call["provider"]).removesuffix("_cli")
                             if call["status"] == "ok":
                                 exhausted_providers.discard(provider)
@@ -15580,7 +15644,7 @@ def _polish_narration_lines(chapters, *, brief="", vibe="", images=()):
         + json.dumps({"brief": brief, "vibe": vibe, "chapters": chapters}, ensure_ascii=False)
     )
     result = _call_configured_cli(prompt, images=tuple(images), schema=schema, timeout=120,
-                                  mode="auto", disable_slash_commands=True)
+                                  mode="auto", disable_slash_commands=True, stage="polish")
     response = str(result["response"]).strip().removeprefix("```json").removesuffix("```").strip()
     try:
         edits = json.loads(response)["edits"]

@@ -316,9 +316,14 @@ def call_codex_cli(
         model_line = re.search(r"^model:\s*([a-zA-Z0-9_.-]+)\s*$", settings, re.M)
         effort_line = re.search(r"^reasoning effort:\s*([a-z0-9_-]+)\s*$", settings, re.M)
         reported_model = model_line[1] if model_line else ""
+        # The human-readable CLI reports a total on some builds. Keep usage
+        # unknown when the executable does not emit an explicit counter.
+        usage_line = re.search(r"(?mi)^tokens used[ \t]*\r?\n[ \t]*([0-9][0-9,]*)[ \t]*\s*\Z",
+                               result.stderr or "")
+        usage = {"total_tokens": int(usage_line[1].replace(",", ""))} if usage_line else None
         return {
             "response": response, "provider": "codex_cli", "model": reported_model or model,
             "reported_model": reported_model,
-            "reported_effort": effort_line[1] if effort_line else "",
+            "reported_effort": effort_line[1] if effort_line else "", "usage": usage,
             "image_count": len(images), "duration_sec": round(time.monotonic() - started, 2),
         }

@@ -15078,7 +15078,7 @@
       const secVoiceTxt = m.secondary_voice_preset
         ? ` + ${m.secondary_voice_preset} (${dualModeMap[m.dual_voice_mode] || m.dual_voice_mode || 'by_chapter'})`
         : '';
-      const aiCalls = (m.ai_calls || []).map(call => [
+      const aiCalls = (m.ai_calls || []).filter(call => call.status !== "cache").map(call => [
         call.provider, call.model, call.effort ? 'Mức suy luận ' + call.effort : '',
         call.status === 'error' ? call.reason : Number(call.image_count || 0) + ' ảnh',
         call.fallback_from ? 'dự phòng từ ' + call.fallback_from : '',
@@ -16111,6 +16111,45 @@
       renderPipelineHistoryList();
     }
 
+    function renderJobAiUsage(calls) {
+      if (!Array.isArray(calls) || !calls.length) return '';
+      const stages = {
+        director: 'Chọn cảnh', script: 'Viết kịch bản', align: 'Căn lời theo hình',
+        polish: 'Biên tập lời', fill: 'Bổ sung lời thoại', align_added: 'Kiểm tra lời mới',
+        seo: 'Tiêu đề và mô tả đăng', other: 'Xử lý AI khác',
+      };
+      const providers = {codex_cli: 'Codex CLI', agy_cli: 'Antigravity CLI', gemini_api: 'Gemini API'};
+      const format = new Intl.NumberFormat('vi-VN');
+      const attempts = calls.filter(call => call.status !== 'cache');
+      const totals = attempts.filter(call => Number.isInteger(call.total_tokens));
+      const tokenCount = totals.reduce((sum, call) => sum + call.total_tokens, 0);
+      const summary = [
+        attempts.length + ' lượt gọi',
+        calls.length > attempts.length ? (calls.length - attempts.length) + ' lượt dùng lại' : '',
+        totals.length ? format.format(tokenCount) + ' token đã ghi nhận' : '',
+      ].filter(Boolean).join(' · ');
+      return `<details class="rounded-lg border border-zinc-800 bg-zinc-900/75 px-2.5">
+        <summary class="min-h-11 py-2.5 cursor-pointer text-cyan-200 break-words">Dùng AI · ${escapeHtml(summary)}</summary>
+        <ul class="pb-2 divide-y divide-zinc-800">
+          ${calls.map(call => {
+            const stage = stages[call.stage] || stages.other;
+            const details = call.status === 'cache' ? ['Dùng lại kết quả'] : [
+              providers[call.provider] || call.provider, call.model, call.effort,
+              call.fallback_from ? 'Dùng CLI dự phòng' : '', call.retry ? 'Thử lại' : '',
+              call.status === 'error' ? 'Lỗi' : '',
+              Number.isInteger(call.total_tokens) ? format.format(call.total_tokens) + ' token'
+                : Number.isInteger(call.input_tokens) || Number.isInteger(call.output_tokens)
+                  ? [Number.isInteger(call.input_tokens) ? format.format(call.input_tokens) + ' token vào' : '',
+                     Number.isInteger(call.output_tokens) ? format.format(call.output_tokens) + ' token ra' : ''].filter(Boolean).join(' · ')
+                  : 'Chưa có số liệu token',
+            ];
+            return `<li class="py-1.5 break-words"><div class="font-semibold text-zinc-200">${escapeHtml(stage)}</div>
+              <div class="text-zinc-400">${escapeHtml(details.filter(Boolean).join(' · '))}</div></li>`;
+          }).join('')}
+        </ul>
+      </details>`;
+    }
+
     function renderPipelineHistoryList() {
       const listEl = document.getElementById('tab10-history-list');
       if (!listEl) return;
@@ -16200,6 +16239,7 @@
             </div>
             <div class="text-[11px] text-zinc-300 truncate">${titleHtml}🎭 ${escapeHtml(vLbl)} · 🎙️ ${escapeHtml(sm.voice_preset || '')}${sm.face_blur_enabled ? ' · 🔒 Che mặt' : ''}${sm.plate_blur_enabled ? ' · 🚗 Che biển' : ''}${sm.insert_opening ? ' · 🎬 Opening' : ''}${sm.insert_ending ? ' · 🏁 Ending' : ''}</div>
             <div class="break-words text-[11px] text-zinc-300">${escapeHtml(formatJobAi(sm))}</div>
+            ${renderJobAiUsage(item.ai_calls)}
             ${item.narration_review ? narrationReviewControls(item.log_id, item.narration_review) : ''}
             ${coverageHtml}
             ${noteHtml}

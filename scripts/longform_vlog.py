@@ -2450,6 +2450,8 @@ def generate_longform_chapter_script(
     dialogue_persona: str = "",
     strict_ai: bool = True,
     cli_vision_caller: Any = None,
+    cli_retry_caller: Any = None,
+    record_api_call: Any = None,
     keep_original_speech_for_coverage: bool = True,
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
@@ -3019,20 +3021,32 @@ def generate_longform_chapter_script(
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=90) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                cands = data.get("candidates") or []
-                if cands:
-                    raw_txt = " ".join(
-                        str(p.get("text") or "") for p in ((cands[0].get("content") or {}).get("parts") or [])
-                    )
-                    parsed_ai, parse_err = _parse_ai_response_to_chapters(raw_txt, "Gemini Vision")
-                    if parsed_ai is not None:
-                        ai_source = "gemini_vision"
-                    elif parse_err:
-                        ai_errors.append(f"Bước 2 · {parse_err}")
-                else:
-                    ai_errors.append("Bước 2 · Gemini Vision không trả về candidates.")
+            try:
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except Exception:
+                if record_api_call:
+                    record_api_call("script", "gemini_api", model="gemini-2.5-flash", status="error",
+                                    image_count=sum("inline_data" in part for part in parts_payload))
+                raise
+            if record_api_call:
+                call = record_api_call("script", "gemini_api", model="gemini-2.5-flash", status="error",
+                                       usage=data.get("usageMetadata"),
+                                       image_count=sum("inline_data" in part for part in parts_payload))
+            cands = data.get("candidates") or []
+            if cands:
+                raw_txt = " ".join(
+                    str(p.get("text") or "") for p in ((cands[0].get("content") or {}).get("parts") or [])
+                )
+                parsed_ai, parse_err = _parse_ai_response_to_chapters(raw_txt, "Gemini Vision")
+                if parsed_ai is not None:
+                    ai_source = "gemini_vision"
+                    if record_api_call:
+                        call["status"] = "ok"
+                elif parse_err:
+                    ai_errors.append(f"Bước 2 · {parse_err}")
+            else:
+                ai_errors.append("Bước 2 · Gemini Vision không trả về candidates.")
         except Exception as exc:
             err_msg = f"Bước 2 · Gemini Vision lỗi: {str(exc)[:180]}"
             ai_errors.append(err_msg)
@@ -3113,7 +3127,7 @@ def generate_longform_chapter_script(
                     "Hãy viết JSON kịch bản bám sát 100% Chủ đề / Brief và Tiêu đề ở trên, "
                     "chia đúng số chương và số đoạn theo yêu cầu. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa có trong Brief (như sơn tường, hoàn thiện, hoàng hôn). Bỏ qua tọa độ visual_cues nếu chưa xem ảnh."
                 )
-                result = cli_vision_caller(brief_retry_prompt, ()) if cli_vision_caller else {
+                result = (cli_retry_caller or cli_vision_caller)(brief_retry_prompt, ()) if cli_vision_caller else {
                     "response": agy_caller(brief_retry_prompt), "provider": "agy_cli",
                 }
                 provider = str(result.get("provider") or "agy_cli")
