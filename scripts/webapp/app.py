@@ -7837,6 +7837,7 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
         "can_apply_original": is_long and not (jreq.fast_tweak_payload or jreq.rerender_snapshot_name),
         "target_duration_sec": dur_sec,
         "duration_sec": dur_sec,
+        "auto_fit_duration": is_long and bool(jreq.auto_fit_duration),
         "content_vibe": str(getattr(jreq, "content_vibe", "") or ""),
         **{key: getattr(jreq, key, None) for key in AI_JOB_DEFAULTS},
         "cut_pace": getattr(jreq, "cut_pace", "linked"),

@@ -379,29 +379,38 @@
             <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-300">🎬 Cấu Hình Đề Xuất Cho Clip Dài (&gt; 90s)</div>
             <span id="longform-raw-total" class="text-[11px] text-amber-200/80 mono">Đang quét clip...</span>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-            <div class="min-w-0">
-              <label class="block text-[11px] text-amber-200 font-medium mb-1">⏱️ Thời lượng Video Dài mục tiêu</label>
-              <select id="longform-duration-sec" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-                <option value="120">2 phút (120 giây)</option>
-                <option value="180">3 phút (180 giây)</option>
-                <option value="300" selected>5 phút (300 giây · Khuyên dùng)</option>
-                <option value="600">10 phút (600 giây)</option>
-                <option value="900">15 phút (900 giây)</option>
-                <option value="1200">20 phút (1200 giây)</option>
+          <div class="rounded-lg bg-zinc-950/75 border border-zinc-800 p-2.5 space-y-2">
+            <label for="longform-duration-mode" class="block text-xs font-semibold text-amber-200">⏱️ Thời lượng video</label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <select id="longform-duration-mode" aria-describedby="longform-duration-hint" onchange="setLongformDurationMode()" class="w-full min-h-11 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 text-base sm:text-xs text-zinc-100">
+                <option value="target">Theo mục tiêu</option>
+                <option value="source">Theo tổng clip thô</option>
               </select>
+              <div id="longform-duration-target">
+                <label for="longform-duration-sec" class="sr-only">Mốc thời lượng</label>
+                <select id="longform-duration-sec" onchange="syncLongformDurationUi()" class="w-full min-h-11 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 text-base sm:text-xs text-zinc-100">
+                  <option value="120">2 phút (120 giây)</option>
+                  <option value="180">3 phút (180 giây)</option>
+                  <option value="300" selected>5 phút (300 giây · Khuyên dùng)</option>
+                  <option value="600">10 phút (600 giây)</option>
+                  <option value="900">15 phút (900 giây)</option>
+                  <option value="1200">20 phút (1200 giây)</option>
+                </select>
+              </div>
             </div>
-            <div class="min-w-0">
-              <label class="block text-[11px] text-cyan-200 font-medium mb-1">💎 Chất lượng Xuất (Nét 4K &amp; Remotion Motion)</label>
-              <select id="longform-quality" onchange="updateDraftSkipPrivacyUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-                <option value="auto_source" selected>🔥 Tự động theo gốc (Giữ 4K nếu nguồn 4K)</option>
-                <option value="4k">💎 4K UHD (3840×2160 / 2160×3840)</option>
-                <option value="2k">✨ 2K QHD (2560×1440 / 1440×2560)</option>
-                <option value="1080p">📺 Full HD 1080p (Nhẹ &amp; Nhanh)</option>
-                <option value="480p">⚡ 480p Nháp (Render nhanh để Review)</option>
-                <option value="360p_draft">🚀 360p Siêu Nháp (Duyệt siêu nhanh 1–2 phút)</option>
-              </select>
-            </div>
+            <input id="chk-longform-autofit" type="checkbox" hidden>
+            <p id="longform-duration-hint" class="text-[11px] text-amber-100/85" aria-live="polite"></p>
+          </div>
+          <div class="min-w-0">
+            <label class="block text-[11px] text-cyan-200 font-medium mb-1">💎 Chất lượng Xuất (Nét 4K &amp; Remotion Motion)</label>
+            <select id="longform-quality" onchange="updateDraftSkipPrivacyUi()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+              <option value="auto_source" selected>🔥 Tự động theo gốc (Giữ 4K nếu nguồn 4K)</option>
+              <option value="4k">💎 4K UHD (3840×2160 / 2160×3840)</option>
+              <option value="2k">✨ 2K QHD (2560×1440 / 1440×2560)</option>
+              <option value="1080p">📺 Full HD 1080p (Nhẹ &amp; Nhanh)</option>
+              <option value="480p">⚡ 480p Nháp (Render nhanh để Review)</option>
+              <option value="360p_draft">🚀 360p Siêu Nháp (Duyệt siêu nhanh 1–2 phút)</option>
+            </select>
           </div>
           <div id="draft-helper-bar" class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zinc-950/75 border border-zinc-800 px-2.5 py-1.5 text-[11px]">
             <label id="lbl-draft-skip-privacy" class="flex items-center gap-1.5 text-cyan-200 cursor-pointer select-none" title="Khi chọn 360p Siêu Nháp hoặc 480p Nháp, tạm bỏ qua Che mặt/Biển số AI để duyệt kịch bản, giọng và đồng bộ cực nhanh. Khi bấm Lên 4K sẽ tự bật lại đầy đủ.">
@@ -411,10 +420,6 @@
             <button type="button" id="btn-quick-smoke-45s" onclick="runQuickDraftFromModal('smoke45')" title="Chạy thử nhanh 45 giây đại diện (có đủ kịch bản, giọng đọc, sticker động, che mặt/biển số &amp; Auto-Audit A/V) để phát hiện lỗi lớn ngay — giữ nguyên cấu hình chính" class="shrink-0 px-2.5 py-1 rounded-md bg-violet-500/20 hover:bg-violet-500/35 border border-violet-400/50 text-violet-200 font-semibold transition">🧪 Test Mẫu 45s</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
-            <label class="flex items-center gap-2 text-amber-100 cursor-pointer">
-              <input id="chk-longform-autofit" type="checkbox" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
-              <span>🎯 Tự khớp theo tổng độ dài clip đã quay</span>
-            </label>
             <div class="flex items-center gap-2 text-emerald-200">
               <span class="shrink-0">🎙️ Âm gốc:</span>
               <select id="longform-clip-audio-mode" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-emerald-500/40 px-2 py-1 text-[11px] text-emerald-100">
@@ -7420,6 +7425,38 @@
       return minutes ? minutes + 'p' + (remainder ? ' ' + remainder + 's' : '') : seconds + 's';
     }
 
+    function formatLongformDuration(config, projectId, timeline = state.longformTimelines.get(projectId)) {
+      if (!config.auto_fit_duration) {
+        return 'Mục tiêu ' + formatJobDuration(config.target_duration_sec || config.duration_sec || 300);
+      }
+      const raw = Number(timeline?.duration);
+      // Match the planning bounds in build_longform_timeline_plan.
+      return raw > 0
+        ? 'Theo clip thô · mốc ' + formatJobDuration(Math.min(1200, Math.max(95, raw)))
+        : 'Theo clip thô';
+    }
+
+    function setLongformDurationMode() {
+      document.getElementById('chk-longform-autofit').checked =
+        document.getElementById('longform-duration-mode').value === 'source';
+      syncLongformDurationUi();
+    }
+
+    function syncLongformDurationUi(timeline = null) {
+      const autoFit = document.getElementById('chk-longform-autofit').checked;
+      const target = document.getElementById('longform-duration-sec');
+      document.getElementById('longform-duration-mode').value = autoFit ? 'source' : 'target';
+      document.getElementById('longform-duration-target').hidden = autoFit;
+      target.disabled = autoFit;
+      const pid = getActiveModalProjectId();
+      const ready = timeline || (state.longformTimelineProjectId === pid ? getModalLongformTimeline(pid) : null);
+      const label = formatLongformDuration({auto_fit_duration: autoFit, target_duration_sec: target.value}, pid, ready);
+      document.getElementById('longform-duration-hint').textContent =
+        autoFit && !Number(ready?.duration)
+          ? 'App sẽ tính mốc dựng từ tổng độ dài clip thô khi có dữ liệu.'
+          : label + '. Bản xuất có thể dài hơn để giữ trọn cảnh và câu thoại.';
+    }
+
     function formatJobAi(job) {
       const provider = job.ai_provider || job.provider;
       const primary = aiProviderNames[provider];
@@ -7634,7 +7671,7 @@
         const totCnt = Math.max(Number(p.queue_total || 0), doneCnt + (aj ? 1 : 0) + pendCnt);
         if (aj) {
           const isL = aj.pipeline_category === 'long_vlog';
-          const durTxt = formatJobDuration(aj.duration_sec);
+          const durTxt = isL ? formatLongformDuration(aj, aj.project_id) : formatJobDuration(aj.duration_sec);
           activeJobEl.innerHTML = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isL ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span><span class="truncate">Đang chạy: <b>${escapeHtml(aj.project_name || aj.project_id)}</b></span><span class="text-zinc-400 shrink-0">(${doneCnt + 1}/${totCnt}${pendCnt ? ` · Chờ ${pendCnt}` : ''})</span><span class="basis-full break-words text-zinc-300">${escapeHtml(formatJobAi(aj))}</span>`;
         } else {
           activeJobEl.innerHTML = `<span class="text-zinc-300">⏳ Đang khởi chạy pipeline...</span>`;
@@ -7742,7 +7779,7 @@
             <button id="btn-apply-queue-ai" type="button" onclick="applyCurrentAiToQueue(this)" ${state.applyingQueueAi ? 'disabled' : ''}
               class="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-3 text-xs font-semibold text-cyan-100 disabled:opacity-50">${state.applyingQueueAi ? 'Đang áp dụng cấu hình AI…' : 'Áp dụng AI đang lưu cho tác vụ chờ'}</button> ${colorAction}` + pq.map((qItem, idx) => {
             const isL = qItem.pipeline_category === 'long_vlog';
-            const durTxt = formatJobDuration(qItem.duration_sec);
+            const durTxt = isL ? formatLongformDuration(qItem, qItem.project_id) : formatJobDuration(qItem.duration_sec);
             const vLbl = getVibeLabel(qItem.content_vibe);
             const intrBadge = qItem.interrupted ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[10px] font-semibold shrink-0">⏸️ Dừng dở</span>' : '';
             const metaBadges = formatJobSeriesAndQualityBadges(qItem);
@@ -9252,7 +9289,7 @@
         const durNum = isL
           ? Number(item.durationSec || pay.target_duration_sec || 300)
           : Math.min(90, Math.max(10, Number(item.durationSec || pay.target_duration_sec || 30)));
-        const durTxt = formatJobDuration(durNum);
+        const durTxt = isL ? formatLongformDuration(pay, item.projectId || pay.project_id) : formatJobDuration(durNum);
         const pName = item.projectName || item.projectId || pay.project_id || 'Project';
         const sBadge = item.seriesTag
           ? `<span class="px-1.5 py-0.5 rounded bg-indigo-500/25 border border-indigo-400/45 text-indigo-200 text-[10px] font-semibold shrink-0">🔗 ${escapeHtml(item.seriesTag)}</span>`
@@ -11085,6 +11122,7 @@
       const timeline = status ? null : getModalLongformTimeline(pid);
       state.longformTimelineProjectId = timeline ? pid : '';
       state.longformClips = timeline?.clips || [];
+      syncLongformDurationUi(timeline);
       syncPortraitLandscapePanel();
       const message = status || 'Chưa tải được timeline. Bấm Làm mới để thử lại.';
       const totEl = document.getElementById('longform-raw-total');
@@ -16114,7 +16152,9 @@
         const badge = statusMeta[st] || { lbl: st || 'log', cls: 'bg-zinc-800 border-zinc-700 text-zinc-300' };
         const sm = item.summary || {};
         const isLong = sm.pipeline_category === 'long_vlog';
-        const durTxt = isLong ? `${Math.round(Number(sm.duration_sec || 300) / 60)}p` : `${Math.round(Number(sm.duration_sec || 30))}s`;
+        const durTxt = isLong
+          ? (sm.auto_fit_duration == null ? '' : formatLongformDuration(sm, item.project_id, null))
+          : formatJobDuration(sm.duration_sec || 30);
         const vLbl = getVibeLabel(sm.content_vibe || '');
         const ar = sm.aspect_ratio || '16:9';
         const qual = sm.quality_preset || 'auto';
@@ -16146,7 +16186,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                 <span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ${badge.cls}">${badge.lbl}</span>
-                <span class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-200">${isLong ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt} · ${escapeHtml(ar)} · ${escapeHtml(qual)}</span>
+                <span class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-200">${isLong ? '🎬 Dài' : '⚡ Ngắn'}${durTxt ? ' · ' + durTxt : ''} · ${escapeHtml(ar)} · ${escapeHtml(qual)}</span>
                 ${metaBadges}
                 <span class="font-semibold text-zinc-100 truncate">${escapeHtml(item.project_name || item.project_id)}</span>
                 <span class="text-[10px] text-zinc-500 mono">${escapeHtml(item.updated_at || item.created_at || '')}</span>
