@@ -9,7 +9,7 @@ import numpy as np
 import soundfile as sf
 
 import longform_vlog as vlog
-from narration_alignment import align_narration_to_frames, place_visually_anchored_turns
+from narration_alignment import align_narration_to_frames, place_visually_anchored_turns, review_added_narration
 from narration_coverage import apply_gap_suggestions, is_empty_commentary, measure_narration, original_speech_windows, prune_narration
 
 
@@ -92,6 +92,68 @@ class NarrationAlignmentTest(unittest.TestCase):
             self.assertEqual([row["line"] for row in data["context_only"]["5"]], [2, 4])
             self.assertEqual(report["contextual"], [{"chapter": 5, "line": 3}])
             self.assertEqual(script["narration_alignment"], original)
+
+    def test_added_narration_checks_only_unresolved_lines_once(self):
+        approved = {"chapter": 1, "line": 1}
+        rejected = {"chapter": 1, "line": 2}
+        recovered = {"chapter": 1, "line": 3}
+        requests = []
+
+        def review(positions, retry):
+            requests.append((positions, retry))
+            if retry:
+                return {"matches": [], "review": [], "contextual": [recovered]}
+            return {"matches": [approved], "review": [rejected], "contextual": []}
+
+        merged, remaining = review_added_narration({(1, i) for i in range(1, 5)}, review)
+        self.assertEqual(requests, [({(1, 1), (1, 2), (1, 3), (1, 4)}, False), ({(1, 3), (1, 4)}, True)])
+        self.assertEqual(remaining, {(1, 4)})
+        self.assertEqual(merged, {"matches": [approved], "review": [rejected], "contextual": [recovered]})
+
+        with patch.object(self, "fail", return_value={"matches": [], "review": [rejected], "contextual": []}) as complete:
+            _, remaining = review_added_narration({(1, 2)}, complete)
+            complete.assert_called_once_with({(1, 2)}, False)
+            self.assertFalse(remaining)
+
+    def test_failed_batch_or_invalid_frame_is_not_a_rejection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.mp4"
+            source.touch()
+            script = {"chapters": [
+                {"index": idx, "narration_blocks": [{"text": f"Câu mới chương {idx}"}]}
+                for idx in (1, 2, 3)
+            ]}
+            plan = {"segments": [
+                {"chapter_index": idx, "abs_path": str(source), "timeline_start": idx * 10,
+                 "timeline_end": idx * 10 + 8} for idx in (1, 2, 3)
+            ]}
+            requests = []
+
+            def sheets(frames, folder, **kwargs):
+                return [{"path": folder / "frames.jpg", "frame_ids": frames[0]["frame_id"]}]
+
+            def review(positions, retry):
+                requests.append((positions, retry))
+
+                def vision(prompt, images):
+                    data = json.loads(prompt.splitlines()[-1])
+                    if not retry and "1" in data["chapters"]:
+                        raise RuntimeError("mock timeout")
+                    return {"image_count": len(images), "response": json.dumps({"lines": [
+                        {"chapter": int(idx), "line": 1,
+                         "status": "general" if retry else "matched", "frame_id": "missing"}
+                        for idx in data["chapters"]
+                    ]})}
+
+                report, _ = align_narration_to_frames(script, plan, sheets, vision, lambda: None, positions=positions)
+                return report
+
+            positions = {(1, 1), (2, 1), (3, 1)}
+            merged, remaining = review_added_narration(positions, review)
+            self.assertEqual(requests, [(positions, False), (positions, True)])
+            self.assertFalse(merged["review"])
+            self.assertEqual(len(merged["contextual"]), 3)
+            self.assertFalse(remaining)
 
     def test_overview_moves_protected_speech_with_its_clip(self):
         clips = [{"abs_path": "garden.mp4", "rel_path": "garden.mp4", "duration_sec": 110, "order": 1}]

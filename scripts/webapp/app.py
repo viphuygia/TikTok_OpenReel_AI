@@ -61,7 +61,7 @@ import gpu_runtime
 
 from ai_cli import CODEX_EFFORT_PATTERN, call_codex_cli, find_codex_cli, get_codex_cli_status, list_codex_models
 from narration_coverage import DENSE_TARGET, MIN_FILL_SECONDS, apply_gap_suggestions, is_empty_commentary, prune_narration
-from narration_alignment import align_narration_to_frames
+from narration_alignment import align_narration_to_frames, review_added_narration
 
 
 from audio_bgm import (
@@ -9882,12 +9882,19 @@ def _execute_longform_vlog_pipeline(
                         }
                         if not new_positions:
                             break
-                        checked, _ = align_narration_to_frames(
-                            candidate, plan, _lf._build_batch_contact_sheets,
-                            lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150, stage="align_added"),
-                            _check_pipeline_cancelled, preview_parent=proj_ws,
-                            brief=req.product_note or "", positions=new_positions,
-                        )
+                        def review_new_lines(positions, retry):
+                            if retry:
+                                _update_pipeline(log_line=f"[Mật độ thoại] Thử lại đối chiếu {len(positions)} câu còn thiếu.")
+                            report, _ = align_narration_to_frames(
+                                candidate, plan, _lf._build_batch_contact_sheets,
+                                lambda prompt, images: _longform_cli_request(
+                                    prompt, images, cfg, 150, stage="align_added", retry=retry),
+                                _check_pipeline_cancelled, preview_parent=proj_ws,
+                                brief=req.product_note or "", positions=positions,
+                            )
+                            return report
+
+                        checked, unresolved = review_added_narration(new_positions, review_new_lines)
                         visual = {(row["chapter"], row["line"]) for row in checked["matches"]}
                         contextual = {(row["chapter"], row["line"]) for row in checked["contextual"]}
                         candidate_alignment = candidate.get("narration_alignment") or {}
@@ -9900,11 +9907,15 @@ def _execute_longform_vlog_pipeline(
                             lambda chapter, line, block: (chapter, line) in new_positions
                             and (chapter, line) not in contextual and (chapter, line) not in visual,
                         )
-                        if rejected:
-                            _update_pipeline(log_line=f"[Mật độ thoại] Đã bỏ {rejected} lượt bổ sung chưa đạt. Giữ {added - rejected} lượt để đo.")
-                            added -= rejected
+                        if unresolved:
+                            _update_pipeline(log_line=f"[Mật độ thoại] Còn {len(unresolved)} câu chưa đối chiếu được sau khi thử lại.")
+                        if checked["review"]:
+                            _update_pipeline(log_line=f"[Mật độ thoại] Loại {len(checked['review'])} câu không đạt đối chiếu.")
+                        added -= rejected
                         if not added:
-                            _update_pipeline(log_line="[Mật độ thoại] Dừng bổ sung vì lượt vừa rồi không có câu đạt đối chiếu.")
+                            reason = ("chưa đối chiếu đủ sau khi thử lại" if unresolved
+                                      else "các câu mới đều đã kiểm tra và bị loại")
+                            _update_pipeline(log_line=f"[Mật độ thoại] Dừng bổ sung vì {reason}. Giữ bản thoại hiện tại.")
                             break
                         by_chapter = {}
                         for category in ("matches", "review", "contextual"):
@@ -9953,6 +9964,8 @@ def _execute_longform_vlog_pipeline(
                             else:
                                 _update_pipeline(log_line="[Mật độ thoại] Giữ bản trước vì lượt thử không tăng độ phủ ổn định.")
                                 break
+                        if unresolved:
+                            break
                 except PipelineCancelledError:
                     raise
                 except (HTTPException, ValueError, RuntimeError, OSError) as exc:

@@ -137,6 +137,8 @@ def align_narration_to_frames(
             except Exception:
                 check_cancelled()
                 failed = True
+                if positions is not None:
+                    continue
                 break
             seen: set[tuple[int, int]] = set()
             for item in data["lines"]:
@@ -150,13 +152,16 @@ def align_narration_to_frames(
                 status = item.get("status")
                 if status not in ("matched", "review", "general", "filler"):
                     continue
+                frame_id = item.get("frame_id")
+                frame = evidence.get(frame_id) if isinstance(frame_id, str) else None
+                if positions is not None and status == "matched" and (not frame or frame["chapter_index"] != chapter):
+                    # An invalid reference is an incomplete result, eligible for retry.
+                    continue
                 seen.add((chapter, line))
                 source = by_line[chapter][line]
                 if status == "general":
                     report["contextual"].append({"chapter": chapter, "line": line})
                     continue
-                frame_id = item.get("frame_id")
-                frame = evidence.get(frame_id) if isinstance(frame_id, str) else None
                 window = source["window"]
                 in_window = not window or (frame and frame["shown_sec"] < window[1] and frame["tl_end"] > window[0])
                 if status == "matched" and frame and frame["chapter_index"] == chapter and in_window:
@@ -178,6 +183,24 @@ def align_narration_to_frames(
     if positions is None:
         script["narration_alignment"] = report
     return report, report["matches"] != previous.get("matches", [])
+
+
+def review_added_narration(positions, review):
+    """Keep valid decisions and retry only unresolved lines once."""
+    categories = ("matches", "review", "contextual")
+    merged = {category: [] for category in categories}
+    remaining = set(positions)
+    for retry in (False, True):
+        if not remaining:
+            break
+        report = review(remaining.copy(), retry)
+        for category in categories:
+            for row in report[category]:
+                position = row["chapter"], row["line"]
+                if position in remaining:
+                    merged[category].append(row)
+                    remaining.remove(position)
+    return merged, remaining
 
 
 def place_visually_anchored_turns(
