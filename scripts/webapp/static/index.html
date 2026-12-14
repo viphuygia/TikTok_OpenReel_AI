@@ -3906,7 +3906,13 @@
     }
 
     async function api(url, options = {}) {
-      const resp = await fetch(url, options);
+      let resp;
+      try {
+        resp = await fetch(url, options);
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        throw new Error('Mất kết nối tới máy chủ (mạng LAN chập chờn, Safari tạm ngưng hoặc server vừa khởi động lại). Vui lòng thử lại.');
+      }
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         throw new Error(data.detail || data.message || `HTTP ${resp.status}`);
