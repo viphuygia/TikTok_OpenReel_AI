@@ -32,19 +32,19 @@ def register_production_tools(
             return {**idem_map[idem], "replayed": True}
 
         payload = dict(args.get("options") or {})
-        payload.setdefault("project_id", proj_dir.name)
-        if args.get("plan_id"):
-            payload["director_plan_id"] = str(args["plan_id"])
+        payload.pop("project_id", None)
+        payload["project_ids"] = [proj_dir.name]
         if args.get("aspect_ratio"):
             payload["aspect_ratio"] = str(args["aspect_ratio"])
         if args.get("quality"):
-            payload["video_quality"] = str(args["quality"])
+            payload["quality_preset"] = str(args["quality"])
 
         enqueue_res = job_service.enqueue_one_click(payload)
         record = {
             "accepted": True,
             "replayed": False,
             "project_id": proj_dir.name,
+            "plan_id": str(args.get("plan_id") or ""),
             "idempotency_key": idem,
             "queue_response": enqueue_res,
         }

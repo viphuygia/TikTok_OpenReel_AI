@@ -16,8 +16,8 @@ echo Health   : http://127.0.0.1:8765/health
 echo Bearer   : %OPENREEL_MCP_BEARER_TOKEN%
 echo.
 echo De dung voi ChatGPT Web/Plus, hay tro OpenAI Secure MCP Tunnel
-echo toi http://127.0.0.1:8765 va nhap Bearer Token o tren.
-echo Dong cua so nay hoac nhan Ctrl+C khi khong dung nua.
+echo toi http://127.0.0.1:8765, nhap URL dang https://^<tunnel-host^>/mcp
+echo va dan Bearer Token o tren. Dong cua so nay hoac Ctrl+C khi xong.
 echo ========================================================
 
 "%~dp003_voice_clone\venv\Scripts\python.exe" -m scripts.mcp_server --http --host 127.0.0.1 --port 8765 %*

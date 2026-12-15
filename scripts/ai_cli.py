@@ -268,13 +268,13 @@ _CODEX_BASE_INSTRUCTIONS = (
 )
 
 
-def _classify_codex_error(detail: str) -> Exception:
+def _classify_codex_error(detail: str, fallback_msg: str | None = None) -> Exception:
     low = (detail or "").lower()
     if any(term in low for term in ("usage limit", "quota", "rate limit", "429")):
         return CodexQuotaError("Codex CLI gặp giới hạn sử dụng.")
     if any(term in low for term in ("unauthorized", "401", "not logged in", "authentication")):
         return CodexAuthError("Codex CLI chưa xác thực trên máy chạy app.")
-    return RuntimeError(detail or "Codex CLI thất bại.")
+    return RuntimeError(fallback_msg or detail or "Codex CLI thất bại.")
 
 
 class CodexAppServerClient:
@@ -587,7 +587,7 @@ def _call_codex_exec(
             raise RuntimeError("Không khởi chạy được Codex CLI trên máy chạy app.") from exc
         if result.returncode:
             detail = (result.stderr or result.stdout).lower()
-            raise _classify_codex_error(detail or f"Codex CLI thất bại (mã {result.returncode}).")
+            raise _classify_codex_error(detail, fallback_msg=f"Codex CLI thất bại (mã {result.returncode}).")
         response = output.read_text(encoding="utf-8").strip() if output.exists() else ""
         if not response:
             raise RuntimeError("Codex CLI không trả kết quả.")

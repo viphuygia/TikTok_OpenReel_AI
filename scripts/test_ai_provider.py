@@ -182,6 +182,13 @@ class AIProviderTests(unittest.TestCase):
                     ai_cli.call_codex_cli("hi")
                 exec_m.assert_not_called()
 
+    def test_codex_exec_concise_generic_error(self) -> None:
+        with patch("ai_cli._resolve_codex", return_value=(["codex.exe"], "Codex")), \
+             patch("ai_cli.subprocess.run", return_value=SimpleNamespace(returncode=2, stdout="", stderr="huge noisy trace")):
+            with self.assertRaises(RuntimeError) as ctx:
+                ai_cli._call_codex_exec("hi")
+            self.assertEqual(str(ctx.exception), "Codex CLI thất bại (mã 2).")
+
 
 if __name__ == "__main__":
     unittest.main()

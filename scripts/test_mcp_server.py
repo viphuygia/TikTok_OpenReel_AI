@@ -18,7 +18,8 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from mcp_server.security import MCPSecurityConfig  # noqa: E402
-from mcp_server.server import create_default_dispatcher, create_http_app  # noqa: E402
+from mcp_server.server import PROTOCOL_VERSION, create_default_dispatcher, create_http_app  # noqa: E402
+from webapp.app import OneClickPipelineReq  # noqa: E402
 
 
 EXPECTED_TOOLS = {
@@ -214,7 +215,13 @@ class MCPServerTests(unittest.TestCase):
             cfg = MCPSecurityConfig(read_only=False, audit_log_path=audit_log, bearer_token="tok-123")
             disp = create_default_dispatcher(projects_root=projects, repo_root=repo, security_cfg=cfg)
 
-            with patch("director_services.ProductionJobService.enqueue_one_click", return_value={"queued": True}) as enq_m:
+            captured_payloads: list[dict] = []
+
+            def fake_enqueue(payload: dict) -> dict:
+                captured_payloads.append(payload)
+                return {"queued": True}
+
+            with patch("director_services.ProductionJobService.enqueue_one_click", side_effect=fake_enqueue) as enq_m:
                 r1 = disp.handle_message(
                     {
                         "jsonrpc": "2.0",
@@ -222,7 +229,13 @@ class MCPServerTests(unittest.TestCase):
                         "method": "tools/call",
                         "params": {
                             "name": "start_production_job",
-                            "arguments": {"project_id": "hue_vlog", "idempotency_key": "job-uniq-1"},
+                            "arguments": {
+                                "project_id": "hue_vlog",
+                                "idempotency_key": "job-uniq-1",
+                                "plan_id": "plan-abc",
+                                "quality": "4k",
+                                "aspect_ratio": "16:9",
+                            },
                         },
                     }
                 )
@@ -233,11 +246,23 @@ class MCPServerTests(unittest.TestCase):
                         "method": "tools/call",
                         "params": {
                             "name": "start_production_job",
-                            "arguments": {"project_id": "hue_vlog", "idempotency_key": "job-uniq-1"},
+                            "arguments": {
+                                "project_id": "hue_vlog",
+                                "idempotency_key": "job-uniq-1",
+                                "quality": "4k",
+                            },
                         },
                     }
                 )
             enq_m.assert_called_once()
+            sent_payload = captured_payloads[0]
+            self.assertEqual(sent_payload["project_ids"], ["hue_vlog"])
+            self.assertEqual(sent_payload["quality_preset"], "4k")
+            self.assertNotIn("project_id", sent_payload)
+            self.assertNotIn("video_quality", sent_payload)
+            validated_req = OneClickPipelineReq(**sent_payload)
+            self.assertEqual(validated_req.project_ids, ["hue_vlog"])
+            self.assertEqual(validated_req.quality_preset, "4k")
             self.assertFalse(json.loads(r1["result"]["content"][0]["text"])["replayed"])
             self.assertTrue(json.loads(r2["result"]["content"][0]["text"])["replayed"])
 
@@ -248,11 +273,12 @@ class MCPServerTests(unittest.TestCase):
             )
             self.assertFalse(json.loads(cap_res["result"]["content"][0]["text"])["style_dna_present"])
 
-            # HTTP Bearer Auth enforcement
+            # HTTP Bearer Auth enforcement & Streamable HTTP batch/405 behavior
             app = create_http_app(disp, bearer_token="tok-123")
             client = TestClient(app)
             self.assertEqual(client.get("/health").status_code, 200)
             self.assertEqual(client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code, 401)
+            self.assertEqual(client.get("/mcp", headers={"Authorization": "Bearer tok-123"}).status_code, 405)
             self.assertEqual(
                 client.post(
                     "/mcp",
@@ -267,7 +293,21 @@ class MCPServerTests(unittest.TestCase):
                 json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
             )
             self.assertEqual(ok_http.status_code, 200)
+            self.assertEqual(ok_http.headers.get("mcp-protocol-version"), PROTOCOL_VERSION)
             self.assertEqual(ok_http.json()["result"], {})
+
+            batch_http = client.post(
+                "/mcp",
+                headers={"Authorization": "Bearer tok-123"},
+                json=[
+                    {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+                    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                    {"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
+                ],
+            )
+            self.assertEqual(batch_http.status_code, 200)
+            batch_data = batch_http.json()
+            self.assertEqual([item["id"] for item in batch_data], [2, 3])
 
     def test_stdio_subprocess_end_to_end(self) -> None:
         with tempfile.TemporaryDirectory() as td:

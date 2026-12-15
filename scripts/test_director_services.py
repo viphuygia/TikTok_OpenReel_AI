@@ -28,7 +28,8 @@ class DirectorServicesTests(unittest.TestCase):
         (proj / "05_output").mkdir(parents=True, exist_ok=True)
         (proj / "project.json").write_text(json.dumps({"id": pid, "name": "Huế Tập 1"}), encoding="utf-8")
         (proj / "02_video_tho" / "clip01.mp4").write_bytes(b"mp4")
-        (proj / "02_video_tho" / "clip02.mov").write_bytes(b"mov")
+        (proj / "02_video_tho" / "day1").mkdir(exist_ok=True)
+        (proj / "02_video_tho" / "day1" / "clip02.mov").write_bytes(b"mov")
         (proj / "04_workspace" / "brand_brief.json").write_text(
             json.dumps({"product_name": "Vlog Huế", "series_id": "hue_s1", "series_name": "Ký sự Huế", "is_longform": True}),
             encoding="utf-8",
@@ -115,6 +116,9 @@ class DirectorServicesTests(unittest.TestCase):
             proj = self._make_sample_project(root, "proj_plan")
             svc = DirectorPlanService(projects_root=root)
 
+            short_keep = proj / "04_workspace" / "director_plan.json"
+            short_keep.write_text(json.dumps({"best_hook": "short_keep"}), encoding="utf-8")
+
             bad_clip = {"chapters": [{"title": "Intro", "clip_name": "khong_ton_tai.mp4", "narration": "Ok"}]}
             res_bad = svc.validate_director_plan("proj_plan", bad_clip)
             self.assertFalse(res_bad["valid"])
@@ -128,16 +132,18 @@ class DirectorServicesTests(unittest.TestCase):
             saved1 = svc.save_director_plan("proj_plan", good_v1, idempotency_key="req-001")
             self.assertTrue(saved1["saved"])
             self.assertFalse(saved1["replayed"])
-            self.assertTrue((proj / "04_workspace" / "director_plan.json").exists())
+            self.assertEqual(saved1["path_rel"], "04_workspace/mcp_director_plan.json")
+            self.assertTrue((proj / "04_workspace" / "mcp_director_plan.json").exists())
 
             replay = svc.save_director_plan("proj_plan", good_v1, idempotency_key="req-001")
             self.assertTrue(replay["replayed"])
             self.assertEqual(replay["plan_id"], saved1["plan_id"])
 
-            good_v2 = {"chapters": [{"title": "Tập mới", "clip_name": "clip02.mov", "narration": "Tiếp tục"}]}
+            good_v2 = {"chapters": [{"title": "Tập mới", "clip_name": "day1/clip02.mov", "narration": "Tiếp tục"}]}
             saved2 = svc.save_director_plan("proj_plan", good_v2, idempotency_key="req-002")
             self.assertNotEqual(saved2["plan_id"], saved1["plan_id"])
-            self.assertTrue((proj / "04_workspace" / "director_plan.prev.json").exists())
+            self.assertTrue((proj / "04_workspace" / "mcp_director_plan.prev.json").exists())
+            self.assertEqual(json.loads(short_keep.read_text(encoding="utf-8")), {"best_hook": "short_keep"})
 
     def test_style_service_and_production_job_http_client(self) -> None:
         with tempfile.TemporaryDirectory() as td:

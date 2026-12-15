@@ -184,6 +184,12 @@ def create_http_app(dispatcher: MCPDispatcher, *, bearer_token: str) -> FastAPI:
     def health() -> dict[str, Any]:
         return {"ok": True, "server": SERVER_INFO, "tools": len(dispatcher.tool_names)}
 
+    @app.get("/mcp")
+    def mcp_sse_not_supported(request: Request) -> Response:
+        if not verify_bearer_token(request.headers.get("authorization"), bearer_token):
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        return Response(status_code=405, headers={"Allow": "POST"})
+
     @app.post("/mcp")
     async def mcp_endpoint(request: Request) -> Response:
         if not verify_bearer_token(request.headers.get("authorization"), bearer_token):
@@ -193,13 +199,32 @@ def create_http_app(dispatcher: MCPDispatcher, *, bearer_token: str) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=400, detail="Invalid JSON") from exc
 
+        headers = {"Mcp-Protocol-Version": PROTOCOL_VERSION}
+        if isinstance(payload, list):
+            if not payload:
+                raise HTTPException(status_code=400, detail="Empty JSON-RPC batch")
+            responses = [
+                resp
+                for item in payload
+                if (resp := dispatcher.handle_message(item)) is not None
+            ]
+            if not responses:
+                return Response(status_code=202, headers=headers)
+            return Response(
+                content=json.dumps(responses, ensure_ascii=False),
+                media_type="application/json",
+                status_code=200,
+                headers=headers,
+            )
+
         resp = dispatcher.handle_message(payload)
         if resp is None:
-            return Response(status_code=202)
+            return Response(status_code=202, headers=headers)
         return Response(
             content=json.dumps(resp, ensure_ascii=False),
             media_type="application/json",
             status_code=200,
+            headers=headers,
         )
 
     return app

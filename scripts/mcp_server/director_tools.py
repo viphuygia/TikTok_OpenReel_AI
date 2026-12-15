@@ -42,7 +42,7 @@ def register_director_tools(
         },
         {
             "name": "submit_director_plan",
-            "description": "Lưu DirectorPlan hợp lệ vào 04_workspace/director_plan.json (tự backup bản cũ và chống ghi trùng bằng idempotency_key).",
+            "description": "Lưu DirectorPlan hợp lệ vào 04_workspace/mcp_director_plan.json (tự backup bản cũ và chống ghi trùng bằng idempotency_key).",
             "inputSchema": {
                 "type": "object",
                 "properties": {

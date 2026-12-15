@@ -63,7 +63,7 @@ def _write_json_atomic(path: Path, data: Any) -> None:
 def _count_media_files(directory: Path) -> int:
     if not directory.exists() or not directory.is_dir():
         return 0
-    return sum(1 for p in directory.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+    return sum(1 for p in directory.rglob("*") if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
 
 
 class ProjectService:
@@ -253,7 +253,12 @@ class DirectorPlanService:
         brief = _read_json_safe(proj_dir / "04_workspace" / "brand_brief.json", {}) or {}
         banned = style_dna.get_effective_banned_words(brief)
         raw_dir = proj_dir / "02_video_tho"
-        available_clips = {p.name for p in raw_dir.iterdir() if p.is_file()} if raw_dir.exists() else set()
+        available_clips: set[str] = set()
+        if raw_dir.exists():
+            for p in raw_dir.rglob("*"):
+                if p.is_file():
+                    available_clips.add(p.name)
+                    available_clips.add(p.relative_to(raw_dir).as_posix())
 
         def _check_text(label: str, text: Any) -> str:
             raw_s = str(text or "").strip()
@@ -312,9 +317,9 @@ class DirectorPlanService:
         if not validation["valid"]:
             raise ValueError("; ".join(validation["errors"]))
 
-        target = ws / "director_plan.json"
+        target = ws / "mcp_director_plan.json"
         if target.exists():
-            backup = ws / "director_plan.prev.json"
+            backup = ws / "mcp_director_plan.prev.json"
             backup.write_bytes(target.read_bytes())
 
         payload_bytes = json.dumps(plan, ensure_ascii=False, sort_keys=True).encode("utf-8")
@@ -332,7 +337,7 @@ class DirectorPlanService:
             "replayed": False,
             "plan_id": plan_id,
             "plan_version": wrapped["schema_version"],
-            "path_rel": "04_workspace/director_plan.json",
+            "path_rel": "04_workspace/mcp_director_plan.json",
             "warnings": validation["warnings"],
         }
         idem_map[idem] = record

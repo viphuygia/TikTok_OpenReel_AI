@@ -1700,6 +1700,11 @@ def call_gemini_multimodal(
     response_mime_type: str | None = None,
     timeout: int = 120,
 ) -> str:
+    if not str(api_key or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Chưa nhập Gemini API Key. Hãy bấm vào badge AI trên Header để nhập key hoặc dùng Antigravity (/hoc-phong-cach, /dung-tiktok).",
+        )
     model_id = (model or "gemini-2.5-flash").strip()
     effort_key = effort if effort in GEMINI_EFFORT_BUDGET else "medium"
     call = _record_ai_call(
