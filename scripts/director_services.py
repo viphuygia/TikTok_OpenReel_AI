@@ -177,6 +177,55 @@ class MediaIntelService:
             "scenes": scenes,
         }
 
+    def build_scene_inspection(
+        self,
+        project_id: str,
+        clip_name: str,
+        *,
+        out_dir: Path | None = None,
+        sample_fractions: tuple[float, ...] = (0.1, 0.3, 0.5, 0.7, 0.9),
+    ) -> dict[str, Any]:
+        proj_dir = resolve_safe_project_dir(project_id, self.projects_root)
+        cname = str(clip_name or "").strip()
+        if not cname or cname in (".", "..") or any(sep in cname for sep in ("/", "\\", ":")):
+            raise ValueError("Tên clip không hợp lệ.")
+        raw_dir = (proj_dir / "02_video_tho").resolve()
+        clip_path = (raw_dir / cname).resolve()
+        try:
+            in_raw = clip_path.is_relative_to(raw_dir)
+        except AttributeError:
+            in_raw = str(clip_path).lower().startswith(str(raw_dir).lower() + os.sep)
+        if not in_raw or not clip_path.is_file():
+            raise ValueError(f"Không tìm thấy clip `{cname}` trong 02_video_tho.")
+
+        duration_sec = 2.0
+        overview = self.get_media_overview(project_id, include_trash=True)
+        for sc in overview["scenes"]:
+            if sc["clip_name"] == cname and sc["duration_sec"] > 0:
+                duration_sec = sc["duration_sec"]
+                break
+
+        target_dir = Path(out_dir) if out_dir else (proj_dir / "04_workspace" / "frames" / "inspect")
+        out_jpg = target_dir / f"inspect_{clip_path.stem}.jpg"
+
+        import longform_vlog  # local import keeps lightweight startup
+
+        result = longform_vlog.build_scene_inspection_sheet(
+            clip_path,
+            duration_sec=duration_sec,
+            out_path=out_jpg,
+            sample_fractions=sample_fractions,
+        )
+        if not result:
+            raise RuntimeError(f"Không trích xuất được khung hình kiểm tra cho `{cname}`.")
+        return {
+            "schema_version": "1.0",
+            "project_id": proj_dir.name,
+            "clip_name": cname,
+            "image_path": str(result["path"]),
+            "frames": result["frames"],
+        }
+
 
 class DirectorPlanService:
     """Validates and stores project-scoped Director Plans with idempotency and backup."""

@@ -1091,6 +1091,41 @@ def _inspect_clip_visual_quality(clip_path: Path, duration_sec: float) -> tuple[
         cap.release()
 
 
+def compute_audio_energy_profile(
+    pcm_f32: np.ndarray,
+    sample_rate: int = 16000,
+) -> dict[str, Any]:
+    """Compute lightweight CPU DSP audio energy metrics without extra VRAM models."""
+    arr = np.asarray(pcm_f32, dtype=np.float32).ravel()
+    if arr.size == 0 or sample_rate <= 0:
+        return {
+            "rms_db": -96.0,
+            "peak_db": -96.0,
+            "silence_ratio": 1.0,
+            "dynamic_range_db": 0.0,
+            "high_energy": False,
+        }
+    arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
+    rms = float(np.sqrt(np.mean(np.square(arr))))
+    peak = float(np.max(np.abs(arr)))
+    rms_db = round(20.0 * math.log10(max(rms, 1e-5)), 2)
+    peak_db = round(20.0 * math.log10(max(peak, 1e-5)), 2)
+
+    hop = max(1, int(sample_rate * 0.1))
+    n_frames = max(1, arr.size // hop)
+    trimmed = arr[: n_frames * hop].reshape(n_frames, hop) if arr.size >= hop else arr.reshape(1, -1)
+    frame_rms = np.sqrt(np.mean(np.square(trimmed), axis=1))
+    silence_ratio = round(float(np.mean(frame_rms < 0.01)), 3)
+    dynamic_range_db = round(max(0.0, peak_db - rms_db), 2)
+    return {
+        "rms_db": rms_db,
+        "peak_db": peak_db,
+        "silence_ratio": silence_ratio,
+        "dynamic_range_db": dynamic_range_db,
+        "high_energy": bool(rms_db > -20.0 or peak_db > -6.0),
+    }
+
+
 def analyze_project_media_intel(
     ordered_clips: list[dict[str, Any]],
     cache_dir: Path | str | None = None,
@@ -1284,7 +1319,9 @@ def analyze_project_media_intel(
                 pcm = subprocess.check_output(
                     [ffmpeg_bin, "-v", "error", "-i", name, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
                     timeout=max(45, float(entry.get("duration_sec") or 0)/15), stderr=subprocess.DEVNULL)
-                entry["foreground_v2"] = detect_foreground_audio(np.frombuffer(pcm, dtype=np.float32))
+                pcm_arr = np.frombuffer(pcm, dtype=np.float32)
+                entry["foreground_v2"] = detect_foreground_audio(pcm_arr)
+                entry["audio_profile_v1"] = compute_audio_energy_profile(pcm_arr, sample_rate=16000)
                 dirty = True
             except (OSError, subprocess.SubprocessError, ImportError, RuntimeError, ValueError) as exc:
                 _emit_progress(i, total_n, f"Dùng mốc lời gốc đã chép · {type(exc).__name__}")
@@ -2150,6 +2187,65 @@ def _build_batch_contact_sheets(
                 }
             )
     return results
+
+
+def build_scene_inspection_sheet(
+    clip_path: str | Path,
+    duration_sec: float,
+    out_path: Path,
+    sample_fractions: tuple[float, ...] = (0.1, 0.3, 0.5, 0.7, 0.9),
+    tile_size: tuple[int, int] = (640, 360),
+) -> dict[str, Any] | None:
+    """Stitch up to 5 timestamped keyframes of a single scene into one inspection JPEG."""
+    cp = Path(clip_path)
+    dur = max(0.2, float(duration_sec or 0.0))
+    fractions = tuple(float(f) for f in sample_fractions[:5] if 0.0 <= float(f) <= 1.0) or (0.1, 0.3, 0.5, 0.7, 0.9)
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return None
+
+    tiles: list[tuple[int, float, Image.Image]] = []
+    with tempfile.TemporaryDirectory(prefix="openreel_inspect_") as td:
+        td_p = Path(td)
+        for idx, frac in enumerate(fractions, start=1):
+            seek_t = round(min(max(0.0, dur - 0.05), dur * frac), 2)
+            tmp_jpg = td_p / f"k_{idx}.jpg"
+            if _extract_clip_preview_frame_jpg(str(cp), dur, tmp_jpg, seek_sec=seek_t):
+                try:
+                    with Image.open(tmp_jpg) as im:
+                        tiles.append((idx, seek_t, im.convert("RGB")))
+                except Exception:
+                    pass
+    if not tiles:
+        return None
+
+    tw, th = max(160, int(tile_size[0])), max(90, int(tile_size[1]))
+    cols = min(len(tiles), 3)
+    rows = (len(tiles) + cols - 1) // cols
+    sheet = Image.new("RGB", (tw * cols, th * rows), (18, 18, 22))
+    draw = ImageDraw.Draw(sheet)
+    frame_map: list[dict[str, Any]] = []
+
+    for i, (idx, ts, im) in enumerate(tiles):
+        r, c = divmod(i, cols)
+        x0, y0 = c * tw, r * th
+        im_fit = im.copy()
+        im_fit.thumbnail((tw, th), Image.Resampling.LANCZOS)
+        ox = x0 + (tw - im_fit.width) // 2
+        oy = y0 + (th - im_fit.height) // 2
+        sheet.paste(im_fit, (ox, oy))
+        lbl = f"T{idx} @ {ts:.2f}s"
+        draw.rectangle([x0 + 8, y0 + 8, x0 + min(tw - 8, 12 + len(lbl) * 7), y0 + 28], fill=(0, 0, 0))
+        draw.text((x0 + 12, y0 + 12), lbl, fill=(255, 229, 92))
+        frame_map.append({"frame_id": f"T{idx}", "timestamp_sec": ts})
+
+    out_jpg = Path(out_path)
+    out_jpg.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(str(out_jpg), format="JPEG", quality=88)
+    if not out_jpg.exists() or out_jpg.stat().st_size == 0:
+        return None
+    return {"path": out_jpg, "clip_name": cp.name, "frames": frame_map}
 
 
 _SFX_TAG_RE = re.compile(r"\[SFX:([a-z0-9_]+)\]", re.IGNORECASE)
