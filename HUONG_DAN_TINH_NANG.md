@@ -1,0 +1,154 @@
+# Hướng Dẫn Tính Năng & Từ Điển Chỉ Số — TikTok OpenReel AI
+
+> **Cập nhật theo mã nguồn:** commit `1688b9e` (2026-12-15)  
+> **Mục đích tài liệu:** Dùng để tra cứu nhanh cách hoạt động, ý nghĩa các nút bấm và thông số trên giao diện Dashboard của **TikTok OpenReel AI**, hoặc đính kèm cho **Gemini Chat / Gemini Gem** giải đáp trực tiếp mà không cần đọc mã nguồn.
+>
+> **Quy tắc dành cho AI đọc tài liệu này:**
+> 1. Chỉ trả lời dựa trên nội dung đã ghi trong tài liệu này.
+> 2. Nếu người dùng hỏi một nút bấm, chỉ số hoặc hành vi chưa được đề cập ở đây, phải nói rõ là *"tài liệu phiên bản `1688b9e` chưa ghi chi tiết mục này"*, tuyệt đối không tự suy đoán.
+> 3. Trả lời bằng **Tiếng Việt**, ngắn gọn, đúng tên nhãn xuất hiện trên giao diện.
+
+---
+
+## 1. Tổng Quan & Phân Biệt 2 Luồng Sản Xuất
+
+TikTok OpenReel AI chạy local trên Windows (`03_voice_clone/venv` + Web Dashboard cổng `8000`, quản lý được trên PC và iPhone Safari qua LAN/Tunnel). Hệ thống tách rõ **2 luồng dựng video**:
+
+| Tiêu chí | Clip Ngắn (TikTok / Shopee / Story) | Clip Dài (Vlog Gia Đình / Du Lịch / Series) |
+|---|---|---|
+| **Mục tiêu** | Bán hàng, review sản phẩm có giỏ hàng, hoặc story ngắn | Kể chuyện theo dòng thời gian thực tế, kỷ niệm, nhiều chương |
+| **Thời lượng** | `15s`, `25s`, `30s`, `45s`, `60s` (+ tùy chỉnh ngắn) | `2p` (`120s`), `3p` (`180s`), `5p` (`300s`), `10p`, `15p`, `20p`, hoặc **Theo tổng clip thô** |
+| **Nguồn nội dung** | **Brief Nhãn Hàng** (bán hàng) hoặc **Mô tả Video / Story** (không chèn giỏ hàng) | **AI Brief / Bối cảnh Vlog**, ảnh đại diện các chương, thoại gốc trong clip |
+| **Engine dựng** | Remotion Classic / Innovation Remotion / HyperFrames | FFmpeg Master (cắt cảnh + ghép nhạc/âm gốc + phụ đề ASS + lớp phủ Remotion) |
+| **Xuất đầu ra** | 9:16 dọc (từng giao diện đã chọn) | `9:16`, `16:9`, hoặc **Cả 2: 16:9 + 9:16** (xuất tuần tự + bản xem nhanh 480p) |
+
+---
+
+## 2. Từ Điển Chỉ Số, Nhãn & Thông Báo Trên Màn Hình
+
+Đây là bảng tra cứu các thông số hay gặp ở **Chi tiết cấu hình đã render**, **Kho Video**, **Nhật ký** và **Thanh trạng thái hệ thống**:
+
+### A. Nhóm chỉ số Độ phủ lời AI & Căn lời theo cảnh (Vlog Dài)
+
+| Cụm chữ trên màn hình | Ý nghĩa thực tế & Cách tính |
+|---|---|
+| **`Lời AI · X% B-roll`** | Tỷ lệ thời lượng giọng đọc AI thực tế phát đè lên phần **B-roll đủ điều kiện**. Phần đủ điều kiện là thời lượng chính của các chương **sau khi đã trừ** các đoạn có giọng người thật nói/hát trong video gốc và các mép an toàn đầu/cuối intro, chuyển chương, outro. |
+| **`Mục tiêu 75%`** | Ngưỡng mục tiêu của chế độ **🔥 Dồn dập** (`DENSE_TARGET = 0.75`, tức hướng tới phủ `75–85%` phần B-roll đủ điều kiện). |
+| **`Đạt` / `Chưa đạt`** | So sánh trực tiếp thời lượng giọng AI trên B-roll với `75%` của phần B-roll đủ điều kiện (`total_narrated_seconds >= total_broll_seconds * 0.75`). **Lưu ý:** Nếu video gốc có quá nhiều đoạn thoại thật xen kẽ khiến các khoảng trống nhỏ bị chia vụn, chỉ số có thể dừng ở `~65–74%` (`Chưa đạt`) để tránh nhồi câu vô nghĩa hoặc nói quá nhanh — điều này là bình thường nếu nghe clip thấy tự nhiên. |
+| **`Y% toàn clip · Zs thoại`** | Tổng thời lượng giọng AI thực tế (`Zs`) chia cho **toàn bộ tổng thời lượng video** (bao gồm cả intro, outro và các đoạn giữ lời người thật nói). Nếu video có nhiều thoại thật, `% toàn clip` sẽ thấp hơn nhiều so với `% B-roll`. |
+| **`A/B lượt đã đặt`** | Kịch bản có `B` lượt thoại AI, nhưng khi xếp lên timeline thực tế đặt vừa `A` lượt mà không đè lên lời gốc được bảo vệ hay vi phạm khoảng nghỉ tối thiểu (`0.18s`). |
+| **`Chương N · P%`** | Tỷ lệ `%` phủ lời AI tính riêng trên phần B-roll đủ điều kiện của **Chương N**. Chương nào báo `không có B-roll đủ điều kiện` nghĩa là chương đó hầu như toàn thoại gốc được bảo vệ. |
+| **`Căn lời theo cảnh · X câu đã đối chiếu · Y câu đã dời`** | Bước kiểm tra bằng ảnh thật (`align_narration_to_frames`): AI đã xem contact sheet và đối chiếu `X` câu; trong đó `Y` câu được tự dời mốc phát cho khớp đúng khoảnh khắc hình ảnh xuất hiện (không tăng tốc giọng đọc). |
+| **`K câu cần duyệt`** | Số câu bị AI gắn nhãn `review` (câu có nhắc tới chi tiết hình ảnh nhưng không thấy rõ trong ảnh mẫu của chương) hoặc `filler` (câu chung chung/lặp ý). Nếu không bật chế độ bắt buộc duyệt tay, video vẫn xuất bản tốt nhất hiện có và liệt kê danh sách này để người dùng xem lại khi cần. |
+
+### B. Nhóm chỉ số Dùng AI, Hàng đợi & Phần cứng
+
+| Cụm chữ trên màn hình | Ý nghĩa thực tế |
+|---|---|
+| **`Dùng AI · N lượt gọi · M lượt dùng lại · T token đã ghi nhận`** | Nhật ký thống kê các bước gọi AI của riêng tác vụ đó (`Chọn cảnh`, `Viết kịch bản`, `Căn lời theo hình`, `Biên tập lời`, `Bổ sung lời thoại`, `Kiểm tra lời mới`, `Tiêu đề và mô tả đăng`). Số token hiển thị nếu CLI/API trả về thông số usage (`Codex CLI` / `Gemini API`); `Antigravity CLI` hoặc bản CLI không in usage sẽ ghi `Chưa có số liệu token`. |
+| **`⚠️ Cần xử lý`** | Khu vực gom các tác vụ bị lỗi gần đây để bạn bấm chạy tiếp từ chỗ lỗi, chạy lại từ đầu, hoặc bấm **Ẩn khỏi Cần xử lý** (chỉ ẩn thẻ cảnh báo, vẫn giữ nguyên lịch sử trong Nhật ký). |
+| **`⏸️ Đã dừng` vs `⚡ Cúp điện / Tắt đột ngột`** | `Đã dừng` là bạn chủ động dừng/tạm dừng; `Cúp điện / Tắt đột ngột` là tác vụ đang `running` khi máy tắt hoặc server khởi động lại. Cả hai đều giữ cấu hình cũ và ưu tiên chạy tiếp từ Checkpoint. |
+| **`F5 · CUDA sẵn sàng` / `FFmpeg · NVENC`** | Trạng thái GPU thực tế đã kiểm chứng trên máy chạy app (`F5-TTS` dùng CUDA để tạo giọng, `FFmpeg` dùng `h264_nvenc` để encode video). Nếu máy thiếu VRAM/driver không tương thích ở một khâu, app tự fallback khâu đó về CPU để không lỗi. |
+| **`Máy render · Vừa có thao tác` / thời gian nhàn rỗi** | Cho biết máy PC đang chạy app có ai đang dùng chuột/bàn phím hay đang rảnh. |
+| **`🚫 Từ Cấm Kỵ`** | Danh sách từ ngữ nhạy cảm / vi phạm quảng cáo toàn app (đồng bộ với `global_banned_words.json`). |
+| **`Mất kết nối tới máy chủ (...)`** | Xuất hiện trên Safari/trình duyệt (thay cho lỗi `Load failed` trước đây) khi mạng LAN chập chờn, Safari tạm ngưng kết nối lúc chờ phản hồi lâu, hoặc server vừa khởi động lại. |
+
+---
+
+## 3. Hướng Dẫn Cấu Hình Clip Dài (Vlog & Series)
+
+Các thiết lập trong popup **Cấu hình Tạo Video Auto** (`#auto-pipeline-modal`):
+
+### Bước 1 & 2: Chọn Project, Thời lượng, Chất lượng & Tỷ lệ
+- **Thời lượng (`longform-duration-mode`):**
+  - **`Theo mục tiêu`**: chọn mốc `2p`, `3p`, `5p` (khuyên dùng), `10p`, `15p`, `20p`. **Lưu ý quan trọng:** Hệ thống giữ sàn tối thiểu khoảng `3.5s` cho mỗi clip thô và bảo toàn các đoạn người thật đang nói để vlog không bị cắt vụn vô hồn — do đó khi project có rất nhiều clip thô, tổng thời lượng thực tế có thể dài hơn mốc mục tiêu đã chọn.
+  - **`Theo tổng clip thô`**: bám theo tổng độ dài nguyên liệu thô hiện có (tối đa trần `20 phút / 1200s`).
+- **Chất lượng (`longform-quality`):**
+  - `🔥 Tự động theo gốc` (giữ 4K nếu nguồn 4K), `💎 4K UHD`, `✨ 2K QHD`, `📺 Full HD 1080p`, `⚡ 480p Nháp`, `🚀 360p Siêu Nháp` (render nhanh để duyệt nội dung).
+  - Tùy chọn **Tự động tạo luôn bản xem nhanh 480p**: sau khi xuất bản chính (ví dụ 4K) sẽ tự chuyển mã thêm bản `480p` gọn nhẹ để review nhanh trên iPhone rồi mới sang tác vụ tiếp theo.
+- **Tỷ lệ khung hình (`auto-aspect-ratio`):**
+  - `📱 9:16 Dọc`, `🖥️ 16:9 Ngang`, hoặc `🔄 Cả 2: 16:9 + 9:16`.
+  - Khi chọn **Cả 2**, app dùng chung toàn bộ **Bước 1 (Timeline, Whisper, VAD)**, **Bước 2 (Kịch bản AI)** và **Bước 3 (Đối chiếu ảnh, F5-TTS, SRT)** cho cả 2 tỷ lệ, chỉ chạy riêng **Bước 4–5 (Render hình & xuất MP4)** cho từng tỷ lệ. (Nếu tạo 2 tác vụ tách rời `16:9` và `9:16`, chúng dùng checkpoint riêng theo từng tỷ lệ.)
+- **Video dọc đưa vào khung ngang `16:9` (`portrait-landscape-mode`):**
+  - `Tự động` / `Giữ toàn khung`: giữ nguyên toàn bộ khung hình dọc, thêm **hai bên nền đen tuyền (`black`)** để tránh mất đầu/mất cảnh và hòa liền với màn hình phát; không ảnh hưởng bản `9:16`.
+  - `Cắt tràn khung · giữa` hoặc `lệch trên`: phóng to cắt kín khung `16:9`; có thể chỉnh ghi đè riêng từng clip thô.
+
+### Bước 3: Cách kể (Vibe nội dung) & Màu sắc
+- **Vibe Vlog (`auto-content-vibe`):** Có thể chọn nhiều Vibe một lúc để xếp hàng loạt tác vụ tuần tự (`Dã ngoại`, `Du lịch`, `Vlog GenZ`, `Ẩm thực/Cafe`, `Daily Vlog`, `Tự do Sáng tạo`, `Thám tử điều tra`, `POV Hài hước`, `Phóng sự hiện trường`, `Điện ảnh sâu lắng`, `Podcast Trò Chuyện`, `Tranh Luận Cặp Đôi`, `Nhiệm Vụ Game`, `Review Phim Kịch Tính`, `Phim Tài Liệu Khám Phá`, `Hoài Niệm Phim Nhựa`).
+- **Màu video (`longform-color-mode`):** Mặc định là **`🌿 Giữ màu gốc`** (tắt filter màu Vibe để giữ màu thật của camera/iPhone); chỉ áp dụng chỉnh màu nếu chọn `🎬 Theo phong cách Vibe`.
+- **Bảng 2 màu chủ đạo (`longform-color-palette`):** Chọn `Tự động 2 màu theo Vibe` hoặc chọn sẵn 1 trong 6 cặp màu (`Vàng Hổ Phách + Hồng San Hô`, `Vàng Nắng + Xanh Trời`, `Cam Điện Ảnh + Xanh Ngọc`, `Hồng Đào + Xanh Bạc Hà`, `Xanh Lá + Vàng Nắng`, `Tím Neon + Xanh Cyan`) để đồng bộ màu nhấn giữa giọng chính và giọng phụ.
+
+### Bước 4: Giọng đọc, Nhịp cắt, Âm thanh, Phụ đề & Bảo mật
+- **Mật độ lời thoại (`auto-pacing-preset`):**
+  - `Tự động theo Vibe`, `Chậm rãi (Chill)`, `Năng động vừa`, `Nhanh (~145 từ/phút)`, `🔥 Dồn dập · Mục tiêu phủ 75–85% B-roll`.
+  - Ở chế độ **Dồn dập**, nếu lượt đầu chưa đủ `75%` B-roll, hệ thống tự đo các khoảng trống sạch (`>= 1.5s`), gọi AI viết thêm câu hợp ngữ cảnh (cấm bịa sự kiện, cấm tả khung hình máy móc), chỉ đối chiếu lại **các câu mới thêm** (thử lại tối đa 1 lần cho câu bị sót/timeout). Nếu lượt thêm không cải thiện độ phủ ổn định hoặc còn câu chưa xác minh được, app dừng bổ sung và **giữ bản âm thanh tốt nhất đã tạo**.
+- **Nhịp cắt cảnh (`auto-cut-pace`):** `Theo nhịp lời thoại`, `Thong thả (~7s/cảnh)`, `Vừa (~4–5s/cảnh)`, `Nhanh (~2–3s/cảnh)`.
+- **1 hoặc 2 giọng đọc (`auto-tts-engine` & `auto-secondary-voice`):**
+  - Hỗ trợ **F5-TTS Vietnamese Voice Clone** (`100% Offline` bằng GPU CUDA hoặc fallback CPU), **Edge TTS Neural** (Online), **Piper VAIS1000** (Offline dự phòng).
+  - Chế độ 2 giọng (`auto-dual-voice-mode`): `Đổi theo Chương`, `Xen kẽ từng đoạn`, `Đối thoại / Tung hứng 2 người` (ví dụ Huy & Vy, tùy chỉnh vai trò ở `auto-dialogue-persona`), hoặc `AI tự phân vai`.
+  - **Hiệu ứng nhân vật (`auto-speaker-badge-style`):** Tách riêng khỏi cách giao tiếp 2 người; gồm `Mũi tên vẽ tay`, `Tối giản + 3 chấm thoại`, `Ló đầu từ mép màn hình`, `Bật mép đúng câu · Chỉ vài lần` (tránh lặp dày đặc xuyên suốt clip).
+- **Âm thanh gốc & Nhạc nền (`longform-clip-audio-mode`, `auto-bgm-track`, `auto-bgm-volume`):**
+  - `Giữ âm gốc (Auto-Duck khi AI nói)` (mặc định giữ lời gốc nổi bật, tự dìm nhẹ khi giọng AI phát và có lọc tiếng ồn clip thô khi bật kiểm tra), `Giữ nguyên âm gốc 100%`, hoặc `Tắt âm thanh gốc`.
+  - Nhạc nền: `AI Tự Chọn` hoặc chọn/upload track riêng với các mức âm lượng `32%`, `13%`, `7%`, `4%`, `0%`.
+- **Phụ đề (`auto-subtitle-lang` & `longform-subtitle-style`):** Tiếng Việt, Song ngữ Việt–Anh (2 dòng), hoặc chỉ Tiếng Anh (giữ giọng đọc Việt). Có nút ẩn phụ đề cho video sạch.
+- **Mở đầu, Kết thúc, Clip chèn & Series Trailer:**
+  - Chọn **Opening Hook** (`Trailer Montage 4–6s` hoặc `Flash-Cut 2.8s`) với các kiểu Hook (`Tự động`, `Tương phản`, `Câu hỏi tò mò`, `Đỉnh điểm`), tránh để card Chương 1 đè lên màn hình Intro.
+  - Chọn **Clip chèn** Opening / Chuyển chương / Ending (hỗ trợ tự detect hoặc chỉ định riêng bản `9:16`) và kiểu chuyển cảnh (`fade`, `dissolve`, `smoothleft`, `slideleft`, `wipeleft`, `circleopen`, `zoomin`, `fadeblack`).
+  - Liên kết **Series nhiều tập**: tự động gắn nhãn tập (`Tập X/N`), tóm tắt tập trước và lấy cảnh **Trailer tập tiếp theo** dựa theo thứ tự tập đã lưu trong Series.
+- **Bảo mật Che Mặt & Biển Số:**
+  - **Che mặt (YuNet + SFace):** `Chỉ che mặt được chọn` hoặc `Giữ mặt đã chọn — Che người khác`; kiểu che `Làm mờ mịn (Gaussian)`, `Ô vuông (Mosaic)` hoặc **Sticker Emoji động** (23 lựa chọn icon động/ngẫu nhiên); tùy chỉnh vùng đệm (`1.25x` / `1.45x`), thời gian giữ khung (`0.25s–1.5s`) và khoảng giây **bỏ che** nếu nhận nhầm.
+  - **Che biển số xe (YOLO ONNX):** `Che tất cả`, `Chỉ che biển được chọn`, hoặc `Giữ biển đã chọn — Che biển khác`; kiểu `Mosaic`, `Gaussian`, hoặc `Khối tối (Solid)`.
+
+---
+
+## 4. Hướng Dẫn Cấu Hình Clip Ngắn (TikTok / Shopee / Story)
+
+1. **Nguồn nội dung (mục `0B`, tách biệt hoàn toàn với Vlog dài):**
+   - **Brief Nhãn Hàng:** dùng cho clip bán hàng TikTok Shop / Shopee (sản phẩm, USP, giá, CTA, gắn giỏ hàng). Mỗi project lưu Brief độc lập.
+   - **Mô tả Video / Story:** dùng cho clip chia sẻ/kể chuyện sạch (không bán hàng, không chèn CTA giỏ hàng).
+2. **Thời lượng (`shortform-duration-sec`):** `15s`, `25s` (chuẩn TikTok Shop), `30s`, `45s`, `60s`.
+3. **Cách kể & Giao diện dựng (`auto-content-vibe` & `auto-output-style`):**
+   - Cách kể bán hàng chuyên biệt: `Theo DNA đã học`, `KOC Review`, `Săn Deal · Nhịp nhanh`, `Nỗi đau → Giải pháp`, `Test & so sánh thực tế`, `Beauty · Sạch sang`.
+   - Giao diện hình ảnh: `Classic · Tối giản`, `Kinetic Pop`, `Flash Sale`, `KOC · Thẻ review`, `So sánh Trước/Sau`, `Magazine`, `Neon Pulse` (có thể chọn nhiều phong cách để render tuần tự).
+   - **Sticker Lottie động & Phụ đề karaoke:** hỗ trợ tách nhịp lời nói, kiểm duyệt chữ nhạy cảm theo `Từ Cấm Kỵ`, phân tích phong cách kênh (`phong_cach_kenh.md` / `style_dna.json`).
+
+---
+
+## 5. Hàng Đợi, Tạm Dừng, Checkpoint & Chống Mất Dữ Liệu
+
+- **Hàng đợi (`LIVE_PIPELINE_QUEUE`):** Hỗ trợ xếp nhiều project, nhiều vibe, nhiều tỷ lệ trong cùng một lượt chạy; có thể sửa cấu hình/đổi màu gốc/đổi AI cho tác vụ đang chờ mà không làm xáo trộn tác vụ khác.
+- **Checkpoint từng bước:** Timeline (Bước 1), Kịch bản (Bước 2), Giọng đọc/Đối chiếu (Bước 3) và từng segment FFmpeg (Bước 4) đều có khóa chữ ký kiểm tra hợp lệ. Khi tiếp tục tác vụ **dừng dở** hoặc **cúp điện**, hệ thống chỉ chạy phần chưa xong; bạn cũng có thể chủ động chọn **chạy lại từ đầu** (vẫn giữ trạng thái tạm dừng các tác vụ sau nếu cần).
+- **Bảo vệ khi cúp điện / tắt máy đột ngột (`pipeline_job_history.json` & `pipeline_queue_state.json`):**
+  - Mọi lần lưu hàng đợi, nhật ký và cấu hình đều gọi `flush()` + `os.fsync()` trước khi thay thế file nguyên tử.
+  - Có file backup xoay vòng riêng trong `04_workspace/` (`pipeline_job_history.backup.json` và `pipeline_queue_state.backup.json`) lưu bản hợp lệ liền trước.
+  - Nếu sập nguồn làm phần đuôi JSON bị dính byte `\x00`, lần khởi động lại tiếp theo tự cắt phần lỗi, cứu toàn bộ các bản ghi hoàn chỉnh, sao lưu file hỏng vào `04_workspace/corrupt_recovery/`, và tự dựng lại hàng đợi FIFO từ nhật ký ở trạng thái **tạm dừng an toàn** (chờ bạn bấm `Tiếp tục hàng đợi`).
+
+---
+
+## 6. Cấu Hình AI (`Codex CLI`, `Antigravity (agy)`, `Gemini API`)
+
+- **Phân biệt cấu hình chung vs tác vụ cũ:** Cấu hình AI mặc định lưu dùng chung cho các tác vụ tạo mới (`ai_provider`, model, mức suy luận, `CLI dự phòng`), còn tác vụ đã vào hàng đợi trước đó giữ cấu hình đã chốt của riêng nó (có thể bấm thử lại bằng AI đang lưu hoặc cấu hình cũ).
+- **Codex CLI:** Tự nhận bản cài trên `PATH`, đi kèm **Codex Desktop** trên Windows, hoặc biến môi trường `OPENREEL_CODEX_PATH`; lấy danh sách model động + mức suy luận (`effort`). Thời gian test kết nối thường khoảng `5–8s`.
+- **Antigravity (`agy`):** Tự nhận `agy.exe`, lấy danh sách model động. Lưu ý mỗi lần test hoặc gọi `agy` thường mất khoảng `15–25s` để khởi động CLI và phản hồi; trên iPhone Safari qua LAN không nên tắt/chuyển ứng dụng giữa lúc đang chờ nút `Kiểm tra Antigravity`.
+- **CLI dự phòng (`ai_provider_fallback`):** Khi bật, nếu nhà cung cấp chính lỗi hoặc hết quota, hệ thống tự chuyển sang CLI còn lại để tránh gián đoạn hàng đợi qua đêm.
+
+---
+
+## 7. Phần Cứng GPU/CUDA, Update & Chuyển Máy
+
+- **Kiểm tra CUDA tự động khi khởi động (`gpu_runtime.py`):** Tải/xác minh lớp PyTorch CUDA và ONNX Runtime GPU riêng mà không phá hỏng venv đang chạy. App hiển thị trạng thái thực tế theo từng khâu (`F5`, `Biển số`, `FFmpeg NVENC`).
+- **Máy GPU 4GB vs 8GB:**
+  - `overlay_cuda` trên GPU chỉ bật khi VRAM trống sau dự phòng đủ (`spare >= 2400 MB`) và ở chế độ tài nguyên phù hợp; cắt scale CUDA 4K chỉ áp dụng cho nguồn SDR `yuv420p` chuẩn.
+  - Clip iPhone HDR/xoay hoặc máy VRAM 4GB có thể tự động chuyển một số filter về CPU fallback để đảm bảo ổn định, vì vậy tốc độ trên máy 4GB chậm hơn máy 8GB là bình thường.
+- **Cập nhật (`update.bat` / `updater.ps1`):** Chỉ đồng bộ mã nguồn từ GitHub `main`, **giữ nguyên** giọng mẫu trong `03_voice_clone/`, `global_banned_words.json`, `projects/`, cấu hình và file đã render.
+- **Chuyển máy & Đặt lại app (`settings_transfer.py` & `settings_reset.py`):**
+  - Xuất/nhập gói cấu hình + giọng mẫu + danh sách hướng dẫn copy `projects/` và `assets/insert_clips/` (bên nhận phải là bản app sạch).
+  - **Factory Reset** di chuyển dữ liệu cũ vào thư mục sao lưu phục hồi trước khi đặt lại sạch sẽ.
+
+---
+
+## 8. Mẹo Dùng Tài Liệu Này Với Gemini Chat / Gem (0 Token Lập Trình)
+
+1. Mở Gemini Web/App → tạo một **Gem** mới (hoặc đoạn chat mới) và đính kèm file **`HUONG_DAN_TINH_NANG.md`** này.
+2. Khi dùng app trên iPhone hoặc PC thấy chỉ số lạ hay nút khó hiểu, **chụp ảnh màn hình** gửi thẳng vào cuộc trò chuyện đó kèm câu hỏi ngắn (ví dụ: *"Giải thích các con số trong ảnh này giúp tôi"* hoặc *"Nếu tôi chọn Cả 2: 16:9 + 9:16 thì có gọi AI 2 lần không?"*).
+3. Khi app có đợt nâng cấp lớn về giao diện hoặc tính năng mới, chỉ cần yêu cầu cập nhật lại file `HUONG_DAN_TINH_NANG.md` theo các commit mới nhất rồi tải lại lên Gem.
