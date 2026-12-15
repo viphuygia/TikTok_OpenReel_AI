@@ -60,6 +60,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import gpu_runtime
 
 from ai_cli import CODEX_EFFORT_PATTERN, call_codex_cli, find_codex_cli, get_codex_cli_status, list_codex_models
+from ai_provider import AIProviderError, call_agy_provider, call_configured_cli_providers, call_gemini_api_provider
 from narration_coverage import DENSE_TARGET, MIN_FILL_SECONDS, apply_gap_suggestions, is_empty_commentary, prune_narration
 from narration_alignment import align_narration_to_frames, review_added_narration
 
@@ -1672,96 +1673,22 @@ def call_agy_cli(
     disable_slash_commands: bool = False,
     timeout: int = 300,
 ) -> dict[str, Any]:
-    agy_exe = find_agy_executable()
-    if not agy_exe:
-        raise HTTPException(
-            status_code=400,
-            detail="Không tìm thấy Antigravity CLI (`agy.exe`) trên máy. Hãy cài đặt Antigravity CLI hoặc dùng Gemini API Key.",
-        )
-
-    cmd: list[str] = [
-        agy_exe,
-        "-p",
-        prompt,
-        "--output-format",
-        "stream-json",
-        "--mode",
-        mode,
-        "--dangerously-skip-permissions",
-        "--print-timeout",
-        f"{timeout}s",
-    ]
-    model_clean = model.strip() if model else ""
-    if model_clean in ("gemini-3.8-flash-medium", "gemini-3.8-flash-high"):
-        model_clean = "gemini-4-hydrogen-medium"
-    if model_clean:
-        cmd.extend(["--model", model_clean])
-    has_effort_suffix = any(model_clean.endswith(f"-{lvl}") for lvl in AGY_EFFORT_LEVELS)
-    if effort and effort.strip() in AGY_EFFORT_LEVELS and not has_effort_suffix:
-        cmd.extend(["--effort", effort.strip()])
-    if disable_slash_commands:
-        cmd.append("--disable-slash-commands")
-
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(PROJECT_ROOT),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout + 20,
+        return dict(
+            call_agy_provider(
+                prompt,
+                executable=find_agy_executable(),
+                cwd=PROJECT_ROOT,
+                model=model,
+                effort=effort,
+                mode=mode,
+                disable_slash_commands=disable_slash_commands,
+                timeout=timeout,
+                valid_efforts=AGY_EFFORT_LEVELS,
+            )
         )
-    except subprocess.TimeoutExpired:
-        raise HTTPException(
-            status_code=504,
-            detail=f"Antigravity CLI vượt quá thời gian chờ ({timeout}s).",
-        )
-
-    result_payload: dict[str, Any] | None = None
-    last_text_deltas: list[str] = []
-    for raw_line in proc.stdout.splitlines():
-        raw_line = raw_line.strip()
-        if not raw_line.startswith("{"):
-            continue
-        try:
-            ev = json.loads(raw_line)
-        except Exception:
-            continue
-        if ev.get("event") == "step_update":
-            su = ev.get("step_update") or {}
-            if su.get("step_type") == "agent_response" and su.get("text_delta"):
-                last_text_deltas.append(str(su["text_delta"]))
-        elif ev.get("event") == "result" and isinstance(ev.get("result"), dict):
-            result_payload = ev["result"]
-
-    if proc.returncode != 0 and not result_payload:
-        err = (proc.stderr or proc.stdout or "").strip()[:500]
-        raise HTTPException(status_code=502, detail=f"Antigravity CLI lỗi (code {proc.returncode}): {err}")
-
-    if result_payload and result_payload.get("status") not in (None, "SUCCESS"):
-        raise HTTPException(
-            status_code=502,
-            detail=f"Antigravity CLI thất bại ({result_payload.get('status')}): {result_payload.get('error') or result_payload}",
-        )
-
-    response_text = ""
-    duration_sec = None
-    if result_payload:
-        response_text = str(result_payload.get("response") or "").strip()
-        duration_sec = result_payload.get("duration_seconds")
-    if not response_text:
-        response_text = "".join(last_text_deltas).strip()
-    if "[agy] print timeout" in proc.stdout and not response_text:
-        raise HTTPException(status_code=504, detail="Antigravity CLI hết thời gian chờ xử lý.")
-
-    return {
-        "response": response_text,
-        "duration_seconds": duration_sec,
-        "conversation_id": result_payload.get("conversation_id") if result_payload else None,
-        "usage": result_payload.get("usage") if result_payload else None,
-    }
+    except AIProviderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 def call_gemini_multimodal(
@@ -1773,51 +1700,31 @@ def call_gemini_multimodal(
     response_mime_type: str | None = None,
     timeout: int = 120,
 ) -> str:
-    key = api_key.strip()
-    if not key:
-        raise HTTPException(
-            status_code=400,
-            detail="Chưa nhập Gemini API Key. Hãy bấm vào badge AI trên Header để nhập key hoặc dùng Antigravity (/hoc-phong-cach, /dung-tiktok).",
-        )
     model_id = (model or "gemini-2.5-flash").strip()
     effort_key = effort if effort in GEMINI_EFFORT_BUDGET else "medium"
-
-    gen_cfg: dict[str, Any] = {"temperature": 0.4}
-    if response_mime_type:
-        gen_cfg["responseMimeType"] = response_mime_type
-    if any(tag in model_id for tag in ("2.5", "3")):
-        gen_cfg["thinkingConfig"] = {"thinkingBudget": GEMINI_EFFORT_BUDGET[effort_key]}
-
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={key}"
-    call = _record_ai_call("other", "gemini_api", model=model_id, effort=effort_key, status="error",
-                           image_count=sum("inline_data" in part or "inlineData" in part for part in parts))
-    resp = requests.post(
-        endpoint,
-        json={"contents": [{"parts": parts}], "generationConfig": gen_cfg},
-        headers={"Content-Type": "application/json"},
-        timeout=timeout,
+    call = _record_ai_call(
+        "other",
+        "gemini_api",
+        model=model_id,
+        effort=effort_key,
+        status="error",
+        image_count=sum("inline_data" in part or "inlineData" in part for part in parts),
     )
-    if resp.status_code >= 400:
-        try:
-            err_msg = resp.json().get("error", {}).get("message") or resp.text[:300]
-        except Exception:
-            err_msg = resp.text[:300]
-        raise HTTPException(status_code=502, detail=f"Gemini API lỗi ({resp.status_code}): {err_msg}")
-
-    data = resp.json()
-    _add_ai_usage(call, data.get("usageMetadata"))
-    candidates = data.get("candidates") or []
-    if not candidates:
-        raise HTTPException(status_code=502, detail=f"Gemini không trả về nội dung: {data}")
-    out_parts = candidates[0].get("content", {}).get("parts") or []
-    texts = [p.get("text", "") for p in out_parts if isinstance(p, dict) and p.get("text") and not p.get("thought")]
-    if not texts:
-        texts = [p.get("text", "") for p in out_parts if isinstance(p, dict) and p.get("text")]
-    result = "\n".join(texts).strip()
-    if not result:
-        raise HTTPException(status_code=502, detail="Gemini trả về phản hồi rỗng.")
+    try:
+        res = call_gemini_api_provider(
+            parts,
+            api_key=api_key,
+            model=model_id,
+            effort=effort_key,
+            effort_budgets=GEMINI_EFFORT_BUDGET,
+            response_mime_type=response_mime_type,
+            timeout=timeout,
+        )
+    except AIProviderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    _add_ai_usage(call, res.get("usage"))
     call["status"] = "ok"
-    return result
+    return str(res.get("response") or "")
 
 
 def select_representative_frames(frame_paths: list[Path], max_frames: int = 6) -> list[Path]:
@@ -2018,51 +1925,26 @@ def _call_configured_cli(
     codex_prompt: str | None = None, stage: str = "other", retry: bool = False, **options: Any,
 ) -> dict[str, Any]:
     cfg = _configured_ai()
-    selected = "codex" if cfg.get("ai_provider") == "codex" else "agy"
-    providers = [selected]
-    if cfg.get("ai_provider_fallback"):
-        providers.append("agy" if selected == "codex" else "codex")
     trace = _AI_JOB_TRACE.get()
-    last_error: Exception | None = None
-    for provider in providers:
-        model = str((cfg.get("codex_model") if provider == "codex" else options.get("model") or cfg.get("agy_model")) or "").strip()
-        effort = str((cfg.get("codex_effort") if provider == "codex" else options.get("effort") or cfg.get("agy_effort")) or "")
-        attempt = {"retry": retry, "fallback_from": selected if provider != selected else ""}
-        if trace is not None:
-            _check_pipeline_cancelled()
-        try:
-            if provider == "codex":
-                result = call_codex_cli(
-                    codex_prompt or prompt, images=images, schema=schema,
-                    model=str(cfg.get("codex_model") or "").strip(), effort=str(cfg.get("codex_effort") or ""),
-                    timeout=int(options.get("timeout") or 240),
-                )
-            else:
-                agy_options = {**options, "model": options.get("model") or cfg.get("agy_model"),
-                               "effort": options.get("effort") or cfg.get("agy_effort")}
-                agy_prompt = prompt
-                if images:
-                    agy_prompt += "\nẢnh đại diện đã chuẩn bị: " + ", ".join(str(path.resolve()) for path in images)
-                result = call_agy_cli(agy_prompt, **agy_options)
-                result.update(provider="agy_cli", model=agy_options["model"] or "", image_count=len(images))
-            if not str(result.get("response") or "").strip():
-                raise RuntimeError("AI CLI không trả lời.")
-        except (HTTPException, RuntimeError, ValueError, OSError) as exc:
-            last_error = exc
-            if trace is not None:
-                reason = str(getattr(exc, "detail", exc))[:180]
-                _record_ai_call(stage, provider + "_cli", model=model, effort=effort, status="error",
-                                reason=reason, image_count=len(images), **attempt)
-                _update_pipeline(log_line=f"[AI] {provider}_cli lỗi · {reason}")
-            continue
-        entry = _record_ai_call(stage, result["provider"], model=result.get("model") or model,
-                                effort=result.get("reported_effort") or effort, usage=result.get("usage"),
-                                image_count=result.get("image_count", 0), **attempt)
-        if trace is not None:
-            _update_pipeline(log_line=f"[AI] {entry['provider']} · {entry['image_count']} ảnh"
-                             + (f" · dự phòng từ {selected}" if provider != selected else ""))
-        return result
-    raise HTTPException(status_code=502, detail=str(getattr(last_error, "detail", last_error) or "AI CLI không phản hồi."))
+    try:
+        return call_configured_cli_providers(
+            prompt,
+            cfg=cfg,
+            codex_caller=call_codex_cli,
+            agy_caller=call_agy_cli,
+            images=images,
+            schema=schema,
+            codex_prompt=codex_prompt,
+            stage=stage,
+            retry=retry,
+            check_cancel=_check_pipeline_cancelled if trace is not None else None,
+            record_call=_record_ai_call,
+            log_cb=(lambda msg: _update_pipeline(log_line=msg)) if trace is not None else None,
+            extra_catch_errors=(HTTPException,),
+            **options,
+        )
+    except AIProviderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 def _longform_cli_request(prompt: str, images: tuple[Path, ...], cfg: dict[str, Any], timeout: int,
