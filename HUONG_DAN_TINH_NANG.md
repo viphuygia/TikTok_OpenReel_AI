@@ -152,3 +152,20 @@ Các thiết lập trong popup **Cấu hình Tạo Video Auto** (`#auto-pipeline
 1. Mở Gemini Web/App → tạo một **Gem** mới (hoặc đoạn chat mới) và đính kèm file **`HUONG_DAN_TINH_NANG.md`** này.
 2. Khi dùng app trên iPhone hoặc PC thấy chỉ số lạ hay nút khó hiểu, **chụp ảnh màn hình** gửi thẳng vào cuộc trò chuyện đó kèm câu hỏi ngắn (ví dụ: *"Giải thích các con số trong ảnh này giúp tôi"* hoặc *"Nếu tôi chọn Cả 2: 16:9 + 9:16 thì có gọi AI 2 lần không?"*).
 3. Khi app có đợt nâng cấp lớn về giao diện hoặc tính năng mới, chỉ cần yêu cầu cập nhật lại file `HUONG_DAN_TINH_NANG.md` theo các commit mới nhất rồi tải lại lên Gem.
+
+---
+
+## 9. Kết Nối MCP Server (Đồng Đạo Diễn Tương Tác — Tùy Chọn)
+
+App hỗ trợ song song **Workflow A** (bấm 1-Click Auto trên dashboard PC/iPhone Safari như bình thường) và **Workflow B** (nối **Modular Thin MCP Server — 9 tools** để trò chuyện chọn cảnh, viết/kiểm tra `DirectorPlan` rồi gửi job vào hàng đợi local).
+
+- **Dùng Local STDIO (Antigravity / Codex Desktop — Khuyên dùng vì không mở mạng, độ trễ thấp):**
+  - Trỏ cấu hình MCP Client tới file `start_mcp_stdio.bat` (hoặc thêm `--read-only` nếu chỉ muốn AI xem mà không gửi lệnh ghi).
+- **Dùng với ChatGPT Plus (HTTP + OpenAI Secure MCP Tunnel — Tùy chọn):**
+  1. Đảm bảo webapp chính đang chạy ở `http://127.0.0.1:8000`.
+  2. Chạy `start_mcp_http_tunnel.bat` — script tự sinh **Bearer Token** ngẫu nhiên theo phiên và chỉ lắng nghe tại `127.0.0.1:8765`.
+  3. Trỏ OpenAI Secure MCP Tunnel tới `http://127.0.0.1:8765` và dán Bearer Token vào phần xác thực trên ChatGPT. Đóng cửa sổ MCP khi dùng xong.
+- **Bảo vệ project riêng tư:**
+  - Chạy với `--read-only` (hoặc `OPENREEL_MCP_READ_ONLY=1`) để khóa toàn bộ lệnh lưu plan / đẩy hàng đợi.
+  - Thêm `"local_only": true` vào `project.json` hoặc `04_workspace/brand_brief.json` của project gia đình nhạy cảm để **chặn gửi bất kỳ khung hình JPEG nào** qua MCP (`get_visual_evidence`).
+  - Lịch sử mọi tool call qua MCP được ghi tóm tắt (không ghi token hay dữ liệu ảnh) tại `logs/mcp_audit.jsonl`.
