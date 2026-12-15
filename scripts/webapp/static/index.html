@@ -1286,7 +1286,7 @@
             </label>
             <label class="flex items-center gap-2 cursor-pointer text-cyan-200 font-semibold">
               <input id="chk-series-sync-identity" type="checkbox" checked onchange="renderSeriesIdentityPreview()" class="accent-cyan-500" />
-              <span>🎨 Đồng bộ Vibe, Khung tiêu đề, Phụ đề, Bảng màu &amp; Giọng cho cả Series</span>
+              <span>🎨 Đồng bộ Cấu hình chung &amp; Nhận diện (Thời lượng, 4K/Tỷ lệ, Vibe, Style, Giọng)</span>
             </label>
           </div>
         </div>
@@ -8849,14 +8849,22 @@
       const syncIdentity = document.getElementById('chk-series-sync-identity')?.checked !== false;
       if (!syncIdentity) {
         box.className = 'rounded-xl border border-zinc-700 bg-zinc-900/70 px-3 py-2 text-[11px] text-zinc-400';
-        box.textContent = 'Đang TẮT đồng bộ nhận diện: mỗi tập sẽ dùng cấu hình Vibe, khung tiêu đề, phụ đề và giọng đọc riêng hiện có.';
+        box.textContent = 'Đang TẮT đồng bộ chung: mỗi tập giữ nguyên Thời lượng, Chất lượng, Vibe, Khung tiêu đề và Giọng đọc riêng hiện có.';
         return;
       }
       const textOf = (id) => {
         const el = document.getElementById(id);
         return el?.options?.[el.selectedIndex]?.textContent?.trim() || el?.value || '';
       };
+      const durMode = document.getElementById('longform-duration-mode')?.value || 'target';
+      const durLabel = durMode === 'source'
+        ? 'Theo tổng clip thô'
+        : ('Mục tiêu ' + (textOf('longform-duration-sec') || '300s'));
       const chips = [
+        ['Thời lượng', durLabel],
+        ['Chất lượng', textOf('longform-quality')],
+        ['Tỷ lệ', textOf('auto-aspect-ratio')],
+        ['Mật độ thoại', textOf('auto-pacing-preset')],
         ['Vibe', textOf('auto-content-vibe')],
         ['Khung tiêu đề', textOf('longform-title-style')],
         ['Phụ đề', textOf('longform-subtitle-style')],
@@ -8866,7 +8874,7 @@
       const secVoice = document.getElementById('auto-secondary-voice')?.value;
       if (secVoice) chips.push(['Giọng 2', textOf('auto-secondary-voice')]);
       box.className = 'rounded-xl border border-cyan-500/30 bg-cyan-950/20 px-3 py-2 text-[11px] text-cyan-100 leading-relaxed';
-      box.innerHTML = `<div class="font-semibold text-cyan-200 mb-0.5">🎨 Bộ nhận diện sẽ khóa chung cho cả Series (lấy từ cấu hình đang chọn ở bảng ngoài):</div>` +
+      box.innerHTML = `<div class="font-semibold text-cyan-200 mb-0.5">🎨 Cấu hình chung sẽ đồng bộ cho cả Series (giữ nguyên Clip, Brief, Tiêu đề &amp; Che mặt riêng; vẫn chỉnh lẻ từng tab sau khi lưu được):</div>` +
         `<div class="text-zinc-200">${chips.map(([k, v]) => `<b>${escapeHtml(k)}:</b> ${escapeHtml(v)}`).join(' · ')}</div>`;
     }
 
@@ -9162,20 +9170,27 @@
           }),
         });
         state._seriesReview = res?.overall_review || '';
+        const sNameEl = document.getElementById('series-name-input');
+        if (sNameEl && !sNameEl.value.trim() && res?.series_name) {
+          sNameEl.value = res.series_name;
+        }
         const byId = {};
         (res?.episodes || []).forEach((x) => { byId[x.project_id] = x; });
         state._seriesEpisodes = arr.map((ep) => {
           const ai = byId[ep.project_id] || {};
+          const existingTitle = (ep.vlog_title || '').trim();
           return {
             ...ep,
+            vlog_title: existingTitle || (ai.vlog_title || '').trim(),
             episode_brief: ai.episode_brief ?? ep.episode_brief,
             episode_focus_note: ai.episode_focus_note ?? ep.episode_focus_note,
             prev_recap_hook: ai.prev_recap_hook ?? ep.prev_recap_hook,
             trailer_hook: ai.trailer_hook ?? ep.trailer_hook,
           };
         });
+        renderSeriesEpisodeList();
         renderSeriesAnalysisResult();
-        toast(`✨ Đã chia mạch & đánh giá liên kết ${arr.length} tập (${res?.ai_source || 'ai'})!`, 'success');
+        toast(`✨ Đã chia mạch & soạn tiêu đề cho ${arr.length} tập (${res?.ai_source || 'ai'})!`, 'success');
       } catch (e) {
         toast(e.message, 'error');
       } finally {
@@ -9208,6 +9223,14 @@
         title_style: basePayload.title_style,
         subtitle_style: basePayload.subtitle_style,
         color_palette: basePayload.color_palette,
+        target_duration_sec: basePayload.target_duration_sec,
+        auto_fit_duration: basePayload.auto_fit_duration,
+        quality_preset: basePayload.quality_preset,
+        aspect_ratio: basePayload.aspect_ratio,
+        pacing_preset: basePayload.pacing_preset,
+        cut_pace: basePayload.cut_pace,
+        subtitle_lang: basePayload.subtitle_lang,
+        disable_vibe_filter: basePayload.disable_vibe_filter,
         bgm_track: basePayload.bgm_track,
         insert_opening: basePayload.insert_opening,
         insert_opening_916: basePayload.insert_opening_916,

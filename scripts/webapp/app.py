@@ -12917,14 +12917,15 @@ def api_series_analyze_link(req: SeriesAnalyzeReq):
         "DANH SÁCH CÁC TẬP THEO THỨ TỰ:\n"
         + "\n".join(ep_desc_lines)
         + "\n\nYÊU CẦU BẮT BUỘC:\n"
-        "1. Đánh giá tổng thể độ liên kết giữa các tập (chỉ ra nguy cơ trùng ý mở/kết, gợi ý giữ mạch cảm xúc).\n"
+        "1. Gợi ý `series_name` ngắn gọn, giàu chất kể chuyện (<= 32 ký tự, không kèm số tập) và `overall_review` đánh giá tổng thể độ liên kết giữa các tập (chỉ ra nguy cơ trùng ý mở/kết, gợi ý giữ mạch cảm xúc).\n"
         "2. Chia vai rõ ràng cho TỪNG `project_id` đúng 1-1 như danh sách trên (TUYỆT ĐỐI giữ nguyên đúng chuỗi `project_id`):\n"
+        "   - `vlog_title`: tiêu đề riêng ngắn gọn cho tập này (<= 42 ký tự), đồng nhất khuôn mẫu và văn phong xuyên suốt tất cả các tập. TUYỆT ĐỐI KHÔNG viết lặp 'TẬP 1:', 'TẬP 2:', 'NGÀY 1:', 'NGÀY 2:' ở đầu tiêu đề (vì nhãn góc video đã hiện sẵn 'TẬP X/N'). Không bịa chi tiết ngoài Brief/ghi chú.\n"
         "   - `episode_brief`: 1-2 câu mô tả trọng tâm riêng của tập này (tách từ Brief chung + ghi chú tập, KHÔNG giẫm chân tập khác, KHÔNG tự bịa cảnh không có).\n"
         "   - `episode_focus_note`: 1 câu ngắn dặn AI viết kịch bản tập này cần nhấn mạnh điều gì & tránh lặp điều gì.\n"
         "   - `prev_recap_hook`: Tập 1 để rỗng `\"\"`; từ Tập 2 trở đi viết 1 câu mở đầu ngắn (10-18 từ) nối mạch tự nhiên từ tập trước.\n"
         "   - `trailer_hook`: Tập cuối để rỗng `\"\"`; các tập trước tập cuối viết 1 câu gợi mở cuối clip (10-18 từ) dẫn sang tập kế tiếp.\n"
         "3. Trả về DUY NHẤT JSON hợp lệ theo mẫu:\n"
-        '{"overall_review": "...", "episodes": [{"project_id": "...", "episode_brief": "...", "episode_focus_note": "...", "prev_recap_hook": "...", "trailer_hook": "..."}]}'
+        '{"series_name": "...", "overall_review": "...", "episodes": [{"project_id": "...", "vlog_title": "...", "episode_brief": "...", "episode_focus_note": "...", "prev_recap_hook": "...", "trailer_hook": "..."}]}'
     )
 
     cfg = load_config()
@@ -12979,6 +12980,7 @@ def api_series_analyze_link(req: SeriesAnalyzeReq):
                 "project_name": s["project_name"],
                 "prev_project_id": snaps[i - 1]["project_id"] if i > 0 else "",
                 "next_project_id": snaps[i + 1]["project_id"] if i < n_tot - 1 else "",
+                "vlog_title": str(ai_ep.get("vlog_title") or "").strip()[:60],
                 "episode_brief": ep_brief,
                 "episode_focus_note": ep_focus,
                 "prev_recap_hook": prev_hook,
@@ -12992,6 +12994,7 @@ def api_series_analyze_link(req: SeriesAnalyzeReq):
     return {
         "ok": True,
         "ai_source": ai_source,
+        "series_name": str(parsed.get("series_name") or "").strip()[:48],
         "overall_review": review,
         "episodes": out_eps,
     }
@@ -13046,6 +13049,8 @@ def api_series_save_links(req: SeriesSaveLinksReq):
             for ik in (
                 "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona",
                 "speaker_badge_style", "content_vibe", "title_style", "subtitle_style", "color_palette",
+                "target_duration_sec", "auto_fit_duration", "quality_preset", "aspect_ratio",
+                "pacing_preset", "cut_pace", "subtitle_lang", "disable_vibe_filter",
                 "bgm_track", "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
                 "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
                 "clip_audio_mode", "insert_title_on_opening",

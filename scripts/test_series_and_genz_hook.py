@@ -173,6 +173,14 @@ class SeriesAndGenzHookTest(unittest.TestCase):
                 "title_style": "frameless_cinematic",
                 "subtitle_style": "highlight_bold",
                 "color_palette": "gold_cyan",
+                "target_duration_sec": 300.0,
+                "auto_fit_duration": False,
+                "quality_preset": "4k",
+                "aspect_ratio": "both",
+                "pacing_preset": "turbo",
+                "cut_pace": "fast",
+                "subtitle_lang": "bilingual",
+                "disable_vibe_filter": True,
             },
             episodes=[
                 web_app.SeriesEpisodeSaveInput(project_id="ep1", vlog_title="RA TÀU SÁNG SỚM", episode_brief="Tập 1"),
@@ -188,6 +196,66 @@ class SeriesAndGenzHookTest(unittest.TestCase):
         self.assertEqual(ep2_cfg["secondary_voice_preset"], "f5_namminh_local")
         self.assertEqual(ep2_cfg["dual_voice_mode"], "dialogue")
         self.assertEqual(ep2_cfg["speaker_badge_style"], "speaker_pop_moments")
+        self.assertEqual(ep2_cfg["target_duration_sec"], 300.0)
+        self.assertFalse(ep2_cfg["auto_fit_duration"])
+        self.assertEqual(ep2_cfg["quality_preset"], "4k")
+        self.assertEqual(ep2_cfg["aspect_ratio"], "both")
+        self.assertEqual(ep2_cfg["pacing_preset"], "turbo")
+        self.assertEqual(ep2_cfg["subtitle_lang"], "bilingual")
+
+    def test_series_analyze_link_generates_uniform_titles_and_series_name(self):
+        self._make_ep("ep1", {"product_note": "Ngày 1 ra cảng"})
+        self._make_ep("ep2", {"product_note": "Ngày 2 lặn san hô"})
+        seen_prompts: list[str] = []
+
+        def fake_cli(prompt: str, **kwargs):
+            seen_prompts.append(prompt)
+            return {
+                "provider": "codex_cli",
+                "response": json.dumps({
+                    "series_name": "PHÚ QUÝ RỰC RỠ",
+                    "overall_review": "Mạch 2 tập rõ ràng.",
+                    "episodes": [
+                        {
+                            "project_id": "ep1",
+                            "vlog_title": "RA CẢNG SÁNG SỚM GẶP SÓNG",
+                            "episode_brief": "Khởi hành ra đảo.",
+                            "episode_focus_note": "Giữ năng lượng mở đầu.",
+                            "prev_recap_hook": "",
+                            "trailer_hook": "Ra tới đảo mới thấy bất ngờ.",
+                        },
+                        {
+                            "project_id": "ep2",
+                            "vlog_title": "LẶN BIỂN NGẮM SAN HÔ CỰC ĐÃ",
+                            "episode_brief": "Đi bè lặn biển.",
+                            "episode_focus_note": "Tránh lặp cảnh ăn sáng.",
+                            "prev_recap_hook": "Đặt chân lên đảo xong, hôm nay tụi mình ra bè.",
+                            "trailer_hook": "",
+                        },
+                    ],
+                }, ensure_ascii=False),
+            }
+
+        req = web_app.SeriesAnalyzeReq(
+            shared_brief="Chuyến đi Phú Quý 2 ngày",
+            episodes=[
+                web_app.SeriesEpisodeInput(project_id="ep1", note=""),
+                web_app.SeriesEpisodeInput(project_id="ep2", note=""),
+            ],
+        )
+        with patch.object(web_app, "get_project_root", side_effect=lambda pid: self.projects_dir / pid), \
+             patch.object(web_app, "_ai_cli_available", return_value=True), \
+             patch.object(web_app, "_call_configured_cli", side_effect=fake_cli):
+            res = web_app.api_series_analyze_link(req)
+
+        self.assertTrue(seen_prompts)
+        self.assertIn("vlog_title", seen_prompts[0])
+        self.assertIn("TUYỆT ĐỐI KHÔNG viết lặp 'TẬP 1:'", seen_prompts[0])
+        self.assertEqual(res["series_name"], "PHÚ QUÝ RỰC RỠ")
+        self.assertEqual([ep["vlog_title"] for ep in res["episodes"]], [
+            "RA CẢNG SÁNG SỚM GẶP SÓNG",
+            "LẶN BIỂN NGẮM SAN HÔ CỰC ĐÃ",
+        ])
 
 
 if __name__ == "__main__":
