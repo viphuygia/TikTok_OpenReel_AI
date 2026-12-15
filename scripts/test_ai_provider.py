@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import ai_cli  # noqa: E402
 from ai_provider import (  # noqa: E402
     AIProviderError,
     call_agy_provider,
@@ -150,6 +152,35 @@ class AIProviderTests(unittest.TestCase):
             with self.assertRaises(AIProviderError) as ctx:
                 call_agy_provider("ping", executable="agy.exe", cwd=".", timeout=10)
             self.assertEqual(ctx.exception.status_code, 504)
+
+    def test_codex_app_server_flag_and_fallbacks(self) -> None:
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OPENREEL_USE_CODEX_APP_SERVER", None)
+            self.assertFalse(ai_cli.is_codex_app_server_enabled())
+            with patch("ai_cli._call_codex_exec", return_value={"response": "exec ok", "provider": "codex_cli"}) as exec_m, \
+                 patch.object(ai_cli._APP_SERVER_CLIENT, "run_turn") as turn_m:
+                res = ai_cli.call_codex_cli("hi")
+            self.assertEqual(res["response"], "exec ok")
+            exec_m.assert_called_once()
+            turn_m.assert_not_called()
+
+        with patch.dict(os.environ, {"OPENREEL_USE_CODEX_APP_SERVER": "1"}):
+            self.assertTrue(ai_cli.is_codex_app_server_enabled())
+            with patch("ai_cli._resolve_codex", return_value=(["codex.exe"], "Codex")), \
+                 patch.object(ai_cli._APP_SERVER_CLIENT, "run_turn", side_effect=RuntimeError("transport broken")), \
+                 patch.object(ai_cli._APP_SERVER_CLIENT, "close") as close_m, \
+                 patch("ai_cli._call_codex_exec", return_value={"response": "fallback exec", "provider": "codex_cli"}) as exec_m:
+                res2 = ai_cli.call_codex_cli("hi")
+            self.assertEqual(res2["response"], "fallback exec")
+            close_m.assert_called()
+            exec_m.assert_called_once()
+
+            with patch("ai_cli._resolve_codex", return_value=(["codex.exe"], "Codex")), \
+                 patch.object(ai_cli._APP_SERVER_CLIENT, "run_turn", side_effect=ai_cli.CodexQuotaError("Codex CLI gặp giới hạn sử dụng.")), \
+                 patch("ai_cli._call_codex_exec") as exec_m:
+                with self.assertRaisesRegex(ai_cli.CodexQuotaError, "giới hạn"):
+                    ai_cli.call_codex_cli("hi")
+                exec_m.assert_not_called()
 
 
 if __name__ == "__main__":
