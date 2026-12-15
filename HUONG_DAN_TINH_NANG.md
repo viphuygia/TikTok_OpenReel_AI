@@ -1,11 +1,11 @@
 # Hướng Dẫn Tính Năng & Từ Điển Chỉ Số — TikTok OpenReel AI
 
-> **Cập nhật theo mã nguồn:** commit `1688b9e` (2026-12-15)  
+> **Cập nhật theo mã nguồn:** sau commit `dcf981f` (2026-12-15 · đồng bộ Series, đồng bộ Che mặt & nâng cấp Hook `vlog_genz`)  
 > **Mục đích tài liệu:** Dùng để tra cứu nhanh cách hoạt động, ý nghĩa các nút bấm và thông số trên giao diện Dashboard của **TikTok OpenReel AI**, hoặc đính kèm cho **Gemini Chat / Gemini Gem** giải đáp trực tiếp mà không cần đọc mã nguồn.
 >
 > **Quy tắc dành cho AI đọc tài liệu này:**
 > 1. Chỉ trả lời dựa trên nội dung đã ghi trong tài liệu này.
-> 2. Nếu người dùng hỏi một nút bấm, chỉ số hoặc hành vi chưa được đề cập ở đây, phải nói rõ là *"tài liệu phiên bản `1688b9e` chưa ghi chi tiết mục này"*, tuyệt đối không tự suy đoán.
+> 2. Nếu người dùng hỏi một nút bấm, chỉ số hoặc hành vi chưa được đề cập ở đây, phải nói rõ là *"tài liệu hiện tại chưa ghi chi tiết mục này"*, tuyệt đối không tự suy đoán.
 > 3. Trả lời bằng **Tiếng Việt**, ngắn gọn, đúng tên nhãn xuất hiện trên giao diện.
 
 ---
@@ -74,7 +74,7 @@ Các thiết lập trong popup **Cấu hình Tạo Video Auto** (`#auto-pipeline
   - `Cắt tràn khung · giữa` hoặc `lệch trên`: phóng to cắt kín khung `16:9`; có thể chỉnh ghi đè riêng từng clip thô.
 
 ### Bước 3: Cách kể (Vibe nội dung) & Màu sắc
-- **Vibe Vlog (`auto-content-vibe`):** Có thể chọn nhiều Vibe một lúc để xếp hàng loạt tác vụ tuần tự (`Dã ngoại`, `Du lịch`, `Vlog GenZ`, `Ẩm thực/Cafe`, `Daily Vlog`, `Tự do Sáng tạo`, `Thám tử điều tra`, `POV Hài hước`, `Phóng sự hiện trường`, `Điện ảnh sâu lắng`, `Podcast Trò Chuyện`, `Tranh Luận Cặp Đôi`, `Nhiệm Vụ Game`, `Review Phim Kịch Tính`, `Phim Tài Liệu Khám Phá`, `Hoài Niệm Phim Nhựa`).
+- **Vibe Vlog (`auto-content-vibe`):** Có thể chọn nhiều Vibe một lúc để xếp hàng loạt tác vụ tuần tự (`Dã ngoại`, `Du lịch`, `Vlog GenZ`, `Ẩm thực/Cafe`, `Daily Vlog`, `Tự do Sáng tạo`, `Thám tử điều tra`, `POV Hài hước`, `Phóng sự hiện trường`, `Điện ảnh sâu lắng`, `Podcast Trò Chuyện`, `Tranh Luận Cặp Đôi`, `Nhiệm Vụ Game`, `Review Phim Kịch Tính`, `Phim Tài Liệu Khám Phá`, `Hoài Niệm Phim Nhựa`). Riêng **`Vlog GenZ` (`vlog_genz`)** ép quy tắc **Hook 3–5 giây đầu** (cấm mở bài chào hỏi sáo rỗng, vào thẳng tình huống tương phản/kết quả ngược/cao trào có thật) và dùng màu nhấn đồng nhất vàng–xanh trời (`#FACC15` / `#38BDF8`).
 - **Màu video (`longform-color-mode`):** Mặc định là **`🌿 Giữ màu gốc`** (tắt filter màu Vibe để giữ màu thật của camera/iPhone); chỉ áp dụng chỉnh màu nếu chọn `🎬 Theo phong cách Vibe`.
 - **Bảng 2 màu chủ đạo (`longform-color-palette`):** Chọn `Tự động 2 màu theo Vibe` hoặc chọn sẵn 1 trong 6 cặp màu (`Vàng Hổ Phách + Hồng San Hô`, `Vàng Nắng + Xanh Trời`, `Cam Điện Ảnh + Xanh Ngọc`, `Hồng Đào + Xanh Bạc Hà`, `Xanh Lá + Vàng Nắng`, `Tím Neon + Xanh Cyan`) để đồng bộ màu nhấn giữa giọng chính và giọng phụ.
 
@@ -94,9 +94,9 @@ Các thiết lập trong popup **Cấu hình Tạo Video Auto** (`#auto-pipeline
 - **Mở đầu, Kết thúc, Clip chèn & Series Trailer:**
   - Chọn **Opening Hook** (`Trailer Montage 4–6s` hoặc `Flash-Cut 2.8s`) với các kiểu Hook (`Tự động`, `Tương phản`, `Câu hỏi tò mò`, `Đỉnh điểm`), tránh để card Chương 1 đè lên màn hình Intro.
   - Chọn **Clip chèn** Opening / Chuyển chương / Ending (hỗ trợ tự detect hoặc chỉ định riêng bản `9:16`) và kiểu chuyển cảnh (`fade`, `dissolve`, `smoothleft`, `slideleft`, `wipeleft`, `circleopen`, `zoomin`, `fadeblack`).
-  - Liên kết **Series nhiều tập**: tự động gắn nhãn tập (`Tập X/N`), tóm tắt tập trước và lấy cảnh **Trailer tập tiếp theo** dựa theo thứ tự tập đã lưu trong Series.
+  - Liên kết **Series nhiều tập**: tự động gắn nhãn tập (`Tập X/N`), tóm tắt tập trước, lấy cảnh **Trailer tập tiếp theo** theo thứ tự lưu trong Series, và **khóa bộ nhận diện chung** (Vibe, khung tiêu đề, phụ đề, bảng màu, giọng chính/phụ, Opening/Ending). Khi chọn để `auto`, Tập 2+ tự kế thừa đúng khung tiêu đề/màu thực tế của Tập 1 (tắt cơ chế tự đổi style giữa các tập cùng Series); khi đã bật nhãn góc `TẬP X/N`, AI không viết lặp `"TẬP 1:"` / `"TẬP 2:"` trong tiêu đề chính và có thể nhập tiêu đề riêng cho từng tập ngay trong popup Series (có khung xem trước bộ nhận diện chung trước khi lưu).
 - **Bảo mật Che Mặt & Biển Số:**
-  - **Che mặt (YuNet + SFace):** `Chỉ che mặt được chọn` hoặc `Giữ mặt đã chọn — Che người khác`; kiểu che `Làm mờ mịn (Gaussian)`, `Ô vuông (Mosaic)` hoặc **Sticker Emoji động** (23 lựa chọn icon động/ngẫu nhiên); tùy chỉnh vùng đệm (`1.25x` / `1.45x`), thời gian giữ khung (`0.25s–1.5s`) và khoảng giây **bỏ che** nếu nhận nhầm.
+  - **Che mặt (YuNet + SFace):** Cấu hình che mặt và danh sách mặt đã chọn (`face_privacy_state.json`) được **giữ nguyên theo từng project** khi mở popup hoặc chọn lại project (không bị ghi đè bởi mặc định chung hay mất khi mở lại từ Nhật ký). Hỗ trợ `Chỉ che mặt được chọn` hoặc `Giữ mặt đã chọn — Che người khác`; kiểu che `Làm mờ mịn (Gaussian)`, `Ô vuông (Mosaic)` hoặc **Sticker Emoji động** (23 lựa chọn icon động/ngẫu nhiên); tùy chỉnh vùng đệm (`1.25x` / `1.45x`), thời gian giữ khung (`0.25s–1.5s`) và khoảng giây **bỏ che** nếu nhận nhầm. Khi bấm `Áp dụng #1 cho TẤT CẢ`, app giữ nguyên cả bật/tắt, chế độ (`mode`) lẫn danh sách mặt đã chọn của từng project đích.
   - **Che biển số xe (YOLO ONNX):** `Che tất cả`, `Chỉ che biển được chọn`, hoặc `Giữ biển đã chọn — Che biển khác`; kiểu `Mosaic`, `Gaussian`, hoặc `Khối tối (Solid)`.
 
 ---

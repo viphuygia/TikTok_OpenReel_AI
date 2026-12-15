@@ -8868,6 +8868,55 @@ def _series_project_path(pid: str) -> Path | None:
     return root if pid and root.parent == PROJECTS_DIR.resolve() and root.name == pid and root.is_dir() else None
 
 
+def _resolve_series_identity(series_name: str, cur_pid: str, cur_lf_cfg: dict[str, Any]) -> dict[str, str]:
+    """Resolve locked Series visual identity (prefer Episode 1's rendered visual_direction or saved config)."""
+    sname = str(series_name or "").strip()
+    if not sname:
+        return {}
+    sname_key = sname.casefold()
+    candidates: list[tuple[int, int, str, Path, dict[str, Any]]] = []
+    if PROJECTS_DIR.is_dir():
+        for p_dir in PROJECTS_DIR.iterdir():
+            if not p_dir.is_dir():
+                continue
+            cfg = _read_longform_config(p_dir)
+            if str(cfg.get("series_name") or "").strip().casefold() != sname_key:
+                continue
+            ep_idx = int(cfg.get("series_ep_index") or 0)
+            candidates.append((ep_idx if ep_idx > 0 else 999, 0 if p_dir.name != cur_pid else 1, p_dir.name, p_dir, cfg))
+    candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+    sources: list[dict[str, Any]] = []
+    for _, _, _, p_dir, cfg in candidates:
+        ch_p = p_dir / "04_workspace" / "longform_chapters.json"
+        if ch_p.is_file():
+            try:
+                ch_data = json.loads(ch_p.read_text(encoding="utf-8-sig"))
+                if isinstance(ch_data, dict) and isinstance(ch_data.get("visual_direction"), dict):
+                    sources.append(ch_data["visual_direction"])
+            except Exception:
+                pass
+        if cfg:
+            sources.append(cfg)
+    if cur_lf_cfg:
+        sources.append(cur_lf_cfg)
+
+    resolved: dict[str, str] = {}
+    for key in ("title_style", "subtitle_style", "color_palette"):
+        for src in sources:
+            val = str(src.get(key) or "").strip()
+            if val and val.lower() != "auto":
+                resolved[key] = val
+                break
+    for key in ("accent_color", "secondary_accent_color", "preferred_accent_color"):
+        for src in sources:
+            val = str(src.get(key) or "").strip()
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", val):
+                target_k = "accent_color" if key == "preferred_accent_color" else key
+                resolved.setdefault(target_k, val)
+                break
+    return resolved
+
+
 def _series_trailer_target(pid: str, config: dict[str, Any]) -> dict[str, Any]:
     index = int(config.get("series_ep_index") or 0)
     total = int(config.get("series_ep_total") or 0)
@@ -9524,6 +9573,8 @@ def _execute_longform_vlog_pipeline(
                 if prev_ch_p.exists():
                     try:
                         pch = json.loads(prev_ch_p.read_text(encoding="utf-8-sig"))
+                        if not prev_proj_title and isinstance(pch, dict):
+                            prev_proj_title = str(pch.get("video_title") or "").strip()
                         blocks = [
                             str(blk.get("text") or "").strip()
                             for ch in (pch.get("chapters") or [])
@@ -9545,16 +9596,27 @@ def _execute_longform_vlog_pipeline(
                             pass
                 if not prev_proj_title:
                     prev_proj_title = prev_pid_eff
-        avoid_ts = str(prev_lf_cfg.get("last_title_style") or "").strip()
+        series_identity = _resolve_series_identity(series_name_eff, eff_pid, prev_lf_cfg) if series_name_eff else {}
+        avoid_ts = "" if series_name_eff else str(prev_lf_cfg.get("last_title_style") or "").strip()
         req_ts = str(getattr(req, "title_style", "auto") or "auto").strip()
         req_ss = str(getattr(req, "subtitle_style", "auto") or "auto").strip()
         req_cp = str(getattr(req, "color_palette", "auto") or "auto").strip().lower()
         if req_cp != "auto" and req_cp not in _lf.DUO_COLOR_PALETTES:
             req_cp = "auto"
+        if series_identity:
+            if req_ts in ("", "auto") and series_identity.get("title_style"):
+                req_ts = series_identity["title_style"]
+            if req_ss in ("", "auto") and series_identity.get("subtitle_style"):
+                req_ss = series_identity["subtitle_style"]
+            if req_cp == "auto" and series_identity.get("color_palette") in _lf.DUO_COLOR_PALETTES:
+                req_cp = series_identity["color_palette"]
         pref_ts = forced_style[0] if forced_style else ("" if req_ts in ("", "auto") else req_ts)
         pref_ss = forced_style[1] if forced_style else ("" if req_ss in ("", "auto") else req_ss)
         _same_vibe_cfg = (not prev_lf_cfg.get("content_vibe")) or (prev_lf_cfg.get("content_vibe") == req_vibe) or (req_vibe == "learned_dna")
-        pref_ac = forced_style[2] if forced_style else (str(prev_lf_cfg.get("preferred_accent_color") or "").strip() if _same_vibe_cfg else "")
+        pref_ac = forced_style[2] if forced_style else (
+            series_identity.get("accent_color")
+            or (str(prev_lf_cfg.get("preferred_accent_color") or "").strip() if _same_vibe_cfg else "")
+        )
         req_color_raw = str(getattr(req, "color_preset", "") or "natural").strip()
         disable_vf = bool(getattr(req, "disable_vibe_filter", True))
         eff_color_preset = "natural" if disable_vf else (
@@ -9701,6 +9763,10 @@ def _execute_longform_vlog_pipeline(
                 series_shared_brief=series_shared_brief_eff,
                 series_episode_focus=series_episode_focus_eff,
                 series_prev_recap_hook=series_prev_recap_eff,
+                series_name=series_name_eff,
+                series_ep_index=series_ep_idx_eff,
+                series_ep_total=series_ep_tot_eff,
+                show_series_badge=show_series_badge_eff,
                 dialogue_mode=bool(_step2_sec_v and _step2_dmode == "dialogue"),
                 dialogue_persona=_step2_persona,
                 strict_ai=bool(getattr(req, "strict_ai", True)),
@@ -9724,6 +9790,8 @@ def _execute_longform_vlog_pipeline(
                 _vd_eff["accent_color"] = _cp_p
                 _vd_eff["secondary_accent_color"] = _cp_s
                 _vd_eff["color_palette"] = req_cp
+            elif series_identity.get("secondary_accent_color") and re.fullmatch(r"#[0-9a-fA-F]{6}", series_identity["secondary_accent_color"]):
+                _vd_eff["secondary_accent_color"] = series_identity["secondary_accent_color"]
             elif not re.fullmatch(r"#[0-9a-fA-F]{6}", str(_vd_eff.get("secondary_accent_color") or "").strip()):
                 _cp_p, _cp_s = _lf.resolve_duo_color_palette("auto", req_vibe, str(_vd_eff.get("accent_color") or "#F59E0B"))
                 _vd_eff["secondary_accent_color"] = _cp_s
@@ -12564,6 +12632,7 @@ class SeriesAnalyzeReq(BaseModel):
 
 class SeriesEpisodeSaveInput(BaseModel):
     project_id: str
+    vlog_title: str | None = None
     episode_brief: str = ""
     episode_focus_note: str = ""
     prev_recap_hook: str = ""
@@ -12975,13 +13044,16 @@ def api_series_save_links(req: SeriesSaveLinksReq):
         cur_cfg["show_series_badge"] = bool(req.show_series_badge)
         if bool(req.sync_identity) and isinstance(req.identity_cfg, dict):
             for ik in (
-                "voice_preset", "content_vibe", "title_style", "subtitle_style",
+                "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona",
+                "speaker_badge_style", "content_vibe", "title_style", "subtitle_style", "color_palette",
                 "bgm_track", "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
                 "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
-            "clip_audio_mode", "insert_title_on_opening",
+                "clip_audio_mode", "insert_title_on_opening",
             ):
                 if ik in req.identity_cfg and req.identity_cfg[ik] is not None:
                     cur_cfg[ik] = req.identity_cfg[ik]
+        if ep.vlog_title is not None:
+            cur_cfg["vlog_title"] = str(ep.vlog_title).strip()
         if str(ep.episode_brief or "").strip():
             cur_cfg["product_note"] = str(ep.episode_brief).strip()
         cur_cfg["series_episode_focus"] = str(ep.episode_focus_note or "").strip()

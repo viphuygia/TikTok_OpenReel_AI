@@ -2220,6 +2220,7 @@ def _build_vibe_director_rules(content_vibe: str, n_chap: int) -> str:
     if key == "vlog_genz":
         return (
             "- GIỌNG VLOG GENZ VUI TƯƠI, KHÔNG SẾN: Kể chuyện thoải mái như đang nhắn tin thoại kể cho bạn thân — câu ngắn vừa tai, có năng lượng vui vẻ, quan sát tinh tế & duyên dáng các chi tiết thật trong khung hình (biểu cảm, đồ ăn, thời tiết, tình huống bất ngờ).\n"
+            "- HOOK 3–5 GIÂY ĐẦU CỰC MẠNH (KHÔNG CHỈNH VIDEO THÔ): Tuyệt đối CẤM mở đầu chào hỏi chung chung ('Xin chào mọi người...', 'Hôm nay cả nhà mình đi...'). Câu `overview_hook` (<= 12 từ) và câu mở Chương 1 phải lao thẳng vào 1 trong 3 kiểu: (1) Tương phản / Plot twist ('Tưởng đi ăn nhẹ thôi, ai ngờ...'), (2) Kết quả ngược gợi tò mò, hoặc (3) Bắt ngay vào cao trào có thật trong ảnh/Brief (phối hợp `hook_headline` tối đa 2 dòng ngắn gọn).\n"
             "- CẤM SẾN & CẤM LỐ: Tuyệt đối KHÔNG viết văn thơ mộng sáo rỗng ('chữa lành', 'thanh xuân rực rỡ', 'lắng đọng'), cũng KHÔNG nhồi quá đà từ lóng vô nghĩa gây gượng khi đọc voice AI.\n"
             "- HIỆU ỨNG NHỊP TƯƠI: Chèn 1 đến 2 thẻ `[SFX:pop]`, `[SFX:camera_shutter]` hoặc `[SFX:whoosh]` ở những câu phản ứng thú vị.\n"
         )
@@ -2446,6 +2447,10 @@ def generate_longform_chapter_script(
     series_shared_brief: str = "",
     series_episode_focus: str = "",
     series_prev_recap_hook: str = "",
+    series_name: str = "",
+    series_ep_index: int = 0,
+    series_ep_total: int = 0,
+    show_series_badge: bool = True,
     dialogue_mode: bool = False,
     dialogue_persona: str = "",
     strict_ai: bool = True,
@@ -2644,6 +2649,21 @@ def generate_longform_chapter_script(
             'Không lặp câu chào cuối tập hiện tại, không bịa diễn biến. Để trống nếu thiếu căn cứ.\n'
         )
     series_ctx_lines: list[str] = []
+    if series_name.strip():
+        ep_tag = (
+            f"Tập {series_ep_index}/{series_ep_total}"
+            if series_ep_index > 0 and series_ep_total > 0
+            else (f"Tập {series_ep_index}" if series_ep_index > 0 else "")
+        )
+        series_ctx_lines.append(
+            f"- Đây là {ep_tag + ' của ' if ep_tag else ''}Series '{series_name.strip()}'."
+        )
+    if show_series_badge and series_ep_index > 0:
+        series_ctx_lines.append(
+            "- CHUẨN TIÊU ĐỀ SERIES: Nhãn góc và Intro ĐÃ HIỆN SẴN số tập (VD: 'TẬP X/N'). "
+            "TUYỆT ĐỐI KHÔNG viết lặp lại 'TẬP 1:', 'TẬP 2:', 'NGÀY 1:', 'NGÀY 2:' ở đầu `video_title`. "
+            "Chỉ đặt `video_title` ngắn gọn nêu thẳng điểm nhấn nội dung tập này và giữ cùng cấu trúc/văn phong với tiêu đề Tập trước (nếu có)."
+        )
     if series_shared_brief.strip():
         series_ctx_lines.append(f"- Bối cảnh chung cả Series: {series_shared_brief.strip()[:320]}")
     if prev_project_title.strip() or prev_project_brief.strip():
@@ -2695,7 +2715,8 @@ def generate_longform_chapter_script(
     vibe_writing_dna = {
         "vlog_genz": (
             "- DNA VĂN PHONG VLOG GENZ: Ngôi xưng gần gũi ('tụi mình' / 'hai đứa' / 'mình'), câu ngắn gọn 8-15 từ, tự nhiên như kể bạn thân, có chút dí dỏm tinh tế (KHÔNG sến, KHÔNG văn mẫu du lịch). "
-            "Ví dụ gu chuẩn: 'Sáng sớm leo mấy bậc đá mà thở không ra hơi, nhưng quay lại nhìn view là quên mệt liền.'\n"
+            "3-5 giây đầu BẮT BUỘC mở bằng tình huống bất ngờ / tương phản hoặc câu hỏi tò mò gắn đúng khung hình thật; nếu là Tập 2+ của Series thì nối thẳng mạch tò mò từ Tập trước chứ không chào lại từ đầu. "
+            "Ví dụ gu chuẩn: 'Tưởng sáng nay đi nhẹ nhàng thôi, ai ngờ bước xuống bến đã thấy kèo căng rồi.'\n"
         ),
         "creative_internet": (
             "- DNA VĂN PHONG SÁNG TẠO INTERNET: Nhịp nhanh, câu chốt bất ngờ, nhấn vào chi tiết hài hước/độc lạ trên khung hình, mở câu bằng tình huống trực diện. "
@@ -7369,7 +7390,7 @@ def _render_vibe_badge_png(
         return None
 
     vibe_accents = {
-        "vlog_genz": "#22C55E",
+        "vlog_genz": "#FACC15",
         "cinematic_deep": "#A78BFA",
         "travel_vlog": "#F59E0B",
         "creative_internet": "#E879F9",
@@ -7503,7 +7524,7 @@ def _render_boxless_hook_png(
     s_clean = str(subtitle or "").strip()
 
     vibe_accents = {
-        "vlog_genz": "#22C55E",
+        "vlog_genz": "#FACC15",
         "cinematic_deep": "#A78BFA",
         "travel_vlog": "#F59E0B",
         "creative_internet": "#E879F9",
