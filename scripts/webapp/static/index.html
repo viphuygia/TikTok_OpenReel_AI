@@ -3946,15 +3946,15 @@
                 Ẩn màu da trùng
               </label>
               <label class="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 cursor-pointer select-none">
-                <input id="tab11-anim-preview" type="checkbox" checked onchange="filterTab11Lottie()" class="rounded border-zinc-600 bg-zinc-900 text-emerald-500" />
+                <input id="tab11-anim-preview" type="checkbox" checked onchange="resetTab11PageAndFilter()" class="rounded border-zinc-600 bg-zinc-900 text-emerald-500" />
                 Xem động
               </label>
               <input id="tab11-lottie-search" type="text" oninput="resetTab11PageAndFilter()" placeholder="🔍 Tìm tiếng Việt, emoji hoặc mã (mèo, cười, lửa)..." class="w-full sm:w-64 rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-base sm:text-xs text-zinc-100" />
             </div>
           </div>
 
-          <div id="tab11-lottie-grid" class="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-10 gap-2 max-h-[28rem] overflow-y-auto pr-1"></div>
-          <div id="tab11-lottie-more" class="flex justify-center pt-1"></div>
+          <div id="tab11-lottie-grid" class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2 max-h-[26rem] overflow-y-auto pr-1"></div>
+          <div id="tab11-lottie-more" class="flex flex-wrap items-center justify-center gap-2 pt-1"></div>
         </div>
       </div>
     </section>
@@ -3994,15 +3994,15 @@
                   Ẩn màu da
                 </label>
                 <label class="inline-flex items-center gap-1 text-[11px] text-emerald-300 cursor-pointer">
-                  <input id="picker-anim-preview" type="checkbox" checked onchange="renderStickerPickerGrids()" class="rounded border-zinc-600 bg-zinc-900 text-emerald-500" />
+                  <input id="picker-anim-preview" type="checkbox" checked onchange="resetPickerPageAndRender()" class="rounded border-zinc-600 bg-zinc-900 text-emerald-500" />
                   Xem động
                 </label>
               </div>
             </div>
             <div id="picker-cat-chips" class="flex items-center gap-1.5 overflow-x-auto pb-1"></div>
             <input id="picker-lottie-search" type="text" oninput="resetPickerPageAndRender()" placeholder="🔍 Tìm tiếng Việt, emoji hoặc mã (mèo, cười, lửa)..." class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-base sm:text-xs text-zinc-100" />
-            <div id="picker-lottie-grid" class="grid grid-cols-4 sm:grid-cols-7 gap-2 max-h-60 overflow-y-auto pr-1"></div>
-            <div id="picker-lottie-more" class="flex justify-center pt-1"></div>
+            <div id="picker-lottie-grid" class="grid grid-cols-2 sm:grid-cols-5 gap-2 max-h-64 overflow-y-auto pr-1"></div>
+            <div id="picker-lottie-more" class="flex flex-wrap items-center justify-center gap-2 pt-1"></div>
           </div>
         </div>
       </div>
@@ -5396,9 +5396,9 @@
       { id: 'effects_other', label: '🔥 Hiệu ứng & Khác' },
     ];
     let tab11StickerCat = 'all';
-    let tab11LottieLimit = 60;
+    let tab11LottiePage = 1;
     let pickerStickerCat = 'all';
-    let pickerLottieLimit = 60;
+    let pickerLottiePage = 1;
     let _lottieScriptPromise = null;
 
     function ensureLottieWebLib() {
@@ -5541,9 +5541,23 @@
 
     function renderLottiePreviewCellInner(it, animate) {
       if (animate && it.preview_webp) {
-        return `<img src="${escapeHtml(it.preview_webp)}" loading="lazy" alt="${escapeHtml(it.emoji || '✨')}" class="w-10 h-10 object-contain" />`;
+        return `<img src="${escapeHtml(it.preview_webp)}" alt="${escapeHtml(it.emoji || '✨')}" class="w-11 h-11 object-contain" />`;
       }
       return `<span class="text-2xl leading-none py-1.5">${escapeHtml(it.emoji || '✨')}</span>`;
+    }
+
+    function renderStickerPaginationBar(curPage, totalPages, startIdx, shownCount, totalCount, setPageFnName) {
+      if (totalCount <= 0) return '';
+      if (totalPages <= 1) {
+        return `<span class="text-[11px] text-zinc-500">Hiển thị ${totalCount} sticker</span>`;
+      }
+      const prevDis = curPage <= 1 ? 'disabled' : '';
+      const nextDis = curPage >= totalPages ? 'disabled' : '';
+      return `
+        <button type="button" onclick="${setPageFnName}(${curPage - 1})" ${prevDis} class="min-h-10 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200 disabled:opacity-40">◀ Trước</button>
+        <span class="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300 mono">Trang ${curPage} / ${totalPages} (${startIdx + 1}–${startIdx + shownCount} / ${totalCount})</span>
+        <button type="button" onclick="${setPageFnName}(${curPage + 1})" ${nextDis} class="min-h-10 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200 disabled:opacity-40">Sau ▶</button>
+      `;
     }
 
     async function loadStickerLibraryTab() {
@@ -5573,17 +5587,17 @@
 
     function selectTab11Category(catId) {
       tab11StickerCat = catId || 'all';
-      tab11LottieLimit = 60;
+      tab11LottiePage = 1;
       filterTab11Lottie();
     }
 
     function resetTab11PageAndFilter() {
-      tab11LottieLimit = 60;
+      tab11LottiePage = 1;
       filterTab11Lottie();
     }
 
-    function showMoreTab11Lottie() {
-      tab11LottieLimit += 60;
+    function setTab11LottiePage(p) {
+      tab11LottiePage = Math.max(1, Number(p || 1));
       filterTab11Lottie();
     }
 
@@ -5603,7 +5617,11 @@
         if (moreEl) moreEl.innerHTML = '';
         return;
       }
-      const shown = filtered.slice(0, tab11LottieLimit);
+      const pageSize = animate ? 10 : 40;
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      tab11LottiePage = Math.max(1, Math.min(totalPages, tab11LottiePage));
+      const startIdx = (tab11LottiePage - 1) * pageSize;
+      const shown = filtered.slice(startIdx, startIdx + pageSize);
       grid.innerHTML = shown.map(it => `
         <div class="rounded-lg bg-zinc-900/75 border border-zinc-800 p-2 flex flex-col items-center justify-center text-center" title="${escapeHtml(it.id)}">
           ${renderLottiePreviewCellInner(it, animate)}
@@ -5611,10 +5629,7 @@
         </div>
       `).join('');
       if (moreEl) {
-        const rem = filtered.length - shown.length;
-        moreEl.innerHTML = rem > 0
-          ? `<button type="button" onclick="showMoreTab11Lottie()" class="min-h-10 sm:min-h-0 px-4 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">⬇️ Xem thêm (${Math.min(60, rem)} / còn ${rem})</button>`
-          : `<span class="text-[11px] text-zinc-500">Đã hiển thị tất cả ${filtered.length} sticker</span>`;
+        moreEl.innerHTML = renderStickerPaginationBar(tab11LottiePage, totalPages, startIdx, shown.length, filtered.length, 'setTab11LottiePage');
       }
     }
 
@@ -5706,7 +5721,7 @@
 
     async function openStickerPickerModal(targetKey) {
       state._stickerPickerTarget = targetKey;
-      pickerLottieLimit = 60;
+      pickerLottiePage = 1;
       await loadStickerCatalogCache(false);
       renderStickerPickerGrids();
       const m = document.getElementById('sticker-picker-modal');
@@ -5721,17 +5736,17 @@
 
     function selectPickerCategory(catId) {
       pickerStickerCat = catId || 'all';
-      pickerLottieLimit = 60;
+      pickerLottiePage = 1;
       renderStickerPickerGrids();
     }
 
     function resetPickerPageAndRender() {
-      pickerLottieLimit = 60;
+      pickerLottiePage = 1;
       renderStickerPickerGrids();
     }
 
-    function showMorePickerLottie() {
-      pickerLottieLimit += 60;
+    function setPickerLottiePage(p) {
+      pickerLottiePage = Math.max(1, Number(p || 1));
       renderStickerPickerGrids();
     }
 
@@ -5761,11 +5776,15 @@
       const pickerMore = document.getElementById('picker-lottie-more');
       const filtered = getFilteredLottieList(q, pickerStickerCat, hideSkin);
       if (pickerCnt) pickerCnt.textContent = String(filtered.length);
+      const pageSize = animate ? 10 : 40;
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      pickerLottiePage = Math.max(1, Math.min(totalPages, pickerLottiePage));
+      const startIdx = (pickerLottiePage - 1) * pageSize;
+      const shown = filtered.slice(startIdx, startIdx + pageSize);
       if (lottieBox) {
         if (!filtered.length) {
           lottieBox.innerHTML = '<div class="col-span-full py-5 text-center text-[11px] text-zinc-500">Không tìm thấy sticker phù hợp.</div>';
         } else {
-          const shown = filtered.slice(0, pickerLottieLimit);
           lottieBox.innerHTML = shown.map(it => `
             <button type="button" onclick="chooseStickerValue('${escapeHtml(it.id)}')" class="p-2 rounded-lg bg-zinc-900 hover:bg-amber-600/30 border border-zinc-800 hover:border-amber-400 flex flex-col items-center justify-center" title="${escapeHtml(it.id)}">
               ${renderLottiePreviewCellInner(it, animate)}
@@ -5775,10 +5794,7 @@
         }
       }
       if (pickerMore) {
-        const rem = filtered.length - Math.min(filtered.length, pickerLottieLimit);
-        pickerMore.innerHTML = rem > 0
-          ? `<button type="button" onclick="showMorePickerLottie()" class="min-h-10 sm:min-h-0 px-4 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">⬇️ Xem thêm (${Math.min(60, rem)} / còn ${rem})</button>`
-          : '';
+        pickerMore.innerHTML = renderStickerPaginationBar(pickerLottiePage, totalPages, startIdx, shown.length, filtered.length, 'setPickerLottiePage');
       }
     }
 
