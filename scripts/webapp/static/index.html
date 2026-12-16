@@ -4517,8 +4517,9 @@
       } catch (e) {}
     }
 
-    function switchTab(tabId) {
+    function switchTab(tabId, opts = {}) {
       if (!document.getElementById(tabId)) return;
+      if (!opts?.isBoot) state._userSwitchedTab = true;
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
       document.getElementById(tabId).classList.remove('hidden');
       document.querySelectorAll('.tab-btn').forEach(b => {
@@ -19485,17 +19486,24 @@
       const initTab = hashParams.get('tab') || queryParams.get('tab') || 'tab1';
       const initProj = hashParams.get('project') || queryParams.get('project') || 'all';
       if (initTab === 'tab6') state.galleryProjectId = initProj;
-      await Promise.all([loadChannelProfile(true), loadProjects(), loadOverview(), loadDirectories(), loadBrandBrief(), loadVoiceCatalog(), loadVoiceStatus(), loadStickerCatalogCache(false), pollPipelineStatus(true), refreshNetworkStatus(true), loadOutputGallery(state.galleryProjectId || 'all'), loadSystemDiskUsage()]);
+      if (initTab && initTab !== 'tab1' && document.getElementById(initTab)) {
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+        document.getElementById(initTab).classList.remove('hidden');
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === initTab));
+      }
+      await Promise.all([loadChannelProfile(true), loadProjects(), loadOverview(), loadDirectories(), loadBrandBrief(), loadVoiceCatalog(), loadVoiceStatus(), pollPipelineStatus(true), refreshNetworkStatus(true), loadOutputGallery(state.galleryProjectId || 'all'), loadSystemDiskUsage()]);
       const autoModalEl = document.getElementById('auto-pipeline-modal');
       if (autoModalEl) {
         autoModalEl.addEventListener('input', scheduleAutoModalDraftSave);
         autoModalEl.addEventListener('change', scheduleAutoModalDraftSave);
       }
       checkSystemUpdate();
-      if (initTab && initTab !== 'tab1' && document.getElementById(initTab)) {
-        switchTab(initTab);
-      } else {
-        await loadTab1Files();
+      if (!state._userSwitchedTab) {
+        if (initTab && initTab !== 'tab1' && document.getElementById(initTab)) {
+          switchTab(initTab, { isBoot: true });
+        } else {
+          await loadTab1Files();
+        }
       }
     })();
   </script>
