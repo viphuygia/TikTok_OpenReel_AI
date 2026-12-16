@@ -3390,10 +3390,13 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-            <input id="gallery-search" type="text" oninput="onGalleryFilterChange()" placeholder="🔍 Tìm tên video / project..." class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500" />
-            <select id="gallery-kind" aria-label="Lọc theo loại clip" onchange="onGalleryFilterChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            <input id="gallery-search" type="text" oninput="onGalleryFilterChange()" placeholder="🔍 Tìm tên video / project / vibe..." class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500" />
+            <select id="gallery-kind" aria-label="Lọc theo loại clip" onchange="onGalleryFilterChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
               <option value="">Mọi loại clip</option><option>Clip ngắn</option><option>Clip dài</option><option>Chưa xác định</option>
+            </select>
+            <select id="gallery-filter-vibe" aria-label="Lọc theo Vibe" onchange="onGalleryFilterChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+              <option value="">🎭 Tất cả Vibe</option>
             </select>
             <select id="gallery-filter-aspect" onchange="onGalleryFilterChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
               <option value="all" selected>📐 Mọi tỷ lệ (9:16 &amp; 16:9)</option>
@@ -16226,16 +16229,71 @@
       return Object.prototype.hasOwnProperty.call(labels, style) ? labels[style] : '';
     }
 
+    function galleryOutputVibeId(output) {
+      const meta = output?.render_meta || {};
+      const direct = String(meta.content_vibe || meta.origin_req?.content_vibe || '').trim();
+      if (direct) return direct;
+      const nm = String(output?.name || '').toLowerCase();
+      const fnameHints = [
+        ['_docu_', 'docu_natgeo'], ['_recap_', 'movie_recap'], ['_genz_', 'vlog_genz'],
+        ['_detective_', 'detective_mystery'], ['_pov_', 'pov_comedy'], ['_travel_', 'travel_vlog'],
+        ['_picnic_', 'outdoor_picnic'], ['_outdoor_', 'outdoor_picnic'], ['_food_', 'food_cafe'],
+        ['_daily_', 'daily_story'], ['_internet_', 'creative_internet'], ['_creative_', 'creative_internet'],
+        ['_field_', 'field_report'], ['_cinematic_', 'cinematic_deep'], ['_podcast_', 'couple_podcast'],
+        ['_debate_', 'couple_debate'], ['_rpg_', 'rpg_quest'], ['_quest_', 'rpg_quest'],
+        ['_retro_', 'retro_nostalgia'],
+      ];
+      for (const [needle, vId] of fnameHints) {
+        if (nm.includes(needle)) return vId;
+      }
+      return '';
+    }
+
+    function galleryVibeShortLabel(vibeId) {
+      const id = String(vibeId || '').trim();
+      if (!id) return '';
+      const shortMap = {
+        learned_dna: '✨ Theo DNA',
+        shop_koc_review: '🛍️ KOC Review',
+        shop_flash_deal: '🔥 Săn Deal',
+        shop_pain_solution: '💡 Nỗi đau → GP',
+        shop_compare_test: '🧪 Test & So sánh',
+        shop_beauty_clean: '✨ Beauty',
+        outdoor_picnic: '🏕️ Dã ngoại',
+        travel_vlog: '✈️ Du lịch',
+        vlog_genz: '⚡ Vlog GenZ',
+        food_cafe: '🍜 Ẩm thực',
+        daily_story: '📖 Daily Vlog',
+        creative_internet: '🌐 Trend mạng',
+        detective_mystery: '🕵️ Thám tử',
+        pov_comedy: '😂 POV Hài',
+        field_report: '🎙️ Phóng sự',
+        cinematic_deep: '🎬 Điện ảnh',
+        couple_podcast: '🎙️ Podcast 2 người',
+        couple_debate: '⚖️ Tranh luận',
+        rpg_quest: '🎮 Game Quest',
+        movie_recap: '📺 Review phim',
+        docu_natgeo: '🌍 Tài liệu',
+        retro_nostalgia: '🎞️ Hoài niệm',
+      };
+      if (Object.prototype.hasOwnProperty.call(shortMap, id)) return shortMap[id];
+      const full = String(getVibeLabel(id) || id);
+      return full.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    }
+
     function getFilteredSortedGalleryOutputs(rawOutputs) {
       const q = String(document.getElementById('gallery-search')?.value || '').trim().toLowerCase();
       const aspect = document.getElementById('gallery-filter-aspect')?.value || 'all';
       const sortBy = document.getElementById('gallery-sort')?.value || 'newest';
+      const vibeFilter = String(document.getElementById('gallery-filter-vibe')?.value || '').trim();
 
       const kind = document.getElementById('gallery-kind')?.value;
       let list = (rawOutputs || []).filter((o) => {
         if (kind && galleryClipKind(o) !== kind) return false;
+        const vId = galleryOutputVibeId(o);
+        if (vibeFilter && vId !== vibeFilter) return false;
         if (q) {
-          const hay = `${o.name || ''} ${o.project_name || ''} ${o.project_id || ''} ${galleryShortStyle(o)}`.toLowerCase();
+          const hay = `${o.name || ''} ${o.project_name || ''} ${o.project_id || ''} ${galleryShortStyle(o)} ${vId} ${galleryVibeShortLabel(vId)} ${getVibeLabel(vId)}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         if (aspect === '9:16' && !(Number(o.height || 0) > Number(o.width || 0))) return false;
@@ -16301,6 +16359,22 @@
         clearAllBtn.textContent = projectId === 'all'
           ? `🗑️ Xóa hết (${rawOutputs.length} video)`
           : `🗑️ Xóa hết Project (${rawOutputs.length})`;
+      }
+
+      const vibeSel = document.getElementById('gallery-filter-vibe');
+      if (vibeSel) {
+        const prevVibe = vibeSel.value;
+        const vibeCounts = new Map();
+        (rawOutputs || []).forEach((o) => {
+          const vId = galleryOutputVibeId(o);
+          if (vId) vibeCounts.set(vId, (vibeCounts.get(vId) || 0) + 1);
+        });
+        const sortedVibes = Array.from(vibeCounts.entries()).sort((a, b) => b[1] - a[1]);
+        vibeSel.innerHTML = [
+          `<option value="">🎭 Tất cả Vibe</option>`,
+          ...sortedVibes.map(([vId, cnt]) => `<option value="${escapeHtml(vId)}">${escapeHtml(galleryVibeShortLabel(vId))} (${cnt})</option>`),
+        ].join('');
+        vibeSel.value = vibeCounts.has(prevVibe) ? prevVibe : '';
       }
 
       const filtered = getFilteredSortedGalleryOutputs(rawOutputs);
@@ -16396,6 +16470,11 @@
                         <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
                           <span class="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-500/35 text-indigo-200 text-[10px] font-semibold truncate">${escapeHtml(o.project_name)}</span>
                           <span class="text-xs text-cyan-200">${galleryClipKind(o)}</span>
+                          ${(() => {
+                            const vId = galleryOutputVibeId(o);
+                            if (!vId) return '';
+                            return `<span class="px-2 py-0.5 rounded-md bg-fuchsia-500/15 border border-fuchsia-500/35 text-fuchsia-200 text-[10px] font-semibold truncate" title="${escapeHtml(getVibeLabel(vId))}">${escapeHtml(galleryVibeShortLabel(vId))}</span>`;
+                          })()}
                           ${galleryShortStyle(o) ? `<span class="px-2 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px] font-semibold">${galleryShortStyle(o)}</span>` : ''}
                           ${(() => {
                             const serName = String(o.render_meta?.series_name || '').trim();
