@@ -39,18 +39,27 @@ def strip_slop_emojis(text: str) -> str:
     return re.sub(r"\s{2,}", " ", cleaned).strip()
 
 
-def resolve_animated_sticker_asset(emoji: str, index: int = 0) -> str:
-    """Return relative asset path (e.g. 'assets/animated_stickers/1f525.webp') or custom user sticker."""
-    if DIR_ASSETS_CUSTOM_STICKERS.exists():
-        custom = sorted(
-            p
-            for p in DIR_ASSETS_CUSTOM_STICKERS.iterdir()
-            if p.is_file() and p.suffix.lower() in {".webp", ".gif", ".png"}
-        )
-        if custom and index < len(custom):
-            return f"assets/stickers/{custom[index].name}"
+def emoji_to_noto_hex(emoji: str) -> str:
+    raw = (emoji or "").strip()
+    if not raw:
+        return ""
+    raw_cps = [f"{ord(ch):x}" for ch in raw]
+    no_fe0f = [cp for cp in raw_cps if cp != "fe0f"]
+    cands = [
+        "_".join(raw_cps),
+        "_".join(no_fe0f),
+        f"{raw_cps[0]}_fe0f" if len(raw_cps) == 1 else "",
+        no_fe0f[0] if no_fe0f else "",
+    ]
+    for cand in cands:
+        if cand and (DIR_ASSETS_ANIMATED_STICKERS / f"{cand}.webp").exists():
+            return cand
+    return "_".join(no_fe0f)
 
-    hx = emoji_to_twemoji_hex(emoji)
+
+def resolve_animated_sticker_asset(emoji: str, index: int = 0) -> str:
+    """Return relative Noto animated sticker path (e.g. 'assets/animated_stickers/1f525.webp')."""
+    hx = emoji_to_noto_hex(emoji)
     if hx and (DIR_ASSETS_ANIMATED_STICKERS / f"{hx}.webp").exists():
         return f"assets/animated_stickers/{hx}.webp"
 

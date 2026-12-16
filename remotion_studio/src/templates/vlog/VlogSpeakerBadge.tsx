@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, Easing, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Easing, Img, OffthreadVideo, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { loadProjectFonts } from '../../fonts';
 import { SharedLottieSticker, resolveLottieStem } from '../../components/SharedLottieSticker';
 import { VlogSpeakerBadgeProps } from './types';
@@ -12,6 +12,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   emoji = '🎙️',
   lottieStem: lottieStemProp = '',
   customStickerSrc = '',
+  customStickerVideoSrc = '',
   badgeStyle = 'arrow_handdrawn',
   side = 'left',
   accentColor = '#F59E0B',
@@ -31,10 +32,35 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   const tiltDeg = (isRight ? 4 : -4) + Math.sin(phase) * 2.5;
   const lottieStem = lottieStemProp.trim() || resolveLottieStem(emoji, `${emoji} ${name}`);
   const customSrc = String(customStickerSrc || '').trim().replace(/^\/+/, '');
+  const customVideoSrc = String(customStickerVideoSrc || '').trim().replace(/^\/+/, '');
   const wiggleDeg = Math.sin(phase * 3) * 7.5;
   const wiggleScale = 1 + 0.045 * Math.sin(phase * 2);
 
   const renderSpeakerVisual = (size: number) => {
+    if (customSrc && customSrc.toLowerCase().endsWith('.json')) {
+      return <SharedLottieSticker stem={customSrc} size={size} startFrame={0} />;
+    }
+    if (customVideoSrc) {
+      return (
+        <div
+          style={{
+            width: size,
+            height: size,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.58))',
+          }}
+        >
+          <OffthreadVideo
+            transparent
+            src={staticFile(customVideoSrc)}
+            muted
+            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+          />
+        </div>
+      );
+    }
     if (customSrc) {
       return (
         <div

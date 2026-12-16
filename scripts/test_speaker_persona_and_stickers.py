@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -13,6 +14,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import longform_vlog  # noqa: E402
 import sticker_studio  # noqa: E402
+import style_dna  # noqa: E402
 import voice_engine  # noqa: E402
 
 
@@ -59,18 +61,14 @@ class SpeakerPersonaAndStickersTests(unittest.TestCase):
             stk_dir = Path(td)
             res = sticker_studio.create_diecut_sticker(buf.getvalue(), "Vy Cười.png", stickers_dir=stk_dir, border_px=10)
             self.assertTrue(res["id"].startswith("custom:"))
+            self.assertEqual(res["kind"], "diecut")
             out_p = stk_dir / res["filename"]
             self.assertTrue(out_p.is_file())
             with Image.open(out_p) as rendered:
                 self.assertEqual(rendered.mode, "RGBA")
-                # Corners remain transparent while border pixels near subject are white opaque
                 self.assertEqual(rendered.getpixel((0, 0))[3], 0)
                 center_x, center_y = rendered.width // 2, rendered.height // 2
-                # Look outward from center to find white border pixel (>240 RGB, opaque alpha)
-                border_pixels = [
-                    rendered.getpixel((cx, center_y))
-                    for cx in range(0, center_x)
-                ]
+                border_pixels = [rendered.getpixel((cx, center_y)) for cx in range(0, center_x)]
                 has_white_border = any(r > 235 and g > 235 and b > 235 and a > 200 for (r, g, b, a) in border_pixels)
                 self.assertTrue(has_white_border)
 
@@ -79,6 +77,108 @@ class SpeakerPersonaAndStickersTests(unittest.TestCase):
                 sticker_studio.delete_custom_sticker("../evil.png", stickers_dir=stk_dir)
             self.assertTrue(sticker_studio.delete_custom_sticker(res["filename"], stickers_dir=stk_dir))
             self.assertEqual(len(sticker_studio.list_custom_stickers(stk_dir)), 0)
+
+    def test_hex_to_emoji_supports_underscores_and_zwj(self) -> None:
+        self.assertEqual(sticker_studio._hex_to_emoji("1f4aa_1f3fb"), "\U0001f4aa\U0001f3fb")
+        self.assertEqual(sticker_studio._hex_to_emoji("1f573_fe0f"), "\U0001f573\ufe0f")
+        self.assertEqual(sticker_studio._hex_to_emoji("1f62e_200d_1f4a8"), "\U0001f62e\u200d\U0001f4a8")
+
+    def test_categories_skin_tones_and_vietnamese_search(self) -> None:
+        self.assertTrue(sticker_studio.is_skin_tone_variant("1f4aa_1f3fb"))
+        self.assertFalse(sticker_studio.is_skin_tone_variant("1f602"))
+        self.assertEqual(sticker_studio.classify_emoji_category("1f431"), "animals")
+        self.assertEqual(sticker_studio.classify_emoji_category("1f602"), "faces")
+        self.assertEqual(sticker_studio.classify_emoji_category("1f4aa_1f3fb"), "hands_people")
+        self.assertEqual(sticker_studio.classify_emoji_category("1f35c"), "food")
+        self.assertEqual(sticker_studio.classify_emoji_category("1f680"), "travel_nature")
+        self.assertEqual(sticker_studio.classify_emoji_category("1f525"), "effects_other")
+
+        with tempfile.TemporaryDirectory() as td:
+            lot_dir = Path(td) / "lottie"
+            anim_dir = Path(td) / "anim"
+            lot_dir.mkdir()
+            anim_dir.mkdir()
+            for stem in ("1f431", "1f602", "1f4aa_1f3fb", "1f525"):
+                (lot_dir / f"{stem}.json").write_text('{"v":"5.7.0","fr":30,"layers":[]}', encoding="utf-8")
+            (anim_dir / "1f431.webp").write_bytes(b"RIFFdemo")
+
+            all_items = sticker_studio.list_lottie_stickers(lot_dir, animated_dir=anim_dir, limit=100)
+            self.assertEqual(len(all_items), 4)
+
+            no_skin = sticker_studio.list_lottie_stickers(lot_dir, animated_dir=anim_dir, hide_skin_tones=True)
+            self.assertEqual([it["stem"] for it in no_skin], ["1f431", "1f525", "1f602"])
+
+            cats = sticker_studio.list_lottie_stickers(lot_dir, animated_dir=anim_dir, category="animals")
+            self.assertEqual([it["stem"] for it in cats], ["1f431"])
+            self.assertEqual(cats[0]["preview_webp"], "/assets/animated_stickers/1f431.webp")
+
+            vn_search = sticker_studio.list_lottie_stickers(lot_dir, animated_dir=anim_dir, q="mèo")
+            self.assertEqual([it["stem"] for it in vn_search], ["1f431"])
+
+    def test_save_animated_sticker_and_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            stk_dir = Path(td)
+            valid_lottie = json.dumps({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "layers": []}).encode("utf-8")
+            res_json = sticker_studio.save_animated_sticker(valid_lottie, "Meo Cute.json", stickers_dir=stk_dir)
+            self.assertEqual(res_json["kind"], "lottie")
+            self.assertTrue((stk_dir / res_json["filename"]).is_file())
+
+            with self.assertRaises(ValueError):
+                sticker_studio.save_animated_sticker(b'{"hello":"world"}', "bad.json", stickers_dir=stk_dir)
+            with self.assertRaises(ValueError):
+                sticker_studio.save_animated_sticker(b"abc", "bad.txt", stickers_dir=stk_dir)
+
+            # Animated GIF (2 frames) with companion cleanup
+            f1 = Image.new("RGBA", (32, 32), (255, 0, 0, 255))
+            f2 = Image.new("RGBA", (32, 32), (0, 255, 0, 255))
+            gbuf = io.BytesIO()
+            f1.save(gbuf, format="GIF", save_all=True, append_images=[f2], duration=80, loop=0)
+            with mock.patch.object(sticker_studio, "_convert_animated_image_to_webm", return_value=False):
+                res_gif = sticker_studio.save_animated_sticker(gbuf.getvalue(), "dance.gif", stickers_dir=stk_dir)
+            self.assertEqual(res_gif["kind"], "animated")
+            self.assertEqual(res_gif["frames"], 2)
+
+            # Simulate companion webm created for render & verify delete cleans both
+            companion = (stk_dir / res_gif["filename"]).with_suffix(".webm")
+            companion.write_bytes(b"fake_webm")
+            listed = sticker_studio.list_custom_stickers(stk_dir)
+            self.assertEqual(len(listed), 2)
+            self.assertTrue(all(not x["filename"].endswith(".webm") for x in listed))
+            self.assertTrue(sticker_studio.delete_custom_sticker(res_gif["filename"], stickers_dir=stk_dir))
+            self.assertFalse(companion.exists())
+
+    def test_regenerate_lottie_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            lot_dir = Path(td) / "lottie"
+            lot_dir.mkdir()
+            (lot_dir / "1f602.json").write_text("{}", encoding="utf-8")
+            (lot_dir / "2728.json").write_text("{}", encoding="utf-8")
+            manifest = Path(td) / "lottieStickerManifest.ts"
+            count = sticker_studio.regenerate_lottie_manifest(lot_dir, manifest)
+            self.assertEqual(count, 2)
+            txt = manifest.read_text(encoding="utf-8")
+            self.assertIn("AVAILABLE_LOTTIE_STEMS", txt)
+            self.assertIn('"1f602"', txt)
+            self.assertIn('"2728"', txt)
+
+    def test_style_dna_does_not_leak_custom_speaker_stickers(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            custom_dir = Path(td) / "custom"
+            anim_dir = Path(td) / "anim"
+            custom_dir.mkdir()
+            anim_dir.mkdir()
+            (custom_dir / "vy_face_secret.png").write_bytes(b"png")
+            (anim_dir / "1f525.webp").write_bytes(b"webp")
+            (anim_dir / "1f4aa_1f3fb.webp").write_bytes(b"webp")
+
+            with mock.patch.object(style_dna, "DIR_ASSETS_CUSTOM_STICKERS", custom_dir), mock.patch.object(
+                style_dna, "DIR_ASSETS_ANIMATED_STICKERS", anim_dir
+            ):
+                chosen = style_dna.resolve_animated_sticker_asset("🔥", 0)
+                self.assertEqual(chosen, "assets/animated_stickers/1f525.webp")
+                self.assertNotIn("vy_face_secret", chosen)
+                chosen_skin = style_dna.resolve_animated_sticker_asset("\U0001f4aa\U0001f3fb", 0)
+                self.assertEqual(chosen_skin, "assets/animated_stickers/1f4aa_1f3fb.webp")
 
     def test_voice_persona_persistence_round_trip(self) -> None:
         with tempfile.TemporaryDirectory() as td:

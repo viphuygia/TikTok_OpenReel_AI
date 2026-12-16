@@ -3874,49 +3874,84 @@
       </div>
     </section>
 
-    <!-- TAB 11: STICKER STUDIO (CUSTOM DIE-CUT + 420 LOTTIE) -->
+    <!-- TAB 11: STICKER STUDIO (CUSTOM DIE-CUT + ANIMATED + LOTTIE) -->
     <section id="tab11" class="tab-panel hidden space-y-4">
       <div class="glass rounded-2xl border border-pink-500/30 p-4 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-base font-bold text-pink-200">🎭 Kho Sticker Nhân Vật &amp; Viền Trắng Cắt Dán</h2>
-            <p class="text-[11px] text-zinc-400">Tải ảnh PNG đã tách nền (mẹo: trên iPhone iOS 16+ chỉ cần <b>nhấn giữ người trong ảnh → Lưu/Sao chép</b>), app tự bo viền trắng cắt dán + bóng đổ + lắc nhẹ chuẩn 4K.</p>
+            <h2 class="text-base font-bold text-pink-200">🎭 Kho Sticker Nhân Vật &amp; Sticker Động</h2>
+            <p class="text-[11px] text-zinc-400">Tạo sticker ảnh thật viền trắng (iOS 16+ nhấn giữ người trong ảnh → Lưu), hoặc tải trực tiếp sticker động (.json Lottie / .webp / .gif).</p>
           </div>
           <button type="button" onclick="loadStickerLibraryTab()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">🔄 Làm mới</button>
         </div>
 
-        <div class="rounded-xl bg-zinc-900/75 border border-zinc-800 p-3.5 grid grid-cols-1 md:grid-cols-4 gap-3 items-end text-xs">
-          <div class="md:col-span-2 min-w-0">
-            <label for="tab11-sticker-file" class="block text-[11px] text-pink-200 font-medium mb-1">📸 Chọn ảnh PNG tách nền (hoặc WebP / JPG)</label>
-            <input id="tab11-sticker-file" type="file" accept="image/png,image/webp,image/jpeg" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-200" />
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div class="rounded-xl bg-zinc-900/75 border border-zinc-800 p-3.5 space-y-2.5 text-xs">
+            <div class="font-semibold text-pink-200">📸 Tạo Sticker Ảnh Thật Viền Trắng</div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+              <div class="sm:col-span-2 min-w-0">
+                <label for="tab11-sticker-file" class="block text-[11px] text-zinc-300 mb-1">Ảnh PNG tách nền (hoặc WebP / JPG)</label>
+                <input id="tab11-sticker-file" type="file" accept="image/png,image/webp,image/jpeg" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-200" />
+              </div>
+              <div>
+                <label for="tab11-border-px" class="block text-[11px] text-zinc-300 mb-1">⬜ Độ dày viền</label>
+                <select id="tab11-border-px" class="min-h-11 sm:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="8">Mỏng (8px)</option>
+                  <option value="12" selected>Chuẩn (12px)</option>
+                  <option value="16">Dày (16px)</option>
+                </select>
+              </div>
+            </div>
+            <button id="btn-tab11-upload" type="button" onclick="uploadCustomStickerFromTab11()" class="min-h-11 w-full sm:w-auto px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow">✨ Tạo Sticker Viền Trắng</button>
           </div>
-          <div>
-            <label for="tab11-border-px" class="block text-[11px] text-zinc-300 font-medium mb-1">⬜ Độ dày viền trắng</label>
-            <select id="tab11-border-px" class="min-h-11 sm:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-              <option value="8">Mỏng (8px)</option>
-              <option value="12" selected>Chuẩn Sticker (12px)</option>
-              <option value="16">Dày nổi bật (16px)</option>
-            </select>
+
+          <div class="rounded-xl bg-zinc-900/75 border border-zinc-800 p-3.5 space-y-2.5 text-xs flex flex-col justify-between">
+            <div class="space-y-1.5">
+              <div class="font-semibold text-indigo-200">✨ Tải Lên Sticker Động Ngoài Kho</div>
+              <p class="text-[11px] text-zinc-400">Hỗ trợ Lottie <span class="mono text-zinc-300">.json</span> (LottieFiles), <span class="mono text-zinc-300">.webp</span> động hoặc <span class="mono text-zinc-300">.gif</span> động (tự đồng bộ frame vào video).</p>
+              <input id="tab11-anim-file" type="file" accept=".json,.webp,.gif,application/json,image/webp,image/gif" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-200" />
+            </div>
+            <div>
+              <button id="btn-tab11-upload-anim" type="button" onclick="uploadAnimatedStickerFromTab11()" class="min-h-11 w-full sm:w-auto px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow">⬆️ Nạp Sticker Động</button>
+            </div>
           </div>
-          <button id="btn-tab11-upload" type="button" onclick="uploadCustomStickerFromTab11()" class="min-h-11 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow">✨ Tạo Sticker Viền Trắng</button>
         </div>
 
         <div class="space-y-2">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold text-white">📸 Ảnh Thật Của Tôi (<span id="tab11-custom-count">0</span>)</h3>
-            <span class="text-[11px] text-zinc-400">Xem trước hiệu ứng lắc lắc</span>
+            <h3 class="text-xs font-semibold text-white">🎭 Sticker Của Tôi (<span id="tab11-custom-count">0</span>)</h3>
+            <span class="text-[11px] text-zinc-400">Xem trước hiệu ứng động / lắc lắc</span>
           </div>
           <div id="tab11-custom-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
-            <div class="col-span-full text-xs text-zinc-500 py-6 text-center border border-dashed border-zinc-800 rounded-xl">Chưa có sticker ảnh thật nào. Hãy tải ảnh lên ở trên!</div>
+            <div class="col-span-full text-xs text-zinc-500 py-6 text-center border border-dashed border-zinc-800 rounded-xl">Chưa có sticker nào. Hãy tải ảnh PNG hoặc sticker động lên ở trên!</div>
           </div>
         </div>
 
-        <div class="space-y-2 pt-2 border-t border-zinc-800/80">
+        <div class="space-y-3 pt-3 border-t border-zinc-800/80">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-xs font-semibold text-amber-200">✨ Kho 420 Sticker Động Lottie (<span id="tab11-lottie-count">0</span>)</h3>
-            <input id="tab11-lottie-search" type="text" oninput="filterTab11Lottie()" placeholder="🔍 Lọc theo mã hoặc emoji (VD: 1f60, 😂)..." class="w-full sm:w-64 rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100" />
+            <h3 class="text-xs font-semibold text-amber-200">✨ Kho Sticker Động Lottie (<span id="tab11-lottie-count">0</span>)</h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-sync-noto" type="button" onclick="syncGoogleNotoStickers()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-xs font-semibold text-amber-200">🌐 Đồng bộ thêm từ Google Noto</button>
+            </div>
           </div>
-          <div id="tab11-lottie-grid" class="grid grid-cols-4 sm:grid-cols-8 md:grid-cols-12 gap-2 max-h-72 overflow-y-auto pr-1"></div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div id="tab11-cat-chips" class="flex items-center gap-1.5 overflow-x-auto pb-1 w-full lg:w-auto"></div>
+            <div class="flex flex-wrap items-center gap-3 w-full lg:w-auto lg:justify-end">
+              <label class="inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer select-none">
+                <input id="tab11-hide-skin" type="checkbox" checked onchange="resetTab11PageAndFilter()" class="rounded border-zinc-600 bg-zinc-900 text-indigo-500" />
+                Ẩn màu da trùng
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 cursor-pointer select-none">
+                <input id="tab11-anim-preview" type="checkbox" checked onchange="filterTab11Lottie()" class="rounded border-zinc-600 bg-zinc-900 text-emerald-500" />
+                Xem động
+              </label>
+              <input id="tab11-lottie-search" type="text" oninput="resetTab11PageAndFilter()" placeholder="🔍 Tìm tiếng Việt, emoji hoặc mã (mèo, cười, lửa)..." class="w-full sm:w-64 rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-base sm:text-xs text-zinc-100" />
+            </div>
+          </div>
+
+          <div id="tab11-lottie-grid" class="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-10 gap-2 max-h-[28rem] overflow-y-auto pr-1"></div>
+          <div id="tab11-lottie-more" class="flex justify-center pt-1"></div>
         </div>
       </div>
     </section>
@@ -3927,7 +3962,7 @@
         <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <h3 class="text-sm font-semibold text-white truncate">🎭 Chọn Sticker Cho Nhân Vật</h3>
-            <p id="sticker-picker-subtitle" class="text-[11px] text-zinc-400 truncate">Ảnh thật viền trắng lắc lắc hoặc Lottie động</p>
+            <p id="sticker-picker-subtitle" class="text-[11px] text-zinc-400 truncate">Ảnh thật viền trắng, Lottie hoặc GIF/WebP động</p>
           </div>
           <button type="button" onclick="closeStickerPickerModal()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
         </div>
@@ -3935,18 +3970,36 @@
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" onclick="chooseStickerValue('')" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🎲 Tự động theo Vibe</button>
             <label class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/45 text-xs font-semibold text-emerald-200 cursor-pointer inline-flex items-center">
-              + Tải ảnh PNG lên nhanh
+              + Ảnh PNG nhanh
               <input id="picker-quick-upload" type="file" accept="image/png,image/webp,image/jpeg" class="hidden" onchange="quickUploadStickerFromPicker(this)" />
             </label>
-            <input id="picker-lottie-search" type="text" oninput="renderStickerPickerGrids()" placeholder="🔍 Tìm Lottie (mã/emoji)..." class="flex-1 min-w-[140px] rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100" />
+            <label class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/45 text-xs font-semibold text-indigo-200 cursor-pointer inline-flex items-center">
+              + Sticker Động (.json/.gif/.webp)
+              <input id="picker-quick-anim-upload" type="file" accept=".json,.webp,.gif,application/json,image/webp,image/gif" class="hidden" onchange="quickUploadAnimatedFromPicker(this)" />
+            </label>
           </div>
           <div>
-            <div class="text-[11px] font-semibold text-pink-200 mb-1.5">📸 Ảnh Thật Viền Trắng Của Tôi</div>
+            <div class="text-[11px] font-semibold text-pink-200 mb-1.5">🎭 Sticker Của Tôi</div>
             <div id="picker-custom-grid" class="grid grid-cols-3 sm:grid-cols-5 gap-2"></div>
           </div>
-          <div class="pt-2 border-t border-zinc-800">
-            <div class="text-[11px] font-semibold text-amber-200 mb-1.5">✨ Sticker Động Lottie</div>
-            <div id="picker-lottie-grid" class="grid grid-cols-5 sm:grid-cols-8 gap-2 max-h-56 overflow-y-auto pr-1"></div>
+          <div class="pt-2 border-t border-zinc-800 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-[11px] font-semibold text-amber-200">✨ Kho Sticker Động Lottie (<span id="picker-lottie-count">0</span>)</div>
+              <div class="flex items-center gap-3">
+                <label class="inline-flex items-center gap-1 text-[11px] text-zinc-300 cursor-pointer">
+                  <input id="picker-hide-skin" type="checkbox" checked onchange="resetPickerPageAndRender()" class="rounded border-zinc-600 bg-zinc-900 text-indigo-500" />
+                  Ẩn màu da
+                </label>
+                <label class="inline-flex items-center gap-1 text-[11px] text-emerald-300 cursor-pointer">
+                  <input id="picker-anim-preview" type="checkbox" checked onchange="renderStickerPickerGrids()" class="rounded border-zinc-600 bg-zinc-900 text-emerald-500" />
+                  Xem động
+                </label>
+              </div>
+            </div>
+            <div id="picker-cat-chips" class="flex items-center gap-1.5 overflow-x-auto pb-1"></div>
+            <input id="picker-lottie-search" type="text" oninput="resetPickerPageAndRender()" placeholder="🔍 Tìm tiếng Việt, emoji hoặc mã (mèo, cười, lửa)..." class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-base sm:text-xs text-zinc-100" />
+            <div id="picker-lottie-grid" class="grid grid-cols-4 sm:grid-cols-7 gap-2 max-h-60 overflow-y-auto pr-1"></div>
+            <div id="picker-lottie-more" class="flex justify-center pt-1"></div>
           </div>
         </div>
       </div>
@@ -5330,12 +5383,66 @@
       renderVoiceProfiles(voice.profiles || []);
     }
 
+    const DEFAULT_STICKER_CATEGORIES = [
+      { id: 'all', label: 'Tất cả' },
+      { id: 'faces', label: '😀 Biểu cảm' },
+      { id: 'animals', label: '🐾 Động vật' },
+      { id: 'hands_people', label: '👋 Tay & Người' },
+      { id: 'food', label: '🍜 Đồ ăn' },
+      { id: 'travel_nature', label: '✈️ Du lịch & Thiên nhiên' },
+      { id: 'effects_other', label: '🔥 Hiệu ứng & Khác' },
+    ];
+    let tab11StickerCat = 'all';
+    let tab11LottieLimit = 60;
+    let pickerStickerCat = 'all';
+    let pickerLottieLimit = 60;
+    let _lottieScriptPromise = null;
+
+    function ensureLottieWebLib() {
+      if (window.lottie) return Promise.resolve(window.lottie);
+      if (!_lottieScriptPromise) {
+        _lottieScriptPromise = new Promise((resolve) => {
+          const sc = document.createElement('script');
+          sc.src = '/assets/lottie.min.js';
+          sc.async = true;
+          sc.onload = () => resolve(window.lottie || null);
+          sc.onerror = () => resolve(null);
+          document.head.appendChild(sc);
+        });
+      }
+      return _lottieScriptPromise;
+    }
+
+    async function initInlineLottiePreviews(rootEl) {
+      if (!rootEl) return;
+      const targets = Array.from(rootEl.querySelectorAll('[data-lottie-url]'));
+      if (!targets.length) return;
+      const lib = await ensureLottieWebLib();
+      if (!lib) return;
+      for (const box of targets) {
+        const url = box.getAttribute('data-lottie-url');
+        if (!url || box.dataset.lottieMounted === '1') continue;
+        box.dataset.lottieMounted = '1';
+        try {
+          lib.loadAnimation({
+            container: box,
+            renderer: 'svg',
+            loop: true,
+            autoplay: true,
+            path: url,
+          });
+        } catch (_) {}
+      }
+    }
+
     function stickerLabelShort(val) {
       const s = String(val || '').trim();
       if (!s) return '🎲 Tự động';
       if (s.startsWith('custom:')) {
-        const fn = s.slice(7);
-        return `📸 ${fn.slice(0, 14)}`;
+        const fn = s.slice(7).toLowerCase();
+        if (fn.endsWith('.json')) return '✨ Lottie riêng';
+        if (fn.endsWith('.gif') || fn.endsWith('.webp')) return '🎞️ Sticker động';
+        return `📸 ${s.slice(7, 21)}`;
       }
       if (s.startsWith('lottie:')) {
         const stem = s.slice(7);
@@ -5350,7 +5457,21 @@
       const val = String(hiddenVal || '').trim();
       if (val.startsWith('custom:')) {
         const fname = val.slice(7);
-        btn.innerHTML = `<img src="/assets/stickers/${encodeURIComponent(fname)}" class="w-5 h-5 object-contain rounded" alt="" /><span class="truncate max-w-[80px]">Ảnh thật</span>`;
+        const low = fname.toLowerCase();
+        if (low.endsWith('.json')) {
+          btn.innerHTML = `<span class="text-sm">✨</span><span class="truncate max-w-[90px]">Lottie riêng</span>`;
+        } else {
+          const lbl = (low.endsWith('.gif') || low.endsWith('.webp')) ? 'Sticker động' : 'Ảnh thật';
+          btn.innerHTML = `<img src="/assets/stickers/${encodeURIComponent(fname)}" class="w-5 h-5 object-contain rounded" alt="" /><span class="truncate max-w-[85px]">${lbl}</span>`;
+        }
+      } else if (val.startsWith('lottie:')) {
+        const stem = val.slice(7);
+        const found = (state._stickerCatalog?.lottie || []).find(x => x.stem === stem);
+        if (found?.preview_webp) {
+          btn.innerHTML = `<img src="${escapeHtml(found.preview_webp)}" class="w-5 h-5 object-contain" alt="" /><span class="truncate max-w-[75px]">${escapeHtml(found.emoji || 'Lottie')}</span>`;
+        } else {
+          btn.textContent = stickerLabelShort(val);
+        }
       } else {
         btn.textContent = stickerLabelShort(val);
       }
@@ -5359,14 +5480,67 @@
     async function loadStickerCatalogCache(force = false) {
       if (!force && state._stickerCatalog) return state._stickerCatalog;
       try {
-        const data = await api('/api/stickers?limit=450');
-        state._stickerCatalog = { custom: data.custom || [], lottie: data.lottie || [] };
+        const data = await api('/api/stickers?limit=1500');
+        state._stickerCatalog = {
+          custom: data.custom || [],
+          lottie: data.lottie || [],
+          categories: data.categories || DEFAULT_STICKER_CATEGORIES,
+        };
         const cntEl = document.getElementById('cnt-tab11');
         if (cntEl) cntEl.textContent = state._stickerCatalog.custom.length ? `(${state._stickerCatalog.custom.length})` : '';
       } catch (e) {
-        if (!state._stickerCatalog) state._stickerCatalog = { custom: [], lottie: [] };
+        if (!state._stickerCatalog) state._stickerCatalog = { custom: [], lottie: [], categories: DEFAULT_STICKER_CATEGORIES };
       }
       return state._stickerCatalog;
+    }
+
+    function renderStickerCategoryChips(containerId, activeCat, onSelectFnName) {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+      const cats = state._stickerCatalog?.categories || DEFAULT_STICKER_CATEGORIES;
+      el.innerHTML = cats.map(c => {
+        const active = c.id === activeCat;
+        const cls = active
+          ? 'bg-indigo-500/25 border-indigo-400 text-indigo-100 font-semibold'
+          : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:bg-zinc-800';
+        return `<button type="button" onclick="${onSelectFnName}('${escapeHtml(c.id)}')" class="shrink-0 min-h-9 sm:min-h-0 px-2.5 py-1 rounded-full border text-[11px] whitespace-nowrap transition ${cls}">${escapeHtml(c.label)}</button>`;
+      }).join('');
+    }
+
+    function getFilteredLottieList(q, cat, hideSkin) {
+      const all = state._stickerCatalog?.lottie || [];
+      const needle = String(q || '').trim().toLowerCase();
+      return all.filter(it => {
+        if (hideSkin && it.is_skin_tone) return false;
+        if (cat && cat !== 'all' && it.category !== cat) return false;
+        if (!needle) return true;
+        return (
+          it.stem.toLowerCase().includes(needle)
+          || (it.emoji || '').includes(needle)
+          || String(it.keywords || '').toLowerCase().includes(needle)
+        );
+      });
+    }
+
+    function renderCustomStickerThumbHtml(item, sizeCls = 'w-16 h-16') {
+      if (item.kind === 'lottie') {
+        return `<div class="${sizeCls} flex items-center justify-center" data-lottie-url="${escapeHtml(item.url)}"></div>`;
+      }
+      const animCls = item.kind === 'diecut' ? 'sticker-wiggle-preview' : '';
+      return `<img src="${escapeHtml(item.url)}" loading="lazy" alt="${escapeHtml(item.filename)}" class="${sizeCls} object-contain ${animCls}" />`;
+    }
+
+    function customStickerKindBadge(item) {
+      if (item.kind === 'lottie') return '<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[9px] border border-indigo-500/35">Lottie</span>';
+      if (item.kind === 'animated') return '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] border border-emerald-500/35">Động</span>';
+      return '<span class="px-1.5 py-0.5 rounded bg-pink-500/20 text-pink-300 text-[9px] border border-pink-500/35">Viền trắng</span>';
+    }
+
+    function renderLottiePreviewCellInner(it, animate) {
+      if (animate && it.preview_webp) {
+        return `<img src="${escapeHtml(it.preview_webp)}" loading="lazy" alt="${escapeHtml(it.emoji || '✨')}" class="w-10 h-10 object-contain" />`;
+      }
+      return `<span class="text-2xl leading-none py-1.5">${escapeHtml(it.emoji || '✨')}</span>`;
     }
 
     async function loadStickerLibraryTab() {
@@ -5376,36 +5550,69 @@
       if (customCnt) customCnt.textContent = String((data.custom || []).length);
       if (customGrid) {
         if (!data.custom || !data.custom.length) {
-          customGrid.innerHTML = '<div class="col-span-full text-xs text-zinc-500 py-6 text-center border border-dashed border-zinc-800 rounded-xl">Chưa có sticker ảnh thật nào. Hãy tải ảnh PNG tách nền lên ở trên!</div>';
+          customGrid.innerHTML = '<div class="col-span-full text-xs text-zinc-500 py-6 text-center border border-dashed border-zinc-800 rounded-xl">Chưa có sticker nào. Hãy tải ảnh PNG hoặc sticker động lên ở trên!</div>';
         } else {
           customGrid.innerHTML = data.custom.map(item => `
-            <div class="rounded-xl bg-zinc-900/80 border border-zinc-800 p-2.5 flex flex-col items-center gap-2">
+            <div class="rounded-xl bg-zinc-900/80 border border-zinc-800 p-2.5 flex flex-col items-center gap-1.5">
               <div class="w-20 h-20 flex items-center justify-center rounded-lg bg-zinc-950/80 p-1">
-                <img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.filename)}" class="w-16 h-16 object-contain sticker-wiggle-preview" />
+                ${renderCustomStickerThumbHtml(item, 'w-16 h-16')}
               </div>
+              ${customStickerKindBadge(item)}
               <div class="text-[10px] text-zinc-300 mono truncate w-full text-center" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
               <button type="button" onclick="deleteCustomStickerItem('${escapeHtml(item.filename)}')" class="w-full py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-[11px] text-rose-200">🗑️ Xóa</button>
             </div>
           `).join('');
+          initInlineLottiePreviews(customGrid);
         }
       }
       filterTab11Lottie();
     }
 
+    function selectTab11Category(catId) {
+      tab11StickerCat = catId || 'all';
+      tab11LottieLimit = 60;
+      filterTab11Lottie();
+    }
+
+    function resetTab11PageAndFilter() {
+      tab11LottieLimit = 60;
+      filterTab11Lottie();
+    }
+
+    function showMoreTab11Lottie() {
+      tab11LottieLimit += 60;
+      filterTab11Lottie();
+    }
+
     function filterTab11Lottie() {
+      renderStickerCategoryChips('tab11-cat-chips', tab11StickerCat, 'selectTab11Category');
       const grid = document.getElementById('tab11-lottie-grid');
+      const moreEl = document.getElementById('tab11-lottie-more');
       const cnt = document.getElementById('tab11-lottie-count');
-      const q = (document.getElementById('tab11-lottie-search')?.value || '').trim().toLowerCase();
-      const all = state._stickerCatalog?.lottie || [];
-      const filtered = q ? all.filter(it => it.stem.toLowerCase().includes(q) || (it.emoji || '').includes(q)) : all;
+      const q = document.getElementById('tab11-lottie-search')?.value || '';
+      const hideSkin = document.getElementById('tab11-hide-skin')?.checked !== false;
+      const animate = document.getElementById('tab11-anim-preview')?.checked !== false;
+      const filtered = getFilteredLottieList(q, tab11StickerCat, hideSkin);
       if (cnt) cnt.textContent = String(filtered.length);
       if (!grid) return;
-      grid.innerHTML = filtered.slice(0, 180).map(it => `
-        <div class="rounded-lg bg-zinc-900/75 border border-zinc-800 p-1.5 flex flex-col items-center justify-center text-center" title="${escapeHtml(it.id)}">
-          <span class="text-xl leading-none">${escapeHtml(it.emoji || '✨')}</span>
-          <span class="text-[9px] text-zinc-400 mono mt-1 truncate w-full">${escapeHtml(it.stem)}</span>
+      if (!filtered.length) {
+        grid.innerHTML = '<div class="col-span-full py-6 text-center text-xs text-zinc-500 border border-dashed border-zinc-800 rounded-xl">Không tìm thấy sticker phù hợp.</div>';
+        if (moreEl) moreEl.innerHTML = '';
+        return;
+      }
+      const shown = filtered.slice(0, tab11LottieLimit);
+      grid.innerHTML = shown.map(it => `
+        <div class="rounded-lg bg-zinc-900/75 border border-zinc-800 p-2 flex flex-col items-center justify-center text-center" title="${escapeHtml(it.id)}">
+          ${renderLottiePreviewCellInner(it, animate)}
+          <span class="text-[9px] text-zinc-400 mono mt-1 truncate w-full">${escapeHtml(it.emoji)} ${escapeHtml(it.stem)}</span>
         </div>
       `).join('');
+      if (moreEl) {
+        const rem = filtered.length - shown.length;
+        moreEl.innerHTML = rem > 0
+          ? `<button type="button" onclick="showMoreTab11Lottie()" class="min-h-10 sm:min-h-0 px-4 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">⬇️ Xem thêm (${Math.min(60, rem)} / còn ${rem})</button>`
+          : `<span class="text-[11px] text-zinc-500">Đã hiển thị tất cả ${filtered.length} sticker</span>`;
+      }
     }
 
     async function uploadCustomStickerFromTab11() {
@@ -5426,6 +5633,40 @@
         toast(e.message, 'error');
       } finally {
         if (btn) btn.disabled = false;
+      }
+    }
+
+    async function uploadAnimatedStickerFromTab11() {
+      const input = document.getElementById('tab11-anim-file');
+      const btn = document.getElementById('btn-tab11-upload-anim');
+      if (!input?.files?.length) return toast('Hãy chọn tệp .json Lottie, .webp hoặc .gif!', 'warn');
+      const fd = new FormData();
+      fd.append('file', input.files[0]);
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api('/api/stickers/upload-animated', { method: 'POST', body: fd });
+        input.value = '';
+        await loadStickerLibraryTab();
+        toast(`✨ Đã nạp sticker động: ${res.item?.filename || ''}`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function syncGoogleNotoStickers() {
+      const btn = document.getElementById('btn-sync-noto');
+      const origText = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tải thêm từ Google Noto...'; }
+      try {
+        const res = await api('/api/stickers/sync-noto?max_new=80', { method: 'POST' });
+        await loadStickerLibraryTab();
+        toast(`🌐 Đã đồng bộ thêm ${res.added || 0} sticker mới (tổng kho: ${res.total_lottie || 0})`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
       }
     }
 
@@ -5462,6 +5703,7 @@
 
     async function openStickerPickerModal(targetKey) {
       state._stickerPickerTarget = targetKey;
+      pickerLottieLimit = 60;
       await loadStickerCatalogCache(false);
       renderStickerPickerGrids();
       const m = document.getElementById('sticker-picker-modal');
@@ -5474,31 +5716,66 @@
       state._stickerPickerTarget = null;
     }
 
+    function selectPickerCategory(catId) {
+      pickerStickerCat = catId || 'all';
+      pickerLottieLimit = 60;
+      renderStickerPickerGrids();
+    }
+
+    function resetPickerPageAndRender() {
+      pickerLottieLimit = 60;
+      renderStickerPickerGrids();
+    }
+
+    function showMorePickerLottie() {
+      pickerLottieLimit += 60;
+      renderStickerPickerGrids();
+    }
+
     function renderStickerPickerGrids() {
-      const cat = state._stickerCatalog || { custom: [], lottie: [] };
-      const q = (document.getElementById('picker-lottie-search')?.value || '').trim().toLowerCase();
+      const cat = state._stickerCatalog || { custom: [], lottie: [], categories: DEFAULT_STICKER_CATEGORIES };
+      renderStickerCategoryChips('picker-cat-chips', pickerStickerCat, 'selectPickerCategory');
+      const q = document.getElementById('picker-lottie-search')?.value || '';
+      const hideSkin = document.getElementById('picker-hide-skin')?.checked !== false;
+      const animate = document.getElementById('picker-anim-preview')?.checked !== false;
       const customBox = document.getElementById('picker-custom-grid');
       if (customBox) {
         if (!cat.custom.length) {
-          customBox.innerHTML = '<div class="col-span-full text-[11px] text-zinc-500 p-3 border border-dashed border-zinc-800 rounded-lg text-center">Chưa có ảnh thật. Bấm "+ Tải ảnh PNG lên nhanh" ở trên!</div>';
+          customBox.innerHTML = '<div class="col-span-full text-[11px] text-zinc-500 p-3 border border-dashed border-zinc-800 rounded-lg text-center">Chưa có sticker riêng. Bấm "+ Ảnh PNG nhanh" hoặc "+ Sticker Động" ở trên!</div>';
         } else {
           customBox.innerHTML = cat.custom.map(it => `
             <button type="button" onclick="chooseStickerValue('${escapeHtml(it.id)}')" class="p-2 rounded-xl bg-zinc-900 hover:bg-indigo-600/30 border border-zinc-800 hover:border-indigo-400 flex flex-col items-center gap-1">
-              <img src="${escapeHtml(it.url)}" class="w-14 h-14 object-contain sticker-wiggle-preview" alt="" />
+              ${renderCustomStickerThumbHtml(it, 'w-14 h-14')}
+              ${customStickerKindBadge(it)}
               <span class="text-[10px] text-zinc-300 truncate w-full">${escapeHtml(it.filename)}</span>
+            </button>
+          `).join('');
+          initInlineLottiePreviews(customBox);
+        }
+      }
+      const lottieBox = document.getElementById('picker-lottie-grid');
+      const pickerCnt = document.getElementById('picker-lottie-count');
+      const pickerMore = document.getElementById('picker-lottie-more');
+      const filtered = getFilteredLottieList(q, pickerStickerCat, hideSkin);
+      if (pickerCnt) pickerCnt.textContent = String(filtered.length);
+      if (lottieBox) {
+        if (!filtered.length) {
+          lottieBox.innerHTML = '<div class="col-span-full py-5 text-center text-[11px] text-zinc-500">Không tìm thấy sticker phù hợp.</div>';
+        } else {
+          const shown = filtered.slice(0, pickerLottieLimit);
+          lottieBox.innerHTML = shown.map(it => `
+            <button type="button" onclick="chooseStickerValue('${escapeHtml(it.id)}')" class="p-2 rounded-lg bg-zinc-900 hover:bg-amber-600/30 border border-zinc-800 hover:border-amber-400 flex flex-col items-center justify-center" title="${escapeHtml(it.id)}">
+              ${renderLottiePreviewCellInner(it, animate)}
+              <span class="text-[9px] text-zinc-400 mono mt-0.5 truncate w-full">${escapeHtml(it.emoji)} ${escapeHtml(it.stem)}</span>
             </button>
           `).join('');
         }
       }
-      const lottieBox = document.getElementById('picker-lottie-grid');
-      if (lottieBox) {
-        const list = q ? cat.lottie.filter(it => it.stem.toLowerCase().includes(q) || (it.emoji || '').includes(q)) : cat.lottie;
-        lottieBox.innerHTML = list.slice(0, 120).map(it => `
-          <button type="button" onclick="chooseStickerValue('${escapeHtml(it.id)}')" class="p-2 rounded-lg bg-zinc-900 hover:bg-amber-600/30 border border-zinc-800 hover:border-amber-400 flex flex-col items-center justify-center" title="${escapeHtml(it.id)}">
-            <span class="text-xl leading-none">${escapeHtml(it.emoji || '✨')}</span>
-            <span class="text-[9px] text-zinc-400 mono mt-0.5 truncate w-full">${escapeHtml(it.stem)}</span>
-          </button>
-        `).join('');
+      if (pickerMore) {
+        const rem = filtered.length - Math.min(filtered.length, pickerLottieLimit);
+        pickerMore.innerHTML = rem > 0
+          ? `<button type="button" onclick="showMorePickerLottie()" class="min-h-10 sm:min-h-0 px-4 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">⬇️ Xem thêm (${Math.min(60, rem)} / còn ${rem})</button>`
+          : '';
       }
     }
 
@@ -5536,6 +5813,22 @@
         renderStickerPickerGrids();
         if (res.item?.id) chooseStickerValue(res.item.id);
         toast(`✨ Đã tạo & chọn sticker ${res.item?.filename || ''}!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function quickUploadAnimatedFromPicker(inputEl) {
+      if (!inputEl?.files?.length) return;
+      const fd = new FormData();
+      fd.append('file', inputEl.files[0]);
+      try {
+        const res = await api('/api/stickers/upload-animated', { method: 'POST', body: fd });
+        inputEl.value = '';
+        await loadStickerCatalogCache(true);
+        renderStickerPickerGrids();
+        if (res.item?.id) chooseStickerValue(res.item.id);
+        toast(`✨ Đã nạp & chọn sticker động ${res.item?.filename || ''}!`, 'success');
       } catch (e) {
         toast(e.message, 'error');
       }

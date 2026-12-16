@@ -118,8 +118,10 @@ export const SharedLottieSticker: React.FC<{
         if (!lottieLib) throw new Error('lottie.min.js unavailable');
         let animData = sharedLottieCache.get(stem);
         if (!animData) {
-          let resp = await fetch(staticFile(`assets/lottie_stickers/${stem}.json`));
-          if (!resp.ok && stem !== '2728') {
+          const cleanStem = String(stem || '').trim().replace(/^\/+/, '');
+          const assetRelPath = cleanStem.includes('/') ? cleanStem : `assets/lottie_stickers/${cleanStem}.json`;
+          let resp = await fetch(staticFile(assetRelPath));
+          if (!resp.ok && cleanStem !== '2728') {
             resp = await fetch(staticFile('assets/lottie_stickers/2728.json'));
           }
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

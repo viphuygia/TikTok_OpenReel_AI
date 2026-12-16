@@ -5543,14 +5543,21 @@ def _resolve_vibe_overlay_asset(content_vibe: str) -> tuple[Path | None, float]:
 
 
 def _sync_lottie_stickers_to_remotion_public() -> int:
-    """Copy any missing Lottie JSON & custom PNG stickers into remotion_studio/public/assets."""
+    """Copy Lottie JSON & custom stickers into remotion_studio/public/assets and prune deleted ones."""
     copied = 0
-    for sub, exts in (("lottie_stickers", (".json",)), ("stickers", (".png", ".webp", ".gif"))):
+    for sub, exts in (("lottie_stickers", (".json",)), ("stickers", (".png", ".webp", ".gif", ".json", ".webm"))):
         src_dir = PROJECT_ROOT / "assets" / sub
         dst_dir = DIR_REMOTION / "public" / "assets" / sub
         if not src_dir.exists():
             continue
         dst_dir.mkdir(parents=True, exist_ok=True)
+        src_names = {sf.name for sf in src_dir.iterdir() if sf.is_file() and sf.suffix.lower() in exts}
+        for old_dst in dst_dir.iterdir():
+            if old_dst.is_file() and old_dst.suffix.lower() in exts and old_dst.name not in src_names:
+                try:
+                    old_dst.unlink(missing_ok=True)
+                except Exception:
+                    pass
         for sf in src_dir.iterdir():
             if not sf.is_file() or sf.suffix.lower() not in exts:
                 continue
@@ -6165,9 +6172,9 @@ def render_vlog_remotion_overlays(
         outro_dur,
     )
 
-    # 4. Speaker stickers for selected reactions or for every active turn.
+    # 4. Speaker stickers independent of scene sticker density (only gated by speaker_badge_style != "off").
     raw_spk_style = str(speaker_badge_style or "arrow_handdrawn").strip().lower()
-    if raw_spk_style != "off" and stk_mode != "off" and isinstance(speaker_windows, list) and speaker_windows:
+    if raw_spk_style != "off" and isinstance(speaker_windows, list) and speaker_windows:
         eff_badge_style = raw_spk_style
         if eff_badge_style not in SPEAKER_BADGE_STYLES:
             eff_badge_style = "arrow_handdrawn"
@@ -6176,8 +6183,14 @@ def render_vlog_remotion_overlays(
             val = str(spec_str or "").strip()
             if val.startswith("custom:"):
                 fname = Path(val.split(":", 1)[1].strip()).name
-                if fname and (PROJECT_ROOT / "assets" / "stickers" / fname).is_file():
-                    return {"customStickerSrc": f"assets/stickers/{fname}", "lottieStem": fallback_stem}
+                stk_file = PROJECT_ROOT / "assets" / "stickers" / fname
+                if fname and stk_file.is_file():
+                    res: dict[str, str] = {"customStickerSrc": f"assets/stickers/{fname}", "lottieStem": fallback_stem}
+                    if stk_file.suffix.lower() in {".gif", ".webp"}:
+                        comp_webm = stk_file.with_suffix(".webm")
+                        if comp_webm.is_file():
+                            res["customStickerVideoSrc"] = f"assets/stickers/{comp_webm.name}"
+                    return res
             elif val.startswith("lottie:"):
                 stem = val.split(":", 1)[1].strip()
                 if stem:

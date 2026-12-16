@@ -2895,12 +2895,23 @@ def api_save_voice_persona(req: VoicePersonaReq):
 
 
 @app.get("/api/stickers")
-def api_list_stickers(q: str = "", limit: int = 120):
+def api_list_stickers(
+    q: str = "",
+    category: str = "",
+    hide_skin_tones: bool = False,
+    limit: int = 1200,
+):
     import sticker_studio as _ss
 
     return {
         "custom": _ss.list_custom_stickers(),
-        "lottie": _ss.list_lottie_stickers(q=q, limit=limit),
+        "lottie": _ss.list_lottie_stickers(
+            q=q,
+            category=category,
+            hide_skin_tones=hide_skin_tones,
+            limit=limit,
+        ),
+        "categories": _ss.STICKER_CATEGORIES,
     }
 
 
@@ -2916,6 +2927,36 @@ async def api_upload_sticker(file: UploadFile = File(...), border_px: int = Form
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Không xử lý được ảnh sticker: {exc}") from exc
     return {"ok": True, "item": item, "custom": _ss.list_custom_stickers()}
+
+
+@app.post("/api/stickers/upload-animated")
+async def api_upload_animated_sticker(file: UploadFile = File(...)):
+    import sticker_studio as _ss
+
+    raw = await file.read()
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Tệp sticker quá lớn (tối đa 15MB).")
+    try:
+        item = _ss.save_animated_sticker(raw, file.filename or "sticker.json")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không xử lý được sticker động: {exc}") from exc
+    return {"ok": True, "item": item, "custom": _ss.list_custom_stickers()}
+
+
+@app.post("/api/stickers/sync-noto")
+async def api_sync_noto_stickers(max_new: int = 80):
+    import sticker_studio as _ss
+
+    try:
+        res = await asyncio.to_thread(_ss.sync_google_noto_stickers, max_new=max_new)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Không đồng bộ được Google Noto: {exc}") from exc
+    return {
+        "ok": True,
+        **res,
+        "lottie": _ss.list_lottie_stickers(limit=1500),
+        "categories": _ss.STICKER_CATEGORIES,
+    }
 
 
 @app.delete("/api/stickers/{filename}")
