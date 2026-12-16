@@ -26,6 +26,7 @@ CONFIG_FILES = {
     "global_pipeline_defaults.json", "channel_profile.json", "style_dna.json", "phong_cach_kenh.md",
     "global_banned_words.json", "04_workspace/style_ref_hook.jpg", "04_workspace/style_ref_Mid.jpg",
     "03_voice_clone/voice_labels.json",
+    "03_voice_clone/voice_personas.json",
 }
 VOICE_DEFAULTS = {
     "03_voice_clone/giong_mau.wav", "03_voice_clone/noi_dung_giong_mau.txt",
@@ -220,14 +221,14 @@ def inventory(root: Path) -> dict:
             asset_roles.setdefault(f"assets/insert_clips/{name}", set())
     insert_meta = _json(root / "assets/insert_clips/meta.json")
     assets = []
-    for rel in ("assets/insert_clips", "06_assets_audio/bgm"):
+    for rel in ("assets/insert_clips", "assets/stickers", "06_assets_audio/bgm"):
         folder = root / rel
         if folder.is_dir():
             for p in folder.iterdir():
                 if not p.is_file() or p.is_symlink():
                     continue
                 name = p.relative_to(root).as_posix()
-                if _relative(name) and (rel == "assets/insert_clips" or name == "06_assets_audio/bgm/custom_bgm_meta.json"):
+                if _relative(name) and (rel in ("assets/insert_clips", "assets/stickers") or name == "06_assets_audio/bgm/custom_bgm_meta.json"):
                     if p.name == "meta.json" and not insert_meta:
                         continue
                     asset_roles.setdefault(name, set())

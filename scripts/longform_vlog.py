@@ -2515,6 +2515,71 @@ def _extract_on_camera_speech_snippets(
     return snippets
 
 
+def _normalize_speaker_token(label: str) -> str:
+    s = str(label or "").split("(", 1)[0].strip().lower()
+    s = re.sub(r"[^a-zA-Z0-9\u00C0-\u1EF9]+", " ", s).strip()
+    return s
+
+
+def _resolve_explicit_speaker_names(
+    dialogue_persona: str = "",
+    speaker_a_name: str = "",
+    speaker_b_name: str = "",
+) -> tuple[str, str]:
+    """Return explicit persona names (clean display strings) for primary speaker A and secondary speaker B."""
+    exp_a = str(speaker_a_name or "").strip()
+    exp_b = str(speaker_b_name or "").strip()
+    if (not exp_a or not exp_b) and str(dialogue_persona or "").strip():
+        parts = [p.strip() for p in re.split(r"[&/,]+|\bvà\b", str(dialogue_persona).strip(), flags=re.I) if p.strip()]
+        if len(parts) >= 1 and not exp_a:
+            exp_a = parts[0]
+        if len(parts) >= 2 and not exp_b:
+            exp_b = parts[1]
+    return exp_a[:40], exp_b[:40]
+
+
+def _enforce_speaker_cast_order(
+    chapters: list[dict[str, Any]],
+    clean_cast: dict[str, dict[str, str]],
+    expected_a: str,
+    expected_b: str,
+) -> bool:
+    """Detect and auto-swap AI speaker A/B assignments if AI inverted user's A vs B voices."""
+    if not isinstance(clean_cast, dict):
+        return False
+    disp_a = str(expected_a or "").split("(", 1)[0].strip()[:14]
+    disp_b = str(expected_b or "").split("(", 1)[0].strip()[:14]
+    tok_a = _normalize_speaker_token(expected_a)
+    tok_b = _normalize_speaker_token(expected_b)
+    ai_a = _normalize_speaker_token((clean_cast.get("A") or {}).get("name", ""))
+    ai_b = _normalize_speaker_token((clean_cast.get("B") or {}).get("name", ""))
+
+    swapped = False
+    if tok_a and tok_b and tok_a != tok_b:
+        a_matches_b = ai_a == tok_b or (tok_b in ai_a.split() and tok_a not in ai_a.split())
+        b_matches_a = ai_b == tok_a or (tok_a in ai_b.split() and tok_b not in ai_b.split())
+        if a_matches_b and b_matches_a:
+            clean_cast["A"], clean_cast["B"] = clean_cast.get("B", {}), clean_cast.get("A", {})
+            for ch in chapters or []:
+                if not isinstance(ch, dict):
+                    continue
+                for blk in ch.get("narration_blocks") or []:
+                    if not isinstance(blk, dict):
+                        continue
+                    sp = str(blk.get("speaker") or "").strip().upper()
+                    if sp == "A":
+                        blk["speaker"] = "B"
+                    elif sp == "B":
+                        blk["speaker"] = "A"
+            swapped = True
+
+    if disp_a and isinstance(clean_cast.get("A"), dict):
+        clean_cast["A"]["name"] = disp_a
+    if disp_b and isinstance(clean_cast.get("B"), dict):
+        clean_cast["B"]["name"] = disp_b
+    return swapped
+
+
 def generate_longform_chapter_script(
     plan: dict[str, Any],
     ordered_clips: list[dict[str, Any]],
@@ -2549,6 +2614,8 @@ def generate_longform_chapter_script(
     show_series_badge: bool = True,
     dialogue_mode: bool = False,
     dialogue_persona: str = "",
+    speaker_a_name: str = "",
+    speaker_b_name: str = "",
     strict_ai: bool = True,
     cli_vision_caller: Any = None,
     cli_retry_caller: Any = None,
@@ -2894,9 +2961,20 @@ def generate_longform_chapter_script(
             str(content_vibe or "").strip(),
             "Hai người bạn/người thân trò chuyện ấm áp khi xem lại hành trình — A gợi chuyện, B phản hồi cảm xúc và hỏi đáp tự nhiên.",
         )
+        _exp_spk_a, _exp_spk_b = _resolve_explicit_speaker_names(dialogue_persona, speaker_a_name, speaker_b_name)
+        _persona_txt = str(dialogue_persona or "").strip()
+        if _exp_spk_a or _exp_spk_b:
+            _persona_txt = " & ".join([x for x in (_exp_spk_a, _exp_spk_b) if x])
+        _lock_cast_rule = (
+            f'  * KHÓA CỨNG VAI GIỌNG (CẤM ĐẢO): Speaker "A" (giọng đọc chính) BẮT BUỘC là "{_exp_spk_a or "Người A"}"; '
+            f'Speaker "B" (giọng đọc phụ) BẮT BUỘC là "{_exp_spk_b or "Người B"}". '
+            'Mọi câu thoại, xưng hô và `"dialogue_cast"` phải giữ đúng thứ tự A và B này.\n'
+            if (_exp_spk_a or _exp_spk_b)
+            else ""
+        )
         persona_line = (
-            f"  * Nhân vật & xưng hô bắt buộc bám theo: {dialogue_persona.strip()[:140]}.\n"
-            if str(dialogue_persona or "").strip()
+            f"  * Nhân vật & xưng hô bắt buộc bám theo: {_persona_txt[:140]}.\n{_lock_cast_rule}"
+            if _persona_txt
             else ""
         )
         dialogue_rules = (
@@ -3679,11 +3757,10 @@ def generate_longform_chapter_script(
             "retro_nostalgia": ("Ký Ức A", "🎞️", "Ký Ức B", "📻"),
         }.get(str(content_vibe or "").strip(), ("Dẫn A", "🧢", "Dẫn B", "✨"))
         _def_na, _def_ea, _def_nb, _def_eb = _vibe_cast_def
-        if str(dialogue_persona or "").strip():
-            _p_parts = [p.strip() for p in re.split(r"[&/,]+|\bvà\b", str(dialogue_persona).strip(), flags=re.I) if p.strip()]
-            if len(_p_parts) >= 2:
-                _def_na = _p_parts[0].split("(")[0].strip()[:14] or _def_na
-                _def_nb = _p_parts[1].split("(")[0].strip()[:14] or _def_nb
+        if _exp_spk_a:
+            _def_na = _exp_spk_a.split("(")[0].strip()[:14] or _def_na
+        if _exp_spk_b:
+            _def_nb = _exp_spk_b.split("(")[0].strip()[:14] or _def_nb
         _raw_cast = (parsed_ai or {}).get("dialogue_cast") if isinstance((parsed_ai or {}).get("dialogue_cast"), dict) else {}
         _ra = _raw_cast.get("A") if isinstance(_raw_cast.get("A"), dict) else {}
         _rb = _raw_cast.get("B") if isinstance(_raw_cast.get("B"), dict) else {}
@@ -3697,6 +3774,7 @@ def generate_longform_chapter_script(
                 "emoji": str(_rb.get("emoji") or _def_eb).strip()[:4] or _def_eb,
             },
         }
+        _enforce_speaker_cast_order(final_chapters, clean_dialogue_cast, _exp_spk_a, _exp_spk_b)
 
     return {
         "ai_source": ai_source,
@@ -5465,21 +5543,24 @@ def _resolve_vibe_overlay_asset(content_vibe: str) -> tuple[Path | None, float]:
 
 
 def _sync_lottie_stickers_to_remotion_public() -> int:
-    """Copy any missing Lottie JSON files from tracked assets/lottie_stickers into remotion_studio/public/assets/lottie_stickers."""
-    src_dir = PROJECT_ROOT / "assets" / "lottie_stickers"
-    dst_dir = DIR_REMOTION / "public" / "assets" / "lottie_stickers"
-    if not src_dir.exists():
-        return 0
-    dst_dir.mkdir(parents=True, exist_ok=True)
+    """Copy any missing Lottie JSON & custom PNG stickers into remotion_studio/public/assets."""
     copied = 0
-    for jf in src_dir.glob("*.json"):
-        target = dst_dir / jf.name
-        if not target.exists():
-            try:
-                shutil.copy2(jf, target)
-                copied += 1
-            except Exception:
-                pass
+    for sub, exts in (("lottie_stickers", (".json",)), ("stickers", (".png", ".webp", ".gif"))):
+        src_dir = PROJECT_ROOT / "assets" / sub
+        dst_dir = DIR_REMOTION / "public" / "assets" / sub
+        if not src_dir.exists():
+            continue
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for sf in src_dir.iterdir():
+            if not sf.is_file() or sf.suffix.lower() not in exts:
+                continue
+            target = dst_dir / sf.name
+            if not target.exists() or target.stat().st_mtime_ns < sf.stat().st_mtime_ns:
+                try:
+                    shutil.copy2(sf, target)
+                    copied += 1
+                except Exception:
+                    pass
     return copied
 
 
@@ -5649,6 +5730,8 @@ def render_vlog_remotion_overlays(
     series_badge: str = "",
     speaker_windows: list[Any] | None = None,
     speaker_badge_style: str = "arrow_handdrawn",
+    speaker_a_sticker: str = "",
+    speaker_b_sticker: str = "",
     cancel_event: Any = None,
     resource_cb: Any = None,
     caption_sentences: list[Any] | None = None,
@@ -6083,10 +6166,24 @@ def render_vlog_remotion_overlays(
     )
 
     # 4. Speaker stickers for selected reactions or for every active turn.
-    if stk_mode != "off" and isinstance(speaker_windows, list) and speaker_windows:
-        eff_badge_style = str(speaker_badge_style or "arrow_handdrawn").strip().lower()
+    raw_spk_style = str(speaker_badge_style or "arrow_handdrawn").strip().lower()
+    if raw_spk_style != "off" and stk_mode != "off" and isinstance(speaker_windows, list) and speaker_windows:
+        eff_badge_style = raw_spk_style
         if eff_badge_style not in SPEAKER_BADGE_STYLES:
             eff_badge_style = "arrow_handdrawn"
+
+        def _resolve_spk_visual(spec_str: str, fallback_stem: str) -> dict[str, str]:
+            val = str(spec_str or "").strip()
+            if val.startswith("custom:"):
+                fname = Path(val.split(":", 1)[1].strip()).name
+                if fname and (PROJECT_ROOT / "assets" / "stickers" / fname).is_file():
+                    return {"customStickerSrc": f"assets/stickers/{fname}", "lottieStem": fallback_stem}
+            elif val.startswith("lottie:"):
+                stem = val.split(":", 1)[1].strip()
+                if stem:
+                    return {"lottieStem": stem}
+            return {"lottieStem": fallback_stem}
+
         if eff_badge_style == SPARSE_SPEAKER_BADGE_STYLE:
             moments = _select_speaker_pop_moments(plan, speaker_windows, caption_sentences or [])
             cast = chapter_script.get("dialogue_cast")
@@ -6097,6 +6194,10 @@ def render_vlog_remotion_overlays(
                 for key in ("A", "B")
             ]
             stems = _pick_speaker_lottie_pair(f"{chapter_script.get('video_title') or ''}|{'|'.join(names)}|{channel_name}")
+            vis_pair = (
+                _resolve_spk_visual(speaker_a_sticker, stems[0]),
+                _resolve_spk_visual(speaker_b_sticker, stems[1]),
+            )
             _, _, color_a, color_b = _resolve_speaker_b_palette(
                 "", accent_color, str(vd.get("secondary_accent_color") or ""),
             )
@@ -6106,7 +6207,7 @@ def render_vlog_remotion_overlays(
                     _render_one(
                         "VlogSpeakerBadge",
                         {
-                            "name": names[slot], "lottieStem": stems[slot], "badgeStyle": "speaker_turn",
+                            "name": names[slot], **vis_pair[slot], "badgeStyle": "speaker_turn",
                             "side": ("left", "right")[slot], "accentColor": (color_a, color_b)[slot],
                             "durationSec": 1.2, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
                         },
@@ -6125,7 +6226,7 @@ def render_vlog_remotion_overlays(
                     "VlogSpeakerBadge",
                     {
                         "name": names[slot], "emoji": "🎙️",
-                        "lottieStem": stems[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot],
+                        **vis_pair[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot],
                         "accentColor": (color_a, color_b)[slot], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
                         **({"reactionSticker": reaction} if reaction else {}),
@@ -6149,12 +6250,14 @@ def render_vlog_remotion_overlays(
             stem_a, stem_b = _pick_speaker_lottie_pair(
                 f"{chapter_script.get('video_title') or ''}|{name_a}|{name_b}|{channel_name}"
             )
+            vis_a = _resolve_spk_visual(speaker_a_sticker, stem_a)
+            vis_b = _resolve_spk_visual(speaker_b_sticker, stem_b)
             _render_one(
                 "VlogSpeakerBadge",
                 {
                     "name": name_a,
                     "emoji": emoji_a,
-                    "lottieStem": stem_a,
+                    **vis_a,
                     "badgeStyle": eff_badge_style,
                     "side": "left",
                     "accentColor": spk_a_col,
@@ -6173,7 +6276,7 @@ def render_vlog_remotion_overlays(
                 {
                     "name": name_b,
                     "emoji": emoji_b,
-                    "lottieStem": stem_b,
+                    **vis_b,
                     "badgeStyle": eff_badge_style,
                     "side": "right",
                     "accentColor": spk_b_col,
@@ -8590,7 +8693,7 @@ def render_longform_ffmpeg_vlog(
             and any("speaker_badge_b" in str(ov.get("path") or "") for ov in valid_overlays)
         )
         fb_spk_badges: list[tuple[Path, list[list[float]], bool]] = []
-        if (speaker_badge_style != SPARSE_SPEAKER_BADGE_STYLE
+        if (str(speaker_badge_style or "").strip().lower() not in (SPARSE_SPEAKER_BADGE_STYLE, "off")
                 and not has_remotion_spk_badges and isinstance(cues_dict.get("speaker_windows"), list)):
             _total_dur_spk = float(plan.get("target_duration_sec") or 300.0)
             _wins_a_fb = _merge_speaker_slot_windows(cues_dict.get("speaker_windows"), 0, _total_dur_spk)

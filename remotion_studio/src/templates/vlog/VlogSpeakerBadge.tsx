@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Easing, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { loadProjectFonts } from '../../fonts';
 import { SharedLottieSticker, resolveLottieStem } from '../../components/SharedLottieSticker';
 import { VlogSpeakerBadgeProps } from './types';
@@ -11,6 +11,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   name = 'Người A',
   emoji = '🎙️',
   lottieStem: lottieStemProp = '',
+  customStickerSrc = '',
   badgeStyle = 'arrow_handdrawn',
   side = 'left',
   accentColor = '#F59E0B',
@@ -29,6 +30,38 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   const pulse = 1 + 0.05 * Math.sin(phase * 2);
   const tiltDeg = (isRight ? 4 : -4) + Math.sin(phase) * 2.5;
   const lottieStem = lottieStemProp.trim() || resolveLottieStem(emoji, `${emoji} ${name}`);
+  const customSrc = String(customStickerSrc || '').trim().replace(/^\/+/, '');
+  const wiggleDeg = Math.sin(phase * 3) * 7.5;
+  const wiggleScale = 1 + 0.045 * Math.sin(phase * 2);
+
+  const renderSpeakerVisual = (size: number) => {
+    if (customSrc) {
+      return (
+        <div
+          style={{
+            width: size,
+            height: size,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            transform: `rotate(${wiggleDeg.toFixed(2)}deg) scale(${wiggleScale.toFixed(3)})`,
+            transformOrigin: 'center bottom',
+          }}
+        >
+          <Img
+            src={staticFile(customSrc)}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+              filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.58))',
+            }}
+          />
+        </div>
+      );
+    }
+    return <SharedLottieSticker stem={lottieStem} size={size} startFrame={0} />;
+  };
 
   const safeStyle =
     badgeStyle === 'comic_dots' || badgeStyle === 'peek_edge' ? badgeStyle : 'arrow_handdrawn';
@@ -72,7 +105,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
           gap: 3,
         }}>
           <div style={{ filter: 'drop-shadow(0 3px 5px #14121ab3)' }}>
-            <SharedLottieSticker stem={lottieStem} size={size} />
+            {renderSpeakerVisual(size)}
           </div>
           <svg width={size * 0.34} height={size * 0.26} viewBox="0 0 32 24" fill="none" aria-hidden="true"
             style={{ transform: isRight ? 'scaleX(-1)' : undefined, filter: 'drop-shadow(0 1px 2px #16131c)' }}>
@@ -122,7 +155,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
             </svg>
           </div>
           <div style={{ filter: 'drop-shadow(0 5px 9px rgba(0,0,0,0.65))' }}>
-            <SharedLottieSticker stem={lottieStem} size={size} startFrame={0} />
+            {renderSpeakerVisual(size)}
           </div>
           <span style={{ ...labelStyle, position: 'absolute', top: '86%', [isRight ? 'right' : 'left']: '35%',
             fontSize: Math.round(size * 0.15), color: accentColor, maxWidth: width * 0.24, textOverflow: 'ellipsis', overflow: 'hidden' }}>
@@ -191,7 +224,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
               filter: `drop-shadow(0 6px 14px rgba(0,0,0,0.65)) drop-shadow(0 0 12px ${accentColor}77)`,
             }}
           >
-            <SharedLottieSticker stem={lottieStem} size={peekSize} startFrame={0} />
+            {renderSpeakerVisual(peekSize)}
           </div>
         </div>
       </AbsoluteFill>
@@ -220,7 +253,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
               filter: `drop-shadow(0 6px 14px rgba(0,0,0,0.65)) drop-shadow(0 0 12px ${accentColor}66)`,
             }}
           >
-            <SharedLottieSticker stem={lottieStem} size={stickerSize} startFrame={0} />
+            {renderSpeakerVisual(stickerSize)}
           </div>
           <div
             style={{
@@ -306,7 +339,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
             filter: `drop-shadow(0 8px 16px rgba(0,0,0,0.68)) drop-shadow(0 0 14px ${accentColor}77)`,
           }}
         >
-          <SharedLottieSticker stem={lottieStem} size={stickerSize} startFrame={0} />
+          {renderSpeakerVisual(stickerSize)}
         </div>
 
         <div

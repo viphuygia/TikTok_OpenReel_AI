@@ -692,16 +692,20 @@ def list_voice_profiles() -> list[dict[str, Any]]:
 
     DIR_VOICE_PROFILES.mkdir(parents=True, exist_ok=True)
     labels = _ve.load_voice_labels()
+    personas = _ve.load_voice_personas()
     profiles: list[dict[str, Any]] = []
     if MODEL_VOICE_WAV.exists():
         meta = probe_media(MODEL_VOICE_WAV)
         ref_t = MODEL_REF_TEXT.read_text(encoding="utf-8-sig").strip() if MODEL_REF_TEXT.exists() else ""
         disp_def = labels.get("default") or "Giọng Mẫu Chính"
+        pers_def = personas.get("default") or {}
         profiles.append(
             {
                 "id": "default",
                 "name": f"{disp_def} (giong_mau.wav)",
                 "display_name": disp_def,
+                "speaker_name": str(pers_def.get("speaker_name") or ""),
+                "default_sticker": str(pers_def.get("default_sticker") or ""),
                 "wav_path": str(MODEL_VOICE_WAV),
                 "ref_text_path": str(MODEL_REF_TEXT) if MODEL_REF_TEXT.exists() else "",
                 "ref_text": ref_t,
@@ -718,11 +722,14 @@ def list_voice_profiles() -> list[dict[str, Any]]:
             rel_id = wp.relative_to(DIR_VOICE_PROFILES).with_suffix("").as_posix()
             rel_url = to_rel_posix(wp)
             disp_p = labels.get(rel_id) or labels.get(wp.stem) or rel_id
+            pers_p = personas.get(rel_id) or personas.get(wp.stem) or {}
             profiles.append(
                 {
                     "id": rel_id,
                     "name": disp_p,
                     "display_name": disp_p,
+                    "speaker_name": str(pers_p.get("speaker_name") or ""),
+                    "default_sticker": str(pers_p.get("default_sticker") or ""),
                     "raw_name": rel_id,
                     "wav_path": str(wp),
                     "ref_text_path": str(txt_cand) if txt_cand.exists() else "",
@@ -1338,6 +1345,10 @@ class OneClickPipelineReq(BaseModel):
     secondary_voice_preset: str = ""
     dual_voice_mode: str = "by_chapter"
     dialogue_persona: str = ""
+    speaker_a_name: str = ""
+    speaker_b_name: str = ""
+    speaker_a_sticker: str = ""
+    speaker_b_sticker: str = ""
     speaker_badge_style: str = "arrow_handdrawn"
     sfx_level: str = "subtle"
     aspect_ratio: str = "9:16"
@@ -1566,6 +1577,10 @@ app.mount("/02_video_tho", StaticFiles(directory=str(DIR_VIDEO_THO)), name="dir_
 app.mount("/03_voice_clone", StaticFiles(directory=str(DIR_VOICE_CLONE)), name="dir_03_voice_clone")
 app.mount("/04_workspace", StaticFiles(directory=str(DIR_WORKSPACE)), name="dir_04_workspace")
 app.mount("/05_output", StaticFiles(directory=str(DIR_OUTPUT)), name="dir_05_output")
+DIR_ROOT_ASSETS = PROJECT_ROOT / "assets"
+DIR_ROOT_ASSETS.mkdir(parents=True, exist_ok=True)
+(DIR_ROOT_ASSETS / "stickers").mkdir(parents=True, exist_ok=True)
+app.mount("/assets", StaticFiles(directory=str(DIR_ROOT_ASSETS)), name="dir_assets")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -2856,6 +2871,64 @@ def api_voice_profile_delete(profile_id: str):
     except Exception:
         pass
     return {"ok": True, "voice": get_voice_status_payload()}
+
+
+class VoicePersonaReq(BaseModel):
+    profile_id: str
+    speaker_name: str = ""
+    default_sticker: str = ""
+
+
+@app.post("/api/voices/persona")
+def api_save_voice_persona(req: VoicePersonaReq):
+    import voice_engine as _ve
+
+    pid = str(req.profile_id or "").strip()
+    if not pid:
+        raise HTTPException(status_code=400, detail="Thiếu profile_id.")
+    personas = _ve.save_voice_persona(
+        pid,
+        speaker_name=req.speaker_name,
+        default_sticker=req.default_sticker,
+    )
+    return {"ok": True, "personas": personas, "voice": get_voice_status_payload()}
+
+
+@app.get("/api/stickers")
+def api_list_stickers(q: str = "", limit: int = 120):
+    import sticker_studio as _ss
+
+    return {
+        "custom": _ss.list_custom_stickers(),
+        "lottie": _ss.list_lottie_stickers(q=q, limit=limit),
+    }
+
+
+@app.post("/api/stickers/upload")
+async def api_upload_sticker(file: UploadFile = File(...), border_px: int = Form(12)):
+    import sticker_studio as _ss
+
+    raw = await file.read()
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Ảnh quá lớn (tối đa 15MB).")
+    try:
+        item = _ss.create_diecut_sticker(raw, file.filename or "sticker.png", border_px=border_px)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không xử lý được ảnh sticker: {exc}") from exc
+    return {"ok": True, "item": item, "custom": _ss.list_custom_stickers()}
+
+
+@app.delete("/api/stickers/{filename}")
+def api_delete_sticker(filename: str):
+    import sticker_studio as _ss
+
+    try:
+        removed = _ss.delete_custom_sticker(filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not removed:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy sticker `{filename}`.")
+    return {"ok": True, "custom": _ss.list_custom_stickers()}
 
 
 # ---------------------------------------------------------------------------
@@ -9620,6 +9693,15 @@ def _execute_longform_vlog_pipeline(
             _step2_sec_v = str(getattr(req, "secondary_voice_preset", "") or "").strip()
             _step2_dmode = str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower()
             _step2_persona = str(getattr(req, "dialogue_persona", "") or "").strip()
+            import voice_engine as _ve_pers
+            _saved_personas = _ve_pers.load_voice_personas()
+            def _lookup_voice_persona(vp_id: str) -> dict[str, str]:
+                key = _ve_pers._normalize_persona_key(vp_id)
+                return _saved_personas.get(key) or _saved_personas.get(Path(key).stem) or {}
+            _vp_a = _lookup_voice_persona(str(getattr(req, "voice_preset", "") or ""))
+            _vp_b = _lookup_voice_persona(_step2_sec_v)
+            _step2_spk_a = str(getattr(req, "speaker_a_name", "") or "").strip() or str(_vp_a.get("speaker_name") or "").strip()
+            _step2_spk_b = str(getattr(req, "speaker_b_name", "") or "").strip() or str(_vp_b.get("speaker_name") or "").strip()
             ch_script = _lf.generate_longform_chapter_script(
                 plan=plan,
                 ordered_clips=ordered,
@@ -9656,6 +9738,8 @@ def _execute_longform_vlog_pipeline(
                 show_series_badge=show_series_badge_eff,
                 dialogue_mode=bool(_step2_sec_v and _step2_dmode == "dialogue"),
                 dialogue_persona=_step2_persona,
+                speaker_a_name=_step2_spk_a,
+                speaker_b_name=_step2_spk_b,
                 strict_ai=bool(getattr(req, "strict_ai", True)),
                 keep_original_speech_for_coverage=keep_original_for_coverage,
             )
@@ -9833,6 +9917,10 @@ def _execute_longform_vlog_pipeline(
             "secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),
             "dual_voice_mode": str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter"),
             "dialogue_persona": str(getattr(req, "dialogue_persona", "") or ""),
+            "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
+            "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
+            "speaker_a_sticker": str(getattr(req, "speaker_a_sticker", "") or ""),
+            "speaker_b_sticker": str(getattr(req, "speaker_b_sticker", "") or ""),
             "speaker_badge_style": str(getattr(req, "speaker_badge_style", "arrow_handdrawn") or "arrow_handdrawn"),
         }
         if not is_smoke_test and not is_tail_review:
@@ -10360,8 +10448,19 @@ def _execute_longform_vlog_pipeline(
 
         saved_badge_style = spec.get("speaker_badge_style") if snap is not None else None
         eff_speaker_badge_style = str(saved_badge_style or getattr(req, "speaker_badge_style", "") or "arrow_handdrawn").strip().lower()
-        if eff_speaker_badge_style not in _lf.SPEAKER_BADGE_STYLES:
+        if eff_speaker_badge_style != "off" and eff_speaker_badge_style not in _lf.SPEAKER_BADGE_STYLES:
             eff_speaker_badge_style = "arrow_handdrawn"
+        import voice_engine as _ve_stk
+        _stk_personas = _ve_stk.load_voice_personas()
+        def _resolve_req_sticker(explicit_val: Any, voice_id: str) -> str:
+            s_val = str(explicit_val or "").strip()
+            if s_val:
+                return s_val
+            v_key = _ve_stk._normalize_persona_key(voice_id)
+            p_rec = _stk_personas.get(v_key) or _stk_personas.get(Path(v_key).stem) or {}
+            return str(p_rec.get("default_sticker") or "").strip()
+        eff_spk_a_sticker = _resolve_req_sticker(spec.get("speaker_a_sticker") if snap is not None else getattr(req, "speaker_a_sticker", ""), eff_voice_preset)
+        eff_spk_b_sticker = _resolve_req_sticker(spec.get("speaker_b_sticker") if snap is not None else getattr(req, "speaker_b_sticker", ""), eff_secondary_voice)
 
         import hashlib as _hl
         ov_sig_obj = {
@@ -10370,6 +10469,8 @@ def _execute_longform_vlog_pipeline(
             "sd": eff_sticker_density,
             "ss": eff_sticker_style,
             "sbs": eff_speaker_badge_style,
+            "sas": eff_spk_a_sticker,
+            "sbs2": eff_spk_b_sticker,
             "cp": req_cp,
             "disc": eff_disclaimer,
             "sio": eff_title_on_opening,
@@ -10429,6 +10530,8 @@ def _execute_longform_vlog_pipeline(
             speaker_windows=speaker_cues.get("speaker_windows"),
             caption_sentences=speaker_cues.get("caption_sentences"),
             speaker_badge_style=eff_speaker_badge_style,
+            speaker_a_sticker=eff_spk_a_sticker,
+            speaker_b_sticker=eff_spk_b_sticker,
             resource_cb=_report_pipeline_resources,
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
@@ -10694,6 +10797,10 @@ def _execute_longform_vlog_pipeline(
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dual_voice_mode": eff_dual_mode,
+                "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
+                "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
+                "speaker_a_sticker": eff_spk_a_sticker,
+                "speaker_b_sticker": eff_spk_b_sticker,
                 "speaker_badge_style": eff_speaker_badge_style,
                 "title": str(ch_script.get("video_title") or eff_vlog_title or ""),
                 "disclaimer_text": eff_disclaimer,
@@ -10756,6 +10863,10 @@ def _execute_longform_vlog_pipeline(
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dual_voice_mode": eff_dual_mode,
+                "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
+                "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
+                "speaker_a_sticker": eff_spk_a_sticker,
+                "speaker_b_sticker": eff_spk_b_sticker,
                 "speaker_badge_style": eff_speaker_badge_style,
                 "ai_source": ai_src_lbl,
                 "ai_errors": ai_err_list,
@@ -11868,7 +11979,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
-            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
@@ -12934,7 +13045,7 @@ def api_series_save_links(req: SeriesSaveLinksReq):
         cur_cfg["show_series_badge"] = bool(req.show_series_badge)
         if bool(req.sync_identity) and isinstance(req.identity_cfg, dict):
             for ik in (
-                "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona",
+                "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker",
                 "speaker_badge_style", "content_vibe", "title_style", "subtitle_style", "color_palette",
                 "target_duration_sec", "auto_fit_duration", "quality_preset", "aspect_ratio",
                 "pacing_preset", "cut_pace", "subtitle_lang", "disable_vibe_filter",
@@ -13197,7 +13308,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
     "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
-    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_badge_style", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",

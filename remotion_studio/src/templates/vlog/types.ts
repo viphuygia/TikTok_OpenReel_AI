@@ -92,6 +92,7 @@ export type VlogSpeakerBadgeProps = {
   name: string;
   emoji: string;
   lottieStem?: string;
+  customStickerSrc?: string;
   badgeStyle?: VlogSpeakerBadgeStyle;
   side: 'left' | 'right';
   accentColor?: string;

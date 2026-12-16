@@ -242,6 +242,65 @@ def save_voice_label(profile_id: str, display_name: str) -> dict[str, str]:
     return labels
 
 
+VOICE_PERSONAS_FILE = PROJECT_ROOT / "03_voice_clone" / "voice_personas.json"
+
+
+def _normalize_persona_key(profile_id: str) -> str:
+    raw = str(profile_id or "").strip()
+    if raw.startswith("f5_profile:"):
+        raw = raw.split(":", 1)[1].strip()
+    return raw
+
+
+def load_voice_personas(personas_file: Path | None = None) -> dict[str, dict[str, str]]:
+    """Load saved speaker_name & default_sticker bindings per voice profile."""
+    fp = Path(personas_file or VOICE_PERSONAS_FILE)
+    if not fp.exists():
+        return {}
+    try:
+        data = json.loads(fp.read_text(encoding="utf-8-sig"))
+        if not isinstance(data, dict):
+            return {}
+        out: dict[str, dict[str, str]] = {}
+        for k, v in data.items():
+            key = str(k or "").strip()
+            if not key or not isinstance(v, dict):
+                continue
+            sname = str(v.get("speaker_name") or "").strip()[:40]
+            dstk = str(v.get("default_sticker") or "").strip()[:120]
+            if sname or dstk:
+                out[key] = {"speaker_name": sname, "default_sticker": dstk}
+        return out
+    except Exception:
+        return {}
+
+
+def save_voice_persona(
+    profile_id: str,
+    *,
+    speaker_name: str = "",
+    default_sticker: str = "",
+    personas_file: Path | None = None,
+) -> dict[str, dict[str, str]]:
+    """Save or clear speaker_name & default_sticker bound to a voice profile."""
+    key = _normalize_persona_key(profile_id)
+    fp = Path(personas_file or VOICE_PERSONAS_FILE)
+    personas = load_voice_personas(fp)
+    if not key:
+        return personas
+    sname = str(speaker_name or "").strip()[:40]
+    dstk = str(default_sticker or "").strip()[:120]
+    if sname or dstk:
+        personas[key] = {"speaker_name": sname, "default_sticker": dstk}
+    else:
+        personas.pop(key, None)
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    tmp_p = fp.with_suffix(".tmp.json")
+    tmp_p.write_text(json.dumps(personas, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_p.replace(fp)
+    return personas
+
+
 def _read_voice_snippet_and_dur(audio_path: Path, txt_candidates: list[Path]) -> tuple[float, str]:
     """Read audio duration (seconds) and short reference text preview quickly."""
     dur = 0.0
