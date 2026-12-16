@@ -76,6 +76,17 @@
     }
     .mobile-scroll-row::-webkit-scrollbar { display: none; }
     .mobile-scroll-row > * { flex-shrink: 0; }
+    @keyframes stickerWiggle {
+      0%, 100% { transform: rotate(-5deg) scale(1); }
+      50% { transform: rotate(5deg) scale(1.04); }
+    }
+    .sticker-wiggle-preview {
+      animation: stickerWiggle 1.6s ease-in-out infinite;
+      transform-origin: center bottom;
+    }
+    .sticker-wiggle-preview:hover {
+      animation-duration: 0.7s;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -271,14 +282,17 @@
   </div>
 
   <!-- Auto Create Video Settings Modal -->
-  <div id="auto-pipeline-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-2 sm:p-4" onclick="closeAutoPipelineModal()">
-    <div class="w-full max-w-4xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]" onclick="event.stopPropagation()">
+  <div id="auto-pipeline-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-4xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
       <div class="px-4 sm:px-6 py-3 sm:py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-sm sm:text-base font-semibold text-white truncate">Cấu Hình Tạo Video Auto</h3>
           <p class="hidden sm:block text-xs text-zinc-400">Chọn Engine dựng hình (Remotion Classic / Innovation Remotion / HyperFrames) và các tùy chọn trước khi chạy</p>
         </div>
-        <button type="button" onclick="closeAutoPipelineModal()" class="shrink-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-clear-auto-draft" type="button" onclick="resetAutoModalDraft()" title="Xóa nháp đang lưu tạm trên trình duyệt và nạp lại mặc định" class="hidden min-h-11 sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-rose-950/50 border border-zinc-700 hover:border-rose-500/40 text-[11px] text-amber-200">↺ Xóa nháp</button>
+          <button type="button" onclick="closeAutoPipelineModal()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
+        </div>
       </div>
       <div class="p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 text-xs overflow-y-auto">
         <!-- Category Selector: Short TikTok (<=90s) vs Long-Form Vlog (>90s) -->
@@ -838,7 +852,7 @@
           <div class="min-w-0">
             <label class="block text-[11px] text-cyan-300 font-medium mb-1 truncate">🎙️ Giọng Đọc AI <span class="hidden sm:inline">(F5-TTS Giọng Mẫu &amp; Edge Chuẩn)</span></label>
             <div class="flex items-center gap-1.5">
-              <select id="auto-tts-engine" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+              <select id="auto-tts-engine" onchange="onAutoVoiceChanged('a')" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                 <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
                 <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
                 <option value="f5_clone_default" selected>🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn (Tự nhiên nhất)</option>
@@ -881,7 +895,7 @@
               <div class="min-w-0">
                 <label class="block text-[11px] text-cyan-200 font-medium mb-1 truncate">🎭 Giọng đọc phụ <span class="text-zinc-400 font-normal">(Tùy chọn dẫn đôi 2 giọng)</span></label>
                 <div class="flex items-center gap-1.5">
-                  <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi()" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi(); onAutoVoiceChanged('b');" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                     <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
                     <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
                     <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
@@ -902,6 +916,29 @@
                 </select>
               </div>
             </div>
+            <div id="wrap-speaker-personas" class="hidden mt-2 rounded-xl bg-cyan-950/20 border border-cyan-500/30 p-2.5 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-1">
+                <span class="text-[11px] font-medium text-cyan-200">👤 Khóa tên &amp; Sticker riêng cho từng giọng (Chống đảo vai Nam–Nữ)</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="rounded-lg bg-zinc-950/80 border border-zinc-800 p-2 space-y-1.5">
+                  <div class="text-[10px] font-semibold text-emerald-300">Giọng chính (A)</div>
+                  <div class="flex items-center gap-1.5">
+                    <input id="auto-speaker-a-name" type="text" oninput="syncSpeakerPersonaInputs()" placeholder="VD: Vy (bà)" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-xs text-zinc-100 placeholder-zinc-500" />
+                    <input id="auto-speaker-a-sticker" type="hidden" value="" />
+                    <button id="btn-pick-speaker-a-sticker" type="button" onclick="openStickerPickerModal('modal_a')" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600/30 border border-zinc-700 text-[11px] text-indigo-200 inline-flex items-center gap-1">🎲 Tự động</button>
+                  </div>
+                </div>
+                <div class="rounded-lg bg-zinc-950/80 border border-zinc-800 p-2 space-y-1.5">
+                  <div class="text-[10px] font-semibold text-amber-300">Giọng phụ (B)</div>
+                  <div class="flex items-center gap-1.5">
+                    <input id="auto-speaker-b-name" type="text" oninput="syncSpeakerPersonaInputs()" placeholder="VD: Huy (ông)" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-xs text-zinc-100 placeholder-zinc-500" />
+                    <input id="auto-speaker-b-sticker" type="hidden" value="" />
+                    <button id="btn-pick-speaker-b-sticker" type="button" onclick="openStickerPickerModal('modal_b')" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600/30 border border-zinc-700 text-[11px] text-indigo-200 inline-flex items-center gap-1">🎲 Tự động</button>
+                  </div>
+                </div>
+              </div>
+            </div>
             <div id="wrap-speaker-badge-style" class="hidden mt-2 rounded-xl bg-amber-950/20 border border-amber-500/30 p-2.5">
               <label for="auto-speaker-badge-style" class="block text-xs text-amber-200 font-medium mb-1">✨ Hiệu ứng nhân vật khi nói</label>
               <select id="auto-speaker-badge-style" onchange="selectVlogSpeakerBadgeStyle()" aria-describedby="auto-speaker-badge-help" class="w-full min-h-11 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
@@ -909,12 +946,13 @@
                 <option value="comic_dots">💬 Tối giản + 3 chấm thoại (Sticker động + Sóng chấm nhỏ)</option>
                 <option value="peek_edge">👀 Ló đầu từ mép màn hình (Sticker trượt ló bên mép)</option>
                 <option value="speaker_pop_moments">✨ Bật mép đúng câu · Chỉ vài lần</option>
+                <option value="off">🚫 Tắt hiệu ứng nhân vật</option>
               </select>
               <p id="auto-speaker-badge-help" class="mt-1.5 text-xs text-zinc-300" role="status"></p>
             </div>
             <div id="wrap-dialogue-persona" class="hidden mt-2 rounded-xl bg-fuchsia-950/20 border border-fuchsia-500/30 p-2.5">
-              <label class="block text-[11px] text-fuchsia-200 font-medium mb-1">🗣️ Nhân vật &amp; Xưng hô cặp đôi (Tùy chọn cho Đối thoại 2 người)</label>
-              <input id="auto-dialogue-persona" type="text" placeholder="VD: Thám tử chính &amp; Trợ lý, Huy (anh) &amp; Vy (em), Con &amp; Mẹ... (để trống = AI tự phối theo Vibe)" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500" />
+              <label class="block text-[11px] text-fuchsia-200 font-medium mb-1">🗣️ Ghi chú vai &amp; xưng hô gộp (Tự đồng bộ từ A &amp; B ở trên)</label>
+              <input id="auto-dialogue-persona" type="text" placeholder="VD: Vy (bà) &amp; Huy (ông)... (để trống = AI tự phối theo Vibe)" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500" />
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
@@ -2087,6 +2125,10 @@
       <button data-tab="tab9" onclick="switchTab('tab9')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-cyan-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
         <span>🎞️ Kho Clip Chèn</span>
         <span id="cnt-tab9" class="text-[11px] opacity-80"></span>
+      </button>
+      <button data-tab="tab11" onclick="switchTab('tab11')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-pink-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
+        <span>🎭 Kho Sticker</span>
+        <span id="cnt-tab11" class="text-[11px] opacity-80"></span>
       </button>
       <button data-tab="tab10" onclick="switchTab('tab10')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-amber-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
         <span>📜 Nhật ký</span>
@@ -3832,6 +3874,84 @@
       </div>
     </section>
 
+    <!-- TAB 11: STICKER STUDIO (CUSTOM DIE-CUT + 420 LOTTIE) -->
+    <section id="tab11" class="tab-panel hidden space-y-4">
+      <div class="glass rounded-2xl border border-pink-500/30 p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-pink-200">🎭 Kho Sticker Nhân Vật &amp; Viền Trắng Cắt Dán</h2>
+            <p class="text-[11px] text-zinc-400">Tải ảnh PNG đã tách nền (mẹo: trên iPhone iOS 16+ chỉ cần <b>nhấn giữ người trong ảnh → Lưu/Sao chép</b>), app tự bo viền trắng cắt dán + bóng đổ + lắc nhẹ chuẩn 4K.</p>
+          </div>
+          <button type="button" onclick="loadStickerLibraryTab()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">🔄 Làm mới</button>
+        </div>
+
+        <div class="rounded-xl bg-zinc-900/75 border border-zinc-800 p-3.5 grid grid-cols-1 md:grid-cols-4 gap-3 items-end text-xs">
+          <div class="md:col-span-2 min-w-0">
+            <label for="tab11-sticker-file" class="block text-[11px] text-pink-200 font-medium mb-1">📸 Chọn ảnh PNG tách nền (hoặc WebP / JPG)</label>
+            <input id="tab11-sticker-file" type="file" accept="image/png,image/webp,image/jpeg" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-200" />
+          </div>
+          <div>
+            <label for="tab11-border-px" class="block text-[11px] text-zinc-300 font-medium mb-1">⬜ Độ dày viền trắng</label>
+            <select id="tab11-border-px" class="min-h-11 sm:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+              <option value="8">Mỏng (8px)</option>
+              <option value="12" selected>Chuẩn Sticker (12px)</option>
+              <option value="16">Dày nổi bật (16px)</option>
+            </select>
+          </div>
+          <button id="btn-tab11-upload" type="button" onclick="uploadCustomStickerFromTab11()" class="min-h-11 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow">✨ Tạo Sticker Viền Trắng</button>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold text-white">📸 Ảnh Thật Của Tôi (<span id="tab11-custom-count">0</span>)</h3>
+            <span class="text-[11px] text-zinc-400">Xem trước hiệu ứng lắc lắc</span>
+          </div>
+          <div id="tab11-custom-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
+            <div class="col-span-full text-xs text-zinc-500 py-6 text-center border border-dashed border-zinc-800 rounded-xl">Chưa có sticker ảnh thật nào. Hãy tải ảnh lên ở trên!</div>
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-zinc-800/80">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs font-semibold text-amber-200">✨ Kho 420 Sticker Động Lottie (<span id="tab11-lottie-count">0</span>)</h3>
+            <input id="tab11-lottie-search" type="text" oninput="filterTab11Lottie()" placeholder="🔍 Lọc theo mã hoặc emoji (VD: 1f60, 😂)..." class="w-full sm:w-64 rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100" />
+          </div>
+          <div id="tab11-lottie-grid" class="grid grid-cols-4 sm:grid-cols-8 md:grid-cols-12 gap-2 max-h-72 overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- REUSABLE STICKER PICKER MODAL (NO BACKDROP DISMISS) -->
+    <div id="sticker-picker-modal" class="fixed inset-0 z-[70] bg-black/85 backdrop-blur-sm hidden items-center justify-center p-2 sm:p-4">
+      <div class="w-full max-w-2xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="text-sm font-semibold text-white truncate">🎭 Chọn Sticker Cho Nhân Vật</h3>
+            <p id="sticker-picker-subtitle" class="text-[11px] text-zinc-400 truncate">Ảnh thật viền trắng lắc lắc hoặc Lottie động</p>
+          </div>
+          <button type="button" onclick="closeStickerPickerModal()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
+        </div>
+        <div class="p-3.5 space-y-3 overflow-y-auto text-xs flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="chooseStickerValue('')" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🎲 Tự động theo Vibe</button>
+            <label class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/45 text-xs font-semibold text-emerald-200 cursor-pointer inline-flex items-center">
+              + Tải ảnh PNG lên nhanh
+              <input id="picker-quick-upload" type="file" accept="image/png,image/webp,image/jpeg" class="hidden" onchange="quickUploadStickerFromPicker(this)" />
+            </label>
+            <input id="picker-lottie-search" type="text" oninput="renderStickerPickerGrids()" placeholder="🔍 Tìm Lottie (mã/emoji)..." class="flex-1 min-w-[140px] rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-100" />
+          </div>
+          <div>
+            <div class="text-[11px] font-semibold text-pink-200 mb-1.5">📸 Ảnh Thật Viền Trắng Của Tôi</div>
+            <div id="picker-custom-grid" class="grid grid-cols-3 sm:grid-cols-5 gap-2"></div>
+          </div>
+          <div class="pt-2 border-t border-zinc-800">
+            <div class="text-[11px] font-semibold text-amber-200 mb-1.5">✨ Sticker Động Lottie</div>
+            <div id="picker-lottie-grid" class="grid grid-cols-5 sm:grid-cols-8 gap-2 max-h-56 overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- TAB 8 MOVE VIDEOS MODAL -->
     <div id="tab8-move-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeTab8MoveModal()">
       <div class="w-full max-w-md glass rounded-2xl border border-zinc-700 p-5 space-y-4" onclick="event.stopPropagation()">
@@ -4360,6 +4480,7 @@
       if (tabId === 'tab8') loadTab8Projects();
       if (tabId === 'tab9') loadInsertLibraryTab();
       if (tabId === 'tab10') loadPipelineHistoryTab();
+      if (tabId === 'tab11') loadStickerLibraryTab();
     }
 
     async function openExplorer(relPath, selectFile = false, projectId = '') {
@@ -5195,7 +5316,229 @@
         badges.innerHTML = '<span class="px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300">Chưa có file giong_mau.wav</span>';
       }
       document.getElementById('cur-ref-text').value = voice.ref_text || '';
+      state._voicePersonaMap = {};
+      for (const p of (voice.profiles || [])) {
+        const rec = { speaker_name: p.speaker_name || '', default_sticker: p.default_sticker || '' };
+        if (p.is_default) {
+          state._voicePersonaMap['default'] = rec;
+          state._voicePersonaMap['f5_clone_default'] = rec;
+        } else if (p.id) {
+          state._voicePersonaMap[p.id] = rec;
+          state._voicePersonaMap['f5_profile:' + p.id] = rec;
+        }
+      }
       renderVoiceProfiles(voice.profiles || []);
+    }
+
+    function stickerLabelShort(val) {
+      const s = String(val || '').trim();
+      if (!s) return '🎲 Tự động';
+      if (s.startsWith('custom:')) {
+        const fn = s.slice(7);
+        return `📸 ${fn.slice(0, 14)}`;
+      }
+      if (s.startsWith('lottie:')) {
+        const stem = s.slice(7);
+        const found = (state._stickerCatalog?.lottie || []).find(x => x.stem === stem);
+        return `${found?.emoji || '✨'} Lottie`;
+      }
+      return '🎭 Đã chọn';
+    }
+
+    function updateStickerButtonDisplay(btn, hiddenVal) {
+      if (!btn) return;
+      const val = String(hiddenVal || '').trim();
+      if (val.startsWith('custom:')) {
+        const fname = val.slice(7);
+        btn.innerHTML = `<img src="/assets/stickers/${encodeURIComponent(fname)}" class="w-5 h-5 object-contain rounded" alt="" /><span class="truncate max-w-[80px]">Ảnh thật</span>`;
+      } else {
+        btn.textContent = stickerLabelShort(val);
+      }
+    }
+
+    async function loadStickerCatalogCache(force = false) {
+      if (!force && state._stickerCatalog) return state._stickerCatalog;
+      try {
+        const data = await api('/api/stickers?limit=450');
+        state._stickerCatalog = { custom: data.custom || [], lottie: data.lottie || [] };
+        const cntEl = document.getElementById('cnt-tab11');
+        if (cntEl) cntEl.textContent = state._stickerCatalog.custom.length ? `(${state._stickerCatalog.custom.length})` : '';
+      } catch (e) {
+        if (!state._stickerCatalog) state._stickerCatalog = { custom: [], lottie: [] };
+      }
+      return state._stickerCatalog;
+    }
+
+    async function loadStickerLibraryTab() {
+      const data = await loadStickerCatalogCache(true);
+      const customGrid = document.getElementById('tab11-custom-grid');
+      const customCnt = document.getElementById('tab11-custom-count');
+      if (customCnt) customCnt.textContent = String((data.custom || []).length);
+      if (customGrid) {
+        if (!data.custom || !data.custom.length) {
+          customGrid.innerHTML = '<div class="col-span-full text-xs text-zinc-500 py-6 text-center border border-dashed border-zinc-800 rounded-xl">Chưa có sticker ảnh thật nào. Hãy tải ảnh PNG tách nền lên ở trên!</div>';
+        } else {
+          customGrid.innerHTML = data.custom.map(item => `
+            <div class="rounded-xl bg-zinc-900/80 border border-zinc-800 p-2.5 flex flex-col items-center gap-2">
+              <div class="w-20 h-20 flex items-center justify-center rounded-lg bg-zinc-950/80 p-1">
+                <img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.filename)}" class="w-16 h-16 object-contain sticker-wiggle-preview" />
+              </div>
+              <div class="text-[10px] text-zinc-300 mono truncate w-full text-center" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
+              <button type="button" onclick="deleteCustomStickerItem('${escapeHtml(item.filename)}')" class="w-full py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-[11px] text-rose-200">🗑️ Xóa</button>
+            </div>
+          `).join('');
+        }
+      }
+      filterTab11Lottie();
+    }
+
+    function filterTab11Lottie() {
+      const grid = document.getElementById('tab11-lottie-grid');
+      const cnt = document.getElementById('tab11-lottie-count');
+      const q = (document.getElementById('tab11-lottie-search')?.value || '').trim().toLowerCase();
+      const all = state._stickerCatalog?.lottie || [];
+      const filtered = q ? all.filter(it => it.stem.toLowerCase().includes(q) || (it.emoji || '').includes(q)) : all;
+      if (cnt) cnt.textContent = String(filtered.length);
+      if (!grid) return;
+      grid.innerHTML = filtered.slice(0, 180).map(it => `
+        <div class="rounded-lg bg-zinc-900/75 border border-zinc-800 p-1.5 flex flex-col items-center justify-center text-center" title="${escapeHtml(it.id)}">
+          <span class="text-xl leading-none">${escapeHtml(it.emoji || '✨')}</span>
+          <span class="text-[9px] text-zinc-400 mono mt-1 truncate w-full">${escapeHtml(it.stem)}</span>
+        </div>
+      `).join('');
+    }
+
+    async function uploadCustomStickerFromTab11() {
+      const input = document.getElementById('tab11-sticker-file');
+      const btn = document.getElementById('btn-tab11-upload');
+      const borderPx = parseInt(document.getElementById('tab11-border-px')?.value || '12', 10) || 12;
+      if (!input?.files?.length) return toast('Hãy chọn tệp ảnh PNG/WebP/JPG trước!', 'warn');
+      const fd = new FormData();
+      fd.append('file', input.files[0]);
+      fd.append('border_px', String(borderPx));
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api('/api/stickers/upload', { method: 'POST', body: fd });
+        input.value = '';
+        await loadStickerLibraryTab();
+        toast(`✨ Đã tạo sticker viền trắng: ${res.item?.filename || ''}`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function deleteCustomStickerItem(filename) {
+      if (!confirm(`Xóa sticker "${filename}" khỏi Kho Sticker?`)) return;
+      try {
+        await api(`/api/stickers/${encodeURIComponent(filename)}`, { method: 'DELETE' });
+        await loadStickerLibraryTab();
+        toast('Đã xóa sticker.', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function saveVoicePersonaRow(profileId) {
+      const nameEl = document.getElementById(`vp-persona-name-${profileId}`);
+      const stkEl = document.getElementById(`vp-persona-stk-${profileId}`);
+      try {
+        const res = await api('/api/voices/persona', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            profile_id: profileId,
+            speaker_name: nameEl?.value?.trim() || '',
+            default_sticker: stkEl?.value?.trim() || '',
+          }),
+        });
+        renderVoiceStatus(res.voice);
+        toast('✅ Đã gắn tên & sticker mặc định cho giọng!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function openStickerPickerModal(targetKey) {
+      state._stickerPickerTarget = targetKey;
+      await loadStickerCatalogCache(false);
+      renderStickerPickerGrids();
+      const m = document.getElementById('sticker-picker-modal');
+      if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+    }
+
+    function closeStickerPickerModal() {
+      const m = document.getElementById('sticker-picker-modal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+      state._stickerPickerTarget = null;
+    }
+
+    function renderStickerPickerGrids() {
+      const cat = state._stickerCatalog || { custom: [], lottie: [] };
+      const q = (document.getElementById('picker-lottie-search')?.value || '').trim().toLowerCase();
+      const customBox = document.getElementById('picker-custom-grid');
+      if (customBox) {
+        if (!cat.custom.length) {
+          customBox.innerHTML = '<div class="col-span-full text-[11px] text-zinc-500 p-3 border border-dashed border-zinc-800 rounded-lg text-center">Chưa có ảnh thật. Bấm "+ Tải ảnh PNG lên nhanh" ở trên!</div>';
+        } else {
+          customBox.innerHTML = cat.custom.map(it => `
+            <button type="button" onclick="chooseStickerValue('${escapeHtml(it.id)}')" class="p-2 rounded-xl bg-zinc-900 hover:bg-indigo-600/30 border border-zinc-800 hover:border-indigo-400 flex flex-col items-center gap-1">
+              <img src="${escapeHtml(it.url)}" class="w-14 h-14 object-contain sticker-wiggle-preview" alt="" />
+              <span class="text-[10px] text-zinc-300 truncate w-full">${escapeHtml(it.filename)}</span>
+            </button>
+          `).join('');
+        }
+      }
+      const lottieBox = document.getElementById('picker-lottie-grid');
+      if (lottieBox) {
+        const list = q ? cat.lottie.filter(it => it.stem.toLowerCase().includes(q) || (it.emoji || '').includes(q)) : cat.lottie;
+        lottieBox.innerHTML = list.slice(0, 120).map(it => `
+          <button type="button" onclick="chooseStickerValue('${escapeHtml(it.id)}')" class="p-2 rounded-lg bg-zinc-900 hover:bg-amber-600/30 border border-zinc-800 hover:border-amber-400 flex flex-col items-center justify-center" title="${escapeHtml(it.id)}">
+            <span class="text-xl leading-none">${escapeHtml(it.emoji || '✨')}</span>
+            <span class="text-[9px] text-zinc-400 mono mt-0.5 truncate w-full">${escapeHtml(it.stem)}</span>
+          </button>
+        `).join('');
+      }
+    }
+
+    function chooseStickerValue(val) {
+      const target = state._stickerPickerTarget;
+      const clean = String(val || '').trim();
+      if (target === 'modal_a') {
+        const hid = document.getElementById('auto-speaker-a-sticker');
+        if (hid) hid.value = clean;
+        updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), clean);
+        saveAutoModalDraft();
+      } else if (target === 'modal_b') {
+        const hid = document.getElementById('auto-speaker-b-sticker');
+        if (hid) hid.value = clean;
+        updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), clean);
+        saveAutoModalDraft();
+      } else if (target && target.startsWith('voice:')) {
+        const pid = target.slice(6);
+        const hid = document.getElementById(`vp-persona-stk-${pid}`);
+        if (hid) hid.value = clean;
+        updateStickerButtonDisplay(document.getElementById(`vp-persona-btn-${pid}`), clean);
+      }
+      closeStickerPickerModal();
+    }
+
+    async function quickUploadStickerFromPicker(inputEl) {
+      if (!inputEl?.files?.length) return;
+      const fd = new FormData();
+      fd.append('file', inputEl.files[0]);
+      fd.append('border_px', '12');
+      try {
+        const res = await api('/api/stickers/upload', { method: 'POST', body: fd });
+        inputEl.value = '';
+        await loadStickerCatalogCache(true);
+        renderStickerPickerGrids();
+        if (res.item?.id) chooseStickerValue(res.item.id);
+        toast(`✨ Đã tạo & chọn sticker ${res.item?.filename || ''}!`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
     }
 
     function renderVoiceProfiles(profiles) {
@@ -5236,6 +5579,15 @@
               </div>
               <audio src="${p.url}" controls class="w-full h-9"></audio>
               <textarea id="vp-txt-${escapeHtml(p.id)}" rows="2" class="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-[11px] text-zinc-200 focus:outline-none focus:border-indigo-500" placeholder="Nội dung giọng mẫu...">${escapeHtml(p.ref_text || '')}</textarea>
+              <div class="rounded-lg bg-zinc-950/70 border border-cyan-500/25 p-2 space-y-1.5">
+                <div class="text-[10px] font-medium text-cyan-200">👤 Nhân vật &amp; Sticker mặc định khi chọn giọng này</div>
+                <div class="flex items-center gap-1.5">
+                  <input id="vp-persona-name-${escapeHtml(p.id)}" type="text" value="${escapeHtml(p.speaker_name || '')}" placeholder="VD: Vy (bà) hoặc Huy (ông)" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100 placeholder-zinc-500" />
+                  <input id="vp-persona-stk-${escapeHtml(p.id)}" type="hidden" value="${escapeHtml(p.default_sticker || '')}" />
+                  <button id="vp-persona-btn-${escapeHtml(p.id)}" type="button" onclick="openStickerPickerModal('voice:${escapeHtml(p.id)}')" class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-indigo-600/30 border border-zinc-700 text-[11px] text-indigo-200 inline-flex items-center gap-1">${p.default_sticker && p.default_sticker.startsWith('custom:') ? `<img src="/assets/stickers/${encodeURIComponent(p.default_sticker.slice(7))}" class="w-4 h-4 object-contain" alt="" /><span>Ảnh thật</span>` : stickerLabelShort(p.default_sticker || '')}</button>
+                  <button type="button" onclick="saveVoicePersonaRow('${escapeHtml(p.id)}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-600/80 hover:bg-cyan-500 text-[11px] font-medium text-white">💾 Lưu</button>
+                </div>
+              </div>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-1">
               <button type="button" onclick="renameVoiceProfile('${escapeHtml(p.id)}', '${escapeHtml(p.display_name || p.name)}')" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500/40 text-[11px] font-medium text-cyan-100">✏️ Đổi tên</button>
@@ -8351,6 +8703,10 @@
         dual_voice_mode: fullCfg.dual_voice_mode || 'by_chapter',
         dialogue_persona: fullCfg.dialogue_persona || '',
         speaker_badge_style: fullCfg.speaker_badge_style || 'arrow_handdrawn',
+        speaker_a_name: fullCfg.speaker_a_name || '',
+        speaker_b_name: fullCfg.speaker_b_name || '',
+        speaker_a_sticker: fullCfg.speaker_a_sticker || '',
+        speaker_b_sticker: fullCfg.speaker_b_sticker || '',
         ...(state.pipelineCategory === 'long_vlog' ? { preserve_longform_script: fullCfg.preserve_longform_script } : {}),
         bgm_track: fullCfg.bgm_track,
         title_style: fullCfg.title_style,
@@ -8504,6 +8860,12 @@
         m.classList.remove('hidden');
         m.classList.add('flex');
       }
+      if (!state._voicePersonaMap) {
+        try {
+          const vs = await api('/api/voice/status');
+          if (vs?.voice) renderVoiceStatus(vs.voice);
+        } catch (e) {}
+      }
       if (!preferredProjectId) {
         state.editingOutput = null;
         state.editingQueueJob = null;
@@ -8512,8 +8874,115 @@
         if (typeof closeModalInsertPreview === 'function') closeModalInsertPreview();
         const exEl = document.getElementById('face-exclude-ranges');
         if (exEl) exEl.value = '';
+        restoreAutoModalDraft();
+        if (!(document.getElementById('auto-speaker-a-name')?.value || '').trim() && !(document.getElementById('auto-speaker-a-sticker')?.value || '').trim()) onAutoVoiceChanged('a', false);
+        if (!(document.getElementById('auto-speaker-b-name')?.value || '').trim() && !(document.getElementById('auto-speaker-b-sticker')?.value || '').trim()) onAutoVoiceChanged('b', false);
+      } else {
+        updateAutoDraftBadge(false);
       }
+      updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), document.getElementById('auto-speaker-a-sticker')?.value || '');
+      updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), document.getElementById('auto-speaker-b-sticker')?.value || '');
       if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
+    }
+
+    const AUTO_MODAL_DRAFT_KEY = 'openreel_auto_modal_draft_v1';
+    let _autoDraftTimer = null;
+
+    function updateAutoDraftBadge(visible) {
+      const btn = document.getElementById('btn-clear-auto-draft');
+      if (btn) btn.classList.toggle('hidden', !visible);
+    }
+
+    function saveAutoModalDraft() {
+      if (state.editingQueueJob || state.editingOutput) return;
+      try {
+        const modal = document.getElementById('auto-pipeline-modal');
+        if (!modal || modal.classList.contains('hidden')) return;
+        const fields = {};
+        modal.querySelectorAll('input[id], select[id], textarea[id]').forEach((el) => {
+          if (el.type === 'file') return;
+          fields[el.id] = el.type === 'checkbox' ? !!el.checked : el.value;
+        });
+        const checkedPids = Array.from(document.querySelectorAll('input[name="auto-proj-id"]:checked')).map((el) => el.value);
+        localStorage.setItem(AUTO_MODAL_DRAFT_KEY, JSON.stringify({
+          savedAt: Date.now(),
+          pipelineCategory: state.pipelineCategory || 'short_tiktok',
+          activeConfigProjId: state.activeConfigProjId || '',
+          checkedPids,
+          fields,
+        }));
+        updateAutoDraftBadge(true);
+      } catch (e) {}
+    }
+
+    function scheduleAutoModalDraftSave() {
+      clearTimeout(_autoDraftTimer);
+      _autoDraftTimer = setTimeout(saveAutoModalDraft, 180);
+    }
+
+    function clearAutoModalDraft() {
+      try { localStorage.removeItem(AUTO_MODAL_DRAFT_KEY); } catch (e) {}
+      updateAutoDraftBadge(false);
+    }
+
+    function restoreAutoModalDraft() {
+      try {
+        const raw = localStorage.getItem(AUTO_MODAL_DRAFT_KEY);
+        if (!raw) { updateAutoDraftBadge(false); return; }
+        const draft = JSON.parse(raw);
+        if (!draft || typeof draft.fields !== 'object') { updateAutoDraftBadge(false); return; }
+        if (draft.pipelineCategory && draft.pipelineCategory !== state.pipelineCategory && typeof selectPipelineCategory === 'function') {
+          selectPipelineCategory(draft.pipelineCategory, draft.activeConfigProjId || '');
+        }
+        for (const [id, val] of Object.entries(draft.fields)) {
+          const el = document.getElementById(id);
+          if (!el || el.type === 'file') continue;
+          if (el.type === 'checkbox') el.checked = !!val;
+          else if (val !== undefined && val !== null) el.value = String(val);
+        }
+        if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
+        if (typeof syncNarrationReviewOption === 'function') syncNarrationReviewOption();
+        updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), document.getElementById('auto-speaker-a-sticker')?.value || '');
+        updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), document.getElementById('auto-speaker-b-sticker')?.value || '');
+        updateAutoDraftBadge(true);
+      } catch (e) {
+        updateAutoDraftBadge(false);
+      }
+    }
+
+    async function resetAutoModalDraft() {
+      clearAutoModalDraft();
+      await loadAutoPipelineDefaults(true);
+      if (state._globalPipelineDefaults) applyModalConfigToDom(state._globalPipelineDefaults);
+      toast('↺ Đã xóa nháp tạm và nạp lại cấu hình mặc định.', 'info');
+    }
+
+    function onAutoVoiceChanged(slot, persistDraft = true) {
+      const selId = slot === 'b' ? 'auto-secondary-voice' : 'auto-tts-engine';
+      const voiceId = String(document.getElementById(selId)?.value || '').trim();
+      const map = state._voicePersonaMap || {};
+      const pers = map[voiceId] || (voiceId.includes(':') ? map[voiceId.split(':')[1]] : null);
+      if (pers) {
+        const nameEl = document.getElementById(slot === 'b' ? 'auto-speaker-b-name' : 'auto-speaker-a-name');
+        const stkEl = document.getElementById(slot === 'b' ? 'auto-speaker-b-sticker' : 'auto-speaker-a-sticker');
+        const btnEl = document.getElementById(slot === 'b' ? 'btn-pick-speaker-b-sticker' : 'btn-pick-speaker-a-sticker');
+        if (nameEl && pers.speaker_name) nameEl.value = pers.speaker_name;
+        if (stkEl && pers.default_sticker) {
+          stkEl.value = pers.default_sticker;
+          updateStickerButtonDisplay(btnEl, pers.default_sticker);
+        }
+        syncSpeakerPersonaInputs();
+      }
+      if (persistDraft) saveAutoModalDraft();
+    }
+
+    function syncSpeakerPersonaInputs() {
+      const a = (document.getElementById('auto-speaker-a-name')?.value || '').trim();
+      const b = (document.getElementById('auto-speaker-b-name')?.value || '').trim();
+      const persEl = document.getElementById('auto-dialogue-persona');
+      if (persEl && (a || b)) {
+        persEl.value = [a, b].filter(Boolean).join(' & ');
+      }
     }
 
     function restoreProjectConfigAfterOutputEdit() {
@@ -8607,6 +9076,7 @@
           });
           state._renderQueue = state._renderQueue.filter(job => !submitted.has(job));
           renderAutoQueuePanel();
+          clearAutoModalDraft();
           if (!state._renderQueue.length) closeAutoPipelineModal();
           renderPipelineState(res);
           toast(
@@ -8653,6 +9123,7 @@
 
       if (state.pipelineCategory === 'long_vlog' && !requireLongformTimelines(projectIds)) return;
       const edit = state.editingOutput;
+      clearAutoModalDraft();
       closeAutoPipelineModal(!!edit);
       try {
         await runOneClickPipeline(batchMode === 'batch3', projectIds);
@@ -9218,6 +9689,10 @@
         secondary_voice_preset: basePayload.secondary_voice_preset,
         dual_voice_mode: basePayload.dual_voice_mode,
         dialogue_persona: basePayload.dialogue_persona,
+        speaker_a_name: basePayload.speaker_a_name,
+        speaker_b_name: basePayload.speaker_b_name,
+        speaker_a_sticker: basePayload.speaker_a_sticker,
+        speaker_b_sticker: basePayload.speaker_b_sticker,
         speaker_badge_style: basePayload.speaker_badge_style,
         content_vibe: basePayload.content_vibe,
         title_style: basePayload.title_style,
@@ -9997,6 +10472,10 @@
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
         dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
         dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
+        speaker_a_name: document.getElementById('auto-speaker-a-name')?.value?.trim() || '',
+        speaker_b_name: document.getElementById('auto-speaker-b-name')?.value?.trim() || '',
+        speaker_a_sticker: document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '',
+        speaker_b_sticker: document.getElementById('auto-speaker-b-sticker')?.value?.trim() || '',
         speaker_badge_style: document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn',
         sfx_level: document.getElementById('auto-sfx-level')?.value || 'off',
         transition_level: document.getElementById('auto-transition-level')?.value || 'gentle',
@@ -10142,6 +10621,12 @@
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
+      setVal('auto-speaker-a-name', cfg.speaker_a_name || '');
+      setVal('auto-speaker-b-name', cfg.speaker_b_name || '');
+      setVal('auto-speaker-a-sticker', cfg.speaker_a_sticker || '');
+      setVal('auto-speaker-b-sticker', cfg.speaker_b_sticker || '');
+      updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
+      updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), cfg.speaker_b_sticker || '');
       setVal('auto-speaker-badge-style', cfg.speaker_badge_style || 'arrow_handdrawn');
       syncVlogSpeakerBadgeHelp();
       if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
@@ -11331,6 +11816,19 @@
           const el = document.getElementById('auto-dialogue-persona');
           if (el) el.value = cfg.dialogue_persona || '';
         }
+        for (const [k, id] of [
+          ['speaker_a_name', 'auto-speaker-a-name'],
+          ['speaker_b_name', 'auto-speaker-b-name'],
+          ['speaker_a_sticker', 'auto-speaker-a-sticker'],
+          ['speaker_b_sticker', 'auto-speaker-b-sticker'],
+        ]) {
+          if (cfg[k] !== undefined) {
+            const el = document.getElementById(id);
+            if (el) el.value = cfg[k] || '';
+          }
+        }
+        updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
+        updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), cfg.speaker_b_sticker || '');
         if (cfg.speaker_badge_style) {
           const el = document.getElementById('auto-speaker-badge-style');
           if (el) el.value = cfg.speaker_badge_style;
@@ -11778,6 +12276,10 @@
         secondary_voice_preset: isLongVlog ? (document.getElementById('auto-secondary-voice')?.value || '') : '',
         dual_voice_mode: isLongVlog ? (document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter') : 'by_chapter',
         dialogue_persona: isLongVlog ? (document.getElementById('auto-dialogue-persona')?.value?.trim() || '') : '',
+        speaker_a_name: isLongVlog ? (document.getElementById('auto-speaker-a-name')?.value?.trim() || '') : '',
+        speaker_b_name: isLongVlog ? (document.getElementById('auto-speaker-b-name')?.value?.trim() || '') : '',
+        speaker_a_sticker: isLongVlog ? (document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '') : '',
+        speaker_b_sticker: isLongVlog ? (document.getElementById('auto-speaker-b-sticker')?.value?.trim() || '') : '',
         speaker_badge_style: isLongVlog ? (document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn') : 'arrow_handdrawn',
         sfx_level,
         aspect_ratio,
@@ -11841,6 +12343,8 @@
       const secVal = String(document.getElementById('auto-secondary-voice')?.value || '').trim();
       const wrapMode = document.getElementById('wrap-dual-voice-mode');
       if (wrapMode) wrapMode.classList.toggle('hidden', !secVal);
+      const wrapPersonas = document.getElementById('wrap-speaker-personas');
+      if (wrapPersonas) wrapPersonas.classList.toggle('hidden', !secVal);
       const wrapBadgeStyle = document.getElementById('wrap-speaker-badge-style');
       if (wrapBadgeStyle) wrapBadgeStyle.classList.toggle('hidden', !secVal);
       const dMode = String(document.getElementById('auto-dual-voice-mode')?.value || '').trim();
@@ -11852,9 +12356,12 @@
     function syncVlogSpeakerBadgeHelp() {
       const style = document.getElementById('auto-speaker-badge-style');
       const help = document.getElementById('auto-speaker-badge-help');
+      const isOff = style.value === 'off';
       const isPop = style.value === 'speaker_pop_moments';
       const dialogue = document.getElementById('auto-dual-voice-mode').value === 'dialogue';
-      help.textContent = isPop
+      help.textContent = isOff
+        ? 'Không hiển thị sticker nhân vật trên màn hình (vẫn giữ 2 giọng đọc và phụ đề phân biệt màu).'
+        : isPop
         ? 'Sticker bật từ giữa cạnh trái ở vài câu đáp nổi bật. ' + (dialogue ? '' : 'Hợp nhất với Đối thoại / Tung hứng. ')
           + 'Nếu bản giọng cũ thiếu mốc người nói, app tạo lại giọng theo lời thoại đã lưu.'
         : 'Hiện sticker theo lượt nói. Cách viết lời thoại nằm ở mục Kiểu chia 2 giọng.';
@@ -18590,7 +19097,12 @@
       const initTab = hashParams.get('tab') || queryParams.get('tab') || 'tab1';
       const initProj = hashParams.get('project') || queryParams.get('project') || 'all';
       if (initTab === 'tab6') state.galleryProjectId = initProj;
-      await Promise.all([loadChannelProfile(true), loadProjects(), loadOverview(), loadDirectories(), loadBrandBrief(), loadVoiceCatalog(), pollPipelineStatus(true), refreshNetworkStatus(true), loadOutputGallery(state.galleryProjectId || 'all'), loadSystemDiskUsage()]);
+      await Promise.all([loadChannelProfile(true), loadProjects(), loadOverview(), loadDirectories(), loadBrandBrief(), loadVoiceCatalog(), loadVoiceStatus(), loadStickerCatalogCache(false), pollPipelineStatus(true), refreshNetworkStatus(true), loadOutputGallery(state.galleryProjectId || 'all'), loadSystemDiskUsage()]);
+      const autoModalEl = document.getElementById('auto-pipeline-modal');
+      if (autoModalEl) {
+        autoModalEl.addEventListener('input', scheduleAutoModalDraftSave);
+        autoModalEl.addEventListener('change', scheduleAutoModalDraftSave);
+      }
       checkSystemUpdate();
       if (initTab && initTab !== 'tab1' && document.getElementById(initTab)) {
         switchTab(initTab);

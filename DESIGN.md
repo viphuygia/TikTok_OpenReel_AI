@@ -69,7 +69,7 @@ Dùng rounded-2xl cho khung hộp, rounded-xl cho nhóm và nút chính, rounded
 
 ## Components
 
-**Hộp cài đặt.** Nút Đóng trung tính ở bên phải tiêu đề. Nội dung chứa lựa chọn, nhóm cấu hình và phản hồi. Footer có hành động chính. Dùng lại khung mẫu trước khi tạo biến thể.
+**Hộp cài đặt.** Nút Đóng trung tính ở bên phải tiêu đề. Nội dung chứa lựa chọn, nhóm cấu hình và phản hồi. Footer có hành động chính. Dùng lại khung mẫu trước khi tạo biến thể. Các hộp cấu hình dài hoặc hộp chọn tài nguyên (`#auto-pipeline-modal`, `#sticker-picker-modal`) **không tự đóng khi bấm ra nền ngoài** để tránh mất thao tác dở trên PC và iPhone; `#auto-pipeline-modal` tự lưu nháp cục bộ (`localStorage`) khi tạo mới cho đến khi xác nhận gửi hoặc người dùng xóa nháp.
 
 **Cấu hình AI.** Chỉ hiện nhóm của nhà cung cấp đang chọn. Trạng thái phát hiện CLI, xác thực và kiểm tra kết nối đặt ngay cạnh tên nhà cung cấp. Model, CLI dự phòng và Gemini API nằm trong các nhóm thu gọn. Phân biệt rõ cấu hình đã lưu cho tác vụ mới và thay đổi chưa lưu. Cảnh báo ghi rõ việc kiểm tra diễn ra trên máy chạy app.
 
