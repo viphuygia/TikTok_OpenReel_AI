@@ -5305,6 +5305,8 @@ def _run_cancellable_subprocess(
     cancel_event: Any = None,
     cwd: str | None = None,
     timeout: int = 240,
+    stall_watch_path: Path | None = None,
+    stall_timeout_sec: int = 0,
 ) -> subprocess.CompletedProcess[str]:
     if cancel_event is not None and cancel_event.is_set():
         raise RuntimeError("PIPELINE_CANCELLED")
@@ -5321,38 +5323,60 @@ def _run_cancellable_subprocess(
     popen_kw: dict[str, Any] = {}
     if cflags:
         popen_kw["creationflags"] = cflags
-    proc = subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        **popen_kw,
-    )
-    deadline = time.time() + max(5, int(timeout))
-    while True:
-        if cancel_event is not None and cancel_event.is_set():
+    stdout_f = tempfile.TemporaryFile(mode="w+b")
+    stderr_f = tempfile.TemporaryFile(mode="w+b")
+    proc: subprocess.Popen[bytes] | None = None
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            stdout=stdout_f,
+            stderr=stderr_f,
+            **popen_kw,
+        )
+        start_ts = time.time()
+        deadline = start_ts + max(5, int(timeout))
+        stall_limit = max(0, int(stall_timeout_sec or 0))
+        last_size = -1
+        last_growth_ts = start_ts
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                _kill_proc_tree(proc)
+                raise RuntimeError("PIPELINE_CANCELLED")
+            ret = proc.poll()
+            if ret is not None:
+                stdout_f.seek(0)
+                stderr_f.seek(0)
+                out = stdout_f.read().decode("utf-8", errors="replace")
+                err = stderr_f.read().decode("utf-8", errors="replace")
+                return subprocess.CompletedProcess(cmd, ret, out, err)
+            now = time.time()
+            if now >= deadline:
+                _kill_proc_tree(proc)
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            if stall_watch_path is not None and stall_limit > 0:
+                try:
+                    cur_size = stall_watch_path.stat().st_size if stall_watch_path.is_file() else -1
+                except Exception:
+                    cur_size = -1
+                if cur_size != last_size:
+                    last_size = cur_size
+                    last_growth_ts = now
+                elif (now - last_growth_ts) >= stall_limit:
+                    _kill_proc_tree(proc)
+                    raise subprocess.TimeoutExpired(cmd, stall_limit)
+            time.sleep(0.25)
+    finally:
+        if proc is not None and proc.poll() is None:
             _kill_proc_tree(proc)
-            try:
-                proc.communicate(timeout=1)
-            except Exception:
-                pass
-            raise RuntimeError("PIPELINE_CANCELLED")
-        remaining = deadline - time.time()
-        if remaining <= 0:
-            _kill_proc_tree(proc)
-            try:
-                proc.communicate(timeout=1)
-            except Exception:
-                pass
-            raise subprocess.TimeoutExpired(cmd, timeout)
         try:
-            out, err = proc.communicate(timeout=min(0.25, remaining))
-            return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
-        except subprocess.TimeoutExpired:
-            continue
+            stdout_f.close()
+        except Exception:
+            pass
+        try:
+            stderr_f.close()
+        except Exception:
+            pass
 
 
 _SPEAKER_CHARACTER_LOTTIE_STEMS: tuple[str, ...] = (
@@ -5551,7 +5575,10 @@ def _sync_lottie_stickers_to_remotion_public() -> int:
         if not src_dir.exists():
             continue
         dst_dir.mkdir(parents=True, exist_ok=True)
-        src_names = {sf.name for sf in src_dir.iterdir() if sf.is_file() and sf.suffix.lower() in exts}
+        src_names = {
+            sf.name for sf in src_dir.iterdir()
+            if sf.is_file() and sf.name != "sticker_effects.json" and sf.suffix.lower() in exts
+        }
         for old_dst in dst_dir.iterdir():
             if old_dst.is_file() and old_dst.suffix.lower() in exts and old_dst.name not in src_names:
                 try:
@@ -5559,7 +5586,7 @@ def _sync_lottie_stickers_to_remotion_public() -> int:
                 except Exception:
                     pass
         for sf in src_dir.iterdir():
-            if not sf.is_file() or sf.suffix.lower() not in exts:
+            if not sf.is_file() or sf.name == "sticker_effects.json" or sf.suffix.lower() not in exts:
                 continue
             target = dst_dir / sf.name
             if not target.exists() or target.stat().st_mtime_ns < sf.stat().st_mtime_ns:
@@ -5657,9 +5684,9 @@ def _select_speaker_pop_moments(
         if end - start < 0.5:
             continue
         # Let the small turn sticker establish the speaker before the larger accent.
-        begins = start + 0.42
-        ends = min(high, end + 0.20, begins + 1.85)
-        if ends - begins < 0.65:
+        begins = start + 0.35
+        ends = min(high, end + 0.45, begins + 3.0)
+        if ends - begins < 1.15:
             continue
         event = {
             "start_sec": round(begins, 3), "duration_sec": round(ends - begins, 3),
@@ -5709,9 +5736,9 @@ def _speaker_turn_sticker_windows(
         prev_slot, prev_end = slot, end
         if not new_turn:
             continue
-        stop = min(end, start + 1.15)
+        stop = min(end, start + 2.85)
         if index + 1 < len(turns):
-            stop = min(stop, turns[index + 1][0] - 0.04)
+            stop = min(stop, turns[index + 1][0] - 0.06)
         for pop in pops:
             pop_start = pop["start_sec"]
             if pop_start <= start < pop_start + pop["duration_sec"]:
@@ -6190,6 +6217,12 @@ def render_vlog_remotion_overlays(
                         comp_webm = stk_file.with_suffix(".webm")
                         if comp_webm.is_file():
                             res["customStickerVideoSrc"] = f"assets/stickers/{comp_webm.name}"
+                    elif stk_file.suffix.lower() == ".png":
+                        try:
+                            import sticker_studio as _ss
+                            res["customStickerEffect"] = _ss.get_sticker_effect(fname)
+                        except Exception:
+                            res["customStickerEffect"] = "wiggle"
                     return res
             elif val.startswith("lottie:"):
                 stem = val.split(":", 1)[1].strip()
@@ -6222,9 +6255,9 @@ def render_vlog_remotion_overlays(
                         {
                             "name": names[slot], **vis_pair[slot], "badgeStyle": "speaker_turn",
                             "side": ("left", "right")[slot], "accentColor": (color_a, color_b)[slot],
-                            "durationSec": 1.2, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
                         },
-                        f"speaker_turn_{slot}_large.webm", windows[0][0], 1.2, loop_windows=windows,
+                        f"speaker_turn_{slot}_large.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
             reactions = {"reaction": "cat", "comeback": "shiba", "punchline": "capybara"}
             playful = vd.get("content_vibe") in ("pov_comedy", "vlog_genz") and sticker_density != "off"
@@ -9205,7 +9238,13 @@ def render_longform_ffmpeg_vlog(
 
             if a_map:
                 headroom = ",aresample=44100,alimiter=limit=0.84:level=0:latency=1" if vlog_music_mix else ""
-                filter_parts.append(f"{a_map}apad{headroom}[a_master]")
+                master_dur_cap = max(
+                    1.0,
+                    float(probe_duration(ffprobe_bin, cur_video_in) or plan.get("target_duration_sec") or 0.0) + 0.5,
+                )
+                filter_parts.append(
+                    f"{a_map}apad=whole_dur={master_dur_cap:.3f},atrim=0:{master_dur_cap:.3f},asetpts=PTS-STARTPTS{headroom}[a_master]"
+                )
                 a_map = "[a_master]"
             if filter_parts:
                 comp_cmd.extend(["-filter_complex", ";".join(filter_parts)])
@@ -9228,33 +9267,71 @@ def render_longform_ffmpeg_vlog(
                     ]
                 )
 
-            comp_cmd.extend(["-shortest", "-movflags", "+faststart", str(output_mp4)])
+            part_output_mp4 = output_mp4.with_name(f"{output_mp4.stem}.part.mp4")
+            part_output_mp4.unlink(missing_ok=True)
+            comp_cmd.extend(["-shortest", "-movflags", "+faststart", str(part_output_mp4)])
             report_resources("FFmpeg · hoàn thiện", "copy" if v_map == "0:v" else vcodec_master)
             from gpu_video import overlay_command
             cuda_master = overlay_command(comp_cmd, len(ov_inputs), rg_limits)
             p_fin = None
             if cuda_master:
                 try:
-                    p_fin = _run_cancellable_subprocess(cuda_master, cancel_event=cancel_event, timeout=1800)
+                    p_fin = _run_cancellable_subprocess(
+                        cuda_master,
+                        cancel_event=cancel_event,
+                        timeout=1800,
+                        stall_watch_path=part_output_mp4,
+                        stall_timeout_sec=420,
+                    )
                 except subprocess.TimeoutExpired:
-                    pass
+                    part_output_mp4.unlink(missing_ok=True)
+                    p_fin = None
             if p_fin is None or p_fin.returncode != 0:
-                p_fin = _run_cancellable_subprocess(comp_cmd, cancel_event=cancel_event, timeout=1800)
+                part_output_mp4.unlink(missing_ok=True)
+                try:
+                    p_fin = _run_cancellable_subprocess(
+                        comp_cmd,
+                        cancel_event=cancel_event,
+                        timeout=1800,
+                        stall_watch_path=part_output_mp4,
+                        stall_timeout_sec=420,
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    part_output_mp4.unlink(missing_ok=True)
+                    raise RuntimeError("FFmpeg master render bị treo quá thời gian chờ (stall timeout).") from exc
                 gpu_runtime.report("Ghép lớp", "CPU")
             else:
                 gpu_runtime.report("Ghép lớp", "CUDA")
             if p_fin.returncode != 0 and v_map != "0:v" and vcodec_master == "h264_nvenc":
+                part_output_mp4.unlink(missing_ok=True)
                 comp_cmd_cpu = comp_cmd[:fin_tail_idx] + [
                     *thread_args,
                     "-c:v", "libx264", "-preset", cpu_preset_master, "-crf", cpu_crf_master,
                     "-pix_fmt", "yuv420p",
                     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
-                    "-shortest", "-movflags", "+faststart", str(output_mp4),
+                    "-shortest", "-movflags", "+faststart", str(part_output_mp4),
                 ]
                 report_resources("FFmpeg · hoàn thiện", "libx264", fallback=True)
-                p_fin = _run_cancellable_subprocess(comp_cmd_cpu, cancel_event=cancel_event, timeout=1800)
+                try:
+                    p_fin = _run_cancellable_subprocess(
+                        comp_cmd_cpu,
+                        cancel_event=cancel_event,
+                        timeout=1800,
+                        stall_watch_path=part_output_mp4,
+                        stall_timeout_sec=420,
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    part_output_mp4.unlink(missing_ok=True)
+                    raise RuntimeError("FFmpeg master render (CPU) bị treo quá thời gian chờ.") from exc
             if p_fin.returncode != 0:
+                part_output_mp4.unlink(missing_ok=True)
                 raise RuntimeError(f"FFmpeg master render lỗi: {(p_fin.stderr or '')[-300:]}")
+            part_dur = float(probe_duration(ffprobe_bin, part_output_mp4) or 0.0) if part_output_mp4.is_file() else 0.0
+            if part_dur <= 0.2:
+                part_output_mp4.unlink(missing_ok=True)
+                raise RuntimeError("FFmpeg tạo tệp đầu ra không hợp lệ (duration = 0s).")
+            output_mp4.unlink(missing_ok=True)
+            part_output_mp4.replace(output_mp4)
             if cur_video_in.exists() and cur_video_in != output_mp4:
                 cur_video_in.unlink(missing_ok=True)
 

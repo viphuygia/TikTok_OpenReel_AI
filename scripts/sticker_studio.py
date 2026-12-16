@@ -25,6 +25,17 @@ FILE_LOTTIE_MANIFEST = ROOT_DIR / "remotion_studio" / "src" / "components" / "lo
 
 CUSTOM_STICKER_EXTS = {".png", ".webp", ".gif", ".json"}
 SKIN_TONE_TOKENS = {"1f3fb", "1f3fc", "1f3fd", "1f3fe", "1f3ff"}
+EFFECTS_META_FILENAME = "sticker_effects.json"
+
+STICKER_EFFECTS: list[dict[str, str]] = [
+    {"id": "wiggle", "label": "🎀 Lắc dễ thương"},
+    {"id": "bounce_squash", "label": "🏀 Nhún nhảy đàn hồi"},
+    {"id": "talk_bob", "label": "🗣️ Gật gù đang nói"},
+    {"id": "float_sway", "label": "☁️ Lơ lửng êm"},
+    {"id": "pop_shake", "label": "⚡ Cà khịa / Bất ngờ"},
+    {"id": "tape_scrapbook", "label": "📎 Dán băng keo sổ tay"},
+]
+VALID_STICKER_EFFECT_IDS = {item["id"] for item in STICKER_EFFECTS}
 
 STICKER_CATEGORIES: list[dict[str, str]] = [
     {"id": "all", "label": "Tất cả"},
@@ -367,11 +378,61 @@ def create_diecut_sticker(
         "id": f"custom:{out_name}",
         "filename": out_name,
         "kind": "diecut",
+        "effect": "wiggle",
         "url": f"/assets/stickers/{out_name}",
         "render_video_url": "",
         "width": canvas.width,
         "height": canvas.height,
     }
+
+
+def _effects_file_for_dir(stickers_dir: Path | None = None) -> Path:
+    base = Path(stickers_dir or DIR_CUSTOM_STICKERS)
+    return base / EFFECTS_META_FILENAME
+
+
+def load_sticker_effects(stickers_dir: Path | None = None) -> dict[str, str]:
+    fp = _effects_file_for_dir(stickers_dir)
+    if not fp.is_file():
+        return {}
+    try:
+        raw = json.loads(fp.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    clean: dict[str, str] = {}
+    for k, v in raw.items():
+        name = str(k or "").strip()
+        eff = str(v or "").strip()
+        if name and eff in VALID_STICKER_EFFECT_IDS:
+            clean[name] = eff
+    return clean
+
+
+def get_sticker_effect(filename: str, stickers_dir: Path | None = None) -> str:
+    name = str(filename or "").strip()
+    if not name:
+        return "wiggle"
+    return load_sticker_effects(stickers_dir).get(name, "wiggle")
+
+
+def set_sticker_effect(filename: str, effect: str, stickers_dir: Path | None = None) -> str:
+    target = _resolve_custom_sticker_path(filename, stickers_dir=stickers_dir)
+    if target.name == EFFECTS_META_FILENAME or not target.is_file():
+        raise ValueError(f"Không tìm thấy sticker `{filename}`.")
+    eff = str(effect or "wiggle").strip()
+    if eff not in VALID_STICKER_EFFECT_IDS:
+        raise ValueError(f"Hiệu ứng `{eff}` không hợp lệ.")
+    eff_map = load_sticker_effects(stickers_dir)
+    if eff == "wiggle":
+        eff_map.pop(target.name, None)
+    else:
+        eff_map[target.name] = eff
+    fp = _effects_file_for_dir(stickers_dir)
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    fp.write_text(json.dumps(eff_map, ensure_ascii=False, indent=2), encoding="utf-8")
+    return eff
 
 
 def save_animated_sticker(
@@ -448,9 +509,10 @@ def list_custom_stickers(stickers_dir: Path | None = None) -> list[dict[str, Any
         return []
     files = [
         p for p in base.iterdir()
-        if p.is_file() and p.suffix.lower() in CUSTOM_STICKER_EXTS
+        if p.is_file() and p.name != EFFECTS_META_FILENAME and p.suffix.lower() in CUSTOM_STICKER_EXTS
     ]
     files.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
+    eff_map = load_sticker_effects(base)
     out: list[dict[str, Any]] = []
     for p in files:
         ext = p.suffix.lower()
@@ -466,6 +528,7 @@ def list_custom_stickers(stickers_dir: Path | None = None) -> list[dict[str, Any
                 "id": f"custom:{p.name}",
                 "filename": p.name,
                 "kind": kind,
+                "effect": eff_map.get(p.name, "wiggle") if kind == "diecut" else "",
                 "url": f"/assets/stickers/{p.name}",
                 "render_video_url": render_video_url,
                 "size_bytes": p.stat().st_size,
@@ -476,13 +539,18 @@ def list_custom_stickers(stickers_dir: Path | None = None) -> list[dict[str, Any
 
 def delete_custom_sticker(filename: str, stickers_dir: Path | None = None) -> bool:
     target = _resolve_custom_sticker_path(filename, stickers_dir=stickers_dir)
-    if not target.exists() or not target.is_file():
+    if target.name == EFFECTS_META_FILENAME or not target.exists() or not target.is_file():
         return False
     target.unlink()
     if target.suffix.lower() in {".gif", ".webp"}:
         companion = target.with_suffix(".webm")
         if companion.is_file():
             companion.unlink(missing_ok=True)
+    eff_map = load_sticker_effects(stickers_dir)
+    if eff_map.pop(target.name, None) is not None:
+        fp = _effects_file_for_dir(stickers_dir)
+        if fp.parent.is_dir():
+            fp.write_text(json.dumps(eff_map, ensure_ascii=False, indent=2), encoding="utf-8")
     return True
 
 

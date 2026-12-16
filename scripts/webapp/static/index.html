@@ -80,9 +80,55 @@
       0%, 100% { transform: rotate(-5deg) scale(1); }
       50% { transform: rotate(5deg) scale(1.04); }
     }
-    .sticker-wiggle-preview {
+    @keyframes stickerBounceSquash {
+      0%, 100% { transform: translateY(0) scale(1.07, 0.92); }
+      45% { transform: translateY(-10px) scale(0.96, 1.04); }
+      75% { transform: translateY(1px) scale(1.05, 0.94); }
+    }
+    @keyframes stickerTalkBob {
+      0%, 100% { transform: translateY(0) rotate(-3deg) scale(1); }
+      25% { transform: translateY(-5px) rotate(2deg) scale(1.03); }
+      50% { transform: translateY(0) rotate(3deg) scale(1); }
+      75% { transform: translateY(-4px) rotate(-2deg) scale(1.02); }
+    }
+    @keyframes stickerFloatSway {
+      0%, 100% { transform: translateY(-4px) rotate(-2.5deg); }
+      50% { transform: translateY(4px) rotate(2.5deg); }
+    }
+    @keyframes stickerPopShake {
+      0%, 60%, 100% { transform: rotate(0deg) scale(1); }
+      10% { transform: rotate(-11deg) scale(1.1); }
+      20% { transform: rotate(11deg) scale(1.1); }
+      30% { transform: rotate(-9deg) scale(1.08); }
+      40% { transform: rotate(8deg) scale(1.05); }
+    }
+    @keyframes stickerTapeSway {
+      0%, 100% { transform: rotate(-3.5deg); }
+      50% { transform: rotate(2deg); }
+    }
+    .sticker-wiggle-preview, .sticker-fx-wiggle {
       animation: stickerWiggle 1.6s ease-in-out infinite;
       transform-origin: center bottom;
+    }
+    .sticker-fx-bounce_squash {
+      animation: stickerBounceSquash 1.2s ease-in-out infinite;
+      transform-origin: center bottom;
+    }
+    .sticker-fx-talk_bob {
+      animation: stickerTalkBob 0.85s ease-in-out infinite;
+      transform-origin: center bottom;
+    }
+    .sticker-fx-float_sway {
+      animation: stickerFloatSway 2.4s ease-in-out infinite;
+      transform-origin: center center;
+    }
+    .sticker-fx-pop_shake {
+      animation: stickerPopShake 1.5s ease-in-out infinite;
+      transform-origin: center center;
+    }
+    .sticker-fx-tape_scrapbook {
+      animation: stickerTapeSway 2.2s ease-in-out infinite;
+      transform-origin: center top;
     }
     .sticker-wiggle-preview:hover {
       animation-duration: 0.7s;
@@ -4538,6 +4584,7 @@
       if (tabId === 'tab9') loadInsertLibraryTab();
       if (tabId === 'tab10') loadPipelineHistoryTab();
       if (tabId === 'tab11') loadStickerLibraryTab();
+      else cleanupStickerPreviews('tab11');
     }
 
     async function openExplorer(relPath, selectFile = false, projectId = '') {
@@ -5396,11 +5443,39 @@
       { id: 'travel_nature', label: '✈️ Du lịch & Thiên nhiên' },
       { id: 'effects_other', label: '🔥 Hiệu ứng & Khác' },
     ];
+    const DEFAULT_STICKER_EFFECTS = [
+      { id: 'wiggle', label: '🎀 Lắc dễ thương' },
+      { id: 'bounce_squash', label: '🏀 Nhún nhảy đàn hồi' },
+      { id: 'talk_bob', label: '🗣️ Gật gù đang nói' },
+      { id: 'float_sway', label: '☁️ Lơ lửng êm' },
+      { id: 'pop_shake', label: '⚡ Cà khịa / Bất ngờ' },
+      { id: 'tape_scrapbook', label: '📎 Dán băng keo sổ tay' },
+    ];
     let tab11StickerCat = 'all';
     let tab11LottiePage = 1;
     let pickerStickerCat = 'all';
     let pickerLottiePage = 1;
     let _lottieScriptPromise = null;
+
+    function cleanupStickerPreviews(scopeKey) {
+      if (!state._inlineLottieAnims) state._inlineLottieAnims = {};
+      const list = state._inlineLottieAnims[scopeKey] || [];
+      for (const anim of list) {
+        try { anim.destroy(); } catch (_) {}
+      }
+      state._inlineLottieAnims[scopeKey] = [];
+      if (scopeKey === 'tab11') {
+        const lg = document.getElementById('tab11-lottie-grid');
+        const lm = document.getElementById('tab11-lottie-more');
+        if (lg) lg.innerHTML = '';
+        if (lm) lm.innerHTML = '';
+      } else if (scopeKey === 'picker') {
+        const pg = document.getElementById('picker-lottie-grid');
+        const pm = document.getElementById('picker-lottie-more');
+        if (pg) pg.innerHTML = '';
+        if (pm) pm.innerHTML = '';
+      }
+    }
 
     function ensureLottieWebLib() {
       if (window.lottie) return Promise.resolve(window.lottie);
@@ -5417,8 +5492,14 @@
       return _lottieScriptPromise;
     }
 
-    async function initInlineLottiePreviews(rootEl) {
+    async function initInlineLottiePreviews(rootEl, scopeKey = 'tab11') {
       if (!rootEl) return;
+      if (!state._inlineLottieAnims) state._inlineLottieAnims = {};
+      const prev = state._inlineLottieAnims[scopeKey] || [];
+      for (const a of prev) {
+        try { a.destroy(); } catch (_) {}
+      }
+      state._inlineLottieAnims[scopeKey] = [];
       const targets = Array.from(rootEl.querySelectorAll('[data-lottie-url]'));
       if (!targets.length) return;
       const lib = await ensureLottieWebLib();
@@ -5428,13 +5509,14 @@
         if (!url || box.dataset.lottieMounted === '1') continue;
         box.dataset.lottieMounted = '1';
         try {
-          lib.loadAnimation({
+          const anim = lib.loadAnimation({
             container: box,
             renderer: 'svg',
             loop: true,
             autoplay: true,
             path: url,
           });
+          if (anim) state._inlineLottieAnims[scopeKey].push(anim);
         } catch (_) {}
       }
     }
@@ -5489,11 +5571,14 @@
           custom: data.custom || [],
           lottie: data.lottie || [],
           categories: data.categories || DEFAULT_STICKER_CATEGORIES,
+          effects: data.effects || DEFAULT_STICKER_EFFECTS,
         };
         const cntEl = document.getElementById('cnt-tab11');
         if (cntEl) cntEl.textContent = state._stickerCatalog.custom.length ? `(${state._stickerCatalog.custom.length})` : '';
       } catch (e) {
-        if (!state._stickerCatalog) state._stickerCatalog = { custom: [], lottie: [], categories: DEFAULT_STICKER_CATEGORIES };
+        if (!state._stickerCatalog) {
+          state._stickerCatalog = { custom: [], lottie: [], categories: DEFAULT_STICKER_CATEGORIES, effects: DEFAULT_STICKER_EFFECTS };
+        }
       }
       return state._stickerCatalog;
     }
@@ -5530,8 +5615,14 @@
       if (item.kind === 'lottie') {
         return `<div class="${sizeCls} flex items-center justify-center" data-lottie-url="${escapeHtml(item.url)}"></div>`;
       }
-      const animCls = item.kind === 'diecut' ? 'sticker-wiggle-preview' : '';
-      return `<img src="${escapeHtml(item.url)}" loading="lazy" alt="${escapeHtml(item.filename)}" class="${sizeCls} object-contain ${animCls}" />`;
+      if (item.kind === 'diecut') {
+        const eff = String(item.effect || 'wiggle').trim() || 'wiggle';
+        const tapeHtml = eff === 'tape_scrapbook'
+          ? '<span style="position:absolute;top:-2px;left:50%;width:28px;height:9px;transform:translateX(-50%) rotate(-4deg);background:rgba(253,230,138,0.78);border:1px solid rgba(245,158,11,0.55);border-radius:2px;pointer-events:none;z-index:2;"></span>'
+          : '';
+        return `<div class="relative ${sizeCls} flex items-center justify-center sticker-fx-${escapeHtml(eff)}">${tapeHtml}<img src="${escapeHtml(item.url)}" loading="lazy" alt="${escapeHtml(item.filename)}" class="w-full h-full object-contain" /></div>`;
+      }
+      return `<img src="${escapeHtml(item.url)}" loading="lazy" alt="${escapeHtml(item.filename)}" class="${sizeCls} object-contain" />`;
     }
 
     function customStickerKindBadge(item) {
@@ -5570,20 +5661,42 @@
         if (!data.custom || !data.custom.length) {
           customGrid.innerHTML = '<div class="col-span-full text-xs text-zinc-500 py-6 text-center border border-dashed border-zinc-800 rounded-xl">Chưa có sticker nào. Hãy tải ảnh PNG hoặc sticker động lên ở trên!</div>';
         } else {
-          customGrid.innerHTML = data.custom.map(item => `
+          const effOpts = data.effects || DEFAULT_STICKER_EFFECTS;
+          customGrid.innerHTML = data.custom.map(item => {
+            const effSelHtml = item.kind === 'diecut'
+              ? `<select aria-label="Hiệu ứng sticker" onchange="setCustomStickerEffect('${escapeHtml(item.filename)}', this.value)" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200">${effOpts.map(e => `<option value="${escapeHtml(e.id)}" ${(item.effect || 'wiggle') === e.id ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('')}</select>`
+              : '';
+            return `
             <div class="rounded-xl bg-zinc-900/80 border border-zinc-800 p-2.5 flex flex-col items-center gap-1.5">
-              <div class="w-20 h-20 flex items-center justify-center rounded-lg bg-zinc-950/80 p-1">
+              <div class="w-20 h-20 flex items-center justify-center rounded-lg bg-zinc-950/80 p-1 overflow-visible">
                 ${renderCustomStickerThumbHtml(item, 'w-16 h-16')}
               </div>
               ${customStickerKindBadge(item)}
               <div class="text-[10px] text-zinc-300 mono truncate w-full text-center" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
+              ${effSelHtml}
               <button type="button" onclick="deleteCustomStickerItem('${escapeHtml(item.filename)}')" class="w-full py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-[11px] text-rose-200">🗑️ Xóa</button>
             </div>
-          `).join('');
-          initInlineLottiePreviews(customGrid);
+          `;
+          }).join('');
+          initInlineLottiePreviews(customGrid, 'tab11');
         }
       }
       filterTab11Lottie();
+    }
+
+    async function setCustomStickerEffect(filename, effect) {
+      try {
+        const res = await api('/api/stickers/effect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename, effect }),
+        });
+        if (state._stickerCatalog) state._stickerCatalog.custom = res.custom || [];
+        await loadStickerLibraryTab();
+        toast('✨ Đã lưu hiệu ứng cho sticker!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
     }
 
     function selectTab11Category(catId) {
@@ -5732,6 +5845,7 @@
     function closeStickerPickerModal() {
       const m = document.getElementById('sticker-picker-modal');
       if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+      cleanupStickerPreviews('picker');
       state._stickerPickerTarget = null;
     }
 
@@ -5769,7 +5883,7 @@
               <span class="text-[10px] text-zinc-300 truncate w-full">${escapeHtml(it.filename)}</span>
             </button>
           `).join('');
-          initInlineLottiePreviews(customBox);
+          initInlineLottiePreviews(customBox, 'picker');
         }
       }
       const lottieBox = document.getElementById('picker-lottie-grid');
@@ -16443,23 +16557,26 @@
                 const isSmoke = !!o.is_smoke_test || /_SMOKE/i.test(o.name || '');
                 const isSelDraft = !!o.render_meta?.is_selective_draft || /_SEL/i.test(o.name || '');
                 const selDraftLbl = String(o.render_meta?.draft_sections_label || '').trim();
-                const isSuperDraft = !!o.is_super_draft || (Math.min(Number(o.width || 0), Number(o.height || 0)) <= 360 && !isSmoke && !isSelDraft);
-                const isLowRes = Math.min(Number(o.width || 0), Number(o.height || 0)) <= 480;
+                const isCorruptOut = Boolean(o.is_corrupt) || Number(o.duration_sec || 0) <= 0.1;
+                const isSuperDraft = !isCorruptOut && (!!o.is_super_draft || (Math.min(Number(o.width || 0), Number(o.height || 0)) <= 360 && !isSmoke && !isSelDraft));
+                const isLowRes = !isCorruptOut && (Math.min(Number(o.width || 0), Number(o.height || 0)) <= 480);
                 const defaultTargetQ = (isLowRes || isSuperDraft || isSelDraft) ? '4k' : '1080p';
                 const avAudit = o.av_audit || o.render_meta?.av_audit || null;
                 return `
-                  <div class="rounded-xl bg-zinc-900 border ${isSel ? 'border-rose-500 ring-1 ring-rose-500/60' : (isSmoke ? 'border-violet-500/45' : (isSelDraft ? 'border-fuchsia-500/50' : (isSuperDraft ? 'border-cyan-500/45' : 'border-zinc-800')))} overflow-hidden flex flex-col transition">
+                  <div class="rounded-xl bg-zinc-900 border ${isSel ? 'border-rose-500 ring-1 ring-rose-500/60' : (isCorruptOut ? 'border-rose-500/60' : (isSmoke ? 'border-violet-500/45' : (isSelDraft ? 'border-fuchsia-500/50' : (isSuperDraft ? 'border-cyan-500/45' : 'border-zinc-800'))))} overflow-hidden flex flex-col transition">
                     <div class="px-2.5 py-1.5 bg-zinc-950/90 border-b border-zinc-800 flex items-center justify-between gap-2">
                       <label class="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-900 border ${isSel ? 'border-rose-400 text-rose-200' : 'border-zinc-700 text-zinc-300'} text-[10px] font-semibold cursor-pointer select-none">
                         <input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleGallerySelectVideo('${safeKey}')" class="rounded bg-zinc-800 border-zinc-500 text-rose-500" />
                         <span>Chọn</span>
                       </label>
                       <div class="flex items-center gap-1.5 flex-wrap justify-end">
-                        ${isSmoke
-                          ? '<span class="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/50 text-[10px] font-semibold text-violet-200">🧪 Test Mẫu 45s</span>'
-                          : (isSelDraft
-                            ? `<span class="px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-[10px] font-semibold text-fuchsia-200">🎯 Nháp (${escapeHtml(selDraftLbl || 'Chọn lọc')})</span>`
-                            : (isSuperDraft ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-semibold text-cyan-200">🚀 360p Siêu Nháp</span>' : ''))
+                        ${isCorruptOut
+                          ? '<span class="px-1.5 py-0.5 rounded bg-rose-600/30 border border-rose-500/60 text-[10px] font-semibold text-rose-200">⚠️ File lỗi / chưa hoàn tất</span>'
+                          : (isSmoke
+                            ? '<span class="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/50 text-[10px] font-semibold text-violet-200">🧪 Test Mẫu 45s</span>'
+                            : (isSelDraft
+                              ? `<span class="px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-[10px] font-semibold text-fuchsia-200">🎯 Nháp (${escapeHtml(selDraftLbl || 'Chọn lọc')})</span>`
+                              : (isSuperDraft ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-semibold text-cyan-200">🚀 360p Siêu Nháp</span>' : '')))
                         }
                         ${avAudit
                           ? (avAudit.ok
@@ -16477,7 +16594,7 @@
                         }
                         ${has360
                           ? `<button type="button" onclick="toggleGalleryVideoQuality('${safeKey}')" title="Chuyển chất lượng xem thử ${escapeHtml(revQual)} / Bản chính" class="px-2 py-0.5 rounded-md bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-500/40 text-[10px] font-semibold text-cyan-200">${activeQ === '360p' ? `⚡ Đang phát ${escapeHtml(revQual)} → Gốc` : `🎬 Đang phát Gốc → ${escapeHtml(revQual)}`}</button>`
-                          : `<span class="text-[10px] text-zinc-500 mono">${isSuperDraft ? '360p Nháp' : (isLowRes ? '480p Nháp' : `${o.width}×${o.height}`)}</span>`
+                          : `<span class="text-[10px] ${isCorruptOut ? 'text-rose-300 font-semibold' : 'text-zinc-500'} mono">${isCorruptOut ? 'Lỗi 0s' : (isSuperDraft ? '360p Nháp' : (isLowRes ? '480p Nháp' : `${o.width}×${o.height}`))}</span>`
                         }
                       </div>
                     </div>

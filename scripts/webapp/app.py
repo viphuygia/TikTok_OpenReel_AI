@@ -2912,7 +2912,21 @@ def api_list_stickers(
             limit=limit,
         ),
         "categories": _ss.STICKER_CATEGORIES,
+        "effects": _ss.STICKER_EFFECTS,
     }
+
+
+@app.post("/api/stickers/effect")
+def api_set_sticker_effect(payload: dict[str, Any]):
+    import sticker_studio as _ss
+
+    filename = str((payload or {}).get("filename") or "").strip()
+    effect = str((payload or {}).get("effect") or "wiggle").strip()
+    try:
+        saved = _ss.set_sticker_effect(filename, effect)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "filename": filename, "effect": saved, "custom": _ss.list_custom_stickers()}
 
 
 @app.post("/api/stickers/upload")
@@ -14668,7 +14682,10 @@ def api_list_project_outputs(project_id: str = Query("all")):
         if not out_dir.exists():
             continue
         mp4s = sorted(
-            [p for p in out_dir.glob("*.mp4") if p.is_file()],
+            [
+                p for p in out_dir.glob("*.mp4")
+                if p.is_file() and not p.name.endswith((".part.mp4", ".tmp.mp4"))
+            ],
             key=lambda x: x.stat().st_mtime,
             reverse=True,
         )
@@ -14708,10 +14725,11 @@ def api_list_project_outputs(project_id: str = Query("all")):
             t_file = _thumb_path(p_root, mp4.name)
             t_ready = t_file.exists() and t_file.is_file() and t_file.stat().st_size > 1024
             r_meta = hist_map.get(mp4.name) if isinstance(hist_map.get(mp4.name), dict) else None
-            w_val = int(meta.get("width", 1080) or 1080)
-            h_val = int(meta.get("height", 1920) or 1920)
+            is_corrupt = float(duration or 0.0) <= 0.1
+            w_val = 0 if is_corrupt else int(meta.get("width", 1080) or 1080)
+            h_val = 0 if is_corrupt else int(meta.get("height", 1920) or 1920)
             is_smoke_item = bool((r_meta or {}).get("is_smoke_test")) or ("_SMOKE" in mp4.name)
-            is_super_draft_item = bool((r_meta or {}).get("is_super_draft")) or (min(w_val, h_val) <= 360 and not is_smoke_item)
+            is_super_draft_item = bool((r_meta or {}).get("is_super_draft")) or (min(w_val, h_val) <= 360 and not is_smoke_item and not is_corrupt)
             orig_req_dict = (r_meta or {}).get("origin_req") if isinstance((r_meta or {}).get("origin_req"), dict) else None
             orig_summary = None
             if orig_req_dict:
@@ -14736,6 +14754,7 @@ def api_list_project_outputs(project_id: str = Query("all")):
                     "height": h_val,
                     "mtime": int(stat.st_mtime),
                     "render_meta": r_meta,
+                    "is_corrupt": is_corrupt,
                     "is_smoke_test": is_smoke_item,
                     "is_super_draft": is_super_draft_item,
                     "origin_req_summary": orig_summary,

@@ -194,6 +194,57 @@ class SpeakerPersonaAndStickersTests(unittest.TestCase):
             self.assertEqual(loaded["voice_20261206_111032"]["speaker_name"], "Vy (bà)")
             self.assertEqual(loaded["voice_20261206_111032"]["default_sticker"], "custom:vy_smile.png")
 
+    def test_sticker_effects_persistence_and_cleanup(self) -> None:
+        img = Image.new("RGBA", (60, 60), (20, 120, 220, 255))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        with tempfile.TemporaryDirectory() as td:
+            stk_dir = Path(td)
+            item = sticker_studio.create_diecut_sticker(buf.getvalue(), "Huy Face.png", stickers_dir=stk_dir)
+            fname = item["filename"]
+            self.assertEqual(sticker_studio.get_sticker_effect(fname, stickers_dir=stk_dir), "wiggle")
+            saved = sticker_studio.set_sticker_effect(fname, "bounce_squash", stickers_dir=stk_dir)
+            self.assertEqual(saved, "bounce_squash")
+            self.assertEqual(sticker_studio.get_sticker_effect(fname, stickers_dir=stk_dir), "bounce_squash")
+            listed = sticker_studio.list_custom_stickers(stk_dir)
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0]["effect"], "bounce_squash")
+            with self.assertRaises(ValueError):
+                sticker_studio.set_sticker_effect(fname, "invalid_fx", stickers_dir=stk_dir)
+            self.assertTrue(sticker_studio.delete_custom_sticker(fname, stickers_dir=stk_dir))
+            self.assertEqual(sticker_studio.load_sticker_effects(stk_dir), {})
+
+    def test_speaker_turn_windows_duration_and_non_overlap(self) -> None:
+        plan = {"target_duration_sec": 30.0, "main_window": (0.0, 30.0)}
+        speaker_windows = [
+            [1.0, 6.0, 0],
+            [6.2, 8.0, 1],
+            [8.02, 12.0, 0],
+        ]
+        wins = longform_vlog._speaker_turn_sticker_windows(plan, speaker_windows, pops=[])
+        # Slot 0 first turn extends to ~2.85s (1.0 -> 3.85) instead of 1.15s
+        self.assertGreaterEqual(wins[0][0][1] - wins[0][0][0], 2.8)
+        # Slot 1 cuts cleanly before next turn at 8.02 (<= 7.96)
+        self.assertLessEqual(wins[1][0][1], 7.96)
+
+    def test_run_cancellable_subprocess_handles_large_output_and_timeout(self) -> None:
+        import subprocess as _sp
+
+        res = longform_vlog._run_cancellable_subprocess(
+            [sys.executable, "-c", "print('X' * 120000)"],
+            timeout=15,
+        )
+        self.assertEqual(res.returncode, 0)
+        self.assertGreaterEqual(len(res.stdout), 120000)
+
+        with self.assertRaises(_sp.TimeoutExpired):
+            longform_vlog._run_cancellable_subprocess(
+                [sys.executable, "-c", "import time; time.sleep(10)"],
+                timeout=5,
+                stall_watch_path=Path("nonexistent_stall.mp4"),
+                stall_timeout_sec=1,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

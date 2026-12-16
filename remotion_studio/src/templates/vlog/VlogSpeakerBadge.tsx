@@ -13,6 +13,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   lottieStem: lottieStemProp = '',
   customStickerSrc = '',
   customStickerVideoSrc = '',
+  customStickerEffect = 'wiggle',
   badgeStyle = 'arrow_handdrawn',
   side = 'left',
   accentColor = '#F59E0B',
@@ -33,8 +34,46 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   const lottieStem = lottieStemProp.trim() || resolveLottieStem(emoji, `${emoji} ${name}`);
   const customSrc = String(customStickerSrc || '').trim().replace(/^\/+/, '');
   const customVideoSrc = String(customStickerVideoSrc || '').trim().replace(/^\/+/, '');
+  const effKind = String(customStickerEffect || 'wiggle').trim().toLowerCase();
   const wiggleDeg = Math.sin(phase * 3) * 7.5;
   const wiggleScale = 1 + 0.045 * Math.sin(phase * 2);
+
+  const customEffectMotion = (size: number): { transform: string; origin: string; showTape: boolean } => {
+    if (effKind === 'bounce_squash') {
+      const b = Math.abs(Math.sin(phase * 2));
+      const ty = -b * size * 0.14;
+      const sx = b < 0.18 ? 1.09 : 0.96 + b * 0.05;
+      const sy = b < 0.18 ? 0.9 : 1.04 - b * 0.04;
+      return { transform: `translateY(${ty.toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, origin: 'center bottom', showTape: false };
+    }
+    if (effKind === 'talk_bob') {
+      const ty = -Math.abs(Math.sin(phase * 4)) * size * 0.07;
+      const rot = Math.sin(phase * 3) * 4.5;
+      const sc = 1 + 0.03 * Math.sin(phase * 4);
+      return { transform: `translateY(${ty.toFixed(1)}px) rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(3)})`, origin: 'center bottom', showTape: false };
+    }
+    if (effKind === 'float_sway') {
+      const ty = Math.sin(phase) * size * 0.08;
+      const rot = Math.cos(phase) * 3.5;
+      const sc = 1 + 0.025 * Math.sin(phase);
+      return { transform: `translateY(${ty.toFixed(1)}px) rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(3)})`, origin: 'center center', showTape: false };
+    }
+    if (effKind === 'pop_shake') {
+      const burst = Math.max(0, Math.sin(phase * 2));
+      const rot = Math.sin(phase * 8) * (4 + burst * 9);
+      const sc = 1 + burst * 0.12;
+      return { transform: `rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(3)})`, origin: 'center center', showTape: false };
+    }
+    if (effKind === 'tape_scrapbook') {
+      const rot = (isRight ? 3 : -3) + Math.sin(phase) * 2.5;
+      return { transform: `rotate(${rot.toFixed(2)}deg) scale(1.01)`, origin: 'center top', showTape: true };
+    }
+    return {
+      transform: `rotate(${wiggleDeg.toFixed(2)}deg) scale(${wiggleScale.toFixed(3)})`,
+      origin: 'center bottom',
+      showTape: false,
+    };
+  };
 
   const renderSpeakerVisual = (size: number) => {
     if (customSrc && customSrc.toLowerCase().endsWith('.json')) {
@@ -62,18 +101,38 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
       );
     }
     if (customSrc) {
+      const fx = customEffectMotion(size);
       return (
         <div
           style={{
+            position: 'relative',
             width: size,
             height: size,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            transform: `rotate(${wiggleDeg.toFixed(2)}deg) scale(${wiggleScale.toFixed(3)})`,
-            transformOrigin: 'center bottom',
+            transform: fx.transform,
+            transformOrigin: fx.origin,
           }}
         >
+          {fx.showTape && (
+            <div
+              style={{
+                position: 'absolute',
+                top: Math.max(-4, -Math.round(size * 0.05)),
+                left: '50%',
+                width: Math.round(size * 0.44),
+                height: Math.max(10, Math.round(size * 0.16)),
+                transform: 'translateX(-50%) rotate(-4deg)',
+                background: 'rgba(253, 230, 138, 0.78)',
+                border: '1px solid rgba(245, 158, 11, 0.55)',
+                boxShadow: '0 2px 5px rgba(0,0,0,0.3)',
+                borderRadius: 3,
+                zIndex: 2,
+                pointerEvents: 'none',
+              }}
+            />
+          )}
           <Img
             src={staticFile(customSrc)}
             style={{
@@ -122,6 +181,12 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
 
   if (badgeStyle === 'speaker_turn') {
     const size = Math.round(Math.min(width, height) * (isLandscape ? 0.101 : 0.097));
+    const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.18)));
+    const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
+    const turnIn = interpolate(frame, [0, fadeF], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    const turnOut = interpolate(frame, [fadeOutStart, durationInFrames], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    const turnAlpha = turnIn * turnOut;
+    const turnScale = interpolate(turnIn, [0, 1], [0.86, 1]);
     return (
       <AbsoluteFill style={{ pointerEvents: 'none' }}>
         <div style={{
@@ -129,6 +194,9 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
           [isRight ? 'right' : 'left']: isRight && !isLandscape ? '13%' : '3.5%',
           display: 'flex', alignItems: 'center', flexDirection: isRight ? 'row-reverse' : 'row',
           gap: 3,
+          opacity: turnAlpha,
+          transform: `scale(${turnScale.toFixed(3)})`,
+          transformOrigin: isRight ? 'right center' : 'left center',
         }}>
           <div style={{ filter: 'drop-shadow(0 3px 5px #14121ab3)' }}>
             {renderSpeakerVisual(size)}
