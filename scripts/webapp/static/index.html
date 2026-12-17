@@ -1168,7 +1168,7 @@
                     <select id="face-blur-style" onchange="onFaceBlurOptionChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
                       <option value="gaussian">💧 Làm mờ mịn (Gaussian)</option>
                       <option value="pixelate">🧱 Ô vuông (Mosaic)</option>
-                      <option value="emoji">😎 Dán Sticker Emoji</option>
+                      <option value="emoji" selected>😎 Dán Sticker Emoji</option>
                     </select>
                   </div>
                   <div>
@@ -1188,10 +1188,10 @@
                     </select>
                   </div>
                 </div>
-                <div id="wrap-face-blur-icon" class="hidden rounded-lg bg-zinc-900/80 border border-amber-500/35 p-2 space-y-1">
+                <div id="wrap-face-blur-icon" class="rounded-lg bg-zinc-900/80 border border-amber-500/35 p-2 space-y-1">
                   <label class="block text-[10px] text-amber-200 font-medium">🎭 Sticker / Thú cưng động che mặt (Noto Animated 512px)</label>
                   <select id="face-blur-icon" onchange="onFaceBlurOptionChange()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
-                    <option value="cool" selected>😎 Kính râm ngầu (Mặc định)</option>
+                    <option value="cool">😎 Kính râm ngầu</option>
                     <option value="cat">😸 Mèo cười động (Cute)</option>
                     <option value="cat_love">😻 Mèo mắt tim động</option>
                     <option value="dog">🐶 Chó cưng động</option>
@@ -1213,7 +1213,7 @@
                     <option value="giggle">🤭 Cười tủm tỉm che miệng</option>
                     <option value="hearts">🥰 Mặt thả tim đáng yêu (Gia đình / Em bé)</option>
                     <option value="robot">🤖 Mặt Robot (Vui nhộn)</option>
-                    <option value="random_person">🎲 Random tất cả icon theo từng người</option>
+                    <option value="random_person" selected>🎲 Random tất cả icon theo từng người (Mặc định)</option>
                   </select>
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -2410,7 +2410,7 @@
                   <select id="tab1-face-style" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
                     <option value="gaussian">💧 Làm mờ mịn (Gaussian)</option>
                     <option value="pixelate">🧱 Ô vuông (Mosaic)</option>
-                    <option value="emoji">😎 Dán Sticker Emoji</option>
+                    <option value="emoji" selected>😎 Dán Sticker Emoji</option>
                   </select>
                 </div>
                 <div>
@@ -2431,10 +2431,10 @@
                 </div>
               </div>
 
-              <div id="wrap-tab1-face-icon" class="hidden rounded-lg bg-zinc-900/80 border border-amber-500/35 p-2 space-y-1">
+              <div id="wrap-tab1-face-icon" class="rounded-lg bg-zinc-900/80 border border-amber-500/35 p-2 space-y-1">
                 <label class="block text-[10px] text-amber-200 font-medium">🎭 Sticker / Thú cưng động che mặt (Noto Animated 512px)</label>
                 <select id="tab1-face-icon" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
-                  <option value="cool" selected>😎 Kính râm ngầu (Mặc định)</option>
+                  <option value="cool">😎 Kính râm ngầu</option>
                   <option value="cat">😸 Mèo cười động (Cute)</option>
                   <option value="cat_love">😻 Mèo mắt tim động</option>
                   <option value="dog">🐶 Chó cưng động</option>
@@ -2456,7 +2456,7 @@
                   <option value="giggle">🤭 Cười tủm tỉm che miệng</option>
                   <option value="hearts">🥰 Mặt thả tim đáng yêu (Gia đình / Em bé)</option>
                   <option value="robot">🤖 Mặt Robot (Vui nhộn)</option>
-                  <option value="random_person">🎲 Random tất cả icon theo từng người</option>
+                  <option value="random_person" selected>🎲 Random tất cả icon theo từng người (Mặc định)</option>
                 </select>
               </div>
 
@@ -4013,7 +4013,10 @@
             <h3 class="text-sm font-semibold text-white truncate">🎭 Chọn Sticker Cho Nhân Vật</h3>
             <p id="sticker-picker-subtitle" class="text-[11px] text-zinc-400 truncate">Ảnh thật viền trắng, Lottie hoặc GIF/WebP động</p>
           </div>
-          <button type="button" onclick="closeStickerPickerModal()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="refreshStickerPickerModal()" title="Tải lại danh sách sticker mới nhất" class="min-h-11 sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">🔄</button>
+            <button type="button" onclick="closeStickerPickerModal()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
+          </div>
         </div>
         <div class="p-3.5 space-y-3 overflow-y-auto text-xs flex-1">
           <div class="flex flex-wrap items-center gap-2">
@@ -5836,10 +5839,16 @@
     async function openStickerPickerModal(targetKey) {
       state._stickerPickerTarget = targetKey;
       pickerLottiePage = 1;
-      await loadStickerCatalogCache(false);
+      await loadStickerCatalogCache(true);
       renderStickerPickerGrids();
       const m = document.getElementById('sticker-picker-modal');
       if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+    }
+
+    async function refreshStickerPickerModal() {
+      await loadStickerCatalogCache(true);
+      renderStickerPickerGrids();
+      toast('🔄 Đã làm mới danh sách sticker mới nhất.', 'info');
     }
 
     function closeStickerPickerModal() {
@@ -9313,7 +9322,16 @@
     }
 
     const AUTO_MODAL_DRAFT_KEY = 'openreel_auto_modal_draft_v1';
+    const AUTO_MODAL_EDIT_DRAFT_PREFIX = 'openreel_auto_modal_edit_draft_v1::';
     let _autoDraftTimer = null;
+
+    function getAutoModalDraftKey() {
+      if (state.editingQueueJob) return '';
+      if (state.editingOutput && state.editingOutput.projectId && state.editingOutput.outputName) {
+        return `${AUTO_MODAL_EDIT_DRAFT_PREFIX}${state.editingOutput.projectId}::${state.editingOutput.outputName}`;
+      }
+      return AUTO_MODAL_DRAFT_KEY;
+    }
 
     function updateAutoDraftBadge(visible) {
       const btn = document.getElementById('btn-clear-auto-draft');
@@ -9321,7 +9339,8 @@
     }
 
     function saveAutoModalDraft() {
-      if (state.editingQueueJob || state.editingOutput) return;
+      const draftKey = getAutoModalDraftKey();
+      if (!draftKey) return;
       try {
         const modal = document.getElementById('auto-pipeline-modal');
         if (!modal || modal.classList.contains('hidden')) return;
@@ -9330,13 +9349,30 @@
           if (el.type === 'file') return;
           fields[el.id] = el.type === 'checkbox' ? !!el.checked : el.value;
         });
+        const turnTexts = {};
+        const chTexts = {};
+        const chapTransitions = {};
+        if (state.editingOutput) {
+          modal.querySelectorAll('[data-modal-turn]').forEach((el) => {
+            if (el.dataset.modalTurn) turnTexts[el.dataset.modalTurn] = el.value;
+          });
+          modal.querySelectorAll('[data-modal-ch]').forEach((el) => {
+            if (el.dataset.modalCh) chTexts[el.dataset.modalCh] = el.value;
+          });
+          modal.querySelectorAll('[data-lf-ch-tr]').forEach((el) => {
+            if (el.dataset.lfChTr) chapTransitions[el.dataset.lfChTr] = el.value;
+          });
+        }
         const checkedPids = Array.from(document.querySelectorAll('input[name="auto-proj-id"]:checked')).map((el) => el.value);
-        localStorage.setItem(AUTO_MODAL_DRAFT_KEY, JSON.stringify({
+        localStorage.setItem(draftKey, JSON.stringify({
           savedAt: Date.now(),
           pipelineCategory: state.pipelineCategory || 'short_tiktok',
           activeConfigProjId: state.activeConfigProjId || '',
           checkedPids,
           fields,
+          turnTexts,
+          chTexts,
+          chapTransitions,
         }));
         updateAutoDraftBadge(true);
       } catch (e) {}
@@ -9348,8 +9384,44 @@
     }
 
     function clearAutoModalDraft() {
-      try { localStorage.removeItem(AUTO_MODAL_DRAFT_KEY); } catch (e) {}
+      const draftKey = getAutoModalDraftKey();
+      try {
+        if (draftKey) localStorage.removeItem(draftKey);
+      } catch (e) {}
       updateAutoDraftBadge(false);
+    }
+
+    function _applyModalDraftFields(draft) {
+      for (const [id, val] of Object.entries(draft.fields || {})) {
+        const el = document.getElementById(id);
+        if (!el || el.type === 'file') continue;
+        if (el.type === 'checkbox') el.checked = !!val;
+        else if (val !== undefined && val !== null) el.value = String(val);
+      }
+      if (draft.turnTexts && typeof draft.turnTexts === 'object') {
+        for (const [k, v] of Object.entries(draft.turnTexts)) {
+          const el = document.querySelector(`[data-modal-turn="${CSS.escape(k)}"]`);
+          if (el && v !== undefined && v !== null) el.value = String(v);
+        }
+      }
+      if (draft.chTexts && typeof draft.chTexts === 'object') {
+        for (const [k, v] of Object.entries(draft.chTexts)) {
+          const el = document.querySelector(`[data-modal-ch="${CSS.escape(k)}"]`);
+          if (el && v !== undefined && v !== null) el.value = String(v);
+        }
+      }
+      if (draft.chapTransitions && typeof draft.chapTransitions === 'object') {
+        for (const [k, v] of Object.entries(draft.chapTransitions)) {
+          const el = document.querySelector(`[data-lf-ch-tr="${CSS.escape(k)}"]`);
+          if (el && v !== undefined && v !== null) el.value = String(v);
+        }
+      }
+      if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
+      if (typeof syncNarrationReviewOption === 'function') syncNarrationReviewOption();
+      if (typeof syncFaceBlurIconUi === 'function') syncFaceBlurIconUi();
+      if (typeof syncFaceExcludeRangeVisibility === 'function') syncFaceExcludeRangeVisibility();
+      updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), document.getElementById('auto-speaker-a-sticker')?.value || '');
+      updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), document.getElementById('auto-speaker-b-sticker')?.value || '');
     }
 
     function restoreAutoModalDraft() {
@@ -9361,24 +9433,43 @@
         if (draft.pipelineCategory && draft.pipelineCategory !== state.pipelineCategory && typeof selectPipelineCategory === 'function') {
           selectPipelineCategory(draft.pipelineCategory, draft.activeConfigProjId || '');
         }
-        for (const [id, val] of Object.entries(draft.fields)) {
-          const el = document.getElementById(id);
-          if (!el || el.type === 'file') continue;
-          if (el.type === 'checkbox') el.checked = !!val;
-          else if (val !== undefined && val !== null) el.value = String(val);
-        }
-        if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
-        if (typeof syncNarrationReviewOption === 'function') syncNarrationReviewOption();
-        updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), document.getElementById('auto-speaker-a-sticker')?.value || '');
-        updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), document.getElementById('auto-speaker-b-sticker')?.value || '');
+        _applyModalDraftFields(draft);
         updateAutoDraftBadge(true);
       } catch (e) {
         updateAutoDraftBadge(false);
       }
     }
 
+    function restoreEditOutputDraftIfAny(projectId, outputName) {
+      try {
+        const key = `${AUTO_MODAL_EDIT_DRAFT_PREFIX}${projectId}::${outputName}`;
+        const raw = localStorage.getItem(key);
+        if (!raw) { updateAutoDraftBadge(false); return false; }
+        const draft = JSON.parse(raw);
+        if (!draft || typeof draft.fields !== 'object') { updateAutoDraftBadge(false); return false; }
+        if (draft.savedAt && (Date.now() - Number(draft.savedAt)) > 24 * 60 * 60 * 1000) {
+          localStorage.removeItem(key);
+          updateAutoDraftBadge(false);
+          return false;
+        }
+        _applyModalDraftFields(draft);
+        updateAutoDraftBadge(true);
+        toast('📝 Đã khôi phục bản chỉnh sửa dở từ trước khi tải lại trang.', 'info');
+        return true;
+      } catch (e) {
+        updateAutoDraftBadge(false);
+        return false;
+      }
+    }
+
     async function resetAutoModalDraft() {
+      const ed = state.editingOutput;
       clearAutoModalDraft();
+      if (ed && ed.projectId && ed.outputName) {
+        await editAndRerenderOutput(ed.projectId, ed.outputName);
+        toast('↺ Đã bỏ nháp tạm và nạp lại nguyên bản của video.', 'info');
+        return;
+      }
       await loadAutoPipelineDefaults(true);
       if (state._globalPipelineDefaults) applyModalConfigToDom(state._globalPipelineDefaults);
       toast('↺ Đã xóa nháp tạm và nạp lại cấu hình mặc định.', 'info');
@@ -10501,6 +10592,7 @@
       delete updates.sync;
       if (!qCtx.timelineEdited && fullPayload.pipeline_category === qCtx.initial.pipeline_category) delete updates.ordered_clips;
       if (!Object.keys(updates).length && qCtx.sourceType !== 'history') {
+        clearAutoModalDraft();
         closeAutoPipelineModal();
         return toast('Cấu hình tác vụ giữ nguyên.', 'info');
       }
@@ -10520,7 +10612,8 @@
             body: JSON.stringify({ updates, start_now: false, recover_error: qCtx.recoverError }),
           });
           if (res?.pipeline) renderPipelineState(res.pipeline);
-          closeAutoPipelineModal();
+          clearAutoModalDraft();
+        closeAutoPipelineModal();
           if (typeof loadPipelineHistoryTab === 'function') loadPipelineHistoryTab();
           toast(`🚀 Đã lưu cấu hình sửa và đưa "${qCtx.projectName}" vào hàng đợi!`, 'success');
         } catch (e) {
@@ -10537,6 +10630,7 @@
         item.pipelineCategory = item.payload.pipeline_category;
         item.vibeId = item.payload.content_vibe;
         item.vibeLabel = getVibeLabel(item.vibeId);
+        clearAutoModalDraft();
         closeAutoPipelineModal();
         renderAutoQueuePanel();
         toast('💾 Đã cập nhật toàn bộ cấu hình trong hàng đợi!', 'success');
@@ -10549,6 +10643,7 @@
           body: JSON.stringify(updates),
         });
         renderPipelineState(res);
+        clearAutoModalDraft();
         closeAutoPipelineModal();
         toast('💾 Đã cập nhật toàn bộ cấu hình tác vụ đang chờ!', 'success');
       } catch (e) {
@@ -10923,8 +11018,8 @@
         disclaimer_text: document.getElementById('disclaimer-text-input')?.value?.trim() || '',
         face_blur_enabled: !!document.getElementById('chk-face-blur-enabled')?.checked,
         face_blur_mode: document.getElementById('face-blur-mode')?.value || 'blur_selected',
-        face_blur_style: document.getElementById('face-blur-style')?.value || 'gaussian',
-        face_blur_icon: document.getElementById('face-blur-icon')?.value || 'cool',
+        face_blur_style: document.getElementById('face-blur-style')?.value || 'emoji',
+        face_blur_icon: document.getElementById('face-blur-icon')?.value || 'random_person',
         face_blur_padding: parseFloat(document.getElementById('face-blur-padding')?.value || '1.25') || 1.25,
         face_blur_hold_sec: parseFloat(document.getElementById('face-blur-hold-sec')?.value || '0.65') || 0.65,
         face_blur_ids: Array.isArray(state.currentFaceBlurIds) ? [...state.currentFaceBlurIds] : [],
@@ -11079,8 +11174,8 @@
       setChk('chk-disable-flash-shake', cfg.disable_flash_shake);
       setChk('chk-face-blur-enabled', !!cfg.face_blur_enabled);
       setVal('face-blur-mode', cfg.face_blur_mode || 'blur_selected');
-      setVal('face-blur-style', cfg.face_blur_style || 'gaussian');
-      setVal('face-blur-icon', cfg.face_blur_icon || 'cool');
+      setVal('face-blur-style', cfg.face_blur_style || 'emoji');
+      setVal('face-blur-icon', cfg.face_blur_icon || 'random_person');
       setVal('face-blur-padding', String(cfg.face_blur_padding || '1.25'));
       setVal('face-blur-hold-sec', String(cfg.face_blur_hold_sec || '0.65'));
       state.currentFaceBlurIds = Array.isArray(cfg.face_blur_ids) ? [...cfg.face_blur_ids] : [];
@@ -11096,7 +11191,7 @@
       if (state.projConfigMap[pid]) {
         if (timeline) await timeline;
         const fpCfg = state.facePrivacyMap[pid]?.config;
-        if (fpCfg) _syncProjConfigFaceFields(pid, fpCfg);
+        if (fpCfg) _syncProjConfigFaceFields(pid, fpCfg, state.facePrivacyMap[pid]?.has_saved_config !== false);
         return state.projConfigMap[pid];
       }
       const base = templateCfg ? JSON.parse(JSON.stringify(templateCfg)) : {};
@@ -11115,6 +11210,7 @@
         }
       } catch (e) {}
       const fpCfg = fpState?.config || {};
+      const hasSavedFp = Boolean(fpState?.has_saved_config);
       state.projConfigMap[pid] ??= {
         ...base,
         disable_vibe_filter: base.disable_vibe_filter ?? state._globalPipelineDefaults?.disable_vibe_filter ?? true,
@@ -11130,17 +11226,17 @@
         portrait_landscape_overrides: savedCfg.portrait_landscape_overrides || {},
         auto_fit_duration: savedCfg.auto_fit_duration !== undefined ? !!savedCfg.auto_fit_duration : !!base.auto_fit_duration,
         keep_clip_audio: savedCfg.keep_clip_audio !== undefined ? !!savedCfg.keep_clip_audio : (base.keep_clip_audio !== undefined ? !!base.keep_clip_audio : true),
-        face_blur_enabled: fpCfg.enabled !== undefined ? !!fpCfg.enabled : false,
-        face_blur_mode: fpCfg.mode || base.face_blur_mode || 'blur_selected',
-        face_blur_style: fpCfg.style || base.face_blur_style || 'gaussian',
-        face_blur_icon: fpCfg.icon || base.face_blur_icon || 'cool',
-        face_blur_padding: fpCfg.padding || base.face_blur_padding || 1.25,
-        face_blur_hold_sec: fpCfg.hold_sec || base.face_blur_hold_sec || 0.65,
-        face_blur_ids: Array.isArray(fpCfg.selected_face_ids) ? [...fpCfg.selected_face_ids] : [],
-        plate_blur_enabled: fpCfg.plate_blur_enabled !== undefined ? !!fpCfg.plate_blur_enabled : !!base.plate_blur_enabled,
-        plate_blur_mode: fpCfg.plate_blur_mode || base.plate_blur_mode || 'blur_all',
-        plate_blur_style: fpCfg.plate_blur_style || base.plate_blur_style || 'pixelate',
-        plate_blur_ids: Array.isArray(fpCfg.selected_plate_ids) ? [...fpCfg.selected_plate_ids] : [],
+        face_blur_enabled: hasSavedFp ? !!fpCfg.enabled : false,
+        face_blur_mode: (hasSavedFp ? fpCfg.mode : '') || 'blur_selected',
+        face_blur_style: (hasSavedFp ? fpCfg.style : '') || 'emoji',
+        face_blur_icon: (hasSavedFp ? fpCfg.icon : '') || 'random_person',
+        face_blur_padding: Number((hasSavedFp ? fpCfg.padding : 0) || 1.25),
+        face_blur_hold_sec: Number((hasSavedFp ? fpCfg.hold_sec : 0) || 0.65),
+        face_blur_ids: hasSavedFp && Array.isArray(fpCfg.selected_face_ids) ? [...fpCfg.selected_face_ids] : [],
+        plate_blur_enabled: hasSavedFp ? !!fpCfg.plate_blur_enabled : false,
+        plate_blur_mode: (hasSavedFp ? fpCfg.plate_blur_mode : '') || 'blur_all',
+        plate_blur_style: (hasSavedFp ? fpCfg.plate_blur_style : '') || 'pixelate',
+        plate_blur_ids: hasSavedFp && Array.isArray(fpCfg.selected_plate_ids) ? [...fpCfg.selected_plate_ids] : [],
         overview_hook_text: savedCfg.overview_hook_text || '',
         prev_project_id: savedCfg.prev_project_id || '',
         trailer_enabled: savedCfg.trailer_enabled !== undefined ? !!savedCfg.trailer_enabled : false,
@@ -12622,8 +12718,8 @@
       const disclaimer_text = document.getElementById('disclaimer-text-input')?.value?.trim() || '';
       const face_blur_enabled = !!document.getElementById('chk-face-blur-enabled')?.checked;
       const face_blur_mode = document.getElementById('face-blur-mode')?.value || 'blur_selected';
-      const face_blur_style = document.getElementById('face-blur-style')?.value || 'gaussian';
-      const face_blur_icon = document.getElementById('face-blur-icon')?.value || 'cool';
+      const face_blur_style = document.getElementById('face-blur-style')?.value || 'emoji';
+      const face_blur_icon = document.getElementById('face-blur-icon')?.value || 'random_person';
       const face_blur_padding = parseFloat(document.getElementById('face-blur-padding')?.value || '1.25') || 1.25;
       const face_blur_hold_sec = parseFloat(document.getElementById('face-blur-hold-sec')?.value || '0.65') || 0.65;
       const face_blur_ids = Array.isArray(state.currentFaceBlurIds) ? [...state.currentFaceBlurIds] : [];
@@ -14946,7 +15042,7 @@
     }
 
     function syncFaceBlurIconUi() {
-      const style = document.getElementById('face-blur-style')?.value || 'gaussian';
+      const style = document.getElementById('face-blur-style')?.value || 'emoji';
       const wrap = document.getElementById('wrap-face-blur-icon');
       if (wrap) wrap.classList.toggle('hidden', style !== 'emoji');
       const plateOn = !!document.getElementById('chk-plate-blur-enabled')?.checked;
@@ -14996,23 +15092,25 @@
       } catch {}
     }
 
-    function _syncProjConfigFaceFields(pid, cfg) {
+    function _syncProjConfigFaceFields(pid, cfg, hasSavedConfig = true) {
       if (!pid || !cfg || !state.projConfigMap[pid]) return;
       state.projConfigMap[pid].face_blur_enabled = !!cfg.enabled;
-      state.projConfigMap[pid].face_blur_mode = cfg.mode || 'blur_selected';
-      state.projConfigMap[pid].face_blur_style = cfg.style || 'gaussian';
-      state.projConfigMap[pid].face_blur_icon = cfg.icon || 'cool';
-      state.projConfigMap[pid].face_blur_padding = Number(cfg.padding || 1.25) || 1.25;
-      state.projConfigMap[pid].face_blur_hold_sec = Number(cfg.hold_sec || 0.65) || 0.65;
       state.projConfigMap[pid].face_blur_ids = Array.isArray(cfg.selected_face_ids) ? [...cfg.selected_face_ids] : [];
       state.projConfigMap[pid].plate_blur_enabled = !!cfg.plate_blur_enabled;
-      state.projConfigMap[pid].plate_blur_mode = cfg.plate_blur_mode || 'blur_all';
-      state.projConfigMap[pid].plate_blur_style = cfg.plate_blur_style || 'pixelate';
       state.projConfigMap[pid].plate_blur_ids = Array.isArray(cfg.selected_plate_ids) ? [...cfg.selected_plate_ids] : [];
+      if (hasSavedConfig) {
+        state.projConfigMap[pid].face_blur_mode = cfg.mode || 'blur_selected';
+        state.projConfigMap[pid].face_blur_style = cfg.style || 'emoji';
+        state.projConfigMap[pid].face_blur_icon = cfg.icon || 'random_person';
+        state.projConfigMap[pid].face_blur_padding = Number(cfg.padding || 1.25) || 1.25;
+        state.projConfigMap[pid].face_blur_hold_sec = Number(cfg.hold_sec || 0.65) || 0.65;
+        state.projConfigMap[pid].plate_blur_mode = cfg.plate_blur_mode || 'blur_all';
+        state.projConfigMap[pid].plate_blur_style = cfg.plate_blur_style || 'pixelate';
+      }
     }
 
     function _applyFaceConfigToModalDom(pid, c) {
-      if (state.editingQueueJob?.projectId === pid) return;
+      if (state.editingQueueJob?.projectId === pid || state.editingOutput?.projectId === pid) return;
       if (!pid || !c || pid !== getActiveModalProjectId()) return;
       const chk = document.getElementById('chk-face-blur-enabled');
       const mEl = document.getElementById('face-blur-mode');
@@ -15044,8 +15142,8 @@
       return {
         enabled: !!document.getElementById('chk-face-blur-enabled')?.checked,
         mode: document.getElementById('face-blur-mode')?.value || 'blur_selected',
-        style: document.getElementById('face-blur-style')?.value || 'gaussian',
-        icon: document.getElementById('face-blur-icon')?.value || 'cool',
+        style: document.getElementById('face-blur-style')?.value || 'emoji',
+        icon: document.getElementById('face-blur-icon')?.value || 'random_person',
         padding: parseFloat(document.getElementById('face-blur-padding')?.value || '1.25') || 1.25,
         hold_sec: parseFloat(document.getElementById('face-blur-hold-sec')?.value || '0.65') || 0.65,
         selected_face_ids: Array.isArray(state.currentFaceBlurIds) ? [...state.currentFaceBlurIds] : [],
@@ -15129,8 +15227,8 @@
       const cfgObj = {
         enabled: !!document.getElementById('tab1-face-enabled')?.checked,
         mode: document.getElementById('tab1-face-mode')?.value || 'blur_selected',
-        style: document.getElementById('tab1-face-style')?.value || 'gaussian',
-        icon: document.getElementById('tab1-face-icon')?.value || 'cool',
+        style: document.getElementById('tab1-face-style')?.value || 'emoji',
+        icon: document.getElementById('tab1-face-icon')?.value || 'random_person',
         padding: parseFloat(document.getElementById('tab1-face-padding')?.value || '1.25') || 1.25,
         hold_sec: parseFloat(document.getElementById('tab1-face-hold-sec')?.value || '0.65') || 0.65,
         selected_face_ids: Array.isArray(prevIds) ? [...prevIds] : [],
@@ -15158,7 +15256,7 @@
         const res = await api(`/api/face-privacy/state?project_id=${encodeURIComponent(pid)}`);
         if (res && res.ok) {
           state.facePrivacyMap[pid] = res;
-          _syncProjConfigFaceFields(pid, res.config);
+          _syncProjConfigFaceFields(pid, res.config, res.has_saved_config !== false);
           if (applyToDom && pid === getActiveModalProjectId()) {
             _applyFaceConfigToModalDom(pid, res.config || {});
           }
@@ -15300,7 +15398,7 @@
             res.config = state.facePrivacyMap[pid].config;
           }
           state.facePrivacyMap[pid] = res;
-          _syncProjConfigFaceFields(pid, res.config);
+          _syncProjConfigFaceFields(pid, res.config, res.has_saved_config !== false);
           if (pid === getTab1ProjectId()) renderTab1FacePanel(pid);
           if (pid === getActiveModalProjectId()) renderFaceBlurGrid(pid);
 
@@ -15432,7 +15530,7 @@
       if (chkPlate) chkPlate.checked = !!cfg.plate_blur_enabled;
       if (pmEl && cfg.plate_blur_mode) pmEl.value = cfg.plate_blur_mode;
       if (psEl && cfg.plate_blur_style) psEl.value = cfg.plate_blur_style;
-      const curStyle = (sEl?.value || cfg.style || 'gaussian');
+      const curStyle = (sEl?.value || cfg.style || 'emoji');
       const curPlateMode = pmEl?.value || cfg.plate_blur_mode || 'blur_all';
       document.getElementById('wrap-tab1-face-icon')?.classList.toggle('hidden', curStyle !== 'emoji');
       document.getElementById('wrap-tab1-plate-style')?.classList.toggle('hidden', !cfg.plate_blur_enabled);
@@ -15869,7 +15967,7 @@
             res.config = state.facePrivacyMap[pid].config;
           }
           state.facePrivacyMap[pid] = res;
-          _syncProjConfigFaceFields(pid, res.config);
+          _syncProjConfigFaceFields(pid, res.config, res.has_saved_config !== false);
           if (pid === getTab1ProjectId()) renderTab1FacePanel(pid);
           if (pid === getActiveModalProjectId()) renderPlateBlurGrid(pid);
 
@@ -18038,6 +18136,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
+        clearAutoModalDraft();
         closeAutoPipelineModal();
         if (res?.pipeline) renderPipelineState(res.pipeline);
         toast(`⚡ Đã đưa tác vụ hậu kỳ nhanh "${ed.outputName}" vào Hàng đợi!`, 'success');
@@ -18207,12 +18306,16 @@
           if (Array.isArray(fpSnap.selected_plate_ids)) state.currentPlateBlurIds = [...fpSnap.selected_plate_ids];
           renderFaceBlurGrid(projectId);
           renderPlateBlurGrid(projectId);
+          syncFaceBlurIconUi();
+          syncFaceExcludeRangeVisibility();
         }
         const presEl = document.getElementById('chk-longform-preserve-script');
         if (presEl) presEl.checked = true;
         state.editingOutput.initialFaceConfig = _readModalFaceConfigObj();
         captureCurrentModalConfig(projectId);
-        toast(`✏️ Đã nạp "${outputName}" — sửa xong bấm Xác nhận để đưa vào Hàng đợi!`, 'success');
+        if (!restoreEditOutputDraftIfAny(projectId, outputName)) {
+          toast(`✏️ Đã nạp "${outputName}" — sửa xong bấm Xác nhận để đưa vào Hàng đợi!`, 'success');
+        }
       } catch (e) {
         toast(e.message, 'error');
       }

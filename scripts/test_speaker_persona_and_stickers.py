@@ -12,6 +12,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import face_privacy  # noqa: E402
 import longform_vlog  # noqa: E402
 import sticker_studio  # noqa: E402
 import style_dna  # noqa: E402
@@ -244,6 +245,70 @@ class SpeakerPersonaAndStickersTests(unittest.TestCase):
                 stall_watch_path=Path("nonexistent_stall.mp4"),
                 stall_timeout_sec=1,
             )
+
+    def test_face_privacy_defaults_emoji_and_random_person(self) -> None:
+        self.assertEqual(face_privacy.DEFAULT_FACE_PRIVACY_CONFIG["style"], "emoji")
+        self.assertEqual(face_privacy.DEFAULT_FACE_PRIVACY_CONFIG["icon"], "random_person")
+        norm_empty = face_privacy.normalize_face_config({})
+        self.assertEqual(norm_empty["style"], "emoji")
+        self.assertEqual(norm_empty["icon"], "random_person")
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            st0 = face_privacy.load_face_privacy_state(proj)
+            self.assertFalse(st0["has_saved_config"])
+            # Scan write without user customization keeps has_saved_config = False
+            face_privacy._write_faces_json(proj, {**st0, "faces": [{"id": "f1"}]})
+            st1 = face_privacy.load_face_privacy_state(proj)
+            self.assertFalse(st1["has_saved_config"])
+            # Explicit user save sets has_saved_config = True
+            face_privacy.save_face_privacy_config(proj, {"enabled": True, "style": "emoji", "icon": "cat"})
+            st2 = face_privacy.load_face_privacy_state(proj)
+            self.assertTrue(st2["has_saved_config"])
+            self.assertEqual(st2["config"]["icon"], "cat")
+
+        with tempfile.TemporaryDirectory() as td2:
+            legacy_proj = Path(td2)
+            p_dir = legacy_proj / "04_workspace" / "face_privacy"
+            p_dir.mkdir(parents=True)
+            # Legacy customized faces.json (no config_customized field) still recognized
+            (p_dir / "faces.json").write_text(
+                json.dumps({"config": {"enabled": True, "mode": "keep_selected", "style": "emoji", "icon": "random_person"}}),
+                encoding="utf-8",
+            )
+            st_legacy = face_privacy.load_face_privacy_state(legacy_proj)
+            self.assertTrue(st_legacy["has_saved_config"])
+
+    def test_load_output_full_config_flattens_face_privacy_fields(self) -> None:
+        import webapp.app as web_app
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "demo_proj"
+            (proj / "04_workspace").mkdir(parents=True)
+            face_privacy.save_face_privacy_config(
+                proj,
+                {
+                    "enabled": True,
+                    "mode": "keep_selected",
+                    "style": "emoji",
+                    "icon": "random_person",
+                    "selected_face_ids": ["face_01"],
+                    "plate_blur_enabled": True,
+                    "plate_blur_mode": "blur_selected",
+                    "plate_blur_style": "solid",
+                },
+            )
+            with mock.patch.object(web_app, "get_project_root", return_value=proj):
+                res = web_app.api_load_output_full_config(project_id="demo_proj", output_name="VLOG_demo.mp4")
+            cfg = res["config"]
+            self.assertTrue(cfg["face_blur_enabled"])
+            self.assertEqual(cfg["face_blur_mode"], "keep_selected")
+            self.assertEqual(cfg["face_blur_style"], "emoji")
+            self.assertEqual(cfg["face_blur_icon"], "random_person")
+            self.assertEqual(cfg["face_blur_ids"], ["face_01"])
+            self.assertTrue(cfg["plate_blur_enabled"])
+            self.assertEqual(cfg["plate_blur_mode"], "blur_selected")
+            self.assertEqual(cfg["plate_blur_style"], "solid")
 
 
 if __name__ == "__main__":

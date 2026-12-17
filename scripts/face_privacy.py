@@ -83,8 +83,8 @@ ANIMAL_EMOJI_KEYS: list[str] = [
 DEFAULT_FACE_PRIVACY_CONFIG: dict[str, Any] = {
     "enabled": False,
     "mode": "blur_selected",  # "blur_selected" | "keep_selected"
-    "style": "gaussian",      # "gaussian" | "pixelate" | "emoji"
-    "icon": "cool",           # key in FACE_EMOJI_CATALOG or "random_person"
+    "style": "emoji",         # "gaussian" | "pixelate" | "emoji"
+    "icon": "random_person",  # key in FACE_EMOJI_CATALOG or "random_person" | "random_animal"
     "padding": 1.25,
     "hold_sec": 0.65,
     "selected_face_ids": [],
@@ -973,12 +973,12 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     mode = str(raw.get("mode") or "blur_selected").strip()
     if mode not in ("blur_selected", "keep_selected"):
         mode = "blur_selected"
-    style = str(raw.get("style") or "gaussian").strip()
+    style = str(raw.get("style") or "emoji").strip()
     if style not in ("gaussian", "pixelate", "emoji"):
-        style = "gaussian"
-    icon = str(raw.get("icon") or "cool").strip()
+        style = "emoji"
+    icon = str(raw.get("icon") or "random_person").strip()
     if icon not in ("random_person", "random_animal") and icon not in FACE_EMOJI_CATALOG:
-        icon = "cool"
+        icon = "random_person"
     try:
         padding = float(raw.get("padding") or 1.25)
     except (TypeError, ValueError):
@@ -1099,6 +1099,7 @@ def load_face_privacy_state(project_root: Path) -> dict[str, Any]:
             "plate_clip_signature": [],
             "plates": [],
             "config": dict(DEFAULT_FACE_PRIVACY_CONFIG),
+            "has_saved_config": False,
         }
     try:
         data = json.loads(json_p.read_text(encoding="utf-8-sig"))
@@ -1113,7 +1114,25 @@ def load_face_privacy_state(project_root: Path) -> dict[str, Any]:
             "plate_clip_signature": [],
             "plates": [],
             "config": dict(DEFAULT_FACE_PRIVACY_CONFIG),
+            "has_saved_config": False,
         }
+    raw_cfg = data.get("config") if isinstance(data.get("config"), dict) else {}
+    if "config_customized" in data:
+        has_saved = bool(data.get("config_customized"))
+    else:
+        # Backward compatibility for pre-flag faces.json created before emoji/random defaults
+        has_saved = bool(
+            raw_cfg
+            and (
+                raw_cfg.get("enabled")
+                or raw_cfg.get("plate_blur_enabled")
+                or raw_cfg.get("selected_face_ids")
+                or raw_cfg.get("selected_plate_ids")
+                or str(raw_cfg.get("mode") or "blur_selected") != "blur_selected"
+                or str(raw_cfg.get("style") or "gaussian") != "gaussian"
+                or str(raw_cfg.get("icon") or "cool") != "cool"
+            )
+        )
     return {
         "updated_at": int(data.get("updated_at") or 0),
         "clip_signature": data.get("clip_signature") if isinstance(data.get("clip_signature"), list) else [],
@@ -1121,7 +1140,8 @@ def load_face_privacy_state(project_root: Path) -> dict[str, Any]:
         "plate_updated_at": int(data.get("plate_updated_at") or 0),
         "plate_clip_signature": data.get("plate_clip_signature") if isinstance(data.get("plate_clip_signature"), list) else [],
         "plates": data.get("plates") if isinstance(data.get("plates"), list) else [],
-        "config": normalize_face_config(data.get("config")),
+        "config": normalize_face_config(raw_cfg),
+        "has_saved_config": has_saved,
     }
 
 
@@ -1129,8 +1149,21 @@ def _write_faces_json(project_root: Path, state_data: dict[str, Any]) -> None:
     p_dir = _privacy_dir(project_root)
     p_dir.mkdir(parents=True, exist_ok=True)
     json_p = p_dir / "faces.json"
+    payload = dict(state_data)
+    if "config_customized" not in payload:
+        if "has_saved_config" in payload:
+            payload["config_customized"] = bool(payload.pop("has_saved_config"))
+        elif json_p.exists():
+            try:
+                old = json.loads(json_p.read_text(encoding="utf-8-sig"))
+                if isinstance(old, dict) and old.get("config_customized"):
+                    payload["config_customized"] = True
+            except Exception:
+                pass
+    else:
+        payload.pop("has_saved_config", None)
     tmp_p = p_dir / "faces.tmp.json"
-    tmp_p.write_text(json.dumps(state_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp_p, json_p)
 
 
@@ -1138,6 +1171,7 @@ def save_face_privacy_config(project_root: Path, cfg_patch: dict[str, Any]) -> d
     cur = load_face_privacy_state(project_root)
     merged_cfg = normalize_face_config({**(cur.get("config") or {}), **(cfg_patch or {})})
     cur["config"] = merged_cfg
+    cur["config_customized"] = True
     _write_faces_json(project_root, cur)
     return {
         "updated_at": cur["updated_at"],

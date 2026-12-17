@@ -1425,8 +1425,8 @@ class OneClickPipelineReq(BaseModel):
     disclaimer_text: str = ""
     face_blur_enabled: bool = False
     face_blur_mode: str = "blur_selected"
-    face_blur_style: str = "gaussian"
-    face_blur_icon: str = "cool"
+    face_blur_style: str = "emoji"
+    face_blur_icon: str = "random_person"
     face_blur_padding: float = 1.25
     face_blur_hold_sec: float = 0.65
     face_blur_ids: list[str] = Field(default_factory=list)
@@ -5779,8 +5779,8 @@ def _req_face_privacy_dict(req: OneClickPipelineReq) -> dict[str, Any]:
     return {
         "enabled": bool(getattr(req, "face_blur_enabled", False)),
         "mode": str(getattr(req, "face_blur_mode", "blur_selected") or "blur_selected"),
-        "style": str(getattr(req, "face_blur_style", "gaussian") or "gaussian"),
-        "icon": str(getattr(req, "face_blur_icon", "cool") or "cool"),
+        "style": str(getattr(req, "face_blur_style", "emoji") or "emoji"),
+        "icon": str(getattr(req, "face_blur_icon", "random_person") or "random_person"),
         "padding": float(getattr(req, "face_blur_padding", 1.25) or 1.25),
         "hold_sec": float(getattr(req, "face_blur_hold_sec", 0.65) or 0.65),
         "selected_face_ids": list(getattr(req, "face_blur_ids", None) or []),
@@ -5814,6 +5814,7 @@ def api_face_privacy_state(project_id: str | None = None):
         "plate_clip_count": len(plate_sig) if isinstance(plate_sig, list) else 0,
         "plates": _attach_face_thumb_urls(plates_ui, pid, plate_ts),
         "config": st.get("config") or dict(_fp.DEFAULT_FACE_PRIVACY_CONFIG),
+        "has_saved_config": bool(st.get("has_saved_config")),
         "scan_job": _get_face_scan_job(pid),
         "plate_scan_job": _get_plate_scan_job(pid),
     }
@@ -13373,9 +13374,6 @@ PIPELINE_DEFAULT_KEYS = (
     "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
     "insert_transition_default", "insert_transition_default_916",
     "insert_xfade_style", "insert_xfade_dur", "insert_title_on_opening",
-    "face_blur_enabled", "face_blur_mode", "face_blur_style", "face_blur_icon",
-    "face_blur_padding", "face_blur_hold_sec",
-    "plate_blur_enabled", "plate_blur_mode", "plate_blur_style",
     "short_content_mode", "longform_random_mode", "longform_random_count", "preserve_longform_script",
 )
 
@@ -15154,6 +15152,22 @@ def api_load_output_full_config(project_id: str = Query(...), output_name: str =
         or out_name.upper().startswith("VLOG_")
     ) else "short_tiktok"
     merged["face_privacy_cfg"] = fp_eff
+    if isinstance(fp_eff, dict) and fp_eff:
+        if "enabled" in fp_eff:
+            merged["face_blur_enabled"] = bool(fp_eff.get("enabled"))
+        merged["face_blur_mode"] = str(fp_eff.get("mode") or merged.get("face_blur_mode") or "blur_selected")
+        merged["face_blur_style"] = str(fp_eff.get("style") or merged.get("face_blur_style") or "emoji")
+        merged["face_blur_icon"] = str(fp_eff.get("icon") or merged.get("face_blur_icon") or "random_person")
+        merged["face_blur_padding"] = float(fp_eff.get("padding") or merged.get("face_blur_padding") or 1.25)
+        merged["face_blur_hold_sec"] = float(fp_eff.get("hold_sec") or merged.get("face_blur_hold_sec") or 0.65)
+        if isinstance(fp_eff.get("selected_face_ids"), list):
+            merged["face_blur_ids"] = list(fp_eff.get("selected_face_ids") or [])
+        if "plate_blur_enabled" in fp_eff:
+            merged["plate_blur_enabled"] = bool(fp_eff.get("plate_blur_enabled"))
+        merged["plate_blur_mode"] = str(fp_eff.get("plate_blur_mode") or merged.get("plate_blur_mode") or "blur_all")
+        merged["plate_blur_style"] = str(fp_eff.get("plate_blur_style") or merged.get("plate_blur_style") or "pixelate")
+        if isinstance(fp_eff.get("selected_plate_ids"), list):
+            merged["plate_blur_ids"] = list(fp_eff.get("selected_plate_ids") or [])
     return {"ok": True, "config": merged, "has_snapshot": snap is not None,
             "fallback_fields": fallback_fields, "has_saved_bgm": bool(snap and snap.get("bgm_path")),
             "has_requested_config": bool(requested)}
