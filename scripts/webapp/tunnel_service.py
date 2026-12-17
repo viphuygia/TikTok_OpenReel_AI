@@ -178,10 +178,8 @@ class TunnelService:
                     with self._lock:
                         self.status = "ACTIVE"
                         self.started_at = self.started_at or datetime.now(timezone.utc).isoformat()
-                        self.public_url = (
-                            str(os.environ.get("CLOUDFLARE_PUBLIC_HOSTNAME") or "").strip()
-                            or "https://named-tunnel-active.cloudflare.com"
-                        )
+                        host = os.getenv("CLOUDFLARE_PUBLIC_HOSTNAME","").strip().lower().removeprefix("https://").rstrip("/")
+                        self.public_url = "https://" + host if re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+",host) else None
         except Exception:
             pass
 
@@ -266,8 +264,10 @@ class TunnelService:
                 self._push_log(f"LỖI: {exc}")
                 return {"success": False, "status": "ERROR", "publicUrl": None, "error": self.last_error}
 
-    def stop_tunnel(self) -> dict[str, Any]:
+    def stop_tunnel(self, expected=None) -> dict[str, Any]:
         with self._lock:
+            if expected is not None and self._proc is not expected:
+                return {"success":False}
             proc = self._proc
             self._proc = None
             self.status = "STOPPED"

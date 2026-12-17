@@ -5,7 +5,9 @@
   const flags = {
     projects: 'Đọc project, brief và lời thoại gốc',
     history: 'Đọc nhật ký, video và cấu hình xuất',
-    images: 'Gửi ảnh từ project được phép',
+    images: 'Gửi cả ảnh thô chưa che từ project được phép',
+    internet: '🌐 Cho đề nghị bật/tắt Cloudflare trên PC',
+    remote: '📱 Duyệt giới hạn qua Cloudflare Access',
     plans: 'Đề nghị lưu kế hoạch dựng',
     control: 'Đề nghị điều khiển render và tài nguyên',
     auto: 'Tự kết nối khi mở app (cổng 8000)'
@@ -69,7 +71,7 @@
       card.className = 'rounded-xl p-3 border border-amber-600/50 bg-amber-500/10 text-amber-100';
       const details = document.createElement('pre');
       details.className = 'text-xs my-2 whitespace-pre-wrap break-all max-h-40 overflow-auto';
-      details.textContent = JSON.stringify(row.args, null, 2);
+      details.textContent = JSON.stringify({...row.args, ...row.preview}, null, 2);
       card.append('⚠️ ' + row.label + (row.project ? ' · ' + row.project : ''), details);
       for (const [op, label] of [['deny','Từ chối'],['approve','Duyệt lệnh']]) {
         const b = document.createElement('button');
@@ -90,7 +92,16 @@
       (!s.installed ? 'Chưa cài Tunnel Client' : s.ready ? '🟢 Tunnel sẵn sàng' :
        s.running ? '🟡 Chưa sẵn sàng, kiểm tra mạng và quyền Tunnel' : 'Đã cài Tunnel Client');
     el('last').textContent = s.last_call ? 'Yêu cầu MCP gần nhất · ' + new Date(s.last_call * 1000).toLocaleString('vi-VN') : 'Chưa nhận yêu cầu MCP trong phiên này.';
-    el('local').hidden = s.admin;
+    const limited = Object.keys(flags).filter(k => s[k] && s.effective?.[k] === false);
+    el('tools').textContent = s.running && s.tool_count ? [
+      '🧰 ' + s.tool_count + ' công cụ trên máy · ' + s.manifest_hash,
+      s.last_list ? 'Client đã lấy danh sách lúc ' + new Date(s.last_list*1000).toLocaleString('vi-VN') : 'Chưa nhận yêu cầu lấy danh sách trong phiên này',
+      limited.length ? 'Bị giới hạn trên máy · ' + limited.join(', ') : '',
+      'Nếu thiếu, chọn Làm mới công cụ trong cài đặt plugin ChatGPT.'
+    ].filter(Boolean).join(' · ') : '';
+    el('local').hidden = s.admin || s.can_review;
+    if (s.can_review) el('tools').textContent += ' · 📱 Có thể duyệt lệnh giới hạn';
+    if ((s.remote || s.internet) && !s.access_configured) el('tools').textContent += ' · Thiếu cấu hình Cloudflare Access';
     el('admin').hidden = el('actions').hidden = !s.admin;
     if (load) {
       dirty = false;
@@ -122,10 +133,16 @@
     }
     if (action !== 'poll') el('note').textContent = action === 'install' ? 'Đang tải và xác minh bộ cài…' : 'Đang xử lý…';
     try {
-      const res = await fetch('/api/chatgpt/' + (read ? 'status' : 'manage'), read ? {cache:'no-store'} :
+      const remote = !read && state?.can_review && !state.admin;
+      const res = await fetch('/api/chatgpt/' + (read ? 'status' : remote ? 'review' : 'manage'), read ? {cache:'no-store'} :
         {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Không thể thực hiện.');
+      if (remote) {
+        approvals([]);
+        el('note').textContent = action === 'approve' ? 'Đã duyệt' : 'Đã từ chối';
+        return;
+      }
       render(data, ['open','save','forget'].includes(action));
       if (dirty) el('note').textContent = 'Còn thay đổi chưa lưu.';
       else if (action === 'check') el('note').textContent = 'Đã kiểm tra ' + new Date().toLocaleTimeString() + ' · ' + data.note;

@@ -11,6 +11,11 @@
 - Chỉ kích hoạt Ponytail cho tác vụ lập trình trong repo khi người dùng yêu cầu dùng Ponytail cho tác vụ đó. Dùng `full` nếu người dùng không chỉ định mức. Quy ước này chỉ áp dụng trong phiên phát triển dự án.
 - Yêu cầu chỉ “đánh giá” thì đọc và phân tích. Chờ người dùng yêu cầu triển khai trước khi sửa tệp.
 
+## MCP tích hợp
+
+- Khi đổi workflow, preset, cấu hình hoặc quyền mà ChatGPT sử dụng, đối chiếu registry trong scripts/mcp_server/managed.py, catalog.py, schema thực và test_mcp_v2. Chỉ đưa trường công khai vào danh sách cho phép. Giữ kiểm tra quyền ở server và duyệt độc lập cho lệnh ghi.
+- Xác minh tools/list theo từng nhóm quyền, máy đích và mã chống trùng. Không dùng dữ liệu render thật để thử lệnh ghi nếu chưa được yêu cầu.
+
 ## Đồng bộ ngữ cảnh (Codex ↔ Antigravity)
 
 - Đầu phiên làm việc mới, đọc [PROJECT_STATE.md](PROJECT_STATE.md) để nắm nhanh trạng thái kiến trúc, commit gần nhất, các file cục bộ không được đụng và hạng mục đang theo dõi.

@@ -2728,6 +2728,7 @@ def align_edit_plan_to_voice_beats(
     preserve_clips: bool = True,
     target_duration_override: float | None = None,
     transition_level: str | None = None,
+    locked_sources: bool = False,
 ) -> dict[str, Any]:
     """Sync edit_plan.json clips to voice_beats.json exact durations, preserving user clips when preserve_clips=True."""
     beats_res = repair_subtitles_and_beats()
@@ -2774,6 +2775,8 @@ def align_edit_plan_to_voice_beats(
     else:
         source_clips = director_clips if director_clips else existing_clips
 
+    if locked_sources:
+        source_clips = []
     if len(dur_map) > 1 and source_clips:
         by_name = {Path(k).name: k for k in dur_map}
         valid_srcs: set[str] = set()

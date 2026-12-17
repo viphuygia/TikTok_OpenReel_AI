@@ -183,6 +183,7 @@ class MediaIntelService:
         clip_name: str,
         *,
         out_dir: Path | None = None,
+        timestamps=None,
         sample_fractions: tuple[float, ...] = (0.1, 0.3, 0.5, 0.7, 0.9),
     ) -> dict[str, Any]:
         proj_dir = resolve_safe_project_dir(project_id, self.projects_root)
@@ -198,33 +199,45 @@ class MediaIntelService:
         if not in_raw or not clip_path.is_file():
             raise ValueError(f"Không tìm thấy clip `{cname}` trong 02_video_tho.")
 
-        duration_sec = 2.0
+        duration_sec = 0.0
         overview = self.get_media_overview(project_id, include_trash=True)
+        stat = clip_path.stat()
+        expected = f"{cname}|{stat.st_size}|{stat.st_mtime_ns}"
         for sc in overview["scenes"]:
+            if "|" in sc["cache_key"] and sc["cache_key"] != expected:
+                continue
             if sc["clip_name"] == cname and sc["duration_sec"] > 0:
                 duration_sec = sc["duration_sec"]
                 break
 
         target_dir = Path(out_dir) if out_dir else (proj_dir / "04_workspace" / "frames" / "inspect")
-        out_jpg = target_dir / f"inspect_{clip_path.stem}.jpg"
+        result = inspection(clip_path, target_dir, timestamps or [], sample_fractions, duration_sec)
+        return {"schema_version":"1.0", "project_id":proj_dir.name, "clip_name":cname,
+                "image_path":str(result["path"]), "frames":result["frames"]}
 
-        import longform_vlog  # local import keeps lightweight startup
 
-        result = longform_vlog.build_scene_inspection_sheet(
-            clip_path,
-            duration_sec=duration_sec,
-            out_path=out_jpg,
-            sample_fractions=sample_fractions,
-        )
-        if not result:
-            raise RuntimeError(f"Không trích xuất được khung hình kiểm tra cho `{cname}`.")
-        return {
-            "schema_version": "1.0",
-            "project_id": proj_dir.name,
-            "clip_name": cname,
-            "image_path": str(result["path"]),
-            "frames": result["frames"],
-        }
+def inspection(path, folder, times, fractions, duration):
+    import longform_vlog as lf
+    if not duration:
+        duration = lf._probe_video_meta(lf.find_binary("ffprobe"), path)["duration_sec"]
+    if not isinstance(times,list) or len(times)>5 or any(type(t) not in (int,float) or not 0<=t<duration for t in times):
+        raise ValueError("Chọn tối đa 5 mốc giây nằm trong clip.")
+    if times:
+        fractions = tuple(t/duration for t in times)
+    st = path.stat()
+    token = hashlib.sha256(str((path,st.st_size,st.st_mtime_ns,fractions,duration)).encode()).hexdigest()[:28]
+    out = folder / (token+".jpg")
+    meta = out.with_suffix(".json")
+    cached = _read_json_safe(meta, {})
+    if cached.get("frames") and out.is_file():
+        return {"path":out,"frames":cached["frames"]}
+    tmp = out.with_name(f"{token}.{time.time_ns()}.jpg")
+    result = lf.build_scene_inspection_sheet(path, duration_sec=duration, out_path=tmp, sample_fractions=fractions)
+    if not result:
+        raise ValueError("Không trích được ảnh.")
+    tmp.replace(out)
+    _write_json_atomic(meta, {"frames":result["frames"]})
+    return {"path":out,"frames":result["frames"]}
 
 
 class DirectorPlanService:

@@ -1,5 +1,7 @@
 """ChatGPT-only adapter. Writes are proposals until confirmed on the render PC."""
+import json
 import re
+from . import catalog, plans, production
 import shutil
 
 from director_services import DirectorPlanService, MediaIntelService, ProjectService, StyleService
@@ -38,9 +40,16 @@ ENUMS = {
     "quality_preset": ["4k", "1080p", "auto_source"],
     "aspect_ratio": ["9:16", "16:9", "both"],
     "ai_provider": ["agy", "codex"],
+    "subtitle_lang": ["vi", "bilingual", "en"],
+    "pacing_preset": ["auto", "chill", "balanced", "fast", "turbo"],
+    "dual_voice_mode": ["dialogue", "by_chapter"],
+    "clip_audio_mode": ["auto_duck", "raw_full", "off"],
 }
 OPTIONS = {k: {"type": "string", "enum": v} for k, v in ENUMS.items()}
-OPTIONS.update(target_duration_sec={"type": "number", "minimum": 10, "maximum": 1200},
+OPTIONS.update(voice_preset={"type":"string","pattern":"^([a-zA-Z0-9_-]{1,80}|f5_profile:voice_[0-9_]{1,64})$"},
+               secondary_voice_preset={"type":"string","pattern":"^([a-zA-Z0-9_-]{1,80}|f5_profile:voice_[0-9_]{1,64})?$"},
+               plan_id={"type":"string","pattern":"^[a-f0-9]{32}$"},
+               target_duration_sec={"type": "number", "minimum": 10, "maximum": 1200},
                auto_fit_duration={"type": "boolean"}, disable_vibe_filter={"type": "boolean"},
                content_vibe={"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,60}$"})
 FIELDS = set(OPTIONS) | set("""
@@ -61,8 +70,10 @@ def clean(value):
         return [clean(v) for v in value]
     if isinstance(value, dict):
         return {k: clean(v) for k, v in value.items()
-                if not re.search(r"key|token|secret|password|authorization|cookie", k, re.I)}
+                if k in {"cache_key","keywords","key_selling_points","total_tokens","input_tokens","output_tokens"}
+                or not re.search(r"key|token|secret|password|authorization|cookie|credential|private|abs_path", k, re.I)}
     if isinstance(value, str):
+        value = re.sub(r"(?i)(?:api[_ -]?key|token|password|secret|cookie)\s*[:=]\s*\S+", "[ẩn]", value)
         return re.sub(r"(?i)(?:sk-|AIza|Bearer\s+)[\w.\-]{8,}", "[ẩn]", value)
     return value
 
@@ -75,7 +86,7 @@ def validate_options(opts):
             ok = v in ENUMS[k]
         elif k == "target_duration_sec":
             ok = type(v) in (float, int) and 10 <= v <= 1200
-        elif k == "content_vibe":
+        elif "pattern" in OPTIONS[k]:
             ok = isinstance(v, str) and re.fullmatch(OPTIONS[k]["pattern"], v)
         else:
             ok = type(v) is bool
@@ -85,7 +96,7 @@ def validate_options(opts):
 
 def read(api, name, args, settings):
     if name == "get_machine_info":
-        return {**{k:v for k,v in settings.items() if k != "tunnel"},
+        return {**{k:v for k,v in settings.items() if k in {"name","machine_id"} or type(v) is bool},
                 "gpu": api.get_gpu_name(), "version": api.app.version, "commit": getattr(api,"BOOT_GIT_COMMIT",""),
                 **api._resource_cpu_specs()}
     if name == "get_storage_status":
@@ -96,6 +107,12 @@ def read(api, name, args, settings):
         if name == "get_resource_status":
             keys += ["measures", "limits", "profile", "sample_pending"]
         return {k: result.get(k) for k in keys}
+    if name == "get_job_status" and args.get("job_id"):
+        st = api.api_pipeline_status()
+        for job in [st.get("active_job"), *st["pending_queue"]]:
+            if job and job["id"] == args["job_id"]:
+                return {"job":select(job), "status":"running" if job is st.get("active_job") else "queued"}
+        return catalog.history(api,args) if settings["history"] else {"status":"not_active"}
     if name in ("get_queue", "get_job_status", "get_render_progress"):
         st = api.api_pipeline_status()
         data = select(st, {"running", "percent", "current_step", "message", "error", "stop_after_current", "cancelling"})
@@ -107,9 +124,7 @@ def read(api, name, args, settings):
             data["steps"] = st.get("steps")
         return data
     if name == "get_job_history":
-        return [{**select(j, {"log_id","project_id","status","detail","started_at","finished_at"}),
-                 "summary": select(j.get("summary")), "ai_calls": j.get("ai_calls", [])}
-                for j in api.api_pipeline_history_list(limit=30)["items"]]
+        return catalog.history(api, {"limit":30})["items"]
     if name == "list_capabilities":
         return StyleService().list_capabilities()
     pid = check_project_access(args["project_id"]).name
@@ -121,7 +136,7 @@ def read(api, name, args, settings):
     if not (api.get_project_root(pid) / "05_output" / file).is_file():
         raise ValueError("Không tìm thấy MP4 trong project.")
     result = api.api_load_output_full_config(pid, file)
-    return {"has_snapshot": result["has_snapshot"], "config": select(result["config"]),
+    return {"has_snapshot": result["has_snapshot"], "config": catalog.pick(result["config"],FIELDS | catalog.SAFE),
             "fallback_fields": result.get("fallback_fields", []), "has_requested_config": result.get("has_requested_config")}
 
 
@@ -164,9 +179,16 @@ def validate_action(api, action, args):
 
 def execute(api, action, a):
     validate_action(api, action, a)
+    if action == "start_production_job" and hasattr(api,"api_get_pipeline_defaults"):
+        req = production.resolve(api,a["project_id"],a["options"])
+        if plans.digest(req.model_dump(mode="json")) != a["_config_digest"]:
+            raise ValueError("Thiết lập đã đổi từ lúc đề nghị. Xem lại trước khi gửi.")
+        return api.api_pipeline_run_all(req)
     if action == "start_production_job":
         return api.api_pipeline_run_all(api.OneClickPipelineReq(project_ids=[a["project_id"]], **a["options"]))
     if action == "submit_director_plan":
+        if "_record" in a:
+            return plans.save(check_project_access(a["project_id"]),a["_record"])
         return DirectorPlanService().save_director_plan(a["project_id"], a["plan"], idempotency_key=a["idempotency_key"])
     if action == "edit_pending_job":
         return api.api_pipeline_queue_update(a["job_id"], a["options"])
@@ -185,16 +207,16 @@ def execute(api, action, a):
     raise ValueError("Thao tác không hỗ trợ.")
 
 
-def dispatcher(api, settings, propose, audit):
+def dispatcher(api, settings, propose, audit, bridge=None):
     cfg = MCPSecurityConfig(read_only=True, allow_cloud_media=settings["images"])
     specs = []
     string = {"type": "string", "minLength": 1, "maxLength": 128}
 
-    def add(name, description, fields, handler, write=False):
+    def add(name, description, fields, handler, write=False, optional=()):
         specs.append(dict(name=name, description=description, handler=handler,
                           annotations={"readOnlyHint": not write, "destructiveHint": write},
                           inputSchema={"type": "object", "properties": fields,
-                                       "additionalProperties": False, "required": list(fields)}))
+                                       "additionalProperties": False, "required": [k for k in fields if k not in optional]}))
 
     for name, desc in READS.items():
         if name in ("get_job_history", "list_outputs", "get_output_config") and not settings["history"]:
@@ -204,7 +226,31 @@ def dispatcher(api, settings, propose, audit):
             fields["project_id"] = string
         if name == "get_output_config":
             fields["output_name"] = {"type": "string"}
-        add(name, desc, fields, lambda a, n=name: read(api, n, a, settings))
+        if name == "get_job_status":
+            fields["job_id"] = string
+        add(name, desc, fields, lambda a, n=name: read(api, n, a, settings), optional={"job_id"})
+
+    def manifest():
+        return {"count":len(rpc.tool_names), "names":rpc.tool_names, "hash":rpc.manifest_hash}
+    options = {k:v for k,v in OPTIONS.items() if k!="plan_id" or settings["projects"] and settings["plans"]}
+    catalog.register(api,settings,add,options,manifest)
+    if settings["history"]:
+        views = ["metrics","thumbnail","keyframes"] if settings["images"] else ["metrics"]
+        add("get_output_review","Chỉ số MP4, ảnh bìa hoặc tối đa 5 khung hình theo giây.",
+            {**catalog.PROJECT,"output_name":catalog.TEXT,"view":{"type":"string","enum":views},
+             "timestamps":{"type":"array","items":{"type":"number"},"maxItems":5}},
+            lambda a: production.review(api,a,settings["images"]),optional={"view","timestamps"})
+    if settings["projects"]:
+        def preview(a):
+            validate_options(a["options"])
+            if "pipeline_category" not in a["options"] or set(a["options"])-options.keys():
+                raise ValueError("Kiểm tra quyền và loại video.")
+            return production.preview(api,a["project_id"],a["options"])
+        add("preview_production","Xem cấu hình thực tế, ghi đè và cảnh báo trước khi chạy.",
+            {**catalog.PROJECT,"options":{"type":"object","properties":options,"required":["pipeline_category"],
+                                        "additionalProperties":False}},preview)
+    if bridge:
+        bridge.register_tools(add,settings,propose)
 
     if settings["projects"]:
         specs.extend(register_project_tools(ProjectService(), cfg))
@@ -212,6 +258,30 @@ def dispatcher(api, settings, propose, audit):
                      if settings["images"] or t["name"] != "get_visual_evidence")
         specs.extend(t for t in register_director_tools(DirectorPlanService(), cfg)
                      if t["name"] == "validate_director_plan")
+    for spec in specs:
+        if spec["name"] == "list_capabilities":
+            spec["handler"] = lambda a: {**StyleService().list_capabilities(), "manifest":manifest(),
+                                          "director_plan_versions":["1.0","2.0"]}
+        if spec["name"] == "validate_director_plan":
+            legacy = spec["handler"]
+            def validate(a):
+                if not isinstance(a["plan"],dict) or "schema_version" not in a["plan"] or a["plan"]["schema_version"]=="1.0":
+                    return {**legacy(a),"executable":False}
+                try:
+                    obj = plans.prepare(check_project_access(a["project_id"]),a["plan"])
+                    return {"valid":True,"plan_id":obj["plan_id"],"requires_preview":True}
+                except ValueError as exc:
+                    return {"valid":False,"errors":[str(exc)]}
+            spec["handler"] = validate
+        if spec["name"] == "get_media_overview":
+            spec["inputSchema"]["properties"].update(catalog.PAGE)
+            spec["description"] = "Tổng quan cache đúng phiên bản từng clip. Transcript qua get_media_details."
+            def overview(a):
+                result = catalog.media(check_project_access(a["project_id"]),{"include_trash":False,**a})
+                result.update(clip_count=result["total"],project_id=a["project_id"],
+                              cache_hit=any(r.get("cache_hit") for r in result["items"]), scenes=result.pop("items"))
+                return result
+            spec["handler"] = overview
     for name, label in ACTIONS.items():
         if not settings["plans" if name == "submit_director_plan" else "control"]:
             continue
@@ -223,7 +293,7 @@ def dispatcher(api, settings, propose, audit):
         if name == "submit_director_plan":
             fields["plan"] = {"type": "object"}
         if name in ("start_production_job", "edit_pending_job"):
-            fields["options"] = {"type": "object", "properties": OPTIONS, "additionalProperties": False,
+            fields["options"] = {"type": "object", "properties": {k:v for k,v in options.items() if name=="start_production_job" or k!="plan_id"}, "additionalProperties": False,
                                  "required": ["pipeline_category"] if name == "start_production_job" else []}
         if name == "retry_failed_job":
             fields["log_id"] = string
@@ -237,19 +307,46 @@ def dispatcher(api, settings, propose, audit):
             for k in required - {"plan", "options"}:
                 if not isinstance(a[k], str) or not 0 < len(a[k].strip()) <= 128:
                     raise ValueError("Mã không hợp lệ.")
+            if "plan_id" in (a.get("options") or {}) and (n!="start_production_job" or "plan_id" not in options):
+                raise ValueError("Thiếu quyền chạy kế hoạch.")
             return propose(n, a)
 
         add(name, label + ". Cần duyệt trên PC. Dùng lại idempotency_key nếu gửi lại. "
             "resume_queue cần job_id đầu hàng đợi.", fields, request, True)
 
-    def wrapped(handler):
+    def wrapped(handler, schema):
         def call(args):
-            data = handler(args)
+            try:
+                if set(args)-schema["properties"].keys() or set(schema.get("required",()))-args.keys():
+                    raise ValueError("Thiếu trường hoặc có tham số ngoài schema.")
+                for key,val in args.items():
+                    field = schema["properties"][key]
+                    if field.get("type")=="string" and (not isinstance(val,str) or not 1<=len(val)<=field.get("maxLength",256)):
+                        raise ValueError("Chuỗi không hợp lệ.")
+                    if "enum" in field and val not in field["enum"]:
+                        raise ValueError("Giá trị ngoài danh sách.")
+                data = handler(args)
+            except ValueError as exc:
+                raise ValueError(clean(str(exc))[:480]) from None
+            except Exception:
+                raise ValueError("Không đọc được dữ liệu hoặc thiếu quyền. Kiểm tra máy và project.") from None
             if isinstance(data, dict) and "_mcp_content" in data:
+                blocks = data["_mcp_content"]
+                for block in blocks:
+                    if block["type"]=="text":
+                        block["text"]=clean(block["text"])
+                blocks.insert(0,{"type":"text","text":settings["machine_id"]})
+                if len(json.dumps(data))>9_000_000:
+                    raise ValueError("Giảm số ảnh trong yêu cầu.")
                 return data
+            if len(json.dumps(data,ensure_ascii=False))>220000:
+                raise ValueError("Giảm limit hoặc chọn từng phần.")
             return {"machine_id": settings["machine_id"], "machine_name": settings["name"], "data": clean(data)}
         return call
 
     for spec in specs:
-        spec["handler"] = wrapped(spec["handler"])
-    return MCPDispatcher(specs, audit_logger=audit)
+        spec["handler"] = wrapped(spec["handler"],spec["inputSchema"])
+    rpc = MCPDispatcher(specs, audit_logger=audit)
+    rpc.manifest_hash = plans.digest(rpc.handle_message({"jsonrpc":"2.0","id":1,"method":"tools/list"})["result"])[:16]
+    rpc.effective = {k:v for k,v in settings.items() if type(v) is bool}
+    return rpc

@@ -1303,6 +1303,7 @@ class VlogPrivacyRegion(BaseModel):
 
 
 class OneClickPipelineReq(BaseModel):
+    director_plan_id: str = Field(default="", pattern=r"^(?:[0-9a-f]{32})?$")
     narration_review_action: Literal["", "expand", "accept"] = ""
     narration_review_token: str = Field(default="", max_length=64)
     narration_random_progress: dict[str, Any] | None = None
@@ -7665,6 +7666,9 @@ class NarrationReviewRequired(RuntimeError):
 
 
 PIPELINE_LOCK = threading.Lock()
+MCP_ANALYSIS_IDLE = threading.Event()
+MCP_ANALYSIS_IDLE.set()
+MCP_ANALYSIS_CANCEL = threading.Event()
 PIPELINE_CANCEL_EVENT = threading.Event()
 PIPELINE_STOP_AFTER_CURRENT = threading.Event()
 LIVE_PIPELINE_QUEUE: list[dict[str, Any]] = []
@@ -8106,6 +8110,7 @@ def _record_job_history_event(
             rec = {
                 "log_id": log_id,
                 "job_id": jid,
+                "director_plan_id": req_dict.get("director_plan_id", ""),
                 "project_id": pid,
                 "project_name": pname,
                 "status": str(status),
@@ -8369,6 +8374,7 @@ def _reset_pipeline_state_locked(
         PIPELINE_STATE["session_history"] = []
         PIPELINE_STATE["queue_completed"] = 0
         PIPELINE_STATE["logs"] = []
+    MCP_ANALYSIS_CANCEL.set()
     PIPELINE_STATE["running"] = True
     PIPELINE_STATE["stop_after_current"] = False
     PIPELINE_STATE["cancelling"] = False
@@ -9375,6 +9381,13 @@ def _execute_longform_vlog_pipeline(
         _check_pipeline_cancelled()
         eff_ordered_names = req.ordered_clips or _load_saved_ordered_clips(proj_root) or None
         ordered = _lf.collect_ordered_raw_clips(proj_raw, ordered_names=eff_ordered_names)
+        locked_plan = None
+        if req.director_plan_id:
+            from mcp_server import plans
+            locked_plan = plans.load(proj_root, req.director_plan_id)
+            plans.check_settings(locked_plan, req)
+            by_name = {c["rel_path"]: c for c in ordered}
+            ordered = [by_name[name] for name in plans.clips(locked_plan)]
         if not ordered:
             raise RuntimeError("Chưa có video thô nào trong 02_video_tho/. Vui lòng upload video trước khi tạo Clip Dài.")
         if eff_ordered_names:
@@ -9442,6 +9455,7 @@ def _execute_longform_vlog_pipeline(
 
         ckpt_step1_path = proj_ws / ("_smoke_step1_plan.json" if is_smoke_test else "_lf_step1_plan.json")
         timeline_signature = {
+            **({"director_plan_id": req.director_plan_id} if locked_plan else {}),
             "cut_version": 4,
             "duck_distant": req_pacing == "turbo" and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
             **({"speech_timeline_version": 2} if ov_enabled else {}),
@@ -9525,6 +9539,7 @@ def _execute_longform_vlog_pipeline(
                     ckpt_step1_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
                 except Exception:
                     pass
+        locked_script = plans.compile_long(locked_plan, plan, req.director_plan_id) if locked_plan else None
         actual_target = float(plan["target_duration_sec"])
         n_shots = len(plan.get("segments") or [])
         n_chaps = len(plan.get("chapters") or [])
@@ -9672,7 +9687,7 @@ def _execute_longform_vlog_pipeline(
         )
         check_dense_coverage = (req_pacing == "turbo" and not req.mute_voice and not is_smoke_test
                                 and not is_selective_draft and req_quality not in ("360p", "360p_draft"))
-        ch_script = None
+        ch_script = locked_script
         _want_dialogue = bool(
             str(getattr(req, "secondary_voice_preset", "") or "").strip()
             and str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter").strip().lower() == "dialogue"
@@ -9691,7 +9706,7 @@ def _execute_longform_vlog_pipeline(
         )
         reuse_saved_words = not is_smoke_test and not is_tail_review and (req.preserve_longform_script or _ckpt_resume_ok)
         script_reuse_error = "Chưa tìm thấy kịch bản đã lưu."
-        if reuse_saved_words and _script_load_p.exists():
+        if not locked_plan and reuse_saved_words and _script_load_p.exists():
             try:
                 loaded_cs = json.loads(_script_load_p.read_text(encoding="utf-8-sig"))
                 if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
@@ -9854,7 +9869,7 @@ def _execute_longform_vlog_pipeline(
         alignment_changed = False
         checked_alignment = {}
         vision = (lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150, stage="align")) if _ai_cli_available() else None
-        if checkpoint_script or (review_action and reused_longform_script):
+        if locked_plan or checkpoint_script or (review_action and reused_longform_script):
             checked_alignment = ch_script.get("narration_alignment") or {}
             if checked_alignment:
                 _record_ai_call("align", "", status="cache")
@@ -10978,6 +10993,7 @@ def _execute_longform_vlog_pipeline(
                 "draft_skip_privacy": _draft_skip_priv,
                 "origin_req": saved_origin_req,
                 "av_audit": _av_audit,
+                "director_plan_id": req.director_plan_id,
                 "audio_mix": render_res.get("audio_mix"),
                 "product_note": str(req.product_note or "")[:240],
                 "thumb_seek_sec": round(float((ar_plan.get("main_window") or [0.0, 0.0])[0]) + 2.0, 2),
@@ -11327,6 +11343,18 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
         editorial_changed = not is_story_mode and editorial != str(bundle.get("editorial_brief") or "")
         script_context_changed = bundle_mismatch or vibe_changed or editorial_changed
         reuse_style_script = req.reuse_short_style_script and bool(cur_script_txt) and not script_context_changed
+        if req.director_plan_id:
+            from mcp_server import plans
+            source = plans.load(ACTIVE_PROJECT_ROOT, req.director_plan_id)
+            plans.check_settings(source, req)
+            by_name = {v["name"]: v for v in raw_videos}
+            raw_videos = [by_name[name] for name in plans.clips(source)]
+            save_openreel_hook_md(hook_text=source["hook"] or source["title"])
+            display = " ".join(t["text"] for t in source["chapters"][0]["narration_blocks"])
+            cur_script_txt = _sd.convert_display_to_tts_script(display, brief)
+            FILE_SCRIPT.write_text(cur_script_txt + "\n", encoding="utf8")
+            (DIR_WORKSPACE / "kich_ban_hien_thi.md").write_text(display + "\n", encoding="utf8")
+            reuse_style_script = True
         if not reuse_style_script and (req.regenerate_script or not cur_script_txt or cur_word_count < min_words or script_context_changed):
             if is_story_mode and not (_ai_cli_available() or str(load_config().get("gemini_api_key") or "").strip()):
                 bundle = _sd.generate_three_script_options_fallback(
@@ -11858,7 +11886,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             log_line="[Bước 4/5] Khớp cảnh cắt với voice_beats.json & chạy prepare_clips.py...",
         )
         cfg = load_config()
-        if (not req.preserve_clips or not FILE_EDIT_PLAN.exists()) and (
+        if not req.director_plan_id and (not req.preserve_clips or not FILE_EDIT_PLAN.exists()) and (
             req.regenerate_script or not FILE_DIRECTOR_PLAN.exists()
         ) and (_ai_cli_available() or str(cfg.get("gemini_api_key") or "").strip()):
             try:
@@ -11876,6 +11904,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             raw_videos,
             preserve_clips=req.preserve_clips,
             target_duration_override=vb_total or req.target_duration_sec,
+            locked_sources=bool(req.director_plan_id),
         )
         clip_res = run_python_script(
             "scripts/prepare_clips.py", ["--config", "04_workspace/edit_plan.json", "--concat", "--aspect-ratio", req_aspect]
@@ -11966,6 +11995,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 "voice_preset": "muted" if bool(getattr(req, "mute_voice", False)) else str(getattr(req, "voice_preset", "") or "random_neural"),
                 "bgm_track": single_bgm,
                 "bgm_reason": str((single_bgm_pick or {}).get("reason") or ""),
+                "director_plan_id": req.director_plan_id,
                 "title": str(sel_meta.get("label") or ""),
                 "visual_theme": req.visual_theme or "auto",
                 "color_preset": req.color_preset or "natural",
@@ -12238,7 +12268,7 @@ def _queue_quota_blocker(item: dict[str, Any], defaults: dict[str, Any], exhaust
     provider = req.ai_provider or defaults.get("ai_provider") or "agy"
     fallback = req.ai_provider_fallback if req.ai_provider_fallback is not None else defaults.get("ai_provider_fallback")
     alternative = "agy" if provider == "codex" else "codex"
-    if provider not in exhausted or (fallback and alternative not in exhausted):
+    if req.director_plan_id or provider not in exhausted or (fallback and alternative not in exhausted):
         return ""
     if req.pipeline_category == "long_vlog":
         if req.rerender_snapshot_name:
@@ -12252,6 +12282,9 @@ def _queue_quota_blocker(item: dict[str, Any], defaults: dict[str, Any], exhaust
 
 def _preflight_job(req: OneClickPipelineReq) -> None:
     """Check local dependencies after binding the job project and AI settings."""
+    if req.director_plan_id and not req.source_output_name:
+        from mcp_server import plans
+        plans.check_settings(plans.load(ACTIVE_PROJECT_ROOT, req.director_plan_id),req)
     if req.fast_tweak_payload or req.rerender_snapshot_name:
         return
     _update_pipeline(message="Kiểm tra đầu vào và tài nguyên…", log_line="[Kiểm tra] Đang kiểm tra trước khi dựng.")
@@ -12275,7 +12308,7 @@ def _preflight_job(req: OneClickPipelineReq) -> None:
                 if not _resolve_profile_in_voices(profile).is_file():
                     raise RuntimeError(f"Thiếu giọng mẫu {profile}. Chọn lại giọng hoặc chép file WAV sang máy render.")
     cfg = _configured_ai()
-    if not (req.preserve_longform_script or req.resume_from_checkpoint or req.source_output_name):
+    if not (req.director_plan_id or req.preserve_longform_script or req.resume_from_checkpoint or req.source_output_name):
         codex = cfg.get("ai_provider") == "codex"
         primary, backup = (find_codex_cli, find_agy_executable) if codex else (find_agy_executable, find_codex_cli)
         if not primary() and not (cfg.get("ai_provider_fallback") and backup()):
@@ -12288,7 +12321,7 @@ def _preflight_job(req: OneClickPipelineReq) -> None:
     for name in set(req.insert_transition_overrides.values()):
         if name and name != "__none__" and not insert_clips.resolve_insert_clip(name):
             _update_pipeline(log_line=f"[Kiểm tra] Thiếu clip chuyển chương · {name}")
-    if req.preserve_longform_script and not (req.source_output_name or req.promote_full_script_snapshot):
+    if not req.director_plan_id and req.preserve_longform_script and not (req.source_output_name or req.promote_full_script_snapshot):
         script = DIR_WORKSPACE / "longform_chapters.json"
         if script.is_file() and req.secondary_voice_preset and req.dual_voice_mode == "dialogue":
             saved = json.loads(script.read_text(encoding="utf-8-sig"))
@@ -12317,6 +12350,7 @@ def _has_second_speaker(script):
 
 def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> None:
     global _PIPELINE_THREAD_ID
+    MCP_ANALYSIS_IDLE.wait()
     _PIPELINE_THREAD_ID = threading.get_ident()
     batch_summary: list[dict[str, Any]] = []
     cancelled_mid_job = False
@@ -13349,14 +13383,16 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
         PIPELINE_STATE["pending_queue"] = [_job_summary(j) for j in LIVE_PIPELINE_QUEUE]
         for job in new_jobs:
             _record_job_history_event(job, "queued", detail="Đang xếp hàng đợi chờ")
+        receipts = [{"job_id": j["id"], "log_id": j["log_id"]} for j in new_jobs]
         if not started_fresh:
-            return {**json.loads(json.dumps(PIPELINE_STATE)), "appended": len(new_jobs)}
+            return {**json.loads(json.dumps(PIPELINE_STATE)), "appended": len(new_jobs), "jobs": receipts}
 
     if req.sync:
         _run_pipeline_worker(req)
     else:
         threading.Thread(target=_run_pipeline_worker, args=(req,), daemon=True).start()
     snap = api_pipeline_status()
+    snap["jobs"] = receipts
     snap["appended"] = 0
     return snap
 

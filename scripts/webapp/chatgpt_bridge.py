@@ -1,6 +1,7 @@
 """Optional per-install ChatGPT tunnel. No network or subprocess until enabled."""
 import ctypes
-from contextlib import closing
+from . import mcp_access
+from .mcp_tasks import Tasks, REMOTE
 import hashlib
 import io
 import json
@@ -10,7 +11,6 @@ import platform
 import re
 import secrets
 import socket
-import sqlite3
 import subprocess
 import threading
 import time
@@ -26,7 +26,7 @@ ARCHIVE = "https://github.com/openai/tunnel-client/releases/download/v0.0.23/tun
 SHA = "9a6916c05318ec1eca4caeb2b1706e6f888560476633784aa93b887519bc5e36"
 EXE_SHA = "c1a06b0ee0f6f5c50eef66069d97a1936188420717f20f9461e39d5f127932a4"
 FLAGS = {"projects": True, "history": True, "images": False, "plans": False,
-         "control": False, "auto": False}
+         "control": False, "auto": False, "remote": False, "internet": False}
 
 
 def recent_poll(metrics):
@@ -69,7 +69,7 @@ def local(request):
             and not any(h in request.headers for h in ("cf-ray","forwarded","x-forwarded-host","x-forwarded-for")))
 
 
-class Bridge:
+class Bridge(Tasks):
     def __init__(self, api, home):
         self.api, self.home = api, home
         self.lock = threading.RLock()
@@ -81,6 +81,8 @@ class Bridge:
         self.note = ""
         self.last_call = 0
         self.pending = {}
+        self.tasks = {}
+        self.last_list = 0
         try:
             self.ip = socket.gethostbyname(socket.gethostname())
         except OSError:
@@ -130,6 +132,7 @@ class Bridge:
 
     def stop(self):
         self.secret = self.rpc = None
+        self.last_list = 0
         self.pending.clear()
         self.last_call = 0
         if self.proc and self.proc.poll() is None:
@@ -166,12 +169,17 @@ class Bridge:
             effective = self.settings.copy()
             policy = MCPSecurityConfig.from_env(self.api.PROJECT_ROOT)
             if policy.read_only:
-                effective.update(plans=False, control=False)
+                effective.update(plans=False, control=False, internet=False)
             if not policy.allow_cloud_media:
                 effective["images"] = False
             if effective != self.settings:
                 self.note = "Chính sách MCP trên máy đã giới hạn thêm quyền."
-            self.rpc = managed.dispatcher(self.api, effective, self.propose, self.audit)
+            def propose(action,args):
+                with self.lock:
+                    if self.secret != secret:
+                        raise ValueError("Phiên kết nối đã thay đổi.")
+                    return self.propose(action,args)
+            self.rpc = managed.dispatcher(self.api, effective, propose, self.audit, self)
             self.proc = subprocess.Popen(args, env=env, cwd=self.home, stdin=subprocess.DEVNULL,
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -188,6 +196,7 @@ class Bridge:
             self.expire()
             running = self.running()
             ready = False
+            note = self.note
             if running:
                 try:
                     with requests.Session() as s:
@@ -198,59 +207,17 @@ class Bridge:
                             note = "Chưa liên lạc được với OpenAI. Kiểm tra Tunnel ID, quyền Read + Use và kết nối HTTPS."
                 except requests.RequestException:
                     pass
-            note = self.note
             if self.proc and not running:
                 note = f"Tunnel Client đã thoát (mã {self.proc.returncode}). Kiểm tra khóa, Tunnel ID và quyền Use."
-            return {**self.settings, "admin": admin, "installed": self.exe.exists(),
+            rpc = self.rpc if running else None
+            return {**self.settings, "admin": admin, "last_list":self.last_list,
+                    "tool_count":len(rpc.tool_names) if rpc else 0,
+                    "manifest_hash":rpc.manifest_hash if rpc else "",
+                    "effective":rpc.effective if rpc else {}, "access_configured":bool(mcp_access.policy()), "installed": self.exe.exists(),
                     "has_key": self.key.exists(), "running": running, "ready": ready,
                     "last_call": self.last_call, "note": note, "gpu": self.api.get_gpu_name(), "ip": self.ip,
                     "pending": list(self.pending.values()) if admin and running else [],
                     "tunnel": self.settings["tunnel"] if admin else ""}
-
-    def propose(self, action, args):
-        with self.lock:
-            self.expire()
-            if not self.running():
-                raise ValueError("Đã ngắt kết nối.")
-            digest = hashlib.sha256(args["idempotency_key"].encode()).hexdigest()
-            with closing(sqlite3.connect(self.home / "actions.db")) as db, db:
-                db.execute("CREATE TABLE IF NOT EXISTS actions (id TEXT PRIMARY KEY, status TEXT)")
-                old = db.execute("SELECT status FROM actions WHERE id=?", (digest,)).fetchone()
-            if old:
-                return {"status": old[0], "replayed": True}
-            if digest in self.pending:
-                item = self.pending[digest]
-                if item["args"] != args or item["action"] != action:
-                    raise ValueError("Mã yêu cầu đã dùng cho thao tác khác.")
-            else:
-                if len(self.pending) >= 10:
-                    raise ValueError("Đã có 10 yêu cầu chờ xác nhận.")
-                project = managed.validate_action(self.api, action, args)
-                self.pending[digest] = {"action": action, "label": managed.ACTIONS[action], "args": args,
-                                        "project": project or args.get("project_id"),
-                                        "id": secrets.token_hex(16), "expires": time.time()+300}
-            return {"status": "pending_approval", "message": "Chưa thực thi. Duyệt trên PC trong 5 phút tại 🔌 ChatGPT."}
-
-    def decide(self, uid, approve):
-        self.expire()
-        match = next(((d,v) for d,v in self.pending.items() if v["id"] == uid), None)
-        if not match or not self.running():
-            raise ValueError("Yêu cầu hết hạn hoặc đã xử lý.")
-        digest, item = match
-        with closing(sqlite3.connect(self.home / "actions.db")) as db, db:
-            db.execute("INSERT INTO actions VALUES (?,?)", (digest, "processing" if approve else "denied"))
-        del self.pending[digest]
-        status = "denied"
-        try:
-            if approve:
-                status = "failed_check_queue"
-                managed.execute(self.api, item["action"], item["args"])
-                status = "accepted"
-            self.note = "Đã gửi lệnh tới app." if approve else "Đã từ chối."
-        finally:
-            self.audit.log(tool=status+"."+item["action"], project_id=item["args"].get("project_id"), ok=status=="accepted", duration_ms=0)
-            with closing(sqlite3.connect(self.home / "actions.db")) as db, db:
-                db.execute("UPDATE actions SET status=? WHERE id=?", (status, digest))
 
     def dispatch(self, secret, payload):
         with self.lock:
@@ -258,11 +225,19 @@ class Bridge:
                 raise HTTPException(403)
             if payload.get("method") == "tools/call":
                 self.last_call = int(time.time())
-            return self.rpc.handle_message(payload)
+            if payload.get("method") == "tools/list":
+                self.last_list = int(time.time())
+            rpc = self.rpc
+        result = rpc.handle_message(payload)
+        with self.lock:
+            if self.rpc is not rpc:
+                raise HTTPException(403)
+        return result
 
 
 def register(api, home=None):
     app = api.app
+    app.add_middleware(mcp_access.AccessGuard)
     folder = hashlib.sha256(str(api.PROJECT_ROOT).lower().encode()).hexdigest()[:12]
     bridge = Bridge(api, home or Path(os.getenv("LOCALAPPDATA", Path.home())) / "OpenReel" / folder)
 
@@ -282,9 +257,26 @@ def register(api, home=None):
     @app.get("/api/chatgpt/status")
     def status(request: Request, response: Response):
         response.headers["Cache-Control"] = "no-store"
-        if request.headers.get("origin") not in (None, str(request.base_url).rstrip("/")):
+        if not request.scope.get("access_verified") and request.headers.get("origin") not in (None, str(request.base_url).rstrip("/")):
             raise HTTPException(403)
-        return bridge.status(bool(local(request)))
+        data = bridge.status(bool(local(request)))
+        if request.scope.get("access_verified") and data["remote"] and data["running"]:
+            with bridge.lock:
+                data["can_review"]=True
+                data["pending"]=[v for v in bridge.pending.values() if v["action"] in REMOTE]
+        return data
+
+    @app.post("/api/chatgpt/review")
+    def review(request: Request, body: dict):
+        cfg = mcp_access.policy()
+        if not (cfg and request.scope.get("access_verified") and request.headers.get("origin")=="https://"+cfg[0]
+                and body.get("action") in ("approve","deny")):
+            raise HTTPException(403)
+        try:
+            bridge.decide(body.get("id"), body["action"]=="approve", remote=True)
+        except ValueError:
+            raise HTTPException(409,"Xác nhận không còn hợp lệ. Kiểm tra trên PC.")
+        return {"ok":True}
 
     @app.post("/api/chatgpt/manage")
     def manage(request: Request, body: dict):

@@ -23,7 +23,7 @@ from .security import AuditLogger, MCPSecurityConfig, verify_bearer_token
 
 
 PROTOCOL_VERSION = "2025-03-26"
-SERVER_INFO = {"name": "openreel-director-mcp", "version": "1.0.0"}
+SERVER_INFO = {"name": "openreel-director-mcp", "version": "2.0.0"}
 
 
 class MCPDispatcher:

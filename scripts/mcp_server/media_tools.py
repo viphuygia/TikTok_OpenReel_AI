@@ -48,7 +48,9 @@ def register_media_tools(
             clip_names = [str(c).strip() for c in (args.get("clip_names") or []) if str(c).strip()]
             if not clip_names:
                 raise ValueError("Chế độ `inspect_scenes` cần danh sách `clip_names` (1-2 clip).")
-            clips_to_inspect = clip_names[:2]
+            clips_to_inspect = clip_names[:min(2,cap_limit)]
+            if args.get("timestamps") and (len(clips_to_inspect)!=1 or len(args["timestamps"])>cap_limit):
+                raise ValueError("Dùng timestamps với một clip và trong giới hạn max_frames.")
             per_clip_frames = max(1, min(5, cap_limit // len(clips_to_inspect)))
             step_sets = {
                 1: (0.5,),
@@ -63,7 +65,7 @@ def register_media_tools(
                 res = media_service.build_scene_inspection(
                     proj_dir.name,
                     cname,
-                    sample_fractions=fractions,
+                    sample_fractions=fractions, timestamps=args.get("timestamps"),
                 )
                 b64 = encode_jpeg_base64_bounded(Path(res["image_path"]), max_bytes=security_cfg.max_image_bytes)
                 meta_items.append({"clip_name": cname, "frames": res["frames"]})
@@ -83,9 +85,9 @@ def register_media_tools(
         frames_dir = proj_dir / "04_workspace" / "frames"
         candidates: list[Path] = []
         if frames_dir.is_dir():
-            for pat in ("vision_batch_*.jpg", "*.jpg"):
+            for pat in ("vision_batch_*.jpg",):
                 for p in sorted(frames_dir.rglob(pat)):
-                    if p.is_file() and p not in candidates:
+                    if p.is_file() and p.resolve().is_relative_to(proj_dir) and p not in candidates:
                         candidates.append(p)
                     if len(candidates) >= min(2, cap_limit):
                         break
@@ -137,6 +139,7 @@ def register_media_tools(
                     "project_id": {"type": "string", "minLength": 1},
                     "mode": {"type": "string", "enum": ["overview", "inspect_scenes"], "default": "overview"},
                     "clip_names": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
+                    "timestamps": {"type":"array","maxItems":5,"items":{"type":"number","minimum":0}},
                     "max_frames": {"type": "integer", "minimum": 1, "maximum": 6, "default": 6},
                 },
                 "required": ["project_id"],

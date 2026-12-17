@@ -1,9 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-17 · MCP ChatGPT đợt 1–2 sau mốc `0461d25` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-17 · MCP ChatGPT v2 sau mốc `0df3a96` trên nhánh `main`.
 
 ---
+
+## Trạng thái MCP tích hợp v2
+
+- Mỗi PC khởi tạo danh sách theo quyền khi kết nối. Sáu công tắc cũ bật cho 39 tool, thêm Internet thành 42. Auto chỉ tự kết nối. So sánh manifest, thời điểm tools/list với plugin trước khi chẩn đoán. Xem hướng dẫn mục 9.
+- `scripts/mcp_server/catalog.py` lấy schema từ pipeline và preset. `plans.py` kiểm tra và lưu từng revision vào 04_workspace/mcp_plans. `production.py` chốt cấu hình theo project, dùng đường run-all có sẵn. Job có director_plan_id khóa lời, kiểm lại nguồn lúc chạy. V1 chỉ tham khảo. Chưa hỗ trợ khóa timecode từng cảnh.
+- `scripts/webapp/mcp_tasks.py` quản lý duyệt, biên nhận SQLite và phân tích thiếu khi rảnh. `mcp_access.py` xác thực Access riêng với Secure MCP Tunnel. Hai quyền Internet và duyệt từ xa mặc định tắt. Không đưa khóa, DB, dữ liệu project vào Git.
+- Kiểm thử tách biệt bằng test_mcp_v2, test_chatgpt_bridge, test_mcp_server và các suite pipeline. Cần đối chiếu khi render thật, thử Cloudflare trên host đã bảo vệ và kiểm tra discovery trên từng máy.
 
 ## 1. Thông Tin Dự Án & Môi Trường Chạy
 
@@ -31,7 +38,7 @@
 
 ## 3. Bản Đồ Kiến Trúc & File Chính
 
-- **ChatGPT trên nhiều máy** — `scripts/webapp/chatgpt_bridge.py`, `scripts/mcp_server/managed.py`, `scripts/webapp/static/chatgpt-bridge.js`. Mỗi máy một Tunnel riêng, cài client Windows x64 v0.0.23 có kiểm SHA-256. Quản lý và duyệt qua localhost, LAN chỉ xem trạng thái. Đọc mục 9 của HUONG_DAN_TINH_NANG.md để kết nối. Các client STDIO/HTTP độc lập vẫn dùng bộ 9 công cụ riêng. Đường dẫn tạo việc đúng là POST /api/pipeline/run-all.
+- **ChatGPT trên nhiều máy** — `scripts/webapp/chatgpt_bridge.py`, `scripts/mcp_server/managed.py`, `scripts/webapp/static/chatgpt-bridge.js`. Mỗi máy một Tunnel riêng, cài client Windows x64 v0.0.23 có kiểm SHA-256. Quản lý qua localhost, LAN chỉ xem trạng thái. Duyệt từ xa giới hạn cần Cloudflare Access và bật riêng. Đọc mục 9 của HUONG_DAN_TINH_NANG.md để kết nối. Các client STDIO/HTTP độc lập vẫn dùng bộ 9 công cụ riêng. Đường dẫn tạo việc đúng là POST /api/pipeline/run-all.
 - Máy lưu ID, quyền, khóa DPAPI và sổ chống trùng SQLite ở `%LOCALAPPDATA%\OpenReel\<mã thư mục>` ngoài repo, không chuyển theo gói cấu hình. Đổi thư mục app cần thiết lập lại. Lệnh ghi chờ duyệt trên PC tối đa 5 phút, kiểm tra lại máy/tác vụ, dùng các hàm pipeline hiện có. Tắt mặc định ảnh, ghi kế hoạch, điều khiển và tự kết nối. Xem test `scripts/test_chatgpt_bridge.py`.
 
 - **Dashboard & Cấu hình:**

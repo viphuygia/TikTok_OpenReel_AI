@@ -1132,6 +1132,7 @@ def analyze_project_media_intel(
     progress_cb: Any = None,
     cancel_event: Any = None,
     whisper_model_size: str = "base",
+    complete_profiles: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Pre-analyze every raw clip once (Whisper speech transcript + visual quality) and cache by file size+mtime."""
     if not ordered_clips:
@@ -1185,7 +1186,7 @@ def analyze_project_media_intel(
         else:
             pending.append((clip, cp, cache_key))
 
-    needs_audio = any(entry.get("has_audio") and "foreground_v2" not in entry
+    needs_audio = any(entry.get("has_audio") and ("foreground_v2" not in entry or (complete_profiles and "audio_profile_v1" not in entry))
                       for entry in results_by_abs.values())
     if not pending and not needs_audio:
         _emit_progress(len(ordered_clips), len(ordered_clips), "Đã nạp cache phân tích nghe-nhìn toàn bộ clip")
@@ -1311,7 +1312,7 @@ def analyze_project_media_intel(
     # Upgrade older media caches without transcribing the same source again.
     if ffmpeg_bin:
         for i, (name, entry) in enumerate(results_by_abs.items(), 1):
-            if not entry.get("has_audio") or "foreground_v2" in entry:
+            if not entry.get("has_audio") or ("foreground_v2" in entry and not (complete_profiles and "audio_profile_v1" not in entry)):
                 continue
             _chk_cancel()
             _emit_progress(i, total_n, f"Phân biệt tiếng nói, giai điệu và âm nền · {Path(name).name}")
@@ -1320,7 +1321,8 @@ def analyze_project_media_intel(
                     [ffmpeg_bin, "-v", "error", "-i", name, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
                     timeout=max(45, float(entry.get("duration_sec") or 0)/15), stderr=subprocess.DEVNULL)
                 pcm_arr = np.frombuffer(pcm, dtype=np.float32)
-                entry["foreground_v2"] = detect_foreground_audio(pcm_arr)
+                if "foreground_v2" not in entry:
+                    entry["foreground_v2"] = detect_foreground_audio(pcm_arr)
                 entry["audio_profile_v1"] = compute_audio_energy_profile(pcm_arr, sample_rate=16000)
                 dirty = True
             except (OSError, subprocess.SubprocessError, ImportError, RuntimeError, ValueError) as exc:
