@@ -32,7 +32,8 @@ def register_production_tools(
             return {**idem_map[idem], "replayed": True}
 
         payload = dict(args.get("options") or {})
-        payload.pop("project_id", None)
+        for field in ("project_id", "queue_jobs", "project_configs", "sync", "fast_tweak_payload"):
+            payload.pop(field, None)
         payload["project_ids"] = [proj_dir.name]
         if args.get("aspect_ratio"):
             payload["aspect_ratio"] = str(args["aspect_ratio"])

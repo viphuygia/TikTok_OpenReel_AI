@@ -328,6 +328,57 @@
   </div>
 
   <!-- Auto Create Video Settings Modal -->
+  <style>body:has(#chatgpt-bridge[open]) { overflow-x: clip; contain: paint; }</style>
+  <dialog id="chatgpt-bridge" aria-label="Kết nối ChatGPT" class="m-auto w-[calc(100%-1rem)] max-w-lg max-h-none bg-transparent text-zinc-100 backdrop:bg-black/85 backdrop:backdrop-blur-sm">
+    <div class="flex flex-col max-h-[94dvh] rounded-2xl border border-zinc-700 bg-studio-card shadow-2xl overflow-hidden">
+      <header class="flex items-center justify-between gap-2 px-4 py-3 border-b border-zinc-800">
+        <h3 class="font-semibold text-white">🔌 Kết nối ChatGPT</h3>
+        <button type="button" id="cg-close" class="min-h-11 shrink-0 px-3 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-sm">Đóng</button>
+      </header>
+      <div id="cg-scroll" class="min-h-0 overflow-y-auto p-4 space-y-3 text-sm">
+        <section class="rounded-xl border border-zinc-700 bg-zinc-950/50 p-3 space-y-1 break-words">
+          <div id="cg-machine" class="font-semibold text-cyan-200"></div>
+          <div id="cg-state">Đang kiểm tra máy…</div>
+          <div id="cg-last" class="text-xs text-zinc-400"></div>
+          <button type="button" data-cg="check" class="text-cyan-300 min-h-11">↻ Kiểm tra kết nối</button>
+        </section>
+        <p id="cg-local" hidden class="text-amber-200">Để bảo vệ khóa và xác nhận lệnh, mở http://127.0.0.1:8000 trên máy render.</p>
+        <div id="cg-requests" class="space-y-2"></div>
+        <div id="cg-admin" hidden>
+          <details class="rounded-xl border border-zinc-700 p-3 mb-3">
+            <summary class="cursor-pointer font-semibold">📖 Thiết lập trên máy này</summary>
+            <ol class="list-decimal pl-4 text-zinc-300 space-y-2 mt-3">
+              <li>Cài Tunnel Client của OpenAI cho Windows x64.</li>
+              <li>Tạo <a class="text-cyan-300 underline" href="https://platform.openai.com/settings/organization/tunnels" target="_blank" rel="noreferrer">Tunnel riêng</a> cho máy này, liên kết workspace ChatGPT. Tạo <a class="text-cyan-300 underline" href="https://platform.openai.com/settings/organization/api-keys" target="_blank" rel="noreferrer">khóa runtime</a> có quyền Tunnels Read + Use.</li>
+              <li>Nhập ID và khóa bên dưới, lưu rồi kết nối.</li>
+              <li>Trên ChatGPT Web, mở Plugins → + → Add custom MCP server → Tunnel. Chọn đúng Tunnel, No authentication. Chỉ dùng với workspace tin cậy. Thử hỏi tên máy.</li>
+            </ol>
+          </details>
+          <button type="button" data-cg="install" class="mb-3 w-full rounded-xl border border-cyan-700 bg-cyan-500/10 text-cyan-200 min-h-11">⬇ Cài Tunnel Client</button>
+          <fieldset id="cg-config" class="min-w-0 space-y-3 disabled:opacity-70">
+            <label class="block">🖥️ Tên máy<input id="cg-name" maxlength="48" autocomplete="off" class="block w-full mt-1 bg-zinc-950 rounded-xl border border-zinc-600 px-3 min-h-11 text-base"></label>
+            <label class="block">🔗 Tunnel ID<input id="cg-tunnel" placeholder="tunnel_…" autocomplete="off" spellcheck="false" class="block w-full mt-1 bg-zinc-950 rounded-xl border border-zinc-600 px-3 min-h-11 text-base"></label>
+            <label class="block">🔑 Khóa runtime OpenAI<input id="cg-key" type="password" autocomplete="new-password" class="block w-full mt-1 bg-zinc-950 rounded-xl border border-zinc-600 px-3 min-h-11 text-base"></label>
+            <div class="text-xs text-zinc-400">Khóa được mã hóa theo tài khoản Windows, không đi cùng gói chuyển máy.</div>
+            <button type="button" data-cg="forget" class="text-rose-300 min-h-11">Xóa khóa đã lưu</button>
+            <div id="cg-flags" class="rounded-xl border border-zinc-700 p-3">
+              <div class="font-semibold text-indigo-200">🛡️ Quyền của kết nối</div>
+              <div class="text-xs text-zinc-400 mt-1">Luôn chia sẻ thông số máy, tiến độ và tên tác vụ. Lệnh thay đổi cần duyệt trên PC trong 5 phút.</div>
+            </div>
+          </fieldset>
+        </div>
+      </div>
+      <footer class="shrink-0 border-t border-zinc-800 bg-studio-panel p-3">
+        <div id="cg-note" role="status" class="text-sm text-amber-200 break-words"></div>
+        <div id="cg-actions" hidden><div class="flex gap-2 mt-2">
+          <button type="button" data-cg="save" class="min-h-11 px-3 rounded-xl border border-cyan-700 text-cyan-200 bg-cyan-500/10">💾 Lưu</button>
+          <button type="button" id="cg-link" class="flex-1 min-h-11 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 text-white font-semibold"></button>
+        </div></div>
+      </footer>
+    </div>
+  </dialog>
+  <script defer src="/static/chatgpt-bridge.js"></script>
+
   <div id="auto-pipeline-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-2 sm:p-4">
     <div class="w-full max-w-4xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
       <div class="px-4 sm:px-6 py-3 sm:py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
@@ -2205,6 +2256,7 @@
         </div>
         <button type="button" id="badge-banned-words" onclick="openBannedWordsModal()" title="Quản lý danh sách từ ngữ cấm kỵ toàn App (TikTok Shop)" class="px-2.5 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 transition">🚫 Từ Cấm Kỵ</button>
         <button type="button" id="badge-remote-access" onclick="openRemoteAccessModal()" title="Mở mã QR cho iPhone & Bật/Tắt truy cập Internet qua Cloudflare" class="px-2.5 py-1 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 transition whitespace-nowrap"><span class="sm:hidden">🏠 QR</span><span class="hidden sm:inline">🏠 QR / LAN</span></button>
+        <button type="button" id="cg-open" class="px-2.5 py-1 rounded-full border border-cyan-500/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20">🔌 ChatGPT</button>
         <button type="button" onclick="openExplorer('')" class="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 transition">
           Mở thư mục Dự án
         </button>

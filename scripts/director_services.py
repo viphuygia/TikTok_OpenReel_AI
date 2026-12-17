@@ -392,7 +392,7 @@ class ProductionJobService:
 
     def enqueue_one_click(self, payload: dict[str, Any]) -> dict[str, Any]:
         resp = requests.post(
-            f"{self.base_url}/api/pipeline/one-click",
+            f"{self.base_url}/api/pipeline/run-all",
             json=payload,
             timeout=self.timeout,
         )

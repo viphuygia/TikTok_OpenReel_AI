@@ -161,10 +161,14 @@ App hỗ trợ song song **Workflow A** (bấm 1-Click Auto trên dashboard PC/i
 
 - **Dùng Local STDIO (Antigravity / Codex Desktop — Khuyên dùng vì không mở mạng, độ trễ thấp):**
   - Trỏ cấu hình MCP Client tới file `start_mcp_stdio.bat` (hoặc thêm `--read-only` nếu chỉ muốn AI xem mà không gửi lệnh ghi).
-- **Dùng với ChatGPT Plus (HTTP + OpenAI Secure MCP Tunnel — Tùy chọn):**
-  1. Đảm bảo webapp chính đang chạy ở `http://127.0.0.1:8000`.
-  2. Chạy `start_mcp_http_tunnel.bat` — script tự sinh **Bearer Token** ngẫu nhiên theo phiên và chỉ lắng nghe tại `127.0.0.1:8765`.
-  3. Trỏ OpenAI Secure MCP Tunnel tới `http://127.0.0.1:8765` và dán Bearer Token vào phần xác thực trên ChatGPT. Đóng cửa sổ MCP khi dùng xong.
+- **ChatGPT Web qua [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)**
+  1. Trên từng PC Windows x64, mở `http://127.0.0.1:8000` → 🔌 ChatGPT → Cài Tunnel Client. Bảng này dùng MCP tích hợp. Không chạy thêm file BAT. Bản STDIO và HTTP độc lập chỉ dành cho client tin cậy và không đi qua cơ chế duyệt của dashboard.
+  2. Tạo [Tunnel riêng](https://platform.openai.com/settings/organization/tunnels) cho mỗi máy, liên kết đúng workspace ChatGPT. Tạo khóa runtime giới hạn quyền Tunnels Read + Use. Chỉ nhập khóa trên PC, không dán vào chat. Khóa được bảo vệ bằng Windows DPAPI. Xóa khóa cục bộ không thu hồi khóa trên Platform.
+  3. Đặt tên dễ phân biệt, nhập ID và khóa, chọn quyền → Lưu → Kết nối. Chỉ bật tự kết nối nếu muốn nối lại khi khởi động app ở cổng 8000. Ngắt kết nối dừng phiên hiện tại. Tắt tự kết nối và lưu để giữ trạng thái tắt khi mở lại.
+  4. Trên ChatGPT Web chọn Plugins → + → Add custom MCP server → Tunnel → chọn đúng ID → No authentication. Tunnel Client xác thực riêng với OpenAI và app. Chỉ liên kết workspace tin cậy vì người được dùng plugin sẽ có các quyền đọc đã bật. Làm mới danh sách công cụ sau khi đổi quyền.
+  5. Hỏi “Cho tôi tên máy, Machine ID và hàng đợi”. Đối chiếu trên dashboard. Tunnel sẵn sàng và đã có cuộc gọi công cụ là hai trạng thái riêng. Nếu không thấy Tunnel, kiểm tra liên kết workspace và quyền sử dụng.
+  6. Để điều khiển, ngắt kết nối, bật quyền tương ứng, lưu và kết nối lại. ChatGPT gửi đề nghị kèm Machine ID và mã chống trùng. Mở 🔌 ChatGPT trên PC đích để kiểm tra và duyệt trong 5 phút. Ngắt kết nối hủy các đề nghị chưa duyệt, không hủy render. Chọn cách chạy lại vẫn giữ hàng đợi tạm dừng. Thêm tác vụ khi hàng đợi trống có thể bắt đầu ngay.
+  7. Truy cập qua LAN chỉ xem trạng thái kết nối. Kể cả khi tắt đọc project và lịch sử, thông tin máy, tiến độ và tên tác vụ vẫn có thể được chia sẻ. Quyền đọc project gồm brief và lời thoại gốc. Quyền gửi ảnh, lưu kế hoạch và điều khiển mặc định tắt. Không có công cụ xóa hoặc đặt lại.
 - **Bảo vệ project riêng tư:**
   - Chạy với `--read-only` (hoặc `OPENREEL_MCP_READ_ONLY=1`) để khóa toàn bộ lệnh lưu plan / đẩy hàng đợi.
   - Thêm `"local_only": true` vào `project.json` hoặc `04_workspace/brand_brief.json` của project gia đình nhạy cảm để **chặn gửi bất kỳ khung hình JPEG nào** qua MCP (`get_visual_evidence`).

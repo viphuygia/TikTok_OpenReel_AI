@@ -15,9 +15,9 @@ echo Endpoint : http://127.0.0.1:8765/mcp
 echo Health   : http://127.0.0.1:8765/health
 echo Bearer   : %OPENREEL_MCP_BEARER_TOKEN%
 echo.
-echo De dung voi ChatGPT Web/Plus, hay tro OpenAI Secure MCP Tunnel
-echo toi http://127.0.0.1:8765, nhap URL dang https://^<tunnel-host^>/mcp
-echo va dan Bearer Token o tren. Dong cua so nay hoac Ctrl+C khi xong.
+echo Standalone MCP for trusted local clients only. For ChatGPT use
+echo the ChatGPT button at http://127.0.0.1:8000 instead.
+echo This standalone server does not use dashboard approvals.
 echo ========================================================
 
 "%~dp003_voice_clone\venv\Scripts\python.exe" -m scripts.mcp_server --http --host 127.0.0.1 --port 8765 %*

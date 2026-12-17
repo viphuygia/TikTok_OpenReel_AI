@@ -1,0 +1,162 @@
+(() => {
+  const el = id => document.getElementById('cg-' + id);
+  const modal = document.getElementById('chatgpt-bridge');
+  const button = action => modal.querySelector('[data-cg="' + action + '"]');
+  const flags = {
+    projects: 'Đọc project, brief và lời thoại gốc',
+    history: 'Đọc nhật ký, video và cấu hình xuất',
+    images: 'Gửi ảnh từ project được phép',
+    plans: 'Đề nghị lưu kế hoạch dựng',
+    control: 'Đề nghị điều khiển render và tài nguyên',
+    auto: 'Tự kết nối khi mở app (cổng 8000)'
+  };
+  for (const [id, text] of Object.entries(flags)) {
+    const label = document.createElement('label');
+    label.className = 'flex gap-2 items-center min-h-11';
+    const box = document.createElement('input');
+    box.id = 'cg-' + id;
+    box.type = 'checkbox';
+    box.className = 'w-4 h-4 shrink-0 accent-emerald-500';
+    label.append(box, text);
+    el('flags').append(label);
+  }
+  let busy = false, dirty = false, state, lastRequests = '';
+  function fitViewport() {
+    if (!modal.open) return;
+    const v = window.visualViewport;
+    const w = v?.width || innerWidth, h = v?.height || innerHeight;
+    Object.assign(modal.style, {
+      width: Math.min(512, w - 16) + 'px',
+      left: ((v?.offsetLeft || 0) + w / 2) + 'px',
+      top: ((v?.offsetTop || 0) + h / 2) + 'px',
+      margin: '0', transform: 'translate(-50%,-50%)', right: 'auto', bottom: 'auto'
+    });
+    const size = Math.floor(h * .94) + 'px';
+    if (modal.firstElementChild.style.maxHeight !== size) {
+      modal.firstElementChild.style.maxHeight = size;
+      requestAnimationFrame(centerInput);
+    }
+  }
+  function centerInput() {
+    const field = document.activeElement;
+    if (!modal.contains(field) || !field.matches('input:not([type=checkbox])')) return;
+    const root = el('scroll'), rect = root.getBoundingClientRect();
+    root.scrollTop += field.getBoundingClientRect().top - rect.top - (rect.height - field.offsetHeight) / 2;
+  }
+  modal.addEventListener('focusin', () => requestAnimationFrame(centerInput));
+  window.addEventListener('resize', fitViewport);
+  window.visualViewport?.addEventListener('resize', fitViewport);
+  window.visualViewport?.addEventListener('scroll', fitViewport);
+  function controls() {
+    for (const b of modal.querySelectorAll('button')) b.disabled = busy;
+    el('config').disabled = busy || !!state?.running;
+    for (const id of ['plans', 'images']) {
+      el(id).disabled = !el('projects').checked;
+      if (el(id).disabled) el(id).checked = false;
+    }
+    button('save').hidden = !!state?.running;
+    el('link').disabled = busy || dirty || !state?.installed ||
+      (!state.running && (!state.has_key || !state.tunnel));
+    for (const b of modal.querySelectorAll('button')) b.classList.toggle('opacity-50', b.disabled);
+  }
+  function approvals(rows) {
+    const key = JSON.stringify(rows.map(row => row.id));
+    if (key === lastRequests) return;
+    lastRequests = key;
+    el('requests').replaceChildren();
+    for (const row of rows) {
+      const card = document.createElement('section');
+      card.className = 'rounded-xl p-3 border border-amber-600/50 bg-amber-500/10 text-amber-100';
+      const details = document.createElement('pre');
+      details.className = 'text-xs my-2 whitespace-pre-wrap break-all max-h-40 overflow-auto';
+      details.textContent = JSON.stringify(row.args, null, 2);
+      card.append('⚠️ ' + row.label + (row.project ? ' · ' + row.project : ''), details);
+      for (const [op, label] of [['deny','Từ chối'],['approve','Duyệt lệnh']]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'min-h-11 px-3 mr-2 rounded-lg border border-amber-600/50 bg-zinc-900';
+        b.textContent = label;
+        b.dataset.cg = op;
+        b.dataset.id = row.id;
+        card.append(b);
+      }
+      el('requests').append(card);
+    }
+  }
+  function render(s, load) {
+    state = s;
+    el('machine').textContent = [s.name, s.machine_id, s.gpu, s.ip].filter(Boolean).join(' · ');
+    el('state').textContent = 'MCP ' + (s.running ? 'đang bật' : 'đang tắt') + ' · ' +
+      (!s.installed ? 'Chưa cài Tunnel Client' : s.ready ? '🟢 Tunnel sẵn sàng' :
+       s.running ? '🟡 Chưa sẵn sàng, kiểm tra mạng và quyền Tunnel' : 'Đã cài Tunnel Client');
+    el('last').textContent = s.last_call ? 'Yêu cầu MCP gần nhất · ' + new Date(s.last_call * 1000).toLocaleString('vi-VN') : 'Chưa nhận yêu cầu MCP trong phiên này.';
+    el('local').hidden = s.admin;
+    el('admin').hidden = el('actions').hidden = !s.admin;
+    if (load) {
+      dirty = false;
+      for (const id of Object.keys(flags)) el(id).checked = s[id];
+      el('name').value = s.name;
+      el('tunnel').value = s.tunnel;
+      el('key').value = '';
+    }
+    el('key').placeholder = s.has_key ? 'Đã lưu · để trống để giữ nguyên' : 'sk-…';
+    button('forget').hidden = !s.has_key;
+    button('install').hidden = s.running;
+    button('install').textContent = s.installed ? '↻ Cài lại Tunnel Client' : '⬇ Cài Tunnel Client';
+    el('link').dataset.cg = s.running ? 'disconnect' : 'connect';
+    el('link').textContent = s.running ? 'Ngắt kết nối' : '🔌 Kết nối';
+    approvals(s.pending);
+    if (!dirty) el('note').textContent = s.note || (s.running ? 'Ngắt kết nối để sửa quyền.' : '');
+  }
+  async function run(action, id) {
+    if (busy) return;
+    if (action === 'forget' && !confirm('Xóa khóa runtime trên máy này và tắt tự kết nối?')) return;
+    if (action === 'approve' && !confirm('Thực hiện trên ' + state.name + ' · ' + state.machine_id + '?')) return;
+    busy = true;
+    controls();
+    const read = ['open','check','poll'].includes(action);
+    const body = {action, id};
+    if (action === 'save') {
+      for (const k of Object.keys(flags)) body[k] = el(k).checked;
+      for (const k of ['name','key','tunnel']) body[k] = el(k).value;
+    }
+    if (action !== 'poll') el('note').textContent = action === 'install' ? 'Đang tải và xác minh bộ cài…' : 'Đang xử lý…';
+    try {
+      const res = await fetch('/api/chatgpt/' + (read ? 'status' : 'manage'), read ? {cache:'no-store'} :
+        {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Không thể thực hiện.');
+      render(data, ['open','save','forget'].includes(action));
+      if (dirty) el('note').textContent = 'Còn thay đổi chưa lưu.';
+      else if (action === 'check') el('note').textContent = 'Đã kiểm tra ' + new Date().toLocaleTimeString() + ' · ' + data.note;
+    } catch (err) {
+      el('note').textContent = '⚠️ ' + err.message;
+    } finally {
+      busy = false;
+      controls();
+    }
+  }
+  el('config').oninput = () => {
+    dirty = true;
+    el('note').textContent = 'Còn thay đổi chưa lưu.';
+    controls();
+  };
+  modal.onclick = e => {
+    const b = e.target.closest('[data-cg]');
+    if (b) run(b.dataset.cg, b.dataset.id);
+  };
+  el('open').onclick = () => {
+    if (busy) return;
+    el('admin').hidden = el('actions').hidden = true;
+    el('scroll').scrollTop = 0;
+    approvals([]);
+    modal.showModal();
+    fitViewport();
+    run('open');
+  };
+  el('close').onclick = () => modal.close();
+  modal.onclose = () => { el('key').value = ''; };
+  setInterval(() => {
+    if (modal.open && !document.hidden && state?.running && !busy) run('poll');
+  }, 5000);
+})();

@@ -1,7 +1,7 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-17 · Theo dõi mốc code: commit `4c26066` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-17 · MCP ChatGPT đợt 1–2 sau mốc `0461d25` trên nhánh `main`.
 
 ---
 
@@ -30,6 +30,9 @@
 ---
 
 ## 3. Bản Đồ Kiến Trúc & File Chính
+
+- **ChatGPT trên nhiều máy** — `scripts/webapp/chatgpt_bridge.py`, `scripts/mcp_server/managed.py`, `scripts/webapp/static/chatgpt-bridge.js`. Mỗi máy một Tunnel riêng, cài client Windows x64 v0.0.23 có kiểm SHA-256. Quản lý và duyệt qua localhost, LAN chỉ xem trạng thái. Đọc mục 9 của HUONG_DAN_TINH_NANG.md để kết nối. Các client STDIO/HTTP độc lập vẫn dùng bộ 9 công cụ riêng. Đường dẫn tạo việc đúng là POST /api/pipeline/run-all.
+- Máy lưu ID, quyền, khóa DPAPI và sổ chống trùng SQLite ở `%LOCALAPPDATA%\OpenReel\<mã thư mục>` ngoài repo, không chuyển theo gói cấu hình. Đổi thư mục app cần thiết lập lại. Lệnh ghi chờ duyệt trên PC tối đa 5 phút, kiểm tra lại máy/tác vụ, dùng các hàm pipeline hiện có. Tắt mặc định ảnh, ghi kế hoạch, điều khiển và tự kết nối. Xem test `scripts/test_chatgpt_bridge.py`.
 
 - **Dashboard & Cấu hình:**
   - [scripts/webapp/app.py](scripts/webapp/app.py) — FastAPI backend, queue/history, cấu hình project, API kho sticker, face privacy, xuất video.
@@ -112,6 +115,8 @@ Các file sau đang hoặc có thể tồn tại cục bộ trên máy làm vi�
 ---
 
 ## 7. Hạng Mục Đang Theo Dõi / Kiểm Chứng Thêm
+
+- Cần xác minh kết nối ChatGPT thật bằng hai Tunnel và hai tài khoản máy Windows sau khi người dùng cấu hình. Chưa tự điều phối nhiều máy hay chuyển nguyên liệu. Khi đổi bản Tunnel Client cần kiểm tra lại cờ CLI và cập nhật cả hai hash trong chatgpt_bridge.py.
 
 1. Kiểm chứng thực tế bản `4c26066` trên **iPhone Safari thật qua LAN** (trước đó mới kiểm trên giả lập Playwright `390×844`).
 2. Đo thực nghiệm mức tiết kiệm AI/token thực tế giữa các job có bật `narration_alignment` và `media_intel_v2`.

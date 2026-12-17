@@ -13416,10 +13416,16 @@ def api_save_pipeline_defaults(payload: dict[str, Any]):
 
 @app.post("/api/pipeline/stop")
 def api_pipeline_stop(req: PipelineStopReq):
+    return _stop_pipeline(req)
+
+
+def _stop_pipeline(req, expected_id=None):
     mode = str(req.mode or "after_current").strip().lower()
     if mode not in ("after_current", "immediate"):
         raise HTTPException(status_code=400, detail="mode phải là 'after_current' hoặc 'immediate'.")
     with PIPELINE_LOCK:
+        if expected_id and (PIPELINE_STATE.get("active_job") or {}).get("id") != expected_id:
+            raise HTTPException(409, "Tác vụ đang chạy đã thay đổi.")
         if not PIPELINE_STATE.get("running"):
             return {"ok": True, "already_stopped": True, **json.loads(json.dumps(PIPELINE_STATE))}
         kept = len(LIVE_PIPELINE_QUEUE)
@@ -13454,7 +13460,13 @@ def api_pipeline_stop(req: PipelineStopReq):
 
 @app.post("/api/pipeline/resume")
 def api_pipeline_resume():
+    return _resume_pipeline()
+
+
+def _resume_pipeline(expected_id=None):
     with PIPELINE_LOCK:
+        if expected_id and (not LIVE_PIPELINE_QUEUE or LIVE_PIPELINE_QUEUE[0]["id"] != expected_id):
+            raise HTTPException(409, "Đầu hàng đợi đã thay đổi.")
         if PIPELINE_STATE.get("running"):
             raise HTTPException(status_code=409, detail="Pipeline đang chạy rồi.")
         if not LIVE_PIPELINE_QUEUE:
@@ -17369,3 +17381,7 @@ def api_delete_project_outputs_batch(payload: dict[str, Any]):
         "deleted_count": int(deleted_count),
         "freed_mb": round(float(freed_bytes) / (1024.0 * 1024.0), 2),
     }
+
+
+from webapp import chatgpt_bridge
+chatgpt_bridge.register(sys.modules[__name__])
