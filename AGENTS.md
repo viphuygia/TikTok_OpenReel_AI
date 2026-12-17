@@ -10,3 +10,9 @@
 - Với tác vụ lập trình, ưu tiên thay đổi nhỏ nhất giải quyết trọn yêu cầu và tái sử dụng cấu trúc, thành phần có sẵn. Kiểm tra qua các thao tác người dùng thường dùng và các luồng liên quan, nhất là cấu hình, hàng đợi, dữ liệu đã lưu và xuất video.
 - Chỉ kích hoạt Ponytail cho tác vụ lập trình trong repo khi người dùng yêu cầu dùng Ponytail cho tác vụ đó. Dùng `full` nếu người dùng không chỉ định mức. Quy ước này chỉ áp dụng trong phiên phát triển dự án.
 - Yêu cầu chỉ “đánh giá” thì đọc và phân tích. Chờ người dùng yêu cầu triển khai trước khi sửa tệp.
+
+## Đồng bộ ngữ cảnh (Codex ↔ Antigravity)
+
+- Đầu phiên làm việc mới, đọc [PROJECT_STATE.md](PROJECT_STATE.md) để nắm nhanh trạng thái kiến trúc, commit gần nhất, các file cục bộ không được đụng và hạng mục đang theo dõi.
+- Sau mỗi đợt triển khai có thay đổi tính năng lớn, kiến trúc hoặc quy trình mới, cập nhật lại [PROJECT_STATE.md](PROJECT_STATE.md) trước khi commit.
+- Không tự ý restart server khi đang render và không commit/revert dữ liệu người dùng được liệt kê trong [PROJECT_STATE.md](PROJECT_STATE.md).

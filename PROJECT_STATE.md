@@ -1,0 +1,129 @@
+# PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
+
+> **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
+> **Cập nhật lần cuối:** 2026-12-17 · Theo dõi mốc code: commit `4c26066` trên nhánh `main`.
+
+---
+
+## 1. Thông Tin Dự Án & Môi Trường Chạy
+
+- **Repository:** `https://github.com/viphuygia/TikTok_OpenReel_AI`
+- **Nhánh chính:** `main`
+- **Hệ điều hành & Shell:** Windows (`PowerShell 5.1`, không dùng `&&` / `||`; dùng `;` và kiểm tra `$LASTEXITCODE`).
+- **Python môi trường ảo:** `.\03_voice_clone\venv\Scripts\python.exe`
+- **Web Dashboard:** Chạy tại `http://0.0.0.0:8000` (người dùng thường điều khiển từ PC và **iPhone Safari qua LAN**).
+- **Lệnh chạy server (chỉ chạy khi chưa có server):**
+  ```powershell
+  .\03_voice_clone\venv\Scripts\python.exe -m uvicorn scripts.webapp.app:app --host 0.0.0.0 --port 8000
+  ```
+
+---
+
+## 2. Quy Ước Làm Việc Bắt Buộc (Cả Codex & Antigravity)
+
+1. Khi người dùng nói **"đánh giá"**, **"nghiên cứu"**, **"kiểm tra"**: **CHỈ** đọc, phân tích, tìm nguyên nhân và đề xuất. **TUYỆT ĐỐI KHÔNG** sửa file, không commit, không chạy render thử.
+2. Khi người dùng nói **"OK, triển khai"**: thực hiện đúng kế hoạch đã thống nhất, chạy kiểm thử (unit test + kiểm tra giao diện PC & giả lập iPhone nếu sửa UI), cập nhật lại `PROJECT_STATE.md` khi có thay đổi kiến trúc/tính năng lớn, rồi commit và push `origin/main`.
+3. **Không tự ý restart server** khi pipeline đang render; không chạm vào hàng đợi, checkpoint, `projects/` và video đã xuất của người dùng.
+4. Đọc [AGENTS.md](AGENTS.md) và [DESIGN.md](DESIGN.md) trước mọi thay đổi giao diện (`#auto-pipeline-modal` là khung tham chiếu chuẩn).
+5. Không tự ý thay đổi những tính năng ngoài phạm vi đã thống nhất; chủ động phản biện và báo lỗi liên quan nếu phát hiện.
+
+---
+
+## 3. Bản Đồ Kiến Trúc & File Chính
+
+- **Dashboard & Cấu hình:**
+  - [scripts/webapp/app.py](scripts/webapp/app.py) — FastAPI backend, queue/history, cấu hình project, API kho sticker, face privacy, xuất video.
+  - [scripts/webapp/static/index.html](scripts/webapp/static/index.html) — Toàn bộ giao diện Dashboard (PC + iPhone Safari), `#auto-pipeline-modal`, Tab 11 Kho Sticker, Nhật ký & Kho Video.
+  - [scripts/webapp/settings_transfer.py](scripts/webapp/settings_transfer.py) — Export/Import cấu hình và giọng mẫu khi chuyển máy.
+  - [DESIGN.md](DESIGN.md) — Chuẩn dark theme, icon, màu chức năng, layout `#auto-pipeline-modal`.
+- **AI Provider & Lõi Đạo Diễn:**
+  - [scripts/ai_provider.py](scripts/ai_provider.py) & [scripts/ai_cli.py](scripts/ai_cli.py) — Gọi Codex CLI, Antigravity (`agy`), Gemini API, Persistent Codex App Server (feature-flagged, hard-kill fallback).
+  - [scripts/director_services.py](scripts/director_services.py) — Facade dùng chung (`project_tools`, `media_tools`, `director_tools`, `production_tools`) có khóa an toàn theo project.
+  - [scripts/style_dna.py](scripts/style_dna.py) — Style DNA, phân biệt kịch bản/giao diện.
+- **Modular MCP Server (9 tools · tùy chọn):**
+  - `scripts/mcp_server/` (`__init__.py`, `__main__.py`, `server.py`, `project_tools.py`, `media_tools.py`, `director_tools.py`, `production_tools.py`, `security.py`).
+  - [start_mcp_stdio.bat](start_mcp_stdio.bat) (local STDIO) & [start_mcp_http_tunnel.bat](start_mcp_http_tunnel.bat) (HTTP Bearer Token cho OpenAI Secure MCP Tunnel).
+- **Pipeline Video, Giọng Đọc, Che Mặt & Sticker:**
+  - [scripts/longform_vlog.py](scripts/longform_vlog.py) — Dựng Vlog dài (chọn cảnh, chia chương, B-roll, âm thanh Auto-Duck, Series).
+  - [scripts/narration_alignment.py](scripts/narration_alignment.py) — Đối chiếu lời AI theo hình ảnh/contact sheet.
+  - [scripts/voice_engine.py](scripts/voice_engine.py) — F5-TTS Vietnamese Voice Clone, Edge TTS, Voice Persona (gán nhân vật + chống tráo giọng).
+  - [scripts/face_privacy.py](scripts/face_privacy.py) — Nhận diện & che mặt/biển số; `DEFAULT_FACE_PRIVACY_CONFIG` dùng `style="emoji"`, `icon="random_person"`.
+  - [scripts/sticker_studio.py](scripts/sticker_studio.py) — Xử lý sticker ảnh thật viền trắng, nạp sticker động (`.json` Lottie / `.webp` / `.gif`), 6 hiệu ứng động, đồng bộ Google Noto.
+  - `remotion_studio/src/components/SharedLottieSticker.tsx` & `remotion_studio/src/templates/vlog/{VlogSpeakerBadge.tsx,types.ts}` — Render sticker & badge nhân vật trong Remotion/Vlog.
+
+---
+
+## 4. Tóm Tắt Các Nâng Cấp Lớn Gần Nhất (`0da166d` → `4c26066`)
+
+> Giai đoạn từ `0da166d` đến `4c26066` (21 commit) đã hoàn tất và đã push lên `origin/main`:
+
+- **Ổn định nền & chống mất dữ liệu (`260f9cd`, `48432fd`, `1688b9e`, `dcf981f`):**
+  - Đổi viền lấp video dọc trong khung ngang sang nền đen chuẩn pillarbox (`260f9cd`).
+  - Lưu `pipeline_queue_state.json` & `pipeline_job_history.json` bằng `flush()` + `os.fsync()`, có backup xoay vòng và tự cắt phần JSON lỗi nếu sập nguồn (`48432fd`).
+  - Làm rõ thông báo mất kết nối Safari LAN (`1688b9e`) và tạo [HUONG_DAN_TINH_NANG.md](HUONG_DAN_TINH_NANG.md) để tra cứu nhanh bằng Gemini Chat (`dcf981f`).
+- **Series & Hook Vlog GenZ (`17e9d37`, `f9dfc75`):**
+  - Đồng bộ cấu hình che mặt giữa các điểm vào, khóa nhận diện Series và cải thiện hook mở đầu `vlog_genz` (`17e9d37`).
+  - Tự sinh tiêu đề tập Series đồng nhất và đồng bộ cấu hình mặc định lúc xuất (`f9dfc75`).
+- **AI Core & MCP Phase 0–3 (`457dd37` → `0fe0c94`):**
+  - Tách `ai_provider.py` khỏi `app.py` (`457dd37`), tạo facade `director_services.py` (`07b9a49`), bổ sung Media Intel v2 audio energy profile & inspection sheet (`0f4fe94`).
+  - Thêm Persistent Codex App Server có feature-flag + hard-kill fallback (`0b6494e`).
+  - Xây dựng Modular 9-tool Thin MCP Server + bảo mật project-scoped / `local_only` / audit log (`5f9807f`), script STDIO & HTTP (`edb3678`), chuẩn hóa MCP job payload & tách `mcp_director_plan` (`0fe0c94`).
+- **Sticker Studio, Voice Persona & Kho Video (`52beb75` → `391a511`):**
+  - Sticker ảnh thật viền trắng + gán nhân vật cho giọng đọc + anti-swap guard chống tráo giọng nam/nữ (`52beb75`).
+  - Thêm Tab 11 Kho Sticker, chọn sticker A/B ngay trong modal tạo video và lưu nháp chống mất khi bấm nhầm ra ngoài (`da886f2`).
+  - Sửa 5 lỗi render sticker clip, hỗ trợ xem trước dạng động, lọc theo nhóm, tải lên trực tiếp & đồng bộ Google Noto (`e54a996`).
+  - Hiện badge Vibe trên thẻ output Kho Video & bộ lọc theo Vibe (`9004fcf`).
+  - Phân trang **10 sticker động/trang** kèm nút Trước/Sau (`17cc4e4`); bỏ gọi `/api/stickers` lúc boot và sửa lỗi tự nhảy tab khi tải lại (`391a511`).
+- **Sửa lỗi FFmpeg & Đồng bộ cấu hình mới nhất (`6054bb5`, `4c26066`):**
+  - Sửa deadlock FFmpeg `[a_master]`, ghi file xuất nguyên tử qua `.part.mp4`, thêm 6 hiệu ứng sticker động, kéo dài thời lượng hiện sticker nhân vật lên `2.85s` và dọn gọn Tab 11 (`6054bb5`).
+  - Đặt mặc định che mặt là `😎 Dán Sticker Emoji` + `🎲 Random tất cả icon theo từng người`, tách che mặt theo từng project (bỏ khỏi `PIPELINE_DEFAULT_KEYS`, nhận diện cả `faces.json` cũ đã tùy chỉnh qua `has_saved_config`).
+  - Trải phẳng `face_blur_*` / `plate_blur_*` khi mở `✏️ Sửa toàn bộ & Hậu kỳ` (`api_load_output_full_config`), tự làm mới danh sách mỗi lần mở bảng chọn sticker (không cần F5), và lưu/khôi phục bản nháp qua F5 cho cả Tạo mới lẫn `✏️ Sửa toàn bộ & Hậu kỳ` (`openreel_auto_modal_edit_draft_v1::<projectId>::<outputName>`) (`4c26066`).
+
+---
+
+## 5. Lệnh Kiểm Thử Chuẩn
+
+- **Unit test Python (chạy riêng file liên quan hoặc cả nhóm trước khi commit):**
+  ```powershell
+  .\03_voice_clone\venv\Scripts\python.exe -m unittest scripts/test_speaker_persona_and_stickers.py -v
+  ```
+  Các file test chính trong `scripts/`:
+  - `test_speaker_persona_and_stickers.py`, `test_series_and_genz_hook.py`, `test_pipeline_state_recovery.py`
+  - `test_ai_provider.py`, `test_director_services.py`, `test_media_intel_v2.py`, `test_mcp_server.py`
+  - `test_longform_narration_alignment.py`, `test_longform_portrait_layout.py`, `test_longform_speaker_stickers.py`, `test_face_emoji_mask.py`
+  - `test_gpu_runtime.py`, `test_settings_transfer.py`, `test_settings_reset.py`
+- **Kiểm tra giao diện (khi sửa HTML/JS/CSS):**
+  - Dùng Playwright (`playwright-cli` hoặc script tạm) kiểm tra trên **PC `1280×800`** và **giả lập iPhone `390×844`**, kiểm tra console `0 errors`, không tràn ngang `#auto-pipeline-modal`, kiểm tra thao tác cuộn/lưu/khôi phục nháp; ghi rõ trong báo cáo nếu chưa kiểm trên iPhone thật.
+
+---
+
+## 6. Dữ Liệu Cục Bộ — TUYỆT ĐỐI KHÔNG Commit / Revert
+
+Các file sau đang hoặc có thể tồn tại cục bộ trên máy làm việc (dữ liệu cá nhân, giọng mẫu, tài sản media người dùng tự đồng bộ, file build):
+- `03_voice_clone/**/*.txt` (nội dung giọng mẫu)
+- `global_banned_words.json`
+- `06_assets_audio/bgm/*`, `06_assets_audio/sfx_*.wav`, `VlogIntro`, `VlogOutro`
+- `assets/animated_stickers/*`, `assets/lottie_stickers/*`, `assets/stickers/*`
+- `remotion_studio/src/components/lottieStickerManifest.ts` (đồng bộ Noto cục bộ), `remotion_studio/build/`
+- `projects/`, `scripts/test_script_craft.py`
+
+> Luôn dùng `git add <file_cụ_thể>` và kiểm tra `git diff --cached --stat` trước khi commit. Tuyệt đối không dùng `git add -A` hay `git checkout -- .`.
+
+---
+
+## 7. Hạng Mục Đang Theo Dõi / Kiểm Chứng Thêm
+
+1. Kiểm chứng thực tế bản `4c26066` trên **iPhone Safari thật qua LAN** (trước đó mới kiểm trên giả lập Playwright `390×844`).
+2. Đo thực nghiệm mức tiết kiệm AI/token thực tế giữa các job có bật `narration_alignment` và `media_intel_v2`.
+3. Tiếp tục theo dõi độ phủ lời chế độ **🔥 Dồn dập**, độ chính xác che mặt nhỏ/nghiêng/chuyển động nhanh và tối ưu tránh tải lại model GPU/VRAM không cần thiết.
+
+---
+
+## 8. Prompt Ngắn Khi Chuyển Phiên (Codex ↔ Antigravity)
+
+Copy 3 dòng dưới đây để mở phiên mới trên Codex hoặc quay lại Antigravity:
+
+```text
+Hãy đọc AGENTS.md, DESIGN.md và PROJECT_STATE.md để nắm toàn bộ quy ước, kiến trúc và trạng thái mới nhất của repo TikTok_OpenReel_AI.
+Chưa sửa code ngay — hãy kiểm tra git status, HEAD hiện tại và báo xác nhận đã tiếp quản xong ngữ cảnh để tôi giao việc tiếp.
+```

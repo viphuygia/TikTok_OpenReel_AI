@@ -1,6 +1,6 @@
 # Hướng Dẫn Tính Năng & Từ Điển Chỉ Số — TikTok OpenReel AI
 
-> **Cập nhật theo mã nguồn:** sau commit `dcf981f` (2026-12-15 · đồng bộ Series, đồng bộ Che mặt & nâng cấp Hook `vlog_genz`)  
+> **Cập nhật theo mã nguồn:** sau commit `4c26066` (2026-12-17 · Kho Sticker & 6 hiệu ứng động, Voice Persona chống tráo giọng, mặc định Che mặt Emoji + Random theo từng project, giữ nháp F5 khi sửa hậu kỳ)  
 > **Mục đích tài liệu:** Dùng để tra cứu nhanh cách hoạt động, ý nghĩa các nút bấm và thông số trên giao diện Dashboard của **TikTok OpenReel AI**, hoặc đính kèm cho **Gemini Chat / Gemini Gem** giải đáp trực tiếp mà không cần đọc mã nguồn.
 >
 > **Quy tắc dành cho AI đọc tài liệu này:**
@@ -169,3 +169,20 @@ App hỗ trợ song song **Workflow A** (bấm 1-Click Auto trên dashboard PC/i
   - Chạy với `--read-only` (hoặc `OPENREEL_MCP_READ_ONLY=1`) để khóa toàn bộ lệnh lưu plan / đẩy hàng đợi.
   - Thêm `"local_only": true` vào `project.json` hoặc `04_workspace/brand_brief.json` của project gia đình nhạy cảm để **chặn gửi bất kỳ khung hình JPEG nào** qua MCP (`get_visual_evidence`).
   - Lịch sử mọi tool call qua MCP được ghi tóm tắt (không ghi token hay dữ liệu ảnh) tại `logs/mcp_audit.jsonl`.
+
+---
+
+## 10. Kho Sticker (Tab 11), Nhân Vật Giọng Đọc, Lọc Vibe & Đồng Bộ Cấu Hình (`52beb75` → `4c26066`)
+
+- **Kho Sticker Nhân Vật & Sticker Động (Tab 11):**
+  - Tạo **Sticker Ảnh Thật Viền Trắng** từ ảnh tách nền (hỗ trợ viền dày 12px/tùy chỉnh) và nạp trực tiếp sticker động (`.json` Lottie / `.webp` / `.gif`), kèm **6 hiệu ứng động** (lắc lắc, nảy, bay…) áp dụng khi dựng clip.
+  - **Kho Sticker Động Lottie** hỗ trợ phân trang gọn **10 sticker/trang** (nút Trước/Sau để tránh quá tải trình duyệt PC yếu), lọc theo nhóm (*Biểu cảm*, *Động vật*, *Tay & Người*, *Đồ ăn*, *Du lịch & Thiên nhiên*, *Hiệu ứng & Khác*), tìm theo từ khóa tiếng Việt/emoji/mã, bật/tắt **Xem động**, ẩn màu da trùng, và **Đồng bộ thêm từ Google Noto**.
+  - Bảng chọn sticker trong hộp cài đặt tự gọi làm mới dữ liệu mỗi lần mở (và có nút làm mới `🔄`), tải sticker mới lên không cần F5 lại trang; dashboard cũng không còn tự tải nặng `/api/stickers` khi vừa mở app.
+- **Voice Persona (Gán nhân vật & chống tráo giọng):**
+  - Cho phép gắn **tên nhân vật** và **sticker đại diện** trực tiếp theo từng giọng đọc (ví dụ phân biệt rõ giọng chính/phụ như `Vy` và `Huy`) ngay trong cấu hình giọng, giữ khớp giọng nam/nữ trong clip đối thoại (anti-swap guard), và kéo dài thời lượng hiện sticker nhân vật lên `2.85s` để người xem kịp nhìn rõ.
+- **Kho Video & Độ ổn định xuất:**
+  - Thẻ video trong Kho Video hiển thị **badge Vibe** và hỗ trợ **lọc theo Vibe** để dễ đối chiếu nhiều bản dựng.
+  - Video xuất được ghi nguyên tử qua file tạm `.part.mp4` (chỉ đổi tên thành `.mp4` khi hoàn tất, tránh file lỗi dở dang) và đã khắc phục lỗi nghẽn FFmpeg `[a_master]`.
+- **Che Mặt Theo Từng Project & Giữ Nháp Khi F5:**
+  - Mặc định che mặt chuyển sang **`😎 Dán Sticker Emoji`** + **`🎲 Random tất cả icon theo từng người`**, đồng thời tách riêng cấu hình che mặt theo từng project (không bị cấu hình chung cũ ghi đè sang project khác).
+  - Khi bấm **`✏️ Sửa toàn bộ & Hậu kỳ`** trên một video đã xuất, toàn bộ tùy chọn che mặt (`Kiểu che mặt`, `Sticker/icon`, `Giữ che`…) được đồng bộ đúng với video đó; mọi chỉnh sửa (kể cả nội dung từng câu thoại/chương) đều được tự lưu nháp theo từng video vào trình duyệt để **F5 không bị mất** và tự dọn sạch sau khi đẩy vào hàng đợi.
