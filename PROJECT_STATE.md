@@ -1,11 +1,14 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-17 · MCP ChatGPT v2 sau mốc `0df3a96` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-17 · Vòng đời Secure MCP Tunnel sau mốc `523ba42` trên nhánh `main`.
 
 ---
 
 ## Trạng thái MCP tích hợp v2
+
+- `scripts/webapp/tunnel_lifetime.py` dùng Windows Job Object có tên theo Tunnel ID để ngăn hai phiên trên cùng máy và tự đóng client khi server thoát. Khi kết nối, psutil chỉ dọn client mất tiến trình cha đúng file của bản cài, tham số bridge và Tunnel ID. Nếu còn chủ quản hoặc thuộc bản cài khác, báo xung đột. Không dùng chung Tunnel ID giữa hai máy. Không tác động cloudflared.
+- Nếu thấy 403, xem thông báo trong 🔌 ChatGPT và đối chiếu lần nhận tools/list. Khóa phiên cũ có thể gây 403 dù Tunnel vẫn liên lạc được với OpenAI. Kiểm thử trên Windows bằng test_tunnel_lifetime và test_chatgpt_bridge.
 
 - Mỗi PC khởi tạo danh sách theo quyền khi kết nối. Sáu công tắc cũ bật cho 39 tool, thêm Internet thành 42. Auto chỉ tự kết nối. So sánh manifest, thời điểm tools/list với plugin trước khi chẩn đoán. Xem hướng dẫn mục 9.
 - `scripts/mcp_server/catalog.py` lấy schema từ pipeline và preset. `plans.py` kiểm tra và lưu từng revision vào 04_workspace/mcp_plans. `production.py` chốt cấu hình theo project, dùng đường run-all có sẵn. Job có director_plan_id khóa lời, kiểm lại nguồn lúc chạy. V1 chỉ tham khảo. Chưa hỗ trợ khóa timecode từng cảnh.

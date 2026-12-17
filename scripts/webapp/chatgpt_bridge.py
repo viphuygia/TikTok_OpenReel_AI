@@ -1,6 +1,6 @@
 """Optional per-install ChatGPT tunnel. No network or subprocess until enabled."""
 import ctypes
-from . import mcp_access
+from . import mcp_access, tunnel_lifetime
 from .mcp_tasks import Tasks, REMOTE
 import hashlib
 import io
@@ -78,6 +78,8 @@ class Bridge(Tasks):
         self.exe = home / "tunnel-client.exe"
         self.audit = AuditLogger(api.PROJECT_ROOT / "logs" / "mcp_audit.jsonl")
         self.proc = self.secret = self.rpc = None
+        self.job = None
+        self.auth_failed = False
         self.note = ""
         self.last_call = 0
         self.pending = {}
@@ -135,12 +137,18 @@ class Bridge(Tasks):
         self.last_list = 0
         self.pending.clear()
         self.last_call = 0
-        if self.proc and self.proc.poll() is None:
+        self.auth_failed = False
+        if self.job:
+            self.job.close()
+            self.job = None
+        elif self.proc and self.proc.poll() is None:
             self.proc.terminate()
+        if self.proc and self.proc.poll() is None:
             try:
                 self.proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+                self.proc.wait(timeout=3)
         self.proc = None
         self.note = "Đã ngắt kết nối."
 
@@ -165,7 +173,7 @@ class Bridge(Tasks):
             args = [str(self.exe), "run", "--control-plane.tunnel-id", self.settings["tunnel"],
                     "--health.listen-addr", f"127.0.0.1:{self.health}",
                     "--mcp.server-url", f"http://127.0.0.1:{port}/api/chatgpt/mcp",
-                    "--mcp.extra-headers", "X-OpenReel-Bridge: env:OPENREEL_BRIDGE"]
+                    "--mcp.extra-headers", tunnel_lifetime.HEADER]
             effective = self.settings.copy()
             policy = MCPSecurityConfig.from_env(self.api.PROJECT_ROOT)
             if policy.read_only:
@@ -180,10 +188,24 @@ class Bridge(Tasks):
                         raise ValueError("Phiên kết nối đã thay đổi.")
                     return self.propose(action,args)
             self.rpc = managed.dispatcher(self.api, effective, propose, self.audit, self)
-            self.proc = subprocess.Popen(args, env=env, cwd=self.home, stdin=subprocess.DEVNULL,
-                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            self.secret = secret
+            try:
+                self.job = tunnel_lifetime.TunnelJob(self.settings["tunnel"])
+                count = tunnel_lifetime.retire_orphans(self.exe, self.settings["tunnel"])
+                if count:
+                    self.note = f"Đã đóng {count} Tunnel Client cũ mất kết nối với app. " + self.note
+                self.proc = subprocess.Popen(args, env=env, cwd=self.home, stdin=subprocess.DEVNULL,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                             creationflags=subprocess.CREATE_NO_WINDOW)
+                self.job.attach(self.proc)
+                self.secret = secret
+            except Exception as exc:
+                # If assignment failed, closing the empty job cannot stop this client.
+                if self.proc and self.proc.poll() is None:
+                    self.proc.terminate()
+                self.stop()
+                if isinstance(exc, ValueError):
+                    raise
+                raise ValueError("Không khởi chạy được Tunnel Client có bảo vệ. Kiểm tra quyền Windows và psutil.") from exc
 
     def running(self):
         return self.proc is not None and self.proc.poll() is None
@@ -207,7 +229,13 @@ class Bridge(Tasks):
                             note = "Chưa liên lạc được với OpenAI. Kiểm tra Tunnel ID, quyền Read + Use và kết nối HTTPS."
                 except requests.RequestException:
                     pass
+            if running and self.auth_failed:
+                ready = False
+                note = "⚠️ MCP từ chối xác thực (403). Kiểm tra Tunnel Client trùng và kết nối lại trên PC."
             if self.proc and not running:
+                if self.job:
+                    self.job.close()
+                    self.job = None
                 note = f"Tunnel Client đã thoát (mã {self.proc.returncode}). Kiểm tra khóa, Tunnel ID và quyền Use."
             rpc = self.rpc if running else None
             return {**self.settings, "admin": admin, "last_list":self.last_list,
@@ -223,6 +251,7 @@ class Bridge(Tasks):
         with self.lock:
             if not self.secret or not secrets.compare_digest(secret.encode(), self.secret.encode()) or not self.running():
                 raise HTTPException(403)
+            self.auth_failed = False
             if payload.get("method") == "tools/call":
                 self.last_call = int(time.time())
             if payload.get("method") == "tools/list":
@@ -246,6 +275,8 @@ def register(api, home=None):
         if bridge.settings["auto"]:
             try:
                 bridge.connect()
+            except ValueError as exc:
+                bridge.note = str(exc)[:240]
             except Exception:
                 bridge.note = "Không tự kết nối được. Kiểm tra bộ cài, khóa và Tunnel ID."
 
@@ -318,8 +349,11 @@ def register(api, home=None):
         if not local(request) or request.headers.get("origin") or not bridge.secret:
             raise HTTPException(403)
         secret = request.headers.get("x-openreel-bridge", "")
-        if not secrets.compare_digest(secret.encode(), bridge.secret.encode()):
-            raise HTTPException(403)
+        with bridge.lock:
+            if not bridge.secret or not secrets.compare_digest(secret.encode(), bridge.secret.encode()):
+                if secret and bridge.secret:
+                    bridge.auth_failed = True
+                raise HTTPException(403)
         if len(await request.body()) > 512000:
             raise HTTPException(413)
         try:

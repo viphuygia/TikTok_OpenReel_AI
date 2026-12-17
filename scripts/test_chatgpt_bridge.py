@@ -57,6 +57,42 @@ class ChatGPTBridgeTests(unittest.TestCase):
         for n in ("list_projects","get_job_history","get_visual_evidence","submit_director_plan"):
             self.assertNotIn(n,self.b.rpc.tool_names)
 
+    @unittest.skipUnless(os.name == "nt", "Windows")
+    def test_connect_stop_and_reconnect(self):
+        self.b.exe.write_bytes(b"fake")
+        self.b.key.write_bytes(b"test")
+        self.enterContext(patch.object(mod, "EXE_SHA", mod.hashlib.sha256(b"fake").hexdigest()))
+        self.enterContext(patch.object(mod, "protect", return_value=b"dummy"))
+        self.b.settings["tunnel"] = "tunnel_" + mod.secrets.token_hex()
+        spawn = mod.subprocess.Popen
+        def fake_client(*args, **kwargs):
+            return spawn([sys.executable, "-c", "import time;time.sleep(20)"], **kwargs)
+        with patch.object(mod.subprocess, "Popen", side_effect=fake_client) as launcher:
+            self.addCleanup(self.b.stop)
+            self.b.connect()
+            first = self.b.proc
+            self.b.connect()
+            launcher.assert_called_once()
+            self.b.stop()
+            self.assertIsNotNone(first.poll())
+            self.b.connect()
+            self.assertTrue(self.b.running())
+            self.assertEqual(launcher.call_count, 2)
+
+    def test_stale_bridge_warning_clears_on_discovery(self):
+        self.enable()
+        url = "/api/chatgpt/mcp"
+        data = {"jsonrpc":"2.0", "id":1, "method":"tools/list"}
+        response = self.client.post(url, json=data, headers={"X-OpenReel-Bridge":"old"})
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(self.b.auth_failed)
+        self.b.health = 12345
+        with patch.object(mod.requests.Session, "get", side_effect=mod.requests.ConnectionError):
+            self.assertIn("403", self.client.get("/api/chatgpt/status").json()["note"])
+        response = self.client.post(url, json=data, headers={"X-OpenReel-Bridge":"test"})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(self.b.auth_failed)
+
     def test_ready_requires_recent_poll(self):
         key = 'commands_poll_last_successful_timestamp_seconds{otel_scope_name="controlplane"} '
         with patch.object(mod.time, "time", return_value=1000):
