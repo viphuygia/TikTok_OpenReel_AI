@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.5 sau mốc `8a158c9` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.6 sau mốc `96feef5` trên nhánh `main`.
 
 ---
+
+## MCP 2.6 · Xem trước tài nguyên qua Secure MCP Tunnel
+
+- Khi có quyền assets, get_asset_preview trả ảnh JPEG qua MCP content, metadata gọn trong structuredContent và ảnh cho widget trong _meta.previews. Ảnh sticker trong widget là PNG giữ alpha. Resource tĩnh ui://openreel/asset-preview-v1.html chỉ đọc theo đúng URI. Tăng phiên bản URI khi đổi giao diện để tránh cache cũ.
+- get_task_status kèm JPEG lần đầu đọc kết quả sticker trong phiên (tối đa 64 kết quả chờ), include_preview cho phép yêu cầu lại hoặc bỏ qua. Không lưu Base64 vào biên nhận. Widget chỉ gắn với get_asset_preview. preview.legacy_arguments dành cho client còn bắt project_id. Không dùng marker để truy cập dữ liệu project.
+- Sau Update, làm mới công cụ trong ChatGPT. get_machine_info.discovery báo manifest_hash, asset_widget và việc server đã nhận tools/list trong phiên. Chỉ báo này không xác nhận client cụ thể đã cập nhật. Không cần Cloudflare.
 
 ## MCP 2.5 · Quyền theo máy và kho sticker chung
 

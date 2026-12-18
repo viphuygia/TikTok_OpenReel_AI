@@ -34,10 +34,12 @@ class MCPDispatcher:
         tools: list[dict[str, Any]],
         *,
         audit_logger: AuditLogger | None = None,
+        resources: tuple[dict[str, Any], ...] = (),
     ) -> None:
         self._tools: dict[str, dict[str, Any]] = {}
         self._handlers: dict[str, Callable[[dict[str, Any]], Any]] = {}
         self._audit = audit_logger
+        self._resources = {r["uri"]: r for r in resources}
         for spec in tools:
             name = str(spec["name"])
             self._tools[name] = {
@@ -69,8 +71,10 @@ class MCPDispatcher:
             return self._result(
                 req_id,
                 {
-                    "protocolVersion": PROTOCOL_VERSION,
-                    "capabilities": {"tools": {"listChanged": False}},
+                    "protocolVersion": params["protocolVersion"] if self._resources and
+                        params.get("protocolVersion") in ("2025-06-18","2025-11-25") else PROTOCOL_VERSION,
+                    "capabilities": {"tools": {"listChanged": False},
+                                     **({"resources":{"listChanged":False}} if self._resources else {})},
                     "serverInfo": SERVER_INFO,
                 },
             )
@@ -78,6 +82,16 @@ class MCPDispatcher:
             return self._result(req_id, {})
         if method == "tools/list":
             return self._result(req_id, {"tools": list(self._tools.values())})
+        if self._resources and method == "resources/list":
+            return self._result(req_id, {"resources":[{k:r[k] for k in ("uri","name","mimeType")}
+                                                      for r in self._resources.values()]})
+        if self._resources and method == "resources/templates/list":
+            return self._result(req_id, {"resourceTemplates":[]})
+        if self._resources and method == "resources/read":
+            uri = params.get("uri")
+            if not isinstance(uri,str) or uri not in self._resources:
+                return self._error(req_id,-32002,"Resource not found")
+            return self._result(req_id, {"contents":[{k:v for k,v in self._resources[uri].items() if k!="name"}]})
         if method == "tools/call":
             return self._handle_tool_call(req_id, params)
         return self._error(req_id, -32601, f"Method not found: {method}")
@@ -97,8 +111,10 @@ class MCPDispatcher:
         project_id = str(args.get("project_id") or "")
         try:
             res = handler(args)
+            extra = {}
             if isinstance(res, dict) and "_mcp_content" in res:
                 content = list(res["_mcp_content"])
+                extra = {k:res[k] for k in ("structuredContent","_meta") if k in res}
             else:
                 content = [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}]
             if self._audit is not None:
@@ -108,7 +124,7 @@ class MCPDispatcher:
                     ok=True,
                     duration_ms=(time.monotonic() - t0) * 1000.0,
                 )
-            return self._result(req_id, {"content": content, "isError": False})
+            return self._result(req_id, {"content": content, "isError": False, **extra})
         except Exception as exc:
             err_msg = str(exc) or type(exc).__name__
             if self._audit is not None:

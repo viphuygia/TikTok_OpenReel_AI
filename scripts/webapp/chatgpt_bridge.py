@@ -95,6 +95,7 @@ class Bridge(Tasks):
         self.port = 8000
         self.links = {}
         self.results = {}
+        self.pending_previews = {}
         self.quick = mcp_review.QuickReview(self)
         self.tasks = {}
         self.attachment_attempts = deque(maxlen=10)
@@ -188,6 +189,7 @@ class Bridge(Tasks):
         self.grant = {}
         self.clear_links()
         self.results.clear()
+        self.pending_previews.clear()
         with self.network_lock:
             self.quick.stop()
             if self.named_proc is not None:

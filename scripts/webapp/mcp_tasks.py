@@ -164,7 +164,7 @@ class Tasks(mcp_review.Links):
             add("list_assets","Kho sticker chung bỏ project_id. Ảnh đã tách cần project_id.",
                 {**catalog.PROJECT,"kind":kinds(library),**catalog.PAGE},
                 lambda a:mcp_assets.inventory(self.api,a),optional={*catalog.PAGE,"project_id"})
-            add("get_asset_preview","Xem tối đa 9 ảnh. Bỏ project_id cho sticker, bắt buộc cho loại khác. Thumbnail dùng tên MP4.",
+            add("get_asset_preview","Hiển thị widget xem trước tối đa 9 ảnh. Bỏ project_id cho sticker, bắt buộc cho loại khác. Thumbnail dùng tên MP4.",
                 {**catalog.PROJECT,"kind":kinds(assets),"names":dict(names,maxItems=9)},
                 lambda a:mcp_assets.preview(self.api,a),optional={"project_id"})
             if settings["control"]:
@@ -206,8 +206,9 @@ class Tasks(mcp_review.Links):
             action("prepare_media_analysis","Bổ sung cache thiếu bằng FFmpeg/Whisper local khi máy rảnh.",catalog.PROJECT)
             action("cancel_task","Hủy phân tích MCP hoặc đóng ZIP.",{"task_id":catalog.TEXT})
         if settings["control"] or settings["plans"] or settings.get("internet"):
-            add("get_task_status","Theo dõi request_id. Khi failed xem stage, error.code, retryable, suggested_action. Dùng preview nếu có để gọi get_asset_preview.",
-                {"request_id":catalog.TEXT},lambda a:self.receipt(a["request_id"],settings))
+            add("get_task_status","Theo dõi request_id. Khi failed xem stage, error.code, retryable, suggested_action. Sticker kèm ảnh một lần. Để hiện widget gọi preview.tool với preview.arguments, chỉ dùng preview.legacy_arguments nếu client bắt buộc project_id.",
+                {"request_id":catalog.TEXT,"include_preview":{"type":"boolean"}},
+                lambda a:self.task_status(a,settings),optional={"include_preview"})
 
     def _db(self):
         self.home.mkdir(parents=True,exist_ok=True)
@@ -250,6 +251,30 @@ class Tasks(mcp_review.Links):
             return {"status":state, "action":name, **stored,
                     **self.results.get(key,{}),
                     **self.tasks.get(key,{}).get("progress",{})}
+
+    def task_status(self, args, settings):
+        key = args["request_id"]
+        if "include_preview" in args and type(args["include_preview"]) is not bool:
+            raise ValueError("include_preview phải là true hoặc false.")
+        result = self.receipt(key,settings)
+        if (result["status"] != "completed" or result.get("action") not in
+                {"import_sticker","create_sticker","import_asset"} or not result.get("filename")
+                or (result.get("preview") or {}).get("tool") != "get_asset_preview"):
+            return result
+        request = {"kind":"sticker","names":[result["filename"]]}
+        result["preview"] = dict(tool="get_asset_preview",arguments=request,
+            legacy_arguments=dict(request,project_id="__shared_stickers__"),
+            hint="Gọi get_asset_preview để hiện widget. Chỉ dùng legacy_arguments nếu client bắt buộc project_id.")
+        with self.lock:
+            first = self.pending_previews.pop(key,False)
+        if not args.get("include_preview",first):
+            return result
+        try:
+            blocks = mcp_assets.preview(self.api,request,widget=False)["_mcp_content"]
+        except Exception:
+            result["preview"]["warning"] = "Không đọc được ảnh xem trước. Kiểm tra lại Kho Sticker."
+            return result
+        return {"_mcp_content":blocks,"structuredContent":result}
 
     def propose(self,action,args):
         with self.lock:
@@ -361,6 +386,10 @@ class Tasks(mcp_review.Links):
 
     def _finish(self,key,item,status,result):
         if isinstance(result,dict) and self.running() and item.get("session_id")==self.session_id:
+            if status == "completed" and result.get("preview"):
+                self.pending_previews[key] = True
+                if len(self.pending_previews)>64:
+                    self.pending_previews.pop(next(iter(self.pending_previews)))
             if result.get("urls"):
                 self.results[key]=result
         safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested","width","height","frames","preview","background"}) if isinstance(result,dict) else {}

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xem trước OpenReel</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color-scheme:light dark;font:14px/1.45 system-ui,sans-serif}
+main{padding:12px;max-width:680px;margin:auto}
+header,footer,nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+header{margin-bottom:10px}strong{margin-right:auto}
+button{font:inherit;color:inherit;background:transparent;min-height:40px;min-width:40px;border:1px solid #8886;border-radius:12px;cursor:pointer}
+button[aria-pressed=true]{border-color:#0ba78b;background:#0ba78b24}
+figure{margin:0;border-radius:16px;display:grid;place-items:center;overflow:hidden;background:#18181b}
+figure.light{background:#fafafa}
+figure.grid{background:repeating-conic-gradient(#c7c9ce 0 25%,#e1e3e7 0 50%) 0 0/24px 24px}
+img{width:100%;height:clamp(200px,68vw,360px);object-fit:contain}
+.sticker{padding:22px;animation:var(--motion) 1.6s ease-in-out infinite}
+.paused{animation-play-state:paused}
+#name{font-weight:600;overflow-wrap:anywhere;margin-top:10px}
+#detail{opacity:.8;margin:2px 0 10px}
+[hidden]{display:none}
+@keyframes wiggle{25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
+@keyframes bounce_squash{40%{transform:translateY(-5%)}65%{transform:translateY(3%) scale(1.05,.94)}}
+@keyframes talk_bob{15%,45%,75%{transform:translateY(-3%) rotate(2deg)}30%,60%{transform:translateY(2%)}}
+@keyframes float_sway{50%{transform:translateY(-4%) rotate(3deg)}}
+@keyframes pop_shake{12%{transform:scale(1.08) rotate(-4deg)}22%{transform:rotate(4deg)}32%{transform:rotate(-2deg)}}
+@keyframes tape_scrapbook{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(2deg)}}
+</style>
+<main>
+  <header><strong id="title">Đang nhận ảnh…</strong>
+    <nav hidden><button aria-label="Ảnh trước">‹</button><span id="count"></span><button aria-label="Ảnh sau">›</button></nav>
+  </header>
+  <figure hidden><img alt=""></figure>
+  <div id="name" aria-live="polite"></div><div id="detail"></div>
+  <footer hidden>
+    <button data-bg="dark" aria-pressed="true">Tối</button>
+    <button data-bg="light">Sáng</button>
+    <button data-bg="grid">Ô lưới</button>
+    <button id="motion">Tạm dừng</button>
+  </footer>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const photo = $('img'), motion = $('#motion');
+let items = [], index = 0, paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function playback(){
+  photo.classList.toggle('paused',paused);
+  motion.textContent = paused ? 'Phát' : 'Tạm dừng';
+}
+function show(){
+  const item = items[index];
+  const transparent = item.mimeType === 'image/png';
+  $('nav').hidden = items.length < 2;
+  $('#count').textContent = (index+1)+' / '+items.length;
+  $('#title').textContent = item.sticker ? 'Xem trước sticker' : 'Xem trước ảnh';
+  $('#name').textContent = photo.alt = item.filename;
+  $('#detail').textContent = [item.width+' × '+item.height,
+    item.first_frame ? 'Khung đầu' : transparent && item.effect_label ? 'Mô phỏng · '+item.effect_label : ''].filter(Boolean).join(' · ');
+  $('figure').hidden = false;
+  $('footer').hidden = !transparent;
+  motion.hidden = item.first_frame || !item.effect;
+  photo.className = transparent ? 'sticker' : '';
+  photo.style.setProperty('--motion', !motion.hidden && /^[a-z_]+$/.test(item.effect) ? item.effect : 'none');
+  playback();
+  photo.src = 'data:'+item.mimeType+';base64,'+item.data;
+}
+photo.onerror = () => { $('#detail').textContent = 'Không đọc được ảnh xem trước.'; };
+$('nav').firstElementChild.onclick = () => {index=(index+items.length-1)%items.length;show()};
+$('nav').lastElementChild.onclick = () => {index=(index+1)%items.length;show()};
+motion.onclick = () => {paused=!paused;playback()};
+const backgrounds = document.querySelectorAll('[data-bg]');
+for(const b of backgrounds) b.onclick = () => {
+  $('figure').className = b.dataset.bg;
+  for(const other of backgrounds) other.setAttribute('aria-pressed',String(other===b));
+};
+function receive(output,meta,content){
+  const data = output?.data;
+  if(!Array.isArray(data?.items)) return;
+  const images = meta?.previews ?? content?.filter(b=>b.type==='image');
+  if(!Array.isArray(images)) return;
+  const next = data.items.slice(0,9).map((item,i)=>({...item,sticker:data.kind==='sticker',
+    data:images[i]?.data,mimeType:images[i]?.mimeType})).filter(item =>
+      ['image/jpeg','image/png'].includes(item.mimeType) && typeof item.data==='string' &&
+      item.data.length<1600000 && /^[A-Za-z0-9+/]+=*$/.test(item.data));
+  if(!next.length) return;
+  if(items.length===next.length && items.every((v,i)=>v.data===next[i].data && v.filename===next[i].filename && v.effect===next[i].effect)) return;
+  items=next;index=0;show();
+}
+function globals(g){
+  const meta = g?.toolResponseMetadata ?? window.openai?.toolResponseMetadata;
+  const result = meta?.mcp_tool_result ?? meta?.call_tool_result ?? meta;
+  receive(g?.toolOutput ?? window.openai?.toolOutput ?? result?.structuredContent,result?._meta ?? result,result?.content);
+}
+window.addEventListener('openai:set_globals',e=>globals(e.detail?.globals));
+globals(window.openai);
+const send = msg => window.parent.postMessage({jsonrpc:'2.0',...msg},'*');
+let ready = false;
+function resize(){
+  const height = Math.ceil($('main').getBoundingClientRect().height);
+  if(ready) send({method:'ui/notifications/size-changed',params:{height}});
+  else window.openai?.notifyIntrinsicHeight?.(height);
+}
+window.addEventListener('message',event=>{
+  const msg = event.data;
+  if(event.source!==window.parent || msg?.jsonrpc!=='2.0') return;
+  if(msg.id===1 && msg.result && !ready){
+    ready=true;
+    send({method:'ui/notifications/initialized',params:{}});
+    resize();
+  }
+  if(msg.method==='ui/notifications/tool-result'){
+    const r=msg.params;
+    receive(r?.structuredContent,r?._meta,r?.content);
+  }
+});
+if(window.parent!==window) send({id:1,method:'ui/initialize',params:{
+  appInfo:{name:'OpenReel Preview',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
+new ResizeObserver(resize).observe($('main'));
+</script>
+</html>

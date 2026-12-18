@@ -225,6 +225,7 @@ def execute(api, action, a):
 
 
 def dispatcher(api, settings, propose, audit, bridge=None):
+    resources = ()
     cfg = MCPSecurityConfig(read_only=True, allow_cloud_media=settings["images"])
     specs = []
     string = {"type": "string", "minLength": 1, "maxLength": 128}
@@ -248,6 +249,8 @@ def dispatcher(api, settings, propose, audit, bridge=None):
         def query(a,n=name):
             data = read(api,n,a,settings)
             if n=="get_machine_info" and bridge:
+                data["discovery"] = dict(manifest_hash=rpc.manifest_hash,tools_list_received=bool(bridge.last_list),
+                                         asset_widget=bool(resources))
                 data["approval_mode"] = bridge.policy()["mode"]
                 data["always_allow"] = bridge.settings.get("always_allow") is True
             return data
@@ -308,6 +311,16 @@ def dispatcher(api, settings, propose, audit, bridge=None):
         for spec in specs:
             if spec["name"]=="import_sticker":
                 spec["_meta"]={"openai/fileParams":["image"]}
+            if spec["name"]=="get_asset_preview":
+                from pathlib import Path
+                uri = "ui://openreel/asset-preview-v1.html"
+                html = Path(__file__).with_name("asset_preview.html")
+                if html.is_file():
+                    resources = (dict(uri=uri,name="OpenReel Preview",mimeType="text/html;profile=mcp-app",
+                        text=html.read_text("utf8"),_meta={"ui":{"prefersBorder":True,
+                            "csp":{"connectDomains":[],"resourceDomains":[]}},
+                            "openai/widgetDescription":"Xem ảnh, đổi nền và mô phỏng chuyển động sticker tại chỗ."}),)
+                    spec["_meta"]={"ui":{"resourceUri":uri},"openai/outputTemplate":uri}
 
     if settings["projects"]:
         specs.extend(register_project_tools(ProjectService(), cfg))
@@ -392,7 +405,13 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                 for block in blocks:
                     if block["type"]=="text":
                         block["text"]=clean(block["text"])
-                blocks.insert(0,{"type":"text","text":settings["machine_id"]})
+                if "structuredContent" in data:
+                    envelope = {"machine_id":settings["machine_id"],"machine_name":settings["name"],
+                                "data":clean(data["structuredContent"])}
+                    data["structuredContent"] = envelope
+                    blocks.insert(0,{"type":"text","text":json.dumps(envelope,ensure_ascii=False)})
+                else:
+                    blocks.insert(0,{"type":"text","text":settings["machine_id"]})
                 if len(json.dumps(data))>9_000_000:
                     raise ValueError("Giảm số ảnh trong yêu cầu.")
                 return data
@@ -403,7 +422,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
 
     for spec in specs:
         spec["handler"] = wrapped(spec["handler"],spec["inputSchema"])
-    rpc = MCPDispatcher(specs, audit_logger=audit)
+    rpc = MCPDispatcher(specs, audit_logger=audit, resources=resources)
     rpc.manifest_hash = plans.digest(rpc.handle_message({"jsonrpc":"2.0","id":1,"method":"tools/list"})["result"])[:16]
     rpc.effective = {k:v for k,v in settings.items() if type(v) is bool}
     return rpc

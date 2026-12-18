@@ -27,6 +27,21 @@ class Production21(v2.DirectorTests):
                 tools = b.dispatch("session", {"jsonrpc":"2.0","method":"tools/list","id":1})["result"]["tools"]
                 names = {tool["name"] for tool in tools}
                 self.assertEqual(len(names), len(tools))
+                listing=b.dispatch("session",dict(jsonrpc="2.0",id=2,method="resources/list"))
+                if "assets" in disabled:
+                    self.assertIn("error",listing)
+                else:
+                    tool=next(t for t in tools if t["name"]=="get_asset_preview")
+                    uri=tool["_meta"]["ui"]["resourceUri"]
+                    self.assertEqual(uri,tool["_meta"]["openai/outputTemplate"])
+                    self.assertNotIn("project_id",tool["inputSchema"]["required"])
+                    self.assertEqual(listing["result"]["resources"][0]["uri"],uri)
+                    msg=dict(jsonrpc="2.0",id=3,method="resources/read",params=dict(uri=uri))
+                    resource=b.dispatch("session",msg)["result"]["contents"][0]
+                    self.assertEqual(resource["mimeType"],"text/html;profile=mcp-app")
+                    self.assertIn("ui/notifications/tool-result",resource["text"])
+                    msg["params"]["uri"]="file:///secret"
+                    self.assertIn("error",b.dispatch("session",msg))
                 media = {"projects","images","assets"}
                 self.assertEqual("list_assets" in names, "assets" not in disabled)
                 self.assertEqual("import_sticker" in names, not disabled & {"assets","control"})
@@ -612,6 +627,41 @@ class Production21(v2.DirectorTests):
             dns.assert_not_called()
             with self.assertRaisesRegex(ValueError,"công khai"):
                 mcp_assets.remote_image(args)
+
+    def test_sticker_preview_delivery(self):
+        import base64,io,json
+        from PIL import Image
+        seen=[]
+        dispatch=self.b.dispatch
+        def capture(secret,msg):
+            res=dispatch(secret,msg)
+            if msg["params"]["name"]=="get_task_status":
+                seen.append((msg["params"]["arguments"],res["result"]))
+            return res
+        with patch.object(self.b,"dispatch",side_effect=capture):
+            receipt,_=self.sticker_import([self.response(self.picture())])
+        args,first=seen[-1]
+        self.assertEqual(first["structuredContent"],json.loads(first["content"][0]["text"]))
+        self.assertEqual(first["content"][1]["mimeType"],"image/jpeg")
+        self.assertNotIn(first["content"][1]["data"],str(self.b._previous(args["request_id"])))
+        def raw(tool,**kw):
+            return dispatch("session",dict(jsonrpc="2.0",id=2,method="tools/call",
+                params=dict(name=tool,arguments=kw)))["result"]
+        self.assertEqual(len(raw("get_task_status",**args)["content"]),1)
+        self.assertEqual(len(raw("get_task_status",**args,include_preview=True)["content"]),2)
+        self.call("get_task_status",True,**args,include_preview="false")
+        legacy=receipt["preview"]["legacy_arguments"]
+        self.assertEqual(legacy["project_id"],"__shared_stickers__")
+        preview=raw("get_asset_preview",**legacy)
+        self.assertEqual(preview["structuredContent"]["data"]["items"][0]["effect"],"pop_shake")
+        png=preview["_meta"]["previews"][0]
+        self.assertEqual(png["mimeType"],"image/png")
+        with Image.open(io.BytesIO(base64.b64decode(png["data"]))) as image:
+            self.assertEqual(image.mode,"RGBA")
+        with patch.object(mcp_assets,"preview",side_effect=FileNotFoundError):
+            old=self.call("get_task_status",**args,include_preview=True)
+            self.assertEqual(old["status"],"completed")
+            self.assertIn("warning",old["preview"])
 
     def test_shared_sticker_without_project(self):
         import sticker_studio

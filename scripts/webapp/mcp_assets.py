@@ -85,24 +85,47 @@ def inventory(api,args):
     return catalog.page([catalog.pick(row,{"filename","score","reason","clip_rel","time_sec"}) for row in rows],args)
 
 
-def preview(api,args):
+def preview(api,args, *, widget=True):
     from PIL import Image
     names = args["names"]
     if not isinstance(names,list) or not 1<=len(names)<=9:
         raise ValueError("Chọn 1–9 ảnh.")
-    blocks = []
+    blocks, items, previews = [], [], []
+    sticker = args["kind"] == "sticker"
+    if sticker and widget:
+        import sticker_studio as ss
+        labels = {e["id"]:e["label"] for e in ss.STICKER_EFFECTS}
     for name in names:
         path = path_for(api,args.get("project_id"),args["kind"],name)
         with Image.open(path) as im:
+            item = dict(filename=name,width=im.width,height=im.height,
+                        first_frame=bool(getattr(im,"is_animated",False)))
             im.thumbnail((480,480))
             buf = io.BytesIO()
-            if args["kind"] == "sticker":
+            frame = im
+            if sticker:
                 layer = im.convert("RGBA")
-                im = Image.alpha_composite(Image.new("RGBA", layer.size, "#52525b"), layer)
-            im.convert("RGB").save(buf,"JPEG",quality=80)
-            blocks.extend([{"type":"text","text":name},{"type":"image","mimeType":"image/jpeg",
-                           "data":base64.b64encode(buf.getvalue()).decode()}])
-    return {"_mcp_content":blocks}
+                if widget:
+                    effect = ss.get_sticker_effect(name)
+                    item.update(effect=effect,effect_label=labels.get(effect,""))
+                    # Bound the gallery payload even for incompressible RGBA.
+                    if len(names)>1:
+                        layer.thumbnail((320,320))
+                    alpha = io.BytesIO()
+                    layer.save(alpha,"PNG")
+                    previews.append(dict(mimeType="image/png",data=base64.b64encode(alpha.getvalue()).decode()))
+                frame = Image.alpha_composite(Image.new("RGBA", layer.size, "#52525b"), layer)
+            frame.convert("RGB").save(buf,"JPEG",quality=80)
+            image = dict(mimeType="image/jpeg",data=base64.b64encode(buf.getvalue()).decode())
+            blocks.append(dict(type="image",**image))
+            if widget:
+                items.append(item)
+                if not sticker:
+                    previews.append(image)
+    result = {"_mcp_content":blocks}
+    if widget:
+        result.update(structuredContent=dict(kind=args["kind"],items=items),_meta=dict(previews=previews))
+    return result
 
 
 def external_source(url):
