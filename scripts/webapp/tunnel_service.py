@@ -174,7 +174,7 @@ class TunnelService:
                         self.public_url = m.group(1)
                         self.status = "ACTIVE"
                         self.started_at = self.started_at or datetime.now(timezone.utc).isoformat()
-                elif os.environ.get("CLOUDFLARE_TUNNEL_TOKEN") and "Registered tunnel connection" in line:
+                elif not getattr(self,"_review",False) and os.environ.get("CLOUDFLARE_TUNNEL_TOKEN") and "Registered tunnel connection" in line:
                     with self._lock:
                         self.status = "ACTIVE"
                         self.started_at = self.started_at or datetime.now(timezone.utc).isoformat()
@@ -193,7 +193,7 @@ class TunnelService:
                 self.started_at = None
                 self._proc = None
 
-    def start_tunnel(self, port: int | None = None) -> dict[str, Any]:
+    def start_tunnel(self, port: int | None = None, *, review_email: str = '') -> dict[str, Any]:
         with self._lock:
             if port:
                 self.active_port = int(port)
@@ -211,12 +211,21 @@ class TunnelService:
         try:
             bin_path = self.resolve_cloudflared_binary()
             custom_token = str(os.environ.get("CLOUDFLARE_TUNNEL_TOKEN") or "").strip()
+            self._review = bool(review_email)
+            if review_email:
+                custom_token = ""
             local_target = f"http://127.0.0.1:{self.active_port}"
             args = (
                 [str(bin_path), "tunnel", "--no-autoupdate", "run", "--token", custom_token]
                 if custom_token
                 else [str(bin_path), "tunnel", "--no-autoupdate", "--url", local_target]
             )
+            if review_email:
+                help_result = subprocess.run([str(bin_path),"tunnel","--help"],capture_output=True,
+                                             timeout=8,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+                if help_result.returncode or b"--allowed-mail" not in help_result.stdout:
+                    raise RuntimeError("Cần cloudflared hỗ trợ xác thực email.")
+                args.extend(["--allowed-mail",review_email])
             flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             proc = subprocess.Popen(
                 args,

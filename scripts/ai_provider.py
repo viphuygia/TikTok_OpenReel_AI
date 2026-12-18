@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import subprocess
 from pathlib import Path
 from typing import Any, Callable, TypedDict
@@ -236,6 +237,11 @@ def call_configured_cli_providers(
     for provider in providers:
         model = str((cfg.get("codex_model") if provider == "codex" else options.get("model") or cfg.get("agy_model")) or "").strip()
         effort = str((cfg.get("codex_effort") if provider == "codex" else options.get("effort") or cfg.get("agy_effort")) or "")
+        if "_mcp_calls_remaining" in cfg:
+            if cfg["_mcp_calls_remaining"]<=0:
+                raise AIProviderError("Đã hết số lượt gọi CLI được cấp cho job.")
+            cfg["_mcp_calls_remaining"]-=1
+        started = time.monotonic()
         attempt = {"retry": retry, "fallback_from": selected if provider != selected else ""}
         if check_cancel is not None:
             check_cancel()
@@ -273,6 +279,7 @@ def call_configured_cli_providers(
                     model=model,
                     effort=effort,
                     status="error",
+                    duration_ms=int((time.monotonic()-started)*1000),
                     reason=reason,
                     image_count=len(images),
                     **attempt,
@@ -288,6 +295,9 @@ def call_configured_cli_providers(
                 result["provider"],
                 model=result.get("model") or model,
                 effort=result.get("reported_effort") or effort,
+                duration_ms=int((time.monotonic()-started)*1000),
+                reported_model=result.get("reported_model") or None,
+                reported_effort=result.get("reported_effort") or None,
                 usage=result.get("usage"),
                 image_count=result.get("image_count", 0),
                 **attempt,

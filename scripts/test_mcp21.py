@@ -1,0 +1,249 @@
+import time
+from unittest.mock import patch
+from fastapi import HTTPException
+import test_mcp_v2 as v2
+from mcp_server import intent
+from webapp import mcp_assets
+
+
+class Production21(v2.DirectorTests):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(v2.api,"api_codex_status",return_value={"authenticated":True}))
+        self.enterContext(patch.object(v2.api,"api_codex_models",return_value={"models":[
+            dict(id="demo",efforts=["medium"],default_effort="medium",recommended=True)]}))
+        self.opts={"pipeline_category":"long_vlog","production_mode":"native","codex_model":"demo"}
+
+    def grant(self):
+        self.b.configure_policy(dict(action="grant",hours=8,jobs=1,project_id="demo"))
+
+    def test_discovery_by_scope(self):
+        b = self.b
+        for disabled in (set(), {"assets"}, {"assets","internet"}, {"internet"},
+                         {"images"}, {"projects"}, {"control"}, {"history"}, {"plans"}):
+            with self.subTest(disabled=disabled):
+                settings = dict(b.settings, **dict.fromkeys(disabled, False))
+                b.rpc = v2.managed.dispatcher(v2.api, settings, b.propose, None, b)
+                tools = b.dispatch("session", {"jsonrpc":"2.0","method":"tools/list","id":1})["result"]["tools"]
+                names = {tool["name"] for tool in tools}
+                self.assertEqual(len(names), len(tools))
+                media = {"projects","images","assets"}
+                self.assertEqual("list_assets" in names, not disabled & media)
+                self.assertEqual("get_asset_url" in names, not disabled & (media | {"control"}))
+                self.assertEqual("open_quick_review" in names,
+                                 not disabled & (media | {"control","history","internet"}))
+                self.assertEqual("submit_production_bundle" in names,
+                                 not disabled & {"control","projects","plans"})
+                if not disabled or disabled == {"assets","internet"}:
+                    self.assertEqual(len(names), 44 if disabled else 58)
+
+    def test_trust(self):
+        self.grant()
+        args=dict(**self.identity,idempotency_key="fresh",options=self.opts)
+        self.assertTrue(self.call("start_production_job",**args)["trusted"])
+        req=self.run_job.call_args.args[0]
+        self.assertFalse(req.preserve_longform_script)
+        self.assertEqual(req.codex_effort,"medium")
+        self.assertTrue(self.call("start_production_job",**args)["replayed"])
+        args["idempotency_key"]="again"
+        self.assertEqual(self.call("start_production_job",**args)["status"],"pending_approval")
+        self.run_job.assert_called_once()
+
+    def test_expiry_and_scope(self):
+        self.grant()
+        self.assertFalse(self.b._trusted("stop_now",self.identity,{}))
+        self.assertFalse(self.b._trusted("submit_director_plan",dict(project_id="else"),{"plan_id":"id"}))
+        self.b.grant["expires"]=0
+        self.assertEqual(self.b.policy()["mode"],"manual")
+
+    def test_bundle(self):
+        proposal=self.call("submit_production_bundle",**self.identity,idempotency_key="bundle",
+                           plan=self.plan,options={"pipeline_category":"long_vlog"})
+        self.assertFalse(self.run_job.called)
+        self.approve()
+        job=self.run_job.call_args.args[0]
+        self.assertEqual(job.mcp_mode,"director")
+        receipt=self.call("get_task_status",request_id=proposal["request_id"])
+        self.assertEqual(receipt["plan_id"],job.director_plan_id)
+        self.assertEqual(receipt["status"],"accepted")
+
+    def test_hybrid(self):
+        opts=dict(self.opts,production_mode="hybrid",creative_brief="Chuyện vườn",must_keep="Ông Hàng Xóm",
+                  avoid="CTA",speaker_a_name="Bé Bảy",target_duration_sec=300)
+        self.call("preview_production",True,project_id="demo",options=dict(opts,codex_effort="high"))
+        self.call("start_production_job",**self.identity,idempotency_key="hybrid",options=opts)
+        self.approve()
+        req=self.run_job.call_args.args[0]
+        self.assertIn("Ông Hàng Xóm",req.product_note)
+        self.assertEqual(req.speaker_a_name,"Bé Bảy")
+        self.assertEqual(req.target_duration_sec,300)
+        self.assertEqual(req.director_plan_id,"")
+
+    def test_photos(self):
+        folder=self.root/"05_output/best_photos"
+        folder.mkdir(parents=True)
+        from PIL import Image
+        Image.new("RGB",(20,20)).save(folder/"one.jpg")
+        for bad in ("../one.jpg","file:abc","..\\one.jpg"):
+            with self.assertRaises(ValueError):
+                mcp_assets.path_for(v2.api,"demo","photo",bad)
+        r=self.call("get_asset_url",**self.identity,idempotency_key="getphoto",kind="photo",name="one.jpg",minutes=30,scope="lan")
+        self.approve()
+        receipt=self.call("get_task_status",request_id=r["request_id"])
+        k=receipt["urls"][0].split("/")[-1]
+        self.assertEqual(self.b.serve(k,"lan").media_type,"image/jpeg")
+        with self.assertRaises(HTTPException):
+            self.b.serve(k,"quick")
+        self.b.configure_policy({"action":"revoke"})
+        with self.assertRaises(HTTPException):
+            self.b.serve(k,"lan")
+
+    def test_preflight(self):
+        timeline={"chapters":[dict(index=1,start_sec=0,end_sec=12)],"segments":[
+            dict(timeline_start=0,timeline_end=12,keep_original_speech=True,speech_windows_tl=[[0,11.5]])]}
+        result=intent.preflight(timeline,self.plan)
+        self.assertEqual(result["chapters"][0]["at_risk"],[1])
+
+    def test_url_block(self):
+        for url in ("http://127.0.0.1","https://oaiusercontent.com@example.com","https://example.com"):
+            with self.assertRaises(ValueError):
+                mcp_assets.remote_image(dict(download_url=url,file_id="x"))
+
+    def test_attachments_and_scope(self):
+        schema = self.b.rpc.handle_message({"jsonrpc":"2.0","id":1,"method":"tools/list"})["result"]["tools"]
+        self.assertEqual(next(s for s in schema if s["name"]=="import_sticker")["_meta"]["openai/fileParams"],["image"])
+        self.call("import_sticker",**self.identity,idempotency_key="image",image={
+            "file_id":"file1","download_url":"https://files.openai.com/secret"},border=12,effect="wiggle")
+        item=next(iter(self.b.pending.values()))
+        self.assertNotIn("secret",str(self.b.display(item)))
+        hidden=v2.managed.dispatcher(v2.api,dict(self.b.settings,assets=False),self.b.propose,None,self.b)
+        for tool in ("get_asset_url","list_assets","create_sticker","open_quick_review"):
+            self.assertNotIn(tool,hidden.tool_names)
+
+    def test_lan_preview_only(self):
+        self.b.configure_policy(dict(action="grant",hours=8,jobs=1,project_id="demo",preview_links=True))
+        args=dict(self.identity,kind="video",scope="lan",minutes=30)
+        self.assertFalse(self.b._trusted("get_asset_url",args,{}))
+        self.assertFalse(self.b._trusted("get_asset_url",dict(args,kind="preview",scope="named"),{}))
+        self.assertTrue(self.b._trusted("get_asset_url",dict(args,kind="preview"),{}))
+        self.assertEqual(self.b.grant["remaining"],1)
+
+    def test_no_preview_fallback_and_file_ranges(self):
+        out=self.root/"05_output"
+        out.mkdir()
+        path=out/"demo.mp4"
+        path.write_bytes(b"abcdefghijkl")
+        with patch.object(v2.api,"_find_existing_review_path",return_value=(None,"")):
+            self.call("get_asset_url",True,**self.identity,idempotency_key="preview",kind="preview",
+                      scope="lan",name="demo.mp4",minutes=30)
+        from webapp import mcp_review
+        from fastapi.testclient import TestClient
+        from fastapi import FastAPI
+        app=FastAPI()
+        mcp_review.register(app,self.b)
+        link=self.b.issue_link("demo","video",path,30)["urls"][0]
+        with TestClient(app) as client:
+            self.assertEqual(client.get(link,headers={"cf-ray":"no"}).status_code,404)
+            r=client.get(link,headers={"range":"bytes=3-6"})
+            self.assertEqual((r.status_code,r.content),(206,b"defg"))
+            self.assertEqual(client.get(link,headers={"range":"bytes=-2"}).content,b"kl")
+            self.b.links[link.split("/")[-1]]["expires"]=0
+            self.assertEqual(client.get(link).status_code,404)
+
+    def test_invalid_source_and_style(self):
+        self.call("preview_production",True,project_id="demo",options=dict(self.opts,title_style="unknown"))
+        self.call("start_production_job",**self.identity,idempotency_key="pre",options=self.opts)
+        self.clip.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            self.approve()
+        self.run_job.assert_not_called()
+
+    def test_import_host_policy(self):
+        import os
+        with patch.dict(os.environ,OPENREEL_ASSET_HOSTS="media.example"):
+            with self.assertRaises(ValueError):
+                mcp_assets.external_source("https://media.example.evil/test.mp4")
+            with patch("socket.getaddrinfo",return_value=[(2,1,6,"",("127.0.0.1",443))]):
+                with self.assertRaises(ValueError):
+                    mcp_assets.fetch_external("https://media.example/test.mp4","raw")
+
+    def test_quick_requires_email(self):
+        import os
+        with patch.dict(os.environ,OPENREEL_ACCESS_EMAIL="*@example.com"):
+            self.call("open_quick_review",True,machine_id=self.identity["machine_id"],idempotency_key="open",minutes=30)
+        self.assertFalse(self.b.quick.server)
+
+    def test_anchors_and_legacy(self):
+        legacy = v2.plans.validate(self.root,self.plan)
+        turn = legacy["chapters"][0]["narration_blocks"][0]
+        self.assertNotIn("evidence",turn)
+        turn.update(evidence={"clip":"a.mp4","second":12.5},visual_highlight="reaction")
+        script=v2.plans.validate(self.root,legacy)
+        timeline=dict(segments=[dict(abs_path=str(self.clip),chapter_index=1,start=12,end=14,
+                                     timeline_start=3,timeline_end=5)])
+        report=intent.bind_evidence(timeline,script,{})
+        self.assertEqual(report["matches"][0]["shown_sec"],3.5)
+        self.assertEqual(timeline["segments"][0]["timeline_start"],3)
+        timeline["segments"][0]["start"]=13
+        self.assertEqual(intent.bind_evidence(timeline,script,{})["review"][0]["reason"],"evidence_outside_cut")
+
+    def test_quoted_lines(self):
+        opts=dict(self.opts,production_mode="hybrid",creative_brief="Về vườn",required_lines=["Trời hôm nay"],
+                  forbidden_phrases=["Đặt hàng ngay"],cli_call_limit=2)
+        self.call("start_production_job",**self.identity,idempotency_key="quotes",options=opts)
+        self.approve()
+        req=self.run_job.call_args.args[0]
+        intent.check_words(req,self.plan)
+        with self.assertRaises(ValueError):
+            intent.check_words(req,self.plan,[[1,1]])
+        self.assertEqual(req.cli_call_limit,2)
+
+    def test_cli_limit(self):
+        from ai_provider import call_configured_cli_providers, AIProviderError
+        from unittest.mock import Mock
+        callback=Mock(return_value={"provider":"codex_cli","response":"ok"})
+        opts=dict(cfg={"ai_provider":"codex","_mcp_calls_remaining":1},codex_caller=callback,agy_caller=callback)
+        call_configured_cli_providers("test",**opts)
+        with self.assertRaises(AIProviderError):
+            call_configured_cli_providers("test",**opts)
+        callback.assert_called_once()
+
+    def test_local_sticker(self):
+        from PIL import Image
+        import sticker_studio, threading
+        folder=self.root/"05_output/best_photos"
+        folder.mkdir(parents=True)
+        Image.new("RGB",(48,48),"red").save(folder/"one.jpg")
+        with patch.object(sticker_studio,"DIR_CUSTOM_STICKERS",self.root/"stickers"):
+            args=dict(project_id="demo",kind="photo",name="one.jpg",border=10,effect="wiggle")
+            result=mcp_assets.run(self.b,dict(args=args,action="create_sticker"),dict(cancel=threading.Event()))
+            self.assertTrue(result["id"].startswith("custom:"))
+            self.assertTrue((self.root/"stickers"/result["filename"]).is_file())
+
+    def test_quick_routes_with_mock_tunnel(self):
+        import os, requests
+        from urllib.parse import urlsplit
+        quick=self.b.quick
+        def fake_start(port,review_email):
+            self.assertEqual(review_email,"a@example.com")
+            quick.service.active_port=port
+            quick.service.status="ACTIVE"
+            quick.service.public_url="https://fixture.trycloudflare.com"
+            return {"success":True,"publicUrl":quick.service.public_url}
+        with patch.dict(os.environ,OPENREEL_ACCESS_EMAIL="a@example.com"), patch.object(quick.service,"start_tunnel",side_effect=fake_start):
+            try:
+                quick.start(30)
+                port=quick.service.active_port
+                base=f"http://127.0.0.1:{port}"
+                url=self.b.issue_link("demo","preview",self.clip,30,"quick")["urls"][0]
+                headers={"Host":urlsplit(url).netloc}
+                with requests.Session() as s:
+                    s.trust_env=False
+                    for path in ("/","/api/chatgpt/mcp","/api/chatgpt/manage","/docs","/openapi.json"):
+                        self.assertEqual(s.get(base+path,headers=headers,timeout=3).status_code,404)
+                    self.assertEqual(s.get(base+urlsplit(url).path,headers=headers,timeout=3).content,b"sample")
+                    with self.assertRaises(ValueError):
+                        self.b.issue_link("demo","video",self.clip,30,"quick")
+            finally:
+                quick.stop()
+            self.assertTrue(self.b.running())

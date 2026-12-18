@@ -45,6 +45,7 @@ class MCPDispatcher:
                 "description": str(spec["description"]),
                 "inputSchema": spec["inputSchema"],
                 "annotations": spec.get("annotations") or {},
+                **({"_meta":spec["_meta"]} if "_meta" in spec else {}),
             }
             self._handlers[name] = spec["handler"]
 

@@ -1,6 +1,6 @@
 """Optional per-install ChatGPT tunnel. No network or subprocess until enabled."""
 import ctypes
-from . import mcp_access, tunnel_lifetime
+from . import mcp_review, mcp_access, tunnel_lifetime
 from .mcp_tasks import Tasks, REMOTE
 import hashlib
 import io
@@ -25,7 +25,7 @@ from mcp_server.security import AuditLogger, MCPSecurityConfig
 ARCHIVE = "https://github.com/openai/tunnel-client/releases/download/v0.0.23/tunnel-client-v0.0.23-windows-amd64.zip"
 SHA = "9a6916c05318ec1eca4caeb2b1706e6f888560476633784aa93b887519bc5e36"
 EXE_SHA = "c1a06b0ee0f6f5c50eef66069d97a1936188420717f20f9461e39d5f127932a4"
-FLAGS = {"projects": True, "history": True, "images": False, "plans": False,
+FLAGS = {"assets": False, "projects": True, "history": True, "images": False, "plans": False,
          "control": False, "auto": False, "remote": False, "internet": False}
 
 
@@ -83,6 +83,11 @@ class Bridge(Tasks):
         self.note = ""
         self.last_call = 0
         self.pending = {}
+        self.grant = {}
+        self.port = 8000
+        self.links = {}
+        self.results = {}
+        self.quick = mcp_review.QuickReview(self)
         self.tasks = {}
         self.last_list = 0
         try:
@@ -106,6 +111,8 @@ class Bridge(Tasks):
         flags = {k: body.get(k) is True for k in FLAGS}
         if not flags["projects"]:
             flags.update(images=False, plans=False)
+        if not flags["images"]:
+            flags["assets"]=False
         data = {**flags, "name": name, "tunnel": tunnel, "machine_id": self.settings["machine_id"]}
         key = str(body.get("key") or "").strip()
         if key and (not key.startswith("sk-") or not 16 <= len(key) <= 1024 or not key.isascii()):
@@ -136,6 +143,10 @@ class Bridge(Tasks):
         self.secret = self.rpc = None
         self.last_list = 0
         self.pending.clear()
+        self.grant = {}
+        self.links.clear()
+        self.results.clear()
+        self.quick.stop()
         self.last_call = 0
         self.auth_failed = False
         if self.job:
@@ -179,7 +190,7 @@ class Bridge(Tasks):
             if policy.read_only:
                 effective.update(plans=False, control=False, internet=False)
             if not policy.allow_cloud_media:
-                effective["images"] = False
+                effective["images"] = effective["assets"] = False
             if effective != self.settings:
                 self.note = "Chính sách MCP trên máy đã giới hạn thêm quyền."
             def propose(action,args):
@@ -187,6 +198,7 @@ class Bridge(Tasks):
                     if self.secret != secret:
                         raise ValueError("Phiên kết nối đã thay đổi.")
                     return self.propose(action,args)
+            self.port = port
             self.rpc = managed.dispatcher(self.api, effective, propose, self.audit, self)
             try:
                 self.job = tunnel_lifetime.TunnelJob(self.settings["tunnel"])
@@ -238,13 +250,13 @@ class Bridge(Tasks):
                     self.job = None
                 note = f"Tunnel Client đã thoát (mã {self.proc.returncode}). Kiểm tra khóa, Tunnel ID và quyền Use."
             rpc = self.rpc if running else None
-            return {**self.settings, "admin": admin, "last_list":self.last_list,
+            return {**self.settings, "admin": admin, "policy": self.policy() if admin else {}, "last_list":self.last_list,
                     "tool_count":len(rpc.tool_names) if rpc else 0,
                     "manifest_hash":rpc.manifest_hash if rpc else "",
                     "effective":rpc.effective if rpc else {}, "access_configured":bool(mcp_access.policy()), "installed": self.exe.exists(),
                     "has_key": self.key.exists(), "running": running, "ready": ready,
                     "last_call": self.last_call, "note": note, "gpu": self.api.get_gpu_name(), "ip": self.ip,
-                    "pending": list(self.pending.values()) if admin and running else [],
+                    "pending": [self.display(v) for v in self.pending.values()] if admin and running else [],
                     "tunnel": self.settings["tunnel"] if admin else ""}
 
     def dispatch(self, secret, payload):
@@ -270,6 +282,8 @@ def register(api, home=None):
     folder = hashlib.sha256(str(api.PROJECT_ROOT).lower().encode()).hexdigest()[:12]
     bridge = Bridge(api, home or Path(os.getenv("LOCALAPPDATA", Path.home())) / "OpenReel" / folder)
 
+    mcp_review.register(app,bridge)
+
     @app.on_event("startup")
     def auto_connect():
         if bridge.settings["auto"]:
@@ -294,7 +308,7 @@ def register(api, home=None):
         if request.scope.get("access_verified") and data["remote"] and data["running"]:
             with bridge.lock:
                 data["can_review"]=True
-                data["pending"]=[v for v in bridge.pending.values() if v["action"] in REMOTE]
+                data["pending"]=[bridge.display(v) for v in bridge.pending.values() if v["action"] in REMOTE]
         return data
 
     @app.post("/api/chatgpt/review")
@@ -330,6 +344,8 @@ def register(api, home=None):
                     bridge.connect(request.url.port or 80)
                 elif op == "disconnect":
                     bridge.stop()
+                elif op in ("grant","revoke"):
+                    bridge.configure_policy(body)
                 elif op in ("approve", "deny"):
                     bridge.decide(body.get("id"), op == "approve")
                 else:

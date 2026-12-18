@@ -21,7 +21,8 @@ class LongformSpeakerStickersTest(unittest.TestCase):
         pops = _select_speaker_pop_moments(plan, turns, [])
         self.assertEqual([pop["slot"] for pop in pops], [1, 0, 1])
         windows = _speaker_turn_sticker_windows(plan, turns, pops)
-        self.assertIn([12.2, 12.57], windows[1])
+        self.assertAlmostEqual(pops[0]["start_sec"], 12.2 + .35)
+        self.assertIn([12.2, round(pops[0]["start_sec"] - .05, 3)], windows[1])
         for start, stop in windows[0] + windows[1]:
             self.assertTrue(all(
                 stop <= pop["start_sec"] or start >= pop["start_sec"] + pop["duration_sec"]

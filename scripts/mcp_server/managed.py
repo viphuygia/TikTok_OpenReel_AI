@@ -1,7 +1,7 @@
 """ChatGPT-only adapter. Writes are proposals until confirmed on the render PC."""
 import json
 import re
-from . import catalog, plans, production
+from . import catalog, plans, production, intent
 import shutil
 
 from director_services import DirectorPlanService, MediaIntelService, ProjectService, StyleService
@@ -52,6 +52,8 @@ OPTIONS.update(voice_preset={"type":"string","pattern":"^([a-zA-Z0-9_-]{1,80}|f5
                target_duration_sec={"type": "number", "minimum": 10, "maximum": 1200},
                auto_fit_duration={"type": "boolean"}, disable_vibe_filter={"type": "boolean"},
                content_vibe={"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,60}$"})
+LEGACY = set(OPTIONS)
+OPTIONS.update(intent.EXTRA)
 FIELDS = set(OPTIONS) | set("""
     id name project_id project_name interrupted resume_from_checkpoint series_name series_ep_index
     series_ep_total duration_sec size_mb width height voice_preset secondary_voice_preset dual_voice_mode
@@ -84,6 +86,17 @@ def validate_options(opts):
     for k, v in opts.items():
         if k in ENUMS:
             ok = v in ENUMS[k]
+        elif "enum" in OPTIONS[k]:
+            ok = v in OPTIONS[k]["enum"]
+        elif OPTIONS[k]["type"]=="array":
+            ok = isinstance(v,list) and 1<=len(v)<=OPTIONS[k]["maxItems"] and all(
+                isinstance(t,str) and t.strip() and len(t)<=OPTIONS[k]["items"]["maxLength"] for t in v)
+        elif k=="cli_call_limit":
+            ok = type(v)==int and 1<=v<=60
+        elif k == "bgm_volume":
+            ok = type(v) in (int,float) and 0 <= v <= 1
+        elif "maxLength" in OPTIONS[k]:
+            ok = isinstance(v,str) and v.strip() and len(v)<=OPTIONS[k]["maxLength"] and "\x00" not in v
         elif k == "target_duration_sec":
             ok = type(v) in (float, int) and 10 <= v <= 1200
         elif "pattern" in OPTIONS[k]:
@@ -145,6 +158,8 @@ def validate_action(api, action, args):
         check_project_access(args["project_id"])
     if action in ("start_production_job", "edit_pending_job"):
         validate_options(args["options"])
+        if action=="edit_pending_job" and set(args["options"])-(LEGACY-{"plan_id"}):
+            raise ValueError("Tùy chọn này chỉ dành cho job mới.")
         if action == "start_production_job" and "pipeline_category" not in args["options"]:
             raise ValueError("Chọn pipeline_category.")
     if action == "submit_director_plan":
@@ -181,7 +196,9 @@ def execute(api, action, a):
     validate_action(api, action, a)
     if action == "start_production_job" and hasattr(api,"api_get_pipeline_defaults"):
         req = production.resolve(api,a["project_id"],a["options"])
-        if plans.digest(req.model_dump(mode="json")) != a["_config_digest"]:
+        actual=req.model_dump(mode="json")
+        digest=plans.digest([actual,plans.fingerprint(check_project_access(a["project_id"]))]) if req.mcp_mode else plans.digest(actual)
+        if digest != a["_config_digest"]:
             raise ValueError("Thiết lập đã đổi từ lúc đề nghị. Xem lại trước khi gửi.")
         return api.api_pipeline_run_all(req)
     if action == "start_production_job":
@@ -241,6 +258,37 @@ def dispatcher(api, settings, propose, audit, bridge=None):
              "timestamps":{"type":"array","items":{"type":"number"},"maxItems":5}},
             lambda a: production.review(api,a,settings["images"]),optional={"view","timestamps"})
     if settings["projects"]:
+        add("get_ai_capabilities","Đọc model và effort từ CLI. Không gọi tạo nội dung.",
+            {"provider":OPTIONS["ai_provider"]},lambda a:intent.capabilities(api,a["provider"]))
+        if settings["history"]:
+            def scenes(a):
+                root = check_project_access(a["project_id"])
+                timeline = intent.snapshot(root,a["output_name"],"plan.json")
+                if not timeline:
+                    raise ValueError("Thiếu snapshot bản xuất.")
+                from pathlib import Path
+                shots=[]
+                for i,s in enumerate(timeline.get("segments",[]),1):
+                    row = catalog.pick(s,{"start","end","speed","chapter_index","timeline_start","timeline_end",
+                                        "speech_windows_tl","keep_original_speech","is_overview","is_trailer"})
+                    row["clip_name"]=Path(str(s.get("abs_path") or s.get("source") or "")).name
+                    row["scene_id"]=plans.digest([a["output_name"],i,row])[:16]
+                    row["speech_text"]=str(s.get("speech_text") or "")[:240]
+                    shots.append(row)
+                return catalog.page(shots,a)
+            add("get_scene_details","Cảnh đã dựng theo snapshot. start/end là giây nguồn, timeline_start/end là giây bản xuất.",
+                {**catalog.PROJECT,"output_name":catalog.TEXT,**catalog.PAGE},scenes,optional=catalog.PAGE)
+        if settings["history"] and settings["plans"]:
+            def estimate(a):
+                root = check_project_access(a["project_id"])
+                timeline = intent.snapshot(root,a["output_name"],"plan.json")
+                if not timeline:
+                    raise ValueError("Không có timeline tham chiếu.")
+                source = plans.validate(root,a["plan"])
+                script = plans.compile_long(source,timeline,"")
+                return intent.preflight(timeline,script)
+            add("get_narration_windows","Ước lượng lượt thoại trên snapshot cũ cùng nguồn. Không chạy AI hay render.",
+                {**catalog.PROJECT,"plan":{"type":"object"},"output_name":catalog.TEXT},estimate)
         def preview(a):
             validate_options(a["options"])
             if "pipeline_category" not in a["options"] or set(a["options"])-options.keys():
@@ -251,6 +299,9 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                                         "additionalProperties":False}},preview)
     if bridge:
         bridge.register_tools(add,settings,propose)
+        for spec in specs:
+            if spec["name"]=="import_sticker":
+                spec["_meta"]={"openai/fileParams":["image"]}
 
     if settings["projects"]:
         specs.extend(register_project_tools(ProjectService(), cfg))
@@ -293,7 +344,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
         if name == "submit_director_plan":
             fields["plan"] = {"type": "object"}
         if name in ("start_production_job", "edit_pending_job"):
-            fields["options"] = {"type": "object", "properties": {k:v for k,v in options.items() if name=="start_production_job" or k!="plan_id"}, "additionalProperties": False,
+            fields["options"] = {"type": "object", "properties": {k:v for k,v in options.items() if name=="start_production_job" or k in LEGACY-{"plan_id"}}, "additionalProperties": False,
                                  "required": ["pipeline_category"] if name == "start_production_job" else []}
         if name == "retry_failed_job":
             fields["log_id"] = string
@@ -311,7 +362,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                 raise ValueError("Thiếu quyền chạy kế hoạch.")
             return propose(n, a)
 
-        add(name, label + ". Cần duyệt trên PC. Dùng lại idempotency_key nếu gửi lại. "
+        add(name, label + ". Theo chính sách duyệt. Dùng lại idempotency_key nếu gửi lại. "
             "resume_queue cần job_id đầu hàng đợi.", fields, request, True)
 
     def wrapped(handler, schema):

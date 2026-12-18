@@ -9,13 +9,79 @@ import threading
 import time
 
 from mcp_server import catalog, managed, plans, production
-from . import mcp_access
+from . import mcp_access, mcp_assets, mcp_review
 
-REMOTE = {"submit_director_plan","start_production_job","stop_after_current","resume_queue","set_resource_mode"}
+REMOTE = {"get_asset_url","submit_production_bundle","submit_director_plan","start_production_job","stop_after_current","resume_queue","set_resource_mode"}
 NETWORK = {"enable_internet_access","disable_internet_access"}
 
 
-class Tasks:
+QUICK = {"open_quick_review","close_quick_review"}
+NETWORK.update(QUICK)
+
+
+class Tasks(mcp_review.Links):
+    @staticmethod
+    def display(item):
+        if item["action"]=="import_asset":
+            from urllib.parse import urlsplit
+            host = urlsplit(item["args"]["source_url"]).netloc
+            return {**item,"args":{**item["args"],"source_url":host}}
+        if item["action"]=="import_sticker":
+            return {**item,"args":{**item["args"],"image":"Ảnh trong ChatGPT"}}
+        return item
+
+    def policy(self):
+        if self.grant.get("expires",0) <= time.time() or not self.running():
+            self.grant = {}
+        return dict(self.grant) or {"mode":"manual"}
+
+    def configure_policy(self, body):
+        # Local-only, never persisted or inherited by the next connection.
+        if body["action"]=="revoke":
+            self.grant = {}
+            self.links.clear()
+            self.results.clear()
+            self.note = "Đã thu hồi quyền và liên kết. Tác vụ đã gửi vẫn giữ nguyên."
+        else:
+            hours,limit = body.get("hours"),body.get("jobs")
+            pid = body.get("project_id")
+            if not self.running() or not all(self.rpc.effective.get(k) for k in ("projects","control")):
+                raise ValueError("Cần kết nối và bật Projects, Control.")
+            if hours not in (8,12,24) or type(limit)!=int or not 1<=limit<=5:
+                raise ValueError("Kiểm tra thời hạn và số job.")
+            managed.check_project_access(pid,require_cloud_media_allowed=True)
+            self.grant = dict(mode="trusted",project_id=pid,expires=time.time()+hours*3600,
+                              remaining=limit,plans_left=limit if self.rpc.effective.get("plans") else 0,
+                              preview_links_left=limit*2 if body.get("preview_links") is True and
+                                all(self.rpc.effective.get(k) for k in ("images","history","assets")) else 0,
+                              analyses_left=1 if body.get("analysis") is True else 0)
+            self.note = "Đã cấp quyền cho phiên kết nối này."
+        self.audit.log(tool=body["action"],project_id=self.grant.get("project_id"),ok=True,duration_ms=0)
+
+    def _trusted(self, action, args, preview):
+        g = self.policy()
+        if not self.running() or g["mode"]!="trusted" or g["project_id"]!=args.get("project_id"):
+            return False
+        if action=="get_asset_url" and args["kind"]=="preview" and args["scope"]=="lan" and args["minutes"]==30:
+            field = "preview_links_left"
+        elif action=="prepare_media_analysis":
+            field = "analyses_left"
+        elif action=="submit_director_plan" and preview.get("plan_id"):
+            field = "plans_left"
+        elif action in ("start_production_job","submit_production_bundle") and preview.get("config_digest"):
+            if args["options"].get("production_mode") not in ("native","director","hybrid"):
+                return False
+            field = "remaining"
+        else:
+            return False
+        if not g[field] or (field!="preview_links_left" and not g["remaining"]) or (action=="submit_production_bundle" and not g["plans_left"]):
+            return False
+        managed.check_project_access(g["project_id"],require_cloud_media_allowed=True)
+        self.grant[field] -= 1
+        if action=="submit_production_bundle":
+            self.grant["plans_left"] -= 1
+        return True
+
     def register_tools(self,add,settings,propose):
         def action(name,desc,extra):
             fields = {"machine_id":{"type":"string","enum":[settings["machine_id"]]},
@@ -25,14 +91,59 @@ class Tasks:
                     raise ValueError("Sai máy.")
                 return propose(name,a)
             add(name,desc + " Cần phê duyệt.",fields,submit,True)
+        if settings["control"] and settings["projects"]:
+            add("get_production_policy","Quyền tạm thời chỉ trong phiên này, thời hạn Unix. Không tự cấp quyền.",{},lambda a:self.policy())
+            if settings["plans"]:
+                action("submit_production_bundle","Duyệt một lần để lưu plan 2.0 và chạy director.",
+                       {**catalog.PROJECT,"plan":{"type":"object"},"options":{"type":"object",
+                        "properties":{k:v for k,v in managed.OPTIONS.items() if k!="plan_id"},
+                        "required":["pipeline_category"],"additionalProperties":False}})
+        if settings["projects"] and settings["images"] and settings.get("assets"):
+            assets = ["photo","sticker"]
+            if settings["history"]:
+                assets.append("thumbnail")
+            kinds = lambda names: {"type":"string","enum":names}
+            names = {"type":"array","items":catalog.TEXT,"maxItems":50}
+            add("list_assets","Ảnh đã tách hoặc thư viện sticker chung của máy, theo trang.",
+                {**catalog.PROJECT,"kind":kinds(["photo","sticker"]),**catalog.PAGE},
+                lambda a:mcp_assets.inventory(self.api,a),optional=catalog.PAGE)
+            add("get_asset_preview","Xem tối đa 9 ảnh. Thumbnail dùng tên MP4.",
+                {**catalog.PROJECT,"kind":kinds(assets),"names":dict(names,maxItems=9)},
+                lambda a:mcp_assets.preview(self.api,a))
+            if settings["control"]:
+                import sticker_studio as ss
+                styles = {"effect":kinds(sorted(ss.VALID_STICKER_EFFECT_IDS)),
+                          "border":{"type":"integer","minimum":4,"maximum":28}}
+                action("extract_best_photos","Tách bổ sung 1–50 ảnh có bảo vệ riêng tư. clips=[] chọn tất cả. AI có thể tính phí.",
+                    {**catalog.PROJECT,"count":{"type":"integer","minimum":1,"maximum":50},
+                     "clips":dict(names,maxItems=100),"use_ai":{"type":"boolean"}})
+                action("create_sticker","Lấy ảnh hoặc khung hình thành sticker dùng chung. second=0 với ảnh.",
+                    {**catalog.PROJECT,**styles,"kind":kinds(["photo","raw"]+(["video","thumbnail"] if settings["history"] else [])),
+                     "name":catalog.TEXT,"second":{"type":"number","minimum":0,"maximum":86400}})
+                action("import_asset","Nhập URL HTTPS từ host cho phép trên PC, dạng MP4 mới hoặc sticker. Không ghi đè.",
+                       {**catalog.PROJECT,**styles,"kind":kinds(["raw","sticker"]),
+                        "source_url":{"type":"string","maxLength":2048}})
+                action("import_sticker","Tạo sticker từ ảnh ChatGPT. GIF/WebP động giữ chuyển động gốc.",
+                       {**catalog.PROJECT,**styles,"image":mcp_assets.FILE})
+                action("enhance_photo","Nâng chất lượng ảnh đã tách, thay đổi ảnh trên máy.",
+                       {**catalog.PROJECT,"kind":kinds(["photo"]),"name":catalog.TEXT,"enhancement":kinds(["sharpen","ai_face"])})
+                action("download_asset_bundle","Đóng ZIP tạm, chỉ tải qua LAN trong 30 phút.",
+                       {**catalog.PROJECT,"kind":kinds(["photo"]+(["video"] if settings["history"] else [])),"names":names})
+                action("get_asset_url","Tạo liên kết tạm sau duyệt. Dùng tên MP4 cho preview, thumbnail, script, srt. Nhận URLs từ get_task_status.",
+                    {**catalog.PROJECT,"name":catalog.TEXT,"kind":kinds(mcp_assets.KINDS if settings["history"] else ["photo","raw","sticker"]),
+                     "scope":kinds(["lan","named","quick"] if settings.get("internet") else ["lan"]),
+                     "minutes":{"type":"integer","enum":[30,60,240]}})
         if settings.get("internet"):
-            add("get_internet_access_status","Cloudflare, độc lập với OpenAI Tunnel.",{},lambda a:mcp_access.status(self.api))
+            if settings.get("assets") and settings["images"] and settings["history"] and settings["projects"] and settings["control"]:
+                action("open_quick_review","Mở Quick Tunnel riêng chỉ cho preview có OTP.",{"minutes":{"type":"integer","enum":[30,60,240]}})
+                action("close_quick_review","Tắt Quick Tunnel xem trước.",{})
+            add("get_internet_access_status","Cloudflare, độc lập với OpenAI Tunnel.",{},lambda a:dict(mcp_access.status(self.api),quick_review=self.quick.status()))
             action("enable_internet_access","Bật Named Tunnel có Cloudflare Access trên PC.",
                    {"minutes":{"type":"integer","enum":[30,60,240]}})
             action("disable_internet_access","Tắt Cloudflare, giữ OpenAI Tunnel.",{})
         if settings["control"] and settings["projects"]:
             action("prepare_media_analysis","Bổ sung cache thiếu bằng FFmpeg/Whisper local khi máy rảnh.",catalog.PROJECT)
-            action("cancel_task","Hủy phân tích MCP trên máy.",{"task_id":catalog.TEXT})
+            action("cancel_task","Hủy phân tích MCP hoặc đóng ZIP.",{"task_id":catalog.TEXT})
         if settings["control"] or settings["plans"] or settings.get("internet"):
             add("get_task_status","Theo dõi duyệt, ID tác vụ, tiến độ hoặc kết quả theo request_id.",
                 {"request_id":catalog.TEXT},lambda a:self.receipt(a["request_id"],settings))
@@ -55,6 +166,8 @@ class Tasks:
             self.expire()
             if key in self.pending:
                 return {"status":"pending_approval","expires":self.pending[key]["expires"]}
+            if self.results.get(key,{}).get("expires",0)<=time.time():
+                self.results.pop(key,None)
             row = self._previous(key)
             if not row:
                 return {"status":"expired_or_unknown"}
@@ -64,7 +177,10 @@ class Tasks:
                 raise ValueError("Thiếu quyền.")
             if state=="processing" and key not in self.tasks:
                 state="interrupted_check_queue"
+            if name in mcp_assets.JOBS|{"get_asset_url"} and not (settings["projects"] and settings["images"] and settings.get("assets")):
+                raise ValueError("Thiếu quyền tài nguyên.")
             return {"status":state, "action":name, **json.loads(result or "{}"),
+                    **self.results.get(key,{}),
                     **self.tasks.get(key,{}).get("progress",{})}
 
     def propose(self,action,args):
@@ -87,7 +203,25 @@ class Tasks:
                     raise ValueError("Đã có 10 yêu cầu chờ.")
                 project = args.get("project_id")
                 preview = {}
-                if action in NETWORK:
+                if action=="submit_production_bundle":
+                    root = managed.check_project_access(project)
+                    record = plans.prepare(root,args["plan"])
+                    if not isinstance(args["options"],dict) or "plan_id" in args["options"] or args["options"].get("production_mode","director")!="director":
+                        raise ValueError("Gói sản xuất chỉ nhận director và plan mới.")
+                    opts = dict(args["options"],production_mode="director",plan_id=record["plan_id"])
+                    managed.validate_options(opts)
+                    preview = production.preview(self.api,project,opts,record["plan"])
+                    preview["plan_id"]=record["plan_id"]
+                elif action in mcp_assets.JOBS:
+                    mcp_assets.validate(self.api,action,args)
+                elif action=="get_asset_url":
+                    path=mcp_assets.path_for(self.api,project,args["kind"],args["name"])
+                    preview={"size":path.stat().st_size,"updated":path.stat().st_mtime_ns}
+                elif action in QUICK:
+                    if action=="open_quick_review":
+                        mcp_review.email()
+                    preview=self.quick.status()
+                elif action in NETWORK:
                     if not mcp_access.policy():
                         raise ValueError("Chưa cấu hình Named Tunnel và Cloudflare Access.")
                     preview = mcp_access.status(self.api)
@@ -95,7 +229,7 @@ class Tasks:
                 elif action=="prepare_media_analysis":
                     managed.check_project_access(project)
                 elif action=="cancel_task":
-                    if self.tasks.get(args["task_id"],{}).get("action")!="prepare_media_analysis":
+                    if self.tasks.get(args["task_id"],{}).get("action") not in ("prepare_media_analysis","download_asset_bundle"):
                         raise ValueError("Không còn tác vụ phân tích.")
                 else:
                     project = managed.validate_action(self.api,action,args) or project
@@ -104,16 +238,27 @@ class Tasks:
                     if action=="submit_director_plan" and args["plan"].get("schema_version","1.0")!="1.0":
                         obj = plans.prepare(managed.check_project_access(project),args["plan"])
                         preview = {"plan_id":obj["plan_id"]}
-                label = {"enable_internet_access":"Bật truy cập Internet","disable_internet_access":"Tắt truy cập Internet",
+                label = {"submit_production_bundle":"Lưu kế hoạch và chạy video","enable_internet_access":"Bật truy cập Internet","disable_internet_access":"Tắt truy cập Internet",
                          "prepare_media_analysis":"Phân tích nguyên liệu trên máy","cancel_task":"Dừng phân tích"}
+                label.update(import_asset="Nhập tệp Internet vào project hoặc thư viện",extract_best_photos="Tách thêm ảnh (có thể gửi AI)",create_sticker="Tạo sticker chung",
+                             import_sticker="Nhập ảnh ChatGPT vào thư viện chung",enhance_photo="Thay đổi ảnh đã tách",
+                             download_asset_bundle="Tạo ZIP trên LAN",get_asset_url="Cấp link tạm",
+                             open_quick_review="Mở Quick Tunnel xem trước có OTP",close_quick_review="Đóng Quick Tunnel xem trước")
                 self.pending[key] = dict(action=action,label=managed.ACTIONS.get(action,label.get(action)),args=args,
                                          project=project,signature=signature,preview=preview,
                                          id=secrets.token_hex(16),expires=time.time()+300)
+                if self._trusted(action,args,preview):
+                    self.audit.log(tool="trusted."+action,project_id=project,ok=True,duration_ms=0)
+                    self.pending[key]["trusted"]=True
+                    self.decide(self.pending[key]["id"],True)
+                    return {"status":self._previous(key)[0],"request_id":key,"trusted":True}
             return {"status":"pending_approval","request_id":key,"expires":self.pending[key]["expires"],
                     "message":"Chưa chạy. Duyệt trong 5 phút tại 🔌 ChatGPT."}
 
     def _finish(self,key,item,status,result):
-        safe = catalog.pick(result, {"plan_id","jobs","url","kind","clip_count","cancel_requested"}) if isinstance(result,dict) else {}
+        if isinstance(result,dict) and result.get("urls") and self.running():
+            self.results[key]=result
+        safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","url","kind","clip_count","cancel_requested"}) if isinstance(result,dict) else {}
         with closing(self._db()) as db, db:
             db.execute("UPDATE actions SET status=? WHERE id=?",(status,key))
             db.execute("UPDATE receipts SET result=? WHERE id=?",(json.dumps(safe),key))
@@ -123,7 +268,20 @@ class Tasks:
     def _background(self,key,item,task):
         status,result = "failed",{}
         try:
-            if item["action"] in NETWORK:
+            if item["action"] in mcp_assets.JOBS:
+                with self.api.PIPELINE_LOCK:
+                    if self.api.PIPELINE_STATE["running"] or not self.api.MCP_ANALYSIS_IDLE.is_set():
+                        raise ValueError("Máy đang bận.")
+                    self.api.MCP_ANALYSIS_IDLE.clear()
+                try:
+                    result = mcp_assets.run(self,item,task)
+                finally:
+                    self.api.MCP_ANALYSIS_IDLE.set()
+            elif item["action"] in QUICK:
+                result = self.quick.start(item["args"]["minutes"]) if item["action"]=="open_quick_review" else self.quick.stop()
+                if not self.running():
+                    self.quick.stop()
+            elif item["action"] in NETWORK:
                 result = mcp_access.change(self.api,item["action"]=="enable_internet_access",item["args"].get("minutes",60))
             else:
                 import longform_vlog as lf
@@ -164,9 +322,14 @@ class Tasks:
             if remote and (action not in REMOTE or not self.settings.get("remote")):
                 raise ValueError("Chỉ duyệt trên PC.")
             if approve and action=="prepare_media_analysis":
-                if self.api.api_pipeline_status()["running"] or any(t["action"]==action for t in self.tasks.values()):
+                if self.api.api_pipeline_status()["running"] or any(t["action"] in mcp_assets.JOBS|{action} for t in self.tasks.values()):
                     raise ValueError("Chờ máy kết thúc render hoặc phân tích.")
-            if approve and action in NETWORK:
+            if approve and action in mcp_assets.JOBS and (self.api.api_pipeline_status()["running"] or
+                    any(t["action"] in mcp_assets.JOBS|{"prepare_media_analysis"} for t in self.tasks.values())):
+                raise ValueError("Đợi máy rảnh trước khi xử lý tài nguyên.")
+            if approve and action in QUICK and any(t["action"] in NETWORK for t in self.tasks.values()):
+                raise ValueError("Đợi thao tác mạng hoàn tất.")
+            if approve and action in NETWORK-QUICK:
                 if not mcp_access.policy() or item["preview"]["host"]!=mcp_access.policy()[0] or any(
                         t["action"] in NETWORK for t in self.tasks.values()):
                     raise ValueError("Kiểm tra lại host và trạng thái Cloudflare.")
@@ -174,7 +337,7 @@ class Tasks:
                 db.execute("INSERT INTO actions VALUES (?,?)",(key,"processing"))
                 db.execute("INSERT INTO receipts VALUES (?,?,?,?)",(key,action,item["signature"],"{}"))
             del self.pending[key]
-            if approve and (action in NETWORK or action=="prepare_media_analysis"):
+            if approve and (action in NETWORK|mcp_assets.JOBS or action=="prepare_media_analysis"):
                 task=dict(action=action,cancel=threading.Event(),progress={})
                 self.tasks[key]=task
                 threading.Thread(target=self._background,args=(key,item,task),daemon=True).start()
@@ -184,7 +347,24 @@ class Tasks:
             try:
                 if approve:
                     state="failed_check_queue"
-                    if action=="cancel_task":
+                    if action=="get_asset_url":
+                        path=mcp_assets.path_for(self.api,item["project"],args["kind"],args["name"])
+                        if item["preview"]!={"size":path.stat().st_size,"updated":path.stat().st_mtime_ns}:
+                            raise ValueError("Tệp đã thay đổi.")
+                        result=self.issue_link(item["project"],args["kind"],path,args["minutes"],args["scope"],
+                                               self.grant["expires"] if item.get("trusted") else None)
+                    elif action=="submit_production_bundle":
+                        root = managed.check_project_access(item["project"])
+                        record = plans.prepare(root,args["plan"])
+                        opts = dict(args["options"],production_mode="director",plan_id=record["plan_id"])
+                        digest = item["preview"]["config_digest"]
+                        if production.preview(self.api,item["project"],opts,record["plan"])["config_digest"]!=digest:
+                            raise ValueError("Nguồn hoặc cấu hình đã thay đổi.")
+                        result = plans.save(root,record)
+                        jobs=managed.execute(self.api,"start_production_job",
+                                      dict(project_id=item["project"],options=opts,_config_digest=digest))
+                        result["jobs"]=jobs.get("jobs",[])
+                    elif action=="cancel_task":
                         self.tasks[args["task_id"]]["cancel"].set()
                         result={"cancel_requested":True}
                     else:

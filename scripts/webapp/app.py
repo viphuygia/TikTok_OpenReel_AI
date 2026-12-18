@@ -1303,6 +1303,10 @@ class VlogPrivacyRegion(BaseModel):
 
 
 class OneClickPipelineReq(BaseModel):
+    mcp_mode: Literal["","native","director","hybrid","saved"] = ""
+    mcp_required_lines: list[str] = Field(default_factory=list,max_length=6)
+    mcp_forbidden_phrases: list[str] = Field(default_factory=list,max_length=12)
+    cli_call_limit: int = Field(default=0,ge=0,le=60)
     director_plan_id: str = Field(default="", pattern=r"^(?:[0-9a-f]{32})?$")
     narration_review_action: Literal["", "expand", "accept"] = ""
     narration_review_token: str = Field(default="", max_length=64)
@@ -1947,6 +1951,8 @@ def _call_configured_cli(
 ) -> dict[str, Any]:
     cfg = _configured_ai()
     trace = _AI_JOB_TRACE.get()
+    if cfg.get("_mcp_engine"):
+        options.update(model=cfg.get("agy_model"),effort=cfg.get("agy_effort"))
     try:
         return call_configured_cli_providers(
             prompt,
@@ -5291,7 +5297,7 @@ def _resolve_pipeline_bgm_track(
             agy_effort = str(cfg.get("agy_effort") or "").strip() or None
             agy_caller = lambda p: str(
                 _call_configured_cli(
-                    p,
+                    p, stage="bgm",
                     model=agy_model,
                     effort=agy_effort,
                     mode="auto",
@@ -9675,6 +9681,8 @@ def _execute_longform_vlog_pipeline(
             and voice_checkpoint.get("voice_inputs") == voice_signature
             and (time.time() - float(voice_checkpoint.get("saved_at") or 0)) < 259200
         )
+        if req.mcp_mode in ("native","hybrid","saved") and not resume_requested and not req.narration_review_action:
+            _ckpt_resume_ok = False
         review_files = (ckpt_step1_path, ckpt_step3_path, ch_json_path, proj_tts_wav, proj_tts_srt)
         review_action = req.narration_review_action if (
             _ckpt_resume_ok and req.narration_review_token
@@ -9814,6 +9822,12 @@ def _execute_longform_vlog_pipeline(
                 strict_ai=bool(getattr(req, "strict_ai", True)),
                 keep_original_speech_for_coverage=keep_original_for_coverage,
             )
+        if locked_plan and req.mcp_mode=="director":
+            from mcp_server.intent import preflight
+            check = preflight(plan,ch_script,keep_original_for_coverage)
+            ch_script["mcp_preflight"] = check
+            risk = sum(len(c["at_risk"]) for c in check["chapters"])
+            _update_pipeline(log_line=f"[MCP] Ước lượng trước TTS · {risk} lượt có nguy cơ thiếu.")
         if not plan.get("trailer_window"):
             ch_script["trailer_hook"] = ""
         elif tr_hook_in:
@@ -9826,6 +9840,17 @@ def _execute_longform_vlog_pipeline(
             if not isinstance(_vd_eff, dict):
                 _vd_eff = {}
                 ch_script["visual_direction"] = _vd_eff
+            if locked_plan or req.mcp_mode:
+                if pref_ts:
+                    _vd_eff["title_style"] = pref_ts
+                if pref_ss:
+                    _vd_eff["subtitle_style"] = pref_ss
+                if req.secondary_voice_preset and req.dual_voice_mode=="dialogue":
+                    cast = ch_script.get("dialogue_cast") or {}
+                    for slot, speaker in (("A",req.speaker_a_name),("B",req.speaker_b_name)):
+                        if speaker.strip():
+                            cast[slot] = {**(cast.get(slot) or {}),"name":speaker.strip()}
+                    ch_script["dialogue_cast"] = cast
             _vd_eff["content_vibe"] = req_vibe
             if req_cp in _lf.DUO_COLOR_PALETTES:
                 _cp_p, _cp_s = _lf.resolve_duo_color_palette(req_cp, req_vibe)
@@ -9869,7 +9894,7 @@ def _execute_longform_vlog_pipeline(
         alignment_changed = False
         checked_alignment = {}
         vision = (lambda prompt, images: _longform_cli_request(prompt, images, cfg, 150, stage="align")) if _ai_cli_available() else None
-        if locked_plan or checkpoint_script or (review_action and reused_longform_script):
+        if (locked_plan and req.mcp_mode!="director") or checkpoint_script or (review_action and reused_longform_script):
             checked_alignment = ch_script.get("narration_alignment") or {}
             if checked_alignment:
                 _record_ai_call("align", "", status="cache")
@@ -9880,6 +9905,9 @@ def _execute_longform_vlog_pipeline(
                 preview_parent=proj_ws, brief=req.product_note or "",
                 on_cache_hit=lambda: _record_ai_call("align", "", status="cache"),
             )
+            if locked_plan and req.mcp_mode=="director":
+                from mcp_server.intent import bind_evidence
+                ch_script["narration_alignment"] = bind_evidence(plan,ch_script,checked_alignment)
             unmatched = {(row["chapter"], row["line"]) for row in checked_alignment["review"]
                          if row["reason"] in ("missing_visual", "filler")}
             tied_chapters = {chapter for chapter, _ in unmatched}
@@ -9938,6 +9966,9 @@ def _execute_longform_vlog_pipeline(
             else:
                 _update_pipeline(log_line="[Căn lời theo cảnh] Chưa kiểm tra được khung hình. Giữ lịch đặt lời hiện tại.")
             ch_json_path.write_text(json.dumps(ch_script, ensure_ascii=False, indent=2), encoding="utf-8")
+        if req.mcp_mode=="hybrid":
+            from mcp_server.intent import check_words
+            check_words(req,ch_script)
         vd_saved = ch_script.get("visual_direction") if isinstance(ch_script.get("visual_direction"), dict) else {}
         saved_lf_cfg = {
             **prev_lf_cfg,
@@ -10309,6 +10340,13 @@ def _execute_longform_vlog_pipeline(
                 except Exception:
                     pass
 
+        if req.mcp_mode=="hybrid":
+            from mcp_server.intent import check_words
+            check_words(req,ch_script,((voice_res or {}).get("narration_coverage") or {}).get("missing_turns") or [])
+        if req.mcp_mode=="director" and req.pause_for_narration_review and review_action!="accept":
+            detected = (voice_res or {}).get("narration_coverage") or {}
+            if detected.get("missing_turns"):
+                raise NarrationReviewRequired(detected, _narration_review_token(*review_files))
         if check_dense_coverage:
             measured = (voice_res or {}).get("narration_coverage")
             pct = (measured or {}).get("broll_pct")
@@ -10420,7 +10458,7 @@ def _execute_longform_vlog_pipeline(
         if narration_alignment is None and checked_alignment:
             narration_alignment = {"status": checked_alignment["status"], "checked_lines": checked_alignment["checked_lines"],
                                    "moved_lines": 0, "review": checked_alignment["review"]}
-        if narration_alignment and not is_selective_draft and not req_mute_voice:
+        if narration_alignment and not is_selective_draft and not req_mute_voice and req.mcp_mode!="director":
             plan = {**plan, "segments": [dict(shot) for shot in plan["segments"]]}
             _lf.vlog_cuts.align_picture(plan, narration_alignment, checked_alignment.get("matches", []))
             if narration_alignment.get("held_shots"):
@@ -12428,6 +12466,12 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     log_line=f"=== [Hàng đợi {q_idx}/{total_so_far}] Bắt đầu `{pname}` ({cat_lbl} · vibe={job_req.content_vibe}) ===",
                 )
                 ai_settings = {**load_config(), **{key: getattr(job_req, key) for key in AI_JOB_DEFAULTS}}
+                if job_req.mcp_mode:
+                    ai_settings["_mcp_engine"] = True
+                    # Production CLI fallback is controlled by the job, never by an inherited API key.
+                    ai_settings["gemini_api_key"] = ""
+                    if job_req.cli_call_limit:
+                        ai_settings["_mcp_calls_remaining"] = job_req.cli_call_limit
                 settings_token = _AI_JOB_SETTINGS.set(ai_settings)
                 trace_token = _AI_JOB_TRACE.set([])
                 try:
@@ -13355,6 +13399,8 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
     new_jobs = _expand_req_to_queue_jobs(req, all_projs=all_projs)
     if not new_jobs:
         raise HTTPException(400, "Không có tác vụ hợp lệ để thêm.")
+    if req.mcp_mode and len(new_jobs)!=1:
+        raise HTTPException(400, "Mỗi yêu cầu MCP chỉ được tạo một tác vụ.")
     ai_config = _job_ai_defaults(load_config())
     for job in new_jobs:
         job_req = job["req"]

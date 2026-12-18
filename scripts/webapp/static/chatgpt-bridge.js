@@ -6,6 +6,7 @@
     projects: 'Đọc project, brief và lời thoại gốc',
     history: 'Đọc nhật ký, video và cấu hình xuất',
     images: 'Gửi cả ảnh thô chưa che từ project được phép',
+    assets: '📸 Ảnh đẹp, sticker chung, đề nghị nhập và chia sẻ tệp',
     internet: '🌐 Cho đề nghị bật/tắt Cloudflare trên PC',
     remote: '📱 Duyệt giới hạn qua Cloudflare Access',
     plans: 'Đề nghị lưu kế hoạch dựng',
@@ -56,6 +57,8 @@
       el(id).disabled = !el('projects').checked;
       if (el(id).disabled) el(id).checked = false;
     }
+    el('assets').disabled = !el('images').checked;
+    if (el('assets').disabled) el('assets').checked = false;
     button('save').hidden = !!state?.running;
     el('link').disabled = busy || dirty || !state?.installed ||
       (!state.running && (!state.has_key || !state.tunnel));
@@ -99,6 +102,13 @@
       limited.length ? 'Bị giới hạn trên máy · ' + limited.join(', ') : '',
       'Nếu thiếu, chọn Làm mới công cụ trong cài đặt plugin ChatGPT.'
     ].filter(Boolean).join(' · ') : '';
+    el('trust').hidden = !(s.admin && s.running && s.projects && s.control);
+    el('preview-links').disabled = !(s.history && s.assets && s.images);
+    if (el('preview-links').disabled) el('preview-links').checked = false;
+    const g = s.policy || {};
+    el('policy').textContent = g.mode === 'trusted' ?
+      g.project_id + ' · Còn ' + g.remaining + ' job · Hết hạn ' + new Date(g.expires*1000).toLocaleString('vi-VN') :
+      'Duyệt thủ công · Có thể duyệt gộp kế hoạch và chạy video.';
     el('local').hidden = s.admin || s.can_review;
     if (s.can_review) el('tools').textContent += ' · 📱 Có thể duyệt lệnh giới hạn';
     if ((s.remote || s.internet) && !s.access_configured) el('tools').textContent += ' · Thiếu cấu hình Cloudflare Access';
@@ -123,10 +133,15 @@
     if (busy) return;
     if (action === 'forget' && !confirm('Xóa khóa runtime trên máy này và tắt tự kết nối?')) return;
     if (action === 'approve' && !confirm('Thực hiện trên ' + state.name + ' · ' + state.machine_id + '?')) return;
+    if (action === 'grant' && (!el('project').value.trim() ||
+      !confirm('Cho phép tự chạy ' + el('jobs').value + ' job cho ' + el('project').value.trim() +
+        ' trong ' + el('hours').value + ' giờ trên ' + state.machine_id + '?'))) return;
     busy = true;
     controls();
     const read = ['open','check','poll'].includes(action);
     const body = {action, id};
+    if (action === 'grant') Object.assign(body, {project_id: el('project').value.trim(),
+      jobs: Number(el('jobs').value), hours: Number(el('hours').value), analysis: el('analysis').checked, preview_links: el('preview-links').checked});
     if (action === 'save') {
       for (const k of Object.keys(flags)) body[k] = el(k).checked;
       for (const k of ['name','key','tunnel']) body[k] = el(k).value;

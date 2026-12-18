@@ -17,7 +17,14 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True, allow_inf_nan=False)
 
 
+class Evidence(Strict):
+    clip: str = Field(min_length=1,max_length=240)
+    second: float = Field(ge=0,le=86400,description="Giây trong video thô, trước khi cắt")
+
+
 class Turn(Strict):
+    visual_highlight: Literal["reaction","comeback","punchline"] | None = None
+    evidence: Evidence | None = None
     text: str = Field(min_length=1, max_length=500)
     speaker: Literal["A", "B"] = "A"
     emotion: Literal["neutral", "excited", "surprised", "amused", "chill", "sigh", "dramatic"] = "neutral"
@@ -67,7 +74,7 @@ def validate(root, data):
         obj = Plan.model_validate(data)
     except ValidationError as exc:
         raise ValueError(str(exc.errors(include_input=False, include_url=False)[:4])) from None
-    plan = obj.model_dump()
+    plan = obj.model_dump(exclude_none=True)
     names = clips(plan)
     if len(names) != len(set(names)) or not set(names) <= files(root).keys():
         raise ValueError("Clip trùng hoặc không có trong project. Dùng đường dẫn tương đối từ timeline.")
@@ -75,6 +82,9 @@ def validate(root, data):
     banned = style_dna.get_effective_banned_words(brief)
     texts = [obj.title, obj.hook]
     for chapter in obj.chapters:
+        for turn in chapter.narration_blocks:
+            if turn.evidence and (turn.evidence.clip not in chapter.clips or obj.pipeline_category!="long_vlog"):
+                raise ValueError("Mốc hình cần trỏ tới clip trong chương vlog.")
         texts.append(chapter.title)
         texts.extend(turn.text for turn in chapter.narration_blocks)
     if any(style_dna.sanitize_banned_text(t, banned_words=banned, brief=brief) != t for t in texts if t):
@@ -166,6 +176,11 @@ def compile_long(source, timeline, key):
         turns = chapter["narration_blocks"]
         script.append(dict(meta, title=chapter["title"], narration_blocks=turns,
                            narration=" ".join(t["text"] for t in turns)))
+    for evidence in timeline.get("media_intel_summary") or []:
+        for ch in chapters:
+            if ch["start_sec"] <= evidence.get("timeline_sec",-1) < ch["end_sec"]:
+                evidence["chapter_index"] = ch["index"]
+                break
     timeline["chapters"] = chapters
     return dict(chapters=script, video_title=source["title"], hook_headline=source["hook"],
                 ai_source="mcp_director", director_plan_id=key)

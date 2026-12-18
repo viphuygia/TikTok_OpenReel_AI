@@ -1,12 +1,13 @@
 """Resolve defaults once before local approval. Keep sensitive settings local."""
 import json
+import shutil
 import re
 
-from . import plans, catalog
+from . import plans, catalog, intent
 from .security import check_project_access, encode_jpeg_base64_bounded
 
 
-def resolve(api, pid, options):
+def resolve(api, pid, options, draft=None):
     import face_privacy
     root = check_project_access(pid)
     opts = options.copy()
@@ -27,8 +28,11 @@ def resolve(api, pid, options):
         prev = api._read_longform_config(root)
         cfg.update(catalog.pick(prev, {"ordered_clips","series_episode_focus","series_shared_brief","product_note",
                                       "trailer_next_project_id","trailer_label","prev_project_id"}))
+    intent.apply(api,cfg,opts,key)
+    if cfg.get("mcp_mode")=="saved" and not (root/"04_workspace/longform_chapters.json").is_file():
+        raise ValueError("Chưa có kịch bản đã lưu.")
     if key:
-        source = plans.load(root,key)
+        source = draft or plans.load(root,key)
         cfg.update(director_plan_id=key, ordered_clips=plans.clips(source), vlog_title=source["title"],
                    overview_hook_text=source["hook"], force_tts=True, preserve_longform_script=False,
                    longform_random_mode=False, multi_style_vary_script=False, preserve_clips=False,
@@ -39,15 +43,29 @@ def resolve(api, pid, options):
     return req
 
 
-def preview(api, pid, opts):
-    req = resolve(api, pid, opts)
+def preview(api, pid, opts, draft=None):
+    req = resolve(api, pid, opts, draft)
     actual = req.model_dump(mode="json")
     result = {"settings": catalog.pick(actual,catalog.SAFE), "overrides":opts,
               "config_digest": plans.digest(actual), "warnings":[]}
+    result.update(mode=req.mcp_mode or ("director" if req.director_plan_id else "saved" if req.preserve_longform_script else "native"),
+                  duration_policy="auto_fit" if req.auto_fit_duration else "soft_target",
+                  quality_verified=False, disk_free_bytes=shutil.disk_usage(check_project_access(pid)).free)
+    if req.mcp_mode:
+        result["requested"] = opts
+        result["usage_scope"] = "Giới hạn theo lượt qua CLI adapter trong lần chạy. Phụ đề và SEO có thể dùng dịch vụ riêng."
+        result["engine"] = catalog.pick(actual,{"ai_provider","codex_model","codex_effort","agy_model","agy_effort","ai_provider_fallback"})
+        result["effective"] = catalog.pick(actual,catalog.SAFE|{"product_note","preserve_longform_script","regenerate_script","pause_for_narration_review"})
+        result["effective"]["source_fingerprint"]=plans.fingerprint(check_project_access(pid))
+        result["config_digest"]=plans.digest([actual,result["effective"]["source_fingerprint"]])
+    if req.mcp_mode=="hybrid":
+        result["warnings"].append("CLI viết lời theo định hướng. Hãy kiểm tra ràng buộc sáng tạo sau khi viết.")
+    if req.mcp_mode and req.secondary_voice_preset and req.dual_voice_mode=="dialogue" and req.secondary_voice_preset==req.voice_preset:
+        result["warnings"].append("Hai nhân vật đang dùng cùng giọng.")
     if req.auto_fit_duration:
         result["warnings"].append("Thời lượng tự khớp theo nguồn, có thể vượt mục tiêu.")
     if req.director_plan_id:
-        src = plans.load(check_project_access(pid),req.director_plan_id)
+        src = draft or plans.load(check_project_access(pid),req.director_plan_id)
         words = sum(len(t["text"].split()) for c in src["chapters"] for t in c["narration_blocks"])
         result.update(title=src["title"], chapters=len(src["chapters"]), words=words,
                       clip_count=len(plans.clips(src)), locked=True)
@@ -71,12 +89,17 @@ def review(api, args, images):
         meta = row.get("render_meta") or {}
         result["rendered"] = catalog.pick(meta,catalog.SAFE | {"ai_source","audio_mix","title","bgm_reason"})
         result["coverage"] = catalog.pick(meta.get("narration_coverage"),
-                {"broll_pct","target_pct","overall_pct","placed_blocks","total_blocks","speech_sec"})
+                {"missing_turns","voice_rates","broll_pct","target_pct","timeline_pct","placed_blocks","scripted_blocks","ai_sec","eligible_sec","target_met","chapters"})
+        cov = result["coverage"]
+        if isinstance(cov.get("scripted_blocks"),int) and isinstance(cov.get("placed_blocks"),int):
+            cov["missing_count"] = cov["scripted_blocks"]-cov["placed_blocks"]
+        result["alignment_checked"] = (meta.get("narration_alignment") or {}).get("status")=="checked"
         result["alignment_reviews"] = len((meta.get("narration_alignment") or {}).get("review") or [])
         cfg = api.api_load_output_full_config(pid,name)
         result["settings"] = catalog.pick(cfg["config"], catalog.SAFE | {"narration_coverage","audio_audit"})
         result["has_snapshot"] = cfg.get("has_snapshot")
         result["fallback_fields"] = cfg.get("fallback_fields")
+        result.update(intent.quality(root,name,result))
         return result
     if mode == "thumbnail":
         path = api._thumb_path(root,name)
