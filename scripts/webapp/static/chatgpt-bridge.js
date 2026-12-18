@@ -6,12 +6,12 @@
     projects: 'Đọc project, brief và lời thoại gốc',
     history: 'Đọc nhật ký, video và cấu hình xuất',
     images: 'Gửi cả ảnh thô chưa che từ project được phép',
-    assets: '📸 Ảnh đẹp, sticker chung, đề nghị nhập và chia sẻ tệp',
+    assets: '📸 Kho sticker chung và tài nguyên được phép của project',
     internet: '🌐 Cho đề nghị bật/tắt Cloudflare trên PC',
     remote: '📱 Duyệt giới hạn qua Cloudflare Access',
     plans: 'Đề nghị lưu kế hoạch dựng',
     control: 'Đề nghị điều khiển render và tài nguyên',
-    auto: 'Tự kết nối khi mở app (cổng 8000)'
+    auto: 'Tự kết nối khi mở app, trừ khi đã bấm Dừng MCP'
   };
   for (const [id, text] of Object.entries(flags)) {
     const label = document.createElement('label');
@@ -58,15 +58,21 @@
       el(id).disabled = !el('projects').checked;
       if (el(id).disabled) el(id).checked = false;
     }
-    el('assets').disabled = !el('images').checked;
-    if (el('assets').disabled) el('assets').checked = false;
+    if (!state?.running) {
+      const access = el('full').value;
+      const reminder = state?.user_stopped ? 'Đã dừng chủ động. Bấm Bắt đầu để kết nối lại. ' : '';
+      el('scope').textContent = reminder + (access === 'manual' ? 'Duyệt từng lệnh ghi hoặc cấp quyền tạm thời cho một project.' :
+        (access === 'always' ? 'Lưu trên máy này, kể cả khi tự kết nối sau Update hoặc khởi động lại. ' : 'Chỉ áp dụng đến khi ngắt kết nối. ') +
+        'Theo quyền đã bật, ChatGPT có thể sửa hàng đợi, render, chia sẻ tệp và mở Internet mà không cần duyệt tại app.');
+      el('link').textContent = access === 'manual' ? '▶ Bắt đầu MCP' : '⚡ Bắt đầu MCP toàn quyền';
+    }
     const mode = el('attachment-mode');
     mode.disabled = !el('assets').checked || !el('control').checked;
     if (mode.disabled) mode.value = 'strict';
     const hint = el('attachment-hint');
     hint.classList.toggle('text-amber-200', mode.value === 'flexible');
     hint.classList.toggle('text-zinc-400', mode.value !== 'flexible');
-    hint.textContent = mode.disabled ? 'Cần quyền đọc project, ảnh thô, sticker và điều khiển.' :
+    hint.textContent = mode.disabled ? 'Cần quyền kho sticker và điều khiển.' :
       mode.value === 'flexible' ? 'Chỉ áp dụng khi nhập sticker. Máy có thể tải ảnh từ máy chủ HTTPS công khai chưa xác minh thuộc OpenAI. Máy chủ đó sẽ thấy IP Internet của bạn.' :
       'Chỉ tải ảnh sticker từ các nguồn đã cho phép trên máy này.';
     button('save').hidden = !!state?.running;
@@ -98,7 +104,7 @@
       el('requests').append(card);
     }
   }
-  function render(s, load) {
+  function render(s, load, keepSession = false) {
     state = s;
     el('machine').textContent = [s.name, s.machine_id, s.gpu, s.ip].filter(Boolean).join(' · ');
     el('state').textContent = 'MCP ' + (s.running ? 'đang bật' : 'đang tắt') + ' · ' +
@@ -114,15 +120,17 @@
     ].filter(Boolean).join(' · ') : '';
     el('open').textContent = s.autonomous ? '⚡ MCP · Toàn quyền' : '🔌 ChatGPT';
     el('choice').style.display = s.running ? 'none' : '';
-    if (load || s.running) el('full').checked = false;
+    if (load || s.running) {
+      el('full').value = s.always_allow ? 'always' : keepSession ? 'session' : 'manual';
+    }
     el('scope').textContent = s.running ? [
-      s.autonomous ? '⚡ Toàn quyền theo nhóm đã bật · Không cần duyệt tại app' : 'Duyệt theo chính sách phiên',
+      s.autonomous ? (s.always_allow ? '⚡ Luôn cho phép' : '⚡ Toàn quyền trong phiên') + ' · Không cần duyệt tại app' : 'Duyệt theo chính sách phiên',
       (s.live_links || 0) + ' link còn hạn',
       'Quick Review ' + (s.quick_review === 'ACTIVE' ? 'bật' : 'tắt'),
       s.named_owned ? 'MCP đang quản lý Named Tunnel' : '',
       'Dừng MCP vẫn giữ render và hàng đợi.'
     ].filter(Boolean).join(' · ') :
-      'Khi chọn toàn quyền, ChatGPT có thể chạy và dừng render, sửa hàng đợi, chia sẻ tệp và mở Internet theo quyền đã lưu mà không cần duyệt từng lệnh. Tự kết nối luôn dùng duyệt thủ công.';
+      '';
     el('history-panel').hidden = !s.recent_actions?.length;
     el('recent').textContent = (s.recent_actions || []).map(a =>
       new Date(a.time*1000).toLocaleTimeString('vi-VN')+' · '+a.tool+' · '+a.decision).reverse().join('\n');
@@ -150,8 +158,7 @@
     button('install').hidden = s.running;
     button('install').textContent = s.installed ? '↻ Cài lại Tunnel Client' : '⬇ Cài Tunnel Client';
     el('link').dataset.cg = s.running ? 'disconnect' : 'connect';
-    el('link').textContent = s.running ? '⏹ Dừng MCP & thu hồi quyền' :
-      el('full').checked ? '⚡ Bắt đầu MCP toàn quyền' : '▶ Bắt đầu MCP';
+    if (s.running) el('link').textContent = '⏹ Dừng MCP & thu hồi quyền';
     el('link').classList.toggle('from-rose-700',!!s.running);
     el('link').classList.toggle('to-rose-600',!!s.running);
     el('link').classList.toggle('from-emerald-600',!s.running);
@@ -170,11 +177,12 @@
     controls();
     const read = ['open','check','poll'].includes(action);
     const body = {action, id};
-    if (action === 'connect') body.autonomous = el('full').checked;
+    if (action === 'connect') body.autonomous = el('full').value === 'session';
     if (action === 'grant') Object.assign(body, {project_id: el('project').value.trim(),
       jobs: Number(el('jobs').value), hours: Number(el('hours').value), analysis: el('analysis').checked, preview_links: el('preview-links').checked});
     if (action === 'save') {
       for (const k of Object.keys(flags)) body[k] = el(k).checked;
+      body.always_allow = el('full').value === 'always';
       body.attachment_mode = el('attachment-mode').value;
       for (const k of ['name','key','tunnel']) body[k] = el(k).value;
     }
@@ -190,7 +198,7 @@
         el('note').textContent = action === 'approve' ? 'Đã duyệt' : 'Đã từ chối';
         return;
       }
-      render(data, ['open','save','forget'].includes(action));
+      render(data, ['open','save','forget'].includes(action), action === 'save' && el('full').value === 'session');
       if (dirty) el('note').textContent = 'Còn thay đổi chưa lưu.';
       else if (action === 'check') el('note').textContent = 'Đã kiểm tra ' + new Date().toLocaleTimeString() + ' · ' + data.note;
     } catch (err) {
@@ -201,7 +209,11 @@
     }
   }
   el('full').onchange = () => {
-    el('link').textContent = el('full').checked ? '⚡ Bắt đầu MCP toàn quyền' : '▶ Bắt đầu MCP';
+    if ((el('full').value === 'always') !== !!state?.always_allow) {
+      dirty = true;
+      el('note').textContent = 'Lưu để áp dụng chế độ điều khiển trên máy này.';
+    }
+    controls();
   };
   el('config').oninput = () => {
     dirty = true;

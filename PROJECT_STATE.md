@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.4 sau mốc `6c66310` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.5 sau mốc `8a158c9` trên nhánh `main`.
 
 ---
+
+## MCP 2.5 · Quyền theo máy và kho sticker chung
+
+- Trong Kết nối ChatGPT trên PC, Luôn cho phép lưu always_allow vào machine.json. Mặc định cũ vẫn thủ công. Toàn quyền trong phiên chỉ áp dụng cho một lần Start. Tự kết nối cần auto và không có user_stopped. Dừng chủ động lưu user_stopped đến khi Start thành công. Đóng app để Update vẫn thu hồi phiên nhưng không ghi cờ dừng chủ động.
+- Kho sticker chung chỉ cần assets để đọc, thêm control để nhập và cấp link. import_sticker và kind=sticker trong list_assets, get_asset_preview, get_asset_url, import_asset bỏ qua project_id cũ. create_sticker từ project và các tài nguyên riêng vẫn cần project_id, quyền project, ảnh và kiểm tra local_only. Giữ 58 công cụ, 23 lệnh ghi. Làm mới khám phá công cụ trong ChatGPT sau Update.
+- test_chatgpt_bridge và test_mcp21 dùng tunnel, project và nguồn tải mô phỏng. Không tự đổi chế độ đang lưu khi nâng cấp.
 
 ## MCP 2.4 · Nguồn ảnh ChatGPT theo từng máy
 

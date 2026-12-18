@@ -19,11 +19,20 @@ from mcp_server.security import check_project_access
 
 JOBS = {"import_asset","extract_best_photos","create_sticker","import_sticker","download_asset_bundle","enhance_photo"}
 KINDS = ["preview","video","thumbnail","photo","raw","srt","script","sticker"]
+SHARED_WRITES = {"import_sticker", "import_asset", "get_asset_url"}
+
+
+def is_shared(action, args):
+    return action == "import_sticker" or (action in SHARED_WRITES and args.get("kind") == "sticker")
+
+
 FILE = {"type":"object","properties":{k:{"type":"string"} for k in ("download_url","file_id","mime_type","file_name")},
         "required":["download_url","file_id"],"additionalProperties":False}
 
 
 def project(pid):
+    if not isinstance(pid, str) or not pid.strip():
+        raise ValueError("Cần project_id cho tài nguyên của project.")
     root = check_project_access(pid,require_cloud_media_allowed=True)
     for name in ("02_video_tho","04_workspace","05_output","05_output/best_photos"):
         if (root/name).resolve()!=root/name:
@@ -32,8 +41,9 @@ def project(pid):
 
 
 def path_for(api,pid,kind,name):
-    root = project(pid)
-    out = root/"05_output"
+    if kind != "sticker":
+        root = project(pid)
+        out = root/"05_output"
     if kind not in KINDS or not isinstance(name,str) or not name or re.search(r"[/\\:\x00-\x1f]",name) or name.rstrip(". ")!=name:
         raise ValueError("Tên tài nguyên không hợp lệ.")
     if kind=="photo":
@@ -65,12 +75,12 @@ def path_for(api,pid,kind,name):
 
 
 def inventory(api,args):
-    pid = args["project_id"]
-    project(pid)
     if args["kind"]=="sticker":
         import sticker_studio as ss
         return dict(catalog.page([catalog.pick(row,{"id","filename","effect","kind"}) for row in ss.list_custom_stickers()],args),
                     effects=ss.STICKER_EFFECTS)
+    pid = args.get("project_id")
+    project(pid)
     rows = api.api_best_photos_state(pid)["photos"]
     return catalog.page([catalog.pick(row,{"filename","score","reason","clip_rel","time_sec"}) for row in rows],args)
 
@@ -82,7 +92,7 @@ def preview(api,args):
         raise ValueError("Chọn 1–9 ảnh.")
     blocks = []
     for name in names:
-        path = path_for(api,args["project_id"],args["kind"],name)
+        path = path_for(api,args.get("project_id"),args["kind"],name)
         with Image.open(path) as im:
             im.thumbnail((480,480))
             buf = io.BytesIO()
@@ -278,8 +288,9 @@ def image_bytes(data,info=None):
 
 
 def validate(api,action,a):
-    pid = a["project_id"]
-    root = project(pid)
+    pid = a.get("project_id")
+    if not is_shared(action,a):
+        root = project(pid)
     if action=="import_asset":
         external_source(a["source_url"])
     elif action=="extract_best_photos":
@@ -309,7 +320,7 @@ def validate(api,action,a):
         bg.validate(a.get("background_mode","auto"), a.get("quality","auto"))
         if a["effect"] not in ss.VALID_STICKER_EFFECT_IDS or type(a["border"])!=int or not 4<=a["border"]<=28:
             raise ValueError("Kiểm tra hiệu ứng và độ dày viền.")
-        if a.get("kind") in ("raw","video") and (type(a["second"]) not in (float,int) or not 0<=a["second"]<=86400):
+        if action=="create_sticker" and a.get("kind") in ("raw","video") and (type(a["second"]) not in (float,int) or not 0<=a["second"]<=86400):
             raise ValueError("Kiểm tra thời điểm lấy ảnh.")
 
 
@@ -320,7 +331,7 @@ def run(bridge,item,task):
             raise ValueError("Đã dừng.")
     validate(api,action,a)
     checkpoint()
-    pid = a["project_id"]
+    pid = a.get("project_id")
     if action=="extract_best_photos":
         req = api.BestPhotosExtractReq(project_id=pid,count=a["count"],count_mode="total",selected_clips=a["clips"],
                                       use_ai=a["use_ai"],apply_privacy=True,save_mode="append")

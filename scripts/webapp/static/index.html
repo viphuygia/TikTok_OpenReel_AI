@@ -347,9 +347,12 @@
         <div id="cg-requests" class="space-y-2"></div>
         <div id="cg-admin" hidden>
           <section id="cg-session" class="rounded-xl border border-amber-700/60 bg-amber-500/5 p-3 mb-3 space-y-2">
-            <label id="cg-choice" class="flex gap-2 items-center min-h-11 font-semibold text-amber-200">
-              <input type="checkbox" id="cg-full" class="w-5 h-5 shrink-0 accent-amber-500">
-              Toàn quyền đến khi dừng MCP
+            <label id="cg-choice" class="block font-semibold text-amber-200">Chế độ điều khiển MCP
+              <select id="cg-full" aria-describedby="cg-scope" class="mt-1 w-full min-h-11 rounded-xl bg-zinc-950 border border-zinc-600 px-2 text-base text-zinc-100">
+                <option value="manual">Duyệt thủ công</option>
+                <option value="session">Toàn quyền trong phiên</option>
+                <option value="always">Luôn cho phép</option>
+              </select>
             </label>
             <p id="cg-scope" class="text-sm text-zinc-300"></p>
             <details id="cg-history-panel" hidden>
@@ -413,7 +416,7 @@
       </footer>
     </div>
   </dialog>
-  <script defer src="/static/chatgpt-bridge.js?v=24"></script>
+  <script defer src="/static/chatgpt-bridge.js?v=25"></script>
 
   <div id="auto-pipeline-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-2 sm:p-4">
     <div class="w-full max-w-4xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">

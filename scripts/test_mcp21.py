@@ -28,11 +28,11 @@ class Production21(v2.DirectorTests):
                 names = {tool["name"] for tool in tools}
                 self.assertEqual(len(names), len(tools))
                 media = {"projects","images","assets"}
-                self.assertEqual("list_assets" in names, not disabled & media)
-                self.assertEqual("import_sticker" in names, not disabled & (media | {"control"}))
+                self.assertEqual("list_assets" in names, "assets" not in disabled)
+                self.assertEqual("import_sticker" in names, not disabled & {"assets","control"})
                 if "import_sticker" in names:
                     self.assertNotIn("attachment_mode",next(t for t in tools if t["name"]=="import_sticker")["inputSchema"]["properties"])
-                self.assertEqual("get_asset_url" in names, not disabled & (media | {"control"}))
+                self.assertEqual("get_asset_url" in names, not disabled & {"assets","control"})
                 self.assertEqual("open_quick_review" in names,
                                  not disabled & (media | {"control","history","internet"}))
                 self.assertEqual("submit_production_bundle" in names,
@@ -612,6 +612,47 @@ class Production21(v2.DirectorTests):
             dns.assert_not_called()
             with self.assertRaisesRegex(ValueError,"công khai"):
                 mcp_assets.remote_image(args)
+
+    def test_shared_sticker_without_project(self):
+        import sticker_studio
+        b = self.b
+        b.settings.update(projects=False, images=False, history=False, plans=False)
+        b.rpc = v2.managed.dispatcher(v2.api,b.settings,b.propose,None,b)
+        self.assertNotIn("create_sticker",b.rpc.tool_names)
+        self.assertNotIn("extract_best_photos",b.rpc.tool_names)
+        self.assertNotIn("download_asset_bundle",b.rpc.tool_names)
+        self.enterContext(patch.object(mcp_assets,"project",side_effect=AssertionError))
+        self.enterContext(patch.object(v2.managed,"check_project_access",side_effect=AssertionError))
+        del self.identity["project_id"]
+        receipt,n = self.sticker_import([self.response(self.picture())])
+        self.assertEqual(receipt["status"],"completed",receipt)
+        self.assertEqual(receipt["library"],"sticker")
+        self.assertNotIn("project_id",receipt["preview"]["arguments"])
+        self.assertEqual(n,1)
+        self.assertFalse(b.pending)
+        name = receipt["filename"]
+        self.assertIn(name,str(self.call("list_assets",kind="sticker")))
+        self.call("list_assets",True,kind="photo",project_id="demo")
+        self.call("get_asset_preview",True,kind="photo",project_id="demo",names=[name])
+        response=b.dispatch("session",{"jsonrpc":"2.0","method":"tools/call","id":1,
+                "params":{"name":"get_asset_preview","arguments":receipt["preview"]["arguments"]}})
+        self.assertTrue(any(t["type"]=="image" for t in response["result"]["content"]))
+        req=dict(**self.identity,kind="sticker",scope="lan",name=name,minutes=30,idempotency_key="url")
+        res=self.call("get_asset_url",**req)
+        self.assertTrue(res["autonomous"])
+        self.assertTrue(self.call("get_asset_url",**req,project_id="legacy")["replayed"])
+        link=next(iter(b.links))
+        self.assertIsNone(b.links[link]["pid"])
+        self.assertEqual(b.serve(link,"lan").path,sticker_studio.DIR_CUSTOM_STICKERS/name)
+        self.call("get_asset_url",True,**dict(req,kind="raw",project_id="demo"))
+        self.assertFalse(self.run_job.called)
+
+    def test_mixed_tools_require_project_for_project_data(self):
+        self.call("list_assets",True,kind="photo")
+        self.call("get_asset_preview",True,kind="photo",names=["pic.jpg"])
+        self.call("get_asset_url",True,kind="raw",scope="lan",minutes=30,name="video.mp4",
+                  machine_id=self.identity["machine_id"],idempotency_key="missing")
+        self.assertFalse(self.b.pending)
 
     def test_local_sticker(self):
         from PIL import Image

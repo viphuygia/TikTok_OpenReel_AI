@@ -53,6 +53,28 @@ class ChatGPTBridgeTests(unittest.TestCase):
         self.b.save(dict(body,control=False))
         self.assertEqual(self.b.settings["attachment_mode"],"strict")
 
+    def test_persistent_approval_requires_local_save(self):
+        url = "/api/chatgpt/manage"
+        self.assertFalse(self.b.settings["always_allow"])
+        data = dict(self.opts,action="save",always_allow=True,assets=True,control=True,projects=False,auto=True)
+        self.assertEqual(self.client.post(url,json=data).status_code,403)
+        self.assertFalse(self.b.settings["always_allow"])
+        self.assertEqual(self.client.post(url,json=data,headers=self.origin).status_code,200)
+        self.assertTrue(self.b.settings["always_allow"])
+        self.assertTrue(self.b.settings["assets"])
+        self.assertFalse(self.b.settings["images"])
+        with patch.object(self.b, "connect") as connect:
+            with self.client:
+                connect.assert_called_once()
+            self.assertFalse(self.b.settings["user_stopped"])
+            self.client.post(url,json={"action":"disconnect"},headers=self.origin).raise_for_status()
+            self.assertTrue(mod.Bridge(self.api,self.b.home).settings["user_stopped"])
+            self.b.save(dict(data,user_stopped=False))
+            with self.client:
+                connect.assert_called_once()
+        self.b.save(dict(data,always_allow="true"))
+        self.assertFalse(self.b.settings["always_allow"])
+
     def test_local_access_and_defaults(self):
         self.assertEqual(self.client.post("/api/chatgpt/manage", json={"action":"save"}).status_code, 403)
         for bad in ({"Origin":"https://example.com"}, {**self.origin, "Host":"example.com"},
@@ -92,6 +114,16 @@ class ChatGPTBridgeTests(unittest.TestCase):
             self.assertTrue(self.b.running())
             self.assertEqual(launcher.call_count, 2)
             self.assertFalse(self.b.autonomous)
+            self.b.user_disconnect()
+            self.b.save(dict(self.opts,always_allow=True,auto=True))
+            self.b.connect()
+            self.assertTrue(self.b.autonomous)
+            self.assertFalse(mod.Bridge(self.api,self.b.home).settings["user_stopped"])
+            self.b.stop()
+            self.b.settings=mod.Bridge(self.api,self.b.home).settings
+            self.b.connect()
+            self.assertTrue(self.b.autonomous)
+            self.assertTrue(self.b.policy()["always_allow"])
             self.b.proc.terminate()
             self.assertTrue(self.b.closed.wait(5))
             with self.b.lock:

@@ -1,4 +1,4 @@
-"""ChatGPT-only adapter. Writes are proposals until confirmed on the render PC."""
+"""ChatGPT-only adapter. The local bridge enforces the active approval policy."""
 import json
 import re
 from . import catalog, plans, production, intent
@@ -249,6 +249,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
             data = read(api,n,a,settings)
             if n=="get_machine_info" and bridge:
                 data["approval_mode"] = bridge.policy()["mode"]
+                data["always_allow"] = bridge.settings.get("always_allow") is True
             return data
         add(name, desc, fields, query, optional={"job_id"})
 

@@ -28,9 +28,9 @@ AUTO_SCOPES = {
     "submit_production_bundle": ("plans","projects","control"),
     "prepare_media_analysis": ("projects","control"),
     "cancel_task": ("projects","control"),
-    **dict.fromkeys(("extract_best_photos","enhance_photo","create_sticker","import_asset",
-                     "import_sticker","download_asset_bundle","get_asset_url"),
+    **dict.fromkeys(("extract_best_photos","enhance_photo","create_sticker","download_asset_bundle"),
                     ("assets","projects","images","control")),
+    **dict.fromkeys(mcp_assets.SHARED_WRITES, ("assets","control")),
     **dict.fromkeys(("open_quick_review","close_quick_review"),
                     ("internet","assets","projects","images","history","control")),
     "enable_internet_access": ("internet",),
@@ -76,7 +76,7 @@ class Tasks(mcp_review.Links):
 
     def policy(self):
         if self.autonomous and self.running() and self.rpc:
-            return dict(mode="autonomous",until="disconnect",
+            return dict(mode="autonomous",until="disconnect",always_allow=self.settings.get("always_allow") is True,
                         automatic_tools=sorted(k for k in AUTO_SCOPES if self.automatic(k)))
         if self.grant.get("expires",0) <= time.time() or not self.running():
             self.grant = {}
@@ -142,49 +142,56 @@ class Tasks(mcp_review.Links):
             optional = {"background_mode","quality"} if "background_mode" in fields else set()
             if optional:
                 desc += " Ảnh tĩnh mặc định auto giữ alpha, tách nền trắng hoặc AI local. keep giữ nền. Kiểm tra background.needs_review."
+            if name in mcp_assets.SHARED_WRITES:
+                optional.add("project_id")
+                desc += " Sticker dùng kho chung, bỏ project_id. Dữ liệu project bắt buộc có project_id."
             add(name,desc + " Theo chính sách phiên MCP.",fields,submit,True,optional=optional)
-        if settings["control"] and settings["projects"]:
+        if settings["control"]:
             add("get_production_policy","Chế độ manual, trusted hoặc autonomous và lệnh tự duyệt trong phiên.",{},lambda a:self.policy())
-            if settings["plans"]:
+            if settings["projects"] and settings["plans"]:
                 action("submit_production_bundle","Duyệt một lần để lưu plan 2.0 và chạy director.",
                        {**catalog.PROJECT,"plan":{"type":"object"},"options":{"type":"object",
                         "properties":{k:v for k,v in managed.OPTIONS.items() if k!="plan_id"},
                         "required":["pipeline_category"],"additionalProperties":False}})
-        if settings["projects"] and settings["images"] and settings.get("assets"):
-            assets = ["photo","sticker"]
-            if settings["history"]:
+        if settings.get("assets"):
+            media = settings["projects"] and settings["images"]
+            library = ["photo","sticker"] if media else ["sticker"]
+            assets = list(library)
+            if media and settings["history"]:
                 assets.append("thumbnail")
             kinds = lambda names: {"type":"string","enum":names}
             names = {"type":"array","items":catalog.TEXT,"maxItems":50}
-            add("list_assets","Ảnh đã tách hoặc thư viện sticker chung của máy, theo trang.",
-                {**catalog.PROJECT,"kind":kinds(["photo","sticker"]),**catalog.PAGE},
-                lambda a:mcp_assets.inventory(self.api,a),optional=catalog.PAGE)
-            add("get_asset_preview","Xem tối đa 9 ảnh. Thumbnail dùng tên MP4.",
+            add("list_assets","Kho sticker chung bỏ project_id. Ảnh đã tách cần project_id.",
+                {**catalog.PROJECT,"kind":kinds(library),**catalog.PAGE},
+                lambda a:mcp_assets.inventory(self.api,a),optional={*catalog.PAGE,"project_id"})
+            add("get_asset_preview","Xem tối đa 9 ảnh. Bỏ project_id cho sticker, bắt buộc cho loại khác. Thumbnail dùng tên MP4.",
                 {**catalog.PROJECT,"kind":kinds(assets),"names":dict(names,maxItems=9)},
-                lambda a:mcp_assets.preview(self.api,a))
+                lambda a:mcp_assets.preview(self.api,a),optional={"project_id"})
             if settings["control"]:
                 import sticker_studio as ss
                 import sticker_background as bg
                 styles = {"background_mode":kinds(list(bg.MODES)), "quality":kinds(list(bg.QUALITY)),
                           "effect":kinds(sorted(ss.VALID_STICKER_EFFECT_IDS)),
                           "border":{"type":"integer","minimum":4,"maximum":28}}
-                action("extract_best_photos","Tách bổ sung 1–50 ảnh có bảo vệ riêng tư. clips=[] chọn tất cả. AI có thể tính phí.",
-                    {**catalog.PROJECT,"count":{"type":"integer","minimum":1,"maximum":50},
-                     "clips":dict(names,maxItems=100),"use_ai":{"type":"boolean"}})
-                action("create_sticker","Lấy ảnh hoặc khung hình thành sticker dùng chung. second=0 với ảnh.",
-                    {**catalog.PROJECT,**styles,"kind":kinds(["photo","raw"]+(["video","thumbnail"] if settings["history"] else [])),
-                     "name":catalog.TEXT,"second":{"type":"number","minimum":0,"maximum":86400}})
+                if media:
+                    action("extract_best_photos","Tách bổ sung 1–50 ảnh có bảo vệ riêng tư. clips=[] chọn tất cả. AI có thể tính phí.",
+                        {**catalog.PROJECT,"count":{"type":"integer","minimum":1,"maximum":50},
+                         "clips":dict(names,maxItems=100),"use_ai":{"type":"boolean"}})
+                    action("create_sticker","Lấy ảnh hoặc khung hình thành sticker dùng chung. second=0 với ảnh.",
+                        {**catalog.PROJECT,**styles,"kind":kinds(["photo","raw"]+(["video","thumbnail"] if settings["history"] else [])),
+                         "name":catalog.TEXT,"second":{"type":"number","minimum":0,"maximum":86400}})
                 action("import_asset","Nhập URL HTTPS từ host cho phép trên PC, dạng MP4 mới hoặc sticker. Không ghi đè.",
-                       {**catalog.PROJECT,**styles,"kind":kinds(["raw","sticker"]),
+                       {**catalog.PROJECT,**styles,"kind":kinds(["raw","sticker"] if media else ["sticker"]),
                         "source_url":{"type":"string","maxLength":2048}})
                 action("import_sticker","Chỉ dùng tệp người dùng đính kèm qua image, không tự tạo URL. JPEG/PNG/WebP/GIF (≤15 MiB, 20 MP). GIF/WebP động giữ chuyển động gốc. Xem get_task_status.",
                        {**catalog.PROJECT,**styles,"image":mcp_assets.FILE})
-                action("enhance_photo","Nâng chất lượng ảnh đã tách, thay đổi ảnh trên máy.",
-                       {**catalog.PROJECT,"kind":kinds(["photo"]),"name":catalog.TEXT,"enhancement":kinds(["sharpen","ai_face"])})
-                action("download_asset_bundle","Đóng ZIP tạm, chỉ tải qua LAN trong 30 phút.",
-                       {**catalog.PROJECT,"kind":kinds(["photo"]+(["video"] if settings["history"] else [])),"names":names})
+                if media:
+                    action("enhance_photo","Nâng chất lượng ảnh đã tách, thay đổi ảnh trên máy.",
+                           {**catalog.PROJECT,"kind":kinds(["photo"]),"name":catalog.TEXT,"enhancement":kinds(["sharpen","ai_face"])})
+                    action("download_asset_bundle","Đóng ZIP tạm, chỉ tải qua LAN trong 30 phút.",
+                           {**catalog.PROJECT,"kind":kinds(["photo"]+(["video"] if settings["history"] else [])),"names":names})
                 action("get_asset_url","Tạo liên kết tạm theo chính sách phiên. Dùng tên MP4 cho preview, thumbnail, script, srt. Nhận URLs từ get_task_status.",
-                    {**catalog.PROJECT,"name":catalog.TEXT,"kind":kinds(mcp_assets.KINDS if settings["history"] else ["photo","raw","sticker"]),
+                    {**catalog.PROJECT,"name":catalog.TEXT,"kind":kinds((mcp_assets.KINDS if settings["history"] else ["photo","raw","sticker"]) if media else ["sticker"]),
                      "scope":kinds(["lan","named","quick"] if settings.get("internet") else ["lan"]),
                      "minutes":{"type":"integer","enum":[30,60,240]}})
         if settings.get("internet"):
@@ -231,9 +238,11 @@ class Tasks(mcp_review.Links):
                 raise ValueError("Thiếu quyền.")
             if state=="processing" and key not in self.tasks:
                 state="interrupted_check_queue"
-            if name in mcp_assets.JOBS|{"get_asset_url"} and not (settings["projects"] and settings["images"] and settings.get("assets")):
-                raise ValueError("Thiếu quyền tài nguyên.")
             stored = json.loads(result or "{}")
+            if name in mcp_assets.JOBS|{"get_asset_url"}:
+                shared = name in mcp_assets.SHARED_WRITES and stored.get("library")=="sticker"
+                if not settings.get("assets") or not (shared or settings["projects"] and settings["images"]):
+                    raise ValueError("Thiếu quyền tài nguyên.")
             stored.pop("url",None)  # pre-2.2 receipts may contain expired tunnel addresses
             if name in NETWORK and settings.get("internet") and state=="completed" and self.running():
                 current = self.quick.status() if name in QUICK else mcp_access.status(self.api)
@@ -247,11 +256,18 @@ class Tasks(mcp_review.Links):
             self.expire()
             if not self.running():
                 raise ValueError("Đã ngắt kết nối.")
+            original = args
+            shared = mcp_assets.is_shared(action,args)
+            if shared:
+                args = {k:v for k,v in args.items() if k != "project_id"}
+            elif action in mcp_assets.SHARED_WRITES:
+                if not args.get("project_id") or not all(self.rpc.effective.get(k) for k in ("projects","images")):
+                    raise ValueError("Cần project_id và quyền đọc project, ảnh.")
             key = hashlib.sha256(args["idempotency_key"].encode()).hexdigest()
             signature = plans.digest([action,args])
             old = self._previous(key)
             if old:
-                if signature!=old[2]:
+                if signature!=old[2] and not (shared and plans.digest([action,original])==old[2]):
                     raise ValueError("Mã đã dùng cho nội dung khác hoặc phiên bản cũ.")
                 return {"request_id":key,"status":old[0],"replayed":True}
             if key in self.pending:
@@ -348,6 +364,8 @@ class Tasks(mcp_review.Links):
             if result.get("urls"):
                 self.results[key]=result
         safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested","width","height","frames","preview","background"}) if isinstance(result,dict) else {}
+        if mcp_assets.is_shared(item["action"],item["args"]):
+            safe["library"] = "sticker"
         if status == "completed" and item["action"] == "import_sticker":
             safe["source"] = catalog.pick(result["source"], {"attachment_mode","provider","dynamic","redirects"})
             item["audit_context"] = safe["source"]
@@ -377,7 +395,7 @@ class Tasks(mcp_review.Links):
                         result["source"] = task.get("diagnostics", {})
                     if item["action"] in {"create_sticker","import_sticker","import_asset"} and result.get("id"):
                         result["preview"]={"tool":"get_asset_preview","arguments":{
-                            "project_id":item["project"],"kind":"sticker","names":[result["filename"]]}}
+                            "kind":"sticker","names":[result["filename"]]}}
                 finally:
                     self.api.MCP_ANALYSIS_IDLE.set()
             elif item["action"] in NETWORK:
@@ -452,7 +470,8 @@ class Tasks(mcp_review.Links):
                     raise ValueError("Kiểm tra lại host và trạng thái Cloudflare.")
             with closing(self._db()) as db,db:
                 db.execute("INSERT INTO actions VALUES (?,?)",(key,"processing"))
-                db.execute("INSERT INTO receipts VALUES (?,?,?,?)",(key,action,item["signature"],"{}"))
+                initial = {"library":"sticker"} if mcp_assets.is_shared(action,args) else {}
+                db.execute("INSERT INTO receipts VALUES (?,?,?,?)",(key,action,item["signature"],json.dumps(initial)))
             del self.pending[key]
             if approve and (action in NETWORK|mcp_assets.JOBS or action=="prepare_media_analysis"):
                 task=dict(action=action,cancel=threading.Event(),progress={},session=self.closed)

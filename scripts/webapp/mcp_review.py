@@ -155,7 +155,11 @@ class Links:
                 raise HTTPException(404)
             path=row["path"]
             try:
-                mcp_assets.project(row["pid"])
+                if row["kind"] == "sticker":
+                    if mcp_assets.path_for(self.api,None,"sticker",path.name) != path:
+                        raise HTTPException(404)
+                else:
+                    mcp_assets.project(row["pid"])
                 stat=path.stat()
                 if path.resolve()!=path or (stat.st_size,stat.st_mtime_ns)!=row["identity"]:
                     raise HTTPException(404)

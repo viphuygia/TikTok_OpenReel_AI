@@ -103,7 +103,8 @@ class Bridge(Tasks):
             self.ip = socket.gethostbyname(socket.gethostname())
         except OSError:
             self.ip = ""
-        self.settings = {**FLAGS, "attachment_mode": "strict", "name": socket.gethostname()[:48], "tunnel": "",
+        self.settings = {**FLAGS, "attachment_mode": "strict", "always_allow": False,
+                         "user_stopped": False, "name": socket.gethostname()[:48], "tunnel": "",
                          "machine_id": "OR-" + secrets.token_hex(6).upper()}
         if self.config.exists():
             try:
@@ -120,14 +121,15 @@ class Bridge(Tasks):
         flags = {k: body.get(k) is True for k in FLAGS}
         if not flags["projects"]:
             flags.update(images=False, plans=False)
-        if not flags["images"]:
-            flags["assets"]=False
         mode = body.get("attachment_mode", "strict")
         if mode not in ("strict", "flexible"):
             raise ValueError("Chế độ nguồn ảnh không hợp lệ.")
         if not (flags["assets"] and flags["control"]):
             mode = "strict"
-        data = {**flags, "attachment_mode": mode, "name": name, "tunnel": tunnel, "machine_id": self.settings["machine_id"]}
+        data = {**flags, "attachment_mode": mode, "name": name, "tunnel": tunnel,
+                "always_allow": body.get("always_allow") is True,
+                "user_stopped": self.settings["user_stopped"],
+                "machine_id": self.settings["machine_id"]}
         key = str(body.get("key") or "").strip()
         if key and (not key.startswith("sk-") or not 16 <= len(key) <= 1024 or not key.isascii()):
             raise ValueError("Khóa runtime không hợp lệ.")
@@ -152,6 +154,20 @@ class Bridge(Tasks):
             raise ValueError("Không xác minh được Tunnel Client.")
         atomic(self.exe, binary)
         self.note = "Đã cài Tunnel Client 0.0.23."
+
+    def _remember_stop(self, stopped):
+        if self.settings["user_stopped"] is stopped:
+            return
+        data = dict(self.settings, user_stopped=stopped)
+        atomic(self.config, json.dumps(data).encode())
+        self.settings = data
+
+    def user_disconnect(self):
+        with self.lock:
+            try:
+                self._remember_stop(True)
+            finally:
+                self.stop()
 
     def stop(self):
         with self.lock:
@@ -250,9 +266,10 @@ class Bridge(Tasks):
                 self.job.attach(self.proc)
                 self.closed = threading.Event()
                 self.session_id = secrets.token_hex(12)
-                self.autonomous = autonomous is True
+                self.autonomous = autonomous is True or self.settings["always_allow"] is True
                 self.recent.clear()
                 self.record("start","connected",required=self.autonomous)
+                self._remember_stop(False)
                 self.secret = secret
                 threading.Thread(target=self._watch_client,args=(self.proc,self.closed),daemon=True).start()
             except Exception as exc:
@@ -335,7 +352,7 @@ def register(api, home=None):
 
     @app.on_event("startup")
     def auto_connect():
-        if bridge.settings["auto"]:
+        if bridge.settings["auto"] is True and bridge.settings["user_stopped"] is False:
             try:
                 bridge.connect()
             except ValueError as exc:
@@ -389,12 +406,12 @@ def register(api, home=None):
                     bridge.save(body)
                 elif op == "forget":
                     bridge.key.unlink(missing_ok=True)
-                    bridge.save({**bridge.settings, "auto": False})
+                    bridge.save({**bridge.settings, "auto": False, "always_allow": False})
                     bridge.note = "Đã xóa khóa khỏi máy."
                 elif op == "connect":
                     bridge.connect(request.url.port or 80, autonomous=body.get("autonomous") is True)
                 elif op == "disconnect":
-                    bridge.stop()
+                    bridge.user_disconnect()
                 elif op in ("grant","revoke"):
                     bridge.configure_policy(body)
                 elif op in ("approve", "deny"):
