@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.3 sau mốc `62b2aae` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.4 sau mốc `6c66310` trên nhánh `main`.
 
 ---
+
+## MCP 2.4 · Nguồn ảnh ChatGPT theo từng máy
+
+- Chỉ chủ máy đổi attachment_mode khi MCP dừng. Cấu hình cũ mặc định strict. Bật flexible trong Kết nối ChatGPT nếu cần nhận ảnh từ CDN mới. Tắt quyền tài nguyên hoặc điều khiển và lưu sẽ đưa về strict. get_app_overview trả strict, flexible hoặc disabled.
+- Chỉ import_sticker nhận nguồn linh hoạt. Không coi file_id hay URL có chữ ký SAS là chứng nhận của OpenAI. Nguồn mới cần HTTPS công khai, không chuyển hướng sang host khác. Tài khoản Azure Blob mới cần SAS đọc một blob còn hạn. Giới hạn 10 lượt nguồn mới mỗi 60 giây trên tiến trình, kể cả tải lỗi sau khi qua kiểm tra URL. Không lưu host mới vào allowlist.
+- Giữ 58 tool và schema fileParams. Test HTTP mô phỏng trong test_mcp21. Cần thử trên attachment mới của ChatGPT sau khi chủ máy bật chế độ linh hoạt.
 
 ## MCP 2.3 · Tách nền local cho ảnh sticker
 

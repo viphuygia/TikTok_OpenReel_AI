@@ -31,7 +31,7 @@ _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _SOURCES = _load_sources()
 
 
-def _check_blob(host):
+def _check_blob(host, *, dynamic=False):
     # Validate only the scope we can inspect. Azure verifies the signature itself.
     invalid = TaskError("ATTACHMENT_INVALID_SCOPE", "Cần liên kết đọc một tệp Azure Blob.",
                         "Đính kèm lại ảnh từ ChatGPT.")
@@ -39,6 +39,9 @@ def _check_blob(host):
         raise invalid
     try:
         query = parse_qs(host.query, keep_blank_values=True, max_num_fields=64)
+        # SAS is a storage access grant, not proof of OpenAI ownership.
+        if dynamic and not {"sig", "sp", "sr", "se"}.issubset(query):
+            raise invalid
         if any(k.lower() in {"comp","restype","ss","srt"} for k in query):
             raise invalid
         if not any(k in query for k in ("sig","sp","sr","se","sv")):
@@ -61,35 +64,46 @@ def _check_blob(host):
         raise invalid from None
 
 
-def attachment_host(url, diagnostics):
+def attachment_host(url, diagnostics, *, flexible=False):
     if not _SOURCES:
         raise TaskError("ATTACHMENT_POLICY_INVALID","Thiếu hoặc lỗi cấu hình nguồn ảnh. Kiểm tra bản cài.")
-    diagnostics.update(policy_version=_SOURCES["version"], source_allowed=False, provider="unknown")
+    diagnostics.update(policy_version=_SOURCES["version"], source_allowed=False, provider="unknown",
+                       dynamic=False, attachment_mode="flexible" if flexible else "strict")
     diagnostics.pop("host", None)
     try:
         host = urlsplit(url)
     except ValueError:
         host = None
-    if (not host or host.scheme != "https" or not host.hostname or "#" in url
+    if (not host or host.scheme != "https" or not host.hostname or "#" in url or len(url)>8192
+            or host.path.startswith("//")
             or not re.fullmatch(r"[a-zA-Z0-9.-]+(?::443)?",host.netloc)
             or len(host.hostname)>253 or any(not _LABEL.fullmatch(s) for s in host.hostname.split("."))
             or "\\" in url or any(ord(c)<=32 or ord(c)==127 for c in url)):
         raise TaskError("ATTACHMENT_INVALID","URL ảnh không hợp lệ.","Đính kèm lại ảnh từ ChatGPT.")
     name = host.hostname
+    if ("." not in name or not re.search(r"[a-z]", name.rsplit(".",1)[1])
+            or name.endswith((".local", ".localhost", ".localdomain", ".internal", ".lan", ".home.arpa"))
+            or re.fullmatch(r"(?:0x[\da-f]+|\d+)(?:\.(?:0x[\da-f]+|\d+))*", name)):
+        raise TaskError("ATTACHMENT_INVALID","Cần tên miền Internet hợp lệ.")
     diagnostics["host"] = name
     extra = {s.strip().lower() for s in os.getenv("OPENREEL_ATTACHMENT_HOSTS","").split(",")}
     if name.endswith(_AZURE):
         diagnostics["provider"] = "azure_blob"
         account = name[:-len(_AZURE)]
-        if not re.fullmatch("[a-z0-9]{3,24}", account) or (
-                account not in _SOURCES["azure_blob_accounts"] and name not in extra):
+        dynamic = account not in _SOURCES["azure_blob_accounts"] and name not in extra
+        if not re.fullmatch("[a-z0-9]{3,24}", account) or (dynamic and not flexible):
             raise TaskError("ATTACHMENT_SOURCE_UNVERIFIED","Tài khoản Azure chưa được cho phép.",
                             "Xác minh nguồn trên máy hoặc dùng Sticker Studio. Không tự cấp quyền.")
-        _check_blob(host)
+        diagnostics["dynamic"] = dynamic
+        _check_blob(host, dynamic=dynamic)
     elif any(name == d or name.endswith("." + d) for d in _SOURCES["trusted_domains"]):
         diagnostics["provider"] = "openai"
     elif name in extra:
         diagnostics["provider"] = "administrator"
+    elif flexible:
+        if not host.path.strip("/"):
+            raise TaskError("ATTACHMENT_INVALID","Thiếu đường dẫn tệp đính kèm.")
+        diagnostics.update(provider="public_https", dynamic=True)
     else:
         raise TaskError("ATTACHMENT_HOST_NOT_ALLOWED","Máy chủ ảnh chưa được hỗ trợ.",
                         "Xác minh tên miền trên máy trước khi cấp quyền, hoặc dùng Sticker Studio.")

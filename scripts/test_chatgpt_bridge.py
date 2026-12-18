@@ -41,6 +41,18 @@ class ChatGPTBridgeTests(unittest.TestCase):
             "jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{"name":name,"arguments":args}})
         return r.json()["result"]
 
+    def test_attachment_mode_is_local_opt_in(self):
+        self.assertEqual(self.b.settings["attachment_mode"],"strict")
+        body = dict(self.opts,action="save",assets=True,images=True,control=True,attachment_mode="flexible")
+        url = "/api/chatgpt/manage"
+        self.assertEqual(self.client.post(url,json=body).status_code,403)
+        self.assertEqual(self.client.post(url,json=body,headers=self.origin).status_code,200)
+        self.assertEqual(mod.Bridge(self.api,self.b.home).settings["attachment_mode"],"flexible")
+        with self.assertRaises(ValueError):
+            self.b.save(dict(body,attachment_mode="allow_all"))
+        self.b.save(dict(body,control=False))
+        self.assertEqual(self.b.settings["attachment_mode"],"strict")
+
     def test_local_access_and_defaults(self):
         self.assertEqual(self.client.post("/api/chatgpt/manage", json={"action":"save"}).status_code, 403)
         for bad in ({"Origin":"https://example.com"}, {**self.origin, "Host":"example.com"},

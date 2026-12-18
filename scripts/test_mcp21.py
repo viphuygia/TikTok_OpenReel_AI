@@ -29,6 +29,9 @@ class Production21(v2.DirectorTests):
                 self.assertEqual(len(names), len(tools))
                 media = {"projects","images","assets"}
                 self.assertEqual("list_assets" in names, not disabled & media)
+                self.assertEqual("import_sticker" in names, not disabled & (media | {"control"}))
+                if "import_sticker" in names:
+                    self.assertNotIn("attachment_mode",next(t for t in tools if t["name"]=="import_sticker")["inputSchema"]["properties"])
                 self.assertEqual("get_asset_url" in names, not disabled & (media | {"control"}))
                 self.assertEqual("open_quick_review" in names,
                                  not disabled & (media | {"control","history","internet"}))
@@ -423,6 +426,74 @@ class Production21(v2.DirectorTests):
             self.assertEqual(receipt["status"],"completed",receipt)
             with self.assertRaises(ValueError):
                 mcp_assets.external_source(self.BLOB)
+
+    def test_flexible_images_and_azure(self):
+        self.b.settings["attachment_mode"]="flexible"
+        blob=self.BLOB.replace(self.AZURE,"futurecdn123.blob.core.windows.net")
+        for i,url in enumerate([blob,"https://new.cdn.example/photo?sig=SECRET_TEST"]):
+            receipt,n=self.sticker_import([self.response(self.picture())],key="dyn"+str(i),url=url)
+            self.assertEqual(n,1)
+            self.assertEqual(receipt["status"],"completed",receipt)
+            self.assertTrue(receipt["source"]["dynamic"])
+            self.assertEqual(receipt["source"]["attachment_mode"],"flexible")
+            with self.assertRaises(ValueError):
+                mcp_assets.external_source(url)
+        for i,url in enumerate([blob.split("?")[0],blob.replace("sp=r","sp=rw"),blob.replace("&sr=b","")]):
+            receipt,n=self.sticker_import([],key="sas"+str(i),url=url)
+            self.assertEqual(n,0)
+            self.assertEqual(receipt["error"]["code"],"ATTACHMENT_INVALID_SCOPE")
+
+    def test_flexible_redirect_and_rate(self):
+        self.b.settings["attachment_mode"]="flexible"
+        url="https://new.cdn.example/file"
+        receipt,n=self.sticker_import([self.response(status=302,Location="https://second.example/file")],url=url)
+        self.assertEqual(n,1)
+        self.assertEqual(receipt["error"]["code"],"ATTACHMENT_REDIRECT_BLOCKED")
+        receipt,n=self.sticker_import([self.response(status=302,Location="/new"),self.response(self.picture())],
+                                     url=url,key="same")
+        self.assertEqual(n,2)
+        self.assertEqual(receipt["status"],"completed")
+        self.assertEqual(len(self.b.attachment_attempts),2)
+        self.b.attachment_attempts.extend([time.monotonic()]*10)
+        receipt,n=self.sticker_import([],url=url,key="rate")
+        self.assertEqual(n,0)
+        self.assertEqual(receipt["error"]["code"],"ATTACHMENT_RATE_LIMIT")
+
+    def test_flexible_replay_and_invalid_content(self):
+        self.b.settings["attachment_mode"]="flexible"
+        url="https://new.example/file?sig=SECRET_TEST"
+        args=dict(**self.identity,idempotency_key="same",border=10,effect="pop_shake",
+                  image=dict(file_id="file-test",download_url=url,mime_type="image/jpeg",file_name="photo.jpg"))
+        self.call("import_sticker",True,**dict(args,machine_id="OR-WRONG"))
+        receipt,n=self.sticker_import([self.response(self.picture(),**{"Content-Type":"application/octet-stream"})],
+                                      url=url,key="same")
+        self.assertEqual(receipt["status"],"completed")
+        self.assertTrue(self.call("import_sticker",**args)["replayed"])
+        self.assertEqual(len(self.b.attachment_attempts),1)
+        for i,(headers,code) in enumerate([
+            ({"Content-Type":"text/html"},"IMAGE_FORMAT_UNSUPPORTED"),
+            ({"Content-Type":"image/jpeg"},"IMAGE_DECODE_FAILED"),
+            ({"Content-Encoding":"gzip"},"ATTACHMENT_INVALID_RESPONSE"),
+            ({"Content-Length":"16000000"},"IMAGE_TOO_LARGE")]):
+            receipt,_=self.sticker_import([self.response(b"not an image",**headers)],key="dynbad"+str(i),url=url)
+            self.assertEqual(receipt["error"]["code"],code)
+
+    def test_flexible_dns_and_url_checks(self):
+        import socket,urllib3
+        self.b.settings["attachment_mode"]="flexible"
+        def fetch(host):
+            mcp_assets.remote_image(dict(file_id="image",download_url="https://"+host+"/img"),bridge=self.b)
+        with patch.object(socket,"getaddrinfo") as dns:
+            for host in ("127.0.0.1","localhost","router.lan","[::1]","a:b@cdn.example","image.example:8080"):
+                with self.assertRaises(ValueError):
+                    fetch(host)
+            dns.assert_not_called()
+        for ip in ("192.168.0.202","::1","fd00::1","64:ff9b::a00:1","169.254.169.254","168.63.129.16"):
+            with patch.object(socket,"getaddrinfo",return_value=[(2,1,6,"",("1.1.1.1",443)),(2,1,6,"",(ip,443))]), \
+                    patch.object(urllib3.HTTPSConnectionPool,"urlopen") as get:
+                with self.assertRaisesRegex(ValueError,"công khai"):
+                    fetch("new.example")
+                get.assert_not_called()
 
     def test_azure_deny_untrusted_before_network(self):
         import os

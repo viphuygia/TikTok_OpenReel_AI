@@ -1,5 +1,6 @@
 """Optional per-install ChatGPT tunnel. No network or subprocess until enabled."""
 import ctypes
+from collections import deque
 from . import mcp_review, mcp_access, tunnel_lifetime
 from .mcp_tasks import Tasks, REMOTE
 import hashlib
@@ -96,12 +97,13 @@ class Bridge(Tasks):
         self.results = {}
         self.quick = mcp_review.QuickReview(self)
         self.tasks = {}
+        self.attachment_attempts = deque(maxlen=10)
         self.last_list = 0
         try:
             self.ip = socket.gethostbyname(socket.gethostname())
         except OSError:
             self.ip = ""
-        self.settings = {**FLAGS, "name": socket.gethostname()[:48], "tunnel": "",
+        self.settings = {**FLAGS, "attachment_mode": "strict", "name": socket.gethostname()[:48], "tunnel": "",
                          "machine_id": "OR-" + secrets.token_hex(6).upper()}
         if self.config.exists():
             try:
@@ -120,7 +122,12 @@ class Bridge(Tasks):
             flags.update(images=False, plans=False)
         if not flags["images"]:
             flags["assets"]=False
-        data = {**flags, "name": name, "tunnel": tunnel, "machine_id": self.settings["machine_id"]}
+        mode = body.get("attachment_mode", "strict")
+        if mode not in ("strict", "flexible"):
+            raise ValueError("Chế độ nguồn ảnh không hợp lệ.")
+        if not (flags["assets"] and flags["control"]):
+            mode = "strict"
+        data = {**flags, "attachment_mode": mode, "name": name, "tunnel": tunnel, "machine_id": self.settings["machine_id"]}
         key = str(body.get("key") or "").strip()
         if key and (not key.startswith("sk-") or not 16 <= len(key) <= 1024 or not key.isascii()):
             raise ValueError("Khóa runtime không hợp lệ.")

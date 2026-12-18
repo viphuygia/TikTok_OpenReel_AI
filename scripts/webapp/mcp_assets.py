@@ -104,18 +104,23 @@ def external_source(url):
     return host
 
 
-def public_pool(hostname):
+def public_pool(hostname, *, deadline=None):
     """Use the same verified address for DNS policy, TLS SNI and the request socket."""
     import urllib3
     ips = [ipaddress.ip_address(row[4][0]) for row in socket.getaddrinfo(
         hostname,443,type=socket.SOCK_STREAM)]
-    if not ips or any(not ip.is_global or ip.is_multicast or ip.is_reserved
+    if not ips or any(not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_loopback
+                      or ip.is_link_local or (ip.version == 6 and (ip.is_site_local or ip.sixtofour
+                      or ip.teredo or ip in ipaddress.ip_network("64:ff9b::/96")))
                       or str(ip)=="168.63.129.16" or getattr(ip,"ipv4_mapped",None)
                       for ip in ips):
         raise TaskError("ATTACHMENT_ADDRESS_BLOCKED","Địa chỉ tải không công khai.")
     ip=next((ip for ip in ips if ip.version==4),ips[0])
+    remaining = deadline - time.monotonic() if deadline is not None else None
+    if remaining is not None and remaining <= 0:
+        raise TimeoutError()
     return urllib3.HTTPSConnectionPool(str(ip),443,server_hostname=hostname,assert_hostname=hostname,
-                                      cert_reqs="CERT_REQUIRED",timeout=urllib3.Timeout(connect=4,read=12))
+                                      cert_reqs="CERT_REQUIRED",timeout=urllib3.Timeout(total=remaining,connect=4,read=12))
 
 
 def fetch_external(url,kind,cancel=None):
@@ -145,16 +150,18 @@ def fetch_external(url,kind,cancel=None):
         pool.close()
 
 
-def remote_image(file,cancel=None,task=None):
+def remote_image(file,cancel=None,task=None,*,bridge=None):
     import urllib3
     task = task if task is not None else {}
     task["stage"]="validate_download_url"
     info = task["diagnostics"] = dict(download_started=False,bytes_received=0,redirects=0)
     if (not isinstance(file,dict) or not isinstance(file.get("file_id"),str)
-            or not file["file_id"].strip() or not isinstance(file.get("download_url"),str)):
+            or not re.fullmatch(r"[!-~]{1,512}",file["file_id"]) or not isinstance(file.get("download_url"),str)):
         raise TaskError("ATTACHMENT_INVALID","Chọn tệp ảnh đính kèm.")
     url = file["download_url"]
     start = time.monotonic()
+    flexible = bridge is not None and bridge.settings.get("attachment_mode") == "flexible"
+    counted = False
     limit = 15*1024*1024
     data = bytearray()
 
@@ -168,9 +175,20 @@ def remote_image(file,cancel=None,task=None):
         for hop in range(4):
             check()
             task["stage"]="validate_download_url" if not hop else "validate_redirect"
-            host=attachment_host(url,info)
+            host=attachment_host(url,info,flexible=flexible)
+            if info["dynamic"] and not counted:
+                # One charge per import, including failed DNS, across MCP reconnects.
+                with bridge.lock:
+                    attempts = bridge.attachment_attempts
+                    now = time.monotonic()
+                    if len(attempts) == attempts.maxlen and now-attempts[0] < 60:
+                        raise TaskError("ATTACHMENT_RATE_LIMIT","Đã đạt giới hạn nguồn ảnh mới.",
+                                        "Chờ một phút rồi thử lại.",True)
+                    attempts.append(now)
+                    counted = True
+                check()
             task["stage"]="resolve_host"
-            pool=public_pool(host.hostname)
+            pool=public_pool(host.hostname,deadline=start+30)
             path=(host.path or "/")+("?"+host.query if host.query else "")
             try:
                 check()
@@ -188,10 +206,10 @@ def remote_image(file,cancel=None,task=None):
                         try:
                             url=urljoin(url,target)
                             # Never forward a signed Azure URL to another storage account.
-                            if info["provider"]=="azure_blob" and urlsplit(url).hostname!=host.hostname:
+                            if (info["dynamic"] or info["provider"]=="azure_blob") and urlsplit(url).hostname!=host.hostname:
                                 raise ValueError()
                         except ValueError:
-                            raise TaskError("ATTACHMENT_REDIRECT_BLOCKED","Đích chuyển hướng không hợp lệ hoặc khác tài khoản Azure.") from None
+                            raise TaskError("ATTACHMENT_REDIRECT_BLOCKED","Đích chuyển hướng không hợp lệ hoặc khác máy chủ cho phép.") from None
                         info["redirects"]+=1
                         continue
                     if r.status==410:
@@ -200,7 +218,15 @@ def remote_image(file,cancel=None,task=None):
                         temporary = r.status in (408,429) or 500<=r.status<600
                         raise TaskError("DOWNLOAD_HTTP_ERROR",f"Máy chủ ảnh trả HTTP {r.status}.",
                                         "Chờ rồi thử lại một lần." if temporary else "Cấp lại tệp từ ChatGPT.",temporary)
-                    if int(r.headers.get("Content-Length") or 0)>limit:
+                    mime = r.headers.get("Content-Type","").split(";",1)[0].strip().lower()
+                    if info["dynamic"] and mime not in ("","application/octet-stream","binary/octet-stream",
+                                                        "image/jpeg","image/jpg","image/png","image/webp","image/gif"):
+                        raise TaskError("IMAGE_FORMAT_UNSUPPORTED","Máy chủ mới không trả định dạng ảnh được hỗ trợ.")
+                    length = r.headers.get("Content-Length")
+                    if (length is not None and not re.fullmatch(r"[0-9]{1,20}",length)
+                            or r.headers.get("Content-Encoding","identity").lower() != "identity"):
+                        raise TaskError("ATTACHMENT_INVALID_RESPONSE","Phản hồi tải ảnh không hợp lệ.")
+                    if int(length or 0)>limit:
                         raise TaskError("IMAGE_TOO_LARGE","Ảnh vượt 15 MiB.","Giảm dung lượng ảnh.")
                     for part in r.stream(65536,decode_content=False):
                         check()
@@ -208,6 +234,7 @@ def remote_image(file,cancel=None,task=None):
                         if info["bytes_received"]>limit:
                             raise TaskError("IMAGE_TOO_LARGE","Ảnh vượt 15 MiB.","Giảm dung lượng ảnh.")
                         data.extend(part)
+                    check()
                     break
             finally:
                 pool.close()
@@ -227,7 +254,7 @@ def remote_image(file,cancel=None,task=None):
 def image_bytes(data,info=None):
     from PIL import Image
     try:
-        with Image.open(io.BytesIO(data)) as im:
+        with Image.open(io.BytesIO(data), formats=("JPEG","PNG","WEBP","GIF")) as im:
             if im.format not in ("PNG","JPEG","WEBP","GIF"):
                 raise TaskError("IMAGE_FORMAT_UNSUPPORTED","Cần JPEG, PNG, WebP hoặc GIF.")
             if info is not None:
@@ -239,7 +266,7 @@ def image_bytes(data,info=None):
             if animated and ext not in ("gif","webp"):
                 raise TaskError("IMAGE_FORMAT_UNSUPPORTED","Ảnh động cần GIF hoặc WebP.")
             im.verify()
-        with Image.open(io.BytesIO(data)) as im:
+        with Image.open(io.BytesIO(data), formats=("JPEG","PNG","WEBP","GIF")) as im:
             im.load()
     except TaskError:
         raise
@@ -370,7 +397,7 @@ def run(bridge,item,task):
                 task["stage"]="save_sticker"
                 return ss.save_animated_sticker(raw,"web_"+secrets.token_hex(4)+"."+ext)
     elif action=="import_sticker":
-        raw,ext,animated = remote_image(a["image"],task.get("cancel"),task)
+        raw,ext,animated = remote_image(a["image"],task.get("cancel"),task,bridge=bridge)
         checkpoint()
         if animated:
             task["stage"]="save_sticker"

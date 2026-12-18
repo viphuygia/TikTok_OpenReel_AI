@@ -60,6 +60,15 @@
     }
     el('assets').disabled = !el('images').checked;
     if (el('assets').disabled) el('assets').checked = false;
+    const mode = el('attachment-mode');
+    mode.disabled = !el('assets').checked || !el('control').checked;
+    if (mode.disabled) mode.value = 'strict';
+    const hint = el('attachment-hint');
+    hint.classList.toggle('text-amber-200', mode.value === 'flexible');
+    hint.classList.toggle('text-zinc-400', mode.value !== 'flexible');
+    hint.textContent = mode.disabled ? 'Cần quyền đọc project, ảnh thô, sticker và điều khiển.' :
+      mode.value === 'flexible' ? 'Chỉ áp dụng khi nhập sticker. Máy có thể tải ảnh từ máy chủ HTTPS công khai chưa xác minh thuộc OpenAI. Máy chủ đó sẽ thấy IP Internet của bạn.' :
+      'Chỉ tải ảnh sticker từ các nguồn đã cho phép trên máy này.';
     button('save').hidden = !!state?.running;
     el('link').disabled = busy || (!state?.running &&
       (dirty || !state?.installed || !state.has_key || !state.tunnel));
@@ -131,6 +140,7 @@
     if (load) {
       dirty = false;
       for (const id of Object.keys(flags)) el(id).checked = s[id];
+      el('attachment-mode').value = s.attachment_mode === 'flexible' ? 'flexible' : 'strict';
       el('name').value = s.name;
       el('tunnel').value = s.tunnel;
       el('key').value = '';
@@ -165,6 +175,7 @@
       jobs: Number(el('jobs').value), hours: Number(el('hours').value), analysis: el('analysis').checked, preview_links: el('preview-links').checked});
     if (action === 'save') {
       for (const k of Object.keys(flags)) body[k] = el(k).checked;
+      body.attachment_mode = el('attachment-mode').value;
       for (const k of ['name','key','tunnel']) body[k] = el(k).value;
     }
     if (action !== 'poll') el('note').textContent = action === 'install' ? 'Đang tải và xác minh bộ cài…' : 'Đang xử lý…';

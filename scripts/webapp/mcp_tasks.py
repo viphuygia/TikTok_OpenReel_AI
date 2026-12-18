@@ -46,7 +46,13 @@ class Tasks(mcp_review.Links):
             host = urlsplit(item["args"]["source_url"]).netloc
             return {**item,"args":{**item["args"],"source_url":host}}
         if item["action"]=="import_sticker":
-            return {**item,"args":{**item["args"],"image":"Ảnh trong ChatGPT"}}
+            image = item["args"]["image"]
+            try:
+                host = mcp_assets.attachment_host(image["download_url"], {},
+                    flexible=item["preview"].get("attachment_mode")=="flexible").hostname
+            except TaskError:
+                host = "Nguồn ảnh chưa hợp lệ"
+            return {**item,"args":{**item["args"],"image":host}}
         return item
 
     def record(self, action, decision, item=None, required=False):
@@ -55,7 +61,7 @@ class Tasks(mcp_review.Links):
         mode = item.get("mode","autonomous" if self.autonomous else "manual")
         ctx = dict(session_id=sid, machine_id=self.settings["machine_id"], mode=mode,
                    request_id=item.get("key"), job_id=item.get("args",{}).get("job_id"), decision=decision)
-        ctx.update(item.get("failure_context",{}))
+        ctx.update(item.get("audit_context",{}))
         self.audit.log(tool=action,project_id=item.get("project"),context=ctx,required=required,error=ctx.get("error_code"),
                        ok=decision not in {"denied","failed","failed_check_queue","cancelled"},
                        duration_ms=int((time.monotonic()-item["start"])*1000) if "start" in item else 0)
@@ -171,7 +177,7 @@ class Tasks(mcp_review.Links):
                 action("import_asset","Nhập URL HTTPS từ host cho phép trên PC, dạng MP4 mới hoặc sticker. Không ghi đè.",
                        {**catalog.PROJECT,**styles,"kind":kinds(["raw","sticker"]),
                         "source_url":{"type":"string","maxLength":2048}})
-                action("import_sticker","Đính kèm trực tiếp từ ChatGPT, kể cả Azure Blob đã cấp quyền. JPEG/PNG/WebP/GIF (≤15 MiB, 20 MP) qua image. GIF/WebP động giữ chuyển động gốc. Xem get_task_status.",
+                action("import_sticker","Chỉ dùng tệp người dùng đính kèm qua image, không tự tạo URL. JPEG/PNG/WebP/GIF (≤15 MiB, 20 MP). GIF/WebP động giữ chuyển động gốc. Xem get_task_status.",
                        {**catalog.PROJECT,**styles,"image":mcp_assets.FILE})
                 action("enhance_photo","Nâng chất lượng ảnh đã tách, thay đổi ảnh trên máy.",
                        {**catalog.PROJECT,"kind":kinds(["photo"]),"name":catalog.TEXT,"enhancement":kinds(["sharpen","ai_face"])})
@@ -269,6 +275,8 @@ class Tasks(mcp_review.Links):
                     preview["plan_id"]=record["plan_id"]
                 elif action in mcp_assets.JOBS:
                     mcp_assets.validate(self.api,action,args)
+                    if action=="import_sticker":
+                        preview["attachment_mode"] = self.settings.get("attachment_mode","strict")
                 elif action=="get_asset_url":
                     path=mcp_assets.path_for(self.api,project,args["kind"],args["name"])
                     preview={"size":path.stat().st_size,"updated":path.stat().st_mtime_ns}
@@ -340,6 +348,9 @@ class Tasks(mcp_review.Links):
             if result.get("urls"):
                 self.results[key]=result
         safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested","width","height","frames","preview","background"}) if isinstance(result,dict) else {}
+        if status == "completed" and item["action"] == "import_sticker":
+            safe["source"] = catalog.pick(result["source"], {"attachment_mode","provider","dynamic","redirects"})
+            item["audit_context"] = safe["source"]
         if status in {"failed","cancelled"} and result.get("error"):
             safe.update(catalog.pick(result,{"stage","error","diagnostics"}))
         with closing(self._db()) as db, db:
@@ -362,6 +373,8 @@ class Tasks(mcp_review.Links):
                 try:
                     task["stage"]=item["action"]
                     result = mcp_assets.run(self,item,task)
+                    if item["action"]=="import_sticker":
+                        result["source"] = task.get("diagnostics", {})
                     if item["action"] in {"create_sticker","import_sticker","import_asset"} and result.get("id"):
                         result["preview"]={"tool":"get_asset_preview","arguments":{
                             "project_id":item["project"],"kind":"sticker","names":[result["filename"]]}}
@@ -406,9 +419,9 @@ class Tasks(mcp_review.Links):
         except Exception as exc:
             status="cancelled" if task["cancel"].is_set() or task["session"].is_set() else "failed"
             result=failure(task,exc)
-            item["failure_context"]=dict(stage=result["stage"],error_code=result["error"]["code"],
+            item["audit_context"]=dict(stage=result["stage"],error_code=result["error"]["code"],
                 exception=type(exc.__cause__ or exc).__name__,trace=task["trace"],
-                **catalog.pick(result["diagnostics"],{"host","http_status","bytes_received","redirects","provider","policy_version"}))
+                **catalog.pick(result["diagnostics"],{"host","http_status","bytes_received","redirects","provider","policy_version","dynamic","attachment_mode"}))
         finally:
             if item["action"]=="prepare_media_analysis":
                 self.api.MCP_ANALYSIS_IDLE.set()
