@@ -18,6 +18,24 @@ NETWORK = {"enable_internet_access","disable_internet_access"}
 QUICK = {"open_quick_review","close_quick_review"}
 NETWORK.update(QUICK)
 
+# Closed list, independent of tool discovery. New writes default to manual approval.
+AUTO_SCOPES = {
+    **dict.fromkeys(("edit_pending_job","stop_after_current","stop_now","resume_queue",
+                     "set_restart_mode","retry_failed_job","set_resource_mode","start_production_job"),
+                    ("control",)),
+    "submit_director_plan": ("plans","projects"),
+    "submit_production_bundle": ("plans","projects","control"),
+    "prepare_media_analysis": ("projects","control"),
+    "cancel_task": ("projects","control"),
+    **dict.fromkeys(("extract_best_photos","enhance_photo","create_sticker","import_asset",
+                     "import_sticker","download_asset_bundle","get_asset_url"),
+                    ("assets","projects","images","control")),
+    **dict.fromkeys(("open_quick_review","close_quick_review"),
+                    ("internet","assets","projects","images","history","control")),
+    "enable_internet_access": ("internet",),
+    "disable_internet_access": ("internet",),
+}
+
 
 class Tasks(mcp_review.Links):
     @staticmethod
@@ -30,16 +48,39 @@ class Tasks(mcp_review.Links):
             return {**item,"args":{**item["args"],"image":"Ảnh trong ChatGPT"}}
         return item
 
+    def record(self, action, decision, item=None, required=False):
+        item = item or {}
+        sid = item.get("session_id",self.session_id)
+        mode = item.get("mode","autonomous" if self.autonomous else "manual")
+        ctx = dict(session_id=sid, machine_id=self.settings["machine_id"], mode=mode,
+                   request_id=item.get("key"), job_id=item.get("args",{}).get("job_id"), decision=decision)
+        self.audit.log(tool=action,project_id=item.get("project"),context=ctx,required=required,
+                       ok=decision not in {"denied","failed","failed_check_queue","cancelled"},
+                       duration_ms=int((time.monotonic()-item["start"])*1000) if "start" in item else 0)
+        if sid == self.session_id:
+            self.recent.append(dict(time=int(time.time()),tool=action,decision=decision))
+            del self.recent[:-10]
+
+    def automatic(self, name):
+        return (self.autonomous and not self.closed.is_set() and self.running() and self.rpc
+                and name in self.rpc.tool_names and name in AUTO_SCOPES
+                and all(self.rpc.effective.get(scope) for scope in AUTO_SCOPES[name]))
+
     def policy(self):
+        if self.autonomous and self.running() and self.rpc:
+            return dict(mode="autonomous",until="disconnect",
+                        automatic_tools=sorted(k for k in AUTO_SCOPES if self.automatic(k)))
         if self.grant.get("expires",0) <= time.time() or not self.running():
             self.grant = {}
         return dict(self.grant) or {"mode":"manual"}
 
     def configure_policy(self, body):
+        if self.autonomous:
+            raise ValueError("Dừng MCP để thu hồi phiên toàn quyền.")
         # Local-only, never persisted or inherited by the next connection.
         if body["action"]=="revoke":
             self.grant = {}
-            self.links.clear()
+            self.clear_links()
             self.results.clear()
             self.note = "Đã thu hồi quyền và liên kết. Tác vụ đã gửi vẫn giữ nguyên."
         else:
@@ -90,9 +131,9 @@ class Tasks(mcp_review.Links):
                 if a["machine_id"]!=settings["machine_id"]:
                     raise ValueError("Sai máy.")
                 return propose(name,a)
-            add(name,desc + " Cần phê duyệt.",fields,submit,True)
+            add(name,desc + " Theo chính sách phiên MCP.",fields,submit,True)
         if settings["control"] and settings["projects"]:
-            add("get_production_policy","Quyền tạm thời chỉ trong phiên này, thời hạn Unix. Không tự cấp quyền.",{},lambda a:self.policy())
+            add("get_production_policy","Chế độ manual, trusted hoặc autonomous và lệnh tự duyệt trong phiên.",{},lambda a:self.policy())
             if settings["plans"]:
                 action("submit_production_bundle","Duyệt một lần để lưu plan 2.0 và chạy director.",
                        {**catalog.PROJECT,"plan":{"type":"object"},"options":{"type":"object",
@@ -129,7 +170,7 @@ class Tasks(mcp_review.Links):
                        {**catalog.PROJECT,"kind":kinds(["photo"]),"name":catalog.TEXT,"enhancement":kinds(["sharpen","ai_face"])})
                 action("download_asset_bundle","Đóng ZIP tạm, chỉ tải qua LAN trong 30 phút.",
                        {**catalog.PROJECT,"kind":kinds(["photo"]+(["video"] if settings["history"] else [])),"names":names})
-                action("get_asset_url","Tạo liên kết tạm sau duyệt. Dùng tên MP4 cho preview, thumbnail, script, srt. Nhận URLs từ get_task_status.",
+                action("get_asset_url","Tạo liên kết tạm theo chính sách phiên. Dùng tên MP4 cho preview, thumbnail, script, srt. Nhận URLs từ get_task_status.",
                     {**catalog.PROJECT,"name":catalog.TEXT,"kind":kinds(mcp_assets.KINDS if settings["history"] else ["photo","raw","sticker"]),
                      "scope":kinds(["lan","named","quick"] if settings.get("internet") else ["lan"]),
                      "minutes":{"type":"integer","enum":[30,60,240]}})
@@ -179,7 +220,12 @@ class Tasks(mcp_review.Links):
                 state="interrupted_check_queue"
             if name in mcp_assets.JOBS|{"get_asset_url"} and not (settings["projects"] and settings["images"] and settings.get("assets")):
                 raise ValueError("Thiếu quyền tài nguyên.")
-            return {"status":state, "action":name, **json.loads(result or "{}"),
+            stored = json.loads(result or "{}")
+            stored.pop("url",None)  # pre-2.2 receipts may contain expired tunnel addresses
+            if name in NETWORK and settings.get("internet") and state=="completed" and self.running():
+                current = self.quick.status() if name in QUICK else mcp_access.status(self.api)
+                stored["current_access"] = current
+            return {"status":state, "action":name, **stored,
                     **self.results.get(key,{}),
                     **self.tasks.get(key,{}).get("progress",{})}
 
@@ -203,6 +249,8 @@ class Tasks(mcp_review.Links):
                     raise ValueError("Đã có 10 yêu cầu chờ.")
                 project = args.get("project_id")
                 preview = {}
+                if self.autonomous and action in AUTO_SCOPES and not self.automatic(action):
+                    raise ValueError("Thiếu quyền trong phiên MCP.")
                 if action=="submit_production_bundle":
                     root = managed.check_project_access(project)
                     record = plans.prepare(root,args["plan"])
@@ -247,27 +295,53 @@ class Tasks(mcp_review.Links):
                 self.pending[key] = dict(action=action,label=managed.ACTIONS.get(action,label.get(action)),args=args,
                                          project=project,signature=signature,preview=preview,
                                          id=secrets.token_hex(16),expires=time.time()+300)
-                if self._trusted(action,args,preview):
-                    self.audit.log(tool="trusted."+action,project_id=project,ok=True,duration_ms=0)
-                    self.pending[key]["trusted"]=True
-                    self.decide(self.pending[key]["id"],True)
-                    return {"status":self._previous(key)[0],"request_id":key,"trusted":True}
+                item = self.pending[key]
+                item.update(key=key,session_id=self.session_id,start=time.monotonic(),mode="manual")
+                auto = self.automatic(action)
+                if auto or self._trusted(action,args,preview):
+                    item["mode"] = "autonomous" if auto else "trusted"
+                    item["trusted"] = not auto
+                    try:
+                        if auto and project:
+                            managed.check_project_access(project, require_cloud_media_allowed=True)
+                        # Coalesce accidental retries with a new transport key. Only identical
+                        # production inputs in this session, including the resolved config.
+                        fingerprint = None
+                        if auto and action in {"start_production_job","submit_production_bundle","retry_failed_job"}:
+                            now = time.monotonic()
+                            self.submissions = {k:v for k,v in self.submissions.items() if v[1]>now}
+                            fingerprint = plans.digest([action,preview,{k:v for k,v in args.items() if k!="idempotency_key"}])
+                            if fingerprint in self.submissions:
+                                prior,_ = self.submissions[fingerprint]
+                                self.record(action,"duplicate",item)
+                                return {"request_id":prior,"status":self._previous(prior)[0],"replayed":True}
+                        self.record(action,"authorized",item,required=True)
+                        self.decide(item["id"],True)
+                        if fingerprint:
+                            self.submissions[fingerprint]=(key,time.monotonic()+60)
+                    finally:
+                        self.pending.pop(key,None)
+                    return {"status":self._previous(key)[0],"request_id":key,"trusted":not auto,
+                            "autonomous":bool(auto)}
             return {"status":"pending_approval","request_id":key,"expires":self.pending[key]["expires"],
                     "message":"Chưa chạy. Duyệt trong 5 phút tại 🔌 ChatGPT."}
 
     def _finish(self,key,item,status,result):
-        if isinstance(result,dict) and result.get("urls") and self.running():
-            self.results[key]=result
-        safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","url","kind","clip_count","cancel_requested"}) if isinstance(result,dict) else {}
+        if isinstance(result,dict) and self.running() and item.get("session_id")==self.session_id:
+            if result.get("urls"):
+                self.results[key]=result
+        safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested"}) if isinstance(result,dict) else {}
         with closing(self._db()) as db, db:
             db.execute("UPDATE actions SET status=? WHERE id=?",(status,key))
             db.execute("UPDATE receipts SET result=? WHERE id=?",(json.dumps(safe),key))
         self.tasks.pop(key,None)
-        self.audit.log(tool=status+"."+item["action"],project_id=item["project"],ok=status in {"accepted","completed"},duration_ms=0)
+        self.record(item["action"],status,item)
 
     def _background(self,key,item,task):
         status,result = "failed",{}
         try:
+            if task["cancel"].is_set() or task["session"].is_set():
+                raise ValueError("Đã dừng.")
             if item["action"] in mcp_assets.JOBS:
                 with self.api.PIPELINE_LOCK:
                     if self.api.PIPELINE_STATE["running"] or not self.api.MCP_ANALYSIS_IDLE.is_set():
@@ -277,12 +351,18 @@ class Tasks(mcp_review.Links):
                     result = mcp_assets.run(self,item,task)
                 finally:
                     self.api.MCP_ANALYSIS_IDLE.set()
-            elif item["action"] in QUICK:
-                result = self.quick.start(item["args"]["minutes"]) if item["action"]=="open_quick_review" else self.quick.stop()
-                if not self.running():
-                    self.quick.stop()
             elif item["action"] in NETWORK:
-                result = mcp_access.change(self.api,item["action"]=="enable_internet_access",item["args"].get("minutes",60))
+                # Never acquire bridge.lock inside this section. Stop invalidates the
+                # session first and drains network actions before a new connection.
+                with self.network_lock:
+                    if task["session"].is_set():
+                        raise ValueError("Đã đóng phiên.")
+                    minutes = item["args"].get("minutes",60)
+                    if item["action"] in QUICK:
+                        result = self.quick.start(minutes) if item["action"]=="open_quick_review" else self.quick.stop()
+                    else:
+                        result = mcp_access.change(self.api,item["action"]=="enable_internet_access",
+                                                   minutes,bridge=self,session=task["session"])
             else:
                 import longform_vlog as lf
                 with self.api.PIPELINE_LOCK:
@@ -338,7 +418,7 @@ class Tasks(mcp_review.Links):
                 db.execute("INSERT INTO receipts VALUES (?,?,?,?)",(key,action,item["signature"],"{}"))
             del self.pending[key]
             if approve and (action in NETWORK|mcp_assets.JOBS or action=="prepare_media_analysis"):
-                task=dict(action=action,cancel=threading.Event(),progress={})
+                task=dict(action=action,cancel=threading.Event(),progress={},session=self.closed)
                 self.tasks[key]=task
                 threading.Thread(target=self._background,args=(key,item,task),daemon=True).start()
                 self.note="Đã bắt đầu xử lý nền."

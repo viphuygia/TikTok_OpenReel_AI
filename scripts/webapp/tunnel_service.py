@@ -73,6 +73,8 @@ class TunnelService:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        # Serialize dashboard and MCP ownership transitions, independently of pipe readers.
+        self.lifecycle = threading.RLock()
         self._proc: subprocess.Popen[str] | None = None
         self.status: str = "STOPPED"
         self.public_url: str | None = None
@@ -159,7 +161,7 @@ class TunnelService:
 
         raise RuntimeError("Không thể xác thực cloudflared.exe hợp lệ (>10MB).")
 
-    def _reader_loop(self, pipe: Any) -> None:
+    def _reader_loop(self, pipe: Any, proc) -> None:
         try:
             for raw_line in iter(pipe.readline, ""):
                 if not raw_line:
@@ -171,11 +173,15 @@ class TunnelService:
                 m = PUBLIC_URL_RE.search(line)
                 if m:
                     with self._lock:
+                        if self._proc is not proc:
+                            return
                         self.public_url = m.group(1)
                         self.status = "ACTIVE"
                         self.started_at = self.started_at or datetime.now(timezone.utc).isoformat()
                 elif not getattr(self,"_review",False) and os.environ.get("CLOUDFLARE_TUNNEL_TOKEN") and "Registered tunnel connection" in line:
                     with self._lock:
+                        if self._proc is not proc:
+                            return
                         self.status = "ACTIVE"
                         self.started_at = self.started_at or datetime.now(timezone.utc).isoformat()
                         host = os.getenv("CLOUDFLARE_PUBLIC_HOSTNAME","").strip().lower().removeprefix("https://").rstrip("/")
@@ -193,7 +199,11 @@ class TunnelService:
                 self.started_at = None
                 self._proc = None
 
-    def start_tunnel(self, port: int | None = None, *, review_email: str = '') -> dict[str, Any]:
+    def start_tunnel(self, port: int | None = None, *, review_email: str = '', cancel=None) -> dict[str, Any]:
+        with self.lifecycle:
+            return self._start(port, review_email, cancel)
+
+    def _start(self, port, review_email, cancel):
         with self._lock:
             if port:
                 self.active_port = int(port)
@@ -227,6 +237,9 @@ class TunnelService:
                     raise RuntimeError("Cần cloudflared hỗ trợ xác thực email.")
                 args.extend(["--allowed-mail",review_email])
             flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+            if cancel and cancel.is_set():
+                self.stop_tunnel()
+                return {"success": False, "status": "STOPPED", "publicUrl": None}
             proc = subprocess.Popen(
                 args,
                 stdout=subprocess.PIPE,
@@ -241,13 +254,16 @@ class TunnelService:
             with self._lock:
                 self._proc = proc
             if proc.stdout:
-                threading.Thread(target=self._reader_loop, args=(proc.stdout,), daemon=True).start()
+                threading.Thread(target=self._reader_loop, args=(proc.stdout,proc), daemon=True).start()
             if proc.stderr:
-                threading.Thread(target=self._reader_loop, args=(proc.stderr,), daemon=True).start()
+                threading.Thread(target=self._reader_loop, args=(proc.stderr,proc), daemon=True).start()
             threading.Thread(target=self._watch_exit, args=(proc,), daemon=True).start()
 
             deadline = time.time() + 18.0
             while time.time() < deadline:
+                if cancel and cancel.is_set():
+                    self.stop_tunnel(expected=proc)
+                    return {"success": False, "status": "STOPPED", "publicUrl": None}
                 with self._lock:
                     if self.status == "ACTIVE" and self.public_url:
                         return {"success": True, "status": "ACTIVE", "publicUrl": self.public_url}
@@ -274,6 +290,10 @@ class TunnelService:
                 return {"success": False, "status": "ERROR", "publicUrl": None, "error": self.last_error}
 
     def stop_tunnel(self, expected=None) -> dict[str, Any]:
+        with self.lifecycle:
+            return self._stop(expected)
+
+    def _stop(self, expected):
         with self._lock:
             if expected is not None and self._proc is not expected:
                 return {"success":False}

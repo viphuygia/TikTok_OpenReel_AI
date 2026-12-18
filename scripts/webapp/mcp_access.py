@@ -91,19 +91,36 @@ def status(api):
                 url=url if url and url.startswith("https://") else None, started_at=t["startedAt"])
 
 
-def change(api,enable,minutes=60):
+def change(api,enable,minutes=60,*,bridge=None,session=None):
+    service = api.tunnel_service
+    with service.lifecycle:
+        if session and session.is_set():
+            raise ValueError("Phiên đã đóng.")
+        return _change(api, enable, minutes, bridge, session)
+
+
+def _change(api, enable, minutes, bridge, session):
     cfg = policy()
     if not cfg:
         raise ValueError("Cần Named Tunnel và xác thực Cloudflare Access trên PC.")
     service = api.tunnel_service
     if not enable:
         service.stop_tunnel()
+        if bridge:
+            bridge.named_proc = None
     elif status(api)["status"] != "ACTIVE":
-        result = service.start_tunnel()
+        if service._proc and service._proc.poll() is None:
+            raise ValueError("Tunnel khác đang khởi động.")
+        result = service.start_tunnel(cancel=session)
         if not result["success"] or result["publicUrl"] != "https://" + cfg[0]:
             service.stop_tunnel()
             raise ValueError("Chưa xác minh được URL Cloudflare.")
         proc = service._proc
+        if bridge:
+            bridge.named_proc = proc
+        if session and session.is_set():
+            service.stop_tunnel(expected=proc)
+            raise ValueError("Phiên đã đóng.")
         timer = threading.Timer(minutes*60,lambda: service.stop_tunnel(expected=proc) if proc else None)
         timer.daemon=True
         timer.start()

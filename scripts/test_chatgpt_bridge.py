@@ -69,7 +69,8 @@ class ChatGPTBridgeTests(unittest.TestCase):
             return spawn([sys.executable, "-c", "import time;time.sleep(20)"], **kwargs)
         with patch.object(mod.subprocess, "Popen", side_effect=fake_client) as launcher:
             self.addCleanup(self.b.stop)
-            self.b.connect()
+            self.b.connect(autonomous=True)
+            self.assertTrue(self.b.autonomous)
             first = self.b.proc
             self.b.connect()
             launcher.assert_called_once()
@@ -78,6 +79,12 @@ class ChatGPTBridgeTests(unittest.TestCase):
             self.b.connect()
             self.assertTrue(self.b.running())
             self.assertEqual(launcher.call_count, 2)
+            self.assertFalse(self.b.autonomous)
+            self.b.proc.terminate()
+            self.assertTrue(self.b.closed.wait(5))
+            with self.b.lock:
+                self.assertIsNone(self.b.secret)
+                self.assertIsNone(self.b.rpc)
 
     def test_stale_bridge_warning_clears_on_discovery(self):
         self.enable()

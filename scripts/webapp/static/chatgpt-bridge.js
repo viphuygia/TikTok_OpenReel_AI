@@ -52,6 +52,7 @@
   window.visualViewport?.addEventListener('scroll', fitViewport);
   function controls() {
     for (const b of modal.querySelectorAll('button')) b.disabled = busy;
+    el('full').disabled = busy || !!state?.running;
     el('config').disabled = busy || !!state?.running;
     for (const id of ['plans', 'images']) {
       el(id).disabled = !el('projects').checked;
@@ -60,8 +61,8 @@
     el('assets').disabled = !el('images').checked;
     if (el('assets').disabled) el('assets').checked = false;
     button('save').hidden = !!state?.running;
-    el('link').disabled = busy || dirty || !state?.installed ||
-      (!state.running && (!state.has_key || !state.tunnel));
+    el('link').disabled = busy || (!state?.running &&
+      (dirty || !state?.installed || !state.has_key || !state.tunnel));
     for (const b of modal.querySelectorAll('button')) b.classList.toggle('opacity-50', b.disabled);
   }
   function approvals(rows) {
@@ -102,7 +103,21 @@
       limited.length ? 'Bị giới hạn trên máy · ' + limited.join(', ') : '',
       'Nếu thiếu, chọn Làm mới công cụ trong cài đặt plugin ChatGPT.'
     ].filter(Boolean).join(' · ') : '';
-    el('trust').hidden = !(s.admin && s.running && s.projects && s.control);
+    el('open').textContent = s.autonomous ? '⚡ MCP · Toàn quyền' : '🔌 ChatGPT';
+    el('choice').style.display = s.running ? 'none' : '';
+    if (load || s.running) el('full').checked = false;
+    el('scope').textContent = s.running ? [
+      s.autonomous ? '⚡ Toàn quyền theo nhóm đã bật · Không cần duyệt tại app' : 'Duyệt theo chính sách phiên',
+      (s.live_links || 0) + ' link còn hạn',
+      'Quick Review ' + (s.quick_review === 'ACTIVE' ? 'bật' : 'tắt'),
+      s.named_owned ? 'MCP đang quản lý Named Tunnel' : '',
+      'Dừng MCP vẫn giữ render và hàng đợi.'
+    ].filter(Boolean).join(' · ') :
+      'Khi chọn toàn quyền, ChatGPT có thể chạy và dừng render, sửa hàng đợi, chia sẻ tệp và mở Internet theo quyền đã lưu mà không cần duyệt từng lệnh. Tự kết nối luôn dùng duyệt thủ công.';
+    el('history-panel').hidden = !s.recent_actions?.length;
+    el('recent').textContent = (s.recent_actions || []).map(a =>
+      new Date(a.time*1000).toLocaleTimeString('vi-VN')+' · '+a.tool+' · '+a.decision).reverse().join('\n');
+    el('trust').hidden = s.autonomous || !(s.admin && s.running && s.projects && s.control);
     el('preview-links').disabled = !(s.history && s.assets && s.images);
     if (el('preview-links').disabled) el('preview-links').checked = false;
     const g = s.policy || {};
@@ -125,7 +140,12 @@
     button('install').hidden = s.running;
     button('install').textContent = s.installed ? '↻ Cài lại Tunnel Client' : '⬇ Cài Tunnel Client';
     el('link').dataset.cg = s.running ? 'disconnect' : 'connect';
-    el('link').textContent = s.running ? 'Ngắt kết nối' : '🔌 Kết nối';
+    el('link').textContent = s.running ? '⏹ Dừng MCP & thu hồi quyền' :
+      el('full').checked ? '⚡ Bắt đầu MCP toàn quyền' : '▶ Bắt đầu MCP';
+    el('link').classList.toggle('from-rose-700',!!s.running);
+    el('link').classList.toggle('to-rose-600',!!s.running);
+    el('link').classList.toggle('from-emerald-600',!s.running);
+    el('link').classList.toggle('to-teal-500',!s.running);
     approvals(s.pending);
     if (!dirty) el('note').textContent = s.note || (s.running ? 'Ngắt kết nối để sửa quyền.' : '');
   }
@@ -140,6 +160,7 @@
     controls();
     const read = ['open','check','poll'].includes(action);
     const body = {action, id};
+    if (action === 'connect') body.autonomous = el('full').checked;
     if (action === 'grant') Object.assign(body, {project_id: el('project').value.trim(),
       jobs: Number(el('jobs').value), hours: Number(el('hours').value), analysis: el('analysis').checked, preview_links: el('preview-links').checked});
     if (action === 'save') {
@@ -168,6 +189,9 @@
       controls();
     }
   }
+  el('full').onchange = () => {
+    el('link').textContent = el('full').checked ? '⚡ Bắt đầu MCP toàn quyền' : '▶ Bắt đầu MCP';
+  };
   el('config').oninput = () => {
     dirty = true;
     el('note').textContent = 'Còn thay đổi chưa lưu.';
@@ -188,6 +212,15 @@
   };
   el('close').onclick = () => modal.close();
   modal.onclose = () => { el('key').value = ''; };
+  async function badge() {
+    if (modal.open || document.hidden) return;
+    try {
+      const res = await fetch('/api/chatgpt/status?badge=true', {cache:'no-store'});
+      if (res.ok) el('open').textContent = (await res.json()).autonomous ? '⚡ MCP · Toàn quyền' : '🔌 ChatGPT';
+    } catch { /* Dashboard offline */ }
+  }
+  badge();
+  setInterval(badge, 30000);
   setInterval(() => {
     if (modal.open && !document.hidden && state?.running && !busy) run('poll');
   }, 5000);

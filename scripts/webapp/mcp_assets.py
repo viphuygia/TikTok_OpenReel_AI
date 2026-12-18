@@ -98,7 +98,7 @@ def external_source(url):
     return host
 
 
-def fetch_external(url,kind):
+def fetch_external(url,kind,cancel=None):
     import urllib3
     from tempfile import SpooledTemporaryFile
     host=external_source(url)
@@ -117,6 +117,8 @@ def fetch_external(url,kind):
                 raise ValueError("URL không trực tiếp hoặc đã hết hạn.")
             start=time.monotonic()
             for part in r.stream(65536,decode_content=False):
+                if cancel and cancel.is_set():
+                    raise ValueError("Đã dừng.")
                 if stream.tell()+len(part)>limit or time.monotonic()-start>90:
                     raise ValueError("Tệp quá lớn hoặc quá thời gian.")
                 stream.write(part)
@@ -129,7 +131,7 @@ def fetch_external(url,kind):
         pool.close()
 
 
-def remote_image(file):
+def remote_image(file,cancel=None):
     import requests
     if not isinstance(file,dict) or not file.get("file_id") or not isinstance(file.get("download_url"),str):
         raise ValueError("Chọn tệp ảnh đính kèm.")
@@ -143,6 +145,8 @@ def remote_image(file):
             raise ValueError("Tệp hết hạn hoặc không thể tải.")
         start = time.monotonic()
         for part in r.iter_content(65536):
+            if cancel and cancel.is_set():
+                raise ValueError("Đã dừng.")
             data.extend(part)
             if len(data)>15*1024*1024 or time.monotonic()-start>30:
                 raise ValueError("Ảnh quá lớn hoặc tải quá lâu.")
@@ -196,7 +200,11 @@ def validate(api,action,a):
 
 def run(bridge,item,task):
     api,a,action = bridge.api,item["args"],item["action"]
+    def checkpoint():
+        if task.get("cancel") and task["cancel"].is_set():
+            raise ValueError("Đã dừng.")
     validate(api,action,a)
+    checkpoint()
     pid = a["project_id"]
     if action=="extract_best_photos":
         req = api.BestPhotosExtractReq(project_id=pid,count=a["count"],count_mode="total",selected_clips=a["clips"],
@@ -224,13 +232,17 @@ def run(bridge,item,task):
                     src = path_for(api,pid,a["kind"],name)
                     if task["cancel"].is_set():
                         raise ValueError("Đã dừng.")
-                    z.write(src,src.name)
+                    with src.open("rb") as source, z.open(src.name,"w",force_zip64=True) as out:
+                        while chunk := source.read(1024*1024):
+                            if task["cancel"].is_set():
+                                raise ValueError("Đã dừng.")
+                            out.write(chunk)
                     task["progress"] = dict(done=i+1,total=len(a["names"]))
             import threading
             cleanup=threading.Timer(1900,lambda: path.unlink(missing_ok=True))
             cleanup.daemon=True
             cleanup.start()
-            return bridge.issue_link(pid,"zip",path,30)
+            return bridge.issue_link(pid,"zip",path,30,session=task["session"])
         except Exception:
             path.unlink(missing_ok=True)
             raise
@@ -239,7 +251,7 @@ def run(bridge,item,task):
         return {"filename":a["name"]}
     import sticker_studio as ss
     if action=="import_asset":
-        with fetch_external(a["source_url"],a["kind"]) as data:
+        with fetch_external(a["source_url"],a["kind"],task.get("cancel")) as data:
             if a["kind"]=="raw":
                 import shutil
                 import cv2
@@ -257,15 +269,18 @@ def run(bridge,item,task):
                             raise ValueError("Video không đọc được.")
                     finally:
                         cap.release()
+                    checkpoint()
                     src.rename(src.with_suffix(".mp4"))
                     return {"filename":src.with_suffix(".mp4").name}
                 finally:
                     src.unlink(missing_ok=True)
             raw,ext,animated=image_bytes(data.read())
+            checkpoint()
             if animated:
                 return ss.save_animated_sticker(raw,"web."+ext)
     elif action=="import_sticker":
-        raw,ext,animated = remote_image(a["image"])
+        raw,ext,animated = remote_image(a["image"],task.get("cancel"))
+        checkpoint()
         if animated:
             return ss.save_animated_sticker(raw,"chat."+ext)
     else:
@@ -283,6 +298,7 @@ def run(bridge,item,task):
                 cap.release()
         else:
             raw = src.read_bytes()
+    checkpoint()
     result = ss.create_diecut_sticker(raw,"chat.png",border_px=a["border"])
     result["effect"] = ss.set_sticker_effect(result["filename"],a["effect"])
     return result

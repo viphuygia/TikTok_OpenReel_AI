@@ -245,7 +245,12 @@ def dispatcher(api, settings, propose, audit, bridge=None):
             fields["output_name"] = {"type": "string"}
         if name == "get_job_status":
             fields["job_id"] = string
-        add(name, desc, fields, lambda a, n=name: read(api, n, a, settings), optional={"job_id"})
+        def query(a,n=name):
+            data = read(api,n,a,settings)
+            if n=="get_machine_info" and bridge:
+                data["approval_mode"] = bridge.policy()["mode"]
+            return data
+        add(name, desc, fields, query, optional={"job_id"})
 
     def manifest():
         return {"count":len(rpc.tool_names), "names":rpc.tool_names, "hash":rpc.manifest_hash}

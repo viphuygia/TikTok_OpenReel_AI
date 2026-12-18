@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.1 sau mốc `0290b3d` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.2 sau mốc `d140e5a` trên nhánh `main`.
 
 ---
+
+## MCP 2.2 · Quyền theo phiên
+
+- Chỉ dashboard managed bridge. Start tự động luôn manual. Chỉ localhost quản lý phiên autonomous, không lưu cờ xuống đĩa. Khi thêm lệnh ghi, đối chiếu AUTO_SCOPES, quyền discovery, policy và test_mcp21. Mặc định lệnh chưa phân loại không tự duyệt.
+- Bridge.stop và theo dõi tiến trình Tunnel Client thu hồi phiên, link, tác vụ phụ và tunnel do MCP mở. Không đổi queue, render hoặc timeline. Khóa network_lock không được gọi ngược vào bridge.lock. Lệnh nền phải giữ sự kiện phiên ban đầu. Quyền riêng tư project, idempotency, log trước khi thực thi và giới hạn máy vẫn áp dụng.
+- Test trong bản sao scripts, mock API ghi và Cloudflare. Chưa thử kết nối Internet thật, render 4K, OTP hoặc iPhone thật. Hướng dẫn ở mục 9 HUONG_DAN_TINH_NANG.md.
 
 ## Trạng thái MCP tích hợp 2.1
 

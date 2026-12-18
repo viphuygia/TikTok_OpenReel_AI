@@ -346,6 +346,17 @@
         <p id="cg-local" hidden class="text-amber-200">Để bảo vệ khóa và xác nhận lệnh, mở http://127.0.0.1:8000 trên máy render.</p>
         <div id="cg-requests" class="space-y-2"></div>
         <div id="cg-admin" hidden>
+          <section id="cg-session" class="rounded-xl border border-amber-700/60 bg-amber-500/5 p-3 mb-3 space-y-2">
+            <label id="cg-choice" class="flex gap-2 items-center min-h-11 font-semibold text-amber-200">
+              <input type="checkbox" id="cg-full" class="w-5 h-5 shrink-0 accent-amber-500">
+              Toàn quyền đến khi dừng MCP
+            </label>
+            <p id="cg-scope" class="text-sm text-zinc-300"></p>
+            <details id="cg-history-panel" hidden>
+              <summary class="cursor-pointer min-h-11 py-3 text-cyan-200">Nhật ký phiên gần đây</summary>
+              <div id="cg-recent" class="text-xs text-zinc-300 break-words whitespace-pre-line"></div>
+            </details>
+          </section>
           <details id="cg-trust" hidden class="rounded-xl border border-zinc-700 p-3 mb-3">
             <summary class="cursor-pointer font-semibold">🌙 Tự động sản xuất trong phiên này</summary>
             <p id="cg-policy" class="text-sm text-amber-200 break-all mt-2"></p>
@@ -380,7 +391,7 @@
             <button type="button" data-cg="forget" class="text-rose-300 min-h-11">Xóa khóa đã lưu</button>
             <div id="cg-flags" class="rounded-xl border border-zinc-700 p-3">
               <div class="font-semibold text-indigo-200">🛡️ Quyền của kết nối</div>
-              <div class="text-xs text-zinc-400 mt-1">Luôn chia sẻ thông số máy, tiến độ và tên tác vụ. Duyệt trong 5 phút. Internet và duyệt từ xa cần Named Tunnel, Cloudflare Access và email đã cấu hình. Bật/tắt Internet luôn duyệt trên PC.</div>
+              <div class="text-xs text-zinc-400 mt-1">Luôn chia sẻ thông số máy, tiến độ và tên tác vụ. Phiên thủ công chờ duyệt 5 phút. Phiên toàn quyền tự duyệt theo quyền đã lưu. Named Tunnel cần Cloudflare Access. Quick Review cần email OTP.</div>
             </div>
           </fieldset>
         </div>
@@ -394,7 +405,7 @@
       </footer>
     </div>
   </dialog>
-  <script defer src="/static/chatgpt-bridge.js?v=21"></script>
+  <script defer src="/static/chatgpt-bridge.js?v=22"></script>
 
   <div id="auto-pipeline-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-2 sm:p-4">
     <div class="w-full max-w-4xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">

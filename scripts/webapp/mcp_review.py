@@ -72,7 +72,7 @@ class QuickReview:
                     time.sleep(.05)
                 if not server.started:
                     raise ValueError("Không mở được cổng xem trước.")
-                res = self.service.start_tunnel(port,review_email=mail)
+                res = self.service.start_tunnel(port,review_email=mail,cancel=self.bridge.closed)
                 if not res["success"] or not re.fullmatch(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com",res.get("publicUrl") or ""):
                     raise ValueError("Không xác minh được Quick Tunnel.")
                 self.expires = time.time()+minutes*60
@@ -86,10 +86,38 @@ class QuickReview:
                 raise
 
 
+class SessionFile(FileResponse):
+    """Retain Starlette's byte-range handling but never delegate the whole path."""
+    def __init__(self,*args,valid,**kwargs):
+        self.valid = valid
+        super().__init__(*args,**kwargs)
+
+    async def __call__(self,scope,receive,send):
+        async def guarded(message):
+            if not self.valid():
+                # Abort a partial response, never mark a truncated download complete.
+                from starlette.requests import ClientDisconnect
+                raise ClientDisconnect()
+            await send(message)
+        if not self.valid():
+            from fastapi.responses import Response
+            return await Response(status_code=404)(scope,receive,send)
+        await super().__call__({**scope,"extensions":{}},receive,guarded)
+
+
 class Links:
-    def issue_link(self,pid,kind,path,minutes,scope="lan",deadline=None):
+    def clear_links(self):
+        links,self.links = self.links,{}
+        for row in links.values():
+            if row["kind"]=="zip":
+                try:
+                    row["path"].unlink(missing_ok=True)
+                except OSError:
+                    pass  # existing cleanup timer retries after the reader closes
+
+    def issue_link(self,pid,kind,path,minutes,scope="lan",deadline=None,*,session=None):
         with self.lock:
-            if not self.running():
+            if not self.running() or (session is not None and session is not self.closed):
                 raise ValueError("Phiên đã đóng.")
             now=time.time()
             self.links = {k:v for k,v in self.links.items() if v["expires"]>now}
@@ -151,7 +179,11 @@ class Links:
                 return PlainTextResponse(clean("\n".join(lines)),headers={"Content-Disposition":"attachment; filename=script.txt",
                                                                          "Cache-Control":"private, no-store"})
             inline=row["kind"] in ("preview","video","raw","photo","thumbnail")
-            return FileResponse(path, filename=path.name,content_disposition_type="inline" if inline else "attachment",
+            session = self.closed
+            def valid():
+                return (not session.is_set() and self.running() and self.links.get(key) is row
+                        and row["expires"]>time.time())
+            return SessionFile(path, valid=valid, filename=path.name,content_disposition_type="inline" if inline else "attachment",
                     headers={"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer",
                              "X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; media-src 'self'; img-src 'self'"})
 

@@ -37,6 +37,133 @@ class Production21(v2.DirectorTests):
                 if not disabled or disabled == {"assets","internet"}:
                     self.assertEqual(len(names), 44 if disabled else 58)
 
+    def test_autonomous_registry_matches_discovery(self):
+        from webapp.mcp_tasks import AUTO_SCOPES
+        tools = self.b.rpc.handle_message({"jsonrpc":"2.0","id":1,"method":"tools/list"})["result"]["tools"]
+        writes = {t["name"] for t in tools if not t["annotations"]["readOnlyHint"]}
+        self.assertEqual(len(writes),23)
+        self.assertEqual(set(AUTO_SCOPES),writes)
+        self.assertEqual(self.b.policy()["mode"],"manual")
+        self.b.autonomous=True
+        self.assertEqual(self.call("get_machine_info")["approval_mode"],"autonomous")
+        self.assertEqual(set(self.call("get_production_policy")["automatic_tools"]), writes)
+        self.assertFalse(self.b.automatic("future_write"))
+        self.b.rpc.effective.update(internet=False,plans=False,control=False)
+        self.assertFalse(any(self.b.automatic(n) for n in writes))
+
+    def test_all_autonomous_write_routes(self):
+        # Exercise RPC -> proposal -> decision. Substitute external effects, not policy.
+        import threading
+        from webapp import mcp_tasks
+        b=self.b
+        b.autonomous=True
+        tools=b.rpc.handle_message({"jsonrpc":"2.0","id":1,"method":"tools/list"})["result"]["tools"]
+        self.enterContext(patch.object(v2.plans,"save",return_value={"plan_id":"fixture"}))
+        self.enterContext(patch.object(v2.managed,"execute",return_value={"jobs":[]}))
+        self.enterContext(patch.object(v2.managed,"validate_action",return_value=None))
+        self.enterContext(patch.object(mcp_assets,"validate"))
+        self.enterContext(patch.object(mcp_assets,"path_for",return_value=self.clip))
+        self.enterContext(patch.object(mcp_tasks.mcp_review,"email",return_value="a@example.com"))
+        self.enterContext(patch.object(mcp_tasks.mcp_access,"policy",return_value=("demo.test",)))
+        self.enterContext(patch.object(mcp_tasks.mcp_access,"status",return_value={"status":"STOPPED"}))
+        self.enterContext(patch.object(b,"issue_link",return_value={}))
+        self.enterContext(patch.object(threading.Thread,"start"))
+        for tool in tools:
+            name=tool["name"]
+            if name not in mcp_tasks.AUTO_SCOPES:
+                continue
+            with self.subTest(name=name):
+                values=dict(**self.identity,options=self.opts,plan=self.plan,minutes=30,idempotency_key=name)
+                if name=="submit_production_bundle":
+                    values["options"]={"pipeline_category":"long_vlog"}
+                if name=="edit_pending_job":
+                    values["options"]={"target_duration_sec":300}
+                if name=="cancel_task":
+                    b.tasks["fixture"]=dict(action="prepare_media_analysis",cancel=threading.Event())
+                args={k:values.get(k,(v.get("enum") or ["fixture"])[0])
+                      for k,v in tool["inputSchema"]["properties"].items()}
+                result=self.call(name,**args)
+                self.assertTrue(result["autonomous"])
+                self.assertIn(result["status"],("accepted","processing"))
+                self.assertFalse(b.pending)
+                b.tasks.clear()
+
+    def test_autonomous_submit_and_replay(self):
+        self.b.autonomous=True
+        args=dict(**self.identity,idempotency_key="fresh",options=self.opts)
+        self.call("start_production_job",True,**dict(args,machine_id="other"))
+        first = self.call("start_production_job",**args)
+        self.assertTrue(first["autonomous"])
+        self.assertTrue(self.call("start_production_job",**args)["replayed"])
+        duplicate=self.call("start_production_job",**dict(args,idempotency_key="accidental-new-key"))
+        self.assertEqual(duplicate["request_id"],first["request_id"])
+        self.assertFalse(self.b.pending)
+        self.run_job.assert_called_once()
+
+    def test_autonomous_no_audit_no_execution(self):
+        self.b.autonomous=True
+        self.b.audit.log_path=None
+        self.call("start_production_job",True,**self.identity,idempotency_key="denied",options=self.opts)
+        self.assertFalse(self.b.pending)
+        self.run_job.assert_not_called()
+
+    def test_stop_revokes_even_during_range_and_reconnect(self):
+        import asyncio
+        import threading
+        from starlette.requests import ClientDisconnect
+        from unittest.mock import Mock
+        self.b.autonomous=True
+        path=self.root/"05_output"/"v.mp4"
+        path.parent.mkdir()
+        path.write_bytes(b"a"*500000)
+        res=self.call("get_asset_url",**self.identity,idempotency_key="link",kind="video",name="v.mp4",
+                      scope="lan",minutes=30)
+        key=self.call("get_task_status",request_id=res["request_id"])["urls"][0].split("/")[-1]
+        response=self.b.serve(key,"lan")
+        old=self.b.closed
+        chunks=[]
+        async def send(msg):
+            if msg["type"]=="http.response.start":
+                self.assertEqual(msg["status"],206)
+            else:
+                chunks.append(msg["body"])
+                self.b.stop()
+        with patch.object(v2.api,"api_pipeline_status") as pipeline:
+            with self.assertRaises(ClientDisconnect):
+                asyncio.run(response({"method":"GET","type":"http","asgi":{"spec_version":"2.4"},"headers":[(b"range",b"bytes=0-450000")]},None,send))
+            pipeline.assert_not_called()
+        self.assertEqual(len(chunks),1)
+        self.assertTrue(old.is_set())
+        self.assertFalse(self.b.autonomous)
+        self.b.proc=Mock()
+        self.b.proc.poll.return_value=None
+        self.b.closed=threading.Event()
+        with self.assertRaises(HTTPException):
+            self.b.serve(key,"lan")
+        with self.assertRaises(ValueError):
+            self.b.issue_link("demo","zip",path,30,session=old)
+
+    def test_named_tunnel_owned_only(self):
+        from webapp import mcp_access
+        import threading
+        from unittest.mock import Mock
+        service=Mock(lifecycle=threading.RLock(),_proc=None)
+        proc=Mock()
+        def start(cancel=None):
+            service._proc=proc
+            return {"success":True,"publicUrl":"https://demo.test"}
+        service.start_tunnel.side_effect=start
+        with patch.object(v2.api,"tunnel_service",service), patch.object(mcp_access,"policy",return_value=("demo.test",)), \
+                patch.object(mcp_access,"status",return_value={"status":"STOPPED"}) as status,patch("threading.Timer"):
+            status.return_value={"status":"ACTIVE"}
+            mcp_access.change(v2.api,True,bridge=self.b,session=self.b.closed)
+            self.assertIsNone(self.b.named_proc)
+            status.return_value={"status":"STOPPED"}
+            mcp_access.change(v2.api,True,bridge=self.b,session=self.b.closed)
+            self.assertIs(self.b.named_proc,proc)
+            self.b.stop()
+            service.stop_tunnel.assert_called_once_with(expected=proc)
+
     def test_trust(self):
         self.grant()
         args=dict(**self.identity,idempotency_key="fresh",options=self.opts)
@@ -224,7 +351,7 @@ class Production21(v2.DirectorTests):
         import os, requests
         from urllib.parse import urlsplit
         quick=self.b.quick
-        def fake_start(port,review_email):
+        def fake_start(port,review_email,cancel=None):
             self.assertEqual(review_email,"a@example.com")
             quick.service.active_port=port
             quick.service.status="ACTIVE"

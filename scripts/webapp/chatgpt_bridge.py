@@ -84,6 +84,13 @@ class Bridge(Tasks):
         self.last_call = 0
         self.pending = {}
         self.grant = {}
+        self.autonomous = False
+        self.session_id = ""
+        self.closed = threading.Event()
+        self.network_lock = threading.Lock()
+        self.named_proc = None
+        self.recent = []
+        self.submissions = {}
         self.port = 8000
         self.links = {}
         self.results = {}
@@ -140,13 +147,29 @@ class Bridge(Tasks):
         self.note = "Đã cài Tunnel Client 0.0.23."
 
     def stop(self):
+        with self.lock:
+            self._stop()
+
+    def _stop(self):
+        self.closed.set()
+        self.submissions.clear()
+        for task in self.tasks.values():
+            task["cancel"].set()
+        if self.session_id:
+            self.record("stop", "revoked")
+        self.autonomous = False
+        self.session_id = ""
         self.secret = self.rpc = None
         self.last_list = 0
         self.pending.clear()
         self.grant = {}
-        self.links.clear()
+        self.clear_links()
         self.results.clear()
-        self.quick.stop()
+        with self.network_lock:
+            self.quick.stop()
+            if self.named_proc is not None:
+                self.api.tunnel_service.stop_tunnel(expected=self.named_proc)
+                self.named_proc = None
         self.last_call = 0
         self.auth_failed = False
         if self.job:
@@ -163,7 +186,16 @@ class Bridge(Tasks):
         self.proc = None
         self.note = "Đã ngắt kết nối."
 
-    def connect(self, port=8000):
+    def _watch_client(self, proc, closed):
+        while not closed.wait(.5):
+            if proc.poll() is not None:
+                with self.lock:
+                    if self.proc is proc and self.closed is closed:
+                        self.stop()
+                        self.note = "Tunnel Client đã thoát. Đã thu hồi phiên MCP."
+                return
+
+    def connect(self, port=8000, *, autonomous=False):
         with self.lock:
             if self.running():
                 return
@@ -209,7 +241,13 @@ class Bridge(Tasks):
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                              creationflags=subprocess.CREATE_NO_WINDOW)
                 self.job.attach(self.proc)
+                self.closed = threading.Event()
+                self.session_id = secrets.token_hex(12)
+                self.autonomous = autonomous is True
+                self.recent.clear()
+                self.record("start","connected",required=self.autonomous)
                 self.secret = secret
+                threading.Thread(target=self._watch_client,args=(self.proc,self.closed),daemon=True).start()
             except Exception as exc:
                 # If assignment failed, closing the empty job cannot stop this client.
                 if self.proc and self.proc.poll() is None:
@@ -245,12 +283,16 @@ class Bridge(Tasks):
                 ready = False
                 note = "⚠️ MCP từ chối xác thực (403). Kiểm tra Tunnel Client trùng và kết nối lại trên PC."
             if self.proc and not running:
-                if self.job:
-                    self.job.close()
-                    self.job = None
-                note = f"Tunnel Client đã thoát (mã {self.proc.returncode}). Kiểm tra khóa, Tunnel ID và quyền Use."
+                code = self.proc.returncode
+                self.stop()
+                note = f"Tunnel Client đã thoát (mã {code}). Kiểm tra khóa, Tunnel ID và quyền Use."
             rpc = self.rpc if running else None
-            return {**self.settings, "admin": admin, "policy": self.policy() if admin else {}, "last_list":self.last_list,
+            return {**self.settings, "admin": admin, "autonomous": self.autonomous and running,
+                    "recent_actions": self.recent[-10:] if admin else [],
+                    "live_links":sum(v["expires"]>time.time() for v in self.links.values()) if admin else 0,
+                    "quick_review":self.quick.status()["status"] if admin else "",
+                    "named_owned":bool(admin and self.named_proc and self.named_proc.poll() is None),
+                    "policy": self.policy() if admin else {}, "last_list":self.last_list,
                     "tool_count":len(rpc.tool_names) if rpc else 0,
                     "manifest_hash":rpc.manifest_hash if rpc else "",
                     "effective":rpc.effective if rpc else {}, "access_configured":bool(mcp_access.policy()), "installed": self.exe.exists(),
@@ -300,10 +342,12 @@ def register(api, home=None):
             bridge.stop()
 
     @app.get("/api/chatgpt/status")
-    def status(request: Request, response: Response):
+    def status(request: Request, response: Response, badge: bool = False):
         response.headers["Cache-Control"] = "no-store"
         if not request.scope.get("access_verified") and request.headers.get("origin") not in (None, str(request.base_url).rstrip("/")):
             raise HTTPException(403)
+        if badge:
+            return {"autonomous":bool(bridge.autonomous and bridge.running())}
         data = bridge.status(bool(local(request)))
         if request.scope.get("access_verified") and data["remote"] and data["running"]:
             with bridge.lock:
@@ -341,7 +385,7 @@ def register(api, home=None):
                     bridge.save({**bridge.settings, "auto": False})
                     bridge.note = "Đã xóa khóa khỏi máy."
                 elif op == "connect":
-                    bridge.connect(request.url.port or 80)
+                    bridge.connect(request.url.port or 80, autonomous=body.get("autonomous") is True)
                 elif op == "disconnect":
                     bridge.stop()
                 elif op in ("grant","revoke"):

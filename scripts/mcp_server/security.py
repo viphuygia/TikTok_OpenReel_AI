@@ -118,8 +118,12 @@ class AuditLogger:
         ok: bool,
         duration_ms: float,
         error: str | None = None,
+        context: dict | None = None,
+        required: bool = False,
     ) -> None:
         if self.log_path is None:
+            if required:
+                raise ValueError("Chưa cấu hình nhật ký MCP.")
             return
         entry = {
             "ts": int(time.time()),
@@ -129,9 +133,14 @@ class AuditLogger:
             "error": str(error or "")[:240],
             "duration_ms": round(float(duration_ms), 2),
         }
+        if context:
+            for field in ("machine_id","session_id","request_id","job_id","mode","decision"):
+                if context.get(field):
+                    entry[field] = str(context[field])[:128]
         try:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             with self.log_path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        except OSError:
-            pass
+        except OSError as exc:
+            if required:
+                raise ValueError("Không ghi được nhật ký MCP. Kiểm tra ổ đĩa và quyền ghi.") from exc
