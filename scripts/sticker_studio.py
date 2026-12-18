@@ -15,7 +15,7 @@ from typing import Any
 
 import cv2
 import numpy as np
-from PIL import Image, ImageSequence
+from PIL import Image, ImageSequence, ImageOps
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DIR_CUSTOM_STICKERS = ROOT_DIR / "assets" / "stickers"
@@ -324,7 +324,7 @@ def create_diecut_sticker(
     cap_dim = max(128, min(1024, int(max_dim or 512)))
 
     with Image.open(io.BytesIO(src_bytes)) as opened:
-        img = opened.convert("RGBA")
+        img = ImageOps.exif_transpose(opened).convert("RGBA")
 
     bbox = img.getbbox()
     if bbox:
@@ -372,7 +372,14 @@ def create_diecut_sticker(
     stem = _slug_stem(Path(filename_hint or "sticker").stem)
     out_name = f"{stem}_{int(time.time() * 1000) % 100000000}.png"
     out_path = _resolve_custom_sticker_path(out_name, stickers_dir=out_dir)
-    canvas.save(str(out_path), format="PNG", optimize=True)
+    try:
+        with out_path.open("xb") as output:
+            canvas.save(output, format="PNG", optimize=True)
+    except FileExistsError:
+        raise
+    except Exception:
+        out_path.unlink(missing_ok=True)
+        raise
 
     return {
         "id": f"custom:{out_name}",
@@ -431,7 +438,13 @@ def set_sticker_effect(filename: str, effect: str, stickers_dir: Path | None = N
         eff_map[target.name] = eff
     fp = _effects_file_for_dir(stickers_dir)
     fp.parent.mkdir(parents=True, exist_ok=True)
-    fp.write_text(json.dumps(eff_map, ensure_ascii=False, indent=2), encoding="utf-8")
+    with tempfile.NamedTemporaryFile(dir=fp.parent, delete=False) as tmp:
+        pending = Path(tmp.name)
+    try:
+        pending.write_text(json.dumps(eff_map, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending.replace(fp)
+    finally:
+        pending.unlink(missing_ok=True)
     return eff
 
 

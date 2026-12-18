@@ -92,6 +92,11 @@ class Production21(v2.DirectorTests):
         self.b.autonomous=True
         args=dict(**self.identity,idempotency_key="fresh",options=self.opts)
         self.call("start_production_job",True,**dict(args,machine_id="other"))
+        from webapp.mcp_tasks import production
+        preview = production.preview
+        def fluctuating(*a,**kw):
+            return dict(preview(*a,**kw),disk_free_bytes=time.monotonic_ns())
+        self.enterContext(patch.object(production,"preview",side_effect=fluctuating))
         first = self.call("start_production_job",**args)
         self.assertTrue(first["autonomous"])
         self.assertTrue(self.call("start_production_job",**args)["replayed"])
@@ -334,6 +339,139 @@ class Production21(v2.DirectorTests):
         with self.assertRaises(AIProviderError):
             call_configured_cli_providers("test",**opts)
         callback.assert_called_once()
+
+    def sticker_import(self, responses, key="jpeg", url="https://files.openai.com/photo?sig=SECRET_TEST"):
+        import socket, urllib3
+        import sticker_studio
+        self.b.autonomous=True
+        self.enterContext(patch.object(sticker_studio,"DIR_CUSTOM_STICKERS",self.root/"stickers"))
+        with patch.object(socket,"getaddrinfo",return_value=[(None,None,None,None,("1.1.1.1",443))]), \
+                patch.object(urllib3.HTTPSConnectionPool,"urlopen",side_effect=responses) as download:
+            res=self.call("import_sticker",**self.identity,idempotency_key=key,border=10,effect="pop_shake",
+                image={"file_id":"file-test","download_url":url,"mime_type":"image/jpeg","file_name":"photo.jpg"})
+            self.assertEqual(res["status"],"processing")
+            for _ in range(200):
+                receipt=self.call("get_task_status",request_id=res["request_id"])
+                if receipt["status"]!="processing":
+                    break
+                time.sleep(.01)
+            self.assertNotEqual(receipt["status"],"processing")
+            self.assertNotIn("SECRET_TEST",str(receipt))
+            self.assertNotIn("SECRET_TEST",self.b.audit.log_path.read_text("utf8"))
+            return receipt,download.call_count
+
+    @staticmethod
+    def picture(fmt="JPEG",animated=False):
+        from PIL import Image
+        import io
+        buf=io.BytesIO()
+        img=Image.new("RGB",(160,90),"red")
+        options={}
+        if fmt=="JPEG":
+            exif=Image.Exif()
+            exif[274]=6
+            options["exif"]=exif
+        if animated:
+            options.update(save_all=True,append_images=[Image.new("RGB",img.size,"blue")],duration=100)
+        img.save(buf,format=fmt,**options)
+        return buf.getvalue()
+
+    @staticmethod
+    def response(data=b"",status=200,**headers):
+        import io, urllib3
+        return urllib3.HTTPResponse(body=io.BytesIO(data),status=status,headers=headers,preload_content=False)
+
+    def test_import_jpeg_redirect_and_preview(self):
+        receipt,count=self.sticker_import([self.response(status=302,Location="https://cdn.oaiusercontent.com:443/test"),
+                                           self.response(self.picture())])
+        self.assertEqual(count,2)
+        self.assertEqual(receipt["status"],"completed",receipt)
+        self.assertEqual(receipt["effect"],"pop_shake")
+        self.assertGreater(receipt["height"],receipt["width"])
+        self.assertTrue(receipt["id"].startswith("custom:"))
+        preview=receipt["preview"]
+        result=self.b.dispatch("session",{"jsonrpc":"2.0","method":"tools/call","id":1,
+                 "params":{"name":preview["tool"],"arguments":preview["arguments"]}})
+        self.assertTrue(any(b["type"]=="image" for b in result["result"]["content"]))
+
+    def test_import_diagnostics(self):
+        cases=[
+            ([self.response(status=307,Location="https://invalid.example/image?sig=SECRET_TEST")],"ATTACHMENT_HOST_NOT_ALLOWED"),
+            ([self.response(status=302,Location="/loop") for _ in range(4)],"DOWNLOAD_REDIRECT_BLOCKED"),
+            ([self.response(b"corrupt")],"IMAGE_DECODE_FAILED"),
+            ([self.response(**{"Content-Length":str(16000000)})],"IMAGE_TOO_LARGE"),
+            ([TimeoutError("SECRET_TEST")],"DOWNLOAD_TIMEOUT"),
+            ([self.response(status=410)],"ATTACHMENT_GONE"),
+            ([self.response(status=403)],"DOWNLOAD_HTTP_ERROR"),
+            ([self.response(status=404)],"DOWNLOAD_HTTP_ERROR"),
+            ([self.response(status=429)],"DOWNLOAD_HTTP_ERROR")]
+        for i,(responses,expected) in enumerate(cases):
+            with self.subTest(i=i):
+                receipt,_=self.sticker_import(responses,key=str(i))
+                self.assertEqual(receipt["error"]["code"],expected,receipt)
+                self.assertIn("elapsed_ms",receipt["diagnostics"])
+                if i==0:
+                    self.assertEqual(receipt["diagnostics"]["host"],"invalid.example")
+                if i==8:
+                    self.assertTrue(receipt["error"]["retryable"])
+                    self.assertEqual(receipt["diagnostics"]["http_status"],429)
+
+    def test_animated_attachment_and_verified_extra_host(self):
+        import os, sticker_studio
+        with patch.dict(os.environ,OPENREEL_ATTACHMENT_HOSTS="download.example"), \
+                patch.object(sticker_studio,"_convert_animated_image_to_webm",return_value=False):
+            for fmt in ("GIF","WEBP"):
+                receipt,_=self.sticker_import([self.response(self.picture(fmt,True))],key=fmt,
+                                             url="https://download.example/file?sig=SECRET_TEST")
+                self.assertEqual(receipt["kind"],"animated",receipt)
+                self.assertEqual(receipt["frames"],2)
+            failed,count=self.sticker_import([],key="blocked",url="https://other.download.example/image")
+            self.assertEqual(count,0)
+            self.assertEqual(failed["error"]["code"],"ATTACHMENT_HOST_NOT_ALLOWED")
+            self.assertFalse(failed["diagnostics"]["download_started"])
+
+    def test_import_cancel_mid_download(self):
+        import sticker_studio
+        response=self.response()
+        def stream(*args,**kwargs):
+            yield b"partial"
+            self.b.closed.set()
+            for task in self.b.tasks.values():
+                task["cancel"].set()
+            yield b"rest"
+        with patch.object(response,"stream",side_effect=stream),patch.object(sticker_studio,"create_diecut_sticker") as create:
+            receipt,_=self.sticker_import([response])
+            self.assertEqual(receipt["status"],"cancelled")
+            self.assertEqual(receipt["error"]["code"],"SESSION_REVOKED")
+            create.assert_not_called()
+
+    def test_background_error_never_exposes_exception(self):
+        with patch.object(mcp_assets,"run",side_effect=RuntimeError("https://example.org?token=SECRET_TEST")):
+            receipt,_=self.sticker_import([])
+            self.assertEqual(receipt["error"]["code"],"TASK_FAILED")
+            self.assertEqual(receipt["stage"],"import_sticker")
+
+    def test_import_effect_rollback(self):
+        import sticker_studio
+        with patch.object(sticker_studio,"set_sticker_effect",side_effect=OSError("SECRET_TEST")):
+            receipt,_=self.sticker_import([self.response(self.picture("PNG"))])
+        self.assertEqual(receipt["error"]["code"],"STICKER_SAVE_FAILED")
+        self.assertFalse(list((self.root/"stickers").glob("*.png")))
+
+    def test_image_formats_and_abort(self):
+        import threading,socket
+        for fmt in ("WEBP","GIF"):
+            data=self.picture(fmt,True)
+            self.assertTrue(mcp_assets.image_bytes(data)[2])
+        ev=threading.Event()
+        ev.set()
+        args=dict(download_url="https://files.openai.com/x",file_id="f")
+        with patch.object(socket,"getaddrinfo",return_value=[(None,None,None,None,("127.0.0.1",443))]) as dns:
+            with self.assertRaises(ValueError):
+                mcp_assets.remote_image(args,ev)
+            dns.assert_not_called()
+            with self.assertRaisesRegex(ValueError,"công khai"):
+                mcp_assets.remote_image(args)
 
     def test_local_sticker(self):
         from PIL import Image

@@ -10,6 +10,7 @@ import time
 
 from mcp_server import catalog, managed, plans, production
 from . import mcp_access, mcp_assets, mcp_review
+from .mcp_errors import TaskError, failure
 
 REMOTE = {"get_asset_url","submit_production_bundle","submit_director_plan","start_production_job","stop_after_current","resume_queue","set_resource_mode"}
 NETWORK = {"enable_internet_access","disable_internet_access"}
@@ -54,7 +55,8 @@ class Tasks(mcp_review.Links):
         mode = item.get("mode","autonomous" if self.autonomous else "manual")
         ctx = dict(session_id=sid, machine_id=self.settings["machine_id"], mode=mode,
                    request_id=item.get("key"), job_id=item.get("args",{}).get("job_id"), decision=decision)
-        self.audit.log(tool=action,project_id=item.get("project"),context=ctx,required=required,
+        ctx.update(item.get("failure_context",{}))
+        self.audit.log(tool=action,project_id=item.get("project"),context=ctx,required=required,error=ctx.get("error_code"),
                        ok=decision not in {"denied","failed","failed_check_queue","cancelled"},
                        duration_ms=int((time.monotonic()-item["start"])*1000) if "start" in item else 0)
         if sid == self.session_id:
@@ -164,7 +166,7 @@ class Tasks(mcp_review.Links):
                 action("import_asset","Nhập URL HTTPS từ host cho phép trên PC, dạng MP4 mới hoặc sticker. Không ghi đè.",
                        {**catalog.PROJECT,**styles,"kind":kinds(["raw","sticker"]),
                         "source_url":{"type":"string","maxLength":2048}})
-                action("import_sticker","Tạo sticker từ ảnh ChatGPT. GIF/WebP động giữ chuyển động gốc.",
+                action("import_sticker","Đính kèm JPEG/PNG/WebP/GIF (≤15 MiB, 20 MP) qua image. GIF/WebP động giữ chuyển động gốc. Xem get_task_status.",
                        {**catalog.PROJECT,**styles,"image":mcp_assets.FILE})
                 action("enhance_photo","Nâng chất lượng ảnh đã tách, thay đổi ảnh trên máy.",
                        {**catalog.PROJECT,"kind":kinds(["photo"]),"name":catalog.TEXT,"enhancement":kinds(["sharpen","ai_face"])})
@@ -186,7 +188,7 @@ class Tasks(mcp_review.Links):
             action("prepare_media_analysis","Bổ sung cache thiếu bằng FFmpeg/Whisper local khi máy rảnh.",catalog.PROJECT)
             action("cancel_task","Hủy phân tích MCP hoặc đóng ZIP.",{"task_id":catalog.TEXT})
         if settings["control"] or settings["plans"] or settings.get("internet"):
-            add("get_task_status","Theo dõi duyệt, ID tác vụ, tiến độ hoặc kết quả theo request_id.",
+            add("get_task_status","Theo dõi request_id. Khi failed xem stage, error.code, retryable, suggested_action. Dùng preview nếu có để gọi get_asset_preview.",
                 {"request_id":catalog.TEXT},lambda a:self.receipt(a["request_id"],settings))
 
     def _db(self):
@@ -310,7 +312,9 @@ class Tasks(mcp_review.Links):
                         if auto and action in {"start_production_job","submit_production_bundle","retry_failed_job"}:
                             now = time.monotonic()
                             self.submissions = {k:v for k,v in self.submissions.items() if v[1]>now}
-                            fingerprint = plans.digest([action,preview,{k:v for k,v in args.items() if k!="idempotency_key"}])
+                            # Disk space and warnings are observations, not command identity.
+                            fingerprint = plans.digest([action,preview.get("config_digest"),
+                                                        {k:v for k,v in args.items() if k!="idempotency_key"}])
                             if fingerprint in self.submissions:
                                 prior,_ = self.submissions[fingerprint]
                                 self.record(action,"duplicate",item)
@@ -330,7 +334,9 @@ class Tasks(mcp_review.Links):
         if isinstance(result,dict) and self.running() and item.get("session_id")==self.session_id:
             if result.get("urls"):
                 self.results[key]=result
-        safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested"}) if isinstance(result,dict) else {}
+        safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested","width","height","frames","preview"}) if isinstance(result,dict) else {}
+        if status in {"failed","cancelled"} and result.get("error"):
+            safe.update(catalog.pick(result,{"stage","error","diagnostics"}))
         with closing(self._db()) as db, db:
             db.execute("UPDATE actions SET status=? WHERE id=?",(status,key))
             db.execute("UPDATE receipts SET result=? WHERE id=?",(json.dumps(safe),key))
@@ -339,21 +345,27 @@ class Tasks(mcp_review.Links):
 
     def _background(self,key,item,task):
         status,result = "failed",{}
+        task.update(stage="check_resources",started=time.monotonic())
         try:
             if task["cancel"].is_set() or task["session"].is_set():
                 raise ValueError("Đã dừng.")
             if item["action"] in mcp_assets.JOBS:
                 with self.api.PIPELINE_LOCK:
                     if self.api.PIPELINE_STATE["running"] or not self.api.MCP_ANALYSIS_IDLE.is_set():
-                        raise ValueError("Máy đang bận.")
+                        raise TaskError("RESOURCE_BUSY","Máy đang bận.","Đợi máy rảnh rồi thử lại.",True)
                     self.api.MCP_ANALYSIS_IDLE.clear()
                 try:
+                    task["stage"]=item["action"]
                     result = mcp_assets.run(self,item,task)
+                    if item["action"] in {"create_sticker","import_sticker","import_asset"} and result.get("id"):
+                        result["preview"]={"tool":"get_asset_preview","arguments":{
+                            "project_id":item["project"],"kind":"sticker","names":[result["filename"]]}}
                 finally:
                     self.api.MCP_ANALYSIS_IDLE.set()
             elif item["action"] in NETWORK:
                 # Never acquire bridge.lock inside this section. Stop invalidates the
                 # session first and drains network actions before a new connection.
+                task["stage"]=item["action"]
                 with self.network_lock:
                     if task["session"].is_set():
                         raise ValueError("Đã đóng phiên.")
@@ -367,12 +379,13 @@ class Tasks(mcp_review.Links):
                 import longform_vlog as lf
                 with self.api.PIPELINE_LOCK:
                     if self.api.PIPELINE_STATE["running"]:
-                        raise ValueError("Máy đã bắt đầu render.")
+                        raise TaskError("RESOURCE_BUSY","Máy đã bắt đầu render.","Đợi máy rảnh rồi thử lại.",True)
                     self.api.MCP_ANALYSIS_IDLE.clear()
                     self.api.MCP_ANALYSIS_CANCEL.clear()
                     if task["cancel"].is_set():
                         self.api.MCP_ANALYSIS_CANCEL.set()
                     task["cancel"]=self.api.MCP_ANALYSIS_CANCEL
+                task["stage"]="prepare_media_analysis"
                 root = managed.check_project_access(item["project"])
                 def progress(done,total,_text):
                     task["progress"]={"done":done,"total":total}
@@ -382,9 +395,15 @@ class Tasks(mcp_review.Links):
                 data = lf.analyze_project_media_intel(media,cache_dir=root/"04_workspace",progress_cb=progress,
                                                       cancel_event=task["cancel"],complete_profiles=True)
                 result = {"clip_count":len(data)}
-            status="cancelled" if task["cancel"].is_set() else "completed"
-        except Exception:
-            status="cancelled" if task["cancel"].is_set() else "failed"
+            if task["cancel"].is_set() or task["session"].is_set():
+                raise ValueError("Đã dừng.")
+            status="completed"
+        except Exception as exc:
+            status="cancelled" if task["cancel"].is_set() or task["session"].is_set() else "failed"
+            result=failure(task,exc)
+            item["failure_context"]=dict(stage=result["stage"],error_code=result["error"]["code"],
+                exception=type(exc.__cause__ or exc).__name__,trace=task["trace"],
+                **catalog.pick(result["diagnostics"],{"host","http_status","bytes_received","redirects"}))
         finally:
             if item["action"]=="prepare_media_analysis":
                 self.api.MCP_ANALYSIS_IDLE.set()

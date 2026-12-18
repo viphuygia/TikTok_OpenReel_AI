@@ -1,9 +1,17 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.2 sau mốc `d140e5a` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.2.1 sau mốc `921c30b` trên nhánh `main`.
 
 ---
+
+## MCP 2.2.1 · Nhập ảnh và lỗi tác vụ nền
+
+- mcp_errors.py tạo thông báo theo mã an toàn. Tasks._background lưu stage, error, diagnostics và chỉ ghi tên hàm, số dòng, mã lỗi và ngữ cảnh đã chọn vào audit. Không đưa thông báo exception gốc, signed URL, file_id hoặc ảnh vào receipt. Không có migration cho lỗi cũ.
+- mcp_assets.remote_image kiểm tra DNS/IP công khai, TLS, host cho phép và từng chuyển hướng. OPENREEL_ATTACHMENT_HOSTS chỉ dành cho tên miền chính xác đã xác minh. Không nhầm với OPENREEL_ASSET_HOSTS. Sticker tĩnh sửa hướng EXIF, rollback nếu lỗi gán hiệu ứng. Preview tải theo yêu cầu.
+- Hai lần thất bại cũ ngày 18/12 không còn exception. Kiểm thử test_mcp21 bằng JPEG và ảnh động qua HTTP mô phỏng trong bản sao scripts. Cần xác minh hostname và việc chuyển tệp thực tế qua ChatGPT khi có request mới.
+
+- Chống gửi trùng 60 giây dựa trên config_digest và tham số lệnh, bỏ thông số biến động như dung lượng trống trong preview.
 
 ## MCP 2.2 · Quyền theo phiên
 

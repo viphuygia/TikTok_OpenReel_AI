@@ -9,7 +9,9 @@ import secrets
 import time
 import zipfile
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
+
+from .mcp_errors import TaskError
 
 from mcp_server import catalog, plans
 from mcp_server.security import check_project_access
@@ -98,16 +100,22 @@ def external_source(url):
     return host
 
 
-def fetch_external(url,kind,cancel=None):
+def public_pool(hostname):
+    """Use the same verified address for DNS policy, TLS SNI and the request socket."""
     import urllib3
+    ips = [ipaddress.ip_address(row[4][0]) for row in socket.getaddrinfo(
+        hostname,443,type=socket.SOCK_STREAM)]
+    if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
+        raise TaskError("ATTACHMENT_ADDRESS_BLOCKED","Địa chỉ tải không công khai.")
+    ip=next((ip for ip in ips if ip.version==4),ips[0])
+    return urllib3.HTTPSConnectionPool(str(ip),443,server_hostname=hostname,assert_hostname=hostname,
+                                      cert_reqs="CERT_REQUIRED",timeout=urllib3.Timeout(connect=4,read=12))
+
+
+def fetch_external(url,kind,cancel=None):
     from tempfile import SpooledTemporaryFile
     host=external_source(url)
-    ips = [ipaddress.ip_address(row[4][0]) for row in socket.getaddrinfo(host.netloc,443,type=socket.SOCK_STREAM)]
-    if not ips or not all(ip.is_global and not ip.is_multicast for ip in ips):
-        raise ValueError("Máy chủ nguồn không hợp lệ.")
-    # Pin the verified address for this connection while validating the original TLS name.
-    pool=urllib3.HTTPSConnectionPool(str(ips[0]),443,server_hostname=host.netloc,assert_hostname=host.netloc,
-                                    cert_reqs="CERT_REQUIRED",timeout=urllib3.Timeout(connect=5,read=10))
+    pool=public_pool(host.hostname)
     path=(host.path or "/")+("?"+host.query if host.query else "")
     limit=(256 if kind=="raw" else 15)*1024*1024
     stream=SpooledTemporaryFile(max_size=1024*1024)
@@ -131,36 +139,115 @@ def fetch_external(url,kind,cancel=None):
         pool.close()
 
 
-def remote_image(file,cancel=None):
-    import requests
-    if not isinstance(file,dict) or not file.get("file_id") or not isinstance(file.get("download_url"),str):
-        raise ValueError("Chọn tệp ảnh đính kèm.")
+def attachment_host(url, diagnostics):
+    try:
+        host = urlsplit(url)
+    except ValueError:
+        host = None
+    if (not host or host.scheme!="https" or not host.hostname or host.fragment
+            or not re.fullmatch(r"[a-z0-9.-]+(?::443)?",host.netloc,re.I)
+            or len(host.hostname)>253 or "\\" in url or any(ord(c)<=32 for c in url)):
+        raise TaskError("ATTACHMENT_INVALID","URL ảnh không hợp lệ.","Đính kèm lại ảnh từ ChatGPT.")
+    name = host.hostname
+    diagnostics["host"] = name
+    extra = {s.strip().lower() for s in os.getenv("OPENREEL_ATTACHMENT_HOSTS","").split(",") if s.strip()}
+    if name not in extra and not re.fullmatch(r"(?:[a-z0-9-]+\.)*(?:oaiusercontent\.com|files\.openai\.com|files\.chatgpt\.com)",name):
+        raise TaskError("ATTACHMENT_HOST_NOT_ALLOWED","Máy chủ ảnh chưa được hỗ trợ.",
+                        "Xác minh tên miền trên máy trước khi cấp quyền, hoặc dùng Sticker Studio.")
+    return host
+
+
+def remote_image(file,cancel=None,task=None):
+    import urllib3
+    task = task if task is not None else {}
+    task["stage"]="validate_download_url"
+    info = task["diagnostics"] = dict(download_started=False,bytes_received=0,redirects=0)
+    if (not isinstance(file,dict) or not isinstance(file.get("file_id"),str)
+            or not file["file_id"].strip() or not isinstance(file.get("download_url"),str)):
+        raise TaskError("ATTACHMENT_INVALID","Chọn tệp ảnh đính kèm.")
     url = file["download_url"]
-    parsed = urlsplit(url)
-    if parsed.scheme!="https" or not re.fullmatch(r"(?:[a-z0-9-]+\.)*(?:oaiusercontent\.com|files\.openai\.com|files\.chatgpt\.com)",parsed.netloc):
-        raise ValueError("Chỉ nhận URL tệp đính kèm ChatGPT hợp lệ.")
+    start = time.monotonic()
+    limit = 15*1024*1024
     data = bytearray()
-    with requests.get(url,stream=True,timeout=(4,12),allow_redirects=False) as r:
-        if r.status_code!=200:
-            raise ValueError("Tệp hết hạn hoặc không thể tải.")
-        start = time.monotonic()
-        for part in r.iter_content(65536):
-            if cancel and cancel.is_set():
-                raise ValueError("Đã dừng.")
-            data.extend(part)
-            if len(data)>15*1024*1024 or time.monotonic()-start>30:
-                raise ValueError("Ảnh quá lớn hoặc tải quá lâu.")
-    return image_bytes(data)
+
+    def check():
+        if cancel and cancel.is_set():
+            raise ValueError("Đã dừng.")
+        if time.monotonic()-start>30:
+            raise TimeoutError()
+
+    try:
+        for hop in range(4):
+            check()
+            task["stage"]="validate_download_url" if not hop else "validate_redirect"
+            host=attachment_host(url,info)
+            task["stage"]="resolve_host"
+            pool=public_pool(host.hostname)
+            path=(host.path or "/")+("?"+host.query if host.query else "")
+            try:
+                check()
+                task["stage"]="download_image"
+                info["download_started"]=True
+                with pool.urlopen("GET",path,headers={"Host":host.hostname,"Accept-Encoding":"identity"},
+                                  redirect=False,retries=False,preload_content=False) as r:
+                    info["http_status"]=r.status
+                    if r.status in (301,302,303,307,308):
+                        target=r.headers.get("Location")
+                        if hop==3 or not target:
+                            raise TaskError("DOWNLOAD_REDIRECT_BLOCKED","Chuyển hướng thiếu đích hoặc quá 3 lần.")
+                        url=urljoin(url,target)
+                        info["redirects"]+=1
+                        continue
+                    if r.status==410:
+                        raise TaskError("ATTACHMENT_GONE","Tệp không còn khả dụng.","Đính kèm lại ảnh.")
+                    if r.status!=200:
+                        temporary = r.status in (408,429) or 500<=r.status<600
+                        raise TaskError("DOWNLOAD_HTTP_ERROR",f"Máy chủ ảnh trả HTTP {r.status}.",
+                                        "Chờ rồi thử lại một lần." if temporary else "Cấp lại tệp từ ChatGPT.",temporary)
+                    if int(r.headers.get("Content-Length") or 0)>limit:
+                        raise TaskError("IMAGE_TOO_LARGE","Ảnh vượt 15 MiB.","Giảm dung lượng ảnh.")
+                    for part in r.stream(65536,decode_content=False):
+                        check()
+                        info["bytes_received"]+=len(part)
+                        if info["bytes_received"]>limit:
+                            raise TaskError("IMAGE_TOO_LARGE","Ảnh vượt 15 MiB.","Giảm dung lượng ảnh.")
+                        data.extend(part)
+                    break
+            finally:
+                pool.close()
+    except urllib3.exceptions.NewConnectionError as exc:
+        raise TaskError("DOWNLOAD_NETWORK_ERROR","Không kết nối được máy chủ ảnh.","Kiểm tra kết nối mạng.",True) from exc
+    except (TimeoutError,urllib3.exceptions.TimeoutError) as exc:
+        raise TaskError("DOWNLOAD_TIMEOUT","Tải ảnh quá thời gian.","Kiểm tra mạng rồi thử lại một lần.",True) from exc
+    except (OSError,urllib3.exceptions.HTTPError) as exc:
+        raise TaskError("DOWNLOAD_NETWORK_ERROR","Không kết nối được máy chủ ảnh.","Kiểm tra DNS, TLS và kết nối mạng.",True) from exc
+    task["stage"]="decode_image"
+    return image_bytes(data,info)
 
 
-def image_bytes(data):
+def image_bytes(data,info=None):
     from PIL import Image
-    with Image.open(io.BytesIO(data)) as im:
-        if im.format not in ("PNG","JPEG","WEBP","GIF") or im.width*im.height>20000000 or getattr(im,"n_frames",1)*im.width*im.height>60000000:
-            raise ValueError("Định dạng hoặc kích thước ảnh không hỗ trợ.")
-        ext = im.format.lower()
-        animated = getattr(im,"is_animated",False)
-        im.verify()
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if im.format not in ("PNG","JPEG","WEBP","GIF"):
+                raise TaskError("IMAGE_FORMAT_UNSUPPORTED","Cần JPEG, PNG, WebP hoặc GIF.")
+            if info is not None:
+                info.update(width=im.width,height=im.height,mime_type=Image.MIME[im.format])
+            if im.width*im.height>20000000 or getattr(im,"n_frames",1)*im.width*im.height>60000000:
+                raise TaskError("IMAGE_PIXEL_LIMIT","Ảnh vượt giới hạn điểm ảnh.","Giảm kích thước ảnh.")
+            ext = im.format.lower()
+            animated = getattr(im,"is_animated",False)
+            if animated and ext not in ("gif","webp"):
+                raise TaskError("IMAGE_FORMAT_UNSUPPORTED","Ảnh động cần GIF hoặc WebP.")
+            im.verify()
+        with Image.open(io.BytesIO(data)) as im:
+            im.load()
+    except TaskError:
+        raise
+    except Image.DecompressionBombError as exc:
+        raise TaskError("IMAGE_PIXEL_LIMIT","Ảnh quá lớn.") from exc
+    except (ValueError,OSError,SyntaxError,EOFError) as exc:
+        raise TaskError("IMAGE_DECODE_FAILED","Không đọc được nội dung ảnh.","Gửi lại ảnh JPEG hoặc PNG nguyên vẹn.") from exc
     return bytes(data),ext,animated
 
 
@@ -251,6 +338,7 @@ def run(bridge,item,task):
         return {"filename":a["name"]}
     import sticker_studio as ss
     if action=="import_asset":
+        task["stage"]="download_asset"
         with fetch_external(a["source_url"],a["kind"],task.get("cancel")) as data:
             if a["kind"]=="raw":
                 import shutil
@@ -274,15 +362,18 @@ def run(bridge,item,task):
                     return {"filename":src.with_suffix(".mp4").name}
                 finally:
                     src.unlink(missing_ok=True)
+            task["stage"]="decode_image"
             raw,ext,animated=image_bytes(data.read())
             checkpoint()
             if animated:
-                return ss.save_animated_sticker(raw,"web."+ext)
+                task["stage"]="save_sticker"
+                return ss.save_animated_sticker(raw,"web_"+secrets.token_hex(4)+"."+ext)
     elif action=="import_sticker":
-        raw,ext,animated = remote_image(a["image"],task.get("cancel"))
+        raw,ext,animated = remote_image(a["image"],task.get("cancel"),task)
         checkpoint()
         if animated:
-            return ss.save_animated_sticker(raw,"chat."+ext)
+            task["stage"]="save_sticker"
+            return ss.save_animated_sticker(raw,"chat_"+secrets.token_hex(4)+"."+ext)
     else:
         src = path_for(api,pid,a["kind"],a["name"])
         if a["kind"] in ("raw","video"):
@@ -299,6 +390,17 @@ def run(bridge,item,task):
         else:
             raw = src.read_bytes()
     checkpoint()
-    result = ss.create_diecut_sticker(raw,"chat.png",border_px=a["border"])
-    result["effect"] = ss.set_sticker_effect(result["filename"],a["effect"])
+    task["stage"]="create_sticker"
+    try:
+        result = ss.create_diecut_sticker(raw,"chat_"+secrets.token_hex(4)+".png",border_px=a["border"])
+    except OSError:
+        task["stage"]="save_sticker"
+        raise
+    task["stage"]="apply_effect"
+    try:
+        checkpoint()
+        result["effect"] = ss.set_sticker_effect(result["filename"],a["effect"])
+    except Exception:
+        (ss.DIR_CUSTOM_STICKERS/result["filename"]).unlink(missing_ok=True)
+        raise
     return result
