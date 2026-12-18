@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.2.1 sau mốc `921c30b` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.2.2 sau mốc `a28f04a` trên nhánh `main`.
 
 ---
+
+## MCP 2.2.2 · Chính sách nguồn ảnh ChatGPT
+
+- Hai request import_sticker bị chặn ở validate_download_url. Tài khoản oaisdmntprindiasocentral được cho phép theo log và yêu cầu của chủ máy. Đã kiểm tra DNS công khai và TLS Azure, chưa xác nhận độc lập quyền sở hữu tài khoản của OpenAI.
+- scripts/webapp/attachment_policy.py đọc attachment_sources.json khi khởi động. Giữ allowlist riêng theo tài khoản, không tin tiền tố và không áp dụng cho import_asset. Nếu có SAS, kiểm tra các trường quyền, loại tài nguyên, hạn dùng khi xuất hiện. Azure kiểm tra chữ ký. Không lưu URL. Giữ kiểm tra IP, TLS và giới hạn ảnh.
+- test_mcp21 dùng HTTP mô phỏng. Cần xác nhận bằng tệp ChatGPT mới sau cập nhật. Không chạy lại các biên nhận cũ.
 
 ## MCP 2.2.1 · Nhập ảnh và lỗi tác vụ nền
 

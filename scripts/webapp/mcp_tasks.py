@@ -166,7 +166,7 @@ class Tasks(mcp_review.Links):
                 action("import_asset","Nhập URL HTTPS từ host cho phép trên PC, dạng MP4 mới hoặc sticker. Không ghi đè.",
                        {**catalog.PROJECT,**styles,"kind":kinds(["raw","sticker"]),
                         "source_url":{"type":"string","maxLength":2048}})
-                action("import_sticker","Đính kèm JPEG/PNG/WebP/GIF (≤15 MiB, 20 MP) qua image. GIF/WebP động giữ chuyển động gốc. Xem get_task_status.",
+                action("import_sticker","Đính kèm trực tiếp từ ChatGPT, kể cả Azure Blob đã cấp quyền. JPEG/PNG/WebP/GIF (≤15 MiB, 20 MP) qua image. GIF/WebP động giữ chuyển động gốc. Xem get_task_status.",
                        {**catalog.PROJECT,**styles,"image":mcp_assets.FILE})
                 action("enhance_photo","Nâng chất lượng ảnh đã tách, thay đổi ảnh trên máy.",
                        {**catalog.PROJECT,"kind":kinds(["photo"]),"name":catalog.TEXT,"enhancement":kinds(["sharpen","ai_face"])})
@@ -403,7 +403,7 @@ class Tasks(mcp_review.Links):
             result=failure(task,exc)
             item["failure_context"]=dict(stage=result["stage"],error_code=result["error"]["code"],
                 exception=type(exc.__cause__ or exc).__name__,trace=task["trace"],
-                **catalog.pick(result["diagnostics"],{"host","http_status","bytes_received","redirects"}))
+                **catalog.pick(result["diagnostics"],{"host","http_status","bytes_received","redirects","provider","policy_version"}))
         finally:
             if item["action"]=="prepare_media_analysis":
                 self.api.MCP_ANALYSIS_IDLE.set()

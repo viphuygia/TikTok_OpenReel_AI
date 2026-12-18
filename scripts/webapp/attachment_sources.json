@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "trusted_domains": ["oaiusercontent.com", "files.openai.com", "files.chatgpt.com"],
+  "azure_blob_accounts": ["oaisdmntprindiasocentral"]
+}

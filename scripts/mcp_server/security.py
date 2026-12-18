@@ -135,7 +135,7 @@ class AuditLogger:
         }
         if context:
             for field in ("machine_id","session_id","request_id","job_id","mode","decision","stage","error_code","exception","trace",
-                          "host","http_status","bytes_received","redirects"):
+                          "host","http_status","bytes_received","redirects","provider","policy_version"):
                 if context.get(field):
                     entry[field] = str(context[field])[:128]
         try:

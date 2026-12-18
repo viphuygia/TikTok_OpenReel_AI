@@ -394,6 +394,63 @@ class Production21(v2.DirectorTests):
                  "params":{"name":preview["tool"],"arguments":preview["arguments"]}})
         self.assertTrue(any(b["type"]=="image" for b in result["result"]["content"]))
 
+    AZURE = "oaisdmntprindiasocentral.blob.core.windows.net"
+    BLOB = "https://" + AZURE + "/private/photo.jpg?sp=r&sr=b&se=2099-01-01T00%3A00%3A00Z&sig=SECRET_TEST"
+
+    def test_chatgpt_azure_blob(self):
+        import os
+        with patch.dict(os.environ,OPENREEL_ATTACHMENT_HOSTS="",OPENREEL_ASSET_HOSTS=""):
+            receipt,n=self.sticker_import([self.response(self.picture())],url=self.BLOB)
+            self.assertEqual(n,1)
+            self.assertEqual(receipt["status"],"completed",receipt)
+            self.assertTrue(receipt["id"].startswith("custom:"))
+            self.assertEqual(receipt["preview"]["tool"],"get_asset_preview")
+            receipt,n=self.sticker_import([self.response(status=302,Location=self.BLOB),
+                                           self.response(self.picture())],key="redirect")
+            self.assertEqual(n,2)
+            self.assertEqual(receipt["status"],"completed",receipt)
+            with self.assertRaises(ValueError):
+                mcp_assets.external_source(self.BLOB)
+
+    def test_azure_deny_untrusted_before_network(self):
+        import os
+        with patch.dict(os.environ,OPENREEL_ATTACHMENT_HOSTS=""):
+            for i,(host,code) in enumerate([
+                ("oaisdmntpranother.blob.core.windows.net","ATTACHMENT_SOURCE_UNVERIFIED"),
+                ("untrusted.blob.core.windows.net","ATTACHMENT_SOURCE_UNVERIFIED"),
+                (self.AZURE+".example","ATTACHMENT_HOST_NOT_ALLOWED"),
+                ("prefix."+self.AZURE,"ATTACHMENT_SOURCE_UNVERIFIED"),
+                ("user@"+self.AZURE,"ATTACHMENT_INVALID"),
+                (self.AZURE+":8443","ATTACHMENT_INVALID")]):
+                receipt,n=self.sticker_import([],key="badhost"+str(i),url=self.BLOB.replace(self.AZURE,host))
+                self.assertEqual(n,0)
+                self.assertEqual(receipt["error"]["code"],code)
+                self.assertFalse(receipt["diagnostics"]["download_started"])
+
+    def test_azure_scope_and_tls(self):
+        import urllib3
+        for i,url in enumerate([self.BLOB.replace("2099","2001"),self.BLOB.replace("sp=r","sp=rw"),
+                                self.BLOB+"&sp=r",self.BLOB.replace("sr=b","sr=c"),self.BLOB+"&comp=list"]):
+            receipt,n=self.sticker_import([],key="scope"+str(i),url=url)
+            self.assertEqual(n,0)
+            self.assertEqual(receipt["error"]["code"],"ATTACHMENT_INVALID_SCOPE" if i else "ATTACHMENT_SIGNATURE_EXPIRED")
+        receipt,n=self.sticker_import([urllib3.exceptions.SSLError("SECRET_TEST")],url=self.BLOB)
+        self.assertEqual(receipt["error"]["code"],"ATTACHMENT_TLS_ERROR")
+        receipt,n=self.sticker_import([self.response(status=307,Location="https://files.openai.com/other")],
+                                      key="cross",url=self.BLOB)
+        self.assertEqual(n,1)
+        self.assertEqual(receipt["error"]["code"],"ATTACHMENT_REDIRECT_BLOCKED")
+
+    def test_azure_redirect_rechecks_all_addresses(self):
+        import socket,urllib3
+        public=(2,1,6,"",("1.1.1.1",443))
+        for blocked in ("::1","::ffff:127.0.0.1","169.254.169.254","192.168.0.1","168.63.129.16"):
+            with patch.object(socket,"getaddrinfo",side_effect=[[public],[public,(2,1,6,"",(blocked,443))]]), \
+                    patch.object(urllib3.HTTPSConnectionPool,"urlopen",return_value=self.response(status=302,Location=self.BLOB)) as fetch:
+                with self.assertRaisesRegex(ValueError,"công khai"):
+                    mcp_assets.remote_image(dict(download_url="https://files.openai.com/x",file_id="test"))
+                fetch.assert_called_once()
+
     def test_import_diagnostics(self):
         cases=[
             ([self.response(status=307,Location="https://invalid.example/image?sig=SECRET_TEST")],"ATTACHMENT_HOST_NOT_ALLOWED"),

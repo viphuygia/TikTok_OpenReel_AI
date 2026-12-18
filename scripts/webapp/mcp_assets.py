@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urljoin
 
 from .mcp_errors import TaskError
+from .attachment_policy import attachment_host
 
 from mcp_server import catalog, plans
 from mcp_server.security import check_project_access
@@ -105,7 +106,9 @@ def public_pool(hostname):
     import urllib3
     ips = [ipaddress.ip_address(row[4][0]) for row in socket.getaddrinfo(
         hostname,443,type=socket.SOCK_STREAM)]
-    if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
+    if not ips or any(not ip.is_global or ip.is_multicast or ip.is_reserved
+                      or str(ip)=="168.63.129.16" or getattr(ip,"ipv4_mapped",None)
+                      for ip in ips):
         raise TaskError("ATTACHMENT_ADDRESS_BLOCKED","Địa chỉ tải không công khai.")
     ip=next((ip for ip in ips if ip.version==4),ips[0])
     return urllib3.HTTPSConnectionPool(str(ip),443,server_hostname=hostname,assert_hostname=hostname,
@@ -137,24 +140,6 @@ def fetch_external(url,kind,cancel=None):
         raise
     finally:
         pool.close()
-
-
-def attachment_host(url, diagnostics):
-    try:
-        host = urlsplit(url)
-    except ValueError:
-        host = None
-    if (not host or host.scheme!="https" or not host.hostname or host.fragment
-            or not re.fullmatch(r"[a-z0-9.-]+(?::443)?",host.netloc,re.I)
-            or len(host.hostname)>253 or "\\" in url or any(ord(c)<=32 for c in url)):
-        raise TaskError("ATTACHMENT_INVALID","URL ảnh không hợp lệ.","Đính kèm lại ảnh từ ChatGPT.")
-    name = host.hostname
-    diagnostics["host"] = name
-    extra = {s.strip().lower() for s in os.getenv("OPENREEL_ATTACHMENT_HOSTS","").split(",") if s.strip()}
-    if name not in extra and not re.fullmatch(r"(?:[a-z0-9-]+\.)*(?:oaiusercontent\.com|files\.openai\.com|files\.chatgpt\.com)",name):
-        raise TaskError("ATTACHMENT_HOST_NOT_ALLOWED","Máy chủ ảnh chưa được hỗ trợ.",
-                        "Xác minh tên miền trên máy trước khi cấp quyền, hoặc dùng Sticker Studio.")
-    return host
 
 
 def remote_image(file,cancel=None,task=None):
@@ -195,7 +180,15 @@ def remote_image(file,cancel=None,task=None):
                         target=r.headers.get("Location")
                         if hop==3 or not target:
                             raise TaskError("DOWNLOAD_REDIRECT_BLOCKED","Chuyển hướng thiếu đích hoặc quá 3 lần.")
-                        url=urljoin(url,target)
+                        if "\\" in target or any(ord(c)<=32 for c in target):
+                            raise TaskError("ATTACHMENT_REDIRECT_BLOCKED","Đích chuyển hướng không hợp lệ.")
+                        try:
+                            url=urljoin(url,target)
+                            # Never forward a signed Azure URL to another storage account.
+                            if info["provider"]=="azure_blob" and urlsplit(url).hostname!=host.hostname:
+                                raise ValueError()
+                        except ValueError:
+                            raise TaskError("ATTACHMENT_REDIRECT_BLOCKED","Đích chuyển hướng không hợp lệ hoặc khác tài khoản Azure.") from None
                         info["redirects"]+=1
                         continue
                     if r.status==410:
@@ -215,6 +208,9 @@ def remote_image(file,cancel=None,task=None):
                     break
             finally:
                 pool.close()
+    except urllib3.exceptions.SSLError as exc:
+        raise TaskError("ATTACHMENT_TLS_ERROR","Không xác minh được kết nối TLS tới máy chủ ảnh.",
+                        "Kiểm tra chứng chỉ và đồng hồ trên máy render.") from exc
     except urllib3.exceptions.NewConnectionError as exc:
         raise TaskError("DOWNLOAD_NETWORK_ERROR","Không kết nối được máy chủ ảnh.","Kiểm tra kết nối mạng.",True) from exc
     except (TimeoutError,urllib3.exceptions.TimeoutError) as exc:
