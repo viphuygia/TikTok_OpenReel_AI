@@ -340,14 +340,14 @@ class Production21(v2.DirectorTests):
             call_configured_cli_providers("test",**opts)
         callback.assert_called_once()
 
-    def sticker_import(self, responses, key="jpeg", url="https://files.openai.com/photo?sig=SECRET_TEST"):
+    def sticker_import(self, responses, key="jpeg", url="https://files.openai.com/photo?sig=SECRET_TEST", **options):
         import socket, urllib3
         import sticker_studio
         self.b.autonomous=True
         self.enterContext(patch.object(sticker_studio,"DIR_CUSTOM_STICKERS",self.root/"stickers"))
         with patch.object(socket,"getaddrinfo",return_value=[(None,None,None,None,("1.1.1.1",443))]), \
                 patch.object(urllib3.HTTPSConnectionPool,"urlopen",side_effect=responses) as download:
-            res=self.call("import_sticker",**self.identity,idempotency_key=key,border=10,effect="pop_shake",
+            res=self.call("import_sticker",**self.identity,idempotency_key=key,border=10,effect="pop_shake",**options,
                 image={"file_id":"file-test","download_url":url,"mime_type":"image/jpeg","file_name":"photo.jpg"})
             self.assertEqual(res["status"],"processing")
             for _ in range(200):
@@ -380,6 +380,18 @@ class Production21(v2.DirectorTests):
     def response(data=b"",status=200,**headers):
         import io, urllib3
         return urllib3.HTTPResponse(body=io.BytesIO(data),status=status,headers=headers,preload_content=False)
+
+    def test_import_sticker_local_cutout(self):
+        import io
+        from PIL import Image, ImageDraw
+        img = Image.new("RGB",(300,300),"white")
+        ImageDraw.Draw(img).ellipse((50,50,250,250), fill="navy")
+        buf = io.BytesIO()
+        img.save(buf,"JPEG")
+        receipt,_ = self.sticker_import([self.response(buf.getvalue())],background_mode="solid",quality="fast")
+        self.assertEqual(receipt["background"]["method"], "solid", receipt)
+        self.assertEqual(receipt["background"]["max_dim"],512)
+        self.assertEqual(receipt["effect"],"pop_shake")
 
     def test_import_jpeg_redirect_and_preview(self):
         receipt,count=self.sticker_import([self.response(status=302,Location="https://cdn.oaiusercontent.com:443/test"),

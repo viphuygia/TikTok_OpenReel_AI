@@ -133,7 +133,10 @@ class Tasks(mcp_review.Links):
                 if a["machine_id"]!=settings["machine_id"]:
                     raise ValueError("Sai máy.")
                 return propose(name,a)
-            add(name,desc + " Theo chính sách phiên MCP.",fields,submit,True)
+            optional = {"background_mode","quality"} if "background_mode" in fields else set()
+            if optional:
+                desc += " Ảnh tĩnh mặc định auto giữ alpha, tách nền trắng hoặc AI local. keep giữ nền. Kiểm tra background.needs_review."
+            add(name,desc + " Theo chính sách phiên MCP.",fields,submit,True,optional=optional)
         if settings["control"] and settings["projects"]:
             add("get_production_policy","Chế độ manual, trusted hoặc autonomous và lệnh tự duyệt trong phiên.",{},lambda a:self.policy())
             if settings["plans"]:
@@ -155,7 +158,9 @@ class Tasks(mcp_review.Links):
                 lambda a:mcp_assets.preview(self.api,a))
             if settings["control"]:
                 import sticker_studio as ss
-                styles = {"effect":kinds(sorted(ss.VALID_STICKER_EFFECT_IDS)),
+                import sticker_background as bg
+                styles = {"background_mode":kinds(list(bg.MODES)), "quality":kinds(list(bg.QUALITY)),
+                          "effect":kinds(sorted(ss.VALID_STICKER_EFFECT_IDS)),
                           "border":{"type":"integer","minimum":4,"maximum":28}}
                 action("extract_best_photos","Tách bổ sung 1–50 ảnh có bảo vệ riêng tư. clips=[] chọn tất cả. AI có thể tính phí.",
                     {**catalog.PROJECT,"count":{"type":"integer","minimum":1,"maximum":50},
@@ -334,7 +339,7 @@ class Tasks(mcp_review.Links):
         if isinstance(result,dict) and self.running() and item.get("session_id")==self.session_id:
             if result.get("urls"):
                 self.results[key]=result
-        safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested","width","height","frames","preview"}) if isinstance(result,dict) else {}
+        safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested","width","height","frames","preview","background"}) if isinstance(result,dict) else {}
         if status in {"failed","cancelled"} and result.get("error"):
             safe.update(catalog.pick(result,{"stage","error","diagnostics"}))
         with closing(self._db()) as db, db:

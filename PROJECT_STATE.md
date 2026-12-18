@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.2.2 sau mốc `a28f04a` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.3 sau mốc `62b2aae` trên nhánh `main`.
 
 ---
+
+## MCP 2.3 · Tách nền local cho ảnh sticker
+
+- Sticker Studio và MCP dùng sticker_studio.create_diecut_sticker → sticker_background. Ảnh tĩnh auto giữ alpha, thử nền trắng nối mép rồi IS-Net ONNX CPU. YuNet kiểm tra mặt nếu có model local. GIF/WebP động và Lottie vẫn đi luồng riêng.
+- Model tải lần đầu về %LOCALAPPDATA%/OpenReel/models, kiểm SHA-256. Giới hạn 4 luồng CPU, một lượt suy luận, nhả session sau 180 giây, cache 8 mask trong RAM. Không đưa model vào Git.
+- Các tool import_sticker, create_sticker và import_asset dạng sticker thêm background_mode và quality tùy chọn. Đọc background và preview qua get_task_status. Khi CUTOUT_UNCERTAIN, hỏi trước khi đổi sang keep. Test ảnh mẫu thật local, MCP dùng attachment giả lập. Cần thử lại trên điện thoại thật sau cập nhật.
 
 ## MCP 2.2.2 · Chính sách nguồn ảnh ChatGPT
 

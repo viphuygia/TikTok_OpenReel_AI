@@ -4019,7 +4019,7 @@
             <div class="font-semibold text-pink-200">📸 Tạo Sticker Ảnh Thật Viền Trắng</div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
               <div class="sm:col-span-2 min-w-0">
-                <label for="tab11-sticker-file" class="block text-[11px] text-zinc-300 mb-1">Ảnh PNG tách nền (hoặc WebP / JPG)</label>
+                <label for="tab11-sticker-file" class="block text-[11px] text-zinc-300 mb-1">Ảnh PNG / WebP / JPG</label>
                 <input id="tab11-sticker-file" type="file" accept="image/png,image/webp,image/jpeg" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-200" />
               </div>
               <div>
@@ -4031,6 +4031,26 @@
                 </select>
               </div>
             </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label class="min-w-0 text-zinc-300">Tách nền
+                <select id="tab11-background" class="mt-1 min-h-11 sm:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="auto">Tự động · Khuyên dùng</option>
+                  <option value="solid">Nền trắng · Nhanh</option>
+                  <option value="ai">AI trên máy</option>
+                  <option value="keep">Giữ nền</option>
+                </select>
+              </label>
+              <label class="min-w-0 text-zinc-300">Kích thước tối đa
+                <select id="tab11-quality" class="mt-1 min-h-11 sm:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="auto">Tiêu chuẩn · 768 px</option>
+                  <option value="fast">Nhanh · 512 px</option>
+                  <option value="high">Chi tiết · 1024 px</option>
+                </select>
+              </label>
+            </div>
+            <p class="text-[11px] text-zinc-400">Tự động giữ nền trong suốt. Với nền phức tạp, máy tải IS-Net lần đầu (~179 MB). Ảnh được xử lý tại máy.</p>
+            <div id="tab11-cutout-status" role="status" class="text-xs text-zinc-300 break-words"></div>
+            <img id="tab11-cutout-preview" hidden alt="Sticker vừa tạo" class="max-w-full max-h-44 rounded-lg" style="background:repeating-conic-gradient(#52525b 0 25%,#3f3f46 0 50%) 0 0/20px 20px">
             <button id="btn-tab11-upload" type="button" onclick="uploadCustomStickerFromTab11()" class="min-h-11 w-full sm:w-auto px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow">✨ Tạo Sticker Viền Trắng</button>
           </div>
 
@@ -5838,16 +5858,30 @@
       const fd = new FormData();
       fd.append('file', input.files[0]);
       fd.append('border_px', String(borderPx));
-      if (btn) btn.disabled = true;
+      const mode = document.getElementById('tab11-background');
+      const quality = document.getElementById('tab11-quality');
+      const status = document.getElementById('tab11-cutout-status');
+      const preview = document.getElementById('tab11-cutout-preview');
+      fd.append('background_mode', mode.value);
+      fd.append('quality', quality.value);
+      const controls = [btn, input, mode, quality, document.getElementById('tab11-border-px')];
+      controls.forEach(el => el.disabled = true);
+      preview.hidden = true;
+      status.textContent = 'Đang xử lý ảnh trên máy…';
       try {
         const res = await api('/api/stickers/upload', { method: 'POST', body: fd });
-        input.value = '';
+        const bg = res.item.background || {};
+        const method = {alpha:'Giữ độ trong suốt', solid:'Tách nền trắng', ai:'Tách bằng IS-Net', keep:'Giữ nền'};
+        status.textContent = [method[bg.method] || 'Đã tạo', res.item.width + ' × ' + res.item.height,
+          bg.cache_hit && 'Dùng lại vùng đã tách', bg.needs_review && 'Hãy kiểm tra lại chủ thể và khuôn mặt'].filter(Boolean).join(' · ');
+        preview.src = res.item.url;
+        preview.hidden = false;
         await loadStickerLibraryTab();
-        toast(`✨ Đã tạo sticker viền trắng: ${res.item?.filename || ''}`, 'success');
+        status.textContent += ' · Đã lưu vào kho';
       } catch (e) {
-        toast(e.message, 'error');
+        status.textContent = e.message;
       } finally {
-        if (btn) btn.disabled = false;
+        controls.forEach(el => el.disabled = false);
       }
     }
 
@@ -6035,7 +6069,8 @@
         await loadStickerCatalogCache(true);
         renderStickerPickerGrids();
         if (res.item?.id) chooseStickerValue(res.item.id);
-        toast(`✨ Đã tạo & chọn sticker ${res.item?.filename || ''}!`, 'success');
+        if (res.item?.background?.needs_review) toast('Đã chọn sticker. Kiểm tra lại nền và khuôn mặt trong kho.', 'warn');
+        else toast(`✨ Đã tạo & chọn sticker ${res.item?.filename || ''}!`, 'success');
       } catch (e) {
         toast(e.message, 'error');
       }

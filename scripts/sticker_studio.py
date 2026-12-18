@@ -312,7 +312,9 @@ def create_diecut_sticker(
     *,
     stickers_dir: Path | None = None,
     border_px: int = 12,
-    max_dim: int = 512,
+    max_dim: int | None = None,
+    background_mode: str = "auto",
+    quality: str = "auto",
 ) -> dict[str, Any]:
     """Build a crisp transparent die-cut PNG sticker with white border and subtle drop shadow."""
     if not src_bytes:
@@ -321,10 +323,18 @@ def create_diecut_sticker(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     b_px = max(4, min(28, int(border_px or 12)))
-    cap_dim = max(128, min(1024, int(max_dim or 512)))
+    import sticker_background as bg
+    bg.validate(background_mode, quality)
+    cap_dim = max(128, min(1024, int(max_dim or bg.QUALITY[quality])))
 
     with Image.open(io.BytesIO(src_bytes)) as opened:
+        if opened.width * opened.height > 20_000_000:
+            raise ValueError("Ảnh vượt 20 MP.")
+        if getattr(opened, "is_animated", False):
+            raise ValueError("Hãy dùng mục tải sticker động.")
         img = ImageOps.exif_transpose(opened).convert("RGBA")
+    img, background = bg.cutout(img, background_mode)
+    background.update(quality=quality, max_dim=cap_dim)
 
     bbox = img.getbbox()
     if bbox:
@@ -334,15 +344,14 @@ def create_diecut_sticker(
     inner_cap = max(64, cap_dim - pad * 2)
     w, h = img.size
     scale = min(inner_cap / max(1, w), inner_cap / max(1, h), 1.0)
-    if scale < 1.0 or max(w, h) < 160:
-        target_scale = min(inner_cap / max(1, w), inner_cap / max(1, h)) if max(w, h) < 160 else scale
-        new_w = max(16, int(round(w * target_scale)))
-        new_h = max(16, int(round(h * target_scale)))
+    if scale < 1.0:
+        new_w = max(1, int(round(w * scale)))
+        new_h = max(1, int(round(h * scale)))
         img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
 
     cw, ch = img.width + pad * 2, img.height + pad * 2
     padded = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
-    padded.paste(img, (pad, pad), img)
+    padded.paste(img, (pad, pad))
 
     arr = np.array(padded)
     alpha = arr[:, :, 3]
@@ -390,6 +399,7 @@ def create_diecut_sticker(
         "render_video_url": "",
         "width": canvas.width,
         "height": canvas.height,
+        "background": background,
     }
 
 

@@ -86,6 +86,9 @@ def preview(api,args):
         with Image.open(path) as im:
             im.thumbnail((480,480))
             buf = io.BytesIO()
+            if args["kind"] == "sticker":
+                layer = im.convert("RGBA")
+                im = Image.alpha_composite(Image.new("RGBA", layer.size, "#52525b"), layer)
             im.convert("RGB").save(buf,"JPEG",quality=80)
             blocks.extend([{"type":"text","text":name},{"type":"image","mimeType":"image/jpeg",
                            "data":base64.b64encode(buf.getvalue()).decode()}])
@@ -275,6 +278,8 @@ def validate(api,action,a):
             raise ValueError("Thiếu ảnh.")
     if action in ("create_sticker","import_sticker","import_asset"):
         import sticker_studio as ss
+        import sticker_background as bg
+        bg.validate(a.get("background_mode","auto"), a.get("quality","auto"))
         if a["effect"] not in ss.VALID_STICKER_EFFECT_IDS or type(a["border"])!=int or not 4<=a["border"]<=28:
             raise ValueError("Kiểm tra hiệu ứng và độ dày viền.")
         if a.get("kind") in ("raw","video") and (type(a["second"]) not in (float,int) or not 0<=a["second"]<=86400):
@@ -386,9 +391,14 @@ def run(bridge,item,task):
         else:
             raw = src.read_bytes()
     checkpoint()
+    import sticker_background as bg
     task["stage"]="create_sticker"
     try:
-        result = ss.create_diecut_sticker(raw,"chat_"+secrets.token_hex(4)+".png",border_px=a["border"])
+        result = ss.create_diecut_sticker(raw,"chat_"+secrets.token_hex(4)+".png",border_px=a["border"],
+            background_mode=a.get("background_mode","auto"), quality=a.get("quality","auto"))
+    except bg.CutoutError as exc:
+        task["stage"]="remove_background"
+        raise TaskError(exc.code, str(exc), "Xem lại ảnh hoặc chọn background_mode=keep nếu muốn giữ nền.") from exc
     except OSError:
         task["stage"]="save_sticker"
         raise

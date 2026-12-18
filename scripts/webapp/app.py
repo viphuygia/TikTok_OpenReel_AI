@@ -2936,15 +2936,21 @@ def api_set_sticker_effect(payload: dict[str, Any]):
     return {"ok": True, "filename": filename, "effect": saved, "custom": _ss.list_custom_stickers()}
 
 
+_STICKER_UPLOAD_SLOT = asyncio.Semaphore(1)
+
+
 @app.post("/api/stickers/upload")
-async def api_upload_sticker(file: UploadFile = File(...), border_px: int = Form(12)):
+async def api_upload_sticker(file: UploadFile = File(...), border_px: int = Form(12),
+                             background_mode: str = Form("auto"), quality: str = Form("auto")):
     import sticker_studio as _ss
 
-    raw = await file.read()
+    raw = await file.read(15 * 1024 * 1024 + 1)
     if len(raw) > 15 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="Ảnh quá lớn (tối đa 15MB).")
     try:
-        item = _ss.create_diecut_sticker(raw, file.filename or "sticker.png", border_px=border_px)
+        async with _STICKER_UPLOAD_SLOT:
+            item = await asyncio.to_thread(_ss.create_diecut_sticker, raw, file.filename or "sticker.png",
+                                           border_px=border_px, background_mode=background_mode, quality=quality)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Không xử lý được ảnh sticker: {exc}") from exc
     return {"ok": True, "item": item, "custom": _ss.list_custom_stickers()}
