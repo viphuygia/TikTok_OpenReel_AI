@@ -2141,7 +2141,7 @@ def api_raw_video_thumb(
     thumb_dir.mkdir(parents=True, exist_ok=True)
     thumb_fp = (thumb_dir / f"{key}.jpg").resolve()
     if not thumb_fp.exists() or thumb_fp.stat().st_size <= 128:
-        ffmpeg_bin, _ = _resolve_ffmpeg_tools()
+        ffmpeg_bin = find_binary("ffmpeg")
         for ss_sec in ("0.5", "0"):
             cmd = [
                 ffmpeg_bin,
@@ -7200,7 +7200,11 @@ def api_project_raw_delete(project_id: str, req: ProjectRawDeleteReq):
         folder.mkdir(parents=True)
         (folder/"record.json").write_text(json.dumps(info), encoding="utf8")
         saved = folder / "original.bin"
-        target.rename(saved)
+        try:
+            target.rename(saved)
+        except PermissionError:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise HTTPException(409, "File đang được mở hoặc phát xem trước. Hãy đóng/đổi clip khác rồi thử xóa lại.")
         try:
             if old_rel in order:
                 _save_ordered_clips(root, [x for x in order if x != old_rel])
