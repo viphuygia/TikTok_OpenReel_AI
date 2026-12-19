@@ -169,6 +169,7 @@ export type TikTokVideoProps = {
   transitionLevel?: 'gentle' | 'balanced' | 'energetic';
   disableFlashShake?: boolean;
   iconDensity?: 'minimal' | 'balanced' | 'expressive';
+  reactionEvents?: Array<{reactionSrc:string; motion:string; position:'top-left'|'top-right'; at_sec:number; duration_sec:number}>;
   stickerDensity?: 'off' | 'normal' | 'rich';
   overlayEffect?: string;
   comparisonPair?: {beforeId: string; afterId: string} | null;

@@ -258,7 +258,8 @@ def dispatcher(api, settings, propose, audit, bridge=None):
 
     def manifest():
         return {"count":len(rpc.tool_names), "names":rpc.tool_names, "hash":rpc.manifest_hash}
-    options = {k:v for k,v in OPTIONS.items() if k!="plan_id" or settings["projects"] and settings["plans"]}
+    options = {k:v for k,v in OPTIONS.items() if (k!="plan_id" or settings["projects"] and settings["plans"])
+               and (k!="sticker_reactions" or settings.get("assets"))}
     catalog.register(api,settings,add,options,manifest)
     if settings["history"]:
         views = ["metrics","thumbnail","keyframes"] if settings["images"] else ["metrics"]
@@ -379,6 +380,8 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                     raise ValueError("Mã không hợp lệ.")
             if "plan_id" in (a.get("options") or {}) and (n!="start_production_job" or "plan_id" not in options):
                 raise ValueError("Thiếu quyền chạy kế hoạch.")
+            if "sticker_reactions" in (a.get("options") or {}) and not settings.get("assets"):
+                raise ValueError("Cần quyền tài nguyên sticker.")
             return propose(n, a)
 
         add(name, label + ". Theo chính sách duyệt. Dùng lại idempotency_key nếu gửi lại. "

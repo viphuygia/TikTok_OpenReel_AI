@@ -1122,6 +1122,8 @@
               <label for="auto-sticker-density" id="wrap-auto-sticker-label" class="block text-[11px] text-pink-300 font-medium mb-1">✨ Mức trang trí</label>
               <select id="auto-sticker-density" aria-describedby="short-decoration-help" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
                 <option value="off">Nhẹ · Ít trang trí</option>
+                <option value="subtle" hidden>🌿 Tinh tế · 10–15 / 5 phút</option>
+                <option value="meme" hidden>🤣 Meme Party · 50–70 / 5 phút</option>
                 <option value="normal" selected>Vừa · Có điểm nhấn</option>
                 <option value="rich">Nhiều · Thêm hiệu ứng</option>
               </select>
@@ -1137,6 +1139,15 @@
                 <option value="ai_pop_sticker">🎭 Sticker Tự Do Năng Động (Pop-up + Mũi tên)</option>
               </select>
             </div>
+          </div>
+          <div id="wrap-sticker-reactions" class="hidden min-w-0">
+            <label for="auto-sticker-reactions" class="block text-[11px] text-pink-300 font-medium mb-1">🎭 Sticker cá nhân ngoài lời thoại</label>
+            <select id="auto-sticker-reactions" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+              <option value="off">Không chèn thêm</option>
+              <option value="reaction">Thêm phản ứng theo ngữ cảnh</option>
+              <option value="auto">Phản ứng và meme theo ngữ cảnh</option>
+            </select>
+            <p class="text-xs text-zinc-400 mt-1">Chọn ảnh và từ khóa trong Kho Sticker → Ngữ cảnh. Áp dụng cho Vlog và clip ngắn Remotion. Mật độ tùy ngữ cảnh.</p>
           </div>
           <div id="auto-single-style-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div id="wrap-auto-badge-theme">
@@ -2437,7 +2448,8 @@
             <div class="flex flex-wrap items-center gap-1.5 shrink-0">
               <button id="btn-tab1-smb-toggle" type="button" onclick="toggleSmbShare()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold text-white transition">Bật SMB Share</button>
               <button id="btn-tab1-smb-copy" type="button" onclick="copySmbLink(false)" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-100 transition">📋 Copy Link SMB</button>
-              <button id="btn-tab1-smb-copy-proj" type="button" onclick="copySmbLink(true)" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-indigo-200 transition">📁 Copy Project</button>
+              <button class="rounded-lg bg-zinc-800 px-2 py-1 text-xs" onclick="copyResourceSmb(getTab1ProjectId(),'project')">SMB Project</button>
+                <button id="btn-tab1-smb-copy-proj" type="button" onclick="copySmbLink(true)" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-indigo-200 transition">📁 SMB video thô</button>
             </div>
           </div>
 
@@ -3595,7 +3607,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-base font-semibold text-emerald-200">📸 Tách Ảnh Đẹp Studio</h2>
-              <p class="text-[11px] text-zinc-400">Chọn 1, nhiều hoặc tất cả video trong Project — mỗi video xuất đủ số ảnh đã đặt.</p>
+              <p class="text-[11px] text-zinc-400">Tuyển theo khoảnh khắc. Có thể trả ít ảnh hơn nếu chưa đạt ngưỡng.</p>
             </div>
             <span id="tab7-bp-project-badge" class="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-[11px] text-zinc-200 mono">--</span>
           </div>
@@ -3619,16 +3631,22 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div>
               <label class="block text-[10px] text-zinc-400 mb-1">Chế độ số lượng</label>
-              <select id="bp-count-mode" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
-                <option value="per_video" selected>🎬 Mỗi video xuất X ảnh</option>
+              <select id="bp-count-mode" onchange="const c=document.getElementById('bp-count');c.disabled=!!Number(this.value);if(c.disabled)c.value=this.value" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+                <option value="5">💎 Tinh tuyển · 5 ảnh</option>
+                <option value="12" selected>⭐ Nổi bật · 12 ảnh</option>
+                <option value="25">📖 Kỷ niệm · 25 ảnh</option>
+                <option value="per_video">🎬 Mỗi video tối đa X ảnh</option>
                 <option value="total">📂 Tổng X ảnh cả Project</option>
               </select>
             </div>
             <div>
               <label class="block text-[10px] text-zinc-400 mb-1">Số ảnh tối đa (X)</label>
-              <select id="bp-count" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+              <select id="bp-count" disabled class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
                 <option value="2">2 ảnh</option>
-                <option value="3" selected>3 ảnh</option>
+                <option value="3">3 ảnh</option>
+                <option value="12" selected>12 ảnh</option>
+                <option value="25">25 ảnh</option>
+                <option value="50">50 ảnh</option>
                 <option value="5">5 ảnh</option>
                 <option value="8">8 ảnh</option>
                 <option value="10">10 ảnh</option>
@@ -3641,6 +3659,11 @@
                 <option value="auto" selected>✨ Tự động (Mặt &amp; Dáng quay lưng)</option>
                 <option value="portrait">😊 Ưu tiên Chân dung &amp; Mặt rõ</option>
                 <option value="scenic">🌄 Ưu tiên Cảnh đẹp &amp; Dáng rộng</option>
+                <option value="couple">💕 Couple</option>
+                <option value="family">🏡 Gia đình</option>
+                <option value="candid">📷 Tự nhiên</option>
+                <option value="travel">🌿 Du lịch</option>
+                <option value="cinema">🎞 Điện ảnh</option>
               </select>
             </div>
             <div>
@@ -3657,8 +3680,8 @@
             <div>
               <label class="block text-[10px] text-zinc-400 mb-1">Độ gắt lọc ảnh (Không ép X)</label>
               <select id="bp-min-score" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
-                <option value="7.5" selected>⚖️ Cân bằng (&gt;= 7.5đ · Không ép X)</option>
-                <option value="8.0">🔥 Khắt khe (&gt;= 8.0đ · Chỉ ảnh đẹp)</option>
+                <option value="7.5">⚖️ Cân bằng (&gt;= 7.5đ · Không ép X)</option>
+                <option value="8.0" selected>🔥 Khắt khe (&gt;= 8.0đ · Chỉ ảnh đẹp)</option>
                 <option value="8.5">💎 Siêu gắt (&gt;= 8.5đ · Tuyển cực kỹ)</option>
                 <option value="0">📌 Lấy đủ X ảnh (Ép chỉ tiêu cũ)</option>
               </select>
@@ -3729,7 +3752,7 @@
                 📲 Lưu iPhone
               </button>
               <button id="btn-bp-zip" type="button" onclick="downloadBestPhotosZip()" class="hidden px-3 py-1.5 rounded-lg bg-teal-600/80 hover:bg-teal-500 text-xs font-semibold text-white transition">
-                📦 Tải .ZIP
+                📦 ZIP toàn bộ
               </button>
               <button id="btn-bp-clear-all" type="button" onclick="clearAllBestPhotos()" class="hidden px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/40 border border-rose-500/40 text-xs font-semibold text-rose-200 transition">
                 🗑️ Xóa tất cả
@@ -3740,6 +3763,7 @@
             </div>
           </div>
 
+          <div id="bp-tabs" class="flex flex-wrap gap-2 text-xs"></div>
           <div id="bp-grid" class="space-y-4">
             <div class="text-xs text-zinc-500 p-8 border border-dashed border-zinc-800 rounded-xl text-center">Chọn video ở cột trái rồi bấm "✨ Bắt Đầu Tách Ảnh Đẹp" để AI lọc khoảnh khắc chuẩn dáng, tránh tóc bay rối &amp; nhắm mắt.</div>
           </div>
@@ -5788,6 +5812,7 @@
               ${customStickerKindBadge(item)}
               <div class="text-[10px] text-zinc-300 mono truncate w-full text-center" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
               ${effSelHtml}
+              ${item.kind==='lottie'?'':reactionEditor(item)}
               <button type="button" onclick="deleteCustomStickerItem('${escapeHtml(item.filename)}')" class="w-full py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-[11px] text-rose-200">🗑️ Xóa</button>
             </div>
           `;
@@ -5796,6 +5821,41 @@
         }
       }
       filterTab11Lottie();
+    }
+
+    function reactionEditor(item){
+      const m=item.reaction||{};
+      const input='w-full min-w-0 bg-zinc-950 text-zinc-100 border border-zinc-700 rounded-lg p-2';
+      const fields={character:'Tên nhân vật',expression:'Biểu cảm, hành động',triggers:'Dùng khi nghe · cách nhau bằng dấu phẩy',avoid:'Tránh khi có'};
+      const motions={'':'Theo hiệu ứng',peek:'Ló từ mép',pop:'Bật lên',slide:'Trượt xuống',tilt:'Nghiêng đầu',shock:'Giật mình',run:'Chạy ngang',snapshot:'Ảnh chụp',spin:'Xoay nhẹ',hide:'Rụt vào',double:'Nảy hai nhịp'};
+      return `<details class="w-full min-w-0 text-xs" data-file="${escapeHtml(item.filename)}">
+        <summary class="cursor-pointer py-2 text-cyan-200">${m.enabled?'✓ Tự chèn':'Ngữ cảnh'}</summary>
+        <div class="space-y-2">
+        ${Object.entries(fields).map(([k,v])=>`<label class="block text-zinc-300">${v}<input class="${input}" maxlength="180" name="${k}" value="${escapeHtml(m[k]||'')}"></label>`).join('')}
+        <select class="${input}" name="role" aria-label="Vai trò"><option value="reaction">Phản ứng</option><option value="meme" ${m.role==='meme'?'selected':''}>Meme</option></select>
+        <select class="${input}" name="motion" aria-label="Chuyển động">${Object.entries(motions).map(([k,v])=>`<option value="${k}" ${m.motion===k?'selected':''}>${v}</option>`).join('')}</select>
+        <label class="block"><input type="checkbox" name="enabled" ${m.enabled?'checked':''}> Cho phép tự chèn khi bật phản ứng</label>
+        <button type="button" class="rounded-lg p-2 bg-indigo-500/20 text-indigo-200 w-full" onclick="editReaction(this,true)">AI gợi ý · gửi ảnh qua CLI</button>
+        <button type="button" class="rounded-lg p-2 bg-emerald-700 w-full" onclick="editReaction(this,false)">Lưu ngữ cảnh</button>
+        </div></details>`;
+    }
+    async function editReaction(btn,suggest){
+      const box=btn.closest('details'),filename=box.dataset.file;
+      const controls=[...box.querySelectorAll('[name]')];
+      const reaction=Object.fromEntries(controls.map(el=>[el.name,el.type==='checkbox'?el.checked:el.value]));
+      const label=btn.textContent;btn.disabled=true;btn.textContent='Đang xử lý…';
+      try{
+        const data=await api('/api/stickers/reaction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename,reaction,suggest})});
+        if(suggest){
+          for(const el of controls) if(['expression','triggers','avoid'].includes(el.name))el.value=data[el.name]||'';
+          toast('Kiểm tra từ khóa trước khi lưu.','info');
+        }else{
+          box.querySelector('summary').textContent=data.enabled?'✓ Tự chèn':'Ngữ cảnh';
+          const item=state._stickerCatalog?.custom?.find(x=>x.filename===filename);
+          if(item)item.reaction=data;
+          box.open=false;toast('Đã lưu ngữ cảnh','success');
+        }
+      }catch(e){toast(e.message,'error');}finally{btn.disabled=false;btn.textContent=label;}
     }
 
     async function setCustomStickerEffect(filename, effect) {
@@ -9277,6 +9337,7 @@
         subtitle_lang: fullCfg.subtitle_lang,
         sticker_density: fullCfg.sticker_density,
         sticker_style: fullCfg.sticker_style,
+        sticker_reactions: fullCfg.sticker_reactions,
         render_engine: fullCfg.render_engine,
         innovation_preset: fullCfg.innovation_preset,
         ...(state.pipelineCategory === 'long_vlog' ? {} : {
@@ -10335,6 +10396,7 @@
         dialogue_persona: basePayload.dialogue_persona,
         speaker_a_name: basePayload.speaker_a_name,
         speaker_b_name: basePayload.speaker_b_name,
+        sticker_reactions: basePayload.sticker_reactions,
         speaker_a_sticker: basePayload.speaker_a_sticker,
         speaker_b_sticker: basePayload.speaker_b_sticker,
         speaker_badge_style: basePayload.speaker_badge_style,
@@ -11129,6 +11191,7 @@
         transition_level: document.getElementById('auto-transition-level')?.value || 'gentle',
         icon_density: document.getElementById('auto-icon-density')?.value || 'balanced',
         sticker_density: document.getElementById('auto-sticker-density')?.value || 'normal',
+        sticker_reactions: document.getElementById('auto-sticker-reactions')?.value || 'off',
         sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
         visual_theme: document.getElementById('auto-badge-theme')?.value || 'auto',
         bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
@@ -11282,6 +11345,7 @@
       setVal('auto-transition-level', cfg.transition_level);
       setVal('auto-icon-density', cfg.icon_density);
       setVal('auto-sticker-density', cfg.sticker_density);
+      setVal('auto-sticker-reactions',cfg.sticker_reactions||'off');
       setVal('auto-sticker-style', cfg.sticker_style || 'ai_director_rich');
       setVal('auto-badge-theme', cfg.visual_theme);
       setVal('auto-bgm-track', cfg.bgm_track);
@@ -11916,10 +11980,12 @@
       const stickerDensity = document.getElementById('auto-sticker-density');
       ['off', 'normal', 'rich'].forEach((value, index) => {
         stickerDensity.querySelector(`option[value="${value}"]`).textContent = isLong
-          ? ['🚫 Tắt Sticker Động', '⚖️ Vừa phải (4 Sticker)', '🎉 Sôi động (7–8 Sticker)'][index]
+          ? ['🚫 Tắt Sticker Động', '⚖️ Cân bằng · 20–30 / 5 phút', '🎉 Sôi động · 35–50 / 5 phút'][index]
           : ['Nhẹ · Ít trang trí', 'Vừa · Có điểm nhấn', 'Nhiều · Thêm hiệu ứng'][index];
       });
       document.getElementById('short-decoration-help').classList.toggle('hidden', isLong);
+      for(const v of ['subtle','meme'])stickerDensity.querySelector(`option[value="${v}"]`).hidden=!isLong;
+      document.getElementById('wrap-sticker-reactions').classList.remove('hidden');
       if (isLong) stickerDensity.removeAttribute('aria-describedby');
       else stickerDensity.setAttribute('aria-describedby', 'short-decoration-help');
 
@@ -12468,6 +12534,7 @@
         for (const [k, id] of [
           ['speaker_a_name', 'auto-speaker-a-name'],
           ['speaker_b_name', 'auto-speaker-b-name'],
+          ['sticker_reactions','auto-sticker-reactions'],
           ['speaker_a_sticker', 'auto-speaker-a-sticker'],
           ['speaker_b_sticker', 'auto-speaker-b-sticker'],
         ]) {
@@ -12897,7 +12964,8 @@
         multi_style_vary_script: !!document.getElementById('chk-multi-style-vary-script')?.checked,
         transition_level,
         icon_density,
-        sticker_density,
+        sticker_density: !isLongVlog && ['subtle','meme'].includes(sticker_density)?'normal':sticker_density,
+        sticker_reactions: document.getElementById('auto-sticker-reactions').value,
         sticker_style,
         mute_voice,
         hide_subtitles,
@@ -16867,6 +16935,8 @@
                               ? `<button type="button" onclick="prepareReview360('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="col-span-2 py-1.5 px-2 rounded-lg border font-semibold truncate ${o.review_360_status === 'error' ? 'bg-amber-600/25 hover:bg-amber-500/30 border-amber-500/40 text-amber-200' : 'bg-cyan-500/15 hover:bg-cyan-500/30 border-cyan-500/35 text-cyan-200'}">${o.review_360_status === 'error' ? '⚠️ Nén 480p lỗi · Thử lại' : '⚙️ Tạo 480p (Review)'}</button>`
                               : ''))
                         }
+                        <button class="py-2 rounded-lg bg-zinc-800" data-pid="${escapeHtml(o.project_id)}" data-name="${escapeHtml(o.name)}" onclick="copyResourceSmb(this.dataset.pid,'video',this.dataset.name)">🔗 SMB video</button>
+                        <button class="py-2 rounded-lg bg-zinc-800" data-pid="${escapeHtml(o.project_id)}" onclick="copyResourceSmb(this.dataset.pid,'output')">📂 SMB kho</button>
                         <button type="button" onclick="openProjectOutputInExplorer('${escapeHtml(o.project_id)}', '${escapeHtml(o.rel_path)}')" class="py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 truncate">📂 Thư mục</button>
                         <button type="button" onclick="deleteGalleryVideo('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 truncate">🗑️ Xóa</button>
                       </div>
@@ -18762,7 +18832,7 @@
       const enabled = !!info.enabled;
       statusEl.textContent = enabled
         ? `🟢 Đang bật · ${info.smb_url}`
-        : `⚪ Đang tắt (${info.smb_url})`;
+        : info.conflict?'⚠️ Share trỏ sai thư mục':'⚪ Đang tắt';
       statusEl.className = enabled
         ? 'text-[11px] text-emerald-300 mono truncate'
         : 'text-[11px] text-zinc-400 mono truncate';
@@ -18775,12 +18845,12 @@
           hintEl.textContent = '⚠️ Mở Server bằng Run as Administrator để Bật/Tắt SMB Share từ web';
           hintEl.className = 'text-[10px] text-amber-300/90 truncate mt-0.5';
         } else {
-          hintEl.textContent = `Sẵn sàng (quyền Admin) · Bấm Bật SMB rồi dùng App Tệp iPhone kết nối ${info.smb_url}`;
+          hintEl.textContent = `Bật SMB để lấy địa chỉ kết nối cho ứng dụng Tệp.`;
           hintEl.className = 'text-[10px] text-zinc-400 truncate mt-0.5';
         }
       }
 
-      btnToggle.disabled = false;
+      btnToggle.disabled = !info.is_admin || info.conflict;
       btnToggle.textContent = enabled ? 'Tắt SMB Share' : 'Bật SMB Share';
       btnToggle.className = enabled
         ? 'px-2.5 py-1.5 rounded-lg bg-rose-600/85 hover:bg-rose-500 text-[11px] font-semibold text-white transition'
@@ -18835,9 +18905,10 @@
     }
 
     async function copySmbLink(includeProject = false) {
-      const info = state.smbShareInfo || (await loadSmbShareStatus());
+      const info = await loadSmbShareStatus();
       if (!info) return toast('Chưa lấy được link SMB.', 'warn');
-      const link = includeProject ? (info.project_smb_url || info.smb_url) : info.smb_url;
+      const link = includeProject ? info.project_smb_url : info.smb_url;
+      if(!link)return toast('Chưa có đường dẫn SMB khả dụng.','warn');
       const ok = await copyTextReliable(link);
       const offNote = !info.enabled ? ' (Lưu ý: nhớ bấm Bật SMB Share trước khi kết nối!)' : '';
       if (ok) {
@@ -19058,6 +19129,52 @@
       openExplorer(hasPhotos ? '05_output/best_photos' : '05_output', false, pid);
     }
 
+    async function copyResourceSmb(pid,kind,name='') {
+      try {
+        const info=await api('/api/system/smb-share/link?'+new URLSearchParams({project_id:pid,kind,name}));
+        if(!info.url) return toast(info.conflict?'SMB trỏ sai thư mục.':'Kiểm tra SMB và mạng LAN.','warn');
+        if(await copyTextReliable(info.url)) toast('Đã chép link SMB · Mở bằng Tệp trên cùng LAN','success');
+        else window.prompt('Sao chép link SMB',info.url);
+      } catch(e) {toast(e.message,'warn');}
+    }
+
+    function bpFilter(kind,clip=''){
+      state.bpFilter=kind;state.bpClip=clip;state._bpPhotoPage=1;renderBestPhotosPanel();
+    }
+    function bpVisible(pid) {
+      const rows=state.bestPhotosMap[pid]?.photos||[];
+      const kind=state.bpFilter||'picked';
+      return rows.filter(p=>kind==='all'||(kind==='clip'?p.clip_rel===state.bpClip:(p.selection||'picked')===kind));
+    }
+    async function markBp(idx,selection,ctx=null){
+      const pid=ctx?.pid||getTab7ProjectId(), rows=state.bestPhotosMap[pid]?.photos||[];
+      const photo=ctx?rows.find(p=>p.filename===ctx.filename):rows[idx];
+      if(!photo || state.bpMarking)return;
+      state.bpMarking=true;
+      try{
+        await api('/api/best-photos/selection',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({project_id:pid,filename:photo.filename,selection})});
+        photo.selection=selection;
+        renderBestPhotosPanel(pid);
+        if(ctx && state._bpLightboxCtx===ctx){
+          const list=bpVisible(pid);
+          if(!list.length)closeBestPhotoLightbox();
+          else openBestPhotoLightboxByObj(list[ctx.idx%list.length],pid);
+        }
+      } catch(e){toast(e.message,'warn');} finally{state.bpMarking=false;}
+    }
+    function bpSuggest(){
+      const liked=(state.bestPhotosMap[getTab7ProjectId()]?.photos||[]).filter(p=>p.selection==='favorite');
+      const tags=['cười','ánh sáng','góc nghiêng','tự nhiên','toàn thân','gia đình','phong cảnh','tương tác','quay lưng'];
+      const hits=tags.filter(t=>liked.filter(p=>String(p.reason).toLowerCase().includes(t)).length>=3);
+      if(!hits.length)return toast('Cần ít nhất 3 ảnh thích có cùng đặc điểm trong nhận xét AI.','info');
+      const ta=document.getElementById('bp-rules-textarea');
+      document.getElementById('bp-rules-wrap').classList.remove('hidden');
+      const suggestion='- Ưu tiên '+hits.join(', ')+'.';
+      if(!ta.value.includes(suggestion))ta.value+='\n'+suggestion;
+      ta.focus();toast('Xem lại gợi ý và bấm Lưu nếu phù hợp.','info');
+    }
+
     function renderBestPhotosPanel(projectId = '') {
       const pid = projectId || getTab7ProjectId();
       if (!pid || pid !== getTab7ProjectId()) return;
@@ -19079,13 +19196,20 @@
       if (badge) badge.textContent = pid;
 
       const data = state.bestPhotosMap[pid] || { photos: [], job: { status: 'idle' } };
-      const photos = data.photos || [];
+      if(state.bpFilterPid!==pid){state.bpFilterPid=pid;state.bpFilter='picked';state.bpClip='';}
+      const all=data.photos||[],photos=bpVisible(pid);
+      const tabs={picked:'⭐ Tuyển',favorite:'❤️ Thích',reserve:'Dự phòng',hidden:'Đã ẩn',all:'Tất cả'};
+      const cls='rounded-lg border border-zinc-700 px-2.5 py-2';
+      document.getElementById('bp-tabs').innerHTML=all.length?Object.entries(tabs).map(([k,t])=>
+        `<button class="${cls} ${state.bpFilter===k?'bg-indigo-600 text-white':'bg-zinc-900'}" onclick="bpFilter('${k}')">${t} (${all.filter(p=>k==='all'||(p.selection||'picked')===k).length})</button>`).join('')+
+        `<button class="${cls}" onclick="copyResourceSmb(getTab7ProjectId(),'album')">📂 SMB album</button>`+
+        (all.some(p=>p.selection==='favorite')?`<button class="${cls} text-emerald-300" onclick="downloadBestPhotosZip(true)">↓ ZIP đã thích</button><button class="${cls}" onclick="bpSuggest()">Gợi ý gu ảnh</button>`:''):'';
       const job = data.job || {};
 
       if (tabCnt) tabCnt.textContent = photos.length > 0 ? `(${photos.length})` : '';
       if (btnShare) btnShare.classList.toggle('hidden', photos.length === 0);
       if (btnZip) btnZip.classList.toggle('hidden', photos.length === 0);
-      if (btnClearAll) btnClearAll.classList.toggle('hidden', photos.length === 0);
+      if (btnClearAll) btnClearAll.classList.toggle('hidden', all.length === 0);
 
       if (job.status === 'running') {
         const pct = Math.max(5, Math.min(99, Number(job.percent || 10)));
@@ -19112,15 +19236,15 @@
               : 'Local Chấm Nét';
             const modeLabel = data.count_mode === 'total' ? 'Tổng cả Project' : 'Theo từng video';
             const noteSuffix = data.ai_note ? ` · ${data.ai_note}` : '';
-            statusEl.textContent = `Đã trích ${photos.length} ảnh gốc (${chLabel} · ${modeLabel})${noteSuffix}`;
+            statusEl.textContent = `Kho có ${all.length} ảnh gốc (${chLabel} · ${modeLabel})${noteSuffix}`;
           } else {
-            statusEl.textContent = 'Chưa cắt ảnh đẹp cho project này.';
+            statusEl.textContent = all.length?'Chưa có ảnh trong nhóm này.':(job.message||'Chưa tách ảnh cho project này.');
           }
         }
       }
 
       if (!photos.length) {
-        grid.innerHTML = '<div class="text-xs text-zinc-500 p-8 border border-dashed border-zinc-800 rounded-xl text-center">Chọn video ở cột trái rồi bấm "✨ Bắt Đầu Tách Ảnh Đẹp" để AI lọc khoảnh khắc chuẩn dáng, tránh tóc bay rối &amp; nhắm mắt.</div>';
+        grid.innerHTML = all.length?'': '<div class="text-xs text-zinc-500 p-8 border border-dashed border-zinc-800 rounded-xl text-center">Chọn video ở cột trái rồi bấm "✨ Bắt Đầu Tách Ảnh Đẹp" để AI lọc khoảnh khắc chuẩn dáng, tránh tóc bay rối &amp; nhắm mắt.</div>';
         if (pagEl) pagEl.classList.add('hidden');
         return;
       }
@@ -19136,10 +19260,10 @@
       const groups = [];
       const byClip = {};
       pageSlice.forEach((ph, localOffset) => {
-        const globalIdx = startIdx + localOffset;
-        const key = ph.clip_rel || ph.clip_name || 'Video';
+        const globalIdx = all.indexOf(ph);
+        const key = data.count_mode==='total'?'Album':ph.clip_rel || ph.clip_name || 'Video';
         if (!byClip[key]) {
-          byClip[key] = { clip_name: ph.clip_name || key, items: [] };
+          byClip[key] = { clip_name: data.count_mode==='total'?'Album':ph.clip_name || key, items: [] };
           groups.push(byClip[key]);
         }
         byClip[key].items.push({ ph, idx: globalIdx });
@@ -19165,6 +19289,10 @@
                     <div class="text-[11px] text-zinc-200 line-clamp-2 mt-0.5" title="${escapeHtml(ph.reason || '')}">${escapeHtml(ph.reason || '')}</div>
                   </div>
                   <div class="flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-zinc-800/80 text-[10px]">
+                    <button class="py-2 px-1 rounded bg-zinc-800" onclick="markBp(${idx},'${ph.selection==='favorite'?'picked':'favorite'}')">${ph.selection==='favorite'?'↩ Bỏ thích':'❤️ Thích'}</button>
+                    <button class="py-2 px-1 rounded bg-zinc-800" onclick="markBp(${idx},'${['hidden','reserve'].includes(ph.selection)?'picked':'hidden'}')">${['hidden','reserve'].includes(ph.selection)?'Chọn':'Ẩn'}</button>
+                    <button class="py-2 px-1 text-indigo-200" onclick="bpFilter('clip',state.bestPhotosMap[getTab7ProjectId()].photos[${idx}].clip_rel)">Cùng clip</button>
+                    <button class="py-2 px-1" onclick="copyResourceSmb(getTab7ProjectId(),'photo','${escapeHtml(ph.filename)}')">SMB</button>
                     <button type="button" onclick="shareTab7SinglePhotoMobile(${idx})" title="Lưu trực tiếp vào Ảnh iPhone hoặc tải về" class="px-1.5 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/45 border border-emerald-500/35 font-semibold text-emerald-200">📲 Lưu</button>
                     <a href="${escapeHtml(ph.download_url)}" download="${escapeHtml(ph.filename)}" title="Tải ảnh gốc về máy" class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200">⬇️</a>
                     <button type="button" onclick="enhanceSingleBestPhoto('${escapeHtml(pid)}', '${escapeHtml(ph.filename)}', 'ai_face')" title="Làm rõ mặt AI (GFPGAN)" class="px-1.5 py-1 rounded bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/35 text-amber-200">${ph.enhanced === 'ai_face' ? '💎 AI' : (ph.enhanced === 'sharpen' ? '⚡ Nét' : '✨ Nét AI')}</button>
@@ -19216,7 +19344,7 @@
       if ((state.bpClipListMap[pid] || []).length > 0 && selected_clips.length === 0) {
         return toast('Hãy chọn ít nhất 1 video ở danh sách bên trên.', 'warn');
       }
-      const count_mode = document.getElementById('bp-count-mode')?.value || 'per_video';
+      const count_mode = document.getElementById('bp-count-mode').value === 'per_video' ? 'per_video' : 'total';
       const save_mode = document.getElementById('bp-save-mode')?.value || 'replace_selected';
       const min_score_raw = document.getElementById('bp-min-score')?.value;
       const min_score = min_score_raw !== undefined ? parseFloat(min_score_raw) : 7.5;
@@ -19242,7 +19370,7 @@
         state.bestPhotosMap[pid] = { ...(state.bestPhotosMap[pid] || {}), job: res.job || { status: 'running', percent: 10 } };
         renderBestPhotosPanel(pid);
         if (res.job?.status === 'running') {
-          if (!res.already_running) toast('AI đang tách ảnh đẹp theo từng video chạy nền...', 'info');
+          if (!res.already_running) toast('Đang tuyển ảnh trong nền…', 'info');
           pollBestPhotosJob(pid);
         } else {
           await loadBestPhotosState(pid);
@@ -19301,7 +19429,7 @@
           refreshTab7Projects(true);
 
           if (fromLightbox) {
-            const nextList = res.photos || [];
+            const nextList = bpVisible(targetPid);
             if (nextList.length > 0) {
               const nextIdx = Math.max(0, Math.min(prevIdx, nextList.length - 1));
               openBestPhotoLightboxByObj(nextList[nextIdx], targetPid, null, { source: 'tab7', idx: nextIdx });
@@ -19339,10 +19467,10 @@
       }
     }
 
-    function downloadBestPhotosZip() {
+    function downloadBestPhotosZip(favorites=false) {
       const pid = getTab7ProjectId();
       if (!pid) return;
-      window.location.href = `/api/best-photos/download-zip?project_id=${encodeURIComponent(pid)}`;
+      window.location.href = `/api/best-photos/download-zip?project_id=${encodeURIComponent(pid)}&favorites=${favorites}`;
     }
 
     state._bpLightboxCtx = null;
@@ -19376,7 +19504,7 @@
       if (ctx.source === 'gallery') {
         return state._galleryPhotoGroupsMap[ctx.pid]?.photos || [];
       }
-      return state.bestPhotosMap[ctx.pid]?.photos || [];
+      return bpVisible(ctx.pid);
     }
 
     function applyBpLightboxZoom() {
@@ -19544,7 +19672,13 @@
         applyBpLightboxZoom();
       }, { passive: false });
 
-      stage.addEventListener('touchend', () => {
+      let swipe=null;
+      stage.addEventListener('touchstart',e=>{swipe=e.touches.length===1 && state._bpZoom.scale===1?e.touches[0]:null},{passive:true});
+      stage.addEventListener('touchend', e => {
+        const end=e.changedTouches[0],ctx=state._bpLightboxCtx;
+        if(swipe && end && ctx && state._bpZoom.scale===1 && Math.abs(end.clientX-swipe.clientX)>85 && Math.abs(end.clientY-swipe.clientY)<55)
+          markBp(0,end.clientX>swipe.clientX?'favorite':'hidden',ctx);
+        swipe=null;
         if (state._bpZoom) state._bpZoom.dragging = false;
       });
     }
@@ -19567,7 +19701,7 @@
       initBpLightboxGestures();
       const targetPid = pid || getTab7ProjectId();
       const source = 'tab7';
-      const list = state.bestPhotosMap[targetPid]?.photos || [];
+      const list = bpVisible(targetPid);
       const foundIdx = list.findIndex((x) => x.filename === ph.filename);
       const resolvedIdx = foundIdx >= 0 ? foundIdx : (Number.isInteger(opts.idx) ? opts.idx : 0);
       state._bpLightboxCtx = { pid: targetPid, filename: ph.filename, source, idx: resolvedIdx };
@@ -19781,7 +19915,7 @@
 
     async function shareTab7PhotosMobile() {
       const pid = getTab7ProjectId();
-      const photos = state.bestPhotosMap[pid]?.photos || [];
+      const photos = bpVisible(pid);
       if (!photos.length) return;
       const pageSize = Math.max(6, Number(state._bpPhotoPageSize || 24));
       const curPage = Math.max(1, Number(state._bpPhotoPage || 1));
@@ -19805,8 +19939,7 @@
           if (err && err.name === 'AbortError') return;
         }
       }
-      toast('Trình duyệt không hỗ trợ Share nhiều ảnh — đang tải file .ZIP...', 'info');
-      downloadBestPhotosZip();
+      toast('Trình duyệt không hỗ trợ chia sẻ nhiều ảnh. Hãy chọn tải ZIP đã thích hoặc tải từng ảnh.', 'info');
     }
 
     function closeBestPhotoLightbox() {
@@ -19949,6 +20082,8 @@
       <!-- Bottom Action Toolbar (scrollable single-row on iPhone, wrapped cleanly on PC) -->
       <div class="px-2.5 sm:px-4 py-2 border-t border-zinc-800 bg-zinc-950/95 shrink-0">
         <div class="flex items-center sm:justify-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 sm:flex-wrap whitespace-nowrap">
+          <button class="text-xs text-rose-200 px-2 py-2" onclick="markBp(0,'hidden',state._bpLightboxCtx)">← Ẩn</button>
+          <button class="text-xs text-emerald-200 px-2 py-2" onclick="markBp(0,'favorite',state._bpLightboxCtx)">Thích →</button>
           <button id="bp-lb-nudge-prev" type="button" onclick="nudgeLightboxPhoto(-0.2)" title="Lùi 0.2 giây trong video gốc" class="px-2.5 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-500/40 text-xs font-semibold text-indigo-100 disabled:opacity-50 disabled:cursor-wait transition shrink-0">⏪ -0.2s</button>
           <button id="bp-lb-nudge-next" type="button" onclick="nudgeLightboxPhoto(0.2)" title="Tiến 0.2 giây trong video gốc" class="px-2.5 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-500/40 text-xs font-semibold text-indigo-100 disabled:opacity-50 disabled:cursor-wait transition shrink-0">⏩ +0.2s</button>
           <button id="bp-lb-enhance" type="button" onclick="enhanceLightboxPhoto('ai_face')" class="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white shrink-0">✨ Làm rõ AI</button>

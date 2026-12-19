@@ -1,9 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-18 · MCP 2.6 sau mốc `96feef5` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-19 · MCP 2.7 sau mốc `545e9b4` trên nhánh `main`.
 
 ---
+
+## MCP 2.7 · Album, sticker phản ứng và SMB
+
+- 61 công cụ khi đủ quyền, 25 lệnh ghi. get_smb_links chỉ trả liên kết LAN khi share khớp. update_photo_selection và update_sticker_metadata dùng phiên, quyền, chống trùng và biên nhận như các tác vụ tài nguyên khác. Kho sticker dùng chung. Cần Refresh trong ChatGPT.
+- scripts/best_photos.py dùng cache ứng viên trong RAM, tuyển theo lô 27, lưu trạng thái selection trong manifest. Ảnh cũ mặc định picked. Giữ favorite khi thay album. Dashboard mặc định tuyển 12 ảnh trên toàn bộ video đã chọn, ngưỡng 8. Dự phòng có thể thêm tối đa 6 JPEG. MCP vẫn chỉ thêm ảnh.
+- scripts/sticker_studio.py lưu ngữ cảnh theo tệp trong assets/stickers/_reaction. Tự chèn cần bật trên từng sticker và chọn sticker_reactions trong tác vụ. scripts/longform_vlog.py dùng thời gian câu, từ khóa và khoảng tránh. scripts/remotion_renderer.py dùng mốc từ cho ShortStickerTrack. Không áp dụng cho HyperFrames. Không thay thuật toán dựng timeline hay Native CLI.
+- Kiểm thử bổ sung trong scripts/test_album_reactions.py và scripts/test_mcp21.py. Cần xem thử trên iPhone thật, thử SMB trên mạng đích và đánh giá gu ảnh, mật độ sticker trên clip mẫu trước khi chỉnh mặc định tiếp.
 
 ## MCP 2.6 · Xem trước tài nguyên qua Secure MCP Tunnel
 

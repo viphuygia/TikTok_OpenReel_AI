@@ -1,3 +1,4 @@
+import { VlogStickerOverlay } from '../templates/vlog/VlogStickerOverlay';
 import React from 'react';
 import { Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { SharedLottieSticker, resolveLottieStem } from './SharedLottieSticker';
@@ -79,6 +80,16 @@ export const ShortStickerTrack: React.FC<{ props: TikTokVideoProps; hookEndFrame
   return Array.from({ length: count }, (_, index) => {
     const slotStart = hookEndFrame + index * slotLength;
     const slotEnd = slotStart + slotLength;
+    const reaction = props.reactionEvents?.find(r=>Math.round(r.at_sec*fps)>=slotStart && Math.round(r.at_sec*fps)<slotEnd);
+    if (reaction) {
+      const start=Math.round(reaction.at_sec*fps);
+      const frames=Math.min(slotEnd-start, Math.round(reaction.duration_sec*fps));
+      if(frames>=fps*.85) return (
+        <Sequence key={index} from={start} durationInFrames={frames}>
+          <VlogStickerOverlay label="" emoji="" reactionSrc={reaction.reactionSrc} motion={reaction.motion} position={reaction.position}/>
+        </Sequence>
+      );
+    }
     const event = events.find((item) => Math.max(hookEndFrame, Math.round(item.start * fps)) >= slotStart && Math.max(hookEndFrame, Math.round(item.start * fps)) < slotEnd);
     const from = event ? Math.min(slotEnd - Math.round(fps * 0.75), Math.max(slotStart, Math.round(event.start * fps))) : slotStart;
     const duration = Math.min(slotEnd - from, Math.max(12, Math.round((event?.duration || 1.65) * fps)));

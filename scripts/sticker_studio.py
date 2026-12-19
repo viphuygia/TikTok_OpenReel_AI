@@ -526,6 +526,54 @@ def save_animated_sticker(
     }
 
 
+def _reaction_record(path):
+    import hashlib
+    version = f"{path.name}:{path.stat().st_size}:{path.stat().st_mtime_ns}"
+    return path.parent/"_reaction"/(hashlib.sha256(version.encode()).hexdigest()+".json")
+
+
+def read_reaction(path):
+    try:
+        return validate_reaction(json.loads(_reaction_record(path).read_text("utf8")))
+    except (OSError,ValueError,TypeError):
+        return {}
+
+
+def validate_reaction(data):
+    fields = {"character","expression","triggers","avoid","enabled","role","motion"}
+    if not isinstance(data,dict) or set(data)-fields or type(data.get("enabled",False)) is not bool:
+        raise ValueError("Thông tin sticker không hợp lệ.")
+    out = {}
+    for key in fields-{"enabled"}:
+        value = data.get(key,"")
+        if not isinstance(value,str) or len(value)>180:
+            raise ValueError("Mô tả tối đa 180 ký tự.")
+        out[key] = " ".join(value.split())
+    out["enabled"] = data.get("enabled",False)
+    if out["role"] not in ("","reaction","meme") or out["motion"] not in ("","peek","pop","slide","tilt","shock","run","snapshot","spin","hide","double"):
+        raise ValueError("Kiểu phản ứng không hợp lệ.")
+    if out["enabled"] and not any(len(t.strip())>=2 for t in out["triggers"].split(",")):
+        raise ValueError("Nhập từ khóa tình huống trước khi bật tự chèn.")
+    return out
+
+
+def save_reaction(filename, data):
+    from uuid import uuid4
+    path = _resolve_custom_sticker_path(filename)
+    if (not path.is_file() or path.name!=filename or path.suffix.lower() not in CUSTOM_STICKER_EXTS
+            or filename==EFFECTS_META_FILENAME or path.parent != DIR_CUSTOM_STICKERS.resolve()):
+        raise ValueError("Không tìm thấy sticker.")
+    record = _reaction_record(path)
+    if record.parent.resolve()!=record.parent:
+        raise ValueError("Thư mục không hợp lệ.")
+    record.parent.mkdir(exist_ok=True)
+    meta = validate_reaction(data)
+    tmp = record.with_suffix("."+uuid4().hex+".tmp")
+    tmp.write_text(json.dumps(meta,ensure_ascii=False),encoding="utf8")
+    tmp.replace(record)
+    return meta
+
+
 def list_custom_stickers(stickers_dir: Path | None = None) -> list[dict[str, Any]]:
     base = Path(stickers_dir or DIR_CUSTOM_STICKERS)
     if not base.is_dir():
@@ -549,6 +597,7 @@ def list_custom_stickers(stickers_dir: Path | None = None) -> list[dict[str, Any
         out.append(
             {
                 "id": f"custom:{p.name}",
+                "reaction": read_reaction(p),
                 "filename": p.name,
                 "kind": kind,
                 "effect": eff_map.get(p.name, "wiggle") if kind == "diecut" else "",

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { Img, OffthreadVideo, staticFile, AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { loadProjectFonts } from '../../fonts';
 import { SharedLottieSticker, resolveLottieStem } from '../../components/SharedLottieSticker';
 import { VlogStickerProps } from './types';
@@ -7,6 +7,7 @@ import { VlogStickerProps } from './types';
 loadProjectFonts();
 
 export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
+  reactionSrc = '', motion = 'peek', micro = false,
   emoji = '✨',
   label = 'KHOẢNH KHẮC',
   sublabel = '',
@@ -33,6 +34,39 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
   const ringPulse = 1 + 0.08 * Math.sin(frame * 0.18);
   const lottieStem = resolveLottieStem(emoji, `${label} ${sublabel}`);
   const lottieSize = isLandscape ? 72 : 66;
+
+  if (reactionSrc || micro) {
+    const left = position.endsWith('left');
+    const sign = left ? -1 : 1;
+    const size = Math.round(Math.min(width,height)*(micro ? .135 : .245));
+    const t = frame / Math.max(1,durationInFrames-1);
+    const pulse = Math.sin(t*Math.PI);
+    const reveal = enter*exit;
+    const wave = Math.sin(t*Math.PI*4);
+    const slide = sign*(1-reveal)*125;
+    const transforms: Record<string,string> = {
+      peek: 'translateX('+(slide+sign*19)+'%) rotate('+sign*12+'deg)',
+      pop: 'scale('+reveal+')',
+      slide: 'translateY('+(t*t*110-35)+'%) rotate('+t*18+'deg)',
+      tilt: 'rotate('+(-sign*pulse*19)+'deg)',
+      shock: 'translateX('+Math.sin(t*48)*3+'%) scale('+(reveal*1.1)+')',
+      run: 'translateX('+sign*(100-220*t)+'%) rotate('+wave*7+'deg)',
+      snapshot: 'rotate('+sign*9+'deg) scale('+(1.08-t*.15)+')',
+      spin: 'rotate('+((1-enter)*95*sign)+'deg) scale('+reveal+')',
+      hide: 'translateX('+sign*(15+Math.pow(t,3)*120)+'%)',
+      double: 'scale('+(reveal*(.9+.16*Math.abs(wave)))+') rotate('+wave*8+'deg)',
+    };
+    const style: React.CSSProperties = {width:'100%',height:'100%',objectFit:'contain'};
+    return <AbsoluteFill style={{overflow:'hidden'}}>
+      <div style={{position:'absolute',top:isLandscape?'18%':'21%',[left?'left':'right']:motion==='peek'?0:'6%',
+        width:size,height:size,opacity:Math.min(1,reveal),transform:micro?transforms.pop:transforms[motion]||transforms.peek,
+        filter:'drop-shadow(0 5px 7px rgba(0,0,0,.34))'}}>
+        {micro ? <SharedLottieSticker stem={lottieStem} size={size} startFrame={0}/> :
+          reactionSrc.endsWith('.webm') ? <OffthreadVideo muted transparent src={staticFile(reactionSrc)} style={style}/> :
+          <Img src={staticFile(reactionSrc)} style={style}/>}
+      </div>
+    </AbsoluteFill>;
+  }
 
   const posStyle: React.CSSProperties =
     position === 'top-left'

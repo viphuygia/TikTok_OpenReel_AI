@@ -17,6 +17,14 @@ import shutil
 import threading
 import time
 import zipfile
+from collections import OrderedDict
+from threading import Lock
+
+# Cache only small candidate images and scores, never video frames or embeddings.
+_candidate_cache = OrderedDict()
+_cache_lock = Lock()
+_CACHE_BYTES = 64 * 1024 * 1024
+
 from pathlib import Path
 from typing import Any, Callable
 
@@ -206,10 +214,10 @@ def load_best_photos_state(project_root: Path) -> dict[str, Any]:
         if not isinstance(item, dict):
             continue
         fn = Path(str(item.get("filename") or "")).name
-        if not fn or not re.match(r"^[a-zA-Z0-9_.-]+$", fn):
+        if not fn or not re.fullmatch(r"[a-zA-Z0-9_.-]+\.jpg", fn, re.I):
             continue
         fp = out_dir / fn
-        if not fp.exists() or not fp.is_file():
+        if not fp.is_file() or fp.resolve()!=fp.absolute():
             continue
         item_copy = dict(item)
         item_copy["filename"] = fn
@@ -282,14 +290,16 @@ def clear_all_best_photos(project_root: Path) -> dict[str, Any]:
     return cur
 
 
-def build_best_photos_zip(project_root: Path) -> Path:
+def build_best_photos_zip(project_root: Path, favorites_only: bool = False) -> Path:
     st = load_best_photos_state(project_root)
     photos = st.get("photos") or []
     out_dir = _best_photos_dir(project_root)
     ws_dir = Path(project_root) / "04_workspace"
     ws_dir.mkdir(parents=True, exist_ok=True)
-    zip_path = ws_dir / "best_photos_export.zip"
-    tmp_zip = ws_dir / "best_photos_export.tmp.zip"
+    if favorites_only:
+        photos = [p for p in photos if p.get("selection") == "favorite"]
+    zip_path = ws_dir / ("best_photos_favorites.zip" if favorites_only else "best_photos_export.zip")
+    tmp_zip = zip_path.with_suffix(".tmp.zip")
 
     added = 0
     with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_STORED) as zf:
@@ -299,7 +309,7 @@ def build_best_photos_zip(project_root: Path) -> Path:
             if fp.exists() and fp.is_file():
                 zf.write(fp, arcname=fn)
                 added += 1
-        if added == 0 and out_dir.exists():
+        if added == 0 and not favorites_only and out_dir.exists():
             for fp in sorted(out_dir.glob("*.jpg")):
                 zf.write(fp, arcname=fp.name)
                 added += 1
@@ -313,7 +323,7 @@ def build_best_photos_zip(project_root: Path) -> Path:
 
 
 def _collect_source_videos(project_root: Path, selected_clips: list[str] | None = None) -> list[tuple[Path, str]]:
-    raw_dir = Path(project_root) / "02_video_tho"
+    raw_dir = Path(project_root).resolve() / "02_video_tho"
     if not raw_dir.exists():
         return []
     wanted_norm: set[str] = set()
@@ -328,13 +338,12 @@ def _collect_source_videos(project_root: Path, selected_clips: list[str] | None 
             low = low[len("02_video_tho/"):]
         if low:
             wanted_norm.add(low)
-            wanted_norm.add(Path(low).name)
     out: list[tuple[Path, str]] = []
     for p in raw_dir.rglob("*"):
         if not p.is_file() or p.suffix.lower() not in MEDIA_VIDEO_EXTS:
             continue
         rel = p.relative_to(raw_dir).as_posix()
-        if wanted_norm and rel.lower() not in wanted_norm and p.name.lower() not in wanted_norm:
+        if p.resolve()!=p or (wanted_norm and rel.lower() not in wanted_norm):
             continue
         out.append((p, rel))
     out.sort(key=lambda item: item[1].lower())
@@ -525,6 +534,19 @@ def _make_candidate_tile(
     return tile_canvas
 
 
+def mark_photo(project_root, filename, selection):
+    if selection not in ("picked","favorite","hidden","reserve"):
+        raise ValueError("Trạng thái ảnh không hợp lệ.")
+    album = load_best_photos_state(project_root)
+    photo = next((p for p in album["photos"] if p["filename"] == filename), None)
+    if photo is None:
+        raise ValueError("Ảnh không còn trong album.")
+    photo["selection"] = selection
+    album["updated_at"] = int(time.time())
+    _write_manifest(project_root, album)
+    return {"filename":filename,"selection":selection}
+
+
 def _collect_candidates(
     videos: list[tuple[Path, str]],
     *,
@@ -538,8 +560,7 @@ def _collect_candidates(
     face_engine = _fp._FaceEngine() if focus in ("auto", "portrait") else None
 
     total_clips = len(videos)
-    total_budget = max(24, min(110, max(pool_size * 4, total_clips * 10))) if total_clips > 1 else max(18, min(42, pool_size * 3))
-    per_clip = max(6, min(36, int(round(total_budget / float(max(1, total_clips))))))
+    per_clip = 24 if total_clips == 1 else (12 if total_clips <= 12 else 6)
 
     raw_candidates: list[dict[str, Any]] = []
     face_frame_hits = 0
@@ -582,7 +603,7 @@ def _collect_candidates(
                 "timestamp_sec": round(float(fi) / fps, 2),
                 "orig_w": int(ow),
                 "orig_h": int(oh),
-                "tile": tile_canvas,
+                "tile": cv2.imencode(".jpg",tile_canvas,[cv2.IMWRITE_JPEG_QUALITY,95])[1],
                 **metrics,
             }
         )
@@ -592,8 +613,21 @@ def _collect_candidates(
             pct = pct_start + int(round((c_idx - 1) / float(max(1, total_clips)) * pct_span))
             progress_cb(pct, f"Đang tìm điểm dừng dáng & quét nét clip {c_idx}/{total_clips}: {vp.name}...")
 
+        stat = vp.stat()
+        cache_key = (str(vp.resolve()),stat.st_size,stat.st_mtime_ns,focus,per_clip)
+        with _cache_lock:
+            cached = _candidate_cache.get(cache_key)
+            if cached:
+                _candidate_cache.move_to_end(cache_key)
+        if cached:
+            raw_candidates.extend(dict(c,clip_rel=rel_name) for c in cached)
+            total_eval_frames += len(cached)
+            face_frame_hits += sum(c["face_count"] > 0 for c in cached)
+            continue
+        before = len(raw_candidates)
         cap = cv2.VideoCapture(str(vp))
         if not cap.isOpened():
+            cap.release()
             continue
         try:
             total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
@@ -674,6 +708,12 @@ def _collect_candidates(
         finally:
             cap.release()
 
+        if len(raw_candidates)>before:
+            with _cache_lock:
+                _candidate_cache[cache_key] = [dict(c) for c in raw_candidates[before:]]
+                while _candidate_cache and sum(c["tile"].nbytes for rows in _candidate_cache.values() for c in rows) > _CACHE_BYTES:
+                    _candidate_cache.popitem(last=False)
+
     if not raw_candidates:
         return [], False
 
@@ -697,10 +737,10 @@ def _collect_candidates(
         by_clip: dict[str, list[dict[str, Any]]] = {}
         for c in raw_candidates:
             by_clip.setdefault(c["clip_rel"], []).append(c)
-        for rel_key in sorted(by_clip.keys()):
+        representatives = [max(group,key=lambda c:c["local_score"]) for group in by_clip.values()]
+        for best_in_clip in sorted(representatives,key=lambda c:c["local_score"],reverse=True):
             if len(chosen) >= pool_size:
                 break
-            best_in_clip = max(by_clip[rel_key], key=lambda x: x["local_score"])
             if not _is_dup(best_in_clip, chosen):
                 chosen.append(best_in_clip)
 
@@ -711,14 +751,6 @@ def _collect_candidates(
         if any(cand is ex for ex in chosen):
             continue
         if not _is_dup(cand, chosen):
-            chosen.append(cand)
-
-    if len(chosen) < pool_size:
-        for cand in remaining_sorted:
-            if len(chosen) >= pool_size:
-                break
-            if any(cand is ex for ex in chosen):
-                continue
             chosen.append(cand)
 
     for idx, c in enumerate(chosen, start=1):
@@ -736,7 +768,7 @@ def _build_contact_sheets(candidates: list[dict[str, Any]], max_per_sheet: int =
     for start in range(0, len(candidates), max_per_sheet):
         chunk = candidates[start : start + max_per_sheet]
         n = len(chunk)
-        th, tw = chunk[0]["tile"].shape[:2]
+        th, tw = 640, 480
         cols = 3 if n > 4 else (2 if n > 1 else 1)
         rows = (n + cols - 1) // cols
         canvas_w = cols * tw + (cols + 1) * pad
@@ -749,9 +781,11 @@ def _build_contact_sheets(candidates: list[dict[str, Any]], max_per_sheet: int =
             c = idx % cols
             x = pad + c * (tw + pad)
             y = pad + r * (th + pad)
-            tile = cand["tile"].copy()
-            if tile.shape[:2] != (th, tw):
-                tile = cv2.resize(tile, (tw, th), interpolation=cv2.INTER_AREA)
+            tile = cv2.imdecode(cand["tile"],cv2.IMREAD_COLOR)
+            dy, dx = (th-tile.shape[0])//2, (tw-tile.shape[1])//2
+            padded = np.full((th,tw,3),16,dtype=np.uint8)
+            padded[dy:dy+tile.shape[0],dx:dx+tile.shape[1]] = tile
+            tile = padded
             cid = int(cand["cid"])
             cids.append(cid)
 
@@ -802,10 +836,12 @@ def _parse_ai_picks_response(raw_text: str) -> tuple[list[dict[str, Any]], bool]
         except (TypeError, ValueError):
             continue
         try:
-            sc = float(item.get("score") or 8.0)
+            sc = float(item.get("score"))
         except (TypeError, ValueError):
-            sc = 8.0
-        sc = round(max(1.0, min(10.0, sc)), 1)
+            continue
+        if not 0 <= sc <= 10:
+            continue
+        sc = round(sc, 1)
         reason = str(item.get("reason") or "").strip()[:140]
         out.append({"id": cid, "score": sc, "reason": reason})
     return out, True
@@ -1411,7 +1447,7 @@ def extract_best_photos(
                 pass
 
     project_root = Path(project_root)
-    count = max(1, min(30, int(count or 10)))
+    count = max(1, min(50, int(count or 10)))
     count_mode = "total" if str(count_mode or "per_video").strip() == "total" else "per_video"
     save_mode_clean = str(save_mode or "replace_selected").strip()
     if save_mode_clean not in ("replace_selected", "append", "replace_all"):
@@ -1422,14 +1458,19 @@ def extract_best_photos(
     except (TypeError, ValueError):
         ms_val = 7.5
     min_score = 0.0 if ms_val <= 0.0 else round(max(5.0, min(9.5, ms_val)), 1)
-    focus = focus if focus in ("auto", "portrait", "scenic") else "auto"
+    taste = {"couple":"Ưu tiên tương tác tự nhiên giữa hai người.",
+             "family":"Ưu tiên khoảnh khắc gia đình, kiểm tra biểu cảm tất cả gương mặt.",
+             "candid":"Ưu tiên cảm xúc tự nhiên, tránh miệng đang nói dở.",
+             "travel":"Cân bằng người và địa điểm, đa dạng bối cảnh.",
+             "cinema":"Ưu tiên ánh sáng, chiều sâu và bố cục điện ảnh."}.get(focus,"")
+    scan_focus = focus if focus in ("portrait", "scenic") else "auto"
 
     videos = _collect_source_videos(project_root, selected_clips=selected_clips)
     if not videos:
         raise RuntimeError("Không có video thô nào trong `02_video_tho` để trích xuất ảnh đẹp.")
 
     _rep(5, "Đang khởi tạo bộ chấm nét, ổn định dáng & Sổ tay Gu Ảnh...")
-    rules_text = load_photo_taste_rules()
+    rules_text = load_photo_taste_rules() + "\n" + taste + "\nMỗi khoảnh khắc chỉ lấy một dáng, ưu tiên đa dạng cảnh và biểu cảm."
     ws_tmp = project_root / "04_workspace" / "_best_photos_tmp"
 
     selected_entries: list[tuple[dict[str, Any], float, str, str]] = []
@@ -1438,144 +1479,80 @@ def extract_best_photos(
     ai_channel = "local"
     ai_note = ""
 
-    if count_mode == "per_video":
-        total_v = len(videos)
-        used_stems: dict[str, int] = {}
-        for v_idx, (vp, rel_name) in enumerate(videos, start=1):
-            base_pct = 6 + int(round((v_idx - 1) / float(max(1, total_v)) * 66))
-            _rep(base_pct, f"Video {v_idx}/{total_v}: Đang lọc ứng viên {vp.name}...")
-            pool_size = min(18, max(9, count * 3)) if use_ai else count
-            clip_cands, clip_back_view = _collect_candidates(
-                [(vp, rel_name)],
-                pool_size=pool_size,
-                focus=focus,
-                progress_cb=None,
-            )
-            if not clip_cands:
-                continue
-
-            base_stem = _sanitize_clip_stem(rel_name)
-            seen_cnt = used_stems.get(base_stem, 0) + 1
-            used_stems[base_stem] = seen_cnt
-            clip_stem = base_stem if seen_cnt == 1 else f"{base_stem}_{seen_cnt}"
-
-            by_cid = {int(c["cid"]): c for c in clip_cands}
-            clip_picks: list[tuple[dict[str, Any], float, str]] = []
-            if use_ai:
-                _rep(base_pct + int(round(33 / float(max(1, total_v)))), f"Video {v_idx}/{total_v}: AI đang soi {len(clip_cands)} ứng viên từ {vp.name}...")
-                picks, c_ai_used, c_ai_ch, c_ai_note = _select_with_ai(
-                    clip_cands,
-                    count=count,
-                    focus=focus,
-                    min_score=min_score,
-                    is_back_view=clip_back_view,
-                    rules_text=rules_text,
-                    gemini_api_key=gemini_api_key,
-                    gemini_model=gemini_model,
-                    agy_fallback=agy_fallback,
-                    tmp_dir=ws_tmp,
-                )
-                if c_ai_used:
-                    ai_used = True
-                    ai_channel = c_ai_ch
-                elif c_ai_note and not ai_note:
-                    ai_note = c_ai_note
-
-                seen_cids: set[int] = set()
-                for pk in sorted(picks, key=lambda x: float(x.get("score") or 0.0), reverse=True):
-                    cid = int(pk["id"])
-                    sc_val = float(pk["score"])
-                    if c_ai_used and min_score > 0 and sc_val < min_score:
-                        continue
-                    if cid in by_cid and cid not in seen_cids:
-                        seen_cids.add(cid)
-                        clip_picks.append((by_cid[cid], sc_val, str(pk.get("reason") or "")))
-                        if len(clip_picks) >= count:
-                            break
-                if (not c_ai_used or min_score <= 0) and len(clip_picks) < min(count, len(clip_cands)):
-                    for c in sorted(clip_cands, key=lambda x: x["local_score"], reverse=True):
-                        if int(c["cid"]) in seen_cids:
-                            continue
-                        seen_cids.add(int(c["cid"]))
-                        loc_score = round(min(8.8, max(5.5, 5.2 + c["local_score"] * 3.8)), 1)
-                        clip_picks.append((c, loc_score, "Nét ổn định, bố cục hài hòa (bổ sung Local)"))
-                        if len(clip_picks) >= count:
-                            break
-                if c_ai_used and min_score > 0 and not clip_picks:
-                    skipped_clips.append(vp.name)
-            else:
-                for c in sorted(clip_cands, key=lambda x: x["local_score"], reverse=True)[:count]:
-                    loc_score = round(min(9.0, max(5.8, 5.4 + c["local_score"] * 3.8)), 1)
-                    if min_score <= 0 or loc_score >= min_score:
-                        clip_picks.append((c, loc_score, "Nét cao, dáng ổn định & sáng đẹp (Offline)"))
-
-            for sub_idx, (cand, sc, reason) in enumerate(clip_picks, start=1):
-                fname = f"{clip_stem}_{sub_idx:02d}.jpg"
-                selected_entries.append((cand, sc, reason, fname))
-    else:
-        pool_size = min(27, max(12, count * 2 + 4)) if use_ai else count
-        candidates, any_back_view = _collect_candidates(videos, pool_size=pool_size, focus=focus, progress_cb=progress_cb)
+    reserves = set()
+    locked = {(p.get("clip_rel"),p.get("timestamp_sec")) for p in load_best_photos_state(project_root)["photos"]
+              if p.get("selection")=="favorite" or save_mode=="append"}
+    groups = [[v] for v in videos] if count_mode == "per_video" else [videos]
+    for gi, group in enumerate(groups):
+        album = count_mode == "total"
+        limit = max(18, count * 3, len(group)) if album else max(9,count*2)
+        _rep(6 + int(64*gi/len(groups)), f"Đang xét nhóm {gi+1}/{len(groups)}")
+        candidates, back = _collect_candidates(group,pool_size=limit,focus=scan_focus,
+                                                progress_cb=progress_cb if album else None)
         if not candidates:
-            raise RuntimeError("Không đọc được khung hình hợp lệ nào từ các video.")
-        by_cid = {int(c["cid"]): c for c in candidates}
-        clip_picks = []
-        if use_ai:
-            _rep(54, f"Đang gửi {len(candidates)} ảnh ứng viên cho AI Vision soi kỹ...")
-            picks, ai_used, ai_channel, ai_note = _select_with_ai(
-                candidates,
-                count=count,
-                focus=focus,
-                min_score=min_score,
-                is_back_view=any_back_view,
-                rules_text=rules_text,
-                gemini_api_key=gemini_api_key,
-                gemini_model=gemini_model,
-                agy_fallback=agy_fallback,
-                tmp_dir=ws_tmp,
-            )
-            seen_cids = set()
-            for pk in sorted(picks, key=lambda x: float(x.get("score") or 0.0), reverse=True):
-                cid = int(pk["id"])
-                sc_val = float(pk["score"])
-                if ai_used and min_score > 0 and sc_val < min_score:
+            continue
+        target = count + (min(6,count//2) if album and min_score else 0)
+        winners = []
+        # Each distinct clip gets a chance, including those at the end of the project.
+        for start in range(0,len(candidates),27):
+            batch = candidates[start:start+27]
+            picks, used, channel, note = [], False, "local", ""
+            if use_ai:
+                _rep(50 + int(20*start/len(candidates)) if album else 6+int(64*gi/len(groups)),
+                     f"AI xét ảnh {start+1}–{start+len(batch)} / {len(candidates)}")
+                picks, used, channel, note = _select_with_ai(batch,count=min(target,len(batch)),
+                    focus=scan_focus,min_score=min_score,is_back_view=back,rules_text=rules_text,
+                    gemini_api_key=gemini_api_key,gemini_model=gemini_model,agy_fallback=agy_fallback,tmp_dir=ws_tmp)
+                if used:
+                    ai_used, ai_channel = True, channel
+                elif not ai_note:
+                    ai_note = "Một số ảnh chỉ được chấm kỹ thuật local. Chưa xác nhận biểu cảm."
+            scores = {int(pk["id"]):pk for pk in picks}
+            for c in batch:
+                pk = scores.get(c["cid"])
+                if used and not pk and min_score:
                     continue
-                if cid in by_cid and cid not in seen_cids:
-                    seen_cids.add(cid)
-                    clip_picks.append((by_cid[cid], sc_val, str(pk.get("reason") or "")))
-                    if len(clip_picks) >= count:
-                        break
-            if (not ai_used or min_score <= 0) and len(clip_picks) < min(count, len(candidates)):
-                for c in sorted(candidates, key=lambda x: x["local_score"], reverse=True):
-                    if int(c["cid"]) in seen_cids:
-                        continue
-                    seen_cids.add(int(c["cid"]))
-                    loc_score = round(min(8.8, max(5.5, 5.2 + c["local_score"] * 3.8)), 1)
-                    clip_picks.append((c, loc_score, "Ảnh sắc nét, cân bằng sáng (bổ sung Local)"))
-                    if len(clip_picks) >= count:
-                        break
-        else:
-            for c in sorted(candidates, key=lambda x: x["local_score"], reverse=True)[:count]:
-                loc_score = round(min(9.0, max(5.8, 5.4 + c["local_score"] * 3.8)), 1)
-                if min_score <= 0 or loc_score >= min_score:
-                    clip_picks.append((c, loc_score, "Độ nét cao, cân bằng sáng & bố cục tốt (Offline)"))
-
-        for rank_idx, (cand, sc, reason) in enumerate(clip_picks, start=1):
-            selected_entries.append((cand, sc, reason, f"photo_{rank_idx:02d}.jpg"))
+                if used and pk:
+                    score, reason = float(pk["score"]), str(pk.get("reason") or "")
+                else:
+                    score = round(min(9.0,max(5.8,5.4+c["local_score"]*3.8)),1)
+                    reason = "Local · độ nét, ánh sáng và bố cục"
+                if min_score <= score <= 10 and (c["clip_rel"],c["timestamp_sec"]) not in locked:
+                    winners.append((c,score,reason))
+        # Compare finalists across batches once, bounded to three sheets.
+        winners.sort(key=lambda x:x[1],reverse=True)
+        if use_ai and album and len(candidates)>27 and count<len(winners) and target<=27 and ai_used:
+            finalists = winners[:27]
+            picks, used, _, _ = _select_with_ai([v[0] for v in finalists],count=target,
+                focus=scan_focus,min_score=min_score,is_back_view=back,rules_text=rules_text,
+                gemini_api_key=gemini_api_key,gemini_model=gemini_model,agy_fallback=agy_fallback,tmp_dir=ws_tmp)
+            if used and min_score:
+                scores = {int(pk["id"]):pk for pk in picks if min_score<=float(pk["score"])<=10}
+                winners = [(c,float(scores[c["cid"]]["score"]),str(scores[c["cid"]].get("reason","")))
+                           for c,_,_ in finalists if c["cid"] in scores]
+                winners.sort(key=lambda x:x[1],reverse=True)
+        if not winners and not album:
+            skipped_clips.append(group[0][0].name)
+        for idx,(c,score,reason) in enumerate(winners[:target]):
+            stem = "photo" if album else _sanitize_clip_stem(c["clip_rel"])
+            if idx >= count:
+                reserves.add(id(c))
+            selected_entries.append((c,score,reason,f"{stem}_{idx+1:02d}.jpg"))
 
     if skipped_clips:
         skip_msg = f"Đã bỏ qua {len(skipped_clips)} clip không đạt >= {min_score:.1f}đ ({', '.join(skipped_clips[:3])}{'...' if len(skipped_clips) > 3 else ''})"
         ai_note = f"{ai_note} · {skip_msg}".strip(" ·") if ai_note else skip_msg
 
     if not selected_entries:
-        if min_score > 0 and ai_used:
+        if min_score > 0 or locked:
             prev_st = load_best_photos_state(project_root)
-            zero_msg = f"Không có ảnh nào đạt ngưỡng >= {min_score:.1f}đ (đã giữ nguyên ảnh cũ). Thử hạ 'Độ gắt lọc ảnh' nếu muốn lấy thêm."
+            zero_msg = f"Không có ảnh mới đạt ngưỡng {min_score:.1f}đ. Đã giữ nguyên ảnh cũ."
             _rep(100, zero_msg)
             return {
                 "ok": True,
                 "new_count": 0,
                 **prev_st,
-                "ai_used": True,
+                "ai_used": ai_used,
                 "ai_channel": ai_channel,
                 "ai_note": zero_msg,
                 "min_score": float(min_score),
@@ -1616,32 +1593,13 @@ def extract_best_photos(
     prev_state = load_best_photos_state(project_root)
     prev_photos = list(prev_state.get("photos") or [])
 
-    if save_mode == "replace_all":
-        for old_jpg in out_dir.glob("*.jpg"):
-            old_jpg.unlink(missing_ok=True)
-        for sub_d in (orig_dir, thumbs_dir):
-            if sub_d.exists():
-                for old_sub in sub_d.glob("*.jpg"):
-                    old_sub.unlink(missing_ok=True)
-        kept_photos: list[dict[str, Any]] = []
-    elif save_mode == "replace_selected":
-        processed_keys = {rel.lower() for _, rel in videos} | {p.name.lower() for p, _ in videos}
-        kept_photos = []
-        for old_item in prev_photos:
-            old_fn = Path(str(old_item.get("filename") or "")).name
-            c_rel = str(old_item.get("clip_rel") or "").replace("\\", "/").strip().lower()
-            c_name = str(old_item.get("clip_name") or "").strip().lower()
-            if (c_rel and c_rel in processed_keys) or (c_name and c_name in processed_keys):
-                if old_fn:
-                    (out_dir / old_fn).unlink(missing_ok=True)
-                    (orig_dir / old_fn).unlink(missing_ok=True)
-                    (thumbs_dir / old_fn).unlink(missing_ok=True)
-            else:
-                kept_photos.append(dict(old_item))
-    else:  # append
-        kept_photos = [dict(x) for x in prev_photos]
-
-    used_names: set[str] = {str(x.get("filename") or "").lower() for x in kept_photos if x.get("filename")}
+    processed = {c["clip_rel"].lower() for c,_,_,_ in selected_entries}
+    kept_photos, replaced = [], []
+    for old in prev_photos:
+        replace = save_mode == "replace_all" or (save_mode == "replace_selected" and
+                    str(old.get("clip_rel") or "").lower() in processed)
+        (replaced if replace and old.get("selection") != "favorite" else kept_photos).append(old)
+    used_names = {p.name.lower() for folder in (out_dir,orig_dir,thumbs_dir) for p in folder.glob("*.jpg")}
     unique_entries: list[tuple[dict[str, Any], float, str, str]] = []
     for cand, sc, reason, raw_fname in selected_entries:
         unique_entries.append((cand, sc, reason, _unique_photo_filename(raw_fname, used_names)))
@@ -1676,11 +1634,10 @@ def extract_best_photos(
                     fi,
                     total_frames=total_frames,
                     face_engine=peak_face_eng,
-                    radius=5,
+                    radius=0,
                 )
                 if full_frame is None:
-                    full_frame = cand["tile"]
-                    picked_fi = fi
+                    raise RuntimeError("Không đọc lại được frame đã chọn. Giữ nguyên album cũ.")
                 if apply_privacy and (priv_face_eng is not None or priv_plate_eng is not None):
                     _apply_privacy_to_single_frame(
                         cv2,
@@ -1712,6 +1669,7 @@ def extract_best_photos(
                     now_item_ts = int(time.time())
                     extracted_by_rank[rank] = {
                         "filename": fname,
+                        "selection": "reserve" if id(cand) in reserves else "picked",
                         "rank": int(rank),
                         "score": float(sc),
                         "reason": reason,
@@ -1732,7 +1690,9 @@ def extract_best_photos(
             cap.release()
 
     new_photos = [extracted_by_rank[r] for r in sorted(extracted_by_rank.keys())]
-    photos_out = kept_photos + new_photos
+    if len(new_photos) != len(selected_entries):
+        raise RuntimeError("Xuất ảnh chưa đủ. Giữ nguyên album cũ.")
+    photos_out = new_photos + kept_photos
     for idx_r, p_item in enumerate(photos_out, start=1):
         p_item["rank"] = int(idx_r)
     state_data = {
@@ -1749,5 +1709,13 @@ def extract_best_photos(
         "photos": photos_out,
     }
     _write_manifest(project_root, state_data)
+    for old in replaced:
+        for folder in (out_dir,orig_dir,thumbs_dir):
+            file = folder / old["filename"]
+            if file.suffix.lower() == ".jpg" and file.resolve().parent == folder and file.is_file():
+                try:
+                    file.unlink()
+                except OSError:
+                    pass
     _rep(100, f"Hoàn tất! Thêm {len(new_photos)} ảnh (tổng {len(photos_out)} ảnh đẹp).")
-    return {"ok": True, "new_count": len(new_photos), **state_data}
+    return {"ok": True, "new_count": len(new_photos)-len(reserves), "reserve_count":len(reserves), **state_data}

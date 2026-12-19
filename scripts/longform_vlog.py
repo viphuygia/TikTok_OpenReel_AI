@@ -5397,7 +5397,7 @@ def _pick_context_emoji(txt: str, fallback: str = "🔥") -> str:
         (r"delay|trễ|chờ|đợi|sảnh chờ", "😮"),
         (r"máy bay|sân bay|bay|hạ cánh|cất cánh", "🚀"),
         (r"trạm sạc|sạc pin|vf3|điện", "⚡"),
-        (r"cầu|lái xe|xe |ô tô|đường|trả xe|cao tốc", "🚗"),
+        (r"cầu|lái xe|xe|ô tô|đường|trả xe|cao tốc", "🚗"),
         (r"phở|bún|cơm|món|ăn|quán|nhà hàng", "🍜"),
         (r"cà phê|cafe|trà sữa", "☕"),
         (r"mưa|ướt|dầm", "💧"),
@@ -5408,151 +5408,9 @@ def _pick_context_emoji(txt: str, fallback: str = "🔥") -> str:
         (r"bill|tiền|thanh toán|giá", "💸"),
     )
     for pat, em in rules:
-        if re.search(pat, low):
+        if re.search(r"(?<!\w)(?:"+pat+r")(?!\w)", low):
             return em
     return fallback if (fallback and fallback != "✨") else "🔥"
-
-
-def _fill_chapter_visual_cue_gaps(
-    cue_items: list[dict[str, Any]],
-    ch: dict[str, Any],
-    ci: int,
-    c_idx: int,
-    ch_len: float,
-    stk_mode: str,
-    stk: dict[str, Any] | None = None,
-) -> list[dict[str, Any]]:
-    """Top up visual cues across uncovered chapter intervals with rotating variants and contextual emojis."""
-    out = [dict(c) for c in (cue_items or []) if isinstance(c, dict)]
-    mode = str(stk_mode or "normal").strip().lower()
-    if mode == "rich" and ch_len >= 18.0:
-        desired_min = min(6, max(3, int(round(ch_len / 13.0))))
-    elif mode == "normal" and ch_len >= 24.0:
-        desired_min = min(4, max(2, int(round(ch_len / 20.0))))
-    else:
-        desired_min = 0
-    if len(out) >= desired_min:
-        return out
-
-    ch_title_clean = str(ch.get("chapter_title") or f"PHẦN {c_idx}").strip()
-    ch_sub_clean = str(ch.get("chapter_subtitle") or "").strip()
-    raw_blocks = [b for b in (ch.get("narration_blocks") or []) if isinstance(b, dict) and str(b.get("text") or "").strip()]
-    ch_text_all = " ".join(str(b.get("text") or "") for b in raw_blocks)
-    ch_ctx_low = f"{ch_title_clean} {ch_sub_clean} {ch_text_all}".lower()
-
-    existing_ratios = [
-        float(c.get("offset_ratio"))
-        for c in out
-        if c.get("offset_ratio") is not None
-    ]
-    slot_pool = [0.18, 0.33, 0.48, 0.63, 0.77, 0.88]
-    chosen_slots: list[float] = []
-    need = desired_min - len(out)
-    for cand_r in slot_pool:
-        if len(chosen_slots) >= need:
-            break
-        all_taken = existing_ratios + chosen_slots
-        if not all_taken or min(abs(cand_r - er) for er in all_taken) >= 0.14:
-            chosen_slots.append(cand_r)
-    if len(chosen_slots) < need:
-        remaining = [r for r in slot_pool if r not in chosen_slots]
-        remaining.sort(
-            key=lambda r: min((abs(r - er) for er in (existing_ratios + chosen_slots)), default=1.0),
-            reverse=True,
-        )
-        chosen_slots.extend(remaining[: need - len(chosen_slots)])
-
-    variant_ring = ["route_tracker", "context_note", "reaction_bubble", "rating_card"]
-    pos_ring = ["top-left", "top-right", "center-left", "center-right"]
-    last_var = str(out[-1].get("variant") or "") if out else ""
-    has_route_kw = bool(re.search(r"bay|sân bay|hạ cánh|lái xe|vf3|đường|ra huế|đà nẵng|sài gòn|cầu|trả xe|->", ch_ctx_low))
-    has_incident_kw = bool(re.search(r"delay|trễ|chờ|mệt|kẹt xe|toang|hư|sự cố|mưa to|ướt nhẹp", ch_ctx_low))
-
-    for ex_i, ex_rat in enumerate(chosen_slots):
-        nearest_blk = (
-            min(raw_blocks, key=lambda b: abs(float(b.get("offset_ratio") or 0.5) - ex_rat))
-            if raw_blocks
-            else None
-        )
-        blk_anchor_sec = (
-            round(float(nearest_blk["anchor_sec"]), 2)
-            if (nearest_blk and nearest_blk.get("anchor_sec") is not None)
-            else None
-        )
-        blk_txt = str((nearest_blk or {}).get("text") or ch_sub_clean or ch_title_clean).strip()
-        blk_words = blk_txt.split()
-        snip_short = " ".join(blk_words[:5]) + ("..." if len(blk_words) > 5 else "")
-        snip_med = " ".join(blk_words[:8]) + ("..." if len(blk_words) > 8 else "")
-        em_ctx = _pick_context_emoji(f"{blk_txt} {ch_title_clean}", fallback=str((stk or {}).get("emoji") or "🔥"))
-        pos_a = pos_ring[(ci + len(out) + ex_i) % len(pos_ring)]
-
-        pick_var = variant_ring[(ci + ex_i) % len(variant_ring)]
-        if pick_var == "route_tracker" and not has_route_kw:
-            pick_var = "context_note"
-        if pick_var == "rating_card" and has_incident_kw:
-            pick_var = "reaction_bubble"
-        if pick_var == last_var:
-            pick_var = variant_ring[(variant_ring.index(pick_var) + 1) % len(variant_ring)]
-            if pick_var == "route_tracker" and not has_route_kw:
-                pick_var = "context_note"
-            if pick_var == "rating_card" and has_incident_kw:
-                pick_var = "reaction_bubble"
-        last_var = pick_var
-
-        if pick_var == "route_tracker":
-            if "sài gòn" in ch_ctx_low and ("đà nẵng" in ch_ctx_low or "sân bay" in ch_ctx_low):
-                rt_lbl = "Đà Nẵng → Sài Gòn"
-            elif "sân bay" in ch_ctx_low:
-                rt_lbl = "Trung tâm → Sân bay"
-            elif "cầu" in ch_ctx_low or "vf3" in ch_ctx_low:
-                rt_lbl = "Lộ trình VF3"
-            else:
-                rt_lbl = ch_title_clean[:28]
-            syn_cue: dict[str, Any] = {
-                "variant": "route_tracker",
-                "emoji": "🚀" if re.search(r"bay|sân bay", f"{blk_txt} {ch_ctx_low}".lower()) else "🚗",
-                "label": rt_lbl,
-                "sublabel": snip_short or ch_sub_clean or "Di chuyển thực tế",
-                "position": pos_a,
-                "show_arrow": False,
-                "offset_ratio": ex_rat,
-            }
-        elif pick_var == "rating_card":
-            syn_cue = {
-                "variant": "rating_card",
-                "emoji": "🏆" if not re.search(r"ăn|quán|bún|cafe", ch_ctx_low) else "🍜",
-                "label": ch_title_clean[:28],
-                "sublabel": "⭐ 9.5/10 · ĐIỂM NHẤN TẬP NÀY",
-                "position": pos_a,
-                "show_arrow": False,
-                "offset_ratio": ex_rat,
-            }
-        elif pick_var == "context_note":
-            syn_cue = {
-                "variant": "context_note",
-                "emoji": em_ctx,
-                "label": snip_med or ch_sub_clean or ch_title_clean,
-                "sublabel": ch_title_clean[:24],
-                "position": pos_a,
-                "show_arrow": False,
-                "offset_ratio": ex_rat,
-            }
-        else:
-            syn_cue = {
-                "variant": "reaction_bubble",
-                "emoji": em_ctx,
-                "label": snip_med or ch_sub_clean or ch_title_clean,
-                "sublabel": ch_title_clean[:24],
-                "position": pos_a,
-                "show_arrow": False,
-                "offset_ratio": ex_rat,
-            }
-        if blk_anchor_sec is not None:
-            syn_cue["at_sec"] = blk_anchor_sec
-        out.append(syn_cue)
-
-    out.sort(key=lambda item: float(item.get("offset_ratio") or 0.5))
-    return out
 
 
 def _resolve_vibe_overlay_asset(content_vibe: str) -> tuple[Path | None, float]:
@@ -5753,6 +5611,102 @@ def _speaker_turn_sticker_windows(
     return windows
 
 
+def reaction_library(mode):
+    if mode not in ("auto","reaction"):
+        return []
+    import sticker_studio as ss
+    return [item for item in ss.list_custom_stickers()
+            if item.get("reaction",{}).get("enabled") and item["kind"] in ("diecut","animated")
+            and (item["kind"]=="diecut" or item.get("render_video_url"))
+            and (mode=="auto" or item["reaction"].get("role")!="meme")
+            and re.fullmatch(r"[\w.-]+",item["filename"])]
+
+
+def _context_cues(cues, ch, start, end, density, captions, library, blocked, history, vibe):
+    """Preserve authored shots. Fill free windows only when the local context supports it."""
+    length = end-start
+    spacing = {"subtle":23,"normal":12,"rich":7,"meme":5}.get(density,12)
+    budget = max(1,round(length/spacing))
+    def when(c):
+        for k in ("at_sec","start_sec"):
+            if c.get(k) is not None and start<=float(c[k])<end:
+                return float(c[k])
+        return start+length*float(c.get("offset_ratio") or .45)
+    rows = []
+    for r in captions or []:
+        if isinstance(r,(list,tuple)) and len(r)>=3 and start<=float(r[0])<end:
+            rows.append((float(r[0]),str(r[2])))
+    if not rows and not captions:
+        for b in ch.get("narration_blocks") or []:
+            if isinstance(b,dict) and b.get("anchor_sec") is not None and start<=float(b["anchor_sec"])<end:
+                rows.append((float(b["anchor_sec"]),str(b.get("text") or "")))
+    rows.sort()
+    context = " ".join([str(ch.get("chapter_title","")),str(ch.get("chapter_subtitle","")),vibe,*[t for _,t in rows]]).lower()
+    serious = re.search(r"đám giỗ|đám tang|tưởng niệm|tang lễ|qua đời|mất mát|chia buồn|trang nghiêm|funeral|condolence",context)
+    if serious:
+        library = []
+        budget = min(budget,max(1,round(length/23)))
+    scheduled = []
+    def free(t,d):
+        return start+4<=t and t+d<=end-.4 and all(
+            t+d+.8<=a or t>=a+dur+.8 for a,dur,_ in scheduled)
+    def match(words,text):
+        return any(len(key.strip())>=2 and re.search(r"(?<!\w)"+re.escape(key.strip().lower())+r"(?!\w)",text)
+                   for key in words.split(","))
+    def add(t,d,c):
+        scheduled.append((t,d,dict(c,at_sec=t,duration_sec=d,offset_ratio=(t-start)/length)))
+    # Keep explicit visual evidence, never slide an arrow to a later shot.
+    for c in sorted(cues,key=when):
+        if len(scheduled)>=budget:
+            break
+        t = when(c)
+        d = max(2,min(4.5,float(c.get("duration_sec") or 3.2)))
+        if free(t,d) and not any(t<b and t+d>a for a,b in blocked):
+            add(t,d,{k:v for k,v in c.items() if k not in ("reactionSrc","micro","motion")})
+    choices = []
+    evidence = rows or [(when(c),str(c.get("label") or "")) for c in cues if c.get("at_sec") is not None]
+    for t,text in evidence:
+        low = text.lower()
+        for it in library:
+            meta = it["reaction"]
+            if (match(meta["triggers"],low) and not match(meta["avoid"],context)
+                    and not any(t<b and t+1.65>a for a,b in blocked)):
+                choices.append((t,it))
+    used = 0
+    for t,it in choices:
+        if used>=max(1,round(budget*.24)) or not free(t,1.65):
+            continue
+        key = it["id"]
+        if t-history.get(key,-100)<24 or t-history.get("_last",-100)<10:
+            continue
+        if len(scheduled)>=budget:
+            break
+        meta = it["reaction"]
+        src = it.get("render_video_url") or it["url"]
+        motion = meta.get("motion") or {"pop_shake":"shock","float_sway":"peek","talk_bob":"tilt",
+                    "tape_scrapbook":"snapshot","bounce_squash":"pop"}.get(it["effect"],"hide")
+        add(t,1.65,dict(variant="free_pop",reactionSrc=src.lstrip("/"),motion=motion,
+                        position="top-left" if history.get("_side")!="top-left" else "top-right"))
+        history["_side"]=scheduled[-1][2]["position"]
+        history[key]=history["_last"]=t
+        used+=1
+    # Prefer evidenced sound bites. Use the largest open gap first.
+    pool = [(t,_pick_context_emoji(text,fallback=" ")) for t,text in rows]
+    if not rows:
+        pool = [(when(c),str(c.get("emoji") or "")) for c in (ch.get("visual_cues") or []) if isinstance(c,dict)]
+    pool = [(t,em) for t,em in pool if em.strip() and free(t,1.45)]
+    while len(scheduled)<budget and pool and not serious:
+        t,em = max(pool,key=lambda pair:min([pair[0]-start,end-pair[0]]+[abs(pair[0]-a) for a,_,_ in scheduled]))
+        pool.remove((t,em))
+        if not em.strip() or any(t<b and t+1.45>a for a,b in blocked) or not free(t,1.45) or any(abs(t-a)<spacing*.52 for a,_,_ in scheduled):
+            continue
+        if any(c.get("emoji")==em and abs(t-a)<16 for a,_,c in scheduled):
+            continue
+        add(t,1.45,dict(variant="floating_lottie",emoji=em,label="",show_arrow=False,
+                         position="top-left" if len(scheduled)%2 else "top-right",micro=True))
+    return [cue for _,_,cue in sorted(scheduled,key=lambda x:x[0])]
+
+
 def render_vlog_remotion_overlays(
     plan: dict[str, Any],
     chapter_script: dict[str, Any],
@@ -5761,6 +5715,7 @@ def render_vlog_remotion_overlays(
     channel_name: str = "VLOG JOURNAL",
     sticker_density: str = "normal",
     sticker_style: str = "pill_minimal",
+    sticker_reactions: str = "off",
     disclaimer_text: str = "",
     skip_intro_overlay: bool = False,
     series_badge: str = "",
@@ -5957,6 +5912,14 @@ def render_vlog_remotion_overlays(
     # 2. Chapter Cards & Contextual Animated Stickers
     chapters_list = chapter_script.get("chapters") or []
     stk_mode = str(sticker_density or "normal").strip().lower()
+    reaction_history = {}
+    speaker_busy = []
+    library = reaction_library(sticker_reactions) if stk_mode!="off" else []
+    if speaker_windows and speaker_badge_style != "off" and len({r[2] for r in speaker_windows if len(r)>=3})>1:
+        library = [it for it in library if it["id"] not in (speaker_a_sticker,speaker_b_sticker)]
+        if speaker_badge_style == SPARSE_SPEAKER_BADGE_STYLE:
+            pops = _select_speaker_pop_moments(plan,speaker_windows,caption_sentences or [])
+            speaker_busy = [(p["start_sec"]-.4,p["start_sec"]+p["duration_sec"]+.4) for p in pops]
     for ci, ch in enumerate(chapters_list):
         c_idx = int(ch.get("index") or 1)
         ch_start = float(ch.get("start_sec") or 0.0)
@@ -5992,8 +5955,8 @@ def render_vlog_remotion_overlays(
         stk_style = str(sticker_style or "pill_minimal").strip().lower()
         if stk_style not in {"pill_minimal", "ai_director_rich", "hybrid", "ai_vision_pointer", "ai_pop_sticker"}:
             stk_style = "pill_minimal"
-        if stk_mode != "off" and (ch_end - ch_start) >= 10.0:
-            if stk_style == "pill_minimal":
+        if stk_mode != "off" and (min(ch_end,main_en-6) - ch_start) >= 10.0:
+            if stk_style == "pill_minimal" and not library and stk_mode=="subtle":
                 stk_eff = stk
                 if not stk_eff:
                     _vc0 = next((c for c in (ch.get("visual_cues") or []) if isinstance(c, dict)), None)
@@ -6029,8 +5992,10 @@ def render_vlog_remotion_overlays(
                         )
             else:
                 raw_cues = [c for c in (ch.get("visual_cues") or []) if isinstance(c, dict)]
+                if stk_style=="pill_minimal":
+                    raw_cues=[dict(stk or {},variant="pill",offset_ratio=.32)]
                 if not raw_cues:
-                    fb_variants = ["context_note", "reaction_bubble", "route_tracker", "rating_card", "free_pop"]
+                    fb_variants = ["context_note", "reaction_bubble", "free_pop"]
                     fb_positions = ["center-left", "bottom-left", "center-right", "top-right"]
                     n_blocks = ch.get("narration_blocks") or []
                     b_snip = ""
@@ -6072,7 +6037,7 @@ def render_vlog_remotion_overlays(
                         c0["offset_ratio"] = max(0.62, float(c0.get("offset_ratio") or 0.68))
                         cue_items.append(c0)
                 else:
-                    max_cues = 7 if stk_mode == "rich" else (4 if stk_mode == "normal" else 1)
+                    max_cues = 7 if stk_mode in ("rich","meme") else (4 if stk_mode == "normal" else 1)
                     cue_items = raw_cues[:max_cues]
                     if stk_style == "ai_vision_pointer" and cue_items:
                         ptr_presets = [(58.0, 62.0), (42.0, 56.0), (64.0, 52.0), (46.0, 64.0)]
@@ -6110,37 +6075,17 @@ def render_vlog_remotion_overlays(
                         cue_items = pop_items
 
                 # Auto-fill uncovered chapter intervals (especially long chapters or rich mode)
-                ch_len = ch_end - ch_start
-                cue_items = _fill_chapter_visual_cue_gaps(cue_items, ch, ci, c_idx, ch_len, stk_mode, stk)
+                cue_items = _context_cues(cue_items,ch,ch_start,min(ch_end,main_en-6),stk_mode,
+                    caption_sentences,library,speaker_busy,reaction_history,str(vd.get("content_vibe","")))
 
                 prev_stk_end = 0.0
                 for s_i, cue in enumerate(cue_items):
-                    off_r = float(cue.get("offset_ratio") or (0.36 + s_i * 0.34))
-                    try:
-                        cue_dur = round(max(2.0, min(5.5, float(cue.get("duration_sec") or 4.2))), 2)
-                    except Exception:
-                        cue_dur = 4.2
-                    if cue.get("at_sec") is not None:
-                        try:
-                            at_s = float(cue["at_sec"])
-                        except Exception:
-                            at_s = -1.0
-                        if (ch_start - 1.0) <= at_s <= (ch_end - 1.2):
-                            stk_t = max(place_t + 2.8, at_s + 0.15)
-                        else:
-                            stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * off_r)
-                    elif cue.get("start_sec") is not None and cue.get("end_sec") is not None:
-                        c_s = float(cue["start_sec"])
-                        c_e = float(cue["end_sec"])
-                        stk_t = max(place_t + 3.6, c_s)
-                        if c_e - stk_t >= 1.8:
-                            cue_dur = round(max(2.0, min(5.5, c_e - stk_t)), 2)
-                        else:
-                            stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * off_r)
-                    else:
-                        stk_t = max(place_t + 3.8 + s_i * 5.2, ch_start + (ch_end - ch_start) * off_r)
-                    if prev_stk_end > 0.0:
-                        stk_t = max(stk_t, prev_stk_end + 0.8)
+                    cue_dur = round(float(cue["duration_sec"]),2)
+                    stk_t = round(float(cue["at_sec"]),2)
+                    if stk_t < place_t+3.5:
+                        continue
+                    if stk_t+cue_dur > min(ch_end,total_dur-5.5) or (prev_stk_end and stk_t < prev_stk_end+.75):
+                        continue
                     if stk_t < min(ch_end - 1.5, total_dur - 5.5):
                         prev_stk_end = stk_t + cue_dur
                         cue_pos = str(cue.get("position") or "center-left").strip()
@@ -6156,6 +6101,9 @@ def render_vlog_remotion_overlays(
                         _render_one(
                             "VlogStickerOverlay",
                             {
+                                "reactionSrc":cue.get("reactionSrc",""),
+                                "motion":cue.get("motion",""),
+                                "micro":bool(cue.get("micro")),
                                 "emoji": cue_em,
                                 "label": cue_lbl,
                                 "sublabel": str(cue.get("sublabel") or ""),

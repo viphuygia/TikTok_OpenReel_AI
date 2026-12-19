@@ -27,6 +27,10 @@ class Production21(v2.DirectorTests):
                 tools = b.dispatch("session", {"jsonrpc":"2.0","method":"tools/list","id":1})["result"]["tools"]
                 names = {tool["name"] for tool in tools}
                 self.assertEqual(len(names), len(tools))
+                for tool in tools:
+                    if tool["name"] in ("start_production_job","submit_production_bundle","preview_production"):
+                        opts = tool["inputSchema"]["properties"]["options"]["properties"]
+                        self.assertEqual("sticker_reactions" in opts,"assets" not in disabled)
                 listing=b.dispatch("session",dict(jsonrpc="2.0",id=2,method="resources/list"))
                 if "assets" in disabled:
                     self.assertIn("error",listing)
@@ -53,13 +57,56 @@ class Production21(v2.DirectorTests):
                 self.assertEqual("submit_production_bundle" in names,
                                  not disabled & {"control","projects","plans"})
                 if not disabled or disabled == {"assets","internet"}:
-                    self.assertEqual(len(names), 44 if disabled else 58)
+                    self.assertEqual(len(names), 44 if disabled else 61)
+
+    def test_scoped_smb_links(self):
+        api=v2.api
+        with patch.object(api,"PROJECT_ROOT",self.root.parent.parent), \
+                patch.object(api,"_query_smb_share_path",return_value=str(self.root.parent)) as share, \
+                patch.object(api,"get_lan_addresses",return_value=("192.168.1.4",["http://192.168.1.4:8000"])):
+            data=self.call("get_smb_links",project_id="demo",kind="raw")
+            self.assertEqual(data["url"],"smb://192.168.1.4/OpenReel_Projects/demo/02_video_tho")
+            self.call("get_smb_links",True,project_id="demo",kind="video",name="../a.mp4")
+            self.call("get_smb_links",True,project_id="demo",kind="photo",name="missing.jpg")
+            share.return_value=str(self.root)
+            self.assertIsNone(self.call("get_smb_links",project_id="demo",kind="raw")["url"])
+            share.return_value=""
+            self.assertFalse(self.call("get_smb_links",project_id="demo",kind="raw")["enabled"])
+
+    def test_reaction_and_album_controls(self):
+        import sticker_studio as ss
+        import best_photos as bp
+        b=self.b
+        b.autonomous=True
+        folder=self.root/"stickers"
+        folder.mkdir()
+        def send(tool,**args):
+            res=self.call(tool,**args)
+            for _ in range(200):
+                status=self.call("get_task_status",request_id=res["request_id"])
+                if status["status"]!="processing":
+                    break
+                time.sleep(.01)
+            self.assertEqual(status["status"],"completed",status)
+            self.assertTrue(self.call(tool,**args)["replayed"])
+        with patch.object(ss,"DIR_CUSTOM_STICKERS",folder):
+            (folder/"one.png").write_bytes(self.picture("PNG"))
+            send("update_sticker_metadata",machine_id=self.identity["machine_id"],idempotency_key="tag",
+                 name="one.png",reaction=dict(enabled=True,triggers="cà phê",role="reaction"))
+            self.assertTrue(ss.list_custom_stickers()[0]["reaction"]["enabled"])
+        folder=self.root/"05_output"/"best_photos"
+        folder.mkdir(parents=True)
+        (folder/"one.jpg").write_bytes(self.picture())
+        bp._write_manifest(self.root,{"photos":[dict(filename="one.jpg")]})
+        with patch.object(v2.api,"get_project_root",return_value=self.root):
+            send("update_photo_selection",**self.identity,name="one.jpg",selection="favorite",idempotency_key="pick")
+            self.assertEqual(bp.load_best_photos_state(self.root)["photos"][0]["selection"],"favorite")
 
     def test_autonomous_registry_matches_discovery(self):
         from webapp.mcp_tasks import AUTO_SCOPES
         tools = self.b.rpc.handle_message({"jsonrpc":"2.0","id":1,"method":"tools/list"})["result"]["tools"]
         writes = {t["name"] for t in tools if not t["annotations"]["readOnlyHint"]}
-        self.assertEqual(len(writes),23)
+        self.assertEqual(len(writes),25)
         self.assertEqual(set(AUTO_SCOPES),writes)
         self.assertEqual(self.b.policy()["mode"],"manual")
         self.b.autonomous=True

@@ -28,7 +28,7 @@ AUTO_SCOPES = {
     "submit_production_bundle": ("plans","projects","control"),
     "prepare_media_analysis": ("projects","control"),
     "cancel_task": ("projects","control"),
-    **dict.fromkeys(("extract_best_photos","enhance_photo","create_sticker","download_asset_bundle"),
+    **dict.fromkeys(("update_photo_selection","extract_best_photos","enhance_photo","create_sticker","download_asset_bundle"),
                     ("assets","projects","images","control")),
     **dict.fromkeys(mcp_assets.SHARED_WRITES, ("assets","control")),
     **dict.fromkeys(("open_quick_review","close_quick_review"),
@@ -142,6 +142,8 @@ class Tasks(mcp_review.Links):
             optional = {"background_mode","quality"} if "background_mode" in fields else set()
             if optional:
                 desc += " Ảnh tĩnh mặc định auto giữ alpha, tách nền trắng hoặc AI local. keep giữ nền. Kiểm tra background.needs_review."
+            if name=="extract_best_photos":
+                optional.update({"focus","min_score"})
             if name in mcp_assets.SHARED_WRITES:
                 optional.add("project_id")
                 desc += " Sticker dùng kho chung, bỏ project_id. Dữ liệu project bắt buộc có project_id."
@@ -151,7 +153,7 @@ class Tasks(mcp_review.Links):
             if settings["projects"] and settings["plans"]:
                 action("submit_production_bundle","Duyệt một lần để lưu plan 2.0 và chạy director.",
                        {**catalog.PROJECT,"plan":{"type":"object"},"options":{"type":"object",
-                        "properties":{k:v for k,v in managed.OPTIONS.items() if k!="plan_id"},
+                        "properties":{k:v for k,v in managed.OPTIONS.items() if k!="plan_id" and (k!="sticker_reactions" or settings.get("assets"))},
                         "required":["pipeline_category"],"additionalProperties":False}})
         if settings.get("assets"):
             media = settings["projects"] and settings["images"]
@@ -162,8 +164,15 @@ class Tasks(mcp_review.Links):
             kinds = lambda names: {"type":"string","enum":names}
             names = {"type":"array","items":catalog.TEXT,"maxItems":50}
             add("list_assets","Kho sticker chung bỏ project_id. Ảnh đã tách cần project_id.",
-                {**catalog.PROJECT,"kind":kinds(library),**catalog.PAGE},
-                lambda a:mcp_assets.inventory(self.api,a),optional={*catalog.PAGE,"project_id"})
+                {**catalog.PROJECT,"kind":kinds(library),"selection":kinds(["picked","favorite","reserve","hidden"]),**catalog.PAGE},
+                lambda a:mcp_assets.inventory(self.api,a),optional={*catalog.PAGE,"project_id","selection"})
+            if media:
+                def smb(a):
+                    mcp_assets.project(a["project_id"])
+                    return self.api.smb_links(a["project_id"],a["kind"],a.get("name",""))
+                add("get_smb_links","Địa chỉ SMB trong LAN. Chọn video hoặc photo kèm tên tệp. Không bật SMB. Quyền do Windows quản lý.",
+                    {**catalog.PROJECT,"kind":kinds(["raw","album","photo"]+(["project","output","video"] if settings["history"] else [])),
+                     "name":catalog.TEXT},smb,optional={"name"})
             add("get_asset_preview","Hiển thị widget xem trước tối đa 9 ảnh. Bỏ project_id cho sticker, bắt buộc cho loại khác. Thumbnail dùng tên MP4.",
                 {**catalog.PROJECT,"kind":kinds(assets),"names":dict(names,maxItems=9)},
                 lambda a:mcp_assets.preview(self.api,a),optional={"project_id"})
@@ -173,10 +182,20 @@ class Tasks(mcp_review.Links):
                 styles = {"background_mode":kinds(list(bg.MODES)), "quality":kinds(list(bg.QUALITY)),
                           "effect":kinds(sorted(ss.VALID_STICKER_EFFECT_IDS)),
                           "border":{"type":"integer","minimum":4,"maximum":28}}
+                reaction = {"type":"object","additionalProperties":False,
+                    "properties":{**{k:{"type":"string","maxLength":180} for k in ("character","expression","triggers","avoid")},
+                                  "role":kinds(["reaction","meme"]),"enabled":{"type":"boolean"},
+                                  "motion":kinds(["","peek","pop","slide","tilt","shock","run","snapshot","spin","hide","double"])}}
+                action("update_sticker_metadata","Thay ngữ cảnh sticker chung. Đọc list_assets trước. Chỉ bật enabled khi chủ ảnh cho phép. triggers và avoid phân cách bằng dấu phẩy.",
+                       {"name":catalog.TEXT,"reaction":reaction})
                 if media:
+                    action("update_photo_selection","Đánh dấu ảnh, không xóa tệp.",
+                           {**catalog.PROJECT,"name":catalog.TEXT,"selection":kinds(["picked","favorite","reserve","hidden"])})
                     action("extract_best_photos","Tách bổ sung 1–50 ảnh có bảo vệ riêng tư. clips=[] chọn tất cả. AI có thể tính phí.",
                         {**catalog.PROJECT,"count":{"type":"integer","minimum":1,"maximum":50},
-                         "clips":dict(names,maxItems=100),"use_ai":{"type":"boolean"}})
+                         "clips":dict(names,maxItems=100),"use_ai":{"type":"boolean"},
+                         "focus":kinds(["auto","portrait","scenic","candid","travel","cinema","family","couple"]),
+                         "min_score":{"type":"number","minimum":5,"maximum":9.5}})
                     action("create_sticker","Lấy ảnh hoặc khung hình thành sticker dùng chung. second=0 với ảnh.",
                         {**catalog.PROJECT,**styles,"kind":kinds(["photo","raw"]+(["video","thumbnail"] if settings["history"] else [])),
                          "name":catalog.TEXT,"second":{"type":"number","minimum":0,"maximum":86400}})
@@ -311,6 +330,8 @@ class Tasks(mcp_review.Links):
                     if not isinstance(args["options"],dict) or "plan_id" in args["options"] or args["options"].get("production_mode","director")!="director":
                         raise ValueError("Gói sản xuất chỉ nhận director và plan mới.")
                     opts = dict(args["options"],production_mode="director",plan_id=record["plan_id"])
+                    if "sticker_reactions" in opts and not self.rpc.effective.get("assets"):
+                        raise ValueError("Cần quyền tài nguyên sticker.")
                     managed.validate_options(opts)
                     preview = production.preview(self.api,project,opts,record["plan"])
                     preview["plan_id"]=record["plan_id"]
@@ -392,7 +413,7 @@ class Tasks(mcp_review.Links):
                     self.pending_previews.pop(next(iter(self.pending_previews)))
             if result.get("urls"):
                 self.results[key]=result
-        safe = catalog.pick(result, {"photo_count","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested","width","height","frames","preview","background"}) if isinstance(result,dict) else {}
+        safe = catalog.pick(result, {"photo_count","new_count","reserve_count","selection","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested","width","height","frames","preview","background"}) if isinstance(result,dict) else {}
         if mcp_assets.is_shared(item["action"],item["args"]):
             safe["library"] = "sticker"
         if status == "completed" and item["action"] == "import_sticker":

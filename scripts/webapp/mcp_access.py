@@ -71,7 +71,7 @@ class AccessGuard:
             configured = policy()
             external = "cf-ray" in req.headers or (configured and host==configured[0])
             if external:
-                denied = (path.startswith(("/api/chatgpt/manage","/api/chatgpt/mcp","/api/system/tunnel"))
+                denied = (path.startswith(("/api/chatgpt/manage","/api/chatgpt/mcp","/api/system/tunnel","/api/system/smb-share"))
                           or (configured and path.startswith(("/api/settings-transfer", "/api/system/update",
                               "/api/system/open-explorer", "/api/system/smb-share", "/api/system/create-dir",
                               "/api/system/browse-dirs")))

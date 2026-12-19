@@ -17,13 +17,13 @@ from .attachment_policy import attachment_host
 from mcp_server import catalog, plans
 from mcp_server.security import check_project_access
 
-JOBS = {"import_asset","extract_best_photos","create_sticker","import_sticker","download_asset_bundle","enhance_photo"}
+JOBS = {"update_photo_selection","update_sticker_metadata","import_asset","extract_best_photos","create_sticker","import_sticker","download_asset_bundle","enhance_photo"}
 KINDS = ["preview","video","thumbnail","photo","raw","srt","script","sticker"]
-SHARED_WRITES = {"import_sticker", "import_asset", "get_asset_url"}
+SHARED_WRITES = {"update_sticker_metadata","import_sticker", "import_asset", "get_asset_url"}
 
 
 def is_shared(action, args):
-    return action == "import_sticker" or (action in SHARED_WRITES and args.get("kind") == "sticker")
+    return action in ("import_sticker","update_sticker_metadata") or (action in SHARED_WRITES and args.get("kind") == "sticker")
 
 
 FILE = {"type":"object","properties":{k:{"type":"string"} for k in ("download_url","file_id","mime_type","file_name")},
@@ -77,12 +77,14 @@ def path_for(api,pid,kind,name):
 def inventory(api,args):
     if args["kind"]=="sticker":
         import sticker_studio as ss
-        return dict(catalog.page([catalog.pick(row,{"id","filename","effect","kind"}) for row in ss.list_custom_stickers()],args),
+        return dict(catalog.page([catalog.pick(row,{"id","filename","effect","kind","reaction"}) for row in ss.list_custom_stickers()],args),
                     effects=ss.STICKER_EFFECTS)
     pid = args.get("project_id")
     project(pid)
     rows = api.api_best_photos_state(pid)["photos"]
-    return catalog.page([catalog.pick(row,{"filename","score","reason","clip_rel","time_sec"}) for row in rows],args)
+    if args.get("selection"):
+        rows = [r for r in rows if r.get("selection","picked")==args["selection"]]
+    return catalog.page([catalog.pick(row,{"filename","score","reason","clip_rel","time_sec","timestamp_sec","selection"}) for row in rows],args)
 
 
 def preview(api,args, *, widget=True):
@@ -314,9 +316,18 @@ def validate(api,action,a):
     pid = a.get("project_id")
     if not is_shared(action,a):
         root = project(pid)
-    if action=="import_asset":
+    if action=="update_sticker_metadata":
+        import sticker_studio as ss
+        path_for(api,None,"sticker",a["name"])
+        ss.validate_reaction(a["reaction"])
+    elif action=="update_photo_selection":
+        path_for(api,pid,"photo",a["name"])
+    elif action=="import_asset":
         external_source(a["source_url"])
     elif action=="extract_best_photos":
+        score = a.get("min_score",7.5)
+        if type(score) not in (float,int) or not 5<=score<=9.5:
+            raise ValueError("Điểm từ 5 đến 9.5.")
         names = a["clips"]
         sources = plans.files(root)
         if not isinstance(names,list) or len(names)>100 or any(n not in sources for n in names):
@@ -355,9 +366,16 @@ def run(bridge,item,task):
     validate(api,action,a)
     checkpoint()
     pid = a.get("project_id")
+    if action=="update_sticker_metadata":
+        import sticker_studio as ss
+        ss.save_reaction(a["name"],a["reaction"])
+        return {"filename":a["name"]}
+    if action=="update_photo_selection":
+        return api.api_album_choice(api.AlbumChoice(project_id=pid,filename=a["name"],selection=a["selection"]))
     if action=="extract_best_photos":
         req = api.BestPhotosExtractReq(project_id=pid,count=a["count"],count_mode="total",selected_clips=a["clips"],
-                                      use_ai=a["use_ai"],apply_privacy=True,save_mode="append")
+                                      use_ai=a["use_ai"],apply_privacy=True,save_mode="append",
+                                      focus=a.get("focus","auto"), min_score=a.get("min_score",7.5))
         if api.api_best_photos_extract(req)["already_running"]:
             raise ValueError("Project đang tách ảnh.")
         while True:
@@ -366,7 +384,8 @@ def run(bridge,item,task):
             if job["status"]!="running":
                 if job["status"]!="done":
                     raise ValueError("Tách ảnh thất bại.")
-                return {"photo_count":len(api.api_best_photos_state(pid)["photos"])}
+                return {"photo_count":len(api.api_best_photos_state(pid)["photos"]),
+                        "new_count":job.get("new_count",0),"reserve_count":job.get("reserve_count",0)}
             time.sleep(.5)
     if action=="download_asset_bundle":
         folder = bridge.home/"bundles"

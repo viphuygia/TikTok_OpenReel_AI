@@ -1020,6 +1020,22 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
                     if not st.get("stickerAsset"):
                         st["stickerAsset"] = _style_dna_mod.resolve_animated_sticker_asset(str(st.get("emoji") or ""), si)
 
+    return _save_video_props(props, ov, words, total_duration, sticker_density, render_engine)
+
+
+def _save_video_props(props, ov, words, total_duration, sticker_density, render_engine):
+    mode = ov.get("sticker_reactions","off")
+    if mode in ("auto","reaction") and sticker_density!="off" and render_engine!="hyperframes" and words:
+        from longform_vlog import _context_cues, reaction_library, _sync_lottie_stickers_to_remotion_public
+        # Keep the actual time of the keyword, even when captions are hidden.
+        timed = [[w["start"],w["end"]," ".join(x["word"] for x in words[i:i+3]
+                 if x["start"]-w["start"]<1.4)] for i,w in enumerate(words)]
+        events = _context_cues([],{},0,total_duration-1,sticker_density,timed,
+                                reaction_library(mode),[],{},str(ov.get("content_vibe") or ""))
+        props["reactionEvents"] = [{k:c[k] for k in ("reactionSrc","motion","position","at_sec","duration_sec")}
+                                   for c in events if c.get("reactionSrc")]
+        if props["reactionEvents"]:
+            _sync_lottie_stickers_to_remotion_public()
     FILE_REMOTION_PROPS.parent.mkdir(parents=True, exist_ok=True)
     FILE_REMOTION_PROPS.write_text(json.dumps(props, ensure_ascii=False, indent=2), encoding="utf-8")
     return props

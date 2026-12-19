@@ -60,6 +60,9 @@ export type VlogStickerVariant =
   | 'rating_card';
 
 export type VlogStickerProps = {
+  reactionSrc?: string;
+  motion?: string;
+  micro?: boolean;
   emoji: string;
   label: string;
   sublabel?: string;
