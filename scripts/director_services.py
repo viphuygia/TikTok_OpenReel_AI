@@ -146,7 +146,14 @@ class MediaIntelService:
         clips_map = raw.get("clips") if isinstance(raw, dict) and isinstance(raw.get("clips"), dict) else {}
 
         scenes: list[dict[str, Any]] = []
+        import source_audio as sa
+        rules = sa.clip_rules(proj_dir)
         for cache_key, entry in clips_map.items():
+            rule = sa.cache_rule(proj_dir, rules, cache_key)
+            if rule.get("exclude"):
+                continue
+            if isinstance(entry, dict):
+                entry = sa.filter_intel(entry, rule)
             if not isinstance(entry, dict):
                 continue
             is_trash = bool(entry.get("is_trash"))
@@ -199,6 +206,9 @@ class MediaIntelService:
         if not in_raw or not clip_path.is_file():
             raise ValueError(f"Không tìm thấy clip `{cname}` trong 02_video_tho.")
 
+        import source_audio as sa
+        if sa.rule_for(sa.clip_rules(proj_dir), clip_path).get("exclude"):
+            raise ValueError("Clip đã loại khỏi vlog.")
         duration_sec = 0.0
         overview = self.get_media_overview(project_id, include_trash=True)
         stat = clip_path.stat()

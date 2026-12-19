@@ -1304,6 +1304,7 @@ class VlogPrivacyRegion(BaseModel):
 
 
 class OneClickPipelineReq(BaseModel):
+    clip_rules_revision: str | None = None
     mcp_mode: Literal["","native","director","hybrid","saved"] = ""
     mcp_required_lines: list[str] = Field(default_factory=list,max_length=6)
     mcp_forbidden_phrases: list[str] = Field(default_factory=list,max_length=12)
@@ -2109,7 +2110,18 @@ def api_list_files(
     target = _resolve_project_scoped_dir(dir, project_id)
     if not target.exists() or not target.is_dir():
         raise HTTPException(status_code=404, detail=f"Không tìm thấy thư mục: {dir}")
-    return {"dir": to_rel_posix(target), "project_id": project_id or ACTIVE_PROJECT_ID, "files": list_media_in_dir(target)}
+    pid = project_id or ACTIVE_PROJECT_ID
+    files = list_media_in_dir(target)
+    if dir == "02_video_tho":
+        import source_audio as sa
+        if _series_project_path(pid) != target.resolve().parent:
+            raise HTTPException(409, "Project đã thay đổi. Mở lại danh sách nguyên liệu.")
+        rules = sa.clip_rules(target.parent)
+        for item in files:
+            item["clip_rule"] = sa.rule_for(rules, target / item["name"])
+            item["file_id"] = sa.rule_id(target / item["name"])
+            item["project_id"] = pid
+    return {"dir": to_rel_posix(target), "project_id": pid, "files": files}
 
 
 @app.get("/api/files/raw-thumb")
@@ -6731,6 +6743,7 @@ class ProjectRawBatchPrefixReq(BaseModel):
 
 class ProjectRawDeleteReq(BaseModel):
     rel_path: str
+    file_id: str | None = None
 
 
 class ProjectRawOrderReq(BaseModel):
@@ -6808,6 +6821,8 @@ def api_project_raw_videos(project_id: str):
     saved_order, sort_mode = _load_saved_ordered_clips_meta(proj_root)
     clips = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=saved_order or None)
     fp_cfg = (_fp.load_face_privacy_state(proj_root).get("config") or {})
+    from source_audio import clip_rules, rule_for, rule_id
+    audio_rules = clip_rules(proj_root)
     fbc_set = {
         str(x).strip().lower()
         for x in (fp_cfg.get("force_blur_clips") or [])
@@ -6821,12 +6836,15 @@ def api_project_raw_videos(project_id: str):
         c["has_recorded_meta"] = float(c.get("recorded_ts") or 0.0) > 0.0
         audio_report = read_source_audio(proj_root / "04_workspace", Path(c["abs_path"]))
         c["audio_noise"] = audio_report.get("status", "unscanned")
+        c["clip_rule"] = rule_for(audio_rules, Path(c["abs_path"]))
+        c["file_id"] = rule_id(Path(c["abs_path"]))
     total_dur = round(sum(float(c.get("duration_sec") or 0.0) for c in clips), 2)
     total_mb = round(sum(float(c.get("size_mb") or 0.0) for c in clips), 2)
     return {
         "ok": True,
         "project_id": pid,
         "lock": _get_project_lock_info(pid),
+        "trash": _raw_trash_items(proj_root),
         "clips": clips,
         "sort_mode": sort_mode,
         "count": len(clips),
@@ -6857,6 +6875,57 @@ class RawAudioReviewReq(BaseModel):
 
 
 RAW_AUDIO_REVIEW_LOCK = threading.Lock()
+
+
+class ClipRuleRequest(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=1000)
+    mode: Literal["inherit", "auto_duck", "raw_full", "lower", "off"] = "inherit"
+    allow_ai: bool = True
+    exclude: bool = False
+    ranges: list[tuple[float, float]] = Field(default_factory=list, max_length=50)
+    revision: str | None = None
+
+
+@app.post("/api/projects/{project_id}/raw-audio/rules")
+def api_clip_rules(project_id: str, req: ClipRuleRequest):
+    import source_audio as sa
+    root = _series_project_path(project_id)
+    if root is None:
+        raise HTTPException(404, "Không tìm thấy đúng project. Hãy mở lại danh sách.")
+    sources = [_resolve_project_raw_file(root, rel)[0] for rel in req.paths]
+    if any(p.suffix.lower() not in MEDIA_EXTENSIONS for p in sources):
+        raise HTTPException(422, "Chỉ áp dụng cho nguyên liệu âm thanh hoặc video.")
+    if req.ranges and len(sources) != 1:
+        raise HTTPException(422, "Chọn một clip để đặt khoảng tắt tiếng.")
+    if req.ranges:
+        duration = float(probe_media(sources[0]).get("duration_sec") or 0)
+        if any(not 0 <= a < b <= duration for a, b in req.ranges):
+            raise HTTPException(422, "Khoảng tắt tiếng phải nằm trong thời lượng video.")
+    with RAW_AUDIO_REVIEW_LOCK:
+        rules = sa.clip_rules(root)
+        ids = [sa.rule_id(source) for source in sources]
+        revision = sa.rule_digest({"ids": ids, "rules": rules})
+        if req.revision is None:
+            return {"revision": revision, "file_id": ids[0], "rules": [rules.get(k, {}) for k in ids],
+                    "lock": _get_project_lock_info(project_id)}
+        _assert_project_mutable(project_id)
+        if req.revision != revision:
+            raise HTTPException(409, "Video hoặc lựa chọn đã thay đổi. Mở lại để kiểm tra.")
+        for key in ids:
+            rule = req.model_dump(mode="json", include={"mode", "allow_ai", "exclude", "ranges"})
+            if len(ids) > 1:
+                previous = rules.get(key, {})
+                rule.update(ranges=previous.get("ranges", []), exclude=previous.get("exclude", False),
+                            allow_ai=previous.get("allow_ai", True))
+            if rule["mode"] == "off":
+                rule["allow_ai"] = False
+            if rule == {"mode":"inherit","allow_ai":True,"exclude":False,"ranges":[]}:
+                rules.pop(key, None)
+            else:
+                rules[key] = rule
+        sa.save_clip_rules(root, rules)
+    return {"ok": True, "count": len(ids)}
+
 
 
 @app.post("/api/projects/{project_id}/raw-audio/scan")
@@ -6940,6 +7009,8 @@ def _prepare_source_audio(plan, workspace: Path, speech_workspace: Path, ffmpeg:
     for segment in plan.get("segments") or []:
         if (not segment.get("abs_path") or segment.get("is_trailer") or segment.get("is_flash_cut")
                 or float(segment.get("speed") or 1.0) > 1.05):
+            continue
+        if plan.get("clip_rules", {}).get(segment["abs_path"], {}).get("mode") in ("off","lower","raw_full"):
             continue
         start = float(segment.get("start") or 0)
         files.setdefault(Path(segment["abs_path"]), []).append((start, start + float(segment["duration"])))
@@ -7055,17 +7126,88 @@ def api_project_raw_save_order(project_id: str, req: ProjectRawOrderReq):
     return {"ok": True, "project_id": pid, "ordered_clips": saved_order, "sort_mode": str(req.sort_mode or "").strip()}
 
 
+def _snapshot_uses_trashed(root, snapshot):
+    removed = {str(root / "02_video_tho" / item["name"]) for item in _raw_trash_items(root)}
+    return any(seg.get("abs_path") in removed for seg in (snapshot or {}).get("plan", {}).get("segments", []))
+
+
+def _raw_trash_items(root):
+    items = []
+    for path in (root / "_raw_trash").glob("*/record.json"):
+        if not re.fullmatch("[0-9a-f]{32}", path.parent.name) or not (path.parent/"original.bin").is_file():
+            continue
+        try:
+            record = json.loads(path.read_text(encoding="utf8"))
+            items.append({"id": path.parent.name, "name": record["rel"], "time": record["time"]})
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return sorted(items, key=lambda r: r["time"], reverse=True)
+
+
+@app.post("/api/projects/{project_id}/raw-videos/restore")
+def api_restore_raw(project_id: str, trash_id: str = Body(embed=True)):
+    import source_audio as sa
+    root = _series_project_path(project_id)
+    if not root or not re.fullmatch("[0-9a-f]{32}", trash_id):
+        raise HTTPException(404, "Không tìm thấy bản đã xóa.")
+    with RAW_AUDIO_REVIEW_LOCK:
+        _assert_project_mutable(project_id)
+        folder = (root / "_raw_trash" / trash_id).resolve()
+        saved = folder / "original.bin"
+        if folder != root / "_raw_trash" / trash_id or not saved.is_file() or saved.is_symlink():
+            raise HTTPException(404, "Không tìm thấy bản đã xóa.")
+        record = folder / "record.json"
+        info = json.loads(record.read_text(encoding="utf8"))
+        raw = root / "02_video_tho"
+        dest = (raw / info["rel"]).resolve()
+        if (not dest.is_relative_to(raw) or dest.suffix.lower() not in MEDIA_EXTENSIONS
+                or dest.exists() or sa.rule_id(saved) != info["file_id"]):
+            raise HTTPException(409, "File trùng tên hoặc đã thay đổi. Không ghi đè.")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        order = _load_saved_ordered_clips(root)
+        saved.rename(dest)
+        try:
+            if info["position"] is not None and info["rel"] not in order:
+                order.insert(info["position"], info["rel"])
+                _save_ordered_clips(root, order)
+            info["restored_at"] = time.time()
+            record.write_text(json.dumps(info), encoding="utf8")
+        except Exception:
+            dest.rename(saved)
+            raise
+    return {"ok": True}
+
+
 @app.post("/api/projects/{project_id}/raw-videos/delete")
 def api_project_raw_delete(project_id: str, req: ProjectRawDeleteReq):
     pid = str(project_id or "").strip()
-    _assert_project_mutable(pid)
-    proj_root = get_project_root(pid)
-    target, old_rel = _resolve_project_raw_file(proj_root, req.rel_path)
-    target.unlink()
-    cur_order = _load_saved_ordered_clips(proj_root)
-    if cur_order and old_rel in cur_order:
-        _save_ordered_clips(proj_root, [x for x in cur_order if x != old_rel])
-    return {"ok": True, "deleted": old_rel}
+    import source_audio as sa
+    root = _series_project_path(pid)
+    if not root:
+        raise HTTPException(404, "Không tìm thấy project.")
+    with RAW_AUDIO_REVIEW_LOCK:
+        _assert_project_mutable(pid)
+        target, old_rel = _resolve_project_raw_file(root, req.rel_path)
+        file_id = sa.rule_id(target)
+        if target.suffix.lower() not in MEDIA_EXTENSIONS or (req.file_id and req.file_id != file_id):
+            raise HTTPException(409, "File đã thay đổi. Xem lại trước khi xóa.")
+        order = _load_saved_ordered_clips(root)
+        info = {"project":pid,"rel":old_rel,"time":time.time(),"file_id":file_id,
+                "position":order.index(old_rel) if old_rel in order else None}
+        folder = root / "_raw_trash" / _uuid.uuid4().hex
+        if folder.resolve() != folder:
+            raise HTTPException(409, "Thư mục thùng rác không hợp lệ.")
+        folder.mkdir(parents=True)
+        (folder/"record.json").write_text(json.dumps(info), encoding="utf8")
+        saved = folder / "original.bin"
+        target.rename(saved)
+        try:
+            if old_rel in order:
+                _save_ordered_clips(root, [x for x in order if x != old_rel])
+        except Exception:
+            saved.rename(target)
+            raise
+    return {"ok": True, "deleted": old_rel, "trash_id": folder.name}
 
 
 @app.get("/api/projects/{project_id}/raw-videos/duplicates")
@@ -9070,7 +9212,10 @@ def _plan_series_trailer(_lf: Any, next_pid: str, pinned: list[str]) -> list[dic
     if next_root is None:
         return []
     clips = _lf.collect_ordered_raw_clips(next_root / "02_video_tho", ordered_names=_load_saved_ordered_clips(next_root) or None)
-    return _lf.select_series_trailer_shots(clips, pinned)
+    import source_audio as sa
+    rules = sa.clip_rules(next_root)
+    # No private sources in previews from another project.
+    return _lf.select_series_trailer_shots([c for c in clips if not sa.rule_for(rules, Path(c["abs_path"]))], pinned)
 
 
 @app.get("/api/longform/series-trailer")
@@ -9306,7 +9451,16 @@ def _execute_longform_vlog_pipeline(
         _update_pipeline(log_line=f"[Trailer] Đã khôi phục đích theo Series: Tập {series_target['episode']} · {tr_next_pid}.")
 
     snap_name = "" if is_smoke_test or is_tail_review else str(getattr(req, "rerender_snapshot_name", "") or "").strip()
+    import source_audio as sa
+    project_rules = sa.clip_rules(proj_root)
+    revision = sa.rule_digest(project_rules)
+    if req.clip_rules_revision is not None and req.clip_rules_revision != revision:
+        raise RuntimeError("Quyền dùng clip đã thay đổi. Tạo tác vụ mới để xác nhận lại nguyên liệu.")
+    req.clip_rules_revision = revision
     snap = project_snapshot if snap_name else None
+    if project_snapshot and (revision != project_snapshot["plan"].get("clip_rules_revision", "")
+                             or _snapshot_uses_trashed(proj_root, project_snapshot)):
+        raise RuntimeError("Bản cũ dùng quyền clip khác. Hãy dựng mới để tránh dùng lại âm thanh hoặc cảnh đã loại.")
     if snap_name and snap is None:
         raise RuntimeError("Bản xuất này không còn snapshot. Mở hậu kỳ để xem cấu hình còn có thể khôi phục.")
     full_ch_script_before_slice: dict[str, Any] | None = None
@@ -9480,12 +9634,21 @@ def _execute_longform_vlog_pipeline(
         _check_pipeline_cancelled()
         eff_ordered_names = req.ordered_clips or _load_saved_ordered_clips(proj_root) or None
         ordered = _lf.collect_ordered_raw_clips(proj_raw, ordered_names=eff_ordered_names)
+        clip_rules = {}
+        for c in ordered:
+            rule = sa.rule_for(project_rules, Path(c["abs_path"]))
+            if rule:
+                clip_rules[c["abs_path"]] = rule
+                c["clip_rule"] = rule
+        ordered = [c for c in ordered if not c.get("clip_rule", {}).get("exclude")]
         locked_plan = None
         if req.director_plan_id:
             from mcp_server import plans
             locked_plan = plans.load(proj_root, req.director_plan_id)
             plans.check_settings(locked_plan, req)
             by_name = {c["rel_path"]: c for c in ordered}
+            if any(name not in by_name for name in plans.clips(locked_plan)):
+                raise RuntimeError("Director Plan dùng clip bị loại hoặc thiếu. Hãy cập nhật plan.")
             ordered = [by_name[name] for name in plans.clips(locked_plan)]
         if not ordered:
             raise RuntimeError("Chưa có video thô nào trong 02_video_tho/. Vui lòng upload video trước khi tạo Clip Dài.")
@@ -9564,6 +9727,7 @@ def _execute_longform_vlog_pipeline(
                 "trailer_label": tr_label_in,
             }),
             **({"series_ending": ending} if series_target["kind"] != "standalone" or req.trailer_enabled else {}),
+            **({"clip_rules_revision": revision} if revision else {}),
             "main": _longform_source_signature(ordered),
             "trailer": _longform_source_signature(tr_clips),
             "shot_sec": _lf.vlog_cuts.shot_seconds(req.cut_pace, vp_prof),
@@ -9633,11 +9797,15 @@ def _execute_longform_vlog_pipeline(
                     log_line=f"[🧪 Test Mẫu {smoke_sec:.0f}s] Rút gọn timeline còn {len(plan.get('segments') or [])} shot đại diện ({float(plan.get('target_duration_sec') or 0):.1f}s) để soi lỗi nhanh."
                 )
             elif not is_tail_review:
+                plan["clip_rules_revision"] = revision
+                plan["clip_rules"] = clip_rules
                 plan["checkpoint_timeline_inputs"] = timeline_signature
                 try:
                     ckpt_step1_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
                 except Exception:
                     pass
+        plan["clip_rules_revision"] = revision
+        plan["clip_rules"] = clip_rules
         locked_script = plans.compile_long(locked_plan, plan, req.director_plan_id) if locked_plan else None
         actual_target = float(plan["target_duration_sec"])
         n_shots = len(plan.get("segments") or [])
@@ -9811,6 +9979,8 @@ def _execute_longform_vlog_pipeline(
             try:
                 loaded_cs = json.loads(_script_load_p.read_text(encoding="utf-8-sig"))
                 if isinstance(loaded_cs, dict) and isinstance(loaded_cs.get("chapters"), list) and loaded_cs["chapters"]:
+                    if revision and loaded_cs.get("clip_rules_revision") != revision:
+                        raise ValueError("Quyền dùng clip đã đổi. Hãy viết lại kịch bản để tránh lộ lời cũ.")
                     _has_spk_b = _has_second_speaker(loaded_cs)
                     if _want_dialogue and not _has_spk_b:
                         script_reuse_error = "Kịch bản đã lưu chỉ có một người nói, tác vụ đang chọn chế độ Đối thoại hai người."
@@ -9955,6 +10125,8 @@ def _execute_longform_vlog_pipeline(
             elif not re.fullmatch(r"#[0-9a-fA-F]{6}", str(_vd_eff.get("secondary_accent_color") or "").strip()):
                 _cp_p, _cp_s = _lf.resolve_duo_color_palette("auto", req_vibe, str(_vd_eff.get("accent_color") or "#F59E0B"))
                 _vd_eff["secondary_accent_color"] = _cp_s
+        if revision:
+            ch_script["clip_rules_revision"] = revision
         checkpoint_script = False
         if _ckpt_resume_ok and reused_longform_script and not source_output and ch_json_path.is_file():
             script_digest = voice_checkpoint.get("script_digest")
@@ -10562,7 +10734,9 @@ def _execute_longform_vlog_pipeline(
             if narration_alignment["review"]:
                 _update_pipeline(log_line="[Kịch bản] Còn lời thoại chưa khớp cảnh hoặc chưa đủ hình để xác nhận. Xem danh sách theo chương trong chi tiết bản xuất.")
 
-    if eff_clip_audio_mode == "auto_duck":
+    if eff_clip_audio_mode == "auto_duck" or any(
+        r.get("mode") == "auto_duck" for r in plan.get("clip_rules", {}).values()
+    ):
         if source_output and project_snapshot:
             plan["source_audio_treatments"] = project_snapshot["plan"].get("source_audio_treatments", {})
         elif (noise_ffmpeg := _lf.find_binary("ffmpeg")):
@@ -12302,6 +12476,10 @@ def _expand_req_to_queue_jobs(
 
     def _expand_by_output_styles(base_jreq: OneClickPipelineReq, p_id: str, p_name: str) -> list[dict[str, Any]]:
         if _is_long_pipeline_req(base_jreq):
+            import source_audio as sa
+            root = _series_project_path(p_id)
+            if root:
+                base_jreq = base_jreq.model_copy(update={"clip_rules_revision": sa.rule_digest(sa.clip_rules(root))})
             return [{"id": _uuid.uuid4().hex[:8], "project_id": p_id, "project_name": p_name, "req": base_jreq}]
         raw_styles = [str(s).strip() for s in (getattr(base_jreq, "output_styles", None) or []) if str(s).strip()]
         seen_s: list[str] = []
@@ -15586,6 +15764,10 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
 
     snap = _load_longform_render_snapshot(ws_dir, out_name)
     spec = dict(snap.get("spec") or {}) if isinstance(snap, dict) else {}
+    import source_audio as sa
+    if (_snapshot_uses_trashed(p_root, snap)
+            or sa.rule_digest(sa.clip_rules(p_root)) != ((snap or {}).get("plan") or {}).get("clip_rules_revision", "")):
+        raise HTTPException(409, "Thiết lập clip đã đổi. Dựng mới trước khi hậu kỳ để không dùng âm thanh cũ.")
     overwrite_orig = bool(payload.get("overwrite_original", False))
     revision = f"{int(time.time())}_{_uuid.uuid4().hex[:8]}"
     if overwrite_orig:
@@ -16842,6 +17024,8 @@ def _extract_project_visual_and_speech_context(pid: str, max_frames: int = 4) ->
     ws_dir = p_root / "04_workspace"
     raw_dir = p_root / "02_video_tho"
 
+    import source_audio as sa
+    rules = sa.clip_rules(p_root)
     speech_quotes: list[str] = []
     intel_p = ws_dir / "_media_intel_cache.json"
     if intel_p.exists():
@@ -16849,7 +17033,11 @@ def _extract_project_visual_and_speech_context(pid: str, max_frames: int = 4) ->
             raw_intel = json.loads(intel_p.read_text(encoding="utf-8-sig"))
             clips_map = raw_intel.get("clips") if isinstance(raw_intel, dict) else {}
             if isinstance(clips_map, dict):
-                for entry in clips_map.values():
+                for cache_key, entry in clips_map.items():
+                    rule = sa.cache_rule(p_root, rules, cache_key)
+                    if rule.get("exclude"):
+                        continue
+                    entry = sa.filter_intel(entry, rule)
                     if not isinstance(entry, dict):
                         continue
                     cname = str(entry.get("clip_name") or "").strip()
@@ -16870,11 +17058,12 @@ def _extract_project_visual_and_speech_context(pid: str, max_frames: int = 4) ->
     raw_videos = sorted(
         [p for p in raw_dir.rglob("*") if p.is_file() and p.suffix.lower() in exts]
     ) if raw_dir.exists() else []
+    raw_videos = [p for p in raw_videos if not sa.rule_for(rules, p).get("exclude")]
     clip_names = [p.stem for p in raw_videos[:16]]
 
     frame_paths: list[str] = []
     lf_prev_dir = ws_dir / "frames" / "longform_preview"
-    if lf_prev_dir.exists():
+    if lf_prev_dir.exists() and not any(r.get("exclude") for r in rules.values()) and not _raw_trash_items(p_root):
         existing_jpgs = sorted(lf_prev_dir.glob("*.jpg"))
         if existing_jpgs:
             step = max(1, len(existing_jpgs) // max(1, max_frames))
@@ -16891,7 +17080,7 @@ def _extract_project_visual_and_speech_context(pid: str, max_frames: int = 4) ->
             step = max(1, len(raw_videos) // max(1, max_frames))
             sampled_vids = raw_videos[::step][:max_frames]
             for idx_v, vp in enumerate(sampled_vids, start=1):
-                out_jpg = out_dir / f"ins_prev_{idx_v:02d}_{vp.stem[:24]}.jpg"
+                out_jpg = out_dir / f"ins_prev_{idx_v:02d}_{sa.rule_id(vp)}.jpg"
                 if out_jpg.exists() and out_jpg.stat().st_size > 1024:
                     frame_paths.append(str(out_jpg))
                     continue

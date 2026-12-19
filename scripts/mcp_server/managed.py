@@ -277,13 +277,16 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                 if not timeline:
                     raise ValueError("Thiếu snapshot bản xuất.")
                 from pathlib import Path
+                import source_audio as sa
+                rules = sa.clip_rules(root)
+                current = timeline.get("clip_rules_revision", "") == sa.rule_digest(rules)
                 shots=[]
                 for i,s in enumerate(timeline.get("segments",[]),1):
                     row = catalog.pick(s,{"start","end","speed","chapter_index","timeline_start","timeline_end",
                                         "speech_windows_tl","keep_original_speech","is_overview","is_trailer"})
                     row["clip_name"]=Path(str(s.get("abs_path") or s.get("source") or "")).name
                     row["scene_id"]=plans.digest([a["output_name"],i,row])[:16]
-                    row["speech_text"]=str(s.get("speech_text") or "")[:240]
+                    row["speech_text"]=str(s.get("speech_text") or "")[:240] if current else ""
                     shots.append(row)
                 return catalog.page(shots,a)
             add("get_scene_details","Cảnh đã dựng theo snapshot. start/end là giây nguồn, timeline_start/end là giây bản xuất.",

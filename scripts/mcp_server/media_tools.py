@@ -82,6 +82,9 @@ def register_media_tools(
             content.extend(image_blocks)
             return {"_mcp_content": content}
 
+        import source_audio as sa
+        if any(rule.get("exclude") for rule in sa.clip_rules(proj_dir).values()) or any((proj_dir / "_raw_trash").glob("*/original.bin")):
+            raise ValueError("Ảnh tổng quan cũ có thể chứa clip đã loại. Dùng inspect_scenes với clip còn được phép.")
         frames_dir = proj_dir / "04_workspace" / "frames"
         candidates: list[Path] = []
         if frames_dir.is_dir():

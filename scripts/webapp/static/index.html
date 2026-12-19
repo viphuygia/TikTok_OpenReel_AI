@@ -151,8 +151,45 @@
   </div>
 
   <!-- Video / Audio Preview Pop-up Modal -->
+  <dialog id="clip-rule-dialog" aria-labelledby="clip-rule-title" class="m-auto w-full max-w-lg bg-transparent text-white p-2 backdrop:bg-black/85">
+    <form id="clip-rule-form" class="bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden" style="max-height:92dvh">
+      <div class="px-4 py-3 flex gap-3 items-center justify-between border-b border-zinc-800">
+        <h3 id="clip-rule-title" class="font-semibold">🎧 Âm thanh khi dựng vlog</h3>
+        <button type="button" class="bg-zinc-800 px-3 min-h-11 text-sm rounded-lg" onclick="this.closest('dialog').close()">Đóng</button>
+      </div>
+      <div class="p-4 space-y-3 text-sm overflow-y-auto">
+        <p id="clip-rule-file" class="break-all text-cyan-200"></p>
+        <label class="block">Âm gốc
+          <select id="clip-rule-mode" required class="mt-1 w-full min-h-11 rounded-xl bg-zinc-950 border border-zinc-700 px-2 text-base">
+            <option value="" disabled>Chọn mức âm thanh</option>
+            <option value="inherit">Theo cấu hình chung</option>
+            <option value="raw_full">🔊 Giữ nguyên 100%</option>
+            <option value="auto_duck">🎙️ Auto-Duck khi AI nói</option>
+            <option value="lower">🔉 Giữ 30% âm lượng</option>
+            <option value="off">🔇 Tắt hoàn toàn</option>
+          </select>
+        </label>
+        <p class="text-xs text-zinc-400">Tắt âm gốc cả video luôn được ưu tiên. File gốc và bản đã xuất vẫn giữ nguyên.</p>
+        <div id="clip-rule-single" class="space-y-3">
+          <label class="flex gap-2 items-center min-h-11"><input type="checkbox" id="clip-rule-ai"> Cho AI dùng lời thoại gốc ngoài đoạn đã tắt</label>
+          <label class="flex gap-2 items-center min-h-11 text-amber-200"><input type="checkbox" id="clip-rule-exclude"> Loại cả hình và tiếng khỏi lần dựng vlog mới</label>
+          <div id="clip-rule-cuts" class="space-y-2">
+            <p>Khoảng tắt tiếng theo video gốc</p>
+            <div id="clip-rule-ranges" class="space-y-2"></div>
+            <button id="clip-rule-add" type="button" class="text-cyan-200 rounded-lg px-3 border border-cyan-800 min-h-11">＋ Thêm khoảng từ vị trí đang xem</button>
+            <p class="text-xs text-zinc-400">Nhập giây hoặc phút:giây. AI bỏ qua câu chạm khoảng tắt.</p>
+          </div>
+        </div>
+        <p id="clip-rule-bulk" class="text-xs text-amber-200">Giữ lựa chọn loại clip, quyền AI và khoảng tắt riêng của từng video. Tắt hoàn toàn sẽ tắt cả quyền dùng lời thoại.</p>
+      </div>
+      <div class="border-t border-zinc-800 p-3 space-y-2">
+        <p role="status" id="clip-rule-status" class="text-xs text-amber-200"></p>
+        <button id="clip-rule-save" class="w-full min-h-11 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 disabled:opacity-40 font-semibold">Lưu cho clip</button>
+      </div>
+    </form>
+  </dialog>
   <div id="media-preview-modal" class="fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm hidden items-center justify-center p-4 sm:p-6" onclick="closeMediaPreview()">
-    <div class="w-full max-w-3xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+    <div class="w-full max-w-3xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-y-auto max-h-[94dvh]" onclick="event.stopPropagation()">
       <div class="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-3">
         <div class="min-w-0">
           <div id="modal-preview-title" class="text-sm font-semibold text-white truncate">Xem trước</div>
@@ -169,6 +206,8 @@
         <div class="flex flex-wrap gap-2 text-xs">
           <button onclick="downloadPreviewModalFile()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">⬇️ Tải về thiết bị</button>
           <button onclick="openPreviewInExplorer()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200">Mở trong thư mục</button>
+          <button id="preview-trash" onclick="trashPreviewFile(state.previewFile)" class="hidden min-h-11 px-3 rounded-lg bg-rose-950 border border-rose-800 text-rose-200">🗑️ Xóa video thô</button>
+          <button id="clip-rule-open" onclick="openClipRules()" class="hidden px-3 py-2 rounded-lg bg-cyan-950 border border-cyan-700 text-cyan-200">🎧 Âm thanh khi dựng</button>
           <button onclick="sendPreviewToVoice()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Dùng để tách giọng</button>
         </div>
       </div>
@@ -3873,6 +3912,7 @@
           </div>
 
           <div id="tab8-lock-banner" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"></div>
+          <details hidden id="raw-trash" class="text-sm rounded-xl border border-zinc-700 p-3"><summary class="cursor-pointer"></summary><div class="space-y-2 mt-2"></div></details>
           <div id="tab8-dup-banner" class="hidden rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"></div>
 
           <div class="flex flex-wrap items-center justify-between gap-2 bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-3 py-2">
@@ -3897,6 +3937,7 @@
               <span id="tab8-sel-count" class="text-cyan-300 font-semibold ml-1">0 đã chọn</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" id="tab8-btn-audio" disabled onclick="openClipRules(true)" class="px-2.5 py-1 rounded-lg bg-cyan-950 border border-cyan-800 text-cyan-200 disabled:opacity-35">🎧 Âm thanh đã chọn</button>
               <button type="button" id="tab8-btn-move-sel" onclick="openTab8MoveModal()" disabled class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-500/40 text-indigo-200 font-semibold disabled:opacity-35 disabled:cursor-not-allowed">
                 📦 Chuyển sang Project khác
               </button>
@@ -5435,17 +5476,20 @@
         const url = `/api/files?dir=${encodeURIComponent(dir)}` + (targetPid ? `&project_id=${encodeURIComponent(targetPid)}` : '');
         const data = await api(url);
         state.tab1Files = data.files || [];
+        for (const file of state.tab1Files) {
+          if (file.file_id && file.project_id) file.url = '/files/projects/' + encodeURIComponent(file.project_id) + '/02_video_tho/' + encodeURIComponent(file.name);
+        }
         const box = document.getElementById('tab1-file-list');
         if (!state.tab1Files.length) {
           box.innerHTML = '<div class="p-8 text-center text-xs text-zinc-500 border border-dashed border-zinc-800 rounded-xl">Thư mục chưa có tệp video/audio nào.</div>';
           return;
         }
-        box.innerHTML = state.tab1Files.map(f => `
+        box.innerHTML = state.tab1Files.map((f,index) => `
           <div class="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 flex flex-wrap items-center justify-between gap-2 hover:border-zinc-700 transition">
             <div class="min-w-0 flex-1">
               <div class="text-sm font-medium text-zinc-100 truncate">${escapeHtml(f.name)}</div>
               <div class="text-[11px] text-zinc-400 mono">
-                ${f.kind.toUpperCase()} · ${f.duration_sec}s · ${f.width ? `${f.width}x${f.height}` : `${f.sample_rate}Hz/${f.channels}ch`} · ${f.size_mb} MB
+                ${clipRuleLabel(f.clip_rule)} ${f.kind.toUpperCase()} · ${f.duration_sec}s · ${f.width ? `${f.width}x${f.height}` : `${f.sample_rate}Hz/${f.channels}ch`} · ${f.size_mb} MB
               </div>
             </div>
             <div class="flex flex-wrap gap-1.5 text-xs">
@@ -5453,7 +5497,7 @@
               <button onclick="openExplorer('${escapeHtml(f.rel_path)}', true)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700">Mở thư mục</button>
               <button onclick="sendToVoiceTab('${escapeHtml(f.rel_path)}')" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/30">Tách giọng</button>
               <button onclick="renameLocalFile('${escapeHtml(f.rel_path)}','${escapeHtml(f.name)}')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Đổi tên</button>
-              <button onclick="deleteLocalFile('${escapeHtml(f.rel_path)}')" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300">Xóa</button>
+              <button onclick="trashPreviewFile(state.tab1Files[${index}])" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300">Xóa</button>
             </div>
           </div>
         `).join('');
@@ -5467,9 +5511,115 @@
       if (f) openMediaPreviewModal(f);
     }
 
+    function clipRuleLabel(rule) {
+      if (!rule) return '';
+      if (rule.exclude) return '🚫 Đã loại khỏi vlog';
+      if (rule.mode === 'off') return '🔇 Đã tắt tiếng';
+      const label = {lower:'🔉 30%',raw_full:'🔊 100%',auto_duck:'🎙️ Auto-Duck'}[rule.mode];
+      return [label, rule.ranges?.length && '🔇 ' + rule.ranges.length + ' đoạn',
+        rule.allow_ai === false && 'Không dùng lời gốc cho AI'].filter(Boolean).join(' · ');
+    }
+
+    async function openClipRules(selected = false) {
+      const el = key => document.getElementById('clip-rule-' + key);
+      const file = selected ? null : state.previewFile;
+      const pid = selected ? state.tab8SelectedProjectId : file?.project_id;
+      const paths = selected ? [...state.tab8SelectedRels] : [file.rel_path.split('02_video_tho/').slice(1).join('02_video_tho/')];
+      if (!pid || !paths.length) return;
+      const video = document.getElementById('modal-video-player');
+      if (file) video.pause();
+      const send = data => api('/api/projects/' + encodeURIComponent(pid) + '/raw-audio/rules', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({paths, ...data})
+      });
+      const dialog = el('dialog'), mode = el('mode'), ai = el('ai'), exclude = el('exclude');
+      const save = el('save'), status = el('status'), list = el('ranges'), many = paths.length > 1;
+      const seconds = value => {
+        const parts = value.trim().replace(',', '.').split(':');
+        if (parts.length > 3 || parts.some((p,i) => !(i === parts.length-1 ? /^\d+(\.\d+)?$/ : /^\d+$/).test(p) || (i && Number(p) >= 60)))
+          throw new Error('Nhập thời gian theo giây hoặc phút:giây.');
+        return parts.reduce((s,p) => s*60 + Number(p), 0);
+      };
+      function addRange(start, end) {
+        const row = document.createElement('div');
+        row.className = 'flex gap-2 items-center';
+        for (const [i,value] of [start,end].entries()) {
+          const input = document.createElement('input');
+          input.className = 'min-w-0 w-full rounded-lg px-2 min-h-11 bg-zinc-950 border border-zinc-700 text-base';
+          input.placeholder = i ? 'Đến giây' : 'Từ giây';
+          input.setAttribute('aria-label',input.placeholder);
+          input.inputMode = 'decimal';
+          input.value = value;
+          row.append(input);
+        }
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'min-w-11 min-h-11 text-rose-300';
+        remove.textContent = 'Bỏ';
+        remove.onclick = () => row.remove();
+        row.append(remove);
+        list.append(row);
+      }
+      try {
+        const {rules, revision, lock, file_id: currentId} = await send({});
+        if (file?.file_id && file.file_id !== currentId) return toast('File đã thay đổi. Hãy mở lại video.', 'warn');
+        if (dialog.open || (file && file !== state.previewFile) || (selected && state.tab8SelectedProjectId !== pid)) return;
+        const rule = rules[0];
+        el('file').textContent = pid + ' · ' + (many ? paths.length + ' clip' : paths[0]);
+        el('single').hidden = many;
+        el('bulk').hidden = !many;
+        mode.value = many ? '' : rule.mode || 'inherit';
+        ai.checked = rule.allow_ai !== false;
+        exclude.checked = !!rule.exclude;
+        list.replaceChildren();
+        for (const [a,b] of rule.ranges || []) addRange(a,b);
+        el('add').textContent = file ? '＋ Thêm khoảng từ vị trí đang xem' : '＋ Thêm khoảng';
+        el('add').onclick = () => {
+          addRange(file ? Math.floor(video.currentTime*100)/100 : 0, '');
+          list.lastChild.querySelectorAll('input')[1].focus();
+        };
+        mode.onchange = () => {
+          ai.disabled = mode.value === 'off';
+          if (ai.disabled) ai.checked = false;
+          el('cuts').hidden = ai.disabled;
+        };
+        mode.onchange();
+        status.textContent = lock.locked ? lock.detail : '';
+        save.disabled = lock.locked;
+        save.textContent = many ? 'Áp dụng cho ' + paths.length + ' clip' : 'Lưu cho clip';
+        el('form').onsubmit = async event => {
+          event.preventDefault();
+          if (lock.locked || save.disabled) return;
+          try {
+            const ranges = many ? [] : [...list.children].map(row => [...row.querySelectorAll('input')].map(i => seconds(i.value)));
+            if (ranges.some(([a,b]) => b <= a)) throw new Error('Mốc kết thúc phải sau mốc bắt đầu.');
+            const data = {mode:mode.value, allow_ai:ai.checked, exclude:exclude.checked, ranges, revision};
+            save.disabled = true;
+            status.textContent = 'Đang lưu…';
+            await send(data);
+            if (file && state.previewFile === file) {
+              file.clip_rule = data;
+              el('open').textContent = clipRuleLabel(data) || '🎧 Âm thanh khi dựng';
+            }
+            dialog.close();
+            toast('Đã lưu cho ' + paths.length + ' clip · Áp dụng cho vlog mới.', 'success');
+            if (state.tab8SelectedProjectId === pid) loadTab8RawVideos(pid, true);
+            if (getTab1ProjectId() === pid) loadTab1Files();
+          } catch (e) {
+            save.disabled = false;
+            status.textContent = e.message;
+          }
+        };
+        dialog.showModal();
+      } catch (e) { toast(e.message, 'error'); }
+    }
+
     function openMediaPreviewModal(f) {
       if (!f) return;
       state.previewFile = f;
+      const clipBtn = document.getElementById('clip-rule-open');
+      clipBtn.classList.toggle('hidden', !(f.kind === 'video' && f.project_id && f.rel_path.includes('02_video_tho/')));
+      document.getElementById('preview-trash').classList.toggle('hidden', !f.file_id || !f.project_id);
+      clipBtn.textContent = clipRuleLabel(f.clip_rule) || '🎧 Âm thanh khi dựng';
       const modal = document.getElementById('media-preview-modal');
       const v = document.getElementById('modal-video-player');
       const a = document.getElementById('modal-audio-player');
@@ -5522,6 +5672,7 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (document.getElementById('clip-rule-dialog').open) return;
         closeMediaPreview();
         closeAiSettingsModal();
         closeBrandBriefModal();
@@ -14467,10 +14618,45 @@
       }
     }
 
+    function renderRawTrash(pid, items, locked) {
+      const box = document.getElementById('raw-trash');
+      box.hidden = !items.length;
+      box.querySelector('summary').textContent = '🗑️ Thùng rác video thô (' + items.length + ') · Vẫn chiếm dung lượng';
+      const list = box.querySelector('div');
+      list.replaceChildren();
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2 justify-between';
+        const text = document.createElement('span');
+        text.className = 'break-all text-xs';
+        text.textContent = item.name + ' · ' + new Date(item.time*1000).toLocaleString('vi-VN');
+        const restore = document.createElement('button');
+        restore.textContent = 'Khôi phục';
+        restore.className = 'shrink-0 min-h-11 text-emerald-300 disabled:opacity-40';
+        restore.disabled = locked;
+        restore.onclick = async () => {
+          if (pid !== state.tab8SelectedProjectId || !confirm('Khôi phục ' + item.name + ' vào ' + pid + '?')) return;
+          restore.disabled = true;
+          try {
+            await api('/api/projects/' + encodeURIComponent(pid) + '/raw-videos/restore', {
+              method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({trash_id:item.id})
+            });
+            await loadTab8Projects(true);
+            if (getTab1ProjectId() === pid) loadTab1Files();
+            if (state.activeProjectId === pid) loadLongformClips();
+          } catch(e) { toast(e.message,'error'); restore.disabled = false; }
+        };
+        row.append(text,restore);
+        list.append(row);
+      }
+    }
+
     async function loadTab8RawVideos(pid, silent = false) {
       if (!pid) return;
       try {
         const data = await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos`);
+        if (pid !== state.tab8SelectedProjectId) return;
+        renderRawTrash(pid, data.trash || [], data.lock?.locked);
         state.tab8RawClips = data.clips || [];
         state.tab8RawLock = data.lock || { locked: false, reason: '', detail: '' };
         const validSet = new Set(state.tab8RawClips.map(c => c.rel_path));
@@ -14576,7 +14762,7 @@
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <button type="button" onclick="openTab8RawAudio(${idx}, this)" aria-expanded="false" aria-controls="tab8-audio-${idx}" class="min-h-11 max-w-full rounded-lg border border-cyan-500/40 bg-cyan-950/25 px-3 text-xs font-semibold text-cyan-200">
-                🎧 ${({light:'Ồn nhẹ',review:'Cần nghe lại',clear:'Đã quét âm thanh',no_audio:'Không có âm gốc'})[c.audio_noise] || 'Kiểm tra âm thanh'}
+                ${clipRuleLabel(c.clip_rule)} 🎧 ${({light:'Ồn nhẹ',review:'Cần nghe lại',clear:'Đã quét âm thanh',no_audio:'Không có âm gốc'})[c.audio_noise] || 'Kiểm tra âm thanh'}
               </button>
             </div>
             <div id="tab8-audio-${idx}" class="hidden min-w-0 space-y-2 rounded-lg border border-zinc-700 p-2 text-xs text-zinc-300"></div>
@@ -14695,7 +14881,7 @@
         size_mb: Number(c.size_mb || 0).toFixed(2),
         rel_path: `02_video_tho/${c.rel_path}`,
         url: c.url,
-        project_id: state.tab8SelectedProjectId || '',
+        project_id: state.tab8SelectedProjectId || '', clip_rule: c.clip_rule, file_id:c.file_id,
       });
     }
 
@@ -14834,20 +15020,30 @@
       }
     }
 
-    async function deleteTab8RawVideo(relPath, name) {
-      const pid = state.tab8SelectedProjectId;
+    function trashPreviewFile(file) {
+      if (!file?.file_id || !file.project_id) {
+        if (file?.rel_path?.includes('02_video_tho/')) return toast('Cập nhật và mở lại app trước khi xóa video thô.', 'warn');
+        return deleteLocalFile(file.rel_path);
+      }
+      return deleteTab8RawVideo(file.rel_path, file.name, file.project_id, file.file_id);
+    }
+
+    async function deleteTab8RawVideo(relPath, name, pid = state.tab8SelectedProjectId, fileId) {
       if (!pid) return;
-      if (state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
-      if (!confirm(`Xóa video thô "${name}" khỏi project?`)) return;
+      if (pid === state.tab8SelectedProjectId && state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
+      const clip = (state.tab8RawClips || []).find(x => x.rel_path === relPath);
+      if (!confirm(`Chuyển "${name}" của ${pid} vào thùng rác? Video và ảnh đã xuất vẫn giữ nguyên.`)) return;
+      if (state.previewFile?.project_id === pid && state.previewFile?.rel_path === relPath) closeMediaPreview();
       try {
         await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos/delete`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ rel_path: relPath }),
+          body: JSON.stringify({ rel_path: relPath.split('02_video_tho/').pop(), file_id:fileId || clip?.file_id }),
         });
+        if (getTab1ProjectId() === pid) loadTab1Files();
         await loadTab8Projects(true);
         if (pid === state.activeProjectId && typeof loadLongformClips === 'function') loadLongformClips();
-        toast(`Đã xóa ${name}!`, 'success');
+        toast(`Đã chuyển ${name} vào thùng rác của ${pid}.`, 'success');
       } catch (e) {
         toast(e.message, 'error');
         await loadTab8RawVideos(pid, true);
@@ -14858,6 +15054,7 @@
       const n = (state.tab8SelectedRels || []).length;
       const locked = !!state.tab8RawLock?.locked;
       const cntEl = document.getElementById('tab8-sel-count');
+      document.getElementById('tab8-btn-audio').disabled = locked || !n;
       const mvBtn = document.getElementById('tab8-btn-move-sel');
       const dlBtn = document.getElementById('tab8-btn-del-sel');
       if (cntEl) cntEl.textContent = `${n} đã chọn`;
@@ -14948,14 +15145,14 @@
       const rels = state.tab8SelectedRels || [];
       if (!pid || !rels.length) return;
       if (state.tab8RawLock?.locked) return toast(state.tab8RawLock.detail || 'Project đang khóa chỉ xem!', 'warn');
-      if (!confirm(`Xóa vĩnh viễn ${rels.length} video đã chọn khỏi project?`)) return;
+      if (!confirm(`Chuyển ${rels.length} video đã chọn của ${pid} vào thùng rác?`)) return;
       let deleted = 0;
       for (const rp of rels) {
         try {
           await api(`/api/projects/${encodeURIComponent(pid)}/raw-videos/delete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rel_path: rp }),
+            body: JSON.stringify({ rel_path: rp, file_id: state.tab8RawClips.find(c => c.rel_path === rp)?.file_id }),
           });
           deleted++;
         } catch (e) {

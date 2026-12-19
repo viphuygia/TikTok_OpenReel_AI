@@ -58,6 +58,14 @@ def preview(api, pid, opts, draft=None):
         result["effective"] = catalog.pick(actual,catalog.SAFE|{"product_note","preserve_longform_script","regenerate_script","pause_for_narration_review"})
         result["effective"]["source_fingerprint"]=plans.fingerprint(check_project_access(pid))
         result["config_digest"]=plans.digest([actual,result["effective"]["source_fingerprint"]])
+    if req.pipeline_category == "long_vlog":
+        import source_audio as sa
+        root = check_project_access(pid)
+        rules = sa.clip_rules(root)
+        if rules:
+            result["clip_rules"] = {name: rule for name, p in plans.files(root).items()
+                                    if (rule := sa.rule_for(rules, p))}
+            result["warnings"].append("Áp dụng quyền từng clip của project. Clip đã loại không có trong nguồn dựng.")
     if req.mcp_mode=="hybrid":
         result["warnings"].append("CLI viết lời theo định hướng. Hãy kiểm tra ràng buộc sáng tạo sau khi viết.")
     if req.mcp_mode and req.secondary_voice_preset and req.dual_voice_mode=="dialogue" and req.secondary_voice_preset==req.voice_preset:

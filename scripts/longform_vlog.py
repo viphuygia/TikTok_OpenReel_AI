@@ -31,7 +31,7 @@ import voice_engine as _ve
 import gpu_runtime
 from narration_coverage import DENSE_TARGET, free_windows, is_empty_commentary, measure_narration, original_speech_windows
 from narration_alignment import place_visually_anchored_turns
-from source_audio import treatment_filters
+from source_audio import treatment_filters, required_filters, filter_intel
 from prepare_clips import find_binary, probe_duration
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -1180,6 +1180,10 @@ def analyze_project_media_intel(
             cache_key = f"{relative_name}|{st.st_size}|{st.st_mtime_ns}"
         except Exception:
             cache_key = cp.name
+        rule = clip.get("clip_rule") or {}
+        if rule.get("mode") == "off" or not rule.get("allow_ai", True):
+            results_by_abs[abs_str] = filter_intel(cached_clips.get(cache_key) or {"has_audio": False}, rule)
+            continue
         cached = cached_clips.get(cache_key)
         if isinstance(cached, dict) and "speech_segments" in cached and "is_trash" in cached:
             results_by_abs[abs_str] = cached
@@ -1482,6 +1486,8 @@ def build_longform_timeline_plan(
             raise
         intel_by_path = {}
 
+    source_rules = {str(c["abs_path"]): c.get("clip_rule") or {} for c in ordered_clips if c.get("clip_rule")}
+    intel_by_path = {name: filter_intel(entry, source_rules.get(name)) for name, entry in intel_by_path.items()}
     intel_by_path = {name: {**entry, "speech_segments": foreground_phrases(entry)}
                      for name, entry in intel_by_path.items()}
     working_clips = list(ordered_clips)
@@ -1603,6 +1609,13 @@ def build_longform_timeline_plan(
         _snap_segments_to_speech_pauses(segments, ffmpeg_bin=find_binary("ffmpeg"))
     except Exception:
         pass
+
+    for seg in segments:
+        rule = source_rules.get(str(seg["abs_path"]), {})
+        if rule.get("mode") == "off" or not rule.get("allow_ai", True) or rule.get("ranges"):
+            seg["has_speech"] = False
+            seg.pop("speech_windows_tl", None)
+            seg.pop("keep_original_speech", None)
 
     # Audio-Visual First Phrase Preservation: prevent cutting mid-sentence (extend <= 2.2s when safe)
     if intel_by_path and segments:
@@ -2410,6 +2423,7 @@ def _extract_on_camera_speech_snippets(
         s for s in (plan.get("segments") or [])
         if isinstance(s, dict)
         and s.get("has_speech")
+        and not (plan.get("clip_rules") or {}).get(s.get("abs_path"))
         and str(s.get("abs_path") or "").strip()
         and Path(str(s["abs_path"])).exists()
     ]
@@ -8208,7 +8222,8 @@ def render_longform_ffmpeg_vlog(
     if not keep_clip_audio and eff_clip_mode == "auto_duck":
         eff_clip_mode = "off"
     keep_clip_audio = eff_clip_mode != "off"
-    source_audio_treatments = (plan.get("source_audio_treatments") or {}) if eff_clip_mode == "auto_duck" else {}
+    clip_rules = plan.get("clip_rules") or {}
+    source_audio_treatments = plan.get("source_audio_treatments") or {}
 
     vp_prof = get_vibe_editing_profile(content_vibe, pacing_preset=pacing_preset)
     use_zoom = bool(enable_motion_zoom) and bool(vp_prof.get("motion_zoom"))
@@ -8333,6 +8348,7 @@ def render_longform_ffmpeg_vlog(
             "kaud": bool(keep_clip_audio),
             "amode": str(eff_clip_mode),
             "source_audio_treatments": source_audio_treatments,
+            **({"clip_rules": clip_rules} if clip_rules else {}),
             "fp": face_privacy_cfg if isinstance(face_privacy_cfg, dict) else {},
             "pz": punch_zoom_wins,
             "sd": bool(is_super_draft),
@@ -8441,9 +8457,16 @@ def render_longform_ffmpeg_vlog(
                         f"scale={target_w}:{target_h}:flags={_scale_flags},fps=30{zoom_expr}{_sharpen_part},"
                         f"{color_filter}{vig_expr}{grain_expr},setsar=1,fps=30,format=yuv420p"
                     )
-                c_silent = bool(keep_clip_audio and (is_sped or bool(seg.get("is_flash_cut")) or not _has_audio_stream(ffprobe_bin, cand_p)))
+                rule = clip_rules.get(str(cand_p), {})
+                if rule.get("exclude"):
+                    raise RuntimeError("Timeline chứa video đã loại. Hãy tạo lại tác vụ.")
+                mode = rule.get("mode", "inherit")
+                if mode == "inherit":
+                    mode = eff_clip_mode
+                c_silent = bool(keep_clip_audio and (mode == "off" or is_sped or bool(seg.get("is_flash_cut")) or not _has_audio_stream(ffprobe_bin, cand_p)))
 
-                cleanup = treatment_filters(source_audio_treatments.get(str(cand_p), []), cand_st, cand_dur)
+                cleanup = treatment_filters(source_audio_treatments.get(str(cand_p), []), cand_st, cand_dur) if mode == "auto_duck" else ""
+                mandatory = required_filters(rule, cand_st, cand_dur)
 
                 def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool, audio_filter: str) -> list[str]:
                     _pre_ss = max(0.0, cand_st - 2.0)
@@ -8471,6 +8494,7 @@ def render_longform_ffmpeg_vlog(
                         _af_seg = (
                             f"atrim=start={_post_ss:.3f}:duration={cand_dur:.3f},asetpts=PTS-STARTPTS,"
                             + (audio_filter + "," if audio_filter else "") +
+                            (mandatory + "," if mandatory else "") +
                             f"aresample=44100:async=1:first_pts=0,apad,atrim=0:{cand_dur:.3f},asetpts=PTS-STARTPTS,"
                             f"afade=t=in:st=0:d={_af_d:.2f},afade=t=out:st={_fo_st:.3f}:d={_af_o:.2f}"
                         )
@@ -8515,7 +8539,7 @@ def render_longform_ffmpeg_vlog(
                 return False, err_msg
 
             seg_ok, last_err = _try_cut_source(src_p, st, dur)
-            if not seg_ok and not seg.get("is_trailer"):
+            if not seg_ok and not seg.get("is_trailer") and not clip_rules:
                 # Corrupt/incomplete raw file fallback: swap with another valid segment so 1 broken file never kills a 60+ shot render
                 seen_fb = {str(src_p)}
                 fb_cands = []
@@ -9088,6 +9112,18 @@ def render_longform_ffmpeg_vlog(
             has_clip_bed = False
             has_bgm_bed = False
             raw_full_clip = eff_clip_mode == "raw_full"
+            # Keep uncompressed and ducked clips separate through the final sidechain.
+            direct, duck = [], []
+            if clip_rules and keep_clip_audio:
+                for shot in segments:
+                    mode = clip_rules.get(str(shot["abs_path"]), {}).get("mode", "inherit")
+                    mode = eff_clip_mode if mode == "inherit" else mode
+                    if mode == "off":
+                        continue
+                    (duck if mode == "auto_duck" else direct).append(
+                        f"between(t,{float(shot['timeline_start']):.6f},{float(shot['timeline_end']):.6f})")
+                raw_full_clip = not duck
+            mixed_bed = bool(direct and duck)
             vlog_music_mix = float(bgm_volume) == 0.32 and has_bgm
             voice_chain = "aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=8,apad"
             if keep_clip_audio:
@@ -9105,6 +9141,18 @@ def render_longform_ffmpeg_vlog(
                         f"[0:a]aresample=44100:async=1:first_pts=0,aformat=channel_layouts=stereo,"
                         f"loudnorm=I=-16:TP=-1.5:LRA=11,volume={clip_bed_vol}[clipa]"
                     )
+                if mixed_bed:
+                    # Select direct samples only once, after processing the Auto-Duck branch.
+                    selected = "+".join(direct)
+                    processed = filter_parts.pop().replace("[0:a]", "[to_process]")
+                    filter_parts.extend([
+                        "[0:a]aresample=44100:async=1:first_pts=0,aformat=channel_layouts=stereo,asplit=2[to_process][dry]",
+                        processed,
+                        f"[dry]volume=0:enable='not({selected})'[plain]",
+                    ])
+                    if not has_voice:
+                        filter_parts[-2] = processed.replace("[clipa]", "[processed]")
+                        filter_parts.append(f"[processed]volume=0:enable='{selected}'[wet];[wet][plain]amix=inputs=2:normalize=0[clipa]")
                 has_clip_bed = True
             if bgm_idx is not None:
                 base_bgm_vol = min(float(bgm_volume), 0.24) if has_voice and not vlog_music_mix else float(bgm_volume)
@@ -9148,6 +9196,9 @@ def render_longform_ffmpeg_vlog(
                 if _is_fast_pace
                 else "[clipa][v_sc_clip]sidechaincompress=threshold=0.038:ratio=1.9:attack=45:release=220:makeup=1[clip_ducked]"
             )
+            if mixed_bed and has_voice:
+                _clip_duck_flt = _clip_duck_flt.replace("[clip_ducked]", "[processed]") + (
+                    f";[processed]volume=0:enable='{selected}'[wet];[wet][plain]amix=inputs=2:normalize=0[clip_ducked]")
             bgm_duck = "threshold=0.030:ratio=3.0:attack=35:release=250" if vlog_music_mix else "threshold=0.020:ratio=4.0:attack=35:release=380"
             _bgm_duck_flt = f"[bgma][v_sc_bgm]sidechaincompress={bgm_duck}:makeup=1[bgm_ducked]"
             if voice_idx is not None and has_clip_bed and has_bgm_bed:

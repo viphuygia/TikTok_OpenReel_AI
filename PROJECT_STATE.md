@@ -1,9 +1,17 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-19 · Tách Ảnh Đẹp sau mốc `de89670` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-19 · Âm thanh từng clip vlog và thùng rác video thô sau mốc `a9098f6` trên nhánh `main`.
 
 ---
+
+## Vlog · Quyền dùng clip và âm thanh
+
+- Xem video thô → Âm thanh khi dựng, hoặc Quản lý Project → Âm thanh đã chọn. Lưu theo định danh file tại `04_workspace/clip_audio_rules.json` của project. Đổi tên trong cùng ổ vẫn giữ lựa chọn. Khi chép sang máy khác, thay file hoặc di chuyển sang project khác cần kiểm tra và đặt lại quyền. Khóa chỉnh sửa khi có tác vụ trong hàng đợi hoặc đang chạy.
+- Áp dụng cho Longform Vlog mới. Tắt âm gốc toàn bản ưu tiên cao nhất. Tắt một clip chặn cả lời gốc trong ngữ cảnh AI. Khoảng tắt dùng giây nguồn. Chọn hàng loạt giữ khoảng riêng và trạng thái loại clip. Không sửa file gốc, ảnh, bản xuất và hội thoại đã lưu. Không áp dụng cho pipeline clip ngắn.
+- `source_audio.py`, `longform_vlog.py` và `webapp/app.py` dùng chung lựa chọn. Đối chiếu phiên bản với hàng đợi, checkpoint, kịch bản và snapshot. MCP đọc lựa chọn qua timeline, chi tiết clip và preview production. Không bổ sung quyền ghi MCP. Dữ liệu đã chia sẻ trước đây vẫn cần duyệt riêng.
+- Nút xóa nguyên liệu ở trình xem, danh sách Nguyên liệu và Quản lý Project dùng thùng rác `_raw_trash/<id>` của project, gồm file và biên nhận. Khôi phục từ Quản lý Project, không tự dọn hoặc ghi đè file trùng. Bản xuất cũ không tự mất khi xóa nguyên liệu.
+- Kiểm tra `scripts/test_clip_rules.py`, các bộ test longform, khôi phục hàng đợi và MCP. Giao diện thử bằng Chromium giả lập PC và iPhone. Chưa thử trên Safari thiết bị thật.
 
 ## Tách Ảnh Đẹp · Màu tự nhiên và tuyển lại album
 

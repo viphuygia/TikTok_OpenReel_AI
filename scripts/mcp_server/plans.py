@@ -50,15 +50,18 @@ def digest(data):
 
 
 def files(root):
+    import source_audio as sa
+    rules = sa.clip_rules(root)
     raw = root / "02_video_tho"
     return {p.relative_to(raw).as_posix(): p for p in sorted(raw.rglob("*"))
-            if p.suffix.lower() in VIDEO_EXTS and p.is_file() and p.resolve().is_relative_to(raw.resolve())}
+            if p.suffix.lower() in VIDEO_EXTS and p.is_file() and p.resolve().is_relative_to(raw.resolve())
+            and not sa.rule_for(rules, p).get("exclude")}
 
 
 def fingerprint(root):
     paths = files(root)
     ws = root / "04_workspace"
-    for path in (ws / "brand_brief.json", root.parent.parent / "style_dna.json",
+    for path in (ws / "clip_audio_rules.json", ws / "brand_brief.json", root.parent.parent / "style_dna.json",
                  root.parent.parent / "global_banned_words.json"):
         if path.is_file():
             paths["@" + path.name] = path

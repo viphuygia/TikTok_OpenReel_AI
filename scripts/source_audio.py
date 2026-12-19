@@ -44,6 +44,85 @@ def write_source_audio(workspace: Path, source: Path, report: dict) -> dict:
     return updated
 
 
+def clip_rules(root: Path) -> dict:
+    path = root / "04_workspace" / "clip_audio_rules.json"
+    if not path.exists():
+        return {}
+    rules = json.loads(path.read_text(encoding="utf8"))
+    if not isinstance(rules, dict):
+        raise ValueError("Không đọc được thiết lập âm thanh từng clip.")
+    return rules
+
+
+def save_clip_rules(root, rules):
+    path = root / "04_workspace" / "clip_audio_rules.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps(rules, ensure_ascii=False), encoding="utf8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def rule_for(rules, source):
+    return rules.get(rule_id(source), {}) if rules else {}
+
+
+def rule_id(source):
+    return _record_path(Path(), source).stem
+
+
+def rule_digest(rules):
+    return hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest() if rules else ""
+
+
+def filter_intel(entry, rule):
+    """Never edit the shared Whisper cache. Discard whole phrases straddling a cut."""
+    if not rule or not entry:
+        return entry
+    ranges = rule.get("ranges", [])
+    private = rule.get("mode") == "off" or not rule.get("allow_ai", True)
+    if not private and not ranges:
+        return entry
+    result = dict(entry)
+    def allowed(a, b):
+        return not private and a is not None and b is not None and not any(
+            float(a) < end and float(b) > start for start, end in ranges)
+    phrases = [s for s in entry.get("speech_segments", [])
+               if allowed(s.get("start", s.get("start_sec")), s.get("end", s.get("end_sec")))]
+    result.update(speech_segments=phrases, speech_sec=sum(
+        float(s.get("end", s.get("end_sec"))) - float(s.get("start", s.get("start_sec"))) for s in phrases))
+    for key in ("foreground_v1", "foreground_v2"):
+        if key in entry or private:
+            result[key] = [r for r in entry.get(key, []) if allowed(*r[:2])]
+    result.pop("audio_profile_v1", None)
+    return result
+
+
+def cache_rule(root, rules, cache_key):
+    if not rules and not (root / "_raw_trash").exists():
+        return {}
+    # Never expose orphaned transcripts after renames or replacements.
+    path = (root / "02_video_tho").resolve()
+    source = (path / cache_key.split("|")[0]).resolve()
+    if source.is_relative_to(path) and source.is_file():
+        stat = source.stat()
+        if cache_key.endswith(f"|{stat.st_size}|{stat.st_mtime_ns}"):
+            return rule_for(rules, source)
+    return {"exclude": True}
+
+
+def required_filters(rule, start, duration):
+    filters = ["volume=0.30"] if rule.get("mode") == "lower" else []
+    for a, b in rule.get("ranges", []):
+        # Guard both packet boundaries, including a shot beginning inside the range.
+        lo, hi = max(0, a-start-.1), min(duration, b-start+.1)
+        if hi > lo:
+            filters.append(f"volume=0:enable='between(t,{lo:.6f},{hi:.6f})'")
+    return ",".join(filters)
+
+
 def classify_audio(samples: np.ndarray, speech: list[tuple[float, float]]) -> list[dict]:
     marks = []
     taper = np.hanning(RATE)
