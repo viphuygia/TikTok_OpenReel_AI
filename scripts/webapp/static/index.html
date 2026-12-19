@@ -3622,16 +3622,47 @@
                 <button type="button" onclick="loadTab7ClipList()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300">🔄</button>
               </div>
             </div>
-            <div id="bp-clip-list" class="max-h-56 overflow-y-auto space-y-1.5 pr-1 text-xs">
+            <div id="bp-clip-list" class="max-h-32 sm:max-h-56 overflow-y-auto space-y-1.5 pr-1 text-xs">
               <div class="text-[11px] text-zinc-500 p-3 text-center border border-dashed border-zinc-800 rounded-lg">Đang tải danh sách video...</div>
             </div>
           </div>
 
+          <div class="space-y-2">
+            <div class="flex justify-between items-center gap-2 text-xs"><span class="font-semibold">Tuyển trên nhóm video đã chọn</span><span class="text-emerald-300">Màu tự nhiên</span></div>
+            <div class="grid grid-cols-3 gap-2"><button type="button" data-bp-size="5" aria-pressed="false" onclick="bpPreset('5')" class="py-3 rounded-xl border border-zinc-700 bg-zinc-900 text-xs aria-pressed:bg-indigo-600 aria-pressed:border-indigo-400">Tinh tuyển<b class="block text-base">5 ảnh</b></button>
+<button type="button" data-bp-size="12" aria-pressed="true" onclick="bpPreset('12')" class="py-3 rounded-xl border border-zinc-700 bg-zinc-900 text-xs aria-pressed:bg-indigo-600 aria-pressed:border-indigo-400">Nổi bật<b class="block text-base">12 ảnh</b></button>
+<button type="button" data-bp-size="25" aria-pressed="false" onclick="bpPreset('25')" class="py-3 rounded-xl border border-zinc-700 bg-zinc-900 text-xs aria-pressed:bg-indigo-600 aria-pressed:border-indigo-400">Kỷ niệm<b class="block text-base">25 ảnh</b></button>
+</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label class="block text-[10px] text-zinc-400 mb-1">Gu ưu tiên</label>
+              <select id="bp-focus" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+                <option value="auto" selected>✨ Tự động (Mặt &amp; Dáng quay lưng)</option>
+                <option value="portrait">😊 Ưu tiên Chân dung &amp; Mặt rõ</option>
+                <option value="scenic">🌄 Ưu tiên Cảnh đẹp &amp; Dáng rộng</option>
+                <option value="couple">💕 Couple</option>
+                <option value="event">🎉 Sự kiện</option>
+                <option value="family">🏡 Gia đình</option>
+                <option value="candid">📷 Tự nhiên</option>
+                <option value="travel">🌿 Du lịch</option>
+                <option value="cinema">🎞 Điện ảnh</option>
+              </select>
+            </div>
+              <label><span class="block text-[10px] text-zinc-400 mb-1">Cách tuyển</span>
+                <select id="bp-speed" onchange="bpSpeed()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs">
+                  <option value="fast">Nhanh · chỉ local</option><option selected value="balanced">Cân bằng</option><option value="deep">Chuyên sâu</option>
+                </select>
+              </label>
+            </div>
+            <p id="bp-hint" class="text-xs text-zinc-400">So 3 khung hình mỗi nhịp · AI Vision có thể tính phí</p>
+          </div>
+          <details id="bp-options" class="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 space-y-3" onchange="bpSpeed()">
+            <summary class="text-xs font-semibold cursor-pointer">Tùy chỉnh số lượng, độ gắt, ảnh cũ và riêng tư</summary>
           <!-- Extraction Controls -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div>
               <label class="block text-[10px] text-zinc-400 mb-1">Chế độ số lượng</label>
-              <select id="bp-count-mode" onchange="const c=document.getElementById('bp-count');c.disabled=!!Number(this.value);if(c.disabled)c.value=this.value" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+              <select id="bp-count-mode" onchange="bpPreset(this.value)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
                 <option value="5">💎 Tinh tuyển · 5 ảnh</option>
                 <option value="12" selected>⭐ Nổi bật · 12 ảnh</option>
                 <option value="25">📖 Kỷ niệm · 25 ảnh</option>
@@ -3651,19 +3682,6 @@
                 <option value="8">8 ảnh</option>
                 <option value="10">10 ảnh</option>
                 <option value="15">15 ảnh</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-[10px] text-zinc-400 mb-1">Gu ưu tiên</label>
-              <select id="bp-focus" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
-                <option value="auto" selected>✨ Tự động (Mặt &amp; Dáng quay lưng)</option>
-                <option value="portrait">😊 Ưu tiên Chân dung &amp; Mặt rõ</option>
-                <option value="scenic">🌄 Ưu tiên Cảnh đẹp &amp; Dáng rộng</option>
-                <option value="couple">💕 Couple</option>
-                <option value="family">🏡 Gia đình</option>
-                <option value="candid">📷 Tự nhiên</option>
-                <option value="travel">🌿 Du lịch</option>
-                <option value="cinema">🎞 Điện ảnh</option>
               </select>
             </div>
             <div>
@@ -3691,7 +3709,7 @@
               <select id="bp-save-mode" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
                 <option value="replace_selected" selected>🔄 Thay ảnh video đang chọn</option>
                 <option value="append">➕ Cộng dồn giữ ảnh cũ</option>
-                <option value="replace_all">🧹 Xóa sạch làm lại từ đầu</option>
+                <option value="replace_all">🧹 Thay cả album, giữ ảnh thích</option>
               </select>
             </div>
           </div>
@@ -3699,7 +3717,7 @@
           <div class="flex flex-wrap items-center gap-4 text-[11px]">
             <label class="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
               <input id="bp-use-ai" type="checkbox" checked class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
-              <span>🤖 AI Vision soi dáng &amp; loại tóc bay/nhắm mắt</span>
+              <span>AI Vision xét biểu cảm và dáng · có thể tính phí</span>
             </label>
             <label class="flex items-center gap-1.5 text-zinc-300 cursor-pointer">
               <input id="bp-apply-privacy" type="checkbox" class="rounded bg-zinc-800 border-sky-500 text-sky-500" />
@@ -3707,6 +3725,8 @@
             </label>
           </div>
 
+          </details>
+          <div id="bp-summary" class="text-xs text-zinc-400 leading-relaxed"></div>
           <button id="btn-bp-extract" type="button" onclick="startBestPhotosExtract()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-sm font-semibold text-white shadow-lg transition">
             ✨ Bắt Đầu Tách Ảnh Đẹp
           </button>
@@ -3725,7 +3745,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <button type="button" onclick="togglePhotoTasteRulesBody()" class="text-xs font-semibold text-amber-200 flex items-center gap-1.5">
                 <span>📓 Sổ tay Gu Ảnh AI</span>
-                <span class="text-[10px] text-zinc-400 mono">(04_workspace/photo_taste_rules.md)</span>
+                <span class="hidden xl:inline text-[10px] text-zinc-400 mono">(04_workspace/photo_taste_rules.md)</span>
               </button>
               <button id="btn-bp-rules-toggle" type="button" onclick="togglePhotoTasteRulesBody()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-300">Mở rộng</button>
             </div>
@@ -3751,6 +3771,9 @@
               <button id="btn-bp-share-ios" type="button" onclick="shareTab7PhotosMobile()" class="hidden px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition">
                 📲 Lưu iPhone
               </button>
+              <details class="text-xs">
+                <summary class="cursor-pointer rounded-lg bg-zinc-800 border border-zinc-700 px-3 py-1.5">Tệp và thư mục</summary>
+                <div class="flex flex-wrap items-center gap-2 pt-2">
               <button id="btn-bp-zip" type="button" onclick="downloadBestPhotosZip()" class="hidden px-3 py-1.5 rounded-lg bg-teal-600/80 hover:bg-teal-500 text-xs font-semibold text-white transition">
                 📦 ZIP toàn bộ
               </button>
@@ -3760,9 +3783,16 @@
               <button type="button" onclick="openBestPhotosFolder()" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">
                 📂 Mở thư mục
               </button>
+                </div>
+              </details>
             </div>
           </div>
 
+          <div id="bp-review" class="hidden flex flex-wrap gap-2 text-xs">
+            <button onclick="reviewAlbum('curate')" class="rounded-lg px-3 py-2.5 bg-indigo-600 font-semibold">✨ Tuyển lại album</button>
+            <button onclick="reviewAlbum('repair')" class="rounded-lg px-3 py-2.5 border border-emerald-700 bg-emerald-900/30 text-emerald-200">Sửa màu HDR</button>
+            <button id="bp-undo" onclick="reviewAlbum('undo')" class="rounded-lg px-3 py-2.5 border border-zinc-700 bg-zinc-800">↩ Hoàn tác màu</button>
+          </div>
           <div id="bp-tabs" class="flex flex-wrap gap-2 text-xs"></div>
           <div id="bp-grid" class="space-y-4">
             <div class="text-xs text-zinc-500 p-8 border border-dashed border-zinc-800 rounded-xl text-center">Chọn video ở cột trái rồi bấm "✨ Bắt Đầu Tách Ảnh Đẹp" để AI lọc khoảnh khắc chuẩn dáng, tránh tóc bay rối &amp; nhắm mắt.</div>
@@ -19138,12 +19168,40 @@
       } catch(e) {toast(e.message,'warn');}
     }
 
+    function bpPreset(v){
+      const mode=document.getElementById('bp-count-mode'), count=document.getElementById('bp-count');
+      mode.value=v; count.disabled=!!Number(v);
+      if(count.disabled)count.value=v;
+      document.querySelectorAll('[data-bp-size]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.bpSize===v)));
+      bpSpeed();
+    }
+    function bpSpeed(){
+      const val=id=>document.getElementById('bp-'+id),speed=val('speed').value;
+      val('use-ai').disabled=speed==='fast';
+      const ai=speed!=='fast' && val('use-ai').checked;
+      val('hint').textContent=({fast:'Quét nhanh',balanced:'So tối đa 3 khung hình mỗi nhịp',deep:'So tối đa 5 khung hình mỗi nhịp'})[speed]+(ai?' · AI Vision có thể tính phí':' · Chấm trên máy');
+      val('summary').textContent=[val('count').value+' ảnh '+(val('count-mode').value==='per_video'?'mỗi video':'tổng cộng'),Number(val('min-score').value)?'từ '+val('min-score').value+' điểm':'ưu tiên đủ số lượng',val('save-mode').selectedOptions[0].textContent,val('apply-privacy').checked?'Bật che riêng tư':'Tắt che riêng tư'].join(' · ');
+    }
+    async function reviewAlbum(operation){
+      const pid=getTab7ProjectId(),val=id=>document.getElementById('bp-'+id).value;
+      if(!pid || state.bestPhotosMap[pid]?.job?.status==='running')return;
+      const count=Number(val('count')), use_ai=operation==='curate' && val('speed')!=='fast' && document.getElementById('bp-use-ai').checked;
+      const note={curate:`Tuyển lại tối đa ${count} ảnh từ JPEG đã lưu. Giữ ảnh thích và ảnh ẩn, đưa ảnh còn lại vào Dự phòng. ${use_ai?'Gửi ảnh thu nhỏ cho AI, có thể tính phí.':'Chỉ chấm trên máy.'}`,repair:'Đọc lại video gốc, thay màu ảnh HDR và lưu bản trước khi sửa để hoàn tác. Bỏ qua ảnh ẩn, ảnh đã che, đã chỉnh và ảnh thiếu nguồn. Với album cũ, chỉ tiếp tục nếu ảnh không cần che riêng tư.',undo:'Phục hồi toàn bộ ảnh có bản trước sửa màu trong album này.'};
+      if(!confirm(pid+'\n'+note[operation]))return;
+      try{
+        const res=await api('/api/best-photos/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:pid,operation,count,use_ai,focus:val('focus'),min_score:Number(val('min-score'))})});
+        state.bestPhotosMap[pid].job=res.job;
+        if(pid===getTab7ProjectId() && operation==='curate')bpFilter('picked');
+        renderBestPhotosPanel(pid);pollBestPhotosJob(pid);
+      }catch(e){toast(e.message,'error')}
+    }
     function bpFilter(kind,clip=''){
       state.bpFilter=kind;state.bpClip=clip;state._bpPhotoPage=1;renderBestPhotosPanel();
     }
     function bpVisible(pid) {
       const rows=state.bestPhotosMap[pid]?.photos||[];
       const kind=state.bpFilter||'picked';
+      if(kind==='top')return rows.filter(p=>(p.selection||'picked')==='picked' && Number(p.score)>=8.5);
       return rows.filter(p=>kind==='all'||(kind==='clip'?p.clip_rel===state.bpClip:(p.selection||'picked')===kind));
     }
     async function markBp(idx,selection,ctx=null){
@@ -19198,10 +19256,14 @@
       const data = state.bestPhotosMap[pid] || { photos: [], job: { status: 'idle' } };
       if(state.bpFilterPid!==pid){state.bpFilterPid=pid;state.bpFilter='picked';state.bpClip='';}
       const all=data.photos||[],photos=bpVisible(pid);
-      const tabs={picked:'⭐ Tuyển',favorite:'❤️ Thích',reserve:'Dự phòng',hidden:'Đã ẩn',all:'Tất cả'};
+      bpSpeed();
+      document.getElementById('bp-review').classList.toggle('hidden',!all.length);
+      document.querySelectorAll('#bp-review button').forEach(b=>b.disabled=data.job?.status==='running');
+      document.getElementById('bp-undo').classList.toggle('hidden',!all.some(p=>p.before_hdr));
+      const tabs={picked:'⭐ Đáng giữ',favorite:'❤️ Thích',top:'💎 Từ 8.5',reserve:'Dự phòng',hidden:'Đã ẩn',all:'Tất cả'};
       const cls='rounded-lg border border-zinc-700 px-2.5 py-2';
       document.getElementById('bp-tabs').innerHTML=all.length?Object.entries(tabs).map(([k,t])=>
-        `<button class="${cls} ${state.bpFilter===k?'bg-indigo-600 text-white':'bg-zinc-900'}" onclick="bpFilter('${k}')">${t} (${all.filter(p=>k==='all'||(p.selection||'picked')===k).length})</button>`).join('')+
+        `<button class="${cls} ${state.bpFilter===k?'bg-indigo-600 text-white':'bg-zinc-900'}" onclick="bpFilter('${k}')">${t} (${all.filter(p=>k==='all'||(k==='top'?(p.selection||'picked')==='picked'&&Number(p.score)>=8.5:(p.selection||'picked')===k)).length})</button>`).join('')+
         `<button class="${cls}" onclick="copyResourceSmb(getTab7ProjectId(),'album')">📂 SMB album</button>`+
         (all.some(p=>p.selection==='favorite')?`<button class="${cls} text-emerald-300" onclick="downloadBestPhotosZip(true)">↓ ZIP đã thích</button><button class="${cls}" onclick="bpSuggest()">Gợi ý gu ảnh</button>`:''):'';
       const job = data.job || {};
@@ -19230,9 +19292,11 @@
         if (statusEl) {
           if (job.status === 'error' && job.error) {
             statusEl.textContent = 'Lỗi: ' + job.error;
+          } else if(job.status==='done' && job.message && job.new_count===0) {
+            statusEl.textContent=job.message;
           } else if (photos.length > 0) {
             const chLabel = data.ai_used
-              ? (data.ai_channel === 'gemini_api' ? 'Gemini Vision AI' : 'Antigravity AI')
+              ? (data.ai_channel === 'gemini_api' ? 'Gemini Vision AI' : 'AI Vision')
               : 'Local Chấm Nét';
             const modeLabel = data.count_mode === 'total' ? 'Tổng cả Project' : 'Theo từng video';
             const noteSuffix = data.ai_note ? ` · ${data.ai_note}` : '';
@@ -19278,9 +19342,9 @@
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             ${g.items.map(({ ph, idx }) => `
               <div class="group rounded-xl bg-zinc-900/90 border border-zinc-800 hover:border-emerald-500/50 overflow-hidden flex flex-col transition">
-                <div class="relative aspect-[4/3] bg-zinc-950 cursor-pointer overflow-hidden" onclick="openBestPhotoLightbox(${idx})">
-                  <img src="${escapeHtml(ph.thumb_url || ph.url)}" alt="${escapeHtml(ph.filename)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-200" loading="lazy" decoding="async" />
-                  <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 border border-amber-400/50 text-[10px] font-bold text-amber-300">⭐ ${Number(ph.score || 8).toFixed(1)}</span>
+                <div class="relative aspect-[3/4] bg-zinc-950 cursor-pointer overflow-hidden" onclick="openBestPhotoLightbox(${idx})">
+                  <img src="${escapeHtml(ph.thumb_url || ph.url)}" alt="${escapeHtml(ph.filename)}" class="w-full h-full object-contain transition duration-200" loading="lazy" decoding="async" />
+                  <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 border border-amber-400/50 text-[10px] font-bold text-amber-300">⭐ ${ph.score==null?'—':Number(ph.score).toFixed(1)}</span>
                   <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] text-zinc-200 mono">${escapeHtml(ph.timestamp_str || '')}</span>
                 </div>
                 <div class="p-2 flex-1 flex flex-col justify-between gap-1.5">
@@ -19291,13 +19355,16 @@
                   <div class="flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-zinc-800/80 text-[10px]">
                     <button class="py-2 px-1 rounded bg-zinc-800" onclick="markBp(${idx},'${ph.selection==='favorite'?'picked':'favorite'}')">${ph.selection==='favorite'?'↩ Bỏ thích':'❤️ Thích'}</button>
                     <button class="py-2 px-1 rounded bg-zinc-800" onclick="markBp(${idx},'${['hidden','reserve'].includes(ph.selection)?'picked':'hidden'}')">${['hidden','reserve'].includes(ph.selection)?'Chọn':'Ẩn'}</button>
+                    <details class="min-w-0"><summary class="list-none cursor-pointer rounded-lg text-base px-2 py-1 bg-zinc-800" aria-label="Thao tác ảnh">⋯</summary>
+                    <div class="flex flex-wrap gap-2 py-2 text-xs">
                     <button class="py-2 px-1 text-indigo-200" onclick="bpFilter('clip',state.bestPhotosMap[getTab7ProjectId()].photos[${idx}].clip_rel)">Cùng clip</button>
                     <button class="py-2 px-1" onclick="copyResourceSmb(getTab7ProjectId(),'photo','${escapeHtml(ph.filename)}')">SMB</button>
                     <button type="button" onclick="shareTab7SinglePhotoMobile(${idx})" title="Lưu trực tiếp vào Ảnh iPhone hoặc tải về" class="px-1.5 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/45 border border-emerald-500/35 font-semibold text-emerald-200">📲 Lưu</button>
                     <a href="${escapeHtml(ph.download_url)}" download="${escapeHtml(ph.filename)}" title="Tải ảnh gốc về máy" class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200">⬇️</a>
-                    <button type="button" onclick="enhanceSingleBestPhoto('${escapeHtml(pid)}', '${escapeHtml(ph.filename)}', 'ai_face')" title="Làm rõ mặt AI (GFPGAN)" class="px-1.5 py-1 rounded bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/35 text-amber-200">${ph.enhanced === 'ai_face' ? '💎 AI' : (ph.enhanced === 'sharpen' ? '⚡ Nét' : '✨ Nét AI')}</button>
+                    <button type="button" ${ph.before_hdr?'hidden':''} onclick="enhanceSingleBestPhoto('${escapeHtml(pid)}', '${escapeHtml(ph.filename)}', 'ai_face')" title="Làm rõ mặt AI (GFPGAN)" class="px-1.5 py-1 rounded bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/35 text-amber-200">${ph.enhanced === 'ai_face' ? '💎 AI' : (ph.enhanced === 'sharpen' ? '⚡ Nét' : '✨ Nét AI')}</button>
                     <button type="button" onclick="openRejectNoteModal('${escapeHtml(pid)}', '${escapeHtml(ph.filename)}')" title="Xóa tấm này &amp; note lỗi vào Sổ tay Gu Ảnh AI" class="px-1.5 py-1 rounded bg-rose-600/20 hover:bg-rose-600/40 border border-rose-500/30 text-rose-200">👎 Chê</button>
-                    <button type="button" onclick="deleteBestPhoto('${escapeHtml(pid)}', '${escapeHtml(ph.filename)}')" title="Xóa trực tiếp ảnh này" class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-rose-600/35 border border-zinc-700 hover:border-rose-500/40 text-zinc-300 hover:text-rose-200">🗑️</button>
+                    <button type="button" onclick="deleteBestPhoto('${escapeHtml(pid)}', '${escapeHtml(ph.filename)}')" title="Xóa trực tiếp ảnh này" class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-rose-600/35 border border-zinc-700 hover:border-rose-500/40 text-zinc-300 hover:text-rose-200">🗑️ Xóa</button>
+                    </div></details>
                   </div>
                 </div>
               </div>
@@ -19350,11 +19417,16 @@
       const min_score = min_score_raw !== undefined ? parseFloat(min_score_raw) : 7.5;
       const count = parseInt(document.getElementById('bp-count')?.value || '3', 10) || 3;
       const focus = document.getElementById('bp-focus')?.value || 'auto';
-      const use_ai = !!document.getElementById('bp-use-ai')?.checked;
+      const speed=document.getElementById('bp-speed').value;
+      const use_ai = speed!=='fast' && !!document.getElementById('bp-use-ai')?.checked;
       const apply_privacy = !!document.getElementById('bp-apply-privacy')?.checked;
       const enhance_mode = document.getElementById('bp-enhance-mode')?.value || 'none';
 
       const cur = state.bestPhotosMap[pid] || { photos: [] };
+      if(save_mode!=='append' && cur.photos?.some(ph=>ph.selection!=='favorite' &&
+        (save_mode==='replace_all'|| !selected_clips.length || selected_clips.includes(ph.clip_rel))) &&
+        !confirm('Thay ảnh cũ trong phạm vi đã chọn, kể cả bản trước sửa màu? Ảnh thích vẫn được giữ. Chọn Cộng dồn trong Tùy chỉnh nếu muốn giữ tất cả.'))return;
+      state.bpFilter='picked';state._bpPhotoPage=1;
       state.bestPhotosMap[pid] = {
         ...cur,
         job: { status: 'running', percent: 5, message: 'Đang khởi tạo quét ảnh đẹp...', error: '' },
@@ -19365,7 +19437,7 @@
         const res = await api('/api/best-photos/extract', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: pid, count, count_mode, save_mode, min_score, focus, selected_clips, use_ai, apply_privacy, enhance_mode }),
+          body: JSON.stringify({ project_id: pid, count, count_mode, save_mode, min_score, focus, selected_clips, use_ai, apply_privacy, enhance_mode, speed }),
         });
         state.bestPhotosMap[pid] = { ...(state.bestPhotosMap[pid] || {}), job: res.job || { status: 'running', percent: 10 } };
         renderBestPhotosPanel(pid);
@@ -19646,13 +19718,15 @@
         }
         const now = Date.now();
         const touch = e.touches[0];
-        if (now - (state._bpZoom.lastTap || 0) < 280) {
+        if (now - (state._bpZoom.lastTap || 0) < 280 && state._bpZoom.tapPhoto===state._bpLightboxCtx?.filename &&
+            Math.hypot(touch.clientX-state._bpZoom.tapX,touch.clientY-state._bpZoom.tapY)<36) {
           e.preventDefault();
           state._bpZoom.lastTap = 0;
-          toggleBpLightboxZoom(touch.clientX, touch.clientY);
+          if(state._bpLightboxCtx?.source==='tab7' && state._bpZoom.scale===1)markBp(0,'favorite',state._bpLightboxCtx);
+          else toggleBpLightboxZoom(touch.clientX, touch.clientY);
           return;
         }
-        state._bpZoom.lastTap = now;
+        Object.assign(state._bpZoom,{lastTap:now,tapPhoto:state._bpLightboxCtx?.filename,tapX:touch.clientX,tapY:touch.clientY});
         if (state._bpZoom.scale > 1.01) {
           state._bpZoom.dragging = true;
           state._bpZoom.startX = touch.clientX;
@@ -19677,7 +19751,7 @@
       stage.addEventListener('touchend', e => {
         const end=e.changedTouches[0],ctx=state._bpLightboxCtx;
         if(swipe && end && ctx && state._bpZoom.scale===1 && Math.abs(end.clientX-swipe.clientX)>85 && Math.abs(end.clientY-swipe.clientY)<55)
-          markBp(0,end.clientX>swipe.clientX?'favorite':'hidden',ctx);
+          {state._bpZoom.lastTap=0; navigateLightboxPhoto(end.clientX>swipe.clientX?-1:1);}
         swipe=null;
         if (state._bpZoom) state._bpZoom.dragging = false;
       });
@@ -19721,9 +19795,19 @@
       const imgUrl = `${ph.url || ''}${suffix}`;
       const dlUrl = `${ph.download_url || ''}${suffix}`;
       if (img) img.src = imgUrl;
+      const compare=document.getElementById('bp-lb-compare');
+      compare.classList.toggle('hidden',!ph.before_hdr);
+      compare.textContent='Trước sửa màu';
+      let before=false;
+      compare.onclick=()=>{
+        before=!before;
+        img.src=before?imgUrl+'&before_hdr=true':imgUrl;
+        compare.textContent=before?'Sau sửa màu':'Trước sửa màu';
+      };
+      for(const id of ['bp-lb-nudge-prev','bp-lb-nudge-next','bp-lb-enhance'])document.getElementById(id).classList.toggle('hidden',!!ph.before_hdr);
       const posPrefix = list.length > 0 ? `[${resolvedIdx + 1}/${list.length}] ` : '';
-      if (meta) meta.textContent = `${posPrefix}${ph.filename} · ${ph.clip_name} (${formatPrecisePhotoTs(ph)}) · ${ph.width}x${ph.height} · ⭐ ${Number(ph.score || 8).toFixed(1)}`;
-      if (reason) reason.textContent = ph.reason || '';
+      if (meta) meta.textContent = `${posPrefix}${ph.filename} · ${ph.clip_name} (${formatPrecisePhotoTs(ph)}) · ${ph.width}x${ph.height} · ⭐ ${ph.score==null?'—':Number(ph.score).toFixed(1)}`;
+      if (reason) reason.textContent = [ph.reason,ph.color_profile?.startsWith('natural-')?'HDR → sRGB':'',source==='tab7'?'Vuốt để chuyển ảnh · Chạm đúp để thích':''].filter(Boolean).join(' · ');
       if (dl) {
         dl.href = dlUrl;
         dl.setAttribute('download', ph.filename);
@@ -20065,7 +20149,7 @@
           <div id="bp-lb-meta" class="text-[11px] sm:text-xs text-zinc-200 mono truncate">--</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button id="bp-lb-zoom-btn" type="button" onclick="toggleBpLightboxZoom()" title="Phóng to / Thu nhỏ (Hoặc lăn chuột / chạm đúp)" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] sm:text-xs font-semibold text-zinc-100 mono">🔍 1x</button>
+          <button id="bp-lb-zoom-btn" type="button" onclick="toggleBpLightboxZoom()" title="Phóng to / Thu nhỏ" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] sm:text-xs font-semibold text-zinc-100 mono">🔍 1x</button>
           <button type="button" onclick="closeBestPhotoLightbox()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
         </div>
       </div>
@@ -20082,8 +20166,9 @@
       <!-- Bottom Action Toolbar (scrollable single-row on iPhone, wrapped cleanly on PC) -->
       <div class="px-2.5 sm:px-4 py-2 border-t border-zinc-800 bg-zinc-950/95 shrink-0">
         <div class="flex items-center sm:justify-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 sm:flex-wrap whitespace-nowrap">
-          <button class="text-xs text-rose-200 px-2 py-2" onclick="markBp(0,'hidden',state._bpLightboxCtx)">← Ẩn</button>
-          <button class="text-xs text-emerald-200 px-2 py-2" onclick="markBp(0,'favorite',state._bpLightboxCtx)">Thích →</button>
+          <button class="text-xs text-rose-200 px-2 py-2" onclick="markBp(0,'hidden',state._bpLightboxCtx)">Ẩn</button>
+          <button class="text-xs text-emerald-200 px-2 py-2" onclick="markBp(0,'favorite',state._bpLightboxCtx)">❤️ Thích</button>
+          <button id="bp-lb-compare" class="hidden text-xs px-3 py-2 text-amber-200 bg-zinc-800 rounded-lg">Trước sửa màu</button>
           <button id="bp-lb-nudge-prev" type="button" onclick="nudgeLightboxPhoto(-0.2)" title="Lùi 0.2 giây trong video gốc" class="px-2.5 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-500/40 text-xs font-semibold text-indigo-100 disabled:opacity-50 disabled:cursor-wait transition shrink-0">⏪ -0.2s</button>
           <button id="bp-lb-nudge-next" type="button" onclick="nudgeLightboxPhoto(0.2)" title="Tiến 0.2 giây trong video gốc" class="px-2.5 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-500/40 text-xs font-semibold text-indigo-100 disabled:opacity-50 disabled:cursor-wait transition shrink-0">⏩ +0.2s</button>
           <button id="bp-lb-enhance" type="button" onclick="enhanceLightboxPhoto('ai_face')" class="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white shrink-0">✨ Làm rõ AI</button>

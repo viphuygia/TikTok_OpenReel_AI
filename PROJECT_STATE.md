@@ -1,9 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-19 · MCP 2.7 sau mốc `545e9b4` trên nhánh `main`.
+> **Cập nhật lần cuối:** 2026-12-19 · Tách Ảnh Đẹp sau mốc `de89670` trên nhánh `main`.
 
 ---
+
+## Tách Ảnh Đẹp · Màu tự nhiên và tuyển lại album
+
+- scripts/photo_frames.py dùng ffprobe và FFmpeg zscale + Hable cho HLG/PQ, đưa về sRGB. Dùng lớp HLG trên iPhone Dolby Vision tương thích HLG. Không xử lý metadata Dolby Vision động. Chỉ tăng tốc lấy ít ảnh từ MOV/MP4 khi đọc được đủ PTS, ngược lại đọc theo chỉ số. Không đổi bộ lọc video. Cần FFmpeg có zscale và tonemap.
+- scripts/best_photos.py so cụm khung trước khi gửi AI, kiểm tra nhiều khuôn mặt, chống lặp, cache theo tốc độ và phiên bản màu. Không thêm model. Mắt/cười local chỉ là tín hiệu phụ. Nhanh tắt AI. Nút Tuyển lại chỉ phân nhóm JPEG, giữ Thích và Đã ẩn. Không ép đạt số lượng khi có ngưỡng.
+- POST /api/best-photos/review chạy nền trên hàng đợi ảnh của từng project. repair kiểm tra lại JPEG cũ bằng OpenCV, lưu _before_hdr trước khi đổi và ghi từng ảnh. undo phục hồi các bản lưu. Bỏ qua ảnh không khớp, đã che, đã sửa, ẩn, thiếu nguồn. Xóa/thay ảnh cũng dọn bản trước sửa màu. Không đổi lúc render hoặc tự sửa album cũ.
+- MCP 2.7 giữ số tool và chính sách, thêm focus=event cho extract_best_photos. Chỉ dashboard có lệnh sửa, hoàn tác và tuyển lại. Kiểm thử scripts/test_album_reactions.py, test_mcp21.py. Kiểm tra thực tế iPhone và cân màu cảm nhận trước khi thay đổi thêm.
 
 ## MCP 2.7 · Album, sticker phản ứng và SMB
 

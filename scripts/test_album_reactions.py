@@ -12,6 +12,121 @@ from longform_vlog import _context_cues
 
 
 class Album(unittest.TestCase):
+    def _make_album(self):
+        return bp.extract_best_photos(self.root,count=4,focus="scenic",min_score=0,
+            count_mode="total",use_ai=False)["photos"]
+
+    def test_repair_compare_undo(self):
+        rows=self._make_album()
+        self.assertGreaterEqual(len(rows),3)
+        for row in rows:
+            row.pop("color_profile")
+        a,b,c = rows[:3]
+        a["selection"]="favorite"
+        b["selection"]="hidden"
+        c["privacy"]=True
+        bp._write_manifest(self.root,dict(photos=rows))
+        folder=bp._best_photos_dir(self.root)
+        original={p["filename"]:(folder/p["filename"]).read_bytes() for p in rows}
+        def frames(path,indices,vf):
+            for idx in indices:
+                yield idx,np.full((96,160,3),156,np.uint8)
+        with patch.object(bp.pf,"hdr_filter",return_value="hdr"),patch.object(bp.pf,"frames",frames):
+            res=bp.repair_album(self.root,undo=False,progress_cb=lambda *_:None)
+        self.assertTrue(res["photos"][0]["before_hdr"])
+        self.assertEqual(res["photos"][0]["selection"],"favorite")
+        self.assertNotEqual((folder/a["filename"]).read_bytes(),original[a["filename"]])
+        for p in (b,c):
+            self.assertEqual((folder/p["filename"]).read_bytes(),original[p["filename"]])
+        bp.repair_album(self.root,undo=True,progress_cb=lambda *_:None)
+        for name,data in original.items():
+            self.assertEqual((folder/name).read_bytes(),data)
+
+    def test_curate_preserves_favorites_hidden_files_and_fails_closed(self):
+        rows=self._make_album()
+        for item,choice in zip(rows,["hidden","favorite"]):
+            bp.mark_photo(self.root,item["filename"],choice)
+        before=bp._manifest_path(self.root).read_bytes()
+        opts=dict(count=1,min_score=0,focus="scenic",progress_cb=lambda *_:None)
+        with patch.object(bp,"_select_with_ai",return_value=([],False,"","")):
+            with self.assertRaises(ValueError):
+                bp.curate_album(self.root,use_ai=True,**opts)
+        self.assertEqual(before,bp._manifest_path(self.root).read_bytes())
+        result=bp.curate_album(self.root,use_ai=False,**opts)
+        self.assertEqual(len(rows),len(result["photos"]))
+        choices=[p["selection"] for p in result["photos"]]
+        for tag in ("hidden","favorite","picked"):
+            self.assertEqual(choices.count(tag),1)
+
+    def test_frame_budgets_and_color(self):
+        samples=[bp.pf.probes(900,30,12,s) for s in ("fast","balanced","deep")]
+        self.assertEqual([len(p) for p in samples],[12,36,60])
+        for n in (1,2,7,48):
+            self.assertTrue(all(0<=i<n for i in bp.pf.probes(n,30,24,"deep")))
+        for trc in ("arib-std-b67","smpte2084","bt709",""):
+            with patch.object(bp.pf,"probe_video_color_info",return_value=dict(color_transfer=trc,
+                  pix_fmt="yuv420p10le",color_primaries="bt2020",color_space="bt2020nc")):
+                self.assertEqual("tonemap=" in bp.pf.hdr_filter(self.clip),trc in ("arib-std-b67","smpte2084"))
+
+    def test_group_quality_penalizes_second_blown_face(self):
+        class Faces:
+            def detect_boxes(self,*args,**kw):
+                return [(10,10,50,50),(75,10,115,50)]
+        img=np.random.default_rng(1).integers(20,225,(100,140,3),dtype=np.uint8)
+        score=bp._score_candidate_frame(cv2,img,Faces(),"family")["local_score"]
+        img[10:50,75:115]=255
+        self.assertLess(bp._score_candidate_frame(cv2,img,Faces(),"family")["local_score"],score)
+
+    def test_edited_jpeg_never_reextracted_from_raw(self):
+        rows=self._make_album()
+        item=rows[0]
+        item.pop("color_profile")
+        item.pop("privacy")
+        bp._write_manifest(self.root,dict(photos=[item]))
+        photo=bp._best_photos_dir(self.root)/item["filename"]
+        cv2.imwrite(str(photo),np.full((96,160,3),10,np.uint8))
+        old=photo.read_bytes()
+        with patch.object(bp.pf,"hdr_filter",return_value="test"),patch.object(bp.pf,"frames",side_effect=AssertionError):
+            result=bp.repair_album(self.root,undo=False,progress_cb=lambda *_:None)
+        self.assertFalse(result["photos"][0].get("before_hdr"))
+        self.assertEqual(photo.read_bytes(),old)
+
+    def test_dashboard_album_job(self):
+        import time
+        from webapp import app as api
+        self._make_album()
+        key=self.root.name
+        self.addCleanup(api.BEST_PHOTOS_JOBS.pop,key,None)
+        with patch.object(api,"get_project_root",return_value=self.root),patch.object(api,"_ai_cli_available",return_value=False):
+            payload=api.AlbumReviewReq(project_id=key,operation="curate",focus="scenic",min_score=0,count=1)
+            res=api.api_album_review(payload)
+            for _ in range(200):
+                job=api._get_best_photos_job(key)
+                if job["status"]!="running":
+                    break
+                time.sleep(.02)
+            self.assertEqual(job["status"],"done",job)
+            self.assertEqual(sum(p["selection"]=="picked" for p in bp.load_best_photos_state(self.root)["photos"]),1)
+
+    def test_hdr_decode_and_nudge(self):
+        import subprocess
+        self.clip.unlink()
+        self.clip=self.clip.with_suffix(".mov")
+        subprocess.run(["ffmpeg","-loglevel","error","-f","lavfi","-i","testsrc2=size=160x96:rate=12:duration=12",
+            "-vf","setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc","-c:v","libx264","-x264-params","colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc","-pix_fmt","yuv420p10le","-color_trc","arib-std-b67","-color_primaries","bt2020",
+            "-colorspace","bt2020nc",str(self.clip)],check=True)
+        vf=bp.pf.hdr_filter(self.clip)
+        self.assertIsNotNone(bp.pf._seek_times(self.clip,[124]))
+        expected=list(bp.pf._decode(self.clip,[124],vf))[0][1]
+        self.assertTrue(np.array_equal(expected,bp.pf.one(self.clip,124,vf)))
+        with patch.object(bp,"_select_with_ai",side_effect=AssertionError):
+            result=bp.extract_best_photos(self.root,speed="fast",count=1,focus="scenic",min_score=0,use_ai=True)
+        row=result["photos"][0]
+        self.assertEqual(row["color_profile"],bp.pf.PROFILE)
+        self.assertEqual((row["width"],row["height"]),(160,96))
+        other=bp.nudge_best_photo(self.root,row["filename"],-.15)["photos"][0]
+        self.assertEqual(other["color_profile"],bp.pf.PROFILE)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -1595,7 +1595,7 @@ def serve_index():
     index_file = STATIC_DIR / "index.html"
     if not index_file.exists():
         raise HTTPException(status_code=404, detail="Không tìm thấy static/index.html")
-    return HTMLResponse(index_file.read_text(encoding="utf-8"))
+    return HTMLResponse(index_file.read_text(encoding="utf-8"), headers={"Cache-Control":"no-cache, must-revalidate"})
 
 
 @app.get("/files/{rel_path:path}")
@@ -6111,6 +6111,7 @@ def _get_best_photos_job(pid: str) -> dict[str, Any]:
 
 
 class BestPhotosExtractReq(BaseModel):
+    speed: Literal["fast","balanced","deep"] = "balanced"
     project_id: str = ""
     count: int = 10
     count_mode: str = "per_video"
@@ -6228,6 +6229,24 @@ def api_album_choice(req: AlbumChoice):
 
 @app.post("/api/best-photos/extract")
 def api_best_photos_extract(req: BestPhotosExtractReq):
+    return _start_album_job(req,"extract")
+
+
+class AlbumReviewReq(BaseModel):
+    project_id: str = Field(min_length=1)
+    operation: Literal["curate","repair","undo"]
+    count: int = Field(12, ge=1, le=50)
+    use_ai: bool = False
+    focus: Literal["auto","portrait","scenic","travel","family","couple","cinema","candid","event"] = "auto"
+    min_score: float = Field(8.,ge=0,le=10)
+
+
+@app.post("/api/best-photos/review")
+def api_album_review(req: AlbumReviewReq):
+    return _start_album_job(req,req.operation)
+
+
+def _start_album_job(req, operation):
     import best_photos as _bp
 
     pid = str(req.project_id or "").strip() or ACTIVE_PROJECT_ID
@@ -6270,25 +6289,32 @@ def api_best_photos_extract(req: BestPhotosExtractReq):
                     job["updated_at"] = int(time.time())
 
         try:
-            res = _bp.extract_best_photos(
-                p_root,
-                count=int(req.count or 10),
-                count_mode=str(req.count_mode or "per_video"),
-                save_mode=str(req.save_mode or "replace_selected"),
-                min_score=float(req.min_score if req.min_score is not None else 7.5),
-                focus=str(req.focus or "auto"),
-                selected_clips=list(req.selected_clips or []),
-                use_ai=bool(req.use_ai),
-                apply_privacy=bool(req.apply_privacy),
-                enhance_mode=str(req.enhance_mode or "none"),
-                gemini_api_key=gem_key,
-                gemini_model=gem_model,
-                agy_fallback=agy_cb,
-                progress_cb=_on_prog,
-            )
+            if operation=="curate":
+                res=_bp.curate_album(p_root, count=req.count, use_ai=req.use_ai, focus=req.focus,
+                    min_score=req.min_score, gemini_api_key=gem_key, gemini_model=gem_model,
+                    agy_fallback=agy_cb, progress_cb=_on_prog)
+            elif operation in ("repair","undo"):
+                res=_bp.repair_album(p_root,undo=operation=="undo",progress_cb=_on_prog)
+            else:
+                res = _bp.extract_best_photos(
+                    p_root,
+                    count=int(req.count or 10), speed=req.speed,
+                    count_mode=str(req.count_mode or "per_video"),
+                    save_mode=str(req.save_mode or "replace_selected"),
+                    min_score=float(req.min_score if req.min_score is not None else 7.5),
+                    focus=str(req.focus or "auto"),
+                    selected_clips=list(req.selected_clips or []),
+                    use_ai=bool(req.use_ai),
+                    apply_privacy=bool(req.apply_privacy),
+                    enhance_mode=str(req.enhance_mode or "none"),
+                    gemini_api_key=gem_key,
+                    gemini_model=gem_model,
+                    agy_fallback=agy_cb,
+                    progress_cb=_on_prog,
+                )
             new_cnt = int(res.get("new_count") if res.get("new_count") is not None else len(res.get("photos") or []))
             tot_cnt = len(res.get("photos") or [])
-            done_msg = (
+            done_msg = res.get("message") or (
                 str(res.get("ai_note") or "Không có ảnh nào đạt ngưỡng điểm.")
                 if new_cnt == 0
                 else f"Hoàn tất! Thêm {new_cnt} ảnh (tổng {tot_cnt} ảnh đẹp)."
@@ -6323,7 +6349,7 @@ def api_best_photos_extract(req: BestPhotosExtractReq):
 
 
 @app.get("/api/best-photos/file")
-def api_best_photos_file(project_id: str = Query(...), filename: str = Query(...), download: int = 0, thumb: int = 0):
+def api_best_photos_file(project_id: str = Query(...), filename: str = Query(...), download: int = 0, thumb: int = 0, before_hdr: bool = False):
     clean_name = Path(str(filename or "").strip()).name
     if not clean_name or not re.match(r"^[a-zA-Z0-9_.-]+$", clean_name):
         raise HTTPException(status_code=400, detail="Tên file ảnh không hợp lệ.")
@@ -6331,6 +6357,14 @@ def api_best_photos_file(project_id: str = Query(...), filename: str = Query(...
     fp = (p_root / "05_output" / "best_photos" / clean_name).resolve()
     if not fp.is_relative_to(p_root) or not fp.exists() or not fp.is_file():
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh.")
+    if before_hdr:
+        import best_photos as _bp
+        backup = fp.parent / "_before_hdr" / clean_name
+        valid = any(p["filename"]==clean_name and p.get("before_hdr")
+                    for p in _bp.load_best_photos_state(p_root)["photos"])
+        if not valid or backup.resolve()!=backup or not backup.is_file():
+            raise HTTPException(404,"Không có ảnh trước sửa màu.")
+        return FileResponse(path=str(backup),media_type="image/jpeg",headers={"Cache-Control":"private, no-store"})
     if int(thumb or 0) == 1 and int(download or 0) != 1:
         import best_photos as _bp
         try:
@@ -6366,7 +6400,10 @@ def api_best_photos_clear(project_id: str | None = None):
 
     pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
     p_root = get_project_root(pid)
-    st = _bp.clear_all_best_photos(p_root)
+    try:
+        st = _bp.clear_all_best_photos(p_root)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
     return {"ok": True, "project_id": pid, **st}
 
 

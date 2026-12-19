@@ -28,6 +28,8 @@ class Production21(v2.DirectorTests):
                 names = {tool["name"] for tool in tools}
                 self.assertEqual(len(names), len(tools))
                 for tool in tools:
+                    if tool["name"]=="extract_best_photos":
+                        self.assertIn("event",tool["inputSchema"]["properties"]["focus"]["enum"])
                     if tool["name"] in ("start_production_job","submit_production_bundle","preview_production"):
                         opts = tool["inputSchema"]["properties"]["options"]["properties"]
                         self.assertEqual("sticker_reactions" in opts,"assets" not in disabled)

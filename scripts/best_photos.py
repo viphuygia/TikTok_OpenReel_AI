@@ -18,6 +18,8 @@ import threading
 import time
 import zipfile
 from collections import OrderedDict
+from functools import wraps
+from contextlib import closing
 from threading import Lock
 
 # Cache only small candidate images and scores, never video frames or embeddings.
@@ -32,6 +34,7 @@ import numpy as np
 import requests
 
 import face_privacy as _fp
+import photo_frames as pf
 
 MEDIA_VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v")
 PHOTO_TASTE_RULES_PATH = _fp.REPO_ROOT / "04_workspace" / "photo_taste_rules.md"
@@ -221,6 +224,7 @@ def load_best_photos_state(project_root: Path) -> dict[str, Any]:
             continue
         item_copy = dict(item)
         item_copy["filename"] = fn
+        item_copy.setdefault("privacy",bool(data.get("apply_privacy",False)))
         st_stat = fp.stat()
         item_copy["size_bytes"] = int(st_stat.st_size)
         item_copy["updated_at"] = int(item.get("updated_at") or int(st_stat.st_mtime))
@@ -249,6 +253,25 @@ def _write_manifest(project_root: Path, data: dict[str, Any]) -> None:
     os.replace(tmp_p, man_p)
 
 
+_album_locks = {}
+
+
+def _album_writer(fn):
+    """One writer per project across dashboard and MCP, including long jobs."""
+    @wraps(fn)
+    def write(project_root,*args,**kwargs):
+        with _cache_lock:
+            lock = _album_locks.setdefault(Path(project_root).resolve(), Lock())
+        if not lock.acquire(blocking=False):
+            raise ValueError("Album đang được xử lý. Hãy thử lại khi hoàn tất.")
+        try:
+            return fn(project_root,*args,**kwargs)
+        finally:
+            lock.release()
+    return write
+
+
+@_album_writer
 def delete_best_photo(project_root: Path, filename: str) -> dict[str, Any]:
     clean_name = Path(str(filename or "").strip()).name
     if not clean_name or not re.match(r"^[a-zA-Z0-9_.-]+$", clean_name):
@@ -259,6 +282,9 @@ def delete_best_photo(project_root: Path, filename: str) -> dict[str, Any]:
         raise ValueError("Đường dẫn ảnh không hợp lệ.")
     if target.exists() and target.is_file():
         target.unlink(missing_ok=True)
+    backup = out_dir / "_before_hdr" / clean_name
+    if backup.resolve()==backup and backup.suffix.lower()==".jpg":
+        backup.unlink(missing_ok=True)
     orig_target = (out_dir / "_orig" / clean_name).resolve()
     if orig_target.is_relative_to(out_dir) and orig_target.exists() and orig_target.is_file():
         orig_target.unlink(missing_ok=True)
@@ -273,12 +299,13 @@ def delete_best_photo(project_root: Path, filename: str) -> dict[str, Any]:
     return cur
 
 
+@_album_writer
 def clear_all_best_photos(project_root: Path) -> dict[str, Any]:
     out_dir = _best_photos_dir(project_root)
     if out_dir.exists():
         for fp in out_dir.glob("*.jpg"):
             fp.unlink(missing_ok=True)
-        for sub_name in ("_orig", "_thumbs"):
+        for sub_name in ("_orig", "_thumbs", "_before_hdr"):
             sub_dir = out_dir / sub_name
             if sub_dir.exists():
                 for fp in sub_dir.glob("*.jpg"):
@@ -397,16 +424,20 @@ def _score_candidate_frame(
     face_count = 0
     best_face_lap = 0.0
     best_face_norm: tuple[float, float, float, float] | None = None
-    if face_engine is not None and focus in ("auto", "portrait"):
+    group = []
+    if face_engine is not None and focus != "scenic":
         try:
-            dets = face_engine.detect_and_embed(frame_small, score_threshold=0.58, min_box_px=20)
+            boxes = face_engine.detect_boxes(frame_small, score_threshold=0.58, min_box_px=20)
+            dets = sorted([(x,y,x2-x,y2-y) for x,y,x2,y2 in boxes],
+                          key=lambda box: box[2]*box[3],reverse=True)[:8]
         except Exception:
             dets = []
         face_count = len(dets)
         if dets:
             best_fq = -1.0
-            for d in dets:
-                bx, by, bw, bh = d["box"]
+            for bx, by, bw, bh in dets:
+                if bw*bh < dets[0][2]*dets[0][3]*.24:
+                    continue
                 mx = min(bx, sw - (bx + bw))
                 my = min(by, sh - (by + bh))
                 edge_ok = 1.0 if (mx >= 6 and my >= 6) else 0.55
@@ -418,7 +449,13 @@ def _score_candidate_frame(
                 if fx2 - fx1 >= 8 and fy2 - fy1 >= 8:
                     face_lap = float(cv2.Laplacian(gray[fy1:fy2, fx1:fx2], cv2.CV_64F).var())
                 face_sharp = min(1.0, face_lap / 260.0)
-                fq = float(d.get("quality", 0.6)) * edge_ok * (0.35 + 0.65 * face_sharp)
+                region = gray[fy1:fy2,fx1:fx2]
+                if not region.size:
+                    continue
+                blown = min(.6, float((region>=244).mean())*1.7)
+                expression = pf.expression_hint(cv2,region) if focus != "fast" else 0.
+                fq = edge_ok * (.29 + .60*face_sharp + expression) * (1-blown)
+                group.append(fq)
                 if fq > best_fq and sw > 0 and sh > 0:
                     best_fq = fq
                     best_face_lap = face_lap
@@ -428,7 +465,9 @@ def _score_candidate_frame(
                         float(fx2) / float(sw),
                         float(fy2) / float(sh),
                     )
-            face_score = min(1.0, max(0.0, best_fq))
+            if group:
+                weight = .75 if focus in ("event","family","couple") else .35
+                face_score = (1-weight)*best_fq + weight*(.6*np.mean(group)+.4*min(group))
 
     if focus == "portrait":
         local_score = (
@@ -468,6 +507,18 @@ def _score_candidate_frame(
     # Penalize motion-blurred faces even if mirror/background lights are sharp
     if face_count > 0 and best_face_lap < 55.0:
         local_score *= 0.55
+
+    highlight_penalty = min(.22, max(0.,float((gray>=245).mean())-.06)*.85)
+    local_score -= highlight_penalty
+    backview_score -= highlight_penalty
+    if focus=="cinema":
+        local_score=.85*local_score+.15*contrast_norm
+    elif focus=="travel":
+        local_score=.85*local_score+.15*(.5*color_norm+.5*expo_norm)
+    if group and focus in ("family","couple","event"):
+        local_score = .78*local_score + .22*face_score + (.05 if len(group)>1 else 0.)
+    if focus == "candid" and group:
+        local_score = .8*local_score + .2*face_score
 
     # Compact visual fingerprint for scene dedup
     fp_patch = cv2.resize(gray, (16, 16), interpolation=cv2.INTER_AREA).astype(np.float32).flatten()
@@ -534,6 +585,7 @@ def _make_candidate_tile(
     return tile_canvas
 
 
+@_album_writer
 def mark_photo(project_root, filename, selection):
     if selection not in ("picked","favorite","hidden","reserve"):
         raise ValueError("Trạng thái ảnh không hợp lệ.")
@@ -547,17 +599,33 @@ def mark_photo(project_root, filename, selection):
     return {"filename":filename,"selection":selection}
 
 
+def _diverse(winners, limit):
+    """Favour distinct moments without forcing equal quotas or admitting low scores."""
+    pending = sorted(winners,key=lambda w:w[1],reverse=True)
+    chosen, seen = [], {}
+    while pending and len(chosen)<limit:
+        idx = max(range(len(pending)),key=lambda i:pending[i][1]-.35*seen.get(pending[i][0]["clip_rel"],0))
+        row = pending.pop(idx)
+        c = row[0]
+        if "fp_vec" in c and any(np.dot(c["fp_vec"],w[0]["fp_vec"])>.945 for w in chosen):
+            continue
+        seen[c["clip_rel"]] = seen.get(c["clip_rel"],0)+1
+        chosen.append(row)
+    return chosen
+
+
 def _collect_candidates(
     videos: list[tuple[Path, str]],
     *,
     pool_size: int,
     focus: str,
     progress_cb: Callable[[int, str], None] | None = None,
+    speed: str = "balanced",
     pct_start: int = 8,
     pct_span: int = 38,
 ) -> tuple[list[dict[str, Any]], bool]:
     cv2 = _fp._ensure_cv2()
-    face_engine = _fp._FaceEngine() if focus in ("auto", "portrait") else None
+    face_engine = _fp._FaceEngine() if focus != "scenic" else None
 
     total_clips = len(videos)
     per_clip = 24 if total_clips == 1 else (12 if total_clips <= 12 else 6)
@@ -573,18 +641,14 @@ def _collect_candidates(
         fi: int,
         orig_frame: np.ndarray,
         prev_tiny: np.ndarray | None,
+        metrics=None,
     ) -> None:
         nonlocal face_frame_hits, total_eval_frames
         oh, ow = orig_frame.shape[:2]
         if oh <= 0 or ow <= 0:
             return
-        scale = min(1.0, 640.0 / float(max(oh, ow)))
-        small = (
-            cv2.resize(orig_frame, (max(1, int(round(ow * scale))), max(1, int(round(oh * scale)))), interpolation=cv2.INTER_AREA)
-            if scale < 1.0
-            else orig_frame
-        )
-        metrics = _score_candidate_frame(cv2, small, face_engine, focus, prev_tiny_gray=prev_tiny)
+        if metrics is None:
+            metrics = _score_candidate_frame(cv2, orig_frame, face_engine, focus, prev_tiny_gray=prev_tiny)
         total_eval_frames += 1
         if metrics["face_count"] > 0:
             face_frame_hits += 1
@@ -614,7 +678,7 @@ def _collect_candidates(
             progress_cb(pct, f"Đang tìm điểm dừng dáng & quét nét clip {c_idx}/{total_clips}: {vp.name}...")
 
         stat = vp.stat()
-        cache_key = (str(vp.resolve()),stat.st_size,stat.st_mtime_ns,focus,per_clip)
+        cache_key = (str(vp.resolve()),stat.st_size,stat.st_mtime_ns,focus,per_clip,speed,pf.PROFILE)
         with _cache_lock:
             cached = _candidate_cache.get(cache_key)
             if cached:
@@ -635,76 +699,44 @@ def _collect_candidates(
             if fps < 1.0 or fps > 120.0:
                 fps = 30.0
 
-            if total_frames > 0:
-                lo = min(total_frames - 1, max(0, int(total_frames * 0.03)))
-                hi = max(lo, int(total_frames * 0.96))
-                span = hi - lo + 1
-                want = min(per_clip, max(2, span))
-                sub_k = max(1, min(3, 90 // max(1, want)))
-                edges = np.linspace(lo, hi + 1, num=want + 1)
-
-                probe_to_bucket: dict[int, int] = {}
-                bucket_last_fi: dict[int, int] = {}
-                prev_map: dict[int, int] = {}
-                all_probes: list[int] = []
-                for b_idx in range(want):
-                    b_start = max(lo, min(hi, int(round(edges[b_idx]))))
-                    b_end = max(b_start, min(hi, int(round(edges[b_idx + 1])) - 1))
-                    if sub_k == 1 or b_end == b_start:
-                        b_idxs = [(b_start + b_end) // 2]
-                    else:
-                        b_idxs = sorted(set(int(round(x)) for x in np.linspace(b_start, b_end, num=sub_k)))
-                    for p_fi in b_idxs:
-                        if p_fi not in probe_to_bucket:
-                            probe_to_bucket[p_fi] = b_idx
-                            all_probes.append(p_fi)
-                            if p_fi >= 2:
-                                prev_map[p_fi - 2] = p_fi
-                    bucket_last_fi[b_idx] = b_idxs[-1]
-
-                all_probes.sort()
-                if all_probes:
-                    max_idx = all_probes[-1]
-                    probe_set = set(all_probes)
-                    prev_tiny_buf: dict[int, np.ndarray] = {}
-                    bucket_best: dict[int, tuple[float, int, np.ndarray, np.ndarray | None]] = {}
-                    last_tiny: np.ndarray | None = None
-                    last_tiny_fi = -999
-
-                    for fi in range(max_idx + 1):
-                        need_prev = fi in prev_map
-                        need_probe = fi in probe_set
-                        if need_prev or need_probe:
-                            ok, fr = cap.read()
-                            if not ok or fr is None:
-                                break
-                            tiny_gray = cv2.cvtColor(cv2.resize(fr, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
-                            if need_prev:
-                                prev_tiny_buf[prev_map[fi]] = tiny_gray
-                            if need_probe:
-                                b_idx = probe_to_bucket[fi]
-                                ref_tiny = prev_tiny_buf.pop(fi, None)
-                                if ref_tiny is None and last_tiny is not None and (fi - last_tiny_fi) <= 12:
-                                    ref_tiny = last_tiny
-                                m_diff = float(np.abs(tiny_gray - ref_tiny).mean()) if (ref_tiny is not None and ref_tiny.shape == tiny_gray.shape) else 8.0
-                                cur_b = bucket_best.get(b_idx)
-                                if cur_b is None or m_diff < cur_b[0]:
-                                    bucket_best[b_idx] = (m_diff, fi, fr, ref_tiny)
-                                if fi == bucket_last_fi.get(b_idx) and b_idx in bucket_best:
-                                    _, win_fi, win_fr, win_prev = bucket_best.pop(b_idx)
-                                    _push_evaluated(vp, rel_name, fps, win_fi, win_fr, win_prev)
-                            last_tiny = tiny_gray
-                            last_tiny_fi = fi
-                        else:
-                            if not cap.grab():
-                                break
-
-                    for b_idx in sorted(bucket_best.keys()):
-                        _, win_fi, win_fr, win_prev = bucket_best[b_idx]
-                        _push_evaluated(vp, rel_name, fps, win_fi, win_fr, win_prev)
-            else:
+            vf = pf.hdr_filter(vp)
+            if total_frames <= 0:
+                if vf:
+                    raise ValueError(f"Thiếu số khung hình HDR của {vp.name}.")
                 for fi, fr in _fp._sample_video_frames(cv2, vp, max_samples=per_clip):
                     _push_evaluated(vp, rel_name, fps, fi, fr, None)
+            else:
+                probes = pf.probes(total_frames,fps,per_clip,speed)
+                def read_sdr():
+                    for idx in range(max(probes)+1):
+                        if not cap.grab():
+                            break
+                        if idx in probes:
+                            ok, fr = cap.retrieve()
+                            if ok:
+                                h,w = fr.shape[:2]
+                                scale = min(1.,640/max(h,w))
+                                yield idx, cv2.resize(fr,(max(1,round(w*scale)),max(1,round(h*scale))),interpolation=cv2.INTER_AREA)
+                if vf:
+                    cap.release()
+                source = pf.frames(vp,probes,vf,small=True) if vf else read_sdr()
+                # Compare adjacent alternatives before Vision sees them, not after approval.
+                bucket = best = previous = None
+                try:
+                    for fi,fr in source:
+                        if bucket != probes[fi]:
+                            if best:
+                                _push_evaluated(vp,rel_name,fps,best[1],best[2],None,best[3])
+                            bucket, best, previous = probes[fi], None, None
+                        metrics = _score_candidate_frame(cv2,fr,face_engine,focus,previous)
+                        previous = cv2.resize(cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY),(160,90),interpolation=cv2.INTER_AREA).astype(np.float32)
+                        quality = metrics["local_score"]
+                        if not best or quality>best[0]:
+                            best = (quality,fi,fr,metrics)
+                    if best:
+                        _push_evaluated(vp,rel_name,fps,best[1],best[2],None,best[3])
+                finally:
+                    source.close()
         finally:
             cap.release()
 
@@ -718,9 +750,10 @@ def _collect_candidates(
         return [], False
 
     is_back_view = bool(total_eval_frames > 0 and (face_frame_hits / float(total_eval_frames)) < 0.15)
-    if is_back_view:
+    if is_back_view and focus=="auto":
         for c in raw_candidates:
-            c["local_score"] = c["backview_score"]
+            if not c["face_count"]:
+                c["local_score"] = c["backview_score"]
 
     def _is_dup(cand: dict[str, Any], chosen_list: list[dict[str, Any]]) -> bool:
         vec = cand["fp_vec"]
@@ -894,7 +927,7 @@ def _select_with_ai(
     valid_cids = [int(c["cid"]) for c in candidates]
     prompt = (
         f"Bạn là biên tập viên ảnh khắt khe. Mỗi ô trên ảnh lưới là 1 ứng viên (#01, #02...); "
-        f"nếu ở góc dưới bên phải ô có khung nhỏ `ZOOM` thì đó là ảnh phóng to cận mặt từ video 4K — HÃY SOI KỸ ĐÔI MẮT, MIỆNG VÀ TÓC CON TRÊN KHUNG ZOOM ĐÓ, đồng thời đánh giá dáng & bố cục trên toàn ô, "
+        f"nếu ở góc dưới bên phải ô có khung nhỏ `ZOOM` thì đó là ảnh phóng to cận mặt từ khung xem trước — HÃY SOI KỸ ĐÔI MẮT, MIỆNG VÀ TÓC CON TRÊN KHUNG ZOOM ĐÓ, đồng thời đánh giá dáng & bố cục trên toàn ô, "
         f"{qty_instruction}\n"
         f"Tiêu chí chế độ hiện tại: {focus_hint}{backview_note}\n\n"
         f"--- SỔ TAY GU ẢNH CỦA CHỦ KÊNH ---\n{rules_block}\n---\n\n"
@@ -1234,6 +1267,8 @@ def _extract_sharpest_near_frame(
         if not ok or fr is None:
             break
         cur_fi = start_fi + offset
+        if radius==0:
+            return fr,cur_fi
         sc = _score_fullres_for_peak(cv2, fr, face_engine)
         if sc > best_score or best_frame is None:
             best_score = sc
@@ -1242,6 +1277,7 @@ def _extract_sharpest_near_frame(
     return best_frame, best_fi
 
 
+@_album_writer
 def enhance_best_photo(
     project_root: Path,
     filename: str,
@@ -1259,6 +1295,8 @@ def enhance_best_photo(
     orig_dir = (out_dir / "_orig").resolve()
     orig_dir.mkdir(parents=True, exist_ok=True)
     orig_fp = (orig_dir / clean_name).resolve()
+    if any(p["filename"]==clean_name and p.get("before_hdr") for p in load_best_photos_state(project_root)["photos"]):
+        raise ValueError("Hoàn tác màu HDR trước khi tăng nét.")
     if not orig_fp.exists():
         shutil.copy2(target_fp, orig_fp)
 
@@ -1304,6 +1342,7 @@ def _sanitize_clip_stem(clip_rel: str) -> str:
     return safe[:36] or "clip"
 
 
+@_album_writer
 def nudge_best_photo(
     project_root: Path,
     filename: str,
@@ -1321,10 +1360,12 @@ def nudge_best_photo(
     if target_item is None:
         raise FileNotFoundError("Không tìm thấy metadata của ảnh cần chỉnh thời điểm.")
 
+    if target_item.get("privacy",cur["apply_privacy"]):
+        raise ValueError("Ảnh có quyền riêng tư. Tách lại kèm che mặt hoặc biển số để đổi thời điểm.")
+    if target_item.get("before_hdr"):
+        raise ValueError("Hoàn tác màu HDR trước khi đổi khoảnh khắc.")
     clip_rel = str(target_item.get("clip_rel") or target_item.get("clip_name") or "").strip()
-    src_clips = _collect_source_videos(project_root, selected_clips=[clip_rel] if clip_rel else None)
-    if not src_clips:
-        src_clips = _collect_source_videos(project_root, selected_clips=[str(target_item.get("clip_name") or "")])
+    src_clips = _collect_source_videos(project_root, selected_clips=[clip_rel]) if clip_rel else []
     if not src_clips:
         raise FileNotFoundError(f"Không tìm thấy video gốc `{clip_rel}` trong 02_video_tho.")
     clip_path = src_clips[0][0]
@@ -1344,21 +1385,13 @@ def nudge_best_photo(
             max_ts = max(0.0, (total_frames - 1) / fps)
             new_ts = min(max_ts, new_ts)
         target_fi = max(0, int(round(new_ts * fps)))
-        seek_fi = max(0, target_fi - 2)
-        cap.set(cv2.CAP_PROP_POS_FRAMES, float(seek_fi))
-        full_frame = None
-        for cur_fi in range(seek_fi, target_fi + 1):
-            ok, fr = cap.read()
-            if not ok or fr is None:
-                break
-            if cur_fi == target_fi:
-                full_frame = fr
-                break
-        if full_frame is None:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, float(target_fi))
-            ok, fr = cap.read()
-            if ok and fr is not None:
-                full_frame = fr
+        vf = pf.hdr_filter(clip_path)
+        if vf:
+            cap.release()
+            full_frame = pf.one(clip_path,target_fi,vf)
+        else:
+            full_frame,_ = _extract_sharpest_near_frame(cv2,cap,target_fi,total_frames=total_frames,radius=0)
+        new_ts = target_fi/fps
     finally:
         cap.release()
 
@@ -1391,6 +1424,7 @@ def nudge_best_photo(
 
     now_ts = int(time.time())
     fh, fw = full_frame.shape[:2]
+    target_item.update(frame_idx=target_fi,color_profile=pf.PROFILE if vf else "sdr")
     target_item["timestamp_sec"] = round(float(new_ts), 2)
     target_item["timestamp_str"] = _format_ts_str(float(new_ts))
     target_item["width"] = int(fw)
@@ -1422,10 +1456,12 @@ def _unique_photo_filename(fname: str, used_names: set[str]) -> str:
         n += 1
 
 
+@_album_writer
 def extract_best_photos(
     project_root: Path,
     *,
     count: int = 10,
+    speed: str = "balanced",
     count_mode: str = "per_video",
     save_mode: str = "replace_selected",
     min_score: float = 7.5,
@@ -1458,19 +1494,23 @@ def extract_best_photos(
     except (TypeError, ValueError):
         ms_val = 7.5
     min_score = 0.0 if ms_val <= 0.0 else round(max(5.0, min(9.5, ms_val)), 1)
-    taste = {"couple":"Ưu tiên tương tác tự nhiên giữa hai người.",
+    if speed not in ("fast","balanced","deep"):
+        raise ValueError("Chế độ tuyển ảnh không hợp lệ.")
+    if speed=="fast":
+        use_ai=False
+    taste = {"event":"Ưu tiên trang phục, ảnh nhóm cân đối, không chồng mặt, khoảnh khắc sự kiện.", "couple":"Ưu tiên tương tác tự nhiên giữa hai người.",
              "family":"Ưu tiên khoảnh khắc gia đình, kiểm tra biểu cảm tất cả gương mặt.",
              "candid":"Ưu tiên cảm xúc tự nhiên, tránh miệng đang nói dở.",
              "travel":"Cân bằng người và địa điểm, đa dạng bối cảnh.",
              "cinema":"Ưu tiên ánh sáng, chiều sâu và bố cục điện ảnh."}.get(focus,"")
-    scan_focus = focus if focus in ("portrait", "scenic") else "auto"
+    scan_focus = focus
 
     videos = _collect_source_videos(project_root, selected_clips=selected_clips)
     if not videos:
         raise RuntimeError("Không có video thô nào trong `02_video_tho` để trích xuất ảnh đẹp.")
 
     _rep(5, "Đang khởi tạo bộ chấm nét, ổn định dáng & Sổ tay Gu Ảnh...")
-    rules_text = load_photo_taste_rules() + "\n" + taste + "\nMỗi khoảnh khắc chỉ lấy một dáng, ưu tiên đa dạng cảnh và biểu cảm."
+    rules_text = load_photo_taste_rules() + "\n" + taste + "\nMỗi khoảnh khắc chỉ lấy một dáng, ưu tiên đa dạng cảnh và biểu cảm. Xét tất cả chủ thể chính, nét mắt, nụ cười, tóc che mặt, tay chân bị cắt, người đi ngang và da mất chi tiết. Tránh nhắm mắt vô tình hoặc đang nói dở. Cho phép cười lớn, quay lưng hoặc nhắm mắt có chủ ý."
     ws_tmp = project_root / "04_workspace" / "_best_photos_tmp"
 
     selected_entries: list[tuple[dict[str, Any], float, str, str]] = []
@@ -1487,7 +1527,7 @@ def extract_best_photos(
         album = count_mode == "total"
         limit = max(18, count * 3, len(group)) if album else max(9,count*2)
         _rep(6 + int(64*gi/len(groups)), f"Đang xét nhóm {gi+1}/{len(groups)}")
-        candidates, back = _collect_candidates(group,pool_size=limit,focus=scan_focus,
+        candidates, back = _collect_candidates(group,pool_size=limit,focus=scan_focus,speed=speed,
                                                 progress_cb=progress_cb if album else None)
         if not candidates:
             continue
@@ -1522,7 +1562,7 @@ def extract_best_photos(
         # Compare finalists across batches once, bounded to three sheets.
         winners.sort(key=lambda x:x[1],reverse=True)
         if use_ai and album and len(candidates)>27 and count<len(winners) and target<=27 and ai_used:
-            finalists = winners[:27]
+            finalists = _diverse(winners,27) if min_score else winners[:27]
             picks, used, _, _ = _select_with_ai([v[0] for v in finalists],count=target,
                 focus=scan_focus,min_score=min_score,is_back_view=back,rules_text=rules_text,
                 gemini_api_key=gemini_api_key,gemini_model=gemini_model,agy_fallback=agy_fallback,tmp_dir=ws_tmp)
@@ -1531,6 +1571,8 @@ def extract_best_photos(
                 winners = [(c,float(scores[c["cid"]]["score"]),str(scores[c["cid"]].get("reason","")))
                            for c,_,_ in finalists if c["cid"] in scores]
                 winners.sort(key=lambda x:x[1],reverse=True)
+        if album and min_score:
+            winners = _diverse(winners,target)
         if not winners and not album:
             skipped_clips.append(group[0][0].name)
         for idx,(c,score,reason) in enumerate(winners[:target]):
@@ -1599,7 +1641,7 @@ def extract_best_photos(
         replace = save_mode == "replace_all" or (save_mode == "replace_selected" and
                     str(old.get("clip_rel") or "").lower() in processed)
         (replaced if replace and old.get("selection") != "favorite" else kept_photos).append(old)
-    used_names = {p.name.lower() for folder in (out_dir,orig_dir,thumbs_dir) for p in folder.glob("*.jpg")}
+    used_names = {p.name.lower() for folder in (out_dir,orig_dir,thumbs_dir,out_dir/"_before_hdr") for p in folder.glob("*.jpg")}
     unique_entries: list[tuple[dict[str, Any], float, str, str]] = []
     for cand, sc, reason, raw_fname in selected_entries:
         unique_entries.append((cand, sc, reason, _unique_photo_filename(raw_fname, used_names)))
@@ -1618,6 +1660,7 @@ def extract_best_photos(
     extracted_by_rank: dict[int, dict[str, Any]] = {}
     done_cnt = 0
     for vp, jobs in by_video.items():
+        hdr_source = None
         cap = cv2.VideoCapture(str(vp))
         if not cap.isOpened():
             continue
@@ -1626,16 +1669,19 @@ def extract_best_photos(
             vid_fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
             if vid_fps < 1.0 or vid_fps > 120.0:
                 vid_fps = 30.0
+            vf = pf.hdr_filter(vp)
+            if vf:
+                cap.release()
+                hdr_source = pf.frames(vp,[c["frame_idx"] for _,c,*_ in jobs],vf)
             for rank, cand, sc, reason, fname in sorted(jobs, key=lambda x: x[1]["frame_idx"]):
                 fi = int(cand["frame_idx"])
-                full_frame, picked_fi = _extract_sharpest_near_frame(
-                    cv2,
-                    cap,
-                    fi,
-                    total_frames=total_frames,
-                    face_engine=peak_face_eng,
-                    radius=0,
-                )
+                if vf:
+                    picked_fi, full_frame = next(hdr_source)
+                    if picked_fi != fi:
+                        raise RuntimeError("Sai thứ tự khung hình HDR.")
+                else:
+                    full_frame, picked_fi = _extract_sharpest_near_frame(
+                        cv2,cap,fi,total_frames=total_frames,face_engine=peak_face_eng,radius=0)
                 if full_frame is None:
                     raise RuntimeError("Không đọc lại được frame đã chọn. Giữ nguyên album cũ.")
                 if apply_privacy and (priv_face_eng is not None or priv_plate_eng is not None):
@@ -1669,6 +1715,9 @@ def extract_best_photos(
                     now_item_ts = int(time.time())
                     extracted_by_rank[rank] = {
                         "filename": fname,
+                        "frame_idx":int(picked_fi),
+                        "color_profile":pf.PROFILE if vf else "sdr",
+                        "privacy":bool(apply_privacy),
                         "selection": "reserve" if id(cand) in reserves else "picked",
                         "rank": int(rank),
                         "score": float(sc),
@@ -1688,6 +1737,8 @@ def extract_best_photos(
                 _rep(pct, f"Đang xuất ảnh {done_cnt}/{len(selected_entries)}...")
         finally:
             cap.release()
+            if hdr_source is not None:
+                hdr_source.close()
 
     new_photos = [extracted_by_rank[r] for r in sorted(extracted_by_rank.keys())]
     if len(new_photos) != len(selected_entries):
@@ -1710,7 +1761,7 @@ def extract_best_photos(
     }
     _write_manifest(project_root, state_data)
     for old in replaced:
-        for folder in (out_dir,orig_dir,thumbs_dir):
+        for folder in (out_dir,orig_dir,thumbs_dir,out_dir/"_before_hdr"):
             file = folder / old["filename"]
             if file.suffix.lower() == ".jpg" and file.resolve().parent == folder and file.is_file():
                 try:
@@ -1719,3 +1770,165 @@ def extract_best_photos(
                     pass
     _rep(100, f"Hoàn tất! Thêm {len(new_photos)} ảnh (tổng {len(photos_out)} ảnh đẹp).")
     return {"ok": True, "new_count": len(new_photos)-len(reserves), "reserve_count":len(reserves), **state_data}
+
+
+@_album_writer
+def curate_album(project_root, *, count, use_ai, min_score, focus, progress_cb, **ai):
+    """Re-evaluate saved JPEGs only. Never send hidden images or replace files."""
+    state = load_best_photos_state(project_root)
+    cv2 = _fp._ensure_cv2()
+    rows = [p for p in state["photos"] if p.get("selection") not in ("favorite","hidden")]
+    if not rows:
+        raise ValueError("Không còn ảnh để tuyển lại.")
+    engine = None if focus=="scenic" else _fp._FaceEngine()
+    batch, winners = [], []
+    count = max(1,min(50,int(count)))
+    threshold = min(9.5,max(0.,float(min_score)))
+    for i,item in enumerate(rows,1):
+        progress_cb(round(90*i/len(rows)),f"Đang tuyển lại {i}/{len(rows)} ảnh…")
+        img = cv2.imdecode(np.fromfile(str(ensure_best_photo_thumb(project_root,item["filename"])),np.uint8),1)
+        if img is None:
+            raise ValueError("Không đọc được ảnh. Chưa đổi album.")
+        metrics = _score_candidate_frame(cv2,img,engine,focus)
+        tile = _make_candidate_tile(cv2,img,metrics["best_face_norm"],img.shape[0]>img.shape[1])
+        batch.append(dict(metrics,cid=i,item=item,clip_rel=item.get("clip_rel") or item["filename"],
+                          tile=cv2.imencode(".jpg",tile)[1]))
+        if len(batch)<27 and i<len(rows):
+            continue
+        if use_ai:
+            picks,used,channel,note = _select_with_ai(batch,count=count,focus=focus,min_score=threshold,
+                is_back_view=False,rules_text=load_photo_taste_rules()+f"\nGu {focus}. Xét biểu cảm tất cả chủ thể, loại dáng lặp, tóc che mặt và ánh sáng cháy.",
+                tmp_dir=Path(project_root)/"04_workspace"/"_best_photos_tmp",**ai)
+            if not used:
+                raise ValueError("AI chưa chấm được ảnh. Giữ nguyên album. Có thể chọn Nhanh để chấm local.")
+            scores = {int(pk["id"]):(float(pk["score"]),pk["reason"]) for pk in picks}
+        else:
+            scores = {c["cid"]:(round(5.4+c["local_score"]*3.8,1),"Local · nét, sáng và bố cục") for c in batch}
+        for c in batch:
+            c.pop("tile")
+            score,reason = scores.get(c["cid"],(-1,""))
+            if threshold<=score<=10:
+                winners.append((c,score,reason))
+        batch.clear()
+    chosen = _diverse(winners,count)
+    if not chosen:
+        raise ValueError("Không có ảnh đạt ngưỡng. Giữ nguyên album.")
+    for p in rows:
+        p["selection"]="reserve"
+    for rank,(c,score,reason) in enumerate(chosen):
+        c["item"].update(selection="picked",score=score,reason=reason,rank=rank+1)
+    state["photos"].sort(key=lambda x:(x.get("selection")!="picked",x.get("rank",0)))
+    msg=f"Tuyển lại {len(chosen)}/{len(rows)} ảnh. Đã giữ ảnh thích và ảnh ẩn."
+    state.update(updated_at=int(time.time()),count_mode="total",ai_note=msg,ai_used=use_ai,
+                 ai_channel=channel if use_ai else "local",focus=focus,min_score=threshold)
+    _write_manifest(project_root,state)
+    return dict(state,message=msg,new_count=0)
+
+
+def _repair_groups(root,state):
+    sources = {rel:vp for vp,rel in _collect_source_videos(root)}
+    groups = {}
+    for item in state["photos"]:
+        path = sources.get(item.get("clip_rel"))
+        if (not path or item.get("color_profile") or item.get("selection")=="hidden"
+                or item.get("privacy",state["apply_privacy"]) or item.get("enhanced","none")!="none"
+                or item.get("timestamp_sec") is None):
+            continue
+        groups.setdefault(path,[]).append(item)
+    return groups
+
+
+@_album_writer
+def repair_album(project_root, *, undo, progress_cb):
+    """Commit one recoverable JPEG at a time. Retry resumes on the remaining sources."""
+    cv2 = _fp._ensure_cv2()
+    state = load_best_photos_state(project_root)
+    out = _best_photos_dir(project_root).absolute()
+    backup = out/"_before_hdr"
+    if any(p.resolve()!=p for p in (out,backup,out/"_thumbs",out/"_orig")):
+        raise ValueError("Thư mục ảnh không hợp lệ.")
+    backup.mkdir(exist_ok=True)
+    def commit(item,frame=None):
+        name = item["filename"]
+        photo, old = out/name, backup/name
+        if old.resolve()!=old or (out/"_orig"/name).exists():
+            return False
+        if undo:
+            if not old.is_file():
+                return False
+            content = old.read_bytes()
+        else:
+            if frame.shape[:2] != (item.get("height"),item.get("width")):
+                return False
+            ok,buf = cv2.imencode(".jpg",frame,[cv2.IMWRITE_JPEG_QUALITY,95])
+            if not ok:
+                raise ValueError("Lỗi lưu màu HDR.")
+            content = buf.tobytes()
+            if old.exists() and old.read_bytes()!=photo.read_bytes():
+                raise ValueError(f"Đã có bản lưu khác của {name}. Dừng để bảo vệ ảnh.")
+            if not old.exists():
+                shutil.copy2(photo,old)
+        original = photo.read_bytes()
+        tmp = photo.with_suffix(".tmp")
+        if tmp.resolve()!=tmp:
+            raise ValueError("Tệp tạm không hợp lệ.")
+        try:
+            tmp.write_bytes(content)
+            os.replace(tmp,photo)
+            (out/"_thumbs"/name).unlink(missing_ok=True)
+            if undo:
+                item.pop("before_hdr",None)
+                item.pop("color_profile",None)
+            else:
+                item.update(before_hdr=True,color_profile=pf.PROFILE)
+            item.update(size_bytes=len(content),updated_at=max(int(time.time()),item["updated_at"]+1))
+            state["updated_at"]=item["updated_at"]
+            _write_manifest(project_root,state)
+        except Exception:
+            tmp.write_bytes(original)
+            os.replace(tmp,photo)
+            raise
+        if undo:
+            old.unlink()
+        return True
+
+    changed = 0
+    if undo:
+        for item in state["photos"]:
+            if item.get("before_hdr"):
+                changed += commit(item)
+        msg=f"Đã khôi phục {changed} ảnh trước sửa màu."
+    else:
+        groups = _repair_groups(project_root,state)
+        for i,(vp,items) in enumerate(groups.items(),1):
+            progress_cb(round(95*(i-1)/len(groups)),f"Chuyển màu HDR · video {i}/{len(groups)}")
+            vf = pf.hdr_filter(vp)
+            if not vf:
+                continue
+            cap=cv2.VideoCapture(str(vp))
+            targets={}
+            try:
+                fps=cap.get(cv2.CAP_PROP_FPS)
+                if not fps or not 1<=fps<=120:
+                    continue
+                # Old manifests have no per-image mask provenance. Reproduce the old
+                # JPEG byte-for-byte before allowing any re-extraction from raw.
+                for item in items:
+                    idx=int(item.get("frame_idx",round(float(item["timestamp_sec"])*fps)))
+                    cap.set(cv2.CAP_PROP_POS_FRAMES,idx)
+                    ok,legacy=cap.read()
+                    if not ok:
+                        continue
+                    ok,jpg=cv2.imencode(".jpg",legacy,[cv2.IMWRITE_JPEG_QUALITY,95])
+                    if ok and jpg.tobytes()==(out/item["filename"]).read_bytes():
+                        targets.setdefault(idx,[]).append(item)
+            finally:
+                cap.release()
+            if not targets:
+                continue
+            with closing(pf.frames(vp,targets,vf)) as source:
+                for idx,frame in source:
+                    for item in targets[idx]:
+                        changed+=commit(item,frame)
+        msg=f"Đã sửa {changed} ảnh HDR. Giữ nguyên {len(state['photos'])-changed} ảnh khác."
+    return dict(state,message=msg,new_count=0)

@@ -194,7 +194,7 @@ class Tasks(mcp_review.Links):
                     action("extract_best_photos","Tách bổ sung 1–50 ảnh có bảo vệ riêng tư. clips=[] chọn tất cả. AI có thể tính phí.",
                         {**catalog.PROJECT,"count":{"type":"integer","minimum":1,"maximum":50},
                          "clips":dict(names,maxItems=100),"use_ai":{"type":"boolean"},
-                         "focus":kinds(["auto","portrait","scenic","candid","travel","cinema","family","couple"]),
+                         "focus":kinds(["auto","portrait","scenic","candid","travel","cinema","family","couple","event"]),
                          "min_score":{"type":"number","minimum":5,"maximum":9.5}})
                     action("create_sticker","Lấy ảnh hoặc khung hình thành sticker dùng chung. second=0 với ảnh.",
                         {**catalog.PROJECT,**styles,"kind":kinds(["photo","raw"]+(["video","thumbnail"] if settings["history"] else [])),
