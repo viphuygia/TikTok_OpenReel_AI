@@ -231,6 +231,12 @@ def measure_narration(
             "fill_windows": fill_windows,
         })
     return {
+        "long_gaps": [
+            {"start_sec":round(a,2),"end_sec":round(b,2),
+             "protected_sec":round(sum(y-x for x,y in _merge(raw_speech_windows,a,b)),2)}
+            for a,b in sorted(free_windows(speech,0,total_seconds),key=lambda w:w[0]-w[1])[:5]
+            if b-a >= 15
+        ],
         "timeline_sec": round(total_seconds, 2),
         "timeline_pct": round(100 * sum(b-a for a,b in speech) / total_seconds, 1) if total_seconds else None,
         "ai_sec": round(sum(b - a for a, b in speech), 2),
@@ -285,6 +291,33 @@ def prune_narration(script, alignment, discard):
     return removed
 
 
+def repeated_line(value, known):
+    def words(s):
+        return re.findall(r"\w+", re.sub(r"\[sfx:[^]]+\]", "", s.casefold()))
+    tokens = words(value)
+    for line in known:
+        other = words(line)
+        if tokens == other:
+            return True
+        if min(len(tokens),len(other)) >= 7:
+            pairs = set(zip(tokens,tokens[1:]))
+            previous = set(zip(other,other[1:]))
+            if len(pairs & previous) >= .80 * max(len(pairs),len(previous)):
+                return True
+    return False
+
+
+def acting_notes(item):
+    notes = {}
+    if item.get("emotion") in ("neutral","amused","surprised","chill","dramatic","sigh","excited"):
+        notes["emotion"] = item["emotion"]
+    if item.get("visual_highlight") in ("reaction","comeback","punchline"):
+        notes["visual_highlight"] = item["visual_highlight"]
+    if item.get("delivery") in ("soft","strong"):
+        notes["delivery"] = item["delivery"]
+    return notes
+
+
 def apply_gap_suggestions(
     script: dict[str, Any], suggestions: list[dict[str, Any]], slots: list[dict[str, Any]], plan: dict[str, Any],
 ) -> int:
@@ -310,7 +343,7 @@ def apply_gap_suggestions(
         budget = slot.get("max_words", int((slot["end_sec"] - slot["start_sec"] - 0.7) * 2.6))
         min_words = 3 if slot.get("max_words", 5) < 6 else 5
         if (not chapter or not window or not min_words <= len(value.split()) <= min(48, budget)
-                or value.casefold() in known or is_empty_commentary(value)):
+                or repeated_line(value, known) or is_empty_commentary(value)):
             continue
         start, end = float(window["start_sec"]), float(window["end_sec"])
         anchor = slot["start_sec"] + 0.2
@@ -320,6 +353,7 @@ def apply_gap_suggestions(
         blocks.append({
             "text": value, "speaker": "B" if item.get("speaker") == "B" else "A",
             "offset_ratio": (anchor - start) / max(0.1, end - start),
+            **acting_notes(item),
             "anchor_sec": anchor, "coverage_fill": True,
             "coverage_window": [slot["start_sec"], slot["end_sec"]],
             "narration_kind": "contextual" if item.get("kind") == "contextual" else "visual",

@@ -1,13 +1,20 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-19 · Âm thanh từng clip vlog và thùng rác video thô sau mốc `a9098f6` trên nhánh `main`.
+> **Cập nhật lần cuối:** Nhịp dựng vlog, lọc góc lặp và nghe giọng trước khi xuất sau mốc `b072a08` trên nhánh `main`.
 
 ---
 
+## Vlog · Nhịp dựng và diễn xuất
+
+- Thời lượng tổng là mục tiêu mềm. Cảnh báo nguồn trên 10/20/30 phút hoặc trên 30% tổng nguồn khi clip từ 60 giây và còn clip khác. MCP preview đọc cache theo phiên bản file. Thiếu cache thì không chạy thêm phân tích.
+- Nguyên liệu → Xem trước → Chọn cảnh & âm thanh. Tùy chọn `cut` lưu trong quy tắc từng clip. Auto dùng mẫu hình đã có để lọc góc lặp ở nguồn dài giữa nhiều clip, ưu tiên giữ đoạn có lời nhận dạng được. Giữ cách chọn cũ khi tự khớp hoặc chỉ có một clip. Có thể chọn highlights, proportional hoặc 15/30/60 giây riêng cho phần chính. Cảnh mở đầu và trailer tính riêng. Lọc hình có thể bỏ sót thay đổi nhỏ ở góc máy cố định.
+- Kịch bản và lời bổ sung có emotion, delivery, visual_highlight. Ưu tiên câu chốt cho SFX hài. Giọng Mẫu cho phép liên kết mẫu F5 cùng người theo sắc thái. Nếu thiếu mẫu dùng giọng chính của người đó. Báo tối đa 5 khoảng vắng lời AI từ 15 giây cùng phần giữ tiếng gốc.
+- `listen_before_render` mặc định tắt, dùng chung luồng duyệt lời và checkpoint. Khi bật, nghe trong Nhật ký trước khi tiếp tục. Bản nghe phụ thuộc vào tệp hiện hành của project, từ chối phát nếu mốc kiểm tra thay đổi. MCP giữ nguyên số công cụ, refresh schema khi dùng tùy chọn mới.
+
 ## Vlog · Quyền dùng clip và âm thanh
 
-- Xem video thô → Âm thanh khi dựng, hoặc Quản lý Project → Âm thanh đã chọn. Lưu theo định danh file tại `04_workspace/clip_audio_rules.json` của project. Đổi tên trong cùng ổ vẫn giữ lựa chọn. Khi chép sang máy khác, thay file hoặc di chuyển sang project khác cần kiểm tra và đặt lại quyền. Khóa chỉnh sửa khi có tác vụ trong hàng đợi hoặc đang chạy.
+- Xem video thô → Chọn cảnh & âm thanh, hoặc Quản lý Project → Âm thanh đã chọn. Lưu theo định danh file tại `04_workspace/clip_audio_rules.json` của project. Đổi tên trong cùng ổ vẫn giữ lựa chọn. Khi chép sang máy khác, thay file hoặc di chuyển sang project khác cần kiểm tra và đặt lại quyền. Khóa chỉnh sửa khi có tác vụ trong hàng đợi hoặc đang chạy.
 - Áp dụng cho Longform Vlog mới. Tắt âm gốc toàn bản ưu tiên cao nhất. Tắt một clip chặn cả lời gốc trong ngữ cảnh AI. Khoảng tắt dùng giây nguồn. Chọn hàng loạt giữ khoảng riêng và trạng thái loại clip. Không sửa file gốc, ảnh, bản xuất và hội thoại đã lưu. Không áp dụng cho pipeline clip ngắn.
 - `source_audio.py`, `longform_vlog.py` và `webapp/app.py` dùng chung lựa chọn. Đối chiếu phiên bản với hàng đợi, checkpoint, kịch bản và snapshot. MCP đọc lựa chọn qua timeline, chi tiết clip và preview production. Không bổ sung quyền ghi MCP. Dữ liệu đã chia sẻ trước đây vẫn cần duyệt riêng.
 - Nút xóa nguyên liệu ở trình xem, danh sách Nguyên liệu và Quản lý Project dùng thùng rác `_raw_trash/<id>` của project, gồm file và biên nhận. Khôi phục từ Quản lý Project, không tự dọn hoặc ghi đè file trùng. Bản xuất cũ không tự mất khi xóa nguyên liệu.

@@ -16,7 +16,7 @@ EXTRA = {
     "bgm_volume":{"type":"number","minimum":0,"maximum":1},
     "portrait_landscape_mode":{"type":"string","enum":["auto","fit","center","upper"]},
 }
-for field in "auto_render_360p enable_motion_zoom disable_flash_shake show_series_badge overview_enabled trailer_enabled ai_provider_fallback pause_for_narration_review hide_subtitles".split():
+for field in "auto_render_360p enable_motion_zoom disable_flash_shake show_series_badge overview_enabled trailer_enabled ai_provider_fallback pause_for_narration_review listen_before_render hide_subtitles".split():
     EXTRA[field] = {"type":"boolean"}
 for field in """codex_model agy_model codex_effort agy_effort speaker_badge_style title_style
 subtitle_style color_palette tts_engine sticker_density sticker_style sticker_reactions cut_pace sfx_level transition_level

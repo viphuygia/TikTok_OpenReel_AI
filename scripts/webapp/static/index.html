@@ -154,7 +154,7 @@
   <dialog id="clip-rule-dialog" aria-labelledby="clip-rule-title" class="m-auto w-full max-w-lg bg-transparent text-white p-2 backdrop:bg-black/85">
     <form id="clip-rule-form" class="bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden" style="max-height:92dvh">
       <div class="px-4 py-3 flex gap-3 items-center justify-between border-b border-zinc-800">
-        <h3 id="clip-rule-title" class="font-semibold">🎧 Âm thanh khi dựng vlog</h3>
+        <h3 id="clip-rule-title" class="font-semibold">🎧 Chọn cảnh & âm thanh vlog</h3>
         <button type="button" class="bg-zinc-800 px-3 min-h-11 text-sm rounded-lg" onclick="this.closest('dialog').close()">Đóng</button>
       </div>
       <div class="p-4 space-y-3 text-sm overflow-y-auto">
@@ -171,6 +171,16 @@
         </label>
         <p class="text-xs text-zinc-400">Tắt âm gốc cả video luôn được ưu tiên. File gốc và bản đã xuất vẫn giữ nguyên.</p>
         <div id="clip-rule-single" class="space-y-3">
+          <label class="block text-sm text-cyan-200">Chọn cảnh cho phần chính của vlog
+            <select id="clip-rule-cut" class="mt-1 w-full min-h-11 rounded-xl bg-zinc-950 border border-zinc-700 px-2 text-base text-white">
+              <option value="auto">Tự động · lọc góc lặp ở clip dài</option>
+              <option value="highlights">Ưu tiên góc khác nhau</option>
+              <option value="proportional">Giữ tỷ lệ như trước</option>
+              <option value="15">Tối đa 15 giây từ clip này</option>
+              <option value="30">Tối đa 30 giây từ clip này</option>
+              <option value="60">Tối đa 60 giây từ clip này</option>
+            </select>
+          </label>
           <label class="flex gap-2 items-center min-h-11"><input type="checkbox" id="clip-rule-ai"> Cho AI dùng lời thoại gốc ngoài đoạn đã tắt</label>
           <label class="flex gap-2 items-center min-h-11 text-amber-200"><input type="checkbox" id="clip-rule-exclude"> Loại cả hình và tiếng khỏi lần dựng vlog mới</label>
           <div id="clip-rule-cuts" class="space-y-2">
@@ -207,7 +217,7 @@
           <button onclick="downloadPreviewModalFile()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">⬇️ Tải về thiết bị</button>
           <button onclick="openPreviewInExplorer()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200">Mở trong thư mục</button>
           <button id="preview-trash" onclick="trashPreviewFile(state.previewFile)" class="hidden min-h-11 px-3 rounded-lg bg-rose-950 border border-rose-800 text-rose-200">🗑️ Xóa video thô</button>
-          <button id="clip-rule-open" onclick="openClipRules()" class="hidden px-3 py-2 rounded-lg bg-cyan-950 border border-cyan-700 text-cyan-200">🎧 Âm thanh khi dựng</button>
+          <button id="clip-rule-open" onclick="openClipRules()" class="hidden px-3 py-2 rounded-lg bg-cyan-950 border border-cyan-700 text-cyan-200">🎧 Chọn cảnh & âm thanh</button>
           <button onclick="sendPreviewToVoice()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Dùng để tách giọng</button>
         </div>
       </div>
@@ -568,6 +578,7 @@
             <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-300">🎬 Cấu Hình Đề Xuất Cho Clip Dài (&gt; 90s)</div>
             <span id="longform-raw-total" class="text-[11px] text-amber-200/80 mono">Đang quét clip...</span>
           </div>
+          <div id="longform-source-warning" hidden role="status" class="rounded-xl border border-amber-500/35 text-amber-200 text-xs p-3 break-all"></div>
           <div class="rounded-lg bg-zinc-950/75 border border-zinc-800 p-2.5 space-y-2">
             <label for="longform-duration-mode" class="block text-xs font-semibold text-amber-200">⏱️ Thời lượng video</label>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1056,6 +1067,10 @@
                 <option value="balanced">🎬 Vừa · khoảng 4–5 giây/cảnh</option>
                 <option value="fast">⚡ Nhanh · khoảng 2–3 giây/cảnh</option>
               </select>
+              <label class="flex min-h-11 items-center gap-2 text-xs text-zinc-200">
+                <input id="chk-listen-before-render" type="checkbox" class="h-4 w-4 shrink-0 accent-indigo-500">
+                Dừng sau khi tạo giọng để nghe trong Nhật ký
+              </label>
               <div id="longform-narration-review" class="mt-1" hidden>
                 <label class="inline-flex min-h-11 items-center gap-2 text-xs text-zinc-200">
                   <input id="chk-pause-narration-review" type="checkbox" class="h-4 w-4 shrink-0 accent-indigo-500" aria-describedby="longform-coverage-hint">
@@ -5484,12 +5499,13 @@
           box.innerHTML = '<div class="p-8 text-center text-xs text-zinc-500 border border-dashed border-zinc-800 rounded-xl">Thư mục chưa có tệp video/audio nào.</div>';
           return;
         }
+        const rawSeconds = sourceTotal(state.tab1Files);
         box.innerHTML = state.tab1Files.map((f,index) => `
           <div class="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 flex flex-wrap items-center justify-between gap-2 hover:border-zinc-700 transition">
             <div class="min-w-0 flex-1">
               <div class="text-sm font-medium text-zinc-100 truncate">${escapeHtml(f.name)}</div>
               <div class="text-[11px] text-zinc-400 mono">
-                ${clipRuleLabel(f.clip_rule)} ${f.kind.toUpperCase()} · ${f.duration_sec}s · ${f.width ? `${f.width}x${f.height}` : `${f.sample_rate}Hz/${f.channels}ch`} · ${f.size_mb} MB
+                <span class="text-amber-300">${sourceNotice(f,rawSeconds)}</span> ${clipRuleLabel(f.clip_rule)} ${f.kind.toUpperCase()} · ${f.duration_sec}s · ${f.width ? `${f.width}x${f.height}` : `${f.sample_rate}Hz/${f.channels}ch`} · ${f.size_mb} MB
               </div>
             </div>
             <div class="flex flex-wrap gap-1.5 text-xs">
@@ -5511,12 +5527,25 @@
       if (f) openMediaPreviewModal(f);
     }
 
+    function sourceTotal(rows) {
+      return rows.reduce((s,c)=>s+(c.clip_rule?.exclude || c.kind==='audio' ? 0 : Number(c.duration_sec)||0),0);
+    }
+
+    function sourceNotice(c,total) {
+      if (c.clip_rule?.exclude || c.kind==='audio') return '';
+      const sec = Number(c.duration_sec), share = total ? sec/total : 0;
+      const level = [30,20,10].find(m=>sec>m*60);
+      if (!level && !(sec>=60 && share>.30 && share<1)) return '';
+      return '⚠ ' + (level ? 'Trên '+level+' phút' : 'Clip dài') + (share ? ' · '+Math.round(share*100)+'% nguồn' : '');
+    }
+
     function clipRuleLabel(rule) {
       if (!rule) return '';
       if (rule.exclude) return '🚫 Đã loại khỏi vlog';
-      if (rule.mode === 'off') return '🔇 Đã tắt tiếng';
+      const cut = {highlights:'✨ Lọc góc lặp', proportional:'Theo tỷ lệ',15:'≤15s',30:'≤30s',60:'≤60s'}[rule.cut];
+      if (rule.mode === 'off') return ['🔇 Đã tắt tiếng',cut].filter(Boolean).join(' · ');
       const label = {lower:'🔉 30%',raw_full:'🔊 100%',auto_duck:'🎙️ Auto-Duck'}[rule.mode];
-      return [label, rule.ranges?.length && '🔇 ' + rule.ranges.length + ' đoạn',
+      return [label, cut, rule.ranges?.length && '🔇 ' + rule.ranges.length + ' đoạn',
         rule.allow_ai === false && 'Không dùng lời gốc cho AI'].filter(Boolean).join(' · ');
     }
 
@@ -5566,6 +5595,7 @@
         const rule = rules[0];
         el('file').textContent = pid + ' · ' + (many ? paths.length + ' clip' : paths[0]);
         el('single').hidden = many;
+        el('cut').value = rule.cut || 'auto';
         el('bulk').hidden = !many;
         mode.value = many ? '' : rule.mode || 'inherit';
         ai.checked = rule.allow_ai !== false;
@@ -5592,15 +5622,16 @@
           try {
             const ranges = many ? [] : [...list.children].map(row => [...row.querySelectorAll('input')].map(i => seconds(i.value)));
             if (ranges.some(([a,b]) => b <= a)) throw new Error('Mốc kết thúc phải sau mốc bắt đầu.');
-            const data = {mode:mode.value, allow_ai:ai.checked, exclude:exclude.checked, ranges, revision};
+            const data = {mode:mode.value, ...(many ? {} : {cut: el('cut').value}), allow_ai:ai.checked, exclude:exclude.checked, ranges, revision};
             save.disabled = true;
             status.textContent = 'Đang lưu…';
             await send(data);
             if (file && state.previewFile === file) {
               file.clip_rule = data;
-              el('open').textContent = clipRuleLabel(data) || '🎧 Âm thanh khi dựng';
+              el('open').textContent = clipRuleLabel(data) || '🎧 Chọn cảnh & âm thanh';
             }
             dialog.close();
+            state.longformTimelines.delete(pid);
             toast('Đã lưu cho ' + paths.length + ' clip · Áp dụng cho vlog mới.', 'success');
             if (state.tab8SelectedProjectId === pid) loadTab8RawVideos(pid, true);
             if (getTab1ProjectId() === pid) loadTab1Files();
@@ -5619,7 +5650,7 @@
       const clipBtn = document.getElementById('clip-rule-open');
       clipBtn.classList.toggle('hidden', !(f.kind === 'video' && f.project_id && f.rel_path.includes('02_video_tho/')));
       document.getElementById('preview-trash').classList.toggle('hidden', !f.file_id || !f.project_id);
-      clipBtn.textContent = clipRuleLabel(f.clip_rule) || '🎧 Âm thanh khi dựng';
+      clipBtn.textContent = clipRuleLabel(f.clip_rule) || '🎧 Chọn cảnh & âm thanh';
       const modal = document.getElementById('media-preview-modal');
       const v = document.getElementById('modal-video-player');
       const a = document.getElementById('modal-audio-player');
@@ -6193,10 +6224,11 @@
             profile_id: profileId,
             speaker_name: nameEl?.value?.trim() || '',
             default_sticker: stkEl?.value?.trim() || '',
+            acting: Object.fromEntries(['warm','lively','serious'].map(m=>[m,document.getElementById(`vp-${m}-${profileId}`)?.value]).filter(([,v])=>v)),
           }),
         });
         renderVoiceStatus(res.voice);
-        toast('✅ Đã gắn tên & sticker mặc định cho giọng!', 'success');
+        toast('✅ Đã lưu nhân vật, sticker và mẫu cảm xúc!', 'success');
       } catch (e) {
         toast(e.message, 'error');
       }
@@ -6390,6 +6422,17 @@
                   <button id="vp-persona-btn-${escapeHtml(p.id)}" type="button" onclick="openStickerPickerModal('voice:${escapeHtml(p.id)}')" class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-indigo-600/30 border border-zinc-700 text-[11px] text-indigo-200 inline-flex items-center gap-1">${p.default_sticker && p.default_sticker.startsWith('custom:') ? `<img src="/assets/stickers/${encodeURIComponent(p.default_sticker.slice(7))}" class="w-4 h-4 object-contain" alt="" /><span>Ảnh thật</span>` : stickerLabelShort(p.default_sticker || '')}</button>
                   <button type="button" onclick="saveVoicePersonaRow('${escapeHtml(p.id)}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-600/80 hover:bg-cyan-500 text-[11px] font-medium text-white">💾 Lưu</button>
                 </div>
+                <details class="text-xs text-zinc-300">
+                  <summary class="py-2 cursor-pointer text-cyan-200">Mẫu cảm xúc F5 cho vlog · tùy chọn</summary>
+                  <p>Chọn bản thu khác của cùng người. Để trống để dùng giọng hiện tại. Bấm Lưu ở trên khi chọn xong.</p>
+                  ${[['warm','Nhẹ nhàng'],['lively','Vui, bất ngờ'],['serious','Kịch tính']].map(([k,label])=>`
+                    <label class="block mt-2">${label}
+                      <select id="vp-${k}-${escapeHtml(p.id)}" class="block w-full min-w-0 min-h-11 bg-zinc-950 border border-zinc-700 rounded-lg text-base">
+                        <option value="">Giọng hiện tại</option>
+                        ${profiles.filter(q=>!q.is_default && q.id!==p.id).map(q=>`<option value="${escapeHtml(q.id)}" ${p.acting?.[k]===q.id?'selected':''}>${escapeHtml(q.display_name||q.name)}</option>`).join('')}
+                      </select>
+                    </label>`).join('')}
+                </details>
               </div>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-1">
@@ -8628,15 +8671,17 @@
     }
 
     function narrationReviewControls(logId, review) {
-      const target = review.target_pct ?? 75;
+      const target = review.listen ? review.target_pct : review.target_pct ?? 75;
       const chapters = (review.chapters || []).filter(ch => ch.coverage_pct != null && ch.coverage_pct < target);
       const detail = chapters.map(ch => `Chương ${ch.index} · ${ch.coverage_pct}%`).join('  |  ');
       return `<div class="space-y-2">
-        <p class="text-xs text-amber-200">${review.broll_pct == null ? 'Chưa đo được độ phủ lời AI' : `Lời AI phủ ${escapeHtml(String(review.broll_pct))}% B-roll · Mục tiêu ${escapeHtml(String(target))}%`}</p>
+        <p class="text-xs text-amber-200">${review.broll_pct == null ? 'Chưa đo được độ phủ lời AI' : `Lời AI phủ ${escapeHtml(String(review.broll_pct))}% B-roll${target==null ? '' : ' · Mục tiêu '+escapeHtml(String(target))+'%'}`}</p>
         ${detail ? `<p class="text-xs text-zinc-300">${escapeHtml(detail)}</p>` : ''}
+        <audio class="w-full" controls preload="none" src="/api/pipeline/history/${encodeURIComponent(logId)}/voice-preview" onerror="this.nextElementSibling.hidden=false"></audio>
+        <p hidden class="text-xs text-amber-200">Bản nghe đã thay đổi hoặc chưa sẵn sàng.</p>
         <div class="flex flex-wrap gap-2">
-          <button type="button" onclick="retryPipelineAttention('${escapeHtml(logId)}', this, false, 'expand')" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">Bổ sung thoại</button>
-          <button type="button" onclick="retryPipelineAttention('${escapeHtml(logId)}', this, false, 'accept')" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Xuất với độ phủ hiện tại</button>
+          <button ${review.listen && (target==null || review.target_met !== false) ? 'hidden' : ''} type="button" onclick="retryPipelineAttention('${escapeHtml(logId)}', this, false, 'expand')" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">Bổ sung thoại</button>
+          <button type="button" onclick="retryPipelineAttention('${escapeHtml(logId)}', this, false, 'accept')" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">${review.listen?'Duyệt giọng và xuất':'Xuất với độ phủ hiện tại'}</button>
         </div>
       </div>`;
     }
@@ -8649,7 +8694,8 @@
       const total = Number.isFinite(coverage.ai_sec) && coverage.timeline_sec > 0
         ? ` · ${(coverage.ai_sec * 100 / coverage.timeline_sec).toFixed(1)}% toàn clip` : '';
       return `Lời AI · ${coverage.broll_pct}% B-roll · Mục tiêu ${coverage.target_pct}%` + total +
-        (coverage.target_met === false || coverage.broll_pct < coverage.target_pct ? ' · Chưa đạt' : '');
+        (coverage.target_met === false || coverage.broll_pct < coverage.target_pct ? ' · Chưa đạt' : '') +
+        (coverage.long_gaps?.length ? ' · Gián đoạn lời AI dài nhất '+ Math.round(coverage.long_gaps[0].end_sec-coverage.long_gaps[0].start_sec)+'s (giữ tiếng gốc '+ Math.round(coverage.long_gaps[0].protected_sec)+'s)' : '');
     }
 
     function renderPipelineAttention(items = state.pipelineAttentionJobs || [], hidden = state.pipelineHiddenAttentionJobs || []) {
@@ -9500,7 +9546,7 @@
         content_vibe: fullCfg.content_vibe,
         pacing_preset: fullCfg.pacing_preset,
         cut_pace: fullCfg.cut_pace || "linked",
-        ...(state.pipelineCategory === 'long_vlog' ? { pause_for_narration_review: fullCfg.pause_for_narration_review } : {}),
+        ...(state.pipelineCategory === 'long_vlog' ? { listen_before_render: fullCfg.listen_before_render, pause_for_narration_review: fullCfg.pause_for_narration_review } : {}),
         voice_preset: fullCfg.voice_preset,
         secondary_voice_preset: fullCfg.secondary_voice_preset || '',
         dual_voice_mode: fullCfg.dual_voice_mode || 'by_chapter',
@@ -11358,6 +11404,7 @@
         content_vibe: document.getElementById('auto-content-vibe')?.value || (isLong ? 'outdoor_picnic' : 'learned_dna'),
         cut_pace: document.getElementById('auto-cut-pace').value || 'linked',
         pacing_preset: document.getElementById('auto-pacing-preset')?.value || 'auto',
+        listen_before_render: isLong && document.getElementById('chk-listen-before-render').checked,
         pause_for_narration_review: isLong && !!document.getElementById('chk-pause-narration-review')?.checked,
         voice_preset: document.getElementById('auto-tts-engine')?.value || 'f5_clone_default',
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
@@ -11507,6 +11554,7 @@
       }
       setVal('auto-cut-pace', cfg.cut_pace || 'linked');
       setVal('auto-pacing-preset', cfg.pacing_preset || 'auto');
+      setChk('chk-listen-before-render', cfg.listen_before_render === true);
       setChk('chk-pause-narration-review', cfg.pause_for_narration_review === true);
       syncNarrationReviewOption();
       setVal('auto-tts-engine', cfg.voice_preset);
@@ -11592,6 +11640,7 @@
         quality_preset: savedCfg.quality_preset || base.quality_preset || 'auto_source',
         cut_pace: savedCfg.cut_pace || base.cut_pace || 'linked',
         pacing_preset: savedCfg.pacing_preset || base.pacing_preset || 'auto',
+        listen_before_render: savedCfg.listen_before_render ?? base.listen_before_render ?? false,
         pause_for_narration_review: savedCfg.pause_for_narration_review ?? base.pause_for_narration_review ?? false,
         portrait_landscape_mode: savedCfg.portrait_landscape_mode || base.portrait_landscape_mode || 'auto',
         portrait_landscape_overrides: savedCfg.portrait_landscape_overrides || {},
@@ -12047,12 +12096,13 @@
       multiBox.innerHTML = selected.map((item, pIdx) => {
         const cfg = state.longformPerProject[item.id] || { name: item.name, clips: [], total_duration_sec: 0, vlog_title: '', product_note: '' };
         const clips = cfg.clips || [];
+        const rawSeconds = sourceTotal(clips);
         const clipRows = clips.length
           ? clips.map((c, cIdx) => `
               <div class="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/80 border border-zinc-800 px-2 py-1 text-[11px]">
                 <div class="min-w-0 flex items-center gap-2">
                   <span class="shrink-0 w-4 h-4 rounded-full bg-amber-500/20 text-amber-300 font-bold text-[10px] flex items-center justify-center">${cIdx + 1}</span>
-                  <span class="truncate text-zinc-200">${escapeHtml(c.rel_path)}</span>
+                  <span class="truncate text-zinc-200">${sourceNotice(c,rawSeconds)} ${escapeHtml(c.rel_path)}</span>
                   <span class="shrink-0 text-zinc-400 mono">${Number(c.duration_sec || 0).toFixed(1)}s</span>
                 </div>
                 <div class="shrink-0 flex items-center gap-1">
@@ -12616,6 +12666,13 @@
       const message = status || 'Chưa tải được timeline. Bấm Làm mới để thử lại.';
       const totEl = document.getElementById('longform-raw-total');
       if (totEl) totEl.textContent = timeline ? `${timeline.clips.length} clip · Tổng ${Math.round(timeline.duration)}s` : message;
+      const notice = document.getElementById('longform-source-warning');
+      const clips = timeline?.clips || [], total = sourceTotal(clips);
+      const warnings = clips.filter(c=>sourceNotice(c,total));
+      notice.hidden = !warnings.length;
+      notice.textContent = warnings.length ? warnings.slice(0,3).map(c=>sourceNotice(c,total)+' · '+c.rel_path+' '+clipRuleLabel(c.clip_rule)).join(' | ') +
+        (warnings.length>3?' và '+(warnings.length-3)+' clip khác':'') +
+        '. Có thể tăng thời gian xử lý hoặc lặp góc máy. Chỉnh ở Nguyên liệu → Xem trước. Thời lượng mục tiêu linh hoạt.' : '';
       const listEl = document.getElementById('longform-clip-list');
       if (timeline) renderLongformClipList();
       else {
@@ -13102,6 +13159,7 @@
       const plate_blur_style = document.getElementById('plate-blur-style')?.value || 'pixelate';
       const plate_blur_ids = Array.isArray(state.currentPlateBlurIds) ? [...state.currentPlateBlurIds] : [];
       const project_configs = {};
+      const listenBeforeRender = isLongVlog && document.getElementById('chk-listen-before-render').checked;
       const pauseForNarrationReview = isLongVlog && !!document.getElementById('chk-pause-narration-review')?.checked;
       const displayedProject = state.activeConfigProjId || getActiveModalProjectId();
       for (const pid of pidList) {
@@ -13116,6 +13174,7 @@
             if (pid === displayedProject || cloned.disable_vibe_filter == null) cloned.disable_vibe_filter = disable_vibe_filter;
           }
           if (isLongVlog && pid === displayedProject && pid === state.longformTimelineProjectId) {
+            cloned.listen_before_render = listenBeforeRender;
             cloned.pause_for_narration_review = pauseForNarrationReview;
           }
           project_configs[pid] = cloned;
@@ -13185,6 +13244,7 @@
         content_vibes: typeof getSelectedMultiVibes === 'function' ? getSelectedMultiVibes() : [],
         pacing_preset,
         cut_pace: document.getElementById('auto-cut-pace').value || 'linked',
+        listen_before_render: listenBeforeRender,
         pause_for_narration_review: pauseForNarrationReview,
         short_content_mode: shortContentMode,
         pipeline_category: state.pipelineCategory || 'short_tiktok',
@@ -14707,6 +14767,7 @@
       renderTab8DupBanner();
 
       const clips = state.tab8RawClips || [];
+      const rawSeconds = sourceTotal(clips);
       if (!clips.length) {
         listEl.innerHTML = '<div class="text-xs text-zinc-500 py-10 text-center border border-dashed border-zinc-800 rounded-xl">Project này chưa có video thô trong 02_video_tho/.</div>';
         return;
@@ -14757,6 +14818,7 @@
               ${dupBadge}
               ${recBadge}
               ${devBadge}
+              <span class="text-xs text-amber-300">${sourceNotice(c,rawSeconds)}</span>
               ${techBadge}
               ${encBadge}
             </div>

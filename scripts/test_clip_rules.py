@@ -30,6 +30,40 @@ class ClipRulesTest(unittest.TestCase):
     def save(self, names, **options):
         self.call(names, revision=self.call(names)["revision"], **options)
 
+    def test_independent_visual_preference_and_bulk_audio(self):
+        self.save(["a.mp4"], cut="30")
+        self.save(["a.mp4","b.mp4"], mode="lower")
+        a,b = self.call(["a.mp4","b.mp4"])["rules"]
+        self.assertEqual(a["cut"], "30")
+        self.assertNotIn("cut", b)
+        self.save(["a.mp4"], cut="auto")
+        self.assertFalse(sa.rule_for(sa.clip_rules(self.root),self.a))
+
+    def test_preview_requires_same_review(self):
+        ws = self.root / "04_workspace"
+        ready = ws / "ready_for_openreel"
+        ready.mkdir(parents=True)
+        files = (ws / "_lf_step1_plan.json", ws / "_lf_step3_checkpoint.json", ws / "longform_chapters.json",
+                 ready / "02_giong_doc_ai.wav", ready / "03_phu_de.srt")
+        for f in files:
+            f.write_bytes(b"demo")
+        item = dict(status="error",project_id="demo",narration_review=dict(token=api._narration_review_token(*files)))
+        with patch.object(api,"api_pipeline_history_get", return_value={"item":item}):
+            self.assertEqual(api.api_review_voice("id").path,files[3])
+            files[3].write_bytes(b"replaced")
+            with self.assertRaises(api.HTTPException):
+                api.api_review_voice("id")
+
+    def test_acting_refs(self):
+        import voice_engine as ve
+        with patch.object(ve,"VOICE_PERSONAS_FILE",self.root/"persona.json"), patch.object(
+                ve,"_discover_f5_voice_profiles",return_value=[dict(profile_id="happy",ref_audio="local.wav")]):
+            ve.save_voice_persona("host",acting={"lively":"happy","warm":"missing"})
+            ve.save_voice_persona("host",speaker_name="Example")
+            self.assertEqual(ve.acting_refs("f5_profile:host"),{"lively":"local.wav"})
+            ve.save_voice_persona("host",acting={})
+            self.assertEqual(ve.acting_refs("f5_profile:host"),{})
+
     def test_batch_preserves_cuts_and_exclusion(self):
         names = ["a.mp4", "b.mp4"]
         revision = self.call(names)["revision"]

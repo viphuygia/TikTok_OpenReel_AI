@@ -32,6 +32,7 @@ class Production21(v2.DirectorTests):
                         self.assertIn("event",tool["inputSchema"]["properties"]["focus"]["enum"])
                     if tool["name"] in ("start_production_job","submit_production_bundle","preview_production"):
                         opts = tool["inputSchema"]["properties"]["options"]["properties"]
+                        self.assertIn("listen_before_render",opts)
                         self.assertEqual("sticker_reactions" in opts,"assets" not in disabled)
                 listing=b.dispatch("session",dict(jsonrpc="2.0",id=2,method="resources/list"))
                 if "assets" in disabled:
@@ -268,12 +269,13 @@ class Production21(v2.DirectorTests):
 
     def test_hybrid(self):
         opts=dict(self.opts,production_mode="hybrid",creative_brief="Chuyện vườn",must_keep="Ông Hàng Xóm",
-                  avoid="CTA",speaker_a_name="Bé Bảy",target_duration_sec=300)
+                  avoid="CTA",speaker_a_name="Bé Bảy",target_duration_sec=300,listen_before_render=True)
         self.call("preview_production",True,project_id="demo",options=dict(opts,codex_effort="high"))
         self.call("start_production_job",**self.identity,idempotency_key="hybrid",options=opts)
         self.approve()
         req=self.run_job.call_args.args[0]
         self.assertIn("Ông Hàng Xóm",req.product_note)
+        self.assertTrue(req.listen_before_render)
         self.assertEqual(req.speaker_a_name,"Bé Bảy")
         self.assertEqual(req.target_duration_sec,300)
         self.assertEqual(req.director_plan_id,"")

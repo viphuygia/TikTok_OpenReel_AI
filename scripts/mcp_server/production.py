@@ -55,13 +55,27 @@ def preview(api, pid, opts, draft=None):
         result["requested"] = opts
         result["usage_scope"] = "Giới hạn theo lượt qua CLI adapter trong lần chạy. Phụ đề và SEO có thể dùng dịch vụ riêng."
         result["engine"] = catalog.pick(actual,{"ai_provider","codex_model","codex_effort","agy_model","agy_effort","ai_provider_fallback"})
-        result["effective"] = catalog.pick(actual,catalog.SAFE|{"product_note","preserve_longform_script","regenerate_script","pause_for_narration_review"})
+        result["effective"] = catalog.pick(actual,catalog.SAFE|{"product_note","preserve_longform_script","regenerate_script","pause_for_narration_review","listen_before_render"})
         result["effective"]["source_fingerprint"]=plans.fingerprint(check_project_access(pid))
         result["config_digest"]=plans.digest([actual,result["effective"]["source_fingerprint"]])
     if req.pipeline_category == "long_vlog":
         import source_audio as sa
         root = check_project_access(pid)
         rules = sa.clip_rules(root)
+        from vlog_cuts import source_warning
+        cache = catalog._read_json_safe(root / "04_workspace" / "_media_intel_cache.json", {}).get("clips", {})
+        durations = {}
+        for name,path in plans.files(root).items():
+            if sa.rule_for(rules,path).get("exclude"):
+                continue
+            stat = path.stat()
+            key = f"{name}|{stat.st_size}|{stat.st_mtime_ns}"
+            durations[name] = float(cache.get(key, {}).get("duration_sec") or 0)
+        total = sum(durations.values()) if all(durations.values()) else 0
+        notices = [f"{name} · {note}" for name,sec in durations.items() if (note:=source_warning(sec,total))]
+        result["warnings"].extend(notices[:5])
+        if len(notices)>5:
+            result["warnings"].append(f"Còn {len(notices)-5} nguồn dài.")
         if rules:
             result["clip_rules"] = {name: rule for name, p in plans.files(root).items()
                                     if (rule := sa.rule_for(rules, p))}
@@ -97,7 +111,7 @@ def review(api, args, images):
         meta = row.get("render_meta") or {}
         result["rendered"] = catalog.pick(meta,catalog.SAFE | {"ai_source","audio_mix","title","bgm_reason"})
         result["coverage"] = catalog.pick(meta.get("narration_coverage"),
-                {"missing_turns","voice_rates","broll_pct","target_pct","timeline_pct","placed_blocks","scripted_blocks","ai_sec","eligible_sec","target_met","chapters"})
+                {"long_gaps","missing_turns","voice_rates","broll_pct","target_pct","timeline_pct","placed_blocks","scripted_blocks","ai_sec","eligible_sec","target_met","chapters"})
         cov = result["coverage"]
         if isinstance(cov.get("scripted_blocks"),int) and isinstance(cov.get("placed_blocks"),int):
             cov["missing_count"] = cov["scripted_blocks"]-cov["placed_blocks"]

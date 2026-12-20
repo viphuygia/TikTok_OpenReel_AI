@@ -9,6 +9,35 @@ import vlog_cuts
 
 
 class VlogCutsTest(unittest.TestCase):
+    def test_static_angle_and_dialogue(self):
+        import numpy as np
+        frames = np.zeros((900,160),dtype=np.uint8)
+        frames[500:] = 150
+        shots = [(20,2),(60,2),(90,2),(510,2),(700,2)]
+        selected = vlog_cuts.diverse_shots(frames,shots,[dict(start=60,end=62),dict(start=90,end=92)])
+        self.assertEqual(selected,[(60,2),(90,2),(700,2)])
+        self.assertFalse(vlog_cuts.source_warning(600))
+        self.assertTrue(vlog_cuts.source_warning(601))
+        self.assertTrue(vlog_cuts.source_warning(450,1000))
+
+    def test_source_budget_and_auto(self):
+        import numpy as np
+        clips = [dict(abs_path=name,rel_path=name,duration_sec=900,order=i) for i,name in enumerate(("a","b"),1)]
+        with patch.object(vlog,"analyze_project_media_intel",return_value={}), patch.object(
+                vlog,"_snap_segments_to_speech_pauses"), patch.object(vlog_cuts,"source_samples",
+                return_value=np.full((900,160),110,dtype=np.uint8)):
+            for mode in ("auto","proportional","15"):
+                clips[0]["clip_rule"] = dict(cut=mode)
+                clips[1]["clip_rule"] = dict(cut="proportional")
+                plan = vlog.build_longform_timeline_plan(clips,target_duration_sec=180,overview_enabled=False)
+                first = [s for s in plan["segments"] if s["source"]=="a"]
+                if mode == "auto":
+                    self.assertEqual(len(first),1)
+                elif mode == "15":
+                    self.assertLessEqual(sum(s["duration"] for s in first),15.01)
+                else:
+                    self.assertGreater(len(first),5)
+
     def test_single_45_minute_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "source.mp4"

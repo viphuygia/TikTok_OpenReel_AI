@@ -704,6 +704,7 @@ def list_voice_profiles() -> list[dict[str, Any]]:
                 "id": "default",
                 "name": f"{disp_def} (giong_mau.wav)",
                 "display_name": disp_def,
+                "acting": pers_def.get("acting", {}),
                 "speaker_name": str(pers_def.get("speaker_name") or ""),
                 "default_sticker": str(pers_def.get("default_sticker") or ""),
                 "wav_path": str(MODEL_VOICE_WAV),
@@ -728,6 +729,7 @@ def list_voice_profiles() -> list[dict[str, Any]]:
                     "id": rel_id,
                     "name": disp_p,
                     "display_name": disp_p,
+                    "acting": pers_p.get("acting", {}),
                     "speaker_name": str(pers_p.get("speaker_name") or ""),
                     "default_sticker": str(pers_p.get("default_sticker") or ""),
                     "raw_name": rel_id,
@@ -1426,6 +1428,7 @@ class OneClickPipelineReq(BaseModel):
     pacing_preset: str = "auto"
     cut_pace: str = "linked"
     pause_for_narration_review: bool = False
+    listen_before_render: bool = False
     enable_motion_zoom: bool = False
     disable_vibe_filter: bool = True
     strict_ai: bool = True
@@ -2898,6 +2901,7 @@ class VoicePersonaReq(BaseModel):
     profile_id: str
     speaker_name: str = ""
     default_sticker: str = ""
+    acting: dict[Literal["warm","lively","serious"], str] | None = None
 
 
 @app.post("/api/voices/persona")
@@ -2907,8 +2911,12 @@ def api_save_voice_persona(req: VoicePersonaReq):
     pid = str(req.profile_id or "").strip()
     if not pid:
         raise HTTPException(status_code=400, detail="Thiếu profile_id.")
+    if req.acting:
+        allowed = {p["profile_id"] for p in _ve._discover_f5_voice_profiles() if p.get("ref_audio")}
+        if any(v not in allowed or v == pid for v in req.acting.values()):
+            raise HTTPException(422, "Chọn mẫu cảm xúc khác có trong Kho giọng.")
     personas = _ve.save_voice_persona(
-        pid,
+        pid, acting=req.acting,
         speaker_name=req.speaker_name,
         default_sticker=req.default_sticker,
     )
@@ -5563,7 +5571,10 @@ def api_longform_clips(project_id: str | None = None):
     raw_dir = proj_root / "02_video_tho"
     saved_order, sort_mode = _load_saved_ordered_clips_meta(proj_root)
     clips = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=saved_order or None)
+    import source_audio as sa
+    rules = sa.clip_rules(proj_root)
     for c in clips:
+        c["clip_rule"] = sa.rule_for(rules, Path(c["abs_path"]))
         rel = str(c.get("rel_path") or "").lstrip("/")
         c["url"] = f"/files/projects/{eff_pid}/02_video_tho/{rel}" if (PROJECT_ROOT / "projects" / eff_pid).exists() else ""
         c["has_recorded_meta"] = float(c.get("recorded_ts") or 0.0) > 0.0
@@ -6878,6 +6889,7 @@ RAW_AUDIO_REVIEW_LOCK = threading.Lock()
 
 
 class ClipRuleRequest(BaseModel):
+    cut: Literal["auto","highlights","proportional","15","30","60"] | None = None
     paths: list[str] = Field(min_length=1, max_length=1000)
     mode: Literal["inherit", "auto_duck", "raw_full", "lower", "off"] = "inherit"
     allow_ai: bool = True
@@ -6917,6 +6929,9 @@ def api_clip_rules(project_id: str, req: ClipRuleRequest):
                 previous = rules.get(key, {})
                 rule.update(ranges=previous.get("ranges", []), exclude=previous.get("exclude", False),
                             allow_ai=previous.get("allow_ai", True))
+            cut = req.cut if len(ids) == 1 and req.cut else rules.get(key, {}).get("cut")
+            if cut and cut != "auto":
+                rule["cut"] = cut
             if rule["mode"] == "off":
                 rule["allow_ai"] = False
             if rule == {"mode":"inherit","allow_ai":True,"exclude":False,"ranges":[]}:
@@ -7907,6 +7922,8 @@ class NarrationReviewRequired(RuntimeError):
         self.review = {**coverage, "token": token}
         pct = coverage.get("broll_pct")
         text = f"Độ phủ lời AI {pct}% trên B-roll, dưới mục tiêu 75%." if pct is not None else "Chưa đo được độ phủ lời AI."
+        if coverage.get("listen"):
+            text = "Đã tạo giọng. Nghe thử trong Nhật ký."
         super().__init__(text + " Tác vụ đang chờ duyệt trước khi xuất.")
 
 
@@ -9033,7 +9050,8 @@ def _repair_dense_narration(
             continue
         for gap in row.get("fill_windows", row["gaps"]):
             start, end = gap["start_sec"], gap["end_sec"]
-            parts = max(1, math.ceil((end - start) / 10))
+            # Smaller turns make room for a reply, without changing the duration of the cut.
+            parts = max(1, math.ceil((end - start) / (5.5 if dialogue else 7.5)))
             span = (end - start) / parts
             if span >= MIN_FILL_SECONDS and (span-.4)*slowest*.94 >= 3:
                 slots.extend({"index": row["index"], "start_sec": start + i * span,
@@ -9076,12 +9094,12 @@ def _repair_dense_narration(
             break
         context.append({
             **gap, "frame_ids": frames_in_gap,
-            "target_words": max(gap["min_words"], round(gap["max_words"] * .9)),
+            "target_words": max(gap["min_words"], round(gap["max_words"] * .82)),
         })
     prompt = (
         "Bổ sung lời thoại tiếng Việt vào những khoảng thiếu của vlog. Đầu vào là các khoảng đã đo, "
         "lời đã có theo chương và ảnh nếu có. Tra chapters bằng số index của slot. Mỗi slot nhận một lượt nói từ min_words đến max_words từ. Bỏ qua nếu không thêm được ý mới. "
-        "Nhắm gần target_words. Ưu tiên contextual ở phần lớn khoảng trống, nối câu trước và sau, "
+        "target_words chỉ là gợi ý, dừng ngay khi ý đã trọn. Ưu tiên contextual ở phần lớn khoảng trống, nối câu trước và sau, "
         "đừng chen ngang một cặp hỏi đáp. Kết chương cuối bằng một suy nghĩ gắn với mở đầu. "
         "A dẫn chuyện, B có góc nhìn riêng theo vai đã chọn. Không liệt kê màu, đồ vật hay vị trí. "
         "Chỉ dùng visual nếu một hành động có ý nghĩa cần thấy ngay trong khoảng này. Loại contextual kể chuyện ngoài khung hình nhưng liên quan chủ đề, "
@@ -9090,15 +9108,20 @@ def _repair_dense_narration(
         "Các slot lân cận trong cùng chương có thể nối thành mở–đáp–chốt. Một giọng kể theo mạch, hai giọng chỉ đổi lượt khi có ý mới. "
         "Bỏ qua slot nếu chỉ nói được câu đệm, mô tả góc quay, nhắc chữ vừa nghe hoặc lặp lời đã có. "
         "Không sửa câu cũ, không thêm lời vào đoạn đã dành cho giọng gốc. "
-        'Trả JSON {"additions":[{"slot":1,"speaker":"A","kind":"contextual","text":"..."}]}.\n'
+        "Ưu tiên câu ngắn có ý mới hoặc cú đáp bất ngờ đúng vibe. Đừng diễn giải lại cùng một trò đùa. "
+        "Chọn emotion tự nhiên theo câu, delivery soft/normal/strong, visual_highlight none/reaction/comeback/punchline. "
+        'Trả JSON {"additions":[{"slot":1,"speaker":"A","kind":"contextual","emotion":"amused","delivery":"normal","visual_highlight":"none","text":"..."}]}.\n'
         + json.dumps({"brief": brief, "vibe": vibe, "dialogue": dialogue,
                       "chapters": chapter_context, "slots": context}, ensure_ascii=False)
     )
     schema = {"type": "object", "properties": {"additions": {"type": "array", "items": {
         "type": "object", "properties": {"slot": {"type": "integer"}, "speaker": {"type": "string", "enum": ["A", "B"]},
+                                        "emotion": {"type":"string","enum":["neutral","amused","surprised","chill","dramatic","sigh","excited"]},
+                                        "delivery": {"type":"string","enum":["normal","soft","strong"]},
+                                        "visual_highlight": {"type":"string","enum":["none","reaction","comeback","punchline"]},
                                         "kind": {"type": "string", "enum": ["visual", "contextual"]},
                                         "text": {"type": "string"}},
-        "required": ["slot", "speaker", "kind", "text"], "additionalProperties": False,
+        "required": ["slot", "speaker", "kind", "text","emotion","delivery","visual_highlight"], "additionalProperties": False,
     }}}, "required": ["additions"], "additionalProperties": False}
     with tempfile.TemporaryDirectory(prefix="openreel-density-frames-") as scratch:
         frames_for_slots = lf._build_batch_contact_sheets(slot_frames, Path(scratch))
@@ -9642,9 +9665,17 @@ def _execute_longform_vlog_pipeline(
         for c in ordered:
             rule = sa.rule_for(project_rules, Path(c["abs_path"]))
             if rule:
-                clip_rules[c["abs_path"]] = rule
+                if rule.get("mode") != "inherit" or rule.get("ranges") or not rule.get("allow_ai", True) or rule.get("exclude"):
+                    clip_rules[c["abs_path"]] = rule
                 c["clip_rule"] = rule
         ordered = [c for c in ordered if not c.get("clip_rule", {}).get("exclude")]
+        from vlog_cuts import source_warning
+        total_source = sum(c["duration_sec"] for c in ordered)
+        for c in ordered:
+            notice = source_warning(c["duration_sec"], total_source)
+            if notice:
+                _update_pipeline(log_line=f"[Nguồn dài] {c['rel_path']} · {notice} · {c.get('clip_rule', {}).get('cut', 'auto')}")
+
         locked_plan = None
         if req.director_plan_id:
             from mcp_server import plans
@@ -9723,6 +9754,9 @@ def _execute_longform_vlog_pipeline(
         timeline_signature = {
             **({"director_plan_id": req.director_plan_id} if locked_plan else {}),
             "cut_version": 4,
+            **({"diversity_version":1} if not req.auto_fit_duration and len(ordered)>1 and any(
+                c["duration_sec"] > 600 or c["duration_sec"] > total_source*.30
+                for c in ordered if c["duration_sec"] >= 60) else {}),
             "duck_distant": req_pacing == "turbo" and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
             **({"speech_timeline_version": 2} if ov_enabled else {}),
             "settings": _longform_checkpoint_settings({
@@ -9930,6 +9964,10 @@ def _execute_longform_vlog_pipeline(
         ch_json_path = proj_ws / ("_smoke_chapters.json" if is_smoke_test else "longform_chapters.json")
         ckpt_step3_path = proj_ws / ("_smoke_step3_checkpoint.json" if is_smoke_test else "_lf_step3_checkpoint.json")
         voice_signature = req.model_dump(mode="json", include=_LONGFORM_VOICE_FIELDS)
+        from voice_engine import acting_profiles
+        for vp in (req.voice_preset, req.secondary_voice_preset):
+            if vp and vp.startswith("f5_") and (acting := acting_profiles(vp)):
+                voice_signature.setdefault("acting", {})[vp] = acting
         if tr_next_pid:
             voice_signature["trailer_hook_text"] = tr_hook_in
             voice_signature["trailer_brief"] = next_proj_brief
@@ -10253,6 +10291,7 @@ def _execute_longform_vlog_pipeline(
             "pacing_preset": req_pacing,
             "cut_pace": req.cut_pace,
             "pause_for_narration_review": req.pause_for_narration_review,
+            "listen_before_render": req.listen_before_render,
             "last_title_style": str(vd_saved.get("title_style") or ""),
             "last_subtitle_style": str(vd_saved.get("subtitle_style") or ""),
             "color_palette": req_cp,
@@ -10359,6 +10398,8 @@ def _execute_longform_vlog_pipeline(
         voice_settings = [eff_voice_preset, eff_secondary_voice, eff_dual_mode, eff_pause,
                           eff_vrate, prev_lf_cfg.get("phonetic_overrides") or "", req_vibe, req_pacing, req_quality,
                           keep_original_for_coverage]
+        if voice_signature.get("acting"):
+            voice_settings.append(voice_signature["acting"])
         reuse_voice = (
             not req_mute_voice and not is_smoke_test and not is_selective_draft
             and not alignment_changed
@@ -10609,9 +10650,17 @@ def _execute_longform_vlog_pipeline(
                 except Exception:
                     pass
 
+        for gap in ((voice_res or {}).get("narration_coverage") or {}).get("long_gaps", []):
+            _update_pipeline(log_line=f"[Nhịp kể] {gap['start_sec']}–{gap['end_sec']}s không có lời AI · {gap['protected_sec']}s giữ tiếng gốc.")
         if req.mcp_mode=="hybrid":
             from mcp_server.intent import check_words
             check_words(req,ch_script,((voice_res or {}).get("narration_coverage") or {}).get("missing_turns") or [])
+        if (req.listen_before_render and not req_mute_voice and not is_smoke_test and not is_selective_draft
+                and not tail_without_narration and not (review_action == "accept" and reuse_voice)):
+            token = _narration_review_token(*review_files)
+            if not token or ckpt_step3_path.stat().st_mtime_ns < proj_tts_wav.stat().st_mtime_ns:
+                raise RuntimeError("Chưa đủ dữ liệu nghe thử. Kiểm tra lại bước tạo giọng.")
+            raise NarrationReviewRequired({**((voice_res or {}).get("narration_coverage") or {}), "listen":True}, token)
         if req.mcp_mode=="director" and req.pause_for_narration_review and review_action!="accept":
             detected = (voice_res or {}).get("narration_coverage") or {}
             if detected.get("missing_turns"):
@@ -12396,7 +12445,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
                 upd[sf_k] = str(pc[sf_k]).strip()
         bool_fields = (
             "auto_fit_duration", "keep_clip_audio", "auto_render_360p", "draft_skip_privacy", "preserve_longform_script",
-            "pause_for_narration_review",
+            "pause_for_narration_review", "listen_before_render",
             "overview_enabled", "trailer_enabled",
             "longform_random_mode", "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
             "disclaimer_enabled",
@@ -13727,7 +13776,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
     "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
-    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "sticker_reactions", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
@@ -14059,6 +14108,24 @@ def api_pipeline_history_get(log_id: str):
     if item is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi nhật ký tác vụ.")
     return {"ok": True, "item": item}
+
+
+@app.get("/api/pipeline/history/{log_id}/voice-preview")
+def api_review_voice(log_id: str):
+    entry = api_pipeline_history_get(log_id)["item"]
+    token = (entry.get("narration_review") or {}).get("token")
+    pid = entry.get("project_id")
+    root = _series_project_path(pid) if pid else None
+    if not token or not root or entry.get("status") != "error":
+        raise HTTPException(404, "Không có bản chờ nghe.")
+    ws = root / "04_workspace"
+    ready = ws / "ready_for_openreel"
+    wav = ready / "02_giong_doc_ai.wav"
+    paths = (ws / "_lf_step1_plan.json", ws / "_lf_step3_checkpoint.json", ws / "longform_chapters.json",
+             wav, ready / "03_phu_de.srt")
+    if any(not f.resolve().is_relative_to(root.resolve()) for f in paths) or _narration_review_token(*paths) != token:
+        raise HTTPException(409, "Bản nghe đã thay đổi.")
+    return FileResponse(wav, media_type="audio/wav", headers={"Cache-Control":"private, no-store"})
 
 
 @app.post("/api/pipeline/history/{log_id}/requeue")

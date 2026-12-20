@@ -64,6 +64,35 @@ def source_samples(path, cache_dir, ffmpeg, cancel):
     return data
 
 
+def source_warning(seconds, total=0):
+    share = seconds / total if total else 0
+    if seconds <= 600 and not (seconds >= 60 and .30 < share < 1):
+        return ""
+    level = next((f"trên {m} phút" for m in (30, 20, 10) if seconds > 60*m), "chiếm nhiều thời lượng")
+    return level + (f" · {share:.0%} nguồn" if share else "")
+
+
+def diverse_shots(frames, shots, speech):
+    """Prefer the strongest representative of a repeated view, retaining dialogue."""
+    f = frames.astype(np.float32)
+    candidates = []
+    for i, (start, length) in enumerate(shots):
+        part = f[int(start):int(start + length) + 1]
+        if not len(part):
+            continue
+        spoken = any(s["start"] < start + length and s["end"] > start for s in speech)
+        motion = np.abs(part[-1] - part[0]).mean()
+        quality = part.std(axis=1).mean() + min(motion, 15)
+        candidates.append((spoken, quality, i, part.mean(axis=0), motion))
+    keep, views = [], []
+    for spoken, _, i, view, motion in sorted(candidates, key=lambda x:x[:3], reverse=True):
+        if not spoken and motion < 10 and any(np.abs(view - other).mean() < 10 for other in views):
+            continue
+        keep.append(i)
+        views.append(view)
+    return [shots[i] for i in sorted(keep)] or shots
+
+
 def select_shots(frames, start, span, count, duration, speech):
     """Rank candidates within each chronological slot and redistribute time by activity."""
     f = frames.astype(np.float32)

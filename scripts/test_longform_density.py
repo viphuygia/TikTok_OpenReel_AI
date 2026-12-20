@@ -10,6 +10,20 @@ from narration_coverage import (
 
 
 class DensityTests(unittest.TestCase):
+    def test_acting_and_gaps(self):
+        from narration_coverage import apply_gap_suggestions
+        row = dict(index=1,narration_blocks=[],start_sec=0,end_sec=60)
+        script = dict(chapters=[row])
+        text = "Tới sớm cho thong thả mà giờ chạy muốn hụt hơi"
+        items = [dict(slot=i,text=t,emotion="amused",delivery="strong",visual_highlight="punchline")
+                 for i,t in enumerate([text,text+"!"])]
+        slots = [dict(slot=i,index=1,start_sec=i*20,end_sec=i*20+15) for i in range(2)]
+        self.assertEqual(apply_gap_suggestions(script,items,slots,script),1)
+        self.assertEqual(row["narration_blocks"][0]["emotion"],"amused")
+        report = measure_narration([row],[(0,5),(50,60)],[(10,48)],{},60,1,1,True)
+        self.assertEqual(report["long_gaps"],[dict(start_sec=5,end_sec=50,protected_sec=38)])
+
+
     def test_compact_contextual_line_frees_one_usable_gap(self):
         placed, _, _ = schedule_dense([dict(line=1, duration=2)], [(1, 1, 2)], {}, 0, 4, [])
         self.assertEqual(placed, [(1, 0, 2)])

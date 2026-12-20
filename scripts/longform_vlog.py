@@ -1505,11 +1505,16 @@ def build_longform_timeline_plan(
     )
     segments: list[dict[str, Any]] = []
 
-    if total_raw_working >= eff_target * 0.92:
+    # Explicit per-source preferences never impose a master duration.
+    manual_cuts = any(r.get("cut") in ("highlights","15","30","60") for r in source_rules.values())
+    if total_raw_working >= eff_target * 0.92 or manual_cuts:
         ratio = eff_target / max(1.0, total_raw_working)
         for c in working_clips:
             c_dur = float(c["duration_sec"])
             alloc_dur = max(3.5, min(c_dur, c_dur * ratio))
+            cut = (c.get("clip_rule") or {}).get("cut", "auto")
+            if cut in ("15", "30", "60"):
+                alloc_dur = min(alloc_dur, float(cut))
             # Trim shaky camera start/stop edges on longer raw clips
             edge_trim = min(1.1, c_dur * 0.08) if c_dur > 10.0 else 0.0
             usable_start = edge_trim
@@ -1527,13 +1532,21 @@ def build_longform_timeline_plan(
             per_shot = max(min_shot, min(max_shot, alloc_dur / n_shots))
             selections = None
             speech = (intel_by_path.get(str(c["abs_path"])) or {}).get("speech_segments") or []
-            if c_dur >= 60 and n_shots > 1:
+            if (c_dur >= 60 or cut == "highlights") and n_shots > 1:
                 per_shot = min(per_shot, usable_span / n_shots)
                 if callable(progress_cb):
                     progress_cb(c["order"], len(ordered_clips), f"Tìm cảnh trong {c['rel_path']}")
                 frames = vlog_cuts.source_samples(Path(c["abs_path"]), cache_dir, find_binary("ffmpeg"), cancel_event)
                 if frames is not None and len(frames) >= c_dur * .9:
                     selections = vlog_cuts.select_shots(frames, usable_start, usable_span, n_shots, per_shot, speech)
+                    adaptive = (cut == "auto" and not auto_fit_duration and len(working_clips) > 1
+                                and (c_dur > 600 or c_dur > total_raw_working * .30))
+                    if cut == "highlights" or adaptive:
+                        picks = vlog_cuts.diverse_shots(frames, list(selections), speech)
+                        if callable(progress_cb) and len(picks) < n_shots:
+                            progress_cb(c["order"], len(ordered_clips),
+                                        f"{c['rel_path']} · giữ {len(picks)}/{n_shots} cảnh sau lọc góc lặp")
+                        selections, n_shots = iter(picks), len(picks)
             for si in range(n_shots):
                 if selections is not None:
                     st, dur_s = next(selections)
@@ -1647,6 +1660,23 @@ def build_longform_timeline_plan(
                 seg["end"] = round(best_en, 2)
                 seg["duration"] = round(max(0.5, best_en - st), 2)
 
+    # Respect explicit clip limits even after snapping to speech pauses.
+    if manual_cuts:
+        used, kept = {}, []
+        for shot in segments:
+            path = str(shot["abs_path"])
+            cut = source_rules.get(path, {}).get("cut")
+            if cut in ("15","30","60"):
+                remaining = round(float(cut) - used.get(path, 0), 2)
+                if remaining < 1.5:
+                    continue
+                shot["duration"] = min(remaining, shot["duration"])
+                shot["end"] = round(shot["start"] + shot["duration"], 2)
+                used[path] = used.get(path, 0) + shot["duration"]
+            shot["index"] = len(kept) + 1
+            kept.append(shot)
+        segments = kept
+
     for pos, shot in enumerate(segments):
         foreground = (intel_by_path.get(str(shot["abs_path"])) or {}).get("foreground_v2")
         noisy_boundary = shot.pop("next_audio_sec", shot["clip_duration_sec"])
@@ -1667,7 +1697,8 @@ def build_longform_timeline_plan(
         for phrase in (intel_by_path.get(str(shot["abs_path"])) or {}).get("speech_segments") or []:
             if phrase["end"] > shot["end"]:
                 boundary = min(boundary, phrase["start"])
-        shot["hold_room"] = max(0, round(boundary - shot["end"], 2))
+        limited = source_rules.get(str(shot["abs_path"]), {}).get("cut") in ("15","30","60")
+        shot["hold_room"] = 0 if limited else max(0, round(boundary - shot["end"], 2))
 
     # Assign timeline timestamps and clean Chapters
     cursor = 0.0
@@ -3041,7 +3072,7 @@ def generate_longform_chapter_script(
     _narration_density_rule = (
         f"- NHỊP ĐỐI THOẠI: Tham khảo {dlg_turns_target} lượt/chương khi đủ chất liệu. Cho một người dẫn câu chuyện; người kia góp chi tiết mới, câu hỏi thật hoặc câu đùa có căn cứ. Chừa khoảng nghe tiếng hiện trường khi cảnh tự kể được.\n"
         if bool(dialogue_mode)
-        else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, viết ít nhất {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
+        else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, tham khảo {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
     )
     if eff_pacing == "turbo":
         available = narration_windows(chapters_plan, plan.get("main_window") or [0., total_dur], True)
@@ -3070,9 +3101,9 @@ def generate_longform_chapter_script(
         )
     _formal_vibes = {"docu_natgeo", "cinematic_deep"}
     _spoken_style_rule = (
-        '- VĂN NÓI TỰ NHIÊN & NGẮT HƠI (BẮT BUỘC): Viết câu gọn 8–15 từ vừa một hơi đọc, dùng dấu phẩy `,` ở chỗ cần ngắt nghỉ để giọng AI có nhịp thở tự nhiên; TUYỆT ĐỐI KHÔNG viết chữ cười/thở than kiểu `"Haha"`, `"Hihi"`, `"Hehe"`, `"Haizz"`, `"Huhu"` trong `"text"`. Mỗi phần tử `"narration_blocks"` chọn thêm trường `"emotion"` (`"neutral" | "chill" | "dramatic" | "surprised"`) khớp tâm trạng câu nói (giữ chuẩn mực từ ngữ của Vibe).\n'
+        '- VĂN NÓI TỰ NHIÊN & NGẮT HƠI (BẮT BUỘC): Viết câu gọn vừa một hơi đọc, dùng dấu phẩy `,` ở chỗ cần ngắt nghỉ để giọng AI có nhịp thở tự nhiên; TUYỆT ĐỐI KHÔNG viết chữ cười/thở than kiểu `"Haha"`, `"Hihi"`, `"Hehe"`, `"Haizz"`, `"Huhu"` trong `"text"`. Mỗi phần tử `"narration_blocks"` chọn thêm trường `"emotion"` (`"neutral" | "chill" | "dramatic" | "surprised"`) khớp tâm trạng câu nói (giữ chuẩn mực từ ngữ của Vibe).\n'
         if str(content_vibe or "").strip() in _formal_vibes
-        else '- VĂN NÓI ĐỜI THƯỜNG & CẢM XÚC THẬT (BẮT BUỘC): Viết đúng như người thật đang trò chuyện ngoài đời (8–15 từ/câu, đặt dấu phẩy `,` đúng nhịp lấy hơi, dùng thán từ tự nhiên khi hợp cảnh như `ủa`, `hên ghê`, `tiếc thiệt`, `thiệt luôn`, `trời ơi` vừa phải — KHÔNG sáo rỗng kiểu văn viết sách). TUYỆT ĐỐI KHÔNG viết thành chữ các tiếng `"Haha"`, `"Hihi"`, `"Hehe"`, `"Haizz"`, `"Huhu"` trong `"text"`. Mỗi phần tử `"narration_blocks"` BẮT BUỘC có trường `"emotion"` thuộc `neutral | excited | surprised | amused | chill | sigh | dramatic` để AI đọc đúng cảm xúc nhấn nhá.\n'
+        else '- VĂN NÓI ĐỜI THƯỜNG & CẢM XÚC THẬT (BẮT BUỘC): Viết đúng như người thật đang trò chuyện ngoài đời (độ dài linh hoạt, đặt dấu phẩy `,` đúng nhịp lấy hơi, dùng thán từ tự nhiên khi hợp cảnh như `ủa`, `hên ghê`, `tiếc thiệt`, `thiệt luôn`, `trời ơi` vừa phải — KHÔNG sáo rỗng kiểu văn viết sách). TUYỆT ĐỐI KHÔNG viết thành chữ các tiếng `"Haha"`, `"Hihi"`, `"Hehe"`, `"Haizz"`, `"Huhu"` trong `"text"`. Mỗi phần tử `"narration_blocks"` BẮT BUỘC có trường `"emotion"` thuộc `neutral | excited | surprised | amused | chill | sigh | dramatic` để AI đọc đúng cảm xúc nhấn nhá.\n'
     )
     json_prompt = (
         f"Bạn là Đạo diễn Vlog YouTube & TikTok chuyên nghiệp có TOÀN QUYỀN SÁNG TẠO. Hãy viết kịch bản & chỉ đạo dựng cho video Vlog dài {total_dur:.0f} giây (~{total_dur/60:.1f} phút) "
@@ -3094,6 +3125,12 @@ def generate_longform_chapter_script(
         "- CHỐNG VĂN MẪU SÁO RỖNG (ANTI-CLICHÉ): TUYỆT ĐỐI TRÁNH các cụm nhàm chán như 'chuyến đi đáng nhớ', 'hành trình tuyệt vời', 'một ngày thật ý nghĩa', 'kỷ niệm không thể nào quên', 'hãy cùng mình khám phá'. Chọn chi tiết có tác dụng kể chuyện, tránh đọc danh sách đồ vật.\n"
         f"{_tone_rule_line}"
         f"{_spoken_style_rule}"
+        "Biên tập như đang kể cho bạn thân. Mỗi lượt thêm một ý, một cảm giác hoặc đổi góc nhìn. "
+        "Các độ dài trên chỉ gợi ý. Cho phép đáp cực ngắn, câu dài khi đáng kể và im lặng đúng lúc. "
+        "Cảnh kéo dài cùng góc chỉ cần một ý đắt. Tự bỏ câu nhắc lại ý cũ kể cả khi đổi từ. "
+        "Nếu hợp vibe hài, gài kỳ vọng từ chi tiết thật rồi bẻ hướng bằng phản ứng riêng của nhân vật. "
+        "Chốt xong chuyển ý, đừng giải thích trò đùa. Đánh dấu visual_highlight=punchline ở câu chốt. "
+        "Dùng delivery=soft khi thủ thỉ, strong khi nhấn bất ngờ, mặc định normal. Không đọc chỉ dẫn thành lời.\n"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
         "- Chỉ gắn frame_id khi chỉ vào vật hoặc hành động cụ thể. Với lời kể theo Brief, cảm nghĩ hoặc đối đáp, để frame_id trống và cho phép câu chuyện nối qua nhiều cảnh cùng chương.\n"
@@ -3611,6 +3648,8 @@ def generate_longform_chapter_script(
                     "emotion": norm_emo,
                     "text": deduped,
                 }
+                if blk.get("delivery") in ("soft","strong"):
+                    blk_clean["delivery"] = blk["delivery"]
                 blk_fid = str(blk.get("frame_id") or "").strip().upper()
                 if blk_fid:
                     matched_blk_sp = next(
@@ -3630,9 +3669,8 @@ def generate_longform_chapter_script(
                         )
                 if norm_spk:
                     blk_clean["speaker"] = norm_spk
-                    highlight = blk.get("visual_highlight")
-                    if dialogue_mode and highlight in ("reaction", "comeback", "punchline"):
-                        blk_clean["visual_highlight"] = highlight
+                if blk.get("visual_highlight") in ("reaction", "comeback", "punchline"):
+                    blk_clean["visual_highlight"] = blk["visual_highlight"]
                 clean_blocks.append(blk_clean)
 
         if not clean_blocks and parsed_ai is None:
@@ -4397,6 +4435,7 @@ def build_longform_voice_and_srt(
         is_m = str(pr.get("gender") or "").lower() == "male" or "namminh" in str(pr.get("edge_voice") or "").lower()
         return {
             "preset": pr,
+            "acting": _ve.acting_refs(vp_id) if eng == "f5_tts" else {},
             "engine": eng,
             "edge_rate": e_rate,
             "piper_scale": p_scale,
@@ -4508,12 +4547,18 @@ def build_longform_voice_and_srt(
         f5_speed: float,
         seed_val: int = 42,
         emotion: str = "neutral",
+        delivery: str = "normal",
     ) -> bool:
         nonlocal f5_model
         if f5_model is None:
             return False
         eff_nfe = 32 if high_quality_f5 else 16
         cfg_delta, pitch_pct = _F5_EMOTION_EXPRESSION_MAP.get(str(emotion or "neutral").strip().lower(), (0.0, 0.0))
+        if delivery == "strong":
+            cfg_delta += .12
+            pitch_pct += -.6 if pitch_pct < 0 else .6
+        elif delivery == "soft":
+            cfg_delta -= .10
         eff_cfg = round(max(1.5, min(2.75, (2.25 if high_quality_f5 else 2.0) + cfg_delta)), 2)
         for _attempt in range(2):
             try:
@@ -4592,18 +4637,30 @@ def build_longform_voice_and_srt(
         slot_idx: int = 0,
         seed_val: int = 42,
         emotion: str = "neutral",
+        delivery: str = "normal",
     ) -> bool:
         nonlocal edge_consecutive_fails, edge_circuit_open
         s_cfg = slot_cfgs[slot_idx if 0 <= slot_idx < len(slot_cfgs) else 0]
         s_preset = s_cfg["preset"]
         s_engine = s_cfg["engine"]
         norm_emo, rate_delta, pitch_delta, speed_delta, _ = _resolve_emotion_prosody(emotion, sent_txt)
+        if delivery == "soft":
+            rate_delta -= 3
+            pitch_delta -= 1
+            speed_delta -= .03
+        elif delivery == "strong":
+            pitch_delta += -2 if pitch_delta < 0 else 2
         s_edge_rate = _shift_edge_param(str(s_cfg["edge_rate"]), rate_delta, "%", -18, 22)
         s_edge_pitch = _shift_edge_param(str(s_preset.get("edge_pitch") or "+0Hz"), pitch_delta, "Hz", -8, 8)
         s_f5_speed = round(max(0.80, min(1.16, float(s_cfg["f5_speed"]) + speed_delta)), 3)
         if s_engine == "f5_tts":
-            ref_pair = _ensure_f5_model_and_ref(s_preset.get("ref_audio"))
-            if ref_pair is not None and _run_f5_infer(sent_txt, out_w, ref_pair[0], ref_pair[1], s_f5_speed, seed_val=seed_val, emotion=norm_emo):
+            mood = {"chill":"warm","sigh":"warm","excited":"lively","amused":"lively",
+                    "surprised":"lively","dramatic":"serious"}.get(norm_emo)
+            alternate = s_cfg["acting"].get(mood)
+            ref_pair = _ensure_f5_model_and_ref(alternate) if alternate else None
+            if ref_pair is None:
+                ref_pair = _ensure_f5_model_and_ref(s_preset.get("ref_audio"))
+            if ref_pair is not None and _run_f5_infer(sent_txt, out_w, ref_pair[0], ref_pair[1], s_f5_speed, seed_val=seed_val, emotion=norm_emo, delivery=delivery):
                 return True
         if s_engine == "piper_tts":
             p_pair = _ensure_piper_for_slot(s_cfg)
@@ -4663,7 +4720,7 @@ def build_longform_voice_and_srt(
                 pass
         if slot_idx != 0:
             print(f"[LongForm Dual-Voice Fallback] Giọng phụ (slot {slot_idx}) lỗi mọi engine -> fallback về giọng chính (slot 0) để không mất câu thoại & phụ đề.")
-            return _synth_one_sentence(sent_txt, out_w, slot_idx=0, seed_val=seed_val, emotion=emotion)
+            return _synth_one_sentence(sent_txt, out_w, slot_idx=0, seed_val=seed_val, emotion=emotion, delivery=delivery)
         return False
 
     # Pass 1: Synthesize all blocks sentence-by-sentence with 0.85s natural breathing pauses
@@ -4720,6 +4777,9 @@ def build_longform_voice_and_srt(
                 if not disp_txt:
                     continue
                 blk_emotion = str(blk.get("emotion") or "neutral").strip().lower()
+                if blk_emotion == "neutral" and blk.get("visual_highlight") in ("comeback","punchline"):
+                    blk_emotion = "amused"
+                delivery = str(blk.get("delivery") or "normal")
                 global_blk_idx += 1
                 raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", disp_txt) if s.strip()] or [disp_txt]
                 sent_pcms: list[np.ndarray] = []
@@ -4735,10 +4795,10 @@ def build_longform_voice_and_srt(
                         continue
                     s_wav = tmp_p / f"ch{ch_idx}_b{bi}_s{si}.wav"
                     seed_v = 42 + ((ch_idx * 31 + bi * 13 + si * 7) % 900)
-                    cache_key = (use_slot, blk_emotion, s_speak)
+                    cache_key = (use_slot, blk_emotion, delivery, s_speak)
                     pcm_1d = sentence_cache.get(cache_key) if sentence_cache is not None else None
                     if pcm_1d is None:
-                        ok_s = _synth_one_sentence(s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v, emotion=blk_emotion)
+                        ok_s = _synth_one_sentence(s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v, emotion=blk_emotion, delivery=delivery)
                         _check_voice_cancel()
                         if not ok_s:
                             continue
@@ -4889,6 +4949,7 @@ def build_longform_voice_and_srt(
                 sfx_events.append({"t": round(max(ov_s0 + 0.5, ov_e0 - 0.80), 3), "kind": "riser_short", "gain": 0.30})
             sfx_events.append({"t": round(max(ov_s0 + 0.4, ov_e0 - 0.04), 3), "kind": "bass_drop_soft", "gain": 0.40})
     chaps_with_inline_sfx: set[int] = set()
+    punchlines = {}
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
     measured_original_speech = original_speech_windows(plan, keep_original_speech_for_coverage)
     speech_tl_windows = sorted(measured_original_speech)
@@ -4947,7 +5008,9 @@ def build_longform_voice_and_srt(
                 latest_start = max(win_st, win_en - rem_speech - rem_gaps)
                 if is_clustered_reply:
                     # Keep the reply turn right after the opening turn (0.24s conversational bounce)
-                    desired_t = min(latest_start, cursor_t)
+                    # Add a beat only if the window has room. Keep all turns.
+                    beat = .14 if b_info.get("visual_highlight") == "punchline" else 0
+                    desired_t = min(latest_start, cursor_t + beat)
                 else:
                     raw_anchor = b_info.get("anchor_sec")
                     has_visual_anchor = (
@@ -5065,6 +5128,8 @@ def build_longform_voice_and_srt(
                     window.append(highlight)
                 speaker_windows.append(window)
                 chap_sent_windows.setdefault(ch_idx, []).append((abs_st, abs_en))
+                if highlight == "punchline" and s_i == len(b_info["sent_offsets"]) - 1:
+                    punchlines[ch_idx] = abs_en
                 s_tags = b_sfx_list[s_i] if s_i < len(b_sfx_list) else []
                 for tg in s_tags:
                     sfx_events.append(
@@ -5228,6 +5293,8 @@ def build_longform_voice_and_srt(
                 continue
             pick_idx = min(len(swins) - 1, max(0, len(swins) // 2))
             _, s_en_t = swins[pick_idx]
+            if sfx_theme == "comedy":
+                s_en_t = punchlines.get(ch_idx_fb, s_en_t)
             if 1.0 < s_en_t < total_dur - 0.6:
                 sfx_events.append(
                     {
@@ -5573,6 +5640,8 @@ def _select_speaker_pop_moments(
 
     limit = max(1, min(6, math.ceil((high - low) / 65)))
     ranked = [event for _, _, event in sorted(candidates, key=lambda item: (-item[0], item[1]))]
+    if not ranked and natural_replies:
+        ranked = natural_replies
     chosen = []
     if limit >= 2:
         for event in ranked:

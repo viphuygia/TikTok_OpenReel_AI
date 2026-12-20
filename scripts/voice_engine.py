@@ -252,6 +252,21 @@ def _normalize_persona_key(profile_id: str) -> str:
     return raw
 
 
+def acting_profiles(profile_id):
+    key = _normalize_persona_key(profile_id)
+    if key == "f5_clone_default":
+        key = "default"
+    return load_voice_personas().get(key, {}).get("acting", {})
+
+
+def acting_refs(profile_id):
+    mapping = acting_profiles(profile_id)
+    if not mapping:
+        return {}
+    files = {p["profile_id"]: p["ref_audio"] for p in _discover_f5_voice_profiles() if p.get("ref_audio")}
+    return {mood:files[pid] for mood,pid in mapping.items() if pid in files}
+
+
 def load_voice_personas(personas_file: Path | None = None) -> dict[str, dict[str, str]]:
     """Load saved speaker_name & default_sticker bindings per voice profile."""
     fp = Path(personas_file or VOICE_PERSONAS_FILE)
@@ -268,8 +283,10 @@ def load_voice_personas(personas_file: Path | None = None) -> dict[str, dict[str
                 continue
             sname = str(v.get("speaker_name") or "").strip()[:40]
             dstk = str(v.get("default_sticker") or "").strip()[:120]
-            if sname or dstk:
-                out[key] = {"speaker_name": sname, "default_sticker": dstk}
+            acting = v.get("acting")
+            refs = {k:v for k,v in acting.items() if k in ("warm","lively","serious") and isinstance(v,str) and v} if isinstance(acting,dict) else {}
+            if sname or dstk or refs:
+                out[key] = {"speaker_name": sname, "default_sticker": dstk, **({"acting":refs} if refs else {})}
         return out
     except Exception:
         return {}
@@ -280,6 +297,7 @@ def save_voice_persona(
     *,
     speaker_name: str = "",
     default_sticker: str = "",
+    acting: dict[str,str] | None = None,
     personas_file: Path | None = None,
 ) -> dict[str, dict[str, str]]:
     """Save or clear speaker_name & default_sticker bound to a voice profile."""
@@ -290,8 +308,9 @@ def save_voice_persona(
         return personas
     sname = str(speaker_name or "").strip()[:40]
     dstk = str(default_sticker or "").strip()[:120]
-    if sname or dstk:
-        personas[key] = {"speaker_name": sname, "default_sticker": dstk}
+    refs = personas.get(key, {}).get("acting", {}) if acting is None else acting
+    if sname or dstk or refs:
+        personas[key] = {"speaker_name": sname, "default_sticker": dstk, **({"acting":refs} if refs else {})}
     else:
         personas.pop(key, None)
     fp.parent.mkdir(parents=True, exist_ok=True)
