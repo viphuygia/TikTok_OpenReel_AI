@@ -9400,6 +9400,8 @@ def _execute_longform_vlog_pipeline(
     """Broadcast-Quality 4K Hybrid Remotion + FFmpeg Master Pipeline for Long-Form Vlog (>90s to 20m)."""
     import longform_vlog as _lf
     import style_dna as _sd
+    from sticker_studio import list_custom_stickers
+    sticker_inventory = list_custom_stickers()
     import voice_engine as _ve
 
     eff_pid = str(project_id or ACTIVE_PROJECT_ID or "").strip() or get_active_project_id()
@@ -10896,7 +10898,8 @@ def _execute_longform_vlog_pipeline(
                          else getattr(req,"sticker_reactions","off"))
         ov_sig_obj = {
             "cue_version": 27, "reactions": reaction_mode,
-            "reaction_library":_lf.reaction_library(reaction_mode),
+            "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
+            "speaker_sticker_effects": [item for item in sticker_inventory if "custom:" + item["filename"] in (eff_spk_a_sticker,eff_spk_b_sticker)],
             "captions":eff_audio_cues.get("caption_sentences") if isinstance(eff_audio_cues,dict) else None,
             "ar": cur_ar,
             "ch_script": ch_script,
@@ -10959,6 +10962,7 @@ def _execute_longform_vlog_pipeline(
             sticker_density=eff_sticker_density,
             sticker_style=eff_sticker_style,
             sticker_reactions=reaction_mode,
+            sticker_inventory=sticker_inventory,
             disclaimer_text=eff_disclaimer,
             skip_intro_overlay=eff_title_on_opening or is_tail_review,
             series_badge=series_badge_label,

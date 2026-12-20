@@ -223,9 +223,9 @@ class Tasks(mcp_review.Links):
             action("disable_internet_access","Tắt Cloudflare, giữ OpenAI Tunnel.",{})
         if settings["control"] and settings["projects"]:
             action("prepare_media_analysis","Bổ sung cache thiếu bằng FFmpeg/Whisper local khi máy rảnh.",catalog.PROJECT)
-            action("cancel_task","Hủy phân tích MCP hoặc đóng ZIP.",{"task_id":catalog.TEXT})
+            action("cancel_task","Hủy tác vụ chưa bắt đầu, dừng phân tích MCP hoặc đóng ZIP.",{"task_id":catalog.TEXT})
         if settings["control"] or settings["plans"] or settings.get("internet"):
-            add("get_task_status","Theo dõi request_id. Khi failed xem stage, error.code, retryable, suggested_action. Sticker kèm ảnh một lần. Để hiện widget gọi preview.tool với preview.arguments, chỉ dùng preview.legacy_arguments nếu client bắt buộc project_id.",
+            add("get_task_status","Theo dõi request_id. queued đang chờ tài nguyên, dùng lại request_id để theo dõi. Khi failed xem stage, error.code, retryable, suggested_action. Sticker kèm ảnh một lần. Để hiện widget gọi preview.tool với preview.arguments, chỉ dùng preview.legacy_arguments nếu client bắt buộc project_id.",
                 {"request_id":catalog.TEXT,"include_preview":{"type":"boolean"}},
                 lambda a:self.task_status(a,settings),optional={"include_preview"})
 
@@ -354,7 +354,8 @@ class Tasks(mcp_review.Links):
                 elif action=="prepare_media_analysis":
                     managed.check_project_access(project)
                 elif action=="cancel_task":
-                    if self.tasks.get(args["task_id"],{}).get("action") not in ("prepare_media_analysis","download_asset_bundle"):
+                    task = self.tasks.get(args["task_id"], {})
+                    if task.get("action") not in ("prepare_media_analysis","download_asset_bundle") and task.get("progress",{}).get("status") != "queued":
                         raise ValueError("Không còn tác vụ phân tích.")
                 else:
                     project = managed.validate_action(self.api,action,args) or project
@@ -429,25 +430,42 @@ class Tasks(mcp_review.Links):
 
     def _background(self,key,item,task):
         status,result = "failed",{}
+        owns_analysis = owns_sticker = False
+        action = item["action"]
         task.update(stage="check_resources",started=time.monotonic())
         try:
             if task["cancel"].is_set() or task["session"].is_set():
                 raise ValueError("Đã dừng.")
-            if item["action"] in mcp_assets.JOBS:
-                with self.api.PIPELINE_LOCK:
-                    if self.api.PIPELINE_STATE["running"] or not self.api.MCP_ANALYSIS_IDLE.is_set():
-                        raise TaskError("RESOURCE_BUSY","Máy đang bận.","Đợi máy rảnh rồi thử lại.",True)
-                    self.api.MCP_ANALYSIS_IDLE.clear()
-                try:
-                    task["stage"]=item["action"]
-                    result = mcp_assets.run(self,item,task)
-                    if item["action"]=="import_sticker":
-                        result["source"] = task.get("diagnostics", {})
-                    if item["action"] in {"create_sticker","import_sticker","import_asset"} and result.get("id"):
-                        result["preview"]={"tool":"get_asset_preview","arguments":{
-                            "kind":"sticker","names":[result["filename"]]}}
-                finally:
-                    self.api.MCP_ANALYSIS_IDLE.set()
+            if action in mcp_assets.JOBS or action == "prepare_media_analysis":
+                group = mcp_assets.resource_group(action, item["args"])
+                while not task["cancel"].is_set() and not task["session"].is_set():
+                    if group == "light":
+                        break
+                    if group == "sticker":
+                        owns_sticker = self.sticker_lock.acquire(blocking=False)
+                        if owns_sticker:
+                            break
+                        task["progress"] = {"status":"queued", "waiting_for":"sticker"}
+                        task["cancel"].wait(.2)
+                        continue
+                    with self.api.PIPELINE_LOCK:
+                        if not self.api.PIPELINE_STATE["running"] and self.api.MCP_ANALYSIS_IDLE.is_set():
+                            self.api.MCP_ANALYSIS_IDLE.clear()
+                            owns_analysis = True
+                            break
+                    task["progress"] = {"status":"queued", "waiting_for":"machine"}
+                    task["cancel"].wait(.2)
+                if task["cancel"].is_set() or task["session"].is_set():
+                    raise ValueError("Đã dừng.")
+                task["progress"] = {}
+            if action in mcp_assets.JOBS:
+                task["stage"] = action
+                result = mcp_assets.run(self,item,task)
+                if action == "import_sticker":
+                    result["source"] = task.get("diagnostics", {})
+                if action in {"create_sticker","import_sticker","import_asset"} and result.get("id"):
+                    result["preview"] = {"tool":"get_asset_preview","arguments":{
+                        "kind":"sticker","names":[result["filename"]]}}
             elif item["action"] in NETWORK:
                 # Never acquire bridge.lock inside this section. Stop invalidates the
                 # session first and drains network actions before a new connection.
@@ -464,9 +482,6 @@ class Tasks(mcp_review.Links):
             else:
                 import longform_vlog as lf
                 with self.api.PIPELINE_LOCK:
-                    if self.api.PIPELINE_STATE["running"]:
-                        raise TaskError("RESOURCE_BUSY","Máy đã bắt đầu render.","Đợi máy rảnh rồi thử lại.",True)
-                    self.api.MCP_ANALYSIS_IDLE.clear()
                     self.api.MCP_ANALYSIS_CANCEL.clear()
                     if task["cancel"].is_set():
                         self.api.MCP_ANALYSIS_CANCEL.set()
@@ -491,8 +506,10 @@ class Tasks(mcp_review.Links):
                 exception=type(exc.__cause__ or exc).__name__,trace=task["trace"],
                 **catalog.pick(result["diagnostics"],{"host","http_status","bytes_received","redirects","provider","policy_version","dynamic","attachment_mode"}))
         finally:
-            if item["action"]=="prepare_media_analysis":
+            if owns_analysis:
                 self.api.MCP_ANALYSIS_IDLE.set()
+            if owns_sticker:
+                self.sticker_lock.release()
             with self.lock:
                 self._finish(key,item,status,result)
 
@@ -506,12 +523,6 @@ class Tasks(mcp_review.Links):
             action,args = item["action"],dict(item["args"])
             if remote and (action not in REMOTE or not self.settings.get("remote")):
                 raise ValueError("Chỉ duyệt trên PC.")
-            if approve and action=="prepare_media_analysis":
-                if self.api.api_pipeline_status()["running"] or any(t["action"] in mcp_assets.JOBS|{action} for t in self.tasks.values()):
-                    raise ValueError("Chờ máy kết thúc render hoặc phân tích.")
-            if approve and action in mcp_assets.JOBS and (self.api.api_pipeline_status()["running"] or
-                    any(t["action"] in mcp_assets.JOBS|{"prepare_media_analysis"} for t in self.tasks.values())):
-                raise ValueError("Đợi máy rảnh trước khi xử lý tài nguyên.")
             if approve and action in QUICK and any(t["action"] in NETWORK for t in self.tasks.values()):
                 raise ValueError("Đợi thao tác mạng hoàn tất.")
             if approve and action in NETWORK-QUICK:
@@ -551,7 +562,10 @@ class Tasks(mcp_review.Links):
                                       dict(project_id=item["project"],options=opts,_config_digest=digest))
                         result["jobs"]=jobs.get("jobs",[])
                     elif action=="cancel_task":
-                        self.tasks[args["task_id"]]["cancel"].set()
+                        task = self.tasks.get(args["task_id"])
+                        if not task:
+                            raise ValueError("Tác vụ đã kết thúc.")
+                        task["cancel"].set()
                         result={"cancel_requested":True}
                     else:
                         if action=="submit_director_plan" and item["preview"]:

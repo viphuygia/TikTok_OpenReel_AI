@@ -19,6 +19,17 @@ from mcp_server.security import check_project_access
 
 JOBS = {"update_photo_selection","update_sticker_metadata","import_asset","extract_best_photos","create_sticker","import_sticker","download_asset_bundle","enhance_photo"}
 KINDS = ["preview","video","thumbnail","photo","raw","srt","script","sticker"]
+STICKER_JOBS = {"create_sticker", "import_sticker", "update_sticker_metadata"}
+
+
+def resource_group(action, args):
+    if action in STICKER_JOBS or (action == "import_asset" and args.get("kind") == "sticker"):
+        return "sticker"
+    if action == "update_photo_selection":
+        return "light"
+    return "exclusive"
+
+
 SHARED_WRITES = {"update_sticker_metadata","import_sticker", "import_asset", "get_asset_url"}
 
 

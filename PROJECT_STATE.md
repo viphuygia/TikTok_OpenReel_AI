@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** Nhịp dựng vlog, lọc góc lặp và nghe giọng trước khi xuất sau mốc `b072a08` trên nhánh `main`.
+> **Cập nhật lần cuối:** Xử lý sticker MCP song song với render sau mốc `6f77a82` trên nhánh `main`.
 
 ---
+
+## MCP · Xử lý tài nguyên trong lúc render
+
+- Import và tạo sticker từ ảnh hoặc một khung hình, cập nhật phản ứng sticker và đánh dấu ảnh chạy được khi render. Các tác vụ sticker MCP dùng chung một lượt xử lý. Sticker Studio và MCP dùng chung giới hạn xử lý nền và đồng bộ khi ghi metadata.
+- Tách album, làm nét ảnh, đóng ZIP, nhập ngoài kho sticker và phân tích video dùng lượt xử lý độc quyền hiện có. Tác vụ chờ trả `queued` qua `get_task_status` với request ID ban đầu. Dừng phiên hủy yêu cầu đang chờ. Các quyền, xác thực URL, phê duyệt và mã chống trùng giữ theo cơ chế MCP hiện hành.
+- Longform Vlog chụp danh sách sticker và hiệu ứng ở đầu lần chạy, dùng cho cả hai tỷ lệ. Cập nhật kho qua MCP có hiệu lực khi chạy tác vụ mới. Kiểm thử bằng tài nguyên mẫu và render giả lập.
 
 ## Vlog · Nhịp dựng và diễn xuất
 

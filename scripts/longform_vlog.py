@@ -5694,11 +5694,12 @@ def _speaker_turn_sticker_windows(
     return windows
 
 
-def reaction_library(mode):
+def reaction_library(mode, sticker_inventory=None):
     if mode not in ("auto","reaction"):
         return []
     import sticker_studio as ss
-    return [item for item in ss.list_custom_stickers()
+    inventory = ss.list_custom_stickers() if sticker_inventory is None else sticker_inventory
+    return [item for item in inventory
             if item.get("reaction",{}).get("enabled") and item["kind"] in ("diecut","animated")
             and (item["kind"]=="diecut" or item.get("render_video_url"))
             and (mode=="auto" or item["reaction"].get("role")!="meme")
@@ -5809,6 +5810,7 @@ def render_vlog_remotion_overlays(
     cancel_event: Any = None,
     resource_cb: Any = None,
     caption_sentences: list[Any] | None = None,
+    sticker_inventory: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
@@ -5997,7 +5999,8 @@ def render_vlog_remotion_overlays(
     stk_mode = str(sticker_density or "normal").strip().lower()
     reaction_history = {}
     speaker_busy = []
-    library = reaction_library(sticker_reactions) if stk_mode!="off" else []
+    library = reaction_library(sticker_reactions, sticker_inventory) if stk_mode!="off" else []
+    frozen_stickers = None if sticker_inventory is None else {item["filename"]:item for item in sticker_inventory}
     if speaker_windows and speaker_badge_style != "off" and len({r[2] for r in speaker_windows if len(r)>=3})>1:
         library = [it for it in library if it["id"] not in (speaker_a_sticker,speaker_b_sticker)]
         if speaker_badge_style == SPARSE_SPEAKER_BADGE_STYLE:
@@ -6244,16 +6247,17 @@ def render_vlog_remotion_overlays(
             if val.startswith("custom:"):
                 fname = Path(val.split(":", 1)[1].strip()).name
                 stk_file = PROJECT_ROOT / "assets" / "stickers" / fname
-                if fname and stk_file.is_file():
+                frozen = frozen_stickers.get(fname) if frozen_stickers is not None else None
+                if fname and stk_file.is_file() and (frozen_stickers is None or frozen is not None):
                     res: dict[str, str] = {"customStickerSrc": f"assets/stickers/{fname}", "lottieStem": fallback_stem}
                     if stk_file.suffix.lower() in {".gif", ".webp"}:
                         comp_webm = stk_file.with_suffix(".webm")
-                        if comp_webm.is_file():
+                        if comp_webm.is_file() and (frozen is None or frozen.get("render_video_url")):
                             res["customStickerVideoSrc"] = f"assets/stickers/{comp_webm.name}"
                     elif stk_file.suffix.lower() == ".png":
                         try:
                             import sticker_studio as _ss
-                            res["customStickerEffect"] = _ss.get_sticker_effect(fname)
+                            res["customStickerEffect"] = frozen.get("effect","wiggle") if frozen is not None else _ss.get_sticker_effect(fname)
                         except Exception:
                             res["customStickerEffect"] = "wiggle"
                     return res

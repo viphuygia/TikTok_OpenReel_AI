@@ -89,6 +89,7 @@ class Bridge(Tasks):
         self.session_id = ""
         self.closed = threading.Event()
         self.network_lock = threading.Lock()
+        self.sticker_lock = threading.Lock()
         self.named_proc = None
         self.recent = []
         self.submissions = {}

@@ -714,6 +714,66 @@ class Production21(v2.DirectorTests):
             self.assertEqual(old["status"],"completed")
             self.assertIn("warning",old["preview"])
 
+    def test_import_sticker_while_rendering(self):
+        with patch.dict(v2.api.PIPELINE_STATE, running=True):
+            receipt, requests = self.sticker_import([self.response(self.picture())])
+            self.assertEqual(receipt["status"], "completed", receipt)
+            self.assertEqual(requests, 1)
+            self.assertTrue(v2.api.MCP_ANALYSIS_IDLE.is_set())
+
+    def test_album_waits_for_render_then_runs(self):
+        self.b.autonomous = True
+        with patch.dict(v2.api.PIPELINE_STATE,running=True), patch.object(
+                mcp_assets,"run",return_value={"photo_count":1}) as run:
+            res = self.call("extract_best_photos", **self.identity,idempotency_key="album-wait",
+                            clips=[],count=1,use_ai=False)
+            for _ in range(100):
+                receipt = self.call("get_task_status",request_id=res["request_id"])
+                if receipt["status"] == "queued":
+                    break
+                time.sleep(.01)
+            self.assertEqual(receipt["waiting_for"],"machine")
+            run.assert_not_called()
+            v2.api.PIPELINE_STATE["running"] = False
+            for _ in range(100):
+                receipt = self.call("get_task_status",request_id=res["request_id"])
+                if receipt["status"] == "completed":
+                    break
+                time.sleep(.01)
+            self.assertEqual(receipt["status"],"completed",receipt)
+            run.assert_called_once()
+
+    def test_sticker_waiting_status_and_replay(self):
+        self.b.sticker_lock.acquire()
+        owns_lock = True
+        try:
+            with patch.object(mcp_assets, "run", return_value={"id":"custom:demo.png","filename":"demo.png"}) as run:
+                self.b.autonomous = True
+                args = dict(self.identity, idempotency_key="waiting", border=10, effect="pop_shake",
+                            image={"file_id":"file-test","download_url":"https://files.openai.com/photo",
+                                   "mime_type":"image/jpeg","file_name":"photo.jpg"})
+                res = self.call("import_sticker", **args)
+                for _ in range(100):
+                    receipt = self.call("get_task_status",request_id=res["request_id"])
+                    if receipt["status"] == "queued":
+                        break
+                    time.sleep(.01)
+                self.assertEqual(receipt["status"],"queued",receipt)
+                self.assertEqual(self.call("import_sticker", **args)["request_id"],res["request_id"])
+                run.assert_not_called()
+                self.b.sticker_lock.release()
+                owns_lock = False
+                for _ in range(100):
+                    receipt = self.call("get_task_status",request_id=res["request_id"])
+                    if receipt["status"] == "completed":
+                        break
+                    time.sleep(.01)
+                self.assertEqual(receipt["status"],"completed",receipt)
+                run.assert_called_once()
+        finally:
+            if owns_lock:
+                self.b.sticker_lock.release()
+
     def test_shared_sticker_without_project(self):
         import sticker_studio
         b = self.b

@@ -10,7 +10,9 @@ import tempfile
 import time
 import unicodedata
 import urllib.request
+from functools import wraps
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 import cv2
@@ -381,14 +383,9 @@ def create_diecut_sticker(
     stem = _slug_stem(Path(filename_hint or "sticker").stem)
     out_name = f"{stem}_{int(time.time() * 1000) % 100000000}.png"
     out_path = _resolve_custom_sticker_path(out_name, stickers_dir=out_dir)
-    try:
-        with out_path.open("xb") as output:
-            canvas.save(output, format="PNG", optimize=True)
-    except FileExistsError:
-        raise
-    except Exception:
-        out_path.unlink(missing_ok=True)
-        raise
+    with io.BytesIO() as output:
+        canvas.save(output, format="PNG", optimize=True)
+        _publish_sticker(out_path, output.getvalue())
 
     return {
         "id": f"custom:{out_name}",
@@ -434,6 +431,32 @@ def get_sticker_effect(filename: str, stickers_dir: Path | None = None) -> str:
     return load_sticker_effects(stickers_dir).get(name, "wiggle")
 
 
+_sticker_metadata_lock = RLock()
+
+
+def _serialize_sticker_metadata(func):
+    @wraps(func)
+    def locked(*args, **kwargs):
+        with _sticker_metadata_lock:
+            return func(*args, **kwargs)
+    return locked
+
+
+def _publish_sticker(path, data):
+    from tempfile import NamedTemporaryFile
+    with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        scratch = Path(handle.name)
+    try:
+        scratch.write_bytes(data)
+        with _sticker_metadata_lock:
+            if path.exists():
+                raise FileExistsError(path)
+            scratch.replace(path)
+    finally:
+        scratch.unlink(missing_ok=True)
+
+
+@_serialize_sticker_metadata
 def set_sticker_effect(filename: str, effect: str, stickers_dir: Path | None = None) -> str:
     target = _resolve_custom_sticker_path(filename, stickers_dir=stickers_dir)
     if target.name == EFFECTS_META_FILENAME or not target.is_file():
@@ -487,7 +510,7 @@ def save_animated_sticker(
             raise ValueError(f"Tệp JSON không hợp lệ: {exc}") from exc
         if not isinstance(parsed, dict) or sum(k in parsed for k in ("v", "fr", "layers", "op")) < 2:
             raise ValueError("Tệp JSON không đúng cấu trúc Lottie (thiếu v/fr/layers/op).")
-        out_path.write_bytes(src_bytes)
+        _publish_sticker(out_path, src_bytes)
         return {
             "id": f"custom:{out_name}",
             "filename": out_name,
@@ -506,7 +529,7 @@ def save_animated_sticker(
     except Exception as exc:
         raise ValueError(f"Tệp ảnh động không hợp lệ: {exc}") from exc
 
-    out_path.write_bytes(src_bytes)
+    _publish_sticker(out_path, src_bytes)
     render_video_url = ""
     if n_frames > 1:
         webm_name = f"{out_path.stem}.webm"
@@ -557,6 +580,7 @@ def validate_reaction(data):
     return out
 
 
+@_serialize_sticker_metadata
 def save_reaction(filename, data):
     from uuid import uuid4
     path = _resolve_custom_sticker_path(filename)
@@ -574,6 +598,7 @@ def save_reaction(filename, data):
     return meta
 
 
+@_serialize_sticker_metadata
 def list_custom_stickers(stickers_dir: Path | None = None) -> list[dict[str, Any]]:
     base = Path(stickers_dir or DIR_CUSTOM_STICKERS)
     if not base.is_dir():
@@ -609,6 +634,7 @@ def list_custom_stickers(stickers_dir: Path | None = None) -> list[dict[str, Any
     return out
 
 
+@_serialize_sticker_metadata
 def delete_custom_sticker(filename: str, stickers_dir: Path | None = None) -> bool:
     target = _resolve_custom_sticker_path(filename, stickers_dir=stickers_dir)
     if target.name == EFFECTS_META_FILENAME or not target.exists() or not target.is_file():
