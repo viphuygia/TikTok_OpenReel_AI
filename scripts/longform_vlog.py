@@ -179,7 +179,7 @@ def _probe_video_meta(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
                 "-select_streams",
                 "v:0",
                 "-show_entries",
-                "stream=width,height,codec_name,r_frame_rate,avg_frame_rate:stream_tags=creation_time:format=duration,format_name:format_tags=creation_time,com.apple.quicktime.creationdate,com.apple.quicktime.model,com.apple.quicktime.make,encoder,major_brand",
+                "stream=width,height,codec_name,r_frame_rate,avg_frame_rate:stream_tags=creation_time,rotate:stream_side_data=rotation:format=duration,format_name:format_tags=creation_time,com.apple.quicktime.creationdate,com.apple.quicktime.model,com.apple.quicktime.make,encoder,major_brand",
                 "-of",
                 "json",
                 str(video_path),
@@ -198,6 +198,12 @@ def _probe_video_meta(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
                 meta["height"] = int(st0.get("height") or 1080)
                 meta["codec"] = str(st0.get("codec_name") or "").upper()
                 s_tags = st0.get("tags") or {}
+                rotation = next((row["rotation"] for row in st0.get("side_data_list", []) if "rotation" in row),
+                                s_tags.get("rotate", 0))
+                try:
+                    meta["rotation"] = int(float(rotation)) % 360
+                except (ValueError, TypeError, OverflowError):
+                    meta["rotation"] = 0
                 fps_raw = str(st0.get("avg_frame_rate") or st0.get("r_frame_rate") or "").strip()
                 if "/" in fps_raw:
                     num, den = fps_raw.split("/", 1)
@@ -231,9 +237,18 @@ def _probe_video_meta(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
     return meta
 
 
+def _display_orientation(width, height, rotation):
+    if rotation is None:
+        return "unknown"
+    if rotation in (90, 270):
+        width, height = height, width
+    return "portrait" if height > width else "landscape" if width > height else "square"
+
+
 def collect_ordered_raw_clips(
     raw_dir: Path,
     ordered_names: list[str] | None = None,
+    *, include_orientation: bool = False,
 ) -> list[dict[str, Any]]:
     """Collect raw video files in strict chronological / user-specified order with resolution metadata."""
     if not raw_dir.exists():
@@ -278,7 +293,7 @@ def collect_ordered_raw_clips(
         st = p.stat()
         c_key = f"{rel}|{st.st_size}|{int(st.st_mtime)}"
         info = cache.get(c_key)
-        if not isinstance(info, dict):
+        if not isinstance(info, dict) or (include_orientation and "rotation" not in info):
             info = _probe_video_meta(ffprobe_bin, p)
             cache[c_key] = info
             cache_dirty = True
@@ -293,6 +308,7 @@ def collect_ordered_raw_clips(
                 "duration_sec": max(0.5, float(info.get("duration_sec") or 5.0)),
                 "width": w,
                 "height": h,
+                **({"orientation": _display_orientation(w, h, info.get("rotation"))} if include_orientation else {}),
                 "is_4k": max(w, h) >= 3000,
                 "codec": str(info.get("codec") or ""),
                 "fps": float(info.get("fps") or 0.0),

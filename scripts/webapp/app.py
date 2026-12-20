@@ -6830,7 +6830,7 @@ def api_project_raw_videos(project_id: str):
     proj_root = get_project_root(pid)
     raw_dir = proj_root / "02_video_tho"
     saved_order, sort_mode = _load_saved_ordered_clips_meta(proj_root)
-    clips = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=saved_order or None)
+    clips = _lf.collect_ordered_raw_clips(raw_dir, ordered_names=saved_order or None, include_orientation=True)
     fp_cfg = (_fp.load_face_privacy_state(proj_root).get("config") or {})
     from source_audio import clip_rules, rule_for, rule_id
     audio_rules = clip_rules(proj_root)
@@ -7219,7 +7219,10 @@ def api_project_raw_delete(project_id: str, req: ProjectRawDeleteReq):
             target.rename(saved)
         except PermissionError:
             shutil.rmtree(folder, ignore_errors=True)
-            raise HTTPException(409, "File đang được mở hoặc phát xem trước. Hãy đóng/đổi clip khác rồi thử xóa lại.")
+            raise HTTPException(409, {
+                "code": "RAW_FILE_IN_USE",
+                "message": "Tệp vẫn đang mở ở một trình phát. Hãy đóng nơi đang mở tệp rồi thử lại.",
+            })
         try:
             if old_rel in order:
                 _save_ordered_clips(root, [x for x in order if x != old_rel])

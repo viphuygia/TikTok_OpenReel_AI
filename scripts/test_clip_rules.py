@@ -105,6 +105,29 @@ class ClipRulesTest(unittest.TestCase):
         self.assertNotIn("ok", details())
         self.assertIn("secret", str(entry))
 
+    def test_trash_locked_preview_leaves_file_and_order(self):
+        api._save_ordered_clips(self.root, ["a.mp4", "b.mp4"])
+        req = api.ProjectRawDeleteReq(rel_path="a.mp4",file_id=sa.rule_id(self.a))
+        with patch.object(Path,"rename", side_effect=PermissionError), self.assertRaises(api.HTTPException) as caught:
+            api.api_project_raw_delete("demo", req)
+        self.assertEqual(caught.exception.status_code,409)
+        self.assertEqual(caught.exception.detail["code"],"RAW_FILE_IN_USE")
+        self.assertEqual(self.a.read_bytes(),b"a")
+        self.assertEqual(api._raw_trash_items(self.root),[])
+        self.assertEqual(api._load_saved_ordered_clips(self.root),["a.mp4","b.mp4"])
+        self.assertTrue(api.api_project_raw_delete("demo",req)["ok"])
+
+    def test_raw_orientation_uses_rotation_without_changing_dimensions(self):
+        import json
+        from types import SimpleNamespace
+        response = SimpleNamespace(returncode=0,stdout=json.dumps({
+            "streams":[{"width":1920,"height":1080,"side_data_list":[{"rotation":-90}]}],
+            "format":{"duration":"12"},
+        }))
+        with patch.object(lf.subprocess,"run",return_value=response):
+            rows = lf.collect_ordered_raw_clips(self.raw,include_orientation=True)
+        self.assertEqual((rows[0]["width"],rows[0]["height"],rows[0]["orientation"]),(1920,1080,"portrait"))
+
     def test_trash_restores_same_clip_without_overwriting(self):
         self.save(["a.mp4"], mode="off")
         api._save_ordered_clips(self.root, ["a.mp4","b.mp4"])

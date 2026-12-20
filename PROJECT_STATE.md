@@ -1,9 +1,14 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** Xử lý sticker MCP song song với render sau mốc `6f77a82` trên nhánh `main`.
+> **Cập nhật lần cuối:** Duyệt video thô toàn chiều rộng và chuyển thùng rác trong trình xem sau mốc `9dd3622` trên nhánh `main`.
 
 ---
+
+## Quản lý Project · Duyệt video thô
+
+- Bộ chọn Project nằm phía trên và mở gập được. Danh sách video dùng chiều rộng trang. Thumbnail giữ đủ khung hình và có nhãn Dọc, Ngang hoặc Vuông theo metadata xoay. Lần đầu mở project sẽ bổ sung metadata xoay vào cache. Kích thước dùng để render giữ như trước.
+- Trình xem có Trước, Tiếp và chuyển vào thùng rác. Gỡ nguồn và gọi `load()` trước khi chuyển clip hoặc xóa. Chỉ thử lại lỗi `RAW_FILE_IN_USE` trong khoảng một giây. Thành công thì mở clip tiếp theo hoặc lùi một clip nếu đã ở cuối. Giữ bộ lọc và vị trí cuộn. Nếu xóa thất bại, trình xem mở lại clip đang xem.
 
 ## MCP · Xử lý tài nguyên trong lúc render
 
