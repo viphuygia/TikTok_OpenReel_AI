@@ -81,6 +81,26 @@ class PipelineStateRecoveryTest(unittest.TestCase):
             web_app.api_photo_queue_edit(retry.model_copy(update={"action": "remove"}))
             self.assertEqual(json.loads(filename.read_text(encoding="utf8"))["items"], [])
 
+    def test_photo_queue_recovers_valid_jobs_around_invalid_row(self):
+        filename = self.root / "photo_queue.json"
+        req = web_app.BestPhotosExtractReq(project_id="project", selected_clips=["a.mov", "b.mov"])
+        valid = {"request": req.model_dump(mode="json"), "status": "running", "next_clip": 1}
+        mcp_job = {**valid, "status": "queued", "origin": "mcp"}
+        data = {"paused": True, "items": [valid, None, {**valid, "next_clip": "bad"}, mcp_job]}
+        filename.write_text(json.dumps(data), encoding="utf8")
+        with patch.multiple(web_app, PHOTO_QUEUE_FILE=filename, PHOTO_QUEUE={"paused": False, "items": []}), \
+                patch.object(web_app, "threading"):
+            web_app._restore_photo_queue()
+            restored = web_app.PHOTO_QUEUE
+            self.assertTrue(restored["paused"])
+            self.assertEqual(len(restored["items"]), 2)
+            self.assertEqual(restored["items"][0]["status"], "queued")
+            self.assertEqual(restored["items"][0]["next_clip"], 1)
+            self.assertEqual(restored["items"][1]["origin"], "mcp")
+            self.assertEqual(json.loads(filename.read_text(encoding="utf8")), restored)
+            backup, = self.root.glob("photo_queue.invalid-*.json")
+            self.assertEqual(json.loads(backup.read_text(encoding="utf8")), data)
+
     def test_load_job_history_recovers_truncated_null_tail_and_heals_both_files(self):
         entries = [
             {"log_id": "new1", "job_id": "j1", "project_id": "p1", "status": "running", "req": {"project_id": "p1"}},

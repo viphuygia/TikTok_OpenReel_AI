@@ -5,6 +5,13 @@
 
 ---
 
+## Sửa Overview, đo nhạc nền và phục hồi hàng đợi ảnh
+
+- Overview thường và Flash Cut gửi sự kiện SFX cùng định dạng với các phần khác. Bảo vệ lời gốc và lời AI. Hiệu ứng giữa các nhát cắt mở đầu có khoảng cách riêng.
+- Nhật ký Longform và snapshot audio_mix ghi RMS của nhạc nền sau chỉnh mức, fade và Auto-Duck, trước khi ghép vào tổng. Cảnh báo mức rất nhỏ để nghe kiểm tra. Đây là mức tín hiệu, chưa đo nhạc bị lấn trong cảm nhận khi nghe.
+- Kịch bản tự rà câu dài dòng trong lượt viết hiện có. Câu hỏi thông thường ít bị đọc thành ngạc nhiên. Tuyển ảnh tính thêm mất chi tiết vùng mặt và ưu tiên biểu cảm tự nhiên khi các ảnh gần tương đương. Chất lượng sáng tạo và phối hợp sticker với hiệu ứng còn cần kiểm tra trên project thật.
+- Khi hàng đợi ảnh có mục hỏng, lưu bản gốc và tiếp tục với các mục hợp lệ, giữ tạm dừng, tiến độ từng clip và nguồn yêu cầu. Xác minh trộn WAV có Overview và render video mẫu ngang/dọc có và không có giọng.
+
 ## Sửa lỗi sau đánh giá Astra
 
 - Chế độ sát mốc ưu tiên loại cảnh có cảnh lân cận gần để giữ các phần đầu, giữa và cuối. SFX Longform hiện trong bộ cài đặt và giữ lựa chọn của người dùng. Resume có thể dùng bản giọng đã phối từ checkpoint cũ nếu các dấu kiểm tra còn khớp.

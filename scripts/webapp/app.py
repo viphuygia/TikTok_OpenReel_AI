@@ -6428,21 +6428,45 @@ def _photo_queue_project(pid: str) -> Path:
 
 def _restore_photo_queue():
     if PHOTO_QUEUE_FILE.exists():
+        rejected = False
         try:
             saved = json.loads(PHOTO_QUEUE_FILE.read_text(encoding="utf-8"))
-            items = saved["items"]
-            for row in items:
-                BestPhotosExtractReq.model_validate(row["request"])
+            if not isinstance(saved["items"], list) or not isinstance(saved["paused"], bool):
+                raise ValueError("Sai cấu trúc hàng đợi ảnh.")
+        except (OSError, ValueError, TypeError, KeyError):
+            rejected = True
+        else:
+            items = []
+            for row in saved["items"]:
+                try:
+                    BestPhotosExtractReq.model_validate(row["request"])
+                    if row["status"] not in ("queued", "running", "done", "error"):
+                        raise ValueError("Sai trạng thái tác vụ ảnh.")
+                    if row.get("origin", "dashboard") not in ("dashboard", "mcp"):
+                        raise ValueError("Sai nguồn tác vụ ảnh.")
+                    for key in ("next_clip", "new_count"):
+                        if type(row.get(key, 0)) is not int or row.get(key, 0) < 0:
+                            raise ValueError("Sai tiến độ tác vụ ảnh.")
+                    for key in ("failures", "skipped"):
+                        if not isinstance(row.get(key, []), list):
+                            raise ValueError("Sai kết quả tác vụ ảnh.")
+                except (ValueError, TypeError, KeyError):
+                    rejected = True
+                    continue
                 if row["status"] == "running":
                     row["status"] = "queued"
-            PHOTO_QUEUE.update(paused=bool(saved["paused"]), items=items)
-        except (OSError, ValueError, TypeError, KeyError):
+                items.append(row)
+            PHOTO_QUEUE.update(paused=saved["paused"], items=items)
+        if rejected:
             try:
-                PHOTO_QUEUE_FILE.rename(PHOTO_QUEUE_FILE.with_name(
+                backup = PHOTO_QUEUE_FILE.with_name(
                     f"{PHOTO_QUEUE_FILE.stem}.invalid-{time.time_ns()}.json"
-                ))
+                )
+                shutil.copyfile(PHOTO_QUEUE_FILE, backup)
+                _photo_queue_save()
+                print(f"[Photo queue] Skipped invalid data. Backup: {backup.name}")
             except OSError:
-                print("[Ảnh] Không sao lưu được hàng đợi lỗi.")
+                print("[Photo queue] Could not save recovered jobs.")
     threading.Thread(target=_run_photo_queue, daemon=True, name="photo-queue").start()
 
 
@@ -11402,6 +11426,10 @@ def _execute_longform_vlog_pipeline(
             if output_seconds > 0:
                 _update_pipeline(log_line=f"[Thời lượng bản dựng {cur_ar}] {output_seconds:.1f}s trước khi ghép clip chèn.")
         _update_pipeline(log_line=f"[Cache] {cur_ar} · Dùng lại {render_res.get('cached_segments', 0)}/{len(ar_plan['segments'])} cảnh.")
+        bgm_rms = (render_res.get("audio_mix") or {}).get("bgm_rms_dbfs_after_duck")
+        if bgm_rms is not None:
+            note = " · nhạc rất nhỏ, nên nghe thử" if bgm_rms < -44 else ""
+            _update_pipeline(log_line=f"[Phối âm] {cur_ar} · Nhạc nền sau giảm dưới thoại: {bgm_rms:.1f} dBFS RMS{note}.")
         _av_audit = render_res.get("av_audit") if isinstance(render_res, dict) else None
         if isinstance(_av_audit, dict):
             if _av_audit.get("ok"):

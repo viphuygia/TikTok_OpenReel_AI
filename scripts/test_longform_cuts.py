@@ -9,6 +9,34 @@ import vlog_cuts
 
 
 class VlogCutsTest(unittest.TestCase):
+    def test_overview_sfx_mixes_in_normal_and_flash_modes(self):
+        import numpy as np
+
+        segments = [{"is_overview": True, "timeline_start": t} for t in (0, 1, 2)]
+        with tempfile.TemporaryDirectory() as tmp:
+            master = Path(tmp) / "master.wav"
+            effect = Path(tmp) / "effect.wav"
+            sr = 8000
+            vlog.sf.write(effect, np.ones(sr // 3) * .25, sr)
+            for flash in (False, True):
+                events = vlog._overview_sfx([0, 4], segments, flash, "pov_comedy")
+                for level in ("off", "subtle", "balanced"):
+                    with self.subTest(flash=flash, level=level):
+                        vlog.sf.write(master, np.zeros(sr * 6), sr)
+                        filtered = vlog._filter_longform_sfx(events, [(1., 1.5)], 6., level)
+                        assets = {event["sfx"]: effect for event in events}
+                        with patch("generate_audio_assets.ensure_audio_assets", return_value=assets):
+                            mixed = vlog._mix_sfx_into_master_wav(master, filtered)
+                        samples, _ = vlog.sf.read(master)
+                        if level == "off":
+                            self.assertEqual(mixed, 0)
+                            self.assertFalse(samples.any())
+                        else:
+                            self.assertGreaterEqual(mixed, 2)
+                            self.assertTrue(samples.any())
+                            self.assertFalse(samples[sr:sr * 3 // 2].any())
+                            self.assertEqual(filtered[0]["sfx"], "whoosh")
+
     def test_static_angle_and_dialogue(self):
         import numpy as np
         frames = np.zeros((900,160),dtype=np.uint8)

@@ -456,9 +456,11 @@ def _score_candidate_frame(
                 region = gray[fy1:fy2,fx1:fx2]
                 if not region.size:
                     continue
-                blown = min(.6, float((region>=244).mean())*1.7)
+                # Bright backgrounds can be intentional. Penalize lost detail on the subject.
+                lost_detail = float(((region >= 244) | (region <= 14)).mean())
+                exposure_penalty = min(.65, max(0., lost_detail - .08) * 1.8)
                 expression = pf.expression_hint(cv2,region) if focus != "fast" else 0.
-                fq = edge_ok * (.29 + .60*face_sharp + expression) * (1-blown)
+                fq = edge_ok * (.29 + .60*face_sharp + expression) * (1-exposure_penalty)
                 group.append(fq)
                 if fq > best_fq and sw > 0 and sh > 0:
                     best_fq = fq
@@ -1520,7 +1522,7 @@ def extract_best_photos(
         raise RuntimeError("Không có video thô nào trong `02_video_tho` để trích xuất ảnh đẹp.")
 
     _rep(5, "Đang khởi tạo bộ chấm nét, ổn định dáng & Sổ tay Gu Ảnh...")
-    rules_text = load_photo_taste_rules() + "\n" + taste + "\nMỗi khoảnh khắc chỉ lấy một dáng, ưu tiên đa dạng cảnh và biểu cảm. Xét tất cả chủ thể chính, nét mắt, nụ cười, tóc che mặt, tay chân bị cắt, người đi ngang và da mất chi tiết. Tránh nhắm mắt vô tình hoặc đang nói dở. Cho phép cười lớn, quay lưng hoặc nhắm mắt có chủ ý."
+    rules_text = load_photo_taste_rules() + "\n" + taste + "\nMỗi khoảnh khắc chỉ lấy một dáng, ưu tiên đa dạng cảnh và biểu cảm. Xét tất cả chủ thể chính, nét mắt, nụ cười, tóc che mặt, tay chân bị cắt, người đi ngang và da mất chi tiết. Tránh nhắm mắt vô tình hoặc đang nói dở. Giữa hai khung hình cùng khoảnh khắc, ưu tiên cử chỉ và biểu cảm tự nhiên hơn độ nét chênh nhẹ. Trừ điểm nếu chủ thể chính cháy da, tóc che mắt hoặc bị cắt ở khớp. Cho phép cười lớn, quay lưng hoặc nhắm mắt có chủ ý."
     ws_tmp = project_root / "04_workspace" / "_best_photos_tmp"
 
     selected_entries: list[tuple[dict[str, Any], float, str, str]] = []

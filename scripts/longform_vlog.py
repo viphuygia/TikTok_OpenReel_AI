@@ -3209,6 +3209,7 @@ def generate_longform_chapter_script(
         "Các độ dài trên chỉ gợi ý. Cho phép đáp cực ngắn, câu dài khi đáng kể và im lặng đúng lúc. "
         "Cảnh kéo dài cùng góc chỉ cần một ý đắt. Tự bỏ câu nhắc lại ý cũ kể cả khi đổi từ. "
         "Nếu hợp vibe hài, gài kỳ vọng từ chi tiết thật rồi bẻ hướng bằng phản ứng riêng của nhân vật. "
+        "Trước khi trả JSON, tự biên tập một lượt: bỏ câu chỉ tả lại hình hoặc nhắc lại lời gốc, giữ các câu có chi tiết riêng, đổi góc nhìn hoặc nối ý. Không kéo dài một câu đùa bằng lời giải thích. "
         "Chốt xong chuyển ý, đừng giải thích trò đùa. Đánh dấu visual_highlight=punchline ở câu chốt. "
         "Dùng delivery=soft khi thủ thỉ, strong khi nhấn bất ngờ, mặc định normal. "
         "Có thể gài một nhịp ngập ngừng hoặc để người kia đáp gọn. Chọn SFX theo sự kiện trong cảnh hoặc phản ứng thật sự có ý nghĩa; "
@@ -4099,7 +4100,7 @@ def _resolve_emotion_prosody(emotion: str, text: str = "") -> tuple[str, int, in
     emo = _EMOTION_ALIASES.get(emo, emo)
     if emo not in _EMOTION_PROSODY_MAP or emo == "neutral":
         low = str(text or "").strip().lower()
-        if "?" in low:
+        if "?" in low and any(k in low for k in ("thiệt", "thật", "ủa", "trời", "sao lại", "gì vậy")):
             emo = "surprised"
         elif "!" in low or any(k in low for k in ("quá trời", "đỉnh", "trời ơi", "hú hồn", "đã quá", "bất ngờ")):
             emo = "excited"
@@ -4226,6 +4227,54 @@ def _compute_chapter_pacing(
         tail_reserve = free_pool * 0.22
         gap_after_each = max(0.8, (free_pool - lead_gap - tail_reserve) / float(n_c - 1))
     return round(lead_gap, 3), round(gap_after_each, 3)
+
+
+def _overview_sfx(overview_window, segments, is_flash_ov, content_vibe):
+    sfx_events = []
+    if isinstance(overview_window, (list, tuple)) and len(overview_window) == 2 and float(overview_window[1]) > float(overview_window[0]):
+        ov_s0, ov_e0 = float(overview_window[0]), float(overview_window[1])
+        ov_segs_all = [s for s in segments if isinstance(s, dict) and s.get("is_overview")]
+        if is_flash_ov:
+            cut_sfx_kind = "snap_finger" if str(content_vibe or "").strip() in ("vlog_genz", "pov_comedy") else "camera_shutter"
+            sfx_events.append({"time_sec": round(ov_s0 + 0.05, 3), "sfx": "whoosh", "overview": True, "gain": 0.36})
+            for ov_seg_item in ov_segs_all[1:]:
+                t_cut = float(ov_seg_item.get("timeline_start") or 0.0)
+                if t_cut > ov_s0 + 0.12 and t_cut < ov_e0 - 0.18:
+                    sfx_events.append({"time_sec": round(t_cut, 3), "sfx": cut_sfx_kind, "overview": True, "gain": 0.34})
+            if ov_e0 - ov_s0 >= 1.2:
+                sfx_events.append({"time_sec": round(max(ov_s0 + 0.25, ov_e0 - 0.78), 3), "sfx": "riser_short", "overview": True, "gain": 0.35})
+            sfx_events.append({"time_sec": round(max(ov_s0 + 0.2, ov_e0 - 0.04), 3), "sfx": "bass_drop_soft", "overview": True, "gain": 0.46})
+        else:
+            sfx_events.append({"time_sec": round(ov_s0 + 0.12, 3), "sfx": "whoosh", "overview": True, "gain": 0.42})
+            for ov_seg_item in ov_segs_all[1:]:
+                t_cut = float(ov_seg_item.get("timeline_start") or 0.0)
+                if t_cut > ov_s0 + 0.4 and t_cut < ov_e0 - 0.4:
+                    sfx_events.append({"time_sec": round(t_cut, 3), "sfx": "swoosh_soft", "overview": True, "gain": 0.26})
+            if ov_e0 - ov_s0 >= 2.0:
+                sfx_events.append({"time_sec": round(max(ov_s0 + 0.5, ov_e0 - 0.80), 3), "sfx": "riser_short", "overview": True, "gain": 0.30})
+            sfx_events.append({"time_sec": round(max(ov_s0 + 0.4, ov_e0 - 0.04), 3), "sfx": "bass_drop_soft", "overview": True, "gain": 0.40})
+    return sfx_events
+
+
+def _filter_longform_sfx(events, protected, total_dur, level):
+    if level == "off":
+        return []
+    filtered = []
+    for event in sorted(events, key=lambda item: item["time_sec"]):
+        at = event["time_sec"]
+        if any(a < at + .24 and b > at for a, b in protected):
+            continue
+        # Flash cuts need room for intentional intro beats close together.
+        same_intro = filtered and event.get("overview") and filtered[-1].get("overview")
+        spacing = .45 if same_intro else (2.0 if level == "balanced" else 4.0)
+        if filtered and at - filtered[-1]["time_sec"] < spacing:
+            continue
+        gap = min([total_dur - at, *(a - at for a, _ in protected if a > at)])
+        if gap > 0:
+            filtered.append({**event, "gain": min(float(event.get("gain") or 1),
+                                                .62 if level == "balanced" else .40),
+                             "max_duration": gap})
+    return filtered
 
 
 def _mix_sfx_into_master_wav(
@@ -5026,29 +5075,7 @@ def build_longform_voice_and_srt(
     placed_blocks = 0
     placed_sentences: list[tuple[float, float, str]] = []
     speaker_windows: list[list[Any]] = []
-    sfx_events: list[dict[str, Any]] = []
-    if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
-        ov_s0, ov_e0 = float(ov_win[0]), float(ov_win[1])
-        ov_segs_all = [s for s in (plan.get("segments") or []) if isinstance(s, dict) and s.get("is_overview")]
-        if is_flash_ov:
-            cut_sfx_kind = "snap_finger" if str(content_vibe or "").strip() in ("vlog_genz", "pov_comedy") else "camera_shutter"
-            sfx_events.append({"t": round(ov_s0 + 0.05, 3), "kind": "whoosh", "gain": 0.36})
-            for ov_seg_item in ov_segs_all[1:]:
-                t_cut = float(ov_seg_item.get("timeline_start") or 0.0)
-                if t_cut > ov_s0 + 0.12 and t_cut < ov_e0 - 0.18:
-                    sfx_events.append({"t": round(t_cut, 3), "kind": cut_sfx_kind, "gain": 0.34})
-            if ov_e0 - ov_s0 >= 1.2:
-                sfx_events.append({"t": round(max(ov_s0 + 0.25, ov_e0 - 0.78), 3), "kind": "riser_short", "gain": 0.35})
-            sfx_events.append({"t": round(max(ov_s0 + 0.2, ov_e0 - 0.04), 3), "kind": "bass_drop_soft", "gain": 0.46})
-        else:
-            sfx_events.append({"t": round(ov_s0 + 0.12, 3), "kind": "whoosh", "gain": 0.42})
-            for ov_seg_item in ov_segs_all[1:]:
-                t_cut = float(ov_seg_item.get("timeline_start") or 0.0)
-                if t_cut > ov_s0 + 0.4 and t_cut < ov_e0 - 0.4:
-                    sfx_events.append({"t": round(t_cut, 3), "kind": "swoosh_soft", "gain": 0.26})
-            if ov_e0 - ov_s0 >= 2.0:
-                sfx_events.append({"t": round(max(ov_s0 + 0.5, ov_e0 - 0.80), 3), "kind": "riser_short", "gain": 0.30})
-            sfx_events.append({"t": round(max(ov_s0 + 0.4, ov_e0 - 0.04), 3), "kind": "bass_drop_soft", "gain": 0.40})
+    sfx_events = _overview_sfx(ov_win, plan.get("segments") or [], is_flash_ov, content_vibe)
     chaps_with_inline_sfx: set[int] = set()
     punchlines = {}
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
@@ -5408,23 +5435,9 @@ def build_longform_voice_and_srt(
                 except Exception:
                     continue
 
-    if sfx_level == "off":
-        sfx_events = []
-    else:
-        # Reserve effects for gaps around the spoken tracks.
-        protected = [(a, b) for windows in chap_sent_windows.values() for a, b in windows]
-        protected.extend(measured_original_speech)
-        filtered = []
-        for event in sorted(sfx_events, key=lambda item: item["time_sec"]):
-            at = event["time_sec"]
-            if any(a < at + .24 and b > at for a, b in protected):
-                continue
-            if filtered and at - filtered[-1]["time_sec"] < (2.0 if sfx_level == "balanced" else 4.0):
-                continue
-            gap = min([total_dur - at, *(a - at for a, _ in protected if a > at)])
-            filtered.append({**event, "gain": min(float(event.get("gain") or 1), .62 if sfx_level == "balanced" else .40),
-                             "max_duration": gap})
-        sfx_events = filtered
+    protected = [(a, b) for windows in chap_sent_windows.values() for a, b in windows]
+    protected.extend(measured_original_speech)
+    sfx_events = _filter_longform_sfx(sfx_events, protected, total_dur, sfx_level)
     sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events,
                                          volume_scale=0.62 if sfx_level == "balanced" else 0.40)
     audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur, extra_punch_times=extra_punch_times)
@@ -8415,6 +8428,7 @@ def render_longform_ffmpeg_vlog(
     use_vignette = (not bool(disable_vibe_filter)) and bool(vp_prof.get("vignette"))
     use_grain = (not bool(disable_vibe_filter)) and bool(vp_prof.get("film_grain"))
     ambient_swell = bool(vp_prof.get("ambient_swell"))
+    bgm_rms_db = None
     cues_dict = audio_cues if isinstance(audio_cues, dict) else {}
     punch_zoom_wins = [
         (float(w[0]), float(w[1]))
@@ -8971,7 +8985,7 @@ def render_longform_ffmpeg_vlog(
             is_last_pass = (c_i == len(ov_chunks) - 1)
             pass_out = output_mp4 if is_last_pass else (tmp_path / f"ov_pass_{c_i:02d}.mkv")
 
-            comp_cmd = [ffmpeg_bin, "-y", "-i", str(cur_video_in)]
+            comp_cmd = [ffmpeg_bin, "-y", "-nostats", "-i", str(cur_video_in)]
             next_idx = 1
             total_dur_ov = float(plan.get("target_duration_sec") or 300.0)
             ov_inputs: list[tuple[int, float, float, list[Any] | None]] = []
@@ -9422,6 +9436,14 @@ def render_longform_ffmpeg_vlog(
             elif has_bgm_bed:
                 a_map = "[bgma]"
 
+            if has_bgm_bed:
+                # Measure the music entering the mix after fades, volume and ducking.
+                stem_label = "[bgm_ducked]" if voice_idx is not None else "[bgma]"
+                for idx, chain in enumerate(filter_parts):
+                    if chain.endswith(stem_label):
+                        filter_parts[idx] = (chain[:-len(stem_label)] +
+                            ",astats@openreel_bgm=measure_perchannel=none:measure_overall=RMS_level" + stem_label)
+                        break
             if a_map:
                 headroom = ",aresample=44100,alimiter=limit=0.84:level=0:latency=1" if vlog_music_mix else ""
                 master_dur_cap = max(
@@ -9512,6 +9534,13 @@ def render_longform_ffmpeg_vlog(
             if p_fin.returncode != 0:
                 part_output_mp4.unlink(missing_ok=True)
                 raise RuntimeError(f"FFmpeg master render lỗi: {(p_fin.stderr or '')[-300:]}")
+            bgm_sample = re.search(
+                r"\[astats@openreel_bgm [^\r\n]*\] RMS level dB: (-inf|-?\d+(?:\.\d+)?)",
+                p_fin.stderr or "",
+            )
+            if bgm_sample:
+                value = bgm_sample.group(1)
+                bgm_rms_db = -120.0 if value == "-inf" else round(float(value), 1)
             part_dur = float(probe_duration(ffprobe_bin, part_output_mp4) or 0.0) if part_output_mp4.is_file() else 0.0
             if part_dur <= 0.2:
                 part_output_mp4.unlink(missing_ok=True)
@@ -9538,6 +9567,9 @@ def render_longform_ffmpeg_vlog(
     )
     if seg_cache_dir is not None and output_mp4.exists() and output_mp4.stat().st_size > 10_000:
         shutil.rmtree(seg_cache_dir, ignore_errors=True)
+    audio_mix = _measure_vlog_mix(ffmpeg_bin, output_mp4) if keep_clip_audio or _voice_fin_d or bgm_path else None
+    if bgm_rms_db is not None:
+        audio_mix = {**(audio_mix or {}), "bgm_rms_dbfs_after_duck": bgm_rms_db}
     return {
         "cached_segments": cached_segments,
         "ok": True,
@@ -9550,5 +9582,5 @@ def render_longform_ffmpeg_vlog(
         "chapters_count": len(plan.get("chapters") or []),
         "overlays_count": len(ov_inputs),
         "av_audit": final_audit,
-        "audio_mix": _measure_vlog_mix(ffmpeg_bin, output_mp4) if keep_clip_audio or _voice_fin_d or bgm_path else None,
+        "audio_mix": audio_mix,
     }
