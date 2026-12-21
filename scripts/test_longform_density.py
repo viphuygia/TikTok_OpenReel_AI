@@ -10,6 +10,30 @@ from narration_coverage import (
 
 
 class DensityTests(unittest.TestCase):
+    def test_flexible_uses_quiet_speech_but_keeps_long_cues_and_music(self):
+        from narration_coverage import flexible_audio_background, flexible_quiet_voice
+
+        voices = [[i, i + 1, "voice"] for i in range(6)] + [[6, 14, "melody"]]
+        pcm = np.repeat([.1, .012, .012, .1, .1, .1], 16000).astype(np.float32)
+        phrases = [{"start": 1.1, "end": 1.8, "text": "Bàn kia kìa."},
+                   {"start": 2.3, "end": 3.5, "text": "Ông muốn kể chuyện hồi xưa."}]
+        weak = flexible_quiet_voice(pcm, voices)
+        self.assertEqual(weak, [[1, 2], [2, 3]])
+        entry = {"foreground_v2": voices, "speech_segments": phrases, "flexible_quiet_voice_v1": weak}
+        result = flexible_audio_background(entry)
+        self.assertEqual(result["overlay_source_windows"], [[1, 2]])
+        self.assertEqual(result["speech_segments"], phrases[1:])
+        self.assertIn(voices[-1], result["foreground_v2"])
+        self.assertEqual(entry["speech_segments"], phrases)
+
+    def test_flexible_overlay_uses_final_timeline_and_excludes_protected_speech(self):
+        from narration_coverage import measure_flexible_overlay
+
+        plan = {"segments": [{"start": 20, "end": 26, "timeline_start": 9, "timeline_end": 15,
+                              "overlay_source_windows": [[21, 24], [22, 25]]}]}
+        measured = measure_flexible_overlay(plan, [(10, 11), (11, 13)], [(11, 12)], 20)
+        self.assertEqual(measured, {"overlay_eligible_sec": 3, "overlay_used_sec": 2})
+
     def test_flexible_releases_short_responses_but_protects_nearby_dialogue(self):
         from narration_coverage import flexible_audio_background
 

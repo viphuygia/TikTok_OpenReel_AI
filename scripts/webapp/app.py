@@ -10192,7 +10192,7 @@ def _execute_longform_vlog_pipeline(
                 c["duration_sec"] > 600 or c["duration_sec"] > total_source*.30
                 for c in ordered if c["duration_sec"] >= 60) else {}),
             "duck_distant": req_pacing == "turbo" and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
-            **({"flexible_audio_version": 1} if req.clip_audio_mode == "flexible" else {}),
+            **({"flexible_audio_version": 2} if req.clip_audio_mode == "flexible" else {}),
             **({"background_audio_version": 3} if req_pacing == "turbo"
                 and req.keep_clip_audio and req.clip_audio_mode == "auto_duck" else {}),
             **({"speech_timeline_version": 2} if ov_enabled else {}),
@@ -10219,6 +10219,10 @@ def _execute_longform_vlog_pipeline(
             try:
                 loaded_plan = json.loads(ckpt_step1_path.read_text(encoding="utf-8-sig"))
                 old_signature = loaded_plan.get("checkpoint_timeline_inputs") if isinstance(loaded_plan, dict) else None
+                if timeline_signature.get("flexible_audio_version") == 2 and old_signature == {
+                    **timeline_signature, "flexible_audio_version": 1
+                }:
+                    timeline_signature = old_signature
                 if isinstance(old_signature, dict) and old_signature.get("cut_version") == 3:
                     legacy = {**timeline_signature, "cut_version": 3}
                     legacy.pop("duck_distant", None)
@@ -10963,12 +10967,13 @@ def _execute_longform_vlog_pipeline(
                 chapter_script=ch_script, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **voice_options,
             )
             coverage = voice_res["narration_coverage"]
-            if check_dense_coverage and (review_action == "expand" or (
+            flexible_v2 = timeline_signature.get("flexible_audio_version") == 2
+            if check_dense_coverage and not (flexible_v2 and locked_plan) and (review_action == "expand" or (
                     req.clip_audio_mode != "raw_full" and not reused_longform_script and not req.preserve_longform_script)):
                 try:
                     sheets_dir = proj_ws / "frames" / "longform_preview"
                     images = tuple(sorted(sheets_dir.glob("*batch*.jpg"))[:2])
-                    for _ in range(4):
+                    for _ in range(1 if flexible_v2 else 4):
                         if coverage["broll_pct"] is None or all(
                             row["coverage_pct"] is None or row["coverage_pct"] >= 75 for row in coverage["chapters"]
                         ):
@@ -11009,7 +11014,15 @@ def _execute_longform_vlog_pipeline(
                             )
                             return report
 
-                        checked, unresolved = review_added_narration(new_positions, review_new_lines)
+                        if flexible_v2:
+                            checked = review_new_lines(new_positions, False)
+                            unresolved = new_positions - {
+                                (row["chapter"], row["line"])
+                                for category in ("matches", "review", "contextual")
+                                for row in checked[category]
+                            }
+                        else:
+                            checked, unresolved = review_added_narration(new_positions, review_new_lines)
                         visual = {(row["chapter"], row["line"]) for row in checked["matches"]}
                         contextual = {(row["chapter"], row["line"]) for row in checked["contextual"]}
                         candidate_alignment = candidate.get("narration_alignment") or {}
@@ -11023,7 +11036,7 @@ def _execute_longform_vlog_pipeline(
                             and (chapter, line) not in contextual and (chapter, line) not in visual,
                         )
                         if unresolved:
-                            _update_pipeline(log_line=f"[Mật độ thoại] Còn {len(unresolved)} câu chưa đối chiếu được sau khi thử lại.")
+                            _update_pipeline(log_line=f"[Mật độ thoại] Còn {len(unresolved)} câu chưa đối chiếu được.")
                         if checked["review"]:
                             _update_pipeline(log_line=f"[Mật độ thoại] Loại {len(checked['review'])} câu không đạt đối chiếu.")
                         added -= rejected
@@ -11163,6 +11176,9 @@ def _execute_longform_vlog_pipeline(
                     voice_res["narration_coverage"]["flexible_target_pct"] = [low, high]
                     _update_pipeline(log_line=f"[Flexible] Lời AI {actual:g}% toàn clip · "
                                               f"mốc tham khảo {low}–{high}% theo tiết tấu.")
+                if "overlay_eligible_sec" in measured:
+                    _update_pipeline(log_line=f"[Flexible] Lời dẫn trên nền đã dùng "
+                                              f"{measured['overlay_used_sec']:g}/{measured['overlay_eligible_sec']:g}s.")
                 measured = voice_res["narration_coverage"]
             for flag in quality_flags:
                 code = flag["code"]

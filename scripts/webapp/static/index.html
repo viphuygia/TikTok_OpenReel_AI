@@ -16767,6 +16767,12 @@
           (coverage.ai_sec != null ? ` · ${coverage.ai_sec}s thoại · ${coverage.placed_blocks}/${coverage.scripted_blocks} lượt đã đặt` : '');
       }
       box.append(summary);
+      if (Number.isFinite(coverage?.overlay_eligible_sec) && Number.isFinite(coverage?.overlay_used_sec)) {
+        const overlay = document.createElement('p');
+        overlay.className = 'text-zinc-300';
+        overlay.textContent = `Flexible · Lời AI trên nền âm gốc ${coverage.overlay_used_sec}s · Có thể đặt ${coverage.overlay_eligible_sec}s`;
+        box.append(overlay);
+      }
       for (const chapter of coverage?.chapters || []) {
         const row = document.createElement('div');
         row.className = 'flex flex-wrap items-center gap-2 text-zinc-300';

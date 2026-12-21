@@ -25,7 +25,8 @@ import numpy as np
 import vlog_cuts
 from narration_coverage import (
     auto_duck_background, detect_foreground_audio, foreground_phrases, narration_windows,
-    flexible_audio_background, quiet_untranscribed_speech, schedule_dense, voice_rates,
+    flexible_audio_background, flexible_quiet_voice, measure_flexible_overlay,
+    quiet_untranscribed_speech, schedule_dense, voice_rates,
 )
 import soundfile as sf
 
@@ -1153,6 +1154,7 @@ def analyze_project_media_intel(
     whisper_model_size: str = "base",
     complete_profiles: bool = False,
     classify_quiet_speech: bool = False,
+    profile_flexible_voice: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Pre-analyze every raw clip once (Whisper speech transcript + visual quality) and cache by file size+mtime."""
     if not ordered_clips:
@@ -1212,7 +1214,8 @@ def analyze_project_media_intel(
 
     needs_audio = any(entry.get("has_audio") and ("foreground_v2" not in entry
                       or (complete_profiles and "audio_profile_v1" not in entry)
-                      or (classify_quiet_speech and "quiet_speech_v1" not in entry))
+                      or (classify_quiet_speech and "quiet_speech_v1" not in entry)
+                      or (profile_flexible_voice and "flexible_quiet_voice_v1" not in entry))
                       for entry in results_by_abs.values())
     if not pending and not needs_audio:
         _emit_progress(len(ordered_clips), len(ordered_clips), "Đã nạp cache phân tích nghe-nhìn toàn bộ clip")
@@ -1337,10 +1340,14 @@ def analyze_project_media_intel(
 
     # Upgrade older media caches without transcribing the same source again.
     if ffmpeg_bin:
+        private_sources = {str(c["abs_path"]) for c in ordered_clips
+                           if not (c.get("clip_rule") or {}).get("allow_ai", True)
+                           or (c.get("clip_rule") or {}).get("mode") == "off"}
         for i, (name, entry) in enumerate(results_by_abs.items(), 1):
             has_profiles = ("foreground_v2" in entry and not (complete_profiles and "audio_profile_v1" not in entry)
-                            and not (classify_quiet_speech and "quiet_speech_v1" not in entry))
-            if not entry.get("has_audio") or has_profiles:
+                            and not (classify_quiet_speech and "quiet_speech_v1" not in entry)
+                            and not (profile_flexible_voice and "flexible_quiet_voice_v1" not in entry))
+            if not entry.get("has_audio") or has_profiles or (profile_flexible_voice and name in private_sources):
                 continue
             _chk_cancel()
             _emit_progress(i, total_n, f"Phân biệt tiếng nói, giai điệu và âm nền · {Path(name).name}")
@@ -1354,6 +1361,8 @@ def analyze_project_media_intel(
                 if classify_quiet_speech and "quiet_speech_v1" not in entry:
                     entry["quiet_speech_v1"] = quiet_untranscribed_speech(
                         pcm_arr, entry["foreground_v2"], entry.get("speech_segments") or [])
+                if profile_flexible_voice and "flexible_quiet_voice_v1" not in entry:
+                    entry["flexible_quiet_voice_v1"] = flexible_quiet_voice(pcm_arr, entry["foreground_v2"])
                 entry["audio_profile_v1"] = compute_audio_energy_profile(pcm_arr, sample_rate=16000)
                 dirty = True
             except (OSError, subprocess.SubprocessError, ImportError, RuntimeError, ValueError) as exc:
@@ -1522,6 +1531,7 @@ def build_longform_timeline_plan(
             progress_cb=progress_cb,
             cancel_event=cancel_event,
             classify_quiet_speech=duck_distant or flexible_audio,
+            profile_flexible_voice=flexible_audio,
         )
     except Exception as exc:
         if type(exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(exc):
@@ -1535,10 +1545,11 @@ def build_longform_timeline_plan(
     working_clips = list(ordered_clips)
     if duck_distant or flexible_audio:
         for name, entry in intel_by_path.items():
-            mode = source_rules.get(name, {}).get("mode", "inherit")
+            rule = source_rules.get(name, {})
+            mode = rule.get("mode", "inherit")
             if flexible_audio and mode == "lower":
                 intel_by_path[name] = {**entry, "foreground_v2": [], "speech_segments": []}
-            elif flexible_audio and mode == "inherit":
+            elif flexible_audio and mode == "inherit" and not rule.get("ranges"):
                 intel_by_path[name] = flexible_audio_background(entry)
             elif duck_distant and mode != "raw_full":
                 intel_by_path[name] = auto_duck_background(entry)
@@ -1754,9 +1765,11 @@ def build_longform_timeline_plan(
                 has_speech = shot.get("has_speech") if not (duck_distant or flexible_audio) or detected is None else any(
                     b > shot["start"] and a < shot["end"] for a, b, _ in detected)
                 spoken = has_speech or any(p["start"] < shot["end"] and p["end"] > shot["start"] for p in phrases)
+                rule = source_rules.get(path, {})
+                if flexible_audio and rule.get("mode", "inherit") in ("inherit", "raw_full", "auto_duck"):
+                    spoken = spoken or not rule.get("allow_ai", True)
                 if not spoken:
                     broll_seconds += shot["duration"]
-                rule = source_rules.get(path, {})
                 if i in (0, len(segments) - 1) or rule.get("cut", "auto") != "auto" or rule.get("ranges"):
                     continue
                 if spoken:
@@ -1782,7 +1795,7 @@ def build_longform_timeline_plan(
             spoken_total = total - broll_seconds
             broll_budget = max(0., eff_target - spoken_total + exchange_budget,
                                min(eff_target * .20, exchange_budget * .65))
-            broll_floor = min(broll_seconds, eff_target * .30, broll_budget) if duck_distant else 0.
+            broll_floor = min(broll_seconds, eff_target * .30, broll_budget) if duck_distant or flexible_audio else 0.
             duration_ceiling = max(eff_target + tolerance, spoken_total)
             while removable and total > eff_target + tolerance:
                 i = min(removable, key=lambda j: (
@@ -1816,7 +1829,23 @@ def build_longform_timeline_plan(
                 shot["index"] = i
 
     for pos, shot in enumerate(segments):
-        foreground = (intel_by_path.get(str(shot["abs_path"])) or {}).get("foreground_v2")
+        intel = intel_by_path.get(str(shot["abs_path"])) or {}
+        foreground = intel.get("foreground_v2")
+        if flexible_audio:
+            rule = source_rules.get(str(shot["abs_path"]), {})
+            mode = rule.get("mode", "inherit")
+            if mode in ("inherit", "auto_duck", "raw_full") and not rule.get("allow_ai", True):
+                # Keep undisclosed source speech audible without adding it to AI context.
+                foreground = [[a, b, "voice"] for a, b in free_windows(
+                    rule.get("ranges", []), shot["start"], shot["clip_duration_sec"])]
+            source_overlay = intel.get("overlay_source_windows", [])
+            if mode == "lower" and intel.get("has_audio"):
+                source_overlay = free_windows(rule.get("ranges", []), shot["start"], shot["end"])
+            overlay = [[max(a, shot["start"]), min(b, shot["end"])]
+                       for a, b in source_overlay
+                       if min(b, shot["end"]) > max(a, shot["start"])]
+            if overlay:
+                shot["overlay_source_windows"] = overlay
         noisy_boundary = shot.pop("next_audio_sec", shot["clip_duration_sec"])
         boundary = noisy_boundary if foreground is None else shot["clip_duration_sec"]
         if foreground is not None:
@@ -2130,7 +2159,7 @@ def build_longform_timeline_plan(
 
     return {
         "mode": "long_vlog",
-        **({"flexible_audio": True} if flexible_audio else {}),
+        **({"flexible_audio": True, "flexible_audio_version": 2} if flexible_audio else {}),
         "aspect_ratio": aspect_ratio,
         "quality_preset": quality_preset,
         "quality_label": quality_label,
@@ -3243,7 +3272,10 @@ def generate_longform_chapter_script(
     flexible_audio_prompt = (
         "- ÂM GỐC FLEXIBLE: Dẫn ngắn giữa những đoạn hiện trường. Mở ý hoặc chốt ý rồi nhường lại cho người trong clip. "
         "Ưu tiên câu chuyển cảnh ở các điểm đổi địa điểm hoặc tình huống. Dùng ngân sách đã tính cho từng chương. "
-        "Đừng đọc lại nguyên văn lời vừa nghe.\n" if plan.get("flexible_audio") else ""
+        "Dùng cảnh nền để nối câu chuyện, bình luận hoặc nhắc lại một chi tiết có ý nghĩa ở đoạn trước. "
+        "Khi một khoảnh khắc tự kể được chuyện, để người xem nghe. "
+        "Dùng câu ngắn và chừa nhịp sau câu chốt. Đừng đọc lại lời vừa nghe hay bịa chi tiết.\n"
+        if plan.get("flexible_audio") else ""
     )
     _formal_vibes = {"docu_natgeo", "cinematic_deep"}
     _spoken_style_rule = (
@@ -5276,7 +5308,7 @@ def build_longform_voice_and_srt(
 
         fill_lines = {int(block.get("line") or 0) for block in all_blocks if block.get("coverage_window")}
         chapter_matches = visual_matches.get(ch_idx, {})
-        if pacing_preset == "turbo" and ch_idx not in (0, 999):
+        if (pacing_preset == "turbo" or plan.get("flexible_audio_version") == 2) and ch_idx not in (0, 999):
             placements, moved, rejected = schedule_dense(
                 ch_blocks, baseline, chapter_matches, win_st, win_en, measured_original_speech)
         else:
@@ -5578,7 +5610,8 @@ def build_longform_voice_and_srt(
             **measure_narration(
             chapters_plan, voiced_windows, measured_original_speech, chap_windows,
             total_dur, total_blocks, placed_blocks, pacing_preset == "turbo",
-        )},
+        ), **(measure_flexible_overlay(plan, voiced_windows, measured_original_speech, total_dur)
+              if plan.get("flexible_audio_version") == 2 else {})},
         "srt_lines": len(srt_entries),
         "preset_id": preset.get("id"),
         "preset_label": preset.get("label"),
@@ -7372,7 +7405,7 @@ def apply_ai_director_cut(plan: dict[str, Any], chapter_script: dict[str, Any]) 
                 continue
             if float(seg.get("speed") or 1.0) > 1.05:
                 continue
-            if seg.get("has_speech") or seg.get("keep_original_speech"):
+            if seg.get("has_speech") or seg.get("keep_original_speech") or seg.get("overlay_source_windows"):
                 continue
 
             st = float(seg.get("start") or 0.0)
@@ -7387,6 +7420,8 @@ def apply_ai_director_cut(plan: dict[str, Any], chapter_script: dict[str, Any]) 
                 except Exception:
                     pass
             max_end = clip_dur if clip_dur > st else (st + orig_dur * spd)
+            if plan.get("flexible_audio_version") == 2:
+                max_end = min(max_end, float(seg["end"]) + float(seg.get("hold_room") or 0))
             for nxt_i in range(target_pos + 1, len(segs)):
                 nxt_s = segs[nxt_i]
                 if not nxt_s.get("is_overview") and not nxt_s.get("is_trailer") and str(nxt_s.get("abs_path") or "").strip() == ap:

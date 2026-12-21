@@ -149,6 +149,7 @@ def hold_shot(shots, i, seconds):
     a, b = shots[i:i+2]
     if a.get("chapter_index") != b.get("chapter_index") or any(
         s.get("has_speech") or s.get("speech_windows_tl") or s.get("keep_original_speech")
+        or s.get("overlay_source_windows")
         or s.get("is_overview") or s.get("is_trailer") or s.get("speed", 1) != 1
         for s in (a, b)
     ):

@@ -9,7 +9,10 @@
 
 - Chọn Flexible trong Âm gốc cho vlog. Kịch bản và TTS dùng khoảng trống sau khi bỏ bảo vệ tiếng nền đã nhận diện, câu đệm ngắn và tiếng không rõ ngắn giữa hai câu đã chép. Giữ lời rõ và thiết lập âm từng clip. Trong Flexible, clip đặt âm gốc 30% có thể làm nền cho AI. Auto-Duck cũ giữ hành vi.
 - Phối tiếng gốc theo giọng AI bằng FFmpeg, giữ tín hiệu hiện trường và phục hồi sau câu. Timeline lưu phiên bản Flexible, báo mục tiêu mềm theo tiết tấu. Cấu hình job, snapshot và MCP truyền chế độ chọn được.
-- Phân loại hiện dùng quy tắc local và transcript đã có. Hội thoại dài, rõ vẫn được bảo vệ. Chưa đo mật độ lời hay độ nghe rõ bằng bản render mới của YEP.
+- Flexible V2 đo giọng ngắn ở mức nhỏ hơn nhiều so với các lượt nói lân cận để xác định âm nền. Giữ đoạn thoại chưa chắc chắn, lời giao nhau và giai điệu kéo dài. Dùng lại Whisper và bổ sung đặc trưng âm lượng local nếu cache thiếu. Quy tắc tắt tiếng, 30%, 100% và phạm vi loại bỏ vẫn dùng tại nguồn.
+- Ưu tiên giữ B-roll có chỗ để dẫn chuyện khi rút timeline. Dùng cùng vùng thoại gốc đã bảo vệ khi xếp câu theo mọi tiết tấu Flexible V2. Báo số giây lời AI thực tế đặt trên âm gốc và số giây có thể dùng trong chi tiết bản xuất và MCP.
+- Flexible V2 + Turbo thử tối đa một vòng bổ sung, một lần đối chiếu hình và tái sử dụng TTS. Giữ lời Director Plan đã khóa. Resume tường minh có thể tiếp tục checkpoint Flexible V1 nếu chữ ký nguồn và cấu hình khớp.
+- Kiểm tra lại trên timeline bản YEP cũ có 36,45 giây ngoài vùng thoại được bảo vệ ở cả V1 và V2. Khoảng ngắt 49 giây vẫn chỉ có 3,33 giây rời rạc và không có đoạn trống liên tục từ 1,5 giây. Chưa có bản render Flexible V2 với timeline và kịch bản mới.
 
 ## Tách Ảnh Đẹp · Dọn album và cải thiện lời dẫn Dồn dập
 

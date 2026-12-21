@@ -104,28 +104,77 @@ def flexible_audio_background(entry):
     adjusted = auto_duck_background(entry)
     phrases = adjusted.get("speech_segments") or []
     voices = adjusted.get("foreground_v2")
-    if not voices or not any(str(row.get("text") or "").strip() for row in phrases):
+    if voices is None:
         return adjusted
     responses = [
         row for row in phrases if row["end"] - row["start"] <= 2
         and _BACKGROUND_RESPONSE.fullmatch(str(row.get("text") or "").strip().casefold())
     ]
+    weak = {tuple(row) for row in entry.get("flexible_quiet_voice_v1", [])}
     protected = []
+    released = []
     for left, right, kind in voices:
         overlaps = [row for row in phrases if row["end"] > left - .2 and row["start"] < right + .2]
         if kind == "voice":
             short_response = right - left <= 2.5 and overlaps and all(row in responses for row in overlaps)
-            between_lines = (right - left <= 1.6 and not overlaps
-                             and any(0 < left - row["end"] < 4 for row in phrases if row.get("text"))
-                             and any(0 < row["start"] - right < 4 for row in phrases if row.get("text")))
-            if short_response or between_lines:
+            # Do not release part of a transcript cue, even if the VAD hit itself is quiet.
+            quiet_background = (left, right) in weak and all(
+                row["start"] >= left - .08 and row["end"] <= right + .08 for row in overlaps
+            )
+            if short_response or quiet_background:
+                released.append([left, right])
                 continue
         protected.append([left, right, kind])
+    # Preserve sustained music and singing. The energy detector cannot tell whether
+    # an event is an important performance, so leave it available to the viewer.
+    protected.extend(row for row in entry.get("foreground_v2", []) if row[2] == "melody")
+    overlay = [[a, b] for a, b, kind in entry.get("foreground_v2", []) if kind != "melody"
+               and [a, b, kind] not in protected]
     return {
         **adjusted,
         "foreground_v2": protected,
-        "speech_segments": [row for row in phrases if row not in responses or any(
-            a < row["end"] and b > row["start"] for a, b, _ in protected)],
+        "overlay_source_windows": overlay,
+        "speech_segments": [row for row in phrases if not any(
+            a - .08 <= row["start"] and row["end"] <= b + .08 for a, b in released
+        ) or any(a < row["end"] and b > row["start"] for a, b, _ in protected)],
+    }
+
+
+def flexible_quiet_voice(samples, foreground):
+    """Identify short voices well below several nearby speech peaks in the same clip."""
+    import numpy as np
+
+    levels = []
+    for start, end, kind in foreground:
+        if kind not in ("voice", "distant"):
+            continue
+        chunk = samples[round(start * 16000):round(end * 16000)]
+        if chunk.size:
+            rms = float(np.sqrt(np.dot(chunk, chunk) / chunk.size))
+            peak = float(np.max(np.abs(chunk)))
+            levels.append((start, end, rms, peak))
+    return [[start, end] for start, end, rms, peak in levels
+            if end - start <= 3.5 and 0 < rms <= .025 and peak <= .12
+            and sum(abs(other_start - start) <= 16 and other_rms >= max(.04, rms * 4)
+                    for other_start, _, other_rms, _ in levels) >= 3]
+
+
+def measure_flexible_overlay(plan, spoken, protected, total):
+    overlay = []
+    for shot in plan.get("segments", []):
+        if shot.get("speed", 1) != 1 or shot.get("is_flash_cut"):
+            continue
+        for left, right in shot.get("overlay_source_windows", []):
+            start, end = max(left, shot["start"]), min(right, shot["end"])
+            if end > start:
+                offset = shot["timeline_start"] - shot["start"]
+                overlay.append((start + offset, min(end + offset, shot["timeline_end"])))
+    available = [gap for a, b in _merge(overlay, 0, total) for gap in free_windows(protected, a, b)]
+    voiced = _merge(spoken, 0, total)
+    return {
+        "overlay_eligible_sec": round(sum(b - a for a, b in available), 2),
+        "overlay_used_sec": round(sum(max(0, min(b, d) - max(a, c))
+                                      for a, b in available for c, d in voiced), 2),
     }
 
 
