@@ -10,6 +10,19 @@ from narration_coverage import (
 
 
 class DensityTests(unittest.TestCase):
+    def test_yep_like_gap_reports_protected_speech_without_labeling_it_silent(self):
+        from narration_coverage import narration_quality_flags
+
+        flags = narration_quality_flags(dict(
+            scripted_blocks=8, placed_blocks=7, timeline_sec=196.2, timeline_pct=10.7,
+            target_pct=75, long_gaps=[dict(start_sec=79.82, end_sec=162.99, protected_sec=81.04)],
+            chapters=[dict(index=3, eligible_sec=12, ai_sec=0)],
+        ))
+        self.assertEqual([row["code"] for row in flags], [
+            "low_narration_share", "protected_original_audio", "chapter_without_narration"])
+        self.assertEqual(narration_quality_flags({"scripted_blocks": 8, "placed_blocks": 0}),
+                         [{"code": "no_narration_placed"}])
+
     def test_duckable_background_requires_audio_evidence(self):
         from narration_coverage import auto_duck_background
         phrases = [{"start": a, "end": b, "text": t} for a, b, t in (

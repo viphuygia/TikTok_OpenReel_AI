@@ -9,6 +9,30 @@ from source_audio import classify_audio, treatment_windows
 
 
 class LongformMasterTailTest(unittest.TestCase):
+    def test_music_meter_reports_each_chapter(self):
+        ffmpeg = longform_vlog.find_binary("ffmpeg")
+        if not ffmpeg or not longform_vlog.find_binary("ffprobe"):
+            self.skipTest("FFmpeg and FFprobe are required")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "scene.mp4"
+            music = root / "music.wav"
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                            "color=c=blue:s=320x180:r=30:d=8", "-c:v", "libx264", str(src)], check=True)
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                            "sine=frequency=440:duration=8", str(music)], check=True)
+            plan = {"segments": [{"abs_path": str(src), "start": 0, "duration": 8}],
+                    "chapters": [{"index": 1, "start_sec": 0, "end_sec": 4},
+                                 {"index": 2, "start_sec": 4, "end_sec": 8}],
+                    "target_resolution": [320, 180], "target_duration_sec": 8, "aspect_ratio": "16:9"}
+            result = longform_vlog.render_longform_ffmpeg_vlog(
+                plan, None, None, music, root / "out.mp4", keep_clip_audio=False,
+                bgm_volume=.2, disable_vibe_filter=True,
+            )
+            levels = result["audio_mix"]["bgm_chapters_after_duck"]
+            self.assertEqual([row["chapter"] for row in levels], [1, 2])
+            self.assertTrue(all(-75 < row["rms_dbfs"] < 0 for row in levels))
+
     def test_original_color_default_preserves_source_chroma_and_invalidates_vibe_cache(self):
         ffmpeg = longform_vlog.find_binary("ffmpeg")
         if not ffmpeg or not longform_vlog.find_binary("ffprobe"):

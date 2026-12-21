@@ -527,9 +527,7 @@ def _score_candidate_frame(
         local_score = .8*local_score + .2*face_score
 
     # Compact visual fingerprint for scene dedup
-    fp_patch = cv2.resize(gray, (16, 16), interpolation=cv2.INTER_AREA).astype(np.float32).flatten()
-    fp_patch = fp_patch - float(fp_patch.mean())
-    fp_vec = _fp._l2_norm(fp_patch)
+    fp_vec = _photo_fingerprint(cv2, gray)
 
     return {
         "local_score": float(round(local_score, 4)),
@@ -603,6 +601,21 @@ def mark_photo(project_root, filename, selection):
     album["updated_at"] = int(time.time())
     _write_manifest(project_root, album)
     return {"filename":filename,"selection":selection}
+
+
+def _photo_fingerprint(cv2, gray):
+    patch = cv2.resize(gray, (16, 16), interpolation=cv2.INTER_AREA).astype(np.float32).flatten()
+    return _fp._l2_norm(patch - float(patch.mean()))
+
+
+def _keep_photo_candidate(candidate, rejected_moments):
+    for timestamp, fingerprint in rejected_moments.get(candidate["clip_rel"], ()):
+        distance = abs(candidate["timestamp_sec"] - timestamp)
+        if distance < .75:
+            return False
+        if distance <= 8 and fingerprint is not None and float(np.dot(candidate["fp_vec"], fingerprint)) > .985:
+            return False
+    return True
 
 
 def _diverse(winners, limit):
@@ -1535,10 +1548,24 @@ def extract_best_photos(
     existing = load_best_photos_state(project_root)["photos"]
     locked = {(p.get("clip_rel"), p.get("timestamp_sec")) for p in existing
               if p.get("selection") == "favorite" or save_mode in ("append", "improve")}
-    rejected_moments: dict[str, list[float]] = {}
-    for photo in existing:
-        if photo.get("selection") == "hidden" and isinstance(photo.get("timestamp_sec"), (float, int)):
-            rejected_moments.setdefault(photo.get("clip_rel"), []).append(photo["timestamp_sec"])
+    rejected_moments = {}
+    if hero_mode:
+        cv2 = _fp._ensure_cv2()
+        out_dir = _best_photos_dir(project_root).resolve()
+        for photo in existing:
+            timestamp = photo.get("timestamp_sec")
+            if photo.get("selection") != "hidden" or not isinstance(timestamp, (float, int)):
+                continue
+            fingerprint = None
+            try:
+                thumb = ensure_best_photo_thumb(project_root, photo["filename"])
+                if thumb.resolve().is_relative_to(out_dir):
+                    gray = cv2.imdecode(np.fromfile(thumb, np.uint8), cv2.IMREAD_GRAYSCALE)
+                    if gray is not None:
+                        fingerprint = _photo_fingerprint(cv2, gray)
+            except (OSError, ValueError, cv2.error):
+                pass
+            rejected_moments.setdefault(photo.get("clip_rel"), []).append((timestamp, fingerprint))
     existing_picks = {p.get("clip_rel") for p in existing if p.get("selection", "picked") in ("picked", "favorite")}
     previous_main = {}
     for photo in existing:
@@ -1556,10 +1583,8 @@ def extract_best_photos(
         candidates, back = _collect_candidates(group,pool_size=limit,focus=scan_focus,speed=speed,
                                                 progress_cb=progress_cb if album else None)
         if hero_mode:
-            candidates = [candidate for candidate in candidates if not any(
-                abs(candidate["timestamp_sec"] - timestamp) < .75
-                for timestamp in rejected_moments.get(candidate["clip_rel"], ())
-            )]
+            candidates = [candidate for candidate in candidates
+                          if _keep_photo_candidate(candidate, rejected_moments)]
         if not candidates:
             if not album:
                 skipped_clips.append({"clip": group[0][1], "reason": "Không tìm được khung hình đủ rõ"})

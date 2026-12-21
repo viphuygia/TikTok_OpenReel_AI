@@ -7473,11 +7473,42 @@ def _trashed_source_files(root):
 
 
 def _snapshot_uses_trashed(root, snapshot):
-    removed = {str(root / "02_video_tho" / item["name"]) for item in _raw_trash_items(root)}
-    sources = [Path(seg["abs_path"]) for seg in (snapshot or {}).get("plan", {}).get("segments", [])
-               if seg.get("abs_path")]
-    return any(str(source) in removed for source in sources) or bool(
-        _copies_of_excluded_sources(set(sources), _trashed_source_files(root)))
+    import source_audio as sa
+
+    plan = (snapshot or {}).get("plan") or {}
+    projects = root.parent.resolve()
+    by_owner = {}
+    for segment in plan.get("segments") or []:
+        if not segment.get("abs_path"):
+            if segment.get("is_trailer"):
+                return True
+            continue
+        source = Path(segment["abs_path"]).resolve()
+        owner = root.resolve()
+        if source.is_relative_to(projects):
+            parts = source.relative_to(projects).parts
+            if len(parts) >= 3 and parts[1].lower() == "02_video_tho":
+                owner = projects / parts[0]
+        if segment.get("is_trailer"):
+            raw_root = owner / "02_video_tho"
+            if not source.is_relative_to(raw_root) or not source.is_file():
+                return True
+            if sa.rule_for(sa.clip_rules(owner), source):
+                return True
+        by_owner.setdefault(owner, set()).add(source)
+
+    for owner, sources in by_owner.items():
+        trashed = _raw_trash_items(owner)
+        removed = {(owner / "02_video_tho" / item["name"]).resolve() for item in trashed}
+        banned_files = [owner / "_raw_trash" / item["id"] / "original.bin" for item in trashed]
+        if owner != root.resolve():
+            rules = sa.clip_rules(owner)
+            if any(rule.get("exclude") for rule in rules.values()):
+                banned_files.extend(p for p in (owner / "02_video_tho").rglob("*")
+                                   if p.is_file() and sa.rule_for(rules, p).get("exclude"))
+        if sources & removed or _copies_of_excluded_sources(sources, banned_files):
+            return True
+    return False
 
 
 def _raw_trash_items(root):
@@ -11083,13 +11114,32 @@ def _execute_longform_vlog_pipeline(
         requested_total = plan.get("requested_total_sec")
         if requested_total:
             estimated_total = float(plan["target_duration_sec"]) + float(plan.get("estimated_external_insert_sec") or 0)
-            tolerance = max(10.0, requested_total / 12)
+            tolerance = requested_total * .10
             deviation = estimated_total - requested_total
             status = "Trong khoảng mục tiêu" if abs(deviation) <= tolerance else "Ngoài khoảng mục tiêu"
             _update_pipeline(log_line=f"[Trước render] {status} · dự kiến {estimated_total:.1f}s / "
                                       f"{requested_total:.0f}s (lệch {deviation:+.1f}s).")
-        for gap in ((voice_res or {}).get("narration_coverage") or {}).get("long_gaps", []):
-            _update_pipeline(log_line=f"[Nhịp kể] {gap['start_sec']}–{gap['end_sec']}s không có lời AI · {gap['protected_sec']}s giữ tiếng gốc.")
+            if deviation > requested_total * .20:
+                _update_pipeline(log_line="[Thời lượng] Dài hơn mục tiêu trên 20%. "
+                                          "Giữ timeline đã chọn để tránh tự cắt thêm sau khi căn lời.")
+        measured = (voice_res or {}).get("narration_coverage")
+        if isinstance(measured, dict) and not req_mute_voice and not tail_without_narration:
+            from narration_coverage import narration_quality_flags
+
+            quality_flags = narration_quality_flags(measured)
+            voice_res["narration_coverage"] = {**measured, "quality_flags": quality_flags}
+            for flag in quality_flags:
+                code = flag["code"]
+                if code == "no_narration_placed":
+                    detail = "Có kịch bản nhưng không đặt được lượt lời nào."
+                elif code == "low_narration_share":
+                    detail = f"Lời AI chỉ phủ {flag['pct']:g}% toàn clip ở chế độ Dồn dập."
+                elif code == "chapter_without_narration":
+                    detail = f"Chương {flag['chapter']} còn B-roll nhưng không có lời dẫn."
+                else:
+                    detail = (f"{flag['start_sec']}–{flag['end_sec']}s không có lời dẫn · "
+                              f"{flag['protected_sec']}s giữ tiếng gốc.")
+                _update_pipeline(log_line=f"[Trước render · Lời dẫn] {detail}")
         if req.mcp_mode=="hybrid":
             from mcp_server.intent import check_words
             check_words(req,ch_script,((voice_res or {}).get("narration_coverage") or {}).get("missing_turns") or [])
@@ -11101,12 +11151,15 @@ def _execute_longform_vlog_pipeline(
             raise NarrationReviewRequired({**((voice_res or {}).get("narration_coverage") or {}), "listen":True}, token)
         if req.mcp_mode=="director" and req.pause_for_narration_review and review_action!="accept":
             detected = (voice_res or {}).get("narration_coverage") or {}
-            if detected.get("missing_turns"):
+            if detected.get("missing_turns") or any(
+                    flag["code"] == "no_narration_placed" for flag in detected.get("quality_flags", [])):
                 raise NarrationReviewRequired(detected, _narration_review_token(*review_files))
         if check_dense_coverage:
             measured = (voice_res or {}).get("narration_coverage")
             pct = (measured or {}).get("broll_pct")
             below_target = (not isinstance(measured, dict) or measured.get("target_met") is False
+                            or any(flag["code"] == "no_narration_placed"
+                                   for flag in measured.get("quality_flags", []))
                             or (pct is not None and pct < DENSE_TARGET * 100))
             accepted = review_action == "accept" and reuse_voice
             if below_target and (req.pause_for_narration_review or req.narration_review_action) and not accepted:
@@ -11359,7 +11412,7 @@ def _execute_longform_vlog_pipeline(
         reaction_mode = (spec.get("sticker_reactions","off") if snap is not None
                          else getattr(req,"sticker_reactions","off"))
         ov_sig_obj = {
-            "cue_version": 28, "reactions": reaction_mode,
+            "cue_version": 29, "reactions": reaction_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
             "speaker_sticker_effects": [item for item in sticker_inventory if "custom:" + item["filename"] in (eff_spk_a_sticker,eff_spk_b_sticker)],
             "captions":eff_audio_cues.get("caption_sentences") if isinstance(eff_audio_cues,dict) else None,
@@ -11437,6 +11490,8 @@ def _execute_longform_vlog_pipeline(
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         stk_rendered = sum(1 for ov in overlays if "sticker_" in str(ov.get("path") or ""))
+        custom_reactions_rendered = sum(
+            Path(ov.get("path") or "").name.startswith("sticker_reaction_") for ov in overlays)
         speaker_pop_count = None
         _update_pipeline(
             log_line=f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion ({stk_rendered} Sticker Lottie).",
@@ -11536,6 +11591,10 @@ def _execute_longform_vlog_pipeline(
         if bgm_rms is not None:
             note = " · nhạc rất nhỏ, nên nghe thử" if bgm_rms < -44 else ""
             _update_pipeline(log_line=f"[Phối âm] {cur_ar} · Nhạc nền sau giảm dưới thoại: {bgm_rms:.1f} dBFS RMS{note}.")
+        quiet_music = [str(row["chapter"]) for row in (render_res.get("audio_mix") or {}).get(
+            "bgm_chapters_after_duck", []) if row["rms_dbfs"] < -44]
+        if quiet_music:
+            _update_pipeline(log_line=f"[Phối âm] {cur_ar} · Nhạc nền rất nhỏ ở chương {', '.join(quiet_music)}.")
         _av_audit = render_res.get("av_audit") if isinstance(render_res, dict) else None
         if isinstance(_av_audit, dict):
             if _av_audit.get("ok"):
@@ -11806,6 +11865,7 @@ def _execute_longform_vlog_pipeline(
                 "sticker_density": eff_sticker_density,
                 "sticker_style": eff_sticker_style, "sticker_reactions": reaction_mode,
                 "stickers_count": stk_rendered,
+                "custom_reactions_count": custom_reactions_rendered,
                 "speaker_pop_count": speaker_pop_count,
                 "mute_voice": req_mute_voice,
                 "hide_subtitles": req_hide_subs,
@@ -11856,7 +11916,7 @@ def _execute_longform_vlog_pipeline(
         exported = {"filename": out_mp4.name, "aspect_ratio": cur_ar, "duration_sec": render_res.get("duration_sec")}
         if not req_mute_voice and narration_coverage and narration_coverage.get("target_pct") is not None:
             exported["narration_coverage"] = {key: narration_coverage.get(key) for key in (
-                "broll_pct", "target_pct", "target_met", "eligible_sec", "ai_sec", "timeline_sec")}
+                "broll_pct", "target_pct", "target_met", "eligible_sec", "ai_sec", "timeline_sec", "quality_flags")}
         if cacheable and len(aspect_list) > 1:
             stat = out_mp4.stat()
             _write_config_json(aspect_path, {"signature": aspect_signature, "exported": exported,

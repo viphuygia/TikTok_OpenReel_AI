@@ -113,6 +113,28 @@ class PipelineStateRecoveryTest(unittest.TestCase):
         other.write_bytes(b"diff clip")
         self.assertEqual(web_app._copies_of_excluded_sources([copy, other], [excluded]), {copy})
 
+    def test_snapshot_rechecks_sources_in_the_trailer_project(self):
+        import source_audio
+
+        first = self.root / "ep1"
+        second = self.root / "ep2"
+        raw = second / "02_video_tho"
+        raw.mkdir(parents=True)
+        source = raw / "scene.mov"
+        source.write_bytes(b"scene")
+        snapshot = {"plan": {"segments": [{"abs_path": str(source), "is_trailer": True}]}}
+        self.assertFalse(web_app._snapshot_uses_trashed(first, snapshot))
+        original = raw / "original.mov"
+        original.write_bytes(source.read_bytes())
+        source_audio.save_clip_rules(second, {source_audio.rule_id(original): {"exclude": True}})
+        self.assertTrue(web_app._snapshot_uses_trashed(first, snapshot))
+        source_audio.save_clip_rules(second, {})
+        trash = second / "_raw_trash" / ("a" * 32)
+        trash.mkdir(parents=True)
+        (trash / "record.json").write_text(json.dumps({"rel": original.name, "time": 123}), encoding="utf8")
+        original.replace(trash / "original.bin")
+        self.assertTrue(web_app._snapshot_uses_trashed(first, snapshot))
+
     def test_load_job_history_recovers_truncated_null_tail_and_heals_both_files(self):
         entries = [
             {"log_id": "new1", "job_id": "j1", "project_id": "p1", "status": "running", "req": {"project_id": "p1"}},

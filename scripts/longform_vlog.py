@@ -4967,8 +4967,6 @@ def build_longform_voice_and_srt(
                 if not disp_txt:
                     continue
                 blk_emotion = str(blk.get("emotion") or "neutral").strip().lower()
-                if blk_emotion == "neutral" and blk.get("visual_highlight") in ("comeback","punchline"):
-                    blk_emotion = "amused"
                 delivery = str(blk.get("delivery") or "normal")
                 global_blk_idx += 1
                 raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", disp_txt) if s.strip()] or [disp_txt]
@@ -4985,7 +4983,13 @@ def build_longform_voice_and_srt(
                         continue
                     s_wav = tmp_p / f"ch{ch_idx}_b{bi}_s{si}.wav"
                     seed_v = 42 + ((ch_idx * 31 + bi * 13 + si * 7) % 900)
-                    sentence_emotion = _resolve_emotion_prosody(blk_emotion, s_disp)[0]
+                    spoken_emotion = blk_emotion
+                    if blk_emotion == "neutral" and si == len(raw_sents):
+                        spoken_emotion = {
+                            "comeback": "amused", "punchline": "amused",
+                            "reaction": _resolve_emotion_prosody("neutral", s_disp)[0],
+                        }.get(blk.get("visual_highlight"), blk_emotion)
+                    sentence_emotion = _resolve_emotion_prosody(spoken_emotion, s_disp)[0]
                     sentence_delivery = delivery
                     if delivery == "normal" and sentence_emotion in ("chill", "sigh"):
                         sentence_delivery = "soft"
@@ -5039,7 +5043,7 @@ def build_longform_voice_and_srt(
                         "chapter_index": ch_idx,
                         "line": bi,
                         "voice_slot": use_slot,
-                        "emotion": _resolve_emotion_prosody(blk_emotion, disp_txt)[0],
+                        "emotion": _resolve_emotion_prosody(spoken_emotion, disp_txt)[0],
                         "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
                         "anchor_sec": blk.get("anchor_sec"),
                         "visual_highlight": blk.get("visual_highlight"),
@@ -5965,7 +5969,8 @@ def _context_cues(cues, ch, start, end, density, captions, library, blocked, his
         if free(t,d) and not any(t<b and t+d>a for a,b in blocked):
             add(t,d,{k:v for k,v in c.items() if k not in ("reactionSrc","micro","motion")})
     choices = []
-    evidence = rows or [(when(c),str(c.get("label") or "")) for c in cues if c.get("at_sec") is not None]
+    evidence = sorted([*rows, *((when(c), str(c.get("label") or ""))
+                                 for c in cues if c.get("at_sec") is not None)])
     for t,text in evidence:
         low = text.lower()
         for it in library:
@@ -5974,8 +5979,13 @@ def _context_cues(cues, ch, start, end, density, captions, library, blocked, his
                     and not any(t<b and t+1.65>a for a,b in blocked)):
                 choices.append((t,it))
     used = 0
+    reaction_budget = max(1, round(budget * .24))
+    if density in ("rich", "meme") and budget >= 4:
+        reaction_budget = max(2, reaction_budget)
     for t,it in choices:
-        if used>=max(1,round(budget*.24)) or not free(t,1.65):
+        if used >= reaction_budget:
+            break
+        if not free(t,1.65):
             continue
         key = it["id"]
         if t-history.get(key,-100)<24 or t-history.get("_last",-100)<10:
@@ -6378,8 +6388,9 @@ def render_vlog_remotion_overlays(
                         cue_items = pop_items
 
                 # Auto-fill uncovered chapter intervals (especially long chapters or rich mode)
-                cue_items = _context_cues(cue_items,ch,ch_start,min(ch_end,main_en-4),stk_mode,
-                    caption_sentences,library,speaker_busy,reaction_history,str(vd.get("content_vibe","")))
+                blocked = [*speaker_busy, (place_t, place_t + 3.5)]
+                cue_items = _context_cues(cue_items,ch,ch_start,min(ch_end,main_en-4,total_dur-5.5),stk_mode,
+                    caption_sentences,library,blocked,reaction_history,str(vd.get("content_vibe","")))
 
                 prev_stk_end = 0.0
                 for s_i, cue in enumerate(cue_items):
@@ -6421,7 +6432,8 @@ def render_vlog_remotion_overlays(
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
                             },
-                            f"sticker_{c_idx:02d}_{s_i + 1}.webm",
+                            (f"sticker_reaction_{c_idx:02d}_{s_i + 1}.webm" if cue.get("reactionSrc")
+                             else f"sticker_{c_idx:02d}_{s_i + 1}.webm"),
                             stk_t,
                             cue_dur,
                         )
@@ -8551,6 +8563,7 @@ def render_longform_ffmpeg_vlog(
     use_grain = (not bool(disable_vibe_filter)) and bool(vp_prof.get("film_grain"))
     ambient_swell = bool(vp_prof.get("ambient_swell"))
     bgm_rms_db = None
+    bgm_chapter_levels = []
     cues_dict = audio_cues if isinstance(audio_cues, dict) else {}
     punch_zoom_wins = [
         (float(w[0]), float(w[1]))
@@ -9561,10 +9574,25 @@ def render_longform_ffmpeg_vlog(
             if has_bgm_bed:
                 # Measure the music entering the mix after fades, volume and ducking.
                 stem_label = "[bgm_ducked]" if voice_idx is not None else "[bgma]"
+                chapter_ranges = [(ch.get("index") or i, float(ch["start_sec"]), float(ch["end_sec"]))
+                                  for i, ch in enumerate((plan.get("chapters") or [])[:16], 1)
+                                  if ch.get("start_sec") is not None and ch.get("end_sec") is not None
+                                  and float(ch["end_sec"]) - float(ch["start_sec"]) >= 3]
                 for idx, chain in enumerate(filter_parts):
                     if chain.endswith(stem_label):
-                        filter_parts[idx] = (chain[:-len(stem_label)] +
-                            ",astats@openreel_bgm=measure_perchannel=none:measure_overall=RMS_level" + stem_label)
+                        meter = chain[:-len(stem_label)] + (
+                            ",astats@openreel_bgm=measure_perchannel=none:measure_overall=RMS_level")
+                        if chapter_ranges:
+                            meters = "".join(f"[bgm_meter_{i}]" for i in range(len(chapter_ranges)))
+                            meter += f",asplit={1 + len(chapter_ranges)}{stem_label}{meters}"
+                            filter_parts.extend(
+                                f"[bgm_meter_{i}]atrim=start={start:.3f}:end={end:.3f},"
+                                f"astats@openreel_bgm_ch{i}=measure_perchannel=none:measure_overall=RMS_level,anullsink"
+                                for i, (_, start, end) in enumerate(chapter_ranges)
+                            )
+                        else:
+                            meter += stem_label
+                        filter_parts[idx] = meter
                         break
             if a_map:
                 headroom = ",aresample=44100,alimiter=limit=0.84:level=0:latency=1" if vlog_music_mix else ""
@@ -9663,6 +9691,13 @@ def render_longform_ffmpeg_vlog(
             if bgm_sample:
                 value = bgm_sample.group(1)
                 bgm_rms_db = -120.0 if value == "-inf" else round(float(value), 1)
+            if has_bgm_bed:
+                for index, value in re.findall(
+                        r"\[astats@openreel_bgm_ch(\d+) [^\r\n]*\] RMS level dB: (-inf|-?\d+(?:\.\d+)?)",
+                        p_fin.stderr or ""):
+                    chapter = chapter_ranges[int(index)][0]
+                    level = -120.0 if value == "-inf" else round(float(value), 1)
+                    bgm_chapter_levels.append({"chapter": chapter, "rms_dbfs": level})
             part_dur = float(probe_duration(ffprobe_bin, part_output_mp4) or 0.0) if part_output_mp4.is_file() else 0.0
             if part_dur <= 0.2:
                 part_output_mp4.unlink(missing_ok=True)
@@ -9692,6 +9727,9 @@ def render_longform_ffmpeg_vlog(
     audio_mix = _measure_vlog_mix(ffmpeg_bin, output_mp4) if keep_clip_audio or _voice_fin_d or bgm_path else None
     if bgm_rms_db is not None:
         audio_mix = {**(audio_mix or {}), "bgm_rms_dbfs_after_duck": bgm_rms_db}
+    if bgm_chapter_levels:
+        audio_mix = {**(audio_mix or {}), "bgm_chapters_after_duck": sorted(
+            bgm_chapter_levels, key=lambda item: item["chapter"])}
     return {
         "cached_segments": cached_segments,
         "ok": True,

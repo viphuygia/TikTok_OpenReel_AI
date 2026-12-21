@@ -109,9 +109,11 @@ def review(api, args, images):
     result = catalog.pick(row, {"duration_sec","width","height","size_mb","av_audit","thumbnail_ready","review_360_status"})
     if mode == "metrics":
         meta = row.get("render_meta") or {}
-        result["rendered"] = catalog.pick(meta,catalog.SAFE | {"ai_source","audio_mix","title","bgm_reason"})
+        result["rendered"] = catalog.pick(
+            meta, catalog.SAFE | {"ai_source","audio_mix","title","bgm_reason",
+                                  "stickers_count","custom_reactions_count","speaker_pop_count"})
         result["coverage"] = catalog.pick(meta.get("narration_coverage"),
-                {"long_gaps","missing_turns","voice_rates","broll_pct","target_pct","timeline_pct","placed_blocks","scripted_blocks","ai_sec","eligible_sec","target_met","chapters"})
+                {"long_gaps","missing_turns","voice_rates","broll_pct","target_pct","timeline_pct","placed_blocks","scripted_blocks","ai_sec","eligible_sec","target_met","chapters","quality_flags","speakers","sfx_events_mixed"})
         cov = result["coverage"]
         if isinstance(cov.get("scripted_blocks"),int) and isinstance(cov.get("placed_blocks"),int):
             cov["missing_count"] = cov["scripted_blocks"]-cov["placed_blocks"]

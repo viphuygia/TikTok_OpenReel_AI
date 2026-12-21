@@ -268,6 +268,27 @@ def measure_narration(
     }
 
 
+def narration_quality_flags(measured):
+    """Use measured placement before the expensive video pass."""
+    if not measured:
+        return []
+    flags = []
+    if measured.get("scripted_blocks", 0) and not measured.get("placed_blocks"):
+        flags.append({"code": "no_narration_placed"})
+    elif (measured.get("target_pct") and (measured.get("timeline_pct") or 0) < 15
+          and measured.get("timeline_sec", 0) >= 60):
+        flags.append({"code": "low_narration_share", "pct": measured.get("timeline_pct") or 0})
+    for gap in measured.get("long_gaps") or []:
+        duration = gap["end_sec"] - gap["start_sec"]
+        if duration >= 30:
+            flags.append({"code": "protected_original_audio" if gap["protected_sec"] >= duration * .75
+                          else "long_narration_gap", **gap})
+    for row in measured.get("chapters") or []:
+        if row["eligible_sec"] >= 10 and row["ai_sec"] <= 0:
+            flags.append({"code": "chapter_without_narration", "chapter": row["index"]})
+    return flags
+
+
 _EMPTY_COMMENTARY = re.compile(
     r"(?:mới đổi góc.{0,32}(?:màu trắng|mờ|nhòe)|"
     r"(?:đổi góc|góc kế|góc khác).{0,25}(?:thấy được gì|nhìn ra gì|rõ hơn không)|"

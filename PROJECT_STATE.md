@@ -5,6 +5,14 @@
 
 ---
 
+## Longform · Kiểm tra nguồn khi hậu kỳ và báo cáo lời dẫn
+
+- Bản dựng đã lưu kiểm tra clip theo project sở hữu cảnh. Trailer bị chặn nếu nguồn bên tập sau đã mất, đổi quyền hoặc trùng dữ liệu với clip đã loại. Giữ giới hạn hiện tại với bản đã mã hóa lại.
+- Trước render, thống kê lời đã đặt báo trường hợp không có lời dẫn, chương có B-roll bỏ trống và khoảng dài bị chiếm bởi tiếng gốc. Tự động vẫn theo chính sách duyệt đã chọn. MCP đọc thêm báo cáo chất lượng, số câu từng giọng và số SFX đã phối.
+- Nhật ký so với khoảng mục tiêu ±10% và đánh dấu lệch trên 20%, giữ mốc mềm. Thử xếp hạng cảnh theo số từ nhận diện làm giảm chỗ lồng tiếng của YEP, nên giữ cơ chế chọn cảnh hiện tại.
+- Câu chốt hài dùng biểu cảm tập trung cuối lượt nói. Sticker giàu có thêm cơ hội dùng asset được đánh dấu và khớp ngữ cảnh. Phối âm đo mức nhạc nền sau Auto-Duck theo chương. Tuyển ảnh từng clip bỏ thêm ảnh gần trùng với ảnh đã ẩn, khoảng so sánh tối đa 8 giây.
+- Chưa có bằng chứng nghe bản dựng mới của YEP để xác nhận khoảng thiếu lời 83 giây đã hết. Các đoạn có tín hiệu giọng nói mà không đủ bằng chứng phân biệt nội dung và tiếng nền vẫn được bảo vệ.
+
 ## Longform · Dành chỗ lời dẫn và phối lại checkpoint
 
 - Turbo + Auto-Duck ở chế độ sát mốc có thể bỏ nguyên trích đoạn rời từ clip dài xuất hiện nhiều lần, giữ ít nhất ba lần xuất hiện của nguồn nếu chọn cắt thoại. Giữ nguyên đoạn dính sát nhau và quy tắc cắt người dùng. Giữ khoảng dành cho B-roll khi thời lượng cho phép, ưu tiên giữ nguyên các câu gốc còn trong timeline.
