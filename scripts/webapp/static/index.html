@@ -635,7 +635,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
             <div class="flex items-center gap-2 text-emerald-200">
               <span class="shrink-0">🎙️ Âm gốc:</span>
-              <select id="longform-clip-audio-mode" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-emerald-500/40 px-2 py-1 text-[11px] text-emerald-100">
+              <select id="longform-clip-audio-mode" onchange="rememberClipAudio(this.value)" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-emerald-500/40 px-2 py-1 text-[11px] text-emerald-100">
                 <option value="auto_duck" selected>🎙️ Giữ âm gốc (Auto-Duck khi AI nói)</option>
                 <option value="flexible">✨ Flexible · AI dẫn, giữ tiếng hiện trường</option>
                 <option value="raw_full">🔊 Giữ nguyên âm gốc 100% (Không dìm)</option>
@@ -4746,7 +4746,7 @@
       state.editingOutput = null;
       state.activeConfigProjId = '';
       state.longformTimelines.clear();
-      state.projConfigMap = {};
+      state.projConfigMap = {}; state.clipAudioSelections = Object.create(null);
       syncSettingsTransferActions();
       if (result.restart_required) return;
       settingsTransfer.firstRun = true;
@@ -8765,6 +8765,43 @@
       </div>`;
     }
 
+    function rememberClipAudio(mode) {
+      const pid = state.activeConfigProjId || getActiveModalProjectId();
+      if (!pid || state.editingQueueJob) return;
+      state.clipAudioSelections[pid] = longformAudio({clip_audio_mode: mode});
+      if (state.projConfigMap[pid]) Object.assign(state.projConfigMap[pid], state.clipAudioSelections[pid]);
+    }
+
+    function longformAudio(...sources) {
+      // An old “keep” bit cannot distinguish Auto-Duck, Flexible and raw_full.
+      for (const cfg of sources) {
+        const mode = cfg?.clip_audio_mode;
+        if (['auto_duck', 'flexible', 'raw_full', 'off'].includes(mode)) {
+          const muted = mode === 'off' || (mode === 'auto_duck' && cfg.keep_clip_audio === false);
+          return {clip_audio_mode: muted ? 'off' : mode, keep_clip_audio: !muted};
+        }
+        if (cfg?.keep_clip_audio === false) return {clip_audio_mode: 'off', keep_clip_audio: false};
+      }
+      return {clip_audio_mode: 'auto_duck', keep_clip_audio: true};
+    }
+
+    function longformAudioLabel(cfg, output = false) {
+      if (!cfg) return '';
+      const mode = longformAudio(cfg).clip_audio_mode;
+      const coverage = cfg.narration_coverage;
+      const v3 = cfg.flexible_audio_version === 3 || coverage?.target_basis === 'timeline' || (!output && !cfg.resume_from_checkpoint);
+      const label = {flexible: v3 ? 'Flexible V3' : 'Flexible', auto_duck: 'Auto-Duck',
+        raw_full: 'Âm gốc 100%', off: 'Tắt âm gốc'}[mode];
+      if (!cfg.clip_audio_mode && cfg.keep_clip_audio !== false) return 'Âm gốc chưa xác nhận chế độ';
+      const wanted = cfg.requested_clip_audio_mode || cfg.origin_req?.clip_audio_mode;
+      const mismatch = output && wanted && wanted !== mode;
+      const pace = cfg.pacing_preset || cfg.origin_req?.pacing_preset;
+      const turbo = pace === 'turbo' && !cfg.mute_voice;
+      const goal = !output && turbo ? (mode === 'flexible' && !cfg.resume_from_checkpoint ? ' · 65–80% toàn clip'
+        : mode === 'auto_duck' ? ' · 75% B-roll' : '') : '';
+      return (mismatch ? '⚠ Khác lựa chọn ' + wanted + ' · ' : '') + '🎙 ' + label + (turbo ? ' · Dồn dập' : '') + goal;
+    }
+
     function narrationCoverageLabel(coverage) {
       if (coverage?.target_pct == null) return '';
       if (coverage.target_basis === 'timeline' && Number.isFinite(coverage.timeline_pct)) {
@@ -9080,6 +9117,7 @@
                 <span class="mono text-zinc-400">#${idx + 1}</span>
                 <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${isL ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span>
                 ${intrBadge}
+                ${isL ? `<span class="break-words text-cyan-200">${escapeHtml(longformAudioLabel(qItem))}</span>` : ''}
                 ${metaBadges}
                 ${isL && qItem.can_apply_original ? `<span class="text-zinc-300">${qItem.disable_vibe_filter ? '🌿 Màu gốc' : '🎨 Màu Vibe'}</span>` : ''}
                 <span class="text-zinc-200 font-medium truncate">${escapeHtml(qItem.project_name || qItem.project_id)}</span>
@@ -9617,6 +9655,9 @@
     }
 
     async function saveAutoPipelineDefaults() {
+      if (state.pipelineCategory === 'long_vlog' && state.longformTimelineProjectId !== (state.activeConfigProjId || getActiveModalProjectId())) {
+        return toast('Đợi tải xong cấu hình Project trước khi lưu mặc định.', 'warn');
+      }
       const btn = document.getElementById('btn-save-pipeline-defaults');
       const pid = state.activeConfigProjId || state.activeProjectId || '_defaults';
       const fullCfg = captureCurrentModalConfig(pid) || {};
@@ -9628,8 +9669,7 @@
         target_duration_sec: fullCfg.target_duration_sec,
         auto_fit_duration: fullCfg.auto_fit_duration,
         close_duration: fullCfg.close_duration,
-        keep_clip_audio: fullCfg.keep_clip_audio,
-        clip_audio_mode: fullCfg.clip_audio_mode,
+        ...longformAudio({clip_audio_mode: document.getElementById('longform-clip-audio-mode').value}),
         auto_render_360p: fullCfg.auto_render_360p,
         content_vibe: fullCfg.content_vibe,
         pacing_preset: fullCfg.pacing_preset,
@@ -9699,7 +9739,9 @@
         receipt.hidden = false;
         receipt.querySelector('summary').textContent = 'Đã lưu ' + Object.keys(res.defaults || {}).length + ' thông số mặc định · Xem chi tiết';
         receipt.querySelector('pre').textContent = JSON.stringify(res.defaults || {}, null, 2);
-        toast('Đã lưu mặc định. Âm lượng nhạc và chế độ âm thanh chi tiết nằm ngoài bộ mặc định.', 'success');
+        if (state.pipelineCategory === 'long_vlog' && res.defaults?.clip_audio_mode !== defaultsPayload.clip_audio_mode) {
+          toast('Máy chủ chưa lưu đúng chế độ âm gốc. Hãy kiểm tra phiên bản ứng dụng.', 'warn');
+        } else toast('Đã lưu mặc định. Âm lượng nhạc được lưu riêng.', 'success');
       } catch (e) {
         toast(e.message, 'error');
       } finally {
@@ -9774,8 +9816,10 @@
       if (state.pipelineCategory === 'long_vlog') {
         await syncLongformProjectsUi();
         if (!preferredProjectId && state._globalPipelineDefaults) {
-          applyModalConfigToDom(_stripProjectPrivacyFields(state._globalPipelineDefaults));
           const pid = state.activeConfigProjId || getActiveModalProjectId();
+          const audio = longformAudio(state.clipAudioSelections[pid], state.projConfigMap[pid],
+            {clip_audio_mode: document.getElementById('longform-clip-audio-mode').value}, state._globalPipelineDefaults);
+          applyModalConfigToDom({..._stripProjectPrivacyFields(state._globalPipelineDefaults), ...audio});
           if (pid && state.facePrivacyMap[pid]?.config) {
             _applyFaceConfigToModalDom(pid, state.facePrivacyMap[pid].config);
           } else if (pid) {
@@ -9973,7 +10017,10 @@
         return;
       }
       await loadAutoPipelineDefaults(true);
-      if (state._globalPipelineDefaults) applyModalConfigToDom(state._globalPipelineDefaults);
+      if (state._globalPipelineDefaults) {
+        applyModalConfigToDom(state._globalPipelineDefaults);
+        if (state.pipelineCategory === 'long_vlog') rememberClipAudio(document.getElementById('longform-clip-audio-mode').value);
+      }
       toast('↺ Đã xóa nháp tạm và nạp lại cấu hình mặc định.', 'info');
     }
 
@@ -10792,6 +10839,7 @@
           const jobPayload = {
             ...basePayload,
             ...pc,
+            ...longformAudio(basePayload.project_configs[pid], pc, basePayload),
             disable_vibe_filter: basePayload.project_configs[pid]?.disable_vibe_filter ?? pc.disable_vibe_filter ?? basePayload.disable_vibe_filter,
             pipeline_category: 'long_vlog',
             project_id: pid,
@@ -10900,6 +10948,7 @@
                 <button type="button" onclick="removeAutoQueueItem(${idx})" class="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/35 text-rose-300">✕</button>
               </div>
             </div>
+            ${isL ? `<div class="text-[11px] text-cyan-200 break-words">${escapeHtml(longformAudioLabel(pay))}</div>` : ''}
             ${linkNote}
           </div>`;
       }).join('');
@@ -11102,7 +11151,7 @@
       }
       const changesTimeline = Object.keys(updates).some(key => [
         'ordered_clips', 'target_duration_sec', 'auto_fit_duration', 'close_duration', 'aspect_ratio', 'quality_preset',
-        'content_vibe', 'pacing_preset', 'cut_pace', 'overview_enabled', 'overview_mode', 'overview_duration_sec',
+        'content_vibe', 'pacing_preset', 'cut_pace', 'clip_audio_mode', 'overview_enabled', 'overview_mode', 'overview_duration_sec',
         'trailer_enabled', 'trailer_next_project_id', 'trailer_clip_rels', 'trailer_label',
       ].includes(key));
       if (qCtx.sourceType !== 'local' && qCtx.initial.pipeline_category === 'long_vlog'
@@ -11254,6 +11303,7 @@
         const baseJobPayload = {
           ...basePayload,
           ...pc,
+          ...(isLong ? longformAudio(basePayload.project_configs[pid], pc, basePayload) : {}),
           disable_vibe_filter: basePayload.project_configs[pid]?.disable_vibe_filter ?? basePayload.disable_vibe_filter,
           project_id: pid,
           project_ids: [pid],
@@ -11328,7 +11378,7 @@
     state.longformTimelineProjectId = '';
     state.longformPageRequest = 0;
     state.longformPerProject = {};
-    state.projConfigMap = {};
+    state.projConfigMap = {}; state.clipAudioSelections = Object.create(null);
     state.activeConfigProjId = '';
     state.facePrivacyMap = {};
     state.currentFaceBlurIds = [];
@@ -11536,6 +11586,7 @@
         plate_blur_ids: Array.isArray(state.currentPlateBlurIds) ? [...state.currentPlateBlurIds] : [],
       };
       state.projConfigMap[pid] = cfg;
+      if (isLong) delete state.clipAudioSelections[pid];
       return cfg;
     }
 
@@ -11572,7 +11623,7 @@
       setVal('longform-quality', cfg.quality_preset);
       setChk('chk-longform-autofit', cfg.auto_fit_duration);
       setChk('chk-longform-close', cfg.close_duration ?? (!state.editingQueueJob && !cfg.auto_fit_duration));
-      const camVal = cfg.clip_audio_mode || (cfg.keep_clip_audio === false ? 'off' : 'auto_duck');
+      const camVal = longformAudio(cfg).clip_audio_mode;
       setVal('longform-clip-audio-mode', camVal);
       if (cfg.bgm_volume !== undefined && cfg.bgm_volume !== null) setVal('auto-bgm-volume', String(cfg.bgm_volume));
       if (cfg.vlog_title !== undefined) setVal('longform-title', cfg.vlog_title);
@@ -11737,8 +11788,7 @@
         portrait_landscape_overrides: savedCfg.portrait_landscape_overrides || {},
         close_duration: savedCfg.close_duration ?? base.close_duration ?? true,
         auto_fit_duration: savedCfg.auto_fit_duration !== undefined ? !!savedCfg.auto_fit_duration : !!base.auto_fit_duration,
-        keep_clip_audio: savedCfg.keep_clip_audio !== undefined ? !!savedCfg.keep_clip_audio : (base.keep_clip_audio !== undefined ? !!base.keep_clip_audio : true),
-        clip_audio_mode: savedCfg.clip_audio_mode ?? (savedCfg.keep_clip_audio === undefined ? base.clip_audio_mode : undefined),
+        ...longformAudio(state.clipAudioSelections[pid], savedCfg, state._globalPipelineDefaults, base),
         face_blur_enabled: hasSavedFp ? !!fpCfg.enabled : false,
         face_blur_mode: (hasSavedFp ? fpCfg.mode : '') || 'blur_selected',
         face_blur_style: (hasSavedFp ? fpCfg.style : '') || 'emoji',
@@ -12824,10 +12874,7 @@
         if (qEl && cfg.quality_preset) qEl.value = cfg.quality_preset;
         if (afEl && cfg.auto_fit_duration !== undefined) afEl.checked = !!cfg.auto_fit_duration;
         document.getElementById('chk-longform-close').checked = cfg.close_duration ?? !cfg.auto_fit_duration;
-        if (kaEl) {
-          if (cfg.clip_audio_mode) kaEl.value = cfg.clip_audio_mode;
-          else if (cfg.keep_clip_audio !== undefined) kaEl.value = cfg.keep_clip_audio ? 'auto_duck' : 'off';
-        }
+        if (kaEl) kaEl.value = longformAudio(state.clipAudioSelections[pid], state.projConfigMap[pid], cfg, state._globalPipelineDefaults).clip_audio_mode;
         if (bvEl && cfg.bgm_volume !== undefined && cfg.bgm_volume !== null) bvEl.value = String(cfg.bgm_volume);
         if (cfg.overview_enabled !== undefined) {
           const el = document.getElementById('chk-overview-enabled');
@@ -13262,6 +13309,8 @@
           delete cloned.total_duration_sec;
           if (isLongVlog) {
             cloned.ordered_clips = getLongformClipOrder(pid);
+            Object.assign(cloned, pid === displayedProject ? {clip_audio_mode, keep_clip_audio}
+              : longformAudio(state.clipAudioSelections[pid], pc, state._globalPipelineDefaults));
             if (pid === displayedProject || cloned.disable_vibe_filter == null) cloned.disable_vibe_filter = disable_vibe_filter;
           }
           if (isLongVlog && pid === displayedProject && pid === state.longformTimelineProjectId) {
@@ -17359,6 +17408,7 @@
                       </div>
                       <div class="text-[11px] text-zinc-400">Ảnh bìa ${o.thumbnail_ready ? '✓' : '—'} · Nội dung đăng ${o.render_meta?.social_title && o.render_meta?.social_description ? '✓' : '—'} · Cấu hình bản xuất ${o.render_meta?.has_render_snapshot || o.render_meta?.origin_req ? '✓' : 'chưa xác nhận'}</div>
                       <div class="font-medium text-zinc-100 truncate" title="${escapeHtml(o.name)}">${escapeHtml(o.name)}</div>
+                      ${galleryClipKind(o) === 'Clip dài' ? `<div class="text-[11px] text-cyan-200 break-words">${escapeHtml(longformAudioLabel(o.render_meta, true))}</div>` : ''}
                       ${narrationCoverageLabel(o.render_meta?.narration_coverage) ? `<div class="text-[11px] text-zinc-300">${escapeHtml(narrationCoverageLabel(o.render_meta.narration_coverage))}</div>` : ''}
                       <div class="flex items-center justify-between gap-1.5 text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-lg px-2 py-1">
                         <span class="truncate">${o.render_meta ? `🎙️ ${escapeHtml(o.render_meta.voice_preset || '')} · 🎵 ${escapeHtml((o.render_meta.bgm_track || '').replace('bgm_', '').replace('.wav', ''))}` : 'Chưa có thông tin giọng và nhạc'}</span>

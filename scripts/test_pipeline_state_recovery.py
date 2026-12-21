@@ -8,6 +8,49 @@ from webapp import app as web_app
 
 
 class PipelineStateRecoveryTest(unittest.TestCase):
+    def test_audio_defaults_and_short_save(self):
+        with patch.object(web_app, "FILE_GLOBAL_PIPELINE_DEFAULTS", self.root/"defaults.json"), patch.object(web_app, "load_config", return_value={}):
+            for mode in ("auto_duck","off","raw_full","flexible"):
+                web_app.api_save_pipeline_defaults({"pipeline_category":"long_vlog","clip_audio_mode":mode})
+                cfg = web_app.api_get_pipeline_defaults()["defaults"]
+                self.assertEqual(cfg["clip_audio_mode"], mode)
+                self.assertEqual(cfg["keep_clip_audio"], mode != "off")
+            web_app.api_save_pipeline_defaults({"pipeline_category":"short_tiktok","clip_audio_mode":"off"})
+            self.assertEqual(web_app.api_get_pipeline_defaults()["defaults"]["clip_audio_mode"],"flexible")
+            with self.assertRaises(web_app.HTTPException):
+                web_app.api_save_pipeline_defaults({"clip_audio_mode":"invalid"})
+
+    def test_audio_per_project_and_vibe_queue(self):
+        vibes = ["vlog_genz","detective_mystery","creative_internet","couple_debate"]
+        projects = {"first":{"keep_clip_audio":True}, "second":{"clip_audio_mode":"auto_duck"},
+                    "third":{"keep_clip_audio":False}, "last":{"clip_audio_mode":"raw_full"}}
+        req = web_app.OneClickPipelineReq(pipeline_category="long_vlog", target_duration_sec=120,
+            content_vibes=vibes, pacing_preset="turbo", clip_audio_mode="flexible", keep_clip_audio=True,
+            project_ids=list(projects), project_configs=projects)
+        with patch.object(web_app,"_series_project_path",return_value=None), patch.object(web_app,"get_project_root", return_value=self.root):
+            jobs = web_app._expand_req_to_queue_jobs(req, {k:{} for k in projects})
+            self.assertEqual(len(jobs),16)
+            for i, mode in enumerate(("flexible","auto_duck","off","raw_full")):
+                group = jobs[i*4:i*4+4]
+                self.assertEqual([j["req"].content_vibe for j in group],vibes)
+                for job in group:
+                    summary = web_app._job_summary(job)
+                    self.assertEqual(summary["clip_audio_mode"],mode)
+                    self.assertEqual(summary["keep_clip_audio"], mode != "off")
+                    self.assertEqual(summary["pacing_preset"],"turbo")
+            _, queued = web_app._build_queue_job_req(req, {"project_id":"last","clip_audio_mode":"off"})
+            self.assertFalse(queued.keep_clip_audio)
+            self.assertEqual(req.clip_audio_mode,"flexible")
+
+    def test_redirected_windows_log_can_write_edge_retry(self):
+        import io
+        data = io.BytesIO()
+        message = "[LongForm Edge-TTS Retry 1/2] Đợi 1.5s rồi thử lại..."
+        with io.TextIOWrapper(data, encoding="cp1252") as stream:
+            web_app._configure_server_log(stream)
+            print(message, file=stream)
+            self.assertEqual(data.getvalue().decode("utf-8").strip(), message)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -41,6 +84,38 @@ class PipelineStateRecoveryTest(unittest.TestCase):
             FILE_PIPELINE_QUEUE_STATE=self.queue_file,
             FILE_PIPELINE_QUEUE_STATE_BACKUP=self.queue_backup,
         )
+
+    def test_only_resume_matching_words_for_same_job_and_timeline(self):
+        plan = {"flexible_audio_version":3, "segments":[{"end":10}]}
+        script = {"chapters":[{"index":1,"narration_blocks":[{"text":"Mở đầu"}]}]}
+        inputs = {"product_note":"abc"}
+        job = {"id":"abc"}
+        plan["step2_key"] = web_app._step2_key(script, job["id"], [plan, inputs])
+        matches = web_app._step2_matches
+        self.assertTrue(matches(script, plan, job, inputs))
+        self.assertFalse(matches(script, plan, {"id":"other"}, inputs))
+        self.assertFalse(matches(script, plan, job, {}))
+        self.assertFalse(matches({}, plan, job, inputs))
+        self.assertFalse(matches(script, dict(plan,segments=[]), job, inputs))
+        self.assertFalse(matches(script, dict(plan,flexible_audio_version=2), job, inputs))
+
+    def test_legacy_line_error_checks_script_and_time(self):
+        entry = {"detail":"'line'", "job_id":"test1", "created_at":"2020-01-01 00:00:00",
+                 "updated_at":"2099-01-01 00:00:00"}
+        plan = {"flexible_audio_version":3,"_director_cut_applied":True}
+        script = {"overview_hook":"Intro","chapters":[{"narration_blocks":[{"text":"Hello"}]}]}
+        (self.root/"_lf_step1_plan.json").write_text(json.dumps(plan))
+        (self.root/"longform_chapters.json").write_text(json.dumps(script))
+        words = self.root/"kich_ban_hien_thi.md"
+        words.write_text("Hello")
+        key = web_app._legacy_step2_key(entry,self.root)
+        self.assertTrue(key)
+        retry = dict(entry, detail="'charmap' codec can't encode characters in position 30-31: character maps to <undefined>")
+        self.assertEqual(web_app._legacy_step2_key(retry, self.root), key)
+        self.assertTrue(web_app._step2_matches(script,plan,{"id":"test1","legacy_step2_key":key},{}))
+        self.assertIsNone(web_app._legacy_step2_key(dict(entry,updated_at=entry["created_at"]),self.root))
+        words.write_text("different")
+        self.assertIsNone(web_app._legacy_step2_key(entry,self.root))
 
     def test_write_text_durable_calls_fsync_and_writes_utf8(self):
         target = self.root / "nested" / "state.json"

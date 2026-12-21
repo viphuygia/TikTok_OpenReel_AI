@@ -26,6 +26,11 @@ def resolve(api, pid, options, draft=None):
     cfg.update(face_blur_ids=privacy.get("selected_face_ids") or [], plate_blur_ids=privacy.get("selected_plate_ids") or [])
     if opts["pipeline_category"] == "long_vlog":
         prev = api._read_longform_config(root)
+        if "clip_audio_mode" not in opts:
+            if prev.get("clip_audio_mode") or prev.get("keep_clip_audio") is False:
+                cfg.update(api._longform_audio_settings(prev))
+            elif defaults.get("clip_audio_mode"):
+                cfg.update(api._longform_audio_settings(defaults))
         cfg.update(catalog.pick(prev, {"ordered_clips","series_episode_focus","series_shared_brief","product_note",
                                       "trailer_next_project_id","trailer_label","prev_project_id"}))
     intent.apply(api,cfg,opts,key)

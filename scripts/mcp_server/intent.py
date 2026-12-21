@@ -160,7 +160,8 @@ def preflight(timeline, script, protect=True):
         blocks = [{"line":i,"duration":max(.5,len(b["text"].split())/4.5)}
                   for i,b in enumerate(c["narration_blocks"],1)]
         anchors = {r["line"]:r for r in evidence["matches"] if r["chapter"]==idx}
-        placed,_,missing = schedule_dense(blocks,[],anchors,start,end,speech)
+        placed,_,missing = schedule_dense(blocks,[],anchors,start,end,speech,
+                                        prefer_visual=timeline.get("flexible_audio_version") == 3)
         free = sum(b-a for a,b in gaps)
         result.append(dict(chapter=idx, available_sec=round(free,2),windows=gaps[:16], turns=len(blocks),
                            evidence_outside_cut=[r["line"] for r in evidence["review"] if r["chapter"]==idx],

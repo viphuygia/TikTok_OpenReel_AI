@@ -10,6 +10,38 @@ from narration_coverage import (
 
 
 class DensityTests(unittest.TestCase):
+    def test_whole_timeline_shortfall_even_when_every_chapter_passes(self):
+        from narration_coverage import needs_fill, fill_improves, flexible_budget, prune_narration
+        row = {"index": 1, "coverage_pct": 71, "gaps": []}
+        old = dict(target_basis="timeline", target_met=False, target_pct=65, timeline_pct=61.7,
+                   flexible_target_pct=[65,80], placed_blocks=26, chapters=[row], broll_pct=71)
+        self.assertTrue(needs_fill(old, row))
+        self.assertFalse(needs_fill(dict(old, target_basis="broll"), row))
+        new = dict(old, timeline_pct=66, target_met=True, placed_blocks=27)
+        self.assertFalse(needs_fill(new, row))
+        self.assertTrue(fill_improves(old, new))
+        self.assertFalse(fill_improves(old, dict(new, missing_turns=[[1,1]])))
+        self.assertFalse(fill_improves(old, dict(new, timeline_pct=60, broll_pct=80)))
+        plan = {"chapters":[dict(index=1,start_sec=0,end_sec=120)], "main_window":[0,120],
+                "target_duration_sec":120}
+        self.assertGreater(flexible_budget(plan,"turbo",[],True,5.3)[1]["target_words"],
+                           flexible_budget(plan,"turbo",[],True)[1]["target_words"])
+        script = {"chapters":[{"index":1,"narration_blocks":[{},{}]}]}
+        alignment = {"matches":[{"chapter":1,"line":2}], "contextual":[{"chapter":1,"line":1}],
+                     "checked_lines":2}
+        prune_narration(script, alignment, lambda ch,line,b: line == 1)
+        self.assertEqual(alignment["checked_lines"], 1)
+        self.assertEqual(alignment["matches"][0]["line"], 1)
+
+    def test_leave_room_for_visual_turn_and_protected_audio(self):
+        blocks = [dict(line=i,duration=2) for i in (1,2)]
+        placed, _, conflict = schedule_dense(blocks, [(1,6,2)], {2:dict(shown_sec=5,end_sec=7)},
+                                             0, 14, [(0,1)], prefer_visual=True)
+        self.assertFalse(conflict)
+        self.assertEqual(len(placed),2)
+        self.assertGreaterEqual(placed[0][1],1)
+        self.assertLessEqual(placed[1][1]+2,7.3)
+
     def test_flexible_v3_speaks_across_dialogue_except_explicit_overrides(self):
         from narration_coverage import flexible_budget, flexible_status
 

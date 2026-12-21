@@ -225,7 +225,7 @@ def voice_rates(blocks):
             for slot, (count, duration) in totals.items() if duration > 0 and slot in (0,1)}
 
 
-def schedule_dense(blocks, baseline, matches, start, end, protected):
+def schedule_dense(blocks, baseline, matches, start, end, protected, *, prefer_visual=False):
     """Pack complete turns in order. Prefer an anchor only if later turns still fit."""
     gaps = free_windows(protected, start, end)
     desired = {line: at for line, at, _ in baseline}
@@ -241,6 +241,34 @@ def schedule_dense(blocks, baseline, matches, start, end, protected):
                 break
     placed, rejected = [], []
     crowded = len(latest) < len(blocks)
+    if prefer_visual and not crowded:
+        # Reserve room before a visual cue without sacrificing an earlier complete turn.
+        earliest = {}
+        cursor = start
+        for block in blocks:
+            for left, right in gaps:
+                at = max(cursor, left)
+                if at + block["duration"] <= right:
+                    earliest[block["line"]] = at
+                    cursor = at + block["duration"] + .18
+                    break
+        cursor = end
+        for block in reversed(blocks):
+            line, length = block["line"], block["duration"]
+            match = matches.get(line)
+            if line not in earliest:
+                break
+            limit = min(latest[line], cursor-length)
+            if match:
+                limit = min(limit, max(match["shown_sec"]-.8, match["end_sec"]+.3-length))
+            # Even an unreachable anchor must keep the reservation for the next line.
+            latest[line] = earliest[line]
+            for left, right in reversed(gaps):
+                at = min(limit, right-length)
+                if at >= max(left, earliest[line]):
+                    latest[line] = at
+                    break
+            cursor = latest[line] - .18
     cursor = start
     for block in blocks:
         line, length = block["line"], block["duration"]
@@ -279,6 +307,10 @@ def schedule_dense(blocks, baseline, matches, start, end, protected):
         before, after = at-left, right-at-length
         if 0 < before < MIN_FILL_SECONDS and 0 <= after < MIN_FILL_SECONDS and before+after >= MIN_FILL_SECONDS:
             placed[i] = (line, left, length)
+    if prefer_visual:
+        original = schedule_dense(blocks, baseline, matches, start, end, protected)
+        if len(placed) < len(original[0]) or len(rejected) >= len(original[2]):
+            return original
     return placed, sum(abs(at-desired.get(line,at))>.08 for line,at,_ in placed), rejected
 
 
@@ -293,7 +325,35 @@ def flexible_status(spoken, duration, pacing):
             "target_met": seconds >= duration * low / 100 if duration else None}
 
 
-def flexible_budget(plan, pacing, protected, tight):
+def needs_fill(coverage, row):
+    if row["coverage_pct"] is None:
+        return False
+    if coverage.get("target_basis") == "timeline":
+        return coverage.get("target_met") is False
+    return row["coverage_pct"] < (coverage.get("target_pct") or DENSE_TARGET * 100)
+
+
+def fill_improves(old, new):
+    whole = old.get("target_basis") == "timeline"
+    metric = "timeline_pct" if whole else "broll_pct"
+    before, after = old.get(metric) or 0, new.get(metric) or 0
+    def longest(report):
+        return max((gap["end_sec"] - gap["start_sec"]
+                    for row in report["chapters"] for gap in row["gaps"]), default=0)
+    prev_gap, next_gap = longest(old), longest(new)
+    chapters = {row["index"]: row["coverage_pct"] or 0 for row in old["chapters"]}
+    if whole and (len(new.get("missing_turns", [])) > len(old.get("missing_turns", []))
+                  or after < before or after > old["flexible_target_pct"][1]):
+        return False
+    return (new["placed_blocks"] >= old["placed_blocks"]
+            and (after > before + .5 or (next_gap < prev_gap - 1 and after >= before - .5)
+                 or (whole and not old["target_met"] and new["target_met"]))
+            and next_gap <= prev_gap + 1
+            and all((row["coverage_pct"] or 0) >= chapters.get(row["index"], 0) - 1
+                    for row in new["chapters"]))
+
+
+def flexible_budget(plan, pacing, protected, tight, words_per_sec=4.6):
     chapters = plan["chapters"]
     windows = narration_windows(chapters, plan["main_window"], tight)
     low, high = flexible_target(pacing)
@@ -307,7 +367,7 @@ def flexible_budget(plan, pacing, protected, tight):
         seconds = sum(b-a for a, b in spans) * fraction
         budget[idx] = {
             "target_voice_sec": round(seconds, 1),
-            "target_words": round(seconds * 4.6),
+            "target_words": round(seconds * words_per_sec),
             "target_turns": max(1, round(seconds / 3.5)) if seconds else 0,
             "windows": [[round(a, 1), round(b, 1)] for a, b in spans],
         }
@@ -473,7 +533,20 @@ def prune_narration(script, alignment, discard):
                 {**row, "line": positions[row["chapter"], row["line"]]}
                 for row in alignment.get(key, []) if (row["chapter"], row["line"]) in positions
             ]
+        recount_alignment(script, alignment)
     return removed
+
+
+def recount_alignment(script, alignment):
+    seen = {(str(row["chapter"]), row["line"])
+            for category in ("matches", "review", "contextual") for row in alignment.get(category, [])}
+    counts = {}
+    for chapter, _ in seen:
+        counts[chapter] = counts.get(chapter, 0) + 1
+    alignment.update(checked_by_chapter=counts, checked_lines=len(seen))
+    if seen or alignment.get("status") in ("checked", "partial"):
+        total = sum(len(ch.get("narration_blocks") or []) for ch in script["chapters"])
+        alignment["status"] = "checked" if len(seen) == total else "partial"
 
 
 def repeated_line(value, known):

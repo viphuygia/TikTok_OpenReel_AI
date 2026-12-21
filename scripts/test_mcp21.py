@@ -17,6 +17,22 @@ class Production21(v2.DirectorTests):
     def grant(self):
         self.b.configure_policy(dict(action="grant",hours=8,jobs=1,project_id="demo"))
 
+    def test_audio_project_defaults_and_explicit_override(self):
+        from mcp_server import production
+        defaults = dict(pipeline_category="long_vlog", clip_audio_mode="flexible", keep_clip_audio=True)
+        with patch.object(v2.api, "api_get_pipeline_defaults", return_value={"defaults":defaults}), \
+             patch.object(v2.api, "_read_longform_config", return_value={"keep_clip_audio":True}) as project:
+            self.assertEqual(production.resolve(v2.api,"demo",self.opts).clip_audio_mode,"flexible")
+            project.return_value = {"keep_clip_audio":False}
+            muted = production.resolve(v2.api,"demo",self.opts)
+            self.assertEqual(muted.clip_audio_mode, "off")
+            self.assertFalse(muted.keep_clip_audio)
+            project.return_value = {"clip_audio_mode":"raw_full"}
+            self.assertEqual(production.resolve(v2.api,"demo",self.opts).clip_audio_mode, "raw_full")
+            selected = production.resolve(v2.api,"demo",dict(self.opts,clip_audio_mode="auto_duck"))
+            self.assertEqual(selected.clip_audio_mode, "auto_duck")
+            self.assertTrue(selected.keep_clip_audio)
+
     def test_discovery_by_scope(self):
         b = self.b
         for disabled in (set(), {"assets"}, {"assets","internet"}, {"internet"},

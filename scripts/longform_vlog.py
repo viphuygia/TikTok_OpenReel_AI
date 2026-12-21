@@ -2840,6 +2840,7 @@ def generate_longform_chapter_script(
     cli_retry_caller: Any = None,
     record_api_call: Any = None,
     keep_original_speech_for_coverage: bool = True,
+    words_per_sec: float = 4.6,
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -3250,13 +3251,15 @@ def generate_longform_chapter_script(
         else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, tham khảo {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
     )
     if flexible_v3:
-        budgets = flexible_budget(plan, eff_pacing, protected, bool(vp_prof.get("tight_pacing")))
+        budgets = flexible_budget(plan, eff_pacing, protected, bool(vp_prof.get("tight_pacing")), words_per_sec)
         low, high = flexible_target(eff_pacing)
         pacing_prompt_rule = f"- Nhịp {eff_pacing}. Tham khảo {low}–{high}% lời dẫn trên toàn video.\n"
         _narration_density_rule = (
             f"- Thời gian, số từ và số lượt tham khảo từng chương: {budgets}. "
             "windows là khoảng được dẫn tính bằng giây trên timeline. Viết nhiều lượt trong mỗi khoảng dài, "
             "nối tình huống, kể một mạch qua nhiều cảnh, có thể phát triển ý từ Brief. "
+            "Câu chỉ người, vật hay hành động cụ thể phải ngắn và vừa thời gian hiện hình. "
+            "Các lượt kể dài dùng ý liên kết theo chương, không mô tả chi tiết ngoài cảnh. "
             "Khi đối thoại, giữ trọn nhịp mở, đáp và chốt. Tránh lặp ý hay bịa sự kiện để đủ số từ.\n"
         )
     elif eff_pacing == "turbo":
@@ -4115,7 +4118,7 @@ def _synth_edge_tts_wav(text: str, out_wav: Path, voice: str, rate: str, pitch: 
         mp3_p.unlink(missing_ok=True)
         return out_wav.exists() and out_wav.stat().st_size > 1000
     except Exception as exc:
-        print(f"[LongForm TTS] Edge-TTS error: {exc}")
+        print(f"[LongForm TTS] Edge-TTS error: {type(exc).__name__}: {exc}", flush=True)
         return False
 
 
@@ -5011,6 +5014,20 @@ def build_longform_voice_and_srt(
         if tr_txt:
             extra_teaser_blocks.append((999, tr_txt))
 
+    v3 = plan.get("flexible_audio_version") == 3
+    expected_turns = {(index, 1) for index, _ in extra_teaser_blocks}
+    if v3:
+        seen_chapters = {0, 999}
+        for pos, chapter in enumerate(chapters_all, 1):
+            idx = int(chapter.get("index", pos))
+            if idx in seen_chapters:
+                raise ValueError(f"Chỉ số chương thoại trùng hoặc dành riêng cho mở đầu/trailer: {idx}")
+            seen_chapters.add(idx)
+            for line, block in enumerate(chapter.get("narration_blocks") or [], 1):
+                if not isinstance(block, dict) or not str(block.get("text") or "").strip():
+                    raise ValueError(f"Chương {idx}, câu {line} thiếu nội dung đọc.")
+                expected_turns.add((idx, line))
+
     def _check_voice_cancel() -> None:
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError("PIPELINE_CANCELLED: Người dùng đã bấm Dừng ngay.")
@@ -5162,6 +5179,7 @@ def build_longform_voice_and_srt(
                 synthesized_blocks.append(
                     {
                         "chapter_index": t_ch_idx,
+                        "line": 1,
                         "voice_slot": 0,
                         "offset_ratio": 0.05,
                         "pcm": pcm_1d,
@@ -5220,6 +5238,9 @@ def build_longform_voice_and_srt(
     measured_original_speech = original_speech_windows(plan, keep_original_speech_for_coverage)
     speech_tl_windows = sorted(measured_original_speech)
     missing_turns = []
+    if v3:
+        synthesized = {(b["chapter_index"], b["line"]) for b in synthesized_blocks}
+        missing_turns = [list(key) for key in sorted(expected_turns - synthesized)]
 
     visual_report = chapter_script.get("narration_alignment") or {}
     visual_matches: dict[int, dict[int, dict[str, Any]]] = {}
@@ -5235,7 +5256,11 @@ def build_longform_voice_and_srt(
         ch_span = max(1.0, win_en - win_st)
         ch_speech = sum(float(b["duration"]) for b in ch_blocks)
         n_c = len(ch_blocks)
-        if ch_speech > ch_span:
+        # Keep a complete teaser inside one unprotected window, even for short trailers.
+        if v3 and ch_idx in (0, 999):
+            ch_span = max((right-left for left, right in free_windows(
+                measured_original_speech, win_st, win_en)), default=0)
+        if ch_speech > ch_span > 0:
             max_fit_cap = 1.22 if ch_idx == 999 else 1.15
             fit_ratio = min(max_fit_cap, (ch_speech + 0.18 * max(0, n_c - 1) + (0.15 if ch_idx == 999 else 0.0)) / ch_span)
             if fit_ratio > 1.02:
@@ -5331,7 +5356,7 @@ def build_longform_voice_and_srt(
         if plan.get("flexible_audio_version") == 3 or (
                 (pacing_preset == "turbo" or plan.get("flexible_audio_version") == 2) and ch_idx not in (0, 999)):
             placements, moved, rejected = schedule_dense(
-                ch_blocks, baseline, chapter_matches, win_st, win_en, measured_original_speech)
+                ch_blocks, baseline, chapter_matches, win_st, win_en, measured_original_speech, prefer_visual=v3)
         else:
             placements, moved, rejected = place_visually_anchored_turns(
                 baseline, {line: match for line, match in chapter_matches.items() if line not in fill_lines},
@@ -5370,6 +5395,8 @@ def build_longform_voice_and_srt(
         moved_turns += moved
         chapter_lines = next((ch.get("narration_blocks", []) for ch in chapters_all if ch.get("index") == ch_idx), [])
         for line in rejected:
+            if v3 and ch_idx in (0, 999):
+                chapter_lines = [{"text": chapter_script.get("overview_hook" if ch_idx == 0 else "trailer_hook")}]
             timing_notes.append({"chapter": ch_idx, "line": line, "reason": "timing_conflict",
                                  "text": str(chapter_lines[line - 1].get("text") or "") if 1 <= line <= len(chapter_lines) else ""})
         for line, cursor_t, duration in sorted(placements, key=lambda item: item[1]):
@@ -5623,7 +5650,7 @@ def build_longform_voice_and_srt(
             "moved_lines": moved_turns,
             "visual_holds": visual_holds,
             "review": timing_notes,
-        } if visual_report else None,
+        } if visual_report or (v3 and timing_notes) else None,
         "narration_coverage": {
             "voice_rates": voice_rates(synthesized_blocks),
             "missing_turns": missing_turns, "speakers": speaker_stats,

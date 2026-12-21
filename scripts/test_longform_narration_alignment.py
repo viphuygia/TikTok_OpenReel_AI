@@ -230,6 +230,71 @@ class NarrationAlignmentTest(unittest.TestCase):
         self.assertEqual(result, baseline)
         self.assertEqual((moved, rejected), (0, [2]))
 
+    def test_flexible_single_f5_teaser_with_local_stub(self):
+        from unittest.mock import Mock
+        if not vlog.find_binary("ffmpeg"):
+            self.skipTest("FFmpeg is required")
+        model = Mock()
+        model.infer.return_value = (.2*np.sin(np.arange(24000)*.11), 24000, None)
+        plan = {"target_duration_sec": 30, "main_window": [5, 30], "flexible_audio_version": 3,
+                "overview_window":[0,5], "chapters":[{"index":1,"start_sec":5,"end_sec":30}], "segments":[]}
+        script = {"overview_hook":"Cả nhà đi tiệc", "chapters":[{"index":1,
+                  "narration_blocks":[{"text":"Đi cùng nhau nào"}]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            ref = out/"sample.wav"
+            ref.with_suffix(".txt").write_text("Xin chào.", encoding="utf-8")
+            with patch.multiple(vlog._ve, resolve_voice_preset=Mock(return_value={"tts_engine":"f5_tts"}),
+                     acting_refs=Mock(return_value={}), find_ref_audio=Mock(return_value=ref),
+                     normalize_reference_audio=Mock(return_value=(ref,False)), get_cached_f5_model=Mock(return_value=model),
+                     release_f5_if_needed=Mock(), load_whisper=Mock(side_effect=RuntimeError("fixture"))), \
+                    patch.object(vlog, "_synth_edge_tts_wav", side_effect=AssertionError("unexpected fallback")), \
+                    patch.object(vlog, "_mix_sfx_into_master_wav", return_value=0):
+                result = vlog.build_longform_voice_and_srt(script,plan,out/"voice.wav",out/"voice.srt",
+                                                           voice_preset="f5_test",pacing_preset="turbo")
+            self.assertEqual(model.infer.call_count,2)
+            self.assertEqual(result["placed_blocks"],2)
+            self.assertEqual(result["narration_coverage"]["missing_turns"],[])
+
+    def test_flexible_teasers_and_chapter_go_through_voice_and_subtitles(self):
+        if not vlog.find_binary("ffmpeg"):
+            self.skipTest("FFmpeg is required")
+        plan = {"target_duration_sec": 36, "main_window": [5, 31], "flexible_audio_version": 3,
+                "overview_window": [0, 5], "overview_mode": "trailer_montage", "trailer_window": [31, 36],
+                "chapters": [{"index": 1, "start_sec": 5, "end_sec": 31}], "segments": []}
+        script = {"overview_hook": "Cả nhà đi tiệc", "trailer_hook": "Hẹn gặp lần sau",
+                  "chapters": [{"index": 1, "narration_blocks": [
+                      {"text": "Chờ mãi mới tới", "speaker": "A"},
+                      {"text": "Đói bụng quá rồi", "speaker": "B"}]}]}
+        def synth(text, output, *args):
+            sf.write(str(output), .2*np.sin(np.arange(24000)*.11), 24000)
+            return True
+        with tempfile.TemporaryDirectory() as tmp, patch.object(vlog, "_synth_edge_tts_wav", side_effect=synth), \
+                patch.object(vlog._ve, "load_whisper", side_effect=RuntimeError("fixture")), \
+                patch.object(vlog, "_mix_sfx_into_master_wav", return_value=0):
+            out = Path(tmp)
+            def build():
+                return vlog.build_longform_voice_and_srt(
+                    script, plan, out/"voice.wav", out/"voice.srt", pacing_preset="turbo",
+                    secondary_voice_preset="edge_namminh_review", dual_voice_mode="dialogue")
+            result = build()
+            self.assertEqual(result["placed_blocks"], 4)
+            self.assertEqual(result["narration_coverage"]["missing_turns"], [])
+            cues = result["audio_cues"]["speaker_windows"]
+            self.assertEqual([cue[2] for cue in cues], [0, 0, 1, 0])
+            self.assertLessEqual(cues[0][1], 5)
+            self.assertGreaterEqual(cues[-1][0], 31)
+            captions = (out/"voice.srt").read_text(encoding="utf-8-sig")
+            for key in ("overview_hook", "trailer_hook"):
+                self.assertIn(script[key], captions)
+            plan.update(overview_mode="flash_cut", trailer_window=[35.4, 36])
+            result = build()
+            self.assertEqual(result["narration_coverage"]["missing_turns"], [[999, 1]])
+            self.assertEqual(result["placed_blocks"], 2)
+            script["chapters"][0]["index"] = 999
+            with self.assertRaises(ValueError):
+                build()
+
     def test_voice_and_captions_move_together_without_changing_rate_or_duration(self):
         if not vlog.find_binary("ffmpeg"):
             self.skipTest("FFmpeg is required")

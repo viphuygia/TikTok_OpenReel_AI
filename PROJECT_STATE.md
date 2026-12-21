@@ -5,6 +5,19 @@
 
 ---
 
+## Longform · Lưu chế độ âm gốc và hàng đợi
+
+- Lưu cả clip_audio_mode và keep_clip_audio trong mặc định và longform_config.json. Khi tạo mới, ưu tiên lựa chọn trực tiếp, cấu hình Project rồi mặc định chung. Cờ cũ false giữ tắt âm, true chưa xác định chế độ. Lưu mặc định clip ngắn giữ nguyên cặp cấu hình âm thanh Vlog.
+- Tác vụ trực tiếp, hàng đợi nhiều vibe, Series và MCP chuyển tiếp chế độ riêng từng Project. Thẻ chờ và bản xuất có nhãn âm gốc. Khi tạo bản xuất mới lưu requested_clip_audio_mode và flexible_audio_version để đối chiếu. Không sửa ngược snapshot hay hàng đợi cũ.
+- Server Windows chạy qua uvicorn ghi UTF-8 khi chuyển log ra tệp. Khôi phục bước 2 có kiểm tra cho cả lỗi line và lỗi mã hóa tại dòng Edge TTS thử lại. Kiểm tra Chrome mô phỏng 320/390/1440px và 162 bài kiểm thử, chưa chạy lại video thật.
+
+## Longform · Flexible V3.1
+
+- Overview và trailer dùng câu 1 của chương 0 và 999. Bộ xếp lời V3 ưu tiên dành chỗ cho mốc hình nếu không mất lượt thoại và giảm được xung đột. MCP preflight dùng cùng tùy chọn. Kịch bản đã lọc được đếm lại theo các câu thực sự đã kiểm tra.
+- Turbo V3 dùng độ phủ toàn clip khi chọn khoảng bổ sung và so sánh bản thử. Giữ tối đa một vòng bổ sung, không tăng tốc giọng để ép đạt ngưỡng. Tốc độ đọc gần nhất của tổ hợp giọng và nhịp trong project lưu ở 04_workspace/_lf_voice_rate.json, dự toán mặc định 4,6 từ/giây khi chưa có mẫu.
+- Khi thử lại đúng tác vụ, kiểm tra step2_key trong checkpoint timeline theo job, nội dung, timeline và cấu hình để phục hồi kịch bản độc lập với WAV. Với lỗi 'line' trước bản sửa, nút Thử lại cấu hình cũ kiểm tra thêm thời điểm tạo tệp và lời hiển thị. Không dùng checkpoint âm thanh V2 cho timeline V3.
+- 147 kiểm thử đạt. YEP 126,94s, giọng mô phỏng 4,6 và 5,3 từ/giây đều đặt 26/26 lượt, 71,1% và 61,7%. Ba câu thử nâng trường hợp nhanh lên 68,8%. Cần nghe bản thật để đánh giá phối âm, mốc hình và chất lượng nội dung.
+
 ## Longform · Flexible V3
 
 - Tác vụ Flexible mới cho AI dẫn xuyên hội thoại. Giữ transcript hợp lệ làm ngữ cảnh và hạ tiếng hiện trường theo giọng AI. Clip raw_full ưu tiên toàn đoạn, auto_duck riêng bảo vệ vùng thoại, lower giữ mức 30%, off bỏ tiếng. Giữ các quy tắc quyền riêng tư và phạm vi tắt âm.
