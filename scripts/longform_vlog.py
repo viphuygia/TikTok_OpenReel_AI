@@ -25,7 +25,7 @@ import numpy as np
 import vlog_cuts
 from narration_coverage import (
     auto_duck_background, detect_foreground_audio, foreground_phrases, narration_windows,
-    quiet_untranscribed_speech, schedule_dense, voice_rates,
+    flexible_audio_background, quiet_untranscribed_speech, schedule_dense, voice_rates,
 )
 import soundfile as sf
 
@@ -1489,6 +1489,7 @@ def build_longform_timeline_plan(
     cancel_event: Any = None,
     series_ending: dict[str, Any] | None = None,
     duck_distant: bool = False,
+    flexible_audio: bool = False,
     close_duration: bool = False,
     external_insert_sec: float = 0.0,
 ) -> dict[str, Any]:
@@ -1520,7 +1521,7 @@ def build_longform_timeline_plan(
             cache_dir=cache_dir,
             progress_cb=progress_cb,
             cancel_event=cancel_event,
-            classify_quiet_speech=duck_distant,
+            classify_quiet_speech=duck_distant or flexible_audio,
         )
     except Exception as exc:
         if type(exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(exc):
@@ -1532,10 +1533,15 @@ def build_longform_timeline_plan(
     intel_by_path = {name: {**entry, "speech_segments": foreground_phrases(entry)}
                      for name, entry in intel_by_path.items()}
     working_clips = list(ordered_clips)
-    if duck_distant:
-        intel_by_path = {name: auto_duck_background(entry)
-                         if source_rules.get(name, {}).get("mode") != "raw_full" else entry
-                         for name, entry in intel_by_path.items()}
+    if duck_distant or flexible_audio:
+        for name, entry in intel_by_path.items():
+            mode = source_rules.get(name, {}).get("mode", "inherit")
+            if flexible_audio and mode == "lower":
+                intel_by_path[name] = {**entry, "foreground_v2": [], "speech_segments": []}
+            elif flexible_audio and mode == "inherit":
+                intel_by_path[name] = flexible_audio_background(entry)
+            elif duck_distant and mode != "raw_full":
+                intel_by_path[name] = auto_duck_background(entry)
     if total_raw >= eff_target * 1.15 and len(working_clips) >= 3 and intel_by_path:
         non_trash = [
             c for c in working_clips
@@ -1745,7 +1751,7 @@ def build_longform_timeline_plan(
                 intel = intel_by_path.get(path, {})
                 phrases = intel.get("speech_segments") or []
                 detected = intel.get("foreground_v2")
-                has_speech = shot.get("has_speech") if not duck_distant or detected is None else any(
+                has_speech = shot.get("has_speech") if not (duck_distant or flexible_audio) or detected is None else any(
                     b > shot["start"] and a < shot["end"] for a, b, _ in detected)
                 spoken = has_speech or any(p["start"] < shot["end"] and p["end"] > shot["start"] for p in phrases)
                 if not spoken:
@@ -2124,6 +2130,7 @@ def build_longform_timeline_plan(
 
     return {
         "mode": "long_vlog",
+        **({"flexible_audio": True} if flexible_audio else {}),
         "aspect_ratio": aspect_ratio,
         "quality_preset": quality_preset,
         "quality_label": quality_label,
@@ -3233,6 +3240,11 @@ def generate_longform_chapter_script(
             "Với vlog hài, ưu tiên một chi tiết từ đoạn mở để gọi lại ở cuối. Viết câu dẫn nối các cảnh khi chưa có hình đủ rõ. "
             "Để câu chốt đứng riêng một lượt ngắn, câu trước tạo đà và để người thứ hai phản ứng nếu đang đối thoại.\n"
         )
+    flexible_audio_prompt = (
+        "- ÂM GỐC FLEXIBLE: Dẫn ngắn giữa những đoạn hiện trường. Mở ý hoặc chốt ý rồi nhường lại cho người trong clip. "
+        "Ưu tiên câu chuyển cảnh ở các điểm đổi địa điểm hoặc tình huống. Dùng ngân sách đã tính cho từng chương. "
+        "Đừng đọc lại nguyên văn lời vừa nghe.\n" if plan.get("flexible_audio") else ""
+    )
     _formal_vibes = {"docu_natgeo", "cinematic_deep"}
     _spoken_style_rule = (
         '- VĂN NÓI TỰ NHIÊN & NGẮT HƠI (BẮT BUỘC): Viết câu gọn vừa một hơi đọc, dùng dấu phẩy `,` ở chỗ cần ngắt nghỉ để giọng AI có nhịp thở tự nhiên; TUYỆT ĐỐI KHÔNG viết chữ cười/thở than kiểu `"Haha"`, `"Hihi"`, `"Hehe"`, `"Haizz"`, `"Huhu"` trong `"text"`. Mỗi phần tử `"narration_blocks"` chọn thêm trường `"emotion"` (`"neutral" | "chill" | "dramatic" | "surprised"`) khớp tâm trạng câu nói (giữ chuẩn mực từ ngữ của Vibe).\n'
@@ -3282,6 +3294,7 @@ def generate_longform_chapter_script(
         f"{director_rules}"
         f"{pacing_prompt_rule}"
         f"{_narration_density_rule}"
+        f"{flexible_audio_prompt}"
         "- Ưu tiên cảnh đáp ứng lời hứa tiêu đề ở Overview nếu bật; chọn điểm nhìn khác nhau trong các cảnh đường lặp. "
         "Không để thêm sticker đè lên giấy tờ hay màn hình và không chép nội dung nhận dạng được trên giấy tờ vào lời hoặc phụ đề.\n"
         "- Viết dàn trải đều theo nhịp câu chuyện tới tận chương cuối, không lặp câu giữa các chương.\n"
@@ -8565,7 +8578,7 @@ def render_longform_ffmpeg_vlog(
 ) -> dict[str, Any]:
     """Render 4K/2K/1080p Vlog master with Remotion transparent overlays, sidechain ducking, & crisp ASS subs."""
     eff_clip_mode = str(clip_audio_mode or ("auto_duck" if keep_clip_audio else "off")).strip().lower()
-    if eff_clip_mode not in ("off", "auto_duck", "raw_full"):
+    if eff_clip_mode not in ("off", "auto_duck", "raw_full", "flexible"):
         eff_clip_mode = "auto_duck" if keep_clip_audio else "off"
     if not keep_clip_audio and eff_clip_mode == "auto_duck":
         eff_clip_mode = "off"
@@ -8815,7 +8828,7 @@ def render_longform_ffmpeg_vlog(
                     mode = eff_clip_mode
                 c_silent = bool(keep_clip_audio and (mode == "off" or is_sped or bool(seg.get("is_flash_cut")) or not _has_audio_stream(ffprobe_bin, cand_p)))
 
-                cleanup = treatment_filters(source_audio_treatments.get(str(cand_p), []), cand_st, cand_dur) if mode == "auto_duck" else ""
+                cleanup = treatment_filters(source_audio_treatments.get(str(cand_p), []), cand_st, cand_dur) if mode in ("auto_duck", "flexible") else ""
                 mandatory = required_filters(rule, cand_st, cand_dur)
 
                 def _build_seg_cmd(use_codec: str, use_args: list[str], force_silent_audio: bool, audio_filter: str) -> list[str]:
@@ -9470,7 +9483,7 @@ def render_longform_ffmpeg_vlog(
                     mode = eff_clip_mode if mode == "inherit" else mode
                     if mode == "off":
                         continue
-                    (duck if mode == "auto_duck" else direct).append(
+                    (duck if mode in ("auto_duck", "flexible") else direct).append(
                         f"between(t,{float(shot['timeline_start']):.6f},{float(shot['timeline_end']):.6f})")
                 raw_full_clip = not duck
             mixed_bed = bool(direct and duck)
@@ -9546,6 +9559,10 @@ def render_longform_ffmpeg_vlog(
                 if _is_fast_pace
                 else "[clipa][v_sc_clip]sidechaincompress=threshold=0.038:ratio=1.9:attack=45:release=220:makeup=1[clip_ducked]"
             )
+            if eff_clip_mode == "flexible":
+                _clip_duck_flt = (
+                    "[clipa][v_sc_clip]sidechaincompress=threshold=0.030:ratio=3:attack=25:release=260:makeup=1[clip_ducked]"
+                )
             if mixed_bed and has_voice:
                 _clip_duck_flt = _clip_duck_flt.replace("[clip_ducked]", "[processed]") + (
                     f";[processed]volume=0:enable='{selected}'[wet];[wet][plain]amix=inputs=2:normalize=0[clip_ducked]")

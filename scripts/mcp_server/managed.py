@@ -43,7 +43,7 @@ ENUMS = {
     "subtitle_lang": ["vi", "bilingual", "en"],
     "pacing_preset": ["auto", "chill", "balanced", "fast", "turbo"],
     "dual_voice_mode": ["dialogue", "by_chapter"],
-    "clip_audio_mode": ["auto_duck", "raw_full", "off"],
+    "clip_audio_mode": ["auto_duck", "flexible", "raw_full", "off"],
 }
 OPTIONS = {k: {"type": "string", "enum": v} for k, v in ENUMS.items()}
 OPTIONS.update(voice_preset={"type":"string","pattern":"^([a-zA-Z0-9_-]{1,80}|f5_profile:voice_[0-9_]{1,64})$"},

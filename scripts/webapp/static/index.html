@@ -637,11 +637,12 @@
               <span class="shrink-0">🎙️ Âm gốc:</span>
               <select id="longform-clip-audio-mode" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-emerald-500/40 px-2 py-1 text-[11px] text-emerald-100">
                 <option value="auto_duck" selected>🎙️ Giữ âm gốc (Auto-Duck khi AI nói)</option>
+                <option value="flexible">✨ Flexible · AI dẫn, giữ tiếng hiện trường</option>
                 <option value="raw_full">🔊 Giữ nguyên âm gốc 100% (Không dìm)</option>
                 <option value="off">🔇 Tắt âm thanh gốc</option>
               </select>
             </div>
-            <p class="text-xs text-zinc-400">Auto-Duck tự giảm tiếng ù đều. Duyệt các đoạn ồn khác trong Quản lý Project &amp; Video Thô.</p>
+            <p class="text-xs text-zinc-400">Flexible hạ tiếng nền khi AI đọc và chừa chỗ cho lời gốc rõ. Đặt âm gốc 30% cho clip chỉ cần làm nền.</p>
           </div>
           <div id="longform-single-proj-box" class="space-y-2.5">
             <div class="space-y-1.5">
@@ -9621,6 +9622,7 @@
         auto_fit_duration: fullCfg.auto_fit_duration,
         close_duration: fullCfg.close_duration,
         keep_clip_audio: fullCfg.keep_clip_audio,
+        clip_audio_mode: fullCfg.clip_audio_mode,
         auto_render_360p: fullCfg.auto_render_360p,
         content_vibe: fullCfg.content_vibe,
         pacing_preset: fullCfg.pacing_preset,
@@ -11729,6 +11731,7 @@
         close_duration: savedCfg.close_duration ?? base.close_duration ?? true,
         auto_fit_duration: savedCfg.auto_fit_duration !== undefined ? !!savedCfg.auto_fit_duration : !!base.auto_fit_duration,
         keep_clip_audio: savedCfg.keep_clip_audio !== undefined ? !!savedCfg.keep_clip_audio : (base.keep_clip_audio !== undefined ? !!base.keep_clip_audio : true),
+        clip_audio_mode: savedCfg.clip_audio_mode ?? (savedCfg.keep_clip_audio === undefined ? base.clip_audio_mode : undefined),
         face_blur_enabled: hasSavedFp ? !!fpCfg.enabled : false,
         face_blur_mode: (hasSavedFp ? fpCfg.mode : '') || 'blur_selected',
         face_blur_style: (hasSavedFp ? fpCfg.style : '') || 'emoji',
@@ -16865,7 +16868,7 @@
         qc && (qc.dark.length || qc.white.length) ? `Mốc nghi chớp (giây) · ${[...qc.dark,...qc.white].sort((a,b)=>a-b).slice(0,8).join(', ')}` : '',
         qc && Math.abs(qc.main_delta) > 3 ? `⚠️ Phần chính lệch ${qc.main_delta}s so với mục tiêu` : '',
         pacingTxt ? `⚡ Tiết tấu: ${pacingTxt}` : '',
-        `🎙️ Giọng đọc: ${m.voice_preset || ''}${secVoiceTxt}${m.mute_voice ? ' (Đã tắt)' : ''}${m.clip_audio_mode === 'raw_full' ? ' · Giữ nguyên âm gốc 100%' : (m.keep_clip_audio ? ' · Giữ âm gốc (Auto-Duck)' : '')}`,
+        `🎙️ Giọng đọc: ${m.voice_preset || ''}${secVoiceTxt}${m.mute_voice ? ' (Đã tắt)' : ''}${m.clip_audio_mode === 'flexible' ? ' · Âm gốc Flexible' : m.clip_audio_mode === 'raw_full' ? ' · Giữ nguyên âm gốc 100%' : (m.keep_clip_audio ? ' · Giữ âm gốc (Auto-Duck)' : '')}`,
         m.source_audio_cleanup_count ? '🎧 Đã xử lý âm gốc · ' + m.source_audio_cleanup_count + ' clip' : '',
         `🎵 Nhạc nền: ${m.bgm_track || 'Mặc định'}${m.bgm_reason ? ` (${m.bgm_reason})` : ''}`,
         `🎨 Tiêu đề & Màu: ${m.title_style || m.visual_theme || 'auto'}${colorTxt ? ` · Màu: ${colorTxt}` : ''}${m.enable_motion_zoom ? ' · Zoom động' : ''}`,

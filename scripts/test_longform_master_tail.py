@@ -9,6 +9,36 @@ from source_audio import classify_audio, treatment_windows
 
 
 class LongformMasterTailTest(unittest.TestCase):
+    def test_flexible_ducks_original_audio_and_recovers_after_voice(self):
+        ffmpeg = longform_vlog.find_binary("ffmpeg")
+        if not ffmpeg or not longform_vlog.find_binary("ffprobe"):
+            self.skipTest("FFmpeg and FFprobe are required")
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, voice, output = (root / name for name in ("base.mp4", "voice.wav", "out.mp4"))
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=30:d=5",
+                            "-f", "lavfi", "-i", "sine=frequency=440:duration=5",
+                            "-c:v", "libx264", "-c:a", "aac", str(source)], check=True)
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=900:duration=2",
+                            "-af", "apad=whole_dur=5", str(voice)], check=True)
+            plan = {"segments": [{"abs_path": str(source), "timeline_start": 0, "timeline_end": 5}],
+                    "target_resolution": [320, 180], "target_duration_sec": 5, "aspect_ratio": "16:9"}
+            result = longform_vlog.render_longform_ffmpeg_vlog(
+                plan, voice, None, None, output, keep_clip_audio=True, clip_audio_mode="flexible",
+                reuse_base_video_path=source,
+            )
+            self.assertTrue(result["av_audit"]["ok"], result["av_audit"])
+            audio = np.frombuffer(subprocess.check_output([
+                ffmpeg, "-v", "error", "-i", str(output), "-vn", "-ac", "1", "-ar", "8000",
+                "-f", "f32le", "-"]), dtype="<f4")
+            projection = np.exp(-2j * np.pi * 440 * np.arange(4000) / 8000)
+            under_voice = abs(audio[8000:12000] @ projection)
+            after_voice = abs(audio[28000:32000] @ projection)
+            self.assertGreater(under_voice, .05 * after_voice)
+            self.assertLess(under_voice, .85 * after_voice)
+
     def test_music_meter_reports_each_chapter(self):
         ffmpeg = longform_vlog.find_binary("ffmpeg")
         if not ffmpeg or not longform_vlog.find_binary("ffprobe"):

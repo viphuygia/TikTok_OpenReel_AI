@@ -5,6 +5,12 @@
 
 ---
 
+## Longform · Âm gốc Flexible
+
+- Chọn Flexible trong Âm gốc cho vlog. Kịch bản và TTS dùng khoảng trống sau khi bỏ bảo vệ tiếng nền đã nhận diện, câu đệm ngắn và tiếng không rõ ngắn giữa hai câu đã chép. Giữ lời rõ và thiết lập âm từng clip. Trong Flexible, clip đặt âm gốc 30% có thể làm nền cho AI. Auto-Duck cũ giữ hành vi.
+- Phối tiếng gốc theo giọng AI bằng FFmpeg, giữ tín hiệu hiện trường và phục hồi sau câu. Timeline lưu phiên bản Flexible, báo mục tiêu mềm theo tiết tấu. Cấu hình job, snapshot và MCP truyền chế độ chọn được.
+- Phân loại hiện dùng quy tắc local và transcript đã có. Hội thoại dài, rõ vẫn được bảo vệ. Chưa đo mật độ lời hay độ nghe rõ bằng bản render mới của YEP.
+
 ## Tách Ảnh Đẹp · Dọn album và cải thiện lời dẫn Dồn dập
 
 - Đưa Xóa tất cả ra cạnh Tuyển lại album. Có thể chọn từng ảnh, chọn theo bộ lọc (kể cả bộ lọc cùng clip) và dọn album giữ ảnh đã thích. API dùng khóa album hiện có, kiểm tra project và từ chối dọn khi tác vụ ảnh đang chạy.

@@ -9951,7 +9951,7 @@ def _execute_longform_vlog_pipeline(
         eff_sticker_style = str(spec.get("sticker_style") or getattr(req, "sticker_style", "pill_minimal") or "pill_minimal")
         eff_keep_clip_audio = bool(spec.get("keep_clip_audio", getattr(req, "keep_clip_audio", False)))
         eff_clip_audio_mode = str(spec.get("clip_audio_mode") or getattr(req, "clip_audio_mode", "") or ("auto_duck" if eff_keep_clip_audio else "off")).strip().lower()
-        if eff_clip_audio_mode == "raw_full":
+        if eff_clip_audio_mode in ("raw_full", "flexible"):
             eff_keep_clip_audio = True
         elif eff_clip_audio_mode == "off":
             eff_keep_clip_audio = False
@@ -10192,6 +10192,7 @@ def _execute_longform_vlog_pipeline(
                 c["duration_sec"] > 600 or c["duration_sec"] > total_source*.30
                 for c in ordered if c["duration_sec"] >= 60) else {}),
             "duck_distant": req_pacing == "turbo" and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
+            **({"flexible_audio_version": 1} if req.clip_audio_mode == "flexible" else {}),
             **({"background_audio_version": 3} if req_pacing == "turbo"
                 and req.keep_clip_audio and req.clip_audio_mode == "auto_duck" else {}),
             **({"speech_timeline_version": 2} if ov_enabled else {}),
@@ -10241,6 +10242,7 @@ def _execute_longform_vlog_pipeline(
             plan = _lf.build_longform_timeline_plan(
                 ordered,
                 duck_distant=timeline_signature.get("duck_distant", False),
+                flexible_audio=req.clip_audio_mode == "flexible",
                 target_duration_sec=float(req.target_duration_sec or 300.0),
                 auto_fit_duration=bool(req.auto_fit_duration),
                 close_duration=close_duration,
@@ -10447,7 +10449,7 @@ def _execute_longform_vlog_pipeline(
         ) else ""
         if req.narration_review_action and not review_action:
             _update_pipeline(log_line="[Mật độ thoại] Bản chờ duyệt đã thay đổi. Kiểm tra lại độ phủ trước khi xuất.")
-        keep_original_for_coverage = req.clip_audio_mode == "raw_full" or (
+        keep_original_for_coverage = req.clip_audio_mode in ("raw_full", "flexible") or (
             bool(req.keep_clip_audio) and req.clip_audio_mode != "off"
         )
         check_dense_coverage = (req_pacing == "turbo" and not req.mute_voice and not is_smoke_test
@@ -11154,6 +11156,14 @@ def _execute_longform_vlog_pipeline(
 
             quality_flags = narration_quality_flags(measured)
             voice_res["narration_coverage"] = {**measured, "quality_flags": quality_flags}
+            if req.clip_audio_mode == "flexible":
+                low, high = {"turbo": (40, 55), "fast": (35, 45), "chill": (20, 30)}.get(req_pacing, (30, 40))
+                actual = measured.get("timeline_pct")
+                if actual is not None:
+                    voice_res["narration_coverage"]["flexible_target_pct"] = [low, high]
+                    _update_pipeline(log_line=f"[Flexible] Lời AI {actual:g}% toàn clip · "
+                                              f"mốc tham khảo {low}–{high}% theo tiết tấu.")
+                measured = voice_res["narration_coverage"]
             for flag in quality_flags:
                 code = flag["code"]
                 if code == "no_narration_placed":
@@ -11276,7 +11286,7 @@ def _execute_longform_vlog_pipeline(
         eff_sticker_style = str(getattr(req, "sticker_style", "pill_minimal") or "pill_minimal")
         eff_keep_clip_audio = bool(getattr(req, "keep_clip_audio", False))
         eff_clip_audio_mode = str(getattr(req, "clip_audio_mode", "") or ("auto_duck" if eff_keep_clip_audio else "off")).strip().lower()
-        if eff_clip_audio_mode == "raw_full":
+        if eff_clip_audio_mode in ("raw_full", "flexible"):
             eff_keep_clip_audio = True
         elif eff_clip_audio_mode == "off":
             eff_keep_clip_audio = False
@@ -11327,7 +11337,7 @@ def _execute_longform_vlog_pipeline(
             if narration_alignment["review"]:
                 _update_pipeline(log_line="[Kịch bản] Còn lời thoại chưa khớp cảnh hoặc chưa đủ hình để xác nhận. Xem danh sách theo chương trong chi tiết bản xuất.")
 
-    if eff_clip_audio_mode == "auto_duck" or any(
+    if eff_clip_audio_mode in ("auto_duck", "flexible") or any(
         r.get("mode") == "auto_duck" for r in plan.get("clip_rules", {}).values()
     ):
         if source_output and project_snapshot:
@@ -11336,7 +11346,7 @@ def _execute_longform_vlog_pipeline(
             _update_pipeline(log_line="[Âm gốc] Kiểm tra đoạn ồn trên các clip có trong timeline.")
             treated, pending_audio_review = _prepare_source_audio(plan, project_ws, proj_ws, noise_ffmpeg)
             _update_pipeline(log_line=f"[Âm gốc] {treated} clip có xử lý · {pending_audio_review} clip cần nghe lại.")
-    audio_cleanup_count = len(plan.get("source_audio_treatments") or {}) if eff_clip_audio_mode == "auto_duck" else 0
+    audio_cleanup_count = len(plan.get("source_audio_treatments") or {}) if eff_clip_audio_mode in ("auto_duck", "flexible") else 0
 
     proj_out.mkdir(parents=True, exist_ok=True)
     exported_list: list[dict[str, Any]] = []

@@ -10,6 +10,17 @@ from narration_coverage import (
 
 
 class DensityTests(unittest.TestCase):
+    def test_flexible_releases_short_responses_but_protects_nearby_dialogue(self):
+        from narration_coverage import flexible_audio_background
+
+        phrases = [{"start": a, "end": b, "text": word} for a, b, word in (
+            (1, 1.6, "Ừ."), (3, 3.6, "Dạ."), (3.7, 6, "Chuyện hôm qua hay lắm."))]
+        entry = {"foreground_v2": [[.9, 1.7, "voice"], [3, 5, "voice"], [7, 11, "voice"]],
+                 "speech_segments": phrases}
+        result = flexible_audio_background(entry)
+        self.assertEqual(result["foreground_v2"], entry["foreground_v2"][1:])
+        self.assertEqual(result["speech_segments"], phrases[1:])
+
     def test_quiet_chatter_requires_relative_volume_and_no_transcript(self):
         from narration_coverage import auto_duck_background, quiet_untranscribed_speech
 

@@ -96,6 +96,39 @@ def auto_duck_background(entry):
     return {**entry, "foreground_v2": foreground_voice, "speech_segments": phrases}
 
 
+_BACKGROUND_RESPONSE = re.compile(r"(?:ừ|ờ|à|ừm|ờm|dạ|vâng|okay|ok|rồi|được rồi|ừ đúng rồi)[.!?,… ]*")
+
+
+def flexible_audio_background(entry):
+    """Open space around short background responses and weak transcript evidence."""
+    adjusted = auto_duck_background(entry)
+    phrases = adjusted.get("speech_segments") or []
+    voices = adjusted.get("foreground_v2")
+    if not voices or not any(str(row.get("text") or "").strip() for row in phrases):
+        return adjusted
+    responses = [
+        row for row in phrases if row["end"] - row["start"] <= 2
+        and _BACKGROUND_RESPONSE.fullmatch(str(row.get("text") or "").strip().casefold())
+    ]
+    protected = []
+    for left, right, kind in voices:
+        overlaps = [row for row in phrases if row["end"] > left - .2 and row["start"] < right + .2]
+        if kind == "voice":
+            short_response = right - left <= 2.5 and overlaps and all(row in responses for row in overlaps)
+            between_lines = (right - left <= 1.6 and not overlaps
+                             and any(0 < left - row["end"] < 4 for row in phrases if row.get("text"))
+                             and any(0 < row["start"] - right < 4 for row in phrases if row.get("text")))
+            if short_response or between_lines:
+                continue
+        protected.append([left, right, kind])
+    return {
+        **adjusted,
+        "foreground_v2": protected,
+        "speech_segments": [row for row in phrases if row not in responses or any(
+            a < row["end"] and b > row["start"] for a, b, _ in protected)],
+    }
+
+
 def quiet_untranscribed_speech(samples, foreground, phrases):
     """Find short, weak voices with no usable transcript, relative to the same clip."""
     import numpy as np
