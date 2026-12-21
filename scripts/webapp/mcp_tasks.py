@@ -143,7 +143,7 @@ class Tasks(mcp_review.Links):
             if optional:
                 desc += " Ảnh tĩnh mặc định auto giữ alpha, tách nền trắng hoặc AI local. keep giữ nền. Kiểm tra background.needs_review."
             if name=="extract_best_photos":
-                optional.update({"focus","min_score"})
+                optional.update({"focus","min_score","count_mode","persistent_queue"})
             if name in mcp_assets.SHARED_WRITES:
                 optional.add("project_id")
                 desc += " Sticker dùng kho chung, bỏ project_id. Dữ liệu project bắt buộc có project_id."
@@ -194,6 +194,8 @@ class Tasks(mcp_review.Links):
                     action("extract_best_photos","Tách bổ sung 1–50 ảnh có bảo vệ riêng tư. clips=[] chọn tất cả. AI có thể tính phí.",
                         {**catalog.PROJECT,"count":{"type":"integer","minimum":1,"maximum":50},
                          "clips":dict(names,maxItems=100),"use_ai":{"type":"boolean"},
+                         "count_mode":kinds(["total","per_video","best_per_video"]),
+                         "persistent_queue":{"type":"boolean","description":"Lưu vào hàng đợi ảnh qua đêm."},
                          "focus":kinds(["auto","portrait","scenic","candid","travel","cinema","family","couple","event"]),
                          "min_score":{"type":"number","minimum":5,"maximum":9.5}})
                     action("create_sticker","Lấy ảnh hoặc khung hình thành sticker dùng chung. second=0 với ảnh.",
@@ -414,7 +416,7 @@ class Tasks(mcp_review.Links):
                     self.pending_previews.pop(next(iter(self.pending_previews)))
             if result.get("urls"):
                 self.results[key]=result
-        safe = catalog.pick(result, {"photo_count","new_count","reserve_count","selection","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested","width","height","frames","preview","background"}) if isinstance(result,dict) else {}
+        safe = catalog.pick(result, {"photo_count","new_count","reserve_count","skipped_count","selection","id","filename","effect","expires","plan_id","jobs","kind","clip_count","cancel_requested","width","height","frames","preview","background"}) if isinstance(result,dict) else {}
         if mcp_assets.is_shared(item["action"],item["args"]):
             safe["library"] = "sticker"
         if status == "completed" and item["action"] == "import_sticker":

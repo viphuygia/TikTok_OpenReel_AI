@@ -1,9 +1,22 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** Duyệt video thô toàn chiều rộng và chuyển thùng rác trong trình xem sau mốc `9dd3622` trên nhánh `main`.
+> **Cập nhật lần cuối:** Thời lượng Longform, phối âm và hàng đợi Tách Ảnh Đẹp.
 
 ---
+
+## Longform · Thời lượng và phối âm
+
+- Tác vụ mới có Sát thời lượng, Linh hoạt sáng tạo và Theo tổng clip thô. Chế độ sát dùng mốc mềm cho cả video và trừ dự kiến overview, trailer series, clip mở/kết. App bỏ cả cảnh dư trước lúc viết lời, ưu tiên giữ lời gốc, đầu/cuối và lựa chọn clip chủ động. Giữ timeline khi khóa kịch bản hoặc Director Plan. Clip chuyển chương chèn riêng vẫn có thể làm dài bản xuất. Cấu hình và hàng đợi đã lưu tương thích.
+- Longform dùng đúng sfx_level và lưu trong dấu kiểm tra giọng. Hiệu ứng có khoảng cách, tránh lời gốc và lời AI, cắt đuôi nếu hết khoảng trống. Bỏ SFX giữa chương theo chu kỳ. Giữ engine TTS và mẫu giọng hiện hành. Nhật ký báo lệch mốc, lượt chưa đặt, độ phủ B-roll, khoảng lặng và kiểm tra tín hiệu mẫu với BGM WAV.
+- MCP có close_duration, sfx_level và mốc thực tế trong phần đánh giá bản xuất. Công cụ và quyền cũ giữ nguyên.
+
+## Tách Ảnh Đẹp · Tuyển theo clip và hàng đợi nhiều Project
+
+- Mặc định Đẹp nhất từng video. Mỗi clip đạt chuẩn có một ảnh chính và có thể có một ảnh dự phòng khác khoảnh khắc. Danh sách clip chưa đạt đi kèm lý do. Các mốc album 5, 12, 25 dùng khi chọn tổng số ảnh hoặc tuyển lại. Giữ quy trình HDR và màu ảnh. Khi cộng dồn, chế độ từng clip giữ ảnh chính đã có.
+- Hàng đợi ảnh riêng tại 04_workspace/photo_queue.json. Chụp danh sách clip và cấu hình lúc thêm, thực hiện tuần tự khi render và phân tích MCP nhường tài nguyên. Dừng sau Project, tiếp tục và khôi phục qua lần mở app sau. Chế độ mặc định cộng dồn lưu tiến độ từng clip. Chế độ album tổng làm lại Project dở.
+- MCP extract_best_photos nhận count_mode và persistent_queue. get_queue hiển thị hàng đợi ảnh theo quyền đã cấp. Việc dừng hoặc thu hồi quyền MCP giữ các yêu cầu MCP đang chờ ở trạng thái chờ cấp quyền. Kiểm tra lại local_only khi bắt đầu xử lý ảnh AI.
+- Xác minh với video thử, thư mục tạm và kích thước desktop/iPhone mô phỏng. Chất lượng giọng và phối âm trên video thật cần nghe sau Update.
 
 ## Quản lý Project · Duyệt video thô
 

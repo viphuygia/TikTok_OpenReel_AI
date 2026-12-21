@@ -1373,6 +1373,7 @@ class OneClickPipelineReq(BaseModel):
     clip_audio_mode: str = "auto_duck"
     bgm_volume: float = 0.13
     auto_fit_duration: bool = False
+    close_duration: bool = False
     quality_preset: str = "auto_source"
     vlog_title: str = ""
     title_style: str = "auto"
@@ -5685,6 +5686,7 @@ def api_longform_generate_script(req: LongformGenScriptReq):
         ordered,
         target_duration_sec=float(req.target_duration_sec or settings.get("target_duration_sec") or 300.0),
         auto_fit_duration=bool(settings.get("auto_fit_duration", False)),
+        close_duration=bool(settings.get("close_duration", False)),
         aspect_ratio=str(settings.get("aspect_ratio") or "16:9").split("+")[0].strip(),
         target_shot_sec=_lf.vlog_cuts.shot_seconds(settings.get("cut_pace"), _lf.get_vibe_editing_profile(vibe, pacing_preset=pacing)),
     )
@@ -6269,11 +6271,15 @@ def api_album_review(req: AlbumReviewReq):
     return _start_album_job(req,req.operation)
 
 
-def _start_album_job(req, operation):
+def _start_album_job(req, operation, *, inline=False):
     import best_photos as _bp
 
     pid = str(req.project_id or "").strip() or ACTIVE_PROJECT_ID
     p_root = get_project_root(pid)
+    if not inline:
+        with PHOTO_QUEUE_LOCK:
+            if any(row["status"] == "running" and row["request"]["project_id"] == pid for row in PHOTO_QUEUE["items"]):
+                return {"ok": True, "project_id": pid, "already_running": True, "job": _get_best_photos_job(pid)}
 
     with BEST_PHOTOS_LOCK:
         cur = BEST_PHOTOS_JOBS.get(pid)
@@ -6348,6 +6354,7 @@ def _start_album_job(req, operation):
                     "percent": 100,
                     "message": done_msg,
                     "new_count": new_cnt, "reserve_count": res.get("reserve_count",0),
+                    "skipped_clips": res.get("skipped_clips", []),
                     "error": "",
                     "updated_at": int(time.time()),
                 }
@@ -6362,13 +6369,200 @@ def _start_album_job(req, operation):
                     "updated_at": int(time.time()),
                 }
 
-    threading.Thread(target=_bg_worker, daemon=True).start()
+    if inline:
+        _bg_worker()
+    else:
+        threading.Thread(target=_bg_worker, daemon=True).start()
     return {
         "ok": True,
         "project_id": pid,
         "already_running": False,
         "job": _get_best_photos_job(pid),
     }
+
+
+PHOTO_QUEUE_FILE = PROJECT_ROOT / "04_workspace" / "photo_queue.json"
+PHOTO_QUEUE_LOCK = threading.Lock()
+PHOTO_QUEUE_WAKE = threading.Event()
+PHOTO_QUEUE: dict[str, Any] = {"paused": False, "items": []}
+
+
+class PhotoQueueRequest(BaseModel):
+    jobs: list[BestPhotosExtractReq] = Field(min_length=1, max_length=100)
+
+
+class PhotoQueueControl(BaseModel):
+    paused: bool
+
+
+def _photo_queue_save():
+    _write_config_json(PHOTO_QUEUE_FILE, PHOTO_QUEUE)
+
+
+def _photo_queue_project(pid: str) -> Path:
+    root = (PROJECT_ROOT / "projects").resolve()
+    project = root / pid
+    if not pid or pid in (".", "..", "default") or pid.startswith(".") or any(c in pid for c in "/\\:") or project.resolve() != project or not project.is_dir():
+        raise HTTPException(404, "Project không còn tồn tại.")
+    return project
+
+
+def _restore_photo_queue():
+    if PHOTO_QUEUE_FILE.exists():
+        try:
+            saved = json.loads(PHOTO_QUEUE_FILE.read_text(encoding="utf-8"))
+            items = saved["items"]
+            for row in items:
+                BestPhotosExtractReq.model_validate(row["request"])
+                if row["status"] == "running":
+                    row["status"] = "queued"
+            PHOTO_QUEUE.update(paused=bool(saved["paused"]), items=items)
+        except (OSError, ValueError, TypeError, KeyError):
+            print("[Ảnh] Không đọc được hàng đợi ảnh.")
+            return
+    threading.Thread(target=_run_photo_queue, daemon=True, name="photo-queue").start()
+
+
+def _photo_queue_allowed(row):
+    if row.get("origin") != "mcp":
+        return True
+    bridge = getattr(app.state, "chatgpt_bridge", None)
+    settings = bridge.settings if bridge else {}
+    return not settings.get("user_stopped") and all(settings.get(k) for k in ("assets", "projects", "images", "control"))
+
+
+def _run_photo_queue():
+    while True:
+        PHOTO_QUEUE_WAKE.wait(1)
+        PHOTO_QUEUE_WAKE.clear()
+        with PHOTO_QUEUE_LOCK:
+            if PHOTO_QUEUE["paused"]:
+                continue
+            row = next((r for r in PHOTO_QUEUE["items"] if r["status"] == "queued" and _photo_queue_allowed(r)), None)
+            if row is None:
+                continue
+            with PIPELINE_LOCK:
+                if PIPELINE_STATE["running"] or not MCP_ANALYSIS_IDLE.is_set():
+                    continue
+                MCP_ANALYSIS_IDLE.clear()
+            row["status"] = "running"
+        try:
+            with PHOTO_QUEUE_LOCK:
+                _photo_queue_save()
+            req = BestPhotosExtractReq.model_validate(row["request"])
+            project = _photo_queue_project(req.project_id)
+            if row.get("origin") == "mcp" and req.use_ai:
+                from mcp_server.security import check_project_access
+                check_project_access(req.project_id, projects_root=project.parent, require_cloud_media_allowed=True)
+            if req.count_mode == "best_per_video" and req.save_mode == "append":
+                selected = req.selected_clips
+                for i in range(int(row.get("next_clip", 0)), len(selected)):
+                    if not _photo_queue_allowed(row):
+                        break
+                    result = _start_album_job(req.model_copy(update={"selected_clips": [selected[i]]}), "extract", inline=True)
+                    job = result["job"]
+                    if result["already_running"]:
+                        raise RuntimeError("Project đang bận.")
+                    with PHOTO_QUEUE_LOCK:
+                        row["next_clip"] = i + 1
+                        row["new_count"] = int(row.get("new_count", 0)) + int(job.get("new_count", 0))
+                        if job["status"] == "error":
+                            row.setdefault("failures", []).append(selected[i])
+                        row.setdefault("skipped", []).extend(job.get("skipped_clips", []))
+                        _photo_queue_save()
+                failures = row.get("failures", [])
+                skipped = row.get("skipped", [])
+                with BEST_PHOTOS_LOCK:
+                    if req.project_id in BEST_PHOTOS_JOBS:
+                        BEST_PHOTOS_JOBS[req.project_id]["skipped_clips"] = skipped
+                status = "queued" if not _photo_queue_allowed(row) else "error" if failures else "done"
+                message = f"Thêm {row.get('new_count', 0)} ảnh chính · {len(skipped)} clip chưa đạt"
+                if failures:
+                    message += f" · lỗi {len(failures)} clip ({', '.join(failures[:3])})"
+            else:
+                result = _start_album_job(req, "extract", inline=True)
+                job = result["job"]
+                status = "error" if result["already_running"] else job["status"]
+                message = job.get("error") or job.get("message") or "Project đang bận."
+        except Exception as exc:
+            status, message = "error", str(getattr(exc, "detail", exc))
+        finally:
+            MCP_ANALYSIS_IDLE.set()
+        with PHOTO_QUEUE_LOCK:
+            row.update(status=status, message=message)
+            try:
+                _photo_queue_save()
+            except OSError as exc:
+                row.update(status="error", message=f"Không lưu được trạng thái hàng đợi · {exc}")
+        PHOTO_QUEUE_WAKE.set()
+
+
+@app.get("/api/best-photos/queue")
+def api_photo_queue_status():
+    with PHOTO_QUEUE_LOCK:
+        rows = []
+        for item in PHOTO_QUEUE["items"]:
+            req = item["request"]
+            pid = req["project_id"]
+            status = item["status"]
+            job = _get_best_photos_job(pid) if status == "running" else {}
+            clip_count = len(req["selected_clips"])
+            per_clip = req["count_mode"] == "best_per_video" and req["save_mode"] == "append"
+            progress = (int(item.get("next_clip", 0)) * 100 + (job.get("percent") or 0)) / max(1, clip_count) if per_clip else job.get("percent")
+            rows.append(dict(project_id=pid, status=status, clips=clip_count,
+                             percent=min(99, round(progress)) if status == "running" and progress is not None else None, message=("Đang chờ cấp lại quyền MCP" if status == "queued" and not _photo_queue_allowed(item)
+                                      else job.get("message") or item.get("message", ""))))
+        return {"ok": True, "paused": PHOTO_QUEUE["paused"], "items": rows}
+
+
+@app.post("/api/best-photos/queue")
+def api_photo_queue_add(batch: PhotoQueueRequest):
+    return _enqueue_photo_jobs(batch)
+
+
+def _enqueue_photo_jobs(batch: PhotoQueueRequest, *, origin="dashboard"):
+    from best_photos import _collect_source_videos
+
+    pending = []
+    for req in batch.jobs:
+        root = _photo_queue_project(req.project_id)
+        names = [rel for _, rel in _collect_source_videos(root, req.selected_clips)]
+        if not names:
+            raise HTTPException(422, f"{req.project_id} chưa có clip đã chọn.")
+        pending.append(req.model_copy(update={"selected_clips": names}).model_dump(mode="json"))
+    with PHOTO_QUEUE_LOCK:
+        before = PHOTO_QUEUE["items"]
+        active = [row for row in before if row["status"] in ("queued", "running")]
+        seen = {row["request"]["project_id"] for row in active}
+        recent = [row for row in before if row["status"] not in ("queued", "running")][-30:]
+        for req in pending:
+            if req["project_id"] not in seen:
+                seen.add(req["project_id"])
+                active.append({"request": req, "status": "queued", "origin": origin})
+        if len(active) > 100:
+            raise HTTPException(409, "Hàng đợi ảnh tối đa 100 Project.")
+        PHOTO_QUEUE["items"] = recent + active
+        try:
+            _photo_queue_save()
+        except OSError:
+            PHOTO_QUEUE["items"] = before
+            raise
+    PHOTO_QUEUE_WAKE.set()
+    return api_photo_queue_status()
+
+
+@app.post("/api/best-photos/queue/control")
+def api_photo_queue_control(req: PhotoQueueControl):
+    with PHOTO_QUEUE_LOCK:
+        before = PHOTO_QUEUE["paused"]
+        PHOTO_QUEUE["paused"] = req.paused
+        try:
+            _photo_queue_save()
+        except OSError:
+            PHOTO_QUEUE["paused"] = before
+            raise
+    PHOTO_QUEUE_WAKE.set()
+    return api_photo_queue_status()
 
 
 @app.get("/api/best-photos/file")
@@ -8160,6 +8354,8 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
         "target_duration_sec": dur_sec,
         "duration_sec": dur_sec,
         "auto_fit_duration": is_long and bool(jreq.auto_fit_duration),
+        "close_duration": is_long and not jreq.auto_fit_duration and jreq.close_duration,
+        "sfx_level": jreq.sfx_level,
         "content_vibe": str(getattr(jreq, "content_vibe", "") or ""),
         **{key: getattr(jreq, key, None) for key in AI_JOB_DEFAULTS},
         "cut_pace": getattr(jreq, "cut_pace", "linked"),
@@ -9142,7 +9338,7 @@ def _repair_dense_narration(
 
 
 _LONGFORM_TIMELINE_FIELDS = {
-    "target_duration_sec", "auto_fit_duration", "aspect_ratio", "quality_preset", "content_vibe",
+    "target_duration_sec", "auto_fit_duration", "close_duration", "aspect_ratio", "quality_preset", "content_vibe",
     "pacing_preset", "cut_pace", "overview_enabled", "overview_mode", "overview_duration_sec", "trailer_enabled",
     "trailer_next_project_id", "trailer_clip_rels", "trailer_label",
 }
@@ -9295,6 +9491,8 @@ def _longform_source_signature(clips: list[dict[str, Any]]) -> list[list[Any]]:
 def _longform_checkpoint_settings(settings: dict[str, Any]) -> dict[str, Any]:
     normalized = {key: value for key, value in settings.items()
                   if key in _LONGFORM_TIMELINE_FIELDS - {"trailer_next_project_id", "trailer_clip_rels"}}
+    if not normalized.get("close_duration") or normalized.get("auto_fit_duration"):
+        normalized.pop("close_duration", None)
     if normalized.get("aspect_ratio") == "both":
         normalized["aspect_ratio"] = "16:9"
     if not normalized.get("overview_enabled"):
@@ -9755,10 +9953,29 @@ def _execute_longform_vlog_pipeline(
                 step_status=(1, "running", msg_lbl),
             )
 
+        close_duration = req.close_duration and not (req.auto_fit_duration or locked_plan or req.preserve_longform_script)
+        insert_budget = 0.0
+        if close_duration:
+            import insert_clips
+            probe = _lf.find_binary("ffprobe")
+            for ar in aspect_list:
+                durations = []
+                for role in ("opening", "ending"):
+                    name = getattr(req, f"insert_{role}")
+                    vertical = getattr(req, f"insert_{role}_916")
+                    if not (name or (vertical and ar == "9:16")):
+                        continue
+                    path, _ = insert_clips.resolve_insert_clip_for_aspect(name, ar, override_916=vertical, role=role)
+                    if path and probe:
+                        durations.append(float(insert_clips.probe_video_info(probe, path).get("duration_sec") or 0))
+                insert_budget = max(insert_budget, sum(durations))
+        elif req.close_duration and not req.auto_fit_duration:
+            _update_pipeline(log_line="[Thời lượng] Giữ timeline của kịch bản hoặc Director Plan đã khóa.")
         ckpt_step1_path = proj_ws / ("_smoke_step1_plan.json" if is_smoke_test else "_lf_step1_plan.json")
         timeline_signature = {
             **({"director_plan_id": req.director_plan_id} if locked_plan else {}),
             "cut_version": 4,
+            **({"insert_budget": round(insert_budget, 3)} if close_duration else {}),
             **({"diversity_version":1} if not req.auto_fit_duration and len(ordered)>1 and any(
                 c["duration_sec"] > 600 or c["duration_sec"] > total_source*.30
                 for c in ordered if c["duration_sec"] >= 60) else {}),
@@ -9811,7 +10028,9 @@ def _execute_longform_vlog_pipeline(
                 ordered,
                 duck_distant=timeline_signature.get("duck_distant", False),
                 target_duration_sec=float(req.target_duration_sec or 300.0),
-                auto_fit_duration=bool(getattr(req, "auto_fit_duration", False)),
+                auto_fit_duration=bool(req.auto_fit_duration),
+                close_duration=close_duration,
+                external_insert_sec=insert_budget,
                 aspect_ratio=req_aspect,
                 quality_preset=req_quality,
                 shot_jitter_sec=shot_jitter_sec,
@@ -9969,6 +10188,7 @@ def _execute_longform_vlog_pipeline(
         ch_json_path = proj_ws / ("_smoke_chapters.json" if is_smoke_test else "longform_chapters.json")
         ckpt_step3_path = proj_ws / ("_smoke_step3_checkpoint.json" if is_smoke_test else "_lf_step3_checkpoint.json")
         voice_signature = req.model_dump(mode="json", include=_LONGFORM_VOICE_FIELDS)
+        voice_signature["sfx_level"] = req.sfx_level
         from voice_engine import acting_profiles
         for vp in (req.voice_preset, req.secondary_voice_preset):
             if vp and vp.startswith("f5_") and (acting := acting_profiles(vp)):
@@ -10286,7 +10506,8 @@ def _execute_longform_vlog_pipeline(
             **prev_lf_cfg,
             "target_duration_sec": float(req.target_duration_sec or 300.0),
             "quality_preset": req_quality,
-            "auto_fit_duration": bool(getattr(req, "auto_fit_duration", False)),
+            "auto_fit_duration": bool(req.auto_fit_duration),
+            "close_duration": req.close_duration,
             "keep_clip_audio": bool(getattr(req, "keep_clip_audio", False)),
             "vlog_title": req_vlog_title,
             "product_note": str(req.product_note or "").strip(),
@@ -10402,7 +10623,7 @@ def _execute_longform_vlog_pipeline(
         eff_vrate = str(vp_prof.get("voice_rate_offset") or "") if force_pace_or_vfx else str(prev_lf_cfg.get("voice_rate_offset") or vp_prof.get("voice_rate_offset") or "")
         voice_settings = [eff_voice_preset, eff_secondary_voice, eff_dual_mode, eff_pause,
                           eff_vrate, prev_lf_cfg.get("phonetic_overrides") or "", req_vibe, req_pacing, req_quality,
-                          keep_original_for_coverage]
+                          keep_original_for_coverage, req.sfx_level]
         if voice_signature.get("acting"):
             voice_settings.append(voice_signature["acting"])
         reuse_voice = (
@@ -10490,6 +10711,7 @@ def _execute_longform_vlog_pipeline(
                 content_vibe=req_vibe, pacing_preset=req_pacing, progress_cb=_lf_voice_progress,
                 cancel_event=PIPELINE_CANCEL_EVENT,
                 keep_original_speech_for_coverage=keep_original_for_coverage,
+                sfx_level=req.sfx_level,
             )
             voice_res = _lf.build_longform_voice_and_srt(
                 chapter_script=ch_script, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **voice_options,
@@ -10655,6 +10877,14 @@ def _execute_longform_vlog_pipeline(
                 except Exception:
                     pass
 
+        requested_total = plan.get("requested_total_sec")
+        if requested_total:
+            estimated_total = float(plan["target_duration_sec"]) + float(plan.get("estimated_external_insert_sec") or 0)
+            tolerance = max(10.0, requested_total / 12)
+            deviation = estimated_total - requested_total
+            status = "Trong khoảng mục tiêu" if abs(deviation) <= tolerance else "Ngoài khoảng mục tiêu"
+            _update_pipeline(log_line=f"[Trước render] {status} · dự kiến {estimated_total:.1f}s / "
+                                      f"{requested_total:.0f}s (lệch {deviation:+.1f}s).")
         for gap in ((voice_res or {}).get("narration_coverage") or {}).get("long_gaps", []):
             _update_pipeline(log_line=f"[Nhịp kể] {gap['start_sec']}–{gap['end_sec']}s không có lời AI · {gap['protected_sec']}s giữ tiếng gốc.")
         if req.mcp_mode=="hybrid":
@@ -10774,6 +11004,27 @@ def _execute_longform_vlog_pipeline(
         eff_voice_wav = proj_tts_wav if not tail_without_narration and proj_tts_wav.exists() else None
         eff_srt_path = proj_tts_srt if not tail_without_narration and proj_tts_srt.exists() else None
         eff_audio_cues = voice_res.get("audio_cues") if isinstance(voice_res, dict) else None
+        if eff_bgm_vol > 0.001:
+            if not bgm_file.is_file():
+                _update_pipeline(log_line="[Trước render] Không có tệp nhạc nền để phối.")
+            else:
+                _update_pipeline(log_line=f"[Trước render] Nhạc nền {bgm_file.name} · mức phối {eff_bgm_vol:.0%}.")
+                if bgm_file.suffix.lower() == ".wav":
+                    try:
+                        import soundfile as sf
+                        with sf.SoundFile(bgm_file) as track:
+                            peak = 0.0
+                            for pos in (0, len(track) // 3, len(track) * 2 // 3):
+                                track.seek(pos)
+                                audio = track.read(track.samplerate, dtype="float32")
+                                if audio.size:
+                                    peak = max(peak, float(abs(audio).max()))
+                        if peak * eff_bgm_vol < .003:
+                            _update_pipeline(log_line="[Trước render] Nhạc nền rất nhỏ ở các đoạn mẫu. Kiểm tra bản phối.")
+                    except (OSError, RuntimeError):
+                        _update_pipeline(log_line="[Trước render] Không đọc được tín hiệu nhạc nền WAV.")
+
+
         narration_coverage = (voice_res or {}).get("narration_coverage")
         if check_dense_coverage and not isinstance(narration_coverage, dict):
             narration_coverage = {"target_pct": round(DENSE_TARGET * 100), "broll_pct": None}
@@ -10879,6 +11130,9 @@ def _execute_longform_vlog_pipeline(
             else (None, "none")
         )
         eff_title_on_opening = bool(ins_title_on_opening and op_fp is not None)
+        if ar_plan.get("requested_total_sec") and any((op_fp, ins_end_fn, ins_end_916_fn, ins_tr_def_fn, ins_tr_def_916_fn, ins_tr_ov)):
+            _update_pipeline(log_line=f"[Trước render] {cur_ar} · Kho clip chèn có thể làm bản xuất dài thêm sau khi ghép.")
+
 
         saved_badge_style = spec.get("speaker_badge_style") if snap is not None else None
         eff_speaker_badge_style = str(saved_badge_style or getattr(req, "speaker_badge_style", "") or "arrow_handdrawn").strip().lower()
@@ -10900,7 +11154,7 @@ def _execute_longform_vlog_pipeline(
         reaction_mode = (spec.get("sticker_reactions","off") if snap is not None
                          else getattr(req,"sticker_reactions","off"))
         ov_sig_obj = {
-            "cue_version": 27, "reactions": reaction_mode,
+            "cue_version": 28, "reactions": reaction_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
             "speaker_sticker_effects": [item for item in sticker_inventory if "custom:" + item["filename"] in (eff_spk_a_sticker,eff_spk_b_sticker)],
             "captions":eff_audio_cues.get("caption_sentences") if isinstance(eff_audio_cues,dict) else None,
@@ -10988,6 +11242,9 @@ def _execute_longform_vlog_pipeline(
             if not req_mute_voice and not speaker_cues.get("speaker_windows"):
                 pop_status = "Chưa có mốc đổi người nói cho bản giọng này."
             _update_pipeline(log_line=f"[Bật mép đúng câu] {cur_ar} · {pop_status}")
+        if eff_sticker_density != "off":
+            sticker_count = sum(Path(overlay["path"]).stem.startswith("sticker_") for overlay in overlays)
+            _update_pipeline(log_line=f"[Trước master {cur_ar}] {sticker_count} sticker theo nội dung đã dựng.")
         _vibe_slug_map = {
             "vlog_genz": "genz",
             "detective_mystery": "detective",
@@ -11065,6 +11322,10 @@ def _execute_longform_vlog_pipeline(
             cancel_event=PIPELINE_CANCEL_EVENT,
         )
         _report_pipeline_resources()
+        if ar_plan.get("requested_total_sec"):
+            output_seconds = float(render_res.get("duration_sec") or 0)
+            if output_seconds > 0:
+                _update_pipeline(log_line=f"[Thời lượng bản dựng {cur_ar}] {output_seconds:.1f}s trước khi ghép clip chèn.")
         _update_pipeline(log_line=f"[Cache] {cur_ar} · Dùng lại {render_res.get('cached_segments', 0)}/{len(ar_plan['segments'])} cảnh.")
         _av_audit = render_res.get("av_audit") if isinstance(render_res, dict) else None
         if isinstance(_av_audit, dict):
@@ -11221,6 +11482,9 @@ def _execute_longform_vlog_pipeline(
                 "trailer_enabled": bool(ar_plan.get("trailer_window")),
                 "max_src_dim": max_src_dim,
                 "target_duration_sec": actual_target,
+                "requested_total_sec": ar_plan.get("requested_total_sec"),
+                "close_duration": bool(ar_plan.get("requested_total_sec")),
+                "sfx_level": spec.get("sfx_level") if snap else req.sfx_level,
                 "content_vibe": eff_vibe,
                 "pacing_preset": eff_pacing,
                 "cut_pace": spec.get("cut_pace", "linked") if snap else req.cut_pace,
@@ -11297,6 +11561,9 @@ def _execute_longform_vlog_pipeline(
                 "source_output": source_output,
                 "pipeline_category": "long_vlog",
                 "target_duration_sec": actual_target,
+                "requested_total_sec": ar_plan.get("requested_total_sec"),
+                "close_duration": bool(ar_plan.get("requested_total_sec")),
+                "sfx_level": spec.get("sfx_level") if snap else req.sfx_level,
                 "variant": variant_tag or "standard",
                 "engine": "longform_remotion_4k",
                 "aspect_ratio": cur_ar,
@@ -11398,6 +11665,10 @@ def _execute_longform_vlog_pipeline(
             report["repeats"] = len(shots) - len({(s.get("abs_path"), s["start"], s["end"]) for s in shots})
             report["speech_cuts"] = sum(any(abs(b-s["timeline_end"]) < .02 for a,b in s.get("speech_windows_tl", [])) for s in shots)
             report["plan_delta"] = round(report["seconds"] - actual_target, 2)
+            if ar_plan.get("requested_total_sec"):
+                report["requested_total_delta"] = round(report["seconds"] - ar_plan["requested_total_sec"], 2)
+                _update_pipeline(log_line=f"[Thời lượng xuất] {report['seconds']:.1f}s · "
+                                          f"lệch {report['requested_total_delta']:+.1f}s so với mốc cả video.")
             if ar_plan.get("requested_main_sec") and not (is_smoke_test or is_selective_draft):
                 report["main_delta"] = round(sum(s["duration"] for s in shots) - ar_plan["requested_main_sec"], 2)
             lf_meta["cut_review"] = report
@@ -12451,7 +12722,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             if sf_k in pc and pc[sf_k] is not None:
                 upd[sf_k] = str(pc[sf_k]).strip()
         bool_fields = (
-            "auto_fit_duration", "keep_clip_audio", "auto_render_360p", "draft_skip_privacy", "preserve_longform_script",
+            "auto_fit_duration", "close_duration", "keep_clip_audio", "auto_render_360p", "draft_skip_privacy", "preserve_longform_script",
             "pause_for_narration_review", "listen_before_render",
             "overview_enabled", "trailer_enabled",
             "longform_random_mode", "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
@@ -13518,7 +13789,7 @@ def api_series_save_links(req: SeriesSaveLinksReq):
             for ik in (
                 "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker",
                 "speaker_badge_style", "content_vibe", "title_style", "subtitle_style", "color_palette",
-                "target_duration_sec", "auto_fit_duration", "quality_preset", "aspect_ratio",
+                "target_duration_sec", "auto_fit_duration", "close_duration", "quality_preset", "aspect_ratio",
                 "pacing_preset", "cut_pace", "subtitle_lang", "disable_vibe_filter",
                 "bgm_track", "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
                 "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
@@ -13782,7 +14053,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
-    "auto_fit_duration", "keep_clip_audio", "auto_render_360p",
+    "auto_fit_duration", "close_duration", "keep_clip_audio", "auto_render_360p",
     "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "sticker_reactions", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
@@ -14280,7 +14551,7 @@ def api_pipeline_history_set_attention(log_id: str, payload: dict[str, Any]):
 
 
 _FORECAST_FIELDS = (
-    "pipeline_category", "quality_preset", "aspect_ratio", "auto_fit_duration",
+    "pipeline_category", "quality_preset", "aspect_ratio", "auto_fit_duration", "close_duration",
     "target_duration_sec", "auto_render_360p", "batch_all_scripts",
 )
 
@@ -14398,6 +14669,7 @@ def _resolve_server_port(request: Request) -> int:
 @app.on_event("startup")
 async def _install_win_socket_silencer() -> None:
     gpu_runtime.start()
+    _restore_photo_queue()
     try:
         loop = asyncio.get_running_loop()
         orig_handler = loop.get_exception_handler()

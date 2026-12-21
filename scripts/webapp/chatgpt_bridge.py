@@ -351,6 +351,7 @@ def register(api, home=None):
     folder = hashlib.sha256(str(api.PROJECT_ROOT).lower().encode()).hexdigest()[:12]
     bridge = Bridge(api, home or Path(os.getenv("LOCALAPPDATA", Path.home())) / "OpenReel" / folder)
 
+    app.state.chatgpt_bridge = bridge
     mcp_review.register(app,bridge)
 
     @app.on_event("startup")

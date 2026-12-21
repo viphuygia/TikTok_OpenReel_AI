@@ -241,6 +241,7 @@ def load_best_photos_state(project_root: Path) -> dict[str, Any]:
         "ai_note": str(data.get("ai_note") or ""),
         "apply_privacy": bool(data.get("apply_privacy", False)),
         "photos": valid_photos,
+        "skipped_clips": data.get("skipped_clips") or [],
     }
 
 
@@ -1484,7 +1485,11 @@ def extract_best_photos(
 
     project_root = Path(project_root)
     count = max(1, min(50, int(count or 10)))
-    count_mode = "total" if str(count_mode or "per_video").strip() == "total" else "per_video"
+    hero_mode = count_mode == "best_per_video"
+    count_mode = count_mode if count_mode in ("total", "best_per_video") else "per_video"
+    if hero_mode:
+        count = 1
+        min_score = max(7.5, float(min_score or 0))
     save_mode_clean = str(save_mode or "replace_selected").strip()
     if save_mode_clean not in ("replace_selected", "append", "replace_all"):
         save_mode_clean = "replace_selected"
@@ -1514,24 +1519,31 @@ def extract_best_photos(
     ws_tmp = project_root / "04_workspace" / "_best_photos_tmp"
 
     selected_entries: list[tuple[dict[str, Any], float, str, str]] = []
-    skipped_clips: list[str] = []
+    skipped_clips: list[dict[str, str]] = []
     ai_used = False
     ai_channel = "local"
     ai_note = ""
 
     reserves = set()
-    locked = {(p.get("clip_rel"),p.get("timestamp_sec")) for p in load_best_photos_state(project_root)["photos"]
-              if p.get("selection")=="favorite" or save_mode=="append"}
-    groups = [[v] for v in videos] if count_mode == "per_video" else [videos]
+    existing = load_best_photos_state(project_root)["photos"]
+    locked = {(p.get("clip_rel"), p.get("timestamp_sec")) for p in existing
+              if p.get("selection") == "favorite" or save_mode == "append"}
+    existing_picks = {p.get("clip_rel") for p in existing if p.get("selection", "picked") in ("picked", "favorite")}
+
+    groups = [[v] for v in videos] if count_mode != "total" else [videos]
     for gi, group in enumerate(groups):
         album = count_mode == "total"
+        if hero_mode and save_mode == "append" and group[0][1] in existing_picks:
+            continue
         limit = max(18, count * 3, len(group)) if album else max(9,count*2)
         _rep(6 + int(64*gi/len(groups)), f"Đang xét nhóm {gi+1}/{len(groups)}")
         candidates, back = _collect_candidates(group,pool_size=limit,focus=scan_focus,speed=speed,
                                                 progress_cb=progress_cb if album else None)
         if not candidates:
+            if not album:
+                skipped_clips.append({"clip": group[0][1], "reason": "Không tìm được khung hình đủ rõ"})
             continue
-        target = count + (min(6,count//2) if album and min_score else 0)
+        target = 2 if hero_mode else count + (min(6,count//2) if album and min_score else 0)
         winners = []
         # Each distinct clip gets a chance, including those at the end of the project.
         for start in range(0,len(candidates),27):
@@ -1571,10 +1583,15 @@ def extract_best_photos(
                 winners = [(c,float(scores[c["cid"]]["score"]),str(scores[c["cid"]].get("reason","")))
                            for c,_,_ in finalists if c["cid"] in scores]
                 winners.sort(key=lambda x:x[1],reverse=True)
-        if album and min_score:
+        if hero_mode and winners:
+            best = winners[0]
+            alternates = [row for row in winners[1:] if row[1] >= max(8.0, best[1] - .4)
+                          and abs(row[0]["timestamp_sec"] - best[0]["timestamp_sec"]) >= 2]
+            winners = _diverse([best, *alternates], target)
+        elif album and min_score:
             winners = _diverse(winners,target)
-        if not winners and not album:
-            skipped_clips.append(group[0][0].name)
+        if not winners and not album and not any(rel == group[0][1] for rel, _ in locked):
+            skipped_clips.append({"clip": group[0][1], "reason": f"Không có ảnh mới đạt {min_score:.1f} điểm"})
         for idx,(c,score,reason) in enumerate(winners[:target]):
             stem = "photo" if album else _sanitize_clip_stem(c["clip_rel"])
             if idx >= count:
@@ -1582,7 +1599,7 @@ def extract_best_photos(
             selected_entries.append((c,score,reason,f"{stem}_{idx+1:02d}.jpg"))
 
     if skipped_clips:
-        skip_msg = f"Đã bỏ qua {len(skipped_clips)} clip không đạt >= {min_score:.1f}đ ({', '.join(skipped_clips[:3])}{'...' if len(skipped_clips) > 3 else ''})"
+        skip_msg = f"Đã bỏ qua {len(skipped_clips)} clip không đạt >= {min_score:.1f}đ ({', '.join(row['clip'] for row in skipped_clips[:3])}{'...' if len(skipped_clips) > 3 else ''})"
         ai_note = f"{ai_note} · {skip_msg}".strip(" ·") if ai_note else skip_msg
 
     if not selected_entries:
@@ -1594,6 +1611,7 @@ def extract_best_photos(
                 "ok": True,
                 "new_count": 0,
                 **prev_st,
+                "skipped_clips": skipped_clips,
                 "ai_used": ai_used,
                 "ai_channel": ai_channel,
                 "ai_note": zero_msg,
@@ -1758,6 +1776,7 @@ def extract_best_photos(
         "ai_note": ai_note,
         "apply_privacy": bool(apply_privacy),
         "photos": photos_out,
+        "skipped_clips": skipped_clips,
     }
     _write_manifest(project_root, state_data)
     for old in replaced:

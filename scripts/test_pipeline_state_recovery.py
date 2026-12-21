@@ -49,6 +49,29 @@ class PipelineStateRecoveryTest(unittest.TestCase):
         self.assertGreaterEqual(fsync_spy.call_count, 1)
         self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"ok": "tiếng Việt"})
 
+    def test_photo_queue_preserves_clip_snapshot_and_checkpoint(self):
+        raw = self.root / "projects" / "clip_project" / "02_video_tho"
+        raw.mkdir(parents=True)
+        (raw / "one.mov").touch()
+        filename = self.root / "photo_queue.json"
+        req = web_app.BestPhotosExtractReq(project_id="clip_project", count_mode="best_per_video")
+        batch = web_app.PhotoQueueRequest(jobs=[req])
+        with patch.multiple(web_app, PROJECT_ROOT=self.root, PHOTO_QUEUE_FILE=filename,
+                            PHOTO_QUEUE={"paused": False, "items": []}), patch.object(web_app, "threading") as threads:
+            web_app.api_photo_queue_add(batch)
+            (raw / "later.mov").touch()
+            web_app.api_photo_queue_add(batch)
+            row, = web_app.PHOTO_QUEUE["items"]
+            self.assertEqual(row["request"]["selected_clips"], ["one.mov"])
+            row.update(status="running", next_clip=1)
+            web_app.api_photo_queue_control(web_app.PhotoQueueControl(paused=True))
+            web_app.PHOTO_QUEUE.clear()
+            web_app._restore_photo_queue()
+            row, = web_app.PHOTO_QUEUE["items"]
+            self.assertEqual((row["status"], row["next_clip"]), ("queued", 1))
+            self.assertTrue(web_app.PHOTO_QUEUE["paused"])
+            threads.Thread.return_value.start.assert_called_once()
+
     def test_load_job_history_recovers_truncated_null_tail_and_heals_both_files(self):
         entries = [
             {"log_id": "new1", "job_id": "j1", "project_id": "p1", "status": "running", "req": {"project_id": "p1"}},

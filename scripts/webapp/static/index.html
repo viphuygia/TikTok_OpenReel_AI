@@ -594,7 +594,8 @@
             <label for="longform-duration-mode" class="block text-xs font-semibold text-amber-200">⏱️ Thời lượng video</label>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <select id="longform-duration-mode" aria-describedby="longform-duration-hint" onchange="setLongformDurationMode()" class="w-full min-h-11 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 text-base sm:text-xs text-zinc-100">
-                <option value="target">Theo mục tiêu</option>
+                <option value="close">Sát thời lượng</option>
+                <option value="target">Linh hoạt sáng tạo</option>
                 <option value="source">Theo tổng clip thô</option>
               </select>
               <div id="longform-duration-target">
@@ -610,6 +611,7 @@
               </div>
             </div>
             <input id="chk-longform-autofit" type="checkbox" hidden>
+            <input id="chk-longform-close" type="checkbox" hidden>
             <p id="longform-duration-hint" class="text-[11px] text-amber-100/85" aria-live="polite"></p>
           </div>
           <div class="min-w-0">
@@ -3694,10 +3696,6 @@
 
           <div class="space-y-2">
             <div class="flex justify-between items-center gap-2 text-xs"><span class="font-semibold">Tuyển trên nhóm video đã chọn</span><span class="text-emerald-300">Màu tự nhiên</span></div>
-            <div class="grid grid-cols-3 gap-2"><button type="button" data-bp-size="5" aria-pressed="false" onclick="bpPreset('5')" class="py-3 rounded-xl border border-zinc-700 bg-zinc-900 text-xs aria-pressed:bg-indigo-600 aria-pressed:border-indigo-400">Tinh tuyển<b class="block text-base">5 ảnh</b></button>
-<button type="button" data-bp-size="12" aria-pressed="true" onclick="bpPreset('12')" class="py-3 rounded-xl border border-zinc-700 bg-zinc-900 text-xs aria-pressed:bg-indigo-600 aria-pressed:border-indigo-400">Nổi bật<b class="block text-base">12 ảnh</b></button>
-<button type="button" data-bp-size="25" aria-pressed="false" onclick="bpPreset('25')" class="py-3 rounded-xl border border-zinc-700 bg-zinc-900 text-xs aria-pressed:bg-indigo-600 aria-pressed:border-indigo-400">Kỷ niệm<b class="block text-base">25 ảnh</b></button>
-</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
               <label class="block text-[10px] text-zinc-400 mb-1">Gu ưu tiên</label>
@@ -3729,8 +3727,9 @@
               <label class="block text-[10px] text-zinc-400 mb-1">Chế độ số lượng</label>
               <select id="bp-count-mode" onchange="bpPreset(this.value)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
                 <option value="5">💎 Tinh tuyển · 5 ảnh</option>
-                <option value="12" selected>⭐ Nổi bật · 12 ảnh</option>
+                <option value="12">⭐ Album · 12 ảnh</option>
                 <option value="25">📖 Kỷ niệm · 25 ảnh</option>
+                <option value="best_per_video" selected>⭐ Đẹp nhất từng video</option>
                 <option value="per_video">🎬 Mỗi video tối đa X ảnh</option>
                 <option value="total">📂 Tổng X ảnh cả Project</option>
               </select>
@@ -3740,7 +3739,8 @@
               <select id="bp-count" disabled class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
                 <option value="2">2 ảnh</option>
                 <option value="3">3 ảnh</option>
-                <option value="12" selected>12 ảnh</option>
+                <option value="1" selected>1 ảnh</option>
+                <option value="12">12 ảnh</option>
                 <option value="25">25 ảnh</option>
                 <option value="50">50 ảnh</option>
                 <option value="5">5 ảnh</option>
@@ -3795,6 +3795,21 @@
           <button id="btn-bp-extract" type="button" onclick="startBestPhotosExtract()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-sm font-semibold text-white shadow-lg transition">
             ✨ Bắt Đầu Tách Ảnh Đẹp
           </button>
+
+          <details id="bp-queue" class="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 space-y-3" ontoggle="if(this.open) openPhotoQueue().catch(e=>toast(e.message, 'error'))">
+            <summary class="text-xs font-semibold cursor-pointer">Hàng đợi tách ảnh nhiều Project</summary>
+            <p class="text-xs text-zinc-400">Dùng cấu hình ở trên, chạy từng Project khi máy rảnh. Ảnh trong hàng đợi được thêm vào album hiện có.</p>
+            <div id="bp-queue-projects" class="grid grid-cols-1 sm:grid-cols-2 gap-1 max-h-48 overflow-y-auto"></div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="bp-queue-add" onclick="enqueuePhotoProjects()" class="min-h-11 px-3 rounded-lg bg-emerald-700 text-sm">Thêm Project đã chọn</button>
+              <button type="button" id="bp-queue-pause" onclick="togglePhotoQueue()" class="min-h-11 px-3 rounded-lg bg-zinc-800 border border-zinc-700 text-sm">Dừng sau Project này</button>
+            </div>
+            <div id="bp-queue-status" class="space-y-1 text-xs text-zinc-300"></div>
+          </details>
+          <details id="bp-skipped" hidden class="rounded-xl border border-zinc-800 p-3 text-xs">
+            <summary class="cursor-pointer">Video chưa có ảnh đạt</summary>
+            <div class="mt-2 space-y-1"></div>
+          </details>
 
           <div id="bp-progress-wrap" class="hidden space-y-1">
             <div class="flex items-center justify-between text-[11px] text-emerald-300">
@@ -8677,7 +8692,7 @@
 
     function formatLongformDuration(config, projectId, timeline = state.longformTimelines.get(projectId)) {
       if (!config.auto_fit_duration) {
-        return 'Mục tiêu ' + formatJobDuration(config.target_duration_sec || config.duration_sec || 300);
+        return (config.close_duration ? 'Sát mốc ' : 'Mục tiêu ') + formatJobDuration(config.target_duration_sec || config.duration_sec || 300);
       }
       const raw = Number(timeline?.duration);
       // Match the planning bounds in build_longform_timeline_plan.
@@ -8689,13 +8704,16 @@
     function setLongformDurationMode() {
       document.getElementById('chk-longform-autofit').checked =
         document.getElementById('longform-duration-mode').value === 'source';
+      document.getElementById('chk-longform-close').checked =
+        document.getElementById('longform-duration-mode').value === 'close';
       syncLongformDurationUi();
     }
 
     function syncLongformDurationUi(timeline = null) {
       const autoFit = document.getElementById('chk-longform-autofit').checked;
       const target = document.getElementById('longform-duration-sec');
-      document.getElementById('longform-duration-mode').value = autoFit ? 'source' : 'target';
+      const close = document.getElementById('chk-longform-close').checked;
+      document.getElementById('longform-duration-mode').value = autoFit ? 'source' : close ? 'close' : 'target';
       document.getElementById('longform-duration-target').hidden = autoFit;
       target.disabled = autoFit;
       const pid = getActiveModalProjectId();
@@ -8704,7 +8722,9 @@
       document.getElementById('longform-duration-hint').textContent =
         autoFit && !Number(ready?.duration)
           ? 'App sẽ tính mốc dựng từ tổng độ dài clip thô khi có dữ liệu.'
-          : label + '. Bản xuất có thể dài hơn để giữ trọn cảnh và câu thoại.';
+          : close && !autoFit
+            ? label + ' cho cả video. App ưu tiên bỏ cảnh lặp và báo khi giữ cảnh hoặc lời làm lệch mốc.'
+            : label + '. Bản xuất có thể dài hơn để giữ trọn cảnh và câu thoại.';
     }
 
     function formatJobAi(job) {
@@ -9590,6 +9610,7 @@
         quality_preset: fullCfg.quality_preset,
         target_duration_sec: fullCfg.target_duration_sec,
         auto_fit_duration: fullCfg.auto_fit_duration,
+        close_duration: fullCfg.close_duration,
         keep_clip_audio: fullCfg.keep_clip_audio,
         auto_render_360p: fullCfg.auto_render_360p,
         content_vibe: fullCfg.content_vibe,
@@ -10682,6 +10703,7 @@
         color_palette: basePayload.color_palette,
         target_duration_sec: basePayload.target_duration_sec,
         auto_fit_duration: basePayload.auto_fit_duration,
+        close_duration: basePayload.close_duration,
         quality_preset: basePayload.quality_preset,
         aspect_ratio: basePayload.aspect_ratio,
         pacing_preset: basePayload.pacing_preset,
@@ -11061,7 +11083,7 @@
         return toast('Cấu hình tác vụ giữ nguyên.', 'info');
       }
       const changesTimeline = Object.keys(updates).some(key => [
-        'ordered_clips', 'target_duration_sec', 'auto_fit_duration', 'aspect_ratio', 'quality_preset',
+        'ordered_clips', 'target_duration_sec', 'auto_fit_duration', 'close_duration', 'aspect_ratio', 'quality_preset',
         'content_vibe', 'pacing_preset', 'cut_pace', 'overview_enabled', 'overview_mode', 'overview_duration_sec',
         'trailer_enabled', 'trailer_next_project_id', 'trailer_clip_rels', 'trailer_label',
       ].includes(key));
@@ -11396,6 +11418,7 @@
           : Math.min(90, Math.max(10, shortDurRaw)),
         quality_preset: document.getElementById('longform-quality')?.value || 'auto_source',
         auto_fit_duration: !!document.getElementById('chk-longform-autofit')?.checked,
+        close_duration: !document.getElementById('chk-longform-autofit')?.checked && !!document.getElementById('chk-longform-close')?.checked,
         clip_audio_mode: document.getElementById('longform-clip-audio-mode')?.value || 'auto_duck',
         keep_clip_audio: (document.getElementById('longform-clip-audio-mode')?.value || 'auto_duck') !== 'off',
         bgm_volume: parseFloat(document.getElementById('auto-bgm-volume')?.value ?? '0.13'),
@@ -11530,6 +11553,7 @@
       }
       setVal('longform-quality', cfg.quality_preset);
       setChk('chk-longform-autofit', cfg.auto_fit_duration);
+      setChk('chk-longform-close', cfg.close_duration ?? (!state.editingQueueJob && !cfg.auto_fit_duration));
       const camVal = cfg.clip_audio_mode || (cfg.keep_clip_audio === false ? 'off' : 'auto_duck');
       setVal('longform-clip-audio-mode', camVal);
       if (cfg.bgm_volume !== undefined && cfg.bgm_volume !== null) setVal('auto-bgm-volume', String(cfg.bgm_volume));
@@ -11693,6 +11717,7 @@
         pause_for_narration_review: savedCfg.pause_for_narration_review ?? base.pause_for_narration_review ?? false,
         portrait_landscape_mode: savedCfg.portrait_landscape_mode || base.portrait_landscape_mode || 'auto',
         portrait_landscape_overrides: savedCfg.portrait_landscape_overrides || {},
+        close_duration: savedCfg.close_duration ?? base.close_duration ?? true,
         auto_fit_duration: savedCfg.auto_fit_duration !== undefined ? !!savedCfg.auto_fit_duration : !!base.auto_fit_duration,
         keep_clip_audio: savedCfg.keep_clip_audio !== undefined ? !!savedCfg.keep_clip_audio : (base.keep_clip_audio !== undefined ? !!base.keep_clip_audio : true),
         face_blur_enabled: hasSavedFp ? !!fpCfg.enabled : false,
@@ -12782,6 +12807,7 @@
         if (dEl && cfg.target_duration_sec) dEl.value = String(Math.round(cfg.target_duration_sec));
         if (qEl && cfg.quality_preset) qEl.value = cfg.quality_preset;
         if (afEl && cfg.auto_fit_duration !== undefined) afEl.checked = !!cfg.auto_fit_duration;
+        document.getElementById('chk-longform-close').checked = cfg.close_duration ?? !cfg.auto_fit_duration;
         if (kaEl) {
           if (cfg.clip_audio_mode) kaEl.value = cfg.clip_audio_mode;
           else if (cfg.keep_clip_audio !== undefined) kaEl.value = cfg.keep_clip_audio ? 'auto_duck' : 'off';
@@ -13301,6 +13327,7 @@
         keep_clip_audio,
         clip_audio_mode,
         auto_fit_duration,
+        close_duration: isLongVlog && !auto_fit_duration && document.getElementById('chk-longform-close').checked,
         quality_preset,
         vlog_title,
         title_style: document.getElementById('longform-title-style')?.value || 'auto',
@@ -19535,17 +19562,18 @@
 
     function bpPreset(v){
       const mode=document.getElementById('bp-count-mode'), count=document.getElementById('bp-count');
-      mode.value=v; count.disabled=!!Number(v);
-      if(count.disabled)count.value=v;
+      mode.value=v; count.disabled=!!Number(v)||v==='best_per_video';
+      if(count.disabled)count.value=v==='best_per_video'?'1':v;
       document.querySelectorAll('[data-bp-size]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.bpSize===v)));
       bpSpeed();
     }
     function bpSpeed(){
       const val=id=>document.getElementById('bp-'+id),speed=val('speed').value;
       val('use-ai').disabled=speed==='fast';
+      val('count').disabled=!!Number(val('count-mode').value)||val('count-mode').value==='best_per_video';
       const ai=speed!=='fast' && val('use-ai').checked;
       val('hint').textContent=({fast:'Quét nhanh',balanced:'So tối đa 3 khung hình mỗi nhịp',deep:'So tối đa 5 khung hình mỗi nhịp'})[speed]+(ai?' · AI Vision có thể tính phí':' · Chấm trên máy');
-      val('summary').textContent=[val('count').value+' ảnh '+(val('count-mode').value==='per_video'?'mỗi video':'tổng cộng'),Number(val('min-score').value)?'từ '+val('min-score').value+' điểm':'ưu tiên đủ số lượng',val('save-mode').selectedOptions[0].textContent,val('apply-privacy').checked?'Bật che riêng tư':'Tắt che riêng tư'].join(' · ');
+      val('summary').textContent=[val('count').value+' ảnh '+(['best_per_video','per_video'].includes(val('count-mode').value)?'mỗi video':'tổng cộng'),Number(val('min-score').value)?'từ '+val('min-score').value+' điểm':'ưu tiên đủ số lượng',val('save-mode').selectedOptions[0].textContent,val('apply-privacy').checked?'Bật che riêng tư':'Tắt che riêng tư'].join(' · ');
     }
     async function reviewAlbum(operation){
       const pid=getTab7ProjectId(),val=id=>document.getElementById('bp-'+id).value;
@@ -19632,6 +19660,12 @@
         `<button class="${cls}" onclick="copyResourceSmb(getTab7ProjectId(),'album')">📂 SMB album</button>`+
         (all.some(p=>p.selection==='favorite')?`<button class="${cls} text-emerald-300" onclick="downloadBestPhotosZip(true)">↓ ZIP đã thích</button><button class="${cls}" onclick="bpSuggest()">Gợi ý gu ảnh</button>`:''):'';
       const job = data.job || {};
+      const skipped = document.getElementById('bp-skipped');
+      const skippedRows = job.skipped_clips || data.skipped_clips || [];
+      skipped.hidden = !skippedRows.length;
+      skipped.firstElementChild.textContent = 'Video chưa có ảnh đạt (' + skippedRows.length + ')';
+      skipped.lastElementChild.innerHTML = skippedRows.map(row =>
+        '<div class="break-words">' + escapeHtml(row.clip) + ' · ' + escapeHtml(row.reason) + '</div>').join('');
 
       if (tabCnt) tabCnt.textContent = photos.length > 0 ? `(${photos.length})` : '';
       if (btnShare) btnShare.classList.toggle('hidden', photos.length === 0);
@@ -19769,6 +19803,92 @@
       return null;
     }
 
+    function photoExtractOptions() {
+      const val = id => document.getElementById('bp-' + id);
+      const mode = val('count-mode').value;
+      return {
+        count: Number(val('count').value) || 1,
+        count_mode: ['best_per_video', 'per_video'].includes(mode) ? mode : 'total',
+        save_mode: val('save-mode').value,
+        min_score: Number(val('min-score').value), focus: val('focus').value, speed: val('speed').value,
+        use_ai: val('speed').value !== 'fast' && val('use-ai').checked,
+        apply_privacy: val('apply-privacy').checked, enhance_mode: val('enhance-mode').value,
+      };
+    }
+
+    async function openPhotoQueue() {
+      const box = document.getElementById('bp-queue-projects');
+      const selected = new Set([...box.querySelectorAll('input:checked')].map(el => el.value));
+      const result = await api('/api/projects');
+      box.replaceChildren();
+      for (const project of (result.projects || []).filter(project => project.raw_video_count > 0)) {
+        const label = document.createElement('label');
+        label.className = 'flex items-center gap-2 min-w-0 px-2 min-h-10 bg-zinc-900 rounded-lg text-xs';
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.value = project.id;
+        check.checked = selected.has(project.id);
+        const name = document.createElement('span');
+        name.className = 'break-all';
+        name.textContent = (project.name || project.id) + ' · ' + project.raw_video_count + ' clip';
+        label.append(check, name);
+        box.append(label);
+      }
+      await refreshPhotoQueue();
+      if (!state.photoQueueTimer) {
+        state.photoQueueTimer = setInterval(() => {
+          if (!document.getElementById('bp-queue').open) {
+            clearInterval(state.photoQueueTimer);
+            state.photoQueueTimer = null;
+          } else refreshPhotoQueue().catch(() => {});
+        }, 3000);
+      }
+    }
+
+    async function refreshPhotoQueue() {
+      const res = await api('/api/best-photos/queue');
+      state.photoQueuePaused = res.paused;
+      document.getElementById('bp-queue-pause').textContent = res.paused ? 'Tiếp tục hàng đợi' : 'Dừng sau Project này';
+      const label = {queued:'Đang chờ', running:'Đang tách', done:'Hoàn tất', error:'Lỗi'};
+      document.getElementById('bp-queue-status').innerHTML = res.items.length
+        ? res.items.map(row => `<div class="rounded-lg bg-zinc-900 px-2 py-1.5 break-words"><b>${escapeHtml(row.project_id)}</b> · ${label[row.status]} · ${row.clips} clip${row.percent == null ? '' : ' · ' + row.percent + '%'}${row.message ? '<div>' + escapeHtml(row.message) + '</div>' : ''}</div>`).join('')
+        : 'Chưa có Project trong hàng đợi.';
+      const pid = getTab7ProjectId();
+      const item = res.items.findLast(row => row.project_id === pid);
+      const stamp = item && JSON.stringify(item);
+      if (stamp && stamp !== state.photoQueueStamp && item.status === 'done') await loadBestPhotosState(pid);
+      state.photoQueueStamp = stamp;
+    }
+
+    async function enqueuePhotoProjects() {
+      const checked = [...document.querySelectorAll('#bp-queue-projects input:checked')];
+      if (!checked.length) return toast('Chọn ít nhất một Project.', 'warn');
+      const pid = getTab7ProjectId();
+      const config = photoExtractOptions();
+      const clips = state.bpSelectedClipsMap[pid] || [];
+      if (checked.some(el => el.value === pid) && !clips.length && (state.bpClipListMap[pid] || []).length) {
+        return toast('Chọn clip cho Project đang mở.', 'warn');
+      }
+      const button = document.getElementById('bp-queue-add');
+      button.disabled = true;
+      try {
+        await api('/api/best-photos/queue', {method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({jobs:checked.map(el => ({...config, save_mode:'append',
+            project_id:el.value, selected_clips:el.value === pid ? clips : []}))})});
+        checked.forEach(el => el.checked = false);
+        await refreshPhotoQueue();
+      } catch(e) { toast(e.message, 'error'); }
+      finally { button.disabled = false; }
+    }
+
+    async function togglePhotoQueue() {
+      try {
+        await api('/api/best-photos/queue/control', {method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({paused:!state.photoQueuePaused})});
+        await refreshPhotoQueue();
+      } catch(e) { toast(e.message, 'error'); }
+    }
+
     async function startBestPhotosExtract() {
       const pid = getTab7ProjectId();
       if (!pid) return toast('Chưa xác định Project.', 'warn');
@@ -19776,16 +19896,8 @@
       if ((state.bpClipListMap[pid] || []).length > 0 && selected_clips.length === 0) {
         return toast('Hãy chọn ít nhất 1 video ở danh sách bên trên.', 'warn');
       }
-      const count_mode = document.getElementById('bp-count-mode').value === 'per_video' ? 'per_video' : 'total';
-      const save_mode = document.getElementById('bp-save-mode')?.value || 'replace_selected';
-      const min_score_raw = document.getElementById('bp-min-score')?.value;
-      const min_score = min_score_raw !== undefined ? parseFloat(min_score_raw) : 7.5;
-      const count = parseInt(document.getElementById('bp-count')?.value || '3', 10) || 3;
-      const focus = document.getElementById('bp-focus')?.value || 'auto';
-      const speed=document.getElementById('bp-speed').value;
-      const use_ai = speed!=='fast' && !!document.getElementById('bp-use-ai')?.checked;
-      const apply_privacy = !!document.getElementById('bp-apply-privacy')?.checked;
-      const enhance_mode = document.getElementById('bp-enhance-mode')?.value || 'none';
+      const options = photoExtractOptions();
+      const {save_mode} = options;
 
       const cur = state.bestPhotosMap[pid] || { photos: [] };
       if(save_mode!=='append' && cur.photos?.some(ph=>ph.selection!=='favorite' &&
@@ -19802,7 +19914,7 @@
         const res = await api('/api/best-photos/extract', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: pid, count, count_mode, save_mode, min_score, focus, selected_clips, use_ai, apply_privacy, enhance_mode, speed }),
+          body: JSON.stringify({ ...options, project_id: pid, selected_clips }),
         });
         state.bestPhotosMap[pid] = { ...(state.bestPhotosMap[pid] || {}), job: res.job || { status: 'running', percent: 10 } };
         renderBestPhotosPanel(pid);

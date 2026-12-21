@@ -1478,6 +1478,8 @@ def build_longform_timeline_plan(
     cancel_event: Any = None,
     series_ending: dict[str, Any] | None = None,
     duck_distant: bool = False,
+    close_duration: bool = False,
+    external_insert_sec: float = 0.0,
 ) -> dict[str, Any]:
     """Slice raw clips into crisp chronological 4.5-8.5s vlog highlight cuts grouped into chapters."""
     if not ordered_clips:
@@ -1488,6 +1490,17 @@ def build_longform_timeline_plan(
         eff_target = max(95.0, min(1200.0, total_raw))
     else:
         eff_target = max(95.0, min(1200.0, float(target_duration_sec)))
+
+    requested_total = eff_target if close_duration and not auto_fit_duration else None
+    if requested_total is not None:
+        # Title overlays the main footage. Only overview and trailer add timeline time.
+        overhead = 0.0
+        if overview_enabled:
+            overhead = (max(2.2, min(3.4, overview_duration_sec if overview_duration_sec <= 3.6 else 2.8))
+                        if overview_mode == "flash_cut" else max(3.5, min(7.0, overview_duration_sec)))
+        if trailer_enabled and trailer_clips:
+            overhead += max(3.5, min(12.0, trailer_duration_sec))
+        eff_target = max(15.0, eff_target - overhead - max(0.0, external_insert_sec))
 
     intel_by_path: dict[str, dict[str, Any]] = {}
     try:
@@ -1523,8 +1536,10 @@ def build_longform_timeline_plan(
 
     # Explicit per-source preferences never impose a master duration.
     manual_cuts = any(r.get("cut") in ("highlights","15","30","60") for r in source_rules.values())
-    if total_raw_working >= eff_target * 0.92 or manual_cuts:
+    if requested_total is not None or total_raw_working >= eff_target * 0.92 or manual_cuts:
         ratio = eff_target / max(1.0, total_raw_working)
+        if requested_total is not None:
+            ratio = min(1.0, ratio)
         for c in working_clips:
             c_dur = float(c["duration_sec"])
             alloc_dur = max(3.5, min(c_dur, c_dur * ratio))
@@ -1692,6 +1707,35 @@ def build_longform_timeline_plan(
             shot["index"] = len(kept) + 1
             kept.append(shot)
         segments = kept
+
+    if requested_total is not None:
+        # Remove whole low-value shots before chapters and narration are built.
+        # Spoken material and explicit clip limits may justify a longer cut.
+        total = sum(s["duration"] for s in segments)
+        tolerance = max(10.0, requested_total / 12)
+        if total > eff_target + tolerance:
+            from collections import Counter
+            counts = Counter(str(s["abs_path"]) for s in segments)
+            removable = []
+            for i, shot in enumerate(segments):
+                path = str(shot["abs_path"])
+                if i in (0, len(segments) - 1) or source_rules.get(path, {}).get("cut", "auto") != "auto":
+                    continue
+                phrases = intel_by_path.get(path, {}).get("speech_segments") or []
+                if shot.get("has_speech") or any(p["start"] < shot["end"] and p["end"] > shot["start"] for p in phrases):
+                    continue
+                trash = bool(intel_by_path.get(path, {}).get("is_trash"))
+                removable.append((not trash, -counts[path], -shot["duration"], i))
+            dropped = set()
+            for _, _, _, i in sorted(removable):
+                if total <= eff_target + tolerance:
+                    break
+                if total - segments[i]["duration"] >= eff_target - tolerance:
+                    dropped.add(i)
+                    total -= segments[i]["duration"]
+            segments = [s for i, s in enumerate(segments) if i not in dropped]
+            for i, shot in enumerate(segments, 1):
+                shot["index"] = i
 
     for pos, shot in enumerate(segments):
         foreground = (intel_by_path.get(str(shot["abs_path"])) or {}).get("foreground_v2")
@@ -2017,6 +2061,8 @@ def build_longform_timeline_plan(
         "target_duration_sec": actual_total,
         "raw_total_duration_sec": round(total_raw, 2),
         "requested_main_sec": eff_target,
+        "requested_total_sec": requested_total,
+        "estimated_external_insert_sec": external_insert_sec if requested_total is not None else 0,
         "main_window": [round(main_start, 2), round(main_end, 2)],
         "overview_window": overview_window,
         "overview_mode": overview_mode_clean,
@@ -3146,7 +3192,9 @@ def generate_longform_chapter_script(
         "Cảnh kéo dài cùng góc chỉ cần một ý đắt. Tự bỏ câu nhắc lại ý cũ kể cả khi đổi từ. "
         "Nếu hợp vibe hài, gài kỳ vọng từ chi tiết thật rồi bẻ hướng bằng phản ứng riêng của nhân vật. "
         "Chốt xong chuyển ý, đừng giải thích trò đùa. Đánh dấu visual_highlight=punchline ở câu chốt. "
-        "Dùng delivery=soft khi thủ thỉ, strong khi nhấn bất ngờ, mặc định normal. Không đọc chỉ dẫn thành lời.\n"
+        "Dùng delivery=soft khi thủ thỉ, strong khi nhấn bất ngờ, mặc định normal. "
+        "Có thể gài một nhịp ngập ngừng hoặc để người kia đáp gọn. Chọn SFX theo sự kiện trong cảnh hoặc phản ứng thật sự có ý nghĩa; "
+        "để yên đoạn cảm xúc hoặc đoạn có tiếng gốc cần nghe. Không đọc chỉ dẫn thành lời.\n"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
         "- Chỉ gắn frame_id khi chỉ vào vật hoặc hành động cụ thể. Với lời kể theo Brief, cảm nghĩ hoặc đối đáp, để frame_id trống và cho phép câu chuyện nối qua nhiều cảnh cùng chương.\n"
@@ -4218,9 +4266,15 @@ def _mix_sfx_into_master_wav(
         if st_idx >= n_tot:
             continue
         copy_n = min(len(swav), n_tot - st_idx)
+        if ev.get("max_duration") is not None:
+            copy_n = min(copy_n, int(sr * ev["max_duration"]))
         if copy_n <= 0:
             continue
-        arr[st_idx : st_idx + copy_n] += swav[:copy_n] * gain
+        shaped = swav[:copy_n] * gain
+        if copy_n < len(swav):
+            fade_n = min(copy_n, max(1, int(sr * .045)))
+            shaped[-fade_n:] *= np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
+        arr[st_idx : st_idx + copy_n] += shaped
         last_placed[key] = t_sec
         mixed += 1
 
@@ -4433,6 +4487,7 @@ def build_longform_voice_and_srt(
     keep_original_speech_for_coverage: bool = True,
     sentence_cache: dict | None = None,
     sentence_dir: Path | None = None,
+    sfx_level: str = "subtle",
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
     def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
@@ -5298,25 +5353,16 @@ def build_longform_voice_and_srt(
                 }
             )
 
-    if sfx_theme in ("comedy", "detective", "field_report"):
-        fallback_cycle = {
-            "comedy": ("vine_boom", "boing", "record_scratch", "cricket"),
-            "detective": ("clock_tick", "heartbeat_low", "suspense_sting", "dramatic_boom"),
-            "field_report": ("camera_shutter", "typewriter_tick"),
-        }[sfx_theme]
-        for ch_idx_fb, swins in sorted(chap_sent_windows.items()):
-            if ch_idx_fb in chaps_with_inline_sfx or not swins:
+    if sfx_theme == "comedy":
+        for ch_idx_fb, s_en_t in sorted(punchlines.items()):
+            if ch_idx_fb in chaps_with_inline_sfx:
                 continue
-            pick_idx = min(len(swins) - 1, max(0, len(swins) // 2))
-            _, s_en_t = swins[pick_idx]
-            if sfx_theme == "comedy":
-                s_en_t = punchlines.get(ch_idx_fb, s_en_t)
             if 1.0 < s_en_t < total_dur - 0.6:
                 sfx_events.append(
                     {
                         "chapter_index": ch_idx_fb,
                         "time_sec": round(min(total_dur - 0.5, s_en_t + 0.04), 2),
-                        "sfx": fallback_cycle[(ch_idx_fb - 1) % len(fallback_cycle)],
+                        "sfx": "boing",
                         "gain": 0.58,
                     }
                 )
@@ -5330,7 +5376,25 @@ def build_longform_voice_and_srt(
                 except Exception:
                     continue
 
-    sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events, volume_scale=0.62)
+    if sfx_level == "off":
+        sfx_events = []
+    else:
+        # Reserve effects for gaps around the spoken tracks.
+        protected = [(a, b) for windows in chap_sent_windows.values() for a, b in windows]
+        protected.extend(measured_original_speech)
+        filtered = []
+        for event in sorted(sfx_events, key=lambda item: item["time_sec"]):
+            at = event["time_sec"]
+            if any(a < at + .24 and b > at for a, b in protected):
+                continue
+            if filtered and at - filtered[-1]["time_sec"] < (2.0 if sfx_level == "balanced" else 4.0):
+                continue
+            gap = min([total_dur - at, *(a - at for a, _ in protected if a > at)])
+            filtered.append({**event, "gain": min(float(event.get("gain") or 1), .62 if sfx_level == "balanced" else .40),
+                             "max_duration": gap})
+        sfx_events = filtered
+    sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events,
+                                         volume_scale=0.62 if sfx_level == "balanced" else 0.40)
     audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur, extra_punch_times=extra_punch_times)
     audio_cues["caption_sentences"] = caption_sentences
     if speaker_windows:
@@ -6057,7 +6121,7 @@ def render_vlog_remotion_overlays(
         stk_style = str(sticker_style or "pill_minimal").strip().lower()
         if stk_style not in {"pill_minimal", "ai_director_rich", "hybrid", "ai_vision_pointer", "ai_pop_sticker"}:
             stk_style = "pill_minimal"
-        if stk_mode != "off" and (min(ch_end,main_en-6) - ch_start) >= 10.0:
+        if stk_mode != "off" and (min(ch_end,main_en-4) - ch_start) >= (10.0 if stk_mode == "subtle" else 8.0):
             if stk_style == "pill_minimal" and not library and stk_mode=="subtle":
                 stk_eff = stk
                 if not stk_eff:
@@ -6177,7 +6241,7 @@ def render_vlog_remotion_overlays(
                         cue_items = pop_items
 
                 # Auto-fill uncovered chapter intervals (especially long chapters or rich mode)
-                cue_items = _context_cues(cue_items,ch,ch_start,min(ch_end,main_en-6),stk_mode,
+                cue_items = _context_cues(cue_items,ch,ch_start,min(ch_end,main_en-4),stk_mode,
                     caption_sentences,library,speaker_busy,reaction_history,str(vd.get("content_vibe","")))
 
                 prev_stk_end = 0.0

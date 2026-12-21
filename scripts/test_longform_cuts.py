@@ -38,6 +38,24 @@ class VlogCutsTest(unittest.TestCase):
                 else:
                     self.assertGreater(len(first),5)
 
+    def test_close_duration_budget_and_no_padding(self):
+        clips = [dict(abs_path=f"clip{i}", rel_path=f"clip{i}", order=i, duration_sec=8)
+                 for i in range(1, 81)]
+        with patch.object(vlog, "analyze_project_media_intel", return_value={}), patch.object(
+                vlog, "_snap_segments_to_speech_pauses"), patch.object(vlog, "_pick_best_visual_start",
+                                                                     side_effect=lambda path, start, end, duration: start):
+            close = vlog.build_longform_timeline_plan(clips, 120, close_duration=True, external_insert_sec=8)
+            old = vlog.build_longform_timeline_plan(clips, 120)
+            short = vlog.build_longform_timeline_plan(clips[:3], 120, close_duration=True)
+            autofit = vlog.build_longform_timeline_plan(clips[:3], 120, auto_fit_duration=True, close_duration=True)
+        self.assertEqual(close["requested_total_sec"], 120)
+        self.assertLessEqual(abs(close["target_duration_sec"] + 8 - 120), 10)
+        self.assertGreater(old["target_duration_sec"], 130)
+        self.assertLessEqual(short["target_duration_sec"], 24)
+        self.assertIsNone(autofit["requested_total_sec"])
+        self.assertEqual([x["clip_order"] for x in close["segments"]],
+                         sorted(x["clip_order"] for x in close["segments"]))
+
     def test_single_45_minute_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "source.mp4"

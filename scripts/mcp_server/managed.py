@@ -53,7 +53,8 @@ OPTIONS.update(voice_preset={"type":"string","pattern":"^([a-zA-Z0-9_-]{1,80}|f5
                auto_fit_duration={"type": "boolean"}, disable_vibe_filter={"type": "boolean"},
                content_vibe={"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,60}$"})
 LEGACY = set(OPTIONS)
-OPTIONS.update(intent.EXTRA)
+OPTIONS.update(intent.EXTRA, close_duration={"type":"boolean"},
+               sfx_level={"type":"string","enum":["off","subtle","balanced"]})
 FIELDS = set(OPTIONS) | set("""
     id name project_id project_name interrupted resume_from_checkpoint series_name series_ep_index
     series_ep_total duration_sec size_mb width height voice_preset secondary_voice_preset dual_voice_mode
@@ -133,6 +134,16 @@ def read(api, name, args, settings):
         data["pending_count"] = len(st["pending_queue"])
         if name == "get_queue":
             data["pending_queue"] = [select(j) for j in st["pending_queue"]]
+            if settings.get("projects") and settings.get("images") and hasattr(api, "api_photo_queue_status"):
+                photo_queue = api.api_photo_queue_status()
+                visible = []
+                for row in photo_queue["items"]:
+                    try:
+                        check_project_access(row["project_id"])
+                    except (ValueError, PermissionError, FileNotFoundError):
+                        continue
+                    visible.append(catalog.pick(row, {"project_id", "status", "clips", "percent"}))
+                data["photo_queue"] = {"paused": photo_queue["paused"], "items": visible}
         if name == "get_render_progress":
             data["steps"] = st.get("steps")
         return data

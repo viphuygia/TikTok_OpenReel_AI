@@ -25,7 +25,7 @@ STICKER_JOBS = {"create_sticker", "import_sticker", "update_sticker_metadata"}
 def resource_group(action, args):
     if action in STICKER_JOBS or (action == "import_asset" and args.get("kind") == "sticker"):
         return "sticker"
-    if action == "update_photo_selection":
+    if action == "update_photo_selection" or (action == "extract_best_photos" and args.get("persistent_queue") is True):
         return "light"
     return "exclusive"
 
@@ -336,6 +336,10 @@ def validate(api,action,a):
     elif action=="import_asset":
         external_source(a["source_url"])
     elif action=="extract_best_photos":
+        if type(a.get("persistent_queue", False)) is not bool:
+            raise ValueError("persistent_queue phải là boolean.")
+        if a.get("count_mode","total") not in ("total","per_video","best_per_video"):
+            raise ValueError("Chế độ tuyển ảnh không hợp lệ.")
         score = a.get("min_score",7.5)
         if type(score) not in (float,int) or not 5<=score<=9.5:
             raise ValueError("Điểm từ 5 đến 9.5.")
@@ -384,9 +388,13 @@ def run(bridge,item,task):
     if action=="update_photo_selection":
         return api.api_album_choice(api.AlbumChoice(project_id=pid,filename=a["name"],selection=a["selection"]))
     if action=="extract_best_photos":
-        req = api.BestPhotosExtractReq(project_id=pid,count=a["count"],count_mode="total",selected_clips=a["clips"],
+        req = api.BestPhotosExtractReq(project_id=pid,count=a["count"],count_mode=a.get("count_mode","total"),selected_clips=a["clips"],
                                       use_ai=a["use_ai"],apply_privacy=True,save_mode="append",
                                       focus=a.get("focus","auto"), min_score=a.get("min_score",7.5))
+        if a.get("persistent_queue"):
+            response = api._enqueue_photo_jobs(api.PhotoQueueRequest(jobs=[req]), origin="mcp")
+            rows = [row for row in response["items"] if row["project_id"] == pid and row["status"] in ("queued", "running")]
+            return {"jobs": [{k: row[k] for k in ("project_id", "status", "clips")} for row in rows]}
         if api.api_best_photos_extract(req)["already_running"]:
             raise ValueError("Project đang tách ảnh.")
         while True:
@@ -396,7 +404,8 @@ def run(bridge,item,task):
                 if job["status"]!="done":
                     raise ValueError("Tách ảnh thất bại.")
                 return {"photo_count":len(api.api_best_photos_state(pid)["photos"]),
-                        "new_count":job.get("new_count",0),"reserve_count":job.get("reserve_count",0)}
+                        "new_count":job.get("new_count",0),"reserve_count":job.get("reserve_count",0),
+                        "skipped_count":len(job.get("skipped_clips", []))}
             time.sleep(.5)
     if action=="download_asset_bundle":
         folder = bridge.home/"bundles"

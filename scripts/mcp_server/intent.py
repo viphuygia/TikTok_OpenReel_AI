@@ -193,9 +193,12 @@ def quality(root,name,result):
     diff = {k:dict(requested=v,actual=rendered[k]) for k,v in requested.items()
             if k in rendered and v not in (None,"","auto") and rendered[k]!=v and k!="target_duration_sec" and not (k=="aspect_ratio" and v=="both" and rendered[k] in ("16:9","9:16")) and not (k=="bgm_track" and v=="auto_ai")}
     cov = result["coverage"]
-    result["duration"]={"requested_main_sec":requested.get("target_duration_sec"),
+    close_target = spec.get("requested_total_sec")
+    result["duration"]={"requested_main_sec":None if close_target else requested.get("target_duration_sec"),
+                        "requested_total_sec":close_target,
                         "compiled_total_sec":spec.get("target_duration_sec"),
-                        "actual_total_sec":result.get("duration_sec"),"policy":"soft_target"}
+                        "actual_total_sec":result.get("duration_sec"),
+                        "policy":"close_total" if close_target else "soft_target"}
     issues = list(diff)
     if cov.get("missing_count"):
         issues.append("missing_dialogue")
