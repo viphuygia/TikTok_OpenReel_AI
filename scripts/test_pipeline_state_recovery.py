@@ -71,6 +71,15 @@ class PipelineStateRecoveryTest(unittest.TestCase):
             self.assertEqual((row["status"], row["next_clip"]), ("queued", 1))
             self.assertTrue(web_app.PHOTO_QUEUE["paused"])
             threads.Thread.return_value.start.assert_called_once()
+            row.update(status="error", failures=["one.mov"])
+            retry = web_app.PhotoQueueEdit(project_id="clip_project", action="retry")
+            web_app.api_photo_queue_edit(retry)
+            row, = web_app.PHOTO_QUEUE["items"]
+            self.assertEqual(row["request"]["selected_clips"], ["one.mov"])
+            self.assertEqual(row["status"], "queued")
+            self.assertNotIn("next_clip", row)
+            web_app.api_photo_queue_edit(retry.model_copy(update={"action": "remove"}))
+            self.assertEqual(json.loads(filename.read_text(encoding="utf8"))["items"], [])
 
     def test_load_job_history_recovers_truncated_null_tail_and_heals_both_files(self):
         entries = [

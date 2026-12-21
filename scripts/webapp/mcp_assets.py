@@ -395,7 +395,7 @@ def run(bridge,item,task):
             response = api._enqueue_photo_jobs(api.PhotoQueueRequest(jobs=[req]), origin="mcp")
             rows = [row for row in response["items"] if row["project_id"] == pid and row["status"] in ("queued", "running")]
             return {"jobs": [{k: row[k] for k in ("project_id", "status", "clips")} for row in rows]}
-        if api.api_best_photos_extract(req)["already_running"]:
+        if api._start_album_job(req, "extract", owns_media_gate=True)["already_running"]:
             raise ValueError("Project đang tách ảnh.")
         while True:
             job = api._get_best_photos_job(pid)

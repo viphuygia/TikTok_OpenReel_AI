@@ -413,6 +413,9 @@ def _score_candidate_frame(
     else:
         dist_mid = abs(mean_luma - 126.0) / 100.0
         expo_norm = max(0.35, 1.0 - dist_mid * 0.45)
+    crushed = float((gray <= 8).mean())
+    clipped = float((gray >= 247).mean())
+    expo_norm *= 1.0 - min(.24, max(0.0, crushed + clipped - .18) * .6)
     contrast_norm = min(1.0, std_luma / 62.0)
 
     # 3. Color richness (HSV saturation)
@@ -1491,9 +1494,11 @@ def extract_best_photos(
         count = 1
         min_score = max(7.5, float(min_score or 0))
     save_mode_clean = str(save_mode or "replace_selected").strip()
-    if save_mode_clean not in ("replace_selected", "append", "replace_all"):
+    if save_mode_clean not in ("replace_selected", "append", "replace_all", "improve"):
         save_mode_clean = "replace_selected"
     save_mode = save_mode_clean
+    if save_mode == "improve" and not hero_mode:
+        raise ValueError("Tìm ảnh đẹp hơn chỉ dùng với chế độ Đẹp nhất từng video.")
     try:
         ms_val = float(min_score if min_score is not None else 7.5)
     except (TypeError, ValueError):
@@ -1527,15 +1532,20 @@ def extract_best_photos(
     reserves = set()
     existing = load_best_photos_state(project_root)["photos"]
     locked = {(p.get("clip_rel"), p.get("timestamp_sec")) for p in existing
-              if p.get("selection") == "favorite" or save_mode == "append"}
+              if p.get("selection") == "favorite" or save_mode in ("append", "improve")}
     existing_picks = {p.get("clip_rel") for p in existing if p.get("selection", "picked") in ("picked", "favorite")}
+    previous_main = {}
+    for photo in existing:
+        if photo.get("selection", "picked") in ("picked", "favorite"):
+            rel = photo.get("clip_rel")
+            previous_main[rel] = max(previous_main.get(rel, 0), float(photo.get("score") or 0))
 
     groups = [[v] for v in videos] if count_mode != "total" else [videos]
     for gi, group in enumerate(groups):
         album = count_mode == "total"
         if hero_mode and save_mode == "append" and group[0][1] in existing_picks:
             continue
-        limit = max(18, count * 3, len(group)) if album else max(9,count*2)
+        limit = max(18, count * 3, len(group)) if album else max(15 if hero_mode else 9, count*2)
         _rep(6 + int(64*gi/len(groups)), f"Đang xét nhóm {gi+1}/{len(groups)}")
         candidates, back = _collect_candidates(group,pool_size=limit,focus=scan_focus,speed=speed,
                                                 progress_cb=progress_cb if album else None)
@@ -1585,6 +1595,9 @@ def extract_best_photos(
                 winners.sort(key=lambda x:x[1],reverse=True)
         if hero_mode and winners:
             best = winners[0]
+            previous_score = previous_main.get(group[0][1])
+            if save_mode == "improve" and previous_score and best[1] < previous_score + .3 - 1e-6:
+                continue
             alternates = [row for row in winners[1:] if row[1] >= max(8.0, best[1] - .4)
                           and abs(row[0]["timestamp_sec"] - best[0]["timestamp_sec"]) >= 2]
             winners = _diverse([best, *alternates], target)
@@ -1658,7 +1671,11 @@ def extract_best_photos(
     for old in prev_photos:
         replace = save_mode == "replace_all" or (save_mode == "replace_selected" and
                     str(old.get("clip_rel") or "").lower() in processed)
-        (replaced if replace and old.get("selection") != "favorite" else kept_photos).append(old)
+        if (save_mode == "improve" and old.get("selection", "picked") == "picked"
+                and str(old.get("clip_rel") or "").lower() in processed):
+            kept_photos.append({**old, "selection": "reserve"})
+        else:
+            (replaced if replace and old.get("selection") != "favorite" else kept_photos).append(old)
     used_names = {p.name.lower() for folder in (out_dir,orig_dir,thumbs_dir,out_dir/"_before_hdr") for p in folder.glob("*.jpg")}
     unique_entries: list[tuple[dict[str, Any], float, str, str]] = []
     for cand, sc, reason, raw_fname in selected_entries:

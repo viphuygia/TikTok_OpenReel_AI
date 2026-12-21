@@ -1716,7 +1716,12 @@ def build_longform_timeline_plan(
         if total > eff_target + tolerance:
             from collections import Counter
             counts = Counter(str(s["abs_path"]) for s in segments)
-            removable = []
+            removable = {}
+            phase_count = min(8, max(1, len(segments) // 6))
+            phase_by_index = [i * phase_count // len(segments) for i in range(len(segments))]
+            phase_sizes = Counter(phase_by_index)
+            previous = list(range(-1, len(segments) - 1))
+            following = list(range(1, len(segments) + 1))
             for i, shot in enumerate(segments):
                 path = str(shot["abs_path"])
                 if i in (0, len(segments) - 1) or source_rules.get(path, {}).get("cut", "auto") != "auto":
@@ -1725,14 +1730,27 @@ def build_longform_timeline_plan(
                 if shot.get("has_speech") or any(p["start"] < shot["end"] and p["end"] > shot["start"] for p in phrases):
                     continue
                 trash = bool(intel_by_path.get(path, {}).get("is_trash"))
-                removable.append((not trash, -counts[path], -shot["duration"], i))
+                removable[i] = (path, trash, shot["duration"])
             dropped = set()
-            for _, _, _, i in sorted(removable):
-                if total <= eff_target + tolerance:
-                    break
-                if total - segments[i]["duration"] >= eff_target - tolerance:
+            while removable and total > eff_target + tolerance:
+                # Spend the budget throughout the story. Removing a shot that
+                # opens a large hole costs more than removing one near kept shots.
+                i = min(removable, key=lambda j: (
+                    not removable[j][1],
+                    following[j] - previous[j],
+                    -phase_sizes[phase_by_index[j]],
+                    -counts[removable[j][0]],
+                    -removable[j][2],
+                    j,
+                ))
+                path, _, duration = removable.pop(i)
+                if total - duration >= eff_target - tolerance:
+                    following[previous[i]] = following[i]
+                    previous[following[i]] = previous[i]
+                    counts[path] -= 1
+                    phase_sizes[phase_by_index[i]] -= 1
                     dropped.add(i)
-                    total -= segments[i]["duration"]
+                    total -= duration
             segments = [s for i, s in enumerate(segments) if i not in dropped]
             for i, shot in enumerate(segments, 1):
                 shot["index"] = i
@@ -4866,10 +4884,16 @@ def build_longform_voice_and_srt(
                         continue
                     s_wav = tmp_p / f"ch{ch_idx}_b{bi}_s{si}.wav"
                     seed_v = 42 + ((ch_idx * 31 + bi * 13 + si * 7) % 900)
-                    cache_key = (use_slot, blk_emotion, delivery, s_speak)
+                    sentence_emotion = _resolve_emotion_prosody(blk_emotion, s_disp)[0]
+                    sentence_delivery = delivery
+                    if delivery == "normal" and sentence_emotion in ("chill", "sigh"):
+                        sentence_delivery = "soft"
+                    elif delivery == "normal" and sentence_emotion == "surprised" and len(s_disp.split()) <= 8:
+                        sentence_delivery = "strong"
+                    cache_key = (use_slot, sentence_emotion, sentence_delivery, s_speak)
                     pcm_1d = sentence_cache.get(cache_key) if sentence_cache is not None else None
                     if pcm_1d is None:
-                        ok_s = _synth_one_sentence(s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v, emotion=blk_emotion, delivery=delivery)
+                        ok_s = _synth_one_sentence(s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v, emotion=sentence_emotion, delivery=sentence_delivery)
                         _check_voice_cancel()
                         if not ok_s:
                             continue
@@ -4887,15 +4911,21 @@ def build_longform_voice_and_srt(
                 if not sent_pcms:
                     continue
 
-                pause_arr = np.zeros(int(round(sentence_pause_sec * sr)), dtype=np.float32)
                 joined_parts: list[np.ndarray] = []
                 sent_offsets: list[tuple[float, float, str]] = []
                 sent_sfx: list[list[str]] = []
                 cur_offset = 0.0
                 for idx_s, (spcm, sdisp, stags) in enumerate(zip(sent_pcms, sent_disp, sent_tags_list)):
                     if idx_s > 0:
-                        joined_parts.append(pause_arr)
-                        cur_offset += sentence_pause_sec
+                        previous_sentence = sent_disp[idx_s - 1].rstrip()
+                        pause_sec = sentence_pause_sec
+                        if previous_sentence.endswith(("…", "...")):
+                            pause_sec += .12
+                        elif previous_sentence.endswith("?") and len(previous_sentence.split()) <= 8:
+                            pause_sec = max(.15, pause_sec * .85)
+                        pause_samples = int(round(pause_sec * sr))
+                        joined_parts.append(np.zeros(pause_samples, dtype=np.float32))
+                        cur_offset += pause_samples / float(sr)
                     sdur = len(spcm) / float(sr)
                     joined_parts.append(spcm)
                     sent_offsets.append((cur_offset, cur_offset + sdur, sdisp))
@@ -5362,7 +5392,9 @@ def build_longform_voice_and_srt(
                     {
                         "chapter_index": ch_idx_fb,
                         "time_sec": round(min(total_dur - 0.5, s_en_t + 0.04), 2),
-                        "sfx": "boing",
+                        "sfx": ("ding" if ch_script_map.get(ch_idx_fb, {}).get("sfx_transition") == "ding"
+                                else "pop" if ch_script_map.get(ch_idx_fb, {}).get("sfx_transition") == "pop"
+                                else "boing"),
                         "gain": 0.58,
                     }
                 )

@@ -5,6 +5,13 @@
 
 ---
 
+## Sửa lỗi sau đánh giá Astra
+
+- Chế độ sát mốc ưu tiên loại cảnh có cảnh lân cận gần để giữ các phần đầu, giữa và cuối. SFX Longform hiện trong bộ cài đặt và giữ lựa chọn của người dùng. Resume có thể dùng bản giọng đã phối từ checkpoint cũ nếu các dấu kiểm tra còn khớp.
+- Giọng dùng biểu cảm theo câu và khoảng nghỉ theo dấu câu. Log BGM lấy mẫu đỉnh và RMS trước phối trên các định dạng thư viện âm thanh đọc được.
+- Tách ảnh trực tiếp, hàng đợi ảnh, render và phân tích MCP dùng chung quyền tài nguyên. Các tác vụ ảnh theo từng clip nhường máy cho render sau clip đang xử lý. Có thêm chế độ tìm ảnh cao điểm hơn và giữ ảnh cũ ở Dự phòng, bỏ tác vụ đang chờ, thử lại phần lỗi và lưu báo cáo qua restart. Chế độ album tổng tiếp tục hoàn thành trọn lượt tuyển.
+- Kiểm tra chất lượng sáng tạo thực tế bằng bản nháp trước khi dùng đánh giá video thật. Thử nghiệm tính năng hiện tại dùng dữ liệu mẫu và giao diện PC/iPhone giả lập.
+
 ## Longform · Thời lượng và phối âm
 
 - Tác vụ mới có Sát thời lượng, Linh hoạt sáng tạo và Theo tổng clip thô. Chế độ sát dùng mốc mềm cho cả video và trừ dự kiến overview, trailer series, clip mở/kết. App bỏ cả cảnh dư trước lúc viết lời, ưu tiên giữ lời gốc, đầu/cuối và lựa chọn clip chủ động. Giữ timeline khi khóa kịch bản hoặc Director Plan. Clip chuyển chương chèn riêng vẫn có thể làm dài bản xuất. Cấu hình và hàng đợi đã lưu tương thích.

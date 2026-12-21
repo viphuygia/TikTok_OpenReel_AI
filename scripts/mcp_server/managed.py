@@ -52,9 +52,11 @@ OPTIONS.update(voice_preset={"type":"string","pattern":"^([a-zA-Z0-9_-]{1,80}|f5
                target_duration_sec={"type": "number", "minimum": 10, "maximum": 1200},
                auto_fit_duration={"type": "boolean"}, disable_vibe_filter={"type": "boolean"},
                content_vibe={"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,60}$"})
-LEGACY = set(OPTIONS)
-OPTIONS.update(intent.EXTRA, close_duration={"type":"boolean"},
+OPTIONS.update(close_duration={"type":"boolean"},
                sfx_level={"type":"string","enum":["off","subtle","balanced"]})
+LEGACY = set(OPTIONS)
+OPTIONS.update(intent.EXTRA)
+OPTIONS["sfx_level"] = {"type":"string","enum":["off","subtle","balanced"]}
 FIELDS = set(OPTIONS) | set("""
     id name project_id project_name interrupted resume_from_checkpoint series_name series_ep_index
     series_ep_total duration_sec size_mb width height voice_preset secondary_voice_preset dual_voice_mode

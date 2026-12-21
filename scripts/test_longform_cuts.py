@@ -50,6 +50,9 @@ class VlogCutsTest(unittest.TestCase):
             autofit = vlog.build_longform_timeline_plan(clips[:3], 120, auto_fit_duration=True, close_duration=True)
         self.assertEqual(close["requested_total_sec"], 120)
         self.assertLessEqual(abs(close["target_duration_sec"] + 8 - 120), 10)
+        indices = {shot["clip_order"] for shot in close["segments"]}
+        for start in range(1, 81, 10):
+            self.assertTrue(indices.intersection(range(start, start + 10)), f"Mất đoạn từ clip {start}")
         self.assertGreater(old["target_duration_sec"], 130)
         self.assertLessEqual(short["target_duration_sec"], 24)
         self.assertIsNone(autofit["requested_total_sec"])

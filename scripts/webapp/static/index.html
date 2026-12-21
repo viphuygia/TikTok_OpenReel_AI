@@ -3798,7 +3798,13 @@
 
           <details id="bp-queue" class="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 space-y-3" ontoggle="if(this.open) openPhotoQueue().catch(e=>toast(e.message, 'error'))">
             <summary class="text-xs font-semibold cursor-pointer">Hàng đợi tách ảnh nhiều Project</summary>
-            <p class="text-xs text-zinc-400">Dùng cấu hình ở trên, chạy từng Project khi máy rảnh. Ảnh trong hàng đợi được thêm vào album hiện có.</p>
+            <p class="text-xs text-zinc-400">Dùng cấu hình ở trên và chạy từng Project khi máy rảnh. Chế độ theo từng video có thể nhường tài nguyên sau mỗi clip.</p>
+            <label for="bp-queue-treatment" class="block text-xs text-zinc-300">Ảnh đã có</label>
+            <select id="bp-queue-treatment" class="w-full min-h-11 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 text-base sm:text-xs">
+              <option value="append">Bổ sung ảnh còn thiếu</option>
+              <option value="improve">Tìm ảnh đẹp hơn từng clip</option>
+              <option value="replace_selected">Tuyển lại ảnh đã chọn</option>
+            </select>
             <div id="bp-queue-projects" class="grid grid-cols-1 sm:grid-cols-2 gap-1 max-h-48 overflow-y-auto"></div>
             <div class="flex flex-wrap gap-2">
               <button type="button" id="bp-queue-add" onclick="enqueuePhotoProjects()" class="min-h-11 px-3 rounded-lg bg-emerald-700 text-sm">Thêm Project đã chọn</button>
@@ -12242,7 +12248,6 @@
       document.getElementById('shortform-style-box')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-preserve-clips')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-pipeline-regen')?.classList.toggle('hidden', isLong);
-      document.getElementById('wrap-auto-sfx')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-auto-transition')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-auto-icon-density')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-auto-badge-theme')?.classList.toggle('hidden', isLong);
@@ -12300,11 +12305,9 @@
         // Apply recommended unified settings for Long-Form Vlog (>90s)
         const ar = document.getElementById('auto-aspect-ratio');
         const tts = document.getElementById('auto-tts-engine');
-        const sfx = document.getElementById('auto-sfx-level');
         const tr = document.getElementById('auto-transition-level');
         if (ar) ar.value = '16:9';
         if (tts && (tts.value || '').startsWith('random_')) tts.value = 'f5_hoaimy_local';
-        if (sfx) sfx.value = 'off';
         if (tr) tr.value = 'gentle';
         await renderAutoProjectChecklist(preferredProjectId);
         if (request !== state.longformPageRequest) return;
@@ -19850,9 +19853,24 @@
       state.photoQueuePaused = res.paused;
       document.getElementById('bp-queue-pause').textContent = res.paused ? 'Tiếp tục hàng đợi' : 'Dừng sau Project này';
       const label = {queued:'Đang chờ', running:'Đang tách', done:'Hoàn tất', error:'Lỗi'};
-      document.getElementById('bp-queue-status').innerHTML = res.items.length
-        ? res.items.map(row => `<div class="rounded-lg bg-zinc-900 px-2 py-1.5 break-words"><b>${escapeHtml(row.project_id)}</b> · ${label[row.status]} · ${row.clips} clip${row.percent == null ? '' : ' · ' + row.percent + '%'}${row.message ? '<div>' + escapeHtml(row.message) + '</div>' : ''}</div>`).join('')
-        : 'Chưa có Project trong hàng đợi.';
+      const active = new Set(res.items.filter(row => ['queued','running'].includes(row.status)).map(row => row.project_id));
+      const rows = res.items.map((row, index) => {
+        const action = row.status === 'queued' ? 'remove' :
+          row.status === 'error' && !active.has(row.project_id) &&
+          !res.items.slice(index + 1).some(other => other.project_id === row.project_id) ? 'retry' : '';
+        const button = action ? '<button type="button" class="ml-2 px-2 py-1 rounded border border-zinc-700" data-photo-action="' + action + '" data-photo-index="' + index + '">' + (action === 'remove' ? 'Bỏ khỏi hàng đợi' : 'Thử lại mục lỗi') + '</button>' : '';
+        return `<div class="rounded-lg bg-zinc-900 px-2 py-1.5 break-words"><b>${escapeHtml(row.project_id)}</b> · ${label[row.status]} · ${row.clips} clip${row.percent == null ? '' : ' · ' + row.percent + '%'}${row.message ? '<div>' + escapeHtml(row.message) + '</div>' : ''}${button}</div>`;
+      });
+      const panel = document.getElementById('bp-queue-status');
+      panel.innerHTML = rows.join('') || 'Chưa có Project trong hàng đợi.';
+      panel.querySelectorAll('[data-photo-action]').forEach(button => button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          await api('/api/best-photos/queue/edit', {method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({action:button.dataset.photoAction, project_id:res.items[Number(button.dataset.photoIndex)].project_id})});
+          await refreshPhotoQueue();
+        } catch(e) { toast(e.message, 'error'); button.disabled = false; }
+      }));
       const pid = getTab7ProjectId();
       const item = res.items.findLast(row => row.project_id === pid);
       const stamp = item && JSON.stringify(item);
@@ -19865,6 +19883,10 @@
       if (!checked.length) return toast('Chọn ít nhất một Project.', 'warn');
       const pid = getTab7ProjectId();
       const config = photoExtractOptions();
+      const treatment = document.getElementById('bp-queue-treatment').value;
+      if (treatment === 'improve' && config.count_mode !== 'best_per_video')
+        return toast('Chọn Đẹp nhất từng video để tìm ảnh thay thế.', 'warn');
+      if (treatment === 'replace_selected' && !confirm('Tuyển lại ảnh trong các clip đã chọn? Ảnh yêu thích được giữ.')) return;
       const clips = state.bpSelectedClipsMap[pid] || [];
       if (checked.some(el => el.value === pid) && !clips.length && (state.bpClipListMap[pid] || []).length) {
         return toast('Chọn clip cho Project đang mở.', 'warn');
@@ -19873,7 +19895,7 @@
       button.disabled = true;
       try {
         await api('/api/best-photos/queue', {method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({jobs:checked.map(el => ({...config, save_mode:'append',
+          body:JSON.stringify({jobs:checked.map(el => ({...config, save_mode:treatment,
             project_id:el.value, selected_clips:el.value === pid ? clips : []}))})});
         checked.forEach(el => el.checked = false);
         await refreshPhotoQueue();

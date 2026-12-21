@@ -6226,6 +6226,11 @@ def api_best_photos_state(project_id: str | None = None):
     st = _bp.load_best_photos_state(p_root)
     ts = int(st.get("updated_at") or 0)
     st["photos"] = _attach_best_photo_urls(st.get("photos") or [], pid, ts)
+    with PHOTO_QUEUE_LOCK:
+        row = next((item for item in reversed(PHOTO_QUEUE["items"])
+                    if item["request"]["project_id"] == pid and item["status"] in ("done", "error")), None)
+        if row and float(row.get("finished_at") or 0) >= ts and "skipped" in row:
+            st["skipped_clips"] = list(row["skipped"])
     return {
         "ok": True,
         "project_id": pid,
@@ -6254,7 +6259,7 @@ def api_album_choice(req: AlbumChoice):
 
 @app.post("/api/best-photos/extract")
 def api_best_photos_extract(req: BestPhotosExtractReq):
-    return _start_album_job(req,"extract")
+    return _start_album_job(req, "extract")
 
 
 class AlbumReviewReq(BaseModel):
@@ -6271,7 +6276,7 @@ def api_album_review(req: AlbumReviewReq):
     return _start_album_job(req,req.operation)
 
 
-def _start_album_job(req, operation, *, inline=False):
+def _start_album_job(req, operation, *, inline=False, owns_media_gate=False):
     import best_photos as _bp
 
     pid = str(req.project_id or "").strip() or ACTIVE_PROJECT_ID
@@ -6372,7 +6377,21 @@ def _start_album_job(req, operation, *, inline=False):
     if inline:
         _bg_worker()
     else:
-        threading.Thread(target=_bg_worker, daemon=True).start()
+        def _run_album_when_idle():
+            if owns_media_gate:
+                _bg_worker()
+                return
+            while True:
+                with PIPELINE_LOCK:
+                    if not PIPELINE_STATE["running"] and MCP_ANALYSIS_IDLE.is_set():
+                        MCP_ANALYSIS_IDLE.clear()
+                        break
+                time.sleep(.3)
+            try:
+                _bg_worker()
+            finally:
+                MCP_ANALYSIS_IDLE.set()
+        threading.Thread(target=_run_album_when_idle, daemon=True).start()
     return {
         "ok": True,
         "project_id": pid,
@@ -6418,8 +6437,12 @@ def _restore_photo_queue():
                     row["status"] = "queued"
             PHOTO_QUEUE.update(paused=bool(saved["paused"]), items=items)
         except (OSError, ValueError, TypeError, KeyError):
-            print("[Ảnh] Không đọc được hàng đợi ảnh.")
-            return
+            try:
+                PHOTO_QUEUE_FILE.rename(PHOTO_QUEUE_FILE.with_name(
+                    f"{PHOTO_QUEUE_FILE.stem}.invalid-{time.time_ns()}.json"
+                ))
+            except OSError:
+                print("[Ảnh] Không sao lưu được hàng đợi lỗi.")
     threading.Thread(target=_run_photo_queue, daemon=True, name="photo-queue").start()
 
 
@@ -6438,7 +6461,8 @@ def _run_photo_queue():
         with PHOTO_QUEUE_LOCK:
             if PHOTO_QUEUE["paused"]:
                 continue
-            row = next((r for r in PHOTO_QUEUE["items"] if r["status"] == "queued" and _photo_queue_allowed(r)), None)
+            row = next((r for r in PHOTO_QUEUE["items"] if r["status"] == "queued" and _photo_queue_allowed(r)
+                        and _get_best_photos_job(r["request"]["project_id"])["status"] != "running"), None)
             if row is None:
                 continue
             with PIPELINE_LOCK:
@@ -6454,10 +6478,14 @@ def _run_photo_queue():
             if row.get("origin") == "mcp" and req.use_ai:
                 from mcp_server.security import check_project_access
                 check_project_access(req.project_id, projects_root=project.parent, require_cloud_media_allowed=True)
-            if req.count_mode == "best_per_video" and req.save_mode == "append":
+            if req.count_mode == "best_per_video" and req.save_mode in ("append", "improve", "replace_selected"):
                 selected = req.selected_clips
+                yielded = False
                 for i in range(int(row.get("next_clip", 0)), len(selected)):
-                    if not _photo_queue_allowed(row):
+                    with PIPELINE_LOCK:
+                        render_waiting = PIPELINE_STATE["running"]
+                    if render_waiting or not _photo_queue_allowed(row):
+                        yielded = True
                         break
                     result = _start_album_job(req.model_copy(update={"selected_clips": [selected[i]]}), "extract", inline=True)
                     job = result["job"]
@@ -6475,7 +6503,7 @@ def _run_photo_queue():
                 with BEST_PHOTOS_LOCK:
                     if req.project_id in BEST_PHOTOS_JOBS:
                         BEST_PHOTOS_JOBS[req.project_id]["skipped_clips"] = skipped
-                status = "queued" if not _photo_queue_allowed(row) else "error" if failures else "done"
+                status = "queued" if yielded else "error" if failures else "done"
                 message = f"Thêm {row.get('new_count', 0)} ảnh chính · {len(skipped)} clip chưa đạt"
                 if failures:
                     message += f" · lỗi {len(failures)} clip ({', '.join(failures[:3])})"
@@ -6490,6 +6518,8 @@ def _run_photo_queue():
             MCP_ANALYSIS_IDLE.set()
         with PHOTO_QUEUE_LOCK:
             row.update(status=status, message=message)
+            if status in ("done", "error"):
+                row["finished_at"] = time.time()
             try:
                 _photo_queue_save()
             except OSError as exc:
@@ -6507,12 +6537,46 @@ def api_photo_queue_status():
             status = item["status"]
             job = _get_best_photos_job(pid) if status == "running" else {}
             clip_count = len(req["selected_clips"])
-            per_clip = req["count_mode"] == "best_per_video" and req["save_mode"] == "append"
+            per_clip = req["count_mode"] == "best_per_video" and req["save_mode"] in ("append", "improve", "replace_selected")
             progress = (int(item.get("next_clip", 0)) * 100 + (job.get("percent") or 0)) / max(1, clip_count) if per_clip else job.get("percent")
             rows.append(dict(project_id=pid, status=status, clips=clip_count,
                              percent=min(99, round(progress)) if status == "running" and progress is not None else None, message=("Đang chờ cấp lại quyền MCP" if status == "queued" and not _photo_queue_allowed(item)
                                       else job.get("message") or item.get("message", ""))))
         return {"ok": True, "paused": PHOTO_QUEUE["paused"], "items": rows}
+
+
+class PhotoQueueEdit(BaseModel):
+    project_id: str
+    action: Literal["remove", "retry"]
+
+
+@app.post("/api/best-photos/queue/edit")
+def api_photo_queue_edit(req: PhotoQueueEdit):
+    with PHOTO_QUEUE_LOCK:
+        items = PHOTO_QUEUE["items"]
+        matches = [r for r in items if r["request"]["project_id"] == req.project_id]
+        expected = "queued" if req.action == "remove" else "error"
+        row = next((r for r in reversed(matches) if r["status"] == expected), None)
+        if row is None or any(r["status"] == "running" for r in matches):
+            raise HTTPException(409, "Tác vụ ảnh không còn ở trạng thái phù hợp.")
+        if req.action == "remove":
+            updated = [r for r in items if r is not row]
+        else:
+            if any(r["status"] == "queued" for r in matches):
+                raise HTTPException(409, "Project đã có tác vụ ảnh đang chờ.")
+            request = dict(row["request"])
+            if row.get("failures"):
+                request["selected_clips"] = list(row["failures"])
+            updated = [dict(request=request, status="queued", origin=row.get("origin", "dashboard"))
+                       if r is row else r for r in items]
+        PHOTO_QUEUE["items"] = updated
+        try:
+            _photo_queue_save()
+        except OSError:
+            PHOTO_QUEUE["items"] = items
+            raise
+    PHOTO_QUEUE_WAKE.set()
+    return api_photo_queue_status()
 
 
 @app.post("/api/best-photos/queue")
@@ -10204,9 +10268,14 @@ def _execute_longform_vlog_pipeline(
                     voice_checkpoint = saved_voice
             except (OSError, ValueError):
                 pass
+        prior_voice_inputs = voice_checkpoint.get("voice_inputs")
+        legacy_voice_resume = (
+            resume_requested and isinstance(prior_voice_inputs, dict) and "sfx_level" not in prior_voice_inputs
+            and prior_voice_inputs == {k: v for k, v in voice_signature.items() if k != "sfx_level"}
+        )
         _ckpt_resume_ok = bool(
             _longform_checkpoint_matches(voice_checkpoint.get("timeline_inputs"), timeline_signature, tr_next_pid)
-            and voice_checkpoint.get("voice_inputs") == voice_signature
+            and (prior_voice_inputs == voice_signature or legacy_voice_resume)
             and (time.time() - float(voice_checkpoint.get("saved_at") or 0)) < 259200
         )
         if req.mcp_mode in ("native","hybrid","saved") and not resume_requested and not req.narration_review_action:
@@ -10624,8 +10693,10 @@ def _execute_longform_vlog_pipeline(
         voice_settings = [eff_voice_preset, eff_secondary_voice, eff_dual_mode, eff_pause,
                           eff_vrate, prev_lf_cfg.get("phonetic_overrides") or "", req_vibe, req_pacing, req_quality,
                           keep_original_for_coverage, req.sfx_level]
+        legacy_voice_settings = voice_settings[:-1]
         if voice_signature.get("acting"):
             voice_settings.append(voice_signature["acting"])
+            legacy_voice_settings.append(voice_signature["acting"])
         reuse_voice = (
             not req_mute_voice and not is_smoke_test and not is_selective_draft
             and not alignment_changed
@@ -10647,7 +10718,9 @@ def _execute_longform_vlog_pipeline(
                     _ck = json.loads(ckpt_step3_path.read_text(encoding="utf-8"))
                     if (isinstance(_ck, dict) and isinstance(_ck.get("audio_cues"), dict)
                             and _longform_checkpoint_matches(_ck.get("timeline_inputs"), timeline_signature, tr_next_pid)
-                            and _ck.get("voice_digest") == _longform_voice_digest(ch_script, voice_settings)
+                            and (_ck.get("voice_digest") == _longform_voice_digest(ch_script, voice_settings)
+                                 or (legacy_voice_resume and _ckpt_resume_ok and
+                                     _ck.get("voice_digest") == _longform_voice_digest(ch_script, legacy_voice_settings)))
                             and _ck.get("alignment_matches") == (ch_script.get("narration_alignment") or {}).get("matches", [])):
                         reuse_voice = True
                         voice_res = {"audio_cues": _ck["audio_cues"], "narration_coverage": _ck.get("narration_coverage"),
@@ -11009,20 +11082,22 @@ def _execute_longform_vlog_pipeline(
                 _update_pipeline(log_line="[Trước render] Không có tệp nhạc nền để phối.")
             else:
                 _update_pipeline(log_line=f"[Trước render] Nhạc nền {bgm_file.name} · mức phối {eff_bgm_vol:.0%}.")
-                if bgm_file.suffix.lower() == ".wav":
+                if bgm_file.suffix.lower() in (".wav", ".mp3", ".ogg", ".flac"):
                     try:
                         import soundfile as sf
                         with sf.SoundFile(bgm_file) as track:
                             peak = 0.0
+                            rms = 0.0
                             for pos in (0, len(track) // 3, len(track) * 2 // 3):
                                 track.seek(pos)
                                 audio = track.read(track.samplerate, dtype="float32")
                                 if audio.size:
                                     peak = max(peak, float(abs(audio).max()))
-                        if peak * eff_bgm_vol < .003:
+                                    rms = max(rms, float((audio ** 2).mean() ** .5))
+                        if peak * eff_bgm_vol < .003 or rms * eff_bgm_vol < .001:
                             _update_pipeline(log_line="[Trước render] Nhạc nền rất nhỏ ở các đoạn mẫu. Kiểm tra bản phối.")
                     except (OSError, RuntimeError):
-                        _update_pipeline(log_line="[Trước render] Không đọc được tín hiệu nhạc nền WAV.")
+                        _update_pipeline(log_line="[Trước render] Không lấy được mẫu tín hiệu nhạc nền.")
 
 
         narration_coverage = (voice_res or {}).get("narration_coverage")
