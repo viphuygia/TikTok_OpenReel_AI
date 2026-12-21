@@ -5,14 +5,11 @@
 
 ---
 
-## Longform · Âm gốc Flexible
+## Longform · Flexible V3
 
-- Chọn Flexible trong Âm gốc cho vlog. Kịch bản và TTS dùng khoảng trống sau khi bỏ bảo vệ tiếng nền đã nhận diện, câu đệm ngắn và tiếng không rõ ngắn giữa hai câu đã chép. Giữ lời rõ và thiết lập âm từng clip. Trong Flexible, clip đặt âm gốc 30% có thể làm nền cho AI. Auto-Duck cũ giữ hành vi.
-- Phối tiếng gốc theo giọng AI bằng FFmpeg, giữ tín hiệu hiện trường và phục hồi sau câu. Timeline lưu phiên bản Flexible, báo mục tiêu mềm theo tiết tấu. Cấu hình job, snapshot và MCP truyền chế độ chọn được.
-- Flexible V2 đo giọng ngắn ở mức nhỏ hơn nhiều so với các lượt nói lân cận để xác định âm nền. Giữ đoạn thoại chưa chắc chắn, lời giao nhau và giai điệu kéo dài. Dùng lại Whisper và bổ sung đặc trưng âm lượng local nếu cache thiếu. Quy tắc tắt tiếng, 30%, 100% và phạm vi loại bỏ vẫn dùng tại nguồn.
-- Ưu tiên giữ B-roll có chỗ để dẫn chuyện khi rút timeline. Dùng cùng vùng thoại gốc đã bảo vệ khi xếp câu theo mọi tiết tấu Flexible V2. Báo số giây lời AI thực tế đặt trên âm gốc và số giây có thể dùng trong chi tiết bản xuất và MCP.
-- Flexible V2 + Turbo thử tối đa một vòng bổ sung, một lần đối chiếu hình và tái sử dụng TTS. Giữ lời Director Plan đã khóa. Resume tường minh có thể tiếp tục checkpoint Flexible V1 nếu chữ ký nguồn và cấu hình khớp.
-- Kiểm tra lại trên timeline bản YEP cũ có 36,45 giây ngoài vùng thoại được bảo vệ ở cả V1 và V2. Khoảng ngắt 49 giây vẫn chỉ có 3,33 giây rời rạc và không có đoạn trống liên tục từ 1,5 giây. Chưa có bản render Flexible V2 với timeline và kịch bản mới.
+- Tác vụ Flexible mới cho AI dẫn xuyên hội thoại. Giữ transcript hợp lệ làm ngữ cảnh và hạ tiếng hiện trường theo giọng AI. Clip raw_full ưu tiên toàn đoạn, auto_duck riêng bảo vệ vùng thoại, lower giữ mức 30%, off bỏ tiếng. Giữ các quy tắc quyền riêng tư và phạm vi tắt âm.
+- Viết, xếp giọng, bổ sung và MCP preflight dùng chung original_speech_windows. Mốc mềm theo toàn clip (target_basis=timeline) lần lượt 20–35%, 35–50%, 50–65%, 65–80% cho Chill, Balanced, Fast, Turbo. Tác vụ tiếp từ checkpoint V1/V2 khớp chữ ký dùng lại timeline phiên bản cũ.
+- Mô phỏng trên snapshot YEP 1797861612 với 45 lượt giả lập dài 3,5 giây xếp được 88,86 giây trong đoạn 76,2–190,75 giây. Cần đánh giá nội dung và độ rõ bằng bản dựng mới. 115 test đạt. Kiểm tra riêng lựa chọn và nhãn báo cáo ở 320/390/1440px bằng Chromium.
 
 ## Tách Ảnh Đẹp · Dọn album và cải thiện lời dẫn Dồn dập
 

@@ -25,7 +25,7 @@ import numpy as np
 import vlog_cuts
 from narration_coverage import (
     auto_duck_background, detect_foreground_audio, foreground_phrases, narration_windows,
-    flexible_audio_background, flexible_quiet_voice, measure_flexible_overlay,
+    flexible_budget, flexible_target, flexible_status, flexible_quiet_voice, measure_flexible_overlay,
     quiet_untranscribed_speech, schedule_dense, voice_rates,
 )
 import soundfile as sf
@@ -1530,8 +1530,7 @@ def build_longform_timeline_plan(
             cache_dir=cache_dir,
             progress_cb=progress_cb,
             cancel_event=cancel_event,
-            classify_quiet_speech=duck_distant or flexible_audio,
-            profile_flexible_voice=flexible_audio,
+            classify_quiet_speech=duck_distant,
         )
     except Exception as exc:
         if type(exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(exc):
@@ -1547,10 +1546,11 @@ def build_longform_timeline_plan(
         for name, entry in intel_by_path.items():
             rule = source_rules.get(name, {})
             mode = rule.get("mode", "inherit")
-            if flexible_audio and mode == "lower":
-                intel_by_path[name] = {**entry, "foreground_v2": [], "speech_segments": []}
-            elif flexible_audio and mode == "inherit" and not rule.get("ranges"):
-                intel_by_path[name] = flexible_audio_background(entry)
+            if flexible_audio and mode in ("inherit", "lower"):
+                # Preserve transcript evidence for storytelling independently of voice placement.
+                intel_by_path[name] = {**entry, "overlay_source_windows": [
+                    [a, b] for a, b, kind in entry.get("foreground_v2") or [] if kind != "melody"
+                ] + [[row["start"], row["end"]] for row in entry.get("speech_segments") or []]}
             elif duck_distant and mode != "raw_full":
                 intel_by_path[name] = auto_duck_background(entry)
     if total_raw >= eff_target * 1.15 and len(working_clips) >= 3 and intel_by_path:
@@ -1702,6 +1702,8 @@ def build_longform_timeline_plan(
             utterances = (intel_by_path.get(ap) or {}).get("speech_segments") or []
             if not utterances:
                 continue
+            if flexible_audio and source_rules.get(ap, {}).get("mode", "inherit") not in ("raw_full", "auto_duck"):
+                continue
             st = float(seg.get("start") or 0.0)
             en = float(seg.get("end") or st)
             clip_dur = float(seg.get("clip_duration_sec") or en)
@@ -1766,8 +1768,10 @@ def build_longform_timeline_plan(
                     b > shot["start"] and a < shot["end"] for a, b, _ in detected)
                 spoken = has_speech or any(p["start"] < shot["end"] and p["end"] > shot["start"] for p in phrases)
                 rule = source_rules.get(path, {})
-                if flexible_audio and rule.get("mode", "inherit") in ("inherit", "raw_full", "auto_duck"):
-                    spoken = spoken or not rule.get("allow_ai", True)
+                if flexible_audio:
+                    mode = rule.get("mode", "inherit")
+                    spoken = mode == "raw_full" or (mode == "auto_duck" and (
+                        spoken or not rule.get("allow_ai", True)))
                 if not spoken:
                     broll_seconds += shot["duration"]
                 if i in (0, len(segments) - 1) or rule.get("cut", "auto") != "auto" or rule.get("ranges"):
@@ -1834,7 +1838,7 @@ def build_longform_timeline_plan(
         if flexible_audio:
             rule = source_rules.get(str(shot["abs_path"]), {})
             mode = rule.get("mode", "inherit")
-            if mode in ("inherit", "auto_duck", "raw_full") and not rule.get("allow_ai", True):
+            if mode in ("auto_duck", "raw_full") and not rule.get("allow_ai", True):
                 # Keep undisclosed source speech audible without adding it to AI context.
                 foreground = [[a, b, "voice"] for a, b in free_windows(
                     rule.get("ranges", []), shot["start"], shot["clip_duration_sec"])]
@@ -2159,7 +2163,7 @@ def build_longform_timeline_plan(
 
     return {
         "mode": "long_vlog",
-        **({"flexible_audio": True, "flexible_audio_version": 2} if flexible_audio else {}),
+        **({"flexible_audio": True, "flexible_audio_version": 3, "clip_rules": source_rules} if flexible_audio else {}),
         "aspect_ratio": aspect_ratio,
         "quality_preset": quality_preset,
         "quality_label": quality_label,
@@ -2904,6 +2908,7 @@ def generate_longform_chapter_script(
     # Group timeline segments & representative frames strictly by Chapter so AI sees what happens in EACH chapter
     chapter_frame_specs: list[dict[str, Any]] = []
     chap_desc_lines: list[str] = []
+    flexible_v3 = plan.get("flexible_audio_version") == 3
     protected = original_speech_windows(plan, keep_original_speech_for_coverage)
     frames_per_chap = 4 if (eff_pacing in ("fast", "turbo") or vp_prof.get("tight_pacing")) else (3 if n_chap <= 4 else 2)
     for ch in chapters_plan:
@@ -3081,7 +3086,9 @@ def generate_longform_chapter_script(
             ]
         else:
             speech_snips = _extract_on_camera_speech_snippets(plan, find_binary("ffmpeg"), max_shots=6)
-        if speech_snips:
+        if speech_snips and flexible_v3:
+            extra_teaser_rules += "\nTranscript tham khảo ngữ cảnh, có thể sai. AI được phép nói trên tiếng gốc.\n" + "\n".join(speech_snips) + "\n"
+        elif speech_snips:
             extra_teaser_rules += (
                 "\nLỜI THOẠI THẬT NHÂN VẬT NÓI TRONG CLIP GỐC (hãy bám sát tình huống thật, tung hứng tự nhiên, không nói đè lên câu thoại và có thể gắn sticker động 'at_sec' đúng khoảnh khắc thoại đắt giá):\n"
                 + "\n".join(speech_snips)
@@ -3242,7 +3249,17 @@ def generate_longform_chapter_script(
         if bool(dialogue_mode)
         else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, tham khảo {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
     )
-    if eff_pacing == "turbo":
+    if flexible_v3:
+        budgets = flexible_budget(plan, eff_pacing, protected, bool(vp_prof.get("tight_pacing")))
+        low, high = flexible_target(eff_pacing)
+        pacing_prompt_rule = f"- Nhịp {eff_pacing}. Tham khảo {low}–{high}% lời dẫn trên toàn video.\n"
+        _narration_density_rule = (
+            f"- Thời gian, số từ và số lượt tham khảo từng chương: {budgets}. "
+            "windows là khoảng được dẫn tính bằng giây trên timeline. Viết nhiều lượt trong mỗi khoảng dài, "
+            "nối tình huống, kể một mạch qua nhiều cảnh, có thể phát triển ý từ Brief. "
+            "Khi đối thoại, giữ trọn nhịp mở, đáp và chốt. Tránh lặp ý hay bịa sự kiện để đủ số từ.\n"
+        )
+    elif eff_pacing == "turbo":
         available = narration_windows(chapters_plan, plan.get("main_window") or [0., total_dur], True)
         budgets = {}
         for i, ch in enumerate(chapters_plan, 1):
@@ -3270,6 +3287,9 @@ def generate_longform_chapter_script(
             "Để câu chốt đứng riêng một lượt ngắn, câu trước tạo đà và để người thứ hai phản ứng nếu đang đối thoại.\n"
         )
     flexible_audio_prompt = (
+        "- FLEXIBLE: AI dẫn chính, có thể nói liên tiếp ngay cả khi có người nói trong video. "
+        "Âm hiện trường sẽ tự hạ. Chỉ nghỉ theo nhịp kể hoặc ngoài khoảng được dẫn.\n"
+        if flexible_v3 else
         "- ÂM GỐC FLEXIBLE: Dẫn ngắn giữa những đoạn hiện trường. Mở ý hoặc chốt ý rồi nhường lại cho người trong clip. "
         "Ưu tiên câu chuyển cảnh ở các điểm đổi địa điểm hoặc tình huống. Dùng ngân sách đã tính cho từng chương. "
         "Dùng cảnh nền để nối câu chuyện, bình luận hoặc nhắc lại một chi tiết có ý nghĩa ở đoạn trước. "
@@ -3803,7 +3823,7 @@ def generate_longform_chapter_script(
             phase_key = "closing"
 
         max_blks = max(12 if bool(dialogue_mode) else 6, blocks_per_chap)
-        if eff_pacing == "turbo":
+        if eff_pacing == "turbo" or flexible_v3:
             chapter_span = float(ch_plan["end_sec"]) - float(ch_plan["start_sec"])
             max_blks = max(max_blks, math.ceil(chapter_span * 5 / 10))
         for bi, blk in enumerate(raw_blocks[:max_blks]):
@@ -5308,7 +5328,8 @@ def build_longform_voice_and_srt(
 
         fill_lines = {int(block.get("line") or 0) for block in all_blocks if block.get("coverage_window")}
         chapter_matches = visual_matches.get(ch_idx, {})
-        if (pacing_preset == "turbo" or plan.get("flexible_audio_version") == 2) and ch_idx not in (0, 999):
+        if plan.get("flexible_audio_version") == 3 or (
+                (pacing_preset == "turbo" or plan.get("flexible_audio_version") == 2) and ch_idx not in (0, 999)):
             placements, moved, rejected = schedule_dense(
                 ch_blocks, baseline, chapter_matches, win_st, win_en, measured_original_speech)
         else:
@@ -5608,10 +5629,13 @@ def build_longform_voice_and_srt(
             "missing_turns": missing_turns, "speakers": speaker_stats,
             "sfx_events_mixed": sfx_mixed,
             **measure_narration(
-            chapters_plan, voiced_windows, measured_original_speech, chap_windows,
-            total_dur, total_blocks, placed_blocks, pacing_preset == "turbo",
-        ), **(measure_flexible_overlay(plan, voiced_windows, measured_original_speech, total_dur)
-              if plan.get("flexible_audio_version") == 2 else {})},
+                chapters_plan, voiced_windows, measured_original_speech, chap_windows,
+                total_dur, total_blocks, placed_blocks, pacing_preset == "turbo",
+            ),
+            **(measure_flexible_overlay(plan, voiced_windows, measured_original_speech, total_dur)
+              if plan.get("flexible_audio_version") in (2, 3) else {}),
+            **(flexible_status(voiced_windows, total_dur, vp_prof.get("pacing_preset") or pacing_preset)
+               if plan.get("flexible_audio_version") == 3 else {})},
         "srt_lines": len(srt_entries),
         "preset_id": preset.get("id"),
         "preset_label": preset.get("label"),
@@ -7420,7 +7444,7 @@ def apply_ai_director_cut(plan: dict[str, Any], chapter_script: dict[str, Any]) 
                 except Exception:
                     pass
             max_end = clip_dur if clip_dur > st else (st + orig_dur * spd)
-            if plan.get("flexible_audio_version") == 2:
+            if plan.get("flexible_audio_version") in (2, 3):
                 max_end = min(max_end, float(seg["end"]) + float(seg.get("hold_room") or 0))
             for nxt_i in range(target_pos + 1, len(segs)):
                 nxt_s = segs[nxt_i]

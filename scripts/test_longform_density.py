@@ -10,6 +10,30 @@ from narration_coverage import (
 
 
 class DensityTests(unittest.TestCase):
+    def test_flexible_v3_speaks_across_dialogue_except_explicit_overrides(self):
+        from narration_coverage import flexible_budget, flexible_status
+
+        shots = [{"abs_path": str(i), "timeline_start": i*20, "timeline_end": i*20+20,
+                  "keep_original_speech": True, "speech_windows_tl": [[i*20, i*20+17]]}
+                 for i in range(5)]
+        plan = {"segments": shots, "main_window": [0, 100], "target_duration_sec": 100,
+                "chapters": [{"index": 1, "start_sec": 0, "end_sec": 100}],
+                "clip_rules": {"2": {"mode": "raw_full"}, "3": {"mode": "auto_duck"},
+                               "4": {"mode": "lower"}}}
+        self.assertEqual(len(original_speech_windows(plan, True)), 5)
+        plan["flexible_audio_version"] = 3
+        protected = original_speech_windows(plan, True)
+        self.assertEqual(protected, [(40, 60), (60, 77)])
+        budget = flexible_budget(plan, "turbo", protected, True)[1]
+        self.assertGreater(budget["target_voice_sec"], 40)
+        blocks = [{"line": i, "duration": 3} for i in range(1, 14)]
+        placed, _, _ = schedule_dense(blocks, [], {}, 5, 95, protected)
+        self.assertEqual(len(placed), len(blocks))
+        self.assertTrue(all(t + length <= 40 or t >= 77 for _, t, length in placed))
+        self.assertFalse(flexible_status([(0, 64)], 100, "turbo")["target_met"])
+        self.assertTrue(flexible_status([(0, 50), (30, 65)], 100, "turbo")["target_met"])
+
+
     def test_flexible_uses_quiet_speech_but_keeps_long_cues_and_music(self):
         from narration_coverage import flexible_audio_background, flexible_quiet_voice
 

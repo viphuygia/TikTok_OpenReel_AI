@@ -642,7 +642,7 @@
                 <option value="off">🔇 Tắt âm thanh gốc</option>
               </select>
             </div>
-            <p class="text-xs text-zinc-400">Flexible hạ tiếng nền khi AI đọc và chừa chỗ cho lời gốc rõ. Đặt âm gốc 30% cho clip chỉ cần làm nền.</p>
+            <p class="text-xs text-zinc-400">Flexible cho AI dẫn xuyên hội thoại và tự hạ tiếng gốc. Đặt 100% riêng cho clip muốn nghe trọn. Dồn dập với Flexible hướng tới 65–80% toàn video.</p>
           </div>
           <div id="longform-single-proj-box" class="space-y-2.5">
             <div class="space-y-1.5">
@@ -1070,9 +1070,9 @@
               <select id="auto-pacing-preset" onchange="syncNarrationReviewOption()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                 <option value="auto" selected>✨ Tự động theo Vibe (Mặc định)</option>
                 <option value="chill">🌿 Chậm rãi / Nhiều khoảng thở (Chill)</option>
-                <option value="balanced">🎬 Năng động vừa · Nghe rõ tiếng gốc</option>
-                <option value="fast">⚡ Nhanh &amp; Dày thoại (~145 từ/phút)</option>
-                <option value="turbo">🔥 Dồn dập · Mục tiêu phủ 75–85% B-roll</option>
+                <option value="balanced">🎬 Năng động vừa</option>
+                <option value="fast">⚡ Nhanh &amp; Dày thoại</option>
+                <option value="turbo">🔥 Dồn dập · AI dẫn thường xuyên</option>
               </select>
               <label for="auto-cut-pace" class="block text-[11px] text-cyan-300 font-medium mb-1 mt-2">✂️ Nhịp cắt cảnh</label>
               <select id="auto-cut-pace" class="min-h-11 md:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
@@ -8754,7 +8754,7 @@
       const chapters = (review.chapters || []).filter(ch => ch.coverage_pct != null && ch.coverage_pct < target);
       const detail = chapters.map(ch => `Chương ${ch.index} · ${ch.coverage_pct}%`).join('  |  ');
       return `<div class="space-y-2">
-        <p class="text-xs text-amber-200">${review.broll_pct == null ? 'Chưa đo được độ phủ lời AI' : `Lời AI phủ ${escapeHtml(String(review.broll_pct))}% B-roll${target==null ? '' : ' · Mục tiêu '+escapeHtml(String(target))+'%'}`}</p>
+        <p class="text-xs text-amber-200">${review.target_basis === 'timeline' ? escapeHtml(narrationCoverageLabel(review)) : review.broll_pct == null ? 'Chưa đo được độ phủ lời AI' : `Lời AI phủ ${escapeHtml(String(review.broll_pct))}% B-roll${target==null ? '' : ' · Mục tiêu '+escapeHtml(String(target))+'%'}`}</p>
         ${detail ? `<p class="text-xs text-zinc-300">${escapeHtml(detail)}</p>` : ''}
         <audio class="w-full" controls preload="none" src="/api/pipeline/history/${encodeURIComponent(logId)}/voice-preview" onerror="this.nextElementSibling.hidden=false"></audio>
         <p hidden class="text-xs text-amber-200">Bản nghe đã thay đổi hoặc chưa sẵn sàng.</p>
@@ -8767,6 +8767,13 @@
 
     function narrationCoverageLabel(coverage) {
       if (coverage?.target_pct == null) return '';
+      if (coverage.target_basis === 'timeline' && Number.isFinite(coverage.timeline_pct)) {
+        const range = coverage.flexible_target_pct?.join('–') || coverage.target_pct;
+        const gap = coverage.long_gaps?.[0];
+        return 'Flexible · Lời AI ' + coverage.timeline_pct + '% toàn clip · Tham khảo ' + range + '%' +
+          (coverage.target_met === false ? ' · Chưa đạt' : '') +
+          (gap ? ' · Ngắt dài nhất ' + Math.round(gap.end_sec - gap.start_sec) + 's' : '');
+      }
       if (!Number.isFinite(coverage.broll_pct)) {
         return coverage.eligible_sec === 0 ? 'Lời AI · Không có B-roll đủ điều kiện' : 'Lời AI · Chưa đo được độ phủ';
       }
@@ -10935,7 +10942,7 @@
         auto: '✨ Tự động theo Vibe',
         chill: '🌿 Chậm rãi / Khoảng thở (Chill)',
         fast: '⚡ Nhanh & Dày thoại (~145 từ/phút)',
-        turbo: '🔥 Dồn dập · Mục tiêu phủ 75–85% B-roll',
+        turbo: '🔥 Dồn dập · AI dẫn thường xuyên',
       };
       return map[String(pacingId || 'auto')] || String(pacingId || 'auto');
     }

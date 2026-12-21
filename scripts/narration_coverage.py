@@ -282,11 +282,51 @@ def schedule_dense(blocks, baseline, matches, start, end, protected):
     return placed, sum(abs(at-desired.get(line,at))>.08 for line,at,_ in placed), rejected
 
 
+def flexible_target(pacing):
+    return {"chill": (20, 35), "fast": (50, 65), "turbo": (65, 80)}.get(pacing, (35, 50))
+
+
+def flexible_status(spoken, duration, pacing):
+    low, high = flexible_target(pacing)
+    seconds = sum(b-a for a, b in _merge(spoken, 0, duration))
+    return {"target_basis": "timeline", "target_pct": low, "flexible_target_pct": [low, high],
+            "target_met": seconds >= duration * low / 100 if duration else None}
+
+
+def flexible_budget(plan, pacing, protected, tight):
+    chapters = plan["chapters"]
+    windows = narration_windows(chapters, plan["main_window"], tight)
+    low, high = flexible_target(pacing)
+    target = float(plan["target_duration_sec"]) * (low + high) / 200
+    slots = {idx: [(a, b) for a, b in free_windows(protected, start, end) if b-a >= 1.5]
+             for idx, (start, end) in windows.items()}
+    available = sum(b-a for spans in slots.values() for a, b in spans)
+    fraction = min(.87, target / max(available, 1))
+    budget = {}
+    for idx, spans in slots.items():
+        seconds = sum(b-a for a, b in spans) * fraction
+        budget[idx] = {
+            "target_voice_sec": round(seconds, 1),
+            "target_words": round(seconds * 4.6),
+            "target_turns": max(1, round(seconds / 3.5)) if seconds else 0,
+            "windows": [[round(a, 1), round(b, 1)] for a, b in spans],
+        }
+    return budget
+
+
 def original_speech_windows(plan: dict[str, Any], enabled: bool) -> list[Window]:
     if not enabled:
         return []
     result = []
     for segment in plan.get("segments") or []:
+        if plan.get("flexible_audio_version") == 3:
+            rule = (plan.get("clip_rules") or {}).get(str(segment.get("abs_path")), {})
+            mode = rule.get("mode", "inherit")
+            if mode == "raw_full":
+                result.append((float(segment["timeline_start"]), float(segment["timeline_end"])))
+                continue
+            if mode != "auto_duck":
+                continue
         if not segment.get("keep_original_speech"):
             continue
         start, end = float(segment["timeline_start"]), float(segment["timeline_end"])

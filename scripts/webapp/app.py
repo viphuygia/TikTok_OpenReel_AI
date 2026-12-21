@@ -8316,6 +8316,8 @@ class NarrationReviewRequired(RuntimeError):
         self.review = {**coverage, "token": token}
         pct = coverage.get("broll_pct")
         text = f"Độ phủ lời AI {pct}% trên B-roll, dưới mục tiêu 75%." if pct is not None else "Chưa đo được độ phủ lời AI."
+        if coverage.get("target_basis") == "timeline":
+            text = f"Lời AI {coverage.get('timeline_pct')}% toàn clip · tham khảo {coverage['target_pct']}%."
         if coverage.get("listen"):
             text = "Đã tạo giọng. Nghe thử trong Nhật ký."
         super().__init__(text + " Tác vụ đang chờ duyệt trước khi xuất.")
@@ -9442,7 +9444,7 @@ def _repair_dense_narration(
     rates = coverage.get("voice_rates") or {}
     slowest = min(rates.values(), default=3.5)
     for row in coverage["chapters"]:
-        if row["coverage_pct"] is None or row["coverage_pct"] >= DENSE_TARGET * 100:
+        if row["coverage_pct"] is None or row["coverage_pct"] >= (coverage.get("target_pct") or DENSE_TARGET * 100):
             continue
         for gap in row.get("fill_windows", row["gaps"]):
             start, end = gap["start_sec"], gap["end_sec"]
@@ -10192,7 +10194,7 @@ def _execute_longform_vlog_pipeline(
                 c["duration_sec"] > 600 or c["duration_sec"] > total_source*.30
                 for c in ordered if c["duration_sec"] >= 60) else {}),
             "duck_distant": req_pacing == "turbo" and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
-            **({"flexible_audio_version": 2} if req.clip_audio_mode == "flexible" else {}),
+            **({"flexible_audio_version": 3} if req.clip_audio_mode == "flexible" else {}),
             **({"background_audio_version": 3} if req_pacing == "turbo"
                 and req.keep_clip_audio and req.clip_audio_mode == "auto_duck" else {}),
             **({"speech_timeline_version": 2} if ov_enabled else {}),
@@ -10219,9 +10221,9 @@ def _execute_longform_vlog_pipeline(
             try:
                 loaded_plan = json.loads(ckpt_step1_path.read_text(encoding="utf-8-sig"))
                 old_signature = loaded_plan.get("checkpoint_timeline_inputs") if isinstance(loaded_plan, dict) else None
-                if timeline_signature.get("flexible_audio_version") == 2 and old_signature == {
-                    **timeline_signature, "flexible_audio_version": 1
-                }:
+                if (timeline_signature.get("flexible_audio_version") == 3 and isinstance(old_signature, dict)
+                        and old_signature.get("flexible_audio_version") in (1, 2)
+                        and {**old_signature, "flexible_audio_version": 3} == timeline_signature):
                     timeline_signature = old_signature
                 if isinstance(old_signature, dict) and old_signature.get("cut_version") == 3:
                     legacy = {**timeline_signature, "cut_version": 3}
@@ -10967,15 +10969,17 @@ def _execute_longform_vlog_pipeline(
                 chapter_script=ch_script, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **voice_options,
             )
             coverage = voice_res["narration_coverage"]
-            flexible_v2 = timeline_signature.get("flexible_audio_version") == 2
-            if check_dense_coverage and not (flexible_v2 and locked_plan) and (review_action == "expand" or (
+            flexible_revision = timeline_signature.get("flexible_audio_version") in (2, 3)
+            if check_dense_coverage and not (flexible_revision and locked_plan) and (review_action == "expand" or (
                     req.clip_audio_mode != "raw_full" and not reused_longform_script and not req.preserve_longform_script)):
                 try:
                     sheets_dir = proj_ws / "frames" / "longform_preview"
                     images = tuple(sorted(sheets_dir.glob("*batch*.jpg"))[:2])
-                    for _ in range(1 if flexible_v2 else 4):
+                    for _ in range(1 if flexible_revision else 4):
+                        if coverage.get("target_basis") == "timeline" and coverage.get("target_met"):
+                            break
                         if coverage["broll_pct"] is None or all(
-                            row["coverage_pct"] is None or row["coverage_pct"] >= 75 for row in coverage["chapters"]
+                            row["coverage_pct"] is None or row["coverage_pct"] >= (coverage.get("target_pct") or 75) for row in coverage["chapters"]
                         ):
                             break
                         candidate, added = _repair_dense_narration(
@@ -11014,7 +11018,7 @@ def _execute_longform_vlog_pipeline(
                             )
                             return report
 
-                        if flexible_v2:
+                        if flexible_revision:
                             checked = review_new_lines(new_positions, False)
                             unresolved = new_positions - {
                                 (row["chapter"], row["line"])
@@ -11104,7 +11108,7 @@ def _execute_longform_vlog_pipeline(
             voice_options.pop("sentence_cache", None)
             if coverage.get("missing_turns"):
                 _update_pipeline(log_line=f"[Kiểm tra lời] {len(coverage['missing_turns'])} lượt chưa đủ chỗ. Giữ nguyên các khoảng âm gốc đã xác nhận.")
-            if coverage["broll_pct"] is not None:
+            if coverage["broll_pct"] is not None and coverage.get("target_basis") != "timeline":
                 _update_pipeline(log_line=f"[Mật độ thoại] Giọng AI phủ {coverage['broll_pct']}% B-roll đủ điều kiện.")
             speakers = coverage.get("speakers") or {}
             if speakers:
@@ -11171,6 +11175,8 @@ def _execute_longform_vlog_pipeline(
             voice_res["narration_coverage"] = {**measured, "quality_flags": quality_flags}
             if req.clip_audio_mode == "flexible":
                 low, high = {"turbo": (40, 55), "fast": (35, 45), "chill": (20, 30)}.get(req_pacing, (30, 40))
+                if measured.get("target_basis") == "timeline":
+                    low, high = measured["flexible_target_pct"]
                 actual = measured.get("timeline_pct")
                 if actual is not None:
                     voice_res["narration_coverage"]["flexible_target_pct"] = [low, high]
@@ -11208,16 +11214,19 @@ def _execute_longform_vlog_pipeline(
                 raise NarrationReviewRequired(detected, _narration_review_token(*review_files))
         if check_dense_coverage:
             measured = (voice_res or {}).get("narration_coverage")
-            pct = (measured or {}).get("broll_pct")
+            whole = (measured or {}).get("target_basis") == "timeline"
+            pct = (measured or {}).get("timeline_pct" if whole else "broll_pct")
             below_target = (not isinstance(measured, dict) or measured.get("target_met") is False
                             or any(flag["code"] == "no_narration_placed"
                                    for flag in measured.get("quality_flags", []))
-                            or (pct is not None and pct < DENSE_TARGET * 100))
+                            or (not whole and pct is not None and pct < DENSE_TARGET * 100))
             accepted = review_action == "accept" and reuse_voice
             if below_target and (req.pause_for_narration_review or req.narration_review_action) and not accepted:
                 raise NarrationReviewRequired(measured or {}, _narration_review_token(*review_files))
             if below_target:
                 detail = f"{pct}% B-roll · mục tiêu 75%" if pct is not None else "chưa đo được độ phủ"
+                if whole and pct is not None:
+                    detail = f"{pct}% toàn clip · tham khảo {measured['target_pct']}%"
                 mode = "Đã duyệt xuất" if accepted else "Tiếp tục xuất tự động"
                 _update_pipeline(log_line=f"[Mật độ thoại] {mode} · {detail}.")
 
@@ -11968,7 +11977,8 @@ def _execute_longform_vlog_pipeline(
         exported = {"filename": out_mp4.name, "aspect_ratio": cur_ar, "duration_sec": render_res.get("duration_sec")}
         if not req_mute_voice and narration_coverage and narration_coverage.get("target_pct") is not None:
             exported["narration_coverage"] = {key: narration_coverage.get(key) for key in (
-                "broll_pct", "target_pct", "target_met", "eligible_sec", "ai_sec", "timeline_sec", "quality_flags")}
+                "broll_pct", "target_pct", "target_met", "eligible_sec", "ai_sec", "timeline_sec", "quality_flags",
+                "timeline_pct", "target_basis", "flexible_target_pct", "overlay_used_sec", "overlay_eligible_sec")}
         if cacheable and len(aspect_list) > 1:
             stat = out_mp4.stat()
             _write_config_json(aspect_path, {"signature": aspect_signature, "exported": exported,

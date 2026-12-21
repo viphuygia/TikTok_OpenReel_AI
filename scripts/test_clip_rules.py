@@ -155,6 +155,24 @@ class ClipRulesTest(unittest.TestCase):
         self.save(["a.mp4"])
         self.assertNotEqual(job.clip_rules_revision, sa.rule_digest(sa.clip_rules(self.root)))
 
+    def test_flexible_keeps_transcript_without_locking_narration(self):
+        from narration_coverage import original_speech_windows
+
+        path = str(self.a)
+        clip = dict(abs_path=path, rel_path="a.mp4", duration_sec=6, order=1)
+        entry = {"speech_segments": [{"start": 0, "end": 6, "text": "Story"}],
+                 "foreground_v2": [[0, 6, "voice"]], "has_audio": True}
+        with patch.object(lf, "analyze_project_media_intel", return_value={path: entry}), \
+             patch.object(lf, "_snap_segments_to_speech_pauses"), \
+             patch.object(lf, "_pick_best_visual_start", return_value=0):
+            for mode in ("inherit", "raw_full", "auto_duck", "off", "lower"):
+                clip["clip_rule"] = {"mode": mode}
+                plan = lf.build_longform_timeline_plan([clip], target_duration_sec=120,
+                                                       overview_enabled=False, flexible_audio=True)
+                self.assertEqual(plan["flexible_audio_version"], 3)
+                self.assertEqual(bool(original_speech_windows(plan, True)), mode in ("raw_full", "auto_duck"))
+                self.assertEqual("Story" in str(plan["media_intel_summary"]), mode != "off")
+
     def test_private_speech_is_not_used_for_narration(self):
         source = str(self.a)
         entry = {"speech_segments":[{"start":0,"end":6,"text":"secret"}],
