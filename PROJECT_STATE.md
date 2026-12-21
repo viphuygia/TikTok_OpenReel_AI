@@ -5,6 +5,13 @@
 
 ---
 
+## Tách Ảnh Đẹp · Dọn album và cải thiện lời dẫn Dồn dập
+
+- Đưa Xóa tất cả ra cạnh Tuyển lại album. Có thể chọn từng ảnh, chọn theo bộ lọc (kể cả bộ lọc cùng clip) và dọn album giữ ảnh đã thích. API dùng khóa album hiện có, kiểm tra project và từ chối dọn khi tác vụ ảnh đang chạy.
+- Turbo + Auto-Duck lưu thêm nhận diện tiếng ngắn, nhỏ tương đối và không có transcript gần đó. Các thiết lập giữ âm gốc 100% của clip vẫn áp dụng. Cache cũ bổ sung dấu hiệu bằng phân tích âm thanh local, không yêu cầu chạy lại Whisper.
+- Ưu tiên mốc hình phù hợp khi xếp lời, bổ sung cảnh báo khi lời toàn video dưới 35% và B-roll có đủ chỗ. Mốc 35% là tín hiệu kiểm tra, giữ chế độ duyệt của tác vụ. Kịch bản hài được nhắc nối chi tiết đầu–cuối và tách riêng câu chốt.
+- Việc chọn bản clip đã cắt tiếp tục theo quyền đã lưu cho từng file. Chưa xác nhận mật độ mới bằng bản xuất thực tế của YEP.
+
 ## Longform · Kiểm tra nguồn khi hậu kỳ và báo cáo lời dẫn
 
 - Bản dựng đã lưu kiểm tra clip theo project sở hữu cảnh. Trailer bị chặn nếu nguồn bên tập sau đã mất, đổi quyền hoặc trùng dữ liệu với clip đã loại. Giữ giới hạn hiện tại với bản đã mã hóa lại.

@@ -16,6 +16,22 @@ class Album(unittest.TestCase):
         return bp.extract_best_photos(self.root,count=4,focus="scenic",min_score=0,
             count_mode="total",use_ai=False)["photos"]
 
+    def test_cleanup_keeps_favorites_and_removes_only_selected_files(self):
+        folder = bp._best_photos_dir(self.root)
+        folder.mkdir(parents=True)
+        rows = [{"filename": name, "selection": selection}
+                for name, selection in (("keep.jpg", "favorite"), ("remove.jpg", "picked"),
+                                        ("hidden.jpg", "hidden"))]
+        for row in rows:
+            (folder / row["filename"]).write_bytes(b"fixture")
+        bp._write_manifest(self.root, {"photos": rows})
+        picked = bp.delete_best_photo_selection(self.root, ["remove.jpg"], False)
+        self.assertEqual(picked["deleted_count"], 1)
+        self.assertTrue((folder / "hidden.jpg").exists())
+        cleaned = bp.delete_best_photo_selection(self.root, [], True)
+        self.assertEqual([row["filename"] for row in cleaned["photos"]], ["keep.jpg"])
+        self.assertEqual([file.name for file in folder.glob("*.jpg")], ["keep.jpg"])
+
     def test_repair_compare_undo(self):
         rows=self._make_album()
         self.assertGreaterEqual(len(rows),3)

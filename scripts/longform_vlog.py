@@ -23,7 +23,10 @@ import wave
 
 import numpy as np
 import vlog_cuts
-from narration_coverage import auto_duck_background, detect_foreground_audio, foreground_phrases, narration_windows, schedule_dense, voice_rates
+from narration_coverage import (
+    auto_duck_background, detect_foreground_audio, foreground_phrases, narration_windows,
+    quiet_untranscribed_speech, schedule_dense, voice_rates,
+)
 import soundfile as sf
 
 import style_dna as _sd
@@ -1149,6 +1152,7 @@ def analyze_project_media_intel(
     cancel_event: Any = None,
     whisper_model_size: str = "base",
     complete_profiles: bool = False,
+    classify_quiet_speech: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Pre-analyze every raw clip once (Whisper speech transcript + visual quality) and cache by file size+mtime."""
     if not ordered_clips:
@@ -1206,7 +1210,9 @@ def analyze_project_media_intel(
         else:
             pending.append((clip, cp, cache_key))
 
-    needs_audio = any(entry.get("has_audio") and ("foreground_v2" not in entry or (complete_profiles and "audio_profile_v1" not in entry))
+    needs_audio = any(entry.get("has_audio") and ("foreground_v2" not in entry
+                      or (complete_profiles and "audio_profile_v1" not in entry)
+                      or (classify_quiet_speech and "quiet_speech_v1" not in entry))
                       for entry in results_by_abs.values())
     if not pending and not needs_audio:
         _emit_progress(len(ordered_clips), len(ordered_clips), "Đã nạp cache phân tích nghe-nhìn toàn bộ clip")
@@ -1332,7 +1338,9 @@ def analyze_project_media_intel(
     # Upgrade older media caches without transcribing the same source again.
     if ffmpeg_bin:
         for i, (name, entry) in enumerate(results_by_abs.items(), 1):
-            if not entry.get("has_audio") or ("foreground_v2" in entry and not (complete_profiles and "audio_profile_v1" not in entry)):
+            has_profiles = ("foreground_v2" in entry and not (complete_profiles and "audio_profile_v1" not in entry)
+                            and not (classify_quiet_speech and "quiet_speech_v1" not in entry))
+            if not entry.get("has_audio") or has_profiles:
                 continue
             _chk_cancel()
             _emit_progress(i, total_n, f"Phân biệt tiếng nói, giai điệu và âm nền · {Path(name).name}")
@@ -1343,6 +1351,9 @@ def analyze_project_media_intel(
                 pcm_arr = np.frombuffer(pcm, dtype=np.float32)
                 if "foreground_v2" not in entry:
                     entry["foreground_v2"] = detect_foreground_audio(pcm_arr)
+                if classify_quiet_speech and "quiet_speech_v1" not in entry:
+                    entry["quiet_speech_v1"] = quiet_untranscribed_speech(
+                        pcm_arr, entry["foreground_v2"], entry.get("speech_segments") or [])
                 entry["audio_profile_v1"] = compute_audio_energy_profile(pcm_arr, sample_rate=16000)
                 dirty = True
             except (OSError, subprocess.SubprocessError, ImportError, RuntimeError, ValueError) as exc:
@@ -1509,6 +1520,7 @@ def build_longform_timeline_plan(
             cache_dir=cache_dir,
             progress_cb=progress_cb,
             cancel_event=cancel_event,
+            classify_quiet_speech=duck_distant,
         )
     except Exception as exc:
         if type(exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(exc):
@@ -1521,7 +1533,9 @@ def build_longform_timeline_plan(
                      for name, entry in intel_by_path.items()}
     working_clips = list(ordered_clips)
     if duck_distant:
-        intel_by_path = {name: auto_duck_background(entry) for name, entry in intel_by_path.items()}
+        intel_by_path = {name: auto_duck_background(entry)
+                         if source_rules.get(name, {}).get("mode") != "raw_full" else entry
+                         for name, entry in intel_by_path.items()}
     if total_raw >= eff_target * 1.15 and len(working_clips) >= 3 and intel_by_path:
         non_trash = [
             c for c in working_clips
@@ -3216,6 +3230,8 @@ def generate_longform_chapter_script(
             "hoặc tình huống giả định ghi rõ bằng câu như ‘nếu…’. Hai người có thể tung hứng thành mở–đáp–chốt, một giọng có thể kể thành một đoạn. "
             "Câu nói về vật hay hành động đang thấy phải khớp cảnh. Chuyện bên lề không cần khớp từng khung hình. "
             "Chỉ thêm khi lời có ý mới, cảm xúc cụ thể hoặc cú đáp có duyên. Tránh bình luận góc máy và nhắc lại câu vừa nghe.\n"
+            "Với vlog hài, ưu tiên một chi tiết từ đoạn mở để gọi lại ở cuối. Viết câu dẫn nối các cảnh khi chưa có hình đủ rõ. "
+            "Để câu chốt đứng riêng một lượt ngắn, câu trước tạo đà và để người thứ hai phản ứng nếu đang đối thoại.\n"
         )
     _formal_vibes = {"docu_natgeo", "cinematic_deep"}
     _spoken_style_rule = (

@@ -272,8 +272,7 @@ def _album_writer(fn):
     return write
 
 
-@_album_writer
-def delete_best_photo(project_root: Path, filename: str) -> dict[str, Any]:
+def _unlink_photo(project_root: Path, filename: str) -> str:
     clean_name = Path(str(filename or "").strip()).name
     if not clean_name or not re.match(r"^[a-zA-Z0-9_.-]+$", clean_name):
         raise ValueError("Tên file ảnh không hợp lệ.")
@@ -293,11 +292,30 @@ def delete_best_photo(project_root: Path, filename: str) -> dict[str, Any]:
     if thumb_target.is_relative_to(out_dir) and thumb_target.exists() and thumb_target.is_file():
         thumb_target.unlink(missing_ok=True)
 
+    return clean_name
+
+
+@_album_writer
+def delete_best_photo(project_root: Path, filename: str) -> dict[str, Any]:
+    clean_name = _unlink_photo(project_root, filename)
     cur = load_best_photos_state(project_root)
     cur["photos"] = [p for p in (cur.get("photos") or []) if p.get("filename") != clean_name]
     cur["updated_at"] = int(time.time())
     _write_manifest(project_root, cur)
     return cur
+
+
+@_album_writer
+def delete_best_photo_selection(project_root: Path, filenames: list[str], keep_favorites: bool) -> dict[str, Any]:
+    album = load_best_photos_state(project_root)
+    names = set(filenames)
+    selected = [row for row in album["photos"] if (
+        row.get("selection") != "favorite" if keep_favorites else row["filename"] in names)]
+    removed = {_unlink_photo(project_root, row["filename"]) for row in selected}
+    album["photos"] = [row for row in album["photos"] if row["filename"] not in removed]
+    album["updated_at"] = int(time.time())
+    _write_manifest(project_root, album)
+    return {**album, "deleted_count": len(removed)}
 
 
 @_album_writer

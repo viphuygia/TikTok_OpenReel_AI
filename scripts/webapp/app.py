@@ -6715,14 +6715,40 @@ def api_best_photos_delete(project_id: str = Query(...), filename: str = Query(.
     return {"ok": True, "project_id": pid, **st}
 
 
+class BestPhotoCleanupReq(BaseModel):
+    project_id: str
+    filenames: list[str] = Field(default_factory=list)
+    keep_favorites: bool = False
+
+
+@app.post("/api/best-photos/cleanup")
+def api_best_photos_cleanup(req: BestPhotoCleanupReq):
+    import best_photos as _bp
+
+    pid = req.project_id
+    root = _photo_queue_project(pid)
+    try:
+        with BEST_PHOTOS_LOCK:
+            if BEST_PHOTOS_JOBS.get(pid, {}).get("status") == "running":
+                raise ValueError("Album đang được xử lý.")
+            st = _bp.delete_best_photo_selection(root, req.filenames, req.keep_favorites)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    st["photos"] = _attach_best_photo_urls(st["photos"], pid, int(st["updated_at"]))
+    return {"ok": True, "project_id": pid, **st}
+
+
 @app.delete("/api/best-photos/clear")
 def api_best_photos_clear(project_id: str | None = None):
     import best_photos as _bp
 
     pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
-    p_root = get_project_root(pid)
+    p_root = _photo_queue_project(pid)
     try:
-        st = _bp.clear_all_best_photos(p_root)
+        with BEST_PHOTOS_LOCK:
+            if BEST_PHOTOS_JOBS.get(pid, {}).get("status") == "running":
+                raise ValueError("Album đang được xử lý.")
+            st = _bp.clear_all_best_photos(p_root)
     except ValueError as exc:
         raise HTTPException(409, str(exc))
     return {"ok": True, "project_id": pid, **st}
@@ -10166,7 +10192,7 @@ def _execute_longform_vlog_pipeline(
                 c["duration_sec"] > 600 or c["duration_sec"] > total_source*.30
                 for c in ordered if c["duration_sec"] >= 60) else {}),
             "duck_distant": req_pacing == "turbo" and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
-            **({"background_audio_version": 2} if req_pacing == "turbo"
+            **({"background_audio_version": 3} if req_pacing == "turbo"
                 and req.keep_clip_audio and req.clip_audio_mode == "auto_duck" else {}),
             **({"speech_timeline_version": 2} if ov_enabled else {}),
             "settings": _longform_checkpoint_settings({

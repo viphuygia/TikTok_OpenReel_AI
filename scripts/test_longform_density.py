@@ -10,6 +10,19 @@ from narration_coverage import (
 
 
 class DensityTests(unittest.TestCase):
+    def test_quiet_chatter_requires_relative_volume_and_no_transcript(self):
+        from narration_coverage import auto_duck_background, quiet_untranscribed_speech
+
+        voices = [[i, i + 1, "voice"] for i in range(6)]
+        pcm = np.repeat([.1, .01, .01, .1, .1, .1], 16000).astype(np.float32)
+        phrases = [{"start": 2.3, "end": 3, "text": "Một lời thoại có nghĩa"}]
+        quiet = quiet_untranscribed_speech(pcm, voices, phrases)
+        self.assertEqual(quiet, [[1, 2]])
+        result = auto_duck_background({"speech_segments": phrases, "foreground_v2": voices,
+                                       "quiet_speech_v1": quiet})
+        self.assertNotIn(voices[1], result["foreground_v2"])
+        self.assertIn(voices[2], result["foreground_v2"])
+
     def test_yep_like_gap_reports_protected_speech_without_labeling_it_silent(self):
         from narration_coverage import narration_quality_flags
 

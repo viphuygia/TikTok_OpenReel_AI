@@ -83,7 +83,8 @@ def auto_duck_background(entry):
     foreground = entry.get("foreground_v2")
     if foreground is None:
         return entry
-    foreground_voice = [row for row in foreground if row[2] not in ("distant", "melody")]
+    quiet = {tuple(row) for row in entry.get("quiet_speech_v1", [])}
+    foreground_voice = [row for row in foreground if row[2] not in ("distant", "melody") and tuple(row[:2]) not in quiet]
     background = [(a, b) for a, b, kind in foreground if kind in ("distant", "melody")]
     phrases = []
     for phrase in entry.get("speech_segments", []):
@@ -93,6 +94,25 @@ def auto_duck_background(entry):
             continue
         phrases.append(phrase)
     return {**entry, "foreground_v2": foreground_voice, "speech_segments": phrases}
+
+
+def quiet_untranscribed_speech(samples, foreground, phrases):
+    """Find short, weak voices with no usable transcript, relative to the same clip."""
+    import numpy as np
+
+    levels = []
+    for start, end, kind in foreground:
+        if kind != "voice":
+            continue
+        chunk = samples[round(start * 16000):round(end * 16000)]
+        if chunk.size:
+            levels.append((start, end, float(np.sqrt(np.dot(chunk, chunk) / chunk.size))))
+    if len(levels) < 5 or not any(p.get("text", "").strip() for p in phrases):
+        return []
+    threshold = min(.025, float(np.percentile([level for _, _, level in levels], 75)) * .28)
+    return [[start, end] for start, end, level in levels if end - start <= 3.5 and level < threshold
+            and not any(p.get("text", "").strip() and p["start"] < end + .2 and p["end"] > start - .2
+                        for p in phrases)]
 
 
 def narration_windows(chapters, main, tight):
@@ -155,7 +175,10 @@ def schedule_dense(blocks, baseline, matches, start, end, protected):
         if not options:
             rejected.append(line)
             continue
-        at = options[0] if crowded else min(options, key=lambda x: abs(x-target))
+        aligned = [at for at in options if match and at >= match["shown_sec"] - .8
+                   and at + length <= match["end_sec"] + .3]
+        at = min(aligned, key=lambda x: abs(x-target)) if aligned else (
+            options[0] if crowded else min(options, key=lambda x: abs(x-target)))
         placed.append((line, at, length))
         if match and (at < match["shown_sec"]-.8 or at+length > match["end_sec"]+.3):
             rejected.append(line)
@@ -275,8 +298,10 @@ def narration_quality_flags(measured):
     flags = []
     if measured.get("scripted_blocks", 0) and not measured.get("placed_blocks"):
         flags.append({"code": "no_narration_placed"})
-    elif (measured.get("target_pct") and (measured.get("timeline_pct") or 0) < 15
-          and measured.get("timeline_sec", 0) >= 60):
+    elif measured.get("target_pct") and measured.get("timeline_sec", 0) >= 60 and (
+            (measured.get("timeline_pct") or 0) < 15
+            or ((measured.get("timeline_pct") or 0) < 35
+                and measured.get("eligible_sec", 0) >= .35 * measured["timeline_sec"])):
         flags.append({"code": "low_narration_share", "pct": measured.get("timeline_pct") or 0})
     for gap in measured.get("long_gaps") or []:
         duration = gap["end_sec"] - gap["start_sec"]
