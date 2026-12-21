@@ -78,6 +78,23 @@ def foreground_phrases(entry):
     return refined
 
 
+def auto_duck_background(entry):
+    """Allow narration only where audio analysis identifies background sound."""
+    foreground = entry.get("foreground_v2")
+    if foreground is None:
+        return entry
+    foreground_voice = [row for row in foreground if row[2] not in ("distant", "melody")]
+    background = [(a, b) for a, b, kind in foreground if kind in ("distant", "melody")]
+    phrases = []
+    for phrase in entry.get("speech_segments", []):
+        start, end = phrase["start"], phrase["end"]
+        if (any(a <= start + .2 and b >= end - .2 for a, b in background)
+                and not any(min(b, end) - max(a, start) > .3 for a, b, _ in foreground_voice)):
+            continue
+        phrases.append(phrase)
+    return {**entry, "foreground_v2": foreground_voice, "speech_segments": phrases}
+
+
 def narration_windows(chapters, main, tight):
     """Use the same title, chapter and ending margins during writing and voice placement."""
     first, last = main

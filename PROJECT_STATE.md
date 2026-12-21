@@ -5,6 +5,14 @@
 
 ---
 
+## Longform sau kiểm tra bản YEP và phục hồi tác vụ ảnh
+
+- Tạo lại giọng từ bản nháp và Hậu kỳ giữ mức SFX đã lưu. Checkpoint cũ thiếu mức SFX chỉ dùng lại bản phối khi chọn mức mặc định Nhẹ. Khi chọn Tắt hoặc Cân bằng, dựng lại phần giọng nếu nguồn checkpoint cũ không xác nhận được mức phối.
+- Hàng đợi ảnh yêu cầu project, danh sách clip và tiến độ hợp lệ khi phục hồi. Giữ thứ tự, trạng thái tạm dừng và nguồn tác vụ MCP. Dữ liệu lỗi được lưu bản sao như trước.
+- Longform Turbo + Auto-Duck dùng thêm các khoảng đã nhận diện nhạc hoặc tiếng xa. Lời kèm tín hiệu giọng tiền cảnh hoặc dữ liệu chưa rõ vẫn được bảo vệ. Chế độ sát mốc ưu tiên dành chỗ cho B-roll theo ngưỡng mềm. Cấu hình này có phiên bản mới trong dấu kiểm tra timeline.
+- Nhật ký có số câu và thời lượng theo người nói, kèm khoảng thiếu lời dẫn dài và thời gian bảo vệ tiếng gốc. Vibe hài ở mức SFX Cân bằng dùng dấu phản ứng/đối đáp để đặt hiệu ứng nhẹ khi chương chưa có hiệu ứng thoại. Khi hai ảnh đồng điểm, ưu tiên ảnh có chất lượng kỹ thuật cao hơn.
+- Cache YEP hiện nhận diện phần lớn khoảng nghe được là giọng nói, nên thay đổi dựa trên nhạc/tiếng xa chưa chứng minh đã xử lý hết đoạn lặng 83 giây. Cần kiểm chứng với bản nháp độc lập và kiểm tra mức độ quan trọng của tiếng bàn tiệc.
+
 ## Sửa Overview, đo nhạc nền và phục hồi hàng đợi ảnh
 
 - Overview thường và Flash Cut gửi sự kiện SFX cùng định dạng với các phần khác. Bảo vệ lời gốc và lời AI. Hiệu ứng giữa các nhát cắt mở đầu có khoảng cách riêng.

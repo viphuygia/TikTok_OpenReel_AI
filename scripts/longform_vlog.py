@@ -23,7 +23,7 @@ import wave
 
 import numpy as np
 import vlog_cuts
-from narration_coverage import detect_foreground_audio, foreground_phrases, narration_windows, schedule_dense, voice_rates
+from narration_coverage import auto_duck_background, detect_foreground_audio, foreground_phrases, narration_windows, schedule_dense, voice_rates
 import soundfile as sf
 
 import style_dna as _sd
@@ -1520,6 +1520,8 @@ def build_longform_timeline_plan(
     intel_by_path = {name: {**entry, "speech_segments": foreground_phrases(entry)}
                      for name, entry in intel_by_path.items()}
     working_clips = list(ordered_clips)
+    if duck_distant:
+        intel_by_path = {name: auto_duck_background(entry) for name, entry in intel_by_path.items()}
     if total_raw >= eff_target * 1.15 and len(working_clips) >= 3 and intel_by_path:
         non_trash = [
             c for c in working_clips
@@ -1722,16 +1724,24 @@ def build_longform_timeline_plan(
             phase_sizes = Counter(phase_by_index)
             previous = list(range(-1, len(segments) - 1))
             following = list(range(1, len(segments) + 1))
+            broll_seconds = 0.
             for i, shot in enumerate(segments):
                 path = str(shot["abs_path"])
+                intel = intel_by_path.get(path, {})
+                phrases = intel.get("speech_segments") or []
+                detected = intel.get("foreground_v2")
+                has_speech = shot.get("has_speech") if not duck_distant or detected is None else any(
+                    b > shot["start"] and a < shot["end"] for a, b, _ in detected)
+                if has_speech or any(p["start"] < shot["end"] and p["end"] > shot["start"] for p in phrases):
+                    continue
+                broll_seconds += shot["duration"]
                 if i in (0, len(segments) - 1) or source_rules.get(path, {}).get("cut", "auto") != "auto":
                     continue
-                phrases = intel_by_path.get(path, {}).get("speech_segments") or []
-                if shot.get("has_speech") or any(p["start"] < shot["end"] and p["end"] > shot["start"] for p in phrases):
-                    continue
-                trash = bool(intel_by_path.get(path, {}).get("is_trash"))
+                trash = bool(intel.get("is_trash"))
                 removable[i] = (path, trash, shot["duration"])
             dropped = set()
+            broll_budget = max(0., eff_target - (total - broll_seconds))
+            broll_floor = min(broll_seconds, eff_target * .30, broll_budget) if duck_distant else 0.
             while removable and total > eff_target + tolerance:
                 # Spend the budget throughout the story. Removing a shot that
                 # opens a large hole costs more than removing one near kept shots.
@@ -1744,7 +1754,8 @@ def build_longform_timeline_plan(
                     j,
                 ))
                 path, _, duration = removable.pop(i)
-                if total - duration >= eff_target - tolerance:
+                if total - duration >= eff_target - tolerance and broll_seconds - duration >= broll_floor:
+                    broll_seconds -= duration
                     following[previous[i]] = following[i]
                     previous[following[i]] = previous[i]
                     counts[path] -= 1
@@ -1762,8 +1773,6 @@ def build_longform_timeline_plan(
         if foreground is not None:
             shot["has_speech"] = False
             for left, right, kind in foreground:
-                if duck_distant and kind == "distant":
-                    continue
                 if right > shot["end"]:
                     boundary = min(boundary, left)
                 a, b = max(shot["start"], left), min(shot["end"], right)
@@ -5078,6 +5087,7 @@ def build_longform_voice_and_srt(
     sfx_events = _overview_sfx(ov_win, plan.get("segments") or [], is_flash_ov, content_vibe)
     chaps_with_inline_sfx: set[int] = set()
     punchlines = {}
+    dialogue_reactions = {}
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
     measured_original_speech = original_speech_windows(plan, keep_original_speech_for_coverage)
     speech_tl_windows = sorted(measured_original_speech)
@@ -5258,6 +5268,9 @@ def build_longform_voice_and_srt(
                 chap_sent_windows.setdefault(ch_idx, []).append((abs_st, abs_en))
                 if highlight == "punchline" and s_i == len(b_info["sent_offsets"]) - 1:
                     punchlines[ch_idx] = abs_en
+                if (dmode == "dialogue" and s_i == len(b_info["sent_offsets"]) - 1
+                        and highlight in ("reaction", "comeback")):
+                    dialogue_reactions.setdefault(ch_idx, (abs_en, highlight))
                 s_tags = b_sfx_list[s_i] if s_i < len(b_sfx_list) else []
                 for tg in s_tags:
                     sfx_events.append(
@@ -5426,6 +5439,13 @@ def build_longform_voice_and_srt(
                     }
                 )
 
+    if sfx_theme == "comedy" and sfx_level == "balanced":
+        for chapter, (end, highlight) in dialogue_reactions.items():
+            if chapter in punchlines or chapter in chaps_with_inline_sfx or not 1.0 < end < total_dur - .6:
+                continue
+            sfx_events.append({"chapter_index": chapter, "time_sec": round(end + .04, 2),
+                               "sfx": "ding" if highlight == "comeback" else "pop", "gain": .40})
+
     extra_punch_times: list[float] = []
     for ch in chapters_all:
         if isinstance(ch, dict):
@@ -5450,6 +5470,15 @@ def build_longform_voice_and_srt(
         from resource_governor import release_gpu_vram as _rg_release_vram
     except ImportError:
         from scripts.resource_governor import release_gpu_vram as _rg_release_vram
+    speaker_stats = {}
+    if preset_2 and dmode == "dialogue":
+        for slot, name in enumerate(("A", "B")):
+            intervals = [(row[0], row[1]) for row in speaker_windows if row[2] == slot]
+            speaker_stats[name] = {
+                "sentences": len(intervals),
+                "seconds": round(sum(end - start for start, end in intervals), 2),
+            }
+
     _rg_release_vram()
 
     return {
@@ -5462,7 +5491,11 @@ def build_longform_voice_and_srt(
             "visual_holds": visual_holds,
             "review": timing_notes,
         } if visual_report else None,
-        "narration_coverage": {"voice_rates": voice_rates(synthesized_blocks), "missing_turns": missing_turns, **measure_narration(
+        "narration_coverage": {
+            "voice_rates": voice_rates(synthesized_blocks),
+            "missing_turns": missing_turns, "speakers": speaker_stats,
+            "sfx_events_mixed": sfx_mixed,
+            **measure_narration(
             chapters_plan, voiced_windows, measured_original_speech, chap_windows,
             total_dur, total_blocks, placed_blocks, pacing_preset == "turbo",
         )},

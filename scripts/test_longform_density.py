@@ -10,6 +10,17 @@ from narration_coverage import (
 
 
 class DensityTests(unittest.TestCase):
+    def test_duckable_background_requires_audio_evidence(self):
+        from narration_coverage import auto_duck_background
+        phrases = [{"start": a, "end": b, "text": t} for a, b, t in (
+            (0, 2, "host"), (3, 5, "distant crowd"), (7, 10, "music"), (11, 12, "unknown"))]
+        entry = {"speech_segments": phrases,
+                 "foreground_v2": [[0, 2, "voice"], [3, 5, "distant"], [6, 10, "melody"]]}
+        result = auto_duck_background(entry)
+        self.assertEqual(result["speech_segments"], [phrases[0], phrases[3]])
+        self.assertEqual(result["foreground_v2"], [[0, 2, "voice"]])
+        self.assertEqual(auto_duck_background({"speech_segments": phrases})["speech_segments"], phrases)
+
     def test_acting_and_gaps(self):
         from narration_coverage import apply_gap_suggestions
         row = dict(index=1,narration_blocks=[],start_sec=0,end_sec=60)

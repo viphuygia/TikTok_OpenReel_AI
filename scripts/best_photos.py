@@ -1584,7 +1584,7 @@ def extract_best_photos(
                 if min_score <= score <= 10 and (c["clip_rel"],c["timestamp_sec"]) not in locked:
                     winners.append((c,score,reason))
         # Compare finalists across batches once, bounded to three sheets.
-        winners.sort(key=lambda x:x[1],reverse=True)
+        winners.sort(key=lambda row: (row[1], row[0]["local_score"]), reverse=True)
         if use_ai and album and len(candidates)>27 and count<len(winners) and target<=27 and ai_used:
             finalists = _diverse(winners,27) if min_score else winners[:27]
             picks, used, _, _ = _select_with_ai([v[0] for v in finalists],count=target,
@@ -1594,7 +1594,7 @@ def extract_best_photos(
                 scores = {int(pk["id"]):pk for pk in picks if min_score<=float(pk["score"])<=10}
                 winners = [(c,float(scores[c["cid"]]["score"]),str(scores[c["cid"]].get("reason","")))
                            for c,_,_ in finalists if c["cid"] in scores]
-                winners.sort(key=lambda x:x[1],reverse=True)
+                winners.sort(key=lambda row: (row[1], row[0]["local_score"]), reverse=True)
         if hero_mode and winners:
             best = winners[0]
             previous_score = previous_main.get(group[0][1])

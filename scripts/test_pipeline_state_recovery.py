@@ -86,7 +86,10 @@ class PipelineStateRecoveryTest(unittest.TestCase):
         req = web_app.BestPhotosExtractReq(project_id="project", selected_clips=["a.mov", "b.mov"])
         valid = {"request": req.model_dump(mode="json"), "status": "running", "next_clip": 1}
         mcp_job = {**valid, "status": "queued", "origin": "mcp"}
-        data = {"paused": True, "items": [valid, None, {**valid, "next_clip": "bad"}, mcp_job]}
+        no_project = {**valid, "request": {"selected_clips": ["a.mov"]}}
+        no_clips = {**valid, "request": {"project_id": "project"}}
+        data = {"paused": True, "items": [valid, None, no_project, no_clips,
+                                         {**valid, "next_clip": "bad"}, mcp_job]}
         filename.write_text(json.dumps(data), encoding="utf8")
         with patch.multiple(web_app, PHOTO_QUEUE_FILE=filename, PHOTO_QUEUE={"paused": False, "items": []}), \
                 patch.object(web_app, "threading"):

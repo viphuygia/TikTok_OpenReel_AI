@@ -6439,7 +6439,16 @@ def _restore_photo_queue():
             items = []
             for row in saved["items"]:
                 try:
-                    BestPhotosExtractReq.model_validate(row["request"])
+                    raw_request = row["request"]
+                    request = BestPhotosExtractReq.model_validate(raw_request)
+                    selected = request.selected_clips
+                    if not request.project_id.strip() or not selected:
+                        raise ValueError("Saved photo job has no explicit project or source clips.")
+                    for name in selected:
+                        rel = name.replace("\\", "/").strip().strip("/")
+                        if (not rel or rel.lower() == "02_video_tho"
+                                or any(part in (".", "..") for part in rel.split("/"))):
+                            raise ValueError("Saved photo job has an invalid clip name.")
                     if row["status"] not in ("queued", "running", "done", "error"):
                         raise ValueError("Sai trạng thái tác vụ ảnh.")
                     if row.get("origin", "dashboard") not in ("dashboard", "mcp"):
@@ -6447,6 +6456,10 @@ def _restore_photo_queue():
                     for key in ("next_clip", "new_count"):
                         if type(row.get(key, 0)) is not int or row.get(key, 0) < 0:
                             raise ValueError("Sai tiến độ tác vụ ảnh.")
+                    if row.get("next_clip", 0) > len(request.selected_clips):
+                        raise ValueError("Saved photo job cursor is outside its clip list.")
+                    if any(name not in request.selected_clips for name in row.get("failures", [])):
+                        raise ValueError("Saved photo job references an unselected clip.")
                     for key in ("failures", "skipped"):
                         if not isinstance(row.get(key, []), list):
                             raise ValueError("Sai kết quả tác vụ ảnh.")
@@ -6455,6 +6468,7 @@ def _restore_photo_queue():
                     continue
                 if row["status"] == "running":
                     row["status"] = "queued"
+                row["request"] = {**raw_request, **request.model_dump(mode="json")}
                 items.append(row)
             PHOTO_QUEUE.update(paused=saved["paused"], items=items)
         if rejected:
@@ -9932,6 +9946,7 @@ def _execute_longform_vlog_pipeline(
                 out_wav_path=eff_voice_wav, out_srt_path=eff_srt_path,
                 high_quality_f5=str(req_quality).lower() not in ("360p_draft", "360p", "480p"),
                 phonetic_overrides=snap_lf_cfg.get("phonetic_overrides") or "",
+                sfx_level=spec.get("sfx_level") or snap_lf_cfg.get("sfx_level") or "subtle",
                 content_vibe=eff_vibe, pacing_preset=eff_pacing, cancel_event=PIPELINE_CANCEL_EVENT,
             )
             eff_audio_cues = rebuilt.get("audio_cues")
@@ -10068,6 +10083,8 @@ def _execute_longform_vlog_pipeline(
                 c["duration_sec"] > 600 or c["duration_sec"] > total_source*.30
                 for c in ordered if c["duration_sec"] >= 60) else {}),
             "duck_distant": req_pacing == "turbo" and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
+            **({"background_audio_version": 1} if req_pacing == "turbo"
+                and req.keep_clip_audio and req.clip_audio_mode == "auto_duck" else {}),
             **({"speech_timeline_version": 2} if ov_enabled else {}),
             "settings": _longform_checkpoint_settings({
                 **req.model_dump(mode="json", include=_LONGFORM_TIMELINE_FIELDS),
@@ -10294,7 +10311,8 @@ def _execute_longform_vlog_pipeline(
                 pass
         prior_voice_inputs = voice_checkpoint.get("voice_inputs")
         legacy_voice_resume = (
-            resume_requested and isinstance(prior_voice_inputs, dict) and "sfx_level" not in prior_voice_inputs
+            resume_requested and req.sfx_level == "subtle"
+            and isinstance(prior_voice_inputs, dict) and "sfx_level" not in prior_voice_inputs
             and prior_voice_inputs == {k: v for k, v in voice_signature.items() if k != "sfx_level"}
         )
         _ckpt_resume_ok = bool(
@@ -10942,6 +10960,17 @@ def _execute_longform_vlog_pipeline(
                 _update_pipeline(log_line=f"[Kiểm tra lời] {len(coverage['missing_turns'])} lượt chưa đủ chỗ. Giữ nguyên các khoảng âm gốc đã xác nhận.")
             if coverage["broll_pct"] is not None:
                 _update_pipeline(log_line=f"[Mật độ thoại] Giọng AI phủ {coverage['broll_pct']}% B-roll đủ điều kiện.")
+            speakers = coverage.get("speakers") or {}
+            if speakers:
+                detail = " · ".join(f"{name}: {row['sentences']} cau / {row['seconds']}s"
+                                    for name, row in speakers.items())
+                _update_pipeline(log_line=f"[Dialogue] {detail}")
+            for gap in coverage.get("long_gaps", [])[:1]:
+                if gap["end_sec"] - gap["start_sec"] >= 20:
+                    _update_pipeline(log_line=(
+                        f"[Narration] Gap {gap['start_sec']}s to {gap['end_sec']}s; "
+                        f"protected source audio: {gap['protected_sec']}s."
+                    ))
             sfx_cnt = int(voice_res.get("sfx_count") or 0)
             sfx_note = f" + {sfx_cnt} SFX" if sfx_cnt > 0 else ""
             sec_lbl = str(voice_res.get("secondary_preset_label") or "").strip()
@@ -16287,6 +16316,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     sentence_pause_sec=float(saved_voice_config.get("sentence_pause_sec") or 0.85),
                     voice_rate_override=str(saved_voice_config.get("voice_rate_offset") or ""),
                     phonetic_overrides=saved_voice_config.get("phonetic_overrides"),
+                    sfx_level=spec.get("sfx_level") or saved_voice_config.get("sfx_level") or "subtle",
                     content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
                     pacing_preset=str(spec.get("pacing_preset") or "auto"),
                     cancel_event=PIPELINE_CANCEL_EVENT,
