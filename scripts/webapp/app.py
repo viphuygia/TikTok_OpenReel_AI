@@ -6522,7 +6522,9 @@ def _run_photo_queue():
                 for i in range(int(row.get("next_clip", 0)), len(selected)):
                     with PIPELINE_LOCK:
                         render_waiting = PIPELINE_STATE["running"]
-                    if render_waiting or not _photo_queue_allowed(row):
+                    with PHOTO_QUEUE_LOCK:
+                        paused = PHOTO_QUEUE["paused"]
+                    if paused or render_waiting or not _photo_queue_allowed(row):
                         yielded = True
                         break
                     result = _start_album_job(req.model_copy(update={"selected_clips": [selected[i]]}), "extract", inline=True)
@@ -7437,9 +7439,45 @@ def api_project_raw_save_order(project_id: str, req: ProjectRawOrderReq):
     return {"ok": True, "project_id": pid, "ordered_clips": saved_order, "sort_mode": str(req.sort_mode or "").strip()}
 
 
+def _copies_of_excluded_sources(sources, excluded):
+    import filecmp
+    from longform_vlog import _fast_file_signature
+
+    excluded_by_size = {}
+    for path in excluded:
+        try:
+            excluded_by_size.setdefault(path.stat().st_size, []).append(path)
+        except OSError:
+            continue
+    signatures = {}
+    found = set()
+    for source in sources:
+        try:
+            candidates = excluded_by_size.get(source.stat().st_size, ())
+            if not candidates:
+                continue
+            signature = _fast_file_signature(source)
+            for denied in candidates:
+                if denied not in signatures:
+                    signatures[denied] = _fast_file_signature(denied)
+                if signatures[denied] == signature and filecmp.cmp(source, denied, shallow=False):
+                    found.add(source)
+                    break
+        except OSError:
+            continue
+    return found
+
+
+def _trashed_source_files(root):
+    return [root / "_raw_trash" / item["id"] / "original.bin" for item in _raw_trash_items(root)]
+
+
 def _snapshot_uses_trashed(root, snapshot):
     removed = {str(root / "02_video_tho" / item["name"]) for item in _raw_trash_items(root)}
-    return any(seg.get("abs_path") in removed for seg in (snapshot or {}).get("plan", {}).get("segments", []))
+    sources = [Path(seg["abs_path"]) for seg in (snapshot or {}).get("plan", {}).get("segments", [])
+               if seg.get("abs_path")]
+    return any(str(source) in removed for source in sources) or bool(
+        _copies_of_excluded_sources(set(sources), _trashed_source_files(root)))
 
 
 def _raw_trash_items(root):
@@ -9543,7 +9581,14 @@ def _plan_series_trailer(_lf: Any, next_pid: str, pinned: list[str]) -> list[dic
     import source_audio as sa
     rules = sa.clip_rules(next_root)
     # No private sources in previews from another project.
-    return _lf.select_series_trailer_shots([c for c in clips if not sa.rule_for(rules, Path(c["abs_path"]))], pinned)
+    copy_matches = _copies_of_excluded_sources(
+        [Path(c["abs_path"]) for c in clips],
+        _trashed_source_files(next_root) + [Path(c["abs_path"]) for c in clips
+                                          if sa.rule_for(rules, Path(c["abs_path"])).get("exclude")],
+    )
+    eligible = [c for c in clips if Path(c["abs_path"]) not in copy_matches
+                and not sa.rule_for(rules, Path(c["abs_path"]))]
+    return _lf.select_series_trailer_shots(eligible, pinned)
 
 
 @app.get("/api/longform/series-trailer")
@@ -9974,7 +10019,14 @@ def _execute_longform_vlog_pipeline(
                 if rule.get("mode") != "inherit" or rule.get("ranges") or not rule.get("allow_ai", True) or rule.get("exclude"):
                     clip_rules[c["abs_path"]] = rule
                 c["clip_rule"] = rule
-        ordered = [c for c in ordered if not c.get("clip_rule", {}).get("exclude")]
+        active_clips = [c for c in ordered if not c.get("clip_rule", {}).get("exclude")]
+        # A renamed byte-for-byte copy retains the exclusion of its source.
+        excluded_paths = _trashed_source_files(proj_root) + [
+            Path(c["abs_path"]) for c in ordered if c.get("clip_rule", {}).get("exclude")]
+        excluded_copies = _copies_of_excluded_sources([Path(c["abs_path"]) for c in active_clips], excluded_paths)
+        ordered = [c for c in active_clips if Path(c["abs_path"]) not in excluded_copies]
+        if excluded_copies:
+            _update_pipeline(log_line=f"[Clip permissions] Excluded {len(excluded_copies)} copies of excluded clips.")
         from vlog_cuts import source_warning
         total_source = sum(c["duration_sec"] for c in ordered)
         for c in ordered:
@@ -10083,7 +10135,7 @@ def _execute_longform_vlog_pipeline(
                 c["duration_sec"] > 600 or c["duration_sec"] > total_source*.30
                 for c in ordered if c["duration_sec"] >= 60) else {}),
             "duck_distant": req_pacing == "turbo" and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
-            **({"background_audio_version": 1} if req_pacing == "turbo"
+            **({"background_audio_version": 2} if req_pacing == "turbo"
                 and req.keep_clip_audio and req.clip_audio_mode == "auto_duck" else {}),
             **({"speech_timeline_version": 2} if ov_enabled else {}),
             "settings": _longform_checkpoint_settings({
@@ -10315,9 +10367,18 @@ def _execute_longform_vlog_pipeline(
             and isinstance(prior_voice_inputs, dict) and "sfx_level" not in prior_voice_inputs
             and prior_voice_inputs == {k: v for k, v in voice_signature.items() if k != "sfx_level"}
         )
+        clean_voice = proj_tts_wav.with_suffix(".clean.wav")
+        remix_allowed = (
+            resume_requested and isinstance(prior_voice_inputs, dict)
+            and "sfx_level" in prior_voice_inputs and prior_voice_inputs["sfx_level"] != req.sfx_level
+            and {**prior_voice_inputs, "sfx_level": req.sfx_level} == voice_signature
+            and isinstance(voice_checkpoint.get("sfx_recipe"), dict)
+            and clean_voice.is_file()
+            and voice_checkpoint.get("clean_voice_identity") == _file_identity(clean_voice)
+        )
         _ckpt_resume_ok = bool(
             _longform_checkpoint_matches(voice_checkpoint.get("timeline_inputs"), timeline_signature, tr_next_pid)
-            and (prior_voice_inputs == voice_signature or legacy_voice_resume)
+            and (prior_voice_inputs == voice_signature or legacy_voice_resume or remix_allowed)
             and (time.time() - float(voice_checkpoint.get("saved_at") or 0)) < 259200
         )
         if req.mcp_mode in ("native","hybrid","saved") and not resume_requested and not req.narration_review_action:
@@ -10758,6 +10819,16 @@ def _execute_longform_vlog_pipeline(
             if ckpt_step3_path.exists() and ckpt_step3_path.stat().st_mtime >= proj_tts_wav.stat().st_mtime:
                 try:
                     _ck = json.loads(ckpt_step3_path.read_text(encoding="utf-8"))
+                    if (remix_allowed and _ckpt_resume_ok and _ck == voice_checkpoint
+                            and _ck.get("clean_voice_digest") == _longform_voice_digest(ch_script, legacy_voice_settings)
+                            and _ck.get("alignment_matches") == (ch_script.get("narration_alignment") or {}).get("matches", [])):
+                        cues, count = _lf.remix_longform_sfx(
+                            clean_voice, proj_tts_wav, _ck["sfx_recipe"], req.sfx_level, _ck["audio_cues"])
+                        _ck["audio_cues"] = cues
+                        _ck["narration_coverage"] = {**(_ck.get("narration_coverage") or {}), "sfx_events_mixed": count}
+                        _ck.update(voice_inputs=voice_signature, voice_digest=_longform_voice_digest(ch_script, voice_settings))
+                        _write_config_json(ckpt_step3_path, _ck)
+                        _update_pipeline(log_line="[Checkpoint] Reused narration and remixed sound effects.")
                     if (isinstance(_ck, dict) and isinstance(_ck.get("audio_cues"), dict)
                             and _longform_checkpoint_matches(_ck.get("timeline_inputs"), timeline_signature, tr_next_pid)
                             and (_ck.get("voice_digest") == _longform_voice_digest(ch_script, voice_settings)
@@ -10827,6 +10898,7 @@ def _execute_longform_vlog_pipeline(
                 cancel_event=PIPELINE_CANCEL_EVENT,
                 keep_original_speech_for_coverage=keep_original_for_coverage,
                 sfx_level=req.sfx_level,
+                save_clean_voice=not (is_smoke_test or is_selective_draft or is_tail_review),
             )
             voice_res = _lf.build_longform_voice_and_srt(
                 chapter_script=ch_script, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **voice_options,
@@ -10935,6 +11007,8 @@ def _execute_longform_vlog_pipeline(
                                 _check_pipeline_cancelled()
                                 os.replace(wav, proj_tts_wav)
                                 os.replace(srt, proj_tts_srt)
+                                if revised.get("sfx_recipe"):
+                                    os.replace(wav.with_suffix(".clean.wav"), clean_voice)
                                 coverage, voice_res, ch_script = new, revised, candidate
                                 disp_txt = " ".join(
                                     block["text"] for ch in ch_script.get("chapters") or []
@@ -10988,6 +11062,9 @@ def _execute_longform_vlog_pipeline(
                                 "saved_at": time.time(),
                                 "timeline_inputs": timeline_signature,
                                 "voice_inputs": voice_signature,
+                                "sfx_recipe": voice_res.get("sfx_recipe"),
+                                "clean_voice_identity": _file_identity(clean_voice) if voice_res.get("sfx_recipe") else None,
+                                "clean_voice_digest": _longform_voice_digest(ch_script, legacy_voice_settings),
                                 "voice_digest": _longform_voice_digest(ch_script, voice_settings),
                                 "script_digest": _longform_voice_digest(ch_script, []),
                                 "audio_cues": voice_res.get("audio_cues"),

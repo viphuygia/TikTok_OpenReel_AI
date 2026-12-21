@@ -37,6 +37,30 @@ class VlogCutsTest(unittest.TestCase):
                             self.assertFalse(samples[sr:sr * 3 // 2].any())
                             self.assertEqual(filtered[0]["sfx"], "whoosh")
 
+    def test_remix_reuses_clean_narration_and_can_turn_effects_off(self):
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as tmp:
+            clean, mixed, effect = (Path(tmp) / name for name in ("clean.wav", "mixed.wav", "effect.wav"))
+            sr = 8000
+            vlog.sf.write(clean, np.ones(sr * 3) * .1, sr)
+            vlog.sf.write(effect, np.ones(sr // 3) * .25, sr)
+            cue = {"caption_sentences": [[0, .5, "test narration"]]}
+            recipe = {"events": [{"time_sec": 1., "sfx": "pop", "gain": .5}],
+                      "protected": [(0., .5)], "duration": 3., "extra_punch_times": []}
+            clean_bytes = clean.read_bytes()
+            with patch("generate_audio_assets.ensure_audio_assets", return_value={"pop": effect}):
+                cues, count = vlog.remix_longform_sfx(clean, mixed, recipe, "balanced", cue)
+                self.assertEqual(count, 1)
+                self.assertTrue(cues["punch_zooms"])
+                self.assertNotEqual(mixed.read_bytes(), clean_bytes)
+                self.assertEqual(clean.read_bytes(), clean_bytes)
+                cues, count = vlog.remix_longform_sfx(clean, mixed, recipe, "off", cues)
+                self.assertEqual(count, 0)
+                self.assertFalse(cues["punch_zooms"])
+                self.assertEqual(cues["caption_sentences"], cue["caption_sentences"])
+                self.assertEqual(mixed.read_bytes(), clean_bytes)
+
     def test_static_angle_and_dialogue(self):
         import numpy as np
         frames = np.zeros((900,160),dtype=np.uint8)

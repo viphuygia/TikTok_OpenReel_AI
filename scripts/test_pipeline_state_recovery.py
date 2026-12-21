@@ -104,6 +104,15 @@ class PipelineStateRecoveryTest(unittest.TestCase):
             backup, = self.root.glob("photo_queue.invalid-*.json")
             self.assertEqual(json.loads(backup.read_text(encoding="utf8")), data)
 
+    def test_excluded_copy_is_detected_across_extensions(self):
+        excluded = self.root / "source.MOV"
+        copy = self.root / "renamed.MP4"
+        other = self.root / "other.MP4"
+        excluded.write_bytes(b"fake clip")
+        copy.write_bytes(excluded.read_bytes())
+        other.write_bytes(b"diff clip")
+        self.assertEqual(web_app._copies_of_excluded_sources([copy, other], [excluded]), {copy})
+
     def test_load_job_history_recovers_truncated_null_tail_and_heals_both_files(self):
         entries = [
             {"log_id": "new1", "job_id": "j1", "project_id": "p1", "status": "running", "req": {"project_id": "p1"}},

@@ -29,6 +29,13 @@ class LongformSpeakerStickersTest(unittest.TestCase):
                 for pop in pops
             ))
 
+    def test_marked_turn_can_pop_when_replies_are_far_apart(self):
+        plan = {"target_duration_sec": 196, "main_window": [7, 196]}
+        turns = [[22.79, 25.74, 0], [59.29, 61.35, 1, "punchline"], [76.23, 79.82, 0]]
+        pops = _select_speaker_pop_moments(plan, turns, [])
+        self.assertEqual([(event["slot"], event["motion"]) for event in pops], [(1, "punchline")])
+        self.assertEqual(_select_speaker_pop_moments(plan, turns[:1], []), [])
+
     def test_compact_subtitles_name_each_speaker_once_when_stickers_absent(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "voice.srt"

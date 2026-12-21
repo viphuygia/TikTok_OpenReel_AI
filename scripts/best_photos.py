@@ -1535,6 +1535,10 @@ def extract_best_photos(
     existing = load_best_photos_state(project_root)["photos"]
     locked = {(p.get("clip_rel"), p.get("timestamp_sec")) for p in existing
               if p.get("selection") == "favorite" or save_mode in ("append", "improve")}
+    rejected_moments: dict[str, list[float]] = {}
+    for photo in existing:
+        if photo.get("selection") == "hidden" and isinstance(photo.get("timestamp_sec"), (float, int)):
+            rejected_moments.setdefault(photo.get("clip_rel"), []).append(photo["timestamp_sec"])
     existing_picks = {p.get("clip_rel") for p in existing if p.get("selection", "picked") in ("picked", "favorite")}
     previous_main = {}
     for photo in existing:
@@ -1551,6 +1555,11 @@ def extract_best_photos(
         _rep(6 + int(64*gi/len(groups)), f"Đang xét nhóm {gi+1}/{len(groups)}")
         candidates, back = _collect_candidates(group,pool_size=limit,focus=scan_focus,speed=speed,
                                                 progress_cb=progress_cb if album else None)
+        if hero_mode:
+            candidates = [candidate for candidate in candidates if not any(
+                abs(candidate["timestamp_sec"] - timestamp) < .75
+                for timestamp in rejected_moments.get(candidate["clip_rel"], ())
+            )]
         if not candidates:
             if not album:
                 skipped_clips.append({"clip": group[0][1], "reason": "Không tìm được khung hình đủ rõ"})

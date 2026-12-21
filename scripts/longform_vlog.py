@@ -1725,6 +1725,7 @@ def build_longform_timeline_plan(
             previous = list(range(-1, len(segments) - 1))
             following = list(range(1, len(segments) + 1))
             broll_seconds = 0.
+            repeated_speech = set()
             for i, shot in enumerate(segments):
                 path = str(shot["abs_path"])
                 intel = intel_by_path.get(path, {})
@@ -1732,21 +1733,42 @@ def build_longform_timeline_plan(
                 detected = intel.get("foreground_v2")
                 has_speech = shot.get("has_speech") if not duck_distant or detected is None else any(
                     b > shot["start"] and a < shot["end"] for a, b, _ in detected)
-                if has_speech or any(p["start"] < shot["end"] and p["end"] > shot["start"] for p in phrases):
+                spoken = has_speech or any(p["start"] < shot["end"] and p["end"] > shot["start"] for p in phrases)
+                if not spoken:
+                    broll_seconds += shot["duration"]
+                rule = source_rules.get(path, {})
+                if i in (0, len(segments) - 1) or rule.get("cut", "auto") != "auto" or rule.get("ranges"):
                     continue
-                broll_seconds += shot["duration"]
-                if i in (0, len(segments) - 1) or source_rules.get(path, {}).get("cut", "auto") != "auto":
-                    continue
-                trash = bool(intel.get("is_trash"))
-                removable[i] = (path, trash, shot["duration"])
+                if spoken:
+                    # Keep dialogue intact. Only a separated excerpt of a long source
+                    # with several other appearances may leave the edit as a whole.
+                    if not duck_distant or counts[path] < 4 or shot["clip_duration_sec"] < 60:
+                        continue
+                    neighbors = (segments[i-1], segments[i+1])
+                    if any(str(n["abs_path"]) == path and n["start"] <= shot["end"] + 1.2
+                           and n["end"] >= shot["start"] - 1.2 for n in neighbors):
+                        continue
+                    repeated_speech.add(i)
+                removable[i] = (path, bool(intel.get("is_trash")), shot["duration"])
             dropped = set()
-            broll_budget = max(0., eff_target - (total - broll_seconds))
+            exchange_by_source = {}
+            for i in repeated_speech:
+                path, _, duration = removable[i]
+                exchange_by_source.setdefault(path, []).append(duration)
+            exchange_budget = sum(
+                sum(sorted(durations, reverse=True)[:max(0, counts[path] - 3)])
+                for path, durations in exchange_by_source.items()
+            )
+            spoken_total = total - broll_seconds
+            broll_budget = max(0., eff_target - spoken_total + exchange_budget,
+                               min(eff_target * .20, exchange_budget * .65))
             broll_floor = min(broll_seconds, eff_target * .30, broll_budget) if duck_distant else 0.
+            duration_ceiling = max(eff_target + tolerance, spoken_total)
             while removable and total > eff_target + tolerance:
-                # Spend the budget throughout the story. Removing a shot that
-                # opens a large hole costs more than removing one near kept shots.
                 i = min(removable, key=lambda j: (
                     not removable[j][1],
+                    (1 if j in repeated_speech else
+                     2 if broll_seconds - removable[j][2] < broll_floor else 0),
                     following[j] - previous[j],
                     -phase_sizes[phase_by_index[j]],
                     -counts[removable[j][0]],
@@ -1754,14 +1776,21 @@ def build_longform_timeline_plan(
                     j,
                 ))
                 path, _, duration = removable.pop(i)
-                if total - duration >= eff_target - tolerance and broll_seconds - duration >= broll_floor:
+                if total - duration < eff_target - tolerance:
+                    continue
+                if i in repeated_speech:
+                    if counts[path] <= 3:
+                        continue
+                else:
+                    if broll_seconds - duration < broll_floor and total <= duration_ceiling:
+                        continue
                     broll_seconds -= duration
-                    following[previous[i]] = following[i]
-                    previous[following[i]] = previous[i]
-                    counts[path] -= 1
-                    phase_sizes[phase_by_index[i]] -= 1
-                    dropped.add(i)
-                    total -= duration
+                following[previous[i]] = following[i]
+                previous[following[i]] = previous[i]
+                counts[path] -= 1
+                phase_sizes[phase_by_index[i]] -= 1
+                dropped.add(i)
+                total -= duration
             segments = [s for i, s in enumerate(segments) if i not in dropped]
             for i, shot in enumerate(segments, 1):
                 shot["index"] = i
@@ -4270,6 +4299,8 @@ def _filter_longform_sfx(events, protected, total_dur, level):
         return []
     filtered = []
     for event in sorted(events, key=lambda item: item["time_sec"]):
+        if event.get("balanced_only") and level != "balanced":
+            continue
         at = event["time_sec"]
         if any(a < at + .24 and b > at for a, b in protected):
             continue
@@ -4544,6 +4575,17 @@ def _sentence_file(directory, ref, settings):
         return None
 
 
+def remix_longform_sfx(clean_wav, output_wav, recipe, level, audio_cues):
+    events = _filter_longform_sfx(recipe["events"], recipe["protected"], recipe["duration"], level)
+    with tempfile.TemporaryDirectory(prefix="voice-mix-", dir=output_wav.parent) as scratch:
+        mixed_wav = Path(scratch) / output_wav.name
+        shutil.copyfile(clean_wav, mixed_wav)
+        count = _mix_sfx_into_master_wav(mixed_wav, events, volume_scale=.62 if level == "balanced" else .40)
+        cues = _build_audio_cues(events, {}, recipe["duration"], recipe["extra_punch_times"])
+        os.replace(mixed_wav, output_wav)
+    return {**audio_cues, **cues}, count
+
+
 def build_longform_voice_and_srt(
     chapter_script: dict[str, Any],
     plan: dict[str, Any],
@@ -4564,6 +4606,7 @@ def build_longform_voice_and_srt(
     sentence_cache: dict | None = None,
     sentence_dir: Path | None = None,
     sfx_level: str = "subtle",
+    save_clean_voice: bool = False,
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
     def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
@@ -5439,12 +5482,12 @@ def build_longform_voice_and_srt(
                     }
                 )
 
-    if sfx_theme == "comedy" and sfx_level == "balanced":
+    if sfx_theme == "comedy":
         for chapter, (end, highlight) in dialogue_reactions.items():
             if chapter in punchlines or chapter in chaps_with_inline_sfx or not 1.0 < end < total_dur - .6:
                 continue
             sfx_events.append({"chapter_index": chapter, "time_sec": round(end + .04, 2),
-                               "sfx": "ding" if highlight == "comeback" else "pop", "gain": .40})
+                               "sfx": "ding" if highlight == "comeback" else "pop", "gain": .40, "balanced_only": True})
 
     extra_punch_times: list[float] = []
     for ch in chapters_all:
@@ -5457,6 +5500,10 @@ def build_longform_voice_and_srt(
 
     protected = [(a, b) for windows in chap_sent_windows.values() for a, b in windows]
     protected.extend(measured_original_speech)
+    sfx_recipe = {"events": sfx_events, "protected": protected, "duration": total_dur,
+                  "extra_punch_times": extra_punch_times}
+    if save_clean_voice:
+        shutil.copyfile(out_wav_path, out_wav_path.with_suffix(".clean.wav"))
     sfx_events = _filter_longform_sfx(sfx_events, protected, total_dur, sfx_level)
     sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events,
                                          volume_scale=0.62 if sfx_level == "balanced" else 0.40)
@@ -5505,6 +5552,7 @@ def build_longform_voice_and_srt(
         "secondary_preset_label": str(preset_2.get("label") or "") if preset_2 else "",
         "dual_voice_mode": dmode if preset_2 else "",
         "sfx_count": sfx_mixed,
+        "sfx_recipe": sfx_recipe if save_clean_voice else None,
         "audio_cues": audio_cues,
     }
 
@@ -5796,6 +5844,17 @@ def _select_speaker_pop_moments(
         else:
             natural_replies.append(event)
 
+    if not candidates and not natural_replies:
+        for start, end, slot, marker in turns:
+            if marker not in ("reaction", "comeback", "punchline") or not low <= start < high:
+                continue
+            if any(start - 2.8 <= boundary <= end + .12 for boundary in chapter_starts):
+                continue
+            begins = start + .35
+            duration = min(high - begins, end + .45 - begins, 3.)
+            if duration >= 1.15:
+                candidates.append((2, start, {"start_sec": round(begins, 3), "duration_sec": round(duration, 3),
+                                              "lead_sec": .18, "slot": slot, "motion": marker}))
     limit = max(1, min(6, math.ceil((high - low) / 65)))
     ranked = [event for _, _, event in sorted(candidates, key=lambda item: (-item[0], item[1]))]
     if not ranked and natural_replies:
@@ -7722,6 +7781,28 @@ def build_selective_draft_plan(
     return sub_plan, sub_script, "Duyệt 10 giây cuối" if tail_review else (" · ".join(lbl_parts) or "Chọn lọc")
 
 
+def _chapter_music_level(path):
+    """Sample a bounded amount. Keep silence or unreadable tracks out of the gain calculation."""
+    try:
+        with sf.SoundFile(str(path)) as track:
+            if not len(track):
+                return None
+            windows = []
+            peaks = []
+            for fraction in (.12, .42, .72):
+                track.seek(min(len(track) - 1, int(len(track) * fraction)))
+                samples = track.read(min(track.samplerate * 3, len(track)), dtype="float32")
+                if samples.size:
+                    windows.append(float(np.sqrt(np.mean(samples ** 2))))
+                    peaks.append(float(np.max(np.abs(samples))))
+        level = float(np.median(windows)) if windows else 0.
+        if level >= .004 and peaks:
+            return level, max(peaks)
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
 def build_multi_chapter_bgm_wav(
     plan: dict[str, Any],
     chapter_script: dict[str, Any],
@@ -7778,6 +7859,9 @@ def build_multi_chapter_bgm_wav(
     if not ff_bin:
         return default_bgm_path
 
+    track_levels = {path: _chapter_music_level(path) for path in {row[2] for row in spans}}
+    measured = [level[0] for level in track_levels.values() if level is not None]
+    target_level = float(np.median(measured)) if len(measured) >= 2 else None
     n_sp = len(spans)
     min_sp = min(float(sp[1]) - float(sp[0]) for sp in spans)
     d_fade = round(max(0.8, min(2.0, min_sp * 0.35)), 2)
@@ -7790,9 +7874,14 @@ def build_multi_chapter_bgm_wav(
             trim_k = round(dur_k + 0.5 * d_fade, 3)
         else:
             trim_k = round(dur_k + d_fade, 3)
+        gain = 1.
+        level = track_levels[tr_p]
+        if target_level is not None and level is not None:
+            rms, peak = level
+            gain = min(max(.71, min(1.41, target_level / rms)), .98 / peak)
         cmd.extend(["-stream_loop", "-1", "-i", str(tr_p)])
         flt_parts.append(
-            f"[{k}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:{trim_k:.3f},asetpts=PTS-STARTPTS[b{k}]"
+            f"[{k}:a]aresample=44100,aformat=channel_layouts=stereo,volume={gain:.4f},atrim=0:{trim_k:.3f},asetpts=PTS-STARTPTS[b{k}]"
         )
 
     prev_lbl = "b0"

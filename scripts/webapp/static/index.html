@@ -3808,7 +3808,7 @@
             <div id="bp-queue-projects" class="grid grid-cols-1 sm:grid-cols-2 gap-1 max-h-48 overflow-y-auto"></div>
             <div class="flex flex-wrap gap-2">
               <button type="button" id="bp-queue-add" onclick="enqueuePhotoProjects()" class="min-h-11 px-3 rounded-lg bg-emerald-700 text-sm">Thêm Project đã chọn</button>
-              <button type="button" id="bp-queue-pause" onclick="togglePhotoQueue()" class="min-h-11 px-3 rounded-lg bg-zinc-800 border border-zinc-700 text-sm">Dừng sau Project này</button>
+              <button type="button" id="bp-queue-pause" onclick="togglePhotoQueue()" class="min-h-11 px-3 rounded-lg bg-zinc-800 border border-zinc-700 text-sm">Tạm dừng sau mục đang xử lý</button>
             </div>
             <div id="bp-queue-status" class="space-y-1 text-xs text-zinc-300"></div>
           </details>
@@ -19851,7 +19851,7 @@
     async function refreshPhotoQueue() {
       const res = await api('/api/best-photos/queue');
       state.photoQueuePaused = res.paused;
-      document.getElementById('bp-queue-pause').textContent = res.paused ? 'Tiếp tục hàng đợi' : 'Dừng sau Project này';
+      document.getElementById('bp-queue-pause').textContent = res.paused ? 'Tiếp tục hàng đợi' : 'Tạm dừng sau mục đang xử lý';
       const label = {queued:'Đang chờ', running:'Đang tách', done:'Hoàn tất', error:'Lỗi'};
       const active = new Set(res.items.filter(row => ['queued','running'].includes(row.status)).map(row => row.project_id));
       const rows = res.items.map((row, index) => {

@@ -5,6 +5,14 @@
 
 ---
 
+## Longform · Dành chỗ lời dẫn và phối lại checkpoint
+
+- Turbo + Auto-Duck ở chế độ sát mốc có thể bỏ nguyên trích đoạn rời từ clip dài xuất hiện nhiều lần, giữ ít nhất ba lần xuất hiện của nguồn nếu chọn cắt thoại. Giữ nguyên đoạn dính sát nhau và quy tắc cắt người dùng. Giữ khoảng dành cho B-roll khi thời lượng cho phép, ưu tiên giữ nguyên các câu gốc còn trong timeline.
+- Checkpoint mới lưu WAV giọng sạch cùng lịch hiệu ứng. Khi chỉ đổi SFX và toàn bộ đầu vào giọng, lời, timeline, căn hình cùng nhận dạng tệp sạch còn khớp, app phối lại từ giọng sạch. Tác vụ cũ tiếp tục theo đường dự phòng.
+- Sticker người nói kiểu khoảnh khắc có thể hiện ở câu phản ứng hoặc câu chốt đã có mốc khi không có lượt đối đáp gần. Nhạc do AI phối nhiều chương cân bằng mức tương đối từng bản trong giới hạn khoảng 3 dB, dùng nguyên mức âm lượng người dùng ở bước phối cuối.
+- Hàng đợi tách ảnh dừng giữa hai clip đối với chế độ xử lý từng clip. Album tổng hoàn thành lượt hiện tại. Tuyển ảnh đẹp từng clip tránh khung quá gần ảnh đã ẩn. Chê có ghi chú vẫn cập nhật Sổ tay Gu Ảnh.
+- Longform và trailer bỏ qua bản sao xác nhận giống hệt dữ liệu của clip đã loại hoặc chuyển vào thùng rác dù tên và đuôi khác. Cơ chế này chưa nhận diện bản đã mã hóa lại. Không tự thay đổi video hoặc cấu hình hiện có.
+
 ## Longform sau kiểm tra bản YEP và phục hồi tác vụ ảnh
 
 - Tạo lại giọng từ bản nháp và Hậu kỳ giữ mức SFX đã lưu. Checkpoint cũ thiếu mức SFX chỉ dùng lại bản phối khi chọn mức mặc định Nhẹ. Khi chọn Tắt hoặc Cân bằng, dựng lại phần giọng nếu nguồn checkpoint cũ không xác nhận được mức phối.
