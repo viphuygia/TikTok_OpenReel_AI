@@ -85,13 +85,13 @@ export const VlogIntro: React.FC<VlogIntroProps> = ({
       badgeRadius: 2,
     },
     comic_pop: {
-      scrim: 'radial-gradient(ellipse at center, rgba(15,23,42,0.45) 0%, rgba(15,23,42,0.16) 75%, transparent 100%)',
-      cardBg: '#FFFFFF',
-      cardBorder: `4px solid #090D16`,
-      cardRadius: 20,
+      scrim: 'radial-gradient(ellipse at center, rgba(15,23,42,0.40) 0%, rgba(15,23,42,0.14) 75%, transparent 100%)',
+      cardBg: 'rgba(15, 23, 42, 0.78)',
+      cardBorder: `3px solid ${accentColor}`,
+      cardRadius: 18,
       badgeBg: accentColor,
       badgeColor: '#090D16',
-      titleColor: '#090D16',
+      titleColor: '#FFFFFF',
       titleFont: "'Baloo 2', 'Be Vietnam Pro', sans-serif",
       badgeRadius: 10,
     },
@@ -218,9 +218,9 @@ export const VlogIntro: React.FC<VlogIntroProps> = ({
           transform: isComic
             ? `rotate(-1.8deg) scale(${interpolate(titleSpring, [0, 1], [0.75, 1])}) rotateX(${cardTiltX}deg)`
             : `translateZ(${cardZ}px) rotateX(${cardTiltX}deg) rotateY(${cardTiltY}deg)`,
-          padding: theme.cardBg === 'transparent' ? 0 : isLandscape ? '34px 52px' : '28px 32px',
+          padding: theme.cardBg === 'transparent' ? 0 : isLandscape ? '26px 40px' : '20px 24px',
           boxShadow: isComic
-            ? `10px 10px 0px #090D16`
+            ? `6px 6px 0px ${accentColor}`
             : (theme.cardBg === 'transparent' ? 'none' : '0 24px 60px rgba(0,0,0,0.45)'),
         }}
       >

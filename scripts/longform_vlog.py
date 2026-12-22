@@ -1003,10 +1003,10 @@ PACING_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
     },
     "fast": {
         "shot_sec": 2.8,
-        "sentence_pause_sec": 0.22,
-        "voice_rate_offset": "+6%",
-        "word_multiplier": 2.25,
-        "blocks_per_chap": 6,
+        "sentence_pause_sec": 0.32,
+        "voice_rate_offset": "+2%",
+        "word_multiplier": 1.85,
+        "blocks_per_chap": 5,
         "tight_pacing": True,
         "max_block_gap_sec": 0.70,
         "lead_gap_cap_sec": 0.45,
@@ -1015,10 +1015,10 @@ PACING_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
     },
     "turbo": {
         "shot_sec": 2.1,
-        "sentence_pause_sec": 0.15,
-        "voice_rate_offset": "+10%",
-        "word_multiplier": 2.75,
-        "blocks_per_chap": 7,
+        "sentence_pause_sec": 0.28,
+        "voice_rate_offset": "+3%",
+        "word_multiplier": 2.05,
+        "blocks_per_chap": 5,
         "tight_pacing": True,
         "max_block_gap_sec": 0.30,
         "lead_gap_cap_sec": 0.25,
@@ -3072,7 +3072,9 @@ def generate_longform_chapter_script(
         extra_teaser_rules += (
             f'- THÊM FIELD "overview_hook": 1 câu HOOK 3-5 GIÂY CỰC CUỐN (10-16 từ) cho đoạn Overview đầu clip. {hook_style_guide} TUYỆT ĐỐI KHÔNG viết kiểu báo cáo nhạt như "Hôm nay cùng mình đi khám phá...", "Lần đầu bay và lái..." hay liệt kê tên file.\n'
             '- THÊM FIELD "hook_headline": 3-6 chữ NGẮN GỌN, ĐẬM CHẤT VLOG NHẬT KÝ / GỢI TÒ MÒ để hiện chữ lớn không hộp (boxless) mở màn video. CẤM tuyệt đối tiêu đề kiểu báo cáo khô khan như "LẦN ĐẦU BAY VÀ LÁI VF3", "HÀNH TRÌNH ĐÀ NẴNG". Hãy viết tự nhiên/hút mắt như: "VLOG 4N3Đ: ĐÀ NẴNG · HUẾ", "MƯA HUẾ THỬ THÁCH VF3", "CHUYẾN ĐI BẤT ỔN NHẤT NĂM?", "6.5 ĐIỂM HAY ĐỈNH NÓC?".\n'
-            '- THÊM FIELD "hook_frame_id": đúng 1 mã frame_id (VD: "F04") trong bảng ảnh thể hiện rõ nhất lời hứa của tiêu đề; ưu tiên cảnh cao trào có thật (ví dụ lái xe trong mưa nếu tiêu đề nói về chuyến đi mưa) để đưa lên mở màn giây 0 của Overview (Cold Open).\n'
+            '- THÊM FIELD "hook_frame_id": đúng 1 mã frame_id (VD: "F04") trong bảng ảnh thể hiện rõ nhất lời hứa của tiêu đề; '
+            'ưu tiên cảnh cận/trung có NGƯỜI, biểu cảm hài hoặc hành động cao trào rõ nét. '
+            'TRÁNH chọn cảnh ban công trống, view xa, cảnh quay lưng hoặc cảnh chuyển tiếp mờ nhòe làm Cold Open.\n'
         )
     if trailer_enabled:
         next_ctx = ""
@@ -3275,6 +3277,7 @@ def generate_longform_chapter_script(
             '  * Có thể thêm `"visual_highlight"` bằng `"reaction"`, `"comeback"` hoặc `"punchline"` cho một vài câu đắt khi đổi người nói. Chỉ đánh dấu câu tự nhiên đã cần cho kịch bản. Không thêm câu chỉ để tạo hiệu ứng.\n'
             "  * Tạo cụm đối đáp mở–đáp–chốt. A dẫn tình huống, B phản hồi đúng ý bằng góc nhìn khác, có thể đảo vai theo nhân vật đã chọn. Đùa đúng lúc, tôn trọng nghi lễ. Đừng để một câu hỏi treo hoặc hai người đọc hai danh sách.\n"
             "  * KỂ CHUYỆN & CALLBACK (KHÔNG TƯỜNG THUẬT KHÔ): Tránh câu mô tả máy móc kiểu 'Mọi người đang ngồi ăn uống…', 'Sau đó chúng tôi di chuyển…', 'Khung hình tiếp theo…' và tránh lặp cấu trúc 'tưởng… ai ngờ…'. Khi hợp ngữ cảnh, có thể cài chi tiết ở chương đầu và callback nhẹ ở chương sau (setup → punchline → callback), không bịa sự kiện ngoài hình ảnh/brief.\n"
+            "  * CHỐNG LẶP CHI TIẾT & VĂN MẪU AI: Mỗi chi tiết cụ thể từ Brief/ảnh (mốc giờ, màu trang phục, đồ uống, đạo cụ trò chơi, deep talk…) chỉ nhắc tối đa 1 lần (cộng tối đa 1 callback ngắn ở chương cuối). CẤM câu mồi sáo rỗng kiểu AI ('Cú quay xe thật sự nằm ở…', 'Khoan yên bình, … mới làm cả phòng đứng hình', 'ngồi xuống đây mới lộ bản chất thật', 'tâm sự rất thật'). Ưu tiên nói gọn, đời, duyên thay vì nhồi đủ số câu.\n"
             "  * Cho phép câu phản ứng ngắn 1–3 từ có ngữ cảnh thật (VD: 'Ừ.', 'Khoan.', 'Muộn rồi.') để tạo nhịp tự nhiên; cấm câu đệm rỗng không liên quan.\n"
             '  * Một người có thể dẫn nhiều lượt liên tiếp. Hai người không nói lặp ý nhau. Đặt mã người nói trong speaker và giữ text chỉ gồm lời đọc.\n'
         )
