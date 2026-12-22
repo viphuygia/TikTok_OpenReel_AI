@@ -1037,7 +1037,7 @@
         <div class="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 space-y-2.5">
           <div id="auto-sec3-title" class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">3. Giọng Đọc AI, Nhịp Dựng &amp; Nhạc Nền (Dùng cho cả 3 Engine)</div>
           <p id="longform-vibe-shared-settings" hidden class="text-xs text-zinc-300">Thiết lập dưới đây dùng chung cho các vibe đã chọn.</p>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-start">
             <div class="min-w-0">
               <label class="block text-[11px] text-sky-300 font-medium mb-1 truncate">📐 Tỷ lệ Khung hình</label>
               <select id="auto-aspect-ratio" onchange="refreshInsertPairHints(); syncPortraitLandscapePanel()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
@@ -1046,25 +1046,6 @@
                 <option id="opt-ar-both" value="both" class="hidden">🔄 Cả 2: 16:9 + 9:16 (Tuần tự 1 lần bấm)</option>
               </select>
             </div>
-
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-          <div class="min-w-0">
-            <label class="block text-[11px] text-cyan-300 font-medium mb-1 truncate">🎙️ Giọng Đọc AI <span class="hidden sm:inline">(F5-TTS Giọng Mẫu &amp; Edge Chuẩn)</span></label>
-            <div class="flex items-center gap-1.5">
-              <select id="auto-tts-engine" onchange="onAutoVoiceChanged('a')" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
-                <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
-                <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
-                <option value="f5_clone_default" selected>🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn (Tự nhiên nhất)</option>
-                <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
-                <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
-                <option value="random_neural">🎲 Random: Edge Neural Chuẩn (Nam/Nữ)</option>
-                <option value="random_all">🎲 Random: Mix F5-TTS + Edge Chuẩn</option>
-                <option value="piper_vais1000">🎙️ Piper · VAIS1000 (Offline dự phòng)</option>
-              </select>
-              <button type="button" onclick="previewSelectedVoice('auto-tts-engine', this)" title="Nghe thử giọng đang chọn" class="shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-cyan-600/30 border border-zinc-700 hover:border-cyan-400/50 text-xs text-cyan-200">🔊</button>
-            </div>
-          </div>
             <div id="wrap-auto-pacing" class="min-w-0">
               <label class="block text-[11px] text-amber-300 font-medium mb-1 truncate">⚡ Nhịp &amp; độ dày lời thoại <span class="hidden md:inline text-zinc-400">(Điều chỉnh nhịp)</span></label>
               <select id="auto-pacing-preset" onchange="syncNarrationReviewOption()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
@@ -1094,103 +1075,117 @@
               </div>
             </div>
           </div>
-          <div id="wrap-dual-voice-row" class="hidden space-y-2.5">
-            <!-- Block 1: Dàn nhân vật & Giọng đọc (1 khung gọn theo DESIGN.md) -->
+
+          <!-- Unified Voice & Character Cast Block (A, B, C, D all pick voice + preview right inside their own card) -->
+          <div id="wrap-voice-cast-block" class="space-y-2.5">
             <div class="rounded-xl bg-zinc-950/70 border border-zinc-800 p-3 space-y-2.5">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-                <div class="min-w-0">
-                  <label for="auto-secondary-voice" class="block text-[11px] text-zinc-200 font-medium mb-1 truncate">🎭 Giọng đọc phụ <span class="text-zinc-400 font-normal">(dẫn đôi / nhóm)</span></label>
-                  <div class="flex items-center gap-1.5">
-                    <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi(); onAutoVoiceChanged('b');" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
-                      <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
-                      <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
-                      <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
-                      <option value="f5_clone_default">🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn</option>
-                      <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
-                      <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
-                    </select>
-                    <button type="button" onclick="previewSelectedVoice('auto-secondary-voice', this)" title="Nghe thử giọng phụ đang chọn" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🔊</button>
+              <div id="wrap-cast-header" class="hidden flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-800/80">
+                <span class="text-[11px] font-semibold text-zinc-200">👥 Giọng đọc &amp; Dàn nhân vật</span>
+                <span id="dialogue-cast-count" class="px-2 py-0.5 rounded-md bg-zinc-800/90 border border-zinc-700 text-[10px] font-medium text-zinc-300">2 nhân vật</span>
+              </div>
+              <div id="wrap-dual-voice-mode" class="hidden min-w-0">
+                <label for="auto-dual-voice-mode" class="block text-[11px] text-zinc-200 font-medium mb-1 truncate">🔀 Kiểu chia giọng</label>
+                <select id="auto-dual-voice-mode" onchange="toggleDualVoiceModeUi()" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
+                  <option value="by_chapter" selected>📑 Tuần tự theo Chương (C1 A → C2 B)</option>
+                  <option value="alternate_block">🔁 Xen kẽ từng đoạn (A ↔ B)</option>
+                  <option value="dialogue">💬 Đối thoại / Nhóm (2–4 người hỏi-đáp)</option>
+                  <option value="ai_auto">🤖 AI tự phân vai</option>
+                </select>
+              </div>
+              <div id="wrap-ab-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">
+                <!-- Card A (always present; expands persona controls when secondary voice is enabled) -->
+                <div id="card-speaker-a" class="space-y-2 min-w-0">
+                  <div class="persona-extra-a hidden flex flex-wrap items-center justify-between gap-1.5 min-w-0">
+                    <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300 shrink-0"><span class="w-4 h-4 rounded bg-emerald-500/20 border border-emerald-500/40 inline-flex items-center justify-center text-[10px]">A</span>Giọng chính</span>
+                    <div class="flex items-center gap-1 min-w-0">
+                      <select id="char-lib-a" aria-label="Chọn nhân vật từ kho cho A" onfocus="loadCharacterLibraryOptions()" onchange="applyLibraryCharacterToSlot('a', this)" class="w-[88px] sm:w-[112px] min-w-0 rounded-md bg-zinc-950 border border-zinc-700 px-1.5 py-1 text-[10px] text-zinc-300">
+                        <option value="">Từ kho…</option>
+                      </select>
+                      <button type="button" onclick="saveSlotCharacterToLibrary('a')" title="Lưu nhân vật A vào kho dùng lại" class="shrink-0 px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-200">Lưu</button>
+                    </div>
                   </div>
-                </div>
-                <div id="wrap-dual-voice-mode" class="hidden min-w-0">
-                  <label for="auto-dual-voice-mode" class="block text-[11px] text-zinc-200 font-medium mb-1 truncate">🔀 Kiểu chia giọng</label>
-                  <select id="auto-dual-voice-mode" onchange="toggleDualVoiceModeUi()" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
-                    <option value="by_chapter" selected>📑 Tuần tự theo Chương (C1 A → C2 B)</option>
-                    <option value="alternate_block">🔁 Xen kẽ từng đoạn (A ↔ B)</option>
-                    <option value="dialogue">💬 Đối thoại / Nhóm (2–4 người hỏi-đáp)</option>
-                    <option value="ai_auto">🤖 AI tự phân vai</option>
+                  <div class="persona-extra-a hidden flex items-center gap-1.5 min-w-0">
+                    <input id="auto-speaker-a-sticker" type="hidden" value="" />
+                    <button id="btn-pick-speaker-a-sticker" type="button" onclick="openStickerPickerModal('modal_a')" class="min-h-11 sm:min-h-0 shrink-0 px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600/30 border border-zinc-700 text-[11px] text-indigo-200 inline-flex items-center gap-1">🎲 Tự động</button>
+                    <input id="auto-speaker-a-name" type="text" oninput="syncSpeakerPersonaInputs()" placeholder="VD: Vy (bà)" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
+                  </div>
+                  <div class="min-w-0">
+                    <label id="lbl-voice-a" for="auto-tts-engine" class="block text-[11px] text-cyan-300 font-medium mb-1 truncate">🎙️ Giọng Đọc AI <span class="hidden sm:inline">(F5-TTS &amp; Edge)</span></label>
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <select id="auto-tts-engine" onchange="onAutoVoiceChanged('a')" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
+                        <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
+                        <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
+                        <option value="f5_clone_default" selected>🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn (Tự nhiên nhất)</option>
+                        <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
+                        <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
+                        <option value="random_neural">🎲 Random: Edge Neural Chuẩn (Nam/Nữ)</option>
+                        <option value="random_all">🎲 Random: Mix F5-TTS + Edge Chuẩn</option>
+                        <option value="piper_vais1000">🎙️ Piper · VAIS1000 (Offline dự phòng)</option>
+                      </select>
+                      <button type="button" onclick="previewSelectedVoice('auto-tts-engine', this)" title="Nghe thử giọng A" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🔊</button>
+                    </div>
+                  </div>
+                  <select id="preset-personality-a" aria-label="Mẫu tính cách nhanh cho A" onchange="applyPersonalityPresetToInput(this, 'auto-speaker-a-personality')" class="persona-extra-a hidden w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300">
+                    <option value="">🎭 Chọn nhanh mẫu tính cách…</option>
+                    <option value="adam_viral">😎 Adam Viral · hài tỉnh, bắt trend</option>
+                    <option value="ban_than_ca_khia">🤣 Bạn thân cà khịa · bắt bẻ duyên</option>
+                    <option value="giam_doc">🧑‍💼 Giám đốc · nghiêm túc hài</option>
+                    <option value="phong_vien">🎤 Phóng viên bất ổn · thời sự hài</option>
+                    <option value="thanh_bao">🫠 Thánh báo · tự tin rồi lật kèo</option>
+                    <option value="nguoi_ke_chuyen">📖 Người kể chuyện · ấm áp, nối mạch</option>
+                    <option value="genz">⚡ GenZ · nhanh, câu ngắn bắt nhịp</option>
+                    <option value="deadpan">😐 Tỉnh bơ (Deadpan) · mặt lạnh</option>
                   </select>
+                  <input id="auto-speaker-a-personality" type="text" maxlength="600" placeholder="Tính cách / cách nói (tùy chọn)" aria-label="Tính cách nhân vật A" class="persona-extra-a hidden w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
+                </div>
+
+                <!-- Card B (visible for Longform; expands persona controls when secondary voice is enabled) -->
+                <div id="wrap-dual-voice-row" class="hidden space-y-2 min-w-0">
+                  <div class="persona-extra-b hidden flex flex-wrap items-center justify-between gap-1.5 min-w-0">
+                    <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300 shrink-0"><span class="w-4 h-4 rounded bg-amber-500/20 border border-amber-500/40 inline-flex items-center justify-center text-[10px]">B</span>Giọng phụ</span>
+                    <div class="flex items-center gap-1 min-w-0">
+                      <select id="char-lib-b" aria-label="Chọn nhân vật từ kho cho B" onfocus="loadCharacterLibraryOptions()" onchange="applyLibraryCharacterToSlot('b', this)" class="w-[88px] sm:w-[112px] min-w-0 rounded-md bg-zinc-950 border border-zinc-700 px-1.5 py-1 text-[10px] text-zinc-300">
+                        <option value="">Từ kho…</option>
+                      </select>
+                      <button type="button" onclick="saveSlotCharacterToLibrary('b')" title="Lưu nhân vật B vào kho dùng lại" class="shrink-0 px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-200">Lưu</button>
+                    </div>
+                  </div>
+                  <div class="persona-extra-b hidden flex items-center gap-1.5 min-w-0">
+                    <input id="auto-speaker-b-sticker" type="hidden" value="" />
+                    <button id="btn-pick-speaker-b-sticker" type="button" onclick="openStickerPickerModal('modal_b')" class="min-h-11 sm:min-h-0 shrink-0 px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600/30 border border-zinc-700 text-[11px] text-indigo-200 inline-flex items-center gap-1">🎲 Tự động</button>
+                    <input id="auto-speaker-b-name" type="text" oninput="syncSpeakerPersonaInputs()" placeholder="VD: Huy (ông)" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
+                  </div>
+                  <div class="min-w-0">
+                    <label id="lbl-voice-b" for="auto-secondary-voice" class="block text-[11px] text-zinc-200 font-medium mb-1 truncate">🎭 Giọng đọc phụ <span class="text-zinc-400 font-normal">(dẫn đôi / nhóm)</span></label>
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi(); onAutoVoiceChanged('b');" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
+                        <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
+                        <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
+                        <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
+                        <option value="f5_clone_default">🎙️ F5-TTS · Clone Giọng Mẫu Chuẩn</option>
+                        <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
+                        <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
+                      </select>
+                      <button type="button" onclick="previewSelectedVoice('auto-secondary-voice', this)" title="Nghe thử giọng B" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🔊</button>
+                    </div>
+                  </div>
+                  <select id="preset-personality-b" aria-label="Mẫu tính cách nhanh cho B" onchange="applyPersonalityPresetToInput(this, 'auto-speaker-b-personality')" class="persona-extra-b hidden w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300">
+                    <option value="">🎭 Chọn nhanh mẫu tính cách…</option>
+                    <option value="adam_viral">😎 Adam Viral · hài tỉnh, bắt trend</option>
+                    <option value="ban_than_ca_khia">🤣 Bạn thân cà khịa · bắt bẻ duyên</option>
+                    <option value="giam_doc">🧑‍💼 Giám đốc · nghiêm túc hài</option>
+                    <option value="phong_vien">🎤 Phóng viên bất ổn · thời sự hài</option>
+                    <option value="thanh_bao">🫠 Thánh báo · tự tin rồi lật kèo</option>
+                    <option value="nguoi_ke_chuyen">📖 Người kể chuyện · ấm áp, nối mạch</option>
+                    <option value="genz">⚡ GenZ · nhanh, câu ngắn bắt nhịp</option>
+                    <option value="deadpan">😐 Tỉnh bơ (Deadpan) · mặt lạnh</option>
+                  </select>
+                  <input id="auto-speaker-b-personality" type="text" maxlength="600" placeholder="Tính cách / cách nói (tùy chọn)" aria-label="Tính cách nhân vật B" class="persona-extra-b hidden w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
                 </div>
               </div>
 
-              <div id="wrap-speaker-personas" class="hidden pt-2.5 border-t border-zinc-800/80 space-y-2">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold text-zinc-200">👥 Dàn nhân vật &amp; Sticker</span>
-                  <span id="dialogue-cast-count" class="px-2 py-0.5 rounded-md bg-zinc-800/90 border border-zinc-700 text-[10px] font-medium text-zinc-300">2 nhân vật</span>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <!-- Card A -->
-                  <div class="rounded-lg bg-zinc-900/70 border border-zinc-800 p-2.5 space-y-2 min-w-0">
-                    <div class="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
-                      <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300 shrink-0"><span class="w-4 h-4 rounded bg-emerald-500/20 border border-emerald-500/40 inline-flex items-center justify-center text-[10px]">A</span>Giọng chính</span>
-                      <div class="flex items-center gap-1 min-w-0">
-                        <select id="char-lib-a" aria-label="Chọn nhân vật từ kho cho A" onfocus="loadCharacterLibraryOptions()" onchange="applyLibraryCharacterToSlot('a', this)" class="w-[88px] sm:w-[112px] min-w-0 rounded-md bg-zinc-950 border border-zinc-700 px-1.5 py-1 text-[10px] text-zinc-300">
-                          <option value="">Từ kho…</option>
-                        </select>
-                        <button type="button" onclick="saveSlotCharacterToLibrary('a')" title="Lưu nhân vật A vào kho dùng lại" class="shrink-0 px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-200">Lưu</button>
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <input id="auto-speaker-a-sticker" type="hidden" value="" />
-                      <button id="btn-pick-speaker-a-sticker" type="button" onclick="openStickerPickerModal('modal_a')" class="min-h-11 sm:min-h-0 shrink-0 px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600/30 border border-zinc-700 text-[11px] text-indigo-200 inline-flex items-center gap-1">🎲 Tự động</button>
-                      <input id="auto-speaker-a-name" type="text" oninput="syncSpeakerPersonaInputs()" placeholder="VD: Vy (bà)" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
-                    </div>
-                    <div id="auto-speaker-a-voice-hint" class="text-[10px] text-zinc-400 truncate"></div>
-                    <select id="preset-personality-a" aria-label="Mẫu tính cách nhanh cho A" onchange="applyPersonalityPresetToInput(this, 'auto-speaker-a-personality')" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300">
-                      <option value="">🎭 Chọn nhanh mẫu tính cách…</option>
-                      <option value="adam_viral">😎 Adam Viral · hài tỉnh, bắt trend</option>
-                      <option value="ban_than_ca_khia">🤣 Bạn thân cà khịa · bắt bẻ duyên</option>
-                      <option value="giam_doc">🧑‍💼 Giám đốc · nghiêm túc hài</option>
-                      <option value="phong_vien">🎤 Phóng viên bất ổn · thời sự hài</option>
-                      <option value="thanh_bao">🫠 Thánh báo · tự tin rồi lật kèo</option>
-                      <option value="nguoi_ke_chuyen">📖 Người kể chuyện · ấm áp, nối mạch</option>
-                      <option value="genz">⚡ GenZ · nhanh, câu ngắn bắt nhịp</option>
-                      <option value="deadpan">😐 Tỉnh bơ (Deadpan) · mặt lạnh</option>
-                    </select>
-                    <input id="auto-speaker-a-personality" type="text" maxlength="600" placeholder="Tính cách / cách nói (tùy chọn)" aria-label="Tính cách nhân vật A" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
-                  </div>
-                  <!-- Card B -->
-                  <div class="rounded-lg bg-zinc-900/70 border border-zinc-800 p-2.5 space-y-2 min-w-0">
-                    <div class="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
-                      <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300 shrink-0"><span class="w-4 h-4 rounded bg-amber-500/20 border border-amber-500/40 inline-flex items-center justify-center text-[10px]">B</span>Giọng phụ</span>
-                      <div class="flex items-center gap-1 min-w-0">
-                        <select id="char-lib-b" aria-label="Chọn nhân vật từ kho cho B" onfocus="loadCharacterLibraryOptions()" onchange="applyLibraryCharacterToSlot('b', this)" class="w-[88px] sm:w-[112px] min-w-0 rounded-md bg-zinc-950 border border-zinc-700 px-1.5 py-1 text-[10px] text-zinc-300">
-                          <option value="">Từ kho…</option>
-                        </select>
-                        <button type="button" onclick="saveSlotCharacterToLibrary('b')" title="Lưu nhân vật B vào kho dùng lại" class="shrink-0 px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-200">Lưu</button>
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <input id="auto-speaker-b-sticker" type="hidden" value="" />
-                      <button id="btn-pick-speaker-b-sticker" type="button" onclick="openStickerPickerModal('modal_b')" class="min-h-11 sm:min-h-0 shrink-0 px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600/30 border border-zinc-700 text-[11px] text-indigo-200 inline-flex items-center gap-1">🎲 Tự động</button>
-                      <input id="auto-speaker-b-name" type="text" oninput="syncSpeakerPersonaInputs()" placeholder="VD: Huy (ông)" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
-                    </div>
-                    <div id="auto-speaker-b-voice-hint" class="text-[10px] text-zinc-400 truncate"></div>
-                    <select id="preset-personality-b" aria-label="Mẫu tính cách nhanh cho B" onchange="applyPersonalityPresetToInput(this, 'auto-speaker-b-personality')" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300">
-                      <option value="">🎭 Chọn nhanh mẫu tính cách…</option>
-                      <option value="adam_viral">😎 Adam Viral · hài tỉnh, bắt trend</option>
-                      <option value="ban_than_ca_khia">🤣 Bạn thân cà khịa · bắt bẻ duyên</option>
-                      <option value="giam_doc">🧑‍💼 Giám đốc · nghiêm túc hài</option>
-                      <option value="phong_vien">🎤 Phóng viên bất ổn · thời sự hài</option>
-                      <option value="thanh_bao">🫠 Thánh báo · tự tin rồi lật kèo</option>
-                      <option value="nguoi_ke_chuyen">📖 Người kể chuyện · ấm áp, nối mạch</option>
-                      <option value="genz">⚡ GenZ · nhanh, câu ngắn bắt nhịp</option>
-                      <option value="deadpan">😐 Tỉnh bơ (Deadpan) · mặt lạnh</option>
-                    </select>
-                    <input id="auto-speaker-b-personality" type="text" maxlength="600" placeholder="Tính cách / cách nói (tùy chọn)" aria-label="Tính cách nhân vật B" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
-                  </div>
-                </div>
-                <!-- Guests C/D & Relationship (only visible in dialogue mode) -->
+              <!-- Guests C/D & Relationship (only visible in dialogue mode) -->
+              <div id="wrap-speaker-personas" class="hidden space-y-2">
                 <div id="wrap-dialogue-guests-area" class="hidden space-y-2">
                   <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 min-w-0">
                     <label for="auto-relationship-preset" class="text-[11px] text-zinc-300 font-medium shrink-0">🤝 Bối cảnh giao tiếp</label>
@@ -12848,6 +12843,7 @@
       }
       document.getElementById('longform-config-box')?.classList.toggle('hidden', !isLong);
       document.getElementById('wrap-dual-voice-row')?.classList.toggle('hidden', !isLong);
+      if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
       document.getElementById('auto-footer-draft-btns')?.classList.toggle('hidden', !isLong);
       document.getElementById('shortform-content-mode-box')?.classList.toggle('hidden', isLong);
       document.getElementById('shortform-style-box')?.classList.toggle('hidden', isLong);
@@ -13989,20 +13985,42 @@
     }
 
     function toggleDualVoiceModeUi() {
-      const secVal = String(document.getElementById('auto-secondary-voice')?.value || '').trim();
+      const isLong = state.pipelineCategory === 'long_vlog';
+      const secVal = isLong ? String(document.getElementById('auto-secondary-voice')?.value || '').trim() : '';
+      const multi = Boolean(isLong && secVal);
       const wrapMode = document.getElementById('wrap-dual-voice-mode');
-      if (wrapMode) wrapMode.classList.toggle('hidden', !secVal);
+      if (wrapMode) wrapMode.classList.toggle('hidden', !multi);
+      const castHeader = document.getElementById('wrap-cast-header');
+      if (castHeader) castHeader.classList.toggle('hidden', !multi);
+      const abGrid = document.getElementById('wrap-ab-grid');
+      if (abGrid) abGrid.classList.toggle('sm:grid-cols-2', isLong);
+      const cardA = document.getElementById('card-speaker-a');
+      const cardB = document.getElementById('wrap-dual-voice-row');
+      for (const el of [cardA, cardB]) {
+        if (!el) continue;
+        el.classList.toggle('rounded-lg', multi);
+        el.classList.toggle('bg-zinc-900/70', multi);
+        el.classList.toggle('border', multi);
+        el.classList.toggle('border-zinc-800', multi);
+        el.classList.toggle('p-2.5', multi);
+      }
+      document.querySelectorAll('.persona-extra-a, .persona-extra-b').forEach((el) => {
+        el.classList.toggle('hidden', !multi);
+      });
+      const lblA = document.getElementById('lbl-voice-a');
+      if (lblA) lblA.classList.toggle('hidden', multi);
+      const lblB = document.getElementById('lbl-voice-b');
+      if (lblB) lblB.classList.toggle('hidden', multi);
       const wrapPersonas = document.getElementById('wrap-speaker-personas');
-      if (wrapPersonas) wrapPersonas.classList.toggle('hidden', !secVal);
+      if (wrapPersonas) wrapPersonas.classList.toggle('hidden', !multi);
       const wrapBadgeStyle = document.getElementById('wrap-speaker-badge-style');
-      if (wrapBadgeStyle) wrapBadgeStyle.classList.toggle('hidden', !secVal);
+      if (wrapBadgeStyle) wrapBadgeStyle.classList.toggle('hidden', !multi);
       const dMode = String(document.getElementById('auto-dual-voice-mode')?.value || '').trim();
-      const isDialogue = Boolean(secVal && dMode === 'dialogue');
+      const isDialogue = Boolean(multi && dMode === 'dialogue');
       const wrapPers = document.getElementById('wrap-dialogue-persona');
       if (wrapPers) wrapPers.classList.toggle('hidden', !isDialogue);
       const wrapGuests = document.getElementById('wrap-dialogue-guests-area');
       if (wrapGuests) wrapGuests.classList.toggle('hidden', !isDialogue);
-      updateSpeakerVoiceHints();
       updateDialogueCastMeta();
       syncDialoguePersonaPreview();
       syncVlogSpeakerBadgeHelp();
