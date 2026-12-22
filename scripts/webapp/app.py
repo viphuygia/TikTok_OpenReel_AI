@@ -1420,6 +1420,7 @@ class OneClickPipelineReq(BaseModel):
     overview_mode: str = "trailer_montage"
     overview_hook_text: str = ""
     overview_hook_style: str = "auto"
+    opening_catchphrase: str = Field(default="", max_length=200)
     trailer_enabled: bool = False
     trailer_next_project_id: str = ""
     trailer_clip_rels: list[str] = Field(default_factory=list)
@@ -10936,6 +10937,7 @@ def _execute_longform_vlog_pipeline(
                 overview_enabled=ov_enabled,
                 overview_hook_text=ov_hook_in,
                 hook_style=str(getattr(req, "overview_hook_style", "auto") or "auto"),
+                opening_catchphrase=str(getattr(req, "opening_catchphrase", "") or "").strip(),
                 trailer_enabled=bool(tr_clips),
                 trailer_hook_text=tr_hook_in,
                 next_project_title=next_proj_title,
@@ -11137,6 +11139,7 @@ def _execute_longform_vlog_pipeline(
             "overview_mode": ov_mode,
             "overview_hook_text": ov_hook_in,
             "overview_hook_style": str(getattr(req, "overview_hook_style", "auto") or "auto"),
+            "opening_catchphrase": str(getattr(req, "opening_catchphrase", "") or "").strip(),
             "trailer_enabled": tr_enabled,
             "trailer_next_project_id": tr_next_pid,
             "trailer_clip_rels": tr_clip_rels,
@@ -13508,7 +13511,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
-            "overview_hook_text", "overview_hook_style", "overview_mode", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
+            "overview_hook_text", "overview_hook_style", "opening_catchphrase", "overview_mode", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
             "trailer_hook_for_project_id",
             "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
             "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",

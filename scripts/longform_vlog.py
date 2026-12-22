@@ -545,8 +545,8 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
     },
     "pov_comedy": {
         "shot_sec": 2.9,
-        "sentence_pause_sec": 0.22,
-        "voice_rate_offset": "+6%",
+        "sentence_pause_sec": 0.28,
+        "voice_rate_offset": "+3%",
         "word_multiplier": 2.15,
         "blocks_per_chap": 5,
         "tight_pacing": True,
@@ -2880,6 +2880,7 @@ def generate_longform_chapter_script(
     sfx_level: str = "subtle",
     dialogue_guests: list[dict[str, str]] | None = None,
     dialogue_cast_balance: str = "hosts_guests",
+    opening_catchphrase: str = "",
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -3075,6 +3076,13 @@ def generate_longform_chapter_script(
             '- THÊM FIELD "hook_frame_id": đúng 1 mã frame_id (VD: "F04") trong bảng ảnh thể hiện rõ nhất lời hứa của tiêu đề; '
             'ưu tiên cảnh cận/trung có NGƯỜI, biểu cảm hài hoặc hành động cao trào rõ nét. '
             'TRÁNH chọn cảnh ban công trống, view xa, cảnh quay lưng hoặc cảnh chuyển tiếp mờ nhòe làm Cold Open.\n'
+        )
+    _catchphrase_clean = str(opening_catchphrase or "").strip()[:160]
+    if _catchphrase_clean:
+        extra_teaser_rules += (
+            f'- CÂU MỞ ĐẦU TREND BẮT BUỘC (CHỈ DÙNG ĐÚNG 1 LẦN): dùng câu "{_catchphrase_clean}" '
+            + ("làm mở đầu tự nhiên cho `overview_hook` rồi nối thẳng vào tình huống chính. " if overview_enabled else "làm mở đầu tự nhiên cho câu đầu tiên Chương 1 rồi nối thẳng vào tình huống chính. ")
+            + "KHÔNG lặp lại câu này ở các chương sau.\n"
         )
     if trailer_enabled:
         next_ctx = ""
@@ -6360,8 +6368,8 @@ def _context_cues(cues, ch, start, end, density, captions, library, blocked, his
             break
         meta = it["reaction"]
         src = it.get("render_video_url") or it["url"]
-        motion = meta.get("motion") or {"pop_shake":"shock","float_sway":"peek","talk_bob":"tilt",
-                    "tape_scrapbook":"snapshot","bounce_squash":"pop"}.get(it["effect"],"hide")
+        motion = meta.get("motion") or {"pop_shake":"stamp_slam","float_sway":"float_drift","talk_bob":"flip_reveal",
+                    "tape_scrapbook":"snapshot","bounce_squash":"bounce_pop"}.get(it["effect"],"bounce_pop")
         add(t,1.65,dict(variant="free_pop",reactionSrc=src.lstrip("/"),motion=motion,
                         position="top-left" if history.get("_side")!="top-left" else "top-right"))
         history["_side"]=scheduled[-1][2]["position"]
@@ -6719,7 +6727,7 @@ def render_vlog_remotion_overlays(
                         c0["offset_ratio"] = max(0.62, float(c0.get("offset_ratio") or 0.68))
                         cue_items.append(c0)
                 else:
-                    max_cues = 7 if stk_mode in ("rich","meme") else (4 if stk_mode == "normal" else 1)
+                    max_cues = 12 if stk_mode == "meme" else (10 if stk_mode == "rich" else (4 if stk_mode == "normal" else 1))
                     cue_items = raw_cues[:max_cues]
                     if stk_style == "ai_vision_pointer" and cue_items:
                         ptr_presets = [(58.0, 62.0), (42.0, 56.0), (64.0, 52.0), (46.0, 64.0)]

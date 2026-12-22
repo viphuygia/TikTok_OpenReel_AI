@@ -55,6 +55,10 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
       spin: 'rotate('+((1-enter)*95*sign)+'deg) scale('+reveal+')',
       hide: 'translateX('+sign*(15+Math.pow(t,3)*120)+'%)',
       double: 'scale('+(reveal*(.9+.16*Math.abs(wave)))+') rotate('+wave*8+'deg)',
+      stamp_slam: 'scale('+(t<0.18?(2.2-1.2*(t/0.18)):(1+Math.sin(t*36)*Math.max(0,0.25-t)*0.18))+') rotate('+(-8*sign)+'deg)',
+      bounce_pop: 'scale('+(reveal*(t<0.25?1.24:(t<0.42?0.94:1.0)))+') translateY('+(-Math.sin(t*Math.PI)*10)+'px)',
+      flip_reveal: 'perspective(520px) rotateY('+((1-enter)*-90*sign)+'deg) scale('+Math.min(1,reveal)+')',
+      float_drift: 'translate('+sign*(28-56*t)+'px, '+(14-36*t)+'px) rotate('+(-6*sign+12*t*sign)+'deg) scale('+(0.92+0.12*pulse)+')',
     };
     const style: React.CSSProperties = {width:'100%',height:'100%',objectFit:'contain'};
     return <AbsoluteFill style={{overflow:'hidden'}}>

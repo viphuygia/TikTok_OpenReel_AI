@@ -781,6 +781,24 @@
                       </select>
                     </div>
                     <input id="longform-overview-hook" type="text" placeholder="Câu dẫn / Tiêu đề Hook (Flash-Cut chỉ hiện chữ lớn; Trailer sẽ đọc Voice + hiện chữ)..." class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder-zinc-500" />
+                    <div class="pt-1 space-y-1">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <label for="preset-opening-catchphrase" class="text-[10px] font-semibold text-amber-200">🔥 Câu mở đầu Trend</label>
+                        <span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-medium text-amber-200">Riêng project · Mặc định tắt</span>
+                      </div>
+                      <select id="preset-opening-catchphrase" onchange="applyCatchphrasePreset(this)" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-base sm:text-[11px] text-zinc-200">
+                        <option value="">— Không dùng (AI tự mở) —</option>
+                        <option value="Chào mấy con vợ, lại đây kể nghe nè.">😎 Chào mấy con vợ, lại đây kể nghe nè.</option>
+                        <option value="Để anh kể cho mấy con vợ nghe vụ này.">🔥 Để anh kể cho mấy con vợ nghe vụ này.</option>
+                        <option value="Không nói nhiều, coi tới cuối mới hiểu nha.">⚡ Không nói nhiều, coi tới cuối mới hiểu nha.</option>
+                        <option value="Tới công chuyện rồi mấy bà ơi.">🤣 Tới công chuyện rồi mấy bà ơi.</option>
+                        <option value="Khoan lướt! Đúng cái khúc này mới bất ổn.">🛑 Khoan lướt! Đúng cái khúc này mới bất ổn.</option>
+                        <option value="Mở đầu thì sang, khúc sau thì… tự coi đi.">🎭 Mở đầu thì sang, khúc sau thì… tự coi đi.</option>
+                        <option value="Ai mà nghĩ từ chuyện nhỏ này lại thành ra vậy đâu.">😲 Ai mà nghĩ từ chuyện nhỏ này lại thành ra vậy đâu.</option>
+                        <option value="Hôm nay mà ở nhà là mất vui thiệt sự.">✨ Hôm nay mà ở nhà là mất vui thiệt sự.</option>
+                      </select>
+                      <input id="longform-opening-catchphrase" type="text" maxlength="160" placeholder="Hoặc tự gõ câu mở đầu riêng (để trống nếu tắt)..." class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-[11px] text-zinc-100 placeholder-zinc-500" />
+                    </div>
                   </div>
                 </div>
                 <div class="space-y-1.5 pt-1 border-t border-zinc-800/70">
@@ -10573,6 +10591,13 @@
       selEl.value = matched ? matched[0] : '';
     }
 
+    function applyCatchphrasePreset(selEl) {
+      const val = String(selEl?.value || '');
+      const inp = document.getElementById('longform-opening-catchphrase');
+      if (inp) inp.value = val;
+      if (typeof scheduleAutoModalDraftSave === 'function') scheduleAutoModalDraftSave();
+    }
+
     function applyPersonalityPresetToInput(selEl, inputOrId) {
       const key = String(selEl?.value || '').trim();
       const preset = PERSONALITY_PRESETS[key];
@@ -12079,6 +12104,7 @@
         overview_mode: document.getElementById('longform-overview-mode')?.value || 'trailer_montage',
         overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
         overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
+        opening_catchphrase: document.getElementById('longform-opening-catchphrase')?.value?.trim() || '',
         overview_hook_style: document.getElementById('longform-overview-hook-style')?.value || 'auto',
         trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
         trailer_next_project_id: document.getElementById('longform-trailer-next-proj')?.value || '',
@@ -12230,6 +12256,11 @@
         setVal('longform-overview-dur', _ovS);
       }
       if (cfg.overview_hook_text !== undefined) setVal('longform-overview-hook', cfg.overview_hook_text);
+      if (cfg.opening_catchphrase !== undefined) {
+        setVal('longform-opening-catchphrase', cfg.opening_catchphrase);
+        const sel = document.getElementById('preset-opening-catchphrase');
+        if (sel) sel.value = Array.from(sel.options).some(o => o.value === (cfg.opening_catchphrase || '')) ? (cfg.opening_catchphrase || '') : '';
+      }
       if (cfg.overview_hook_style !== undefined) setVal('longform-overview-hook-style', cfg.overview_hook_style || 'auto');
       if (cfg.trailer_enabled !== undefined) setChk('chk-trailer-enabled', !!cfg.trailer_enabled);
       if (cfg.trailer_next_project_id !== undefined) setVal('longform-trailer-next-proj', cfg.trailer_next_project_id);
@@ -13261,6 +13292,7 @@
               overview_mode: document.getElementById('longform-overview-mode')?.value || 'trailer_montage',
               overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
               overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
+        opening_catchphrase: document.getElementById('longform-opening-catchphrase')?.value?.trim() || '',
               trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
               trailer_next_project_id: document.getElementById('longform-trailer-next-proj')?.value || '',
               trailer_clip_rels: getSelectedTrailerClipRels(),
@@ -13493,6 +13525,12 @@
         if (cfg.overview_hook_text !== undefined) {
           const el = document.getElementById('longform-overview-hook');
           if (el) el.value = cfg.overview_hook_text || '';
+        }
+        if (cfg.opening_catchphrase !== undefined) {
+          const el = document.getElementById('longform-opening-catchphrase');
+          if (el) el.value = cfg.opening_catchphrase || '';
+          const sel = document.getElementById('preset-opening-catchphrase');
+          if (sel) sel.value = Array.from(sel.options).some(o => o.value === (cfg.opening_catchphrase || '')) ? (cfg.opening_catchphrase || '') : '';
         }
         if (cfg.voice_preset) {
           const el = document.getElementById('auto-tts-engine');
@@ -14027,6 +14065,7 @@
         overview_mode: document.getElementById('longform-overview-mode')?.value || 'trailer_montage',
         overview_duration_sec: parseFloat(document.getElementById('longform-overview-dur')?.value || '5') || 5.0,
         overview_hook_text: document.getElementById('longform-overview-hook')?.value?.trim() || '',
+        opening_catchphrase: document.getElementById('longform-opening-catchphrase')?.value?.trim() || '',
         overview_hook_style: document.getElementById('longform-overview-hook-style')?.value || 'auto',
         trailer_enabled: !!document.getElementById('chk-trailer-enabled')?.checked,
         trailer_next_project_id: document.getElementById('longform-trailer-next-proj')?.value || '',

@@ -70,7 +70,7 @@ OPTIONS["sfx_level"] = {"type":"string","enum":["off","subtle","balanced","auto"
 FIELDS = set(OPTIONS) | set("""
     id name project_id project_name interrupted resume_from_checkpoint series_name series_ep_index
     series_ep_total duration_sec size_mb width height voice_preset secondary_voice_preset dual_voice_mode dialogue_cast_balance
-    pacing_preset subtitle_style subtitle_lang face_blur_enabled plate_blur_enabled clip_audio_mode
+    pacing_preset subtitle_style subtitle_lang face_blur_enabled plate_blur_enabled clip_audio_mode opening_catchphrase
     bgm_volume codex_model codex_effort ai_provider_fallback sticker_density speaker_badge_style
     title_style color_palette auto_render_360p
 """.split())

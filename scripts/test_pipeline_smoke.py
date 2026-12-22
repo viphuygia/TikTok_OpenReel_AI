@@ -382,6 +382,24 @@ class PipelineSmokeTests(unittest.TestCase):
         out = lf._normalize_sentence_tempo_pcm(slow, sr, "một hai ba bốn năm sáu")
         self.assertLess(len(out), len(slow) * 0.85, f"Expected speedup, got {len(out)}/{len(slow)}")
 
+    def test_opening_catchphrase_and_pov_comedy_tuning(self):
+        # Catchphrase stays strictly per-project (not overwritten by Series Style or Cast sync)
+        self.assertNotIn("opening_catchphrase", webapp_app.SERIES_STYLE_KEYS)
+        self.assertNotIn("opening_catchphrase", webapp_app.SERIES_CAST_KEYS)
+        self.assertIn("opening_catchphrase", catalog.SAFE)
+        req = webapp_app.OneClickPipelineReq(
+            project_id="proj_a",
+            pipeline_category="long_vlog",
+            opening_catchphrase="",
+            project_configs={"proj_a": {"opening_catchphrase": "Chào mấy con vợ!"}},
+        )
+        out = webapp_app._req_for_project(req, "proj_a", True)
+        self.assertEqual(out.opening_catchphrase, "Chào mấy con vợ!")
+        # pov_comedy gentle pause & rate tuning
+        prof = lf.VIBE_EDITING_PROFILES["pov_comedy"]
+        self.assertEqual(prof["sentence_pause_sec"], 0.28)
+        self.assertEqual(prof["voice_rate_offset"], "+3%")
+
 
 if __name__ == "__main__":
     unittest.main()

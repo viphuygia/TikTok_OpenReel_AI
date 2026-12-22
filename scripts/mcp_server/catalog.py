@@ -36,7 +36,7 @@ series_id series_name series_ep_index series_ep_total trailer_next_project_id sh
 face_blur_enabled face_blur_mode face_blur_style plate_blur_enabled plate_blur_mode plate_blur_style
 clip_audio_mode keep_clip_audio director_plan_id ai_provider ai_provider_fallback codex_model codex_effort
 auto_render_360p title_style color_palette innovation_preset output_styles multi_style_vary_script enable_motion_zoom allow_ai_overlap
-speaker_a_name speaker_b_name speaker_a_personality speaker_b_personality dialogue_persona dialogue_guests tts_engine sfx_level transition_level""".split())
+speaker_a_name speaker_b_name speaker_a_personality speaker_b_personality dialogue_persona dialogue_guests opening_catchphrase tts_engine sfx_level transition_level""".split())
 
 
 def pick(data, keys):
