@@ -1,9 +1,17 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** Thời lượng Longform, phối âm và hàng đợi Tách Ảnh Đẹp.
+> **Cập nhật lần cuối:** 2026-12-22 · Giao diện dàn nhân vật A/B/C/D, 8 mẫu tính cách hài, Vibe 2.0 pacing separation, Quality Gate & cách ly audit log test MCP.
 
 ---
+
+## Vibe 2.0 · Dàn nhân vật A/B/C/D, 8 mẫu tính cách, Quality Gate & MCP log hygiene
+
+- **Giao diện & nhân vật (`e2f0403`, `963ea4f`, `ecc67f8`):** Gom 4 hộp cấu hình nhân vật thành 2 khối sạch theo `DESIGN.md`; đồng nhất thẻ A/B/C/D (dùng chung kho `/api/voices/characters`, modal sticker ảnh thật `#sticker-picker-modal`, sửa lỗi `readDialogueGuests()` lấy nhầm dropdown kho, sửa lặp icon `🎙️ 🎙️`). Thêm `speaker_a_personality` / `speaker_b_personality` (600 ký tự) xuyên suốt UI – Backend – Prompt – MCP (`catalog.py`, `intent.py`), 8 mẫu tính cách hài chọn nhanh (`Adam Viral`, `Bạn thân cà khịa`, `Giám đốc`, `Phóng viên bất ổn`, `Thánh báo`, `Người kể chuyện`, `GenZ`, `Deadpan`) và 6 mẫu `Bối cảnh giao tiếp`.
+- **Vibe 2.0 & kịch bản hài:** `get_vibe_editing_profile()` trong `scripts/longform_vlog.py` giờ scale tương đối cả `shot_sec`, `sentence_pause_sec` và `max_block_gap_sec` theo từng vibe (không bị `Turbo` san phẳng mọi vibe về cùng 1 nhịp). Prompt đối thoại bổ sung chỉ dẫn `setup → punchline → callback` đầu–cuối, cấm tường thuật khô/lặp `tưởng... ai ngờ...`, và cho phép câu phản ứng ngắn có ngữ cảnh (1–3 từ).
+- **Quality Gate (`quality_gate`):** `_build_longform_quality_gate()` trong `scripts/webapp/app.py` lưu đối chiếu `Requested vs Effective vs Actual` (vibe, audio mode, `speaker_counts`, lượt đặt/rơi, độ phủ AI, SFX thực trộn, số sticker, `warnings[]`) vào metadata output và hiển thị dòng tóm tắt gọn trên thẻ Kho Video.
+- **Cách ly audit log test MCP:** `chatgpt_bridge.py` tôn trọng `OPENREEL_MCP_AUDIT_LOG`, và `scripts/test_mcp_v2.py` ghi audit vào thư mục tạm thay vì làm phình `logs/mcp_audit.jsonl` thật.
+- **Còn cần kiểm chứng thực tế:** Render thử 1–2 bản YEP thật (`POV Hài` 3 nhân vật với mẫu tính cách mới) để nghe/đánh giá bằng tai trước khi cân nhắc làm tiếp `AI–AI overlap` hay chuyển cảnh nâng cao (`J-cut / L-cut`, `punch zoom`).
 
 ## Longform · Nhịp cắt theo vibe và lời thoại POV Hài
 

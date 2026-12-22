@@ -8874,6 +8874,22 @@
       return {clip_audio_mode: 'auto_duck', keep_clip_audio: true};
     }
 
+    function qualityGateSummaryText(qg) {
+      if (!qg || typeof qg !== 'object') return '';
+      const spk = qg.speaker_counts && typeof qg.speaker_counts === 'object'
+        ? Object.entries(qg.speaker_counts).map(([k, v]) => `${k}:${v}`).join(' · ')
+        : '';
+      const parts = [];
+      if (spk) parts.push(`Vai ${spk}`);
+      if (Number.isFinite(qg.turns_placed) && Number.isFinite(qg.turns_generated)) {
+        parts.push(`${qg.turns_placed}/${qg.turns_generated} lượt`);
+      }
+      if (Number.isFinite(qg.sfx_mixed)) parts.push(`SFX ${qg.sfx_mixed}`);
+      if (Number.isFinite(qg.stickers_actual)) parts.push(`Sticker ${qg.stickers_actual}`);
+      const warn = Array.isArray(qg.warnings) && qg.warnings.length ? ` · ⚠ ${qg.warnings.length}` : '';
+      return parts.length ? `Kiểm tra: ${parts.join(' · ')}${warn}` : '';
+    }
+
     function longformAudioLabel(cfg, output = false) {
       if (!cfg) return '';
       const mode = longformAudio(cfg).clip_audio_mode;
@@ -17942,6 +17958,7 @@
                       <div class="font-medium text-zinc-100 truncate" title="${escapeHtml(o.name)}">${escapeHtml(o.name)}</div>
                       ${galleryClipKind(o) === 'Clip dài' ? `<div class="text-[11px] text-cyan-200 break-words">${escapeHtml(longformAudioLabel(o.render_meta, true))}</div>` : ''}
                       ${narrationCoverageLabel(o.render_meta?.narration_coverage) ? `<div class="text-[11px] text-zinc-300">${escapeHtml(narrationCoverageLabel(o.render_meta.narration_coverage))}</div>` : ''}
+                  ${qualityGateSummaryText(o.render_meta?.quality_gate) ? `<div class="text-[10px] text-zinc-400" title="${escapeHtml((o.render_meta?.quality_gate?.warnings || []).join('\n'))}">${escapeHtml(qualityGateSummaryText(o.render_meta.quality_gate))}</div>` : ''}
                       <div class="flex items-center justify-between gap-1.5 text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-lg px-2 py-1">
                         <span class="truncate">${o.render_meta ? `🎙️ ${escapeHtml(o.render_meta.voice_preset || '')} · 🎵 ${escapeHtml((o.render_meta.bgm_track || '').replace('bgm_', '').replace('.wav', ''))}` : 'Chưa có thông tin giọng và nhạc'}</span>
                         <div class="flex items-center gap-2 shrink-0">

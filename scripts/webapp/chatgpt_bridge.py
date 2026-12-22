@@ -77,7 +77,8 @@ class Bridge(Tasks):
         self.config = home / "machine.json"
         self.key = home / "runtime.dpapi"
         self.exe = home / "tunnel-client.exe"
-        self.audit = AuditLogger(api.PROJECT_ROOT / "logs" / "mcp_audit.jsonl")
+        audit_raw = os.environ.get("OPENREEL_MCP_AUDIT_LOG", "").strip()
+        self.audit = AuditLogger(Path(audit_raw) if audit_raw else (api.PROJECT_ROOT / "logs" / "mcp_audit.jsonl"))
         self.proc = self.secret = self.rpc = None
         self.job = None
         self.auth_failed = False

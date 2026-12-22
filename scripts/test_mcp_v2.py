@@ -34,6 +34,7 @@ class DirectorTests(unittest.TestCase):
         self.enterContext(patch.object(api,"get_gpu_name",return_value="test"))
         self.enterContext(patch.object(api,"api_pipeline_status",return_value={"running":False,"pending_queue":[]}))
         self.run_job = self.enterContext(patch.object(api,"api_pipeline_run_all",return_value={"jobs":[{"job_id":"job1","log_id":"log1"}]}))
+        self.enterContext(patch.dict("os.environ", {"OPENREEL_MCP_AUDIT_LOG": str(Path(temp.name) / "test_audit.jsonl")}))
         self.b = chatgpt_bridge.Bridge(api,self.root.parent.parent)
         self.b.settings.update({k:True for k in chatgpt_bridge.FLAGS})
         self.b.proc=Mock()

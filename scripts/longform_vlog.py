@@ -1040,11 +1040,22 @@ def get_vibe_editing_profile(
     if p_key in PACING_PRESET_OVERRIDES and p_key != "auto":
         pacing = PACING_PRESET_OVERRIDES[p_key]
         vibe_shot_sec = float(prof["shot_sec"])
+        vibe_pause_sec = float(prof.get("sentence_pause_sec", 0.42))
+        vibe_gap_sec = float(prof.get("max_block_gap_sec", 1.65))
         prof.update(pacing)
-        # Linked cut pace adjusts each vibe's baseline. Explicit cut pace is
-        # resolved separately by vlog_cuts.shot_seconds.
-        balanced_shot_sec = PACING_PRESET_OVERRIDES["balanced"]["shot_sec"]
-        prof["shot_sec"] = round(vibe_shot_sec * pacing["shot_sec"] / balanced_shot_sec, 2)
+        # Preserve each vibe's relative rhythm when a pacing preset is chosen
+        # (Turbo raises density/energy without flattening every vibe into the same beat).
+        balanced_ref = PACING_PRESET_OVERRIDES["balanced"]
+        prof["shot_sec"] = round(vibe_shot_sec * pacing["shot_sec"] / balanced_ref["shot_sec"], 2)
+        prof["sentence_pause_sec"] = round(
+            max(0.12, min(1.25, vibe_pause_sec * pacing["sentence_pause_sec"] / balanced_ref["sentence_pause_sec"])),
+            2,
+        )
+        if "max_block_gap_sec" in pacing:
+            prof["max_block_gap_sec"] = round(
+                max(0.25, min(2.50, vibe_gap_sec * pacing["max_block_gap_sec"] / balanced_ref["max_block_gap_sec"])),
+                2,
+            )
         prof["pacing_preset"] = p_key
         prof["force_pacing"] = True
     else:
@@ -3249,6 +3260,8 @@ def generate_longform_chapter_script(
             f'  * Mỗi lượt phải có speaker thuộc {", ".join(("A", "B", *guests))}.\n'
             '  * Có thể thêm `"visual_highlight"` bằng `"reaction"`, `"comeback"` hoặc `"punchline"` cho một vài câu đắt khi đổi người nói. Chỉ đánh dấu câu tự nhiên đã cần cho kịch bản. Không thêm câu chỉ để tạo hiệu ứng.\n'
             "  * Tạo cụm đối đáp mở–đáp–chốt. A dẫn tình huống, B phản hồi đúng ý bằng góc nhìn khác, có thể đảo vai theo nhân vật đã chọn. Đùa đúng lúc, tôn trọng nghi lễ. Đừng để một câu hỏi treo hoặc hai người đọc hai danh sách.\n"
+            "  * KỂ CHUYỆN & CALLBACK (KHÔNG TƯỜNG THUẬT KHÔ): Tránh câu mô tả máy móc kiểu 'Mọi người đang ngồi ăn uống…', 'Sau đó chúng tôi di chuyển…', 'Khung hình tiếp theo…' và tránh lặp cấu trúc 'tưởng… ai ngờ…'. Khi hợp ngữ cảnh, có thể cài chi tiết ở chương đầu và callback nhẹ ở chương sau (setup → punchline → callback), không bịa sự kiện ngoài hình ảnh/brief.\n"
+            "  * Cho phép câu phản ứng ngắn 1–3 từ có ngữ cảnh thật (VD: 'Ừ.', 'Khoan.', 'Muộn rồi.') để tạo nhịp tự nhiên; cấm câu đệm rỗng không liên quan.\n"
             '  * Một người có thể dẫn nhiều lượt liên tiếp. Hai người không nói lặp ý nhau. Đặt mã người nói trong speaker và giữ text chỉ gồm lời đọc.\n'
         )
         if guests:

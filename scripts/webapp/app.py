@@ -9144,6 +9144,83 @@ def _build_fallback_script_from_brief(brief: dict[str, Any], target_dur: float) 
     return tts_script, display_script
 
 
+def _build_longform_quality_gate(
+    *,
+    req_vibe: str,
+    eff_vibe: str,
+    pacing: str,
+    req_audio_mode: str,
+    eff_audio_mode: str,
+    mute_voice: bool,
+    narration_coverage: dict[str, Any] | None,
+    audio_cues: list[dict[str, Any]] | None,
+    audio_mix: dict[str, Any] | None,
+    sfx_requested: str,
+    stickers_actual: int,
+) -> dict[str, Any]:
+    """Compare requested vs effective vs actual settings for post-render diagnostics."""
+    cov = narration_coverage if isinstance(narration_coverage, dict) else {}
+    mix = audio_mix if isinstance(audio_mix, dict) else {}
+    cues = audio_cues if isinstance(audio_cues, list) else []
+    speaker_counts: dict[str, int] = {}
+    for c in cues:
+        if not isinstance(c, dict):
+            continue
+        spk = str(c.get("speaker") or "A").strip() or "A"
+        speaker_counts[spk] = speaker_counts.get(spk, 0) + 1
+    turns_generated = cov.get("turns_total")
+    turns_placed = cov.get("turns_placed")
+    if turns_placed is None and cues:
+        turns_placed = len(cues)
+    if turns_generated is None and turns_placed is not None:
+        turns_generated = turns_placed
+    turns_dropped = (
+        max(0, int(turns_generated) - int(turns_placed))
+        if isinstance(turns_generated, (int, float)) and isinstance(turns_placed, (int, float))
+        else None
+    )
+    long_gaps = cov.get("long_gaps") if isinstance(cov.get("long_gaps"), list) else []
+    longest_gap = None
+    if long_gaps and isinstance(long_gaps[0], dict):
+        try:
+            longest_gap = round(float(long_gaps[0].get("end_sec", 0)) - float(long_gaps[0].get("start_sec", 0)), 1)
+        except Exception:
+            longest_gap = None
+    sfx_mixed = mix.get("sfx_count")
+    if sfx_mixed is None:
+        sfx_mixed = mix.get("sfx_mixed_count")
+    warnings: list[str] = []
+    if req_vibe and req_vibe != "learned_dna" and eff_vibe and req_vibe != eff_vibe:
+        warnings.append(f"Vibe thực tế ({eff_vibe}) khác vibe yêu cầu ({req_vibe}).")
+    if req_audio_mode and eff_audio_mode and req_audio_mode != eff_audio_mode:
+        warnings.append(f"Chế độ âm gốc thực tế ({eff_audio_mode}) khác yêu cầu ({req_audio_mode}).")
+    if not mute_voice and isinstance(turns_dropped, int) and turns_dropped > 0:
+        warnings.append(f"Có {turns_dropped} lượt thoại chưa đặt được lên timeline.")
+    if not mute_voice and turns_placed == 0:
+        warnings.append("Không có lượt thoại AI nào được đặt.")
+    if sfx_requested and sfx_requested != "off" and isinstance(sfx_mixed, (int, float)) and int(sfx_mixed) == 0:
+        warnings.append(f"SFX yêu cầu ({sfx_requested}) nhưng chưa có hiệu ứng nào được trộn.")
+    return {
+        "vibe_requested": req_vibe,
+        "vibe_effective": eff_vibe,
+        "pacing": pacing,
+        "clip_audio_mode_requested": req_audio_mode,
+        "clip_audio_mode_effective": eff_audio_mode,
+        "cast_count": len(speaker_counts) if speaker_counts else (0 if mute_voice else 1),
+        "speaker_counts": speaker_counts,
+        "turns_generated": int(turns_generated) if isinstance(turns_generated, (int, float)) else None,
+        "turns_placed": int(turns_placed) if isinstance(turns_placed, (int, float)) else None,
+        "turns_dropped": turns_dropped,
+        "ai_coverage_pct": cov.get("timeline_pct") if cov.get("target_basis") == "timeline" else cov.get("broll_pct"),
+        "target_basis": cov.get("target_basis"),
+        "longest_gap_sec": longest_gap,
+        "sfx_requested": sfx_requested,
+        "sfx_mixed": int(sfx_mixed) if isinstance(sfx_mixed, (int, float)) else None,
+        "stickers_actual": int(stickers_actual or 0),
+        "warnings": warnings,
+    }
+
+
 def _record_render_history(ws_dir: Path, filename: str, meta: dict[str, Any]) -> None:
     try:
         ws_dir.mkdir(parents=True, exist_ok=True)
@@ -12153,6 +12230,19 @@ def _execute_longform_vlog_pipeline(
                 "av_audit": _av_audit,
                 "director_plan_id": req.director_plan_id,
                 "audio_mix": render_res.get("audio_mix"),
+                "quality_gate": _build_longform_quality_gate(
+                    req_vibe=str(getattr(req, "content_vibe", "") or ""),
+                    eff_vibe=eff_vibe,
+                    pacing=eff_pacing,
+                    req_audio_mode=str(getattr(req, "clip_audio_mode", "") or ""),
+                    eff_audio_mode=eff_clip_audio_mode,
+                    mute_voice=req_mute_voice,
+                    narration_coverage=None if req_mute_voice else narration_coverage,
+                    audio_cues=None if req_mute_voice else (voice_res.get("audio_cues") or []),
+                    audio_mix=render_res.get("audio_mix"),
+                    sfx_requested=str((spec.get("sfx_level") if snap else req.sfx_level) or "off"),
+                    stickers_actual=stk_rendered,
+                ),
                 "product_note": str(req.product_note or "")[:240],
                 "thumb_seek_sec": round(float((ar_plan.get("main_window") or [0.0, 0.0])[0]) + 2.0, 2),
                 "has_snapshot": True,
