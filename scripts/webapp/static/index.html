@@ -1019,7 +1019,7 @@
         </section>
 
         <section id="longform-vibe-step" class="hidden rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 space-y-3" aria-labelledby="longform-vibe-title">
-          <h4 id="longform-vibe-title" class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">3. Phong cách nội dung</h4>
+          <h4 id="longform-vibe-title" class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">3. Phong cách nội dung <span class="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] normal-case font-medium text-emerald-300">Chung · kế thừa</span></h4>
           <div class="grid grid-cols-2 gap-2" role="group" aria-label="Chế độ chọn vibe">
             <button id="btn-single-vibe" type="button" onclick="setMultiVibeMode(false)" aria-pressed="true" class="min-h-11 rounded-lg border border-zinc-700 px-2 text-xs font-semibold text-zinc-100 aria-pressed:border-pink-400 aria-pressed:bg-pink-950/60">Một vibe</button>
             <button id="btn-toggle-multi-vibe" type="button" onclick="setMultiVibeMode(true)" aria-pressed="false" class="min-h-11 rounded-lg border border-zinc-700 px-2 text-xs font-semibold text-zinc-100 aria-pressed:border-pink-400 aria-pressed:bg-pink-950/60">So sánh nhiều vibe</button>
@@ -1080,8 +1080,14 @@
           <div id="wrap-voice-cast-block" class="space-y-2.5">
             <div class="rounded-xl bg-zinc-950/70 border border-zinc-800 p-3 space-y-2.5">
               <div id="wrap-cast-header" class="hidden flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-800/80">
-                <span class="text-[11px] font-semibold text-zinc-200">👥 Giọng đọc &amp; Dàn nhân vật</span>
-                <span id="dialogue-cast-count" class="px-2 py-0.5 rounded-md bg-zinc-800/90 border border-zinc-700 text-[10px] font-medium text-zinc-300">2 nhân vật</span>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[11px] font-semibold text-zinc-200">👥 Giọng đọc &amp; Dàn nhân vật</span>
+                  <span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-medium text-amber-200">Riêng project</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <span id="dialogue-cast-count" class="px-2 py-0.5 rounded-md bg-zinc-800/90 border border-zinc-700 text-[10px] font-medium text-zinc-300">2 nhân vật</span>
+                  <button type="button" onclick="saveProjectCastConfigNow()" class="min-h-8 sm:min-h-0 px-2.5 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[10px] font-semibold text-amber-100 transition">💾 Lưu cho project</button>
+                </div>
               </div>
               <div id="wrap-dual-voice-mode" class="hidden min-w-0">
                 <label for="auto-dual-voice-mode" class="block text-[11px] text-zinc-200 font-medium mb-1 truncate">🔀 Kiểu chia giọng</label>
@@ -1399,6 +1405,7 @@
               <label class="flex items-center gap-2 text-sky-200 font-medium cursor-pointer">
                 <input id="chk-face-blur-enabled" type="checkbox" onchange="onFaceBlurToggleChange()" class="rounded bg-zinc-800 border-sky-500 text-sky-500" />
                 <span>🕵️ Bật Che Gương Mặt Thông Minh (OpenCV AI · Nhận diện &amp; Chọn mặt để che)</span>
+                <span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-medium text-amber-200">Riêng project · Tự lưu</span>
               </label>
               <div id="face-blur-panel" class="hidden rounded-xl bg-zinc-950/80 border border-sky-500/35 p-3 space-y-2.5">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1520,10 +1527,6 @@
                 <div id="plate-blur-grid" class="flex sm:grid sm:grid-cols-3 md:grid-cols-4 gap-2 overflow-x-auto pb-1">
                   <div class="col-span-full text-[11px] text-zinc-500 p-2 border border-dashed border-zinc-800 rounded-lg w-full text-center">Bấm "🔍 Quét Biển Số Xe" để AI trích ảnh &amp; đọc ký tự biển số trong clip thô.</div>
                 </div>
-              </div>
-              <div id="wrap-face-exclude-ranges" class="hidden pt-1.5 border-t border-zinc-800/70">
-                <label class="block text-[10px] text-amber-200 mb-1">⏱️ Khoảng giây BỎ CHE mặt/biển số (nếu nhận nhầm, VD: 12-18, 01:15-01:22):</label>
-                <input id="face-exclude-ranges" type="text" placeholder="Để trống nếu giữ nguyên" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100 mono" />
               </div>
             </div>
           </div>
@@ -14063,36 +14066,43 @@
       _mvWarn.classList.toggle('hidden', !_parts.length);
     }
 
-    let _castSaveTimer = null;
-    function scheduleSaveProjectCastConfig() {
+    async function saveProjectCastConfigNow(showToast = true) {
       if (state.pipelineCategory !== 'long_vlog' || state.editingQueueJob) return;
       const pid = typeof getActiveModalProjectId === 'function' ? getActiveModalProjectId() : '';
       if (!pid) return;
+      const config = {
+        voice_preset: document.getElementById('auto-tts-engine')?.value || '',
+        secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
+        dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
+        dialogue_cast_balance: document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests',
+        dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
+        speaker_a_name: document.getElementById('auto-speaker-a-name')?.value?.trim() || '',
+        speaker_b_name: document.getElementById('auto-speaker-b-name')?.value?.trim() || '',
+        speaker_a_personality: document.getElementById('auto-speaker-a-personality')?.value?.trim() || '',
+        speaker_b_personality: document.getElementById('auto-speaker-b-personality')?.value?.trim() || '',
+        speaker_a_sticker: document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '',
+        speaker_b_sticker: document.getElementById('auto-speaker-b-sticker')?.value?.trim() || '',
+        speaker_badge_style: document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn',
+        dialogue_guests: typeof readDialogueGuests === 'function' ? readDialogueGuests() : [],
+      };
+      try {
+        await api('/api/longform/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, config }),
+        });
+        if (state.projConfigMap?.[pid]) Object.assign(state.projConfigMap[pid], config);
+        if (showToast) toast(`✅ Đã lưu dàn nhân vật & giọng cho project ${pid}`, 'success');
+      } catch (e) {
+        if (showToast) toast('Chưa lưu được cấu hình nhân vật cho project.', 'error');
+      }
+    }
+
+    let _castSaveTimer = null;
+    function scheduleSaveProjectCastConfig() {
+      if (state.pipelineCategory !== 'long_vlog' || state.editingQueueJob) return;
       clearTimeout(_castSaveTimer);
-      _castSaveTimer = setTimeout(async () => {
-        const config = {
-          voice_preset: document.getElementById('auto-tts-engine')?.value || '',
-          secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
-          dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
-          dialogue_cast_balance: document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests',
-          dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
-          speaker_a_name: document.getElementById('auto-speaker-a-name')?.value?.trim() || '',
-          speaker_b_name: document.getElementById('auto-speaker-b-name')?.value?.trim() || '',
-          speaker_a_personality: document.getElementById('auto-speaker-a-personality')?.value?.trim() || '',
-          speaker_b_personality: document.getElementById('auto-speaker-b-personality')?.value?.trim() || '',
-          speaker_a_sticker: document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '',
-          speaker_b_sticker: document.getElementById('auto-speaker-b-sticker')?.value?.trim() || '',
-          speaker_badge_style: document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn',
-          dialogue_guests: typeof readDialogueGuests === 'function' ? readDialogueGuests() : [],
-        };
-        try {
-          await api('/api/longform/save', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ project_id: pid, config }),
-          });
-        } catch (e) {}
-      }, 450);
+      _castSaveTimer = setTimeout(() => saveProjectCastConfigNow(false), 450);
     }
 
     function toggleDualVoiceModeUi() {
