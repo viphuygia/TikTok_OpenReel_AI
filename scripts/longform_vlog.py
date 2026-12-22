@@ -3277,7 +3277,7 @@ def generate_longform_chapter_script(
             '  * Có thể thêm `"visual_highlight"` bằng `"reaction"`, `"comeback"` hoặc `"punchline"` cho một vài câu đắt khi đổi người nói. Chỉ đánh dấu câu tự nhiên đã cần cho kịch bản. Không thêm câu chỉ để tạo hiệu ứng.\n'
             "  * Tạo cụm đối đáp mở–đáp–chốt. A dẫn tình huống, B phản hồi đúng ý bằng góc nhìn khác, có thể đảo vai theo nhân vật đã chọn. Đùa đúng lúc, tôn trọng nghi lễ. Đừng để một câu hỏi treo hoặc hai người đọc hai danh sách.\n"
             "  * KỂ CHUYỆN & CALLBACK (KHÔNG TƯỜNG THUẬT KHÔ): Tránh câu mô tả máy móc kiểu 'Mọi người đang ngồi ăn uống…', 'Sau đó chúng tôi di chuyển…', 'Khung hình tiếp theo…' và tránh lặp cấu trúc 'tưởng… ai ngờ…'. Khi hợp ngữ cảnh, có thể cài chi tiết ở chương đầu và callback nhẹ ở chương sau (setup → punchline → callback), không bịa sự kiện ngoài hình ảnh/brief.\n"
-            "  * CHỐNG LẶP CHI TIẾT & VĂN MẪU AI: Mỗi chi tiết cụ thể từ Brief/ảnh (mốc giờ, màu trang phục, đồ uống, đạo cụ trò chơi, deep talk…) chỉ nhắc tối đa 1 lần (cộng tối đa 1 callback ngắn ở chương cuối). CẤM câu mồi sáo rỗng kiểu AI ('Cú quay xe thật sự nằm ở…', 'Khoan yên bình, … mới làm cả phòng đứng hình', 'ngồi xuống đây mới lộ bản chất thật', 'tâm sự rất thật'). Ưu tiên nói gọn, đời, duyên thay vì nhồi đủ số câu.\n"
+            "  * CHỐNG LẶP CHI TIẾT & VĂN MẪU AI: Mỗi chi tiết cụ thể từ Brief/ảnh (mốc giờ, màu trang phục, đồ uống, đạo cụ trò chơi, deep talk…) chỉ nhắc tối đa 1 lần (cộng tối đa 1 callback ngắn ở chương cuối). CẤM câu mồi sáo rỗng kiểu AI ('Cú quay xe thật sự nằm ở…', 'Khoan yên bình, … mới làm cả phòng đứng hình', 'Khoan nghỉ, tới lượt … mới lộ…', 'ngồi xuống đây mới lộ bản chất thật', 'tâm sự rất thật'). Ưu tiên nói gọn, đời, duyên thay vì nhồi đủ số câu.\n"
             "  * Cho phép câu phản ứng ngắn 1–3 từ có ngữ cảnh thật (VD: 'Ừ.', 'Khoan.', 'Muộn rồi.') để tạo nhịp tự nhiên; cấm câu đệm rỗng không liên quan.\n"
             '  * Một người có thể dẫn nhiều lượt liên tiếp. Hai người không nói lặp ý nhau. Đặt mã người nói trong speaker và giữ text chỉ gồm lời đọc.\n'
         )
@@ -4790,6 +4790,34 @@ def resolve_vlog_sfx_level(level, vibe):
     return level
 
 
+def _calc_f5_ref_wps_speed_factor(ref_audio: str | Path | None, target_wps: float = 4.0) -> float:
+    """Compute a safe F5-TTS speed factor so slow/fast reference clips align near target_wps."""
+    if not ref_audio:
+        return 1.0
+    try:
+        wp = Path(ref_audio)
+        if not wp.is_absolute():
+            wp = PROJECT_ROOT / wp
+        tp = wp.with_suffix(".txt")
+        if not wp.exists() or not tp.exists():
+            return 1.0
+        words = len(tp.read_text(encoding="utf-8", errors="replace").strip().split())
+        if words < 6:
+            return 1.0
+        with wave.open(str(wp), "rb") as wf:
+            dur = wf.getnframes() / float(wf.getframerate() or 24000)
+        if dur < 1.0:
+            return 1.0
+        ref_wps = words / dur
+        if ref_wps <= 0.5:
+            return 1.0
+        # Blend halfway toward target_wps so voices stay natural while removing extreme drag/rush
+        ratio = (target_wps / ref_wps) ** 0.7
+        return round(max(0.84, min(1.32, ratio)), 3)
+    except Exception:
+        return 1.0
+
+
 def build_longform_voice_and_srt(
     chapter_script: dict[str, Any],
     plan: dict[str, Any],
@@ -4826,7 +4854,10 @@ def build_longform_voice_and_srt(
         b_f5 = float(pr.get("speed") or 1.0) * 0.94
         if str(voice_rate_override or "").strip():
             b_f5 = 1.0 + (r_pct / 100.0)
-        f_spd = max(0.80, min(1.14, b_f5))
+        if eng == "f5_tts":
+            ref_factor = _calc_f5_ref_wps_speed_factor(pr.get("ref_audio"), target_wps=4.0)
+            b_f5 *= ref_factor
+        f_spd = max(0.82, min(1.34, b_f5))
         is_m = str(pr.get("gender") or "").lower() == "male" or "namminh" in str(pr.get("edge_voice") or "").lower()
         return {
             "preset": pr,
@@ -5055,7 +5086,7 @@ def build_longform_voice_and_srt(
             pitch_delta += -2 if pitch_delta < 0 else 2
         s_edge_rate = _shift_edge_param(str(s_cfg["edge_rate"]), rate_delta, "%", -18, 22)
         s_edge_pitch = _shift_edge_param(str(s_preset.get("edge_pitch") or "+0Hz"), pitch_delta, "Hz", -8, 8)
-        s_f5_speed = round(max(0.80, min(1.16, float(s_cfg["f5_speed"]) + speed_delta)), 3)
+        s_f5_speed = round(max(0.80, min(1.36, float(s_cfg["f5_speed"]) + speed_delta)), 3)
         if s_engine == "f5_tts":
             mood = {"chill":"warm","sigh":"warm","excited":"lively","amused":"lively",
                     "surprised":"lively","dramatic":"serious"}.get(norm_emo)

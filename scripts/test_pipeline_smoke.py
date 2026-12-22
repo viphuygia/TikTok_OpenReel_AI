@@ -302,6 +302,52 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertNotIn("if guests:\n            return False", window)
         self.assertIn("if slot_idx != 0 and not guests:", src)
 
+    def test_f5_ref_wps_speed_factor_balances_slow_and_fast_samples(self):
+        import tempfile, wave
+        with tempfile.TemporaryDirectory() as d:
+            dp = pathlib.Path(d)
+            for name, words, expected_op in [("slow", 27, ">"), ("fast", 69, "<"), ("ideal", 48, "near")]:
+                wp = dp / f"{name}.wav"
+                tp = dp / f"{name}.txt"
+                with wave.open(str(wp), "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(24000)
+                    wf.writeframes(b"\x00\x00" * (24000 * 12))
+                tp.write_text(" ".join(["chào"] * words), encoding="utf-8")
+                f = lf._calc_f5_ref_wps_speed_factor(wp, target_wps=4.0)
+                if expected_op == ">":
+                    self.assertGreater(f, 1.2, f"slow sample should speed up, got {f}")
+                elif expected_op == "<":
+                    self.assertLess(f, 0.9, f"fast sample should slow down, got {f}")
+                else:
+                    self.assertAlmostEqual(f, 1.0, delta=0.05)
+        self.assertEqual(lf._calc_f5_ref_wps_speed_factor(None), 1.0)
+
+    def test_quality_gate_warns_speaker_speed_skew(self):
+        report = webapp_app._build_longform_quality_gate(
+            req_vibe="pov_comedy",
+            eff_vibe="pov_comedy",
+            pacing="turbo",
+            req_audio_mode="flexible",
+            eff_audio_mode="flexible",
+            mute_voice=False,
+            narration_coverage={
+                "turns_total": 13,
+                "turns_placed": 13,
+                "speakers": {
+                    "A": {"sentences": 7, "seconds": 19.25},
+                    "D": {"sentences": 6, "seconds": 32.19},
+                },
+                "missing_turn_reasons": [],
+            },
+            audio_cues=[{"speaker": "A"}, {"speaker": "D"}],
+            audio_mix={"sfx_count": 4},
+            sfx_requested="auto",
+            stickers_actual=5,
+        )
+        self.assertTrue(any("Lệch nhịp giọng" in w and "D" in w for w in report["warnings"]), report["warnings"])
+
 
 if __name__ == "__main__":
     unittest.main()

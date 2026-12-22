@@ -9300,6 +9300,27 @@ def _build_longform_quality_gate(
                     warnings.append(f"Khoảng trống lời thoại dài: {gs:.1f}s → {ge:.1f}s ({ge - gs:.1f}s).")
             except (TypeError, ValueError):
                 pass
+        # Warn if one speaker's avg duration/sentence is >= 1.6x slower than the fastest active speaker
+        avg_durs: dict[str, float] = {}
+        for sk, si in speakers_cov.items():
+            if not isinstance(si, dict):
+                continue
+            sc, ss = int(si.get("sentences") or 0), float(si.get("seconds") or 0.0)
+            if sc >= 3 and ss > 0.5:
+                avg_durs[sk] = ss / sc
+        if len(avg_durs) >= 2:
+            fast_sk = min(avg_durs, key=avg_durs.get)
+            slow_sk = max(avg_durs, key=avg_durs.get)
+            if avg_durs[slow_sk] >= avg_durs[fast_sk] * 1.6:
+                warnings.append(
+                    f"Lệch nhịp giọng: {slow_sk} đọc chậm ({avg_durs[slow_sk]:.2f}s/câu) "
+                    f"so với {fast_sk} ({avg_durs[fast_sk]:.2f}s/câu)."
+                )
+        tc_cnt = sum(
+            1 for mr in missing_reasons if isinstance(mr, dict) and str(mr.get("reason") or "") == "timing_conflict"
+        )
+        if isinstance(turns_generated, int) and turns_generated >= 5 and tc_cnt / turns_generated >= 0.4:
+            warnings.append(f"Có {tc_cnt}/{turns_generated} lượt thoại bị timing_conflict (lệch nhịp hình–thoại).")
     return {
         "vibe_requested": req_vibe,
         "vibe_effective": eff_vibe,
