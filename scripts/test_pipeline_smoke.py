@@ -293,6 +293,15 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertTrue(any("tts_failed" in w and "2/3" in w for w in report["warnings"]), report["warnings"])
         self.assertTrue(any("21.3" in w for w in report["warnings"]), report["warnings"])
 
+    def test_guest_mode_keeps_same_gender_f5_fallback_enabled(self):
+        src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        marker = 'fb_pair = _ensure_f5_model_and_ref(s_cfg["hybrid_f5_ref"])'
+        idx = src.find(marker)
+        self.assertGreater(idx, 0)
+        window = src[max(0, idx - 220) : idx]
+        self.assertNotIn("if guests:\n            return False", window)
+        self.assertIn("if slot_idx != 0 and not guests:", src)
+
 
 if __name__ == "__main__":
     unittest.main()

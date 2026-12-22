@@ -5086,25 +5086,21 @@ def build_longform_voice_and_srt(
         if edge_circuit_open:
             pass
         else:
-            for _edge_try, _wait_s in enumerate((1.5, 3.5), start=1):
-                if _synth_edge_tts_wav(
-                    sent_txt,
-                    out_w,
-                    str(s_preset.get("edge_voice") or "vi-VN-HoaiMyNeural"),
-                    s_edge_rate,
-                    s_edge_pitch,
-                ):
-                    edge_consecutive_fails = 0
-                    time.sleep(0.22)
-                    return True
-                print(f"[LongForm Edge-TTS Retry {_edge_try}/2] Đợi {_wait_s:.1f}s rồi thử lại...")
-                time.sleep(_wait_s)
+            if _synth_edge_tts_wav(
+                sent_txt,
+                out_w,
+                str(s_preset.get("edge_voice") or "vi-VN-HoaiMyNeural"),
+                s_edge_rate,
+                s_edge_pitch,
+                retries=2,
+            ):
+                edge_consecutive_fails = 0
+                time.sleep(0.22)
+                return True
             edge_consecutive_fails += 1
-            if edge_consecutive_fails >= 2:
+            if edge_consecutive_fails >= 1:
                 edge_circuit_open = True
-                print("[LongForm Edge-TTS] Mạng/API Edge-TTS bị giới hạn liên tiếp -> chuyển sang F5-TTS Local cùng màu giọng cho các câu tiếp theo.")
-        if guests:
-            return False
+                print("[LongForm Edge-TTS] Mạng/API Edge-TTS lỗi -> chuyển sang F5-TTS Local cùng màu giọng cho các câu tiếp theo.")
         fb_pair = _ensure_f5_model_and_ref(s_cfg["hybrid_f5_ref"])
         if fb_pair is not None and _run_f5_infer(sent_txt, out_w, fb_pair[0], fb_pair[1], s_f5_speed, seed_val=seed_val):
             return True
