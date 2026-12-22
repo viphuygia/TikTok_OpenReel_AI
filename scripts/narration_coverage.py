@@ -315,7 +315,7 @@ def schedule_dense(blocks, baseline, matches, start, end, protected, *, prefer_v
 
 
 def flexible_target(pacing):
-    return {"chill": (20, 35), "fast": (50, 65), "turbo": (65, 80)}.get(pacing, (35, 50))
+    return {"chill": (20, 35), "fast": (45, 60), "turbo": (55, 70)}.get(pacing, (35, 50))
 
 
 def flexible_status(spoken, duration, pacing):
@@ -368,7 +368,7 @@ def flexible_budget(plan, pacing, protected, tight, words_per_sec=4.6):
         budget[idx] = {
             "target_voice_sec": round(seconds, 1),
             "target_words": round(seconds * words_per_sec),
-            "target_turns": max(1, round(seconds / 3.5)) if seconds else 0,
+            "target_turns": max(1, round(seconds / 4.5)) if seconds else 0,
             "windows": [[round(a, 1), round(b, 1)] for a, b in spans],
         }
     return budget

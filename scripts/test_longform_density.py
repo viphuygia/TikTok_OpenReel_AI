@@ -62,8 +62,8 @@ class DensityTests(unittest.TestCase):
         placed, _, _ = schedule_dense(blocks, [], {}, 5, 95, protected)
         self.assertEqual(len(placed), len(blocks))
         self.assertTrue(all(t + length <= 40 or t >= 77 for _, t, length in placed))
-        self.assertFalse(flexible_status([(0, 64)], 100, "turbo")["target_met"])
-        self.assertTrue(flexible_status([(0, 50), (30, 65)], 100, "turbo")["target_met"])
+        self.assertFalse(flexible_status([(0, 54)], 100, "turbo")["target_met"])
+        self.assertTrue(flexible_status([(0, 50), (30, 56)], 100, "turbo")["target_met"])
 
 
     def test_flexible_uses_quiet_speech_but_keeps_long_cues_and_music(self):
