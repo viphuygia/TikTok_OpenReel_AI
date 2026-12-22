@@ -11542,7 +11542,8 @@ def _execute_longform_vlog_pipeline(
             original_privacy = (project_snapshot or {}).get("spec", {}).get("face_privacy_cfg") or {}
             fp_cfg = _fp.normalize_face_config({**original_privacy, **_req_face_privacy_dict(req)})
         else:
-            fp_cfg = _fp.save_face_privacy_config(proj_root, _req_face_privacy_dict(req))["config"]
+            # Never overwrite the project's current faces.json during queue execution/retry.
+            fp_cfg = _fp.normalize_face_config(_req_face_privacy_dict(req))
         if fp_cfg.get("enabled"):
             _update_pipeline(
                 log_line=f"[Che mặt AI] BẬT ({fp_cfg['mode']} · kiểu={fp_cfg['style']} · icon={fp_cfg.get('icon', 'cool')} · giữ={fp_cfg.get('hold_sec', 0.65)}s · đã chọn={len(fp_cfg['selected_face_ids'])} mặt).",
@@ -12211,6 +12212,10 @@ def _execute_longform_vlog_pipeline(
                 "face_blur_enabled": bool(fp_cfg.get("enabled")),
                 "face_blur_mode": str(fp_cfg.get("mode") or ""),
                 "face_blur_style": str(fp_cfg.get("style") or ""),
+                "face_blur_icon": str(fp_cfg.get("icon") or "random_person"),
+                "face_blur_padding": float(fp_cfg.get("padding") or 1.25),
+                "face_blur_hold_sec": float(fp_cfg.get("hold_sec") or 0.65),
+                "face_blur_ids": list(fp_cfg.get("selected_face_ids") or []),
                 "plate_blur_enabled": bool(fp_cfg.get("plate_blur_enabled")),
                 "series_name": series_name_eff,
                 "series_ep_index": series_ep_idx_eff,
@@ -12547,7 +12552,8 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
         if not raw_videos:
             raise RuntimeError("Thư mục 02_video_tho đang trống. Hãy thêm ít nhất 1 video thô trước.")
         import face_privacy as _fp_short
-        fp_short_cfg = _fp_short.save_face_privacy_config(ACTIVE_PROJECT_ROOT, _req_face_privacy_dict(req))["config"]
+        # Never overwrite the project's current faces.json during queue execution/retry.
+        fp_short_cfg = _fp_short.normalize_face_config(_req_face_privacy_dict(req))
         if fp_short_cfg.get("enabled"):
             _update_pipeline(
                 log_line=f"[Che mặt AI] BẬT ({fp_short_cfg['mode']} · kiểu={fp_short_cfg['style']} · giữ={fp_short_cfg.get('hold_sec', 0.65)}s · đã chọn={len(fp_short_cfg['selected_face_ids'])} mặt).",
