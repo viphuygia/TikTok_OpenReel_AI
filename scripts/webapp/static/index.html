@@ -1146,6 +1146,17 @@
                       <input id="auto-speaker-a-name" type="text" oninput="syncSpeakerPersonaInputs()" placeholder="VD: Vy (bà)" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
                     </div>
                     <div id="auto-speaker-a-voice-hint" class="text-[10px] text-zinc-400 truncate"></div>
+                    <select id="preset-personality-a" aria-label="Mẫu tính cách nhanh cho A" onchange="applyPersonalityPresetToInput(this, 'auto-speaker-a-personality')" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300">
+                      <option value="">🎭 Chọn nhanh mẫu tính cách…</option>
+                      <option value="adam_viral">😎 Adam Viral · hài tỉnh, bắt trend</option>
+                      <option value="ban_than_ca_khia">🤣 Bạn thân cà khịa · bắt bẻ duyên</option>
+                      <option value="giam_doc">🧑‍💼 Giám đốc · nghiêm túc hài</option>
+                      <option value="phong_vien">🎤 Phóng viên bất ổn · thời sự hài</option>
+                      <option value="thanh_bao">🫠 Thánh báo · tự tin rồi lật kèo</option>
+                      <option value="nguoi_ke_chuyen">📖 Người kể chuyện · ấm áp, nối mạch</option>
+                      <option value="genz">⚡ GenZ · nhanh, câu ngắn bắt nhịp</option>
+                      <option value="deadpan">😐 Tỉnh bơ (Deadpan) · mặt lạnh</option>
+                    </select>
                     <input id="auto-speaker-a-personality" type="text" maxlength="600" placeholder="Tính cách / cách nói (tùy chọn)" aria-label="Tính cách nhân vật A" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
                   </div>
                   <!-- Card B -->
@@ -1165,11 +1176,34 @@
                       <input id="auto-speaker-b-name" type="text" oninput="syncSpeakerPersonaInputs()" placeholder="VD: Huy (ông)" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
                     </div>
                     <div id="auto-speaker-b-voice-hint" class="text-[10px] text-zinc-400 truncate"></div>
+                    <select id="preset-personality-b" aria-label="Mẫu tính cách nhanh cho B" onchange="applyPersonalityPresetToInput(this, 'auto-speaker-b-personality')" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300">
+                      <option value="">🎭 Chọn nhanh mẫu tính cách…</option>
+                      <option value="adam_viral">😎 Adam Viral · hài tỉnh, bắt trend</option>
+                      <option value="ban_than_ca_khia">🤣 Bạn thân cà khịa · bắt bẻ duyên</option>
+                      <option value="giam_doc">🧑‍💼 Giám đốc · nghiêm túc hài</option>
+                      <option value="phong_vien">🎤 Phóng viên bất ổn · thời sự hài</option>
+                      <option value="thanh_bao">🫠 Thánh báo · tự tin rồi lật kèo</option>
+                      <option value="nguoi_ke_chuyen">📖 Người kể chuyện · ấm áp, nối mạch</option>
+                      <option value="genz">⚡ GenZ · nhanh, câu ngắn bắt nhịp</option>
+                      <option value="deadpan">😐 Tỉnh bơ (Deadpan) · mặt lạnh</option>
+                    </select>
                     <input id="auto-speaker-b-personality" type="text" maxlength="600" placeholder="Tính cách / cách nói (tùy chọn)" aria-label="Tính cách nhân vật B" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
                   </div>
                 </div>
-                <!-- Guests C/D (only visible in dialogue mode) -->
+                <!-- Guests C/D & Relationship (only visible in dialogue mode) -->
                 <div id="wrap-dialogue-guests-area" class="hidden space-y-2">
+                  <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 min-w-0">
+                    <label for="auto-relationship-preset" class="text-[11px] text-zinc-300 font-medium shrink-0">🤝 Bối cảnh giao tiếp</label>
+                    <select id="auto-relationship-preset" onchange="applyRelationshipPreset(this)" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100">
+                      <option value="">— Tự động theo Vibe —</option>
+                      <option value="Hội bạn thân hay cà khịa nhau">👯 Hội bạn thân hay cà khịa nhau</option>
+                      <option value="Đồng nghiệp thân thiết đi chơi chung">🧑‍💻 Đồng nghiệp thân thiết đi chơi chung</option>
+                      <option value="Gia đình ấm áp, trêu nhau nhẹ nhàng">👨‍👩‍👧 Gia đình ấm áp, trêu nhau nhẹ nhàng</option>
+                      <option value="Cặp đôi tung hứng, bênh nhau hoặc soi nhẹ">💑 Cặp đôi tung hứng, bênh nhau hoặc soi nhẹ</option>
+                      <option value="Sếp và nhân viên (nghiêm túc hài)">🧑‍💼 Sếp và nhân viên (nghiêm túc hài)</option>
+                      <option value="Người dẫn và người phản biện">🎤 Người dẫn và người phản biện</option>
+                    </select>
+                  </div>
                   <div id="auto-dialogue-guests" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
                   <button id="btn-add-dialogue-guest" type="button" onclick="addDialogueGuest()" class="w-full min-h-11 sm:min-h-0 py-2 px-3 rounded-lg border border-dashed border-zinc-700 hover:border-indigo-400/70 bg-zinc-900/40 hover:bg-indigo-950/20 text-xs font-medium text-indigo-200 transition">+ Thêm khách mời đối thoại (C / D)</button>
                 </div>
@@ -10385,7 +10419,8 @@
         }
 
         header.append(title, actions);
-        row.append(header, mainRow, voiceRow, personality);
+        const presetSel = buildPersonalityPresetSelect(personality, isLibraryTab ? '' : letter);
+        row.append(header, mainRow, voiceRow, presetSel, personality);
 
         if (isLibraryTab) {
           const stickerPicker = document.createElement('select');
@@ -10454,12 +10489,76 @@
       if (persistDraft) saveAutoModalDraft();
     }
 
+    const PERSONALITY_PRESETS = {
+      adam_viral: {
+        label: '😎 Adam Viral · hài tỉnh, bắt trend',
+        text: 'Hài tỉnh, thân mật, bắt trend; hay dẫn dắt kiểu TikTok, gài miếng tự nhiên và thả câu chốt gọn.',
+      },
+      ban_than_ca_khia: {
+        label: '🤣 Bạn thân cà khịa · bắt bẻ duyên',
+        text: 'Chuyên bắt bẻ, cà khịa nhẹ tình huống và tung hứng duyên dáng, không quá trớn.',
+      },
+      giam_doc: {
+        label: '🧑‍💼 Giám đốc · nghiêm túc hài',
+        text: 'Nghiêm trọng hóa vấn đề đời thường bằng giọng đạo mạo, chấm điểm như họp tổng kết tạo tương phản gây cười.',
+      },
+      phong_vien: {
+        label: '🎤 Phóng viên bất ổn · thời sự hài',
+        text: 'Đưa tin hiện trường hài hước như bản tin thời sự, nhấn mạnh chi tiết nhỏ thành sự kiện lớn.',
+      },
+      thanh_bao: {
+        label: '🫠 Thánh báo · tự tin rồi lật kèo',
+        text: 'Tự tin thái quá, hay đoán trước rồi tự lật kèo hoặc nhận mình xui một cách đáng yêu.',
+      },
+      nguoi_ke_chuyen: {
+        label: '📖 Người kể chuyện · ấm áp, nối mạch',
+        text: 'Ấm áp, gần gũi, khéo dẫn mạch câu chuyện và nối chi tiết giữa đầu và cuối.',
+      },
+      genz: {
+        label: '⚡ GenZ · nhanh, câu ngắn bắt nhịp',
+        text: 'Nhanh, tự nhiên, năng động, câu ngắn bắt nhịp và hay thả phản ứng hiện đại.',
+      },
+      deadpan: {
+        label: '😐 Tỉnh bơ (Deadpan) · mặt lạnh',
+        text: 'Điềm tĩnh, mặt lạnh, hay đáp ngắn và thẳng sự thật tạo tiếng cười khô.',
+      },
+    };
+
+    function applyPersonalityPresetToInput(selEl, inputOrId) {
+      const key = String(selEl?.value || '').trim();
+      const preset = PERSONALITY_PRESETS[key];
+      const target = typeof inputOrId === 'string' ? document.getElementById(inputOrId) : inputOrId;
+      if (!preset || !target) return;
+      target.value = preset.text;
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      if (typeof scheduleAutoModalDraftSave === 'function') scheduleAutoModalDraftSave();
+    }
+
+    function buildPersonalityPresetSelect(targetInput, letterLabel = '') {
+      const sel = document.createElement('select');
+      sel.className = 'w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300';
+      sel.setAttribute('aria-label', letterLabel ? `Mẫu tính cách nhanh cho ${letterLabel}` : 'Mẫu tính cách nhanh');
+      sel.add(new Option('🎭 Chọn nhanh mẫu tính cách…', ''));
+      for (const [k, p] of Object.entries(PERSONALITY_PRESETS)) {
+        sel.add(new Option(p.label, k));
+      }
+      sel.onchange = () => applyPersonalityPresetToInput(sel, targetInput);
+      return sel;
+    }
+
+    function applyRelationshipPreset(selEl) {
+      syncSpeakerPersonaInputs();
+      if (typeof scheduleAutoModalDraftSave === 'function') scheduleAutoModalDraftSave();
+    }
+
     function syncSpeakerPersonaInputs() {
       const a = (document.getElementById('auto-speaker-a-name')?.value || '').trim();
       const b = (document.getElementById('auto-speaker-b-name')?.value || '').trim();
+      const rel = (document.getElementById('auto-relationship-preset')?.value || '').trim();
       const persEl = document.getElementById('auto-dialogue-persona');
-      if (persEl && (a || b)) {
-        persEl.value = [a, b].filter(Boolean).join(' & ');
+      if (persEl && (a || b || rel)) {
+        const names = [a, b].filter(Boolean).join(' & ');
+        persEl.value = names && rel ? `${names} — ${rel}` : (names || rel);
       }
       syncDialoguePersonaPreview();
     }
