@@ -14029,7 +14029,7 @@
       const secVal = isLong ? String(document.getElementById('auto-secondary-voice')?.value || '').trim() : '';
       const multi = Boolean(isLong && secVal);
       const wrapMode = document.getElementById('wrap-dual-voice-mode');
-      if (wrapMode) wrapMode.classList.toggle('hidden', !multi);
+      if (wrapMode) wrapMode.classList.toggle('hidden', !isLong);
       const castHeader = document.getElementById('wrap-cast-header');
       if (castHeader) castHeader.classList.toggle('hidden', !isLong);
       const abGrid = document.getElementById('wrap-ab-grid');
@@ -14052,11 +14052,11 @@
       const lblB = document.getElementById('lbl-voice-b');
       if (lblB) lblB.classList.toggle('hidden', isLong);
       const wrapPersonas = document.getElementById('wrap-speaker-personas');
-      if (wrapPersonas) wrapPersonas.classList.toggle('hidden', !multi);
+      if (wrapPersonas) wrapPersonas.classList.toggle('hidden', !isLong);
       const wrapBadgeStyle = document.getElementById('wrap-speaker-badge-style');
-      if (wrapBadgeStyle) wrapBadgeStyle.classList.toggle('hidden', !multi);
+      if (wrapBadgeStyle) wrapBadgeStyle.classList.toggle('hidden', !isLong);
       const dMode = String(document.getElementById('auto-dual-voice-mode')?.value || '').trim();
-      const isDialogue = Boolean(multi && dMode === 'dialogue');
+      const isDialogue = Boolean(isLong && dMode === 'dialogue');
       const wrapPers = document.getElementById('wrap-dialogue-persona');
       if (wrapPers) wrapPers.classList.toggle('hidden', !isDialogue);
       const wrapGuests = document.getElementById('wrap-dialogue-guests-area');
