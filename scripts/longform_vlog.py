@@ -4818,6 +4818,51 @@ def _calc_f5_ref_wps_speed_factor(ref_audio: str | Path | None, target_wps: floa
         return 1.0
 
 
+def _normalize_sentence_tempo_pcm(
+    pcm_1d: Any,
+    sr: int,
+    text: str,
+    *,
+    min_wps: float = 3.9,
+    max_wps: float = 5.1,
+    target_wps: float = 4.4,
+    min_factor: float = 0.86,
+    max_factor: float = 1.28,
+) -> Any:
+    """Apply gentle pitch-preserving FFmpeg atempo when a spoken sentence is noticeably too slow/fast."""
+    words = len(str(text or "").strip().split())
+    if words < 5 or sr <= 0:
+        return pcm_1d
+    dur = len(pcm_1d) / float(sr)
+    if dur < 0.6:
+        return pcm_1d
+    wps = words / dur
+    if min_wps <= wps <= max_wps:
+        return pcm_1d
+    factor = max(min_factor, min(max_factor, target_wps / wps))
+    if abs(factor - 1.0) < 0.04:
+        return pcm_1d
+    try:
+        ffmpeg_bin = find_binary("ffmpeg")
+        if not ffmpeg_bin:
+            return pcm_1d
+        with tempfile.TemporaryDirectory(prefix="tempo-") as td:
+            src_w = Path(td) / "in.wav"
+            dst_w = Path(td) / "out.wav"
+            sf.write(str(src_w), pcm_1d, int(sr), subtype="PCM_16")
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                 "-i", str(src_w), "-af", f"atempo={factor:.3f}",
+                 "-ar", str(int(sr)), "-ac", "1", "-c:a", "pcm_s16le", str(dst_w)],
+                check=True, timeout=20,
+            )
+            out_pcm, _ = sf.read(str(dst_w), dtype="float32")
+            out_1d = np.asarray(out_pcm, dtype=np.float32).reshape(-1)
+            return out_1d if len(out_1d) >= 300 else pcm_1d
+    except Exception:
+        return pcm_1d
+
+
 def build_longform_voice_and_srt(
     chapter_script: dict[str, Any],
     plan: dict[str, Any],
@@ -5276,6 +5321,8 @@ def build_longform_voice_and_srt(
                         pcm, p_sr = sf.read(str(s_wav), dtype="float32")
                         pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
                         if len(pcm_1d) >= 300:
+                            if len(slot_cfgs) > 1 or slot_cfgs[use_slot]["engine"] == "f5_tts":
+                                pcm_1d = _normalize_sentence_tempo_pcm(pcm_1d, int(p_sr), s_speak)
                             if preset_2 is not None or slot_cfgs[use_slot]["engine"] == "f5_tts":
                                 pcm_1d = _match_voice_rms(pcm_1d)
                             if sentence_cache is not None:

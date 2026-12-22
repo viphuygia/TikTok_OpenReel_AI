@@ -10566,6 +10566,13 @@
       },
     };
 
+    function syncPersonalityPresetSelect(selEl, textVal) {
+      if (!selEl) return;
+      const clean = String(textVal || '').trim();
+      const matched = Object.entries(PERSONALITY_PRESETS).find(([, p]) => String(p.text || '').trim() === clean);
+      selEl.value = matched ? matched[0] : '';
+    }
+
     function applyPersonalityPresetToInput(selEl, inputOrId) {
       const key = String(selEl?.value || '').trim();
       const preset = PERSONALITY_PRESETS[key];
@@ -10574,6 +10581,7 @@
       target.value = preset.text;
       target.dispatchEvent(new Event('input', { bubbles: true }));
       if (typeof scheduleAutoModalDraftSave === 'function') scheduleAutoModalDraftSave();
+      if (typeof scheduleSaveProjectCastConfig === 'function') scheduleSaveProjectCastConfig();
     }
 
     function buildPersonalityPresetSelect(targetInput, letterLabel = '') {
@@ -10584,6 +10592,7 @@
       for (const [k, p] of Object.entries(PERSONALITY_PRESETS)) {
         sel.add(new Option(p.label, k));
       }
+      syncPersonalityPresetSelect(sel, targetInput?.value || '');
       sel.onchange = () => applyPersonalityPresetToInput(sel, targetInput);
       return sel;
     }
@@ -12278,6 +12287,8 @@
       setVal('auto-speaker-b-name', cfg.speaker_b_name || '');
       setVal('auto-speaker-a-personality', cfg.speaker_a_personality || '');
       setVal('auto-speaker-b-personality', cfg.speaker_b_personality || '');
+      syncPersonalityPresetSelect(document.getElementById('preset-personality-a'), cfg.speaker_a_personality || '');
+      syncPersonalityPresetSelect(document.getElementById('preset-personality-b'), cfg.speaker_b_personality || '');
       setVal('auto-speaker-a-sticker', cfg.speaker_a_sticker || '');
       setVal('auto-speaker-b-sticker', cfg.speaker_b_sticker || '');
       updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
@@ -13523,6 +13534,8 @@
         }
         updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
         updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), cfg.speaker_b_sticker || '');
+        syncPersonalityPresetSelect(document.getElementById('preset-personality-a'), document.getElementById('auto-speaker-a-personality')?.value || '');
+        syncPersonalityPresetSelect(document.getElementById('preset-personality-b'), document.getElementById('auto-speaker-b-personality')?.value || '');
         if (cfg.speaker_badge_style) {
           const el = document.getElementById('auto-speaker-badge-style');
           if (el) el.value = cfg.speaker_badge_style;

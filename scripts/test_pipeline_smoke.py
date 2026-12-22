@@ -368,6 +368,20 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertNotIn(protected, style_k | cast_k)
         self.assertFalse(webapp_app.SeriesSaveLinksReq().sync_cast)
 
+    def test_normalize_sentence_tempo_pcm_respects_bounds(self):
+        import numpy as np
+        sr = 24000
+        # Short exclamation is untouched
+        short = np.zeros(sr * 2, dtype=np.float32)
+        self.assertIs(lf._normalize_sentence_tempo_pcm(short, sr, "Ủa thiệt hả"), short)
+        # Ideal speed (~4.4 wps: 9 words in 2.0s) is untouched
+        ideal = np.zeros(sr * 2, dtype=np.float32)
+        self.assertIs(lf._normalize_sentence_tempo_pcm(ideal, sr, "một hai ba bốn năm sáu bảy tám chín"), ideal)
+        # Slow speech (6 words in 3.0s = 2.0 wps) speeds up cleanly with pitch-preserving atempo
+        slow = np.sin(np.linspace(0, 440 * 2 * np.pi * 3.0, sr * 3, dtype=np.float32)) * 0.2
+        out = lf._normalize_sentence_tempo_pcm(slow, sr, "một hai ba bốn năm sáu")
+        self.assertLess(len(out), len(slow) * 0.85, f"Expected speedup, got {len(out)}/{len(slow)}")
+
 
 if __name__ == "__main__":
     unittest.main()
