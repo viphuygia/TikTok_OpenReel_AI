@@ -9147,6 +9147,70 @@ def _build_fallback_script_from_brief(brief: dict[str, Any], target_dur: float) 
     return tts_script, display_script
 
 
+def _check_longform_prerender_gate(
+    coverage: dict[str, Any] | None,
+    *,
+    mute_voice: bool = False,
+    speaker_voices: dict[str, str] | None = None,
+) -> list[str]:
+    """Return blocking Vietnamese errors before spending time on Remotion/FFmpeg 4K render."""
+    if mute_voice or not isinstance(coverage, dict):
+        return []
+    errors: list[str] = []
+    reasons = coverage.get("missing_turn_reasons") if isinstance(coverage.get("missing_turn_reasons"), list) else []
+    speakers_cov = coverage.get("speakers") if isinstance(coverage.get("speakers"), dict) else {}
+    voices = speaker_voices if isinstance(speaker_voices, dict) else {}
+
+    tts_failed = [r for r in reasons if isinstance(r, dict) and str(r.get("reason") or "") == "tts_failed"]
+    if tts_failed:
+        hook_or_open = [
+            r for r in tts_failed
+            if int(r.get("chapter") or 0) == 0
+            or (int(r.get("chapter") or 0) == 1 and int(r.get("line") or 0) == 1)
+        ]
+        failed_by_spk: dict[str, int] = {}
+        for r in tts_failed:
+            sk = str(r.get("speaker") or "A").strip().upper() or "A"
+            failed_by_spk[sk] = failed_by_spk.get(sk, 0) + 1
+        if hook_or_open:
+            sk = str(hook_or_open[0].get("speaker") or "A").strip().upper() or "A"
+            vp = f" ({voices[sk]})" if voices.get(sk) else ""
+            errors.append(
+                f"Mất tiếng câu mở đầu/Hook do giọng {sk}{vp} lỗi tạo giọng ({len(tts_failed)} lượt tts_failed). "
+                "Đề xuất đổi sang giọng F5-TTS Local rồi thử lại."
+            )
+        for sk, fail_cnt in sorted(failed_by_spk.items()):
+            placed = int((speakers_cov.get(sk) or {}).get("sentences") or 0) if isinstance(speakers_cov.get(sk), dict) else 0
+            total = placed + fail_cnt
+            if total > 0 and (placed == 0 or (fail_cnt / total) >= 0.4):
+                vp = f" ({voices[sk]})" if voices.get(sk) else ""
+                errors.append(
+                    f"Nhân vật {sk}{vp} lỗi tạo giọng {fail_cnt}/{total} lượt (chỉ còn {placed} câu). "
+                    "Dừng trước khi render để tránh mất nhân vật/mất tiếng."
+                )
+
+    for gap in (coverage.get("long_gaps") or []):
+        if not isinstance(gap, dict):
+            continue
+        try:
+            gs = float(gap.get("start_sec") or 0.0)
+            ge = float(gap.get("end_sec") or 0.0)
+            gp = float(gap.get("protected_sec") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        span = ge - gs
+        unprot = span - gp
+        if gs <= 1.0 and unprot >= 8.0:
+            errors.append(
+                f"Khúc đầu mất tiếng AI {gs:.1f}s → {ge:.1f}s ({unprot:.1f}s không phải tiếng gốc bảo vệ)."
+            )
+        elif unprot >= 12.0:
+            errors.append(
+                f"Khoảng ngắt mất tiếng AI quá dài: {gs:.1f}s → {ge:.1f}s ({unprot:.1f}s)."
+            )
+    return errors
+
+
 def _build_longform_quality_gate(
     *,
     req_vibe: str,
@@ -9206,19 +9270,36 @@ def _build_longform_quality_gate(
     missing_reasons = cov.get("missing_turn_reasons") if isinstance(cov.get("missing_turn_reasons"), list) else []
     speakers_cov = cov.get("speakers") if isinstance(cov.get("speakers"), dict) else {}
     reason_by_spk: dict[str, list[str]] = {}
+    tts_fail_by_spk: dict[str, int] = {}
     for mr in missing_reasons:
         if isinstance(mr, dict):
             s_key = str(mr.get("speaker") or "").strip().upper()
             r_val = str(mr.get("reason") or "unknown").strip()
             if s_key:
                 reason_by_spk.setdefault(s_key, []).append(r_val)
+                if r_val == "tts_failed":
+                    tts_fail_by_spk[s_key] = tts_fail_by_spk.get(s_key, 0) + 1
     if not mute_voice and isinstance(speakers_cov, dict):
         for s_key, s_info in speakers_cov.items():
             if not isinstance(s_info, dict):
                 continue
-            if int(s_info.get("sentences") or 0) == 0 and s_key in reason_by_spk:
+            placed_cnt = int(s_info.get("sentences") or 0)
+            if placed_cnt == 0 and s_key in reason_by_spk:
                 r_lbl = ", ".join(sorted(set(reason_by_spk[s_key])))
                 warnings.append(f"Nhân vật {s_key} chưa có lượt thoại nào trong video (lý do: {r_lbl}).")
+            elif s_key in tts_fail_by_spk:
+                fc = tts_fail_by_spk[s_key]
+                warnings.append(f"Nhân vật {s_key} lỗi tạo giọng (tts_failed): {fc}/{placed_cnt + fc} lượt.")
+    if not mute_voice:
+        for gap in long_gaps:
+            if not isinstance(gap, dict):
+                continue
+            try:
+                gs, ge = float(gap.get("start_sec") or 0.0), float(gap.get("end_sec") or 0.0)
+                if ge - gs >= 10.0:
+                    warnings.append(f"Khoảng trống lời thoại dài: {gs:.1f}s → {ge:.1f}s ({ge - gs:.1f}s).")
+            except (TypeError, ValueError):
+                pass
     return {
         "vibe_requested": req_vibe,
         "vibe_effective": eff_vibe,
@@ -11384,6 +11465,16 @@ def _execute_longform_vlog_pipeline(
                 names = {0: "mở đầu", 999: "trailer"}
                 detail = ", ".join(names.get(idx, f"chương {idx} câu {line}") for idx, line in missing[:8])
                 _update_pipeline(log_line=f"[Kiểm tra lời] Thiếu {len(missing)} lượt · {detail}. Kiểm tra giọng và khoảng đặt lời.")
+            _spk_voice_map = {"A": str(req.voice_preset or ""), "B": str(req.secondary_voice_preset or "")}
+            for _g_idx, _g_row in enumerate(guest_cast[:2]):
+                _spk_voice_map["CD"[_g_idx]] = str(_g_row.get("voice_preset") or "")
+            _gate_errors = _check_longform_prerender_gate(
+                coverage, mute_voice=bool(req_mute_voice), speaker_voices=_spk_voice_map,
+            )
+            if _gate_errors:
+                _msg = " · ".join(_gate_errors)
+                _update_pipeline(log_line=f"[Chốt chặn trước Render] {_msg}")
+                raise ValueError(f"Chốt chặn trước Render: {_msg}")
             if coverage["broll_pct"] is not None and coverage.get("target_basis") != "timeline":
                 _update_pipeline(log_line=f"[Mật độ thoại] Giọng AI phủ {coverage['broll_pct']}% B-roll đủ điều kiện.")
             speakers = coverage.get("speakers") or {}

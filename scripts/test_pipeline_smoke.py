@@ -233,6 +233,66 @@ class PipelineSmokeTests(unittest.TestCase):
         pops = lf._select_speaker_pop_moments(plan, windows, [])
         self.assertGreaterEqual(len(pops), 3, f"Expected >= 3 pops on 127s video, got {pops}")
 
+    def test_prerender_gate_blocks_edge_tts_opening_loss_and_long_gap(self):
+        cov = {
+            "speakers": {
+                "A": {"sentences": 1, "seconds": 3.88},
+                "B": {"sentences": 7, "seconds": 24.33},
+                "C": {"sentences": 7, "seconds": 17.55},
+                "D": {"sentences": 6, "seconds": 22.62},
+            },
+            "missing_turn_reasons": [
+                {"chapter": 0, "line": 1, "speaker": "A", "reason": "tts_failed"},
+                {"chapter": 1, "line": 1, "speaker": "A", "reason": "tts_failed"},
+                {"chapter": 1, "line": 9, "speaker": "A", "reason": "tts_failed"},
+                {"chapter": 2, "line": 2, "speaker": "A", "reason": "tts_failed"},
+                {"chapter": 2, "line": 6, "speaker": "A", "reason": "tts_failed"},
+                {"chapter": 3, "line": 1, "speaker": "A", "reason": "tts_failed"},
+                {"chapter": 3, "line": 5, "speaker": "A", "reason": "tts_failed"},
+            ],
+            "long_gaps": [{"start_sec": 0.0, "end_sec": 21.34, "protected_sec": 0.0}],
+        }
+        errs = webapp_app._check_longform_prerender_gate(
+            cov, mute_voice=False, speaker_voices={"A": "edge_hoaimy_koc"}
+        )
+        self.assertTrue(any("Hook" in e and "edge_hoaimy_koc" in e for e in errs), errs)
+        self.assertTrue(any("7/8" in e for e in errs), errs)
+        self.assertTrue(any("0.0s → 21.3s" in e for e in errs), errs)
+
+        # Clean run passes gate with zero errors
+        clean_cov = {
+            "speakers": {"A": {"sentences": 7, "seconds": 20.0}, "B": {"sentences": 7, "seconds": 20.0}},
+            "missing_turn_reasons": [],
+            "long_gaps": [{"start_sec": 0.0, "end_sec": 3.5, "protected_sec": 0.0}],
+        }
+        self.assertEqual(webapp_app._check_longform_prerender_gate(clean_cov, mute_voice=False), [])
+
+    def test_quality_gate_warns_partial_tts_failed_and_long_gap(self):
+        report = webapp_app._build_longform_quality_gate(
+            req_vibe="pov_comedy",
+            eff_vibe="pov_comedy",
+            pacing="turbo",
+            req_audio_mode="flexible",
+            eff_audio_mode="flexible",
+            mute_voice=False,
+            narration_coverage={
+                "turns_total": 8,
+                "turns_placed": 1,
+                "speakers": {"A": {"sentences": 1, "seconds": 3.88}},
+                "missing_turn_reasons": [
+                    {"chapter": 0, "line": 1, "speaker": "A", "reason": "tts_failed"},
+                    {"chapter": 1, "line": 1, "speaker": "A", "reason": "tts_failed"},
+                ],
+                "long_gaps": [{"start_sec": 0.0, "end_sec": 21.34, "protected_sec": 0.0}],
+            },
+            audio_cues=[{"speaker": "A"}],
+            audio_mix={"sfx_count": 2},
+            sfx_requested="auto",
+            stickers_actual=4,
+        )
+        self.assertTrue(any("tts_failed" in w and "2/3" in w for w in report["warnings"]), report["warnings"])
+        self.assertTrue(any("21.3" in w for w in report["warnings"]), report["warnings"])
+
 
 if __name__ == "__main__":
     unittest.main()

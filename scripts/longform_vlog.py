@@ -4193,28 +4193,43 @@ def generate_longform_vlog_script(
     return disp, _sd.convert_display_to_tts_script(disp)
 
 
-def _synth_edge_tts_wav(text: str, out_wav: Path, voice: str, rate: str, pitch: str) -> bool:
-    try:
-        import edge_tts
+def _synth_edge_tts_wav(text: str, out_wav: Path, voice: str, rate: str, pitch: str, *, retries: int = 3) -> bool:
+    import edge_tts
 
-        mp3_p = out_wav.with_suffix(".mp3")
+    ffmpeg_bin = find_binary("ffmpeg")
+    mp3_p = out_wav.with_suffix(".mp3")
+    attempts = max(1, int(retries))
+    for attempt in range(1, attempts + 1):
+        try:
+            mp3_p.unlink(missing_ok=True)
+            out_wav.unlink(missing_ok=True)
 
-        async def _run() -> None:
-            comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
-            await asyncio.wait_for(comm.save(str(mp3_p)), timeout=15.0)
+            async def _run() -> None:
+                comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
+                await asyncio.wait_for(comm.save(str(mp3_p)), timeout=20.0)
 
-        asyncio.run(_run())
-        ffmpeg_bin = find_binary("ffmpeg")
-        subprocess.run(
-            [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(mp3_p), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
-            check=True,
-            timeout=60,
-        )
-        mp3_p.unlink(missing_ok=True)
-        return out_wav.exists() and out_wav.stat().st_size > 1000
-    except Exception as exc:
-        print(f"[LongForm TTS] Edge-TTS error: {type(exc).__name__}: {exc}", flush=True)
-        return False
+            asyncio.run(_run())
+            if not mp3_p.exists() or mp3_p.stat().st_size <= 256:
+                raise RuntimeError("Edge-TTS returned empty audio")
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(mp3_p), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
+                check=True,
+                timeout=60,
+            )
+            if out_wav.exists() and out_wav.stat().st_size > 1000:
+                return True
+            raise RuntimeError("Decoded WAV is empty")
+        except Exception as exc:
+            print(
+                f"[LongForm TTS] Edge-TTS attempt {attempt}/{attempts} failed ({voice}): "
+                f"{type(exc).__name__}: {exc}",
+                flush=True,
+            )
+            if attempt < attempts:
+                time.sleep(0.6 * attempt)
+        finally:
+            mp3_p.unlink(missing_ok=True)
+    return False
 
 
 def _synth_piper_wav(text: str, out_wav: Path, model_key: str, length_scale: float, speaker_id: int | None) -> bool:
