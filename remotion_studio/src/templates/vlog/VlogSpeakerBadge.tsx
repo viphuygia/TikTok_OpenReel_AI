@@ -153,7 +153,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
 
   const bars = [0, 1, 2].map((bi) => 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(phase * 3 + bi * 1.45)));
 
-  const stickerSize = isLandscape ? 82 : 72;
+  const stickerSize = isLandscape ? 128 : 112;
 
   // Keep cleanly above 2-line bilingual subtitles and clear TikTok right action bar on 9:16
   const anchorStyle: React.CSSProperties = isRight
@@ -180,7 +180,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   };
 
   if (badgeStyle === 'speaker_turn') {
-    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.101 : 0.097));
+    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.155 : 0.145));
     const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.18)));
     const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
     const turnIn = interpolate(frame, [0, fadeF], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
@@ -216,7 +216,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   }
 
   if (badgeStyle === 'speaker_pop_moments') {
-    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.275 : 0.26));
+    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.34 : 0.32));
     const direction = isRight ? 1 : -1;
     const introFrames = Math.max(3, Math.round(leadSec * fps));
     const outroFrames = Math.max(4, Math.round(0.23 * fps));

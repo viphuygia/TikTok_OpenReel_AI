@@ -9312,7 +9312,7 @@ def _build_longform_quality_gate(
         if len(avg_durs) >= 2:
             fast_sk = min(avg_durs, key=avg_durs.get)
             slow_sk = max(avg_durs, key=avg_durs.get)
-            if avg_durs[slow_sk] >= avg_durs[fast_sk] * 1.6:
+            if avg_durs[fast_sk] >= 2.2 and avg_durs[slow_sk] >= avg_durs[fast_sk] * 1.6:
                 warnings.append(
                     f"Lệch nhịp giọng: {slow_sk} đọc chậm ({avg_durs[slow_sk]:.2f}s/câu) "
                     f"so với {fast_sk} ({avg_durs[fast_sk]:.2f}s/câu)."

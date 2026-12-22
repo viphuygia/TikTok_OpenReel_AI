@@ -6289,16 +6289,52 @@ def _speaker_turn_sticker_windows(
     return windows
 
 
+_BUILTIN_REACTION_SEEDS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
+    ("1f923.webp", ("cười", "xỉu", "hài", "chết cười", "tếu", "lầy"), "stamp_slam", "meme"),
+    ("1f602.webp", ("cười", "vui", "trời ơi", "mắc cười", "troll"), "bounce_pop", "reaction"),
+    ("1f631.webp", ("sốc", "bất ngờ", "đứng hình", "toang", "hú hồn", "chấn động"), "stamp_slam", "meme"),
+    ("1f92f.webp", ("nổ não", "không tin", "khó tin", "đỉnh", "bẻ lái"), "flip_reveal", "meme"),
+    ("1f525.webp", ("cháy", "đỉnh", "hết nước chấm", "quẩy", "căng", "chất"), "bounce_pop", "reaction"),
+    ("1f44f.webp", ("chốt", "chuẩn", "tuyệt", "quá đã", "tài", "giỏi"), "bounce_pop", "reaction"),
+    ("1f62d.webp", ("khóc", "tủi", "mệt", "tàn tạ", "xui", "chịu"), "float_drift", "reaction"),
+    ("1f60e.webp", ("ngầu", "tỉnh bơ", "sang", "thảm đỏ", "hoa khôi", "xịn"), "flip_reveal", "reaction"),
+    ("1f928.webp", ("ủa", "khoan", "nghi", "lạ", "kỳ", "thật không"), "flip_reveal", "reaction"),
+    ("2764_fe0f.webp", ("thương", "yêu", "ấm áp", "gắn kết", "thân", "quý"), "float_drift", "reaction"),
+)
+
+
 def reaction_library(mode, sticker_inventory=None):
     if mode not in ("auto","reaction"):
         return []
     import sticker_studio as ss
     inventory = ss.list_custom_stickers() if sticker_inventory is None else sticker_inventory
-    return [item for item in inventory
-            if item.get("reaction",{}).get("enabled") and item["kind"] in ("diecut","animated")
-            and (item["kind"]=="diecut" or item.get("render_video_url"))
-            and (mode=="auto" or item["reaction"].get("role")!="meme")
-            and re.fullmatch(r"[\w.-]+",item["filename"])]
+    items = [item for item in inventory
+             if item.get("reaction",{}).get("enabled") and item["kind"] in ("diecut","animated")
+             and (item["kind"]=="diecut" or item.get("render_video_url"))
+             and (mode=="auto" or item["reaction"].get("role")!="meme")
+             and re.fullmatch(r"[\w.-]+",item["filename"])]
+    if len(items) < 6:
+        anim_dir = PROJECT_ROOT / "assets" / "animated_stickers"
+        for fname, triggers, motion, role in _BUILTIN_REACTION_SEEDS:
+            if mode != "auto" and role == "meme":
+                continue
+            fp = anim_dir / fname
+            if fp.is_file():
+                items.append({
+                    "id": f"builtin_{fp.stem}",
+                    "filename": fname,
+                    "kind": "animated",
+                    "effect": "bounce_squash",
+                    "url": f"/assets/animated_stickers/{fname}",
+                    "reaction": {
+                        "enabled": True,
+                        "triggers": list(triggers),
+                        "avoid": [],
+                        "motion": motion,
+                        "role": role,
+                    },
+                })
+    return items
 
 
 def _context_cues(cues, ch, start, end, density, captions, library, blocked, history, vibe):
@@ -6901,6 +6937,7 @@ def render_vlog_remotion_overlays(
                             "name": names[slot], **vis_pair[slot], "badgeStyle": "speaker_turn",
                             "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 3,
                         },
                         f"speaker_turn_{slot}_large.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
@@ -6920,6 +6957,7 @@ def render_vlog_remotion_overlays(
                         **vis_pair[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot % 2],
                         "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                        "ui_v": 3,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
                     f"speaker_pop_edge_large_{file_key}.webm", event["start_sec"], duration,
@@ -6956,6 +6994,7 @@ def render_vlog_remotion_overlays(
                     "width": ov_w,
                     "height": ov_h,
                     "aspectRatio": aspect_ratio,
+                    "ui_v": 3,
                 },
                 "speaker_badge_a.webm",
                 wins_a[0][0],
@@ -6975,6 +7014,7 @@ def render_vlog_remotion_overlays(
                     "width": ov_w,
                     "height": ov_h,
                     "aspectRatio": aspect_ratio,
+                    "ui_v": 3,
                 },
                 "speaker_badge_b.webm",
                 wins_b[0][0],

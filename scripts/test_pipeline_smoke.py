@@ -400,6 +400,34 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(prof["sentence_pause_sec"], 0.28)
         self.assertEqual(prof["voice_rate_offset"], "+3%")
 
+    def test_builtin_reaction_library_and_deadpan_warning_guard(self):
+        lib = lf.reaction_library("auto", sticker_inventory=[])
+        self.assertGreaterEqual(len(lib), 5, f"Expected built-in animated stickers, got {len(lib)}")
+        self.assertTrue(all(item["reaction"]["enabled"] for item in lib))
+        # Short deadpan lines (1.55s/sent) must not trigger false speed-skew warning
+        report = webapp_app._build_longform_quality_gate(
+            req_vibe="pov_comedy",
+            eff_vibe="pov_comedy",
+            pacing="turbo",
+            req_audio_mode="flexible",
+            eff_audio_mode="flexible",
+            mute_voice=False,
+            narration_coverage={
+                "turns_total": 15,
+                "turns_placed": 15,
+                "speakers": {
+                    "A": {"sentences": 7, "seconds": 24.42},
+                    "D": {"sentences": 8, "seconds": 12.44},
+                },
+                "missing_turn_reasons": [],
+            },
+            audio_cues=[{"speaker": "A"}, {"speaker": "D"}],
+            audio_mix={"sfx_count": 5},
+            sfx_requested="auto",
+            stickers_actual=5,
+        )
+        self.assertFalse(any("Lệch nhịp giọng" in w for w in report["warnings"]), report["warnings"])
+
 
 if __name__ == "__main__":
     unittest.main()
