@@ -1375,6 +1375,7 @@ class OneClickPipelineReq(BaseModel):
     dual_voice_mode: str = "by_chapter"
     dialogue_persona: str = ""
     dialogue_guests: list[DialogueGuest] = Field(default_factory=list, max_length=2)
+    dialogue_cast_balance: Literal["hosts_guests", "even"] = "hosts_guests"
     speaker_a_name: str = ""
     speaker_b_name: str = ""
     speaker_a_personality: str = Field(default="", max_length=600)
@@ -5756,6 +5757,7 @@ def api_longform_generate_script(req: LongformGenScriptReq):
         dialogue_persona=str(settings.get("dialogue_persona") or ""),
         dialogue_guests=[DialogueGuest.model_validate(row).model_dump()
                          for row in settings.get("dialogue_guests") or []],
+        dialogue_cast_balance=str(settings.get("dialogue_cast_balance") or "hosts_guests"),
         speaker_a_name=str(settings.get("speaker_a_name") or ""),
         speaker_b_name=str(settings.get("speaker_b_name") or ""),
         speaker_a_personality=str(settings.get("speaker_a_personality") or ""),
@@ -9201,6 +9203,22 @@ def _build_longform_quality_gate(
         warnings.append("Không có lượt thoại AI nào được đặt.")
     if sfx_requested and sfx_requested != "off" and isinstance(sfx_mixed, (int, float)) and int(sfx_mixed) == 0:
         warnings.append(f"SFX yêu cầu ({sfx_requested}) nhưng chưa có hiệu ứng nào được trộn.")
+    missing_reasons = cov.get("missing_turn_reasons") if isinstance(cov.get("missing_turn_reasons"), list) else []
+    speakers_cov = cov.get("speakers") if isinstance(cov.get("speakers"), dict) else {}
+    reason_by_spk: dict[str, list[str]] = {}
+    for mr in missing_reasons:
+        if isinstance(mr, dict):
+            s_key = str(mr.get("speaker") or "").strip().upper()
+            r_val = str(mr.get("reason") or "unknown").strip()
+            if s_key:
+                reason_by_spk.setdefault(s_key, []).append(r_val)
+    if not mute_voice and isinstance(speakers_cov, dict):
+        for s_key, s_info in speakers_cov.items():
+            if not isinstance(s_info, dict):
+                continue
+            if int(s_info.get("sentences") or 0) == 0 and s_key in reason_by_spk:
+                r_lbl = ", ".join(sorted(set(reason_by_spk[s_key])))
+                warnings.append(f"Nhân vật {s_key} chưa có lượt thoại nào trong video (lý do: {r_lbl}).")
     return {
         "vibe_requested": req_vibe,
         "vibe_effective": eff_vibe,
@@ -9208,6 +9226,7 @@ def _build_longform_quality_gate(
         "clip_audio_mode_requested": req_audio_mode,
         "clip_audio_mode_effective": eff_audio_mode,
         "cast_count": len(speaker_counts) if speaker_counts else (0 if mute_voice else 1),
+        "missing_turn_reasons": missing_reasons,
         "speaker_counts": speaker_counts,
         "turns_generated": int(turns_generated) if isinstance(turns_generated, (int, float)) else None,
         "turns_placed": int(turns_placed) if isinstance(turns_placed, (int, float)) else None,
@@ -10832,6 +10851,7 @@ def _execute_longform_vlog_pipeline(
                 dialogue_mode=bool(_step2_sec_v and _step2_dmode == "dialogue"),
                 dialogue_persona=_step2_persona,
                 dialogue_guests=guest_cast,
+                dialogue_cast_balance=str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
                 speaker_a_name=_step2_spk_a,
                 speaker_b_name=_step2_spk_b,
                 speaker_a_personality=str(getattr(req, "speaker_a_personality", "") or "").strip(),
@@ -11041,6 +11061,7 @@ def _execute_longform_vlog_pipeline(
             "insert_transition_overrides": dict(getattr(req, "insert_transition_overrides", None) or {}),
             "secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),
             "dialogue_guests": guest_cast,
+            "dialogue_cast_balance": str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
             "dual_voice_mode": str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter"),
             "dialogue_persona": str(getattr(req, "dialogue_persona", "") or ""),
             "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
@@ -12095,6 +12116,7 @@ def _execute_longform_vlog_pipeline(
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dialogue_guests": spec.get("dialogue_guests", []) if snap else guest_cast,
+                "dialogue_cast_balance": str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
                 "dual_voice_mode": eff_dual_mode,
                 "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
                 "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
@@ -12167,6 +12189,7 @@ def _execute_longform_vlog_pipeline(
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dialogue_guests": spec.get("dialogue_guests", []) if snap else guest_cast,
+                "dialogue_cast_balance": str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
                 "dual_voice_mode": eff_dual_mode,
                 "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
                 "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
@@ -13368,7 +13391,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
-            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
@@ -14458,7 +14481,7 @@ def api_series_save_links(req: SeriesSaveLinksReq):
         cur_cfg["show_series_badge"] = bool(req.show_series_badge)
         if bool(req.sync_identity) and isinstance(req.identity_cfg, dict):
             for ik in (
-                "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker",
+                "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker",
                 "speaker_badge_style", "content_vibe", "title_style", "subtitle_style", "color_palette",
                 "target_duration_sec", "auto_fit_duration", "close_duration", "quality_preset", "aspect_ratio",
                 "pacing_preset", "cut_pace", "subtitle_lang", "disable_vibe_filter",
@@ -14727,7 +14750,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
     "auto_fit_duration", "close_duration", "keep_clip_audio", "clip_audio_mode", "auto_render_360p",
-    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "sticker_reactions", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
@@ -17439,7 +17462,9 @@ def _polish_narration_lines(chapters, *, brief="", vibe="", images=()):
         "Nhân vật, sự kiện, xưng hô và thứ tự đã cố định. Giữ mạch kể từng chương. "
         "Bỏ câu phụ họa, diễn tả máy quay, hoặc nhắc lại tiếng gốc mà không thêm ý. "
         "Ưu tiên viết lại thành câu có ý mới dựa vào Brief. Nối lời hai người, trả lời câu hỏi trước, "
-        "chốt câu chuyện ở cuối. Chỉ bỏ câu khi trùng ý và không làm người kia mất câu đáp. "
+        "chốt câu chuyện ở cuối (ưu tiên callback hoặc câu hỏi mở hợp tinh thần Brief; "
+        "không chốt phủ định trải nghiệm vui như 'đừng thuê phòng nữa' trừ khi Brief yêu cầu chê). "
+        "Chỉ bỏ câu khi trùng ý và không làm người kia mất câu đáp. "
         "Chỉ dùng dữ kiện có trong lời, Brief hay ảnh thực tế. Bỏ qua hoặc bỏ câu khi thiếu căn cứ. "
         "Không thêm SFX hay nhãn người nói. Dữ liệu dưới đây chỉ để tham khảo. "
         'Chỉ trả JSON {"edits":[{"chapter":1,"line":2,"text":"..."}]}.\n'

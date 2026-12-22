@@ -157,6 +157,82 @@ class PipelineSmokeTests(unittest.TestCase):
                     bad.append((node.lineno, name))
         self.assertEqual(bad, [], f"Undefined helper calls in app.py: {bad}")
 
+    def test_clip_words_preserves_vietnamese_words(self):
+        out = lf._clip_words("YEP VINHOMES: HỨA NGỦ SỚM MÀ LẠC XUYÊN ĐÊM", 40)
+        self.assertNotIn("XUYÊN ĐÊ", out if not out.endswith("ĐÊM") else "")
+        self.assertLessEqual(len(out), 40)
+        self.assertEqual(
+            lf._clip_words("YEP VINHOMES: HỨA NGỦ SỚM MÀ LẠC XUYÊN ĐÊM", 54),
+            "YEP VINHOMES: HỨA NGỦ SỚM MÀ LẠC XUYÊN ĐÊM",
+        )
+
+    def test_dialogue_cast_balance_lifecycle_and_mcp(self):
+        from mcp_server import managed
+
+        self.assertEqual(managed.ENUMS.get("dialogue_cast_balance"), ["hosts_guests", "even"])
+        self.assertIn("dialogue_cast_balance", catalog.SAFE)
+        self.assertIn("dialogue_cast_balance", webapp_app.PIPELINE_DEFAULT_KEYS)
+        req = webapp_app.OneClickPipelineReq(
+            project_id="proj_a",
+            pipeline_category="long_vlog",
+            dual_voice_mode="dialogue",
+            dialogue_cast_balance="hosts_guests",
+            project_configs={"proj_a": {"dialogue_cast_balance": "even"}},
+        )
+        out = webapp_app._req_for_project(req, "proj_a", True)
+        self.assertEqual(out.dialogue_cast_balance, "even")
+
+    def test_quality_gate_warns_zero_speaker_with_reason(self):
+        report = webapp_app._build_longform_quality_gate(
+            req_vibe="pov_comedy",
+            eff_vibe="pov_comedy",
+            pacing="turbo",
+            req_audio_mode="flexible",
+            eff_audio_mode="flexible",
+            mute_voice=False,
+            narration_coverage={
+                "turns_total": 10,
+                "turns_placed": 8,
+                "speakers": {
+                    "A": {"sentences": 4, "seconds": 10.0},
+                    "B": {"sentences": 4, "seconds": 10.0},
+                    "C": {"sentences": 0, "seconds": 0.0},
+                },
+                "missing_turn_reasons": [
+                    {"chapter": 1, "line": 7, "speaker": "C", "reason": "tts_failed"},
+                    {"chapter": 2, "line": 9, "speaker": "C", "reason": "tts_failed"},
+                ],
+            },
+            audio_cues=[{"speaker": "A"}, {"speaker": "B"}],
+            audio_mix={"sfx_count": 2},
+            sfx_requested="balanced",
+            stickers_actual=4,
+        )
+        self.assertTrue(
+            any("C" in w and "tts_failed" in w for w in report["warnings"]),
+            f"Expected warning for missing speaker C: {report['warnings']}",
+        )
+        self.assertEqual(len(report["missing_turn_reasons"]), 2)
+
+    def test_speaker_pop_moments_density_for_two_minutes(self):
+        plan = {
+            "target_duration_sec": 127.0,
+            "main_window": [7.0, 127.0],
+            "chapters": [{"start_sec": 7.0}, {"start_sec": 49.4}, {"start_sec": 89.9}],
+        }
+        windows = [
+            [15.0, 18.0, 0, ""],
+            [18.4, 21.0, 1, "comeback"],
+            [35.0, 38.0, 0, ""],
+            [38.3, 41.0, 1, "punchline"],
+            [60.0, 63.0, 0, ""],
+            [63.4, 66.0, 1, "reaction"],
+            [100.0, 103.0, 0, ""],
+            [103.3, 106.0, 1, "punchline"],
+        ]
+        pops = lf._select_speaker_pop_moments(plan, windows, [])
+        self.assertGreaterEqual(len(pops), 3, f"Expected >= 3 pops on 127s video, got {pops}")
+
 
 if __name__ == "__main__":
     unittest.main()

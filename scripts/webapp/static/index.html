@@ -1199,6 +1199,13 @@
                       <option value="Người dẫn và người phản biện">🎤 Người dẫn và người phản biện</option>
                     </select>
                   </div>
+                  <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 min-w-0">
+                    <label for="auto-dialogue-cast-balance" class="text-[11px] text-zinc-300 font-medium shrink-0">⚖️ Chia lượt 3–4 người</label>
+                    <select id="auto-dialogue-cast-balance" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100">
+                      <option value="hosts_guests">A/B dẫn chính · C/D khách mời</option>
+                      <option value="even">Chia đều · Tất cả cùng dẫn chuyện</option>
+                    </select>
+                  </div>
                   <div id="auto-dialogue-guests" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
                   <button id="btn-add-dialogue-guest" type="button" onclick="addDialogueGuest()" class="w-full min-h-11 sm:min-h-0 py-2 px-3 rounded-lg border border-dashed border-zinc-700 hover:border-indigo-400/70 bg-zinc-900/40 hover:bg-indigo-950/20 text-xs font-medium text-indigo-200 transition">+ Thêm khách mời đối thoại (C / D)</button>
                 </div>
@@ -9784,6 +9791,7 @@
         dual_voice_mode: fullCfg.dual_voice_mode || 'by_chapter',
         dialogue_persona: fullCfg.dialogue_persona || '',
         dialogue_guests: fullCfg.dialogue_guests || [],
+        dialogue_cast_balance: fullCfg.dialogue_cast_balance || 'hosts_guests',
         speaker_badge_style: fullCfg.speaker_badge_style || 'arrow_handdrawn',
         speaker_a_name: fullCfg.speaker_a_name || '',
         speaker_b_name: fullCfg.speaker_b_name || '',
@@ -11283,6 +11291,7 @@
         dual_voice_mode: basePayload.dual_voice_mode,
         dialogue_persona: basePayload.dialogue_persona,
         dialogue_guests: basePayload.dialogue_guests,
+        dialogue_cast_balance: basePayload.dialogue_cast_balance || 'hosts_guests',
         speaker_a_name: basePayload.speaker_a_name,
         speaker_b_name: basePayload.speaker_b_name,
         speaker_a_personality: basePayload.speaker_a_personality,
@@ -12080,6 +12089,7 @@
         dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
         dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
         dialogue_guests: readDialogueGuests(),
+        dialogue_cast_balance: document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests',
         speaker_a_name: document.getElementById('auto-speaker-a-name')?.value?.trim() || '',
         speaker_b_name: document.getElementById('auto-speaker-b-name')?.value?.trim() || '',
         speaker_a_personality: document.getElementById('auto-speaker-a-personality')?.value?.trim() || '',
@@ -12087,7 +12097,7 @@
         speaker_a_sticker: document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '',
         speaker_b_sticker: document.getElementById('auto-speaker-b-sticker')?.value?.trim() || '',
         speaker_badge_style: document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn',
-        sfx_level: document.getElementById('auto-sfx-level')?.value || 'off',
+        sfx_level: document.getElementById('auto-sfx-level')?.value || 'auto',
         transition_level: document.getElementById('auto-transition-level')?.value || 'gentle',
         icon_density: document.getElementById('auto-icon-density')?.value || 'balanced',
         sticker_density: document.getElementById('auto-sticker-density')?.value || 'normal',
@@ -12237,6 +12247,7 @@
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
       showDialogueGuests(cfg.dialogue_guests || []);
+      setVal('auto-dialogue-cast-balance', cfg.dialogue_cast_balance || 'hosts_guests');
       setVal('auto-speaker-a-name', cfg.speaker_a_name || '');
       setVal('auto-speaker-b-name', cfg.speaker_b_name || '');
       setVal('auto-speaker-a-personality', cfg.speaker_a_personality || '');
@@ -13442,6 +13453,10 @@
           if (el) el.value = cfg.dual_voice_mode;
         }
         if (cfg.dialogue_guests !== undefined) showDialogueGuests(cfg.dialogue_guests);
+        if (cfg.dialogue_cast_balance !== undefined) {
+          const el = document.getElementById('auto-dialogue-cast-balance');
+          if (el) el.value = cfg.dialogue_cast_balance || 'hosts_guests';
+        }
         if (cfg.dialogue_persona !== undefined) {
           const el = document.getElementById('auto-dialogue-persona');
           if (el) el.value = cfg.dialogue_persona || '';
@@ -13916,6 +13931,7 @@
         secondary_voice_preset: isLongVlog ? (document.getElementById('auto-secondary-voice')?.value || '') : '',
         dual_voice_mode: isLongVlog ? (document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter') : 'by_chapter',
         dialogue_guests: isLongVlog ? readDialogueGuests() : [],
+        dialogue_cast_balance: isLongVlog ? (document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests') : 'hosts_guests',
         dialogue_persona: isLongVlog ? (document.getElementById('auto-dialogue-persona')?.value?.trim() || '') : '',
         speaker_a_name: isLongVlog ? (document.getElementById('auto-speaker-a-name')?.value?.trim() || '') : '',
         speaker_b_name: isLongVlog ? (document.getElementById('auto-speaker-b-name')?.value?.trim() || '') : '',
