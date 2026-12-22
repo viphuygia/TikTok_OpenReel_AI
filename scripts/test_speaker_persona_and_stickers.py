@@ -20,6 +20,12 @@ import voice_engine  # noqa: E402
 
 
 class SpeakerPersonaAndStickersTests(unittest.TestCase):
+    def test_freeform_personality_does_not_rename_speakers(self):
+        resolve = longform_vlog._resolve_explicit_speaker_names
+        self.assertEqual(resolve("Bạn thân, thích cà khịa và chốt câu ngắn"), ("", ""))
+        self.assertEqual(resolve("Vy (bà) & Huy (ông)"), ("Vy (bà)", "Huy (ông)"))
+        self.assertEqual(resolve("Bạn thân, thích cà khịa", "Vy", "Huy"), ("Vy", "Huy"))
+
     def test_enforce_speaker_cast_order_auto_swaps_inverted_ai_cast(self) -> None:
         chapters = [
             {

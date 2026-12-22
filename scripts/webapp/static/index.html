@@ -1157,12 +1157,17 @@
             <div id="wrap-dialogue-persona" class="hidden mt-2 rounded-xl bg-fuchsia-950/20 border border-fuchsia-500/30 p-2.5">
               <label class="block text-[11px] text-fuchsia-200 font-medium mb-1">🗣️ Ghi chú vai &amp; xưng hô gộp (Tự đồng bộ từ A &amp; B ở trên)</label>
               <input id="auto-dialogue-persona" type="text" placeholder="VD: Vy (bà) &amp; Huy (ông)... (để trống = AI tự phối theo Vibe)" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500" />
+              <details class="mt-2">
+                <summary class="cursor-pointer text-xs text-fuchsia-200">👥 Khách mời đối thoại</summary>
+                <div id="auto-dialogue-guests" class="mt-2 grid gap-2"></div>
+              </details>
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
             <div id="wrap-auto-sfx" class="min-w-0">
               <label class="block text-[11px] text-emerald-300 font-medium mb-1 truncate">🔊 Hiệu ứng Âm thanh (SFX)</label>
               <select id="auto-sfx-level" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                <option value="auto">✨ Tự động theo vibe</option>
                 <option value="subtle" selected>🌿 Tinh tế (3–4 pop/swoosh nhẹ)</option>
                 <option value="balanced">⚖️ Cân bằng (Thêm pop callout)</option>
                 <option value="off">🔇 Tắt hoàn toàn SFX</option>
@@ -2714,7 +2719,11 @@
       <!-- Current Voice Status Bar -->
       <div class="bg-studio-card border border-studio-border rounded-2xl p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div class="lg:col-span-5 space-y-3">
-          <div class="flex items-center justify-between">
+          <details class="mb-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3" ontoggle="if (this.open) showDialogueGuests([], document.getElementById('voice-characters'))">
+              <summary class="cursor-pointer text-sm font-medium text-fuchsia-200">🎭 Nhân vật của tôi</summary>
+              <div id="voice-characters" class="mt-2"></div>
+            </details>
+            <div class="flex items-center justify-between">
             <h2 class="text-base font-semibold text-white">Giọng Mẫu Hiện Tại</h2>
             <button onclick="openExplorer('03_voice_clone/model/giong_mau.wav', true)" class="text-xs text-indigo-400 hover:underline">Mở vị trí file</button>
           </div>
@@ -9679,6 +9688,7 @@
         secondary_voice_preset: fullCfg.secondary_voice_preset || '',
         dual_voice_mode: fullCfg.dual_voice_mode || 'by_chapter',
         dialogue_persona: fullCfg.dialogue_persona || '',
+        dialogue_guests: fullCfg.dialogue_guests || [],
         speaker_badge_style: fullCfg.speaker_badge_style || 'arrow_handdrawn',
         speaker_a_name: fullCfg.speaker_a_name || '',
         speaker_b_name: fullCfg.speaker_b_name || '',
@@ -10022,6 +10032,133 @@
         if (state.pipelineCategory === 'long_vlog') rememberClipAudio(document.getElementById('longform-clip-audio-mode').value);
       }
       toast('↺ Đã xóa nháp tạm và nạp lại cấu hình mặc định.', 'info');
+    }
+
+    function readDialogueGuests() {
+      if (document.getElementById('auto-dual-voice-mode')?.value !== 'dialogue'
+          || !document.getElementById('auto-secondary-voice')?.value) return [];
+      return [...document.querySelectorAll('#auto-dialogue-guests [data-guest]')].flatMap(row => {
+        const voice_preset = row.querySelector('select').value;
+        const [nameInput, personalityInput] = row.querySelectorAll('input');
+        const name = nameInput.value.trim();
+        return voice_preset && name ? [{ name, voice_preset, personality: personalityInput.value.trim(), sticker: row.dataset.sticker || '' }] : [];
+      });
+    }
+
+    function showDialogueGuests(cast = [], wrap = document.getElementById('auto-dialogue-guests')) {
+      const voices = document.getElementById('auto-secondary-voice');
+      if (!wrap || !voices) return;
+      wrap.replaceChildren();
+      for (const [index, letter] of (wrap.id === 'voice-characters' ? ['Nhân vật'] : ['C', 'D']).entries()) {
+        const guest = cast[index] || {};
+        const row = document.createElement('div');
+        row.className = 'grid gap-1.5 rounded-lg bg-zinc-950/50 border border-zinc-800 p-2';
+        row.dataset.guest = letter;
+        row.dataset.sticker = guest.sticker || '';
+        const name = document.createElement('input');
+        name.maxLength = 40;
+        name.placeholder = 'Tên khách mời ' + letter;
+        name.setAttribute('aria-label', name.placeholder);
+        name.value = guest.name || '';
+        const picker = voices.cloneNode(true);
+        picker.removeAttribute('id');
+        picker.removeAttribute('onchange');
+        picker.options[0].textContent = 'Không dùng khách mời';
+        if (guest.voice_preset && ![...picker.options].some(option => option.value === guest.voice_preset)) {
+          picker.add(new Option(guest.voice_preset, guest.voice_preset));
+        }
+        picker.value = guest.voice_preset || '';
+        picker.setAttribute('aria-label', 'Giọng khách mời ' + letter);
+        const personality = document.createElement('input');
+        personality.maxLength = 600;
+        personality.placeholder = 'Tính cách và cách nói';
+        personality.setAttribute('aria-label', personality.placeholder + ' ' + letter);
+        personality.value = guest.personality || '';
+        for (const control of [name, picker, personality]) {
+          control.className = 'min-w-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-sm text-zinc-100';
+          row.append(control);
+        }
+        const stickerPicker = document.createElement('select');
+        stickerPicker.className = picker.className;
+        stickerPicker.setAttribute('aria-label', 'Sticker nhân vật ' + letter);
+        stickerPicker.add(new Option('Sticker tự động', ''));
+        const selectSticker = value => {
+          if (value && ![...stickerPicker.options].some(option => option.value === value)) {
+            stickerPicker.add(new Option(value, value));
+          }
+          stickerPicker.value = value;
+        };
+        stickerPicker.onchange = () => { row.dataset.sticker = stickerPicker.value; };
+        selectSticker(row.dataset.sticker);
+        stickerPicker.addEventListener('focus', async () => {
+          const catalog = await loadStickerCatalogCache();
+          for (const item of catalog.custom) {
+            const id = item.id || (item.filename ? 'custom:' + item.filename : '');
+            if (id && ![...stickerPicker.options].some(option => option.value === id)) {
+              stickerPicker.add(new Option(item.label || item.filename || id, id));
+            }
+          }
+        }, {once: true});
+        row.append(stickerPicker);
+        const library = document.createElement('select');
+        library.className = picker.className;
+        library.setAttribute('aria-label', 'Kho nhân vật');
+        library.add(new Option('Chọn nhân vật đã lưu', ''));
+        const refresh = async () => {
+          const { characters } = await api('/api/voices/characters');
+          const current = library.value;
+          library.replaceChildren(new Option('Chọn nhân vật đã lưu', ''));
+          for (const [id, saved] of Object.entries(characters)) library.add(new Option(saved.name, id));
+          library.value = current;
+          library.onchange = () => {
+            const saved = characters[library.value];
+            if (!saved) return;
+            name.value = saved.name;
+            personality.value = saved.personality;
+            if (![...picker.options].some(o => o.value === saved.voice_preset)) {
+              picker.add(new Option(saved.voice_preset, saved.voice_preset));
+            }
+            picker.value = saved.voice_preset;
+            row.dataset.sticker = saved.sticker || '';
+            selectSticker(row.dataset.sticker);
+          };
+        };
+        const buttons = document.createElement('div');
+        buttons.className = 'flex flex-wrap gap-2';
+        const addButton = (label, clicked) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-xs text-cyan-200';
+          button.textContent = label;
+          button.onclick = () => Promise.resolve().then(clicked).catch(error => toast(error.message, 'error'));
+          buttons.append(button);
+        };
+        const save = async duplicate => {
+          if (!name.value.trim() || !picker.value) throw new Error('Nhập tên và chọn giọng trước khi lưu.');
+          const id = (!duplicate && library.value) || Array.from(crypto.getRandomValues(new Uint8Array(16)),
+            byte => byte.toString(16).padStart(2, '0')).join('');
+          await api('/api/voices/characters/' + id, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+            name: name.value.trim(), voice_preset: picker.value, personality: personality.value.trim(), sticker: row.dataset.sticker || '',
+          })});
+          await refresh();
+          library.value = id;
+          toast('Đã lưu nhân vật', 'success');
+        };
+        addButton('Lưu nhân vật', () => save(false));
+        addButton('Lưu bản sao', () => save(true));
+        addButton('Xóa khỏi kho', async () => {
+          if (!library.value || !confirm('Xóa nhân vật đã chọn khỏi kho?')) return;
+          await api('/api/voices/characters/' + library.value, {method: 'DELETE'});
+          await refresh();
+        });
+        const pickerId = (wrap.id || 'guest') + '-voice-' + index;
+        picker.id = pickerId;
+        addButton('Nghe thử', () => previewSelectedVoice(pickerId, buttons.lastElementChild));
+        row.prepend(library);
+        row.append(buttons);
+        wrap.append(row);
+        refresh().catch(error => console.warn(error));
+      }
     }
 
     function onAutoVoiceChanged(slot, persistDraft = true) {
@@ -10756,6 +10893,7 @@
         secondary_voice_preset: basePayload.secondary_voice_preset,
         dual_voice_mode: basePayload.dual_voice_mode,
         dialogue_persona: basePayload.dialogue_persona,
+        dialogue_guests: basePayload.dialogue_guests,
         speaker_a_name: basePayload.speaker_a_name,
         speaker_b_name: basePayload.speaker_b_name,
         sticker_reactions: basePayload.sticker_reactions,
@@ -11550,6 +11688,7 @@
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
         dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
         dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
+        dialogue_guests: readDialogueGuests(),
         speaker_a_name: document.getElementById('auto-speaker-a-name')?.value?.trim() || '',
         speaker_b_name: document.getElementById('auto-speaker-b-name')?.value?.trim() || '',
         speaker_a_sticker: document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '',
@@ -11703,6 +11842,7 @@
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
+      showDialogueGuests(cfg.dialogue_guests || []);
       setVal('auto-speaker-a-name', cfg.speaker_a_name || '');
       setVal('auto-speaker-b-name', cfg.speaker_b_name || '');
       setVal('auto-speaker-a-sticker', cfg.speaker_a_sticker || '');
@@ -12903,6 +13043,7 @@
           const el = document.getElementById('auto-dual-voice-mode');
           if (el) el.value = cfg.dual_voice_mode;
         }
+        if (cfg.dialogue_guests !== undefined) showDialogueGuests(cfg.dialogue_guests);
         if (cfg.dialogue_persona !== undefined) {
           const el = document.getElementById('auto-dialogue-persona');
           if (el) el.value = cfg.dialogue_persona || '';
@@ -13372,6 +13513,7 @@
         voice_preset,
         secondary_voice_preset: isLongVlog ? (document.getElementById('auto-secondary-voice')?.value || '') : '',
         dual_voice_mode: isLongVlog ? (document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter') : 'by_chapter',
+        dialogue_guests: isLongVlog ? readDialogueGuests() : [],
         dialogue_persona: isLongVlog ? (document.getElementById('auto-dialogue-persona')?.value?.trim() || '') : '',
         speaker_a_name: isLongVlog ? (document.getElementById('auto-speaker-a-name')?.value?.trim() || '') : '',
         speaker_b_name: isLongVlog ? (document.getElementById('auto-speaker-b-name')?.value?.trim() || '') : '',
@@ -19202,8 +19344,10 @@
             }
             secHtml += '</optgroup>';
           }
+          const guests = readDialogueGuests();
           secSel.innerHTML = secHtml;
           secSel.value = [...secSel.options].some(o => o.value === prevSec) ? prevSec : '';
+          showDialogueGuests(guests);
           if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
         }
       } catch (e) {

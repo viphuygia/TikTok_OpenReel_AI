@@ -14,6 +14,8 @@ def resolve(api, pid, options, draft=None):
     key = opts.pop("plan_id", "")
     defaults = api.api_get_pipeline_defaults()["defaults"]
     cfg = {**defaults, **api._job_ai_defaults(api.load_config()), **opts}
+    if opts["pipeline_category"] != "long_vlog" and "dialogue_guests" not in opts:
+        cfg.pop("dialogue_guests", None)
     if "clip_audio_mode" in opts:
         cfg["keep_clip_audio"] = opts["clip_audio_mode"] != "off"
     if "target_duration_sec" not in opts and defaults.get("pipeline_category") != opts["pipeline_category"]:
@@ -43,6 +45,14 @@ def resolve(api, pid, options, draft=None):
                    longform_random_mode=False, multi_style_vary_script=False, preserve_clips=False,
                    batch_all_scripts=False, mix_variants=False)
     req = api.OneClickPipelineReq(project_ids=[pid], **cfg)
+    if getattr(req, "dialogue_guests", None):
+        import voice_engine
+        if (req.pipeline_category != "long_vlog" or req.dual_voice_mode != "dialogue"
+                or not req.secondary_voice_preset or req.secondary_voice_preset == req.voice_preset):
+            raise ValueError("Khách mời cần Vlog dài và hai giọng chính khác nhau ở chế độ Đối thoại.")
+        installed = {row["id"] for row in voice_engine.list_free_voice_catalog()["presets"]}
+        if any(guest.voice_preset not in installed for guest in req.dialogue_guests):
+            raise ValueError("Có giọng khách mời không tồn tại trong Giọng Mẫu.")
     if key:
         plans.check_settings(source, req)
     return req

@@ -2757,11 +2757,13 @@ def _resolve_explicit_speaker_names(
     exp_a = str(speaker_a_name or "").strip()
     exp_b = str(speaker_b_name or "").strip()
     if (not exp_a or not exp_b) and str(dialogue_persona or "").strip():
-        parts = [p.strip() for p in re.split(r"[&/,]+|\bvà\b", str(dialogue_persona).strip(), flags=re.I) if p.strip()]
-        if len(parts) >= 1 and not exp_a:
-            exp_a = parts[0]
-        if len(parts) >= 2 and not exp_b:
-            exp_b = parts[1]
+        # Keep the dashboard's legacy "Name & Name" form. Free-form prose
+        # can contain commas, slashes and conjunctions without naming speakers.
+        parts = [p.strip() for p in str(dialogue_persona).split("&")]
+        if len(parts) == 2 and all(re.fullmatch(r"[^\W\d_]+(?:[ -][^\W\d_]+){0,3}(?: \([^(),&]+\))?", p)
+                                   and len(p) <= 28 for p in parts):
+            exp_a = exp_a or parts[0]
+            exp_b = exp_b or parts[1]
     return exp_a[:40], exp_b[:40]
 
 
@@ -2850,6 +2852,7 @@ def generate_longform_chapter_script(
     keep_original_speech_for_coverage: bool = True,
     words_per_sec: float = 4.6,
     sfx_level: str = "subtle",
+    dialogue_guests: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -2866,6 +2869,12 @@ def generate_longform_chapter_script(
     words_per_chap = max(38, int(round(target_total_words / max(1, n_chap))))
     blocks_per_chap = int(vp_prof.get("blocks_per_chap") or (4 if word_mult >= 1.35 else 2))
     director_rules = _build_vibe_director_rules(content_vibe, n_chap)
+    if sfx_level == "off":
+        director_rules = "\n".join(re.sub(r"[,;] (?:có thể )?chèn .*", "", rule)
+                                   for rule in director_rules.splitlines() if "[SFX:" not in rule
+                                   or not rule.startswith("- HIỆU ỨNG")) + "\n"
+    guests = dict(zip("CD", dialogue_guests or []))
+    dialogue_mode = dialogue_mode or bool(guests)
     sfx_rule = (
         "- SFX TẮT: Bỏ qua mọi gợi ý âm thanh của vibe. Không chèn thẻ [SFX:...] và đặt sfx_transition=none. "
         "Vẫn dùng được cắt phản ứng, khoảng nghỉ và sticker khi cảnh cần.\n"
@@ -3214,27 +3223,31 @@ def generate_longform_chapter_script(
             else ""
         )
         dialogue_rules = (
-            "- CHẾ ĐỘ KỊCH BẢN ĐỐI THOẠI 2 NGƯỜI — ÁP DỤNG CHO MỌI VIBE (BẮT BUỘC TUÂN THỦ):\n"
+            "- CHẾ ĐỘ KỊCH BẢN ĐỐI THOẠI:\n"
             f"  * Vai diễn cặp đôi: {vibe_duo}\n"
             f"{_lock_cast_rule}"
             f"{persona_line}"
             '  * CẤM SẾN & CẤM SPAM GỌI TÊN + "ƠI": Tối đa 0–1 lần cả chương được gọi tên/kêu "ơi" (`"Huy ơi"`, `"Vy ơi"`, `"Anh ơi"`, `"Em ơi"`). Hai người đang đi cạnh nhau trò chuyện thật nên KHÔNG gọi tên kiểu diễn kịch ở đầu câu.\n'
             '  * Chỉ thêm lượt đáp khi có chi tiết mới, hỏi điều người xem thực sự muốn biết, hoặc tạo tiếng cười từ tình huống. Bỏ lượt chỉ đồng tình, nhắc lại lời vừa nghe hay bảo người xem chờ cảnh kế.\n'
-            '  * XƯNG HÔ LỒNG NHẸ GIỮA CÂU (~30% LƯỢT): Khi cần chủ ngữ, đặt đại từ nhẹ nhàng ở giữa câu (`anh/em`, `tụi mình`, `ông/tôi`, `cậu/tớ` đúng vai của Vibe & Persona) thay vì kêu tên đầu câu.\n'
+            '  * Dùng đại từ tự nhiên theo quan hệ và tính cách, tránh gọi tên ở mỗi lượt.\n'
             '  * Trong JSON trả về BẮT BUỘC có trường `"dialogue_cast": {"A": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}, "B": {"name": "tên ngắn <=12 ký tự", "emoji": "1 emoji hợp vibe"}}` để hiển thị nhãn phụ đề & sticker người đang nói.\n'
-            '  * Mỗi phần tử trong `"narration_blocks"` BẮT BUỘC có trường `"speaker": "A"` hoặc `"speaker": "B"`.\n'
+            f'  * Mỗi lượt phải có speaker thuộc {", ".join(("A", "B", *guests))}.\n'
             '  * Có thể thêm `"visual_highlight"` bằng `"reaction"`, `"comeback"` hoặc `"punchline"` cho một vài câu đắt khi đổi người nói. Chỉ đánh dấu câu tự nhiên đã cần cho kịch bản. Không thêm câu chỉ để tạo hiệu ứng.\n'
             "  * Tạo cụm đối đáp mở–đáp–chốt. A dẫn tình huống, B phản hồi đúng ý bằng góc nhìn khác, có thể đảo vai theo nhân vật đã chọn. Đùa đúng lúc, tôn trọng nghi lễ. Đừng để một câu hỏi treo hoặc hai người đọc hai danh sách.\n"
             '  * Một người có thể dẫn nhiều lượt liên tiếp. Hai người không nói lặp ý nhau. Đặt mã người nói trong speaker và giữ text chỉ gồm lời đọc.\n'
         )
+        if guests:
+            guest_roles = {key: {"name": row["name"], "personality": row.get("personality", "")}
+                           for key, row in guests.items()}
+            dialogue_rules += (
+                f"- Khách mời được chọn: {json.dumps(guest_roles, ensure_ascii=False)}. "
+                "Chỉ cho khách mời lên tiếng khi thêm phản ứng hoặc góc nhìn có ích. "
+                "Có thể để cùng một người nói nhiều lượt, không ép khách mời lên tiếng.\n"
+            )
         dialogue_blocks_schema = (
             '      "narration_blocks": [\n'
-            '        {"speaker": "A", "frame_id": "F01", "offset_ratio": 0.08, "emotion": "neutral", "text": "Tưởng ra tới nơi trời nắng đẹp để sống ảo chứ (~11-15 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.14, "emotion": "sigh", "text": "Ai dè mưa trắng xóa luôn, hên là tụi mình thuê chiếc VF3 (~11-15 từ)."},\n'
-            '        {"speaker": "A", "frame_id": "F02", "offset_ratio": 0.36, "emotion": "chill", "text": "Thôi tấp vô làm tô bún nóng cho tỉnh người đã (~11-15 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.43, "emotion": "amused", "text": "Chuẩn luôn, đói meo từ lúc mới xuống máy bay rồi (~10-14 từ)."},\n'
-            '        {"speaker": "A", "frame_id": "F03", "offset_ratio": 0.68, "emotion": "surprised", "text": "Đoạn cao tốc này vắng ghê, giữ chắc máy quay cảnh kính lái nha (~12-15 từ)."},\n'
-            '        {"speaker": "B", "offset_ratio": 0.76, "emotion": "excited", "text": "Đang quay nè, nhìn màn mưa trượt trên kính điện ảnh phết (~11-14 từ)."}\n'
+            '        {"speaker": "A", "offset_ratio": 0.2, "text": "Thử lần nữa nhé?"},\n'
+            '        {"speaker": "B", "offset_ratio": 0.25, "text": "Từ từ."}\n'
             '      ]\n'
         )
         dialogue_cast_schema = (
@@ -3347,7 +3360,7 @@ def generate_longform_chapter_script(
         "Trước khi trả JSON, tự biên tập một lượt: bỏ câu chỉ tả lại hình hoặc nhắc lại lời gốc, giữ các câu có chi tiết riêng, đổi góc nhìn hoặc nối ý. Không kéo dài một câu đùa bằng lời giải thích. "
         "Chốt xong chuyển ý, đừng giải thích trò đùa. Đánh dấu visual_highlight=punchline ở câu chốt. "
         "Dùng delivery=soft khi thủ thỉ, strong khi nhấn bất ngờ, mặc định normal. "
-        "Có thể gài một nhịp ngập ngừng hoặc để người kia đáp gọn. Chọn SFX theo sự kiện trong cảnh hoặc phản ứng thật sự có ý nghĩa; "
+        "Có thể gài một nhịp ngập ngừng hoặc để người kia đáp gọn. "
         "để yên đoạn cảm xúc hoặc đoạn có tiếng gốc cần nghe. Không đọc chỉ dẫn thành lời.\n"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
         "- ĐÚNG NGỮ CẢNH TỪNG CHƯƠNG: Lời bình của Chương nào CHỈ được mô tả đúng hình ảnh thực tế của Chương đó (dựa trên các khung hình được gắn nhãn [Chương X]). TUYỆT ĐỐI không kể trước sự việc của Chương sau (ví dụ chưa đốt lửa thì không được nói lửa tắt).\n"
@@ -3360,7 +3373,7 @@ def generate_longform_chapter_script(
         'Ghi `at_sec` và `duration_sec` (2.5–5.5 giây).\n'
         "  * `hold_frame_id`: chọn một ID ảnh trong chương cho hành động quan trọng hoặc kết quả cần giữ lâu hơn. Để trống nếu không cần.\n"
         "  * `chapter_shift_shots` (số nguyên `-2..+2`, Chương 1 luôn `0`): dời ranh giới đầu chương nếu thấy cảnh đầu hiện tại vẫn thuộc diễn biến chương trước.\n"
-        "  * `sfx_transition`: chọn hiệu ứng chuyển chương (`whoosh | swoosh_soft | pop | camera_shutter | vine_boom | dramatic_boom | none`).\n"
+
         "  * `speed_cues`: gợi ý tua nhanh `1.5` đến `2.8` (VD: `[{\"frame_id\": \"F03\", \"speed\": 2.0}]`) CHỈ cho cảnh B-roll không thoại như lái xe/di chuyển dài.\n"
         "  * `punch_zoom_at`: danh sách mốc giây timeline (VD: `[18.5]`) để nhấn zoom đột ngột vào khoảnh khắc hài/bất ngờ ở bất kỳ vibe nào.\n"
         f"{director_rules}"
@@ -3392,7 +3405,7 @@ def generate_longform_chapter_script(
         '      "chapter_subtitle": "Mô tả nhanh 1 dòng (<= 45 ký tự)",\n'
         '      "hold_frame_id": "", "chapter_shift_shots": 0,\n'
         '      "bgm_track": "keep",\n'
-        '      "sfx_transition": "whoosh",\n'
+        '      "sfx_transition": "none",\n'
         '      "speed_cues": [],\n'
         '      "punch_zoom_at": [],\n'
         '      "sticker": {"emoji": "🏕️", "label": "DỰNG TRẠI BÊN HỒ", "sublabel": "Khởi đầu hành trình", "position": "top-right"},\n'
@@ -3850,17 +3863,21 @@ def generate_longform_chapter_script(
         for bi, blk in enumerate(raw_blocks[:max_blks]):
             if not isinstance(blk, dict):
                 continue
-            raw_t_blk = re.sub(r"^(?:[AB]|Người\s*[AB]|Thám tử|Trợ lý)\s*[:：\-]\s*", "", str(blk.get("text") or "").strip(), flags=re.I)
+            raw_t_blk = re.sub(r"^(?:[ABCD]|Người\s*[ABCD]|Thám tử|Trợ lý)\s*[:：\-]\s*", "", str(blk.get("text") or "").strip(), flags=re.I)
             if is_empty_commentary(raw_t_blk):
                 continue
             deduped = _deduplicate_sentences(raw_t_blk, seen_norms)
             if deduped:
                 def_off = round(0.12 + bi * (0.72 / max(1, max_blks - 1)), 2) if max_blks > 1 else 0.14
                 raw_spk = str(blk.get("speaker") or "").strip().upper()
-                if raw_spk in ("1", "PRIMARY", "HOST", "A"):
+                if raw_spk in guests:
+                    norm_spk = raw_spk
+                elif raw_spk in ("1", "PRIMARY", "HOST", "A"):
                     norm_spk = "A"
                 elif raw_spk in ("2", "SECONDARY", "COHOST", "B"):
                     norm_spk = "B"
+                elif guests:
+                    raise ValueError(f"Lượt thoại có mã người nói không hợp lệ: {raw_spk!r}")
                 elif bool(dialogue_mode):
                     norm_spk = "A" if (len(clean_blocks) % 2 == 0) else "B"
                 else:
@@ -4052,12 +4069,15 @@ def generate_longform_chapter_script(
             },
         }
         _enforce_speaker_cast_order(final_chapters, clean_dialogue_cast, _exp_spk_a, _exp_spk_b)
+        clean_dialogue_cast.update({k: {"name": row["name"], "sticker": row.get("sticker", "")}
+                                    for k, row in guests.items()})
 
     return {
         "ai_source": ai_source,
         "ai_errors": ai_errors,
         "video_title": final_title,
         "dialogue_cast": clean_dialogue_cast,
+        **({"dialogue_guests": list(guests.values())} if guests else {}),
         "video_subtitle": final_sub,
         "outro_title": outro_title,
         "outro_subtitle": outro_subtitle,
@@ -4678,6 +4698,7 @@ def _sentence_file(directory, ref, settings):
 
 
 def remix_longform_sfx(clean_wav, output_wav, recipe, level, audio_cues):
+    level = resolve_vlog_sfx_level(level, recipe.get("vibe"))
     events = _filter_longform_sfx(recipe["events"], recipe["protected"], recipe["duration"], level)
     with tempfile.TemporaryDirectory(prefix="voice-mix-", dir=output_wav.parent) as scratch:
         mixed_wav = Path(scratch) / output_wav.name
@@ -4686,6 +4707,12 @@ def remix_longform_sfx(clean_wav, output_wav, recipe, level, audio_cues):
         cues = _build_audio_cues(events, {}, recipe["duration"], recipe["extra_punch_times"])
         os.replace(mixed_wav, output_wav)
     return {**audio_cues, **cues}, count
+
+
+def resolve_vlog_sfx_level(level, vibe):
+    if level == "auto":
+        return "balanced" if vibe in ("pov_comedy", "vlog_genz", "creative_internet") else "subtle"
+    return level
 
 
 def build_longform_voice_and_srt(
@@ -4739,6 +4766,14 @@ def build_longform_voice_and_srt(
     sec_clean = str(secondary_voice_preset or "").strip()
     if sec_clean and sec_clean.lower() not in ("off", "none") and sec_clean != str(voice_preset or "").strip():
         slot_cfgs.append(_build_slot_cfg(sec_clean))
+    guests = chapter_script.get("dialogue_guests") or []
+    if guests:
+        known_voices = {row["id"] for row in _ve.list_free_voice_catalog()["presets"]}
+        if any(row["voice_preset"] not in known_voices for row in guests):
+            raise ValueError("Giọng khách mời không còn trong Giọng Mẫu.")
+        if len(slot_cfgs) != 2 or len(guests) > 2 or dual_voice_mode != "dialogue":
+            raise ValueError("Trò chuyện nhóm cần hai giọng chính khác nhau và tối đa hai khách mời.")
+        slot_cfgs.extend(_build_slot_cfg(row["voice_preset"]) for row in guests)
 
     preset = slot_cfgs[0]["preset"]
     preset_2 = slot_cfgs[1]["preset"] if len(slot_cfgs) > 1 else None
@@ -4954,6 +4989,8 @@ def build_longform_voice_and_srt(
                 ref_pair = _ensure_f5_model_and_ref(s_preset.get("ref_audio"))
             if ref_pair is not None and _run_f5_infer(sent_txt, out_w, ref_pair[0], ref_pair[1], s_f5_speed, seed_val=seed_val, emotion=norm_emo, delivery=delivery):
                 return True
+        if guests and s_engine == "f5_tts":
+            return False
         if s_engine == "piper_tts":
             p_pair = _ensure_piper_for_slot(s_cfg)
             if p_pair is not None:
@@ -4971,6 +5008,8 @@ def build_longform_voice_and_srt(
                         return True
                 except Exception:
                     pass
+        if guests and s_engine == "piper_tts":
+            return False
         if edge_circuit_open:
             pass
         else:
@@ -4991,6 +5030,8 @@ def build_longform_voice_and_srt(
             if edge_consecutive_fails >= 2:
                 edge_circuit_open = True
                 print("[LongForm Edge-TTS] Mạng/API Edge-TTS bị giới hạn liên tiếp -> chuyển sang F5-TTS Local cùng màu giọng cho các câu tiếp theo.")
+        if guests:
+            return False
         fb_pair = _ensure_f5_model_and_ref(s_cfg["hybrid_f5_ref"])
         if fb_pair is not None and _run_f5_infer(sent_txt, out_w, fb_pair[0], fb_pair[1], s_f5_speed, seed_val=seed_val):
             return True
@@ -5010,7 +5051,7 @@ def build_longform_voice_and_srt(
                     return True
             except Exception:
                 pass
-        if slot_idx != 0:
+        if slot_idx != 0 and not guests:
             print(f"[LongForm Dual-Voice Fallback] Giọng phụ (slot {slot_idx}) lỗi mọi engine -> fallback về giọng chính (slot 0) để không mất câu thoại & phụ đề.")
             return _synth_one_sentence(sent_txt, out_w, slot_idx=0, seed_val=seed_val, emotion=emotion, delivery=delivery)
         return False
@@ -5064,6 +5105,13 @@ def build_longform_voice_and_srt(
                 _check_voice_cancel()
                 done_blocks += 1
                 use_slot = _assign_dual_voice_slot(ch_pos, global_blk_idx, blk, dmode, preset_2 is not None)
+                if guests:
+                    speaker = str(blk.get("speaker") or "").strip().upper()
+                    allowed = "ABCD"[:len(slot_cfgs)]
+                    if speaker in ("C", "D") and speaker in allowed:
+                        use_slot = allowed.index(speaker)
+                    elif speaker not in ("A", "B"):
+                        raise ValueError(f"Lượt thoại có mã người nói không hợp lệ: {speaker!r}")
                 if callable(progress_cb):
                     try:
                         engine = slot_cfgs[use_slot]["engine"]
@@ -5632,9 +5680,10 @@ def build_longform_voice_and_srt(
     protected = [(a, b) for windows in chap_sent_windows.values() for a, b in windows]
     protected.extend(measured_original_speech)
     sfx_recipe = {"events": sfx_events, "protected": protected, "duration": total_dur,
-                  "extra_punch_times": extra_punch_times}
+                  "extra_punch_times": extra_punch_times, "vibe": content_vibe}
     if save_clean_voice:
         shutil.copyfile(out_wav_path, out_wav_path.with_suffix(".clean.wav"))
+    sfx_level = resolve_vlog_sfx_level(sfx_level, content_vibe)
     sfx_events = _filter_longform_sfx(sfx_events, protected, total_dur, sfx_level)
     sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events,
                                          volume_scale=0.62 if sfx_level == "balanced" else 0.40)
@@ -5650,7 +5699,7 @@ def build_longform_voice_and_srt(
         from scripts.resource_governor import release_gpu_vram as _rg_release_vram
     speaker_stats = {}
     if preset_2 and dmode == "dialogue":
-        for slot, name in enumerate(("A", "B")):
+        for slot, name in enumerate("ABCD"[:len(slot_cfgs)]):
             intervals = [(row[0], row[1]) for row in speaker_windows if row[2] == slot]
             speaker_stats[name] = {
                 "sentences": len(intervals),
@@ -5673,6 +5722,7 @@ def build_longform_voice_and_srt(
             "voice_rates": voice_rates(synthesized_blocks),
             "missing_turns": missing_turns, "speakers": speaker_stats,
             "sfx_events_mixed": sfx_mixed,
+            "sfx_candidate_count": len(sfx_recipe["events"]),
             **measure_narration(
                 chapters_plan, voiced_windows, measured_original_speech, chap_windows,
                 total_dur, total_blocks, placed_blocks, pacing_preset == "turbo",
@@ -5916,7 +5966,7 @@ def _select_speaker_pop_moments(
             start, end, slot = float(row[0]), float(row[1]), int(row[2])
         except (TypeError, ValueError, IndexError):
             continue
-        if slot in (0, 1) and 0 <= start < end <= total + 0.1:
+        if slot in range(4) and 0 <= start < end <= total + 0.1:
             turns.append((start, end, slot, row[3] if len(row) > 3 else ""))
     turns.sort(key=lambda turn: turn[0])
     if len({turn[2] for turn in turns}) < 2:
@@ -6021,7 +6071,7 @@ def _speaker_turn_sticker_windows(
             start, end, slot = float(row[0]), float(row[1]), int(row[2])
         except (TypeError, ValueError, IndexError, KeyError):
             continue
-        if slot in (0, 1) and low <= start < end <= min(high, total) + 0.1:
+        if slot in range(4) and low <= start < end <= min(high, total) + 0.1:
             turns.append((start, end, slot))
     turns.sort()
     windows: dict[int, list[list[float]]] = {0: [], 1: []}
@@ -6042,7 +6092,7 @@ def _speaker_turn_sticker_windows(
             if start < pop_start < stop + 0.05:
                 stop = pop_start - 0.05
         if stop - start >= 0.25:
-            windows[slot].append([round(start, 3), round(stop, 3)])
+            windows.setdefault(slot, []).append([round(start, 3), round(stop, 3)])
     return windows
 
 
@@ -6634,12 +6684,14 @@ def render_vlog_remotion_overlays(
             names = [
                 (str(cast[key].get("name") or "").strip()[:14] if isinstance(cast.get(key), dict) else "")
                 or f"Dẫn {key}"
-                for key in ("A", "B")
+                for key in "ABCD"
             ]
             stems = _pick_speaker_lottie_pair(f"{chapter_script.get('video_title') or ''}|{'|'.join(names)}|{channel_name}")
             vis_pair = (
                 _resolve_spk_visual(speaker_a_sticker, stems[0]),
                 _resolve_spk_visual(speaker_b_sticker, stems[1]),
+                *(_resolve_spk_visual((cast.get(k) or {}).get("sticker", ""), stems[i % 2])
+                  for i, k in enumerate("CD")),
             )
             _, _, color_a, color_b = _resolve_speaker_b_palette(
                 "", accent_color, str(vd.get("secondary_accent_color") or ""),
@@ -6651,7 +6703,7 @@ def render_vlog_remotion_overlays(
                         "VlogSpeakerBadge",
                         {
                             "name": names[slot], **vis_pair[slot], "badgeStyle": "speaker_turn",
-                            "side": ("left", "right")[slot], "accentColor": (color_a, color_b)[slot],
+                            "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
                         },
                         f"speaker_turn_{slot}_large.webm", windows[0][0], 2.8, loop_windows=windows,
@@ -6669,8 +6721,8 @@ def render_vlog_remotion_overlays(
                     "VlogSpeakerBadge",
                     {
                         "name": names[slot], "emoji": "🎙️",
-                        **vis_pair[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot],
-                        "accentColor": (color_a, color_b)[slot], "durationSec": duration,
+                        **vis_pair[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot % 2],
+                        "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
@@ -7108,6 +7160,8 @@ def srt_to_ass_file(
                     ev_slot = sw_slot
                     has_matching_turn = True
                     break
+        speaker_key = "ABCD"[ev_slot] if ev_slot in range(4) else "A"
+        guest_name = str(((dialogue_cast or {}).get(speaker_key) or {}).get("name") or speaker_key).strip()[:14]
         ev_style = "SpeakerB" if ev_slot == 1 else "Default"
         ev_base_col = spk_b_primary if ev_slot == 1 else st_cfg["primary"]
         ev_accent_ass = spk_b_accent_ass if (has_dual_spk and ev_slot == 1) else accent_ass
@@ -7125,14 +7179,14 @@ def srt_to_ass_file(
             first_cue = ev_slot != prev_slot or st - prev_end > 0.8
             if show_inline_speaker_tag and first_cue:
                 tag_color = tag_col_b if ev_slot == 1 else tag_col_a
-                cast_name = cast_b_name if ev_slot == 1 else cast_a_name
+                cast_name = cast_b_name if ev_slot == 1 else cast_a_name if ev_slot == 0 else guest_name
                 label = re.sub(r"[{}\\]", "", cast_name)
                 styled_txt = (
                     f"{{\\fs{round(font_size * 0.66)}\\c{tag_color}&\\b1}}{label} "
                     f"{{\\fs{font_size}\\c{ev_base_col}&}}{styled_txt}"
                 )
         elif has_dual_spk and show_inline_speaker_tag and not compact_speaker_tags:
-            spk_tag_name = cast_b_name if ev_slot == 1 else cast_a_name
+            spk_tag_name = cast_b_name if ev_slot == 1 else cast_a_name if ev_slot == 0 else guest_name
             spk_tag_col = tag_col_b if ev_slot == 1 else tag_col_a
             styled_txt = f"{{\\c{spk_tag_col}&\\b1}}[{spk_tag_name}] {{\\c{ev_base_col}&}}{styled_txt}"
         prev_slot, prev_end = (ev_slot if has_matching_turn else None), en
@@ -7327,10 +7381,14 @@ def choose_story_shots(plan, brief, vibe, vision, check_cancelled):
                 and s.get("hold_room", 0) >= s["duration"] + .5]
     if not eligible:
         return 0
-    chosen = [eligible[i] for i in np.linspace(0, len(eligible)-1, min(8, len(eligible)), dtype=int)]
+    cap = min(12, 8 + max(0, len(plan.get("chapters") or []) - 2))
+    chosen = [eligible[i] for i in np.linspace(0, len(eligible)-1, min(cap, len(eligible)), dtype=int)]
     specs = []
     for number, shot in enumerate(chosen, 1):
-        for side, offset in (("A", 0), ("B", shot["duration"])):
+        offsets = [("A", 0), ("B", shot["duration"])]
+        if shot["hold_room"] >= 2 * shot["duration"] + .5:
+            offsets.append(("C", 2 * shot["duration"]))
+        for side, offset in offsets:
             specs.append(dict(frame_id=f"P{number}{side}", chapter_index=shot["chapter_index"],
                               tl_start=shot["timeline_start"], tl_end=shot["timeline_end"],
                               abs_path=shot["abs_path"], duration_sec=shot["clip_duration_sec"],
@@ -7353,21 +7411,24 @@ def choose_story_shots(plan, brief, vibe, vision, check_cancelled):
             "Đạo diễn vlog. Mỗi cặp P1A/P1B, P2A/P2B... là hai lựa chọn cho cùng một vị trí. "
             "Chọn B khi có giá trị kể chuyện theo tiêu chí của vibe và không làm mất diễn biến. Giữ A nếu hai cảnh ngang nhau. "
             f"{preference} "
-            'Trả duy nhất JSON {"use_b":[1,3]} gồm số thứ tự các cặp chọn B. '
+            'Khi có ảnh C, so cả ba và dùng C nếu tốt nhất. Trả duy nhất JSON {"use_b":[1,3],"use_c":[4]}. '
             f"Vibe {vibe}. Brief {brief}. Bảng ảnh: " + ", ".join(map(str, images))
         )
         check_cancelled()
         result = vision(prompt, images)
         check_cancelled()
-        decisions = (_extract_json_block(str(result.get("response") or "")) or {}).get("use_b")
-        if not isinstance(decisions, list):
-            return 0
-        selected = {n for n in decisions if type(n) is int and n in pairs}
-        for n in selected:
+        decisions = _extract_json_block(str(result.get("response") or "")) or {}
+        selected = {}
+        for side, steps in (("B", 1), ("C", 2)):
+            offered = decisions.get(f"use_{side.lower()}")
+            if isinstance(offered, list):
+                selected.update({n: steps for n in offered if type(n) is int and n in pairs and f"P{n}{side}" in ids})
+        for n, steps in selected.items():
             shot = chosen[n-1]
-            shot["start"] = shot["end"]
+            shift = steps * shot["duration"]
+            shot["start"] = round(shot["start"] + shift, 2)
             shot["end"] = round(shot["start"] + shot["duration"], 2)
-            shot["hold_room"] = round(shot["hold_room"] - shot["duration"], 2)
+            shot["hold_room"] = round(shot["hold_room"] - shift, 2)
         return len(selected)
 
 
@@ -9222,6 +9283,7 @@ def render_longform_ffmpeg_vlog(
 
         has_any_speaker_badge = bool(has_remotion_spk_badges or fb_spk_badges)
         compact_speaker_tags = speaker_badge_style == SPARSE_SPEAKER_BADGE_STYLE
+        has_guest_turn = any(row[2] in (2, 3) for row in cues_dict.get("speaker_windows") or [])
         has_turn_stickers = all(
             any(Path(ov["path"]).stem.startswith(f"speaker_turn_{slot}_") for ov in valid_overlays)
             for slot in (0, 1)
@@ -9245,7 +9307,9 @@ def render_longform_ffmpeg_vlog(
                 speaker_windows=cues_dict.get("speaker_windows"),
                 dialogue_cast=cues_dict.get("dialogue_cast"),
                 caption_sentences=cues_dict.get("caption_sentences"),
-                show_inline_speaker_tag=not (has_turn_stickers if compact_speaker_tags else has_any_speaker_badge),
+                show_inline_speaker_tag=has_guest_turn or not (
+                    has_turn_stickers if compact_speaker_tags else has_any_speaker_badge
+                ),
                 compact_speaker_tags=compact_speaker_tags,
                 cache_dir=(Path(project_root) / "04_workspace" if project_root else None),
             )

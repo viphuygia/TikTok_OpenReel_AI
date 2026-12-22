@@ -10,7 +10,9 @@
 - Khi nhịp cắt hình chọn Liên kết, preset tiết tấu điều chỉnh tương đối dựa trên độ dài cảnh của vibe. Nhịp cắt hình chọn riêng vẫn có ưu tiên. Ngân sách lời bình và phối âm Flexible V3 dùng logic hiện tại.
 - Tác vụ tiếp tục có thể dùng timeline đã lưu theo nhịp cắt cũ nếu chữ ký nguyên liệu và cấu hình khớp. Lựa chọn góc thay thế có chỉ dẫn riêng cho POV Hài, GenZ, Trend và Recap.
 - Prompt POV Hài ưu tiên tương tác và phản ứng có căn cứ. Mô tả nhân vật gửi tối đa 600 ký tự, bản nháp nhận tên A/B và lượt viết nhận mức SFX. Lời nhắc sticker tùy theo tình huống.
-- Kho Nhân Vật, đối thoại nhóm và các thay đổi MCP tương ứng còn ở kế hoạch. Cần kiểm tra video xuất mới để đánh giá chất lượng sáng tạo.
+- Giọng Mẫu có kho nhân vật dùng lại. Vlog dài ở chế độ Đối thoại nhận thêm khách mời C/D, lưu bản sao trong yêu cầu tác vụ và kịch bản. Giữ nhãn theo người nói trong phụ đề và hỗ trợ sticker khách mời ở chế độ Bật mép đúng câu.
+- MCP nhận khách mời qua production options và lượt thoại C/D trong Director Plan. Bước kiểm tra đối chiếu người nói, cấu hình và giọng đã cài.
+- Đạo diễn có thể so thêm khoảnh khắc C khi còn đủ đoạn nguồn an toàn. Có mức SFX tự động theo vibe và số ứng viên hiệu ứng trong thông tin phối âm. Cần xuất video mới để đánh giá chất lượng sáng tạo và đo hiệu năng F5 nhiều giọng.
 
 ## Longform · Lưu chế độ âm gốc và hàng đợi
 

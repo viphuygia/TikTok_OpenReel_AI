@@ -53,10 +53,19 @@ OPTIONS.update(voice_preset={"type":"string","pattern":"^([a-zA-Z0-9_-]{1,80}|f5
                auto_fit_duration={"type": "boolean"}, disable_vibe_filter={"type": "boolean"},
                content_vibe={"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,60}$"})
 OPTIONS.update(close_duration={"type":"boolean"},
-               sfx_level={"type":"string","enum":["off","subtle","balanced"]})
+               sfx_level={"type":"string","enum":["off","subtle","balanced","auto"]})
 LEGACY = set(OPTIONS)
 OPTIONS.update(intent.EXTRA)
-OPTIONS["sfx_level"] = {"type":"string","enum":["off","subtle","balanced"]}
+GUEST_PROPERTIES = {
+    "name": {"type": "string", "minLength": 1, "maxLength": 40},
+    "voice_preset": OPTIONS["voice_preset"],
+    "personality": {"type": "string", "maxLength": 600},
+    "sticker": {"type": "string", "maxLength": 120},
+}
+OPTIONS["dialogue_guests"] = {"type": "array", "maxItems": 2,
+    "items": {"type": "object", "properties": GUEST_PROPERTIES,
+              "additionalProperties": False, "required": ["name", "voice_preset"]}}
+OPTIONS["sfx_level"] = {"type":"string","enum":["off","subtle","balanced","auto"]}
 FIELDS = set(OPTIONS) | set("""
     id name project_id project_name interrupted resume_from_checkpoint series_name series_ep_index
     series_ep_total duration_sec size_mb width height voice_preset secondary_voice_preset dual_voice_mode
@@ -91,6 +100,15 @@ def validate_options(opts):
             ok = v in ENUMS[k]
         elif "enum" in OPTIONS[k]:
             ok = v in OPTIONS[k]["enum"]
+        elif k == "dialogue_guests":
+            ok = isinstance(v, list) and len(v) <= 2 and all(
+                isinstance(row, dict) and not set(row) - GUEST_PROPERTIES.keys()
+                and isinstance(row.get("name"), str) and bool(row["name"].strip())
+                and isinstance(row.get("voice_preset"), str)
+                and re.fullmatch(OPTIONS["voice_preset"]["pattern"], row["voice_preset"])
+                and all(isinstance(value, str) and len(value) <= GUEST_PROPERTIES[key].get("maxLength", 90)
+                        for key, value in row.items())
+                for row in v)
         elif OPTIONS[k]["type"]=="array":
             ok = isinstance(v,list) and 1<=len(v)<=OPTIONS[k]["maxItems"] and all(
                 isinstance(t,str) and t.strip() and len(t)<=OPTIONS[k]["items"]["maxLength"] for t in v)

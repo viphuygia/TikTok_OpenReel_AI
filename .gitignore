@@ -40,3 +40,5 @@ start_editor.bat
 start_editor.sh
 *.zip
 *.log
+# Local character library saved from Voice Studio
+/03_voice_clone/dialogue_characters.json

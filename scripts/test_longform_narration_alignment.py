@@ -295,6 +295,33 @@ class NarrationAlignmentTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build()
 
+    def test_group_dialogue_keeps_four_speakers_in_flexible_audio_and_cues(self):
+        plan = {"target_duration_sec": 30, "main_window": [0, 30], "flexible_audio_version": 3,
+                "chapters": [{"index": 1, "start_sec": 0, "end_sec": 30}], "segments": []}
+        script = {"dialogue_guests": [
+            {"name": "An", "voice_preset": "edge_hoaimy_story"},
+            {"name": "Bình", "voice_preset": "edge_namminh_warm"},
+        ], "chapters": [{"index": 1, "narration_blocks": [
+            {"speaker": slot, "text": line}
+            for slot, line in zip("ACDB", ("Đến rồi.", "Ủa?", "Khoan đã.", "Mọi người chờ mình với."))
+        ]}]}
+
+        def synth(text, output, *args):
+            sf.write(str(output), .2 * np.sin(np.arange(24000) * .11), 24000)
+            return True
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(vlog, "_synth_edge_tts_wav", side_effect=synth), \
+                patch.object(vlog._ve, "load_whisper", side_effect=RuntimeError("fixture")):
+            out = Path(tmp)
+            result = vlog.build_longform_voice_and_srt(
+                script, plan, out / "voice.wav", out / "voice.srt",
+                secondary_voice_preset="edge_namminh_review", dual_voice_mode="dialogue",
+                pacing_preset="turbo", sfx_level="off",
+            )
+        self.assertEqual([row[2] for row in result["audio_cues"]["speaker_windows"]], [0, 2, 3, 1])
+        self.assertEqual(result["narration_coverage"]["missing_turns"], [])
+        self.assertEqual(result["narration_coverage"]["speakers"]["D"]["sentences"], 1)
+
     def test_voice_and_captions_move_together_without_changing_rate_or_duration(self):
         if not vlog.find_binary("ffmpeg"):
             self.skipTest("FFmpeg is required")

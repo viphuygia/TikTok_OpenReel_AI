@@ -26,7 +26,7 @@ class Turn(Strict):
     visual_highlight: Literal["reaction","comeback","punchline"] | None = None
     evidence: Evidence | None = None
     text: str = Field(min_length=1, max_length=500)
-    speaker: Literal["A", "B"] = "A"
+    speaker: Literal["A", "B", "C", "D"] = "A"
     emotion: Literal["neutral", "excited", "surprised", "amused", "chill", "sigh", "dramatic"] = "neutral"
 
 
@@ -102,7 +102,7 @@ def validate(root, data):
 
 
 def has_b(plan):
-    return any(t["speaker"] == "B" for c in plan["chapters"] for t in c["narration_blocks"])
+    return any(t["speaker"] != "A" for c in plan["chapters"] for t in c["narration_blocks"])
 
 
 def current(root):
@@ -147,6 +147,9 @@ def check_settings(plan, req):
         dual = bool(req.secondary_voice_preset and req.dual_voice_mode == "dialogue")
         if dual != has_b(plan):
             raise ValueError("Lượt thoại B và cấu hình đối thoại hai giọng chưa khớp.")
+        speakers = {t["speaker"] for c in plan["chapters"] for t in c["narration_blocks"]}
+        if speakers - set("ABCD"[:2 + len(getattr(req, "dialogue_guests", []))]):
+            raise ValueError("Director Plan có lượt thoại của khách mời chưa được cấu hình.")
     if req.batch_all_scripts or req.longform_random_mode or req.smoke_test_sec or req.draft_sections or req.narration_review_action == "expand":
         raise ValueError("Plan đã khóa không hỗ trợ cắt nháp hoặc AI viết thêm lời.")
 

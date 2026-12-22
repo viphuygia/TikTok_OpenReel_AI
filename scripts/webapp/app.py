@@ -1317,6 +1317,13 @@ class VlogPrivacyRegion(BaseModel):
     aspect_ratio: Literal["16:9", "9:16"]
 
 
+class DialogueGuest(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    voice_preset: str = Field(pattern=r"^(?:[A-Za-z0-9_-]+|f5_profile:voice_[0-9_]+)$", max_length=90)
+    personality: str = Field(default="", max_length=600)
+    sticker: str = Field(default="", max_length=120)
+
+
 class OneClickPipelineReq(BaseModel):
     clip_rules_revision: str | None = None
     mcp_mode: Literal["","native","director","hybrid","saved"] = ""
@@ -1367,6 +1374,7 @@ class OneClickPipelineReq(BaseModel):
     secondary_voice_preset: str = ""
     dual_voice_mode: str = "by_chapter"
     dialogue_persona: str = ""
+    dialogue_guests: list[DialogueGuest] = Field(default_factory=list, max_length=2)
     speaker_a_name: str = ""
     speaker_b_name: str = ""
     speaker_a_sticker: str = ""
@@ -2915,6 +2923,37 @@ class VoicePersonaReq(BaseModel):
     speaker_name: str = ""
     default_sticker: str = ""
     acting: dict[Literal["warm","lively","serious"], str] | None = None
+
+
+_CHARACTERS_FILE = PROJECT_ROOT / "03_voice_clone" / "dialogue_characters.json"
+
+
+@app.get("/api/voices/characters")
+def api_voice_characters():
+    return {"characters": settings_transfer._json(_CHARACTERS_FILE)}
+
+
+@app.put("/api/voices/characters/{character_id}")
+def api_save_voice_character(character_id: str, character: DialogueGuest):
+    if not re.fullmatch(r"[a-f0-9]{32}", character_id) or not character.name.strip():
+        raise HTTPException(400, "Mã hoặc tên nhân vật không hợp lệ.")
+    import voice_engine
+    if character.voice_preset not in {row["id"] for row in voice_engine.list_free_voice_catalog()["presets"]}:
+        raise HTTPException(400, "Giọng nhân vật không có trong Giọng Mẫu.")
+    with _CONFIG_LOCK:
+        saved = settings_transfer._json(_CHARACTERS_FILE)
+        saved[character_id] = character.model_dump()
+        _write_config_json(_CHARACTERS_FILE, saved)
+    return {"id": character_id, "character": saved[character_id]}
+
+
+@app.delete("/api/voices/characters/{character_id}")
+def api_remove_voice_character(character_id: str):
+    with _CONFIG_LOCK:
+        saved = settings_transfer._json(_CHARACTERS_FILE)
+        if saved.pop(character_id, None) is not None:
+            _write_config_json(_CHARACTERS_FILE, saved)
+    return {"ok": True}
 
 
 @app.post("/api/voices/persona")
@@ -5712,6 +5751,8 @@ def api_longform_generate_script(req: LongformGenScriptReq):
         pacing_preset=pacing,
         dialogue_mode=bool(settings.get("secondary_voice_preset") and settings.get("dual_voice_mode") == "dialogue"),
         dialogue_persona=str(settings.get("dialogue_persona") or ""),
+        dialogue_guests=[DialogueGuest.model_validate(row).model_dump()
+                         for row in settings.get("dialogue_guests") or []],
         speaker_a_name=str(settings.get("speaker_a_name") or ""),
         speaker_b_name=str(settings.get("speaker_b_name") or ""),
         keep_original_speech_for_coverage=(settings.get("clip_audio_mode") == "raw_full" or (
@@ -10483,9 +10524,23 @@ def _execute_longform_vlog_pipeline(
         ch_json_path = proj_ws / ("_smoke_chapters.json" if is_smoke_test else "longform_chapters.json")
         ckpt_step3_path = proj_ws / ("_smoke_step3_checkpoint.json" if is_smoke_test else "_lf_step3_checkpoint.json")
         voice_signature = req.model_dump(mode="json", include=_LONGFORM_VOICE_FIELDS)
+        guest_cast = [row.model_dump() for row in req.dialogue_guests]
+        if guest_cast and (
+            req.dual_voice_mode != "dialogue" or not req.secondary_voice_preset
+            or req.secondary_voice_preset == req.voice_preset
+        ):
+            raise ValueError("Chọn chế độ Đối thoại và hai giọng chính khác nhau trước khi thêm khách mời.")
+        if guest_cast:
+            voice_signature["dialogue_guests"] = guest_cast
+            if locked_script:
+                locked_script["dialogue_guests"] = guest_cast
+                locked_script.setdefault("dialogue_cast", {}).update(
+                    {slot: {"name": row["name"], "sticker": row["sticker"]}
+                     for slot, row in zip("CD", guest_cast)}
+                )
         voice_signature["sfx_level"] = req.sfx_level
         from voice_engine import acting_profiles
-        for vp in (req.voice_preset, req.secondary_voice_preset):
+        for vp in (req.voice_preset, req.secondary_voice_preset, *(g["voice_preset"] for g in guest_cast)):
             if vp and vp.startswith("f5_") and (acting := acting_profiles(vp)):
                 voice_signature.setdefault("acting", {})[vp] = acting
         if tr_next_pid:
@@ -10569,6 +10624,8 @@ def _execute_longform_vlog_pipeline(
                 pass
         step2_job = ACTIVE_PIPELINE_JOB_ITEM or {}
         step2_inputs = req.model_dump(mode="json", exclude={"resume_from_checkpoint", "sync", "force_tts"})
+        if not guest_cast:
+            step2_inputs.pop("dialogue_guests", None)
         can_resume_words = (resume_requested and not timeline_rebuilt and not _ckpt_resume_ok
                             and not (source_output or locked_plan or req.preserve_longform_script
                                      or req.regenerate_script or is_selective_draft or is_tail_review)
@@ -10585,6 +10642,8 @@ def _execute_longform_vlog_pipeline(
                         raise ValueError("Quyền dùng clip đã đổi. Hãy viết lại kịch bản để tránh lộ lời cũ.")
                     if can_resume_words and not _step2_matches(loaded_cs, plan, step2_job, step2_inputs):
                         raise ValueError("Kịch bản không khớp checkpoint bước 2.")
+                    if (loaded_cs.get("dialogue_guests") or []) != guest_cast:
+                        raise ValueError("Dàn khách mời đã đổi. Hãy tạo lại kịch bản theo dàn mới.")
                     _has_spk_b = _has_second_speaker(loaded_cs)
                     if _want_dialogue and not _has_spk_b:
                         script_reuse_error = "Kịch bản đã lưu chỉ có một người nói, tác vụ đang chọn chế độ Đối thoại hai người."
@@ -10690,6 +10749,7 @@ def _execute_longform_vlog_pipeline(
                 show_series_badge=show_series_badge_eff,
                 dialogue_mode=bool(_step2_sec_v and _step2_dmode == "dialogue"),
                 dialogue_persona=_step2_persona,
+                dialogue_guests=guest_cast,
                 speaker_a_name=_step2_spk_a,
                 speaker_b_name=_step2_spk_b,
                 strict_ai=bool(getattr(req, "strict_ai", True)),
@@ -10896,6 +10956,7 @@ def _execute_longform_vlog_pipeline(
             "insert_title_on_opening": bool(getattr(req, "insert_title_on_opening", True)),
             "insert_transition_overrides": dict(getattr(req, "insert_transition_overrides", None) or {}),
             "secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),
+            "dialogue_guests": guest_cast,
             "dual_voice_mode": str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter"),
             "dialogue_persona": str(getattr(req, "dialogue_persona", "") or ""),
             "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
@@ -10978,6 +11039,8 @@ def _execute_longform_vlog_pipeline(
                           eff_vrate, prev_lf_cfg.get("phonetic_overrides") or "", req_vibe, req_pacing, req_quality,
                           keep_original_for_coverage, req.sfx_level]
         legacy_voice_settings = voice_settings[:-1]
+        if guest_cast:
+            voice_settings.append(guest_cast)
         if voice_signature.get("acting"):
             voice_settings.append(voice_signature["acting"])
             legacy_voice_settings.append(voice_signature["acting"])
@@ -11942,6 +12005,7 @@ def _execute_longform_vlog_pipeline(
                 "enable_motion_zoom": eff_motion_zoom,
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
+                "dialogue_guests": spec.get("dialogue_guests", []) if snap else guest_cast,
                 "dual_voice_mode": eff_dual_mode,
                 "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
                 "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
@@ -12011,6 +12075,7 @@ def _execute_longform_vlog_pipeline(
                 "duration_sec": render_res.get("duration_sec"),
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
+                "dialogue_guests": spec.get("dialogue_guests", []) if snap else guest_cast,
                 "dual_voice_mode": eff_dual_mode,
                 "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
                 "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
@@ -13163,7 +13228,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
-            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
@@ -13453,7 +13518,7 @@ def _preflight_job(req: OneClickPipelineReq) -> None:
 
 def _has_second_speaker(script):
     return any(
-        isinstance(block, dict) and str(block.get("speaker") or "").strip().upper() in ("B", "2", "SECONDARY", "COHOST")
+        isinstance(block, dict) and str(block.get("speaker") or "").strip().upper() in ("B", "C", "D", "2", "SECONDARY", "COHOST")
         for chapter in script["chapters"] for block in (chapter.get("narration_blocks") or [])
     )
 
@@ -14251,7 +14316,7 @@ def api_series_save_links(req: SeriesSaveLinksReq):
         cur_cfg["show_series_badge"] = bool(req.show_series_badge)
         if bool(req.sync_identity) and isinstance(req.identity_cfg, dict):
             for ik in (
-                "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker",
+                "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker",
                 "speaker_badge_style", "content_vibe", "title_style", "subtitle_style", "color_palette",
                 "target_duration_sec", "auto_fit_duration", "close_duration", "quality_preset", "aspect_ratio",
                 "pacing_preset", "cut_pace", "subtitle_lang", "disable_vibe_filter",
@@ -14520,7 +14585,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
     "auto_fit_duration", "close_duration", "keep_clip_audio", "clip_audio_mode", "auto_render_360p",
-    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "sticker_reactions", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
