@@ -1377,6 +1377,8 @@ class OneClickPipelineReq(BaseModel):
     dialogue_guests: list[DialogueGuest] = Field(default_factory=list, max_length=2)
     speaker_a_name: str = ""
     speaker_b_name: str = ""
+    speaker_a_personality: str = Field(default="", max_length=600)
+    speaker_b_personality: str = Field(default="", max_length=600)
     speaker_a_sticker: str = ""
     speaker_b_sticker: str = ""
     speaker_badge_style: str = "arrow_handdrawn"
@@ -5755,6 +5757,8 @@ def api_longform_generate_script(req: LongformGenScriptReq):
                          for row in settings.get("dialogue_guests") or []],
         speaker_a_name=str(settings.get("speaker_a_name") or ""),
         speaker_b_name=str(settings.get("speaker_b_name") or ""),
+        speaker_a_personality=str(settings.get("speaker_a_personality") or ""),
+        speaker_b_personality=str(settings.get("speaker_b_personality") or ""),
         keep_original_speech_for_coverage=(settings.get("clip_audio_mode") == "raw_full" or (
             bool(settings.get("keep_clip_audio")) and settings.get("clip_audio_mode") != "off"
         )),
@@ -10752,6 +10756,8 @@ def _execute_longform_vlog_pipeline(
                 dialogue_guests=guest_cast,
                 speaker_a_name=_step2_spk_a,
                 speaker_b_name=_step2_spk_b,
+                speaker_a_personality=str(getattr(req, "speaker_a_personality", "") or "").strip(),
+                speaker_b_personality=str(getattr(req, "speaker_b_personality", "") or "").strip(),
                 strict_ai=bool(getattr(req, "strict_ai", True)),
                 words_per_sec=word_rate,
                 sfx_level=req.sfx_level,
@@ -10961,6 +10967,8 @@ def _execute_longform_vlog_pipeline(
             "dialogue_persona": str(getattr(req, "dialogue_persona", "") or ""),
             "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
             "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
+            "speaker_a_personality": str(getattr(req, "speaker_a_personality", "") or ""),
+            "speaker_b_personality": str(getattr(req, "speaker_b_personality", "") or ""),
             "speaker_a_sticker": str(getattr(req, "speaker_a_sticker", "") or ""),
             "speaker_b_sticker": str(getattr(req, "speaker_b_sticker", "") or ""),
             "speaker_badge_style": str(getattr(req, "speaker_badge_style", "arrow_handdrawn") or "arrow_handdrawn"),
@@ -12009,6 +12017,8 @@ def _execute_longform_vlog_pipeline(
                 "dual_voice_mode": eff_dual_mode,
                 "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
                 "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
+                "speaker_a_personality": str(getattr(req, "speaker_a_personality", "") or ""),
+                "speaker_b_personality": str(getattr(req, "speaker_b_personality", "") or ""),
                 "speaker_a_sticker": eff_spk_a_sticker,
                 "speaker_b_sticker": eff_spk_b_sticker,
                 "speaker_badge_style": eff_speaker_badge_style,
@@ -12079,6 +12089,8 @@ def _execute_longform_vlog_pipeline(
                 "dual_voice_mode": eff_dual_mode,
                 "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
                 "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
+                "speaker_a_personality": str(getattr(req, "speaker_a_personality", "") or ""),
+                "speaker_b_personality": str(getattr(req, "speaker_b_personality", "") or ""),
                 "speaker_a_sticker": eff_spk_a_sticker,
                 "speaker_b_sticker": eff_spk_b_sticker,
                 "speaker_badge_style": eff_speaker_badge_style,
@@ -13228,7 +13240,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
-            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
@@ -14316,7 +14328,7 @@ def api_series_save_links(req: SeriesSaveLinksReq):
         cur_cfg["show_series_badge"] = bool(req.show_series_badge)
         if bool(req.sync_identity) and isinstance(req.identity_cfg, dict):
             for ik in (
-                "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker",
+                "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker",
                 "speaker_badge_style", "content_vibe", "title_style", "subtitle_style", "color_palette",
                 "target_duration_sec", "auto_fit_duration", "close_duration", "quality_preset", "aspect_ratio",
                 "pacing_preset", "cut_pace", "subtitle_lang", "disable_vibe_filter",
@@ -14585,7 +14597,7 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
     "auto_fit_duration", "close_duration", "keep_clip_audio", "clip_audio_mode", "auto_render_360p",
-    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "sticker_reactions", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",

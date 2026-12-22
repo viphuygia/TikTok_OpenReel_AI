@@ -2845,6 +2845,8 @@ def generate_longform_chapter_script(
     dialogue_persona: str = "",
     speaker_a_name: str = "",
     speaker_b_name: str = "",
+    speaker_a_personality: str = "",
+    speaker_b_personality: str = "",
     strict_ai: bool = True,
     cli_vision_caller: Any = None,
     cli_retry_caller: Any = None,
@@ -3209,12 +3211,24 @@ def generate_longform_chapter_script(
             "Hai người bạn/người thân trò chuyện ấm áp khi xem lại hành trình — A gợi chuyện, B phản hồi cảm xúc và hỏi đáp tự nhiên.",
         )
         _exp_spk_a, _exp_spk_b = _resolve_explicit_speaker_names(dialogue_persona, speaker_a_name, speaker_b_name)
+        _spk_a_pers = str(speaker_a_personality or "").strip()[:600]
+        _spk_b_pers = str(speaker_b_personality or "").strip()[:600]
         _persona_txt = str(dialogue_persona or "").strip()
         _lock_cast_rule = (
             f'  * KHÓA CỨNG VAI GIỌNG (CẤM ĐẢO): Speaker "A" (giọng đọc chính) BẮT BUỘC là "{_exp_spk_a or "Người A"}"; '
             f'Speaker "B" (giọng đọc phụ) BẮT BUỘC là "{_exp_spk_b or "Người B"}". '
             'Mọi câu thoại, xưng hô và `"dialogue_cast"` phải giữ đúng thứ tự A và B này.\n'
             if (_exp_spk_a or _exp_spk_b)
+            else ""
+        )
+        _ab_roles = {}
+        if _spk_a_pers:
+            _ab_roles["A"] = {"name": _exp_spk_a or "Người A", "personality": _spk_a_pers}
+        if _spk_b_pers:
+            _ab_roles["B"] = {"name": _exp_spk_b or "Người B", "personality": _spk_b_pers}
+        _ab_personality_line = (
+            f"  * Tính cách & cách nói riêng của A/B: {json.dumps(_ab_roles, ensure_ascii=False)}\n"
+            if _ab_roles
             else ""
         )
         persona_line = (
@@ -3226,6 +3240,7 @@ def generate_longform_chapter_script(
             "- CHẾ ĐỘ KỊCH BẢN ĐỐI THOẠI:\n"
             f"  * Vai diễn cặp đôi: {vibe_duo}\n"
             f"{_lock_cast_rule}"
+            f"{_ab_personality_line}"
             f"{persona_line}"
             '  * CẤM SẾN & CẤM SPAM GỌI TÊN + "ƠI": Tối đa 0–1 lần cả chương được gọi tên/kêu "ơi" (`"Huy ơi"`, `"Vy ơi"`, `"Anh ơi"`, `"Em ơi"`). Hai người đang đi cạnh nhau trò chuyện thật nên KHÔNG gọi tên kiểu diễn kịch ở đầu câu.\n'
             '  * Chỉ thêm lượt đáp khi có chi tiết mới, hỏi điều người xem thực sự muốn biết, hoặc tạo tiếng cười từ tình huống. Bỏ lượt chỉ đồng tình, nhắc lại lời vừa nghe hay bảo người xem chờ cảnh kế.\n'

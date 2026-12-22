@@ -1146,6 +1146,7 @@
                       <input id="auto-speaker-a-name" type="text" oninput="syncSpeakerPersonaInputs()" placeholder="VD: Vy (bà)" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
                     </div>
                     <div id="auto-speaker-a-voice-hint" class="text-[10px] text-zinc-400 truncate"></div>
+                    <input id="auto-speaker-a-personality" type="text" maxlength="600" placeholder="Tính cách / cách nói (tùy chọn)" aria-label="Tính cách nhân vật A" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
                   </div>
                   <!-- Card B -->
                   <div class="rounded-lg bg-zinc-900/70 border border-zinc-800 p-2.5 space-y-2 min-w-0">
@@ -1164,6 +1165,7 @@
                       <input id="auto-speaker-b-name" type="text" oninput="syncSpeakerPersonaInputs()" placeholder="VD: Huy (ông)" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
                     </div>
                     <div id="auto-speaker-b-voice-hint" class="text-[10px] text-zinc-400 truncate"></div>
+                    <input id="auto-speaker-b-personality" type="text" maxlength="600" placeholder="Tính cách / cách nói (tùy chọn)" aria-label="Tính cách nhân vật B" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
                   </div>
                 </div>
                 <!-- Guests C/D (only visible in dialogue mode) -->
@@ -9736,6 +9738,8 @@
         speaker_badge_style: fullCfg.speaker_badge_style || 'arrow_handdrawn',
         speaker_a_name: fullCfg.speaker_a_name || '',
         speaker_b_name: fullCfg.speaker_b_name || '',
+        speaker_a_personality: fullCfg.speaker_a_personality || '',
+        speaker_b_personality: fullCfg.speaker_b_personality || '',
         speaker_a_sticker: fullCfg.speaker_a_sticker || '',
         speaker_b_sticker: fullCfg.speaker_b_sticker || '',
         ...(state.pipelineCategory === 'long_vlog' ? { preserve_longform_script: fullCfg.preserve_longform_script } : {}),
@@ -10112,10 +10116,12 @@
       const saved = (state._charLibraryCache || {})[id];
       if (!saved) return;
       const nameEl = document.getElementById(slot === 'b' ? 'auto-speaker-b-name' : 'auto-speaker-a-name');
+      const persEl = document.getElementById(slot === 'b' ? 'auto-speaker-b-personality' : 'auto-speaker-a-personality');
       const stkEl = document.getElementById(slot === 'b' ? 'auto-speaker-b-sticker' : 'auto-speaker-a-sticker');
       const btnEl = document.getElementById(slot === 'b' ? 'btn-pick-speaker-b-sticker' : 'btn-pick-speaker-a-sticker');
       const voiceEl = document.getElementById(slot === 'b' ? 'auto-secondary-voice' : 'auto-tts-engine');
       if (nameEl && saved.name) nameEl.value = saved.name;
+      if (persEl) persEl.value = saved.personality || '';
       if (stkEl) {
         stkEl.value = saved.sticker || '';
         updateStickerButtonDisplay(btnEl, saved.sticker || '');
@@ -10133,6 +10139,7 @@
 
     async function saveSlotCharacterToLibrary(slot) {
       const name = String(document.getElementById(slot === 'b' ? 'auto-speaker-b-name' : 'auto-speaker-a-name')?.value || '').trim();
+      const personality = String(document.getElementById(slot === 'b' ? 'auto-speaker-b-personality' : 'auto-speaker-a-personality')?.value || '').trim();
       const voice_preset = String(document.getElementById(slot === 'b' ? 'auto-secondary-voice' : 'auto-tts-engine')?.value || '').trim();
       const sticker = String(document.getElementById(slot === 'b' ? 'auto-speaker-b-sticker' : 'auto-speaker-a-sticker')?.value || '').trim();
       const sel = document.getElementById(`char-lib-${slot}`);
@@ -10144,7 +10151,7 @@
       await api('/api/voices/characters/' + id, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, voice_preset, personality: '', sticker }),
+        body: JSON.stringify({ name, voice_preset, personality, sticker }),
       });
       await loadCharacterLibraryOptions(true);
       if (sel) sel.value = id;
@@ -10158,10 +10165,14 @@
         const opt = el.options[el.selectedIndex];
         return (opt ? opt.textContent : el.value).trim();
       };
+      const fmt = (txt) => {
+        if (!txt) return '';
+        return /^(?:🎙️|✨|🎲)/.test(txt) ? txt : `🎙️ ${txt}`;
+      };
       const hA = document.getElementById('auto-speaker-a-voice-hint');
       const hB = document.getElementById('auto-speaker-b-voice-hint');
-      if (hA) hA.textContent = getLabel('auto-tts-engine') ? `🎙️ ${getLabel('auto-tts-engine')}` : '';
-      if (hB) hB.textContent = getLabel('auto-secondary-voice') ? `🎙️ ${getLabel('auto-secondary-voice')}` : '';
+      if (hA) hA.textContent = fmt(getLabel('auto-tts-engine'));
+      if (hB) hB.textContent = fmt(getLabel('auto-secondary-voice'));
     }
 
     function updateDialogueCastMeta() {
@@ -11160,6 +11171,8 @@
         dialogue_guests: basePayload.dialogue_guests,
         speaker_a_name: basePayload.speaker_a_name,
         speaker_b_name: basePayload.speaker_b_name,
+        speaker_a_personality: basePayload.speaker_a_personality,
+        speaker_b_personality: basePayload.speaker_b_personality,
         sticker_reactions: basePayload.sticker_reactions,
         speaker_a_sticker: basePayload.speaker_a_sticker,
         speaker_b_sticker: basePayload.speaker_b_sticker,
@@ -11955,6 +11968,8 @@
         dialogue_guests: readDialogueGuests(),
         speaker_a_name: document.getElementById('auto-speaker-a-name')?.value?.trim() || '',
         speaker_b_name: document.getElementById('auto-speaker-b-name')?.value?.trim() || '',
+        speaker_a_personality: document.getElementById('auto-speaker-a-personality')?.value?.trim() || '',
+        speaker_b_personality: document.getElementById('auto-speaker-b-personality')?.value?.trim() || '',
         speaker_a_sticker: document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '',
         speaker_b_sticker: document.getElementById('auto-speaker-b-sticker')?.value?.trim() || '',
         speaker_badge_style: document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn',
@@ -12109,6 +12124,8 @@
       showDialogueGuests(cfg.dialogue_guests || []);
       setVal('auto-speaker-a-name', cfg.speaker_a_name || '');
       setVal('auto-speaker-b-name', cfg.speaker_b_name || '');
+      setVal('auto-speaker-a-personality', cfg.speaker_a_personality || '');
+      setVal('auto-speaker-b-personality', cfg.speaker_b_personality || '');
       setVal('auto-speaker-a-sticker', cfg.speaker_a_sticker || '');
       setVal('auto-speaker-b-sticker', cfg.speaker_b_sticker || '');
       updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
@@ -13315,6 +13332,8 @@
         for (const [k, id] of [
           ['speaker_a_name', 'auto-speaker-a-name'],
           ['speaker_b_name', 'auto-speaker-b-name'],
+          ['speaker_a_personality', 'auto-speaker-a-personality'],
+          ['speaker_b_personality', 'auto-speaker-b-personality'],
           ['sticker_reactions','auto-sticker-reactions'],
           ['speaker_a_sticker', 'auto-speaker-a-sticker'],
           ['speaker_b_sticker', 'auto-speaker-b-sticker'],
@@ -13781,6 +13800,8 @@
         dialogue_persona: isLongVlog ? (document.getElementById('auto-dialogue-persona')?.value?.trim() || '') : '',
         speaker_a_name: isLongVlog ? (document.getElementById('auto-speaker-a-name')?.value?.trim() || '') : '',
         speaker_b_name: isLongVlog ? (document.getElementById('auto-speaker-b-name')?.value?.trim() || '') : '',
+        speaker_a_personality: isLongVlog ? (document.getElementById('auto-speaker-a-personality')?.value?.trim() || '') : '',
+        speaker_b_personality: isLongVlog ? (document.getElementById('auto-speaker-b-personality')?.value?.trim() || '') : '',
         speaker_a_sticker: isLongVlog ? (document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '') : '',
         speaker_b_sticker: isLongVlog ? (document.getElementById('auto-speaker-b-sticker')?.value?.trim() || '') : '',
         speaker_badge_style: isLongVlog ? (document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn') : 'arrow_handdrawn',

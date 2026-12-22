@@ -12,7 +12,7 @@ EXTRA = {
     "cli_call_limit":{"type":"integer","minimum":1,"maximum":60},
     "creative_brief":TEXT(3000), "must_keep":TEXT(1200), "story_beats":TEXT(1600),
     "avoid":TEXT(800), "dialogue_persona":TEXT(600), "speaker_a_name":TEXT(14),
-    "speaker_b_name":TEXT(14), "vlog_title":TEXT(160),
+    "speaker_b_name":TEXT(14), "speaker_a_personality":TEXT(600), "speaker_b_personality":TEXT(600), "vlog_title":TEXT(160),
     "bgm_volume":{"type":"number","minimum":0,"maximum":1},
     "portrait_landscape_mode":{"type":"string","enum":["auto","fit","center","upper"]},
 }
