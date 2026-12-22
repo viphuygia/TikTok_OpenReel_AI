@@ -14186,11 +14186,27 @@ class SeriesEpisodeSaveInput(BaseModel):
     trailer_hook: str = ""
 
 
+SERIES_STYLE_KEYS = (
+    "content_vibe", "title_style", "subtitle_style", "color_palette",
+    "target_duration_sec", "auto_fit_duration", "close_duration", "quality_preset", "aspect_ratio",
+    "pacing_preset", "cut_pace", "subtitle_lang", "disable_vibe_filter",
+    "bgm_track", "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
+    "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
+    "clip_audio_mode", "insert_title_on_opening",
+)
+SERIES_CAST_KEYS = (
+    "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "dialogue_persona",
+    "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality",
+    "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "sticker_reactions",
+)
+
+
 class SeriesSaveLinksReq(BaseModel):
     shared_brief: str = ""
     series_name: str = ""
     show_series_badge: bool = True
     sync_identity: bool = True
+    sync_cast: bool = False
     identity_cfg: dict[str, Any] = Field(default_factory=dict)
     episodes: list[SeriesEpisodeSaveInput] = Field(default_factory=list)
 
@@ -14592,18 +14608,15 @@ def api_series_save_links(req: SeriesSaveLinksReq):
         cur_cfg["series_ep_index"] = i + 1
         cur_cfg["series_ep_total"] = n_tot
         cur_cfg["show_series_badge"] = bool(req.show_series_badge)
-        if bool(req.sync_identity) and isinstance(req.identity_cfg, dict):
-            for ik in (
-                "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker",
-                "speaker_badge_style", "content_vibe", "title_style", "subtitle_style", "color_palette",
-                "target_duration_sec", "auto_fit_duration", "close_duration", "quality_preset", "aspect_ratio",
-                "pacing_preset", "cut_pace", "subtitle_lang", "disable_vibe_filter",
-                "bgm_track", "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
-                "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
-                "clip_audio_mode", "insert_title_on_opening",
-            ):
-                if ik in req.identity_cfg and req.identity_cfg[ik] is not None:
-                    cur_cfg[ik] = req.identity_cfg[ik]
+        if isinstance(req.identity_cfg, dict):
+            if bool(req.sync_identity):
+                for ik in SERIES_STYLE_KEYS:
+                    if ik in req.identity_cfg and req.identity_cfg[ik] is not None:
+                        cur_cfg[ik] = req.identity_cfg[ik]
+            if bool(req.sync_cast):
+                for ik in SERIES_CAST_KEYS:
+                    if ik in req.identity_cfg and req.identity_cfg[ik] is not None:
+                        cur_cfg[ik] = req.identity_cfg[ik]
         if bool(req.sync_identity) and isinstance(req.identity_cfg, dict) and req.identity_cfg.get("clip_audio_mode"):
             cur_cfg.update(_longform_audio_settings(req.identity_cfg))
         if ep.vlog_title is not None:

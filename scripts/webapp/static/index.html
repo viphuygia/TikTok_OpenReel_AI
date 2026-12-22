@@ -1622,8 +1622,13 @@
             </label>
             <label class="flex items-center gap-2 cursor-pointer text-cyan-200 font-semibold">
               <input id="chk-series-sync-identity" type="checkbox" checked onchange="renderSeriesIdentityPreview()" class="accent-cyan-500" />
-              <span>🎨 Đồng bộ Cấu hình chung &amp; Nhận diện (Thời lượng, 4K/Tỷ lệ, Vibe, Style, Giọng)</span>
+              <span>🎨 Đồng bộ Style &amp; chuẩn xuất (Thời lượng, 4K/Tỷ lệ, Vibe, Màu, Chữ, Nhạc)</span>
             </label>
+            <label class="flex items-center gap-2 cursor-pointer text-amber-200 font-semibold">
+              <input id="chk-series-sync-cast" type="checkbox" onchange="renderSeriesIdentityPreview()" class="accent-amber-500" />
+              <span>🎭 Đồng bộ luôn Giọng đọc &amp; Dàn nhân vật (A/B/C/D, tính cách, sticker)</span>
+            </label>
+            <p class="text-[10px] text-zinc-400">Không ghi đè Brief, tiêu đề, thứ tự clip và Che mặt / Che biển.</p>
           </div>
         </div>
         <div id="series-identity-preview" class="rounded-xl border border-cyan-500/30 bg-cyan-950/20 px-3 py-2 text-[11px] text-cyan-100 leading-relaxed"></div>
@@ -11295,45 +11300,50 @@
       const seriesName = (document.getElementById('series-name-input')?.value || '').trim();
       const showSeriesBadge = document.getElementById('chk-series-show-badge')?.checked !== false;
       const syncIdentity = document.getElementById('chk-series-sync-identity')?.checked !== false;
+      const syncCast = document.getElementById('chk-series-sync-cast')?.checked === true;
       const basePayload = buildCurrentAutoPipelinePayload(false, []);
-      const identityCfg = syncIdentity ? {
-        voice_preset: basePayload.voice_preset,
-        secondary_voice_preset: basePayload.secondary_voice_preset,
-        dual_voice_mode: basePayload.dual_voice_mode,
-        dialogue_persona: basePayload.dialogue_persona,
-        dialogue_guests: basePayload.dialogue_guests,
-        dialogue_cast_balance: basePayload.dialogue_cast_balance || 'hosts_guests',
-        speaker_a_name: basePayload.speaker_a_name,
-        speaker_b_name: basePayload.speaker_b_name,
-        speaker_a_personality: basePayload.speaker_a_personality,
-        speaker_b_personality: basePayload.speaker_b_personality,
-        sticker_reactions: basePayload.sticker_reactions,
-        speaker_a_sticker: basePayload.speaker_a_sticker,
-        speaker_b_sticker: basePayload.speaker_b_sticker,
-        speaker_badge_style: basePayload.speaker_badge_style,
-        content_vibe: basePayload.content_vibe,
-        title_style: basePayload.title_style,
-        subtitle_style: basePayload.subtitle_style,
-        color_palette: basePayload.color_palette,
-        target_duration_sec: basePayload.target_duration_sec,
-        auto_fit_duration: basePayload.auto_fit_duration,
-        close_duration: basePayload.close_duration,
-        quality_preset: basePayload.quality_preset,
-        aspect_ratio: basePayload.aspect_ratio,
-        pacing_preset: basePayload.pacing_preset,
-        cut_pace: basePayload.cut_pace,
-        subtitle_lang: basePayload.subtitle_lang,
-        disable_vibe_filter: basePayload.disable_vibe_filter,
-        bgm_track: basePayload.bgm_track,
-        insert_opening: basePayload.insert_opening,
-        insert_opening_916: basePayload.insert_opening_916,
-        insert_transition_default: basePayload.insert_transition_default,
-        insert_transition_default_916: basePayload.insert_transition_default_916,
-        insert_ending: basePayload.insert_ending,
-        insert_ending_916: basePayload.insert_ending_916,
-        insert_xfade_style: basePayload.insert_xfade_style,
-        insert_title_on_opening: basePayload.insert_title_on_opening,
-      } : {};
+      const identityCfg = {
+        ...(syncCast ? {
+          voice_preset: basePayload.voice_preset,
+          secondary_voice_preset: basePayload.secondary_voice_preset,
+          dual_voice_mode: basePayload.dual_voice_mode,
+          dialogue_persona: basePayload.dialogue_persona,
+          dialogue_guests: basePayload.dialogue_guests,
+          dialogue_cast_balance: basePayload.dialogue_cast_balance || 'hosts_guests',
+          speaker_a_name: basePayload.speaker_a_name,
+          speaker_b_name: basePayload.speaker_b_name,
+          speaker_a_personality: basePayload.speaker_a_personality,
+          speaker_b_personality: basePayload.speaker_b_personality,
+          sticker_reactions: basePayload.sticker_reactions,
+          speaker_a_sticker: basePayload.speaker_a_sticker,
+          speaker_b_sticker: basePayload.speaker_b_sticker,
+          speaker_badge_style: basePayload.speaker_badge_style,
+        } : {}),
+        ...(syncIdentity ? {
+          content_vibe: basePayload.content_vibe,
+          title_style: basePayload.title_style,
+          subtitle_style: basePayload.subtitle_style,
+          color_palette: basePayload.color_palette,
+          target_duration_sec: basePayload.target_duration_sec,
+          auto_fit_duration: basePayload.auto_fit_duration,
+          close_duration: basePayload.close_duration,
+          quality_preset: basePayload.quality_preset,
+          aspect_ratio: basePayload.aspect_ratio,
+          pacing_preset: basePayload.pacing_preset,
+          cut_pace: basePayload.cut_pace,
+          subtitle_lang: basePayload.subtitle_lang,
+          disable_vibe_filter: basePayload.disable_vibe_filter,
+          bgm_track: basePayload.bgm_track,
+          insert_opening: basePayload.insert_opening,
+          insert_opening_916: basePayload.insert_opening_916,
+          insert_transition_default: basePayload.insert_transition_default,
+          insert_transition_default_916: basePayload.insert_transition_default_916,
+          insert_ending: basePayload.insert_ending,
+          insert_ending_916: basePayload.insert_ending_916,
+          insert_xfade_style: basePayload.insert_xfade_style,
+          insert_title_on_opening: basePayload.insert_title_on_opening,
+        } : {}),
+      };
       try {
         const savedSeries = await api('/api/series/save-links', {
           method: 'POST',
@@ -11343,6 +11353,7 @@
             series_name: seriesName,
             show_series_badge: showSeriesBadge,
             sync_identity: syncIdentity,
+            sync_cast: syncCast,
             identity_cfg: identityCfg,
             episodes: arr.map((e) => ({
               project_id: e.project_id,
@@ -11358,7 +11369,7 @@
           const prevId = idx > 0 ? arr[idx - 1].project_id : '';
           state.projConfigMap[ep.project_id] = {
             ...(state.projConfigMap[ep.project_id] || {}),
-            ...(syncIdentity ? identityCfg : {}),
+            ...((syncIdentity || syncCast) ? identityCfg : {}),
             vlog_title: (ep.vlog_title || '').trim(),
             product_note: ep.episode_brief || (state.projConfigMap[ep.project_id]?.product_note || ''),
             prev_project_id: prevId,

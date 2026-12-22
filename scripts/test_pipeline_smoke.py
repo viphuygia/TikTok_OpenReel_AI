@@ -356,6 +356,18 @@ class PipelineSmokeTests(unittest.TestCase):
         window = src[max(0, idx - 160) : idx + len(marker)]
         self.assertIn('"voice_preset": str(getattr(req, "voice_preset", "") or ""),', window)
 
+    def test_series_sync_keys_split_style_and_cast_safely(self):
+        style_k = set(webapp_app.SERIES_STYLE_KEYS)
+        cast_k = set(webapp_app.SERIES_CAST_KEYS)
+        self.assertEqual(style_k & cast_k, set(), "Style and cast keys must be disjoint")
+        self.assertIn("content_vibe", style_k)
+        self.assertIn("voice_preset", cast_k)
+        self.assertIn("dialogue_guests", cast_k)
+        self.assertNotIn("voice_preset", style_k)
+        for protected in ("product_note", "vlog_title", "ordered_clips", "face_blur_enabled", "plate_blur_enabled"):
+            self.assertNotIn(protected, style_k | cast_k)
+        self.assertFalse(webapp_app.SeriesSaveLinksReq().sync_cast)
+
 
 if __name__ == "__main__":
     unittest.main()
