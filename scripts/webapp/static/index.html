@@ -6592,11 +6592,11 @@
                   <button type="button" onclick="saveVoicePersonaRow('${escapeHtml(p.id)}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-600/80 hover:bg-cyan-500 text-[11px] font-medium text-white">💾 Lưu</button>
                 </div>
                 <details class="text-xs text-zinc-300">
-                  <summary class="py-2 cursor-pointer text-cyan-200">Mẫu cảm xúc F5 cho vlog · tùy chọn</summary>
-                  <p>Chọn bản thu khác của cùng người. Để trống để dùng giọng hiện tại. Bấm Lưu ở trên khi chọn xong.</p>
+                  <summary class="py-1.5 cursor-pointer text-zinc-400 hover:text-cyan-200 transition">Tùy chọn cảm xúc nâng cao · mặc định dùng giọng hiện tại${['warm','lively','serious'].some(k=>p.acting?.[k]) ? ' <span class="text-emerald-300">(đã gắn)</span>' : ''}</summary>
+                  <p class="text-[11px] text-zinc-400 mt-1">Chỉ cần chọn khi bạn thu thêm bản khác của cùng người. Một file mẫu tốt đã đủ dùng.</p>
                   ${[['warm','Nhẹ nhàng'],['lively','Vui, bất ngờ'],['serious','Kịch tính']].map(([k,label])=>`
                     <label class="block mt-2">${label}
-                      <select id="vp-${k}-${escapeHtml(p.id)}" class="block w-full min-w-0 min-h-11 bg-zinc-950 border border-zinc-700 rounded-lg text-base">
+                      <select id="vp-${k}-${escapeHtml(p.id)}" class="block w-full min-w-0 min-h-11 sm:min-h-0 sm:py-1.5 bg-zinc-950 border border-zinc-700 rounded-lg text-base sm:text-xs px-2">
                         <option value="">Giọng hiện tại</option>
                         ${profiles.filter(q=>!q.is_default && q.id!==p.id).map(q=>`<option value="${escapeHtml(q.id)}" ${p.acting?.[k]===q.id?'selected':''}>${escapeHtml(q.display_name||q.name)}</option>`).join('')}
                       </select>
