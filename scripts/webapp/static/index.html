@@ -14031,26 +14031,26 @@
       const wrapMode = document.getElementById('wrap-dual-voice-mode');
       if (wrapMode) wrapMode.classList.toggle('hidden', !multi);
       const castHeader = document.getElementById('wrap-cast-header');
-      if (castHeader) castHeader.classList.toggle('hidden', !multi);
+      if (castHeader) castHeader.classList.toggle('hidden', !isLong);
       const abGrid = document.getElementById('wrap-ab-grid');
       if (abGrid) abGrid.classList.toggle('sm:grid-cols-2', isLong);
       const cardA = document.getElementById('card-speaker-a');
       const cardB = document.getElementById('wrap-dual-voice-row');
       for (const el of [cardA, cardB]) {
         if (!el) continue;
-        el.classList.toggle('rounded-lg', multi);
-        el.classList.toggle('bg-zinc-900/70', multi);
-        el.classList.toggle('border', multi);
-        el.classList.toggle('border-zinc-800', multi);
-        el.classList.toggle('p-2.5', multi);
+        el.classList.toggle('rounded-lg', isLong);
+        el.classList.toggle('bg-zinc-900/70', isLong);
+        el.classList.toggle('border', isLong);
+        el.classList.toggle('border-zinc-800', isLong);
+        el.classList.toggle('p-2.5', isLong);
       }
       document.querySelectorAll('.persona-extra-a, .persona-extra-b').forEach((el) => {
-        el.classList.toggle('hidden', !multi);
+        el.classList.toggle('hidden', !isLong);
       });
       const lblA = document.getElementById('lbl-voice-a');
-      if (lblA) lblA.classList.toggle('hidden', multi);
+      if (lblA) lblA.classList.toggle('hidden', isLong);
       const lblB = document.getElementById('lbl-voice-b');
-      if (lblB) lblB.classList.toggle('hidden', multi);
+      if (lblB) lblB.classList.toggle('hidden', isLong);
       const wrapPersonas = document.getElementById('wrap-speaker-personas');
       if (wrapPersonas) wrapPersonas.classList.toggle('hidden', !multi);
       const wrapBadgeStyle = document.getElementById('wrap-speaker-badge-style');
