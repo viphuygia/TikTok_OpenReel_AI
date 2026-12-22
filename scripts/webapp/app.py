@@ -10606,7 +10606,7 @@ def _execute_longform_vlog_pipeline(
         ch_json_path = proj_ws / ("_smoke_chapters.json" if is_smoke_test else "longform_chapters.json")
         ckpt_step3_path = proj_ws / ("_smoke_step3_checkpoint.json" if is_smoke_test else "_lf_step3_checkpoint.json")
         voice_signature = req.model_dump(mode="json", include=_LONGFORM_VOICE_FIELDS)
-        guest_cast = [row.model_dump() for row in req.dialogue_guests]
+        guest_cast = [g.model_dump() for g in _parse_dialogue_guests(req.dialogue_guests)]
         if guest_cast and (
             req.dual_voice_mode != "dialogue" or not req.secondary_voice_preset
             or req.secondary_voice_preset == req.voice_preset
@@ -13330,6 +13330,34 @@ def _longform_audio_settings(data):
     return {"clip_audio_mode": mode, "keep_clip_audio": mode != "off"}
 
 
+def _parse_dialogue_guests(raw: Any) -> list[DialogueGuest]:
+    """Normalize dialogue_guests safely from Pydantic objects, dicts, or legacy stringified lists."""
+    if not raw:
+        return []
+    items = raw
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s or s == "[]":
+            return []
+        try:
+            items = json.loads(s)
+        except Exception:
+            try:
+                import ast as _ast
+                items = _ast.literal_eval(s)
+            except Exception:
+                return []
+    if not isinstance(items, (list, tuple)):
+        return []
+    out: list[DialogueGuest] = []
+    for row in items[:2]:
+        if isinstance(row, DialogueGuest):
+            out.append(row)
+        elif isinstance(row, dict) and row.get("name") and row.get("voice_preset"):
+            out.append(DialogueGuest.model_validate(row))
+    return out
+
+
 def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -> OneClickPipelineReq:
     cfgs = getattr(req, "project_configs", None) or {}
     is_long = _is_long_pipeline_req(req)
@@ -13340,7 +13368,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
-            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
@@ -13369,6 +13397,8 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
                 upd[bf_k] = bool(pc[bf_k])
         if isinstance(pc.get("output_styles"), list):
             upd["output_styles"] = [str(x).strip() for x in pc["output_styles"] if str(x).strip()]
+        if "dialogue_guests" in pc and pc["dialogue_guests"] is not None:
+            upd["dialogue_guests"] = _parse_dialogue_guests(pc["dialogue_guests"])
         if "smoke_test_sec" in pc and pc["smoke_test_sec"] is not None:
             upd["smoke_test_sec"] = float(pc["smoke_test_sec"])
         if "insert_xfade_dur" in pc and pc["insert_xfade_dur"] is not None:

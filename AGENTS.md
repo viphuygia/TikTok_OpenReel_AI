@@ -21,3 +21,12 @@
 - Đầu phiên làm việc mới, đọc [PROJECT_STATE.md](PROJECT_STATE.md) để nắm nhanh trạng thái kiến trúc, commit gần nhất, các file cục bộ không được đụng và hạng mục đang theo dõi.
 - Sau mỗi đợt triển khai có thay đổi tính năng lớn, kiến trúc hoặc quy trình mới, cập nhật lại [PROJECT_STATE.md](PROJECT_STATE.md) trước khi commit.
 - Không tự ý restart server khi đang render và không commit/revert dữ liệu người dùng được liệt kê trong [PROJECT_STATE.md](PROJECT_STATE.md).
+
+## Shift Left (Chốt chặn trước khi commit)
+
+- Khi sửa cấu hình, hàng đợi, retry hoặc pipeline (`app.py`, `longform_vlog.py`, `index.html`), phải kiểm tra trọn vòng đời dữ liệu: **Tạo → `_req_for_project()` → Queue → Thực thi → `lf_meta` → `load-config` → Retry**.
+- Không đưa field `list`/`dict`/Pydantic model (như `dialogue_guests`) vào `str_fields`; không dùng `model_copy(update=...)` bỏ qua kiểm tra kiểu cho dữ liệu từ client/hàng đợi cũ.
+- Pipeline chạy hàng đợi/retry **không được ghi đè ngược** file cấu hình gốc của project (ví dụ `faces.json`); chỉ lưu khi người dùng chủ động chỉnh trên UI.
+- **Bắt buộc chạy trước mọi commit backend/UI:**
+  `.\03_voice_clone\venv\Scripts\python.exe -m unittest scripts/test_pipeline_smoke.py -v`
+  (kèm test chuyên biệt của module đã sửa và kiểm tra Playwright `1280×800`, `390×844`, `320×568` nếu chạm `index.html`).
