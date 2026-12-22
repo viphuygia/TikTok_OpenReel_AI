@@ -1158,7 +1158,7 @@
                   <div class="min-w-0">
                     <label id="lbl-voice-b" for="auto-secondary-voice" class="block text-[11px] text-zinc-200 font-medium mb-1 truncate">🎭 Giọng đọc phụ <span class="text-zinc-400 font-normal">(dẫn đôi / nhóm)</span></label>
                     <div class="flex items-center gap-1.5 min-w-0">
-                      <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi(); onAutoVoiceChanged('b');" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
+                      <select id="auto-secondary-voice" onchange="toggleDualVoiceModeUi(); onAutoVoiceChanged('b');" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 pr-7 py-2 text-base sm:text-xs text-zinc-100 truncate">
                         <option value="" selected>— Tắt (Chỉ dùng 1 giọng chính) —</option>
                         <option value="f5_namminh_local">🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)</option>
                         <option value="f5_hoaimy_local">🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)</option>
@@ -1168,6 +1168,7 @@
                       </select>
                       <button type="button" onclick="previewSelectedVoice('auto-secondary-voice', this)" title="Nghe thử giọng B" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🔊</button>
                     </div>
+                    <p id="auto-missing-voice-warn" class="hidden mt-1 text-[11px] text-amber-300 leading-snug" role="status"></p>
                   </div>
                   <select id="preset-personality-b" aria-label="Mẫu tính cách nhanh cho B" onchange="applyPersonalityPresetToInput(this, 'auto-speaker-b-personality')" class="persona-extra-b hidden w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300">
                     <option value="">🎭 Chọn nhanh mẫu tính cách…</option>
@@ -10509,6 +10510,13 @@
         syncSpeakerPersonaInputs();
       }
       updateSpeakerVoiceHints();
+      const _warnEl = document.getElementById('auto-missing-voice-warn');
+      if (_warnEl) {
+        delete _warnEl.dataset[slot === 'b' ? 'missingB' : 'missingA'];
+        const _parts = [_warnEl.dataset.missingA, _warnEl.dataset.missingB].filter(Boolean);
+        _warnEl.textContent = _parts.join(' · ');
+        _warnEl.classList.toggle('hidden', !_parts.length);
+      }
       if (persistDraft) saveAutoModalDraft();
     }
 
@@ -12244,6 +12252,22 @@
       syncNarrationReviewOption();
       setVal('auto-tts-engine', cfg.voice_preset);
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
+      const _mvWarn = document.getElementById('auto-missing-voice-warn');
+      if (_mvWarn) {
+        const _checkMissing = (id, rawVal, lbl) => {
+          const val = String(rawVal || '').trim();
+          const sel = document.getElementById(id);
+          if (!val || !sel) return '';
+          return Array.from(sel.options).some(o => o.value === val) ? '' : `⚠️ ${lbl} đã lưu (${val.replace(/^f5_profile:/, '')}) không còn trong kho — vui lòng chọn lại`;
+        };
+        const mA = _checkMissing('auto-tts-engine', cfg.voice_preset, 'Giọng chính A');
+        const mB = _checkMissing('auto-secondary-voice', cfg.secondary_voice_preset, 'Giọng phụ B');
+        _mvWarn.dataset.missingA = mA;
+        _mvWarn.dataset.missingB = mB;
+        const _parts = [mA, mB].filter(Boolean);
+        _mvWarn.textContent = _parts.join(' · ');
+        _mvWarn.classList.toggle('hidden', !_parts.length);
+      }
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
       showDialogueGuests(cfg.dialogue_guests || []);
