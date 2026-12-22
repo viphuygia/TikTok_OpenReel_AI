@@ -348,6 +348,14 @@ class PipelineSmokeTests(unittest.TestCase):
         )
         self.assertTrue(any("Lệch nhịp giọng" in w and "D" in w for w in report["warnings"]), report["warnings"])
 
+    def test_saved_lf_cfg_persists_voice_preset(self):
+        src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        marker = '"secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),'
+        idx = src.find(marker)
+        self.assertGreater(idx, 0)
+        window = src[max(0, idx - 160) : idx + len(marker)]
+        self.assertIn('"voice_preset": str(getattr(req, "voice_preset", "") or ""),', window)
+
 
 if __name__ == "__main__":
     unittest.main()

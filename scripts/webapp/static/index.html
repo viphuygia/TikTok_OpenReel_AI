@@ -1202,7 +1202,7 @@
                   </div>
                   <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 min-w-0">
                     <label for="auto-dialogue-cast-balance" class="text-[11px] text-zinc-300 font-medium shrink-0">⚖️ Chia lượt 3–4 người</label>
-                    <select id="auto-dialogue-cast-balance" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100">
+                    <select id="auto-dialogue-cast-balance" onchange="scheduleSaveProjectCastConfig()" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100">
                       <option value="hosts_guests">A/B dẫn chính · C/D khách mời</option>
                       <option value="even">Chia đều · Tất cả cùng dẫn chuyện</option>
                     </select>
@@ -10517,7 +10517,10 @@
         _warnEl.textContent = _parts.join(' · ');
         _warnEl.classList.toggle('hidden', !_parts.length);
       }
-      if (persistDraft) saveAutoModalDraft();
+      if (persistDraft) {
+        saveAutoModalDraft();
+        scheduleSaveProjectCastConfig();
+      }
     }
 
     const PERSONALITY_PRESETS = {
@@ -12252,22 +12255,7 @@
       syncNarrationReviewOption();
       setVal('auto-tts-engine', cfg.voice_preset);
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
-      const _mvWarn = document.getElementById('auto-missing-voice-warn');
-      if (_mvWarn) {
-        const _checkMissing = (id, rawVal, lbl) => {
-          const val = String(rawVal || '').trim();
-          const sel = document.getElementById(id);
-          if (!val || !sel) return '';
-          return Array.from(sel.options).some(o => o.value === val) ? '' : `⚠️ ${lbl} đã lưu (${val.replace(/^f5_profile:/, '')}) không còn trong kho — vui lòng chọn lại`;
-        };
-        const mA = _checkMissing('auto-tts-engine', cfg.voice_preset, 'Giọng chính A');
-        const mB = _checkMissing('auto-secondary-voice', cfg.secondary_voice_preset, 'Giọng phụ B');
-        _mvWarn.dataset.missingA = mA;
-        _mvWarn.dataset.missingB = mB;
-        const _parts = [mA, mB].filter(Boolean);
-        _mvWarn.textContent = _parts.join(' · ');
-        _mvWarn.classList.toggle('hidden', !_parts.length);
-      }
+      _refreshMissingVoiceWarn(cfg.voice_preset, cfg.secondary_voice_preset);
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
       showDialogueGuests(cfg.dialogue_guests || []);
@@ -12360,6 +12348,19 @@
         portrait_landscape_overrides: savedCfg.portrait_landscape_overrides || {},
         close_duration: savedCfg.close_duration ?? base.close_duration ?? true,
         auto_fit_duration: savedCfg.auto_fit_duration !== undefined ? !!savedCfg.auto_fit_duration : !!base.auto_fit_duration,
+        ...(savedCfg.voice_preset ? { voice_preset: savedCfg.voice_preset } : {}),
+        ...(savedCfg.secondary_voice_preset !== undefined ? { secondary_voice_preset: savedCfg.secondary_voice_preset } : {}),
+        ...(savedCfg.dual_voice_mode ? { dual_voice_mode: savedCfg.dual_voice_mode } : {}),
+        ...(savedCfg.dialogue_cast_balance ? { dialogue_cast_balance: savedCfg.dialogue_cast_balance } : {}),
+        ...(savedCfg.dialogue_persona !== undefined ? { dialogue_persona: savedCfg.dialogue_persona } : {}),
+        ...(savedCfg.speaker_a_name !== undefined ? { speaker_a_name: savedCfg.speaker_a_name } : {}),
+        ...(savedCfg.speaker_b_name !== undefined ? { speaker_b_name: savedCfg.speaker_b_name } : {}),
+        ...(savedCfg.speaker_a_personality !== undefined ? { speaker_a_personality: savedCfg.speaker_a_personality } : {}),
+        ...(savedCfg.speaker_b_personality !== undefined ? { speaker_b_personality: savedCfg.speaker_b_personality } : {}),
+        ...(savedCfg.speaker_a_sticker !== undefined ? { speaker_a_sticker: savedCfg.speaker_a_sticker } : {}),
+        ...(savedCfg.speaker_b_sticker !== undefined ? { speaker_b_sticker: savedCfg.speaker_b_sticker } : {}),
+        ...(savedCfg.speaker_badge_style ? { speaker_badge_style: savedCfg.speaker_badge_style } : {}),
+        ...(Array.isArray(savedCfg.dialogue_guests) ? { dialogue_guests: savedCfg.dialogue_guests } : {}),
         ...longformAudio(state.clipAudioSelections[pid], savedCfg, state._globalPipelineDefaults, base),
         face_blur_enabled: hasSavedFp ? !!fpCfg.enabled : false,
         face_blur_mode: (hasSavedFp ? fpCfg.mode : '') || 'blur_selected',
@@ -13468,9 +13469,16 @@
           const el = document.getElementById('longform-overview-hook');
           if (el) el.value = cfg.overview_hook_text || '';
         }
+        if (cfg.voice_preset) {
+          const el = document.getElementById('auto-tts-engine');
+          if (el) el.value = cfg.voice_preset;
+        }
         if (cfg.secondary_voice_preset !== undefined) {
           const el = document.getElementById('auto-secondary-voice');
           if (el) el.value = cfg.secondary_voice_preset || '';
+        }
+        if (typeof _refreshMissingVoiceWarn === 'function') {
+          _refreshMissingVoiceWarn(cfg.voice_preset, cfg.secondary_voice_preset);
         }
         if (cfg.dual_voice_mode) {
           const el = document.getElementById('auto-dual-voice-mode');
@@ -14022,6 +14030,58 @@
         project_configs,
         sync: false,
       };
+    }
+
+    function _refreshMissingVoiceWarn(savedA, savedB) {
+      const _mvWarn = document.getElementById('auto-missing-voice-warn');
+      if (!_mvWarn) return;
+      const _checkMissing = (id, rawVal, lbl) => {
+        const val = String(rawVal || '').trim();
+        const sel = document.getElementById(id);
+        if (!val || !sel) return '';
+        return Array.from(sel.options).some(o => o.value === val)
+          ? ''
+          : `⚠️ ${lbl} đã lưu (${val.replace(/^f5_profile:/, '')}) không còn trong kho — vui lòng chọn lại`;
+      };
+      const mA = _checkMissing('auto-tts-engine', savedA, 'Giọng chính A');
+      const mB = _checkMissing('auto-secondary-voice', savedB, 'Giọng phụ B');
+      _mvWarn.dataset.missingA = mA;
+      _mvWarn.dataset.missingB = mB;
+      const _parts = [mA, mB].filter(Boolean);
+      _mvWarn.textContent = _parts.join(' · ');
+      _mvWarn.classList.toggle('hidden', !_parts.length);
+    }
+
+    let _castSaveTimer = null;
+    function scheduleSaveProjectCastConfig() {
+      if (state.pipelineCategory !== 'long_vlog' || state.editingQueueJob) return;
+      const pid = typeof getActiveModalProjectId === 'function' ? getActiveModalProjectId() : '';
+      if (!pid) return;
+      clearTimeout(_castSaveTimer);
+      _castSaveTimer = setTimeout(async () => {
+        const config = {
+          voice_preset: document.getElementById('auto-tts-engine')?.value || '',
+          secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
+          dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
+          dialogue_cast_balance: document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests',
+          dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
+          speaker_a_name: document.getElementById('auto-speaker-a-name')?.value?.trim() || '',
+          speaker_b_name: document.getElementById('auto-speaker-b-name')?.value?.trim() || '',
+          speaker_a_personality: document.getElementById('auto-speaker-a-personality')?.value?.trim() || '',
+          speaker_b_personality: document.getElementById('auto-speaker-b-personality')?.value?.trim() || '',
+          speaker_a_sticker: document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '',
+          speaker_b_sticker: document.getElementById('auto-speaker-b-sticker')?.value?.trim() || '',
+          speaker_badge_style: document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn',
+          dialogue_guests: typeof readDialogueGuests === 'function' ? readDialogueGuests() : [],
+        };
+        try {
+          await api('/api/longform/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ project_id: pid, config }),
+          });
+        } catch (e) {}
+      }, 450);
     }
 
     function toggleDualVoiceModeUi() {

@@ -11161,6 +11161,7 @@ def _execute_longform_vlog_pipeline(
             "insert_xfade_dur": float(getattr(req, "insert_xfade_dur", 0.5) or 0.5),
             "insert_title_on_opening": bool(getattr(req, "insert_title_on_opening", True)),
             "insert_transition_overrides": dict(getattr(req, "insert_transition_overrides", None) or {}),
+            "voice_preset": str(getattr(req, "voice_preset", "") or ""),
             "secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),
             "dialogue_guests": guest_cast,
             "dialogue_cast_balance": str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
