@@ -1038,7 +1038,13 @@ def get_vibe_editing_profile(
     prof = dict(VIBE_EDITING_PROFILES.get(key) or VIBE_EDITING_PROFILES["outdoor_picnic"])
     p_key = str(pacing_preset or "auto").strip().lower()
     if p_key in PACING_PRESET_OVERRIDES and p_key != "auto":
-        prof.update(PACING_PRESET_OVERRIDES[p_key])
+        pacing = PACING_PRESET_OVERRIDES[p_key]
+        vibe_shot_sec = float(prof["shot_sec"])
+        prof.update(pacing)
+        # Linked cut pace adjusts each vibe's baseline. Explicit cut pace is
+        # resolved separately by vlog_cuts.shot_seconds.
+        balanced_shot_sec = PACING_PRESET_OVERRIDES["balanced"]["shot_sec"]
+        prof["shot_sec"] = round(vibe_shot_sec * pacing["shot_sec"] / balanced_shot_sec, 2)
         prof["pacing_preset"] = p_key
         prof["force_pacing"] = True
     else:
@@ -2505,9 +2511,11 @@ def _build_vibe_director_rules(content_vibe: str, n_chap: int) -> str:
     key = str(content_vibe or "outdoor_picnic").strip()
     if key == "pov_comedy":
         return (
-            "- NHỊP HÀI HƯỚC KHÔNG KHOẢNG LẶNG (POV COMEDY): Viết câu ngắn gọn, tốc độ nhanh, đối thoại nội tâm duyên dáng, KHÔNG viết câu dài lê thê kiểu văn tả cảnh.\n"
-            "- CẤU TRÚC 3 NHỊP MỖI CHƯƠNG: [1. Setup tưởng nghiêm túc] -> [2. Lật kèo / Cà khịa thực tế trong ảnh] -> [3. Punchline câu chốt 5-10 từ thật mặn mà].\n"
-            "- HIỆU ỨNG ÂM THANH (BẮT BUỘC): Chèn 1 đến 2 thẻ `[SFX:vine_boom]`, `[SFX:record_scratch]`, `[SFX:boing]`, hoặc `[SFX:cricket]` NGAY SAU dấu câu chốt của câu bất ngờ (hệ thống tự kích hoạt tiếng động & zoom mặt, KHÔNG đọc thành tiếng).\n"
+            "- POV HÀI: Chọn một tình huống có thật làm mạch chính. Gài kỳ vọng, dùng phản ứng trong hình để bẻ hướng, rồi chốt gọn. "
+            "Có thể gọi lại một chi tiết đầu video ở phần kết nếu cảnh cuối làm nó có nghĩa mới. Không ép mỗi chương phải có một cú chốt.\n"
+            "- ĐỐI ĐÁP: Mỗi người có góc nhìn riêng. Lượt đáp có thể rất ngắn nếu làm thay đổi tình huống. "
+            "Cho hình ảnh hoặc tiếng hiện trường trả lời khi hiệu quả hơn lời kể. Không giải thích lại cú đùa.\n"
+            "- HIỆU ỨNG: Nếu bật SFX, chỉ gắn thẻ ở cú chốt hoặc phản ứng đáng nhấn, theo danh sách âm có sẵn.\n"
         )
     if key == "detective_mystery":
         return (
@@ -2841,6 +2849,7 @@ def generate_longform_chapter_script(
     record_api_call: Any = None,
     keep_original_speech_for_coverage: bool = True,
     words_per_sec: float = 4.6,
+    sfx_level: str = "subtle",
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -2857,6 +2866,12 @@ def generate_longform_chapter_script(
     words_per_chap = max(38, int(round(target_total_words / max(1, n_chap))))
     blocks_per_chap = int(vp_prof.get("blocks_per_chap") or (4 if word_mult >= 1.35 else 2))
     director_rules = _build_vibe_director_rules(content_vibe, n_chap)
+    sfx_rule = (
+        "- SFX TẮT: Bỏ qua mọi gợi ý âm thanh của vibe. Không chèn thẻ [SFX:...] và đặt sfx_transition=none. "
+        "Vẫn dùng được cắt phản ứng, khoảng nghỉ và sticker khi cảnh cần.\n"
+        if sfx_level == "off" else
+        "- SFX: Gợi ý âm thanh của vibe đều là tùy chọn. Chỉ đặt hiệu ứng khi làm rõ phản ứng hoặc chuyển ý.\n"
+    )
     eff_pacing = str(vp_prof.get("pacing_preset") or "auto").strip().lower()
     pacing_prompt_rule = ""
     word_range_hint = "18-28 từ/đoạn"
@@ -3186,8 +3201,6 @@ def generate_longform_chapter_script(
         )
         _exp_spk_a, _exp_spk_b = _resolve_explicit_speaker_names(dialogue_persona, speaker_a_name, speaker_b_name)
         _persona_txt = str(dialogue_persona or "").strip()
-        if _exp_spk_a or _exp_spk_b:
-            _persona_txt = " & ".join([x for x in (_exp_spk_a, _exp_spk_b) if x])
         _lock_cast_rule = (
             f'  * KHÓA CỨNG VAI GIỌNG (CẤM ĐẢO): Speaker "A" (giọng đọc chính) BẮT BUỘC là "{_exp_spk_a or "Người A"}"; '
             f'Speaker "B" (giọng đọc phụ) BẮT BUỘC là "{_exp_spk_b or "Người B"}". '
@@ -3196,13 +3209,14 @@ def generate_longform_chapter_script(
             else ""
         )
         persona_line = (
-            f"  * Nhân vật & xưng hô bắt buộc bám theo: {_persona_txt[:140]}.\n{_lock_cast_rule}"
+            f"  * Nhân vật & xưng hô bắt buộc bám theo: {_persona_txt[:600]}\n"
             if _persona_txt
             else ""
         )
         dialogue_rules = (
             "- CHẾ ĐỘ KỊCH BẢN ĐỐI THOẠI 2 NGƯỜI — ÁP DỤNG CHO MỌI VIBE (BẮT BUỘC TUÂN THỦ):\n"
             f"  * Vai diễn cặp đôi: {vibe_duo}\n"
+            f"{_lock_cast_rule}"
             f"{persona_line}"
             '  * CẤM SẾN & CẤM SPAM GỌI TÊN + "ƠI": Tối đa 0–1 lần cả chương được gọi tên/kêu "ơi" (`"Huy ơi"`, `"Vy ơi"`, `"Anh ơi"`, `"Em ơi"`). Hai người đang đi cạnh nhau trò chuyện thật nên KHÔNG gọi tên kiểu diễn kịch ở đầu câu.\n'
             '  * Chỉ thêm lượt đáp khi có chi tiết mới, hỏi điều người xem thực sự muốn biết, hoặc tạo tiếng cười từ tình huống. Bỏ lượt chỉ đồng tình, nhắc lại lời vừa nghe hay bảo người xem chờ cảnh kế.\n'
@@ -3340,13 +3354,17 @@ def generate_longform_chapter_script(
         "- Chỉ gắn frame_id khi chỉ vào vật hoặc hành động cụ thể. Với lời kể theo Brief, cảm nghĩ hoặc đối đáp, để frame_id trống và cho phép câu chuyện nối qua nhiều cảnh cùng chương.\n"
         "- PHONG CÁCH ĐẠO DIỄN: Nếu Chủ đề/Ghi chú có chỉ định vai diễn đột phá (như Thám tử điều tra, POV Hài hước, Phóng sự kịch tính...), hãy nhập vai TRIỆT ĐỂ giọng điệu đó (đặt câu hỏi bí ẩn, châm biếm duyên dáng hoặc dẫn dắt hồi hộp); nếu không chỉ định thì giữ giọng kể chuyện tự nhiên.\n"
         "- QUYỀN ĐẠO DIỄN TOÀN DIỆN:\n"
-        '  * Bạn tự thiết kế 3-6 `visual_cues` (sticker/chỉ dẫn sáng tạo) mỗi chương xoay vòng đa dạng giữa `pointer` (mũi tên trỏ vào vật thể/bảng hiệu), `route_tracker` (lộ trình đi/bay), `reaction_bubble` (bình luận nổi), `rating_card` (thẻ chấm điểm/thông số vui), `context_note` (ghi chú ngắn); CÓ THỂ đặt tại BẤT KỲ TỌA ĐỘ NÀO TRONG KHUNG HÌNH (`"target_x": 15..85`, `"target_y": 18..72`, `"show_arrow": true`) để chỉ thẳng và giải thích vật thể đang quay (thùng xốp, tô bún, bảng delay, xe VF3...); chọn emoji riêng hợp ngữ cảnh (tránh lạm dụng `✨`), kèm `at_sec` và `duration_sec` (`2.5` đến `5.5` giây).\n'
+        '  * Chỉ thêm `visual_cues` khi giúp người xem bắt kịp tình huống hoặc nhấn phản ứng. '
+        'Chọn `pointer`, `route_tracker`, `reaction_bubble`, `rating_card` hoặc `context_note` tùy cảnh. '
+        'Có thể để danh sách trống. Nếu cần trỏ vật thể, dùng `target_x` (15–85), `target_y` (18–72) và `show_arrow`. '
+        'Ghi `at_sec` và `duration_sec` (2.5–5.5 giây).\n'
         "  * `hold_frame_id`: chọn một ID ảnh trong chương cho hành động quan trọng hoặc kết quả cần giữ lâu hơn. Để trống nếu không cần.\n"
         "  * `chapter_shift_shots` (số nguyên `-2..+2`, Chương 1 luôn `0`): dời ranh giới đầu chương nếu thấy cảnh đầu hiện tại vẫn thuộc diễn biến chương trước.\n"
         "  * `sfx_transition`: chọn hiệu ứng chuyển chương (`whoosh | swoosh_soft | pop | camera_shutter | vine_boom | dramatic_boom | none`).\n"
         "  * `speed_cues`: gợi ý tua nhanh `1.5` đến `2.8` (VD: `[{\"frame_id\": \"F03\", \"speed\": 2.0}]`) CHỈ cho cảnh B-roll không thoại như lái xe/di chuyển dài.\n"
         "  * `punch_zoom_at`: danh sách mốc giây timeline (VD: `[18.5]`) để nhấn zoom đột ngột vào khoảnh khắc hài/bất ngờ ở bất kỳ vibe nào.\n"
         f"{director_rules}"
+        f"{sfx_rule}"
         f"{pacing_prompt_rule}"
         f"{_narration_density_rule}"
         f"{flexible_audio_prompt}"
@@ -7325,9 +7343,16 @@ def choose_story_shots(plan, brief, vibe, vision, check_cancelled):
         if not pairs:
             return 0
         images = tuple(sheet["path"] for sheet in sheets)
+        preference = {
+            "pov_comedy": "Ưu tiên phản ứng, tương phản giữa kỳ vọng và kết quả, hoặc chi tiết có thể dùng để chốt miếng hài.",
+            "vlog_genz": "Ưu tiên hành động dễ đọc ngay, tương tác nhóm và phản ứng nối tiếp.",
+            "creative_internet": "Ưu tiên chi tiết thị giác bất ngờ, chuyển động rõ và hình có thể nối thành màn tiết lộ.",
+            "movie_recap": "Ưu tiên hình làm rõ thay đổi tình huống hoặc kết quả của hành động.",
+        }.get(vibe, "Ưu tiên khoảnh khắc có bố cục rõ và hợp mạch kể.")
         prompt = (
             "Đạo diễn vlog. Mỗi cặp P1A/P1B, P2A/P2B... là hai lựa chọn cho cùng một vị trí. "
-            "Chọn B chỉ khi kể rõ diễn biến, hành động hoặc kết quả hơn A, tránh trùng hình với cảnh bên cạnh. "
+            "Chọn B khi có giá trị kể chuyện theo tiêu chí của vibe và không làm mất diễn biến. Giữ A nếu hai cảnh ngang nhau. "
+            f"{preference} "
             'Trả duy nhất JSON {"use_b":[1,3]} gồm số thứ tự các cặp chọn B. '
             f"Vibe {vibe}. Brief {brief}. Bảng ảnh: " + ", ".join(map(str, images))
         )

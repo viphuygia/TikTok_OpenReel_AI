@@ -121,10 +121,17 @@ class SeriesAndGenzHookTest(unittest.TestCase):
                 series_ep_total=2,
                 show_series_badge=True,
                 cli_vision_caller=fake_cli,
+                dialogue_mode=True,
+                speaker_a_name="Adam",
+                speaker_b_name="Vy",
+                dialogue_persona=("Hai người bình luận như bạn thân. " * 5) + "Vy nói câu chốt ở cuối.",
+                sfx_level="off",
             )
 
         self.assertTrue(captured_prompts)
         prompt = captured_prompts[0]
+        self.assertIn("Vy nói câu chốt ở cuối.", prompt)
+        self.assertIn("SFX TẮT", prompt)
         self.assertIn("HOOK 3–5 GIÂY ĐẦU", prompt)
         self.assertIn("CHUẨN TIÊU ĐỀ SERIES", prompt)
         self.assertIn("TUYỆT ĐỐI KHÔNG viết lặp lại 'TẬP 1:', 'TẬP 2:'", prompt)

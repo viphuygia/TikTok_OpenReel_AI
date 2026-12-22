@@ -5712,6 +5712,8 @@ def api_longform_generate_script(req: LongformGenScriptReq):
         pacing_preset=pacing,
         dialogue_mode=bool(settings.get("secondary_voice_preset") and settings.get("dual_voice_mode") == "dialogue"),
         dialogue_persona=str(settings.get("dialogue_persona") or ""),
+        speaker_a_name=str(settings.get("speaker_a_name") or ""),
+        speaker_b_name=str(settings.get("speaker_b_name") or ""),
         keep_original_speech_for_coverage=(settings.get("clip_audio_mode") == "raw_full" or (
             bool(settings.get("keep_clip_audio")) and settings.get("clip_audio_mode") != "off"
         )),
@@ -5720,6 +5722,7 @@ def api_longform_generate_script(req: LongformGenScriptReq):
         cli_vision_caller=(lambda prompt, images: _longform_cli_request(prompt, images, app_cfg, 240)) if _ai_cli_available() else None,
         preview_dir=ws_dir / "frames" / "longform_preview",
         avoid_title_style=str(prev_cfg.get("last_title_style") or ""),
+        sfx_level=str(settings.get("sfx_level") or "subtle"),
         preferred_title_style=req.title_style,
         preferred_subtitle_style=req.subtitle_style,
         preferred_accent_color=req.accent_color,
@@ -10127,7 +10130,7 @@ def _execute_longform_vlog_pipeline(
             percent=10,
             message="Bước 1/5 (Timeline Vlog): Quét video thô 4K & chia shot highlight theo đúng thứ tự...",
             step_status=(1, "running", "Chia shot Highlight"),
-            log_line=f"[Clip Dài > 90s]{pacing_log} Quét clip 02_video_tho/ & chia nhịp {float(vp_prof.get('shot_sec') or 6.2):.1f}s/cảnh theo thứ tự thời gian...",
+            log_line=f"[Clip Dài > 90s]{pacing_log} Quét clip 02_video_tho/ & chia nhịp {_lf.vlog_cuts.shot_seconds(req.cut_pace, vp_prof):.1f}s/cảnh theo thứ tự thời gian...",
         )
         _check_pipeline_cancelled()
         eff_ordered_names = req.ordered_clips or _load_saved_ordered_clips(proj_root) or None
@@ -10282,6 +10285,15 @@ def _execute_longform_vlog_pipeline(
             try:
                 loaded_plan = json.loads(ckpt_step1_path.read_text(encoding="utf-8-sig"))
                 old_signature = loaded_plan.get("checkpoint_timeline_inputs") if isinstance(loaded_plan, dict) else None
+                old_shot_sec = _lf.PACING_PRESET_OVERRIDES.get(req_pacing, {}).get("shot_sec")
+                if old_shot_sec and _longform_checkpoint_matches(
+                    old_signature, {**timeline_signature, "shot_sec": _lf.vlog_cuts.shot_seconds(
+                        req.cut_pace, {"shot_sec": old_shot_sec},
+                    )}, tr_next_pid,
+                ):
+                    timeline_signature["shot_sec"] = _lf.vlog_cuts.shot_seconds(
+                        req.cut_pace, {"shot_sec": old_shot_sec},
+                    )
                 if (timeline_signature.get("flexible_audio_version") == 3 and isinstance(old_signature, dict)
                         and old_signature.get("flexible_audio_version") in (1, 2)
                         and {**old_signature, "flexible_audio_version": 3} == timeline_signature):
@@ -10682,6 +10694,7 @@ def _execute_longform_vlog_pipeline(
                 speaker_b_name=_step2_spk_b,
                 strict_ai=bool(getattr(req, "strict_ai", True)),
                 words_per_sec=word_rate,
+                sfx_level=req.sfx_level,
                 keep_original_speech_for_coverage=keep_original_for_coverage,
             )
         if locked_plan and req.mcp_mode=="director":

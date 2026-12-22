@@ -9,6 +9,16 @@ import vlog_cuts
 
 
 class VlogCutsTest(unittest.TestCase):
+    def test_linked_turbo_retains_vibe_shot_preferences(self):
+        comedy = vlog.get_vibe_editing_profile("pov_comedy", "turbo")
+        trend = vlog.get_vibe_editing_profile("creative_internet", "turbo")
+        self.assertNotEqual(vlog_cuts.shot_seconds("linked", comedy),
+                            vlog_cuts.shot_seconds("linked", trend))
+        for profile in (comedy, trend):
+            self.assertEqual(vlog_cuts.shot_seconds("slow", profile), 7.0)
+            self.assertEqual(profile["sentence_pause_sec"], 0.15)
+            self.assertEqual(profile["word_multiplier"], 2.75)
+
     def test_overview_sfx_mixes_in_normal_and_flash_modes(self):
         import numpy as np
 

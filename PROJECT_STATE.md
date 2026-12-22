@@ -5,6 +5,13 @@
 
 ---
 
+## Longform · Nhịp cắt theo vibe và lời thoại POV Hài
+
+- Khi nhịp cắt hình chọn Liên kết, preset tiết tấu điều chỉnh tương đối dựa trên độ dài cảnh của vibe. Nhịp cắt hình chọn riêng vẫn có ưu tiên. Ngân sách lời bình và phối âm Flexible V3 dùng logic hiện tại.
+- Tác vụ tiếp tục có thể dùng timeline đã lưu theo nhịp cắt cũ nếu chữ ký nguyên liệu và cấu hình khớp. Lựa chọn góc thay thế có chỉ dẫn riêng cho POV Hài, GenZ, Trend và Recap.
+- Prompt POV Hài ưu tiên tương tác và phản ứng có căn cứ. Mô tả nhân vật gửi tối đa 600 ký tự, bản nháp nhận tên A/B và lượt viết nhận mức SFX. Lời nhắc sticker tùy theo tình huống.
+- Kho Nhân Vật, đối thoại nhóm và các thay đổi MCP tương ứng còn ở kế hoạch. Cần kiểm tra video xuất mới để đánh giá chất lượng sáng tạo.
+
 ## Longform · Lưu chế độ âm gốc và hàng đợi
 
 - Lưu cả clip_audio_mode và keep_clip_audio trong mặc định và longform_config.json. Khi tạo mới, ưu tiên lựa chọn trực tiếp, cấu hình Project rồi mặc định chung. Cờ cũ false giữ tắt âm, true chưa xác định chế độ. Lưu mặc định clip ngắn giữ nguyên cặp cấu hình âm thanh Vlog.
