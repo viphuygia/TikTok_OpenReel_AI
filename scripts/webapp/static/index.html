@@ -1223,7 +1223,11 @@
                 </select>
                 <p id="auto-speaker-badge-help" class="mt-1 text-[11px] text-zinc-400" role="status"></p>
               </div>
-              <div id="wrap-dialogue-persona" class="hidden pt-2 border-t border-zinc-800/80">
+              <div id="wrap-dialogue-persona" class="hidden pt-2 border-t border-zinc-800/80 space-y-2">
+                <label class="flex min-h-11 sm:min-h-0 items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                  <input id="chk-allow-ai-overlap" type="checkbox" class="h-4 w-4 shrink-0 rounded bg-zinc-800 border-zinc-600 accent-indigo-500" />
+                  <span>🗣️ Cho phép chen lời ngắn (cười / phản ứng 1–3 từ)</span>
+                </label>
                 <details id="details-dialogue-persona" class="group">
                   <summary class="cursor-pointer flex items-center justify-between gap-2 text-[11px] text-zinc-300 hover:text-zinc-100 select-none">
                     <span>🗣️ Tùy chỉnh xưng hô / ghi chú thêm</span>
@@ -1336,7 +1340,7 @@
             </div>
             <label id="wrap-longform-motion-zoom" class="hidden flex items-center gap-2 text-amber-200 cursor-pointer sm:col-span-2">
               <input id="chk-longform-motion-zoom" type="checkbox" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
-              <span>🔍 Bật Zoom-in chuyển động (zoompan CPU · Chậm hơn ở 4K)</span>
+              <span>🔍 Bật Zoom động &amp; Punch Zoom (mặc định tắt = giữ nguyên khung gốc)</span>
             </label>
             <div id="wrap-longform-disable-filter" class="hidden min-w-0 sm:col-span-2">
               <label for="longform-color-mode" class="block text-[11px] text-emerald-300 font-medium mb-1">🎨 Màu sắc video</label>
@@ -12102,6 +12106,7 @@
         hide_subtitles: !!document.getElementById('chk-hide-subtitles')?.checked,
         subtitle_lang: document.getElementById('auto-subtitle-lang')?.value || 'vi',
         enable_motion_zoom: !!document.getElementById('chk-longform-motion-zoom')?.checked,
+        allow_ai_overlap: !!document.getElementById('chk-allow-ai-overlap')?.checked,
         disable_vibe_filter: document.getElementById('longform-color-mode').value !== 'vibe',
         disable_flash_shake: document.getElementById('chk-disable-flash-shake')?.checked !== false,
         disclaimer_enabled: !!document.getElementById('chk-disclaimer-enabled')?.checked,
@@ -12262,6 +12267,7 @@
       setChk('chk-hide-subtitles', cfg.hide_subtitles);
       setVal('auto-subtitle-lang', cfg.subtitle_lang || 'vi');
       setChk('chk-longform-motion-zoom', !!cfg.enable_motion_zoom);
+      setChk('chk-allow-ai-overlap', !!cfg.allow_ai_overlap);
       const originalColor = cfg.disable_vibe_filter ?? state._globalPipelineDefaults?.disable_vibe_filter ?? true;
       setVal('longform-color-mode', originalColor ? 'original' : 'vibe');
       setChk('chk-disclaimer-enabled', !!cfg.disclaimer_enabled);
@@ -13821,6 +13827,7 @@
       const hide_subtitles = !!document.getElementById('chk-hide-subtitles')?.checked;
       const subtitle_lang = document.getElementById('auto-subtitle-lang')?.value || 'vi';
       const enable_motion_zoom = isLongVlog ? !!document.getElementById('chk-longform-motion-zoom')?.checked : false;
+      const allow_ai_overlap = isLongVlog ? !!document.getElementById('chk-allow-ai-overlap')?.checked : false;
       const disable_vibe_filter = isLongVlog && document.getElementById('longform-color-mode').value !== 'vibe';
       const disclaimer_enabled = !!document.getElementById('chk-disclaimer-enabled')?.checked;
       const disclaimer_text = document.getElementById('disclaimer-text-input')?.value?.trim() || '';
@@ -13890,6 +13897,7 @@
         hide_subtitles,
         subtitle_lang,
         enable_motion_zoom,
+        allow_ai_overlap,
         disable_vibe_filter,
         disclaimer_enabled,
         disclaimer_text,

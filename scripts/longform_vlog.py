@@ -4764,6 +4764,7 @@ def build_longform_voice_and_srt(
     sentence_dir: Path | None = None,
     sfx_level: str = "subtle",
     save_clean_voice: bool = False,
+    allow_ai_overlap: bool = False,
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
     def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
@@ -5443,7 +5444,15 @@ def build_longform_voice_and_srt(
             baseline.append((int(b_info.get("line") or 0), cursor_t, copy_len / float(sr)))
             _, _, _, _, _emo_turn_gap = _resolve_emotion_prosody(str(b_info.get("emotion") or "neutral"))
             _turn_gap_tail = _emo_turn_gap if dmode == "dialogue" else max(0.40, _emo_turn_gap)
-            cursor_t += (copy_len / float(sr)) + max(min_gap, _turn_gap_tail if (b_idx_c + 1 < len(ch_blocks) and int(ch_blocks[b_idx_c + 1].get("voice_slot") or 0) != cur_slot_c) else min_gap)
+            _next_blk = ch_blocks[b_idx_c + 1] if (b_idx_c + 1 < len(ch_blocks)) else None
+            _diff_spk = _next_blk is not None and int(_next_blk.get("voice_slot") or 0) != cur_slot_c
+            _next_words = len(str((_next_blk or {}).get("text") or "").split())
+            _cur_dur_s = copy_len / float(sr)
+            if allow_ai_overlap and dmode == "dialogue" and _diff_spk and 1 <= _next_words <= 3 and _cur_dur_s >= 1.2:
+                # Subtle overlap on short contextual reactions only (never two long sentences).
+                cursor_t += max(0.25, _cur_dur_s - 0.20)
+            else:
+                cursor_t += _cur_dur_s + max(min_gap, _turn_gap_tail if _diff_spk else min_gap)
 
         fill_lines = {int(block.get("line") or 0) for block in all_blocks if block.get("coverage_window")}
         chapter_matches = visual_matches.get(ch_idx, {})
@@ -8798,7 +8807,7 @@ def render_longform_ffmpeg_vlog(
         (float(w[0]), float(w[1]))
         for w in (cues_dict.get("punch_zooms") or [])
         if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
-    ]
+    ] if enable_motion_zoom else []
     bgm_drop_wins = [
         (float(w[0]), float(w[1]))
         for w in (cues_dict.get("bgm_drops") or [])
@@ -8968,8 +8977,8 @@ def render_longform_ffmpeg_vlog(
             )
             seg_out = (seg_dir / f"seg_{idx:04d}.part.mkv") if seg_cache_dir is not None else seg_final
             color_filter = "null" if disable_vibe_filter else COLOR_PRESET_FILTERS.get(str(color_preset or "natural"), COLOR_PRESET_FILTERS["natural"])
-            _auto_broll_zoom = (not use_zoom) and (not seg.get("has_speech")) and dur >= 3.0 and (idx % 3 == 0) and max(target_w, target_h) <= 2200
-            _eff_zoom = use_zoom or _auto_broll_zoom
+            _auto_broll_zoom = False  # Respect user's Zoom động toggle: OFF = keep raw frame 100% untouched.
+            _eff_zoom = use_zoom
             if has_punch:
                 zoom_expr = f",zoompan=z='min(1.13,1+0.12*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
             elif _eff_zoom and idx % 2 == 1:

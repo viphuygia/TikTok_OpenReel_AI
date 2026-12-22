@@ -1453,6 +1453,7 @@ class OneClickPipelineReq(BaseModel):
     pause_for_narration_review: bool = False
     listen_before_render: bool = False
     enable_motion_zoom: bool = False
+    allow_ai_overlap: bool = False
     disable_vibe_filter: bool = True
     strict_ai: bool = True
     disclaimer_enabled: bool = False
@@ -11228,6 +11229,7 @@ def _execute_longform_vlog_pipeline(
                 keep_original_speech_for_coverage=keep_original_for_coverage,
                 sfx_level=req.sfx_level,
                 save_clean_voice=not (is_smoke_test or is_selective_draft or is_tail_review),
+                allow_ai_overlap=bool(getattr(req, "allow_ai_overlap", False)),
             )
             voice_res = _lf.build_longform_voice_and_srt(
                 chapter_script=ch_script, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **voice_options,
@@ -12088,6 +12090,7 @@ def _execute_longform_vlog_pipeline(
                 "source_audio_cleanup_count": audio_cleanup_count,
                 "bgm_volume": eff_bgm_vol,
                 "enable_motion_zoom": eff_motion_zoom,
+                "allow_ai_overlap": bool(getattr(req, "allow_ai_overlap", False)),
                 "voice_preset": "muted" if req_mute_voice else eff_voice_preset,
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dialogue_guests": spec.get("dialogue_guests", []) if snap else guest_cast,
@@ -12202,6 +12205,7 @@ def _execute_longform_vlog_pipeline(
                 "source_audio_cleanup_count": audio_cleanup_count,
                 "bgm_volume": eff_bgm_vol,
                 "enable_motion_zoom": eff_motion_zoom,
+                "allow_ai_overlap": bool(getattr(req, "allow_ai_overlap", False)),
                 "disable_vibe_filter": disable_vf,
                 "disclaimer_text": eff_disclaimer,
                 "face_blur_enabled": bool(fp_cfg.get("enabled")),
@@ -13348,7 +13352,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "auto_fit_duration", "close_duration", "keep_clip_audio", "auto_render_360p", "draft_skip_privacy", "preserve_longform_script",
             "pause_for_narration_review", "listen_before_render",
             "overview_enabled", "trailer_enabled",
-            "longform_random_mode", "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
+            "longform_random_mode", "mute_voice", "hide_subtitles", "enable_motion_zoom", "allow_ai_overlap", "disable_vibe_filter",
             "disclaimer_enabled",
             "batch_all_scripts", "mix_variants", "mix_engines",
             "preserve_clips", "regenerate_script", "force_tts", "disable_flash_shake",
@@ -14691,7 +14695,7 @@ PIPELINE_DEFAULT_KEYS = (
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "sticker_reactions", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
-    "mute_voice", "hide_subtitles", "enable_motion_zoom", "disable_vibe_filter",
+    "mute_voice", "hide_subtitles", "enable_motion_zoom", "allow_ai_overlap", "disable_vibe_filter",
     "disable_flash_shake", "disclaimer_enabled", "disclaimer_text",
     "overview_enabled", "overview_duration_sec", "overview_mode", "trailer_enabled",
     "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
