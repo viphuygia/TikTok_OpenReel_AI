@@ -13632,6 +13632,9 @@
         if (cfg.disclaimer_enabled !== undefined) {
           document.getElementById('disclaimer-panel')?.classList.toggle('hidden', !cfg.disclaimer_enabled);
         }
+        if (cfg.content_vibe && typeof renderMultiVibeChips === 'function') {
+          renderMultiVibeChips();
+        }
         setVal('auto-expressive-voice-mode', 'vieneu');
         updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
         updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), cfg.speaker_b_sticker || '');
@@ -14202,7 +14205,7 @@
         sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
         sticker_reactions: document.getElementById('auto-sticker-reactions')?.value || 'off',
         bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
-        bgm_volume: parseFloat(document.getElementById('auto-bgm-volume')?.value ?? '0.13'),
+        bgm_volume: (() => { const v = parseFloat(document.getElementById('auto-bgm-volume')?.value ?? '0.13'); return Number.isFinite(v) ? v : 0.13; })(),
         enable_motion_zoom: !!document.getElementById('chk-longform-motion-zoom')?.checked,
         allow_ai_overlap: !!document.getElementById('chk-allow-ai-overlap')?.checked,
         disable_vibe_filter: document.getElementById('longform-color-mode')?.value !== 'vibe',

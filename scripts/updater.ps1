@@ -86,11 +86,13 @@ try {
             Write-Ok "Python packages khong doi -> Bo qua pip install."
         }
         # 4b. Optional expressive voice engine (VieNeu-TTS) — non-fatal so flaky networks never break Update
+        $prevEap = $ErrorActionPreference
         try {
-            & $VenvPy -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('vieneu') else 1)"
+            $ErrorActionPreference = "Continue"
+            & $VenvPy -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('vieneu') else 1)" 2>$null
             if ($LASTEXITCODE -ne 0) {
                 Write-Info "Dang cai goi giong cam xuc VieNeu-TTS (tuy chon, tu du phong F5 neu loi)..."
-                & $VenvPy -m pip install vieneu --no-input
+                & $VenvPy -m pip install vieneu --no-input --disable-pip-version-check
                 if ($LASTEXITCODE -eq 0) {
                     Write-Ok "Da cai VieNeu-TTS thanh cong."
                 } else {
@@ -101,6 +103,8 @@ try {
             }
         } catch {
             Write-Warn "Bo qua cai VieNeu-TTS ($($_.Exception.Message)). App van chay F5-TTS/Edge binh thuong."
+        } finally {
+            $ErrorActionPreference = $prevEap
         }
     }
 
