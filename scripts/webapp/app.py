@@ -5849,7 +5849,8 @@ async def api_upload_project_photo_card(project_id: str, file: UploadFile = File
     ext = Path(orig_name).suffix.lower()
     if ext not in (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"):
         raise HTTPException(status_code=400, detail="Chỉ hỗ trợ ảnh JPG, PNG, WebP hoặc HEIC.")
-    cid = f"pc_{int(time.time() * 1000)}_{secrets.token_hex(2)}"
+    import secrets as _sec
+    cid = f"pc_{int(time.time() * 1000)}_{_sec.token_hex(2)}"
     tmp_src = pc_dir / f"_tmp_{cid}{ext}"
     dst_jpg = pc_dir / f"{cid}.jpg"
     try:
@@ -5900,7 +5901,8 @@ def api_import_project_photo_card(project_id: str, payload: dict[str, Any]):
     ws_dir = proj_root / "04_workspace"
     pc_dir = ws_dir / "photo_cards"
     pc_dir.mkdir(parents=True, exist_ok=True)
-    cid = f"pc_{int(time.time() * 1000)}_{secrets.token_hex(2)}"
+    import secrets as _sec
+    cid = f"pc_{int(time.time() * 1000)}_{_sec.token_hex(2)}"
     dst_jpg = pc_dir / f"{cid}.jpg"
     ext = src_path.suffix.lower()
     if not _save_resized_photo_card(src_path, dst_jpg):
