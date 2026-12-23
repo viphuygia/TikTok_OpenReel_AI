@@ -6432,8 +6432,11 @@ def _context_cues(cues, ch, start, end, density, captions, library, blocked, his
         src = it.get("render_video_url") or it["url"]
         motion = meta.get("motion") or {"pop_shake":"stamp_slam","float_sway":"float_drift","talk_bob":"flip_reveal",
                     "tape_scrapbook":"snapshot","bounce_squash":"bounce_pop"}.get(it["effect"],"bounce_pop")
+        _free_zones = ("top-left", "mid-right", "top-center", "mid-left", "top-right", "lower-mid-right")
+        _pidx = int(history.get("_pos_idx", 0))
         add(t,1.65,dict(variant="free_pop",reactionSrc=src.lstrip("/"),motion=motion,
-                        position="top-left" if history.get("_side")!="top-left" else "top-right"))
+                        position=_free_zones[_pidx % len(_free_zones)]))
+        history["_pos_idx"] = _pidx + 1
         history["_side"]=scheduled[-1][2]["position"]
         history[key]=history["_last"]=t
         used+=1
@@ -6737,6 +6740,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
+                                "ui_v": 4,
                             },
                             f"sticker_{c_idx:02d}_{s_i + 1}.webm",
                             stk_t,
@@ -6870,6 +6874,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
+                                "ui_v": 4,
                             },
                             (f"sticker_reaction_{c_idx:02d}_{s_i + 1}.webm" if cue.get("reactionSrc")
                              else f"sticker_{c_idx:02d}_{s_i + 1}.webm"),

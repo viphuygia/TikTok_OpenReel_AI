@@ -419,7 +419,9 @@ class PipelineSmokeTests(unittest.TestCase):
             [[8.0, 10.0, "một câu bình thường"], [18.0, 20.0, "câu thứ hai"], [28.0, 30.0, "câu thứ ba"], [38.0, 40.0, "câu thứ tư"]],
             lib, [], {}, "pov_comedy",
         )
-        self.assertGreaterEqual(sum(1 for c in meme_out if c.get("reactionSrc")), 2, meme_out)
+        meme_reacts = [c for c in meme_out if c.get("reactionSrc")]
+        self.assertGreaterEqual(len(meme_reacts), 2, meme_out)
+        self.assertGreaterEqual(len({c.get("position") for c in meme_reacts}), 2, meme_reacts)
         # Short deadpan lines (1.55s/sent) must not trigger false speed-skew warning
         report = webapp_app._build_longform_quality_gate(
             req_vibe="pov_comedy",

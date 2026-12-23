@@ -61,8 +61,17 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
       float_drift: 'translate('+sign*(28-56*t)+'px, '+(14-36*t)+'px) rotate('+(-6*sign+12*t*sign)+'deg) scale('+(0.92+0.12*pulse)+')',
     };
     const style: React.CSSProperties = {width:'100%',height:'100%',objectFit:'contain'};
+    const posStyles: Record<string, React.CSSProperties> = {
+      'top-left': { top: isLandscape ? '14%' : '18%', left: motion === 'peek' ? 0 : '5%' },
+      'top-right': { top: isLandscape ? '14%' : '18%', right: motion === 'peek' ? 0 : '5%' },
+      'top-center': { top: isLandscape ? '10%' : '13%', left: '50%', marginLeft: -Math.round(size / 2) },
+      'mid-left': { top: isLandscape ? '36%' : '34%', left: motion === 'peek' ? 0 : '4%' },
+      'mid-right': { top: isLandscape ? '36%' : '34%', right: motion === 'peek' ? 0 : '4%' },
+      'lower-mid-right': { top: isLandscape ? '52%' : '48%', right: isLandscape ? '6%' : '12%' },
+    };
+    const posCss = posStyles[position] || posStyles[left ? 'top-left' : 'top-right'];
     return <AbsoluteFill style={{overflow:'hidden'}}>
-      <div style={{position:'absolute',top:isLandscape?'18%':'21%',[left?'left':'right']:motion==='peek'?0:'6%',
+      <div style={{position:'absolute',...posCss,
         width:size,height:size,opacity:Math.min(1,reveal),transform:micro?transforms.pop:transforms[motion]||transforms.peek,
         filter:'drop-shadow(0 5px 7px rgba(0,0,0,.34))'}}>
         {micro ? <SharedLottieSticker stem={lottieStem} size={size} startFrame={0}/> :
