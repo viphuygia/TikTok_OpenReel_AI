@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$ForceDeps
 )
 
@@ -84,6 +84,23 @@ try {
             Write-Ok "Da cap nhat thu vien Python."
         } else {
             Write-Ok "Python packages khong doi -> Bo qua pip install."
+        }
+        # 4b. Optional expressive voice engine (VieNeu-TTS) — non-fatal so flaky networks never break Update
+        try {
+            & $VenvPy -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('vieneu') else 1)"
+            if ($LASTEXITCODE -ne 0) {
+                Write-Info "Dang cai goi giong cam xuc VieNeu-TTS (tuy chon, tu du phong F5 neu loi)..."
+                & $VenvPy -m pip install vieneu --no-input
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Ok "Da cai VieNeu-TTS thanh cong."
+                } else {
+                    Write-Warn "Chua cai duoc VieNeu-TTS (mang/kho goi). App van chay F5-TTS/Edge binh thuong."
+                }
+            } else {
+                Write-Ok "VieNeu-TTS da san sang -> Bo qua cai dat."
+            }
+        } catch {
+            Write-Warn "Bo qua cai VieNeu-TTS ($($_.Exception.Message)). App van chay F5-TTS/Edge binh thuong."
         }
     }
 

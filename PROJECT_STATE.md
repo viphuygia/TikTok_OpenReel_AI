@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-23 · Tích hợp **VieNeu-TTS v3 Turbo** (`expressive_voice_mode`: `[cười]`, `[thở dài]`, `[hắng giọng]`), `raw_speech_pops` & sửa cắt chữ nhãn nhân vật.
+> **Cập nhật lần cuối:** 2026-12-23 · Chuẩn hóa **VieNeu-TTS v3 Turbo** làm mặc định cho mọi giọng, lưu & nạp lại trọn bộ cấu hình theo từng project, và cài `vieneu` non-fatal trong `updater.ps1`.
 
 ---
+
+## Project Config & Voice · Lưu trọn bộ theo project + VieNeu mặc định + Safe Updater
+
+- **Lưu & nạp lại đầy đủ (`app.py`, `index.html`):** `saved_lf_cfg` (ghi `longform_config.json`), `saveProjectCastConfigNow()` (tự lưu debounce 450ms khi đổi bất kỳ control nào trong `_AUTO_SAVE_PROJECT_IDS`) và `syncLongformProjectsUi()` giờ đồng bộ trọn bộ: vibe, pacing, cut_pace, tỷ lệ khung, bảng màu, title/subtitle/song ngữ, SFX, chuyển cảnh, sticker/kiểu đồ họa/phản ứng, BGM/volume, zoom động, giữ màu gốc, chồng câu AI, tắt giọng/ẩn phụ đề, nhãn cảnh báo, `overview_hook_style`, `raw_speech_pops`, dàn nhân vật A/B/C/D. Project mới chưa có key riêng sẽ kế thừa mặc định chung.
+- **VieNeu-TTS mặc định toàn kho (`longform_vlog.py`, `app.py`, `index.html`):** Đổi `expressive_voice_mode` mặc định sang `"vieneu"`, áp dụng cho cả 11 giọng clone `f5_tts` lẫn 4 giọng `edge_tts` (qua `hybrid_f5_ref`). Bỏ dropdown thừa trên UI (chỉ giữ chip nhỏ). Tự cấm `[cười]` ở vibe/chương trang nghiêm (`cinematic_deep`, `retro_nostalgia`, `docu_natgeo`, đám giỗ/tưởng niệm…) và luôn fallback ngầm sang F5/Edge nếu thiếu `vieneu` hoặc lỗi infer.
+- **Safe Updater (`scripts/updater.ps1`):** Tự kiểm tra và cài `vieneu` dạng **non-fatal** khi máy khác bấm Update (đã có thì bỏ qua 0s; lỗi mạng chỉ cảnh báo `[WARN]` và vẫn hoàn tất Update bình thường).
 
 ## Voice · Giọng cảm xúc tự nhiên (`VieNeu-TTS v3 Turbo`, `expressive_voice_mode`)
 

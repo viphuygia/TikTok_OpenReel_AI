@@ -1117,12 +1117,11 @@
                 </select>
               </div>
               <div id="wrap-expressive-voice-mode" class="hidden min-w-0">
-                <label for="auto-expressive-voice-mode" class="block text-[11px] text-fuchsia-300 font-medium mb-1 truncate">🎭 Giọng cảm xúc tự nhiên (VieNeu-TTS)</label>
-                <select id="auto-expressive-voice-mode" onchange="scheduleSaveProjectCastConfig()" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
-                  <option value="off" selected>Tiêu chuẩn (F5-TTS / Edge giữ nguyên)</option>
-                  <option value="vieneu">✨ Cảm xúc VieNeu (tự thêm [cười] · [thở dài] · [hắng giọng])</option>
-                </select>
-                <p class="text-[11px] text-zinc-400 mt-1">Dùng chính giọng clone hiện có, tự thêm tiếng cười/thở dài mượt mà; tự dự phòng F5 nếu máy chưa cài.</p>
+                <input id="auto-expressive-voice-mode" type="hidden" value="vieneu" />
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-500/10 border border-fuchsia-500/30 text-[11px] text-fuchsia-200">
+                  <span>🎭 Giọng cảm xúc tự động</span>
+                  <span class="text-fuchsia-300/80">(VieNeu-TTS · tự dự phòng F5/Edge)</span>
+                </div>
               </div>
               <div id="wrap-ab-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">
                 <!-- Card A (always present; expands persona controls when secondary voice is enabled) -->
@@ -9856,7 +9855,7 @@
         sticker_style: fullCfg.sticker_style,
         sticker_reactions: fullCfg.sticker_reactions,
         raw_speech_pops: fullCfg.raw_speech_pops || 'auto',
-        expressive_voice_mode: fullCfg.expressive_voice_mode || 'off',
+        expressive_voice_mode: 'vieneu',
         render_engine: fullCfg.render_engine,
         innovation_preset: fullCfg.innovation_preset,
         ...(state.pipelineCategory === 'long_vlog' ? {} : {
@@ -11369,7 +11368,7 @@
           dialogue_persona: basePayload.dialogue_persona,
           dialogue_guests: basePayload.dialogue_guests,
           dialogue_cast_balance: basePayload.dialogue_cast_balance || 'hosts_guests',
-          expressive_voice_mode: basePayload.expressive_voice_mode || 'off',
+          expressive_voice_mode: 'vieneu',
           speaker_a_name: basePayload.speaker_a_name,
           speaker_b_name: basePayload.speaker_b_name,
           speaker_a_personality: basePayload.speaker_a_personality,
@@ -12187,7 +12186,7 @@
         sticker_density: document.getElementById('auto-sticker-density')?.value || 'normal',
         sticker_reactions: document.getElementById('auto-sticker-reactions')?.value || 'off',
         raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
-        expressive_voice_mode: document.getElementById('auto-expressive-voice-mode')?.value || 'off',
+        expressive_voice_mode: 'vieneu',
         sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
         visual_theme: document.getElementById('auto-badge-theme')?.value || 'auto',
         bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
@@ -12359,7 +12358,7 @@
       setVal('auto-sticker-density', cfg.sticker_density);
       setVal('auto-sticker-reactions',cfg.sticker_reactions||'off');
       setVal('auto-raw-speech-pops', cfg.raw_speech_pops || 'auto');
-      setVal('auto-expressive-voice-mode', cfg.expressive_voice_mode || 'off');
+      setVal('auto-expressive-voice-mode', 'vieneu');
       setVal('auto-sticker-style', cfg.sticker_style || 'ai_director_rich');
       setVal('auto-badge-theme', cfg.visual_theme);
       setVal('auto-bgm-track', cfg.bgm_track);
@@ -13587,21 +13586,53 @@
           if (el) el.value = cfg.dialogue_persona || '';
         }
         for (const [k, id] of [
+          ['aspect_ratio', 'auto-aspect-ratio'],
+          ['content_vibe', 'auto-content-vibe'],
+          ['pacing_preset', 'auto-pacing-preset'],
+          ['cut_pace', 'auto-cut-pace'],
+          ['title_style', 'longform-title-style'],
+          ['subtitle_style', 'longform-subtitle-style'],
+          ['subtitle_lang', 'auto-subtitle-lang'],
+          ['sfx_level', 'auto-sfx-level'],
+          ['transition_level', 'auto-transition-level'],
+          ['sticker_density', 'auto-sticker-density'],
+          ['sticker_style', 'auto-sticker-style'],
+          ['bgm_track', 'auto-bgm-track'],
           ['speaker_a_name', 'auto-speaker-a-name'],
           ['speaker_b_name', 'auto-speaker-b-name'],
           ['speaker_a_personality', 'auto-speaker-a-personality'],
           ['speaker_b_personality', 'auto-speaker-b-personality'],
-          ['sticker_reactions','auto-sticker-reactions'],
+          ['sticker_reactions', 'auto-sticker-reactions'],
           ['raw_speech_pops', 'auto-raw-speech-pops'],
-          ['expressive_voice_mode', 'auto-expressive-voice-mode'],
           ['speaker_a_sticker', 'auto-speaker-a-sticker'],
           ['speaker_b_sticker', 'auto-speaker-b-sticker'],
+          ['disclaimer_text', 'disclaimer-text-input'],
+        ]) {
+          if (cfg[k] !== undefined && cfg[k] !== null && cfg[k] !== '') {
+            const el = document.getElementById(id);
+            if (el) el.value = String(cfg[k]);
+          }
+        }
+        if (cfg.disable_vibe_filter !== undefined) {
+          const cmEl = document.getElementById('longform-color-mode');
+          if (cmEl) cmEl.value = cfg.disable_vibe_filter ? 'original' : 'vibe';
+        }
+        for (const [k, id] of [
+          ['enable_motion_zoom', 'chk-longform-motion-zoom'],
+          ['allow_ai_overlap', 'chk-allow-ai-overlap'],
+          ['mute_voice', 'chk-mute-voice'],
+          ['hide_subtitles', 'chk-hide-subtitles'],
+          ['disclaimer_enabled', 'chk-disclaimer-enabled'],
         ]) {
           if (cfg[k] !== undefined) {
             const el = document.getElementById(id);
-            if (el) el.value = cfg[k] || '';
+            if (el) el.checked = !!cfg[k];
           }
         }
+        if (cfg.disclaimer_enabled !== undefined) {
+          document.getElementById('disclaimer-panel')?.classList.toggle('hidden', !cfg.disclaimer_enabled);
+        }
+        setVal('auto-expressive-voice-mode', 'vieneu');
         updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
         updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), cfg.speaker_b_sticker || '');
         syncPersonalityPresetSelect(document.getElementById('preset-personality-a'), document.getElementById('auto-speaker-a-personality')?.value || '');
@@ -14033,7 +14064,7 @@
         sticker_density: !isLongVlog && ['subtle','meme'].includes(sticker_density)?'normal':sticker_density,
         sticker_reactions: document.getElementById('auto-sticker-reactions').value,
         raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
-        expressive_voice_mode: document.getElementById('auto-expressive-voice-mode')?.value || 'off',
+        expressive_voice_mode: 'vieneu',
         sticker_style,
         mute_voice,
         hide_subtitles,
@@ -14157,11 +14188,35 @@
       const pid = typeof getActiveModalProjectId === 'function' ? getActiveModalProjectId() : '';
       if (!pid) return;
       const config = {
+        aspect_ratio: document.getElementById('auto-aspect-ratio')?.value || '16:9',
+        content_vibe: document.getElementById('auto-content-vibe')?.value || '',
+        pacing_preset: document.getElementById('auto-pacing-preset')?.value || 'auto',
+        cut_pace: document.getElementById('auto-cut-pace')?.value || 'linked',
+        color_palette: document.getElementById('longform-color-palette')?.value || 'auto',
+        title_style: document.getElementById('longform-title-style')?.value || 'auto',
+        subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
+        subtitle_lang: document.getElementById('auto-subtitle-lang')?.value || 'vi',
+        sfx_level: document.getElementById('auto-sfx-level')?.value || 'auto',
+        transition_level: document.getElementById('auto-transition-level')?.value || 'gentle',
+        sticker_density: document.getElementById('auto-sticker-density')?.value || 'normal',
+        sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
+        sticker_reactions: document.getElementById('auto-sticker-reactions')?.value || 'off',
+        bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
+        bgm_volume: parseFloat(document.getElementById('auto-bgm-volume')?.value ?? '0.13'),
+        enable_motion_zoom: !!document.getElementById('chk-longform-motion-zoom')?.checked,
+        allow_ai_overlap: !!document.getElementById('chk-allow-ai-overlap')?.checked,
+        disable_vibe_filter: document.getElementById('longform-color-mode')?.value !== 'vibe',
+        mute_voice: !!document.getElementById('chk-mute-voice')?.checked,
+        hide_subtitles: !!document.getElementById('chk-hide-subtitles')?.checked,
+        disclaimer_enabled: !!document.getElementById('chk-disclaimer-enabled')?.checked,
+        disclaimer_text: document.getElementById('disclaimer-text-input')?.value?.trim() || '',
+        overview_hook_style: document.getElementById('longform-overview-hook-style')?.value || 'auto',
+        opening_catchphrase: document.getElementById('longform-opening-catchphrase')?.value?.trim() || '',
         voice_preset: document.getElementById('auto-tts-engine')?.value || '',
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
         dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
         dialogue_cast_balance: document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests',
-        expressive_voice_mode: document.getElementById('auto-expressive-voice-mode')?.value || 'off',
+        expressive_voice_mode: 'vieneu',
         dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
         speaker_a_name: document.getElementById('auto-speaker-a-name')?.value?.trim() || '',
         speaker_b_name: document.getElementById('auto-speaker-b-name')?.value?.trim() || '',
@@ -14180,11 +14235,29 @@
           body: JSON.stringify({ project_id: pid, config }),
         });
         if (state.projConfigMap?.[pid]) Object.assign(state.projConfigMap[pid], config);
-        if (showToast) toast(`✅ Đã lưu dàn nhân vật & giọng cho project ${pid}`, 'success');
+        if (showToast) toast(`✅ Đã lưu toàn bộ cấu hình cho project ${pid}`, 'success');
       } catch (e) {
-        if (showToast) toast('Chưa lưu được cấu hình nhân vật cho project.', 'error');
+        if (showToast) toast('Chưa lưu được cấu hình cho project.', 'error');
       }
     }
+
+    // Auto-save per-project settings when any tracked control changes in long_vlog mode
+    const _AUTO_SAVE_PROJECT_IDS = new Set([
+      'auto-aspect-ratio', 'auto-content-vibe', 'auto-pacing-preset', 'auto-cut-pace',
+      'longform-color-palette', 'longform-color-mode', 'longform-title-style', 'longform-subtitle-style',
+      'auto-subtitle-lang', 'auto-sfx-level', 'auto-transition-level', 'auto-sticker-density',
+      'auto-sticker-style', 'auto-sticker-reactions', 'auto-raw-speech-pops', 'auto-bgm-track',
+      'auto-bgm-volume', 'chk-longform-motion-zoom', 'chk-allow-ai-overlap', 'chk-mute-voice',
+      'chk-hide-subtitles', 'chk-disclaimer-enabled', 'disclaimer-text-input',
+      'longform-overview-hook-style', 'longform-opening-catchphrase',
+    ]);
+    document.addEventListener('change', (ev) => {
+      if (state.pipelineCategory !== 'long_vlog' || state.editingQueueJob) return;
+      const el = ev.target;
+      if (el && el.id && _AUTO_SAVE_PROJECT_IDS.has(el.id)) {
+        scheduleSaveProjectCastConfig();
+      }
+    });
 
     let _castSaveTimer = null;
     function scheduleSaveProjectCastConfig() {

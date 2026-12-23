@@ -1378,7 +1378,7 @@ class OneClickPipelineReq(BaseModel):
     dialogue_persona: str = ""
     dialogue_guests: list[DialogueGuest] = Field(default_factory=list, max_length=2)
     dialogue_cast_balance: Literal["hosts_guests", "even"] = "hosts_guests"
-    expressive_voice_mode: Literal["off", "vieneu"] = "off"
+    expressive_voice_mode: Literal["off", "vieneu"] = "vieneu"
     speaker_a_name: str = ""
     speaker_b_name: str = ""
     speaker_a_personality: str = Field(default="", max_length=600)
@@ -10364,7 +10364,7 @@ def _execute_longform_vlog_pipeline(
                 phonetic_overrides=snap_lf_cfg.get("phonetic_overrides") or "",
                 sfx_level=spec.get("sfx_level") or snap_lf_cfg.get("sfx_level") or "subtle",
                 content_vibe=eff_vibe, pacing_preset=eff_pacing, cancel_event=PIPELINE_CANCEL_EVENT,
-                expressive_voice_mode=str(spec.get("expressive_voice_mode") or snap_lf_cfg.get("expressive_voice_mode") or "off"),
+                expressive_voice_mode=str(spec.get("expressive_voice_mode") or snap_lf_cfg.get("expressive_voice_mode") or "vieneu"),
             )
             eff_audio_cues = rebuilt.get("audio_cues")
             narration_coverage = rebuilt.get("narration_coverage")
@@ -10943,7 +10943,7 @@ def _execute_longform_vlog_pipeline(
                 hook_style=str(getattr(req, "overview_hook_style", "auto") or "auto"),
                 opening_catchphrase=str(getattr(req, "opening_catchphrase", "") or "").strip(),
                 raw_speech_pops=str(getattr(req, "raw_speech_pops", "auto") or "auto"),
-                expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "off") or "off"),
+                expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
                 trailer_enabled=bool(tr_clips),
                 trailer_hook_text=tr_hook_in,
                 next_project_title=next_proj_title,
@@ -11139,6 +11139,23 @@ def _execute_longform_vlog_pipeline(
             "listen_before_render": req.listen_before_render,
             "last_title_style": str(vd_saved.get("title_style") or ""),
             "last_subtitle_style": str(vd_saved.get("subtitle_style") or ""),
+            "title_style": str(getattr(req, "title_style", "auto") or "auto"),
+            "subtitle_style": str(getattr(req, "subtitle_style", "auto") or "auto"),
+            "subtitle_lang": str(getattr(req, "subtitle_lang", "vi") or "vi"),
+            "sfx_level": str(getattr(req, "sfx_level", "auto") or "auto"),
+            "transition_level": str(getattr(req, "transition_level", "gentle") or "gentle"),
+            "sticker_density": str(getattr(req, "sticker_density", "normal") or "normal"),
+            "sticker_style": str(getattr(req, "sticker_style", "ai_director_rich") or "ai_director_rich"),
+            "sticker_reactions": str(getattr(req, "sticker_reactions", "off") or "off"),
+            "bgm_track": str(getattr(req, "bgm_track", "auto_ai") or "auto_ai"),
+            "bgm_volume": float(getattr(req, "bgm_volume", 0.13) if getattr(req, "bgm_volume", None) is not None else 0.13),
+            "enable_motion_zoom": bool(getattr(req, "enable_motion_zoom", False)),
+            "disable_vibe_filter": bool(getattr(req, "disable_vibe_filter", False)),
+            "allow_ai_overlap": bool(getattr(req, "allow_ai_overlap", False)),
+            "mute_voice": bool(getattr(req, "mute_voice", False)),
+            "hide_subtitles": bool(getattr(req, "hide_subtitles", False)),
+            "disclaimer_enabled": bool(getattr(req, "disclaimer_enabled", False)),
+            "disclaimer_text": str(getattr(req, "disclaimer_text", "") or ""),
             "color_palette": req_cp,
             "overview_enabled": ov_enabled,
             "overview_duration_sec": ov_dur_sec,
@@ -11175,7 +11192,7 @@ def _execute_longform_vlog_pipeline(
             "secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),
             "dialogue_guests": guest_cast,
             "dialogue_cast_balance": str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
-            "expressive_voice_mode": str(getattr(req, "expressive_voice_mode", "off") or "off"),
+            "expressive_voice_mode": str(getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
             "dual_voice_mode": str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter"),
             "dialogue_persona": str(getattr(req, "dialogue_persona", "") or ""),
             "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
@@ -11365,7 +11382,7 @@ def _execute_longform_vlog_pipeline(
                 sfx_level=req.sfx_level,
                 save_clean_voice=not (is_smoke_test or is_selective_draft or is_tail_review),
                 allow_ai_overlap=bool(getattr(req, "allow_ai_overlap", False)),
-                expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "off") or "off"),
+                expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
             )
             voice_res = _lf.build_longform_voice_and_srt(
                 chapter_script=ch_script, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **voice_options,
@@ -12261,7 +12278,7 @@ def _execute_longform_vlog_pipeline(
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dialogue_guests": spec.get("dialogue_guests", []) if snap else guest_cast,
                 "dialogue_cast_balance": str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
-                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "off") or "off"),
+                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
                 "dual_voice_mode": eff_dual_mode,
                 "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
                 "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
@@ -12335,7 +12352,7 @@ def _execute_longform_vlog_pipeline(
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dialogue_guests": spec.get("dialogue_guests", []) if snap else guest_cast,
                 "dialogue_cast_balance": str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
-                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "off") or "off"),
+                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
                 "dual_voice_mode": eff_dual_mode,
                 "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
                 "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
@@ -12379,7 +12396,7 @@ def _execute_longform_vlog_pipeline(
                 "bgm_volume": eff_bgm_vol,
                 "enable_motion_zoom": eff_motion_zoom,
                 "allow_ai_overlap": bool(getattr(req, "allow_ai_overlap", False)),
-                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "off") or "off"),
+                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
                 "disable_vibe_filter": disable_vf,
                 "disclaimer_text": eff_disclaimer,
                 "face_blur_enabled": bool(fp_cfg.get("enabled")),
@@ -17063,7 +17080,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     sfx_level=spec.get("sfx_level") or saved_voice_config.get("sfx_level") or "subtle",
                     content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
                     pacing_preset=str(spec.get("pacing_preset") or "auto"),
-                    expressive_voice_mode=str(spec.get("expressive_voice_mode") or saved_voice_config.get("expressive_voice_mode") or "off"),
+                    expressive_voice_mode=str(spec.get("expressive_voice_mode") or saved_voice_config.get("expressive_voice_mode") or "vieneu"),
                     cancel_event=PIPELINE_CANCEL_EVENT,
                 )
                 eff_voice_wav = tweak_wav

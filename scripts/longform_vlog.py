@@ -2897,7 +2897,7 @@ def generate_longform_chapter_script(
     dialogue_cast_balance: str = "hosts_guests",
     opening_catchphrase: str = "",
     raw_speech_pops: str = "auto",
-    expressive_voice_mode: str = "off",
+    expressive_voice_mode: str = "vieneu",
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -3101,11 +3101,21 @@ def generate_longform_chapter_script(
             + ("làm mở đầu tự nhiên cho `overview_hook` rồi nối thẳng vào tình huống chính. " if overview_enabled else "làm mở đầu tự nhiên cho câu đầu tiên Chương 1 rồi nối thẳng vào tình huống chính. ")
             + "KHÔNG lặp lại câu này ở các chương sau.\n"
         )
-    if str(expressive_voice_mode or "off").strip().lower() == "vieneu":
-        extra_teaser_rules += (
-            "- CHẾ ĐỘ GIỌNG CẢM XÚC VIENEU: bạn được phép chèn tự nhiên 3 thẻ `[cười]`, `[thở dài]`, `[hắng giọng]` "
-            "vào đúng điểm nhấn hài/bất lực/mở lời (tối đa 1 thẻ mỗi 2–3 câu để thật đời, KHÔNG spam và KHÔNG tự bịa thẻ khác ngoài 3 thẻ này).\n"
+    if str(expressive_voice_mode or "vieneu").strip().lower() != "off":
+        _serious_emo = bool(
+            str(content_vibe or "").strip() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo")
+            or re.search(r"đám giỗ|đám tang|tưởng niệm|tang lễ|qua đời|mất mát|chia buồn|trang nghiêm|funeral|condolence", str(topic or ""), re.IGNORECASE)
         )
+        if _serious_emo:
+            extra_teaser_rules += (
+                "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (BỐI CẢNH TRANG NGHIÊM / TRẦM): TUYỆT ĐỐI KHÔNG dùng `[cười]`. "
+                "Chỉ được dùng `[thở dài]` hoặc `[hắng giọng]` rất tiết chế khi thật sự hợp cảm xúc.\n"
+            )
+        else:
+            extra_teaser_rules += (
+                "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (VIENEU-TTS): bạn được phép chèn tự nhiên 3 thẻ `[cười]`, `[thở dài]`, `[hắng giọng]` "
+                "vào đúng điểm nhấn hài/bất lực/mở lời (tối đa 1 thẻ mỗi 2–3 câu để thật đời, KHÔNG spam và KHÔNG tự bịa thẻ khác ngoài 3 thẻ này).\n"
+            )
     if trailer_enabled:
         next_ctx = ""
         if next_project_title or next_project_brief:
@@ -4943,7 +4953,7 @@ def build_longform_voice_and_srt(
     sfx_level: str = "subtle",
     save_clean_voice: bool = False,
     allow_ai_overlap: bool = False,
-    expressive_voice_mode: str = "off",
+    expressive_voice_mode: str = "vieneu",
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
     def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
@@ -5005,7 +5015,15 @@ def build_longform_voice_and_srt(
     f5_model = None
     vieneu_model = None
     vieneu_unavailable = False
-    _eff_expr_mode = "vieneu" if str(expressive_voice_mode or "off").strip().lower() == "vieneu" else "off"
+    _eff_expr_mode = "off" if str(expressive_voice_mode or "vieneu").strip().lower() == "off" else "vieneu"
+    _is_serious_voice_ctx = bool(
+        str(content_vibe or "").strip() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo")
+        or re.search(
+            r"đám giỗ|đám tang|tưởng niệm|tang lễ|qua đời|mất mát|chia buồn|trang nghiêm|funeral|condolence",
+            str(chapter_script.get("video_title") or ""),
+            re.IGNORECASE,
+        )
+    )
     _vieneu_auto_tag_countdown = 0
 
     def _ensure_vieneu_model() -> Any:
@@ -5289,16 +5307,26 @@ def build_longform_voice_and_srt(
         s_edge_rate = _shift_edge_param(str(s_cfg["edge_rate"]), rate_delta, "%", -18, 22)
         s_edge_pitch = _shift_edge_param(str(s_preset.get("edge_pitch") or "+0Hz"), pitch_delta, "Hz", -8, 8)
         s_f5_speed = round(max(0.80, min(1.36, float(s_cfg["f5_speed"]) + speed_delta)), 3)
+        if _eff_expr_mode == "vieneu" and not vieneu_unavailable and s_engine in ("f5_tts", "edge_tts"):
+            vn_ref = None
+            if s_engine == "f5_tts":
+                mood = {"chill": "warm", "sigh": "warm", "excited": "lively", "amused": "lively",
+                        "surprised": "lively", "dramatic": "serious"}.get(norm_emo)
+                alternate = s_cfg["acting"].get(mood)
+                vn_ref = _resolve_ref_audio_path(alternate) if alternate else None
+                if vn_ref is None:
+                    vn_ref = _resolve_ref_audio_path(s_preset.get("ref_audio"))
+            else:
+                vn_ref = _resolve_ref_audio_path(s_cfg.get("hybrid_f5_ref"))
+            vn_txt = spoken_emo_txt or sent_txt
+            if _is_serious_voice_ctx:
+                vn_txt = re.sub(r"\[(?:cười|cuoi|chuckle)\]", "", vn_txt, flags=re.IGNORECASE).strip()
+            if vn_ref is not None and _run_vieneu_infer(vn_txt, out_w, vn_ref, emotion=norm_emo, delivery=delivery):
+                return True
         if s_engine == "f5_tts":
             mood = {"chill":"warm","sigh":"warm","excited":"lively","amused":"lively",
                     "surprised":"lively","dramatic":"serious"}.get(norm_emo)
             alternate = s_cfg["acting"].get(mood)
-            if _eff_expr_mode == "vieneu" and not vieneu_unavailable:
-                vn_ref = _resolve_ref_audio_path(alternate) if alternate else None
-                if vn_ref is None:
-                    vn_ref = _resolve_ref_audio_path(s_preset.get("ref_audio"))
-                if vn_ref is not None and _run_vieneu_infer(spoken_emo_txt or sent_txt, out_w, vn_ref, emotion=norm_emo, delivery=delivery):
-                    return True
             ref_pair = _ensure_f5_model_and_ref(alternate) if alternate else None
             if ref_pair is None:
                 ref_pair = _ensure_f5_model_and_ref(s_preset.get("ref_audio"))
@@ -5477,11 +5505,13 @@ def build_longform_voice_and_srt(
                     elif delivery == "normal" and sentence_emotion == "surprised" and len(s_disp.split()) <= 8:
                         sentence_delivery = "strong"
                     if _eff_expr_mode == "vieneu":
+                        if _is_serious_voice_ctx:
+                            s_speak_emo = re.sub(r"\[(?:cười|cuoi|chuckle)\]", "", s_speak_emo, flags=re.IGNORECASE).strip()
                         if _ve.VIENEU_EMOTION_TAG_RE.search(s_speak_emo):
                             _vieneu_auto_tag_countdown = 3
                         elif _vieneu_auto_tag_countdown > 0:
                             _vieneu_auto_tag_countdown -= 1
-                        elif sentence_emotion == "amused" and len(s_disp.split()) >= 4:
+                        elif not _is_serious_voice_ctx and sentence_emotion == "amused" and len(s_disp.split()) >= 4:
                             s_speak_emo = f"{s_speak_emo.rstrip('.!?')} [cười]."
                             _vieneu_auto_tag_countdown = 3
                         elif sentence_emotion == "sigh" and len(s_disp.split()) >= 4:
