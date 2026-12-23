@@ -6300,6 +6300,26 @@ _BUILTIN_REACTION_SEEDS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
     ("1f60e.webp", ("ngầu", "tỉnh bơ", "sang", "thảm đỏ", "hoa khôi", "xịn"), "flip_reveal", "reaction"),
     ("1f928.webp", ("ủa", "khoan", "nghi", "lạ", "kỳ", "thật không"), "flip_reveal", "reaction"),
     ("2764_fe0f.webp", ("thương", "yêu", "ấm áp", "gắn kết", "thân", "quý"), "float_drift", "reaction"),
+    ("1f389.webp", ("tiệc", "yep", "chúc mừng", "tăng hai", "vào tiệc", "khai màn"), "bounce_pop", "reaction"),
+    ("1f973.webp", ("quẩy", "đêm nay", "xuyên đêm", "sung", "hết mình", "bung"), "bounce_pop", "meme"),
+    ("1f485.webp", ("lên đồ", "làm đẹp", "make up", "makeup", "làm tóc", "son", "đầm"), "flip_reveal", "reaction"),
+    ("1f483.webp", ("đầm đỏ", "xoay", "tạo dáng", "sảnh", "nhảy", "slay"), "float_drift", "reaction"),
+    ("1f634.webp", ("ngủ", "buồn ngủ", "sáng ra", "mệt", "ngủ sớm", "xỉu"), "float_drift", "reaction"),
+    ("1f635.webp", ("choáng", "say", "gãy", "chóng mặt", "toang", "bất ổn"), "stamp_slam", "meme"),
+    ("1f974.webp", ("say", "xỉn", "lâng lâng", "uống", "chai", "nhậu"), "stamp_slam", "meme"),
+    ("1f92d.webp", ("bí mật", "drama", "bóc", "lộ", "suỵt", "ngại"), "flip_reveal", "meme"),
+    ("1f644.webp", ("thôi đi", "bày đặt", "lố", "giả trân", "hết nói"), "flip_reveal", "meme"),
+    ("1f60f.webp", ("cà khịa", "tự tin", "tưởng", "biết ngay", "rén", "chịu chưa"), "flip_reveal", "meme"),
+    ("1f61c.webp", ("trêu", "nhây", "tinh nghịch", "đùa", "lém", "chơi lớn"), "bounce_pop", "meme"),
+    ("1f97a.webp", ("thương", "tội", "ăn năn", "xin tha", "mềm lòng"), "float_drift", "reaction"),
+    ("1f440.webp", ("nhìn", "soi", "để ý", "khoan", "phía sau", "lạ"), "flip_reveal", "meme"),
+    ("1f4af.webp", ("chuẩn", "trăm điểm", "xuất sắc", "hết ý", "đúng bài"), "stamp_slam", "reaction"),
+    ("2728.webp", ("lung linh", "lộng lẫy", "đẹp", "tươi", "sáng", "chill"), "float_drift", "reaction"),
+    ("1f4a5.webp", ("bùng nổ", "đỉnh điểm", "biến cố", "đột ngột", "căng"), "stamp_slam", "meme"),
+    ("1f4b8.webp", ("mướn", "thuê phòng", "tốn", "cháy ví", "tiền", "xịn"), "float_drift", "meme"),
+    ("1f92a.webp", ("lầy", "bất ổn", "quái", "tự nhiên", "điên", "hài"), "stamp_slam", "meme"),
+    ("1f605.webp", ("ngượng", "hên", "xui", "lỡ", "cười trừ", "thôi xong"), "bounce_pop", "reaction"),
+    ("1f929.webp", ("mê", "đã", "xịn", "tuyệt vời", "hoa mắt", "wao"), "bounce_pop", "reaction"),
 )
 
 
@@ -6390,16 +6410,21 @@ def _context_cues(cues, ch, start, end, density, captions, library, blocked, his
                     and not any(t<b and t+1.65>a for a,b in blocked)):
                 choices.append((t,it))
     used = 0
-    reaction_budget = max(1, round(budget * .24))
+    _react_ratio = 0.65 if density == "meme" else (0.45 if density == "rich" else 0.24)
+    _react_gap = 4.5 if density == "meme" else (6.5 if density == "rich" else 10.0)
+    reaction_budget = max(1, round(budget * _react_ratio))
     if density in ("rich", "meme") and budget >= 4:
-        reaction_budget = max(2, reaction_budget)
+        reaction_budget = max(3 if density == "meme" else 2, reaction_budget)
+    if density in ("rich", "meme") and library and not choices and rows:
+        for idx_r, (t, _) in enumerate(rows):
+            choices.append((t, library[(idx_r + len(history)) % len(library)]))
     for t,it in choices:
         if used >= reaction_budget:
             break
         if not free(t,1.65):
             continue
         key = it["id"]
-        if t-history.get(key,-100)<24 or t-history.get("_last",-100)<10:
+        if t-history.get(key,-100)<20 or t-history.get("_last",-100)<_react_gap:
             continue
         if len(scheduled)>=budget:
             break

@@ -412,6 +412,14 @@ class PipelineSmokeTests(unittest.TestCase):
             lib, [], {}, "pov_comedy",
         )
         self.assertTrue(any(c.get("reactionSrc") for c in cues_out), f"Expected reaction cue in {cues_out}")
+        # Meme density must fill multiple distinct animated reactions even without exact keywords
+        meme_out = lf._context_cues(
+            [], {"chapter_title": "Tăng hai", "chapter_subtitle": "", "narration_blocks": []},
+            0.0, 50.0, "meme",
+            [[8.0, 10.0, "một câu bình thường"], [18.0, 20.0, "câu thứ hai"], [28.0, 30.0, "câu thứ ba"], [38.0, 40.0, "câu thứ tư"]],
+            lib, [], {}, "pov_comedy",
+        )
+        self.assertGreaterEqual(sum(1 for c in meme_out if c.get("reactionSrc")), 2, meme_out)
         # Short deadpan lines (1.55s/sent) must not trigger false speed-skew warning
         report = webapp_app._build_longform_quality_gate(
             req_vibe="pov_comedy",

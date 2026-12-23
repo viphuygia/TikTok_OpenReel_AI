@@ -38,7 +38,7 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
   if (reactionSrc || micro) {
     const left = position.endsWith('left');
     const sign = left ? -1 : 1;
-    const size = Math.round(Math.min(width,height)*(micro ? .135 : .245));
+    const size = Math.round(Math.min(width,height)*(micro ? .15 : .30));
     const t = frame / Math.max(1,durationInFrames-1);
     const pulse = Math.sin(t*Math.PI);
     const reveal = enter*exit;
