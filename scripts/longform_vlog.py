@@ -1868,6 +1868,7 @@ def build_longform_timeline_plan(
                     not removable[j][1],
                     (1 if j in repeated_speech else
                      2 if broll_seconds - removable[j][2] < broll_floor else 0),
+                    1 if counts[removable[j][0]] <= 1 else 0,
                     following[j] - previous[j],
                     -phase_sizes[phase_by_index[j]],
                     -counts[removable[j][0]],
