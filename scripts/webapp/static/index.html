@@ -1345,7 +1345,7 @@
             </select>
             <p class="text-xs text-zinc-400 mt-1">Tự bắt câu nói thật vui trong video thô làm chữ bay (tự bỏ qua nếu ồn/nghe không rõ).</p>
           </div>
-          <details id="wrap-photo-cards" class="hidden rounded-xl bg-zinc-900/70 border border-amber-500/30 p-3 min-w-0">
+          <details id="wrap-photo-cards" ontoggle="if(this.open && typeof loadProjectPhotoCards === 'function') loadProjectPhotoCards();" class="hidden rounded-xl bg-zinc-900/70 border border-amber-500/30 p-3 min-w-0">
             <summary class="cursor-pointer list-none flex items-center justify-between gap-2 text-xs font-semibold text-amber-200 select-none">
               <span>📸 Ảnh Kỷ Niệm / Polaroid <span id="photo-cards-count-badge" class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-100">0 ảnh</span></span>
               <span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-200 shrink-0">Riêng project</span>
@@ -1423,10 +1423,6 @@
                 <label id="wrap-preserve-clips" class="flex items-center gap-2 text-emerald-300 cursor-pointer">
                   <input id="chk-preserve-clips" type="checkbox" checked onchange="syncPreserveClipsBadge()" class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
                   <span>🔒 Giữ nguyên Clips 9:16 (Không ghi đè)</span>
-                </label>
-                <label class="flex items-center gap-2 text-zinc-300 cursor-pointer">
-                  <input id="chk-auto-switch-tab" type="checkbox" checked class="rounded bg-zinc-800 border-zinc-600 text-indigo-500" />
-                  <span>Tự chuyển Tab theo tiến độ</span>
                 </label>
                 <label class="flex items-center gap-2 text-amber-300 cursor-pointer">
                   <input id="chk-mute-voice" type="checkbox" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
@@ -10698,9 +10694,24 @@
       return sel;
     }
 
+    function syncRelationshipPresetSelect(personaText) {
+      const sel = document.getElementById('auto-relationship-preset');
+      if (!sel) return;
+      const raw = String(personaText || '').trim();
+      if (!raw) { sel.value = ''; return; }
+      const lower = raw.toLowerCase();
+      let matched = '';
+      for (const opt of sel.options) {
+        const val = String(opt.value || '').trim();
+        if (val && lower.includes(val.toLowerCase())) { matched = val; break; }
+      }
+      sel.value = matched;
+    }
+
     function applyRelationshipPreset(selEl) {
       syncSpeakerPersonaInputs();
       if (typeof scheduleAutoModalDraftSave === 'function') scheduleAutoModalDraftSave();
+      if (typeof scheduleSaveProjectCastConfig === 'function') scheduleSaveProjectCastConfig();
     }
 
     function syncSpeakerPersonaInputs() {
@@ -12392,6 +12403,7 @@
       _refreshMissingVoiceWarn(cfg.voice_preset, cfg.secondary_voice_preset);
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
+      syncRelationshipPresetSelect(cfg.dialogue_persona || '');
       showDialogueGuests(cfg.dialogue_guests || []);
       setVal('auto-dialogue-cast-balance', cfg.dialogue_cast_balance || 'hosts_guests');
       setVal('auto-speaker-a-name', cfg.speaker_a_name || '');
@@ -14325,7 +14337,8 @@
     let _photoCardsSaveTimer = null;
 
     function _activePhotoCardsPid() {
-      return state.activeConfigProjId || state.activeProjectId || '';
+      const sel = (typeof getSelectedAutoProjects === 'function' ? getSelectedAutoProjects() : []) || [];
+      return state.activeConfigProjId || sel[0] || state.activeProjectId || '';
     }
 
     function _setPhotoCardsStatus(msg, isErr = false) {
@@ -14496,11 +14509,14 @@
       if (added > 0) _setPhotoCardsStatus(`Đã thêm ${added} ảnh`);
     }
 
-    function togglePhotoCardsPicker() {
+    async function togglePhotoCardsPicker() {
       const box = document.getElementById('photo-cards-picker');
       if (!box) return;
       box.classList.toggle('hidden');
       if (!box.classList.contains('hidden')) {
+        if (!_projectAvailImages.length) {
+          await loadProjectPhotoCards();
+        }
         if (!_projectAvailImages.length) {
           box.innerHTML = '<div class="text-[11px] text-zinc-500">Không có ảnh tĩnh trong 02_video_tho/ hoặc best_photos/.</div>';
           return;
