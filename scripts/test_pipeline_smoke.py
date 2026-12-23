@@ -404,6 +404,14 @@ class PipelineSmokeTests(unittest.TestCase):
         lib = lf.reaction_library("auto", sticker_inventory=[])
         self.assertGreaterEqual(len(lib), 5, f"Expected built-in animated stickers, got {len(lib)}")
         self.assertTrue(all(item["reaction"]["enabled"] for item in lib))
+        # End-to-end _context_cues check (catches triggers/avoid list vs str mismatch)
+        cues_out = lf._context_cues(
+            [], {"chapter_title": "Tăng hai", "chapter_subtitle": "", "narration_blocks": []},
+            10.0, 60.0, "rich",
+            [[18.0, 21.0, "Cả bàn cười xỉu vì quá đỉnh luôn"]],
+            lib, [], {}, "pov_comedy",
+        )
+        self.assertTrue(any(c.get("reactionSrc") for c in cues_out), f"Expected reaction cue in {cues_out}")
         # Short deadpan lines (1.55s/sent) must not trigger false speed-skew warning
         report = webapp_app._build_longform_quality_gate(
             req_vibe="pov_comedy",

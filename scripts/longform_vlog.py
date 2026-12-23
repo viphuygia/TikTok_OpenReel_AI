@@ -6328,8 +6328,8 @@ def reaction_library(mode, sticker_inventory=None):
                     "url": f"/assets/animated_stickers/{fname}",
                     "reaction": {
                         "enabled": True,
-                        "triggers": list(triggers),
-                        "avoid": [],
+                        "triggers": ", ".join(triggers),
+                        "avoid": "",
                         "motion": motion,
                         "role": role,
                     },
@@ -6366,8 +6366,9 @@ def _context_cues(cues, ch, start, end, density, captions, library, blocked, his
         return start+4<=t and t+d<=end-.4 and all(
             t+d+.8<=a or t>=a+dur+.8 for a,dur,_ in scheduled)
     def match(words,text):
-        return any(len(key.strip())>=2 and re.search(r"(?<!\w)"+re.escape(key.strip().lower())+r"(?!\w)",text)
-                   for key in words.split(","))
+        keys = words if isinstance(words, (list, tuple)) else str(words or "").split(",")
+        return any(len(str(key).strip())>=2 and re.search(r"(?<!\w)"+re.escape(str(key).strip().lower())+r"(?!\w)",text)
+                   for key in keys)
     def add(t,d,c):
         scheduled.append((t,d,dict(c,at_sec=t,duration_sec=d,offset_ratio=(t-start)/length)))
     # Keep explicit visual evidence, never slide an arrow to a later shot.
