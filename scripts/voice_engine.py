@@ -725,6 +725,74 @@ def release_f5_if_needed(model):
             _CACHED_F5_MODEL = None
 
 
+_CACHED_VIENEU_MODEL: Any = None
+VIENEU_EMOTION_TAG_RE = re.compile(
+    r"\[(?:cười|cuoi|chuckle|thở dài|tho dai|sigh|hắng giọng|hang giong|clear throat)\]",
+    re.IGNORECASE,
+)
+
+
+def strip_vieneu_emotion_tags(text: str) -> str:
+    """Remove inline VieNeu-TTS emotion tags so subtitles and F5/Edge/Piper stay clean."""
+    s = VIENEU_EMOTION_TAG_RE.sub("", str(text or ""))
+    s = re.sub(r"\s+([.,!?…;:])", r"\1", s)
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    return s
+
+
+def has_vieneu_tts() -> bool:
+    """Return True if optional `vieneu` package is importable in the current environment."""
+    try:
+        import importlib.util
+        return importlib.util.find_spec("vieneu") is not None
+    except Exception:
+        return False
+
+
+def get_cached_vieneu_model(cpu_retry: bool = False) -> Any:
+    """Lazy-load and cache VieNeu-TTS v3 Turbo (~485 MB VRAM on CUDA, or ONNX on CPU)."""
+    global _CACHED_VIENEU_MODEL
+    if _CACHED_VIENEU_MODEL is not None and not cpu_retry:
+        return _CACHED_VIENEU_MODEL
+    configure_runtime_paths()
+    from vieneu import Vieneu
+
+    if not cpu_retry:
+        device = select_device()
+        try:
+            _CACHED_VIENEU_MODEL = Vieneu(mode="v3turbo", device=device)
+            gpu_runtime.report("VieNeu", str(device).upper())
+            return _CACHED_VIENEU_MODEL
+        except Exception as exc:
+            if device != "cuda" or not cuda_failure(exc):
+                raise
+            cpu_retry = True
+    if cpu_retry:
+        _CACHED_VIENEU_MODEL = None
+        gpu_runtime.report("VieNeu", "CPU · ONNX")
+        _CACHED_VIENEU_MODEL = Vieneu(mode="v3turbo", device="cpu")
+        return _CACHED_VIENEU_MODEL
+    return _CACHED_VIENEU_MODEL
+
+
+def release_cached_vieneu_model() -> None:
+    """Release cached VieNeu model and free CUDA VRAM before Remotion/NVENC render."""
+    global _CACHED_VIENEU_MODEL
+    if _CACHED_VIENEU_MODEL is not None:
+        try:
+            if hasattr(_CACHED_VIENEU_MODEL, "close"):
+                _CACHED_VIENEU_MODEL.close()
+        except Exception:
+            pass
+        _CACHED_VIENEU_MODEL = None
+    torch = sys.modules.get("torch")
+    if torch and torch.cuda.is_available():
+        try:
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+
 def find_ref_audio(explicit_path: str | None) -> Path:
     if explicit_path:
         p = Path(explicit_path)

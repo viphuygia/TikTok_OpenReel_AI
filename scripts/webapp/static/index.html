@@ -1116,6 +1116,14 @@
                   <option value="ai_auto">🤖 AI tự phân vai</option>
                 </select>
               </div>
+              <div id="wrap-expressive-voice-mode" class="hidden min-w-0">
+                <label for="auto-expressive-voice-mode" class="block text-[11px] text-fuchsia-300 font-medium mb-1 truncate">🎭 Giọng cảm xúc tự nhiên (VieNeu-TTS)</label>
+                <select id="auto-expressive-voice-mode" onchange="scheduleSaveProjectCastConfig()" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
+                  <option value="off" selected>Tiêu chuẩn (F5-TTS / Edge giữ nguyên)</option>
+                  <option value="vieneu">✨ Cảm xúc VieNeu (tự thêm [cười] · [thở dài] · [hắng giọng])</option>
+                </select>
+                <p class="text-[11px] text-zinc-400 mt-1">Dùng chính giọng clone hiện có, tự thêm tiếng cười/thở dài mượt mà; tự dự phòng F5 nếu máy chưa cài.</p>
+              </div>
               <div id="wrap-ab-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">
                 <!-- Card A (always present; expands persona controls when secondary voice is enabled) -->
                 <div id="card-speaker-a" class="space-y-2 min-w-0">
@@ -9848,6 +9856,7 @@
         sticker_style: fullCfg.sticker_style,
         sticker_reactions: fullCfg.sticker_reactions,
         raw_speech_pops: fullCfg.raw_speech_pops || 'auto',
+        expressive_voice_mode: fullCfg.expressive_voice_mode || 'off',
         render_engine: fullCfg.render_engine,
         innovation_preset: fullCfg.innovation_preset,
         ...(state.pipelineCategory === 'long_vlog' ? {} : {
@@ -11360,6 +11369,7 @@
           dialogue_persona: basePayload.dialogue_persona,
           dialogue_guests: basePayload.dialogue_guests,
           dialogue_cast_balance: basePayload.dialogue_cast_balance || 'hosts_guests',
+          expressive_voice_mode: basePayload.expressive_voice_mode || 'off',
           speaker_a_name: basePayload.speaker_a_name,
           speaker_b_name: basePayload.speaker_b_name,
           speaker_a_personality: basePayload.speaker_a_personality,
@@ -12177,6 +12187,7 @@
         sticker_density: document.getElementById('auto-sticker-density')?.value || 'normal',
         sticker_reactions: document.getElementById('auto-sticker-reactions')?.value || 'off',
         raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
+        expressive_voice_mode: document.getElementById('auto-expressive-voice-mode')?.value || 'off',
         sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
         visual_theme: document.getElementById('auto-badge-theme')?.value || 'auto',
         bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
@@ -12348,6 +12359,7 @@
       setVal('auto-sticker-density', cfg.sticker_density);
       setVal('auto-sticker-reactions',cfg.sticker_reactions||'off');
       setVal('auto-raw-speech-pops', cfg.raw_speech_pops || 'auto');
+      setVal('auto-expressive-voice-mode', cfg.expressive_voice_mode || 'off');
       setVal('auto-sticker-style', cfg.sticker_style || 'ai_director_rich');
       setVal('auto-badge-theme', cfg.visual_theme);
       setVal('auto-bgm-track', cfg.bgm_track);
@@ -13006,6 +13018,7 @@
       for(const v of ['subtle','meme'])stickerDensity.querySelector(`option[value="${v}"]`).hidden=!isLong;
       document.getElementById('wrap-sticker-reactions').classList.remove('hidden');
       document.getElementById('wrap-raw-speech-pops')?.classList.toggle('hidden', !isLong);
+      document.getElementById('wrap-expressive-voice-mode')?.classList.toggle('hidden', !isLong);
       if (isLong) stickerDensity.removeAttribute('aria-describedby');
       else stickerDensity.setAttribute('aria-describedby', 'short-decoration-help');
 
@@ -13580,6 +13593,7 @@
           ['speaker_b_personality', 'auto-speaker-b-personality'],
           ['sticker_reactions','auto-sticker-reactions'],
           ['raw_speech_pops', 'auto-raw-speech-pops'],
+          ['expressive_voice_mode', 'auto-expressive-voice-mode'],
           ['speaker_a_sticker', 'auto-speaker-a-sticker'],
           ['speaker_b_sticker', 'auto-speaker-b-sticker'],
         ]) {
@@ -14019,6 +14033,7 @@
         sticker_density: !isLongVlog && ['subtle','meme'].includes(sticker_density)?'normal':sticker_density,
         sticker_reactions: document.getElementById('auto-sticker-reactions').value,
         raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
+        expressive_voice_mode: document.getElementById('auto-expressive-voice-mode')?.value || 'off',
         sticker_style,
         mute_voice,
         hide_subtitles,
@@ -14146,6 +14161,7 @@
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
         dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
         dialogue_cast_balance: document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests',
+        expressive_voice_mode: document.getElementById('auto-expressive-voice-mode')?.value || 'off',
         dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
         speaker_a_name: document.getElementById('auto-speaker-a-name')?.value?.trim() || '',
         speaker_b_name: document.getElementById('auto-speaker-b-name')?.value?.trim() || '',
@@ -17706,6 +17722,7 @@
           ? '✨ Trang trí · ' + ({off: 'Nhẹ', normal: 'Vừa', rich: 'Nhiều'}[m.sticker_density] || m.sticker_density)
           : `✨ Sticker trang trí: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}`) : '',
         Number.isInteger(m.speaker_pop_count) ? `🎙️ Điểm nhấn nhân vật: ${m.speaker_pop_count}` : '',
+        m.expressive_voice_mode === 'vieneu' ? '🎭 Giọng cảm xúc: VieNeu-TTS' : '',
         Number(m.raw_speech_pops_rendered || 0) > 0 ? `🎤 Chữ hiện trường: ${m.raw_speech_pops_rendered} câu` : '',
         privacyParts.length ? 'Kiểm tra thêm giấy tờ và chữ nhạy cảm khi duyệt bản chính.' : '',
         privacyParts.length ? `🔒 Riêng tư AI: ${privacyParts.join(' · ')}` : '',

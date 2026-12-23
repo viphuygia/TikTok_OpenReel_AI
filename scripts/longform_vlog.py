@@ -2897,6 +2897,7 @@ def generate_longform_chapter_script(
     dialogue_cast_balance: str = "hosts_guests",
     opening_catchphrase: str = "",
     raw_speech_pops: str = "auto",
+    expressive_voice_mode: str = "off",
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -3099,6 +3100,11 @@ def generate_longform_chapter_script(
             f'- CÂU MỞ ĐẦU TREND BẮT BUỘC (CHỈ DÙNG ĐÚNG 1 LẦN): dùng câu "{_catchphrase_clean}" '
             + ("làm mở đầu tự nhiên cho `overview_hook` rồi nối thẳng vào tình huống chính. " if overview_enabled else "làm mở đầu tự nhiên cho câu đầu tiên Chương 1 rồi nối thẳng vào tình huống chính. ")
             + "KHÔNG lặp lại câu này ở các chương sau.\n"
+        )
+    if str(expressive_voice_mode or "off").strip().lower() == "vieneu":
+        extra_teaser_rules += (
+            "- CHẾ ĐỘ GIỌNG CẢM XÚC VIENEU: bạn được phép chèn tự nhiên 3 thẻ `[cười]`, `[thở dài]`, `[hắng giọng]` "
+            "vào đúng điểm nhấn hài/bất lực/mở lời (tối đa 1 thẻ mỗi 2–3 câu để thật đời, KHÔNG spam và KHÔNG tự bịa thẻ khác ngoài 3 thẻ này).\n"
         )
     if trailer_enabled:
         next_ctx = ""
@@ -4937,6 +4943,7 @@ def build_longform_voice_and_srt(
     sfx_level: str = "subtle",
     save_clean_voice: bool = False,
     allow_ai_overlap: bool = False,
+    expressive_voice_mode: str = "off",
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
     def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
@@ -4996,6 +5003,103 @@ def build_longform_voice_and_srt(
 
     piper_cache: dict[str, tuple[Any, Any]] = {}
     f5_model = None
+    vieneu_model = None
+    vieneu_unavailable = False
+    _eff_expr_mode = "vieneu" if str(expressive_voice_mode or "off").strip().lower() == "vieneu" else "off"
+    _vieneu_auto_tag_countdown = 0
+
+    def _ensure_vieneu_model() -> Any:
+        nonlocal vieneu_model, vieneu_unavailable
+        if vieneu_unavailable or _eff_expr_mode != "vieneu":
+            return None
+        if vieneu_model is not None:
+            return vieneu_model
+        if not _ve.has_vieneu_tts():
+            vieneu_unavailable = True
+            return None
+        try:
+            vieneu_model = _ve.get_cached_vieneu_model()
+            return vieneu_model
+        except Exception as exc:
+            print(f"[LongForm VieNeu-TTS Load WARN] {exc} -> fallback F5-TTS")
+            vieneu_unavailable = True
+            return None
+
+    def _resolve_ref_audio_path(explicit_ref: str | None) -> Path | None:
+        try:
+            p = _ve.find_ref_audio(explicit_ref)
+            return p if p and p.is_file() else None
+        except Exception:
+            return None
+
+    def _run_vieneu_infer(
+        sent_txt_emo: str,
+        out_w: Path,
+        ref_wav_p: Path,
+        emotion: str = "neutral",
+        delivery: str = "normal",
+    ) -> bool:
+        nonlocal vieneu_model
+        vm = _ensure_vieneu_model()
+        if vm is None or not ref_wav_p.is_file():
+            return False
+        for _attempt in range(2):
+            try:
+                spoken_emo = _ve.apply_default_vlog_phonetics(sent_txt_emo) if hasattr(_ve, "apply_default_vlog_phonetics") else sent_txt_emo
+                saved = _sentence_file(sentence_dir, ref_wav_p, [
+                    "vieneu-v3turbo", spoken_emo, sr, bool(ffmpeg_bin), high_quality_f5, emotion, delivery
+                ])
+                if saved and saved.is_file():
+                    try:
+                        samples, rate = sf.read(str(saved), dtype="float32")
+                        if rate == sr and samples.ndim == 1 and samples.size >= 300 and np.isfinite(samples).all() and samples.any():
+                            sf.write(str(out_w), samples, rate, subtype="PCM_16")
+                            return True
+                    except (OSError, RuntimeError, ValueError):
+                        pass
+                part_wav = vm.infer(
+                    text=spoken_emo,
+                    ref_audio=str(ref_wav_p),
+                    denoise=True,
+                    apply_watermark=False,
+                )
+                if part_wav is not None and len(part_wav) > 0:
+                    arr_1d = np.asarray(part_wav, dtype=np.float32).reshape(-1)
+                    out_sr = int(getattr(vm, "sample_rate", 48000) or 48000)
+                    if ffmpeg_bin:
+                        tmp_raw = out_w.with_name(f"{out_w.stem}_vnraw.wav")
+                        sf.write(str(tmp_raw), arr_1d, out_sr)
+                        ff_args = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw)]
+                        if high_quality_f5:
+                            ff_args.extend([
+                                "-af",
+                                "equalizer=f=200:t=q:w=1.2:g=1.4,"
+                                "equalizer=f=3600:t=q:w=1.4:g=1.2,"
+                                "acompressor=threshold=-18dB:ratio=2.2:attack=12:release=120:makeup=1.5",
+                            ])
+                        ff_args.extend(["-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le", str(out_w)])
+                        subprocess.run(ff_args, check=True, timeout=60)
+                        tmp_raw.unlink(missing_ok=True)
+                    else:
+                        sf.write(str(out_w), arr_1d, out_sr, subtype="PCM_16")
+                    if out_w.exists() and out_w.stat().st_size > 800:
+                        if saved:
+                            try:
+                                tmp = saved.with_suffix(".part")
+                                tmp.write_bytes(out_w.read_bytes())
+                                tmp.replace(saved)
+                            except OSError:
+                                pass
+                        return True
+            except Exception as exc:
+                print(f"[LongForm VieNeu-TTS Infer WARN] {exc}")
+                if not _attempt and _ve.cuda_failure(exc):
+                    try:
+                        vieneu_model = _ve.get_cached_vieneu_model(cpu_retry=True)
+                        vm = vieneu_model
+                    except Exception:
+                        return False
+        return False
     f5_ref_cache: dict[str, tuple[Path, str]] = {}
     f5_tmp_dir_obj = None
 
@@ -5169,6 +5273,7 @@ def build_longform_voice_and_srt(
         seed_val: int = 42,
         emotion: str = "neutral",
         delivery: str = "normal",
+        spoken_emo_txt: str = "",
     ) -> bool:
         nonlocal edge_consecutive_fails, edge_circuit_open
         s_cfg = slot_cfgs[slot_idx if 0 <= slot_idx < len(slot_cfgs) else 0]
@@ -5188,6 +5293,12 @@ def build_longform_voice_and_srt(
             mood = {"chill":"warm","sigh":"warm","excited":"lively","amused":"lively",
                     "surprised":"lively","dramatic":"serious"}.get(norm_emo)
             alternate = s_cfg["acting"].get(mood)
+            if _eff_expr_mode == "vieneu" and not vieneu_unavailable:
+                vn_ref = _resolve_ref_audio_path(alternate) if alternate else None
+                if vn_ref is None:
+                    vn_ref = _resolve_ref_audio_path(s_preset.get("ref_audio"))
+                if vn_ref is not None and _run_vieneu_infer(spoken_emo_txt or sent_txt, out_w, vn_ref, emotion=norm_emo, delivery=delivery):
+                    return True
             ref_pair = _ensure_f5_model_and_ref(alternate) if alternate else None
             if ref_pair is None:
                 ref_pair = _ensure_f5_model_and_ref(s_preset.get("ref_audio"))
@@ -5343,8 +5454,10 @@ def build_longform_voice_and_srt(
                 sent_tags_list: list[list[str]] = []
                 for si, s_raw in enumerate(raw_sents, start=1):
                     _check_voice_cancel()
-                    s_disp, s_tags = _strip_inline_sfx_tags(s_raw)
+                    s_disp_raw, s_tags = _strip_inline_sfx_tags(s_raw)
+                    s_disp = _ve.strip_vieneu_emotion_tags(s_disp_raw)
                     s_speak = _clean_tts_text(_apply_phonetic_overrides(s_disp, phonetic_pairs))
+                    s_speak_emo = _apply_phonetic_overrides(s_disp_raw, phonetic_pairs).strip() if _eff_expr_mode == "vieneu" else s_speak
                     if not s_speak:
                         if s_tags and sent_tags_list:
                             sent_tags_list[-1].extend(s_tags)
@@ -5363,10 +5476,25 @@ def build_longform_voice_and_srt(
                         sentence_delivery = "soft"
                     elif delivery == "normal" and sentence_emotion == "surprised" and len(s_disp.split()) <= 8:
                         sentence_delivery = "strong"
-                    cache_key = (use_slot, sentence_emotion, sentence_delivery, s_speak)
+                    if _eff_expr_mode == "vieneu":
+                        if _ve.VIENEU_EMOTION_TAG_RE.search(s_speak_emo):
+                            _vieneu_auto_tag_countdown = 3
+                        elif _vieneu_auto_tag_countdown > 0:
+                            _vieneu_auto_tag_countdown -= 1
+                        elif sentence_emotion == "amused" and len(s_disp.split()) >= 4:
+                            s_speak_emo = f"{s_speak_emo.rstrip('.!?')} [cười]."
+                            _vieneu_auto_tag_countdown = 3
+                        elif sentence_emotion == "sigh" and len(s_disp.split()) >= 4:
+                            s_speak_emo = f"{s_speak_emo.rstrip('.!?')} [thở dài]."
+                            _vieneu_auto_tag_countdown = 3
+                    cache_key = (use_slot, sentence_emotion, sentence_delivery, _eff_expr_mode, s_speak_emo if _eff_expr_mode == "vieneu" else s_speak)
                     pcm_1d = sentence_cache.get(cache_key) if sentence_cache is not None else None
                     if pcm_1d is None:
-                        ok_s = _synth_one_sentence(s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v, emotion=sentence_emotion, delivery=sentence_delivery)
+                        ok_s = _synth_one_sentence(
+                            s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v,
+                            emotion=sentence_emotion, delivery=sentence_delivery,
+                            spoken_emo_txt=s_speak_emo,
+                        )
                         _check_voice_cancel()
                         if not ok_s:
                             continue
@@ -5435,12 +5563,14 @@ def build_longform_voice_and_srt(
                     progress_cb(done_blocks, max(1, total_blocks), f"{lbl} · {done_blocks}/{max(1, total_blocks)}")
                 except Exception:
                     pass
-            t_disp, t_tags = _strip_inline_sfx_tags(t_txt)
+            t_disp_raw, t_tags = _strip_inline_sfx_tags(t_txt)
+            t_disp = _ve.strip_vieneu_emotion_tags(t_disp_raw)
             t_speak = _clean_tts_text(_apply_phonetic_overrides(t_disp, phonetic_pairs))
+            t_speak_emo = _apply_phonetic_overrides(t_disp_raw, phonetic_pairs).strip() if _eff_expr_mode == "vieneu" else t_speak
             if not t_speak:
                 continue
             t_wav = tmp_p / f"teaser_{t_ch_idx}.wav"
-            if not _synth_one_sentence(t_speak, t_wav, slot_idx=0, seed_val=42 + t_ch_idx):
+            if not _synth_one_sentence(t_speak, t_wav, slot_idx=0, seed_val=42 + t_ch_idx, spoken_emo_txt=t_speak_emo):
                 continue
             pcm, p_sr = sf.read(str(t_wav), dtype="float32")
             pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
@@ -5461,6 +5591,12 @@ def build_longform_voice_and_srt(
                     }
                 )
 
+    if vieneu_model is not None:
+        try:
+            _ve.release_cached_vieneu_model()
+            vieneu_model = None
+        except Exception:
+            pass
     if f5_model is not None:
         try:
             _ve.release_f5_if_needed(f5_model)

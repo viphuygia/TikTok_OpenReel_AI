@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-23 · Thêm `raw_speech_pops` (chữ bay từ lời nói thật trong video thô), lọc 2 tầng chống Whisper nghe nhầm, render fail-soft qua `VlogStickerOverlay` (`ui_v: 5`).
+> **Cập nhật lần cuối:** 2026-12-23 · Tích hợp **VieNeu-TTS v3 Turbo** (`expressive_voice_mode`: `[cười]`, `[thở dài]`, `[hắng giọng]`), `raw_speech_pops` & sửa cắt chữ nhãn nhân vật.
 
 ---
+
+## Voice · Giọng cảm xúc tự nhiên (`VieNeu-TTS v3 Turbo`, `expressive_voice_mode`)
+
+- **Engine opt-in an toàn (`scripts/voice_engine.py`, `scripts/longform_vlog.py`):** Cài `vieneu 3.9.0` (chỉ thêm `vieneu`, `sea-g2p`, `kaldi-native-fbank`, không đụng `torch`/`f5_tts`; đo thực tế trên RTX A500: `~485 MB VRAM`, `48 kHz`, infer `3.77s` cho câu `4.40s`). Tái sử dụng trực tiếp file `.wav` giọng clone hiện có của nhân vật A/B/C/D.
+- **Thẻ cảm xúc & chống lộ phụ đề:** Khi bật `expressive_voice_mode = "vieneu"`, Bước 2 hướng dẫn AI chèn tự nhiên `[cười]`, `[thở dài]`, `[hắng giọng]` (và Bước 3 tự gài nhẹ tối đa 1 thẻ mỗi 3 câu cho câu `amused`/`sigh` nếu kịch bản cũ chưa có). `strip_vieneu_emotion_tags()` luôn làm sạch trước khi ghi phụ đề SRT/ASS hoặc khi fallback sang F5-TTS/Edge/Piper. Fail-soft 100% nếu máy khác chưa cài `vieneu` hoặc lỗi infer; tự giải phóng VRAM sau Bước 3.
+- **UX & Đồng bộ (`app.py`, `index.html`, MCP):** Thêm 1 dropdown gọn `#wrap-expressive-voice-mode` trong khối Giọng đọc & Dàn nhân vật (mặc định `off`, chỉ hiện ở Clip dài, tự lưu riêng project), đồng bộ `SERIES_CAST_KEYS`, `PIPELINE_DEFAULT_KEYS`, `Cấu hình & Copy` và MCP allowlist/OPTIONS.
 
 ## Longform · Chữ bay từ lời nói thật (`raw_speech_pops`)
 
