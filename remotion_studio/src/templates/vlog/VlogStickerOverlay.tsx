@@ -116,6 +116,176 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     return { tx, ty, px, py, cx, cy };
   };
 
+  if (variant === 'chat_bubble_duo') {
+    const isLeftZone = position === 'top-left' || position === 'mid-left';
+    const rawMsg1 = String(label || '').trim();
+    const rawMsg2 = String(sublabel || '').trim();
+    const [sender1, body1] = rawMsg1.includes('::') ? rawMsg1.split('::', 2) : ['Bạn A', rawMsg1];
+    const [sender2, body2] = rawMsg2.includes('::') ? rawMsg2.split('::', 2) : ['Bạn B', rawMsg2];
+    const enter2 = spring({ frame: Math.max(0, frame - Math.round(fps * 0.55)), fps, config: { damping: 13, stiffness: 165 } });
+    const boxStyle: React.CSSProperties = isLeftZone
+      ? { top: isLandscape ? '10%' : '13%', left: isLandscape ? '4%' : '5%', alignItems: 'flex-start' }
+      : { top: isLandscape ? '10%' : '13%', right: isLandscape ? '4%' : '5%', alignItems: 'flex-end' };
+    const bubbleW = isLandscape ? 420 : 460;
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', opacity: exit, overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute',
+            ...boxStyle,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            maxWidth: isLandscape ? '38%' : '72%',
+            width: bubbleW,
+          }}
+        >
+          <div
+            style={{
+              alignSelf: 'flex-start',
+              maxWidth: '88%',
+              padding: '10px 14px',
+              borderRadius: '18px 18px 18px 4px',
+              background: 'rgba(15, 23, 42, 0.86)',
+              border: `1.5px solid ${accentColor}99`,
+              boxShadow: '0 10px 24px rgba(0,0,0,0.45)',
+              transform: `translateY(${(1 - enter) * 18}px) scale(${0.86 + 0.14 * enter})`,
+              opacity: Math.min(1, enter),
+              fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+            }}
+          >
+            <div style={{ fontSize: isLandscape ? 12 : 14, fontWeight: 800, color: accentColor, marginBottom: 2 }}>
+              {String(sender1 || '').trim()}
+            </div>
+            <div style={{ fontSize: isLandscape ? 18 : 21, fontWeight: 700, color: '#F8FAFC', lineHeight: 1.22, wordBreak: 'break-word' }}>
+              {String(body1 || '').trim()}
+            </div>
+          </div>
+          {String(body2 || '').trim() ? (
+            <div
+              style={{
+                alignSelf: 'flex-end',
+                maxWidth: '88%',
+                padding: '10px 14px',
+                borderRadius: '18px 18px 4px 18px',
+                background: `${accentColor}e6`,
+                border: '1.5px solid rgba(255,255,255,0.28)',
+                boxShadow: '0 10px 24px rgba(0,0,0,0.45)',
+                transform: `translateY(${(1 - enter2) * 18}px) scale(${0.86 + 0.14 * enter2})`,
+                opacity: Math.min(1, enter2),
+                fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+              }}
+            >
+              <div style={{ fontSize: isLandscape ? 12 : 14, fontWeight: 800, color: '#0F172A', marginBottom: 2 }}>
+                {String(sender2 || '').trim()}
+              </div>
+              <div style={{ fontSize: isLandscape ? 18 : 21, fontWeight: 800, color: '#0F172A', lineHeight: 1.22, wordBreak: 'break-word' }}>
+                {String(body2 || '').trim()}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (variant === 'mood_meter') {
+    const pctNum = Math.max(5, Math.min(100, Number(targetX ?? 92) || 92));
+    const fillProg = interpolate(frame, [4, Math.max(12, Math.round(fps * 1.15))], [0, pctNum], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+    const isLeftZone = position === 'top-left' || position === 'mid-left';
+    const meterColor = pctNum >= 80 ? '#F43F5E' : pctNum >= 50 ? '#F59E0B' : '#10B981';
+    const meterBox: React.CSSProperties = isLeftZone
+      ? { top: isLandscape ? '9%' : '12%', left: isLandscape ? '4%' : '5%' }
+      : { top: isLandscape ? '9%' : '12%', right: isLandscape ? '4%' : '5%' };
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', opacity: exit, overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute',
+            ...meterBox,
+            width: isLandscape ? 390 : 450,
+            maxWidth: isLandscape ? '36%' : '72%',
+            padding: '12px 16px',
+            borderRadius: 18,
+            background: 'rgba(15, 23, 42, 0.86)',
+            border: `1.5px solid ${meterColor}cc`,
+            boxShadow: `0 12px 28px rgba(0,0,0,0.48), 0 0 18px ${meterColor}33`,
+            transform: `translateY(${(1 - enter) * -16}px) scale(${0.88 + 0.12 * enter})`,
+            opacity: Math.min(1, enter),
+            fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <SharedLottieSticker stem={lottieStem} size={isLandscape ? 40 : 44} startFrame={0} />
+              <span style={{ fontSize: isLandscape ? 16 : 18, fontWeight: 900, color: '#F8FAFC', letterSpacing: 0.4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {String(label || 'ĐỘ BẤT ỔN').trim()}
+              </span>
+            </div>
+            <span style={{ fontSize: isLandscape ? 22 : 24, fontWeight: 900, color: meterColor, flexShrink: 0 }}>
+              {`${Math.round(fillProg)}%`}
+            </span>
+          </div>
+          <div style={{ width: '100%', height: isLandscape ? 12 : 14, borderRadius: 999, background: 'rgba(255,255,255,0.14)', overflow: 'hidden' }}>
+            <div
+              style={{
+                width: `${Math.max(4, fillProg)}%`,
+                height: '100%',
+                borderRadius: 999,
+                background: `linear-gradient(90deg, ${accentColor}, ${meterColor})`,
+                boxShadow: `0 0 10px ${meterColor}`,
+              }}
+            />
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (variant === 'time_stamp') {
+    const timePart = String(sublabel || '').trim();
+    const textPart = String(label || '').trim();
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', opacity: exit, overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute',
+            top: isLandscape ? '8%' : '11%',
+            left: isLandscape ? '4%' : '5%',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '8px 16px',
+            borderRadius: 999,
+            background: 'rgba(15, 23, 42, 0.80)',
+            border: `1.5px solid ${accentColor}aa`,
+            boxShadow: '0 8px 20px rgba(0,0,0,0.42)',
+            transform: `translateX(${(1 - enter) * -28}px) scale(${0.92 + 0.08 * enter})`,
+            opacity: Math.min(1, enter),
+            maxWidth: isLandscape ? '48%' : '82%',
+            fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+          }}
+        >
+          <span style={{ fontSize: isLandscape ? 18 : 20 }}>{emoji || '🕒'}</span>
+          {timePart ? (
+            <span style={{ fontSize: isLandscape ? 17 : 19, fontWeight: 900, color: accentColor, letterSpacing: 0.6, flexShrink: 0 }}>
+              {timePart}
+            </span>
+          ) : null}
+          {timePart && textPart ? <span style={{ color: 'rgba(255,255,255,0.45)', fontWeight: 700 }}>·</span> : null}
+          {textPart ? (
+            <span style={{ fontSize: isLandscape ? 16 : 18, fontWeight: 800, color: '#F8FAFC', letterSpacing: 0.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {textPart}
+            </span>
+          ) : null}
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
   if (variant === 'raw_quote_pop') {
     const isLeftZone = position === 'top-left' || position === 'mid-left';
     const isCenterZone = position === 'top-center';

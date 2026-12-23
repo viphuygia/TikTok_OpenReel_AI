@@ -1029,8 +1029,8 @@ PACING_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
         "shot_sec": 1.9,
         "sentence_pause_sec": 0.12,
         "voice_rate_offset": "+4%",
-        "word_multiplier": 2.75,
-        "blocks_per_chap": 8,
+        "word_multiplier": 3.05,
+        "blocks_per_chap": 10,
         "tight_pacing": True,
         "max_block_gap_sec": 0.20,
         "lead_gap_cap_sec": 0.18,
@@ -2985,7 +2985,7 @@ def generate_longform_chapter_script(
             f"- MẬT ĐỘ THOẠI DỒN DẬP: Dùng các lượt {word_range_hint} ở cả một giọng và đối thoại, phân bổ số lượt theo ngân sách B-roll từng chương bên dưới.\n"
         )
     elif eff_pacing == "nonstop":
-        word_range_hint = "10–18 từ/lượt"
+        word_range_hint = "12–20 từ/lượt"
         pacing_prompt_rule = (
             f"- MẬT ĐỘ THOẠI LIÊN TỤC (NON-STOP TIKTOK TREND): Viết đủ {blocks_per_chap} lượt ({word_range_hint}) mỗi chương để thoại AI gần như LIÊN TỤC xuyên suốt 80–90% video, hạn chế tối đa khoảng im lặng, tung hứng nhanh gọn và giàu miếng hài.\n"
         )
@@ -5961,15 +5961,30 @@ def build_longform_voice_and_srt(
                 chapter_lines = [{"text": chapter_script.get("overview_hook" if ch_idx == 0 else "trailer_hook")}]
             timing_notes.append({"chapter": ch_idx, "line": line, "reason": "timing_conflict",
                                  "text": str(chapter_lines[line - 1].get("text") or "") if 1 <= line <= len(chapter_lines) else ""})
+        _prev_slot_placed = -1
+        _prev_end_placed = -99.0
         for line, cursor_t, duration in sorted(placements, key=lambda item: item[1]):
             b_info = by_line[line]
             b_pcm = b_info["pcm"]
             cur_slot_c = int(b_info.get("voice_slot") or 0)
+            # Micro-overlap (0.15s) only for crisp 1–3 word reactions by a DIFFERENT speaker in non-serious contexts
+            if (
+                not _is_serious_voice_ctx
+                and dmode == "dialogue"
+                and _prev_slot_placed != -1
+                and cur_slot_c != _prev_slot_placed
+                and int(b_info.get("word_count") or 99) <= 3
+                and 0.0 <= (cursor_t - _prev_end_placed) <= 0.45
+                and cursor_t >= 0.25
+            ):
+                cursor_t = max(0.0, cursor_t - 0.15)
             st_idx = int(round(cursor_t * sr))
             copy_len = min(int(round(duration * sr)), len(master_samples) - st_idx)
             en_idx = st_idx + copy_len
             master_samples[st_idx:en_idx] += b_pcm[:copy_len]
             placed_blocks += 1
+            _prev_slot_placed = cur_slot_c
+            _prev_end_placed = cursor_t + (copy_len / float(sr))
 
             b_sfx_list = b_info.get("sent_sfx") or []
             for s_i, (s_off_st, s_off_en, s_disp) in enumerate(b_info["sent_offsets"]):
@@ -6193,6 +6208,22 @@ def build_longform_voice_and_srt(
                   "extra_punch_times": extra_punch_times, "vibe": content_vibe}
     if save_clean_voice:
         shutil.copyfile(out_wav_path, out_wav_path.with_suffix(".clean.wav"))
+    if director_cues and sfx_level != "off":
+        _dc_sfx_cycle = ("pop", "ding", "swoosh_soft")
+        _dc_sfx_i = 0
+        for _dc_s in director_cues:
+            if not _dc_s.get("pop_text"):
+                continue
+            _t_sfx = round(max(0.5, min(total_dur - 0.6, float(_dc_s.get("at_sec") or 0.0) + 0.03)), 2)
+            if any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.2 for ev in sfx_events):
+                continue
+            sfx_events.append({
+                "chapter_index": int(_dc_s.get("chapter_index") or 1),
+                "time_sec": _t_sfx,
+                "sfx": _dc_sfx_cycle[_dc_sfx_i % len(_dc_sfx_cycle)],
+                "gain": 0.26,
+            })
+            _dc_sfx_i += 1
     sfx_level = resolve_vlog_sfx_level(sfx_level, content_vibe)
     sfx_events = _filter_longform_sfx(sfx_events, protected, total_dur, sfx_level)
     sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events,
@@ -7079,6 +7110,73 @@ def _select_raw_speech_pop_events(
     return chosen, cand_count
 
 
+def _extract_clip_hhmm(source_name: str) -> str:
+    """Extract real HH:MM clock time from filenames like DJI_20261218_152705_907_video.MOV."""
+    s = str(source_name or "")
+    m = re.search(r"20\d{6}[_-](\d{2})(\d{2})\d{2}", s)
+    if m:
+        hh, mm = int(m.group(1)), int(m.group(2))
+        if 0 <= hh <= 23 and 0 <= mm <= 59:
+            return f"{hh:02d}:{mm:02d}"
+    return ""
+
+
+def _build_chat_duo_events(
+    speaker_windows: list[Any] | None,
+    caption_sentences: list[Any] | None,
+    dialogue_cast: dict[str, Any] | None,
+    blocked: list[tuple[float, float]],
+    lo_t: float,
+    hi_t: float,
+    max_count: int = 3,
+) -> list[dict[str, Any]]:
+    """Pair back-to-back short lines from 2 distinct speakers into iMessage-style chat pop events."""
+    if not speaker_windows or not caption_sentences or max_count <= 0:
+        return []
+    cast = dialogue_cast if isinstance(dialogue_cast, dict) else {}
+    slot_names = [
+        (str((cast.get(k) or {}).get("name") or "").strip()[:14] or f"Bạn {k}")
+        for k in "ABCD"
+    ]
+    rows: list[tuple[float, float, int, str]] = []
+    for sw in speaker_windows:
+        if not isinstance(sw, (list, tuple)) or len(sw) < 3:
+            continue
+        st, en, sl = float(sw[0] or 0.0), float(sw[1] or 0.0), int(sw[2] or 0)
+        if sl < 0 or sl >= 4:
+            continue
+        cap_txt = ""
+        for cs in caption_sentences:
+            if isinstance(cs, (list, tuple)) and len(cs) >= 3 and abs(float(cs[0] or 0.0) - st) <= 0.35:
+                cap_txt = re.sub(r"\s+", " ", str(cs[2] or "")).strip()
+                break
+        if cap_txt and 2 <= len(cap_txt.split()) <= 10:
+            rows.append((st, en, sl, cap_txt[:48]))
+    rows.sort(key=lambda x: x[0])
+    events: list[dict[str, Any]] = []
+    last_t = -99.0
+    for i in range(len(rows) - 1):
+        if len(events) >= max_count:
+            break
+        st1, en1, sl1, t1 = rows[i]
+        st2, _, sl2, t2 = rows[i + 1]
+        if sl1 == sl2 or (st2 - en1) > 1.8:
+            continue
+        if st1 < lo_t or st1 + 2.6 > hi_t or (st1 - last_t) < 28.0:
+            continue
+        if any(st1 < b + 0.3 and st1 + 2.6 > a - 0.3 for a, b in blocked):
+            continue
+        events.append({
+            "at_sec": round(st1, 2),
+            "duration_sec": 2.6,
+            "position": "top-left" if len(events) % 2 == 0 else "top-right",
+            "msg1": f"{slot_names[sl1]}::{t1}",
+            "msg2": f"{slot_names[sl2]}::{t2}",
+        })
+        last_t = st1
+    return events
+
+
 def render_vlog_remotion_overlays(
     plan: dict[str, Any],
     chapter_script: dict[str, Any],
@@ -7372,7 +7470,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 6,
+                                "ui_v": 7,
                             },
                             f"sticker_{c_idx:02d}_{s_i + 1}.webm",
                             stk_t,
@@ -7507,7 +7605,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 6,
+                                "ui_v": 7,
                             },
                             (f"sticker_reaction_{c_idx:02d}_{s_i + 1}.webm" if cue.get("reactionSrc")
                              else f"sticker_{c_idx:02d}_{s_i + 1}.webm"),
@@ -7586,7 +7684,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 6,
+                            "ui_v": 7,
                         },
                         f"raw_quote_{_rp_i + 1:02d}.webm",
                         float(_rp_ev["at_sec"]),
@@ -7668,7 +7766,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 6,
+                            "ui_v": 7,
                         },
                         f"dir_lottie_{_dir_stickers_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -7707,7 +7805,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 6,
+                            "ui_v": 7,
                         },
                         f"dir_pop_{_dir_pops_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -7718,10 +7816,135 @@ def render_vlog_remotion_overlays(
                         _last_dir_pop_t = _at
                 except Exception:
                     pass
+    # 3d. Creative special effects (time_stamp, chat_bubble_duo, mood_meter) sharing special_blocked (fail-soft)
+    _special_blocked: list[tuple[float, float]] = list(card_blocked)
+    _creative_fx_rendered = 0
+    _serious_fx = bool(_RAW_POP_SERIOUS_RE.search(str(vd.get("content_vibe") or "")))
+    _fx_hi = min(main_en - 4.0, total_dur - 5.5)
+    _fx_lo = main_st + 3.5
+
+    # (a) Time stamp pills at start of chapters (real HH:MM from raw clip filename when available)
+    if stk_mode != "off" and chapters_list:
+        _segs_all = plan.get("segments") or []
+        _ts_count = 0
+        for _ch_ts in chapters_list[:3]:
+            if _ts_count >= 3:
+                break
+            _c_st = float(_ch_ts.get("start_sec") or 0.0)
+            _ts_t = round(_c_st + 4.1, 2)
+            if _ts_t < _fx_lo or _ts_t + 2.3 > _fx_hi:
+                continue
+            if any(_ts_t < b + 0.3 and _ts_t + 2.3 > a - 0.3 for a, b in _special_blocked):
+                continue
+            _ch_seg = next(
+                (sg for sg in _segs_all if isinstance(sg, dict) and float(sg.get("timeline_start") or 0.0) >= _c_st - 0.5),
+                None,
+            )
+            _hhmm = _extract_clip_hhmm(str((_ch_seg or {}).get("source") or (_ch_seg or {}).get("abs_path") or ""))
+            _ch_lbl = str(_ch_ts.get("chapter_title") or "").strip()[:28]
+            if not (_hhmm or _ch_lbl):
+                continue
+            try:
+                _b_len = len(overlays)
+                _render_one(
+                    "VlogStickerOverlay",
+                    {
+                        "reactionSrc": "", "motion": "", "micro": False,
+                        "emoji": "🕒", "label": _ch_lbl, "sublabel": _hhmm,
+                        "position": "top-left", "variant": "time_stamp",
+                        "targetX": 50.0, "targetY": 20.0, "showArrow": False,
+                        "accentColor": accent_color, "durationSec": 2.3,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 7,
+                    },
+                    f"fx_timestamp_{_ts_count + 1:02d}.webm", _ts_t, 2.3,
+                )
+                if len(overlays) > _b_len:
+                    _ts_count += 1
+                    _creative_fx_rendered += 1
+                    _special_blocked.append((_ts_t, _ts_t + 2.3))
+            except Exception:
+                pass
+
+    # (b) Mood / Chaos meter (1–2 peak moments on playful vibes)
+    if not _serious_fx and stk_mode in ("normal", "rich", "meme"):
+        _meter_cands: list[tuple[float, str, int, str]] = []
+        for _dc_m in (director_cues or []):
+            if isinstance(_dc_m, dict) and str(_dc_m.get("emotion") or "") in ("excited", "surprised", "amused"):
+                _mt = float(_dc_m.get("at_sec") or 0.0)
+                if _fx_lo <= _mt and _mt + 2.4 <= _fx_hi:
+                    _pct = 96 if _dc_m.get("emotion") == "surprised" else (92 if _dc_m.get("emotion") == "excited" else 88)
+                    _lbl = "ĐỘ BẤT ỔN" if _dc_m.get("emotion") == "surprised" else ("ĐỘ HYPE" if _dc_m.get("emotion") == "excited" else "ĐỘ MẤT HÌNH TƯỢNG")
+                    _em = "🤯" if _dc_m.get("emotion") == "surprised" else ("🔥" if _dc_m.get("emotion") == "excited" else "😂")
+                    _meter_cands.append((_mt, _lbl, _pct, _em))
+        _m_placed = 0
+        _m_last_t = -99.0
+        for _mt, _lbl, _pct, _em in _meter_cands:
+            if _m_placed >= (2 if stk_mode in ("rich", "meme") else 1):
+                break
+            if (_mt - _m_last_t) < 35.0:
+                continue
+            if any(_mt < b + 0.35 and _mt + 2.4 > a - 0.35 for a, b in _special_blocked):
+                continue
+            try:
+                _b_len = len(overlays)
+                _render_one(
+                    "VlogStickerOverlay",
+                    {
+                        "reactionSrc": "", "motion": "", "micro": False,
+                        "emoji": _em, "label": _lbl, "sublabel": "",
+                        "position": "top-right" if _m_placed % 2 == 0 else "top-left",
+                        "variant": "mood_meter",
+                        "targetX": float(_pct), "targetY": 20.0, "showArrow": False,
+                        "accentColor": accent_color, "durationSec": 2.4,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 7,
+                    },
+                    f"fx_meter_{_m_placed + 1:02d}.webm", round(_mt, 2), 2.4,
+                )
+                if len(overlays) > _b_len:
+                    _m_placed += 1
+                    _m_last_t = _mt
+                    _creative_fx_rendered += 1
+                    _special_blocked.append((_mt, _mt + 2.4))
+            except Exception:
+                pass
+
+    # (c) Group Chat Duo pop-up bubbles from real paired speaker turns
+    if not _serious_fx and stk_mode in ("normal", "rich", "meme"):
+        _chat_events = _build_chat_duo_events(
+            speaker_windows=speaker_windows,
+            caption_sentences=caption_sentences,
+            dialogue_cast=chapter_script.get("dialogue_cast"),
+            blocked=_special_blocked,
+            lo_t=_fx_lo,
+            hi_t=_fx_hi,
+            max_count=3 if stk_mode == "meme" else 2,
+        )
+        for _ci, _cev in enumerate(_chat_events):
+            try:
+                _b_len = len(overlays)
+                _render_one(
+                    "VlogStickerOverlay",
+                    {
+                        "reactionSrc": "", "motion": "", "micro": False,
+                        "emoji": "💬", "label": _cev["msg1"], "sublabel": _cev["msg2"],
+                        "position": _cev["position"], "variant": "chat_bubble_duo",
+                        "targetX": 50.0, "targetY": 20.0, "showArrow": False,
+                        "accentColor": accent_color, "durationSec": _cev["duration_sec"],
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 7,
+                    },
+                    f"fx_chat_{_ci + 1:02d}.webm", _cev["at_sec"], _cev["duration_sec"],
+                )
+                if len(overlays) > _b_len:
+                    _creative_fx_rendered += 1
+                    _special_blocked.append((_cev["at_sec"], _cev["at_sec"] + _cev["duration_sec"]))
+            except Exception:
+                pass
+
     if isinstance(director_stats, dict):
         director_stats.update({
             "stickers_rendered": _dir_stickers_rendered,
             "pops_rendered": _dir_pops_rendered,
+            "creative_fx_count": _creative_fx_rendered,
         })
 
     # 4. Speaker stickers independent of scene sticker density (only gated by speaker_badge_style != "off").

@@ -11901,7 +11901,7 @@ def _execute_longform_vlog_pipeline(
         if eff_raw_speech_pops not in ("off", "auto", "rich"):
             eff_raw_speech_pops = "auto"
         ov_sig_obj = {
-            "cue_version": 31, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 32, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
             "speaker_sticker_effects": [item for item in sticker_inventory if "custom:" + item["filename"] in (eff_spk_a_sticker,eff_spk_b_sticker)],
@@ -11989,6 +11989,7 @@ def _execute_longform_vlog_pipeline(
         raw_pops_rendered = int(raw_pop_stats.get("rendered") or 0)
         dir_stk_rendered = int(director_stats.get("stickers_rendered") or 0)
         dir_pops_rendered = int(director_stats.get("pops_rendered") or 0)
+        creative_fx_rendered = int(director_stats.get("creative_fx_count") or 0)
         stk_rendered = sum(1 for ov in overlays if any(k in str(ov.get("path") or "") for k in ("sticker_", "dir_lottie_")))
         custom_reactions_rendered = sum(
             Path(ov.get("path") or "").name.startswith("sticker_reaction_") for ov in overlays)
@@ -11999,6 +12000,7 @@ def _execute_longform_vlog_pipeline(
                 f"({stk_rendered} Sticker Lottie"
                 + (f", {dir_stk_rendered} AI Lottie" if dir_stk_rendered else "")
                 + (f", {dir_pops_rendered + raw_pops_rendered} chữ bay" if (dir_pops_rendered + raw_pops_rendered) else "")
+                + (f", {creative_fx_rendered} FX sáng tạo" if creative_fx_rendered else "")
                 + ")."
             ),
         )
@@ -12391,6 +12393,7 @@ def _execute_longform_vlog_pipeline(
                 "raw_speech_pops_rendered": raw_pops_rendered,
                 "director_stickers_count": dir_stk_rendered,
                 "director_pops_count": dir_pops_rendered,
+                "creative_fx_count": creative_fx_rendered,
                 "voice_engine_counts": (narration_coverage or {}).get("voice_engine_counts") if isinstance(narration_coverage, dict) else None,
                 "stickers_count": stk_rendered,
                 "custom_reactions_count": custom_reactions_rendered,

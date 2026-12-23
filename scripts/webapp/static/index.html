@@ -17803,6 +17803,7 @@
         (m.voice_engine_counts && typeof m.voice_engine_counts === 'object') ? `🔊 Engine: VieNeu ${m.voice_engine_counts.vieneu || 0} · F5 ${m.voice_engine_counts.f5 || 0} · Edge ${m.voice_engine_counts.edge || 0}` : '',
         Number(m.director_stickers_count || 0) > 0 ? `🎬 Sticker AI Lottie: ${m.director_stickers_count}` : '',
         Number(m.director_pops_count || 0) > 0 ? `⚡ Chữ bay Kinetic: ${m.director_pops_count}` : '',
+        Number(m.creative_fx_count || 0) > 0 ? `✨ FX sáng tạo (Chat/Meter/Giờ): ${m.creative_fx_count}` : '',
         Number(m.raw_speech_pops_rendered || 0) > 0 ? `🎤 Chữ hiện trường: ${m.raw_speech_pops_rendered} câu` : '',
         privacyParts.length ? 'Kiểm tra thêm giấy tờ và chữ nhạy cảm khi duyệt bản chính.' : '',
         privacyParts.length ? `🔒 Riêng tư AI: ${privacyParts.join(' · ')}` : '',

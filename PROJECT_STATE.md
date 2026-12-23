@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-23 · Nâng cấp **TikTok Trend**: preset `nonstop` (78–92% thoại liên tục), **AI Đạo diễn Sticker Lottie 30fps chuẩn cảnh** (bỏ xoay vòng bừa, fix giựt WebP), **Chữ bay Kinetic 3 kiểu** từ `director_cues`, và **VieNeu-TTS biến thiên `temperature` + pitch thật**.
+> **Cập nhật lần cuối:** 2026-12-23 · Creative FX Pack (`chat_bubble_duo`, `mood_meter`, `time_stamp`), `nonstop` 10 lượt/chương + micro-overlap `0.15s`, SFX đồng bộ chữ bay (`ui_v: 7`, `cue_version: 32`).
 
 ---
+
+## Creative FX Pack & Nonstop 2.0
+
+- **Thoại `nonstop` 80–85% + Micro-overlap (`longform_vlog.py`):** Nâng `blocks_per_chap: 10`, `word_multiplier: 3.05` (`12–20 từ/lượt`). Cho phép câu phản ứng cực ngắn (`1–3` từ) của người nói khác slot bắt sớm `0.15s` (tắt ở cảnh trang nghiêm).
+- **SFX đồng bộ đúng nhịp:** Tự gài SFX nhẹ (`pop`/`ding`/`swoosh_soft`, `gain: 0.26`) khớp lúc chữ bay Kinetic bật ra (tránh trùng `±1.2s`, tôn trọng `sfx_level="off"`).
+- **3 hiệu ứng sáng tạo mới (`VlogStickerOverlay.tsx`, `types.ts`, `longform_vlog.py`):** `chat_bubble_duo` (cụm 2 bong bóng chat từ cặp thoại thật), `mood_meter` (thanh bar 30fps `ĐỘ BẤT ỔN` / `ĐỘ HYPE` / `ĐỘ MẤT HÌNH TƯỢNG`), `time_stamp` (pill `🕒 HH:MM · Tên chặng` trích giờ thật từ tên file). Dùng chung `special_blocked` chống đè nhau & né Intro/Chapter/Outro; `ui_v: 7`, `cue_version: 32`, ghi `creative_fx_count` vào `lf_meta` & `Cấu hình & Copy`.
 
 ## Trend Upgrade · Thoại `nonstop`, Lottie 30fps chuẩn cảnh, Kinetic Text & VieNeu Prosody
 
