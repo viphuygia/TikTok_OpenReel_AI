@@ -5723,6 +5723,7 @@ def _normalize_photo_cards(raw: Any) -> list[dict[str, Any]]:
             "filename": fn,
             "caption": str(item.get("caption") or "").strip()[:48],
             "caption_source": cap_src,
+            "captured_at": str(item.get("captured_at") or "").strip()[:19],
             "use_as_ending": use_ending,
             "enabled": bool(item.get("enabled", True)),
             "timing_mode": t_mode,
@@ -5950,11 +5951,19 @@ def api_get_project_photo_cards(project_id: str):
     cards = _normalize_photo_cards(cfg.get("photo_cards"))
     pc_dir = ws_dir / "photo_cards"
     cards = [c for c in cards if (pc_dir / c["filename"]).is_file()]
+    from urllib.parse import quote as _q_pc
+    avail_imgs = [
+        {
+            **im,
+            "thumb_url": f"/api/projects/{_q_pc(pid)}/image-thumb?rel_path={_q_pc(im['rel_path'])}",
+        }
+        for im in _list_project_source_images(proj_root)
+    ]
     return {
         "ok": True,
         "project_id": pid,
         "photo_cards": cards,
-        "available_images": _list_project_source_images(proj_root),
+        "available_images": avail_imgs,
     }
 
 
@@ -6024,8 +6033,11 @@ async def api_upload_project_photo_card(project_id: str, file: UploadFile = File
     if len(cards) >= 12:
         dst_jpg.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail="Tối đa 12 ảnh kỷ niệm mỗi project.")
+    _up_meta = _read_image_metadata(dst_jpg, proj_root=None, allow_convert=False)
     new_card = {
-        "id": cid, "filename": dst_jpg.name, "caption": "", "enabled": True,
+        "id": cid, "filename": dst_jpg.name, "caption": "", "caption_source": "",
+        "captured_at": _up_meta.get("captured_at") or "",
+        "enabled": True, "use_as_ending": False,
         "timing_mode": "auto", "chapter_index": 1, "at_sec": None,
         "frame_style": "polaroid", "position": "top-right" if len(cards) % 2 == 0 else "top-left",
         "duration_sec": 2.9,
@@ -6069,8 +6081,11 @@ def api_import_project_photo_card(project_id: str, payload: dict[str, Any]):
     if len(cards) >= 12:
         dst_jpg.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail="Tối đa 12 ảnh kỷ niệm mỗi project.")
+    _imp_meta = _read_image_metadata(src_path, proj_root=proj_root, allow_convert=False)
     new_card = {
-        "id": cid, "filename": dst_jpg.name, "caption": "", "enabled": True,
+        "id": cid, "filename": dst_jpg.name, "caption": "", "caption_source": "",
+        "captured_at": _imp_meta.get("captured_at") or "",
+        "enabled": True, "use_as_ending": False,
         "timing_mode": "auto", "chapter_index": 1, "at_sec": None,
         "frame_style": "polaroid", "position": "top-right" if len(cards) % 2 == 0 else "top-left",
         "duration_sec": 2.9,
@@ -11837,8 +11852,17 @@ def _execute_longform_vlog_pipeline(
                 allow_ai_overlap=bool(getattr(req, "allow_ai_overlap", False)),
                 expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
             )
+            _sfx_pc_list = _normalize_photo_cards(getattr(req, "photo_cards", None))
+            if not _sfx_pc_list:
+                try:
+                    _pc_cfg_s = proj_ws / "longform_config.json"
+                    if _pc_cfg_s.is_file():
+                        _sfx_pc_list = _normalize_photo_cards(json.loads(_pc_cfg_s.read_text(encoding="utf-8-sig")).get("photo_cards"))
+                except Exception:
+                    _sfx_pc_list = []
+            _ch_script_voice = {**ch_script, "photo_cards": _sfx_pc_list} if _sfx_pc_list else ch_script
             voice_res = _lf.build_longform_voice_and_srt(
-                chapter_script=ch_script, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **voice_options,
+                chapter_script=_ch_script_voice, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **voice_options,
             )
             coverage = voice_res["narration_coverage"]
             flexible_revision = timeline_signature.get("flexible_audio_version") in (2, 3)

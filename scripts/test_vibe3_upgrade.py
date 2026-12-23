@@ -81,6 +81,18 @@ class TestVibe3Upgrade(unittest.TestCase):
         self.assertLess(elapsed, 1.5, f"Listing images too slow: {elapsed:.2f}s (eager HEIC conversion?)")
         self.assertGreater(len(items), 0)
 
+    def test_end_to_end_wiring_for_sfx_mood_recorded_ts_captured_at_and_bgm_pool(self):
+        norm = web_app._normalize_photo_cards([
+            {"id": "p1", "filename": "a.jpg", "captured_at": "2026-12-18 15:35", "frame_style": "polaroid"}
+        ])
+        self.assertEqual(norm[0]["captured_at"], "2026-12-18 15:35")
+        lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn('blk_clean["sfx_mood"] = _blk_sfx_mood', lf_src)
+        self.assertIn('"sfx_mood": str(blk.get("sfx_mood") or "")', lf_src)
+        self.assertIn('"recorded_ts": float(c.get("recorded_ts") or 0.0)', lf_src)
+        self.assertIn("PHOTO_CARD_SFX.get(", lf_src)
+        self.assertIn("get_vibe_bgm_pool(", lf_src)
+
 
 if __name__ == "__main__":
     unittest.main()

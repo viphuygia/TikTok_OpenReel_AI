@@ -1359,7 +1359,7 @@
                 <button type="button" onclick="togglePhotoCardsPicker()" class="min-h-9 px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-500/45 text-[11px] font-semibold text-indigo-100 transition">+ Chọn ảnh sẵn có</button>
                 <span id="photo-cards-status" class="text-[11px] text-zinc-400"></span>
               </div>
-              <div id="photo-cards-picker" class="hidden rounded-lg bg-zinc-950/90 border border-zinc-800 p-2 space-y-1.5 max-h-40 overflow-y-auto"></div>
+              <div id="photo-cards-picker" class="hidden rounded-lg bg-zinc-950/90 border border-zinc-800 p-2 max-h-80 overflow-y-auto"></div>
               <div id="photo-cards-list" class="space-y-2"></div>
               <p class="text-[11px] text-zinc-400">Lưu riêng theo từng project trong <code>longform_config.json</code>. Để trống chú thích nếu muốn ảnh sạch không chữ. Hỗ trợ tối đa 12 ảnh (hiển thị tối đa 8 ảnh bật/video).</p>
             </div>
@@ -14522,17 +14522,72 @@
           return;
         }
         const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-        box.innerHTML = _projectAvailImages.map((im) => {
+        box.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">` + _projectAvailImages.map((im, iIdx) => {
           const kb = Math.round((Number(im.size_bytes || 0)) / 1024);
           const szTxt = kb >= 1024 ? `${(kb / 1024).toFixed(1)}MB` : `${kb}KB`;
-          const metaParts = [im.source_label, im.width && im.height ? `${im.width}×${im.height}` : '', szTxt, im.captured_at || ''].filter(Boolean).join(' · ');
+          const pid = _activePhotoCardsPid();
+          const thumb = im.thumb_url || `/api/projects/${encodeURIComponent(pid)}/image-thumb?rel_path=${encodeURIComponent(im.rel_path)}`;
+          const dimTxt = im.width && im.height ? `${im.width}×${im.height}` : (im.is_heic ? 'HEIC' : '');
+          const oriTxt = im.orientation === 'portrait' ? 'Dọc' : (im.orientation === 'landscape' ? 'Ngang' : (im.orientation === 'square' ? 'Vuông' : ''));
           return `
-          <div class="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-zinc-800/70 last:border-0">
-            <span class="truncate text-zinc-200 font-mono">${esc(im.name)} <span class="text-zinc-500">(${esc(metaParts)}${im.is_heic ? ' · HEIC' : ''})</span></span>
-            <button type="button" onclick="importProjectPhotoCard('${esc(im.rel_path)}')" class="px-2 py-0.5 rounded bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-500/40 text-indigo-100 shrink-0">Thêm</button>
+          <div class="rounded-lg bg-zinc-900/90 border border-zinc-800 overflow-hidden flex flex-col">
+            <button type="button" onclick="openPhotoPickerPreview(${iIdx})" class="relative w-full h-28 bg-zinc-950 flex items-center justify-center overflow-hidden" title="Bấm để xem ảnh lớn">
+              <img loading="lazy" src="${esc(thumb)}" alt="" onerror="this.style.display='none'" class="w-full h-full object-contain" />
+              ${oriTxt ? `<span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] text-cyan-200 border border-white/15">${oriTxt}</span>` : ''}
+            </button>
+            <div class="p-1.5 flex flex-col gap-1">
+              <div class="text-[10px] font-mono text-zinc-200 truncate" title="${esc(im.name)}">${esc(im.name)}</div>
+              <div class="text-[9px] text-zinc-400 truncate">${esc([dimTxt, szTxt].filter(Boolean).join(' · '))}</div>
+              <div class="flex items-center gap-1">
+                <button type="button" onclick="openPhotoPickerPreview(${iIdx})" class="flex-1 px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200">Xem</button>
+                <button type="button" onclick="importProjectPhotoCard('${esc(im.rel_path)}')" class="flex-1 px-1.5 py-1 rounded bg-indigo-500/30 hover:bg-indigo-500/45 border border-indigo-500/45 text-[10px] font-semibold text-indigo-100">+ Thêm</button>
+              </div>
+            </div>
           </div>`;
-        }).join('');
+        }).join('') + `</div>`;
       }
+    }
+
+    function openPhotoPickerPreview(idx) {
+      const imgs = _projectAvailImages || [];
+      if (!imgs.length) return;
+      const safeIdx = Math.max(0, Math.min(imgs.length - 1, Number(idx) || 0));
+      const im = imgs[safeIdx];
+      const pid = _activePhotoCardsPid();
+      const thumb = im.thumb_url || `/api/projects/${encodeURIComponent(pid)}/image-thumb?rel_path=${encodeURIComponent(im.rel_path)}`;
+      let modal = document.getElementById('photo-picker-preview-modal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'photo-picker-preview-modal';
+        modal.className = 'fixed inset-0 z-[140] bg-black/90 flex items-center justify-center p-2 sm:p-4';
+        modal.innerHTML = `
+          <div class="w-full max-w-3xl rounded-2xl bg-zinc-950 border border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div class="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-zinc-800">
+              <span id="pp-pv-title" class="text-xs font-semibold text-amber-100 truncate"></span>
+              <button type="button" onclick="document.getElementById('photo-picker-preview-modal')?.remove()" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-100">Đóng</button>
+            </div>
+            <div class="flex-1 min-h-0 flex items-center justify-center bg-black p-2">
+              <img id="pp-pv-img" src="" alt="" class="max-w-full max-h-[68vh] object-contain rounded-lg" />
+            </div>
+            <div class="px-4 py-2.5 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span id="pp-pv-meta" class="text-zinc-300 mono"></span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="pp-pv-prev" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200">← Trước</button>
+                <button type="button" id="pp-pv-next" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200">Sau →</button>
+                <button type="button" id="pp-pv-add" class="px-2.5 py-1 rounded-lg bg-indigo-500/35 hover:bg-indigo-500/50 border border-indigo-500/50 text-indigo-100 font-semibold">+ Thêm ảnh</button>
+              </div>
+            </div>
+          </div>`;
+        document.body.appendChild(modal);
+      }
+      document.getElementById('pp-pv-title').textContent = `📸 ${im.name} (${safeIdx + 1}/${imgs.length})`;
+      document.getElementById('pp-pv-img').src = thumb;
+      const kb = Math.round((Number(im.size_bytes || 0)) / 1024);
+      const szTxt = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+      document.getElementById('pp-pv-meta').textContent = [im.ext, im.width && im.height ? `${im.width}×${im.height}` : '', szTxt, im.captured_at].filter(Boolean).join(' · ');
+      document.getElementById('pp-pv-prev').onclick = () => openPhotoPickerPreview(safeIdx - 1);
+      document.getElementById('pp-pv-next').onclick = () => openPhotoPickerPreview(safeIdx + 1);
+      document.getElementById('pp-pv-add').onclick = () => { importProjectPhotoCard(im.rel_path); modal.remove(); };
     }
 
     async function importProjectPhotoCard(relPath) {

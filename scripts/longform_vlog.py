@@ -1950,6 +1950,7 @@ def build_longform_timeline_plan(
                         "end": en,
                         "duration": round(en - st, 2),
                         "clip_duration_sec": round(c_dur, 2),
+                        "recorded_ts": float(c.get("recorded_ts") or 0.0),
                         "speed": 1.0,
                     }
                 )
@@ -1983,6 +1984,7 @@ def build_longform_timeline_plan(
                             "end": round(st + use_dur, 2),
                             "duration": use_dur,
                             "clip_duration_sec": round(c_dur, 2),
+                            "recorded_ts": float(c.get("recorded_ts") or 0.0),
                             "speed": 1.0,
                         }
                     )
@@ -4343,6 +4345,14 @@ def generate_longform_chapter_script(
                 _blk_pop = re.sub(r"\s+", " ", str(blk.get("pop_text") or "")).strip().strip("\"'“”")[:42]
                 if len(_blk_pop) >= 3 and len(_blk_pop.split()) <= 6:
                     blk_clean["pop_text"] = _blk_pop
+                _blk_sfx_mood = str(blk.get("sfx_mood") or "").strip().lower()
+                if _blk_sfx_mood in (
+                    "boing", "cricket", "record_scratch", "vine_boom", "suspense_sting",
+                    "dramatic_boom", "clock_tick", "camera_shutter", "sparkle_chime",
+                    "heartbeat_low", "riser_short", "snap_finger", "bubble_pop", "pop", "ding",
+                    "notification", "swoosh_soft", "whoosh", "coin_clink", "bass_drop_soft", "typewriter_tick",
+                ):
+                    blk_clean["sfx_mood"] = _blk_sfx_mood
                 _blk_mm = blk.get("mood_meter")
                 if isinstance(_blk_mm, dict) and str(_blk_mm.get("label") or "").strip():
                     try:
@@ -5943,6 +5953,7 @@ def build_longform_voice_and_srt(
                         "visual_highlight": blk.get("visual_highlight"),
                         "sticker_id": blk.get("sticker_id") or "",
                         "pop_text": blk.get("pop_text") or "",
+                        "sfx_mood": str(blk.get("sfx_mood") or "").strip().lower(),
                         "mood_meter": blk.get("mood_meter") if isinstance(blk.get("mood_meter"), dict) else None,
                         "word_count": len(_strip_inline_sfx_tags(disp_txt)[0].split()),
                         "coverage_fill": bool(blk.get("coverage_fill")),
@@ -6550,6 +6561,34 @@ def build_longform_voice_and_srt(
                     "time_sec": _t_chat,
                     "sfx": "notification" if _ci_s % 2 == 0 else "bubble_pop",
                     "gain": 0.25,
+                    "ui_fx": True,
+                })
+    # Schedule SFX for enabled manual photo_cards (camera_shutter / notification / snap_finger / sparkle_chime)
+    _pc_for_sfx = [
+        pc for pc in ((chapter_script.get("photo_cards") if isinstance(chapter_script, dict) else None) or [])
+        if isinstance(pc, dict) and pc.get("enabled", True) and not pc.get("use_as_ending")
+    ]
+    if _pc_for_sfx and sfx_level != "off":
+        _pc_mw = plan.get("main_window") or [0.0, total_dur]
+        _pc_lo = float(_pc_mw[0]) + 3.5
+        _pc_hi = min(float(_pc_mw[1]) - 4.0, total_dur - 5.5)
+        _pc_used_sfx: list[tuple[float, float]] = []
+        for _pci, _pcc in enumerate(_pc_for_sfx[:8]):
+            _pt = resolve_photo_card_time(
+                _pcc, _pci, len(_pc_for_sfx[:8]), list(chapters_all), float(_pc_mw[0]), float(_pc_mw[1]),
+                _pc_lo, _pc_hi, _pc_used_sfx, plan=plan,
+            )
+            _pdur = max(1.8, min(5.0, float(_pcc.get("duration_sec") or 2.9)))
+            _pc_used_sfx.append((_pt, _pt + _pdur))
+            _pfk = str(_pcc.get("frame_style") or "polaroid").strip().lower()
+            _psfx = PHOTO_CARD_SFX.get(_pfk, "camera_shutter")
+            _t_psfx = round(max(0.5, min(total_dur - 0.6, _pt + 0.05)), 2)
+            if not any(abs(float(ev.get("time_sec") or -99.0) - _t_psfx) < 1.2 for ev in sfx_events):
+                sfx_events.append({
+                    "chapter_index": 1,
+                    "time_sec": _t_psfx,
+                    "sfx": _psfx,
+                    "gain": 0.24,
                     "ui_fx": True,
                 })
     sfx_level = resolve_vlog_sfx_level(sfx_level, content_vibe)
@@ -9937,20 +9976,32 @@ def build_multi_chapter_bgm_wav(
         return current_p
 
     # Assign a resolved track path across contiguous timeline spans from 0.0 -> total_dur
+    vd_bgm = chapter_script.get("visual_direction") if isinstance(chapter_script.get("visual_direction"), dict) else {}
+    vibe_pool_paths = [
+        bgm_dir / fn for fn in get_vibe_bgm_pool(str(vd_bgm.get("content_vibe") or ""))
+        if (bgm_dir / fn).is_file()
+    ]
     spans: list[list[Any]] = []  # [start_sec, end_sec, Path]
     cur_track: Path | None = default_bgm_path
     last_end = 0.0
+    used_pool_tracks: set[str] = set()
     for ci, ch in enumerate(chaps_plan):
         c_st = float(ch.get("start_sec") or 0.0)
         c_en = float(ch.get("end_sec") or total_dur)
         ai_ch = ai_chaps[ci] if ci < len(ai_chaps) and isinstance(ai_chaps[ci], dict) else {}
-        chosen = _resolve_track(str(ai_ch.get("bgm_track") or "keep"), cur_track)
+        raw_req_bgm = str(ai_ch.get("bgm_track") or "keep").strip()
+        if (not raw_req_bgm or raw_req_bgm.lower() == "keep") and vibe_pool_paths and (default_bgm_path is None or cur_track in vibe_pool_paths):
+            avail_pool = [p for p in vibe_pool_paths if str(p) not in used_pool_tracks] or vibe_pool_paths
+            chosen = avail_pool[ci % len(avail_pool)]
+        else:
+            chosen = _resolve_track(raw_req_bgm, cur_track)
         span_st = 0.0 if ci == 0 else last_end
         span_en = total_dur if ci == len(chaps_plan) - 1 else max(span_st + 2.0, c_en)
         last_end = span_en
         if chosen is None or not chosen.exists():
             continue
         cur_track = chosen
+        used_pool_tracks.add(str(chosen))
         if spans and spans[-1][2] == chosen:
             spans[-1][1] = span_en
         else:
