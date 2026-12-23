@@ -3302,6 +3302,7 @@ def api_style_analyze_agy(req: AgyStyleAnalyzeReq):
 
 def collect_workshop_state() -> dict[str, Any]:
     raw_videos = list_media_in_dir(DIR_VIDEO_THO)
+    raw_images = [im for im in _list_project_source_images(PROJECT_ROOT_ACTIVE if "PROJECT_ROOT_ACTIVE" in globals() else get_project_root(ACTIVE_PROJECT_ID)) if str(im.get("rel_path") or "").startswith("02_video_tho/")]
     clips = list_media_in_dir(DIR_CLIPS)
 
     script_text = FILE_SCRIPT.read_text(encoding="utf-8-sig") if FILE_SCRIPT.exists() else ""
@@ -3364,6 +3365,7 @@ def collect_workshop_state() -> dict[str, Any]:
 
     return {
         "raw_videos": raw_videos,
+        "raw_images": raw_images,
         "script_text": script_text,
         "script_display": script_display,
         "script_options": load_script_options(),
@@ -5693,8 +5695,12 @@ def _normalize_photo_cards(raw: Any) -> list[dict[str, Any]]:
         if t_mode not in ("auto", "chapter", "at_sec"):
             t_mode = "auto"
         f_style = str(item.get("frame_style") or "polaroid").strip().lower()
-        if f_style not in ("polaroid", "pip", "film"):
+        if f_style not in ("polaroid", "pip", "film", "tabloid_cover", "character_card", "wanted_card"):
             f_style = "polaroid"
+        cap_src = str(item.get("caption_source") or "").strip().lower()
+        if cap_src not in ("", "ai", "manual"):
+            cap_src = ""
+        use_ending = bool(item.get("use_as_ending", False))
         pos = str(item.get("position") or ("top-right" if len(out) % 2 == 0 else "top-left")).strip().lower()
         if pos not in ("top-left", "top-right"):
             pos = "top-right" if len(out) % 2 == 0 else "top-left"
@@ -5716,6 +5722,8 @@ def _normalize_photo_cards(raw: Any) -> list[dict[str, Any]]:
             "id": cid,
             "filename": fn,
             "caption": str(item.get("caption") or "").strip()[:48],
+            "caption_source": cap_src,
+            "use_as_ending": use_ending,
             "enabled": bool(item.get("enabled", True)),
             "timing_mode": t_mode,
             "chapter_index": ch_idx,
@@ -5766,6 +5774,33 @@ def _save_resized_photo_card(src_path: Path, dst_path: Path, max_dim: int = 1400
             tmp_jpg.unlink(missing_ok=True)
 
 
+def _read_image_metadata(img_path: Path) -> dict[str, Any]:
+    stat = img_path.stat()
+    w, h = 0, 0
+    captured_at = ""
+    try:
+        from PIL import Image
+        with Image.open(img_path) as im:
+            w, h = im.size
+            exif = im.getexif() if hasattr(im, "getexif") else None
+            if exif:
+                raw_dt = exif.get(36867) or exif.get(306) or ""
+                if raw_dt:
+                    captured_at = str(raw_dt).strip()[:19]
+    except Exception:
+        pass
+    if not captured_at:
+        captured_at = time.strftime("%Y-%m-%d %H:%M", time.localtime(stat.st_mtime))
+    return {
+        "width": int(w),
+        "height": int(h),
+        "size_bytes": int(stat.st_size),
+        "ext": img_path.suffix.lower().lstrip(".").upper(),
+        "captured_at": captured_at,
+        "mtime": int(stat.st_mtime),
+    }
+
+
 def _list_project_source_images(proj_root: Path) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for rel_sub, label in (("02_video_tho", "Nguyên liệu"), ("05_output/best_photos", "Ảnh đẹp")):
@@ -5777,14 +5812,16 @@ def _list_project_source_images(proj_root: Path) -> list[dict[str, Any]]:
                 continue
             if p.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"):
                 continue
+            meta = _read_image_metadata(p)
             items.append({
                 "rel_path": f"{rel_sub}/{p.name}",
                 "name": p.name,
+                "media_type": "image",
                 "source_label": label,
-                "size_bytes": p.stat().st_size,
                 "is_heic": p.suffix.lower() in (".heic", ".heif"),
+                **meta,
             })
-    return items[:40]
+    return items[:60]
 
 
 @app.get("/api/projects/{project_id}/photo-cards")
@@ -12206,7 +12243,7 @@ def _execute_longform_vlog_pipeline(
             except Exception:
                 eff_photo_cards = []
         ov_sig_obj = {
-            "cue_version": 34, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 35, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
@@ -12298,6 +12335,25 @@ def _execute_longform_vlog_pipeline(
         dir_stk_rendered = int(director_stats.get("stickers_rendered") or 0)
         dir_pops_rendered = int(director_stats.get("pops_rendered") or 0)
         creative_fx_rendered = int(director_stats.get("creative_fx_count") or 0)
+        _auto_caps = director_stats.get("auto_photo_captions") if isinstance(director_stats.get("auto_photo_captions"), dict) else {}
+        if _auto_caps:
+            try:
+                _pc_cfg_p2 = proj_ws / "longform_config.json"
+                _pc_cfg2 = json.loads(_pc_cfg_p2.read_text(encoding="utf-8-sig")) if _pc_cfg_p2.is_file() else {}
+                _cur_cards2 = _normalize_photo_cards(_pc_cfg2.get("photo_cards"))
+                _changed_cap = False
+                for _c2 in _cur_cards2:
+                    if not _c2.get("caption") and _c2.get("caption_source") != "manual":
+                        _new_c = _auto_caps.get(_c2.get("id")) or _auto_caps.get(_c2.get("filename"))
+                        if _new_c:
+                            _c2["caption"] = str(_new_c).strip()[:48]
+                            _c2["caption_source"] = "ai"
+                            _changed_cap = True
+                if _changed_cap:
+                    _pc_cfg2["photo_cards"] = _cur_cards2
+                    _pc_cfg_p2.write_text(json.dumps(_pc_cfg2, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
         stk_rendered = sum(1 for ov in overlays if any(k in str(ov.get("path") or "") for k in ("sticker_", "dir_lottie_")))
         custom_reactions_rendered = sum(
             Path(ov.get("path") or "").name.startswith("sticker_reaction_") for ov in overlays)

@@ -40,6 +40,8 @@ export type VlogOutroProps = {
   subtitle: string;
   ctaText: string;
   channelName?: string;
+  endingPhotoSrc?: string;
+  creditLine?: string;
   accentColor?: string;
   titleStyle?: VlogTitleStyle;
   durationSec?: number;
@@ -71,7 +73,7 @@ export type VlogStickerVariant =
 export type VlogStickerProps = {
   reactionSrc?: string;
   photoSrc?: string;
-  photoFrame?: 'polaroid' | 'pip' | 'film';
+  photoFrame?: 'polaroid' | 'pip' | 'film' | 'tabloid_cover' | 'character_card' | 'wanted_card';
   motion?: string;
   micro?: boolean;
   emoji: string;

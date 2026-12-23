@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { loadProjectFonts } from '../../fonts';
 import { VlogOutroProps } from './types';
 
@@ -10,6 +10,8 @@ export const VlogOutro: React.FC<VlogOutroProps> = ({
   subtitle,
   ctaText,
   channelName = 'VLOG JOURNAL',
+  endingPhotoSrc = '',
+  creditLine = '',
   accentColor = '#F59E0B',
 }) => {
   const frame = useCurrentFrame();
@@ -33,30 +35,60 @@ export const VlogOutro: React.FC<VlogOutroProps> = ({
   const titleSize = isLandscape ? Math.round(width * 0.036) : Math.round(width * 0.056);
   const subSize = isLandscape ? Math.round(width * 0.016) : Math.round(width * 0.029);
 
+  const cleanEndingPhoto = String(endingPhotoSrc || '').trim().replace(/^\/+/, '');
+  const kenBurns = interpolate(frame, [0, Math.max(1, durationInFrames)], [1.0, 1.09], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
   return (
     <AbsoluteFill
       style={{
         backgroundColor: 'transparent',
         opacity: bgFade,
-        justifyContent: 'center',
+        justifyContent: cleanEndingPhoto ? 'flex-end' : 'center',
         alignItems: 'center',
-        padding: isLandscape ? '0 10%' : '0 8%',
+        padding: isLandscape ? (cleanEndingPhoto ? '0 8% 6%' : '0 10%') : (cleanEndingPhoto ? '0 7% 12%' : '0 8%'),
       }}
     >
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'linear-gradient(180deg, rgba(6,10,18,0.88) 0%, rgba(8,12,22,0.94) 55%, rgba(5,8,15,0.97) 100%)',
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: `radial-gradient(circle at 50% 42%, ${accentColor}24 0%, transparent 62%)`,
-        }}
-      />
+      {cleanEndingPhoto ? (
+        <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
+          <Img
+            src={staticFile(cleanEndingPhoto)}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transform: `scale(${kenBurns.toFixed(4)})`,
+              transformOrigin: 'center center',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'linear-gradient(180deg, rgba(6,10,18,0.10) 0%, rgba(6,10,18,0.22) 42%, rgba(6,10,18,0.86) 80%, rgba(5,8,15,0.95) 100%)',
+            }}
+          />
+        </div>
+      ) : (
+        <>
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'linear-gradient(180deg, rgba(6,10,18,0.88) 0%, rgba(8,12,22,0.94) 55%, rgba(5,8,15,0.97) 100%)',
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: `radial-gradient(circle at 50% 42%, ${accentColor}24 0%, transparent 62%)`,
+            }}
+          />
+        </>
+      )}
 
       <div
         style={{
@@ -115,6 +147,24 @@ export const VlogOutro: React.FC<VlogOutroProps> = ({
             }}
           >
             {subtitle}
+          </div>
+        ) : null}
+
+        {creditLine ? (
+          <div
+            style={{
+              marginTop: 12,
+              opacity: subSpring,
+              fontFamily: "'Be Vietnam Pro', sans-serif",
+              fontWeight: 600,
+              fontSize: isLandscape ? 17 : 20,
+              color: '#FDE68A',
+              letterSpacing: 0.4,
+              maxWidth: 960,
+              textShadow: '0 3px 12px rgba(0,0,0,0.9)',
+            }}
+          >
+            {creditLine}
           </div>
         ) : null}
 

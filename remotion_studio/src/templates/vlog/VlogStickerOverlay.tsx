@@ -294,7 +294,13 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
       return <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }} />;
     }
     const isLeftZone = position.includes('left');
-    const frameKind = photoFrame === 'pip' || photoFrame === 'film' ? photoFrame : 'polaroid';
+    const frameKind = (
+      photoFrame === 'pip'
+      || photoFrame === 'film'
+      || photoFrame === 'tabloid_cover'
+      || photoFrame === 'character_card'
+      || photoFrame === 'wanted_card'
+    ) ? photoFrame : 'polaroid';
     const captionText = String(label || '').trim().slice(0, 48);
     const toss = spring({ frame, fps, config: { damping: 12, stiffness: 155, mass: 0.85 } });
     const slideDir = isLeftZone ? -1 : 1;
@@ -302,6 +308,116 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     const floatY = Math.sin(frame * 0.11) * 4;
     const enterX = interpolate(toss, [0, 1], [slideDir * 95, 0]);
     const enterRot = interpolate(toss, [0, 1], [slideDir * 11, baseTilt]);
+
+    if (frameKind === 'tabloid_cover') {
+      const cardW = isLandscape ? 430 : 450;
+      const imgH = isLandscape ? 255 : 270;
+      const posCss: React.CSSProperties = isLeftZone
+        ? { top: isLandscape ? '14%' : '16%', left: isLandscape ? '6%' : '5%' }
+        : { top: isLandscape ? '14%' : '16%', right: isLandscape ? '6%' : '5%' };
+      return (
+        <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+          <div style={{
+            position: 'absolute', ...posCss, width: cardW, background: '#FFFDF7', border: '4px solid #0F172A',
+            borderRadius: 6, overflow: 'hidden', boxShadow: '0 22px 46px rgba(0,0,0,0.58), 6px 6px 0 #DC2626',
+            transform: `translateX(${enterX}px) translateY(${floatY}px) rotate(${enterRot}deg) scale(${0.82 + 0.18 * toss})`,
+            opacity: Math.min(1, enter) * exit, fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+          }}>
+            <div style={{ background: '#DC2626', color: '#FFFFFF', padding: '7px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 900, fontSize: isLandscape ? 16 : 18, letterSpacing: 1.5 }}>TIN NÓNG</span>
+              <span style={{ fontWeight: 800, fontSize: 12, background: '#FACC15', color: '#0F172A', padding: '2px 8px', borderRadius: 4 }}>ĐỘC QUYỀN</span>
+            </div>
+            <div style={{ width: '100%', height: imgH, overflow: 'hidden', background: '#0F172A' }}>
+              <Img src={staticFile(cleanPhoto)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            </div>
+            <div style={{ padding: '10px 14px 12px', background: '#FFFDF7', color: '#0F172A', fontWeight: 900, fontSize: isLandscape ? 22 : 24, lineHeight: 1.15, textAlign: 'center', textTransform: 'uppercase' }}>
+              {captionText || 'CHẤN ĐỘNG ĐÊM TIỆC!'}
+            </div>
+          </div>
+        </AbsoluteFill>
+      );
+    }
+
+    if (frameKind === 'character_card') {
+      const cardW = isLandscape ? 360 : 390;
+      const imgH = isLandscape ? 245 : 265;
+      const posCss: React.CSSProperties = isLeftZone
+        ? { top: isLandscape ? '14%' : '16%', left: isLandscape ? '6%' : '5%' }
+        : { top: isLandscape ? '14%' : '16%', right: isLandscape ? '6%' : '5%' };
+      const bar1 = Math.round(interpolate(toss, [0, 1], [0, 18]));
+      const bar2 = Math.round(interpolate(toss, [0, 1], [0, 99]));
+      return (
+        <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+          <div style={{
+            position: 'absolute', ...posCss, width: cardW, padding: 10, borderRadius: 16,
+            background: 'linear-gradient(145deg, #FACC15 0%, #F97316 48%, #EC4899 100%)',
+            boxShadow: '0 22px 46px rgba(0,0,0,0.58), 0 0 22px rgba(250,204,21,0.45)',
+            transform: `translateX(${enterX}px) translateY(${floatY}px) rotate(${enterRot}deg) scale(${0.82 + 0.18 * toss})`,
+            opacity: Math.min(1, enter) * exit, fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+          }}>
+            <div style={{ background: '#0F172A', borderRadius: 11, overflow: 'hidden', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 900, fontSize: 15, color: '#FACC15', letterSpacing: 1 }}>★ SSR</span>
+                <span style={{ fontWeight: 800, fontSize: 12, color: '#38BDF8' }}>HỆ BẤT ỔN</span>
+              </div>
+              <div style={{ width: '100%', height: imgH, borderRadius: 8, overflow: 'hidden', border: '2px solid rgba(250,204,21,0.6)' }}>
+                <Img src={staticFile(cleanPhoto)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              </div>
+              <div style={{ fontWeight: 900, fontSize: isLandscape ? 20 : 22, color: '#FFFFFF', textAlign: 'center', lineHeight: 1.15 }}>
+                {captionText || 'NHÂN VẬT CHÍNH'}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 800, color: '#E2E8F0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ width: 62 }}>Tỉnh táo</span>
+                  <div style={{ flex: 1, height: 8, borderRadius: 99, background: 'rgba(255,255,255,0.16)', overflow: 'hidden' }}>
+                    <div style={{ width: `${bar1}%`, height: '100%', background: '#38BDF8' }} />
+                  </div>
+                  <span style={{ width: 32, textAlign: 'right', color: '#38BDF8' }}>{bar1}%</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ width: 62 }}>Độ lầy</span>
+                  <div style={{ flex: 1, height: 8, borderRadius: 99, background: 'rgba(255,255,255,0.16)', overflow: 'hidden' }}>
+                    <div style={{ width: `${bar2}%`, height: '100%', background: 'linear-gradient(90deg, #FACC15, #F43F5E)' }} />
+                  </div>
+                  <span style={{ width: 32, textAlign: 'right', color: '#FACC15' }}>{bar2}%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </AbsoluteFill>
+      );
+    }
+
+    if (frameKind === 'wanted_card') {
+      const cardW = isLandscape ? 390 : 415;
+      const imgH = isLandscape ? 255 : 270;
+      const posCss: React.CSSProperties = isLeftZone
+        ? { top: isLandscape ? '14%' : '16%', left: isLandscape ? '6%' : '5%' }
+        : { top: isLandscape ? '14%' : '16%', right: isLandscape ? '6%' : '5%' };
+      return (
+        <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+          <div style={{
+            position: 'absolute', ...posCss, width: cardW, padding: '14px 16px 16px',
+            background: '#F5E6C8', border: '4px solid #3B2F2F', borderRadius: 6,
+            boxShadow: '0 22px 46px rgba(0,0,0,0.58), inset 0 0 28px rgba(120,83,42,0.28)',
+            transform: `translateX(${enterX}px) translateY(${floatY}px) rotate(${enterRot}deg) scale(${0.82 + 0.18 * toss})`,
+            opacity: Math.min(1, enter) * exit, fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+            display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center',
+          }}>
+            <div style={{ fontWeight: 900, fontSize: isLandscape ? 30 : 32, color: '#7F1D1D', letterSpacing: 2.2, lineHeight: 1 }}>TRUY NÃ</div>
+            <div style={{ width: '100%', height: imgH, border: '3px solid #3B2F2F', overflow: 'hidden', background: '#1C1917' }}>
+              <Img src={staticFile(cleanPhoto)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            </div>
+            <div style={{ fontWeight: 900, fontSize: isLandscape ? 20 : 21, color: '#292524', textAlign: 'center', lineHeight: 1.15 }}>
+              {captionText || 'CHỦ MƯU THẬT HAY THÁCH'}
+            </div>
+            <div style={{ fontWeight: 800, fontSize: 13, color: '#7F1D1D', borderTop: '1.5px dashed #78716C', paddingTop: 6, width: '100%', textAlign: 'center' }}>
+              THƯỞNG NÓNG: 1 LY TRÀ SỮA
+            </div>
+          </div>
+        </AbsoluteFill>
+      );
+    }
 
     const cardW = frameKind === 'pip'
       ? (isLandscape ? 300 : 285)

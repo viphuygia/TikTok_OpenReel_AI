@@ -7681,14 +7681,23 @@
     function renderWorkshopState(ws) {
       state.workshop = ws;
       state.editPlan = ws.edit_plan || state.editPlan;
-      document.getElementById('ws-raw-summary').textContent = ws.raw_videos.length
-        ? `${ws.raw_videos.length} clip thô sẵn sàng trong 02_video_tho/`
-        : 'Chưa có video thô trong 02_video_tho/';
+      const rawImgs = Array.isArray(ws.raw_images) ? ws.raw_images : [];
+      const rawFilter = state.rawMediaFilter || 'all';
+      document.getElementById('ws-raw-summary').textContent = (ws.raw_videos.length || rawImgs.length)
+        ? `${ws.raw_videos.length} clip thô · ${rawImgs.length} ảnh trong 02_video_tho/`
+        : 'Chưa có nguyên liệu trong 02_video_tho/';
 
       const rawBox = document.getElementById('ws-raw-list');
       if (rawBox) {
-        rawBox.innerHTML = ws.raw_videos.length
-          ? ws.raw_videos.map(v => `
+        const filterBar = `
+          <div class="flex flex-wrap items-center gap-1.5 pb-1">
+            <button type="button" onclick="state.rawMediaFilter='all'; renderWorkshopState(state.workshop);" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${rawFilter === 'all' ? 'bg-indigo-600/30 border-indigo-500/60 text-indigo-100' : 'bg-zinc-900 border-zinc-700 text-zinc-400'}">Tất cả (${ws.raw_videos.length + rawImgs.length})</button>
+            <button type="button" onclick="state.rawMediaFilter='video'; renderWorkshopState(state.workshop);" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${rawFilter === 'video' ? 'bg-emerald-600/25 border-emerald-500/55 text-emerald-100' : 'bg-zinc-900 border-zinc-700 text-zinc-400'}">🎬 Video (${ws.raw_videos.length})</button>
+            <button type="button" onclick="state.rawMediaFilter='image'; renderWorkshopState(state.workshop);" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${rawFilter === 'image' ? 'bg-amber-500/25 border-amber-500/55 text-amber-100' : 'bg-zinc-900 border-zinc-700 text-zinc-400'}">📸 Ảnh (${rawImgs.length})</button>
+          </div>`;
+        const showVids = rawFilter === 'all' || rawFilter === 'video';
+        const showImgs = rawFilter === 'all' || rawFilter === 'image';
+        const vidHtml = showVids ? ws.raw_videos.map(v => `
             <div class="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 flex flex-wrap items-center justify-between gap-2 hover:border-zinc-700 transition">
               <div class="min-w-0 flex-1">
                 <div class="text-sm font-medium text-zinc-100 truncate">${escapeHtml(v.name)}</div>
@@ -7703,8 +7712,27 @@
                 <button onclick="renameLocalFile('${escapeHtml(v.rel_path)}','${escapeHtml(v.name)}', () => loadWorkshopState())" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Đổi tên</button>
                 <button onclick="deleteLocalFile('${escapeHtml(v.rel_path)}', () => loadWorkshopState())" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300">Xóa</button>
               </div>
-            </div>`).join('')
-          : '<div class="p-4 text-center text-xs text-zinc-500 border border-dashed border-zinc-800 rounded-xl">Chưa có video thô nào trong 02_video_tho/.</div>';
+            </div>`).join('') : '';
+        const imgHtml = showImgs ? rawImgs.map(im => {
+          const kb = Math.round((Number(im.size_bytes || 0)) / 1024);
+          const szTxt = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+          const dimTxt = im.width && im.height ? `${im.width}×${im.height}` : (im.is_heic ? 'HEIC' : '—');
+          return `
+            <div class="p-3 rounded-xl bg-zinc-900/80 border border-amber-500/25 flex flex-wrap items-center justify-between gap-2 hover:border-amber-500/45 transition">
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-medium text-amber-100 truncate">📸 ${escapeHtml(im.name)}</div>
+                <div class="text-[11px] text-zinc-400 mono">
+                  ${escapeHtml(im.ext || 'IMG')} · ${dimTxt} · ${szTxt} · ${escapeHtml(im.captured_at || '')}
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-1.5 text-xs">
+                <button onclick="importProjectPhotoCardFromRaw('${escapeHtml(im.rel_path)}')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-100 border border-amber-500/40">⭐ Đưa vào video</button>
+                <button onclick="openExplorer('${escapeHtml(im.rel_path)}', true)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700">Mở thư mục</button>
+                <button onclick="deleteLocalFile('${escapeHtml(im.rel_path)}', () => loadWorkshopState())" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300">Xóa</button>
+              </div>
+            </div>`;
+        }).join('') : '';
+        rawBox.innerHTML = filterBar + ((vidHtml || imgHtml) ? (vidHtml + imgHtml) : '<div class="p-4 text-center text-xs text-zinc-500 border border-dashed border-zinc-800 rounded-xl">Không có tệp phù hợp bộ lọc.</div>');
       }
 
       const scriptEl = document.getElementById('ws-script');
@@ -14341,12 +14369,22 @@
                 <button type="button" onclick="deleteProjectPhotoCard('${esc(c.id)}')" class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-[10px] text-rose-200">Xóa</button>
               </div>
             </div>
-            <input type="text" maxlength="48" value="${esc(c.caption)}" placeholder="Chú thích ngắn (để trống = không chữ)" oninput="updatePhotoCardField(${idx}, 'caption', this.value)" class="w-full rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-base sm:text-xs text-zinc-100" />
+            <div class="flex items-center gap-1.5">
+              <input type="text" maxlength="48" value="${esc(c.caption)}" placeholder="Chú thích ngắn (để trống = AI tự chú thích)" oninput="updatePhotoCardField(${idx}, 'caption', this.value)" class="flex-1 min-w-0 rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-base sm:text-xs text-zinc-100" />
+              ${c.caption_source === 'ai' ? '<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-200 shrink-0">✨ AI</span>' : ''}
+            </div>
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-amber-200 cursor-pointer">
+              <input type="checkbox" ${c.use_as_ending ? 'checked' : ''} onchange="updatePhotoCardField(${idx}, 'use_as_ending', this.checked)" class="rounded border-zinc-600 bg-zinc-900 accent-amber-500" />
+              <span>🎬 Làm nền Ending (Ken Burns + Credit)</span>
+            </label>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
               <select onchange="updatePhotoCardField(${idx}, 'frame_style', this.value)" class="rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-zinc-100">
                 <option value="polaroid" ${c.frame_style === 'polaroid' ? 'selected' : ''}>📷 Polaroid băng dính</option>
                 <option value="pip" ${c.frame_style === 'pip' ? 'selected' : ''}>📌 Ảnh góc (PiP)</option>
                 <option value="film" ${c.frame_style === 'film' ? 'selected' : ''}>🎞️ Khung phim</option>
+                <option value="tabloid_cover" ${c.frame_style === 'tabloid_cover' ? 'selected' : ''}>📰 Báo lá cải (TIN NÓNG)</option>
+                <option value="character_card" ${c.frame_style === 'character_card' ? 'selected' : ''}>🃏 Thẻ bài SSR</option>
+                <option value="wanted_card" ${c.frame_style === 'wanted_card' ? 'selected' : ''}>🕵️ Truy nã vui</option>
               </select>
               <select onchange="updatePhotoCardField(${idx}, 'timing_mode', this.value); renderProjectPhotoCards();" class="rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-zinc-100">
                 <option value="auto" ${c.timing_mode === 'auto' ? 'selected' : ''}>🤖 Tự rải đều</option>
@@ -14367,9 +14405,37 @@
     function updatePhotoCardField(idx, field, val) {
       if (!_projectPhotoCards[idx]) return;
       _projectPhotoCards[idx][field] = val;
+      if (field === 'caption') _projectPhotoCards[idx].caption_source = String(val || '').trim() ? 'manual' : '';
+      if (field === 'use_as_ending' && val) {
+        _projectPhotoCards.forEach((c, i) => { if (i !== idx) c.use_as_ending = false; });
+        renderProjectPhotoCards();
+      }
       if (field === 'enabled') renderProjectPhotoCards();
       clearTimeout(_photoCardsSaveTimer);
       _photoCardsSaveTimer = setTimeout(saveProjectPhotoCards, 400);
+    }
+
+    async function importProjectPhotoCardFromRaw(relPath) {
+      const pid = (typeof getTab1ProjectId === 'function' ? getTab1ProjectId() : '') || _activePhotoCardsPid();
+      if (!pid || !relPath) return;
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(pid)}/photo-cards/import`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rel_path: relPath }),
+        });
+        const data = await res.json();
+        if (res.ok && data.photo_cards) {
+          _projectPhotoCards = data.photo_cards;
+          renderProjectPhotoCards();
+          if (typeof showToast === 'function') showToast('Đã đưa ảnh vào Polaroid / Ending của project!', 'ok');
+          else alert('Đã đưa ảnh vào video!');
+        } else if (typeof showToast === 'function') {
+          showToast(data.detail || 'Không thêm được ảnh', 'error');
+        }
+      } catch (_e) {
+        if (typeof showToast === 'function') showToast('Lỗi thêm ảnh', 'error');
+      }
     }
 
     function moveProjectPhotoCard(idx, delta) {
@@ -14434,12 +14500,16 @@
           return;
         }
         const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-        box.innerHTML = _projectAvailImages.map((im) => `
+        box.innerHTML = _projectAvailImages.map((im) => {
+          const kb = Math.round((Number(im.size_bytes || 0)) / 1024);
+          const szTxt = kb >= 1024 ? `${(kb / 1024).toFixed(1)}MB` : `${kb}KB`;
+          const metaParts = [im.source_label, im.width && im.height ? `${im.width}×${im.height}` : '', szTxt, im.captured_at || ''].filter(Boolean).join(' · ');
+          return `
           <div class="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-zinc-800/70 last:border-0">
-            <span class="truncate text-zinc-200 font-mono">${esc(im.name)} <span class="text-zinc-500">(${esc(im.source_label)}${im.is_heic ? ' · HEIC' : ''})</span></span>
+            <span class="truncate text-zinc-200 font-mono">${esc(im.name)} <span class="text-zinc-500">(${esc(metaParts)}${im.is_heic ? ' · HEIC' : ''})</span></span>
             <button type="button" onclick="importProjectPhotoCard('${esc(im.rel_path)}')" class="px-2 py-0.5 rounded bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-500/40 text-indigo-100 shrink-0">Thêm</button>
-          </div>
-        `).join('');
+          </div>`;
+        }).join('');
       }
     }
 

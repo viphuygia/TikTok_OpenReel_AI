@@ -1029,8 +1029,8 @@ PACING_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
         "shot_sec": 1.9,
         "sentence_pause_sec": 0.12,
         "voice_rate_offset": "+4%",
-        "word_multiplier": 3.05,
-        "blocks_per_chap": 10,
+        "word_multiplier": 3.45,
+        "blocks_per_chap": 12,
         "tight_pacing": True,
         "max_block_gap_sec": 0.20,
         "lead_gap_cap_sec": 0.18,
@@ -5651,7 +5651,7 @@ def build_longform_voice_and_srt(
                                 if _fast_vibe:
                                     pcm_1d = _normalize_sentence_tempo_pcm(
                                         pcm_1d, int(p_sr), s_speak,
-                                        min_wps=4.6, max_wps=5.6, target_wps=5.0, max_factor=1.22,
+                                        min_wps=4.85, max_wps=5.8, target_wps=5.25, max_factor=1.26,
                                     )
                                 else:
                                     pcm_1d = _normalize_sentence_tempo_pcm(pcm_1d, int(p_sr), s_speak)
@@ -6669,6 +6669,7 @@ def _select_speaker_pop_moments(
 
 def _speaker_turn_sticker_windows(
     plan: dict[str, Any], speaker_windows: list[Any], pops: list[dict[str, Any]],
+    blocked: list[tuple[float, float]] | None = None,
 ) -> dict[int, list[list[float]]]:
     total = float(plan.get("target_duration_sec") or 0)
     low, high = plan.get("main_window") or (0.0, total)
@@ -6698,6 +6699,12 @@ def _speaker_turn_sticker_windows(
                 break
             if start < pop_start < stop + 0.05:
                 stop = pop_start - 0.05
+        for b_st, b_en in (blocked or []):
+            if b_st - 0.15 <= start < b_en + 0.15:
+                stop = start
+                break
+            if start < b_st - 0.1 < stop:
+                stop = b_st - 0.1
         if stop - start >= 0.25:
             windows.setdefault(slot, []).append([round(start, 3), round(stop, 3)])
     return windows
@@ -7534,7 +7541,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 9,
+                                "ui_v": 10,
                             },
                             f"sticker_{c_idx:02d}_{s_i + 1}.webm",
                             stk_t,
@@ -7669,7 +7676,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 9,
+                                "ui_v": 10,
                             },
                             (f"sticker_reaction_{c_idx:02d}_{s_i + 1}.webm" if cue.get("reactionSrc")
                              else f"sticker_{c_idx:02d}_{s_i + 1}.webm"),
@@ -7681,6 +7688,36 @@ def render_vlog_remotion_overlays(
     # 3. Outro Card (6.0s at end of main body, before Trailer if enabled)
     main_dur = max(10.0, main_en - main_st)
     outro_dur = min(6.0, max(3.5, main_dur * 0.1))
+    _ending_photo_rel = ""
+    _credit_line = ""
+    _enabled_ending = [
+        pc for pc in (photo_cards or [])
+        if isinstance(pc, dict) and pc.get("enabled", True) and pc.get("use_as_ending") and str(pc.get("filename") or "").strip()
+    ]
+    if _enabled_ending and photo_cards_dir and Path(photo_cards_dir).is_dir():
+        _pc_dir_end = Path(photo_cards_dir)
+        _end_fn = Path(str(_enabled_ending[0].get("filename") or "")).name
+        _end_src = _pc_dir_end / _end_fn
+        if _end_src.is_file():
+            _safe_end_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", _pc_dir_end.parent.parent.name or "proj")[:48]
+            _pub_end_dir = DIR_REMOTION / "public" / "_photo_cards_tmp" / _safe_end_bucket
+            _pub_end_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                _dst_end = _pub_end_dir / _end_fn
+                if not _dst_end.exists() or _dst_end.stat().st_size != _end_src.stat().st_size:
+                    shutil.copy2(_end_src, _dst_end)
+                _ending_photo_rel = f"_photo_cards_tmp/{_safe_end_bucket}/{_end_fn}"
+            except Exception:
+                _ending_photo_rel = ""
+    if _ending_photo_rel:
+        _dc_out = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
+        _cast_names = [
+            str((_dc_out.get(k) or {}).get("name") or "").strip()
+            for k in ("A", "B", "C", "D")
+            if isinstance(_dc_out.get(k), dict) and str((_dc_out.get(k) or {}).get("name") or "").strip()
+        ]
+        if _cast_names:
+            _credit_line = "Diễn viên chính: " + " · ".join(_cast_names[:4])
     _render_one(
         "VlogOutro",
         {
@@ -7692,12 +7729,15 @@ def render_vlog_remotion_overlays(
             ).strip()[:72],
             "ctaText": chapter_script.get("outro_cta") or "",
             "channelName": channel_name,
+            "endingPhotoSrc": _ending_photo_rel,
+            "creditLine": _credit_line,
             "accentColor": accent_color,
             "titleStyle": title_style,
             "durationSec": outro_dur,
             "width": ov_w,
             "height": ov_h,
             "aspectRatio": aspect_ratio,
+            "ui_v": 2,
         },
         "outro_overlay.webm",
         max(main_st, round(main_en - outro_dur, 2)),
@@ -7748,7 +7788,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 9,
+                            "ui_v": 10,
                         },
                         f"raw_quote_{_rp_i + 1:02d}.webm",
                         float(_rp_ev["at_sec"]),
@@ -7799,7 +7839,7 @@ def render_vlog_remotion_overlays(
             _stem = str(_dc.get("stem") or "").strip().lower()
             _pop_txt = re.sub(r"\s+", " ", str(_dc.get("pop_text") or "")).strip()[:42]
             _use_left_stk = (_di % 2 == 0)
-            _stk_pos = _dir_left_zones[_di % len(_dir_left_zones)] if _use_left_stk else _dir_right_zones[_di % len(_dir_right_zones)]
+            _stk_pos = "top-left" if _use_left_stk else "top-right"
             _pop_pos = _dir_right_zones[_di % len(_dir_right_zones)] if _use_left_stk else _dir_left_zones[_di % len(_dir_left_zones)]
             if (
                 not _serious_dir
@@ -7830,7 +7870,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 9,
+                            "ui_v": 10,
                         },
                         f"dir_lottie_{_dir_stickers_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -7869,7 +7909,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 9,
+                            "ui_v": 10,
                         },
                         f"dir_pop_{_dir_pops_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -7937,7 +7977,7 @@ def render_vlog_remotion_overlays(
                         "position": "top-left", "variant": "time_stamp",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 2.3,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
                     },
                     f"fx_timestamp_{_ts_count + 1:02d}.webm", _ts_t, 2.3,
                 )
@@ -7987,7 +8027,7 @@ def render_vlog_remotion_overlays(
                         "variant": "mood_meter",
                         "targetX": float(_pct), "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 2.4,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
                     },
                     f"fx_meter_{_m_placed + 1:02d}.webm", round(_mt, 2), 2.4,
                 )
@@ -8022,7 +8062,7 @@ def render_vlog_remotion_overlays(
                         "position": _cev["position"], "variant": "chat_bubble_duo",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": _cev["duration_sec"],
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
                     },
                     f"fx_chat_{_ci + 1:02d}.webm", _cev["at_sec"], _cev["duration_sec"],
                 )
@@ -8060,7 +8100,7 @@ def render_vlog_remotion_overlays(
                         "variant": "comic_burst",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 1.1,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
                     },
                     f"fx_burst_{_burst_placed + 1:02d}.webm", _bt, 1.1,
                 )
@@ -8090,7 +8130,7 @@ def render_vlog_remotion_overlays(
                                 "position": "top-center", "variant": "vs_scoreboard",
                                 "targetX": 50.0, "targetY": 12.0, "showArrow": False,
                                 "accentColor": accent_color, "durationSec": 2.4,
-                                "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
+                                "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
                             },
                             "fx_vs_01.webm", _vst, 2.4,
                         )
@@ -8129,7 +8169,7 @@ def render_vlog_remotion_overlays(
                         "variant": "sticker_badge_pop",
                         "targetX": 50.0, "targetY": 24.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 1.8,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
                     },
                     f"fx_badge_{_stamp_placed + 1:02d}.webm", _st_t, 1.8,
                 )
@@ -8197,12 +8237,27 @@ def render_vlog_remotion_overlays(
                 if _pc_t is None:
                     _pc_t = round(max(_fx_lo, min(_fx_hi - _pc_dur, _base_t)), 2)
             _frame_k = str(_pc.get("frame_style") or "polaroid").strip().lower()
-            if _frame_k not in ("polaroid", "pip", "film"):
+            if _frame_k not in ("polaroid", "pip", "film", "tabloid_cover", "character_card", "wanted_card"):
                 _frame_k = "polaroid"
             _pc_pos = str(_pc.get("position") or ("top-right" if _pi % 2 == 0 else "top-left")).strip()
             if _pc_pos not in ("top-left", "top-right"):
                 _pc_pos = "top-right" if _pi % 2 == 0 else "top-left"
             _pc_cap = str(_pc.get("caption") or "").strip()[:48]
+            _cap_src = str(_pc.get("caption_source") or "").strip().lower()
+            if not _pc_cap and _cap_src != "manual":
+                _ch_hit = next(
+                    (c for c in chapters_list if float(c.get("start_sec") or 0) <= _pc_t <= float(c.get("end_sec") or total_dur)),
+                    chapters_list[0] if chapters_list else None,
+                )
+                _ch_t_clean = re.sub(r"^\s*\d+[hH]?\s*[:\-·]?\s*", "", str((_ch_hit or {}).get("chapter_title") or "")).strip()[:28]
+                _fallback_caps = {
+                    "tabloid_cover": "CHẤN ĐỘNG ĐÊM TIỆC!",
+                    "character_card": "NHÂN VẬT CHÍNH",
+                    "wanted_card": "CHỦ MƯU CUỘC VUI",
+                }
+                _pc_cap = _ch_t_clean.upper() if _ch_t_clean else _fallback_caps.get(_frame_k, "KHOẢNH KHẮC ĐÁNG NHỚ")
+                if isinstance(director_stats, dict):
+                    director_stats.setdefault("auto_photo_captions", {})[str(_pc.get("id") or _fn)] = _pc_cap
             try:
                 _b_len = len(overlays)
                 _render_one(
@@ -8215,7 +8270,7 @@ def render_vlog_remotion_overlays(
                         "position": _pc_pos, "variant": "photo_polaroid",
                         "targetX": 50.0, "targetY": 24.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": _pc_dur,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
                     },
                     f"photo_card_{_pi + 1:02d}.webm", _pc_t, _pc_dur,
                 )
@@ -8284,7 +8339,7 @@ def render_vlog_remotion_overlays(
             _, _, color_a, color_b = _resolve_speaker_b_palette(
                 "", accent_color, str(vd.get("secondary_accent_color") or ""),
             )
-            turn_windows = _speaker_turn_sticker_windows(plan, speaker_windows, moments)
+            turn_windows = _speaker_turn_sticker_windows(plan, speaker_windows, moments, blocked=card_blocked)
             for slot, windows in turn_windows.items():
                 if windows:
                     _render_one(
@@ -8293,7 +8348,7 @@ def render_vlog_remotion_overlays(
                             "name": names[slot], **vis_pair[slot], "badgeStyle": "speaker_turn",
                             "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 5,
+                            "ui_v": 6,
                         },
                         f"speaker_turn_{slot}_large.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
@@ -8313,7 +8368,7 @@ def render_vlog_remotion_overlays(
                         **vis_pair[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot % 2],
                         "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 5,
+                        "ui_v": 6,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
                     f"speaker_pop_edge_large_{file_key}.webm", event["start_sec"], duration,
@@ -8350,7 +8405,7 @@ def render_vlog_remotion_overlays(
                     "width": ov_w,
                     "height": ov_h,
                     "aspectRatio": aspect_ratio,
-                    "ui_v": 5,
+                    "ui_v": 6,
                 },
                 "speaker_badge_a.webm",
                 wins_a[0][0],
@@ -8370,7 +8425,7 @@ def render_vlog_remotion_overlays(
                     "width": ov_w,
                     "height": ov_h,
                     "aspectRatio": aspect_ratio,
-                    "ui_v": 5,
+                    "ui_v": 6,
                 },
                 "speaker_badge_b.webm",
                 wins_b[0][0],

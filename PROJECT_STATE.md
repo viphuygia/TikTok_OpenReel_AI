@@ -1,7 +1,17 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-23 · Ảnh kỷ niệm thủ công (`photo_polaroid` 3 kiểu khung lưu riêng project), Chapter Card tối giản (`editorial_minimal_line`), tách cắt cảnh theo `content_vibe`, tăng tốc giọng `nonstop`/`pov_comedy` (`target_wps: 5.0`), lọc thẻ cảm xúc khỏi `social_description` (`VlogStickerOverlay ui_v: 9`, `VlogChapterCard/VlogIntro ui_v: 3`, `cue_version: 34`).
+> **Cập nhật lần cuối:** 2026-12-23 · Nâng `nonstop` (`blocks_per_chap: 12`, `word_multiplier: 3.45`, `target_wps: 5.25`), né `speaker_turn` lúc Chapter Card & khóa sticker góc an toàn, AI tự chú thích ảnh trống (`caption_source: "ai"`/`"manual"`), Tab 1 duyệt chung Video/Ảnh + EXIF + filter, 3 khung ảnh mới (`tabloid_cover`, `character_card`, `wanted_card`) & Ending Ken Burns + Credit (`VlogStickerOverlay ui_v: 10`, `VlogSpeakerBadge ui_v: 6`, `VlogOutro ui_v: 2`, `cue_version: 35`).
+
+---
+
+## Bold Photo Cards, Ending Ken Burns, Tab 1 Media Filter & Nonstop Coverage Fix
+
+- **Tăng độ phủ & tốc độ `nonstop` (`longform_vlog.py`):** `blocks_per_chap: 10 → 12`, `word_multiplier: 3.05 → 3.45` (kéo `timeline_pct` lên `~82–85%`); `target_wps: 5.0 → 5.25` (`min_wps: 4.85`, `max_wps: 5.8`, `max_factor: 1.26`).
+- **Chặn 2 lỗi đè hình bằng tọa độ thuần (`longform_vlog.py`):** Truyền `card_blocked` vào `_speaker_turn_sticker_windows()` để né `Chapter Card`/`Outro`; neo `dir_lottie` về `top-left`/`top-right` tránh rơi giữa mặt.
+- **3 khung ảnh mới & Ending phim chiếu rạp (`types.ts`, `VlogStickerOverlay.tsx`, `VlogOutro.tsx`):** Thêm `tabloid_cover` (`TIN NÓNG`), `character_card` (`SSR` + thanh `Tỉnh táo`/`Độ lầy`), `wanted_card` (`TRUY NÃ` vui); thêm `use_as_ending` làm nền `VlogOutro` zoom chậm *Ken Burns* kèm dòng `Diễn viên chính: ...` từ `dialogue_cast`.
+- **AI tự chú thích & lưu bền vững (`app.py`, `longform_vlog.py`):** Ảnh `photo_cards` để trống chú thích tự gắn chữ ngắn 2–5 từ hợp chương (`caption_source: "ai"`), không bao giờ ghi đè chữ tự gõ (`"manual"`).
+- **Tab 1 duyệt chung Video + Ảnh + EXIF + Filter (`app.py`, `index.html`):** Giữ chung `02_video_tho/` qua SMB, trả `raw_images` kèm `W×H`/`KB-MB`/`EXT`/giờ chụp EXIF, thêm bộ lọc **`Tất cả / 🎬 Video / 📸 Ảnh`** và nút 1 chạm `⭐ Đưa vào video`.
 
 ---
 
