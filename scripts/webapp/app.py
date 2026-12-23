@@ -1277,6 +1277,7 @@ class RemotionRenderReq(BaseModel):
     icon_density: str = "balanced"
     sticker_density: str = "normal"
     sticker_reactions: str = "off"
+    raw_speech_pops: Literal["off", "auto", "rich"] = "auto"
     sfx_level: str = "subtle"
     aspect_ratio: str = "9:16"
     content_vibe: str = "learned_dna"
@@ -1366,6 +1367,7 @@ class OneClickPipelineReq(BaseModel):
     sticker_density: str = "normal"
     sticker_style: str = "pill_minimal"
     sticker_reactions: str = "off"
+    raw_speech_pops: Literal["off", "auto", "rich"] = "auto"
     mix_engines: bool = False
     creative_wildcard: bool = False
     tts_engine: str = "edge_tts"
@@ -10938,6 +10940,7 @@ def _execute_longform_vlog_pipeline(
                 overview_hook_text=ov_hook_in,
                 hook_style=str(getattr(req, "overview_hook_style", "auto") or "auto"),
                 opening_catchphrase=str(getattr(req, "opening_catchphrase", "") or "").strip(),
+                raw_speech_pops=str(getattr(req, "raw_speech_pops", "auto") or "auto"),
                 trailer_enabled=bool(tr_clips),
                 trailer_hook_text=tr_hook_in,
                 next_project_title=next_proj_title,
@@ -11140,6 +11143,7 @@ def _execute_longform_vlog_pipeline(
             "overview_hook_text": ov_hook_in,
             "overview_hook_style": str(getattr(req, "overview_hook_style", "auto") or "auto"),
             "opening_catchphrase": str(getattr(req, "opening_catchphrase", "") or "").strip(),
+            "raw_speech_pops": str(getattr(req, "raw_speech_pops", "auto") or "auto"),
             "trailer_enabled": tr_enabled,
             "trailer_next_project_id": tr_next_pid,
             "trailer_clip_rels": tr_clip_rels,
@@ -11869,8 +11873,14 @@ def _execute_longform_vlog_pipeline(
         import hashlib as _hl
         reaction_mode = (spec.get("sticker_reactions","off") if snap is not None
                          else getattr(req,"sticker_reactions","off"))
+        eff_raw_speech_pops = str(
+            (spec.get("raw_speech_pops") if snap is not None else getattr(req, "raw_speech_pops", "auto")) or "auto"
+        ).strip().lower()
+        if eff_raw_speech_pops not in ("off", "auto", "rich"):
+            eff_raw_speech_pops = "auto"
         ov_sig_obj = {
-            "cue_version": 29, "reactions": reaction_mode,
+            "cue_version": 30, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
             "speaker_sticker_effects": [item for item in sticker_inventory if "custom:" + item["filename"] in (eff_spk_a_sticker,eff_spk_b_sticker)],
             "captions":eff_audio_cues.get("caption_sentences") if isinstance(eff_audio_cues,dict) else None,
@@ -11926,6 +11936,7 @@ def _execute_longform_vlog_pipeline(
         speaker_cues = eff_audio_cues if isinstance(eff_audio_cues, dict) else {}
         if req_mute_voice and eff_speaker_badge_style == _lf.SPARSE_SPEAKER_BADGE_STYLE:
             speaker_cues = {}
+        raw_pop_stats: dict[str, Any] = {}
         overlays = _lf.render_vlog_remotion_overlays(
             plan=ar_plan,
             chapter_script=ch_script,
@@ -11946,14 +11957,25 @@ def _execute_longform_vlog_pipeline(
             speaker_b_sticker=eff_spk_b_sticker,
             resource_cb=_report_pipeline_resources,
             cancel_event=PIPELINE_CANCEL_EVENT,
+            raw_speech_pops=eff_raw_speech_pops,
+            clip_audio_mode=eff_clip_audio_mode,
+            raw_speech_pops_stats=raw_pop_stats,
         )
+        raw_pops_rendered = int(raw_pop_stats.get("rendered") or 0)
         stk_rendered = sum(1 for ov in overlays if "sticker_" in str(ov.get("path") or ""))
         custom_reactions_rendered = sum(
             Path(ov.get("path") or "").name.startswith("sticker_reaction_") for ov in overlays)
         speaker_pop_count = None
         _update_pipeline(
-            log_line=f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion ({stk_rendered} Sticker Lottie).",
+            log_line=(
+                f"[Bước 4/5] {cur_ar}: Đã render {len(overlays)} Remotion motion "
+                f"({stk_rendered} Sticker Lottie"
+                + (f", {raw_pops_rendered} chữ hiện trường" if raw_pops_rendered else "")
+                + ")."
+            ),
         )
+        if raw_pop_stats.get("errors"):
+            _update_pipeline(log_line=f"[Chữ hiện trường] Bỏ qua {len(raw_pop_stats['errors'])} câu lỗi: {raw_pop_stats['errors'][0]}")
         if eff_speaker_badge_style == _lf.SPARSE_SPEAKER_BADGE_STYLE:
             speaker_pop_count = sum(Path(ov["path"]).name.startswith("speaker_pop_") for ov in overlays)
             pop_status = f"{speaker_pop_count} điểm nhấn nhân vật."
@@ -12221,6 +12243,7 @@ def _execute_longform_vlog_pipeline(
                 "disable_vibe_filter": disable_vf,
                 "sticker_density": eff_sticker_density,
                 "sticker_style": eff_sticker_style, "sticker_reactions": reaction_mode,
+                "raw_speech_pops": eff_raw_speech_pops,
                 "keep_clip_audio": eff_keep_clip_audio,
                 "clip_audio_mode": eff_clip_audio_mode,
                 "requested_clip_audio_mode": req.clip_audio_mode,
@@ -12333,6 +12356,9 @@ def _execute_longform_vlog_pipeline(
                 "accent_color": str(vd.get("accent_color") or "#F59E0B"),
                 "sticker_density": eff_sticker_density,
                 "sticker_style": eff_sticker_style, "sticker_reactions": reaction_mode,
+                "raw_speech_pops": eff_raw_speech_pops,
+                "raw_speech_pops_candidates": int(raw_pop_stats.get("candidates") or 0),
+                "raw_speech_pops_rendered": raw_pops_rendered,
                 "stickers_count": stk_rendered,
                 "custom_reactions_count": custom_reactions_rendered,
                 "speaker_pop_count": speaker_pop_count,
@@ -13507,7 +13533,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
-            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
@@ -14195,7 +14221,7 @@ SERIES_STYLE_KEYS = (
     "pacing_preset", "cut_pace", "subtitle_lang", "disable_vibe_filter",
     "bgm_track", "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
     "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
-    "clip_audio_mode", "insert_title_on_opening",
+    "clip_audio_mode", "insert_title_on_opening", "raw_speech_pops",
 )
 SERIES_CAST_KEYS = (
     "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "dialogue_persona",
@@ -14881,7 +14907,7 @@ PIPELINE_DEFAULT_KEYS = (
     "auto_fit_duration", "close_duration", "keep_clip_audio", "clip_audio_mode", "auto_render_360p",
     "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
-    "sticker_density", "sticker_style", "sticker_reactions", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
+    "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "allow_ai_overlap", "disable_vibe_filter",
     "disable_flash_shake", "disclaimer_enabled", "disclaimer_text",
@@ -17237,6 +17263,8 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     sticker_density=str(spec.get("sticker_density") or "normal"),
                     sticker_style=str(spec.get("sticker_style") or "pill_minimal"),
                     sticker_reactions=str(spec.get("sticker_reactions") or "off"),
+                    raw_speech_pops=str(spec.get("raw_speech_pops") or "auto"),
+                    clip_audio_mode=str(spec.get("clip_audio_mode") or "auto_duck"),
                     speaker_a_sticker=str(spec.get("speaker_a_sticker") or ""),
                     speaker_b_sticker=str(spec.get("speaker_b_sticker") or ""),
                     disclaimer_text=str(spec.get("disclaimer_text") or ""),

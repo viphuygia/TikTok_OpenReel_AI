@@ -54,6 +54,7 @@ export type VlogStickerVariant =
   | 'floating_lottie'
   | 'pointer'
   | 'free_pop'
+  | 'raw_quote_pop'
   | 'route_tracker'
   | 'context_note'
   | 'reaction_bubble'
@@ -66,7 +67,17 @@ export type VlogStickerProps = {
   emoji: string;
   label: string;
   sublabel?: string;
-  position?: 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left' | 'center-left' | 'center-right';
+  position?:
+    | 'top-right'
+    | 'top-left'
+    | 'top-center'
+    | 'mid-left'
+    | 'mid-right'
+    | 'lower-mid-right'
+    | 'bottom-right'
+    | 'bottom-left'
+    | 'center-left'
+    | 'center-right';
   variant?: VlogStickerVariant;
   targetX?: number;
   targetY?: number;

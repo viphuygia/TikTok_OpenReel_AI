@@ -1,9 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-22 · Giao diện dàn nhân vật A/B/C/D, 8 mẫu tính cách hài, Vibe 2.0 pacing separation, Quality Gate & cách ly audit log test MCP.
+> **Cập nhật lần cuối:** 2026-12-23 · Thêm `raw_speech_pops` (chữ bay từ lời nói thật trong video thô), lọc 2 tầng chống Whisper nghe nhầm, render fail-soft qua `VlogStickerOverlay` (`ui_v: 5`).
 
 ---
+
+## Longform · Chữ bay từ lời nói thật (`raw_speech_pops`)
+
+- **Tọa độ tương đối & lọc 2 tầng (`scripts/longform_vlog.py`):** Lưu `seg["speech_items"]` (`rel_start`, `rel_end`, `text`, `full`) trong `plan["segments"]` để quy đổi `timeline_start + rel_start` chính xác sau khi chèn Overview/co giãn shot. `_is_clean_raw_quote()` chặn từ cấm (`global_banned_words.json`), rác Whisper, lặp từ, dấu câu lỗi và clip mute/`clip_audio_mode="off"`. Khi Bước 2 chạy, gửi tối đa 15 ứng viên sạch trong cùng lượt prompt để AI chọn `raw_quote_picks` (0 lượt AI thêm); nếu không có `ai_picks`, chế độ `auto` yêu cầu điểm biểu cảm nghiêm ngặt (`>= 3.8`, có `!` hoặc cụm cảm thán rõ) nên trên clip ồn `2026_yep_opswat` tự lọc về `0` thay vì hiện câu nghe nhầm.
+- **Render Remotion fail-soft (`types.ts`, `VlogStickerOverlay.tsx`):** Thêm `variant: 'raw_quote_pop'` + mở rộng union `position` đủ 6 vùng phía trên/giữa (`top-left`, `top-right`, `top-center`, `mid-left`, `mid-right`, `lower-mid-right`; không dùng `bottom-*` để tránh đè phụ đề ASS). Tăng `ui_v: 5`, tách file `raw_quote_{idx:02d}.webm`, bọc `try/except` từng câu để không làm hỏng render, ghi `raw_speech_pops_candidates` và `raw_speech_pops_rendered` vào metadata output.
+- **Vòng đời cấu hình, UI & MCP (`app.py`, `index.html`, `catalog.py`, `managed.py`):** Thêm `raw_speech_pops: Literal["off", "auto", "rich"] = "auto"` xuyên suốt `OneClickPipelineReq`, `_req_for_project()`, `saved_lf_cfg`, `ov_hash` (`cue_version: 30`), `SERIES_STYLE_KEYS`, `PIPELINE_DEFAULT_KEYS`, `Cấu hình & Copy` và MCP allowlist/OPTIONS. UI đặt 1 dropdown gọn `#wrap-raw-speech-pops` (nhãn `Riêng project`, chỉ hiện ở Clip dài, tự lưu qua `scheduleSaveProjectCastConfig()`).
 
 ## Vibe 2.0 · Dàn nhân vật A/B/C/D, 8 mẫu tính cách, Quality Gate & MCP log hygiene
 

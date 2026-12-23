@@ -179,8 +179,14 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
     textShadow: `0 3px 10px rgba(0,0,0,0.85), 0 0 12px ${accentColor}88`,
   };
 
+  const safeName = String(name || '').trim();
+  const nameLen = safeName.length;
+
   if (badgeStyle === 'speaker_turn') {
     const size = Math.round(Math.min(width, height) * (isLandscape ? 0.155 : 0.145));
+    const turnFontSize = Math.round(
+      size * (nameLen > 12 ? 0.21 : nameLen > 9 ? 0.24 : 0.27)
+    );
     const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.18)));
     const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
     const turnIn = interpolate(frame, [0, fadeF], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
@@ -206,9 +212,17 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
             <path d="M29 5 Q21 3 5 15 M10 6 L4 16 L16 17" stroke={accentColor} strokeWidth="2.8"
               strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          <span style={{ ...labelStyle, fontSize: Math.round(size * 0.34), color: accentColor,
-            maxWidth: width * 0.19, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {name}
+          <span style={{
+            ...labelStyle,
+            fontSize: turnFontSize,
+            color: accentColor,
+            maxWidth: width * (isLandscape ? 0.28 : 0.34),
+            whiteSpace: 'normal',
+            textAlign: isRight ? 'right' : 'left',
+            wordBreak: 'break-word',
+            lineHeight: 1.08,
+          }}>
+            {safeName || name}
           </span>
         </div>
       </AbsoluteFill>
@@ -217,6 +231,9 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
 
   if (badgeStyle === 'speaker_pop_moments') {
     const size = Math.round(Math.min(width, height) * (isLandscape ? 0.34 : 0.32));
+    const popFontSize = Math.round(
+      size * (nameLen > 12 ? 0.125 : nameLen > 9 ? 0.135 : 0.145)
+    );
     const direction = isRight ? 1 : -1;
     const introFrames = Math.max(3, Math.round(leadSec * fps));
     const outroFrames = Math.max(4, Math.round(0.23 * fps));
@@ -251,9 +268,20 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
           <div style={{ filter: 'drop-shadow(0 5px 9px rgba(0,0,0,0.65))' }}>
             {renderSpeakerVisual(size)}
           </div>
-          <span style={{ ...labelStyle, position: 'absolute', top: '86%', [isRight ? 'right' : 'left']: '35%',
-            fontSize: Math.round(size * 0.15), color: accentColor, maxWidth: width * 0.24, textOverflow: 'ellipsis', overflow: 'hidden' }}>
-            {name}
+          <span style={{
+            ...labelStyle,
+            position: 'absolute',
+            top: '86%',
+            [isRight ? 'right' : 'left']: '35%',
+            fontSize: popFontSize,
+            color: accentColor,
+            maxWidth: width * (isLandscape ? 0.30 : 0.36),
+            whiteSpace: 'normal',
+            textAlign: isRight ? 'right' : 'left',
+            wordBreak: 'break-word',
+            lineHeight: 1.08,
+          }}>
+            {safeName || name}
           </span>
           {reactionSticker && (
             <div style={{

@@ -109,6 +109,103 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     return { tx, ty, px, py, cx, cy };
   };
 
+  if (variant === 'raw_quote_pop') {
+    const isLeftZone = position === 'top-left' || position === 'mid-left';
+    const isCenterZone = position === 'top-center';
+    const sign = isCenterZone ? 1 : (isLeftZone ? -1 : 1);
+    const t = frame / Math.max(1, durationInFrames - 1);
+    const pulse = Math.sin(t * Math.PI);
+    const reveal = enter * exit;
+    const baseTilt = isCenterZone ? -2.5 : (isLeftZone ? -4.5 : 4.5);
+    let motionTransform = `scale(${reveal * (t < 0.25 ? 1.18 : (t < 0.42 ? 0.96 : 1.0))}) translateY(${-pulse * 12}px) rotate(${baseTilt}deg)`;
+    if (motion === 'stamp_slam') {
+      const sScale = t < 0.16 ? (1.85 - 0.85 * (t / 0.16)) : (1 + Math.sin(t * 32) * Math.max(0, 0.24 - t) * 0.14);
+      motionTransform = `scale(${sScale}) rotate(${baseTilt * 1.15}deg)`;
+    } else if (motion === 'float_drift') {
+      const driftX = sign * (18 - 36 * t);
+      const driftY = 14 - 40 * t;
+      motionTransform = `translate(${driftX}px, ${driftY}px) rotate(${baseTilt * (0.7 + 0.4 * Math.sin(t * Math.PI))}deg) scale(${0.94 + 0.08 * pulse})`;
+    }
+    const zoneStyle: React.CSSProperties =
+      position === 'top-left'
+        ? { top: isLandscape ? '13%' : '16%', left: isLandscape ? '5%' : '6%', alignItems: 'flex-start', textAlign: 'left' }
+        : position === 'top-right'
+          ? { top: isLandscape ? '13%' : '16%', right: isLandscape ? '5%' : '6%', alignItems: 'flex-end', textAlign: 'right' }
+          : position === 'top-center'
+            ? { top: isLandscape ? '10%' : '13%', left: '50%', transform: 'translateX(-50%)', alignItems: 'center', textAlign: 'center' }
+            : position === 'mid-left'
+              ? { top: isLandscape ? '36%' : '33%', left: isLandscape ? '5%' : '5%', alignItems: 'flex-start', textAlign: 'left' }
+              : position === 'lower-mid-right'
+                ? { top: isLandscape ? '50%' : '47%', right: isLandscape ? '6%' : '7%', alignItems: 'flex-end', textAlign: 'right' }
+                : { top: isLandscape ? '36%' : '33%', right: isLandscape ? '5%' : '5%', alignItems: 'flex-end', textAlign: 'right' };
+
+    const safeText = String(label || '').trim().slice(0, 42);
+    const fontSize = safeText.length > 26 ? (isLandscape ? 32 : 34) : (isLandscape ? 40 : 42);
+    const useGold = motion === 'stamp_slam' || safeText.includes('!');
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute',
+            maxWidth: isLandscape ? '42%' : '68%',
+            display: 'flex',
+            flexDirection: 'column',
+            opacity: Math.min(1, reveal),
+            ...zoneStyle,
+          }}
+        >
+          <div
+            style={{
+              display: 'inline-flex',
+              flexDirection: 'column',
+              alignItems: isCenterZone ? 'center' : (isLeftZone ? 'flex-start' : 'flex-end'),
+              gap: 4,
+              transform: motionTransform,
+              transformOrigin: isCenterZone ? 'center center' : (isLeftZone ? 'left center' : 'right center'),
+            }}
+          >
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '3px 10px',
+                borderRadius: 999,
+                background: 'rgba(15, 23, 42, 0.72)',
+                border: `1px solid ${accentColor}88`,
+                color: '#F8FAFC',
+                fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+                fontWeight: 800,
+                fontSize: isLandscape ? 14 : 16,
+                letterSpacing: 0.3,
+                boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
+              }}
+            >
+              <span>{emoji || '🎤'}</span>
+              <span>HIỆN TRƯỜNG</span>
+            </span>
+            <span
+              style={{
+                fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+                fontWeight: 900,
+                fontSize,
+                lineHeight: 1.15,
+                color: useGold ? '#FACC15' : '#FFFFFF',
+                WebkitTextStroke: `${isLandscape ? 5 : 4.5}px rgba(8, 12, 22, 0.96)`,
+                paintOrder: 'stroke fill',
+                textShadow: '0 6px 18px rgba(0,0,0,0.92), 0 2px 4px rgba(0,0,0,0.95)',
+                wordBreak: 'break-word',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {`“${safeText}”`}
+            </span>
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
   if (variant === 'free_pop') {
     const popSize = isLandscape ? 142 : 118;
     const wiggle = Math.sin(frame * 0.16) * 5.5;

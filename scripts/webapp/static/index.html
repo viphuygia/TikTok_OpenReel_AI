@@ -1324,6 +1324,18 @@
             </select>
             <p class="text-xs text-zinc-400 mt-1">Chọn ảnh và từ khóa trong Kho Sticker → Ngữ cảnh. Áp dụng cho Vlog và clip ngắn Remotion. Mật độ tùy ngữ cảnh.</p>
           </div>
+          <div id="wrap-raw-speech-pops" class="hidden min-w-0">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <label for="auto-raw-speech-pops" class="block text-[11px] text-amber-300 font-medium">🎤 Chữ bay từ lời nói thật</label>
+              <span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-200 shrink-0">Riêng project</span>
+            </div>
+            <select id="auto-raw-speech-pops" onchange="scheduleSaveProjectCastConfig()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+              <option value="off">Tắt</option>
+              <option value="auto" selected>Tự động · Lọc câu hay</option>
+              <option value="rich">Nhiều · Bắt nhiều câu vui</option>
+            </select>
+            <p class="text-xs text-zinc-400 mt-1">Tự bắt câu nói thật vui trong video thô làm chữ bay (tự bỏ qua nếu ồn/nghe không rõ).</p>
+          </div>
           <div id="auto-single-style-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div id="wrap-auto-badge-theme">
               <label class="block text-[11px] text-zinc-400 mb-1">Theme Đồng Bộ</label>
@@ -9835,6 +9847,7 @@
         sticker_density: fullCfg.sticker_density,
         sticker_style: fullCfg.sticker_style,
         sticker_reactions: fullCfg.sticker_reactions,
+        raw_speech_pops: fullCfg.raw_speech_pops || 'auto',
         render_engine: fullCfg.render_engine,
         innovation_preset: fullCfg.innovation_preset,
         ...(state.pipelineCategory === 'long_vlog' ? {} : {
@@ -11361,6 +11374,7 @@
           title_style: basePayload.title_style,
           subtitle_style: basePayload.subtitle_style,
           color_palette: basePayload.color_palette,
+          raw_speech_pops: basePayload.raw_speech_pops || 'auto',
           target_duration_sec: basePayload.target_duration_sec,
           auto_fit_duration: basePayload.auto_fit_duration,
           close_duration: basePayload.close_duration,
@@ -12162,6 +12176,7 @@
         icon_density: document.getElementById('auto-icon-density')?.value || 'balanced',
         sticker_density: document.getElementById('auto-sticker-density')?.value || 'normal',
         sticker_reactions: document.getElementById('auto-sticker-reactions')?.value || 'off',
+        raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
         sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
         visual_theme: document.getElementById('auto-badge-theme')?.value || 'auto',
         bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
@@ -12332,6 +12347,7 @@
       setVal('auto-icon-density', cfg.icon_density);
       setVal('auto-sticker-density', cfg.sticker_density);
       setVal('auto-sticker-reactions',cfg.sticker_reactions||'off');
+      setVal('auto-raw-speech-pops', cfg.raw_speech_pops || 'auto');
       setVal('auto-sticker-style', cfg.sticker_style || 'ai_director_rich');
       setVal('auto-badge-theme', cfg.visual_theme);
       setVal('auto-bgm-track', cfg.bgm_track);
@@ -12989,6 +13005,7 @@
       document.getElementById('short-decoration-help').classList.toggle('hidden', isLong);
       for(const v of ['subtle','meme'])stickerDensity.querySelector(`option[value="${v}"]`).hidden=!isLong;
       document.getElementById('wrap-sticker-reactions').classList.remove('hidden');
+      document.getElementById('wrap-raw-speech-pops')?.classList.toggle('hidden', !isLong);
       if (isLong) stickerDensity.removeAttribute('aria-describedby');
       else stickerDensity.setAttribute('aria-describedby', 'short-decoration-help');
 
@@ -13562,6 +13579,7 @@
           ['speaker_a_personality', 'auto-speaker-a-personality'],
           ['speaker_b_personality', 'auto-speaker-b-personality'],
           ['sticker_reactions','auto-sticker-reactions'],
+          ['raw_speech_pops', 'auto-raw-speech-pops'],
           ['speaker_a_sticker', 'auto-speaker-a-sticker'],
           ['speaker_b_sticker', 'auto-speaker-b-sticker'],
         ]) {
@@ -14000,6 +14018,7 @@
         icon_density,
         sticker_density: !isLongVlog && ['subtle','meme'].includes(sticker_density)?'normal':sticker_density,
         sticker_reactions: document.getElementById('auto-sticker-reactions').value,
+        raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
         sticker_style,
         mute_voice,
         hide_subtitles,
@@ -14135,6 +14154,7 @@
         speaker_a_sticker: document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '',
         speaker_b_sticker: document.getElementById('auto-speaker-b-sticker')?.value?.trim() || '',
         speaker_badge_style: document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn',
+        raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
         dialogue_guests: typeof readDialogueGuests === 'function' ? readDialogueGuests() : [],
       };
       try {
@@ -17686,6 +17706,7 @@
           ? '✨ Trang trí · ' + ({off: 'Nhẹ', normal: 'Vừa', rich: 'Nhiều'}[m.sticker_density] || m.sticker_density)
           : `✨ Sticker trang trí: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}`) : '',
         Number.isInteger(m.speaker_pop_count) ? `🎙️ Điểm nhấn nhân vật: ${m.speaker_pop_count}` : '',
+        Number(m.raw_speech_pops_rendered || 0) > 0 ? `🎤 Chữ hiện trường: ${m.raw_speech_pops_rendered} câu` : '',
         privacyParts.length ? 'Kiểm tra thêm giấy tờ và chữ nhạy cảm khi duyệt bản chính.' : '',
         privacyParts.length ? `🔒 Riêng tư AI: ${privacyParts.join(' · ')}` : '',
         m.disclaimer_text ? `⚠️ Nhãn cảnh báo: ${m.disclaimer_text}` : '',

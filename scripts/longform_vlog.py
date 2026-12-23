@@ -1901,6 +1901,7 @@ def build_longform_timeline_plan(
             seg_dur = max(0.1, float(seg["duration"]))
             ov_windows: list[list[float]] = []
             ov_texts: list[str] = []
+            ov_items: list[dict[str, Any]] = []
             ov_speech_sec = 0.0
             for utt in utterances:
                 u_st = float(utt.get("start") or 0.0)
@@ -1916,6 +1917,20 @@ def build_longform_timeline_plan(
                     u_txt = str(utt.get("text") or "").strip()
                     if u_txt:
                         ov_texts.append(u_txt)
+                        u_dur = max(0.2, u_en - u_st)
+                        is_full = bool(
+                            u_st >= st - 0.18
+                            and u_en <= en + 0.18
+                            and (ov_e - ov_s) >= 0.85 * u_dur
+                        )
+                        ov_items.append({
+                            "rel_start": round(ov_s - st, 2),
+                            "rel_end": round(ov_e - st, 2),
+                            "text": u_txt,
+                            "full": is_full,
+                        })
+            if ov_items:
+                seg["speech_items"] = ov_items
             if ov_windows:
                 seg["speech_windows_tl"] = ov_windows
                 seg["speech_text"] = " ".join(ov_texts)[:280]
@@ -2881,6 +2896,7 @@ def generate_longform_chapter_script(
     dialogue_guests: list[dict[str, str]] | None = None,
     dialogue_cast_balance: str = "hosts_guests",
     opening_catchphrase: str = "",
+    raw_speech_pops: str = "auto",
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -3158,6 +3174,20 @@ def generate_longform_chapter_script(
             )
     except Exception:
         pass
+    _raw_pop_mode_s2 = _normalize_raw_speech_pops_mode(raw_speech_pops)
+    _raw_pop_cands_s2: list[dict[str, Any]] = []
+    if _raw_pop_mode_s2 != "off":
+        try:
+            _raw_pop_cands_s2 = _extract_raw_speech_pop_candidates(plan, clip_audio_mode="auto_duck")[:15]
+            if _raw_pop_cands_s2:
+                _cand_lines = [f'  - "{c["id"]}": {c["text"]} ({c["at_sec"]:.1f}s)' for c in _raw_pop_cands_s2]
+                extra_teaser_rules += (
+                    '\nỨNG VIÊN CHỮ BAY TỪ LỜI NÓI THẬT (tùy chọn — chỉ CHỌN từ danh sách, KHÔNG bịa mới, bỏ qua câu nghe nhầm/vô nghĩa):\n'
+                    'Nếu thấy câu thật sự tự nhiên/hài/đắt giá, trả thêm `"raw_quote_picks": ["RQ1", ...]` (tối đa 5 mã, có thể để []):\n'
+                    + "\n".join(_cand_lines) + "\n"
+                )
+        except Exception:
+            _raw_pop_cands_s2 = []
 
     vibe_writing_dna = {
         "vlog_genz": (
@@ -4141,12 +4171,25 @@ def generate_longform_chapter_script(
         clean_dialogue_cast.update({k: {"name": row["name"], "sticker": row.get("sticker", "")}
                                     for k, row in guests.items()})
 
+    _valid_rq_ids = {c["id"] for c in _raw_pop_cands_s2}
+    _raw_picks_in = (parsed_ai or {}).get("raw_quote_picks")
+    _clean_raw_quote_picks: list[str] = []
+    if isinstance(_raw_picks_in, list) and _valid_rq_ids:
+        for _rq in _raw_picks_in[:8]:
+            _rqs = str(_rq or "").strip().upper()
+            if _rqs in _valid_rq_ids and _rqs not in _clean_raw_quote_picks:
+                _clean_raw_quote_picks.append(_rqs)
+    _clean_raw_quote_pick_texts = [
+        c["text"] for c in _raw_pop_cands_s2 if c["id"] in _clean_raw_quote_picks
+    ]
+
     return {
         "ai_source": ai_source,
         "ai_errors": ai_errors,
         "video_title": final_title,
         "dialogue_cast": clean_dialogue_cast,
         **({"dialogue_guests": list(guests.values())} if guests else {}),
+        **({"raw_quote_picks": _clean_raw_quote_picks, "raw_quote_pick_texts": _clean_raw_quote_pick_texts} if _clean_raw_quote_picks else {}),
         "video_subtitle": final_sub,
         "outro_title": outro_title,
         "outro_subtitle": outro_subtitle,
@@ -6458,6 +6501,308 @@ def _context_cues(cues, ch, start, end, density, captions, library, blocked, his
     return [cue for _,_,cue in sorted(scheduled,key=lambda x:x[0])]
 
 
+_RAW_POP_SAFE_ZONES = (
+    "top-left",
+    "top-right",
+    "mid-left",
+    "mid-right",
+    "top-center",
+    "lower-mid-right",
+)
+_RAW_POP_MOTIONS = ("bounce_pop", "float_drift", "stamp_slam")
+_RAW_POP_ALLOW_ASCII = {
+    "ok", "okay", "wow", "oh", "omg", "wtf", "yes", "no", "nice", "good",
+    "cool", "bro", "hey", "hi", "bye", "stop", "run", "go", "chill", "vibe",
+    "boss", "team", "dead", "rip", "fail", "win", "pro", "top", "hot", "fun",
+    "lol", "haha", "hehe", "hihi", "ah", "ha", "uh", "um", "yeah", "yep",
+    "nope", "wait", "let", "lets", "shot", "cheers", "happy", "party", "drink",
+    "game", "play", "truth", "dare", "sorry", "thank", "thanks", "please",
+    "one", "two", "three", "ready", "selfie", "photo", "video", "smile", "cute",
+    "love", "like", "check", "test", "done", "next", "back", "move", "open",
+    "eat", "food", "beer", "wine", "cafe", "tea", "view", "real", "fake", "full",
+    "fast", "slow", "big", "lit", "fire", "peak", "slay", "flex", "pov", "vip",
+    "boss", "kpi", "hr", "ceo", "yep", "checkin", "review", "bonus", "bonus",
+}
+_RAW_POP_EXPRESSIVE_RE = re.compile(
+    r"(trời ơi|u là trời|ối giời|đỉnh quá|mãi đỉnh|xỉu|cứu với|hết cứu|chết rồi|khoan đã|khoan\b|"
+    r"đẹp quá|ngon quá|căng quá|căng thế|nét quá|quá đã|quá đỉnh|tuyệt vời|xịn quá|hú hồn|"
+    r"thôi xong|tiêu rồi|toang|lụm|chạy lẹ|đi thôi|dzô|dô nào|ui da|ôi trời|ái chà|"
+    r"trời đất|cười xỉu|mắc cười|tức ghê|sợ quá|ghê quá|đã quá|chill quá|vui quá|mlem|"
+    r"chuẩn luôn|đúng rồi|lẹ lên|nhanh lên|ngon lành|hết nước chấm)",
+    re.IGNORECASE,
+)
+_RAW_POP_SERIOUS_RE = re.compile(
+    r"đám giỗ|đám tang|tưởng niệm|tang lễ|qua đời|mất mát|chia buồn|trang nghiêm|funeral|condolence",
+    re.IGNORECASE,
+)
+_RAW_POP_BAD_ASCII_RE = re.compile(r"\b[b-df-hj-np-tv-z]{3,}\b", re.IGNORECASE)
+_RAW_POP_VIET_DIACRITIC_RE = re.compile(
+    r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]",
+    re.IGNORECASE,
+)
+
+
+def _normalize_raw_speech_pops_mode(val: Any) -> str:
+    m = str(val or "auto").strip().lower()
+    return m if m in ("off", "auto", "rich") else "auto"
+
+
+def _load_global_banned_words_list() -> list[str]:
+    candidates = [
+        PROJECT_ROOT / "global_banned_words.json",
+        Path(__file__).resolve().parent.parent / "global_banned_words.json",
+    ]
+    for p in candidates:
+        if p.is_file():
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    return [str(x).strip().lower() for x in data if str(x).strip()]
+                if isinstance(data, dict):
+                    words = data.get("words") or data.get("banned_words") or []
+                    if isinstance(words, list):
+                        return [str(x).strip().lower() for x in words if str(x).strip()]
+            except Exception:
+                return []
+    return []
+
+
+def _is_clean_raw_quote(text: str, banned_words: list[str] | None = None) -> tuple[bool, float, str]:
+    """Strict hygiene filter for raw Whisper Vietnamese speech quotes (no avg_logprob available)."""
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
+    cleaned = cleaned.strip("\"'“”‘’()[]{}—–- ")
+    if not cleaned or len(cleaned) < 6 or len(cleaned) > 42:
+        return False, 0.0, ""
+    if re.search(r"[^\w\sÀ-ỹ.,!?…'’-]", cleaned):
+        return False, 0.0, ""
+    if re.search(r"(.)\1{3,}", cleaned.lower()):
+        return False, 0.0, ""
+    if re.search(r"\s+[?!,]|,\s*[?!]", cleaned):
+        return False, 0.0, ""
+    words = [w.strip(".,!?…'’-") for w in cleaned.split() if w.strip(".,!?…'’-")]
+    if len(words) < 2 or len(words) > 7:
+        return False, 0.0, ""
+    if len(words) <= 3 and "," in cleaned:
+        return False, 0.0, ""
+    low = cleaned.lower()
+    low_words = [w.lower() for w in words]
+    # Reject banned words
+    if banned_words:
+        for bw in banned_words:
+            bwl = str(bw or "").strip().lower()
+            if len(bwl) >= 2 and re.search(r"(?<!\w)" + re.escape(bwl) + r"(?!\w)", low):
+                return False, 0.0, ""
+    # Reject adjacent duplicate words (e.g. "cho cho") or repeated long words ("giảm ... giảm ...")
+    for i in range(len(low_words) - 1):
+        if low_words[i] == low_words[i + 1]:
+            return False, 0.0, ""
+    counts: dict[str, int] = {}
+    for w in low_words:
+        counts[w] = counts.get(w, 0) + 1
+        if len(w) >= 3 and counts[w] >= 2 and w not in ("quá", "thật", "rất", "hơi", "lên", "đi"):
+            return False, 0.0, ""
+    # Reject digits-only or garbled ASCII tokens (e.g. Whisper hallucinating "ils")
+    ascii_bad_count = 0
+    for w in words:
+        if any(ch.isdigit() for ch in w):
+            return False, 0.0, ""
+        if w.isascii():
+            wl = w.lower()
+            if _RAW_POP_BAD_ASCII_RE.search(wl) and wl not in _RAW_POP_ALLOW_ASCII:
+                return False, 0.0, ""
+            if len(wl) >= 3 and wl not in _RAW_POP_ALLOW_ASCII and not re.fullmatch(
+                r"(b|c|ch|d|g|gh|gi|h|k|kh|l|m|n|ng|ngh|nh|p|ph|qu|r|s|t|th|tr|v|x)?[aeiouy]{1,3}(c|ch|i|m|n|ng|nh|o|p|t|u|y)?",
+                wl,
+            ):
+                ascii_bad_count += 1
+        elif not _RAW_POP_VIET_DIACRITIC_RE.search(w):
+            # Non-ASCII word without standard Vietnamese diacritics
+            return False, 0.0, ""
+    if ascii_bad_count >= 1:
+        return False, 0.0, ""
+    # Score expressiveness
+    score = 0.0
+    if "!" in cleaned:
+        score += 1.8
+    if "?" in cleaned:
+        score += 1.3
+    if _RAW_POP_EXPRESSIVE_RE.search(cleaned):
+        score += 2.0
+    if 3 <= len(words) <= 5:
+        score += 0.8
+    elif len(words) == 2:
+        score += 0.3
+    if _RAW_POP_VIET_DIACRITIC_RE.search(cleaned):
+        score += 0.4
+    # Penalize trailing filler / incomplete fragments
+    if low_words[-1] in ("và", "của", "cho", "với", "mà", "thì", "là", "bị", "được", "đang", "sẽ"):
+        score -= 1.0
+    # Slight penalty if mostly unaccented Vietnamese
+    accent_ratio = sum(1 for w in words if _RAW_POP_VIET_DIACRITIC_RE.search(w)) / max(1, len(words))
+    if accent_ratio < 0.25 and not _RAW_POP_EXPRESSIVE_RE.search(cleaned):
+        score -= 0.8
+    # Require genuine expressive cue (punctuation or expressive phrase), not just plain short fragments
+    has_cue = bool("!" in cleaned or "?" in cleaned or _RAW_POP_EXPRESSIVE_RE.search(cleaned))
+    disp = cleaned[0].upper() + cleaned[1:] if cleaned else cleaned
+    return (has_cue and score >= 1.5), round(score, 2), disp
+
+
+def _extract_raw_speech_pop_candidates(
+    plan: dict[str, Any],
+    clip_audio_mode: str = "auto_duck",
+    captions: list[Any] | None = None,
+    banned_words: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Extract clean, non-muted, full-sentence raw speech quote candidates mapped to current timeline."""
+    cam = str(clip_audio_mode or "auto_duck").strip().lower()
+    if cam in ("off", "mute", "muted", "none"):
+        return []
+    bw = _load_global_banned_words_list() if banned_words is None else banned_words
+    cap_rows: list[tuple[float, set[str]]] = []
+    for r in captions or []:
+        if isinstance(r, (list, tuple)) and len(r) >= 3:
+            c_t = float(r[0] or 0.0)
+            c_words = {w.strip(".,!?…'’-").lower() for w in str(r[2] or "").split() if len(w.strip(".,!?…'’-")) >= 2}
+            if c_words:
+                cap_rows.append((c_t, c_words))
+
+    seen_texts: set[str] = set()
+    cands: list[dict[str, Any]] = []
+    for seg in (plan or {}).get("segments") or []:
+        if not isinstance(seg, dict):
+            continue
+        if seg.get("is_overview") or seg.get("is_trailer"):
+            continue
+        if seg.get("muted") or seg.get("audio_disabled"):
+            continue
+        items = seg.get("speech_items")
+        if not isinstance(items, list) or not items:
+            continue
+        seg_tl = float(seg.get("timeline_start") or 0.0)
+        for it in items:
+            if not isinstance(it, dict) or not it.get("full"):
+                continue
+            rel_s = float(it.get("rel_start") or 0.0)
+            rel_e = float(it.get("rel_end") or rel_s)
+            dur = rel_e - rel_s
+            if dur < 0.4 or dur > 3.6:
+                continue
+            ok, score, disp = _is_clean_raw_quote(str(it.get("text") or ""), bw)
+            if not ok:
+                continue
+            low_key = disp.lower().strip(".,!?… ")
+            if low_key in seen_texts:
+                continue
+            tl_s = round(seg_tl + rel_s, 2)
+            tl_e = round(seg_tl + rel_e, 2)
+            # Skip if overlapping AI caption says almost the same words
+            q_words = {w.strip(".,!?…'’-").lower() for w in disp.split() if len(w.strip(".,!?…'’-")) >= 2}
+            if q_words and any(
+                abs(ct - tl_s) <= 2.0 and len(q_words & cw) / max(1, len(q_words)) >= 0.6
+                for ct, cw in cap_rows
+            ):
+                continue
+            seen_texts.add(low_key)
+            cands.append({
+                "id": f"RQ{len(cands) + 1}",
+                "at_sec": tl_s,
+                "end_sec": tl_e,
+                "raw_dur": round(dur, 2),
+                "text": disp,
+                "score": score,
+            })
+    cands.sort(key=lambda x: (-x["score"], x["at_sec"]))
+    return cands
+
+
+def _select_raw_speech_pop_events(
+    plan: dict[str, Any],
+    mode: str = "auto",
+    clip_audio_mode: str = "auto_duck",
+    captions: list[Any] | None = None,
+    blocked: list[tuple[float, float]] | None = None,
+    total_dur: float = 0.0,
+    main_st: float = 0.0,
+    main_en: float = 0.0,
+    ai_picks: list[str] | None = None,
+    vibe: str = "",
+    banned_words: list[str] | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Select well-spaced raw speech pop-up quote events avoiding blocked windows and serious contexts."""
+    eff_mode = _normalize_raw_speech_pops_mode(mode)
+    if eff_mode == "off":
+        return [], 0
+    if _RAW_POP_SERIOUS_RE.search(str(vibe or "")):
+        return [], 0
+    cands = _extract_raw_speech_pop_candidates(
+        plan, clip_audio_mode=clip_audio_mode, captions=captions, banned_words=banned_words
+    )
+    cand_count = len(cands)
+    if not cands:
+        return [], 0
+    eff_main_en = float(main_en or total_dur or 120.0)
+    eff_total_dur = float(total_dur or eff_main_en)
+    span = max(30.0, eff_main_en - float(main_st or 0.0))
+    if eff_mode == "rich":
+        max_count = max(4, min(7, int(round(span / 20.0))))
+        min_gap = 8.0
+        min_score = 2.0
+    else:
+        max_count = max(2, min(4, int(round(span / 35.0))))
+        min_gap = 12.0
+        min_score = 3.8
+
+    pick_norm = {str(p or "").strip().lower().strip(".,!?… ") for p in (ai_picks or []) if str(p or "").strip()}
+    pick_ids = {str(p or "").strip().upper() for p in (ai_picks or []) if str(p or "").strip().upper().startswith("RQ")}
+
+    ranked: list[dict[str, Any]] = []
+    for c in cands:
+        is_picked = bool(
+            c["id"].upper() in pick_ids
+            or c["text"].lower().strip(".,!?… ") in pick_norm
+        )
+        if not is_picked:
+            if c["score"] < min_score:
+                continue
+            # Without AI confirmation in `auto`, require a genuine expressive phrase or `!`
+            if eff_mode == "auto" and not ("!" in c["text"] or _RAW_POP_EXPRESSIVE_RE.search(c["text"])):
+                continue
+        ranked.append({**c, "picked": is_picked})
+    ranked.sort(key=lambda x: (0 if x["picked"] else 1, -x["score"], x["at_sec"]))
+
+    block_list = list(blocked or [])
+    hi_bound = min(eff_main_en - 4.0, eff_total_dur - 5.5)
+    lo_bound = float(main_st or 0.0) + 4.0
+    chosen: list[dict[str, Any]] = []
+    for item in ranked:
+        if len(chosen) >= max_count:
+            break
+        at_s = float(item["at_sec"])
+        dur_s = round(min(2.1, max(1.5, float(item["raw_dur"]) + 0.55)), 2)
+        if at_s < lo_bound or at_s + dur_s > hi_bound:
+            continue
+        if any(at_s < b + 0.35 and at_s + dur_s > a - 0.35 for a, b in block_list):
+            continue
+        if any(abs(at_s - float(prev["at_sec"])) < min_gap for prev in chosen):
+            continue
+        idx = len(chosen)
+        chosen.append({
+            "id": item["id"],
+            "at_sec": round(at_s, 2),
+            "duration_sec": dur_s,
+            "text": item["text"],
+            "score": item["score"],
+            "picked": bool(item["picked"]),
+            "position": _RAW_POP_SAFE_ZONES[idx % len(_RAW_POP_SAFE_ZONES)],
+            "motion": _RAW_POP_MOTIONS[idx % len(_RAW_POP_MOTIONS)],
+        })
+    chosen.sort(key=lambda x: x["at_sec"])
+    for idx, ev in enumerate(chosen):
+        ev["position"] = _RAW_POP_SAFE_ZONES[idx % len(_RAW_POP_SAFE_ZONES)]
+        ev["motion"] = _RAW_POP_MOTIONS[idx % len(_RAW_POP_MOTIONS)]
+    return chosen, cand_count
+
+
 def render_vlog_remotion_overlays(
     plan: dict[str, Any],
     chapter_script: dict[str, Any],
@@ -6478,6 +6823,9 @@ def render_vlog_remotion_overlays(
     resource_cb: Any = None,
     caption_sentences: list[Any] | None = None,
     sticker_inventory: list[dict[str, Any]] | None = None,
+    raw_speech_pops: str = "auto",
+    clip_audio_mode: str = "auto_duck",
+    raw_speech_pops_stats: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
@@ -6668,6 +7016,7 @@ def render_vlog_remotion_overlays(
     stk_mode = str(sticker_density or "normal").strip().lower()
     reaction_history = {}
     speaker_busy = []
+    raw_pop_blocked: list[tuple[float, float]] = [(0.0, intro_end + 0.5)]
     library = reaction_library(sticker_reactions, sticker_inventory) if stk_mode!="off" else []
     frozen_stickers = None if sticker_inventory is None else {item["filename"]:item for item in sticker_inventory}
     if speaker_windows and speaker_badge_style != "off" and len({r[2] for r in speaker_windows if len(r)>=3})>1:
@@ -6675,6 +7024,7 @@ def render_vlog_remotion_overlays(
         if speaker_badge_style == SPARSE_SPEAKER_BADGE_STYLE:
             pops = _select_speaker_pop_moments(plan,speaker_windows,caption_sentences or [])
             speaker_busy = [(p["start_sec"]-.4,p["start_sec"]+p["duration_sec"]+.4) for p in pops]
+            raw_pop_blocked.extend(speaker_busy)
     for ci, ch in enumerate(chapters_list):
         c_idx = int(ch.get("index") or 1)
         ch_start = float(ch.get("start_sec") or 0.0)
@@ -6704,6 +7054,7 @@ def render_vlog_remotion_overlays(
             place_t,
             3.5,
         )
+        raw_pop_blocked.append((place_t, place_t + 3.5))
 
         # Render contextual animated sticker(s) inside EVERY chapter (4.5s each; speaker-safe corners)
         has_dual_speakers = bool(speaker_windows)
@@ -6741,12 +7092,13 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 4,
+                                "ui_v": 5,
                             },
                             f"sticker_{c_idx:02d}_{s_i + 1}.webm",
                             stk_t,
                             4.5,
                         )
+                        raw_pop_blocked.append((stk_t, stk_t + 4.5))
             else:
                 raw_cues = [c for c in (ch.get("visual_cues") or []) if isinstance(c, dict)]
                 if stk_style=="pill_minimal":
@@ -6875,13 +7227,14 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 4,
+                                "ui_v": 5,
                             },
                             (f"sticker_reaction_{c_idx:02d}_{s_i + 1}.webm" if cue.get("reactionSrc")
                              else f"sticker_{c_idx:02d}_{s_i + 1}.webm"),
                             stk_t,
                             cue_dur,
                         )
+                        raw_pop_blocked.append((stk_t, stk_t + cue_dur))
 
     # 3. Outro Card (6.0s at end of main body, before Trailer if enabled)
     main_dur = max(10.0, main_en - main_st)
@@ -6908,6 +7261,69 @@ def render_vlog_remotion_overlays(
         max(main_st, round(main_en - outro_dur, 2)),
         outro_dur,
     )
+    raw_pop_blocked.append((max(main_st, round(main_en - outro_dur, 2)), main_en))
+
+    # 3b. Raw speech pop-up quotes (real Whisper speech from non-muted raw clips, fail-soft)
+    _rp_mode = _normalize_raw_speech_pops_mode(raw_speech_pops)
+    _rp_cand_count = 0
+    _rp_rendered = 0
+    _rp_errors: list[str] = []
+    if _rp_mode != "off":
+        try:
+            _rp_ai_picks = chapter_script.get("raw_quote_pick_texts") or chapter_script.get("raw_quote_picks") or []
+            _rp_events, _rp_cand_count = _select_raw_speech_pop_events(
+                plan=plan,
+                mode=_rp_mode,
+                clip_audio_mode=clip_audio_mode,
+                captions=caption_sentences,
+                blocked=raw_pop_blocked,
+                total_dur=total_dur,
+                main_st=main_st,
+                main_en=main_en,
+                ai_picks=_rp_ai_picks if isinstance(_rp_ai_picks, list) else [],
+                vibe=str(vd.get("content_vibe") or ""),
+            )
+            for _rp_i, _rp_ev in enumerate(_rp_events):
+                try:
+                    _before_len = len(overlays)
+                    _render_one(
+                        "VlogStickerOverlay",
+                        {
+                            "reactionSrc": "",
+                            "motion": str(_rp_ev["motion"]),
+                            "micro": False,
+                            "emoji": "🎤",
+                            "label": str(_rp_ev["text"]),
+                            "sublabel": "",
+                            "position": str(_rp_ev["position"]),
+                            "variant": "raw_quote_pop",
+                            "targetX": 50.0,
+                            "targetY": 30.0,
+                            "showArrow": False,
+                            "accentColor": accent_color,
+                            "durationSec": float(_rp_ev["duration_sec"]),
+                            "width": ov_w,
+                            "height": ov_h,
+                            "aspectRatio": aspect_ratio,
+                            "ui_v": 5,
+                        },
+                        f"raw_quote_{_rp_i + 1:02d}.webm",
+                        float(_rp_ev["at_sec"]),
+                        float(_rp_ev["duration_sec"]),
+                    )
+                    if len(overlays) > _before_len:
+                        _rp_rendered += 1
+                except Exception as _rp_exc:
+                    _rp_errors.append(str(_rp_exc)[:120])
+        except Exception as _rp_outer_exc:
+            _rp_errors.append(str(_rp_outer_exc)[:120])
+    if isinstance(raw_speech_pops_stats, dict):
+        raw_speech_pops_stats.update({
+            "mode": _rp_mode,
+            "candidates": _rp_cand_count,
+            "rendered": _rp_rendered,
+            "errors": _rp_errors,
+        })
 
     # 4. Speaker stickers independent of scene sticker density (only gated by speaker_badge_style != "off").
     raw_spk_style = str(speaker_badge_style or "arrow_handdrawn").strip().lower()
@@ -6969,7 +7385,7 @@ def render_vlog_remotion_overlays(
                             "name": names[slot], **vis_pair[slot], "badgeStyle": "speaker_turn",
                             "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 3,
+                            "ui_v": 4,
                         },
                         f"speaker_turn_{slot}_large.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
@@ -6989,7 +7405,7 @@ def render_vlog_remotion_overlays(
                         **vis_pair[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot % 2],
                         "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 3,
+                        "ui_v": 4,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
                     f"speaker_pop_edge_large_{file_key}.webm", event["start_sec"], duration,
@@ -7026,7 +7442,7 @@ def render_vlog_remotion_overlays(
                     "width": ov_w,
                     "height": ov_h,
                     "aspectRatio": aspect_ratio,
-                    "ui_v": 3,
+                    "ui_v": 4,
                 },
                 "speaker_badge_a.webm",
                 wins_a[0][0],
@@ -7046,7 +7462,7 @@ def render_vlog_remotion_overlays(
                     "width": ov_w,
                     "height": ov_h,
                     "aspectRatio": aspect_ratio,
-                    "ui_v": 3,
+                    "ui_v": 4,
                 },
                 "speaker_badge_b.webm",
                 wins_b[0][0],
