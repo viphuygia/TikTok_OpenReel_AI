@@ -11901,7 +11901,7 @@ def _execute_longform_vlog_pipeline(
         if eff_raw_speech_pops not in ("off", "auto", "rich"):
             eff_raw_speech_pops = "auto"
         ov_sig_obj = {
-            "cue_version": 32, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 33, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
             "speaker_sticker_effects": [item for item in sticker_inventory if "custom:" + item["filename"] in (eff_spk_a_sticker,eff_spk_b_sticker)],

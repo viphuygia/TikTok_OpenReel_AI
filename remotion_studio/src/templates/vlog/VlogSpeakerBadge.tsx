@@ -183,9 +183,9 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   const nameLen = safeName.length;
 
   if (badgeStyle === 'speaker_turn') {
-    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.155 : 0.145));
+    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.19 : 0.18));
     const turnFontSize = Math.round(
-      size * (nameLen > 12 ? 0.21 : nameLen > 9 ? 0.24 : 0.27)
+      size * (nameLen > 12 ? 0.19 : nameLen > 9 ? 0.22 : 0.25)
     );
     const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.18)));
     const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
@@ -196,34 +196,63 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
     return (
       <AbsoluteFill style={{ pointerEvents: 'none' }}>
         <div style={{
-          position: 'absolute', bottom: isLandscape ? '19%' : '31%',
-          [isRight ? 'right' : 'left']: isRight && !isLandscape ? '13%' : '3.5%',
+          position: 'absolute', bottom: isLandscape ? '18%' : '30%',
+          [isRight ? 'right' : 'left']: isRight && !isLandscape ? '12%' : '3.5%',
           display: 'flex', alignItems: 'center', flexDirection: isRight ? 'row-reverse' : 'row',
-          gap: 3,
+          gap: 4,
           opacity: turnAlpha,
           transform: `scale(${turnScale.toFixed(3)})`,
           transformOrigin: isRight ? 'right center' : 'left center',
         }}>
-          <div style={{ filter: 'drop-shadow(0 3px 5px #14121ab3)' }}>
+          <div style={{ filter: 'drop-shadow(0 4px 8px #14121acc)' }}>
             {renderSpeakerVisual(size)}
           </div>
-          <svg width={size * 0.34} height={size * 0.26} viewBox="0 0 32 24" fill="none" aria-hidden="true"
-            style={{ transform: isRight ? 'scaleX(-1)' : undefined, filter: 'drop-shadow(0 1px 2px #16131c)' }}>
+          <svg width={size * 0.24} height={size * 0.20} viewBox="0 0 32 24" fill="none" aria-hidden="true"
+            style={{ transform: isRight ? 'scaleX(-1)' : undefined, filter: 'drop-shadow(0 1px 2px #16131c)', flexShrink: 0 }}>
             <path d="M29 5 Q21 3 5 15 M10 6 L4 16 L16 17" stroke={accentColor} strokeWidth="2.8"
               strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          <span style={{
-            ...labelStyle,
-            fontSize: turnFontSize,
-            color: accentColor,
-            maxWidth: width * (isLandscape ? 0.28 : 0.34),
-            whiteSpace: 'normal',
-            textAlign: isRight ? 'right' : 'left',
-            wordBreak: 'break-word',
-            lineHeight: 1.08,
+          <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: isRight ? 'flex-end' : 'flex-start',
+            gap: 3,
+            maxWidth: width * (isLandscape ? 0.24 : 0.30),
           }}>
-            {safeName || name}
-          </span>
+            <span style={{
+              ...labelStyle,
+              fontSize: turnFontSize,
+              color: accentColor,
+              maxWidth: '100%',
+              whiteSpace: 'normal',
+              textAlign: isRight ? 'right' : 'left',
+              wordBreak: 'break-word',
+              lineHeight: 1.06,
+            }}>
+              {safeName || name}
+            </span>
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'flex-end',
+              gap: 2.5,
+              height: isLandscape ? 12 : 10,
+              width: 18,
+              justifyContent: isRight ? 'flex-end' : 'flex-start',
+              filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.85))',
+            }}>
+              {bars.map((val, bi) => (
+                <div
+                  key={bi}
+                  style={{
+                    width: 4,
+                    height: `${Math.round(35 + val * 65)}%`,
+                    borderRadius: 99,
+                    background: `linear-gradient(180deg, #FFFFFF, ${accentColor})`,
+                  }}
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </AbsoluteFill>
     );

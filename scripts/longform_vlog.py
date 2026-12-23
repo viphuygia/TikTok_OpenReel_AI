@@ -3543,7 +3543,7 @@ def generate_longform_chapter_script(
         "- QUYỀN ĐẠO DIỄN TOÀN DIỆN:\n"
         '  * Chỉ thêm `visual_cues` khi giúp người xem bắt kịp tình huống hoặc nhấn phản ứng. '
         'Chọn `pointer`, `route_tracker`, `reaction_bubble`, `rating_card` hoặc `context_note` tùy cảnh. '
-        'Có thể để danh sách trống. Nếu cần trỏ vật thể, dùng `target_x` (15–85), `target_y` (18–72) và `show_arrow`. '
+        'Có thể để danh sách trống. Khi nhìn RÕ vật thể/địa điểm/nhân vật đáng chú ý trên ảnh, hãy điền tọa độ `target_x` (15–85), `target_y` (18–72) và đặt `show_arrow: true`; nếu không chắc vị trí thì để `show_arrow: false`. '
         'Ghi `at_sec` và `duration_sec` (2.5–5.5 giây).\n'
         "  * `hold_frame_id`: chọn một ID ảnh trong chương cho hành động quan trọng hoặc kết quả cần giữ lâu hơn. Để trống nếu không cần.\n"
         "  * `chapter_shift_shots` (số nguyên `-2..+2`, Chương 1 luôn `0`): dời ranh giới đầu chương nếu thấy cảnh đầu hiện tại vẫn thuộc diễn biến chương trước.\n"
@@ -7518,7 +7518,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 7,
+                                "ui_v": 8,
                             },
                             f"sticker_{c_idx:02d}_{s_i + 1}.webm",
                             stk_t,
@@ -7653,7 +7653,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 7,
+                                "ui_v": 8,
                             },
                             (f"sticker_reaction_{c_idx:02d}_{s_i + 1}.webm" if cue.get("reactionSrc")
                              else f"sticker_{c_idx:02d}_{s_i + 1}.webm"),
@@ -7732,7 +7732,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 7,
+                            "ui_v": 8,
                         },
                         f"raw_quote_{_rp_i + 1:02d}.webm",
                         float(_rp_ev["at_sec"]),
@@ -7814,7 +7814,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 7,
+                            "ui_v": 8,
                         },
                         f"dir_lottie_{_dir_stickers_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -7853,7 +7853,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 7,
+                            "ui_v": 8,
                         },
                         f"dir_pop_{_dir_pops_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -7864,25 +7864,44 @@ def render_vlog_remotion_overlays(
                         _last_dir_pop_t = _at
                 except Exception:
                     pass
-    # 3d. Creative special effects (time_stamp, chat_bubble_duo, mood_meter) sharing special_blocked (fail-soft)
+    # 3d. Creative special effects (time_stamp, mood_meter, chat_bubble_duo, comic_burst, vs_scoreboard, sticker_badge_pop)
+    # Shared total cap (6-8 / ~2min) and >=10s spacing so visuals stay colorful without cluttering the frame.
     _special_blocked: list[tuple[float, float]] = list(card_blocked)
+    _special_fx_times: list[tuple[float, float]] = []
     _creative_fx_rendered = 0
+    _special_fx_cap = 8 if stk_mode in ("rich", "meme") else 6
+    _special_fx_min_gap = 10.0
     _serious_fx = bool(_RAW_POP_SERIOUS_RE.search(str(vd.get("content_vibe") or "")))
     _fx_hi = min(main_en - 4.0, total_dur - 5.5)
     _fx_lo = main_st + 3.5
+
+    def _can_place_special(_st: float, _dur: float) -> bool:
+        if _creative_fx_rendered >= _special_fx_cap:
+            return False
+        if any(_st < b + 0.35 and _st + _dur > a - 0.35 for a, b in _special_blocked):
+            return False
+        if any(abs(_st - sa) < _special_fx_min_gap for sa, _ in _special_fx_times):
+            return False
+        return True
+
+    def _mark_special(_st: float, _dur: float) -> None:
+        nonlocal _creative_fx_rendered
+        _creative_fx_rendered += 1
+        _special_blocked.append((_st, _st + _dur))
+        _special_fx_times.append((_st, _st + _dur))
 
     # (a) Time stamp pills at start of chapters (real HH:MM from raw clip filename when available)
     if stk_mode != "off" and chapters_list:
         _segs_all = plan.get("segments") or []
         _ts_count = 0
         for _ch_ts in chapters_list[:3]:
-            if _ts_count >= 3:
+            if _ts_count >= 2:
                 break
             _c_st = float(_ch_ts.get("start_sec") or 0.0)
             _ts_t = round(_c_st + 4.1, 2)
             if _ts_t < _fx_lo or _ts_t + 2.3 > _fx_hi:
                 continue
-            if any(_ts_t < b + 0.3 and _ts_t + 2.3 > a - 0.3 for a, b in _special_blocked):
+            if not _can_place_special(_ts_t, 2.3):
                 continue
             _ch_seg = next(
                 (sg for sg in _segs_all if isinstance(sg, dict) and float(sg.get("timeline_start") or 0.0) >= _c_st - 0.5),
@@ -7902,14 +7921,13 @@ def render_vlog_remotion_overlays(
                         "position": "top-left", "variant": "time_stamp",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 2.3,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 7,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
                     },
                     f"fx_timestamp_{_ts_count + 1:02d}.webm", _ts_t, 2.3,
                 )
                 if len(overlays) > _b_len:
                     _ts_count += 1
-                    _creative_fx_rendered += 1
-                    _special_blocked.append((_ts_t, _ts_t + 2.3))
+                    _mark_special(_ts_t, 2.3)
             except Exception:
                 pass
 
@@ -7923,7 +7941,7 @@ def render_vlog_remotion_overlays(
                 _mt = float(_dc_m.get("at_sec") or 0.0)
                 if _fx_lo <= _mt and _mt + 2.4 <= _fx_hi:
                     _mm_sid = str(_mm_obj.get("sticker_id") or "").strip().lower()
-                    _em = {"fire": "🔥", "mind_blown": "🤯", "laugh_cry": "😂", "rofl": "🤣", "shocked": "😱", "skull_dead": "💀", "party": "🎉", "crown": "👑"}.get(_mm_sid, "🔥")
+                    _em = {"fire": "🔥", "mind_blown": "🤯", "laugh_cry": "😂", "rofl": "🤣", "shocked": "😱", "skull_dead": "💀", "party": "✨", "crown": "👑"}.get(_mm_sid, "🔥")
                     _meter_cands.append((_mt, str(_mm_obj["label"]).strip()[:24], max(5, min(100, int(_mm_obj.get("percent") or 92))), _em))
         for _dc_m in (director_cues or []):
             if isinstance(_dc_m, dict) and str(_dc_m.get("emotion") or "") in ("excited", "surprised", "amused"):
@@ -7936,11 +7954,11 @@ def render_vlog_remotion_overlays(
         _m_placed = 0
         _m_last_t = -99.0
         for _mt, _lbl, _pct, _em in _meter_cands:
-            if _m_placed >= (2 if stk_mode in ("rich", "meme") else 1):
+            if _m_placed >= 1:
                 break
             if (_mt - _m_last_t) < 35.0:
                 continue
-            if any(_mt < b + 0.35 and _mt + 2.4 > a - 0.35 for a, b in _special_blocked):
+            if not _can_place_special(_mt, 2.4):
                 continue
             try:
                 _b_len = len(overlays)
@@ -7953,15 +7971,14 @@ def render_vlog_remotion_overlays(
                         "variant": "mood_meter",
                         "targetX": float(_pct), "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 2.4,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 7,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
                     },
                     f"fx_meter_{_m_placed + 1:02d}.webm", round(_mt, 2), 2.4,
                 )
                 if len(overlays) > _b_len:
                     _m_placed += 1
                     _m_last_t = _mt
-                    _creative_fx_rendered += 1
-                    _special_blocked.append((_mt, _mt + 2.4))
+                    _mark_special(_mt, 2.4)
             except Exception:
                 pass
 
@@ -7974,9 +7991,11 @@ def render_vlog_remotion_overlays(
             blocked=_special_blocked,
             lo_t=_fx_lo,
             hi_t=_fx_hi,
-            max_count=3 if stk_mode == "meme" else 2,
+            max_count=2,
         )
         for _ci, _cev in enumerate(_chat_events):
+            if not _can_place_special(_cev["at_sec"], _cev["duration_sec"]):
+                continue
             try:
                 _b_len = len(overlays)
                 _render_one(
@@ -7987,13 +8006,120 @@ def render_vlog_remotion_overlays(
                         "position": _cev["position"], "variant": "chat_bubble_duo",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": _cev["duration_sec"],
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 7,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
                     },
                     f"fx_chat_{_ci + 1:02d}.webm", _cev["at_sec"], _cev["duration_sec"],
                 )
                 if len(overlays) > _b_len:
-                    _creative_fx_rendered += 1
-                    _special_blocked.append((_cev["at_sec"], _cev["at_sec"] + _cev["duration_sec"]))
+                    _mark_special(_cev["at_sec"], _cev["duration_sec"])
+            except Exception:
+                pass
+
+    # (d) Comic Burst star on high-energy punchline/surprise cues (1.1s pop)
+    if not _serious_fx and stk_mode in ("normal", "rich", "meme") and _creative_fx_rendered < _special_fx_cap:
+        _burst_words = ("BÙM!", "GẮT!", "TOANG!", "XỈU!", "Ủa??")
+        _burst_placed = 0
+        for _bi, _dc_b in enumerate(director_cues or []):
+            if _burst_placed >= 2:
+                break
+            if not isinstance(_dc_b, dict):
+                continue
+            _em_b = str(_dc_b.get("emotion") or "")
+            if _em_b not in ("surprised", "excited", "amused"):
+                continue
+            _bt = round(float(_dc_b.get("at_sec") or 0.0) + 0.25, 2)
+            if _bt < _fx_lo or _bt + 1.1 > _fx_hi:
+                continue
+            if not _can_place_special(_bt, 1.1):
+                continue
+            _bw = "TOANG!" if _em_b == "surprised" else (_burst_words[_bi % len(_burst_words)])
+            try:
+                _b_len = len(overlays)
+                _render_one(
+                    "VlogStickerOverlay",
+                    {
+                        "reactionSrc": "", "motion": "", "micro": False,
+                        "emoji": "", "label": _bw, "sublabel": "",
+                        "position": "top-right" if _burst_placed % 2 == 0 else "top-left",
+                        "variant": "comic_burst",
+                        "targetX": 50.0, "targetY": 20.0, "showArrow": False,
+                        "accentColor": accent_color, "durationSec": 1.1,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
+                    },
+                    f"fx_burst_{_burst_placed + 1:02d}.webm", _bt, 1.1,
+                )
+                if len(overlays) > _b_len:
+                    _burst_placed += 1
+                    _mark_special(_bt, 1.1)
+            except Exception:
+                pass
+
+    # (e) VS Scoreboard banter badge when at least 2 distinct speakers appear
+    if not _serious_fx and stk_mode in ("normal", "rich", "meme") and _creative_fx_rendered < _special_fx_cap:
+        _d_cast_vs = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
+        _vs_a = str((_d_cast_vs.get("A") or {}).get("name") or "").strip()[:14]
+        _vs_b = str((_d_cast_vs.get("B") or {}).get("name") or "").strip()[:14]
+        if _vs_a and _vs_b and isinstance(speaker_windows, list) and len(speaker_windows) >= 2:
+            _vs_target = round((_fx_lo + _fx_hi) * 0.52, 2)
+            _vs_slots = [_vs_target, round(_vs_target + 12.0, 2), round(_vs_target - 12.0, 2)]
+            for _vst in _vs_slots:
+                if _fx_lo <= _vst and _vst + 2.4 <= _fx_hi and _can_place_special(_vst, 2.4):
+                    try:
+                        _b_len = len(overlays)
+                        _render_one(
+                            "VlogStickerOverlay",
+                            {
+                                "reactionSrc": "", "motion": "", "micro": False,
+                                "emoji": "", "label": f"{_vs_a}::{_vs_b}", "sublabel": "1 - 0",
+                                "position": "top-center", "variant": "vs_scoreboard",
+                                "targetX": 50.0, "targetY": 12.0, "showArrow": False,
+                                "accentColor": accent_color, "durationSec": 2.4,
+                                "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
+                            },
+                            "fx_vs_01.webm", _vst, 2.4,
+                        )
+                        if len(overlays) > _b_len:
+                            _mark_special(_vst, 2.4)
+                    except Exception:
+                        pass
+                    break
+
+    # (f) Tilted Colorful Tape/Stamp Badge pop (max 1-2 per video)
+    if not _serious_fx and stk_mode in ("normal", "rich", "meme") and _creative_fx_rendered < _special_fx_cap:
+        _stamp_pool = [
+            ("🔥", "10/10"),
+            ("✨", "CHUẨN BÀI"),
+            ("💀", "HẾT CỨU"),
+            ("⭐", "9.5/10"),
+        ]
+        _stamp_placed = 0
+        _stamp_cands = [round(main_st + (main_en - main_st) * frac, 2) for frac in (0.34, 0.72, 0.84)]
+        for _si, _st_t in enumerate(_stamp_cands):
+            if _stamp_placed >= (2 if stk_mode in ("rich", "meme") else 1):
+                break
+            if _st_t < _fx_lo or _st_t + 1.8 > _fx_hi:
+                continue
+            if not _can_place_special(_st_t, 1.8):
+                continue
+            _st_em, _st_lbl = _stamp_pool[_si % len(_stamp_pool)]
+            try:
+                _b_len = len(overlays)
+                _render_one(
+                    "VlogStickerOverlay",
+                    {
+                        "reactionSrc": "", "motion": "", "micro": False,
+                        "emoji": _st_em, "label": _st_lbl, "sublabel": "",
+                        "position": "top-left" if _stamp_placed % 2 == 0 else "top-right",
+                        "variant": "sticker_badge_pop",
+                        "targetX": 50.0, "targetY": 24.0, "showArrow": False,
+                        "accentColor": accent_color, "durationSec": 1.8,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
+                    },
+                    f"fx_badge_{_stamp_placed + 1:02d}.webm", _st_t, 1.8,
+                )
+                if len(overlays) > _b_len:
+                    _stamp_placed += 1
+                    _mark_special(_st_t, 1.8)
             except Exception:
                 pass
 
@@ -8064,7 +8190,7 @@ def render_vlog_remotion_overlays(
                             "name": names[slot], **vis_pair[slot], "badgeStyle": "speaker_turn",
                             "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 4,
+                            "ui_v": 5,
                         },
                         f"speaker_turn_{slot}_large.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
@@ -8084,7 +8210,7 @@ def render_vlog_remotion_overlays(
                         **vis_pair[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot % 2],
                         "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 4,
+                        "ui_v": 5,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
                     f"speaker_pop_edge_large_{file_key}.webm", event["start_sec"], duration,
@@ -8121,7 +8247,7 @@ def render_vlog_remotion_overlays(
                     "width": ov_w,
                     "height": ov_h,
                     "aspectRatio": aspect_ratio,
-                    "ui_v": 4,
+                    "ui_v": 5,
                 },
                 "speaker_badge_a.webm",
                 wins_a[0][0],
@@ -8141,7 +8267,7 @@ def render_vlog_remotion_overlays(
                     "width": ov_w,
                     "height": ov_h,
                     "aspectRatio": aspect_ratio,
-                    "ui_v": 4,
+                    "ui_v": 5,
                 },
                 "speaker_badge_b.webm",
                 wins_b[0][0],
@@ -8547,15 +8673,9 @@ def srt_to_ass_file(
             styled_txt = _highlight_ass_keywords(primary_txt, ev_accent_ass, ev_base_col)
 
         if has_dual_spk and compact_speaker_tags and has_matching_turn:
-            first_cue = ev_slot != prev_slot or st - prev_end > 0.8
-            if show_inline_speaker_tag and first_cue:
-                tag_color = tag_col_b if ev_slot == 1 else tag_col_a
-                cast_name = cast_b_name if ev_slot == 1 else cast_a_name if ev_slot == 0 else guest_name
-                label = re.sub(r"[{}\\]", "", cast_name)
-                styled_txt = (
-                    f"{{\\fs{round(font_size * 0.66)}\\c{tag_color}&\\b1}}{label} "
-                    f"{{\\fs{font_size}\\c{ev_base_col}&}}{styled_txt}"
-                )
+            # Animated speaker badge (speaker_turn / speaker_pop_moments) already shows the name on screen;
+            # skip redundant inline ASS name prefix and keep per-speaker subtitle colors for clean reading.
+            pass
         elif has_dual_spk and show_inline_speaker_tag and not compact_speaker_tags:
             spk_tag_name = cast_b_name if ev_slot == 1 else cast_a_name if ev_slot == 0 else guest_name
             spk_tag_col = tag_col_b if ev_slot == 1 else tag_col_a

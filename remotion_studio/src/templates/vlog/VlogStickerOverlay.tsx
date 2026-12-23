@@ -146,18 +146,18 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
               maxWidth: '88%',
               padding: '10px 14px',
               borderRadius: '18px 18px 18px 4px',
-              background: 'rgba(15, 23, 42, 0.86)',
-              border: `1.5px solid ${accentColor}99`,
-              boxShadow: '0 10px 24px rgba(0,0,0,0.45)',
+              background: 'linear-gradient(135deg, #0EA5E9, #0284C7)',
+              border: '1.5px solid rgba(255,255,255,0.34)',
+              boxShadow: '0 10px 24px rgba(2,132,199,0.42)',
               transform: `translateY(${(1 - enter) * 18}px) scale(${0.86 + 0.14 * enter})`,
               opacity: Math.min(1, enter),
               fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
             }}
           >
-            <div style={{ fontSize: isLandscape ? 12 : 14, fontWeight: 800, color: accentColor, marginBottom: 2 }}>
+            <div style={{ fontSize: isLandscape ? 12 : 14, fontWeight: 800, color: '#E0F2FE', marginBottom: 2 }}>
               {String(sender1 || '').trim()}
             </div>
-            <div style={{ fontSize: isLandscape ? 18 : 21, fontWeight: 700, color: '#F8FAFC', lineHeight: 1.22, wordBreak: 'break-word' }}>
+            <div style={{ fontSize: isLandscape ? 18 : 21, fontWeight: 800, color: '#FFFFFF', lineHeight: 1.22, wordBreak: 'break-word' }}>
               {String(body1 || '').trim()}
             </div>
           </div>
@@ -168,18 +168,20 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
                 maxWidth: '88%',
                 padding: '10px 14px',
                 borderRadius: '18px 18px 4px 18px',
-                background: `${accentColor}e6`,
-                border: '1.5px solid rgba(255,255,255,0.28)',
+                background: position === 'mid-left'
+                  ? 'linear-gradient(135deg, #F97316, #EA580C)'
+                  : 'linear-gradient(135deg, #10B981, #059669)',
+                border: '1.5px solid rgba(255,255,255,0.34)',
                 boxShadow: '0 10px 24px rgba(0,0,0,0.45)',
                 transform: `translateY(${(1 - enter2) * 18}px) scale(${0.86 + 0.14 * enter2})`,
                 opacity: Math.min(1, enter2),
                 fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
               }}
             >
-              <div style={{ fontSize: isLandscape ? 12 : 14, fontWeight: 800, color: '#0F172A', marginBottom: 2 }}>
+              <div style={{ fontSize: isLandscape ? 12 : 14, fontWeight: 800, color: '#ECFDF5', marginBottom: 2 }}>
                 {String(sender2 || '').trim()}
               </div>
-              <div style={{ fontSize: isLandscape ? 18 : 21, fontWeight: 800, color: '#0F172A', lineHeight: 1.22, wordBreak: 'break-word' }}>
+              <div style={{ fontSize: isLandscape ? 18 : 21, fontWeight: 800, color: '#FFFFFF', lineHeight: 1.22, wordBreak: 'break-word' }}>
                 {String(body2 || '').trim()}
               </div>
             </div>
@@ -235,8 +237,8 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
                 width: `${Math.max(4, fillProg)}%`,
                 height: '100%',
                 borderRadius: 999,
-                background: `linear-gradient(90deg, ${accentColor}, ${meterColor})`,
-                boxShadow: `0 0 10px ${meterColor}`,
+                background: 'linear-gradient(90deg, #22D3EE 0%, #FACC15 52%, #F43F5E 100%)',
+                boxShadow: '0 0 12px rgba(244,63,94,0.65)',
               }}
             />
           </div>
@@ -260,9 +262,9 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
             gap: 10,
             padding: '8px 16px',
             borderRadius: 999,
-            background: 'rgba(15, 23, 42, 0.80)',
-            border: `1.5px solid ${accentColor}aa`,
-            boxShadow: '0 8px 20px rgba(0,0,0,0.42)',
+            background: 'linear-gradient(135deg, rgba(124, 58, 237, 0.90), rgba(6, 182, 212, 0.88))',
+            border: '1.5px solid rgba(255,255,255,0.36)',
+            boxShadow: '0 8px 22px rgba(124, 58, 237, 0.42)',
             transform: `translateX(${(1 - enter) * -28}px) scale(${0.92 + 0.08 * enter})`,
             opacity: Math.min(1, enter),
             maxWidth: isLandscape ? '48%' : '82%',
@@ -271,7 +273,7 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
         >
           <span style={{ fontSize: isLandscape ? 18 : 20 }}>{emoji || '🕒'}</span>
           {timePart ? (
-            <span style={{ fontSize: isLandscape ? 17 : 19, fontWeight: 900, color: accentColor, letterSpacing: 0.6, flexShrink: 0 }}>
+            <span style={{ fontSize: isLandscape ? 17 : 19, fontWeight: 900, color: '#FEF08A', letterSpacing: 0.6, flexShrink: 0 }}>
               {timePart}
             </span>
           ) : null}
@@ -281,6 +283,148 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
               {textPart}
             </span>
           ) : null}
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (variant === 'comic_burst') {
+    const burstWord = String(label || 'BÙM!').trim().slice(0, 14).toUpperCase();
+    const isLeftZone = position.includes('left');
+    const burstPos: React.CSSProperties = isLeftZone
+      ? { top: isLandscape ? '18%' : '20%', left: isLandscape ? '8%' : '6%' }
+      : { top: isLandscape ? '18%' : '20%', right: isLandscape ? '8%' : '6%' };
+    const popScale = spring({ frame, fps, config: { damping: 8, stiffness: 260, mass: 0.7 } });
+    const rot = (isLeftZone ? -10 : 10) + Math.sin(frame * 0.45) * 3.5;
+    const burstColor = burstWord.includes('TOANG') || burstWord.includes('GẮT') ? '#F43F5E'
+      : burstWord.includes('Ủa') || burstWord.includes('ỦA') ? '#38BDF8'
+        : '#FACC15';
+    const textFill = burstColor === '#FACC15' ? '#0F172A' : '#FFFFFF';
+    const svgW = isLandscape ? 230 : 210;
+    const svgH = isLandscape ? 150 : 138;
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute',
+            ...burstPos,
+            width: svgW,
+            height: svgH,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            transform: `scale(${Math.max(0.2, popScale)}) rotate(${rot}deg)`,
+            opacity: Math.min(1, enter) * exit,
+            filter: 'drop-shadow(0 8px 18px rgba(0,0,0,0.55))',
+          }}
+        >
+          <svg width={svgW} height={svgH} viewBox="0 0 220 140" style={{ position: 'absolute', inset: 0 }}>
+            <polygon
+              points="110,6 134,36 174,16 168,54 214,58 180,82 206,118 162,108 148,136 112,110 74,134 64,104 16,114 42,80 8,54 54,50 48,14 88,36"
+              fill={burstColor}
+              stroke="#0F172A"
+              strokeWidth="6"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span
+            style={{
+              position: 'relative',
+              fontFamily: "'Baloo 2', 'Be Vietnam Pro', sans-serif",
+              fontWeight: 900,
+              fontSize: burstWord.length > 6 ? (isLandscape ? 32 : 29) : (isLandscape ? 42 : 38),
+              color: textFill,
+              letterSpacing: 0.8,
+              textAlign: 'center',
+              lineHeight: 1.0,
+              textShadow: textFill === '#FFFFFF' ? '0 3px 0 #0F172A' : '0 2px 0 rgba(255,255,255,0.45)',
+            }}
+          >
+            {burstWord}
+          </span>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (variant === 'vs_scoreboard') {
+    const rawPair = String(label || 'TEAM A::TEAM B').trim();
+    const [leftName, rightName] = rawPair.includes('::') ? rawPair.split('::', 2) : ['TEAM A', rawPair];
+    const scoreText = String(sublabel || '1 - 0').trim();
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute',
+            top: isLandscape ? '8%' : '11%',
+            left: '50%',
+            transform: `translateX(-50%) translateY(${(1 - enter) * -22}px) scale(${0.86 + 0.14 * enter})`,
+            opacity: Math.min(1, enter) * exit,
+            display: 'inline-flex',
+            alignItems: 'stretch',
+            borderRadius: 16,
+            overflow: 'hidden',
+            border: '2.5px solid #0F172A',
+            boxShadow: '0 10px 26px rgba(0,0,0,0.52)',
+            fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+            maxWidth: isLandscape ? '66%' : '90%',
+          }}
+        >
+          <div style={{ padding: isLandscape ? '8px 16px' : '7px 12px', background: 'linear-gradient(135deg, #EF4444, #DC2626)', color: '#FFFFFF', fontWeight: 900, fontSize: isLandscape ? 18 : 16, whiteSpace: 'nowrap' }}>
+            {String(leftName || 'TEAM A').trim().slice(0, 14).toUpperCase()}
+          </div>
+          <div style={{ padding: isLandscape ? '8px 18px' : '7px 14px', background: '#0F172A', color: '#FACC15', fontWeight: 900, fontSize: isLandscape ? 20 : 18, letterSpacing: 1.2, whiteSpace: 'nowrap' }}>
+            {scoreText}
+          </div>
+          <div style={{ padding: isLandscape ? '8px 16px' : '7px 12px', background: 'linear-gradient(135deg, #0EA5E9, #2563EB)', color: '#FFFFFF', fontWeight: 900, fontSize: isLandscape ? 18 : 16, whiteSpace: 'nowrap' }}>
+            {String(rightName || 'TEAM B').trim().slice(0, 14).toUpperCase()}
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (variant === 'sticker_badge_pop') {
+    const badgeText = String(label || '10/10').trim().slice(0, 18).toUpperCase();
+    const isLeftZone = position.includes('left');
+    const badgePos: React.CSSProperties = isLeftZone
+      ? { top: isLandscape ? '22%' : '23%', left: isLandscape ? '6%' : '5%' }
+      : { top: isLandscape ? '22%' : '23%', right: isLandscape ? '6%' : '5%' };
+    const slam = spring({ frame, fps, config: { damping: 10, stiffness: 220 } });
+    const palette = [
+      { bg: 'linear-gradient(135deg, #EC4899, #F43F5E)', border: '#FDF2F8' },
+      { bg: 'linear-gradient(135deg, #10B981, #06B6D4)', border: '#ECFDF5' },
+      { bg: 'linear-gradient(135deg, #8B5CF6, #6366F1)', border: '#F5F3FF' },
+      { bg: 'linear-gradient(135deg, #F59E0B, #EA580C)', border: '#FFFBEB' },
+    ];
+    const pIdx = badgeText.length % palette.length;
+    const tilt = isLeftZone ? -7 : 7;
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute',
+            ...badgePos,
+            transform: `rotate(${tilt}deg) scale(${interpolate(slam, [0, 1], [1.45, 1])})`,
+            opacity: Math.min(1, enter) * exit,
+            padding: isLandscape ? '10px 22px' : '9px 18px',
+            borderRadius: 12,
+            background: palette[pIdx].bg,
+            border: `3px solid ${palette[pIdx].border}`,
+            boxShadow: '0 10px 24px rgba(0,0,0,0.48), 4px 4px 0 #0F172A',
+            fontFamily: "'Baloo 2', 'Be Vietnam Pro', sans-serif",
+            fontWeight: 900,
+            fontSize: isLandscape ? 26 : 24,
+            color: '#FFFFFF',
+            letterSpacing: 0.9,
+            whiteSpace: 'nowrap',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          {emoji ? <span style={{ fontSize: isLandscape ? 22 : 20 }}>{emoji}</span> : null}
+          <span>{badgeText}</span>
         </div>
       </AbsoluteFill>
     );
@@ -322,7 +466,7 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
 
     const safeText = String(label || '').trim().slice(0, 42);
     const fontSize = safeText.length > 26 ? (isLandscape ? 32 : 34) : (isLandscape ? 42 : 44);
-    const textColor = isKineticSlam ? '#FACC15' : (isKineticTilt ? '#FB7185' : (safeText.includes('!') ? '#FDE047' : '#FFFFFF'));
+    const textColor = isKineticSlam ? '#FACC15' : (isKineticTilt ? '#FB7185' : (isKineticFloat ? '#22D3EE' : (safeText.includes('!') ? '#FACC15' : '#22D3EE')));
     const displayText = isMicQuote ? `“${safeText}”` : safeText;
     return (
       <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>

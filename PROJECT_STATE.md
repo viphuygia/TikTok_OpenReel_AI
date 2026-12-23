@@ -1,7 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-23 · Creative FX Pack (`chat_bubble_duo`, `mood_meter`, `time_stamp`), `nonstop` 10 lượt/chương + micro-overlap `0.15s`, SFX đồng bộ chữ bay (`ui_v: 7`, `cue_version: 32`).
+> **Cập nhật lần cuối:** 2026-12-23 · Nâng cấp Speaker Badge (`0.19/0.18` + sóng âm 3 thanh), bỏ lặp tên đầu phụ đề ASS khi hiện badge, đa sắc FX cũ + 3 variant mới (`comic_burst`, `vs_scoreboard`, `sticker_badge_pop`) dùng chung trần 6–8 / ≥10s (`VlogStickerOverlay ui_v: 8`, `VlogSpeakerBadge ui_v: 5`, `cue_version: 33`).
+
+---
+
+## Colorful FX 2.0 & Cleaner Speaker Subtitles
+
+- **Speaker Badge (`VlogSpeakerBadge.tsx`, `longform_vlog.py`):** Phóng `speaker_turn` lên **`0.19` (16:9) / `0.18` (9:16)**, thu gọn mũi tên `size * 0.24`, thêm sóng âm gradient 3 thanh (`~18px`) sát tên, tăng `ui_v: 5`.
+- **Phụ đề ASS gọn sạch (`longform_vlog.py`):** Bỏ tiền tố `{label} ` lặp lại ở đầu dòng khi `compact_speaker_tags` bật **và** `has_matching_turn` đúng (badge động đã hiện tên trên màn hình); giữ màu phụ đề riêng theo người nói và vẫn giữ tên đầu câu nếu tắt badge.
+- **Đa sắc FX cũ & 3 variant mới (`VlogStickerOverlay.tsx`, `types.ts`, `longform_vlog.py`):** Làm mới màu cho `chat_bubble_duo` (iMessage xanh dương `#0EA5E9` + xanh ngọc/cam), `mood_meter` (`#22D3EE → #FACC15 → #F43F5E`), `time_stamp` (tím→cyan), `raw_quote_pop` (xoay vàng/hồng neon/cyan). Thêm `comic_burst`, `vs_scoreboard`, `sticker_badge_pop` dưới trần chung **6–8 Special FX / ~2 phút**, giãn cách tối thiểu **≥10s** (`ui_v: 8`, `cue_version: 33`). Không thêm filter, overlay phủ khung, pháo giấy hay zoom video thô.
+- **Mũi tên trỏ vật thể an toàn (`longform_vlog.py`):** Nhắc AI điền `target_x`/`target_y` và `show_arrow: true` chỉ khi nhìn rõ vật thể trên ảnh; giữ khóa `show_arrow: false` nếu không chắc vị trí.
 
 ---
 
