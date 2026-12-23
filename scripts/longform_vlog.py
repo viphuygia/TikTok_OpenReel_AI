@@ -4645,14 +4645,18 @@ def _filter_longform_sfx(events, protected, total_dur, level):
         if event.get("balanced_only") and level != "balanced":
             continue
         at = event["time_sec"]
-        if any(a < at + .24 and b > at for a, b in protected):
+        is_ui_fx = bool(event.get("ui_fx")) and float(event.get("gain") or 1.0) <= 0.28
+        if not is_ui_fx and any(a < at + .24 and b > at for a, b in protected):
             continue
         # Flash cuts need room for intentional intro beats close together.
         same_intro = filtered and event.get("overview") and filtered[-1].get("overview")
-        spacing = .45 if same_intro else (2.0 if level == "balanced" else 4.0)
+        spacing = .45 if same_intro else (1.2 if is_ui_fx else (2.0 if level == "balanced" else 4.0))
         if filtered and at - filtered[-1]["time_sec"] < spacing:
             continue
-        gap = min([total_dur - at, *(a - at for a, _ in protected if a > at)])
+        if is_ui_fx:
+            gap = min(1.2, total_dur - at)
+        else:
+            gap = min([total_dur - at, *(a - at for a, _ in protected if a > at)])
         if gap > 0:
             filtered.append({**event, "gain": min(float(event.get("gain") or 1),
                                                 .62 if level == "balanced" else .40),
@@ -6236,6 +6240,7 @@ def build_longform_voice_and_srt(
                         "time_sec": _t_sfx,
                         "sfx": "sparkle_chime",
                         "gain": 0.26,
+                        "ui_fx": True,
                     })
             elif _dc_s.get("pop_text"):
                 if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.2 for ev in sfx_events):
@@ -6244,6 +6249,7 @@ def build_longform_voice_and_srt(
                         "time_sec": _t_sfx,
                         "sfx": _dc_sfx_cycle[_dc_sfx_i % len(_dc_sfx_cycle)],
                         "gain": 0.26,
+                        "ui_fx": True,
                     })
                     _dc_sfx_i += 1
     if speaker_windows and caption_sentences and sfx_level != "off" and dmode == "dialogue" and not _is_serious_voice_ctx:
@@ -6264,6 +6270,7 @@ def build_longform_voice_and_srt(
                     "time_sec": _t_chat,
                     "sfx": "notification" if _ci_s % 2 == 0 else "bubble_pop",
                     "gain": 0.25,
+                    "ui_fx": True,
                 })
     sfx_level = resolve_vlog_sfx_level(sfx_level, content_vibe)
     sfx_events = _filter_longform_sfx(sfx_events, protected, total_dur, sfx_level)
