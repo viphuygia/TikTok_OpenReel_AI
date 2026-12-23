@@ -3880,6 +3880,7 @@ def generate_longform_chapter_script(
                 ch_specs = [sp for sp in chapter_frame_specs if int(sp.get("chapter_index") or 0) == int(ch_plan["index"])]
                 if ch_specs:
                     matched_spec = ch_specs[min(cue_i, len(ch_specs) - 1)]
+            _has_real_target = (rc.get("target_x") is not None and rc.get("target_y") is not None)
             cue_obj: dict[str, Any] = {
                 "frame_id": matched_spec.get("frame_id", fid) if matched_spec else fid,
                 "variant": cv,
@@ -3889,7 +3890,7 @@ def generate_longform_chapter_script(
                 "position": cp,
                 "target_x": max(12.0, min(88.0, tx)),
                 "target_y": max(16.0, min(82.0, ty)),
-                "show_arrow": bool(rc.get("show_arrow")) if "show_arrow" in rc else (cv in {"pointer", "free_pop"}),
+                "show_arrow": bool(rc.get("show_arrow")) if ("show_arrow" in rc and _has_real_target) else (cv == "pointer" and _has_real_target),
                 "offset_ratio": max(0.22, min(0.84, off_r)),
             }
             if matched_spec and matched_spec.get("tl_start") is not None and matched_spec.get("tl_end") is not None:
@@ -6821,7 +6822,7 @@ def render_vlog_remotion_overlays(
                             qd = dict(q)
                             qd["variant"] = "free_pop"
                             if "show_arrow" not in qd:
-                                qd["show_arrow"] = (qi == 0)
+                                qd["show_arrow"] = False
                             if str(qd.get("emoji") or "") in ("", "✨") and ch_text_all:
                                 for pat, em_k in kw_emojis:
                                     if re.search(pat, f"{qd.get('label', '')} {ch_text_all}".lower()):
