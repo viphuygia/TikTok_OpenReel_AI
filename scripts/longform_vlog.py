@@ -2984,6 +2984,11 @@ def generate_longform_chapter_script(
         pacing_prompt_rule = (
             f"- MẬT ĐỘ THOẠI DỒN DẬP: Dùng các lượt {word_range_hint} ở cả một giọng và đối thoại, phân bổ số lượt theo ngân sách B-roll từng chương bên dưới.\n"
         )
+    elif eff_pacing == "nonstop":
+        word_range_hint = "10–18 từ/lượt"
+        pacing_prompt_rule = (
+            f"- MẬT ĐỘ THOẠI LIÊN TỤC (NON-STOP TIKTOK TREND): Viết đủ {blocks_per_chap} lượt ({word_range_hint}) mỗi chương để thoại AI gần như LIÊN TỤC xuyên suốt 80–90% video, hạn chế tối đa khoảng im lặng, tung hứng nhanh gọn và giàu miếng hài.\n"
+        )
     elif eff_pacing == "chill":
         word_range_hint = "16-22 từ/đoạn"
         pacing_prompt_rule = (
@@ -2998,6 +3003,8 @@ def generate_longform_chapter_script(
     avg_ch_dur = total_dur / max(1, n_chap)
     if eff_pacing == "chill":
         dlg_turns_target = max(4, min(7, int(round(avg_ch_dur / 13.0))))
+    elif eff_pacing == "nonstop":
+        dlg_turns_target = max(10, min(14, int(round(avg_ch_dur / 5.0))))
     elif eff_pacing in ("fast", "turbo"):
         dlg_turns_target = max(8, min(12, int(round(avg_ch_dur / 6.5))))
     else:
@@ -3025,7 +3032,7 @@ def generate_longform_chapter_script(
     chap_desc_lines: list[str] = []
     flexible_v3 = plan.get("flexible_audio_version") == 3
     protected = original_speech_windows(plan, keep_original_speech_for_coverage)
-    frames_per_chap = 4 if (eff_pacing in ("fast", "turbo") or vp_prof.get("tight_pacing")) else (3 if n_chap <= 4 else 2)
+    frames_per_chap = 4 if (eff_pacing in ("fast", "turbo", "nonstop") or vp_prof.get("tight_pacing")) else (3 if n_chap <= 4 else 2)
     for ch in chapters_plan:
         ch_idx = int(ch.get("index") or 1)
         ch_st = float(ch.get("start_sec") or 0.0)
@@ -3451,7 +3458,7 @@ def generate_longform_chapter_script(
             "Các lượt kể dài dùng ý liên kết theo chương, không mô tả chi tiết ngoài cảnh. "
             "Khi đối thoại, giữ trọn nhịp mở, đáp và chốt. Tránh lặp ý hay bịa sự kiện để đủ số từ.\n"
         )
-    elif eff_pacing == "turbo":
+    elif eff_pacing in ("turbo", "nonstop"):
         available = narration_windows(chapters_plan, plan.get("main_window") or [0., total_dur], True)
         budgets = {}
         for i, ch in enumerate(chapters_plan, 1):
@@ -4024,7 +4031,7 @@ def generate_longform_chapter_script(
             phase_key = "closing"
 
         max_blks = max(12 if bool(dialogue_mode) else 6, blocks_per_chap)
-        if eff_pacing == "turbo" or flexible_v3:
+        if eff_pacing in ("turbo", "nonstop") or flexible_v3:
             chapter_span = float(ch_plan["end_sec"]) - float(ch_plan["start_sec"])
             max_blks = max(max_blks, math.ceil(chapter_span * 5 / 10))
         for bi, blk in enumerate(raw_blocks[:max_blks]):
@@ -5895,7 +5902,7 @@ def build_longform_voice_and_srt(
         fill_lines = {int(block.get("line") or 0) for block in all_blocks if block.get("coverage_window")}
         chapter_matches = visual_matches.get(ch_idx, {})
         if plan.get("flexible_audio_version") == 3 or (
-                (pacing_preset == "turbo" or plan.get("flexible_audio_version") == 2) and ch_idx not in (0, 999)):
+                (pacing_preset in ("turbo", "nonstop") or plan.get("flexible_audio_version") == 2) and ch_idx not in (0, 999)):
             placements, moved, rejected = schedule_dense(
                 ch_blocks, baseline, chapter_matches, win_st, win_en, measured_original_speech, prefer_visual=v3)
         else:
@@ -6232,7 +6239,7 @@ def build_longform_voice_and_srt(
             "sfx_candidate_count": len(sfx_recipe["events"]),
             **measure_narration(
                 chapters_plan, voiced_windows, measured_original_speech, chap_windows,
-                total_dur, total_blocks, placed_blocks, pacing_preset == "turbo",
+                total_dur, total_blocks, placed_blocks, pacing_preset in ("turbo", "nonstop"),
             ),
             **(measure_flexible_overlay(plan, voiced_windows, measured_original_speech, total_dur)
               if plan.get("flexible_audio_version") in (2, 3) else {}),
@@ -7288,6 +7295,7 @@ def render_vlog_remotion_overlays(
     reaction_history = {}
     speaker_busy = []
     raw_pop_blocked: list[tuple[float, float]] = [(0.0, intro_end + 0.5)]
+    card_blocked: list[tuple[float, float]] = [(0.0, intro_end + 0.5)]
     library = reaction_library(sticker_reactions, sticker_inventory) if stk_mode!="off" else []
     frozen_stickers = None if sticker_inventory is None else {item["filename"]:item for item in sticker_inventory}
     if speaker_windows and speaker_badge_style != "off" and len({r[2] for r in speaker_windows if len(r)>=3})>1:
@@ -7326,6 +7334,7 @@ def render_vlog_remotion_overlays(
             3.5,
         )
         raw_pop_blocked.append((place_t, place_t + 3.5))
+        card_blocked.append((place_t, place_t + 3.5))
 
         # Render contextual animated sticker(s) inside EVERY chapter (4.5s each; speaker-safe corners)
         has_dual_speakers = bool(speaker_windows)
@@ -7533,6 +7542,7 @@ def render_vlog_remotion_overlays(
         outro_dur,
     )
     raw_pop_blocked.append((max(main_st, round(main_en - outro_dur, 2)), main_en))
+    card_blocked.append((max(main_st, round(main_en - outro_dur, 2)), main_en))
 
     # 3b. Raw speech pop-up quotes (real Whisper speech from non-muted raw clips, fail-soft)
     _rp_mode = _normalize_raw_speech_pops_mode(raw_speech_pops)
@@ -7620,8 +7630,8 @@ def render_vlog_remotion_overlays(
             _at = float(_dc.get("at_sec") or 0.0)
             if _at < _lo_t or _at > _hi_t:
                 continue
-            # Avoid intro / chapter cards / outro overlap (allow stickers & pops on speech turns)
-            _in_card = any(_at < b + 0.2 and _at + 1.8 > a - 0.2 for a, b in raw_pop_blocked[:1])
+            # Avoid Intro, Chapter Cards, and Outro overlap
+            _in_card = any(_at < b + 0.25 and _at + 1.85 > a - 0.25 for a, b in card_blocked)
             if _in_card:
                 continue
             _stem = str(_dc.get("stem") or "").strip().lower()

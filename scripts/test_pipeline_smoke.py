@@ -432,9 +432,13 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertGreaterEqual(len({c.get("position") for c in meme_reacts}), 2, meme_reacts)
         # All 29 curated Lottie JSON stems must exist on disk, and nonstop target must be (78, 92)
         import narration_coverage as nc
-        self.assertEqual(nc.flexible_target("nonstop"), (78, 92))
-        self.assertEqual(len(lf.CURATED_LOTTIE_STICKERS), 29)
         import pathlib as _pl
+        from mcp_server import managed as mcp_managed
+        self.assertEqual(nc.flexible_target("nonstop"), (78, 92))
+        self.assertIn("nonstop", mcp_managed.OPTIONS["pacing_preset"]["enum"])
+        app_src = _pl.Path(__file__).resolve().parent.parent.joinpath("scripts", "webapp", "app.py").read_text(encoding="utf-8")
+        self.assertIn('("auto", "chill", "balanced", "fast", "turbo", "nonstop")', app_src)
+        self.assertEqual(len(lf.CURATED_LOTTIE_STICKERS), 29)
         for sid, stem in lf.CURATED_LOTTIE_STICKERS.items():
             p_json = _pl.Path(__file__).resolve().parent.parent / "assets" / "lottie_stickers" / f"{stem}.json"
             self.assertTrue(p_json.is_file(), f"Missing Lottie JSON for {sid}: {p_json}")

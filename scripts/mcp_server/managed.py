@@ -41,7 +41,7 @@ ENUMS = {
     "aspect_ratio": ["9:16", "16:9", "both"],
     "ai_provider": ["agy", "codex"],
     "subtitle_lang": ["vi", "bilingual", "en"],
-    "pacing_preset": ["auto", "chill", "balanced", "fast", "turbo"],
+    "pacing_preset": ["auto", "chill", "balanced", "fast", "turbo", "nonstop"],
     "dual_voice_mode": ["dialogue", "by_chapter"],
     "dialogue_cast_balance": ["hosts_guests", "even"],
     "clip_audio_mode": ["auto_duck", "flexible", "raw_full", "off"],

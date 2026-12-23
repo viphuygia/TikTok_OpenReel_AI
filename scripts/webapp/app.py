@@ -10148,7 +10148,7 @@ def _execute_longform_vlog_pipeline(
     if req_vibe == "learned_dna":
         req_vibe = "outdoor_picnic"
     req_pacing = str(getattr(req, "pacing_preset", "auto") or "auto").strip().lower()
-    if req_pacing not in ("auto", "chill", "balanced", "fast", "turbo"):
+    if req_pacing not in ("auto", "chill", "balanced", "fast", "turbo", "nonstop"):
         req_pacing = "auto"
     vp_prof = _lf.get_vibe_editing_profile(req_vibe, pacing_preset=req_pacing)
     req_quality = str(getattr(req, "quality_preset", "auto_source") or "auto_source").strip()
@@ -10506,9 +10506,9 @@ def _execute_longform_vlog_pipeline(
             **({"diversity_version":1} if not req.auto_fit_duration and len(ordered)>1 and any(
                 c["duration_sec"] > 600 or c["duration_sec"] > total_source*.30
                 for c in ordered if c["duration_sec"] >= 60) else {}),
-            "duck_distant": req_pacing == "turbo" and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
+            "duck_distant": req_pacing in ("turbo", "nonstop") and req.keep_clip_audio and req.clip_audio_mode == "auto_duck",
             **({"flexible_audio_version": 3} if req.clip_audio_mode == "flexible" else {}),
-            **({"background_audio_version": 3} if req_pacing == "turbo"
+            **({"background_audio_version": 3} if req_pacing in ("turbo", "nonstop")
                 and req.keep_clip_audio and req.clip_audio_mode == "auto_duck" else {}),
             **({"speech_timeline_version": 2} if ov_enabled else {}),
             "settings": _longform_checkpoint_settings({
@@ -10794,7 +10794,7 @@ def _execute_longform_vlog_pipeline(
         keep_original_for_coverage = req.clip_audio_mode in ("raw_full", "flexible") or (
             bool(req.keep_clip_audio) and req.clip_audio_mode != "off"
         )
-        check_dense_coverage = (req_pacing == "turbo" and not req.mute_voice and not is_smoke_test
+        check_dense_coverage = (req_pacing in ("turbo", "nonstop") and not req.mute_voice and not is_smoke_test
                                 and not is_selective_draft and req_quality not in ("360p", "360p_draft"))
         ch_script = locked_script
         _want_dialogue = bool(
@@ -11592,7 +11592,7 @@ def _execute_longform_vlog_pipeline(
             quality_flags = narration_quality_flags(measured)
             voice_res["narration_coverage"] = {**measured, "quality_flags": quality_flags}
             if req.clip_audio_mode == "flexible":
-                low, high = {"turbo": (40, 55), "fast": (35, 45), "chill": (20, 30)}.get(req_pacing, (30, 40))
+                low, high = {"nonstop": (78, 92), "turbo": (40, 55), "fast": (35, 45), "chill": (20, 30)}.get(req_pacing, (30, 40))
                 if measured.get("target_basis") == "timeline":
                     low, high = measured["flexible_target_pct"]
                 actual = measured.get("timeline_pct")
@@ -17300,6 +17300,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     sticker_reactions=str(spec.get("sticker_reactions") or "off"),
                     raw_speech_pops=str(spec.get("raw_speech_pops") or "auto"),
                     clip_audio_mode=str(spec.get("clip_audio_mode") or "auto_duck"),
+                    director_cues=speaker_cues_ins.get("director_cues"),
                     speaker_a_sticker=str(spec.get("speaker_a_sticker") or ""),
                     speaker_b_sticker=str(spec.get("speaker_b_sticker") or ""),
                     disclaimer_text=str(spec.get("disclaimer_text") or ""),
