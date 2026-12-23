@@ -7565,12 +7565,22 @@ def api_project_raw_videos(project_id: str):
         c["file_id"] = rule_id(Path(c["abs_path"]))
     total_dur = round(sum(float(c.get("duration_sec") or 0.0) for c in clips), 2)
     total_mb = round(sum(float(c.get("size_mb") or 0.0) for c in clips), 2)
+    raw_images = [
+        {
+            **im,
+            "url": f"/files/projects/{pid}/{im['rel_path']}" if (PROJECT_ROOT / "projects" / pid).exists() else "",
+        }
+        for im in _list_project_source_images(proj_root)
+        if str(im.get("rel_path") or "").startswith("02_video_tho/")
+    ]
     return {
         "ok": True,
         "project_id": pid,
         "lock": _get_project_lock_info(pid),
         "trash": _raw_trash_items(proj_root),
         "clips": clips,
+        "raw_images": raw_images,
+        "image_count": len(raw_images),
         "sort_mode": sort_mode,
         "count": len(clips),
         "total_duration_sec": total_dur,
