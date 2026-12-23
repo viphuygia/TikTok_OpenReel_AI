@@ -5740,7 +5740,11 @@ def _save_resized_photo_card(src_path: Path, dst_path: Path, max_dim: int = 1400
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     ext = src_path.suffix.lower()
     if ext in (".heic", ".heif"):
-        ff = _lf.find_binary("ffmpeg") if hasattr(_lf, "find_binary") else shutil.which("ffmpeg")
+        try:
+            import longform_vlog as _lf_img
+            ff = _lf_img.find_binary("ffmpeg")
+        except Exception:
+            ff = shutil.which("ffmpeg")
         if not ff:
             return False
         tmp_jpg = dst_path.with_suffix(".tmp.jpg")

@@ -8179,11 +8179,17 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
-    # 3e. Manual per-project photo cards (Polaroid / PiP / Film) — fail-soft, no full-frame overlay
+    # 3e. Manual per-project photo cards (Polaroid / PiP / Film / Tabloid / SSR / Wanted) — fail-soft, no full-frame overlay
     _photo_cards_rendered = 0
     _enabled_photos = [
         pc for pc in (photo_cards or [])
-        if isinstance(pc, dict) and pc.get("enabled", True) and str(pc.get("filename") or "").strip()
+        if isinstance(pc, dict)
+        and pc.get("enabled", True)
+        and str(pc.get("filename") or "").strip()
+        and not (
+            bool(pc.get("use_as_ending"))
+            and not (str(pc.get("timing_mode") or "").strip().lower() == "at_sec" and pc.get("at_sec") not in (None, ""))
+        )
     ]
     if _enabled_photos and photo_cards_dir and Path(photo_cards_dir).is_dir():
         _pc_dir = Path(photo_cards_dir)
