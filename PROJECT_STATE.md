@@ -1,7 +1,7 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-23 · Nâng `nonstop` (`blocks_per_chap: 12`, `word_multiplier: 3.45`, `target_wps: 5.25`), né `speaker_turn` lúc Chapter Card & khóa sticker góc an toàn, AI tự chú thích ảnh trống (`caption_source: "ai"`/`"manual"`), Tab 1 duyệt chung Video/Ảnh + EXIF + filter, 3 khung ảnh mới (`tabloid_cover`, `character_card`, `wanted_card`) & Ending Ken Burns + Credit (`VlogStickerOverlay ui_v: 10`, `VlogSpeakerBadge ui_v: 6`, `VlogOutro ui_v: 2`, `cue_version: 35`).
+> **Cập nhật lần cuối:** 2026-12-23 · Tab 8 xem trước trực tiếp `.HEIC` (cache JPEG), thumbnail `object-contain` + badge hướng `Dọc/Ngang/Vuông` + EXIF chi tiết + lightbox `👁️ Xem` (←/→); sửa nạp lại `photo_cards` & `🤝 Bối cảnh giao tiếp`, bỏ checkbox `Tự chuyển Tab theo tiến độ`.
 
 ---
 

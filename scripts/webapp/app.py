@@ -5778,29 +5778,110 @@ def _save_resized_photo_card(src_path: Path, dst_path: Path, max_dim: int = 1400
             tmp_jpg.unlink(missing_ok=True)
 
 
-def _read_image_metadata(img_path: Path) -> dict[str, Any]:
+def _ensure_image_preview_jpeg(proj_root: Path, img_path: Path, max_dim: int = 1600) -> Path | None:
+    """Return a browser-friendly JPEG path (cached in 04_workspace/_raw_thumbs) for any image including .HEIC."""
+    ext = img_path.suffix.lower()
+    if ext not in (".heic", ".heif"):
+        return img_path
+    thumb_dir = proj_root / "04_workspace" / "_raw_thumbs"
+    thumb_dir.mkdir(parents=True, exist_ok=True)
+    import hashlib as _hl_im
+    sig = f"{img_path.name}:{img_path.stat().st_size}:{int(img_path.stat().st_mtime)}"
+    cached = thumb_dir / f"img_{_hl_im.md5(sig.encode('utf-8')).hexdigest()[:12]}.jpg"
+    if cached.is_file() and cached.stat().st_size > 200:
+        return cached
+    try:
+        import longform_vlog as _lf_img
+        ff = _lf_img.find_binary("ffmpeg")
+    except Exception:
+        ff = shutil.which("ffmpeg")
+    if not ff:
+        return None
+    tmp_out = cached.with_suffix(".tmp.jpg")
+    try:
+        subprocess.run(
+            [ff, "-y", "-hide_banner", "-loglevel", "error", "-i", str(img_path), "-frames:v", "1", "-q:v", "3", str(tmp_out)],
+            check=True, timeout=25,
+        )
+        if not tmp_out.is_file() or tmp_out.stat().st_size < 100:
+            tmp_out.unlink(missing_ok=True)
+            return None
+        from PIL import Image, ImageOps
+        with Image.open(tmp_out) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            if max(im.size) > max_dim:
+                im.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+            im.save(cached, format="JPEG", quality=88, optimize=True)
+        tmp_out.unlink(missing_ok=True)
+        return cached if cached.is_file() and cached.stat().st_size > 100 else None
+    except Exception:
+        tmp_out.unlink(missing_ok=True)
+        return None
+
+
+def _read_image_metadata(img_path: Path, proj_root: Path | None = None) -> dict[str, Any]:
     stat = img_path.stat()
     w, h = 0, 0
     captured_at = ""
+    device_model = ""
+    f_number = ""
+    iso_val = ""
+    focal_len = ""
+    src_to_read = img_path
+    if img_path.suffix.lower() in (".heic", ".heif") and proj_root is not None:
+        cached = _ensure_image_preview_jpeg(proj_root, img_path)
+        if cached is not None:
+            src_to_read = cached
     try:
-        from PIL import Image
-        with Image.open(img_path) as im:
-            w, h = im.size
+        from PIL import Image, ImageOps
+        with Image.open(src_to_read) as im:
+            im_t = ImageOps.exif_transpose(im)
+            w, h = im_t.size
             exif = im.getexif() if hasattr(im, "getexif") else None
             if exif:
                 raw_dt = exif.get(36867) or exif.get(306) or ""
                 if raw_dt:
                     captured_at = str(raw_dt).strip()[:19]
+                mk = str(exif.get(271) or "").strip()
+                md = str(exif.get(272) or "").strip()
+                if md:
+                    device_model = md if (not mk or mk.lower() in md.lower()) else f"{mk} {md}"
+                elif mk:
+                    device_model = mk
+                try:
+                    sub_ifd = exif.get_ifd(0x8769) if hasattr(exif, "get_ifd") else {}
+                    if sub_ifd:
+                        if not captured_at and sub_ifd.get(36867):
+                            captured_at = str(sub_ifd.get(36867)).strip()[:19]
+                        fn = sub_ifd.get(33437)
+                        if fn:
+                            f_number = f"f/{float(fn):.1f}"
+                        iso = sub_ifd.get(34855)
+                        if iso:
+                            iso_val = f"ISO {int(iso)}"
+                        fl = sub_ifd.get(37386)
+                        if fl:
+                            focal_len = f"{float(fl):.0f}mm"
+                except Exception:
+                    pass
     except Exception:
         pass
     if not captured_at:
         captured_at = time.strftime("%Y-%m-%d %H:%M", time.localtime(stat.st_mtime))
+    orientation = ""
+    if w > 0 and h > 0:
+        orientation = "landscape" if w > h else ("portrait" if h > w else "square")
     return {
         "width": int(w),
         "height": int(h),
+        "orientation": orientation,
         "size_bytes": int(stat.st_size),
         "ext": img_path.suffix.lower().lstrip(".").upper(),
         "captured_at": captured_at,
+        "device_model": device_model,
+        "f_number": f_number,
+        "iso": iso_val,
+        "focal_length": focal_len,
         "mtime": int(stat.st_mtime),
     }
 
@@ -5816,7 +5897,7 @@ def _list_project_source_images(proj_root: Path) -> list[dict[str, Any]]:
                 continue
             if p.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"):
                 continue
-            meta = _read_image_metadata(p)
+            meta = _read_image_metadata(p, proj_root=proj_root)
             items.append({
                 "rel_path": f"{rel_sub}/{p.name}",
                 "name": p.name,
@@ -5826,6 +5907,25 @@ def _list_project_source_images(proj_root: Path) -> list[dict[str, Any]]:
                 **meta,
             })
     return items[:60]
+
+
+@app.get("/api/projects/{project_id}/image-thumb")
+def api_get_project_image_thumb(project_id: str, rel_path: str):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    proj_root = get_project_root(pid)
+    clean_rel = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
+    if not (clean_rel.startswith("02_video_tho/") or clean_rel.startswith("05_output/best_photos/")):
+        raise HTTPException(status_code=400, detail="Đường dẫn ảnh không hợp lệ.")
+    target = (proj_root / clean_rel).resolve()
+    if not target.is_file() or proj_root.resolve() not in target.parents:
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh.")
+    if target.suffix.lower() in (".heic", ".heif"):
+        cached = _ensure_image_preview_jpeg(proj_root, target)
+        if cached is None:
+            raise HTTPException(status_code=415, detail="Máy chưa giải mã được file HEIC này.")
+        return FileResponse(str(cached), media_type="image/jpeg")
+    media_map = {".png": "image/png", ".webp": "image/webp"}
+    return FileResponse(str(target), media_type=media_map.get(target.suffix.lower(), "image/jpeg"))
 
 
 @app.get("/api/projects/{project_id}/photo-cards")
@@ -7569,6 +7669,7 @@ def api_project_raw_videos(project_id: str):
         {
             **im,
             "url": f"/files/projects/{pid}/{im['rel_path']}" if (PROJECT_ROOT / "projects" / pid).exists() else "",
+            "thumb_url": f"/api/projects/{quote(pid)}/image-thumb?rel_path={quote(im['rel_path'])}",
         }
         for im in _list_project_source_images(proj_root)
         if str(im.get("rel_path") or "").startswith("02_video_tho/")

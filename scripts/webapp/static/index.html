@@ -16053,6 +16053,46 @@
       return {portrait:'Dọc', landscape:'Ngang', square:'Vuông'}[orientation] || 'Chưa rõ hướng';
     }
 
+    let _tab8ImgIdx = 0;
+    function openTab8ImagePreview(idx) {
+      const imgs = state.tab8RawImages || [];
+      if (!imgs.length) return;
+      _tab8ImgIdx = Math.max(0, Math.min(imgs.length - 1, Number(idx) || 0));
+      let modal = document.getElementById('tab8-image-preview-modal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'tab8-image-preview-modal';
+        modal.className = 'fixed inset-0 z-[120] bg-black/90 flex items-center justify-center p-2 sm:p-4';
+        modal.innerHTML = `
+          <div class="w-full max-w-4xl rounded-2xl bg-zinc-950 border border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div class="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-zinc-800">
+              <span id="tab8-img-pv-title" class="text-xs sm:text-sm font-semibold text-amber-100 truncate"></span>
+              <button type="button" onclick="document.getElementById('tab8-image-preview-modal')?.remove()" class="px-3 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-100">Đóng</button>
+            </div>
+            <div class="flex-1 min-h-0 flex items-center justify-center bg-black p-2">
+              <img id="tab8-img-pv-el" src="" alt="" class="max-w-full max-h-[68vh] object-contain rounded-lg" />
+            </div>
+            <div class="px-4 py-2.5 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span id="tab8-img-pv-meta" class="text-zinc-300 mono"></span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="openTab8ImagePreview(_tab8ImgIdx - 1)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200">← Trước</button>
+                <button type="button" onclick="openTab8ImagePreview(_tab8ImgIdx + 1)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200">Sau →</button>
+                <button type="button" id="tab8-img-pv-add" class="px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-500/45 text-amber-100 font-semibold">⭐ Đưa vào video</button>
+              </div>
+            </div>
+          </div>`;
+        document.body.appendChild(modal);
+      }
+      const im = imgs[_tab8ImgIdx];
+      document.getElementById('tab8-img-pv-title').textContent = `📸 ${im.name} (${_tab8ImgIdx + 1}/${imgs.length})`;
+      document.getElementById('tab8-img-pv-el').src = im.thumb_url || im.url || '';
+      const kb = Math.round((Number(im.size_bytes || 0)) / 1024);
+      const szTxt = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+      const parts = [im.ext, clipOrientationLabel(im.orientation), im.width && im.height ? `${im.width}×${im.height}` : '', szTxt, im.captured_at, im.device_model, im.f_number, im.iso, im.focal_length].filter(Boolean);
+      document.getElementById('tab8-img-pv-meta').textContent = parts.join(' · ');
+      document.getElementById('tab8-img-pv-add').onclick = () => importProjectPhotoCardFromRaw(im.rel_path);
+    }
+
     function setTab8MediaFilter(mode) {
       state.tab8MediaFilter = mode || 'all';
       renderTab8RawVideos();
@@ -16113,25 +16153,31 @@
       const showClips = flt === 'all' || flt === 'video';
       const showImgs = flt === 'all' || flt === 'image';
       const pidCur = state.tab8SelectedProjectId || '';
-      const imgCardsHtml = showImgs ? imgs.map((im) => {
+      const imgCardsHtml = showImgs ? imgs.map((im, imIdx) => {
         const kb = Math.round((Number(im.size_bytes || 0)) / 1024);
         const szTxt = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
-        const dimTxt = im.width && im.height ? `${im.width}×${im.height}` : (im.is_heic ? 'HEIC' : 'N/A');
+        const dimTxt = im.width && im.height ? `${im.width}×${im.height}` : 'N/A';
+        const oriLbl = clipOrientationLabel(im.orientation);
+        const previewSrc = im.thumb_url || im.url || '';
+        const exifParts = [im.device_model, im.f_number, im.iso, im.focal_length].filter(Boolean).join(' · ');
         return `
           <div class="min-w-0 rounded-xl border border-amber-500/35 bg-zinc-950/75 p-3 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="min-w-0 basis-full flex items-center gap-2 sm:basis-auto">
-                ${im.url && !im.is_heic ? `<img loading="lazy" src="${escapeHtml(im.url)}" alt="" onerror="this.style.display='none'" class="w-24 h-16 sm:w-36 sm:h-24 rounded-lg object-cover bg-zinc-900 border border-amber-500/30 shrink-0">` : `<div class="w-24 h-16 sm:w-36 sm:h-24 rounded-lg bg-zinc-900 border border-amber-500/30 shrink-0 flex items-center justify-center text-amber-300 text-xs font-semibold">📸 ${escapeHtml(im.ext || 'IMG')}</div>`}
+                ${previewSrc ? `<img loading="lazy" src="${escapeHtml(previewSrc)}" alt="" onclick="openTab8ImagePreview(${imIdx})" onerror="this.style.display='none'" class="w-24 h-16 sm:w-36 sm:h-24 rounded-lg object-contain bg-zinc-950 border border-amber-500/30 shrink-0 cursor-pointer" title="Bấm để xem ảnh lớn">` : `<div class="w-24 h-16 sm:w-36 sm:h-24 rounded-lg bg-zinc-900 border border-amber-500/30 shrink-0 flex items-center justify-center text-amber-300 text-xs font-semibold">📸 ${escapeHtml(im.ext || 'IMG')}</div>`}
                 <div class="min-w-0">
                   <span class="block text-xs sm:text-sm font-semibold text-amber-100 break-all">📸 ${escapeHtml(im.name || im.rel_path)}</span>
                   <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
                     <span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30">${escapeHtml(im.ext || 'IMG')}</span>
+                    <span class="px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-800 text-cyan-100">${escapeHtml(oriLbl)}</span>
                     <span class="px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 mono">📐 ${escapeHtml(dimTxt)} · ${escapeHtml(szTxt)}</span>
                     <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">📅 ${escapeHtml(im.captured_at || 'N/A')}</span>
+                    ${exifParts ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-200 border border-sky-500/30">📷 ${escapeHtml(exifParts)}</span>` : ''}
                   </div>
                 </div>
               </div>
               <div class="flex items-center gap-1.5 flex-wrap">
+                <button type="button" onclick="openTab8ImagePreview(${imIdx})" class="px-2 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-500/40 text-indigo-100 text-[11px] font-semibold">👁️ Xem</button>
                 <button type="button" onclick="importProjectPhotoCardFromRaw('${escapeHtml(im.rel_path)}')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-amber-100 text-[11px] font-semibold">⭐ Đưa vào video</button>
                 <button type="button" onclick="openExplorer('${escapeHtml(im.rel_path)}', false, '${escapeHtml(pidCur)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-[11px]">📁 Mở</button>
               </div>
