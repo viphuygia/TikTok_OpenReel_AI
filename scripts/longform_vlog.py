@@ -1025,6 +1025,51 @@ PACING_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
         "tail_reserve_ratio": 0.01,
         "pacing_preset": "turbo",
     },
+    "nonstop": {
+        "shot_sec": 1.9,
+        "sentence_pause_sec": 0.12,
+        "voice_rate_offset": "+4%",
+        "word_multiplier": 2.75,
+        "blocks_per_chap": 8,
+        "tight_pacing": True,
+        "max_block_gap_sec": 0.20,
+        "lead_gap_cap_sec": 0.18,
+        "tail_reserve_ratio": 0.01,
+        "pacing_preset": "nonstop",
+    },
+}
+
+# 29 curated Lottie JSON stems verified on disk under assets/lottie_stickers/<stem>.json
+CURATED_LOTTIE_STICKERS: dict[str, str] = {
+    "laugh_cry": "1f602",
+    "rofl": "1f923",
+    "mind_blown": "1f92f",
+    "fire": "1f525",
+    "skull_dead": "1f480",
+    "shocked": "1f631",
+    "party": "1f389",
+    "clap": "1f44f",
+    "heart_eyes": "1f60d",
+    "money": "1f911",
+    "angry": "1f621",
+    "sweat_smile": "1f605",
+    "shush": "1f92b",
+    "thinking": "1f914",
+    "crown": "1f451",
+    "star_struck": "1f929",
+    "melting": "1fae0",
+    "cry_loud": "1f62d",
+    "hundred": "1f4af",
+    "cool": "1f60e",
+    "clown": "1f921",
+    "eyes": "1f440",
+    "see_no_evil": "1f648",
+    "gasp": "1f62e",
+    "partying_face": "1f973",
+    "wink_tongue": "1f61c",
+    "steam_nose": "1f624",
+    "sparkles": "2728",
+    "boom": "1f4a5",
 }
 
 
@@ -3113,9 +3158,16 @@ def generate_longform_chapter_script(
             )
         else:
             extra_teaser_rules += (
-                "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (VIENEU-TTS): bạn được phép chèn tự nhiên 3 thẻ `[cười]`, `[thở dài]`, `[hắng giọng]` "
-                "vào đúng điểm nhấn hài/bất lực/mở lời (tối đa 1 thẻ mỗi 2–3 câu để thật đời, KHÔNG spam và KHÔNG tự bịa thẻ khác ngoài 3 thẻ này).\n"
+                "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (VIENEU-TTS): hãy chủ động chèn tự nhiên 3 thẻ `[cười]`, `[thở dài]`, `[hắng giọng]` "
+                "vào đúng điểm nhấn hài/bất lực/mở lời (~1 thẻ mỗi 2 câu để giọng sống động rõ rệt, KHÔNG bịa thẻ khác ngoài 3 thẻ này).\n"
             )
+    _stk_ids_txt = ", ".join(CURATED_LOTTIE_STICKERS.keys())
+    extra_teaser_rules += (
+        "- ĐẠO DIỄN STICKER ĐỘNG & CHỮ BAY TREND (TRỰC TIẾP TRONG `narration_blocks`, 0 LƯỢT AI THÊM):\n"
+        f"  * Với khoảng 50–70% lượt thoại thú vị/phản ứng/chốt miếng, hãy gắn thêm `\"sticker_id\"` chọn ĐÚNG NGỮ CẢNH từ danh sách: [{_stk_ids_txt}]. "
+        "KHÔNG chọn mặt ngủ hay sticker lạc quẻ với cảnh đang quay.\n"
+        "  * Với khoảng 35–50% lượt thoại đắt giá (setup/punchline/reaction), hãy gắn thêm `\"pop_text\"` (2–5 từ tiếng Việt cực bắt trend, VD: \"MẤT HÌNH TƯỢNG!\", \"CỨU TUI!\", \"TOANG RỒI!\", \"Ủa alo??\", \"ĐỈNH NÓC!\").\n"
+    )
     if trailer_enabled:
         next_ctx = ""
         if next_project_title or next_project_brief:
@@ -4026,6 +4078,12 @@ def generate_longform_chapter_script(
                     blk_clean["speaker"] = norm_spk
                 if blk.get("visual_highlight") in ("reaction", "comeback", "punchline"):
                     blk_clean["visual_highlight"] = blk["visual_highlight"]
+                _blk_sid = str(blk.get("sticker_id") or "").strip().lower()
+                if _blk_sid in CURATED_LOTTIE_STICKERS:
+                    blk_clean["sticker_id"] = _blk_sid
+                _blk_pop = re.sub(r"\s+", " ", str(blk.get("pop_text") or "")).strip().strip("\"'“”")[:42]
+                if len(_blk_pop) >= 3 and len(_blk_pop.split()) <= 6:
+                    blk_clean["pop_text"] = _blk_pop
                 clean_blocks.append(blk_clean)
 
         if not clean_blocks and parsed_ai is None:
@@ -5025,6 +5083,16 @@ def build_longform_voice_and_srt(
         )
     )
     _vieneu_auto_tag_countdown = 0
+    _voice_engine_counts: dict[str, int] = {"vieneu": 0, "f5": 0, "edge": 0, "piper": 0}
+    _VIENEU_EMOTION_PARAMS: dict[str, tuple[float, float]] = {
+        "chill": (0.68, -2.0),
+        "sigh": (0.68, -2.2),
+        "neutral": (0.78, 0.0),
+        "amused": (0.88, 2.0),
+        "excited": (0.88, 2.6),
+        "surprised": (0.92, 3.0),
+        "dramatic": (0.82, -1.2),
+    }
 
     def _ensure_vieneu_model() -> Any:
         nonlocal vieneu_model, vieneu_unavailable
@@ -5064,20 +5132,28 @@ def build_longform_voice_and_srt(
         for _attempt in range(2):
             try:
                 spoken_emo = _ve.apply_default_vlog_phonetics(sent_txt_emo) if hasattr(_ve, "apply_default_vlog_phonetics") else sent_txt_emo
+                vn_temp, vn_pitch_pct = _VIENEU_EMOTION_PARAMS.get(str(emotion or "neutral").strip().lower(), (0.78, 0.0))
+                if delivery == "strong":
+                    vn_temp = min(0.95, vn_temp + 0.04)
+                    vn_pitch_pct += -0.6 if vn_pitch_pct < 0 else 0.6
+                elif delivery == "soft":
+                    vn_temp = max(0.65, vn_temp - 0.06)
                 saved = _sentence_file(sentence_dir, ref_wav_p, [
-                    "vieneu-v3turbo", spoken_emo, sr, bool(ffmpeg_bin), high_quality_f5, emotion, delivery
+                    "vieneu-v3turbo-v2", spoken_emo, sr, bool(ffmpeg_bin), high_quality_f5, emotion, delivery, round(vn_temp, 2), round(vn_pitch_pct, 2)
                 ])
                 if saved and saved.is_file():
                     try:
                         samples, rate = sf.read(str(saved), dtype="float32")
                         if rate == sr and samples.ndim == 1 and samples.size >= 300 and np.isfinite(samples).all() and samples.any():
                             sf.write(str(out_w), samples, rate, subtype="PCM_16")
+                            _voice_engine_counts["vieneu"] += 1
                             return True
                     except (OSError, RuntimeError, ValueError):
                         pass
                 part_wav = vm.infer(
                     text=spoken_emo,
                     ref_audio=str(ref_wav_p),
+                    temperature=float(vn_temp),
                     denoise=True,
                     apply_watermark=False,
                 )
@@ -5088,19 +5164,25 @@ def build_longform_voice_and_srt(
                         tmp_raw = out_w.with_name(f"{out_w.stem}_vnraw.wav")
                         sf.write(str(tmp_raw), arr_1d, out_sr)
                         ff_args = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw)]
+                        vn_filters: list[str] = []
+                        if abs(vn_pitch_pct) >= 0.5:
+                            pf = 1.0 + (vn_pitch_pct / 100.0)
+                            vn_filters.append(f"asetrate={int(round(out_sr * pf))},atempo={1.0 / pf:.5f},aresample={out_sr}")
                         if high_quality_f5:
-                            ff_args.extend([
-                                "-af",
+                            vn_filters.append(
                                 "equalizer=f=200:t=q:w=1.2:g=1.4,"
                                 "equalizer=f=3600:t=q:w=1.4:g=1.2,"
-                                "acompressor=threshold=-18dB:ratio=2.2:attack=12:release=120:makeup=1.5",
-                            ])
+                                "acompressor=threshold=-18dB:ratio=2.2:attack=12:release=120:makeup=1.5"
+                            )
+                        if vn_filters:
+                            ff_args.extend(["-af", ",".join(vn_filters)])
                         ff_args.extend(["-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le", str(out_w)])
                         subprocess.run(ff_args, check=True, timeout=60)
                         tmp_raw.unlink(missing_ok=True)
                     else:
                         sf.write(str(out_w), arr_1d, out_sr, subtype="PCM_16")
                     if out_w.exists() and out_w.stat().st_size > 800:
+                        _voice_engine_counts["vieneu"] += 1
                         if saved:
                             try:
                                 tmp = saved.with_suffix(".part")
@@ -5331,6 +5413,7 @@ def build_longform_voice_and_srt(
             if ref_pair is None:
                 ref_pair = _ensure_f5_model_and_ref(s_preset.get("ref_audio"))
             if ref_pair is not None and _run_f5_infer(sent_txt, out_w, ref_pair[0], ref_pair[1], s_f5_speed, seed_val=seed_val, emotion=norm_emo, delivery=delivery):
+                _voice_engine_counts["f5"] += 1
                 return True
         if guests and s_engine == "f5_tts":
             return False
@@ -5365,6 +5448,7 @@ def build_longform_voice_and_srt(
                 retries=2,
             ):
                 edge_consecutive_fails = 0
+                _voice_engine_counts["edge"] += 1
                 time.sleep(0.22)
                 return True
             edge_consecutive_fails += 1
@@ -5575,6 +5659,8 @@ def build_longform_voice_and_srt(
                         "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
                         "anchor_sec": blk.get("anchor_sec"),
                         "visual_highlight": blk.get("visual_highlight"),
+                        "sticker_id": blk.get("sticker_id") or "",
+                        "pop_text": blk.get("pop_text") or "",
                         "word_count": len(_strip_inline_sfx_tags(disp_txt)[0].split()),
                         "coverage_fill": bool(blk.get("coverage_fill")),
                         "coverage_window": blk.get("coverage_window"),
@@ -5668,6 +5754,7 @@ def build_longform_voice_and_srt(
     placed_blocks = 0
     placed_sentences: list[tuple[float, float, str]] = []
     speaker_windows: list[list[Any]] = []
+    director_cues: list[dict[str, Any]] = []
     sfx_events = _overview_sfx(ov_win, plan.get("segments") or [], is_flash_ov, content_vibe)
     chaps_with_inline_sfx: set[int] = set()
     punchlines = {}
@@ -5895,6 +5982,20 @@ def build_longform_voice_and_srt(
                 if (dmode == "dialogue" and s_i == len(b_info["sent_offsets"]) - 1
                         and highlight in ("reaction", "comeback")):
                     dialogue_reactions.setdefault(ch_idx, (abs_en, highlight))
+                if s_i == 0 and (b_info.get("sticker_id") or b_info.get("pop_text")):
+                    _dc_sid = str(b_info.get("sticker_id") or "").strip().lower()
+                    _dc_stem = CURATED_LOTTIE_STICKERS.get(_dc_sid, "")
+                    _dc_pop = str(b_info.get("pop_text") or "").strip()[:42]
+                    if _dc_stem or _dc_pop:
+                        director_cues.append({
+                            "at_sec": round(abs_st, 2),
+                            "end_sec": round(abs_en, 2),
+                            "chapter_index": int(ch_idx),
+                            "sticker_id": _dc_sid if _dc_stem else "",
+                            "stem": _dc_stem,
+                            "pop_text": _dc_pop,
+                            "emotion": str(b_info.get("emotion") or "neutral"),
+                        })
                 s_tags = b_sfx_list[s_i] if s_i < len(b_sfx_list) else []
                 for tg in s_tags:
                     sfx_events.append(
@@ -6091,6 +6192,8 @@ def build_longform_voice_and_srt(
                                          volume_scale=0.62 if sfx_level == "balanced" else 0.40)
     audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur, extra_punch_times=extra_punch_times)
     audio_cues["caption_sentences"] = caption_sentences
+    if director_cues:
+        audio_cues["director_cues"] = sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0))
     if speaker_windows:
         audio_cues["speaker_windows"] = speaker_windows
     if isinstance(chapter_script.get("dialogue_cast"), dict) and chapter_script["dialogue_cast"]:
@@ -6122,6 +6225,7 @@ def build_longform_voice_and_srt(
         } if visual_report or (v3 and timing_notes) else None,
         "narration_coverage": {
             "voice_rates": voice_rates(synthesized_blocks),
+            "voice_engine_counts": dict(_voice_engine_counts),
             "missing_turns": missing_turns, "missing_turn_reasons": missing_turn_reasons,
             "speakers": speaker_stats,
             "sfx_events_mixed": sfx_mixed,
@@ -6625,9 +6729,8 @@ def _context_cues(cues, ch, start, end, density, captions, library, blocked, his
     reaction_budget = max(1, round(budget * _react_ratio))
     if density in ("rich", "meme") and budget >= 4:
         reaction_budget = max(3 if density == "meme" else 2, reaction_budget)
-    if density in ("rich", "meme") and library and not choices and rows:
-        for idx_r, (t, _) in enumerate(rows):
-            choices.append((t, library[(idx_r + len(history)) % len(library)]))
+    # No blind round-robin fallback here: mismatched stickers (e.g. sleeping face on a party shot) hurt quality.
+    # Curated, scene-accurate Lottie stickers come from AI-directed `director_cues` in Step 2 -> Step 3 -> Step 4.
     for t,it in choices:
         if used >= reaction_budget:
             break
@@ -6992,6 +7095,8 @@ def render_vlog_remotion_overlays(
     raw_speech_pops: str = "auto",
     clip_audio_mode: str = "auto_duck",
     raw_speech_pops_stats: dict[str, Any] | None = None,
+    director_cues: list[dict[str, Any]] | None = None,
+    director_stats: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
@@ -7258,7 +7363,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 5,
+                                "ui_v": 6,
                             },
                             f"sticker_{c_idx:02d}_{s_i + 1}.webm",
                             stk_t,
@@ -7393,7 +7498,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 5,
+                                "ui_v": 6,
                             },
                             (f"sticker_reaction_{c_idx:02d}_{s_i + 1}.webm" if cue.get("reactionSrc")
                              else f"sticker_{c_idx:02d}_{s_i + 1}.webm"),
@@ -7471,7 +7576,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 5,
+                            "ui_v": 6,
                         },
                         f"raw_quote_{_rp_i + 1:02d}.webm",
                         float(_rp_ev["at_sec"]),
@@ -7489,6 +7594,124 @@ def render_vlog_remotion_overlays(
             "candidates": _rp_cand_count,
             "rendered": _rp_rendered,
             "errors": _rp_errors,
+        })
+
+    # 3c. AI-directed scene-accurate Lottie stickers & kinetic pop-up text (exact Step 3 timeline timestamps)
+    _dir_stickers_rendered = 0
+    _dir_pops_rendered = 0
+    if isinstance(director_cues, list) and director_cues and stk_mode != "off":
+        _serious_dir = bool(_RAW_POP_SERIOUS_RE.search(str(vd.get("content_vibe") or "")))
+        _dir_stk_cap = {"subtle": 4, "normal": 10, "rich": 14, "meme": 20}.get(stk_mode, 10)
+        _dir_pop_cap = {"off": 0, "auto": 6, "rich": 12}.get(_rp_mode, 6)
+        _dir_stk_gap = 2.6 if stk_mode == "meme" else (3.6 if stk_mode == "rich" else 5.0)
+        _dir_pop_gap = 2.8 if _rp_mode == "rich" else 5.0
+        _last_dir_stk_t = -99.0
+        _last_dir_pop_t = -99.0
+        _last_dir_stem = ""
+        _dir_left_zones = ("top-left", "mid-left")
+        _dir_right_zones = ("top-right", "mid-right", "lower-mid-right")
+        _kinetic_motions = ("kinetic_slam", "kinetic_tilt", "kinetic_float")
+        _stk_motions = ("bounce_pop", "float_drift", "stamp_slam", "flip_reveal")
+        _hi_t = min(main_en - 4.0, total_dur - 5.5)
+        _lo_t = main_st + 3.5
+        for _di, _dc in enumerate(sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0))):
+            if not isinstance(_dc, dict):
+                continue
+            _at = float(_dc.get("at_sec") or 0.0)
+            if _at < _lo_t or _at > _hi_t:
+                continue
+            # Avoid intro / chapter cards / outro overlap (allow stickers & pops on speech turns)
+            _in_card = any(_at < b + 0.2 and _at + 1.8 > a - 0.2 for a, b in raw_pop_blocked[:1])
+            if _in_card:
+                continue
+            _stem = str(_dc.get("stem") or "").strip().lower()
+            _pop_txt = re.sub(r"\s+", " ", str(_dc.get("pop_text") or "")).strip()[:42]
+            _use_left_stk = (_di % 2 == 0)
+            _stk_pos = _dir_left_zones[_di % len(_dir_left_zones)] if _use_left_stk else _dir_right_zones[_di % len(_dir_right_zones)]
+            _pop_pos = _dir_right_zones[_di % len(_dir_right_zones)] if _use_left_stk else _dir_left_zones[_di % len(_dir_left_zones)]
+            if (
+                not _serious_dir
+                and _stem
+                and _stem != _last_dir_stem
+                and _dir_stickers_rendered < _dir_stk_cap
+                and (_at - _last_dir_stk_t) >= _dir_stk_gap
+                and (Path(PROJECT_ROOT) / "assets" / "lottie_stickers" / f"{_stem}.json").is_file()
+            ):
+                try:
+                    _b_len = len(overlays)
+                    _render_one(
+                        "VlogStickerOverlay",
+                        {
+                            "reactionSrc": f"assets/lottie_stickers/{_stem}.json",
+                            "motion": _stk_motions[_dir_stickers_rendered % len(_stk_motions)],
+                            "micro": False,
+                            "emoji": "",
+                            "label": "",
+                            "sublabel": "",
+                            "position": _stk_pos,
+                            "variant": "free_pop",
+                            "targetX": 50.0,
+                            "targetY": 30.0,
+                            "showArrow": False,
+                            "accentColor": accent_color,
+                            "durationSec": 1.85,
+                            "width": ov_w,
+                            "height": ov_h,
+                            "aspectRatio": aspect_ratio,
+                            "ui_v": 6,
+                        },
+                        f"dir_lottie_{_dir_stickers_rendered + 1:02d}.webm",
+                        round(_at, 2),
+                        1.85,
+                    )
+                    if len(overlays) > _b_len:
+                        _dir_stickers_rendered += 1
+                        _last_dir_stk_t = _at
+                        _last_dir_stem = _stem
+                except Exception:
+                    pass
+            if (
+                _pop_txt
+                and _dir_pops_rendered < _dir_pop_cap
+                and (_at - _last_dir_pop_t) >= _dir_pop_gap
+                and (_at + 1.85) <= _hi_t
+            ):
+                try:
+                    _b_len = len(overlays)
+                    _render_one(
+                        "VlogStickerOverlay",
+                        {
+                            "reactionSrc": "",
+                            "motion": _kinetic_motions[_dir_pops_rendered % len(_kinetic_motions)],
+                            "micro": False,
+                            "emoji": "⚡",
+                            "label": _pop_txt,
+                            "sublabel": "",
+                            "position": _pop_pos,
+                            "variant": "raw_quote_pop",
+                            "targetX": 50.0,
+                            "targetY": 30.0,
+                            "showArrow": False,
+                            "accentColor": accent_color,
+                            "durationSec": 1.85,
+                            "width": ov_w,
+                            "height": ov_h,
+                            "aspectRatio": aspect_ratio,
+                            "ui_v": 6,
+                        },
+                        f"dir_pop_{_dir_pops_rendered + 1:02d}.webm",
+                        round(_at, 2),
+                        1.85,
+                    )
+                    if len(overlays) > _b_len:
+                        _dir_pops_rendered += 1
+                        _last_dir_pop_t = _at
+                except Exception:
+                    pass
+    if isinstance(director_stats, dict):
+        director_stats.update({
+            "stickers_rendered": _dir_stickers_rendered,
+            "pops_rendered": _dir_pops_rendered,
         })
 
     # 4. Speaker stickers independent of scene sticker density (only gated by speaker_badge_style != "off").

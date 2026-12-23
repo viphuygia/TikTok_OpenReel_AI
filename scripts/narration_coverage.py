@@ -315,7 +315,7 @@ def schedule_dense(blocks, baseline, matches, start, end, protected, *, prefer_v
 
 
 def flexible_target(pacing):
-    return {"chill": (20, 35), "fast": (45, 60), "turbo": (55, 70)}.get(pacing, (35, 50))
+    return {"chill": (20, 35), "fast": (45, 60), "turbo": (55, 70), "nonstop": (78, 92)}.get(pacing, (35, 50))
 
 
 def flexible_status(spoken, duration, pacing):

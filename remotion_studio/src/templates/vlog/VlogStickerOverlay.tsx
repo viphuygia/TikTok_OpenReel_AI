@@ -2,6 +2,7 @@ import React from 'react';
 import { Img, OffthreadVideo, staticFile, AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { loadProjectFonts } from '../../fonts';
 import { SharedLottieSticker, resolveLottieStem } from '../../components/SharedLottieSticker';
+import { AVAILABLE_LOTTIE_STEMS } from '../../components/lottieStickerManifest';
 import { VlogStickerProps } from './types';
 
 loadProjectFonts();
@@ -42,23 +43,27 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     const t = frame / Math.max(1,durationInFrames-1);
     const pulse = Math.sin(t*Math.PI);
     const reveal = enter*exit;
-    const wave = Math.sin(t*Math.PI*4);
-    const slide = sign*(1-reveal)*125;
+    const wave = Math.sin(t*Math.PI*2.5);
+    const slide = sign*(1-reveal)*110;
+    // Use crisp 30fps Lottie JSON whenever a matching stem exists (animated WebP inside <img> stutters under parallel Remotion rendering)
+    const cleanSrc = String(reactionSrc || '').trim();
+    const stemMatch = cleanSrc.match(/animated_stickers\/([^/.]+)\.webp$/i) || cleanSrc.match(/lottie_stickers\/([^/.]+)\.json$/i);
+    const directLottieStem = stemMatch && AVAILABLE_LOTTIE_STEMS.has(stemMatch[1].toLowerCase()) ? stemMatch[1].toLowerCase() : '';
     const transforms: Record<string,string> = {
-      peek: 'translateX('+(slide+sign*19)+'%) rotate('+sign*12+'deg)',
+      peek: 'translateX('+(slide+sign*16)+'%) rotate('+sign*10+'deg)',
       pop: 'scale('+reveal+')',
-      slide: 'translateY('+(t*t*110-35)+'%) rotate('+t*18+'deg)',
-      tilt: 'rotate('+(-sign*pulse*19)+'deg)',
-      shock: 'translateX('+Math.sin(t*48)*3+'%) scale('+(reveal*1.1)+')',
-      run: 'translateX('+sign*(100-220*t)+'%) rotate('+wave*7+'deg)',
-      snapshot: 'rotate('+sign*9+'deg) scale('+(1.08-t*.15)+')',
-      spin: 'rotate('+((1-enter)*95*sign)+'deg) scale('+reveal+')',
-      hide: 'translateX('+sign*(15+Math.pow(t,3)*120)+'%)',
-      double: 'scale('+(reveal*(.9+.16*Math.abs(wave)))+') rotate('+wave*8+'deg)',
-      stamp_slam: 'scale('+(t<0.18?(2.2-1.2*(t/0.18)):(1+Math.sin(t*36)*Math.max(0,0.25-t)*0.18))+') rotate('+(-8*sign)+'deg)',
-      bounce_pop: 'scale('+(reveal*(t<0.25?1.24:(t<0.42?0.94:1.0)))+') translateY('+(-Math.sin(t*Math.PI)*10)+'px)',
-      flip_reveal: 'perspective(520px) rotateY('+((1-enter)*-90*sign)+'deg) scale('+Math.min(1,reveal)+')',
-      float_drift: 'translate('+sign*(28-56*t)+'px, '+(14-36*t)+'px) rotate('+(-6*sign+12*t*sign)+'deg) scale('+(0.92+0.12*pulse)+')',
+      slide: 'translateY('+(t*t*90-30)+'%) rotate('+t*12+'deg)',
+      tilt: 'rotate('+(-sign*pulse*14)+'deg)',
+      shock: 'translateX('+Math.sin(t*Math.PI*6)*2.2+'%) scale('+(reveal*1.08)+')',
+      run: 'translateX('+sign*(85-185*t)+'%) rotate('+wave*5+'deg)',
+      snapshot: 'rotate('+sign*7+'deg) scale('+(1.06-t*.12)+')',
+      spin: 'rotate('+((1-enter)*70*sign)+'deg) scale('+reveal+')',
+      hide: 'translateX('+sign*(15+Math.pow(t,3)*110)+'%)',
+      double: 'scale('+(reveal*(.94+.10*Math.abs(wave)))+') rotate('+wave*5+'deg)',
+      stamp_slam: 'scale('+(t<0.18?(1.65-0.65*(t/0.18)):(1+Math.sin((t-0.18)*Math.PI*4)*Math.max(0,0.42-t)*0.12))+') rotate('+(-6*sign)+'deg)',
+      bounce_pop: 'scale('+(reveal*(t<0.25?1.16:(t<0.45?0.97:1.0)))+') translateY('+(-Math.sin(t*Math.PI)*9)+'px)',
+      flip_reveal: 'perspective(520px) rotateY('+((1-enter)*-75*sign)+'deg) scale('+Math.min(1,reveal)+')',
+      float_drift: 'translate('+sign*(22-44*t)+'px, '+(12-30*t)+'px) rotate('+(-4*sign+8*t*sign)+'deg) scale('+(0.95+0.09*pulse)+')',
     };
     const style: React.CSSProperties = {width:'100%',height:'100%',objectFit:'contain'};
     const posStyles: Record<string, React.CSSProperties> = {
@@ -75,8 +80,10 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
         width:size,height:size,opacity:Math.min(1,reveal),transform:micro?transforms.pop:transforms[motion]||transforms.peek,
         filter:'drop-shadow(0 5px 7px rgba(0,0,0,.34))'}}>
         {micro ? <SharedLottieSticker stem={lottieStem} size={size} startFrame={0}/> :
-          reactionSrc.endsWith('.webm') ? <OffthreadVideo muted transparent src={staticFile(reactionSrc)} style={style}/> :
-          <Img src={staticFile(reactionSrc)} style={style}/>}
+          directLottieStem ? <SharedLottieSticker stem={directLottieStem} size={size} startFrame={0}/> :
+          cleanSrc.endsWith('.webm') ? <OffthreadVideo muted transparent src={staticFile(cleanSrc)} style={style}/> :
+          cleanSrc.endsWith('.json') ? <SharedLottieSticker stem={cleanSrc} size={size} startFrame={0}/> :
+          <Img src={staticFile(cleanSrc)} style={style}/>}
       </div>
     </AbsoluteFill>;
   }
@@ -116,15 +123,19 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     const t = frame / Math.max(1, durationInFrames - 1);
     const pulse = Math.sin(t * Math.PI);
     const reveal = enter * exit;
-    const baseTilt = isCenterZone ? -2.5 : (isLeftZone ? -4.5 : 4.5);
-    let motionTransform = `scale(${reveal * (t < 0.25 ? 1.18 : (t < 0.42 ? 0.96 : 1.0))}) translateY(${-pulse * 12}px) rotate(${baseTilt}deg)`;
-    if (motion === 'stamp_slam') {
-      const sScale = t < 0.16 ? (1.85 - 0.85 * (t / 0.16)) : (1 + Math.sin(t * 32) * Math.max(0, 0.24 - t) * 0.14);
-      motionTransform = `scale(${sScale}) rotate(${baseTilt * 1.15}deg)`;
-    } else if (motion === 'float_drift') {
-      const driftX = sign * (18 - 36 * t);
-      const driftY = 14 - 40 * t;
-      motionTransform = `translate(${driftX}px, ${driftY}px) rotate(${baseTilt * (0.7 + 0.4 * Math.sin(t * Math.PI))}deg) scale(${0.94 + 0.08 * pulse})`;
+    const isKineticSlam = motion === 'kinetic_slam' || motion === 'stamp_slam';
+    const isKineticTilt = motion === 'kinetic_tilt';
+    const isKineticFloat = motion === 'kinetic_float' || motion === 'float_drift';
+    const isMicQuote = emoji === '🎤';
+    const baseTilt = isCenterZone ? -2.5 : (isLeftZone ? (isKineticTilt ? -7.5 : -4.5) : (isKineticTilt ? 7.5 : 4.5));
+    let motionTransform = `scale(${reveal * (t < 0.25 ? 1.15 : (t < 0.45 ? 0.97 : 1.0))}) translateY(${-pulse * 12}px) rotate(${baseTilt}deg)`;
+    if (isKineticSlam) {
+      const sScale = t < 0.16 ? (1.65 - 0.65 * (t / 0.16)) : (1 + Math.sin((t - 0.16) * Math.PI * 4) * Math.max(0, 0.40 - t) * 0.10);
+      motionTransform = `scale(${sScale}) rotate(${baseTilt * 1.1}deg)`;
+    } else if (isKineticFloat) {
+      const driftX = sign * (16 - 32 * t);
+      const driftY = 12 - 36 * t;
+      motionTransform = `translate(${driftX}px, ${driftY}px) rotate(${baseTilt * (0.75 + 0.35 * Math.sin(t * Math.PI))}deg) scale(${0.95 + 0.08 * pulse})`;
     }
     const zoneStyle: React.CSSProperties =
       position === 'top-left'
@@ -140,14 +151,15 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
                 : { top: isLandscape ? '36%' : '33%', right: isLandscape ? '5%' : '5%', alignItems: 'flex-end', textAlign: 'right' };
 
     const safeText = String(label || '').trim().slice(0, 42);
-    const fontSize = safeText.length > 26 ? (isLandscape ? 32 : 34) : (isLandscape ? 40 : 42);
-    const useGold = motion === 'stamp_slam' || safeText.includes('!');
+    const fontSize = safeText.length > 26 ? (isLandscape ? 32 : 34) : (isLandscape ? 42 : 44);
+    const textColor = isKineticSlam ? '#FACC15' : (isKineticTilt ? '#FB7185' : (safeText.includes('!') ? '#FDE047' : '#FFFFFF'));
+    const displayText = isMicQuote ? `“${safeText}”` : safeText;
     return (
       <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
         <div
           style={{
             position: 'absolute',
-            maxWidth: isLandscape ? '42%' : '68%',
+            maxWidth: isLandscape ? '44%' : '70%',
             display: 'flex',
             flexDirection: 'column',
             opacity: Math.min(1, reveal),
@@ -181,8 +193,8 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
                 boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
               }}
             >
-              <span>{emoji || '🎤'}</span>
-              <span>HIỆN TRƯỜNG</span>
+              <span>{emoji || '⚡'}</span>
+              <span>{isMicQuote ? 'HIỆN TRƯỜNG' : 'PUNCHLINE'}</span>
             </span>
             <span
               style={{
@@ -190,15 +202,19 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
                 fontWeight: 900,
                 fontSize,
                 lineHeight: 1.15,
-                color: useGold ? '#FACC15' : '#FFFFFF',
-                WebkitTextStroke: `${isLandscape ? 5 : 4.5}px rgba(8, 12, 22, 0.96)`,
+                color: textColor,
+                background: isKineticTilt ? 'rgba(15, 23, 42, 0.68)' : undefined,
+                padding: isKineticTilt ? '6px 14px' : undefined,
+                borderRadius: isKineticTilt ? 14 : undefined,
+                border: isKineticTilt ? `2px solid ${accentColor}aa` : undefined,
+                WebkitTextStroke: isKineticTilt ? undefined : `${isLandscape ? 5 : 4.5}px rgba(8, 12, 22, 0.96)`,
                 paintOrder: 'stroke fill',
                 textShadow: '0 6px 18px rgba(0,0,0,0.92), 0 2px 4px rgba(0,0,0,0.95)',
                 wordBreak: 'break-word',
                 overflowWrap: 'anywhere',
               }}
             >
-              {`“${safeText}”`}
+              {displayText}
             </span>
           </div>
         </div>

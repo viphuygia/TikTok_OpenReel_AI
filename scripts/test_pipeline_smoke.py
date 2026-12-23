@@ -412,16 +412,32 @@ class PipelineSmokeTests(unittest.TestCase):
             lib, [], {}, "pov_comedy",
         )
         self.assertTrue(any(c.get("reactionSrc") for c in cues_out), f"Expected reaction cue in {cues_out}")
-        # Meme density must fill multiple distinct animated reactions even without exact keywords
+        # Blind round-robin fallback is intentionally disabled: neutral sentences without matching cues must not spawn random stickers
+        meme_out_neutral = lf._context_cues(
+            [], {"chapter_title": "Tăng hai", "chapter_subtitle": "", "narration_blocks": []},
+            0.0, 50.0, "meme",
+            [[8.0, 10.0, "một câu bình thường"], [18.0, 20.0, "câu thứ hai"]],
+            lib, [], {}, "pov_comedy",
+        )
+        self.assertEqual([c for c in meme_out_neutral if c.get("reactionSrc")], [])
+        # Sentences with real emotional cues spawn multiple distinct reactions across different zones
         meme_out = lf._context_cues(
             [], {"chapter_title": "Tăng hai", "chapter_subtitle": "", "narration_blocks": []},
             0.0, 50.0, "meme",
-            [[8.0, 10.0, "một câu bình thường"], [18.0, 20.0, "câu thứ hai"], [28.0, 30.0, "câu thứ ba"], [38.0, 40.0, "câu thứ tư"]],
+            [[8.0, 10.0, "Cả bàn cười xỉu luôn"], [18.0, 20.0, "Trời ơi bất ngờ quá đỉnh"], [28.0, 30.0, "Mlem ngon hết nước chấm"]],
             lib, [], {}, "pov_comedy",
         )
         meme_reacts = [c for c in meme_out if c.get("reactionSrc")]
         self.assertGreaterEqual(len(meme_reacts), 2, meme_out)
         self.assertGreaterEqual(len({c.get("position") for c in meme_reacts}), 2, meme_reacts)
+        # All 29 curated Lottie JSON stems must exist on disk, and nonstop target must be (78, 92)
+        import narration_coverage as nc
+        self.assertEqual(nc.flexible_target("nonstop"), (78, 92))
+        self.assertEqual(len(lf.CURATED_LOTTIE_STICKERS), 29)
+        import pathlib as _pl
+        for sid, stem in lf.CURATED_LOTTIE_STICKERS.items():
+            p_json = _pl.Path(__file__).resolve().parent.parent / "assets" / "lottie_stickers" / f"{stem}.json"
+            self.assertTrue(p_json.is_file(), f"Missing Lottie JSON for {sid}: {p_json}")
         # Short deadpan lines (1.55s/sent) must not trigger false speed-skew warning
         report = webapp_app._build_longform_quality_gate(
             req_vibe="pov_comedy",

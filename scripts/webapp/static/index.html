@@ -1072,6 +1072,7 @@
                 <option value="balanced">🎬 Năng động vừa</option>
                 <option value="fast">⚡ Nhanh &amp; Dày thoại</option>
                 <option value="turbo">🔥 Dồn dập · AI dẫn thường xuyên</option>
+                <option value="nonstop">🚀 Liên tục · Hạn chế tối đa ngừng (TikTok Trend)</option>
               </select>
               <label for="auto-cut-pace" class="block text-[11px] text-cyan-300 font-medium mb-1 mt-2">✂️ Nhịp cắt cảnh</label>
               <select id="auto-cut-pace" class="min-h-11 md:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
@@ -17799,6 +17800,9 @@
           : `✨ Sticker trang trí: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}`) : '',
         Number.isInteger(m.speaker_pop_count) ? `🎙️ Điểm nhấn nhân vật: ${m.speaker_pop_count}` : '',
         m.expressive_voice_mode === 'vieneu' ? '🎭 Giọng cảm xúc: VieNeu-TTS' : '',
+        (m.voice_engine_counts && typeof m.voice_engine_counts === 'object') ? `🔊 Engine: VieNeu ${m.voice_engine_counts.vieneu || 0} · F5 ${m.voice_engine_counts.f5 || 0} · Edge ${m.voice_engine_counts.edge || 0}` : '',
+        Number(m.director_stickers_count || 0) > 0 ? `🎬 Sticker AI Lottie: ${m.director_stickers_count}` : '',
+        Number(m.director_pops_count || 0) > 0 ? `⚡ Chữ bay Kinetic: ${m.director_pops_count}` : '',
         Number(m.raw_speech_pops_rendered || 0) > 0 ? `🎤 Chữ hiện trường: ${m.raw_speech_pops_rendered} câu` : '',
         privacyParts.length ? 'Kiểm tra thêm giấy tờ và chữ nhạy cảm khi duyệt bản chính.' : '',
         privacyParts.length ? `🔒 Riêng tư AI: ${privacyParts.join(' · ')}` : '',

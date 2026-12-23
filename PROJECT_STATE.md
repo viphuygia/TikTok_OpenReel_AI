@@ -1,9 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-23 · Chuẩn hóa **VieNeu-TTS v3 Turbo** làm mặc định cho mọi giọng, lưu & nạp lại trọn bộ cấu hình theo từng project, và cài `vieneu` non-fatal trong `updater.ps1`.
+> **Cập nhật lần cuối:** 2026-12-23 · Nâng cấp **TikTok Trend**: preset `nonstop` (78–92% thoại liên tục), **AI Đạo diễn Sticker Lottie 30fps chuẩn cảnh** (bỏ xoay vòng bừa, fix giựt WebP), **Chữ bay Kinetic 3 kiểu** từ `director_cues`, và **VieNeu-TTS biến thiên `temperature` + pitch thật**.
 
 ---
+
+## Trend Upgrade · Thoại `nonstop`, Lottie 30fps chuẩn cảnh, Kinetic Text & VieNeu Prosody
+
+- **Thoại liên tục `nonstop` (`longform_vlog.py`, `narration_coverage.py`, `index.html`):** Thêm preset tiết tấu độc lập `nonstop` (`sentence_pause_sec: 0.12`, `max_block_gap_sec: 0.20`, `blocks_per_chap: 8`, `word_multiplier: 2.75`, `flexible_target("nonstop") = (78, 92)`) giữ nguyên các preset cũ.
+- **Fix dứt điểm giựt sticker & bỏ lấy bừa (`VlogStickerOverlay.tsx`, `longform_vlog.py`):** Tự động dùng `<SharedLottieSticker>` (vector mượt 30fps) khi `reactionSrc` là `assets/animated_stickers/<stem>.webp` hoặc `lottie_stickers/<stem>.json` có sẵn trong `AVAILABLE_LOTTIE_STEMS`, làm dịu `stamp_slam`/`shock`, tăng `ui_v: 6` & `cue_version: 31`. Xóa bỏ fallback xoay vòng lấy bừa trong `_context_cues()`.
+- **AI Đạo diễn `director_cues` + Chữ bay Kinetic Trend (`longform_vlog.py`, `VlogStickerOverlay.tsx`, `app.py`):** Đưa đúng 29 mã `CURATED_LOTTIE_STICKERS` đã xác minh trên đĩa vào prompt Bước 2 để AI gắn `sticker_id` và `pop_text` trực tiếp vào `narration_blocks` (0 lượt AI thêm) → Bước 3 map sang **giây thực chính xác** → Bước 4 render tối đa 20 sticker Lottie + 12 chữ bay (`kinetic_slam`, `kinetic_tilt`, `kinetic_float`) đối diện nhau ở 6 vùng an toàn.
+- **VieNeu-TTS biến thiên cảm xúc thật & Audit minh bạch:** Nối `emotion`/`delivery` vào `_run_vieneu_infer()` (`temperature` `0.68–0.92`, pitch FFmpeg `-2.0%..+3.0%`). Ghi `voice_engine_counts`, `director_stickers_count`, `director_pops_count` vào `lf_meta` & hiển thị ở `Cấu hình & Copy`.
 
 ## Project Config & Voice · Lưu trọn bộ theo project + VieNeu mặc định + Safe Updater
 
