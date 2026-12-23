@@ -3174,6 +3174,7 @@ def generate_longform_chapter_script(
         f"  * Với khoảng 50–70% lượt thoại thú vị/phản ứng/chốt miếng, hãy gắn thêm `\"sticker_id\"` chọn ĐÚNG NGỮ CẢNH từ danh sách: [{_stk_ids_txt}]. "
         "KHÔNG chọn mặt ngủ hay sticker lạc quẻ với cảnh đang quay.\n"
         "  * Với khoảng 35–50% lượt thoại đắt giá (setup/punchline/reaction), hãy gắn thêm `\"pop_text\"` (2–5 từ tiếng Việt cực bắt trend, VD: \"MẤT HÌNH TƯỢNG!\", \"CỨU TUI!\", \"TOANG RỒI!\", \"Ủa alo??\", \"ĐỈNH NÓC!\").\n"
+        "  * Tối đa 1–2 lượt cao trào cả video, có thể gắn thêm `\"mood_meter\": {\"label\": \"ĐỘ BẤT ỔN\", \"percent\": 96, \"sticker_id\": \"fire\"}` (nhãn 2–4 từ hợp cảnh).\n"
     )
     if trailer_enabled:
         next_ctx = ""
@@ -4091,6 +4092,18 @@ def generate_longform_chapter_script(
                 _blk_pop = re.sub(r"\s+", " ", str(blk.get("pop_text") or "")).strip().strip("\"'“”")[:42]
                 if len(_blk_pop) >= 3 and len(_blk_pop.split()) <= 6:
                     blk_clean["pop_text"] = _blk_pop
+                _blk_mm = blk.get("mood_meter")
+                if isinstance(_blk_mm, dict) and str(_blk_mm.get("label") or "").strip():
+                    try:
+                        _mm_pct = max(5, min(100, int(_blk_mm.get("percent") or 92)))
+                    except Exception:
+                        _mm_pct = 92
+                    _mm_sid = str(_blk_mm.get("sticker_id") or "").strip().lower()
+                    blk_clean["mood_meter"] = {
+                        "label": str(_blk_mm.get("label")).strip()[:24].upper(),
+                        "percent": _mm_pct,
+                        "sticker_id": _mm_sid if _mm_sid in CURATED_LOTTIE_STICKERS else "",
+                    }
                 clean_blocks.append(blk_clean)
 
         if not clean_blocks and parsed_ai is None:
@@ -5668,6 +5681,7 @@ def build_longform_voice_and_srt(
                         "visual_highlight": blk.get("visual_highlight"),
                         "sticker_id": blk.get("sticker_id") or "",
                         "pop_text": blk.get("pop_text") or "",
+                        "mood_meter": blk.get("mood_meter") if isinstance(blk.get("mood_meter"), dict) else None,
                         "word_count": len(_strip_inline_sfx_tags(disp_txt)[0].split()),
                         "coverage_fill": bool(blk.get("coverage_fill")),
                         "coverage_window": blk.get("coverage_window"),
@@ -6004,11 +6018,12 @@ def build_longform_voice_and_srt(
                 if (dmode == "dialogue" and s_i == len(b_info["sent_offsets"]) - 1
                         and highlight in ("reaction", "comeback")):
                     dialogue_reactions.setdefault(ch_idx, (abs_en, highlight))
-                if s_i == 0 and (b_info.get("sticker_id") or b_info.get("pop_text")):
+                if s_i == 0 and (b_info.get("sticker_id") or b_info.get("pop_text") or b_info.get("mood_meter")):
                     _dc_sid = str(b_info.get("sticker_id") or "").strip().lower()
                     _dc_stem = CURATED_LOTTIE_STICKERS.get(_dc_sid, "")
                     _dc_pop = str(b_info.get("pop_text") or "").strip()[:42]
-                    if _dc_stem or _dc_pop:
+                    _dc_mm = b_info.get("mood_meter") if isinstance(b_info.get("mood_meter"), dict) else None
+                    if _dc_stem or _dc_pop or _dc_mm:
                         director_cues.append({
                             "at_sec": round(abs_st, 2),
                             "end_sec": round(abs_en, 2),
@@ -6017,6 +6032,7 @@ def build_longform_voice_and_srt(
                             "stem": _dc_stem,
                             "pop_text": _dc_pop,
                             "emotion": str(b_info.get("emotion") or "neutral"),
+                            **({"mood_meter": _dc_mm} if _dc_mm else {}),
                         })
                 s_tags = b_sfx_list[s_i] if s_i < len(b_sfx_list) else []
                 for tg in s_tags:
@@ -6212,18 +6228,43 @@ def build_longform_voice_and_srt(
         _dc_sfx_cycle = ("pop", "ding", "swoosh_soft")
         _dc_sfx_i = 0
         for _dc_s in director_cues:
-            if not _dc_s.get("pop_text"):
-                continue
             _t_sfx = round(max(0.5, min(total_dur - 0.6, float(_dc_s.get("at_sec") or 0.0) + 0.03)), 2)
-            if any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.2 for ev in sfx_events):
-                continue
-            sfx_events.append({
-                "chapter_index": int(_dc_s.get("chapter_index") or 1),
-                "time_sec": _t_sfx,
-                "sfx": _dc_sfx_cycle[_dc_sfx_i % len(_dc_sfx_cycle)],
-                "gain": 0.26,
-            })
-            _dc_sfx_i += 1
+            if _dc_s.get("mood_meter"):
+                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.2 for ev in sfx_events):
+                    sfx_events.append({
+                        "chapter_index": int(_dc_s.get("chapter_index") or 1),
+                        "time_sec": _t_sfx,
+                        "sfx": "sparkle_chime",
+                        "gain": 0.26,
+                    })
+            elif _dc_s.get("pop_text"):
+                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.2 for ev in sfx_events):
+                    sfx_events.append({
+                        "chapter_index": int(_dc_s.get("chapter_index") or 1),
+                        "time_sec": _t_sfx,
+                        "sfx": _dc_sfx_cycle[_dc_sfx_i % len(_dc_sfx_cycle)],
+                        "gain": 0.26,
+                    })
+                    _dc_sfx_i += 1
+    if speaker_windows and caption_sentences and sfx_level != "off" and dmode == "dialogue" and not _is_serious_voice_ctx:
+        _sfx_chat_cands = _build_chat_duo_events(
+            speaker_windows=speaker_windows,
+            caption_sentences=caption_sentences,
+            dialogue_cast=chapter_script.get("dialogue_cast"),
+            blocked=[],
+            lo_t=float((plan.get("main_window") or [0.0, total_dur])[0]) + 3.5,
+            hi_t=min(float((plan.get("main_window") or [0.0, total_dur])[1]) - 4.0, total_dur - 5.5),
+            max_count=3,
+        )
+        for _ci_s, _ce_s in enumerate(_sfx_chat_cands):
+            _t_chat = round(max(0.5, min(total_dur - 0.6, float(_ce_s["at_sec"]) + 0.04)), 2)
+            if not any(abs(float(ev.get("time_sec") or -99.0) - _t_chat) < 1.2 for ev in sfx_events):
+                sfx_events.append({
+                    "chapter_index": 1,
+                    "time_sec": _t_chat,
+                    "sfx": "notification" if _ci_s % 2 == 0 else "bubble_pop",
+                    "gain": 0.25,
+                })
     sfx_level = resolve_vlog_sfx_level(sfx_level, content_vibe)
     sfx_events = _filter_longform_sfx(sfx_events, protected, total_dur, sfx_level)
     sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events,
@@ -7868,6 +7909,15 @@ def render_vlog_remotion_overlays(
     # (b) Mood / Chaos meter (1–2 peak moments on playful vibes)
     if not _serious_fx and stk_mode in ("normal", "rich", "meme"):
         _meter_cands: list[tuple[float, str, int, str]] = []
+        # Prefer explicit AI-directed mood_meter cues first
+        for _dc_m in (director_cues or []):
+            _mm_obj = _dc_m.get("mood_meter") if isinstance(_dc_m, dict) else None
+            if isinstance(_mm_obj, dict) and str(_mm_obj.get("label") or "").strip():
+                _mt = float(_dc_m.get("at_sec") or 0.0)
+                if _fx_lo <= _mt and _mt + 2.4 <= _fx_hi:
+                    _mm_sid = str(_mm_obj.get("sticker_id") or "").strip().lower()
+                    _em = {"fire": "🔥", "mind_blown": "🤯", "laugh_cry": "😂", "rofl": "🤣", "shocked": "😱", "skull_dead": "💀", "party": "🎉", "crown": "👑"}.get(_mm_sid, "🔥")
+                    _meter_cands.append((_mt, str(_mm_obj["label"]).strip()[:24], max(5, min(100, int(_mm_obj.get("percent") or 92))), _em))
         for _dc_m in (director_cues or []):
             if isinstance(_dc_m, dict) and str(_dc_m.get("emotion") or "") in ("excited", "surprised", "amused"):
                 _mt = float(_dc_m.get("at_sec") or 0.0)
