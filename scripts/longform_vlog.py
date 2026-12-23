@@ -1563,6 +1563,7 @@ def build_longform_timeline_plan(
     flexible_audio: bool = False,
     close_duration: bool = False,
     external_insert_sec: float = 0.0,
+    content_vibe: str = "",
 ) -> dict[str, Any]:
     """Slice raw clips into crisp chronological 4.5-8.5s vlog highlight cuts grouped into chapters."""
     if not ordered_clips:
@@ -1683,6 +1684,11 @@ def build_longform_timeline_plan(
                     slot = usable_span / n_shots
                     max_shift = max(0.0, slot - per_shot)
                     jitter = min(max_shift, max(0.0, float(shot_jitter_sec or 0.0)))
+                    if jitter <= 0.05 and content_vibe and max_shift > 0.25:
+                        # Give each vibe its own deterministic cut offset so multi-vibe batches don't share identical cuts
+                        import hashlib as _vh
+                        _v_hash = int(_vh.md5(f"{content_vibe}:{c['rel_path']}:{si}".encode("utf-8")).hexdigest()[:6], 16)
+                        jitter = min(max_shift, ((_v_hash % 100) / 100.0) * max_shift * 0.85)
                     slot_st = usable_start + si * slot
                     slot_en = min(usable_end, slot_st + slot)
                     if jitter > 0.05:
@@ -5641,7 +5647,14 @@ def build_longform_voice_and_srt(
                         pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
                         if len(pcm_1d) >= 300:
                             if len(slot_cfgs) > 1 or slot_cfgs[use_slot]["engine"] == "f5_tts":
-                                pcm_1d = _normalize_sentence_tempo_pcm(pcm_1d, int(p_sr), s_speak)
+                                _fast_vibe = str(pacing_preset or "").strip().lower() == "nonstop" or str(content_vibe or "").strip().lower() in ("pov_comedy", "vlog_genz")
+                                if _fast_vibe:
+                                    pcm_1d = _normalize_sentence_tempo_pcm(
+                                        pcm_1d, int(p_sr), s_speak,
+                                        min_wps=4.6, max_wps=5.6, target_wps=5.0, max_factor=1.22,
+                                    )
+                                else:
+                                    pcm_1d = _normalize_sentence_tempo_pcm(pcm_1d, int(p_sr), s_speak)
                             if preset_2 is not None or slot_cfgs[use_slot]["engine"] == "f5_tts":
                                 pcm_1d = _match_voice_rms(pcm_1d)
                             if sentence_cache is not None:
@@ -7251,6 +7264,8 @@ def render_vlog_remotion_overlays(
     raw_speech_pops_stats: dict[str, Any] | None = None,
     director_cues: list[dict[str, Any]] | None = None,
     director_stats: dict[str, Any] | None = None,
+    photo_cards: list[dict[str, Any]] | None = None,
+    photo_cards_dir: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
@@ -7429,7 +7444,7 @@ def render_vlog_remotion_overlays(
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
-                "ui_v": 2,
+                "ui_v": 3,
             },
             "intro_overlay.webm",
             intro_start,
@@ -7474,7 +7489,7 @@ def render_vlog_remotion_overlays(
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
-                "ui_v": 2,
+                "ui_v": 3,
             },
             f"chapter_{c_idx:02d}.webm",
             place_t,
@@ -7519,7 +7534,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 8,
+                                "ui_v": 9,
                             },
                             f"sticker_{c_idx:02d}_{s_i + 1}.webm",
                             stk_t,
@@ -7654,7 +7669,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 8,
+                                "ui_v": 9,
                             },
                             (f"sticker_reaction_{c_idx:02d}_{s_i + 1}.webm" if cue.get("reactionSrc")
                              else f"sticker_{c_idx:02d}_{s_i + 1}.webm"),
@@ -7733,7 +7748,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 8,
+                            "ui_v": 9,
                         },
                         f"raw_quote_{_rp_i + 1:02d}.webm",
                         float(_rp_ev["at_sec"]),
@@ -7815,7 +7830,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 8,
+                            "ui_v": 9,
                         },
                         f"dir_lottie_{_dir_stickers_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -7854,7 +7869,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 8,
+                            "ui_v": 9,
                         },
                         f"dir_pop_{_dir_pops_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -7922,7 +7937,7 @@ def render_vlog_remotion_overlays(
                         "position": "top-left", "variant": "time_stamp",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 2.3,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
                     },
                     f"fx_timestamp_{_ts_count + 1:02d}.webm", _ts_t, 2.3,
                 )
@@ -7972,7 +7987,7 @@ def render_vlog_remotion_overlays(
                         "variant": "mood_meter",
                         "targetX": float(_pct), "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 2.4,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
                     },
                     f"fx_meter_{_m_placed + 1:02d}.webm", round(_mt, 2), 2.4,
                 )
@@ -8007,7 +8022,7 @@ def render_vlog_remotion_overlays(
                         "position": _cev["position"], "variant": "chat_bubble_duo",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": _cev["duration_sec"],
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
                     },
                     f"fx_chat_{_ci + 1:02d}.webm", _cev["at_sec"], _cev["duration_sec"],
                 )
@@ -8045,7 +8060,7 @@ def render_vlog_remotion_overlays(
                         "variant": "comic_burst",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 1.1,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
                     },
                     f"fx_burst_{_burst_placed + 1:02d}.webm", _bt, 1.1,
                 )
@@ -8075,7 +8090,7 @@ def render_vlog_remotion_overlays(
                                 "position": "top-center", "variant": "vs_scoreboard",
                                 "targetX": 50.0, "targetY": 12.0, "showArrow": False,
                                 "accentColor": accent_color, "durationSec": 2.4,
-                                "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
+                                "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
                             },
                             "fx_vs_01.webm", _vst, 2.4,
                         )
@@ -8114,7 +8129,7 @@ def render_vlog_remotion_overlays(
                         "variant": "sticker_badge_pop",
                         "targetX": 50.0, "targetY": 24.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 1.8,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 8,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
                     },
                     f"fx_badge_{_stamp_placed + 1:02d}.webm", _st_t, 1.8,
                 )
@@ -8124,11 +8139,98 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
+    # 3e. Manual per-project photo cards (Polaroid / PiP / Film) — fail-soft, no full-frame overlay
+    _photo_cards_rendered = 0
+    _enabled_photos = [
+        pc for pc in (photo_cards or [])
+        if isinstance(pc, dict) and pc.get("enabled", True) and str(pc.get("filename") or "").strip()
+    ]
+    if _enabled_photos and photo_cards_dir and Path(photo_cards_dir).is_dir():
+        _pc_dir = Path(photo_cards_dir)
+        _safe_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", _pc_dir.parent.parent.name or "proj")[:48]
+        _pub_pc_dir = DIR_REMOTION / "public" / "_photo_cards_tmp" / _safe_bucket
+        _pub_pc_dir.mkdir(parents=True, exist_ok=True)
+        _pc_count = len(_enabled_photos)
+        _span_pc = max(1.0, _fx_hi - _fx_lo)
+        for _pi, _pc in enumerate(_enabled_photos[:8]):
+            _fn = Path(str(_pc.get("filename") or "")).name
+            _src_img = _pc_dir / _fn
+            if not _src_img.is_file():
+                continue
+            try:
+                _dst_img = _pub_pc_dir / _fn
+                if not _dst_img.exists() or _dst_img.stat().st_size != _src_img.stat().st_size:
+                    shutil.copy2(_src_img, _dst_img)
+            except Exception:
+                continue
+            _pc_dur = max(1.8, min(5.0, float(_pc.get("duration_sec") or 2.9)))
+            _mode_t = str(_pc.get("timing_mode") or "auto").strip().lower()
+            _pc_t: float | None = None
+            if _mode_t == "at_sec" and _pc.get("at_sec") is not None:
+                try:
+                    _pc_t = max(main_st + 0.5, min(main_en - _pc_dur - 0.5, float(_pc["at_sec"])))
+                except (TypeError, ValueError):
+                    _pc_t = None
+            elif _mode_t == "chapter" and chapters_list:
+                try:
+                    _ci_want = int(_pc.get("chapter_index") or 1)
+                except (TypeError, ValueError):
+                    _ci_want = 1
+                _ch_match = next((c for c in chapters_list if int(c.get("index") or 0) == _ci_want), None)
+                if _ch_match:
+                    _cs = float(_ch_match.get("start_sec") or main_st)
+                    _ce = float(_ch_match.get("end_sec") or main_en)
+                    for _frac in (0.35, 0.58, 0.22, 0.72):
+                        _cand = round(_cs + (_ce - _cs) * _frac, 2)
+                        if _fx_lo <= _cand and _cand + _pc_dur <= _fx_hi and not any(_cand < b + 0.3 and _cand + _pc_dur > a - 0.3 for a, b in _special_blocked):
+                            _pc_t = _cand
+                            break
+                    if _pc_t is None:
+                        _pc_t = round(max(_fx_lo, min(_fx_hi - _pc_dur, _cs + (_ce - _cs) * 0.4)), 2)
+            if _pc_t is None:
+                _base_t = _fx_lo + (_span_pc * (_pi + 0.5) / max(1, _pc_count))
+                for _shift in (0.0, 3.5, -3.5, 7.0, -7.0, 11.0, -11.0):
+                    _cand = round(_base_t + _shift, 2)
+                    if _fx_lo <= _cand and _cand + _pc_dur <= _fx_hi and not any(_cand < b + 0.35 and _cand + _pc_dur > a - 0.35 for a, b in _special_blocked):
+                        _pc_t = _cand
+                        break
+                if _pc_t is None:
+                    _pc_t = round(max(_fx_lo, min(_fx_hi - _pc_dur, _base_t)), 2)
+            _frame_k = str(_pc.get("frame_style") or "polaroid").strip().lower()
+            if _frame_k not in ("polaroid", "pip", "film"):
+                _frame_k = "polaroid"
+            _pc_pos = str(_pc.get("position") or ("top-right" if _pi % 2 == 0 else "top-left")).strip()
+            if _pc_pos not in ("top-left", "top-right"):
+                _pc_pos = "top-right" if _pi % 2 == 0 else "top-left"
+            _pc_cap = str(_pc.get("caption") or "").strip()[:48]
+            try:
+                _b_len = len(overlays)
+                _render_one(
+                    "VlogStickerOverlay",
+                    {
+                        "reactionSrc": "", "motion": "", "micro": False,
+                        "photoSrc": f"_photo_cards_tmp/{_safe_bucket}/{_fn}",
+                        "photoFrame": _frame_k,
+                        "emoji": "", "label": _pc_cap, "sublabel": "",
+                        "position": _pc_pos, "variant": "photo_polaroid",
+                        "targetX": 50.0, "targetY": 24.0, "showArrow": False,
+                        "accentColor": accent_color, "durationSec": _pc_dur,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 9,
+                    },
+                    f"photo_card_{_pi + 1:02d}.webm", _pc_t, _pc_dur,
+                )
+                if len(overlays) > _b_len:
+                    _photo_cards_rendered += 1
+                    _special_blocked.append((_pc_t, _pc_t + _pc_dur))
+            except Exception:
+                pass
+
     if isinstance(director_stats, dict):
         director_stats.update({
             "stickers_rendered": _dir_stickers_rendered,
             "pops_rendered": _dir_pops_rendered,
             "creative_fx_count": _creative_fx_rendered,
+            "photo_cards_rendered": _photo_cards_rendered,
         })
 
     # 4. Speaker stickers independent of scene sticker density (only gated by speaker_badge_style != "off").

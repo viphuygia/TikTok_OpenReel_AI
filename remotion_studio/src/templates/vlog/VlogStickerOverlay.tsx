@@ -8,7 +8,7 @@ import { VlogStickerProps } from './types';
 loadProjectFonts();
 
 export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
-  reactionSrc = '', motion = 'peek', micro = false,
+  reactionSrc = '', photoSrc = '', photoFrame = 'polaroid', motion = 'peek', micro = false,
   emoji = '✨',
   label = 'KHOẢNH KHẮC',
   sublabel = '',
@@ -282,6 +282,119 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
             <span style={{ fontSize: isLandscape ? 16 : 18, fontWeight: 800, color: '#F8FAFC', letterSpacing: 0.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {textPart}
             </span>
+          ) : null}
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (variant === 'photo_polaroid') {
+    const cleanPhoto = String(photoSrc || '').trim().replace(/^\/+/, '');
+    if (!cleanPhoto) {
+      return <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }} />;
+    }
+    const isLeftZone = position.includes('left');
+    const frameKind = photoFrame === 'pip' || photoFrame === 'film' ? photoFrame : 'polaroid';
+    const captionText = String(label || '').trim().slice(0, 48);
+    const toss = spring({ frame, fps, config: { damping: 12, stiffness: 155, mass: 0.85 } });
+    const slideDir = isLeftZone ? -1 : 1;
+    const baseTilt = frameKind === 'pip' ? (isLeftZone ? -2 : 2) : (isLeftZone ? -3.5 : 3.5);
+    const floatY = Math.sin(frame * 0.11) * 4;
+    const enterX = interpolate(toss, [0, 1], [slideDir * 95, 0]);
+    const enterRot = interpolate(toss, [0, 1], [slideDir * 11, baseTilt]);
+
+    const cardW = frameKind === 'pip'
+      ? (isLandscape ? 300 : 285)
+      : (isLandscape ? 430 : 450);
+    const imgH = frameKind === 'pip'
+      ? (isLandscape ? 210 : 205)
+      : (isLandscape ? 300 : 320);
+
+    const anchorCss: React.CSSProperties = frameKind === 'pip'
+      ? (isLeftZone
+          ? { top: isLandscape ? '10%' : '13%', left: isLandscape ? '4%' : '5%' }
+          : { top: isLandscape ? '10%' : '13%', right: isLandscape ? '4%' : '5%' })
+      : (isLeftZone
+          ? { top: isLandscape ? '18%' : '20%', left: isLandscape ? '7%' : '6%' }
+          : { top: isLandscape ? '18%' : '20%', right: isLandscape ? '7%' : '6%' });
+
+    const isFilm = frameKind === 'film';
+    const bgColor = isFilm ? '#111827' : '#FFFFFF';
+    const textCol = isFilm ? '#F8FAFC' : '#1E293B';
+    const padCss = frameKind === 'pip'
+      ? '8px 8px 10px 8px'
+      : isFilm
+        ? '18px 14px 18px 14px'
+        : '14px 14px 20px 14px';
+
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute',
+            ...anchorCss,
+            width: cardW,
+            padding: padCss,
+            borderRadius: frameKind === 'pip' ? 14 : (isFilm ? 8 : 6),
+            background: bgColor,
+            boxShadow: '0 20px 44px rgba(0,0,0,0.52), 0 4px 12px rgba(0,0,0,0.32)',
+            transform: `translateX(${enterX}px) translateY(${floatY}px) rotate(${enterRot}deg) scale(${0.84 + 0.16 * toss})`,
+            opacity: Math.min(1, enter) * exit,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          {frameKind === 'polaroid' ? (
+            <div
+              style={{
+                position: 'absolute',
+                top: -12,
+                left: '50%',
+                transform: `translateX(-50%) rotate(${isLeftZone ? -4 : 4}deg)`,
+                width: 96,
+                height: 24,
+                borderRadius: 4,
+                background: 'rgba(253, 230, 138, 0.86)',
+                border: '1px solid rgba(245, 158, 11, 0.45)',
+                boxShadow: '0 3px 8px rgba(0,0,0,0.22)',
+              }}
+            />
+          ) : null}
+          {isFilm ? (
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 4px', marginTop: -8, marginBottom: -4 }}>
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div key={i} style={{ width: 16, height: 9, borderRadius: 2, background: 'rgba(255,255,255,0.22)' }} />
+              ))}
+            </div>
+          ) : null}
+          <div style={{ width: '100%', height: imgH, borderRadius: frameKind === 'pip' ? 8 : 3, overflow: 'hidden', background: '#0F172A' }}>
+            <Img
+              src={staticFile(cleanPhoto)}
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          </div>
+          {captionText ? (
+            <div
+              style={{
+                fontFamily: "'Baloo 2', 'Be Vietnam Pro', sans-serif",
+                fontWeight: 800,
+                fontSize: frameKind === 'pip' ? (isLandscape ? 17 : 18) : (isLandscape ? 23 : 24),
+                lineHeight: 1.15,
+                color: textCol,
+                textAlign: 'center',
+                wordBreak: 'break-word',
+              }}
+            >
+              {captionText}
+            </div>
+          ) : null}
+          {isFilm ? (
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 4px', marginBottom: -8, marginTop: -4 }}>
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div key={i} style={{ width: 16, height: 9, borderRadius: 2, background: 'rgba(255,255,255,0.22)' }} />
+              ))}
+            </div>
           ) : null}
         </div>
       </AbsoluteFill>

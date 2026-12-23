@@ -703,6 +703,7 @@
                   <select id="longform-title-style" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                     <option value="auto" selected>🎲 Tự động đa dạng (Tránh lặp video trước)</option>
                     <option value="frameless_cinematic">✨ Frameless Cinematic (Không viền hộp — Thoáng đẹp)</option>
+                  <option value="editorial_minimal_line">🟨 Tối giản · Vạch kẻ vàng (Kiểu biên tập)</option>
                     <option value="cinematic_glass">🧊 Cinematic Glass (Kính mờ hiện đại)</option>
                     <option value="detective_noir">🕵️ Detective Noir (Khung điều tra đậm)</option>
                     <option value="comic_pop">💥 Comic Pop (Năng động nổi bật)</option>
@@ -1344,6 +1345,25 @@
             </select>
             <p class="text-xs text-zinc-400 mt-1">Tự bắt câu nói thật vui trong video thô làm chữ bay (tự bỏ qua nếu ồn/nghe không rõ).</p>
           </div>
+          <details id="wrap-photo-cards" class="hidden rounded-xl bg-zinc-900/70 border border-amber-500/30 p-3 min-w-0">
+            <summary class="cursor-pointer list-none flex items-center justify-between gap-2 text-xs font-semibold text-amber-200 select-none">
+              <span>📸 Ảnh Kỷ Niệm / Polaroid <span id="photo-cards-count-badge" class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-100">0 ảnh</span></span>
+              <span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-200 shrink-0">Riêng project</span>
+            </summary>
+            <div class="mt-2.5 space-y-2.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="min-h-9 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/45 text-[11px] font-semibold text-emerald-100 cursor-pointer inline-flex items-center gap-1.5">
+                  <span>+ Tải ảnh lên</span>
+                  <input id="photo-cards-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple class="hidden" onchange="uploadProjectPhotoCards(this)" />
+                </label>
+                <button type="button" onclick="togglePhotoCardsPicker()" class="min-h-9 px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-500/45 text-[11px] font-semibold text-indigo-100 transition">+ Chọn ảnh sẵn có</button>
+                <span id="photo-cards-status" class="text-[11px] text-zinc-400"></span>
+              </div>
+              <div id="photo-cards-picker" class="hidden rounded-lg bg-zinc-950/90 border border-zinc-800 p-2 space-y-1.5 max-h-40 overflow-y-auto"></div>
+              <div id="photo-cards-list" class="space-y-2"></div>
+              <p class="text-[11px] text-zinc-400">Lưu riêng theo từng project trong <code>longform_config.json</code>. Để trống chú thích nếu muốn ảnh sạch không chữ. Hỗ trợ tối đa 12 ảnh (hiển thị tối đa 8 ảnh bật/video).</p>
+            </div>
+          </details>
           <div id="auto-single-style-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div id="wrap-auto-badge-theme">
               <label class="block text-[11px] text-zinc-400 mb-1">Theme Đồng Bộ</label>
@@ -12943,6 +12963,7 @@
       cfg.clips[idx] = cfg.clips[target];
       cfg.clips[target] = tmp;
       renderLongformMultiProjectConfigs();
+      if (typeof loadProjectPhotoCards === 'function') loadProjectPhotoCards();
     }
 
     async function selectPipelineCategory(cat, preferredProjectId = '') {
@@ -13018,6 +13039,7 @@
       for(const v of ['subtle','meme'])stickerDensity.querySelector(`option[value="${v}"]`).hidden=!isLong;
       document.getElementById('wrap-sticker-reactions').classList.remove('hidden');
       document.getElementById('wrap-raw-speech-pops')?.classList.toggle('hidden', !isLong);
+      document.getElementById('wrap-photo-cards')?.classList.toggle('hidden', !isLong);
       document.getElementById('wrap-expressive-voice-mode')?.classList.toggle('hidden', !isLong);
       if (isLong) stickerDensity.removeAttribute('aria-describedby');
       else stickerDensity.setAttribute('aria-describedby', 'short-decoration-help');
@@ -14264,6 +14286,200 @@
     });
 
     let _castSaveTimer = null;
+    let _projectPhotoCards = [];
+    let _projectAvailImages = [];
+    let _photoCardsSaveTimer = null;
+
+    function _activePhotoCardsPid() {
+      return state.activeConfigProjId || state.activeProjectId || '';
+    }
+
+    function _setPhotoCardsStatus(msg, isErr = false) {
+      const el = document.getElementById('photo-cards-status');
+      if (!el) return;
+      el.textContent = msg || '';
+      el.className = isErr ? 'text-[11px] text-rose-300' : 'text-[11px] text-emerald-300';
+    }
+
+    async function loadProjectPhotoCards() {
+      const pid = _activePhotoCardsPid();
+      if (!pid) return;
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(pid)}/photo-cards`);
+        if (!res.ok) return;
+        const data = await res.json();
+        _projectPhotoCards = Array.isArray(data.photo_cards) ? data.photo_cards : [];
+        _projectAvailImages = Array.isArray(data.available_images) ? data.available_images : [];
+        renderProjectPhotoCards();
+      } catch (_e) {}
+    }
+
+    function renderProjectPhotoCards() {
+      const badge = document.getElementById('photo-cards-count-badge');
+      const enabledCount = _projectPhotoCards.filter((c) => c.enabled !== false).length;
+      if (badge) badge.textContent = `${enabledCount} ảnh`;
+      const list = document.getElementById('photo-cards-list');
+      if (!list) return;
+      const pid = _activePhotoCardsPid();
+      if (!_projectPhotoCards.length) {
+        list.innerHTML = '<div class="text-[11px] text-zinc-500 italic py-1">Chưa có ảnh nào. Bấm "+ Tải ảnh lên" hoặc "+ Chọn ảnh sẵn có".</div>';
+        return;
+      }
+      const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      list.innerHTML = _projectPhotoCards.map((c, idx) => `
+        <div class="rounded-lg bg-zinc-950/90 border border-zinc-800 p-2 flex flex-col sm:flex-row gap-2.5 items-start">
+          <img src="/api/projects/${encodeURIComponent(pid)}/photo-cards/file/${encodeURIComponent(c.filename)}" alt="" class="w-16 h-16 rounded-md object-cover border border-zinc-700 shrink-0 ${c.enabled === false ? 'opacity-40' : ''}" />
+          <div class="flex-1 min-w-0 w-full space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <label class="inline-flex items-center gap-1.5 text-[11px] text-zinc-200 cursor-pointer">
+                <input type="checkbox" ${c.enabled !== false ? 'checked' : ''} onchange="updatePhotoCardField(${idx}, 'enabled', this.checked)" class="rounded border-zinc-600 bg-zinc-900 accent-emerald-500" />
+                <span>Bật ảnh #${idx + 1}</span>
+              </label>
+              <div class="flex items-center gap-1">
+                <button type="button" onclick="moveProjectPhotoCard(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-[10px] text-zinc-200">↑</button>
+                <button type="button" onclick="moveProjectPhotoCard(${idx}, 1)" ${idx === _projectPhotoCards.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-[10px] text-zinc-200">↓</button>
+                <button type="button" onclick="deleteProjectPhotoCard('${esc(c.id)}')" class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-[10px] text-rose-200">Xóa</button>
+              </div>
+            </div>
+            <input type="text" maxlength="48" value="${esc(c.caption)}" placeholder="Chú thích ngắn (để trống = không chữ)" oninput="updatePhotoCardField(${idx}, 'caption', this.value)" class="w-full rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-base sm:text-xs text-zinc-100" />
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              <select onchange="updatePhotoCardField(${idx}, 'frame_style', this.value)" class="rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-zinc-100">
+                <option value="polaroid" ${c.frame_style === 'polaroid' ? 'selected' : ''}>📷 Polaroid băng dính</option>
+                <option value="pip" ${c.frame_style === 'pip' ? 'selected' : ''}>📌 Ảnh góc (PiP)</option>
+                <option value="film" ${c.frame_style === 'film' ? 'selected' : ''}>🎞️ Khung phim</option>
+              </select>
+              <select onchange="updatePhotoCardField(${idx}, 'timing_mode', this.value); renderProjectPhotoCards();" class="rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-zinc-100">
+                <option value="auto" ${c.timing_mode === 'auto' ? 'selected' : ''}>🤖 Tự rải đều</option>
+                <option value="chapter" ${c.timing_mode === 'chapter' ? 'selected' : ''}>📑 Theo chương</option>
+                <option value="at_sec" ${c.timing_mode === 'at_sec' ? 'selected' : ''}>⏱️ Giây cụ thể</option>
+              </select>
+              ${c.timing_mode === 'chapter'
+                ? `<input type="number" min="1" max="12" value="${Number(c.chapter_index || 1)}" placeholder="Chương" onchange="updatePhotoCardField(${idx}, 'chapter_index', Number(this.value) || 1)" class="rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-base sm:text-xs text-zinc-100" />`
+                : c.timing_mode === 'at_sec'
+                  ? `<input type="number" min="0" step="0.5" value="${c.at_sec ?? ''}" placeholder="Giây (VD: 42)" onchange="updatePhotoCardField(${idx}, 'at_sec', this.value === '' ? null : Number(this.value))" class="rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-base sm:text-xs text-zinc-100" />`
+                  : `<select onchange="updatePhotoCardField(${idx}, 'position', this.value)" class="rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-zinc-100"><option value="top-right" ${c.position === 'top-right' ? 'selected' : ''}>Góc phải</option><option value="top-left" ${c.position === 'top-left' ? 'selected' : ''}>Góc trái</option></select>`}
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function updatePhotoCardField(idx, field, val) {
+      if (!_projectPhotoCards[idx]) return;
+      _projectPhotoCards[idx][field] = val;
+      if (field === 'enabled') renderProjectPhotoCards();
+      clearTimeout(_photoCardsSaveTimer);
+      _photoCardsSaveTimer = setTimeout(saveProjectPhotoCards, 400);
+    }
+
+    function moveProjectPhotoCard(idx, delta) {
+      const target = idx + delta;
+      if (target < 0 || target >= _projectPhotoCards.length) return;
+      const tmp = _projectPhotoCards[idx];
+      _projectPhotoCards[idx] = _projectPhotoCards[target];
+      _projectPhotoCards[target] = tmp;
+      renderProjectPhotoCards();
+      saveProjectPhotoCards();
+    }
+
+    async function saveProjectPhotoCards() {
+      const pid = _activePhotoCardsPid();
+      if (!pid) return;
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(pid)}/photo-cards`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ photo_cards: _projectPhotoCards }),
+        });
+        if (res.ok) _setPhotoCardsStatus('Đã lưu theo project');
+      } catch (_e) {
+        _setPhotoCardsStatus('Lỗi lưu ảnh', true);
+      }
+    }
+
+    async function uploadProjectPhotoCards(input) {
+      const pid = _activePhotoCardsPid();
+      const files = Array.from(input?.files || []);
+      if (!pid || !files.length) return;
+      _setPhotoCardsStatus(`Đang tải ${files.length} ảnh...`);
+      let added = 0;
+      for (const f of files) {
+        const fd = new FormData();
+        fd.append('file', f);
+        try {
+          const res = await fetch(`/api/projects/${encodeURIComponent(pid)}/photo-cards/upload`, { method: 'POST', body: fd });
+          const data = await res.json();
+          if (res.ok && data.photo_cards) {
+            _projectPhotoCards = data.photo_cards;
+            added++;
+          } else {
+            _setPhotoCardsStatus(data.detail || `Không thêm được ${f.name}`, true);
+          }
+        } catch (_e) {
+          _setPhotoCardsStatus(`Lỗi tải ${f.name}`, true);
+        }
+      }
+      input.value = '';
+      renderProjectPhotoCards();
+      if (added > 0) _setPhotoCardsStatus(`Đã thêm ${added} ảnh`);
+    }
+
+    function togglePhotoCardsPicker() {
+      const box = document.getElementById('photo-cards-picker');
+      if (!box) return;
+      box.classList.toggle('hidden');
+      if (!box.classList.contains('hidden')) {
+        if (!_projectAvailImages.length) {
+          box.innerHTML = '<div class="text-[11px] text-zinc-500">Không có ảnh tĩnh trong 02_video_tho/ hoặc best_photos/.</div>';
+          return;
+        }
+        const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        box.innerHTML = _projectAvailImages.map((im) => `
+          <div class="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-zinc-800/70 last:border-0">
+            <span class="truncate text-zinc-200 font-mono">${esc(im.name)} <span class="text-zinc-500">(${esc(im.source_label)}${im.is_heic ? ' · HEIC' : ''})</span></span>
+            <button type="button" onclick="importProjectPhotoCard('${esc(im.rel_path)}')" class="px-2 py-0.5 rounded bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-500/40 text-indigo-100 shrink-0">Thêm</button>
+          </div>
+        `).join('');
+      }
+    }
+
+    async function importProjectPhotoCard(relPath) {
+      const pid = _activePhotoCardsPid();
+      if (!pid || !relPath) return;
+      _setPhotoCardsStatus('Đang thêm ảnh...');
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(pid)}/photo-cards/import`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rel_path: relPath }),
+        });
+        const data = await res.json();
+        if (res.ok && data.photo_cards) {
+          _projectPhotoCards = data.photo_cards;
+          renderProjectPhotoCards();
+          _setPhotoCardsStatus('Đã thêm ảnh từ project');
+        } else {
+          _setPhotoCardsStatus(data.detail || 'Không thêm được ảnh', true);
+        }
+      } catch (_e) {
+        _setPhotoCardsStatus('Lỗi thêm ảnh', true);
+      }
+    }
+
+    async function deleteProjectPhotoCard(cardId) {
+      const pid = _activePhotoCardsPid();
+      if (!pid || !cardId) return;
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(pid)}/photo-cards/${encodeURIComponent(cardId)}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (res.ok && data.photo_cards) {
+          _projectPhotoCards = data.photo_cards;
+          renderProjectPhotoCards();
+          _setPhotoCardsStatus('Đã xóa ảnh');
+        }
+      } catch (_e) {}
+    }
+
     function scheduleSaveProjectCastConfig() {
       if (state.pipelineCategory !== 'long_vlog' || state.editingQueueJob) return;
       clearTimeout(_castSaveTimer);

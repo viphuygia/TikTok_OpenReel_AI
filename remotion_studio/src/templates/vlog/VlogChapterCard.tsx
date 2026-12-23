@@ -80,8 +80,99 @@ export const VlogChapterCard: React.FC<VlogChapterProps> = ({
       titleColor: '#FFFFFF',
       subColor: '#E2E8F0',
     },
+    editorial_minimal_line: {
+      bg: 'transparent',
+      border: 'none',
+      radius: 0,
+      titleColor: '#FFFFFF',
+      subColor: '#FDE68A',
+    },
   } as const;
   const cTheme = cardThemes[titleStyle] || cardThemes.cinematic_glass;
+
+  if (titleStyle === 'editorial_minimal_line') {
+    const lineEnter = spring({ frame, fps, config: { damping: 14, stiffness: 150 } });
+    const lineExit = interpolate(
+      frame,
+      [Math.max(12, durationInFrames - 16), durationInFrames],
+      [1, 0],
+      { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
+    );
+    const ruleW = interpolate(lineEnter, [0, 1], [0, 100]);
+    const cleanNum = String(chapterNumber || '').trim();
+    const kickerText = /^chương/i.test(cleanNum) ? cleanNum : `CHƯƠNG ${cleanNum.replace(/^0+(?=\d)/, '') || cleanNum}`;
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', alignItems: 'center', justifyContent: 'center' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            maxWidth: isLandscape ? '72%' : '88%',
+            gap: isLandscape ? 12 : 10,
+            opacity: lineEnter * lineExit,
+            transform: `translateY(${interpolate(lineEnter, [0, 1], [22, 0])}px) scale(${0.95 + 0.05 * lineEnter})`,
+          }}
+        >
+          <span
+            style={{
+              fontFamily: "'Montserrat Black', 'Be Vietnam Pro', sans-serif",
+              fontWeight: 900,
+              fontSize: isLandscape ? 26 : 24,
+              color: accentColor || '#FACC15',
+              letterSpacing: 3.2,
+              textTransform: 'uppercase',
+              textShadow: '0 4px 16px rgba(0,0,0,0.9), 0 2px 4px rgba(0,0,0,0.95)',
+            }}
+          >
+            {kickerText}
+          </span>
+          <div
+            style={{
+              width: isLandscape ? 320 : 240,
+              height: 3.5,
+              borderRadius: 99,
+              backgroundColor: 'rgba(255,255,255,0.22)',
+              overflow: 'hidden',
+              boxShadow: '0 2px 10px rgba(0,0,0,0.65)',
+            }}
+          >
+            <div style={{ width: `${ruleW}%`, height: '100%', backgroundColor: accentColor || '#FACC15' }} />
+          </div>
+          <span
+            style={{
+              fontFamily: "'Be Vietnam Pro', 'Montserrat Black', sans-serif",
+              fontWeight: 900,
+              fontSize: isLandscape ? 58 : 48,
+              lineHeight: 1.12,
+              color: '#FFFFFF',
+              textTransform: 'uppercase',
+              letterSpacing: 0.6,
+              WebkitTextStroke: `${isLandscape ? 2 : 1.5}px rgba(8, 12, 22, 0.52)`,
+              paintOrder: 'stroke fill',
+              textShadow: '0 8px 28px rgba(0,0,0,0.92), 0 3px 8px rgba(0,0,0,0.95)',
+            }}
+          >
+            {title}
+          </span>
+          {subtitle ? (
+            <span
+              style={{
+                fontFamily: "'Quicksand', 'Be Vietnam Pro', sans-serif",
+                fontWeight: 700,
+                fontSize: isLandscape ? 22 : 20,
+                color: '#F8FAFC',
+                textShadow: '0 4px 14px rgba(0,0,0,0.92)',
+              }}
+            >
+              {subtitle}
+            </span>
+          ) : null}
+        </div>
+      </AbsoluteFill>
+    );
+  }
 
   const enter = spring({ frame, fps, config: { damping: 15, stiffness: 130 } });
   const exitAlpha = interpolate(

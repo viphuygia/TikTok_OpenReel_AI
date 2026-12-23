@@ -117,12 +117,23 @@ export const VlogIntro: React.FC<VlogIntroProps> = ({
       titleFont: "'Be Vietnam Pro', 'Montserrat Black', sans-serif",
       badgeRadius: 999,
     },
+    editorial_minimal_line: {
+      scrim: 'radial-gradient(ellipse at center, rgba(6,10,18,0.42) 0%, rgba(6,10,18,0.12) 62%, transparent 100%)',
+      cardBg: 'transparent',
+      cardBorder: 'none',
+      cardRadius: 0,
+      badgeBg: accentColor,
+      badgeColor: '#090D16',
+      titleColor: '#FFFFFF',
+      titleFont: "'Be Vietnam Pro', 'Montserrat Black', sans-serif",
+      badgeRadius: 999,
+    },
   } as const;
   const theme = styleMap[titleStyle] || styleMap.cinematic_glass;
   const isDetective = titleStyle === 'detective_noir';
   const isComic = titleStyle === 'comic_pop';
   const isLetterbox = titleStyle === 'cinema_letterbox';
-  const isFrameless = titleStyle === 'frameless_cinematic';
+  const isFrameless = titleStyle === 'frameless_cinematic' || titleStyle === 'editorial_minimal_line';
 
   const masterAlpha = interpolate(
     frame,

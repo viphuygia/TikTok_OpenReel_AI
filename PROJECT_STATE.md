@@ -1,7 +1,18 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-23 · Nâng cấp Speaker Badge (`0.19/0.18` + sóng âm 3 thanh), bỏ lặp tên đầu phụ đề ASS khi hiện badge, đa sắc FX cũ + 3 variant mới (`comic_burst`, `vs_scoreboard`, `sticker_badge_pop`) dùng chung trần 6–8 / ≥10s (`VlogStickerOverlay ui_v: 8`, `VlogSpeakerBadge ui_v: 5`, `cue_version: 33`).
+> **Cập nhật lần cuối:** 2026-12-23 · Ảnh kỷ niệm thủ công (`photo_polaroid` 3 kiểu khung lưu riêng project), Chapter Card tối giản (`editorial_minimal_line`), tách cắt cảnh theo `content_vibe`, tăng tốc giọng `nonstop`/`pov_comedy` (`target_wps: 5.0`), lọc thẻ cảm xúc khỏi `social_description` (`VlogStickerOverlay ui_v: 9`, `VlogChapterCard/VlogIntro ui_v: 3`, `cue_version: 34`).
+
+---
+
+## Photo Cards, Editorial Chapter Line, Vibe Cuts & Faster Comedy Tempo
+
+- **Ảnh kỷ niệm thủ công theo project (`photo_polaroid`, `app.py`, `index.html`, `longform_vlog.py`, `VlogStickerOverlay.tsx`):**
+  - Upload hoặc chọn ảnh sẵn có từ `02_video_tho/` / `05_output/best_photos/` lưu vào `04_workspace/photo_cards/` (tối ưu JPEG ≤1400px, fallback FFmpeg cho `.heic`).
+  - Cấu hình `photo_cards` lưu bền vững trong `longform_config.json` (bật/tắt, đổi thứ tự, chú thích ngắn, `auto`/`chapter`/`at_sec`, 3 kiểu khung `polaroid`/`pip`/`film`). Không đưa vào `str_fields`; băm vào `ov_hash` (`cue_version: 34`, `VlogStickerOverlay ui_v: 9`).
+- **Chapter Card tối giản (`editorial_minimal_line`):** Thêm vào `VlogTitleStyle`, `VlogChapterCard.tsx` (kicker vàng + vạch kẻ mảnh + tiêu đề trắng đậm không đóng hộp), fallback thoáng trên `VlogIntro.tsx` (`ui_v: 3`).
+- **Tách cắt cảnh theo từng vibe (`app.py`, `longform_vlog.py`):** Đưa `content_vibe` vào `timeline_signature` để chặn tái sử dụng nhầm `_lf_step1_plan.json` giữa các vibe khác nhau, và tạo seed `jitter` xác định theo vibe trong `build_longform_timeline_plan()`.
+- **Tăng tốc giọng & lọc caption (`longform_vlog.py`, `app.py`):** Nâng `_normalize_sentence_tempo_pcm()` riêng cho `nonstop` / `pov_comedy` / `vlog_genz` lên `target_wps: 5.0` (`min_wps: 4.6`, `max_wps: 5.6`, `max_factor: 1.22`); vibe chậm giữ `4.4`. Lọc `strip_vieneu_emotion_tags()` cho `social_description` cả đường AI lẫn fallback.
 
 ---
 

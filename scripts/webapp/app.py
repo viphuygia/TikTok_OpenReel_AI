@@ -1368,6 +1368,7 @@ class OneClickPipelineReq(BaseModel):
     sticker_style: str = "pill_minimal"
     sticker_reactions: str = "off"
     raw_speech_pops: Literal["off", "auto", "rich"] = "auto"
+    photo_cards: list[dict[str, Any]] = Field(default_factory=list)
     mix_engines: bool = False
     creative_wildcard: bool = False
     tts_engine: str = "edge_tts"
@@ -5677,6 +5678,285 @@ def api_longform_state(project_id: str | None = None):
     return {"ok": True, "project_id": pid, "config": cfg_data, "chapters_data": ch_data}
 
 
+def _normalize_photo_cards(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for idx, item in enumerate(raw[:12]):
+        if not isinstance(item, dict):
+            continue
+        fn = Path(str(item.get("filename") or "").strip()).name
+        if not fn or not re.search(r"\.(jpg|jpeg|png|webp)$", fn, re.I):
+            continue
+        cid = re.sub(r"[^a-zA-Z0-9_-]", "", str(item.get("id") or f"pc_{idx+1}"))[:40] or f"pc_{idx+1}"
+        t_mode = str(item.get("timing_mode") or "auto").strip().lower()
+        if t_mode not in ("auto", "chapter", "at_sec"):
+            t_mode = "auto"
+        f_style = str(item.get("frame_style") or "polaroid").strip().lower()
+        if f_style not in ("polaroid", "pip", "film"):
+            f_style = "polaroid"
+        pos = str(item.get("position") or ("top-right" if len(out) % 2 == 0 else "top-left")).strip().lower()
+        if pos not in ("top-left", "top-right"):
+            pos = "top-right" if len(out) % 2 == 0 else "top-left"
+        try:
+            ch_idx = max(1, min(12, int(item.get("chapter_index") or 1)))
+        except (TypeError, ValueError):
+            ch_idx = 1
+        at_sec_val = None
+        if item.get("at_sec") not in (None, ""):
+            try:
+                at_sec_val = max(0.0, float(item.get("at_sec")))
+            except (TypeError, ValueError):
+                at_sec_val = None
+        try:
+            dur_val = max(1.8, min(5.0, float(item.get("duration_sec") or 2.9)))
+        except (TypeError, ValueError):
+            dur_val = 2.9
+        out.append({
+            "id": cid,
+            "filename": fn,
+            "caption": str(item.get("caption") or "").strip()[:48],
+            "enabled": bool(item.get("enabled", True)),
+            "timing_mode": t_mode,
+            "chapter_index": ch_idx,
+            "at_sec": at_sec_val,
+            "frame_style": f_style,
+            "position": pos,
+            "duration_sec": round(dur_val, 2),
+        })
+    return out
+
+
+def _save_resized_photo_card(src_path: Path, dst_path: Path, max_dim: int = 1400) -> bool:
+    """Save image as optimized JPEG <= max_dim. Falls back to FFmpeg for .heic/.heif."""
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    ext = src_path.suffix.lower()
+    if ext in (".heic", ".heif"):
+        ff = _lf.find_binary("ffmpeg") if hasattr(_lf, "find_binary") else shutil.which("ffmpeg")
+        if not ff:
+            return False
+        tmp_jpg = dst_path.with_suffix(".tmp.jpg")
+        try:
+            subprocess.run(
+                [ff, "-y", "-hide_banner", "-loglevel", "error", "-i", str(src_path), "-frames:v", "1", "-q:v", "3", str(tmp_jpg)],
+                check=True, timeout=25,
+            )
+            if not tmp_jpg.is_file() or tmp_jpg.stat().st_size < 100:
+                return False
+            src_to_open = tmp_jpg
+        except Exception:
+            tmp_jpg.unlink(missing_ok=True)
+            return False
+    else:
+        src_to_open = src_path
+        tmp_jpg = None
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(src_to_open) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            w, h = im.size
+            if max(w, h) > max_dim:
+                im.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+            im.save(dst_path, format="JPEG", quality=88, optimize=True)
+        return dst_path.is_file() and dst_path.stat().st_size > 100
+    except Exception:
+        return False
+    finally:
+        if tmp_jpg is not None:
+            tmp_jpg.unlink(missing_ok=True)
+
+
+def _list_project_source_images(proj_root: Path) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for rel_sub, label in (("02_video_tho", "Nguyên liệu"), ("05_output/best_photos", "Ảnh đẹp")):
+        base = proj_root / rel_sub
+        if not base.is_dir():
+            continue
+        for p in sorted(base.iterdir()):
+            if not p.is_file():
+                continue
+            if p.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"):
+                continue
+            items.append({
+                "rel_path": f"{rel_sub}/{p.name}",
+                "name": p.name,
+                "source_label": label,
+                "size_bytes": p.stat().st_size,
+                "is_heic": p.suffix.lower() in (".heic", ".heif"),
+            })
+    return items[:40]
+
+
+@app.get("/api/projects/{project_id}/photo-cards")
+def api_get_project_photo_cards(project_id: str):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    proj_root = get_project_root(pid)
+    ws_dir = proj_root / "04_workspace"
+    cfg_p = ws_dir / "longform_config.json"
+    cfg: dict[str, Any] = {}
+    if cfg_p.exists():
+        try:
+            cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+        except Exception:
+            cfg = {}
+    cards = _normalize_photo_cards(cfg.get("photo_cards"))
+    pc_dir = ws_dir / "photo_cards"
+    cards = [c for c in cards if (pc_dir / c["filename"]).is_file()]
+    return {
+        "ok": True,
+        "project_id": pid,
+        "photo_cards": cards,
+        "available_images": _list_project_source_images(proj_root),
+    }
+
+
+@app.get("/api/projects/{project_id}/photo-cards/file/{filename}")
+def api_get_photo_card_file(project_id: str, filename: str):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    safe_fn = Path(str(filename or "")).name
+    target = get_project_root(pid) / "04_workspace" / "photo_cards" / safe_fn
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh.")
+    return FileResponse(str(target), media_type="image/jpeg")
+
+
+@app.put("/api/projects/{project_id}/photo-cards")
+def api_save_project_photo_cards(project_id: str, payload: dict[str, Any]):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    ws_dir = get_project_root(pid) / "04_workspace"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    cfg_p = ws_dir / "longform_config.json"
+    existing_cfg: dict[str, Any] = {}
+    if cfg_p.exists():
+        try:
+            existing_cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+        except Exception:
+            existing_cfg = {}
+    pc_dir = ws_dir / "photo_cards"
+    cards = [c for c in _normalize_photo_cards(payload.get("photo_cards")) if (pc_dir / c["filename"]).is_file()]
+    existing_cfg["photo_cards"] = cards
+    cfg_p.write_text(json.dumps(existing_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"ok": True, "project_id": pid, "photo_cards": cards}
+
+
+@app.post("/api/projects/{project_id}/photo-cards/upload")
+async def api_upload_project_photo_card(project_id: str, file: UploadFile = File(...)):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    ws_dir = get_project_root(pid) / "04_workspace"
+    pc_dir = ws_dir / "photo_cards"
+    pc_dir.mkdir(parents=True, exist_ok=True)
+    orig_name = Path(str(file.filename or "photo.jpg")).name
+    ext = Path(orig_name).suffix.lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"):
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ ảnh JPG, PNG, WebP hoặc HEIC.")
+    cid = f"pc_{int(time.time() * 1000)}_{secrets.token_hex(2)}"
+    tmp_src = pc_dir / f"_tmp_{cid}{ext}"
+    dst_jpg = pc_dir / f"{cid}.jpg"
+    try:
+        content = await file.read()
+        if len(content) > 25 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Ảnh vượt quá 25 MB.")
+        tmp_src.write_bytes(content)
+        if not _save_resized_photo_card(tmp_src, dst_jpg):
+            raise HTTPException(
+                status_code=400,
+                detail="Không giải mã được ảnh này" + (" (máy chưa hỗ trợ HEIC, hãy đổi sang JPG/PNG)." if ext in (".heic", ".heif") else "."),
+            )
+    finally:
+        tmp_src.unlink(missing_ok=True)
+    cfg_p = ws_dir / "longform_config.json"
+    cfg: dict[str, Any] = {}
+    if cfg_p.exists():
+        try:
+            cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+        except Exception:
+            cfg = {}
+    cards = _normalize_photo_cards(cfg.get("photo_cards"))
+    if len(cards) >= 12:
+        dst_jpg.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="Tối đa 12 ảnh kỷ niệm mỗi project.")
+    new_card = {
+        "id": cid, "filename": dst_jpg.name, "caption": "", "enabled": True,
+        "timing_mode": "auto", "chapter_index": 1, "at_sec": None,
+        "frame_style": "polaroid", "position": "top-right" if len(cards) % 2 == 0 else "top-left",
+        "duration_sec": 2.9,
+    }
+    cards.append(new_card)
+    cfg["photo_cards"] = cards
+    cfg_p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"ok": True, "card": new_card, "photo_cards": cards}
+
+
+@app.post("/api/projects/{project_id}/photo-cards/import")
+def api_import_project_photo_card(project_id: str, payload: dict[str, Any]):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    proj_root = get_project_root(pid)
+    rel = str(payload.get("rel_path") or "").strip().replace("\\", "/")
+    if not (rel.startswith("02_video_tho/") or rel.startswith("05_output/best_photos/")):
+        raise HTTPException(status_code=400, detail="Đường dẫn ảnh không hợp lệ.")
+    src_path = (proj_root / rel).resolve()
+    if not src_path.is_file() or proj_root.resolve() not in src_path.parents:
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh nguồn trong project.")
+    ws_dir = proj_root / "04_workspace"
+    pc_dir = ws_dir / "photo_cards"
+    pc_dir.mkdir(parents=True, exist_ok=True)
+    cid = f"pc_{int(time.time() * 1000)}_{secrets.token_hex(2)}"
+    dst_jpg = pc_dir / f"{cid}.jpg"
+    ext = src_path.suffix.lower()
+    if not _save_resized_photo_card(src_path, dst_jpg):
+        raise HTTPException(
+            status_code=400,
+            detail="Không giải mã được ảnh này" + (" (máy chưa hỗ trợ HEIC, hãy đổi sang JPG/PNG)." if ext in (".heic", ".heif") else "."),
+        )
+    cfg_p = ws_dir / "longform_config.json"
+    cfg: dict[str, Any] = {}
+    if cfg_p.exists():
+        try:
+            cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+        except Exception:
+            cfg = {}
+    cards = _normalize_photo_cards(cfg.get("photo_cards"))
+    if len(cards) >= 12:
+        dst_jpg.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="Tối đa 12 ảnh kỷ niệm mỗi project.")
+    new_card = {
+        "id": cid, "filename": dst_jpg.name, "caption": "", "enabled": True,
+        "timing_mode": "auto", "chapter_index": 1, "at_sec": None,
+        "frame_style": "polaroid", "position": "top-right" if len(cards) % 2 == 0 else "top-left",
+        "duration_sec": 2.9,
+    }
+    cards.append(new_card)
+    cfg["photo_cards"] = cards
+    cfg_p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"ok": True, "card": new_card, "photo_cards": cards}
+
+
+@app.delete("/api/projects/{project_id}/photo-cards/{card_id}")
+def api_delete_project_photo_card(project_id: str, card_id: str):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    ws_dir = get_project_root(pid) / "04_workspace"
+    cfg_p = ws_dir / "longform_config.json"
+    cfg: dict[str, Any] = {}
+    if cfg_p.exists():
+        try:
+            cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+        except Exception:
+            cfg = {}
+    cards = _normalize_photo_cards(cfg.get("photo_cards"))
+    keep: list[dict[str, Any]] = []
+    removed_fn = ""
+    for c in cards:
+        if c["id"] == card_id:
+            removed_fn = c["filename"]
+        else:
+            keep.append(c)
+    if removed_fn:
+        (ws_dir / "photo_cards" / removed_fn).unlink(missing_ok=True)
+    cfg["photo_cards"] = keep
+    cfg_p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"ok": True, "project_id": pid, "photo_cards": keep}
+
+
 @app.post("/api/longform/save")
 def api_longform_save(req: LongformStateSaveReq):
     pid = str(req.project_id or "").strip() or ACTIVE_PROJECT_ID
@@ -9423,6 +9703,11 @@ def _generate_social_seo_pack(
                         obj = json.loads(m.group(0))
                         st = str(obj.get("social_title") or "").strip()[:90]
                         sd = str(obj.get("social_description") or "").strip()[:900]
+                        try:
+                            import voice_engine as _ve_sd
+                            sd = _ve_sd.strip_vieneu_emotion_tags(sd)
+                        except Exception:
+                            sd = re.sub(r"\s*\[(?:cười|thở dài|hắng giọng|khóc|ngáp|hít sâu|cough|laugh|sigh|giggle|chuckle)\]\s*", " ", sd, flags=re.I).strip()
                         if st and sd:
                             call["status"] = "ok"
                             return st, sd
@@ -9517,6 +9802,11 @@ def _attach_output_assets(
             chapters=out_meta.get("chapters_summary") if isinstance(out_meta.get("chapters_summary"), list) else None,
             content_vibe=str(out_meta.get("content_vibe") or ""),
         )
+        try:
+            import voice_engine as _ve_sd2
+            sd = _ve_sd2.strip_vieneu_emotion_tags(sd)
+        except Exception:
+            sd = re.sub(r"\s*\[(?:cười|thở dài|hắng giọng|khóc|ngáp|hít sâu|cough|laugh|sigh|giggle|chuckle)\]\s*", " ", str(sd or ""), flags=re.I).strip()
         out_meta["social_title"] = st
         out_meta["social_description"] = sd
     t_dest = _thumb_path(proj_root, mp4_path.name)
@@ -10522,6 +10812,7 @@ def _execute_longform_vlog_pipeline(
             "trailer": _longform_source_signature(tr_clips),
             "shot_sec": _lf.vlog_cuts.shot_seconds(req.cut_pace, vp_prof),
             "shot_jitter_sec": shot_jitter_sec,
+            "content_vibe": req_vibe,
         }
         resume_requested = not is_smoke_test and bool(req.resume_from_checkpoint)
         _step1_resume_ok = bool(
@@ -10579,6 +10870,7 @@ def _execute_longform_vlog_pipeline(
                 quality_preset=req_quality,
                 shot_jitter_sec=shot_jitter_sec,
                 target_shot_sec=_lf.vlog_cuts.shot_seconds(req.cut_pace, vp_prof),
+                content_vibe=req_vibe,
                 overview_enabled=ov_enabled,
                 overview_duration_sec=ov_dur_sec,
                 overview_mode=ov_mode,
@@ -11900,8 +12192,20 @@ def _execute_longform_vlog_pipeline(
         ).strip().lower()
         if eff_raw_speech_pops not in ("off", "auto", "rich"):
             eff_raw_speech_pops = "auto"
+        eff_photo_cards = _normalize_photo_cards(
+            spec.get("photo_cards") if (snap is not None and "photo_cards" in spec) else getattr(req, "photo_cards", None)
+        )
+        if not eff_photo_cards:
+            try:
+                _pc_cfg_p = proj_ws / "longform_config.json"
+                if _pc_cfg_p.is_file():
+                    _pc_cfg = json.loads(_pc_cfg_p.read_text(encoding="utf-8-sig"))
+                    eff_photo_cards = _normalize_photo_cards(_pc_cfg.get("photo_cards"))
+            except Exception:
+                eff_photo_cards = []
         ov_sig_obj = {
-            "cue_version": 33, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 34, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
             "speaker_sticker_effects": [item for item in sticker_inventory if "custom:" + item["filename"] in (eff_spk_a_sticker,eff_spk_b_sticker)],
@@ -11985,6 +12289,8 @@ def _execute_longform_vlog_pipeline(
             raw_speech_pops_stats=raw_pop_stats,
             director_cues=speaker_cues.get("director_cues"),
             director_stats=director_stats,
+            photo_cards=eff_photo_cards,
+            photo_cards_dir=proj_ws / "photo_cards",
         )
         raw_pops_rendered = int(raw_pop_stats.get("rendered") or 0)
         dir_stk_rendered = int(director_stats.get("stickers_rendered") or 0)
@@ -13601,6 +13907,8 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["output_styles"] = [str(x).strip() for x in pc["output_styles"] if str(x).strip()]
         if "dialogue_guests" in pc and pc["dialogue_guests"] is not None:
             upd["dialogue_guests"] = _parse_dialogue_guests(pc["dialogue_guests"])
+        if "photo_cards" in pc and pc["photo_cards"] is not None:
+            upd["photo_cards"] = _normalize_photo_cards(pc["photo_cards"])
         if "smoke_test_sec" in pc and pc["smoke_test_sec"] is not None:
             upd["smoke_test_sec"] = float(pc["smoke_test_sec"])
         if "insert_xfade_dur" in pc and pc["insert_xfade_dur"] is not None:

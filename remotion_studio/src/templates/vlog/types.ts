@@ -2,6 +2,7 @@ export type VlogTitleStyle =
   | 'cinematic_glass'
   | 'frameless_cinematic'
   | 'editorial_minimal'
+  | 'editorial_minimal_line'
   | 'campfire_warm'
   | 'adventure_bold'
   | 'pastel_soft'
@@ -61,6 +62,7 @@ export type VlogStickerVariant =
   | 'comic_burst'
   | 'vs_scoreboard'
   | 'sticker_badge_pop'
+  | 'photo_polaroid'
   | 'route_tracker'
   | 'context_note'
   | 'reaction_bubble'
@@ -68,6 +70,8 @@ export type VlogStickerVariant =
 
 export type VlogStickerProps = {
   reactionSrc?: string;
+  photoSrc?: string;
+  photoFrame?: 'polaroid' | 'pip' | 'film';
   motion?: string;
   micro?: boolean;
   emoji: string;
