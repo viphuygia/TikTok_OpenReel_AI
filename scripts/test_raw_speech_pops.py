@@ -210,7 +210,7 @@ class TestRawSpeechPops(unittest.TestCase):
         comp_id, out_name, props = raw_calls[0]
         self.assertEqual(comp_id, "VlogStickerOverlay")
         self.assertTrue(out_name.startswith("raw_quote_"))
-        self.assertEqual(props["ui_v"], 10)
+        self.assertEqual(props["ui_v"], 11)
         self.assertFalse(props["showArrow"])
         self.assertIn(props["position"], {"top-left", "top-right", "mid-left", "mid-right", "top-center", "lower-mid-right"})
         self.assertEqual(stats.get("rendered"), 1)

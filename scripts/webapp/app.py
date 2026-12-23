@@ -5819,7 +5819,7 @@ def _ensure_image_preview_jpeg(proj_root: Path, img_path: Path, max_dim: int = 1
         return None
 
 
-def _read_image_metadata(img_path: Path, proj_root: Path | None = None) -> dict[str, Any]:
+def _read_image_metadata(img_path: Path, proj_root: Path | None = None, allow_convert: bool = False) -> dict[str, Any]:
     stat = img_path.stat()
     w, h = 0, 0
     captured_at = ""
@@ -5828,44 +5828,51 @@ def _read_image_metadata(img_path: Path, proj_root: Path | None = None) -> dict[
     iso_val = ""
     focal_len = ""
     src_to_read = img_path
-    if img_path.suffix.lower() in (".heic", ".heif") and proj_root is not None:
-        cached = _ensure_image_preview_jpeg(proj_root, img_path)
-        if cached is not None:
-            src_to_read = cached
-    try:
-        from PIL import Image, ImageOps
-        with Image.open(src_to_read) as im:
-            im_t = ImageOps.exif_transpose(im)
-            w, h = im_t.size
-            exif = im.getexif() if hasattr(im, "getexif") else None
-            if exif:
-                raw_dt = exif.get(36867) or exif.get(306) or ""
-                if raw_dt:
-                    captured_at = str(raw_dt).strip()[:19]
-                mk = str(exif.get(271) or "").strip()
-                md = str(exif.get(272) or "").strip()
-                if md:
-                    device_model = md if (not mk or mk.lower() in md.lower()) else f"{mk} {md}"
-                elif mk:
-                    device_model = mk
-                try:
-                    sub_ifd = exif.get_ifd(0x8769) if hasattr(exif, "get_ifd") else {}
-                    if sub_ifd:
-                        if not captured_at and sub_ifd.get(36867):
-                            captured_at = str(sub_ifd.get(36867)).strip()[:19]
-                        fn = sub_ifd.get(33437)
-                        if fn:
-                            f_number = f"f/{float(fn):.1f}"
-                        iso = sub_ifd.get(34855)
-                        if iso:
-                            iso_val = f"ISO {int(iso)}"
-                        fl = sub_ifd.get(37386)
-                        if fl:
-                            focal_len = f"{float(fl):.0f}mm"
-                except Exception:
-                    pass
-    except Exception:
-        pass
+    is_heic = img_path.suffix.lower() in (".heic", ".heif")
+    if is_heic and proj_root is not None:
+        if allow_convert:
+            cached = _ensure_image_preview_jpeg(proj_root, img_path)
+            src_to_read = cached if cached is not None else None
+        else:
+            import hashlib as _hl_im
+            sig = f"{img_path.name}:{stat.st_size}:{int(stat.st_mtime)}"
+            cached = proj_root / "04_workspace" / "_raw_thumbs" / f"img_{_hl_im.md5(sig.encode('utf-8')).hexdigest()[:12]}.jpg"
+            src_to_read = cached if (cached.is_file() and cached.stat().st_size > 200) else None
+    if src_to_read is not None:
+        try:
+            from PIL import Image, ImageOps
+            with Image.open(src_to_read) as im:
+                im_t = ImageOps.exif_transpose(im)
+                w, h = im_t.size
+                exif = im.getexif() if hasattr(im, "getexif") else None
+                if exif:
+                    raw_dt = exif.get(36867) or exif.get(306) or ""
+                    if raw_dt:
+                        captured_at = str(raw_dt).strip()[:19]
+                    mk = str(exif.get(271) or "").strip()
+                    md = str(exif.get(272) or "").strip()
+                    if md:
+                        device_model = md if (not mk or mk.lower() in md.lower()) else f"{mk} {md}"
+                    elif mk:
+                        device_model = mk
+                    try:
+                        sub_ifd = exif.get_ifd(0x8769) if hasattr(exif, "get_ifd") else {}
+                        if sub_ifd:
+                            if not captured_at and sub_ifd.get(36867):
+                                captured_at = str(sub_ifd.get(36867)).strip()[:19]
+                            fn = sub_ifd.get(33437)
+                            if fn:
+                                f_number = f"f/{float(fn):.1f}"
+                            iso = sub_ifd.get(34855)
+                            if iso:
+                                iso_val = f"ISO {int(iso)}"
+                            fl = sub_ifd.get(37386)
+                            if fl:
+                                focal_len = f"{float(fl):.0f}mm"
+                    except Exception:
+                        pass
+        except Exception:
+            pass
     if not captured_at:
         captured_at = time.strftime("%Y-%m-%d %H:%M", time.localtime(stat.st_mtime))
     orientation = ""
@@ -5897,7 +5904,7 @@ def _list_project_source_images(proj_root: Path) -> list[dict[str, Any]]:
                 continue
             if p.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"):
                 continue
-            meta = _read_image_metadata(p, proj_root=proj_root)
+            meta = _read_image_metadata(p, proj_root=proj_root, allow_convert=False)
             items.append({
                 "rel_path": f"{rel_sub}/{p.name}",
                 "name": p.name,
@@ -5906,7 +5913,7 @@ def _list_project_source_images(proj_root: Path) -> list[dict[str, Any]]:
                 "is_heic": p.suffix.lower() in (".heic", ".heif"),
                 **meta,
             })
-    return items[:60]
+    return items[:300]
 
 
 @app.get("/api/projects/{project_id}/image-thumb")
@@ -12358,7 +12365,7 @@ def _execute_longform_vlog_pipeline(
             except Exception:
                 eff_photo_cards = []
         ov_sig_obj = {
-            "cue_version": 35, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 36, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),

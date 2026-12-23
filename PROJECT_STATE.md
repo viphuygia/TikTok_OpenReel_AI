@@ -1,7 +1,18 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-23 · Tab 8 xem trước trực tiếp `.HEIC` (cache JPEG), thumbnail `object-contain` + badge hướng `Dọc/Ngang/Vuông` + EXIF chi tiết + lightbox `👁️ Xem` (←/→); sửa nạp lại `photo_cards` & `🤝 Bối cảnh giao tiếp`, bỏ checkbox `Tự chuyển Tab theo tiến độ`.
+> **Cập nhật lần cuối:** 2026-12-24 · **Vibe 3.0**: Mở rộng `CURATED_LOTTIE_STICKERS` (`29 → 110` mã xác minh đĩa + manifest, 5 nhóm lọc theo vibe), `VIBE_BGM_POOLS` (`46` nhạc), `VIBE_SFX_PROFILES` (`21/21` SFX), `VIBE_STORY_ARCS` (16/16 vibe + Ping-Pong + `sfx_mood`), `beat_timing` + 3 motion mới (`drop_bounce`, `orbit_peek`, `double_combo`), Tab 8 lazy `.HEIC` (`items[:300]`, mở tức thì) + `time_matched_photo` EXIF (`±30p`) (`VlogStickerOverlay ui_v: 11`, `cue_version: 36`).
+
+---
+
+## Vibe 3.0 · Asset Registry (16 Vibe), Storytelling Arc, Beat Timing & Instant Tab 8
+
+- **110 Lottie JSON đã xác minh (`longform_vlog.py`, `lottieStickerManifest.ts`):** Phân 6 nhóm ngữ cảnh (`comedy_meme`, `party_social`, `food_taste`, `travel_nature`, `mystery_drama`, `warm_emotion`) — Bước 2 lọc gửi ~52 mã hợp đúng vibe (bỏ hoàn toàn pháo giấy `1f389`).
+- **46 BGM & 21/21 SFX thật theo vibe (`VIBE_BGM_POOLS`, `VIBE_SFX_PROFILES`, `PHOTO_CARD_SFX`):** Nối đủ `record_scratch`, `cricket`, `vine_boom`, `boing`, `suspense_sting`, `heartbeat_low`, `clock_tick`, `dramatic_boom`, `camera_shutter`, `snap_finger`, `notification`, `sparkle_chime`... Vibe trầm (`cinematic_deep`, `retro_nostalgia`, `docu_natgeo`) chỉ dùng SFX nhẹ `gain <= 0.18`.
+- **Storytelling Arc 16 vibe & thoại Ping-Pong:** Tiêm đúng 1 Arc (~1 dòng gọn) theo vibe đang chạy, xen kẽ câu dẫn `12–16` từ với câu chốt `2–5` từ, chống văn mẫu AI, hỗ trợ `sfx_mood` tùy chọn.
+- **`beat_timing` & 3 motion sticker mới (`VlogStickerOverlay.tsx`, `longform_vlog.py`):** Căn sticker lệch về nhịp câu chốt (`compute_director_beat_time()`), thu gọn nhẹ `free_pop` (`0.26`), thêm `drop_bounce`, `orbit_peek`, `double_combo` (`ui_v: 11`, `cue_version: 36`).
+- **Tab 8 mở tức thì & `time_matched_photo` (`app.py`, `longform_vlog.py`):** Nâng trần ảnh `60 → 300`, chỉ đọc cache `.HEIC` sẵn có khi tải danh sách (convert lazy ở `/image-thumb`). Ghép ảnh `auto` theo giờ chụp EXIF khi nằm trong `±30 phút` của clip thô, còn lại fallback chia đều theo chương (`resolve_photo_card_time()`).
+- **Kiểm thử mới:** `scripts/test_vibe3_upgrade.py` (6 tests) — chạy chung toàn bộ `44/44 OK`.
 
 ---
 

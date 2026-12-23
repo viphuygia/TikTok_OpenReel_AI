@@ -1039,38 +1039,277 @@ PACING_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
     },
 }
 
-# 29 curated Lottie JSON stems verified on disk under assets/lottie_stickers/<stem>.json
+# Curated Lottie JSON stems verified on disk AND in remotion_studio/src/components/lottieStickerManifest.ts
+# (Confetti 1f389 intentionally excluded per user preference.)
 CURATED_LOTTIE_STICKERS: dict[str, str] = {
-    "laugh_cry": "1f602",
-    "rofl": "1f923",
-    "mind_blown": "1f92f",
-    "fire": "1f525",
-    "skull_dead": "1f480",
-    "shocked": "1f631",
-    "party": "1f389",
-    "clap": "1f44f",
-    "heart_eyes": "1f60d",
-    "money": "1f911",
-    "angry": "1f621",
-    "sweat_smile": "1f605",
-    "shush": "1f92b",
-    "thinking": "1f914",
-    "crown": "1f451",
-    "star_struck": "1f929",
-    "melting": "1fae0",
-    "cry_loud": "1f62d",
-    "hundred": "1f4af",
-    "cool": "1f60e",
-    "clown": "1f921",
-    "eyes": "1f440",
-    "see_no_evil": "1f648",
-    "gasp": "1f62e",
-    "partying_face": "1f973",
-    "wink_tongue": "1f61c",
-    "steam_nose": "1f624",
-    "sparkles": "2728",
-    "boom": "1f4a5",
+    # Emotion & meme reactions
+    "laugh_cry": "1f602", "rofl": "1f923", "mind_blown": "1f92f", "skull_dead": "1f480",
+    "shocked": "1f631", "clap": "1f44f", "heart_eyes": "1f60d", "angry": "1f621",
+    "sweat_smile": "1f605", "shush": "1f92b", "thinking": "1f914", "star_struck": "1f929",
+    "melting": "1fae0", "cry_loud": "1f62d", "cool": "1f60e", "clown": "1f921",
+    "eyes": "1f440", "see_no_evil": "1f648", "gasp": "1f62e", "partying_face": "1f973",
+    "wink_tongue": "1f61c", "steam_nose": "1f624", "face_hand_mouth": "1f92d", "eye_roll": "1f644",
+    "woozy": "1f974", "sleeping": "1f634", "dizzy": "1f635", "vomit": "1f92e",
+    "hot_face": "1f975", "cold_face": "1f976", "zany": "1f92a", "kiss_heart": "1f618",
+    "pleading": "1f97a", "unamused": "1f612", "smirk": "1f60f", "raised_brow": "1f928",
+    "flushed": "1f633", "smiling_tear": "1f972", "upside_down": "1f643", "halo": "1f607",
+    "grin": "1f601", "beam": "1f604", "wink": "1f609", "blush": "1f60a",
+    "yum": "1f60b", "relieved": "1f60c", "neutral": "1f610", "expressionless": "1f611",
+    "downcast": "1f613", "pensive": "1f614", "confused": "1f615", "sad_cry": "1f622",
+    "fearful": "1f628", "devil_smile": "1f608", "devil_angry": "1f47f",
+    # Action, highlight & gestures
+    "fire": "1f525", "boom": "1f4a5", "sparkles": "2728", "hundred": "1f4af",
+    "crown": "1f451", "trophy": "1f3c6", "target": "1f3af", "bulb": "1f4a1",
+    "money": "1f911", "money_wings": "1f4b8", "gem": "1f48e", "rocket": "1f680",
+    "dizzy_star": "1f4ab", "zap": "26a1", "bell": "1f514", "thumbs_up": "1f44d",
+    "thumbs_down": "1f44e", "flex": "1f4aa", "point_right": "1f449", "point_up": "1f446",
+    "wave": "1f44b", "ok_hand": "1f44c", "punch": "1f44a", "footprints": "1f463",
+    "droplet": "1f4a7",
+    # Party, food & romance
+    "cake": "1f382", "gift": "1f381", "ticket": "1f39f", "heart": "2764_fe0f",
+    "broken_heart": "1f494", "sparkling_heart": "1f496", "two_hearts": "1f495",
+    "heart_ribbon": "1f49d", "kiss_mark": "1f48b", "love_letter": "1f48c",
+    "grape": "1f347", "watermelon": "1f349", "strawberry": "1f353", "cherry": "1f352",
+    "pineapple": "1f34d", "apple": "1f34e",
+    # Travel, nature & weather
+    "rainbow": "1f308", "ocean_wave": "1f30a", "glow_star": "1f31f", "sun_face": "1f31e",
+    "moon_face": "1f31d", "tulip": "1f337", "cherry_blossom": "1f338", "four_leaf": "1f340",
+    "leaf_wind": "1f343",
+    # Fun characters / meme vibes
+    "ghost": "1f47b", "alien": "1f47d", "robot": "1f916", "game_alien": "1f47e", "ogre": "1f479",
 }
+
+LOTTIE_GROUPS: dict[str, tuple[str, ...]] = {
+    "comedy_meme": (
+        "laugh_cry", "rofl", "mind_blown", "skull_dead", "shocked", "clown", "eyes",
+        "see_no_evil", "gasp", "face_hand_mouth", "eye_roll", "woozy", "dizzy", "zany",
+        "raised_brow", "smirk", "unamused", "flushed", "upside_down", "steam_nose",
+        "sweat_smile", "vomit", "hot_face", "cold_face", "fire", "boom", "hundred", "money_wings",
+    ),
+    "party_social": (
+        "partying_face", "clap", "fire", "sparkles", "crown", "trophy", "cake", "gift",
+        "ticket", "star_struck", "wink_tongue", "cool", "thumbs_up", "flex", "wave",
+        "ok_hand", "rocket", "zap", "bell", "gem", "kiss_heart", "heart_eyes",
+    ),
+    "food_taste": (
+        "yum", "heart_eyes", "star_struck", "fire", "sparkles", "hundred", "thumbs_up",
+        "ok_hand", "cake", "grape", "watermelon", "strawberry", "cherry", "pineapple",
+        "apple", "money", "money_wings", "droplet", "smiling_tear", "hot_face", "cold_face",
+    ),
+    "travel_nature": (
+        "rainbow", "ocean_wave", "glow_star", "sun_face", "moon_face", "tulip",
+        "cherry_blossom", "four_leaf", "leaf_wind", "sparkles", "rocket", "footprints",
+        "target", "bulb", "relieved", "blush", "grin", "beam", "cool", "wave",
+    ),
+    "mystery_drama": (
+        "eyes", "shush", "thinking", "raised_brow", "shocked", "gasp", "fearful",
+        "mind_blown", "skull_dead", "devil_smile", "devil_angry", "ghost", "alien",
+        "robot", "game_alien", "ogre", "bulb", "target", "point_right", "point_up",
+        "zap", "boom", "droplet", "neutral", "expressionless", "confused",
+    ),
+    "warm_emotion": (
+        "heart", "sparkling_heart", "two_hearts", "heart_ribbon", "broken_heart",
+        "kiss_heart", "kiss_mark", "love_letter", "smiling_tear", "pleading", "relieved",
+        "blush", "halo", "glow_star", "sparkles", "rainbow", "tulip", "cherry_blossom",
+        "four_leaf", "pensive", "sad_cry", "downcast", "cry_loud",
+    ),
+}
+
+VIBE_LOTTIE_GROUPS: dict[str, tuple[str, ...]] = {
+    "pov_comedy": ("comedy_meme", "party_social"),
+    "vlog_genz": ("comedy_meme", "party_social"),
+    "creative_internet": ("comedy_meme", "mystery_drama"),
+    "detective_mystery": ("mystery_drama", "comedy_meme"),
+    "field_report": ("mystery_drama", "travel_nature"),
+    "movie_recap": ("mystery_drama", "warm_emotion"),
+    "rpg_quest": ("mystery_drama", "party_social"),
+    "travel_vlog": ("travel_nature", "party_social"),
+    "outdoor_picnic": ("travel_nature", "food_taste"),
+    "food_cafe": ("food_taste", "warm_emotion"),
+    "daily_story": ("warm_emotion", "comedy_meme"),
+    "couple_podcast": ("warm_emotion", "party_social"),
+    "couple_debate": ("comedy_meme", "warm_emotion"),
+    "cinematic_deep": ("warm_emotion", "travel_nature"),
+    "retro_nostalgia": ("warm_emotion", "travel_nature"),
+    "docu_natgeo": ("travel_nature", "mystery_drama"),
+}
+
+VIBE_BGM_POOLS: dict[str, tuple[str, ...]] = {
+    "pov_comedy": ("bgm_tiktok_dance_bounce.wav", "bgm_funky_groove.wav", "bgm_happy_ukulele.wav", "bgm_upbeat_tiktok.wav", "bgm_tiktok_electro_pop.wav"),
+    "vlog_genz": ("bgm_tiktok_electro_pop.wav", "bgm_kpop_sparkle.wav", "bgm_tiktok_future_bass.wav", "bgm_tiktok_dance_bounce.wav", "bgm_upbeat_default.wav"),
+    "creative_internet": ("bgm_tiktok_retro_synth.wav", "bgm_cyber_pulse.wav", "bgm_tiktok_mega_deal.wav", "bgm_funky_groove.wav"),
+    "detective_mystery": ("bgm_deep_focus.wav", "bgm_cyber_pulse.wav", "bgm_cinematic_rise.wav", "bgm_tech_minimal.wav"),
+    "field_report": ("bgm_tech_minimal.wav", "bgm_deep_focus.wav", "bgm_cinematic_rise.wav", "bgm_trap_hype.wav"),
+    "movie_recap": ("bgm_cinematic_rise.wav", "bgm_trap_hype.wav", "bgm_deep_focus.wav", "bgm_ambient_starry_night.wav"),
+    "rpg_quest": ("bgm_trap_hype.wav", "bgm_tiktok_future_bass.wav", "bgm_flash_sale.wav", "bgm_cyber_pulse.wav"),
+    "travel_vlog": ("bgm_travel_coastal_drive.wav", "bgm_travel_golden_horizon.wav", "bgm_travel_island_breeze.wav", "bgm_travel_mountain_pass.wav", "bgm_travel_train_window.wav"),
+    "outdoor_picnic": ("bgm_vlog_weekend_picnic.wav", "bgm_vlog_campfire_guitar.wav", "bgm_vlog_forest_breeze.wav", "bgm_vlog_morning_mist.wav", "bgm_vlog_sunset_acoustic.wav"),
+    "food_cafe": ("bgm_bossa_cafe.wav", "bgm_lofi_coffee_corner.wav", "bgm_lifestyle_kitchen_vibe.wav", "bgm_jazz_evening_lounge.wav"),
+    "daily_story": ("bgm_vlog_sunset_acoustic.wav", "bgm_lifestyle_clean_morning.wav", "bgm_acoustic_warm.wav", "bgm_lofi_vinyl_sunday.wav"),
+    "couple_podcast": ("bgm_jazz_evening_lounge.wav", "bgm_lofi_late_night.wav", "bgm_piano_midnight_letters.wav", "bgm_bossa_cafe.wav"),
+    "couple_debate": ("bgm_funky_groove.wav", "bgm_lifestyle_fashion_walk.wav", "bgm_upbeat_default.wav", "bgm_lifestyle_unbox_clean.wav"),
+    "cinematic_deep": ("bgm_piano_rainy_window.wav", "bgm_piano_soft_sunrise.wav", "bgm_ambient_warm_horizon.wav", "bgm_luxury_piano.wav"),
+    "retro_nostalgia": ("bgm_lofi_vinyl_sunday.wav", "bgm_lofi_study_clouds.wav", "bgm_chill_lofi.wav", "bgm_piano_midnight_letters.wav"),
+    "docu_natgeo": ("bgm_ambient_warm_horizon.wav", "bgm_ambient_starry_night.wav", "bgm_cinematic_rise.wav", "bgm_acoustic_warm.wav"),
+}
+
+VIBE_SFX_PROFILES: dict[str, dict[str, Any]] = {
+    "pov_comedy": {"cycle": ("boing", "record_scratch", "vine_boom", "cricket", "bubble_pop", "pop"), "max_gain": 0.28, "calm": False},
+    "vlog_genz": {"cycle": ("pop", "bubble_pop", "boing", "vine_boom", "sparkle_chime", "ding"), "max_gain": 0.28, "calm": False},
+    "creative_internet": {"cycle": ("record_scratch", "vine_boom", "pop", "typewriter_tick", "ding"), "max_gain": 0.28, "calm": False},
+    "detective_mystery": {"cycle": ("suspense_sting", "heartbeat_low", "clock_tick", "dramatic_boom", "riser_short"), "max_gain": 0.26, "calm": False},
+    "field_report": {"cycle": ("typewriter_tick", "clock_tick", "dramatic_boom", "swoosh_soft", "snap_finger"), "max_gain": 0.25, "calm": False},
+    "movie_recap": {"cycle": ("dramatic_boom", "riser_short", "bass_drop_soft", "suspense_sting", "whoosh"), "max_gain": 0.27, "calm": False},
+    "rpg_quest": {"cycle": ("coin_clink", "sparkle_chime", "dramatic_boom", "ding", "pop"), "max_gain": 0.28, "calm": False},
+    "travel_vlog": {"cycle": ("whoosh", "swoosh_soft", "camera_shutter", "sparkle_chime", "pop"), "max_gain": 0.24, "calm": False},
+    "outdoor_picnic": {"cycle": ("swoosh_soft", "camera_shutter", "pop", "sparkle_chime", "ding"), "max_gain": 0.22, "calm": False},
+    "food_cafe": {"cycle": ("pop", "bubble_pop", "camera_shutter", "sparkle_chime", "ding"), "max_gain": 0.22, "calm": False},
+    "daily_story": {"cycle": ("swoosh_soft", "camera_shutter", "bubble_pop", "pop"), "max_gain": 0.20, "calm": False},
+    "couple_podcast": {"cycle": ("bubble_pop", "swoosh_soft", "pop", "ding"), "max_gain": 0.20, "calm": False},
+    "couple_debate": {"cycle": ("record_scratch", "ding", "boing", "vine_boom", "snap_finger"), "max_gain": 0.26, "calm": False},
+    "cinematic_deep": {"cycle": ("swoosh_soft", "camera_shutter"), "max_gain": 0.18, "calm": True},
+    "retro_nostalgia": {"cycle": ("camera_shutter", "swoosh_soft"), "max_gain": 0.18, "calm": True},
+    "docu_natgeo": {"cycle": ("swoosh_soft", "typewriter_tick"), "max_gain": 0.18, "calm": True},
+}
+
+PHOTO_CARD_SFX: dict[str, str] = {
+    "polaroid": "camera_shutter",
+    "film": "camera_shutter",
+    "pip": "pop",
+    "tabloid_cover": "notification",
+    "wanted_card": "snap_finger",
+    "character_card": "sparkle_chime",
+}
+
+VIBE_STORY_ARCS: dict[str, str] = {
+    "pov_comedy": "Hook nghịch lý/biến cố hài -> Setup tự tin -> Lật kèo cà khịa -> Callback cuối chương nhắc lại chi tiết Chương 1 + câu hỏi mở.",
+    "vlog_genz": "Hook bắt trend 0-4s -> Nhịp nhanh tung hứng đời thường -> Punchline lầy -> Callback ngắn khép vòng & rủ tương tác.",
+    "creative_internet": "Hook ngược đời gây tò mò -> Bóc tách tình huống bằng meme/so sánh vui -> Cú bẻ lái cuối chương.",
+    "daily_story": "Hook chi tiết gần gũi -> Kể tự nhiên theo mạch ngày -> Điểm sáng bất ngờ -> Kết ấm & câu hỏi mở.",
+    "detective_mystery": "Hook nghi vấn trung tâm -> Lần manh mối từng chương (Bằng chứng #1 -> #2) -> Cú twist/kết luận chuyên án.",
+    "field_report": "Hook hiện trường nóng -> Ghi nhận nhanh từng diễn biến thực tế -> Tổng kết 'báo cáo' sắc gọn.",
+    "movie_recap": "Hook cao trào mở màn -> Tóm tắt nút thắt theo từng chặng -> Cú lật cuối & dư âm.",
+    "travel_vlog": "Hook khoảnh khắc đắt giá nhất chuyến đi -> Hành trình không gian & trải nghiệm -> Gợi ý thật đáng nhớ.",
+    "outdoor_picnic": "Hook khung cảnh/không khí chill -> Diễn biến chuẩn bị & sinh hoạt nhóm -> Cảm xúc lắng lại cuối buổi.",
+    "food_cafe": "Hook món/góc quán ấn tượng nhất -> Trải nghiệm vị giác & không gian thật (có khen/chê nhẹ) -> Chấm điểm/chốt kèo.",
+    "cinematic_deep": "Hook chiêm nghiệm ngắn chừa khoảng thở -> Kể chậm giàu hình ảnh thật (CẤM cà khịa/từ nóng) -> Kết lắng đọng.",
+    "retro_nostalgia": "Hook gợi ký ức cũ -> Từng lát cắt ấm áp không vội vã (CẤM câu troll) -> Dư âm hoài niệm.",
+    "docu_natgeo": "Hook quan sát khách quan sắc nét -> Giải thích bối cảnh & chuyển động thực tế -> Đúc kết sâu sắc.",
+    "couple_podcast": "Hook câu hỏi đời thường -> Tung hứng tâm sự chân thành 2 góc nhìn -> Chốt thông điệp dễ thương.",
+    "couple_debate": "Hook kèo tranh luận rõ phe -> Đối đáp qua lại sắc bén, có bằng chứng vui -> Chấm điểm thắng/thua cuối chương.",
+    "rpg_quest": "Hook nhận nhiệm vụ chính -> Mỗi chương là 1 ải/boss nhỏ hài hước -> Tổng kết loot/exp cuối chuyến.",
+}
+
+
+def get_vibe_lottie_ids(content_vibe: str | None, limit: int = 52) -> list[str]:
+    key = str(content_vibe or "pov_comedy").strip()
+    groups = VIBE_LOTTIE_GROUPS.get(key, ("comedy_meme", "party_social"))
+    out: list[str] = []
+    for g in groups:
+        for sid in LOTTIE_GROUPS.get(g, ()):
+            if sid in CURATED_LOTTIE_STICKERS and sid not in out:
+                out.append(sid)
+                if len(out) >= limit:
+                    return out
+    for sid in CURATED_LOTTIE_STICKERS:
+        if sid not in out:
+            out.append(sid)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def get_vibe_bgm_pool(content_vibe: str | None) -> list[str]:
+    key = str(content_vibe or "outdoor_picnic").strip()
+    if key == "learned_dna":
+        key = "outdoor_picnic"
+    return [f for f in VIBE_BGM_POOLS.get(key, VIBE_BGM_POOLS["outdoor_picnic"]) if (PROJECT_ROOT / "06_assets_audio" / "bgm" / f).is_file()]
+
+
+def compute_director_beat_time(abs_st: float, abs_en: float, emotion: str = "neutral", pop_text: str = "") -> float:
+    """Shift sticker trigger slightly toward the punchline beat on longer sentences while staying strictly inside [abs_st, abs_en]."""
+    dur = max(0.0, float(abs_en) - float(abs_st))
+    if dur < 2.4:
+        return round(float(abs_st), 2)
+    emo = str(emotion or "neutral").strip().lower()
+    if pop_text or emo in ("surprised", "amused", "excited"):
+        ratio = 0.42
+    else:
+        ratio = 0.25
+    shift = min(dur - 0.85, max(0.0, dur * ratio))
+    return round(float(abs_st) + shift, 2)
+
+
+def resolve_photo_card_time(
+    pc: dict[str, Any],
+    idx: int,
+    total_cards: int,
+    chapters_list: list[dict[str, Any]],
+    main_st: float,
+    main_en: float,
+    fx_lo: float,
+    fx_hi: float,
+    blocked: list[tuple[float, float]],
+    plan: dict[str, Any] | None = None,
+) -> float:
+    """Place a photo card by explicit at_sec, chapter, EXIF time match (+/-30m of raw clips), or even fallback."""
+    pc_dur = max(1.8, min(5.0, float(pc.get("duration_sec") or 2.9)))
+    mode_t = str(pc.get("timing_mode") or "auto").strip().lower()
+    if mode_t == "at_sec" and pc.get("at_sec") is not None:
+        try:
+            return round(max(main_st + 0.5, min(main_en - pc_dur - 0.5, float(pc["at_sec"]))), 2)
+        except (TypeError, ValueError):
+            pass
+    if mode_t == "chapter" and chapters_list:
+        try:
+            ci_want = int(pc.get("chapter_index") or 1)
+        except (TypeError, ValueError):
+            ci_want = 1
+        ch_match = next((c for c in chapters_list if int(c.get("index") or 0) == ci_want), None)
+        if ch_match:
+            cs = float(ch_match.get("start_sec") or main_st)
+            ce = float(ch_match.get("end_sec") or main_en)
+            for frac in (0.35, 0.58, 0.22, 0.72):
+                cand = round(cs + (ce - cs) * frac, 2)
+                if fx_lo <= cand and cand + pc_dur <= fx_hi and not any(cand < b + 0.3 and cand + pc_dur > a - 0.3 for a, b in blocked):
+                    return cand
+            return round(max(fx_lo, min(fx_hi - pc_dur, cs + (ce - cs) * 0.4)), 2)
+
+    # EXIF time-matched placement (only when photo captured_at falls within +/-30 min of actual raw clip timestamps)
+    cap_raw = str(pc.get("captured_at") or "").strip()
+    segs = (plan or {}).get("segments") or []
+    if cap_raw and segs:
+        try:
+            import datetime as _dt
+            cap_clean = (cap_raw[:10].replace(":", "-") + cap_raw[10:16]).strip()
+            cap_ts = _dt.datetime.strptime(cap_clean, "%Y-%m-%d %H:%M").timestamp()
+            best_seg = None
+            best_diff = 1801.0
+            for sg in segs:
+                if not isinstance(sg, dict):
+                    continue
+                rec_ts = float(sg.get("recorded_ts") or 0.0)
+                if rec_ts <= 0:
+                    continue
+                diff = abs(rec_ts - cap_ts)
+                if diff < best_diff:
+                    best_diff = diff
+                    best_seg = sg
+            if best_seg is not None and best_diff <= 1800.0:
+                seg_mid = (float(best_seg.get("timeline_start") or 0.0) + float(best_seg.get("timeline_end") or 0.0)) * 0.5
+                cand = round(max(fx_lo, min(fx_hi - pc_dur, seg_mid - pc_dur * 0.5)), 2)
+                if not any(cand < b + 0.35 and cand + pc_dur > a - 0.35 for a, b in blocked):
+                    return cand
+        except Exception:
+            pass
+
+    span_pc = max(1.0, fx_hi - fx_lo)
+    base_t = fx_lo + (span_pc * (idx + 0.5) / max(1, total_cards))
+    for shift in (0.0, 3.5, -3.5, 7.0, -7.0, 11.0, -11.0):
+        cand = round(base_t + shift, 2)
+        if fx_lo <= cand and cand + pc_dur <= fx_hi and not any(cand < b + 0.35 and cand + pc_dur > a - 0.35 for a, b in blocked):
+            return cand
+    return round(max(fx_lo, min(fx_hi - pc_dur, base_t)), 2)
 
 
 def get_vibe_editing_profile(
@@ -3175,13 +3414,18 @@ def generate_longform_chapter_script(
                 "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (VIENEU-TTS): hãy chủ động chèn tự nhiên 3 thẻ `[cười]`, `[thở dài]`, `[hắng giọng]` "
                 "vào đúng điểm nhấn hài/bất lực/mở lời (~1 thẻ mỗi 2 câu để giọng sống động rõ rệt, KHÔNG bịa thẻ khác ngoài 3 thẻ này).\n"
             )
-    _stk_ids_txt = ", ".join(CURATED_LOTTIE_STICKERS.keys())
+    _vibe_arc = VIBE_STORY_ARCS.get(str(content_vibe or "pov_comedy").strip(), VIBE_STORY_ARCS["pov_comedy"])
+    _stk_ids_txt = ", ".join(get_vibe_lottie_ids(content_vibe, limit=52))
     extra_teaser_rules += (
-        "- ĐẠO DIỄN STICKER ĐỘNG & CHỮ BAY TREND (TRỰC TIẾP TRONG `narration_blocks`, 0 LƯỢT AI THÊM):\n"
-        f"  * Với khoảng 50–70% lượt thoại thú vị/phản ứng/chốt miếng, hãy gắn thêm `\"sticker_id\"` chọn ĐÚNG NGỮ CẢNH từ danh sách: [{_stk_ids_txt}]. "
+        f"- CẤU TRÚC KỂ CHUYỆN THEO VIBE ({content_vibe}): {_vibe_arc}\n"
+        "- NHỊP THOẠI PING-PONG TỰ NHIÊN: Xen kẽ câu dẫn 12–16 từ với câu ngắt lời/chốt siêu ngắn 2–5 từ (VD: \"Ủa alo?\", \"Thôi xong!\", \"Nghe mùi xui\"). "
+        "Tránh văn mẫu AI lặp lại (\"tưởng... ai ngờ...\", \"không thể tin nổi\", \"một ngày đáng nhớ\", \"chưa dừng lại ở đó\").\n"
+        "- ĐẠO DIỄN STICKER ĐỘNG, CHỮ BAY & SFX TREND (TRỰC TIẾP TRONG `narration_blocks`, 0 LƯỢT AI THÊM):\n"
+        f"  * Với khoảng 50–70% lượt thoại thú vị/phản ứng/chốt miếng, gắn `\"sticker_id\"` ĐÚNG NGỮ CẢNH từ danh sách: [{_stk_ids_txt}]. "
         "KHÔNG chọn mặt ngủ hay sticker lạc quẻ với cảnh đang quay.\n"
-        "  * Với khoảng 35–50% lượt thoại đắt giá (setup/punchline/reaction), hãy gắn thêm `\"pop_text\"` (2–5 từ tiếng Việt cực bắt trend, VD: \"MẤT HÌNH TƯỢNG!\", \"CỨU TUI!\", \"TOANG RỒI!\", \"Ủa alo??\", \"ĐỈNH NÓC!\").\n"
-        "  * Tối đa 1–2 lượt cao trào cả video, có thể gắn thêm `\"mood_meter\": {\"label\": \"ĐỘ BẤT ỔN\", \"percent\": 96, \"sticker_id\": \"fire\"}` (nhãn 2–4 từ hợp cảnh).\n"
+        "  * Với khoảng 35–50% lượt thoại đắt giá (setup/punchline/reaction), gắn `\"pop_text\"` (2–5 từ tiếng Việt bắt trend, VD: \"MẤT HÌNH TƯỢNG!\", \"CỨU TUI!\", \"TOANG RỒI!\", \"Ủa alo??\", \"ĐỈNH NÓC!\").\n"
+        "  * Tùy chọn `\"sfx_mood\"`: chọn 1 trong [\"boing\", \"cricket\", \"record_scratch\", \"vine_boom\", \"suspense_sting\", \"dramatic_boom\", \"clock_tick\", \"camera_shutter\", \"sparkle_chime\"] khi thật sự khớp câu đắt giá.\n"
+        "  * Tối đa 1–2 lượt cao trào cả video, có thể gắn `\"mood_meter\": {\"label\": \"ĐỘ BẤT ỔN\", \"percent\": 96, \"sticker_id\": \"fire\"}` (nhãn 2–4 từ hợp cảnh).\n"
     )
     if trailer_enabled:
         next_ctx = ""
@@ -6041,15 +6285,18 @@ def build_longform_voice_and_srt(
                     _dc_stem = CURATED_LOTTIE_STICKERS.get(_dc_sid, "")
                     _dc_pop = str(b_info.get("pop_text") or "").strip()[:42]
                     _dc_mm = b_info.get("mood_meter") if isinstance(b_info.get("mood_meter"), dict) else None
-                    if _dc_stem or _dc_pop or _dc_mm:
+                    _dc_sfx_mood = str(b_info.get("sfx_mood") or "").strip().lower()
+                    if _dc_stem or _dc_pop or _dc_mm or _dc_sfx_mood:
+                        _beat_t = compute_director_beat_time(abs_st, abs_en, str(b_info.get("emotion") or "neutral"), _dc_pop)
                         director_cues.append({
-                            "at_sec": round(abs_st, 2),
+                            "at_sec": _beat_t,
                             "end_sec": round(abs_en, 2),
                             "chapter_index": int(ch_idx),
                             "sticker_id": _dc_sid if _dc_stem else "",
                             "stem": _dc_stem,
                             "pop_text": _dc_pop,
                             "emotion": str(b_info.get("emotion") or "neutral"),
+                            **({"sfx_mood": _dc_sfx_mood} if _dc_sfx_mood else {}),
                             **({"mood_meter": _dc_mm} if _dc_mm else {}),
                         })
                 s_tags = b_sfx_list[s_i] if s_i < len(b_sfx_list) else []
@@ -6243,26 +6490,45 @@ def build_longform_voice_and_srt(
     if save_clean_voice:
         shutil.copyfile(out_wav_path, out_wav_path.with_suffix(".clean.wav"))
     if director_cues and sfx_level != "off":
-        _dc_sfx_cycle = ("pop", "ding", "swoosh_soft")
+        _v_sfx_prof = VIBE_SFX_PROFILES.get(str(content_vibe or "").strip(), VIBE_SFX_PROFILES["outdoor_picnic"])
+        _dc_sfx_cycle = _v_sfx_prof["cycle"]
+        _dc_max_gain = float(_v_sfx_prof["max_gain"])
+        _dc_calm = bool(_v_sfx_prof["calm"])
+        _allowed_explicit_sfx = {
+            "boing", "cricket", "record_scratch", "vine_boom", "suspense_sting",
+            "dramatic_boom", "clock_tick", "camera_shutter", "sparkle_chime",
+            "heartbeat_low", "riser_short", "snap_finger", "bubble_pop", "pop", "ding",
+            "notification", "swoosh_soft", "whoosh", "coin_clink", "bass_drop_soft", "typewriter_tick",
+        }
         _dc_sfx_i = 0
         for _dc_s in director_cues:
             _t_sfx = round(max(0.5, min(total_dur - 0.6, float(_dc_s.get("at_sec") or 0.0) + 0.03)), 2)
-            if _dc_s.get("mood_meter"):
-                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.2 for ev in sfx_events):
+            _exp_sfx = str(_dc_s.get("sfx_mood") or "").strip().lower()
+            if _dc_s.get("mood_meter") and not _dc_calm:
+                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.8 for ev in sfx_events):
                     sfx_events.append({
                         "chapter_index": int(_dc_s.get("chapter_index") or 1),
                         "time_sec": _t_sfx,
                         "sfx": "sparkle_chime",
-                        "gain": 0.26,
+                        "gain": min(0.26, _dc_max_gain),
+                        "ui_fx": True,
+                    })
+            elif _exp_sfx in _allowed_explicit_sfx and not (_dc_calm and _exp_sfx not in ("swoosh_soft", "camera_shutter", "typewriter_tick")):
+                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.8 for ev in sfx_events):
+                    sfx_events.append({
+                        "chapter_index": int(_dc_s.get("chapter_index") or 1),
+                        "time_sec": _t_sfx,
+                        "sfx": _exp_sfx,
+                        "gain": _dc_max_gain,
                         "ui_fx": True,
                     })
             elif _dc_s.get("pop_text"):
-                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.2 for ev in sfx_events):
+                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.8 for ev in sfx_events):
                     sfx_events.append({
                         "chapter_index": int(_dc_s.get("chapter_index") or 1),
                         "time_sec": _t_sfx,
                         "sfx": _dc_sfx_cycle[_dc_sfx_i % len(_dc_sfx_cycle)],
-                        "gain": 0.26,
+                        "gain": min(0.26, _dc_max_gain),
                         "ui_fx": True,
                     })
                     _dc_sfx_i += 1
@@ -7541,7 +7807,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 10,
+                                "ui_v": 11,
                             },
                             f"sticker_{c_idx:02d}_{s_i + 1}.webm",
                             stk_t,
@@ -7676,7 +7942,7 @@ def render_vlog_remotion_overlays(
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 10,
+                                "ui_v": 11,
                             },
                             (f"sticker_reaction_{c_idx:02d}_{s_i + 1}.webm" if cue.get("reactionSrc")
                              else f"sticker_{c_idx:02d}_{s_i + 1}.webm"),
@@ -7788,7 +8054,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 10,
+                            "ui_v": 11,
                         },
                         f"raw_quote_{_rp_i + 1:02d}.webm",
                         float(_rp_ev["at_sec"]),
@@ -7823,7 +8089,7 @@ def render_vlog_remotion_overlays(
         _dir_left_zones = ("top-left", "mid-left")
         _dir_right_zones = ("top-right", "mid-right", "lower-mid-right")
         _kinetic_motions = ("kinetic_slam", "kinetic_tilt", "kinetic_float")
-        _stk_motions = ("bounce_pop", "float_drift", "stamp_slam", "flip_reveal")
+        _stk_motions = ("bounce_pop", "float_drift", "stamp_slam", "flip_reveal", "drop_bounce", "orbit_peek", "double_combo")
         _hi_t = min(main_en - 4.0, total_dur - 5.5)
         _lo_t = main_st + 3.5
         for _di, _dc in enumerate(sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0))):
@@ -7870,7 +8136,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 10,
+                            "ui_v": 11,
                         },
                         f"dir_lottie_{_dir_stickers_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -7909,7 +8175,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 10,
+                            "ui_v": 11,
                         },
                         f"dir_pop_{_dir_pops_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -7977,7 +8243,7 @@ def render_vlog_remotion_overlays(
                         "position": "top-left", "variant": "time_stamp",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 2.3,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 11,
                     },
                     f"fx_timestamp_{_ts_count + 1:02d}.webm", _ts_t, 2.3,
                 )
@@ -8027,7 +8293,7 @@ def render_vlog_remotion_overlays(
                         "variant": "mood_meter",
                         "targetX": float(_pct), "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 2.4,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 11,
                     },
                     f"fx_meter_{_m_placed + 1:02d}.webm", round(_mt, 2), 2.4,
                 )
@@ -8062,7 +8328,7 @@ def render_vlog_remotion_overlays(
                         "position": _cev["position"], "variant": "chat_bubble_duo",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": _cev["duration_sec"],
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 11,
                     },
                     f"fx_chat_{_ci + 1:02d}.webm", _cev["at_sec"], _cev["duration_sec"],
                 )
@@ -8100,7 +8366,7 @@ def render_vlog_remotion_overlays(
                         "variant": "comic_burst",
                         "targetX": 50.0, "targetY": 20.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 1.1,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 11,
                     },
                     f"fx_burst_{_burst_placed + 1:02d}.webm", _bt, 1.1,
                 )
@@ -8130,7 +8396,7 @@ def render_vlog_remotion_overlays(
                                 "position": "top-center", "variant": "vs_scoreboard",
                                 "targetX": 50.0, "targetY": 12.0, "showArrow": False,
                                 "accentColor": accent_color, "durationSec": 2.4,
-                                "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
+                                "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 11,
                             },
                             "fx_vs_01.webm", _vst, 2.4,
                         )
@@ -8169,7 +8435,7 @@ def render_vlog_remotion_overlays(
                         "variant": "sticker_badge_pop",
                         "targetX": 50.0, "targetY": 24.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 1.8,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 11,
                     },
                     f"fx_badge_{_stamp_placed + 1:02d}.webm", _st_t, 1.8,
                 )
@@ -8210,38 +8476,9 @@ def render_vlog_remotion_overlays(
             except Exception:
                 continue
             _pc_dur = max(1.8, min(5.0, float(_pc.get("duration_sec") or 2.9)))
-            _mode_t = str(_pc.get("timing_mode") or "auto").strip().lower()
-            _pc_t: float | None = None
-            if _mode_t == "at_sec" and _pc.get("at_sec") is not None:
-                try:
-                    _pc_t = max(main_st + 0.5, min(main_en - _pc_dur - 0.5, float(_pc["at_sec"])))
-                except (TypeError, ValueError):
-                    _pc_t = None
-            elif _mode_t == "chapter" and chapters_list:
-                try:
-                    _ci_want = int(_pc.get("chapter_index") or 1)
-                except (TypeError, ValueError):
-                    _ci_want = 1
-                _ch_match = next((c for c in chapters_list if int(c.get("index") or 0) == _ci_want), None)
-                if _ch_match:
-                    _cs = float(_ch_match.get("start_sec") or main_st)
-                    _ce = float(_ch_match.get("end_sec") or main_en)
-                    for _frac in (0.35, 0.58, 0.22, 0.72):
-                        _cand = round(_cs + (_ce - _cs) * _frac, 2)
-                        if _fx_lo <= _cand and _cand + _pc_dur <= _fx_hi and not any(_cand < b + 0.3 and _cand + _pc_dur > a - 0.3 for a, b in _special_blocked):
-                            _pc_t = _cand
-                            break
-                    if _pc_t is None:
-                        _pc_t = round(max(_fx_lo, min(_fx_hi - _pc_dur, _cs + (_ce - _cs) * 0.4)), 2)
-            if _pc_t is None:
-                _base_t = _fx_lo + (_span_pc * (_pi + 0.5) / max(1, _pc_count))
-                for _shift in (0.0, 3.5, -3.5, 7.0, -7.0, 11.0, -11.0):
-                    _cand = round(_base_t + _shift, 2)
-                    if _fx_lo <= _cand and _cand + _pc_dur <= _fx_hi and not any(_cand < b + 0.35 and _cand + _pc_dur > a - 0.35 for a, b in _special_blocked):
-                        _pc_t = _cand
-                        break
-                if _pc_t is None:
-                    _pc_t = round(max(_fx_lo, min(_fx_hi - _pc_dur, _base_t)), 2)
+            _pc_t = resolve_photo_card_time(
+                _pc, _pi, _pc_count, chapters_list, main_st, main_en, _fx_lo, _fx_hi, _special_blocked, plan=plan,
+            )
             _frame_k = str(_pc.get("frame_style") or "polaroid").strip().lower()
             if _frame_k not in ("polaroid", "pip", "film", "tabloid_cover", "character_card", "wanted_card"):
                 _frame_k = "polaroid"
@@ -8276,7 +8513,7 @@ def render_vlog_remotion_overlays(
                         "position": _pc_pos, "variant": "photo_polaroid",
                         "targetX": 50.0, "targetY": 24.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": _pc_dur,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 10,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 11,
                     },
                     f"photo_card_{_pi + 1:02d}.webm", _pc_t, _pc_dur,
                 )

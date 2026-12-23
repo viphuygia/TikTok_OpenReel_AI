@@ -438,7 +438,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("nonstop", mcp_managed.OPTIONS["pacing_preset"]["enum"])
         app_src = _pl.Path(__file__).resolve().parent.parent.joinpath("scripts", "webapp", "app.py").read_text(encoding="utf-8")
         self.assertIn('("auto", "chill", "balanced", "fast", "turbo", "nonstop")', app_src)
-        self.assertEqual(len(lf.CURATED_LOTTIE_STICKERS), 29)
+        self.assertGreaterEqual(len(lf.CURATED_LOTTIE_STICKERS), 100)
         for sid, stem in lf.CURATED_LOTTIE_STICKERS.items():
             p_json = _pl.Path(__file__).resolve().parent.parent / "assets" / "lottie_stickers" / f"{stem}.json"
             self.assertTrue(p_json.is_file(), f"Missing Lottie JSON for {sid}: {p_json}")

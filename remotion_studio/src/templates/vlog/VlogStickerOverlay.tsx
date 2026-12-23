@@ -39,7 +39,9 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
   if (reactionSrc || micro) {
     const left = position.endsWith('left');
     const sign = left ? -1 : 1;
-    const size = Math.round(Math.min(width,height)*(micro ? .15 : .30));
+    const validMotions = new Set(['peek','pop','slide','tilt','shock','run','snapshot','spin','hide','double','stamp_slam','bounce_pop','flip_reveal','float_drift','drop_bounce','orbit_peek','double_combo']);
+    const isDoubleCombo = motion === 'double_combo';
+    const size = Math.round(Math.min(width,height)*(micro ? .15 : (isDoubleCombo ? .20 : .26)));
     const t = frame / Math.max(1,durationInFrames-1);
     const pulse = Math.sin(t*Math.PI);
     const reveal = enter*exit;
@@ -49,6 +51,10 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     const cleanSrc = String(reactionSrc || '').trim();
     const stemMatch = cleanSrc.match(/animated_stickers\/([^/.]+)\.webp$/i) || cleanSrc.match(/lottie_stickers\/([^/.]+)\.json$/i);
     const directLottieStem = stemMatch && AVAILABLE_LOTTIE_STEMS.has(stemMatch[1].toLowerCase()) ? stemMatch[1].toLowerCase() : '';
+    const dropBounceY = t < 0.28
+      ? (-130 + 130 * Math.pow(t / 0.28, 2))
+      : (-Math.abs(Math.sin((t - 0.28) * Math.PI * 3.0)) * Math.max(0, 0.85 - t) * 42);
+    const orbitAngle = Math.sin(t * Math.PI * 3.0) * 12;
     const transforms: Record<string,string> = {
       peek: 'translateX('+(slide+sign*16)+'%) rotate('+sign*10+'deg)',
       pop: 'scale('+reveal+')',
@@ -64,6 +70,9 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
       bounce_pop: 'scale('+(reveal*(t<0.25?1.16:(t<0.45?0.97:1.0)))+') translateY('+(-Math.sin(t*Math.PI)*9)+'px)',
       flip_reveal: 'perspective(520px) rotateY('+((1-enter)*-75*sign)+'deg) scale('+Math.min(1,reveal)+')',
       float_drift: 'translate('+sign*(22-44*t)+'px, '+(12-30*t)+'px) rotate('+(-4*sign+8*t*sign)+'deg) scale('+(0.95+0.09*pulse)+')',
+      drop_bounce: 'translateY('+dropBounceY.toFixed(1)+'px) rotate('+(-5*sign+wave*4)+'deg) scale('+Math.min(1.06,0.88+reveal*0.18)+')',
+      orbit_peek: 'translateX('+((1-reveal)*sign*95)+'px) translateY('+(Math.sin(t*Math.PI*2)*14).toFixed(1)+'px) rotate('+(sign*8+orbitAngle).toFixed(1)+'deg) scale('+Math.min(1,reveal*1.04)+')',
+      double_combo: 'scale('+(reveal*(t<0.22?1.18:1.0))+') rotate('+(wave*6).toFixed(1)+'deg)',
     };
     const style: React.CSSProperties = {width:'100%',height:'100%',objectFit:'contain'};
     const posStyles: Record<string, React.CSSProperties> = {
@@ -75,15 +84,32 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
       'lower-mid-right': { top: isLandscape ? '52%' : '48%', right: isLandscape ? '6%' : '12%' },
     };
     const posCss = posStyles[position] || posStyles[left ? 'top-left' : 'top-right'];
+    const useMotion = validMotions.has(motion) ? motion : 'peek';
+    const renderVisualEl = (sz: number) => (
+      micro ? <SharedLottieSticker stem={lottieStem} size={sz} startFrame={0}/> :
+      directLottieStem ? <SharedLottieSticker stem={directLottieStem} size={sz} startFrame={0}/> :
+      cleanSrc.endsWith('.webm') ? <OffthreadVideo muted transparent src={staticFile(cleanSrc)} style={style}/> :
+      cleanSrc.endsWith('.json') ? <SharedLottieSticker stem={cleanSrc} size={sz} startFrame={0}/> :
+      <Img src={staticFile(cleanSrc)} style={style}/>
+    );
+    if (isDoubleCombo) {
+      const oppPos: React.CSSProperties = left
+        ? { top: isLandscape ? '22%' : '25%', right: '5%' }
+        : { top: isLandscape ? '22%' : '25%', left: '5%' };
+      return <AbsoluteFill style={{overflow:'hidden'}}>
+        <div style={{position:'absolute',...posCss,width:size,height:size,opacity:Math.min(1,reveal),transform:transforms.double_combo,filter:'drop-shadow(0 5px 7px rgba(0,0,0,.34))'}}>
+          {renderVisualEl(size)}
+        </div>
+        <div style={{position:'absolute',...oppPos,width:Math.round(size*0.86),height:Math.round(size*0.86),opacity:Math.min(1,reveal),transform:'scale('+Math.max(0.2,reveal*(t<0.28?1.12:0.98))+') rotate('+(-wave*8).toFixed(1)+'deg)',filter:'drop-shadow(0 5px 7px rgba(0,0,0,.34))'}}>
+          {renderVisualEl(Math.round(size*0.86))}
+        </div>
+      </AbsoluteFill>;
+    }
     return <AbsoluteFill style={{overflow:'hidden'}}>
       <div style={{position:'absolute',...posCss,
-        width:size,height:size,opacity:Math.min(1,reveal),transform:micro?transforms.pop:transforms[motion]||transforms.peek,
+        width:size,height:size,opacity:Math.min(1,reveal),transform:micro?transforms.pop:transforms[useMotion]||transforms.peek,
         filter:'drop-shadow(0 5px 7px rgba(0,0,0,.34))'}}>
-        {micro ? <SharedLottieSticker stem={lottieStem} size={size} startFrame={0}/> :
-          directLottieStem ? <SharedLottieSticker stem={directLottieStem} size={size} startFrame={0}/> :
-          cleanSrc.endsWith('.webm') ? <OffthreadVideo muted transparent src={staticFile(cleanSrc)} style={style}/> :
-          cleanSrc.endsWith('.json') ? <SharedLottieSticker stem={cleanSrc} size={size} startFrame={0}/> :
-          <Img src={staticFile(cleanSrc)} style={style}/>}
+        {renderVisualEl(size)}
       </div>
     </AbsoluteFill>;
   }
