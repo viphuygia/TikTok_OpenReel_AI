@@ -1405,10 +1405,6 @@
                 <option value="en">🇬🇧 Chỉ phụ đề Tiếng Anh (Giữ nguyên giọng đọc Việt)</option>
               </select>
             </div>
-            <label id="wrap-longform-motion-zoom" class="hidden flex items-center gap-2 text-amber-200 cursor-pointer sm:col-span-2">
-              <input id="chk-longform-motion-zoom" type="checkbox" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
-              <span>🔍 Bật Zoom động &amp; Punch Zoom (mặc định tắt = giữ nguyên khung gốc)</span>
-            </label>
             <div id="wrap-longform-disable-filter" class="hidden min-w-0 sm:col-span-2">
               <label for="longform-color-mode" class="block text-[11px] text-emerald-300 font-medium mb-1">🎨 Màu sắc video</label>
               <select id="longform-color-mode" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
@@ -1418,8 +1414,12 @@
               <p class="mt-1 text-[11px] text-zinc-400">Áp dụng cho mọi vibe của project này. Chọn màu gốc để bỏ chỉnh màu, tối góc, hạt phim và lớp phủ màu.</p>
             </div>
             <details id="auto-advanced-drawer" class="sm:col-span-2 rounded-xl border border-zinc-800/90 bg-zinc-950/55 px-3 py-2">
-              <summary class="cursor-pointer select-none text-[11px] font-semibold text-zinc-300 hover:text-white">⚙️ Tùy chỉnh nâng cao (Ẩn giọng/phụ đề, Chống chớp, Nhãn miễn trừ...)</summary>
+              <summary class="cursor-pointer select-none text-[11px] font-semibold text-zinc-300 hover:text-white">⚙️ Tùy chỉnh nâng cao (Zoom động, Ẩn giọng/phụ đề, Chống chớp, Nhãn miễn trừ...)</summary>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2.5 mt-2 border-t border-zinc-800/70">
+                <label id="wrap-longform-motion-zoom" class="hidden flex items-center gap-2 text-amber-200 cursor-pointer sm:col-span-2">
+                  <input id="chk-longform-motion-zoom" type="checkbox" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
+                  <span>🔍 Bật Zoom động &amp; Punch Zoom (mặc định tắt = giữ nguyên khung gốc)</span>
+                </label>
                 <label id="wrap-preserve-clips" class="flex items-center gap-2 text-emerald-300 cursor-pointer">
                   <input id="chk-preserve-clips" type="checkbox" checked onchange="syncPreserveClipsBadge()" class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
                   <span>🔒 Giữ nguyên Clips 9:16 (Không ghi đè)</span>
