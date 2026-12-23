@@ -27,6 +27,8 @@
 - Khi sửa cấu hình, hàng đợi, retry hoặc pipeline (`app.py`, `longform_vlog.py`, `index.html`), phải kiểm tra trọn vòng đời dữ liệu: **Tạo → `_req_for_project()` → Queue → Thực thi → `lf_meta` → `load-config` → Retry**.
 - Không đưa field `list`/`dict`/Pydantic model (như `dialogue_guests`) vào `str_fields`; không dùng `model_copy(update=...)` bỏ qua kiểm tra kiểu cho dữ liệu từ client/hàng đợi cũ.
 - Pipeline chạy hàng đợi/retry **không được ghi đè ngược** file cấu hình gốc của project (ví dụ `faces.json`); chỉ lưu khi người dùng chủ động chỉnh trên UI.
+- Khi sửa hàm tạo dữ liệu trung gian (như `reaction_library()`, `_BUILTIN_REACTION_SEEDS`, voice config), test **bắt buộc phải chạy tới hàm tiêu thụ cuối** (ví dụ `reaction_library()` → `_context_cues()`), kiểm tra đúng kiểu dữ liệu (`str` CSV vs `list`) và xác nhận mọi file asset tham chiếu đều tồn tại trên đĩa.
+- Khi sửa component Remotion (`.tsx`) có cache `.webm`, tăng `ui_v` trong props ở `longform_vlog.py` để vô hiệu hóa cache cũ; đồng thời kiểm tra lại `node --check` cho JS inline nếu chạm `index.html`.
 - **Bắt buộc chạy trước mọi commit backend/UI:**
   `.\03_voice_clone\venv\Scripts\python.exe -m unittest scripts/test_pipeline_smoke.py -v`
   (kèm test chuyên biệt của module đã sửa và kiểm tra Playwright `1280×800`, `390×844`, `320×568` nếu chạm `index.html`).
