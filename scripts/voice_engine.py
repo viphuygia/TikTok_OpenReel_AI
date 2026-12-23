@@ -82,8 +82,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     # 2 Giọng Local Chuẩn cố định (Nam Minh & Hoài My — chạy 100% Offline trên F5-TTS GPU, không gọi internet)
     {
         "id": "f5_namminh_local",
-        "label": "🎙️ Nam Minh Local (F5-TTS GPU · 100% Offline)",
-        "group": "Giọng Chuẩn Local Offline (0đ · Không Giới Hạn)",
+        "label": "👨 Nam Minh Local (Offline)",
+        "group": "🎙️ Giọng Có Sẵn (Local Offline)",
         "tts_engine": "f5_tts",
         "ref_audio": "03_voice_clone/voices/nam_minh_local_ref.wav",
         "speed": 1.02,
@@ -92,8 +92,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "f5_hoaimy_local",
-        "label": "🎙️ Hoài My Local (F5-TTS GPU · 100% Offline)",
-        "group": "Giọng Chuẩn Local Offline (0đ · Không Giới Hạn)",
+        "label": "👩 Hoài My Local (Offline)",
+        "group": "🎙️ Giọng Có Sẵn (Local Offline)",
         "tts_engine": "f5_tts",
         "ref_audio": "03_voice_clone/voices/hoai_my_local_ref.wav",
         "speed": 1.02,
@@ -103,8 +103,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     # F5-TTS Local GPU Clone presets (0đ, Local GPU — tự nhiên nhất từ giọng mẫu thật)
     {
         "id": "f5_clone_default",
-        "label": "F5-TTS · Clone Giọng Mẫu Chuẩn (Khuyên dùng)",
-        "group": "F5-TTS Clone Giọng Mẫu (0đ · Local GPU)",
+        "label": "⭐ Giọng Mẫu Chính",
+        "group": "⭐ Giọng Clone Của Bạn",
         "tts_engine": "f5_tts",
         "speed": 1.05,
         "vocal_eq": "neutral",
@@ -112,8 +112,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "f5_clone_warm",
-        "label": "F5-TTS · Clone Trầm Ấm Vlog",
-        "group": "F5-TTS Clone Giọng Mẫu (0đ · Local GPU)",
+        "label": "Clone · Trầm ấm Vlog",
+        "group": "⚙️ Biến thể phụ (dùng chung mẫu chính)",
         "tts_engine": "f5_tts",
         "speed": 0.98,
         "vocal_eq": "warm",
@@ -121,8 +121,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "f5_clone_crisp",
-        "label": "F5-TTS · Clone Sáng Rõ Studio",
-        "group": "F5-TTS Clone Giọng Mẫu (0đ · Local GPU)",
+        "label": "Clone · Sáng rõ Studio",
+        "group": "⚙️ Biến thể phụ (dùng chung mẫu chính)",
         "tts_engine": "f5_tts",
         "speed": 1.06,
         "vocal_eq": "crisp",
@@ -130,8 +130,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "f5_clone_fast",
-        "label": "F5-TTS · Clone Nhịp Nhanh TikTok",
-        "group": "F5-TTS Clone Giọng Mẫu (0đ · Local GPU)",
+        "label": "Clone · Nhịp nhanh TikTok",
+        "group": "⚙️ Biến thể phụ (dùng chung mẫu chính)",
         "tts_engine": "f5_tts",
         "speed": 1.15,
         "vocal_eq": "energetic",
@@ -140,8 +140,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     # Edge Neural Chuẩn (+0Hz nguyên bản, không kéo pitch méo tiếng)
     {
         "id": "edge_hoaimy_koc",
-        "label": "Nữ Hoài My · Chuẩn Tự Nhiên (+0Hz)",
-        "group": "Edge Neural Chuẩn (0đ · Online)",
+        "label": "👩 Hoài My · Tự nhiên",
+        "group": "🎙️ Giọng Có Sẵn (Mặc định)",
         "tts_engine": "edge_tts",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
@@ -151,8 +151,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "edge_hoaimy_story",
-        "label": "Nữ Hoài My · Kể Chuyện Chậm (+0Hz)",
-        "group": "Edge Neural Chuẩn (0đ · Online)",
+        "label": "👩 Hoài My · Kể chuyện",
+        "group": "🎙️ Giọng Có Sẵn (Mặc định)",
         "tts_engine": "edge_tts",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "-2%",
@@ -162,8 +162,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "edge_namminh_review",
-        "label": "Nam Minh · Chuẩn Tự Nhiên (+0Hz)",
-        "group": "Edge Neural Chuẩn (0đ · Online)",
+        "label": "👨 Nam Minh · Tự nhiên",
+        "group": "🎙️ Giọng Có Sẵn (Mặc định)",
         "tts_engine": "edge_tts",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "+2%",
@@ -173,8 +173,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "edge_namminh_warm",
-        "label": "Nam Minh · Trầm Ấm Vlog (+0Hz)",
-        "group": "Edge Neural Chuẩn (0đ · Online)",
+        "label": "👨 Nam Minh · Trầm ấm",
+        "group": "🎙️ Giọng Có Sẵn (Mặc định)",
         "tts_engine": "edge_tts",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "-2%",
@@ -185,8 +185,8 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     # Offline Piper fallback
     {
         "id": "piper_vais1000",
-        "label": "Piper · VAIS1000 Dự Phòng (Offline)",
-        "group": "Piper Offline (Dự phòng khi mất mạng)",
+        "label": "Piper · Dự phòng Offline",
+        "group": "⚙️ Dự phòng khi mất mạng",
         "tts_engine": "piper_tts",
         "piper_model": "vi_VN-vais1000-medium",
         "piper_length_scale": 0.96,
