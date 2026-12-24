@@ -3385,7 +3385,7 @@ def generate_longform_chapter_script(
     chap_desc_lines: list[str] = []
     flexible_v3 = plan.get("flexible_audio_version") == 3
     protected = original_speech_windows(plan, keep_original_speech_for_coverage)
-    frames_per_chap = 4 if (eff_pacing in ("fast", "turbo", "nonstop") or vp_prof.get("tight_pacing")) else (3 if n_chap <= 4 else 2)
+    frames_per_chap = 6 if (eff_pacing in ("fast", "turbo", "nonstop") or vp_prof.get("tight_pacing")) else (4 if n_chap <= 4 else 3)
     for ch in chapters_plan:
         ch_idx = int(ch.get("index") or 1)
         ch_st = float(ch.get("start_sec") or 0.0)
@@ -3408,7 +3408,9 @@ def generate_longform_chapter_script(
         chap_desc_lines.append(f"- Chương {ch_idx} ({ch_st:.0f}s -> {ch_en:.0f}s | {len(ch_segs)} shot){clip_tag}{speech_cue_tag}")
 
         if ch_segs:
-            if ch_span_s >= 35.0 or frames_per_chap >= 4:
+            if frames_per_chap >= 6:
+                ratios = [0.06, 0.24, 0.44, 0.64, 0.82, 0.94]
+            elif ch_span_s >= 35.0 or frames_per_chap >= 4:
                 ratios = [0.08, 0.34, 0.62, 0.86]
             elif frames_per_chap == 3:
                 ratios = [0.16, 0.50, 0.84]
@@ -3751,6 +3753,9 @@ def generate_longform_chapter_script(
             "  * KỂ CHUYỆN & CALLBACK (KHÔNG TƯỜNG THUẬT KHÔ): Tránh câu mô tả máy móc kiểu 'Mọi người đang ngồi ăn uống…', 'Sau đó chúng tôi di chuyển…', 'Khung hình tiếp theo…' và tránh lặp cấu trúc 'tưởng… ai ngờ…'. Khi hợp ngữ cảnh, có thể cài chi tiết ở chương đầu và callback nhẹ ở chương sau (setup → punchline → callback), không bịa sự kiện ngoài hình ảnh/brief.\n"
             "  * CHỐNG LẶP CHI TIẾT & VĂN MẪU AI: Mỗi chi tiết cụ thể từ Brief/ảnh (mốc giờ, màu trang phục, đồ uống, đạo cụ trò chơi, deep talk…) chỉ nhắc tối đa 1 lần (cộng tối đa 1 callback ngắn ở chương cuối). CẤM câu mồi sáo rỗng kiểu AI ('Cú quay xe thật sự nằm ở…', 'Khoan yên bình, … mới làm cả phòng đứng hình', 'Khoan nghỉ, tới lượt … mới lộ…', 'ngồi xuống đây mới lộ bản chất thật', 'tâm sự rất thật'). Ưu tiên nói gọn, đời, duyên thay vì nhồi đủ số câu.\n"
             "  * Cho phép câu phản ứng ngắn 1–3 từ có ngữ cảnh thật (VD: 'Ừ.', 'Khoan.', 'Muộn rồi.') để tạo nhịp tự nhiên; cấm câu đệm rỗng không liên quan.\n"
+            "  * CHỐT CHẶN VẬT THỂ & ĐỒ ĂN: Chỉ gọi đúng tên món ăn, đồ uống hoặc đạo cụ khi thấy RÕ trong khung hình; nếu mờ/không chắc giữa bia, trà, nước ngọt hay nước chấm thì gọi chung tự nhiên ('ly nước', 'đồ ăn khuya', 'đồ trên bàn'), CẤM đoán mò tên sai lệch.\n"
+            "  * KHÓA TÊN NHÂN VẬT: CẤM tự bịa hoặc gọi tên riêng của người không có trong `dialogue_cast` / Brief; không chắc ai thì gọi 'cả hội', 'mọi người', 'bạn này'.\n"
+            "  * BÁM SÁT ĐỔI BỐI CẢNH (CHỐNG TRÔI THOẠI): Đọc kỹ toàn bộ khung hình từ đầu tới cuối chương (nhất là 2 ảnh cuối). Nếu chương chuyển bối cảnh (VD: từ phòng/đêm sang ngoài đường/sáng hôm sau), các lượt cuối BẮT BUỘC xoay sang cảnh mới đó thay vì tiếp tục bình luận cảnh cũ.\n"
             '  * Một người có thể dẫn nhiều lượt liên tiếp. Hai người không nói lặp ý nhau. Đặt mã người nói trong speaker và giữ text chỉ gồm lời đọc.\n'
         )
         if guests:

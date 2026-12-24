@@ -165,6 +165,15 @@ class TestVibe3Upgrade(unittest.TestCase):
         self.assertNotIn("1f389", lf.CURATED_LOTTIE_STICKERS)
         self.assertFalse(any("1f389" in row[0] for row in lf._BUILTIN_REACTION_SEEDS))
 
+    def test_scene_grounding_and_idiom_translation_prompts(self):
+        lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn("frames_per_chap = 6 if", lf_src)
+        self.assertIn("CHỐT CHẶN VẬT THỂ & ĐỒ ĂN", lf_src)
+        self.assertIn("KHÓA TÊN NHÂN VẬT", lf_src)
+        self.assertIn("BÁM SÁT ĐỔI BỐI CẢNH", lf_src)
+        sd_src = (ROOT / "scripts" / "style_dna.py").read_text(encoding="utf-8")
+        self.assertIn("Translate idioms, slang, and jokes by MEANING", sd_src)
+
     def test_new_speaker_badge_styles_wired(self):
         for s in ("voice_island", "discord_ring", "cutout_pop_card", "auto_mix"):
             self.assertIn(s, lf.SPEAKER_BADGE_STYLES)

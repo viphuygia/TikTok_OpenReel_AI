@@ -621,8 +621,12 @@ def translate_srt_lines_to_english(
             for i in range(0, len(missing), 45):
                 batch = missing[i : i + 45]
                 prompt = (
-                    "Translate each Vietnamese video subtitle line below into concise, natural conversational English "
+                    "Translate each Vietnamese vlog subtitle line below into concise, natural conversational English "
                     "(aim for 4-10 words per line so it reads comfortably as a video subtitle). "
+                    "Translate idioms, slang, and jokes by MEANING rather than literally "
+                    "(e.g. 'rồng rắn' -> 'in a line', 'lồng lộn' -> 'all glammed up', 'nói chuyện đời' -> 'deep chat', "
+                    "'bốc bài' -> 'draw a card', 'mất hình tượng' -> 'losing all dignity'). "
+                    "Keep Vietnamese person names unchanged. "
                     f"Return ONLY a JSON array of strings of exact length {len(batch)} matching order 1-to-1.\n\n"
                     f"Input lines:\n{json.dumps(batch, ensure_ascii=False)}"
                 )

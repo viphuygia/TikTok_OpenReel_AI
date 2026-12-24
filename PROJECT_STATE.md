@@ -1,7 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Phóng To `voice_island`/`discord_ring`, Nâng Cấp `auto_mix` 4 Kiểu & Dọn Dropdown**: `voice_island` (`160px` 16:9 / `122px` 9:16), `discord_ring` (`176px` 16:9 / `145px` 9:16); `auto_mix` trộn đủ 4 kiểu tôn ảnh (`voice_island`, `discord_ring`, `cutout_pop_card`, `speaker_pop_moments`); ẩn 3 kiểu cũ khỏi dropdown UI (giữ fallback backend) (`VlogSpeakerBadge ui_v: 8`, `cue_version: 41`).
+> **Cập nhật lần cuối:** 2026-12-24 · **Khớp Cảnh & Dịch Phụ Đề Tự Nhiên**: Tăng ảnh mẫu mỗi chương `4 → 6` (`[0.06..0.94]`), thêm 3 chốt chặn prompt (cấm đoán mò đồ ăn/vật thể, khóa tên ngoài `dialogue_cast`, bám sát đổi bối cảnh đêm→sáng), và dịch phụ đề Anh theo nghĩa thành ngữ/tiếng lóng.
+
+---
+
+## Khớp Cảnh & Dịch Phụ Đề Tự Nhiên (`longform_vlog.py`, `style_dna.py`)
+
+- **Tăng keyframe mẫu cho AI Vision:** `frames_per_chap` tăng `4 → 6` cho nhịp nhanh (`ratios = [0.06, 0.24, 0.44, 0.64, 0.82, 0.94]`), `3 → 4` cho chương thường, giúp AI thấy rõ các pha chuyển bối cảnh cuối chương (VD: phòng đêm → đường phố/ăn sáng hôm sau).
+- **3 chốt chặn kịch bản đối thoại:** Chốt chặn vật thể/đồ ăn (không đoán mò đồ không rõ), khóa cứng tên trong `dialogue_cast` (cấm bịa tên lạ), và bắt buộc xoay câu cuối sang bối cảnh mới khi đổi cảnh.
+- **Dịch phụ đề Anh theo nghĩa tự nhiên (`style_dna.py`):** Thêm hướng dẫn dịch thành ngữ/slang Việt theo ngữ cảnh thay vì dịch sát từng chữ.
 
 ---
 
