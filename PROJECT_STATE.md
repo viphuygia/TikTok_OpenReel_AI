@@ -12,7 +12,7 @@
 - **Chống sticker/mũi tên che mặt (`longform_vlog.py`):** Ép `center-*`/`mid-*` → `top-left`/`top-right` cho contextual stickers; đổi mặc định `showArrow` thành `False` (chỉ bật khi `variant == "pointer"` ngoài vùng mặt trung tâm `30..70% × 18..65%`); cho `dir_lottie` né thêm `speaker_busy`.
 - **Mở lại badge nhân vật đầu clip (`longform_vlog.py`):** Giữ nguyên `card_blocked` cho sticker/FX; truyền `speaker_card_blocked` riêng (`side_blocked`) vào `_speaker_turn_sticker_windows()` để Chapter Card bên trái không chặn nhân vật bên phải và giảm trống nhân vật đầu video.
 - **Tăng độ phủ thoại `nonstop` (`longform_vlog.py`):** `blocks_per_chap: 12 → 14`, `word_multiplier: 3.45 → 4.0` (`PACING_PRESET_OVERRIDES["nonstop"]`).
-- **Kiểm thử:** `py_compile`, `node --check`, `npx tsc --noEmit`, `30/30` tests OK (`test_pipeline_smoke.py` + `test_vibe3_upgrade.py`).
+- **Kiểm thử:** `py_compile`, `node --check`, `npx tsc --noEmit`, `31/31` tests OK (`test_pipeline_smoke.py` + `test_vibe3_upgrade.py`); đã tăng `cue_version: 36 → 37` và thêm `_fill_photo_card_aspects()` backfill tỉ lệ cho ảnh cũ (khớp SFX/Remotion). `playwright-cli`: `0 console errors`, `hasAutoOpt: true`, `hasNowrapBtn: true` (ghi nhận `scrollW: 460` ở trang ngoài tại `390/320px` — ngoài phạm vi sửa).
 
 ---
 

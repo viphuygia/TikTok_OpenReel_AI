@@ -125,6 +125,18 @@ class TestVibe3Upgrade(unittest.TestCase):
         self.assertEqual(prof["blocks_per_chap"], 14)
         self.assertAlmostEqual(prof["word_multiplier"], 4.0)
 
+    def test_fill_photo_card_aspects_and_cue_version(self):
+        import tempfile
+        from pathlib import Path as _P
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as td:
+            p = _P(td) / "portrait.jpg"
+            Image.new("RGB", (600, 900), (10, 20, 30)).save(p)
+            filled = web_app._fill_photo_card_aspects([{"id": "x1", "filename": "portrait.jpg", "aspect": 0.0}], _P(td))
+            self.assertAlmostEqual(filled[0]["aspect"], 600 / 900, places=3)
+        app_src = (ROOT / "scripts" / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn('"cue_version": 37', app_src)
+
 
 if __name__ == "__main__":
     unittest.main()
