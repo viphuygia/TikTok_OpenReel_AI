@@ -11001,16 +11001,24 @@ def render_longform_ffmpeg_vlog(
                         from gpu_video import cut_command
                         accelerated = cut_command(cmd, ffprobe_bin, cand_p, target_w, target_h)
                         if accelerated:
+                            seg_out.unlink(missing_ok=True)
                             try:
-                                trial = _run_cancellable_subprocess(accelerated, cancel_event=cancel_event, timeout=600)
+                                trial = _run_cancellable_subprocess(accelerated, cancel_event=cancel_event, timeout=120)
                             except subprocess.TimeoutExpired:
                                 trial = None
+                                seg_out.unlink(missing_ok=True)
                             if trial and trial.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
                                 gpu_runtime.report("Cắt cảnh", "NVDEC + CUDA + NVENC")
                                 return True, ""
                             gpu_cut_failed.set()
                             gpu_runtime.report("Cắt cảnh", "CPU + NVENC")
-                    proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, timeout=600)
+                    seg_out.unlink(missing_ok=True)
+                    try:
+                        proc = _run_cancellable_subprocess(cmd, cancel_event=cancel_event, timeout=120)
+                    except subprocess.TimeoutExpired:
+                        seg_out.unlink(missing_ok=True)
+                        err_msg = f"FFmpeg timeout 120s ({a_codec})"
+                        continue
                     if proc.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 1024:
                         return True, ""
                     err_msg = (proc.stderr or proc.stdout or "").strip()[-400:]
@@ -11117,8 +11125,11 @@ def render_longform_ffmpeg_vlog(
             merged_video = tmp_path / f"merged_raw{_rb_ext}"
             shutil.copy2(Path(reuse_base_video_path), merged_video)
         else:
+            import gc as _gc_pre
+            _gc_pre.collect()
             merged_video = tmp_path / "merged_raw.mkv"
-            worker_cap = int(rg_limits.get("ffmpeg_workers") or (2 if (max(target_w, target_h) >= 3000 and vcodec_seg == "h264_nvenc") else 3))
+            # Run 4K NVENC segments sequentially (1 worker) to prevent 4 GB VRAM/pipe deadlocks after Remotion.
+            worker_cap = int(rg_limits.get("ffmpeg_workers") or (1 if (max(target_w, target_h) >= 3000 and vcodec_seg == "h264_nvenc") else 2))
             max_workers = min(worker_cap, max(1, total_segs))
             report_resources("FFmpeg · xử lý đoạn video", vcodec_seg, max_workers)
             with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
