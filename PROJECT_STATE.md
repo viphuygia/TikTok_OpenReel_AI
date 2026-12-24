@@ -1,7 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Cắt Đoạn Trực Quan Trong Clip Thô (`skip_ranges`)**: Thanh timeline vạch màu đỏ/vàng + nút `[ Đặt đầu` / `Đặt cuối ]` + tự nhảy qua đoạn bỏ ngay dưới `<video>` trong modal xem clip (không đụng file gốc 4K); lọc Whisper + cắt timeline bằng `_subtract_skip_ranges()`.
+> **Cập nhật lần cuối:** 2026-12-24 · **Phóng To `voice_island`/`discord_ring`, Nâng Cấp `auto_mix` 4 Kiểu & Dọn Dropdown**: `voice_island` (`160px` 16:9 / `122px` 9:16), `discord_ring` (`176px` 16:9 / `145px` 9:16); `auto_mix` trộn đủ 4 kiểu tôn ảnh (`voice_island`, `discord_ring`, `cutout_pop_card`, `speaker_pop_moments`); ẩn 3 kiểu cũ khỏi dropdown UI (giữ fallback backend) (`VlogSpeakerBadge ui_v: 8`, `cue_version: 41`).
+
+---
+
+## Phóng To `voice_island`/`discord_ring`, `auto_mix` 4 Kiểu & Dọn Dropdown
+
+- **Phóng to rõ mặt (`VlogSpeakerBadge.tsx`):** `voice_island` (`78 → 160px` 16:9, `70 → 122px` 9:16, `islandH: 62 → 80px`); `discord_ring` (`124 → 176px` 16:9, `110 → 145px` 9:16, `ringSz: 112 → 152px`).
+- **Nâng cấp `auto_mix` (`longform_vlog.py`):** Trộn đủ 4 kiểu tôn ảnh nhân vật (bỏ 3 kiểu cũ): lượt thường xoay vòng `voice_island` / `discord_ring` theo nhân vật, câu chốt xoay vòng `cutout_pop_card` / `speaker_pop_moments` (bật ra từ mép!).
+- **Dọn dropdown UI (`index.html`):** Gỡ 3 option cũ (`arrow_handdrawn`, `comic_dots`, `peek_edge`), đặt `auto_mix` làm mặc định và tự map config cũ sang `auto_mix`; giữ nguyên fallback backend.
+- **Đồng bộ cache:** `VlogSpeakerBadge ui_v: 7 → 8`, `cue_version: 40 → 41` (đã xác nhận xóa sạch `1f389.webp` trong `0f2172b`).
 
 ---
 

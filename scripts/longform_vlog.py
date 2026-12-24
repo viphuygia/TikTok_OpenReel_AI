@@ -8816,15 +8816,20 @@ def render_vlog_remotion_overlays(
             turn_windows = _speaker_turn_sticker_windows(plan, speaker_windows, moments, side_blocked=speaker_card_blocked)
             for slot, windows in turn_windows.items():
                 if windows:
+                    slot_turn_style = (
+                        ("voice_island" if slot % 2 == 0 else "discord_ring")
+                        if eff_badge_style == "auto_mix"
+                        else turn_style_name
+                    )
                     _render_one(
                         "VlogSpeakerBadge",
                         {
-                            "name": names[slot], **vis_pair[slot], "badgeStyle": turn_style_name,
+                            "name": names[slot], **vis_pair[slot], "badgeStyle": slot_turn_style,
                             "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 7,
+                            "ui_v": 8,
                         },
-                        f"speaker_turn_{slot}_{turn_style_name}.webm", windows[0][0], 2.8, loop_windows=windows,
+                        f"speaker_turn_{slot}_{slot_turn_style}.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
             reactions = {"reaction": "cat", "comeback": "shiba", "punchline": "capybara"}
             playful = vd.get("content_vibe") in ("pov_comedy", "vlog_genz") and sticker_density != "off"
@@ -8834,18 +8839,23 @@ def render_vlog_remotion_overlays(
                 lead = event["lead_sec"]
                 motion = event["motion"]
                 reaction = ("duck" if motion == "reaction" and index % 2 else reactions.get(motion)) if playful else None
+                evt_moment_style = (
+                    ("cutout_pop_card" if index % 2 == 0 else SPARSE_SPEAKER_BADGE_STYLE)
+                    if eff_badge_style == "auto_mix"
+                    else moment_style_name
+                )
                 file_key = f"{slot}_{motion}_{reaction or 'plain'}_{duration:.3f}_{lead:.3f}".replace(".", "_")
                 _render_one(
                     "VlogSpeakerBadge",
                     {
                         "name": names[slot], "emoji": "🎙️",
-                        **vis_pair[slot], "badgeStyle": moment_style_name, "side": ("left", "right")[slot % 2],
+                        **vis_pair[slot], "badgeStyle": evt_moment_style, "side": ("left", "right")[slot % 2],
                         "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 7,
+                        "ui_v": 8,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
-                    f"speaker_pop_{moment_style_name}_{file_key}.webm", event["start_sec"], duration,
+                    f"speaker_pop_{evt_moment_style}_{file_key}.webm", event["start_sec"], duration,
                 )
             return overlays
 

@@ -135,7 +135,7 @@ class TestVibe3Upgrade(unittest.TestCase):
             filled = web_app._fill_photo_card_aspects([{"id": "x1", "filename": "portrait.jpg", "aspect": 0.0}], _P(td))
             self.assertAlmostEqual(filled[0]["aspect"], 600 / 900, places=3)
         app_src = (ROOT / "scripts" / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 40', app_src)
+        self.assertIn('"cue_version": 41', app_src)
 
     def test_overlay_anti_clutter_wiring(self):
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
@@ -173,8 +173,10 @@ class TestVibe3Upgrade(unittest.TestCase):
         for s in ("voice_island", "discord_ring", "cutout_pop_card"):
             self.assertIn(f"badgeStyle === '{s}'", tsx_src)
         html_src = (ROOT / "scripts" / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
-        for s in ("voice_island", "discord_ring", "cutout_pop_card", "auto_mix"):
+        for s in ("voice_island", "discord_ring", "cutout_pop_card", "auto_mix", "speaker_pop_moments"):
             self.assertIn(f'value="{s}"', html_src)
+        for old_s in ('value="arrow_handdrawn"', 'value="comic_dots"', 'value="peek_edge"'):
+            self.assertNotIn(old_s, html_src)
 
 
 if __name__ == "__main__":

@@ -259,22 +259,22 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   }
 
   if (badgeStyle === 'voice_island') {
-    const islandH = isLandscape ? 62 : 56;
-    const visualSz = isLandscape ? 78 : 70;
+    const islandH = isLandscape ? 80 : 68;
+    const visualSz = isLandscape ? 160 : 122;
     const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.16)));
     const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
     const enterP = interpolate(frame, [0, fadeF], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic) });
     const exitP = interpolate(frame, [fadeOutStart, durationInFrames], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
     const alpha = enterP * exitP;
-    const slideX = interpolate(enterP, [0, 1], [isRight ? 36 : -36, 0]);
+    const slideX = interpolate(enterP, [0, 1], [isRight ? 44 : -44, 0]);
     const eqBars = [0, 1, 2, 3, 4].map((bi) => 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(phase * 3.5 + bi * 1.15)));
-    const islandFont = Math.round(isLandscape ? (nameLen > 12 ? 19 : 22) : (nameLen > 12 ? 17 : 19));
+    const islandFont = Math.round(isLandscape ? (nameLen > 12 ? 23 : 27) : (nameLen > 12 ? 19 : 22));
     return (
       <AbsoluteFill style={{ pointerEvents: 'none' }}>
         <div
           style={{
             position: 'absolute',
-            bottom: isLandscape ? '18%' : '30%',
+            bottom: isLandscape ? '17%' : '29%',
             [isRight ? 'right' : 'left']: isRight && !isLandscape ? '11%' : '3.5%',
             display: 'flex',
             alignItems: 'center',
@@ -291,13 +291,13 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
               display: 'flex',
               alignItems: 'center',
               flexDirection: isRight ? 'row-reverse' : 'row',
-              gap: 10,
-              paddingLeft: isRight ? 18 : Math.round(visualSz * 0.72),
-              paddingRight: isRight ? Math.round(visualSz * 0.72) : 18,
+              gap: 12,
+              paddingLeft: isRight ? 22 : Math.round(visualSz * 0.76),
+              paddingRight: isRight ? Math.round(visualSz * 0.76) : 22,
               borderRadius: 999,
               background: 'rgba(10, 14, 24, 0.88)',
-              border: `2px solid ${accentColor}`,
-              boxShadow: `0 12px 28px rgba(0,0,0,0.52), 0 0 16px ${accentColor}44`,
+              border: `2.5px solid ${accentColor}`,
+              boxShadow: `0 14px 32px rgba(0,0,0,0.56), 0 0 20px ${accentColor}4A`,
               backdropFilter: 'blur(8px)',
               position: 'relative',
               overflow: 'visible',
@@ -306,15 +306,15 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
             <div
               style={{
                 position: 'absolute',
-                [isRight ? 'right' : 'left']: -Math.round(visualSz * 0.24),
-                bottom: -2,
+                [isRight ? 'right' : 'left']: -Math.round(visualSz * 0.20),
+                bottom: -6,
                 width: visualSz,
                 height: visualSz,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 overflow: 'visible',
-                filter: 'drop-shadow(0 5px 10px rgba(0,0,0,0.65))',
+                filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.68))',
               }}
             >
               {renderSpeakerVisual(visualSz)}
@@ -326,7 +326,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
                 fontSize: islandFont,
                 color: '#FFFFFF',
                 whiteSpace: 'nowrap',
-                maxWidth: isLandscape ? 230 : 175,
+                maxWidth: isLandscape ? 280 : 210,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 letterSpacing: 0.2,
@@ -334,12 +334,12 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
             >
               {safeName || name}
             </span>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2.5, height: 22, flexShrink: 0 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, height: isLandscape ? 28 : 24, flexShrink: 0 }}>
               {eqBars.map((val, bi) => (
                 <div
                   key={bi}
                   style={{
-                    width: 3.5,
+                    width: isLandscape ? 4.5 : 3.5,
                     height: `${Math.round(28 + val * 72)}%`,
                     borderRadius: 99,
                     background: `linear-gradient(180deg, #FFFFFF, ${accentColor})`,
@@ -354,8 +354,8 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   }
 
   if (badgeStyle === 'discord_ring') {
-    const ringSz = isLandscape ? 112 : 98;
-    const visualSz = isLandscape ? 124 : 110;
+    const ringSz = isLandscape ? 152 : 126;
+    const visualSz = isLandscape ? 176 : 145;
     const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.16)));
     const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
     const enterP = interpolate(frame, [0, fadeF], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.back(1.3)) });

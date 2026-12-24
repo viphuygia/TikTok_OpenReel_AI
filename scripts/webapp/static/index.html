@@ -1273,14 +1273,11 @@
               <div>
                 <label for="auto-speaker-badge-style" class="block text-[11px] text-zinc-200 font-medium mb-1">✨ Hiệu ứng nhân vật khi nói</label>
                 <select id="auto-speaker-badge-style" onchange="selectVlogSpeakerBadgeStyle()" aria-describedby="auto-speaker-badge-help" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100">
-                  <option value="arrow_handdrawn" selected>🖍️ Mũi tên vẽ tay (Sticker động + Tên nghiêng + Mũi tên trỏ)</option>
-                  <option value="comic_dots">💬 Tối giản + 3 chấm thoại (Sticker động + Sóng chấm nhỏ)</option>
-                  <option value="peek_edge">👀 Ló đầu từ mép màn hình (Sticker trượt ló bên mép)</option>
-                  <option value="speaker_pop_moments">✨ Bật mép đúng câu · Chỉ vài lần</option>
-                  <option value="voice_island">🏝️ Dynamic Island (Sóng âm gọn · Rõ người nói)</option>
+                  <option value="auto_mix" selected>🎲 Tự trộn 4 kiểu nổi bật (Island + Discord + Thẻ + Bật mép)</option>
+                  <option value="voice_island">🏝️ Dynamic Island (Sóng âm · Sticker lớn rõ mặt)</option>
                   <option value="discord_ring">🎧 Vòng sáng Discord / Podcast (Phát sáng theo nhịp)</option>
                   <option value="cutout_pop_card">🃏 Thẻ nhân vật bật tia sáng (Hợp hài / GenZ)</option>
-                  <option value="auto_mix">🎲 Tự đổi theo nhịp (Island + Thẻ câu chốt)</option>
+                  <option value="speaker_pop_moments">✨ Bật mép đúng câu · Chỉ vài lần</option>
                   <option value="off">🚫 Tắt hiệu ứng nhân vật</option>
                 </select>
                 <p id="auto-speaker-badge-help" class="mt-1 text-[11px] text-zinc-400" role="status"></p>
@@ -12609,7 +12606,8 @@
       setVal('auto-speaker-b-sticker', cfg.speaker_b_sticker || '');
       updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
       updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), cfg.speaker_b_sticker || '');
-      setVal('auto-speaker-badge-style', cfg.speaker_badge_style || 'arrow_handdrawn');
+      const _rawSpkStyle = cfg.speaker_badge_style || 'auto_mix';
+      setVal('auto-speaker-badge-style', ['arrow_handdrawn', 'comic_dots', 'peek_edge'].includes(_rawSpkStyle) ? 'auto_mix' : _rawSpkStyle);
       syncVlogSpeakerBadgeHelp();
       if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
       setVal('auto-sfx-level', cfg.sfx_level);
@@ -14884,7 +14882,7 @@
         : style.value === 'cutout_pop_card'
         ? 'Bật mép bình thường + thẻ nhân vật viền trắng bật tia sáng ở các câu chốt/cà khịa.'
         : style.value === 'auto_mix'
-        ? 'Lượt thường dùng Dynamic Island gọn nhẹ, câu chốt tự bật thẻ nhân vật viền trắng nổi bật.'
+        ? 'Trộn đủ 4 kiểu tôn rõ ảnh nhân vật custom: Dynamic Island + Vòng sáng Discord (lượt thường), xen kẽ Thẻ tia sáng + Bật mép đúng câu (câu chốt).'
         : isPop
         ? 'Sticker bật từ giữa cạnh trái ở vài câu đáp nổi bật. ' + (dialogue ? '' : 'Hợp nhất với Đối thoại / Tung hứng. ')
           + 'Nếu bản giọng cũ thiếu mốc người nói, app tạo lại giọng theo lời thoại đã lưu.'
