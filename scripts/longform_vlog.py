@@ -1270,6 +1270,34 @@ VIBE_STORY_ARCS: dict[str, str] = {
 }
 
 
+HOOK_FORMULAS: tuple[tuple[str, str], ...] = (
+    (
+        "flash_forward",
+        "FLASH-FORWARD (KẾT QUẢ TRƯỚC): Mở 3 giây đầu bằng cao trào/cảnh hài nhất rồi tua ngược về đầu buổi (VD: 'Mới vài tiếng trước tụi tui còn chỉn chu lắm...').",
+    ),
+    (
+        "countdown",
+        "COUNTDOWN (ĐẾM NGƯỢC ÁP LỰC): Mở bằng mốc đếm ngược tới giờ G (VD: 'Còn đúng 2 tiếng tới giờ tiệc mà phòng vẫn như bãi chiến trường!').",
+    ),
+    (
+        "ranking",
+        "RANKING / BÓC PHỐT: Mở bằng lời hứa xếp hạng/bóc 3 pha đáng nhớ nhất (VD: '3 pha khó đỡ nhất đêm nay — pha cuối không ai ngờ tới!').",
+    ),
+    (
+        "cold_banter",
+        "ĐỐI ĐÁP NGAY GIÂY 0: Mở thẳng bằng 1 câu hỏi xoáy hoặc cà khịa giữa 2 nhân vật trước khi nói tới bối cảnh.",
+    ),
+)
+
+
+def pick_hook_formula(content_vibe: str = "", seed: str = "") -> tuple[str, str]:
+    """Deterministically rotate opening hook formulas across projects/vibes."""
+    import hashlib as _hf
+    key = f"{str(content_vibe or '').strip().lower()}|{str(seed or '').strip()}"
+    digest = int(_hf.md5(key.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
+    return HOOK_FORMULAS[digest % len(HOOK_FORMULAS)]
+
+
 def get_vibe_lottie_ids(content_vibe: str | None, limit: int = 52) -> list[str]:
     key = str(content_vibe or "pov_comedy").strip()
     groups = VIBE_LOTTIE_GROUPS.get(key, ("comedy_meme", "party_social"))
@@ -3524,15 +3552,20 @@ def generate_longform_chapter_script(
                 "vào đúng điểm nhấn hài/bất lực/mở lời (~1 thẻ mỗi 2 câu để giọng sống động rõ rệt, KHÔNG bịa thẻ khác ngoài 3 thẻ này).\n"
             )
     _vibe_arc = VIBE_STORY_ARCS.get(str(content_vibe or "pov_comedy").strip(), VIBE_STORY_ARCS["pov_comedy"])
+    _hook_key, _hook_guide = pick_hook_formula(str(content_vibe or ""), f"{topic}|{str(clip_names_summary if 'clip_names_summary' in locals() else '')}|{eff_pacing}")
     _stk_ids_txt = ", ".join(get_vibe_lottie_ids(content_vibe, limit=52))
     extra_teaser_rules += (
+        f"- CÔNG THỨC MỞ BÀI KHÁC BIỆT (`{_hook_key}`): {_hook_guide}\n"
+        "- KÈO GIỮ CHÂN XUYÊN SUỐT (OPEN LOOP): Ngay mở đầu đặt ra 1 câu hỏi hoặc kèo vui cụ thể (VD: 'Ai tỉnh táo tới cuối?', 'Kèo nào làm cả hội vỡ trận?'), nhắc lại nhẹ ở giữa video, và CHỐT đáp án thật ở cuối kèm câu hỏi rủ người xem bình luận.\n"
+        "- CẤM TIÊU ĐỀ / PHỤ ĐỀ KHUÔN MẪU LẶP LẠI: TUYỆT ĐỐI tránh lặp các cụm sáo như 'từ sang chảnh tới hết cứu', 'quay xe tại phòng', 'hơi bất ổn', 'không thể tin nổi', 'một ngày đáng nhớ', 'chưa dừng lại ở đó'. Hãy viết `video_title`, `video_subtitle`, `chapter_subtitle` và tóm tắt lời thoại giàu cảm xúc, mang giọng kể thật của nhóm bạn.\n"
+        "- BIỂU CẢM GIỌNG ĐỌC RÕ RỆT: Chủ động gắn `\"emotion\"` đa dạng (`excited`, `amused`, `surprised`, `sigh`, `dramatic`, `chill`) theo từng câu — tránh để đa số câu rơi vào `neutral`. Dùng tự nhiên dấu `!`, `?`, `...` và thán từ đời thường ('Ủa trời ơi!', 'Thôi xong rồi...', 'Khoan đã nha!') để giọng đọc lên xuống có hồn.\n"
         f"- CẤU TRÚC KỂ CHUYỆN THEO VIBE ({content_vibe}): {_vibe_arc}\n"
         "- NHỊP THOẠI PING-PONG TỰ NHIÊN: Xen kẽ câu dẫn 12–16 từ với câu ngắt lời/chốt siêu ngắn 2–5 từ (VD: \"Ủa alo?\", \"Thôi xong!\", \"Nghe mùi xui\"). "
         "Tránh văn mẫu AI lặp lại (\"tưởng... ai ngờ...\", \"không thể tin nổi\", \"một ngày đáng nhớ\", \"chưa dừng lại ở đó\").\n"
         "- ĐẠO DIỄN STICKER ĐỘNG, CHỮ BAY & SFX TREND (TRỰC TIẾP TRONG `narration_blocks`, 0 LƯỢT AI THÊM):\n"
-        f"  * Với khoảng 50–70% lượt thoại thú vị/phản ứng/chốt miếng, gắn `\"sticker_id\"` ĐÚNG NGỮ CẢNH từ danh sách: [{_stk_ids_txt}]. "
+        f"  * Chỉ gắn `\"sticker_id\"` khi THẤY RÕ 1 hành động/vật thể/cảm xúc cụ thể từ danh sách: [{_stk_ids_txt}] (khoảng 40–60% lượt đắt giá; THÀ ÍT MÀ ĐÚNG còn hơn rải emoji chung chung như mặt cười/kính râm lạc quẻ). "
         "KHÔNG chọn mặt ngủ hay sticker lạc quẻ với cảnh đang quay.\n"
-        "  * Với khoảng 35–50% lượt thoại đắt giá (setup/punchline/reaction), gắn `\"pop_text\"` (2–5 từ tiếng Việt bắt trend, VD: \"MẤT HÌNH TƯỢNG!\", \"CỨU TUI!\", \"TOANG RỒI!\", \"Ủa alo??\", \"ĐỈNH NÓC!\").\n"
+        "  * Với khoảng 30–45% lượt thoại đắt giá (setup/punchline/reaction), gắn `\"pop_text\"` (2–5 từ tiếng Việt bắt trend, VD: \"MẤT HÌNH TƯỢNG!\", \"CỨU TUI!\", \"TOANG RỒI!\", \"Ủa alo??\", \"ĐỈNH NÓC!\").\n"
         "  * Tùy chọn `\"sfx_mood\"`: chọn 1 trong [\"boing\", \"cricket\", \"record_scratch\", \"vine_boom\", \"suspense_sting\", \"dramatic_boom\", \"clock_tick\", \"camera_shutter\", \"sparkle_chime\"] khi thật sự khớp câu đắt giá.\n"
         "  * Tối đa 1–2 lượt cao trào cả video, có thể gắn `\"mood_meter\": {\"label\": \"ĐỘ BẤT ỔN\", \"percent\": 96, \"sticker_id\": \"fire\"}` (nhãn 2–4 từ hợp cảnh).\n"
     )
@@ -5479,15 +5512,27 @@ def build_longform_voice_and_srt(
     )
     _vieneu_auto_tag_countdown = 0
     _voice_engine_counts: dict[str, int] = {"vieneu": 0, "f5": 0, "edge": 0, "piper": 0}
-    _VIENEU_EMOTION_PARAMS: dict[str, tuple[float, float]] = {
-        "chill": (0.68, -2.0),
-        "sigh": (0.68, -2.2),
-        "neutral": (0.78, 0.0),
-        "amused": (0.88, 2.0),
-        "excited": (0.88, 2.6),
-        "surprised": (0.92, 3.0),
-        "dramatic": (0.82, -1.2),
-    }
+    _VIENEU_EMOTION_PARAMS: dict[str, tuple[float, float]] = (
+        {
+            "chill": (0.68, -2.0),
+            "sigh": (0.68, -2.4),
+            "neutral": (0.78, 0.0),
+            "amused": (0.85, 1.8),
+            "excited": (0.85, 2.2),
+            "surprised": (0.88, 2.6),
+            "dramatic": (0.82, -1.6),
+        }
+        if str(content_vibe or "").strip() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo")
+        else {
+            "chill": (0.72, -2.2),
+            "sigh": (0.72, -4.0),
+            "neutral": (0.82, 0.0),
+            "amused": (0.92, 4.2),
+            "excited": (0.95, 5.2),
+            "surprised": (0.98, 6.0),
+            "dramatic": (0.85, -2.8),
+        }
+    )
 
     def _ensure_vieneu_model() -> Any:
         nonlocal vieneu_model, vieneu_unavailable
@@ -7877,7 +7922,10 @@ def render_vlog_remotion_overlays(
     main_st = float(main_win[0])
     main_en = float(main_win[1])
     intro_start = round(main_st + 0.2, 2)
-    intro_dur = 4.5
+    _fast_intro = str(vd.get("content_vibe") or "").strip() in (
+        "pov_comedy", "vlog_genz", "creative_internet", "couple_debate", "rpg_quest",
+    ) or str(vd.get("pacing_preset") or "").strip().lower() in ("nonstop", "turbo")
+    intro_dur = 2.4 if _fast_intro else 4.5
     intro_end = (intro_start + intro_dur) if not skip_intro_overlay else main_st
     if not skip_intro_overlay:
         _render_one(

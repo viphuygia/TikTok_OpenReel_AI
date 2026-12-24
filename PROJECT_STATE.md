@@ -1,7 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Khớp Cảnh & Dịch Phụ Đề Tự Nhiên**: Tăng ảnh mẫu mỗi chương `4 → 6` (`[0.06..0.94]`), thêm 3 chốt chặn prompt (cấm đoán mò đồ ăn/vật thể, khóa tên ngoài `dialogue_cast`, bám sát đổi bối cảnh đêm→sáng), và dịch phụ đề Anh theo nghĩa thành ngữ/tiếng lóng.
+> **Cập nhật lần cuối:** 2026-12-24 · **Hook 4 Công Thức, Open Loop, Biểu Cảm VieNeu-TTS & Intro 2.4s**: Rút gọn `intro_dur` (`4.5 → 2.4s` cho vibe nhanh), thêm `HOOK_FORMULAS` (4 kiểu mở bài xoay vòng deterministic), Open Loop giữ chân, cấm tiêu đề/tóm tắt khuôn mẫu, tăng biên độ cảm xúc VieNeu-TTS (`-4.0%..+6.0%`), siết `director_cues` (`cue_version: 42`).
+
+---
+
+## Hook 4 Công Thức, Open Loop, Biểu Cảm VieNeu-TTS & Intro 2.4s
+
+- **Mở bài nhanh & khác biệt (`longform_vlog.py`):** Rút `intro_dur` `4.5s → 2.4s` cho vibe sôi nổi (`pov_comedy`, `vlog_genz`, `creative_internet`, `couple_debate`, `rpg_quest` hoặc `nonstop`/`turbo`); thêm `HOOK_FORMULAS` + `pick_hook_formula()` (`flash_forward`, `countdown`, `ranking`, `cold_banter`).
+- **Kèo giữ chân & đạo diễn sắc hơn (`longform_vlog.py`):** Tiêm Open Loop (đầu → nhắc giữa → chốt cuối kèm câu hỏi mở), cấm tiêu đề/phụ đề khuôn mẫu lặp lại, siết `director_cues` chỉ gắn sticker khi đúng hành động/vật thể rõ.
+- **Biểu cảm giọng VieNeu-TTS rõ hơn (`longform_vlog.py`):** Nâng `_VIENEU_EMOTION_PARAMS` cho vibe sôi nổi lên mức vàng (`amused: +4.2%`, `excited: +5.2%`, `surprised: +6.0%`, `sigh: -4.0%`, `dramatic: -2.8%`); vibe trầm giữ êm tự nhiên.
+- **Đồng bộ cache:** `cue_version: 41 → 42`.
 
 ---
 
