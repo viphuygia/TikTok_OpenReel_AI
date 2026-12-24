@@ -7159,7 +7159,6 @@ _BUILTIN_REACTION_SEEDS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
     ("1f60e.webp", ("ngầu", "tỉnh bơ", "sang", "thảm đỏ", "hoa khôi", "xịn"), "flip_reveal", "reaction"),
     ("1f928.webp", ("ủa", "khoan", "nghi", "lạ", "kỳ", "thật không"), "flip_reveal", "reaction"),
     ("2764_fe0f.webp", ("thương", "yêu", "ấm áp", "gắn kết", "thân", "quý"), "float_drift", "reaction"),
-    ("1f389.webp", ("tiệc", "yep", "chúc mừng", "tăng hai", "vào tiệc", "khai màn"), "bounce_pop", "reaction"),
     ("1f973.webp", ("quẩy", "đêm nay", "xuyên đêm", "sung", "hết mình", "bung"), "bounce_pop", "meme"),
     ("1f485.webp", ("lên đồ", "làm đẹp", "make up", "makeup", "làm tóc", "son", "đầm"), "flip_reveal", "reaction"),
     ("1f483.webp", ("đầm đỏ", "xoay", "tạo dáng", "sảnh", "nhảy", "slay"), "float_drift", "reaction"),

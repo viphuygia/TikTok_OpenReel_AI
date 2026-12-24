@@ -135,7 +135,7 @@ class TestVibe3Upgrade(unittest.TestCase):
             filled = web_app._fill_photo_card_aspects([{"id": "x1", "filename": "portrait.jpg", "aspect": 0.0}], _P(td))
             self.assertAlmostEqual(filled[0]["aspect"], 600 / 900, places=3)
         app_src = (ROOT / "scripts" / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 39', app_src)
+        self.assertIn('"cue_version": 40', app_src)
 
     def test_overlay_anti_clutter_wiring(self):
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
@@ -160,6 +160,10 @@ class TestVibe3Upgrade(unittest.TestCase):
         self.assertEqual(lf._subtract_skip_ranges(0.0, 20.0, [[8.0, 12.0]]), [(0.0, 8.0), (12.0, 20.0)])
         self.assertEqual(lf._subtract_skip_ranges(0.0, 10.0, [[0.0, 2.0], [9.4, 10.0]], min_piece=1.0), [(2.0, 9.4)])
         self.assertEqual(lf._subtract_skip_ranges(0.0, 5.0, [[0.0, 4.5]], min_piece=1.0), [])
+
+    def test_confetti_1f389_excluded_everywhere(self):
+        self.assertNotIn("1f389", lf.CURATED_LOTTIE_STICKERS)
+        self.assertFalse(any("1f389" in row[0] for row in lf._BUILTIN_REACTION_SEEDS))
 
     def test_new_speaker_badge_styles_wired(self):
         for s in ("voice_island", "discord_ring", "cutout_pop_card", "auto_mix"):
