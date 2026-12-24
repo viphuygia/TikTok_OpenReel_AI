@@ -68,6 +68,64 @@ _GFPGAN_LOCK = threading.Lock()
 _GFPGAN_CACHE: "_GfpganEngine | None" = None
 
 
+_MP_LOCK = threading.Lock()
+_MP_LANDMARKER: Any = None
+_MP_INIT_DONE = False
+_MP_TASK_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+_MP_TASK_PATH = _fp.REPO_ROOT / "04_workspace" / "_models" / "face_landmarker.task"
+
+
+def _get_face_landmarker() -> Any:
+    """Lazy-load MediaPipe FaceLandmarker on CPU (0 VRAM) with blendshapes; fail-soft."""
+    global _MP_LANDMARKER, _MP_INIT_DONE
+    if _MP_INIT_DONE:
+        return _MP_LANDMARKER
+    with _MP_LOCK:
+        if _MP_INIT_DONE:
+            return _MP_LANDMARKER
+        _MP_INIT_DONE = True
+        try:
+            if not _MP_TASK_PATH.is_file():
+                _MP_TASK_PATH.parent.mkdir(parents=True, exist_ok=True)
+                r = requests.get(_MP_TASK_URL, timeout=15)
+                if r.status_code == 200 and len(r.content) > 500_000:
+                    _MP_TASK_PATH.write_bytes(r.content)
+            if _MP_TASK_PATH.is_file():
+                from mediapipe.tasks import python as _mp_py
+                from mediapipe.tasks.python import vision as _mp_vis
+                opts = _mp_vis.FaceLandmarkerOptions(
+                    base_options=_mp_py.BaseOptions(model_asset_path=str(_MP_TASK_PATH)),
+                    output_face_blendshapes=True,
+                    num_faces=3,
+                    min_face_detection_confidence=0.45,
+                )
+                _MP_LANDMARKER = _mp_vis.FaceLandmarker.create_from_options(opts)
+        except Exception:
+            _MP_LANDMARKER = None
+        return _MP_LANDMARKER
+
+
+def _analyze_face_expression(cv2: Any, bgr_img: np.ndarray) -> dict[str, float]:
+    """Return eye_blink (0..1) and jaw_open (0..1) via MediaPipe blendshapes (fail-soft)."""
+    out = {"eye_blink": 0.0, "jaw_open": 0.0, "checked": 0.0}
+    lm = _get_face_landmarker()
+    if lm is None or bgr_img is None or bgr_img.size == 0:
+        return out
+    try:
+        import mediapipe as _mp
+        rgb = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB)
+        mp_img = _mp.Image(image_format=_mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))
+        res = lm.detect(mp_img)
+        if not res or not getattr(res, "face_blendshapes", None):
+            return out
+        scores = {b.category_name: float(b.score) for b in res.face_blendshapes[0]}
+        blink = max(scores.get("eyeBlinkLeft", 0.0), scores.get("eyeBlinkRight", 0.0))
+        jaw = scores.get("jawOpen", 0.0)
+        return {"eye_blink": round(blink, 3), "jaw_open": round(jaw, 3), "checked": 1.0}
+    except Exception:
+        return out
+
+
 def _best_photos_dir(project_root: Path) -> Path:
     return Path(project_root) / "05_output" / "best_photos"
 
@@ -531,6 +589,15 @@ def _score_candidate_frame(
     # Penalize motion-blurred faces even if mirror/background lights are sharp
     if face_count > 0 and best_face_lap < 55.0:
         local_score *= 0.55
+
+    # MediaPipe blink / talking-mouth guard (0 VRAM CPU)
+    if face_count > 0 and focus != "fast":
+        expr = _analyze_face_expression(cv2, small)
+        if expr.get("checked"):
+            if expr["eye_blink"] > 0.45:
+                local_score *= 0.45
+            if expr["jaw_open"] > 0.48:
+                local_score *= 0.65
 
     highlight_penalty = min(.22, max(0.,float((gray>=245).mean())-.06)*.85)
     local_score -= highlight_penalty
@@ -1276,7 +1343,14 @@ def _score_fullres_for_peak(cv2: Any, frame: np.ndarray, face_engine: Any) -> fl
                 if fx2 - fx1 >= 8 and fy2 - fy1 >= 8:
                     best_lap = max(best_lap, float(cv2.Laplacian(gray[fy1:fy2, fx1:fx2], cv2.CV_64F).var()))
             if best_lap > 0.0:
-                return best_lap * 0.75 + full_lap * 0.25
+                base_sc = best_lap * 0.75 + full_lap * 0.25
+                expr = _analyze_face_expression(cv2, small)
+                if expr.get("checked"):
+                    if expr["eye_blink"] > 0.45:
+                        base_sc *= 0.40
+                    if expr["jaw_open"] > 0.48:
+                        base_sc *= 0.65
+                return base_sc
     return full_lap
 
 
@@ -1769,8 +1843,9 @@ def extract_best_photos(
                     if picked_fi != fi:
                         raise RuntimeError("Sai thứ tự khung hình HDR.")
                 else:
+                    burst_r = max(3, min(8, int(round(vid_fps * 0.28))))
                     full_frame, picked_fi = _extract_sharpest_near_frame(
-                        cv2,cap,fi,total_frames=total_frames,face_engine=peak_face_eng,radius=0)
+                        cv2, cap, fi, total_frames=total_frames, face_engine=peak_face_eng, radius=burst_r)
                 if full_frame is None:
                     raise RuntimeError("Không đọc lại được frame đã chọn. Giữ nguyên album cũ.")
                 if apply_privacy and (priv_face_eng is not None or priv_plate_eng is not None):

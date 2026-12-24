@@ -1,7 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Voice Mở Đầu `flash_cut`, Dời Badge Đầu Clip, Intro `2.0–2.3s` & Ép Né Giữa Mặt**: Mở lại voice AI đọc `overview_hook` trong `flash_cut` (hạ nhẹ `intro_bgm_v`), dời `start` badge nhân vật ngay sau Chapter Card thay vì hủy, đồng bộ `intro_layout` giữa `16:9` & `9:16` (`0ad7818`), ép `top-center` về rìa (`cue_version: 47`).
+> **Cập nhật lần cuối:** 2026-12-24 · **Tab 7 Ảnh Đẹp (`MediaPipe` + `Micro-Burst`) & Chỉnh Mở Đầu Video**: Cài `mediapipe-1.5.0` (0 VRAM) chặn nhắm mắt/há miệng, bật `Micro-Burst ±0.28s` khi xuất full-res, làm gọn Tab 7 còn 3 Preset 1 chạm + nút `⭐ Video` trên từng ảnh; tăng tốc giọng `overview_hook`, dời `opening_catchphrase` sang Chương 1, sửa `route_tracker` không cắt mép (`cue_version: 48`).
+
+---
+
+## Tab 7 Ảnh Đẹp (`MediaPipe` + `Micro-Burst`) & Chỉnh Mở Đầu Video
+
+- **Chất lượng Tách Ảnh Đẹp (`best_photos.py`):** Cài `mediapipe-1.5.0` trên CPU (`_analyze_face_expression()` dùng blendshapes `eyeBlinkLeft/Right`, `jawOpen` trừ điểm nhắm mắt/há miệng nói) và bật `Micro-Burst ±0.28s` (`burst_r = max(3, min(8, ...))`) khi xuất ảnh full-res.
+- **Giao diện Tab 7 gọn (`index.html`):** Thu gọn thanh dung lượng ổ đĩa thành 1 dòng badge, thêm 3 Preset 1 chạm (`⚡ Nhanh · Local`, `⭐ Đẹp nhất`, `💎 Album 12`), đồng bộ tự động tắt AI Vision khi chọn `Nhanh`, gom cấu hình phụ vào `⚙️ Tùy chọn nâng cao`, thêm nút `⭐ Video` đưa thẳng ảnh vào `photo_cards`, tự cuộn xuống gallery trên mobile.
+- **Mở đầu & `route_tracker` (`longform_vlog.py`, `VlogStickerOverlay.tsx`, `app.py`):** Chuyển `opening_catchphrase` sang câu đầu Chương 1 để giây 0 vào thẳng Hook; chuẩn hóa tốc độ `overview_hook` theo `_fast_vibe`; thêm `boxSizing: 'border-box'` + clamp `maxWidth` cho `route_tracker`; tăng `cue_version: 47 → 48`.
 
 ---
 

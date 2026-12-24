@@ -3608,9 +3608,9 @@ def generate_longform_chapter_script(
     _catchphrase_clean = str(opening_catchphrase or "").strip()[:160]
     if _catchphrase_clean:
         extra_teaser_rules += (
-            f'- CÂU MỞ ĐẦU TREND BẮT BUỘC (CHỈ DÙNG ĐÚNG 1 LẦN): dùng câu "{_catchphrase_clean}" '
-            + ("làm mở đầu tự nhiên cho `overview_hook` rồi nối thẳng vào tình huống chính. " if overview_enabled else "làm mở đầu tự nhiên cho câu đầu tiên Chương 1 rồi nối thẳng vào tình huống chính. ")
-            + "KHÔNG lặp lại câu này ở các chương sau.\n"
+            f'- CÂU CHÀO THƯƠNG HIỆU BẮT BUỘC (CHỈ DÙNG ĐÚNG 1 LẦN Ở CHƯƠNG 1): đặt câu "{_catchphrase_clean}" '
+            "làm câu mở đầu tự nhiên cho câu đầu tiên của Chương 1 (SAU phần Hook/Intro 0-6s, KHÔNG đặt vào `overview_hook` để 3 giây đầu vào thẳng Hook gây tò mò). "
+            "KHÔNG lặp lại câu này ở các chương sau.\n"
         )
     if str(expressive_voice_mode or "vieneu").strip().lower() != "off":
         _serious_emo = bool(
@@ -6232,6 +6232,14 @@ def build_longform_voice_and_srt(
             pcm, p_sr = sf.read(str(t_wav), dtype="float32")
             pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
             if len(pcm_1d) >= 300:
+                if t_ch_idx == 0:
+                    pcm_1d, _ = _normalize_sentence_tempo_pcm(
+                        pcm_1d, int(p_sr), t_disp,
+                        target_wps=(5.25 if _fast_vibe else 4.55),
+                        min_wps=(4.85 if _fast_vibe else 4.0),
+                        max_wps=(5.80 if _fast_vibe else 5.20),
+                        max_factor=(1.28 if _fast_vibe else 1.18),
+                    )
                 if preset_2 is not None or slot_cfgs[0]["engine"] == "f5_tts":
                     pcm_1d = _match_voice_rms(pcm_1d)
                 tdur = len(pcm_1d) / float(sr)
@@ -8944,7 +8952,7 @@ def render_vlog_remotion_overlays(
                         "position": _pc_pos, "variant": "photo_polaroid",
                         "targetX": 50.0, "targetY": 24.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": _pc_dur,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 13,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 14,
                     },
                     f"photo_card_{_pi + 1:02d}.webm", _pc_t, _pc_dur,
                 )

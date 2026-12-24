@@ -136,7 +136,7 @@ class TestVibe3Upgrade(unittest.TestCase):
             filled = web_app._fill_photo_card_aspects([{"id": "x1", "filename": "portrait.jpg", "aspect": 0.0}], _P(td))
             self.assertAlmostEqual(filled[0]["aspect"], 600 / 900, places=3)
         app_src = (ROOT / "scripts" / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 47', app_src)
+        self.assertIn('"cue_version": 48', app_src)
 
     def test_overlay_anti_clutter_wiring(self):
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
@@ -171,6 +171,18 @@ class TestVibe3Upgrade(unittest.TestCase):
         tsx_ov = (ROOT / "remotion_studio" / "src" / "templates" / "vlog" / "VlogStickerOverlay.tsx").read_text(encoding="utf-8")
         for new_f in ("ig_story", "ticket_pass", "magazine_quote", "dual_collage"):
             self.assertIn(f"frameKind === '{new_f}'", tsx_ov)
+
+    def test_best_photos_mediapipe_microburst_and_opening_fixes(self):
+        import best_photos as bp
+        self.assertTrue(callable(bp._analyze_face_expression))
+        bp_src = (ROOT / "scripts" / "best_photos.py").read_text(encoding="utf-8")
+        self.assertIn("burst_r = max(3, min(8", bp_src)
+        lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn("SAU phần Hook/Intro 0-6s, KHÔNG đặt vào `overview_hook`", lf_src)
+        self.assertIn("if t_ch_idx == 0:", lf_src)
+        html_src = (ROOT / "scripts" / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("setBpQuickPreset('best')", html_src)
+        self.assertIn("importProjectPhotoCardFromRaw('05_output/best_photos/'", html_src)
 
     def test_scene_grounding_and_idiom_translation_prompts(self):
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
