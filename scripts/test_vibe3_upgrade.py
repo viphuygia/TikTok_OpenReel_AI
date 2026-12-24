@@ -114,11 +114,12 @@ class TestVibe3Upgrade(unittest.TestCase):
 
     def test_speaker_turn_side_blocked_allows_right_side_during_chapter_card(self):
         plan = {"target_duration_sec": 60.0, "main_window": [0.0, 60.0]}
-        sw = [(6.0, 8.5, 0), (6.0, 8.5, 1)]
         side_blk = [(5.5, 8.3, "left")]
-        tw = lf._speaker_turn_sticker_windows(plan, sw, [], side_blocked=side_blk)
-        self.assertEqual(tw.get(0, []), [])
-        self.assertTrue(tw.get(1), "Right-side speaker should still appear during left-anchored Chapter Card")
+        tw_short = lf._speaker_turn_sticker_windows(plan, [(6.0, 8.0, 0), (8.0, 10.5, 1)], [], side_blocked=side_blk)
+        self.assertEqual(tw_short.get(0, []), [])
+        self.assertTrue(tw_short.get(1), "Right-side speaker should still appear during left-anchored Chapter Card")
+        tw_shift = lf._speaker_turn_sticker_windows(plan, [(6.0, 11.5, 0)], [], side_blocked=side_blk)
+        self.assertTrue(tw_shift.get(0) and tw_shift[0][0][0] >= 8.4, "Opening left turn extending past card should shift, not vanish")
 
     def test_nonstop_pacing_bumped(self):
         prof = lf.PACING_PRESET_OVERRIDES["nonstop"]
@@ -135,7 +136,7 @@ class TestVibe3Upgrade(unittest.TestCase):
             filled = web_app._fill_photo_card_aspects([{"id": "x1", "filename": "portrait.jpg", "aspect": 0.0}], _P(td))
             self.assertAlmostEqual(filled[0]["aspect"], 600 / 900, places=3)
         app_src = (ROOT / "scripts" / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 46', app_src)
+        self.assertIn('"cue_version": 47', app_src)
 
     def test_overlay_anti_clutter_wiring(self):
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")

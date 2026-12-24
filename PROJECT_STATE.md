@@ -1,7 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **4 Khung Ảnh Mới (`ig_story`, `ticket_pass`, `magazine_quote`, `dual_collage`) & Kết Ấm Có Hồn**: Ưu tiên xoay 4 khung ảnh mới khi để `frame_style: "auto"`, thêm nhịp lắng ấm áp cuối video + phản ứng nối tiếng thật (`VlogStickerOverlay ui_v: 13`, `cue_version: 46`).
+> **Cập nhật lần cuối:** 2026-12-24 · **Voice Mở Đầu `flash_cut`, Dời Badge Đầu Clip, Intro `2.0–2.3s` & Ép Né Giữa Mặt**: Mở lại voice AI đọc `overview_hook` trong `flash_cut` (hạ nhẹ `intro_bgm_v`), dời `start` badge nhân vật ngay sau Chapter Card thay vì hủy, đồng bộ `intro_layout` giữa `16:9` & `9:16` (`0ad7818`), ép `top-center` về rìa (`cue_version: 47`).
+
+---
+
+## Voice Mở Đầu `flash_cut`, Dời Badge Đầu Clip, Intro `2.0–2.3s` & Né Giữa Mặt
+
+- **Voice ngay từ giây 0 (`longform_vlog.py`):** Bỏ điều kiện `and not is_flash_ov` để `overview_hook` (fallback `video_title`) luôn được đọc TTS trên đoạn `flash_cut`; hạ nhẹ `intro_bgm_v` khi `has_voice` để nghe rõ.
+- **Không mất badge nhân vật đầu clip (`_speaker_turn_sticker_windows()`):** Khi đầu lượt nói chạm Chapter Card bên trái nhưng phần còn lại `>= 0.45s`, dời `start = b_en + 0.12` thay vì hủy bỏ cả lượt.
+- **Intro gọn nhanh (`2.0–2.3s`) & đồng bộ `16:9`/`9:16` (`0ad7818`):** `kinetic_slam: 2.0s`, `tabloid_stamp: 2.1s`, `magazine_photo: 2.3s`; băm theo `video_title | video_subtitle | content_vibe`.
+- **Sạch vùng giữa mặt:** Remap `top-center` → `top-left`/`top-right` cho contextual stickers; tăng `cue_version: 46 → 47`.
 
 ---
 

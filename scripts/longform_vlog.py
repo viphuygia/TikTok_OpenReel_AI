@@ -6017,8 +6017,10 @@ def build_longform_voice_and_srt(
     tr_win = plan.get("trailer_window")
     extra_teaser_blocks: list[tuple[int, str]] = []
     is_flash_ov = str(plan.get("overview_mode") or "").strip().lower() == "flash_cut"
-    if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]) and not is_flash_ov:
+    if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 and float(ov_win[1]) > float(ov_win[0]):
         ov_txt = str(chapter_script.get("overview_hook") or "").strip()
+        if not ov_txt and is_flash_ov:
+            ov_txt = str(chapter_script.get("video_title") or "").strip()
         if ov_txt:
             extra_teaser_blocks.append((0, ov_txt))
     if isinstance(tr_win, (list, tuple)) and len(tr_win) == 2 and float(tr_win[1]) > float(tr_win[0]):
@@ -7279,9 +7281,17 @@ def _speaker_turn_sticker_windows(
             if b_side not in ("both", my_side):
                 continue
             if b_st - 0.15 <= start < b_en + 0.15:
-                stop = start
-                break
-            if start < b_st - 0.1 < stop:
+                # Shift the speaker badge right after the card clears instead of dropping the whole opening turn
+                shifted = b_en + 0.12
+                if end - shifted >= 0.45:
+                    start = shifted
+                    stop = min(end, start + 2.85)
+                    if index + 1 < len(turns):
+                        stop = min(stop, turns[index + 1][0] - 0.06)
+                else:
+                    stop = start
+                    break
+            elif start < b_st - 0.1 < stop:
                 stop = b_st - 0.1
         if stop - start >= 0.25:
             windows.setdefault(slot, []).append([round(start, 3), round(stop, 3)])
@@ -8052,9 +8062,9 @@ def render_vlog_remotion_overlays(
     else:
         _intro_layout = "classic"
     intro_dur = (
-        2.6 if _intro_layout == "magazine_photo"
-        else 2.4 if _intro_layout == "tabloid_stamp"
-        else 2.2 if _intro_layout == "kinetic_slam"
+        2.3 if _intro_layout == "magazine_photo"
+        else 2.1 if _intro_layout == "tabloid_stamp"
+        else 2.0 if _intro_layout == "kinetic_slam"
         else 4.5
     )
     _eff_skip_intro = bool(skip_intro_overlay)
@@ -8282,6 +8292,8 @@ def render_vlog_remotion_overlays(
                             cue_pos = "top-left"
                         elif cue_pos in ("center-right", "mid-right"):
                             cue_pos = "top-right"
+                        elif cue_pos == "top-center":
+                            cue_pos = "top-left" if (s_i % 2 == 0) else "top-right"
                         if has_dual_speakers and cue_pos in ("bottom-left", "bottom-right"):
                             cue_pos = "top-left" if cue_pos == "bottom-left" else "top-right"
                         cue_lbl = str(cue.get("label") or ch.get("chapter_title") or "KHOẢNH KHẮC")
@@ -12069,7 +12081,8 @@ def render_longform_ffmpeg_vlog(
                 bgm_fade_in_d = 0.15 if is_flash_bgm else 1.5
                 if is_flash_bgm:
                     ov_e_b = float(ov_bgm_win[1])
-                    intro_bgm_v = min(0.62, max(0.46, base_bgm_vol * 2.8))
+                    # Keep intro BGM tucked cleanly under voice when opening hook narration is present
+                    intro_bgm_v = min(0.30, max(base_bgm_vol, 0.22)) if has_voice else min(0.62, max(0.46, base_bgm_vol * 2.8))
                     if bgm_drop_wins:
                         drop_cond = "+".join(f"between(t,{ds:.2f},{de:.2f})" for ds, de in bgm_drop_wins)
                         normal_expr = f"if({drop_cond},0.02,{base_bgm_vol:.3f})"
