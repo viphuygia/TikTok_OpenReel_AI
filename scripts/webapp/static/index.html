@@ -10179,8 +10179,19 @@
         }
       } catch (e) {}
 
-      await loadAutoPipelineDefaults(!preferredProjectId);
-      if (!preferredProjectId) {
+      if (!state._voicePersonaMap) {
+        try {
+          const vs = await api('/api/voice/status');
+          if (vs?.voice) renderVoiceStatus(vs.voice);
+        } catch (e) {}
+      }
+
+      await loadAutoPipelineDefaults(false);
+      if (!preferredProjectId && state._globalPipelineDefaults) {
+        const targetCat = state._globalPipelineDefaults.pipeline_category;
+        if (targetCat && targetCat !== state.pipelineCategory && typeof selectPipelineCategory === 'function') {
+          await selectPipelineCategory(targetCat, preferredProjectId);
+        }
         const original = state._globalPipelineDefaults?.disable_vibe_filter ?? true;
         document.getElementById('longform-color-mode').value = original ? 'original' : 'vibe';
         // Only reset drafts. Jobs already added to the queue own their saved settings.
@@ -10218,12 +10229,6 @@
       if (m) {
         m.classList.remove('hidden');
         m.classList.add('flex');
-      }
-      if (!state._voicePersonaMap) {
-        try {
-          const vs = await api('/api/voice/status');
-          if (vs?.voice) renderVoiceStatus(vs.voice);
-        } catch (e) {}
       }
       if (!preferredProjectId) {
         state.editingOutput = null;

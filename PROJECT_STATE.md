@@ -1,7 +1,14 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-25 · **Tinh gọn Footer Modal, Nút `💾 Lưu Project này` & Cô lập 2 tầng cấu hình**: Bỏ cụm 3 nút nháp (`Test 45s`, `Chọn Phần`, `Nháp 360p`) và `btn-inherit-proj1`; thêm nút `💾 Lưu Project này` (`saveCurrentProjectConfig`) lưu trọn bộ vào `longform_config.json`; tách rạch ròi Global Defaults (`_stripProjectSpecificDefaults`) khỏi nhân vật/giọng/tiêu đề/brief từng project; không dùng `restoreAutoModalDraft()` đè lên `long_vlog`, reset sạch DOM trong `applyModalConfigToDom()` và giữ nguyên nhân vật đích khi bấm `Áp dụng cho TẤT CẢ`.
+> **Cập nhật lần cuối:** 2026-12-25 · **Sửa thứ tự nạp giọng & Global Defaults**: Đưa `api('/api/voice/status')` lên trước `syncLongformProjectsUi()` và `await selectPipelineCategory()` trong `openAutoPipelineModal()` để loại bỏ race condition khiến YEP mất hiển thị nhân vật/giọng đọc khi vừa mở modal; dọn sạch trường nhân vật/giọng khỏi `global_pipeline_defaults.json` và giữ toàn bộ thông số cải tiến mới nhất (`4k`, `both`, `pov_comedy`, `nonstop`, `vieneu`, `auto_mix`, `ai_pop_sticker`, `meme`, `rich`) làm mặc định chung.
+
+---
+
+## Sửa thứ tự nạp giọng & Global Defaults
+
+- **Khắc phục mất hiển thị cấu hình YEP (`index.html`):** Đưa bước tải `/api/voice/status` lên trước `syncLongformProjectsUi()` để `<select id="auto-tts-engine">` và `<select id="auto-secondary-voice">` có đủ option trước khi `applyModalConfigToDom()` gán giá trị; gọi `loadAutoPipelineDefaults(false)` rồi `await selectPipelineCategory()` để tránh race condition tăng `state.longformPageRequest` làm hủy apply cấu hình riêng của project.
+- **Mặc định chung chuẩn cải tiến mới nhất (`global_pipeline_defaults.json`):** Loại bỏ 12 trường nhân vật/giọng đọc khỏi mặc định chung và giữ nguyên bộ thông số mới nhất (`4k`, `both`, `fit`, `flexible`, `pov_comedy`, `nonstop`, `vieneu`, `auto_mix`, `title_style: auto`, `subtitle_style: auto`, `color_palette: auto`, `ai_pop_sticker`, `meme`, `auto`, `rich`, `overview_enabled: true`, `disable_vibe_filter: true`).
 
 ---
 
