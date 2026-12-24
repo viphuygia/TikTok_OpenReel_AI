@@ -598,8 +598,8 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] font-semibold text-indigo-200">📑 Trang Cấu Hình Từng Project (Bấm chọn để chỉnh riêng):</span>
             <div class="flex flex-wrap items-center gap-1.5">
-              <button type="button" id="btn-inherit-proj1" onclick="inheritFromProject1()" class="hidden px-2.5 py-1 rounded-lg bg-amber-600/85 hover:bg-amber-500 text-[11px] font-semibold text-white">📋 Kế thừa từ Dự án #1</button>
-              <button type="button" onclick="applyProject1ToAll()" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-[11px] font-semibold text-white">⚡ Áp dụng #1 cho TẤT CẢ</button>
+              <button type="button" id="btn-inherit-proj1" onclick="inheritFromProject1()" class="hidden px-2.5 py-1 rounded-lg bg-amber-600/85 hover:bg-amber-500 text-[11px] font-semibold text-white">📋 Lấy từ Dự án #1</button>
+              <button type="button" onclick="applyProject1ToAll()" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-[11px] font-semibold text-white">⚡ Áp dụng cấu hình này cho TẤT CẢ</button>
             </div>
           </div>
           <div id="multi-proj-tabs" class="flex flex-wrap gap-1.5"></div>
@@ -12836,26 +12836,28 @@
       const selected = getCheckedAutoProjectIds();
       if (selected.length < 2) return;
       if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
-      const p1Id = selected[0].id;
-      const p1Cfg = state.projConfigMap[p1Id];
-      if (!p1Cfg) return;
-      const targets = selected.slice(1).map(item => item.name || item.id).join(', ');
+      const srcId = state.activeConfigProjId || selected[0].id;
+      const srcItem = selected.find(item => item.id === srcId) || selected[0];
+      const srcCfg = state.projConfigMap[srcId];
+      if (!srcCfg) return;
+      const others = selected.filter(item => item.id !== srcId);
+      const targets = others.map(item => item.name || item.id).join(', ');
       if (!confirm([
-        'Áp dụng từ ' + (selected[0].name || p1Id) + ' sang ' + targets + '?',
+        'Áp dụng cấu hình đang mở (' + (srcItem.name || srcId) + ') cho ' + others.length + ' project còn lại: ' + targets + '?',
         'Sao chép các thiết lập chung như giọng, nhạc, phụ đề và chất lượng.',
         'Giữ clip, thứ tự, tiêu đề, mô tả và các đối tượng che đã chọn của từng project.',
         'Giữ bật/tắt che mặt của đích. Bật/tắt che biển số lấy từ nguồn.',
         'Brief chung của series đang trống có thể nhận giá trị từ nguồn.',
         'Thay đổi áp dụng vào cấu hình đang chuẩn bị.'
       ].join('\n'))) return;
-      for (const item of selected.slice(1)) {
-        const cur = await ensureProjectConfigLoaded(item.id, item.name, p1Cfg);
-        state.projConfigMap[item.id] = _copyTechFieldsFromProj1(cur, p1Cfg);
+      for (const item of others) {
+        const cur = await ensureProjectConfigLoaded(item.id, item.name, srcCfg);
+        state.projConfigMap[item.id] = _copyTechFieldsFromProj1(cur, srcCfg);
       }
       if (state.activeConfigProjId && state.projConfigMap[state.activeConfigProjId]) {
         applyModalConfigToDom(state.projConfigMap[state.activeConfigProjId]);
       }
-      toast(`Đã áp dụng vào bản cấu hình đang chuẩn bị của ${selected.length - 1} project.`, 'success');
+      toast(`Đã áp dụng cấu hình từ ${srcItem.name || srcId} cho ${others.length} project còn lại.`, 'success');
     }
 
     async function syncMultiProjectPager() {
