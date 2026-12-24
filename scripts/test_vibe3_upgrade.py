@@ -135,7 +135,14 @@ class TestVibe3Upgrade(unittest.TestCase):
             filled = web_app._fill_photo_card_aspects([{"id": "x1", "filename": "portrait.jpg", "aspect": 0.0}], _P(td))
             self.assertAlmostEqual(filled[0]["aspect"], 600 / 900, places=3)
         app_src = (ROOT / "scripts" / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 38', app_src)
+        self.assertIn('"cue_version": 39', app_src)
+
+    def test_overlay_anti_clutter_wiring(self):
+        lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn("_dir_busy", lf_src)
+        self.assertIn("[*card_blocked, *speaker_busy, *_dir_busy]", lf_src)
+        self.assertIn("not _placed_this_cue", lf_src)
+        self.assertIn("Auto-flip photo card to the opposite corner", lf_src)
 
     def test_new_speaker_badge_styles_wired(self):
         for s in ("voice_island", "discord_ring", "cutout_pop_card", "auto_mix"):

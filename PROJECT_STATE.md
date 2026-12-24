@@ -1,7 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **4 Hiệu Ứng Nhân Vật Mới (`voice_island`, `discord_ring`, `cutout_pop_card`, `auto_mix`)**: Hỗ trợ đầy đủ sticker động custom `.webm`/`.json`/`.png` qua `renderSpeakerVisual(size)` (`overflow: visible`), dùng cho cả 4 nhân vật A/B/C/D (`VlogSpeakerBadge ui_v: 7`, `cue_version: 38`).
+> **Cập nhật lần cuối:** 2026-12-24 · **Chống Chồng Lấn Overlay**: Dùng chung `_dir_busy` + `speaker_busy` + `card_blocked` trong `_special_blocked`, tối đa 1 `dir_lottie` hoặc `dir_pop` mỗi cue, `photo_card` tự lật sang góc đối diện khi trùng bên người nói (`VlogStickerOverlay ui_v: 12`, `cue_version: 39`).
+
+---
+
+## Chống Chồng Lấn Overlay (`longform_vlog.py`, `app.py`)
+
+- **Luật 1 cue = tối đa 1 hiệu ứng đạo diễn:** Khi `dir_lottie` được đặt, bỏ qua `dir_pop` ở cùng giây (`_placed_this_cue`); ghi toàn bộ vào `_dir_busy` và đưa vào `_special_blocked` cùng `card_blocked` và `speaker_busy` để `creative_fx` & `photo_card` không chồng giờ/góc.
+- **`photo_card` tự né nhân vật đang nói:** Nếu bên góc ảnh (`top-left`/`top-right`) trùng lượt nói ở `speaker_windows` trong khi góc đối diện trống, tự lật sang góc đối diện.
+- **Đồng bộ cache:** Cập nhật `dir_lottie`/`dir_pop` lên `ui_v: 12` và tăng `cue_version: 38 → 39`.
 
 ---
 

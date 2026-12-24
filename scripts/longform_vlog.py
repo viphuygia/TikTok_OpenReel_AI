@@ -8232,6 +8232,7 @@ def render_vlog_remotion_overlays(
     # 3c. AI-directed scene-accurate Lottie stickers & kinetic pop-up text (exact Step 3 timeline timestamps)
     _dir_stickers_rendered = 0
     _dir_pops_rendered = 0
+    _dir_busy: list[tuple[float, float]] = []
     if isinstance(director_cues, list) and director_cues and stk_mode != "off":
         _serious_dir = bool(_RAW_POP_SERIOUS_RE.search(str(vd.get("content_vibe") or "")))
         _dir_stk_cap = {"subtle": 4, "normal": 10, "rich": 14, "meme": 20}.get(stk_mode, 10)
@@ -8253,8 +8254,8 @@ def render_vlog_remotion_overlays(
             _at = float(_dc.get("at_sec") or 0.0)
             if _at < _lo_t or _at > _hi_t:
                 continue
-            # Avoid Intro, Chapter Cards, Outro, and speaker pop badge overlap
-            _in_card = any(_at < b + 0.25 and _at + 1.85 > a - 0.25 for a, b in (*card_blocked, *speaker_busy))
+            # Avoid Intro, Chapter Cards, Outro, speaker pop badges, and already-placed director overlays
+            _in_card = any(_at < b + 0.30 and _at + 1.85 > a - 0.30 for a, b in (*card_blocked, *speaker_busy, *_dir_busy))
             if _in_card:
                 continue
             _stem = str(_dc.get("stem") or "").strip().lower()
@@ -8262,6 +8263,7 @@ def render_vlog_remotion_overlays(
             _use_left_stk = (_di % 2 == 0)
             _stk_pos = "top-left" if _use_left_stk else "top-right"
             _pop_pos = _dir_right_zones[_di % len(_dir_right_zones)] if _use_left_stk else _dir_left_zones[_di % len(_dir_left_zones)]
+            _placed_this_cue = False
             if (
                 not _serious_dir
                 and _stem
@@ -8291,7 +8293,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 11,
+                            "ui_v": 12,
                         },
                         f"dir_lottie_{_dir_stickers_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -8301,10 +8303,14 @@ def render_vlog_remotion_overlays(
                         _dir_stickers_rendered += 1
                         _last_dir_stk_t = _at
                         _last_dir_stem = _stem
+                        _dir_busy.append((_at, _at + 1.85))
+                        _placed_this_cue = True
                 except Exception:
                     pass
+            # At most one director overlay (sticker OR kinetic pop text) per cue to avoid stacked clutter
             if (
-                _pop_txt
+                not _placed_this_cue
+                and _pop_txt
                 and _dir_pops_rendered < _dir_pop_cap
                 and (_at - _last_dir_pop_t) >= _dir_pop_gap
                 and (_at + 1.85) <= _hi_t
@@ -8330,7 +8336,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 11,
+                            "ui_v": 12,
                         },
                         f"dir_pop_{_dir_pops_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -8339,11 +8345,12 @@ def render_vlog_remotion_overlays(
                     if len(overlays) > _b_len:
                         _dir_pops_rendered += 1
                         _last_dir_pop_t = _at
+                        _dir_busy.append((_at, _at + 1.85))
                 except Exception:
                     pass
     # 3d. Creative special effects (time_stamp, mood_meter, chat_bubble_duo, comic_burst, vs_scoreboard, sticker_badge_pop)
     # Shared total cap (6-8 / ~2min) and >=10s spacing so visuals stay colorful without cluttering the frame.
-    _special_blocked: list[tuple[float, float]] = list(card_blocked)
+    _special_blocked: list[tuple[float, float]] = [*card_blocked, *speaker_busy, *_dir_busy]
     _special_fx_times: list[tuple[float, float]] = []
     _creative_fx_rendered = 0
     _special_fx_cap = 8 if stk_mode in ("rich", "meme") else 6
@@ -8647,6 +8654,22 @@ def render_vlog_remotion_overlays(
             _pc_pos = str(_pc.get("position") or ("top-right" if _pi % 2 == 0 else "top-left")).strip()
             if _pc_pos not in ("top-left", "top-right"):
                 _pc_pos = "top-right" if _pi % 2 == 0 else "top-left"
+            # Auto-flip photo card to the opposite corner when a speaker is active on that side
+            if speaker_windows:
+                _left_active = any(
+                    len(r) >= 3 and (int(r[2]) % 2 == 0)
+                    and float(r[0]) < _pc_t + _pc_dur and float(r[1]) > _pc_t
+                    for r in speaker_windows
+                )
+                _right_active = any(
+                    len(r) >= 3 and (int(r[2]) % 2 == 1)
+                    and float(r[0]) < _pc_t + _pc_dur and float(r[1]) > _pc_t
+                    for r in speaker_windows
+                )
+                if _pc_pos == "top-left" and _left_active and not _right_active:
+                    _pc_pos = "top-right"
+                elif _pc_pos == "top-right" and _right_active and not _left_active:
+                    _pc_pos = "top-left"
             _pc_cap = str(_pc.get("caption") or "").strip()[:48]
             _cap_src = str(_pc.get("caption_source") or "").strip().lower()
             if not _pc_cap and _cap_src != "manual":
