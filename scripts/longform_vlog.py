@@ -6233,7 +6233,7 @@ def build_longform_voice_and_srt(
             pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
             if len(pcm_1d) >= 300:
                 if t_ch_idx == 0:
-                    pcm_1d, _ = _normalize_sentence_tempo_pcm(
+                    pcm_1d = _normalize_sentence_tempo_pcm(
                         pcm_1d, int(p_sr), t_disp,
                         target_wps=(5.25 if _fast_vibe else 4.55),
                         min_wps=(4.85 if _fast_vibe else 4.0),

@@ -180,6 +180,10 @@ class TestVibe3Upgrade(unittest.TestCase):
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
         self.assertIn("SAU phần Hook/Intro 0-6s, KHÔNG đặt vào `overview_hook`", lf_src)
         self.assertIn("if t_ch_idx == 0:", lf_src)
+        self.assertNotIn("pcm_1d, _ = _normalize_sentence_tempo_pcm", lf_src)
+        import numpy as _np
+        out_pcm = lf._normalize_sentence_tempo_pcm(_np.zeros(24000, dtype=_np.float32), 24000, "Một câu test ngắn gọn", target_wps=5.25)
+        self.assertEqual(out_pcm.ndim, 1)
         html_src = (ROOT / "scripts" / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
         self.assertIn("setBpQuickPreset('best')", html_src)
         self.assertIn("importProjectPhotoCardFromRaw('05_output/best_photos/'", html_src)
