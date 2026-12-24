@@ -8,7 +8,7 @@ import { VlogStickerProps } from './types';
 loadProjectFonts();
 
 export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
-  reactionSrc = '', photoSrc = '', photoFrame = 'polaroid', photoAspect = 0, motion = 'peek', micro = false,
+  reactionSrc = '', photoSrc = '', photoSrc2 = '', photoFrame = 'polaroid', photoAspect = 0, motion = 'peek', micro = false,
   emoji = '✨',
   label = 'KHOẢNH KHẮC',
   sublabel = '',
@@ -320,12 +320,17 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
       return <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none' }} />;
     }
     const isLeftZone = position.includes('left');
+    const cleanPhoto2 = String(photoSrc2 || '').trim().replace(/^\/+/, '');
     const frameKind = (
       photoFrame === 'pip'
       || photoFrame === 'film'
       || photoFrame === 'tabloid_cover'
       || photoFrame === 'character_card'
       || photoFrame === 'wanted_card'
+      || photoFrame === 'ig_story'
+      || photoFrame === 'ticket_pass'
+      || photoFrame === 'magazine_quote'
+      || photoFrame === 'dual_collage'
     ) ? photoFrame : 'polaroid';
     const captionText = String(label || '').trim().slice(0, 48);
     const toss = spring({ frame, fps, config: { damping: 12, stiffness: 155, mass: 0.85 } });
@@ -356,6 +361,147 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
       objectFit: 'cover',
       objectPosition: 'center 25%',
     };
+
+    if (frameKind === 'ig_story') {
+      const { cardW, imgH } = calcPhotoBox(330, 360, 365, 420);
+      const posCss: React.CSSProperties = isLeftZone
+        ? { top: isLandscape ? '12%' : '15%', left: isLandscape ? '6%' : '5%' }
+        : { top: isLandscape ? '12%' : '15%', right: isLandscape ? '6%' : '5%' };
+      const barPct = Math.round(interpolate(frame, [0, Math.max(10, durationInFrames)], [18, 100], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }));
+      return (
+        <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+          <div style={{
+            position: 'absolute', ...posCss, width: cardW, borderRadius: 20, overflow: 'hidden',
+            background: '#0F172A', border: '2px solid rgba(255,255,255,0.22)',
+            boxShadow: '0 22px 46px rgba(0,0,0,0.6)',
+            transform: `translateX(${enterX}px) translateY(${floatY}px) rotate(${enterRot * 0.5}deg) scale(${0.84 + 0.16 * toss})`,
+            opacity: Math.min(1, enter) * exit, fontFamily: "'Be Vietnam Pro', sans-serif",
+          }}>
+            <div style={{ padding: '10px 12px 8px', background: 'linear-gradient(180deg, rgba(0,0,0,0.75), transparent)', position: 'relative' }}>
+              <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
+                <div style={{ flex: 1, height: 3, borderRadius: 99, background: '#FFFFFF' }} />
+                <div style={{ flex: 1, height: 3, borderRadius: 99, background: 'rgba(255,255,255,0.32)', overflow: 'hidden' }}>
+                  <div style={{ width: `${barPct}%`, height: '100%', background: '#FFFFFF' }} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ width: 22, height: 22, borderRadius: '50%', background: `linear-gradient(135deg, #FACC15, ${accentColor}, #EC4899)`, border: '2px solid #FFFFFF' }} />
+                <span style={{ fontWeight: 800, fontSize: 12, color: '#FFFFFF', letterSpacing: 0.3 }}>hội.bạn.thân</span>
+                <span style={{ fontWeight: 600, fontSize: 11, color: '#CBD5E1' }}>· Vừa xong</span>
+              </div>
+            </div>
+            <div style={{ width: '100%', height: imgH, overflow: 'hidden', background: '#020617' }}>
+              <Img src={staticFile(cleanPhoto)} style={photoImgStyle} />
+            </div>
+            <div style={{ padding: '10px 12px 12px', background: 'rgba(15,23,42,0.96)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontWeight: 800, fontSize: isLandscape ? 16 : 17, color: '#FFFFFF', textAlign: 'center', lineHeight: 1.15 }}>
+                {captionText || 'AI TỈNH NHẤT HÔM NAY?'}
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ flex: 1, textAlign: 'center', padding: '5px 0', borderRadius: 99, background: '#FFFFFF', color: '#0F172A', fontWeight: 900, fontSize: 11 }}>CÒN TỈNH</div>
+                <div style={{ flex: 1, textAlign: 'center', padding: '5px 0', borderRadius: 99, background: accentColor, color: '#0F172A', fontWeight: 900, fontSize: 11 }}>XỈU RỒI</div>
+              </div>
+            </div>
+          </div>
+        </AbsoluteFill>
+      );
+    }
+
+    if (frameKind === 'ticket_pass') {
+      const { cardW, imgH } = calcPhotoBox(410, 420, 290, 320);
+      const posCss: React.CSSProperties = isLeftZone
+        ? { top: isLandscape ? '13%' : '15%', left: isLandscape ? '6%' : '5%' }
+        : { top: isLandscape ? '13%' : '15%', right: isLandscape ? '6%' : '5%' };
+      return (
+        <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+          <div style={{
+            position: 'absolute', ...posCss, width: cardW, borderRadius: 14, overflow: 'hidden',
+            background: '#FFFBEB', border: '3px solid #0F172A',
+            boxShadow: `0 22px 46px rgba(0,0,0,0.58), 6px 6px 0 ${accentColor}`,
+            transform: `translateX(${enterX}px) translateY(${floatY}px) rotate(${enterRot}deg) scale(${0.84 + 0.16 * toss})`,
+            opacity: Math.min(1, enter) * exit, fontFamily: "'Be Vietnam Pro', sans-serif",
+          }}>
+            <div style={{ background: '#0F172A', color: '#FACC15', padding: '8px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 900, fontSize: 13, letterSpacing: 2 }}>VIP PASS · 2026</span>
+              <span style={{ fontWeight: 800, fontSize: 11, color: '#FFFFFF' }}>ADMIT ONE</span>
+            </div>
+            <div style={{ padding: 10 }}>
+              <div style={{ width: '100%', height: imgH, borderRadius: 8, overflow: 'hidden', border: '2px solid #0F172A', background: '#0F172A' }}>
+                <Img src={staticFile(cleanPhoto)} style={photoImgStyle} />
+              </div>
+            </div>
+            <div style={{ borderTop: '2.5px dashed #94A3B8', margin: '0 10px' }} />
+            <div style={{ padding: '10px 14px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div style={{ fontWeight: 900, fontSize: isLandscape ? 17 : 18, color: '#0F172A', lineHeight: 1.15, flex: 1, textTransform: 'uppercase' }}>
+                {captionText || 'VÉ THAM DỰ ĐÊM NAY'}
+              </div>
+              <div style={{ width: 68, height: 26, flexShrink: 0, background: 'repeating-linear-gradient(90deg, #0F172A 0 3px, transparent 3px 6px, #0F172A 6px 8px, transparent 8px 12px)' }} />
+            </div>
+          </div>
+        </AbsoluteFill>
+      );
+    }
+
+    if (frameKind === 'magazine_quote') {
+      const { cardW, imgH } = calcPhotoBox(380, 410, 345, 385);
+      const posCss: React.CSSProperties = isLeftZone
+        ? { top: isLandscape ? '12%' : '15%', left: isLandscape ? '6%' : '5%' }
+        : { top: isLandscape ? '12%' : '15%', right: isLandscape ? '6%' : '5%' };
+      return (
+        <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+          <div style={{
+            position: 'absolute', ...posCss, width: cardW, borderRadius: 10, overflow: 'hidden',
+            background: '#090D16', border: '2px solid rgba(255,255,255,0.2)',
+            boxShadow: '0 24px 48px rgba(0,0,0,0.65)',
+            transform: `translateX(${enterX}px) translateY(${floatY}px) rotate(${enterRot * 0.45}deg) scale(${0.86 + 0.14 * toss})`,
+            opacity: Math.min(1, enter) * exit, fontFamily: "'Montserrat Black', 'Be Vietnam Pro', sans-serif",
+          }}>
+            <div style={{ width: '100%', height: imgH, overflow: 'hidden', position: 'relative' }}>
+              <Img src={staticFile(cleanPhoto)} style={photoImgStyle} />
+              <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, transparent 48%, rgba(9,13,22,0.92) 100%)' }} />
+              <div style={{ position: 'absolute', left: 14, right: 14, bottom: 12, display: 'flex', alignItems: 'stretch', gap: 10 }}>
+                <div style={{ width: 4, borderRadius: 99, background: accentColor, flexShrink: 0 }} />
+                <div style={{ fontWeight: 900, fontSize: isLandscape ? 19 : 20, lineHeight: 1.15, color: '#FFFFFF', textTransform: 'uppercase', textShadow: '0 2px 10px rgba(0,0,0,0.9)' }}>
+                  {captionText || 'KHOẢNH KHẮC ĐỂ ĐỜI'}
+                </div>
+              </div>
+            </div>
+          </div>
+        </AbsoluteFill>
+      );
+    }
+
+    if (frameKind === 'dual_collage') {
+      const cardW = isLandscape ? 250 : 240;
+      const imgH = isLandscape ? 260 : 250;
+      const posCss: React.CSSProperties = isLeftZone
+        ? { top: isLandscape ? '13%' : '15%', left: isLandscape ? '5%' : '4%' }
+        : { top: isLandscape ? '13%' : '15%', right: isLandscape ? '5%' : '4%' };
+      return (
+        <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+          <div style={{
+            position: 'absolute', ...posCss, width: cardW + (cleanPhoto2 ? 125 : 0), height: imgH + 92,
+            transform: `translateX(${enterX}px) translateY(${floatY}px) scale(${0.84 + 0.16 * toss})`,
+            opacity: Math.min(1, enter) * exit, fontFamily: "'Be Vietnam Pro', sans-serif",
+          }}>
+            <div style={{ position: 'absolute', top: 0, left: 0, width: cardW, padding: '8px 8px 22px 8px', background: '#FFFFFF', borderRadius: 6, boxShadow: '0 20px 42px rgba(0,0,0,0.58)', transform: 'rotate(-6deg)' }}>
+              <div style={{ width: '100%', height: imgH, overflow: 'hidden', borderRadius: 3, background: '#0F172A' }}>
+                <Img src={staticFile(cleanPhoto)} style={photoImgStyle} />
+              </div>
+              <div style={{ marginTop: 6, fontWeight: 900, fontSize: 12, color: '#0F172A', textAlign: 'center' }}>{captionText ? captionText.slice(0, 22) : 'LÚC ĐẦU'}</div>
+            </div>
+            {cleanPhoto2 ? (
+              <div style={{ position: 'absolute', top: 34, left: 118, width: cardW, padding: '8px 8px 22px 8px', background: '#FFFFFF', borderRadius: 6, boxShadow: '0 22px 46px rgba(0,0,0,0.65)', transform: 'rotate(7deg)' }}>
+                <div style={{ width: '100%', height: imgH, overflow: 'hidden', borderRadius: 3, background: '#0F172A' }}>
+                  <Img src={staticFile(cleanPhoto2)} style={photoImgStyle} />
+                </div>
+                <div style={{ marginTop: 6, fontWeight: 900, fontSize: 12, color: '#DC2626', textAlign: 'center' }}>VỀ SAU</div>
+              </div>
+            ) : null}
+          </div>
+        </AbsoluteFill>
+      );
+    }
 
     if (frameKind === 'tabloid_cover') {
       const { cardW, imgH } = calcPhotoBox(430, 450, 340, 380);

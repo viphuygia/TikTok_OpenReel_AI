@@ -14596,6 +14596,10 @@
                 <option value="tabloid_cover" ${c.frame_style === 'tabloid_cover' ? 'selected' : ''}>📰 Báo lá cải (TIN NÓNG)</option>
                 <option value="character_card" ${c.frame_style === 'character_card' ? 'selected' : ''}>🃏 Thẻ bài SSR</option>
                 <option value="wanted_card" ${c.frame_style === 'wanted_card' ? 'selected' : ''}>🕵️ Truy nã vui</option>
+                <option value="ig_story" ${c.frame_style === 'ig_story' ? 'selected' : ''}>📱 Instagram Story (Poll)</option>
+                <option value="ticket_pass" ${c.frame_style === 'ticket_pass' ? 'selected' : ''}>🎫 Vé VIP Sự Kiện</option>
+                <option value="magazine_quote" ${c.frame_style === 'magazine_quote' ? 'selected' : ''}>✨ Bìa Tạp Chí Quote</option>
+                <option value="dual_collage" ${c.frame_style === 'dual_collage' ? 'selected' : ''}>🖼️ Ghép đôi Before/After</option>
               </select>
               <select onchange="updatePhotoCardField(${idx}, 'timing_mode', this.value); renderProjectPhotoCards();" class="rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-zinc-100">
                 <option value="auto" ${c.timing_mode === 'auto' ? 'selected' : ''}>🤖 Tự rải đều</option>

@@ -1188,6 +1188,10 @@ PHOTO_CARD_SFX: dict[str, str] = {
     "tabloid_cover": "notification",
     "wanted_card": "snap_finger",
     "character_card": "sparkle_chime",
+    "ig_story": "bubble_pop",
+    "ticket_pass": "camera_shutter",
+    "magazine_quote": "sparkle_chime",
+    "dual_collage": "camera_shutter",
 }
 
 PHOTO_CARD_FRAMES: tuple[str, ...] = (
@@ -1197,6 +1201,10 @@ PHOTO_CARD_FRAMES: tuple[str, ...] = (
     "tabloid_cover",
     "character_card",
     "wanted_card",
+    "ig_story",
+    "ticket_pass",
+    "magazine_quote",
+    "dual_collage",
 )
 
 
@@ -1239,18 +1247,18 @@ def resolve_photo_card_frame(
     calm_vibe = vibe_k in ("cinematic_deep", "retro_nostalgia", "docu_natgeo", "outdoor_picnic", "couple_podcast")
     if is_portrait:
         if bold_vibe:
-            pool = ("character_card", "wanted_card", "polaroid", "tabloid_cover", "film", "pip")
+            pool = ("ig_story", "dual_collage", "magazine_quote", "ticket_pass", "character_card", "wanted_card", "polaroid")
         elif calm_vibe:
-            pool = ("polaroid", "film", "pip", "character_card")
+            pool = ("magazine_quote", "polaroid", "film", "ticket_pass", "ig_story")
         else:
-            pool = ("polaroid", "character_card", "wanted_card", "film", "pip")
+            pool = ("ig_story", "magazine_quote", "ticket_pass", "dual_collage", "polaroid", "character_card")
     else:
         if bold_vibe:
-            pool = ("tabloid_cover", "wanted_card", "polaroid", "film", "character_card", "pip")
+            pool = ("ticket_pass", "magazine_quote", "dual_collage", "ig_story", "tabloid_cover", "wanted_card", "polaroid")
         elif calm_vibe:
-            pool = ("film", "polaroid", "pip")
+            pool = ("magazine_quote", "film", "polaroid", "ticket_pass")
         else:
-            pool = ("polaroid", "tabloid_cover", "film", "pip", "wanted_card")
+            pool = ("ticket_pass", "magazine_quote", "dual_collage", "ig_story", "polaroid", "tabloid_cover")
     import hashlib as _hl
     h_src = f"{seed}|{(pc or {}).get('id') or ''}|{(pc or {}).get('filename') or ''}|{idx}|{vibe_k}"
     digest = int(_hl.md5(h_src.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
@@ -3627,6 +3635,8 @@ def generate_longform_chapter_script(
         f"- CÔNG THỨC MỞ BÀI KHÁC BIỆT (`{_hook_key}`): {_hook_guide}\n"
         f"- GÓC NHÌN KỂ CHUYỆN (`{_pov_key}`): {_pov_guide}\n"
         "- KÈO GIỮ CHÂN XUYÊN SUỐT (OPEN LOOP): Ngay mở đầu đặt ra 1 câu hỏi hoặc kèo vui cụ thể (VD: 'Ai tỉnh táo tới cuối?', 'Kèo nào làm cả hội vỡ trận?'), nhắc lại nhẹ ở giữa video, và CHỐT đáp án thật ở cuối kèm câu hỏi rủ người xem bình luận.\n"
+        "- CÚ CHUYỂN CẢM XÚC CUỐI VIDEO (CÓ HỒN): Không đùa phẳng từ đầu tới cuối — ở 1–2 câu cuối cùng của chương cuối, hãy lắng lại 1 nhịp chân thành, ấm áp về việc cả hội tụ họp bên nhau (cười → ấm) để người xem nhớ lâu.\n"
+        "- PHẢN ỨNG VỚI TIẾNG THẬT: Khi clip gốc có đoạn thoại/tiếng cười thật rõ ràng, hãy bình luận nối đuôi tự nhiên đúng phản ứng vừa nghe thay vì đọc lại từ đầu.\n"
         "- CẤM TIÊU ĐỀ / PHỤ ĐỀ KHUÔN MẪU LẶP LẠI: TUYỆT ĐỐI tránh lặp các cụm sáo như 'từ sang chảnh tới hết cứu', 'quay xe tại phòng', 'hơi bất ổn', 'không thể tin nổi', 'một ngày đáng nhớ', 'chưa dừng lại ở đó'. Hãy viết `video_title`, `video_subtitle`, `chapter_subtitle` và tóm tắt lời thoại giàu cảm xúc, mang giọng kể thật của nhóm bạn.\n"
         "- BIỂU CẢM GIỌNG ĐỌC RÕ RỆT: Chủ động gắn `\"emotion\"` đa dạng (`excited`, `amused`, `surprised`, `sigh`, `dramatic`, `chill`) theo từng câu — tránh để đa số câu rơi vào `neutral`. Dùng tự nhiên dấu `!`, `?`, `...` và thán từ đời thường ('Ủa trời ơi!', 'Thôi xong rồi...', 'Khoan đã nha!') để giọng đọc lên xuống có hồn.\n"
         f"- CẤU TRÚC KỂ CHUYỆN THEO VIBE ({content_vibe}): {_vibe_arc}\n"
@@ -8892,19 +8902,30 @@ def render_vlog_remotion_overlays(
                 if isinstance(director_stats, dict):
                     director_stats.setdefault("auto_photo_captions", {})[str(_pc.get("id") or _fn)] = _pc_cap
             try:
+                _pc_src2_rel = ""
+                if _frame_k == "dual_collage" and len(_enabled_photos) > 1:
+                    _other_pc = _enabled_photos[(_pi + 1) % len(_enabled_photos)]
+                    _fn2 = Path(str(_other_pc.get("filename") or "")).name
+                    _src2 = _pc_dir / _fn2
+                    if _fn2 and _fn2 != _fn and _src2.is_file():
+                        _dst2 = _pub_pc_dir / _fn2
+                        if not _dst2.exists() or _dst2.stat().st_size != _src2.stat().st_size:
+                            shutil.copy2(_src2, _dst2)
+                        _pc_src2_rel = f"_photo_cards_tmp/{_safe_bucket}/{_fn2}"
                 _b_len = len(overlays)
                 _render_one(
                     "VlogStickerOverlay",
                     {
                         "reactionSrc": "", "motion": "", "micro": False,
                         "photoSrc": f"_photo_cards_tmp/{_safe_bucket}/{_fn}",
+                        "photoSrc2": _pc_src2_rel,
                         "photoFrame": _frame_k,
                         "photoAspect": round(_pc_aspect, 4) if _pc_aspect > 0 else 0.0,
                         "emoji": "", "label": _pc_cap, "sublabel": "",
                         "position": _pc_pos, "variant": "photo_polaroid",
                         "targetX": 50.0, "targetY": 24.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": _pc_dur,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 12,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 13,
                     },
                     f"photo_card_{_pi + 1:02d}.webm", _pc_t, _pc_dur,
                 )

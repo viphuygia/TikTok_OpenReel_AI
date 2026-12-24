@@ -135,7 +135,7 @@ class TestVibe3Upgrade(unittest.TestCase):
             filled = web_app._fill_photo_card_aspects([{"id": "x1", "filename": "portrait.jpg", "aspect": 0.0}], _P(td))
             self.assertAlmostEqual(filled[0]["aspect"], 600 / 900, places=3)
         app_src = (ROOT / "scripts" / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 45', app_src)
+        self.assertIn('"cue_version": 46', app_src)
 
     def test_overlay_anti_clutter_wiring(self):
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
@@ -164,6 +164,12 @@ class TestVibe3Upgrade(unittest.TestCase):
     def test_confetti_1f389_excluded_everywhere(self):
         self.assertNotIn("1f389", lf.CURATED_LOTTIE_STICKERS)
         self.assertFalse(any("1f389" in row[0] for row in lf._BUILTIN_REACTION_SEEDS))
+        for new_f in ("ig_story", "ticket_pass", "magazine_quote", "dual_collage"):
+            self.assertIn(new_f, lf.PHOTO_CARD_FRAMES)
+            self.assertIn(new_f, lf.PHOTO_CARD_SFX)
+        tsx_ov = (ROOT / "remotion_studio" / "src" / "templates" / "vlog" / "VlogStickerOverlay.tsx").read_text(encoding="utf-8")
+        for new_f in ("ig_story", "ticket_pass", "magazine_quote", "dual_collage"):
+            self.assertIn(f"frameKind === '{new_f}'", tsx_ov)
 
     def test_scene_grounding_and_idiom_translation_prompts(self):
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")

@@ -1,7 +1,19 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Mở Khóa `subtitle_style` & `color_palette` Khi Để `auto`**: Khi chọn Tự động, không còn khóa cứng 1 kiểu phụ đề / 1 cặp màu theo vibe — AI chọn hoặc xoay đa dạng giữa các cặp màu hài hòa (`resolve_duo_color_palette(rotate=True)`) (`cue_version: 45`).
+> **Cập nhật lần cuối:** 2026-12-24 · **4 Khung Ảnh Mới (`ig_story`, `ticket_pass`, `magazine_quote`, `dual_collage`) & Kết Ấm Có Hồn**: Ưu tiên xoay 4 khung ảnh mới khi để `frame_style: "auto"`, thêm nhịp lắng ấm áp cuối video + phản ứng nối tiếng thật (`VlogStickerOverlay ui_v: 13`, `cue_version: 46`).
+
+---
+
+## 4 Khung Ảnh Mới & Kết Ấm Có Hồn (`VlogStickerOverlay.tsx`, `longform_vlog.py`, `app.py`, `index.html`)
+
+- **4 khung ảnh mới (`photo_cards`, đưa lên đầu vòng xoay `auto`):**
+  - `ig_story`: Khung Instagram Story (progress bar, header tên hội, poll 2 nút `CÒN TỈNH` / `XỈU RỒI`).
+  - `ticket_pass`: Vé VIP sự kiện (rãnh xé răng cưa + mã vạch + tiêu đề).
+  - `magazine_quote`: Bìa tạp chí hiện đại (thanh dọc màu accent + câu trích dẫn in đậm).
+  - `dual_collage`: Ghép đôi 2 ảnh Before/After (`photoSrc2` lấy từ ảnh khác trong `photo_cards`).
+- **Tăng "hồn" cho kịch bản:** Nhắc AI lắng 1 nhịp chân thành/ấm áp ở 1–2 câu cuối cùng (`cười → ấm`) và phản ứng nối đuôi tự nhiên với đoạn thoại/tiếng cười thật trong clip gốc.
+- **Đồng bộ cache:** `VlogStickerOverlay ui_v: 12 → 13`, `cue_version: 45 → 46`.
 
 ---
 

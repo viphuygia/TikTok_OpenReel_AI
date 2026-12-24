@@ -5695,7 +5695,7 @@ def _normalize_photo_cards(raw: Any) -> list[dict[str, Any]]:
         if t_mode not in ("auto", "chapter", "at_sec"):
             t_mode = "auto"
         f_style = str(item.get("frame_style") or "auto").strip().lower()
-        if f_style not in ("auto", "polaroid", "pip", "film", "tabloid_cover", "character_card", "wanted_card"):
+        if f_style not in ("auto", "polaroid", "pip", "film", "tabloid_cover", "character_card", "wanted_card", "ig_story", "ticket_pass", "magazine_quote", "dual_collage"):
             f_style = "auto"
         cap_src = str(item.get("caption_source") or "").strip().lower()
         if cap_src not in ("", "ai", "manual"):
@@ -12444,7 +12444,7 @@ def _execute_longform_vlog_pipeline(
                 eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 45, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 46, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),

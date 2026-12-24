@@ -75,7 +75,8 @@ export type VlogStickerVariant =
 export type VlogStickerProps = {
   reactionSrc?: string;
   photoSrc?: string;
-  photoFrame?: 'polaroid' | 'pip' | 'film' | 'tabloid_cover' | 'character_card' | 'wanted_card';
+  photoSrc2?: string;
+  photoFrame?: 'polaroid' | 'pip' | 'film' | 'tabloid_cover' | 'character_card' | 'wanted_card' | 'ig_story' | 'ticket_pass' | 'magazine_quote' | 'dual_collage';
   photoAspect?: number;
   motion?: string;
   micro?: boolean;
