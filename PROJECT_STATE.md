@@ -1,7 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Tab 7 Ảnh Đẹp (`MediaPipe` + `Micro-Burst`) & Chỉnh Mở Đầu Video**: Cài `mediapipe-1.5.0` (0 VRAM) chặn nhắm mắt/há miệng, bật `Micro-Burst ±0.28s` khi xuất full-res, làm gọn Tab 7 còn 3 Preset 1 chạm + nút `⭐ Video` trên từng ảnh; tăng tốc giọng `overview_hook`, dời `opening_catchphrase` sang Chương 1, sửa `route_tracker` không cắt mép (`cue_version: 48`).
+> **Cập nhật lần cuối:** 2026-12-24 · **Sửa lỗi Multi-Project, Sticky Project Pill & Nâng cấp UX Tab 7**: Thêm badge `#auto-modal-active-proj-pill` cố định trên header modal; chặn rò rỉ nhân vật/giọng đọc giữa các project khi chọn nhiều project (`ensureProjectConfigLoaded`, `syncMultiProjectPager`, `syncLongformProjectsUi`); bố cục Tab 7 ưu tiên Gallery lên đầu trên mobile, đưa nút `⭐ Video` ra mặt trước thẻ ảnh, gom `#bp-queue` + Sổ tay Gu Ảnh vào `#bp-options` và gộp `#bp-review` + `#bp-cleanup` vào drawer `🛠️ Thao tác Album`.
+
+---
+
+## Sửa lỗi Multi-Project, Sticky Project Pill & Nâng cấp UX Tab 7
+
+- **Sticky Project Pill (`index.html`):** Thêm `<span id="auto-modal-active-proj-pill">` ngay trên header `#auto-pipeline-modal`, tự động cập nhật theo project đang chỉnh trong `renderMultiProjectPager()` (`📁 ${actIdx + 1}. ${name}`) để không bị lạc ngữ cảnh khi cuộn.
+- **Chặn rò rỉ nhân vật & cấu hình khi chọn nhiều project (`index.html`):** Trong `ensureProjectConfigLoaded()`, loại bỏ các trường nhân vật/giọng đọc (`voice_preset`, `secondary_voice_preset`, `dual_voice_mode`, `dialogue_cast_balance`, `dialogue_persona`, `speaker_a_name`, `speaker_b_name`, `speaker_a_personality`, `speaker_b_personality`, `speaker_a_sticker`, `speaker_b_sticker`, `dialogue_guests`) khỏi `cleanBase` trước khi merge; đồng thời bỏ `captureCurrentModalConfig(selected[0].id)` và không truyền `firstCfg`/`p1Cfg` trong `syncMultiProjectPager()` / `syncLongformProjectsUi()`.
+- **Nâng cấp UX Tab 7 (`index.html`):** Đổi layout sang `flex flex-col lg:grid lg:grid-cols-12` (`#bp-controls-col` + `#bp-gallery-col`), tự đưa Gallery lên đầu trên mobile (`order-first lg:order-none`) khi có ảnh; đưa nút `⭐ Video` ra hàng thao tác chính trên từng thẻ ảnh; lồng `#bp-queue` và Sổ tay Gu Ảnh AI vào `<details id="bp-options">`; gộp `#bp-review` và `#bp-cleanup` vào drawer `🛠️ Thao tác Album`.
 
 ---
 

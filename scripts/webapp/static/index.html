@@ -503,8 +503,11 @@
   <div id="auto-pipeline-modal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-2 sm:p-4">
     <div class="w-full max-w-4xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
       <div class="px-4 sm:px-6 py-3 sm:py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <h3 class="text-sm sm:text-base font-semibold text-white truncate">Cấu Hình Tạo Video Auto</h3>
+        <div class="min-w-0 flex flex-col gap-1">
+          <div class="flex items-center gap-2 min-w-0">
+            <h3 class="text-sm sm:text-base font-semibold text-white truncate">Cấu Hình Tạo Video Auto</h3>
+            <span id="auto-modal-active-proj-pill" class="hidden max-w-[175px] sm:max-w-[260px] truncate px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/45 text-[11px] font-semibold text-amber-200"></span>
+          </div>
           <p class="hidden sm:block text-xs text-zinc-400">Chọn Engine dựng hình (Remotion Classic / Innovation Remotion / HyperFrames) và các tùy chọn trước khi chạy</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -3841,9 +3844,9 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div class="flex flex-col lg:grid lg:grid-cols-12 gap-5 items-start">
         <!-- Left Column: Clip Selector + Rules Harness + Options -->
-        <div class="lg:col-span-5 bg-studio-card border border-studio-border rounded-2xl p-4 sm:p-5 space-y-4">
+        <div id="bp-controls-col" class="w-full lg:col-span-5 bg-studio-card border border-studio-border rounded-2xl p-4 sm:p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-base font-semibold text-emerald-200">📸 Tách Ảnh Đẹp Studio</h2>
@@ -3880,7 +3883,7 @@
             <p id="bp-hint" class="text-xs text-zinc-400">So 3 khung hình mỗi nhịp · AI Vision có thể tính phí</p>
           </div>
           <details id="bp-options" class="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 space-y-3" onchange="bpSpeed()">
-            <summary class="text-xs font-semibold cursor-pointer">⚙️ Tùy chọn nâng cao (Gu ưu tiên, Độ gắt, GFPGAN, Riêng tư)</summary>
+            <summary class="text-xs font-semibold cursor-pointer">⚙️ Tùy chọn nâng cao, Hàng đợi &amp; Sổ tay Gu Ảnh</summary>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
               <div>
                 <label class="block text-[10px] text-zinc-400 mb-1">Gu ưu tiên</label>
@@ -3970,13 +3973,6 @@
               <span>🕵️ Áp dụng Che mặt / Biển số</span>
             </label>
           </div>
-
-          </details>
-          <div id="bp-summary" class="text-xs text-zinc-400 leading-relaxed"></div>
-          <button id="btn-bp-extract" type="button" onclick="startBestPhotosExtract()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-sm font-semibold text-white shadow-lg transition">
-            ✨ Bắt Đầu Tách Ảnh Đẹp
-          </button>
-
           <details id="bp-queue" class="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 space-y-3" ontoggle="if(this.open) openPhotoQueue().catch(e=>toast(e.message, 'error'))">
             <summary class="text-xs font-semibold cursor-pointer">Hàng đợi tách ảnh nhiều Project</summary>
             <p class="text-xs text-zinc-400">Dùng cấu hình ở trên và chạy từng Project khi máy rảnh. Chế độ theo từng video có thể nhường tài nguyên sau mỗi clip.</p>
@@ -3993,20 +3989,6 @@
             </div>
             <div id="bp-queue-status" class="space-y-1 text-xs text-zinc-300"></div>
           </details>
-          <details id="bp-skipped" hidden class="rounded-xl border border-zinc-800 p-3 text-xs">
-            <summary class="cursor-pointer">Video chưa có ảnh đạt</summary>
-            <div class="mt-2 space-y-1"></div>
-          </details>
-
-          <div id="bp-progress-wrap" class="hidden space-y-1">
-            <div class="flex items-center justify-between text-[11px] text-emerald-300">
-              <span id="bp-progress-text">⏳ Đang phân tích khung hình đẹp...</span>
-            </div>
-            <div class="h-2 w-full rounded-full bg-zinc-800 overflow-hidden">
-              <div id="bp-progress-bar" class="h-full bg-emerald-500 transition-all duration-200" style="width: 10%"></div>
-            </div>
-          </div>
-
           <!-- Harness: Sổ tay Gu Ảnh AI (photo_taste_rules.md) -->
           <div class="rounded-xl bg-zinc-950/80 border border-amber-500/30 p-3 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -4025,10 +4007,29 @@
               </div>
             </div>
           </div>
+
+          </details>
+          <div id="bp-summary" class="text-xs text-zinc-400 leading-relaxed"></div>
+          <button id="btn-bp-extract" type="button" onclick="startBestPhotosExtract()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-sm font-semibold text-white shadow-lg transition">
+            ✨ Bắt Đầu Tách Ảnh Đẹp
+          </button>
+          <details id="bp-skipped" hidden class="rounded-xl border border-zinc-800 p-3 text-xs">
+            <summary class="cursor-pointer">Video chưa có ảnh đạt</summary>
+            <div class="mt-2 space-y-1"></div>
+          </details>
+
+          <div id="bp-progress-wrap" class="hidden space-y-1">
+            <div class="flex items-center justify-between text-[11px] text-emerald-300">
+              <span id="bp-progress-text">⏳ Đang phân tích khung hình đẹp...</span>
+            </div>
+            <div class="h-2 w-full rounded-full bg-zinc-800 overflow-hidden">
+              <div id="bp-progress-bar" class="h-full bg-emerald-500 transition-all duration-200" style="width: 10%"></div>
+            </div>
+          </div>
         </div>
 
         <!-- Right Column: Grouped Results Gallery -->
-        <div class="lg:col-span-7 bg-studio-card border border-studio-border rounded-2xl p-4 sm:p-5 space-y-4">
+        <div id="bp-gallery-col" class="w-full lg:col-span-7 bg-studio-card border border-studio-border rounded-2xl p-4 sm:p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-base font-semibold text-white">🖼️ Bộ Ảnh Đã Tách (Độ phân giải gốc)</h3>
@@ -4052,17 +4053,22 @@
             </div>
           </div>
 
-          <div id="bp-review" class="hidden flex flex-wrap gap-2 text-xs">
-            <button onclick="reviewAlbum('curate')" class="rounded-lg px-3 py-2.5 bg-indigo-600 font-semibold">✨ Tuyển lại album</button>
-            <button onclick="reviewAlbum('repair')" class="rounded-lg px-3 py-2.5 border border-emerald-700 bg-emerald-900/30 text-emerald-200">Sửa màu HDR</button>
-            <button id="bp-undo" onclick="reviewAlbum('undo')" class="rounded-lg px-3 py-2.5 border border-zinc-700 bg-zinc-800">↩ Hoàn tác màu</button>
-            <button id="btn-bp-clear-all" type="button" onclick="clearAllBestPhotos()" class="rounded-lg px-3 py-2.5 border border-rose-500/40 bg-rose-600/20 text-rose-200 disabled:opacity-50">🗑️ Xóa tất cả</button>
-          </div>
-          <div id="bp-cleanup" class="hidden flex flex-wrap items-center gap-2 text-xs">
-            <button type="button" onclick="selectFilteredBestPhotos()" class="rounded-lg px-3 py-2.5 border border-zinc-700 bg-zinc-800">Chọn ảnh đang lọc</button>
-            <button id="bp-delete-selected" type="button" onclick="cleanupBestPhotos(false)" class="rounded-lg px-3 py-2.5 border border-rose-500/40 text-rose-200 disabled:opacity-50"></button>
-            <button type="button" onclick="cleanupBestPhotos(true)" class="rounded-lg px-3 py-2.5 border border-zinc-700 bg-zinc-800">Dọn album · Giữ ảnh thích</button>
-          </div>
+          <details class="rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-xs">
+            <summary class="cursor-pointer font-medium text-zinc-300">🛠️ Thao tác Album (Tuyển lại · Sửa màu HDR · Dọn / Xóa)</summary>
+            <div class="space-y-2 pt-2.5">
+              <div id="bp-review" class="hidden flex flex-wrap gap-2 text-xs">
+                <button onclick="reviewAlbum('curate')" class="rounded-lg px-3 py-2 bg-indigo-600 font-semibold">✨ Tuyển lại album</button>
+                <button onclick="reviewAlbum('repair')" class="rounded-lg px-3 py-2 border border-emerald-700 bg-emerald-900/30 text-emerald-200">Sửa màu HDR</button>
+                <button id="bp-undo" onclick="reviewAlbum('undo')" class="rounded-lg px-3 py-2 border border-zinc-700 bg-zinc-800">↩ Hoàn tác màu</button>
+                <button id="btn-bp-clear-all" type="button" onclick="clearAllBestPhotos()" class="rounded-lg px-3 py-2 border border-rose-500/40 bg-rose-600/20 text-rose-200 disabled:opacity-50">🗑️ Xóa tất cả</button>
+              </div>
+              <div id="bp-cleanup" class="hidden flex flex-wrap items-center gap-2 text-xs">
+                <button type="button" onclick="selectFilteredBestPhotos()" class="rounded-lg px-3 py-2 border border-zinc-700 bg-zinc-800">Chọn ảnh đang lọc</button>
+                <button id="bp-delete-selected" type="button" onclick="cleanupBestPhotos(false)" class="rounded-lg px-3 py-2 border border-rose-500/40 text-rose-200 disabled:opacity-50"></button>
+                <button type="button" onclick="cleanupBestPhotos(true)" class="rounded-lg px-3 py-2 border border-zinc-700 bg-zinc-800">Dọn album · Giữ ảnh thích</button>
+              </div>
+            </div>
+          </details>
           <div id="bp-tabs" class="flex flex-wrap gap-2 text-xs"></div>
           <div id="bp-grid" class="space-y-4">
             <div class="text-xs text-zinc-500 p-8 border border-dashed border-zinc-800 rounded-xl text-center">Chọn video ở cột trái rồi bấm "✨ Bắt Đầu Tách Ảnh Đẹp" để AI lọc khoảnh khắc chuẩn dáng, tránh tóc bay rối &amp; nhắm mắt.</div>
@@ -12665,6 +12671,15 @@
         return state.projConfigMap[pid];
       }
       const base = templateCfg ? JSON.parse(JSON.stringify(templateCfg)) : {};
+      // Never leak another project's characters/voices into this project when loading its saved config
+      const cleanBase = { ...base };
+      for (const ck of [
+        'voice_preset', 'secondary_voice_preset', 'dual_voice_mode', 'dialogue_cast_balance',
+        'dialogue_persona', 'speaker_a_name', 'speaker_b_name', 'speaker_a_personality',
+        'speaker_b_personality', 'speaker_a_sticker', 'speaker_b_sticker', 'dialogue_guests',
+      ]) {
+        delete cleanBase[ck];
+      }
       let savedCfg = {};
       let fpState = null;
       try {
@@ -12682,7 +12697,7 @@
       const fpCfg = fpState?.config || {};
       const hasSavedFp = Boolean(fpState?.has_saved_config);
       state.projConfigMap[pid] ??= {
-        ...base,
+        ...cleanBase,
         disable_vibe_filter: base.disable_vibe_filter ?? state._globalPipelineDefaults?.disable_vibe_filter ?? true,
         name,
         vlog_title: savedCfg.vlog_title || '',
@@ -12754,6 +12769,13 @@
       const pager = document.getElementById('multi-proj-pager');
       const tabs = document.getElementById('multi-proj-tabs');
       const btnInh = document.getElementById('btn-inherit-proj1');
+      const pill = document.getElementById('auto-modal-active-proj-pill');
+      const actIdx = (selected || []).findIndex(x => x.id === state.activeConfigProjId);
+      const actName = actIdx >= 0 ? `${actIdx + 1}. ${selected[actIdx].name || selected[actIdx].id}` : (state.activeConfigProjId || '');
+      if (pill) {
+        pill.textContent = actName ? `📁 ${actName}` : '';
+        pill.classList.toggle('hidden', !actName);
+      }
       if (!pager || !tabs) return;
       if (!selected || selected.length < 2) {
         pager.classList.add('hidden');
@@ -12877,9 +12899,8 @@
       if (!state.activeConfigProjId || !selected.some((x) => x.id === state.activeConfigProjId)) {
         state.activeConfigProjId = selected[0].id;
       }
-      const firstCfg = captureCurrentModalConfig(selected[0].id);
       for (const item of selected) {
-        await ensureProjectConfigLoaded(item.id, item.name, firstCfg);
+        await ensureProjectConfigLoaded(item.id, item.name, null);
       }
       applyModalConfigToDom(state.projConfigMap[state.activeConfigProjId]);
       await loadModalProjectBrandBrief(state.activeConfigProjId);
@@ -13146,9 +13167,8 @@
       if (!state.projConfigMap[p1Id]) {
         await ensureProjectConfigLoaded(p1Id, selected[0].name, null);
       }
-      const p1Cfg = state.projConfigMap[p1Id];
       for (const item of selected) {
-        await ensureProjectConfigLoaded(item.id, item.name, p1Cfg);
+        await ensureProjectConfigLoaded(item.id, item.name, null);
       }
       if (request !== state.longformPageRequest || pid !== getActiveModalProjectId()) return;
       applyModalConfigToDom({ ...state.projConfigMap[pid], pipeline_category: 'long_vlog' });
@@ -17720,6 +17740,12 @@
       if (!grid) return;
 
       if (badge) badge.textContent = pid;
+      const gCol = document.getElementById('bp-gallery-col');
+      const _hasPhotos = Boolean((state.bestPhotosMap[pid]?.photos || []).length);
+      if (gCol) {
+        gCol.classList.toggle('order-first', _hasPhotos);
+        gCol.classList.toggle('lg:order-none', _hasPhotos);
+      }
 
       const fpData = state.facePrivacyMap[pid] || { faces: [], updated_at: 0, config: {}, scan_job: { status: 'idle' } };
       const cfg = fpData.config || {};
@@ -21087,6 +21113,12 @@
       const lbl = document.getElementById('bp-clip-count-lbl');
       const badge = document.getElementById('tab7-bp-project-badge');
       if (badge) badge.textContent = pid;
+      const gCol = document.getElementById('bp-gallery-col');
+      const _hasPhotos = Boolean((state.bestPhotosMap[pid]?.photos || []).length);
+      if (gCol) {
+        gCol.classList.toggle('order-first', _hasPhotos);
+        gCol.classList.toggle('lg:order-none', _hasPhotos);
+      }
       try {
         const data = await api(`/api/files?dir=02_video_tho&project_id=${encodeURIComponent(pid)}`);
         const vids = (data.files || []).filter((f) => f.kind === 'video');
@@ -21297,6 +21329,12 @@
       if (!grid) return;
 
       if (badge) badge.textContent = pid;
+      const gCol = document.getElementById('bp-gallery-col');
+      const _hasPhotos = Boolean((state.bestPhotosMap[pid]?.photos || []).length);
+      if (gCol) {
+        gCol.classList.toggle('order-first', _hasPhotos);
+        gCol.classList.toggle('lg:order-none', _hasPhotos);
+      }
 
       const data = state.bestPhotosMap[pid] || { photos: [], job: { status: 'idle' } };
       if(state.bpFilterPid!==pid){state.bpFilterPid=pid;state.bpFilter='picked';state.bpClip='';}
@@ -21420,12 +21458,12 @@
                   </div>
                   <div class="flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-zinc-800/80 text-[10px]">
                     <button class="py-2 px-1 rounded bg-zinc-800" onclick="markBp(${idx},'${ph.selection==='favorite'?'picked':'favorite'}')">${ph.selection==='favorite'?'↩ Bỏ thích':'❤️ Thích'}</button>
+                    <button type="button" onclick="importProjectPhotoCardFromRaw('05_output/best_photos/' + '${escapeHtml(ph.filename)}')" title="Đưa thẳng ảnh này vào mục Ảnh kỷ niệm của video" class="px-2 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-amber-100 font-semibold">⭐ Video</button>
                     <button class="py-2 px-1 rounded bg-zinc-800" onclick="markBp(${idx},'${['hidden','reserve'].includes(ph.selection)?'picked':'hidden'}')">${['hidden','reserve'].includes(ph.selection)?'Chọn':'Ẩn'}</button>
                     <details class="min-w-0"><summary class="list-none cursor-pointer rounded-lg text-base px-2 py-1 bg-zinc-800" aria-label="Thao tác ảnh">⋯</summary>
                     <div class="flex flex-wrap gap-2 py-2 text-xs">
                     <button class="py-2 px-1 text-indigo-200" onclick="bpFilter('clip',state.bestPhotosMap[getTab7ProjectId()].photos[${idx}].clip_rel)">Cùng clip</button>
                     <button class="py-2 px-1" onclick="copyResourceSmb(getTab7ProjectId(),'photo','${escapeHtml(ph.filename)}')">SMB</button>
-                    <button type="button" onclick="importProjectPhotoCardFromRaw('05_output/best_photos/' + '${escapeHtml(ph.filename)}')" title="Đưa thẳng ảnh này vào mục Ảnh kỷ niệm của video" class="px-1.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-amber-100 font-semibold">⭐ Video</button>
                     <button type="button" onclick="shareTab7SinglePhotoMobile(${idx})" title="Lưu trực tiếp vào Ảnh iPhone hoặc tải về" class="px-1.5 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/45 border border-emerald-500/35 font-semibold text-emerald-200">📲 Lưu</button>
                     <a href="${escapeHtml(ph.download_url)}" download="${escapeHtml(ph.filename)}" title="Tải ảnh gốc về máy" class="px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200">⬇️</a>
                     <button type="button" ${ph.before_hdr?'hidden':''} onclick="enhanceSingleBestPhoto('${escapeHtml(pid)}', '${escapeHtml(ph.filename)}', 'ai_face')" title="Làm rõ mặt AI (GFPGAN)" class="px-1.5 py-1 rounded bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/35 text-amber-200">${ph.enhanced === 'ai_face' ? '💎 AI' : (ph.enhanced === 'sharpen' ? '⚡ Nét' : '✨ Nét AI')}</button>
