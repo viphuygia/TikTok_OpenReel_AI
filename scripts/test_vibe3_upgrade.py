@@ -203,6 +203,9 @@ class TestVibe3Upgrade(unittest.TestCase):
         intro_src = (ROOT / "remotion_studio" / "src" / "templates" / "vlog" / "VlogIntro.tsx").read_text(encoding="utf-8")
         for l_name in ("kinetic_slam", "magazine_photo", "tabloid_stamp"):
             self.assertIn(f"effLayout === '{l_name}'", intro_src)
+        # Ensure _intro_layout hashes script identity (not time.time_ns()) so 16:9 & 9:16 stay identical
+        self.assertIn("_il_key = f\"{chapter_script.get('video_title')", lf_src)
+        self.assertNotIn("_intro_pool[time.time_ns()", lf_src)
         # Explicit color palette still respected; rotate=True returns a valid harmonized pair
         self.assertEqual(lf.resolve_duo_color_palette("amber_coral", "pov_comedy", rotate=True), lf.DUO_COLOR_PALETTES["amber_coral"])
         self.assertIn(lf.resolve_duo_color_palette("auto", "pov_comedy", rotate=True), lf.DUO_COLOR_PALETTES.values())

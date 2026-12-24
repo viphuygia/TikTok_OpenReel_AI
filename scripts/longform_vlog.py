@@ -8043,7 +8043,14 @@ def render_vlog_remotion_overlays(
         if _intro_photos_rel
         else ("kinetic_slam", "tabloid_stamp")
     )
-    _intro_layout = _intro_pool[time.time_ns() % len(_intro_pool)] if _fast_intro else "classic"
+    if _fast_intro:
+        # Hash by script identity (NOT time.time_ns()) so 16:9 and 9:16 of the same render ALWAYS share the same intro layout
+        import hashlib as _ih
+        _il_key = f"{chapter_script.get('video_title') or ''}|{chapter_script.get('video_subtitle') or ''}|{vd.get('content_vibe') or ''}"
+        _il_idx = int(_ih.md5(_il_key.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
+        _intro_layout = _intro_pool[_il_idx % len(_intro_pool)]
+    else:
+        _intro_layout = "classic"
     intro_dur = (
         2.6 if _intro_layout == "magazine_photo"
         else 2.4 if _intro_layout == "tabloid_stamp"
