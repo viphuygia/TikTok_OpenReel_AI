@@ -601,7 +601,6 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] font-semibold text-indigo-200">📑 Trang Cấu Hình Từng Project (Bấm chọn để chỉnh riêng):</span>
             <div class="flex flex-wrap items-center gap-1.5">
-              <button type="button" id="btn-inherit-proj1" onclick="inheritFromProject1()" class="hidden px-2.5 py-1 rounded-lg bg-amber-600/85 hover:bg-amber-500 text-[11px] font-semibold text-white">📋 Lấy từ Dự án #1</button>
               <button type="button" onclick="applyProject1ToAll()" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-[11px] font-semibold text-white">⚡ Áp dụng cấu hình này cho TẤT CẢ</button>
             </div>
           </div>
@@ -1624,49 +1623,15 @@
         <div id="auto-queue-list" class="space-y-1.5"></div>
       </div>
       <div class="px-3 sm:px-5 py-2.5 sm:py-3 border-t border-zinc-800 flex flex-col items-stretch sm:items-end gap-1.5 sm:gap-2 bg-zinc-950/60 shrink-0">
-        <div class="w-full grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-1.5 sm:gap-2">
-          <button type="button" onclick="addCurrentConfigToRenderQueue()" title="Lưu cấu hình Project đang chọn (Ngắn hoặc Dài) vào hàng đợi để chạy ghép nhiều kiểu liên tiếp" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-[11px] sm:text-xs font-semibold text-amber-200 text-center truncate">➕ <span class="sm:hidden">Thêm tác vụ</span><span class="hidden sm:inline">Thêm vào danh sách chuẩn bị</span></button>
-          <button type="button" id="btn-auto-series-link" onclick="toggleAutoSeriesPanel()" title="Nhập 1 Brief chung cho 2-6 video, AI đánh giá &amp; nối mạch Tập trước ↔ Tập sau và lưu liên kết" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/45 text-[11px] sm:text-xs font-semibold text-indigo-200 text-center truncate">🔗 <span class="sm:hidden">Series</span><span class="hidden sm:inline">Liên kết Series</span></button>
-          <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số chung hiện tại (Vibe, Tiết tấu, Giọng, Nhạc, Phụ đề, Chất lượng, Che mặt...) làm mặc định cho mọi lần mở sau" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] sm:text-xs font-semibold text-cyan-200 text-center truncate">💾 <span class="sm:hidden">Lưu mặc định</span><span class="hidden sm:inline">Lưu làm mặc định</span></button>
+        <div class="w-full grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-1.5 sm:gap-2">
+          <button type="button" onclick="addCurrentConfigToRenderQueue()" title="Lưu cấu hình Project đang chọn (Ngắn hoặc Dài) vào hàng đợi để chạy ghép nhiều kiểu liên tiếp" class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/45 text-[11px] sm:text-xs font-semibold text-amber-200 text-center truncate">➕ <span class="sm:hidden">Thêm tác vụ</span><span class="hidden sm:inline">Thêm vào danh sách chuẩn bị</span></button>
+          <button type="button" id="btn-auto-series-link" onclick="toggleAutoSeriesPanel()" title="Nhập 1 Brief chung cho 2-6 video, AI đánh giá &amp; nối mạch Tập trước ↔ Tập sau và lưu liên kết" class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/45 text-[11px] sm:text-xs font-semibold text-indigo-200 text-center truncate">🔗 <span class="sm:hidden">Series</span><span class="hidden sm:inline">Liên kết Series</span></button>
+          <button type="button" id="btn-save-project-config" onclick="saveCurrentProjectConfig()" title="Lưu trọn bộ cấu hình (Nhân vật, Giọng, Thời lượng, Brief, Nhạc, Phụ đề...) riêng cho Project đang mở" class="px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/55 text-[11px] sm:text-xs font-semibold text-emerald-200 text-center truncate">💾 <span class="sm:hidden">Lưu Project này</span><span class="hidden sm:inline">Lưu Project này</span></button>
+          <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số kỹ thuật chung (Vibe, Tiết tấu, Nhạc, Phụ đề, Chất lượng...) làm mặc định cho project mới — không ghi đè nhân vật/brief" class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] sm:text-xs font-semibold text-cyan-200 text-center truncate">⚙️ <span class="sm:hidden">Mặc định chung</span><span class="hidden sm:inline">Đặt mặc định chung</span></button>
         </div>
         <details hidden id="defaults-receipt" class="text-xs text-zinc-300"><summary class="cursor-pointer"></summary><pre class="max-h-48 overflow-auto"></pre></details>
         <div class="w-full flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-1.5 sm:gap-2">
-          <div id="auto-footer-draft-btns" class="hidden order-1 sm:order-2 w-full sm:w-auto relative">
-            <div id="selective-draft-popover" class="hidden fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 bottom-20 sm:bottom-full sm:mb-2 sm:w-96 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-zinc-900 border border-fuchsia-500/50 shadow-2xl p-3.5 space-y-2.5 z-50 text-xs">
-              <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-800">
-                <span class="font-semibold text-fuchsia-200">🎯 Review Nháp Chọn Phần (360p)</span>
-                <button type="button" onclick="toggleSelectiveDraftPopover(false)" class="text-zinc-400 hover:text-white text-xs px-1.5">✕</button>
-              </div>
-              <p class="text-[10px] text-zinc-400 leading-relaxed">Giữ nguyên kịch bản Full ở Bước 2 để Chốt 4K sau, nhưng chỉ dựng 360p đúng phần bạn muốn soi trong ~25–45s.</p>
-              <div class="grid grid-cols-2 gap-1.5 text-[11px]">
-                <label class="flex items-center gap-1.5 text-zinc-200 cursor-pointer"><input id="sel-draft-ov" type="checkbox" checked class="rounded bg-zinc-800 border-fuchsia-500 text-fuchsia-500" /><span>⚡ Tóm tắt (Overview)</span></label>
-                <label class="flex items-center gap-1.5 text-zinc-200 cursor-pointer"><input id="sel-draft-open" type="checkbox" checked class="rounded bg-zinc-800 border-fuchsia-500 text-fuchsia-500" /><span>🎬 Clip Opening</span></label>
-                <label class="flex items-center gap-1.5 text-zinc-200 cursor-pointer col-span-2"><input id="sel-draft-tr" type="checkbox" checked class="rounded bg-zinc-800 border-fuchsia-500 text-fuchsia-500" /><span>🎞️ Ending &amp; Trailer cuối clip</span></label>
-              </div>
-              <div>
-                <label class="block text-[10px] text-zinc-400 mb-1">📖 Chọn Chương muốn xem trọn vẹn:</label>
-                <select id="sel-draft-chapter" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
-                  <option value="1" selected>📖 Chỉ Chương 1 (Mở đầu)</option>
-                  <option value="2">📖 Chỉ Chương 2</option>
-                  <option value="3">📖 Chỉ Chương 3</option>
-                  <option value="-1">📖 Chỉ Chương cuối</option>
-                  <option value="1,2">📖 Chương 1 + Chương 2</option>
-                  <option value="all">📋 Tất cả các chương (Full bài)</option>
-                </select>
-              </div>
-              <label class="flex items-center gap-1.5 text-[11px] text-cyan-200 cursor-pointer">
-                <input id="sel-draft-keep-script" type="checkbox" class="rounded bg-zinc-800 border-cyan-500 text-cyan-500" />
-                <span>🔒 Giữ kịch bản cũ (nếu đã có, render lại ~20s)</span>
-              </label>
-              <button type="button" onclick="runQuickDraftFromModal('selective360')" class="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-600 hover:from-fuchsia-500 hover:to-cyan-500 text-white font-semibold shadow-md">🚀 Chạy Nháp 360p phần đã chọn</button>
-            </div>
-            <div class="grid grid-cols-3 sm:flex sm:items-center sm:justify-end gap-1.5">
-              <button type="button" onclick="runQuickDraftFromModal('smoke45')" title="Soi lỗi nhanh ~45 giây (360p, có đủ Che mặt/Biển số, Sticker &amp; Auto-Audit). Duyệt xong bấm 1 nút để chạy thật đúng cấu hình đã set." class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/55 text-[11px] sm:text-xs font-semibold text-violet-200 text-center truncate">🧪 Test 45s</button>
-              <button type="button" onclick="toggleSelectiveDraftPopover()" title="Chọn chỉ render 1 chương + Tóm tắt + Opening/Trailer ở 360p để review cực nhanh ~30s" class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-fuchsia-600/25 hover:bg-fuchsia-600/40 border border-fuchsia-400/55 text-[11px] sm:text-xs font-semibold text-fuchsia-200 text-center truncate">🎯 <span class="sm:hidden">Chọn Phần ▾</span><span class="hidden sm:inline">Nháp Chọn Phần ▾</span></button>
-              <button type="button" onclick="runQuickDraftFromModal('draft360')" title="Xuất nháp toàn bài 360p (1–2 phút, giữ nguyên cài đặt 4K gốc trong form). Duyệt xong bấm 1 nút để chạy thật đúng cấu hình đã set." class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-400/55 text-[11px] sm:text-xs font-semibold text-cyan-200 text-center truncate">⚡ <span class="sm:hidden">Nháp 360p</span><span class="hidden sm:inline">Siêu Nháp 360p</span></button>
-            </div>
-          </div>
-          <div class="order-2 sm:order-none sm:contents grid grid-cols-4 gap-1.5">
+          <div class="sm:contents grid grid-cols-4 gap-1.5">
             <button type="button" onclick="closeAutoPipelineModal()" class="col-span-1 sm:order-1 px-2 sm:px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 text-center">Hủy</button>
             <button id="btn-confirm-auto-pipeline" type="button" onclick="confirmRunOneClickPipeline()" class="col-span-3 sm:order-3 px-3 sm:px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow-lg text-center truncate"><span class="sm:hidden">✅ Bắt đầu Tạo Video</span><span class="hidden sm:inline">✅ Xác nhận &amp; Bắt đầu Tạo Video</span></button>
           </div>
@@ -10055,10 +10020,29 @@
       }
     }
 
+    const _PROJECT_SPECIFIC_KEYS = [
+      'voice_preset', 'secondary_voice_preset', 'dual_voice_mode', 'dialogue_cast_balance',
+      'dialogue_persona', 'dialogue_guests', 'speaker_a_name', 'speaker_b_name',
+      'speaker_a_personality', 'speaker_b_personality', 'speaker_a_sticker', 'speaker_b_sticker',
+      'vlog_title', 'product_note', 'ordered_clips', 'portrait_landscape_overrides',
+      'overview_hook_text', 'opening_catchphrase', 'prev_project_id',
+      'trailer_enabled', 'trailer_next_project_id', 'trailer_clip_rels', 'trailer_hook_text',
+      'trailer_hook_for_project_id', 'trailer_label', 'series_name', 'series_ep_index',
+      'series_ep_total', 'series_shared_brief', 'series_episode_focus', 'series_prev_recap_hook',
+      'face_blur_enabled', 'face_blur_ids', 'plate_blur_enabled', 'plate_blur_ids',
+    ];
+
+    function _stripProjectSpecificDefaults(raw) {
+      if (!raw || typeof raw !== 'object') return {};
+      const out = { ...raw };
+      for (const k of _PROJECT_SPECIFIC_KEYS) delete out[k];
+      return out;
+    }
+
     async function loadAutoPipelineDefaults(applyToDom = true) {
       try {
         const res = await api('/api/pipeline/defaults');
-        const d = res?.defaults || {};
+        const d = _stripProjectSpecificDefaults(res?.defaults || {});
         state._globalPipelineDefaults = (d && Object.keys(d).length > 0) ? d : null;
         if (applyToDom && state._globalPipelineDefaults) {
           applyModalConfigToDom(state._globalPipelineDefaults);
@@ -10087,19 +10071,7 @@
         pacing_preset: fullCfg.pacing_preset,
         cut_pace: fullCfg.cut_pace || "linked",
         ...(state.pipelineCategory === 'long_vlog' ? { listen_before_render: fullCfg.listen_before_render, pause_for_narration_review: fullCfg.pause_for_narration_review } : {}),
-        voice_preset: fullCfg.voice_preset,
-        secondary_voice_preset: fullCfg.secondary_voice_preset || '',
-        dual_voice_mode: fullCfg.dual_voice_mode || 'by_chapter',
-        dialogue_persona: fullCfg.dialogue_persona || '',
-        dialogue_guests: fullCfg.dialogue_guests || [],
-        dialogue_cast_balance: fullCfg.dialogue_cast_balance || 'hosts_guests',
-        speaker_badge_style: fullCfg.speaker_badge_style || 'arrow_handdrawn',
-        speaker_a_name: fullCfg.speaker_a_name || '',
-        speaker_b_name: fullCfg.speaker_b_name || '',
-        speaker_a_personality: fullCfg.speaker_a_personality || '',
-        speaker_b_personality: fullCfg.speaker_b_personality || '',
-        speaker_a_sticker: fullCfg.speaker_a_sticker || '',
-        speaker_b_sticker: fullCfg.speaker_b_sticker || '',
+        speaker_badge_style: fullCfg.speaker_badge_style || 'auto_mix',
         ...(state.pipelineCategory === 'long_vlog' ? { preserve_longform_script: fullCfg.preserve_longform_script } : {}),
         bgm_track: fullCfg.bgm_track,
         title_style: fullCfg.title_style,
@@ -10133,13 +10105,11 @@
         overview_enabled: fullCfg.overview_enabled,
         overview_duration_sec: fullCfg.overview_duration_sec,
         overview_mode: fullCfg.overview_mode || 'trailer_montage',
-        face_blur_enabled: fullCfg.face_blur_enabled,
         face_blur_mode: fullCfg.face_blur_mode,
         face_blur_style: fullCfg.face_blur_style,
         face_blur_icon: fullCfg.face_blur_icon,
         face_blur_padding: fullCfg.face_blur_padding,
         face_blur_hold_sec: fullCfg.face_blur_hold_sec,
-        plate_blur_enabled: fullCfg.plate_blur_enabled,
         plate_blur_mode: fullCfg.plate_blur_mode,
         plate_blur_style: fullCfg.plate_blur_style,
         short_content_mode: fullCfg.short_content_mode,
@@ -10151,19 +10121,19 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ defaults: defaultsPayload }),
         });
-        state._globalPipelineDefaults = { ...(res.defaults || defaultsPayload) };
+        state._globalPipelineDefaults = _stripProjectSpecificDefaults(res.defaults || defaultsPayload);
         try { localStorage.setItem('openreel_auto_360p', defaultsPayload.auto_render_360p ? '1' : '0'); } catch (e) {}
         const receipt = document.getElementById('defaults-receipt');
         receipt.hidden = false;
-        receipt.querySelector('summary').textContent = 'Đã lưu ' + Object.keys(res.defaults || {}).length + ' thông số mặc định · Xem chi tiết';
-        receipt.querySelector('pre').textContent = JSON.stringify(res.defaults || {}, null, 2);
+        receipt.querySelector('summary').textContent = 'Đã lưu ' + Object.keys(state._globalPipelineDefaults).length + ' thông số chung · Xem chi tiết';
+        receipt.querySelector('pre').textContent = JSON.stringify(state._globalPipelineDefaults, null, 2);
         if (state.pipelineCategory === 'long_vlog' && res.defaults?.clip_audio_mode !== defaultsPayload.clip_audio_mode) {
           toast('Máy chủ chưa lưu đúng chế độ âm gốc. Hãy kiểm tra phiên bản ứng dụng.', 'warn');
-        } else toast('Đã lưu mặc định. Âm lượng nhạc được lưu riêng.', 'success');
+        } else toast('⚙️ Đã lưu thông số kỹ thuật mặc định chung (không ghi đè nhân vật/brief).', 'success');
       } catch (e) {
         toast(e.message, 'error');
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '💾 Lưu làm mặc định'; }
+        if (btn) { btn.disabled = false; btn.innerHTML = '⚙️ <span class="sm:hidden">Mặc định chung</span><span class="hidden sm:inline">Đặt mặc định chung</span>'; }
       }
     }
 
@@ -10233,17 +10203,6 @@
 
       if (state.pipelineCategory === 'long_vlog') {
         await syncLongformProjectsUi();
-        if (!preferredProjectId && state._globalPipelineDefaults) {
-          const pid = state.activeConfigProjId || getActiveModalProjectId();
-          const audio = longformAudio(state.clipAudioSelections[pid], state.projConfigMap[pid],
-            {clip_audio_mode: document.getElementById('longform-clip-audio-mode').value}, state._globalPipelineDefaults);
-          applyModalConfigToDom({..._stripProjectPrivacyFields(state._globalPipelineDefaults), ...audio});
-          if (pid && state.facePrivacyMap[pid]?.config) {
-            _applyFaceConfigToModalDom(pid, state.facePrivacyMap[pid].config);
-          } else if (pid) {
-            captureCurrentModalConfig(pid);
-          }
-        }
       } else {
         await syncMultiProjectPager();
         try {
@@ -10274,7 +10233,11 @@
         if (typeof closeModalInsertPreview === 'function') closeModalInsertPreview();
         const exEl = document.getElementById('face-exclude-ranges');
         if (exEl) exEl.value = '';
-        restoreAutoModalDraft();
+        if (state.pipelineCategory !== 'long_vlog') {
+          restoreAutoModalDraft();
+        } else {
+          updateAutoDraftBadge(false);
+        }
         if (!(document.getElementById('auto-speaker-a-name')?.value || '').trim() && !(document.getElementById('auto-speaker-a-sticker')?.value || '').trim()) onAutoVoiceChanged('a', false);
         if (!(document.getElementById('auto-speaker-b-name')?.value || '').trim() && !(document.getElementById('auto-speaker-b-sticker')?.value || '').trim()) onAutoVoiceChanged('b', false);
       } else {
@@ -12518,60 +12481,58 @@
         const sDur = cfg.target_duration_sec ? Math.min(90, Math.max(10, Math.round(Number(cfg.target_duration_sec)))) : 30;
         _setShortDurationSelectValue(sDur);
       }
-      setVal('longform-quality', cfg.quality_preset);
-      setChk('chk-longform-autofit', cfg.auto_fit_duration);
+      setVal('longform-quality', cfg.quality_preset || 'auto_source');
+      setChk('chk-longform-autofit', cfg.auto_fit_duration ?? false);
       setChk('chk-longform-close', cfg.close_duration ?? (!state.editingQueueJob && !cfg.auto_fit_duration));
       const camVal = longformAudio(cfg).clip_audio_mode;
       setVal('longform-clip-audio-mode', camVal);
-      if (cfg.bgm_volume !== undefined && cfg.bgm_volume !== null) setVal('auto-bgm-volume', String(cfg.bgm_volume));
-      if (cfg.vlog_title !== undefined) setVal('longform-title', cfg.vlog_title);
+      setVal('auto-bgm-volume', String(cfg.bgm_volume ?? '0.13'));
+      setVal('longform-title', cfg.vlog_title || '');
       setVal('longform-title-style', cfg.title_style || 'auto');
       setVal('longform-subtitle-style', cfg.subtitle_style || 'auto');
       setVal('longform-color-palette', cfg.color_palette || 'auto');
-      if (cfg.auto_render_360p !== undefined) setChk('chk-auto-render-360p', !!cfg.auto_render_360p);
-      if (cfg.draft_skip_privacy !== undefined) setChk('chk-draft-skip-privacy', !!cfg.draft_skip_privacy);
+      setChk('chk-auto-render-360p', !!cfg.auto_render_360p);
+      setChk('chk-draft-skip-privacy', cfg.draft_skip_privacy !== false);
       if (typeof updateDraftSkipPrivacyUi === 'function') updateDraftSkipPrivacyUi();
-      if (cfg.product_note !== undefined) {
-        const briefInput = document.getElementById('longform-topic-note');
-        if (effIsLong && briefInput) {
-          briefInput.value = cfg.product_note || '';
-          briefInput.dataset.projectId = getActiveModalProjectId();
-          syncBriefPolishButtons();
-        }
-        setVal('short-story-note', cfg.product_note);
+      const briefInput = document.getElementById('longform-topic-note');
+      if (effIsLong && briefInput) {
+        briefInput.value = cfg.product_note || '';
+        briefInput.dataset.projectId = getActiveModalProjectId();
+        syncBriefPolishButtons();
       }
+      setVal('short-story-note', cfg.product_note || '');
       if (cfg.short_content_mode) setShortContentMode(cfg.short_content_mode);
       if (typeof syncOutputStyleOptionsByMode === 'function') syncOutputStyleOptionsByMode();
       setChk('chk-longform-preserve-script', cfg.preserve_longform_script ?? false);
-      if (cfg.overview_enabled !== undefined) setChk('chk-overview-enabled', !!cfg.overview_enabled);
-      if (cfg.overview_mode !== undefined) setVal('longform-overview-mode', cfg.overview_mode || 'trailer_montage');
+      setChk('chk-overview-enabled', !!cfg.overview_enabled);
+      setVal('longform-overview-mode', cfg.overview_mode || 'trailer_montage');
       if (cfg.overview_duration_sec) {
         const _ovD = Number(cfg.overview_duration_sec);
         const _ovS = _ovD < 3.4 ? '2.8' : String(Math.round(_ovD));
         setVal('longform-overview-dur', _ovS);
+      } else {
+        setVal('longform-overview-dur', '5');
       }
-      if (cfg.overview_hook_text !== undefined) setVal('longform-overview-hook', cfg.overview_hook_text);
-      if (cfg.opening_catchphrase !== undefined) {
-        setVal('longform-opening-catchphrase', cfg.opening_catchphrase);
-        const sel = document.getElementById('preset-opening-catchphrase');
-        if (sel) sel.value = Array.from(sel.options).some(o => o.value === (cfg.opening_catchphrase || '')) ? (cfg.opening_catchphrase || '') : '';
-      }
-      if (cfg.overview_hook_style !== undefined) setVal('longform-overview-hook-style', cfg.overview_hook_style || 'auto');
-      if (cfg.trailer_enabled !== undefined) setChk('chk-trailer-enabled', !!cfg.trailer_enabled);
-      if (cfg.trailer_next_project_id !== undefined) setVal('longform-trailer-next-proj', cfg.trailer_next_project_id);
-      if (Array.isArray(cfg.trailer_clip_rels)) state.trailerSelectedRels = [...cfg.trailer_clip_rels];
-      if (cfg.trailer_label !== undefined) setVal('longform-trailer-label', cfg.trailer_label || 'TẬP TIẾP THEO');
+      setVal('longform-overview-hook', cfg.overview_hook_text || '');
+      setVal('longform-opening-catchphrase', cfg.opening_catchphrase || '');
+      const _cpSel = document.getElementById('preset-opening-catchphrase');
+      if (_cpSel) _cpSel.value = Array.from(_cpSel.options).some(o => o.value === (cfg.opening_catchphrase || '')) ? (cfg.opening_catchphrase || '') : '';
+      setVal('longform-overview-hook-style', cfg.overview_hook_style || 'auto');
+      setChk('chk-trailer-enabled', !!cfg.trailer_enabled);
+      setVal('longform-trailer-next-proj', cfg.trailer_next_project_id || '');
+      state.trailerSelectedRels = Array.isArray(cfg.trailer_clip_rels) ? [...cfg.trailer_clip_rels] : [];
+      setVal('longform-trailer-label', cfg.trailer_label || 'TẬP TIẾP THEO');
       refreshSeriesTrailer(cfg);
-      if (cfg.insert_opening !== undefined) setVal('longform-insert-opening', cfg.insert_opening);
-      if (cfg.insert_transition_default !== undefined) setVal('longform-insert-transition', cfg.insert_transition_default);
-      if (cfg.insert_ending !== undefined) setVal('longform-insert-ending', cfg.insert_ending);
+      setVal('longform-insert-opening', cfg.insert_opening || '');
+      setVal('longform-insert-transition', cfg.insert_transition_default || '');
+      setVal('longform-insert-ending', cfg.insert_ending || '');
       if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
-      if (cfg.insert_opening_916 !== undefined) setVal('longform-insert-opening-916', cfg.insert_opening_916);
-      if (cfg.insert_transition_default_916 !== undefined) setVal('longform-insert-transition-916', cfg.insert_transition_default_916);
-      if (cfg.insert_ending_916 !== undefined) setVal('longform-insert-ending-916', cfg.insert_ending_916);
-      if (cfg.insert_xfade_style !== undefined) setVal('longform-insert-xfade', cfg.insert_xfade_style || 'fade');
-      if (cfg.insert_xfade_dur !== undefined) setVal('longform-insert-xfade-dur', cfg.insert_xfade_dur || 0.5);
-      if (cfg.insert_title_on_opening !== undefined) setChk('chk-longform-title-on-opening', !!cfg.insert_title_on_opening);
+      setVal('longform-insert-opening-916', cfg.insert_opening_916 || '');
+      setVal('longform-insert-transition-916', cfg.insert_transition_default_916 || '');
+      setVal('longform-insert-ending-916', cfg.insert_ending_916 || '');
+      setVal('longform-insert-xfade', cfg.insert_xfade_style || 'fade');
+      setVal('longform-insert-xfade-dur', cfg.insert_xfade_dur || 0.5);
+      setChk('chk-longform-title-on-opening', cfg.insert_title_on_opening !== false);
       if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
       if (typeof toggleOverviewTrailerUi === 'function') toggleOverviewTrailerUi();
       setChk('chk-longform-random', cfg.longform_random_mode);
@@ -12589,7 +12550,7 @@
       }
 
       if (typeof syncContentVibeOptionsByMode === 'function') syncContentVibeOptionsByMode();
-      setVal('auto-aspect-ratio', cfg.aspect_ratio);
+      setVal('auto-aspect-ratio', cfg.aspect_ratio || '16:9');
       if (effIsLong) setPortraitLandscapeConfig(getActiveModalProjectId(), cfg);
       else syncPortraitLandscapePanel();
       if (cfg.content_vibe) {
@@ -12602,9 +12563,15 @@
       setChk('chk-listen-before-render', cfg.listen_before_render === true);
       setChk('chk-pause-narration-review', cfg.pause_for_narration_review === true);
       syncNarrationReviewOption();
-      setVal('auto-tts-engine', cfg.voice_preset);
+      const ttsSel = document.getElementById('auto-tts-engine');
+      if (ttsSel) {
+        const wantedVoice = cfg.voice_preset || '';
+        const hasWanted = wantedVoice && Array.from(ttsSel.options).some(o => o.value === wantedVoice);
+        if (hasWanted) ttsSel.value = wantedVoice;
+        else if (ttsSel.options.length > 0) ttsSel.selectedIndex = 0;
+      }
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
-      _refreshMissingVoiceWarn(cfg.voice_preset, cfg.secondary_voice_preset);
+      _refreshMissingVoiceWarn(document.getElementById('auto-tts-engine')?.value || '', cfg.secondary_voice_preset || '');
       setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
       syncRelationshipPresetSelect(cfg.dialogue_persona || '');
@@ -12624,20 +12591,20 @@
       setVal('auto-speaker-badge-style', ['arrow_handdrawn', 'comic_dots', 'peek_edge'].includes(_rawSpkStyle) ? 'auto_mix' : _rawSpkStyle);
       syncVlogSpeakerBadgeHelp();
       if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
-      setVal('auto-sfx-level', cfg.sfx_level);
-      setVal('auto-transition-level', cfg.transition_level);
-      setVal('auto-icon-density', cfg.icon_density);
-      setVal('auto-sticker-density', cfg.sticker_density);
-      setVal('auto-sticker-reactions',cfg.sticker_reactions||'off');
+      setVal('auto-sfx-level', cfg.sfx_level || 'auto');
+      setVal('auto-transition-level', cfg.transition_level || 'gentle');
+      setVal('auto-icon-density', cfg.icon_density || 'balanced');
+      setVal('auto-sticker-density', cfg.sticker_density || 'normal');
+      setVal('auto-sticker-reactions', cfg.sticker_reactions || 'off');
       setVal('auto-raw-speech-pops', cfg.raw_speech_pops || 'auto');
       setVal('auto-expressive-voice-mode', 'vieneu');
       setVal('auto-sticker-style', cfg.sticker_style || 'ai_director_rich');
-      setVal('auto-badge-theme', cfg.visual_theme);
-      setVal('auto-bgm-track', cfg.bgm_track);
-      setChk('chk-preserve-clips', cfg.preserve_clips);
-      setChk('chk-pipeline-regen', cfg.regenerate_script);
-      setChk('chk-mute-voice', cfg.mute_voice);
-      setChk('chk-hide-subtitles', cfg.hide_subtitles);
+      setVal('auto-badge-theme', cfg.visual_theme || 'auto');
+      setVal('auto-bgm-track', cfg.bgm_track || 'auto_ai');
+      setChk('chk-preserve-clips', !!cfg.preserve_clips);
+      setChk('chk-pipeline-regen', !!cfg.regenerate_script);
+      setChk('chk-mute-voice', !!cfg.mute_voice);
+      setChk('chk-hide-subtitles', !!cfg.hide_subtitles);
       setVal('auto-subtitle-lang', cfg.subtitle_lang || 'vi');
       setChk('chk-longform-motion-zoom', !!cfg.enable_motion_zoom);
       setChk('chk-allow-ai-overlap', !!cfg.allow_ai_overlap);
@@ -12670,16 +12637,10 @@
         if (fpCfg) _syncProjConfigFaceFields(pid, fpCfg, state.facePrivacyMap[pid]?.has_saved_config !== false);
         return state.projConfigMap[pid];
       }
-      const base = templateCfg ? JSON.parse(JSON.stringify(templateCfg)) : {};
-      // Never leak another project's characters/voices into this project when loading its saved config
+      const base = templateCfg
+        ? _stripProjectSpecificDefaults(JSON.parse(JSON.stringify(templateCfg)))
+        : _stripProjectSpecificDefaults(state._globalPipelineDefaults || {});
       const cleanBase = { ...base };
-      for (const ck of [
-        'voice_preset', 'secondary_voice_preset', 'dual_voice_mode', 'dialogue_cast_balance',
-        'dialogue_persona', 'speaker_a_name', 'speaker_b_name', 'speaker_a_personality',
-        'speaker_b_personality', 'speaker_a_sticker', 'speaker_b_sticker', 'dialogue_guests',
-      ]) {
-        delete cleanBase[ck];
-      }
       let savedCfg = {};
       let fpState = null;
       try {
@@ -12712,19 +12673,46 @@
         portrait_landscape_overrides: savedCfg.portrait_landscape_overrides || {},
         close_duration: savedCfg.close_duration ?? base.close_duration ?? true,
         auto_fit_duration: savedCfg.auto_fit_duration !== undefined ? !!savedCfg.auto_fit_duration : !!base.auto_fit_duration,
-        ...(savedCfg.voice_preset ? { voice_preset: savedCfg.voice_preset } : {}),
-        ...(savedCfg.secondary_voice_preset !== undefined ? { secondary_voice_preset: savedCfg.secondary_voice_preset } : {}),
-        ...(savedCfg.dual_voice_mode ? { dual_voice_mode: savedCfg.dual_voice_mode } : {}),
-        ...(savedCfg.dialogue_cast_balance ? { dialogue_cast_balance: savedCfg.dialogue_cast_balance } : {}),
-        ...(savedCfg.dialogue_persona !== undefined ? { dialogue_persona: savedCfg.dialogue_persona } : {}),
-        ...(savedCfg.speaker_a_name !== undefined ? { speaker_a_name: savedCfg.speaker_a_name } : {}),
-        ...(savedCfg.speaker_b_name !== undefined ? { speaker_b_name: savedCfg.speaker_b_name } : {}),
-        ...(savedCfg.speaker_a_personality !== undefined ? { speaker_a_personality: savedCfg.speaker_a_personality } : {}),
-        ...(savedCfg.speaker_b_personality !== undefined ? { speaker_b_personality: savedCfg.speaker_b_personality } : {}),
-        ...(savedCfg.speaker_a_sticker !== undefined ? { speaker_a_sticker: savedCfg.speaker_a_sticker } : {}),
-        ...(savedCfg.speaker_b_sticker !== undefined ? { speaker_b_sticker: savedCfg.speaker_b_sticker } : {}),
-        ...(savedCfg.speaker_badge_style ? { speaker_badge_style: savedCfg.speaker_badge_style } : {}),
-        ...(Array.isArray(savedCfg.dialogue_guests) ? { dialogue_guests: savedCfg.dialogue_guests } : {}),
+        aspect_ratio: savedCfg.aspect_ratio || base.aspect_ratio || '16:9',
+        content_vibe: savedCfg.content_vibe || base.content_vibe || '',
+        bgm_track: savedCfg.bgm_track || base.bgm_track || 'auto_ai',
+        bgm_volume: savedCfg.bgm_volume ?? base.bgm_volume ?? 0.13,
+        title_style: savedCfg.title_style || base.title_style || 'auto',
+        subtitle_style: savedCfg.subtitle_style || base.subtitle_style || 'auto',
+        color_palette: savedCfg.color_palette || base.color_palette || 'auto',
+        subtitle_lang: savedCfg.subtitle_lang || base.subtitle_lang || 'vi',
+        sfx_level: savedCfg.sfx_level || base.sfx_level || 'auto',
+        transition_level: savedCfg.transition_level || base.transition_level || 'gentle',
+        sticker_density: savedCfg.sticker_density || base.sticker_density || 'normal',
+        sticker_style: savedCfg.sticker_style || base.sticker_style || 'ai_director_rich',
+        sticker_reactions: savedCfg.sticker_reactions || base.sticker_reactions || 'off',
+        raw_speech_pops: savedCfg.raw_speech_pops || base.raw_speech_pops || 'auto',
+        enable_motion_zoom: savedCfg.enable_motion_zoom ?? base.enable_motion_zoom ?? false,
+        allow_ai_overlap: savedCfg.allow_ai_overlap ?? base.allow_ai_overlap ?? false,
+        mute_voice: savedCfg.mute_voice ?? base.mute_voice ?? false,
+        hide_subtitles: savedCfg.hide_subtitles ?? base.hide_subtitles ?? false,
+        disclaimer_enabled: savedCfg.disclaimer_enabled ?? base.disclaimer_enabled ?? false,
+        disclaimer_text: savedCfg.disclaimer_text ?? base.disclaimer_text ?? '',
+        overview_enabled: savedCfg.overview_enabled ?? base.overview_enabled ?? false,
+        overview_mode: savedCfg.overview_mode || base.overview_mode || 'trailer_montage',
+        overview_duration_sec: savedCfg.overview_duration_sec || base.overview_duration_sec || 5,
+        overview_hook_style: savedCfg.overview_hook_style || base.overview_hook_style || 'auto',
+        opening_catchphrase: savedCfg.opening_catchphrase || '',
+        voice_preset: savedCfg.voice_preset || '',
+        secondary_voice_preset: savedCfg.secondary_voice_preset || '',
+        dual_voice_mode: savedCfg.dual_voice_mode || 'by_chapter',
+        dialogue_cast_balance: savedCfg.dialogue_cast_balance || 'hosts_guests',
+        dialogue_persona: savedCfg.dialogue_persona || '',
+        speaker_a_name: savedCfg.speaker_a_name || '',
+        speaker_b_name: savedCfg.speaker_b_name || '',
+        speaker_a_personality: savedCfg.speaker_a_personality || '',
+        speaker_b_personality: savedCfg.speaker_b_personality || '',
+        speaker_a_sticker: savedCfg.speaker_a_sticker || '',
+        speaker_b_sticker: savedCfg.speaker_b_sticker || '',
+        speaker_badge_style: savedCfg.speaker_badge_style || 'auto_mix',
+        dialogue_guests: Array.isArray(savedCfg.dialogue_guests) ? savedCfg.dialogue_guests : [],
+        ...(Array.isArray(savedCfg.ordered_clips) ? { ordered_clips: savedCfg.ordered_clips } : {}),
+        ...(savedCfg.insert_transition_overrides ? { insert_transition_overrides: savedCfg.insert_transition_overrides } : {}),
         ...longformAudio(state.clipAudioSelections[pid], savedCfg, state._globalPipelineDefaults, base),
         face_blur_enabled: hasSavedFp ? !!fpCfg.enabled : false,
         face_blur_mode: (hasSavedFp ? fpCfg.mode : '') || 'blur_selected',
@@ -12837,6 +12825,18 @@
         face_blur_mode: targetCfg.face_blur_mode || p1Cfg.face_blur_mode || 'blur_selected',
         face_blur_ids: Array.isArray(targetCfg.face_blur_ids) ? [...targetCfg.face_blur_ids] : [],
         plate_blur_ids: Array.isArray(targetCfg.plate_blur_ids) ? [...targetCfg.plate_blur_ids] : [],
+        voice_preset: targetCfg.voice_preset || '',
+        secondary_voice_preset: targetCfg.secondary_voice_preset || '',
+        dual_voice_mode: targetCfg.dual_voice_mode || 'by_chapter',
+        dialogue_cast_balance: targetCfg.dialogue_cast_balance || 'hosts_guests',
+        dialogue_persona: targetCfg.dialogue_persona || '',
+        dialogue_guests: Array.isArray(targetCfg.dialogue_guests) ? JSON.parse(JSON.stringify(targetCfg.dialogue_guests)) : [],
+        speaker_a_name: targetCfg.speaker_a_name || '',
+        speaker_b_name: targetCfg.speaker_b_name || '',
+        speaker_a_personality: targetCfg.speaker_a_personality || '',
+        speaker_b_personality: targetCfg.speaker_b_personality || '',
+        speaker_a_sticker: targetCfg.speaker_a_sticker || '',
+        speaker_b_sticker: targetCfg.speaker_b_sticker || '',
       };
       return { ...JSON.parse(JSON.stringify(p1Cfg)), ...keepFields };
     }
@@ -13150,9 +13150,14 @@
         state.activeConfigProjId = pid;
         renderMultiProjectPager(selected);
         await loadLongformClips(pid);
-        if (pid && request === state.longformPageRequest && pid === getActiveModalProjectId()) {
-          await loadFacePrivacyState(pid, true);
-          if (request === state.longformPageRequest) captureCurrentModalConfig(pid);
+        if (pid) {
+          const pName = selected[0]?.name || pid;
+          await ensureProjectConfigLoaded(pid, pName, null);
+          if (request === state.longformPageRequest && pid === getActiveModalProjectId()) {
+            applyModalConfigToDom({ ...state.projConfigMap[pid], pipeline_category: 'long_vlog' });
+            await loadFacePrivacyState(pid, true);
+            if (request === state.longformPageRequest) captureCurrentModalConfig(pid);
+          }
         }
         return;
       }
@@ -13252,7 +13257,6 @@
       document.getElementById('longform-config-box')?.classList.toggle('hidden', !isLong);
       document.getElementById('wrap-dual-voice-row')?.classList.toggle('hidden', !isLong);
       if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
-      document.getElementById('auto-footer-draft-btns')?.classList.toggle('hidden', !isLong);
       document.getElementById('shortform-content-mode-box')?.classList.toggle('hidden', isLong);
       document.getElementById('shortform-style-box')?.classList.toggle('hidden', isLong);
       document.getElementById('wrap-preserve-clips')?.classList.toggle('hidden', isLong);
@@ -14474,6 +14478,46 @@
       const _parts = [mA, mB].filter(Boolean);
       _mvWarn.textContent = _parts.join(' · ');
       _mvWarn.classList.toggle('hidden', !_parts.length);
+    }
+
+    async function saveCurrentProjectConfig(showToast = true) {
+      const pid = state.activeConfigProjId || (typeof getActiveModalProjectId === 'function' ? getActiveModalProjectId() : '');
+      if (!pid) return toast('Chưa chọn Project để lưu.', 'warn');
+      if (state.pipelineCategory === 'long_vlog' && state.longformTimelineProjectId !== pid) {
+        return toast('Đợi tải xong timeline Project rồi bấm lưu lại.', 'warn');
+      }
+      const btn = document.getElementById('btn-save-project-config');
+      const cfg = captureCurrentModalConfig(pid);
+      if (!cfg) return;
+      const savePayload = { ...cfg };
+      delete savePayload.face_blur_enabled;
+      delete savePayload.face_blur_mode;
+      delete savePayload.face_blur_style;
+      delete savePayload.face_blur_icon;
+      delete savePayload.face_blur_padding;
+      delete savePayload.face_blur_hold_sec;
+      delete savePayload.face_blur_ids;
+      delete savePayload.plate_blur_enabled;
+      delete savePayload.plate_blur_mode;
+      delete savePayload.plate_blur_style;
+      delete savePayload.plate_blur_ids;
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang lưu...'; }
+      try {
+        await api('/api/longform/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, config: savePayload }),
+        });
+        state.projConfigMap[pid] = { ...(state.projConfigMap[pid] || {}), ...cfg };
+        if (typeof saveFacePrivacyConfig === 'function') {
+          await saveFacePrivacyConfig(pid).catch(() => {});
+        }
+        if (showToast) toast(`💾 Đã lưu trọn bộ cấu hình riêng cho "${cfg.name || pid}"`, 'success');
+      } catch (e) {
+        if (showToast) toast(`Lỗi lưu cấu hình cho ${pid}: ${e.message || e}`, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '💾 <span class="sm:hidden">Lưu Project này</span><span class="hidden sm:inline">Lưu Project này</span>'; }
+      }
     }
 
     async function saveProjectCastConfigNow(showToast = true) {

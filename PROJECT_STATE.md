@@ -1,7 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Sửa lỗi Multi-Project, Sticky Project Pill & Nâng cấp UX Tab 7**: Thêm badge `#auto-modal-active-proj-pill` cố định trên header modal; chặn rò rỉ nhân vật/giọng đọc giữa các project khi chọn nhiều project (`ensureProjectConfigLoaded`, `syncMultiProjectPager`, `syncLongformProjectsUi`); bố cục Tab 7 ưu tiên Gallery lên đầu trên mobile, đưa nút `⭐ Video` ra mặt trước thẻ ảnh, gom `#bp-queue` + Sổ tay Gu Ảnh vào `#bp-options` và gộp `#bp-review` + `#bp-cleanup` vào drawer `🛠️ Thao tác Album`.
+> **Cập nhật lần cuối:** 2026-12-25 · **Tinh gọn Footer Modal, Nút `💾 Lưu Project này` & Cô lập 2 tầng cấu hình**: Bỏ cụm 3 nút nháp (`Test 45s`, `Chọn Phần`, `Nháp 360p`) và `btn-inherit-proj1`; thêm nút `💾 Lưu Project này` (`saveCurrentProjectConfig`) lưu trọn bộ vào `longform_config.json`; tách rạch ròi Global Defaults (`_stripProjectSpecificDefaults`) khỏi nhân vật/giọng/tiêu đề/brief từng project; không dùng `restoreAutoModalDraft()` đè lên `long_vlog`, reset sạch DOM trong `applyModalConfigToDom()` và giữ nguyên nhân vật đích khi bấm `Áp dụng cho TẤT CẢ`.
+
+---
+
+## Tinh gọn Footer Modal, Nút `💾 Lưu Project này` & Cô lập 2 tầng cấu hình
+
+- **UI gọn trên PC & iPhone (`index.html`):** Gỡ bỏ `#auto-footer-draft-btns` (`🧪 Test 45s`, `🎯 Chọn Phần ▾`, `⚡ Nháp 360p`), `#selective-draft-popover` và `#btn-inherit-proj1`. Đổi footer thành 2 hàng: hàng 1 (`Thêm tác vụ`, `Series`, `💾 Lưu Project này`, `⚙️ Mặc định chung`), hàng 2 (`Hủy`, `✅ Xác nhận & Bắt đầu Tạo Video`).
+- **Tách 2 tầng dữ liệu (`index.html`):** Thêm `_PROJECT_SPECIFIC_KEYS` & `_stripProjectSpecificDefaults()` để `loadAutoPipelineDefaults()` và `saveAutoPipelineDefaults()` không lưu/nạp nhân vật, giọng đọc, khách mời, tiêu đề, brief, face/plate blur vào Global Defaults.
+- **Lưu/Nạp độc lập từng Project (`index.html`):** Thêm `saveCurrentProjectConfig()` lưu đủ thông số kỹ thuật + nhân vật/giọng + brief + insert/overview/trailer vào `longform_config.json` của riêng project đang mở; bỏ `restoreAutoModalDraft()` cho `long_vlog`; sửa `ensureProjectConfigLoaded()`, `syncLongformProjectsUi()`, `applyModalConfigToDom()` và `_copyTechFieldsFromProj1()` để không bao giờ rò rỉ nhân vật hay DOM cũ từ project khác.
 
 ---
 
