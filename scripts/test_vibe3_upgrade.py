@@ -144,6 +144,23 @@ class TestVibe3Upgrade(unittest.TestCase):
         self.assertIn("not _placed_this_cue", lf_src)
         self.assertIn("Auto-flip photo card to the opposite corner", lf_src)
 
+    def test_skip_ranges_merge_filter_and_subtract(self):
+        import source_audio as sa
+        self.assertEqual(sa.merge_ranges([[5, 9], [7, 12], [1, 3]]), [[1.0, 3.0], [5.0, 12.0]])
+        entry = {
+            "speech_segments": [
+                {"start": 1.0, "end": 3.0, "text": "giữ"},
+                {"start": 8.0, "end": 11.0, "text": "bỏ"},
+                {"start": 14.0, "end": 17.0, "text": "giữ 2"},
+            ]
+        }
+        filtered = sa.filter_intel(entry, {"skip_ranges": [[9.0, 12.0]]})
+        self.assertEqual([s["text"] for s in filtered["speech_segments"]], ["giữ", "giữ 2"])
+        # Subtract middle, start, end, and drop sub-1.0s slivers
+        self.assertEqual(lf._subtract_skip_ranges(0.0, 20.0, [[8.0, 12.0]]), [(0.0, 8.0), (12.0, 20.0)])
+        self.assertEqual(lf._subtract_skip_ranges(0.0, 10.0, [[0.0, 2.0], [9.4, 10.0]], min_piece=1.0), [(2.0, 9.4)])
+        self.assertEqual(lf._subtract_skip_ranges(0.0, 5.0, [[0.0, 4.5]], min_piece=1.0), [])
+
     def test_new_speaker_badge_styles_wired(self):
         for s in ("voice_island", "discord_ring", "cutout_pop_card", "auto_mix"):
             self.assertIn(s, lf.SPEAKER_BADGE_STYLES)

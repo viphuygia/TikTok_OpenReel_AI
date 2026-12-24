@@ -77,11 +77,26 @@ def rule_digest(rules):
     return hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest() if rules else ""
 
 
+def merge_ranges(ranges) -> list[list[float]]:
+    """Sort and merge overlapping [start, end] ranges."""
+    clean = sorted(
+        ([round(float(a), 2), round(float(b), 2)] for a, b in (ranges or []) if float(b) > float(a)),
+        key=lambda r: (r[0], r[1]),
+    )
+    out: list[list[float]] = []
+    for a, b in clean:
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
 def filter_intel(entry, rule):
     """Never edit the shared Whisper cache. Discard whole phrases straddling a cut."""
     if not rule or not entry:
         return entry
-    ranges = rule.get("ranges", [])
+    ranges = list(rule.get("ranges", []) or []) + list(rule.get("skip_ranges", []) or [])
     private = rule.get("mode") == "off" or not rule.get("allow_ai", True)
     if not private and not ranges:
         return entry

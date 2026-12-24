@@ -216,6 +216,28 @@
         <video id="modal-video-player" controls playsinline preload="metadata" class="hidden max-h-[68vh] w-auto max-w-full rounded-xl bg-black"></video>
         <audio id="modal-audio-player" controls class="hidden w-full max-w-xl"></audio>
       </div>
+      <!-- Visual 1-tap cut/mute bar (non-destructive skip_ranges & mute ranges) -->
+      <div id="preview-trim-panel" class="hidden px-4 py-2.5 bg-zinc-950/95 border-t border-zinc-800 space-y-2">
+        <div id="preview-trim-bar" class="relative h-5 rounded-md bg-zinc-800 overflow-hidden cursor-pointer border border-zinc-700" title="Chạm để tua nhanh · Đỏ = bỏ hình+tiếng · Vàng = tắt tiếng">
+          <div id="preview-trim-segments" class="absolute inset-0 pointer-events-none"></div>
+          <div id="preview-trim-draft" class="hidden absolute top-0 bottom-0 bg-cyan-400/35 border-x-2 border-cyan-300 pointer-events-none"></div>
+          <div id="preview-trim-head" class="absolute top-0 bottom-0 w-0.5 bg-white shadow pointer-events-none" style="left:0%"></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <select id="preview-trim-kind" aria-label="Loại khoảng đánh dấu" class="min-h-9 rounded-lg bg-zinc-900 border border-zinc-700 px-2 text-zinc-100">
+            <option value="skip">🚫 Bỏ hình + tiếng</option>
+            <option value="mute">🔇 Chỉ tắt tiếng</option>
+          </select>
+          <button type="button" id="preview-trim-in" onclick="markPreviewTrimPoint('in')" class="min-h-9 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-cyan-200 font-semibold whitespace-nowrap">[ Đặt đầu</button>
+          <button type="button" id="preview-trim-out" onclick="markPreviewTrimPoint('out')" class="min-h-9 px-2.5 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-700 text-rose-100 font-semibold whitespace-nowrap">Đặt cuối ]</button>
+          <label class="inline-flex items-center gap-1.5 text-zinc-300 cursor-pointer ml-auto">
+            <input type="checkbox" id="preview-trim-autoskip" checked class="h-4 w-4 rounded bg-zinc-800 border-zinc-600 accent-rose-500" />
+            <span>Tự nhảy qua đoạn bỏ</span>
+          </label>
+        </div>
+        <div id="preview-trim-chips" class="flex flex-wrap gap-1.5"></div>
+        <div id="preview-trim-status" role="status" class="text-[11px] text-amber-200 empty:hidden"></div>
+      </div>
       <div class="px-5 py-3 border-t border-zinc-800 bg-studio-panel flex flex-wrap items-center justify-between gap-2">
         <div id="preview-nav" class="hidden w-full flex flex-wrap items-center gap-2">
           <button id="preview-prev" onclick="moveRawPreview(-1)" class="min-h-11 px-3 rounded-lg border border-zinc-700 bg-zinc-800 text-sm disabled:opacity-40">← Trước</button>
@@ -5742,7 +5764,8 @@
       const cut = {highlights:'✨ Lọc góc lặp', proportional:'Theo tỷ lệ',15:'≤15s',30:'≤30s',60:'≤60s'}[rule.cut];
       if (rule.mode === 'off') return ['🔇 Đã tắt tiếng',cut].filter(Boolean).join(' · ');
       const label = {lower:'🔉 30%',raw_full:'🔊 100%',auto_duck:'🎙️ Auto-Duck'}[rule.mode];
-      return [label, cut, rule.ranges?.length && '🔇 ' + rule.ranges.length + ' đoạn',
+      return [label, cut, rule.skip_ranges?.length && '🚫 bỏ ' + rule.skip_ranges.length + ' đoạn',
+        rule.ranges?.length && '🔇 ' + rule.ranges.length + ' đoạn',
         rule.allow_ai === false && 'Không dùng lời gốc cho AI'].filter(Boolean).join(' · ');
     }
 
@@ -5819,13 +5842,15 @@
           try {
             const ranges = many ? [] : [...list.children].map(row => [...row.querySelectorAll('input')].map(i => seconds(i.value)));
             if (ranges.some(([a,b]) => b <= a)) throw new Error('Mốc kết thúc phải sau mốc bắt đầu.');
-            const data = {mode:mode.value, ...(many ? {} : {cut: el('cut').value}), allow_ai:ai.checked, exclude:exclude.checked, ranges, revision};
+            const keepSkip = many ? [] : (rule.skip_ranges || []);
+            const data = {mode:mode.value, ...(many ? {} : {cut: el('cut').value}), allow_ai:ai.checked, exclude:exclude.checked, ranges, skip_ranges: keepSkip, revision};
             save.disabled = true;
             status.textContent = 'Đang lưu…';
             await send(data);
             if (file && state.previewFile === file) {
               file.clip_rule = data;
               el('open').textContent = clipRuleLabel(data) || '🎧 Chọn cảnh & âm thanh';
+              if (typeof renderPreviewTrimBar === 'function') renderPreviewTrimBar();
             }
             dialog.close();
             state.longformTimelines.delete(pid);
@@ -5911,6 +5936,170 @@
         a.src = f.url;
         a.play().catch(() => {});
       }
+      initPreviewTrimUI(f, hasVideo);
+    }
+
+    function _fmtTrimSec(sec) {
+      const s = Math.max(0, Number(sec) || 0);
+      const m = Math.floor(s / 60);
+      const r = (s - m * 60).toFixed(1).replace(/\.0$/, '');
+      return `${m}:${r.padStart(r.includes('.') ? 4 : 2, '0')}`;
+    }
+
+    let _previewTrimState = { file: null, startSec: null, saving: false };
+
+    function initPreviewTrimUI(f, hasVideo) {
+      const panel = document.getElementById('preview-trim-panel');
+      const v = document.getElementById('modal-video-player');
+      const show = !!(hasVideo && f?.project_id && String(f.rel_path || '').includes('02_video_tho/'));
+      if (!panel) return;
+      panel.classList.toggle('hidden', !show);
+      _previewTrimState = { file: f, startSec: null, saving: false };
+      document.getElementById('preview-trim-in').textContent = '[ Đặt đầu';
+      document.getElementById('preview-trim-status').textContent = '';
+      if (!show) return;
+      const bar = document.getElementById('preview-trim-bar');
+      bar.onclick = (ev) => {
+        const dur = Number(v.duration || f.duration_sec || 0);
+        if (dur <= 0) return;
+        const rect = bar.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+        v.currentTime = ratio * dur;
+      };
+      if (!v.dataset.trimBound) {
+        v.dataset.trimBound = '1';
+        v.addEventListener('timeupdate', () => {
+          const curF = _previewTrimState.file;
+          if (!curF) return;
+          const dur = Number(v.duration || curF.duration_sec || 0);
+          const head = document.getElementById('preview-trim-head');
+          if (head && dur > 0) head.style.left = `${Math.min(100, (v.currentTime / dur) * 100).toFixed(2)}%`;
+          if (_previewTrimState.startSec != null && dur > 0) {
+            const draft = document.getElementById('preview-trim-draft');
+            const a = Math.min(_previewTrimState.startSec, v.currentTime);
+            const b = Math.max(_previewTrimState.startSec, v.currentTime);
+            draft.classList.remove('hidden');
+            draft.style.left = `${(a / dur) * 100}%`;
+            draft.style.width = `${Math.max(0.5, ((b - a) / dur) * 100)}%`;
+          }
+          if (document.getElementById('preview-trim-autoskip')?.checked && !v.paused) {
+            const skips = (curF.clip_rule?.skip_ranges) || [];
+            for (const [sa, sb] of skips) {
+              if (v.currentTime >= sa && v.currentTime < sb - 0.08) {
+                v.currentTime = Math.min(dur || sb, sb + 0.05);
+                break;
+              }
+            }
+          }
+        });
+      }
+      renderPreviewTrimBar();
+    }
+
+    function renderPreviewTrimBar() {
+      const f = _previewTrimState.file || state.previewFile;
+      if (!f) return;
+      const v = document.getElementById('modal-video-player');
+      const dur = Math.max(0.1, Number(v?.duration || f.duration_sec || 0.1));
+      const segBox = document.getElementById('preview-trim-segments');
+      const chips = document.getElementById('preview-trim-chips');
+      const draft = document.getElementById('preview-trim-draft');
+      if (!segBox || !chips) return;
+      if (_previewTrimState.startSec == null) draft.classList.add('hidden');
+      const skips = Array.isArray(f.clip_rule?.skip_ranges) ? f.clip_rule.skip_ranges : [];
+      const mutes = Array.isArray(f.clip_rule?.ranges) ? f.clip_rule.ranges : [];
+      segBox.innerHTML = [
+        ...skips.map(([a, b]) => `<div style="position:absolute;top:0;bottom:0;left:${(a/dur)*100}%;width:${Math.max(0.8,((b-a)/dur)*100)}%;background:rgba(244,63,94,0.78)"></div>`),
+        ...mutes.map(([a, b]) => `<div style="position:absolute;top:0;bottom:0;left:${(a/dur)*100}%;width:${Math.max(0.8,((b-a)/dur)*100)}%;background:rgba(251,191,36,0.72)"></div>`),
+      ].join('');
+      chips.innerHTML = [
+        ...skips.map(([a, b], idx) => `<span class="inline-flex items-center gap-1 rounded-full bg-rose-950/90 border border-rose-700 px-2 py-0.5 text-[11px] text-rose-100"><button type="button" onclick="seekPreviewTrim(${Number(a)})" class="hover:underline">🚫 ${_fmtTrimSec(a)}–${_fmtTrimSec(b)}</button><button type="button" onclick="removePreviewTrimRange('skip', ${idx})" class="text-rose-300 hover:text-white font-bold px-0.5" title="Xóa đoạn bỏ">×</button></span>`),
+        ...mutes.map(([a, b], idx) => `<span class="inline-flex items-center gap-1 rounded-full bg-amber-950/90 border border-amber-700 px-2 py-0.5 text-[11px] text-amber-100"><button type="button" onclick="seekPreviewTrim(${Number(a)})" class="hover:underline">🔇 ${_fmtTrimSec(a)}–${_fmtTrimSec(b)}</button><button type="button" onclick="removePreviewTrimRange('mute', ${idx})" class="text-amber-300 hover:text-white font-bold px-0.5" title="Xóa đoạn tắt tiếng">×</button></span>`),
+      ].join('');
+    }
+
+    function seekPreviewTrim(sec) {
+      const v = document.getElementById('modal-video-player');
+      if (v) v.currentTime = Math.max(0, Number(sec) || 0);
+    }
+
+    async function _savePreviewTrimRule(f, nextRanges, nextSkips) {
+      const status = document.getElementById('preview-trim-status');
+      const pid = f.project_id;
+      const rel = f.rel_path.split('02_video_tho/').slice(1).join('02_video_tho/');
+      const send = data => api('/api/projects/' + encodeURIComponent(pid) + '/raw-audio/rules', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths: [rel], ...data }),
+      });
+      _previewTrimState.saving = true;
+      status.textContent = 'Đang lưu...';
+      try {
+        const meta = await send({});
+        if (meta.lock?.locked) throw new Error(meta.lock.detail || 'Project đang chạy.');
+        const cur = meta.rules?.[0] || {};
+        const payload = {
+          mode: cur.mode || 'inherit',
+          cut: cur.cut || 'auto',
+          allow_ai: cur.allow_ai !== false,
+          exclude: !!cur.exclude,
+          ranges: nextRanges,
+          skip_ranges: nextSkips,
+          revision: meta.revision,
+        };
+        await send(payload);
+        f.clip_rule = payload;
+        const clipBtn = document.getElementById('clip-rule-open');
+        if (clipBtn) clipBtn.textContent = clipRuleLabel(payload) || '🎧 Chọn cảnh & âm thanh';
+        if (state.longformTimelines) state.longformTimelines.delete(pid);
+        status.textContent = '';
+        renderPreviewTrimBar();
+        if (state.tab8SelectedProjectId === pid) loadTab8RawVideos(pid, true);
+        if (typeof getTab1ProjectId === 'function' && getTab1ProjectId() === pid) loadTab1Files();
+      } catch (e) {
+        status.textContent = e.message || 'Lỗi lưu khoảng cắt.';
+      } finally {
+        _previewTrimState.saving = false;
+      }
+    }
+
+    async function markPreviewTrimPoint(kind) {
+      const f = _previewTrimState.file || state.previewFile;
+      const v = document.getElementById('modal-video-player');
+      const status = document.getElementById('preview-trim-status');
+      if (!f || !v || _previewTrimState.saving) return;
+      const curT = Math.round(Number(v.currentTime || 0) * 100) / 100;
+      if (kind === 'in') {
+        _previewTrimState.startSec = curT;
+        document.getElementById('preview-trim-in').textContent = `[ Đầu: ${_fmtTrimSec(curT)}`;
+        status.textContent = `Đã đặt đầu ${_fmtTrimSec(curT)}. Tua tới cuối đoạn rồi bấm "Đặt cuối ]".`;
+        renderPreviewTrimBar();
+        return;
+      }
+      if (_previewTrimState.startSec == null) {
+        status.textContent = 'Hãy bấm "[ Đặt đầu" ở đầu đoạn muốn cắt trước.';
+        return;
+      }
+      const a = Math.min(_previewTrimState.startSec, curT);
+      const b = Math.max(_previewTrimState.startSec, curT);
+      if (b - a < 0.3) {
+        status.textContent = 'Đoạn cắt quá ngắn (cần ≥ 0.3 giây).';
+        return;
+      }
+      const isSkip = document.getElementById('preview-trim-kind')?.value !== 'mute';
+      const curRanges = [...(f.clip_rule?.ranges || [])];
+      const curSkips = [...(f.clip_rule?.skip_ranges || [])];
+      if (isSkip) curSkips.push([a, b]); else curRanges.push([a, b]);
+      _previewTrimState.startSec = null;
+      document.getElementById('preview-trim-in').textContent = '[ Đặt đầu';
+      await _savePreviewTrimRule(f, curRanges, curSkips);
+    }
+
+    async function removePreviewTrimRange(kind, idx) {
+      const f = _previewTrimState.file || state.previewFile;
+      if (!f || _previewTrimState.saving) return;
+      const curRanges = [...(f.clip_rule?.ranges || [])];
+      const curSkips = [...(f.clip_rule?.skip_ranges || [])];
+      if (kind === 'skip') curSkips.splice(idx, 1); else curRanges.splice(idx, 1);
+      await _savePreviewTrimRule(f, curRanges, curSkips);
     }
 
     function closeMediaPreview() {

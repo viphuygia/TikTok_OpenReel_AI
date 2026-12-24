@@ -1,7 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Chống Chồng Lấn Overlay**: Dùng chung `_dir_busy` + `speaker_busy` + `card_blocked` trong `_special_blocked`, tối đa 1 `dir_lottie` hoặc `dir_pop` mỗi cue, `photo_card` tự lật sang góc đối diện khi trùng bên người nói (`VlogStickerOverlay ui_v: 12`, `cue_version: 39`).
+> **Cập nhật lần cuối:** 2026-12-24 · **Cắt Đoạn Trực Quan Trong Clip Thô (`skip_ranges`)**: Thanh timeline vạch màu đỏ/vàng + nút `[ Đặt đầu` / `Đặt cuối ]` + tự nhảy qua đoạn bỏ ngay dưới `<video>` trong modal xem clip (không đụng file gốc 4K); lọc Whisper + cắt timeline bằng `_subtract_skip_ranges()`.
+
+---
+
+## Cắt Đoạn Trực Quan Trong Clip Thô (`skip_ranges`)
+
+- **Backend (`source_audio.py`, `app.py`, `longform_vlog.py`):** Thêm `skip_ranges` (song song `ranges` tắt tiếng) trong `clip_audio_rules.json` + `ClipRuleRequest`; thêm `merge_ranges()`, cập nhật `filter_intel()` bỏ lời thoại Whisper chạm `skip_ranges`; thêm `_subtract_skip_ranges()` cắt sạch đoạn đỏ ở cả 2 nhánh của `build_longform_timeline_plan()` (bỏ mảnh `< 1.2s`).
+- **UI trực quan (`index.html`):** Thêm `#preview-trim-panel` ngay dưới `<video>` trong `#media-preview-modal` gồm thanh vạch màu tương tác (đỏ = bỏ hình+tiếng, vàng = chỉ tắt tiếng), 2 nút 1 chạm `[ Đặt đầu` / `Đặt cuối ]`, chip bấm tua/xóa, và checkbox `Tự nhảy qua đoạn bỏ`.
+- **Kiểm thử:** `py_compile`, `node --check`, `24/24` tests OK, `playwright-cli` `0 console errors`.
 
 ---
 

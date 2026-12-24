@@ -1847,6 +1847,38 @@ def select_series_trailer_shots(
     return shots
 
 
+def _subtract_skip_ranges(
+    start: float,
+    end: float,
+    skip_ranges: list[Any] | None,
+    min_piece: float = 1.0,
+) -> list[tuple[float, float]]:
+    """Return kept [st, en] sub-intervals of [start, end] after removing skip_ranges."""
+    if not skip_ranges:
+        return [(start, end)] if (end - start) >= min_piece else []
+    pieces = [(float(start), float(end))]
+    for raw_r in skip_ranges:
+        try:
+            ra, rb = float(raw_r[0]), float(raw_r[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if rb <= ra:
+            continue
+        next_pieces: list[tuple[float, float]] = []
+        for pa, pb in pieces:
+            if rb <= pa or ra >= pb:
+                next_pieces.append((pa, pb))
+            else:
+                if ra - pa >= min_piece:
+                    next_pieces.append((pa, ra))
+                if pb - rb >= min_piece:
+                    next_pieces.append((rb, pb))
+        pieces = next_pieces
+        if not pieces:
+            break
+    return [(round(a, 2), round(b, 2)) for a, b in pieces if (b - a) >= min_piece]
+
+
 def build_longform_timeline_plan(
     ordered_clips: list[dict[str, Any]],
     target_duration_sec: float = 300.0,
@@ -2009,20 +2041,22 @@ def build_longform_timeline_plan(
                 en = round(min(c_dur, st + dur_s), 2)
                 if en - st < 1.5:
                     continue
-                segments.append(
-                    {
-                        "index": len(segments) + 1,
-                        "source": c["rel_path"],
-                        "abs_path": c["abs_path"],
-                        "clip_order": c["order"],
-                        "start": round(st, 2),
-                        "end": en,
-                        "duration": round(en - st, 2),
-                        "clip_duration_sec": round(c_dur, 2),
-                        "recorded_ts": float(c.get("recorded_ts") or 0.0),
-                        "speed": 1.0,
-                    }
-                )
+                _skip_r = (c.get("clip_rule") or {}).get("skip_ranges") or []
+                for _ka, _kb in _subtract_skip_ranges(st, en, _skip_r, min_piece=1.2):
+                    segments.append(
+                        {
+                            "index": len(segments) + 1,
+                            "source": c["rel_path"],
+                            "abs_path": c["abs_path"],
+                            "clip_order": c["order"],
+                            "start": round(_ka, 2),
+                            "end": round(_kb, 2),
+                            "duration": round(_kb - _ka, 2),
+                            "clip_duration_sec": round(c_dur, 2),
+                            "recorded_ts": float(c.get("recorded_ts") or 0.0),
+                            "speed": 1.0,
+                        }
+                    )
     else:
         # Raw footage is shorter than target: cycle chronologically in highlight 5-8s shots
         needed = eff_target
@@ -2043,21 +2077,23 @@ def build_longform_timeline_plan(
                     use_dur = round(min(shot_len, c_dur - st, needed), 2)
                     if use_dur < 1.5:
                         continue
-                    segments.append(
-                        {
-                            "index": len(segments) + 1,
-                            "source": c["rel_path"],
-                            "abs_path": c["abs_path"],
-                            "clip_order": c["order"],
-                            "start": st,
-                            "end": round(st + use_dur, 2),
-                            "duration": use_dur,
-                            "clip_duration_sec": round(c_dur, 2),
-                            "recorded_ts": float(c.get("recorded_ts") or 0.0),
-                            "speed": 1.0,
-                        }
-                    )
-                    needed -= use_dur
+                    _skip_r = (c.get("clip_rule") or {}).get("skip_ranges") or []
+                    for _ka, _kb in _subtract_skip_ranges(st, round(st + use_dur, 2), _skip_r, min_piece=1.2):
+                        segments.append(
+                            {
+                                "index": len(segments) + 1,
+                                "source": c["rel_path"],
+                                "abs_path": c["abs_path"],
+                                "clip_order": c["order"],
+                                "start": round(_ka, 2),
+                                "end": round(_kb, 2),
+                                "duration": round(_kb - _ka, 2),
+                                "clip_duration_sec": round(c_dur, 2),
+                                "recorded_ts": float(c.get("recorded_ts") or 0.0),
+                                "speed": 1.0,
+                            }
+                        )
+                        needed -= (_kb - _ka)
 
     # Smart Cut: snap shot boundaries to nearby audio pauses & mark speech shots (fast FFmpeg silencedetect)
     try:

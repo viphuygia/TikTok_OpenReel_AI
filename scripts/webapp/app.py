@@ -7786,6 +7786,7 @@ class ClipRuleRequest(BaseModel):
     allow_ai: bool = True
     exclude: bool = False
     ranges: list[tuple[float, float]] = Field(default_factory=list, max_length=50)
+    skip_ranges: list[tuple[float, float]] = Field(default_factory=list, max_length=50)
     revision: str | None = None
 
 
@@ -7798,12 +7799,14 @@ def api_clip_rules(project_id: str, req: ClipRuleRequest):
     sources = [_resolve_project_raw_file(root, rel)[0] for rel in req.paths]
     if any(p.suffix.lower() not in MEDIA_EXTENSIONS for p in sources):
         raise HTTPException(422, "Chỉ áp dụng cho nguyên liệu âm thanh hoặc video.")
-    if req.ranges and len(sources) != 1:
-        raise HTTPException(422, "Chọn một clip để đặt khoảng tắt tiếng.")
-    if req.ranges:
+    if (req.ranges or req.skip_ranges) and len(sources) != 1:
+        raise HTTPException(422, "Chọn một clip để đặt khoảng cắt hoặc tắt tiếng.")
+    if req.ranges or req.skip_ranges:
         duration = float(probe_media(sources[0]).get("duration_sec") or 0)
-        if any(not 0 <= a < b <= duration for a, b in req.ranges):
+        if any(not 0 <= a < b <= duration + 0.05 for a, b in req.ranges):
             raise HTTPException(422, "Khoảng tắt tiếng phải nằm trong thời lượng video.")
+        if any(not 0 <= a < b <= duration + 0.05 for a, b in req.skip_ranges):
+            raise HTTPException(422, "Khoảng bỏ cảnh phải nằm trong thời lượng video.")
     with RAW_AUDIO_REVIEW_LOCK:
         rules = sa.clip_rules(root)
         ids = [sa.rule_id(source) for source in sources]
@@ -7815,17 +7818,23 @@ def api_clip_rules(project_id: str, req: ClipRuleRequest):
         if req.revision != revision:
             raise HTTPException(409, "Video hoặc lựa chọn đã thay đổi. Mở lại để kiểm tra.")
         for key in ids:
-            rule = req.model_dump(mode="json", include={"mode", "allow_ai", "exclude", "ranges"})
+            rule = req.model_dump(mode="json", include={"mode", "allow_ai", "exclude", "ranges", "skip_ranges"})
+            rule["ranges"] = sa.merge_ranges(rule.get("ranges"))
+            rule["skip_ranges"] = sa.merge_ranges(rule.get("skip_ranges"))
             if len(ids) > 1:
                 previous = rules.get(key, {})
-                rule.update(ranges=previous.get("ranges", []), exclude=previous.get("exclude", False),
-                            allow_ai=previous.get("allow_ai", True))
+                rule.update(
+                    ranges=previous.get("ranges", []),
+                    skip_ranges=previous.get("skip_ranges", []),
+                    exclude=previous.get("exclude", False),
+                    allow_ai=previous.get("allow_ai", True),
+                )
             cut = req.cut if len(ids) == 1 and req.cut else rules.get(key, {}).get("cut")
             if cut and cut != "auto":
                 rule["cut"] = cut
             if rule["mode"] == "off":
                 rule["allow_ai"] = False
-            if rule == {"mode":"inherit","allow_ai":True,"exclude":False,"ranges":[]}:
+            if rule == {"mode": "inherit", "allow_ai": True, "exclude": False, "ranges": [], "skip_ranges": []}:
                 rules.pop(key, None)
             else:
                 rules[key] = rule
