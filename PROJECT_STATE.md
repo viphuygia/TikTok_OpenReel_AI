@@ -1,7 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **3 Kiểu Intro Mới Xoay Random (`magazine_photo`, `kinetic_slam`, `tabloid_stamp`)**: Chèn 1–2 ảnh thật từ `photo_cards` vào tiêu đề mở đầu, thu gọn dòng `LƯU Ý` thành 1 dòng mảnh dưới đáy, xoay random mỗi lần render trên vibe nhanh (`VlogIntro ui_v: 4`, `cue_version: 44`).
+> **Cập nhật lần cuối:** 2026-12-24 · **Mở Khóa `subtitle_style` & `color_palette` Khi Để `auto`**: Khi chọn Tự động, không còn khóa cứng 1 kiểu phụ đề / 1 cặp màu theo vibe — AI chọn hoặc xoay đa dạng giữa các cặp màu hài hòa (`resolve_duo_color_palette(rotate=True)`) (`cue_version: 45`).
+
+---
+
+## Mở Khóa `subtitle_style` & `color_palette` Khi Để `auto`
+
+- **Phụ đề (`longform_vlog.py`):** Khi `preferred_subtitle_style = "auto"`, bỏ khóa cứng `vp_prof["subtitle_style"]`, ưu tiên lựa chọn của AI hoặc xoay trong `valid_sub_styles`.
+- **Cặp màu (`longform_vlog.py`):** Thêm `rotate: bool = False` vào `resolve_duo_color_palette()`; khi để `"auto"`, xoay giữa các cặp màu hài hòa hợp năng lượng vibe (không khóa 1 cặp duy nhất).
+- **UI & Cache (`index.html`, `app.py`):** Đổi nhãn `"auto"` sang `🎲 Tự động đa dạng (AI chọn, không khóa theo Vibe)`; tăng `cue_version: 44 → 45`.
 
 ---
 

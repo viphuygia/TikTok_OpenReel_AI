@@ -75,12 +75,21 @@ def resolve_duo_color_palette(
     color_palette: str = "auto",
     content_vibe: str = "",
     fallback_primary: str = "#F59E0B",
+    rotate: bool = False,
 ) -> tuple[str, str]:
     """Return harmonized (primary_hex, secondary_hex) Duo-Tone colors for the selected palette or Vibe."""
     cp = str(color_palette or "auto").strip().lower()
     if cp in DUO_COLOR_PALETTES:
         return DUO_COLOR_PALETTES[cp]
     vb = str(content_vibe or "").strip().lower()
+    if rotate:
+        calm_vibes = ("cinematic_deep", "retro_nostalgia", "docu_natgeo", "outdoor_picnic", "couple_podcast")
+        pool_keys = (
+            ("amber_coral", "rose_mint", "emerald_gold", "orange_teal")
+            if vb in calm_vibes
+            else tuple(DUO_COLOR_PALETTES.keys())
+        )
+        return DUO_COLOR_PALETTES[pool_keys[time.time_ns() % len(pool_keys)]]
     if vb in VIBE_DUO_PALETTES:
         return VIBE_DUO_PALETTES[vb]
     fb = str(fallback_primary or "#F59E0B").strip()
@@ -4361,13 +4370,23 @@ def generate_longform_chapter_script(
                 picked_ts = def_ts
     if pref_ss_clean in valid_sub_styles:
         picked_ss = pref_ss_clean
-    elif vp_prof.get("force_vfx"):
-        picked_ss = str(vp_prof.get("subtitle_style") or picked_ss)
-    if re.fullmatch(r"#[0-9a-fA-F]{6}", str(preferred_accent_color or "").strip()):
-        picked_ac = str(preferred_accent_color).strip()
-    pal_prim, pal_sec = resolve_duo_color_palette(preferred_color_palette, content_vibe, picked_ac)
+    else:
+        # Unlock auto subtitle style: prefer AI's pick or rotate cleanly instead of locking to one vibe default
+        if raw_ss in valid_sub_styles:
+            picked_ss = raw_ss
+        else:
+            _ss_pool = tuple(sorted(valid_sub_styles))
+            picked_ss = _ss_pool[time.time_ns() % len(_ss_pool)] if _ss_pool else def_ss
     cp_clean = str(preferred_color_palette or "auto").strip().lower()
     if cp_clean in DUO_COLOR_PALETTES:
+        pal_prim, pal_sec = resolve_duo_color_palette(cp_clean, content_vibe, picked_ac, rotate=False)
+        picked_ac = pal_prim
+    elif re.fullmatch(r"#[0-9a-fA-F]{6}", str(preferred_accent_color or "").strip()):
+        picked_ac = str(preferred_accent_color).strip()
+        _, pal_sec = resolve_duo_color_palette("auto", content_vibe, picked_ac, rotate=True)
+    else:
+        # Unlock auto color pair: rotate harmonized 2-color palettes instead of locking one pair per vibe
+        pal_prim, pal_sec = resolve_duo_color_palette("auto", content_vibe, picked_ac, rotate=True)
         picked_ac = pal_prim
     final_visual_dir = {
         "title_style": picked_ts,

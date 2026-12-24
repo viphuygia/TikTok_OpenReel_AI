@@ -135,7 +135,7 @@ class TestVibe3Upgrade(unittest.TestCase):
             filled = web_app._fill_photo_card_aspects([{"id": "x1", "filename": "portrait.jpg", "aspect": 0.0}], _P(td))
             self.assertAlmostEqual(filled[0]["aspect"], 600 / 900, places=3)
         app_src = (ROOT / "scripts" / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 44', app_src)
+        self.assertIn('"cue_version": 45', app_src)
 
     def test_overlay_anti_clutter_wiring(self):
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
@@ -197,6 +197,9 @@ class TestVibe3Upgrade(unittest.TestCase):
         intro_src = (ROOT / "remotion_studio" / "src" / "templates" / "vlog" / "VlogIntro.tsx").read_text(encoding="utf-8")
         for l_name in ("kinetic_slam", "magazine_photo", "tabloid_stamp"):
             self.assertIn(f"effLayout === '{l_name}'", intro_src)
+        # Explicit color palette still respected; rotate=True returns a valid harmonized pair
+        self.assertEqual(lf.resolve_duo_color_palette("amber_coral", "pov_comedy", rotate=True), lf.DUO_COLOR_PALETTES["amber_coral"])
+        self.assertIn(lf.resolve_duo_color_palette("auto", "pov_comedy", rotate=True), lf.DUO_COLOR_PALETTES.values())
 
     def test_new_speaker_badge_styles_wired(self):
         for s in ("voice_island", "discord_ring", "cutout_pop_card", "auto_mix"):
