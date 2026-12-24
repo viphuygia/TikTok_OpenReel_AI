@@ -14398,6 +14398,7 @@
             </label>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
               <select onchange="updatePhotoCardField(${idx}, 'frame_style', this.value)" class="rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-zinc-100">
+                <option value="auto" ${(!c.frame_style || c.frame_style === 'auto') ? 'selected' : ''}>🎲 Tự động (AI chọn kiểu)</option>
                 <option value="polaroid" ${c.frame_style === 'polaroid' ? 'selected' : ''}>📷 Polaroid băng dính</option>
                 <option value="pip" ${c.frame_style === 'pip' ? 'selected' : ''}>📌 Ảnh góc (PiP)</option>
                 <option value="film" ${c.frame_style === 'film' ? 'selected' : ''}>🎞️ Khung phim</option>
@@ -14539,8 +14540,8 @@
               <div class="text-[10px] font-mono text-zinc-200 truncate" title="${esc(im.name)}">${esc(im.name)}</div>
               <div class="text-[9px] text-zinc-400 truncate">${esc([dimTxt, szTxt].filter(Boolean).join(' · '))}</div>
               <div class="flex items-center gap-1">
-                <button type="button" onclick="openPhotoPickerPreview(${iIdx})" class="flex-1 px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200">Xem</button>
-                <button type="button" onclick="importProjectPhotoCard('${esc(im.rel_path)}')" class="flex-1 px-1.5 py-1 rounded bg-indigo-500/30 hover:bg-indigo-500/45 border border-indigo-500/45 text-[10px] font-semibold text-indigo-100">+ Thêm</button>
+                <button type="button" onclick="openPhotoPickerPreview(${iIdx})" class="flex-1 whitespace-nowrap px-1.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200">Xem</button>
+                <button type="button" onclick="importProjectPhotoCard('${esc(im.rel_path)}')" class="flex-1 whitespace-nowrap px-1.5 py-1 rounded bg-indigo-500/30 hover:bg-indigo-500/45 border border-indigo-500/45 text-[10px] font-semibold text-indigo-100">+ Thêm</button>
               </div>
             </div>
           </div>`;

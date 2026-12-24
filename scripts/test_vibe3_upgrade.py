@@ -93,6 +93,38 @@ class TestVibe3Upgrade(unittest.TestCase):
         self.assertIn("PHOTO_CARD_SFX.get(", lf_src)
         self.assertIn("get_vibe_bgm_pool(", lf_src)
 
+    def test_photo_card_auto_frame_and_aspect_normalization(self):
+        norm = web_app._normalize_photo_cards([
+            {"id": "p1", "filename": "a.jpg", "aspect": 0.5625, "frame_style": "auto"},
+            {"id": "p2", "filename": "b.jpg", "aspect": 99.0},
+        ])
+        self.assertEqual(norm[0]["frame_style"], "auto")
+        self.assertAlmostEqual(norm[0]["aspect"], 0.5625, places=4)
+        self.assertEqual(norm[1]["frame_style"], "auto")
+        self.assertEqual(norm[1]["aspect"], 0.0)
+        # Explicit style stays untouched
+        self.assertEqual(lf.resolve_photo_card_frame({"frame_style": "wanted_card"}, 0, "pov_comedy"), "wanted_card")
+        # Auto mode is deterministic and avoids consecutive repeats
+        f0 = lf.resolve_photo_card_frame({"id": "1", "filename": "1.jpg", "frame_style": "auto"}, 0, "pov_comedy", "", 0.65, "seed")
+        f1 = lf.resolve_photo_card_frame({"id": "1", "filename": "1.jpg", "frame_style": "auto"}, 0, "pov_comedy", f0, 0.65, "seed")
+        self.assertIn(f0, lf.PHOTO_CARD_FRAMES)
+        self.assertIn(f1, lf.PHOTO_CARD_FRAMES)
+        self.assertNotEqual(f0, f1)
+        self.assertEqual(f0, lf.resolve_photo_card_frame({"id": "1", "filename": "1.jpg", "frame_style": "auto"}, 0, "pov_comedy", "", 0.65, "seed"))
+
+    def test_speaker_turn_side_blocked_allows_right_side_during_chapter_card(self):
+        plan = {"target_duration_sec": 60.0, "main_window": [0.0, 60.0]}
+        sw = [(6.0, 8.5, 0), (6.0, 8.5, 1)]
+        side_blk = [(5.5, 8.3, "left")]
+        tw = lf._speaker_turn_sticker_windows(plan, sw, [], side_blocked=side_blk)
+        self.assertEqual(tw.get(0, []), [])
+        self.assertTrue(tw.get(1), "Right-side speaker should still appear during left-anchored Chapter Card")
+
+    def test_nonstop_pacing_bumped(self):
+        prof = lf.PACING_PRESET_OVERRIDES["nonstop"]
+        self.assertEqual(prof["blocks_per_chap"], 14)
+        self.assertAlmostEqual(prof["word_multiplier"], 4.0)
+
 
 if __name__ == "__main__":
     unittest.main()

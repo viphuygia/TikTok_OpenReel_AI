@@ -8,7 +8,7 @@ import { VlogStickerProps } from './types';
 loadProjectFonts();
 
 export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
-  reactionSrc = '', photoSrc = '', photoFrame = 'polaroid', motion = 'peek', micro = false,
+  reactionSrc = '', photoSrc = '', photoFrame = 'polaroid', photoAspect = 0, motion = 'peek', micro = false,
   emoji = '✨',
   label = 'KHOẢNH KHẮC',
   sublabel = '',
@@ -335,12 +335,33 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     const enterX = interpolate(toss, [0, 1], [slideDir * 95, 0]);
     const enterRot = interpolate(toss, [0, 1], [slideDir * 11, baseTilt]);
 
+    const hasAspect = Number.isFinite(photoAspect) && photoAspect >= 0.3 && photoAspect <= 3.5;
+    const rawAspect = hasAspect ? photoAspect : 1.43;
+    const isPortraitPhoto = rawAspect < 0.9;
+    const clampedAspect = isPortraitPhoto
+      ? Math.max(0.62, Math.min(0.92, rawAspect))
+      : Math.max(0.95, Math.min(1.85, rawAspect));
+    const calcPhotoBox = (baseLandW: number, basePortW: number, maxLandH: number, maxPortH: number) => {
+      const targetW = isLandscape
+        ? (isPortraitPhoto ? Math.round(baseLandW * 0.72) : baseLandW)
+        : (isPortraitPhoto ? Math.round(basePortW * 0.78) : basePortW);
+      const maxH = isLandscape ? maxLandH : maxPortH;
+      const rawH = Math.round(targetW / clampedAspect);
+      const imgH = Math.min(maxH, Math.max(155, rawH));
+      return { cardW: targetW, imgH };
+    };
+    const photoImgStyle: React.CSSProperties = {
+      width: '100%',
+      height: '100%',
+      objectFit: 'cover',
+      objectPosition: 'center 25%',
+    };
+
     if (frameKind === 'tabloid_cover') {
-      const cardW = isLandscape ? 430 : 450;
-      const imgH = isLandscape ? 255 : 270;
+      const { cardW, imgH } = calcPhotoBox(430, 450, 340, 380);
       const posCss: React.CSSProperties = isLeftZone
-        ? { top: isLandscape ? '14%' : '16%', left: isLandscape ? '6%' : '5%' }
-        : { top: isLandscape ? '14%' : '16%', right: isLandscape ? '6%' : '5%' };
+        ? { top: isLandscape ? '12%' : '15%', left: isLandscape ? '6%' : '5%' }
+        : { top: isLandscape ? '12%' : '15%', right: isLandscape ? '6%' : '5%' };
       return (
         <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
           <div style={{
@@ -354,7 +375,7 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
               <span style={{ fontWeight: 800, fontSize: 12, background: '#FACC15', color: '#0F172A', padding: '2px 8px', borderRadius: 4 }}>ĐỘC QUYỀN</span>
             </div>
             <div style={{ width: '100%', height: imgH, overflow: 'hidden', background: '#0F172A' }}>
-              <Img src={staticFile(cleanPhoto)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <Img src={staticFile(cleanPhoto)} style={photoImgStyle} />
             </div>
             <div style={{ padding: '10px 14px 12px', background: '#FFFDF7', color: '#0F172A', fontWeight: 900, fontSize: isLandscape ? 22 : 24, lineHeight: 1.15, textAlign: 'center', textTransform: 'uppercase' }}>
               {captionText || 'CHẤN ĐỘNG ĐÊM TIỆC!'}
@@ -365,11 +386,10 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     }
 
     if (frameKind === 'character_card') {
-      const cardW = isLandscape ? 360 : 390;
-      const imgH = isLandscape ? 245 : 265;
+      const { cardW, imgH } = calcPhotoBox(360, 390, 355, 390);
       const posCss: React.CSSProperties = isLeftZone
-        ? { top: isLandscape ? '14%' : '16%', left: isLandscape ? '6%' : '5%' }
-        : { top: isLandscape ? '14%' : '16%', right: isLandscape ? '6%' : '5%' };
+        ? { top: isLandscape ? '12%' : '15%', left: isLandscape ? '6%' : '5%' }
+        : { top: isLandscape ? '12%' : '15%', right: isLandscape ? '6%' : '5%' };
       const bar1 = Math.round(interpolate(toss, [0, 1], [0, 18]));
       const bar2 = Math.round(interpolate(toss, [0, 1], [0, 99]));
       return (
@@ -387,7 +407,7 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
                 <span style={{ fontWeight: 800, fontSize: 12, color: '#38BDF8' }}>HỆ BẤT ỔN</span>
               </div>
               <div style={{ width: '100%', height: imgH, borderRadius: 8, overflow: 'hidden', border: '2px solid rgba(250,204,21,0.6)' }}>
-                <Img src={staticFile(cleanPhoto)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                <Img src={staticFile(cleanPhoto)} style={photoImgStyle} />
               </div>
               <div style={{ fontWeight: 900, fontSize: isLandscape ? 20 : 22, color: '#FFFFFF', textAlign: 'center', lineHeight: 1.15 }}>
                 {captionText || 'NHÂN VẬT CHÍNH'}
@@ -415,11 +435,10 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     }
 
     if (frameKind === 'wanted_card') {
-      const cardW = isLandscape ? 390 : 415;
-      const imgH = isLandscape ? 255 : 270;
+      const { cardW, imgH } = calcPhotoBox(390, 415, 345, 385);
       const posCss: React.CSSProperties = isLeftZone
-        ? { top: isLandscape ? '14%' : '16%', left: isLandscape ? '6%' : '5%' }
-        : { top: isLandscape ? '14%' : '16%', right: isLandscape ? '6%' : '5%' };
+        ? { top: isLandscape ? '12%' : '15%', left: isLandscape ? '6%' : '5%' }
+        : { top: isLandscape ? '12%' : '15%', right: isLandscape ? '6%' : '5%' };
       return (
         <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
           <div style={{
@@ -432,7 +451,7 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
           }}>
             <div style={{ fontWeight: 900, fontSize: isLandscape ? 30 : 32, color: '#7F1D1D', letterSpacing: 2.2, lineHeight: 1 }}>TRUY NÃ</div>
             <div style={{ width: '100%', height: imgH, border: '3px solid #3B2F2F', overflow: 'hidden', background: '#1C1917' }}>
-              <Img src={staticFile(cleanPhoto)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <Img src={staticFile(cleanPhoto)} style={photoImgStyle} />
             </div>
             <div style={{ fontWeight: 900, fontSize: isLandscape ? 20 : 21, color: '#292524', textAlign: 'center', lineHeight: 1.15 }}>
               {captionText || 'CHỦ MƯU THẬT HAY THÁCH'}
@@ -445,12 +464,9 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
       );
     }
 
-    const cardW = frameKind === 'pip'
-      ? (isLandscape ? 300 : 285)
-      : (isLandscape ? 430 : 450);
-    const imgH = frameKind === 'pip'
-      ? (isLandscape ? 210 : 205)
-      : (isLandscape ? 300 : 320);
+    const { cardW, imgH } = frameKind === 'pip'
+      ? calcPhotoBox(300, 285, 290, 310)
+      : calcPhotoBox(430, 450, 360, 405);
 
     const anchorCss: React.CSSProperties = frameKind === 'pip'
       ? (isLeftZone
@@ -513,7 +529,7 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
           <div style={{ width: '100%', height: imgH, borderRadius: frameKind === 'pip' ? 8 : 3, overflow: 'hidden', background: '#0F172A' }}>
             <Img
               src={staticFile(cleanPhoto)}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              style={photoImgStyle}
             />
           </div>
           {captionText ? (

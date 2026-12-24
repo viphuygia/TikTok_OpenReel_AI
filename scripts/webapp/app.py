@@ -5694,9 +5694,9 @@ def _normalize_photo_cards(raw: Any) -> list[dict[str, Any]]:
         t_mode = str(item.get("timing_mode") or "auto").strip().lower()
         if t_mode not in ("auto", "chapter", "at_sec"):
             t_mode = "auto"
-        f_style = str(item.get("frame_style") or "polaroid").strip().lower()
-        if f_style not in ("polaroid", "pip", "film", "tabloid_cover", "character_card", "wanted_card"):
-            f_style = "polaroid"
+        f_style = str(item.get("frame_style") or "auto").strip().lower()
+        if f_style not in ("auto", "polaroid", "pip", "film", "tabloid_cover", "character_card", "wanted_card"):
+            f_style = "auto"
         cap_src = str(item.get("caption_source") or "").strip().lower()
         if cap_src not in ("", "ai", "manual"):
             cap_src = ""
@@ -5718,12 +5718,19 @@ def _normalize_photo_cards(raw: Any) -> list[dict[str, Any]]:
             dur_val = max(1.8, min(5.0, float(item.get("duration_sec") or 2.9)))
         except (TypeError, ValueError):
             dur_val = 2.9
+        try:
+            aspect_val = float(item.get("aspect") or 0.0)
+        except (TypeError, ValueError):
+            aspect_val = 0.0
+        if not (0.25 <= aspect_val <= 4.0):
+            aspect_val = 0.0
         out.append({
             "id": cid,
             "filename": fn,
             "caption": str(item.get("caption") or "").strip()[:48],
             "caption_source": cap_src,
             "captured_at": str(item.get("captured_at") or "").strip()[:19],
+            "aspect": round(aspect_val, 4) if aspect_val > 0 else 0.0,
             "use_as_ending": use_ending,
             "enabled": bool(item.get("enabled", True)),
             "timing_mode": t_mode,
@@ -6034,12 +6041,16 @@ async def api_upload_project_photo_card(project_id: str, file: UploadFile = File
         dst_jpg.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail="Tối đa 12 ảnh kỷ niệm mỗi project.")
     _up_meta = _read_image_metadata(dst_jpg, proj_root=None, allow_convert=False)
+    _up_w = float(_up_meta.get("width") or 0)
+    _up_h = float(_up_meta.get("height") or 0)
+    _up_aspect = round(_up_w / _up_h, 4) if (_up_w > 0 and _up_h > 0) else 0.0
     new_card = {
         "id": cid, "filename": dst_jpg.name, "caption": "", "caption_source": "",
         "captured_at": _up_meta.get("captured_at") or "",
+        "aspect": _up_aspect,
         "enabled": True, "use_as_ending": False,
         "timing_mode": "auto", "chapter_index": 1, "at_sec": None,
-        "frame_style": "polaroid", "position": "top-right" if len(cards) % 2 == 0 else "top-left",
+        "frame_style": "auto", "position": "top-right" if len(cards) % 2 == 0 else "top-left",
         "duration_sec": 2.9,
     }
     cards.append(new_card)
@@ -6082,12 +6093,21 @@ def api_import_project_photo_card(project_id: str, payload: dict[str, Any]):
         dst_jpg.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail="Tối đa 12 ảnh kỷ niệm mỗi project.")
     _imp_meta = _read_image_metadata(src_path, proj_root=proj_root, allow_convert=False)
+    _imp_w = float(_imp_meta.get("width") or 0)
+    _imp_h = float(_imp_meta.get("height") or 0)
+    _imp_aspect = round(_imp_w / _imp_h, 4) if (_imp_w > 0 and _imp_h > 0) else 0.0
+    if _imp_aspect <= 0:
+        _dst_meta = _read_image_metadata(dst_jpg, proj_root=None, allow_convert=False)
+        _dw, _dh = float(_dst_meta.get("width") or 0), float(_dst_meta.get("height") or 0)
+        if _dw > 0 and _dh > 0:
+            _imp_aspect = round(_dw / _dh, 4)
     new_card = {
         "id": cid, "filename": dst_jpg.name, "caption": "", "caption_source": "",
         "captured_at": _imp_meta.get("captured_at") or "",
+        "aspect": _imp_aspect,
         "enabled": True, "use_as_ending": False,
         "timing_mode": "auto", "chapter_index": 1, "at_sec": None,
-        "frame_style": "polaroid", "position": "top-right" if len(cards) % 2 == 0 else "top-left",
+        "frame_style": "auto", "position": "top-right" if len(cards) % 2 == 0 else "top-left",
         "duration_sec": 2.9,
     }
     cards.append(new_card)

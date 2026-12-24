@@ -1029,8 +1029,8 @@ PACING_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
         "shot_sec": 1.9,
         "sentence_pause_sec": 0.12,
         "voice_rate_offset": "+4%",
-        "word_multiplier": 3.45,
-        "blocks_per_chap": 12,
+        "word_multiplier": 4.0,
+        "blocks_per_chap": 14,
         "tight_pacing": True,
         "max_block_gap_sec": 0.20,
         "lead_gap_cap_sec": 0.18,
@@ -1180,6 +1180,75 @@ PHOTO_CARD_SFX: dict[str, str] = {
     "wanted_card": "snap_finger",
     "character_card": "sparkle_chime",
 }
+
+PHOTO_CARD_FRAMES: tuple[str, ...] = (
+    "polaroid",
+    "pip",
+    "film",
+    "tabloid_cover",
+    "character_card",
+    "wanted_card",
+)
+
+
+def get_photo_aspect(img_path: Path | None) -> float:
+    """Return oriented width/height ratio for a photo card image (0.0 if unreadable)."""
+    if not img_path or not Path(img_path).is_file():
+        return 0.0
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(img_path) as im:
+            im = ImageOps.exif_transpose(im)
+            w, h = im.size
+            if w > 0 and h > 0:
+                return round(float(w) / float(h), 4)
+    except Exception:
+        return 0.0
+    return 0.0
+
+
+def resolve_photo_card_frame(
+    pc: dict[str, Any],
+    idx: int = 0,
+    content_vibe: str = "",
+    prev_frame: str = "",
+    aspect: float = 0.0,
+    seed: str = "",
+) -> str:
+    """Resolve explicit or 'auto'/'random' photo card frame deterministically.
+
+    Shared between SFX scheduling and Remotion overlay rendering so sound and
+    frame style always match.
+    """
+    raw = str((pc or {}).get("frame_style") or "auto").strip().lower()
+    if raw in PHOTO_CARD_FRAMES:
+        return raw
+    eff_aspect = float(aspect or (pc or {}).get("aspect") or 0.0)
+    is_portrait = 0.1 < eff_aspect < 0.9
+    vibe_k = str(content_vibe or "").strip().lower()
+    bold_vibe = vibe_k in ("pov_comedy", "vlog_genz", "creative_internet", "rpg_quest", "couple_debate")
+    calm_vibe = vibe_k in ("cinematic_deep", "retro_nostalgia", "docu_natgeo", "outdoor_picnic", "couple_podcast")
+    if is_portrait:
+        if bold_vibe:
+            pool = ("character_card", "wanted_card", "polaroid", "tabloid_cover", "film", "pip")
+        elif calm_vibe:
+            pool = ("polaroid", "film", "pip", "character_card")
+        else:
+            pool = ("polaroid", "character_card", "wanted_card", "film", "pip")
+    else:
+        if bold_vibe:
+            pool = ("tabloid_cover", "wanted_card", "polaroid", "film", "character_card", "pip")
+        elif calm_vibe:
+            pool = ("film", "polaroid", "pip")
+        else:
+            pool = ("polaroid", "tabloid_cover", "film", "pip", "wanted_card")
+    import hashlib as _hl
+    h_src = f"{seed}|{(pc or {}).get('id') or ''}|{(pc or {}).get('filename') or ''}|{idx}|{vibe_k}"
+    digest = int(_hl.md5(h_src.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
+    pick = pool[(digest + idx) % len(pool)]
+    if prev_frame and pick == prev_frame and len(pool) > 1:
+        pick = pool[(digest + idx + 1) % len(pool)]
+    return pick
 
 VIBE_STORY_ARCS: dict[str, str] = {
     "pov_comedy": "Hook nghịch lý/biến cố hài -> Setup tự tin -> Lật kèo cà khịa -> Callback cuối chương nhắc lại chi tiết Chương 1 + câu hỏi mở.",
@@ -6573,6 +6642,8 @@ def build_longform_voice_and_srt(
         _pc_lo = float(_pc_mw[0]) + 3.5
         _pc_hi = min(float(_pc_mw[1]) - 4.0, total_dur - 5.5)
         _pc_used_sfx: list[tuple[float, float]] = []
+        _pc_prev_frame = ""
+        _pc_seed = str(chapter_script.get("video_title") or "")
         for _pci, _pcc in enumerate(_pc_for_sfx[:8]):
             _pt = resolve_photo_card_time(
                 _pcc, _pci, len(_pc_for_sfx[:8]), list(chapters_all), float(_pc_mw[0]), float(_pc_mw[1]),
@@ -6580,7 +6651,11 @@ def build_longform_voice_and_srt(
             )
             _pdur = max(1.8, min(5.0, float(_pcc.get("duration_sec") or 2.9)))
             _pc_used_sfx.append((_pt, _pt + _pdur))
-            _pfk = str(_pcc.get("frame_style") or "polaroid").strip().lower()
+            _pfk = resolve_photo_card_frame(
+                _pcc, _pci, content_vibe=str(content_vibe or ""),
+                prev_frame=_pc_prev_frame, aspect=float(_pcc.get("aspect") or 0.0), seed=_pc_seed,
+            )
+            _pc_prev_frame = _pfk
             _psfx = PHOTO_CARD_SFX.get(_pfk, "camera_shutter")
             _t_psfx = round(max(0.5, min(total_dur - 0.6, _pt + 0.05)), 2)
             if not any(abs(float(ev.get("time_sec") or -99.0) - _t_psfx) < 1.2 for ev in sfx_events):
@@ -6975,6 +7050,7 @@ def _select_speaker_pop_moments(
 def _speaker_turn_sticker_windows(
     plan: dict[str, Any], speaker_windows: list[Any], pops: list[dict[str, Any]],
     blocked: list[tuple[float, float]] | None = None,
+    side_blocked: list[tuple[float, float, str]] | None = None,
 ) -> dict[int, list[list[float]]]:
     total = float(plan.get("target_duration_sec") or 0)
     low, high = plan.get("main_window") or (0.0, total)
@@ -7005,6 +7081,15 @@ def _speaker_turn_sticker_windows(
             if start < pop_start < stop + 0.05:
                 stop = pop_start - 0.05
         for b_st, b_en in (blocked or []):
+            if b_st - 0.15 <= start < b_en + 0.15:
+                stop = start
+                break
+            if start < b_st - 0.1 < stop:
+                stop = b_st - 0.1
+        my_side = "left" if (slot % 2 == 0) else "right"
+        for b_st, b_en, b_side in (side_blocked or []):
+            if b_side not in ("both", my_side):
+                continue
             if b_st - 0.15 <= start < b_en + 0.15:
                 stop = start
                 break
@@ -7770,6 +7855,11 @@ def render_vlog_remotion_overlays(
     speaker_busy = []
     raw_pop_blocked: list[tuple[float, float]] = [(0.0, intro_end + 0.5)]
     card_blocked: list[tuple[float, float]] = [(0.0, intro_end + 0.5)]
+    # Dedicated speaker-turn blockers: keep Intro/Chapter Cards protected without suppressing
+    # the right-side speaking badge or leaving the first ~14s completely devoid of speakers.
+    speaker_card_blocked: list[tuple[float, float, str]] = [
+        (0.0, min(intro_end, intro_start + 1.8), "both"),
+    ]
     library = reaction_library(sticker_reactions, sticker_inventory) if stk_mode!="off" else []
     frozen_stickers = None if sticker_inventory is None else {item["filename"]:item for item in sticker_inventory}
     if speaker_windows and speaker_badge_style != "off" and len({r[2] for r in speaker_windows if len(r)>=3})>1:
@@ -7809,6 +7899,7 @@ def render_vlog_remotion_overlays(
         )
         raw_pop_blocked.append((place_t, place_t + 3.5))
         card_blocked.append((place_t, place_t + 3.5))
+        speaker_card_blocked.append((place_t, place_t + 2.8, "left"))
 
         # Render contextual animated sticker(s) inside EVERY chapter (4.5s each; speaker-safe corners)
         has_dual_speakers = bool(speaker_windows)
@@ -7952,7 +8043,11 @@ def render_vlog_remotion_overlays(
                         continue
                     if stk_t < min(ch_end - 1.5, total_dur - 5.5):
                         prev_stk_end = stk_t + cue_dur
-                        cue_pos = str(cue.get("position") or "center-left").strip()
+                        cue_pos = str(cue.get("position") or "top-left").strip()
+                        if cue_pos in ("center-left", "mid-left"):
+                            cue_pos = "top-left"
+                        elif cue_pos in ("center-right", "mid-right"):
+                            cue_pos = "top-right"
                         if has_dual_speakers and cue_pos in ("bottom-left", "bottom-right"):
                             cue_pos = "top-left" if cue_pos == "bottom-left" else "top-right"
                         cue_lbl = str(cue.get("label") or ch.get("chapter_title") or "KHOẢNH KHẮC")
@@ -7960,6 +8055,14 @@ def render_vlog_remotion_overlays(
                         if not cue_em or cue_em == "✨":
                             cue_em = _pick_context_emoji(f"{cue_lbl} {cue.get('sublabel') or ''}", fallback="🔥")
                         _cue_var = str(cue.get("variant") or "callout")
+                        _cue_tx = float(cue.get("target_x") or 56.0)
+                        _cue_ty = float(cue.get("target_y") or 58.0)
+                        _in_face_zone = (30.0 <= _cue_tx <= 70.0 and 18.0 <= _cue_ty <= 65.0)
+                        _safe_show_arrow = (
+                            _cue_var == "pointer"
+                            and bool(cue.get("show_arrow", False))
+                            and not _in_face_zone
+                        )
                         _sec_ac_ov = str(vd.get("secondary_accent_color") or "").strip()
                         _cue_ac = _sec_ac_ov if (_cue_var in ("reaction_bubble", "rating_card") and re.fullmatch(r"#[0-9a-fA-F]{6}", _sec_ac_ov)) else accent_color
                         _render_one(
@@ -7973,15 +8076,15 @@ def render_vlog_remotion_overlays(
                                 "sublabel": str(cue.get("sublabel") or ""),
                                 "position": cue_pos,
                                 "variant": _cue_var,
-                                "targetX": float(cue.get("target_x") or 56.0),
-                                "targetY": float(cue.get("target_y") or 58.0),
-                                "showArrow": bool(cue.get("show_arrow", True)),
+                                "targetX": _cue_tx,
+                                "targetY": _cue_ty,
+                                "showArrow": _safe_show_arrow,
                                 "accentColor": _cue_ac,
                                 "durationSec": cue_dur,
                                 "width": ov_w,
                                 "height": ov_h,
                                 "aspectRatio": aspect_ratio,
-                                "ui_v": 11,
+                                "ui_v": 12,
                             },
                             (f"sticker_reaction_{c_idx:02d}_{s_i + 1}.webm" if cue.get("reactionSrc")
                              else f"sticker_{c_idx:02d}_{s_i + 1}.webm"),
@@ -8050,6 +8153,7 @@ def render_vlog_remotion_overlays(
     )
     raw_pop_blocked.append((max(main_st, round(main_en - outro_dur, 2)), main_en))
     card_blocked.append((max(main_st, round(main_en - outro_dur, 2)), main_en))
+    speaker_card_blocked.append((max(main_st, round(main_en - outro_dur, 2)), main_en, "both"))
 
     # 3b. Raw speech pop-up quotes (real Whisper speech from non-muted raw clips, fail-soft)
     _rp_mode = _normalize_raw_speech_pops_mode(raw_speech_pops)
@@ -8137,8 +8241,8 @@ def render_vlog_remotion_overlays(
             _at = float(_dc.get("at_sec") or 0.0)
             if _at < _lo_t or _at > _hi_t:
                 continue
-            # Avoid Intro, Chapter Cards, and Outro overlap
-            _in_card = any(_at < b + 0.25 and _at + 1.85 > a - 0.25 for a, b in card_blocked)
+            # Avoid Intro, Chapter Cards, Outro, and speaker pop badge overlap
+            _in_card = any(_at < b + 0.25 and _at + 1.85 > a - 0.25 for a, b in (*card_blocked, *speaker_busy))
             if _in_card:
                 continue
             _stem = str(_dc.get("stem") or "").strip().lower()
@@ -8503,6 +8607,8 @@ def render_vlog_remotion_overlays(
         _pub_pc_dir.mkdir(parents=True, exist_ok=True)
         _pc_count = len(_enabled_photos)
         _span_pc = max(1.0, _fx_hi - _fx_lo)
+        _pc_prev_frame = ""
+        _pc_seed = str(chapter_script.get("video_title") or "")
         for _pi, _pc in enumerate(_enabled_photos[:8]):
             _fn = Path(str(_pc.get("filename") or "")).name
             _src_img = _pc_dir / _fn
@@ -8518,9 +8624,14 @@ def render_vlog_remotion_overlays(
             _pc_t = resolve_photo_card_time(
                 _pc, _pi, _pc_count, chapters_list, main_st, main_en, _fx_lo, _fx_hi, _special_blocked, plan=plan,
             )
-            _frame_k = str(_pc.get("frame_style") or "polaroid").strip().lower()
-            if _frame_k not in ("polaroid", "pip", "film", "tabloid_cover", "character_card", "wanted_card"):
-                _frame_k = "polaroid"
+            _pc_aspect = float(_pc.get("aspect") or 0.0)
+            if _pc_aspect <= 0.0:
+                _pc_aspect = get_photo_aspect(_src_img)
+            _frame_k = resolve_photo_card_frame(
+                _pc, _pi, content_vibe=str(vd.get("content_vibe") or ""),
+                prev_frame=_pc_prev_frame, aspect=_pc_aspect, seed=_pc_seed,
+            )
+            _pc_prev_frame = _frame_k
             _pc_pos = str(_pc.get("position") or ("top-right" if _pi % 2 == 0 else "top-left")).strip()
             if _pc_pos not in ("top-left", "top-right"):
                 _pc_pos = "top-right" if _pi % 2 == 0 else "top-left"
@@ -8548,11 +8659,12 @@ def render_vlog_remotion_overlays(
                         "reactionSrc": "", "motion": "", "micro": False,
                         "photoSrc": f"_photo_cards_tmp/{_safe_bucket}/{_fn}",
                         "photoFrame": _frame_k,
+                        "photoAspect": round(_pc_aspect, 4) if _pc_aspect > 0 else 0.0,
                         "emoji": "", "label": _pc_cap, "sublabel": "",
                         "position": _pc_pos, "variant": "photo_polaroid",
                         "targetX": 50.0, "targetY": 24.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": _pc_dur,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 11,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 12,
                     },
                     f"photo_card_{_pi + 1:02d}.webm", _pc_t, _pc_dur,
                 )
@@ -8621,7 +8733,7 @@ def render_vlog_remotion_overlays(
             _, _, color_a, color_b = _resolve_speaker_b_palette(
                 "", accent_color, str(vd.get("secondary_accent_color") or ""),
             )
-            turn_windows = _speaker_turn_sticker_windows(plan, speaker_windows, moments, blocked=card_blocked)
+            turn_windows = _speaker_turn_sticker_windows(plan, speaker_windows, moments, side_blocked=speaker_card_blocked)
             for slot, windows in turn_windows.items():
                 if windows:
                     _render_one(
