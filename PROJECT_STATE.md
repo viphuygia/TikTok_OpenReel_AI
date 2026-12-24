@@ -1,7 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Hook 4 Công Thức, Open Loop, Biểu Cảm VieNeu-TTS & Intro 2.4s**: Rút gọn `intro_dur` (`4.5 → 2.4s` cho vibe nhanh), thêm `HOOK_FORMULAS` (4 kiểu mở bài xoay vòng deterministic), Open Loop giữ chân, cấm tiêu đề/tóm tắt khuôn mẫu, tăng biên độ cảm xúc VieNeu-TTS (`-4.0%..+6.0%`), siết `director_cues` (`cue_version: 42`).
+> **Cập nhật lần cuối:** 2026-12-24 · **Lột Xác Mặc Định — Cold Open, Music Cut & Xoay Góc Nhìn**: Mặc định bỏ hộp `VlogIntro` trên vibe sôi nổi (`_eff_skip_intro`), tự cắt ngang nhạc BGM `0.65s` ở 2–3 cú punchline lớn (`_compute_punchline_bgm_drops()`), xoay thật `HOOK_FORMULAS` + `POV_ANGLES` mỗi lần tạo kịch bản mới (`cue_version: 43`).
+
+---
+
+## Lột Xác Mặc Định — Cold Open, Music Cut & Xoay Góc Nhìn
+
+- **Music Cut (`longform_vlog.py`):** Thêm `_compute_punchline_bgm_drops()` tự ngắt BGM `0.65s` trước 2–3 cú punchline (`record_scratch`/`vine_boom`/`dramatic_boom` hoặc `surprised`/`dramatic`), gắn thẳng vào `bgm_drop_wins` hiện có; tắt tự động trên vibe trầm (`cinematic_deep`, `retro_nostalgia`, `docu_natgeo`).
+- **Cold Open mặc định (`longform_vlog.py`):** Vibe nhanh/hài (`pov_comedy`, `vlog_genz`, `creative_internet`, `couple_debate`, `rpg_quest`, `nonstop`, `turbo`) mặc định bật `_eff_skip_intro` — không còn hộp vàng `VlogIntro` che khung sau hook.
+- **Xoay thật `HOOK_FORMULAS` + `POV_ANGLES` (`longform_vlog.py`):** Dùng `time.time_ns()` khi không truyền `seed` để mỗi lần tạo kịch bản mới tự đổi công thức mở bài lẫn góc nhìn kể (*Chủ xị*, *Nạn nhân*, *Người đứng ngoài soi*, *Đạo diễn hiện trường*).
+- **Đồng bộ cache:** `cue_version: 42 → 43`.
 
 ---
 

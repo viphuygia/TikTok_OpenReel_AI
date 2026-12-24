@@ -1290,12 +1290,71 @@ HOOK_FORMULAS: tuple[tuple[str, str], ...] = (
 )
 
 
+POV_ANGLES: tuple[tuple[str, str], ...] = (
+    ("host", "CHỦ XỊ BÀY KÈO: Kể từ góc nhìn người đứng ra rủ rê, bày trò và gồng gánh cả hội."),
+    ("victim", "NẠN NHÂN BỊ PHẠT: Kể giọng dở khóc dở cười như người xui nhất đêm nay, bị cả hội cà khịa."),
+    ("observer", "NGƯỜI ĐỨNG NGOÀI SOI: Quan sát lầy lội, bóc từng chi tiết nhỏ hài hước mà người trong cuộc không để ý."),
+    ("director", "ĐẠO DIỄN HIỆN TRƯỜNG: Dẫn nhanh như hậu trường phim, bình luận góc quay & phản ứng thật của từng người."),
+)
+
+
 def pick_hook_formula(content_vibe: str = "", seed: str = "") -> tuple[str, str]:
-    """Deterministically rotate opening hook formulas across projects/vibes."""
+    """Rotate opening hook formulas; truly varies per run when seed is empty."""
     import hashlib as _hf
-    key = f"{str(content_vibe or '').strip().lower()}|{str(seed or '').strip()}"
+    eff_seed = str(seed or "").strip() or str(time.time_ns())
+    key = f"{str(content_vibe or '').strip().lower()}|{eff_seed}"
     digest = int(_hf.md5(key.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
     return HOOK_FORMULAS[digest % len(HOOK_FORMULAS)]
+
+
+def pick_pov_angle(content_vibe: str = "", seed: str = "") -> tuple[str, str]:
+    """Pick a distinct storytelling POV angle; truly varies per run when seed is empty."""
+    import hashlib as _hf
+    eff_seed = str(seed or "").strip() or str(time.time_ns())
+    key = f"pov|{str(content_vibe or '').strip().lower()}|{eff_seed}"
+    digest = int(_hf.md5(key.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
+    return POV_ANGLES[digest % len(POV_ANGLES)]
+
+
+def _compute_punchline_bgm_drops(
+    director_cues: list[dict[str, Any]] | None,
+    sfx_events: list[dict[str, Any]] | None,
+    total_dur: float,
+    content_vibe: str = "",
+    max_drops: int = 3,
+    drop_sec: float = 0.65,
+    min_gap: float = 14.0,
+) -> list[tuple[float, float]]:
+    """Select up to 3 crisp dramatic BGM silence drops before top punchlines."""
+    if str(content_vibe or "").strip().lower() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo"):
+        return []
+    candidates: list[float] = []
+    for ev in (sfx_events or []):
+        if isinstance(ev, dict) and str(ev.get("sfx") or "").strip().lower() in ("record_scratch", "vine_boom", "dramatic_boom"):
+            t = float(ev.get("time_sec") or 0.0)
+            if 6.0 < t < total_dur - 8.0:
+                candidates.append(t)
+    for dc in (director_cues or []):
+        if isinstance(dc, dict) and (
+            str(dc.get("emotion") or "").strip().lower() in ("surprised", "dramatic")
+            or str(dc.get("sfx_mood") or "").strip().lower() in ("record_scratch", "vine_boom", "dramatic_boom")
+        ):
+            t = float(dc.get("at_sec") or 0.0)
+            if 6.0 < t < total_dur - 8.0:
+                candidates.append(t)
+    candidates.sort()
+    drops: list[tuple[float, float]] = []
+    for t in candidates:
+        st = round(max(4.5, t - 0.12), 2)
+        en = round(min(total_dur - 5.0, st + drop_sec), 2)
+        if en - st < 0.35:
+            continue
+        if any(abs(st - ds) < min_gap for ds, _ in drops):
+            continue
+        drops.append((st, en))
+        if len(drops) >= max_drops:
+            break
+    return drops
 
 
 def get_vibe_lottie_ids(content_vibe: str | None, limit: int = 52) -> list[str]:
@@ -3552,10 +3611,12 @@ def generate_longform_chapter_script(
                 "vào đúng điểm nhấn hài/bất lực/mở lời (~1 thẻ mỗi 2 câu để giọng sống động rõ rệt, KHÔNG bịa thẻ khác ngoài 3 thẻ này).\n"
             )
     _vibe_arc = VIBE_STORY_ARCS.get(str(content_vibe or "pov_comedy").strip(), VIBE_STORY_ARCS["pov_comedy"])
-    _hook_key, _hook_guide = pick_hook_formula(str(content_vibe or ""), f"{topic}|{str(clip_names_summary if 'clip_names_summary' in locals() else '')}|{eff_pacing}")
+    _hook_key, _hook_guide = pick_hook_formula(str(content_vibe or ""))
+    _pov_key, _pov_guide = pick_pov_angle(str(content_vibe or ""))
     _stk_ids_txt = ", ".join(get_vibe_lottie_ids(content_vibe, limit=52))
     extra_teaser_rules += (
         f"- CÔNG THỨC MỞ BÀI KHÁC BIỆT (`{_hook_key}`): {_hook_guide}\n"
+        f"- GÓC NHÌN KỂ CHUYỆN (`{_pov_key}`): {_pov_guide}\n"
         "- KÈO GIỮ CHÂN XUYÊN SUỐT (OPEN LOOP): Ngay mở đầu đặt ra 1 câu hỏi hoặc kèo vui cụ thể (VD: 'Ai tỉnh táo tới cuối?', 'Kèo nào làm cả hội vỡ trận?'), nhắc lại nhẹ ở giữa video, và CHỐT đáp án thật ở cuối kèm câu hỏi rủ người xem bình luận.\n"
         "- CẤM TIÊU ĐỀ / PHỤ ĐỀ KHUÔN MẪU LẶP LẠI: TUYỆT ĐỐI tránh lặp các cụm sáo như 'từ sang chảnh tới hết cứu', 'quay xe tại phòng', 'hơi bất ổn', 'không thể tin nổi', 'một ngày đáng nhớ', 'chưa dừng lại ở đó'. Hãy viết `video_title`, `video_subtitle`, `chapter_subtitle` và tóm tắt lời thoại giàu cảm xúc, mang giọng kể thật của nhóm bạn.\n"
         "- BIỂU CẢM GIỌNG ĐỌC RÕ RỆT: Chủ động gắn `\"emotion\"` đa dạng (`excited`, `amused`, `surprised`, `sigh`, `dramatic`, `chill`) theo từng câu — tránh để đa số câu rơi vào `neutral`. Dùng tự nhiên dấu `!`, `?`, `...` và thán từ đời thường ('Ủa trời ơi!', 'Thôi xong rồi...', 'Khoan đã nha!') để giọng đọc lên xuống có hồn.\n"
@@ -7925,9 +7986,11 @@ def render_vlog_remotion_overlays(
     _fast_intro = str(vd.get("content_vibe") or "").strip() in (
         "pov_comedy", "vlog_genz", "creative_internet", "couple_debate", "rpg_quest",
     ) or str(vd.get("pacing_preset") or "").strip().lower() in ("nonstop", "turbo")
+    # Default to Cold Open (no blocking Intro box) on energetic/comedy vibes so viewers stay hooked from 0s
+    _eff_skip_intro = bool(skip_intro_overlay or _fast_intro)
     intro_dur = 2.4 if _fast_intro else 4.5
-    intro_end = (intro_start + intro_dur) if not skip_intro_overlay else main_st
-    if not skip_intro_overlay:
+    intro_end = (intro_start + intro_dur) if not _eff_skip_intro else main_st
+    if not _eff_skip_intro:
         _render_one(
             "VlogIntro",
             {
@@ -10974,6 +11037,17 @@ def render_longform_ffmpeg_vlog(
         for w in (cues_dict.get("bgm_drops") or [])
         if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
     ]
+    if len(bgm_drop_wins) < 2:
+        _auto_drops = _compute_punchline_bgm_drops(
+            cues_dict.get("director_cues") if isinstance(cues_dict, dict) else None,
+            cues_dict.get("sfx_events") if isinstance(cues_dict, dict) else None,
+            float(plan.get("target_duration_sec") or 0.0),
+            content_vibe=str((plan.get("vibe_dna") or {}).get("content_vibe") or ""),
+        )
+        for _ds, _de in _auto_drops:
+            if not any(abs(_ds - a) < 12.0 for a, _ in bgm_drop_wins):
+                bgm_drop_wins.append((_ds, _de))
+        bgm_drop_wins.sort()
     if disable_vibe_filter:
         color_preset = "natural"
     ffmpeg_bin = find_binary("ffmpeg")

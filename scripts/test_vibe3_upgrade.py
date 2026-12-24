@@ -135,7 +135,7 @@ class TestVibe3Upgrade(unittest.TestCase):
             filled = web_app._fill_photo_card_aspects([{"id": "x1", "filename": "portrait.jpg", "aspect": 0.0}], _P(td))
             self.assertAlmostEqual(filled[0]["aspect"], 600 / 900, places=3)
         app_src = (ROOT / "scripts" / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 42', app_src)
+        self.assertIn('"cue_version": 43', app_src)
 
     def test_overlay_anti_clutter_wiring(self):
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
@@ -176,13 +176,22 @@ class TestVibe3Upgrade(unittest.TestCase):
 
     def test_hook_formulas_emotion_range_and_fast_intro(self):
         self.assertEqual(len(lf.HOOK_FORMULAS), 4)
+        self.assertEqual(len(lf.POV_ANGLES), 4)
         k1, _ = lf.pick_hook_formula("pov_comedy", "proj_a")
         k2, _ = lf.pick_hook_formula("pov_comedy", "proj_a")
         self.assertEqual(k1, k2)
         seen = {lf.pick_hook_formula("pov_comedy", f"s_{i}")[0] for i in range(16)}
         self.assertGreaterEqual(len(seen), 3)
+        p_seen = {lf.pick_pov_angle("pov_comedy", f"p_{i}")[0] for i in range(16)}
+        self.assertGreaterEqual(len(p_seen), 3)
+        drops = lf._compute_punchline_bgm_drops(
+            [{"at_sec": 20.0, "emotion": "surprised"}, {"at_sec": 42.0, "emotion": "dramatic"}, {"at_sec": 70.0, "sfx_mood": "vine_boom"}],
+            [], 100.0, content_vibe="pov_comedy",
+        )
+        self.assertEqual(len(drops), 3)
+        self.assertEqual(lf._compute_punchline_bgm_drops([{"at_sec": 20.0, "emotion": "surprised"}], [], 100.0, content_vibe="cinematic_deep"), [])
         lf_src = (ROOT / "scripts" / "longform_vlog.py").read_text(encoding="utf-8")
-        self.assertIn("intro_dur = 2.4 if _fast_intro else 4.5", lf_src)
+        self.assertIn("_eff_skip_intro = bool(skip_intro_overlay or _fast_intro)", lf_src)
         self.assertIn("OPEN LOOP", lf_src)
         self.assertIn('"surprised": (0.98, 6.0)', lf_src)
 
