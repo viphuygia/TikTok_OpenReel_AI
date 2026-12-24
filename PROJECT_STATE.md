@@ -1,7 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Lột Xác Mặc Định — Cold Open, Music Cut & Xoay Góc Nhìn**: Mặc định bỏ hộp `VlogIntro` trên vibe sôi nổi (`_eff_skip_intro`), tự cắt ngang nhạc BGM `0.65s` ở 2–3 cú punchline lớn (`_compute_punchline_bgm_drops()`), xoay thật `HOOK_FORMULAS` + `POV_ANGLES` mỗi lần tạo kịch bản mới (`cue_version: 43`).
+> **Cập nhật lần cuối:** 2026-12-24 · **3 Kiểu Intro Mới Xoay Random (`magazine_photo`, `kinetic_slam`, `tabloid_stamp`)**: Chèn 1–2 ảnh thật từ `photo_cards` vào tiêu đề mở đầu, thu gọn dòng `LƯU Ý` thành 1 dòng mảnh dưới đáy, xoay random mỗi lần render trên vibe nhanh (`VlogIntro ui_v: 4`, `cue_version: 44`).
+
+---
+
+## 3 Kiểu Intro Mới Xoay Random (`VlogIntro.tsx`, `types.ts`, `longform_vlog.py`)
+
+- **`kinetic_slam` (`2.2s`):** Chữ đập từng dòng không hộp rồi tách trượt sang 2 bên.
+- **`magazine_photo` (`2.6s`):** Poster tạp chí chữ lớn không nền + 1–2 ảnh thật từ `photo_cards` cắt Polaroid nghiêng góc (tự fallback `kinetic_slam` nếu project chưa có ảnh).
+- **`tabloid_stamp` (`2.4s`):** Bản tin nóng dải đỏ `ĐỘC QUYỀN` + ảnh thật + con dấu `BẤT ỔN!` đóng cộp.
+- Thu gọn `disclaimerText` thành 1 dòng chữ mờ mảnh dưới đáy. Xoay random theo `time.time_ns()` cho vibe sôi nổi (`VlogIntro ui_v: 3 → 4`, `cue_version: 43 → 44`).
 
 ---
 

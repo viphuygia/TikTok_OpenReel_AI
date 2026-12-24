@@ -7986,9 +7986,42 @@ def render_vlog_remotion_overlays(
     _fast_intro = str(vd.get("content_vibe") or "").strip() in (
         "pov_comedy", "vlog_genz", "creative_internet", "couple_debate", "rpg_quest",
     ) or str(vd.get("pacing_preset") or "").strip().lower() in ("nonstop", "turbo")
-    # Default to Cold Open (no blocking Intro box) on energetic/comedy vibes so viewers stay hooked from 0s
-    _eff_skip_intro = bool(skip_intro_overlay or _fast_intro)
-    intro_dur = 2.4 if _fast_intro else 4.5
+    # Collect up to 2 real photos from photo_cards for dynamic magazine/tabloid intro layouts
+    _intro_photos_rel: list[str] = []
+    if photo_cards_dir and Path(photo_cards_dir).is_dir() and photo_cards:
+        _pc_dir_in = Path(photo_cards_dir)
+        _safe_in_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", _pc_dir_in.parent.parent.name or "proj")[:48]
+        _pub_in_dir = DIR_REMOTION / "public" / "_photo_cards_tmp" / _safe_in_bucket
+        _pub_in_dir.mkdir(parents=True, exist_ok=True)
+        for _ipc in photo_cards:
+            if not isinstance(_ipc, dict) or not _ipc.get("enabled", True):
+                continue
+            _ifn = Path(str(_ipc.get("filename") or "")).name
+            _isrc = _pc_dir_in / _ifn
+            if not _ifn or not _isrc.is_file():
+                continue
+            try:
+                _idst = _pub_in_dir / _ifn
+                if not _idst.exists() or _idst.stat().st_size != _isrc.stat().st_size:
+                    shutil.copy2(_isrc, _idst)
+                _intro_photos_rel.append(f"_photo_cards_tmp/{_safe_in_bucket}/{_ifn}")
+                if len(_intro_photos_rel) >= 2:
+                    break
+            except Exception:
+                pass
+    _intro_pool = (
+        ("magazine_photo", "kinetic_slam", "tabloid_stamp")
+        if _intro_photos_rel
+        else ("kinetic_slam", "tabloid_stamp")
+    )
+    _intro_layout = _intro_pool[time.time_ns() % len(_intro_pool)] if _fast_intro else "classic"
+    intro_dur = (
+        2.6 if _intro_layout == "magazine_photo"
+        else 2.4 if _intro_layout == "tabloid_stamp"
+        else 2.2 if _intro_layout == "kinetic_slam"
+        else 4.5
+    )
+    _eff_skip_intro = bool(skip_intro_overlay)
     intro_end = (intro_start + intro_dur) if not _eff_skip_intro else main_st
     if not _eff_skip_intro:
         _render_one(
@@ -8000,13 +8033,15 @@ def render_vlog_remotion_overlays(
                 "disclaimerText": str(disclaimer_text or "").strip(),
                 "accentColor": accent_color,
                 "titleStyle": title_style,
+                "introLayout": _intro_layout,
+                "introPhotos": _intro_photos_rel,
                 "durationSec": intro_dur,
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
-                "ui_v": 3,
+                "ui_v": 4,
             },
-            "intro_overlay.webm",
+            f"intro_{_intro_layout}.webm",
             intro_start,
             intro_dur,
         )
