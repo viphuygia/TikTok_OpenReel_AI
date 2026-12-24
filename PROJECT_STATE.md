@@ -1,7 +1,18 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-24 · **Photo Card Aspect/Auto, Face-Safe Stickers, Opening Speaker Badge & Nonstop Coverage**: `photoAspect` theo tỉ lệ ảnh gốc (clamp an toàn + `objectPosition: 'center 25%'`), chế độ `frame_style: "auto"` deterministic dùng chung SFX/Remotion (`resolve_photo_card_frame()`), khóa vùng mặt & mũi tên `showArrow`, `dir_lottie` né `speaker_busy`, mở lại badge nhân vật đầu clip (`side_blocked`), tăng `nonstop` (`blocks_per_chap: 12 → 14`, `word_multiplier: 3.45 → 4.0`) (`VlogStickerOverlay ui_v: 12`).
+> **Cập nhật lần cuối:** 2026-12-24 · **4 Hiệu Ứng Nhân Vật Mới (`voice_island`, `discord_ring`, `cutout_pop_card`, `auto_mix`)**: Hỗ trợ đầy đủ sticker động custom `.webm`/`.json`/`.png` qua `renderSpeakerVisual(size)` (`overflow: visible`), dùng cho cả 4 nhân vật A/B/C/D (`VlogSpeakerBadge ui_v: 7`, `cue_version: 38`).
+
+---
+
+## 4 Hiệu Ứng Nhân Vật Mới (`voice_island`, `discord_ring`, `cutout_pop_card`, `auto_mix`)
+
+- **Component (`VlogSpeakerBadge.tsx`, `types.ts`):** Thêm 3 bố cục mới tái sử dụng 100% `renderSpeakerVisual(size)` với `overflow: visible` (tương thích sticker động custom `.webm`, Lottie `.json`, `.png` kèm hiệu ứng).
+  - `voice_island`: Dynamic Island viên thuốc sóng âm 5 thanh gọn nhẹ, sticker nhô nhẹ bên mép.
+  - `discord_ring`: Vòng tròn phát sáng xung nhịp đặt sau sticker — cực rõ cho cảnh 3–4 người.
+  - `cutout_pop_card`: Thẻ nhân vật viền trắng cắt tay + nền tia sáng chéo + tag cảm xúc ngắn (`GẮT!`, `CÀ KHỊA!`, `ỐP LA!`).
+- **Backend & UI (`longform_vlog.py`, `app.py`, `index.html`):** Mở rộng `SPEAKER_BADGE_STYLES` + `TURN_BASED_SPEAKER_BADGE_STYLES` cho A/B/C/D; thêm `auto_mix` (lượt thường chạy `voice_island`, câu chốt bật `cutout_pop_card`). Tăng `VlogSpeakerBadge ui_v: 6 → 7`, `cue_version: 37 → 38`.
+- **Kiểm thử:** `py_compile`, `npx tsc --noEmit`, `node --check`, `32/32` tests OK.
 
 ---
 

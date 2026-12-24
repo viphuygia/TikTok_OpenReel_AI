@@ -6931,7 +6931,19 @@ def _pick_speaker_lottie_pair(seed_key: str) -> tuple[str, str]:
 
 
 SPARSE_SPEAKER_BADGE_STYLE = "speaker_pop_moments"
-SPEAKER_BADGE_STYLES = ("arrow_handdrawn", "comic_dots", "peek_edge", SPARSE_SPEAKER_BADGE_STYLE)
+TURN_BASED_SPEAKER_BADGE_STYLES = (
+    SPARSE_SPEAKER_BADGE_STYLE,
+    "voice_island",
+    "discord_ring",
+    "cutout_pop_card",
+    "auto_mix",
+)
+SPEAKER_BADGE_STYLES = (
+    "arrow_handdrawn",
+    "comic_dots",
+    "peek_edge",
+    *TURN_BASED_SPEAKER_BADGE_STYLES,
+)
 _SPEAKER_REACTION = re.compile(r"^(?:ủa|ai dè|thiệt luôn|thật á|hả|hên là|trời ơi)\b", re.I)
 _SPEAKER_COMEBACK = re.compile(r"^(?:khoan(?: đã)?|chứ sao|chuẩn luôn|công nhận|đâu có|thì ra|vậy hả)\b", re.I)
 
@@ -7864,8 +7876,8 @@ def render_vlog_remotion_overlays(
     frozen_stickers = None if sticker_inventory is None else {item["filename"]:item for item in sticker_inventory}
     if speaker_windows and speaker_badge_style != "off" and len({r[2] for r in speaker_windows if len(r)>=3})>1:
         library = [it for it in library if it["id"] not in (speaker_a_sticker,speaker_b_sticker)]
-        if speaker_badge_style == SPARSE_SPEAKER_BADGE_STYLE:
-            pops = _select_speaker_pop_moments(plan,speaker_windows,caption_sentences or [])
+        if speaker_badge_style in TURN_BASED_SPEAKER_BADGE_STYLES:
+            pops = _select_speaker_pop_moments(plan,speaker_windows,caption_sentences or []) if speaker_badge_style in (SPARSE_SPEAKER_BADGE_STYLE, "cutout_pop_card", "auto_mix") else []
             speaker_busy = [(p["start_sec"]-.4,p["start_sec"]+p["duration_sec"]+.4) for p in pops]
             raw_pop_blocked.extend(speaker_busy)
     for ci, ch in enumerate(chapters_list):
@@ -8714,8 +8726,18 @@ def render_vlog_remotion_overlays(
                     return {"lottieStem": stem}
             return {"lottieStem": fallback_stem}
 
-        if eff_badge_style == SPARSE_SPEAKER_BADGE_STYLE:
-            moments = _select_speaker_pop_moments(plan, speaker_windows, caption_sentences or [])
+        if eff_badge_style in TURN_BASED_SPEAKER_BADGE_STYLES:
+            use_punch_moments = eff_badge_style in (SPARSE_SPEAKER_BADGE_STYLE, "cutout_pop_card", "auto_mix")
+            moments = _select_speaker_pop_moments(plan, speaker_windows, caption_sentences or []) if use_punch_moments else []
+            turn_style_name = (
+                "voice_island" if eff_badge_style in ("voice_island", "auto_mix")
+                else "discord_ring" if eff_badge_style == "discord_ring"
+                else "speaker_turn"
+            )
+            moment_style_name = (
+                "cutout_pop_card" if eff_badge_style in ("cutout_pop_card", "auto_mix")
+                else eff_badge_style
+            )
             cast = chapter_script.get("dialogue_cast")
             cast = cast if isinstance(cast, dict) else {}
             names = [
@@ -8739,12 +8761,12 @@ def render_vlog_remotion_overlays(
                     _render_one(
                         "VlogSpeakerBadge",
                         {
-                            "name": names[slot], **vis_pair[slot], "badgeStyle": "speaker_turn",
+                            "name": names[slot], **vis_pair[slot], "badgeStyle": turn_style_name,
                             "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 6,
+                            "ui_v": 7,
                         },
-                        f"speaker_turn_{slot}_large.webm", windows[0][0], 2.8, loop_windows=windows,
+                        f"speaker_turn_{slot}_{turn_style_name}.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
             reactions = {"reaction": "cat", "comeback": "shiba", "punchline": "capybara"}
             playful = vd.get("content_vibe") in ("pov_comedy", "vlog_genz") and sticker_density != "off"
@@ -8759,13 +8781,13 @@ def render_vlog_remotion_overlays(
                     "VlogSpeakerBadge",
                     {
                         "name": names[slot], "emoji": "🎙️",
-                        **vis_pair[slot], "badgeStyle": eff_badge_style, "side": ("left", "right")[slot % 2],
+                        **vis_pair[slot], "badgeStyle": moment_style_name, "side": ("left", "right")[slot % 2],
                         "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 6,
+                        "ui_v": 7,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
-                    f"speaker_pop_edge_large_{file_key}.webm", event["start_sec"], duration,
+                    f"speaker_pop_{moment_style_name}_{file_key}.webm", event["start_sec"], duration,
                 )
             return overlays
 
@@ -8799,7 +8821,7 @@ def render_vlog_remotion_overlays(
                     "width": ov_w,
                     "height": ov_h,
                     "aspectRatio": aspect_ratio,
-                    "ui_v": 6,
+                    "ui_v": 7,
                 },
                 "speaker_badge_a.webm",
                 wins_a[0][0],
@@ -8819,7 +8841,7 @@ def render_vlog_remotion_overlays(
                     "width": ov_w,
                     "height": ov_h,
                     "aspectRatio": aspect_ratio,
-                    "ui_v": 6,
+                    "ui_v": 7,
                 },
                 "speaker_badge_b.webm",
                 wins_b[0][0],
@@ -11314,7 +11336,7 @@ def render_longform_ffmpeg_vlog(
             and any("speaker_badge_b" in str(ov.get("path") or "") for ov in valid_overlays)
         )
         fb_spk_badges: list[tuple[Path, list[list[float]], bool]] = []
-        if (str(speaker_badge_style or "").strip().lower() not in (SPARSE_SPEAKER_BADGE_STYLE, "off")
+        if (str(speaker_badge_style or "").strip().lower() not in (*TURN_BASED_SPEAKER_BADGE_STYLES, "off")
                 and not has_remotion_spk_badges and isinstance(cues_dict.get("speaker_windows"), list)):
             _total_dur_spk = float(plan.get("target_duration_sec") or 300.0)
             _wins_a_fb = _merge_speaker_slot_windows(cues_dict.get("speaker_windows"), 0, _total_dur_spk)
@@ -11348,7 +11370,7 @@ def render_longform_ffmpeg_vlog(
                     fb_spk_badges = [(_pa, _wins_a_fb, False), (_pb, _wins_b_fb, True)]
 
         has_any_speaker_badge = bool(has_remotion_spk_badges or fb_spk_badges)
-        compact_speaker_tags = speaker_badge_style == SPARSE_SPEAKER_BADGE_STYLE
+        compact_speaker_tags = speaker_badge_style in TURN_BASED_SPEAKER_BADGE_STYLES
         has_guest_turn = any(row[2] in (2, 3) for row in cues_dict.get("speaker_windows") or [])
         has_turn_stickers = all(
             any(Path(ov["path"]).stem.startswith(f"speaker_turn_{slot}_") for ov in valid_overlays)

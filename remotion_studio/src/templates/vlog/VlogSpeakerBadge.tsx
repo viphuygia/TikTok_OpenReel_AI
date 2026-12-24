@@ -258,6 +258,269 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
     );
   }
 
+  if (badgeStyle === 'voice_island') {
+    const islandH = isLandscape ? 62 : 56;
+    const visualSz = isLandscape ? 78 : 70;
+    const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.16)));
+    const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
+    const enterP = interpolate(frame, [0, fadeF], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic) });
+    const exitP = interpolate(frame, [fadeOutStart, durationInFrames], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    const alpha = enterP * exitP;
+    const slideX = interpolate(enterP, [0, 1], [isRight ? 36 : -36, 0]);
+    const eqBars = [0, 1, 2, 3, 4].map((bi) => 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(phase * 3.5 + bi * 1.15)));
+    const islandFont = Math.round(isLandscape ? (nameLen > 12 ? 19 : 22) : (nameLen > 12 ? 17 : 19));
+    return (
+      <AbsoluteFill style={{ pointerEvents: 'none' }}>
+        <div
+          style={{
+            position: 'absolute',
+            bottom: isLandscape ? '18%' : '30%',
+            [isRight ? 'right' : 'left']: isRight && !isLandscape ? '11%' : '3.5%',
+            display: 'flex',
+            alignItems: 'center',
+            flexDirection: isRight ? 'row-reverse' : 'row',
+            opacity: alpha,
+            transform: `translateX(${slideX.toFixed(1)}px) scale(${interpolate(enterP, [0, 1], [0.9, 1]).toFixed(3)})`,
+            transformOrigin: isRight ? 'right center' : 'left center',
+            overflow: 'visible',
+          }}
+        >
+          <div
+            style={{
+              height: islandH,
+              display: 'flex',
+              alignItems: 'center',
+              flexDirection: isRight ? 'row-reverse' : 'row',
+              gap: 10,
+              paddingLeft: isRight ? 18 : Math.round(visualSz * 0.72),
+              paddingRight: isRight ? Math.round(visualSz * 0.72) : 18,
+              borderRadius: 999,
+              background: 'rgba(10, 14, 24, 0.88)',
+              border: `2px solid ${accentColor}`,
+              boxShadow: `0 12px 28px rgba(0,0,0,0.52), 0 0 16px ${accentColor}44`,
+              backdropFilter: 'blur(8px)',
+              position: 'relative',
+              overflow: 'visible',
+            }}
+          >
+            <div
+              style={{
+                position: 'absolute',
+                [isRight ? 'right' : 'left']: -Math.round(visualSz * 0.24),
+                bottom: -2,
+                width: visualSz,
+                height: visualSz,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'visible',
+                filter: 'drop-shadow(0 5px 10px rgba(0,0,0,0.65))',
+              }}
+            >
+              {renderSpeakerVisual(visualSz)}
+            </div>
+            <span
+              style={{
+                fontFamily: "'Baloo 2', 'Be Vietnam Pro', sans-serif",
+                fontWeight: 800,
+                fontSize: islandFont,
+                color: '#FFFFFF',
+                whiteSpace: 'nowrap',
+                maxWidth: isLandscape ? 230 : 175,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                letterSpacing: 0.2,
+              }}
+            >
+              {safeName || name}
+            </span>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2.5, height: 22, flexShrink: 0 }}>
+              {eqBars.map((val, bi) => (
+                <div
+                  key={bi}
+                  style={{
+                    width: 3.5,
+                    height: `${Math.round(28 + val * 72)}%`,
+                    borderRadius: 99,
+                    background: `linear-gradient(180deg, #FFFFFF, ${accentColor})`,
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (badgeStyle === 'discord_ring') {
+    const ringSz = isLandscape ? 112 : 98;
+    const visualSz = isLandscape ? 124 : 110;
+    const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.16)));
+    const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
+    const enterP = interpolate(frame, [0, fadeF], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.back(1.3)) });
+    const exitP = interpolate(frame, [fadeOutStart, durationInFrames], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    const alpha = enterP * exitP;
+    const speakPulse = 0.5 + 0.5 * Math.sin(phase * 4);
+    const ringScale = 1 + speakPulse * 0.12;
+    const ringGlow = 10 + speakPulse * 14;
+    return (
+      <AbsoluteFill style={{ pointerEvents: 'none' }}>
+        <div
+          style={{
+            position: 'absolute',
+            bottom: isLandscape ? '17%' : '29%',
+            [isRight ? 'right' : 'left']: isRight && !isLandscape ? '11%' : '4%',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 6,
+            opacity: alpha,
+            transform: `scale(${interpolate(enterP, [0, 1], [0.78, 1]).toFixed(3)})`,
+            overflow: 'visible',
+          }}
+        >
+          <div style={{ position: 'relative', width: ringSz, height: ringSz, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'visible' }}>
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                borderRadius: '50%',
+                border: `4px solid ${accentColor}`,
+                background: `radial-gradient(circle, ${accentColor}33 0%, rgba(10,14,24,0.82) 72%)`,
+                transform: `scale(${ringScale.toFixed(3)})`,
+                boxShadow: `0 0 ${Math.round(ringGlow)}px ${accentColor}CC, inset 0 0 12px ${accentColor}55`,
+              }}
+            />
+            <div
+              style={{
+                position: 'relative',
+                zIndex: 2,
+                transform: `translateY(${(-2 + bobY * 0.4).toFixed(1)}px)`,
+                overflow: 'visible',
+                filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.62))',
+              }}
+            >
+              {renderSpeakerVisual(visualSz)}
+            </div>
+          </div>
+          <div
+            style={{
+              padding: '3px 12px',
+              borderRadius: 999,
+              background: 'rgba(10, 14, 24, 0.9)',
+              border: `1.5px solid ${accentColor}`,
+              fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+              fontWeight: 800,
+              fontSize: isLandscape ? 16 : 14,
+              color: '#FFFFFF',
+              whiteSpace: 'nowrap',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.48)',
+            }}
+          >
+            {safeName || name}
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (badgeStyle === 'cutout_pop_card') {
+    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.22 : 0.21));
+    const fadeF = Math.min(7, Math.max(3, Math.round(fps * 0.16)));
+    const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
+    const popP = interpolate(frame, [0, fadeF], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.back(1.5)) });
+    const exitP = interpolate(frame, [fadeOutStart, durationInFrames], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    const alpha = Math.min(1, popP * 1.15) * exitP;
+    const tagTxt = motion === 'punchline' ? 'GẮT!' : motion === 'comeback' ? 'CÀ KHỊA!' : 'ỐP LA!';
+    const rot = isRight ? 4 : -4;
+    return (
+      <AbsoluteFill style={{ pointerEvents: 'none' }}>
+        <div
+          style={{
+            position: 'absolute',
+            bottom: isLandscape ? '18%' : '29%',
+            [isRight ? 'right' : 'left']: isRight && !isLandscape ? '11%' : '3.5%',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: isRight ? 'flex-end' : 'flex-start',
+            opacity: alpha,
+            transform: `translateY(${interpolate(popP, [0, 1], [44, 0]).toFixed(1)}px) scale(${interpolate(popP, [0, 1], [0.65, 1]).toFixed(3)}) rotate(${rot}deg)`,
+            transformOrigin: isRight ? 'right bottom' : 'left bottom',
+            overflow: 'visible',
+          }}
+        >
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'visible' }}>
+            <div
+              style={{
+                position: 'absolute',
+                width: Math.round(size * 0.92),
+                height: Math.round(size * 0.92),
+                borderRadius: 22,
+                background: `linear-gradient(135deg, ${accentColor} 0%, #FACC15 100%)`,
+                border: '3px solid #0F172A',
+                transform: `rotate(${isRight ? -8 : 8}deg)`,
+                boxShadow: '6px 6px 0 #0F172A, 0 18px 34px rgba(0,0,0,0.48)',
+              }}
+            />
+            <div
+              style={{
+                position: 'relative',
+                zIndex: 2,
+                filter: 'drop-shadow(0 0 0 #FFFFFF) drop-shadow(3px 0 0 #FFFFFF) drop-shadow(-3px 0 0 #FFFFFF) drop-shadow(0 3px 0 #FFFFFF) drop-shadow(0 -3px 0 #FFFFFF) drop-shadow(0 6px 12px rgba(0,0,0,0.5))',
+                overflow: 'visible',
+              }}
+            >
+              {renderSpeakerVisual(size)}
+            </div>
+            <div
+              style={{
+                position: 'absolute',
+                top: -10,
+                [isRight ? 'left' : 'right']: -14,
+                zIndex: 3,
+                padding: '3px 10px',
+                borderRadius: 8,
+                background: '#DC2626',
+                color: '#FFFFFF',
+                border: '2.5px solid #0F172A',
+                fontFamily: "'Be Vietnam Pro', sans-serif",
+                fontWeight: 900,
+                fontSize: isLandscape ? 14 : 12,
+                letterSpacing: 0.6,
+                transform: `rotate(${isRight ? -9 : 9}deg)`,
+                boxShadow: '3px 3px 0 #0F172A',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {tagTxt}
+            </div>
+          </div>
+          <div
+            style={{
+              marginTop: -6,
+              position: 'relative',
+              zIndex: 4,
+              padding: '4px 12px',
+              borderRadius: 8,
+              background: '#0F172A',
+              border: `2.5px solid ${accentColor}`,
+              color: '#FFFFFF',
+              fontFamily: "'Baloo 2', 'Be Vietnam Pro', sans-serif",
+              fontWeight: 900,
+              fontSize: isLandscape ? 20 : 18,
+              lineHeight: 1.05,
+              whiteSpace: 'nowrap',
+              boxShadow: '4px 4px 0 rgba(0,0,0,0.45)',
+            }}
+          >
+            {safeName || name}
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
   if (badgeStyle === 'speaker_pop_moments') {
     const size = Math.round(Math.min(width, height) * (isLandscape ? 0.34 : 0.32));
     const popFontSize = Math.round(

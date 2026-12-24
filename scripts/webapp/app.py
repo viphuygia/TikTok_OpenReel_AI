@@ -10826,7 +10826,7 @@ def _execute_longform_vlog_pipeline(
         rebuild_snapshot_voice = (
             not req_mute_voice and eff_secondary_voice
             and (spec.get("speaker_badge_style") or getattr(req, "speaker_badge_style", ""))
-            == _lf.SPARSE_SPEAKER_BADGE_STYLE
+            in _lf.TURN_BASED_SPEAKER_BADGE_STYLES
             and not (eff_audio_cues or {}).get("speaker_windows")
         )
         if rebuild_snapshot_voice and eff_voice_wav:
@@ -11783,7 +11783,7 @@ def _execute_longform_vlog_pipeline(
             eff_dual_mode = "by_chapter"
         wants_speaker_pops = (
             bool(eff_secondary_voice)
-            and getattr(req, "speaker_badge_style", "") == _lf.SPARSE_SPEAKER_BADGE_STYLE
+            and getattr(req, "speaker_badge_style", "") in _lf.TURN_BASED_SPEAKER_BADGE_STYLES
         )
         voice_settings = [eff_voice_preset, eff_secondary_voice, eff_dual_mode, eff_pause,
                           eff_vrate, prev_lf_cfg.get("phonetic_overrides") or "", req_vibe, req_pacing, req_quality,
@@ -12435,7 +12435,7 @@ def _execute_longform_vlog_pipeline(
                 eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 37, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 38, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
@@ -12491,7 +12491,7 @@ def _execute_longform_vlog_pipeline(
         if not bool(getattr(req, "resume_from_checkpoint", False)):
             shutil.rmtree(ov_dir, ignore_errors=True)
         speaker_cues = eff_audio_cues if isinstance(eff_audio_cues, dict) else {}
-        if req_mute_voice and eff_speaker_badge_style == _lf.SPARSE_SPEAKER_BADGE_STYLE:
+        if req_mute_voice and eff_speaker_badge_style in _lf.TURN_BASED_SPEAKER_BADGE_STYLES:
             speaker_cues = {}
         raw_pop_stats: dict[str, Any] = {}
         director_stats: dict[str, Any] = {}
@@ -12562,7 +12562,7 @@ def _execute_longform_vlog_pipeline(
         )
         if raw_pop_stats.get("errors"):
             _update_pipeline(log_line=f"[Chữ hiện trường] Bỏ qua {len(raw_pop_stats['errors'])} câu lỗi: {raw_pop_stats['errors'][0]}")
-        if eff_speaker_badge_style == _lf.SPARSE_SPEAKER_BADGE_STYLE:
+        if eff_speaker_badge_style in _lf.TURN_BASED_SPEAKER_BADGE_STYLES:
             speaker_pop_count = sum(Path(ov["path"]).name.startswith("speaker_pop_") for ov in overlays)
             pop_status = f"{speaker_pop_count} điểm nhấn nhân vật."
             if not req_mute_voice and not speaker_cues.get("speaker_windows"):
@@ -17848,7 +17848,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 ov_dir_ins.mkdir(parents=True, exist_ok=True)
                 speaker_cues_ins = spec.get("audio_cues") if isinstance(spec.get("audio_cues"), dict) else {}
                 speaker_style_ins = str(spec.get("speaker_badge_style") or "arrow_handdrawn")
-                if spec.get("mute_voice") and speaker_style_ins == _lf.SPARSE_SPEAKER_BADGE_STYLE:
+                if spec.get("mute_voice") and speaker_style_ins in _lf.TURN_BASED_SPEAKER_BADGE_STYLES:
                     speaker_cues_ins = {}
                 rebuilt_overlays = _lf.render_vlog_remotion_overlays(
                     plan=snap["plan"],

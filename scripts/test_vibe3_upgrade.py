@@ -135,7 +135,18 @@ class TestVibe3Upgrade(unittest.TestCase):
             filled = web_app._fill_photo_card_aspects([{"id": "x1", "filename": "portrait.jpg", "aspect": 0.0}], _P(td))
             self.assertAlmostEqual(filled[0]["aspect"], 600 / 900, places=3)
         app_src = (ROOT / "scripts" / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 37', app_src)
+        self.assertIn('"cue_version": 38', app_src)
+
+    def test_new_speaker_badge_styles_wired(self):
+        for s in ("voice_island", "discord_ring", "cutout_pop_card", "auto_mix"):
+            self.assertIn(s, lf.SPEAKER_BADGE_STYLES)
+            self.assertIn(s, lf.TURN_BASED_SPEAKER_BADGE_STYLES)
+        tsx_src = (ROOT / "remotion_studio" / "src" / "templates" / "vlog" / "VlogSpeakerBadge.tsx").read_text(encoding="utf-8")
+        for s in ("voice_island", "discord_ring", "cutout_pop_card"):
+            self.assertIn(f"badgeStyle === '{s}'", tsx_src)
+        html_src = (ROOT / "scripts" / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        for s in ("voice_island", "discord_ring", "cutout_pop_card", "auto_mix"):
+            self.assertIn(f'value="{s}"', html_src)
 
 
 if __name__ == "__main__":
