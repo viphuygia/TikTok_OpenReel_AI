@@ -6225,6 +6225,15 @@
       }
     }
 
+    document.addEventListener('visibilitychange', () => {
+      if (!state._inlineLottieAnims) return;
+      for (const list of Object.values(state._inlineLottieAnims)) {
+        for (const anim of (list || [])) {
+          try { document.hidden ? anim.pause() : anim.play(); } catch (_) {}
+        }
+      }
+    });
+
     function ensureLottieWebLib() {
       if (window.lottie) return Promise.resolve(window.lottie);
       if (!_lottieScriptPromise) {

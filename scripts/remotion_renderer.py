@@ -275,8 +275,19 @@ def _infer_floral_parts(
     return "DEAL HỜI", "TIKTOK", "giá siêu mềm"
 
 
+def _link_or_copy(src: Path, dst: Path) -> None:
+    """Ưu tiên hardlink (0ms, 0 byte ổ đĩa) trên cùng volume, tự fallback copy2 nếu khác ổ/lỗi quyền."""
+    try:
+        if dst.exists():
+            dst.unlink()
+        os.link(src, dst)
+        return
+    except OSError:
+        shutil.copy2(src, dst)
+
+
 def sync_media_to_remotion_public(bgm_track: str | None = None) -> dict[str, Any]:
-    """Copy workspace media & assets into remotion_studio/public/ for zero-error staticFile() loading."""
+    """Sync workspace media & assets into remotion_studio/public/ for zero-error staticFile() loading."""
     DIR_REMOTION_PUBLIC.mkdir(parents=True, exist_ok=True)
     pub_assets = DIR_REMOTION_PUBLIC / "assets"
     for sub in ("fonts", "stickers", "emojis", "animated_stickers", "lottie_stickers", "overlays"):
@@ -292,12 +303,12 @@ def sync_media_to_remotion_public(bgm_track: str | None = None) -> dict[str, Any
                 if f.is_file():
                     dst_f = dst_sub / f.name
                     if not dst_f.exists() or dst_f.stat().st_size != f.stat().st_size:
-                        shutil.copy2(f, dst_f)
+                        _link_or_copy(f, dst_f)
     lottie_js = DIR_ASSETS / "lottie.min.js"
     if lottie_js.exists():
         dst_ljs = pub_assets / "lottie.min.js"
         if not dst_ljs.exists() or dst_ljs.stat().st_size != lottie_js.stat().st_size:
-            shutil.copy2(lottie_js, dst_ljs)
+            _link_or_copy(lottie_js, dst_ljs)
 
     ws_clips_dir = DIR_REMOTION_WS / "clips"
     ws_audio_dir = DIR_REMOTION_WS / "audio"
@@ -311,7 +322,7 @@ def sync_media_to_remotion_public(bgm_track: str | None = None) -> dict[str, Any
     synced_clips: list[str] = []
     if DIR_CLIPS.exists():
         for mp4 in sorted(DIR_CLIPS.glob("*.mp4")):
-            shutil.copy2(mp4, ws_clips_dir / mp4.name)
+            _link_or_copy(mp4, ws_clips_dir / mp4.name)
             synced_clips.append(f"workspace/clips/{mp4.name}")
 
     # Clear stale voice.wav before syncing active project's 02_giong_doc_ai.wav
@@ -321,8 +332,11 @@ def sync_media_to_remotion_public(bgm_track: str | None = None) -> dict[str, Any
 
     voice_rel = ""
     if FILE_TTS_WAV.exists():
-        shutil.copy2(FILE_TTS_WAV, pub_voice)
+        _link_or_copy(FILE_TTS_WAV, pub_voice)
         voice_rel = "workspace/audio/voice.wav"
+
+    for old_bgm in ws_audio_dir.glob("bgm.*"):
+        old_bgm.unlink(missing_ok=True)
 
     bgm_rel = ""
     ensure_royalty_free_bgm_library()
@@ -347,7 +361,7 @@ def sync_media_to_remotion_public(bgm_track: str | None = None) -> dict[str, Any
             chosen_bgm = custom[0] if custom else bgm_files[0]
         if chosen_bgm:
             bgm_name = f"bgm{chosen_bgm.suffix.lower()}"
-            shutil.copy2(chosen_bgm, ws_audio_dir / bgm_name)
+            _link_or_copy(chosen_bgm, ws_audio_dir / bgm_name)
             bgm_rel = f"workspace/audio/{bgm_name}"
 
     sfx_map: dict[str, str] = {}
@@ -359,7 +373,7 @@ def sync_media_to_remotion_public(bgm_track: str | None = None) -> dict[str, Any
         for src in sorted(DIR_ASSETS_AUDIO.glob("sfx_*.wav")):
             dst_sfx = ws_audio_dir / src.name
             if not dst_sfx.exists() or dst_sfx.stat().st_size != src.stat().st_size:
-                shutil.copy2(src, dst_sfx)
+                _link_or_copy(src, dst_sfx)
             sfx_map[src.name] = f"workspace/audio/{src.name}"
 
     return {
@@ -1291,6 +1305,8 @@ def render_remotion_video(
     )
     elapsed = round(time.time() - t0, 2)
     if proc.returncode != 0 or not target_output_path.exists():
+        if target_output_path.exists() and target_output_path.stat().st_size < 1024:
+            target_output_path.unlink(missing_ok=True)
         raise RuntimeError(f"Remotion render failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
 
     frames = extract_verification_frames(target_output_path)

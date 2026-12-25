@@ -3,7 +3,39 @@ import { continueRender, delayRender, staticFile, useCurrentFrame, useVideoConfi
 import { AVAILABLE_LOTTIE_STEMS } from './lottieStickerManifest';
 
 const sharedLottieCache = new Map<string, any>();
+const sharedLottiePending = new Map<string, Promise<any>>();
 let sharedLottiePromise: Promise<any> | null = null;
+
+function cloneAnimData(data: any): any {
+  if (typeof structuredClone === 'function') {
+    try { return structuredClone(data); } catch {}
+  }
+  return JSON.parse(JSON.stringify(data));
+}
+
+async function fetchSharedLottieData(stem: string): Promise<any> {
+  const cached = sharedLottieCache.get(stem);
+  if (cached) return cached;
+  let pending = sharedLottiePending.get(stem);
+  if (!pending) {
+    pending = (async () => {
+      const cleanStem = String(stem || '').trim().replace(/^\/+/, '');
+      const assetRelPath = cleanStem.includes('/') ? cleanStem : `assets/lottie_stickers/${cleanStem}.json`;
+      let resp = await fetch(staticFile(assetRelPath));
+      if (!resp.ok && cleanStem !== '2728') {
+        resp = await fetch(staticFile('assets/lottie_stickers/2728.json'));
+      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      sharedLottieCache.set(stem, data);
+      return data;
+    })().finally(() => {
+      sharedLottiePending.delete(stem);
+    });
+    sharedLottiePending.set(stem, pending);
+  }
+  return pending;
+}
 
 function loadSharedLottieLib(): Promise<any> {
   if (typeof window === 'undefined') return Promise.resolve(null);
@@ -103,7 +135,7 @@ export const SharedLottieSticker: React.FC<{
   stem: string;
   size: number;
   startFrame?: number;
-}> = ({ stem, size, startFrame = 0 }) => {
+}> = React.memo(({ stem, size, startFrame = 0 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -116,18 +148,7 @@ export const SharedLottieSticker: React.FC<{
       try {
         const lottieLib = await loadSharedLottieLib();
         if (!lottieLib) throw new Error('lottie.min.js unavailable');
-        let animData = sharedLottieCache.get(stem);
-        if (!animData) {
-          const cleanStem = String(stem || '').trim().replace(/^\/+/, '');
-          const assetRelPath = cleanStem.includes('/') ? cleanStem : `assets/lottie_stickers/${cleanStem}.json`;
-          let resp = await fetch(staticFile(assetRelPath));
-          if (!resp.ok && cleanStem !== '2728') {
-            resp = await fetch(staticFile('assets/lottie_stickers/2728.json'));
-          }
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-          animData = await resp.json();
-          sharedLottieCache.set(stem, animData);
-        }
+        const animData = await fetchSharedLottieData(stem);
         if (cancelled || !boxRef.current) return;
         boxRef.current.innerHTML = '';
         const anim = lottieLib.loadAnimation({
@@ -135,7 +156,7 @@ export const SharedLottieSticker: React.FC<{
           renderer: 'svg',
           loop: true,
           autoplay: false,
-          animationData: JSON.parse(JSON.stringify(animData)),
+          animationData: cloneAnimData(animData),
         });
         animRef.current = anim;
         const totalLottieFrames = Math.max(1, anim.totalFrames || 60);
@@ -180,4 +201,4 @@ export const SharedLottieSticker: React.FC<{
       }}
     />
   );
-};
+});

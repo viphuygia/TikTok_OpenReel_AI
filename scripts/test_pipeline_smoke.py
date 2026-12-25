@@ -562,6 +562,19 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertFalse(stale_tmp.exists())
             self.assertEqual(len(list(thumb_dir.glob("*.jpg"))), 2)
 
+    def test_remotion_link_or_copy_replaces_existing_without_error(self):
+        import tempfile
+        from pathlib import Path
+        import remotion_renderer as rr
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "clip.mp4"
+            dst = Path(tmp) / "pub_clip.mp4"
+            src.write_bytes(b"video-bytes-v1")
+            dst.write_bytes(b"old-stale-bytes")
+            rr._link_or_copy(src, dst)
+            self.assertEqual(dst.read_bytes(), b"video-bytes-v1")
+
 
 if __name__ == "__main__":
     unittest.main()
