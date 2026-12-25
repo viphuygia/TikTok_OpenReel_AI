@@ -522,6 +522,46 @@ class PipelineSmokeTests(unittest.TestCase):
                 self.assertEqual(resp_full.status_code, 200)
                 self.assertEqual(len(resp_full.content), big_img.stat().st_size)
 
+    def test_prune_stale_thumb_caches_removes_old_tmps_and_caps_thumbs(self):
+        import os
+        import tempfile
+        import time
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            projs = Path(tmp) / "projects"
+            p1 = projs / "demo_p1"
+            out_dir = p1 / "05_output"
+            thumb_dir = p1 / "04_workspace" / "_raw_thumbs"
+            out_dir.mkdir(parents=True)
+            thumb_dir.mkdir(parents=True)
+
+            old_t = time.time() - 20 * 86400
+            stale_part = out_dir / "broken.part.mp4"
+            real_mp4 = out_dir / "real_video.mp4"
+            stale_part.write_bytes(b"part")
+            real_mp4.write_bytes(b"real")
+            os.utime(stale_part, (old_t, old_t))
+            os.utime(real_mp4, (old_t, old_t))
+
+            stale_tmp = thumb_dir / "x.tmp.jpg"
+            stale_tmp.write_bytes(b"tmp")
+            os.utime(stale_tmp, (old_t, old_t))
+
+            for i in range(5):
+                f = thumb_dir / f"t_{i}.jpg"
+                f.write_bytes(b"jpg")
+                if i < 3:
+                    os.utime(f, (old_t - i * 10, old_t - i * 10))
+
+            res = webapp_app._prune_stale_thumb_caches(projects_dir=projs, max_age_days=14, max_files_per_proj=2)
+            self.assertEqual(res["removed_tmp"], 2)
+            self.assertEqual(res["removed_thumbs"], 3)
+            self.assertTrue(real_mp4.exists())
+            self.assertFalse(stale_part.exists())
+            self.assertFalse(stale_tmp.exists())
+            self.assertEqual(len(list(thumb_dir.glob("*.jpg"))), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

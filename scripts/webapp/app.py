@@ -16261,10 +16261,72 @@ def _resolve_server_port(request: Request) -> int:
     return int(tunnel_service.active_port or 8000)
 
 
+def _prune_stale_thumb_caches(
+    projects_dir: Path | None = None,
+    max_age_days: int = 14,
+    max_files_per_proj: int = 600,
+) -> dict[str, int]:
+    """Dọn file .tmp/.part cũ (>24h) và giới hạn số thumbnail cache mỗi project."""
+    root = projects_dir if projects_dir is not None else (PROJECT_ROOT / "projects")
+    removed_tmp = 0
+    removed_thumbs = 0
+    now = time.time()
+    tmp_cutoff = now - 24 * 3600
+    thumb_cutoff = now - max(1, int(max_age_days)) * 86400
+    if not root.is_dir():
+        return {"removed_tmp": 0, "removed_thumbs": 0}
+    for proj in root.iterdir():
+        if not proj.is_dir():
+            continue
+        out_dir = proj / "05_output"
+        if out_dir.is_dir():
+            for fp in out_dir.iterdir():
+                if not fp.is_file():
+                    continue
+                if fp.name.endswith((".part.mp4", ".tmp.mp4", ".tmp")):
+                    try:
+                        if fp.stat().st_mtime < tmp_cutoff:
+                            fp.unlink(missing_ok=True)
+                            removed_tmp += 1
+                    except OSError:
+                        pass
+        thumb_dir = proj / "04_workspace" / "_raw_thumbs"
+        if not thumb_dir.is_dir():
+            continue
+        valid_thumbs: list[tuple[float, Path]] = []
+        for fp in thumb_dir.iterdir():
+            if not fp.is_file():
+                continue
+            try:
+                mt = fp.stat().st_mtime
+            except OSError:
+                continue
+            if ".tmp" in fp.name or fp.suffix.lower() == ".tmp":
+                if mt < tmp_cutoff:
+                    try:
+                        fp.unlink(missing_ok=True)
+                        removed_tmp += 1
+                    except OSError:
+                        pass
+                continue
+            valid_thumbs.append((mt, fp))
+        if len(valid_thumbs) > max_files_per_proj:
+            valid_thumbs.sort(key=lambda item: item[0], reverse=True)
+            for mt, fp in valid_thumbs[max_files_per_proj:]:
+                if mt < thumb_cutoff:
+                    try:
+                        fp.unlink(missing_ok=True)
+                        removed_thumbs += 1
+                    except OSError:
+                        pass
+    return {"removed_tmp": removed_tmp, "removed_thumbs": removed_thumbs}
+
+
 @app.on_event("startup")
 async def _install_win_socket_silencer() -> None:
     gpu_runtime.start()
     _restore_photo_queue()
+    threading.Thread(target=_prune_stale_thumb_caches, daemon=True, name="thumb-cache-prune").start()
     try:
         loop = asyncio.get_running_loop()
         orig_handler = loop.get_exception_handler()
