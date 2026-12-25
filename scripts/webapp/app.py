@@ -1623,6 +1623,7 @@ async def _smart_gzip_text_responses(request: Request, call_next):
     if (
         "gzip" not in (request.headers.get("accept-encoding") or "").lower()
         or "range" in request.headers
+        or request.url.path.startswith("/api/chatgpt/mcp")
         or response.status_code < 200
         or response.status_code >= 300
         or "content-encoding" in response.headers
@@ -1632,19 +1633,31 @@ async def _smart_gzip_text_responses(request: Request, call_next):
     if not any(ctype.startswith(p) for p in _COMPRESSIBLE_CT_PREFIXES):
         return response
     body = getattr(response, "body", None)
+    consumed_iterator = False
     if body is None and hasattr(response, "body_iterator"):
         try:
             cl = int(response.headers.get("content-length") or 0)
         except ValueError:
             cl = 0
-        if cl > 5 * 1024 * 1024:
+        if (0 < cl < 1024) or cl > 5 * 1024 * 1024:
             return response
         chunks = [chunk async for chunk in response.body_iterator]
         body = b"".join(chunks)
+        consumed_iterator = True
     if not isinstance(body, (bytes, bytearray)) or len(body) < 1024:
+        if consumed_iterator:
+            raw_bytes = bytes(body) if isinstance(body, (bytes, bytearray)) else b""
+            headers = dict(response.headers)
+            headers["content-length"] = str(len(raw_bytes))
+            return Response(content=raw_bytes, status_code=response.status_code, headers=headers, media_type=response.media_type)
         return response
     compressed = _gzip.compress(bytes(body), compresslevel=5)
     if len(compressed) >= len(body):
+        if consumed_iterator:
+            raw_bytes = bytes(body)
+            headers = dict(response.headers)
+            headers["content-length"] = str(len(raw_bytes))
+            return Response(content=raw_bytes, status_code=response.status_code, headers=headers, media_type=response.media_type)
         return response
     headers = dict(response.headers)
     headers["content-encoding"] = "gzip"
