@@ -1077,6 +1077,7 @@ def _probe_duration_sec(media_path: Path) -> float:
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
+                timeout=20,
             )
             if res.returncode == 0 and res.stdout.strip():
                 return round(float(res.stdout.strip()), 3)

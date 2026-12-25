@@ -494,6 +494,34 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(resp.headers.get("content-encoding"), "gzip")
         self.assertLess(int(resp.headers.get("content-length") or 9999999), 500_000)
 
+    def test_image_thumb_resizes_large_image_and_sets_cache_control(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import numpy as np
+        from PIL import Image
+        from fastapi.testclient import TestClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proj_root = Path(tmp) / "proj_demo"
+            raw_dir = proj_root / "02_video_tho"
+            raw_dir.mkdir(parents=True)
+            big_img = raw_dir / "big_photo.jpg"
+            rng = np.random.default_rng(42)
+            arr = rng.integers(0, 255, size=(1600, 1200, 3), dtype=np.uint8)
+            Image.fromarray(arr).save(big_img, format="JPEG", quality=98)
+            self.assertGreater(big_img.stat().st_size, 250_000)
+
+            client = TestClient(webapp_app.app)
+            with patch.object(webapp_app, "get_project_root", return_value=proj_root):
+                resp = client.get("/api/projects/proj_demo/image-thumb?rel_path=02_video_tho/big_photo.jpg")
+                self.assertEqual(resp.status_code, 200)
+                self.assertIn("max-age=3600", resp.headers.get("cache-control", ""))
+                self.assertLess(len(resp.content), big_img.stat().st_size // 3)
+                resp_full = client.get("/api/projects/proj_demo/image-thumb?rel_path=02_video_tho/big_photo.jpg&full=1")
+                self.assertEqual(resp_full.status_code, 200)
+                self.assertEqual(len(resp_full.content), big_img.stat().st_size)
+
 
 if __name__ == "__main__":
     unittest.main()

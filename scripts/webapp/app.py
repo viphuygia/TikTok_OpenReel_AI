@@ -6014,8 +6014,37 @@ def _list_project_source_images(proj_root: Path) -> list[dict[str, Any]]:
     return items[:300]
 
 
+def _ensure_image_thumb_jpeg(proj_root: Path, img_path: Path, max_dim: int = 560) -> Path | None:
+    """Create a cached lightweight JPEG thumbnail for large source images (>250KB) to save mobile bandwidth."""
+    try:
+        st = img_path.stat()
+    except OSError:
+        return None
+    if st.st_size <= 250_000 and img_path.suffix.lower() not in (".heic", ".heif"):
+        return None
+    import hashlib as _hl_tb
+    sig = f"tb:{img_path.name}:{st.st_size}:{st.st_mtime_ns}:{max_dim}"
+    thumb_dir = proj_root / "04_workspace" / "_raw_thumbs"
+    thumb_dir.mkdir(parents=True, exist_ok=True)
+    cached = thumb_dir / f"tb_{_hl_tb.md5(sig.encode('utf-8')).hexdigest()[:14]}.jpg"
+    if cached.is_file() and cached.stat().st_size > 200:
+        return cached
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(img_path) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            if max(im.size) > max_dim:
+                im.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+            tmp = cached.with_suffix(".tmp.jpg")
+            im.save(tmp, format="JPEG", quality=82, optimize=True)
+            os.replace(tmp, cached)
+        return cached if cached.is_file() and cached.stat().st_size > 200 else None
+    except Exception:
+        return None
+
+
 @app.get("/api/projects/{project_id}/image-thumb")
-def api_get_project_image_thumb(project_id: str, rel_path: str):
+def api_get_project_image_thumb(project_id: str, rel_path: str, full: bool = False):
     pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
     proj_root = get_project_root(pid)
     clean_rel = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
@@ -6029,6 +6058,10 @@ def api_get_project_image_thumb(project_id: str, rel_path: str):
         if cached is None:
             raise HTTPException(status_code=415, detail="Máy chưa giải mã được file HEIC này.")
         return FileResponse(str(cached), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+    if not full:
+        thumb = _ensure_image_thumb_jpeg(proj_root, target)
+        if thumb is not None:
+            return FileResponse(str(thumb), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
     media_map = {".png": "image/png", ".webp": "image/webp"}
     return FileResponse(str(target), media_type=media_map.get(target.suffix.lower(), "image/jpeg"), headers={"Cache-Control": "public, max-age=3600"})
 

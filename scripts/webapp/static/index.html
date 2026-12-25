@@ -6381,7 +6381,7 @@
 
     function renderLottiePreviewCellInner(it, animate) {
       if (animate && it.preview_webp) {
-        return `<img src="${escapeHtml(it.preview_webp)}" alt="${escapeHtml(it.emoji || '✨')}" class="w-11 h-11 object-contain" />`;
+        return `<img src="${escapeHtml(it.preview_webp)}" loading="lazy" decoding="async" alt="${escapeHtml(it.emoji || '✨')}" class="w-11 h-11 object-contain" />`;
       }
       return `<span class="text-2xl leading-none py-1.5">${escapeHtml(it.emoji || '✨')}</span>`;
     }
@@ -14653,7 +14653,7 @@
       const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       list.innerHTML = _projectPhotoCards.map((c, idx) => `
         <div class="rounded-lg bg-zinc-950/90 border border-zinc-800 p-2 flex flex-col sm:flex-row gap-2.5 items-start">
-          <img src="/api/projects/${encodeURIComponent(pid)}/photo-cards/file/${encodeURIComponent(c.filename)}" alt="" class="w-16 h-16 rounded-md object-cover border border-zinc-700 shrink-0 ${c.enabled === false ? 'opacity-40' : ''}" />
+          <img src="/api/projects/${encodeURIComponent(pid)}/photo-cards/file/${encodeURIComponent(c.filename)}" loading="lazy" decoding="async" alt="" class="w-16 h-16 rounded-md object-cover border border-zinc-700 shrink-0 ${c.enabled === false ? 'opacity-40' : ''}" />
           <div class="flex-1 min-w-0 w-full space-y-1.5">
             <div class="flex flex-wrap items-center justify-between gap-1.5">
               <label class="inline-flex items-center gap-1.5 text-[11px] text-zinc-200 cursor-pointer">

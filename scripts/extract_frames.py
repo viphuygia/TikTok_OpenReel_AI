@@ -93,7 +93,7 @@ def probe_video(ffprobe_bin: str, video_path: Path) -> dict[str, Any]:
         "-show_streams",
         str(video_path),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20)
     info = json.loads(res.stdout)
 
     video_stream = next(
@@ -159,7 +159,7 @@ def extract_frames_for_video(
         "4",
         pattern,
     ]
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, timeout=300)
     frames = sorted(out_dir.glob("frame_*.jpg"), key=natural_sort_key)
     return [f.name for f in frames]
 
@@ -288,7 +288,7 @@ def transcribe_video(
             "pcm_s16le",
             str(tmp_wav),
         ]
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, timeout=180)
 
         def _run_transcribe(mdl: Any) -> tuple[list[dict[str, Any]], Any]:
             segments_iter, tr_info = mdl.transcribe(
