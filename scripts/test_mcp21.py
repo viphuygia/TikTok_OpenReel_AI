@@ -77,8 +77,10 @@ class Production21(v2.DirectorTests):
                                  not disabled & {"control","projects","plans"})
                 self.assertEqual("propose_production_plan" in names, "projects" not in disabled)
                 self.assertEqual("start_batch_production" in names, not disabled & {"control", "projects"})
+                self.assertEqual("get_performance_insights" in names, "history" not in disabled)
+                self.assertEqual("record_video_performance" in names, not disabled & {"control", "history"})
                 if not disabled or disabled == {"assets","internet"}:
-                    self.assertEqual(len(names), 46 if disabled else 63)
+                    self.assertEqual(len(names), 48 if disabled else 65)
 
     def test_scoped_smb_links(self):
         api=v2.api
@@ -127,7 +129,7 @@ class Production21(v2.DirectorTests):
         from webapp.mcp_tasks import AUTO_SCOPES
         tools = self.b.rpc.handle_message({"jsonrpc":"2.0","id":1,"method":"tools/list"})["result"]["tools"]
         writes = {t["name"] for t in tools if not t["annotations"]["readOnlyHint"]}
-        self.assertEqual(len(writes),26)
+        self.assertEqual(len(writes),27)
         self.assertEqual(set(AUTO_SCOPES),writes)
         self.assertEqual(self.b.policy()["mode"],"manual")
         self.b.autonomous=True
@@ -164,6 +166,9 @@ class Production21(v2.DirectorTests):
                     values["options"]={"pipeline_category":"long_vlog"}
                 if name=="start_batch_production":
                     values["jobs"]=[{"project_id":"demo","options":self.opts}]
+                if name=="record_video_performance":
+                    values.update(output_name="out.mp4",vibe="pov_comedy",hook_formula="flash_forward",
+                                  views=12000,avg_watch_sec=18.5,duration_sec=30.0,ctr_pct=4.5,orders=5)
                 if name=="edit_pending_job":
                     values["options"]={"target_duration_sec":300}
                 if name=="cancel_task":

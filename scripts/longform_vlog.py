@@ -1163,19 +1163,19 @@ VIBE_BGM_POOLS: dict[str, tuple[str, ...]] = {
 }
 
 VIBE_SFX_PROFILES: dict[str, dict[str, Any]] = {
-    "pov_comedy": {"cycle": ("boing", "record_scratch", "vine_boom", "cricket", "bubble_pop", "pop"), "max_gain": 0.28, "calm": False},
-    "vlog_genz": {"cycle": ("pop", "bubble_pop", "boing", "vine_boom", "sparkle_chime", "ding"), "max_gain": 0.28, "calm": False},
+    "pov_comedy": {"cycle": ("boing", "record_scratch", "vine_boom", "tape_rewind", "cricket", "bubble_pop", "pop"), "max_gain": 0.28, "calm": False},
+    "vlog_genz": {"cycle": ("whoosh_impact", "pop", "bubble_pop", "boing", "tape_rewind", "sparkle_chime", "ding"), "max_gain": 0.28, "calm": False},
     "creative_internet": {"cycle": ("record_scratch", "vine_boom", "pop", "typewriter_tick", "ding"), "max_gain": 0.28, "calm": False},
-    "detective_mystery": {"cycle": ("suspense_sting", "heartbeat_low", "clock_tick", "dramatic_boom", "riser_short"), "max_gain": 0.26, "calm": False},
+    "detective_mystery": {"cycle": ("suspense_sting", "whoosh_impact", "heartbeat_low", "clock_tick", "dramatic_boom", "riser_short"), "max_gain": 0.26, "calm": False},
     "field_report": {"cycle": ("typewriter_tick", "clock_tick", "dramatic_boom", "swoosh_soft", "snap_finger"), "max_gain": 0.25, "calm": False},
-    "movie_recap": {"cycle": ("dramatic_boom", "riser_short", "bass_drop_soft", "suspense_sting", "whoosh"), "max_gain": 0.27, "calm": False},
+    "movie_recap": {"cycle": ("whoosh_impact", "dramatic_boom", "tape_rewind", "riser_short", "bass_drop_soft", "suspense_sting"), "max_gain": 0.27, "calm": False},
     "rpg_quest": {"cycle": ("coin_clink", "sparkle_chime", "dramatic_boom", "ding", "pop"), "max_gain": 0.28, "calm": False},
     "travel_vlog": {"cycle": ("whoosh", "swoosh_soft", "camera_shutter", "sparkle_chime", "pop"), "max_gain": 0.24, "calm": False},
     "outdoor_picnic": {"cycle": ("swoosh_soft", "camera_shutter", "pop", "sparkle_chime", "ding"), "max_gain": 0.22, "calm": False},
     "food_cafe": {"cycle": ("pop", "bubble_pop", "camera_shutter", "sparkle_chime", "ding"), "max_gain": 0.22, "calm": False},
     "daily_story": {"cycle": ("swoosh_soft", "camera_shutter", "bubble_pop", "pop"), "max_gain": 0.20, "calm": False},
     "couple_podcast": {"cycle": ("bubble_pop", "swoosh_soft", "pop", "ding"), "max_gain": 0.20, "calm": False},
-    "couple_debate": {"cycle": ("record_scratch", "ding", "boing", "vine_boom", "snap_finger"), "max_gain": 0.26, "calm": False},
+    "couple_debate": {"cycle": ("record_scratch", "whoosh_impact", "ding", "boing", "vine_boom", "snap_finger"), "max_gain": 0.26, "calm": False},
     "cinematic_deep": {"cycle": ("swoosh_soft", "camera_shutter"), "max_gain": 0.18, "calm": True},
     "retro_nostalgia": {"cycle": ("camera_shutter", "swoosh_soft"), "max_gain": 0.18, "calm": True},
     "docu_natgeo": {"cycle": ("swoosh_soft", "typewriter_tick"), "max_gain": 0.18, "calm": True},
@@ -1413,6 +1413,14 @@ def pick_hook_formula(content_vibe: str = "", seed: str = "") -> tuple[str, str]
         return candidates[digest % len(candidates)]
     recent = set(_load_recent_creative_keys("hooks")[-3:])
     pool = [item for item in candidates if item[0] not in recent] or candidates
+    try:
+        import performance_loop as _pl
+        winners = set(_pl.get_top_hooks_for_vibe(vibe_k, limit=2))
+        win_pool = [item for item in pool if item[0] in winners]
+        if win_pool and (digest % 10) < 7:
+            pool = win_pool
+    except Exception:
+        pass
     chosen = pool[digest % len(pool)]
     _record_creative_key("hooks", chosen[0])
     return chosen
@@ -4721,6 +4729,7 @@ def generate_longform_chapter_script(
                     "dramatic_boom", "clock_tick", "camera_shutter", "sparkle_chime",
                     "heartbeat_low", "riser_short", "snap_finger", "bubble_pop", "pop", "ding",
                     "notification", "swoosh_soft", "whoosh", "coin_clink", "bass_drop_soft", "typewriter_tick",
+                    "cash_register", "tape_rewind", "whoosh_impact",
                 ):
                     blk_clean["sfx_mood"] = _blk_sfx_mood
                 _blk_mm = blk.get("mood_meter")

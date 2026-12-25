@@ -1,7 +1,22 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-25 · **MCP 2.9 Duyệt Lô + Tinh gọn 15 Vibe Chủ Lực + Chữ Ký Thị Giác + Siêu Chuyển Đổi TikTok Shop/Shopee**: Mở rộng `propose_production_plan` hỗ trợ `project_ids`/`all_ready` + thêm `start_batch_production` (1–10 project/lô, 1 lần duyệt); đánh dấu `core=True` cho 15 vibe chủ lực (ẩn 9 vibe ngách/trùng trên UI & MCP, giữ 100% tương thích ngược); thêm `VIBE_VISUAL_SIGNATURES` cho 16/16 vibe Vlog; thêm Policy Guard kép TikTok Shop + Shopee Video vào `audit_short_conversion_script()` và sửa `showCartPointer` ở `TikTokComposition.tsx` để hiện trên mọi video bán hàng có `stickerDensity !== 'off'`.
+> **Cập nhật lần cuối:** 2026-12-25 · **MCP 2.10 + 3 SFX Viral Mới + ProductProofCard + Hook Light Sweep + Closed-Loop Performance Analytics**: Sinh 3 SFX mới (`cash_register`, `tape_rewind`, `whoosh_impact`) và nối vào cả Short & Long pipeline; thêm `ProductProofCard.tsx` (2–3s giữa clip, chỉ từ dữ kiện brief) + procedural Hook Light Sweep `0–0.45s`; thêm `scripts/performance_loop.py` (`/api/analytics/performance`, `get_performance_insights`, `record_video_performance`) tự đẩy hook thắng cuộc lên ưu tiên trong `pick_hook_formula()` và `pick_short_creative_pack()`.
+
+---
+
+## MCP 2.10 · 3 SFX Viral Mới + ProductProofCard + Closed-Loop Performance Analytics
+
+- **3 SFX Viral Mới (`scripts/generate_audio_assets.py`, `scripts/longform_vlog.py`, `scripts/remotion_renderer.py`):**
+  - Thêm `make_cash_register()` (`sfx_cash_register.wav` cho CTA giỏ hàng TikTok Shop/Shopee), `make_tape_rewind()` (`sfx_tape_rewind.wav` cho chuyển cảnh `shop_result_first` / `flash_forward`), và `make_whoosh_impact()` (`sfx_whoosh_impact.wav` cho Hook 0–3s). Đã sinh đủ 3 file WAV thực tế vào `06_assets_audio/` và bổ sung vào `VIBE_SFX_PROFILES` + danh sách `sfx_mood` hợp lệ.
+- **ProductProofCard & Hook Light Sweep (`remotion_studio/src/components/ProductProofCard.tsx`, `types.ts`, `TikTokComposition.tsx`, `scripts/remotion_renderer.py`):**
+  - Tạo `ProductProofCard.tsx` hiển thị kính mờ gọn góc trên-trái giữa clip (`34%..56%`, tối đa `3.2s`, né Hook 0–4s & CTA 3.6s cuối), gồm badge (`✓ ĐIỂM NỔI BẬT` / theo vibe) + tên ngắn + tối đa 2 gạch đầu dòng USP đã xác nhận từ `brand_brief` (tự lọc `banned_list`, tắt hẳn với story/vlog).
+  - Thêm **Procedural Hook Light Sweep** pure CSS (frame `0..14`, `0.0..0.45s`, không cần file `.mp4` ngoài) ở đầu video bán hàng.
+- **Closed-Loop Performance Analytics (`scripts/performance_loop.py`, `scripts/webapp/app.py`, `scripts/mcp_server/*`, `scripts/webapp/mcp_tasks.py`):**
+  - Lưu atomic tại `channel_performance_log.json` (tối đa 500 bản ghi), chấm điểm `0..100` từ `watch_ratio` (45đ), `ctr_pct` (30đ), `log10(views+1)` (15đ) và `orders` (10đ).
+  - Nối ngược vào `pick_hook_formula()` (`longform_vlog.py`), `pick_short_creative_pack()` (`style_dna.py`), và `review_summary` của `propose_production_plan` (`production.py`).
+  - Thêm REST `GET/POST /api/analytics/performance` và 2 tool MCP 2.10: **`get_performance_insights`** (read-only theo `history`) & **`record_video_performance`** (write theo `control & history`, `AUTO_SCOPES`). Nâng `schema_version` lên `"2.10"`.
+- **Kiểm thử:** `remotion_studio` `npx tsc --noEmit` = **0**, `scripts/test_pipeline_smoke.py` = **33/33 OK**, `scripts/test_mcp_v2.py` + `scripts/test_mcp21.py` = **76/76 OK** (`writes: 26→27`, tổng tool `46→48` / `63→65`).
 
 ---
 

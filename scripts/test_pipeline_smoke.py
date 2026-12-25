@@ -842,6 +842,59 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertFalse(risky["platform_ready"])
         self.assertGreaterEqual(len(risky["policy_risks"]), 3)
 
+    def test_new_viral_sfx_product_card_and_performance_feedback(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import generate_audio_assets as gaa
+        import performance_loop as pl
+        import remotion_renderer as rr
+        import style_dna as sd
+
+        # 1. 3 new viral SFX exist on disk
+        assets = gaa.ensure_audio_assets(force_soft=False)
+        for key in ("cash_register", "tape_rewind", "whoosh_impact"):
+            self.assertIn(key, assets)
+            self.assertTrue(assets[key].is_file() and assets[key].stat().st_size > 1000, f"Missing SFX {key}")
+
+        # 2. ProductProofCard builds for shop & disables for story/vlog
+        shop_card = rr._build_product_proof_card(
+            {"brand": "GlowLab", "product_name": "Son dưỡng", "key_selling_points": ["Ẩm mượt 8 giờ", "Không bết dính"]},
+            is_story_or_vlog=False,
+            total_duration=28.0,
+            content_vibe="shop_truth_bomb",
+        )
+        self.assertTrue(shop_card["enabled"])
+        self.assertEqual(len(shop_card["usps"]), 2)
+        self.assertGreater(shop_card["startSec"], 4.0)
+        self.assertLess(shop_card["endSec"], 24.0)
+
+        vlog_card = rr._build_product_proof_card(
+            {"brand": "GlowLab", "product_name": "Son dưỡng", "key_selling_points": ["Ẩm mượt"]},
+            is_story_or_vlog=True,
+            total_duration=28.0,
+            content_vibe="pov_comedy",
+        )
+        self.assertFalse(vlog_card["enabled"])
+
+        # 3. Performance loop promotes winning hook in short creative pack
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(pl, "PERF_LOG_PATH", Path(tmp) / "perf.json"):
+                rec = pl.record_performance({
+                    "output_name": "win.mp4",
+                    "platform": "tiktok_shop",
+                    "vibe": "shop_truth_bomb",
+                    "hook_formula": "live_test",
+                    "views": 50000,
+                    "avg_watch_sec": 22.0,
+                    "duration_sec": 30.0,
+                    "ctr_pct": 7.5,
+                    "orders": 18,
+                })
+                self.assertGreater(rec["score"], 75.0)
+                pack = sd.pick_short_creative_pack("shop_truth_bomb", seed="fixed-seed")
+                self.assertEqual(pack[0][0], "live_test")
+
 
 if __name__ == "__main__":
     unittest.main()

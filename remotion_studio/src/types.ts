@@ -122,6 +122,16 @@ export type WildcardStyleSpec = {
   ctaLabel: string;
 };
 
+export type ProductProofCardSpec = {
+  enabled: boolean;
+  badge?: string;
+  productName: string;
+  usps: string[];
+  startSec: number;
+  endSec: number;
+  accentColor?: string;
+};
+
 export type TikTokVideoProps = {
   title?: string;
   disclaimerText?: string;
@@ -150,6 +160,7 @@ export type TikTokVideoProps = {
   fontScript?: string;
   subtitleActiveColor: string;
   floralBadge: FloralBadgeConfig;
+  productCard?: ProductProofCardSpec;
   callouts: CalloutItem[];
   words: WordTimestamp[];
   clips: VideoClipItem[];

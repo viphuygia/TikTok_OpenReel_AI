@@ -27,6 +27,7 @@ READS = {
 ACTIONS = {
     "start_production_job": "Thêm tác vụ, chạy ngay nếu máy rảnh và hàng đợi trống",
     "start_batch_production": "Xếp hàng loạt nhiều project (1–10) sau 1 lần duyệt",
+    "record_video_performance": "Ghi nhận chỉ số view/watch time/CTR để AI tự ưu tiên hook thắng cuộc",
     "edit_pending_job": "Sửa tác vụ chờ",
     "stop_after_current": "Dừng sau video hiện tại",
     "stop_now": "Dừng ngay, giữ checkpoint",
@@ -191,6 +192,10 @@ def read(api, name, args, settings):
 def validate_action(api, action, args):
     if "project_id" in args:
         check_project_access(args["project_id"])
+    if action == "record_video_performance":
+        if args.get("platform") not in ("tiktok_shop", "shopee", "tiktok_vlog", "reels"):
+            raise ValueError("Platform không hợp lệ.")
+        return None
     if action == "start_batch_production":
         jobs = args.get("jobs")
         if not isinstance(jobs, list) or not 1 <= len(jobs) <= 10:
@@ -241,6 +246,10 @@ def validate_action(api, action, args):
 
 def execute(api, action, a):
     validate_action(api, action, a)
+    if action == "record_video_performance":
+        import performance_loop as _pl
+        rec = _pl.record_performance(a)
+        return {"record": rec, "insights": _pl.get_performance_insights(vibe=rec.get("vibe", ""), limit=3)}
     if action == "start_batch_production":
         reqs = []
         digests = []
@@ -335,6 +344,14 @@ def dispatcher(api, settings, propose, audit, bridge=None):
             {**catalog.PROJECT,"output_name":catalog.TEXT,"view":{"type":"string","enum":views},
              "timestamps":{"type":"array","items":{"type":"number"},"maxItems":5}},
             lambda a: production.review(api,a,settings["images"]),optional={"view","timestamps"})
+        def _perf_insights(a):
+            import performance_loop as _pl
+            return _pl.get_performance_insights(vibe=a.get("vibe",""),platform=a.get("platform",""),limit=a.get("limit",5))
+        add("get_performance_insights","Tổng hợp vibe & công thức hook thắng cuộc từ chỉ số thực tế của kênh (chỉ đọc).",
+            {"vibe":{"type":"string","minLength":1,"maxLength":60},
+             "platform":{"type":"string","enum":["tiktok_shop","shopee","tiktok_vlog","reels"]},
+             "limit":{"type":"integer","minimum":1,"maximum":20}},
+            _perf_insights,optional={"vibe","platform","limit"})
     if settings["projects"]:
         add("get_ai_capabilities","Đọc model và effort từ CLI. Không gọi tạo nội dung.",
             {"provider":OPTIONS["ai_provider"]},lambda a:intent.capabilities(api,a["provider"]))
@@ -436,10 +453,26 @@ def dispatcher(api, settings, propose, audit, bridge=None):
         if name == "start_batch_production":
             if not (settings["control"] and settings["projects"]):
                 continue
+        elif name == "record_video_performance":
+            if not (settings["control"] and settings["history"]):
+                continue
         elif not settings["plans" if name == "submit_director_plan" else "control"]:
             continue
         fields = {"machine_id": {"type": "string", "enum": [settings["machine_id"]]}, "idempotency_key": string}
-        if name == "start_batch_production":
+        if name == "record_video_performance":
+            fields.update({
+                "output_name": catalog.TEXT,
+                "project_id": string,
+                "platform": {"type": "string", "enum": ["tiktok_shop", "shopee", "tiktok_vlog", "reels"]},
+                "vibe": {"type": "string", "minLength": 1, "maxLength": 60},
+                "hook_formula": {"type": "string", "minLength": 1, "maxLength": 60},
+                "views": {"type": "integer", "minimum": 0},
+                "avg_watch_sec": {"type": "number", "minimum": 0},
+                "duration_sec": {"type": "number", "minimum": 1},
+                "ctr_pct": {"type": "number", "minimum": 0, "maximum": 100},
+                "orders": {"type": "integer", "minimum": 0},
+            })
+        elif name == "start_batch_production":
             fields["jobs"] = {
                 "type": "array",
                 "minItems": 1,
@@ -472,7 +505,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
         def request(a, n=name, required=set(fields)):
             if set(a) != required or a.get("machine_id") != settings["machine_id"]:
                 raise ValueError("Sai máy hoặc thiếu trường bắt buộc.")
-            for k in required - {"plan", "options", "jobs"}:
+            for k in required - {"plan", "options", "jobs", "views", "avg_watch_sec", "duration_sec", "ctr_pct", "orders"}:
                 if not isinstance(a[k], str) or not 0 < len(a[k].strip()) <= 128:
                     raise ValueError("Mã không hợp lệ.")
             if n == "start_batch_production":

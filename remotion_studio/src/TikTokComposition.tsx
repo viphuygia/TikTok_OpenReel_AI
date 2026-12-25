@@ -16,6 +16,7 @@ import { loadProjectFonts } from './fonts';
 import { FloralHookBadge } from './components/FloralHookBadge';
 import { MulticolorCallout } from './components/MulticolorCallout';
 import { KaraokeSubtitles } from './components/KaraokeSubtitles';
+import { ProductProofCard } from './components/ProductProofCard';
 import { cleanShortProps, PillSticker, ShortStickerTrack } from './components/ShortVideoStickers';
 import { TikTokVideoProps, VideoClipItem } from './types';
 import { VisualThemeTokens, resolveVisualTheme } from './themes';
@@ -524,6 +525,36 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (inputProps) => {
           </div>
         );
       })() : null}
+
+      {/* Procedural Hook Light Sweep (0.0 - 0.45s) for crisp scroll-stopping shop intros */}
+      {!props.badgeOnly && !isStoryTheme && frame < 14 ? (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            overflow: 'hidden',
+            pointerEvents: 'none',
+            zIndex: 28,
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              top: '-25%',
+              bottom: '-25%',
+              width: '42%',
+              left: `${interpolate(frame, [0, 13], [-55, 130])}%`,
+              transform: 'rotate(18deg)',
+              background: 'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.28) 50%, rgba(255,255,255,0) 100%)',
+              opacity: interpolate(frame, [0, 4, 13], [0, 0.9, 0]),
+            }}
+          />
+        </div>
+      ) : null}
+
+      {!props.badgeOnly && props.productCard?.enabled ? (
+        <ProductProofCard card={props.productCard} fontHeading={props.fontHeading || 'Baloo 2'} />
+      ) : null}
 
       {showFloralBadge ? (
         <FloralHookBadge

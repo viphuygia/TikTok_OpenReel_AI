@@ -16452,6 +16452,24 @@ def api_save_channel_profile(req: ChannelProfileReq):
     return {"ok": True, "configured": True, **payload}
 
 
+@app.get("/api/analytics/performance")
+def api_get_performance_analytics(vibe: str = "", platform: str = "", limit: int = 5):
+    import performance_loop as _pl
+
+    return {"ok": True, **_pl.get_performance_insights(vibe=vibe, platform=platform, limit=limit)}
+
+
+@app.post("/api/analytics/performance")
+def api_record_performance_analytics(payload: dict[str, Any]):
+    import performance_loop as _pl
+
+    try:
+        rec = _pl.record_performance(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "record": rec, "insights": _pl.get_performance_insights(vibe=rec.get("vibe", ""), limit=5)}
+
+
 def _require_transfer_lan(request: Request) -> None:
     host = request.url.hostname or ""
     try:

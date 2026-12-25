@@ -359,6 +359,53 @@ def make_cricket(path: Path) -> None:
     _write_wav(path, out)
 
 
+def make_cash_register(path: Path) -> None:
+    """Crisp 'cha-ching' register click + shimmering dual bell for shop cart CTAs."""
+    dur = 0.52
+    n = int(SR * dur)
+    t = np.linspace(0, dur, n, endpoint=False)
+    rng = np.random.default_rng(127)
+    click = np.convolve(rng.normal(0, 1, n), np.ones(6) / 6.0, mode="same") * np.exp(-((t - 0.025) / 0.012) ** 2) * 0.55
+    t1 = np.maximum(0.0, t - 0.05)
+    e1 = np.where(t >= 0.05, np.exp(-t1 * 8.5) * (1 - np.exp(-t1 * 900)), 0.0)
+    b1 = (0.55 * np.sin(2 * math.pi * 2093.0 * t1) + 0.25 * np.sin(2 * math.pi * 4186.0 * t1)) * e1
+    t2 = np.maximum(0.0, t - 0.14)
+    e2 = np.where(t >= 0.14, np.exp(-t2 * 6.8) * (1 - np.exp(-t2 * 900)), 0.0)
+    b2 = (0.60 * np.sin(2 * math.pi * 2637.02 * t2) + 0.30 * np.sin(2 * math.pi * 3951.07 * t2)) * e2
+    _write_wav(path, click + (b1 + b2) * 0.48)
+
+
+def make_tape_rewind(path: Path) -> None:
+    """Fast reverse-zip sweep for Result-First / Flash-Forward transitions."""
+    dur = 0.40
+    n = int(SR * dur)
+    t = np.linspace(0, dur, n, endpoint=False)
+    rng = np.random.default_rng(131)
+    u = t / dur
+    freq = 280.0 + 1800.0 * (u ** 1.7) * (1.0 - 0.35 * np.sin(2 * math.pi * 14.0 * u))
+    phase = 2 * math.pi * np.cumsum(np.maximum(160.0, freq)) / SR
+    noise = np.convolve(rng.normal(0, 1, n), np.ones(14) / 14.0, mode="same") * 0.28
+    env = np.sin(math.pi * u) ** 0.75 * (0.45 + 0.55 * u)
+    _write_wav(path, np.tanh((np.sin(phase) * 0.65 + noise) * 1.25) * env * 0.52)
+
+
+def make_whoosh_impact(path: Path) -> None:
+    """Air whoosh swelling into a tight punchy sub-impact for 0-3s scroll-stopping hooks."""
+    dur = 0.44
+    n = int(SR * dur)
+    t = np.linspace(0, dur, n, endpoint=False)
+    rng = np.random.default_rng(137)
+    noise = np.convolve(rng.normal(0, 1, n), np.ones(28) / 28.0, mode="same")
+    w_env = np.where(t < 0.20, (t / 0.20) ** 1.8, np.exp(-(t - 0.20) * 16.0))
+    whoosh = noise * w_env * 0.95
+    ti = np.maximum(0.0, t - 0.16)
+    f_imp = 46.0 + 165.0 * np.exp(-ti * 22.0)
+    ph = 2 * math.pi * np.cumsum(f_imp) / SR
+    i_env = np.where(t >= 0.16, np.exp(-ti * 9.5) * (1 - np.exp(-ti * 500)), 0.0)
+    impact = np.sin(ph) * i_env * 0.75
+    _write_wav(path, whoosh * 0.52 + impact * 0.72)
+
+
 def ensure_audio_assets(force_soft: bool = False) -> dict[str, Path]:
     DIR_ASSETS_AUDIO.mkdir(parents=True, exist_ok=True)
     DIR_BGM.mkdir(parents=True, exist_ok=True)
@@ -385,6 +432,9 @@ def ensure_audio_assets(force_soft: bool = False) -> dict[str, Path]:
         "record_scratch": ("sfx_record_scratch.wav", make_record_scratch),
         "boing": ("sfx_boing.wav", make_boing),
         "cricket": ("sfx_cricket.wav", make_cricket),
+        "cash_register": ("sfx_cash_register.wav", make_cash_register),
+        "tape_rewind": ("sfx_tape_rewind.wav", make_tape_rewind),
+        "whoosh_impact": ("sfx_whoosh_impact.wav", make_whoosh_impact),
     }
     out: dict[str, Path] = {}
     for key, (fname, fn) in sfx_builders.items():

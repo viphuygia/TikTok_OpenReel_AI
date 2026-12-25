@@ -497,6 +497,51 @@ _SHORT_STICKER_KW_RULES: list[tuple[tuple[str, ...], str, str]] = [
 ]
 
 
+def _build_product_proof_card(
+    brand_brief: dict[str, Any] | None,
+    *,
+    is_story_or_vlog: bool,
+    total_duration: float,
+    content_vibe: str = "",
+    banned_list: list[str] | None = None,
+) -> dict[str, Any]:
+    """Build a compact 2-3s mid-clip ProductProofCard strictly from confirmed brief facts."""
+    if is_story_or_vlog or total_duration < 10.5 or not isinstance(brand_brief, dict):
+        return {"enabled": False, "productName": "", "usps": [], "startSec": 0.0, "endSec": 0.0}
+    prod = str(brand_brief.get("product_name") or brand_brief.get("product_line") or "").strip()
+    brand = str(brand_brief.get("brand") or "").strip()
+    name = (f"{brand} {prod}".strip() if (brand and prod and brand.lower() not in prod.lower()) else (prod or brand))[:42]
+    raw_usps = brand_brief.get("key_selling_points") or []
+    if isinstance(raw_usps, str):
+        raw_usps = [u.strip() for u in re.split(r"[\n;|]+", raw_usps) if u.strip()]
+    usps = [str(u).strip()[:48] for u in raw_usps if str(u).strip()][:2]
+    if banned_list:
+        name = _style_dna_mod.sanitize_banned_text(name, banned_words=banned_list).strip()
+        usps = [_style_dna_mod.sanitize_banned_text(u, banned_words=banned_list).strip() for u in usps if u]
+        usps = [u for u in usps if u]
+    if not name or not usps:
+        return {"enabled": False, "productName": "", "usps": [], "startSec": 0.0, "endSec": 0.0}
+    st = round(max(4.5, total_duration * 0.34), 2)
+    en = round(min(total_duration - 4.2, st + 3.2), 2)
+    if en - st < 1.8:
+        return {"enabled": False, "productName": "", "usps": [], "startSec": 0.0, "endSec": 0.0}
+    badge_map = {
+        "shop_truth_bomb": "🚨 ĐIỂM CẦN BIẾT",
+        "shop_result_first": "⚡ KẾT QUẢ THỰC TẾ",
+        "shop_compare_test": "🧪 ĐỐI CHIẾU THỰC TẾ",
+        "shop_pain_solution": "💡 GIẢI PHÁP GỌN NHẸ",
+    }
+    return {
+        "enabled": True,
+        "badge": badge_map.get(content_vibe, "✓ ĐIỂM NỔI BẬT"),
+        "productName": name,
+        "usps": usps,
+        "startSec": st,
+        "endSec": en,
+        "accentColor": "#FACC15",
+    }
+
+
 def _enrich_short_sticker_events(
     words: list[dict[str, Any]],
     existing_events: list[dict[str, Any]] | None,
@@ -870,7 +915,11 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
     sfx_events: list[dict[str, Any]] = []
     sfx_map = synced["sfx"]
     if sfx_level != "off":
-        hook_sfx = sfx_map.get("sfx_bubble_pop.wav") or sfx_map.get("sfx_pop.wav")
+        hook_sfx = (
+            (sfx_map.get("sfx_whoosh_impact.wav") if not is_story_or_vlog else None)
+            or sfx_map.get("sfx_bubble_pop.wav")
+            or sfx_map.get("sfx_pop.wav")
+        )
         callout_sfx_pool = [
             k for k in ("sfx_bubble_pop.wav", "sfx_pop.wav", "sfx_sparkle_chime.wav") if sfx_map.get(k)
         ]
@@ -881,7 +930,11 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
 
         if hook_sfx:
             sfx_events.append(
-                {"id": "sfx_hook_pop", "src": hook_sfx, "start": 0.08, "duration": 0.45, "volume": round(0.28 * vol_scale, 3)}
+                {"id": "sfx_hook_pop", "src": hook_sfx, "start": 0.08, "duration": 0.48, "volume": round(0.32 * vol_scale, 3)}
+            )
+        if not is_story_or_vlog and content_vibe == "shop_result_first" and sfx_map.get("sfx_tape_rewind.wav") and total_duration > 7.5:
+            sfx_events.append(
+                {"id": "sfx_result_rewind", "src": sfx_map["sfx_tape_rewind.wav"], "start": 3.2, "duration": 0.42, "volume": round(0.34 * vol_scale, 3)}
             )
 
         if sfx_level == "balanced" and callout_sfx_pool:
@@ -919,10 +972,14 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
                     )
                     trans_added += 1
 
-        cta_sfx = sfx_map.get("sfx_sparkle_chime.wav") or sfx_map.get("sfx_bubble_pop.wav")
+        cta_sfx = (
+            (sfx_map.get("sfx_cash_register.wav") if not is_story_or_vlog else None)
+            or sfx_map.get("sfx_sparkle_chime.wav")
+            or sfx_map.get("sfx_bubble_pop.wav")
+        )
         if cta_sfx and total_duration > 5.0:
             sfx_events.append(
-                {"id": "sfx_cta_chime", "src": cta_sfx, "start": cta_start, "duration": 0.75, "volume": round(0.26 * vol_scale, 3)}
+                {"id": "sfx_cta_chime", "src": cta_sfx, "start": cta_start, "duration": 0.75, "volume": round(0.34 * vol_scale, 3)}
             )
         if sfx_level == "subtle" and len(sfx_events) > 4:
             sfx_events = sfx_events[:3] + [sfx_events[-1]]
@@ -1085,6 +1142,13 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
 
     # Global + Brand Banned Words guardrail across all rendered visual text & captions
     banned_list = _style_dna_mod.get_effective_banned_words(brand_brief)
+    props["productCard"] = _build_product_proof_card(
+        brand_brief,
+        is_story_or_vlog=is_story_or_vlog,
+        total_duration=total_duration,
+        content_vibe=content_vibe,
+        banned_list=banned_list,
+    )
     if banned_list:
         props["title"] = _style_dna_mod.sanitize_banned_text(props["title"], banned_words=banned_list) or ("Vlog Story" if is_story_or_vlog else "TikTok Shop Review")
         if isinstance(props.get("floralBadge"), dict):

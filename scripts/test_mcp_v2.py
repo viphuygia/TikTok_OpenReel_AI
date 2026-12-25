@@ -251,3 +251,29 @@ class DirectorTests(unittest.TestCase):
             )
             self.assertTrue(replay.get("replayed"))
             self.assertEqual(run_mock.call_count, 1)
+
+    def test_performance_loop_mcp_tools(self):
+        import performance_loop as pl
+        perf_file = self.root / "perf_test.json"
+        with patch.object(pl, "PERF_LOG_PATH", perf_file):
+            self.b.autonomous = True
+            res = self.call(
+                "record_video_performance",
+                machine_id=self.identity["machine_id"],
+                idempotency_key="perf-1",
+                output_name="shop_demo.mp4",
+                project_id="demo",
+                platform="tiktok_shop",
+                vibe="shop_truth_bomb",
+                hook_formula="truth_bomb",
+                views=25000,
+                avg_watch_sec=21.0,
+                duration_sec=30.0,
+                ctr_pct=6.2,
+                orders=14,
+            )
+            self.assertEqual(res["status"], "accepted")
+            ins = self.call("get_performance_insights", vibe="shop_truth_bomb", platform="tiktok_shop", limit=5)
+            self.assertEqual(ins["total_records"], 1)
+            self.assertEqual(ins["top_hooks"][0]["hook_formula"], "truth_bomb")
+            self.assertGreater(ins["top_hooks"][0]["avg_score"], 70)

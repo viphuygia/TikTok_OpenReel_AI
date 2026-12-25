@@ -12,7 +12,7 @@ from mcp_server import catalog, managed, plans, production
 from . import mcp_access, mcp_assets, mcp_review
 from .mcp_errors import TaskError, failure
 
-REMOTE = {"get_asset_url","submit_production_bundle","submit_director_plan","start_production_job","start_batch_production","stop_after_current","resume_queue","set_resource_mode"}
+REMOTE = {"get_asset_url","submit_production_bundle","submit_director_plan","start_production_job","start_batch_production","record_video_performance","stop_after_current","resume_queue","set_resource_mode"}
 NETWORK = {"enable_internet_access","disable_internet_access"}
 
 
@@ -27,6 +27,7 @@ AUTO_SCOPES = {
     "submit_director_plan": ("plans","projects"),
     "submit_production_bundle": ("plans","projects","control"),
     "start_batch_production": ("control","projects"),
+    "record_video_performance": ("control","history"),
     "prepare_media_analysis": ("projects","control"),
     "cancel_task": ("projects","control"),
     **dict.fromkeys(("update_photo_selection","extract_best_photos","enhance_photo","create_sticker","download_asset_bundle"),

@@ -410,7 +410,15 @@ def propose(api, pid, args, allowed_options=None):
     vibe_meta = style_dna.get_content_vibe_meta(rec["content_vibe"])
     vibe_line = f"Vibe & Hook 3s: {vibe_meta.get('label', rec['content_vibe'])} — {vibe_meta.get('hook_3s') or 'Mở đầu trực tiếp vào điểm cao trào.'}"
     review_summary = [cat_line, vibe_line, cast_line, upgrade_line]
-    if warnings:
+    try:
+        import performance_loop as _pl
+        ins = _pl.get_performance_insights(vibe=rec["content_vibe"], limit=1)
+        if ins.get("total_records", 0) > 0 and ins.get("recommendation"):
+            if len(review_summary) < 5:
+                review_summary.append("Dữ liệu kênh: " + str(ins["recommendation"])[:120])
+    except Exception:
+        pass
+    if warnings and len(review_summary) < 5:
         review_summary.append("Lưu ý: " + " ".join(warnings))
     return {
         "project_id": pid,

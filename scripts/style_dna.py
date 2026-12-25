@@ -655,7 +655,17 @@ def pick_short_creative_pack(content_vibe: str = "", seed: str = "") -> list[tup
     eff_seed = explicit_seed or str(_t.time_ns())
     base_key = f"short_pack|{str(content_vibe or '').strip().lower()}|{eff_seed}"
     start_idx = int(_hf.md5(base_key.encode("utf-8", errors="ignore")).hexdigest()[:8], 16) % len(SHORT_SHOP_HOOK_ANGLES)
-    return [SHORT_SHOP_HOOK_ANGLES[(start_idx + i * 2 + (i // 3)) % len(SHORT_SHOP_HOOK_ANGLES)] for i in range(3)]
+    picked = [SHORT_SHOP_HOOK_ANGLES[(start_idx + i * 2 + (i // 3)) % len(SHORT_SHOP_HOOK_ANGLES)] for i in range(3)]
+    try:
+        import performance_loop as _pl
+        winners = _pl.get_top_hooks_for_vibe(content_vibe, limit=2)
+        if winners:
+            win_item = next((a for a in SHORT_SHOP_HOOK_ANGLES if a[0] in winners), None)
+            if win_item and win_item != picked[0]:
+                picked = [win_item, *[x for x in picked if x[0] != win_item[0]]][:3]
+    except Exception:
+        pass
+    return picked
 
 
 _WEAK_OPENING_RE = re.compile(
