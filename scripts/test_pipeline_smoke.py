@@ -895,6 +895,38 @@ class PipelineSmokeTests(unittest.TestCase):
                 pack = sd.pick_short_creative_pack("shop_truth_bomb", seed="fixed-seed")
                 self.assertEqual(pack[0][0], "live_test")
 
+    def test_channel_identities_ambient_blur_and_tight_windows(self):
+        import narration_coverage as nc
+        import style_dna as sd
+
+        core_shop = [k for k, v in sd.CONTENT_VIBE_PRESETS.items() if v.get("is_shop") and v.get("core")]
+        self.assertEqual(len(core_shop), 5)
+        themes = set()
+        accents = set()
+        for sv in core_shop:
+            ident = sd.get_short_vibe_channel_identity(sv)
+            self.assertTrue(ident.get("visual_theme"), sv)
+            self.assertTrue(ident.get("accent"), sv)
+            self.assertTrue(ident.get("badge"), sv)
+            themes.add(ident["visual_theme"])
+            accents.add(ident["accent"])
+        self.assertEqual(len(themes), 5, f"Duplicate themes: {themes}")
+        self.assertEqual(len(accents), 5, f"Duplicate accents: {accents}")
+
+        vlog_vibes = {k for k, v in sd.CONTENT_VIBE_PRESETS.items() if v.get("is_vlog")}
+        for vv in vlog_vibes:
+            sig = lf.VIBE_VISUAL_SIGNATURES[vv]
+            self.assertTrue(sig.get("intro_pool"), vv)
+            self.assertEqual(len(sig.get("duo_palette") or ()), 2, vv)
+        self.assertTrue(lf.VIBE_VISUAL_SIGNATURES["couple_podcast"]["suppress_pop_text"])
+
+        wins = nc.narration_windows([{"start_sec": 0.0, "end_sec": 60.0}], (0.0, 60.0), True)
+        self.assertAlmostEqual(wins[1][0], 2.3, places=1)
+        self.assertAlmostEqual(wins[1][1], 56.5, places=1)
+
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn("boxblur=24:2,eq=brightness=-0.16:saturation=0.85[bg2]", lf_src)
+
 
 if __name__ == "__main__":
     unittest.main()

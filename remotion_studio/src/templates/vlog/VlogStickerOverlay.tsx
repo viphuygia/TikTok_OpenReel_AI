@@ -960,10 +960,10 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     const hasPtr = Boolean(showArrow);
     const hasCustomXY = targetX !== 56 || targetY !== 58;
     const sx = hasPtr
-      ? Math.max(130, Math.min(width - 130, px + (tx > 52 ? (isLandscape ? -175 : -125) : (isLandscape ? 175 : 125))))
+      ? Math.max(170, Math.min(width - 170, px + (tx > 52 ? (isLandscape ? -175 : -125) : (isLandscape ? 175 : 125))))
       : hasCustomXY
-        ? Math.max(120, Math.min(width - 120, px))
-        : (isLeft ? (isLandscape ? 145 : 110) : width - (isLandscape ? 145 : 110));
+        ? Math.max(165, Math.min(width - 165, px))
+        : (isLeft ? (isLandscape ? 185 : 145) : width - (isLandscape ? 185 : 145));
     const sy = hasPtr
       ? Math.max(120, Math.min(height - (isLandscape ? 165 : 300), py + (ty > 52 ? (isLandscape ? -135 : -130) : (isLandscape ? 115 : 110))))
       : hasCustomXY
@@ -1031,7 +1031,10 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
                 paintOrder: 'stroke fill',
                 textShadow: `0 4px 14px rgba(0,0,0,0.95), 0 0 16px ${accentColor}99`,
                 letterSpacing: 0.3,
-                whiteSpace: 'nowrap',
+                maxWidth: isLandscape ? 280 : 220,
+                textAlign: 'center',
+                whiteSpace: 'normal',
+                wordBreak: 'break-word',
               }}
             >
               {label}

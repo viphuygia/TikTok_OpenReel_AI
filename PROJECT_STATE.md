@@ -1,7 +1,22 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-25 · **MCP 2.10 + 3 SFX Viral Mới + ProductProofCard + Hook Light Sweep + Closed-Loop Performance Analytics**: Sinh 3 SFX mới (`cash_register`, `tape_rewind`, `whoosh_impact`) và nối vào cả Short & Long pipeline; thêm `ProductProofCard.tsx` (2–3s giữa clip, chỉ từ dữ kiện brief) + procedural Hook Light Sweep `0–0.45s`; thêm `scripts/performance_loop.py` (`/api/analytics/performance`, `get_performance_insights`, `record_video_performance`) tự đẩy hook thắng cuộc lên ưu tiên trong `pick_hook_formula()` và `pick_short_creative_pack()`.
+> **Cập nhật lần cuối:** 2026-12-26 · **Channel Identity Mỗi Vibe = 1 Kênh Riêng + Sửa 5 Lỗi Thực Tế Clip YEP (`VLOG_128s_16x9_4K_comedy_1798214649.mp4`)**: Thêm `SHORT_VIBE_CHANNEL_IDENTITIES` (theme/màu/layout/badge/BGM/SFX riêng biệt cho cả 5 vibe bán hàng chủ lực) và mở rộng `VIBE_VISUAL_SIGNATURES` (intro_pool/duo_palette riêng cho 16/16 vibe Vlog + tắt `pop_text` cho `couple_podcast`); triệt tiêu khoảng lặng 7.04s đầu clip (`safe_start: 4.4→2.3s`, `safe_end: 5.2→3.5s`, `ov_target ≤ 3.6s`), nâng phủ thoại `nonstop` (`word_multiplier: 4.45`, `blocks_per_chap: 15`), thay 2 cột đen cứng clip dọc trong 16:9 bằng **Ambient Blur Backdrop**, chặn badge nhân vật đè Chapter Card (`place_t + 3.65s`), và sửa cắt chữ tràn mép trái `free_pop` (`ui_v: 14`, `cue_version: 49`).
+
+---
+
+## Channel Identity Mỗi Vibe = 1 Kênh Riêng + 5 Fix Chất Lượng Clip YEP
+
+- **Mỗi Vibe = 1 Kênh Riêng Độc Lạ (`scripts/style_dna.py`, `scripts/remotion_renderer.py`, `scripts/longform_vlog.py`):**
+  - **Short Kiếm Tiền (`SHORT_VIBE_CHANNEL_IDENTITIES`):** Tách hẳn theme, màu phụ đề karaoke, layout (`top_banner`/`card_blur`/`full`), color preset, màu/badge `ProductProofCard`, BGM pool và SFX mở đầu/CTA riêng biệt cho `shop_truth_bomb`, `shop_result_first`, `shop_pain_solution`, `shop_compare_test`, `shop_koc_review` (+ fallback `shop_flash_deal`, `shop_beauty_clean`).
+  - **Vlog (`VIBE_VISUAL_SIGNATURES` + `VIBE_DUO_PALETTES`):** Bổ sung `intro_pool` đặc trưng (nối thẳng vào `_intro_layout`), cặp màu nhận diện `duo_palette` riêng biệt (`couple_debate` Đỏ/Xanh, `detective_mystery` Vàng/Xám, `movie_recap` Đỏ/Vàng, `cinematic_deep` Trắng ngà/Bạc, `travel_vlog` Xanh biển/Vàng, `food_cafe` Cam/Hồng, `vlog_genz` Tím/Cyan, `couple_podcast` Hổ phách/Hồng...), và bật `suppress_pop_text=True` cho `couple_podcast`.
+- **5 Fix Thực Tế Từ Kiểm Toán `VLOG_128s_16x9_4K_comedy_1798214649.mp4`:**
+  1. Cắt khoảng lặng 7.04s sau Hook: `narration_coverage.py` & `longform_vlog.py` rút `safe_start: 4.4 → 2.3s`, `safe_end: 5.2 → 3.5s` cho `tight`/`nonstop`; `build_longform_timeline_plan()` kẹp `ov_target <= 3.6s` trên vibe nhanh.
+  2. Tăng độ phủ lời `nonstop` (từ `68%` lên vùng xanh `78–92%`): `word_multiplier: 4.0 → 4.45`, `blocks_per_chap: 14 → 15`.
+  3. **Ambient Blur Backdrop** cho clip dọc trong khung `16:9` (`portrait_landscape_mode = "fit"`): thay `pad=black` bằng `split=2[bg][fg]` + `boxblur=24:2,eq=brightness=-0.16:saturation=0.85` (đã test FFmpeg thật trên `DJI_20261218_152705_907_video.MOV` → `RC=0`).
+  4. Chặn badge nhân vật đè Chapter Card (`01:30`): sửa `speaker_card_blocked` từ `place_t + 2.8` lên `max(0.0, place_t - 0.15), place_t + 3.65, "left"`.
+  5. Sửa cắt chữ tràn mép trái `free_pop` (`01:52`/`01:55` trong `VlogStickerOverlay.tsx`): kẹp `sx >= 165–185px`, đặt `maxWidth: 280/220`, `whiteSpace: 'normal'`, `wordBreak: 'break-word'`; tăng `ui_v: 14` và `cue_version: 49`.
+- **Kiểm thử:** `FFMPEG_RC=0`, `remotion_studio` `npx tsc --noEmit` = **0**, `scripts/test_pipeline_smoke.py` = **34/34 OK**, `scripts/test_mcp_v2.py` + `scripts/test_mcp21.py` = **76/76 OK**.
 
 ---
 

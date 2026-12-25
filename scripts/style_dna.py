@@ -636,6 +636,93 @@ def get_content_vibe_meta(vibe_id: str | None) -> dict[str, Any]:
     return dict(CONTENT_VIBE_PRESETS.get(key) or CONTENT_VIBE_PRESETS["learned_dna"])
 
 
+SHORT_VIBE_CHANNEL_IDENTITIES: dict[str, dict[str, Any]] = {
+    "shop_truth_bomb": {
+        "visual_theme": "flash_gold",
+        "accent": "#EF4444",
+        "subtitle_active_color": "#FACC15",
+        "badge": "🚨 SỰ THẬT CẦN BIẾT",
+        "layout_style": "top_banner",
+        "color_preset": "cool_vivid",
+        "hook_sfx": "sfx_vine_boom.wav",
+        "cta_sfx": "sfx_cash_register.wav",
+        "bgm_pool": ("bgm_tiktok_mega_deal.wav", "bgm_tiktok_future_bass.wav"),
+    },
+    "shop_result_first": {
+        "visual_theme": "fresh_mint",
+        "accent": "#10B981",
+        "subtitle_active_color": "#34D399",
+        "badge": "⚡ KẾT QUẢ THỰC TẾ",
+        "layout_style": "full",
+        "color_preset": "natural",
+        "hook_sfx": "sfx_whoosh_impact.wav",
+        "rewind_sfx": "sfx_tape_rewind.wav",
+        "cta_sfx": "sfx_cash_register.wav",
+        "bgm_pool": ("bgm_tiktok_electro_pop.wav", "bgm_tiktok_dance_bounce.wav"),
+    },
+    "shop_pain_solution": {
+        "visual_theme": "ribbon_sticker",
+        "accent": "#F97316",
+        "subtitle_active_color": "#FDE047",
+        "badge": "💡 GIẢI PHÁP GỌN NHẸ",
+        "layout_style": "card_blur",
+        "color_preset": "warm_film",
+        "hook_sfx": "sfx_record_scratch.wav",
+        "cta_sfx": "sfx_cash_register.wav",
+        "bgm_pool": ("bgm_funky_groove.wav", "bgm_upbeat_tiktok.wav"),
+    },
+    "shop_compare_test": {
+        "visual_theme": "luxury_dark",
+        "accent": "#38BDF8",
+        "subtitle_active_color": "#38BDF8",
+        "badge": "🧪 TEST TRỰC TIẾP",
+        "layout_style": "full",
+        "color_preset": "cool_vivid",
+        "hook_sfx": "sfx_snap_finger.wav",
+        "cta_sfx": "sfx_coin_clink.wav",
+        "bgm_pool": ("bgm_tech_minimal.wav", "bgm_lifestyle_unbox_clean.wav"),
+    },
+    "shop_koc_review": {
+        "visual_theme": "floral_rose",
+        "accent": "#F472B6",
+        "subtitle_active_color": "#FDE68A",
+        "badge": "🛍️ TRẢI NGHIỆM THẬT",
+        "layout_style": "full",
+        "color_preset": "warm_film",
+        "hook_sfx": "sfx_bubble_pop.wav",
+        "cta_sfx": "sfx_sparkle_chime.wav",
+        "bgm_pool": ("bgm_lifestyle_clean_morning.wav", "bgm_lofi_coffee_corner.wav"),
+    },
+    "shop_flash_deal": {
+        "visual_theme": "flash_gold",
+        "accent": "#F59E0B",
+        "subtitle_active_color": "#FFE500",
+        "badge": "🔥 THÔNG TIN NỔI BẬT",
+        "layout_style": "top_banner",
+        "color_preset": "cool_vivid",
+        "hook_sfx": "sfx_whoosh_impact.wav",
+        "cta_sfx": "sfx_cash_register.wav",
+        "bgm_pool": ("bgm_tiktok_mega_deal.wav", "bgm_upbeat_tiktok.wav"),
+    },
+    "shop_beauty_clean": {
+        "visual_theme": "floral_rose",
+        "accent": "#EC4899",
+        "subtitle_active_color": "#FDE68A",
+        "badge": "✨ ROUTINE THỰC TẾ",
+        "layout_style": "full",
+        "color_preset": "warm_film",
+        "hook_sfx": "sfx_sparkle_chime.wav",
+        "cta_sfx": "sfx_sparkle_chime.wav",
+        "bgm_pool": ("bgm_lifestyle_skincare_silk.wav", "bgm_lifestyle_clean_morning.wav"),
+    },
+}
+
+
+def get_short_vibe_channel_identity(vibe_id: str | None) -> dict[str, Any]:
+    key = str(vibe_id or "").strip().lower()
+    return dict(SHORT_VIBE_CHANNEL_IDENTITIES.get(key) or {})
+
+
 SHORT_SHOP_HOOK_ANGLES: list[tuple[str, str]] = [
     ("truth_bomb", "Vạch trần / Cảnh báo thật: mở màn kiểu 'Đừng vội mua... nếu chưa biết điều này' rồi chứng minh bằng chi tiết thật trong khung hình."),
     ("pain_agitate", "Nỗi đau thực tế → Giải pháp: 3s đầu gọi đúng tình huống khó chịu người xem hay gặp, sau đó dẫn mượt vào sản phẩm."),

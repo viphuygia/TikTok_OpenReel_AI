@@ -201,8 +201,8 @@ def narration_windows(chapters, main, tight):
     """Use the same title, chapter and ending margins during writing and voice placement."""
     first, last = main
     long = last-first >= 20
-    safe_start = first + ((4.4 if tight else 4.8) if long else .3)
-    safe_end = max(safe_start+3, last - ((5.2 if tight else 6.5) if long else .4))
+    safe_start = first + ((2.3 if tight else 4.8) if long else .3)
+    safe_end = max(safe_start+3, last - ((3.5 if tight else 6.5) if long else .4))
     result = {}
     for i, ch in enumerate(chapters):
         a, b = float(ch["start_sec"]), float(ch["end_sec"])

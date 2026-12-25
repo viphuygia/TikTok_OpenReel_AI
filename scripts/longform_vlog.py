@@ -55,18 +55,18 @@ VIBE_DUO_PALETTES: dict[str, tuple[str, str]] = {
     "vlog_genz": ("#FACC15", "#38BDF8"),
     "travel_vlog": ("#F59E0B", "#38BDF8"),
     "outdoor_picnic": ("#22C55E", "#FACC15"),
-    "food_cafe": ("#FB7185", "#34D399"),
+    "food_cafe": ("#FB923C", "#F43F5E"),
     "daily_story": ("#FB7185", "#FACC15"),
     "creative_internet": ("#E879F9", "#38BDF8"),
     "couple_podcast": ("#F59E0B", "#FB7185"),
-    "couple_debate": ("#F97316", "#38BDF8"),
+    "couple_debate": ("#EF4444", "#3B82F6"),
     "rpg_quest": ("#A855F7", "#22D3EE"),
-    "movie_recap": ("#EF4444", "#FACC15"),
+    "movie_recap": ("#DC2626", "#FACC15"),
     "docu_natgeo": ("#EAB308", "#38BDF8"),
     "retro_nostalgia": ("#F59E0B", "#FB7185"),
-    "detective_mystery": ("#EF4444", "#38BDF8"),
+    "detective_mystery": ("#EAB308", "#94A3B8"),
     "field_report": ("#F59E0B", "#22D3EE"),
-    "cinematic_deep": ("#F59E0B", "#A78BFA"),
+    "cinematic_deep": ("#E2E8F0", "#94A3B8"),
     "pov_comedy": ("#F97316", "#22D3EE"),
 }
 
@@ -1038,8 +1038,8 @@ PACING_PRESET_OVERRIDES: dict[str, dict[str, Any]] = {
         "shot_sec": 1.9,
         "sentence_pause_sec": 0.12,
         "voice_rate_offset": "+4%",
-        "word_multiplier": 4.0,
-        "blocks_per_chap": 14,
+        "word_multiplier": 4.45,
+        "blocks_per_chap": 15,
         "tight_pacing": True,
         "max_block_gap_sec": 0.20,
         "lead_gap_cap_sec": 0.18,
@@ -1225,22 +1225,22 @@ def get_photo_aspect(img_path: Path | None) -> float:
 
 
 VIBE_VISUAL_SIGNATURES: dict[str, dict[str, Any]] = {
-    "pov_comedy": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "photo_frame_pool": ("ig_story", "character_card", "wanted_card", "dual_collage", "ticket_pass")},
-    "vlog_genz": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "photo_frame_pool": ("ig_story", "dual_collage", "ticket_pass", "character_card", "magazine_quote")},
-    "couple_debate": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "photo_frame_pool": ("tabloid_cover", "wanted_card", "dual_collage", "ig_story", "character_card")},
-    "creative_internet": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "photo_frame_pool": ("ig_story", "tabloid_cover", "dual_collage", "character_card", "ticket_pass")},
-    "movie_recap": {"suppress_pop_text": False, "max_dir_stickers": 16, "max_bgm_drops": 3, "photo_frame_pool": ("tabloid_cover", "magazine_quote", "dual_collage", "ticket_pass")},
-    "rpg_quest": {"suppress_pop_text": False, "max_dir_stickers": 16, "max_bgm_drops": 3, "photo_frame_pool": ("character_card", "wanted_card", "ticket_pass", "dual_collage")},
-    "detective_mystery": {"suppress_pop_text": False, "max_dir_stickers": 14, "max_bgm_drops": 3, "photo_frame_pool": ("wanted_card", "tabloid_cover", "polaroid", "magazine_quote")},
-    "field_report": {"suppress_pop_text": False, "max_dir_stickers": 14, "max_bgm_drops": 3, "photo_frame_pool": ("tabloid_cover", "ticket_pass", "magazine_quote", "polaroid")},
-    "travel_vlog": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 2, "photo_frame_pool": ("ticket_pass", "ig_story", "magazine_quote", "polaroid")},
-    "food_cafe": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 2, "photo_frame_pool": ("ig_story", "polaroid", "magazine_quote", "ticket_pass")},
-    "outdoor_picnic": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 1, "photo_frame_pool": ("polaroid", "ticket_pass", "magazine_quote", "film")},
-    "daily_story": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 1, "photo_frame_pool": ("polaroid", "magazine_quote", "ig_story", "film")},
-    "couple_podcast": {"suppress_pop_text": False, "max_dir_stickers": 10, "max_bgm_drops": 1, "photo_frame_pool": ("magazine_quote", "polaroid", "ig_story", "dual_collage")},
-    "docu_natgeo": {"suppress_pop_text": False, "max_dir_stickers": 8, "max_bgm_drops": 0, "photo_frame_pool": ("magazine_quote", "film", "polaroid", "ticket_pass")},
-    "cinematic_deep": {"suppress_pop_text": True, "max_dir_stickers": 3, "max_bgm_drops": 0, "photo_frame_pool": ("magazine_quote", "film", "polaroid")},
-    "retro_nostalgia": {"suppress_pop_text": True, "max_dir_stickers": 3, "max_bgm_drops": 0, "photo_frame_pool": ("film", "polaroid", "magazine_quote")},
+    "pov_comedy": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp", "kinetic_slam"), "duo_palette": ("#F97316", "#22D3EE"), "photo_frame_pool": ("ig_story", "character_card", "wanted_card", "dual_collage", "ticket_pass")},
+    "vlog_genz": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "magazine_photo"), "duo_palette": ("#A855F7", "#22D3EE"), "photo_frame_pool": ("ig_story", "dual_collage", "ticket_pass", "character_card", "magazine_quote")},
+    "couple_debate": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp",), "duo_palette": ("#EF4444", "#3B82F6"), "photo_frame_pool": ("tabloid_cover", "wanted_card", "dual_collage", "ig_story", "character_card")},
+    "creative_internet": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "tabloid_stamp"), "duo_palette": ("#E879F9", "#38BDF8"), "photo_frame_pool": ("ig_story", "tabloid_cover", "dual_collage", "character_card", "ticket_pass")},
+    "movie_recap": {"suppress_pop_text": False, "max_dir_stickers": 16, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "tabloid_stamp"), "duo_palette": ("#DC2626", "#FACC15"), "photo_frame_pool": ("tabloid_cover", "magazine_quote", "dual_collage", "ticket_pass")},
+    "rpg_quest": {"suppress_pop_text": False, "max_dir_stickers": 16, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam",), "duo_palette": ("#A855F7", "#22D3EE"), "photo_frame_pool": ("character_card", "wanted_card", "ticket_pass", "dual_collage")},
+    "detective_mystery": {"suppress_pop_text": False, "max_dir_stickers": 14, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp",), "duo_palette": ("#EAB308", "#94A3B8"), "photo_frame_pool": ("wanted_card", "tabloid_cover", "polaroid", "magazine_quote")},
+    "field_report": {"suppress_pop_text": False, "max_dir_stickers": 14, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp", "kinetic_slam"), "duo_palette": ("#F59E0B", "#22D3EE"), "photo_frame_pool": ("tabloid_cover", "ticket_pass", "magazine_quote", "polaroid")},
+    "travel_vlog": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 2, "intro_pool": ("magazine_photo", "kinetic_slam"), "duo_palette": ("#0EA5E9", "#FACC15"), "photo_frame_pool": ("ticket_pass", "ig_story", "magazine_quote", "polaroid")},
+    "food_cafe": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 2, "intro_pool": ("magazine_photo", "kinetic_slam"), "duo_palette": ("#FB923C", "#F43F5E"), "photo_frame_pool": ("ig_story", "polaroid", "magazine_quote", "ticket_pass")},
+    "outdoor_picnic": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 1, "intro_pool": ("magazine_photo", "classic"), "duo_palette": ("#10B981", "#FACC15"), "photo_frame_pool": ("polaroid", "ticket_pass", "magazine_quote", "film")},
+    "daily_story": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 1, "intro_pool": ("magazine_photo", "classic"), "duo_palette": ("#FB7185", "#FACC15"), "photo_frame_pool": ("polaroid", "magazine_quote", "ig_story", "film")},
+    "couple_podcast": {"suppress_pop_text": True, "max_dir_stickers": 8, "max_bgm_drops": 1, "intro_pool": ("classic",), "duo_palette": ("#F59E0B", "#FB7185"), "photo_frame_pool": ("magazine_quote", "polaroid", "ig_story", "dual_collage")},
+    "docu_natgeo": {"suppress_pop_text": False, "max_dir_stickers": 8, "max_bgm_drops": 0, "intro_pool": ("classic",), "duo_palette": ("#EAB308", "#38BDF8"), "photo_frame_pool": ("magazine_quote", "film", "polaroid", "ticket_pass")},
+    "cinematic_deep": {"suppress_pop_text": True, "max_dir_stickers": 3, "max_bgm_drops": 0, "intro_pool": ("classic",), "duo_palette": ("#E2E8F0", "#94A3B8"), "photo_frame_pool": ("magazine_quote", "film", "polaroid")},
+    "retro_nostalgia": {"suppress_pop_text": True, "max_dir_stickers": 3, "max_bgm_drops": 0, "intro_pool": ("classic",), "duo_palette": ("#F59E0B", "#FB7185"), "photo_frame_pool": ("film", "polaroid", "magazine_quote")},
 }
 
 
@@ -2687,6 +2687,8 @@ def build_longform_timeline_plan(
                 )
         else:
             ov_target = max(3.5, min(7.0, float(overview_duration_sec or 5.0)))
+            if float(target_shot_sec or 5.0) <= 3.5:
+                ov_target = min(ov_target, 3.6)
             n_ov = min(len(segments), max(3, min(4, int(round(ov_target / 1.35)))))
             ov_per = round(ov_target / max(1, n_ov), 2)
             bucket_n = len(segments) / float(max(1, n_ov))
@@ -6431,8 +6433,8 @@ def build_longform_voice_and_srt(
     main_st = float(main_win[0])
     main_en = float(main_win[1])
     main_dur = max(1.0, main_en - main_st)
-    safe_start = main_st + ((4.4 if tight_mode else 4.8) if main_dur >= 20.0 else 0.3)
-    safe_end = max(safe_start + 3.0, main_en - ((5.2 if tight_mode else 6.5) if main_dur >= 20.0 else 0.4))
+    safe_start = main_st + ((2.3 if tight_mode else 4.8) if main_dur >= 20.0 else 0.3)
+    safe_end = max(safe_start + 3.0, main_en - ((3.5 if tight_mode else 6.5) if main_dur >= 20.0 else 0.4))
 
     chapters_plan = plan.get("chapters") or []
     chap_windows: dict[int, tuple[float, float]] = {}
@@ -8204,12 +8206,19 @@ def render_vlog_remotion_overlays(
                     break
             except Exception:
                 pass
-    _intro_pool = (
-        ("magazine_photo", "kinetic_slam", "tabloid_stamp")
-        if _intro_photos_rel
-        else ("kinetic_slam", "tabloid_stamp")
-    )
-    if _fast_intro:
+    _vibe_in_sig = VIBE_VISUAL_SIGNATURES.get(str(vd.get("content_vibe") or "").strip().lower()) or {}
+    _raw_in_pool = tuple(_vibe_in_sig.get("intro_pool") or ())
+    if _raw_in_pool:
+        _intro_pool = tuple(
+            p for p in _raw_in_pool if p != "magazine_photo" or _intro_photos_rel
+        ) or ("kinetic_slam",)
+    else:
+        _intro_pool = (
+            ("magazine_photo", "kinetic_slam", "tabloid_stamp")
+            if _intro_photos_rel
+            else ("kinetic_slam", "tabloid_stamp")
+        )
+    if _fast_intro or _raw_in_pool:
         # Hash by script identity (NOT time.time_ns()) so 16:9 and 9:16 of the same render ALWAYS share the same intro layout
         import hashlib as _ih
         _il_key = f"{chapter_script.get('video_title') or ''}|{chapter_script.get('video_subtitle') or ''}|{vd.get('content_vibe') or ''}"
@@ -8299,7 +8308,7 @@ def render_vlog_remotion_overlays(
         )
         raw_pop_blocked.append((place_t, place_t + 3.5))
         card_blocked.append((place_t, place_t + 3.5))
-        speaker_card_blocked.append((place_t, place_t + 2.8, "left"))
+        speaker_card_blocked.append((max(0.0, place_t - 0.15), place_t + 3.65, "left"))
 
         # Render contextual animated sticker(s) inside EVERY chapter (4.5s each; speaker-safe corners)
         has_dual_speakers = bool(speaker_windows)
@@ -8687,7 +8696,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 12,
+                            "ui_v": 14,
                         },
                         f"dir_lottie_{_dir_stickers_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -8730,7 +8739,7 @@ def render_vlog_remotion_overlays(
                             "width": ov_w,
                             "height": ov_h,
                             "aspectRatio": aspect_ratio,
-                            "ui_v": 12,
+                            "ui_v": 14,
                         },
                         f"dir_pop_{_dir_pops_rendered + 1:02d}.webm",
                         round(_at, 2),
@@ -11503,12 +11512,23 @@ def render_longform_ffmpeg_vlog(
                         source = str(seg.get("source") or "") if cand_p == src_p and not seg.get("is_trailer") else ""
                         layout_mode = portrait_layout["overrides"].get(source, portrait_layout["mode"])
                 if layout_mode in ("auto", "fit"):
-                    c_vf = (
-                        f"{c_hdr_prefix}scale=w='max(2,trunc(min({target_w},{target_h}*dar)/2)*2)':"
-                        f"h='max(2,trunc(min({target_h},{target_w}/dar)/2)*2)':flags={_scale_flags},"
-                        f"fps=30{_sharpen_part},{color_filter}{vig_expr}{grain_expr},"
-                        f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p"
-                    )
+                    if target_w > target_h:
+                        c_vf = (
+                            f"{c_hdr_prefix}fps=30,split=2[bg][fg];"
+                            f"[bg]scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
+                            f"crop={target_w}:{target_h},boxblur=24:2,eq=brightness=-0.16:saturation=0.85[bg2];"
+                            f"[fg]scale=w='max(2,trunc(min({target_w},{target_h}*dar)/2)*2)':"
+                            f"h='max(2,trunc(min({target_h},{target_w}/dar)/2)*2)':flags={_scale_flags}"
+                            f"{_sharpen_part},{color_filter}{vig_expr}{grain_expr}[fg2];"
+                            f"[bg2][fg2]overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1,fps=30,format=yuv420p"
+                        )
+                    else:
+                        c_vf = (
+                            f"{c_hdr_prefix}scale=w='max(2,trunc(min({target_w},{target_h}*dar)/2)*2)':"
+                            f"h='max(2,trunc(min({target_h},{target_w}/dar)/2)*2)':flags={_scale_flags},"
+                            f"fps=30{_sharpen_part},{color_filter}{vig_expr}{grain_expr},"
+                            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p"
+                        )
                 else:
                     if layout_mode == "center":
                         crop_y = "(ih-oh)/2"

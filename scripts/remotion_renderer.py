@@ -525,6 +525,7 @@ def _build_product_proof_card(
     en = round(min(total_duration - 4.2, st + 3.2), 2)
     if en - st < 1.8:
         return {"enabled": False, "productName": "", "usps": [], "startSec": 0.0, "endSec": 0.0}
+    identity = _style_dna_mod.get_short_vibe_channel_identity(content_vibe) if not is_story_or_vlog else {}
     badge_map = {
         "shop_truth_bomb": "🚨 ĐIỂM CẦN BIẾT",
         "shop_result_first": "⚡ KẾT QUẢ THỰC TẾ",
@@ -533,12 +534,12 @@ def _build_product_proof_card(
     }
     return {
         "enabled": True,
-        "badge": badge_map.get(content_vibe, "✓ ĐIỂM NỔI BẬT"),
+        "badge": identity.get("badge") or badge_map.get(content_vibe, "✓ ĐIỂM NỔI BẬT"),
         "productName": name,
         "usps": usps,
         "startSec": st,
         "endSec": en,
-        "accentColor": "#FACC15",
+        "accentColor": identity.get("accent") or "#FACC15",
     }
 
 
@@ -609,10 +610,16 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
     """Assemble remotion_props.json from style_dna, brand_brief, voice_beats, director_plan, clips_manifest, and 03_words.json."""
     ov = overrides or {}
     dna = load_style_dna() if FILE_STYLE_DNA.exists() else update_style_dna()
-    bgm_track = str(ov.get("bgm_track") or dna.get("bgm_track") or "bgm_upbeat_tiktok.wav")
-    synced = sync_media_to_remotion_public(bgm_track=bgm_track)
     content_vibe = str(ov.get("content_vibe") or "learned_dna").strip()
     vibe_meta = _style_dna_mod.get_content_vibe_meta(content_vibe)
+    short_identity = _style_dna_mod.get_short_vibe_channel_identity(content_vibe) if not vibe_meta.get("is_vlog") else {}
+    bgm_track = str(ov.get("bgm_track") or dna.get("bgm_track") or "bgm_upbeat_tiktok.wav")
+    if bgm_track in ("bgm_upbeat_tiktok.wav", "auto_ai", "") and short_identity.get("bgm_pool"):
+        for _cand_bgm in short_identity["bgm_pool"]:
+            if (PROJECT_ROOT_DIR.parent.parent / "06_assets_audio" / "bgm" / _cand_bgm).is_file() or (Path(__file__).resolve().parent.parent / "06_assets_audio" / "bgm" / _cand_bgm).is_file():
+                bgm_track = _cand_bgm
+                break
+    synced = sync_media_to_remotion_public(bgm_track=bgm_track)
     is_story_or_vlog = (
         bool(vibe_meta["is_vlog"])
         or str(ov.get("short_content_mode") or "").strip().lower() == "story_note"
@@ -771,8 +778,11 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
     raw_theme = str(ov.get("visual_theme") or dna.get("visual_theme") or "auto")
     named_out_path, selected_meta = resolve_script_named_output_path(total_duration)
     if raw_theme == "auto":
-        auto_theme_map = {"opt1": "fresh_mint", "opt2": "floral_rose", "opt3": "flash_gold"}
-        resolved_theme = auto_theme_map.get(selected_meta.get("selected_id", ""), "floral_rose")
+        if short_identity.get("visual_theme") in THEME_CALLOUT_PALETTES:
+            resolved_theme = short_identity["visual_theme"]
+        else:
+            auto_theme_map = {"opt1": "fresh_mint", "opt2": "floral_rose", "opt3": "flash_gold"}
+            resolved_theme = auto_theme_map.get(selected_meta.get("selected_id", ""), "floral_rose")
     elif raw_theme in THEME_CALLOUT_PALETTES:
         resolved_theme = raw_theme
     else:
@@ -821,6 +831,7 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
     subtitle_y = float(ov.get("subtitle_y") or dna.get("subtitle_y") or 0.72)
     subtitle_active_color = str(
         ov.get("subtitle_active_color")
+        or short_identity.get("subtitle_active_color")
         or hook_cfg.get("caption_highlight_color")
         or dna.get("subtitle_active_color")
         or "#FFE500"
@@ -915,8 +926,10 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
     sfx_events: list[dict[str, Any]] = []
     sfx_map = synced["sfx"]
     if sfx_level != "off":
+        id_hook_sfx = short_identity.get("hook_sfx") if not is_story_or_vlog else None
         hook_sfx = (
-            (sfx_map.get("sfx_whoosh_impact.wav") if not is_story_or_vlog else None)
+            (sfx_map.get(id_hook_sfx) if id_hook_sfx else None)
+            or (sfx_map.get("sfx_whoosh_impact.wav") if not is_story_or_vlog else None)
             or sfx_map.get("sfx_bubble_pop.wav")
             or sfx_map.get("sfx_pop.wav")
         )
@@ -972,8 +985,10 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
                     )
                     trans_added += 1
 
+        id_cta_sfx = short_identity.get("cta_sfx") if not is_story_or_vlog else None
         cta_sfx = (
-            (sfx_map.get("sfx_cash_register.wav") if not is_story_or_vlog else None)
+            (sfx_map.get(id_cta_sfx) if id_cta_sfx else None)
+            or (sfx_map.get("sfx_cash_register.wav") if not is_story_or_vlog else None)
             or sfx_map.get("sfx_sparkle_chime.wav")
             or sfx_map.get("sfx_bubble_pop.wav")
         )
@@ -986,8 +1001,8 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
 
     creative_mode = str(ov.get("creative_mode") or dna.get("creative_mode") or "breakthrough_ai")
     camera_intensity = str(ov.get("camera_intensity") or dna.get("camera_intensity") or "dynamic_ai")
-    layout_style = str(ov.get("layout_style") or dna.get("layout_style") or "full")
-    color_preset = str(ov.get("color_preset") or dna.get("color_preset") or "natural")
+    layout_style = str(ov.get("layout_style") or short_identity.get("layout_style") or dna.get("layout_style") or "full")
+    color_preset = str(ov.get("color_preset") or short_identity.get("color_preset") or dna.get("color_preset") or "natural")
     render_engine = str(ov.get("render_engine") or dna.get("render_engine") or "remotion_classic")
     innovation_preset = str(ov.get("innovation_preset") or dna.get("innovation_preset") or "kinetic_pop")
     output_style = short_output_style(render_engine, innovation_preset)
