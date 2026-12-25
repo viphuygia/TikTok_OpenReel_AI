@@ -10907,6 +10907,14 @@
     }
 
     function closeAutoPipelineModal(keepOutputConfig = false) {
+      if (state._voicePreviewAudio) {
+        try { state._voicePreviewAudio.pause(); state._voicePreviewAudio.currentTime = 0; } catch (_) {}
+        if (state._voicePreviewBtn) state._voicePreviewBtn.textContent = '🔊';
+      }
+      ['auto-bgm-preview-audio', 'rm-bgm-preview-audio'].forEach(aid => {
+        const a = document.getElementById(aid);
+        if (a && !a.paused) { try { a.pause(); a.currentTime = 0; } catch (_) {} }
+      });
       if (!keepOutputConfig) restoreProjectConfigAfterOutputEdit();
       resetPortraitLandscapePreview();
       state.portraitLandscape = null;
@@ -16159,6 +16167,7 @@
     function startBackupStatusPolling() {
       if (state._bkPollTimer) clearInterval(state._bkPollTimer);
       state._bkPollTimer = setInterval(async () => {
+        if (document.hidden) return;
         try {
           const st = await api('/api/projects/backup/status');
           renderBackupJobStatus(st);
@@ -21592,6 +21601,7 @@
       await refreshPhotoQueue();
       if (!state.photoQueueTimer) {
         state.photoQueueTimer = setInterval(() => {
+          if (document.hidden) return;
           if (!document.getElementById('bp-queue').open) {
             clearInterval(state.photoQueueTimer);
             state.photoQueueTimer = null;
@@ -21721,6 +21731,7 @@
       if (!pid) return;
       if (state.bestPhotosPollTimers[pid]) return;
       const timerId = setInterval(async () => {
+        if (document.hidden) return;
         try {
           const res = await api(`/api/best-photos/state?project_id=${encodeURIComponent(pid)}`);
           if (!res || !res.ok) return;

@@ -918,6 +918,7 @@ def convert_to_wav_24k_mono(src_path: Path, dst_wav: Path, trim_silence: bool = 
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                timeout=120,
             )
             info = probe_media(dst_wav)
             if info["duration_sec"] >= 0.4:
@@ -948,6 +949,7 @@ def convert_to_wav_24k_mono(src_path: Path, dst_wav: Path, trim_silence: bool = 
         text=True,
         encoding="utf-8",
         errors="replace",
+        timeout=120,
     )
 
 
@@ -982,6 +984,7 @@ def convert_to_mp4(src_path: Path, dst_mp4: Path) -> None:
             str(dst_mp4),
         ],
         check=True,
+        timeout=300,
     )
 
 
@@ -2260,7 +2263,10 @@ def api_raw_video_thumb(
                 "4",
                 str(thumb_fp),
             ]
-            subprocess.run(cmd, capture_output=True)
+            try:
+                subprocess.run(cmd, capture_output=True, timeout=20)
+            except subprocess.TimeoutExpired:
+                pass
             if thumb_fp.exists() and thumb_fp.stat().st_size > 128:
                 break
     if not thumb_fp.exists() or thumb_fp.stat().st_size <= 128:
@@ -2723,7 +2729,7 @@ def api_extract_voice_ffmpeg(req: ExtractVoiceReq):
         "1",
         str(dst_wav),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     if res.returncode != 0:
         raise HTTPException(status_code=500, detail=f"FFmpeg trích xuất lỗi: {res.stderr}")
 
@@ -2791,7 +2797,7 @@ async def api_extract_voice_from_upload(
             "1",
             str(dst_wav),
         ]
-        subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8")
+        subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8", timeout=120)
     finally:
         if tmp_path.exists():
             tmp_path.unlink()
@@ -6022,9 +6028,9 @@ def api_get_project_image_thumb(project_id: str, rel_path: str):
         cached = _ensure_image_preview_jpeg(proj_root, target)
         if cached is None:
             raise HTTPException(status_code=415, detail="Máy chưa giải mã được file HEIC này.")
-        return FileResponse(str(cached), media_type="image/jpeg")
+        return FileResponse(str(cached), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
     media_map = {".png": "image/png", ".webp": "image/webp"}
-    return FileResponse(str(target), media_type=media_map.get(target.suffix.lower(), "image/jpeg"))
+    return FileResponse(str(target), media_type=media_map.get(target.suffix.lower(), "image/jpeg"), headers={"Cache-Control": "public, max-age=3600"})
 
 
 def _fill_photo_card_aspects(cards: list[dict[str, Any]], pc_dir: Path) -> list[dict[str, Any]]:
@@ -19527,7 +19533,7 @@ def api_get_project_output_thumbnail(project_id: str = Query(...), name: str = Q
     t_fp = _thumb_path(p_root, safe_name).resolve()
     if not t_fp.is_relative_to(p_root) or not t_fp.exists() or not t_fp.is_file():
         raise HTTPException(status_code=404, detail="Chưa có thumbnail cho video này.")
-    return FileResponse(path=str(t_fp), media_type="image/jpeg")
+    return FileResponse(path=str(t_fp), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.post("/api/projects/outputs/generate-meta")

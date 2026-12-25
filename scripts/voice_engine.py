@@ -852,6 +852,7 @@ def normalize_reference_audio(src_audio: Path, dst_wav: Path) -> tuple[Path, boo
                     ],
                     capture_output=True,
                     check=True,
+                    timeout=120,
                 )
                 if cleaned_tmp.exists() and cleaned_tmp.stat().st_size > 1000:
                     load_path = cleaned_tmp

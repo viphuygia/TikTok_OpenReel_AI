@@ -150,6 +150,7 @@ def _ensure_cv2() -> Any:
             subprocess.run(
                 [sys.executable, "-m", "pip", "install", "opencv-contrib-python"],
                 check=False,
+                timeout=300,
             )
             importlib.invalidate_caches()
             import cv2  # type: ignore
@@ -3005,7 +3006,7 @@ def apply_force_blur_ranges_to_video(
                 "-an",
                 str(seg_p),
             ]
-            r_cut = subprocess.run(cut_cmd, capture_output=True, text=True)
+            r_cut = subprocess.run(cut_cmd, capture_output=True, text=True, timeout=180)
             if r_cut.returncode != 0 or not seg_p.exists() or seg_p.stat().st_size <= 512:
                 raise RuntimeError(f"FFmpeg cắt đoạn che mặt lỗi ({r_cut.returncode}): {(r_cut.stderr or '')[-300:]}")
             if apply_face_privacy_to_clip(
@@ -3058,7 +3059,7 @@ def apply_force_blur_ranges_to_video(
             "+faststart",
             str(tmp_out),
         ])
-        r_ov = subprocess.run(cmd, capture_output=True, text=True)
+        r_ov = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         if r_ov.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size <= 1024:
             raise RuntimeError(f"FFmpeg ghép đoạn che mặt lỗi ({r_ov.returncode}): {(r_ov.stderr or '')[-400:]}")
 

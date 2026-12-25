@@ -104,7 +104,7 @@ def probe_duration(ffprobe_bin: str, media_path: Path) -> float:
         "default=noprint_wrappers=1:nokey=1",
         str(media_path),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=True, timeout=20)
     try:
         return round(float(res.stdout.strip()), 3)
     except ValueError:
@@ -222,7 +222,7 @@ def cut_and_normalize_clip(
             str(dst_path),
         ]
     )
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, timeout=300)
 
 
 _HW_ENC_CACHE: tuple[str, list[str]] | None = None
@@ -282,7 +282,7 @@ def concat_clips_to_draft(
             "+faststart",
             str(output_path),
         ]
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, timeout=300)
     finally:
         if list_file.exists():
             list_file.unlink()
