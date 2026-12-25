@@ -748,6 +748,59 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(len(set(seen_hooks)), 4, seen_hooks)
         self.assertEqual(len(set(seen_povs)), 4, seen_povs)
 
+    def test_all_24_vibes_synced_with_hooks_and_ui(self):
+        import re
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import style_dna as sd
+
+        sd_vibes = sd.CONTENT_VIBE_PRESETS
+        self.assertEqual(len(sd_vibes), 24)
+        for vid, meta in sd_vibes.items():
+            self.assertTrue(str(meta.get("hook_3s") or "").strip(), f"Missing hook_3s for {vid}")
+            self.assertTrue(str(meta.get("retention_rule") or "").strip(), f"Missing retention_rule for {vid}")
+
+        vlog_vibes = {k for k, v in sd_vibes.items() if v.get("is_vlog")}
+        shop_vibes = {k for k, v in sd_vibes.items() if v.get("is_shop")}
+        self.assertEqual(len(vlog_vibes), 16)
+        self.assertEqual(len(shop_vibes), 7)
+
+        for tbl_name in ("VIBE_STORY_ARCS", "VIBE_BGM_POOLS", "VIBE_SFX_PROFILES", "VIBE_HOOK_POOL", "VIBE_LOTTIE_GROUPS", "VIBE_DUO_PALETTES", "VIBE_EDITING_PROFILES"):
+            tbl = getattr(lf, tbl_name)
+            self.assertEqual(set(tbl.keys()), vlog_vibes, f"Mismatch in lf.{tbl_name}")
+
+        hook_ids = {h[0] for h in lf.HOOK_FORMULAS}
+        self.assertGreaterEqual(len(hook_ids), 8)
+        for vid, pool in lf.VIBE_HOOK_POOL.items():
+            self.assertGreaterEqual(len(pool), 3, vid)
+            self.assertTrue(set(pool).issubset(hook_ids), f"Invalid hook in {vid}: {pool}")
+
+        html = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        sel_m = re.search(r'<select id="auto-content-vibe"[^>]*>(.*?)</select>', html, re.S)
+        self.assertIsNotNone(sel_m)
+        ui_vibes = set(re.findall(r'value="([a-z0-9_]+)"', sel_m.group(1)))
+        self.assertEqual(ui_vibes, set(sd_vibes.keys()))
+
+        sugg_m = re.search(r'const shortStyleSuggestions = \{(.*?)\};', html, re.S)
+        self.assertIsNotNone(sugg_m)
+        for sv in shop_vibes:
+            self.assertIn(f"{sv}:", sugg_m.group(1), f"Missing {sv} in shortStyleSuggestions")
+
+        lbl_m = re.search(r'function galleryVibeShortLabel.*?const shortMap = \{(.*?)\};', html, re.S)
+        self.assertIsNotNone(lbl_m)
+        for vid in sd_vibes:
+            self.assertIn(f"{vid}:", lbl_m.group(1), f"Missing {vid} in galleryVibeShortLabel")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hist_p = Path(tmp) / "hist.json"
+            with patch.object(lf, "_CREATIVE_HISTORY_PATH", hist_p):
+                h1 = lf.pick_hook_formula("cinematic_deep")[0]
+                h2 = lf.pick_hook_formula("cinematic_deep")[0]
+        self.assertIn(h1, lf.VIBE_HOOK_POOL["cinematic_deep"])
+        self.assertIn(h2, lf.VIBE_HOOK_POOL["cinematic_deep"])
+        self.assertNotEqual(h1, h2)
+
 
 if __name__ == "__main__":
     unittest.main()

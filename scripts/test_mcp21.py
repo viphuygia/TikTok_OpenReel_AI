@@ -75,8 +75,9 @@ class Production21(v2.DirectorTests):
                                  not disabled & (media | {"control","history","internet"}))
                 self.assertEqual("submit_production_bundle" in names,
                                  not disabled & {"control","projects","plans"})
+                self.assertEqual("propose_production_plan" in names, "projects" not in disabled)
                 if not disabled or disabled == {"assets","internet"}:
-                    self.assertEqual(len(names), 44 if disabled else 61)
+                    self.assertEqual(len(names), 45 if disabled else 62)
 
     def test_scoped_smb_links(self):
         api=v2.api

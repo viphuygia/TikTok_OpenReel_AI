@@ -33,6 +33,30 @@ def resolve(api, pid, options, draft=None):
                 cfg.update(api._longform_audio_settings(prev))
             elif defaults.get("clip_audio_mode"):
                 cfg.update(api._longform_audio_settings(defaults))
+        inherit_keys = (
+            "voice_preset", "secondary_voice_preset", "dual_voice_mode",
+            "dialogue_cast_balance", "dialogue_persona", "speaker_a_name",
+            "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker",
+            "speaker_a_personality", "speaker_b_personality", "dialogue_guests",
+            "opening_catchphrase", "photo_cards", "overview_mode",
+            "overview_hook_style", "disclaimer_enabled", "disclaimer_text",
+            "content_vibe", "aspect_ratio", "quality_preset",
+            "target_duration_sec", "pacing_preset", "speaker_badge_style",
+            "expressive_voice_mode", "raw_speech_pops",
+        )
+        for k in inherit_keys:
+            if k in opts or k not in prev:
+                continue
+            val = prev.get(k)
+            if isinstance(val, bool):
+                cfg[k] = val
+            elif val is not None and val != "" and val != []:
+                cfg[k] = val
+        if "dialogue_guests" not in opts and cfg.get("dialogue_guests"):
+            if (cfg.get("dual_voice_mode") != "dialogue"
+                    or not cfg.get("secondary_voice_preset")
+                    or cfg.get("secondary_voice_preset") == cfg.get("voice_preset")):
+                cfg.pop("dialogue_guests", None)
         cfg.update(catalog.pick(prev, {"ordered_clips","series_episode_focus","series_shared_brief","product_note",
                                       "trailer_next_project_id","trailer_label","prev_project_id"}))
     intent.apply(api,cfg,opts,key)
@@ -109,6 +133,232 @@ def preview(api, pid, opts, draft=None):
         if words > req.target_duration_sec * 3.5:
             result["warnings"].append("Lời có thể quá dài so với thời lượng. Kiểm tra lại trước khi chạy.")
     return result
+
+
+def propose(api, pid, args, allowed_options=None):
+    """Read-only smart preset recommender for quick Review & Approve chat workflow."""
+    import style_dna
+    root = check_project_access(pid)
+    goal = str(args.get("goal") or "auto").strip().lower()
+    if goal not in ("auto", "viral_short", "affiliate_shop", "short_vlog", "long_vlog"):
+        raise ValueError("Mục tiêu (goal) không hợp lệ.")
+    note = str(args.get("note") or "").strip()
+
+    raw_files = plans.files(root)
+    raw_clip_count = len(raw_files)
+    ws = root / "04_workspace"
+    cache = catalog._read_json_safe(ws / "_media_intel_cache.json", {}).get("clips", {})
+    cached_total_sec = 0.0
+    portrait_cnt = 0
+    landscape_cnt = 0
+    for name, path in raw_files.items():
+        try:
+            stat = path.stat()
+            entry = cache.get(f"{name}|{stat.st_size}|{stat.st_mtime_ns}", {})
+            dur = float(entry.get("duration_sec") or 0.0)
+            cached_total_sec += dur
+            w = float(entry.get("width") or 0.0)
+            h = float(entry.get("height") or 0.0)
+            if w > 0 and h > 0:
+                if h > w:
+                    portrait_cnt += 1
+                else:
+                    landscape_cnt += 1
+        except OSError:
+            continue
+    cached_total_sec = round(cached_total_sec, 1)
+
+    brief = catalog._read_json_safe(ws / "brand_brief.json", {}) or {}
+    has_brand_brief = bool(
+        isinstance(brief, dict)
+        and (str(brief.get("product_name") or "").strip()
+             or str(brief.get("brand_name") or "").strip()
+             or str(brief.get("key_selling_points") or "").strip())
+    )
+    prev = api._read_longform_config(root) if hasattr(api, "_read_longform_config") else (
+        catalog._read_json_safe(ws / "longform_config.json", {}) or {}
+    )
+    has_saved_longform_config = bool(prev)
+    saved_cast_names = [
+        str(x).strip() for x in (
+            prev.get("speaker_a_name"),
+            prev.get("speaker_b_name"),
+            *[g.get("name") for g in (prev.get("dialogue_guests") or []) if isinstance(g, dict)],
+        ) if str(x or "").strip()
+    ]
+    out_dir = root / "05_output"
+    existing_outputs = len([p for p in out_dir.iterdir() if p.is_file() and p.suffix.lower() == ".mp4"]) if out_dir.is_dir() else 0
+
+    eff_goal = goal
+    if eff_goal == "auto":
+        if has_brand_brief and (raw_clip_count < 4 or not has_saved_longform_config):
+            eff_goal = "affiliate_shop"
+        elif has_saved_longform_config or raw_clip_count >= 4 or cached_total_sec >= 120:
+            eff_goal = "long_vlog"
+        else:
+            eff_goal = "viral_short"
+
+    def _keep_allowed(opt_dict):
+        if allowed_options is None:
+            return opt_dict
+        return {k: v for k, v in opt_dict.items() if k in allowed_options}
+
+    warnings = []
+    if raw_clip_count == 0:
+        warnings.append("Project chưa có clip thô trong 02_video_tho/.")
+
+    if eff_goal == "affiliate_shop":
+        rec = {
+            "pipeline_category": "short_tiktok",
+            "production_mode": "native",
+            "short_content_mode": "brand_brief",
+            "aspect_ratio": "9:16",
+            "target_duration_sec": 30,
+            "content_vibe": "shop_truth_bomb",
+            "innovation_preset": "kinetic_pop",
+            "sticker_density": "meme",
+            "expressive_voice_mode": "vieneu",
+        }
+        alt = {
+            "label": "Kết quả trước · Setup sau (30s)",
+            "why": "Hợp khi clip có cảnh trước/sau hoặc thao tác rõ rệt ngay đầu.",
+            "options": _keep_allowed({**rec, "content_vibe": "shop_result_first", "innovation_preset": "before_after_card"}),
+        }
+        if not has_brand_brief:
+            warnings.append("Chưa có Brand Brief rõ ràng; nếu không bán hàng, nên đổi sang viral_short hoặc short_vlog.")
+        cat_line = "Thể loại: Video ngắn gắn giỏ hàng (30s · 9:16)"
+        cast_line = "Giọng đọc: 1 giọng VieNeu cảm xúc · Kinetic Pop + Sticker bắt trend"
+        upgrade_line = "Chế độ sáng tạo: Anti-repeat Hook 3s + kiểm duyệt CTA giỏ hàng"
+    elif eff_goal == "short_vlog":
+        dur = 90 if cached_total_sec > 180 else 60
+        vibe = str(prev.get("content_vibe") or "").strip()
+        if not vibe or vibe.startswith("shop_") or vibe == "learned_dna":
+            vibe = "vlog_genz"
+        rec = {
+            "pipeline_category": "long_vlog",
+            "production_mode": "native",
+            "aspect_ratio": "9:16",
+            "target_duration_sec": dur,
+            "content_vibe": vibe,
+            "pacing_preset": "nonstop",
+            "expressive_voice_mode": "vieneu",
+            "speaker_badge_style": "auto_mix",
+            "title_style": "auto",
+            "subtitle_style": "auto",
+            "color_palette": "auto",
+            "overview_enabled": True,
+            "overview_mode": "trailer_montage",
+            "raw_speech_pops": "rich",
+            "sticker_density": "meme",
+        }
+        alt = {
+            "label": "Bản viral nhanh (35s · kể chuyện dọc)",
+            "why": "Cắt dồn dập hơn nếu chỉ muốn giữ 1 khoảnh khắc đắt nhất.",
+            "options": _keep_allowed({
+                "pipeline_category": "short_tiktok",
+                "production_mode": "native",
+                "short_content_mode": "story_note",
+                "aspect_ratio": "9:16",
+                "target_duration_sec": 35,
+                "content_vibe": "vlog_genz",
+                "innovation_preset": "kinetic_pop",
+            }),
+        }
+        cat_line = f"Thể loại: Short-Vlog siêu hook ({dur}s · 9:16 · nhịp nonstop)"
+        cast_line = f"Nhân vật/giọng: {' · '.join(saved_cast_names) if saved_cast_names else 'Kế thừa cấu hình kênh'} (VieNeu cảm xúc)"
+        upgrade_line = "Nâng cấp: Cold-open 0–3s + Trailer montage + Auto style/palette + auto_mix nhân vật"
+    elif eff_goal == "viral_short":
+        rec = {
+            "pipeline_category": "short_tiktok",
+            "production_mode": "native",
+            "short_content_mode": "story_note",
+            "aspect_ratio": "9:16",
+            "target_duration_sec": 35,
+            "content_vibe": "vlog_genz",
+            "innovation_preset": "kinetic_pop",
+            "sticker_density": "meme",
+            "expressive_voice_mode": "vieneu",
+        }
+        alt = {
+            "label": "Short-Vlog 60s có chia chương",
+            "why": "Hợp khi muốn giữ nhiều diễn biến và tiếng cười gốc hơn.",
+            "options": _keep_allowed({
+                "pipeline_category": "long_vlog",
+                "production_mode": "native",
+                "aspect_ratio": "9:16",
+                "target_duration_sec": 60,
+                "content_vibe": "pov_comedy",
+                "pacing_preset": "nonstop",
+                "expressive_voice_mode": "vieneu",
+                "overview_enabled": True,
+            }),
+        }
+        cat_line = "Thể loại: Clip ngắn viral kể chuyện (35s · 9:16)"
+        cast_line = "Giọng đọc: VieNeu cảm xúc · Kinetic Pop + Sticker bắt trend"
+        upgrade_line = "Nâng cấp: Hook 3s chống lặp + nhịp giữ chân nhanh"
+    else:
+        vibe = str(prev.get("content_vibe") or "").strip()
+        if not vibe or vibe.startswith("shop_") or vibe == "learned_dna":
+            vibe = "pov_comedy"
+        aspect = str(prev.get("aspect_ratio") or "").strip()
+        if aspect not in ("9:16", "16:9", "both"):
+            aspect = "9:16" if portrait_cnt > landscape_cnt else "16:9"
+        dur = float(prev.get("target_duration_sec") or 120.0)
+        dur = max(60.0, min(1200.0, dur))
+        rec = {
+            "pipeline_category": "long_vlog",
+            "production_mode": "native",
+            "aspect_ratio": aspect,
+            "quality_preset": str(prev.get("quality_preset") or "4k") if str(prev.get("quality_preset") or "") in ("4k", "1080p", "auto_source") else "4k",
+            "target_duration_sec": dur,
+            "content_vibe": vibe,
+            "pacing_preset": str(prev.get("pacing_preset") or "nonstop") if str(prev.get("pacing_preset") or "") in ("auto", "chill", "balanced", "fast", "turbo", "nonstop") else "nonstop",
+            "expressive_voice_mode": "vieneu",
+            "speaker_badge_style": "auto_mix",
+            "title_style": "auto",
+            "subtitle_style": "auto",
+            "color_palette": "auto",
+            "overview_enabled": True,
+            "overview_mode": "trailer_montage",
+            "raw_speech_pops": "rich",
+            "sticker_density": str(prev.get("sticker_density") or "meme"),
+        }
+        alt_dur = 60 if dur > 90 else 120
+        alt = {
+            "label": f"Short-Vlog {alt_dur}s dọc 9:16" if alt_dur == 60 else "Vlog dài 120s đầy đủ chương",
+            "why": "Bản rút gọn tối ưu giữ chân TikTok/Reels." if alt_dur == 60 else "Giữ trọn nhiều khoảnh khắc & câu thoại gốc.",
+            "options": _keep_allowed({**rec, "aspect_ratio": "9:16" if alt_dur == 60 else aspect, "target_duration_sec": alt_dur}),
+        }
+        cat_line = f"Thể loại: Vlog chia chương ({int(round(dur))}s · {aspect} · {rec['quality_preset'].upper()})"
+        cast_line = f"Nhân vật/giọng: {' · '.join(saved_cast_names) if saved_cast_names else 'Dùng cấu hình project/kênh'} (tự giữ khi chạy)"
+        upgrade_line = "Nâng cấp: VieNeu cảm xúc · auto_mix nhân vật · Trailer montage · Auto title/sub/palette"
+
+    if note:
+        rec["creative_brief"] = note
+        rec["production_mode"] = "hybrid" if rec["pipeline_category"] == "long_vlog" else "native"
+
+    vibe_meta = style_dna.get_content_vibe_meta(rec["content_vibe"])
+    vibe_line = f"Vibe & Hook 3s: {vibe_meta.get('label', rec['content_vibe'])} — {vibe_meta.get('hook_3s') or 'Mở đầu trực tiếp vào điểm cao trào.'}"
+    review_summary = [cat_line, vibe_line, cast_line, upgrade_line]
+    if warnings:
+        review_summary.append("Lưu ý: " + " ".join(warnings))
+    return {
+        "project_id": pid,
+        "goal_selected": eff_goal,
+        "project_snapshot": {
+            "raw_clip_count": raw_clip_count,
+            "cached_total_sec": cached_total_sec,
+            "has_brand_brief": has_brand_brief,
+            "has_saved_longform_config": has_saved_longform_config,
+            "saved_cast_names": saved_cast_names,
+            "existing_outputs": existing_outputs,
+        },
+        "recommended_options": _keep_allowed(rec),
+        "alternative_option": alt,
+        "review_summary": review_summary,
+        "warnings": warnings,
+        "chat_instruction": "Trình bày gọn review_summary (tối đa 5 dòng) kèm 1 phương án phụ để người dùng chốt. Không hỏi thêm thông số kỹ thuật; khi người dùng chốt, gọi preview_production rồi start_production_job với recommended_options.",
+    }
 
 
 def review(api, args, images):

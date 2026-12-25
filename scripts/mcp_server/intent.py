@@ -42,6 +42,14 @@ def ui_choices():
 
 
 EXTRA.update(ui_choices())
+EXTRA.update({
+    "overview_mode": {"type": "string", "enum": ["trailer_montage", "hook_clip", "highlight_reel"]},
+    "overview_hook_style": {"type": "string", "enum": ["peak_moment", "question", "contrast"]},
+    "opening_catchphrase": TEXT(160),
+    "short_content_mode": {"type": "string", "enum": ["brand_brief", "story_note"]},
+    "disclaimer_enabled": {"type": "boolean"},
+    "disclaimer_text": TEXT(240),
+})
 
 
 def capabilities(api, provider):

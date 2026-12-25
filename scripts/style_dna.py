@@ -386,6 +386,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "✨ Theo Style DNA đã học (Mặc định · Không ghi đè)",
         "is_vlog": False,
         "cta_default": "Bấm giỏ hàng góc trái chốt liền nha.",
+        "hook_3s": "Mở thẳng vào chi tiết đắt giá hoặc câu hỏi ngược kỳ vọng đúng giọng kênh trong 3 giây đầu, bỏ chào hỏi rườm rà.",
+        "retention_rule": "Đổi nhịp thông tin mỗi 6–8 giây (vấn đề → bằng chứng hình ảnh → lợi ích thật) rồi chốt nhẹ đúng DNA kênh.",
         "prompt_hint": "",
     },
     "shop_koc_review": {
@@ -394,6 +396,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "is_vlog": False,
         "is_shop": True,
         "cta_default": "Mình có gắn sẵn ở giỏ hàng góc trái, bạn bấm xem ưu đãi nha.",
+        "hook_3s": "Mở bằng 1 cảm nhận thật bất ngờ hoặc nghi ngờ ban đầu khi mới cầm sản phẩm ('Thật sự bất ngờ sau khi test thử...').",
+        "retention_rule": "Mỗi 6–8 giây chỉ rõ 1 chi tiết quan sát được (chất liệu/mùi/độ hoàn thiện) xen 1 nhận xét công tâm trước khi dẫn về giỏ hàng.",
         "prompt_hint": "Phong cách KOC trải nghiệm thật tại nhà (TikTok Shop / Shopee Video): mở đầu bằng cảm nhận hoặc thắc mắc thực tế khi cầm sản phẩm, mô tả kết cấu/mùi hương/công dụng quan sát được một cách tự nhiên như chia sẻ với bạn bè, kết bằng lời gợi ý nhẹ nhàng bấm giỏ hàng góc trái. CẤM phóng đại quá đà hoặc dùng từ cấm chính sách.",
     },
     "shop_flash_deal": {
@@ -402,6 +406,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "is_vlog": False,
         "is_shop": True,
         "cta_default": "Bạn có thể bấm vào giỏ hàng để xem thông tin sản phẩm.",
+        "hook_3s": "Câu ngắn dứt khoát đánh vào giá trị hời đã xác nhận (hoặc điểm nổi bật nhất nếu brief chưa có giá) ngay giây 0–2.",
+        "retention_rule": "Nhịp dồn 5–6 giây/ý: Hook → 2 ưu điểm nhanh → lý do đáng xem ngay ở giỏ hàng; cấm bịa giảm giá/Freeship.",
         "prompt_hint": "Cách kể Săn Deal / Flash Sale dùng câu ngắn, nhịp nhanh, đưa ưu đãi lên đầu chỉ khi brief đã xác nhận. Khi brief chưa có ưu đãi, mở bằng thông tin nổi bật đã biết về sản phẩm rồi mời người xem xem thêm. Không thêm giá, phần trăm giảm, Freeship hay giới hạn số lượng.",
     },
     "shop_pain_solution": {
@@ -410,6 +416,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "is_vlog": False,
         "is_shop": True,
         "cta_default": "Ai đang gặp tình trạng này cứ bấm giỏ hàng góc trái tham khảo ngay nha.",
+        "hook_3s": "Gọi trúng 1 tình huống khó chịu ai cũng từng gặp ngay câu đầu tiên ('Cứ mỗi lần... là y như rằng...').",
+        "retention_rule": "Nỗi đau (0–4s) → khoét nhẹ sự bất tiện (4–8s) → giải pháp thực tế trong khung hình (8–22s) → CTA đúng đối tượng.",
         "prompt_hint": "Phong cách Nỗi đau → Giải pháp (Problem-Agitate-Solution) cho TikTok/Shopee: 3 giây đầu gọi đúng tình huống khó chịu người xem hay gặp (tóc khô xơ, gàu ngứa, da dầu, đồ lỉnh kỉnh...), sau đó giới thiệu sản phẩm như giải pháp tiện lợi thực tế, nêu cảm giác khác biệt khi dùng và dẫn mượt về giỏ hàng góc trái.",
     },
     "shop_compare_test": {
@@ -418,6 +426,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "is_vlog": False,
         "is_shop": True,
         "cta_default": "Kết quả rõ rệt vậy luôn, bấm giỏ hàng góc trái xem chi tiết sản phẩm nha.",
+        "hook_3s": "Mở bằng bài test/kèo so sánh trực quan ngay khung hình đầu ('Test trực tiếp xem khác biệt thật hay chỉ quảng cáo?').",
+        "retention_rule": "Giữ tò mò tới khoảnh khắc lộ kết quả ở 60–75% thời lượng clip, tả bằng chứng thấy tận mắt trước khi chốt CTA.",
         "prompt_hint": "Phong cách Test trực tiếp & So sánh trước/sau cho TikTok Shop / Shopee: tập trung vào bằng chứng trực quan trong khung hình (độ tạo bọt, độ mềm mượt, độ thấm nhanh, kích thước thực tế), giải thích ngắn gọn vì sao hiệu quả rồi chốt nhẹ về giỏ hàng góc trái. CẤM khẳng định như thuốc hay trị bệnh.",
     },
     "shop_beauty_clean": {
@@ -426,6 +436,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "is_vlog": False,
         "is_shop": True,
         "cta_default": "Link sản phẩm chính hãng mình để gọn ở giỏ hàng góc trái nhé.",
+        "hook_3s": "Mở bằng cảm giác thẩm mỹ/kết cấu cận cảnh tinh tế (giọt serum, bọt mịn, thiết kế chai) kèm 1 câu ngắn giàu hình ảnh.",
+        "retention_rule": "Nhịp mượt 7–9 giây/ý: giác quan/kết cấu → trải nghiệm routine thực tế → điểm cộng nhẹ nhàng → CTA thanh lịch.",
         "prompt_hint": "Phong cách Beauty & Lifestyle tinh tế, sạch sang: câu chữ mượt mà, nhấn vào cảm giác dễ chịu, mùi hương thư giãn, thiết kế chai lọ đẹp mắt và routine chăm sóc bản thân hằng ngày, kết nhẹ nhàng dẫn về giỏ hàng góc trái. Không ồn ào, không sến.",
     },
     "shop_truth_bomb": {
@@ -434,6 +446,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "is_vlog": False,
         "is_shop": True,
         "cta_default": "Mình gắn sẵn link chính hãng ở giỏ hàng góc trái để bạn kiểm tra kỹ trước khi đặt nha.",
+        "hook_3s": "Chặn lướt bằng cảnh báo thật ('Đừng vội mua... nếu chưa kiểm tra điểm này' hoặc 'Sự thật ít ai nói về...').",
+        "retention_rule": "Giữ Open Loop về 'điểm cần biết' tới giữa clip, giải đáp bằng bằng chứng khung hình rồi xử lý 1 băn khoăn trước CTA.",
         "prompt_hint": "Phong cách Vạch Trần / Cảnh Báo Thật (Truth-Bomb Hook) cho TikTok Shop: 3 giây đầu đánh thẳng tâm lý sợ mua hớ ('Đừng vội mua... nếu chưa biết điều này' hoặc 'Sự thật ít ai nói về...'), sau đó chứng minh bằng chi tiết thật trong khung hình (chất liệu, kết cấu, độ hoàn thiện), xử lý 1 băn khoăn phổ biến của người mua rồi chỉ rõ giỏ hàng góc trái. Chỉ nêu giá/ưu đãi nếu brief xác nhận; CẤM phóng đại hay từ cấm chính sách.",
     },
     "shop_result_first": {
@@ -442,6 +456,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "is_vlog": False,
         "is_shop": True,
         "cta_default": "Món này mình để gọn trong giỏ hàng góc trái màn hình, bấm xem thử và follow kênh để đón thêm đồ hay nha.",
+        "hook_3s": "Đưa ngay thành quả/cảnh trước-sau ấn tượng nhất lên giây 0–3 trước khi giới thiệu tên sản phẩm.",
+        "retention_rule": "Kết quả (0–3s) → tua ngược cách dùng siêu gọn (4–18s) → 1 điểm xác nhận từ brief → chốt giỏ hàng + rủ follow.",
         "prompt_hint": "Phong cách Result-First (Đưa Kết Quả Lên Giây 0–3) cho TikTok Shop: mở màn khoe ngay thành quả/trải nghiệm rõ rệt nhất trong khung hình để giữ chân người xem, sau đó lật ngược lại cách dùng nhanh gọn ('Show, don't tell'), nhấn 1–2 ưu điểm xác nhận từ brief và chốt mượt về giỏ hàng góc trái + rủ follow xem thêm review thật. CẤM bịa thông số hay công dụng y tế.",
     },
     "outdoor_picnic": {
@@ -449,6 +465,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🏕️ Dã ngoại / Camping / Picnic (Thiên nhiên & Nhật ký)",
         "is_vlog": True,
         "cta_default": "Lưu lại cuối tuần rủ hội bạn đi chill ngay nha.",
+        "hook_3s": "Mở bằng khung cảnh đắt giá nhất hoặc 1 pha dở khóc dở cười khi dựng trại/chuẩn bị đồ ngay giây 0–3.",
+        "retention_rule": "Mỗi 15–20s neo 1 khoảnh khắc giác quan (nắng/gió/món nướng) kèm chuyển tiếp nhẹ sang chặng sau.",
         "prompt_hint": "Phong cách vlog dã ngoại, camping, picnic ngoài trời: giọng kể tự nhiên, thư giãn, bám sát chi tiết dựng trại, ánh nắng, đồ ăn và khoảnh khắc cùng bạn bè; CẤM văn sến (như 'hòa mình vào thiên nhiên', 'chữa lành tâm hồn'). TUYỆT ĐỐI KHÔNG nhắc giỏ hàng, chốt đơn hay freeship.",
     },
     "travel_vlog": {
@@ -456,6 +474,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "✈️ Du lịch / Travel Vlog (Khám phá & Trải nghiệm thật)",
         "is_vlog": True,
         "cta_default": "Lưu lại lịch trình này cho chuyến đi sắp tới nha.",
+        "hook_3s": "Flash-forward tới cảnh đẹp nhất/bất ngờ nhất chuyến đi kèm 1 con số hoặc mẹo thực tế giữ chân người xem.",
+        "retention_rule": "Mỗi chương chốt 1 nhận xét thật (đáng đi/cần né) và nhá nhẹ điểm đến tiếp theo để giữ người xem tới cuối.",
         "prompt_hint": "Phong cách travel vlog hiện đại thực tế: mở đầu bằng ấn tượng đầu tiên khi đặt chân tới nơi, đi qua trải nghiệm thật từng chặng, xen kẽ góc chụp đẹp và mẹo đi lại hữu ích; CẤM văn sến hay sáo rỗng ('bức tranh thủy mặc', 'hành trình tìm lại chính mình', 'quên hết âu lo'). TUYỆT ĐỐI KHÔNG nhắc giỏ hàng, chốt đơn hay bán hàng.",
     },
     "vlog_genz": {
@@ -463,6 +483,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "⚡ Vlog GenZ · Vui tươi (Không sến)",
         "is_vlog": True,
         "cta_default": "Thấy ổn áp thì thả tim lưu lại bữa nào đi thử nha.",
+        "hook_3s": "Thả thẳng câu cảm thán đời thường hoặc tình huống lầy lội ngay giây 0, tuyệt đối không chào hỏi dài dòng.",
+        "retention_rule": "Nhịp nhanh 10–14s đổi 1 ý/góc nhìn, xen câu ngắn 2–5 từ tung hứng và giữ 1 kèo nhỏ tới cuối clip.",
         "prompt_hint": "Phong cách Vlog GenZ vui tươi, năng lượng tự nhiên kiểu kể chuyện với bạn thân: câu ngắn gọn gãy gọn, nhận xét thật và có duyên từ chi tiết thấy trong ảnh, thỉnh thoảng pha nhẹ 1 chút hài thực tế; CẤM TUYỆT ĐỐI văn sến thơ mộng sáo rỗng ('chữa lành', 'thanh xuân rực rỡ', 'lắng đọng') và KHÔNG nhồi tiếng lóng lố lăng hay bán hàng/giỏ hàng.",
     },
     "food_cafe": {
@@ -470,6 +492,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🍜 Ẩm thực / Cafe / Chill (Review không gian & hương vị)",
         "is_vlog": True,
         "cta_default": "Lưu lại địa điểm này cho cuối tuần hẹn hò nhé.",
+        "hook_3s": "Đưa cận cảnh món/ly nước ngon mắt nhất lên giây 0–3 kèm 1 nhận xét vị giác thật bất ngờ hoặc hơi khó tính.",
+        "retention_rule": "Mỗi 12–16s có 1 chi tiết kết cấu/mùi vị + 1 điểm cộng/trừ thật để người xem chờ chốt điểm cuối clip.",
         "prompt_hint": "Phong cách food/cafe vlog chân thật: tả rõ kết cấu món ăn, độ nóng giòn/béo ngọt, không gian ánh sáng và điểm cộng/trừ thực tế như chia sẻ với bạn thân; CẤM sáo rỗng 'mỹ vị nhân gian' hay nhắc giỏ hàng/chốt đơn.",
     },
     "daily_story": {
@@ -477,6 +501,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "📖 Daily Vlog / Storytelling (Tâm sự & Đời sống)",
         "is_vlog": True,
         "cta_default": "Còn bạn, dạo này bạn thường làm gì để xả hơi nè.",
+        "hook_3s": "Mở bằng 1 chi tiết nhỏ rất đời khiến người xem gật gù đồng cảm ngay 3 giây đầu ('Có ai giống mình không...').",
+        "retention_rule": "Kể mạch lạc đầu-giữa-cuối, mỗi 15–20s thêm 1 chuyển biến nhỏ trong ngày và kết bằng câu hỏi mở ấm áp.",
         "prompt_hint": "Phong cách daily vlog storytelling đời thường, ấm áp, kể có đầu có đuôi xoay quanh việc đang làm trong khung hình; CẤM viết triết lý sến súa hay nhắc giỏ hàng, bán hàng.",
     },
     "creative_internet": {
@@ -484,6 +510,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🌐 Tự do Sáng tạo (Style Vlog/Trend trên mạng)",
         "is_vlog": True,
         "cta_default": "Thấy hay thì thả tim và lưu video lại nha.",
+        "hook_3s": "Mở bằng 1 nghịch lý hoặc góc nhìn ngược đời gây tò mò ngay giây 0–3 ('Ai bảo... là nhàm chán?').",
+        "retention_rule": "Pattern interrupt mỗi 10–14s bằng so sánh vui, cú bẻ lái nhỏ và payoff rõ ràng ở cuối clip.",
         "prompt_hint": "Phong cách sáng tạo tự do theo trend mạng xã hội: câu hook tò mò, góc nhìn mới mẻ, năng lượng tích cực, không rập khuôn bán hàng hay giỏ hàng.",
     },
     "detective_mystery": {
@@ -491,6 +519,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🕵️ Thám tử điều tra (Soi manh mối, bí ẩn)",
         "is_vlog": True,
         "cta_default": "Bạn có phát hiện manh mối nào khác không, bình luận bên dưới nhé.",
+        "hook_3s": "Mở bằng 1 nghi vấn/manh mối cụ thể soi được trong khung hình ('Khoan đã, có ai để ý chi tiết lạ này không?').",
+        "retention_rule": "Rải manh mối #1 → #2 theo từng chương, giữ đáp án tới phút cuối rồi rủ người xem phá án ở comment.",
         "prompt_hint": "Nhập vai Thám tử điều tra / Phá án: soi từng chi tiết nhỏ trong khung hình như tìm manh mối, đặt câu hỏi bí ẩn kích thích tò mò, giọng điệu trinh thám lôi cuốn. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
     "pov_comedy": {
@@ -498,6 +528,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "😂 POV Hài hước dí dỏm (Bình luận duyên dáng)",
         "is_vlog": True,
         "cta_default": "Tag ngay đứa bạn thân vào xem đoạn này đi nha.",
+        "hook_3s": "Thả thẳng câu đối đáp cà khịa hoặc khoảnh khắc lật kèo/đếm ngược tới giờ G ngay giây 0–3.",
+        "retention_rule": "Setup tự tin → lật kèo cà khịa mỗi 10–15s, chốt callback nhắc lại chi tiết đầu clip ở chương cuối.",
         "prompt_hint": "Phong cách POV hài hước, tự thoại dí dỏm, phản ứng bất ngờ hoặc châm biếm nhẹ nhàng đầy duyên dáng trước các tình huống trong khung hình. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
     "field_report": {
@@ -505,6 +537,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🎙️ Phóng sự hiện trường (Kịch tính, dứt khoát)",
         "is_vlog": True,
         "cta_default": "Theo dõi để cập nhật những thước phim hiện trường tiếp theo.",
+        "hook_3s": "Bản tin nóng ngay giây 0: mốc thời gian + tình huống căng đang diễn ra trước ống kính.",
+        "retention_rule": "Câu ngắn dứt khoát, cập nhật diễn biến mới mỗi 12–15s và kết bằng 1 câu tổng kết sắc gọn.",
         "prompt_hint": "Phong cách phóng viên hiện trường / phim tài liệu kịch tính: câu văn ngắn gọn, dứt khoát, mở đầu gây tò mò mạnh và dẫn dắt mạch lạc. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
     "cinematic_deep": {
@@ -512,6 +546,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🎬 Điện ảnh sâu lắng (Tự sự giàu cảm xúc)",
         "is_vlog": True,
         "cta_default": "Lưu lại khoảnh khắc bình yên này nhé.",
+        "hook_3s": "Mở bằng 1 câu tự sự ngắn đắt giá chạm cảm xúc trên khung hình đẹp nhất, chừa nhịp thở 1–2s cho âm gốc.",
+        "retention_rule": "Nhịp chậm rãi giàu hình ảnh thật, tránh lặp ý và tránh từ hài/nóng; kết bằng dư âm đọng lại.",
         "prompt_hint": "Phong cách điện ảnh tự sự sâu lắng, giàu chất thơ và cảm xúc, câu văn tinh tế như lời dẫn phim. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
     "couple_podcast": {
@@ -519,6 +555,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🎙️ Podcast Trò Chuyện (2 người tâm sự, tung hứng sâu)",
         "is_vlog": True,
         "cta_default": "Bạn thường kể chuyện đi chơi với ai giống tụi mình không?",
+        "hook_3s": "Mở bằng 1 câu hỏi đời thường bất ngờ từ nhân vật A để B bật ra phản ứng thật ngay giây đầu.",
+        "retention_rule": "Giữ nhịp hỏi-đáp tự nhiên 2 góc nhìn khác nhau, mỗi 15–20s mở 1 lát cắt cảm nhận mới đầy gần gũi.",
         "prompt_hint": "Phong cách Podcast trò chuyện ấm áp, gần gũi: hai người ngồi ôn lại từng khoảnh khắc trong clip, hỏi cảm nhận thật, trêu nhẹ và chia sẻ góc nhìn riêng đầy đời thường. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
     "couple_debate": {
@@ -526,6 +564,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "⚖️ Tranh Luận / Cà Khịa Cặp Đôi (1 khen 1 bóc phốt)",
         "is_vlog": True,
         "cta_default": "Bạn đứng phe nào trong pha tranh luận này, bình luận nha!",
+        "hook_3s": "Đặt thẳng kèo bất đồng quan điểm giữa 2 người ngay giây 0–3 ('Một bên chấm 10 điểm, một bên đòi trừ nửa!').",
+        "retention_rule": "Tung bằng chứng phản biện luân phiên A↔B mỗi 10–14s, chốt clip bằng câu hỏi chia phe kích thích comment.",
         "prompt_hint": "Phong cách tranh luận hài hước duyên dáng: một người khen hết lời / lạc quan, người kia phản biện thực tế / chấm điểm gắt nhưng vẫn vui vẻ thân tình. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
     "rpg_quest": {
@@ -533,6 +573,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🎮 Nhiệm Vụ Game / Sinh Tồn (Quest & Boss ẩn)",
         "is_vlog": True,
         "cta_default": "Theo dõi để mở khóa màn chơi ở tập kế tiếp nha!",
+        "hook_3s": "Thông báo nhận nhiệm vụ + mức độ nguy hiểm/phần thưởng ngay giây 0–3 ('Quest hôm nay: sống sót qua...').",
+        "retention_rule": "Mỗi chương là 1 ải nhỏ có thử thách/vật phẩm/chỉ số năng lượng, nhá 'Boss cuối' để giữ chân tới cuối.",
         "prompt_hint": "Biến chuyến đi thành màn chơi game sinh tồn / nhập vai: mỗi chặng là một Quest có mục tiêu, vật phẩm, chỉ số năng lượng và thử thách bất ngờ ('Boss ẩn'). TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
     "movie_recap": {
@@ -540,6 +582,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "📺 Review Phim Kịch Tính (Tóm tắt triệu view)",
         "is_vlog": True,
         "cta_default": "Đón xem hồi kết tập sau xem cặp đôi có vượt ải không nhé!",
+        "hook_3s": "Mở thẳng vào cảnh cao trào éo le nhất như trailer bom tấn rồi tua lại nguyên nhân.",
+        "retention_rule": "Dùng nhịp 'Nhưng mà...' / 'Không ngờ...' có tiết chế mỗi 12–16s để tạo bước ngoặt liên tục tới cú lật cuối.",
         "prompt_hint": "Phong cách Tóm tắt phim TikTok kịch tính: kể chuyện đời thường như phim bom tấn có tình huống éo le, bước ngoặt bất ngờ và nhịp dẫn cuốn hút liên tục. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
     "docu_natgeo": {
@@ -547,6 +591,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🌍 Phim Tài Liệu Khám Phá (Nghiêm túc hài duyên)",
         "is_vlog": True,
         "cta_default": "Lưu lại tư liệu thực địa thú vị này nhé.",
+        "hook_3s": "Giọng thuyết minh thực địa nghiêm túc quá mức trước 1 tình huống đời thường hài hước ngay giây 0–3.",
+        "retention_rule": "Quan sát sắc nét → phân tích hành vi 'độc lạ' từng chặng → kết luận khách quan gây cười trí tuệ.",
         "prompt_hint": "Phong cách phim tài liệu khám phá kiểu National Geographic nhưng 'nghiêm túc quá mức' cho chuyện đời thường, tạo nét hài trí tuệ tinh tế. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
     "retro_nostalgia": {
@@ -554,6 +600,8 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🎞️ Hoài Niệm Phim Nhựa (Mộc mạc, giữ kỷ niệm)",
         "is_vlog": True,
         "cta_default": "Giữ lại thước phim kỷ niệm này để mai sau xem lại nhé.",
+        "hook_3s": "Mở bằng 1 câu gợi ký ức gần gũi ('Mốt nhìn lại đoạn này chắc sẽ nhớ lắm...') trên nền âm gốc tự nhiên.",
+        "retention_rule": "Kể chậm, chọn 1–2 chi tiết thật đáng nhớ mỗi chương và nhường khoảng thở cho tiếng cười gốc.",
         "prompt_hint": "Phong cách hoài niệm phim nhựa mộc mạc, lời bình chậm rãi tinh tế như viết nhật ký gửi tương lai, nhường không gian cho tiếng cười và âm thanh gốc. TUYỆT ĐỐI KHÔNG nhắc giỏ hàng hay bán hàng.",
     },
 }

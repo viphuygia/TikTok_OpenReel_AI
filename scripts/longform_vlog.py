@@ -1304,7 +1304,43 @@ HOOK_FORMULAS: tuple[tuple[str, str], ...] = (
         "cold_banter",
         "ĐỐI ĐÁP NGAY GIÂY 0: Mở thẳng bằng 1 câu hỏi xoáy hoặc cà khịa giữa 2 nhân vật trước khi nói tới bối cảnh.",
     ),
+    (
+        "sensory_immersion",
+        "GIÁC QUAN TRỰC TIẾP: Mở 3 giây đầu bằng chi tiết hình ảnh/âm thanh/mùi vị đắt giá nhất ngay khung hình để kéo người xem nhập cuộc tức thì.",
+    ),
+    (
+        "mystery_question",
+        "CÂU HỎI BÍ ẨN / NGHI VẤN: Mở bằng 1 chi tiết lạ hoặc thắc mắc cụ thể thấy trong clip khiến người xem phải ở lại chờ lời giải.",
+    ),
+    (
+        "relatable_confession",
+        "THÚ NHẬN ĐỒNG CẢM: Mở bằng 1 câu chia sẻ thật đời thường chạm đúng cảm xúc người xem ('Có những hôm...' / 'Lúc đó mới thấy...').",
+    ),
+    (
+        "stakes_challenge",
+        "KÈO THỬ THÁCH / RỦI RO: Mở bằng mục tiêu rõ ràng + cái giá nếu fail ngay 3 giây đầu để giữ tension xuyên suốt.",
+    ),
 )
+
+
+VIBE_HOOK_POOL: dict[str, tuple[str, ...]] = {
+    "pov_comedy": ("flash_forward", "cold_banter", "ranking", "countdown"),
+    "vlog_genz": ("flash_forward", "cold_banter", "ranking", "stakes_challenge"),
+    "creative_internet": ("mystery_question", "ranking", "flash_forward", "stakes_challenge"),
+    "daily_story": ("relatable_confession", "sensory_immersion", "flash_forward"),
+    "detective_mystery": ("mystery_question", "flash_forward", "ranking", "countdown"),
+    "field_report": ("countdown", "stakes_challenge", "mystery_question", "flash_forward"),
+    "movie_recap": ("flash_forward", "mystery_question", "stakes_challenge", "ranking"),
+    "travel_vlog": ("sensory_immersion", "flash_forward", "ranking", "relatable_confession"),
+    "outdoor_picnic": ("sensory_immersion", "relatable_confession", "flash_forward"),
+    "food_cafe": ("sensory_immersion", "ranking", "relatable_confession", "mystery_question"),
+    "cinematic_deep": ("relatable_confession", "sensory_immersion", "flash_forward"),
+    "retro_nostalgia": ("relatable_confession", "sensory_immersion", "flash_forward"),
+    "docu_natgeo": ("mystery_question", "sensory_immersion", "ranking"),
+    "couple_podcast": ("cold_banter", "relatable_confession", "mystery_question"),
+    "couple_debate": ("cold_banter", "stakes_challenge", "ranking", "flash_forward"),
+    "rpg_quest": ("stakes_challenge", "countdown", "flash_forward", "ranking"),
+}
 
 
 POV_ANGLES: tuple[tuple[str, str], ...] = (
@@ -1349,16 +1385,21 @@ def _record_creative_key(bucket: str, key_val: str, max_items: int = 6) -> None:
 
 
 def pick_hook_formula(content_vibe: str = "", seed: str = "") -> tuple[str, str]:
-    """Rotate opening hook formulas; avoids last 3 used formulas when seed is empty."""
+    """Rotate opening hook formulas matched to vibe tone; avoids last 3 used formulas when seed is empty."""
     import hashlib as _hf
+    vibe_k = str(content_vibe or "").strip().lower()
+    allowed_ids = VIBE_HOOK_POOL.get(vibe_k)
+    candidates = [item for item in HOOK_FORMULAS if item[0] in allowed_ids] if allowed_ids else list(HOOK_FORMULAS)
+    if not candidates:
+        candidates = list(HOOK_FORMULAS)
     explicit_seed = str(seed or "").strip()
     eff_seed = explicit_seed or str(time.time_ns())
-    key = f"{str(content_vibe or '').strip().lower()}|{eff_seed}"
+    key = f"{vibe_k}|{eff_seed}"
     digest = int(_hf.md5(key.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
     if explicit_seed:
-        return HOOK_FORMULAS[digest % len(HOOK_FORMULAS)]
+        return candidates[digest % len(candidates)]
     recent = set(_load_recent_creative_keys("hooks")[-3:])
-    pool = [item for item in HOOK_FORMULAS if item[0] not in recent] or list(HOOK_FORMULAS)
+    pool = [item for item in candidates if item[0] not in recent] or candidates
     chosen = pool[digest % len(pool)]
     _record_creative_key("hooks", chosen[0])
     return chosen
@@ -3695,6 +3736,19 @@ def generate_longform_chapter_script(
     else:
         extra_teaser_rules += (
             "- RETENTION & FOLLOW GROWTH (VLOG DÀI): Mở đầu bằng Open Loop rõ ràng; cuối mỗi chương dẫn tò mò mượt sang chương sau; câu kết Chương cuối khéo léo để lại 1 câu hỏi gợi comment hoặc lời hẹn tự nhiên kéo Follow cho kênh (KHÔNG sến, KHÔNG bán hàng).\n"
+        )
+    _vibe_hook_3s = str(vibe_meta.get("hook_3s") or "").strip()
+    _vibe_ret_rule = str(vibe_meta.get("retention_rule") or "").strip()
+    if _vibe_hook_3s:
+        extra_teaser_rules += f"- HOOK 0–3S ĐÚNG VIBE ({content_vibe}): {_vibe_hook_3s}\n"
+    if _vibe_ret_rule:
+        extra_teaser_rules += f"- NHỊP GIỮ CHÂN ĐÚNG VIBE ({content_vibe}): {_vibe_ret_rule}\n"
+    if n_chap >= 2:
+        _calm_bridge = str(content_vibe or "").strip() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo", "outdoor_picnic", "couple_podcast")
+        extra_teaser_rules += (
+            "- CẦU NỐI TÒ MÒ GIỮA CÁC CHƯƠNG (CURIOSITY BRIDGE): Cuối mỗi chương chưa phải chương kết phải khép bằng 1 câu gợi mở tự nhiên sang chặng sau "
+            + ("(nhẹ nhàng, tinh tế, không giật gân)." if _calm_bridge else "(nhá nhẹ pha bất ổn/twist kế tiếp để người xem không lướt đi).")
+            + "\n"
         )
     extra_teaser_rules += (
         f"- CÔNG THỨC MỞ BÀI KHÁC BIỆT (`{_hook_key}`): {_hook_guide}\n"

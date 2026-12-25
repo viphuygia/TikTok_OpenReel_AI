@@ -174,3 +174,49 @@ class DirectorTests(unittest.TestCase):
         self.assertEqual(managed.clean({"api_key":"private","total_tokens":8,"key_selling_points":"ok"}),
                          {"total_tokens":8,"key_selling_points":"ok"})
         self.assertNotIn("sk-123456789",managed.clean("detail sk-123456789"))
+
+    def test_propose_production_plan_and_new_options(self):
+        # 1. Tool visibility respects projects scope
+        settings_no_proj = dict(self.b.settings, projects=False)
+        rpc_no_proj = managed.dispatcher(api, settings_no_proj, self.b.propose, None, self.b)
+        names_no_proj = {t["name"] for t in rpc_no_proj.handle_message({"jsonrpc":"2.0","id":1,"method":"tools/list"})["result"]["tools"]}
+        self.assertNotIn("propose_production_plan", names_no_proj)
+
+        # 2. Saved longform_config cast + style is inherited and returned cleanly
+        (self.ws/"longform_config.json").write_text(json.dumps({
+            "content_vibe": "pov_comedy",
+            "aspect_ratio": "16:9",
+            "target_duration_sec": 120,
+            "speaker_a_name": "Nhu",
+            "speaker_b_name": "Huy",
+            "voice_preset": "edge_hoaimy_koc",
+            "secondary_voice_preset": "edge_namminh_review",
+            "dual_voice_mode": "dialogue",
+            "opening_catchphrase": "Chao may dua nha!",
+            "overview_mode": "trailer_montage",
+            "overview_hook_style": "peak_moment",
+            "disclaimer_enabled": True,
+        }, ensure_ascii=False), encoding="utf-8")
+        res = self.call("propose_production_plan", project_id="demo", goal="auto")
+        self.assertEqual(res["goal_selected"], "long_vlog")
+        self.assertEqual(res["project_snapshot"]["saved_cast_names"], ["Nhu", "Huy"])
+        self.assertTrue(1 <= len(res["review_summary"]) <= 5)
+        self.assertIn("alternative_option", res)
+        rec = res["recommended_options"]
+        # 3. Recommended options validate cleanly in preview_production & inherit project cast
+        prev_res = self.call("preview_production", project_id="demo", options=rec)
+        self.assertEqual(prev_res["settings"]["speaker_a_name"], "Nhu")
+        self.assertEqual(prev_res["settings"]["speaker_b_name"], "Huy")
+        self.assertEqual(prev_res["settings"]["overview_mode"], "trailer_montage")
+        # 4. New schema fields validate cleanly and exist in catalog.SAFE
+        for f in ("overview_mode", "overview_hook_style", "opening_catchphrase", "disclaimer_enabled", "disclaimer_text"):
+            self.assertIn(f, catalog.SAFE)
+        managed.validate_options({
+            "pipeline_category": "short_tiktok",
+            "short_content_mode": "brand_brief",
+            "overview_mode": "hook_clip",
+            "overview_hook_style": "question",
+            "opening_catchphrase": "Khoan dung luot!",
+            "disclaimer_enabled": False,
+            "disclaimer_text": "Chi mang tinh giai tri",
+        })

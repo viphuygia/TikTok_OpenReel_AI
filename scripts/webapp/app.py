@@ -3836,7 +3836,12 @@ def _build_three_option_planner_prompt(
 ) -> str:
     target_words, min_words, target_sents = compute_target_word_budget(target_dur)
     vibe = _short_workshop_vibe(short_content_mode, content_vibe)
-    direction = f"=== CÁCH KỂ CHO VIDEO NÀY ===\n{vibe['prompt_hint']}\n\n" if vibe.get("prompt_hint") else ""
+    _dir_parts = [p for p in (
+        vibe.get("prompt_hint"),
+        f"Hook 0–3s bắt buộc: {vibe['hook_3s']}" if vibe.get("hook_3s") else "",
+        f"Nhịp giữ chân: {vibe['retention_rule']}" if vibe.get("retention_rule") else "",
+    ) if p]
+    direction = f"=== CÁCH KỂ CHO VIDEO NÀY ===\n" + "\n".join(_dir_parts) + "\n\n" if _dir_parts else ""
     clip_rule = (
         "- Người dùng đang BẬT khóa bảo vệ Clips: không cần thay đổi cấu trúc clip có sẵn, vẫn gợi ý 3–4 `callouts` theo giây để hiển thị nhãn đa sắc.\n"
         if preserve_clips

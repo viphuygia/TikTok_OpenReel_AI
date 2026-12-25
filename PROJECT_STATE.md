@@ -1,7 +1,21 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-25 · **4 Trụ cột Siêu Nâng Cấp (Chống lặp sáng tạo · Conversion Gate · Visual Grounding · Auto-Enrich Sticker)**: Xoay vòng không lặp cho `pick_hook_formula`/`pick_pov_angle` và `pick_short_creative_pack`; thêm `audit_short_conversion_script()` tự bổ sung CTA giỏ hàng góc trái; nạp lời thoại gốc & Visual Grounding cho AI; tự điền Lottie sticker khớp ngữ cảnh tiếng Việt cho Short-Form và mở rộng `fallbackStems` từ 6 lên 16 stem xoay theo tiêu đề.
+> **Cập nhật lần cuối:** 2026-12-25 · **MCP 2.8 "Review & Chốt" + Đồng bộ & Tối ưu Viral 24 Vibe**: Thêm công cụ chỉ đọc `propose_production_plan` (gợi ý gọn ≤5 dòng + 1 phương án phụ), tự kế thừa dàn cast/cấu hình `longform_config.json` khi `resolve()` long_vlog, đồng bộ 6 trường công khai (`overview_mode`, `overview_hook_style`, `opening_catchphrase`, `short_content_mode`, `disclaimer_enabled`, `disclaimer_text`); bổ sung `hook_3s` & `retention_rule` cho đủ 24/24 vibe, mở rộng `HOOK_FORMULAS` (4→8) + `VIBE_HOOK_POOL` (16/16 vibe Vlog) + Curiosity Bridge giữa chương, và bổ sung `shop_truth_bomb`/`shop_result_first` vào `shortStyleSuggestions` & `galleryVibeShortLabel`.
+
+---
+
+## MCP 2.8 · Luồng "Review & Chốt" Cho ChatGPT + Đồng Bộ 24 Vibe
+
+- **MCP `propose_production_plan` (`scripts/mcp_server/production.py`, `managed.py`, `catalog.py`, `intent.py`):**
+  - Công cụ chỉ đọc (`projects=True`, không cần `control`): tự đọc clip thô, cache độ dài/tỉ lệ, `brand_brief.json`, `longform_config.json` đã lưu và trả `recommended_options` + `alternative_option` + `review_summary` (tối đa 5 dòng tiếng Việt) để người dùng chỉ cần **Review & Chốt** qua chat rồi mới chạy `preview_production` → `start_production_job`.
+  - Cập nhật `production.resolve()` cho `long_vlog` tự kế thừa cấu hình riêng của project (`voice_preset`, `secondary_voice_preset`, `dual_voice_mode`, `speaker_*`, `dialogue_guests`, `opening_catchphrase`, `photo_cards`, `overview_mode`, `overview_hook_style`, `disclaimer_*`, `content_vibe`, `aspect_ratio`, `quality_preset`, `target_duration_sec`, `pacing_preset`, `speaker_badge_style`, `expressive_voice_mode`, `raw_speech_pops`) khi không truyền trong `opts`; tự loại `dialogue_guests` kế thừa nếu `opts` tắt chế độ đối thoại hoặc thiếu giọng phụ khác giọng chính.
+  - Đồng bộ schema công khai `catalog.SAFE`, `managed.FIELDS`, `intent.EXTRA` (`overview_mode`, `overview_hook_style`, `opening_catchphrase`, `short_content_mode`, `disclaimer_enabled`, `disclaimer_text`), nâng `schema_version` lên `"2.8"` và cập nhật `TOPICS["workflow.long"]`, `workflow.short`, `changelog`.
+- **Đồng bộ 24 Vibe & Tối ưu Hook/Viral (`scripts/style_dna.py`, `scripts/longform_vlog.py`, `scripts/webapp/app.py`, `scripts/webapp/static/index.html`):**
+  - Thêm `hook_3s` và `retention_rule` đặc thù đúng sắc thái cho toàn bộ **24/24 vibe** trong `CONTENT_VIBE_PRESETS`; nối thẳng vào prompt short-form (`_build_three_option_planner_prompt`) và long-form (`extra_teaser_rules`), đồng thời tự hiển thị trong `get_app_knowledge(topic="vibes")`.
+  - Mở rộng `HOOK_FORMULAS` từ **4 → 8** công thức (`sensory_immersion`, `mystery_question`, `relatable_confession`, `stakes_challenge`), thêm `VIBE_HOOK_POOL` phủ đủ **16/16 vibe Vlog**, cập nhật `pick_hook_formula()` lọc theo pool đúng tone trước khi xoay vòng chống lặp, và thêm quy tắc **Curiosity Bridge / Open Loop** giữa các chương.
+  - Bổ sung `shop_truth_bomb` và `shop_result_first` vào `shortStyleSuggestions` và `galleryVibeShortLabel` trong `scripts/webapp/static/index.html`.
+- **Kiểm thử:** `node --check` pass (`0`), `scripts/test_pipeline_smoke.py` pass **31/31** (thêm `test_all_24_vibes_synced_with_hooks_and_ui`), `scripts/test_mcp_v2.py` + `scripts/test_mcp21.py` pass **72/72** (thêm `test_propose_production_plan_and_new_options`, cập nhật đếm read-only tool `44→45` / `61→62`).
 
 ---
 

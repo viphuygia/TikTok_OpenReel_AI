@@ -74,7 +74,7 @@ FIELDS = set(OPTIONS) | set("""
     series_ep_total duration_sec size_mb width height voice_preset secondary_voice_preset dual_voice_mode dialogue_cast_balance expressive_voice_mode
     pacing_preset subtitle_style subtitle_lang face_blur_enabled plate_blur_enabled clip_audio_mode opening_catchphrase raw_speech_pops
     bgm_volume codex_model codex_effort ai_provider_fallback sticker_density speaker_badge_style
-    title_style color_palette auto_render_360p
+    title_style color_palette auto_render_360p overview_mode overview_hook_style short_content_mode disclaimer_enabled
 """.split())
 
 
@@ -336,6 +336,12 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                 return intent.preflight(timeline,script)
             add("get_narration_windows","Ước lượng lượt thoại trên snapshot cũ cùng nguồn. Không chạy AI hay render.",
                 {**catalog.PROJECT,"plan":{"type":"object"},"output_name":catalog.TEXT},estimate)
+        add("propose_production_plan","Gợi ý gọn 1 phương án tối ưu Hook/Viral + 1 phương án phụ để người dùng Review & Chốt nhanh qua chat (chỉ đọc).",
+            {**catalog.PROJECT,
+             "goal":{"type":"string","enum":["auto","viral_short","affiliate_shop","short_vlog","long_vlog"]},
+             "note":{"type":"string","minLength":1,"maxLength":1200}},
+            lambda a: production.propose(api,a["project_id"],a,allowed_options=options),
+            optional={"goal","note"})
         def preview(a):
             validate_options(a["options"])
             if "pipeline_category" not in a["options"] or set(a["options"])-options.keys():
