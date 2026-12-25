@@ -6073,6 +6073,7 @@ def build_longform_voice_and_srt(
     voice_started = time.monotonic()
     global_blk_idx = 0
     synthesized_blocks: list[dict[str, Any]] = []
+    _fast_vibe = str(pacing_preset or "").strip().lower() == "nonstop" or str(content_vibe or "").strip().lower() in ("pov_comedy", "vlog_genz")
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_p = Path(tmpdir)
         for ch_pos, ch in enumerate(chapters_all, start=1):
@@ -6166,7 +6167,6 @@ def build_longform_voice_and_srt(
                         pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
                         if len(pcm_1d) >= 300:
                             if len(slot_cfgs) > 1 or slot_cfgs[use_slot]["engine"] == "f5_tts":
-                                _fast_vibe = str(pacing_preset or "").strip().lower() == "nonstop" or str(content_vibe or "").strip().lower() in ("pov_comedy", "vlog_genz")
                                 if _fast_vibe:
                                     pcm_1d = _normalize_sentence_tempo_pcm(
                                         pcm_1d, int(p_sr), s_speak,
@@ -6426,6 +6426,8 @@ def build_longform_voice_and_srt(
                         else:
                             target_ratio = even_ratio
                         anchor_t = win_st + target_ratio * ch_span
+                        if b_idx_c == 0 and ch_idx not in (0, 999):
+                            anchor_t = min(anchor_t, win_st + min(1.8, 0.08 * ch_span))
                     desired_t = min(latest_start, max(win_st, anchor_t))
                 cursor_t = max(cursor_t, desired_t)
                 if speech_tl_windows and ch_idx not in (0, 999):

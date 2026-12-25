@@ -1,7 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-25 · **Siêu nâng cấp 2 thể loại: Video Ngắn Kiếm Tiền (Gắn Giỏ Hàng) & Vlog Siêu Hook 1p / 1p30s / Dài (Tăng Follow)**: Mở khóa Vlog xuống `60s` / `90s` với chia chương thông minh và blueprint giữ chân Open Loop + Pattern Interrupt + Follow Trigger; bổ sung 2 vibe TikTok Shop Affiliate (`shop_truth_bomb`, `shop_result_first`) và nâng cấp prompt 3s Hook + Show-don't-tell + CTA giỏ hàng góc trái; phân tách rõ 2 nút thể loại trong `#auto-pipeline-modal`.
+> **Cập nhật lần cuối:** 2026-12-25 · **Sửa lỗi `_fast_vibe` UnboundLocalError & khoảng trống mất tiếng đầu clip**: Khởi tạo `_fast_vibe` ở đầu vòng tổng hợp giọng (hết lỗi khi chạy 1 giọng Edge hoặc hit `sentence_cache`); kẹp `anchor_t <= win_st + min(1.8, 0.08 * ch_span)` cho block đầu chương (`b_idx_c == 0`) để triệt tiêu lỗi mất tiếng `2.4s → 17.5s` ở chốt chặn trước Render.
+
+---
+
+## Sửa lỗi `_fast_vibe` UnboundLocalError & khoảng trống mất tiếng đầu clip
+
+- **`scripts/longform_vlog.py`:** Khởi tạo `_fast_vibe` một lần duy nhất trước vòng lặp `for ch_pos, ch in enumerate(chapters_all)` (xóa gán lặp bên trong `if len(slot_cfgs) > 1 or slot_cfgs[use_slot]["engine"] == "f5_tts":`) để sửa triệt để `UnboundLocalError: cannot access local variable '_fast_vibe'` trên các project chạy 1 giọng Edge-TTS (`202611_sinh_nhat_ku_bo`, `202611_Nha_Vuon_My_Loc`).
+- **Chặn khoảng ngắt đầu chương (`scripts/longform_vlog.py`):** Với `b_idx_c == 0` và `ch_idx not in (0, 999)` (nhánh không có `has_visual_anchor`), kẹp `anchor_t = min(anchor_t, win_st + min(1.8, 0.08 * ch_span))` để AI đặt `offset_ratio` lớn không đẩy câu đầu Chương 1 ra quá `15s` gây lỗi chốt chặn ở `202611_phuoc_hai_xem_dat_cung_mom` (kể cả sau khi `narration_windows` chừa `4.4s` cho intro title).
+- **Unit test (`scripts/test_pipeline_smoke.py`):** Thêm `test_single_edge_voice_overview_no_fast_vibe_unbound_and_no_opening_gap`.
 
 ---
 

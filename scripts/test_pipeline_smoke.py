@@ -623,6 +623,62 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("SCROLL-STOPPING HOOK", prompt)
         self.assertIn("giỏ hàng góc trái màn hình", prompt.lower())
 
+    def test_single_edge_voice_overview_no_fast_vibe_unbound_and_no_opening_gap(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import numpy as np
+        import soundfile as sf
+        import longform_vlog as lf
+
+        plan = {
+            "target_duration_sec": 47.0,
+            "overview_window": [0.0, 4.0],
+            "main_window": [5.0, 47.0],
+            "chapters": [{"index": 1, "start_sec": 5.0, "end_sec": 47.0}],
+            "segments": [],
+        }
+        script = {
+            "overview_hook": "Tưởng đi chơi nhẹ nhàng ai ngờ gặp biến lớn.",
+            "chapters": [
+                {
+                    "index": 1,
+                    "narration_blocks": [
+                        {"speaker": "A", "offset_ratio": 0.30, "text": "Mở đầu chương một bắt đầu ngay đây."},
+                        {"speaker": "A", "offset_ratio": 0.55, "text": "Tiếp tục câu thứ hai thật tự nhiên."},
+                    ],
+                }
+            ],
+        }
+
+        def synth(text, output, voice, rate, pitch, **_kw):
+            samples = np.sin(np.arange(24000) * 2 * np.pi * 440 / 24000) * 0.2
+            sf.write(str(output), samples, 24000)
+            return True
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(lf, "_synth_edge_tts_wav", side_effect=synth), \
+             patch.object(lf._ve, "load_whisper", side_effect=RuntimeError("fixture")), \
+             patch.object(lf, "_mix_sfx_into_master_wav", return_value=0):
+            out = Path(tmp)
+            res = lf.build_longform_voice_and_srt(
+                script,
+                plan,
+                out / "voice.wav",
+                out / "voice.srt",
+                voice_preset="edge_hoaimy_koc",
+                secondary_voice_preset="",
+                expressive_voice_mode="off",
+                pacing_preset="turbo",
+                content_vibe="pov_comedy",
+                sfx_level="off",
+            )
+        wins = res["audio_cues"]["speaker_windows"]
+        self.assertGreaterEqual(len(wins), 2)
+        # First chapter window starts at 5.0 + 4.4 = 9.4s (intro title reserve); clamp keeps opening turn <= 11.5s and gap < 12s
+        self.assertLessEqual(wins[1][0], 11.5, wins)
+        self.assertLess(wins[1][0] - wins[0][1], 12.0, wins)
+
 
 if __name__ == "__main__":
     unittest.main()
