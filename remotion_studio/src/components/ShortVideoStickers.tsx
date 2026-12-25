@@ -61,7 +61,18 @@ export const PillSticker: React.FC<{ label: string; alignLeft?: boolean; startFr
   </span>
 );
 
-const fallbackStems = ['1f525', '1f4a1', '2728', '1f389', '26a1', '1f44d'];
+const fallbackStems = [
+  '1f525', '1f4a1', '2728', '1f389', '26a1', '1f44d', '1f6d2', '1f4b8',
+  '1f62e', '1f929', '1f4af', '1f3af', '1f4f8', '1f602', '1f48e', '2b50',
+];
+
+function shortTitleHash(text: string): number {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) {
+    h = ((h << 5) - h + text.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
 
 export const ShortStickerTrack: React.FC<{ props: TikTokVideoProps; hookEndFrame: number; subtitleY: number; endFrame?: number; maxCount?: number }> = ({ props, hookEndFrame, subtitleY, endFrame, maxCount }) => {
   const { fps, durationInFrames, height } = useVideoConfig();
@@ -94,7 +105,12 @@ export const ShortStickerTrack: React.FC<{ props: TikTokVideoProps; hookEndFrame
     const from = event ? Math.min(slotEnd - Math.round(fps * 0.75), Math.max(slotStart, Math.round(event.start * fps))) : slotStart;
     const duration = Math.min(slotEnd - from, Math.max(12, Math.round((event?.duration || 1.65) * fps)));
     const assetStem = event?.stickerAsset?.split('/').pop()?.replace(/\.[^.]+$/, '') || '';
-    const stem = AVAILABLE_LOTTIE_STEMS.has(assetStem) ? assetStem : event ? resolveLottieStem(event.emoji, event.label) : fallbackStems[index];
+    const stemOffset = shortTitleHash(props.title || '');
+    const stem = AVAILABLE_LOTTIE_STEMS.has(assetStem)
+      ? assetStem
+      : event
+        ? resolveLottieStem(event.emoji, event.label)
+        : fallbackStems[(index + stemOffset) % fallbackStems.length];
     const x = event ? Math.max(16, Math.min(84, event.xPct <= 1 ? event.xPct * 100 : event.xPct)) : index % 2 === 0 ? 72 : 28;
     const y = event ? Math.max(17, Math.min(maxY, event.yPct <= 1 ? event.yPct * 100 : event.yPct)) : maxY;
     return (

@@ -480,6 +480,86 @@ THEME_CALLOUT_PALETTES: dict[str, list[str]] = {
 }
 
 
+_SHORT_STICKER_KW_RULES: list[tuple[tuple[str, ...], str, str]] = [
+    (("đừng mua", "cảnh báo", "lưu ý", "nhầm", "lỗi", "đừng"), "26a1", "⚡"),
+    (("giỏ hàng", "góc trái", "chốt đơn", "chốt", "đặt", "mua"), "1f6d2", "🛒"),
+    (("deal", "giảm", "sale", "freeship", "hời", "rẻ"), "1f525", "🔥"),
+    (("tiền", "giá", "tiết kiệm", "ví"), "1f4b8", "💸"),
+    (("sốc", "bất ngờ", "ngờ", "wao", "wow", "trời"), "1f62e", "😮"),
+    (("đẹp", "xịn", "mượt", "thơm", "sạch", "lung linh"), "2728", "✨"),
+    (("đỉnh", "xuất sắc", "mê", "ưng"), "1f929", "🤩"),
+    (("mẹo", "bí mật", "cách", "chỉ", "hướng dẫn"), "1f4a1", "💡"),
+    (("ngon", "phở", "bún", "mì", "ăn"), "1f35c", "🍜"),
+    (("cà phê", "cafe", "trà", "uống"), "2615", "☕"),
+    (("cười", "hài", "vui", "lầy", "cà khịa"), "1f602", "😂"),
+    (("chụp", "ảnh", "góc", "checkin", "camera"), "1f4f8", "📸"),
+    (("đi", "bay", "xe", "chạy", "đường"), "1f680", "🚀"),
+]
+
+
+def _enrich_short_sticker_events(
+    words: list[dict[str, Any]],
+    existing_events: list[dict[str, Any]] | None,
+    duration_sec: float,
+    *,
+    is_shop: bool = True,
+    max_events: int = 6,
+    min_gap_sec: float = 2.8,
+) -> list[dict[str, Any]]:
+    """Fill uncovered moments in short videos with context-matched Lottie stickerEvents from word timestamps."""
+    events = [dict(e) for e in (existing_events or []) if isinstance(e, dict)]
+    if duration_sec < 4.5 or not words or len(events) >= max_events:
+        return events
+
+    occupied_starts = [float(e.get("start") or 0.0) for e in events]
+    used_stems = {
+        Path(str(e.get("stickerAsset") or "")).stem.lower()
+        for e in events
+        if e.get("stickerAsset")
+    }
+    safe_end = max(3.0, float(duration_sec) - 1.2)
+    idx = 0
+    n_words = len(words)
+    while idx < n_words and len(events) < max_events:
+        w = words[idx]
+        st = float(w.get("start") or 0.0)
+        if st < 1.2 or st > safe_end:
+            idx += 1
+            continue
+        if any(abs(st - occ) < min_gap_sec for occ in occupied_starts):
+            idx += 1
+            continue
+        phrase_1 = str(w.get("word") or "").strip().lower()
+        phrase_2 = f"{phrase_1} {str(words[idx + 1].get('word') or '').strip().lower()}".strip() if idx + 1 < n_words else phrase_1
+        matched_stem = ""
+        matched_emoji = ""
+        for kws, stem, emoji in _SHORT_STICKER_KW_RULES:
+            if not is_shop and stem in ("1f6d2", "1f525", "1f4b8"):
+                continue
+            if stem in used_stems:
+                continue
+            if any(kw in phrase_2 or kw == phrase_1 for kw in kws):
+                matched_stem, matched_emoji = stem, emoji
+                break
+        if matched_stem:
+            side_left = (len(events) % 2) == 1
+            events.append({
+                "start": round(st, 2),
+                "duration": 1.65,
+                "emoji": matched_emoji,
+                "label": phrase_1[:16],
+                "stickerAsset": f"assets/lottie_stickers/{matched_stem}.json",
+                "xPct": 0.24 if side_left else 0.76,
+                "yPct": 0.26 if (len(events) % 3) != 2 else 0.32,
+            })
+            occupied_starts.append(st)
+            used_stems.add(matched_stem)
+        idx += 1
+
+    events.sort(key=lambda item: float(item.get("start") or 0.0))
+    return events
+
+
 def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """Assemble remotion_props.json from style_dna, brand_brief, voice_beats, director_plan, clips_manifest, and 03_words.json."""
     ov = overrides or {}
@@ -936,6 +1016,18 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
                         words_for_props = en_words
         except Exception:
             pass
+
+    if sticker_density != "off" and isinstance(resolved_wildcard, dict):
+        resolved_wildcard = {
+            **resolved_wildcard,
+            "stickerEvents": _enrich_short_sticker_events(
+                words,
+                resolved_wildcard.get("stickerEvents"),
+                float(total_duration),
+                is_shop=not is_story_or_vlog,
+                max_events=6 if sticker_density == "rich" else 4,
+            ),
+        }
 
     props = {
         "title": str(edit_plan.get("title") or ("Vlog Story" if is_story_or_vlog else "TikTok Shop Review")),

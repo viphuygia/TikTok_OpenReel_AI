@@ -679,6 +679,75 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertLessEqual(wins[1][0], 11.5, wins)
         self.assertLess(wins[1][0] - wins[0][1], 12.0, wins)
 
+    def test_short_creative_pack_and_conversion_audit_appends_missing_cart_cta(self):
+        import style_dna as sd
+
+        pack = sd.pick_short_creative_pack("shop_truth_bomb", seed="fixed-1")
+        self.assertEqual(len(pack), 3)
+        self.assertEqual(len({k for k, _ in pack}), 3)
+
+        audit = sd.audit_short_conversion_script(
+            "Xin chào mọi người hôm nay mình review sản phẩm này rất tốt.",
+            "Xin chào mọi người hôm nay mình review sản phẩm này rất tốt.",
+            {"brand": "GlowLab", "product_name": "Son dưỡng"},
+            is_shop=True,
+            content_vibe="shop_truth_bomb",
+        )
+        self.assertFalse(audit["has_strong_hook"])
+        self.assertFalse(audit["mentions_product"])
+        self.assertFalse(audit["has_cart_cta"])
+        self.assertLess(audit["score"], 50)
+        self.assertIn("giỏ hàng", audit["patched_display"].lower())
+        self.assertIn("giỏ hàng", audit["patched_text"].lower())
+
+        ok_audit = sd.audit_short_conversion_script(
+            "Đừng vội mua Son dưỡng GlowLab trước khi test độ ẩm. Bấm giỏ hàng góc trái nha.",
+            "Đừng vội mua son dưỡng trước khi test độ ẩm. Bấm giỏ hàng góc trái nha.",
+            {"brand": "GlowLab", "product_name": "Son dưỡng"},
+            is_shop=True,
+            content_vibe="shop_truth_bomb",
+        )
+        self.assertTrue(ok_audit["has_strong_hook"])
+        self.assertTrue(ok_audit["mentions_product"])
+        self.assertTrue(ok_audit["has_cart_cta"])
+        self.assertEqual(ok_audit["score"], 100)
+
+    def test_enrich_short_sticker_events_matches_vietnamese_keywords_with_spacing(self):
+        import remotion_renderer as rr
+
+        words = [
+            {"word": "đừng", "start": 1.6, "end": 1.9},
+            {"word": "mua", "start": 2.0, "end": 2.2},
+            {"word": "nếu", "start": 2.5, "end": 2.7},
+            {"word": "quá", "start": 5.2, "end": 5.5},
+            {"word": "đẹp", "start": 5.6, "end": 5.9},
+            {"word": "và", "start": 6.1, "end": 6.3},
+            {"word": "giỏ", "start": 10.2, "end": 10.5},
+            {"word": "hàng", "start": 10.5, "end": 10.8},
+        ]
+        events = rr._enrich_short_sticker_events(words, [], duration_sec=15.0, is_shop=True, max_events=6)
+        self.assertGreaterEqual(len(events), 3)
+        starts = [e["start"] for e in events]
+        for a, b in zip(starts, starts[1:]):
+            self.assertGreaterEqual(b - a, 2.8)
+        stems = [e["stickerAsset"] for e in events]
+        self.assertIn("assets/lottie_stickers/1f6d2.json", stems)
+        self.assertIn("assets/lottie_stickers/2728.json", stems)
+
+    def test_longform_hook_and_pov_anti_repeat_rotation(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import longform_vlog as lf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hist_p = Path(tmp) / "hist.json"
+            with patch.object(lf, "_CREATIVE_HISTORY_PATH", hist_p):
+                seen_hooks = [lf.pick_hook_formula("pov_comedy")[0] for _ in range(4)]
+                seen_povs = [lf.pick_pov_angle("pov_comedy")[0] for _ in range(4)]
+        self.assertEqual(len(set(seen_hooks)), 4, seen_hooks)
+        self.assertEqual(len(set(seen_povs)), 4, seen_povs)
+
 
 if __name__ == "__main__":
     unittest.main()

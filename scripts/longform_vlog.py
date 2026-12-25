@@ -1315,22 +1315,69 @@ POV_ANGLES: tuple[tuple[str, str], ...] = (
 )
 
 
+_CREATIVE_HISTORY_PATH = PROJECT_ROOT / "04_workspace" / "_creative_diversity_history.json"
+
+
+def _load_recent_creative_keys(bucket: str, max_items: int = 6) -> list[str]:
+    try:
+        if _CREATIVE_HISTORY_PATH.exists():
+            data = json.loads(_CREATIVE_HISTORY_PATH.read_text(encoding="utf-8-sig"))
+            items = data.get(bucket) if isinstance(data, dict) else []
+            if isinstance(items, list):
+                return [str(x) for x in items if str(x).strip()][-max_items:]
+    except Exception:
+        pass
+    return []
+
+
+def _record_creative_key(bucket: str, key_val: str, max_items: int = 6) -> None:
+    try:
+        data: dict[str, Any] = {}
+        if _CREATIVE_HISTORY_PATH.exists():
+            loaded = json.loads(_CREATIVE_HISTORY_PATH.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                data = loaded
+        hist = [str(x) for x in (data.get(bucket) or []) if str(x).strip()]
+        if key_val in hist:
+            hist.remove(key_val)
+        hist.append(key_val)
+        data[bucket] = hist[-max_items:]
+        _CREATIVE_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _CREATIVE_HISTORY_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def pick_hook_formula(content_vibe: str = "", seed: str = "") -> tuple[str, str]:
-    """Rotate opening hook formulas; truly varies per run when seed is empty."""
+    """Rotate opening hook formulas; avoids last 3 used formulas when seed is empty."""
     import hashlib as _hf
-    eff_seed = str(seed or "").strip() or str(time.time_ns())
+    explicit_seed = str(seed or "").strip()
+    eff_seed = explicit_seed or str(time.time_ns())
     key = f"{str(content_vibe or '').strip().lower()}|{eff_seed}"
     digest = int(_hf.md5(key.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
-    return HOOK_FORMULAS[digest % len(HOOK_FORMULAS)]
+    if explicit_seed:
+        return HOOK_FORMULAS[digest % len(HOOK_FORMULAS)]
+    recent = set(_load_recent_creative_keys("hooks")[-3:])
+    pool = [item for item in HOOK_FORMULAS if item[0] not in recent] or list(HOOK_FORMULAS)
+    chosen = pool[digest % len(pool)]
+    _record_creative_key("hooks", chosen[0])
+    return chosen
 
 
 def pick_pov_angle(content_vibe: str = "", seed: str = "") -> tuple[str, str]:
-    """Pick a distinct storytelling POV angle; truly varies per run when seed is empty."""
+    """Pick a distinct storytelling POV angle; avoids last 3 used angles when seed is empty."""
     import hashlib as _hf
-    eff_seed = str(seed or "").strip() or str(time.time_ns())
+    explicit_seed = str(seed or "").strip()
+    eff_seed = explicit_seed or str(time.time_ns())
     key = f"pov|{str(content_vibe or '').strip().lower()}|{eff_seed}"
     digest = int(_hf.md5(key.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
-    return POV_ANGLES[digest % len(POV_ANGLES)]
+    if explicit_seed:
+        return POV_ANGLES[digest % len(POV_ANGLES)]
+    recent = set(_load_recent_creative_keys("povs")[-3:])
+    pool = [item for item in POV_ANGLES if item[0] not in recent] or list(POV_ANGLES)
+    chosen = pool[digest % len(pool)]
+    _record_creative_key("povs", chosen[0])
+    return chosen
 
 
 def _compute_punchline_bgm_drops(
@@ -3661,6 +3708,7 @@ def generate_longform_chapter_script(
         "- NHỊP THOẠI PING-PONG TỰ NHIÊN: Xen kẽ câu dẫn 12–16 từ với câu ngắt lời/chốt siêu ngắn 2–5 từ (VD: \"Ủa alo?\", \"Thôi xong!\", \"Nghe mùi xui\"). "
         "Tránh văn mẫu AI lặp lại (\"tưởng... ai ngờ...\", \"không thể tin nổi\", \"một ngày đáng nhớ\", \"chưa dừng lại ở đó\").\n"
         "- ĐẠO DIỄN STICKER ĐỘNG, CHỮ BAY & SFX TREND (TRỰC TIẾP TRONG `narration_blocks`, 0 LƯỢT AI THÊM):\n"
+        "  * VISUAL GROUNDING & STICKER ĐÚNG NGỮ CẢNH: Mỗi câu thoại phải neo chặt vào chi tiết THẬT thấy trong khung hình (màu sắc, thao tác tay, biểu cảm, đồ vật, bối cảnh). Gắn `sticker_id` PHẢI khớp 1-1 với ngữ cảnh đó (đồ ăn → sticker đồ ăn, bất ngờ → sticker bất ngờ, di chuyển → sticker xe/máy bay), tuyệt đối không bịa cảnh hay gắn sticker lạc quẻ.\n"
         f"  * Chỉ gắn `\"sticker_id\"` khi THẤY RÕ 1 hành động/vật thể/cảm xúc cụ thể từ danh sách: [{_stk_ids_txt}] (khoảng 40–60% lượt đắt giá; THÀ ÍT MÀ ĐÚNG còn hơn rải emoji chung chung như mặt cười/kính râm lạc quẻ). "
         "KHÔNG chọn mặt ngủ hay sticker lạc quẻ với cảnh đang quay.\n"
         "  * Với khoảng 30–45% lượt thoại đắt giá (setup/punchline/reaction), gắn `\"pop_text\"` (2–5 từ tiếng Việt bắt trend, VD: \"MẤT HÌNH TƯỢNG!\", \"CỨU TUI!\", \"TOANG RỒI!\", \"Ủa alo??\", \"ĐỈNH NÓC!\").\n"

@@ -3864,6 +3864,24 @@ def _build_three_option_planner_prompt(
         if ch_ctx.get("sample_transcripts")
         else ""
     )
+    from style_dna import pick_short_creative_pack as _pick_short_pack
+    _creative_pack = _pick_short_pack(content_vibe)
+    _pack_lines = "\n".join(
+        f"  - Phương án opt{idx + 1} (`{ak}`): {aguide}"
+        for idx, (ak, aguide) in enumerate(_creative_pack)
+    )
+    _raw_transcript_txt = ""
+    _tr_md = DIR_WORKSPACE / "loi_thoai_goc.md"
+    if _tr_md.is_file():
+        try:
+            _raw_transcript_txt = _tr_md.read_text(encoding="utf-8-sig").strip()[:800]
+        except Exception:
+            _raw_transcript_txt = ""
+    _transcript_block = (
+        f"=== LỜI THOẠI GỐC TRONG VIDEO THÔ (NẾU CÓ) ===\n{_raw_transcript_txt}\n\n"
+        if _raw_transcript_txt
+        else ""
+    )
     return (
         "Bạn là Đạo diễn Tiền Kỳ & AI Critic Tự Sửa Lỗi cho kênh TikTok Shop.\n"
         "TRƯỚC KHI người dùng bấm Tạo Giọng hay Cắt Clip, bạn phải LÊN KẾ HOẠCH + TỰ PHÊ BÌNH VÀ TỰ ÁP DỤNG ĐỀ XUẤT LUÔN.\n"
@@ -3872,6 +3890,9 @@ def _build_three_option_planner_prompt(
         "Khi có hướng kể riêng, áp dụng hướng đó cho cả ba phương án. Giữ cách xưng hô của kênh và ưu tiên dữ kiện đã xác nhận.\n"
         "=== CÔNG THỨC SIÊU HOOK TIKTOK SHOP VN & GLOBAL (2025–2026) ===\n"
         "- 0–3s SCROLL-STOPPING HOOK: CẤM chào hỏi rườm rà ('Xin chào mọi người, hôm nay mình giới thiệu...'). Chọn 1 trong 4 kiểu hook chuyển đổi cao: (1) Vạch trần / Cảnh báo ('Đừng vội mua... nếu chưa biết điều này'), (2) Đánh thẳng nỗi đau thực tế, (3) Kết quả trước – Setup sau (khoe thành quả ngay giây 0), (4) Đòn bẩy giá trị (chỉ khi brief có xác nhận ưu đãi).\n"
+        "- BẮT BUỘC PHÂN TÁCH 3 GÓC SÁNG TẠO ĐỂ KHÔNG LẶP KHUÔN:\n"
+        f"{_pack_lines}\n"
+        "- QUY TẮC AI HIỂU ĐÚNG NỘI DUNG KHUNG HÌNH (VISUAL GROUNDING): Bắt buộc đối chiếu chi tiết THẬT thấy trong khung hình (màu sắc, chất liệu, thao tác tay, biểu cảm, bối cảnh) để viết lời thoại khớp 1-1 với cảnh quay. TUYỆT ĐỐI cấm bịa thao tác/chi tiết không tồn tại trong video thô.\n"
         "- THÂN BÀI SHOW-DON'T-TELL + XỬ LÝ RÀO CẢN: Bám sát chi tiết thực tế thấy trong khung hình, giải đáp ngắn gọn 1 lo ngại phổ biến của người mua.\n"
         "- CTA GIỎ HÀNG GÓC TRÁI + KÉO FOLLOW: Kết bằng lời chỉ dẫn hành động trực quan ('bấm vào giỏ hàng góc trái màn hình') tự nhiên kiểu bạn bè mách nhau, không dùng từ cấm chính sách, kèm 1 nhịp gợi ý follow nếu hợp ngữ cảnh.\n"
         "Trả về DUY NHẤT một JSON hợp lệ gồm:\n"
@@ -3894,6 +3915,7 @@ def _build_three_option_planner_prompt(
         f"{direction}"
         f"=== DANH SÁCH VIDEO THÔ HỢP LỆ ===\n{raw_meta_lines}\n\n"
         f"=== GHI CHÚ BỔ SUNG ===\n{product_note.strip() or brief.get('usps') or 'Tự nhận diện từ khung hình video thô.'}\n\n"
+        f"{_transcript_block}"
         f"=== PHONG CÁCH KÊNH (phong_cach_kenh.md) ===\n{(style_guide or ch_ctx.get('style_guide') or 'Chốt đơn nhanh, Hook 3s đầu, ngôn ngữ tự nhiên.')[:3200]}\n\n"
         f"{sample_block}"
         f"=== TÓM TẮT KHUNG HÌNH ===\n{frames_summary[:2200]}\n"

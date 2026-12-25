@@ -1,7 +1,17 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-25 · **Sửa lỗi `_fast_vibe` UnboundLocalError & khoảng trống mất tiếng đầu clip**: Khởi tạo `_fast_vibe` ở đầu vòng tổng hợp giọng (hết lỗi khi chạy 1 giọng Edge hoặc hit `sentence_cache`); kẹp `anchor_t <= win_st + min(1.8, 0.08 * ch_span)` cho block đầu chương (`b_idx_c == 0`) để triệt tiêu lỗi mất tiếng `2.4s → 17.5s` ở chốt chặn trước Render.
+> **Cập nhật lần cuối:** 2026-12-25 · **4 Trụ cột Siêu Nâng Cấp (Chống lặp sáng tạo · Conversion Gate · Visual Grounding · Auto-Enrich Sticker)**: Xoay vòng không lặp cho `pick_hook_formula`/`pick_pov_angle` và `pick_short_creative_pack`; thêm `audit_short_conversion_script()` tự bổ sung CTA giỏ hàng góc trái; nạp lời thoại gốc & Visual Grounding cho AI; tự điền Lottie sticker khớp ngữ cảnh tiếng Việt cho Short-Form và mở rộng `fallbackStems` từ 6 lên 16 stem xoay theo tiêu đề.
+
+---
+
+## 4 Trụ cột Siêu Nâng Cấp (Hook · Sáng tạo · AI Hiểu Nội Dung · Sticker · Kiếm Tiền)
+
+- **Anti-Repetition Creative Diversity (`scripts/longform_vlog.py`, `scripts/style_dna.py`):** Thêm `_creative_diversity_history.json` giúp `pick_hook_formula()` và `pick_pov_angle()` tự loại trừ 3 công thức vừa dùng gần nhất; thêm `SHORT_SHOP_HOOK_ANGLES` (6 góc chuyển đổi VN/Global 2025–2026) và `pick_short_creative_pack()` ép 3 phương án `opt1/opt2/opt3` luôn khác góc hook.
+- **Conversion Quality Gate (`scripts/style_dna.py`):** Thêm `audit_short_conversion_script()` chấm điểm mở đầu/thương hiệu/CTA giỏ hàng góc trái và tự nối mượt `cta_default` nếu thiếu CTA bán hàng.
+- **Deep Visual & Context Grounding (`scripts/webapp/app.py`, `scripts/longform_vlog.py`):** Truyền `04_workspace/loi_thoai_goc.md` (nếu có) và ép AI đối chiếu 1-1 chi tiết thật trong khung hình (màu sắc, thao tác tay, biểu cảm, đồ vật) để viết thoại & chọn sticker đúng ngữ cảnh.
+- **Tận dụng kho 434 Lottie Sticker cho Short-Form (`scripts/remotion_renderer.py`, `remotion_studio/src/components/ShortVideoStickers.tsx`):** Thêm `_enrich_short_sticker_events()` tự quét từ khóa tiếng Việt theo timestamp thật (khoảng cách tối thiểu `2.8s`, né giữa mặt/phụ đề); mở rộng `fallbackStems` từ 6 lên 16 stem và xoay offset theo hash tiêu đề video.
+- **Unit tests (`scripts/test_pipeline_smoke.py`):** Thêm 3 test mới (`test_short_creative_pack_and_conversion_audit_appends_missing_cart_cta`, `test_enrich_short_sticker_events_matches_vietnamese_keywords_with_spacing`, `test_longform_hook_and_pov_anti_repeat_rotation`).
 
 ---
 

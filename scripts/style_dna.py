@@ -564,6 +564,98 @@ def get_content_vibe_meta(vibe_id: str | None) -> dict[str, Any]:
     return dict(CONTENT_VIBE_PRESETS.get(key) or CONTENT_VIBE_PRESETS["learned_dna"])
 
 
+SHORT_SHOP_HOOK_ANGLES: list[tuple[str, str]] = [
+    ("truth_bomb", "Vạch trần / Cảnh báo thật: mở màn kiểu 'Đừng vội mua... nếu chưa biết điều này' rồi chứng minh bằng chi tiết thật trong khung hình."),
+    ("pain_agitate", "Nỗi đau thực tế → Giải pháp: 3s đầu gọi đúng tình huống khó chịu người xem hay gặp, sau đó dẫn mượt vào sản phẩm."),
+    ("result_first", "Kết quả trước · Setup sau: khoe thành quả/cận cảnh ấn tượng nhất ngay giây 0–3, rồi quay lại kể cách dùng nhanh gọn."),
+    ("price_anchor", "Đòn bẩy giá trị thực tế: nhấn vào độ tiện lợi/độ bền/lượng dùng (chỉ nhắc giá hay giảm giá nếu brief xác nhận)."),
+    ("peer_secret", "Mách nhỏ bạn thân: giọng tâm sự tự nhiên kiểu phát hiện ra món đồ ngon nghẻ nên phải chia sẻ ngay, tạo độ tin cậy cao."),
+    ("live_test", "Test trực tiếp 'Show, don't tell': tập trung mô tả bằng chứng trực quan (kết cấu, độ thấm, độ tạo bọt, hoàn thiện) ngay lúc tay đang thao tác."),
+]
+
+
+def pick_short_creative_pack(content_vibe: str = "", seed: str = "") -> list[tuple[str, str]]:
+    """Pick 3 distinct high-converting hook angles for opt1/opt2/opt3 to prevent template fatigue."""
+    import hashlib as _hf
+    import time as _t
+
+    explicit_seed = str(seed or "").strip()
+    eff_seed = explicit_seed or str(_t.time_ns())
+    base_key = f"short_pack|{str(content_vibe or '').strip().lower()}|{eff_seed}"
+    start_idx = int(_hf.md5(base_key.encode("utf-8", errors="ignore")).hexdigest()[:8], 16) % len(SHORT_SHOP_HOOK_ANGLES)
+    return [SHORT_SHOP_HOOK_ANGLES[(start_idx + i * 2 + (i // 3)) % len(SHORT_SHOP_HOOK_ANGLES)] for i in range(3)]
+
+
+_WEAK_OPENING_RE = re.compile(
+    r"^\s*(?:xin chào(?: mọi người| cả nhà| các bạn)?|hello(?: cả nhà| mọi người| các bạn)?|"
+    r"hôm nay mình (?:sẽ )?(?:giới thiệu|review|chia sẻ))\b",
+    re.IGNORECASE,
+)
+_CART_CTA_RE = re.compile(
+    r"(giỏ hàng|góc trái|link|chốt đơn|ưu đãi|xem sản phẩm|tham khảo ngay)",
+    re.IGNORECASE,
+)
+
+
+def audit_short_conversion_script(
+    script_display: str,
+    script_text: str,
+    brief: dict[str, Any] | None = None,
+    *,
+    is_shop: bool = True,
+    content_vibe: str = "",
+) -> dict[str, Any]:
+    """Audit conversion readiness of a short script and auto-patch missing cart CTA for shop videos."""
+    disp = str(script_display or "").strip()
+    tts = str(script_text or "").strip()
+    b = brief if isinstance(brief, dict) else {}
+    warnings: list[str] = []
+    score = 100
+
+    first_sent = re.split(r"[.!?]+", disp, maxsplit=1)[0].strip() if disp else ""
+    has_strong_hook = bool(first_sent) and not bool(_WEAK_OPENING_RE.search(first_sent))
+    if not has_strong_hook:
+        score -= 30
+        warnings.append("Mở đầu còn chào hỏi nhạt — nên lao thẳng vào hook 3 giây đầu.")
+
+    brand = str(b.get("brand") or "").strip().lower()
+    prod = str(b.get("product_name") or "").strip().lower()
+    disp_low = disp.lower()
+    mentions_product = True
+    if brand or prod:
+        toks = [t for t in (brand, prod) if t and len(t) >= 2]
+        if toks:
+            mentions_product = any(t in disp_low for t in toks)
+            if not mentions_product:
+                score -= 25
+                warnings.append("Chưa nhắc tên thương hiệu/sản phẩm trong brief.")
+
+    patched_disp = disp
+    patched_tts = tts
+    has_cart_cta = True
+    if is_shop:
+        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", disp) if s.strip()]
+        tail = " ".join(sents[-2:]) if sents else disp
+        has_cart_cta = bool(_CART_CTA_RE.search(tail))
+        if not has_cart_cta:
+            score -= 25
+            warnings.append("Thiếu CTA dẫn về giỏ hàng góc trái — đã tự động bổ sung.")
+            cta_fb = str(get_content_vibe_meta(content_vibe).get("cta_default") or "Bấm giỏ hàng góc trái xem ưu đãi nha.").strip()
+            cta_clean = cta_fb.rstrip(".") + "."
+            patched_disp = f"{disp.rstrip('.!?')}. {cta_clean}" if disp else cta_clean
+            patched_tts = f"{tts.rstrip('.!?,')}. {cta_clean}" if tts else cta_clean
+
+    return {
+        "score": max(0, score),
+        "has_strong_hook": has_strong_hook,
+        "mentions_product": mentions_product,
+        "has_cart_cta": has_cart_cta,
+        "warnings": warnings,
+        "patched_display": patched_disp,
+        "patched_text": patched_tts,
+    }
+
+
 def is_vlog_vibe(vibe_id: str | None) -> bool:
     return bool(get_content_vibe_meta(vibe_id).get("is_vlog"))
 
