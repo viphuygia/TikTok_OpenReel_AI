@@ -273,7 +273,15 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (inputProps) => {
   const progressPct = Math.min(100, Math.max(0, (frame / Math.max(1, durationInFrames - 1)) * 100));
   const ctaWinStart = Math.max(4.0, (props.durationSec || durationInFrames / fps) - 3.6);
   const currentSec = frame / fps;
-  const showCartPointer = showBreakthrough && currentSec >= ctaWinStart && (props.durationSec || 25) > 5.0;
+  const isStoryTheme = /vlog|comedy|podcast|debate|detective|cinematic|travel|food|picnic|daily|retro|docu|quest|recap|story/i.test(
+    `${props.visualTheme || ''} ${props.selectedScriptLabel || ''}`
+  );
+  const showCartPointer =
+    !props.badgeOnly &&
+    props.stickerDensity !== 'off' &&
+    !isStoryTheme &&
+    currentSec >= ctaWinStart &&
+    (props.durationSec || 25) > 5.0;
   const cartBounce = showCartPointer ? Math.abs(Math.sin((currentSec - ctaWinStart) * 5.2)) * -10 : 0;
 
   return (

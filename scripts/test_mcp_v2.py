@@ -220,3 +220,34 @@ class DirectorTests(unittest.TestCase):
             "disclaimer_enabled": False,
             "disclaimer_text": "Chi mang tinh giai tri",
         })
+
+    def test_batch_propose_and_start_batch_production(self):
+        # 1. Batch propose returns compact table & jobs_payload
+        batch = self.call("propose_production_plan", project_ids=["demo"], goal="long_vlog")
+        self.assertTrue(batch["batch"])
+        self.assertEqual(batch["count"], 1)
+        self.assertEqual(len(batch["jobs_payload"]), 1)
+        self.assertTrue(batch["review_summary"])
+        # 2. Knowledge topic=vibes shows only 15 core vibes
+        vibes_res = self.call("get_app_knowledge", topic="vibes", limit=50)
+        self.assertEqual(vibes_res["total"], 15)
+        # 3. start_batch_production validates, approves, verifies digest, and calls api_pipeline_run_all
+        self.b.autonomous = True
+        with patch.object(api, "api_pipeline_run_all", return_value={"jobs": [{"job_id": "j1", "log_id": "l1"}]}) as run_mock:
+            out = self.call(
+                "start_batch_production",
+                machine_id=self.identity["machine_id"],
+                idempotency_key="batch-1",
+                jobs=batch["jobs_payload"],
+            )
+            self.assertEqual(out["status"], "accepted")
+            run_mock.assert_called_once()
+            # Replay with same idempotency_key does not execute twice
+            replay = self.call(
+                "start_batch_production",
+                machine_id=self.identity["machine_id"],
+                idempotency_key="batch-1",
+                jobs=batch["jobs_payload"],
+            )
+            self.assertTrue(replay.get("replayed"))
+            self.assertEqual(run_mock.call_count, 1)

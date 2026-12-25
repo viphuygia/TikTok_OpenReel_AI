@@ -76,8 +76,9 @@ class Production21(v2.DirectorTests):
                 self.assertEqual("submit_production_bundle" in names,
                                  not disabled & {"control","projects","plans"})
                 self.assertEqual("propose_production_plan" in names, "projects" not in disabled)
+                self.assertEqual("start_batch_production" in names, not disabled & {"control", "projects"})
                 if not disabled or disabled == {"assets","internet"}:
-                    self.assertEqual(len(names), 45 if disabled else 62)
+                    self.assertEqual(len(names), 46 if disabled else 63)
 
     def test_scoped_smb_links(self):
         api=v2.api
@@ -126,7 +127,7 @@ class Production21(v2.DirectorTests):
         from webapp.mcp_tasks import AUTO_SCOPES
         tools = self.b.rpc.handle_message({"jsonrpc":"2.0","id":1,"method":"tools/list"})["result"]["tools"]
         writes = {t["name"] for t in tools if not t["annotations"]["readOnlyHint"]}
-        self.assertEqual(len(writes),25)
+        self.assertEqual(len(writes),26)
         self.assertEqual(set(AUTO_SCOPES),writes)
         self.assertEqual(self.b.policy()["mode"],"manual")
         self.b.autonomous=True
@@ -161,6 +162,8 @@ class Production21(v2.DirectorTests):
                 values=dict(**self.identity,options=self.opts,plan=self.plan,minutes=30,idempotency_key=name)
                 if name=="submit_production_bundle":
                     values["options"]={"pipeline_category":"long_vlog"}
+                if name=="start_batch_production":
+                    values["jobs"]=[{"project_id":"demo","options":self.opts}]
                 if name=="edit_pending_job":
                     values["options"]={"target_duration_sec":300}
                 if name=="cancel_task":

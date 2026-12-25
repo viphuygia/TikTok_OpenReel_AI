@@ -12,7 +12,7 @@ from mcp_server import catalog, managed, plans, production
 from . import mcp_access, mcp_assets, mcp_review
 from .mcp_errors import TaskError, failure
 
-REMOTE = {"get_asset_url","submit_production_bundle","submit_director_plan","start_production_job","stop_after_current","resume_queue","set_resource_mode"}
+REMOTE = {"get_asset_url","submit_production_bundle","submit_director_plan","start_production_job","start_batch_production","stop_after_current","resume_queue","set_resource_mode"}
 NETWORK = {"enable_internet_access","disable_internet_access"}
 
 
@@ -26,6 +26,7 @@ AUTO_SCOPES = {
                     ("control",)),
     "submit_director_plan": ("plans","projects"),
     "submit_production_bundle": ("plans","projects","control"),
+    "start_batch_production": ("control","projects"),
     "prepare_media_analysis": ("projects","control"),
     "cancel_task": ("projects","control"),
     **dict.fromkeys(("update_photo_selection","extract_best_photos","enhance_photo","create_sticker","download_asset_bundle"),
@@ -361,6 +362,15 @@ class Tasks(mcp_review.Links):
                         raise ValueError("Không còn tác vụ phân tích.")
                 else:
                     project = managed.validate_action(self.api,action,args) or project
+                    if action=="start_batch_production":
+                        previews = []
+                        digests = []
+                        for j in args["jobs"]:
+                            pv = production.preview(self.api, j["project_id"], j["options"])
+                            previews.append({"project_id": j["project_id"], "config_digest": pv["config_digest"], "warnings": pv.get("warnings") or []})
+                            digests.append(pv["config_digest"])
+                        bd = plans.digest(digests)
+                        preview = {"count": len(previews), "jobs": previews, "batch_digest": bd, "config_digest": bd}
                     if action=="start_production_job" and hasattr(self.api,"api_get_pipeline_defaults"):
                         preview = production.preview(self.api,project,args["options"])
                     if action=="submit_director_plan" and args["plan"].get("schema_version","1.0")!="1.0":
@@ -384,10 +394,13 @@ class Tasks(mcp_review.Links):
                     try:
                         if auto and project:
                             managed.check_project_access(project, require_cloud_media_allowed=True)
+                        if auto and action == "start_batch_production":
+                            for j in args["jobs"]:
+                                managed.check_project_access(j["project_id"], require_cloud_media_allowed=True)
                         # Coalesce accidental retries with a new transport key. Only identical
                         # production inputs in this session, including the resolved config.
                         fingerprint = None
-                        if auto and action in {"start_production_job","submit_production_bundle","retry_failed_job"}:
+                        if auto and action in {"start_production_job","start_batch_production","submit_production_bundle","retry_failed_job"}:
                             now = time.monotonic()
                             self.submissions = {k:v for k,v in self.submissions.items() if v[1]>now}
                             # Disk space and warnings are observations, not command identity.
@@ -577,6 +590,8 @@ class Tasks(mcp_review.Links):
                             args["_record"]=record
                         if action=="start_production_job" and item["preview"]:
                             args["_config_digest"]=item["preview"]["config_digest"]
+                        if action=="start_batch_production" and item["preview"]:
+                            args["_batch_digest"]=item["preview"]["batch_digest"]
                         result=managed.execute(self.api,action,args)
                     state="accepted"
                 self.note="Đã gửi lệnh tới app." if approve else "Đã từ chối."

@@ -1224,6 +1224,26 @@ def get_photo_aspect(img_path: Path | None) -> float:
     return 0.0
 
 
+VIBE_VISUAL_SIGNATURES: dict[str, dict[str, Any]] = {
+    "pov_comedy": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "photo_frame_pool": ("ig_story", "character_card", "wanted_card", "dual_collage", "ticket_pass")},
+    "vlog_genz": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "photo_frame_pool": ("ig_story", "dual_collage", "ticket_pass", "character_card", "magazine_quote")},
+    "couple_debate": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "photo_frame_pool": ("tabloid_cover", "wanted_card", "dual_collage", "ig_story", "character_card")},
+    "creative_internet": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "photo_frame_pool": ("ig_story", "tabloid_cover", "dual_collage", "character_card", "ticket_pass")},
+    "movie_recap": {"suppress_pop_text": False, "max_dir_stickers": 16, "max_bgm_drops": 3, "photo_frame_pool": ("tabloid_cover", "magazine_quote", "dual_collage", "ticket_pass")},
+    "rpg_quest": {"suppress_pop_text": False, "max_dir_stickers": 16, "max_bgm_drops": 3, "photo_frame_pool": ("character_card", "wanted_card", "ticket_pass", "dual_collage")},
+    "detective_mystery": {"suppress_pop_text": False, "max_dir_stickers": 14, "max_bgm_drops": 3, "photo_frame_pool": ("wanted_card", "tabloid_cover", "polaroid", "magazine_quote")},
+    "field_report": {"suppress_pop_text": False, "max_dir_stickers": 14, "max_bgm_drops": 3, "photo_frame_pool": ("tabloid_cover", "ticket_pass", "magazine_quote", "polaroid")},
+    "travel_vlog": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 2, "photo_frame_pool": ("ticket_pass", "ig_story", "magazine_quote", "polaroid")},
+    "food_cafe": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 2, "photo_frame_pool": ("ig_story", "polaroid", "magazine_quote", "ticket_pass")},
+    "outdoor_picnic": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 1, "photo_frame_pool": ("polaroid", "ticket_pass", "magazine_quote", "film")},
+    "daily_story": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 1, "photo_frame_pool": ("polaroid", "magazine_quote", "ig_story", "film")},
+    "couple_podcast": {"suppress_pop_text": False, "max_dir_stickers": 10, "max_bgm_drops": 1, "photo_frame_pool": ("magazine_quote", "polaroid", "ig_story", "dual_collage")},
+    "docu_natgeo": {"suppress_pop_text": False, "max_dir_stickers": 8, "max_bgm_drops": 0, "photo_frame_pool": ("magazine_quote", "film", "polaroid", "ticket_pass")},
+    "cinematic_deep": {"suppress_pop_text": True, "max_dir_stickers": 3, "max_bgm_drops": 0, "photo_frame_pool": ("magazine_quote", "film", "polaroid")},
+    "retro_nostalgia": {"suppress_pop_text": True, "max_dir_stickers": 3, "max_bgm_drops": 0, "photo_frame_pool": ("film", "polaroid", "magazine_quote")},
+}
+
+
 def resolve_photo_card_frame(
     pc: dict[str, Any],
     idx: int = 0,
@@ -1243,22 +1263,15 @@ def resolve_photo_card_frame(
     eff_aspect = float(aspect or (pc or {}).get("aspect") or 0.0)
     is_portrait = 0.1 < eff_aspect < 0.9
     vibe_k = str(content_vibe or "").strip().lower()
-    bold_vibe = vibe_k in ("pov_comedy", "vlog_genz", "creative_internet", "rpg_quest", "couple_debate")
-    calm_vibe = vibe_k in ("cinematic_deep", "retro_nostalgia", "docu_natgeo", "outdoor_picnic", "couple_podcast")
-    if is_portrait:
-        if bold_vibe:
-            pool = ("ig_story", "dual_collage", "magazine_quote", "ticket_pass", "character_card", "wanted_card", "polaroid")
-        elif calm_vibe:
-            pool = ("magazine_quote", "polaroid", "film", "ticket_pass", "ig_story")
+    sig = VIBE_VISUAL_SIGNATURES.get(vibe_k)
+    if sig and sig.get("photo_frame_pool"):
+        sig_pool = tuple(f for f in sig["photo_frame_pool"] if f in PHOTO_CARD_FRAMES)
+        if sig_pool:
+            pool = tuple(f for f in sig_pool if not (is_portrait and f == "tabloid_cover")) or sig_pool
         else:
-            pool = ("ig_story", "magazine_quote", "ticket_pass", "dual_collage", "polaroid", "character_card")
+            pool = ("magazine_quote", "polaroid", "ticket_pass")
     else:
-        if bold_vibe:
-            pool = ("ticket_pass", "magazine_quote", "dual_collage", "ig_story", "tabloid_cover", "wanted_card", "polaroid")
-        elif calm_vibe:
-            pool = ("magazine_quote", "film", "polaroid", "ticket_pass")
-        else:
-            pool = ("ticket_pass", "magazine_quote", "dual_collage", "ig_story", "polaroid", "tabloid_cover")
+        pool = ("ig_story", "magazine_quote", "ticket_pass", "dual_collage", "polaroid") if is_portrait else ("ticket_pass", "magazine_quote", "dual_collage", "ig_story", "polaroid")
     import hashlib as _hl
     h_src = f"{seed}|{(pc or {}).get('id') or ''}|{(pc or {}).get('filename') or ''}|{idx}|{vibe_k}"
     digest = int(_hl.md5(h_src.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
@@ -1430,8 +1443,12 @@ def _compute_punchline_bgm_drops(
     drop_sec: float = 0.65,
     min_gap: float = 14.0,
 ) -> list[tuple[float, float]]:
-    """Select up to 3 crisp dramatic BGM silence drops before top punchlines."""
-    if str(content_vibe or "").strip().lower() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo"):
+    """Select crisp dramatic BGM silence drops before top punchlines, capped by VIBE_VISUAL_SIGNATURES."""
+    vibe_k = str(content_vibe or "").strip().lower()
+    sig = VIBE_VISUAL_SIGNATURES.get(vibe_k)
+    if sig is not None:
+        max_drops = min(max_drops, int(sig.get("max_bgm_drops", max_drops)))
+    if max_drops <= 0 or vibe_k in ("cinematic_deep", "retro_nostalgia", "docu_natgeo"):
         return []
     candidates: list[float] = []
     for ev in (sfx_events or []):
@@ -8598,9 +8615,13 @@ def render_vlog_remotion_overlays(
     _dir_pops_rendered = 0
     _dir_busy: list[tuple[float, float]] = []
     if isinstance(director_cues, list) and director_cues and stk_mode != "off":
-        _serious_dir = bool(_RAW_POP_SERIOUS_RE.search(str(vd.get("content_vibe") or "")))
+        _vibe_dir_k = str(vd.get("content_vibe") or "").strip().lower()
+        _vibe_sig = VIBE_VISUAL_SIGNATURES.get(_vibe_dir_k) or {}
+        _serious_dir = bool(_RAW_POP_SERIOUS_RE.search(_vibe_dir_k)) or bool(_vibe_sig.get("suppress_pop_text"))
         _dir_stk_cap = {"subtle": 4, "normal": 10, "rich": 14, "meme": 20}.get(stk_mode, 10)
-        _dir_pop_cap = {"off": 0, "auto": 6, "rich": 12}.get(_rp_mode, 6)
+        if "max_dir_stickers" in _vibe_sig:
+            _dir_stk_cap = min(_dir_stk_cap, int(_vibe_sig["max_dir_stickers"]))
+        _dir_pop_cap = 0 if _vibe_sig.get("suppress_pop_text") else {"off": 0, "auto": 6, "rich": 12}.get(_rp_mode, 6)
         _dir_stk_gap = 2.6 if stk_mode == "meme" else (3.6 if stk_mode == "rich" else 5.0)
         _dir_pop_gap = 2.8 if _rp_mode == "rich" else 5.0
         _last_dir_stk_t = -99.0

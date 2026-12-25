@@ -385,6 +385,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "learned_dna",
         "label": "✨ Theo Style DNA đã học (Mặc định · Không ghi đè)",
         "is_vlog": False,
+        "core": True,
         "cta_default": "Bấm giỏ hàng góc trái chốt liền nha.",
         "hook_3s": "Mở thẳng vào chi tiết đắt giá hoặc câu hỏi ngược kỳ vọng đúng giọng kênh trong 3 giây đầu, bỏ chào hỏi rườm rà.",
         "retention_rule": "Đổi nhịp thông tin mỗi 6–8 giây (vấn đề → bằng chứng hình ảnh → lợi ích thật) rồi chốt nhẹ đúng DNA kênh.",
@@ -395,6 +396,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🛍️ KOC Review Chân Thực (Trải nghiệm thật → chốt nhẹ giỏ hàng)",
         "is_vlog": False,
         "is_shop": True,
+        "core": True,
         "cta_default": "Mình có gắn sẵn ở giỏ hàng góc trái, bạn bấm xem ưu đãi nha.",
         "hook_3s": "Mở bằng 1 cảm nhận thật bất ngờ hoặc nghi ngờ ban đầu khi mới cầm sản phẩm ('Thật sự bất ngờ sau khi test thử...').",
         "retention_rule": "Mỗi 6–8 giây chỉ rõ 1 chi tiết quan sát được (chất liệu/mùi/độ hoàn thiện) xen 1 nhận xét công tâm trước khi dẫn về giỏ hàng.",
@@ -405,6 +407,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🔥 Săn Deal / Flash Sale (Hook giá hời → thúc giục giỏ hàng)",
         "is_vlog": False,
         "is_shop": True,
+        "core": False,
         "cta_default": "Bạn có thể bấm vào giỏ hàng để xem thông tin sản phẩm.",
         "hook_3s": "Câu ngắn dứt khoát đánh vào giá trị hời đã xác nhận (hoặc điểm nổi bật nhất nếu brief chưa có giá) ngay giây 0–2.",
         "retention_rule": "Nhịp dồn 5–6 giây/ý: Hook → 2 ưu điểm nhanh → lý do đáng xem ngay ở giỏ hàng; cấm bịa giảm giá/Freeship.",
@@ -415,6 +418,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "💡 Đánh Trúng Nỗi Đau → Giải Pháp (Vấn đề → Sản phẩm)",
         "is_vlog": False,
         "is_shop": True,
+        "core": True,
         "cta_default": "Ai đang gặp tình trạng này cứ bấm giỏ hàng góc trái tham khảo ngay nha.",
         "hook_3s": "Gọi trúng 1 tình huống khó chịu ai cũng từng gặp ngay câu đầu tiên ('Cứ mỗi lần... là y như rằng...').",
         "retention_rule": "Nỗi đau (0–4s) → khoét nhẹ sự bất tiện (4–8s) → giải pháp thực tế trong khung hình (8–22s) → CTA đúng đối tượng.",
@@ -425,6 +429,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🧪 Test & So Sánh Thực Tế (Chứng minh hiệu quả trước/sau)",
         "is_vlog": False,
         "is_shop": True,
+        "core": True,
         "cta_default": "Kết quả rõ rệt vậy luôn, bấm giỏ hàng góc trái xem chi tiết sản phẩm nha.",
         "hook_3s": "Mở bằng bài test/kèo so sánh trực quan ngay khung hình đầu ('Test trực tiếp xem khác biệt thật hay chỉ quảng cáo?').",
         "retention_rule": "Giữ tò mò tới khoảnh khắc lộ kết quả ở 60–75% thời lượng clip, tả bằng chứng thấy tận mắt trước khi chốt CTA.",
@@ -435,6 +440,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "✨ Beauty / Aesthetic Sạch Sang (Mỹ phẩm & Chăm sóc cá nhân)",
         "is_vlog": False,
         "is_shop": True,
+        "core": False,
         "cta_default": "Link sản phẩm chính hãng mình để gọn ở giỏ hàng góc trái nhé.",
         "hook_3s": "Mở bằng cảm giác thẩm mỹ/kết cấu cận cảnh tinh tế (giọt serum, bọt mịn, thiết kế chai) kèm 1 câu ngắn giàu hình ảnh.",
         "retention_rule": "Nhịp mượt 7–9 giây/ý: giác quan/kết cấu → trải nghiệm routine thực tế → điểm cộng nhẹ nhàng → CTA thanh lịch.",
@@ -445,6 +451,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "🚨 Vạch Trần / Đừng Mua Nếu Chưa Biết (Curiosity Hook → Giỏ hàng)",
         "is_vlog": False,
         "is_shop": True,
+        "core": True,
         "cta_default": "Mình gắn sẵn link chính hãng ở giỏ hàng góc trái để bạn kiểm tra kỹ trước khi đặt nha.",
         "hook_3s": "Chặn lướt bằng cảnh báo thật ('Đừng vội mua... nếu chưa kiểm tra điểm này' hoặc 'Sự thật ít ai nói về...').",
         "retention_rule": "Giữ Open Loop về 'điểm cần biết' tới giữa clip, giải đáp bằng bằng chứng khung hình rồi xử lý 1 băn khoăn trước CTA.",
@@ -455,6 +462,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "label": "⚡ Kết Quả Trước · Setup Sau (Before/After → Giỏ hàng)",
         "is_vlog": False,
         "is_shop": True,
+        "core": True,
         "cta_default": "Món này mình để gọn trong giỏ hàng góc trái màn hình, bấm xem thử và follow kênh để đón thêm đồ hay nha.",
         "hook_3s": "Đưa ngay thành quả/cảnh trước-sau ấn tượng nhất lên giây 0–3 trước khi giới thiệu tên sản phẩm.",
         "retention_rule": "Kết quả (0–3s) → tua ngược cách dùng siêu gọn (4–18s) → 1 điểm xác nhận từ brief → chốt giỏ hàng + rủ follow.",
@@ -464,6 +472,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "outdoor_picnic",
         "label": "🏕️ Dã ngoại / Camping / Picnic (Thiên nhiên & Nhật ký)",
         "is_vlog": True,
+        "core": False,
         "cta_default": "Lưu lại cuối tuần rủ hội bạn đi chill ngay nha.",
         "hook_3s": "Mở bằng khung cảnh đắt giá nhất hoặc 1 pha dở khóc dở cười khi dựng trại/chuẩn bị đồ ngay giây 0–3.",
         "retention_rule": "Mỗi 15–20s neo 1 khoảnh khắc giác quan (nắng/gió/món nướng) kèm chuyển tiếp nhẹ sang chặng sau.",
@@ -473,6 +482,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "travel_vlog",
         "label": "✈️ Du lịch / Travel Vlog (Khám phá & Trải nghiệm thật)",
         "is_vlog": True,
+        "core": True,
         "cta_default": "Lưu lại lịch trình này cho chuyến đi sắp tới nha.",
         "hook_3s": "Flash-forward tới cảnh đẹp nhất/bất ngờ nhất chuyến đi kèm 1 con số hoặc mẹo thực tế giữ chân người xem.",
         "retention_rule": "Mỗi chương chốt 1 nhận xét thật (đáng đi/cần né) và nhá nhẹ điểm đến tiếp theo để giữ người xem tới cuối.",
@@ -482,6 +492,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "vlog_genz",
         "label": "⚡ Vlog GenZ · Vui tươi (Không sến)",
         "is_vlog": True,
+        "core": True,
         "cta_default": "Thấy ổn áp thì thả tim lưu lại bữa nào đi thử nha.",
         "hook_3s": "Thả thẳng câu cảm thán đời thường hoặc tình huống lầy lội ngay giây 0, tuyệt đối không chào hỏi dài dòng.",
         "retention_rule": "Nhịp nhanh 10–14s đổi 1 ý/góc nhìn, xen câu ngắn 2–5 từ tung hứng và giữ 1 kèo nhỏ tới cuối clip.",
@@ -491,6 +502,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "food_cafe",
         "label": "🍜 Ẩm thực / Cafe / Chill (Review không gian & hương vị)",
         "is_vlog": True,
+        "core": True,
         "cta_default": "Lưu lại địa điểm này cho cuối tuần hẹn hò nhé.",
         "hook_3s": "Đưa cận cảnh món/ly nước ngon mắt nhất lên giây 0–3 kèm 1 nhận xét vị giác thật bất ngờ hoặc hơi khó tính.",
         "retention_rule": "Mỗi 12–16s có 1 chi tiết kết cấu/mùi vị + 1 điểm cộng/trừ thật để người xem chờ chốt điểm cuối clip.",
@@ -500,6 +512,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "daily_story",
         "label": "📖 Daily Vlog / Storytelling (Tâm sự & Đời sống)",
         "is_vlog": True,
+        "core": False,
         "cta_default": "Còn bạn, dạo này bạn thường làm gì để xả hơi nè.",
         "hook_3s": "Mở bằng 1 chi tiết nhỏ rất đời khiến người xem gật gù đồng cảm ngay 3 giây đầu ('Có ai giống mình không...').",
         "retention_rule": "Kể mạch lạc đầu-giữa-cuối, mỗi 15–20s thêm 1 chuyển biến nhỏ trong ngày và kết bằng câu hỏi mở ấm áp.",
@@ -509,6 +522,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "creative_internet",
         "label": "🌐 Tự do Sáng tạo (Style Vlog/Trend trên mạng)",
         "is_vlog": True,
+        "core": False,
         "cta_default": "Thấy hay thì thả tim và lưu video lại nha.",
         "hook_3s": "Mở bằng 1 nghịch lý hoặc góc nhìn ngược đời gây tò mò ngay giây 0–3 ('Ai bảo... là nhàm chán?').",
         "retention_rule": "Pattern interrupt mỗi 10–14s bằng so sánh vui, cú bẻ lái nhỏ và payoff rõ ràng ở cuối clip.",
@@ -518,6 +532,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "detective_mystery",
         "label": "🕵️ Thám tử điều tra (Soi manh mối, bí ẩn)",
         "is_vlog": True,
+        "core": True,
         "cta_default": "Bạn có phát hiện manh mối nào khác không, bình luận bên dưới nhé.",
         "hook_3s": "Mở bằng 1 nghi vấn/manh mối cụ thể soi được trong khung hình ('Khoan đã, có ai để ý chi tiết lạ này không?').",
         "retention_rule": "Rải manh mối #1 → #2 theo từng chương, giữ đáp án tới phút cuối rồi rủ người xem phá án ở comment.",
@@ -527,6 +542,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "pov_comedy",
         "label": "😂 POV Hài hước dí dỏm (Bình luận duyên dáng)",
         "is_vlog": True,
+        "core": True,
         "cta_default": "Tag ngay đứa bạn thân vào xem đoạn này đi nha.",
         "hook_3s": "Thả thẳng câu đối đáp cà khịa hoặc khoảnh khắc lật kèo/đếm ngược tới giờ G ngay giây 0–3.",
         "retention_rule": "Setup tự tin → lật kèo cà khịa mỗi 10–15s, chốt callback nhắc lại chi tiết đầu clip ở chương cuối.",
@@ -536,6 +552,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "field_report",
         "label": "🎙️ Phóng sự hiện trường (Kịch tính, dứt khoát)",
         "is_vlog": True,
+        "core": False,
         "cta_default": "Theo dõi để cập nhật những thước phim hiện trường tiếp theo.",
         "hook_3s": "Bản tin nóng ngay giây 0: mốc thời gian + tình huống căng đang diễn ra trước ống kính.",
         "retention_rule": "Câu ngắn dứt khoát, cập nhật diễn biến mới mỗi 12–15s và kết bằng 1 câu tổng kết sắc gọn.",
@@ -545,6 +562,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "cinematic_deep",
         "label": "🎬 Điện ảnh sâu lắng (Tự sự giàu cảm xúc)",
         "is_vlog": True,
+        "core": True,
         "cta_default": "Lưu lại khoảnh khắc bình yên này nhé.",
         "hook_3s": "Mở bằng 1 câu tự sự ngắn đắt giá chạm cảm xúc trên khung hình đẹp nhất, chừa nhịp thở 1–2s cho âm gốc.",
         "retention_rule": "Nhịp chậm rãi giàu hình ảnh thật, tránh lặp ý và tránh từ hài/nóng; kết bằng dư âm đọng lại.",
@@ -554,6 +572,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "couple_podcast",
         "label": "🎙️ Podcast Trò Chuyện (2 người tâm sự, tung hứng sâu)",
         "is_vlog": True,
+        "core": True,
         "cta_default": "Bạn thường kể chuyện đi chơi với ai giống tụi mình không?",
         "hook_3s": "Mở bằng 1 câu hỏi đời thường bất ngờ từ nhân vật A để B bật ra phản ứng thật ngay giây đầu.",
         "retention_rule": "Giữ nhịp hỏi-đáp tự nhiên 2 góc nhìn khác nhau, mỗi 15–20s mở 1 lát cắt cảm nhận mới đầy gần gũi.",
@@ -563,6 +582,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "couple_debate",
         "label": "⚖️ Tranh Luận / Cà Khịa Cặp Đôi (1 khen 1 bóc phốt)",
         "is_vlog": True,
+        "core": True,
         "cta_default": "Bạn đứng phe nào trong pha tranh luận này, bình luận nha!",
         "hook_3s": "Đặt thẳng kèo bất đồng quan điểm giữa 2 người ngay giây 0–3 ('Một bên chấm 10 điểm, một bên đòi trừ nửa!').",
         "retention_rule": "Tung bằng chứng phản biện luân phiên A↔B mỗi 10–14s, chốt clip bằng câu hỏi chia phe kích thích comment.",
@@ -572,6 +592,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "rpg_quest",
         "label": "🎮 Nhiệm Vụ Game / Sinh Tồn (Quest & Boss ẩn)",
         "is_vlog": True,
+        "core": False,
         "cta_default": "Theo dõi để mở khóa màn chơi ở tập kế tiếp nha!",
         "hook_3s": "Thông báo nhận nhiệm vụ + mức độ nguy hiểm/phần thưởng ngay giây 0–3 ('Quest hôm nay: sống sót qua...').",
         "retention_rule": "Mỗi chương là 1 ải nhỏ có thử thách/vật phẩm/chỉ số năng lượng, nhá 'Boss cuối' để giữ chân tới cuối.",
@@ -581,6 +602,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "movie_recap",
         "label": "📺 Review Phim Kịch Tính (Tóm tắt triệu view)",
         "is_vlog": True,
+        "core": True,
         "cta_default": "Đón xem hồi kết tập sau xem cặp đôi có vượt ải không nhé!",
         "hook_3s": "Mở thẳng vào cảnh cao trào éo le nhất như trailer bom tấn rồi tua lại nguyên nhân.",
         "retention_rule": "Dùng nhịp 'Nhưng mà...' / 'Không ngờ...' có tiết chế mỗi 12–16s để tạo bước ngoặt liên tục tới cú lật cuối.",
@@ -590,6 +612,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "docu_natgeo",
         "label": "🌍 Phim Tài Liệu Khám Phá (Nghiêm túc hài duyên)",
         "is_vlog": True,
+        "core": False,
         "cta_default": "Lưu lại tư liệu thực địa thú vị này nhé.",
         "hook_3s": "Giọng thuyết minh thực địa nghiêm túc quá mức trước 1 tình huống đời thường hài hước ngay giây 0–3.",
         "retention_rule": "Quan sát sắc nét → phân tích hành vi 'độc lạ' từng chặng → kết luận khách quan gây cười trí tuệ.",
@@ -599,6 +622,7 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "id": "retro_nostalgia",
         "label": "🎞️ Hoài Niệm Phim Nhựa (Mộc mạc, giữ kỷ niệm)",
         "is_vlog": True,
+        "core": False,
         "cta_default": "Giữ lại thước phim kỷ niệm này để mai sau xem lại nhé.",
         "hook_3s": "Mở bằng 1 câu gợi ký ức gần gũi ('Mốt nhìn lại đoạn này chắc sẽ nhớ lắm...') trên nền âm gốc tự nhiên.",
         "retention_rule": "Kể chậm, chọn 1–2 chi tiết thật đáng nhớ mỗi chương và nhường khoảng thở cho tiếng cười gốc.",
@@ -643,6 +667,16 @@ _CART_CTA_RE = re.compile(
     r"(giỏ hàng|góc trái|link|chốt đơn|ưu đãi|xem sản phẩm|tham khảo ngay)",
     re.IGNORECASE,
 )
+_PLATFORM_RISK_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"\btrị dứt điểm\b", "Cụm 'trị dứt điểm' dễ bị TikTok Shop/Shopee bóp reach hoặc vi phạm chính sách y tế."),
+    (r"\bchữa khỏi\s*100%\b|\bkhỏi hẳn\s*100%\b", "Cam kết chữa khỏi 100% vi phạm chính sách nền tảng."),
+    (r"\bcam kết hoàn tiền\b", "Tránh tự cam kết hoàn tiền ngoài điều khoản sàn."),
+    (r"\brẻ nhất thị trường\b|\brẻ nhất việt nam\b", "Tuyên bố so sánh giá tuyệt đối ('rẻ nhất thị trường') dễ bị gắn cờ."),
+    (r"\bduy nhất hôm nay\b", "Tránh tạo khan hiếm giả ('duy nhất hôm nay') nếu brief không xác nhận."),
+    (r"\bđặc trị\b|\bthần dược\b", "Từ 'đặc trị'/'thần dược' vi phạm chính sách mỹ phẩm & thực phẩm."),
+    (r"100%\s*không tác dụng phụ", "Không khẳng định tuyệt đối '100% không tác dụng phụ'."),
+    (r"\b(shopee|tiktok shop|lazada|tiki)\b", "Không nhắc tên sàn cụ thể để video re-up mượt cả TikTok Shop lẫn Shopee Video (hãy dùng 'giỏ hàng góc trái')."),
+)
 
 
 def audit_short_conversion_script(
@@ -653,11 +687,12 @@ def audit_short_conversion_script(
     is_shop: bool = True,
     content_vibe: str = "",
 ) -> dict[str, Any]:
-    """Audit conversion readiness of a short script and auto-patch missing cart CTA for shop videos."""
+    """Audit conversion readiness and TikTok Shop / Shopee Video policy safety, auto-patching missing cart CTA."""
     disp = str(script_display or "").strip()
     tts = str(script_text or "").strip()
     b = brief if isinstance(brief, dict) else {}
     warnings: list[str] = []
+    policy_risks: list[str] = []
     score = 100
 
     first_sent = re.split(r"[.!?]+", disp, maxsplit=1)[0].strip() if disp else ""
@@ -678,6 +713,12 @@ def audit_short_conversion_script(
                 score -= 25
                 warnings.append("Chưa nhắc tên thương hiệu/sản phẩm trong brief.")
 
+    for pat, msg in _PLATFORM_RISK_PATTERNS:
+        if re.search(pat, disp, re.IGNORECASE):
+            policy_risks.append(msg)
+            score -= 20
+            warnings.append(msg)
+
     patched_disp = disp
     patched_tts = tts
     has_cart_cta = True
@@ -693,11 +734,14 @@ def audit_short_conversion_script(
             patched_disp = f"{disp.rstrip('.!?')}. {cta_clean}" if disp else cta_clean
             patched_tts = f"{tts.rstrip('.!?,')}. {cta_clean}" if tts else cta_clean
 
+    platform_ready = bool(has_strong_hook and (not is_shop or has_cart_cta) and not policy_risks)
     return {
         "score": max(0, score),
         "has_strong_hook": has_strong_hook,
         "mentions_product": mentions_product,
         "has_cart_cta": has_cart_cta,
+        "policy_risks": policy_risks,
+        "platform_ready": platform_ready,
         "warnings": warnings,
         "patched_display": patched_disp,
         "patched_text": patched_tts,

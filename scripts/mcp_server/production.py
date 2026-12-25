@@ -135,8 +135,78 @@ def preview(api, pid, opts, draft=None):
     return result
 
 
+def propose_batch(api, args, allowed_options=None):
+    """Read-only batch recommender for reviewing and approving up to 10 projects at once."""
+    goal = str(args.get("goal") or "auto").strip().lower()
+    note = str(args.get("note") or "").strip()
+    raw_ids = args.get("project_ids")
+    pids: list[str] = []
+    if isinstance(raw_ids, list) and raw_ids:
+        seen = set()
+        for item in raw_ids:
+            pid = str(item or "").strip()
+            if pid and pid not in seen:
+                seen.add(pid)
+                pids.append(pid)
+    elif args.get("all_ready"):
+        listed = api.pm_list_projects().get("projects", []) if hasattr(api, "pm_list_projects") else []
+        for p in listed:
+            if int(p.get("raw_video_count") or 0) > 0:
+                pid = str(p.get("id") or "").strip()
+                if pid and pid not in pids:
+                    pids.append(pid)
+            if len(pids) >= 10:
+                break
+    if not pids:
+        raise ValueError("Cần cung cấp project_ids (1–10) hoặc all_ready=true có ít nhất 1 project sẵn sàng.")
+    if len(pids) > 10:
+        raise ValueError("Mỗi lô đề xuất tối đa 10 project.")
+
+    batch_table = []
+    jobs_payload = []
+    review_summary = []
+    skipped = []
+    for pid in pids:
+        try:
+            sub = propose(api, pid, {"goal": goal, "note": note}, allowed_options=allowed_options)
+        except (ValueError, PermissionError, FileNotFoundError) as exc:
+            skipped.append({"project_id": pid, "reason": str(exc)})
+            continue
+        rec = sub["recommended_options"]
+        snap = sub["project_snapshot"]
+        cast_str = ", ".join(snap.get("saved_cast_names") or []) or "mặc định"
+        line = (
+            f"- {pid}: {sub['goal_selected']} · {rec.get('aspect_ratio', '?')} · "
+            f"{int(round(float(rec.get('target_duration_sec') or 0)))}s · vibe={rec.get('content_vibe', '?')} · "
+            f"cast={cast_str}"
+        )
+        review_summary.append(line)
+        batch_table.append({
+            "project_id": pid,
+            "goal_selected": sub["goal_selected"],
+            "summary": line[2:],
+            "warnings": sub["warnings"],
+            "recommended_options": rec,
+        })
+        jobs_payload.append({"project_id": pid, "options": rec})
+
+    return {
+        "batch": True,
+        "count": len(jobs_payload),
+        "batch_table": batch_table,
+        "jobs_payload": jobs_payload,
+        "skipped": skipped,
+        "review_summary": review_summary,
+        "chat_instruction": "Trình bày gọn review_summary thành 1 bảng để người dùng duyệt 1 lần. Khi người dùng chốt, gọi start_batch_production với jobs=jobs_payload.",
+    }
+
+
 def propose(api, pid, args, allowed_options=None):
     """Read-only smart preset recommender for quick Review & Approve chat workflow."""
+    if not pid and (args.get("project_ids") or args.get("all_ready")):
+        return propose_batch(api, args, allowed_options=allowed_options)
+    if not pid:
+        raise ValueError("Cần truyền project_id, project_ids hoặc all_ready=true.")
     import style_dna
     root = check_project_access(pid)
     goal = str(args.get("goal") or "auto").strip().lower()

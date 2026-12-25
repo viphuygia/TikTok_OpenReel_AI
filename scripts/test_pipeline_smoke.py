@@ -801,6 +801,47 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn(h2, lf.VIBE_HOOK_POOL["cinematic_deep"])
         self.assertNotEqual(h1, h2)
 
+    def test_core_vibes_visual_signatures_and_platform_policy_guard(self):
+        import re
+        import style_dna as sd
+
+        sd_vibes = sd.CONTENT_VIBE_PRESETS
+        core_vibes = [k for k, v in sd_vibes.items() if v.get("core")]
+        archived_vibes = [k for k, v in sd_vibes.items() if not v.get("core")]
+        self.assertEqual(len(core_vibes), 15, core_vibes)
+        self.assertEqual(len(archived_vibes), 9, archived_vibes)
+
+        html = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        sel_m = re.search(r'<select id="auto-content-vibe"[^>]*>(.*?)</select>', html, re.S)
+        self.assertIsNotNone(sel_m)
+        for av in archived_vibes:
+            self.assertRegex(sel_m.group(1), rf'value="{av}"[^>]*data-vibe-archived="1"')
+
+        vlog_vibes = {k for k, v in sd_vibes.items() if v.get("is_vlog")}
+        self.assertEqual(set(lf.VIBE_VISUAL_SIGNATURES.keys()), vlog_vibes)
+        self.assertTrue(lf.VIBE_VISUAL_SIGNATURES["cinematic_deep"]["suppress_pop_text"])
+        self.assertEqual(lf.VIBE_VISUAL_SIGNATURES["cinematic_deep"]["max_bgm_drops"], 0)
+        self.assertEqual(lf.VIBE_VISUAL_SIGNATURES["pov_comedy"]["max_bgm_drops"], 3)
+        self.assertEqual(
+            lf._compute_punchline_bgm_drops(
+                [{"at_sec": 12.0, "emotion": "dramatic"}],
+                [{"time_sec": 12.0, "sfx": "vine_boom"}],
+                60.0,
+                content_vibe="cinematic_deep",
+            ),
+            [],
+        )
+
+        risky = sd.audit_short_conversion_script(
+            "Dầu gội trị dứt điểm gàu, rẻ nhất thị trường, mua trên Shopee ngay!",
+            "Dầu gội trị dứt điểm gàu rẻ nhất thị trường mua trên Shopee ngay!",
+            {"brand": "Test", "product_name": "Dầu gội"},
+            is_shop=True,
+            content_vibe="shop_truth_bomb",
+        )
+        self.assertFalse(risky["platform_ready"])
+        self.assertGreaterEqual(len(risky["policy_risks"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

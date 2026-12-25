@@ -1003,28 +1003,28 @@
                 <select id="auto-content-vibe" onchange="syncMotionZoomUi()" aria-describedby="short-vibe-help" class="ai-settings-input text-sm">
                   <option value="learned_dna" data-vibe-scope="short_all" selected>✨ Theo DNA đã học (Mặc định)</option>
                   <option value="shop_koc_review" data-vibe-scope="short_shop">🛍️ KOC Review · Chốt nhẹ</option>
-                  <option value="shop_flash_deal" data-vibe-scope="short_shop">🔥 Săn Deal · Nhịp nhanh</option>
+                  <option value="shop_flash_deal" data-vibe-scope="short_shop" data-vibe-archived="1">🔥 Săn Deal · Nhịp nhanh</option>
                   <option value="shop_pain_solution" data-vibe-scope="short_shop">💡 Nỗi đau → Giải pháp</option>
                   <option value="shop_compare_test" data-vibe-scope="short_shop">🧪 Test &amp; so sánh thực tế</option>
-                  <option value="shop_beauty_clean" data-vibe-scope="short_shop">✨ Beauty · Sạch sang</option>
+                  <option value="shop_beauty_clean" data-vibe-scope="short_shop" data-vibe-archived="1">✨ Beauty · Sạch sang</option>
                   <option value="shop_truth_bomb" data-vibe-scope="short_shop">🚨 Vạch trần · Đừng mua nếu chưa biết</option>
                   <option value="shop_result_first" data-vibe-scope="short_shop">⚡ Kết quả trước · Setup sau</option>
-                  <option value="outdoor_picnic" data-vibe-scope="long_vlog">🏕️ Dã ngoại / Camping / Picnic</option>
+                  <option value="outdoor_picnic" data-vibe-scope="long_vlog" data-vibe-archived="1">🏕️ Dã ngoại / Camping / Picnic</option>
                   <option value="travel_vlog" data-vibe-scope="long_vlog">✈️ Du lịch / Travel Vlog</option>
                   <option value="vlog_genz" data-vibe-scope="long_vlog">⚡ Vlog GenZ · Vui tươi (Không sến)</option>
                   <option value="food_cafe" data-vibe-scope="long_vlog">🍜 Ẩm thực / Cafe / Chill</option>
-                  <option value="daily_story" data-vibe-scope="long_vlog">📖 Daily Vlog / Storytelling</option>
-                  <option value="creative_internet" data-vibe-scope="long_vlog">🌐 Tự do Sáng tạo (Trend mạng)</option>
+                  <option value="daily_story" data-vibe-scope="long_vlog" data-vibe-archived="1">📖 Daily Vlog / Storytelling</option>
+                  <option value="creative_internet" data-vibe-scope="long_vlog" data-vibe-archived="1">🌐 Tự do Sáng tạo (Trend mạng)</option>
                   <option value="detective_mystery" data-vibe-scope="long_vlog">🕵️ Thám tử điều tra (Soi manh mối, bí ẩn)</option>
                   <option value="pov_comedy" data-vibe-scope="long_vlog">😂 POV Hài hước dí dỏm</option>
-                  <option value="field_report" data-vibe-scope="long_vlog">🎙️ Phóng sự hiện trường kịch tính</option>
+                  <option value="field_report" data-vibe-scope="long_vlog" data-vibe-archived="1">🎙️ Phóng sự hiện trường kịch tính</option>
                   <option value="cinematic_deep" data-vibe-scope="long_vlog">🎬 Điện ảnh sâu lắng</option>
                   <option value="couple_podcast" data-vibe-scope="long_vlog">🎙️ Podcast Trò Chuyện (2 người tâm sự)</option>
                   <option value="couple_debate" data-vibe-scope="long_vlog">⚖️ Tranh Luận / Cà Khịa Cặp Đôi</option>
-                  <option value="rpg_quest" data-vibe-scope="long_vlog">🎮 Nhiệm Vụ Game / Sinh Tồn (Quest)</option>
+                  <option value="rpg_quest" data-vibe-scope="long_vlog" data-vibe-archived="1">🎮 Nhiệm Vụ Game / Sinh Tồn (Quest)</option>
                   <option value="movie_recap" data-vibe-scope="long_vlog">📺 Review Phim Kịch Tính (Tóm tắt)</option>
-                  <option value="docu_natgeo" data-vibe-scope="long_vlog">🌍 Phim Tài Liệu Khám Phá (Hài duyên)</option>
-                  <option value="retro_nostalgia" data-vibe-scope="long_vlog">🎞️ Hoài Niệm Phim Nhựa (Kỷ niệm)</option>
+                  <option value="docu_natgeo" data-vibe-scope="long_vlog" data-vibe-archived="1">🌍 Phim Tài Liệu Khám Phá (Hài duyên)</option>
+                  <option value="retro_nostalgia" data-vibe-scope="long_vlog" data-vibe-archived="1">🎞️ Hoài Niệm Phim Nhựa (Kỷ niệm)</option>
                 </select>
                 <p id="short-vibe-help" class="text-xs text-zinc-300">Góc kể, lời thoại và câu chốt.</p>
               </div>
@@ -12272,6 +12272,7 @@
       const scm = isLong ? 'brand_brief' : (state.shortContentMode || 'brand_brief');
       Array.from(sel.options).forEach((opt) => {
         const scope = opt.dataset.vibeScope || 'long_vlog';
+        const archived = opt.dataset.vibeArchived === '1';
         let visible = true;
         if (isLong) {
           visible = (scope === 'long_vlog');
@@ -12280,12 +12281,15 @@
         } else {
           visible = (scope === 'short_all' || scope === 'short_shop');
         }
+        if (archived && sel.value !== opt.value) {
+          visible = false;
+        }
         opt.hidden = !visible;
         opt.disabled = !visible;
       });
       const curOpt = sel.options[sel.selectedIndex];
       if (!curOpt || curOpt.hidden || curOpt.disabled) {
-        sel.value = isLong ? 'travel_vlog' : (scm === 'story_note' ? 'daily_story' : 'learned_dna');
+        sel.value = isLong ? 'travel_vlog' : (scm === 'story_note' ? 'travel_vlog' : 'learned_dna');
       }
       document.getElementById('auto-content-vibe-label').textContent = isLong ? 'Vibe nội dung' : 'Cách kể & lời thoại';
       document.getElementById('short-vibe-help').hidden = isLong;

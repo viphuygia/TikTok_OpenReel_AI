@@ -26,6 +26,7 @@ READS = {
 }
 ACTIONS = {
     "start_production_job": "Thêm tác vụ, chạy ngay nếu máy rảnh và hàng đợi trống",
+    "start_batch_production": "Xếp hàng loạt nhiều project (1–10) sau 1 lần duyệt",
     "edit_pending_job": "Sửa tác vụ chờ",
     "stop_after_current": "Dừng sau video hiện tại",
     "stop_now": "Dừng ngay, giữ checkpoint",
@@ -190,6 +191,18 @@ def read(api, name, args, settings):
 def validate_action(api, action, args):
     if "project_id" in args:
         check_project_access(args["project_id"])
+    if action == "start_batch_production":
+        jobs = args.get("jobs")
+        if not isinstance(jobs, list) or not 1 <= len(jobs) <= 10:
+            raise ValueError("start_batch_production cần 1–10 tác vụ trong jobs.")
+        for item in jobs:
+            if not isinstance(item, dict) or not isinstance(item.get("project_id"), str) or not isinstance(item.get("options"), dict):
+                raise ValueError("Mỗi tác vụ lô cần project_id và options.")
+            check_project_access(item["project_id"])
+            validate_options(item["options"])
+            if "pipeline_category" not in item["options"]:
+                raise ValueError(f"Thiếu pipeline_category cho project {item['project_id']}.")
+        return None
     if action in ("start_production_job", "edit_pending_job"):
         validate_options(args["options"])
         if action=="edit_pending_job" and set(args["options"])-(LEGACY-{"plan_id"}):
@@ -228,6 +241,27 @@ def validate_action(api, action, args):
 
 def execute(api, action, a):
     validate_action(api, action, a)
+    if action == "start_batch_production":
+        reqs = []
+        digests = []
+        for item in a["jobs"]:
+            pid = item["project_id"]
+            if hasattr(api, "api_get_pipeline_defaults"):
+                req = production.resolve(api, pid, item["options"])
+                actual = req.model_dump(mode="json")
+                d = plans.digest([actual, plans.fingerprint(check_project_access(pid))]) if req.mcp_mode else plans.digest(actual)
+            else:
+                req = api.OneClickPipelineReq(project_ids=[pid], **item["options"])
+                d = plans.digest(req.model_dump(mode="json"))
+            reqs.append(req)
+            digests.append(d)
+        if "_batch_digest" in a and plans.digest(digests) != a["_batch_digest"]:
+            raise ValueError("Thiết lập trong lô đã đổi từ lúc đề nghị. Xem lại trước khi gửi.")
+        all_jobs = []
+        for req in reqs:
+            res = api.api_pipeline_run_all(req)
+            all_jobs.extend(res.get("jobs") or [])
+        return {"count": len(all_jobs), "jobs": all_jobs}
     if action == "start_production_job" and hasattr(api,"api_get_pipeline_defaults"):
         req = production.resolve(api,a["project_id"],a["options"])
         actual=req.model_dump(mode="json")
@@ -336,12 +370,14 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                 return intent.preflight(timeline,script)
             add("get_narration_windows","Ước lượng lượt thoại trên snapshot cũ cùng nguồn. Không chạy AI hay render.",
                 {**catalog.PROJECT,"plan":{"type":"object"},"output_name":catalog.TEXT},estimate)
-        add("propose_production_plan","Gợi ý gọn 1 phương án tối ưu Hook/Viral + 1 phương án phụ để người dùng Review & Chốt nhanh qua chat (chỉ đọc).",
-            {**catalog.PROJECT,
+        add("propose_production_plan","Gợi ý gọn 1 phương án (project_id) hoặc 1 bảng nhiều project (project_ids / all_ready=true) để người dùng Review & Chốt nhanh qua chat (chỉ đọc).",
+            {"project_id":catalog.TEXT,
+             "project_ids":{"type":"array","items":catalog.TEXT,"minItems":1,"maxItems":10},
+             "all_ready":{"type":"boolean"},
              "goal":{"type":"string","enum":["auto","viral_short","affiliate_shop","short_vlog","long_vlog"]},
              "note":{"type":"string","minLength":1,"maxLength":1200}},
-            lambda a: production.propose(api,a["project_id"],a,allowed_options=options),
-            optional={"goal","note"})
+            lambda a: production.propose(api,a.get("project_id"),a,allowed_options=options),
+            optional={"project_id","project_ids","all_ready","goal","note"})
         def preview(a):
             validate_options(a["options"])
             if "pipeline_category" not in a["options"] or set(a["options"])-options.keys():
@@ -397,10 +433,28 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                 return result
             spec["handler"] = overview
     for name, label in ACTIONS.items():
-        if not settings["plans" if name == "submit_director_plan" else "control"]:
+        if name == "start_batch_production":
+            if not (settings["control"] and settings["projects"]):
+                continue
+        elif not settings["plans" if name == "submit_director_plan" else "control"]:
             continue
         fields = {"machine_id": {"type": "string", "enum": [settings["machine_id"]]}, "idempotency_key": string}
-        if name in ("submit_director_plan", "start_production_job", "retry_failed_job"):
+        if name == "start_batch_production":
+            fields["jobs"] = {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "project_id": string,
+                        "options": {"type": "object", "properties": options, "additionalProperties": False, "required": ["pipeline_category"]},
+                    },
+                    "additionalProperties": False,
+                    "required": ["project_id", "options"],
+                },
+            }
+        elif name in ("submit_director_plan", "start_production_job", "retry_failed_job"):
             fields["project_id"] = string
         elif name != "set_resource_mode":
             fields["job_id"] = string
@@ -418,13 +472,21 @@ def dispatcher(api, settings, propose, audit, bridge=None):
         def request(a, n=name, required=set(fields)):
             if set(a) != required or a.get("machine_id") != settings["machine_id"]:
                 raise ValueError("Sai máy hoặc thiếu trường bắt buộc.")
-            for k in required - {"plan", "options"}:
+            for k in required - {"plan", "options", "jobs"}:
                 if not isinstance(a[k], str) or not 0 < len(a[k].strip()) <= 128:
                     raise ValueError("Mã không hợp lệ.")
-            if "plan_id" in (a.get("options") or {}) and (n!="start_production_job" or "plan_id" not in options):
-                raise ValueError("Thiếu quyền chạy kế hoạch.")
-            if "sticker_reactions" in (a.get("options") or {}) and not settings.get("assets"):
-                raise ValueError("Cần quyền tài nguyên sticker.")
+            if n == "start_batch_production":
+                for item in (a.get("jobs") or []):
+                    item_opts = item.get("options") or {}
+                    if "plan_id" in item_opts and "plan_id" not in options:
+                        raise ValueError("Thiếu quyền chạy kế hoạch.")
+                    if "sticker_reactions" in item_opts and not settings.get("assets"):
+                        raise ValueError("Cần quyền tài nguyên sticker.")
+            else:
+                if "plan_id" in (a.get("options") or {}) and (n!="start_production_job" or "plan_id" not in options):
+                    raise ValueError("Thiếu quyền chạy kế hoạch.")
+                if "sticker_reactions" in (a.get("options") or {}) and not settings.get("assets"):
+                    raise ValueError("Cần quyền tài nguyên sticker.")
             return propose(n, a)
 
         add(name, label + ". Theo chính sách duyệt. Dùng lại idempotency_key nếu gửi lại. "

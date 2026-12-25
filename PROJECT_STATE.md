@@ -1,7 +1,24 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-25 · **MCP 2.8 "Review & Chốt" + Đồng bộ & Tối ưu Viral 24 Vibe**: Thêm công cụ chỉ đọc `propose_production_plan` (gợi ý gọn ≤5 dòng + 1 phương án phụ), tự kế thừa dàn cast/cấu hình `longform_config.json` khi `resolve()` long_vlog, đồng bộ 6 trường công khai (`overview_mode`, `overview_hook_style`, `opening_catchphrase`, `short_content_mode`, `disclaimer_enabled`, `disclaimer_text`); bổ sung `hook_3s` & `retention_rule` cho đủ 24/24 vibe, mở rộng `HOOK_FORMULAS` (4→8) + `VIBE_HOOK_POOL` (16/16 vibe Vlog) + Curiosity Bridge giữa chương, và bổ sung `shop_truth_bomb`/`shop_result_first` vào `shortStyleSuggestions` & `galleryVibeShortLabel`.
+> **Cập nhật lần cuối:** 2026-12-25 · **MCP 2.9 Duyệt Lô + Tinh gọn 15 Vibe Chủ Lực + Chữ Ký Thị Giác + Siêu Chuyển Đổi TikTok Shop/Shopee**: Mở rộng `propose_production_plan` hỗ trợ `project_ids`/`all_ready` + thêm `start_batch_production` (1–10 project/lô, 1 lần duyệt); đánh dấu `core=True` cho 15 vibe chủ lực (ẩn 9 vibe ngách/trùng trên UI & MCP, giữ 100% tương thích ngược); thêm `VIBE_VISUAL_SIGNATURES` cho 16/16 vibe Vlog; thêm Policy Guard kép TikTok Shop + Shopee Video vào `audit_short_conversion_script()` và sửa `showCartPointer` ở `TikTokComposition.tsx` để hiện trên mọi video bán hàng có `stickerDensity !== 'off'`.
+
+---
+
+## MCP 2.9 · Duyệt Lô Nhiều Project + Tinh Gọn 15 Vibe + Chữ Ký Thị Giác + Policy Guard Shop/Shopee
+
+- **MCP 2.9 Batch Review & Execute (`scripts/mcp_server/production.py`, `managed.py`, `catalog.py`, `scripts/webapp/mcp_tasks.py`):**
+  - Mở rộng `propose_production_plan` nhận `project_ids` (1–10) hoặc `all_ready=true` → trả 1 bảng gọn (`review_summary`, `batch_table`, `jobs_payload`).
+  - Thêm tool ghi **`start_batch_production`** (`REMOTE` + `AUTO_SCOPES=("control", "projects")`): duyệt **1 lần duy nhất** trên PC (hoặc tự chạy ở chế độ autonomous), xác minh `batch_digest` trước khi xếp hàng loạt và chống trùng theo `idempotency_key`. Nâng `schema_version` lên `"2.9"`.
+- **Tinh gọn 24 → 15 Vibe Chủ Lực (`scripts/style_dna.py`, `scripts/webapp/static/index.html`, `scripts/mcp_server/catalog.py`):**
+  - Giữ `core=True`: `learned_dna` + **5 Shop** (`shop_truth_bomb`, `shop_result_first`, `shop_pain_solution`, `shop_compare_test`, `shop_koc_review`) + **9 Vlog** (`pov_comedy`, `vlog_genz`, `couple_debate`, `couple_podcast`, `travel_vlog`, `food_cafe`, `detective_mystery`, `movie_recap`, `cinematic_deep`).
+  - 9 vibe ngách/trùng (`core=False`) gắn `data-vibe-archived="1"` trên UI (ẩn khi chọn mới nhưng vẫn hiển thị nếu project cũ đang dùng) và lọc khỏi `get_app_knowledge(topic="vibes")`. Không xóa cứng khỏi backend.
+- **Chữ ký thị giác riêng cho 16/16 Vibe Vlog (`scripts/longform_vlog.py`):**
+  - Thêm `VIBE_VISUAL_SIGNATURES` kiểm soát `suppress_pop_text` (tắt hẳn chữ bay meme cho `cinematic_deep`/`retro_nostalgia`), `max_dir_stickers`, `max_bgm_drops` (`0` cho vibe trầm/tài liệu, `3` cho vibe sôi nổi/kịch tính) và `photo_frame_pool` đặc trưng theo từng vibe.
+- **Siêu Chuyển Đổi TikTok Shop & Shopee Video (`scripts/style_dna.py`, `scripts/webapp/app.py`, `remotion_studio/src/TikTokComposition.tsx`):**
+  - Thêm `_PLATFORM_RISK_PATTERNS` + `policy_risks` + `platform_ready` vào `audit_short_conversion_script()` (chặn cụm dễ bị bóp reach/vi phạm: `trị dứt điểm`, `chữa khỏi 100%`, `rẻ nhất thị trường`, `duy nhất hôm nay`, `đặc trị`, `thần dược`, và nhắc tên sàn đối thủ để re-up mượt cả 2 sàn).
+  - Sửa `showCartPointer` trong `TikTokComposition.tsx`: hiển thị mũi tên chỉ giỏ hàng 3.6s cuối trên mọi video bán hàng có `stickerDensity !== 'off'` (trước đây chỉ hiện ở `'rich'`), tự ẩn với theme vlog/story.
+- **Kiểm thử:** `remotion_studio` `npx tsc --noEmit` = **0**, `node --check` = **0**, `scripts/test_pipeline_smoke.py` = **32/32 OK**, `scripts/test_mcp_v2.py` + `scripts/test_mcp21.py` = **74/74 OK** (`writes: 25→26`, tổng tool `45→46` / `62→63`).
 
 ---
 

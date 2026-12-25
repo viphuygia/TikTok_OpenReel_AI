@@ -3912,7 +3912,7 @@ def _build_three_option_planner_prompt(
         f"{_pack_lines}\n"
         "- QUY TẮC AI HIỂU ĐÚNG NỘI DUNG KHUNG HÌNH (VISUAL GROUNDING): Bắt buộc đối chiếu chi tiết THẬT thấy trong khung hình (màu sắc, chất liệu, thao tác tay, biểu cảm, bối cảnh) để viết lời thoại khớp 1-1 với cảnh quay. TUYỆT ĐỐI cấm bịa thao tác/chi tiết không tồn tại trong video thô.\n"
         "- THÂN BÀI SHOW-DON'T-TELL + XỬ LÝ RÀO CẢN: Bám sát chi tiết thực tế thấy trong khung hình, giải đáp ngắn gọn 1 lo ngại phổ biến của người mua.\n"
-        "- CTA GIỎ HÀNG GÓC TRÁI + KÉO FOLLOW: Kết bằng lời chỉ dẫn hành động trực quan ('bấm vào giỏ hàng góc trái màn hình') tự nhiên kiểu bạn bè mách nhau, không dùng từ cấm chính sách, kèm 1 nhịp gợi ý follow nếu hợp ngữ cảnh.\n"
+        "- CTA GIỎ HÀNG GÓC TRÁI + KÉO FOLLOW (ĐA SÀN TIKTOK SHOP & SHOPEE VIDEO): Kết bằng lời chỉ dẫn hành động trực quan ('bấm vào giỏ hàng góc trái màn hình') tự nhiên kiểu bạn bè mách nhau, TUYỆT ĐỐI KHÔNG nhắc tên sàn cụ thể ('TikTok Shop', 'Shopee', 'Lazada') để 1 video re-up mượt cả 2 nền tảng, và CẤM các cụm vi phạm chính sách ('trị dứt điểm', 'chữa khỏi 100%', 'đặc trị', 'thần dược', 'rẻ nhất thị trường', 'duy nhất hôm nay').\n"
         "Trả về DUY NHẤT một JSON hợp lệ gồm:\n"
         "1. `script_options`: Mảng ĐÚNG 3 phương án kịch bản lồng tiếng tự nhiên, KHÔNG viết văn mẫu sáo rỗng, áp dụng 3 format kể chuyện ĐA DẠNG "
         "(tự chọn 3 format phù hợp nhất từ: POV Tâm sự đời thường / So sánh Trải nghiệm thật / Bắt trend Hỏi-Đáp / Mở hộp nhanh & Săn Deal). Mỗi item gồm:\n"
