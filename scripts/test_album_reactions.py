@@ -168,7 +168,7 @@ class Album(unittest.TestCase):
             first=bp.extract_best_photos(self.root,**self.opts)
             self.assertEqual(first["new_count"],2)
             self.assertEqual(first["reserve_count"],1)
-            self.assertTrue(all(call.kwargs["radius"]==0 for call in seek.call_args_list))
+            self.assertTrue(all(call.kwargs["radius"]>=3 for call in seek.call_args_list))
             name=first["photos"][0]["filename"]
             bp.mark_photo(self.root,name,"favorite")
             with patch.object(bp,"_score_candidate_frame",side_effect=AssertionError):

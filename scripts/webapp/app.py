@@ -388,9 +388,19 @@ def sanitize_filename(name: str, fallback: str = "media") -> str:
     return ascii_text[:80]
 
 
+_PROBE_MEDIA_CACHE_LOCK = threading.Lock()
+_PROBE_MEDIA_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+_PROBE_MEDIA_CACHE_MAX = 4096
+
+
 def probe_media(path: Path) -> dict[str, Any]:
-    """Lấy metadata video/audio qua ffprobe."""
+    """Lấy metadata video/audio qua ffprobe (có cache theo mtime_ns + size)."""
     stat = path.stat()
+    cache_key = (str(path.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
+    with _PROBE_MEDIA_CACHE_LOCK:
+        cached = _PROBE_MEDIA_CACHE.get(cache_key)
+        if cached is not None:
+            return dict(cached)
     try:
         rel = to_rel_posix(path)
         url = f"/files/{rel}"
@@ -465,6 +475,10 @@ def probe_media(path: Path) -> dict[str, Any]:
             info["audio_codec"] = str(a_stream.get("codec_name") or "")
     except Exception:
         pass
+    with _PROBE_MEDIA_CACHE_LOCK:
+        if len(_PROBE_MEDIA_CACHE) >= _PROBE_MEDIA_CACHE_MAX:
+            _PROBE_MEDIA_CACHE.clear()
+        _PROBE_MEDIA_CACHE[cache_key] = dict(info)
     return info
 
 
@@ -1586,6 +1600,58 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+_COMPRESSIBLE_CT_PREFIXES = (
+    "text/html",
+    "text/css",
+    "text/plain",
+    "text/javascript",
+    "application/javascript",
+    "application/json",
+    "image/svg+xml",
+)
+
+
+@app.middleware("http")
+async def _smart_gzip_text_responses(request: Request, call_next):
+    import gzip as _gzip
+
+    response = await call_next(request)
+    if (
+        "gzip" not in (request.headers.get("accept-encoding") or "").lower()
+        or "range" in request.headers
+        or response.status_code < 200
+        or response.status_code >= 300
+        or "content-encoding" in response.headers
+    ):
+        return response
+    ctype = (response.headers.get("content-type") or "").lower()
+    if not any(ctype.startswith(p) for p in _COMPRESSIBLE_CT_PREFIXES):
+        return response
+    body = getattr(response, "body", None)
+    if body is None and hasattr(response, "body_iterator"):
+        try:
+            cl = int(response.headers.get("content-length") or 0)
+        except ValueError:
+            cl = 0
+        if cl > 5 * 1024 * 1024:
+            return response
+        chunks = [chunk async for chunk in response.body_iterator]
+        body = b"".join(chunks)
+    if not isinstance(body, (bytes, bytearray)) or len(body) < 1024:
+        return response
+    compressed = _gzip.compress(bytes(body), compresslevel=5)
+    if len(compressed) >= len(body):
+        return response
+    headers = dict(response.headers)
+    headers["content-encoding"] = "gzip"
+    headers["content-length"] = str(len(compressed))
+    headers.pop("etag", None)
+    vary = headers.get("vary", "")
+    if "accept-encoding" not in vary.lower():
+        headers["vary"] = f"{vary}, Accept-Encoding" if vary else "Accept-Encoding"
+    return Response(content=compressed, status_code=response.status_code, headers=headers, media_type=response.media_type)
+
 _RESET_REQUEST_LOCK = threading.Lock()
 _RESET_ACTIVE = False
 _APP_WRITES_IN_FLIGHT = 0
@@ -2606,14 +2672,15 @@ def api_download(req: DownloadReq):
 
 
 @app.get("/api/voice/status")
-def api_voice_status():
+def api_voice_status(include_sources: bool = True):
     sources = []
-    for folder in (DIR_VIDEO_MAU, DIR_VIDEO_THO):
-        sources.extend(list_media_in_dir(folder))
+    if include_sources:
+        for folder in (DIR_VIDEO_MAU, DIR_VIDEO_THO):
+            sources.extend(list_media_in_dir(folder))
     return {
         "voice": get_voice_status_payload(),
         "sources": sources,
-        "save_dirs": list_voice_save_directories(),
+        "save_dirs": list_voice_save_directories() if include_sources else [],
     }
 
 
@@ -5827,8 +5894,18 @@ def _ensure_image_preview_jpeg(proj_root: Path, img_path: Path, max_dim: int = 1
         return None
 
 
+_IMAGE_META_CACHE_LOCK = threading.Lock()
+_IMAGE_META_CACHE: dict[tuple[str, int, int, bool], dict[str, Any]] = {}
+_IMAGE_META_CACHE_MAX = 4096
+
+
 def _read_image_metadata(img_path: Path, proj_root: Path | None = None, allow_convert: bool = False) -> dict[str, Any]:
     stat = img_path.stat()
+    cache_key = (str(img_path.resolve()), int(stat.st_mtime_ns), int(stat.st_size), bool(allow_convert))
+    with _IMAGE_META_CACHE_LOCK:
+        cached_meta = _IMAGE_META_CACHE.get(cache_key)
+        if cached_meta is not None:
+            return dict(cached_meta)
     w, h = 0, 0
     captured_at = ""
     device_model = ""
@@ -5848,12 +5925,13 @@ def _read_image_metadata(img_path: Path, proj_root: Path | None = None, allow_co
             src_to_read = cached if (cached.is_file() and cached.stat().st_size > 200) else None
     if src_to_read is not None:
         try:
-            from PIL import Image, ImageOps
+            from PIL import Image
             with Image.open(src_to_read) as im:
-                im_t = ImageOps.exif_transpose(im)
-                w, h = im_t.size
+                w, h = im.size
                 exif = im.getexif() if hasattr(im, "getexif") else None
                 if exif:
+                    if exif.get(274) in (5, 6, 7, 8):
+                        w, h = h, w
                     raw_dt = exif.get(36867) or exif.get(306) or ""
                     if raw_dt:
                         captured_at = str(raw_dt).strip()[:19]
@@ -5886,7 +5964,7 @@ def _read_image_metadata(img_path: Path, proj_root: Path | None = None, allow_co
     orientation = ""
     if w > 0 and h > 0:
         orientation = "landscape" if w > h else ("portrait" if h > w else "square")
-    return {
+    result = {
         "width": int(w),
         "height": int(h),
         "orientation": orientation,
@@ -5899,6 +5977,12 @@ def _read_image_metadata(img_path: Path, proj_root: Path | None = None, allow_co
         "focal_length": focal_len,
         "mtime": int(stat.st_mtime),
     }
+    if not is_heic or src_to_read is not None:
+        with _IMAGE_META_CACHE_LOCK:
+            if len(_IMAGE_META_CACHE) >= _IMAGE_META_CACHE_MAX:
+                _IMAGE_META_CACHE.clear()
+            _IMAGE_META_CACHE[cache_key] = dict(result)
+    return result
 
 
 def _list_project_source_images(proj_root: Path) -> list[dict[str, Any]]:

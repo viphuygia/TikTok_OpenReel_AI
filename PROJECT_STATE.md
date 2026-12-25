@@ -1,7 +1,20 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-25 · **Sửa thứ tự nạp giọng & Global Defaults**: Đưa `api('/api/voice/status')` lên trước `syncLongformProjectsUi()` và `await selectPipelineCategory()` trong `openAutoPipelineModal()` để loại bỏ race condition khiến YEP mất hiển thị nhân vật/giọng đọc khi vừa mở modal; dọn sạch trường nhân vật/giọng khỏi `global_pipeline_defaults.json` và giữ toàn bộ thông số cải tiến mới nhất (`4k`, `both`, `pov_comedy`, `nonstop`, `vieneu`, `auto_mix`, `ai_pop_sticker`, `meme`, `rich`) làm mặc định chung.
+> **Cập nhật lần cuối:** 2026-12-25 · **Tổng kiểm toán & Tối ưu Toàn App (`/goal`)**: Tăng tốc backend 78x–183x nhờ cache `(path, mtime_ns, size)` cho `probe_media()` và `_read_image_metadata()` (bỏ decode pixel `exif_transpose`), thêm `include_sources=0` cho `/api/voice/status` (5.3s → <10ms), thêm `_smart_gzip_text_responses` giảm 78–92% băng thông HTML/JSON/JS cho iPhone mà giữ nguyên video MP4 Range streaming; sửa lỗi `NameError: small` trong MediaPipe blink guard của `best_photos.py`; sửa triệt để 7 điểm tràn ngang 320px để **11/11 Tab đạt 0 overflowX** trên `320×568`, `390×844`, `1280×800`; đồng bộ 100% bộ test toàn hệ thống.
+
+---
+
+## Tổng kiểm toán & Tối ưu Toàn App (`/goal`)
+
+- **Hiệu năng Backend (`scripts/webapp/app.py`):**
+  - Thêm thread-safe cache theo `(resolved_path, mtime_ns, size)` cho `probe_media()` (tối đa 4096 mục): giảm `list_media_in_dir(51)` từ `3,453ms → 18.8ms` (**183x**), `list_voice_profiles(8)` từ `569ms → 7.3ms` (**78x**).
+  - Thêm cache cho `_read_image_metadata()` và bỏ `ImageOps.exif_transpose()` decode toàn bộ pixel ảnh (chỉ đọc `im.size` + EXIF tag `274`): giảm `_list_project_source_images(108)` từ `2,234ms → 76.5ms` (chưa cache) và `24.2ms` (đã cache, **92x**).
+  - Thêm `include_sources: bool = True` cho `/api/voice/status`, cập nhật `openAutoPipelineModal()` gọi `?include_sources=0` (giảm từ `5,344ms` xuống vài ms).
+  - Thêm middleware `_smart_gzip_text_responses`: chỉ nén `text/html`, `application/json`, `text/javascript`, `text/css`, `image/svg+xml` ≥ 1KB và bỏ qua hoàn toàn `Range` / `video/*` / `audio/*` / `image/*` — giảm `GET /` từ `1.38 MB → 298 KB` (**-78.3%**), `/api/stickers` từ `138 KB → 11 KB` (**-92%**).
+- **Sửa bug thực tế (`scripts/best_photos.py`):** Sửa `NameError: name 'small' is not defined` thành `frame_small` tại dòng 595 giúp MediaPipe CPU blink/jaw_open guard hoạt động trở lại bình thường.
+- **Responsive toàn bộ 11 Tab (`scripts/webapp/static/index.html`):** Sửa 7 điểm tràn ngang ở Header Project bar, Tab 1 (SMB + Plate blur), Tab 2 (`v-save-dir` + `v-new-profile-name`), Tab 3 (DNA header), Tab 5 (`rm-bgm-track`) — đạt **11/11 Tab `scrollWidth === 320`** trên `320×568`, `390×844`, `1280×800` với `0` console error.
+- **Kiểm thử & Chất lượng:** `remotion_studio` đạt `0` lỗi `tsc --noEmit`; bổ sung `test_probe_media_cache_voice_sources_flag_and_smart_gzip` trong `test_pipeline_smoke.py`; đồng bộ các test cũ (`test_album_reactions.py`, `test_series_and_genz_hook.py`, `test_longform_cuts.py`, `test_longform_narration_alignment.py`, `test_longform_speaker_stickers.py`).
 
 ---
 

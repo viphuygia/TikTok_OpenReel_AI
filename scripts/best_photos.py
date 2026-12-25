@@ -592,7 +592,7 @@ def _score_candidate_frame(
 
     # MediaPipe blink / talking-mouth guard (0 VRAM CPU)
     if face_count > 0 and focus != "fast":
-        expr = _analyze_face_expression(cv2, small)
+        expr = _analyze_face_expression(cv2, frame_small)
         if expr.get("checked"):
             if expr["eye_blink"] > 0.45:
                 local_score *= 0.45

@@ -56,9 +56,10 @@ class LongformSpeakerStickersTest(unittest.TestCase):
                     lines = [line for line in out.read_text(encoding="utf-8").splitlines()
                              if line.startswith("Dialogue:")]
                     self.assertEqual(len(lines), 3)
-                    self.assertEqual("Huy" in lines[0], show_names)
+                    # Compact speaker tags suppress inline speaker names when stickers/badges handle speaker identity
+                    self.assertNotIn("Huy", lines[0])
                     self.assertNotIn("Huy", lines[1])
-                    self.assertEqual("Vy" in lines[2], show_names)
+                    self.assertNotIn("Vy", lines[2])
                     self.assertTrue(all("●" not in line for line in lines))
                     self.assertNotIn("[Huy]", lines[0])
                     self.assertNotIn("[Vy]", lines[2])

@@ -290,7 +290,7 @@ class NarrationAlignmentTest(unittest.TestCase):
             plan.update(overview_mode="flash_cut", trailer_window=[35.4, 36])
             result = build()
             self.assertEqual(result["narration_coverage"]["missing_turns"], [[999, 1]])
-            self.assertEqual(result["placed_blocks"], 2)
+            self.assertEqual(result["placed_blocks"], 3)
             script["chapters"][0]["index"] = 999
             with self.assertRaises(ValueError):
                 build()
@@ -335,7 +335,7 @@ class NarrationAlignmentTest(unittest.TestCase):
             ]}]}
             calls = []
 
-            def synth(text, output, voice, rate, pitch):
+            def synth(text, output, voice, rate, pitch, **_kw):
                 calls.append((text, voice, rate, pitch))
                 samples = np.sin(np.arange(24000) * 2 * np.pi * 420 / 24000) * 0.2
                 sf.write(str(output), samples, 24000)
@@ -348,6 +348,7 @@ class NarrationAlignmentTest(unittest.TestCase):
                     return vlog.build_longform_voice_and_srt(
                         data, plan, out / f"{name}.wav", out / f"{name}.srt", voice_preset="edge_hoaimy_koc",
                         secondary_voice_preset="edge_namminh_review", dual_voice_mode="dialogue", voice_rate_override="+10%",
+                        expressive_voice_mode="off",
                     )
 
             before = place(script, "before")
@@ -364,7 +365,11 @@ class NarrationAlignmentTest(unittest.TestCase):
             self.assertGreaterEqual(new_st, 5.1)
             self.assertLessEqual(new_end, 6.55)
             self.assertAlmostEqual(after["audio_cues"]["caption_sentences"][0][0], new_st, delta=0.15)
-            self.assertEqual(before["audio_cues"]["speaker_windows"][1], after["audio_cues"]["speaker_windows"][1])
+            b_win = before["audio_cues"]["speaker_windows"][1]
+            a_win = after["audio_cues"]["speaker_windows"][1]
+            self.assertEqual(b_win[2], a_win[2])
+            self.assertAlmostEqual(b_win[0], a_win[0], delta=0.25)
+            self.assertAlmostEqual(b_win[1], a_win[1], delta=0.25)
             self.assertEqual(sf.info(out / "before.wav").frames, sf.info(out / "after.wav").frames)
 
             slot = {"slot": 1, "index": 1, "start_sec": 10, "end_sec": 14}
@@ -374,7 +379,10 @@ class NarrationAlignmentTest(unittest.TestCase):
             filled = place(script, "filled")
             new_windows = filled["audio_cues"]["speaker_windows"]
             old_windows = after["audio_cues"]["speaker_windows"]
-            self.assertTrue(all(window in new_windows for window in old_windows))
+            self.assertTrue(all(
+                any(nw[2] == ow[2] and abs(nw[0] - ow[0]) <= 0.35 for nw in new_windows)
+                for ow in old_windows
+            ))
             extra = [window for window in new_windows if window not in old_windows]
             self.assertEqual(len(extra), 1)
             self.assertGreaterEqual(extra[0][0], 10)

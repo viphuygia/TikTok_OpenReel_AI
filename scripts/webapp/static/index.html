@@ -2518,11 +2518,11 @@
 
       <!-- Project, Duration & Brief Bar -->
       <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-1">
-            <span class="text-zinc-400">📁 Project:</span>
-            <select id="project-select" onchange="switchProject(this.value)" class="bg-zinc-900 text-white font-semibold focus:outline-none min-w-[140px] max-w-[230px] rounded px-1 py-0.5 cursor-pointer"></select>
-            <button id="btn-new-project" type="button" onclick="createNewProject()" class="px-1.5 py-0.5 rounded bg-indigo-600/80 hover:bg-indigo-500 text-[10px] text-white font-semibold" title="Tạo thư mục Project mới giữ riêng Video Thô &amp; Output">+ Mới</button>
+        <div class="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
+          <div class="flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-1 max-w-full min-w-0 w-full sm:w-auto">
+            <span class="text-zinc-400 shrink-0">📁 Project:</span>
+            <select id="project-select" onchange="switchProject(this.value)" class="bg-zinc-900 text-white font-semibold focus:outline-none min-w-0 flex-1 sm:flex-none sm:min-w-[140px] max-w-full sm:max-w-[230px] rounded px-1 py-0.5 cursor-pointer"></select>
+            <button id="btn-new-project" type="button" onclick="createNewProject()" class="shrink-0 px-1.5 py-0.5 rounded bg-indigo-600/80 hover:bg-indigo-500 text-[10px] text-white font-semibold" title="Tạo thư mục Project mới giữ riêng Video Thô &amp; Output">+ Mới</button>
           </div>
         </div>
         <span id="pipeline-status-text" class="text-[11px] text-zinc-400">Sẵn sàng</span>
@@ -2649,7 +2649,7 @@
               </div>
               <div id="tab1-smb-hint" class="text-[10px] text-zinc-400 truncate mt-0.5">Kết nối 1 lần từ iPhone (App Tệp &gt; Kết nối với Máy chủ) để thả video 4K/iCloud thẳng vào project</div>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div class="w-full sm:w-auto flex flex-wrap items-center gap-1.5">
               <button id="btn-tab1-smb-toggle" type="button" onclick="toggleSmbShare()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold text-white transition">Bật SMB Share</button>
               <button id="btn-tab1-smb-copy" type="button" onclick="copySmbLink(false)" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-100 transition">📋 Copy Link SMB</button>
               <button class="rounded-lg bg-zinc-800 px-2 py-1 text-xs" onclick="copyResourceSmb(getTab1ProjectId(),'project')">SMB Project</button>
@@ -2785,18 +2785,18 @@
                     <input id="tab1-plate-enabled" type="checkbox" onchange="onTab1FaceConfigChange()" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
                     <span>🚗 Bật che Biển số xe (Ô tô &amp; Xe máy VN)</span>
                   </label>
-                  <div id="wrap-tab1-plate-style" class="hidden flex flex-wrap items-center gap-2">
-                    <div class="flex items-center gap-1.5">
-                      <span class="text-[10px] text-zinc-400">Chế độ:</span>
-                      <select id="tab1-plate-mode" onchange="onTab1FaceConfigChange()" class="rounded-lg bg-zinc-900 border border-amber-500/40 px-2 py-1 text-[11px] text-zinc-100">
+                  <div id="wrap-tab1-plate-style" class="hidden flex flex-wrap items-center gap-2 max-w-full min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
+                      <span class="text-[10px] text-zinc-400 shrink-0">Chế độ:</span>
+                      <select id="tab1-plate-mode" onchange="onTab1FaceConfigChange()" class="max-w-full min-w-0 rounded-lg bg-zinc-900 border border-amber-500/40 px-2 py-1 text-[11px] text-zinc-100">
                         <option value="blur_all" selected>🌐 Che tất cả (Nhanh · Không cần quét)</option>
                         <option value="blur_selected">🎯 Chỉ che biển được chọn</option>
                         <option value="keep_selected">🛡️ Giữ biển đã chọn — Che biển khác</option>
                       </select>
                     </div>
-                    <div class="flex items-center gap-1.5">
-                      <span class="text-[10px] text-zinc-400">Kiểu che:</span>
-                      <select id="tab1-plate-style" onchange="onTab1FaceConfigChange()" class="rounded-lg bg-zinc-900 border border-amber-500/40 px-2 py-1 text-[11px] text-zinc-100">
+                    <div class="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
+                      <span class="text-[10px] text-zinc-400 shrink-0">Kiểu che:</span>
+                      <select id="tab1-plate-style" onchange="onTab1FaceConfigChange()" class="max-w-full min-w-0 rounded-lg bg-zinc-900 border border-amber-500/40 px-2 py-1 text-[11px] text-zinc-100">
                         <option value="pixelate" selected>🧱 Ô vuông Mosaic (Khuyên dùng)</option>
                         <option value="gaussian">💧 Làm mờ mạnh (Gaussian)</option>
                         <option value="solid">⬛ Khối tối che kín (Solid)</option>
@@ -2883,7 +2883,7 @@
             <p id="v-profiles-count" class="text-xs text-zinc-400">Đang tải danh sách giọng...</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <input id="v-new-profile-name" type="text" placeholder="Tên giọng mới khi Tách/Thu (để trống = ghi đè Giọng Chính)" class="w-72 rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500" />
+            <input id="v-new-profile-name" type="text" placeholder="Tên giọng mới khi Tách/Thu (để trống = ghi đè Giọng Chính)" class="w-full sm:w-72 max-w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500" />
             <input id="v-profile-upload-input" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac" class="hidden" onchange="uploadVoiceProfileFile(this.files?.[0]); this.value='';" />
             <button type="button" onclick="document.getElementById('v-profile-upload-input').click()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition">
               + Tải File Giọng Lên Kho
@@ -2898,10 +2898,10 @@
 
       <!-- Destination Folder & File Name Bar for Extraction / Mic Recording -->
       <div class="bg-studio-card border border-emerald-500/35 rounded-2xl p-4 flex flex-wrap items-end gap-3">
-        <div class="flex-1 min-w-[240px]">
+        <div class="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[240px]">
           <label class="block text-xs font-medium text-emerald-300 mb-1">📁 Thư mục lưu file `.wav` mới (dùng chung cho Tách Video &amp; Thu âm Mic)</label>
-          <div class="flex gap-2">
-            <select id="v-save-dir" class="flex-1 rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100">
+          <div class="flex flex-wrap sm:flex-nowrap gap-2">
+            <select id="v-save-dir" class="flex-1 min-w-0 w-full sm:w-auto rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100">
               <option value="03_voice_clone/voices" selected>Kho Giọng Đa Kênh (03_voice_clone/voices)</option>
               <option value="06_assets_audio">Kho Nhạc &amp; SFX (06_assets_audio)</option>
               <option value="02_video_tho">Nguyên liệu (02_video_tho)</option>
@@ -3090,12 +3090,12 @@
           </div>
 
           <div class="bg-studio-card border border-studio-border rounded-2xl p-5 space-y-3">
-            <div class="flex items-center justify-between">
-              <div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0">
                 <h3 class="text-base font-semibold text-white">Công Thức DNA Kênh (`phong_cach_kenh.md`)</h3>
                 <p class="text-xs text-zinc-400">Chỉnh sửa và lưu trực tiếp để Skill `/dung-tiktok` và Xưởng dựng áp dụng</p>
               </div>
-              <button onclick="saveStyleGuide()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white">Lưu `phong_cach_kenh.md`</button>
+              <button onclick="saveStyleGuide()" class="shrink-0 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white">Lưu `phong_cach_kenh.md`</button>
             </div>
             <textarea id="style-guide-md" rows="18" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2.5 text-sm text-zinc-100 mono focus:outline-none focus:border-indigo-500"></textarea>
           </div>
@@ -3584,8 +3584,8 @@
           </div>
           <div>
             <label class="block text-xs font-medium text-cyan-200 mb-1">Nhạc Nền (BGM 100% Không Bản Quyền · Auto-Duck theo giọng)</label>
-            <div class="flex gap-2">
-              <select id="rm-bgm-track" class="flex-1 rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+            <div class="flex flex-wrap sm:flex-nowrap gap-2">
+              <select id="rm-bgm-track" class="flex-1 min-w-0 w-full sm:w-auto rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                 <option value="bgm_upbeat_tiktok.wav" selected>🎵 Upbeat TikTok Shop (116 BPM · Không bản quyền)</option>
                 <option value="bgm_chill_lofi.wav">🌿 Chill Lo-Fi Review (88 BPM · Không bản quyền)</option>
                 <option value="bgm_flash_sale.wav">⚡ Flash Sale Săn Deal (126 BPM · Không bản quyền)</option>
@@ -10181,7 +10181,7 @@
 
       if (!state._voicePersonaMap) {
         try {
-          const vs = await api('/api/voice/status');
+          const vs = await api('/api/voice/status?include_sources=0');
           if (vs?.voice) renderVoiceStatus(vs.voice);
         } catch (e) {}
       }

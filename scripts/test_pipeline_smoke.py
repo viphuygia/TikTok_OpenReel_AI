@@ -466,6 +466,34 @@ class PipelineSmokeTests(unittest.TestCase):
         )
         self.assertFalse(any("Lệch nhịp giọng" in w for w in report["warnings"]), report["warnings"])
 
+    def test_probe_media_cache_voice_sources_flag_and_smart_gzip(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        with tempfile.TemporaryDirectory() as tmp:
+            wav_p = Path(tmp) / "sample.wav"
+            wav_p.write_bytes(b"RIFF0000WAVEfmt ")
+            with patch.object(webapp_app.subprocess, "run") as mock_run:
+                mock_run.return_value = type("R", (), {"stdout": '{"format":{"duration":"2.5"},"streams":[]}', "returncode": 0})()
+                first = webapp_app.probe_media(wav_p)
+                second = webapp_app.probe_media(wav_p)
+                self.assertEqual(first["duration_sec"], 2.5)
+                self.assertEqual(second["duration_sec"], 2.5)
+                self.assertEqual(mock_run.call_count, 1)
+
+        with patch.object(webapp_app, "list_media_in_dir", side_effect=AssertionError("should not scan raw dir")), \
+             patch.object(webapp_app, "get_voice_status_payload", return_value={"exists": True, "profiles": []}):
+            res = webapp_app.api_voice_status(include_sources=False)
+            self.assertEqual(res["sources"], [])
+            self.assertEqual(res["save_dirs"], [])
+
+        client = TestClient(webapp_app.app)
+        resp = client.get("/", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("content-encoding"), "gzip")
+        self.assertLess(int(resp.headers.get("content-length") or 9999999), 500_000)
+
 
 if __name__ == "__main__":
     unittest.main()

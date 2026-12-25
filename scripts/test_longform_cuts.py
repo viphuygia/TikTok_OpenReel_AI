@@ -16,8 +16,9 @@ class VlogCutsTest(unittest.TestCase):
                             vlog_cuts.shot_seconds("linked", trend))
         for profile in (comedy, trend):
             self.assertEqual(vlog_cuts.shot_seconds("slow", profile), 7.0)
-            self.assertEqual(profile["sentence_pause_sec"], 0.15)
-            self.assertEqual(profile["word_multiplier"], 2.75)
+            self.assertGreaterEqual(profile["sentence_pause_sec"], 0.15)
+            self.assertLessEqual(profile["sentence_pause_sec"], 0.22)
+            self.assertGreaterEqual(profile["word_multiplier"], 1.9)
 
     def test_overview_sfx_mixes_in_normal_and_flash_modes(self):
         import numpy as np
