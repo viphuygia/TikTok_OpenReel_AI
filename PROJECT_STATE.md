@@ -1,7 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-25 · **Tổng kiểm toán & Tối ưu Toàn App (`/goal`)**: Tăng tốc backend 78x–183x nhờ cache `(path, mtime_ns, size)` cho `probe_media()` và `_read_image_metadata()` (bỏ decode pixel `exif_transpose`), thêm `include_sources=0` cho `/api/voice/status` (5.3s → <10ms), thêm `_smart_gzip_text_responses` giảm 78–92% băng thông HTML/JSON/JS cho iPhone mà giữ nguyên video MP4 Range streaming; sửa lỗi `NameError: small` trong MediaPipe blink guard của `best_photos.py`; sửa triệt để 7 điểm tràn ngang 320px để **11/11 Tab đạt 0 overflowX** trên `320×568`, `390×844`, `1280×800`; đồng bộ 100% bộ test toàn hệ thống.
+> **Cập nhật lần cuối:** 2026-12-25 · **Siêu nâng cấp 2 thể loại: Video Ngắn Kiếm Tiền (Gắn Giỏ Hàng) & Vlog Siêu Hook 1p / 1p30s / Dài (Tăng Follow)**: Mở khóa Vlog xuống `60s` / `90s` với chia chương thông minh và blueprint giữ chân Open Loop + Pattern Interrupt + Follow Trigger; bổ sung 2 vibe TikTok Shop Affiliate (`shop_truth_bomb`, `shop_result_first`) và nâng cấp prompt 3s Hook + Show-don't-tell + CTA giỏ hàng góc trái; phân tách rõ 2 nút thể loại trong `#auto-pipeline-modal`.
+
+---
+
+## Siêu nâng cấp 2 thể loại: Kiếm Tiền (Gắn Giỏ Hàng) & Vlog (Tăng Follow)
+
+- **Vlog 1p / 1p30s & Retention Blueprint (`scripts/longform_vlog.py`):** Mở khóa `eff_target = max(55.0, min(1200.0, ...))` trong `build_longform_timeline_plan()`; tự chia `2` chương cho `≤ 75s`, `2–3` chương cho `76–105s`, `3–6` chương cho vlog dài; bổ sung block `CHẾ ĐỘ SHORT-VLOG SIÊU HOOK (60–90s)` (Cold Open + Open Loop 0–3s, Pattern Interrupt mỗi 10–14s, Mid-Video Micro-Hook đầu Chương 2, Payoff + Follow/Comment Trigger cuối clip) và `RETENTION & FOLLOW GROWTH` cho vlog dài.
+- **Video Ngắn Kiếm Tiền / Gắn Giỏ Hàng (`scripts/style_dna.py`, `scripts/webapp/app.py`):** Thêm 2 vibe Affiliate chuyển đổi cao (`shop_truth_bomb`: Vạch trần / Đừng mua nếu chưa biết; `shop_result_first`: Kết quả trước · Setup sau); bổ sung block `CÔNG THỨC SIÊU HOOK TIKTOK SHOP VN & GLOBAL (2025–2026)` vào `_build_three_option_planner_prompt()` (4 kiểu 3s Hook, thân bài Show-Don't-Tell + xử lý rào cản, CTA giỏ hàng góc trái + rủ follow, cấm bịa giá/ưu đãi ngoài brief).
+- **UI phân tách rõ 2 thể loại (`scripts/webapp/static/index.html`):** Đổi `#cat-btn-short` thành `💰 Video Ngắn Kiếm Tiền · Gắn Giỏ Hàng (15–90s)` và `#cat-btn-long` thành `🎬 Vlog Kể Chuyện · Tăng Follow (1p · 1p30s · 2–20p)`; thêm 2 mốc `60s` & `90s` vào `#longform-duration-sec`; thêm 2 vibe `shop_truth_bomb` & `shop_result_first` vào `#auto-content-vibe`.
 
 ---
 

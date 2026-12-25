@@ -518,13 +518,13 @@
       <div class="p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 text-xs overflow-y-auto">
         <!-- Category Selector: Short TikTok (<=90s) vs Long-Form Vlog (>90s) -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <button type="button" id="cat-btn-short" onclick="selectPipelineCategory('short_tiktok')" class="text-left rounded-xl border-2 border-emerald-500 bg-emerald-950/25 p-3 transition">
-            <div class="font-semibold text-white">⚡ Video Ngắn TikTok / Review (≤ 90s)</div>
-            <div class="text-[11px] text-zinc-300 mt-0.5">Cắt nhanh theo beat, Hook + CTA, Mix 3 style &amp; Batch 3</div>
+          <button type="button" id="cat-btn-short" onclick="selectPipelineCategory('short_tiktok')" class="text-left rounded-xl border-2 border-emerald-500 bg-emerald-950/25 p-3 transition min-w-0">
+            <div class="font-semibold text-white">💰 Video Ngắn Kiếm Tiền · Gắn Giỏ Hàng (15–90s)</div>
+            <div class="text-[11px] text-zinc-300 mt-0.5">TikTok Shop / Affiliate · 3s Hook chốt đơn, CTA giỏ hàng góc trái &amp; Story ngắn</div>
           </button>
-          <button type="button" id="cat-btn-long" onclick="selectPipelineCategory('long_vlog')" class="text-left rounded-xl border border-zinc-700 bg-zinc-900/70 p-3 transition">
-            <div class="font-semibold text-amber-200">🎬 Clip Dài / Vlog Timeline (&gt; 90s · 2–20p)</div>
-            <div class="text-[11px] text-zinc-400 mt-0.5">Giữ đúng thứ tự timeline, 1 giọng &amp; 1 style xuyên suốt</div>
+          <button type="button" id="cat-btn-long" onclick="selectPipelineCategory('long_vlog')" class="text-left rounded-xl border border-zinc-700 bg-zinc-900/70 p-3 transition min-w-0">
+            <div class="font-semibold text-amber-200">🎬 Vlog Kể Chuyện · Tăng Follow (1p · 1p30s · 2–20p)</div>
+            <div class="text-[11px] text-zinc-400 mt-0.5">Vlog 1p / 1p30s siêu hook TikTok &amp; Vlog dài 2–20p đa giọng, Open Loop kéo Follow</div>
           </button>
         </div>
 
@@ -610,7 +610,7 @@
         <!-- Long-Form Vlog Timeline Config (visible only when long_vlog is active) -->
         <div id="longform-config-box" class="hidden rounded-xl bg-amber-950/20 border border-amber-500/40 p-3.5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-300">🎬 Cấu Hình Đề Xuất Cho Clip Dài (&gt; 90s)</div>
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-300">🎬 Cấu Hình Vlog (1p · 1p30s · 2–20p)</div>
             <span id="longform-raw-total" class="text-[11px] text-amber-200/80 mono">Đang quét clip...</span>
           </div>
           <div id="longform-source-warning" hidden role="status" class="rounded-xl border border-amber-500/35 text-amber-200 text-xs p-3 break-all"></div>
@@ -625,6 +625,8 @@
               <div id="longform-duration-target">
                 <label for="longform-duration-sec" class="sr-only">Mốc thời lượng</label>
                 <select id="longform-duration-sec" onchange="syncLongformDurationUi()" class="w-full min-h-11 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 text-base sm:text-xs text-zinc-100">
+                  <option value="60">⚡ 1 phút (60 giây · Vlog Siêu Hook TikTok/Reels)</option>
+                  <option value="90">🔥 1 phút 30s (90 giây · Viral Short-Vlog)</option>
                   <option value="120">2 phút (120 giây)</option>
                   <option value="180">3 phút (180 giây)</option>
                   <option value="300" selected>5 phút (300 giây · Khuyên dùng)</option>
@@ -1005,6 +1007,8 @@
                   <option value="shop_pain_solution" data-vibe-scope="short_shop">💡 Nỗi đau → Giải pháp</option>
                   <option value="shop_compare_test" data-vibe-scope="short_shop">🧪 Test &amp; so sánh thực tế</option>
                   <option value="shop_beauty_clean" data-vibe-scope="short_shop">✨ Beauty · Sạch sang</option>
+                  <option value="shop_truth_bomb" data-vibe-scope="short_shop">🚨 Vạch trần · Đừng mua nếu chưa biết</option>
+                  <option value="shop_result_first" data-vibe-scope="short_shop">⚡ Kết quả trước · Setup sau</option>
                   <option value="outdoor_picnic" data-vibe-scope="long_vlog">🏕️ Dã ngoại / Camping / Picnic</option>
                   <option value="travel_vlog" data-vibe-scope="long_vlog">✈️ Du lịch / Travel Vlog</option>
                   <option value="vlog_genz" data-vibe-scope="long_vlog">⚡ Vlog GenZ · Vui tươi (Không sến)</option>

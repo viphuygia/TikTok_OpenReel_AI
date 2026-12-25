@@ -428,6 +428,22 @@ CONTENT_VIBE_PRESETS: dict[str, dict[str, Any]] = {
         "cta_default": "Link sản phẩm chính hãng mình để gọn ở giỏ hàng góc trái nhé.",
         "prompt_hint": "Phong cách Beauty & Lifestyle tinh tế, sạch sang: câu chữ mượt mà, nhấn vào cảm giác dễ chịu, mùi hương thư giãn, thiết kế chai lọ đẹp mắt và routine chăm sóc bản thân hằng ngày, kết nhẹ nhàng dẫn về giỏ hàng góc trái. Không ồn ào, không sến.",
     },
+    "shop_truth_bomb": {
+        "id": "shop_truth_bomb",
+        "label": "🚨 Vạch Trần / Đừng Mua Nếu Chưa Biết (Curiosity Hook → Giỏ hàng)",
+        "is_vlog": False,
+        "is_shop": True,
+        "cta_default": "Mình gắn sẵn link chính hãng ở giỏ hàng góc trái để bạn kiểm tra kỹ trước khi đặt nha.",
+        "prompt_hint": "Phong cách Vạch Trần / Cảnh Báo Thật (Truth-Bomb Hook) cho TikTok Shop: 3 giây đầu đánh thẳng tâm lý sợ mua hớ ('Đừng vội mua... nếu chưa biết điều này' hoặc 'Sự thật ít ai nói về...'), sau đó chứng minh bằng chi tiết thật trong khung hình (chất liệu, kết cấu, độ hoàn thiện), xử lý 1 băn khoăn phổ biến của người mua rồi chỉ rõ giỏ hàng góc trái. Chỉ nêu giá/ưu đãi nếu brief xác nhận; CẤM phóng đại hay từ cấm chính sách.",
+    },
+    "shop_result_first": {
+        "id": "shop_result_first",
+        "label": "⚡ Kết Quả Trước · Setup Sau (Before/After → Giỏ hàng)",
+        "is_vlog": False,
+        "is_shop": True,
+        "cta_default": "Món này mình để gọn trong giỏ hàng góc trái màn hình, bấm xem thử và follow kênh để đón thêm đồ hay nha.",
+        "prompt_hint": "Phong cách Result-First (Đưa Kết Quả Lên Giây 0–3) cho TikTok Shop: mở màn khoe ngay thành quả/trải nghiệm rõ rệt nhất trong khung hình để giữ chân người xem, sau đó lật ngược lại cách dùng nhanh gọn ('Show, don't tell'), nhấn 1–2 ưu điểm xác nhận từ brief và chốt mượt về giỏ hàng góc trái + rủ follow xem thêm review thật. CẤM bịa thông số hay công dụng y tế.",
+    },
     "outdoor_picnic": {
         "id": "outdoor_picnic",
         "label": "🏕️ Dã ngoại / Camping / Picnic (Thiên nhiên & Nhật ký)",

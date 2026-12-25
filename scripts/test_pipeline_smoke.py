@@ -575,6 +575,54 @@ class PipelineSmokeTests(unittest.TestCase):
             rr._link_or_copy(src, dst)
             self.assertEqual(dst.read_bytes(), b"video-bytes-v1")
 
+    def test_short_vlog_60s_and_90s_duration_and_chapter_planning(self):
+        from unittest.mock import patch
+        import longform_vlog as lf
+
+        clips = [
+            {
+                "order": i + 1,
+                "abs_path": f"fake_{i}.mp4",
+                "rel_path": f"fake_{i}.mp4",
+                "name": f"fake_{i}.mp4",
+                "duration_sec": 20.0,
+                "width": 1080,
+                "height": 1920,
+            }
+            for i in range(6)
+        ]
+        with patch.object(lf, "analyze_project_media_intel", return_value={}):
+            plan60 = lf.build_longform_timeline_plan(clips, target_duration_sec=60.0, close_duration=True)
+            plan90 = lf.build_longform_timeline_plan(clips, target_duration_sec=90.0, close_duration=True)
+        self.assertLessEqual(plan60["target_duration_sec"], 65.0)
+        self.assertEqual(len(plan60["chapters"]), 2)
+        self.assertGreaterEqual(plan90["target_duration_sec"], 80.0)
+        self.assertLessEqual(plan90["target_duration_sec"], 95.0)
+        self.assertIn(len(plan90["chapters"]), (2, 3))
+
+    def test_affiliate_shop_vibes_and_planner_prompt_include_cart_hooks(self):
+        import style_dna as sd
+
+        for vid in ("shop_truth_bomb", "shop_result_first"):
+            meta = sd.get_content_vibe_meta(vid)
+            self.assertTrue(meta.get("is_shop"), vid)
+            self.assertFalse(meta.get("is_vlog"), vid)
+            self.assertIn("giỏ hàng", meta.get("cta_default", "").lower())
+
+        prompt = webapp_app._build_three_option_planner_prompt(
+            brief={"brand": "TestBrand", "product_name": "Son dưỡng", "usps": "Dưỡng ẩm môi"},
+            raw_meta_lines="clip1.mp4 (10s)",
+            product_note="",
+            style_guide="",
+            frames_summary="Cận cảnh sản phẩm",
+            target_dur=30.0,
+            preserve_clips=False,
+            short_content_mode="brand_brief",
+            content_vibe="shop_truth_bomb",
+        )
+        self.assertIn("SCROLL-STOPPING HOOK", prompt)
+        self.assertIn("giỏ hàng góc trái màn hình", prompt.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

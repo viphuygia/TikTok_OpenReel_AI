@@ -2015,9 +2015,9 @@ def build_longform_timeline_plan(
 
     total_raw = sum(float(c.get("duration_sec") or 0.0) for c in ordered_clips)
     if auto_fit_duration or target_duration_sec <= 0:
-        eff_target = max(95.0, min(1200.0, total_raw))
+        eff_target = max(55.0, min(1200.0, total_raw))
     else:
-        eff_target = max(95.0, min(1200.0, float(target_duration_sec)))
+        eff_target = max(55.0, min(1200.0, float(target_duration_sec)))
 
     requested_total = eff_target if close_duration and not auto_fit_duration else None
     if requested_total is not None:
@@ -2448,7 +2448,12 @@ def build_longform_timeline_plan(
                 ])
 
     actual_total = round(cursor, 2)
-    num_chapters = min(6, max(3, int(round(actual_total / 60.0))))
+    if actual_total <= 75.0:
+        num_chapters = 2
+    elif actual_total <= 105.0:
+        num_chapters = 2 if len(segments) < 6 else 3
+    else:
+        num_chapters = min(6, max(3, int(round(actual_total / 60.0))))
     num_chapters = min(num_chapters, max(1, len(segments)))
     chapter_len_target = actual_total / float(num_chapters)
 
@@ -3631,6 +3636,19 @@ def generate_longform_chapter_script(
     _hook_key, _hook_guide = pick_hook_formula(str(content_vibe or ""))
     _pov_key, _pov_guide = pick_pov_angle(str(content_vibe or ""))
     _stk_ids_txt = ", ".join(get_vibe_lottie_ids(content_vibe, limit=52))
+    _plan_dur_sec = float(plan.get("target_duration_sec") or 300.0)
+    if _plan_dur_sec <= 105.0:
+        extra_teaser_rules += (
+            f"- CHẾ ĐỘ SHORT-VLOG SIÊU HOOK ({int(round(_plan_dur_sec))}s · TREND TIKTOK/REELS 2025–2026 ĐỂ TĂNG FOLLOW):\n"
+            "  + 0–3 GIÂY ĐẦU (COLD OPEN + OPEN LOOP): Tuyệt đối CẤM chào hỏi dài dòng ('Xin chào mọi người', 'Hôm nay mình đi...'). Thả ngay 1 tình huống gay cấn/bất ngờ/câu hỏi bỏ ngỏ (Open Loop) khiến người xem PHẢI ở lại đến cuối mới biết kết quả.\n"
+            "  + NHỊP GIỮ CHÂN (PATTERN INTERRUPT): Mỗi 10–14 giây phải có 1 bước ngoặt nhỏ, câu cảm thán, hoặc chuyển góc nhìn để giữ tỷ lệ xem hết > 70%.\n"
+            "  + MID-VIDEO MICRO-HOOK: Giữa clip (đầu Chương 2) thả 1 câu kéo tò mò ngắn (VD: 'Và khúc sau mới thật sự bất ổn...', 'Khoan, tưởng vậy là xong nhưng chưa đâu...').\n"
+            "  + PAYOFF & FOLLOW TRIGGER CUỐI CLIP: Trả lời thỏa mãn vòng lặp Open Loop đầu clip, sau đó khéo léo chốt bằng 1 câu kích thích Follow hoặc tranh luận comment tự nhiên (VD: 'Tập sau còn pha căng hơn nữa, bấm follow khỏi lỡ nha!' hoặc hỏi ý kiến người xem — TUYỆT ĐỐI KHÔNG nhắc giỏ hàng/bán hàng).\n"
+        )
+    else:
+        extra_teaser_rules += (
+            "- RETENTION & FOLLOW GROWTH (VLOG DÀI): Mở đầu bằng Open Loop rõ ràng; cuối mỗi chương dẫn tò mò mượt sang chương sau; câu kết Chương cuối khéo léo để lại 1 câu hỏi gợi comment hoặc lời hẹn tự nhiên kéo Follow cho kênh (KHÔNG sến, KHÔNG bán hàng).\n"
+        )
     extra_teaser_rules += (
         f"- CÔNG THỨC MỞ BÀI KHÁC BIỆT (`{_hook_key}`): {_hook_guide}\n"
         f"- GÓC NHÌN KỂ CHUYỆN (`{_pov_key}`): {_pov_guide}\n"
