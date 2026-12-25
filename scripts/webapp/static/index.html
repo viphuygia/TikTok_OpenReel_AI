@@ -15620,8 +15620,9 @@
     async function loadChannelProfile(promptIfMissing = true) {
       try {
         const res = await api('/api/system/channel-profile');
+        if (!res || res.ok !== true || typeof res.configured !== 'boolean') return;
         applyChannelProfileToUi(res);
-        if (promptIfMissing && !res.configured) {
+        if (promptIfMissing && res.configured === false) {
           openChannelProfileModal(true);
         }
       } catch (e) {}
