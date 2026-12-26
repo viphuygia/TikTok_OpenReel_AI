@@ -964,6 +964,74 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(lf._enrich_vlog_director_cues([], sample_caps, "couple_podcast"), [])
         self.assertGreaterEqual(lf.VIBE_VISUAL_SIGNATURES["pov_comedy"]["max_dir_stickers"], 24)
 
+    def test_showrunner_vibe_bibles_camera_fx_and_channel_hud(self):
+        import remotion_renderer as rr
+        import style_dna as sd
+
+        core_vibes = [k for k, v in sd.CONTENT_VIBE_PRESETS.items() if v.get("core")]
+        self.assertEqual(len(core_vibes), 15)
+        all_vibes = set(sd.CONTENT_VIBE_PRESETS.keys())
+        self.assertTrue(all_vibes.issubset(set(sd.VIBE_SHOWRUNNER_BIBLES.keys())))
+
+        valid_hook_styles = {
+            "meme_pop", "case_file", "cinema_trailer", "debate_vs",
+            "foodie_guide", "travel_stamp", "a24_minimal", "podcast_warm",
+        }
+        core_hud_tags = set()
+        for cv in core_vibes:
+            bible = sd.get_vibe_showrunner_bible(cv)
+            self.assertTrue(bible.get("channel_archetype"), cv)
+            self.assertEqual(len(bible.get("salt_mechanics") or ()), 3, cv)
+            self.assertGreaterEqual(len(bible.get("forbidden_cliches") or ()), 2, cv)
+            self.assertIn(bible.get("hook_style"), valid_hook_styles, cv)
+            hud = str(bible.get("default_hud_tag") or "").strip()
+            self.assertTrue(hud, cv)
+            core_hud_tags.add(hud)
+        self.assertEqual(len(core_hud_tags), 15, f"Duplicate HUD tags: {core_hud_tags}")
+
+        p_pov = sd.format_vibe_showrunner_prompt_block("pov_comedy")
+        p_shop = sd.format_vibe_showrunner_prompt_block("shop_truth_bomb")
+        self.assertIn("Tự tin rồi tự vả", p_pov)
+        self.assertIn("CHECK SU THAT", p_shop)
+
+        self.assertTrue(sd.get_vibe_showrunner_bible("cinematic_deep")["cinema_bars"])
+        self.assertTrue(sd.get_vibe_showrunner_bible("movie_recap")["cinema_bars"])
+        self.assertFalse(sd.get_vibe_showrunner_bible("pov_comedy")["cinema_bars"])
+
+        # Diversified Vlog subtitle defaults
+        self.assertEqual(lf.VIBE_EDITING_PROFILES["vlog_genz"]["subtitle_style"], "mint_nature")
+        self.assertEqual(lf.VIBE_EDITING_PROFILES["detective_mystery"]["subtitle_style"], "cinema_box")
+        self.assertEqual(lf.VIBE_EDITING_PROFILES["couple_podcast"]["subtitle_style"], "editorial_clean")
+        self.assertEqual(lf.VIBE_EDITING_PROFILES["pov_comedy"]["subtitle_style"], "highlight_bold")
+
+        # Master FFmpeg filter hooks + safe quoting check
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn("hue=s=0:enable='{_bw_expr}'", lf_src)
+        self.assertIn("eq=brightness=0.28:enable='{_fl_expr}'", lf_src)
+        self.assertIn("dramatic_bw_wins", lf_src)
+        self.assertIn("flash_impact_wins", lf_src)
+        self.assertIn("lt(mod(t,1.2),0.75)*gte(t,", lf_src)
+
+        # Remotion VlogHookTitle handles all 8 vibe styles
+        ht_src = (SCRIPTS_DIR.parent / "remotion_studio" / "src" / "templates" / "vlog" / "VlogHookTitle.tsx").read_text(encoding="utf-8")
+        for st_name in valid_hook_styles:
+            self.assertIn(f"'{st_name}'", ht_src)
+
+        # Short ProductProofCard honors sanitized AI overrides
+        card = rr._build_product_proof_card(
+            {"brand": "GlowLab", "product_name": "Son dưỡng", "key_selling_points": ["Mặc định"]},
+            is_story_or_vlog=False,
+            total_duration=28.0,
+            content_vibe="shop_truth_bomb",
+            banned_list=["thần thánh"],
+            ai_proof_usps=["Ẩm mượt thần thánh", "Không bết dính"],
+            ai_proof_badge="CHECK THẬT",
+        )
+        self.assertTrue(card["enabled"])
+        self.assertEqual(card["badge"], "CHECK THẬT")
+        self.assertNotIn("thần thánh", " ".join(card["usps"]).lower())
+        self.assertEqual(len(card["usps"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

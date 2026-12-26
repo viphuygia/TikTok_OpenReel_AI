@@ -723,6 +723,320 @@ def get_short_vibe_channel_identity(vibe_id: str | None) -> dict[str, Any]:
     return dict(SHORT_VIBE_CHANNEL_IDENTITIES.get(key) or {})
 
 
+VIBE_SHOWRUNNER_BIBLES: dict[str, dict[str, Any]] = {
+    "learned_dna": {
+        "channel_archetype": "Kênh Gốc Theo Style DNA",
+        "salt_mechanics": (
+            "Mở thẳng bằng chi tiết lạ nhất hoặc câu hỏi ngược kỳ vọng trong 2 giây đầu",
+            "Gắn 1 so sánh đời thực cụ thể thay vì tính từ khen sáo rỗng",
+            "Giữ 1 câu callback chốt lại ở cuối video để tạo cảm giác trọn vẹn",
+        ),
+        "forbidden_cliches": ("chào mọi người nha", "hôm nay mình sẽ giới thiệu", "siêu phẩm đỉnh cao"),
+        "default_hud_tag": "REVIEW CHUAN",
+        "hook_style": "meme_pop",
+        "cinema_bars": False,
+    },
+    # --- 5 Core Short-Form Shop Vibes ---
+    "shop_truth_bomb": {
+        "channel_archetype": "Kênh Bóc Sự Thật · Chặn Mua Hớ",
+        "salt_mechanics": (
+            "Mở bằng cảnh báo ngược tâm lý ('Đừng vội mua nếu chưa soi điểm này')",
+            "Giữ kín 'điểm trừ nhỏ hoặc lưu ý thật' tới giữa clip để giữ chân người xem",
+            "Chỉ ra bằng chứng cận cảnh trên khung hình rồi xử lý 1 băn khoăn phổ biến trước CTA",
+        ),
+        "forbidden_cliches": ("thần thánh", "trị dứt điểm", "rẻ nhất thị trường", "không mua là tiếc"),
+        "default_hud_tag": "CHECK SU THAT",
+        "hook_style": "case_file",
+        "cinema_bars": False,
+    },
+    "shop_result_first": {
+        "channel_archetype": "Kênh Kết Quả Trước · Tua Ngược",
+        "salt_mechanics": (
+            "Đưa thành quả rõ nét nhất lên 3 giây đầu như trailer rồi mới tua ngược cách dùng",
+            "Show don't tell: mỗi câu đọc phải chỉ thẳng thao tác hoặc bề mặt thấy trong khung hình",
+            "Chốt bằng 1 lý do gọn nhẹ + dẫn giỏ hàng góc trái và rủ follow đón kèo test mới",
+        ),
+        "forbidden_cliches": ("để mình giới thiệu từ đầu", "như mọi người đã biết", "công dụng tuyệt vời"),
+        "default_hud_tag": "KET QUA TRUOC",
+        "hook_style": "meme_pop",
+        "cinema_bars": False,
+    },
+    "shop_pain_solution": {
+        "channel_archetype": "Kênh Cứu Nguy Tình Huống Khó Ở",
+        "salt_mechanics": (
+            "Gọi trúng 1 cảnh khó chịu đời thường ngay giây 0 ('Cứ mỗi lần... là y như rằng...')",
+            "Khoét nhẹ sự phiền toái bằng chi tiết cụ thể trong 4 giây trước khi đưa giải pháp",
+            "Chốt lợi ích dễ cảm nhận nhất đúng tệp người đang gặp vấn đề đó",
+        ),
+        "forbidden_cliches": ("sản phẩm đa năng", "phù hợp mọi đối tượng", "chăm sóc hoàn hảo"),
+        "default_hud_tag": "GIAI PHAP GON",
+        "hook_style": "debate_vs",
+        "cinema_bars": False,
+    },
+    "shop_compare_test": {
+        "channel_archetype": "Kênh Phòng Lab Test Thực Tế",
+        "salt_mechanics": (
+            "Đặt kèo kiểm chứng rõ ràng ngay câu đầu (kỳ vọng vs kết quả thấy tận mắt)",
+            "Chậm nhịp trước khoảnh khắc lộ kết quả ở 60–75% thời lượng clip để tăng tò mò",
+            "Nêu 1 điểm cộng mạnh + 1 lưu ý trung thực như người làm bài test khách quan",
+        ),
+        "forbidden_cliches": ("tốt gấp 10 lần", "đánh bại mọi đối thủ", "hoàn hảo 100%"),
+        "default_hud_tag": "TEST THUC TE",
+        "hook_style": "case_file",
+        "cinema_bars": False,
+    },
+    "shop_koc_review": {
+        "channel_archetype": "Kênh Bạn Thân Review Có Tâm",
+        "salt_mechanics": (
+            "Mở bằng nghi ngờ hoặc ấn tượng đầu đời thật khi vừa cầm sản phẩm trên tay",
+            "Kể cảm giác sử dụng bằng hình ảnh/xúc giác đời thường (nhẹ tay, mịn, gọn túi)",
+            "Rủ xem giỏ hàng góc trái nhẹ nhàng như gửi link cho bạn thân, không hô hào gắt",
+        ),
+        "forbidden_cliches": ("chốt đơn ngay kẻo lỡ", "bùng nổ ưu đãi", "xuất sắc không tì vết"),
+        "default_hud_tag": "KOC THAT",
+        "hook_style": "foodie_guide",
+        "cinema_bars": False,
+    },
+    "shop_flash_deal": {
+        "channel_archetype": "Kênh Săn Thông Tin Nổi Bật",
+        "salt_mechanics": (
+            "Câu cực ngắn, dứt khoát, vào thẳng điểm đáng chú ý nhất đã xác nhận",
+            "Mỗi 4–5 giây tung 1 ý cụ thể (thiết kế/tính năng/điểm tiện lợi)",
+            "Dẫn giỏ hàng góc trái rõ ràng, tuyệt đối không bịa giá hay khuyến mãi ngoài brief",
+        ),
+        "forbidden_cliches": ("duy nhất hôm nay", "xả kho sập sàn", "rẻ vô địch"),
+        "default_hud_tag": "DEAL NOI BAT",
+        "hook_style": "meme_pop",
+        "cinema_bars": False,
+    },
+    "shop_beauty_clean": {
+        "channel_archetype": "Kênh Beauty Clean Aesthetic",
+        "salt_mechanics": (
+            "Mở bằng chi tiết kết cấu/ánh sáng cận cảnh kèm câu ngắn giàu cảm giác",
+            "Giữ giọng điềm tĩnh, sang và chân thật về routine hằng ngày",
+            "Gợi ý bấm giỏ hàng thanh lịch, tránh từ ngữ cam kết như thuốc",
+        ),
+        "forbidden_cliches": ("trị mụn dứt điểm", "trắng bật tông tức thì", "thần dược"),
+        "default_hud_tag": "BEAUTY CLEAN",
+        "hook_style": "a24_minimal",
+        "cinema_bars": False,
+    },
+    # --- 9 Core Vlog Vibes ---
+    "pov_comedy": {
+        "channel_archetype": "Kênh Hài Tình Huống · Tự Tin Rồi Tự Vả",
+        "salt_mechanics": (
+            "Tự tin rồi tự vả: dựng tuyên bố oai phong trước khi cắt ngay sang pha bể kèo",
+            "So sánh đời thực gắt và dí dỏm (như sếp soi deadline, kèo hẹn giờ dây thun)",
+            "Cài 1 running gag xuyên suốt (đếm số lần toang/mất hình tượng) và chốt callback ở cuối",
+        ),
+        "forbidden_cliches": ("chào mấy bạn", "hôm nay đi chơi vui lắm", "kỷ niệm khó quên"),
+        "default_hud_tag": "POV · HOI BAN",
+        "hook_style": "meme_pop",
+        "cinema_bars": False,
+    },
+    "vlog_genz": {
+        "channel_archetype": "Kênh Vlog GenZ · Năng Lượng Lầy Duyên",
+        "salt_mechanics": (
+            "Xen câu phản xạ cực ngắn 2–4 từ ('Khoan đã.', 'Bể kèo.', 'Ổn áp thật.')",
+            "Meme hóa khoảnh khắc đời thường thành tiêu đề báo hoặc trạng thái hài nhẹ",
+            "Đổi góc nhìn liên tục mỗi 10–14 giây, giữ 1 kèo nhỏ treo tới cuối clip",
+        ),
+        "forbidden_cliches": ("chữa lành tâm hồn", "thanh xuân rực rỡ", "hòa mình vào không gian"),
+        "default_hud_tag": "GENZ VLOG",
+        "hook_style": "meme_pop",
+        "cinema_bars": False,
+    },
+    "couple_debate": {
+        "channel_archetype": "Kênh Tòa Án Tình Yêu · 1 Khen 1 Bóc",
+        "salt_mechanics": (
+            "Mở như phiên tòa vui: chốt rõ 2 phe bất đồng ngay trong 3 giây đầu",
+            "Chấm điểm phũ phàng xen bằng chứng cụ thể từ khung hình để A↔B phản biện nhau",
+            "Chốt clip bằng câu hỏi chia phe ép khán giả vào bình luận bỏ phiếu",
+        ),
+        "forbidden_cliches": ("tình yêu đẹp", "mọi thứ đều hoàn hảo", "không có gì để chê"),
+        "default_hud_tag": "VS · TRANH LUAN",
+        "hook_style": "debate_vs",
+        "cinema_bars": False,
+    },
+    "couple_podcast": {
+        "channel_archetype": "Kênh Podcast Đêm · Hỏi Xoáy Đáp Thật",
+        "salt_mechanics": (
+            "Hỏi xoáy đáp thật bằng câu hỏi bất ngờ khiến người kia bật ra kỷ niệm hơi ngượng",
+            "Đan xen tung hứng hài nhẹ rồi lắng xuống 1 câu thật lòng ở cuối chương",
+            "Giữ nhịp trò chuyện tự nhiên như 2 người bạn đang ngồi ôn lại clip cũ",
+        ),
+        "forbidden_cliches": ("chúc các bạn một ngày vui", "hãy trân trọng từng phút giây", "bài học cuộc sống là"),
+        "default_hud_tag": "PODCAST · EP",
+        "hook_style": "podcast_warm",
+        "cinema_bars": False,
+    },
+    "detective_mystery": {
+        "channel_archetype": "Kênh Hồ Sơ Vụ Án · Soi Manh Mối",
+        "salt_mechanics": (
+            "Nghiêm túc hóa chuyện đời thường thành vụ án ly kỳ có giờ giấc và hiện trường",
+            "Đánh số rõ 'Manh Mối #1', 'Manh Mối #2' theo từng chương để kéo người xem đi tiếp",
+            "Chỉ đích danh 1 chi tiết nghi vấn trong ảnh/clip và rủ khán giả phá án ở bình luận",
+        ),
+        "forbidden_cliches": ("hài hước lắm nha", "vui ơi là vui", "chẳng có gì đặc biệt"),
+        "default_hud_tag": "REC · CASE FILE",
+        "hook_style": "case_file",
+        "cinema_bars": False,
+    },
+    "movie_recap": {
+        "channel_archetype": "Kênh Review Phim Bom Tấn Đời Thực",
+        "salt_mechanics": (
+            "Đặt biệt danh nhân vật theo ngoại hình thấy trên hình (VD: 'Anh áo đen', 'Chị áo trắng')",
+            "Dùng bước ngoặt kịch tính có tiết chế ('Tưởng êm rồi, nhưng mà...') tạo nhịp dồn dập",
+            "Mở bằng cảnh cao trào nhất như trailer và chốt bằng cliffhanger hẹn tập sau",
+        ),
+        "forbidden_cliches": ("video này quay lại cảnh", "tiếp theo chúng mình đi", "mọi người cùng xem nha"),
+        "default_hud_tag": "REC · REVIEW PHIM",
+        "hook_style": "cinema_trailer",
+        "cinema_bars": True,
+    },
+    "food_cafe": {
+        "channel_archetype": "Kênh Food Check · Chấm Điểm Không Nịnh",
+        "salt_mechanics": (
+            "Chấm điểm thẳng 1–10 theo tiêu chí cụ thể (giòn/béo/mùi/giá trị thật), không nịnh",
+            "Tả chi tiết giác quan có thật từ hình ảnh: độ nóng, kết cấu, góc ánh sáng, ly nước",
+            "Luôn có ít nhất 1 lưu ý nhỏ hoặc kèo đáng thử hơn để tạo uy tín người đi ăn thật",
+        ),
+        "forbidden_cliches": ("mỹ vị nhân gian", "ngon bá cháy", "ăn một lần nhớ cả đời"),
+        "default_hud_tag": "FOOD CHECK",
+        "hook_style": "foodie_guide",
+        "cinema_bars": False,
+    },
+    "travel_vlog": {
+        "channel_archetype": "Kênh Travel Log · Kỳ Vọng vs Thực Tế",
+        "salt_mechanics": (
+            "So sánh thẳng 'Kỳ vọng vs Thực tế' kèm giờ giấc/thời tiết thực địa",
+            "Mỗi chương tặng 1 mẹo tránh hố hoặc góc chụp đáng giá để người xem muốn lưu lại",
+            "Nhá nhẹ chặng kế tiếp ở câu cuối chương để giữ người xem đi hết hành trình",
+        ),
+        "forbidden_cliches": ("bức tranh thủy mặc", "quên hết âu lo", "hành trình tìm lại chính mình"),
+        "default_hud_tag": "TRAVEL LOG",
+        "hook_style": "travel_stamp",
+        "cinema_bars": False,
+    },
+    "cinematic_deep": {
+        "channel_archetype": "Kênh Điện Ảnh A24 · Tự Sự Dư Âm",
+        "salt_mechanics": (
+            "Câu ngắn sắc lạnh hoặc ấm sâu kiểu lời dẫn phim A24, giàu chi tiết ánh sáng/âm thanh",
+            "Chừa khoảng lặng tự nhiên cho tiếng cười và âm gốc lên tiếng thay lời bình",
+            "Không dùng từ hài meme/cường điệu; kết bằng 1 câu đọng lại dư âm thật",
+        ),
+        "forbidden_cliches": ("toang rồi", "bể kèo", "cực kỳ vui nhộn", "đỉnh nóc"),
+        "default_hud_tag": "CINEMA · 24FPS",
+        "hook_style": "a24_minimal",
+        "cinema_bars": True,
+    },
+    # --- Archived Vlog Fallbacks ---
+    "outdoor_picnic": {
+        "channel_archetype": "Kênh Dã Ngoại Thực Tế",
+        "salt_mechanics": (
+            "Bám chi tiết dựng trại, gió nắng, đồ nướng và những pha chuẩn bị hơi lóng ngóng",
+            "Mỗi chặng chốt 1 khoảnh khắc giác quan đời thường dễ chịu",
+            "Nhá trước bữa tối/lửa trại hoặc khoảnh khắc cuối buổi",
+        ),
+        "forbidden_cliches": ("hòa mình vào thiên nhiên", "chữa lành tâm hồn"),
+        "default_hud_tag": "CAMP LOG",
+        "hook_style": "travel_stamp",
+        "cinema_bars": False,
+    },
+    "daily_story": {
+        "channel_archetype": "Kênh Nhật Ký Đời Thường",
+        "salt_mechanics": (
+            "Bắt đầu từ 1 chi tiết nhỏ ai cũng từng trải để kéo đồng cảm tức thì",
+            "Kể thẳng, ấm, không giáo điều và kết bằng câu hỏi đời thường gần gũi",
+            "Nhấn nhẹ 1 chuyển biến cảm xúc từ đầu đến cuối ngày",
+        ),
+        "forbidden_cliches": ("cuộc sống là những chuyến đi", "hãy sống hết mình"),
+        "default_hud_tag": "DAILY LOG",
+        "hook_style": "podcast_warm",
+        "cinema_bars": False,
+    },
+    "creative_internet": {
+        "channel_archetype": "Kênh Trend Sáng Tạo · Góc Nhìn Ngược",
+        "salt_mechanics": (
+            "Mở bằng nghịch lý hoặc góc nhìn trái số đông để chặn lướt ngay 2 giây đầu",
+            "Tung so sánh liên tưởng nhanh, bẻ lái vui ở giữa clip",
+            "Gắn running gag hoặc nhãn dán ngắn gọn kiểu mạng xã hội",
+        ),
+        "forbidden_cliches": ("mọi người ơi nhớ xem hết nha", "hôm nay trời đẹp"),
+        "default_hud_tag": "TREND LAB",
+        "hook_style": "meme_pop",
+        "cinema_bars": False,
+    },
+    "field_report": {
+        "channel_archetype": "Kênh Phóng Sự Hiện Trường",
+        "salt_mechanics": (
+            "Giọng bản tin hiện trường dứt khoát kèm mốc giờ/vị trí cụ thể",
+            "Cập nhật tình tiết mới mỗi 12 giây như trực tiếp phát sóng",
+            "Chốt bằng 1 dòng tổng kết ngắn sắc lạnh",
+        ),
+        "forbidden_cliches": ("chào quý vị thân mến", "thật sự rất dễ thương"),
+        "default_hud_tag": "LIVE · HIEN TRUONG",
+        "hook_style": "case_file",
+        "cinema_bars": False,
+    },
+    "rpg_quest": {
+        "channel_archetype": "Kênh Game Sinh Tồn · Săn Boss Ẩn",
+        "salt_mechanics": (
+            "Đặt tên màn chơi/ải cho từng chương và báo vật phẩm thu thập được",
+            "Nhá trước 'Boss cuối' hoặc nhiệm vụ phụ ngay từ đầu video",
+            "Chốt bằng bảng tổng kết điểm kinh nghiệm/chiến thắng vui nhộn",
+        ),
+        "forbidden_cliches": ("hôm nay đi chơi bình thường", "chuyến đi vui vẻ"),
+        "default_hud_tag": "QUEST LOG",
+        "hook_style": "meme_pop",
+        "cinema_bars": False,
+    },
+    "docu_natgeo": {
+        "channel_archetype": "Kênh Tài Liệu Thực Địa Nghiêm Túc",
+        "salt_mechanics": (
+            "Giọng thuyết minh hàn lâm quá mức trước hành vi đời thường để tạo hài trí tuệ",
+            "Quan sát sắc nét cử chỉ/thói quen của nhân vật như nghiên cứu hiện trường",
+            "Kết luận khách quan, duyên dáng mà không tự cười cợt",
+        ),
+        "forbidden_cliches": ("quá là hài luôn", "siêu lầy lội"),
+        "default_hud_tag": "DOCU · FIELD",
+        "hook_style": "cinema_trailer",
+        "cinema_bars": True,
+    },
+    "retro_nostalgia": {
+        "channel_archetype": "Kênh Cuộn Phim Ký Ức",
+        "salt_mechanics": (
+            "Viết như lời nhắn ngắn gửi phiên bản tương lai vài năm sau",
+            "Chọn 1–2 chi tiết nhỏ thật đáng nhớ thay vì kể lể dàn trải",
+            "Chừa khoảng thở cho âm thanh gốc và tiếng cười tự nhiên",
+        ),
+        "forbidden_cliches": ("thanh xuân như một tách trà", "đỉnh nóc kịch trần"),
+        "default_hud_tag": "FILM · 16MM",
+        "hook_style": "a24_minimal",
+        "cinema_bars": False,
+    },
+}
+
+
+def get_vibe_showrunner_bible(vibe_id: str | None) -> dict[str, Any]:
+    key = str(vibe_id or "").strip().lower()
+    if key in VIBE_SHOWRUNNER_BIBLES:
+        return dict(VIBE_SHOWRUNNER_BIBLES[key])
+    return dict(VIBE_SHOWRUNNER_BIBLES["learned_dna"])
+
+
+def format_vibe_showrunner_prompt_block(vibe_id: str | None) -> str:
+    bible = get_vibe_showrunner_bible(vibe_id)
+    mechs = "\n".join(f"  - {m}" for m in bible.get("salt_mechanics") or ())
+    bans = ", ".join(f'"{c}"' for c in (bible.get("forbidden_cliches") or ()))
+    return (
+        f"BẢN SẮC KÊNH RIÊNG (SHOWRUNNER BIBLE — {bible.get('channel_archetype', '')}):\n"
+        f"- Công thức 'có muối' bắt buộc áp dụng:\n{mechs}\n"
+        f"- CẤM dùng câu sáo rỗng: {bans}\n"
+        f"- Nhãn HUD mặc định: {bible.get('default_hud_tag', 'VLOG')} · Kiểu hook: {bible.get('hook_style', 'meme_pop')}\n"
+    )
+
+
 SHORT_SHOP_HOOK_ANGLES: list[tuple[str, str]] = [
     ("truth_bomb", "Vạch trần / Cảnh báo thật: mở màn kiểu 'Đừng vội mua... nếu chưa biết điều này' rồi chứng minh bằng chi tiết thật trong khung hình."),
     ("pain_agitate", "Nỗi đau thực tế → Giải pháp: 3s đầu gọi đúng tình huống khó chịu người xem hay gặp, sau đó dẫn mượt vào sản phẩm."),

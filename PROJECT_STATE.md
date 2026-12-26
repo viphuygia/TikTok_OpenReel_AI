@@ -1,7 +1,24 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-26 · **Mở Khóa Sáng Tạo & 100% Tài Nguyên (BGM 46/46 · SFX 24/24 · Auto-Enrich Sticker Vlog/Short · AI Director `sticker_motion`/`comic_burst`, `cue_version: 50`)**: Mở khóa toàn bộ 46 BGM & 24 SFX trên đĩa; sửa 3 stem thiếu trong `_SHORT_STICKER_KW_RULES` và mở rộng lên 24 nhóm từ khóa (100% tồn tại trên đĩa); thêm `_enrich_vlog_director_cues()` tự gắn Lottie cho câu đắt giá vibe sôi nổi (giữ sạch vibe trầm); bỏ chốt chặn rơi sticker khi trùng lượt nói (tự lật góc đối diện) & cho phép `dir_lottie` + `dir_pop` cùng tồn tại đối xứng (có chặn chồng lên speaker badge); giao quyền `sticker_motion`/`comic_burst` trực tiếp cho AI trong `narration_blocks` (0 lượt gọi AI phụ).
+> **Cập nhật lần cuối:** 2026-12-26 · **AI Showrunner Mode & 15 Kênh Độc Bản (`cue_version: 51`)**: Bổ sung `VIBE_SHOWRUNNER_BIBLES` (bản sắc kênh riêng, 3 công thức "có muối", cliché cấm, HUD tag, hook style & cinema bars cho toàn bộ 24 vibe / 15 vibe chủ lực); mở khóa **8 kiểu `VlogHookTitle`** riêng biệt (`meme_pop`, `case_file`, `cinema_trailer`, `debate_vs`, `foodie_guide`, `travel_stamp`, `a24_minimal`, `podcast_warm`, `ui_v: 3`); giao quyền đạo diễn trực tiếp cho AI (`channel_direction`, `camera_fx`: `punch_zoom`/`dramatic_bw`/`flash_impact`, `overlay_card`: `rating_card`/`vs_scoreboard`/`context_note` trong 0 lượt AI phụ); thêm FFmpeg `hue=s=0` đen-trắng kịch tính, chớp sáng `eq=brightness=0.28`, viền điện ảnh 6% cho 16:9, HUD kênh riêng xuyên suốt ngoài `ov_win`, đa dạng hóa `subtitle_style` mặc định giữa các vibe, và nối `format_vibe_showrunner_prompt_block()` + `ai_proof_usps`/`ai_proof_badge` cho Short-Form.
+
+---
+
+## AI Showrunner Mode & 15 Kênh Độc Bản (`cue_version: 51`)
+
+- **Vibe Showrunner Bibles (`scripts/style_dna.py`):**
+  - Thêm `VIBE_SHOWRUNNER_BIBLES` phủ đủ **24/24** vibe (15 vibe chủ lực có `default_hud_tag` duy nhất không trùng): `channel_archetype`, 3 `salt_mechanics` sắc nét, `forbidden_cliches`, `default_hud_tag`, `hook_style`, `cinema_bars`.
+  - Thêm `get_vibe_showrunner_bible()` và `format_vibe_showrunner_prompt_block()` dùng chung cho cả Vlog (`longform_vlog.py`) và Video Ngắn (`app.py`).
+- **8 Kiểu `VlogHookTitle` Độc Bản (`remotion_studio/src/templates/vlog/VlogHookTitle.tsx`, `types.ts`):**
+  - Hỗ trợ đủ 8 phong cách kênh: `meme_pop`, `case_file`, `cinema_trailer`, `debate_vs`, `foodie_guide`, `travel_stamp`, `a24_minimal`, `podcast_warm` kèm `channelBadge` (`ui_v: 3`).
+- **AI Showrunner Trực Tiếp & Hiệu Ứng Master (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+  - Đa dạng hóa `subtitle_style` mặc định: `vlog_genz → mint_nature`, `detective_mystery`/`movie_recap → cinema_box`, `couple_podcast → editorial_clean`, `pov_comedy`/`couple_debate → highlight_bold`.
+  - AI trả trực tiếp `channel_direction` (`hud_tag`, `hook_style`, `running_gag`), per-block `camera_fx` (`punch_zoom`, `dramatic_bw`, `flash_impact`), và `overlay_card` (`rating_card`, `vs_scoreboard`, `context_note`) — **0 lượt AI phụ**.
+  - `render_longform_ffmpeg_vlog()` áp dụng `hue=s=0:enable='between(...)'` (đen trắng kịch tính, tối đa 3 pha), `eq=brightness=0.28:enable='between(...)'` (chớp sáng punchline, tối đa 4 pha), viền điện ảnh 6% cho 16:9 (`cinematic_deep`, `movie_recap`, `docu_natgeo`), và HUD kênh riêng xuyên suốt ngoài `ov_win` (đã fix ngoặc đơn biểu thức `enable` cho chấm đỏ REC). Tăng `cue_version: 50 → 51`.
+- **Short-Form AI Showrunner (`scripts/webapp/app.py`, `scripts/remotion_renderer.py`):**
+  - Nhúng `format_vibe_showrunner_prompt_block()` vào `_build_three_option_planner_prompt()`; cho phép `ProductProofCard` nhận `ai_proof_usps` và `ai_proof_badge` (luôn lọc qua `sanitize_banned_text`).
+- **Kiểm thử:** `remotion_studio` `npx tsc --noEmit` = **0**, `FFMPEG_TEST_RC=0`, `scripts/test_pipeline_smoke.py` = **36/36 OK**, `scripts/test_mcp_v2.py` + `scripts/test_mcp21.py` = **76/76 OK**.
 
 ---
 

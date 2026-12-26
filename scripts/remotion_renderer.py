@@ -515,6 +515,8 @@ def _build_product_proof_card(
     total_duration: float,
     content_vibe: str = "",
     banned_list: list[str] | None = None,
+    ai_proof_usps: list[str] | None = None,
+    ai_proof_badge: str = "",
 ) -> dict[str, Any]:
     """Build a compact 2-3s mid-clip ProductProofCard strictly from confirmed brief facts."""
     if is_story_or_vlog or total_duration < 10.5 or not isinstance(brand_brief, dict):
@@ -522,14 +524,20 @@ def _build_product_proof_card(
     prod = str(brand_brief.get("product_name") or brand_brief.get("product_line") or "").strip()
     brand = str(brand_brief.get("brand") or "").strip()
     name = (f"{brand} {prod}".strip() if (brand and prod and brand.lower() not in prod.lower()) else (prod or brand))[:42]
-    raw_usps = brand_brief.get("key_selling_points") or []
+    if isinstance(ai_proof_usps, (list, tuple)) and any(str(u or "").strip() for u in ai_proof_usps):
+        raw_usps = [str(u).strip() for u in ai_proof_usps if str(u or "").strip()]
+    else:
+        raw_usps = brand_brief.get("key_selling_points") or []
     if isinstance(raw_usps, str):
         raw_usps = [u.strip() for u in re.split(r"[\n;|]+", raw_usps) if u.strip()]
     usps = [str(u).strip()[:48] for u in raw_usps if str(u).strip()][:2]
+    clean_ai_badge = str(ai_proof_badge or "").strip()[:28]
     if banned_list:
         name = _style_dna_mod.sanitize_banned_text(name, banned_words=banned_list).strip()
         usps = [_style_dna_mod.sanitize_banned_text(u, banned_words=banned_list).strip() for u in usps if u]
         usps = [u for u in usps if u]
+        if clean_ai_badge:
+            clean_ai_badge = _style_dna_mod.sanitize_banned_text(clean_ai_badge, banned_words=banned_list).strip()
     if not name or not usps:
         return {"enabled": False, "productName": "", "usps": [], "startSec": 0.0, "endSec": 0.0}
     st = round(max(4.5, total_duration * 0.34), 2)
@@ -545,7 +553,7 @@ def _build_product_proof_card(
     }
     return {
         "enabled": True,
-        "badge": identity.get("badge") or badge_map.get(content_vibe, "✓ ĐIỂM NỔI BẬT"),
+        "badge": clean_ai_badge or identity.get("badge") or badge_map.get(content_vibe, "✓ ĐIỂM NỔI BẬT"),
         "productName": name,
         "usps": usps,
         "startSec": st,
@@ -1175,6 +1183,8 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
         total_duration=total_duration,
         content_vibe=content_vibe,
         banned_list=banned_list,
+        ai_proof_usps=ov.get("proof_usps") if isinstance(ov.get("proof_usps"), list) else None,
+        ai_proof_badge=str(ov.get("hook_badge_text") or ""),
     )
     if banned_list:
         props["title"] = _style_dna_mod.sanitize_banned_text(props["title"], banned_words=banned_list) or ("Vlog Story" if is_story_or_vlog else "TikTok Shop Review")

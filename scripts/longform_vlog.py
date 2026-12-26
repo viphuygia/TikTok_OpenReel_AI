@@ -523,7 +523,7 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "bgm_drop_on_twist": True,
         "color_preset": "cinema_contrast",
         "title_style": "detective_noir",
-        "subtitle_style": "highlight_bold",
+        "subtitle_style": "cinema_box",
         "accent_color": "#EF4444",
         "force_vfx": True,
         "motion_zoom": True,
@@ -651,7 +651,7 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "punch_zoom_on_sfx": True,
         "color_preset": "fresh_cool",
         "title_style": "adventure_bold",
-        "subtitle_style": "highlight_bold",
+        "subtitle_style": "mint_nature",
         "accent_color": "#FACC15",
         "force_vfx": True,
         "motion_zoom": True,
@@ -694,7 +694,7 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "sfx_theme": "cinematic",
         "color_preset": "soft_film",
         "title_style": "editorial_minimal",
-        "subtitle_style": "aesthetic_clean",
+        "subtitle_style": "editorial_clean",
         "accent_color": "#F59E0B",
         "force_vfx": True,
         "chapter_sfx": True,
@@ -755,7 +755,7 @@ VIBE_EDITING_PROFILES: dict[str, dict[str, Any]] = {
         "bgm_drop_on_twist": True,
         "color_preset": "cinema_contrast",
         "title_style": "detective_noir",
-        "subtitle_style": "highlight_bold",
+        "subtitle_style": "cinema_box",
         "accent_color": "#EF4444",
         "force_vfx": True,
         "motion_zoom": True,
@@ -3874,6 +3874,7 @@ def generate_longform_chapter_script(
         )
     _vibe_hook_3s = str(vibe_meta.get("hook_3s") or "").strip()
     _vibe_ret_rule = str(vibe_meta.get("retention_rule") or "").strip()
+    extra_teaser_rules += _sd.format_vibe_showrunner_prompt_block(content_vibe)
     if _vibe_hook_3s:
         extra_teaser_rules += f"- HOOK 0–3S ĐÚNG VIBE ({content_vibe}): {_vibe_hook_3s}\n"
     if _vibe_ret_rule:
@@ -3905,6 +3906,10 @@ def generate_longform_chapter_script(
         "  * Tối đa 2–3 pha cao trào/lật kèo đắt nhất, có thể gắn `\"comic_burst\"` (chữ nổ truyện tranh 1–3 từ, VD: \"TOANG!\", \"BỂ KÈO!\", \"GẮT!\", \"ĐỈNH!\").\n"
         "  * Tùy chọn `\"sfx_mood\"`: chọn 1 trong [\"boing\", \"cricket\", \"record_scratch\", \"vine_boom\", \"suspense_sting\", \"dramatic_boom\", \"clock_tick\", \"camera_shutter\", \"sparkle_chime\", \"whoosh_impact\", \"tape_rewind\", \"cash_register\", \"notification\"] khi thật sự khớp câu đắt giá.\n"
         "  * Tối đa 1–2 lượt cao trào cả video, có thể gắn `\"mood_meter\": {\"label\": \"ĐỘ BẤT ỔN\", \"percent\": 96, \"sticker_id\": \"fire\"}` (nhãn 2–4 từ hợp cảnh).\n"
+        "  * QUYỀN AI SHOWRUNNER (0 lượt AI phụ):\n"
+        "    - Cấp video, thêm `\"channel_direction\": {\"hud_tag\": \"NHÃN KÊNH NGẮN <= 24 ký tự\", \"hook_style\": \"meme_pop|case_file|cinema_trailer|debate_vs|foodie_guide|travel_stamp|a24_minimal|podcast_warm\", \"running_gag\": \"câu đùa/manh mối lặp xuyên suốt\"}`.\n"
+        "    - Cấp câu (`narration_blocks`), tùy chọn `\"camera_fx\"`: `\"punch_zoom\"` (nhấn phản ứng), `\"dramatic_bw\"` (tối đa 2–3 pha fail/sốc/phản bội đen trắng), hoặc `\"flash_impact\"` (tối đa 3–4 cú punchline chớp sáng). Bỏ trống ở vibe trầm.\n"
+        "    - Cấp câu (`narration_blocks`), tùy chọn `\"overlay_card\"`: `{\"type\": \"rating_card|vs_scoreboard|context_note\", \"label\": \"TIÊU ĐỀ <= 24 ký tự\", \"value\": \"GIÁ TRỊ <= 18 ký tự\"}` (tối đa 2–3 thẻ cả video).\n"
     )
     if trailer_enabled:
         next_ctx = ""
@@ -4304,6 +4309,7 @@ def generate_longform_chapter_script(
         '    "subtitle_style": "aesthetic_clean | editorial_clean | warm_vlog_gold | mint_nature | cinema_box | highlight_bold",\n'
         '    "accent_color": "#F59E0B"\n'
         '  },\n'
+        '  "channel_direction": {"hud_tag": "NHÃN KÊNH <= 24 ký tự", "hook_style": "meme_pop | case_file | cinema_trailer | debate_vs | foodie_guide | travel_stamp | a24_minimal | podcast_warm", "running_gag": "Câu callback lặp lại (tuỳ chọn)"},\n'
         f"{dialogue_cast_schema}"
         '  "chapters": [\n'
         '    {\n'
@@ -4862,6 +4868,20 @@ def generate_longform_chapter_script(
                         "percent": _mm_pct,
                         "sticker_id": _mm_sid if _mm_sid in CURATED_LOTTIE_STICKERS else "",
                     }
+                _blk_cam_fx = str(blk.get("camera_fx") or "").strip().lower()
+                if _blk_cam_fx in ("punch_zoom", "dramatic_bw", "flash_impact"):
+                    blk_clean["camera_fx"] = _blk_cam_fx
+                _blk_ocard = blk.get("overlay_card")
+                if isinstance(_blk_ocard, dict):
+                    _oc_type = str(_blk_ocard.get("type") or "").strip().lower()
+                    _oc_lbl = re.sub(r"\s+", " ", str(_blk_ocard.get("label") or "")).strip()[:28]
+                    _oc_val = re.sub(r"\s+", " ", str(_blk_ocard.get("value") or "")).strip()[:22]
+                    if _oc_type in ("rating_card", "vs_scoreboard", "context_note") and _oc_lbl:
+                        blk_clean["overlay_card"] = {
+                            "type": _oc_type,
+                            "label": _oc_lbl,
+                            "value": _oc_val,
+                        }
                 clean_blocks.append(blk_clean)
 
         if not clean_blocks and parsed_ai is None:
@@ -5034,6 +5054,23 @@ def generate_longform_chapter_script(
     _clean_raw_quote_pick_texts = [
         c["text"] for c in _raw_pop_cands_s2 if c["id"] in _clean_raw_quote_picks
     ]
+    _valid_hook_styles_sr = {
+        "meme_pop", "case_file", "cinema_trailer", "debate_vs",
+        "foodie_guide", "travel_stamp", "a24_minimal", "podcast_warm",
+    }
+    _sr_bible = _sd.get_vibe_showrunner_bible(content_vibe)
+    _raw_ch_dir = (parsed_ai or {}).get("channel_direction") if isinstance((parsed_ai or {}).get("channel_direction"), dict) else {}
+    _cd_hud = re.sub(r"[\'\"`:\\%]+", " ", str(_raw_ch_dir.get("hud_tag") or "")).strip()
+    _cd_hud = re.sub(r"\s+", " ", _cd_hud)[:28] or str(_sr_bible.get("default_hud_tag") or "VLOG")
+    _cd_hook = str(_raw_ch_dir.get("hook_style") or "").strip().lower()
+    if _cd_hook not in _valid_hook_styles_sr:
+        _cd_hook = str(_sr_bible.get("hook_style") or "meme_pop")
+    _cd_gag = re.sub(r"\s+", " ", str(_raw_ch_dir.get("running_gag") or "")).strip()[:80]
+    _clean_channel_direction = {
+        "hud_tag": _cd_hud,
+        "hook_style": _cd_hook,
+        "running_gag": _cd_gag,
+    }
 
     return {
         "ai_source": ai_source,
@@ -5054,6 +5091,7 @@ def generate_longform_chapter_script(
         "hook_seek_sec": hook_seek_sec,
         "trailer_hook": tr_hook,
         "visual_direction": final_visual_dir,
+        "channel_direction": _clean_channel_direction,
         "frame_specs": [
             {
                 "frame_id": str(sp.get("frame_id") or ""),
@@ -6468,6 +6506,8 @@ def build_longform_voice_and_srt(
                         "pop_text": blk.get("pop_text") or "",
                         "sfx_mood": str(blk.get("sfx_mood") or "").strip().lower(),
                         "mood_meter": blk.get("mood_meter") if isinstance(blk.get("mood_meter"), dict) else None,
+                        "camera_fx": str(blk.get("camera_fx") or "").strip().lower(),
+                        "overlay_card": blk.get("overlay_card") if isinstance(blk.get("overlay_card"), dict) else None,
                         "word_count": len(_strip_inline_sfx_tags(disp_txt)[0].split()),
                         "coverage_fill": bool(blk.get("coverage_fill")),
                         "coverage_window": blk.get("coverage_window"),
@@ -6814,7 +6854,10 @@ def build_longform_voice_and_srt(
                 if (dmode == "dialogue" and s_i == len(b_info["sent_offsets"]) - 1
                         and highlight in ("reaction", "comeback")):
                     dialogue_reactions.setdefault(ch_idx, (abs_en, highlight))
-                if s_i == 0 and (b_info.get("sticker_id") or b_info.get("pop_text") or b_info.get("mood_meter") or b_info.get("comic_burst")):
+                if s_i == 0 and (
+                    b_info.get("sticker_id") or b_info.get("pop_text") or b_info.get("mood_meter")
+                    or b_info.get("comic_burst") or b_info.get("camera_fx") or b_info.get("overlay_card")
+                ):
                     _dc_sid = str(b_info.get("sticker_id") or "").strip().lower()
                     _dc_stem = CURATED_LOTTIE_STICKERS.get(_dc_sid, "")
                     _dc_pop = str(b_info.get("pop_text") or "").strip()[:42]
@@ -6822,7 +6865,9 @@ def build_longform_voice_and_srt(
                     _dc_burst = str(b_info.get("comic_burst") or "").strip()[:24]
                     _dc_mm = b_info.get("mood_meter") if isinstance(b_info.get("mood_meter"), dict) else None
                     _dc_sfx_mood = str(b_info.get("sfx_mood") or "").strip().lower()
-                    if _dc_stem or _dc_pop or _dc_mm or _dc_sfx_mood or _dc_burst:
+                    _dc_cam_fx = str(b_info.get("camera_fx") or "").strip().lower()
+                    _dc_ocard = b_info.get("overlay_card") if isinstance(b_info.get("overlay_card"), dict) else None
+                    if _dc_stem or _dc_pop or _dc_mm or _dc_sfx_mood or _dc_burst or _dc_cam_fx or _dc_ocard:
                         _beat_t = compute_director_beat_time(abs_st, abs_en, str(b_info.get("emotion") or "neutral"), _dc_pop or _dc_burst)
                         director_cues.append({
                             "at_sec": _beat_t,
@@ -6836,6 +6881,8 @@ def build_longform_voice_and_srt(
                             "emotion": str(b_info.get("emotion") or "neutral"),
                             **({"sfx_mood": _dc_sfx_mood} if _dc_sfx_mood else {}),
                             **({"mood_meter": _dc_mm} if _dc_mm else {}),
+                            **({"camera_fx": _dc_cam_fx} if _dc_cam_fx in ("punch_zoom", "dramatic_bw", "flash_impact") else {}),
+                            **({"overlay_card": _dc_ocard} if _dc_ocard else {}),
                         })
                 s_tags = b_sfx_list[s_i] if s_i < len(b_sfx_list) else []
                 for tg in s_tags:
@@ -7128,8 +7175,36 @@ def build_longform_voice_and_srt(
     sfx_events = _filter_longform_sfx(sfx_events, protected, total_dur, sfx_level)
     sfx_mixed = _mix_sfx_into_master_wav(out_wav_path, sfx_events,
                                          volume_scale=0.62 if sfx_level == "balanced" else 0.40)
+    # Promote AI Showrunner camera_fx windows into punch_zooms, dramatic_bw_wins, flash_impact_wins
+    _calm_cam_vibe = str(content_vibe or "").strip().lower() in (
+        "cinematic_deep", "retro_nostalgia", "couple_podcast", "docu_natgeo",
+    )
+    _dramatic_bw_wins: list[list[float]] = []
+    _flash_impact_wins: list[list[float]] = []
+    for _dc_cfx in sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0)):
+        _cfx = str(_dc_cfx.get("camera_fx") or "").strip().lower()
+        _cfx_t = float(_dc_cfx.get("at_sec") or 0.0)
+        if not _cfx or _cfx_t < 1.5 or _cfx_t > max(2.0, total_dur - 1.5):
+            continue
+        if _cfx == "punch_zoom":
+            if not any(abs(_cfx_t - float(pt)) < 0.8 for pt in extra_punch_times):
+                extra_punch_times.append(round(_cfx_t, 2))
+        elif _cfx == "dramatic_bw" and not _calm_cam_vibe and len(_dramatic_bw_wins) < 3:
+            _bs, _be = round(_cfx_t, 2), round(min(total_dur - 0.5, _cfx_t + 0.85), 2)
+            if _be > _bs + 0.2 and not any(_bs < w[1] + 2.0 and _be > w[0] - 2.0 for w in _dramatic_bw_wins):
+                _dramatic_bw_wins.append([_bs, _be])
+        elif _cfx == "flash_impact" and not _calm_cam_vibe and len(_flash_impact_wins) < 4:
+            _fs, _fe = round(_cfx_t, 2), round(min(total_dur - 0.2, _cfx_t + 0.16), 2)
+            if _fe > _fs + 0.05 and not any(_fs < w[1] + 1.5 and _fe > w[0] - 1.5 for w in _flash_impact_wins):
+                _flash_impact_wins.append([_fs, _fe])
     audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur, extra_punch_times=extra_punch_times)
     audio_cues["caption_sentences"] = caption_sentences
+    if _dramatic_bw_wins:
+        audio_cues["dramatic_bw_wins"] = _dramatic_bw_wins
+    if _flash_impact_wins:
+        audio_cues["flash_impact_wins"] = _flash_impact_wins
+    if isinstance(chapter_script.get("channel_direction"), dict) and chapter_script["channel_direction"]:
+        audio_cues["channel_direction"] = dict(chapter_script["channel_direction"])
     if director_cues:
         audio_cues["director_cues"] = sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0))
     if speaker_windows:
@@ -8280,6 +8355,10 @@ def render_vlog_remotion_overlays(
         _ov_lbl = _clip_words(str(chapter_script.get("hook_headline") or chapter_script.get("video_title") or "HIGHLIGHT").strip(), 46)
         _ov_sub = _clip_words(str(chapter_script.get("video_subtitle") or "").strip(), 60)
         _ov_dur = round(max(1.5, min(4.2, _ov_e - _ov_s - 0.08)), 2)
+        _sr_bible_ov = _sd.get_vibe_showrunner_bible(str(vd.get("content_vibe") or ""))
+        _ch_dir_ov = chapter_script.get("channel_direction") if isinstance(chapter_script.get("channel_direction"), dict) else {}
+        _ov_vibe_style = str(_ch_dir_ov.get("hook_style") or _sr_bible_ov.get("hook_style") or "meme_pop")
+        _ov_ch_badge = str(_ch_dir_ov.get("hud_tag") or _sr_bible_ov.get("default_hud_tag") or "")
         _render_one(
             "VlogHookTitle",
             {
@@ -8287,11 +8366,13 @@ def render_vlog_remotion_overlays(
                 "subtitle": _ov_sub,
                 "mode": _ov_mode,
                 "accentColor": accent_color,
+                "vibeStyle": _ov_vibe_style,
+                "channelBadge": _ov_ch_badge,
                 "durationSec": _ov_dur,
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
-                "ui_v": 2,
+                "ui_v": 3,
             },
             "ov_hook_overlay.webm",
             round(_ov_s + 0.08, 2),
@@ -9091,6 +9172,49 @@ def render_vlog_remotion_overlays(
                 if len(overlays) > _b_len:
                     _burst_placed += 1
                     _mark_special(_bt, 1.1)
+            except Exception:
+                pass
+
+    # (d2) AI Showrunner explicit overlay_card (rating_card / vs_scoreboard / context_note, max 3)
+    if stk_mode != "off" and isinstance(director_cues, list) and _creative_fx_rendered < _special_fx_cap:
+        _oc_placed = 0
+        for _dc_oc in sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0)):
+            if _oc_placed >= 3 or _creative_fx_rendered >= _special_fx_cap:
+                break
+            _oc = _dc_oc.get("overlay_card") if isinstance(_dc_oc, dict) else None
+            if not isinstance(_oc, dict):
+                continue
+            _oc_type = str(_oc.get("type") or "").strip().lower()
+            _oc_lbl = str(_oc.get("label") or "").strip()[:28]
+            _oc_val = str(_oc.get("value") or "").strip()[:22]
+            if _oc_type not in ("rating_card", "vs_scoreboard", "context_note") or not _oc_lbl:
+                continue
+            _oc_t = round(float(_dc_oc.get("at_sec") or 0.0) + 0.15, 2)
+            _oc_dur = 2.6
+            if _oc_t < _fx_lo or _oc_t + _oc_dur > _fx_hi:
+                continue
+            if not _can_place_special(_oc_t, _oc_dur):
+                continue
+            try:
+                _b_len = len(overlays)
+                _render_one(
+                    "VlogStickerOverlay",
+                    {
+                        "reactionSrc": "", "motion": "", "micro": False,
+                        "emoji": "⭐" if _oc_type == "rating_card" else ("⚔️" if _oc_type == "vs_scoreboard" else "📌"),
+                        "label": _oc_lbl,
+                        "sublabel": _oc_val,
+                        "position": "top-center" if _oc_type == "vs_scoreboard" else ("top-right" if _oc_placed % 2 == 0 else "top-left"),
+                        "variant": _oc_type,
+                        "targetX": 50.0, "targetY": 16.0, "showArrow": False,
+                        "accentColor": accent_color, "durationSec": _oc_dur,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 14,
+                    },
+                    f"fx_ai_card_{_oc_placed + 1:02d}.webm", _oc_t, _oc_dur,
+                )
+                if len(overlays) > _b_len:
+                    _oc_placed += 1
+                    _mark_special(_oc_t, _oc_dur)
             except Exception:
                 pass
 
@@ -11443,6 +11567,18 @@ def render_longform_ffmpeg_vlog(
     bgm_rms_db = None
     bgm_chapter_levels = []
     cues_dict = audio_cues if isinstance(audio_cues, dict) else {}
+    _sr_bible_master = _sd.get_vibe_showrunner_bible(content_vibe)
+    _ch_dir_master = cues_dict.get("channel_direction") if isinstance(cues_dict.get("channel_direction"), dict) else {}
+    dramatic_bw_wins = [
+        (float(w[0]), float(w[1]))
+        for w in (cues_dict.get("dramatic_bw_wins") or [])
+        if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
+    ]
+    flash_impact_wins = [
+        (float(w[0]), float(w[1]))
+        for w in (cues_dict.get("flash_impact_wins") or [])
+        if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
+    ]
     punch_zoom_wins = [
         (float(w[0]), float(w[1]))
         for w in (cues_dict.get("punch_zooms") or [])
@@ -11574,6 +11710,10 @@ def render_longform_ffmpeg_vlog(
             **({"clip_rules": clip_rules} if clip_rules else {}),
             "fp": face_privacy_cfg if isinstance(face_privacy_cfg, dict) else {},
             "pz": punch_zoom_wins,
+            "dbw": dramatic_bw_wins,
+            "flh": flash_impact_wins,
+            "ch_hud": str(_ch_dir_master.get("hud_tag") or _sr_bible_master.get("default_hud_tag") or ""),
+            "cin_bars": bool(_sr_bible_master.get("cinema_bars")) and (target_w > target_h),
             "sd": bool(is_super_draft),
             "sync_v": 2,
         }
@@ -12078,12 +12218,30 @@ def render_longform_ffmpeg_vlog(
                     )
                     filter_parts.append(f"[{cur_v}][vtexov]overlay=0:0:shortest=1[vbaseov]")
                     cur_v = "vbaseov"
+            if is_last_pass and (not is_super_draft) and dramatic_bw_wins:
+                _bw_expr = "+".join(f"between(t,{max(0.0, s):.2f},{max(0.05, e):.2f})" for s, e in dramatic_bw_wins[:4])
+                filter_parts.append(f"[{cur_v}]hue=s=0:enable='{_bw_expr}'[vdbw]")
+                cur_v = "vdbw"
+
+            if is_last_pass and (not is_super_draft) and flash_impact_wins:
+                _fl_expr = "+".join(f"between(t,{max(0.0, s):.2f},{max(0.05, e):.2f})" for s, e in flash_impact_wins[:5])
+                filter_parts.append(f"[{cur_v}]eq=brightness=0.28:enable='{_fl_expr}'[vflh]")
+                cur_v = "vflh"
+
+            if is_last_pass and target_w > target_h and bool(_sr_bible_master.get("cinema_bars")):
+                _bar_h = max(24, int(round(target_h * 0.06)))
+                filter_parts.append(
+                    f"[{cur_v}]drawbox=x=0:y=0:w=iw:h={_bar_h}:color=black:t=fill,"
+                    f"drawbox=x=0:y=ih-{_bar_h}:w=iw:h={_bar_h}:color=black:t=fill[vcbar]"
+                )
+                cur_v = "vcbar"
+
             if is_last_pass and has_ass:
                 ass_esc = ass_file.as_posix().replace(":", "\\:")
                 filter_parts.append(f"[{cur_v}]ass='{ass_esc}'[vsub]")
                 cur_v = "vsub"
 
-            if is_last_pass and bool(vp_prof.get("rec_hud")):
+            if is_last_pass and (not is_super_draft):
                 hud_font = next(
                     (
                         fp
@@ -12097,20 +12255,43 @@ def render_longform_ffmpeg_vlog(
                 )
                 if hud_font is not None:
                     sc = max(1.0, min(2.2, float(max(target_w, target_h)) / 1920.0))
-                    hx = int(round(30 * sc))
-                    hy = int(round((84 if target_h > target_w else 26) * sc))
-                    hw = int(round((220 if str(content_vibe) == "field_report" else 196) * sc))
-                    hh = int(round(36 * sc))
-                    dot_sz = int(round(11 * sc))
-                    fs_hud = int(round(18 * sc))
-                    hud_lbl = "LIVE  HIEN TRUONG" if str(content_vibe) == "field_report" else "REC  CASE FILE"
-                    font_esc = hud_font.resolve().as_posix().replace(":", "\\:")
-                    filter_parts.append(
-                        f"[{cur_v}]drawbox=x={hx}:y={hy}:w={hw}:h={hh}:color=black@0.48:t=fill,"
-                        f"drawbox=x={hx + int(round(12 * sc))}:y={hy + (hh - dot_sz) // 2}:w={dot_sz}:h={dot_sz}:color=#EF4444@0.95:t=fill:enable='lt(mod(t,1.2),0.75)',"
-                        f"drawtext=fontfile='{font_esc}':text='{hud_lbl}':fontcolor=white@0.95:fontsize={fs_hud}:x={hx + int(round(32 * sc))}:y={hy + (hh - fs_hud) // 2}[vhud]"
-                    )
-                    cur_v = "vhud"
+                    _raw_hud_lbl = str(_ch_dir_master.get("hud_tag") or _sr_bible_master.get("default_hud_tag") or "").strip()
+                    hud_lbl = re.sub(r"[\'\"`:\\%,\[\];]+", " ", _raw_hud_lbl)
+                    hud_lbl = re.sub(r"\s+", " ", hud_lbl).strip().upper()[:24]
+                    if hud_lbl:
+                        _is_rec_hud = bool(vp_prof.get("rec_hud")) or str(content_vibe) in ("detective_mystery", "field_report", "movie_recap")
+                        hx = int(round(30 * sc))
+                        _cin_off = int(round(target_h * 0.06)) if (target_w > target_h and bool(_sr_bible_master.get("cinema_bars"))) else 0
+                        hy = int(round((84 if target_h > target_w else 26) * sc)) + _cin_off
+                        hw = int(round(max(148, min(320, 48 + len(hud_lbl) * 11.5)) * sc))
+                        hh = int(round(36 * sc))
+                        dot_sz = int(round(10 * sc))
+                        fs_hud = int(round(17 * sc))
+                        _ov_hud = plan.get("overview_window")
+                        _hud_gate = ""
+                        if isinstance(_ov_hud, (list, tuple)) and len(_ov_hud) == 2 and float(_ov_hud[1]) > 0.2:
+                            _hud_gate = f":enable='gte(t,{float(_ov_hud[1]):.2f})'"
+                        font_esc = hud_font.resolve().as_posix().replace(":", "\\:")
+                        _accent_hex = str(accent_color or "#F59E0B").strip()
+                        if not re.fullmatch(r"#[0-9a-fA-F]{6}", _accent_hex):
+                            _accent_hex = "#F59E0B"
+                        _dot_enable = (
+                            f"lt(mod(t,1.2),0.75)*gte(t,{float(_ov_hud[1]):.2f})"
+                            if _hud_gate
+                            else "lt(mod(t,1.2),0.75)"
+                        )
+                        _dot_filter = (
+                            f"drawbox=x={hx + int(round(12 * sc))}:y={hy + (hh - dot_sz) // 2}:w={dot_sz}:h={dot_sz}:color=#EF4444@0.95:t=fill:enable='{_dot_enable}'"
+                            if _is_rec_hud
+                            else f"drawbox=x={hx}:y={hy}:w={max(4, int(round(5 * sc)))}:h={hh}:color={_accent_hex}@0.95:t=fill{_hud_gate}"
+                        )
+                        _tx_off = int(round(30 * sc)) if _is_rec_hud else int(round(16 * sc))
+                        filter_parts.append(
+                            f"[{cur_v}]drawbox=x={hx}:y={hy}:w={hw}:h={hh}:color=black@0.48:t=fill{_hud_gate},"
+                            f"{_dot_filter},"
+                            f"drawtext=fontfile='{font_esc}':text='{hud_lbl}':fontcolor=white@0.95:fontsize={fs_hud}:x={hx + _tx_off}:y={hy + (hh - fs_hud) // 2}{_hud_gate}[vhud]"
+                        )
+                        cur_v = "vhud"
 
             ov_win = plan.get("overview_window")
             tr_win = plan.get("trailer_window")

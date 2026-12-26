@@ -3882,8 +3882,12 @@ def _build_three_option_planner_prompt(
         if ch_ctx.get("sample_transcripts")
         else ""
     )
-    from style_dna import pick_short_creative_pack as _pick_short_pack
+    from style_dna import (
+        pick_short_creative_pack as _pick_short_pack,
+        format_vibe_showrunner_prompt_block as _format_sr_block,
+    )
     _creative_pack = _pick_short_pack(content_vibe)
+    _showrunner_short_block = _format_sr_block(content_vibe)
     _pack_lines = "\n".join(
         f"  - Phương án opt{idx + 1} (`{ak}`): {aguide}"
         for idx, (ak, aguide) in enumerate(_creative_pack)
@@ -3908,6 +3912,7 @@ def _build_three_option_planner_prompt(
         "Khi có hướng kể riêng, áp dụng hướng đó cho cả ba phương án. Giữ cách xưng hô của kênh và ưu tiên dữ kiện đã xác nhận.\n"
         "=== CÔNG THỨC SIÊU HOOK TIKTOK SHOP VN & GLOBAL (2025–2026) ===\n"
         "- 0–3s SCROLL-STOPPING HOOK: CẤM chào hỏi rườm rà ('Xin chào mọi người, hôm nay mình giới thiệu...'). Chọn 1 trong 4 kiểu hook chuyển đổi cao: (1) Vạch trần / Cảnh báo ('Đừng vội mua... nếu chưa biết điều này'), (2) Đánh thẳng nỗi đau thực tế, (3) Kết quả trước – Setup sau (khoe thành quả ngay giây 0), (4) Đòn bẩy giá trị (chỉ khi brief có xác nhận ưu đãi).\n"
+        f"{_showrunner_short_block}\n"
         "- BẮT BUỘC PHÂN TÁCH 3 GÓC SÁNG TẠO ĐỂ KHÔNG LẶP KHUÔN:\n"
         f"{_pack_lines}\n"
         "- QUY TẮC AI HIỂU ĐÚNG NỘI DUNG KHUNG HÌNH (VISUAL GROUNDING): Bắt buộc đối chiếu chi tiết THẬT thấy trong khung hình (màu sắc, chất liệu, thao tác tay, biểu cảm, bối cảnh) để viết lời thoại khớp 1-1 với cảnh quay. TUYỆT ĐỐI cấm bịa thao tác/chi tiết không tồn tại trong video thô.\n"
@@ -3920,6 +3925,8 @@ def _build_three_option_planner_prompt(
         "   - `title`: Tiêu đề ngắn mô tả góc tiếp cận\n"
         "   - `angle`: Từ khóa góc (vd: \"Nỗi đau\", \"Trải nghiệm\", \"Combo Deal\")\n"
         "   - `hook_badge`: Tiêu đề Hook ngắn <= 38 ký tự để hiện 3s đầu video\n"
+        "   - `hook_badge_text`: (Tuỳ chọn) Nhãn kênh cực ngắn <= 24 ký tự cho thẻ chứng minh sản phẩm (VD: \"CHECK SỰ THẬT\", \"TEST THỰC TẾ\")\n"
+        "   - `proof_usps`: (Tuỳ chọn) Mảng 1–2 ý điểm nổi bật siêu ngắn (<= 44 ký tự/ý) ĐÃ XÁC NHẬN từ Brand Brief\n"
         f"   - `script_display`: Kịch bản bản ĐẸP cho Phụ đề Karaoke, PHẢI ĐẠT {min_words}–{target_words + 8} âm tiết/từ "
         f"(chia rõ {target_sents} câu bằng dấu `.`) để đọc thực tế đủ {target_dur:.0f} giây (tuyệt đối KHÔNG viết ngắn quá dưới {min_words} từ!), "
         "nhắc đầy đủ tất cả sản phẩm & USP trong Brand Brief.\n"
@@ -12611,7 +12618,7 @@ def _execute_longform_vlog_pipeline(
                 eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 50, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 51, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),

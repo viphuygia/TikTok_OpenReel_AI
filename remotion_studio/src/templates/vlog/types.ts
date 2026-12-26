@@ -110,6 +110,17 @@ export type VlogHookTitleProps = {
   subtitle?: string;
   mode?: 'flash_cut' | 'trailer_montage' | string;
   accentColor?: string;
+  vibeStyle?:
+    | 'meme_pop'
+    | 'case_file'
+    | 'cinema_trailer'
+    | 'debate_vs'
+    | 'foodie_guide'
+    | 'travel_stamp'
+    | 'a24_minimal'
+    | 'podcast_warm'
+    | string;
+  channelBadge?: string;
   durationSec?: number;
   width?: number;
   height?: number;
