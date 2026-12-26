@@ -8,6 +8,7 @@ import { VlogOutro } from './templates/vlog/VlogOutro';
 import { VlogStickerOverlay } from './templates/vlog/VlogStickerOverlay';
 import { VlogHookTitle } from './templates/vlog/VlogHookTitle';
 import { VlogSpeakerBadge } from './templates/vlog/VlogSpeakerBadge';
+import { VlogStakesTracker } from './templates/vlog/VlogStakesTracker';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -16,6 +17,7 @@ import {
   VlogStickerProps,
   VlogHookTitleProps,
   VlogSpeakerBadgeProps,
+  VlogStakesTrackerProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -229,6 +231,25 @@ export const RemotionRoot: React.FC = () => {
         width={1920}
         height={1080}
         defaultProps={defaultVlogSpeakerBadge}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogStakesTracker"
+        component={VlogStakesTracker}
+        durationInFrames={84}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          label: 'ĐỘ BẤT ỔN',
+          emoji: '🔥',
+          valueText: '68%',
+          prevPct: 20,
+          targetPct: 68,
+          accentColor: '#FACC15',
+          durationSec: 2.8,
+          aspectRatio: '16:9',
+        } as VlogStakesTrackerProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

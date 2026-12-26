@@ -70,7 +70,8 @@ export type VlogStickerVariant =
   | 'route_tracker'
   | 'context_note'
   | 'reaction_bubble'
-  | 'rating_card';
+  | 'rating_card'
+  | 'social_toast';
 
 export type VlogStickerProps = {
   reactionSrc?: string;
@@ -151,6 +152,19 @@ export type VlogSpeakerBadgeProps = {
   leadSec?: number;
   motion?: 'reaction' | 'comeback' | 'punchline';
   reactionSticker?: 'cat' | 'shiba' | 'capybara' | 'duck';
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogStakesTrackerProps = {
+  label: string;
+  emoji?: string;
+  valueText: string;
+  prevPct: number;
+  targetPct: number;
+  accentColor?: string;
   durationSec?: number;
   width?: number;
   height?: number;

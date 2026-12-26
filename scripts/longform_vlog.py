@@ -1243,6 +1243,21 @@ VIBE_VISUAL_SIGNATURES: dict[str, dict[str, Any]] = {
     "retro_nostalgia": {"suppress_pop_text": True, "max_dir_stickers": 3, "max_bgm_drops": 0, "intro_pool": ("classic",), "duo_palette": ("#F59E0B", "#FB7185"), "photo_frame_pool": ("film", "polaroid", "magazine_quote")},
 }
 
+VIBE_STAKES_TRACKERS: dict[str, tuple[str, str, tuple[tuple[str, int], ...]]] = {
+    "pov_comedy": ("ĐỘ BẤT ỔN", "🔥", (("25%", 25), ("72%", 72), ("100%!", 100))),
+    "vlog_genz": ("ĐỘ HYPE", "⚡", (("30%", 30), ("75%", 75), ("MAX!", 100))),
+    "couple_debate": ("TỈ SỐ PHE", "⚖️", (("1 - 0", 35), ("1 - 1", 65), ("CHỐT!", 100))),
+    "creative_internet": ("ĐỘ XOẮN", "🌀", (("LV.1", 30), ("LV.2", 68), ("BOSS!", 100))),
+    "detective_mystery": ("MANH MỐI", "🕵️", (("1 / 3", 33), ("2 / 3", 67), ("PHÁ ÁN!", 100))),
+    "movie_recap": ("KỊCH TÍNH", "🎬", (("MỞ MÀN", 28), ("CAO TRÀO", 72), ("CÚ LẬT!", 100))),
+    "rpg_quest": ("QUEST", "🎮", (("ẢI 1", 33), ("ẢI 2", 66), ("CLEAR!", 100))),
+    "field_report": ("TIẾN ĐỘ", "📡", (("BẢN TIN 1", 30), ("CẬP NHẬT", 68), ("KẾT LUẬN", 100))),
+    "travel_vlog": ("HÀNH TRÌNH", "✈️", (("CHẶNG 1", 33), ("CHẶNG 2", 67), ("ĐÍCH!", 100))),
+    "food_cafe": ("CHẤM ĐIỂM", "🍜", (("7.5/10", 60), ("8.5/10", 80), ("9.5/10!", 95))),
+    "outdoor_picnic": ("CHILL METER", "🏕️", (("40%", 40), ("75%", 75), ("100%", 100))),
+    "daily_story": ("NHỊP NGÀY", "☀️", (("SÁNG", 30), ("CHIỀU", 65), ("ĐÊM", 100))),
+}
+
 _VALID_STICKER_MOTIONS: tuple[str, ...] = (
     "bounce_pop", "stamp_slam", "drop_bounce", "orbit_peek", "double_combo", "float_drift", "flip_reveal",
 )
@@ -4074,7 +4089,7 @@ def generate_longform_chapter_script(
         "  * Tối đa 1–2 lượt cao trào cả video, có thể gắn `\"mood_meter\": {\"label\": \"ĐỘ BẤT ỔN\", \"percent\": 96, \"sticker_id\": \"fire\"}` (nhãn 2–4 từ hợp cảnh).\n"
         "  * QUYỀN AI SHOWRUNNER (0 lượt AI phụ):\n"
         "    - Cấp video, thêm `\"channel_direction\": {\"hud_tag\": \"NHÃN KÊNH NGẮN <= 24 ký tự\", \"hook_style\": \"meme_pop|case_file|cinema_trailer|debate_vs|foodie_guide|travel_stamp|a24_minimal|podcast_warm\", \"running_gag\": \"câu đùa/manh mối lặp xuyên suốt\"}`.\n"
-        "    - Cấp câu (`narration_blocks`), tùy chọn `\"camera_fx\"`: `\"punch_zoom\"` (nhấn phản ứng), `\"dramatic_bw\"` (tối đa 2–3 pha fail/sốc/phản bội đen trắng), hoặc `\"flash_impact\"` (tối đa 3–4 cú punchline chớp sáng). Bỏ trống ở vibe trầm.\n"
+        "    - Cấp câu (`narration_blocks`), tùy chọn `\"camera_fx\"`: `\"punch_zoom\"` (nhấn phản ứng), `\"dramatic_bw\"` (tối đa 2–3 pha fail/sốc/phản bội đen trắng), `\"flash_impact\"` (tối đa 3–4 cú punchline chớp sáng), hoặc `\"rgb_glitch\"` (giật lệch màu RGB 0.24s ở cú lật kèo/twist). Bỏ trống ở vibe trầm.\n"
         "    - Cấp câu (`narration_blocks`), tùy chọn `\"overlay_card\"`: `{\"type\": \"rating_card|vs_scoreboard|context_note\", \"label\": \"TIÊU ĐỀ <= 24 ký tự\", \"value\": \"GIÁ TRỊ <= 18 ký tự\"}` (tối đa 2–3 thẻ cả video).\n"
     )
     if trailer_enabled:
@@ -5035,7 +5050,7 @@ def generate_longform_chapter_script(
                         "sticker_id": _mm_sid if _mm_sid in CURATED_LOTTIE_STICKERS else "",
                     }
                 _blk_cam_fx = str(blk.get("camera_fx") or "").strip().lower()
-                if _blk_cam_fx in ("punch_zoom", "dramatic_bw", "flash_impact"):
+                if _blk_cam_fx in ("punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch"):
                     blk_clean["camera_fx"] = _blk_cam_fx
                 _blk_ocard = blk.get("overlay_card")
                 if isinstance(_blk_ocard, dict):
@@ -7053,7 +7068,7 @@ def build_longform_voice_and_srt(
                             "emotion": str(b_info.get("emotion") or "neutral"),
                             **({"sfx_mood": _dc_sfx_mood} if _dc_sfx_mood else {}),
                             **({"mood_meter": _dc_mm} if _dc_mm else {}),
-                            **({"camera_fx": _dc_cam_fx} if _dc_cam_fx in ("punch_zoom", "dramatic_bw", "flash_impact") else {}),
+                            **({"camera_fx": _dc_cam_fx} if _dc_cam_fx in ("punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch") else {}),
                             **({"overlay_card": _dc_ocard} if _dc_ocard else {}),
                         })
                 s_tags = b_sfx_list[s_i] if s_i < len(b_sfx_list) else []
@@ -7353,6 +7368,7 @@ def build_longform_voice_and_srt(
     )
     _dramatic_bw_wins: list[list[float]] = []
     _flash_impact_wins: list[list[float]] = []
+    _rgb_glitch_wins: list[list[float]] = []
     for _dc_cfx in sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0)):
         _cfx = str(_dc_cfx.get("camera_fx") or "").strip().lower()
         _cfx_t = float(_dc_cfx.get("at_sec") or 0.0)
@@ -7369,12 +7385,33 @@ def build_longform_voice_and_srt(
             _fs, _fe = round(_cfx_t, 2), round(min(total_dur - 0.2, _cfx_t + 0.16), 2)
             if _fe > _fs + 0.05 and not any(_fs < w[1] + 1.5 and _fe > w[0] - 1.5 for w in _flash_impact_wins):
                 _flash_impact_wins.append([_fs, _fe])
+        elif _cfx == "rgb_glitch" and not _calm_cam_vibe and len(_rgb_glitch_wins) < 3:
+            _rs, _re = round(_cfx_t, 2), round(min(total_dur - 0.2, _cfx_t + 0.24), 2)
+            if _re > _rs + 0.08 and not any(_rs < w[1] + 6.0 and _re > w[0] - 6.0 for w in _rgb_glitch_wins):
+                _rgb_glitch_wins.append([_rs, _re])
+    # Auto-promote up to 3 top twist/punchline SFX beats to RGB glitch-stutter on energetic/mystery vibes
+    if not _calm_cam_vibe and len(_rgb_glitch_wins) < 3:
+        for _ev_g in sorted(sfx_events, key=lambda x: float(x.get("time_sec") or 0.0)):
+            if len(_rgb_glitch_wins) >= 3:
+                break
+            _sk = str(_ev_g.get("sfx") or "").strip().lower()
+            if _sk not in ("vine_boom", "record_scratch", "suspense_sting", "dramatic_boom"):
+                continue
+            _gt = float(_ev_g.get("time_sec") or 0.0)
+            if _gt < 4.5 or _gt > max(5.0, total_dur - 5.5):
+                continue
+            if any(_gt < w[1] + 8.0 and _gt + 0.24 > w[0] - 8.0 for w in _rgb_glitch_wins):
+                continue
+            _rgb_glitch_wins.append([round(_gt, 2), round(min(total_dur - 0.2, _gt + 0.24), 2)])
+        _rgb_glitch_wins.sort(key=lambda w: w[0])
     audio_cues = _build_audio_cues(sfx_events, vp_prof, total_dur=total_dur, extra_punch_times=extra_punch_times)
     audio_cues["caption_sentences"] = caption_sentences
     if _dramatic_bw_wins:
         audio_cues["dramatic_bw_wins"] = _dramatic_bw_wins
     if _flash_impact_wins:
         audio_cues["flash_impact_wins"] = _flash_impact_wins
+    if _rgb_glitch_wins:
+        audio_cues["rgb_glitch_wins"] = _rgb_glitch_wins
     if isinstance(chapter_script.get("channel_direction"), dict) and chapter_script["channel_direction"]:
         audio_cues["channel_direction"] = dict(chapter_script["channel_direction"])
     if director_cues:
@@ -9425,6 +9462,84 @@ def render_vlog_remotion_overlays(
             pass
 
     # (e) VS Scoreboard banter badge when at least 2 distinct speakers appear
+    # (d4) Live Stakes / Running-Gag Progress Tracker (up to 3 milestones across video)
+    _stk_vibe_k = str(vd.get("content_vibe") or "").strip().lower()
+    _stk_cfg = VIBE_STAKES_TRACKERS.get(_stk_vibe_k)
+    if _stk_cfg and stk_mode != "off" and total_dur >= 36.0:
+        _tr_lbl, _tr_em, _tr_steps = _stk_cfg
+        _tr_fracs = (0.16, 0.50, 0.80)
+        _prev_p = 0
+        for _ti, (_t_val, _t_pct) in enumerate(_tr_steps[:3]):
+            _t_at = round(main_st + (main_en - main_st) * _tr_fracs[_ti], 2)
+            if _t_at < _fx_lo or _t_at + 2.8 > _fx_hi:
+                _prev_p = int(_t_pct)
+                continue
+            try:
+                _render_one(
+                    "VlogStakesTracker",
+                    {
+                        "label": _tr_lbl,
+                        "emoji": _tr_em,
+                        "valueText": _t_val,
+                        "prevPct": _prev_p,
+                        "targetPct": int(_t_pct),
+                        "accentColor": accent_color,
+                        "durationSec": 2.8,
+                        "width": ov_w,
+                        "height": ov_h,
+                        "aspectRatio": aspect_ratio,
+                        "ui_v": 1,
+                    },
+                    f"fx_stakes_{_ti + 1:02d}.webm", _t_at, 2.8,
+                )
+            except Exception:
+                pass
+            _prev_p = int(_t_pct)
+
+    # (d5) iOS / TikTok Frosted Social Toast popups on peak pop_text moments (max 2)
+    if not _serious_fx and stk_mode in ("normal", "rich", "meme") and isinstance(director_cues, list):
+        _toast_placed = 0
+        _last_toast_t = -99.0
+        _toast_sender = "🕵️ HỒ SƠ MẬT · vừa cập nhật" if _stk_vibe_k == "detective_mystery" else "💬 HỘI BẠN THÂN · vừa xong"
+        _toast_em = "🕵️" if _stk_vibe_k == "detective_mystery" else "🔥"
+        _toast_cands = [
+            d for d in sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0))
+            if isinstance(d, dict) and str(d.get("pop_text") or "").strip()
+        ]
+        for _tc_i, _tc in enumerate(_toast_cands):
+            if _toast_placed >= 2:
+                break
+            _tt = round(float(_tc.get("at_sec") or 0.0) + 0.1, 2)
+            if _tt < max(_fx_lo + 8.0, 12.0) or _tt + 2.4 > _fx_hi - 3.0:
+                continue
+            if _toast_placed == 1 and abs(_tt - _last_toast_t) < 22.0:
+                continue
+            if not _can_place_special(_tt, 2.4):
+                continue
+            try:
+                _b_len = len(overlays)
+                _render_one(
+                    "VlogStickerOverlay",
+                    {
+                        "reactionSrc": "", "motion": "", "micro": False,
+                        "emoji": _toast_em,
+                        "label": _toast_sender,
+                        "sublabel": str(_tc.get("pop_text") or "").strip()[:40],
+                        "position": "top-center",
+                        "variant": "social_toast",
+                        "targetX": 50.0, "targetY": 10.0, "showArrow": False,
+                        "accentColor": accent_color, "durationSec": 2.4,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 15,
+                    },
+                    f"fx_toast_{_toast_placed + 1:02d}.webm", _tt, 2.4,
+                )
+                if len(overlays) > _b_len:
+                    _toast_placed += 1
+                    _last_toast_t = _tt
+                    _mark_special(_tt, 2.4)
+            except Exception:
+                pass
+
     if not _serious_fx and stk_mode in ("normal", "rich", "meme") and _creative_fx_rendered < _special_fx_cap:
         _d_cast_vs = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
         _vs_a = str((_d_cast_vs.get("A") or {}).get("name") or "").strip()[:14]
@@ -11785,6 +11900,11 @@ def render_longform_ffmpeg_vlog(
         for w in (cues_dict.get("flash_impact_wins") or [])
         if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
     ]
+    rgb_glitch_wins = [
+        (float(w[0]), float(w[1]))
+        for w in (cues_dict.get("rgb_glitch_wins") or [])
+        if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
+    ]
     punch_zoom_wins = [
         (float(w[0]), float(w[1]))
         for w in (cues_dict.get("punch_zooms") or [])
@@ -11923,6 +12043,7 @@ def render_longform_ffmpeg_vlog(
             "pz": punch_zoom_wins,
             "dbw": dramatic_bw_wins,
             "flh": flash_impact_wins,
+            "rgbg": rgb_glitch_wins,
             "ch_hud": str(_ch_dir_master.get("hud_tag") or _sr_bible_master.get("default_hud_tag") or ""),
             "cin_bars": bool(_sr_bible_master.get("cinema_bars")) and (target_w > target_h),
             "sd": bool(is_super_draft),
@@ -12438,6 +12559,11 @@ def render_longform_ffmpeg_vlog(
                 _fl_expr = "+".join(f"between(t,{max(0.0, s):.2f},{max(0.05, e):.2f})" for s, e in flash_impact_wins[:5])
                 filter_parts.append(f"[{cur_v}]eq=brightness=0.28:enable='{_fl_expr}'[vflh]")
                 cur_v = "vflh"
+
+            if is_last_pass and (not is_super_draft) and rgb_glitch_wins:
+                _rg_expr = "+".join(f"between(t,{max(0.0, s):.2f},{max(0.05, e):.2f})" for s, e in rgb_glitch_wins[:4])
+                filter_parts.append(f"[{cur_v}]rgbashift=rh=-8:bh=8:gv=2:enable='{_rg_expr}'[vrgbg]")
+                cur_v = "vrgbg"
 
             if is_last_pass and target_w > target_h and bool(_sr_bible_master.get("cinema_bars")):
                 _bar_h = max(24, int(round(target_h * 0.06)))

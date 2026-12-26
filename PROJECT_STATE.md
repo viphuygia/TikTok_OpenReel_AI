@@ -1,7 +1,18 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-26 · **Nâng Cấp Motion Tiêu Đề & Chương 2025–2026 + Xóa Nháy Double-Intro (`cue_version: 54`)**: Xóa hẳn hiện tượng nháy 2 intro chồng nhau (`VlogHookTitle` 0–3.6s rồi `VlogIntro` `tabloid_stamp` 2.1s ở 00:04) bằng `_eff_skip_intro = bool(skip_intro_overlay) or _has_ov_hook`; viết lại `VlogHookTitle.tsx` (`ui_v: 5`) với **elastic stagger từng từ**, **highlight từ khóa đỉnh** riêng cho 8 vibe, **nét cọ SVG `strokeDashoffset`**, **blur-to-sharp A24**, **glossy light sheen**, và **capsule phụ đề kính mờ**; nâng cấp `VlogChapterCard.tsx` (`ui_v: 4`) với khoảng thở né HUD, `backdropFilter: blur(12px)`, badge số bật lò xo, `clipPath` mở chữ ngang, diagonal sheen và bóng truyện tranh `comic_pop`.
+> **Cập nhật lần cuối:** 2026-12-26 · **Đột Phá Retention 2026: `VlogStakesTracker` + RGB Glitch-Stutter (`rgbashift`) + `social_toast` Notification Popups (`cue_version: 55`)**: Lấy cảm hứng từ kỹ thuật giữ chân kiểu Ryan Trahan / MrBeast / Variety Show Hàn: thêm **`VlogStakesTracker.tsx`** (thanh tiến độ & cột mốc sống góc trên-phải `25% → 72% → 100%!` / `1/3 → 2/3 → PHÁ ÁN!`), hiệu ứng **`rgbashift=rh=-8:bh=8:gv=2`** (`rgb_glitch_wins`, AI chọn + tự gắn ở các cú `vine_boom`/`record_scratch`/`suspense_sting`/`dramatic_boom`), và popup thông báo kính mờ **`social_toast`** trượt từ đỉnh khung (`VlogStickerOverlay.tsx`, `ui_v: 15`).
+
+---
+
+## Đột Phá Retention 2026: Live Stakes Tracker + RGB Glitch-Stutter + Social Toast (`cue_version: 55`)
+
+- **Live Stakes / Running-Gag Tracker (`remotion_studio/src/templates/vlog/VlogStakesTracker.tsx`, `Root.tsx`, `types.ts`, `scripts/longform_vlog.py`):**
+  - Hiển thị góc trên-phải (đối diện HUD kênh góc trên-trái) tối đa **3 cột mốc** xuyên suốt video (16% / 50% / 80% thời lượng), gồm nhãn vibe (`VIBE_STAKES_TRACKERS`: `ĐỘ BẤT ỔN`, `MANH MỐI`, `TỈ SỐ PHE`, `CHẤM ĐIỂM`, `HÀNH TRÌNH`...), giá trị bật lò xo, và thanh tiến độ chạy từ `prevPct → targetPct` với hiệu ứng overshoot.
+- **RGB Glitch-Stutter (`scripts/longform_vlog.py`):**
+  - Mở rộng `camera_fx` thêm `"rgb_glitch"` và tự nâng tối đa 3 cú SFX twist (`vine_boom`, `record_scratch`, `suspense_sting`, `dramatic_boom`) trên vibe sôi nổi/bí ẩn thành `rgb_glitch_wins` (`0.24s`). Áp native FFmpeg **`rgbashift=rh=-8:bh=8:gv=2:enable='between(...)'`** (`FFMPEG_RGBSHIFT_RC=0`).
+- **Frosted Social Toast Popup (`VlogStickerOverlay.tsx`, `types.ts`, `scripts/longform_vlog.py`):**
+  - Thêm biến thể `'social_toast'` dạng thông báo kính mờ kiểu iOS/TikTok trượt từ đỉnh màn hình, hiển thị tối đa **2 lần** tại các khoảnh khắc `pop_text` đắt giá (`ui_v: 15`). Tăng `cue_version: 54 → 55`.
 
 ---
 

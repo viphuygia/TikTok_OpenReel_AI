@@ -1172,6 +1172,26 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("backdropFilter:", cc_src)
         self.assertIn("top: isLandscape ? 82 : 148", cc_src)
 
+    def test_breakthrough_stakes_tracker_rgb_glitch_and_social_toast(self):
+        repo = SCRIPTS_DIR.parent
+        st_src = (repo / "remotion_studio" / "src" / "templates" / "vlog" / "VlogStakesTracker.tsx").read_text(encoding="utf-8")
+        root_src = (repo / "remotion_studio" / "src" / "Root.tsx").read_text(encoding="utf-8")
+        stk_src = (repo / "remotion_studio" / "src" / "templates" / "vlog" / "VlogStickerOverlay.tsx").read_text(encoding="utf-8")
+        types_src = (repo / "remotion_studio" / "src" / "templates" / "vlog" / "types.ts").read_text(encoding="utf-8")
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+
+        self.assertIn("VlogStakesTracker", st_src)
+        self.assertIn('id="VlogStakesTracker"', root_src)
+        self.assertEqual(types_src.count("export type VlogStakesTrackerProps"), 1)
+        self.assertIn("'social_toast'", types_src)
+        self.assertIn("variant === 'social_toast'", stk_src)
+        self.assertIn("VIBE_STAKES_TRACKERS", lf_src)
+        self.assertIn("rgb_glitch_wins", lf_src)
+        self.assertIn("rgbashift=rh=-8:bh=8:gv=2:enable='{_rg_expr}'", lf_src)
+        self.assertIn('"VlogStakesTracker"', lf_src)
+        self.assertIn("pov_comedy", lf.VIBE_STAKES_TRACKERS)
+        self.assertIn("detective_mystery", lf.VIBE_STAKES_TRACKERS)
+
 
 if __name__ == "__main__":
     unittest.main()

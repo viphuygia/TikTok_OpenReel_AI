@@ -128,6 +128,86 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
               : { top: isLandscape ? 54 : '13%', right: isLandscape ? 60 : '14%' };
 
   const isLeft = position.includes('left');
+
+  if (variant === 'social_toast') {
+    const toastEnter = spring({ frame, fps, config: { damping: 14, stiffness: 200, mass: 0.72 } });
+    const toastExit = interpolate(
+      frame,
+      [Math.max(18, durationInFrames - 12), durationInFrames],
+      [1, 0],
+      { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
+    );
+    const ty = interpolate(toastEnter, [0, 1], [-80, 0]) - (1 - toastExit) * 32;
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute',
+            top: isLandscape ? 32 : 118,
+            left: '50%',
+            transform: `translateX(-50%) translateY(${ty.toFixed(1)}px) scale(${(0.92 + 0.08 * toastEnter).toFixed(3)})`,
+            opacity: toastEnter * toastExit,
+            display: 'flex',
+            alignItems: 'center',
+            gap: isLandscape ? 12 : 10,
+            padding: isLandscape ? '10px 20px 10px 12px' : '9px 16px 9px 11px',
+            borderRadius: 999,
+            backgroundColor: 'rgba(12, 16, 26, 0.84)',
+            backdropFilter: 'blur(16px)',
+            border: `1.5px solid ${accentColor}77`,
+            boxShadow: `0 16px 38px rgba(0,0,0,0.52), 0 0 22px ${accentColor}2E, inset 0 1px 0 rgba(255,255,255,0.22)`,
+            maxWidth: isLandscape ? '56%' : '88%',
+          }}
+        >
+          <div
+            style={{
+              width: isLandscape ? 42 : 38,
+              height: isLandscape ? 42 : 38,
+              borderRadius: '50%',
+              background: `linear-gradient(135deg, ${accentColor}, #0F172A)`,
+              border: '2px solid rgba(255,255,255,0.85)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: isLandscape ? 21 : 19,
+              flexShrink: 0,
+            }}
+          >
+            {emoji || '💬'}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+            <span
+              style={{
+                fontFamily: "'Be Vietnam Pro', sans-serif",
+                fontWeight: 800,
+                fontSize: isLandscape ? 12 : 11,
+                letterSpacing: '0.06em',
+                color: accentColor,
+                textTransform: 'uppercase',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {label || 'TIN NÓNG · VỪA XONG'}
+            </span>
+            <span
+              style={{
+                fontFamily: "'Be Vietnam Pro', sans-serif",
+                fontWeight: 700,
+                fontSize: isLandscape ? 18 : 16,
+                color: '#FFFFFF',
+                lineHeight: 1.2,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {sublabel || ''}
+            </span>
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
   const slideFromX = isLeft ? -48 : 48;
 
   const computeAnchorFromTarget = (cardPadX: number, cardPadY: number) => {
