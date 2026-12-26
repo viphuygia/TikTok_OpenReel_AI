@@ -377,8 +377,8 @@ def optimize_voice_sample(
     )
     applied_steps.append(f"cắt lặng đầu/đuôi ({thr_db}dB)")
 
-    af_parts.append("loudnorm=I=-14:TP=-1.0:LRA=7,alimiter=limit=0.89:attack=5:release=50")
-    applied_steps.append("mastering -14 LUFS / -1dB limiter")
+    af_parts.append("loudnorm=I=-14:TP=-1.5:LRA=7,alimiter=limit=0.84:attack=5:release=50:level=false")
+    applied_steps.append("mastering -14 LUFS / -1.5dB limiter")
 
     cmd = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error"]
     crop_win = recipe.get("crop_window")

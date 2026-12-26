@@ -6912,7 +6912,7 @@ def build_longform_voice_and_srt(
                 "-i",
                 str(raw_master),
                 "-af",
-                f"highpass=f=75,lowpass=f=11500,{eq_prefix}acompressor=threshold=-18dB:ratio=2.5:attack=12:release=140:makeup=1.5dB,loudnorm=I=-14:TP=-1.0:LRA=7,alimiter=limit=0.89:attack=5:release=50",
+                f"highpass=f=75,lowpass=f=11500,{eq_prefix}acompressor=threshold=-18dB:ratio=2.5:attack=12:release=140:makeup=1.5dB,loudnorm=I=-14:TP=-1.5:LRA=7,alimiter=limit=0.84:attack=5:release=50:level=false",
                 "-ar",
                 str(sr),
                 "-ac",
