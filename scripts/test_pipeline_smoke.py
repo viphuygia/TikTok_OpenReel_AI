@@ -1032,6 +1032,63 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertNotIn("thần thánh", " ".join(card["usps"]).lower())
         self.assertEqual(len(card["usps"]), 2)
 
+    def test_voice_doctor_audit_optimize_restore_and_visual_upgrades(self):
+        import numpy as np
+        import soundfile as sf
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import voice_doctor as vd
+        import voice_engine as ve
+
+        sr = 24000
+        t = np.linspace(0, 7.0, int(sr * 7.0), endpoint=False, dtype=np.float32)
+        rng = np.random.default_rng(42)
+        # Quiet voice-like signal with 0.8s leading silence, mid-pause, trailing silence + noise floor
+        sig = np.zeros_like(t)
+        speech_mask = ((t >= 0.8) & (t <= 3.3)) | ((t >= 3.6) & (t <= 6.2))
+        sig[speech_mask] = 0.04 * (np.sin(2 * np.pi * 220 * t[speech_mask]) + 0.5 * np.sin(2 * np.pi * 440 * t[speech_mask]))
+        sig += rng.normal(0.0, 0.002, size=sig.shape).astype(np.float32)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            wav_p = tmp_p / "sample_test.wav"
+            txt_p = tmp_p / "sample_test.txt"
+            sf.write(str(wav_p), sig, sr)
+            txt_p.write_text("  [excited] xin chào cả nhà hôm nay đi chơi vui lắm  ", encoding="utf-8")
+
+            with patch.object(vd, "BACKUP_DIR", tmp_p / "_orig_backup"), patch.object(vd, "AUDIT_CACHE_PATH", tmp_p / "audit_cache.json"):
+                before = vd.audit_voice_sample(wav_p, txt_p, force_refresh=True)
+                self.assertLess(before["lufs"], -20.0)
+                self.assertGreater(before["leading_silence_sec"], 0.45)
+                self.assertTrue(len(before["issues"]) >= 2)
+
+                opt = vd.optimize_voice_sample(wav_p, txt_p)
+                self.assertTrue(opt["ok"])
+                self.assertTrue(opt["after"]["has_backup"])
+                self.assertGreater(opt["after"]["lufs"], before["lufs"] + 4.0)
+                self.assertLess(opt["after"]["leading_silence_sec"], 0.35)
+                self.assertEqual(opt["ref_text"], "Xin chào cả nhà hôm nay đi chơi vui lắm.")
+                self.assertGreater(opt["after"]["score"], before["score"])
+
+                rest = vd.restore_voice_sample(wav_p, txt_p)
+                self.assertTrue(rest["ok"])
+                self.assertLess(rest["audit"]["lufs"], -20.0)
+
+        # Extended emotion tags stripped cleanly so TTS never speaks them literally
+        stripped = ve.strip_vieneu_emotion_tags("[gasps] Hả?! [chuckles] Mắc cười [whispering] suỵt nhé [smacks lips] ngon!")
+        for bad in ("[gasps]", "[chuckles]", "[whispering]", "[smacks lips]"):
+            self.assertNotIn(bad, stripped)
+
+        # Remotion visual upgrades present
+        repo = SCRIPTS_DIR.parent
+        intro_src = (repo / "remotion_studio" / "src" / "templates" / "vlog" / "VlogIntro.tsx").read_text(encoding="utf-8")
+        spk_src = (repo / "remotion_studio" / "src" / "templates" / "vlog" / "VlogSpeakerBadge.tsx").read_text(encoding="utf-8")
+        sub_src = (repo / "remotion_studio" / "src" / "components" / "KaraokeSubtitles.tsx").read_text(encoding="utf-8")
+        self.assertIn("kinetic_grid_meme", intro_src)
+        self.assertIn("drop-shadow(2.5px 0 0 #FFFFFF)", spk_src)
+        self.assertIn("isPowerWord", sub_src)
+
 
 if __name__ == "__main__":
     unittest.main()

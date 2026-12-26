@@ -125,21 +125,38 @@ export const KaraokeSubtitles: React.FC<Props> = ({
           {activeChunk.words.map((w, idx) => {
             const isActive = idx === lastStarted && currentTime <= w.end + 0.08;
             const isSpoken = idx < lastStarted || currentTime > w.end + 0.08;
+            const rawWord = String(w.word || '');
+            const cleanWord = rawWord.replace(/[.,!?;:"'()]/g, '').toLowerCase();
+            const isPowerWord =
+              /[!?]$/.test(rawWord) ||
+              (rawWord.length >= 2 && rawWord === rawWord.toUpperCase() && /[A-ZÀ-Ỹ]/.test(rawWord)) ||
+              /^(đừng|toang|đỉnh|sốc|ngay|lưu|chốt|thật|cực|giảm|miễn|quá|bất)$/.test(cleanWord);
+            const activePower = isActive && isPowerWord;
             return (
               <span
                 key={`${idx}-${w.word}`}
                 style={{
                   fontFamily: `"${fontHeading}", "Montserrat Black", sans-serif`,
-                  fontWeight: 800,
+                  fontWeight: activePower ? 900 : 800,
                   fontSize,
                   lineHeight: 1.15,
-                  color: isActive ? activeColor : isSpoken ? '#FFFFFF' : '#E2E8F0',
-                  WebkitTextStroke: '9px #000000',
+                  color: activePower ? '#0B1020' : isActive ? activeColor : isSpoken ? '#FFFFFF' : '#E2E8F0',
+                  backgroundColor: activePower ? activeColor : 'transparent',
+                  padding: activePower ? '2px 12px' : '0',
+                  borderRadius: activePower ? 12 : 0,
+                  WebkitTextStroke: activePower ? '0px transparent' : '9px #000000',
                   paintOrder: 'stroke fill',
-                  filter: isActive
-                    ? 'drop-shadow(0 0 12px rgba(255,229,0,0.45)) drop-shadow(0 4px 8px rgba(0,0,0,0.85))'
-                    : 'drop-shadow(0 4px 8px rgba(0,0,0,0.85))',
-                  transform: isActive ? 'scale(1.07) translateY(-3px)' : 'scale(1)',
+                  boxShadow: activePower ? `0 0 18px ${activeColor}AA, 0 5px 12px rgba(0,0,0,0.65)` : undefined,
+                  filter: activePower
+                    ? 'none'
+                    : isActive
+                      ? 'drop-shadow(0 0 12px rgba(255,229,0,0.45)) drop-shadow(0 4px 8px rgba(0,0,0,0.85))'
+                      : 'drop-shadow(0 4px 8px rgba(0,0,0,0.85))',
+                  transform: activePower
+                    ? 'scale(1.14) rotate(-2deg) translateY(-4px)'
+                    : isActive
+                      ? 'scale(1.07) translateY(-3px)'
+                      : 'scale(1)',
                   transition: 'transform 80ms ease-out',
                   display: 'inline-block',
                 }}

@@ -727,7 +727,11 @@ def release_f5_if_needed(model):
 
 _CACHED_VIENEU_MODEL: Any = None
 VIENEU_EMOTION_TAG_RE = re.compile(
-    r"\[(?:cười|cuoi|chuckle|thở dài|tho dai|sigh|hắng giọng|hang giong|clear throat)\]",
+    r"\[(?:cười|cuoi|chuckle|chuckles|laughing|giggles|awkward\s+laugh|snickers|"
+    r"thở\s+dài|tho\s+dai|sigh|sighs|relieved|disappointed|"
+    r"hắng\s+giọng|hang\s+giong|clear\s+throat|clears\s+throat|"
+    r"gasps|gasp|smacks\s+lips|whispering|whisper|excited|cheering|surprised|"
+    r"yelling|shouting|exclaims|thinking|hmm|confused|hesitates|sobbing|crying)\]",
     re.IGNORECASE,
 )
 

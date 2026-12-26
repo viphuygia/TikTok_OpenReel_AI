@@ -17,7 +17,7 @@ export type VlogIntroProps = {
   disclaimerText?: string;
   accentColor?: string;
   titleStyle?: VlogTitleStyle;
-  introLayout?: 'classic' | 'kinetic_slam' | 'magazine_photo' | 'tabloid_stamp';
+  introLayout?: 'classic' | 'kinetic_slam' | 'magazine_photo' | 'tabloid_stamp' | 'kinetic_grid_meme';
   introPhotos?: string[];
   durationSec?: number;
   width?: number;

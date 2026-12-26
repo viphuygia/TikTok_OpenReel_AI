@@ -742,6 +742,8 @@ def list_voice_profiles() -> list[dict[str, Any]]:
             }
         )
     for wp in sorted(DIR_VOICE_PROFILES.rglob("*")):
+        if "_orig_backup" in wp.parts:
+            continue
         if wp.is_file() and wp.suffix.lower() in (".wav", ".mp3", ".m4a", ".flac"):
             txt_cand = wp.with_suffix(".txt")
             meta = probe_media(wp)
@@ -767,6 +769,29 @@ def list_voice_profiles() -> list[dict[str, Any]]:
                     "is_default": False,
                 }
             )
+    try:
+        try:
+            import voice_doctor as _vd
+        except ImportError:
+            from scripts import voice_doctor as _vd
+        ff_bin = find_binary("ffmpeg")
+        for _prof in profiles:
+            try:
+                _wp = Path(_prof["wav_path"])
+                _tp = Path(_prof["ref_text_path"]) if _prof.get("ref_text_path") else _wp.with_suffix(".txt")
+                _au = _vd.audit_voice_sample(_wp, _tp, ffmpeg_bin=ff_bin, force_refresh=False)
+                _prof["audit"] = {
+                    "score": _au.get("score", 0),
+                    "grade": _au.get("grade", "D"),
+                    "lufs": _au.get("lufs", -70.0),
+                    "snr_db": _au.get("snr_db", 0.0),
+                    "issues": (_au.get("issues") or [])[:2],
+                    "has_backup": bool(_au.get("has_backup")),
+                }
+            except Exception:
+                _prof["audit"] = None
+    except Exception:
+        pass
     return profiles
 
 
@@ -1552,6 +1577,7 @@ class ExtractVoiceReq(BaseModel):
     start: float = 0.0
     end: float = 10.0
     auto_transcribe: bool = True
+    auto_optimize: bool = True
     profile_name: str = ""
     save_dir: str = ""
     filename: str = ""
@@ -2757,6 +2783,23 @@ def api_extract_voice_ffmpeg(req: ExtractVoiceReq):
         if is_default:
             sync_voice_clone_files()
 
+    opt_result = None
+    if req.auto_optimize:
+        try:
+            import voice_doctor as _vd
+            opt_result = _vd.optimize_voice_sample(
+                dst_wav,
+                dst_txt,
+                ffmpeg_bin=ffmpeg_bin,
+                transcribe_fn=lambda p: transcribe_wav_with_faster_whisper(p, model_size="small")[0],
+            )
+            if opt_result.get("ref_text"):
+                transcribed = opt_result["ref_text"]
+            if is_default:
+                sync_voice_clone_files()
+        except Exception:
+            opt_result = None
+
     return {
         "ok": True,
         "command": " ".join(cmd),
@@ -2764,6 +2807,7 @@ def api_extract_voice_ffmpeg(req: ExtractVoiceReq):
         "saved_path": to_rel_posix(dst_wav),
         "transcribed_text": transcribed,
         "whisper_backend": backend,
+        "optimize": opt_result,
         "voice": get_voice_status_payload(),
     }
 
@@ -2774,6 +2818,7 @@ async def api_extract_voice_from_upload(
     start: float = Form(0.0),
     end: float = Form(12.0),
     auto_transcribe: bool = Form(True),
+    auto_optimize: bool = Form(True),
     profile_name: str = Form(""),
     save_dir: str = Form(""),
     filename: str = Form(""),
@@ -2826,12 +2871,30 @@ async def api_extract_voice_from_upload(
         if is_default:
             sync_voice_clone_files()
 
+    opt_result = None
+    if auto_optimize:
+        try:
+            import voice_doctor as _vd
+            opt_result = _vd.optimize_voice_sample(
+                dst_wav,
+                dst_txt,
+                ffmpeg_bin=ffmpeg_bin,
+                transcribe_fn=lambda p: transcribe_wav_with_faster_whisper(p, model_size="small")[0],
+            )
+            if opt_result.get("ref_text"):
+                transcribed = opt_result["ref_text"]
+            if is_default:
+                sync_voice_clone_files()
+        except Exception:
+            opt_result = None
+
     return {
         "ok": True,
         "saved_profile": dst_wav.stem if not is_default else "default",
         "saved_path": to_rel_posix(dst_wav),
         "transcribed_text": transcribed,
         "whisper_backend": backend,
+        "optimize": opt_result,
         "voice": get_voice_status_payload(),
     }
 
@@ -2840,6 +2903,7 @@ async def api_extract_voice_from_upload(
 async def api_record_upload(
     audio: UploadFile = File(...),
     auto_transcribe: bool = Form(True),
+    auto_optimize: bool = Form(True),
     profile_name: str = Form(""),
     save_dir: str = Form(""),
     filename: str = Form(""),
@@ -2897,6 +2961,7 @@ async def api_voice_profile_upload(
     file: UploadFile = File(...),
     profile_name: str = Form(""),
     auto_transcribe: bool = Form(True),
+    auto_optimize: bool = Form(True),
 ):
     raw_name = profile_name.strip() or Path(file.filename or "voice").stem
     slug = _slug_voice_id(raw_name)
@@ -2918,10 +2983,25 @@ async def api_voice_profile_upload(
     if auto_transcribe:
         transcribed, backend = transcribe_wav_with_faster_whisper(dst_wav, model_size="small")
         dst_txt.write_text((transcribed + "\n") if transcribed else "", encoding="utf-8")
+    opt_result = None
+    if auto_optimize:
+        try:
+            import voice_doctor as _vd
+            opt_result = _vd.optimize_voice_sample(
+                dst_wav,
+                dst_txt,
+                ffmpeg_bin=find_binary("ffmpeg"),
+                transcribe_fn=lambda p: transcribe_wav_with_faster_whisper(p, model_size="small")[0],
+            )
+            if opt_result.get("ref_text"):
+                transcribed = opt_result["ref_text"]
+        except Exception:
+            opt_result = None
     return {
         "ok": True,
         "profile_id": slug,
         "whisper_backend": backend,
+        "optimize": opt_result,
         "voice": get_voice_status_payload(),
     }
 
@@ -2991,6 +3071,71 @@ def api_voice_profile_transcribe(req: VoiceProfileIdReq):
     text, backend = transcribe_wav_with_faster_whisper(wav_p, model_size="small")
     wav_p.with_suffix(".txt").write_text((text + "\n") if text else "", encoding="utf-8")
     return {"ok": True, "transcribed_text": text, "whisper_backend": backend, "voice": get_voice_status_payload()}
+
+
+@app.post("/api/voice/profiles/audit")
+def api_voice_profile_audit(req: VoiceProfileIdReq):
+    try:
+        import voice_doctor as _vd
+    except ImportError:
+        from scripts import voice_doctor as _vd
+    if req.profile_id == "default":
+        wav_p, txt_p = MODEL_VOICE_WAV, MODEL_REF_TEXT
+    else:
+        wav_p = _resolve_profile_in_voices(req.profile_id)
+        txt_p = wav_p.with_suffix(".txt")
+    if not wav_p.exists():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy giọng mẫu: {req.profile_id}")
+    audit = _vd.audit_voice_sample(wav_p, txt_p, ffmpeg_bin=find_binary("ffmpeg"), force_refresh=True)
+    return {"ok": True, "profile_id": req.profile_id, "audit": audit, "voice": get_voice_status_payload()}
+
+
+@app.post("/api/voice/profiles/optimize")
+def api_voice_profile_optimize(req: VoiceProfileIdReq):
+    try:
+        import voice_doctor as _vd
+    except ImportError:
+        from scripts import voice_doctor as _vd
+    is_def = req.profile_id == "default"
+    if is_def:
+        wav_p, txt_p = MODEL_VOICE_WAV, MODEL_REF_TEXT
+    else:
+        wav_p = _resolve_profile_in_voices(req.profile_id)
+        txt_p = wav_p.with_suffix(".txt")
+    if not wav_p.exists():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy giọng mẫu: {req.profile_id}")
+    result = _vd.optimize_voice_sample(
+        wav_p,
+        txt_p,
+        ffmpeg_bin=find_binary("ffmpeg"),
+        transcribe_fn=lambda p: transcribe_wav_with_faster_whisper(p, model_size="small")[0],
+    )
+    if is_def:
+        sync_voice_clone_files()
+    return {"ok": True, "profile_id": req.profile_id, "result": result, "voice": get_voice_status_payload()}
+
+
+@app.post("/api/voice/profiles/restore")
+def api_voice_profile_restore(req: VoiceProfileIdReq):
+    try:
+        import voice_doctor as _vd
+    except ImportError:
+        from scripts import voice_doctor as _vd
+    is_def = req.profile_id == "default"
+    if is_def:
+        wav_p, txt_p = MODEL_VOICE_WAV, MODEL_REF_TEXT
+    else:
+        wav_p = _resolve_profile_in_voices(req.profile_id)
+        txt_p = wav_p.with_suffix(".txt")
+    if not wav_p.exists():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy giọng mẫu: {req.profile_id}")
+    try:
+        result = _vd.restore_voice_sample(wav_p, txt_p, ffmpeg_bin=find_binary("ffmpeg"))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    if is_def:
+        sync_voice_clone_files()
+    return {"ok": True, "profile_id": req.profile_id, "result": result, "voice": get_voice_status_payload()}
 
 
 @app.delete("/api/voice/profiles/{profile_id:path}")
@@ -12618,7 +12763,7 @@ def _execute_longform_vlog_pipeline(
                 eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 51, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 52, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),

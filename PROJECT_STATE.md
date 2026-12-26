@@ -1,7 +1,24 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-26 · **AI Showrunner Mode & 15 Kênh Độc Bản (`cue_version: 51`)**: Bổ sung `VIBE_SHOWRUNNER_BIBLES` (bản sắc kênh riêng, 3 công thức "có muối", cliché cấm, HUD tag, hook style & cinema bars cho toàn bộ 24 vibe / 15 vibe chủ lực); mở khóa **8 kiểu `VlogHookTitle`** riêng biệt (`meme_pop`, `case_file`, `cinema_trailer`, `debate_vs`, `foodie_guide`, `travel_stamp`, `a24_minimal`, `podcast_warm`, `ui_v: 3`); giao quyền đạo diễn trực tiếp cho AI (`channel_direction`, `camera_fx`: `punch_zoom`/`dramatic_bw`/`flash_impact`, `overlay_card`: `rating_card`/`vs_scoreboard`/`context_note` trong 0 lượt AI phụ); thêm FFmpeg `hue=s=0` đen-trắng kịch tính, chớp sáng `eq=brightness=0.28`, viền điện ảnh 6% cho 16:9, HUD kênh riêng xuyên suốt ngoài `ov_win`, đa dạng hóa `subtitle_style` mặc định giữa các vibe, và nối `format_vibe_showrunner_prompt_block()` + `ai_proof_usps`/`ai_proof_badge` cho Short-Form.
+> **Cập nhật lần cuối:** 2026-12-26 · **AI Voice Doctor + Mastering -14 LUFS + Die-Cut Sticker + Kinetic Power Words + Dark Grid Meme Intro (`cue_version: 52`)**: Thêm `scripts/voice_doctor.py` (DSP Audit `0–100`, FFmpeg tối ưu thích ứng: highpass/afftdn nhẹ/cắt lặng/cửa sổ 9.5s sạch nhất/mastering `-14 LUFS`, chuẩn hóa `ref_text` & sao lưu gốc `_orig_backup`); nối API `/api/voice/profiles/{audit,optimize,restore}` + `auto_optimize=True` khi nạp mới + thẻ điểm chất lượng & nút **`✨ AI Tối ưu` / `↩️ Gốc`** ở Tab 2; mở rộng `VIENEU_EMOTION_TAG_RE` và mastering `-14 LUFS` cho master voice Vlog; thêm viền trắng **Die-Cut Sticker** + dấu `!`/`✦` trong `VlogSpeakerBadge.tsx` (`ui_v: 9`), **Neon Glow + Slanted Highlight Box** cho từ khóa đắt trong `KaraokeSubtitles.tsx`, tia `!`/`✦` trong `VlogHookTitle.tsx` (`ui_v: 4`), và layout **`kinetic_grid_meme`** trong `VlogIntro.tsx` (`ui_v: 5`).
+
+---
+
+## AI Voice Doctor + Mastering `-14 LUFS` + Die-Cut Sticker + Kinetic Text (`cue_version: 52`)
+
+- **AI Voice Doctor (`scripts/voice_doctor.py`, `scripts/webapp/app.py`, `scripts/webapp/static/index.html`):**
+  - Chấm điểm `0–100` (duration, LUFS `ebur128`, peak clipping, SNR, khoảng lặng đầu/đuôi, độ sạch `ref_text`) kèm cache `03_voice_clone/voice_audit_cache.json`.
+  - Sao lưu 1 lần bản gốc vào `03_voice_clone/voices/_orig_backup/` (đã loại khỏi `list_voice_profiles()`) trước khi áp `highpass=f=85`, `afftdn` nhẹ khi cần, cắt lặng thích ứng, cắt cửa sổ `9.5s` sạch nhất khi mẫu `> 13s`, `loudnorm=I=-14:TP=-1.0:LRA=7,alimiter=limit=0.89`, và làm sạch `ref_text`.
+  - Thêm `POST /api/voice/profiles/{audit,optimize,restore}`, mặc định `auto_optimize=True` khi trích/tải/ghi âm giọng mới; hiển thị badge điểm chất lượng + nút **`✨ AI Tối ưu`** và **`↩️ Gốc`** trên từng thẻ giọng Tab 2.
+- **Mastering & Emotion Tags (`scripts/voice_engine.py`, `scripts/longform_vlog.py`):**
+  - Mở rộng `VIENEU_EMOTION_TAG_RE` để lọc sạch các thẻ cảm xúc ElevenLabs v3 (`[gasps]`, `[chuckles]`, `[whispering]`, `[smacks lips]`, `[laughing]`, `[giggles]`, `[awkward laugh]`, `[clears throat]`...).
+  - Thêm `loudnorm=I=-14:TP=-1.0:LRA=7,alimiter=limit=0.89` vào bước mastering giọng chính Vlog.
+- **Nâng cấp Hiệu ứng Tham chiếu Video Viral (`remotion_studio/src/`):**
+  - `VlogSpeakerBadge.tsx` (`ui_v: 9`): viền trắng **Die-Cut Sticker** cho ảnh PNG custom + huy hiệu `!`/`✦` bật nảy.
+  - `KaraokeSubtitles.tsx`: tự nhấn **Neon Glow + Slanted Highlight Box** (`rotate(-2deg)`, `scale(1.14)`) cho từ khóa đắt giá / cảm thán.
+  - `VlogHookTitle.tsx` (`ui_v: 4`): thêm dấu `!` đỏ & `✦` vàng bật nảy hai bên `meme_pop`.
+  - `VlogIntro.tsx` (`ui_v: 5`) + `types.ts`: thêm layout **`kinetic_grid_meme`** (nền lưới tối + khung ảnh/badge viền trắng + hộp chữ nghiêng). Tăng `cue_version: 51 → 52`.
 
 ---
 

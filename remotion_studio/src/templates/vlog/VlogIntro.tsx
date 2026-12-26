@@ -51,6 +51,149 @@ export const VlogIntro: React.FC<VlogIntroProps> = ({
     );
   };
 
+  if (effLayout === 'kinetic_grid_meme') {
+    const words = String(title || '').trim().split(/\s+/).filter(Boolean);
+    const mid = Math.ceil(words.length / 2);
+    const line1 = words.slice(0, mid).join(' ') || title;
+    const line2 = words.slice(mid).join(' ');
+    const p1 = spring({ frame, fps, config: { damping: 12, stiffness: 220, mass: 0.7 } });
+    const p2 = spring({ frame: Math.max(0, frame - 6), fps, config: { damping: 12, stiffness: 220, mass: 0.7 } });
+    const exitStart = Math.max(20, durationInFrames - 10);
+    const exitP = interpolate(frame, [exitStart, durationInFrames], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    const fadeOut = 1 - exitP;
+    const photoSrc = cleanIntroPhotos[0] || '';
+    const photoSz = isLandscape ? 210 : 230;
+    return (
+      <AbsoluteFill
+        style={{
+          pointerEvents: 'none',
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor: 'rgba(10, 12, 16, 0.86)',
+          backgroundImage:
+            'linear-gradient(rgba(255,255,255,0.09) 1.5px, transparent 1.5px), linear-gradient(90deg, rgba(255,255,255,0.09) 1.5px, transparent 1.5px)',
+          backgroundSize: '48px 48px',
+          opacity: fadeOut,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: isLandscape ? 12 : 14, padding: '0 6%', maxWidth: '92%' }}>
+          {photoSrc ? (
+            <div style={{ position: 'relative', transform: `rotate(-3deg) scale(${interpolate(p1, [0, 1], [0.65, 1]).toFixed(3)})` }}>
+              <Img
+                src={staticFile(photoSrc)}
+                style={{
+                  width: photoSz,
+                  height: photoSz,
+                  objectFit: 'cover',
+                  borderRadius: 20,
+                  border: '6px solid #FFFFFF',
+                  boxShadow: '0 12px 28px rgba(0,0,0,0.72)',
+                }}
+              />
+              <span
+                style={{
+                  position: 'absolute',
+                  top: -12,
+                  right: -16,
+                  width: 44,
+                  height: 44,
+                  borderRadius: 999,
+                  backgroundColor: '#EF4444',
+                  color: '#FFFFFF',
+                  border: '3px solid #FFFFFF',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontFamily: "'Montserrat Black', sans-serif",
+                  fontWeight: 900,
+                  fontSize: 28,
+                  transform: 'rotate(12deg)',
+                  boxShadow: '0 6px 14px rgba(0,0,0,0.55)',
+                }}
+              >
+                !
+              </span>
+            </div>
+          ) : (
+            <div
+              style={{
+                backgroundColor: accentColor,
+                color: '#0B1020',
+                padding: '6px 16px',
+                borderRadius: 10,
+                fontFamily: "'Be Vietnam Pro', sans-serif",
+                fontWeight: 900,
+                fontSize: isLandscape ? 17 : 18,
+                letterSpacing: 2,
+                textTransform: 'uppercase',
+                border: '3px solid #FFFFFF',
+                boxShadow: '5px 5px 0 rgba(0,0,0,0.78)',
+                transform: 'rotate(-2deg)',
+              }}
+            >
+              {badgeText}
+            </div>
+          )}
+          <div
+            style={{
+              fontFamily: "'Montserrat Black', 'Be Vietnam Pro', sans-serif",
+              fontWeight: 900,
+              fontSize: isLandscape ? 68 : 58,
+              lineHeight: 1.05,
+              color: '#FFFFFF',
+              textAlign: 'center',
+              textTransform: 'uppercase',
+              textShadow: `0 0 22px ${accentColor}AA, 0 8px 20px rgba(0,0,0,0.85)`,
+              transform: `scale(${interpolate(p1, [0, 1], [1.3, 1]).toFixed(3)})`,
+            }}
+          >
+            {line1}
+          </div>
+          {line2 ? (
+            <div
+              style={{
+                backgroundColor: accentColor,
+                color: '#0B1020',
+                padding: isLandscape ? '6px 24px' : '6px 18px',
+                borderRadius: 14,
+                fontFamily: "'Montserrat Black', 'Be Vietnam Pro', sans-serif",
+                fontWeight: 900,
+                fontSize: isLandscape ? 60 : 50,
+                lineHeight: 1.06,
+                textAlign: 'center',
+                textTransform: 'uppercase',
+                border: '3px solid #FFFFFF',
+                boxShadow: '6px 6px 0 rgba(239,68,68,0.88)',
+                transform: `rotate(-2deg) scale(${interpolate(p2, [0, 1], [1.25, 1]).toFixed(3)})`,
+                opacity: frame >= 5 ? Math.min(1, p2 * 1.4) : 0,
+              }}
+            >
+              {line2}
+            </div>
+          ) : null}
+          {subtitle ? (
+            <div
+              style={{
+                marginTop: 4,
+                fontFamily: "'Be Vietnam Pro', sans-serif",
+                fontWeight: 700,
+                fontSize: isLandscape ? 23 : 24,
+                color: '#FEF08A',
+                textAlign: 'center',
+                textShadow: '0 3px 10px rgba(0,0,0,0.9)',
+                maxWidth: '88%',
+                opacity: Math.min(1, p2),
+              }}
+            >
+              {subtitle}
+            </div>
+          ) : null}
+        </div>
+        {renderSubtleDisclaimer()}
+      </AbsoluteFill>
+    );
+  }
+
   if (effLayout === 'kinetic_slam') {
     const words = String(title || '').trim().split(/\s+/).filter(Boolean);
     const mid = Math.ceil(words.length / 2);

@@ -459,7 +459,49 @@ export const VlogHookTitle: React.FC<VlogHookTitleProps> = ({
         }}
       >
         {renderBadge()}
-        <div style={titleStyleCss}>{title}</div>
+        <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', maxWidth: '100%' }}>
+          {styleKey === 'meme_pop' && (
+            <span
+              style={{
+                position: 'absolute',
+                left: isLandscape ? -44 : -28,
+                top: -6,
+                color: '#EF4444',
+                fontFamily: "'Montserrat Black', sans-serif",
+                fontWeight: 900,
+                fontSize: Math.round(titleFs * 0.72),
+                WebkitTextStroke: '2px #FFFFFF',
+                paintOrder: 'stroke fill',
+                transform: `rotate(-14deg) scale(${(0.9 + Math.sin(frame * 0.35) * 0.14).toFixed(2)})`,
+                opacity: enter,
+                textShadow: '0 4px 10px rgba(0,0,0,0.65)',
+              }}
+            >
+              !
+            </span>
+          )}
+          <div style={titleStyleCss}>{title}</div>
+          {styleKey === 'meme_pop' && (
+            <span
+              style={{
+                position: 'absolute',
+                right: isLandscape ? -42 : -26,
+                bottom: -2,
+                color: '#FACC15',
+                fontFamily: "'Montserrat Black', sans-serif",
+                fontWeight: 900,
+                fontSize: Math.round(titleFs * 0.62),
+                WebkitTextStroke: '2px #0B1020',
+                paintOrder: 'stroke fill',
+                transform: `rotate(14deg) scale(${(0.9 + Math.cos(frame * 0.35) * 0.14).toFixed(2)})`,
+                opacity: enter,
+                textShadow: `0 0 14px ${accentColor}99`,
+              }}
+            >
+              ✦
+            </span>
+          )}
+        </div>
         {renderAccentRule()}
 
         {subtitle ? (

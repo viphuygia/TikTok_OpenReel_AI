@@ -1225,10 +1225,10 @@ def get_photo_aspect(img_path: Path | None) -> float:
 
 
 VIBE_VISUAL_SIGNATURES: dict[str, dict[str, Any]] = {
-    "pov_comedy": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp", "kinetic_slam"), "duo_palette": ("#F97316", "#22D3EE"), "photo_frame_pool": ("ig_story", "character_card", "wanted_card", "dual_collage", "ticket_pass")},
-    "vlog_genz": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "magazine_photo"), "duo_palette": ("#A855F7", "#22D3EE"), "photo_frame_pool": ("ig_story", "dual_collage", "ticket_pass", "character_card", "magazine_quote")},
+    "pov_comedy": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp", "kinetic_slam", "kinetic_grid_meme"), "duo_palette": ("#F97316", "#22D3EE"), "photo_frame_pool": ("ig_story", "character_card", "wanted_card", "dual_collage", "ticket_pass")},
+    "vlog_genz": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "magazine_photo", "kinetic_grid_meme"), "duo_palette": ("#A855F7", "#22D3EE"), "photo_frame_pool": ("ig_story", "dual_collage", "ticket_pass", "character_card", "magazine_quote")},
     "couple_debate": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp",), "duo_palette": ("#EF4444", "#3B82F6"), "photo_frame_pool": ("tabloid_cover", "wanted_card", "dual_collage", "ig_story", "character_card")},
-    "creative_internet": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "tabloid_stamp"), "duo_palette": ("#E879F9", "#38BDF8"), "photo_frame_pool": ("ig_story", "tabloid_cover", "dual_collage", "character_card", "ticket_pass")},
+    "creative_internet": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "tabloid_stamp", "kinetic_grid_meme"), "duo_palette": ("#E879F9", "#38BDF8"), "photo_frame_pool": ("ig_story", "tabloid_cover", "dual_collage", "character_card", "ticket_pass")},
     "movie_recap": {"suppress_pop_text": False, "max_dir_stickers": 22, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "tabloid_stamp"), "duo_palette": ("#DC2626", "#FACC15"), "photo_frame_pool": ("tabloid_cover", "magazine_quote", "dual_collage", "ticket_pass")},
     "rpg_quest": {"suppress_pop_text": False, "max_dir_stickers": 22, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam",), "duo_palette": ("#A855F7", "#22D3EE"), "photo_frame_pool": ("character_card", "wanted_card", "ticket_pass", "dual_collage")},
     "detective_mystery": {"suppress_pop_text": False, "max_dir_stickers": 18, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp",), "duo_palette": ("#EAB308", "#94A3B8"), "photo_frame_pool": ("wanted_card", "tabloid_cover", "polaroid", "magazine_quote")},
@@ -6912,7 +6912,7 @@ def build_longform_voice_and_srt(
                 "-i",
                 str(raw_master),
                 "-af",
-                f"highpass=f=75,lowpass=f=11500,{eq_prefix}acompressor=threshold=-18dB:ratio=2.5:attack=12:release=140:makeup=2dB,alimiter=limit=0.95",
+                f"highpass=f=75,lowpass=f=11500,{eq_prefix}acompressor=threshold=-18dB:ratio=2.5:attack=12:release=140:makeup=1.5dB,loudnorm=I=-14:TP=-1.0:LRA=7,alimiter=limit=0.89:attack=5:release=50",
                 "-ar",
                 str(sr),
                 "-ac",
@@ -8372,7 +8372,7 @@ def render_vlog_remotion_overlays(
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
-                "ui_v": 3,
+                "ui_v": 4,
             },
             "ov_hook_overlay.webm",
             round(_ov_s + 0.08, 2),
@@ -8431,6 +8431,7 @@ def render_vlog_remotion_overlays(
         _intro_layout = "classic"
     intro_dur = (
         2.3 if _intro_layout == "magazine_photo"
+        else 2.2 if _intro_layout == "kinetic_grid_meme"
         else 2.1 if _intro_layout == "tabloid_stamp"
         else 2.0 if _intro_layout == "kinetic_slam"
         else 4.5
@@ -8453,7 +8454,7 @@ def render_vlog_remotion_overlays(
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
-                "ui_v": 4,
+                "ui_v": 5,
             },
             f"intro_{_intro_layout}.webm",
             intro_start,
@@ -9483,7 +9484,7 @@ def render_vlog_remotion_overlays(
                             "name": names[slot], **vis_pair[slot], "badgeStyle": slot_turn_style,
                             "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 8,
+                            "ui_v": 9,
                         },
                         f"speaker_turn_{slot}_{slot_turn_style}.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
@@ -9508,7 +9509,7 @@ def render_vlog_remotion_overlays(
                         **vis_pair[slot], "badgeStyle": evt_moment_style, "side": ("left", "right")[slot % 2],
                         "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 8,
+                        "ui_v": 9,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
                     f"speaker_pop_{evt_moment_style}_{file_key}.webm", event["start_sec"], duration,

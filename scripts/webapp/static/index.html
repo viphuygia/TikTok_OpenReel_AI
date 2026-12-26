@@ -6831,6 +6831,22 @@
                 <span class="mono">${Number(p.duration_sec || 0).toFixed(2)}s · 24kHz</span>
                 ${txtStatus}
               </div>
+              ${(() => {
+                const au = p.audit;
+                if (!au) return '';
+                const sc = Number(au.score || 0);
+                const tone = sc >= 85
+                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
+                  : sc >= 68
+                    ? 'bg-amber-500/15 border-amber-500/35 text-amber-200'
+                    : 'bg-rose-500/15 border-rose-500/35 text-rose-200';
+                const dot = sc >= 85 ? '🟢' : sc >= 68 ? '🟡' : '🔴';
+                const diag = (Array.isArray(au.issues) && au.issues.length) ? au.issues[0] : 'Giọng sạch, đạt chuẩn -14 LUFS';
+                return `<div class="flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] ${tone}">
+                  <span class="font-semibold shrink-0">${dot} ${sc}/100 · ${Number(au.lufs || -14).toFixed(1)} LUFS</span>
+                  <span class="truncate min-w-0 opacity-90">${escapeHtml(diag)}</span>
+                </div>`;
+              })()}
               <audio src="${p.url}" controls class="w-full h-9"></audio>
               <textarea id="vp-txt-${escapeHtml(p.id)}" rows="2" class="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-[11px] text-zinc-200 focus:outline-none focus:border-indigo-500" placeholder="Nội dung giọng mẫu...">${escapeHtml(p.ref_text || '')}</textarea>
               <div class="rounded-lg bg-zinc-950/70 border border-cyan-500/25 p-2 space-y-1.5">
@@ -6857,6 +6873,8 @@
             <div class="flex flex-wrap gap-1.5 pt-1">
               <button type="button" onclick="renameVoiceProfile('${escapeHtml(p.id)}', '${escapeHtml(p.display_name || p.name)}')" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500/40 text-[11px] font-medium text-cyan-100">✏️ Đổi tên</button>
               <button type="button" onclick="saveVoiceProfileText('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-[11px] font-medium text-white">Lưu Text</button>
+              <button type="button" onclick="optimizeVoiceProfile('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-violet-600/35 hover:bg-violet-600/55 border border-violet-400/45 text-[11px] font-medium text-violet-100">✨ AI Tối ưu</button>
+              ${p.audit && p.audit.has_backup ? `<button type="button" onclick="restoreVoiceProfile('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-[11px] text-zinc-200">↩️ Gốc</button>` : ''}
               <button type="button" onclick="transcribeVoiceProfile('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-amber-300">🤖 Bóc băng</button>
               ${!p.is_default ? `<button type="button" onclick="setDefaultVoiceProfile('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-[11px] text-white">⭐ Đặt Chính</button>` : ''}
               ${!p.is_default ? `<button type="button" onclick="deleteVoiceProfile('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-[11px] text-rose-300">🗑️ Xóa</button>` : ''}
@@ -6926,6 +6944,40 @@
         });
         renderVoiceStatus(res.voice);
         toast('Đã lưu văn bản tham chiếu!', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function optimizeVoiceProfile(profileId) {
+      toast('✨ AI Voice Doctor đang phân tích & tối ưu giọng mẫu...', 'info');
+      try {
+        const res = await api('/api/voice/profiles/optimize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profile_id: profileId })
+        });
+        renderVoiceStatus(res.voice);
+        const r = res.result || {};
+        const b = r.before?.score ?? '?';
+        const a = r.after?.score ?? '?';
+        const steps = (r.applied_steps || []).slice(0, 3).join(', ');
+        toast(`✨ Tối ưu xong: ${b} → ${a}/100 (${Number(r.after?.lufs || -14).toFixed(1)} LUFS) · ${steps}`, 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function restoreVoiceProfile(profileId) {
+      if (!confirm(`Khôi phục bản gốc chưa tối ưu cho giọng "${profileId}"?`)) return;
+      try {
+        const res = await api('/api/voice/profiles/restore', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profile_id: profileId })
+        });
+        renderVoiceStatus(res.voice);
+        toast(`↩️ Đã khôi phục bản gốc (${res.result?.audit?.score ?? '?'}/100).`, 'success');
       } catch (e) {
         toast(e.message, 'error');
       }

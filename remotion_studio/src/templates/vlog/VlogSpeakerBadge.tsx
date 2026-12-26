@@ -139,9 +139,37 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
               width: '100%',
               height: '100%',
               objectFit: 'contain',
-              filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.58))',
+              filter:
+                'drop-shadow(2.5px 0 0 #FFFFFF) drop-shadow(-2.5px 0 0 #FFFFFF) drop-shadow(0 2.5px 0 #FFFFFF) drop-shadow(0 -2.5px 0 #FFFFFF) drop-shadow(0 6px 12px rgba(0,0,0,0.58))',
             }}
           />
+          {(motion === 'punchline' || motion === 'reaction') && (
+            <div
+              style={{
+                position: 'absolute',
+                top: -6,
+                right: isRight ? undefined : -6,
+                left: isRight ? -6 : undefined,
+                width: Math.max(22, Math.round(size * 0.2)),
+                height: Math.max(22, Math.round(size * 0.2)),
+                borderRadius: 999,
+                backgroundColor: motion === 'punchline' ? '#EF4444' : '#FACC15',
+                color: motion === 'punchline' ? '#FFFFFF' : '#0B1020',
+                fontFamily: "'Montserrat Black', 'Be Vietnam Pro', sans-serif",
+                fontWeight: 900,
+                fontSize: Math.max(13, Math.round(size * 0.13)),
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '2px solid #FFFFFF',
+                boxShadow: '0 3px 8px rgba(0,0,0,0.55)',
+                transform: `rotate(${isRight ? -12 : 12}deg) scale(${(0.95 + Math.sin(phase * 3) * 0.14).toFixed(2)})`,
+                zIndex: 4,
+              }}
+            >
+              {motion === 'punchline' ? '!' : '✦'}
+            </div>
+          )}
         </div>
       );
     }
