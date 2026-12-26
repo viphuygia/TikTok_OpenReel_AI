@@ -193,6 +193,56 @@ class Album(unittest.TestCase):
             album=bp.extract_best_photos(self.root,**self.opts)
             self.assertEqual(album["photos"][0]["clip_rel"],"40")
 
+    def test_batched_multi_clip_calls_ai_once_for_four_clips(self):
+        vids = [(self.clip, f"clip_{i}.mp4") for i in range(1, 5)]
+        ai_calls = []
+
+        def fake_collect(group, **kw):
+            rel = group[0][1]
+            cands = [
+                dict(cid=j, clip_rel=rel, timestamp_sec=1 + j, video_path=self.clip,
+                     frame_idx=12, clip_name=rel, local_score=0.75 + j * 0.02)
+                for j in range(1, 4)
+            ]
+            return cands, False
+
+        def fake_select(batch, **kw):
+            ai_calls.append((len(batch), kw.get("per_clip_target"), dict(kw.get("clip_groups") or {})))
+            picks = [dict(id=cids[0], score=7.8, reason="Ổn áp") for cids in (kw.get("clip_groups") or {}).values()]
+            return picks, True, "mock", ""
+
+        with patch.object(bp, "_collect_source_videos", return_value=vids), \
+             patch.object(bp, "_collect_candidates", side_effect=fake_collect), \
+             patch.object(bp, "_select_with_ai", side_effect=fake_select):
+            res = bp.extract_best_photos(
+                self.root, count=1, count_mode="best_per_video",
+                min_score=6.5, focus="scenic", use_ai=True,
+            )
+        self.assertEqual(len(ai_calls), 1)
+        self.assertEqual(ai_calls[0][0], 12)
+        self.assertEqual(ai_calls[0][1], 2)
+        self.assertEqual(len(ai_calls[0][2]), 4)
+        self.assertEqual(res["new_count"], 4)
+
+    def test_soft_floor_reserve_when_min_score_low_vs_strict(self):
+        cands = [dict(cid=1, clip_rel="demo.mp4", timestamp_sec=1.0, video_path=self.clip,
+                      frame_idx=12, clip_name="demo.mp4", local_score=0.45)]
+        with patch.object(bp, "_collect_candidates", return_value=(cands, False)), \
+             patch.object(bp, "_select_with_ai", return_value=([], True, "mock", "")):
+            soft = bp.extract_best_photos(
+                self.root, count=1, count_mode="best_per_video",
+                min_score=6.5, focus="scenic", use_ai=True,
+            )
+            self.assertEqual(soft["reserve_count"], 1)
+            self.assertEqual(len(soft["photos"]), 1)
+            self.assertEqual(soft["photos"][0]["selection"], "reserve")
+
+            strict = bp.extract_best_photos(
+                self.root, count=1, count_mode="best_per_video",
+                min_score=9.5, focus="scenic", use_ai=True,
+            )
+            self.assertEqual(strict["new_count"], 0)
+
 
 class Reactions(unittest.TestCase):
     def test_context(self):

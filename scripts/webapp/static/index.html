@@ -3862,11 +3862,11 @@
               <span class="text-[11px] text-emerald-300">Chống nhắm mắt · Micro-Burst</span>
             </div>
             <div class="grid grid-cols-3 gap-1.5 text-[11px]">
-              <button type="button" id="bp-quick-fast" onclick="setBpQuickPreset('fast')" class="px-2 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-medium text-center transition">⚡ Nhanh<br><span class="text-[9px] text-zinc-400 font-normal">Miễn phí · Local</span></button>
-              <button type="button" id="bp-quick-best" onclick="setBpQuickPreset('best')" class="px-2 py-2 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/60 text-emerald-100 font-semibold text-center transition">⭐ Đẹp nhất<br><span class="text-[9px] text-emerald-300 font-normal">Mỗi clip · AI</span></button>
-              <button type="button" id="bp-quick-album12" onclick="setBpQuickPreset('album12')" class="px-2 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-medium text-center transition">💎 Album 12<br><span class="text-[9px] text-zinc-400 font-normal">Tinh tuyển · AI</span></button>
+              <button type="button" id="bp-quick-fast" onclick="setBpQuickPreset('fast')" class="px-2 py-2 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/60 text-emerald-100 font-semibold text-center transition">⚡ Nhanh<br><span class="text-[9px] text-emerald-300 font-normal">0 lượt AI · Local</span></button>
+              <button type="button" id="bp-quick-best" onclick="setBpQuickPreset('best')" class="px-2 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-medium text-center transition">⭐ Đẹp nhất<br><span class="text-[9px] text-zinc-400 font-normal">Gom batch · Tiết kiệm AI</span></button>
+              <button type="button" id="bp-quick-album12" onclick="setBpQuickPreset('album12')" class="px-2 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-medium text-center transition">💎 Album 12<br><span class="text-[9px] text-zinc-400 font-normal">Tinh tuyển · ~3 lượt AI</span></button>
             </div>
-            <p id="bp-hint" class="text-xs text-zinc-400">So 3 khung hình mỗi nhịp · AI Vision có thể tính phí</p>
+            <p id="bp-hint" class="text-xs text-emerald-300/90">⚡ Miễn phí · 0 lượt AI · Chống nhắm mắt Local (bạn tự chọn ảnh ưng)</p>
           </div>
           <details id="bp-options" class="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 space-y-3" onchange="bpSpeed()">
             <summary class="text-xs font-semibold cursor-pointer">⚙️ Tùy chọn nâng cao, Hàng đợi &amp; Sổ tay Gu Ảnh</summary>
@@ -3887,7 +3887,7 @@
               </div>
               <label><span class="block text-[10px] text-zinc-400 mb-1">Cách tuyển</span>
                 <select id="bp-speed" onchange="bpSpeed()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs">
-                  <option value="fast">Nhanh · chỉ local</option><option selected value="balanced">Cân bằng</option><option value="deep">Chuyên sâu</option>
+                  <option selected value="fast">Nhanh · 0 lượt AI (chỉ local)</option><option value="balanced">Cân bằng (gom 9 clip/lượt AI)</option><option value="deep">Chuyên sâu</option>
                 </select>
               </label>
             </div>
@@ -3933,8 +3933,9 @@
             <div>
               <label class="block text-[10px] text-zinc-400 mb-1">Độ gắt lọc ảnh (Không ép X)</label>
               <select id="bp-min-score" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+                <option value="6.5" selected>✨ Dễ chọn (&gt;= 6.5đ · Luôn có ảnh đẹp nhất)</option>
                 <option value="7.5">⚖️ Cân bằng (&gt;= 7.5đ · Không ép X)</option>
-                <option value="8.0" selected>🔥 Khắt khe (&gt;= 8.0đ · Chỉ ảnh đẹp)</option>
+                <option value="8.0">🔥 Khắt khe (&gt;= 8.0đ · Chỉ ảnh đẹp)</option>
                 <option value="8.5">💎 Siêu gắt (&gt;= 8.5đ · Tuyển cực kỹ)</option>
                 <option value="0">📌 Lấy đủ X ảnh (Ép chỉ tiêu cũ)</option>
               </select>
@@ -3951,8 +3952,8 @@
 
           <div class="flex flex-wrap items-center gap-4 text-[11px]">
             <label class="flex items-center gap-1.5 text-emerald-200 cursor-pointer">
-              <input id="bp-use-ai" type="checkbox" checked class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
-              <span>AI Vision xét biểu cảm và dáng · có thể tính phí</span>
+              <input id="bp-use-ai" type="checkbox" disabled class="rounded bg-zinc-800 border-emerald-500 text-emerald-500" />
+              <span>AI Vision gom đa clip (9 clip/lượt · giảm ~85% usage)</span>
             </label>
             <label class="flex items-center gap-1.5 text-zinc-300 cursor-pointer">
               <input id="bp-apply-privacy" type="checkbox" class="rounded bg-zinc-800 border-sky-500 text-sky-500" />
@@ -21472,11 +21473,13 @@
       const sp = document.getElementById('bp-speed');
       const cm = document.getElementById('bp-count-mode');
       const ai = document.getElementById('bp-use-ai');
+      const ms = document.getElementById('bp-min-score');
       if (!sp || !cm || !ai) return;
       if (kind === 'fast') {
         sp.value = 'fast';
         ai.checked = false;
         cm.value = 'best_per_video';
+        if (ms && Number(ms.value) >= 8.0) ms.value = '6.5';
       } else if (kind === 'album12') {
         sp.value = 'balanced';
         ai.checked = true;
@@ -21494,9 +21497,11 @@
         b.classList.toggle('bg-emerald-600/20', on);
         b.classList.toggle('border-emerald-500/60', on);
         b.classList.toggle('text-emerald-100', on);
+        b.classList.toggle('font-semibold', on);
         b.classList.toggle('bg-zinc-900', !on);
         b.classList.toggle('border-zinc-700', !on);
         b.classList.toggle('text-zinc-200', !on);
+        b.classList.toggle('font-medium', !on);
       }
     }
     function bpSpeed(){
@@ -21505,8 +21510,22 @@
       val('use-ai').disabled=speed==='fast';
       val('count').disabled=!!Number(val('count-mode').value)||val('count-mode').value==='best_per_video';
       const ai=speed!=='fast' && val('use-ai').checked;
-      val('hint').textContent=({fast:'Quét nhanh',balanced:'So tối đa 3 khung hình mỗi nhịp',deep:'So tối đa 5 khung hình mỗi nhịp'})[speed]+(ai?' · AI Vision có thể tính phí':' · Chấm trên máy (miễn phí)');
-      val('summary').textContent=[val('count').value+' ảnh '+(['best_per_video','per_video'].includes(val('count-mode').value)?'mỗi video':'tổng cộng'),Number(val('min-score').value)?'từ '+val('min-score').value+' điểm':'ưu tiên đủ số lượng',val('save-mode').selectedOptions[0].textContent,val('apply-privacy').checked?'Bật che riêng tư':'Tắt che riêng tư'].join(' · ');
+      const cm = val('count-mode').value;
+      const pid = typeof getTab7ProjectId === 'function' ? getTab7ProjectId() : '';
+      const selClips = (pid && Array.isArray(state.bpSelectedClipsMap?.[pid])) ? state.bpSelectedClipsMap[pid].length : 0;
+      const allClips = (pid && Array.isArray(state.bpClipListMap?.[pid])) ? state.bpClipListMap[pid].length : 0;
+      const nClips = Math.max(1, selClips || allClips || 1);
+      const isPerClip = ['best_per_video', 'per_video'].includes(cm);
+      if (!ai) {
+        val('hint').textContent = '⚡ Miễn phí · 0 lượt AI · Chống nhắm mắt Local (chạy vài chục giây, bạn tự chọn ảnh ưng)';
+      } else if (isPerClip) {
+        const estCalls = Math.max(1, Math.ceil(nClips / 9));
+        val('hint').textContent = `🤖 Ước tính ~${estCalls} lượt AI Vision cho ${nClips} clip (đã gom 9 clip/lượt · giảm ~85% usage)`;
+      } else {
+        const estCalls = Math.min(4, Math.max(1, Math.ceil(Math.max(18, nClips) / 27) + (nClips > 27 ? 1 : 0)));
+        val('hint').textContent = `💎 Ước tính ~${estCalls} lượt AI Vision cho cả album`;
+      }
+      val('summary').textContent=[val('count').value+' ảnh '+(isPerClip?'mỗi video':'tổng cộng'),Number(val('min-score').value)?'từ '+val('min-score').value+' điểm':'ưu tiên đủ số lượng',val('save-mode').selectedOptions[0].textContent,val('apply-privacy').checked?'Bật che riêng tư':'Tắt che riêng tư'].join(' · ');
     }
     async function reviewAlbum(operation){
       const pid=getTab7ProjectId(),val=id=>document.getElementById('bp-'+id).value;

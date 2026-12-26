@@ -7521,8 +7521,11 @@ def _run_photo_queue():
                 check_project_access(req.project_id, projects_root=project.parent, require_cloud_media_allowed=True)
             if req.count_mode == "best_per_video" and req.save_mode in ("append", "improve", "replace_selected"):
                 selected = req.selected_clips
+                chunk_size = 9 if (req.use_ai and req.speed != "fast") else 1
                 yielded = False
-                for i in range(int(row.get("next_clip", 0)), len(selected)):
+                i = int(row.get("next_clip", 0))
+                while i < len(selected):
+                    chunk = selected[i:i + chunk_size]
                     with PIPELINE_LOCK:
                         render_waiting = PIPELINE_STATE["running"]
                     with PHOTO_QUEUE_LOCK:
@@ -7530,15 +7533,16 @@ def _run_photo_queue():
                     if paused or render_waiting or not _photo_queue_allowed(row):
                         yielded = True
                         break
-                    result = _start_album_job(req.model_copy(update={"selected_clips": [selected[i]]}), "extract", inline=True)
+                    result = _start_album_job(req.model_copy(update={"selected_clips": chunk}), "extract", inline=True)
                     job = result["job"]
                     if result["already_running"]:
                         raise RuntimeError("Project đang bận.")
+                    i += len(chunk)
                     with PHOTO_QUEUE_LOCK:
-                        row["next_clip"] = i + 1
+                        row["next_clip"] = i
                         row["new_count"] = int(row.get("new_count", 0)) + int(job.get("new_count", 0))
                         if job["status"] == "error":
-                            row.setdefault("failures", []).append(selected[i])
+                            row.setdefault("failures", []).extend(chunk)
                         row.setdefault("skipped", []).extend(job.get("skipped_clips", []))
                         _photo_queue_save()
                 failures = row.get("failures", [])

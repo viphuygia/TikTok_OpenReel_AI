@@ -1001,6 +1001,8 @@ def _select_with_ai(
     gemini_model: str,
     agy_fallback: Callable[[str, list[Path]], str] | None,
     tmp_dir: Path,
+    per_clip_target: int = 0,
+    clip_groups: dict[str, list[int]] | None = None,
 ) -> tuple[list[dict[str, Any]], bool, str, str]:
     focus_hint = {
         "portrait": "ƯU TIÊN CHÂN DUNG & BIỂU CẢM: người cười tự nhiên, mở mắt rõ, không nhắm mắt, không há miệng nói dở, không che mặt.",
@@ -1020,24 +1022,51 @@ def _select_with_ai(
         return [], False, "local", "Không tạo được ảnh lưới ứng viên."
 
     max_pick = min(count, len(candidates))
-    if min_score > 0:
+    batch_group_note = ""
+    if per_clip_target > 0 and clip_groups:
+        group_lines = [
+            f"Clip {idx + 1} ({Path(rel).name}): {cids}"
+            for idx, (rel, cids) in enumerate(clip_groups.items())
+        ]
+        batch_group_note = (
+            f"\n📦 CHẾ ĐỘ GOM ĐA CLIP ({len(clip_groups)} clip trong 1 lượt): "
+            f"Mỗi clip dưới đây có nhóm id riêng — với MỖI CLIP, chọn tối đa {per_clip_target} khung hình TỐT NHẤT của riêng clip đó để người dùng duyệt cuối; "
+            f"chỉ bỏ qua clip khi toàn bộ khung hình tối đen/nhòe không thể dùng được.\n"
+            + " | ".join(group_lines)
+            + "\n"
+        )
+        qty_instruction = (
+            f"và chọn tối đa {per_clip_target} ảnh tốt nhất CHO MỖI CLIP (tổng tối đa {max_pick} ảnh) theo Sổ tay Gu Ảnh dưới đây."
+        )
+    elif min_score >= 8.0:
         qty_instruction = (
             f"và chọn TỐI ĐA {max_pick} tấm THẬT SỰ ĐẠT CHUẨN (>= {min_score:.1f} điểm) theo Sổ tay Gu Ảnh dưới đây. "
             f'TUYỆT ĐỐI KHÔNG lấy thêm ảnh dưới chuẩn để lấp cho đủ số lượng — nếu chỉ có 1-2 tấm đạt chuẩn thì chỉ trả 1-2 tấm; nếu toàn bộ bị lỗi/mờ/tóc rối/nhắm mắt thì trả về `{{"picks": []}}`.'
         )
+    elif min_score > 0:
+        qty_instruction = (
+            f"và chọn TỐI ĐA {max_pick} tấm tốt nhất (>= {min_score:.1f} điểm) theo Sổ tay Gu Ảnh dưới đây để người dùng tự duyệt cuối."
+        )
     else:
         qty_instruction = f"và chọn đúng {max_pick} tấm TỐT NHẤT theo đúng Sổ tay Gu Ảnh dưới đây."
 
+    grading_note = (
+        "Chấm điểm THẬT KHẮT KHE (đừng nịnh 9+ nếu còn lỗi nhẹ như tóc hơi rối hay tay chưa gọn), reason tiếng Việt <= 14 từ."
+        if min_score >= 8.0
+        else "Chấm điểm công bằng cho video quay cầm tay đời thường (7.0–7.9 là ảnh ổn/tự nhiên để người dùng chọn; 8.0+ là nổi bật; chỉ dưới 6.0 khi mờ nặng, nhắm mắt xấu hoặc cháy sáng nặng), reason tiếng Việt <= 14 từ."
+    )
+
     valid_cids = [int(c["cid"]) for c in candidates]
     prompt = (
-        f"Bạn là biên tập viên ảnh khắt khe. Mỗi ô trên ảnh lưới là 1 ứng viên (#01, #02...); "
+        f"Bạn là biên tập viên ảnh thực tế. Mỗi ô trên ảnh lưới là 1 ứng viên (#01, #02...); "
         f"nếu ở góc dưới bên phải ô có khung nhỏ `ZOOM` thì đó là ảnh phóng to cận mặt từ khung xem trước — HÃY SOI KỸ ĐÔI MẮT, MIỆNG VÀ TÓC CON TRÊN KHUNG ZOOM ĐÓ, đồng thời đánh giá dáng & bố cục trên toàn ô, "
         f"{qty_instruction}\n"
+        f"{batch_group_note}"
         f"Tiêu chí chế độ hiện tại: {focus_hint}{backview_note}\n\n"
         f"--- SỔ TAY GU ẢNH CỦA CHỦ KÊNH ---\n{rules_block}\n---\n\n"
         f"Trả về DUY NHẤT JSON hợp lệ theo mẫu:\n"
         f'{{"picks": [{{"id": 3, "score": 8.4, "reason": "Vào dáng gọn, tóc gọn, ánh sáng đẹp"}}]}}\n'
-        f"Lưu ý: id là số nguyên trong danh sách {valid_cids}. Chấm điểm THẬT KHẮT KHE (đừng nịnh 9+ nếu còn lỗi nhẹ như tóc hơi rối hay tay chưa gọn), reason tiếng Việt <= 14 từ."
+        f"Lưu ý: id là số nguyên trong danh sách {valid_cids}. {grading_note}"
     )
 
     api_key = str(gemini_api_key or "").strip()
@@ -1599,7 +1628,7 @@ def extract_best_photos(
     count_mode = count_mode if count_mode in ("total", "best_per_video") else "per_video"
     if hero_mode:
         count = 1
-        min_score = max(7.5, float(min_score or 0))
+        min_score = 0.0 if (min_score is not None and float(min_score) <= 0.0) else float(min_score if min_score is not None else 6.5)
     save_mode_clean = str(save_mode or "replace_selected").strip()
     if save_mode_clean not in ("replace_selected", "append", "replace_all", "improve"):
         save_mode_clean = "replace_selected"
@@ -1665,7 +1694,116 @@ def extract_best_photos(
             rel = photo.get("clip_rel")
             previous_main[rel] = max(previous_main.get(rel, 0), float(photo.get("score") or 0))
 
-    groups = [[v] for v in videos] if count_mode != "total" else [videos]
+    use_batched_multi_clip = count_mode != "total" and use_ai and len(videos) > 1
+    if use_batched_multi_clip:
+        target = 2 if hero_mode else count
+        per_clip_pool = 3 if hero_mode else min(4, max(3, count + 1))
+        scanned_clips: list[tuple[str, list[dict[str, Any]], bool]] = []
+        next_cid = 1
+        for gi, v in enumerate(videos):
+            rel = v[1]
+            if hero_mode and save_mode == "append" and rel in existing_picks:
+                continue
+            _rep(5 + int(35 * gi / max(1, len(videos))), f"Quét Local clip {gi + 1}/{len(videos)}")
+            cands, back = _collect_candidates([v], pool_size=per_clip_pool, focus=scan_focus, speed=speed)
+            if hero_mode:
+                cands = [candidate for candidate in cands if _keep_photo_candidate(candidate, rejected_moments)]
+            if not cands:
+                skipped_clips.append({"clip": rel, "reason": "Không tìm được khung hình đủ rõ"})
+                continue
+            for c in cands:
+                c["cid"] = next_cid
+                next_cid += 1
+            scanned_clips.append((rel, cands, bool(back)))
+
+        # Pack clips into chunks of <= 27 candidates (~9 clips x 3 frames = 1 AI Vision call)
+        chunks: list[list[tuple[str, list[dict[str, Any]], bool]]] = []
+        cur_chunk: list[tuple[str, list[dict[str, Any]], bool]] = []
+        cur_len = 0
+        for entry in scanned_clips:
+            c_len = len(entry[1])
+            if cur_chunk and cur_len + c_len > 27:
+                chunks.append(cur_chunk)
+                cur_chunk = []
+                cur_len = 0
+            cur_chunk.append(entry)
+            cur_len += c_len
+        if cur_chunk:
+            chunks.append(cur_chunk)
+
+        for chi, chunk in enumerate(chunks):
+            batch = [c for _, cands, _ in chunk for c in cands]
+            clip_groups = {rel: [int(c["cid"]) for c in cands] for rel, cands, _ in chunk}
+            any_back = any(b for _, _, b in chunk)
+            _rep(
+                42 + int(30 * chi / max(1, len(chunks))),
+                f"AI gom {len(chunk)} clip · cụm {chi + 1}/{len(chunks)} ({len(batch)} ảnh)",
+            )
+            picks, used, channel, _note = _select_with_ai(
+                batch,
+                count=min(len(batch), len(chunk) * target),
+                focus=scan_focus,
+                min_score=min_score,
+                is_back_view=any_back,
+                rules_text=rules_text,
+                gemini_api_key=gemini_api_key,
+                gemini_model=gemini_model,
+                agy_fallback=agy_fallback,
+                tmp_dir=ws_tmp,
+                per_clip_target=target,
+                clip_groups=clip_groups,
+            )
+            if used:
+                ai_used, ai_channel = True, channel
+            elif not ai_note:
+                ai_note = "Một số ảnh chỉ được chấm kỹ thuật local. Chưa xác nhận biểu cảm."
+            scores = {int(pk["id"]): pk for pk in picks}
+
+            for rel, cands, _ in chunk:
+                winners = []
+                for c in cands:
+                    pk = scores.get(int(c["cid"]))
+                    if used and not pk and min_score:
+                        continue
+                    if used and pk:
+                        score, reason = float(pk["score"]), str(pk.get("reason") or "")
+                    else:
+                        score = round(min(9.0, max(5.8, 5.4 + c["local_score"] * 3.8)), 1)
+                        reason = "Local · độ nét, ánh sáng và bố cục"
+                    if min_score <= score <= 10 and (c["clip_rel"], c["timestamp_sec"]) not in locked:
+                        winners.append((c, score, reason))
+                winners.sort(key=lambda row: (row[1], row[0]["local_score"]), reverse=True)
+                if hero_mode and winners:
+                    best = winners[0]
+                    previous_score = previous_main.get(rel)
+                    if save_mode == "improve" and previous_score and best[1] < previous_score + 0.3 - 1e-6:
+                        continue
+                    alternates = [
+                        row for row in winners[1:]
+                        if row[1] >= max(8.0, best[1] - 0.4) and abs(row[0]["timestamp_sec"] - best[0]["timestamp_sec"]) >= 2
+                    ]
+                    winners = _diverse([best, *alternates], target)
+                # Soft-floor reserve when min_score <= 7.0 so human reviewers never leave empty-handed
+                if not winners and min_score <= 7.0 and not any(l_rel == rel for l_rel, _ in locked):
+                    unlocked_cands = [
+                        c for c in cands
+                        if float(c.get("local_score") or 0.0) >= 0.25 and (c["clip_rel"], c["timestamp_sec"]) not in locked
+                    ]
+                    if unlocked_cands:
+                        best_local = max(unlocked_cands, key=lambda x: float(x.get("local_score") or 0.0))
+                        local_sc = round(min(6.9, max(5.5, 5.4 + float(best_local.get("local_score") or 0.0) * 3.0)), 1)
+                        reserves.add(id(best_local))
+                        winners = [(best_local, local_sc, "Dự phòng · Local (dưới ngưỡng, để bạn tự chọn)")]
+                if not winners and not any(l_rel == rel for l_rel, _ in locked):
+                    skipped_clips.append({"clip": rel, "reason": f"Không có ảnh mới đạt {min_score:.1f} điểm"})
+                for idx, (c, score, reason) in enumerate(winners[:target]):
+                    stem = _sanitize_clip_stem(c["clip_rel"])
+                    if idx >= count:
+                        reserves.add(id(c))
+                    selected_entries.append((c, score, reason, f"{stem}_{idx + 1:02d}.jpg"))
+        groups = []
+    else:
+        groups = [[v] for v in videos] if count_mode != "total" else [videos]
     for gi, group in enumerate(groups):
         album = count_mode == "total"
         if hero_mode and save_mode == "append" and group[0][1] in existing_picks:
@@ -1731,6 +1869,17 @@ def extract_best_photos(
             winners = _diverse([best, *alternates], target)
         elif album and min_score:
             winners = _diverse(winners,target)
+        # Soft-floor reserve for local / <= 7.0 threshold so usable clips are never discarded blankly
+        if not winners and not album and min_score <= 7.0 and not any(rel == group[0][1] for rel, _ in locked):
+            unlocked_cands = [
+                c for c in candidates
+                if float(c.get("local_score") or 0.0) >= 0.25 and (c["clip_rel"], c["timestamp_sec"]) not in locked
+            ]
+            if unlocked_cands:
+                best_local = max(unlocked_cands, key=lambda x: float(x.get("local_score") or 0.0))
+                local_sc = round(min(6.9, max(5.5, 5.4 + float(best_local.get("local_score") or 0.0) * 3.0)), 1)
+                reserves.add(id(best_local))
+                winners = [(best_local, local_sc, "Dự phòng · Local (dưới ngưỡng, để bạn tự chọn)")]
         if not winners and not album and not any(rel == group[0][1] for rel, _ in locked):
             skipped_clips.append({"clip": group[0][1], "reason": f"Không có ảnh mới đạt {min_score:.1f} điểm"})
         for idx,(c,score,reason) in enumerate(winners[:target]):

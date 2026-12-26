@@ -1,7 +1,23 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-26 · **Live Activity & Hàng Đợi Tách Ảnh Thống Nhất (`PHOTO_QUEUE` + `active_photo_job`)**: Định tuyến `POST /api/best-photos/extract` qua `PHOTO_QUEUE`, sửa deadlock `PHOTO_QUEUE_LOCK` ở `api_photo_queue_status()` & `_run_photo_queue()`, thêm `_get_active_photo_job_summary()` + `media_gate_busy` trong `/api/pipeline/status`, cập nhật `_run_pipeline_worker()` chờ `MCP_ANALYSIS_IDLE` có phản hồi hủy & thông điệp tiến độ thật; bổ sung thẻ **`#pipeline-active-photo-card`** (hiển thị tiến độ % sống, nút **`⏸️ Nhường sau clip này`**, **`Xem Tab Ảnh →`**), nhãn header trung thực, trạng thái `queued` + **`✕ Hủy chờ`** ở Tab 7 và `#pipeline-live-queue`.
+> **Cập nhật lần cuối:** 2026-12-26 · **Tối Ưu Tách Ảnh Đẹp: Gom Đa Clip AI Vision (giảm ~85% usage) + Mặc Định `0 Usage` + Soft-Floor Reserve**: Chế độ `best_per_video` / `per_video` gom tối đa **9 clip × 3 ảnh (≤ 27 ảnh / 1 lượt gọi AI Vision)** thay vì gọi 1 lượt/clip (51 clip: `~51 lượt → ~6 lượt`); gỡ bỏ lỗi ép cứng `min_score = max(7.5, ...)` trong `hero_mode`; bổ sung **Soft-Floor Reserve** khi `min_score <= 7.0` để luôn giữ ảnh `reserve` cho người dùng duyệt thay vì trắng tay; đổi mặc định Tab 7 sang **`⚡ Nhanh (0 lượt AI · Local)`**, **`min_score = 6.5`**, và hiển thị ước tính lượt AI trực tiếp trên `#bp-hint`.
+
+---
+
+## Tối Ưu Tách Ảnh Đẹp: Gom Đa Clip AI Vision + Mặc Định `0 Usage` + Soft-Floor Reserve
+
+- **Gom Đa Clip AI Vision (`scripts/best_photos.py`, `scripts/webapp/app.py`):**
+  - `_select_with_ai()` hỗ trợ `per_clip_target` và `clip_groups` (liệt kê nhóm id từng clip trong 1 prompt) và tự nới giọng chấm cho `0 < min_score < 8.0` (chỉ giữ chế độ khắt khe khi `min_score >= 8.0`).
+  - `extract_best_photos()` khi `count_mode != "total" and use_ai and len(videos) > 1`: quét Local từng clip (`pool_size=3..4`, `0` usage), sau đó đóng gói thành các cụm `<= 27` ảnh (~9 clip/lượt gọi AI Vision).
+  - `_run_photo_queue()` xử lý theo cụm `chunk_size = 9` khi bật AI Vision (giữ `chunk_size = 1` cho `fast` local) và vẫn nhường tài nguyên giữa mỗi cụm.
+- **Không còn về tay trắng (`scripts/best_photos.py`):**
+  - Sửa bug ẩn dòng 1631: gỡ ép cứng `min_score = max(7.5, float(min_score or 0))` ở `hero_mode`, tôn trọng đúng lựa chọn `6.5` / `0.0` của người dùng.
+  - Thêm **Soft-Floor Reserve** khi `min_score <= 7.0`: clip có ứng viên `local_score >= 0.25` mà chưa vượt ngưỡng vẫn được giữ 1 ảnh nét nhất ở nhóm `reserve` (Dự phòng) thay vì bỏ trắng.
+- **Preset mặc định `0 Usage` & Ước tính lượt AI (`scripts/webapp/static/index.html`):**
+  - Tab 7 mặc định chọn **`⚡ Nhanh (0 lượt AI · Local)`**, `#bp-speed = "fast"`, `#bp-min-score = "6.5"`, `#bp-use-ai` bỏ tích mặc định.
+  - `bpSpeed()` hiển thị trực tiếp số lượt AI dự kiến trong `#bp-hint` theo số clip đang chọn (VD: `51 clip → ~6 lượt AI Vision`, `Album 12 → ~3 lượt`).
+- **Kiểm thử:** `py_compile` = **0**, `node --check` = **OK**, `unittest` (`test_pipeline_smoke.py` + `test_pipeline_state_recovery.py` + `test_album_reactions.py` + `test_mcp21.py`) = **136/136 OK (`14.61s`)**. Playwright Tab 7 (`1280×800`, `390×844`, `320×568`): `0` lỗi console.
 
 ---
 
