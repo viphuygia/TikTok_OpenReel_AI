@@ -1,7 +1,25 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-26 · **Đột Phá Retention 2026: `VlogStakesTracker` + RGB Glitch-Stutter (`rgbashift`) + `social_toast` Notification Popups (`cue_version: 55`)**: Lấy cảm hứng từ kỹ thuật giữ chân kiểu Ryan Trahan / MrBeast / Variety Show Hàn: thêm **`VlogStakesTracker.tsx`** (thanh tiến độ & cột mốc sống góc trên-phải `25% → 72% → 100%!` / `1/3 → 2/3 → PHÁ ÁN!`), hiệu ứng **`rgbashift=rh=-8:bh=8:gv=2`** (`rgb_glitch_wins`, AI chọn + tự gắn ở các cú `vine_boom`/`record_scratch`/`suspense_sting`/`dramatic_boom`), và popup thông báo kính mờ **`social_toast`** trượt từ đỉnh khung (`VlogStickerOverlay.tsx`, `ui_v: 15`).
+> **Cập nhật lần cuối:** 2026-12-26 · **Live Activity & Hàng Đợi Tách Ảnh Thống Nhất (`PHOTO_QUEUE` + `active_photo_job`)**: Định tuyến `POST /api/best-photos/extract` qua `PHOTO_QUEUE`, sửa deadlock `PHOTO_QUEUE_LOCK` ở `api_photo_queue_status()` & `_run_photo_queue()`, thêm `_get_active_photo_job_summary()` + `media_gate_busy` trong `/api/pipeline/status`, cập nhật `_run_pipeline_worker()` chờ `MCP_ANALYSIS_IDLE` có phản hồi hủy & thông điệp tiến độ thật; bổ sung thẻ **`#pipeline-active-photo-card`** (hiển thị tiến độ % sống, nút **`⏸️ Nhường sau clip này`**, **`Xem Tab Ảnh →`**), nhãn header trung thực, trạng thái `queued` + **`✕ Hủy chờ`** ở Tab 7 và `#pipeline-live-queue`.
+
+---
+
+## Live Activity & Hàng Đợi Tách Ảnh Thống Nhất (`PHOTO_QUEUE` + `active_photo_job`)
+
+- **Backend (`scripts/webapp/app.py`):**
+  - Định tuyến `POST /api/best-photos/extract` qua `PHOTO_QUEUE` (fallback `_start_album_job` chỉ cho project `"default"`).
+  - Tách `_raw_best_photos_job()`, `_photo_queue_job_snapshot()` và `_get_active_photo_job_summary()` không nested-lock; sửa deadlock `PHOTO_QUEUE_LOCK` trong `api_photo_queue_status()`, `_start_album_job()` và `_run_photo_queue()`.
+  - `/api/pipeline/status` trả thêm `active_photo_job` (hỗ trợ cả `source="queue"` lẫn `source="direct"` như `curate`/`repair`/`undo`), `media_gate_busy`, và `photo_queue`.
+  - `_run_pipeline_worker()` thay `MCP_ANALYSIS_IDLE.wait()` chặn cứng bằng vòng lặp `wait(0.5)` có kiểm tra `PIPELINE_CANCEL_EVENT` (nút **Dừng ngay** ăn tức thì) và cập nhật thông điệp thật theo % tiến độ Tách Ảnh Đẹp.
+  - `_start_album_job()` khởi tạo `status="queued"` nếu `PIPELINE_STATE["running"]` hoặc `MCP_ANALYSIS_IDLE` đang bận.
+- **Frontend (`scripts/webapp/static/index.html`):**
+  - Thêm thẻ **`#pipeline-active-photo-card`** đầu `#pipeline-stepper` (PC & iPhone): hiện `%` thật, lời nhắn, thanh tiến độ, nút **`⏸️ Nhường sau clip này`** (khi `source="queue"`) và **`Xem Tab Ảnh →`**; ẩn thanh tiến độ & 5 bước video thừa khi chỉ có tách ảnh đang chạy.
+  - Nút header `#btn-one-click-mp4` trung thực theo 5 trạng thái (`Tách ảnh (X%) · Chờ video`, `Đang tách ảnh (X%)`, `Thêm vào hàng đợi`, `Đang dừng`, `Tạo Video Auto`).
+  - `#pipeline-active-job-info` hiện rõ **`🕒 Chờ tách ảnh xong · Video sắp chạy: ...`** thay vì `⏳ Đang khởi chạy pipeline...`.
+  - Tab 7 hỗ trợ trạng thái `queued` (thanh amber + nút **`✕ Hủy chờ`**), `#pipeline-live-queue` chỉ hiện các mục tách ảnh `queued` (không lặp mục `running` đã ở thẻ chính).
+  - `pollPipelineStatus()` tự theo dõi tiếp khi `active_photo_job` đang chạy hoặc còn mục `photo_queue` và thông báo hoàn tất khi kết thúc.
+- **Kiểm thử:** `py_compile` = **0**, `node --check` = **0**, `unittest` (`test_pipeline_smoke.py` + `test_pipeline_state_recovery.py` + `test_album_reactions.py` + `test_mcp21.py`) = **134/134 OK** (`26.95s`). Playwright 3 kịch bản (`1280×800`, `390×844`, `320×568`): `0` lỗi console, thẻ `#pipeline-active-photo-card` và `#pipeline-live-queue` vừa khít (`cardRight: 1251 / 365 / 295`).
 
 ---
 

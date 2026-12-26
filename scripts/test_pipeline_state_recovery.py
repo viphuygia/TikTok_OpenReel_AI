@@ -156,6 +156,84 @@ class PipelineStateRecoveryTest(unittest.TestCase):
             web_app.api_photo_queue_edit(retry.model_copy(update={"action": "remove"}))
             self.assertEqual(json.loads(filename.read_text(encoding="utf8"))["items"], [])
 
+    def test_best_photos_extract_routes_through_photo_queue_and_status(self):
+        raw = self.root / "projects" / "clip_project" / "02_video_tho"
+        raw.mkdir(parents=True)
+        (raw / "one.mov").touch()
+        filename = self.root / "photo_queue.json"
+        req = web_app.BestPhotosExtractReq(project_id="clip_project", count_mode="best_per_video", selected_clips=["one.mov"])
+        pipe_state = {**web_app.PIPELINE_STATE, "running": True}
+        with patch.multiple(
+            web_app,
+            PROJECT_ROOT=self.root,
+            PHOTO_QUEUE_FILE=filename,
+            PHOTO_QUEUE={"paused": False, "items": []},
+            BEST_PHOTOS_JOBS={},
+            PIPELINE_STATE=pipe_state,
+        ), patch.object(web_app, "_start_album_job", side_effect=AssertionError("Should enqueue, not run directly")):
+            res = web_app.api_best_photos_extract(req)
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["queued"])
+            self.assertFalse(res["already_running"])
+            self.assertEqual(res["job"]["status"], "queued")
+            self.assertIn("Chờ render video", res["job"]["message"])
+
+            # Duplicate click returns already_running=True without adding another row
+            dup = web_app.api_best_photos_extract(req)
+            self.assertTrue(dup["already_running"])
+            self.assertEqual(len(web_app.PHOTO_QUEUE["items"]), 1)
+
+            # api_pipeline_status exposes photo_queue without deadlocking PHOTO_QUEUE_LOCK
+            st = web_app.api_pipeline_status()
+            self.assertEqual(len(st["photo_queue"]["items"]), 1)
+            pq_row = st["photo_queue"]["items"][0]
+            self.assertEqual(pq_row["project_id"], "clip_project")
+            self.assertEqual(pq_row["status"], "queued")
+            self.assertEqual(pq_row["clips"], 1)
+
+            # Cancel removes from queue and resets job status to idle
+            web_app.api_photo_queue_edit(web_app.PhotoQueueEdit(project_id="clip_project", action="remove"))
+            self.assertEqual(web_app._get_best_photos_job("clip_project")["status"], "idle")
+            self.assertEqual(web_app.api_pipeline_status()["photo_queue"]["items"], [])
+
+    def test_photo_queue_running_status_no_deadlock_and_direct_job_exposed(self):
+        req = web_app.BestPhotosExtractReq(project_id="p_queue", count_mode="best_per_video", selected_clips=["a.mov", "b.mov"])
+        running_item = {"request": req.model_dump(mode="json"), "status": "running", "next_clip": 1, "message": "Đang tách"}
+        bp_jobs = {
+            "p_queue": {"status": "running", "percent": 50, "message": "Đang xét b.mov", "error": "", "updated_at": 1},
+            "p_direct": {"status": "running", "percent": 33, "message": "Đang tuyển lại album", "error": "", "updated_at": 2},
+        }
+        with patch.multiple(
+            web_app,
+            PHOTO_QUEUE={"paused": False, "items": [running_item]},
+            BEST_PHOTOS_JOBS=bp_jobs,
+            PIPELINE_STATE={**web_app.PIPELINE_STATE, "running": True},
+        ):
+            # Must not deadlock PHOTO_QUEUE_LOCK while reading running job progress
+            q_status = web_app.api_photo_queue_status()
+            self.assertEqual(len(q_status["items"]), 1)
+            self.assertEqual(q_status["items"][0]["status"], "running")
+            self.assertEqual(q_status["items"][0]["percent"], 75)
+
+            p_status = web_app.api_pipeline_status()
+            self.assertEqual(p_status["active_photo_job"]["project_id"], "p_queue")
+            self.assertEqual(p_status["active_photo_job"]["source"], "queue")
+            self.assertEqual(p_status["active_photo_job"]["percent"], 75)
+            self.assertIn("media_gate_busy", p_status)
+            pids = {x["project_id"] for x in p_status["photo_queue"]["items"]}
+            self.assertEqual(pids, {"p_queue", "p_direct"})
+
+        # Direct-only job (e.g. curate/repair/undo) also shows as active_photo_job
+        with patch.multiple(
+            web_app,
+            PHOTO_QUEUE={"paused": False, "items": []},
+            BEST_PHOTOS_JOBS={"p_direct": bp_jobs["p_direct"]},
+        ):
+            p_status_direct = web_app.api_pipeline_status()
+            self.assertEqual(p_status_direct["active_photo_job"]["project_id"], "p_direct")
+            self.assertEqual(p_status_direct["active_photo_job"]["source"], "direct")
+            self.assertEqual(p_status_direct["active_photo_job"]["percent"], 33)
+
     def test_photo_queue_recovers_valid_jobs_around_invalid_row(self):
         filename = self.root / "photo_queue.json"
         req = web_app.BestPhotosExtractReq(project_id="project", selected_clips=["a.mov", "b.mov"])

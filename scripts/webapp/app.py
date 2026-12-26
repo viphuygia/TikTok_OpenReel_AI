@@ -7005,10 +7005,101 @@ def _default_best_photos_job() -> dict[str, Any]:
     }
 
 
-def _get_best_photos_job(pid: str) -> dict[str, Any]:
+def _raw_best_photos_job(pid: str) -> dict[str, Any]:
     with BEST_PHOTOS_LOCK:
         job = BEST_PHOTOS_JOBS.get(pid)
         return dict(job) if isinstance(job, dict) else _default_best_photos_job()
+
+
+def _photo_queue_job_snapshot(
+    pid: str,
+    pq_items: list[dict[str, Any]],
+    pq_paused: bool,
+    *,
+    pipeline_running: bool,
+) -> dict[str, Any]:
+    row = next(
+        (r for r in reversed(pq_items) if (r.get("request") or {}).get("project_id") == pid and r.get("status") in ("queued", "running")),
+        None,
+    )
+    if row is not None:
+        st_q = row.get("status")
+        req_d = row.get("request") or {}
+        clip_list = req_d.get("selected_clips") or []
+        clip_count = len(clip_list)
+        if st_q == "queued":
+            if pq_paused:
+                msg = "⏸️ Đang xếp hàng (hàng đợi ảnh đang tạm dừng)"
+            elif pipeline_running:
+                msg = "🕒 Đang xếp hàng · Chờ render video xong sẽ tự tách ảnh"
+            elif any(r.get("status") == "running" for r in pq_items) or not MCP_ANALYSIS_IDLE.is_set():
+                msg = "🕒 Đang xếp hàng · Chờ tác vụ tách ảnh trước xong"
+            else:
+                msg = "🕒 Đang xếp hàng · Chuẩn bị tách ảnh..."
+            return {
+                "status": "queued",
+                "percent": 0,
+                "message": msg,
+                "clips": clip_count,
+                "error": "",
+                "updated_at": int(time.time()),
+            }
+        if st_q == "running":
+            base = _raw_best_photos_job(pid)
+            base["status"] = "running"
+            base["clips"] = clip_count
+            per_clip = req_d.get("count_mode") == "best_per_video" and req_d.get("save_mode") in ("append", "improve", "replace_selected")
+            if per_clip and clip_count > 0:
+                pct = (int(row.get("next_clip", 0)) * 100 + int(base.get("percent") or 0)) / clip_count
+                base["percent"] = min(99, round(pct))
+            return base
+    return _raw_best_photos_job(pid)
+
+
+def _get_best_photos_job(pid: str) -> dict[str, Any]:
+    pipeline_running = bool(PIPELINE_STATE.get("running"))
+    with PHOTO_QUEUE_LOCK:
+        pq_paused = bool(PHOTO_QUEUE["paused"])
+        pq_items = [dict(r) for r in PHOTO_QUEUE["items"]]
+    return _photo_queue_job_snapshot(pid, pq_items, pq_paused, pipeline_running=pipeline_running)
+
+
+def _get_active_photo_job_summary() -> dict[str, Any] | None:
+    with PHOTO_QUEUE_LOCK:
+        pq_items = [dict(r) for r in PHOTO_QUEUE["items"]]
+    with BEST_PHOTOS_LOCK:
+        bp_snapshot = {k: dict(v) for k, v in BEST_PHOTOS_JOBS.items() if isinstance(v, dict)}
+
+    running_q = next((r for r in reversed(pq_items) if r.get("status") == "running"), None)
+    if running_q is not None:
+        req_d = running_q.get("request") or {}
+        pid = str(req_d.get("project_id") or "")
+        clip_count = len(req_d.get("selected_clips") or [])
+        job = bp_snapshot.get(pid) or _default_best_photos_job()
+        pct = int(job.get("percent") or 0)
+        per_clip = req_d.get("count_mode") == "best_per_video" and req_d.get("save_mode") in ("append", "improve", "replace_selected")
+        if per_clip and clip_count > 0:
+            pct = min(99, round((int(running_q.get("next_clip", 0)) * 100 + pct) / clip_count))
+        return {
+            "project_id": pid,
+            "status": "running",
+            "percent": max(0, min(99, pct)),
+            "message": str(job.get("message") or running_q.get("message") or "Đang tách ảnh đẹp..."),
+            "clips": clip_count,
+            "source": "queue",
+        }
+
+    for pid, job in bp_snapshot.items():
+        if job.get("status") == "running":
+            return {
+                "project_id": str(pid),
+                "status": "running",
+                "percent": max(0, min(99, int(job.get("percent") or 0))),
+                "message": str(job.get("message") or "Đang tách ảnh đẹp..."),
+                "clips": 0,
+                "source": "direct",
+            }
+    return None
 
 
 class BestPhotosExtractReq(BaseModel):
@@ -7135,6 +7226,33 @@ def api_album_choice(req: AlbumChoice):
 
 @app.post("/api/best-photos/extract")
 def api_best_photos_extract(req: BestPhotosExtractReq):
+    pid = str(req.project_id or "").strip() or ACTIVE_PROJECT_ID
+    if pid != "default" and (PROJECT_ROOT / "projects" / pid).is_dir():
+        with PHOTO_QUEUE_LOCK:
+            queued_or_running = any(
+                (row.get("request") or {}).get("project_id") == pid and row.get("status") in ("queued", "running")
+                for row in PHOTO_QUEUE["items"]
+            )
+        if queued_or_running or _raw_best_photos_job(pid).get("status") == "running":
+            return {
+                "ok": True,
+                "project_id": pid,
+                "already_running": True,
+                "queued": True,
+                "job": _get_best_photos_job(pid),
+            }
+        _enqueue_photo_jobs(
+            PhotoQueueRequest(jobs=[req.model_copy(update={"project_id": pid})]),
+            origin="dashboard",
+        )
+        return {
+            "ok": True,
+            "project_id": pid,
+            "already_running": False,
+            "queued": True,
+            "pipeline_busy": bool(PIPELINE_STATE.get("running")),
+            "job": _get_best_photos_job(pid),
+        }
     return _start_album_job(req, "extract")
 
 
@@ -7159,18 +7277,20 @@ def _start_album_job(req, operation, *, inline=False, owns_media_gate=False):
     p_root = get_project_root(pid)
     if not inline:
         with PHOTO_QUEUE_LOCK:
-            if any(row["status"] == "running" and row["request"]["project_id"] == pid for row in PHOTO_QUEUE["items"]):
-                return {"ok": True, "project_id": pid, "already_running": True, "job": _get_best_photos_job(pid)}
+            in_queue_running = any(row["status"] == "running" and row["request"]["project_id"] == pid for row in PHOTO_QUEUE["items"])
+        if in_queue_running:
+            return {"ok": True, "project_id": pid, "already_running": True, "job": _get_best_photos_job(pid)}
 
+    busy_waiting = (not inline) and (not owns_media_gate) and (bool(PIPELINE_STATE.get("running")) or not MCP_ANALYSIS_IDLE.is_set())
     with BEST_PHOTOS_LOCK:
         cur = BEST_PHOTOS_JOBS.get(pid)
-        if isinstance(cur, dict) and cur.get("status") == "running":
+        if isinstance(cur, dict) and cur.get("status") in ("running", "queued"):
             return {"ok": True, "project_id": pid, "already_running": True, "job": dict(cur)}
         now_ts = int(time.time())
         BEST_PHOTOS_JOBS[pid] = {
-            "status": "running",
-            "percent": 3,
-            "message": "Đang khởi tạo quét ảnh đẹp...",
+            "status": "queued" if busy_waiting else "running",
+            "percent": 0 if busy_waiting else 3,
+            "message": "🕒 Đang chờ máy rảnh (video đang render)..." if busy_waiting else "Đang khởi tạo quét ảnh đẹp...",
             "error": "",
             "started_at": now_ts,
             "updated_at": now_ts,
@@ -7264,6 +7384,13 @@ def _start_album_job(req, operation, *, inline=False, owns_media_gate=False):
                         break
                 time.sleep(.3)
             try:
+                with BEST_PHOTOS_LOCK:
+                    job_cur = BEST_PHOTOS_JOBS.get(pid)
+                    if isinstance(job_cur, dict) and job_cur.get("status") == "queued":
+                        job_cur["status"] = "running"
+                        job_cur["percent"] = 3
+                        job_cur["message"] = "Đang khởi tạo quét ảnh đẹp..."
+                        job_cur["updated_at"] = int(time.time())
                 _bg_worker()
             finally:
                 MCP_ANALYSIS_IDLE.set()
@@ -7376,7 +7503,7 @@ def _run_photo_queue():
             if PHOTO_QUEUE["paused"]:
                 continue
             row = next((r for r in PHOTO_QUEUE["items"] if r["status"] == "queued" and _photo_queue_allowed(r)
-                        and _get_best_photos_job(r["request"]["project_id"])["status"] != "running"), None)
+                        and _raw_best_photos_job(r["request"]["project_id"])["status"] != "running"), None)
             if row is None:
                 continue
             with PIPELINE_LOCK:
@@ -7451,7 +7578,7 @@ def api_photo_queue_status():
             req = item["request"]
             pid = req["project_id"]
             status = item["status"]
-            job = _get_best_photos_job(pid) if status == "running" else {}
+            job = _raw_best_photos_job(pid) if status == "running" else {}
             clip_count = len(req["selected_clips"])
             per_clip = req["count_mode"] == "best_per_video" and req["save_mode"] in ("append", "improve", "replace_selected")
             progress = (int(item.get("next_clip", 0)) * 100 + (job.get("percent") or 0)) / max(1, clip_count) if per_clip else job.get("percent")
@@ -14758,7 +14885,6 @@ def _has_second_speaker(script):
 
 def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> None:
     global _PIPELINE_THREAD_ID
-    MCP_ANALYSIS_IDLE.wait()
     _PIPELINE_THREAD_ID = threading.get_ident()
     batch_summary: list[dict[str, Any]] = []
     cancelled_mid_job = False
@@ -14769,7 +14895,20 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
     quota_blocker = ""
 
     try:
-        while not gpu_runtime.READY.wait(0.5):
+        while not MCP_ANALYSIS_IDLE.wait(0.5):
+            if PIPELINE_CANCEL_EVENT.is_set():
+                cancelled_mid_job = True
+                break
+            active_photo = _get_active_photo_job_summary()
+            if active_photo:
+                pct_txt = f" · {active_photo['percent']}%" if active_photo.get("percent") else ""
+                msg_txt = f" ({active_photo['message']})" if active_photo.get("message") else ""
+                _update_pipeline(
+                    message=f"⏳ Đang chờ Tách Ảnh Đẹp [{active_photo['project_id']}{pct_txt}]{msg_txt} xong để bắt đầu render video..."
+                )
+            else:
+                _update_pipeline(message="⏳ Đang chờ tác vụ xử lý tài nguyên khác hoàn tất...")
+        while not cancelled_mid_job and not gpu_runtime.READY.wait(0.5):
             if PIPELINE_CANCEL_EVENT.is_set():
                 break
             _update_pipeline(message=gpu_runtime.status()["message"])
@@ -16398,6 +16537,47 @@ def api_pipeline_status():
             key: sum(job.get("status") == key for job in REVIEW_360_JOBS.values())
             for key in ("running", "waiting")
         }
+    pipeline_running = bool(status.get("running"))
+    with PHOTO_QUEUE_LOCK:
+        pq_paused = bool(PHOTO_QUEUE["paused"])
+        pq_snapshot = [dict(item) for item in PHOTO_QUEUE["items"]]
+    with BEST_PHOTOS_LOCK:
+        bp_snapshot = {k: dict(v) for k, v in BEST_PHOTOS_JOBS.items() if isinstance(v, dict)}
+    pq_items = []
+    seen_pq_pids: set[str] = set()
+    for item in pq_snapshot:
+        if item.get("status") not in ("queued", "running"):
+            continue
+        req_d = item.get("request") or {}
+        pid_i = req_d.get("project_id") or ""
+        st_i = item.get("status")
+        job_i = _photo_queue_job_snapshot(pid_i, pq_snapshot, pq_paused, pipeline_running=pipeline_running)
+        seen_pq_pids.add(pid_i)
+        pq_items.append({
+            "project_id": pid_i,
+            "status": st_i,
+            "clips": len(req_d.get("selected_clips") or []),
+            "percent": int(job_i.get("percent") or 0) if st_i == "running" else 0,
+            "message": job_i.get("message") or item.get("message") or "",
+            "source": "queue",
+        })
+    for pid_b, job_b in bp_snapshot.items():
+        st_b = job_b.get("status")
+        if st_b in ("running", "queued") and pid_b not in seen_pq_pids:
+            pq_items.append({
+                "project_id": str(pid_b),
+                "status": st_b,
+                "clips": 0,
+                "percent": int(job_b.get("percent") or 0) if st_b == "running" else 0,
+                "message": str(job_b.get("message") or ""),
+                "source": "direct",
+            })
+    status["active_photo_job"] = _get_active_photo_job_summary()
+    status["media_gate_busy"] = not MCP_ANALYSIS_IDLE.is_set()
+    status["photo_queue"] = {
+        "paused": pq_paused,
+        "items": pq_items,
+    }
     return status
 
 

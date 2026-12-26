@@ -2534,6 +2534,23 @@
 
       <!-- Collapsible Live 5-Step Progress Stepper (scrollable!) -->
       <div id="pipeline-stepper" class="hidden pt-1 space-y-2">
+        <div id="pipeline-active-photo-card" class="hidden rounded-xl bg-sky-950/35 border border-sky-500/45 px-3 py-2.5 space-y-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span class="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-bold shrink-0">📸 Đang Tách Ảnh Đẹp</span>
+              <span id="pipeline-photo-project" class="font-semibold text-white truncate"></span>
+              <span id="pipeline-photo-percent" class="mono font-bold text-sky-300 shrink-0">0%</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button id="btn-pipeline-photo-yield" type="button" onclick="togglePhotoQueueFromTopBar()" class="hidden px-2.5 py-1 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-400/45 text-amber-100 text-[11px] font-semibold transition">⏸️ Nhường sau clip này</button>
+              <button type="button" onclick="switchTab('tab7')" class="px-2.5 py-1 rounded-lg bg-sky-600/25 hover:bg-sky-600/45 border border-sky-400/45 text-sky-100 text-[11px] font-semibold transition">Xem Tab Ảnh →</button>
+            </div>
+          </div>
+          <div id="pipeline-photo-message" class="text-[11px] text-sky-100/90 break-words"></div>
+          <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+            <div id="pipeline-photo-progress-bar" class="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
         <div id="pipeline-live-controls" class="hidden flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-zinc-900/90 border border-zinc-800 text-[11px]">
           <div id="pipeline-active-job-info" class="flex flex-wrap items-center gap-2 min-w-0 text-zinc-200 font-medium"></div>
           <div class="flex flex-wrap items-center gap-1.5 ml-auto shrink-0">
@@ -2542,7 +2559,7 @@
             <button id="btn-stop-immediate" type="button" onclick="stopPipeline('immediate')" class="px-2.5 py-1 rounded-lg bg-rose-600/25 hover:bg-rose-600/45 border border-rose-500/50 text-rose-200 font-semibold transition">⏹️ Dừng ngay</button>
           </div>
         </div>
-        <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+        <div id="pipeline-video-progress-wrap" class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
           <div id="pipeline-progress-bar" class="h-full bg-gradient-to-r from-indigo-500 via-emerald-400 to-teal-400 transition-all duration-300" style="width: 0%"></div>
         </div>
         <p id="pipeline-resource-status" hidden class="mt-1 rounded-md bg-zinc-900 px-2 py-1 text-xs text-zinc-200"></p>
@@ -3988,8 +4005,9 @@
           </details>
 
           <div id="bp-progress-wrap" class="hidden space-y-1">
-            <div class="flex items-center justify-between text-[11px] text-emerald-300">
-              <span id="bp-progress-text">⏳ Đang phân tích khung hình đẹp...</span>
+            <div id="bp-progress-head" class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-300">
+              <span id="bp-progress-text" class="min-w-0 break-words">⏳ Đang phân tích khung hình đẹp...</span>
+              <button id="btn-bp-cancel-queue" type="button" onclick="cancelQueuedBestPhoto()" class="hidden px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-rose-600/35 border border-zinc-700 hover:border-rose-400/50 text-[11px] font-semibold text-zinc-200 hover:text-rose-100 shrink-0 transition">✕ Hủy chờ</button>
             </div>
             <div class="h-2 w-full rounded-full bg-zinc-800 overflow-hidden">
               <div id="bp-progress-bar" class="h-full bg-emerald-500 transition-all duration-200" style="width: 10%"></div>
@@ -9408,17 +9426,72 @@
       const btn = document.getElementById('btn-one-click-mp4');
       const btnBatch = document.getElementById('btn-batch-3-mp4');
 
-      if (p.running || p.percent > 0 || p.error || p.stopped || attentionJobs.length || hiddenAttentionJobs.length) {
+      const photoQ = Array.isArray(p.photo_queue?.items) ? p.photo_queue.items : [];
+      const activePhoto = (p.active_photo_job && p.active_photo_job.status === 'running') ? p.active_photo_job : null;
+      const photoQWaiting = photoQ.filter((x) => x.status === 'queued');
+      const onlyPhotoActive = !p.running && !p.error && !p.stopped && !p.percent && !!activePhoto;
+      state._photoQueuePaused = !!p.photo_queue?.paused;
+
+      if (p.running || p.percent > 0 || p.error || p.stopped || attentionJobs.length || hiddenAttentionJobs.length || photoQ.length || activePhoto) {
         stepper?.classList.remove('hidden');
       }
+
+      const photoCard = document.getElementById('pipeline-active-photo-card');
+      if (photoCard) {
+        if (activePhoto) {
+          photoCard.classList.remove('hidden');
+          const phProj = document.getElementById('pipeline-photo-project');
+          const phPct = document.getElementById('pipeline-photo-percent');
+          const phMsg = document.getElementById('pipeline-photo-message');
+          const phBar = document.getElementById('pipeline-photo-progress-bar');
+          const phYieldBtn = document.getElementById('btn-pipeline-photo-yield');
+          const pctVal = Math.max(0, Math.min(99, Number(activePhoto.percent || 0)));
+          if (phProj) phProj.textContent = activePhoto.project_id || '';
+          if (phPct) phPct.textContent = `${pctVal}%`;
+          if (phMsg) phMsg.textContent = activePhoto.message || 'Đang phân tích khung hình đẹp...';
+          if (phBar) phBar.style.width = `${Math.max(4, pctVal)}%`;
+          if (phYieldBtn) {
+            const canYield = activePhoto.source === 'queue';
+            phYieldBtn.classList.toggle('hidden', !canYield);
+            if (canYield) {
+              phYieldBtn.textContent = p.photo_queue?.paused ? '▶️ Tiếp tục tách ảnh' : '⏸️ Nhường sau clip này';
+            }
+          }
+        } else {
+          photoCard.classList.add('hidden');
+        }
+      }
+
+      const videoProgWrap = document.getElementById('pipeline-video-progress-wrap');
+      if (videoProgWrap) videoProgWrap.classList.toggle('hidden', onlyPhotoActive);
+      if (row) row.classList.toggle('hidden', onlyPhotoActive);
+
       if (bar) bar.style.width = `${p.percent || 0}%`;
-      if (txt) txt.textContent = p.message || 'Sẵn sàng 1-Click';
+      if (txt) {
+        if (onlyPhotoActive) {
+          txt.textContent = `📸 Đang tách ảnh [${activePhoto.project_id}] · ${activePhoto.percent || 0}%`;
+        } else {
+          txt.textContent = p.message || 'Sẵn sàng 1-Click';
+        }
+      }
       state.pipelineRunning = !!p.running;
+      const bpExtractBtn = document.getElementById('btn-bp-extract');
+      if (bpExtractBtn && !bpExtractBtn.disabled) {
+        bpExtractBtn.textContent = state.pipelineRunning ? '🕒 Xếp hàng Tách Ảnh Đẹp' : '✨ Bắt Đầu Tách Ảnh Đẹp';
+      }
       if (btn) {
         btn.disabled = !!p.cancelling;
-        btn.textContent = p.cancelling
-          ? '⏹️ Đang dừng...'
-          : (p.running ? `➕ Thêm vào hàng đợi (${p.percent || 0}%)` : '🚀 Tạo Video Auto');
+        if (p.cancelling) {
+          btn.textContent = '⏹️ Đang dừng...';
+        } else if (p.running && !p.active_job && activePhoto) {
+          btn.textContent = `📸 Tách ảnh (${activePhoto.percent || 0}%) · Chờ video`;
+        } else if (p.running) {
+          btn.textContent = `➕ Thêm vào hàng đợi (${p.percent || 0}%)`;
+        } else if (activePhoto) {
+          btn.textContent = `📸 Đang tách ảnh (${activePhoto.percent || 0}%)`;
+        } else {
+          btn.textContent = '🚀 Tạo Video Auto';
+        }
         btn.title = p.running
           ? 'Đang render: Bấm để cấu hình & nối thêm Short/Long vào hàng đợi đang chạy'
           : 'Mở bảng cấu hình & Tạo Video Auto';
@@ -9442,6 +9515,11 @@
           const isL = aj.pipeline_category === 'long_vlog';
           const durTxt = isL ? formatLongformDuration(aj, aj.project_id) : formatJobDuration(aj.duration_sec);
           activeJobEl.innerHTML = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isL ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span><span class="truncate">Đang chạy: <b>${escapeHtml(aj.project_name || aj.project_id)}</b></span><span class="text-zinc-400 shrink-0">(${doneCnt + 1}/${totCnt}${pendCnt ? ` · Chờ ${pendCnt}` : ''})</span><span class="basis-full break-words text-zinc-300">${escapeHtml(formatJobAi(aj))}</span>`;
+        } else if (activePhoto) {
+          const nextV = Array.isArray(p.pending_queue) && p.pending_queue[0] ? p.pending_queue[0] : null;
+          const nextName = nextV ? escapeHtml(nextV.project_name || nextV.project_id) : 'Video';
+          const nextVibe = nextV ? escapeHtml(getVibeLabel(nextV.content_vibe)) : '';
+          activeJobEl.innerHTML = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-200 border border-amber-500/45 shrink-0">🕒 Chờ tách ảnh xong</span><span class="truncate text-zinc-200">Video sắp chạy: <b>${nextName}</b>${nextVibe ? ` (${nextVibe})` : ''}</span>`;
         } else {
           activeJobEl.innerHTML = `<span class="text-zinc-300">⏳ Đang khởi chạy pipeline...</span>`;
         }
@@ -9517,6 +9595,19 @@
       }
       if (liveQEl) {
         const pq = Array.isArray(p.pending_queue) ? p.pending_queue : [];
+        const photoQHtml = photoQWaiting.map((phItem) => {
+          const phBtn = `<button type="button" onclick="cancelQueuedBestPhoto('${escapeHtml(phItem.project_id)}')" title="Bỏ tác vụ tách ảnh khỏi hàng đợi" class="px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/35 text-rose-300 shrink-0">✕</button>`;
+          return `<div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-zinc-900/75 border border-sky-500/30 text-[11px]">
+            <div class="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
+              <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 bg-sky-500/15 border-sky-500/35 text-sky-200">📸 Tách ảnh</span>
+              <span class="text-zinc-200 font-medium truncate">${escapeHtml(phItem.project_id)}</span>
+              ${Number(phItem.clips || 0) > 0 ? `<span class="text-zinc-400 shrink-0">· ${Number(phItem.clips)} clip</span>` : ''}
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 bg-amber-500/20 text-amber-200 border border-amber-500/35">🕒 Chờ máy rảnh</span>
+              ${phItem.message ? `<span class="basis-full break-words text-zinc-400 text-[10px]">${escapeHtml(phItem.message)}</span>` : ''}
+            </div>
+            <div class="flex items-center gap-1 shrink-0">${phBtn}</div>
+          </div>`;
+        }).join('');
         if (pq.length > 0) {
           liveQEl.classList.remove('hidden');
           const srItems = pq.filter((x) => (x.series_name && String(x.series_name).trim()) || Number(x.series_ep_index || 0) > 0);
@@ -9575,9 +9666,12 @@
                 <button type="button" aria-pressed="${!checkpoint}" data-job-id="${escapeHtml(qItem.id)}" onclick="setInterruptedJobMode(this, 'start_over')" class="min-h-11 rounded-lg border px-2.5 text-xs font-semibold ${!checkpoint ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-100' : 'bg-zinc-800 border-zinc-700 text-zinc-200'}">🔄 Chạy lại từ đầu</button>
               </div>` : ''}
             </div>`;
-          }).join('');
+          }).join('') + photoQHtml;
           document.getElementById('btn-queue-original')?.addEventListener('click', () => applyQueueOriginalColor(colorIds));
           if (restoreApplyFocus) document.getElementById('btn-apply-queue-ai')?.focus({ preventScroll: true });
+        } else if (photoQWaiting.length > 0) {
+          liveQEl.classList.remove('hidden');
+          liveQEl.innerHTML = `<div class="flex flex-wrap items-center gap-2 text-[10px] text-sky-300 font-semibold"><span>📸 Hàng đợi tách ảnh (${photoQWaiting.length} tác vụ chờ):</span></div>` + photoQHtml;
         } else {
           liveQEl.classList.add('hidden');
           liveQEl.innerHTML = '';
@@ -9660,13 +9754,42 @@
       }
     }
 
+    async function togglePhotoQueueFromTopBar() {
+      const nextPaused = !state._photoQueuePaused;
+      try {
+        await api('/api/best-photos/queue/control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paused: nextPaused }),
+        });
+        state._photoQueuePaused = nextPaused;
+        toast(nextPaused ? '⏸️ Sẽ tạm dừng tách ảnh sau clip hiện tại để nhường máy cho video.' : '▶️ Đã tiếp tục hàng đợi tách ảnh.', 'info');
+        await pollPipelineStatus(true).catch(() => {});
+        if (document.getElementById('bp-queue')?.open) await refreshPhotoQueue().catch(() => {});
+      } catch (e) {
+        toast('Không đổi được trạng thái hàng đợi ảnh: ' + e.message, 'error');
+      }
+    }
+
     async function pollPipelineStatus(once = false) {
       try {
         const p = await api('/api/pipeline/status');
+        const hasActivePhoto = !!(p.active_photo_job && p.active_photo_job.status === 'running');
+        const hasPhotoPending = hasActivePhoto || (Array.isArray(p.photo_queue?.items) && p.photo_queue.items.length > 0);
+        if (state._hadActivePhotoJob && !hasActivePhoto) {
+          toast('📸 Tác vụ Tách Ảnh Đẹp đã hoàn tất!', 'success');
+          if (typeof loadBestPhotosState === 'function' && document.getElementById('tab7') && !document.getElementById('tab7').classList.contains('hidden')) {
+            loadBestPhotosState().catch(() => {});
+          }
+        }
+        state._hadActivePhotoJob = hasActivePhoto;
         renderPipelineState(p);
         if (p.running && !once) {
           clearTimeout(_pipelineTimer);
           _pipelineTimer = setTimeout(() => pollPipelineStatus(false), 1200);
+        } else if (!p.running && !once && hasPhotoPending) {
+          clearTimeout(_pipelineTimer);
+          _pipelineTimer = setTimeout(() => pollPipelineStatus(false), 2000);
         } else if (!p.running && !once) {
           clearTimeout(_pipelineTimer);
           _pipelineTimer = null;
@@ -21454,8 +21577,10 @@
       const btnZip = document.getElementById('btn-bp-zip');
       const btnClearAll = document.getElementById('btn-bp-clear-all');
       const progWrap = document.getElementById('bp-progress-wrap');
+      const progHead = document.getElementById('bp-progress-head');
       const progText = document.getElementById('bp-progress-text');
       const progBar = document.getElementById('bp-progress-bar');
+      const btnCancelQ = document.getElementById('btn-bp-cancel-queue');
       const grid = document.getElementById('bp-grid');
       const pagEl = document.getElementById('bp-pagination');
       if (!grid) return;
@@ -21477,13 +21602,14 @@
       }
       const selected = state.bpSelection;
       for (const name of selected) if (!all.some(p => p.filename === name)) selected.delete(name);
-      document.getElementById('bp-cleanup').classList.toggle('hidden', !all.length || data.job?.status === 'running');
+      const isBusy = data.job?.status === 'running' || data.job?.status === 'queued';
+      document.getElementById('bp-cleanup').classList.toggle('hidden', !all.length || isBusy);
       const deleteSelected = document.getElementById('bp-delete-selected');
       deleteSelected.textContent = `Xóa đã chọn (${selected.size})`;
       deleteSelected.disabled = !selected.size;
       bpSpeed();
       document.getElementById('bp-review').classList.toggle('hidden',!all.length);
-      document.querySelectorAll('#bp-review button').forEach(b=>b.disabled=data.job?.status==='running');
+      document.querySelectorAll('#bp-review button').forEach(b=>b.disabled=isBusy);
       document.getElementById('bp-undo').classList.toggle('hidden',!all.some(p=>p.before_hdr));
       const tabs={picked:'⭐ Đáng giữ',favorite:'❤️ Thích',top:'💎 Từ 8.5',reserve:'Dự phòng',hidden:'Đã ẩn',all:'Tất cả'};
       const cls='rounded-lg border border-zinc-700 px-2.5 py-2';
@@ -21503,24 +21629,52 @@
       if (btnShare) btnShare.classList.toggle('hidden', photos.length === 0);
       if (btnZip) btnZip.classList.toggle('hidden', photos.length === 0);
       if (btnClearAll) btnClearAll.classList.toggle('hidden', all.length === 0);
-      if (btnClearAll) btnClearAll.disabled = job.status === 'running';
+      if (btnClearAll) btnClearAll.disabled = job.status === 'running' || job.status === 'queued';
 
-      if (job.status === 'running') {
+      if (job.status === 'queued') {
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = '🕒 Đang chờ trong hàng đợi...';
+        }
+        if (progWrap) progWrap.classList.remove('hidden');
+        if (progHead) {
+          progHead.classList.remove('text-emerald-300');
+          progHead.classList.add('text-amber-300');
+        }
+        if (btnCancelQ) btnCancelQ.classList.remove('hidden');
+        if (progText) progText.textContent = job.message || '🕒 Đang xếp hàng chờ máy rảnh...';
+        if (progBar) {
+          progBar.classList.remove('bg-emerald-500');
+          progBar.classList.add('bg-amber-500/60', 'animate-pulse');
+          progBar.style.width = '100%';
+        }
+        if (statusEl) statusEl.textContent = job.message || 'Đang xếp hàng chờ máy rảnh...';
+      } else if (job.status === 'running') {
         const pct = Math.max(5, Math.min(99, Number(job.percent || 10)));
         if (btn) {
           btn.disabled = true;
           btn.textContent = '⏳ Đang tách ảnh...';
         }
         if (progWrap) progWrap.classList.remove('hidden');
+        if (progHead) {
+          progHead.classList.remove('text-amber-300');
+          progHead.classList.add('text-emerald-300');
+        }
+        if (btnCancelQ) btnCancelQ.classList.add('hidden');
         if (progText) progText.textContent = job.message || '⏳ Đang chấm nét, soi dáng & chọn ảnh đẹp...';
-        if (progBar) progBar.style.width = `${pct}%`;
+        if (progBar) {
+          progBar.classList.remove('bg-amber-500/60', 'animate-pulse');
+          progBar.classList.add('bg-emerald-500');
+          progBar.style.width = `${pct}%`;
+        }
         if (statusEl) statusEl.textContent = job.message || 'Đang xử lý ảnh đẹp chạy nền...';
       } else {
         if (btn) {
           btn.disabled = false;
-          btn.textContent = '✨ Bắt Đầu Tách Ảnh Đẹp';
+          btn.textContent = state.pipelineRunning ? '🕒 Xếp hàng Tách Ảnh Đẹp' : '✨ Bắt Đầu Tách Ảnh Đẹp';
         }
         if (progWrap) progWrap.classList.add('hidden');
+        if (btnCancelQ) btnCancelQ.classList.add('hidden');
         if (statusEl) {
           if (job.status === 'error' && job.error) {
             statusEl.textContent = 'Lỗi: ' + job.error;
@@ -21634,7 +21788,7 @@
         if (res && res.ok) {
           state.bestPhotosMap[pid] = res;
           if (pid === getTab7ProjectId()) renderBestPhotosPanel(pid);
-          if (res.job?.status === 'running') pollBestPhotosJob(pid);
+          if (res.job?.status === 'running' || res.job?.status === 'queued') pollBestPhotosJob(pid);
           return res;
         }
       } catch (e) {}
@@ -21747,6 +21901,28 @@
       } catch(e) { toast(e.message, 'error'); }
     }
 
+    async function cancelQueuedBestPhoto(projectId = '') {
+      const pid = projectId || getTab7ProjectId();
+      if (!pid) return;
+      try {
+        await api('/api/best-photos/queue/edit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, action: 'remove' }),
+        });
+        if (state.bestPhotosPollTimers[pid]) {
+          clearInterval(state.bestPhotosPollTimers[pid]);
+          delete state.bestPhotosPollTimers[pid];
+        }
+        toast('Đã bỏ tác vụ tách ảnh khỏi hàng đợi.', 'info');
+        if (document.getElementById('bp-queue')?.open) await refreshPhotoQueue().catch(() => {});
+        await loadBestPhotosState(pid);
+        if (typeof pollPipelineStatus === 'function') await pollPipelineStatus(true).catch(() => {});
+      } catch (e) {
+        toast('Không hủy được tác vụ chờ: ' + e.message, 'error');
+      }
+    }
+
     async function startBestPhotosExtract() {
       const pid = getTab7ProjectId();
       if (!pid) return toast('Chưa xác định Project.', 'warn');
@@ -21764,7 +21940,7 @@
       state.bpFilter='picked';state._bpPhotoPage=1;
       state.bestPhotosMap[pid] = {
         ...cur,
-        job: { status: 'running', percent: 5, message: 'Đang khởi tạo quét ảnh đẹp...', error: '' },
+        job: { status: 'queued', percent: 0, message: '🕒 Đang xếp vào hàng đợi tách ảnh...', error: '' },
       };
       renderBestPhotosPanel(pid);
       if (window.innerWidth < 1024) {
@@ -21777,26 +21953,31 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...options, project_id: pid, selected_clips }),
         });
-        state.bestPhotosMap[pid] = { ...(state.bestPhotosMap[pid] || {}), job: res.job || { status: 'running', percent: 10 } };
+        state.bestPhotosMap[pid] = { ...(state.bestPhotosMap[pid] || {}), job: res.job || { status: 'queued', percent: 0 } };
         renderBestPhotosPanel(pid);
-      if (window.innerWidth < 1024) {
-        document.getElementById('bp-progress-wrap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-        if (res.job?.status === 'running') {
+        if (window.innerWidth < 1024) {
+          document.getElementById('bp-progress-wrap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        if (res.job?.status === 'queued') {
+          toast('🕒 Đã đưa vào hàng đợi tách ảnh — sẽ tự chạy khi máy rảnh.', 'info');
+          pollBestPhotosJob(pid);
+        } else if (res.job?.status === 'running') {
           if (!res.already_running) toast('Đang tuyển ảnh trong nền…', 'info');
           pollBestPhotosJob(pid);
         } else {
           await loadBestPhotosState(pid);
         }
+        if (document.getElementById('bp-queue')?.open) refreshPhotoQueue().catch(() => {});
+        if (typeof pollPipelineStatus === 'function') pollPipelineStatus(false).catch(() => {});
       } catch (e) {
         state.bestPhotosMap[pid] = {
           ...(state.bestPhotosMap[pid] || {}),
           job: { status: 'error', percent: 0, message: '', error: e.message },
         };
         renderBestPhotosPanel(pid);
-      if (window.innerWidth < 1024) {
-        document.getElementById('bp-progress-wrap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
+        if (window.innerWidth < 1024) {
+          document.getElementById('bp-progress-wrap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
         toast('Lỗi cắt ảnh đẹp: ' + e.message, 'error');
       }
     }
@@ -21812,7 +21993,7 @@
           state.bestPhotosMap[pid] = res;
           if (pid === getTab7ProjectId()) renderBestPhotosPanel(pid);
           const st = res.job?.status || 'idle';
-          if (st !== 'running') {
+          if (st !== 'running' && st !== 'queued') {
             clearInterval(timerId);
             delete state.bestPhotosPollTimers[pid];
             if (st === 'done') {
