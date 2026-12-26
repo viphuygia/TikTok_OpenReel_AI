@@ -6842,9 +6842,9 @@
                     : 'bg-rose-500/15 border-rose-500/35 text-rose-200';
                 const dot = sc >= 85 ? '🟢' : sc >= 68 ? '🟡' : '🔴';
                 const diag = (Array.isArray(au.issues) && au.issues.length) ? au.issues[0] : 'Giọng sạch, đạt chuẩn -14 LUFS';
-                return `<div class="flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] ${tone}">
+                return `<div class="flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] min-w-0 max-w-full overflow-hidden ${tone}">
                   <span class="font-semibold shrink-0">${dot} ${sc}/100 · ${Number(au.lufs || -14).toFixed(1)} LUFS</span>
-                  <span class="truncate min-w-0 opacity-90">${escapeHtml(diag)}</span>
+                  <span class="truncate min-w-0 max-w-full opacity-90">${escapeHtml(diag)}</span>
                 </div>`;
               })()}
               <audio src="${p.url}" controls class="w-full h-9"></audio>
