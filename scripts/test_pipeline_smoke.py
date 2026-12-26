@@ -927,6 +927,43 @@ class PipelineSmokeTests(unittest.TestCase):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         self.assertIn("boxblur=24:2,eq=brightness=-0.16:saturation=0.85[bg2]", lf_src)
 
+    def test_creative_unlock_all_assets_and_vlog_sticker_enrichment(self):
+        import remotion_renderer as rr
+
+        project_root = SCRIPTS_DIR.parent
+        bgm_dir = project_root / "06_assets_audio" / "bgm"
+        bgm_files = {p.name for p in bgm_dir.glob("*.wav")}
+        used_bgm = {fn for pool in lf.VIBE_BGM_POOLS.values() for fn in pool}
+        missing_bgm = sorted(bgm_files - used_bgm)
+        self.assertEqual(missing_bgm, [], f"Unused BGM files on disk: {missing_bgm}")
+
+        sfx_dir = project_root / "06_assets_audio"
+        sfx_keys = {p.stem[4:] for p in sfx_dir.glob("sfx_*.wav")}
+        used_sfx = {s for prof in lf.VIBE_SFX_PROFILES.values() for s in prof.get("cycle", ())}
+        missing_sfx = sorted(sfx_keys - used_sfx)
+        self.assertEqual(missing_sfx, [], f"Unused SFX files on disk: {missing_sfx}")
+
+        lottie_dir = project_root / "assets" / "lottie_stickers"
+        self.assertGreaterEqual(len(rr._SHORT_STICKER_KW_RULES), 20)
+        for _kws, stem, _em in rr._SHORT_STICKER_KW_RULES:
+            self.assertTrue((lottie_dir / f"{stem}.json").is_file(), f"Missing short Lottie stem: {stem}")
+        for _kws, stem, _sid in lf._VLOG_LOTTIE_KW_RULES:
+            self.assertTrue((lottie_dir / f"{stem}.json").is_file(), f"Missing vlog Lottie stem: {stem}")
+
+        sample_caps = [
+            (3.0, 5.5, "Thật sự mắc cười muốn bể kèo luôn"),
+            (9.0, 11.5, "Khoan đã sao hôm nay rén quá vậy"),
+            (16.0, 18.5, "Đỉnh nóc kịch trần không thể tin được"),
+        ]
+        enriched = lf._enrich_vlog_director_cues([], sample_caps, "pov_comedy", min_gap_sec=2.5)
+        self.assertGreaterEqual(len(enriched), 3)
+        for c in enriched:
+            self.assertTrue((lottie_dir / f"{c['stem']}.json").is_file(), c)
+
+        self.assertEqual(lf._enrich_vlog_director_cues([], sample_caps, "cinematic_deep"), [])
+        self.assertEqual(lf._enrich_vlog_director_cues([], sample_caps, "couple_podcast"), [])
+        self.assertGreaterEqual(lf.VIBE_VISUAL_SIGNATURES["pov_comedy"]["max_dir_stickers"], 24)
+
 
 if __name__ == "__main__":
     unittest.main()

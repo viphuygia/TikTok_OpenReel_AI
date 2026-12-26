@@ -1145,17 +1145,17 @@ VIBE_LOTTIE_GROUPS: dict[str, tuple[str, ...]] = {
 
 VIBE_BGM_POOLS: dict[str, tuple[str, ...]] = {
     "pov_comedy": ("bgm_tiktok_dance_bounce.wav", "bgm_funky_groove.wav", "bgm_happy_ukulele.wav", "bgm_upbeat_tiktok.wav", "bgm_tiktok_electro_pop.wav"),
-    "vlog_genz": ("bgm_tiktok_electro_pop.wav", "bgm_kpop_sparkle.wav", "bgm_tiktok_future_bass.wav", "bgm_tiktok_dance_bounce.wav", "bgm_upbeat_default.wav"),
+    "vlog_genz": ("bgm_tiktok_electro_pop.wav", "bgm_kpop_sparkle.wav", "bgm_tiktok_future_bass.wav", "bgm_tiktok_dance_bounce.wav", "bgm_tropical_house.wav", "bgm_upbeat_default.wav"),
     "creative_internet": ("bgm_tiktok_retro_synth.wav", "bgm_cyber_pulse.wav", "bgm_tiktok_mega_deal.wav", "bgm_funky_groove.wav"),
     "detective_mystery": ("bgm_deep_focus.wav", "bgm_cyber_pulse.wav", "bgm_cinematic_rise.wav", "bgm_tech_minimal.wav"),
     "field_report": ("bgm_tech_minimal.wav", "bgm_deep_focus.wav", "bgm_cinematic_rise.wav", "bgm_trap_hype.wav"),
     "movie_recap": ("bgm_cinematic_rise.wav", "bgm_trap_hype.wav", "bgm_deep_focus.wav", "bgm_ambient_starry_night.wav"),
     "rpg_quest": ("bgm_trap_hype.wav", "bgm_tiktok_future_bass.wav", "bgm_flash_sale.wav", "bgm_cyber_pulse.wav"),
-    "travel_vlog": ("bgm_travel_coastal_drive.wav", "bgm_travel_golden_horizon.wav", "bgm_travel_island_breeze.wav", "bgm_travel_mountain_pass.wav", "bgm_travel_train_window.wav"),
+    "travel_vlog": ("bgm_travel_coastal_drive.wav", "bgm_travel_golden_horizon.wav", "bgm_travel_island_breeze.wav", "bgm_travel_mountain_pass.wav", "bgm_travel_train_window.wav", "bgm_tropical_house.wav"),
     "outdoor_picnic": ("bgm_vlog_weekend_picnic.wav", "bgm_vlog_campfire_guitar.wav", "bgm_vlog_forest_breeze.wav", "bgm_vlog_morning_mist.wav", "bgm_vlog_sunset_acoustic.wav"),
-    "food_cafe": ("bgm_bossa_cafe.wav", "bgm_lofi_coffee_corner.wav", "bgm_lifestyle_kitchen_vibe.wav", "bgm_jazz_evening_lounge.wav"),
+    "food_cafe": ("bgm_bossa_cafe.wav", "bgm_lofi_coffee_corner.wav", "bgm_lifestyle_kitchen_vibe.wav", "bgm_jazz_evening_lounge.wav", "bgm_lifestyle_skincare_silk.wav"),
     "daily_story": ("bgm_vlog_sunset_acoustic.wav", "bgm_lifestyle_clean_morning.wav", "bgm_acoustic_warm.wav", "bgm_lofi_vinyl_sunday.wav"),
-    "couple_podcast": ("bgm_jazz_evening_lounge.wav", "bgm_lofi_late_night.wav", "bgm_piano_midnight_letters.wav", "bgm_bossa_cafe.wav"),
+    "couple_podcast": ("bgm_jazz_evening_lounge.wav", "bgm_lofi_late_night.wav", "bgm_piano_midnight_letters.wav", "bgm_bossa_cafe.wav", "bgm_lifestyle_skincare_silk.wav"),
     "couple_debate": ("bgm_funky_groove.wav", "bgm_lifestyle_fashion_walk.wav", "bgm_upbeat_default.wav", "bgm_lifestyle_unbox_clean.wav"),
     "cinematic_deep": ("bgm_piano_rainy_window.wav", "bgm_piano_soft_sunrise.wav", "bgm_ambient_warm_horizon.wav", "bgm_luxury_piano.wav"),
     "retro_nostalgia": ("bgm_lofi_vinyl_sunday.wav", "bgm_lofi_study_clouds.wav", "bgm_chill_lofi.wav", "bgm_piano_midnight_letters.wav"),
@@ -1165,17 +1165,17 @@ VIBE_BGM_POOLS: dict[str, tuple[str, ...]] = {
 VIBE_SFX_PROFILES: dict[str, dict[str, Any]] = {
     "pov_comedy": {"cycle": ("boing", "record_scratch", "vine_boom", "tape_rewind", "cricket", "bubble_pop", "pop"), "max_gain": 0.28, "calm": False},
     "vlog_genz": {"cycle": ("whoosh_impact", "pop", "bubble_pop", "boing", "tape_rewind", "sparkle_chime", "ding"), "max_gain": 0.28, "calm": False},
-    "creative_internet": {"cycle": ("record_scratch", "vine_boom", "pop", "typewriter_tick", "ding"), "max_gain": 0.28, "calm": False},
+    "creative_internet": {"cycle": ("record_scratch", "vine_boom", "notification", "pop", "typewriter_tick", "ding"), "max_gain": 0.28, "calm": False},
     "detective_mystery": {"cycle": ("suspense_sting", "whoosh_impact", "heartbeat_low", "clock_tick", "dramatic_boom", "riser_short"), "max_gain": 0.26, "calm": False},
-    "field_report": {"cycle": ("typewriter_tick", "clock_tick", "dramatic_boom", "swoosh_soft", "snap_finger"), "max_gain": 0.25, "calm": False},
+    "field_report": {"cycle": ("typewriter_tick", "notification", "clock_tick", "dramatic_boom", "swoosh_soft", "snap_finger"), "max_gain": 0.25, "calm": False},
     "movie_recap": {"cycle": ("whoosh_impact", "dramatic_boom", "tape_rewind", "riser_short", "bass_drop_soft", "suspense_sting"), "max_gain": 0.27, "calm": False},
-    "rpg_quest": {"cycle": ("coin_clink", "sparkle_chime", "dramatic_boom", "ding", "pop"), "max_gain": 0.28, "calm": False},
+    "rpg_quest": {"cycle": ("coin_clink", "cash_register", "sparkle_chime", "dramatic_boom", "ding", "pop"), "max_gain": 0.28, "calm": False},
     "travel_vlog": {"cycle": ("whoosh", "swoosh_soft", "camera_shutter", "sparkle_chime", "pop"), "max_gain": 0.24, "calm": False},
     "outdoor_picnic": {"cycle": ("swoosh_soft", "camera_shutter", "pop", "sparkle_chime", "ding"), "max_gain": 0.22, "calm": False},
     "food_cafe": {"cycle": ("pop", "bubble_pop", "camera_shutter", "sparkle_chime", "ding"), "max_gain": 0.22, "calm": False},
     "daily_story": {"cycle": ("swoosh_soft", "camera_shutter", "bubble_pop", "pop"), "max_gain": 0.20, "calm": False},
     "couple_podcast": {"cycle": ("bubble_pop", "swoosh_soft", "pop", "ding"), "max_gain": 0.20, "calm": False},
-    "couple_debate": {"cycle": ("record_scratch", "whoosh_impact", "ding", "boing", "vine_boom", "snap_finger"), "max_gain": 0.26, "calm": False},
+    "couple_debate": {"cycle": ("record_scratch", "whoosh_impact", "cash_register", "ding", "boing", "vine_boom", "snap_finger"), "max_gain": 0.26, "calm": False},
     "cinematic_deep": {"cycle": ("swoosh_soft", "camera_shutter"), "max_gain": 0.18, "calm": True},
     "retro_nostalgia": {"cycle": ("camera_shutter", "swoosh_soft"), "max_gain": 0.18, "calm": True},
     "docu_natgeo": {"cycle": ("swoosh_soft", "typewriter_tick"), "max_gain": 0.18, "calm": True},
@@ -1225,16 +1225,16 @@ def get_photo_aspect(img_path: Path | None) -> float:
 
 
 VIBE_VISUAL_SIGNATURES: dict[str, dict[str, Any]] = {
-    "pov_comedy": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp", "kinetic_slam"), "duo_palette": ("#F97316", "#22D3EE"), "photo_frame_pool": ("ig_story", "character_card", "wanted_card", "dual_collage", "ticket_pass")},
-    "vlog_genz": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "magazine_photo"), "duo_palette": ("#A855F7", "#22D3EE"), "photo_frame_pool": ("ig_story", "dual_collage", "ticket_pass", "character_card", "magazine_quote")},
-    "couple_debate": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp",), "duo_palette": ("#EF4444", "#3B82F6"), "photo_frame_pool": ("tabloid_cover", "wanted_card", "dual_collage", "ig_story", "character_card")},
-    "creative_internet": {"suppress_pop_text": False, "max_dir_stickers": 20, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "tabloid_stamp"), "duo_palette": ("#E879F9", "#38BDF8"), "photo_frame_pool": ("ig_story", "tabloid_cover", "dual_collage", "character_card", "ticket_pass")},
-    "movie_recap": {"suppress_pop_text": False, "max_dir_stickers": 16, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "tabloid_stamp"), "duo_palette": ("#DC2626", "#FACC15"), "photo_frame_pool": ("tabloid_cover", "magazine_quote", "dual_collage", "ticket_pass")},
-    "rpg_quest": {"suppress_pop_text": False, "max_dir_stickers": 16, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam",), "duo_palette": ("#A855F7", "#22D3EE"), "photo_frame_pool": ("character_card", "wanted_card", "ticket_pass", "dual_collage")},
-    "detective_mystery": {"suppress_pop_text": False, "max_dir_stickers": 14, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp",), "duo_palette": ("#EAB308", "#94A3B8"), "photo_frame_pool": ("wanted_card", "tabloid_cover", "polaroid", "magazine_quote")},
-    "field_report": {"suppress_pop_text": False, "max_dir_stickers": 14, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp", "kinetic_slam"), "duo_palette": ("#F59E0B", "#22D3EE"), "photo_frame_pool": ("tabloid_cover", "ticket_pass", "magazine_quote", "polaroid")},
-    "travel_vlog": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 2, "intro_pool": ("magazine_photo", "kinetic_slam"), "duo_palette": ("#0EA5E9", "#FACC15"), "photo_frame_pool": ("ticket_pass", "ig_story", "magazine_quote", "polaroid")},
-    "food_cafe": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 2, "intro_pool": ("magazine_photo", "kinetic_slam"), "duo_palette": ("#FB923C", "#F43F5E"), "photo_frame_pool": ("ig_story", "polaroid", "magazine_quote", "ticket_pass")},
+    "pov_comedy": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp", "kinetic_slam"), "duo_palette": ("#F97316", "#22D3EE"), "photo_frame_pool": ("ig_story", "character_card", "wanted_card", "dual_collage", "ticket_pass")},
+    "vlog_genz": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "magazine_photo"), "duo_palette": ("#A855F7", "#22D3EE"), "photo_frame_pool": ("ig_story", "dual_collage", "ticket_pass", "character_card", "magazine_quote")},
+    "couple_debate": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp",), "duo_palette": ("#EF4444", "#3B82F6"), "photo_frame_pool": ("tabloid_cover", "wanted_card", "dual_collage", "ig_story", "character_card")},
+    "creative_internet": {"suppress_pop_text": False, "max_dir_stickers": 28, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "tabloid_stamp"), "duo_palette": ("#E879F9", "#38BDF8"), "photo_frame_pool": ("ig_story", "tabloid_cover", "dual_collage", "character_card", "ticket_pass")},
+    "movie_recap": {"suppress_pop_text": False, "max_dir_stickers": 22, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam", "tabloid_stamp"), "duo_palette": ("#DC2626", "#FACC15"), "photo_frame_pool": ("tabloid_cover", "magazine_quote", "dual_collage", "ticket_pass")},
+    "rpg_quest": {"suppress_pop_text": False, "max_dir_stickers": 22, "max_bgm_drops": 3, "intro_pool": ("kinetic_slam",), "duo_palette": ("#A855F7", "#22D3EE"), "photo_frame_pool": ("character_card", "wanted_card", "ticket_pass", "dual_collage")},
+    "detective_mystery": {"suppress_pop_text": False, "max_dir_stickers": 18, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp",), "duo_palette": ("#EAB308", "#94A3B8"), "photo_frame_pool": ("wanted_card", "tabloid_cover", "polaroid", "magazine_quote")},
+    "field_report": {"suppress_pop_text": False, "max_dir_stickers": 16, "max_bgm_drops": 3, "intro_pool": ("tabloid_stamp", "kinetic_slam"), "duo_palette": ("#F59E0B", "#22D3EE"), "photo_frame_pool": ("tabloid_cover", "ticket_pass", "magazine_quote", "polaroid")},
+    "travel_vlog": {"suppress_pop_text": False, "max_dir_stickers": 14, "max_bgm_drops": 2, "intro_pool": ("magazine_photo", "kinetic_slam"), "duo_palette": ("#0EA5E9", "#FACC15"), "photo_frame_pool": ("ticket_pass", "ig_story", "magazine_quote", "polaroid")},
+    "food_cafe": {"suppress_pop_text": False, "max_dir_stickers": 14, "max_bgm_drops": 2, "intro_pool": ("magazine_photo", "kinetic_slam"), "duo_palette": ("#FB923C", "#F43F5E"), "photo_frame_pool": ("ig_story", "polaroid", "magazine_quote", "ticket_pass")},
     "outdoor_picnic": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 1, "intro_pool": ("magazine_photo", "classic"), "duo_palette": ("#10B981", "#FACC15"), "photo_frame_pool": ("polaroid", "ticket_pass", "magazine_quote", "film")},
     "daily_story": {"suppress_pop_text": False, "max_dir_stickers": 12, "max_bgm_drops": 1, "intro_pool": ("magazine_photo", "classic"), "duo_palette": ("#FB7185", "#FACC15"), "photo_frame_pool": ("polaroid", "magazine_quote", "ig_story", "film")},
     "couple_podcast": {"suppress_pop_text": True, "max_dir_stickers": 8, "max_bgm_drops": 1, "intro_pool": ("classic",), "duo_palette": ("#F59E0B", "#FB7185"), "photo_frame_pool": ("magazine_quote", "polaroid", "ig_story", "dual_collage")},
@@ -1242,6 +1242,114 @@ VIBE_VISUAL_SIGNATURES: dict[str, dict[str, Any]] = {
     "cinematic_deep": {"suppress_pop_text": True, "max_dir_stickers": 3, "max_bgm_drops": 0, "intro_pool": ("classic",), "duo_palette": ("#E2E8F0", "#94A3B8"), "photo_frame_pool": ("magazine_quote", "film", "polaroid")},
     "retro_nostalgia": {"suppress_pop_text": True, "max_dir_stickers": 3, "max_bgm_drops": 0, "intro_pool": ("classic",), "duo_palette": ("#F59E0B", "#FB7185"), "photo_frame_pool": ("film", "polaroid", "magazine_quote")},
 }
+
+_VALID_STICKER_MOTIONS: tuple[str, ...] = (
+    "bounce_pop", "stamp_slam", "drop_bounce", "orbit_peek", "double_combo", "float_drift", "flip_reveal",
+)
+
+# 100% verified stems present in assets/lottie_stickers/
+_VLOG_LOTTIE_KW_RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    (("cười", "hài", "mắc cười", "bể kèo", "lầy"), "1f602", "laugh_cry"),
+    (("cà khịa", "khó đỡ", "chết cười", "troll"), "1f923", "rofl"),
+    (("rén", "sốc", "hoảng", "hết cứu", "toang", "chạy ngay"), "1f631", "shocked"),
+    (("ủa", "khoan", "nghi", "lạ", "kỳ vậy"), "1f914", "thinking"),
+    (("soi", "nhìn kìa", "để ý", "thấy chưa", "bí mật"), "1f440", "eyes"),
+    (("bất ngờ", "không ngờ", "quay xe", "nổ não"), "1f92f", "mind_blown"),
+    (("đỉnh", "xuất sắc", "cháy", "nóng", "quá đã"), "1f525", "fire"),
+    (("tiền", "tính kỹ", "đắt", "chi phí", "giá"), "1f4b8", "money_wings"),
+    (("xỉu", "mệt", "hết pin", "khó thở", "bó tay"), "1f480", "skull_dead"),
+    (("tiệc", "quẩy", "uống", "ly", "rượu", "thật hay thách"), "1f973", "partying_face"),
+    (("bánh", "món", "ăn", "ngon", "bàn ăn"), "1f382", "cake"),
+    (("thương", "ấm", "nhớ", "dễ thương", "vui vẻ"), "2764_fe0f", "heart"),
+    (("ngầu", "thần thái", "sang", "vai phụ", "đẹp"), "1f60e", "cool"),
+    (("vô địch", "hạng nhất", "thắng", "thăng chức"), "1f3c6", "trophy"),
+    (("hạng nhì", "chốt", "ok", "chuẩn", "đúng rồi"), "1f44d", "thumbs_up"),
+    (("trễ", "nhanh", "chạy", "đúng giờ", "lên đường"), "1f680", "rocket"),
+    (("tóc", "váy", "lên đồ", "lấp lánh", "sửa soạn"), "2728", "sparkles"),
+    (("khán giả", "né", "trốn", "giả bộ"), "1f648", "see_no_evil"),
+    (("thử thách", "kèo", "mục tiêu", "chọn"), "1f3af", "target"),
+    (("tự tin", "chiến", "cân", "mạnh"), "1f4aa", "flex"),
+    (("suỵt", "im", "bớt nói", "lén"), "1f92b", "shush"),
+    (("thua", "buồn", "tiếc", "lỡ"), "1f62d", "cry_loud"),
+)
+
+
+def _enrich_vlog_director_cues(
+    director_cues: list[dict[str, Any]] | None,
+    caption_sentences: list[Any] | None,
+    content_vibe: str = "",
+    *,
+    min_gap_sec: float = 2.6,
+) -> list[dict[str, Any]]:
+    """Fill uncovered playful vlog caption moments with verified context-matched Lottie stickers."""
+    cues = [dict(c) for c in (director_cues or []) if isinstance(c, dict)]
+    vibe_k = str(content_vibe or "").strip().lower()
+    if vibe_k in ("cinematic_deep", "retro_nostalgia", "docu_natgeo", "couple_podcast"):
+        return cues
+    if not caption_sentences:
+        return cues
+
+    lottie_dir = Path(PROJECT_ROOT) / "assets" / "lottie_stickers"
+    # Track occupied times for cues that ALREADY have a Lottie stem
+    stem_times = [float(c.get("at_sec") or 0.0) for c in cues if str(c.get("stem") or "").strip()]
+    recent_stems: list[str] = [str(c.get("stem") or "").strip().lower() for c in cues if c.get("stem")][-4:]
+
+    def _match_kw(txt_low: str) -> tuple[str, str]:
+        for kws, stem, sid in _VLOG_LOTTIE_KW_RULES:
+            if stem in recent_stems[-2:]:
+                continue
+            if any(kw in txt_low for kw in kws) and (lottie_dir / f"{stem}.json").is_file():
+                return stem, sid
+        return "", ""
+
+    # 1. Backfill missing stem on existing director cues that only had pop_text/sfx_mood
+    for c in cues:
+        if str(c.get("stem") or "").strip():
+            continue
+        at_t = float(c.get("at_sec") or 0.0)
+        if any(abs(at_t - ot) < min_gap_sec for ot in stem_times):
+            continue
+        match_txt = f"{c.get('pop_text') or ''} {c.get('comic_burst') or ''}".lower()
+        if not match_txt.strip():
+            continue
+        st_hit, sid_hit = _match_kw(match_txt)
+        if st_hit:
+            c["stem"] = st_hit
+            c["sticker_id"] = sid_hit
+            stem_times.append(at_t)
+            recent_stems.append(st_hit)
+
+    # 2. Scan caption sentences for moments without a nearby sticker
+    for row in caption_sentences:
+        if not isinstance(row, (list, tuple)) or len(row) < 3:
+            continue
+        try:
+            st_s = float(row[0])
+            en_s = float(row[1])
+            txt = str(row[2] or "").strip()
+        except Exception:
+            continue
+        if len(txt) < 6:
+            continue
+        mid_t = round(compute_director_beat_time(st_s, en_s, "amused", ""), 2)
+        if any(abs(mid_t - ot) < min_gap_sec for ot in stem_times):
+            continue
+        st_hit, sid_hit = _match_kw(txt.lower())
+        if st_hit:
+            cues.append({
+                "at_sec": mid_t,
+                "end_sec": round(en_s, 2),
+                "sticker_id": sid_hit,
+                "stem": st_hit,
+                "pop_text": "",
+                "emotion": "amused",
+                "auto_enriched": True,
+            })
+            stem_times.append(mid_t)
+            recent_stems.append(st_hit)
+
+    cues.sort(key=lambda x: float(x.get("at_sec") or 0.0))
+    return cues
 
 
 def resolve_photo_card_frame(
@@ -3793,7 +3901,9 @@ def generate_longform_chapter_script(
         f"  * Chỉ gắn `\"sticker_id\"` khi THẤY RÕ 1 hành động/vật thể/cảm xúc cụ thể từ danh sách: [{_stk_ids_txt}] (khoảng 40–60% lượt đắt giá; THÀ ÍT MÀ ĐÚNG còn hơn rải emoji chung chung như mặt cười/kính râm lạc quẻ). "
         "KHÔNG chọn mặt ngủ hay sticker lạc quẻ với cảnh đang quay.\n"
         "  * Với khoảng 30–45% lượt thoại đắt giá (setup/punchline/reaction), gắn `\"pop_text\"` (2–5 từ tiếng Việt bắt trend, VD: \"MẤT HÌNH TƯỢNG!\", \"CỨU TUI!\", \"TOANG RỒI!\", \"Ủa alo??\", \"ĐỈNH NÓC!\").\n"
-        "  * Tùy chọn `\"sfx_mood\"`: chọn 1 trong [\"boing\", \"cricket\", \"record_scratch\", \"vine_boom\", \"suspense_sting\", \"dramatic_boom\", \"clock_tick\", \"camera_shutter\", \"sparkle_chime\"] khi thật sự khớp câu đắt giá.\n"
+        "  * Tùy chọn `\"sticker_motion\"`: chọn 1 chuyển động khớp cảm xúc câu trong [\"bounce_pop\", \"stamp_slam\", \"drop_bounce\", \"orbit_peek\", \"double_combo\", \"float_drift\", \"flip_reveal\"].\n"
+        "  * Tối đa 2–3 pha cao trào/lật kèo đắt nhất, có thể gắn `\"comic_burst\"` (chữ nổ truyện tranh 1–3 từ, VD: \"TOANG!\", \"BỂ KÈO!\", \"GẮT!\", \"ĐỈNH!\").\n"
+        "  * Tùy chọn `\"sfx_mood\"`: chọn 1 trong [\"boing\", \"cricket\", \"record_scratch\", \"vine_boom\", \"suspense_sting\", \"dramatic_boom\", \"clock_tick\", \"camera_shutter\", \"sparkle_chime\", \"whoosh_impact\", \"tape_rewind\", \"cash_register\", \"notification\"] khi thật sự khớp câu đắt giá.\n"
         "  * Tối đa 1–2 lượt cao trào cả video, có thể gắn `\"mood_meter\": {\"label\": \"ĐỘ BẤT ỔN\", \"percent\": 96, \"sticker_id\": \"fire\"}` (nhãn 2–4 từ hợp cảnh).\n"
     )
     if trailer_enabled:
@@ -4722,6 +4832,12 @@ def generate_longform_chapter_script(
                 _blk_sid = str(blk.get("sticker_id") or "").strip().lower()
                 if _blk_sid in CURATED_LOTTIE_STICKERS:
                     blk_clean["sticker_id"] = _blk_sid
+                _blk_smot = str(blk.get("sticker_motion") or "").strip().lower()
+                if _blk_smot in _VALID_STICKER_MOTIONS:
+                    blk_clean["sticker_motion"] = _blk_smot
+                _blk_burst = re.sub(r"\s+", " ", str(blk.get("comic_burst") or "")).strip().strip("\"'“”")[:24]
+                if len(_blk_burst) >= 2 and len(_blk_burst.split()) <= 3:
+                    blk_clean["comic_burst"] = _blk_burst.upper()
                 _blk_pop = re.sub(r"\s+", " ", str(blk.get("pop_text") or "")).strip().strip("\"'“”")[:42]
                 if len(_blk_pop) >= 3 and len(_blk_pop.split()) <= 6:
                     blk_clean["pop_text"] = _blk_pop
@@ -6347,6 +6463,8 @@ def build_longform_voice_and_srt(
                         "anchor_sec": blk.get("anchor_sec"),
                         "visual_highlight": blk.get("visual_highlight"),
                         "sticker_id": blk.get("sticker_id") or "",
+                        "sticker_motion": blk.get("sticker_motion") or "",
+                        "comic_burst": blk.get("comic_burst") or "",
                         "pop_text": blk.get("pop_text") or "",
                         "sfx_mood": str(blk.get("sfx_mood") or "").strip().lower(),
                         "mood_meter": blk.get("mood_meter") if isinstance(blk.get("mood_meter"), dict) else None,
@@ -6696,20 +6814,24 @@ def build_longform_voice_and_srt(
                 if (dmode == "dialogue" and s_i == len(b_info["sent_offsets"]) - 1
                         and highlight in ("reaction", "comeback")):
                     dialogue_reactions.setdefault(ch_idx, (abs_en, highlight))
-                if s_i == 0 and (b_info.get("sticker_id") or b_info.get("pop_text") or b_info.get("mood_meter")):
+                if s_i == 0 and (b_info.get("sticker_id") or b_info.get("pop_text") or b_info.get("mood_meter") or b_info.get("comic_burst")):
                     _dc_sid = str(b_info.get("sticker_id") or "").strip().lower()
                     _dc_stem = CURATED_LOTTIE_STICKERS.get(_dc_sid, "")
                     _dc_pop = str(b_info.get("pop_text") or "").strip()[:42]
+                    _dc_smot = str(b_info.get("sticker_motion") or "").strip().lower()
+                    _dc_burst = str(b_info.get("comic_burst") or "").strip()[:24]
                     _dc_mm = b_info.get("mood_meter") if isinstance(b_info.get("mood_meter"), dict) else None
                     _dc_sfx_mood = str(b_info.get("sfx_mood") or "").strip().lower()
-                    if _dc_stem or _dc_pop or _dc_mm or _dc_sfx_mood:
-                        _beat_t = compute_director_beat_time(abs_st, abs_en, str(b_info.get("emotion") or "neutral"), _dc_pop)
+                    if _dc_stem or _dc_pop or _dc_mm or _dc_sfx_mood or _dc_burst:
+                        _beat_t = compute_director_beat_time(abs_st, abs_en, str(b_info.get("emotion") or "neutral"), _dc_pop or _dc_burst)
                         director_cues.append({
                             "at_sec": _beat_t,
                             "end_sec": round(abs_en, 2),
                             "chapter_index": int(ch_idx),
                             "sticker_id": _dc_sid if _dc_stem else "",
                             "stem": _dc_stem,
+                            **({"sticker_motion": _dc_smot} if _dc_smot in _VALID_STICKER_MOTIONS else {}),
+                            **({"comic_burst": _dc_burst} if _dc_burst else {}),
                             "pop_text": _dc_pop,
                             "emotion": str(b_info.get("emotion") or "neutral"),
                             **({"sfx_mood": _dc_sfx_mood} if _dc_sfx_mood else {}),
@@ -8628,44 +8750,61 @@ def render_vlog_remotion_overlays(
             "errors": _rp_errors,
         })
 
-    # 3c. AI-directed scene-accurate Lottie stickers & kinetic pop-up text (exact Step 3 timeline timestamps)
+    # 3c. AI-directed scene-accurate Lottie stickers & kinetic pop-up text (auto-enriched + opposite-corner coexistence)
     _dir_stickers_rendered = 0
     _dir_pops_rendered = 0
     _dir_busy: list[tuple[float, float]] = []
+    if stk_mode != "off":
+        _vibe_dir_k = str(vd.get("content_vibe") or "").strip().lower()
+        director_cues = _enrich_vlog_director_cues(director_cues, caption_sentences, _vibe_dir_k, min_gap_sec=2.0 if stk_mode == "meme" else 2.8)
     if isinstance(director_cues, list) and director_cues and stk_mode != "off":
         _vibe_dir_k = str(vd.get("content_vibe") or "").strip().lower()
         _vibe_sig = VIBE_VISUAL_SIGNATURES.get(_vibe_dir_k) or {}
         _serious_dir = bool(_RAW_POP_SERIOUS_RE.search(_vibe_dir_k)) or bool(_vibe_sig.get("suppress_pop_text"))
-        _dir_stk_cap = {"subtle": 4, "normal": 10, "rich": 14, "meme": 20}.get(stk_mode, 10)
+        _dir_stk_cap = {"subtle": 5, "normal": 14, "rich": 22, "meme": 28}.get(stk_mode, 14)
         if "max_dir_stickers" in _vibe_sig:
             _dir_stk_cap = min(_dir_stk_cap, int(_vibe_sig["max_dir_stickers"]))
-        _dir_pop_cap = 0 if _vibe_sig.get("suppress_pop_text") else {"off": 0, "auto": 6, "rich": 12}.get(_rp_mode, 6)
-        _dir_stk_gap = 2.6 if stk_mode == "meme" else (3.6 if stk_mode == "rich" else 5.0)
-        _dir_pop_gap = 2.8 if _rp_mode == "rich" else 5.0
+        _dir_pop_cap = 0 if _vibe_sig.get("suppress_pop_text") else {"off": 0, "auto": 8, "rich": 14}.get(_rp_mode, 8)
+        _dir_stk_gap = 2.0 if stk_mode == "meme" else (2.8 if stk_mode == "rich" else 4.2)
+        _dir_pop_gap = 2.6 if _rp_mode == "rich" else 4.4
         _last_dir_stk_t = -99.0
         _last_dir_pop_t = -99.0
         _last_dir_stem = ""
         _dir_left_zones = ("top-left", "mid-left")
         _dir_right_zones = ("top-right", "mid-right", "lower-mid-right")
         _kinetic_motions = ("kinetic_slam", "kinetic_tilt", "kinetic_float")
-        _stk_motions = ("bounce_pop", "float_drift", "stamp_slam", "flip_reveal", "drop_bounce", "orbit_peek", "double_combo")
-        _hi_t = min(main_en - 4.0, total_dur - 5.5)
-        _lo_t = main_st + 3.5
+        _stk_motions = _VALID_STICKER_MOTIONS
+        _hi_t = min(main_en - 3.0, total_dur - 4.5)
+        _lo_t = main_st + 2.5
         for _di, _dc in enumerate(sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0))):
             if not isinstance(_dc, dict):
                 continue
             _at = float(_dc.get("at_sec") or 0.0)
             if _at < _lo_t or _at > _hi_t:
                 continue
-            # Avoid Intro, Chapter Cards, Outro, speaker pop badges, and already-placed director overlays
-            _in_card = any(_at < b + 0.30 and _at + 1.85 > a - 0.30 for a, b in (*card_blocked, *speaker_busy, *_dir_busy))
+            # Strictly avoid Intro/Chapter Cards/Outro and existing director overlays;
+            # instead of dropping during speaker turns, flip to the opposite corner!
+            _in_card = any(_at < b + 0.25 and _at + 1.85 > a - 0.25 for a, b in (*card_blocked, *_dir_busy))
             if _in_card:
                 continue
+            _active_spk_side = ""
+            for _sw_row in (speaker_windows or []):
+                if isinstance(_sw_row, (list, tuple)) and len(_sw_row) >= 3:
+                    if float(_sw_row[0]) <= _at + 0.9 <= float(_sw_row[1]):
+                        _active_spk_side = "left" if int(_sw_row[2]) % 2 == 0 else "right"
+                        break
             _stem = str(_dc.get("stem") or "").strip().lower()
             _pop_txt = re.sub(r"\s+", " ", str(_dc.get("pop_text") or "")).strip()[:42]
-            _use_left_stk = (_di % 2 == 0)
+            if _active_spk_side == "left":
+                _use_left_stk = False
+            elif _active_spk_side == "right":
+                _use_left_stk = True
+            else:
+                _use_left_stk = (_di % 2 == 0)
             _stk_pos = "top-left" if _use_left_stk else "top-right"
             _pop_pos = _dir_right_zones[_di % len(_dir_right_zones)] if _use_left_stk else _dir_left_zones[_di % len(_dir_left_zones)]
+            _ai_mot = str(_dc.get("sticker_motion") or "").strip().lower()
+            _chosen_mot = _ai_mot if _ai_mot in _VALID_STICKER_MOTIONS else _stk_motions[_dir_stickers_rendered % len(_stk_motions)]
             _placed_this_cue = False
             if (
                 not _serious_dir
@@ -8681,7 +8820,7 @@ def render_vlog_remotion_overlays(
                         "VlogStickerOverlay",
                         {
                             "reactionSrc": f"assets/lottie_stickers/{_stem}.json",
-                            "motion": _stk_motions[_dir_stickers_rendered % len(_stk_motions)],
+                            "motion": _chosen_mot,
                             "micro": False,
                             "emoji": "",
                             "label": "",
@@ -8710,10 +8849,20 @@ def render_vlog_remotion_overlays(
                         _placed_this_cue = True
                 except Exception:
                     pass
-            # At most one director overlay (sticker OR kinetic pop text) per cue to avoid stacked clutter
+            # Allow kinetic pop text to coexist at the OPPOSITE corner on the same cue,
+            # while avoiding active speaker badge collision.
+            _pop_side = "right" if _use_left_stk else "left"
+            _pop_hits_spk = bool(_active_spk_side and _pop_side == _active_spk_side)
+            if _pop_hits_spk and not _placed_this_cue:
+                _pop_pos = (
+                    _dir_right_zones[_di % len(_dir_right_zones)]
+                    if _active_spk_side == "left"
+                    else _dir_left_zones[_di % len(_dir_left_zones)]
+                )
+                _pop_hits_spk = False
             if (
-                not _placed_this_cue
-                and _pop_txt
+                _pop_txt
+                and not _pop_hits_spk
                 and _dir_pops_rendered < _dir_pop_cap
                 and (_at - _last_dir_pop_t) >= _dir_pop_gap
                 and (_at + 1.85) <= _hi_t
@@ -8748,17 +8897,18 @@ def render_vlog_remotion_overlays(
                     if len(overlays) > _b_len:
                         _dir_pops_rendered += 1
                         _last_dir_pop_t = _at
-                        _dir_busy.append((_at, _at + 1.85))
+                        if not _placed_this_cue:
+                            _dir_busy.append((_at, _at + 1.85))
                 except Exception:
                     pass
     # 3d. Creative special effects (time_stamp, mood_meter, chat_bubble_duo, comic_burst, vs_scoreboard, sticker_badge_pop)
-    # Shared total cap (6-8 / ~2min) and >=10s spacing so visuals stay colorful without cluttering the frame.
+    # Duration-scaled cap so longer/energetic vlogs stay dynamic without cluttering calm vibes.
     _special_blocked: list[tuple[float, float]] = [*card_blocked, *speaker_busy, *_dir_busy]
     _special_fx_times: list[tuple[float, float]] = []
     _creative_fx_rendered = 0
-    _special_fx_cap = 8 if stk_mode in ("rich", "meme") else 6
-    _special_fx_min_gap = 10.0
     _serious_fx = bool(_RAW_POP_SERIOUS_RE.search(str(vd.get("content_vibe") or "")))
+    _special_fx_cap = (max(8, min(14, int(round(total_dur / 12.0)))) if stk_mode in ("rich", "meme") else 7) if not _serious_fx else 4
+    _special_fx_min_gap = 7.5 if (not _serious_fx and stk_mode in ("rich", "meme")) else 10.0
     _fx_hi = min(main_en - 4.0, total_dur - 5.5)
     _fx_lo = main_st + 3.5
 
@@ -8902,24 +9052,27 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
-    # (d) Comic Burst star on high-energy punchline/surprise cues (1.1s pop)
+    # (d) Comic Burst star on AI-directed comic_burst or high-energy punchline/surprise cues (1.1s pop)
     if not _serious_fx and stk_mode in ("normal", "rich", "meme") and _creative_fx_rendered < _special_fx_cap:
         _burst_words = ("BÙM!", "GẮT!", "TOANG!", "XỈU!", "Ủa??")
         _burst_placed = 0
-        for _bi, _dc_b in enumerate(director_cues or []):
-            if _burst_placed >= 2:
+        _burst_cands = sorted(
+            [d for d in (director_cues or []) if isinstance(d, dict)],
+            key=lambda d: (0 if d.get("comic_burst") else 1, float(d.get("at_sec") or 0.0)),
+        )
+        for _bi, _dc_b in enumerate(_burst_cands):
+            if _burst_placed >= 3:
                 break
-            if not isinstance(_dc_b, dict):
-                continue
+            _exp_bw = str(_dc_b.get("comic_burst") or "").strip()[:24]
             _em_b = str(_dc_b.get("emotion") or "")
-            if _em_b not in ("surprised", "excited", "amused"):
+            if not _exp_bw and _em_b not in ("surprised", "excited", "amused"):
                 continue
             _bt = round(float(_dc_b.get("at_sec") or 0.0) + 0.25, 2)
             if _bt < _fx_lo or _bt + 1.1 > _fx_hi:
                 continue
             if not _can_place_special(_bt, 1.1):
                 continue
-            _bw = "TOANG!" if _em_b == "surprised" else (_burst_words[_bi % len(_burst_words)])
+            _bw = _exp_bw or ("TOANG!" if _em_b == "surprised" else (_burst_words[_bi % len(_burst_words)]))
             try:
                 _b_len = len(overlays)
                 _render_one(

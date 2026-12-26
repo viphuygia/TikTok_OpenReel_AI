@@ -1,7 +1,23 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-26 · **Channel Identity Mỗi Vibe = 1 Kênh Riêng + Sửa 5 Lỗi Thực Tế Clip YEP (`VLOG_128s_16x9_4K_comedy_1798214649.mp4`)**: Thêm `SHORT_VIBE_CHANNEL_IDENTITIES` (theme/màu/layout/badge/BGM/SFX riêng biệt cho cả 5 vibe bán hàng chủ lực) và mở rộng `VIBE_VISUAL_SIGNATURES` (intro_pool/duo_palette riêng cho 16/16 vibe Vlog + tắt `pop_text` cho `couple_podcast`); triệt tiêu khoảng lặng 7.04s đầu clip (`safe_start: 4.4→2.3s`, `safe_end: 5.2→3.5s`, `ov_target ≤ 3.6s`), nâng phủ thoại `nonstop` (`word_multiplier: 4.45`, `blocks_per_chap: 15`), thay 2 cột đen cứng clip dọc trong 16:9 bằng **Ambient Blur Backdrop**, chặn badge nhân vật đè Chapter Card (`place_t + 3.65s`), và sửa cắt chữ tràn mép trái `free_pop` (`ui_v: 14`, `cue_version: 49`).
+> **Cập nhật lần cuối:** 2026-12-26 · **Mở Khóa Sáng Tạo & 100% Tài Nguyên (BGM 46/46 · SFX 24/24 · Auto-Enrich Sticker Vlog/Short · AI Director `sticker_motion`/`comic_burst`, `cue_version: 50`)**: Mở khóa toàn bộ 46 BGM & 24 SFX trên đĩa; sửa 3 stem thiếu trong `_SHORT_STICKER_KW_RULES` và mở rộng lên 24 nhóm từ khóa (100% tồn tại trên đĩa); thêm `_enrich_vlog_director_cues()` tự gắn Lottie cho câu đắt giá vibe sôi nổi (giữ sạch vibe trầm); bỏ chốt chặn rơi sticker khi trùng lượt nói (tự lật góc đối diện) & cho phép `dir_lottie` + `dir_pop` cùng tồn tại đối xứng (có chặn chồng lên speaker badge); giao quyền `sticker_motion`/`comic_burst` trực tiếp cho AI trong `narration_blocks` (0 lượt gọi AI phụ).
+
+---
+
+## Mở Khóa Sáng Tạo & Tận Dụng 100% Tài Nguyên (`cue_version: 50`)
+
+- **BGM 46/46 & SFX 24/24 (`scripts/longform_vlog.py`):**
+  - Bổ sung `bgm_tropical_house.wav` vào `travel_vlog`/`vlog_genz` và `bgm_lifestyle_skincare_silk.wav` vào `food_cafe`/`couple_podcast` → **46/46** BGM trên đĩa đã được kết nối.
+  - Bổ sung `cash_register` (`rpg_quest`) & `notification` (`creative_internet`, `field_report`) vào `VIBE_SFX_PROFILES` → **24/24** SFX trên đĩa đã được kết nối.
+- **Sửa & Mở Rộng Auto-Enrich Sticker Short-Form (`scripts/remotion_renderer.py`):**
+  - Thay 3 stem không tồn tại trên đĩa (`1f35c`, `2615`, `1f4f8`) bằng stem thật và mở rộng `_SHORT_STICKER_KW_RULES` lên **24 nhóm từ khóa tiếng Việt** đã xác minh 100% tồn tại trong `assets/lottie_stickers/`.
+  - Nới `_enrich_short_sticker_events()`: `max_events=8` (`rich`/`meme`) / `6` (khác), `min_gap_sec=2.3` (`rich`/`meme`) / `2.8` (khác).
+- **Gỡ Chốt Chặn Sáng Tạo & AI Đạo Diễn Trực Tiếp (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+  - Thêm `_VALID_STICKER_MOTIONS`, `_VLOG_LOTTIE_KW_RULES` (22 nhóm stem đã xác minh) và `_enrich_vlog_director_cues()` tự lấp Lottie sticker cho câu vui trên vibe năng lượng (tắt trên `cinematic_deep`, `retro_nostalgia`, `docu_natgeo`, `couple_podcast`).
+  - Giao `sticker_motion`, `comic_burst` và mở rộng `sfx_mood` (`whoosh_impact`, `tape_rewind`, `cash_register`, `notification`) ngay trong `narration_blocks` Bước 2 (0 lượt AI phụ).
+  - Step 4 `3c`/`3d`: tách `card_blocked` khỏi `speaker_busy` để tự **lật góc đối diện** thay vì bỏ sticker khi có nhân vật nói; cho phép `dir_lottie` + `dir_pop` cùng xuất hiện ở 2 góc đối diện (thêm chốt chặn `_pop_hits_spk` để `dir_pop` không đè badge nhân vật đang nói); nâng `max_dir_stickers` (`pov_comedy`/`vlog_genz`/`couple_debate`/`creative_internet`: `28`, `movie_recap`/`rpg_quest`: `22`, `detective_mystery`: `18`), `_dir_stk_cap` (`5/14/22/28`), `_dir_stk_gap` (`2.0/2.8/4.2s`), `_special_fx_cap` tỉ lệ theo thời lượng (`8..14` cho `rich`/`meme`), `_burst_placed <= 3` ưu tiên `comic_burst` của AI. Tăng `cue_version: 49 → 50`.
+- **Kiểm thử:** Thêm `test_creative_unlock_all_assets_and_vlog_sticker_enrichment`; **`scripts/test_pipeline_smoke.py` = 35/35 OK**, **`scripts/test_mcp_v2.py` + `scripts/test_mcp21.py` = 76/76 OK**.
 
 ---
 
