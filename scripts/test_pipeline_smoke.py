@@ -992,7 +992,7 @@ class PipelineSmokeTests(unittest.TestCase):
         p_pov = sd.format_vibe_showrunner_prompt_block("pov_comedy")
         p_shop = sd.format_vibe_showrunner_prompt_block("shop_truth_bomb")
         self.assertIn("Tự tin rồi tự vả", p_pov)
-        self.assertIn("CHECK SU THAT", p_shop)
+        self.assertIn("CHECK SỰ THẬT", p_shop)
 
         self.assertTrue(sd.get_vibe_showrunner_bible("cinematic_deep")["cinema_bars"])
         self.assertTrue(sd.get_vibe_showrunner_bible("movie_recap")["cinema_bars"])
@@ -1088,6 +1088,75 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("kinetic_grid_meme", intro_src)
         self.assertIn("drop-shadow(2.5px 0 0 #FFFFFF)", spk_src)
         self.assertIn("isPowerWord", sub_src)
+
+    def test_golden_moment_finder_must_keep_and_vietnamese_hud(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import golden_moments as gm
+        import style_dna as sd
+        from webapp.app import OneClickPipelineReq
+
+        # 1. Exact user scenario: bác gái nói không nhậu nữa, sau bác trai hát đáp trả
+        clips = [
+            {"order": 1, "rel_path": "tiec_01.mp4", "abs_path": "/tmp/tiec_01.mp4", "duration_sec": 30.0},
+            {"order": 2, "rel_path": "hap_hon_02.mp4", "abs_path": "/tmp/hap_hon_02.mp4", "duration_sec": 60.0},
+        ]
+        intel = {
+            "/tmp/tiec_01.mp4": {
+                "speech_segments": [{"start": 2.0, "end": 5.0, "text": "mọi người ngồi vào bàn ăn cơm vui vẻ nha"}],
+                "foreground_v2": [[2.0, 5.0, "voice"]],
+            },
+            "/tmp/hap_hon_02.mp4": {
+                "speech_segments": [
+                    {"start": 18.0, "end": 22.0, "text": "bác gái nói từ nay bác trai không nhậu nữa nghe chưa"},
+                ],
+                "foreground_v2": [
+                    [18.0, 22.0, "voice"],
+                    [22.8, 28.5, "melody"],
+                ],
+            },
+        }
+        note = "Project hấp hôn, có đoạn bác gái nói bác trai không nhậu nữa, sau bác trai hát đáp trả."
+        found = gm.find_golden_moments(clips, intel, note)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["rel_path"], "hap_hon_02.mp4")
+        self.assertTrue(found[0]["must_keep"])
+        self.assertTrue(found[0]["has_melody"])
+        self.assertGreaterEqual(found[0]["end_sec"], 28.0)
+
+        # 2. build_longform_timeline_plan injects & protects must_keep_golden even with tight duration
+        with patch.object(lf, "analyze_project_media_intel", return_value=intel), \
+             patch.object(lf, "_snap_segments_to_speech_pauses", return_value=None), \
+             patch.object(lf, "_pick_best_visual_start", side_effect=lambda p, a, b, d: a):
+            plan = lf.build_longform_timeline_plan(
+                clips,
+                target_duration_sec=55.0,
+                close_duration=True,
+                topic_note=note,
+            )
+        self.assertTrue(plan.get("golden_moments"))
+        self.assertTrue(any(s.get("must_keep_golden") for s in plan["segments"]))
+
+        # 3. Accented Vietnamese HUD tag + BeVietnamPro-Black priority
+        self.assertEqual(sd.get_vibe_showrunner_bible("pov_comedy")["default_hud_tag"], "POV · HỘI BẠN")
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        idx_bvp = lf_src.find('PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Black.ttf"')
+        idx_osw = lf_src.find('PROJECT_ROOT / "assets" / "fonts" / "Oswald-Bold.ttf"')
+        self.assertGreater(idx_bvp, 0)
+        self.assertLess(idx_bvp, idx_osw)
+
+        # 4. Tightened cake rule won't trigger 1f382 (🎂) on hair styling ("uốn tóc ăn ảnh")
+        caps_hair = [(5.0, 7.5, "uốn tóc ăn ảnh quá chừng luôn")]
+        enr_hair = lf._enrich_vlog_director_cues([], caps_hair, "pov_comedy")
+        self.assertTrue(all(c["stem"] != "1f382" for c in enr_hair))
+        self.assertTrue(any(c["stem"] == "2728" for c in enr_hair))
+        caps_cake = [(5.0, 7.5, "cắt bánh kem sinh nhật cùng cả nhà")]
+        enr_cake = lf._enrich_vlog_director_cues([], caps_cake, "pov_comedy")
+        self.assertTrue(any(c["stem"] == "1f382" for c in enr_cake))
+
+        # 5. auto_render_360p defaults to True for every caller (UI / API / MCP)
+        self.assertTrue(OneClickPipelineReq().auto_render_360p)
 
 
 if __name__ == "__main__":

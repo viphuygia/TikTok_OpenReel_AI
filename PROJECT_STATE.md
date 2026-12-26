@@ -1,7 +1,25 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-26 · **AI Voice Doctor + Mastering -14 LUFS + Die-Cut Sticker + Kinetic Power Words + Dark Grid Meme Intro (`cue_version: 52`)**: Thêm `scripts/voice_doctor.py` (DSP Audit `0–100`, FFmpeg tối ưu thích ứng: highpass/afftdn nhẹ/cắt lặng/cửa sổ 9.5s sạch nhất/mastering `-14 LUFS`, chuẩn hóa `ref_text` & sao lưu gốc `_orig_backup`); nối API `/api/voice/profiles/{audit,optimize,restore}` + `auto_optimize=True` khi nạp mới + thẻ điểm chất lượng & nút **`✨ AI Tối ưu` / `↩️ Gốc`** ở Tab 2; mở rộng `VIENEU_EMOTION_TAG_RE` và mastering `-14 LUFS` cho master voice Vlog; thêm viền trắng **Die-Cut Sticker** + dấu `!`/`✦` trong `VlogSpeakerBadge.tsx` (`ui_v: 9`), **Neon Glow + Slanted Highlight Box** cho từ khóa đắt trong `KaraokeSubtitles.tsx`, tia `!`/`✦` trong `VlogHookTitle.tsx` (`ui_v: 4`), và layout **`kinetic_grid_meme`** trong `VlogIntro.tsx` (`ui_v: 5`).
+> **Cập nhật lần cuối:** 2026-12-26 · **AI Golden Moment Finder (Tự Tìm & Bảo Vệ Khoảnh Khắc Đắt Giá Từ Mô Tả) + HUD Tiếng Việt Có Dấu + `auto_render_360p=True` (`cue_version: 53`)**: Thêm `scripts/golden_moments.py` tự đọc mô tả người dùng (VD: *"có đoạn bác gái nói bác trai không nhậu nữa, sau bác trai hát đáp trả"*), quét Whisper + đoạn hát/nhạc (`foreground_v2` `melody`) + tùy chọn AI semantic selector, khóa `must_keep_golden` vào timeline (chống bị cắt bởi `close_duration`), đưa lên Hook `trailer_montage`, cấm AI voice/SFX nói đè, giữ nguyên **âm gốc 100%** kèm hạ BGM và gắn thẻ `🎙️ ÂM GỐC ĐẮT GIÁ`; nâng cấp HUD góc trên-trái sang **tiếng Việt có dấu** (`BeVietnamPro-Black.ttf`), siết luật sticker `cake` (`🎂`) không dính cảnh uốn tóc, và đổi mặc định `OneClickPipelineReq.auto_render_360p = True`.
+
+---
+
+## AI Golden Moment Finder + HUD Tiếng Việt Có Dấu + `auto_render_360p=True` (`cue_version: 53`)
+
+- **AI Must-Keep Golden Moment Finder (`scripts/golden_moments.py`, `scripts/longform_vlog.py`, `scripts/webapp/app.py`, `scripts/webapp/static/index.html`):**
+  - `extract_must_keep_hints()` & `find_golden_moments()` bắt cụm yêu cầu trong mô tả, đối chiếu không dấu + có dấu (unigram/bigram) trên lời thoại Whisper và **tự nối dài cửa sổ khi có đoạn hát/nhạc (`melody`) liền sau** (tối đa 15s) để giữ trọn cả pha setup + đáp trả/hát. Hỗ trợ `ai_selector_fn` semantic fail-soft.
+  - **Bảo vệ xuyên suốt 5 bước:**
+    1. **Timeline (`build_longform_timeline_plan`):** khôi phục clip nếu bị gắn `is_trash`, thay mảnh cắt chung trùng lặp bằng đoạn `must_keep_golden: True` nguyên vẹn, miễn trừ khỏi vòng lặp cắt bớt thời lượng, và ưu tiên đưa lên mở đầu `trailer_montage`.
+    2. **Kịch bản (`generate_longform_chapter_script`):** cấm viết lời AI đè khung `[tl_start → tl_end]`, chỉ viết câu dẫn trước và câu phản ứng sau.
+    3. **Giọng đọc (`build_longform_voice_and_srt`):** đưa vào `measured_original_speech` & `protected` để tránh cả AI voice lẫn SFX đè lên.
+    4. **Remotion Overlay:** gắn thẻ gọn `🎙️ ÂM GỐC ĐẮT GIÁ` (`context_note`, góc trên-phải).
+    5. **FFmpeg Audio (`render_longform_ffmpeg_vlog`):** đẩy vào nhánh `direct` (giữ nguyên âm gốc 100%) và `bgm_drop_wins` để nghe rõ từng chữ/giọng hát.
+  - Thêm `golden_note_hash` vào `timeline_signature` và 1 dòng mẹo dưới `#longform-topic-note`.
+- **3 Fix Nhỏ Từ Kiểm Toán Clip YEP Mới (`1798252223` / `1798253924`):**
+  1. Đổi `default_hud_tag` của 15 vibe sang **tiếng Việt có dấu** (`POV · HỘI BẠN`, `CHECK SỰ THẬT`, `HỒ SƠ BÍ ẨN`...) và ưu tiên `BeVietnamPro-Black.ttf` trước `Oswald-Bold.ttf` (`FFMPEG_VN_HUD_RC=0`).
+  2. Siết `_VLOG_LOTTIE_KW_RULES`: `cake` (`1f382`) chỉ khớp `"bánh kem"`, `"bánh ngọt"`, `"sinh nhật"`, `"thổi nến"`, `"cắt bánh"`; tách từ đồ ăn sang `yum` (`1f60b`).
+  3. Đổi mặc định `OneClickPipelineReq.auto_render_360p = True` ở `app.py` để UI/API/MCP luôn tự tạo bản 480p sau khi xuất 4K. Tăng `cue_version: 52 → 53`.
 
 ---
 

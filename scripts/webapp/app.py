@@ -1448,7 +1448,7 @@ class OneClickPipelineReq(BaseModel):
     title_style: str = "auto"
     subtitle_style: str = "auto"
     color_palette: str = "auto"
-    auto_render_360p: bool = False
+    auto_render_360p: bool = True
     draft_skip_privacy: bool = False
     smoke_test_sec: float = 0.0
     draft_sections: dict[str, Any] | None = None
@@ -6556,6 +6556,7 @@ def api_longform_generate_script(req: LongformGenScriptReq):
         close_duration=bool(settings.get("close_duration", False)),
         aspect_ratio=str(settings.get("aspect_ratio") or "16:9").split("+")[0].strip(),
         target_shot_sec=_lf.vlog_cuts.shot_seconds(settings.get("cut_pace"), _lf.get_vibe_editing_profile(vibe, pacing_preset=pacing)),
+        topic_note=note,
     )
     app_cfg = load_config()
     api_key = str(app_cfg.get("gemini_api_key") or "").strip()
@@ -11349,6 +11350,7 @@ def _execute_longform_vlog_pipeline(
             **({"background_audio_version": 3} if req_pacing in ("turbo", "nonstop")
                 and req.keep_clip_audio and req.clip_audio_mode == "auto_duck" else {}),
             **({"speech_timeline_version": 2} if ov_enabled else {}),
+            **({"golden_note_hash": hashlib.md5(str(req.product_note or "").encode("utf-8")).hexdigest()[:10]} if str(req.product_note or "").strip() else {}),
             "settings": _longform_checkpoint_settings({
                 **req.model_dump(mode="json", include=_LONGFORM_TIMELINE_FIELDS),
                 "trailer_enabled": tr_enabled,
@@ -11419,6 +11421,7 @@ def _execute_longform_vlog_pipeline(
                 shot_jitter_sec=shot_jitter_sec,
                 target_shot_sec=_lf.vlog_cuts.shot_seconds(req.cut_pace, vp_prof),
                 content_vibe=req_vibe,
+                topic_note=str(req.product_note or ""),
                 overview_enabled=ov_enabled,
                 overview_duration_sec=ov_dur_sec,
                 overview_mode=ov_mode,
@@ -12763,7 +12766,7 @@ def _execute_longform_vlog_pipeline(
                 eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 52, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 53, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),

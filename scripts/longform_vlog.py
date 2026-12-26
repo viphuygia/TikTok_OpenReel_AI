@@ -1259,7 +1259,8 @@ _VLOG_LOTTIE_KW_RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
     (("tiền", "tính kỹ", "đắt", "chi phí", "giá"), "1f4b8", "money_wings"),
     (("xỉu", "mệt", "hết pin", "khó thở", "bó tay"), "1f480", "skull_dead"),
     (("tiệc", "quẩy", "uống", "ly", "rượu", "thật hay thách"), "1f973", "partying_face"),
-    (("bánh", "món", "ăn", "ngon", "bàn ăn"), "1f382", "cake"),
+    (("bánh kem", "bánh ngọt", "sinh nhật", "thổi nến", "cắt bánh"), "1f382", "cake"),
+    (("món ngon", "đồ ăn", "bàn tiệc", "nhậu", "gà rán", "ăn sáng"), "1f60b", "yum"),
     (("thương", "ấm", "nhớ", "dễ thương", "vui vẻ"), "2764_fe0f", "heart"),
     (("ngầu", "thần thái", "sang", "vai phụ", "đẹp"), "1f60e", "cool"),
     (("vô địch", "hạng nhất", "thắng", "thăng chức"), "1f3c6", "trophy"),
@@ -2229,6 +2230,8 @@ def build_longform_timeline_plan(
     close_duration: bool = False,
     external_insert_sec: float = 0.0,
     content_vibe: str = "",
+    topic_note: str = "",
+    golden_ai_fn: Any = None,
 ) -> dict[str, Any]:
     """Slice raw clips into crisp chronological 4.5-8.5s vlog highlight cuts grouped into chapters."""
     if not ordered_clips:
@@ -2288,6 +2291,29 @@ def build_longform_timeline_plan(
         ]
         if len(non_trash) >= max(2, int(math.ceil(len(working_clips) * 0.5))):
             working_clips = non_trash
+
+    # AI Must-Keep Golden Moment Finder: locate user-noted highlights (speech + singing/response)
+    matched_golden_raw: list[dict[str, Any]] = []
+    if str(topic_note or "").strip() and intel_by_path:
+        try:
+            try:
+                import golden_moments as _gm
+            except ImportError:
+                from scripts import golden_moments as _gm
+            matched_golden_raw = _gm.find_golden_moments(
+                ordered_clips, intel_by_path, topic_note, max_moments=2, ai_selector_fn=golden_ai_fn,
+            )
+            if matched_golden_raw:
+                working_paths = {str(c.get("abs_path") or "") for c in working_clips}
+                for gm in matched_golden_raw:
+                    if gm["abs_path"] not in working_paths:
+                        orig_c = next((c for c in ordered_clips if str(c.get("abs_path") or "") == gm["abs_path"]), None)
+                        if orig_c is not None:
+                            working_clips.append(orig_c)
+                            working_paths.add(gm["abs_path"])
+                working_clips.sort(key=lambda x: int(x.get("order") or 0))
+        except Exception:
+            matched_golden_raw = []
     total_raw_working = sum(float(c.get("duration_sec") or 0.0) for c in working_clips)
 
     target_w, target_h, quality_label = resolve_target_resolution(
@@ -2426,6 +2452,74 @@ def build_longform_timeline_plan(
     except Exception:
         pass
 
+    # Inject unbroken must_keep_golden segments (replacing any overlapping generic slices of the same clip)
+    if matched_golden_raw:
+        for gm in matched_golden_raw:
+            gm_ap = str(gm["abs_path"])
+            gm_st = float(gm["start_sec"])
+            gm_en = float(gm["end_sec"])
+            orig_c = next((c for c in ordered_clips if str(c.get("abs_path") or "") == gm_ap), None)
+            if orig_c is None:
+                continue
+            c_dur = float(orig_c.get("duration_sec") or gm_en)
+            gm_st = max(0.0, round(gm_st, 2))
+            gm_en = min(c_dur, round(gm_en, 2))
+            if gm_en <= gm_st + 1.0:
+                continue
+            new_segs: list[dict[str, Any]] = []
+            inserted = False
+            for s in segments:
+                if str(s.get("abs_path") or "") == gm_ap:
+                    s_st, s_en = float(s.get("start") or 0.0), float(s.get("end") or 0.0)
+                    if s_en > gm_st - 0.5 and s_st < gm_en + 0.5:
+                        if not inserted:
+                            new_segs.append({
+                                "index": 0,
+                                "source": orig_c["rel_path"],
+                                "abs_path": gm_ap,
+                                "clip_order": int(orig_c.get("order") or 0),
+                                "start": gm_st,
+                                "end": gm_en,
+                                "duration": round(gm_en - gm_st, 2),
+                                "clip_duration_sec": round(c_dur, 2),
+                                "recorded_ts": float(orig_c.get("recorded_ts") or 0.0),
+                                "speed": 1.0,
+                                "has_speech": True,
+                                "keep_original_speech": True,
+                                "must_keep_golden": True,
+                                "force_raw_audio": True,
+                                "golden_reason": gm.get("reason") or "Khoảnh khắc đắt giá",
+                                "golden_transcript": gm.get("transcript") or "",
+                                "golden_has_melody": bool(gm.get("has_melody")),
+                            })
+                            inserted = True
+                        continue
+                new_segs.append(s)
+            if not inserted:
+                new_segs.append({
+                    "index": 0,
+                    "source": orig_c["rel_path"],
+                    "abs_path": gm_ap,
+                    "clip_order": int(orig_c.get("order") or 0),
+                    "start": gm_st,
+                    "end": gm_en,
+                    "duration": round(gm_en - gm_st, 2),
+                    "clip_duration_sec": round(c_dur, 2),
+                    "recorded_ts": float(orig_c.get("recorded_ts") or 0.0),
+                    "speed": 1.0,
+                    "has_speech": True,
+                    "keep_original_speech": True,
+                    "must_keep_golden": True,
+                    "force_raw_audio": True,
+                    "golden_reason": gm.get("reason") or "Khoảnh khắc đắt giá",
+                    "golden_transcript": gm.get("transcript") or "",
+                    "golden_has_melody": bool(gm.get("has_melody")),
+                })
+            new_segs.sort(key=lambda x: (int(x.get("clip_order") or 0), float(x.get("start") or 0.0)))
+            segments = new_segs
+        for i_g, s_g in enumerate(segments, 1):
+            s_g["index"] = i_g
+
     for seg in segments:
         rule = source_rules.get(str(seg["abs_path"]), {})
         if rule.get("mode") == "off" or not rule.get("allow_ai", True) or rule.get("ranges"):
@@ -2513,7 +2607,7 @@ def build_longform_timeline_plan(
                         spoken or not rule.get("allow_ai", True)))
                 if not spoken:
                     broll_seconds += shot["duration"]
-                if i in (0, len(segments) - 1) or rule.get("cut", "auto") != "auto" or rule.get("ranges"):
+                if i in (0, len(segments) - 1) or shot.get("must_keep_golden") or rule.get("cut", "auto") != "auto" or rule.get("ranges"):
                     continue
                 if spoken:
                     # Keep dialogue intact. Only a separated excerpt of a long source
@@ -2668,6 +2762,27 @@ def build_longform_timeline_plan(
                     round(seg["timeline_start"] + t - seg["start"], 3) for t in (left, right)
                 ])
 
+    golden_moments_tl: list[dict[str, Any]] = []
+    for seg in segments:
+        if seg.get("must_keep_golden"):
+            gm_tl_st = round(float(seg["timeline_start"]), 2)
+            gm_tl_en = round(float(seg["timeline_end"]), 2)
+            seg["keep_original_speech"] = True
+            seg["has_speech"] = True
+            seg.setdefault("speech_windows_tl", []).append([gm_tl_st, gm_tl_en])
+            golden_moments_tl.append({
+                "abs_path": seg["abs_path"],
+                "source": seg.get("source", ""),
+                "start_sec": seg["start"],
+                "end_sec": seg["end"],
+                "tl_start": gm_tl_st,
+                "tl_end": gm_tl_en,
+                "duration_sec": round(gm_tl_en - gm_tl_st, 2),
+                "reason": seg.get("golden_reason") or "Khoảnh khắc đắt giá",
+                "transcript": seg.get("golden_transcript") or "",
+                "has_melody": bool(seg.get("golden_has_melody")),
+            })
+
     actual_total = round(cursor, 2)
     if actual_total <= 75.0:
         num_chapters = 2
@@ -2745,7 +2860,25 @@ def build_longform_timeline_plan(
             ov_per = max(0.36, min(0.50, round(ov_target / float(n_ov), 2)))
             bucket_n = len(segments) / float(max(1, n_ov))
             used_keys: set[tuple[str, float]] = set()
-            for oi in range(n_ov):
+            ov_picks = []
+            # Tease the first must-keep golden moment in trailer_montage opening hook
+            _gm_seg_ov = next((s for s in segments if s.get("must_keep_golden")), None)
+            if _gm_seg_ov is not None:
+                _gm_ov_st = float(_gm_seg_ov.get("start") or 0.0)
+                _gm_ov_dur = round(min(2.4, max(1.3, float(_gm_seg_ov.get("duration") or 2.0))), 2)
+                ov_picks.append({
+                    "source": _gm_seg_ov.get("source", ""),
+                    "abs_path": _gm_seg_ov["abs_path"],
+                    "start": round(_gm_ov_st, 2),
+                    "duration": _gm_ov_dur,
+                    "timeline_start": 0.0,
+                    "timeline_end": 0.0,
+                    "chapter_index": 0,
+                    "is_chapter_start": True,
+                    "is_overview": True,
+                    "is_golden_hook": True,
+                })
+            for oi in range(max(1, n_ov - len(ov_picks))):
                 b_lo = min(len(segments) - 1, int(oi * bucket_n))
                 b_hi = min(len(segments), max(b_lo + 1, int((oi + 1) * bucket_n)))
                 cand_idxs = list(range(b_lo, b_hi))
@@ -2800,7 +2933,25 @@ def build_longform_timeline_plan(
             n_ov = min(len(segments), max(3, min(4, int(round(ov_target / 1.35)))))
             ov_per = round(ov_target / max(1, n_ov), 2)
             bucket_n = len(segments) / float(max(1, n_ov))
-            for oi in range(n_ov):
+            ov_picks = []
+            # Tease the first must-keep golden moment in trailer_montage opening hook
+            _gm_seg_ov = next((s for s in segments if s.get("must_keep_golden")), None)
+            if _gm_seg_ov is not None:
+                _gm_ov_st = float(_gm_seg_ov.get("start") or 0.0)
+                _gm_ov_dur = round(min(2.4, max(1.3, float(_gm_seg_ov.get("duration") or 2.0))), 2)
+                ov_picks.append({
+                    "source": _gm_seg_ov.get("source", ""),
+                    "abs_path": _gm_seg_ov["abs_path"],
+                    "start": round(_gm_ov_st, 2),
+                    "duration": _gm_ov_dur,
+                    "timeline_start": 0.0,
+                    "timeline_end": 0.0,
+                    "chapter_index": 0,
+                    "is_chapter_start": True,
+                    "is_overview": True,
+                    "is_golden_hook": True,
+                })
+            for oi in range(max(1, n_ov - len(ov_picks))):
                 b_lo = int(oi * bucket_n)
                 b_hi = min(len(segments), max(b_lo + 1, int((oi + 1) * bucket_n)))
                 cand_idxs = list(range(b_lo, b_hi))
@@ -2939,6 +3090,7 @@ def build_longform_timeline_plan(
         "overview_window": overview_window,
         "overview_mode": overview_mode_clean,
         "trailer_window": trailer_window,
+        **({"golden_moments": golden_moments_tl} if golden_moments_tl else {}),
         "series_ending": series_ending,
         "trailer_label": (
             (lambda s: s if len(s) <= 84 else (s[:84].rsplit(" ", 1)[0] or s[:84]))(
@@ -3875,6 +4027,20 @@ def generate_longform_chapter_script(
     _vibe_hook_3s = str(vibe_meta.get("hook_3s") or "").strip()
     _vibe_ret_rule = str(vibe_meta.get("retention_rule") or "").strip()
     extra_teaser_rules += _sd.format_vibe_showrunner_prompt_block(content_vibe)
+    _gm_list_p = plan.get("golden_moments") or []
+    if isinstance(_gm_list_p, list) and _gm_list_p:
+        _gm_lines = "\n".join(
+            f"  * [{float(g['tl_start']):.1f}s -> {float(g['tl_end']):.1f}s] {g.get('reason') or 'Điểm nhấn gốc'}"
+            + (f" — \"{str(g.get('transcript') or '')[:120]}\"" if g.get("transcript") else "")
+            for g in _gm_list_p
+            if isinstance(g, dict)
+        )
+        extra_teaser_rules += (
+            "- KHOẢNH KHẮC ĐẮT GIÁ BẮT BUỘC GIỮ ÂM GỐC (MUST-KEEP GOLDEN MOMENTS):\n"
+            f"{_gm_lines}\n"
+            "  * TUYỆT ĐỐI KHÔNG viết lời thuyết minh AI đè vào các khung giây trên — hãy nhường trọn âm thanh gốc (tiếng nói/hát thật) cho người xem thưởng thức!\n"
+            "  * Viết 1 câu dẫn mồi cực cuốn NGAY TRƯỚC mốc bắt đầu và 1 câu bình luận cà khịa/cảm xúc NGAY SAU khi kết thúc khoảnh khắc đó.\n"
+        )
     if _vibe_hook_3s:
         extra_teaser_rules += f"- HOOK 0–3S ĐÚNG VIBE ({content_vibe}): {_vibe_hook_3s}\n"
     if _vibe_ret_rule:
@@ -6615,7 +6781,13 @@ def build_longform_voice_and_srt(
     punchlines = {}
     dialogue_reactions = {}
     chap_sent_windows: dict[int, list[tuple[float, float]]] = {}
-    measured_original_speech = original_speech_windows(plan, keep_original_speech_for_coverage)
+    measured_original_speech = list(original_speech_windows(plan, keep_original_speech_for_coverage))
+    for _gm_v in (plan.get("golden_moments") or []):
+        if isinstance(_gm_v, dict):
+            _ga = max(0.0, float(_gm_v.get("tl_start") or 0.0) - 0.15)
+            _gb = float(_gm_v.get("tl_end") or _ga) + 0.15
+            if _gb > _ga + 0.2:
+                measured_original_speech.append((_ga, _gb))
     speech_tl_windows = sorted(measured_original_speech)
     missing_turns = []
     missing_turn_reasons: list[dict[str, Any]] = []
@@ -9219,6 +9391,34 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
+    # (d3) Must-Keep Golden Moment callout badge (top-right, 2.6s)
+    for _gmi, _gm_ov in enumerate((plan.get("golden_moments") or [])[:2]):
+        if not isinstance(_gm_ov, dict):
+            continue
+        _gm_t = round(max(0.5, float(_gm_ov.get("tl_start") or 0.0) + 0.12), 2)
+        _gm_dur = round(min(2.8, max(1.8, float(_gm_ov.get("duration_sec") or 2.6))), 2)
+        if _gm_t + _gm_dur > total_dur - 1.0:
+            continue
+        _gm_sub = str(_gm_ov.get("reason") or "Đoạn gốc theo mô tả").strip()[:36]
+        try:
+            _render_one(
+                "VlogStickerOverlay",
+                {
+                    "reactionSrc": "", "motion": "", "micro": False,
+                    "emoji": "🎙️",
+                    "label": "ÂM GỐC ĐẮT GIÁ",
+                    "sublabel": _gm_sub,
+                    "position": "top-right",
+                    "variant": "context_note",
+                    "targetX": 50.0, "targetY": 16.0, "showArrow": False,
+                    "accentColor": accent_color, "durationSec": _gm_dur,
+                    "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 14,
+                },
+                f"fx_golden_{_gmi + 1:02d}.webm", _gm_t, _gm_dur,
+            )
+        except Exception:
+            pass
+
     # (e) VS Scoreboard banter badge when at least 2 distinct speakers appear
     if not _serious_fx and stk_mode in ("normal", "rich", "meme") and _creative_fx_rendered < _special_fx_cap:
         _d_cast_vs = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
@@ -11590,6 +11790,11 @@ def render_longform_ffmpeg_vlog(
         for w in (cues_dict.get("bgm_drops") or [])
         if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
     ]
+    for _gm_b in (plan.get("golden_moments") or []):
+        if isinstance(_gm_b, dict):
+            _gs, _ge = float(_gm_b.get("tl_start") or 0.0), float(_gm_b.get("tl_end") or 0.0)
+            if _ge > _gs + 0.5:
+                bgm_drop_wins.append((max(0.0, _gs - 0.15), _ge + 0.15))
     if len(bgm_drop_wins) < 2:
         _auto_drops = _compute_punchline_bgm_drops(
             cues_dict.get("director_cues") if isinstance(cues_dict, dict) else None,
@@ -12247,8 +12452,8 @@ def render_longform_ffmpeg_vlog(
                     (
                         fp
                         for fp in (
-                            PROJECT_ROOT / "assets" / "fonts" / "Oswald-Bold.ttf",
                             PROJECT_ROOT / "assets" / "fonts" / "BeVietnamPro-Black.ttf",
+                            PROJECT_ROOT / "assets" / "fonts" / "Oswald-Bold.ttf",
                         )
                         if fp.exists()
                     ),
@@ -12544,8 +12749,12 @@ def render_longform_ffmpeg_vlog(
             raw_full_clip = eff_clip_mode == "raw_full"
             # Keep uncompressed and ducked clips separate through the final sidechain.
             direct, duck = [], []
-            if clip_rules and keep_clip_audio:
+            _has_golden_raw = any(bool(s.get("force_raw_audio") or s.get("must_keep_golden")) for s in segments)
+            if (clip_rules or _has_golden_raw) and keep_clip_audio:
                 for shot in segments:
+                    if shot.get("force_raw_audio") or shot.get("must_keep_golden"):
+                        direct.append(f"between(t,{float(shot['timeline_start']):.6f},{float(shot['timeline_end']):.6f})")
+                        continue
                     mode = clip_rules.get(str(shot["abs_path"]), {}).get("mode", "inherit")
                     mode = eff_clip_mode if mode == "inherit" else mode
                     if mode == "off":
