@@ -8521,7 +8521,12 @@ def render_vlog_remotion_overlays(
 
     # 1. Intro Card & Boxless Aesthetic Overview Hook Title
     ov_win_plan = plan.get("overview_window")
-    if isinstance(ov_win_plan, (list, tuple)) and len(ov_win_plan) == 2 and float(ov_win_plan[1]) > float(ov_win_plan[0]) + 0.8:
+    _has_ov_hook = bool(
+        isinstance(ov_win_plan, (list, tuple))
+        and len(ov_win_plan) == 2
+        and float(ov_win_plan[1]) > float(ov_win_plan[0]) + 0.8
+    )
+    if _has_ov_hook:
         _ov_s, _ov_e = float(ov_win_plan[0]), float(ov_win_plan[1])
         _ov_mode = str(plan.get("overview_mode") or "flash_cut").strip().lower()
         _ov_lbl = _clip_words(str(chapter_script.get("hook_headline") or chapter_script.get("video_title") or "HIGHLIGHT").strip(), 46)
@@ -8544,7 +8549,7 @@ def render_vlog_remotion_overlays(
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
-                "ui_v": 4,
+                "ui_v": 5,
             },
             "ov_hook_overlay.webm",
             round(_ov_s + 0.08, 2),
@@ -8608,7 +8613,7 @@ def render_vlog_remotion_overlays(
         else 2.0 if _intro_layout == "kinetic_slam"
         else 4.5
     )
-    _eff_skip_intro = bool(skip_intro_overlay)
+    _eff_skip_intro = bool(skip_intro_overlay) or _has_ov_hook
     intro_end = (intro_start + intro_dur) if not _eff_skip_intro else main_st
     if not _eff_skip_intro:
         _render_one(
@@ -8676,7 +8681,7 @@ def render_vlog_remotion_overlays(
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
-                "ui_v": 3,
+                "ui_v": 4,
             },
             f"chapter_{c_idx:02d}.webm",
             place_t,

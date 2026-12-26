@@ -1,7 +1,20 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-26 · **AI Golden Moment Finder (Tự Tìm & Bảo Vệ Khoảnh Khắc Đắt Giá Từ Mô Tả) + HUD Tiếng Việt Có Dấu + `auto_render_360p=True` (`cue_version: 53`)**: Thêm `scripts/golden_moments.py` tự đọc mô tả người dùng (VD: *"có đoạn bác gái nói bác trai không nhậu nữa, sau bác trai hát đáp trả"*), quét Whisper + đoạn hát/nhạc (`foreground_v2` `melody`) + tùy chọn AI semantic selector, khóa `must_keep_golden` vào timeline (chống bị cắt bởi `close_duration`), đưa lên Hook `trailer_montage`, cấm AI voice/SFX nói đè, giữ nguyên **âm gốc 100%** kèm hạ BGM và gắn thẻ `🎙️ ÂM GỐC ĐẮT GIÁ`; nâng cấp HUD góc trên-trái sang **tiếng Việt có dấu** (`BeVietnamPro-Black.ttf`), siết luật sticker `cake` (`🎂`) không dính cảnh uốn tóc, và đổi mặc định `OneClickPipelineReq.auto_render_360p = True`.
+> **Cập nhật lần cuối:** 2026-12-26 · **Nâng Cấp Motion Tiêu Đề & Chương 2025–2026 + Xóa Nháy Double-Intro (`cue_version: 54`)**: Xóa hẳn hiện tượng nháy 2 intro chồng nhau (`VlogHookTitle` 0–3.6s rồi `VlogIntro` `tabloid_stamp` 2.1s ở 00:04) bằng `_eff_skip_intro = bool(skip_intro_overlay) or _has_ov_hook`; viết lại `VlogHookTitle.tsx` (`ui_v: 5`) với **elastic stagger từng từ**, **highlight từ khóa đỉnh** riêng cho 8 vibe, **nét cọ SVG `strokeDashoffset`**, **blur-to-sharp A24**, **glossy light sheen**, và **capsule phụ đề kính mờ**; nâng cấp `VlogChapterCard.tsx` (`ui_v: 4`) với khoảng thở né HUD, `backdropFilter: blur(12px)`, badge số bật lò xo, `clipPath` mở chữ ngang, diagonal sheen và bóng truyện tranh `comic_pop`.
+
+---
+
+## Motion Tiêu Đề & Chương 2025–2026 + Xóa Double-Intro Flash (`cue_version: 54`)
+
+- **Loại bỏ flash intro kép (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+  - Khi `overview_window` đã bật `VlogHookTitle` ở 0–3.6s, `_eff_skip_intro = bool(skip_intro_overlay) or _has_ov_hook` sẽ bỏ qua `VlogIntro` `2.1s` ngay phía sau để đi thẳng mượt mà sang nội dung & Chương 01 (giữ nguyên `VlogIntro` khi tắt Overview). Tăng `VlogHookTitle ui_v: 4 → 5`, `VlogChapterCard ui_v: 3 → 4`, `cue_version: 53 → 54`.
+- **`VlogHookTitle.tsx` (`ui_v: 5`):**
+  - **Word-by-Word Elastic Stagger Pop** (`spring` lệch `2–3` frame/từ); tự nhận diện **từ khóa đỉnh** (sau dấu `:`, chứa `?!`/số, hoặc từ cuối) với treatment riêng cho cả **8 vibe** (`meme_pop` pill nghiêng + viền trắng + cọ cong SVG `strokeDashoffset`, `case_file` highlight đỏ neon, `cinema_trailer` slow push-in + chữ vàng, `debate_vs` chia phe Đỏ/Xanh, `foodie_guide` highlight bút dạ quang, `travel_stamp` tem hộ chiếu đóng cộp, `a24_minimal` blur-to-sharp + giãn tracking, `podcast_warm` equalizer 5 thanh + glow ấm).
+  - Bổ sung **glossy diagonal light sheen** (frame `8..28`) và **capsule phụ đề kính mờ** để chữ luôn nổi rõ trên cảnh sáng/rối.
+- **`VlogChapterCard.tsx` (`ui_v: 4`):**
+  - Đẩy `top` xuống `82px` (16:9) / `148–162px` (9:16) để né hoàn toàn HUD góc trên-trái.
+  - Animation phân tầng (số chương bật lò xo trước → chữ mở `clipPath` ngang → phụ đề fade → sheen lướt chéo), `backdropFilter: blur(12px)`, hard offset shadow cho `comic_pop`, và chấm đỏ REC nhấp nháy cho `detective_noir`.
 
 ---
 

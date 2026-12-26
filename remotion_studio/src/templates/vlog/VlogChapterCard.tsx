@@ -174,7 +174,17 @@ export const VlogChapterCard: React.FC<VlogChapterProps> = ({
     );
   }
 
-  const enter = spring({ frame, fps, config: { damping: 15, stiffness: 130 } });
+  const enter = spring({ frame, fps, config: { damping: 14, stiffness: 155 } });
+  const numEnter = spring({ frame, fps, config: { damping: 10, stiffness: 220, mass: 0.7 } });
+  const titleRevealPct = interpolate(frame, [3, 18], [0, 100], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const subEnter = spring({ frame: Math.max(0, frame - 6), fps, config: { damping: 16, stiffness: 160 } });
+  const sheenPct = interpolate(frame, [8, 28], [-35, 135], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
   const exitAlpha = interpolate(
     frame,
     [Math.max(12, durationInFrames - 16), durationInFrames],
@@ -192,23 +202,25 @@ export const VlogChapterCard: React.FC<VlogChapterProps> = ({
     extrapolateRight: 'clamp',
   });
 
-  const numFontSize = isLandscape ? 38 : 34;
-  const titleFontSize = isLandscape ? 30 : 28;
-  const subFontSize = isLandscape ? 19 : 18;
+  const numFontSize = isLandscape ? 32 : 28;
+  const titleFontSize = isLandscape ? 30 : 26;
+  const subFontSize = isLandscape ? 18 : 17;
 
   const isTopLeft = titleStyle === 'editorial_minimal';
   const isTopCenter = titleStyle === 'pastel_soft';
-  const rotY3d = interpolate(enter, [0, 1], [-11, 0]);
-  const rotX3d = interpolate(enter, [0, 1], [6, 0]);
+  const isComic = titleStyle === 'comic_pop';
+  const isNoir = titleStyle === 'detective_noir';
+  const rotY3d = interpolate(enter, [0, 1], [-10, 0]);
+  const rotX3d = interpolate(enter, [0, 1], [5, 0]);
   const posBox: React.CSSProperties = isTopCenter
-    ? { top: isLandscape ? 54 : 110, left: '50%', transform: `perspective(950px) translateX(-50%) translateY(${interpolate(enter, [0, 1], [-28, 0])}px) rotateX(${rotX3d}deg)` }
+    ? { top: isLandscape ? 82 : 148, left: '50%', transform: `perspective(950px) translateX(-50%) translateY(${interpolate(enter, [0, 1], [-24, 0])}px) rotateX(${rotX3d}deg)` }
     : isTopLeft
-      ? { top: isLandscape ? 58 : 120, left: isLandscape ? 64 : 44, transform: `perspective(950px) translateX(${interpolate(enter, [0, 1], [-56, 0]) + exitSlideX}px) rotateY(${rotY3d}deg) rotateX(${rotX3d}deg)` }
+      ? { top: isLandscape ? 82 : 148, left: isLandscape ? 64 : 36, transform: `perspective(950px) translateX(${interpolate(enter, [0, 1], [-52, 0]) + exitSlideX}px) rotateY(${rotY3d}deg) rotateX(${rotX3d}deg)` }
       : {
-          left: isLandscape ? 64 : 44,
+          left: isLandscape ? 64 : 36,
           bottom: isLandscape ? 130 : undefined,
-          top: isLandscape ? undefined : 170,
-          transform: `perspective(950px) translateX(${interpolate(enter, [0, 1], [-56, 0]) + exitSlideX}px) rotateY(${rotY3d}deg) rotateX(${rotX3d}deg)`,
+          top: isLandscape ? undefined : 162,
+          transform: `perspective(950px) translateX(${interpolate(enter, [0, 1], [-52, 0]) + exitSlideX}px) rotateY(${rotY3d}deg) rotateX(${rotX3d}deg)`,
         };
 
   return (
@@ -217,15 +229,18 @@ export const VlogChapterCard: React.FC<VlogChapterProps> = ({
         style={{
           position: 'absolute',
           ...posBox,
-          maxWidth: isLandscape ? '62%' : '86%',
+          maxWidth: isLandscape ? '62%' : '88%',
           opacity: enter * exitAlpha,
           display: 'flex',
           alignItems: 'stretch',
           borderRadius: cTheme.radius,
           overflow: 'hidden',
           backgroundColor: cTheme.bg,
+          backdropFilter: isComic ? undefined : 'blur(12px)',
           border: cTheme.border,
-          boxShadow: '0 18px 44px rgba(0, 0, 0, 0.45)',
+          boxShadow: isComic
+            ? '6px 6px 0 #090D16'
+            : `0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255,255,255,0.22)`,
         }}
       >
         {/* Spring accent bar */}
@@ -238,22 +253,43 @@ export const VlogChapterCard: React.FC<VlogChapterProps> = ({
         />
         <div
           style={{
-            padding: isLandscape ? '16px 28px 18px 22px' : '14px 22px 16px 18px',
+            position: 'relative',
+            padding: isLandscape ? '14px 26px 15px 20px' : '12px 20px 14px 16px',
             display: 'flex',
             flexDirection: 'column',
-            gap: 4,
+            gap: 5,
+            overflow: 'hidden',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span
               style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '3px 10px',
+                borderRadius: 8,
+                backgroundColor: isComic ? '#090D16' : `${accentColor}22`,
+                border: isComic ? 'none' : `1.5px solid ${accentColor}77`,
                 fontFamily: "'Montserrat Black', sans-serif",
                 fontSize: numFontSize,
                 fontWeight: 900,
-                color: accentColor,
-                lineHeight: 1,
+                color: isComic ? accentColor : accentColor,
+                lineHeight: 1.05,
+                transform: `scale(${interpolate(numEnter, [0, 1], [0.55, 1]).toFixed(3)})`,
               }}
             >
+              {isNoir ? (
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    backgroundColor: '#EF4444',
+                    opacity: Math.floor(frame / 8) % 2 === 0 ? 1 : 0.25,
+                  }}
+                />
+              ) : null}
               {chapterNumber}
             </span>
             <span
@@ -264,7 +300,8 @@ export const VlogChapterCard: React.FC<VlogChapterProps> = ({
                 color: cTheme.titleColor,
                 textTransform: 'uppercase',
                 letterSpacing: 0.8,
-                lineHeight: 1.2,
+                lineHeight: 1.18,
+                clipPath: `inset(0 ${Math.max(0, 100 - titleRevealPct).toFixed(1)}% 0 0)`,
               }}
             >
               {title}
@@ -273,15 +310,31 @@ export const VlogChapterCard: React.FC<VlogChapterProps> = ({
           {subtitle ? (
             <div
               style={{
-                fontFamily: "'Quicksand', 'Nunito', sans-serif",
+                fontFamily: "'Quicksand', 'Be Vietnam Pro', sans-serif",
                 fontSize: subFontSize,
                 fontWeight: 700,
                 color: cTheme.subColor,
                 paddingLeft: 2,
+                opacity: subEnter,
+                transform: `translateY(${interpolate(subEnter, [0, 1], [6, 0]).toFixed(1)}px)`,
               }}
             >
               {subtitle}
             </div>
+          ) : null}
+          {frame >= 8 && frame <= 30 && !isComic ? (
+            <div
+              style={{
+                position: 'absolute',
+                top: 0,
+                bottom: 0,
+                left: `${sheenPct}%`,
+                width: '32%',
+                background: 'linear-gradient(105deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.22) 50%, rgba(255,255,255,0) 100%)',
+                transform: 'skewX(-18deg)',
+                pointerEvents: 'none',
+              }}
+            />
           ) : null}
           <div
             style={{

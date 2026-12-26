@@ -1158,6 +1158,20 @@ class PipelineSmokeTests(unittest.TestCase):
         # 5. auto_render_360p defaults to True for every caller (UI / API / MCP)
         self.assertTrue(OneClickPipelineReq().auto_render_360p)
 
+    def test_title_motion_overhaul_and_no_double_intro_flash(self):
+        repo = SCRIPTS_DIR.parent
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        ht_src = (repo / "remotion_studio" / "src" / "templates" / "vlog" / "VlogHookTitle.tsx").read_text(encoding="utf-8")
+        cc_src = (repo / "remotion_studio" / "src" / "templates" / "vlog" / "VlogChapterCard.tsx").read_text(encoding="utf-8")
+
+        self.assertIn("_eff_skip_intro = bool(skip_intro_overlay) or _has_ov_hook", lf_src)
+        self.assertIn("titleWords", ht_src)
+        self.assertIn("strokeDashoffset", ht_src)
+        self.assertIn("a24Blur", ht_src)
+        self.assertIn("clipPath:", cc_src)
+        self.assertIn("backdropFilter:", cc_src)
+        self.assertIn("top: isLandscape ? 82 : 148", cc_src)
+
 
 if __name__ == "__main__":
     unittest.main()
