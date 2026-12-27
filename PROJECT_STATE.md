@@ -10,7 +10,19 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Bứt Phá Hài Toàn Diện: Zero-Lag Loop + Hybrid Edge Peek + Chống Mất Hook 00:00 + Snap-Zoom `1.22x` + Deadpan Contrast (`cue_version: 65`)**: Bỏ fade enter/exit trong `voice_island` & `avatar_dock` (`VlogSpeakerBadge.tsx`, `ui_v: 11`) để loop `2.8s` mượt tuyệt đối không giật/lag; nâng `auto_mix` thành chế độ **Hybrid sạch** (1 kiểu nền `voice_island`/`avatar_dock` + bật **`Edge Peek`** ở câu chốt đắt); kẹp `overview_hook <= 12` từ + ép `atempo` tự động vừa khít `overview_window` (chấm dứt `missing_turns: [[0, 1]]`); nâng âm lượng SFX hài (`pov_comedy: 0.42`, `vlog_genz`/`couple_debate: 0.36`); áp **Comedic Snap-Zoom `1.22x`** cả trên nhánh `fit` (`16:9` & `9:16`); thêm nhịp **Deadpan** chậm rõ chữ (`4.75 wps`) cho nhân vật *"mặt lạnh / điềm tĩnh"* + quy tắc **Running Gag & Mồi tiếng cười thật**.
+> **Cập nhật lần cuối:** 2026-12-27 · **Bùng Nổ Hook 60s + Studio Broadcast Voice Polish + Mở Khóa 1.000+ Sticker & Ảnh (`cue_version: 66`)**: Nâng cấp chuỗi FFmpeg master giọng đọc `STUDIO_VOICE_MASTER_AF` (+1.8dB ấm 220Hz, +1.4dB rõ chữ 3.1kHz, de-ess -2.4dB @ 6.8kHz, limiter 0.86); thêm `build_viral_60s_hook_overrides()` và nút 1 chạm **`🔥 Bùng Nổ 60s Hook`** trong `#auto-pipeline-modal` mở khóa trọn bộ 502 animated stickers + 500 Lottie + photo cards + Stakes Tracker + Social Toasts + Snap-Zoom + SFX + mục tiêu 60s; thêm cảnh báo gợi ý khi `Lời AI` thấp hơn mốc tham khảo (`flexible`).
+
+---
+
+## Bùng Nổ Hook 60s + Studio Voice Polish + Mở Khóa 1.000+ Sticker & Ảnh (`cue_version: 66`)
+
+- **Chẩn đoán nguyên nhân gốc từ `VLOG_81s_16x9_4K_comedy_1798367697` (`2026_yep_opswat`):**
+  - Dù kho có **502 `animated_stickers` + 500 `lottie_stickers` + 12 `stickers` + 12 `photo_cards` + 28 `SFX`**, video ra **`Sticker 0`** do `longform_config.json` của project đang lưu `sticker_density: "off"`, `sticker_reactions: "off"`, `raw_speech_pops: "off"`, `enable_motion_zoom: false` và `render_spec.json` tắt `enable_extra_overlays: false`, `disable_photo_cards: true`.
+  - Mục tiêu `78s` (thực tế `80.7s`) làm lời AI chỉ phủ `54.3%` (tham khảo `78–92%`).
+- **Nâng cấp đã triển khai:**
+  - `STUDIO_VOICE_MASTER_AF` (`scripts/longform_vlog.py`): thêm EQ ấm ngực (`220Hz +1.8dB`), rõ chữ (`3.1kHz +1.4dB`), de-esser giảm chói gắt (`6.8kHz -2.4dB`), `acompressor` + `loudnorm -14 LUFS` + `alimiter 0.86`.
+  - `build_viral_60s_hook_overrides()` + mở khóa `VlogStakesTracker`/`social_toast` khi `sticker_density == "meme"` & `enable_extra_overlays == True` ngay trên clip `<= 68s`.
+  - Nút 1 chạm **`🔥 Bùng Nổ 60s Hook`** (`applyViral60sHookPreset()`) trên header `#auto-pipeline-modal` (`scripts/webapp/static/index.html`) + tăng `cue_version: 65 → 66` và log gợi ý khi `actual < low` (`scripts/webapp/app.py`).
 
 ---
 

@@ -6293,6 +6293,39 @@ def _calc_f5_ref_wps_speed_factor(ref_audio: str | Path | None, target_wps: floa
         return 1.0
 
 
+STUDIO_VOICE_MASTER_AF = (
+    "highpass=f=80,lowpass=f=11000,"
+    "equalizer=f=220:t=q:w=1.2:g=1.8,"
+    "equalizer=f=3100:t=q:w=1.3:g=1.4,"
+    "equalizer=f=6800:t=q:w=1.6:g=-2.4,"
+    "{eq_prefix}"
+    "acompressor=threshold=-18dB:ratio=2.5:attack=10:release=110:makeup=1.8dB,"
+    "loudnorm=I=-14:TP=-1.5:LRA=7,"
+    "alimiter=limit=0.86:attack=5:release=50:level=false"
+)
+
+
+def build_viral_60s_hook_overrides() -> dict[str, Any]:
+    """Canonical 1-click high-retention 60s preset unlocking animated stickers, photo cards & SFX."""
+    return {
+        "target_duration_sec": 60.0,
+        "content_vibe": "pov_comedy",
+        "pacing_preset": "nonstop",
+        "sticker_density": "meme",
+        "sticker_style": "ai_pop_sticker",
+        "sticker_reactions": "auto",
+        "raw_speech_pops": "rich",
+        "enable_extra_overlays": True,
+        "disable_photo_cards": False,
+        "enable_motion_zoom": True,
+        "sfx_level": "auto",
+        "speaker_badge_style": "auto_mix",
+        "expressive_voice_mode": "vieneu",
+        "overview_enabled": True,
+        "overview_duration_sec": 4.0,
+    }
+
+
 def _normalize_sentence_tempo_pcm(
     pcm_1d: Any,
     sr: int,
@@ -7499,7 +7532,7 @@ def build_longform_voice_and_srt(
                 "-i",
                 str(raw_master),
                 "-af",
-                f"highpass=f=75,lowpass=f=11500,{eq_prefix}acompressor=threshold=-18dB:ratio=2.5:attack=12:release=140:makeup=1.5dB,loudnorm=I=-14:TP=-1.5:LRA=7,alimiter=limit=0.84:attack=5:release=50:level=false",
+                STUDIO_VOICE_MASTER_AF.format(eq_prefix=eq_prefix),
                 "-ar",
                 str(sr),
                 "-ac",
@@ -9914,10 +9947,15 @@ def render_vlog_remotion_overlays(
             pass
 
     # (e) VS Scoreboard banter badge when at least 2 distinct speakers appear
-    # (d4) Live Stakes / Running-Gag Progress Tracker (opt-in only; off by default to keep frame clean)
+    # (d4) Live Stakes / Running-Gag Progress Tracker (opt-in; unlocked on 60s meme viral clips too)
     _stk_vibe_k = str(vd.get("content_vibe") or "").strip().lower()
     _stk_cfg = VIBE_STAKES_TRACKERS.get(_stk_vibe_k)
-    if _stk_cfg and bool(vd.get("enable_extra_overlays")) and stk_mode != "off" and total_dur >= 36.0:
+    _unlock_viral_extra = (
+        stk_mode == "meme"
+        and _stk_vibe_k in ("pov_comedy", "vlog_genz", "couple_debate", "creative_internet")
+        and bool(vd.get("enable_extra_overlays"))
+    )
+    if _stk_cfg and bool(vd.get("enable_extra_overlays")) and (stk_mode != "off" or _unlock_viral_extra) and total_dur >= 36.0:
         _tr_lbl, _tr_em, _tr_steps = _stk_cfg
         _tr_fracs = (0.16, 0.50, 0.80)
         _prev_p = 0
@@ -9948,8 +9986,8 @@ def render_vlog_remotion_overlays(
                 pass
             _prev_p = int(_t_pct)
 
-    # (d5) iOS / TikTok Frosted Social Toast popups (opt-in only; off by default to keep frame clean)
-    if bool(vd.get("enable_extra_overlays")) and (not _serious_fx) and stk_mode in ("normal", "rich", "meme") and isinstance(director_cues, list):
+    # (d5) iOS / TikTok Frosted Social Toast popups (opt-in; unlocked on 60s meme viral clips)
+    if bool(vd.get("enable_extra_overlays")) and ((not _serious_fx) or _unlock_viral_extra) and stk_mode in ("normal", "rich", "meme") and isinstance(director_cues, list):
         _toast_placed = 0
         _last_toast_t = -99.0
         _toast_sender = "🕵️ HỒ SƠ MẬT · vừa cập nhật" if _stk_vibe_k == "detective_mystery" else "💬 HỘI BẠN THÂN · vừa xong"

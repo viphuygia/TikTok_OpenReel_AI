@@ -511,6 +511,7 @@
           <p class="hidden sm:block text-xs text-zinc-400">Chọn Engine dựng hình (Remotion Classic / Innovation Remotion / HyperFrames) và các tùy chọn trước khi chạy</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-viral-60s-preset" type="button" onclick="applyViral60sHookPreset()" title="Mở khóa toàn bộ 1.000+ Sticker động, Photo Cards, SFX hài, Snap-Zoom &amp; chốt 60s siêu hook" class="min-h-11 sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-[11px] font-bold text-zinc-950 shadow-sm whitespace-nowrap"><span class="hidden sm:inline">🔥 Bùng Nổ 60s Hook</span><span class="sm:hidden">🔥 60s Hook</span></button>
           <button id="btn-clear-auto-draft" type="button" onclick="resetAutoModalDraft()" title="Xóa nháp đang lưu tạm trên trình duyệt và nạp lại mặc định" class="hidden min-h-11 sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-rose-950/50 border border-zinc-700 hover:border-rose-500/40 text-[11px] text-amber-200">↺ Xóa nháp</button>
           <button type="button" onclick="closeAutoPipelineModal()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
         </div>
@@ -12847,6 +12848,42 @@
       setVal('plate-blur-style', cfg.plate_blur_style || 'pixelate');
       state.currentPlateBlurIds = Array.isArray(cfg.plate_blur_ids) ? [...cfg.plate_blur_ids] : [];
       toggleFaceBlurPanel(true);
+    }
+
+    function applyViral60sHookPreset() {
+      const setAndFire = (id, val, isChk = false) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (isChk) {
+          el.checked = !!val;
+        } else {
+          el.value = String(val);
+        }
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      if (typeof selectPipelineCategory === 'function') selectPipelineCategory('long_vlog');
+      setAndFire('longform-duration-mode', 'close');
+      setAndFire('longform-duration-sec', '60');
+      setAndFire('auto-content-vibe', 'pov_comedy');
+      setAndFire('auto-pacing-preset', 'nonstop');
+      setAndFire('auto-sticker-density', 'meme');
+      setAndFire('auto-sticker-style', 'ai_pop_sticker');
+      setAndFire('auto-sticker-reactions', 'auto');
+      setAndFire('auto-raw-speech-pops', 'rich');
+      setAndFire('auto-sfx-level', 'auto');
+      setAndFire('auto-speaker-badge-style', 'auto_mix');
+      setAndFire('auto-expressive-voice-mode', 'vieneu');
+      setAndFire('chk-enable-extra-overlays', true, true);
+      setAndFire('chk-longform-motion-zoom', true, true);
+      setAndFire('chk-overview-enabled', true, true);
+      setAndFire('chk-disable-photo-cards', false, true);
+      if (typeof state !== 'undefined' && state.activeProjectId && state.projConfigMap?.[state.activeProjectId]) {
+        state.projConfigMap[state.activeProjectId].disable_photo_cards = false;
+        state.projConfigMap[state.activeProjectId].enable_extra_overlays = true;
+      }
+      if (typeof toast === 'function') {
+        toast('🔥 Đã bật Bùng Nổ 60s Hook: 60s · Sticker Meme (1.000+ asset) · Photo Cards · SFX · Snap-Zoom!', 'success');
+      }
     }
 
     async function ensureProjectConfigLoaded(pid, name, templateCfg) {

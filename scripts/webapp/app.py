@@ -12608,6 +12608,10 @@ def _execute_longform_vlog_pipeline(
                     voice_res["narration_coverage"]["flexible_target_pct"] = [low, high]
                     _update_pipeline(log_line=f"[Flexible] Lời AI {actual:g}% toàn clip · "
                                               f"mốc tham khảo {low}–{high}% theo tiết tấu.")
+                    if actual < low:
+                        _update_pipeline(
+                            log_line="[Gợi ý Hook] Lời AI đang thấp hơn mốc tham khảo — bấm preset '🔥 Bùng Nổ 60s Hook' (mục tiêu 60s + Sticker Meme + Photo Cards + SFX) để xóa khoảng trống lời dẫn."
+                        )
                 if "overlay_eligible_sec" in measured:
                     _update_pipeline(log_line=f"[Flexible] Lời dẫn trên nền đã dùng "
                                               f"{measured['overlay_used_sec']:g}/{measured['overlay_eligible_sec']:g}s.")
@@ -12924,7 +12928,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 65, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 66, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "enable_extra_overlays": bool(req.enable_extra_overlays),
             "enable_channel_hud": bool(req.enable_channel_hud),
             "disable_photo_cards": bool(getattr(req, "disable_photo_cards", False)),
