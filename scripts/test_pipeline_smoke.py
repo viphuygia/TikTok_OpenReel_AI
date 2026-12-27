@@ -1231,7 +1231,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("_escalated_climax", lf_src)
         self.assertIn("_ov_end_dip", lf_src)
         self.assertIn("_sfx_drops_added", lf_src)
-        self.assertIn('"cue_version": 59', app_src)
+        self.assertIn('"cue_version": 60', app_src)
 
     def test_voice_director_4tier_delivery_and_ai_directed_opening_v58(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
@@ -1239,8 +1239,8 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("KHÔNG ÉP NGUYÊN VĂN", lf_src)
         self.assertIn("TỰ DO BỎ QUA HOÀN TOÀN", lf_src)
         self.assertIn('blk.get("delivery") in ("fast","soft","strong")', lf_src)
-        self.assertIn("target_wps=5.65", lf_src)
-        self.assertIn("target_wps=4.20", lf_src)
+        self.assertIn("target_wps=5.85", lf_src)
+        self.assertIn("target_wps=4.40", lf_src)
         self.assertIn("_energetic_voice_vibe", lf_src)
         self.assertIn("min(pause_sec, 0.12)", lf_src)
         # Regression: _escalated_climax must read chapter 'index' (not overwrite Ch2/Ch3 with Ch1)
@@ -1249,7 +1249,7 @@ class PipelineSmokeTests(unittest.TestCase):
     def test_condensed_60s_high_taste_anti_cringe_v59(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 59', app_src)
+        self.assertIn('"cue_version": 60', app_src)
         self.assertIn("ANTI-CRINGE", lf_src)
         self.assertIn("CẤM tả lại đồ vật hiển nhiên trong hình", lf_src)
         self.assertIn("CHẾ ĐỘ CÔ ĐỌNG 1 PHÚT (<= 68s)", lf_src)
@@ -1266,6 +1266,16 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("if total_dur <= 68.0:", lf_src)
         self.assertIn("_dir_pop_cap = min(_dir_pop_cap, 4)", lf_src)
         self.assertIn("_special_fx_cap = min(_special_fx_cap, 4)", lf_src)
+
+    def test_context_rich_faster_tempo_and_3ch_sweetspot_v60(self):
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn('"cue_version": 60', app_src)
+        self.assertIn("CONTEXT-FIRST STORYTELLING", lf_src)
+        self.assertIn("CẤM dồn quá 45% số câu vào chặng chuẩn bị đầu tiên", lf_src)
+        self.assertIn("min_wps=5.45, max_wps=6.40, target_wps=5.85", lf_src)
+        self.assertIn("min_wps=5.10, max_wps=6.05, target_wps=5.45", lf_src)
+        self.assertIn("if actual_total <= 68.0:", lf_src)
 
 
 if __name__ == "__main__":

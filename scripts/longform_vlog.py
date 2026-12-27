@@ -2805,7 +2805,7 @@ def build_longform_timeline_plan(
             })
 
     actual_total = round(cursor, 2)
-    if actual_total <= 75.0:
+    if actual_total <= 68.0:
         num_chapters = 2
     elif actual_total <= 105.0:
         num_chapters = 2 if len(segments) < 6 else 3
@@ -4232,6 +4232,10 @@ def generate_longform_chapter_script(
             "  * **CẤM tả lại đồ vật hiển nhiên trong hình** (ví dụ cấm: 'áo quần treo một góc', 'mặt bàn trắng bày kín đồ', 'đường cây xanh mát rượi', 'người ngồi kín giường'). Thay vào đó hãy nói **ý ngầm / nỗi lòng / pha cà khịa duyên dáng** đằng sau khung hình.\n"
             "  * **CẤM văn mẫu AI & sáo rỗng:** 'chấm X điểm', 'phe phản biện', 'bằng chứng sống', 'chốt lại nha', 'còn bạn chọn phe nào?', 'ai đồng ý comment', 'không thể tin được', 'cực kỳ mãn nhãn'.\n"
             "  * Câu ngắn gọn **6–13 từ**, nhịp tự nhiên như bạn thân ngồi xem lại clip rồi trêu nhau; ưu tiên đối lập hài hước (lúc lên đồ vs lúc tàn tiệc, hẹn giờ vs thực tế, mặt tỉnh bơ vs bên trong rén ngang), chừa khoảng thở cho tiếng cười và không khí thật.\n"
+            "- ĐỦ NGỮ CẢNH & ĐIỂM NHẤN (CONTEXT-FIRST STORYTELLING):\n"
+            "  * Người xem chưa đi cùng vẫn phải hiểu rõ **Ai · Ở đâu/dịp gì · Chuyện gì đang xảy ra · Điểm nhấn gây cười** ở mỗi chặng.\n"
+            "  * **CẤM dồn quá 45% số câu vào chặng chuẩn bị đầu tiên** rồi lướt nhanh cao trào (tiệc / trò chơi / tương tác chính) trong 1–2 câu; mọi sự kiện chính trong Brief phải có ít nhất 2–3 câu rõ tình huống và điểm rơi hài.\n"
+            "  * Câu kết cuối cùng **gọn 8–12 từ** để khớp trọn cuối clip, không bị tràn `timing_conflict`.\n"
         )
     if float(total_dur or 0.0) <= 68.0:
         extra_teaser_rules += (
@@ -6741,27 +6745,27 @@ def build_longform_voice_and_srt(
                                 if sentence_delivery == "fast":
                                     pcm_1d = _normalize_sentence_tempo_pcm(
                                         pcm_1d, int(p_sr), s_speak,
-                                        min_wps=5.15, max_wps=6.15, target_wps=5.65, max_factor=1.30,
+                                        min_wps=5.45, max_wps=6.40, target_wps=5.85, max_factor=1.34,
                                     )
                                 elif sentence_delivery == "strong":
                                     pcm_1d = _normalize_sentence_tempo_pcm(
                                         pcm_1d, int(p_sr), s_speak,
-                                        min_wps=4.75, max_wps=5.75, target_wps=5.20, max_factor=1.24,
+                                        min_wps=5.15, max_wps=6.10, target_wps=5.50, max_factor=1.28,
                                     )
                                 elif sentence_delivery == "soft":
                                     pcm_1d = _normalize_sentence_tempo_pcm(
                                         pcm_1d, int(p_sr), s_speak,
-                                        min_wps=3.70, max_wps=4.65, target_wps=4.20, max_factor=1.15,
+                                        min_wps=3.95, max_wps=4.85, target_wps=4.40, max_factor=1.15,
                                     )
                                 elif _fast_vibe or _energetic_voice_vibe:
                                     pcm_1d = _normalize_sentence_tempo_pcm(
                                         pcm_1d, int(p_sr), s_speak,
-                                        min_wps=4.75, max_wps=5.75, target_wps=5.20, max_factor=1.26,
+                                        min_wps=5.10, max_wps=6.05, target_wps=5.45, max_factor=1.28,
                                     )
                                 else:
                                     pcm_1d = _normalize_sentence_tempo_pcm(
                                         pcm_1d, int(p_sr), s_speak,
-                                        target_wps=4.45,
+                                        target_wps=4.60,
                                     )
                             if preset_2 is not None or slot_cfgs[use_slot]["engine"] == "f5_tts":
                                 pcm_1d = _match_voice_rms(pcm_1d)

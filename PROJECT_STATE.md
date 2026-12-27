@@ -1,7 +1,17 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Chế Độ Cô Đọng 60s · Gu Khó Tính Anti-Cringe (`cue_version: 59`)**: Gỡ bỏ lối viết AI tả đồ vật hiển nhiên và văn mẫu chấm điểm/ép comment giả tạo (`"còn bạn chọn phe nào?"`, `"chấm X điểm"`, `"phe phản biện"`); bổ sung khối **CHUẨN KHÁN GIẢ KHÓ TÍNH (ANTI-CRINGE)** + **CHẾ ĐỘ CÔ ĐỌNG 1 PHÚT (<= 68s)** + nâng `pov_comedy` theo hướng deadpan tự trào duyên dáng; siết `tolerance` & ưu tiên cắt B-roll điểm hình thấp khi `eff_target <= 68.0`; thêm `_select_condensed_photo_cards()` lấy đều tối đa 4 ảnh và giới hạn `_dir_pop_cap <= 4`, `_special_fx_cap <= 4`, `_dir_stk_cap <= 10` cho video `<= 68s`.
+> **Cập nhật lần cuối:** 2026-12-27 · **Tăng Tốc Giọng + Đủ Ngữ Cảnh & Điểm Nhấn (`cue_version: 60`)**: Nâng ngưỡng `_normalize_sentence_tempo_pcm()` cho vibe sôi nổi (`fast: 5.45–6.40 / target 5.85 wps`, `strong: 5.15–6.10 / 5.50 wps`, `normal/energetic: 5.10–6.05 / 5.45 wps`, `soft: 3.95–4.85 / 4.40 wps`, `calm: 4.60 wps`) để VieNeu thực sự nhanh giòn hơn thay vì giữ nguyên ~4.7–4.9 wps; hạ mốc tách 3 chương từ `<= 75s` xuống `<= 68s` để bản ~78s có 3 chương cân đối; bổ sung **CONTEXT-FIRST STORYTELLING** (cấm dồn `> 45%` số câu vào chặng chuẩn bị đầu tiên, mọi sự kiện chính trong Brief phải có 2–3 câu rõ tình huống & điểm rơi hài, câu kết gọn 8–12 từ tránh `timing_conflict`).
+
+---
+
+## Tăng Tốc Giọng + Đủ Ngữ Cảnh & Điểm Nhấn (`cue_version: 60`)
+
+- **Tốc độ đọc giòn & dứt khoát hơn (`scripts/longform_vlog.py`):**
+  - `build_longform_voice_and_srt()` nâng ngưỡng `min_wps/max_wps/target_wps`: `fast (5.45–6.40 / 5.85 wps, max_factor=1.34)`, `strong (5.15–6.10 / 5.50 wps)`, `soft (3.95–4.85 / 4.40 wps)`, `_fast_vibe/_energetic_voice_vibe (5.10–6.05 / 5.45 wps)`, mặc định trầm (`4.60 wps`).
+- **3 chương cân đối & Đủ ngữ cảnh (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+  - `build_longform_timeline_plan()`: đổi ngưỡng `if actual_total <= 75.0:` → `if actual_total <= 68.0:` để video `72–105s` (điển hình bản `78s`) tự chia **3 chương** thay vì nhồi 2 chương.
+  - `generate_longform_chapter_script()`: bổ sung quy tắc `ĐỦ NGỮ CẢNH & ĐIỂM NHẤN (CONTEXT-FIRST STORYTELLING)` cấm dồn quá 45% số câu vào chặng chuẩn bị đầu, bảo đảm đủ câu cho mọi mốc cao trào trong Brief, và kẹp câu kết cuối cùng `8–12` từ để không bị rơi `timing_conflict`. Tăng `cue_version: 59 → 60`.
 
 ---
 
