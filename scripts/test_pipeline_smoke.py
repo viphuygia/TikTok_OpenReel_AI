@@ -1231,7 +1231,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("_escalated_climax", lf_src)
         self.assertIn("_ov_end_dip", lf_src)
         self.assertIn("_sfx_drops_added", lf_src)
-        self.assertIn('"cue_version": 58', app_src)
+        self.assertIn('"cue_version": 59', app_src)
 
     def test_voice_director_4tier_delivery_and_ai_directed_opening_v58(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
@@ -1245,6 +1245,27 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("min(pause_sec, 0.12)", lf_src)
         # Regression: _escalated_climax must read chapter 'index' (not overwrite Ch2/Ch3 with Ch1)
         self.assertIn('int(_ch.get("index") or _ch.get("chapter_index") or 1)', lf_src)
+
+    def test_condensed_60s_high_taste_anti_cringe_v59(self):
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn('"cue_version": 59', app_src)
+        self.assertIn("ANTI-CRINGE", lf_src)
+        self.assertIn("CẤM tả lại đồ vật hiển nhiên trong hình", lf_src)
+        self.assertIn("CHẾ ĐỘ CÔ ĐỌNG 1 PHÚT (<= 68s)", lf_src)
+        self.assertIn("deadpan", lf_src)
+        self.assertNotIn("câu hỏi chia phe bám chi tiết THẬT", lf_src)
+        # Photo cards editorial sampling on <= 68s videos
+        cards10 = [{"filename": f"p{i}.jpg"} for i in range(10)]
+        sampled_60 = lf._select_condensed_photo_cards(cards10, 60.0)
+        self.assertEqual([c["filename"] for c in sampled_60], ["p0.jpg", "p3.jpg", "p6.jpg", "p9.jpg"])
+        sampled_95 = lf._select_condensed_photo_cards(cards10, 95.0)
+        self.assertEqual(len(sampled_95), 8)
+        self.assertEqual(lf._select_condensed_photo_cards([], 60.0), [])
+        # Tight overlay caps wired for <= 68s
+        self.assertIn("if total_dur <= 68.0:", lf_src)
+        self.assertIn("_dir_pop_cap = min(_dir_pop_cap, 4)", lf_src)
+        self.assertIn("_special_fx_cap = min(_special_fx_cap, 4)", lf_src)
 
 
 if __name__ == "__main__":

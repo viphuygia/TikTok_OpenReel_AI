@@ -1,7 +1,18 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Đạo Diễn Giọng Đọc 4 Mức + AI-Directed Opening (`cue_version: 58`)**: Mở khóa câu mở đầu cho AI tự quyết theo vibe (không còn ép nguyên văn `opening_catchphrase`, cho phép bỏ qua hoàn toàn ở vibe trầm/trinh thám/review phim, thêm 4 cách vào bài `AI-DIRECTED OPENING`); mở rộng `delivery` lên 4 mức **`fast / strong / normal / soft`** trên cả VieNeu, F5-TTS và Edge-TTS kèm nhịp đọc nhanh sắc (`5.65 wps` cho `fast`, `5.20 wps` cho `strong`/vibe sôi nổi, `4.20 wps` cho `soft`) và ngắt nghỉ đối đáp gọn (`<= 0.12s` cho `fast`).
+> **Cập nhật lần cuối:** 2026-12-27 · **Chế Độ Cô Đọng 60s · Gu Khó Tính Anti-Cringe (`cue_version: 59`)**: Gỡ bỏ lối viết AI tả đồ vật hiển nhiên và văn mẫu chấm điểm/ép comment giả tạo (`"còn bạn chọn phe nào?"`, `"chấm X điểm"`, `"phe phản biện"`); bổ sung khối **CHUẨN KHÁN GIẢ KHÓ TÍNH (ANTI-CRINGE)** + **CHẾ ĐỘ CÔ ĐỌNG 1 PHÚT (<= 68s)** + nâng `pov_comedy` theo hướng deadpan tự trào duyên dáng; siết `tolerance` & ưu tiên cắt B-roll điểm hình thấp khi `eff_target <= 68.0`; thêm `_select_condensed_photo_cards()` lấy đều tối đa 4 ảnh và giới hạn `_dir_pop_cap <= 4`, `_special_fx_cap <= 4`, `_dir_stk_cap <= 10` cho video `<= 68s`.
+
+---
+
+## Chế Độ Cô Đọng 60s · Gu Khó Tính Anti-Cringe (`cue_version: 59`)
+
+- **Anti-Cringe & Human Storytelling (`scripts/longform_vlog.py`):**
+  - Tinh chỉnh `3-ACT VIRAL RETENTION ARCHITECTURE`: giữ `0–3.5s Hook` tương phản sắc, chuyển ý tự nhiên gọi đích danh chi tiết sắp tới, và `Callback Payoff 8 giây cuối` trả về tiếng cười/ấm áp thật (**bỏ ép câu hỏi chia phe / mời comment**).
+  - Thêm khối `CHUẨN KHÁN GIẢ KHÓ TÍNH (DUYÊN, ĐỜI THƯỜNG, KHÔNG GỒNG — ANTI-CRINGE)` cấm tả lại đồ vật hiển nhiên trong hình & văn mẫu AI (`chấm X điểm`, `phe phản biện`, `bằng chứng sống`, `chốt lại nha`, `còn bạn chọn phe nào?`...); tự thêm `CHẾ ĐỘ CÔ ĐỌNG 1 PHÚT (<= 68s)` khi `total_dur <= 68.0`; nâng `vibe_writing_dna["pov_comedy"]` theo chất deadpan bạn thân trêu nhau.
+- **Lọc cảnh & Restraint thị giác cho `<= 68s` (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+  - `build_longform_timeline_plan()`: siết `tolerance = max(5.0, requested_total / 12.0)` và thêm `_vis_q` (từ `visual_score` / `energy_score` / `sharpness + brightness`) để bỏ cảnh B-roll tĩnh/mờ/tối trước cảnh đẹp khi cô đọng `<= 68s`.
+  - Thêm `_select_condensed_photo_cards()` chia đều tối đa **4 ảnh** trên video `<= 68s` (dùng đồng nhất cho cả `_pc_enabled_pre` lẫn `_enabled_photos` để chống đè chữ); hạ trần `_dir_stk_cap <= 10`, `_dir_pop_cap <= 4`, `_special_fx_cap <= 4`. Tăng `cue_version: 58 → 59`.
 
 ---
 

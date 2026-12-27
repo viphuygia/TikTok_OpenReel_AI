@@ -2595,7 +2595,7 @@ def build_longform_timeline_plan(
         # Remove whole low-value shots before chapters and narration are built.
         # Spoken material and explicit clip limits may justify a longer cut.
         total = sum(s["duration"] for s in segments)
-        tolerance = max(10.0, requested_total / 12)
+        tolerance = max(5.0, requested_total / 12.0) if eff_target <= 68.0 else max(10.0, requested_total / 12.0)
         if total > eff_target + tolerance:
             from collections import Counter
             counts = Counter(str(s["abs_path"]) for s in segments)
@@ -2634,11 +2634,16 @@ def build_longform_timeline_plan(
                            and n["end"] >= shot["start"] - 1.2 for n in neighbors):
                         continue
                     repeated_speech.add(i)
-                removable[i] = (path, bool(intel.get("is_trash")), shot["duration"])
+                _vis_q = float(
+                    intel.get("visual_score")
+                    or intel.get("energy_score")
+                    or (min(100.0, float(intel.get("sharpness") or 0.0) * 0.5) + min(30.0, float(intel.get("brightness") or 0.0) * 0.2))
+                )
+                removable[i] = (path, bool(intel.get("is_trash")), shot["duration"], _vis_q)
             dropped = set()
             exchange_by_source = {}
             for i in repeated_speech:
-                path, _, duration = removable[i]
+                path, _, duration, _ = removable[i]
                 exchange_by_source.setdefault(path, []).append(duration)
             exchange_budget = sum(
                 sum(sorted(durations, reverse=True)[:max(0, counts[path] - 3)])
@@ -2655,13 +2660,14 @@ def build_longform_timeline_plan(
                     (1 if j in repeated_speech else
                      2 if broll_seconds - removable[j][2] < broll_floor else 0),
                     1 if counts[removable[j][0]] <= 1 else 0,
+                    (round(removable[j][3], 1) if eff_target <= 68.0 else 0.0),
                     following[j] - previous[j],
                     -phase_sizes[phase_by_index[j]],
                     -counts[removable[j][0]],
                     -removable[j][2],
                     j,
                 ))
-                path, _, duration = removable.pop(i)
+                path, _, duration, _ = removable.pop(i)
                 if total - duration < eff_target - tolerance:
                     continue
                 if i in repeated_speech:
@@ -4219,9 +4225,17 @@ def generate_longform_chapter_script(
     if str(content_vibe or "").strip() not in ("retro_nostalgia", "cinematic_deep", "couple_podcast", "docu_natgeo"):
         extra_teaser_rules += (
             "- 3-ACT VIRAL RETENTION ARCHITECTURE (0 lượt AI phụ — BẮT BUỘC):\n"
-            "  1) **0–3.5s Hook (`overview_narration`):** Tối đa 14 từ, mở bằng Pattern Interrupt (đối lập mạnh, tuyên bố gắt hoặc câu hỏi chia phe bám chi tiết THẬT ở cao trào). TUYỆT ĐỐI KHÔNG chào hỏi ở 0–3.5s (chào hội chỉ đặt ở đầu Chương 1).\n"
-            "  2) **Micro-Cliffhanger cuối mỗi chương (trừ chương cuối):** CẤM câu sáo rỗng kiểu 'bất ngờ thật sự nằm ở...' hay 'chưa dừng lại ở đó'; bắt buộc gọi đích danh 1 mốc CỤ THỂ của chặng sau (giờ giấc, món đồ, trò chơi, phản ứng nhân vật) trong 6–10 từ gọn.\n"
-            "  3) **Callback Payoff 8 giây cuối:** Câu kết bắt buộc trả lời/callback trực tiếp câu hỏi hoặc kèo đã gieo ở 0–3.5s + chốt 1 câu mời bình luận tự nhiên theo đúng vibe.\n"
+            "  1) **0–3.5s Hook (`overview_narration`):** Tối đa 14 từ, mở bằng Pattern Interrupt (đối lập mạnh, tự trào sắc hoặc tình huống oái oăm bám chi tiết THẬT ở cao trào). TUYỆT ĐỐI KHÔNG chào hỏi ở 0–3.5s (chào hội chỉ đặt ở đầu Chương 1).\n"
+            "  2) **Natural Micro-Transitions cuối mỗi chương (trừ chương cuối):** CẤM câu sáo rỗng kiểu 'bất ngờ thật sự nằm ở...' hay 'chưa dừng lại ở đó'; nối nhẹ bằng 6–10 từ duyên dáng gọi đích danh 1 chi tiết/mốc THẬT sắp tới.\n"
+            "  3) **Callback Payoff 8 giây cuối:** Câu kết bắt buộc trả lời/callback trực tiếp tình huống hoặc câu mở ở 0–3.5s bằng tiếng cười hoặc sự ấm áp tự nhiên (TUYỆT ĐỐI KHÔNG ép câu hỏi chia phe giả tạo kiểu 'còn bạn chọn phe nào?' hay 'comment bên dưới').\n"
+            "- CHUẨN KHÁN GIẢ KHÓ TÍNH (DUYÊN, ĐỜI THƯỜNG, KHÔNG GỒNG — ANTI-CRINGE):\n"
+            "  * **CẤM tả lại đồ vật hiển nhiên trong hình** (ví dụ cấm: 'áo quần treo một góc', 'mặt bàn trắng bày kín đồ', 'đường cây xanh mát rượi', 'người ngồi kín giường'). Thay vào đó hãy nói **ý ngầm / nỗi lòng / pha cà khịa duyên dáng** đằng sau khung hình.\n"
+            "  * **CẤM văn mẫu AI & sáo rỗng:** 'chấm X điểm', 'phe phản biện', 'bằng chứng sống', 'chốt lại nha', 'còn bạn chọn phe nào?', 'ai đồng ý comment', 'không thể tin được', 'cực kỳ mãn nhãn'.\n"
+            "  * Câu ngắn gọn **6–13 từ**, nhịp tự nhiên như bạn thân ngồi xem lại clip rồi trêu nhau; ưu tiên đối lập hài hước (lúc lên đồ vs lúc tàn tiệc, hẹn giờ vs thực tế, mặt tỉnh bơ vs bên trong rén ngang), chừa khoảng thở cho tiếng cười và không khí thật.\n"
+        )
+    if float(total_dur or 0.0) <= 68.0:
+        extra_teaser_rules += (
+            "- CHẾ ĐỘ CÔ ĐỌNG 1 PHÚT (<= 68s): Video chỉ ~1 phút — MỌI câu thoại phải có độ mặn, duyên hoặc cảm xúc thật; cắt sạch câu đệm kể lể, không lặp ý, để lại khoảng thở cho tiếng cười hiện trường.\n"
         )
     try:
         intel_summary = plan.get("media_intel_summary") or []
@@ -4269,8 +4283,8 @@ def generate_longform_chapter_script(
             "Ví dụ gu chuẩn: 'Khoan đã, nhìn kỹ góc bên phải xem có gì sai sai không nha.'\n"
         ),
         "pov_comedy": (
-            "- DNA VĂN PHONG POV HÀI HƯỚC: Tự trào duyên dáng, so sánh dí dỏm giữa kỳ vọng và thực tế, câu ngắn gãy gọn có điểm rơi gây cười. "
-            "Ví dụ gu chuẩn: 'Lúc lên kế hoạch thì thơ mộng lắm, tới nơi mưa tạt ướt nhẹp vẫn ráng cười chụp hình.'\n"
+            "- DNA VĂN PHONG POV HÀI HƯỚC: Tự trào duyên, mặn mà, không gồng, không làm lố; nói tỉnh bơ (deadpan) kiểu bạn thân trêu nhau rồi đặt cú twist so sánh kỳ vọng với thực tế, câu ngắn gãy gọn có điểm rơi gây cười thật. "
+            "Ví dụ gu chuẩn: 'Hẹn nhau đi cho sang, tới nơi đứa nào cũng bận cứu cái nết mình trước.'\n"
         ),
         "outdoor_picnic": (
             "- DNA VĂN PHONG DÃ NGOẠI / NGOÀI TRỜI: Mộc mạc, gần gũi thiên nhiên, nhấn vào cảm giác gió, nắng, tiếng mưa, không khí thật của khung hình, tránh khoa trương. "
@@ -8511,6 +8525,21 @@ def _build_chat_duo_events(
     return events
 
 
+def _select_condensed_photo_cards(
+    cards: list[dict[str, Any]] | None,
+    total_dur: float,
+) -> list[dict[str, Any]]:
+    """Keep photo overlays editorial on <=68s videos by sampling up to 4 evenly spaced cards."""
+    items = list(cards or [])
+    if not items:
+        return []
+    if float(total_dur or 0.0) <= 68.0 and len(items) > 4:
+        n = len(items)
+        indices = [round(i * (n - 1) / 3) for i in range(4)]
+        return [items[idx] for idx in indices]
+    return items[:8]
+
+
 def render_vlog_remotion_overlays(
     plan: dict[str, Any],
     chapter_script: dict[str, Any],
@@ -9175,6 +9204,9 @@ def render_vlog_remotion_overlays(
         if "max_dir_stickers" in _vibe_sig:
             _dir_stk_cap = min(_dir_stk_cap, int(_vibe_sig["max_dir_stickers"]))
         _dir_pop_cap = 0 if _vibe_sig.get("suppress_pop_text") else {"off": 0, "auto": 8, "rich": 14}.get(_rp_mode, 8)
+        if total_dur <= 68.0:
+            _dir_stk_cap = min(_dir_stk_cap, 10)
+            _dir_pop_cap = min(_dir_pop_cap, 4)
         _dir_stk_gap = 2.0 if stk_mode == "meme" else (2.8 if stk_mode == "rich" else 4.2)
         _dir_pop_gap = 2.6 if _rp_mode == "rich" else 4.4
         _last_dir_stk_t = -99.0
@@ -9187,10 +9219,16 @@ def render_vlog_remotion_overlays(
         _hi_t = min(main_en - 3.0, total_dur - 4.5)
         _lo_t = main_st + 2.5
         # Pre-compute manual photo_cards slots so director pop_text & special FX never collide with them
-        _pc_enabled_pre = [
+        _pc_enabled_pre = _select_condensed_photo_cards([
             pc for pc in (photo_cards or [])
-            if isinstance(pc, dict) and pc.get("enabled", True) and not pc.get("use_as_ending")
-        ]
+            if isinstance(pc, dict)
+            and pc.get("enabled", True)
+            and str(pc.get("filename") or "").strip()
+            and not (
+                bool(pc.get("use_as_ending"))
+                and not (str(pc.get("timing_mode") or "").strip().lower() == "at_sec" and pc.get("at_sec") not in (None, ""))
+            )
+        ], total_dur)
         _pc_reserved: list[tuple[float, float]] = []
         _pc_precomputed_times: dict[int, float] = {}
         _pc_tmp_blocked = list(card_blocked)
@@ -9336,6 +9374,8 @@ def render_vlog_remotion_overlays(
     _creative_fx_rendered = 0
     _serious_fx = bool(_RAW_POP_SERIOUS_RE.search(str(vd.get("content_vibe") or "")))
     _special_fx_cap = (max(8, min(14, int(round(total_dur / 12.0)))) if stk_mode in ("rich", "meme") else 7) if not _serious_fx else 4
+    if total_dur <= 68.0:
+        _special_fx_cap = min(_special_fx_cap, 4)
     _special_fx_min_gap = 7.5 if (not _serious_fx and stk_mode in ("rich", "meme")) else 10.0
     _fx_hi = min(main_en - 4.0, total_dur - 5.5)
     _fx_lo = main_st + 3.5
@@ -9742,7 +9782,7 @@ def render_vlog_remotion_overlays(
 
     # 3e. Manual per-project photo cards (Polaroid / PiP / Film / Tabloid / SSR / Wanted) — fail-soft, no full-frame overlay
     _photo_cards_rendered = 0
-    _enabled_photos = [
+    _enabled_photos = _select_condensed_photo_cards([
         pc for pc in (photo_cards or [])
         if isinstance(pc, dict)
         and pc.get("enabled", True)
@@ -9751,7 +9791,7 @@ def render_vlog_remotion_overlays(
             bool(pc.get("use_as_ending"))
             and not (str(pc.get("timing_mode") or "").strip().lower() == "at_sec" and pc.get("at_sec") not in (None, ""))
         )
-    ]
+    ], total_dur)
     if _enabled_photos and photo_cards_dir and Path(photo_cards_dir).is_dir():
         _pc_dir = Path(photo_cards_dir)
         _safe_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", _pc_dir.parent.parent.name or "proj")[:48]
@@ -9761,7 +9801,7 @@ def render_vlog_remotion_overlays(
         _span_pc = max(1.0, _fx_hi - _fx_lo)
         _pc_prev_frame = ""
         _pc_seed = str(chapter_script.get("video_title") or "")
-        for _pi, _pc in enumerate(_enabled_photos[:8]):
+        for _pi, _pc in enumerate(_enabled_photos):
             _fn = Path(str(_pc.get("filename") or "")).name
             _src_img = _pc_dir / _fn
             if not _src_img.is_file():
