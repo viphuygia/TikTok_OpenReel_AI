@@ -3037,7 +3037,14 @@ def build_longform_timeline_plan(
             ov_target = max(3.5, min(7.0, float(overview_duration_sec or 5.0)))
             if float(target_shot_sec or 5.0) <= 3.5:
                 ov_target = min(ov_target, 3.6)
-            n_ov = min(len(segments), max(3, min(4, int(round(ov_target / 1.35)))))
+            _is_rapid_hook_vibe = str(content_vibe or "").strip().lower() in (
+                "pov_comedy", "vlog_genz", "couple_debate",
+            )
+            if _is_rapid_hook_vibe and len(segments) >= 5:
+                ov_target = min(ov_target, 3.2)
+                n_ov = min(len(segments), 5)
+            else:
+                n_ov = min(len(segments), max(3, min(4, int(round(ov_target / 1.35)))))
             ov_per = round(ov_target / max(1, n_ov), 2)
             bucket_n = len(segments) / float(max(1, n_ov))
             ov_picks = []
@@ -3083,11 +3090,14 @@ def build_longform_timeline_plan(
                     is_climax_pick = False
                 best_seg = segments[cand_idxs[0]]
                 best_score = -1.0
+                _want_face_all = str(content_vibe or "").strip().lower() in (
+                    "pov_comedy", "vlog_genz", "couple_debate",
+                )
                 for j in cand_idxs:
                     cs = segments[j]
                     c_st = float(cs.get("start") or 0.0) + min(0.5, float(cs.get("duration") or 1.0) * 0.2)
                     bonus_sp = 6.0 if cs.get("has_speech") else 0.0
-                    bonus_face = _score_frame_has_face(str(cs.get("abs_path") or ""), c_st) if is_climax_pick else 0.0
+                    bonus_face = _score_frame_has_face(str(cs.get("abs_path") or ""), c_st) if (is_climax_pick or _want_face_all) else 0.0
                     pen_dup = -25.0 if str(cs.get("abs_path") or "") in _used_ov_paths else 0.0
                     sc_v = _get_seg_vis_score(cs, c_st) + bonus_sp + bonus_face + pen_dup
                     if sc_v > best_score:
@@ -6371,6 +6381,48 @@ def _normalize_sentence_tempo_pcm(
         return pcm_1d
 
 
+def _apply_emotion_prosody_pcm(
+    pcm_1d: Any,
+    sr: int,
+    emotion: str,
+    *,
+    is_deadpan: bool = False,
+) -> Any:
+    """Apply subtle pitch+cadence inflection via FFmpeg asetrate+aresample+atempo (cue_version: 67)."""
+    if sr <= 0 or len(pcm_1d) < 600:
+        return pcm_1d
+    emo = str(emotion or "").strip().lower()
+    if is_deadpan or emo == "sigh":
+        pitch = 0.972
+    elif emo in ("excited", "surprised"):
+        pitch = 1.032
+    elif emo == "amused":
+        pitch = 1.018
+    else:
+        return pcm_1d
+    try:
+        ffmpeg_bin = find_binary("ffmpeg")
+        if not ffmpeg_bin:
+            return pcm_1d
+        inv_tempo = max(0.85, min(1.18, 1.0 / pitch))
+        af_str = f"asetrate={int(round(sr * pitch))},aresample={int(sr)},atempo={inv_tempo:.4f}"
+        with tempfile.TemporaryDirectory(prefix="prosody-") as td:
+            src_w = Path(td) / "in.wav"
+            dst_w = Path(td) / "out.wav"
+            sf.write(str(src_w), pcm_1d, int(sr), subtype="PCM_16")
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                 "-i", str(src_w), "-af", af_str,
+                 "-ar", str(int(sr)), "-ac", "1", "-c:a", "pcm_s16le", str(dst_w)],
+                check=True, timeout=20,
+            )
+            out_pcm, _ = sf.read(str(dst_w), dtype="float32")
+            out_1d = np.asarray(out_pcm, dtype=np.float32).reshape(-1)
+            return out_1d if len(out_1d) >= 300 else pcm_1d
+    except Exception:
+        return pcm_1d
+
+
 def build_longform_voice_and_srt(
     chapter_script: dict[str, Any],
     plan: dict[str, Any],
@@ -7055,6 +7107,9 @@ def build_longform_voice_and_srt(
                                         pcm_1d, int(p_sr), s_speak,
                                         target_wps=4.60,
                                     )
+                            pcm_1d = _apply_emotion_prosody_pcm(
+                                pcm_1d, int(p_sr), sentence_emotion, is_deadpan=_is_deadpan_spk,
+                            )
                             if preset_2 is not None or slot_cfgs[use_slot]["engine"] == "f5_tts":
                                 pcm_1d = _match_voice_rms(pcm_1d)
                             if sentence_cache is not None:
@@ -7704,13 +7759,16 @@ def build_longform_voice_and_srt(
             "dramatic_boom", "clock_tick", "camera_shutter", "sparkle_chime",
             "heartbeat_low", "riser_short", "snap_finger", "bubble_pop", "pop", "ding",
             "notification", "swoosh_soft", "whoosh", "coin_clink", "bass_drop_soft", "typewriter_tick",
+            "sad_trombone", "rimshot", "bruh_drop", "gasp_pop",
+            "cash_register", "tape_rewind", "whoosh_impact",
         }
+        _sfx_min_gap = 1.2 if (total_dur <= 68.0 and not _dc_calm) else 1.8
         _dc_sfx_i = 0
         for _dc_s in director_cues:
             _t_sfx = round(max(0.5, min(total_dur - 0.6, float(_dc_s.get("at_sec") or 0.0) + 0.03)), 2)
             _exp_sfx = str(_dc_s.get("sfx_mood") or "").strip().lower()
             if _dc_s.get("mood_meter") and not _dc_calm:
-                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.8 for ev in sfx_events):
+                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < _sfx_min_gap for ev in sfx_events):
                     sfx_events.append({
                         "chapter_index": int(_dc_s.get("chapter_index") or 1),
                         "time_sec": _t_sfx,
@@ -7719,16 +7777,16 @@ def build_longform_voice_and_srt(
                         "ui_fx": True,
                     })
             elif _exp_sfx in _allowed_explicit_sfx and not (_dc_calm and _exp_sfx not in ("swoosh_soft", "camera_shutter", "typewriter_tick")):
-                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.8 for ev in sfx_events):
+                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < _sfx_min_gap for ev in sfx_events):
                     sfx_events.append({
                         "chapter_index": int(_dc_s.get("chapter_index") or 1),
                         "time_sec": _t_sfx,
                         "sfx": _exp_sfx,
-                        "gain": _dc_max_gain,
+                        "gain": min(0.28, _dc_max_gain),
                         "ui_fx": True,
                     })
             elif _dc_s.get("pop_text"):
-                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < 1.8 for ev in sfx_events):
+                if not any(abs(float(ev.get("time_sec") or -99.0) - _t_sfx) < _sfx_min_gap for ev in sfx_events):
                     sfx_events.append({
                         "chapter_index": int(_dc_s.get("chapter_index") or 1),
                         "time_sec": _t_sfx,
@@ -10215,12 +10273,102 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
+    # 3f. After-Effects Motion Engine (cue_version: 67): Freeze-Frame Subject Pop-Out + Face-Tracked Callouts
+    _popouts_rendered = 0
+    _face_callouts_rendered = 0
+    if not _serious_fx and stk_mode in ("rich", "meme"):
+        try:
+            import ae_motion_fx as _ae_fx
+            _ae_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", out_dir.parent.name or "proj")[:48]
+            _ae_pub_dir = DIR_REMOTION / "public" / "_ae_popouts_tmp" / _ae_bucket
+            _ae_popouts = _ae_fx.extract_subject_popout_assets(
+                plan, chapter_script, out_dir / "_ae_popouts",
+                max_popouts=2, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
+            )
+            if _ae_popouts:
+                _ae_pub_dir.mkdir(parents=True, exist_ok=True)
+            for _ppi, _pp in enumerate(_ae_popouts):
+                _pt_t = float(_pp["at_sec"])
+                _pt_dur = float(_pp["duration_sec"])
+                if not _can_place_special(_pt_t, _pt_dur):
+                    continue
+                _bg_src = Path(_pp["bg_path"])
+                _fg_src = Path(_pp["fg_path"])
+                if not (_bg_src.is_file() and _fg_src.is_file()):
+                    continue
+                _bg_dst = _ae_pub_dir / _bg_src.name
+                _fg_dst = _ae_pub_dir / _fg_src.name
+                shutil.copy2(_bg_src, _bg_dst)
+                shutil.copy2(_fg_src, _fg_dst)
+                _b_len = len(overlays)
+                _render_one(
+                    "VlogSubjectPopout",
+                    {
+                        "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                        "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                        "headline": str(_pp.get("headline") or "PLOT TWIST!"),
+                        "sublabel": str(_pp.get("sublabel") or "FRAME FREEZE"),
+                        "accentColor": accent_color,
+                        "durationSec": _pt_dur,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                        "ui_v": 1,
+                    },
+                    f"ae_popout_{_ppi + 1:02d}.webm", _pt_t, _pt_dur,
+                )
+                if len(overlays) > _b_len:
+                    _popouts_rendered += 1
+                    _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+            # Face-tracked motion callouts (up to 2 per video on active talking clips)
+            _fc_labels = [("Ủa gì vậy?", "BIỂU CẢM ĐẮT"), ("Tâm điểm!", "CAMERA LOCK"), ("Căng rồi!", "REAL REACTION")]
+            _fc_clips = [
+                cl for cl in ((plan or {}).get("clips") or [])
+                if isinstance(cl, dict) and not cl.get("is_overview") and cl.get("abs_path")
+                and (float(cl.get("timeline_end") or 0.0) - float(cl.get("timeline_start") or 0.0)) >= 1.8
+            ]
+            for _fci, _fcl in enumerate(_fc_clips):
+                if _face_callouts_rendered >= 2:
+                    break
+                _ft_st = round(float(_fcl.get("timeline_start") or 0.0) + 0.15, 2)
+                _ft_dur = round(min(2.2, max(1.5, float(_fcl.get("timeline_end") or 0.0) - _ft_st - 0.15)), 2)
+                if _ft_st < _fx_lo or _ft_st + _ft_dur > _fx_hi:
+                    continue
+                if not _can_place_special(_ft_st, _ft_dur):
+                    continue
+                _track_pts = _ae_fx.track_face_callout_keyframes(
+                    str(_fcl["abs_path"]), float(_fcl.get("start") or 0.0) + 0.15, _ft_dur,
+                )
+                if not _track_pts:
+                    continue
+                _fc_lbl, _fc_sub = _fc_labels[_fci % len(_fc_labels)]
+                _b_len = len(overlays)
+                _render_one(
+                    "VlogStickerOverlay",
+                    {
+                        "reactionSrc": "", "motion": "", "micro": False,
+                        "emoji": "💭", "label": _fc_lbl, "sublabel": _fc_sub,
+                        "position": "top-left", "variant": "face_callout",
+                        "trackPoints": _track_pts,
+                        "targetX": _track_pts[0]["x"], "targetY": _track_pts[0]["y"],
+                        "showArrow": True, "accentColor": accent_color,
+                        "durationSec": _ft_dur, "width": ov_w, "height": ov_h,
+                        "aspectRatio": aspect_ratio, "ui_v": 17,
+                    },
+                    f"ae_face_callout_{_face_callouts_rendered + 1:02d}.webm", _ft_st, _ft_dur,
+                )
+                if len(overlays) > _b_len:
+                    _face_callouts_rendered += 1
+                    _special_blocked.append((_ft_st, _ft_st + _ft_dur))
+        except Exception:
+            pass
+
     if isinstance(director_stats, dict):
         director_stats.update({
             "stickers_rendered": _dir_stickers_rendered,
             "pops_rendered": _dir_pops_rendered,
             "creative_fx_count": _creative_fx_rendered,
             "photo_cards_rendered": _photo_cards_rendered,
+            "popouts_rendered": _popouts_rendered,
+            "face_callouts_rendered": _face_callouts_rendered,
         })
 
     # 4. Speaker stickers independent of scene sticker density (only gated by speaker_badge_style != "off").
@@ -10289,6 +10437,7 @@ def render_vlog_remotion_overlays(
             _, _, color_a, color_b = _resolve_speaker_b_palette(
                 "", accent_color, str(vd.get("secondary_accent_color") or ""),
             )
+            _cast_colors = (color_a, color_b, "#34D399", "#FB7185")
             turn_windows = _speaker_turn_sticker_windows(plan, speaker_windows, moments, side_blocked=speaker_card_blocked)
             for slot, windows in turn_windows.items():
                 if windows:
@@ -10297,7 +10446,7 @@ def render_vlog_remotion_overlays(
                         "VlogSpeakerBadge",
                         {
                             "name": names[slot], **vis_pair[slot], "badgeStyle": slot_turn_style,
-                            "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
+                            "side": ("left", "right")[slot % 2], "accentColor": _cast_colors[slot % 4],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
                             "ui_v": 11,
                         },
@@ -10318,7 +10467,7 @@ def render_vlog_remotion_overlays(
                     {
                         "name": names[slot], "emoji": "🎙️",
                         **vis_pair[slot], "badgeStyle": evt_moment_style, "side": ("left", "right")[slot % 2],
-                        "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
+                        "accentColor": _cast_colors[slot % 4], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
                         "ui_v": 11,
                         **({"reactionSticker": reaction} if reaction else {}),

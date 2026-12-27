@@ -71,7 +71,14 @@ export type VlogStickerVariant =
   | 'context_note'
   | 'reaction_bubble'
   | 'rating_card'
-  | 'social_toast';
+  | 'social_toast'
+  | 'face_callout';
+
+export type VlogStickerTrackPoint = {
+  t: number;
+  x: number;
+  y: number;
+};
 
 export type VlogStickerProps = {
   reactionSrc?: string;
@@ -81,6 +88,7 @@ export type VlogStickerProps = {
   photoAspect?: number;
   motion?: string;
   micro?: boolean;
+  trackPoints?: VlogStickerTrackPoint[];
   emoji: string;
   label: string;
   sublabel?: string;
@@ -165,6 +173,18 @@ export type VlogStakesTrackerProps = {
   valueText: string;
   prevPct: number;
   targetPct: number;
+  accentColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogSubjectPopoutProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  sublabel?: string;
   accentColor?: string;
   durationSec?: number;
   width?: number;

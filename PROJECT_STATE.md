@@ -10,7 +10,25 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Bùng Nổ Hook 60s + Studio Broadcast Voice Polish + Mở Khóa 1.000+ Sticker & Ảnh (`cue_version: 66`)**: Nâng cấp chuỗi FFmpeg master giọng đọc `STUDIO_VOICE_MASTER_AF` (+1.8dB ấm 220Hz, +1.4dB rõ chữ 3.1kHz, de-ess -2.4dB @ 6.8kHz, limiter 0.86); thêm `build_viral_60s_hook_overrides()` và nút 1 chạm **`🔥 Bùng Nổ 60s Hook`** trong `#auto-pipeline-modal` mở khóa trọn bộ 502 animated stickers + 500 Lottie + photo cards + Stakes Tracker + Social Toasts + Snap-Zoom + SFX + mục tiêu 60s; thêm cảnh báo gợi ý khi `Lời AI` thấp hơn mốc tham khảo (`flexible`).
+> **Cập nhật lần cuối:** 2026-12-27 · **After-Effects Motion Engine (`cue_version: 67`)**: Thêm module local `scripts/ae_motion_fx.py` (tách nền chủ thể bằng `sticker_background.cutout(..., mode="ai")` + bám mặt Haar cascade mượt), component Remotion `VlogSubjectPopout.tsx` (Freeze-Frame Pop-Out + chữ khổng lồ nằm sau chủ thể) và biến thể `face_callout` trong `VlogStickerOverlay.tsx` (`ui_v: 17`); thêm Rapid 3s Beat-Sync Montage Hook (5 cắt ưu tiên mặt người), biến thiên cao độ giọng theo cảm xúc `_apply_emotion_prosody_pcm`, mở khóa trọn bộ 28 SFX (`_sfx_min_gap = 1.2s` cho clip hài `<= 68s`), nhận diện màu riêng 4 nhân vật `(color_a, color_b, #34D399, #FB7185)` và từ điển slang TikTok Việt cho phụ đề song ngữ Anh–Việt.
+
+---
+
+## After-Effects Motion Engine (`cue_version: 67`)
+
+- **Tách chủ thể Freeze-Frame & Bám mặt local (`scripts/ae_motion_fx.py`):**
+  - `extract_subject_popout_assets()`: chọn tối đa 2 khung đẹp nhất (`25%–85%`, ưu tiên có mặt người, cách nhau `>= 16s`), tách nền local bằng `sticker_background.cutout(..., mode="ai")` (kiểm định alpha coverage `6%–78%`, fail-soft).
+  - `track_face_callout_keyframes()`: bám mặt Haar cascade (OpenCV `5.1.0`), làm mượt EMA và kẹp biên an toàn `[14..86]`, `[14..78]`.
+- **Remotion AE Components (`remotion_studio/src/`):**
+  - `VlogSubjectPopout.tsx`: nền đông cứng mờ dần → typography khổng lồ lao ra **sau** chủ thể → cutout nhân vật viền die-cut trắng bật lên `1.15x` + flash shutter + tem góc `FRAME FREEZE`.
+  - `VlogStickerOverlay.tsx` (`ui_v: 17`): thêm `variant: "face_callout"` bám theo `trackPoints` kèm đường cong mũi tên + vòng khóa tâm điểm + bong bóng nội tâm.
+- **Độ mượt âm thanh, Hook & Bản địa hóa (`scripts/longform_vlog.py`, `scripts/style_dna.py`, `scripts/webapp/app.py`):**
+  - `_apply_emotion_prosody_pcm()`: FFmpeg `asetrate+aresample+atempo` (`excited/surprised: 1.032`, `amused: 1.018`, `sigh/deadpan: 0.972`) sau chuẩn hóa tempo.
+  - Mở khóa đủ 28 SFX trong `_allowed_explicit_sfx`, siết `_sfx_min_gap = 1.2s` cho clip hài `<= 68s` và kẹp `gain <= 0.28` cho `ui_fx` để qua cổng `_filter_longform_sfx`.
+  - Hook 3s `trailer_montage` nâng lên **5 cắt nhanh** (`<= 3.2s`) và ưu tiên khuôn mặt trên toàn bộ các cắt mở màn cho `pov_comedy`/`vlog_genz`/`couple_debate`.
+  - Nhận diện **4 màu nhân vật riêng biệt** `(color_a, color_b, #34D399, #FB7185)` trong `VlogSpeakerBadge`.
+  - Từ điển slang TikTok Việt (*hết cứu, tới công chuyện, keo lỳ, báo thủ, đỉnh nóc kịch trần, gánh còng lưng, bốc phốt, xả vai...*) trong `translate_srt_lines_to_english()`.
+  - Tăng `cue_version: 66 → 67`.
 
 ---
 

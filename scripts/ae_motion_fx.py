@@ -1,0 +1,344 @@
+"""After-Effects-grade local motion helpers for TikTok OpenReel AI (cue_version: 67).
+
+Provides two fail-soft, fully local utilities:
+1. extract_subject_popout_assets(): Freeze-frame subject cutout + blurred background pair
+   using the existing local `sticker_background.cutout(..., mode="ai")` engine.
+2. track_face_callout_keyframes(): Lightweight OpenCV Haar face tracking returning smoothed
+   percentage keyframes `[{"t": 0.0..1.0, "x": 14..86, "y": 14..78}, ...]`.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+_FACE_CASCADE_CACHE: Any = None
+_FACE_CASCADE_TRIED = False
+
+_POPOUT_VIBES = {
+    "pov_comedy",
+    "vlog_genz",
+    "couple_debate",
+    "creative_internet",
+    "movie_recap",
+    "detective_mystery",
+    "food_cafe",
+    "travel_vlog",
+    "rpg_quest",
+}
+
+
+def _get_face_cascade() -> Any:
+    global _FACE_CASCADE_CACHE, _FACE_CASCADE_TRIED
+    if _FACE_CASCADE_TRIED:
+        return _FACE_CASCADE_CACHE
+    _FACE_CASCADE_TRIED = True
+    try:
+        import cv2
+
+        xml_p = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        cas = cv2.CascadeClassifier(xml_p)
+        _FACE_CASCADE_CACHE = cas if not cas.empty() else None
+    except Exception:
+        _FACE_CASCADE_CACHE = None
+    return _FACE_CASCADE_CACHE
+
+
+def _read_video_frame_rgb(abs_path: str, time_sec: float, max_dim: int = 1280) -> Any | None:
+    """Decode a single BGR->RGB frame at time_sec using OpenCV, scaled to max_dim."""
+    if not abs_path or not Path(abs_path).is_file():
+        return None
+    try:
+        import cv2
+
+        cap = cv2.VideoCapture(str(abs_path))
+        if not cap.isOpened():
+            return None
+        try:
+            cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, float(time_sec)) * 1000.0)
+            ok, frame = cap.read()
+            if not ok or frame is None or frame.size == 0:
+                return None
+            h, w = frame.shape[:2]
+            scale = min(1.0, float(max_dim) / float(max(w, h, 1)))
+            if scale < 0.999:
+                frame = cv2.resize(
+                    frame,
+                    (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+                    interpolation=cv2.INTER_AREA,
+                )
+            return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        finally:
+            cap.release()
+    except Exception:
+        return None
+
+
+def _count_faces(rgb_img: Any) -> int:
+    cas = _get_face_cascade()
+    if cas is None or rgb_img is None:
+        return 0
+    try:
+        import cv2
+
+        h, w = rgb_img.shape[:2]
+        scale = min(1.0, 480.0 / float(max(w, h, 1)))
+        small = cv2.resize(rgb_img, (max(1, int(w * scale)), max(1, int(h * scale)))) if scale < 0.99 else rgb_img
+        gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
+        faces = cas.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=4, minSize=(32, 32))
+        return int(len(faces)) if faces is not None else 0
+    except Exception:
+        return 0
+
+
+def _clean_popout_headline(raw_text: str, fallback: str = "TÂM ĐIỂM") -> str:
+    txt = re.sub(r"\[[^\]]*\]", "", str(raw_text or "")).strip()
+    txt = re.sub(r"^\s*\d+[hH]?\s*[:\-·]?\s*", "", txt).strip()
+    txt = re.sub(r"[.!?,;:\"'`~()]+", " ", txt)
+    words = [w for w in txt.split() if w]
+    if not words:
+        return fallback
+    return " ".join(words[:4]).upper()[:26]
+
+
+def _pick_headline_for_time(chapter_script: dict[str, Any] | None, t_sec: float, fallback_idx: int) -> str:
+    defaults = ("CẢNH ĐẮT GIÁ", "PLOT TWIST!", "CHẤN ĐỘNG!", "ĐỈNH NÓC!")
+    fallback = defaults[fallback_idx % len(defaults)]
+    if not isinstance(chapter_script, dict):
+        return fallback
+    chapters = chapter_script.get("chapters") or []
+    for ch in chapters:
+        if not isinstance(ch, dict):
+            continue
+        st = float(ch.get("start_sec") or 0.0)
+        en = float(ch.get("end_sec") or 0.0)
+        if st - 0.5 <= t_sec <= en + 0.5:
+            # Prefer a punchy short highlight line over chapter title
+            title = str(ch.get("chapter_title") or ch.get("title") or "").strip()
+            cleaned = _clean_popout_headline(title, fallback=fallback)
+            if len(cleaned) >= 4:
+                return cleaned
+    return _clean_popout_headline(str(chapter_script.get("video_title") or ""), fallback=fallback)
+
+
+def extract_subject_popout_assets(
+    plan: dict[str, Any],
+    chapter_script: dict[str, Any] | None,
+    out_dir: Path,
+    *,
+    max_popouts: int = 2,
+    content_vibe: str = "pov_comedy",
+    min_gap_sec: float = 16.0,
+    duration_sec: float = 1.65,
+    mode: str = "ai",
+) -> list[dict[str, Any]]:
+    """Extract freeze-frame bg/fg cutout pairs for VlogSubjectPopout (fail-soft).
+
+    Returns list of dicts:
+      {
+        "at_sec": float,
+        "duration_sec": float,
+        "bg_path": Path,
+        "fg_path": Path,
+        "headline": str,
+        "sublabel": str,
+        "aspect": float,
+      }
+    """
+    vibe_k = str(content_vibe or "").strip().lower()
+    if max_popouts <= 0 or (vibe_k and vibe_k not in _POPOUT_VIBES):
+        return []
+    clips = [c for c in ((plan or {}).get("clips") or []) if isinstance(c, dict) and c.get("abs_path")]
+    if not clips:
+        return []
+    total_dur = float((plan or {}).get("total_duration") or 0.0)
+    if total_dur <= 12.0:
+        return []
+
+    lo_t = total_dur * 0.25
+    hi_t = total_dur * 0.85
+
+    # Gather candidate moments inside 25%-85% band, skipping overview & very short cuts
+    candidates: list[dict[str, Any]] = []
+    for cl in clips:
+        if cl.get("is_overview"):
+            continue
+        t_st = float(cl.get("timeline_start") or 0.0)
+        t_en = float(cl.get("timeline_end") or t_st)
+        c_dur = t_en - t_st
+        if c_dur < 1.25:
+            continue
+        mid_t = t_st + c_dur * 0.42
+        if mid_t < lo_t or mid_t + duration_sec > min(hi_t + 1.0, total_dur - 2.0):
+            continue
+        src_t = float(cl.get("start") or 0.0) + c_dur * 0.42
+        candidates.append(
+            {
+                "timeline_t": round(mid_t, 2),
+                "abs_path": str(cl["abs_path"]),
+                "src_t": round(src_t, 2),
+                "has_speech": bool(cl.get("has_speech")),
+                "golden": bool(cl.get("must_keep_golden")),
+            }
+        )
+    if not candidates:
+        return []
+
+    # Sample up to 10 evenly spread candidates for face detection to keep runtime fast
+    if len(candidates) > 10:
+        step = len(candidates) / 10.0
+        sampled = [candidates[min(len(candidates) - 1, int(i * step))] for i in range(10)]
+    else:
+        sampled = candidates
+
+    scored: list[tuple[float, dict[str, Any], Any]] = []
+    for cand in sampled:
+        rgb = _read_video_frame_rgb(cand["abs_path"], cand["src_t"], max_dim=1280)
+        if rgb is None:
+            continue
+        n_faces = _count_faces(rgb)
+        sc = (n_faces * 40.0) + (25.0 if cand["golden"] else 0.0) + (10.0 if cand["has_speech"] else 0.0)
+        if n_faces == 0:
+            # Prefer frames that at least have faces, keep slight fallback score
+            sc += 1.0
+        scored.append((sc, cand, rgb))
+
+    if not scored:
+        return []
+    scored.sort(key=lambda item: item[0], reverse=True)
+
+    try:
+        from PIL import Image
+        import numpy as np
+        import sticker_background as _sb
+    except Exception as exc:
+        log.warning("ae_motion_fx: cutout deps unavailable: %s", exc)
+        return []
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    results: list[dict[str, Any]] = []
+    picked_times: list[float] = []
+    for _sc, cand, rgb in scored:
+        if len(results) >= max_popouts:
+            break
+        t_cur = float(cand["timeline_t"])
+        if any(abs(t_cur - pt) < min_gap_sec for pt in picked_times):
+            continue
+        try:
+            pil_rgb = Image.fromarray(rgb, mode="RGB")
+            pil_rgba = pil_rgb.convert("RGBA")
+            fg_img, _info = _sb.cutout(pil_rgba, mode=mode)
+            alpha_arr = np.asarray(fg_img.getchannel("A"), dtype=np.float32)
+            cov = float((alpha_arr > 128.0).mean())
+            if cov < 0.06 or cov > 0.78:
+                log.info("ae_motion_fx: skip popout at %.2fs (alpha coverage=%.3f)", t_cur, cov)
+                continue
+            idx = len(results) + 1
+            bg_path = out_dir / f"popout_{idx:02d}_bg.jpg"
+            fg_path = out_dir / f"popout_{idx:02d}_fg.png"
+            pil_rgb.save(bg_path, format="JPEG", quality=88, optimize=True)
+            fg_img.save(fg_path, format="PNG", optimize=False)
+            w, h = pil_rgb.size
+            headline = _pick_headline_for_time(chapter_script, t_cur, len(results))
+            results.append(
+                {
+                    "at_sec": t_cur,
+                    "duration_sec": round(float(duration_sec), 2),
+                    "bg_path": bg_path,
+                    "fg_path": fg_path,
+                    "headline": headline,
+                    "sublabel": "FRAME FREEZE",
+                    "aspect": round(float(w) / float(max(1, h)), 4),
+                }
+            )
+            picked_times.append(t_cur)
+        except Exception as exc:
+            log.info("ae_motion_fx: cutout failed at %.2fs: %s", t_cur, exc)
+            continue
+
+    return results
+
+
+def track_face_callout_keyframes(
+    abs_path: str,
+    start_sec: float,
+    duration_sec: float,
+    *,
+    fps: int = 8,
+    max_width: int = 480,
+    min_detections: int = 3,
+) -> list[dict[str, float]]:
+    """Track largest frontal face across a clip slice using OpenCV Haar cascade.
+
+    Returns smoothed percentage keyframes `[{"t": 0..1, "x": 14..86, "y": 14..78}]`,
+    or `[]` when fewer than `min_detections` frames contain a face.
+    """
+    if not abs_path or not Path(abs_path).is_file() or duration_sec <= 0.25:
+        return []
+    cas = _get_face_cascade()
+    if cas is None:
+        return []
+    try:
+        import cv2
+    except Exception:
+        return []
+
+    raw_pts: list[tuple[float, float, float]] = []
+    n_steps = max(4, min(28, int(round(float(duration_sec) * max(2, fps)))))
+    cap = cv2.VideoCapture(str(abs_path))
+    if not cap.isOpened():
+        return []
+    try:
+        for i in range(n_steps):
+            t_norm = float(i) / float(max(1, n_steps - 1))
+            t_ms = max(0.0, (float(start_sec) + t_norm * float(duration_sec)) * 1000.0)
+            cap.set(cv2.CAP_PROP_POS_MSEC, t_ms)
+            ok, frame = cap.read()
+            if not ok or frame is None or frame.size == 0:
+                continue
+            h, w = frame.shape[:2]
+            scale = min(1.0, float(max_width) / float(max(w, h, 1)))
+            small = cv2.resize(frame, (max(1, int(w * scale)), max(1, int(h * scale)))) if scale < 0.99 else frame
+            sh, sw = small.shape[:2]
+            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            faces = cas.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=4, minSize=(26, 26))
+            if faces is None or len(faces) == 0:
+                continue
+            # Largest face by area
+            fx, fy, fw, fh = max(faces, key=lambda r: int(r[2]) * int(r[3]))
+            cx_pct = ((float(fx) + float(fw) * 0.5) / float(max(1, sw))) * 100.0
+            # Anchor callout slightly above head top
+            cy_pct = ((float(fy) + float(fh) * 0.14) / float(max(1, sh))) * 100.0
+            cx_pct = max(14.0, min(86.0, cx_pct))
+            cy_pct = max(14.0, min(78.0, cy_pct))
+            raw_pts.append((t_norm, cx_pct, cy_pct))
+    except Exception:
+        return []
+    finally:
+        cap.release()
+
+    if len(raw_pts) < max(1, min_detections):
+        return []
+
+    # Exponential moving average smoothing for steady After-Effects tracking feel
+    smoothed: list[dict[str, float]] = []
+    alpha = 0.42
+    sx, sy = raw_pts[0][1], raw_pts[0][2]
+    for idx, (tn, rx, ry) in enumerate(raw_pts):
+        if idx > 0:
+            sx = alpha * rx + (1.0 - alpha) * sx
+            sy = alpha * ry + (1.0 - alpha) * sy
+        smoothed.append(
+            {
+                "t": round(float(tn), 3),
+                "x": round(max(14.0, min(86.0, sx)), 2),
+                "y": round(max(14.0, min(78.0, sy)), 2),
+            }
+        )
+    return smoothed

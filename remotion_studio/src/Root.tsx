@@ -9,6 +9,7 @@ import { VlogStickerOverlay } from './templates/vlog/VlogStickerOverlay';
 import { VlogHookTitle } from './templates/vlog/VlogHookTitle';
 import { VlogSpeakerBadge } from './templates/vlog/VlogSpeakerBadge';
 import { VlogStakesTracker } from './templates/vlog/VlogStakesTracker';
+import { VlogSubjectPopout } from './templates/vlog/VlogSubjectPopout';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -18,6 +19,7 @@ import {
   VlogHookTitleProps,
   VlogSpeakerBadgeProps,
   VlogStakesTrackerProps,
+  VlogSubjectPopoutProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -250,6 +252,24 @@ export const RemotionRoot: React.FC = () => {
           durationSec: 2.8,
           aspectRatio: '16:9',
         } as VlogStakesTrackerProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogSubjectPopout"
+        component={VlogSubjectPopout}
+        durationInFrames={50}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'PLOT TWIST!',
+          sublabel: 'FRAME FREEZE',
+          accentColor: '#FACC15',
+          durationSec: 1.65,
+          aspectRatio: '16:9',
+        } as VlogSubjectPopoutProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

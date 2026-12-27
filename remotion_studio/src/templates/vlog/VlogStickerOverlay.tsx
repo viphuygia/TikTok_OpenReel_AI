@@ -9,6 +9,7 @@ loadProjectFonts();
 
 export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
   reactionSrc = '', photoSrc = '', photoSrc2 = '', photoFrame = 'polaroid', photoAspect = 0, motion = 'peek', micro = false,
+  trackPoints = [],
   emoji = '✨',
   label = 'KHOẢNH KHẮC',
   sublabel = '',
@@ -130,6 +131,121 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
               : { top: isLandscape ? 54 : '13%', right: isLandscape ? 60 : '14%' };
 
   const isLeft = position.includes('left');
+
+  if (variant === 'face_callout') {
+    const tNorm = frame / Math.max(1, durationInFrames - 1);
+    const pts = Array.isArray(trackPoints) && trackPoints.length >= 2
+      ? trackPoints
+      : [{ t: 0, x: Number(targetX ?? 52), y: Number(targetY ?? 36) }, { t: 1, x: Number(targetX ?? 52), y: Number(targetY ?? 36) }];
+    let ax = pts[0].x;
+    let ay = pts[0].y;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      if (tNorm >= p0.t && tNorm <= p1.t) {
+        const span = Math.max(0.0001, p1.t - p0.t);
+        const f = Math.max(0, Math.min(1, (tNorm - p0.t) / span));
+        ax = p0.x + (p1.x - p0.x) * f;
+        ay = p0.y + (p1.y - p0.y) * f;
+        break;
+      }
+      if (tNorm > p1.t) {
+        ax = p1.x;
+        ay = p1.y;
+      }
+    }
+    const anchorX = (Math.max(14, Math.min(86, ax)) / 100) * width;
+    const anchorY = (Math.max(14, Math.min(78, ay)) / 100) * height;
+    const bubbleOffsetX = ax > 52 ? (isLandscape ? -190 : -150) : (isLandscape ? 190 : 150);
+    const bubbleOffsetY = ay < 28 ? (isLandscape ? 105 : 115) : (isLandscape ? -112 : -118);
+    const bx = Math.max(isLandscape ? 170 : 165, Math.min(width - (isLandscape ? 170 : 165), anchorX + bubbleOffsetX));
+    const by = Math.max(isLandscape ? 92 : 138, Math.min(height - (isLandscape ? 185 : 320), anchorY + bubbleOffsetY));
+    const fcEnter = spring({ frame, fps, config: { damping: 11, stiffness: 210, mass: 0.7 } });
+    const fcExit = interpolate(frame, [exitStart, exitEnd], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    const ctrlX = (anchorX + bx) / 2;
+    const ctrlY = Math.min(anchorY, by) - 24;
+    const arrowLen = interpolate(fcEnter, [0, 1], [0, 1]);
+    return (
+      <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', opacity: fcExit, overflow: 'hidden' }}>
+        <svg width={width} height={height} style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
+          <path
+            d={`M ${bx.toFixed(1)} ${by.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${anchorX.toFixed(1)} ${anchorY.toFixed(1)}`}
+            fill="none"
+            stroke={accentColor}
+            strokeWidth={isLandscape ? 5 : 4.5}
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDasharray="100"
+            strokeDashoffset={Math.round((1 - arrowLen) * 100)}
+            style={{ filter: `drop-shadow(0 3px 8px rgba(0,0,0,0.62))` }}
+          />
+          <circle
+            cx={anchorX}
+            cy={anchorY}
+            r={isLandscape ? 13 : 12}
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth={3.5}
+            opacity={Math.min(1, fcEnter)}
+          />
+          <circle
+            cx={anchorX}
+            cy={anchorY}
+            r={isLandscape ? 7 : 6.5}
+            fill={accentColor}
+            opacity={Math.min(1, fcEnter)}
+          />
+        </svg>
+        <div
+          style={{
+            position: 'absolute',
+            left: bx,
+            top: by,
+            transform: `translate(-50%, -50%) scale(${(0.72 + 0.28 * fcEnter).toFixed(3)}) rotate(${(ax > 52 ? -3 : 3).toFixed(1)}deg)`,
+            opacity: Math.min(1, fcEnter),
+            display: 'flex',
+            alignItems: 'center',
+            gap: isLandscape ? 10 : 9,
+            padding: isLandscape ? '10px 18px' : '9px 16px',
+            borderRadius: 20,
+            background: 'rgba(12, 16, 26, 0.90)',
+            border: `2.5px solid ${accentColor}`,
+            boxShadow: `0 14px 32px rgba(0,0,0,0.55), 0 0 22px ${accentColor}3A`,
+            maxWidth: isLandscape ? 320 : 300,
+          }}
+        >
+          <span style={{ fontSize: isLandscape ? 26 : 24, flexShrink: 0 }}>{emoji || '💭'}</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+            <span
+              style={{
+                fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+                fontWeight: 900,
+                fontSize: isLandscape ? 20 : 19,
+                color: '#FFFFFF',
+                lineHeight: 1.15,
+                textTransform: 'uppercase',
+              }}
+            >
+              {String(label || 'Ủa gì vậy?').trim()}
+            </span>
+            {sublabel ? (
+              <span
+                style={{
+                  fontFamily: "'Be Vietnam Pro', sans-serif",
+                  fontWeight: 700,
+                  fontSize: isLandscape ? 13 : 12.5,
+                  color: accentColor,
+                  lineHeight: 1.1,
+                }}
+              >
+                {sublabel}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
 
   if (variant === 'social_toast') {
     const toastEnter = spring({ frame, fps, config: { damping: 14, stiffness: 200, mass: 0.72 } });
