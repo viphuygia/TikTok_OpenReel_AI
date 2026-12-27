@@ -177,6 +177,7 @@ def propose_batch(api, args, allowed_options=None):
         raise ValueError("Mỗi lô đề xuất tối đa 10 project.")
 
     batch_table = []
+    digests = []
     jobs_payload = []
     review_summary = []
     skipped = []
@@ -187,6 +188,12 @@ def propose_batch(api, args, allowed_options=None):
             skipped.append({"project_id": pid, "reason": str(exc)})
             continue
         rec = sub["recommended_options"]
+        try:
+            pv = preview(api, pid, rec)
+        except (ValueError, OSError):
+            skipped.append({"project_id": pid, "reason": "Chưa xác minh được cấu hình. Xem riêng bằng preview_production."})
+            continue
+        digests.append(pv["config_digest"])
         snap = sub["project_snapshot"]
         cast_str = ", ".join(snap.get("saved_cast_names") or []) or "mặc định"
         line = (
@@ -199,7 +206,7 @@ def propose_batch(api, args, allowed_options=None):
             "project_id": pid,
             "goal_selected": sub["goal_selected"],
             "summary": line[2:],
-            "warnings": sub["warnings"],
+            "warnings": sub["warnings"] + pv["warnings"],
             "recommended_options": rec,
         })
         jobs_payload.append({"project_id": pid, "options": rec})
@@ -209,9 +216,10 @@ def propose_batch(api, args, allowed_options=None):
         "count": len(jobs_payload),
         "batch_table": batch_table,
         "jobs_payload": jobs_payload,
+        "config_digest": plans.digest(digests) if jobs_payload else None,
         "skipped": skipped,
         "review_summary": review_summary,
-        "chat_instruction": "Trình bày gọn review_summary thành 1 bảng để người dùng duyệt 1 lần. Khi người dùng chốt, gọi start_batch_production với jobs=jobs_payload.",
+        "chat_instruction": "Nêu cả cảnh báo và project bị bỏ qua. Khi chốt đúng lô, gọi start_batch_production với jobs=jobs_payload và expected_config_digest=config_digest. Không chạy lô rỗng.",
     }
 
 
@@ -418,8 +426,10 @@ def propose(api, pid, args, allowed_options=None):
         upgrade_line = "Nâng cấp: VieNeu cảm xúc · auto_mix nhân vật · Trailer montage · Auto title/sub/palette"
 
     if note:
-        rec["creative_brief"] = note
-        rec["production_mode"] = "hybrid" if rec["pipeline_category"] == "long_vlog" else "native"
+        for choice in (rec, alt["options"]):
+            choice["creative_brief"] = note
+            choice["production_mode"] = "hybrid" if choice["pipeline_category"] == "long_vlog" else "native"
+        alt["options"] = _keep_allowed(alt["options"])
 
     vibe_meta = style_dna.get_content_vibe_meta(rec["content_vibe"])
     vibe_line = f"Vibe & Hook 3s: {vibe_meta.get('label', rec['content_vibe'])} — {vibe_meta.get('hook_3s') or 'Mở đầu trực tiếp vào điểm cao trào.'}"

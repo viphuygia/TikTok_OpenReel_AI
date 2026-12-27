@@ -95,6 +95,31 @@ class Production21(v2.DirectorTests):
         self.assertEqual(req.speaker_a_name,requested["speaker_a_name"])
         self.assertFalse(req.director_plan_id)
 
+    def test_proposal_keeps_brief_for_both_choices(self):
+        note = "Kể chuyện vui, đừng bán hàng."
+        for goal in ("auto", "viral_short", "affiliate_shop", "short_vlog", "long_vlog"):
+            proposal = self.call("propose_production_plan", project_id="demo", goal=goal, note=note)
+            for opts in (proposal["recommended_options"], proposal["alternative_option"]["options"]):
+                with self.subTest(goal=goal, category=opts["pipeline_category"]):
+                    pv = self.call("preview_production", project_id="demo", options=opts, compact=True)
+                    self.assertEqual(pv["settings"]["product_note"], note)
+
+    def test_batch_proposal_detects_drift_before_enqueue(self):
+        self.b.autonomous = True
+        def proposal():
+            batch = self.call("propose_production_plan", project_ids=["demo"], goal="long_vlog")
+            self.assertEqual(batch["count"], 1)
+            return dict(machine_id=self.identity["machine_id"], jobs=batch["jobs_payload"],
+                        expected_config_digest=batch["config_digest"])
+        args = proposal()
+        self.clip.write_bytes(b"replaced footage")
+        self.call("start_batch_production", True, idempotency_key="stale", **args)
+        self.run_job.assert_not_called()
+        fresh = proposal()
+        for _ in range(2):
+            self.call("start_batch_production", idempotency_key="fresh", **fresh)
+        self.run_job.assert_called_once()
+
     def test_atomic_batch_matches_local_queue(self):
         api=v2.api
         old=dict(id="prior",project_id="demo",req=api.OneClickPipelineReq())
@@ -331,6 +356,8 @@ class Production21(v2.DirectorTests):
                         "preview_production",project_id="demo",options=self.opts)["config_digest"]
                 if name=="start_batch_production":
                     values["jobs"]=[{"project_id":"demo","options":self.opts}]
+                    values["expected_config_digest"]=v2.plans.digest([self.call(
+                        "preview_production",project_id="demo",options=self.opts)["config_digest"]])
                 if name=="record_video_performance":
                     values.update(output_name="out.mp4",vibe="pov_comedy",hook_formula="flash_forward",
                                   views=12000,avg_watch_sec=18.5,duration_sec=30.0,ctr_pct=4.5,orders=5)

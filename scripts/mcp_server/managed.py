@@ -26,7 +26,7 @@ READS = {
 }
 ACTIONS = {
     "start_production_job": "Thêm tác vụ. Gửi expected_config_digest từ preview_production để tránh chạy khi đầu vào đổi. Chạy ngay nếu máy rảnh và hàng đợi trống",
-    "start_batch_production": "Xếp hàng loạt nhiều project (1–10) sau 1 lần duyệt",
+    "start_batch_production": "Xếp 1–10 việc sau 1 lần duyệt. Gửi expected_config_digest từ đề xuất lô để kiểm tra nguồn, cấu hình và thứ tự.",
     "record_video_performance": "Ghi nhận chỉ số view/watch time/CTR để AI tự ưu tiên hook thắng cuộc",
     "edit_pending_job": "Sửa tác vụ chờ",
     "stop_after_current": "Dừng sau video hiện tại",
@@ -571,7 +571,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                                                         else ["checkpoint","start_over"])}
 
         optional = set()
-        if name == "start_production_job":
+        if name in ("start_production_job", "start_batch_production"):
             fields["expected_config_digest"] = {"type":"string","pattern":"^[a-f0-9]{64}$","maxLength":64}
             optional.add("expected_config_digest")
 

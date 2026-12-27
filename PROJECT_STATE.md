@@ -2,6 +2,8 @@
 
 ## MCP 2.11 · 27/12/2026
 
+- Khi có note, cả hai phương án của propose_production_plan giữ creative_brief. Với lô đã chốt, gửi jobs_payload và config_digest lần lượt vào jobs và expected_config_digest của start_batch_production. Kiểm tra skipped và cảnh báo trước khi chạy. Client cũ vẫn có thể bỏ qua mã đối chiếu.
+
 - `scripts/webapp/app.py` dùng chung `_prepare_pipeline_jobs` và `_enqueue_pipeline_requests` cho dashboard và lô MCP. Kiểm tra toàn bộ lô trước khi thêm, ghi hàng đợi một lần, giữ trạng thái tạm dừng. Phần hàm dùng chung đã vào lịch sử trong đợt cập nhật Vlog v61–62. Không tách riêng adapter sang bản app thiếu helper.
 - `get_app_knowledge` có chủ đề voices, characters, music theo quyền projects + assets. Chỉ trả metadata cho phép. Có thể chọn Flash-Cut, hook, mức icon, lớp phủ, HUD, tắt giọng và âm lượng nhạc số. `get_output_config(copy_options=true)` lấy các tùy chọn Native từ requested_config, không sao chép nguồn, brief, quyền riêng tư hay khóa kịch bản.
 - Dùng `preview_production(compact=true)`, rồi truyền config_digest vào expected_config_digest khi chạy. Nếu cấu hình hoặc dấu vết nguồn đổi thì xem trước lại. Theo dõi jobs qua get_job_status, get_queue. Làm mới danh sách công cụ trong ChatGPT để nhận schema mới. Giữ nguyên quyền, phê duyệt, retry và worker local.

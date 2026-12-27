@@ -371,6 +371,8 @@ class Tasks(mcp_review.Links):
                             previews.append({"project_id": j["project_id"], "config_digest": pv["config_digest"], "warnings": pv.get("warnings") or []})
                             digests.append(pv["config_digest"])
                         bd = plans.digest(digests)
+                        if "expected_config_digest" in args and args["expected_config_digest"] != bd:
+                            raise ValueError("Nguồn, cấu hình hoặc thứ tự lô đã thay đổi. Xem lại đề xuất trước khi chạy.")
                         preview = {"count": len(previews), "jobs": previews, "batch_digest": bd, "config_digest": bd}
                     if action=="start_production_job" and hasattr(self.api,"api_get_pipeline_defaults"):
                         preview = production.preview(self.api,project,args["options"])
