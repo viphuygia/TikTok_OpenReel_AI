@@ -3845,6 +3845,7 @@ def _punch_up_comedy_script(
                         "offset_ratio": float(b.get("offset_ratio") or 0.0),
                         "frame_id": str(b.get("frame_id") or "").strip().upper(),
                         "delivery": str(b.get("delivery") or "normal").strip().lower(),
+                        "emotion": str(b.get("emotion") or "amused").strip().lower(),
                         "sfx_mood": str(b.get("sfx_mood") or "").strip().lower(),
                         "camera_fx": str(b.get("camera_fx") or "").strip().lower(),
                         "text": str(b.get("text") or "").strip(),
@@ -3880,12 +3881,14 @@ def _punch_up_comedy_script(
         "  2) Tương phản 2 mặt gắt (kỳ vọng vs thực tế, lúc 18h vs 1h sáng, miệng nói khác tay làm khác).\n"
         "  3) Tự vả duyên dáng (mới tuyên bố câu trước, câu sau lật kèo ngay lập tức).\n"
         "  4) Cú chốt khô (deadpan) cực ngắn 4–8 từ làm người xem phì cười.\n"
-        "- Cắt câu dài thành đối đáp bắn tỉa **6–13 từ/câu**; thêm 1–2 câu phản xạ ngắn mỗi chương để nhịp nhanh, độ phủ thoại dày (~78–90%).\n"
+        "- VĂN NÓI SÀI GÒN ĐỜI THẬT (SPOKEN BANTER, NOT WRITTEN CAPTIONS): Cấm văn viết kiểu caption Facebook ('kèo ngủ sớm lung lay', 'nét sang tồn tại ba giây', 'không khí đặc mùi...', 'sải bước như đi tuần'). Dùng đúng khẩu ngữ bạn thân nói chuyện ngoài đời ('ủa alo', 'thôi xin', 'bày đặt', 'gì vậy trời', 'ai mượn', 'nín liền', 'chịu luôn á', 'nghe mắc mệt').\n"
+        "- BIỂU CẢM GIỌNG THẬT: Bắt buộc gán `emotion` (`\"amused\"`, `\"excited\"`, `\"surprised\"`, `\"dramatic\"`, `\"sigh\"`, `\"chill\"`) cho từng câu và chèn tự nhiên `[cười]` / `[thở dài]` / `[hắng giọng]` ở 2–3 chỗ đắt nhất mỗi chương để giọng VieNeu có sắc thái cười/bó tay thật, không đọc đều đều!\n"
+        "- NHỊP MẢNG MIẾNG GỌN CHẮC (`6–8` lượt/chương, tổng `18–24` lượt): Không cắt vụn thành 30 câu lẻ tẻ; gom thành từng cụm **tung – hứng – chốt khô** dài **7–14 từ** để mỗi cú hài có đà và điểm rơi rõ ràng (~78–90%).\n"
         + guest_rule
         + "- Đánh dấu điểm rơi hài bằng `delivery` (`\"fast\"` hoặc `\"strong\"`), `sfx_mood` (`\"vine_boom\"`, `\"record_scratch\"`, `\"boing\"`, `\"cricket\"`) và `camera_fx: \"punch_zoom\"` cho các câu đắt nhất.\n"
         + banned_line
         + "Chỉ trả về đúng 1 JSON object hợp lệ (không giải thích ngoài JSON) theo cấu trúc:\n"
-        '{"video_title":"...","overview_hook":"...","chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.05,"frame_id":"F01","delivery":"fast","sfx_mood":"vine_boom","camera_fx":"punch_zoom","text":"..."}]}]}'
+        '{"video_title":"...","overview_hook":"...","chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.05,"frame_id":"F01","delivery":"fast","emotion":"amused","sfx_mood":"vine_boom","camera_fx":"punch_zoom","text":"[cười] ..."}]}]}'
     )
     try:
         raw = str(text_caller(prompt) or "").strip()
@@ -3905,6 +3908,7 @@ def _punch_up_comedy_script(
 
         merged_chapters: list[dict[str, Any]] = []
         valid_deliveries = {"fast", "strong", "soft", "normal"}
+        valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill"}
         valid_sfx = {"vine_boom", "record_scratch", "boing", "cricket", "dramatic_boom", "suspense_sting", "whoosh_impact", "camera_shutter", "sparkle_chime", "bubble_pop", "cash_register", "tape_rewind", "notification"}
         valid_cam_fx = {"punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch"}
         for orig_ch, ai_ch in zip(chapters, new_chs):
@@ -3935,6 +3939,9 @@ def _punch_up_comedy_script(
                 deliv = str(rb.get("delivery") or "normal").strip().lower()
                 if deliv not in valid_deliveries:
                     deliv = "normal"
+                emo_v = str(rb.get("emotion") or "amused").strip().lower()
+                if emo_v not in valid_emotions:
+                    emo_v = "amused"
                 sfx_m = str(rb.get("sfx_mood") or "").strip().lower()
                 if sfx_m not in valid_sfx:
                     sfx_m = ""
@@ -3946,6 +3953,7 @@ def _punch_up_comedy_script(
                     "offset_ratio": round(off_r, 3),
                     "text": txt,
                     "delivery": deliv,
+                    "emotion": emo_v,
                 }
                 if fid:
                     item["frame_id"] = fid
@@ -6242,7 +6250,7 @@ def _normalize_sentence_tempo_pcm(
 ) -> Any:
     """Apply gentle pitch-preserving FFmpeg atempo when a spoken sentence is noticeably too slow/fast."""
     words = len(str(text or "").strip().split())
-    if words < 5 or sr <= 0:
+    if words < 3 or sr <= 0:
         return pcm_1d
     dur = len(pcm_1d) / float(sr)
     if dur < 0.6:

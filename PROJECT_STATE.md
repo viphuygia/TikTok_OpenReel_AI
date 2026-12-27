@@ -1,7 +1,17 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Phòng Biên Kịch Hài Viral (Punch-Up Pass) + Pure-Camera Punch-Zoom (`cue_version: 61`)**: Bỏ `"ranking"` khỏi `VIBE_HOOK_POOL["pov_comedy"]` để chấm dứt lối kể `"Hạng 3/2/1"` máy móc; thêm `_punch_up_comedy_script()` chạy pass biên kịch hài text-only (`0` ảnh) cho `pov_comedy`, `couple_debate`, `vlog_genz`, `creative_internet` (lồng tiếng nội tâm, tương phản 2 mặt, tự vả duyên, deadpan 4–8 từ, kéo `C/D` vào tung hứng, gắn `sfx_mood`/`camera_fx: "punch_zoom"`, fail-soft giữ nguyên `frame_id`); mở khóa `punch_zoom_wins` cho các vibe có `punch_zoom_on_sfx` ngay cả khi `enable_motion_zoom=False` (chuyển động camera thuần túy, `0` overlay); nâng `_sfx_drops_added` lên tối đa `3` micro-drop (`>= 11s`) cho `pov_comedy`/`couple_debate`.
+> **Cập nhật lần cuối:** 2026-12-27 · **Văn Nói Sài Gòn + Giữ Trọn Emotion/Vocal Tags + Tempo Câu Ngắn (`cue_version: 62`)**: Sửa bug `_punch_up_comedy_script()` làm mất trường `emotion` ở toàn bộ 31 câu khiến VieNeu đọc phẳng; giữ & validate `emotion` (`excited`, `amused`, `surprised`, `dramatic`, `sigh`, `chill`), ép văn nói Sài Gòn đời thật + `[cười]/[thở dài]/[hắng giọng]` + gom nhịp mảng miếng `6–8` lượt/chương (`7–14` từ); hạ ngưỡng `_normalize_sentence_tempo_pcm()` từ `words < 5` xuống `words < 3` để câu đáp 3–4 từ vẫn được kéo nhịp gọn.
+
+---
+
+## Văn Nói Sài Gòn + Giữ Trọn Emotion/Vocal Tags (`cue_version: 62`)
+
+- **Sửa mất biểu cảm trong `_punch_up_comedy_script()` (`scripts/longform_vlog.py`):**
+  - Truyền `emotion` vào `draft_payload`, validate & giữ lại `emotion` hợp lệ (`amused` mặc định) trên từng câu sau Punch-Up để VieNeu không đọc đều đều.
+  - Ép **Văn Nói Sài Gòn đời thật** (cấm văn viết caption Facebook), khuyến khích `[cười]` / `[thở dài]` / `[hắng giọng]` tự nhiên ở 2–3 chỗ đắt mỗi chương, gom cụm **tung – hứng – chốt khô** (`6–8` lượt/chương, `7–14` từ) thay vì cắt vụn 31 câu ping-pong.
+- **Tempo câu đáp ngắn (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+  - `_normalize_sentence_tempo_pcm()`: hạ `if words < 5` → `if words < 3` để câu phản xạ 3–4 từ không bị đọc rề rà. Tăng `cue_version: 61 → 62`.
 
 ---
 
