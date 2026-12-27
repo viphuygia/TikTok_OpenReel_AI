@@ -1198,6 +1198,33 @@ def _gtx_translate_vi_to_en(text: str, timeout: int = 12) -> str:
     return "".join(str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()
 
 
+_SLANG_PRE_GTX_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    ("tới công chuyện", "trouble incoming"),
+    ("kẹp mái", "hair clip"),
+    ("dậm kỹ", "powder up carefully"),
+    ("dậm phấn", "powder up"),
+    ("giữ nết", "stay classy"),
+    ("gánh còng lưng", "carrying the whole squad"),
+    ("hết cứu", "beyond saving"),
+    ("over hợp", "way too accurate"),
+    ("đỉnh nóc kịch trần", "peak perfection"),
+    ("báo thủ", "chaos agent"),
+    ("quê xệ", "instant embarrassment"),
+    ("bốc phốt", "spilling the tea"),
+    ("xả vai", "breaking character"),
+    ("keo lỳ", "serving looks"),
+    ("vui hết nấc", "having the time of our lives"),
+)
+
+
+def _apply_slang_pre_gtx(text: str) -> str:
+    """Normalize common Vietnamese TikTok slang right before Strategy 2 GTX fallback."""
+    out = str(text or "")
+    for vi_pat, en_rep in _SLANG_PRE_GTX_REPLACEMENTS:
+        out = re.sub(re.escape(vi_pat), en_rep, out, flags=re.IGNORECASE)
+    return out
+
+
 def translate_srt_lines_to_english(
     lines: list[str],
     cache_dir: Path | None = None,
@@ -1209,7 +1236,7 @@ def translate_srt_lines_to_english(
         return []
 
     ws_dir = Path(cache_dir) if cache_dir else DIR_WORKSPACE
-    cache_path = ws_dir / "en_subs_cache_v2.json"
+    cache_path = ws_dir / "en_subs_cache_v3.json"
     cache: dict[str, str] = {}
     if cache_path.exists():
         try:
@@ -1291,7 +1318,7 @@ def translate_srt_lines_to_english(
             for i in range(0, len(still_missing), 25):
                 chunk = still_missing[i : i + 25]
                 try:
-                    joined = "\n".join(chunk)
+                    joined = "\n".join(_apply_slang_pre_gtx(x) for x in chunk)
                     tr_joined = _gtx_translate_vi_to_en(joined)
                     parts = [re.sub(r"\s+", " ", p).strip() for p in tr_joined.splitlines()]
                     if len(parts) == len(chunk) and all(parts):
@@ -1305,7 +1332,7 @@ def translate_srt_lines_to_english(
                     if src_t in cache:
                         continue
                     try:
-                        en_one = re.sub(r"\s+", " ", _gtx_translate_vi_to_en(src_t)).strip()
+                        en_one = re.sub(r"\s+", " ", _gtx_translate_vi_to_en(_apply_slang_pre_gtx(src_t))).strip()
                         if en_one:
                             cache[src_t] = en_one
                     except Exception:

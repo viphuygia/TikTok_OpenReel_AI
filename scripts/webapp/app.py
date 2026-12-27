@@ -12928,7 +12928,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 69, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 70, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "enable_extra_overlays": bool(req.enable_extra_overlays),
             "enable_channel_hud": bool(req.enable_channel_hud),
             "disable_photo_cards": bool(getattr(req, "disable_photo_cards", False)),

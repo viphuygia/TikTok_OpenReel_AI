@@ -10,7 +10,20 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Close-Up AE Pop-Out + Rút Gọn Tên Hiển Thị `(...)` + Zero-Zoom Thật + Chống Trùng Huy Hiệu (`cue_version: 69`)**: Sửa `ae_motion_fx.py` chấm điểm theo diện tích khuôn mặt lớn nhất (`_measure_face_prominence`, loại bỏ khung phòng xa `face_ratio < 0.010`), yêu cầu `max_popouts=4` để lấy đủ 2 cảnh cận đẹp; thêm `_display_speaker_name()` tự ẩn phần ghi chú xưng hô trong ngoặc `(...)` khi hiện lên video (vẫn giữ nguyên cho AI), thêm ghi chú `#speaker-paren-hint` trong `#wrap-speaker-personas`; siết chống chồng `voice_island` & `speaker_pop_moments` (`pop_start - 0.50 .. end + 0.25`); phóng lớn nhẹ `face_callout` (`23/22px`); tắt tuyệt đối cả Ken Burns lẫn punch-zoom khi `enable_motion_zoom = False`.
+> **Cập nhật lần cuối:** 2026-12-27 · **Nhân Vật Hiện Trọn Lượt Nói + Guaranteed Close-Up AE Pop-Outs + Slang Pre-GTX (`cue_version: 70`)**: Nâng cấp `_speaker_turn_sticker_windows()` giữ nhân vật mở màn (`low = 0.0`), gộp câu liên tiếp cùng người nói, bỏ cắt cứng `2.85s` để nhân vật hiện đến hết lượt nói, và dùng trừ khoảng `_subtract_intervals()` chỉ tránh đúng đoạn đè thẻ chương/Edge Peek; thêm `blocked_windows` lọc sớm trong `ae_motion_fx.extract_subject_popout_assets()` + quét `18` khung (`12%–88%`, ngưỡng `0.0045` kèm fallback khuôn mặt) để đảm bảo đủ `>= 2` Freeze-Frame Pop-Out cận/trung; thêm `_apply_slang_pre_gtx()` chuẩn hóa slang TikTok Việt trước fallback GTX (`en_subs_cache_v3.json`).
+
+---
+
+## Nhân Vật Hiện Trọn Lượt Nói + Guaranteed Close-Up AE Pop-Outs (`cue_version: 70`)
+
+- **Chẩn đoán bản `VLOG_59s_16x9_4K_comedy_1798382524`:**
+  - Zero-zoom thật (`enable_motion_zoom = False`), rút gọn `Bé Khánh` (hết vỡ khung), bong bóng bám mặt `"CĂNG RỒI!"` (`00:31–00:33`) sắc nét, không còn màn đen Outro cuối clip, không còn đè 2 huy hiệu.
+  - Tuy nhiên, `_speaker_turn_sticker_windows()` vẫn bỏ lượt nói mở đầu (`low = main_window[0]`) và cắt cụt huy hiệu ở `2.85s`; đồng thời `popouts` bị tụt về `0` do 1 khung cận đẹp nhất bị `photo_cards` chiếm chỗ sau khi chấm điểm.
+  - Một số câu fallback GTX dịch sát nghĩa (*"tới công chuyện"* → *"comes to work"*, *"kẹp mái"* → *"bangle"*, *"dậm kỹ"* → *"click carefully"*).
+- **Đã sửa:**
+  - `scripts/longform_vlog.py`: refactor `_speaker_turn_sticker_windows()` + `_subtract_intervals()` (giữ lượt `00:00`, gộp cùng người `gap <= 1.25s`, hiện hết lượt nói, chỉ khoét khoảng đè `pops`/`blocked`/thẻ chương cùng bên); truyền `blocked_windows=_ae_blocked` cho `extract_subject_popout_assets()`, tăng `VlogSubjectPopout` `ui_v: 4`, log `[AE Motion v70]`.
+  - `scripts/ae_motion_fx.py`: nhận `blocked_windows`, lọc trước khi lấy mẫu `18` khung (`12%–88%`), ngưỡng `0.0045` kèm fallback `n_faces >= 1`.
+  - `scripts/style_dna.py`: thêm `_SLANG_PRE_GTX_REPLACEMENTS` + `_apply_slang_pre_gtx()` và bump `en_subs_cache_v3.json`. Tăng `cue_version: 69 → 70`.
 
 ---
 

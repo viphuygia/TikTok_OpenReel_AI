@@ -8293,64 +8293,71 @@ def _select_speaker_pop_moments(
     return sorted(chosen, key=lambda event: event["start_sec"])
 
 
+def _subtract_intervals(
+    base: list[tuple[float, float]],
+    cut_st: float,
+    cut_en: float,
+) -> list[tuple[float, float]]:
+    if cut_en <= cut_st:
+        return base
+    out: list[tuple[float, float]] = []
+    for s, e in base:
+        if cut_en <= s or cut_st >= e:
+            out.append((s, e))
+        else:
+            if cut_st > s:
+                out.append((s, cut_st))
+            if cut_en < e:
+                out.append((cut_en, e))
+    return out
+
+
 def _speaker_turn_sticker_windows(
     plan: dict[str, Any], speaker_windows: list[Any], pops: list[dict[str, Any]],
     blocked: list[tuple[float, float]] | None = None,
     side_blocked: list[tuple[float, float, str]] | None = None,
 ) -> dict[int, list[list[float]]]:
     total = float(plan.get("target_duration_sec") or 0)
-    low, high = plan.get("main_window") or (0.0, total)
-    turns = []
+    raw_turns: list[tuple[float, float, int]] = []
     for row in speaker_windows:
         try:
             start, end, slot = float(row[0]), float(row[1]), int(row[2])
         except (TypeError, ValueError, IndexError, KeyError):
             continue
-        if slot in range(4) and low <= start < end <= min(high, total) + 0.1:
-            turns.append((start, end, slot))
-    turns.sort()
+        if slot in range(4) and 0.0 <= start < end <= total + 0.1:
+            raw_turns.append((max(0.0, start), min(total, end) if total > 0 else end, slot))
+    raw_turns.sort()
+    # Merge consecutive sentences spoken by the same character into one full speaking turn
+    merged: list[list[Any]] = []
+    for start, end, slot in raw_turns:
+        if merged and merged[-1][2] == slot and start - merged[-1][1] <= 1.25:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end, slot])
+
     windows: dict[int, list[list[float]]] = {0: [], 1: []}
-    prev_slot, prev_end = None, 0.0
-    for index, (start, end, slot) in enumerate(turns):
-        new_turn = slot != prev_slot or start - prev_end > 0.8
-        prev_slot, prev_end = slot, end
-        if not new_turn:
+    for index, (start, end, slot) in enumerate(merged):
+        # Stay visible until the speaker finishes their full turn (trimmed only when next speaker starts)
+        stop = end
+        if index + 1 < len(merged):
+            stop = min(stop, merged[index + 1][0] - 0.05)
+        if stop - start < 0.35:
             continue
-        stop = min(end, start + 2.85)
-        if index + 1 < len(turns):
-            stop = min(stop, turns[index + 1][0] - 0.06)
+        slices: list[tuple[float, float]] = [(start, stop)]
         for pop in pops:
-            pop_start = pop["start_sec"]
-            if pop_start - 0.50 <= start < pop_start + pop["duration_sec"] + 0.25:
-                stop = start
-                break
-            if start < pop_start < stop + 0.05:
-                stop = pop_start - 0.05
+            pop_start = float(pop["start_sec"])
+            pop_end = pop_start + float(pop["duration_sec"])
+            slices = _subtract_intervals(slices, pop_start - 0.35, pop_end + 0.20)
         for b_st, b_en in (blocked or []):
-            if b_st - 0.15 <= start < b_en + 0.15:
-                stop = start
-                break
-            if start < b_st - 0.1 < stop:
-                stop = b_st - 0.1
+            slices = _subtract_intervals(slices, float(b_st) - 0.10, float(b_en) + 0.10)
         my_side = "left" if (slot % 2 == 0) else "right"
         for b_st, b_en, b_side in (side_blocked or []):
             if b_side not in ("both", my_side):
                 continue
-            if b_st - 0.15 <= start < b_en + 0.15:
-                # Shift the speaker badge right after the card clears instead of dropping the whole opening turn
-                shifted = b_en + 0.12
-                if end - shifted >= 0.45:
-                    start = shifted
-                    stop = min(end, start + 2.85)
-                    if index + 1 < len(turns):
-                        stop = min(stop, turns[index + 1][0] - 0.06)
-                else:
-                    stop = start
-                    break
-            elif start < b_st - 0.1 < stop:
-                stop = b_st - 0.1
-        if stop - start >= 0.25:
-            windows.setdefault(slot, []).append([round(start, 3), round(stop, 3)])
+            slices = _subtract_intervals(slices, float(b_st) - 0.08, float(b_en) + 0.08)
+        for s_out, e_out in slices:
+            if e_out - s_out >= 0.35:
+                windows.setdefault(slot, []).append([round(s_out, 3), round(e_out, 3)])
     return windows
 
 
@@ -10295,6 +10302,7 @@ def render_vlog_remotion_overlays(
             _ae_popouts = _ae_fx.extract_subject_popout_assets(
                 plan, chapter_script, out_dir / "_ae_popouts",
                 max_popouts=4, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
+                blocked_windows=_ae_blocked,
             )
             if _ae_popouts:
                 _ae_pub_dir.mkdir(parents=True, exist_ok=True)
@@ -10324,7 +10332,7 @@ def render_vlog_remotion_overlays(
                         "accentColor": accent_color,
                         "durationSec": _pt_dur,
                         "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 3,
+                        "ui_v": 4,
                     },
                     f"ae_popout_{_ppi + 1:02d}.webm", _pt_t, _pt_dur,
                 )
@@ -10373,9 +10381,9 @@ def render_vlog_remotion_overlays(
                     _face_callouts_rendered += 1
                     _ae_blocked.append((_ft_st, _ft_st + _ft_dur))
                     _special_blocked.append((_ft_st, _ft_st + _ft_dur))
-            print(f"[AE Motion v68] popouts={_popouts_rendered} face_callouts={_face_callouts_rendered}", flush=True)
+            print(f"[AE Motion v70] popouts={_popouts_rendered} face_callouts={_face_callouts_rendered}", flush=True)
         except Exception as _ae_exc:
-            print(f"[AE Motion v68 WARN] {_ae_exc}", flush=True)
+            print(f"[AE Motion v70 WARN] {_ae_exc}", flush=True)
 
     if isinstance(director_stats, dict):
         director_stats.update({

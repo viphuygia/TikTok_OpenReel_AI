@@ -145,6 +145,7 @@ def extract_subject_popout_assets(
     min_gap_sec: float = 14.0,
     duration_sec: float = 1.65,
     mode: str = "ai",
+    blocked_windows: list[tuple[float, float]] | None = None,
 ) -> list[dict[str, Any]]:
     """Extract freeze-frame bg/fg cutout pairs for VlogSubjectPopout (fail-soft).
 
@@ -174,10 +175,11 @@ def extract_subject_popout_assets(
     if total_dur <= 12.0:
         return []
 
-    lo_t = total_dur * 0.18
-    hi_t = total_dur * 0.86
+    lo_t = total_dur * 0.12
+    hi_t = total_dur * 0.88
+    blk_list = [(float(a), float(b)) for a, b in (blocked_windows or []) if float(b) > float(a)]
 
-    # Gather candidate moments inside 18%-86% band, skipping overview & very short cuts
+    # Gather candidate moments inside 12%-88% band, skipping overview, very short cuts, and blocked_windows
     candidates: list[dict[str, Any]] = []
     for cl in clips:
         if cl.get("is_overview"):
@@ -188,7 +190,9 @@ def extract_subject_popout_assets(
         if c_dur < 1.25:
             continue
         mid_t = t_st + c_dur * 0.42
-        if mid_t < lo_t or mid_t + duration_sec > min(hi_t + 1.0, total_dur - 2.0):
+        if mid_t < lo_t or mid_t + duration_sec > min(hi_t + 1.0, total_dur - 1.5):
+            continue
+        if any(mid_t < b_en and mid_t + duration_sec > b_st for b_st, b_en in blk_list):
             continue
         src_t = float(cl.get("start") or 0.0) + c_dur * 0.42
         candidates.append(
@@ -203,14 +207,14 @@ def extract_subject_popout_assets(
     if not candidates:
         return []
 
-    # Sample up to 10 evenly spread candidates for face detection to keep runtime fast
-    if len(candidates) > 10:
-        step = len(candidates) / 10.0
-        sampled = [candidates[min(len(candidates) - 1, int(i * step))] for i in range(10)]
+    # Sample up to 18 evenly spread unblocked candidates so close-up shots aren't missed
+    if len(candidates) > 18:
+        step = len(candidates) / 18.0
+        sampled = [candidates[min(len(candidates) - 1, int(i * step))] for i in range(18)]
     else:
         sampled = candidates
 
-    scored_all: list[tuple[float, float, dict[str, Any], Any]] = []
+    scored_all: list[tuple[float, float, int, dict[str, Any], Any]] = []
     for cand in sampled:
         rgb = _read_video_frame_rgb(cand["abs_path"], cand["src_t"], max_dim=1280)
         if rgb is None:
@@ -219,15 +223,19 @@ def extract_subject_popout_assets(
         sc = (face_ratio * 2200.0) + (n_faces * 25.0) + (20.0 if cand["golden"] else 0.0) + (8.0 if cand["has_speech"] else 0.0)
         if n_faces == 0:
             sc += 0.5
-        scored_all.append((sc, face_ratio, cand, rgb))
+        scored_all.append((sc, face_ratio, n_faces, cand, rgb))
 
     if not scored_all:
         return []
-    # Strongly prefer close-up/medium person shots (largest face >= 1.0% of frame area)
-    closeups = [it for it in scored_all if it[1] >= 0.010]
-    scored_pick = closeups if closeups else scored_all
-    scored_pick.sort(key=lambda item: item[0], reverse=True)
-    scored = [(item[0], item[2], item[3]) for item in scored_pick]
+    # Prefer close-up/medium person shots (largest face >= 0.45% of frame area); keep remaining face frames as fallback
+    preferred = [it for it in scored_all if it[1] >= 0.0045]
+    preferred.sort(key=lambda item: item[0], reverse=True)
+    fallback_faces = [it for it in scored_all if it[1] < 0.0045 and it[2] >= 1]
+    fallback_faces.sort(key=lambda item: item[1], reverse=True)
+    fallback_rest = [it for it in scored_all if it[2] == 0]
+    fallback_rest.sort(key=lambda item: item[0], reverse=True)
+    scored_pick = preferred + fallback_faces + fallback_rest
+    scored = [(item[0], item[3], item[4]) for item in scored_pick]
 
     try:
         from PIL import Image
