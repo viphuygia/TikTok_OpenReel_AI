@@ -205,22 +205,22 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
             opacity: Math.min(1, fcEnter),
             display: 'flex',
             alignItems: 'center',
-            gap: isLandscape ? 10 : 9,
-            padding: isLandscape ? '10px 18px' : '9px 16px',
-            borderRadius: 20,
-            background: 'rgba(12, 16, 26, 0.90)',
+            gap: isLandscape ? 11 : 10,
+            padding: isLandscape ? '12px 22px' : '11px 18px',
+            borderRadius: 22,
+            background: 'rgba(12, 16, 26, 0.92)',
             border: `2.5px solid ${accentColor}`,
-            boxShadow: `0 14px 32px rgba(0,0,0,0.55), 0 0 22px ${accentColor}3A`,
-            maxWidth: isLandscape ? 320 : 300,
+            boxShadow: `0 14px 34px rgba(0,0,0,0.58), 0 0 24px ${accentColor}40`,
+            maxWidth: isLandscape ? 360 : 330,
           }}
         >
-          <span style={{ fontSize: isLandscape ? 26 : 24, flexShrink: 0 }}>{emoji || '💭'}</span>
+          <span style={{ fontSize: isLandscape ? 28 : 26, flexShrink: 0 }}>{emoji || '💭'}</span>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
             <span
               style={{
                 fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
                 fontWeight: 900,
-                fontSize: isLandscape ? 20 : 19,
+                fontSize: isLandscape ? 23 : 22,
                 color: '#FFFFFF',
                 lineHeight: 1.15,
                 textTransform: 'uppercase',

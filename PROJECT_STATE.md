@@ -10,7 +10,22 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **AE Real Activation + Nhân Vật Không Khung Lớn + Chống Zoom Mất Hình (`cue_version: 68`)**: Sửa lỗi khóa `plan.get("segments") or plan.get("clips")` trong `ae_motion_fx.py` và `longform_vlog.py` để kích hoạt thật `VlogSubjectPopout` & `face_callout` kèm log `[AE Motion v68]`; bỏ khung tròn `avatar_dock`, nâng `voice_island` (`230/185px`), `avatar_dock` không khung (`210/172px`) và `speaker_pop_moments` (`0.31/0.29` ≈ `335px`, `5–6` lần/60s, cách nhau `>= 7.5s`); tắt Ken Burns zoom liên tục trên `pov_comedy`/`vlog_genz`/`couple_debate` và hạ punch-zoom còn `1.10x` (`0.32s`); bỏ `VlogOutro` màn đen 5s cuối trên `pov_comedy` kể cả khi bật overlay; đổi cache phụ đề song ngữ sang `en_subs_cache_v2.json`.
+> **Cập nhật lần cuối:** 2026-12-27 · **Close-Up AE Pop-Out + Rút Gọn Tên Hiển Thị `(...)` + Zero-Zoom Thật + Chống Trùng Huy Hiệu (`cue_version: 69`)**: Sửa `ae_motion_fx.py` chấm điểm theo diện tích khuôn mặt lớn nhất (`_measure_face_prominence`, loại bỏ khung phòng xa `face_ratio < 0.010`), yêu cầu `max_popouts=4` để lấy đủ 2 cảnh cận đẹp; thêm `_display_speaker_name()` tự ẩn phần ghi chú xưng hô trong ngoặc `(...)` khi hiện lên video (vẫn giữ nguyên cho AI), thêm ghi chú `#speaker-paren-hint` trong `#wrap-speaker-personas`; siết chống chồng `voice_island` & `speaker_pop_moments` (`pop_start - 0.50 .. end + 0.25`); phóng lớn nhẹ `face_callout` (`23/22px`); tắt tuyệt đối cả Ken Burns lẫn punch-zoom khi `enable_motion_zoom = False`.
+
+---
+
+## Close-Up AE Pop-Out + Rút Gọn Tên `(...)` + Zero-Zoom Thật (`cue_version: 69`)
+
+- **Chẩn đoán bản `VLOG_59s_16x9_4K_comedy_1798379831`:**
+  - `VlogSubjectPopout` (`00:18`) và `face_callout` (`00:31`) đã chạy thật (`popouts=1 face_callouts=1`), nhưng popout `00:18` chọn phải khung phòng xa có 1 người ngồi nhỏ ở xa nên nhìn không "đã" như cảnh cận.
+  - `Bé Khánh (em trai hàng xóm)` bị cắt dở `Bé Khánh (em t` làm vỡ badge.
+  - `00:39` bị đè 2 huy hiệu `Như 3H` sát nhau.
+  - `punch_zoom_wins` vẫn kích hoạt qua `punch_zoom_on_sfx` ngay cả khi người dùng tắt `enable_motion_zoom`.
+- **Đã sửa:**
+  - `scripts/ae_motion_fx.py`: `_measure_face_prominence()` ưu tiên khung cận/trung có `face_ratio >= 0.010` (`face_ratio * 2200.0 + n_faces * 25.0`), `max_popouts=4` (lấy tối đa 2 popout sau khi tránh `photo_cards`).
+  - `scripts/longform_vlog.py`: thêm `_display_speaker_name()` (chỉ dùng khi hiển thị video ở `VlogSpeakerBadge`, `vs_scoreboard`, `creditLine`, `chat_duo`, giữ nguyên `(...)` cho AI prompt); siết khoảng cách `pop_start - 0.50 .. end + 0.25`; tắt luôn `punch_zoom_wins` khi `enable_motion_zoom = False`.
+  - `remotion_studio/src/templates/vlog/VlogStickerOverlay.tsx`: tăng cỡ chữ & padding `face_callout` (`23/22px`).
+  - `scripts/webapp/static/index.html`: thêm ghi chú `#speaker-paren-hint` trong `#wrap-speaker-personas`. Tăng `cue_version: 68 → 69`.
 
 ---
 

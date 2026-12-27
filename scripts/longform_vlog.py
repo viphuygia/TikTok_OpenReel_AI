@@ -8321,7 +8321,7 @@ def _speaker_turn_sticker_windows(
             stop = min(stop, turns[index + 1][0] - 0.06)
         for pop in pops:
             pop_start = pop["start_sec"]
-            if pop_start <= start < pop_start + pop["duration_sec"]:
+            if pop_start - 0.50 <= start < pop_start + pop["duration_sec"] + 0.25:
                 stop = start
                 break
             if start < pop_start < stop + 0.05:
@@ -8833,6 +8833,15 @@ def _extract_clip_hhmm(source_name: str) -> str:
     return ""
 
 
+def _display_speaker_name(raw_name: str, fallback: str = "") -> str:
+    """Strip parenthetical persona notes like '(em trai hàng xóm)' for clean on-video display only."""
+    raw = str(raw_name or "").strip()
+    cleaned = re.sub(r"\s*\([^)]*\)", "", raw).strip()
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" -·,;")
+    chosen = cleaned or raw or str(fallback or "").strip()
+    return chosen[:14].strip()
+
+
 def _build_chat_duo_events(
     speaker_windows: list[Any] | None,
     caption_sentences: list[Any] | None,
@@ -8847,7 +8856,7 @@ def _build_chat_duo_events(
         return []
     cast = dialogue_cast if isinstance(dialogue_cast, dict) else {}
     slot_names = [
-        (str((cast.get(k) or {}).get("name") or "").strip()[:14] or f"Bạn {k}")
+        _display_speaker_name((cast.get(k) or {}).get("name"), fallback=f"Bạn {k}")
         for k in "ABCD"
     ]
     rows: list[tuple[float, float, int, str]] = []
@@ -9456,9 +9465,9 @@ def render_vlog_remotion_overlays(
     if _ending_photo_rel:
         _dc_out = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
         _cast_names = [
-            str((_dc_out.get(k) or {}).get("name") or "").strip()
+            _display_speaker_name((_dc_out.get(k) or {}).get("name"))
             for k in ("A", "B", "C", "D")
-            if isinstance(_dc_out.get(k), dict) and str((_dc_out.get(k) or {}).get("name") or "").strip()
+            if isinstance(_dc_out.get(k), dict) and _display_speaker_name((_dc_out.get(k) or {}).get("name"))
         ]
         if _cast_names:
             _credit_line = "Diễn viên chính: " + " · ".join(_cast_names[:4])
@@ -10089,8 +10098,8 @@ def render_vlog_remotion_overlays(
 
     if not _serious_fx and stk_mode in ("normal", "rich", "meme") and _creative_fx_rendered < _special_fx_cap:
         _d_cast_vs = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
-        _vs_a = str((_d_cast_vs.get("A") or {}).get("name") or "").strip()[:14]
-        _vs_b = str((_d_cast_vs.get("B") or {}).get("name") or "").strip()[:14]
+        _vs_a = _display_speaker_name((_d_cast_vs.get("A") or {}).get("name"))
+        _vs_b = _display_speaker_name((_d_cast_vs.get("B") or {}).get("name"))
         if _vs_a and _vs_b and isinstance(speaker_windows, list) and len(speaker_windows) >= 2:
             _vs_target = round((_fx_lo + _fx_hi) * 0.52, 2)
             _vs_slots = [_vs_target, round(_vs_target + 12.0, 2), round(_vs_target - 12.0, 2)]
@@ -10285,11 +10294,13 @@ def render_vlog_remotion_overlays(
             _ae_blocked: list[tuple[float, float]] = list(_photo_card_windows) if "_photo_card_windows" in locals() else []
             _ae_popouts = _ae_fx.extract_subject_popout_assets(
                 plan, chapter_script, out_dir / "_ae_popouts",
-                max_popouts=2, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
+                max_popouts=4, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
             )
             if _ae_popouts:
                 _ae_pub_dir.mkdir(parents=True, exist_ok=True)
             for _ppi, _pp in enumerate(_ae_popouts):
+                if _popouts_rendered >= 2:
+                    break
                 _pt_t = float(_pp["at_sec"])
                 _pt_dur = float(_pp["duration_sec"])
                 if any(_pt_t < b_en and _pt_t + _pt_dur > b_st for b_st, b_en in _ae_blocked):
@@ -10313,7 +10324,7 @@ def render_vlog_remotion_overlays(
                         "accentColor": accent_color,
                         "durationSec": _pt_dur,
                         "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 2,
+                        "ui_v": 3,
                     },
                     f"ae_popout_{_ppi + 1:02d}.webm", _pt_t, _pt_dur,
                 )
@@ -10354,7 +10365,7 @@ def render_vlog_remotion_overlays(
                         "targetX": _track_pts[0]["x"], "targetY": _track_pts[0]["y"],
                         "showArrow": True, "accentColor": accent_color,
                         "durationSec": _ft_dur, "width": ov_w, "height": ov_h,
-                        "aspectRatio": aspect_ratio, "ui_v": 18,
+                        "aspectRatio": aspect_ratio, "ui_v": 19,
                     },
                     f"ae_face_callout_{_face_callouts_rendered + 1:02d}.webm", _ft_st, _ft_dur,
                 )
@@ -10426,8 +10437,7 @@ def render_vlog_remotion_overlays(
             cast = chapter_script.get("dialogue_cast")
             cast = cast if isinstance(cast, dict) else {}
             names = [
-                (str(cast[key].get("name") or "").strip()[:14] if isinstance(cast.get(key), dict) else "")
-                or f"Dẫn {key}"
+                _display_speaker_name(cast[key].get("name") if isinstance(cast.get(key), dict) else "", fallback=f"Dẫn {key}")
                 for key in "ABCD"
             ]
             stems = _pick_speaker_lottie_pair(f"{chapter_script.get('video_title') or ''}|{'|'.join(names)}|{channel_name}")
@@ -10487,9 +10497,9 @@ def render_vlog_remotion_overlays(
             d_cast = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
             cast_a = d_cast.get("A") if isinstance(d_cast.get("A"), dict) else {}
             cast_b = d_cast.get("B") if isinstance(d_cast.get("B"), dict) else {}
-            name_a = str(cast_a.get("name") or "Dẫn A").strip()[:14] or "Dẫn A"
+            name_a = _display_speaker_name(cast_a.get("name"), fallback="Dẫn A")
             emoji_a = str(cast_a.get("emoji") or "🎙️").strip()[:4] or "🎙️"
-            name_b = str(cast_b.get("name") or "Dẫn B").strip()[:14] or "Dẫn B"
+            name_b = _display_speaker_name(cast_b.get("name"), fallback="Dẫn B")
             emoji_b = str(cast_b.get("emoji") or "✨").strip()[:4] or "✨"
             stem_a, stem_b = _pick_speaker_lottie_pair(
                 f"{chapter_script.get('video_title') or ''}|{name_a}|{name_b}|{channel_name}"
@@ -12569,7 +12579,7 @@ def render_longform_ffmpeg_vlog(
         (float(w[0]), float(w[1]))
         for w in (cues_dict.get("punch_zooms") or [])
         if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
-    ] if (enable_motion_zoom or bool(vp_prof.get("punch_zoom_on_sfx"))) else []
+    ] if enable_motion_zoom else []
     bgm_drop_wins = [
         (float(w[0]), float(w[1]))
         for w in (cues_dict.get("bgm_drops") or [])

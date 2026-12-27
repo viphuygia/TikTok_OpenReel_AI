@@ -78,21 +78,31 @@ def _read_video_frame_rgb(abs_path: str, time_sec: float, max_dim: int = 1280) -
         return None
 
 
-def _count_faces(rgb_img: Any) -> int:
+def _measure_face_prominence(rgb_img: Any) -> tuple[int, float]:
+    """Return (num_faces, largest_face_area_ratio) using OpenCV Haar cascade."""
     cas = _get_face_cascade()
     if cas is None or rgb_img is None:
-        return 0
+        return (0, 0.0)
     try:
         import cv2
 
         h, w = rgb_img.shape[:2]
         scale = min(1.0, 480.0 / float(max(w, h, 1)))
         small = cv2.resize(rgb_img, (max(1, int(w * scale)), max(1, int(h * scale)))) if scale < 0.99 else rgb_img
+        sh, sw = small.shape[:2]
         gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
-        faces = cas.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=4, minSize=(32, 32))
-        return int(len(faces)) if faces is not None else 0
+        faces = cas.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=4, minSize=(28, 28))
+        if faces is None or len(faces) == 0:
+            return (0, 0.0)
+        area_total = float(max(1, sw * sh))
+        largest = max((float(fw) * float(fh) for (_fx, _fy, fw, fh) in faces), default=0.0)
+        return (int(len(faces)), largest / area_total)
     except Exception:
-        return 0
+        return (0, 0.0)
+
+
+def _count_faces(rgb_img: Any) -> int:
+    return _measure_face_prominence(rgb_img)[0]
 
 
 def _clean_popout_headline(raw_text: str, fallback: str = "TÂM ĐIỂM") -> str:
@@ -200,21 +210,24 @@ def extract_subject_popout_assets(
     else:
         sampled = candidates
 
-    scored: list[tuple[float, dict[str, Any], Any]] = []
+    scored_all: list[tuple[float, float, dict[str, Any], Any]] = []
     for cand in sampled:
         rgb = _read_video_frame_rgb(cand["abs_path"], cand["src_t"], max_dim=1280)
         if rgb is None:
             continue
-        n_faces = _count_faces(rgb)
-        sc = (n_faces * 40.0) + (25.0 if cand["golden"] else 0.0) + (10.0 if cand["has_speech"] else 0.0)
+        n_faces, face_ratio = _measure_face_prominence(rgb)
+        sc = (face_ratio * 2200.0) + (n_faces * 25.0) + (20.0 if cand["golden"] else 0.0) + (8.0 if cand["has_speech"] else 0.0)
         if n_faces == 0:
-            # Prefer frames that at least have faces, keep slight fallback score
-            sc += 1.0
-        scored.append((sc, cand, rgb))
+            sc += 0.5
+        scored_all.append((sc, face_ratio, cand, rgb))
 
-    if not scored:
+    if not scored_all:
         return []
-    scored.sort(key=lambda item: item[0], reverse=True)
+    # Strongly prefer close-up/medium person shots (largest face >= 1.0% of frame area)
+    closeups = [it for it in scored_all if it[1] >= 0.010]
+    scored_pick = closeups if closeups else scored_all
+    scored_pick.sort(key=lambda item: item[0], reverse=True)
+    scored = [(item[0], item[2], item[3]) for item in scored_pick]
 
     try:
         from PIL import Image
