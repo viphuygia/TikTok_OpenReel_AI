@@ -260,8 +260,8 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   }
 
   if (badgeStyle === 'voice_island') {
-    const islandH = isLandscape ? 80 : 68;
-    const visualSz = isLandscape ? 160 : 122;
+    const islandH = isLandscape ? 74 : 62;
+    const visualSz = isLandscape ? 230 : 185;
     const eqBars = [0, 1, 2, 3, 4].map((bi) => 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(phase * 3 + bi * 1.15)));
     const breathe = 1 + 0.015 * Math.sin(phase * 2);
     const islandFont = Math.round(isLandscape ? (nameLen > 12 ? 23 : 27) : (nameLen > 12 ? 19 : 22));
@@ -270,14 +270,14 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
         <div
           style={{
             position: 'absolute',
-            bottom: isLandscape ? '17%' : '29%',
-            [isRight ? 'right' : 'left']: isRight && !isLandscape ? '11%' : '3.5%',
+            bottom: isLandscape ? '15%' : '26%',
+            [isRight ? 'right' : 'left']: isRight && !isLandscape ? '8%' : '3.0%',
             display: 'flex',
             alignItems: 'center',
             flexDirection: isRight ? 'row-reverse' : 'row',
             opacity: 1,
             transform: `scale(${breathe.toFixed(3)})`,
-            transformOrigin: isRight ? 'right center' : 'left center',
+            transformOrigin: isRight ? 'right bottom' : 'left bottom',
             overflow: 'visible',
           }}
         >
@@ -288,8 +288,8 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
               alignItems: 'center',
               flexDirection: isRight ? 'row-reverse' : 'row',
               gap: 12,
-              paddingLeft: isRight ? 22 : Math.round(visualSz * 0.76),
-              paddingRight: isRight ? Math.round(visualSz * 0.76) : 22,
+              paddingLeft: isRight ? 22 : Math.round(visualSz * 0.74),
+              paddingRight: isRight ? Math.round(visualSz * 0.74) : 22,
               borderRadius: 999,
               background: 'rgba(10, 14, 24, 0.78)',
               border: `1.5px solid ${accentColor}`,
@@ -310,7 +310,7 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
                 alignItems: 'center',
                 justifyContent: 'center',
                 overflow: 'visible',
-                filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.68))',
+                filter: 'drop-shadow(0 0 3px rgba(255,255,255,0.92)) drop-shadow(0 8px 16px rgba(0,0,0,0.68))',
               }}
             >
               {renderSpeakerVisual(visualSz)}
@@ -350,55 +350,53 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   }
 
   if (badgeStyle === 'avatar_dock') {
-    const faceSz = isLandscape ? 88 : 74;
-    const speakScale = 1.03 + 0.04 * (0.5 + 0.5 * Math.sin(phase * 3));
+    const faceSz = isLandscape ? 210 : 172;
+    const speakScale = 1.02 + 0.03 * (0.5 + 0.5 * Math.sin(phase * 3));
     const miniBars = [0, 1, 2].map((bi) => 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(phase * 4 + bi * 1.4)));
     return (
-      <AbsoluteFill style={{ pointerEvents: 'none' }}>
+      <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'visible' }}>
         <div
           style={{
             position: 'absolute',
-            bottom: isLandscape ? '15%' : '26%',
-            [isRight ? 'right' : 'left']: isRight && !isLandscape ? '10%' : '3.5%',
+            bottom: isLandscape ? '14%' : '23%',
+            [isRight ? 'right' : 'left']: isRight && !isLandscape ? '6%' : '3.0%',
             display: 'flex',
-            alignItems: 'center',
-            flexDirection: isRight ? 'row-reverse' : 'row',
-            gap: 10,
-            padding: '7px 14px 7px 9px',
-            borderRadius: 999,
-            background: 'rgba(10, 14, 24, 0.72)',
-            border: `1.5px solid ${accentColor}CC`,
-            backdropFilter: 'blur(14px)',
-            boxShadow: `0 10px 26px rgba(0,0,0,0.46), 0 0 18px ${accentColor}38`,
+            alignItems: isRight ? 'flex-end' : 'flex-start',
+            flexDirection: 'column',
+            gap: 4,
             opacity: 1,
             transform: `scale(${(1 + 0.015 * Math.sin(phase * 2)).toFixed(3)})`,
             transformOrigin: isRight ? 'right bottom' : 'left bottom',
+            overflow: 'visible',
           }}
         >
           <div
             style={{
               width: faceSz,
               height: faceSz,
-              borderRadius: '50%',
-              border: `2.5px solid ${accentColor}`,
-              background: 'rgba(15, 23, 42, 0.9)',
-              boxShadow: `0 0 14px ${accentColor}80`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              overflow: 'hidden',
+              overflow: 'visible',
               flexShrink: 0,
               transform: `scale(${speakScale.toFixed(3)})`,
+              filter: 'drop-shadow(0 0 4px rgba(255,255,255,0.92)) drop-shadow(0 8px 18px rgba(0,0,0,0.66))',
             }}
           >
-            {renderSpeakerVisual(Math.round(faceSz * 1.06))}
+            {renderSpeakerVisual(faceSz)}
           </div>
           <div
             style={{
               display: 'flex',
-              flexDirection: 'column',
-              alignItems: isRight ? 'flex-end' : 'flex-start',
-              gap: 4,
+              alignItems: 'center',
+              flexDirection: isRight ? 'row-reverse' : 'row',
+              gap: 8,
+              padding: '5px 14px',
+              borderRadius: 999,
+              background: 'rgba(10, 14, 24, 0.80)',
+              border: `1.5px solid ${accentColor}`,
+              backdropFilter: 'blur(12px)',
+              boxShadow: `0 8px 22px rgba(0,0,0,0.48), 0 0 14px ${accentColor}38`,
             }}
           >
             <span
@@ -604,9 +602,9 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   }
 
   if (badgeStyle === 'speaker_pop_moments') {
-    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.22 : 0.21));
+    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.31 : 0.29));
     const popFontSize = Math.round(
-      size * (nameLen > 12 ? 0.14 : nameLen > 9 ? 0.155 : 0.17)
+      size * (nameLen > 12 ? 0.115 : nameLen > 9 ? 0.13 : 0.145)
     );
     const direction = isRight ? 1 : -1;
     const introFrames = Math.max(3, Math.round(leadSec * fps));
@@ -627,12 +625,12 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
     return (
       <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
         <div style={{
-          position: 'absolute', [isRight ? 'right' : 'left']: isRight && !isLandscape ? 16 : -size * 0.08,
-          bottom: isLandscape ? '18%' : '26%', width: size,
+          position: 'absolute', [isRight ? 'right' : 'left']: isRight && !isLandscape ? 12 : -size * 0.06,
+          bottom: isLandscape ? '14%' : '23%', width: size,
           transform: `translate(${slide}px, ${lift}px) rotate(${angle}deg) scale(${hit})`,
           opacity: 1 - exit,
         }}>
-          <div style={{ filter: 'drop-shadow(0 5px 10px rgba(0,0,0,0.62))' }}>
+          <div style={{ filter: 'drop-shadow(0 0 4px rgba(255,255,255,0.92)) drop-shadow(0 8px 18px rgba(0,0,0,0.65))' }}>
             {renderSpeakerVisual(size)}
           </div>
           <span style={{

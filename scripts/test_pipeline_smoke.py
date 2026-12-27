@@ -1232,7 +1232,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("_escalated_climax", lf_src)
         self.assertIn("_ov_end_dip", lf_src)
         self.assertIn("_sfx_drops_added", lf_src)
-        self.assertIn('"cue_version": 67', app_src)
+        self.assertIn('"cue_version": 68', app_src)
 
     def test_voice_director_4tier_delivery_and_ai_directed_opening_v58(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
@@ -1250,7 +1250,7 @@ class PipelineSmokeTests(unittest.TestCase):
     def test_condensed_60s_high_taste_anti_cringe_v59(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 67', app_src)
+        self.assertIn('"cue_version": 68', app_src)
         self.assertIn("ANTI-CRINGE", lf_src)
         self.assertIn("CẤM tả lại đồ vật hiển nhiên trong hình", lf_src)
         self.assertIn("CHẾ ĐỘ CÔ ĐỌNG 1 PHÚT (<= 68s)", lf_src)
@@ -1271,7 +1271,7 @@ class PipelineSmokeTests(unittest.TestCase):
     def test_context_rich_faster_tempo_and_3ch_sweetspot_v60(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 67', app_src)
+        self.assertIn('"cue_version": 68', app_src)
         self.assertIn("CONTEXT-FIRST STORYTELLING", lf_src)
         self.assertIn("CẤM dồn quá 45% số câu vào chặng chuẩn bị đầu tiên", lf_src)
         self.assertIn("min_wps=5.45, max_wps=6.40, target_wps=5.85", lf_src)
@@ -1282,7 +1282,7 @@ class PipelineSmokeTests(unittest.TestCase):
         import json as _json
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 67', app_src)
+        self.assertIn('"cue_version": 68', app_src)
         self.assertNotIn("ranking", lf.VIBE_HOOK_POOL["pov_comedy"])
         self.assertIn("if (enable_motion_zoom or bool(vp_prof.get(\"punch_zoom_on_sfx\"))) else []", lf_src)
         self.assertIn("_is_comedy_drop = _vibe_drop_k in (\"pov_comedy\", \"couple_debate\")", lf_src)
@@ -1354,7 +1354,7 @@ class PipelineSmokeTests(unittest.TestCase):
         import json as _json
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 67', app_src)
+        self.assertIn('"cue_version": 68', app_src)
         self.assertIn("VĂN NÓI SÀI GÒN ĐỜI THẬT", lf_src)
         self.assertIn("if words < 3 or sr <= 0:", lf_src)
         captured_prompts = []
@@ -1396,7 +1396,7 @@ class PipelineSmokeTests(unittest.TestCase):
     def test_face_hook_clean_vieneu_frame_lock_and_zero_overlay_v63(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 67', app_src)
+        self.assertIn('"cue_version": 68', app_src)
         self.assertEqual(lf._score_frame_has_face("/nonexistent/video.mp4", 1.0), 0.0)
         self.assertIn("bonus_face = _score_frame_has_face", lf_src)
         self.assertIn("if fid and fid in orig_fid_offsets:", lf_src)
@@ -1417,7 +1417,7 @@ class PipelineSmokeTests(unittest.TestCase):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
         sb_src = (repo / "remotion_studio" / "src" / "templates" / "vlog" / "VlogSpeakerBadge.tsx").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 67', app_src)
+        self.assertIn('"cue_version": 68', app_src)
         self.assertEqual(webapp_app.OneClickPipelineReq().speaker_badge_style, "auto_mix")
         self.assertIn("avatar_dock", lf.SPEAKER_BADGE_STYLES)
         self.assertIn("badgeStyle === 'avatar_dock'", sb_src)
@@ -1433,7 +1433,7 @@ class PipelineSmokeTests(unittest.TestCase):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
         sb_src = (repo / "remotion_studio" / "src" / "templates" / "vlog" / "VlogSpeakerBadge.tsx").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 67', app_src)
+        self.assertIn('"cue_version": 68', app_src)
         self.assertIn('"ui_v": 11', lf_src)
         # Zero-lag seamless loop: voice_island & avatar_dock stay at opacity: 1 (no enter/exit fade stutter)
         vi_blk = sb_src.split("if (badgeStyle === 'voice_island')")[1].split("if (badgeStyle === 'avatar_dock')")[0]
@@ -1446,7 +1446,7 @@ class PipelineSmokeTests(unittest.TestCase):
         # Bulletproof 00:00 hook cap + comedic 1.22x snap-zoom + deadpan tempo contrast
         self.assertIn('.split()[:12]', lf_src)
         self.assertIn("_ov_budget = max(1.5, _ov_win_dur - 0.20)", lf_src)
-        self.assertIn("min(1.22,1+0.22*min(1,it/0.45))", lf_src)
+        self.assertIn("min(1.10,1+0.10*min(1,it/0.32))", lf_src)
         self.assertIn("{zoom_expr if has_punch else ''}", lf_src)
         self.assertIn("_is_deadpan_spk", lf_src)
 
@@ -1470,7 +1470,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertFalse(ov["disable_photo_cards"])
         self.assertTrue(ov["enable_motion_zoom"])
         # cue_version bumped & actionable dead-air hint wired
-        self.assertIn('"cue_version": 67', app_src)
+        self.assertIn('"cue_version": 68', app_src)
         self.assertIn("Bùng Nổ 60s Hook", app_src)
         # 1-click dashboard preset button & handler wired
         self.assertIn("applyViral60sHookPreset", ui_src)
@@ -1491,7 +1491,7 @@ class PipelineSmokeTests(unittest.TestCase):
         pop_src = (remotion_dir / "templates" / "vlog" / "VlogSubjectPopout.tsx").read_text(encoding="utf-8")
 
         # 1. cue_version 67 bumped
-        self.assertIn('"cue_version": 67', app_src)
+        self.assertIn('"cue_version": 68', app_src)
         # 2. ae_motion_fx exports & fail-soft guards
         self.assertTrue(callable(ae.extract_subject_popout_assets))
         self.assertTrue(callable(ae.track_face_callout_keyframes))
@@ -1525,6 +1525,39 @@ class PipelineSmokeTests(unittest.TestCase):
         # 7. Slang-aware bilingual glossary
         for slang in ("hết cứu", "tới công chuyện", "báo thủ", "đỉnh nóc kịch trần"):
             self.assertIn(slang, sd_src)
+
+    def test_v68_ae_segments_frameless_big_characters_safe_zoom_and_no_dark_outro(self) -> None:
+        import ae_motion_fx as ae
+
+        ae_src = (SCRIPTS_DIR / "ae_motion_fx.py").read_text(encoding="utf-8")
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        sd_src = (SCRIPTS_DIR / "style_dna.py").read_text(encoding="utf-8")
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        spk_src = (SCRIPTS_DIR.parent / "remotion_studio" / "src" / "templates" / "vlog" / "VlogSpeakerBadge.tsx").read_text(encoding="utf-8")
+
+        # 1. cue_version 68
+        self.assertIn('"cue_version": 68', app_src)
+        # 2. AE reads plan["segments"] or plan["clips"] and target_duration_sec
+        self.assertIn('.get("segments") or (plan or {}).get("clips")', ae_src)
+        self.assertIn('.get("target_duration_sec")', ae_src)
+        self.assertIn('.get("segments") or (plan or {}).get("clips")', lf_src)
+        self.assertIn("[AE Motion v68]", lf_src)
+        # 3. Big frameless cutouts (no circular avatar_dock crop) + higher edge peek cap
+        self.assertIn("const visualSz = isLandscape ? 230 : 185;", spk_src)
+        self.assertIn("const faceSz = isLandscape ? 210 : 172;", spk_src)
+        self.assertIn("isLandscape ? 0.31 : 0.29", spk_src)
+        self.assertIn('_resolved_badge = "voice_island"', lf_src)
+        self.assertIn("limit = max(5, min(9, math.ceil((high - low) / 10)))", lf_src)
+        self.assertIn(">= 7.5", lf_src)
+        # 4. Safe comedy zoom (no continuous Ken Burns, punch-zoom capped at 1.10)
+        self.assertIn('not in ("pov_comedy", "vlog_genz", "couple_debate")', lf_src)
+        self.assertIn("min(1.10,1+0.10*min(1,it/0.32))", lf_src)
+        # 5. Dark generic VlogOutro skipped on pov_comedy even with extra overlays
+        self.assertNotIn('and not bool(vd.get("enable_extra_overlays"))', lf_src)
+        # 6. Fresh bilingual cache v2
+        self.assertIn("en_subs_cache_v2.json", sd_src)
+        # 7. Fail-soft guard still works on empty segments
+        self.assertEqual(ae.extract_subject_popout_assets({"segments": []}, None, SCRIPTS_DIR), [])
 
 
 if __name__ == "__main__":

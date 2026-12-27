@@ -8273,7 +8273,7 @@ def _select_speaker_pop_moments(
             if duration >= 1.15:
                 candidates.append((2, start, {"start_sec": round(begins, 3), "duration_sec": round(duration, 3),
                                               "lead_sec": .18, "slot": slot, "motion": marker}))
-    limit = max(2, min(8, math.ceil((high - low) / 30)))
+    limit = max(5, min(9, math.ceil((high - low) / 10)))
     ranked = [event for _, _, event in sorted(candidates, key=lambda item: (-item[0], item[1]))]
     if not ranked and natural_replies:
         ranked = natural_replies
@@ -8281,14 +8281,14 @@ def _select_speaker_pop_moments(
     if limit >= 2:
         for event in ranked:
             partner = next((other for other in (*ranked, *natural_replies) if other["slot"] != event["slot"]
-                            and abs(event["start_sec"] - other["start_sec"]) >= 15), None)
+                            and abs(event["start_sec"] - other["start_sec"]) >= 7.5), None)
             if partner is not None:
                 chosen.extend((event, partner))
                 break
-    for event in ranked:
+    for event in (*ranked, *natural_replies):
         if len(chosen) >= limit:
             break
-        if all(abs(event["start_sec"] - other["start_sec"]) >= 15 for other in chosen):
+        if all(abs(event["start_sec"] - other["start_sec"]) >= 7.5 for other in chosen):
             chosen.append(event)
     return sorted(chosen, key=lambda event: event["start_sec"])
 
@@ -9466,7 +9466,6 @@ def render_vlog_remotion_overlays(
     _skip_generic_outro = (
         _vibe_out_k in ("pov_comedy", "vlog_genz", "couple_debate")
         and not _ending_photo_rel
-        and not bool(vd.get("enable_extra_overlays"))
     )
     if not _skip_generic_outro:
         _render_one(
@@ -10158,6 +10157,7 @@ def render_vlog_remotion_overlays(
 
     # 3e. Manual per-project photo cards (Polaroid / PiP / Film / Tabloid / SSR / Wanted) — fail-soft, no full-frame overlay
     _photo_cards_rendered = 0
+    _photo_card_windows: list[tuple[float, float]] = []
     _enabled_photos = _select_condensed_photo_cards([
         pc for pc in (photo_cards or [])
         if isinstance(pc, dict)
@@ -10269,11 +10269,12 @@ def render_vlog_remotion_overlays(
                 )
                 if len(overlays) > _b_len:
                     _photo_cards_rendered += 1
+                    _photo_card_windows.append((_pc_t, _pc_t + _pc_dur))
                     _special_blocked.append((_pc_t, _pc_t + _pc_dur))
             except Exception:
                 pass
 
-    # 3f. After-Effects Motion Engine (cue_version: 67): Freeze-Frame Subject Pop-Out + Face-Tracked Callouts
+    # 3f. After-Effects Motion Engine (cue_version: 68): Freeze-Frame Subject Pop-Out + Face-Tracked Callouts
     _popouts_rendered = 0
     _face_callouts_rendered = 0
     if not _serious_fx and stk_mode in ("rich", "meme"):
@@ -10281,6 +10282,7 @@ def render_vlog_remotion_overlays(
             import ae_motion_fx as _ae_fx
             _ae_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", out_dir.parent.name or "proj")[:48]
             _ae_pub_dir = DIR_REMOTION / "public" / "_ae_popouts_tmp" / _ae_bucket
+            _ae_blocked: list[tuple[float, float]] = list(_photo_card_windows) if "_photo_card_windows" in locals() else []
             _ae_popouts = _ae_fx.extract_subject_popout_assets(
                 plan, chapter_script, out_dir / "_ae_popouts",
                 max_popouts=2, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
@@ -10290,7 +10292,7 @@ def render_vlog_remotion_overlays(
             for _ppi, _pp in enumerate(_ae_popouts):
                 _pt_t = float(_pp["at_sec"])
                 _pt_dur = float(_pp["duration_sec"])
-                if not _can_place_special(_pt_t, _pt_dur):
+                if any(_pt_t < b_en and _pt_t + _pt_dur > b_st for b_st, b_en in _ae_blocked):
                     continue
                 _bg_src = Path(_pp["bg_path"])
                 _fg_src = Path(_pp["fg_path"])
@@ -10311,17 +10313,18 @@ def render_vlog_remotion_overlays(
                         "accentColor": accent_color,
                         "durationSec": _pt_dur,
                         "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 1,
+                        "ui_v": 2,
                     },
                     f"ae_popout_{_ppi + 1:02d}.webm", _pt_t, _pt_dur,
                 )
                 if len(overlays) > _b_len:
                     _popouts_rendered += 1
+                    _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                     _special_blocked.append((_pt_t, _pt_t + _pt_dur))
-            # Face-tracked motion callouts (up to 2 per video on active talking clips)
+            # Face-tracked motion callouts (up to 2 per video on active talking segments)
             _fc_labels = [("Ủa gì vậy?", "BIỂU CẢM ĐẮT"), ("Tâm điểm!", "CAMERA LOCK"), ("Căng rồi!", "REAL REACTION")]
             _fc_clips = [
-                cl for cl in ((plan or {}).get("clips") or [])
+                cl for cl in ((plan or {}).get("segments") or (plan or {}).get("clips") or [])
                 if isinstance(cl, dict) and not cl.get("is_overview") and cl.get("abs_path")
                 and (float(cl.get("timeline_end") or 0.0) - float(cl.get("timeline_start") or 0.0)) >= 1.8
             ]
@@ -10332,7 +10335,7 @@ def render_vlog_remotion_overlays(
                 _ft_dur = round(min(2.2, max(1.5, float(_fcl.get("timeline_end") or 0.0) - _ft_st - 0.15)), 2)
                 if _ft_st < _fx_lo or _ft_st + _ft_dur > _fx_hi:
                     continue
-                if not _can_place_special(_ft_st, _ft_dur):
+                if any(_ft_st < b_en and _ft_st + _ft_dur > b_st for b_st, b_en in _ae_blocked):
                     continue
                 _track_pts = _ae_fx.track_face_callout_keyframes(
                     str(_fcl["abs_path"]), float(_fcl.get("start") or 0.0) + 0.15, _ft_dur,
@@ -10351,15 +10354,17 @@ def render_vlog_remotion_overlays(
                         "targetX": _track_pts[0]["x"], "targetY": _track_pts[0]["y"],
                         "showArrow": True, "accentColor": accent_color,
                         "durationSec": _ft_dur, "width": ov_w, "height": ov_h,
-                        "aspectRatio": aspect_ratio, "ui_v": 17,
+                        "aspectRatio": aspect_ratio, "ui_v": 18,
                     },
                     f"ae_face_callout_{_face_callouts_rendered + 1:02d}.webm", _ft_st, _ft_dur,
                 )
                 if len(overlays) > _b_len:
                     _face_callouts_rendered += 1
+                    _ae_blocked.append((_ft_st, _ft_st + _ft_dur))
                     _special_blocked.append((_ft_st, _ft_st + _ft_dur))
-        except Exception:
-            pass
+            print(f"[AE Motion v68] popouts={_popouts_rendered} face_callouts={_face_callouts_rendered}", flush=True)
+        except Exception as _ae_exc:
+            print(f"[AE Motion v68 WARN] {_ae_exc}", flush=True)
 
     if isinstance(director_stats, dict):
         director_stats.update({
@@ -10405,13 +10410,11 @@ def render_vlog_remotion_overlays(
 
         if eff_badge_style in TURN_BASED_SPEAKER_BADGE_STYLES:
             import hashlib as _hl_b
-            # auto_mix pairs 1 clean base turn style (Glass Pill or Avatar Dock) WITH Edge Peek punch moments
+            # auto_mix uses frameless big cutout (voice_island) paired WITH lively Edge Peek punch moments (cue_version: 68)
             _resolved_badge = eff_badge_style
             _is_hybrid_mix = (_resolved_badge == "auto_mix")
             if _is_hybrid_mix:
-                _pool_b = ("voice_island", "avatar_dock")
-                _seed_b = f"{chapter_script.get('video_title') or ''}|{channel_name}"
-                _resolved_badge = _pool_b[int(_hl_b.md5(_seed_b.encode("utf-8", errors="ignore")).hexdigest()[:8], 16) % len(_pool_b)]
+                _resolved_badge = "voice_island"
             elif _resolved_badge == "discord_ring":
                 _resolved_badge = "avatar_dock"
             elif _resolved_badge == "cutout_pop_card":
@@ -10448,7 +10451,7 @@ def render_vlog_remotion_overlays(
                             "name": names[slot], **vis_pair[slot], "badgeStyle": slot_turn_style,
                             "side": ("left", "right")[slot % 2], "accentColor": _cast_colors[slot % 4],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 11,
+                            "ui_v": 12,
                         },
                         f"speaker_turn_{slot}_{slot_turn_style}.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
@@ -10469,7 +10472,7 @@ def render_vlog_remotion_overlays(
                         **vis_pair[slot], "badgeStyle": evt_moment_style, "side": ("left", "right")[slot % 2],
                         "accentColor": _cast_colors[slot % 4], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 11,
+                        "ui_v": 12,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
                     f"speaker_pop_{evt_moment_style}_{file_key}.webm", event["start_sec"], duration,
@@ -12522,7 +12525,11 @@ def render_longform_ffmpeg_vlog(
     source_audio_treatments = plan.get("source_audio_treatments") or {}
 
     vp_prof = get_vibe_editing_profile(content_vibe, pacing_preset=pacing_preset)
-    use_zoom = bool(enable_motion_zoom) and bool(vp_prof.get("motion_zoom"))
+    use_zoom = (
+        bool(enable_motion_zoom)
+        and bool(vp_prof.get("motion_zoom"))
+        and str(content_vibe or "").strip().lower() not in ("pov_comedy", "vlog_genz", "couple_debate")
+    )
     use_vignette = (not bool(disable_vibe_filter)) and bool(vp_prof.get("vignette"))
     use_grain = (not bool(disable_vibe_filter)) and bool(vp_prof.get("film_grain"))
     ambient_swell = bool(vp_prof.get("ambient_swell"))
@@ -12786,7 +12793,7 @@ def render_longform_ffmpeg_vlog(
             _eff_zoom = use_zoom
             if has_punch:
                 if str(content_vibe or "").strip().lower() in ("pov_comedy", "couple_debate", "vlog_genz"):
-                    zoom_expr = f",zoompan=z='min(1.22,1+0.22*min(1,it/0.45))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
+                    zoom_expr = f",zoompan=z='min(1.10,1+0.10*min(1,it/0.32))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
                 else:
                     zoom_expr = f",zoompan=z='min(1.13,1+0.12*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
             elif _eff_zoom and idx % 2 == 1:

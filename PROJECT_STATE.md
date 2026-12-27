@@ -10,7 +10,22 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **After-Effects Motion Engine (`cue_version: 67`)**: Thêm module local `scripts/ae_motion_fx.py` (tách nền chủ thể bằng `sticker_background.cutout(..., mode="ai")` + bám mặt Haar cascade mượt), component Remotion `VlogSubjectPopout.tsx` (Freeze-Frame Pop-Out + chữ khổng lồ nằm sau chủ thể) và biến thể `face_callout` trong `VlogStickerOverlay.tsx` (`ui_v: 17`); thêm Rapid 3s Beat-Sync Montage Hook (5 cắt ưu tiên mặt người), biến thiên cao độ giọng theo cảm xúc `_apply_emotion_prosody_pcm`, mở khóa trọn bộ 28 SFX (`_sfx_min_gap = 1.2s` cho clip hài `<= 68s`), nhận diện màu riêng 4 nhân vật `(color_a, color_b, #34D399, #FB7185)` và từ điển slang TikTok Việt cho phụ đề song ngữ Anh–Việt.
+> **Cập nhật lần cuối:** 2026-12-27 · **AE Real Activation + Nhân Vật Không Khung Lớn + Chống Zoom Mất Hình (`cue_version: 68`)**: Sửa lỗi khóa `plan.get("segments") or plan.get("clips")` trong `ae_motion_fx.py` và `longform_vlog.py` để kích hoạt thật `VlogSubjectPopout` & `face_callout` kèm log `[AE Motion v68]`; bỏ khung tròn `avatar_dock`, nâng `voice_island` (`230/185px`), `avatar_dock` không khung (`210/172px`) và `speaker_pop_moments` (`0.31/0.29` ≈ `335px`, `5–6` lần/60s, cách nhau `>= 7.5s`); tắt Ken Burns zoom liên tục trên `pov_comedy`/`vlog_genz`/`couple_debate` và hạ punch-zoom còn `1.10x` (`0.32s`); bỏ `VlogOutro` màn đen 5s cuối trên `pov_comedy` kể cả khi bật overlay; đổi cache phụ đề song ngữ sang `en_subs_cache_v2.json`.
+
+---
+
+## AE Real Activation + Nhân Vật Không Khung Lớn + Chống Zoom Mất Hình (`cue_version: 68`)
+
+- **Chẩn đoán bản `VLOG_59s_16x9_4K_comedy_1798376225`:**
+  - `plan.json` dùng khóa `segments` (22 cảnh) và `target_duration_sec`, không phải `clips`/`total_duration` → `v67` trả về `0` cảnh Freeze-Frame Pop-Out và `0` bong bóng bám mặt.
+  - `enable_motion_zoom = True` cộng chồng Ken Burns + punch-zoom `1.22x` gây cắt mất hình/mặt.
+  - `avatar_dock` nhốt nhân vật trong vòng tròn `88px` quá bó cục; `speaker_pop_moments` chỉ xuất hiện 2 lần và nhỏ (`0.22`).
+  - `VlogOutro` màn đen 5s đè cuối clip vì điều kiện ẩn cũ đòi `enable_extra_overlays = False`.
+- **Đã sửa:**
+  - `scripts/ae_motion_fx.py` & `scripts/longform_vlog.py`: đọc `segments or clips`, `target_duration_sec`, ưu tiên `3f` tránh `photo_cards` qua `_photo_card_windows`, log `[AE Motion v68] popouts=... face_callouts=...`, `min_gap_sec = 14.0`, `18%–86%`.
+  - `remotion_studio/src/templates/vlog/VlogSpeakerBadge.tsx` (`ui_v: 12`): bỏ khung tròn `avatar_dock`, tăng cutout tự do viền die-cut trắng (`voice_island: 230/185px`, `avatar_dock: 210/172px`, `speaker_pop_moments: 0.31/0.29`), `auto_mix` mặc định chọn `voice_island` + Edge Peek (`limit = max(5, min(9, ceil(span/10)))`, cách nhau `>= 7.5s`).
+  - `scripts/longform_vlog.py`: tắt Ken Burns trên `pov_comedy`/`vlog_genz`/`couple_debate`, giảm punch-zoom còn `1.10x` (`0.32s`), ẩn `VlogOutro` màn đen khi không có ảnh kết.
+  - `scripts/style_dna.py`: bump `en_subs_cache_v2.json`. Tăng `cue_version: 67 → 68`.
 
 ---
 

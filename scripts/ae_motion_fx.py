@@ -132,7 +132,7 @@ def extract_subject_popout_assets(
     *,
     max_popouts: int = 2,
     content_vibe: str = "pov_comedy",
-    min_gap_sec: float = 16.0,
+    min_gap_sec: float = 14.0,
     duration_sec: float = 1.65,
     mode: str = "ai",
 ) -> list[dict[str, Any]]:
@@ -152,17 +152,22 @@ def extract_subject_popout_assets(
     vibe_k = str(content_vibe or "").strip().lower()
     if max_popouts <= 0 or (vibe_k and vibe_k not in _POPOUT_VIBES):
         return []
-    clips = [c for c in ((plan or {}).get("clips") or []) if isinstance(c, dict) and c.get("abs_path")]
+    clips = [
+        c for c in ((plan or {}).get("segments") or (plan or {}).get("clips") or [])
+        if isinstance(c, dict) and c.get("abs_path")
+    ]
     if not clips:
         return []
-    total_dur = float((plan or {}).get("total_duration") or 0.0)
+    total_dur = float((plan or {}).get("target_duration_sec") or (plan or {}).get("total_duration") or 0.0)
+    if total_dur <= 0.0:
+        total_dur = max((float(c.get("timeline_end") or 0.0) for c in clips), default=0.0)
     if total_dur <= 12.0:
         return []
 
-    lo_t = total_dur * 0.25
-    hi_t = total_dur * 0.85
+    lo_t = total_dur * 0.18
+    hi_t = total_dur * 0.86
 
-    # Gather candidate moments inside 25%-85% band, skipping overview & very short cuts
+    # Gather candidate moments inside 18%-86% band, skipping overview & very short cuts
     candidates: list[dict[str, Any]] = []
     for cl in clips:
         if cl.get("is_overview"):
