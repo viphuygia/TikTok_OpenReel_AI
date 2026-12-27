@@ -1,7 +1,18 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Tăng Tốc Giọng + Đủ Ngữ Cảnh & Điểm Nhấn (`cue_version: 60`)**: Nâng ngưỡng `_normalize_sentence_tempo_pcm()` cho vibe sôi nổi (`fast: 5.45–6.40 / target 5.85 wps`, `strong: 5.15–6.10 / 5.50 wps`, `normal/energetic: 5.10–6.05 / 5.45 wps`, `soft: 3.95–4.85 / 4.40 wps`, `calm: 4.60 wps`) để VieNeu thực sự nhanh giòn hơn thay vì giữ nguyên ~4.7–4.9 wps; hạ mốc tách 3 chương từ `<= 75s` xuống `<= 68s` để bản ~78s có 3 chương cân đối; bổ sung **CONTEXT-FIRST STORYTELLING** (cấm dồn `> 45%` số câu vào chặng chuẩn bị đầu tiên, mọi sự kiện chính trong Brief phải có 2–3 câu rõ tình huống & điểm rơi hài, câu kết gọn 8–12 từ tránh `timing_conflict`).
+> **Cập nhật lần cuối:** 2026-12-27 · **Phòng Biên Kịch Hài Viral (Punch-Up Pass) + Pure-Camera Punch-Zoom (`cue_version: 61`)**: Bỏ `"ranking"` khỏi `VIBE_HOOK_POOL["pov_comedy"]` để chấm dứt lối kể `"Hạng 3/2/1"` máy móc; thêm `_punch_up_comedy_script()` chạy pass biên kịch hài text-only (`0` ảnh) cho `pov_comedy`, `couple_debate`, `vlog_genz`, `creative_internet` (lồng tiếng nội tâm, tương phản 2 mặt, tự vả duyên, deadpan 4–8 từ, kéo `C/D` vào tung hứng, gắn `sfx_mood`/`camera_fx: "punch_zoom"`, fail-soft giữ nguyên `frame_id`); mở khóa `punch_zoom_wins` cho các vibe có `punch_zoom_on_sfx` ngay cả khi `enable_motion_zoom=False` (chuyển động camera thuần túy, `0` overlay); nâng `_sfx_drops_added` lên tối đa `3` micro-drop (`>= 11s`) cho `pov_comedy`/`couple_debate`.
+
+---
+
+## Phòng Biên Kịch Hài Viral + Pure-Camera Punch-Zoom (`cue_version: 61`)
+
+- **Gỡ khung `"ranking"` máy móc & thêm `_punch_up_comedy_script()` (`scripts/longform_vlog.py`):**
+  - `VIBE_HOOK_POOL["pov_comedy"]`: `("cold_banter", "flash_forward", "countdown")` (gỡ `"ranking"`).
+  - Pass text-only sau Bước 2 viết lại câu nhạt/công sở thành đối đáp bắn tỉa `6–13` từ theo 4 cơ chế hài TikTok Việt (lồng nội tâm, tương phản 2 mặt, tự vả, chốt khô deadpan `4–8` từ); bắt buộc gọi `C/D` vào tung hứng nếu có khách mời; validate chặt speaker/banned words/`frame_id` và fail-soft khi JSON lỗi.
+- **Nhịp hài thuần Camera & Audio (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+  - Mở `punch_zoom_wins` khi `enable_motion_zoom or bool(vp_prof.get("punch_zoom_on_sfx"))` để `pov_comedy` vẫn có cú giật zoom punchline sắc nét mà không cần overlay hay color filter.
+  - `pov_comedy` / `couple_debate` cho phép tối đa `3` BGM micro-drops (`0.75s`, cách nhau `>= 11s`, bổ sung `boing`). Tăng `cue_version: 60 → 61`.
 
 ---
 

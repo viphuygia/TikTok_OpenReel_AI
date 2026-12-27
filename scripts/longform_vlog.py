@@ -1461,7 +1461,7 @@ HOOK_FORMULAS: tuple[tuple[str, str], ...] = (
 
 
 VIBE_HOOK_POOL: dict[str, tuple[str, ...]] = {
-    "pov_comedy": ("flash_forward", "cold_banter", "ranking", "countdown"),
+    "pov_comedy": ("cold_banter", "flash_forward", "countdown"),
     "vlog_genz": ("flash_forward", "cold_banter", "ranking", "stakes_challenge"),
     "creative_internet": ("mystery_question", "ranking", "flash_forward", "stakes_challenge"),
     "daily_story": ("relatable_confession", "sensory_immersion", "flash_forward"),
@@ -3812,6 +3812,165 @@ def _enforce_speaker_cast_order(
     return swapped
 
 
+def _punch_up_comedy_script(
+    *,
+    video_title: str,
+    overview_hook: str,
+    chapters: list[dict[str, Any]],
+    dialogue_cast: dict[str, dict[str, str]] | None,
+    content_vibe: str,
+    topic_note: str,
+    text_caller: Any,
+    banned_words: tuple[str, ...] | list[str] = (),
+) -> tuple[bool, str, str, list[dict[str, Any]]]:
+    """Fail-soft text-only comedy writer's room punch-up pass for witty/banter vibes."""
+    if text_caller is None or not chapters:
+        return False, video_title, overview_hook, chapters
+    cast = dialogue_cast if isinstance(dialogue_cast, dict) else {}
+    valid_speakers = {str(k).strip().upper() for k in cast.keys() if str(k).strip()} or {"A", "B"}
+    cast_lines = [
+        f"- {k}: {str((v or {}).get('name') or k).strip()}"
+        for k, v in cast.items()
+        if isinstance(v, dict)
+    ]
+    draft_payload = {
+        "video_title": video_title,
+        "overview_hook": overview_hook,
+        "chapters": [
+            {
+                "index": int(ch.get("index") or (i + 1)),
+                "narration_blocks": [
+                    {
+                        "speaker": str(b.get("speaker") or "A").strip().upper(),
+                        "offset_ratio": float(b.get("offset_ratio") or 0.0),
+                        "frame_id": str(b.get("frame_id") or "").strip().upper(),
+                        "delivery": str(b.get("delivery") or "normal").strip().lower(),
+                        "sfx_mood": str(b.get("sfx_mood") or "").strip().lower(),
+                        "camera_fx": str(b.get("camera_fx") or "").strip().lower(),
+                        "text": str(b.get("text") or "").strip(),
+                    }
+                    for b in (ch.get("narration_blocks") or [])
+                    if isinstance(b, dict) and str(b.get("text") or "").strip()
+                ],
+            }
+            for i, ch in enumerate(chapters)
+            if isinstance(ch, dict)
+        ],
+    }
+    has_guests = any(k in valid_speakers for k in ("C", "D"))
+    guest_rule = (
+        f"- DÀN NHÂN VẬT CÓ KHÁCH ({', '.join(sorted(valid_speakers))}): BẮT BUỘC lồng tiếng C/D chen câu phản ứng khô (deadpan) hoặc cà khịa ngắn đúng chất từng người trong mỗi chương, KHÔNG để C/D im lặng!\n"
+        if has_guests
+        else ""
+    )
+    banned_list = [str(w).strip() for w in (banned_words or ()) if str(w).strip()]
+    banned_line = f"- TỪ CẤM DỰ ÁN: {', '.join(banned_list[:30])}\n" if banned_list else ""
+    prompt = (
+        "=== PHÒNG BIÊN KỊCH HÀI VIRAL TIKTOK (COMEDY PUNCH-UP PASS) ===\n"
+        f"Bạn là trưởng phòng biên kịch hài đời thường Việt Nam cho vibe `{content_vibe}`.\n"
+        f"Bối cảnh thật (GIỮ ĐÚNG SỰ KIỆN, KHÔNG BỊA THÊM):\n{str(topic_note or '').strip()[:800]}\n"
+        + ("Nhân vật:\n" + "\n".join(cast_lines) + "\n" if cast_lines else "")
+        + "\nBẢN NHÁP HIỆN TẠI (đang hơi hiền/đều, cần viết lại cho THỰC SỰ BUỒN CƯỜI & SẮC):\n"
+        + json.dumps(draft_payload, ensure_ascii=False)
+        + "\n\nNHIỆM VỤ BẮT BUỘC:\n"
+        "- Giữ nguyên số chương, `index`, và mọi `frame_id` hợp lệ đang có trong bản nháp.\n"
+        "- DIỆT SẠCH lối 'nói thay vì diễn hài' và văn mẫu công sở: cấm 'cười ra nước mắt', 'hết cứu nổi', 'mất hình tượng', 'bảng xếp hạng', 'hạng 3', 'hạng 2', 'hạng 1', 'đố ai đỡ kịp', 'ấm áp ghê', 'soi slide'.\n"
+        "- Áp dụng đúng 4 cơ chế hài TikTok Việt:\n"
+        "  1) Lồng tiếng suy nghĩ nội tâm thật (cà khịa đúng tâm lý nhân vật ngay khoảnh khắc đó).\n"
+        "  2) Tương phản 2 mặt gắt (kỳ vọng vs thực tế, lúc 18h vs 1h sáng, miệng nói khác tay làm khác).\n"
+        "  3) Tự vả duyên dáng (mới tuyên bố câu trước, câu sau lật kèo ngay lập tức).\n"
+        "  4) Cú chốt khô (deadpan) cực ngắn 4–8 từ làm người xem phì cười.\n"
+        "- Cắt câu dài thành đối đáp bắn tỉa **6–13 từ/câu**; thêm 1–2 câu phản xạ ngắn mỗi chương để nhịp nhanh, độ phủ thoại dày (~78–90%).\n"
+        + guest_rule
+        + "- Đánh dấu điểm rơi hài bằng `delivery` (`\"fast\"` hoặc `\"strong\"`), `sfx_mood` (`\"vine_boom\"`, `\"record_scratch\"`, `\"boing\"`, `\"cricket\"`) và `camera_fx: \"punch_zoom\"` cho các câu đắt nhất.\n"
+        + banned_line
+        + "Chỉ trả về đúng 1 JSON object hợp lệ (không giải thích ngoài JSON) theo cấu trúc:\n"
+        '{"video_title":"...","overview_hook":"...","chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.05,"frame_id":"F01","delivery":"fast","sfx_mood":"vine_boom","camera_fx":"punch_zoom","text":"..."}]}]}'
+    )
+    try:
+        raw = str(text_caller(prompt) or "").strip()
+        if not raw:
+            return False, video_title, overview_hook, chapters
+        parsed = _extract_json_block(raw)
+        if not isinstance(parsed, dict):
+            return False, video_title, overview_hook, chapters
+        new_chs = parsed.get("chapters")
+        if not isinstance(new_chs, list) or len(new_chs) != len(chapters):
+            return False, video_title, overview_hook, chapters
+        banned_lower = [w.lower() for w in banned_list]
+
+        def _has_banned(txt: str) -> bool:
+            tl = txt.lower()
+            return any(bw in tl for bw in banned_lower)
+
+        merged_chapters: list[dict[str, Any]] = []
+        valid_deliveries = {"fast", "strong", "soft", "normal"}
+        valid_sfx = {"vine_boom", "record_scratch", "boing", "cricket", "dramatic_boom", "suspense_sting", "whoosh_impact", "camera_shutter", "sparkle_chime", "bubble_pop", "cash_register", "tape_rewind", "notification"}
+        valid_cam_fx = {"punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch"}
+        for orig_ch, ai_ch in zip(chapters, new_chs):
+            if not isinstance(orig_ch, dict) or not isinstance(ai_ch, dict):
+                return False, video_title, overview_hook, chapters
+            orig_blocks = [b for b in (orig_ch.get("narration_blocks") or []) if isinstance(b, dict)]
+            orig_fids = {str(b.get("frame_id") or "").strip().upper() for b in orig_blocks if str(b.get("frame_id") or "").strip()}
+            raw_blks = ai_ch.get("narration_blocks")
+            if not isinstance(raw_blks, list) or len(raw_blks) < 2:
+                return False, video_title, overview_hook, chapters
+            cleaned_blks: list[dict[str, Any]] = []
+            for bi, rb in enumerate(raw_blks[:16]):
+                if not isinstance(rb, dict):
+                    continue
+                txt = re.sub(r"\s+", " ", str(rb.get("text") or "")).strip()
+                if not txt or len(txt.split()) < 2 or _has_banned(txt):
+                    continue
+                spk = str(rb.get("speaker") or "A").strip().upper()
+                if spk not in valid_speakers:
+                    spk = sorted(valid_speakers)[bi % len(valid_speakers)]
+                try:
+                    off_r = max(0.0, min(0.95, float(rb.get("offset_ratio") if rb.get("offset_ratio") is not None else (bi / max(1, len(raw_blks))))))
+                except (TypeError, ValueError):
+                    off_r = round(bi / max(1, len(raw_blks)), 2)
+                fid = str(rb.get("frame_id") or "").strip().upper()
+                if fid and fid not in orig_fids:
+                    fid = ""
+                deliv = str(rb.get("delivery") or "normal").strip().lower()
+                if deliv not in valid_deliveries:
+                    deliv = "normal"
+                sfx_m = str(rb.get("sfx_mood") or "").strip().lower()
+                if sfx_m not in valid_sfx:
+                    sfx_m = ""
+                cfx = str(rb.get("camera_fx") or "").strip().lower()
+                if cfx not in valid_cam_fx:
+                    cfx = ""
+                item: dict[str, Any] = {
+                    "speaker": spk,
+                    "offset_ratio": round(off_r, 3),
+                    "text": txt,
+                    "delivery": deliv,
+                }
+                if fid:
+                    item["frame_id"] = fid
+                if sfx_m:
+                    item["sfx_mood"] = sfx_m
+                if cfx:
+                    item["camera_fx"] = cfx
+                cleaned_blks.append(item)
+            if len(cleaned_blks) < 2:
+                return False, video_title, overview_hook, chapters
+            ch_copy = dict(orig_ch)
+            ch_copy["narration_blocks"] = cleaned_blks
+            merged_chapters.append(ch_copy)
+
+        new_title = _clip_words(str(parsed.get("video_title") or video_title).strip(), 54)
+        new_hook = " ".join(str(parsed.get("overview_hook") or overview_hook).strip().split()[:18])
+        if _has_banned(new_title):
+            new_title = video_title
+        if _has_banned(new_hook):
+            new_hook = overview_hook
+        return True, (new_title or video_title), (new_hook or overview_hook), merged_chapters
+    except Exception:
+        return False, video_title, overview_hook, chapters
+
+
 def generate_longform_chapter_script(
     plan: dict[str, Any],
     ordered_clips: list[dict[str, Any]],
@@ -5347,6 +5506,36 @@ def generate_longform_chapter_script(
         "hook_style": _cd_hook,
         "running_gag": _cd_gag,
     }
+
+    _punchup_vibes = ("pov_comedy", "couple_debate", "vlog_genz", "creative_internet")
+    if (
+        str(content_vibe or "").strip() in _punchup_vibes
+        and parsed_ai is not None
+        and final_chapters
+        and (cli_retry_caller is not None or cli_vision_caller is not None or agy_caller is not None)
+    ):
+        _pu_caller = (
+            (lambda p: str(((cli_retry_caller or cli_vision_caller)(p, ()) or {}).get("response") or ""))
+            if (cli_retry_caller or cli_vision_caller)
+            else agy_caller
+        )
+        _pu_ok, _pu_title, _pu_hook, _pu_chapters = _punch_up_comedy_script(
+            video_title=final_title,
+            overview_hook=ov_hook,
+            chapters=final_chapters,
+            dialogue_cast=clean_dialogue_cast if bool(dialogue_mode) else None,
+            content_vibe=str(content_vibe or ""),
+            topic_note=str(topic_note or ""),
+            text_caller=_pu_caller,
+            banned_words=(),
+        )
+        if _pu_ok:
+            final_title = _pu_title
+            if overview_enabled and not str(overview_hook_text or "").strip():
+                ov_hook = _pu_hook
+            final_chapters = _pu_chapters
+            if "+punchup" not in ai_source:
+                ai_source = f"{ai_source}+punchup"
 
     return {
         "ai_source": ai_source,
@@ -12102,7 +12291,7 @@ def render_longform_ffmpeg_vlog(
         (float(w[0]), float(w[1]))
         for w in (cues_dict.get("punch_zooms") or [])
         if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
-    ] if enable_motion_zoom else []
+    ] if (enable_motion_zoom or bool(vp_prof.get("punch_zoom_on_sfx"))) else []
     bgm_drop_wins = [
         (float(w[0]), float(w[1]))
         for w in (cues_dict.get("bgm_drops") or [])
@@ -12118,11 +12307,19 @@ def render_longform_ffmpeg_vlog(
     if isinstance(_ov_dip_w, (list, tuple)) and len(_ov_dip_w) == 2 and float(_ov_dip_w[1]) > 0.8:
         _ov_end_dip = float(_ov_dip_w[1])
         bgm_drop_wins.append((round(max(0.0, _ov_end_dip - 0.12), 2), round(_ov_end_dip + 0.22, 2)))
-    # Auto punchline micro-drops on key twist SFX (up to 2 drops, >= 14s apart)
-    _peak_sfx_names = ("vine_boom", "record_scratch", "suspense_sting", "dramatic_boom", "cricket")
+    # Auto punchline micro-drops on key twist SFX
+    _vibe_drop_k = str((plan.get("vibe_dna") or {}).get("content_vibe") or "").strip().lower()
+    _is_comedy_drop = _vibe_drop_k in ("pov_comedy", "couple_debate")
+    _max_sfx_drops = 3 if _is_comedy_drop else 2
+    _min_drop_gap = 11.0 if _is_comedy_drop else 14.0
+    _peak_sfx_names = (
+        ("vine_boom", "record_scratch", "dramatic_boom", "suspense_sting", "cricket", "boing")
+        if _is_comedy_drop
+        else ("vine_boom", "record_scratch", "suspense_sting", "dramatic_boom", "cricket")
+    )
     _sfx_drops_added = 0
     for _se in (cues_dict.get("sfx_events") or []):
-        if _sfx_drops_added >= 2 or not isinstance(_se, dict):
+        if _sfx_drops_added >= _max_sfx_drops or not isinstance(_se, dict):
             break
         _sn = str(_se.get("name") or _se.get("sfx") or _se.get("kind") or "").strip().lower()
         if not any(_pn in _sn for _pn in _peak_sfx_names):
@@ -12130,7 +12327,7 @@ def render_longform_ffmpeg_vlog(
         _st_fx = float(_se.get("at_sec") or _se.get("t") or 0.0)
         if _st_fx < 5.0:
             continue
-        if any(abs(_st_fx - a) < 14.0 for a, _ in bgm_drop_wins):
+        if any(abs(_st_fx - a) < _min_drop_gap for a, _ in bgm_drop_wins):
             continue
         bgm_drop_wins.append((round(max(0.0, _st_fx - 0.10), 2), round(_st_fx + 0.75, 2)))
         _sfx_drops_added += 1

@@ -81,7 +81,7 @@ class PipelineSmokeTests(unittest.TestCase):
         sig = inspect.signature(lf.build_longform_voice_and_srt)
         self.assertIs(sig.parameters["allow_ai_overlap"].default, False)
         src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
-        self.assertIn("if enable_motion_zoom else []", src)
+        self.assertIn('if (enable_motion_zoom or bool(vp_prof.get("punch_zoom_on_sfx"))) else []', src)
         self.assertIn("_auto_broll_zoom = False", src)
         for field in ("speaker_a_personality", "speaker_b_personality", "allow_ai_overlap", "enable_motion_zoom"):
             self.assertIn(field, intent.EXTRA)
@@ -743,9 +743,10 @@ class PipelineSmokeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             hist_p = Path(tmp) / "hist.json"
             with patch.object(lf, "_CREATIVE_HISTORY_PATH", hist_p):
-                seen_hooks = [lf.pick_hook_formula("pov_comedy")[0] for _ in range(4)]
+                seen_hooks = [lf.pick_hook_formula("pov_comedy")[0] for _ in range(3)]
                 seen_povs = [lf.pick_pov_angle("pov_comedy")[0] for _ in range(4)]
-        self.assertEqual(len(set(seen_hooks)), 4, seen_hooks)
+        self.assertEqual(len(set(seen_hooks)), 3, seen_hooks)
+        self.assertNotIn("ranking", seen_hooks)
         self.assertEqual(len(set(seen_povs)), 4, seen_povs)
 
     def test_all_24_vibes_synced_with_hooks_and_ui(self):
@@ -1231,7 +1232,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("_escalated_climax", lf_src)
         self.assertIn("_ov_end_dip", lf_src)
         self.assertIn("_sfx_drops_added", lf_src)
-        self.assertIn('"cue_version": 60', app_src)
+        self.assertIn('"cue_version": 61', app_src)
 
     def test_voice_director_4tier_delivery_and_ai_directed_opening_v58(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
@@ -1249,7 +1250,7 @@ class PipelineSmokeTests(unittest.TestCase):
     def test_condensed_60s_high_taste_anti_cringe_v59(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 60', app_src)
+        self.assertIn('"cue_version": 61', app_src)
         self.assertIn("ANTI-CRINGE", lf_src)
         self.assertIn("CẤM tả lại đồ vật hiển nhiên trong hình", lf_src)
         self.assertIn("CHẾ ĐỘ CÔ ĐỌNG 1 PHÚT (<= 68s)", lf_src)
@@ -1270,12 +1271,84 @@ class PipelineSmokeTests(unittest.TestCase):
     def test_context_rich_faster_tempo_and_3ch_sweetspot_v60(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 60', app_src)
+        self.assertIn('"cue_version": 61', app_src)
         self.assertIn("CONTEXT-FIRST STORYTELLING", lf_src)
         self.assertIn("CẤM dồn quá 45% số câu vào chặng chuẩn bị đầu tiên", lf_src)
         self.assertIn("min_wps=5.45, max_wps=6.40, target_wps=5.85", lf_src)
         self.assertIn("min_wps=5.10, max_wps=6.05, target_wps=5.45", lf_src)
         self.assertIn("if actual_total <= 68.0:", lf_src)
+
+    def test_comedy_punchup_pass_punch_zoom_and_no_ranking_v61(self):
+        import json as _json
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn('"cue_version": 61', app_src)
+        self.assertNotIn("ranking", lf.VIBE_HOOK_POOL["pov_comedy"])
+        self.assertIn("if (enable_motion_zoom or bool(vp_prof.get(\"punch_zoom_on_sfx\"))) else []", lf_src)
+        self.assertIn("_is_comedy_drop = _vibe_drop_k in (\"pov_comedy\", \"couple_debate\")", lf_src)
+
+        draft_chs = [
+            {
+                "index": 1,
+                "narration_blocks": [
+                    {"speaker": "A", "offset_ratio": 0.1, "frame_id": "F01", "text": "Hội mình tới phòng chuẩn bị từ 14h."},
+                    {"speaker": "B", "offset_ratio": 0.5, "frame_id": "F02", "text": "Lúc đó ai cũng muốn lịch sự."},
+                ],
+            }
+        ]
+        cast = {"A": {"name": "Như 3H"}, "B": {"name": "Bé Tuyên"}, "C": {"name": "HyHy"}}
+
+        def _mock_ok(_prompt):
+            return _json.dumps({
+                "video_title": "Hứa Lịch Sự Tới 18h",
+                "overview_hook": "18h làm hoa hậu, 1h sáng làm chứng nhân.",
+                "chapters": [
+                    {
+                        "index": 1,
+                        "narration_blocks": [
+                            {"speaker": "A", "offset_ratio": 0.08, "frame_id": "F01", "delivery": "fast", "sfx_mood": "vine_boom", "camera_fx": "punch_zoom", "text": "Tuyên bố giữ nết tới khuya nha."},
+                            {"speaker": "B", "offset_ratio": 0.35, "frame_id": "F99", "delivery": "strong", "text": "Mặt tỉnh bơ mà tay cầm ly từ sớm."},
+                            {"speaker": "C", "offset_ratio": 0.65, "frame_id": "F02", "delivery": "fast", "text": "Chưa tới tiệc đã rớt phong độ rồi."},
+                            {"speaker": "Z", "offset_ratio": 0.85, "text": "Chứa từ cấm nè."},
+                        ],
+                    }
+                ],
+            }, ensure_ascii=False)
+
+        ok, t, h, chs = lf._punch_up_comedy_script(
+            video_title="Bản nháp",
+            overview_hook="Mở đầu cũ",
+            chapters=draft_chs,
+            dialogue_cast=cast,
+            content_vibe="pov_comedy",
+            topic_note="YEP Vinhomes Landmark 81",
+            text_caller=_mock_ok,
+            banned_words=("từ cấm",),
+        )
+        self.assertTrue(ok)
+        self.assertEqual(t, "Hứa Lịch Sự Tới 18h")
+        self.assertEqual(h, "18h làm hoa hậu, 1h sáng làm chứng nhân.")
+        blks = chs[0]["narration_blocks"]
+        self.assertEqual(len(blks), 3)  # banned word line dropped
+        self.assertEqual(blks[0]["frame_id"], "F01")
+        self.assertEqual(blks[0]["camera_fx"], "punch_zoom")
+        self.assertNotIn("frame_id", blks[1])  # invalid F99 stripped
+        self.assertEqual(blks[2]["speaker"], "C")  # guest voice preserved
+
+        # Fail-soft on malformed JSON
+        ok_bad, t_bad, h_bad, chs_bad = lf._punch_up_comedy_script(
+            video_title="Gốc",
+            overview_hook="Hook gốc",
+            chapters=draft_chs,
+            dialogue_cast=cast,
+            content_vibe="pov_comedy",
+            topic_note="YEP",
+            text_caller=lambda _p: "not valid json {{{",
+        )
+        self.assertFalse(ok_bad)
+        self.assertEqual(t_bad, "Gốc")
+        self.assertEqual(h_bad, "Hook gốc")
+        self.assertEqual(chs_bad, draft_chs)
 
 
 if __name__ == "__main__":

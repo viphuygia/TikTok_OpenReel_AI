@@ -12919,7 +12919,7 @@ def _execute_longform_vlog_pipeline(
                 eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 60, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 61, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "enable_extra_overlays": bool(req.enable_extra_overlays),
             "enable_channel_hud": bool(req.enable_channel_hud),
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
@@ -15896,7 +15896,10 @@ def api_save_resource_profile(req: ResourceProfileReq):
 
 @app.post("/api/pipeline/run-all")
 def api_pipeline_run_all(req: OneClickPipelineReq):
-    all_projs = {p["id"]: p for p in pm_list_projects().get("projects", [])}
+    return _enqueue_pipeline_requests([req])
+
+
+def _prepare_pipeline_jobs(req: OneClickPipelineReq, all_projs: dict[str, dict[str, Any]]):
     queue_jobs = [j for j in (getattr(req, "queue_jobs", None) or []) if isinstance(j, dict)]
     target_pids = [str(p).strip() for p in (req.project_ids or []) if str(p).strip()]
     is_long_mode = _is_long_pipeline_req(req)
@@ -15962,6 +15965,21 @@ def api_pipeline_run_all(req: OneClickPipelineReq):
         raise HTTPException(400, "Không có tác vụ hợp lệ để thêm.")
     if req.mcp_mode and len(new_jobs)!=1:
         raise HTTPException(400, "Mỗi yêu cầu MCP chỉ được tạo một tác vụ.")
+    return new_jobs
+
+
+def _enqueue_pipeline_requests(requests: list[OneClickPipelineReq]):
+    """Prepare the entire batch before touching the queue or starting a worker."""
+    if not requests or (len(requests) > 1 and any(r.sync for r in requests)):
+        raise HTTPException(400, "Lô tác vụ cần yêu cầu chạy nền.")
+    all_projs = {p["id"]: p for p in pm_list_projects().get("projects", [])}
+    new_jobs = []
+    for request in requests:
+        prepared = _prepare_pipeline_jobs(request, all_projs)
+        if len(requests) > 1 and len(prepared) != 1:
+            raise HTTPException(400, "Mỗi cấu hình trong lô MCP chỉ được tạo một tác vụ.")
+        new_jobs.extend(prepared)
+    req = requests[0]
     ai_config = _job_ai_defaults(load_config())
     for job in new_jobs:
         job_req = job["req"]
