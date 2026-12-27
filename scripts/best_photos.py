@@ -688,6 +688,95 @@ def mark_photo(project_root, filename, selection):
     return {"filename":filename,"selection":selection}
 
 
+def _compute_dhash_64(cv2: Any, gray: np.ndarray) -> int:
+    small = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
+    diff = small[:, 1:] > small[:, :-1]
+    bits = 0
+    for b in diff.flatten():
+        bits = (bits << 1) | int(bool(b))
+    return int(bits)
+
+
+def _hamming64(a: int, b: int) -> int:
+    return (int(a) ^ int(b)).bit_count()
+
+
+def dedupe_similar_photos(
+    project_root: Path,
+    photos: list[dict[str, Any]],
+    *,
+    threshold: int = 10,
+) -> tuple[list[dict[str, Any]], int]:
+    """Tag visually similar photos with `similar_to` (never deletes files or changes `selection`)."""
+    cv2 = _fp._ensure_cv2()
+    out_dir = _best_photos_dir(project_root).resolve()
+    sel_rank = {"favorite": 0, "picked": 1, "reserve": 2}
+    active = [p for p in photos if isinstance(p, dict) and (p.get("selection") or "picked") != "hidden"]
+    for p in photos:
+        if isinstance(p, dict) and (p.get("selection") or "picked") == "hidden":
+            p.pop("similar_to", None)
+
+    active.sort(
+        key=lambda p: (sel_rank.get(p.get("selection") or "picked", 3), -float(p.get("score") or 0.0))
+    )
+    kept_hashes: list[tuple[str, int]] = []
+    dup_count = 0
+    for item in active:
+        fn = str(item.get("filename") or "").strip()
+        if not fn:
+            continue
+        raw_h = item.get("dhash")
+        h_val: int | None = None
+        if isinstance(raw_h, str) and len(raw_h) == 16:
+            try:
+                h_val = int(raw_h, 16)
+            except ValueError:
+                h_val = None
+        if h_val is None:
+            img_path = None
+            try:
+                cand_thumb = ensure_best_photo_thumb(project_root, fn)
+                if cand_thumb.resolve().is_relative_to(out_dir) and cand_thumb.is_file():
+                    img_path = cand_thumb
+            except Exception:
+                img_path = None
+            if img_path is None:
+                cand_orig = out_dir / fn
+                if cand_orig.resolve().parent == out_dir and cand_orig.is_file():
+                    img_path = cand_orig
+            if img_path is not None:
+                try:
+                    gray = cv2.imdecode(np.fromfile(img_path, np.uint8), cv2.IMREAD_GRAYSCALE)
+                    if gray is not None and gray.size > 0:
+                        h_val = _compute_dhash_64(cv2, gray)
+                        item["dhash"] = f"{h_val:016x}"
+                except Exception:
+                    h_val = None
+        if h_val is None:
+            item.pop("similar_to", None)
+            continue
+        matched = next((p_fn for p_fn, p_h in kept_hashes if _hamming64(h_val, p_h) <= threshold), None)
+        if matched is not None:
+            item["similar_to"] = matched
+            dup_count += 1
+        else:
+            item.pop("similar_to", None)
+            kept_hashes.append((fn, h_val))
+    return photos, dup_count
+
+
+@_album_writer
+def dedupe_album(project_root: Path, *, threshold: int = 10) -> dict[str, Any]:
+    """Re-scan existing album JPEGs with perceptual dHash and tag duplicates without deleting files."""
+    state = load_best_photos_state(project_root)
+    photos = list(state.get("photos") or [])
+    _, dup_count = dedupe_similar_photos(project_root, photos, threshold=max(2, min(20, int(threshold))))
+    state["photos"] = photos
+    state["updated_at"] = int(time.time())
+    _write_manifest(project_root, state)
+    return {"ok": True, "duplicate_count": dup_count, **state}
+
+
 def _photo_fingerprint(cv2, gray):
     patch = cv2.resize(gray, (16, 16), interpolation=cv2.INTER_AREA).astype(np.float32).flatten()
     return _fp._l2_norm(patch - float(patch.mean()))
@@ -2059,6 +2148,7 @@ def extract_best_photos(
     photos_out = new_photos + kept_photos
     for idx_r, p_item in enumerate(photos_out, start=1):
         p_item["rank"] = int(idx_r)
+    _, dup_count = dedupe_similar_photos(project_root, photos_out)
     state_data = {
         "updated_at": int(time.time()),
         "focus": focus,
@@ -2070,6 +2160,7 @@ def extract_best_photos(
         "ai_channel": ai_channel,
         "ai_note": ai_note,
         "apply_privacy": bool(apply_privacy),
+        "duplicate_count": int(dup_count),
         "photos": photos_out,
         "skipped_clips": skipped_clips,
     }

@@ -243,6 +243,33 @@ class Album(unittest.TestCase):
             )
             self.assertEqual(strict["new_count"], 0)
 
+    def test_dedupe_album_tags_identical_and_keeps_distinct(self):
+        out_dir = bp._best_photos_dir(self.root)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        # Base gradient image (two copies with slightly different brightness)
+        xs = np.linspace(0, 255, 160, dtype=np.uint8)
+        base = np.tile(xs, (96, 1))
+        img_a = np.dstack([base, base, np.flipud(base)])
+        img_b = np.clip(img_a.astype(np.int16) + 5, 0, 255).astype(np.uint8)
+        # Visually distinct checkerboard image
+        grid = np.indices((96, 160)).sum(axis=0) // 16 % 2 * 255
+        img_c = np.dstack([grid, 255 - grid, grid]).astype(np.uint8)
+        cv2.imwrite(str(out_dir / "a.jpg"), img_a)
+        cv2.imwrite(str(out_dir / "b.jpg"), img_b)
+        cv2.imwrite(str(out_dir / "c.jpg"), img_c)
+        bp._write_manifest(self.root, {"photos": [
+            {"filename": "a.jpg", "score": 9.0, "selection": "picked"},
+            {"filename": "b.jpg", "score": 7.5, "selection": "picked"},
+            {"filename": "c.jpg", "score": 8.0, "selection": "picked"},
+        ]})
+        res = bp.dedupe_album(self.root, threshold=10)
+        self.assertEqual(res["duplicate_count"], 1)
+        by_name = {p["filename"]: p for p in res["photos"]}
+        self.assertNotIn("similar_to", by_name["a.jpg"])
+        self.assertEqual(by_name["b.jpg"].get("similar_to"), "a.jpg")
+        self.assertNotIn("similar_to", by_name["c.jpg"])
+        self.assertTrue((out_dir / "b.jpg").is_file())
+
 
 class Reactions(unittest.TestCase):
     def test_context(self):

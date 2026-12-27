@@ -1316,6 +1316,8 @@ class RemotionRenderReq(BaseModel):
     multi_style_vary_script: bool = False
     transition_level: str = "balanced"
     disable_flash_shake: bool = True
+    enable_extra_overlays: bool = False
+    enable_channel_hud: bool = False
     icon_density: str = "balanced"
     sticker_density: str = "normal"
     sticker_reactions: str = "off"
@@ -1405,6 +1407,8 @@ class OneClickPipelineReq(BaseModel):
     multi_style_vary_script: bool = False
     transition_level: str = "balanced"
     disable_flash_shake: bool = True
+    enable_extra_overlays: bool = False
+    enable_channel_hud: bool = False
     icon_density: str = "balanced"
     sticker_density: str = "normal"
     sticker_style: str = "pill_minimal"
@@ -7212,6 +7216,11 @@ class AlbumChoice(BaseModel):
     selection: str
 
 
+class BestPhotosDedupeReq(BaseModel):
+    project_id: str = Field(min_length=1)
+    threshold: int = Field(10, ge=2, le=20)
+
+
 @app.post("/api/best-photos/selection")
 def api_album_choice(req: AlbumChoice):
     import best_photos as bp
@@ -7222,6 +7231,19 @@ def api_album_choice(req: AlbumChoice):
             return bp.mark_photo(get_project_root(req.project_id),req.filename,req.selection)
         except ValueError as exc:
             raise HTTPException(400,str(exc))
+
+
+@app.post("/api/best-photos/dedupe")
+def api_best_photos_dedupe(req: BestPhotosDedupeReq):
+    import best_photos as bp
+    pid = str(req.project_id or "").strip() or ACTIVE_PROJECT_ID
+    if _raw_best_photos_job(pid).get("status") == "running":
+        raise HTTPException(409, "Đợi tách ảnh xong rồi quét trùng góc.")
+    res = bp.dedupe_album(get_project_root(pid), threshold=int(req.threshold))
+    ts = int(res.get("updated_at") or int(time.time()))
+    res["photos"] = _attach_best_photo_urls(res.get("photos") or [], pid, ts)
+    res["project_id"] = pid
+    return res
 
 
 @app.post("/api/best-photos/extract")
@@ -12898,6 +12920,8 @@ def _execute_longform_vlog_pipeline(
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
             "cue_version": 56, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "enable_extra_overlays": bool(req.enable_extra_overlays),
+            "enable_channel_hud": bool(req.enable_channel_hud),
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
@@ -12957,9 +12981,12 @@ def _execute_longform_vlog_pipeline(
             speaker_cues = {}
         raw_pop_stats: dict[str, Any] = {}
         director_stats: dict[str, Any] = {}
+        _vd_ov_copy = dict(ch_script.get("visual_direction") or {})
+        _vd_ov_copy["enable_extra_overlays"] = bool(req.enable_extra_overlays)
+        _ch_script_for_ov = {**ch_script, "visual_direction": _vd_ov_copy}
         overlays = _lf.render_vlog_remotion_overlays(
             plan=ar_plan,
-            chapter_script=ch_script,
+            chapter_script=_ch_script_for_ov,
             out_dir=ov_dir,
             aspect_ratio=cur_ar,
             channel_name=ch_name,
@@ -13097,7 +13124,11 @@ def _execute_longform_vlog_pipeline(
             face_privacy_cfg=_eff_fp_for_render,
             project_root=proj_root,
             subtitle_lang=req_sub_lang,
-            audio_cues=(None if req_mute_voice else eff_audio_cues),
+            audio_cues=(
+                {**(eff_audio_cues if isinstance(eff_audio_cues, dict) else {}), "enable_channel_hud": bool(req.enable_channel_hud)}
+                if not req_mute_voice
+                else ({"enable_channel_hud": True} if req.enable_channel_hud else None)
+            ),
             speaker_badge_style=eff_speaker_badge_style,
             pacing_preset=eff_pacing,
             keep_clip_audio=eff_keep_clip_audio,
@@ -14611,6 +14642,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "disclaimer_enabled",
             "batch_all_scripts", "mix_variants", "mix_engines",
             "preserve_clips", "regenerate_script", "force_tts", "disable_flash_shake",
+            "enable_extra_overlays", "enable_channel_hud",
             "face_blur_enabled", "plate_blur_enabled", "insert_title_on_opening", "multi_style_vary_script",
         )
         for bf_k in bool_fields:
@@ -15980,7 +16012,7 @@ PIPELINE_DEFAULT_KEYS = (
     "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "allow_ai_overlap", "disable_vibe_filter",
-    "disable_flash_shake", "disclaimer_enabled", "disclaimer_text",
+    "disable_flash_shake", "enable_extra_overlays", "enable_channel_hud", "disclaimer_enabled", "disclaimer_text",
     "overview_enabled", "overview_duration_sec", "overview_mode", "trailer_enabled",
     "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
     "insert_transition_default", "insert_transition_default_916",

@@ -1465,6 +1465,14 @@
                   <input id="chk-disable-flash-shake" type="checkbox" checked class="rounded bg-zinc-800 border-cyan-500 text-cyan-500" />
                   <span>🛡️ Chống chớp &amp; Chống rung (Tắt chớp trắng Flash, Rung camera &amp; Motion Trail)</span>
                 </label>
+                <label id="wrap-enable-extra-overlays" class="flex items-center gap-2 text-zinc-300 cursor-pointer sm:col-span-2">
+                  <input id="chk-enable-extra-overlays" type="checkbox" class="rounded bg-zinc-800 border-indigo-500 text-indigo-500" />
+                  <span>✨ Bật overlay nâng cao (Thanh tiến trình Stakes &amp; Popup thông báo kính mờ — mặc định tắt)</span>
+                </label>
+                <label id="wrap-enable-channel-hud" class="flex items-center gap-2 text-zinc-300 cursor-pointer sm:col-span-2">
+                  <input id="chk-enable-channel-hud" type="checkbox" class="rounded bg-zinc-800 border-indigo-500 text-indigo-500" />
+                  <span>🏷️ Hiện nhãn kênh cố định góc trái suốt video (HUD — mặc định tắt)</span>
+                </label>
                 <label id="wrap-auto-480p" class="flex items-center gap-2 text-teal-300 cursor-pointer sm:col-span-2">
                   <input id="chk-auto-render-360p" type="checkbox" onchange="try{localStorage.setItem('openreel_auto_360p',this.checked?'1':'0')}catch(e){}" class="rounded bg-zinc-800 border-teal-500 text-teal-500" />
                   <span>📱 Tự động tạo luôn bản xem nhanh 480p sau khi xuất MP4 (nét hơn để review trên iPhone / LAN)</span>
@@ -4046,6 +4054,7 @@
             <div class="space-y-2 pt-2.5">
               <div id="bp-review" class="hidden flex flex-wrap gap-2 text-xs">
                 <button onclick="reviewAlbum('curate')" class="rounded-lg px-3 py-2 bg-indigo-600 font-semibold">✨ Tuyển lại album</button>
+                <button id="btn-bp-dedupe" type="button" onclick="runBpDedupe()" class="rounded-lg px-3 py-2 border border-sky-500/40 bg-sky-900/30 text-sky-200">🧹 Quét trùng góc</button>
                 <button onclick="reviewAlbum('repair')" class="rounded-lg px-3 py-2 border border-emerald-700 bg-emerald-900/30 text-emerald-200">Sửa màu HDR</button>
                 <button id="bp-undo" onclick="reviewAlbum('undo')" class="rounded-lg px-3 py-2 border border-zinc-700 bg-zinc-800">↩ Hoàn tác màu</button>
                 <button id="btn-bp-clear-all" type="button" onclick="clearAllBestPhotos()" class="rounded-lg px-3 py-2 border border-rose-500/40 bg-rose-600/20 text-rose-200 disabled:opacity-50">🗑️ Xóa tất cả</button>
@@ -12640,6 +12649,8 @@
         allow_ai_overlap: !!document.getElementById('chk-allow-ai-overlap')?.checked,
         disable_vibe_filter: document.getElementById('longform-color-mode').value !== 'vibe',
         disable_flash_shake: document.getElementById('chk-disable-flash-shake')?.checked !== false,
+        enable_extra_overlays: !!document.getElementById('chk-enable-extra-overlays')?.checked,
+        enable_channel_hud: !!document.getElementById('chk-enable-channel-hud')?.checked,
         disclaimer_enabled: !!document.getElementById('chk-disclaimer-enabled')?.checked,
         disclaimer_text: document.getElementById('disclaimer-text-input')?.value?.trim() || '',
         face_blur_enabled: !!document.getElementById('chk-face-blur-enabled')?.checked,
@@ -12823,6 +12834,8 @@
       onDisclaimerToggleChange();
       syncMotionZoomUi();
       setChk('chk-disable-flash-shake', cfg.disable_flash_shake);
+      setChk('chk-enable-extra-overlays', !!cfg.enable_extra_overlays);
+      setChk('chk-enable-channel-hud', !!cfg.enable_channel_hud);
       setChk('chk-face-blur-enabled', !!cfg.face_blur_enabled);
       setVal('face-blur-mode', cfg.face_blur_mode || 'blur_selected');
       setVal('face-blur-style', cfg.face_blur_style || 'emoji');
@@ -14485,6 +14498,8 @@
       const sticker_density = document.getElementById('auto-sticker-density')?.value || 'normal';
       const sticker_style = document.getElementById('auto-sticker-style')?.value || 'ai_director_rich';
       const disable_flash_shake = document.getElementById('chk-disable-flash-shake')?.checked !== false;
+      const enable_extra_overlays = !!document.getElementById('chk-enable-extra-overlays')?.checked;
+      const enable_channel_hud = !!document.getElementById('chk-enable-channel-hud')?.checked;
       const mix_engines = false;
       const rawTtsSel = document.getElementById('auto-tts-engine')?.value || 'random_neural';
       const tts_engine = rawTtsSel.startsWith('f5_') ? 'f5_tts' : (rawTtsSel.startsWith('piper_') ? 'piper_tts' : 'edge_tts');
@@ -14591,6 +14606,8 @@
         plate_blur_style,
         plate_blur_ids,
         disable_flash_shake,
+        enable_extra_overlays,
+        enable_channel_hud,
         mix_engines,
         tts_engine,
         edge_voice,
@@ -21549,9 +21566,257 @@
     function bpVisible(pid) {
       const rows=state.bestPhotosMap[pid]?.photos||[];
       const kind=state.bpFilter||'picked';
-      if(kind==='top')return rows.filter(p=>(p.selection||'picked')==='picked' && Number(p.score)>=8.5);
-      return rows.filter(p=>kind==='all'||(kind==='clip'?p.clip_rel===state.bpClip:(p.selection||'picked')===kind));
+      let out;
+      if(kind==='top')out=rows.filter(p=>(p.selection||'picked')==='picked' && Number(p.score)>=8.5);
+      else out=rows.filter(p=>kind==='all'||(kind==='clip'?p.clip_rel===state.bpClip:(p.selection||'picked')===kind));
+      if(state.bpHideSimilar && !['favorite','hidden'].includes(kind)){
+        out=out.filter(p=>!p.similar_to);
+      }
+      return out;
     }
+    function toggleBpHideSimilar() {
+      state.bpHideSimilar = !state.bpHideSimilar;
+      state._bpPhotoPage = 1;
+      renderBestPhotosPanel();
+    }
+    async function runBpDedupe() {
+      const pid = getTab7ProjectId();
+      if (!pid) return toast('Chưa xác định Project.', 'warn');
+      const btn = document.getElementById('btn-bp-dedupe');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api('/api/best-photos/dedupe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, threshold: 10 }),
+        });
+        if (res && res.ok) {
+          state.bestPhotosMap[pid] = { ...(state.bestPhotosMap[pid] || {}), ...res };
+          renderBestPhotosPanel(pid);
+          const n = Number(res.duplicate_count || 0);
+          toast(n > 0 ? `🧹 Phát hiện ${n} ảnh trùng góc — bấm "Ẩn góc trùng" để lọc gọn.` : '✅ Không có ảnh trùng góc rõ rệt.', n > 0 ? 'info' : 'success');
+        }
+      } catch (e) {
+        toast('Lỗi quét trùng góc: ' + e.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    // ---- 1-Hand Swipe Triage Modal (PC + iPhone) ----
+    state._bpSwipe = { open: false, pid: '', list: [], idx: 0, history: [], zoomed: false, busy: false, dragging: false, startX: 0, dx: 0 };
+    function openBpSwipeTriage() {
+      const pid = getTab7ProjectId();
+      if (!pid) return toast('Chưa xác định Project.', 'warn');
+      const list = bpVisible(pid).slice();
+      if (!list.length) return toast('Không có ảnh nào trong bộ lọc hiện tại để duyệt nhanh.', 'info');
+      state._bpSwipe = { open: true, pid, list, idx: 0, history: [], zoomed: false, busy: false, dragging: false, startX: 0, dx: 0 };
+      const modal = document.getElementById('bp-swipe-modal');
+      if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+      renderBpSwipeCard();
+    }
+    function closeBpSwipeTriage() {
+      const s = state._bpSwipe;
+      const pid = s.pid;
+      s.open = false;
+      s.zoomed = false;
+      const modal = document.getElementById('bp-swipe-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+      if (pid) renderBestPhotosPanel(pid);
+    }
+    function renderBpSwipeCard() {
+      const s = state._bpSwipe;
+      if (!s.open) return;
+      const counter = document.getElementById('bp-swipe-counter');
+      const undoBtn = document.getElementById('bp-swipe-undo');
+      const img = document.getElementById('bp-swipe-img');
+      const meta = document.getElementById('bp-swipe-meta');
+      const reason = document.getElementById('bp-swipe-reason');
+      const doneBox = document.getElementById('bp-swipe-done');
+      const stage = document.getElementById('bp-swipe-stage');
+      const stampLike = document.getElementById('bp-swipe-stamp-like');
+      const stampHide = document.getElementById('bp-swipe-stamp-hide');
+      const zoomBtn = document.getElementById('bp-swipe-zoom-btn');
+      if (undoBtn) undoBtn.disabled = !s.history.length;
+      if (stampLike) stampLike.style.opacity = '0';
+      if (stampHide) stampHide.style.opacity = '0';
+      if (img) {
+        img.style.transition = 'transform 160ms ease';
+        img.style.transform = s.zoomed ? 'scale(2.2)' : 'translateX(0px) rotate(0deg)';
+        img.style.transformOrigin = '50% 30%';
+      }
+      if (zoomBtn) zoomBtn.textContent = s.zoomed ? '🔍 2.2x' : '🔍 Soi';
+
+      if (s.idx >= s.list.length) {
+        if (counter) counter.textContent = `${s.list.length} / ${s.list.length}`;
+        if (stage) stage.classList.add('hidden');
+        if (doneBox) doneBox.classList.remove('hidden');
+        if (meta) meta.textContent = 'Đã duyệt hết danh sách hiện tại';
+        if (reason) reason.textContent = '';
+        return;
+      }
+      if (stage) stage.classList.remove('hidden');
+      if (doneBox) doneBox.classList.add('hidden');
+      const ph = s.list[s.idx];
+      if (counter) counter.textContent = `${s.idx + 1} / ${s.list.length}`;
+      if (img) img.src = ph.url || ph.thumb_url || '';
+      if (meta) {
+        const sc = Number(ph.score || 0).toFixed(1);
+        const dupTag = ph.similar_to ? ' · 🧹 Trùng góc' : '';
+        meta.textContent = `⭐ ${sc}đ · ${ph.clip_name || ph.clip_rel || ''}${dupTag}`;
+      }
+      if (reason) reason.textContent = ph.reason || '';
+    }
+    function toggleBpSwipeZoom() {
+      state._bpSwipe.zoomed = !state._bpSwipe.zoomed;
+      renderBpSwipeCard();
+    }
+    async function swipeTriageAction(action) {
+      const s = state._bpSwipe;
+      if (!s.open || s.busy || s.idx >= s.list.length) return;
+      const ph = s.list[s.idx];
+      if (action === 'skip') {
+        s.zoomed = false;
+        s.idx += 1;
+        renderBpSwipeCard();
+        return;
+      }
+      s.busy = true;
+      const prevSel = ph.selection || 'picked';
+      try {
+        await api('/api/best-photos/selection', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: s.pid, filename: ph.filename, selection: action }),
+        });
+        ph.selection = action;
+        const allRow = (state.bestPhotosMap[s.pid]?.photos || []).find(x => x.filename === ph.filename);
+        if (allRow) allRow.selection = action;
+        s.history.push({ idx: s.idx, filename: ph.filename, prevSel });
+        s.zoomed = false;
+        s.idx += 1;
+        renderBpSwipeCard();
+      } catch (e) {
+        toast('Không lưu được lựa chọn: ' + e.message, 'error');
+      } finally {
+        s.busy = false;
+      }
+    }
+    async function swipeTriageUndo() {
+      const s = state._bpSwipe;
+      if (!s.open || s.busy || !s.history.length) return;
+      const last = s.history.pop();
+      s.busy = true;
+      try {
+        await api('/api/best-photos/selection', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: s.pid, filename: last.filename, selection: last.prevSel }),
+        });
+        const ph = s.list[last.idx];
+        if (ph) ph.selection = last.prevSel;
+        const allRow = (state.bestPhotosMap[s.pid]?.photos || []).find(x => x.filename === last.filename);
+        if (allRow) allRow.selection = last.prevSel;
+        s.idx = last.idx;
+        s.zoomed = false;
+        renderBpSwipeCard();
+      } catch (e) {
+        toast('Không hoàn tác được: ' + e.message, 'error');
+      } finally {
+        s.busy = false;
+      }
+    }
+    async function swipeTriageNudge(deltaSec) {
+      const s = state._bpSwipe;
+      if (!s.open || s.busy || s.idx >= s.list.length) return;
+      const ph = s.list[s.idx];
+      s.busy = true;
+      try {
+        const res = await api('/api/best-photos/nudge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: s.pid, filename: ph.filename, delta_sec: deltaSec }),
+        });
+        if (res && res.ok && res.photo) {
+          const bust = `&t=${Date.now()}`;
+          if (res.photo.url) ph.url = res.photo.url.replace(/&t=\d+/, '') + bust;
+          if (res.photo.thumb_url) ph.thumb_url = res.photo.thumb_url.replace(/&t=\d+/, '') + bust;
+          if (typeof res.photo.timestamp_sec === 'number') ph.timestamp_sec = res.photo.timestamp_sec;
+          toast(`Đã dịch khung hình ${deltaSec > 0 ? '+' : ''}${deltaSec}s`, 'info');
+          renderBpSwipeCard();
+        } else {
+          await loadBestPhotosState(s.pid);
+          const fresh = (state.bestPhotosMap[s.pid]?.photos || []).find(x => x.filename === ph.filename);
+          if (fresh) Object.assign(ph, fresh);
+          renderBpSwipeCard();
+        }
+      } catch (e) {
+        toast('Lỗi dịch khung hình: ' + e.message, 'error');
+      } finally {
+        s.busy = false;
+      }
+    }
+    (function initBpSwipeBindings() {
+      const bind = () => {
+        const stage = document.getElementById('bp-swipe-stage');
+        const img = document.getElementById('bp-swipe-img');
+        const stampLike = document.getElementById('bp-swipe-stamp-like');
+        const stampHide = document.getElementById('bp-swipe-stamp-hide');
+        if (!stage || stage.dataset.swipeBound) return;
+        stage.dataset.swipeBound = '1';
+        stage.addEventListener('pointerdown', (e) => {
+          const s = state._bpSwipe;
+          if (!s.open || s.busy || s.zoomed || s.idx >= s.list.length) return;
+          s.dragging = true;
+          s.startX = e.clientX;
+          s.dx = 0;
+          if (img) img.style.transition = 'none';
+          try { stage.setPointerCapture(e.pointerId); } catch {}
+        });
+        stage.addEventListener('pointermove', (e) => {
+          const s = state._bpSwipe;
+          if (!s.dragging) return;
+          s.dx = e.clientX - s.startX;
+          const rot = Math.max(-14, Math.min(14, s.dx / 16));
+          if (img) img.style.transform = `translateX(${s.dx}px) rotate(${rot}deg)`;
+          const ratio = Math.min(1, Math.max(0, (Math.abs(s.dx) - 20) / 55));
+          if (stampLike) stampLike.style.opacity = s.dx > 20 ? String(ratio) : '0';
+          if (stampHide) stampHide.style.opacity = s.dx < -20 ? String(ratio) : '0';
+        });
+        const finishDrag = () => {
+          const s = state._bpSwipe;
+          if (!s.dragging) return;
+          s.dragging = false;
+          const dx = s.dx;
+          s.dx = 0;
+          if (dx > 55) swipeTriageAction('favorite');
+          else if (dx < -55) swipeTriageAction('hidden');
+          else renderBpSwipeCard();
+        };
+        stage.addEventListener('pointerup', finishDrag);
+        stage.addEventListener('pointercancel', finishDrag);
+        stage.addEventListener('dblclick', () => toggleBpSwipeZoom());
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+      else bind();
+      document.addEventListener('keydown', (e) => {
+        if (!state._bpSwipe?.open) return;
+        const tag = (e.target?.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+        if (e.key === 'Escape') closeBpSwipeTriage();
+        else if (e.key === 'ArrowRight') { e.preventDefault(); swipeTriageAction('favorite'); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); swipeTriageAction('hidden'); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); swipeTriageAction('skip'); }
+        else if (e.key === ' ') { e.preventDefault(); toggleBpSwipeZoom(); }
+        else if (e.key.toLowerCase() === 'z') { e.preventDefault(); swipeTriageUndo(); }
+      });
+    })();
     async function markBp(idx,selection,ctx=null){
       const pid=ctx?.pid||getTab7ProjectId(), rows=state.bestPhotosMap[pid]?.photos||[];
       const photo=ctx?rows.find(p=>p.filename===ctx.filename):rows[idx];
@@ -21631,9 +21896,12 @@
       document.querySelectorAll('#bp-review button').forEach(b=>b.disabled=isBusy);
       document.getElementById('bp-undo').classList.toggle('hidden',!all.some(p=>p.before_hdr));
       const tabs={picked:'⭐ Đáng giữ',favorite:'❤️ Thích',top:'💎 Từ 8.5',reserve:'Dự phòng',hidden:'Đã ẩn',all:'Tất cả'};
+      const dupCnt=all.filter(p=>p.similar_to && (p.selection||'picked')!=='hidden').length;
       const cls='rounded-lg border border-zinc-700 px-2.5 py-2';
       document.getElementById('bp-tabs').innerHTML=all.length?Object.entries(tabs).map(([k,t])=>
         `<button class="${cls} ${state.bpFilter===k?'bg-indigo-600 text-white':'bg-zinc-900'}" onclick="bpFilter('${k}')">${t} (${all.filter(p=>k==='all'||(k==='top'?(p.selection||'picked')==='picked'&&Number(p.score)>=8.5:(p.selection||'picked')===k)).length})</button>`).join('')+
+        `<button id="btn-bp-open-swipe" type="button" class="${cls} border-sky-500/50 bg-sky-600/20 text-sky-100 font-semibold" onclick="openBpSwipeTriage()">👆 Duyệt nhanh</button>`+
+        (dupCnt>0?`<button id="btn-bp-hide-similar" type="button" class="${cls} ${state.bpHideSimilar?'bg-amber-600/30 border-amber-400/60 text-amber-100 font-semibold':'bg-zinc-900 text-amber-200'}" onclick="toggleBpHideSimilar()">🧹 Ẩn góc trùng (${dupCnt})</button>`:'')+
         `<button class="${cls}" onclick="copyResourceSmb(getTab7ProjectId(),'album')">📂 SMB album</button>`+
         (all.some(p=>p.selection==='favorite')?`<button class="${cls} text-emerald-300" onclick="downloadBestPhotosZip(true)">↓ ZIP đã thích</button><button class="${cls}" onclick="bpSuggest()">Gợi ý gu ảnh</button>`:''):'';
       const job = data.job || {};
@@ -22773,6 +23041,53 @@
       </div>
 
       <div id="bp-lb-reason" class="px-3 sm:px-4 py-2 border-t border-zinc-800 text-[11px] sm:text-xs text-emerald-200 bg-zinc-900/70 shrink-0"></div>
+    </div>
+  </div>
+
+  <!-- 1-Hand Swipe Triage Modal (PC & iPhone) -->
+  <div id="bp-swipe-modal" class="hidden fixed inset-0 z-50 bg-black/95 backdrop-blur-sm flex-col items-center justify-center p-2 sm:p-4" role="dialog" aria-modal="true" aria-label="Duyệt ảnh nhanh">
+    <div class="w-full max-w-lg max-h-[96vh] bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+      <div class="px-3 py-2.5 border-b border-zinc-800 flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0 flex items-center gap-2">
+          <span class="text-sm font-semibold text-white truncate">👆 Duyệt Ảnh Nhanh</span>
+          <span id="bp-swipe-counter" class="text-[11px] mono px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-200 shrink-0">0 / 0</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="bp-swipe-undo" type="button" onclick="swipeTriageUndo()" disabled class="min-h-11 sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200 disabled:opacity-40">↩️ Hoàn tác</button>
+          <button type="button" onclick="closeBpSwipeTriage()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
+        </div>
+      </div>
+
+      <div id="bp-swipe-stage" class="relative flex-1 min-h-[300px] bg-black flex items-center justify-center overflow-hidden select-none touch-none p-2">
+        <img id="bp-swipe-img" src="" alt="Duyệt nhanh" draggable="false" class="max-h-[58vh] max-w-full object-contain rounded-xl shadow-xl pointer-events-none" />
+        <div id="bp-swipe-stamp-like" style="opacity:0" class="pointer-events-none absolute top-5 left-5 px-3 py-1.5 rounded-xl border-2 border-emerald-400 bg-emerald-950/80 text-emerald-200 font-bold text-base -rotate-12 transition-opacity">❤️ THÍCH</div>
+        <div id="bp-swipe-stamp-hide" style="opacity:0" class="pointer-events-none absolute top-5 right-5 px-3 py-1.5 rounded-xl border-2 border-rose-400 bg-rose-950/80 text-rose-200 font-bold text-base rotate-12 transition-opacity">✕ ẨN</div>
+      </div>
+
+      <div id="bp-swipe-done" class="hidden flex-1 min-h-[240px] flex-col items-center justify-center gap-3 p-6 text-center">
+        <div class="text-3xl">🎉</div>
+        <div class="text-sm font-semibold text-white">Đã duyệt xong danh sách!</div>
+        <button type="button" onclick="closeBpSwipeTriage()" class="min-h-11 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white">Xem kết quả album</button>
+      </div>
+
+      <div class="px-3 py-2 border-t border-zinc-800 bg-zinc-900/75 text-xs space-y-1 shrink-0">
+        <div id="bp-swipe-meta" class="font-semibold text-zinc-100 truncate"></div>
+        <div id="bp-swipe-reason" class="text-[11px] text-emerald-200/90 line-clamp-2"></div>
+      </div>
+
+      <div class="px-3 py-2.5 border-t border-zinc-800 bg-zinc-950 space-y-2 shrink-0">
+        <div class="grid grid-cols-4 gap-1.5">
+          <button type="button" onclick="swipeTriageAction('hidden')" class="min-h-11 rounded-xl bg-rose-600/20 hover:bg-rose-600/40 border border-rose-500/45 text-xs font-semibold text-rose-200">✕ Ẩn</button>
+          <button type="button" onclick="swipeTriageAction('skip')" class="min-h-11 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-200">⏭️ Qua</button>
+          <button id="bp-swipe-zoom-btn" type="button" onclick="toggleBpSwipeZoom()" class="min-h-11 rounded-xl bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/45 text-xs font-semibold text-sky-200">🔍 Soi</button>
+          <button type="button" onclick="swipeTriageAction('favorite')" class="min-h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">❤️ Thích</button>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <button type="button" onclick="swipeTriageNudge(-0.25)" class="flex-1 min-h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300">⏪ Lùi 0.25s</button>
+          <span class="hidden sm:inline text-zinc-500">← Ẩn · → Thích · Space Soi</span>
+          <button type="button" onclick="swipeTriageNudge(0.25)" class="flex-1 min-h-9 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300">⏩ Tiến 0.25s</button>
+        </div>
+      </div>
     </div>
   </div>
 </body>

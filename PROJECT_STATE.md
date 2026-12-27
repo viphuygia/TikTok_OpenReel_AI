@@ -1,7 +1,21 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Kiểm Toán 9 Vibe YEP + Gỡ Overlay Tự Thêm + Sửa Crash Remotion + Chống Lặp Tiêu Đề (`cue_version: 56`)**: Soi trực tiếp 45 khung hình (`1.2s / 12s / 36s / 62s / 84s`) của cả 9 vibe (`comedy`, `detective`, `cinema`, `travel`, `genz`, `food`, `podcast`, `debate`, `recap`). Chuyển `VlogStakesTracker`, `social_toast`, và `ch_hud` sang **opt-in** (tắt mặc định để sạch khung hình); tôn trọng đúng `disable_vibe_filter` (chặn `dramatic_bw`/`rgb_glitch`) và `disable_flash_shake` (chặn `flash_impact`/`rgb_glitch`); pre-reserve `photo_cards` để `pop_text` không va chạm; sửa dứt điểm crash `VlogStickerOverlay` (`exitStart < exitEnd`); tăng độ đậm nền phụ đề `cinema_box` (`detective`); tăng tốc typewriter `VlogHookTitle` (`~0.55s`); thêm **`title_angle`** riêng biệt cho cả 9 vibe chủ lực trong `VIBE_SHOWRUNNER_BIBLES`.
+> **Cập nhật lần cuối:** 2026-12-27 · **Hoàn Thiện 3 Nâng Cấp Còn Lại: `Perceptual dHash` Dedupe + Swipe Triage 1 Tay + Checkbox Opt-In Overlay**: Tự động gắn nhãn `similar_to` bằng dHash 64-bit khi tách ảnh + endpoint `POST /api/best-photos/dedupe` + chip **`🧹 Ẩn góc trùng (N)`**; thêm modal **`#bp-swipe-modal` (`👆 Duyệt nhanh`)** vuốt phải `❤️ Thích` / trái `✕ Ẩn`, soi mặt `2.2x`, dịch `-0.25s / +0.25s`, hoàn tác `↩️` & phím tắt PC; thêm 2 checkbox opt-in **`enable_extra_overlays`** và **`enable_channel_hud`** (mặc định tắt) đồng bộ trọn vòng đời vào `#auto-pipeline-modal`.
+
+---
+
+## Hoàn Thiện 3 Nâng Cấp Còn Lại: dHash Dedupe + Swipe Triage 1 Tay + Opt-In Overlay
+
+- **Phát hiện trùng góc bằng Perceptual dHash (`scripts/best_photos.py`, `scripts/webapp/app.py`):**
+  - Thêm `_compute_dhash_64()`, `_hamming64()`, `dedupe_similar_photos()` (gắn `similar_to` theo thứ tự ưu tiên `favorite → picked → reserve` + `score`, tuyệt đối không xóa ảnh gốc) và `dedupe_album()`.
+  - Tự chạy khi `extract_best_photos()` hoàn tất; bổ sung `POST /api/best-photos/dedupe` để quét lại album cũ.
+- **Chế độ Duyệt Ảnh Nhanh 1 Tay (`scripts/webapp/static/index.html`):**
+  - Thêm `#bp-swipe-modal` (`👆 Duyệt nhanh`) cạnh `#bp-lightbox`: hỗ trợ `pointerdown/move/up` kéo phải `❤️ THÍCH` / trái `✕ ẨN` kèm tem nghiêng trực quan, double-tap/`🔍 Soi` phóng `2.2x` (`transform-origin: 50% 30%`), `-0.25s / +0.25s`, `↩️ Hoàn tác`, và phím tắt PC (`←` / `→` / `↓` / `Space` / `Z` / `Esc`).
+  - Thêm nút **`🧹 Quét trùng góc`** trong `#bp-review` và chip lọc **`🧹 Ẩn góc trùng (N)`** trong `#bp-tabs`.
+- **Checkbox Opt-In Overlay Nâng Cao (`scripts/webapp/app.py`, `scripts/webapp/static/index.html`):**
+  - Thêm `enable_extra_overlays: bool = False` và `enable_channel_hud: bool = False` xuyên suốt `ShortPipelineReq`, `OneClickPipelineReq`, `PIPELINE_DEFAULT_KEYS`, `_req_for_project`, `ov_sig_obj`, bản sao `visual_direction` cho `render_vlog_remotion_overlays`, `audio_cues` cho `render_longform_ffmpeg_vlog`, và 2 checkbox `#chk-enable-extra-overlays`, `#chk-enable-channel-hud` trong `#auto-pipeline-modal`.
+- **Kiểm thử:** `py_compile` = **0**, `node --check` = **OK**, `unittest` (`5` bộ test) = **150/150 OK (`12.29s`)**. Playwright (`1280×800`, `390×844`, `320×568`): **`0` lỗi console**, `sw=390` / `sw=320` không tràn ngang, chip ẩn trùng & swipe modal & 2 checkbox mặc định `false` hoạt động chính xác.
 
 ---
 

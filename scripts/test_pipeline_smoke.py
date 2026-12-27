@@ -1208,6 +1208,19 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(len(angles), 9)
         self.assertTrue(all(angles))
         self.assertIn("Góc tiêu đề bắt buộc", sd.format_vibe_showrunner_prompt_block("food_cafe"))
+        # Opt-in overlay lifecycle defaults False & round-trips through _req_for_project
+        self.assertIn("enable_extra_overlays", webapp_app.PIPELINE_DEFAULT_KEYS)
+        self.assertIn("enable_channel_hud", webapp_app.PIPELINE_DEFAULT_KEYS)
+        base_req = webapp_app.OneClickPipelineReq(
+            project_id="proj_ov",
+            pipeline_category="long_vlog",
+            project_configs={"proj_ov": {"enable_extra_overlays": True, "enable_channel_hud": True}},
+        )
+        self.assertFalse(base_req.enable_extra_overlays)
+        self.assertFalse(base_req.enable_channel_hud)
+        ov_req = webapp_app._req_for_project(base_req, "proj_ov", True)
+        self.assertIs(ov_req.enable_extra_overlays, True)
+        self.assertIs(ov_req.enable_channel_hud, True)
 
 
 if __name__ == "__main__":
