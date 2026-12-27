@@ -10,7 +10,18 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Văn Nói Sài Gòn + Giữ Trọn Emotion/Vocal Tags + Tempo Câu Ngắn (`cue_version: 62`)**: Sửa bug `_punch_up_comedy_script()` làm mất trường `emotion` ở toàn bộ 31 câu khiến VieNeu đọc phẳng; giữ & validate `emotion` (`excited`, `amused`, `surprised`, `dramatic`, `sigh`, `chill`), ép văn nói Sài Gòn đời thật + `[cười]/[thở dài]/[hắng giọng]` + gom nhịp mảng miếng `6–8` lượt/chương (`7–14` từ); hạ ngưỡng `_normalize_sentence_tempo_pcm()` từ `words < 5` xuống `words < 3` để câu đáp 3–4 từ vẫn được kéo nhịp gọn.
+> **Cập nhật lần cuối:** 2026-12-27 · **Audit Video Thực Tế: Face-First Hook + Clean VieNeu + Frame-Locked Timing + True Zero-Overlay (`cue_version: 63`)**: Xem & nghe trực tiếp `VLOG_81s_9x16_4K_comedy_1798352101_480p.mp4` rồi xử lý 5 điểm trừ thật: (1) thêm `_score_frame_has_face()` (+35đ) để `00:00` ưu tiên khuôn mặt/phản ứng thay vì hộp xốp đồ ăn thừa; (2) khóa chặt `offset_ratio` theo `frame_id` gốc trong `_punch_up_comedy_script()` để câu thoại khớp hình & bổ sung *Contrast Humor / In-Media-Res / Rule-of-Three*; (3) gỡ spam `[hắng giọng]` và tắt tự chèn `[cười]`/`[thở dài]` mỗi 3 câu để hết tiếng *"hự/ừm/hầy"* gượng; (4) thêm cờ `disable_photo_cards: bool = False` xuyên suốt `OneClickPipelineReq`/`_req_for_project`/`PIPELINE_DEFAULT_KEYS` để chặn fallback tự lấy `photo_cards` cũ khi muốn render `0` overlay mà không ghi đè file cấu hình gốc; (5) bỏ thẻ `VlogOutro` 5s ở vibe TikTok nhanh (`pov_comedy`, `vlog_genz`, `couple_debate`) khi không có ảnh kết để giữ trọn tiếng cười thật cuối clip.
+
+---
+
+## Audit Video Thực Tế: Face-First Hook + Clean VieNeu + True Zero-Overlay (`cue_version: 63`)
+
+- **5 lỗi thực tế bắt được khi xem `VLOG_81s_9x16_4K_comedy_1798352101_480p.mp4`:**
+  1. `00:00` mở bằng hộp xốp xương gà → thêm `_score_frame_has_face()` (OpenCV Haar cascade, fail-soft `0.0`, `+35.0` cho `is_climax_pick`).
+  2. Tiếng *"hự / ừm / hầy"* mỗi 4–5s → strip `[hắng giọng]` và bỏ tự chèn `[cười]`/`[thở dài]` mỗi 3 câu trước VieNeu; bỏ hướng dẫn chèn tag ngoặc vuông khỏi prompt Punch-Up (vẫn giữ `emotion`).
+  3. Lệch hình 2–3s (`sáng ra phố` / `chén nước chấm`) → `_punch_up_comedy_script()` khóa `offset_ratio = orig_fid_offsets[fid]` khi `frame_id` khớp; bổ sung **Contrast Humor / In-Media-Res / Rule-of-Three**.
+  4. `8` thẻ `photo_cards` vẫn tự hiện → thêm `disable_photo_cards: bool = False` trong `app.py` (không đụng `longform_config.json` gốc).
+  5. `VlogOutro` 5s đè tiếng cười thật lúc `01:15` → tự bỏ qua `VlogOutro` trên `pov_comedy`/`vlog_genz`/`couple_debate` khi không có `_ending_photo_rel` và `enable_extra_overlays=False`. Tăng `cue_version: 62 → 63`.
 
 ---
 

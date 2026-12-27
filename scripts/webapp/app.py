@@ -1318,6 +1318,7 @@ class RemotionRenderReq(BaseModel):
     disable_flash_shake: bool = True
     enable_extra_overlays: bool = False
     enable_channel_hud: bool = False
+    disable_photo_cards: bool = False
     icon_density: str = "balanced"
     sticker_density: str = "normal"
     sticker_reactions: str = "off"
@@ -1409,6 +1410,7 @@ class OneClickPipelineReq(BaseModel):
     disable_flash_shake: bool = True
     enable_extra_overlays: bool = False
     enable_channel_hud: bool = False
+    disable_photo_cards: bool = False
     icon_density: str = "balanced"
     sticker_density: str = "normal"
     sticker_style: str = "pill_minimal"
@@ -12906,22 +12908,26 @@ def _execute_longform_vlog_pipeline(
         ).strip().lower()
         if eff_raw_speech_pops not in ("off", "auto", "rich"):
             eff_raw_speech_pops = "auto"
-        eff_photo_cards = _normalize_photo_cards(
-            spec.get("photo_cards") if (snap is not None and "photo_cards" in spec) else getattr(req, "photo_cards", None)
-        )
-        if not eff_photo_cards:
-            try:
-                _pc_cfg_p = proj_ws / "longform_config.json"
-                if _pc_cfg_p.is_file():
-                    _pc_cfg = json.loads(_pc_cfg_p.read_text(encoding="utf-8-sig"))
-                    eff_photo_cards = _normalize_photo_cards(_pc_cfg.get("photo_cards"))
-            except Exception:
-                eff_photo_cards = []
+        if bool(getattr(req, "disable_photo_cards", False)):
+            eff_photo_cards = []
+        else:
+            eff_photo_cards = _normalize_photo_cards(
+                spec.get("photo_cards") if (snap is not None and "photo_cards" in spec) else getattr(req, "photo_cards", None)
+            )
+            if not eff_photo_cards:
+                try:
+                    _pc_cfg_p = proj_ws / "longform_config.json"
+                    if _pc_cfg_p.is_file():
+                        _pc_cfg = json.loads(_pc_cfg_p.read_text(encoding="utf-8-sig"))
+                        eff_photo_cards = _normalize_photo_cards(_pc_cfg.get("photo_cards"))
+                except Exception:
+                    eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 62, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 63, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "enable_extra_overlays": bool(req.enable_extra_overlays),
             "enable_channel_hud": bool(req.enable_channel_hud),
+            "disable_photo_cards": bool(getattr(req, "disable_photo_cards", False)),
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
@@ -14642,7 +14648,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "disclaimer_enabled",
             "batch_all_scripts", "mix_variants", "mix_engines",
             "preserve_clips", "regenerate_script", "force_tts", "disable_flash_shake",
-            "enable_extra_overlays", "enable_channel_hud",
+            "enable_extra_overlays", "enable_channel_hud", "disable_photo_cards",
             "face_blur_enabled", "plate_blur_enabled", "insert_title_on_opening", "multi_style_vary_script",
         )
         for bf_k in bool_fields:
@@ -16030,7 +16036,7 @@ PIPELINE_DEFAULT_KEYS = (
     "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "allow_ai_overlap", "disable_vibe_filter",
-    "disable_flash_shake", "enable_extra_overlays", "enable_channel_hud", "disclaimer_enabled", "disclaimer_text",
+    "disable_flash_shake", "enable_extra_overlays", "enable_channel_hud", "disable_photo_cards", "disclaimer_enabled", "disclaimer_text",
     "overview_enabled", "overview_duration_sec", "overview_mode", "trailer_enabled",
     "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
     "insert_transition_default", "insert_transition_default_916",

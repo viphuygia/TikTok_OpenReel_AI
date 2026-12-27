@@ -1232,7 +1232,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("_escalated_climax", lf_src)
         self.assertIn("_ov_end_dip", lf_src)
         self.assertIn("_sfx_drops_added", lf_src)
-        self.assertIn('"cue_version": 62', app_src)
+        self.assertIn('"cue_version": 63', app_src)
 
     def test_voice_director_4tier_delivery_and_ai_directed_opening_v58(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
@@ -1250,7 +1250,7 @@ class PipelineSmokeTests(unittest.TestCase):
     def test_condensed_60s_high_taste_anti_cringe_v59(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 62', app_src)
+        self.assertIn('"cue_version": 63', app_src)
         self.assertIn("ANTI-CRINGE", lf_src)
         self.assertIn("CẤM tả lại đồ vật hiển nhiên trong hình", lf_src)
         self.assertIn("CHẾ ĐỘ CÔ ĐỌNG 1 PHÚT (<= 68s)", lf_src)
@@ -1271,7 +1271,7 @@ class PipelineSmokeTests(unittest.TestCase):
     def test_context_rich_faster_tempo_and_3ch_sweetspot_v60(self):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 62', app_src)
+        self.assertIn('"cue_version": 63', app_src)
         self.assertIn("CONTEXT-FIRST STORYTELLING", lf_src)
         self.assertIn("CẤM dồn quá 45% số câu vào chặng chuẩn bị đầu tiên", lf_src)
         self.assertIn("min_wps=5.45, max_wps=6.40, target_wps=5.85", lf_src)
@@ -1282,7 +1282,7 @@ class PipelineSmokeTests(unittest.TestCase):
         import json as _json
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 62', app_src)
+        self.assertIn('"cue_version": 63', app_src)
         self.assertNotIn("ranking", lf.VIBE_HOOK_POOL["pov_comedy"])
         self.assertIn("if (enable_motion_zoom or bool(vp_prof.get(\"punch_zoom_on_sfx\"))) else []", lf_src)
         self.assertIn("_is_comedy_drop = _vibe_drop_k in (\"pov_comedy\", \"couple_debate\")", lf_src)
@@ -1354,7 +1354,7 @@ class PipelineSmokeTests(unittest.TestCase):
         import json as _json
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"cue_version": 62', app_src)
+        self.assertIn('"cue_version": 63', app_src)
         self.assertIn("VĂN NÓI SÀI GÒN ĐỜI THẬT", lf_src)
         self.assertIn("if words < 3 or sr <= 0:", lf_src)
         captured_prompts = []
@@ -1368,8 +1368,8 @@ class PipelineSmokeTests(unittest.TestCase):
                     {
                         "index": 1,
                         "narration_blocks": [
-                            {"speaker": "A", "offset_ratio": 0.1, "frame_id": "F01", "delivery": "fast", "emotion": "excited", "text": "[cười] Ủa alo hồi chiều ai thề ngủ sớm?"},
-                            {"speaker": "B", "offset_ratio": 0.5, "frame_id": "F02", "delivery": "normal", "emotion": "invalid_emo", "text": "[thở dài] Thôi xin, tui quên mất rồi."},
+                            {"speaker": "A", "offset_ratio": 0.9, "frame_id": "F01", "delivery": "fast", "emotion": "excited", "text": "Ủa alo hồi chiều ai thề ngủ sớm?"},
+                            {"speaker": "B", "offset_ratio": 0.2, "frame_id": "F02", "delivery": "normal", "emotion": "invalid_emo", "text": "Thôi xin, tui quên mất rồi."},
                         ],
                     }
                 ],
@@ -1378,7 +1378,7 @@ class PipelineSmokeTests(unittest.TestCase):
         ok, _t, _h, chs = lf._punch_up_comedy_script(
             video_title="Nháp",
             overview_hook="Hook",
-            chapters=[{"index": 1, "narration_blocks": [{"speaker": "A", "offset_ratio": 0.1, "frame_id": "F01", "emotion": "sigh", "text": "Câu nháp 1"}, {"speaker": "B", "offset_ratio": 0.5, "frame_id": "F02", "text": "Câu nháp 2"}]}],
+            chapters=[{"index": 1, "narration_blocks": [{"speaker": "A", "offset_ratio": 0.12, "frame_id": "F01", "emotion": "sigh", "text": "Câu nháp 1"}, {"speaker": "B", "offset_ratio": 0.64, "frame_id": "F02", "text": "Câu nháp 2"}]}],
             dialogue_cast={"A": {"name": "Như 3H"}, "B": {"name": "Bé Tuyên"}},
             content_vibe="pov_comedy",
             topic_note="YEP",
@@ -1386,9 +1386,31 @@ class PipelineSmokeTests(unittest.TestCase):
         )
         self.assertTrue(ok)
         self.assertIn("VĂN NÓI SÀI GÒN", captured_prompts[0])
-        self.assertIn("[cười]", captured_prompts[0])
+        self.assertIn("Contrast Humor", captured_prompts[0])
         self.assertEqual(chs[0]["narration_blocks"][0]["emotion"], "excited")
         self.assertEqual(chs[0]["narration_blocks"][1]["emotion"], "amused")
+        # Frame-locked offset_ratio stays glued to the original frame_id timestamp
+        self.assertAlmostEqual(chs[0]["narration_blocks"][0]["offset_ratio"], 0.12, places=3)
+        self.assertAlmostEqual(chs[0]["narration_blocks"][1]["offset_ratio"], 0.64, places=3)
+
+    def test_face_hook_clean_vieneu_frame_lock_and_zero_overlay_v63(self):
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn('"cue_version": 63', app_src)
+        self.assertEqual(lf._score_frame_has_face("/nonexistent/video.mp4", 1.0), 0.0)
+        self.assertIn("bonus_face = _score_frame_has_face", lf_src)
+        self.assertIn("if fid and fid in orig_fid_offsets:", lf_src)
+        self.assertIn('re.sub(r"\\[(?:hắng giọng|hang giong)\\]"', lf_src)
+        self.assertNotIn('s_speak_emo = f"{s_speak_emo.rstrip(\'.!?\')} [cười]."', lf_src)
+        self.assertIn("_skip_generic_outro", lf_src)
+        base_req = webapp_app.OneClickPipelineReq(
+            project_id="proj_z",
+            pipeline_category="long_vlog",
+            project_configs={"proj_z": {"disable_photo_cards": True}},
+        )
+        self.assertFalse(base_req.disable_photo_cards)
+        self.assertTrue(webapp_app._req_for_project(base_req, "proj_z", True).disable_photo_cards)
+        self.assertIn("if bool(getattr(req, \"disable_photo_cards\", False)):", app_src)
 
 
 if __name__ == "__main__":

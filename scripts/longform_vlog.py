@@ -2147,6 +2147,47 @@ def _score_segment_visual_quality(abs_path: str, time_sec: float) -> float:
         return 50.0
 
 
+_FACE_CASCADE_CACHE: Any = None
+_FACE_CASCADE_TRIED: bool = False
+
+
+def _score_frame_has_face(abs_path: str, time_sec: float) -> float:
+    """Fast fail-soft face bonus (35.0 if >=1 frontal face detected, else 0.0) for 00:00 hook selection."""
+    global _FACE_CASCADE_CACHE, _FACE_CASCADE_TRIED
+    try:
+        import cv2
+    except Exception:
+        return 0.0
+    try:
+        if not _FACE_CASCADE_TRIED:
+            _FACE_CASCADE_TRIED = True
+            xml_p = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+            cas = cv2.CascadeClassifier(xml_p)
+            _FACE_CASCADE_CACHE = cas if not cas.empty() else None
+        if _FACE_CASCADE_CACHE is None:
+            return 0.0
+        cap = cv2.VideoCapture(str(abs_path))
+        if not cap.isOpened():
+            return 0.0
+        try:
+            cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, float(time_sec)) * 1000.0)
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                return 0.0
+        finally:
+            cap.release()
+        h, w = frame.shape[:2]
+        if w <= 0 or h <= 0:
+            return 0.0
+        scale = 320.0 / float(w)
+        small = cv2.resize(frame, (320, max(1, int(round(h * scale)))), interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        faces = _FACE_CASCADE_CACHE.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=4, minSize=(26, 26))
+        return 35.0 if len(faces) > 0 else 0.0
+    except Exception:
+        return 0.0
+
+
 def select_series_trailer_shots(
     clips: list[dict[str, Any]], pinned_paths: list[str], duration: float = 6.0,
 ) -> list[dict[str, Any]]:
@@ -3046,8 +3087,9 @@ def build_longform_timeline_plan(
                     cs = segments[j]
                     c_st = float(cs.get("start") or 0.0) + min(0.5, float(cs.get("duration") or 1.0) * 0.2)
                     bonus_sp = 6.0 if cs.get("has_speech") else 0.0
+                    bonus_face = _score_frame_has_face(str(cs.get("abs_path") or ""), c_st) if is_climax_pick else 0.0
                     pen_dup = -25.0 if str(cs.get("abs_path") or "") in _used_ov_paths else 0.0
-                    sc_v = _get_seg_vis_score(cs, c_st) + bonus_sp + pen_dup
+                    sc_v = _get_seg_vis_score(cs, c_st) + bonus_sp + bonus_face + pen_dup
                     if sc_v > best_score:
                         best_score = sc_v
                         best_seg = cs
@@ -3882,13 +3924,14 @@ def _punch_up_comedy_script(
         "  3) Tự vả duyên dáng (mới tuyên bố câu trước, câu sau lật kèo ngay lập tức).\n"
         "  4) Cú chốt khô (deadpan) cực ngắn 4–8 từ làm người xem phì cười.\n"
         "- VĂN NÓI SÀI GÒN ĐỜI THẬT (SPOKEN BANTER, NOT WRITTEN CAPTIONS): Cấm văn viết kiểu caption Facebook ('kèo ngủ sớm lung lay', 'nét sang tồn tại ba giây', 'không khí đặc mùi...', 'sải bước như đi tuần'). Dùng đúng khẩu ngữ bạn thân nói chuyện ngoài đời ('ủa alo', 'thôi xin', 'bày đặt', 'gì vậy trời', 'ai mượn', 'nín liền', 'chịu luôn á', 'nghe mắc mệt').\n"
-        "- BIỂU CẢM GIỌNG THẬT: Bắt buộc gán `emotion` (`\"amused\"`, `\"excited\"`, `\"surprised\"`, `\"dramatic\"`, `\"sigh\"`, `\"chill\"`) cho từng câu và chèn tự nhiên `[cười]` / `[thở dài]` / `[hắng giọng]` ở 2–3 chỗ đắt nhất mỗi chương để giọng VieNeu có sắc thái cười/bó tay thật, không đọc đều đều!\n"
+        "- BIỂU CẢM GIỌNG THẬT: Bắt buộc gán `emotion` (`\"amused\"`, `\"excited\"`, `\"surprised\"`, `\"dramatic\"`, `\"sigh\"`, `\"chill\"`) cho từng câu. TUYỆT ĐỐI KHÔNG chèn `[hắng giọng]`, `[cười]`, `[thở dài]` dạng ngoặc vuông vào `text` để tránh tiếng 'hự/ừm' gượng gạo.\n"
+        "- KỸ THUẬT HÀI TIKTOK 2026: Dùng Contrast Humor ('ngoan hiền nhưng bất ổn'), In-Media-Res Hook (ném thẳng vào câu đắt nhất ngay giây 0), và Rule-of-Three Twist (nhắc 2 lần bình thường, lần 3 bẻ lái).\n"
         "- NHỊP MẢNG MIẾNG GỌN CHẮC (`6–8` lượt/chương, tổng `18–24` lượt): Không cắt vụn thành 30 câu lẻ tẻ; gom thành từng cụm **tung – hứng – chốt khô** dài **7–14 từ** để mỗi cú hài có đà và điểm rơi rõ ràng (~78–90%).\n"
         + guest_rule
         + "- Đánh dấu điểm rơi hài bằng `delivery` (`\"fast\"` hoặc `\"strong\"`), `sfx_mood` (`\"vine_boom\"`, `\"record_scratch\"`, `\"boing\"`, `\"cricket\"`) và `camera_fx: \"punch_zoom\"` cho các câu đắt nhất.\n"
         + banned_line
         + "Chỉ trả về đúng 1 JSON object hợp lệ (không giải thích ngoài JSON) theo cấu trúc:\n"
-        '{"video_title":"...","overview_hook":"...","chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.05,"frame_id":"F01","delivery":"fast","emotion":"amused","sfx_mood":"vine_boom","camera_fx":"punch_zoom","text":"[cười] ..."}]}]}'
+        '{"video_title":"...","overview_hook":"...","chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.05,"frame_id":"F01","delivery":"fast","emotion":"amused","sfx_mood":"vine_boom","camera_fx":"punch_zoom","text":"..."}]}]}'
     )
     try:
         raw = str(text_caller(prompt) or "").strip()
@@ -3916,6 +3959,11 @@ def _punch_up_comedy_script(
                 return False, video_title, overview_hook, chapters
             orig_blocks = [b for b in (orig_ch.get("narration_blocks") or []) if isinstance(b, dict)]
             orig_fids = {str(b.get("frame_id") or "").strip().upper() for b in orig_blocks if str(b.get("frame_id") or "").strip()}
+            orig_fid_offsets = {
+                str(b.get("frame_id") or "").strip().upper(): float(b.get("offset_ratio") or 0.0)
+                for b in orig_blocks
+                if str(b.get("frame_id") or "").strip()
+            }
             raw_blks = ai_ch.get("narration_blocks")
             if not isinstance(raw_blks, list) or len(raw_blks) < 2:
                 return False, video_title, overview_hook, chapters
@@ -3936,6 +3984,8 @@ def _punch_up_comedy_script(
                 fid = str(rb.get("frame_id") or "").strip().upper()
                 if fid and fid not in orig_fids:
                     fid = ""
+                if fid and fid in orig_fid_offsets:
+                    off_r = max(0.0, min(0.95, orig_fid_offsets[fid]))
                 deliv = str(rb.get("delivery") or "normal").strip().lower()
                 if deliv not in valid_deliveries:
                     deliv = "normal"
@@ -6912,18 +6962,13 @@ def build_longform_voice_and_srt(
                     ):
                         sentence_delivery = "fast"
                     if _eff_expr_mode == "vieneu":
+                        s_speak_emo = re.sub(r"\[(?:hắng giọng|hang giong)\]", "", s_speak_emo, flags=re.IGNORECASE).strip()
                         if _is_serious_voice_ctx:
                             s_speak_emo = re.sub(r"\[(?:cười|cuoi|chuckle)\]", "", s_speak_emo, flags=re.IGNORECASE).strip()
                         if _ve.VIENEU_EMOTION_TAG_RE.search(s_speak_emo):
                             _vieneu_auto_tag_countdown = 3
                         elif _vieneu_auto_tag_countdown > 0:
                             _vieneu_auto_tag_countdown -= 1
-                        elif not _is_serious_voice_ctx and sentence_emotion == "amused" and len(s_disp.split()) >= 4:
-                            s_speak_emo = f"{s_speak_emo.rstrip('.!?')} [cười]."
-                            _vieneu_auto_tag_countdown = 3
-                        elif sentence_emotion == "sigh" and len(s_disp.split()) >= 4:
-                            s_speak_emo = f"{s_speak_emo.rstrip('.!?')} [thở dài]."
-                            _vieneu_auto_tag_countdown = 3
                     cache_key = (use_slot, sentence_emotion, sentence_delivery, _eff_expr_mode, s_speak_emo if _eff_expr_mode == "vieneu" else s_speak)
                     pcm_1d = sentence_cache.get(cache_key) if sentence_cache is not None else None
                     if pcm_1d is None:
@@ -9299,31 +9344,38 @@ def render_vlog_remotion_overlays(
         ]
         if _cast_names:
             _credit_line = "Diễn viên chính: " + " · ".join(_cast_names[:4])
-    _render_one(
-        "VlogOutro",
-        {
-            "title": chapter_script.get("outro_title") or "CẢM ƠN BẠN ĐÃ ĐỒNG HÀNH!",
-            "subtitle": str(
-                chapter_script.get("outro_subtitle")
-                or chapter_script.get("outro_cta")
-                or "Hẹn gặp lại trong những hành trình tiếp theo"
-            ).strip()[:72],
-            "ctaText": chapter_script.get("outro_cta") or "",
-            "channelName": channel_name,
-            "endingPhotoSrc": _ending_photo_rel,
-            "creditLine": _credit_line,
-            "accentColor": accent_color,
-            "titleStyle": title_style,
-            "durationSec": outro_dur,
-            "width": ov_w,
-            "height": ov_h,
-            "aspectRatio": aspect_ratio,
-            "ui_v": 2,
-        },
-        "outro_overlay.webm",
-        max(main_st, round(main_en - outro_dur, 2)),
-        outro_dur,
+    _vibe_out_k = str(vd.get("content_vibe") or "").strip().lower()
+    _skip_generic_outro = (
+        _vibe_out_k in ("pov_comedy", "vlog_genz", "couple_debate")
+        and not _ending_photo_rel
+        and not bool(vd.get("enable_extra_overlays"))
     )
+    if not _skip_generic_outro:
+        _render_one(
+            "VlogOutro",
+            {
+                "title": chapter_script.get("outro_title") or "CẢM ƠN BẠN ĐÃ ĐỒNG HÀNH!",
+                "subtitle": str(
+                    chapter_script.get("outro_subtitle")
+                    or chapter_script.get("outro_cta")
+                    or "Hẹn gặp lại trong những hành trình tiếp theo"
+                ).strip()[:72],
+                "ctaText": chapter_script.get("outro_cta") or "",
+                "channelName": channel_name,
+                "endingPhotoSrc": _ending_photo_rel,
+                "creditLine": _credit_line,
+                "accentColor": accent_color,
+                "titleStyle": title_style,
+                "durationSec": outro_dur,
+                "width": ov_w,
+                "height": ov_h,
+                "aspectRatio": aspect_ratio,
+                "ui_v": 2,
+            },
+            "outro_overlay.webm",
+            max(main_st, round(main_en - outro_dur, 2)),
+            outro_dur,
+        )
     raw_pop_blocked.append((max(main_st, round(main_en - outro_dur, 2)), main_en))
     card_blocked.append((max(main_st, round(main_en - outro_dur, 2)), main_en))
     speaker_card_blocked.append((max(main_st, round(main_en - outro_dur, 2)), main_en, "both"))
