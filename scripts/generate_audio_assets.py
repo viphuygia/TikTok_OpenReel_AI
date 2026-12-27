@@ -406,6 +406,74 @@ def make_whoosh_impact(path: Path) -> None:
     _write_wav(path, whoosh * 0.52 + impact * 0.72)
 
 
+def make_sad_trombone(path: Path) -> None:
+    """Classic 4-note descending 'wah-wah-wah-waaaah' brass pitch bend for fail/quê xệ moments."""
+    dur = 1.65
+    n = int(SR * dur)
+    t = np.linspace(0, dur, n, endpoint=False)
+    out = np.zeros(n, dtype=np.float64)
+    notes = [(0.00, 0.28, 311.13, 302.0), (0.31, 0.28, 293.66, 285.0), (0.62, 0.28, 277.18, 269.0), (0.93, 0.70, 261.63, 240.0)]
+    for t0, ndur, f0, f1 in notes:
+        mask = (t >= t0) & (t < t0 + ndur)
+        if not np.any(mask):
+            continue
+        dt = t[mask] - t0
+        u = dt / ndur
+        vib = np.sin(2 * math.pi * 5.8 * dt) * (6.5 if ndur > 0.5 else 2.0) * (u ** 1.1)
+        freq = f0 + (f1 - f0) * (u ** 1.4) + vib
+        ph = 2 * math.pi * np.cumsum(freq) / SR
+        brass = 0.55 * np.sin(ph) + 0.30 * np.sin(2 * ph) + 0.16 * np.sin(3 * ph) + 0.08 * np.sin(4 * ph)
+        env = np.minimum(1.0, dt / 0.025) * np.exp(-dt * (2.1 if ndur > 0.5 else 3.2)) * (1.0 - np.maximum(0.0, (u - 0.86) / 0.14))
+        out[mask] += np.tanh(brass * 1.15) * env * 0.46
+    _write_wav(path, out)
+
+
+def make_rimshot(path: Path) -> None:
+    """Punchy 'ba-dum-tss!' comedic punchline drum sting."""
+    dur = 0.72
+    n = int(SR * dur)
+    t = np.linspace(0, dur, n, endpoint=False)
+    rng = np.random.default_rng(149)
+    # Ba (tom)
+    t1 = np.maximum(0.0, t - 0.02)
+    ph1 = 2 * math.pi * np.cumsum(np.where(t >= 0.02, 165.0 + 75.0 * np.exp(-t1 * 28.0), 0.0)) / SR
+    ba = np.where(t >= 0.02, np.sin(ph1) * np.exp(-t1 * 18.0), 0.0) * 0.65
+    # Dum (snare)
+    t2 = np.maximum(0.0, t - 0.15)
+    sn_noise = np.convolve(rng.normal(0, 1, n), np.ones(5) / 5.0, mode="same")
+    dum = np.where(t >= 0.15, (0.55 * np.sin(2 * math.pi * 210.0 * t2) + 0.55 * sn_noise) * np.exp(-t2 * 22.0), 0.0) * 0.72
+    # Tss (bright hi-hat crash)
+    t3 = np.maximum(0.0, t - 0.29)
+    hh_raw = rng.normal(0, 1, n)
+    hh = hh_raw - np.convolve(hh_raw, np.ones(9) / 9.0, mode="same")
+    tss = np.where(t >= 0.29, hh * np.exp(-t3 * 7.2) * (1 - np.exp(-t3 * 650)), 0.0) * 0.52
+    _write_wav(path, np.tanh((ba + dum + tss) * 1.15) * 0.78)
+
+
+def make_bruh_drop(path: Path) -> None:
+    """Deep comedic sub-bass thud (110Hz -> 42Hz) for 'ủa alo / hết cứu' deadpan beats."""
+    dur = 0.58
+    n = int(SR * dur)
+    t = np.linspace(0, dur, n, endpoint=False)
+    freq = 42.0 + 68.0 * np.exp(-t * 9.5)
+    ph = 2 * math.pi * np.cumsum(freq) / SR
+    env = np.exp(-t * 5.2) * (1 - np.exp(-t * 420))
+    body = 0.78 * np.sin(ph) + 0.26 * np.sin(2 * ph) + 0.08 * np.sin(3 * ph)
+    _write_wav(path, np.tanh(body * 1.3) * env * 0.72)
+
+
+def make_gasp_pop(path: Path) -> None:
+    """Snappy comedic upward slide-whistle (380Hz -> 1180Hz) for 'gì vậy trời / lật kèo' twists."""
+    dur = 0.34
+    n = int(SR * dur)
+    t = np.linspace(0, dur, n, endpoint=False)
+    u = t / dur
+    freq = 380.0 + 800.0 * (u ** 1.35)
+    ph = 2 * math.pi * np.cumsum(freq) / SR
+    env = np.sin(math.pi * u) ** 0.65 * (0.45 + 0.55 * u)
+    _write_wav(path, (0.78 * np.sin(ph) + 0.18 * np.sin(2 * ph)) * env * 0.52)
+
+
 def ensure_audio_assets(force_soft: bool = False) -> dict[str, Path]:
     DIR_ASSETS_AUDIO.mkdir(parents=True, exist_ok=True)
     DIR_BGM.mkdir(parents=True, exist_ok=True)
@@ -435,6 +503,10 @@ def ensure_audio_assets(force_soft: bool = False) -> dict[str, Path]:
         "cash_register": ("sfx_cash_register.wav", make_cash_register),
         "tape_rewind": ("sfx_tape_rewind.wav", make_tape_rewind),
         "whoosh_impact": ("sfx_whoosh_impact.wav", make_whoosh_impact),
+        "sad_trombone": ("sfx_sad_trombone.wav", make_sad_trombone),
+        "rimshot": ("sfx_rimshot.wav", make_rimshot),
+        "bruh_drop": ("sfx_bruh_drop.wav", make_bruh_drop),
+        "gasp_pop": ("sfx_gasp_pop.wav", make_gasp_pop),
     }
     out: dict[str, Path] = {}
     for key, (fname, fn) in sfx_builders.items():

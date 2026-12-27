@@ -10,7 +10,21 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Audit Video Thực Tế: Face-First Hook + Clean VieNeu + Frame-Locked Timing + True Zero-Overlay (`cue_version: 63`)**: Xem & nghe trực tiếp `VLOG_81s_9x16_4K_comedy_1798352101_480p.mp4` rồi xử lý 5 điểm trừ thật: (1) thêm `_score_frame_has_face()` (+35đ) để `00:00` ưu tiên khuôn mặt/phản ứng thay vì hộp xốp đồ ăn thừa; (2) khóa chặt `offset_ratio` theo `frame_id` gốc trong `_punch_up_comedy_script()` để câu thoại khớp hình & bổ sung *Contrast Humor / In-Media-Res / Rule-of-Three*; (3) gỡ spam `[hắng giọng]` và tắt tự chèn `[cười]`/`[thở dài]` mỗi 3 câu để hết tiếng *"hự/ừm/hầy"* gượng; (4) thêm cờ `disable_photo_cards: bool = False` xuyên suốt `OneClickPipelineReq`/`_req_for_project`/`PIPELINE_DEFAULT_KEYS` để chặn fallback tự lấy `photo_cards` cũ khi muốn render `0` overlay mà không ghi đè file cấu hình gốc; (5) bỏ thẻ `VlogOutro` 5s ở vibe TikTok nhanh (`pov_comedy`, `vlog_genz`, `couple_debate`) khi không có ảnh kết để giữ trọn tiếng cười thật cuối clip.
+> **Cập nhật lần cuối:** 2026-12-27 · **Đại Tu Speaker Badge (Random 1 Kiểu Sạch Mặc Định) + 4 SFX Hài Viral Mới + Few-Shot Comedy Punch-Up (`cue_version: 64`)**: Bỏ 2 kiểu cũ rối mắt (`discord_ring`, `cutout_pop_card` tự map về `avatar_dock`/`speaker_pop_moments`), xóa chấm `!`/`✦` thừa trên mặt thật, thêm **`avatar_dock`** gọn nhẹ cho hội 3–4 người, thu gọn **`speaker_pop_moments`** xuống góc dưới (`0.22/0.21`, không đè mặt), tinh gọn **`voice_island`** kính mờ (`ui_v: 10`), đặt **`auto_mix` (ngẫu nhiên 1 kiểu sạch/video)** làm mặc định cả Backend lẫn UI; tổng hợp thêm 4 SFX hài (`sad_trombone`, `rimshot`, `bruh_drop`, `gasp_pop`) nâng kho SFX lên **28/28** và nâng `_max_sfx_drops = 4` (`>= 9.5s`); thêm ví dụ Few-Shot phóng đại phi lý & chốt khô vào `_punch_up_comedy_script()`.
+
+---
+
+## Đại Tu Speaker Badge + 4 SFX Hài Viral + Few-Shot Comedy (`cue_version: 64`)
+
+- **Remotion `VlogSpeakerBadge.tsx` (`ui_v: 10`) & `types.ts`:**
+  - Gỡ huy hiệu chấm `!` / `✦` nổi trên góc ảnh nhân vật custom; làm mảnh viền `voice_island` (`1.5px`, kính mờ `blur(12px)`); thu gọn `speaker_pop_moments` (`0.22/0.21`, đặt theo `bottom: 18%/26%` bỏ nét vẽ tia tay thô); thêm mới **`avatar_dock`** (avatar tròn kính mờ + viền sáng + 3 thanh sóng âm gọn).
+- **Random 1 kiểu đồng nhất mặc định (`scripts/longform_vlog.py`, `scripts/webapp/app.py`, `scripts/webapp/static/index.html`):**
+  - `auto_mix` chọn cố định **1 kiểu đẹp nhất/video** từ `("voice_island", "speaker_pop_moments", "avatar_dock")` bằng hash `video_title + channel_name`; map tương thích ngược `discord_ring → avatar_dock`, `cutout_pop_card → speaker_pop_moments`.
+  - Đổi mặc định `OneClickPipelineReq.speaker_badge_style = "auto_mix"` và tinh gọn `<select id="auto-speaker-badge-style">` trên UI.
+- **4 SFX Hài Viral Mới (`scripts/generate_audio_assets.py`, `scripts/longform_vlog.py`):**
+  - Tạo `sfx_sad_trombone.wav`, `sfx_rimshot.wav`, `sfx_bruh_drop.wav`, `sfx_gasp_pop.wav`, gắn đủ vào `VIBE_SFX_PROFILES` (`pov_comedy`, `vlog_genz`, `creative_internet`, `couple_debate`) và `_punch_up_comedy_script()`; mở `_max_sfx_drops = 4`, `_min_drop_gap = 9.5` cho `pov_comedy`/`couple_debate`.
+- **Few-Shot Hyperbolic Comedy (`scripts/longform_vlog.py`):**
+  - Cấm thêm các câu đệm hiền (*"tiện quá tiện"*, *"cười muốn xỉu"*, *"mệt rã"*, *"chạy trời không khỏi"*, *"sang như tổng tài"*, *"mặt bất ổn"*, *"năm sau lại bày đặt"*, *"mệt mà vui"*) và thêm 3 cặp ví dụ Few-Shot trước/sau (phóng đại phi lý, tự vả + nội tâm, chốt khô callback). Tăng `cue_version: 63 → 64`.
 
 ---
 

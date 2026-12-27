@@ -1434,7 +1434,7 @@ class OneClickPipelineReq(BaseModel):
     speaker_b_personality: str = Field(default="", max_length=600)
     speaker_a_sticker: str = ""
     speaker_b_sticker: str = ""
-    speaker_badge_style: str = "arrow_handdrawn"
+    speaker_badge_style: str = "auto_mix"
     sfx_level: str = "subtle"
     aspect_ratio: str = "9:16"
     content_vibe: str = "learned_dna"
@@ -12924,7 +12924,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 63, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 64, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "enable_extra_overlays": bool(req.enable_extra_overlays),
             "enable_channel_hud": bool(req.enable_channel_hud),
             "disable_photo_cards": bool(getattr(req, "disable_photo_cards", False)),

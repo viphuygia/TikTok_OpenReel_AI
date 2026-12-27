@@ -1279,11 +1279,10 @@
               <div>
                 <label for="auto-speaker-badge-style" class="block text-[11px] text-zinc-200 font-medium mb-1">✨ Hiệu ứng nhân vật khi nói</label>
                 <select id="auto-speaker-badge-style" onchange="selectVlogSpeakerBadgeStyle()" aria-describedby="auto-speaker-badge-help" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100">
-                  <option value="auto_mix" selected>🎲 Tự trộn 4 kiểu nổi bật (Island + Discord + Thẻ + Bật mép)</option>
-                  <option value="voice_island">🏝️ Dynamic Island (Sóng âm · Sticker lớn rõ mặt)</option>
-                  <option value="discord_ring">🎧 Vòng sáng Discord / Podcast (Phát sáng theo nhịp)</option>
-                  <option value="cutout_pop_card">🃏 Thẻ nhân vật bật tia sáng (Hợp hài / GenZ)</option>
-                  <option value="speaker_pop_moments">✨ Bật mép đúng câu · Chỉ vài lần</option>
+                  <option value="auto_mix" selected>🎲 Ngẫu nhiên 1 kiểu đẹp mỗi video (Mặc định)</option>
+                  <option value="voice_island">🏝️ Glass Pill (Kính mờ · Sóng âm gọn)</option>
+                  <option value="speaker_pop_moments">✨ Edge Peek (Thò mép hài · Gọn góc dưới)</option>
+                  <option value="avatar_dock">👥 Avatar Dock (Gọn nhẹ · Hợp hội 3–4 người)</option>
                   <option value="off">🚫 Tắt hiệu ứng nhân vật</option>
                 </select>
                 <p id="auto-speaker-badge-help" class="mt-1 text-[11px] text-zinc-400" role="status"></p>
@@ -12807,7 +12806,7 @@
       updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
       updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), cfg.speaker_b_sticker || '');
       const _rawSpkStyle = cfg.speaker_badge_style || 'auto_mix';
-      setVal('auto-speaker-badge-style', ['arrow_handdrawn', 'comic_dots', 'peek_edge'].includes(_rawSpkStyle) ? 'auto_mix' : _rawSpkStyle);
+      setVal('auto-speaker-badge-style', ['arrow_handdrawn', 'comic_dots', 'peek_edge', 'discord_ring', 'cutout_pop_card'].includes(_rawSpkStyle) ? 'auto_mix' : _rawSpkStyle);
       syncVlogSpeakerBadgeHelp();
       if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
       setVal('auto-sfx-level', cfg.sfx_level || 'auto');
@@ -15174,21 +15173,18 @@
       const style = document.getElementById('auto-speaker-badge-style');
       const help = document.getElementById('auto-speaker-badge-help');
       const isOff = style.value === 'off';
-      const isPop = ['speaker_pop_moments', 'voice_island', 'discord_ring', 'cutout_pop_card', 'auto_mix'].includes(style.value);
+      const isPop = ['speaker_pop_moments', 'voice_island', 'avatar_dock', 'discord_ring', 'cutout_pop_card', 'auto_mix'].includes(style.value);
       const dialogue = document.getElementById('auto-dual-voice-mode').value === 'dialogue';
       help.textContent = isOff
         ? 'Không hiển thị sticker nhân vật trên màn hình (vẫn giữ 2 giọng đọc và phụ đề phân biệt màu).'
         : style.value === 'voice_island'
-        ? 'Viên thuốc sóng âm gọn kèm sticker động custom của từng người nói (A/B/C/D).'
-        : style.value === 'discord_ring'
-        ? 'Vòng sáng phát xung quanh sticker nhân vật khi tới lượt nói — cực rõ cho cảnh 3–4 người.'
-        : style.value === 'cutout_pop_card'
-        ? 'Bật mép bình thường + thẻ nhân vật viền trắng bật tia sáng ở các câu chốt/cà khịa.'
+        ? 'Viên thuốc kính mờ gọn kèm sóng âm và mặt thật người nói — sạch, ít che cảnh.'
+        : style.value === 'avatar_dock'
+        ? 'Cụm avatar tròn kính mờ gọn góc dưới, sáng viền theo người đang nói — cực hợp hội 3–4 người.'
         : style.value === 'auto_mix'
-        ? 'Trộn đủ 4 kiểu tôn rõ ảnh nhân vật custom: Dynamic Island + Vòng sáng Discord (lượt thường), xen kẽ Thẻ tia sáng + Bật mép đúng câu (câu chốt).'
+        ? 'Tự chọn ngẫu nhiên 1 kiểu sạch nhất xuyên suốt video (Glass Pill / Edge Peek / Avatar Dock) để đồng nhất và không loạn mắt.'
         : isPop
-        ? 'Sticker bật từ giữa cạnh trái ở vài câu đáp nổi bật. ' + (dialogue ? '' : 'Hợp nhất với Đối thoại / Tung hứng. ')
-          + 'Nếu bản giọng cũ thiếu mốc người nói, app tạo lại giọng theo lời thoại đã lưu.'
+        ? 'Edge Peek gọn góc dưới, thò mép đàn hồi ở vài câu chốt đắt nhất — không che mặt người trong clip.'
         : 'Hiện sticker theo lượt nói. Cách viết lời thoại nằm ở mục Kiểu chia 2 giọng.';
     }
 

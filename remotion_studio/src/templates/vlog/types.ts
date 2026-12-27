@@ -135,6 +135,7 @@ export type VlogSpeakerBadgeStyle =
   | 'speaker_pop_moments'
   | 'speaker_turn'
   | 'voice_island'
+  | 'avatar_dock'
   | 'discord_ring'
   | 'cutout_pop_card'
   | 'auto_mix';

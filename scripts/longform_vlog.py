@@ -1163,9 +1163,9 @@ VIBE_BGM_POOLS: dict[str, tuple[str, ...]] = {
 }
 
 VIBE_SFX_PROFILES: dict[str, dict[str, Any]] = {
-    "pov_comedy": {"cycle": ("boing", "record_scratch", "vine_boom", "tape_rewind", "cricket", "bubble_pop", "pop"), "max_gain": 0.28, "calm": False},
-    "vlog_genz": {"cycle": ("whoosh_impact", "pop", "bubble_pop", "boing", "tape_rewind", "sparkle_chime", "ding"), "max_gain": 0.28, "calm": False},
-    "creative_internet": {"cycle": ("record_scratch", "vine_boom", "notification", "pop", "typewriter_tick", "ding"), "max_gain": 0.28, "calm": False},
+    "pov_comedy": {"cycle": ("boing", "record_scratch", "vine_boom", "rimshot", "sad_trombone", "bruh_drop", "gasp_pop", "tape_rewind", "cricket", "bubble_pop", "pop"), "max_gain": 0.29, "calm": False},
+    "vlog_genz": {"cycle": ("whoosh_impact", "pop", "bubble_pop", "boing", "gasp_pop", "tape_rewind", "sparkle_chime", "ding"), "max_gain": 0.28, "calm": False},
+    "creative_internet": {"cycle": ("record_scratch", "vine_boom", "bruh_drop", "rimshot", "notification", "pop", "typewriter_tick", "ding"), "max_gain": 0.28, "calm": False},
     "detective_mystery": {"cycle": ("suspense_sting", "whoosh_impact", "heartbeat_low", "clock_tick", "dramatic_boom", "riser_short"), "max_gain": 0.26, "calm": False},
     "field_report": {"cycle": ("typewriter_tick", "notification", "clock_tick", "dramatic_boom", "swoosh_soft", "snap_finger"), "max_gain": 0.25, "calm": False},
     "movie_recap": {"cycle": ("whoosh_impact", "dramatic_boom", "tape_rewind", "riser_short", "bass_drop_soft", "suspense_sting"), "max_gain": 0.27, "calm": False},
@@ -1175,7 +1175,7 @@ VIBE_SFX_PROFILES: dict[str, dict[str, Any]] = {
     "food_cafe": {"cycle": ("pop", "bubble_pop", "camera_shutter", "sparkle_chime", "ding"), "max_gain": 0.22, "calm": False},
     "daily_story": {"cycle": ("swoosh_soft", "camera_shutter", "bubble_pop", "pop"), "max_gain": 0.20, "calm": False},
     "couple_podcast": {"cycle": ("bubble_pop", "swoosh_soft", "pop", "ding"), "max_gain": 0.20, "calm": False},
-    "couple_debate": {"cycle": ("record_scratch", "whoosh_impact", "cash_register", "ding", "boing", "vine_boom", "snap_finger"), "max_gain": 0.26, "calm": False},
+    "couple_debate": {"cycle": ("record_scratch", "whoosh_impact", "cash_register", "sad_trombone", "rimshot", "ding", "boing", "vine_boom", "snap_finger"), "max_gain": 0.27, "calm": False},
     "cinematic_deep": {"cycle": ("swoosh_soft", "camera_shutter"), "max_gain": 0.18, "calm": True},
     "retro_nostalgia": {"cycle": ("camera_shutter", "swoosh_soft"), "max_gain": 0.18, "calm": True},
     "docu_natgeo": {"cycle": ("swoosh_soft", "typewriter_tick"), "max_gain": 0.18, "calm": True},
@@ -3917,7 +3917,11 @@ def _punch_up_comedy_script(
         + json.dumps(draft_payload, ensure_ascii=False)
         + "\n\nNHIỆM VỤ BẮT BUỘC:\n"
         "- Giữ nguyên số chương, `index`, và mọi `frame_id` hợp lệ đang có trong bản nháp.\n"
-        "- DIỆT SẠCH lối 'nói thay vì diễn hài' và văn mẫu công sở: cấm 'cười ra nước mắt', 'hết cứu nổi', 'mất hình tượng', 'bảng xếp hạng', 'hạng 3', 'hạng 2', 'hạng 1', 'đố ai đỡ kịp', 'ấm áp ghê', 'soi slide'.\n"
+        "- DIỆT SẠCH lối 'nói thay vì diễn hài', văn mẫu công sở & câu đệm nhạt: cấm 'cười ra nước mắt', 'hết cứu nổi', 'mất hình tượng', 'bảng xếp hạng', 'hạng 3', 'hạng 2', 'hạng 1', 'đố ai đỡ kịp', 'ấm áp ghê', 'soi slide', 'tiện quá tiện', 'cười muốn xỉu', 'mệt rã', 'chạy trời không khỏi', 'sang như tổng tài', 'mặt bất ổn', 'năm sau lại bày đặt', 'mệt mà vui'.\n"
+        "- MẪU GIỌNG HÀI VIRAL THAM KHẢO (FEW-SHOT — học nhịp, KHÔNG chép y nguyên):\n"
+        "  * Setup nhạt ❌: 'Thuê phòng sát Landmark để đi tiệc cho tiện.' → Phóng đại phi lý ✅: 'Thuê phòng sát vách tiệc, đi bộ ba bước mà dặm phấn như chuẩn bị lên sao Hỏa.'\n"
+        "  * Setup nhạt ❌: 'Khuya rồi chưa ngủ, chơi thật hay thách vui lắm.' → Tự vả + nội tâm ✅: 'Chín giờ còn thề về sớm, mười hai giờ đã tự khai sạch lịch sử tình trường.'\n"
+        "  * Chốt nhạt ❌: 'Mệt nhưng đi cùng nhau rất vui.' → Callback chốt khô phũ ✅: 'Kèo giữ nết: phá sản từ gửi xe.'\n"
         "- Áp dụng đúng 4 cơ chế hài TikTok Việt:\n"
         "  1) Lồng tiếng suy nghĩ nội tâm thật (cà khịa đúng tâm lý nhân vật ngay khoảnh khắc đó).\n"
         "  2) Tương phản 2 mặt gắt (kỳ vọng vs thực tế, lúc 18h vs 1h sáng, miệng nói khác tay làm khác).\n"
@@ -3928,7 +3932,7 @@ def _punch_up_comedy_script(
         "- KỸ THUẬT HÀI TIKTOK 2026: Dùng Contrast Humor ('ngoan hiền nhưng bất ổn'), In-Media-Res Hook (ném thẳng vào câu đắt nhất ngay giây 0), và Rule-of-Three Twist (nhắc 2 lần bình thường, lần 3 bẻ lái).\n"
         "- NHỊP MẢNG MIẾNG GỌN CHẮC (`6–8` lượt/chương, tổng `18–24` lượt): Không cắt vụn thành 30 câu lẻ tẻ; gom thành từng cụm **tung – hứng – chốt khô** dài **7–14 từ** để mỗi cú hài có đà và điểm rơi rõ ràng (~78–90%).\n"
         + guest_rule
-        + "- Đánh dấu điểm rơi hài bằng `delivery` (`\"fast\"` hoặc `\"strong\"`), `sfx_mood` (`\"vine_boom\"`, `\"record_scratch\"`, `\"boing\"`, `\"cricket\"`) và `camera_fx: \"punch_zoom\"` cho các câu đắt nhất.\n"
+        + "- Đánh dấu điểm rơi hài bằng `delivery` (`\"fast\"` hoặc `\"strong\"`), `sfx_mood` (`\"vine_boom\"`, `\"record_scratch\"`, `\"boing\"`, `\"cricket\"`, `\"sad_trombone\"`, `\"rimshot\"`, `\"bruh_drop\"`, `\"gasp_pop\"`) và `camera_fx: \"punch_zoom\"` cho các câu đắt nhất.\n"
         + banned_line
         + "Chỉ trả về đúng 1 JSON object hợp lệ (không giải thích ngoài JSON) theo cấu trúc:\n"
         '{"video_title":"...","overview_hook":"...","chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.05,"frame_id":"F01","delivery":"fast","emotion":"amused","sfx_mood":"vine_boom","camera_fx":"punch_zoom","text":"..."}]}]}'
@@ -3952,7 +3956,7 @@ def _punch_up_comedy_script(
         merged_chapters: list[dict[str, Any]] = []
         valid_deliveries = {"fast", "strong", "soft", "normal"}
         valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill"}
-        valid_sfx = {"vine_boom", "record_scratch", "boing", "cricket", "dramatic_boom", "suspense_sting", "whoosh_impact", "camera_shutter", "sparkle_chime", "bubble_pop", "cash_register", "tape_rewind", "notification"}
+        valid_sfx = {"vine_boom", "record_scratch", "boing", "cricket", "sad_trombone", "rimshot", "bruh_drop", "gasp_pop", "dramatic_boom", "suspense_sting", "whoosh_impact", "camera_shutter", "sparkle_chime", "bubble_pop", "cash_register", "tape_rewind", "notification"}
         valid_cam_fx = {"punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch"}
         for orig_ch, ai_ch in zip(chapters, new_chs):
             if not isinstance(orig_ch, dict) or not isinstance(ai_ch, dict):
@@ -8050,6 +8054,7 @@ SPARSE_SPEAKER_BADGE_STYLE = "speaker_pop_moments"
 TURN_BASED_SPEAKER_BADGE_STYLES = (
     SPARSE_SPEAKER_BADGE_STYLE,
     "voice_island",
+    "avatar_dock",
     "discord_ring",
     "cutout_pop_card",
     "auto_mix",
@@ -10191,17 +10196,21 @@ def render_vlog_remotion_overlays(
             return {"lottieStem": fallback_stem}
 
         if eff_badge_style in TURN_BASED_SPEAKER_BADGE_STYLES:
-            use_punch_moments = eff_badge_style in (SPARSE_SPEAKER_BADGE_STYLE, "cutout_pop_card", "auto_mix")
+            import hashlib as _hl_b
+            # Map retired styles to modern equivalents; auto_mix randomly picks ONE clean cohesive style per video
+            _resolved_badge = eff_badge_style
+            if _resolved_badge == "auto_mix":
+                _pool_b = ("voice_island", "speaker_pop_moments", "avatar_dock")
+                _seed_b = f"{chapter_script.get('video_title') or ''}|{channel_name}"
+                _resolved_badge = _pool_b[int(_hl_b.md5(_seed_b.encode("utf-8", errors="ignore")).hexdigest()[:8], 16) % len(_pool_b)]
+            elif _resolved_badge == "discord_ring":
+                _resolved_badge = "avatar_dock"
+            elif _resolved_badge == "cutout_pop_card":
+                _resolved_badge = SPARSE_SPEAKER_BADGE_STYLE
+            use_punch_moments = _resolved_badge == SPARSE_SPEAKER_BADGE_STYLE
             moments = _select_speaker_pop_moments(plan, speaker_windows, caption_sentences or []) if use_punch_moments else []
-            turn_style_name = (
-                "voice_island" if eff_badge_style in ("voice_island", "auto_mix")
-                else "discord_ring" if eff_badge_style == "discord_ring"
-                else "speaker_turn"
-            )
-            moment_style_name = (
-                "cutout_pop_card" if eff_badge_style in ("cutout_pop_card", "auto_mix")
-                else eff_badge_style
-            )
+            turn_style_name = _resolved_badge
+            moment_style_name = _resolved_badge
             cast = chapter_script.get("dialogue_cast")
             cast = cast if isinstance(cast, dict) else {}
             names = [
@@ -10222,18 +10231,14 @@ def render_vlog_remotion_overlays(
             turn_windows = _speaker_turn_sticker_windows(plan, speaker_windows, moments, side_blocked=speaker_card_blocked)
             for slot, windows in turn_windows.items():
                 if windows:
-                    slot_turn_style = (
-                        ("voice_island" if slot % 2 == 0 else "discord_ring")
-                        if eff_badge_style == "auto_mix"
-                        else turn_style_name
-                    )
+                    slot_turn_style = turn_style_name
                     _render_one(
                         "VlogSpeakerBadge",
                         {
                             "name": names[slot], **vis_pair[slot], "badgeStyle": slot_turn_style,
                             "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 9,
+                            "ui_v": 10,
                         },
                         f"speaker_turn_{slot}_{slot_turn_style}.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
@@ -10245,11 +10250,7 @@ def render_vlog_remotion_overlays(
                 lead = event["lead_sec"]
                 motion = event["motion"]
                 reaction = ("duck" if motion == "reaction" and index % 2 else reactions.get(motion)) if playful else None
-                evt_moment_style = (
-                    ("cutout_pop_card" if index % 2 == 0 else SPARSE_SPEAKER_BADGE_STYLE)
-                    if eff_badge_style == "auto_mix"
-                    else moment_style_name
-                )
+                evt_moment_style = moment_style_name
                 file_key = f"{slot}_{motion}_{reaction or 'plain'}_{duration:.3f}_{lead:.3f}".replace(".", "_")
                 _render_one(
                     "VlogSpeakerBadge",
@@ -10258,7 +10259,7 @@ def render_vlog_remotion_overlays(
                         **vis_pair[slot], "badgeStyle": evt_moment_style, "side": ("left", "right")[slot % 2],
                         "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 9,
+                        "ui_v": 10,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
                     f"speaker_pop_{evt_moment_style}_{file_key}.webm", event["start_sec"], duration,
@@ -12370,12 +12371,12 @@ def render_longform_ffmpeg_vlog(
     # Auto punchline micro-drops on key twist SFX
     _vibe_drop_k = str((plan.get("vibe_dna") or {}).get("content_vibe") or "").strip().lower()
     _is_comedy_drop = _vibe_drop_k in ("pov_comedy", "couple_debate")
-    _max_sfx_drops = 3 if _is_comedy_drop else 2
-    _min_drop_gap = 11.0 if _is_comedy_drop else 14.0
+    _max_sfx_drops = 4 if _is_comedy_drop else 2
+    _min_drop_gap = 9.5 if _is_comedy_drop else 14.0
     _peak_sfx_names = (
-        ("vine_boom", "record_scratch", "dramatic_boom", "suspense_sting", "cricket", "boing")
+        ("vine_boom", "record_scratch", "dramatic_boom", "suspense_sting", "cricket", "boing", "sad_trombone", "rimshot", "bruh_drop", "gasp_pop")
         if _is_comedy_drop
-        else ("vine_boom", "record_scratch", "suspense_sting", "dramatic_boom", "cricket")
+        else ("vine_boom", "record_scratch", "suspense_sting", "dramatic_boom", "cricket", "bruh_drop")
     )
     _sfx_drops_added = 0
     for _se in (cues_dict.get("sfx_events") or []):

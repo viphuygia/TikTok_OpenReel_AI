@@ -143,33 +143,6 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
                 'drop-shadow(2.5px 0 0 #FFFFFF) drop-shadow(-2.5px 0 0 #FFFFFF) drop-shadow(0 2.5px 0 #FFFFFF) drop-shadow(0 -2.5px 0 #FFFFFF) drop-shadow(0 6px 12px rgba(0,0,0,0.58))',
             }}
           />
-          {(motion === 'punchline' || motion === 'reaction') && (
-            <div
-              style={{
-                position: 'absolute',
-                top: -6,
-                right: isRight ? undefined : -6,
-                left: isRight ? -6 : undefined,
-                width: Math.max(22, Math.round(size * 0.2)),
-                height: Math.max(22, Math.round(size * 0.2)),
-                borderRadius: 999,
-                backgroundColor: motion === 'punchline' ? '#EF4444' : '#FACC15',
-                color: motion === 'punchline' ? '#FFFFFF' : '#0B1020',
-                fontFamily: "'Montserrat Black', 'Be Vietnam Pro', sans-serif",
-                fontWeight: 900,
-                fontSize: Math.max(13, Math.round(size * 0.13)),
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: '2px solid #FFFFFF',
-                boxShadow: '0 3px 8px rgba(0,0,0,0.55)',
-                transform: `rotate(${isRight ? -12 : 12}deg) scale(${(0.95 + Math.sin(phase * 3) * 0.14).toFixed(2)})`,
-                zIndex: 4,
-              }}
-            >
-              {motion === 'punchline' ? '!' : '✦'}
-            </div>
-          )}
         </div>
       );
     }
@@ -323,10 +296,10 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
               paddingLeft: isRight ? 22 : Math.round(visualSz * 0.76),
               paddingRight: isRight ? Math.round(visualSz * 0.76) : 22,
               borderRadius: 999,
-              background: 'rgba(10, 14, 24, 0.88)',
-              border: `2.5px solid ${accentColor}`,
-              boxShadow: `0 14px 32px rgba(0,0,0,0.56), 0 0 20px ${accentColor}4A`,
-              backdropFilter: 'blur(8px)',
+              background: 'rgba(10, 14, 24, 0.78)',
+              border: `1.5px solid ${accentColor}`,
+              boxShadow: `0 12px 28px rgba(0,0,0,0.48), 0 0 14px ${accentColor}3A`,
+              backdropFilter: 'blur(12px)',
               position: 'relative',
               overflow: 'visible',
             }}
@@ -369,6 +342,104 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
                   style={{
                     width: isLandscape ? 4.5 : 3.5,
                     height: `${Math.round(28 + val * 72)}%`,
+                    borderRadius: 99,
+                    background: `linear-gradient(180deg, #FFFFFF, ${accentColor})`,
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (badgeStyle === 'avatar_dock') {
+    const faceSz = isLandscape ? 88 : 74;
+    const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.14)));
+    const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
+    const enterP = interpolate(frame, [0, fadeF], [0, 1], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+      easing: Easing.out(Easing.back(1.2)),
+    });
+    const exitP = interpolate(frame, [fadeOutStart, durationInFrames], [1, 0], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+    const alpha = Math.min(1, enterP * 1.1) * exitP;
+    const speakScale = 1.04 + 0.04 * (0.5 + 0.5 * Math.sin(phase * 4));
+    const miniBars = [0, 1, 2].map((bi) => 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(phase * 4.5 + bi * 1.4)));
+    return (
+      <AbsoluteFill style={{ pointerEvents: 'none' }}>
+        <div
+          style={{
+            position: 'absolute',
+            bottom: isLandscape ? '15%' : '26%',
+            [isRight ? 'right' : 'left']: isRight && !isLandscape ? '10%' : '3.5%',
+            display: 'flex',
+            alignItems: 'center',
+            flexDirection: isRight ? 'row-reverse' : 'row',
+            gap: 10,
+            padding: '7px 14px 7px 9px',
+            borderRadius: 999,
+            background: 'rgba(10, 14, 24, 0.72)',
+            border: `1.5px solid ${accentColor}CC`,
+            backdropFilter: 'blur(14px)',
+            boxShadow: `0 10px 26px rgba(0,0,0,0.46), 0 0 18px ${accentColor}38`,
+            opacity: alpha,
+            transform: `translateY(${interpolate(enterP, [0, 1], [16, 0]).toFixed(1)}px) scale(${interpolate(enterP, [0, 1], [0.9, 1]).toFixed(3)})`,
+            transformOrigin: isRight ? 'right bottom' : 'left bottom',
+          }}
+        >
+          <div
+            style={{
+              width: faceSz,
+              height: faceSz,
+              borderRadius: '50%',
+              border: `2.5px solid ${accentColor}`,
+              background: 'rgba(15, 23, 42, 0.9)',
+              boxShadow: `0 0 14px ${accentColor}80`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+              flexShrink: 0,
+              transform: `scale(${speakScale.toFixed(3)})`,
+            }}
+          >
+            {renderSpeakerVisual(Math.round(faceSz * 1.06))}
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: isRight ? 'flex-end' : 'flex-start',
+              gap: 4,
+            }}
+          >
+            <span
+              style={{
+                fontFamily: "'Be Vietnam Pro', 'Baloo 2', sans-serif",
+                fontWeight: 800,
+                fontSize: isLandscape ? 20 : 17,
+                lineHeight: 1.05,
+                color: '#FFFFFF',
+                whiteSpace: 'nowrap',
+                maxWidth: isLandscape ? 200 : 155,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {safeName || name}
+            </span>
+            <div style={{ display: 'inline-flex', alignItems: 'flex-end', gap: 2.5, height: isLandscape ? 14 : 12 }}>
+              {miniBars.map((val, bi) => (
+                <div
+                  key={bi}
+                  style={{
+                    width: 3.5,
+                    height: `${Math.round(30 + val * 70)}%`,
                     borderRadius: 99,
                     background: `linear-gradient(180deg, #FFFFFF, ${accentColor})`,
                   }}
@@ -550,9 +621,9 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   }
 
   if (badgeStyle === 'speaker_pop_moments') {
-    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.34 : 0.32));
+    const size = Math.round(Math.min(width, height) * (isLandscape ? 0.22 : 0.21));
     const popFontSize = Math.round(
-      size * (nameLen > 12 ? 0.125 : nameLen > 9 ? 0.135 : 0.145)
+      size * (nameLen > 12 ? 0.14 : nameLen > 9 ? 0.155 : 0.17)
     );
     const direction = isRight ? 1 : -1;
     const introFrames = Math.max(3, Math.round(leadSec * fps));
@@ -564,38 +635,31 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
     const exit = interpolate(frame, [durationInFrames - outroFrames - 1, durationInFrames - 1], [0, 1], {
       ...clamp, easing: Easing.in(Easing.quad),
     });
-    const overshoot = motion === 'reaction' ? 1.10 : 1.18;
-    const hit = interpolate(frame, [0, introFrames, introFrames + 3, introFrames + 10], [0.8, 0.95, overshoot, 1], clamp);
-    const bounce = interpolate(frame, [0, introFrames, introFrames + 5, introFrames + 11], [0, 1, -0.18, 0], clamp);
-    const slide = direction * size * ((1 - into + exit) * 1.24 - bounce * 0.17);
-    const lift = size * (0.25 * (1 - into) - 0.13 * bounce + 0.11 * exit);
-    const angle = direction * (isRight ? 17 : 11) * (1 - into + exit - bounce * 0.35);
-    const accentOpacity = interpolate(frame, [0, introFrames, introFrames + 8], [0, 0.8, 0], clamp);
+    const overshoot = motion === 'reaction' ? 1.07 : 1.12;
+    const hit = interpolate(frame, [0, introFrames, introFrames + 3, introFrames + 10], [0.84, 0.96, overshoot, 1], clamp);
+    const bounce = interpolate(frame, [0, introFrames, introFrames + 5, introFrames + 11], [0, 1, -0.14, 0], clamp);
+    const slide = direction * size * ((1 - into + exit) * 1.18 - bounce * 0.12);
+    const lift = size * (0.2 * (1 - into) - 0.1 * bounce + 0.08 * exit);
+    const angle = direction * (isRight ? 10 : 7) * (1 - into + exit - bounce * 0.25);
     return (
       <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
         <div style={{
-          position: 'absolute', [isRight ? 'right' : 'left']: -size * 0.23,
-          top: isRight && !isLandscape ? '30%' : '43%', width: size,
-          transform: `translate(${slide}px, calc(-50% + ${lift}px)) rotate(${angle}deg) scale(${hit})`,
+          position: 'absolute', [isRight ? 'right' : 'left']: isRight && !isLandscape ? 16 : -size * 0.08,
+          bottom: isLandscape ? '18%' : '26%', width: size,
+          transform: `translate(${slide}px, ${lift}px) rotate(${angle}deg) scale(${hit})`,
           opacity: 1 - exit,
         }}>
-          <div style={{ position: 'absolute', inset: 0, opacity: accentOpacity, pointerEvents: 'none',
-            transform: isRight ? 'scaleX(-1)' : undefined }}>
-            <svg width={size + 25} height={size} viewBox="0 0 145 120" fill="none" aria-hidden="true">
-              <path d="M115 26l17-13m-9 31 18-5m-18 22 16 3" stroke={accentColor} strokeWidth="5" strokeLinecap="round" />
-            </svg>
-          </div>
-          <div style={{ filter: 'drop-shadow(0 5px 9px rgba(0,0,0,0.65))' }}>
+          <div style={{ filter: 'drop-shadow(0 5px 10px rgba(0,0,0,0.62))' }}>
             {renderSpeakerVisual(size)}
           </div>
           <span style={{
             ...labelStyle,
             position: 'absolute',
             top: '86%',
-            [isRight ? 'right' : 'left']: '35%',
+            [isRight ? 'right' : 'left']: '22%',
             fontSize: popFontSize,
             color: accentColor,
-            maxWidth: width * (isLandscape ? 0.30 : 0.36),
+            maxWidth: width * (isLandscape ? 0.24 : 0.30),
             whiteSpace: 'normal',
             textAlign: isRight ? 'right' : 'left',
             wordBreak: 'break-word',
@@ -605,11 +669,11 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
           </span>
           {reactionSticker && (
             <div style={{
-              position: 'absolute', top: '16%', [isRight ? 'left' : 'right']: '-7%',
-              transform: `translateY(${-bounce * size * 0.10}px) rotate(${direction * (8 + bounce * 18)}deg)`,
+              position: 'absolute', top: '12%', [isRight ? 'left' : 'right']: '-8%',
+              transform: `translateY(${-bounce * size * 0.09}px) rotate(${direction * (6 + bounce * 14)}deg)`,
               opacity: into, filter: 'drop-shadow(0 3px 4px #18121b99)',
             }}>
-              <VlogReactionSticker kind={reactionSticker} size={Math.round(size * 0.36)} />
+              <VlogReactionSticker kind={reactionSticker} size={Math.round(size * 0.34)} />
             </div>
           )}
         </div>
