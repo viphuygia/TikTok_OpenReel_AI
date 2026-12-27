@@ -2851,6 +2851,51 @@ def build_longform_timeline_plan(
 
     main_start = 0.0
     main_end = actual_total
+    # Escalating Climax Pacing: tighten the climax band (58%–last 2 shots) slightly for high-energy vibes
+    _climax_vibes = ("couple_debate", "pov_comedy", "detective_mystery", "movie_recap", "vlog_genz")
+    _escalated_climax = False
+    if str(content_vibe or "").strip().lower() in _climax_vibes and len(segments) >= 12:
+        _clx_lo = max(2, int(len(segments) * 0.58))
+        _clx_hi = max(_clx_lo, len(segments) - 2)
+        _any_shrunk = False
+        for _ci in range(_clx_lo, _clx_hi):
+            _cs = segments[_ci]
+            if _cs.get("must_keep_golden"):
+                continue
+            _cd = float(_cs.get("duration") or 0.0)
+            if _cd > 1.35:
+                _new_d = round(max(1.25, _cd * 0.86), 2)
+                if _new_d < _cd - 0.05:
+                    _cs["duration"] = _new_d
+                    _any_shrunk = True
+        if _any_shrunk:
+            _escalated_climax = True
+            _pk_cur = 0.0
+            _ch_bounds: dict[int, list[float]] = {}
+            for _cs in segments:
+                _old_ts = float(_cs.get("timeline_start") or 0.0)
+                _cs["timeline_start"] = round(_pk_cur, 2)
+                _cd = float(_cs.get("duration") or 0.0)
+                _pk_cur += _cd
+                _cs["timeline_end"] = round(_pk_cur, 2)
+                if _cs.get("speech_windows_tl"):
+                    _delta = _cs["timeline_start"] - _old_ts
+                    _cs["speech_windows_tl"] = [
+                        [round(max(_cs["timeline_start"], l + _delta), 2), round(min(_cs["timeline_end"], r + _delta), 2)]
+                        for l, r in _cs["speech_windows_tl"]
+                        if min(_cs["timeline_end"], r + _delta) > max(_cs["timeline_start"], l + _delta)
+                    ]
+                _ch_i = int(_cs.get("chapter_index") or 1)
+                if _ch_i not in _ch_bounds:
+                    _ch_bounds[_ch_i] = [_cs["timeline_start"], _cs["timeline_end"]]
+                else:
+                    _ch_bounds[_ch_i][1] = _cs["timeline_end"]
+            for _ch in chapters:
+                _ci_k = int(_ch.get("chapter_index") or 1)
+                if _ci_k in _ch_bounds:
+                    _ch["start_sec"], _ch["end_sec"] = _ch_bounds[_ci_k]
+            actual_total = round(_pk_cur, 2)
+
     overview_window: list[float] | None = None
     trailer_window: list[float] | None = None
     overview_mode_clean = str(overview_mode or "trailer_montage").strip().lower()
@@ -2966,26 +3011,41 @@ def build_longform_timeline_plan(
                     "is_overview": True,
                     "is_golden_hook": True,
                 })
+            _used_ov_paths = {str(p.get("abs_path") or "") for p in ov_picks}
             for oi in range(max(1, n_ov - len(ov_picks))):
-                b_lo = int(oi * bucket_n)
-                b_hi = min(len(segments), max(b_lo + 1, int((oi + 1) * bucket_n)))
-                cand_idxs = list(range(b_lo, b_hi))
-                if len(cand_idxs) > 4:
-                    cand_idxs = [
-                        cand_idxs[0],
-                        cand_idxs[len(cand_idxs) // 3],
-                        cand_idxs[(2 * len(cand_idxs)) // 3],
-                        cand_idxs[-1],
-                    ]
+                if oi == 0 and not ov_picks and len(segments) >= 6:
+                    # Visual Hook-First: Flash-Forward Shot #1 from climax band (50%–92%)
+                    c_lo = max(1, int(len(segments) * 0.50))
+                    c_hi = min(len(segments), max(c_lo + 1, int(len(segments) * 0.92)))
+                    cand_idxs = list(range(c_lo, c_hi))
+                    if len(cand_idxs) > 6:
+                        step_cl = max(1, len(cand_idxs) // 6)
+                        cand_idxs = cand_idxs[::step_cl][:6]
+                    is_climax_pick = True
+                else:
+                    b_lo = int(oi * bucket_n)
+                    b_hi = min(len(segments), max(b_lo + 1, int((oi + 1) * bucket_n)))
+                    cand_idxs = list(range(b_lo, b_hi))
+                    if len(cand_idxs) > 4:
+                        cand_idxs = [
+                            cand_idxs[0],
+                            cand_idxs[len(cand_idxs) // 3],
+                            cand_idxs[(2 * len(cand_idxs)) // 3],
+                            cand_idxs[-1],
+                        ]
+                    is_climax_pick = False
                 best_seg = segments[cand_idxs[0]]
                 best_score = -1.0
                 for j in cand_idxs:
                     cs = segments[j]
                     c_st = float(cs.get("start") or 0.0) + min(0.5, float(cs.get("duration") or 1.0) * 0.2)
-                    sc_v = _get_seg_vis_score(cs, c_st) + (8.0 if cs.get("has_speech") else 0.0)
+                    bonus_sp = 6.0 if cs.get("has_speech") else 0.0
+                    pen_dup = -25.0 if str(cs.get("abs_path") or "") in _used_ov_paths else 0.0
+                    sc_v = _get_seg_vis_score(cs, c_st) + bonus_sp + pen_dup
                     if sc_v > best_score:
                         best_score = sc_v
                         best_seg = cs
+                _used_ov_paths.add(str(best_seg.get("abs_path") or ""))
                 ov_start_in_clip = float(best_seg.get("start") or 0.0)
                 ov_dur_s = min(ov_per, max(1.1, float(best_seg.get("duration") or ov_per)))
                 ov_picks.append(
@@ -3000,6 +3060,7 @@ def build_longform_timeline_plan(
                         "is_chapter_start": oi == 0,
                         "is_overview": True,
                         "is_flash_cut": False,
+                        **({"is_climax_hook": True} if is_climax_pick else {}),
                     }
                 )
         ov_cur = 0.0
@@ -4143,8 +4204,10 @@ def generate_longform_chapter_script(
         extra_teaser_rules += "\nNGỮ CẢNH LIÊN KẾT SERIES NHIỀU TẬP:\n" + "\n".join(series_ctx_lines) + "\n"
     if str(content_vibe or "").strip() not in ("retro_nostalgia", "cinematic_deep", "couple_podcast", "docu_natgeo"):
         extra_teaser_rules += (
-            "- OPEN-LOOP GIỮ CHÂN NGƯỜI XEM: Ở cuối mỗi chương (trừ chương cuối cùng), hãy chèn 1 câu chuyển ý ngắn gọn (6-12 từ) "
-            "gợi tò mò nhẹ cho chặng tiếp theo (VD: 'Nhưng bất ngờ thật sự lại nằm ở điểm dừng ngay sau đây...') để giữ nhịp cuốn hút xuyên suốt video dài.\n"
+            "- 3-ACT VIRAL RETENTION ARCHITECTURE (0 lượt AI phụ — BẮT BUỘC):\n"
+            "  1) **0–3.5s Hook (`overview_narration`):** Tối đa 14 từ, mở bằng Pattern Interrupt (đối lập mạnh, tuyên bố gắt hoặc câu hỏi chia phe bám chi tiết THẬT ở cao trào). TUYỆT ĐỐI KHÔNG chào hỏi ở 0–3.5s (chào hội chỉ đặt ở đầu Chương 1).\n"
+            "  2) **Micro-Cliffhanger cuối mỗi chương (trừ chương cuối):** CẤM câu sáo rỗng kiểu 'bất ngờ thật sự nằm ở...' hay 'chưa dừng lại ở đó'; bắt buộc gọi đích danh 1 mốc CỤ THỂ của chặng sau (giờ giấc, món đồ, trò chơi, phản ứng nhân vật) trong 6–10 từ gọn.\n"
+            "  3) **Callback Payoff 8 giây cuối:** Câu kết bắt buộc trả lời/callback trực tiếp câu hỏi hoặc kèo đã gieo ở 0–3.5s + chốt 1 câu mời bình luận tự nhiên theo đúng vibe.\n"
         )
     try:
         intel_summary = plan.get("media_intel_summary") or []
@@ -11955,6 +12018,27 @@ def render_longform_ffmpeg_vlog(
             _gs, _ge = float(_gm_b.get("tl_start") or 0.0), float(_gm_b.get("tl_end") or 0.0)
             if _ge > _gs + 0.5:
                 bgm_drop_wins.append((max(0.0, _gs - 0.15), _ge + 0.15))
+    # Hook-to-Chapter1 Transition Dip: crisp drop right where trailer opening hands off to Ch1
+    _ov_dip_w = plan.get("overview_window")
+    if isinstance(_ov_dip_w, (list, tuple)) and len(_ov_dip_w) == 2 and float(_ov_dip_w[1]) > 0.8:
+        _ov_end_dip = float(_ov_dip_w[1])
+        bgm_drop_wins.append((round(max(0.0, _ov_end_dip - 0.12), 2), round(_ov_end_dip + 0.22, 2)))
+    # Auto punchline micro-drops on key twist SFX (up to 2 drops, >= 14s apart)
+    _peak_sfx_names = ("vine_boom", "record_scratch", "suspense_sting", "dramatic_boom", "cricket")
+    _sfx_drops_added = 0
+    for _se in (cues_dict.get("sfx_events") or []):
+        if _sfx_drops_added >= 2 or not isinstance(_se, dict):
+            break
+        _sn = str(_se.get("name") or _se.get("sfx") or _se.get("kind") or "").strip().lower()
+        if not any(_pn in _sn for _pn in _peak_sfx_names):
+            continue
+        _st_fx = float(_se.get("at_sec") or _se.get("t") or 0.0)
+        if _st_fx < 5.0:
+            continue
+        if any(abs(_st_fx - a) < 14.0 for a, _ in bgm_drop_wins):
+            continue
+        bgm_drop_wins.append((round(max(0.0, _st_fx - 0.10), 2), round(_st_fx + 0.75, 2)))
+        _sfx_drops_added += 1
     if len(bgm_drop_wins) < 2:
         _auto_drops = _compute_punchline_bgm_drops(
             cues_dict.get("director_cues") if isinstance(cues_dict, dict) else None,
@@ -11965,7 +12049,7 @@ def render_longform_ffmpeg_vlog(
         for _ds, _de in _auto_drops:
             if not any(abs(_ds - a) < 12.0 for a, _ in bgm_drop_wins):
                 bgm_drop_wins.append((_ds, _de))
-        bgm_drop_wins.sort()
+    bgm_drop_wins.sort()
     if disable_vibe_filter:
         color_preset = "natural"
     ffmpeg_bin = find_binary("ffmpeg")

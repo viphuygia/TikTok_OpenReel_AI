@@ -1222,6 +1222,17 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIs(ov_req.enable_extra_overlays, True)
         self.assertIs(ov_req.enable_channel_hud, True)
 
+    def test_hook_first_climax_pacing_3act_prompt_and_bgm_drops_v57(self):
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn("3-ACT VIRAL RETENTION ARCHITECTURE", lf_src)
+        self.assertIn("Callback Payoff 8 giây cuối", lf_src)
+        self.assertIn("is_climax_hook", lf_src)
+        self.assertIn("_escalated_climax", lf_src)
+        self.assertIn("_ov_end_dip", lf_src)
+        self.assertIn("_sfx_drops_added", lf_src)
+        self.assertIn('"cue_version": 57', app_src)
+
 
 if __name__ == "__main__":
     unittest.main()

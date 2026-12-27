@@ -1,7 +1,19 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Hoàn Thiện 3 Nâng Cấp Còn Lại: `Perceptual dHash` Dedupe + Swipe Triage 1 Tay + Checkbox Opt-In Overlay**: Tự động gắn nhãn `similar_to` bằng dHash 64-bit khi tách ảnh + endpoint `POST /api/best-photos/dedupe` + chip **`🧹 Ẩn góc trùng (N)`**; thêm modal **`#bp-swipe-modal` (`👆 Duyệt nhanh`)** vuốt phải `❤️ Thích` / trái `✕ Ẩn`, soi mặt `2.2x`, dịch `-0.25s / +0.25s`, hoàn tác `↩️` & phím tắt PC; thêm 2 checkbox opt-in **`enable_extra_overlays`** và **`enable_channel_hud`** (mặc định tắt) đồng bộ trọn vòng đời vào `#auto-pipeline-modal`.
+> **Cập nhật lần cuối:** 2026-12-27 · **Nâng Cấp Hook Thực Chiến (`cue_version: 57`) + Render `couple_debate`**: Giữ khung hình sạch (không thêm overlay rác), nâng mạnh độ giữ chân ở 4 lớp: (1) **Flash-Forward Climax Shot #1** (`is_climax_hook`, quét cao trào `50%–92%` cho mở màn `trailer_montage`), (2) **Escalating Climax Pacing** (rút `14%` thời lượng cảnh cao trào `58%` đến trước 2 cảnh kết cho vibe sôi nổi), (3) **3-Act Viral Retention Architecture** (Pattern Interrupt 0–3.5s, Micro-Cliffhanger gọi đích danh chặng sau, Callback Payoff 8s cuối), và (4) **BGM Punchline Micro-Drops + Hook-to-Ch1 Transition Dip** tự động đồng bộ SFX đinh (`vine_boom`/`record_scratch`/`suspense_sting`/`dramatic_boom`/`cricket`).
+
+---
+
+## Nâng Cấp Hook Thực Chiến (`cue_version: 57`)
+
+- **Visual Hook-First & Escalating Pacing (`scripts/longform_vlog.py`):**
+  - `trailer_montage` Shot #1 (khi không có `is_golden_hook`) chọn cảnh đỉnh cao từ nửa sau `50%–92%` timeline (ưu tiên điểm hình + thoại/tiếng cười thật, chống trùng clip ở các shot tiếp theo).
+  - Các vibe sôi nổi (`couple_debate`, `pov_comedy`, `detective_mystery`, `movie_recap`, `vlog_genz`) khi có `>= 12` cảnh tự tăng nhịp cắt `~14%` ở đoạn cao trào (`58%` đến trước 2 cảnh kết, giữ sàn `>= 1.25s`, không đụng `must_keep_golden`).
+- **Kịch bản 3 hồi Pattern Interrupt → Micro-Cliffhanger → Callback (`scripts/longform_vlog.py`):**
+  - Nâng cấp trực tiếp trong `generate_longform_chapter_script()` (`0` lượt AI phụ): cấm chào hỏi ở 0–3.5s, cấm câu chuyển ý sáo rỗng, bắt buộc gọi đích danh mốc cụ thể chặng sau & callback trả lời câu hỏi đầu clip trong 8s cuối.
+- **Audio Cinema Polish (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+  - Thêm `Hook-to-Chapter1 Transition Dip` (`ov_e - 0.12s → ov_e + 0.22s`) và tối đa **2 micro-drop BGM (`0.85s`)** ngay tại SFX đinh (`>= 14s` cách nhau). Tăng `cue_version: 56 → 57`.
 
 ---
 
