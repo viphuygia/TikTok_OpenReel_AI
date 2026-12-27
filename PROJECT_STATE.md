@@ -10,7 +10,20 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Đại Tu Speaker Badge (Random 1 Kiểu Sạch Mặc Định) + 4 SFX Hài Viral Mới + Few-Shot Comedy Punch-Up (`cue_version: 64`)**: Bỏ 2 kiểu cũ rối mắt (`discord_ring`, `cutout_pop_card` tự map về `avatar_dock`/`speaker_pop_moments`), xóa chấm `!`/`✦` thừa trên mặt thật, thêm **`avatar_dock`** gọn nhẹ cho hội 3–4 người, thu gọn **`speaker_pop_moments`** xuống góc dưới (`0.22/0.21`, không đè mặt), tinh gọn **`voice_island`** kính mờ (`ui_v: 10`), đặt **`auto_mix` (ngẫu nhiên 1 kiểu sạch/video)** làm mặc định cả Backend lẫn UI; tổng hợp thêm 4 SFX hài (`sad_trombone`, `rimshot`, `bruh_drop`, `gasp_pop`) nâng kho SFX lên **28/28** và nâng `_max_sfx_drops = 4` (`>= 9.5s`); thêm ví dụ Few-Shot phóng đại phi lý & chốt khô vào `_punch_up_comedy_script()`.
+> **Cập nhật lần cuối:** 2026-12-27 · **Bứt Phá Hài Toàn Diện: Zero-Lag Loop + Hybrid Edge Peek + Chống Mất Hook 00:00 + Snap-Zoom `1.22x` + Deadpan Contrast (`cue_version: 65`)**: Bỏ fade enter/exit trong `voice_island` & `avatar_dock` (`VlogSpeakerBadge.tsx`, `ui_v: 11`) để loop `2.8s` mượt tuyệt đối không giật/lag; nâng `auto_mix` thành chế độ **Hybrid sạch** (1 kiểu nền `voice_island`/`avatar_dock` + bật **`Edge Peek`** ở câu chốt đắt); kẹp `overview_hook <= 12` từ + ép `atempo` tự động vừa khít `overview_window` (chấm dứt `missing_turns: [[0, 1]]`); nâng âm lượng SFX hài (`pov_comedy: 0.42`, `vlog_genz`/`couple_debate: 0.36`); áp **Comedic Snap-Zoom `1.22x`** cả trên nhánh `fit` (`16:9` & `9:16`); thêm nhịp **Deadpan** chậm rõ chữ (`4.75 wps`) cho nhân vật *"mặt lạnh / điềm tĩnh"* + quy tắc **Running Gag & Mồi tiếng cười thật**.
+
+---
+
+## Bứt Phá Hài Toàn Diện (`cue_version: 65`)
+
+- **Diệt lỗi kỹ thuật từ audit `VLOG_81s_9x16_4K_comedy_1798363640_480p.mp4`:**
+  - **`VlogSpeakerBadge.tsx` (`ui_v: 11`):** bỏ `enterP`/`exitP`/`slideX` khỏi `voice_island` và `avatar_dock` → giữ `opacity: 1` + chuyển động tuần hoàn mượt tuyệt đối khi lặp `loop_windows`.
+  - **`auto_mix` Hybrid (`scripts/longform_vlog.py`):** chọn ngẫu nhiên 1 kiểu nền (`voice_island`/`avatar_dock`) **kèm bật `speaker_pop_moments` (Edge Peek)** ở các câu chốt đắt nhất.
+  - **Chống mất lời Hook `00:00`:** kẹp `overview_hook` `<= 12` từ ở prompt & `_punch_up_comedy_script()`; tự kéo `atempo` (tối đa `1.35x`) khi `ov_pcm` dài hơn `ov_win - 0.20s`.
+- **Nâng cấp tạo tiếng cười thật:**
+  - **SFX hài nổi bật:** `pov_comedy` `max_gain: 0.29 → 0.42`, `vlog_genz` & `couple_debate` `→ 0.36`.
+  - **Comedic Snap-Zoom `1.22x` (`16:9` & `9:16`):** phóng nhanh `0.45s` vào punchline trên cả nhánh `layout_mode in ("auto", "fit")` lẫn `crop`.
+  - **Deadpan Contrast (`4.75 wps`)** cho nhân vật có tính cách *"mặt lạnh / deadpan / điềm tĩnh"* tương phản với nhân vật cà khịa nhanh (`5.5–5.85 wps`); thêm quy tắc **Running Gag & Mồi tiếng cười thật**. Tăng `cue_version: 64 → 65`.
 
 ---
 

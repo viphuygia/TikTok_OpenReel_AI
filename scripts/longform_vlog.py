@@ -1163,8 +1163,8 @@ VIBE_BGM_POOLS: dict[str, tuple[str, ...]] = {
 }
 
 VIBE_SFX_PROFILES: dict[str, dict[str, Any]] = {
-    "pov_comedy": {"cycle": ("boing", "record_scratch", "vine_boom", "rimshot", "sad_trombone", "bruh_drop", "gasp_pop", "tape_rewind", "cricket", "bubble_pop", "pop"), "max_gain": 0.29, "calm": False},
-    "vlog_genz": {"cycle": ("whoosh_impact", "pop", "bubble_pop", "boing", "gasp_pop", "tape_rewind", "sparkle_chime", "ding"), "max_gain": 0.28, "calm": False},
+    "pov_comedy": {"cycle": ("boing", "record_scratch", "vine_boom", "rimshot", "sad_trombone", "bruh_drop", "gasp_pop", "tape_rewind", "cricket", "bubble_pop", "pop"), "max_gain": 0.42, "calm": False},
+    "vlog_genz": {"cycle": ("whoosh_impact", "pop", "bubble_pop", "boing", "gasp_pop", "tape_rewind", "sparkle_chime", "ding"), "max_gain": 0.36, "calm": False},
     "creative_internet": {"cycle": ("record_scratch", "vine_boom", "bruh_drop", "rimshot", "notification", "pop", "typewriter_tick", "ding"), "max_gain": 0.28, "calm": False},
     "detective_mystery": {"cycle": ("suspense_sting", "whoosh_impact", "heartbeat_low", "clock_tick", "dramatic_boom", "riser_short"), "max_gain": 0.26, "calm": False},
     "field_report": {"cycle": ("typewriter_tick", "notification", "clock_tick", "dramatic_boom", "swoosh_soft", "snap_finger"), "max_gain": 0.25, "calm": False},
@@ -1175,7 +1175,7 @@ VIBE_SFX_PROFILES: dict[str, dict[str, Any]] = {
     "food_cafe": {"cycle": ("pop", "bubble_pop", "camera_shutter", "sparkle_chime", "ding"), "max_gain": 0.22, "calm": False},
     "daily_story": {"cycle": ("swoosh_soft", "camera_shutter", "bubble_pop", "pop"), "max_gain": 0.20, "calm": False},
     "couple_podcast": {"cycle": ("bubble_pop", "swoosh_soft", "pop", "ding"), "max_gain": 0.20, "calm": False},
-    "couple_debate": {"cycle": ("record_scratch", "whoosh_impact", "cash_register", "sad_trombone", "rimshot", "ding", "boing", "vine_boom", "snap_finger"), "max_gain": 0.27, "calm": False},
+    "couple_debate": {"cycle": ("record_scratch", "whoosh_impact", "cash_register", "sad_trombone", "rimshot", "ding", "boing", "vine_boom", "snap_finger"), "max_gain": 0.36, "calm": False},
     "cinematic_deep": {"cycle": ("swoosh_soft", "camera_shutter"), "max_gain": 0.18, "calm": True},
     "retro_nostalgia": {"cycle": ("camera_shutter", "swoosh_soft"), "max_gain": 0.18, "calm": True},
     "docu_natgeo": {"cycle": ("swoosh_soft", "typewriter_tick"), "max_gain": 0.18, "calm": True},
@@ -3930,6 +3930,8 @@ def _punch_up_comedy_script(
         "- VĂN NÓI SÀI GÒN ĐỜI THẬT (SPOKEN BANTER, NOT WRITTEN CAPTIONS): Cấm văn viết kiểu caption Facebook ('kèo ngủ sớm lung lay', 'nét sang tồn tại ba giây', 'không khí đặc mùi...', 'sải bước như đi tuần'). Dùng đúng khẩu ngữ bạn thân nói chuyện ngoài đời ('ủa alo', 'thôi xin', 'bày đặt', 'gì vậy trời', 'ai mượn', 'nín liền', 'chịu luôn á', 'nghe mắc mệt').\n"
         "- BIỂU CẢM GIỌNG THẬT: Bắt buộc gán `emotion` (`\"amused\"`, `\"excited\"`, `\"surprised\"`, `\"dramatic\"`, `\"sigh\"`, `\"chill\"`) cho từng câu. TUYỆT ĐỐI KHÔNG chèn `[hắng giọng]`, `[cười]`, `[thở dài]` dạng ngoặc vuông vào `text` để tránh tiếng 'hự/ừm' gượng gạo.\n"
         "- KỸ THUẬT HÀI TIKTOK 2026: Dùng Contrast Humor ('ngoan hiền nhưng bất ổn'), In-Media-Res Hook (ném thẳng vào câu đắt nhất ngay giây 0), và Rule-of-Three Twist (nhắc 2 lần bình thường, lần 3 bẻ lái).\n"
+        "- RUNNING GAG & MỒI TIẾNG THẬT: Bám 1 mô-típ hài leo thang xuyên suốt video (không kể nhật ký theo giờ); nếu chương có câu thoại/tiếng cười thật trong clip gốc thì viết 1 câu mồi ngắn trước khi nhường sân cho tiếng thật!\n"
+        "- `overview_hook` BẮT BUỘC gọn **8–12 từ** để đọc trọn trong 3.6 giây đầu tiên (không bao giờ bị cắt mất tiếng!).\n"
         "- NHỊP MẢNG MIẾNG GỌN CHẮC (`6–8` lượt/chương, tổng `18–24` lượt): Không cắt vụn thành 30 câu lẻ tẻ; gom thành từng cụm **tung – hứng – chốt khô** dài **7–14 từ** để mỗi cú hài có đà và điểm rơi rõ ràng (~78–90%).\n"
         + guest_rule
         + "- Đánh dấu điểm rơi hài bằng `delivery` (`\"fast\"` hoặc `\"strong\"`), `sfx_mood` (`\"vine_boom\"`, `\"record_scratch\"`, `\"boing\"`, `\"cricket\"`, `\"sad_trombone\"`, `\"rimshot\"`, `\"bruh_drop\"`, `\"gasp_pop\"`) và `camera_fx: \"punch_zoom\"` cho các câu đắt nhất.\n"
@@ -4023,7 +4025,7 @@ def _punch_up_comedy_script(
             merged_chapters.append(ch_copy)
 
         new_title = _clip_words(str(parsed.get("video_title") or video_title).strip(), 54)
-        new_hook = " ".join(str(parsed.get("overview_hook") or overview_hook).strip().split()[:18])
+        new_hook = " ".join(str(parsed.get("overview_hook") or overview_hook).strip().split()[:12])
         if _has_banned(new_title):
             new_title = video_title
         if _has_banned(new_hook):
@@ -4282,7 +4284,7 @@ def generate_longform_chapter_script(
     }.get(hook_style_clean, "Tự chọn kiểu Hook cuốn nhất theo Vibe (tương phản, câu hỏi tò mò hoặc khoảnh khắc đỉnh điểm).")
     if overview_enabled:
         extra_teaser_rules += (
-            f'- THÊM FIELD "overview_hook": 1 câu HOOK 3-5 GIÂY CỰC CUỐN (10-16 từ) cho đoạn Overview đầu clip. {hook_style_guide} TUYỆT ĐỐI KHÔNG viết kiểu báo cáo nhạt như "Hôm nay cùng mình đi khám phá...", "Lần đầu bay và lái..." hay liệt kê tên file.\n'
+            f'- THÊM FIELD "overview_hook": 1 câu HOOK 3 GIÂY CỰC CUỐN (8-12 từ — bắt buộc gọn để đọc trọn trong 3.6s) cho đoạn Overview đầu clip. {hook_style_guide} TUYỆT ĐỐI KHÔNG viết kiểu báo cáo nhạt như "Hôm nay cùng mình đi khám phá...", "Lần đầu bay và lái..." hay liệt kê tên file.\n'
             '- THÊM FIELD "hook_headline": 3-6 chữ NGẮN GỌN, ĐẬM CHẤT VLOG NHẬT KÝ / GỢI TÒ MÒ để hiện chữ lớn không hộp (boxless) mở màn video. CẤM tuyệt đối tiêu đề kiểu báo cáo khô khan như "LẦN ĐẦU BAY VÀ LÁI VF3", "HÀNH TRÌNH ĐÀ NẴNG". Hãy viết tự nhiên/hút mắt như: "VLOG 4N3Đ: ĐÀ NẴNG · HUẾ", "MƯA HUẾ THỬ THÁCH VF3", "CHUYẾN ĐI BẤT ỔN NHẤT NĂM?", "6.5 ĐIỂM HAY ĐỈNH NÓC?".\n'
             '- THÊM FIELD "hook_frame_id": đúng 1 mã frame_id (VD: "F04") trong bảng ảnh thể hiện rõ nhất lời hứa của tiêu đề; '
             'ưu tiên cảnh cận/trung có NGƯỜI, biểu cảm hài hoặc hành động cao trào rõ nét. '
@@ -6987,8 +6989,15 @@ def build_longform_voice_and_srt(
                         pcm, p_sr = sf.read(str(s_wav), dtype="float32")
                         pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
                         if len(pcm_1d) >= 300:
+                            _spk_pers_cur = str(slot_cfgs[use_slot].get("personality") or blk.get("personality") or "").lower()
+                            _is_deadpan_spk = any(kw in _spk_pers_cur for kw in ("mặt lạnh", "deadpan", "điềm tĩnh"))
                             if len(slot_cfgs) > 1 or slot_cfgs[use_slot]["engine"] == "f5_tts" or sentence_delivery in ("fast", "strong", "soft"):
-                                if sentence_delivery == "fast":
+                                if _is_deadpan_spk and sentence_delivery != "fast":
+                                    pcm_1d = _normalize_sentence_tempo_pcm(
+                                        pcm_1d, int(p_sr), s_speak,
+                                        min_wps=4.35, max_wps=5.15, target_wps=4.75, max_factor=1.18,
+                                    )
+                                elif sentence_delivery == "fast":
                                     pcm_1d = _normalize_sentence_tempo_pcm(
                                         pcm_1d, int(p_sr), s_speak,
                                         min_wps=5.45, max_wps=6.40, target_wps=5.85, max_factor=1.34,
@@ -7105,6 +7114,19 @@ def build_longform_voice_and_srt(
                         max_wps=(5.80 if _fast_vibe else 5.20),
                         max_factor=(1.28 if _fast_vibe else 1.18),
                     )
+                    # Bulletproof fit inside overview_window so 00:00 hook is never dropped
+                    _ov_win_dur = float(ov_win[1]) - float(ov_win[0]) if isinstance(ov_win, (list, tuple)) and len(ov_win) == 2 else 3.6
+                    _ov_budget = max(1.5, _ov_win_dur - 0.20)
+                    _cur_ov_dur = len(pcm_1d) / float(p_sr)
+                    if _cur_ov_dur > _ov_budget:
+                        _fit_f = min(1.35, _cur_ov_dur / _ov_budget)
+                        _fit_wps = len(str(t_disp).split()) / max(0.5, _ov_budget)
+                        pcm_1d = _normalize_sentence_tempo_pcm(
+                            pcm_1d, int(p_sr), t_disp,
+                            min_wps=99.0, max_wps=0.0,
+                            target_wps=max(5.5, _fit_wps),
+                            max_factor=_fit_f,
+                        )
                 if preset_2 is not None or slot_cfgs[0]["engine"] == "f5_tts":
                     pcm_1d = _match_voice_rms(pcm_1d)
                 tdur = len(pcm_1d) / float(sr)
@@ -10197,20 +10219,21 @@ def render_vlog_remotion_overlays(
 
         if eff_badge_style in TURN_BASED_SPEAKER_BADGE_STYLES:
             import hashlib as _hl_b
-            # Map retired styles to modern equivalents; auto_mix randomly picks ONE clean cohesive style per video
+            # auto_mix pairs 1 clean base turn style (Glass Pill or Avatar Dock) WITH Edge Peek punch moments
             _resolved_badge = eff_badge_style
-            if _resolved_badge == "auto_mix":
-                _pool_b = ("voice_island", "speaker_pop_moments", "avatar_dock")
+            _is_hybrid_mix = (_resolved_badge == "auto_mix")
+            if _is_hybrid_mix:
+                _pool_b = ("voice_island", "avatar_dock")
                 _seed_b = f"{chapter_script.get('video_title') or ''}|{channel_name}"
                 _resolved_badge = _pool_b[int(_hl_b.md5(_seed_b.encode("utf-8", errors="ignore")).hexdigest()[:8], 16) % len(_pool_b)]
             elif _resolved_badge == "discord_ring":
                 _resolved_badge = "avatar_dock"
             elif _resolved_badge == "cutout_pop_card":
                 _resolved_badge = SPARSE_SPEAKER_BADGE_STYLE
-            use_punch_moments = _resolved_badge == SPARSE_SPEAKER_BADGE_STYLE
+            use_punch_moments = _is_hybrid_mix or (_resolved_badge == SPARSE_SPEAKER_BADGE_STYLE)
             moments = _select_speaker_pop_moments(plan, speaker_windows, caption_sentences or []) if use_punch_moments else []
             turn_style_name = _resolved_badge
-            moment_style_name = _resolved_badge
+            moment_style_name = SPARSE_SPEAKER_BADGE_STYLE if _is_hybrid_mix else _resolved_badge
             cast = chapter_script.get("dialogue_cast")
             cast = cast if isinstance(cast, dict) else {}
             names = [
@@ -10238,7 +10261,7 @@ def render_vlog_remotion_overlays(
                             "name": names[slot], **vis_pair[slot], "badgeStyle": slot_turn_style,
                             "side": ("left", "right")[slot % 2], "accentColor": (color_a, color_b)[slot % 2],
                             "durationSec": 2.8, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 10,
+                            "ui_v": 11,
                         },
                         f"speaker_turn_{slot}_{slot_turn_style}.webm", windows[0][0], 2.8, loop_windows=windows,
                     )
@@ -10259,7 +10282,7 @@ def render_vlog_remotion_overlays(
                         **vis_pair[slot], "badgeStyle": evt_moment_style, "side": ("left", "right")[slot % 2],
                         "accentColor": (color_a, color_b)[slot % 2], "durationSec": duration,
                         "leadSec": lead, "motion": motion, "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                        "ui_v": 10,
+                        "ui_v": 11,
                         **({"reactionSticker": reaction} if reaction else {}),
                     },
                     f"speaker_pop_{evt_moment_style}_{file_key}.webm", event["start_sec"], duration,
@@ -12575,7 +12598,10 @@ def render_longform_ffmpeg_vlog(
             _auto_broll_zoom = False  # Respect user's Zoom động toggle: OFF = keep raw frame 100% untouched.
             _eff_zoom = use_zoom
             if has_punch:
-                zoom_expr = f",zoompan=z='min(1.13,1+0.12*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
+                if str(content_vibe or "").strip().lower() in ("pov_comedy", "couple_debate", "vlog_genz"):
+                    zoom_expr = f",zoompan=z='min(1.22,1+0.22*min(1,it/0.45))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
+                else:
+                    zoom_expr = f",zoompan=z='min(1.13,1+0.12*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
             elif _eff_zoom and idx % 2 == 1:
                 zoom_expr = f",zoompan=z='min(1.07,1+0.065*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
             elif _eff_zoom and idx % 4 == 2:
@@ -12617,14 +12643,14 @@ def render_longform_ffmpeg_vlog(
                             f"[fg]scale=w='max(2,trunc(min({target_w},{target_h}*dar)/2)*2)':"
                             f"h='max(2,trunc(min({target_h},{target_w}/dar)/2)*2)':flags={_scale_flags}"
                             f"{_sharpen_part},{color_filter}{vig_expr}{grain_expr}[fg2];"
-                            f"[bg2][fg2]overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1,fps=30,format=yuv420p"
+                            f"[bg2][fg2]overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1,fps=30{zoom_expr if has_punch else ''},format=yuv420p"
                         )
                     else:
                         c_vf = (
                             f"{c_hdr_prefix}scale=w='max(2,trunc(min({target_w},{target_h}*dar)/2)*2)':"
                             f"h='max(2,trunc(min({target_h},{target_w}/dar)/2)*2)':flags={_scale_flags},"
                             f"fps=30{_sharpen_part},{color_filter}{vig_expr}{grain_expr},"
-                            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p"
+                            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30{zoom_expr if has_punch else ''},format=yuv420p"
                         )
                 else:
                     if layout_mode == "center":

@@ -262,13 +262,8 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
   if (badgeStyle === 'voice_island') {
     const islandH = isLandscape ? 80 : 68;
     const visualSz = isLandscape ? 160 : 122;
-    const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.16)));
-    const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
-    const enterP = interpolate(frame, [0, fadeF], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic) });
-    const exitP = interpolate(frame, [fadeOutStart, durationInFrames], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-    const alpha = enterP * exitP;
-    const slideX = interpolate(enterP, [0, 1], [isRight ? 44 : -44, 0]);
-    const eqBars = [0, 1, 2, 3, 4].map((bi) => 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(phase * 3.5 + bi * 1.15)));
+    const eqBars = [0, 1, 2, 3, 4].map((bi) => 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(phase * 3 + bi * 1.15)));
+    const breathe = 1 + 0.015 * Math.sin(phase * 2);
     const islandFont = Math.round(isLandscape ? (nameLen > 12 ? 23 : 27) : (nameLen > 12 ? 19 : 22));
     return (
       <AbsoluteFill style={{ pointerEvents: 'none' }}>
@@ -280,8 +275,8 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
             display: 'flex',
             alignItems: 'center',
             flexDirection: isRight ? 'row-reverse' : 'row',
-            opacity: alpha,
-            transform: `translateX(${slideX.toFixed(1)}px) scale(${interpolate(enterP, [0, 1], [0.9, 1]).toFixed(3)})`,
+            opacity: 1,
+            transform: `scale(${breathe.toFixed(3)})`,
             transformOrigin: isRight ? 'right center' : 'left center',
             overflow: 'visible',
           }}
@@ -356,20 +351,8 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
 
   if (badgeStyle === 'avatar_dock') {
     const faceSz = isLandscape ? 88 : 74;
-    const fadeF = Math.min(6, Math.max(3, Math.round(fps * 0.14)));
-    const fadeOutStart = Math.max(fadeF + 1, durationInFrames - fadeF);
-    const enterP = interpolate(frame, [0, fadeF], [0, 1], {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-      easing: Easing.out(Easing.back(1.2)),
-    });
-    const exitP = interpolate(frame, [fadeOutStart, durationInFrames], [1, 0], {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-    });
-    const alpha = Math.min(1, enterP * 1.1) * exitP;
-    const speakScale = 1.04 + 0.04 * (0.5 + 0.5 * Math.sin(phase * 4));
-    const miniBars = [0, 1, 2].map((bi) => 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(phase * 4.5 + bi * 1.4)));
+    const speakScale = 1.03 + 0.04 * (0.5 + 0.5 * Math.sin(phase * 3));
+    const miniBars = [0, 1, 2].map((bi) => 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(phase * 4 + bi * 1.4)));
     return (
       <AbsoluteFill style={{ pointerEvents: 'none' }}>
         <div
@@ -387,8 +370,8 @@ export const VlogSpeakerBadge: React.FC<VlogSpeakerBadgeProps> = ({
             border: `1.5px solid ${accentColor}CC`,
             backdropFilter: 'blur(14px)',
             boxShadow: `0 10px 26px rgba(0,0,0,0.46), 0 0 18px ${accentColor}38`,
-            opacity: alpha,
-            transform: `translateY(${interpolate(enterP, [0, 1], [16, 0]).toFixed(1)}px) scale(${interpolate(enterP, [0, 1], [0.9, 1]).toFixed(3)})`,
+            opacity: 1,
+            transform: `scale(${(1 + 0.015 * Math.sin(phase * 2)).toFixed(3)})`,
             transformOrigin: isRight ? 'right bottom' : 'left bottom',
           }}
         >
