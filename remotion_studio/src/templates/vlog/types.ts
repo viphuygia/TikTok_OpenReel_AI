@@ -191,3 +191,37 @@ export type VlogSubjectPopoutProps = {
   height?: number;
   aspectRatio?: '16:9' | '9:16';
 };
+
+export type VlogAeSplitCutoutProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  sublabel?: string;
+  accentColor?: string;
+  secondaryColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeSpotlightProps = {
+  trackPoints: VlogStickerTrackPoint[];
+  label: string;
+  scoreText: string;
+  accentColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeKineticQuoteProps = {
+  quoteText: string;
+  tagText?: string;
+  accentColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};

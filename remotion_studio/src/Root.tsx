@@ -10,6 +10,9 @@ import { VlogHookTitle } from './templates/vlog/VlogHookTitle';
 import { VlogSpeakerBadge } from './templates/vlog/VlogSpeakerBadge';
 import { VlogStakesTracker } from './templates/vlog/VlogStakesTracker';
 import { VlogSubjectPopout } from './templates/vlog/VlogSubjectPopout';
+import { VlogAeSplitCutout } from './templates/vlog/VlogAeSplitCutout';
+import { VlogAeSpotlight } from './templates/vlog/VlogAeSpotlight';
+import { VlogAeKineticQuote } from './templates/vlog/VlogAeKineticQuote';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -20,6 +23,9 @@ import {
   VlogSpeakerBadgeProps,
   VlogStakesTrackerProps,
   VlogSubjectPopoutProps,
+  VlogAeSplitCutoutProps,
+  VlogAeSpotlightProps,
+  VlogAeKineticQuoteProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -270,6 +276,58 @@ export const RemotionRoot: React.FC = () => {
           durationSec: 1.65,
           aspectRatio: '16:9',
         } as VlogSubjectPopoutProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeSplitCutout"
+        component={VlogAeSplitCutout}
+        durationInFrames={47}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'LÊN ĐỒ CHÁY!',
+          sublabel: 'SPLIT CUT',
+          accentColor: '#FACC15',
+          secondaryColor: '#38BDF8',
+          durationSec: 1.55,
+          aspectRatio: '16:9',
+        } as VlogAeSplitCutoutProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeSpotlight"
+        component={VlogAeSpotlight}
+        durationInFrames={56}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          trackPoints: [{ t: 0, x: 50, y: 38 }, { t: 1, x: 50, y: 38 }],
+          label: 'TÂM ĐIỂM',
+          scoreText: '10/10',
+          accentColor: '#FACC15',
+          durationSec: 1.85,
+          aspectRatio: '16:9',
+        } as VlogAeSpotlightProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeKineticQuote"
+        component={VlogAeKineticQuote}
+        durationInFrames={72}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          quoteText: 'Sập kèo giữ nết nhưng hội này khó bỏ.',
+          tagText: 'CHỐT HẠ',
+          accentColor: '#FACC15',
+          durationSec: 2.4,
+          aspectRatio: '16:9',
+        } as VlogAeKineticQuoteProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

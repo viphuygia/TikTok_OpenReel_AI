@@ -115,24 +115,67 @@ def _clean_popout_headline(raw_text: str, fallback: str = "TÂM ĐIỂM") -> str
     return " ".join(words[:4]).upper()[:26]
 
 
-def _pick_headline_for_time(chapter_script: dict[str, Any] | None, t_sec: float, fallback_idx: int) -> str:
-    defaults = ("CẢNH ĐẮT GIÁ", "PLOT TWIST!", "CHẤN ĐỘNG!", "ĐỈNH NÓC!")
-    fallback = defaults[fallback_idx % len(defaults)]
-    if not isinstance(chapter_script, dict):
-        return fallback
-    chapters = chapter_script.get("chapters") or []
-    for ch in chapters:
-        if not isinstance(ch, dict):
-            continue
-        st = float(ch.get("start_sec") or 0.0)
-        en = float(ch.get("end_sec") or 0.0)
-        if st - 0.5 <= t_sec <= en + 0.5:
-            # Prefer a punchy short highlight line over chapter title
-            title = str(ch.get("chapter_title") or ch.get("title") or "").strip()
-            cleaned = _clean_popout_headline(title, fallback=fallback)
-            if len(cleaned) >= 4:
-                return cleaned
-    return _clean_popout_headline(str(chapter_script.get("video_title") or ""), fallback=fallback)
+def _pick_headline_for_time(
+    chapter_script: dict[str, Any] | None,
+    t_sec: float,
+    fallback_idx: int,
+    *,
+    caption_sentences: list[Any] | None = None,
+    used_headlines: set[str] | None = None,
+) -> str:
+    defaults = ("LÊN ĐỒ CHÁY!", "PLOT TWIST!", "BỂ KÈO RỒI!", "CHẤN ĐỘNG!", "ĐỈNH NÓC!")
+    used = used_headlines if used_headlines is not None else set()
+
+    def _register(cand: str) -> str | None:
+        c = str(cand or "").strip().upper()
+        if len(c) >= 4 and c not in used:
+            used.add(c)
+            return c
+        return None
+
+    # 1. Prefer a punchy 2-4 word slice from the nearest spoken caption sentence (unique per popout)
+    if caption_sentences:
+        best_dist = 999.0
+        best_txt = ""
+        for cs in caption_sentences:
+            if not isinstance(cs, (list, tuple)) or len(cs) < 3:
+                continue
+            try:
+                cs_st = float(cs[0] or 0.0)
+                cs_en = float(cs[1] or cs_st)
+                txt = str(cs[2] or "").strip()
+            except (TypeError, ValueError):
+                continue
+            if not txt:
+                continue
+            dist = 0.0 if cs_st <= t_sec <= cs_en else min(abs(cs_st - t_sec), abs(cs_en - t_sec))
+            if dist < best_dist:
+                best_dist = dist
+                best_txt = txt
+        if best_txt and best_dist <= 4.5:
+            cleaned = _clean_popout_headline(best_txt, fallback="")
+            if reg := _register(cleaned):
+                return reg
+
+    # 2. Fall back to chapter title if not already used
+    if isinstance(chapter_script, dict):
+        for ch in (chapter_script.get("chapters") or []):
+            if not isinstance(ch, dict):
+                continue
+            st = float(ch.get("start_sec") or 0.0)
+            en = float(ch.get("end_sec") or 0.0)
+            if st - 0.5 <= t_sec <= en + 0.5:
+                title = str(ch.get("chapter_title") or ch.get("title") or "").strip()
+                cleaned = _clean_popout_headline(title, fallback="")
+                if reg := _register(cleaned):
+                    return reg
+
+    # 3. Guarantee distinct punchy fallback
+    for offset in range(len(defaults)):
+        cand = defaults[(fallback_idx + offset) % len(defaults)]
+        if reg := _register(cand):
+            return reg
+    return defaults[fallback_idx % len(defaults)]
 
 
 def extract_subject_popout_assets(
@@ -146,6 +189,7 @@ def extract_subject_popout_assets(
     duration_sec: float = 1.65,
     mode: str = "ai",
     blocked_windows: list[tuple[float, float]] | None = None,
+    caption_sentences: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Extract freeze-frame bg/fg cutout pairs for VlogSubjectPopout (fail-soft).
 
@@ -250,6 +294,7 @@ def extract_subject_popout_assets(
 
     results: list[dict[str, Any]] = []
     picked_times: list[float] = []
+    used_headlines: set[str] = set()
     for _sc, cand, rgb in scored:
         if len(results) >= max_popouts:
             break
@@ -271,7 +316,11 @@ def extract_subject_popout_assets(
             pil_rgb.save(bg_path, format="JPEG", quality=88, optimize=True)
             fg_img.save(fg_path, format="PNG", optimize=False)
             w, h = pil_rgb.size
-            headline = _pick_headline_for_time(chapter_script, t_cur, len(results))
+            headline = _pick_headline_for_time(
+                chapter_script, t_cur, len(results),
+                caption_sentences=caption_sentences,
+                used_headlines=used_headlines,
+            )
             results.append(
                 {
                     "at_sec": t_cur,

@@ -10,7 +10,22 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Nhân Vật Hiện Trọn Lượt Nói + Guaranteed Close-Up AE Pop-Outs + Slang Pre-GTX (`cue_version: 70`)**: Nâng cấp `_speaker_turn_sticker_windows()` giữ nhân vật mở màn (`low = 0.0`), gộp câu liên tiếp cùng người nói, bỏ cắt cứng `2.85s` để nhân vật hiện đến hết lượt nói, và dùng trừ khoảng `_subtract_intervals()` chỉ tránh đúng đoạn đè thẻ chương/Edge Peek; thêm `blocked_windows` lọc sớm trong `ae_motion_fx.extract_subject_popout_assets()` + quét `18` khung (`12%–88%`, ngưỡng `0.0045` kèm fallback khuôn mặt) để đảm bảo đủ `>= 2` Freeze-Frame Pop-Out cận/trung; thêm `_apply_slang_pre_gtx()` chuẩn hóa slang TikTok Việt trước fallback GTX (`en_subs_cache_v3.json`).
+> **Cập nhật lần cuối:** 2026-12-27 · **AE Motion Suite (5 Hiệu Ứng Độc Lập) + Câu Chuyện Sâu Sắc 'Cười 75% – Thấm 20% – Chốt Duyên 5%' (`cue_version: 71`)**: Bổ sung 3 component Remotion AE mới (`VlogAeSplitCutout.tsx`, `VlogAeSpotlight.tsx`, `VlogAeKineticQuote.tsx`) ghép cùng `VlogSubjectPopout.tsx` & `face_callout` thành bộ **5 hiệu ứng AE không lặp kiểu/chữ**; `_pick_headline_for_time()` rút từ khóa riêng từ câu thoại gần nhất (chống trùng `used_headlines`); bổ sung cấu trúc cảm xúc *Cười 75% – Thấm 20% – Chốt duyên 5%* và mục tiêu mật độ thoại `78%–88%`; gỡ khóa `speaker_card_blocked` mở màn & khi bỏ qua `VlogOutro`; thêm *sập kèo / lật kèo / tự vả / cứng đơ* vào `_SLANG_PRE_GTX_REPLACEMENTS` (`en_subs_cache_v4.json`).
+
+---
+
+## AE Motion Suite (5 Hiệu Ứng) + Câu Chuyện Có Chiều Sâu (`cue_version: 71`)
+
+- **5 Hiệu ứng After Effects thay phiên không lặp trong `render_vlog_remotion_overlays` (`3f`):**
+  1. `VlogSubjectPopout` (`ui_v: 5`): Magazine Depth Pop-Out (cắt nền cận đẹp nhất + chữ khổng lồ sau người).
+  2. `VlogAeSplitCutout` (`ui_v: 1`): Comic Split-Panel Cutout (chia đôi chéo Spider-Verse, halftone dots, ruy-băng chữ + viền chromatic).
+  3. `VlogAeSpotlight` (`ui_v: 1`): Face-Tracked Spotlight Scanner (làm dịu xung quanh, vòng khóa HUD xoay bám mặt + thẻ chấm điểm).
+  4. `VlogStickerOverlay` `variant="face_callout"` (`ui_v: 20`): Bong bóng nội tâm bám mặt trên clip *khác* (không bị Pop-Out chiếm chỗ).
+  5. `VlogAeKineticQuote` (`ui_v: 1`): Kinetic Typography Quote Slam cho câu nói ý nghĩa/chốt hạ ở `68%–94%` clip (gạch chân bút highlight, an toàn nửa trên).
+- **Nội dung & Kỹ thuật:**
+  - `scripts/ae_motion_fx.py`: `_pick_headline_for_time()` lấy cụm 2–4 từ riêng từ `caption_sentences`, khử trùng qua `used_headlines`.
+  - `scripts/longform_vlog.py`: thêm *CƯỜI 75% – THẤM 20% – CHỐT DUYÊN 5%* & mục tiêu `78%–88%` thoại; không chặn nhân vật nói lúc `00:00` khi có `overview_window` và chỉ chặn `outro` khi `not _skip_generic_outro`; log `[AE Motion v71]` đầy đủ 5 bộ đếm.
+  - `scripts/style_dna.py`: bổ sung `sập kèo`, `lật kèo`, `tự vả`, `cứng đơ` (`en_subs_cache_v4.json`). Tăng `cue_version: 70 → 71`.
 
 ---
 
