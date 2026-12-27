@@ -85,8 +85,8 @@ export const VlogHookTitle: React.FC<VlogHookTitleProps> = ({
   const badgeFs = isLandscape ? Math.max(14, Math.round(height * 0.021)) : Math.max(14, Math.round(width * 0.027));
 
   const subChars = subtitle ? Array.from(subtitle) : [];
-  const typeStart = 6;
-  const typeEnd = Math.max(typeStart + 10, Math.round(durationInFrames * 0.56));
+  const typeStart = 4;
+  const typeEnd = Math.min(typeStart + 16, Math.max(typeStart + 8, Math.round(durationInFrames * 0.22)));
   const typedCount = subChars.length
     ? Math.max(
         0,

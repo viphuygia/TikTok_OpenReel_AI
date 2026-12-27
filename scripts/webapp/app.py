@@ -12897,7 +12897,7 @@ def _execute_longform_vlog_pipeline(
                 eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 55, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 56, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
             "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
@@ -13093,6 +13093,7 @@ def _execute_longform_vlog_pipeline(
             content_vibe=eff_vibe,
             enable_motion_zoom=eff_motion_zoom,
             disable_vibe_filter=disable_vf,
+            disable_flash_shake=bool(req.disable_flash_shake),
             face_privacy_cfg=_eff_fp_for_render,
             project_root=proj_root,
             subtitle_lang=req_sub_lang,

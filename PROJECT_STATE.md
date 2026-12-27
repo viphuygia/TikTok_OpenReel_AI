@@ -1,7 +1,25 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-26 · **Tối Ưu Tách Ảnh Đẹp: Gom Đa Clip AI Vision (giảm ~85% usage) + Mặc Định `0 Usage` + Soft-Floor Reserve**: Chế độ `best_per_video` / `per_video` gom tối đa **9 clip × 3 ảnh (≤ 27 ảnh / 1 lượt gọi AI Vision)** thay vì gọi 1 lượt/clip (51 clip: `~51 lượt → ~6 lượt`); gỡ bỏ lỗi ép cứng `min_score = max(7.5, ...)` trong `hero_mode`; bổ sung **Soft-Floor Reserve** khi `min_score <= 7.0` để luôn giữ ảnh `reserve` cho người dùng duyệt thay vì trắng tay; đổi mặc định Tab 7 sang **`⚡ Nhanh (0 lượt AI · Local)`**, **`min_score = 6.5`**, và hiển thị ước tính lượt AI trực tiếp trên `#bp-hint`.
+> **Cập nhật lần cuối:** 2026-12-27 · **Kiểm Toán 9 Vibe YEP + Gỡ Overlay Tự Thêm + Sửa Crash Remotion + Chống Lặp Tiêu Đề (`cue_version: 56`)**: Soi trực tiếp 45 khung hình (`1.2s / 12s / 36s / 62s / 84s`) của cả 9 vibe (`comedy`, `detective`, `cinema`, `travel`, `genz`, `food`, `podcast`, `debate`, `recap`). Chuyển `VlogStakesTracker`, `social_toast`, và `ch_hud` sang **opt-in** (tắt mặc định để sạch khung hình); tôn trọng đúng `disable_vibe_filter` (chặn `dramatic_bw`/`rgb_glitch`) và `disable_flash_shake` (chặn `flash_impact`/`rgb_glitch`); pre-reserve `photo_cards` để `pop_text` không va chạm; sửa dứt điểm crash `VlogStickerOverlay` (`exitStart < exitEnd`); tăng độ đậm nền phụ đề `cinema_box` (`detective`); tăng tốc typewriter `VlogHookTitle` (`~0.55s`); thêm **`title_angle`** riêng biệt cho cả 9 vibe chủ lực trong `VIBE_SHOWRUNNER_BIBLES`.
+
+---
+
+## Kiểm Toán 9 Vibe YEP + Gỡ Overlay Tự Thêm + Chống Lặp Tiêu Đề (`cue_version: 56`)
+
+- **Tắt mặc định overlay tự thêm & tôn trọng cấu hình (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+  - `VlogStakesTracker` và `social_toast` chỉ chạy khi `bool(vd.get("enable_extra_overlays"))` (mặc định `False`).
+  - `ch_hud` drawtext cố định suốt video chỉ vẽ khi `bool(cues_dict.get("enable_channel_hud"))` (mặc định `False`; `channelBadge` đầu `VlogHookTitle` vẫn giữ đẹp).
+  - Thêm tham số `disable_flash_shake: bool = False` vào `render_longform_ffmpeg_vlog()` và truyền từ `app.py`: `disable_vibe_filter=True` chặn `dramatic_bw_wins` + `rgb_glitch_wins`; `disable_flash_shake=True` chặn `flash_impact_wins` + `rgb_glitch_wins`.
+- **Chống va chạm `photo_cards` vs `pop_text` (`scripts/longform_vlog.py`):**
+  - Pre-compute vị trí `photo_cards` vào `_pc_reserved` trước vòng `director_cues` và gộp vào `_special_blocked`, tái sử dụng `_pc_precomputed_times` khi render `photo_cards` — loại bỏ đè chữ kiểu `TỚI SÁNG?` ở `debate @ 62s`.
+- **Sửa lỗi Remotion & Chất lượng hiển thị (`VlogStickerOverlay.tsx`, `VlogHookTitle.tsx`, `longform_vlog.py`):**
+  - Bảo vệ `exitStart < exitEnd` cho cả `exit` và `toastExit` trong `VlogStickerOverlay.tsx` (`ui_v: 16`) — diệt crash `[LongForm Remotion WARN] VlogStickerOverlay failed (1)`.
+  - Tăng tốc `VlogHookTitle.tsx` (`ui_v: 6`) `typeEnd` về ~`16` frames (`~0.55s`) để không bị cắt dở chữ (`tới b|`, `ở Vinhom|`).
+  - Đậm hóa nền phụ đề `cinema_box` (`&H30070B14`, chữ `#FFFFFF`, fade `55ms`) để dễ đọc trên cảnh đêm (`detective @ 1.2s`). Tăng `cue_version: 55 → 56`.
+- **Phân hóa tiêu đề 9 vibe (`scripts/style_dna.py`):**
+  - Thêm `title_angle` bắt buộc riêng cho cả 9 vibe (`pov_comedy`, `vlog_genz`, `couple_debate`, `couple_podcast`, `detective_mystery`, `movie_recap`, `food_cafe`, `travel_vlog`, `cinematic_deep`) và chèn vào `format_vibe_showrunner_prompt_block()` để chặn lặp mô-típ `"AI CÒN TỈNH?"`.
+- **Kiểm thử:** `npx tsc --noEmit` = **0**, `py_compile` = **0**, `unittest` (`test_pipeline_smoke.py` + `test_pipeline_state_recovery.py` + `test_album_reactions.py` + `test_mcp_v2.py` + `test_mcp21.py`) = **149/149 OK (`14.45s`)**.
 
 ---
 

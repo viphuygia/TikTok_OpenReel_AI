@@ -8586,7 +8586,7 @@ def render_vlog_remotion_overlays(
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
-                "ui_v": 5,
+                "ui_v": 6,
             },
             "ov_hook_overlay.webm",
             round(_ov_s + 0.08, 2),
@@ -8668,7 +8668,7 @@ def render_vlog_remotion_overlays(
                 "width": ov_w,
                 "height": ov_h,
                 "aspectRatio": aspect_ratio,
-                "ui_v": 5,
+                "ui_v": 6,
             },
             f"intro_{_intro_layout}.webm",
             intro_start,
@@ -9072,15 +9072,32 @@ def render_vlog_remotion_overlays(
         _stk_motions = _VALID_STICKER_MOTIONS
         _hi_t = min(main_en - 3.0, total_dur - 4.5)
         _lo_t = main_st + 2.5
+        # Pre-compute manual photo_cards slots so director pop_text & special FX never collide with them
+        _pc_enabled_pre = [
+            pc for pc in (photo_cards or [])
+            if isinstance(pc, dict) and pc.get("enabled", True) and not pc.get("use_as_ending")
+        ]
+        _pc_reserved: list[tuple[float, float]] = []
+        _pc_precomputed_times: dict[int, float] = {}
+        _pc_tmp_blocked = list(card_blocked)
+        for _pci, _pc_item in enumerate(_pc_enabled_pre):
+            _pc_d = max(1.8, min(5.0, float(_pc_item.get("duration_sec") or 2.9)))
+            _pc_start = resolve_photo_card_time(
+                _pc_item, _pci, len(_pc_enabled_pre), chapters_list, main_st, main_en,
+                main_st + 3.5, min(main_en - 4.0, total_dur - 5.5), _pc_tmp_blocked, plan=plan,
+            )
+            _pc_precomputed_times[_pci] = _pc_start
+            _pc_reserved.append((_pc_start, _pc_start + _pc_d))
+            _pc_tmp_blocked.append((_pc_start, _pc_start + _pc_d))
         for _di, _dc in enumerate(sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0))):
             if not isinstance(_dc, dict):
                 continue
             _at = float(_dc.get("at_sec") or 0.0)
             if _at < _lo_t or _at > _hi_t:
                 continue
-            # Strictly avoid Intro/Chapter Cards/Outro and existing director overlays;
+            # Strictly avoid Intro/Chapter Cards/Outro, photo_cards, and existing director overlays;
             # instead of dropping during speaker turns, flip to the opposite corner!
-            _in_card = any(_at < b + 0.25 and _at + 1.85 > a - 0.25 for a, b in (*card_blocked, *_dir_busy))
+            _in_card = any(_at < b + 0.25 and _at + 1.85 > a - 0.25 for a, b in (*card_blocked, *_dir_busy, *_pc_reserved))
             if _in_card:
                 continue
             _active_spk_side = ""
@@ -9199,7 +9216,8 @@ def render_vlog_remotion_overlays(
                     pass
     # 3d. Creative special effects (time_stamp, mood_meter, chat_bubble_duo, comic_burst, vs_scoreboard, sticker_badge_pop)
     # Duration-scaled cap so longer/energetic vlogs stay dynamic without cluttering calm vibes.
-    _special_blocked: list[tuple[float, float]] = [*card_blocked, *speaker_busy, *_dir_busy]
+    _pc_reserved_special = locals().get("_pc_reserved") or []
+    _special_blocked: list[tuple[float, float]] = [*card_blocked, *speaker_busy, *_dir_busy, *_pc_reserved_special]
     _special_fx_times: list[tuple[float, float]] = []
     _creative_fx_rendered = 0
     _serious_fx = bool(_RAW_POP_SERIOUS_RE.search(str(vd.get("content_vibe") or "")))
@@ -9462,10 +9480,10 @@ def render_vlog_remotion_overlays(
             pass
 
     # (e) VS Scoreboard banter badge when at least 2 distinct speakers appear
-    # (d4) Live Stakes / Running-Gag Progress Tracker (up to 3 milestones across video)
+    # (d4) Live Stakes / Running-Gag Progress Tracker (opt-in only; off by default to keep frame clean)
     _stk_vibe_k = str(vd.get("content_vibe") or "").strip().lower()
     _stk_cfg = VIBE_STAKES_TRACKERS.get(_stk_vibe_k)
-    if _stk_cfg and stk_mode != "off" and total_dur >= 36.0:
+    if _stk_cfg and bool(vd.get("enable_extra_overlays")) and stk_mode != "off" and total_dur >= 36.0:
         _tr_lbl, _tr_em, _tr_steps = _stk_cfg
         _tr_fracs = (0.16, 0.50, 0.80)
         _prev_p = 0
@@ -9496,8 +9514,8 @@ def render_vlog_remotion_overlays(
                 pass
             _prev_p = int(_t_pct)
 
-    # (d5) iOS / TikTok Frosted Social Toast popups on peak pop_text moments (max 2)
-    if not _serious_fx and stk_mode in ("normal", "rich", "meme") and isinstance(director_cues, list):
+    # (d5) iOS / TikTok Frosted Social Toast popups (opt-in only; off by default to keep frame clean)
+    if bool(vd.get("enable_extra_overlays")) and (not _serious_fx) and stk_mode in ("normal", "rich", "meme") and isinstance(director_cues, list):
         _toast_placed = 0
         _last_toast_t = -99.0
         _toast_sender = "🕵️ HỒ SƠ MẬT · vừa cập nhật" if _stk_vibe_k == "detective_mystery" else "💬 HỘI BẠN THÂN · vừa xong"
@@ -9529,7 +9547,7 @@ def render_vlog_remotion_overlays(
                         "variant": "social_toast",
                         "targetX": 50.0, "targetY": 10.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": 2.4,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 15,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 16,
                     },
                     f"fx_toast_{_toast_placed + 1:02d}.webm", _tt, 2.4,
                 )
@@ -9641,9 +9659,13 @@ def render_vlog_remotion_overlays(
             except Exception:
                 continue
             _pc_dur = max(1.8, min(5.0, float(_pc.get("duration_sec") or 2.9)))
-            _pc_t = resolve_photo_card_time(
-                _pc, _pi, _pc_count, chapters_list, main_st, main_en, _fx_lo, _fx_hi, _special_blocked, plan=plan,
-            )
+            _pc_pre_map = locals().get("_pc_precomputed_times") or {}
+            if _pi in _pc_pre_map:
+                _pc_t = float(_pc_pre_map[_pi])
+            else:
+                _pc_t = resolve_photo_card_time(
+                    _pc, _pi, _pc_count, chapters_list, main_st, main_en, _fx_lo, _fx_hi, _special_blocked, plan=plan,
+                )
             _pc_aspect = float(_pc.get("aspect") or 0.0)
             if _pc_aspect <= 0.0:
                 _pc_aspect = get_photo_aspect(_src_img)
@@ -10126,13 +10148,13 @@ def srt_to_ass_file(
             "fad": r"\fad(80,80)\blur0.35",
         },
         "cinema_box": {
-            "primary": "&H00F8FAFC",
-            "outline_col": "&H680B101B",
-            "back_col": "&H680B101B",
+            "primary": "&H00FFFFFF",
+            "outline_col": "&H30070B14",
+            "back_col": "&H30070B14",
             "border_style": 3,
             "outline": max(4, int(round(font_size * 0.25))),
             "shadow": 0,
-            "fad": r"\fad(140,140)",
+            "fad": r"\fad(55,55)",
         },
         "highlight_bold": {
             "primary": "&H00FFFFFF",
@@ -11855,6 +11877,7 @@ def render_longform_ffmpeg_vlog(
     content_vibe: str = "outdoor_picnic",
     enable_motion_zoom: bool = False,
     disable_vibe_filter: bool = True,
+    disable_flash_shake: bool = False,
     face_privacy_cfg: dict[str, Any] | None = None,
     project_root: Path | None = None,
     subtitle_lang: str = "vi",
@@ -11890,21 +11913,33 @@ def render_longform_ffmpeg_vlog(
     cues_dict = audio_cues if isinstance(audio_cues, dict) else {}
     _sr_bible_master = _sd.get_vibe_showrunner_bible(content_vibe)
     _ch_dir_master = cues_dict.get("channel_direction") if isinstance(cues_dict.get("channel_direction"), dict) else {}
-    dramatic_bw_wins = [
-        (float(w[0]), float(w[1]))
-        for w in (cues_dict.get("dramatic_bw_wins") or [])
-        if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
-    ]
-    flash_impact_wins = [
-        (float(w[0]), float(w[1]))
-        for w in (cues_dict.get("flash_impact_wins") or [])
-        if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
-    ]
-    rgb_glitch_wins = [
-        (float(w[0]), float(w[1]))
-        for w in (cues_dict.get("rgb_glitch_wins") or [])
-        if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
-    ]
+    dramatic_bw_wins = (
+        []
+        if bool(disable_vibe_filter)
+        else [
+            (float(w[0]), float(w[1]))
+            for w in (cues_dict.get("dramatic_bw_wins") or [])
+            if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
+        ]
+    )
+    flash_impact_wins = (
+        []
+        if bool(disable_flash_shake)
+        else [
+            (float(w[0]), float(w[1]))
+            for w in (cues_dict.get("flash_impact_wins") or [])
+            if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
+        ]
+    )
+    rgb_glitch_wins = (
+        []
+        if (bool(disable_vibe_filter) or bool(disable_flash_shake))
+        else [
+            (float(w[0]), float(w[1]))
+            for w in (cues_dict.get("rgb_glitch_wins") or [])
+            if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
+        ]
+    )
     punch_zoom_wins = [
         (float(w[0]), float(w[1]))
         for w in (cues_dict.get("punch_zooms") or [])
@@ -12578,7 +12613,7 @@ def render_longform_ffmpeg_vlog(
                 filter_parts.append(f"[{cur_v}]ass='{ass_esc}'[vsub]")
                 cur_v = "vsub"
 
-            if is_last_pass and (not is_super_draft):
+            if is_last_pass and (not is_super_draft) and bool(cues_dict.get("enable_channel_hud")):
                 hud_font = next(
                     (
                         fp

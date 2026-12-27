@@ -1191,6 +1191,23 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('"VlogStakesTracker"', lf_src)
         self.assertIn("pov_comedy", lf.VIBE_STAKES_TRACKERS)
         self.assertIn("detective_mystery", lf.VIBE_STAKES_TRACKERS)
+        # Opt-in gating & crash guards (cue_version 56)
+        self.assertIn('bool(vd.get("enable_extra_overlays"))', lf_src)
+        self.assertIn('bool(cues_dict.get("enable_channel_hud"))', lf_src)
+        self.assertIn("disable_flash_shake: bool = False", lf_src)
+        self.assertIn("toastExitStart", stk_src)
+        self.assertIn("exitStart", stk_src)
+        self.assertIn("if (bool(disable_vibe_filter) or bool(disable_flash_shake))", lf_src)
+        # Distinct title_angle for all 9 core vlog vibes
+        import style_dna as sd
+        core9 = (
+            "pov_comedy", "vlog_genz", "couple_debate", "couple_podcast",
+            "detective_mystery", "movie_recap", "food_cafe", "travel_vlog", "cinematic_deep",
+        )
+        angles = {sd.get_vibe_showrunner_bible(v).get("title_angle", "") for v in core9}
+        self.assertEqual(len(angles), 9)
+        self.assertTrue(all(angles))
+        self.assertIn("Góc tiêu đề bắt buộc", sd.format_vibe_showrunner_prompt_block("food_cafe"))
 
 
 if __name__ == "__main__":

@@ -24,9 +24,11 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
   const isLandscape = width > height;
 
   const enter = spring({ frame, fps, config: { damping: 12, stiffness: 150 } });
+  const exitEnd = Math.max(2, durationInFrames);
+  const exitStart = Math.max(1, Math.min(exitEnd - 1, exitEnd - 14));
   const exit = interpolate(
     frame,
-    [Math.max(12, durationInFrames - 14), durationInFrames],
+    [exitStart, exitEnd],
     [1, 0],
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
   );
@@ -131,9 +133,11 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
 
   if (variant === 'social_toast') {
     const toastEnter = spring({ frame, fps, config: { damping: 14, stiffness: 200, mass: 0.72 } });
+    const toastExitEnd = Math.max(2, durationInFrames);
+    const toastExitStart = Math.max(1, Math.min(toastExitEnd - 1, toastExitEnd - 12));
     const toastExit = interpolate(
       frame,
-      [Math.max(18, durationInFrames - 12), durationInFrames],
+      [toastExitStart, toastExitEnd],
       [1, 0],
       { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
     );

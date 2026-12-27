@@ -832,6 +832,7 @@ VIBE_SHOWRUNNER_BIBLES: dict[str, dict[str, Any]] = {
         "forbidden_cliches": ("chào mấy bạn", "hôm nay đi chơi vui lắm", "kỷ niệm khó quên"),
         "default_hud_tag": "POV · HỘI BẠN",
         "hook_style": "meme_pop",
+        "title_angle": "POV tự tin lúc đầu rồi tự vả/tình huống éo le (VD: 'Tuyên bố ngủ sớm — kết quả...')",
         "cinema_bars": False,
     },
     "vlog_genz": {
@@ -844,6 +845,7 @@ VIBE_SHOWRUNNER_BIBLES: dict[str, dict[str, Any]] = {
         "forbidden_cliches": ("chữa lành tâm hồn", "thanh xuân rực rỡ", "hòa mình vào không gian"),
         "default_hud_tag": "GENZ VLOG",
         "hook_style": "meme_pop",
+        "title_angle": "Nhật ký năng lượng trẻ/slang gọn khác góc tự vả của pov_comedy (VD: '24H full pin cùng hội...')",
         "cinema_bars": False,
     },
     "couple_debate": {
@@ -856,6 +858,7 @@ VIBE_SHOWRUNNER_BIBLES: dict[str, dict[str, Any]] = {
         "forbidden_cliches": ("tình yêu đẹp", "mọi thứ đều hoàn hảo", "không có gì để chê"),
         "default_hud_tag": "VS · TRANH LUẬN",
         "hook_style": "debate_vs",
+        "title_angle": "So kèo 2 phe đối lập rõ ràng dạng 'X hay Y?' (VD: '10 điểm chỉn chu hay mất hình tượng?')",
         "cinema_bars": False,
     },
     "couple_podcast": {
@@ -868,6 +871,7 @@ VIBE_SHOWRUNNER_BIBLES: dict[str, dict[str, Any]] = {
         "forbidden_cliches": ("chúc các bạn một ngày vui", "hãy trân trọng từng phút giây", "bài học cuộc sống là"),
         "default_hud_tag": "PODCAST · TẬP",
         "hook_style": "podcast_warm",
+        "title_angle": "Câu hỏi tâm sự/chiêm nghiệm 2 góc nhìn (CẤM dùng 'ai vỡ trận/ai tỉnh')",
         "cinema_bars": False,
     },
     "detective_mystery": {
@@ -880,6 +884,7 @@ VIBE_SHOWRUNNER_BIBLES: dict[str, dict[str, Any]] = {
         "forbidden_cliches": ("hài hước lắm nha", "vui ơi là vui", "chẳng có gì đặc biệt"),
         "default_hud_tag": "HỒ SƠ BÍ ẨN",
         "hook_style": "case_file",
+        "title_angle": "Dạng Hồ sơ vụ án/Manh mối/Thủ phạm bí ẩn (VD: 'Hồ sơ 23H: Ai làm bay sạch bàn?')",
         "cinema_bars": False,
     },
     "movie_recap": {
@@ -892,6 +897,7 @@ VIBE_SHOWRUNNER_BIBLES: dict[str, dict[str, Any]] = {
         "forbidden_cliches": ("video này quay lại cảnh", "tiếp theo chúng mình đi", "mọi người cùng xem nha"),
         "default_hud_tag": "REC · REVIEW PHIM",
         "hook_style": "cinema_trailer",
+        "title_angle": "Tên phim bom tấn/hồi kết/cú lật kịch tính (CẤM lặp 'ai tỉnh táo tới cuối')",
         "cinema_bars": True,
     },
     "food_cafe": {
@@ -904,6 +910,7 @@ VIBE_SHOWRUNNER_BIBLES: dict[str, dict[str, Any]] = {
         "forbidden_cliches": ("mỹ vị nhân gian", "ngon bá cháy", "ăn một lần nhớ cả đời"),
         "default_hud_tag": "ẨM THỰC CHECK",
         "hook_style": "foodie_guide",
+        "title_angle": "Bắt buộc nhắc món ăn/bàn tiệc/đồ uống/chấm điểm vị giác (CẤM dùng '3 pha khó đỡ' hay 'ai còn tỉnh')",
         "cinema_bars": False,
     },
     "travel_vlog": {
@@ -916,6 +923,7 @@ VIBE_SHOWRUNNER_BIBLES: dict[str, dict[str, Any]] = {
         "forbidden_cliches": ("bức tranh thủy mặc", "quên hết âu lo", "hành trình tìm lại chính mình"),
         "default_hud_tag": "NHẬT KÝ DU LỊCH",
         "hook_style": "travel_stamp",
+        "title_angle": "Bắt buộc nhắc địa điểm/view/staycation/lịch trình giờ giấc (CẤM dùng 'đi tiệc hay đi phá')",
         "cinema_bars": False,
     },
     "cinematic_deep": {
@@ -928,6 +936,7 @@ VIBE_SHOWRUNNER_BIBLES: dict[str, dict[str, Any]] = {
         "forbidden_cliches": ("toang rồi", "bể kèo", "cực kỳ vui nhộn", "đỉnh nóc"),
         "default_hud_tag": "ĐIỆN ẢNH · 24FPS",
         "hook_style": "a24_minimal",
+        "title_angle": "Tự sự ngắn giàu hình ảnh, đúng 4–6 từ thơ/điện ảnh (CẤM câu hỏi hài hay slang)",
         "cinema_bars": True,
     },
     # --- Archived Vlog Fallbacks ---
@@ -1029,9 +1038,12 @@ def format_vibe_showrunner_prompt_block(vibe_id: str | None) -> str:
     bible = get_vibe_showrunner_bible(vibe_id)
     mechs = "\n".join(f"  - {m}" for m in bible.get("salt_mechanics") or ())
     bans = ", ".join(f'"{c}"' for c in (bible.get("forbidden_cliches") or ()))
+    angle = str(bible.get("title_angle") or "").strip()
+    angle_line = f"- Góc tiêu đề bắt buộc (KHÔNG lặp mô-típ vibe khác): {angle}\n" if angle else ""
     return (
         f"BẢN SẮC KÊNH RIÊNG (SHOWRUNNER BIBLE — {bible.get('channel_archetype', '')}):\n"
         f"- Công thức 'có muối' bắt buộc áp dụng:\n{mechs}\n"
+        f"{angle_line}"
         f"- CẤM dùng câu sáo rỗng: {bans}\n"
         f"- Nhãn HUD mặc định: {bible.get('default_hud_tag', 'VLOG')} · Kiểu hook: {bible.get('hook_style', 'meme_pop')}\n"
     )
