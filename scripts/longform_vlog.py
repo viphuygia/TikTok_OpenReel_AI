@@ -2891,7 +2891,7 @@ def build_longform_timeline_plan(
                 else:
                     _ch_bounds[_ch_i][1] = _cs["timeline_end"]
             for _ch in chapters:
-                _ci_k = int(_ch.get("chapter_index") or 1)
+                _ci_k = int(_ch.get("index") or _ch.get("chapter_index") or 1)
                 if _ci_k in _ch_bounds:
                     _ch["start_sec"], _ch["end_sec"] = _ch_bounds[_ci_k]
             actual_total = round(_pk_cur, 2)

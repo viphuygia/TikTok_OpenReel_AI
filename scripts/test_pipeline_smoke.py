@@ -1243,6 +1243,8 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("target_wps=4.20", lf_src)
         self.assertIn("_energetic_voice_vibe", lf_src)
         self.assertIn("min(pause_sec, 0.12)", lf_src)
+        # Regression: _escalated_climax must read chapter 'index' (not overwrite Ch2/Ch3 with Ch1)
+        self.assertIn('int(_ch.get("index") or _ch.get("chapter_index") or 1)', lf_src)
 
 
 if __name__ == "__main__":
