@@ -256,7 +256,7 @@ def extract_subject_popout_assets(
     *,
     max_popouts: int = 2,
     content_vibe: str = "pov_comedy",
-    min_gap_sec: float = 10.0,
+    min_gap_sec: float = 7.0,
     duration_sec: float = 1.65,
     mode: str = "ai",
     blocked_windows: list[tuple[float, float]] | None = None,
@@ -309,12 +309,13 @@ def extract_subject_popout_assets(
             continue
         if any(mid_t < b_en and mid_t + duration_sec > b_st for b_st, b_en in blk_list):
             continue
-        src_t = float(cl.get("start") or 0.0) + c_dur * 0.42
         candidates.append(
             {
                 "timeline_t": round(mid_t, 2),
+                "timeline_st": t_st,
+                "c_dur": c_dur,
                 "abs_path": str(cl["abs_path"]),
-                "src_t": round(src_t, 2),
+                "src_start": float(cl.get("start") or 0.0),
                 "has_speech": bool(cl.get("has_speech")),
                 "golden": bool(cl.get("must_keep_golden")),
             }
@@ -322,19 +323,38 @@ def extract_subject_popout_assets(
     if not candidates:
         return []
 
-    # Sample up to 18 evenly spread unblocked candidates so close-up shots aren't missed
+    # Sample up to 18 evenly spread unblocked candidates; pick best front-face frame among 3 timestamps per clip
     if len(candidates) > 18:
         step = len(candidates) / 18.0
         sampled = [candidates[min(len(candidates) - 1, int(i * step))] for i in range(18)]
     else:
         sampled = candidates
 
-    scored_all: list[tuple[float, float, int, dict[str, Any], Any]] = []
+    scored_all: list[tuple[float, float, int, dict[str, Any], Any, tuple[int, int, int, int, float] | None]] = []
     for cand in sampled:
-        rgb = _read_video_frame_rgb(cand["abs_path"], cand["src_t"], max_dim=1280)
-        if rgb is None:
+        best_rgb = None
+        best_face_info = (0, 0.0, 0.0)
+        best_face_box: tuple[int, int, int, int, float] | None = None
+        best_t_frac = 0.50
+        for frac in (0.25, 0.50, 0.75):
+            probe_src_t = cand["src_start"] + cand["c_dur"] * frac
+            rgb_p = _read_video_frame_rgb(cand["abs_path"], probe_src_t, max_dim=1280)
+            if rgb_p is None:
+                continue
+            nf_p, fr_p, mc_p = _measure_face_prominence(rgb_p)
+            if best_rgb is None or (fr_p, mc_p) > (best_face_info[1], best_face_info[2]):
+                best_rgb = rgb_p
+                best_face_info = (nf_p, fr_p, mc_p)
+                best_t_frac = frac
+                yf = _detect_faces_yunet(rgb_p, score_thresh=0.62)
+                best_face_box = max(yf, key=lambda r: int(r[2]) * int(r[3])) if yf else None
+        if best_rgb is None:
             continue
-        n_faces, face_ratio, max_conf = _measure_face_prominence(rgb)
+        rgb = best_rgb
+        n_faces, face_ratio, max_conf = best_face_info
+        cand_best = dict(cand)
+        best_tl_t = round(cand["timeline_st"] + min(max(0.1, cand["c_dur"] * best_t_frac), max(0.1, cand["c_dur"] - duration_sec * 0.5)), 2)
+        cand_best["timeline_t"] = max(round(lo_t, 2), min(round(total_dur - duration_sec - 0.5, 2), best_tl_t))
         sat, val = _measure_vibrancy(rgb)
         vibrancy = (sat * 140.0) + (20.0 if 0.34 <= val <= 0.85 else 0.0)
         sc = (
@@ -347,7 +367,7 @@ def extract_subject_popout_assets(
         )
         if n_faces == 0:
             sc += 0.5
-        scored_all.append((sc, face_ratio, n_faces, cand, rgb))
+        scored_all.append((sc, face_ratio, n_faces, cand_best, rgb, best_face_box))
 
     if not scored_all:
         return []
@@ -359,7 +379,7 @@ def extract_subject_popout_assets(
     fallback_rest = [it for it in scored_all if it[2] == 0]
     fallback_rest.sort(key=lambda item: item[0], reverse=True)
     scored_pick = preferred + fallback_faces + fallback_rest
-    scored = [(item[0], item[3], item[4]) for item in scored_pick]
+    scored = [(item[0], item[3], item[4], item[5]) for item in scored_pick]
 
     try:
         from PIL import Image
@@ -375,7 +395,7 @@ def extract_subject_popout_assets(
     results: list[dict[str, Any]] = []
     picked_times: list[float] = []
     used_headlines: set[str] = set()
-    for _sc, cand, rgb in scored:
+    for _sc, cand, rgb, face_box in scored:
         if len(results) >= max_popouts:
             break
         t_cur = float(cand["timeline_t"])
@@ -384,12 +404,39 @@ def extract_subject_popout_assets(
         try:
             pil_rgb = Image.fromarray(rgb, mode="RGB")
             pil_rgba = pil_rgb.convert("RGBA")
-            fg_img, _info = _sb.cutout(pil_rgba, mode=mode)
+            used_fallback = False
+            try:
+                fg_img, _info = _sb.cutout(pil_rgba, mode=mode)
+            except _sb.CutoutError as c_exc:
+                # For multi-person/group shots where a tiny background face triggers CUTOUT_UNCERTAIN,
+                # segment directly and rely on our strict main-foreground face_alpha guard below.
+                if getattr(c_exc, "code", "") == "CUTOUT_UNCERTAIN" and mode == "ai" and face_box is not None:
+                    with _sb._lock:
+                        mask = _sb._segment(rgb)
+                    matte = Image.fromarray(mask).resize(pil_rgba.size, Image.Resampling.BILINEAR)
+                    fg_img = pil_rgba.copy()
+                    fg_img.putalpha(matte)
+                    used_fallback = True
+                else:
+                    raise
             alpha_arr = np.asarray(fg_img.getchannel("A"), dtype=np.float32)
             cov = float((alpha_arr > 128.0).mean())
-            if cov < 0.06 or cov > 0.78:
+            # Reject tiny subjects OR giant blobs (like someone's back covering the screen & hiding typography)
+            if cov < 0.06 or cov > 0.62:
                 log.info("ae_motion_fx: skip popout at %.2fs (alpha coverage=%.3f)", t_cur, cov)
                 continue
+            # Ensure the detected front face itself is solidly opaque inside the foreground cutout
+            min_face_alpha = 175.0 if used_fallback else 165.0
+            if face_box is not None:
+                fx, fy, fw, fh, _cf = face_box
+                ah, aw = alpha_arr.shape[:2]
+                y0, y1 = max(0, fy), min(ah, fy + fh)
+                x0, x1 = max(0, fx), min(aw, fx + fw)
+                if y1 > y0 and x1 > x0:
+                    face_alpha = float(alpha_arr[y0:y1, x0:x1].mean())
+                    if face_alpha < min_face_alpha:
+                        log.info("ae_motion_fx: skip popout at %.2fs (face_alpha=%.1f < %.1f)", t_cur, face_alpha, min_face_alpha)
+                        continue
             idx = len(results) + 1
             bg_path = out_dir / f"popout_{idx:02d}_bg.jpg"
             fg_path = out_dir / f"popout_{idx:02d}_fg.png"
@@ -465,10 +512,12 @@ def track_face_callout_keyframes(
             sh, sw = small.shape[:2]
             if use_yunet:
                 rgb_small = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
-                y_faces = _detect_faces_yunet(rgb_small, score_thresh=0.58)
+                y_faces = _detect_faces_yunet(rgb_small, score_thresh=0.72)
                 if not y_faces:
                     continue
                 fx, fy, fw, fh, _cf = max(y_faces, key=lambda r: int(r[2]) * int(r[3]))
+                if (float(fw) * float(fh)) / float(max(1, sw * sh)) < 0.0045:
+                    continue
             else:
                 gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
                 faces = cas.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=4, minSize=(26, 26))
@@ -486,7 +535,8 @@ def track_face_callout_keyframes(
     finally:
         cap.release()
 
-    if len(raw_pts) < max(1, min_detections):
+    req_min = max(min_detections, int(n_steps * 0.55)) if use_yunet else max(1, min_detections)
+    if len(raw_pts) < req_min:
         return []
 
     # Exponential moving average smoothing for steady After-Effects tracking feel

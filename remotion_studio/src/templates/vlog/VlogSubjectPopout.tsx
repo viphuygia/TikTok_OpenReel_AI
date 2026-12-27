@@ -51,15 +51,15 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
   });
   const masterOpacity = Math.min(1, interpolate(frame, [0, 3], [0, 1], { extrapolateRight: 'clamp' }) * exit);
 
-  const bgBlur = interpolate(enterBg, [0, 1], [0, isLandscape ? 11 : 13]);
-  const bgBright = interpolate(enterBg, [0, 1], [1.0, 0.52]);
+  const bgBlur = interpolate(enterBg, [0, 1], [0, isLandscape ? 12 : 14]);
+  const bgBright = interpolate(enterBg, [0, 1], [1.0, 0.48]);
   const bgScale = interpolate(frame, [0, durationInFrames], [1.0, 1.07]);
 
   const textScale = interpolate(enterText, [0, 1], [1.55, 1.0]);
   const textY = interpolate(enterText, [0, 1], [-55, 0]);
   const textDriftX = interpolate(frame, [0, durationInFrames], [-14, 14]);
 
-  const fgScale = interpolate(enterFg, [0, 1], [1.0, 1.15]);
+  const fgScale = interpolate(enterFg, [0, 1], [1.0, 1.18]);
   const fgHoldScale = interpolate(frame, [0, durationInFrames], [0, 0.03]);
   const flashAlpha = interpolate(frame, [0, 2, 7], [0.55, 0.18, 0], { extrapolateRight: 'clamp' });
 

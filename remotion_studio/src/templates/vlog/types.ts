@@ -225,3 +225,15 @@ export type VlogAeKineticQuoteProps = {
   height?: number;
   aspectRatio?: '16:9' | '9:16';
 };
+
+export type VlogAeMagazineCoverProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  issueText?: string;
+  accentColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};

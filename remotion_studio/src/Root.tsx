@@ -13,6 +13,7 @@ import { VlogSubjectPopout } from './templates/vlog/VlogSubjectPopout';
 import { VlogAeSplitCutout } from './templates/vlog/VlogAeSplitCutout';
 import { VlogAeSpotlight } from './templates/vlog/VlogAeSpotlight';
 import { VlogAeKineticQuote } from './templates/vlog/VlogAeKineticQuote';
+import { VlogAeMagazineCover } from './templates/vlog/VlogAeMagazineCover';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -26,6 +27,7 @@ import {
   VlogAeSplitCutoutProps,
   VlogAeSpotlightProps,
   VlogAeKineticQuoteProps,
+  VlogAeMagazineCoverProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -328,6 +330,24 @@ export const RemotionRoot: React.FC = () => {
           durationSec: 2.4,
           aspectRatio: '16:9',
         } as VlogAeKineticQuoteProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeMagazineCover"
+        component={VlogAeMagazineCover}
+        durationInFrames={50}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'ICONIC',
+          issueText: 'ISSUE 2026 · VIP',
+          accentColor: '#FACC15',
+          durationSec: 1.65,
+          aspectRatio: '16:9',
+        } as VlogAeMagazineCoverProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

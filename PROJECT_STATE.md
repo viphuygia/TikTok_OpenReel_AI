@@ -10,7 +10,19 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **YuNet ONNX Aesthetic AE Engine + 7–8 Khoảnh Khắc AE Không Lặp (`cue_version: 72`)**: Nâng cấp `ae_motion_fx.py` từ Haar Cascade (chỉ bắt 4/17 cảnh, bỏ sót gần hết cảnh nữ nghiêng/cười/lên đồ) lên **YuNet ONNX** (`face_detection_yunet_2023mar.onnx`, bắt 15/17 cảnh `conf 0.88–0.93`) kèm chấm điểm màu sắc/độ sáng (`sat * 140.0 + val`) và theo dõi mặt YuNet; đảo `3e-AE` chạy **TRƯỚC** `photo_cards` (`3e`) để AE giữ các cảnh cận đẹp nhất; mở rộng lên **3 cutout luân phiên (`Pop-Out` / `Split-Cutout` / `Pop-Out`) + 2× `Spotlight` + 2× `face_callout` + 1× `Kinetic Quote`** trải đều khắp video; vá nốt slang *đã ghê / là thiệt / buồn thiệt* (`en_subs_cache_v5.json`).
+> **Cập nhật lần cuối:** 2026-12-28 · **4× Cutout Chính Diện + NEW `VlogAeMagazineCover` (3D Bìa Tạp Chí) + Anti-Empty Spotlight + Sửa Phát Âm `"OPSWAT"` (`cue_version: 73`)**: Thêm component AE thứ 6 `VlogAeMagazineCover.tsx` (khung bìa tạp chí Vogue + chữ khổng lồ nằm sau đầu nhân vật + quét sáng kính chéo); nâng `ae_motion_fx.py` chấm **3 mốc thời gian/clip (`0.25/0.50/0.75`)**, lọc **chống quay lưng & khối nền khổng lồ** (`cov <= 0.62`, `face_alpha >= 165`), siết chống bắt nhầm đèn/cửa sổ (`score_thresh=0.72`, `>= 55%` số khung có mặt), hạ `min_gap_sec = 7.0`; xoay vòng **4 cutout đa kiểu** (`Pop-Out` → `MagazineCover` → `SplitCutout` → `MagazineCover`) + `Spotlight` + `face_callout` + `Kinetic Quote`; tự phiên âm `\bOPSWAT\b → Óp-goát` khi đọc TTS.
+
+---
+
+## 4× Cutout Chính Diện + 3D Magazine Cover + Anti-Empty Spotlight (`cue_version: 73`)
+
+- **Chẩn đoán bản `VLOG_59s_9x16_4K_comedy_1798393755` (`v72`):**
+  - Đã xuất đủ **7 khoảnh khắc AE** (`popouts=1 split_cutouts=1 spotlights=2 face_callouts=2 kinetic_quotes=1`), đỉnh nhất là cảnh nữ đầm đen `00:42` (`FRAME FREEZE`).
+  - Còn 3 lỗi nhỏ: `00:22` (`SplitCutout`) cắt trúng lưng áo sọc người đi ngang; `00:28` (`Spotlight`) khóa nhầm cây đèn livestream trống; `00:32` TTS đọc đánh vần `"OPSWAT"`.
+- **Đã sửa:**
+  - `remotion_studio/src/templates/vlog/VlogAeMagazineCover.tsx` (+ `Root.tsx`, `types.ts`) & tăng độ bật `VlogSubjectPopout.tsx` (`1.18x`, `bgBright: 0.48`).
+  - `scripts/ae_motion_fx.py`: quét 3 mốc/clip (`0.25/0.50/0.75`), khóa `cov <= 0.62`, `face_alpha >= 165`, `min_gap_sec = 7.0`; bám mặt YuNet siết `score_thresh=0.72`, `ratio >= 0.0045`, hiện diện `>= 55%` số khung.
+  - `scripts/longform_vlog.py`: xoay vòng 4 cutout chính diện (`popout`, `mag_cover`, `split_cutout`, `mag_cover`, `max_popouts=6`), đếm `mag_covers_rendered`, log `[AE Motion v73]`; map `\bOPSWAT\b → Óp-goát` trong `_apply_phonetic_overrides()`. Tăng `cue_version: 72 → 73`.
 
 ---
 

@@ -5894,6 +5894,8 @@ def _apply_phonetic_overrides(text: str, pairs: list[tuple[str, str]]) -> str:
     out = str(text or "")
     for src, dst in pairs:
         out = re.sub(rf"(?<!\w){re.escape(src)}(?!\w)", dst, out, flags=re.IGNORECASE)
+    # Built-in Vietnamese phonetic smoothing for common brand acronyms (display subtitles stay untouched)
+    out = re.sub(r"\bOPSWAT\b", "Óp-goát", out, flags=re.IGNORECASE)
     return out
 
 
@@ -10175,8 +10177,9 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
-    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 72): claims best aesthetic/female/climax shots before photo_cards!
+    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 73): 4× verified front-face cutouts (incl. Magazine Cover) + Spotlight + Face Callout + Kinetic Quote
     _popouts_rendered = 0
+    _mag_covers_rendered = 0
     _split_cutouts_rendered = 0
     _spotlights_rendered = 0
     _face_callouts_rendered = 0
@@ -10190,8 +10193,8 @@ def render_vlog_remotion_overlays(
             _ae_pub_dir = DIR_REMOTION / "public" / "_ae_popouts_tmp" / _ae_bucket
             _ae_popouts = _ae_fx.extract_subject_popout_assets(
                 plan, chapter_script, out_dir / "_ae_popouts",
-                max_popouts=5, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
-                min_gap_sec=10.0,
+                max_popouts=6, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
+                min_gap_sec=7.0,
                 blocked_windows=_ae_blocked,
                 caption_sentences=caption_sentences,
             )
@@ -10199,8 +10202,8 @@ def render_vlog_remotion_overlays(
                 _ae_pub_dir.mkdir(parents=True, exist_ok=True)
             _sec_ac_ae = str(vd.get("secondary_accent_color") or "").strip() or "#38BDF8"
             for _ppi, _pp in enumerate(_ae_popouts):
-                _cut_total = _popouts_rendered + _split_cutouts_rendered
-                if _cut_total >= 3:
+                _cut_total = _popouts_rendered + _mag_covers_rendered + _split_cutouts_rendered
+                if _cut_total >= 4:
                     break
                 _pt_t = float(_pp["at_sec"])
                 _pt_dur = float(_pp["duration_sec"])
@@ -10215,8 +10218,8 @@ def render_vlog_remotion_overlays(
                 shutil.copy2(_bg_src, _bg_dst)
                 shutil.copy2(_fg_src, _fg_dst)
                 _b_len = len(overlays)
-                if _cut_total % 2 == 0:
-                    # Alternating Magazine Depth Pop-Out (#1, #3)
+                _slot_kind = ("popout", "mag_cover", "split_cutout", "mag_cover")[_cut_total]
+                if _slot_kind == "popout":
                     _render_one(
                         "VlogSubjectPopout",
                         {
@@ -10227,7 +10230,7 @@ def render_vlog_remotion_overlays(
                             "accentColor": accent_color,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 6,
+                            "ui_v": 7,
                         },
                         f"ae_popout_{_popouts_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -10237,8 +10240,28 @@ def render_vlog_remotion_overlays(
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
+                elif _slot_kind == "mag_cover":
+                    _render_one(
+                        "VlogAeMagazineCover",
+                        {
+                            "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                            "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                            "headline": str(_pp.get("headline") or "ICONIC"),
+                            "issueText": "ISSUE 2026 · VIP",
+                            "accentColor": accent_color,
+                            "durationSec": _pt_dur,
+                            "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 1,
+                        },
+                        f"ae_mag_cover_{_mag_covers_rendered + 1:02d}.webm", _pt_t, _pt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _mag_covers_rendered += 1
+                        _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        if _pp.get("source_clip"):
+                            _used_ae_sources.add(str(_pp["source_clip"]))
                 else:
-                    # Alternating Comic Split-Panel Cutout (#2)
                     _sp_dur = min(1.55, _pt_dur)
                     _render_one(
                         "VlogAeSplitCutout",
@@ -10251,7 +10274,7 @@ def render_vlog_remotion_overlays(
                             "secondaryColor": _sec_ac_ae,
                             "durationSec": _sp_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 2,
+                            "ui_v": 3,
                         },
                         f"ae_split_cutout_{_split_cutouts_rendered + 1:02d}.webm", _pt_t, _sp_dur,
                     )
@@ -10369,12 +10392,12 @@ def render_vlog_remotion_overlays(
                         _special_blocked.append((_qt_st, _qt_st + _qt_dur))
                     break
             print(
-                f"[AE Motion v72] popouts={_popouts_rendered} split_cutouts={_split_cutouts_rendered} "
+                f"[AE Motion v73] popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} split_cutouts={_split_cutouts_rendered} "
                 f"spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} kinetic_quotes={_kinetic_quotes_rendered}",
                 flush=True,
             )
         except Exception as _ae_exc:
-            print(f"[AE Motion v72 WARN] {_ae_exc}", flush=True)
+            print(f"[AE Motion v73 WARN] {_ae_exc}", flush=True)
 
     # 3e. Manual per-project photo cards (Polaroid / PiP / Film / Tabloid / SSR / Wanted) — fail-soft, no full-frame overlay
     _photo_cards_rendered = 0
@@ -10502,6 +10525,7 @@ def render_vlog_remotion_overlays(
             "creative_fx_count": _creative_fx_rendered,
             "photo_cards_rendered": _photo_cards_rendered,
             "popouts_rendered": _popouts_rendered,
+            "mag_covers_rendered": _mag_covers_rendered,
             "split_cutouts_rendered": _split_cutouts_rendered,
             "spotlights_rendered": _spotlights_rendered,
             "face_callouts_rendered": _face_callouts_rendered,
