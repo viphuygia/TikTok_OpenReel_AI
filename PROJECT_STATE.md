@@ -10,7 +10,15 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **4× Cutout Chính Diện + NEW `VlogAeMagazineCover` (3D Bìa Tạp Chí) + Anti-Empty Spotlight + Sửa Phát Âm `"OPSWAT"` (`cue_version: 73`)**: Thêm component AE thứ 6 `VlogAeMagazineCover.tsx` (khung bìa tạp chí Vogue + chữ khổng lồ nằm sau đầu nhân vật + quét sáng kính chéo); nâng `ae_motion_fx.py` chấm **3 mốc thời gian/clip (`0.25/0.50/0.75`)**, lọc **chống quay lưng & khối nền khổng lồ** (`cov <= 0.62`, `face_alpha >= 165`), siết chống bắt nhầm đèn/cửa sổ (`score_thresh=0.72`, `>= 55%` số khung có mặt), hạ `min_gap_sec = 7.0`; xoay vòng **4 cutout đa kiểu** (`Pop-Out` → `MagazineCover` → `SplitCutout` → `MagazineCover`) + `Spotlight` + `face_callout` + `Kinetic Quote`; tự phiên âm `\bOPSWAT\b → Óp-goát` khi đọc TTS.
+> **Cập nhật lần cuối:** 2026-12-28 · **1p30s (`90s`) AE Scaling + Tiêu Đề `kinetic_slam` Không Recap + Giọng Nữ `Như 3H` (`cue_version: 74`)**: Đáp ứng feedback thực tế từ *Như 3H* (*"Ngắn quá → 1p30s"*, *"Nữ thì để voice nữ"*, *"Ko cần hình recap mở đầu, để title hấp dẫn là ok"*): đổi `voice_preset` của `2026_yep_opswat` sang **`edge_hoaimy_koc`** (👩 Hoài My · Tự nhiên), `target_duration_sec: 90.0`, `overview_enabled: False` (giữ nguyên toàn bộ `photo_cards`, `bilingual`, 4 avatar, `disable_vibe_filter: True`); tự nâng intro `classic → kinetic_slam` (`2.4s`) khi tắt recap, rút `speaker_card_blocked` mở màn còn `1.2s`; mở rộng **5 cutout AE chính diện** khi `total_dur >= 75s` (`popout → mag_cover → split_cutout → popout → mag_cover`, `max_popouts=7`, log `[AE Motion v74]`).
+
+---
+
+## 1p30s AE Scaling + Tiêu Đề Không Recap + Giọng Nữ (`cue_version: 74`)
+
+- `scripts/longform_vlog.py`: tự chọn `kinetic_slam` (`2.4s`) khi `not _has_ov_hook` trên `pov_comedy`/`vlog_genz`/`couple_debate`; rút khóa nhân vật mở màn xuống `min(1.2, intro_end)`; nâng `_cutout_cap = 5`, `_req_popouts = 7` khi `total_dur >= 75.0` (~10 khoảnh khắc AE trải đều `1p30s`).
+- `projects/2026_yep_opswat/04_workspace/longform_config.json` *(cục bộ, không commit)*: cập nhật đúng 3 trường theo yêu cầu (`voice_preset: "edge_hoaimy_koc"`, `target_duration_sec: 90.0`, `overview_enabled: False`).
+- Tăng `cue_version: 73 → 74`.
 
 ---
 

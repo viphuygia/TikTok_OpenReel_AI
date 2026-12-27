@@ -9171,11 +9171,17 @@ def render_vlog_remotion_overlays(
         _intro_layout = _intro_pool[_il_idx % len(_intro_pool)]
     else:
         _intro_layout = "classic"
+    if (
+        not _has_ov_hook
+        and str(vd.get("content_vibe") or "").strip().lower() in ("pov_comedy", "vlog_genz", "couple_debate")
+        and _intro_layout == "classic"
+    ):
+        _intro_layout = "kinetic_slam"
     intro_dur = (
         2.3 if _intro_layout == "magazine_photo"
         else 2.2 if _intro_layout == "kinetic_grid_meme"
         else 2.1 if _intro_layout == "tabloid_stamp"
-        else 2.0 if _intro_layout == "kinetic_slam"
+        else (2.4 if not _has_ov_hook else 2.0) if _intro_layout == "kinetic_slam"
         else 4.5
     )
     _eff_skip_intro = bool(skip_intro_overlay) or _has_ov_hook
@@ -9214,7 +9220,7 @@ def render_vlog_remotion_overlays(
     speaker_card_blocked: list[tuple[float, float, str]] = (
         []
         if (skip_intro_overlay or bool(plan.get("overview_window")))
-        else [(0.0, min(intro_end, intro_start + 1.8), "both")]
+        else [(0.0, min(1.2, intro_end), "both")]
     )
     library = reaction_library(sticker_reactions, sticker_inventory) if stk_mode!="off" else []
     frozen_stickers = None if sticker_inventory is None else {item["filename"]:item for item in sticker_inventory}
@@ -10177,7 +10183,7 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
-    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 73): 4× verified front-face cutouts (incl. Magazine Cover) + Spotlight + Face Callout + Kinetic Quote
+    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 74): scales 4 cutouts (60s) -> 5 cutouts (90s+) + Spotlight + Face Callout + Kinetic Quote
     _popouts_rendered = 0
     _mag_covers_rendered = 0
     _split_cutouts_rendered = 0
@@ -10186,6 +10192,8 @@ def render_vlog_remotion_overlays(
     _kinetic_quotes_rendered = 0
     _ae_blocked: list[tuple[float, float]] = []
     _used_ae_sources: set[str] = set()
+    _cutout_cap = 5 if total_dur >= 75.0 else 4
+    _req_popouts = 7 if total_dur >= 75.0 else 6
     if not _serious_fx and stk_mode in ("rich", "meme"):
         try:
             import ae_motion_fx as _ae_fx
@@ -10193,7 +10201,7 @@ def render_vlog_remotion_overlays(
             _ae_pub_dir = DIR_REMOTION / "public" / "_ae_popouts_tmp" / _ae_bucket
             _ae_popouts = _ae_fx.extract_subject_popout_assets(
                 plan, chapter_script, out_dir / "_ae_popouts",
-                max_popouts=6, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
+                max_popouts=_req_popouts, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
                 min_gap_sec=7.0,
                 blocked_windows=_ae_blocked,
                 caption_sentences=caption_sentences,
@@ -10203,7 +10211,7 @@ def render_vlog_remotion_overlays(
             _sec_ac_ae = str(vd.get("secondary_accent_color") or "").strip() or "#38BDF8"
             for _ppi, _pp in enumerate(_ae_popouts):
                 _cut_total = _popouts_rendered + _mag_covers_rendered + _split_cutouts_rendered
-                if _cut_total >= 4:
+                if _cut_total >= _cutout_cap:
                     break
                 _pt_t = float(_pp["at_sec"])
                 _pt_dur = float(_pp["duration_sec"])
@@ -10218,7 +10226,7 @@ def render_vlog_remotion_overlays(
                 shutil.copy2(_bg_src, _bg_dst)
                 shutil.copy2(_fg_src, _fg_dst)
                 _b_len = len(overlays)
-                _slot_kind = ("popout", "mag_cover", "split_cutout", "mag_cover")[_cut_total]
+                _slot_kind = ("popout", "mag_cover", "split_cutout", "popout", "mag_cover")[_cut_total % 5]
                 if _slot_kind == "popout":
                     _render_one(
                         "VlogSubjectPopout",
@@ -10392,12 +10400,12 @@ def render_vlog_remotion_overlays(
                         _special_blocked.append((_qt_st, _qt_st + _qt_dur))
                     break
             print(
-                f"[AE Motion v73] popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} split_cutouts={_split_cutouts_rendered} "
+                f"[AE Motion v74] popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} split_cutouts={_split_cutouts_rendered} "
                 f"spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} kinetic_quotes={_kinetic_quotes_rendered}",
                 flush=True,
             )
         except Exception as _ae_exc:
-            print(f"[AE Motion v73 WARN] {_ae_exc}", flush=True)
+            print(f"[AE Motion v74 WARN] {_ae_exc}", flush=True)
 
     # 3e. Manual per-project photo cards (Polaroid / PiP / Film / Tabloid / SSR / Wanted) — fail-soft, no full-frame overlay
     _photo_cards_rendered = 0
