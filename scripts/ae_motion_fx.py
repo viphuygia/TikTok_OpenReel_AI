@@ -18,6 +18,9 @@ log = logging.getLogger(__name__)
 
 _FACE_CASCADE_CACHE: Any = None
 _FACE_CASCADE_TRIED = False
+_YUNET_MODEL_PATH = Path(__file__).resolve().parents[1] / "03_voice_clone" / "model" / "opencv_face" / "face_detection_yunet_2023mar.onnx"
+_YUNET_CACHE: Any = None
+_YUNET_TRIED = False
 
 _POPOUT_VIBES = {
     "pov_comedy",
@@ -30,6 +33,52 @@ _POPOUT_VIBES = {
     "travel_vlog",
     "rpg_quest",
 }
+
+
+def _get_yunet_detector() -> Any:
+    global _YUNET_CACHE, _YUNET_TRIED
+    if _YUNET_TRIED:
+        return _YUNET_CACHE
+    _YUNET_TRIED = True
+    try:
+        import cv2
+
+        if _YUNET_MODEL_PATH.is_file() and hasattr(cv2, "FaceDetectorYN"):
+            _YUNET_CACHE = cv2.FaceDetectorYN.create(str(_YUNET_MODEL_PATH), "", (320, 320), 0.62)
+    except Exception:
+        _YUNET_CACHE = None
+    return _YUNET_CACHE
+
+
+def _detect_faces_yunet(rgb_img: Any, score_thresh: float = 0.62) -> list[tuple[int, int, int, int, float]] | None:
+    """Detect faces using local YuNet ONNX. Returns list of (x, y, w, h, conf), or None if YuNet unavailable."""
+    det = _get_yunet_detector()
+    if det is None or rgb_img is None:
+        return None
+    try:
+        import cv2
+
+        h, w = rgb_img.shape[:2]
+        scale = min(1.0, 640.0 / float(max(w, h, 1)))
+        small = cv2.resize(rgb_img, (max(1, int(round(w * scale))), max(1, int(round(h * scale))))) if scale < 0.99 else rgb_img
+        sh, sw = small.shape[:2]
+        bgr = cv2.cvtColor(small, cv2.COLOR_RGB2BGR)
+        det.setInputSize((sw, sh))
+        if hasattr(det, "setScoreThreshold"):
+            det.setScoreThreshold(float(score_thresh))
+        _, faces = det.detect(bgr)
+        if faces is None or len(faces) == 0:
+            return []
+        inv = 1.0 / max(1e-6, scale)
+        out: list[tuple[int, int, int, int, float]] = []
+        for f in faces:
+            fx, fy, fw, fh = int(round(f[0] * inv)), int(round(f[1] * inv)), int(round(f[2] * inv)), int(round(f[3] * inv))
+            conf = float(f[14]) if len(f) >= 15 else 0.75
+            if fw >= 18 and fh >= 18 and conf >= score_thresh:
+                out.append((fx, fy, fw, fh, conf))
+        return out
+    except Exception:
+        return None
 
 
 def _get_face_cascade() -> Any:
@@ -78,27 +127,49 @@ def _read_video_frame_rgb(abs_path: str, time_sec: float, max_dim: int = 1280) -
         return None
 
 
-def _measure_face_prominence(rgb_img: Any) -> tuple[int, float]:
-    """Return (num_faces, largest_face_area_ratio) using OpenCV Haar cascade."""
+def _measure_face_prominence(rgb_img: Any) -> tuple[int, float, float]:
+    """Return (num_faces, largest_face_area_ratio, max_conf) using YuNet ONNX (fallback Haar)."""
+    if rgb_img is None:
+        return (0, 0.0, 0.0)
+    h, w = rgb_img.shape[:2]
+    area_total = float(max(1, w * h))
+    yunet_faces = _detect_faces_yunet(rgb_img, score_thresh=0.62)
+    if yunet_faces is not None:
+        if not yunet_faces:
+            return (0, 0.0, 0.0)
+        largest = max((float(fw) * float(fh) for (_fx, _fy, fw, fh, _cf) in yunet_faces), default=0.0)
+        max_conf = max((float(cf) for (_fx, _fy, _fw, _fh, cf) in yunet_faces), default=0.0)
+        return (len(yunet_faces), largest / area_total, max_conf)
     cas = _get_face_cascade()
-    if cas is None or rgb_img is None:
-        return (0, 0.0)
+    if cas is None:
+        return (0, 0.0, 0.0)
     try:
         import cv2
 
-        h, w = rgb_img.shape[:2]
         scale = min(1.0, 480.0 / float(max(w, h, 1)))
         small = cv2.resize(rgb_img, (max(1, int(w * scale)), max(1, int(h * scale)))) if scale < 0.99 else rgb_img
         sh, sw = small.shape[:2]
         gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
         faces = cas.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=4, minSize=(28, 28))
         if faces is None or len(faces) == 0:
-            return (0, 0.0)
-        area_total = float(max(1, sw * sh))
+            return (0, 0.0, 0.0)
         largest = max((float(fw) * float(fh) for (_fx, _fy, fw, fh) in faces), default=0.0)
-        return (int(len(faces)), largest / area_total)
+        return (int(len(faces)), largest / float(max(1, sw * sh)), 0.72)
     except Exception:
-        return (0, 0.0)
+        return (0, 0.0, 0.0)
+
+
+def _measure_vibrancy(rgb_img: Any) -> tuple[float, float]:
+    """Return (mean_saturation_0_1, mean_value_0_1) for aesthetic scene prioritization."""
+    if rgb_img is None:
+        return (0.0, 0.5)
+    try:
+        import cv2
+
+        hsv = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2HSV)
+        return (float(hsv[:, :, 1].mean()) / 255.0, float(hsv[:, :, 2].mean()) / 255.0)
+    except Exception:
+        return (0.0, 0.5)
 
 
 def _count_faces(rgb_img: Any) -> int:
@@ -185,7 +256,7 @@ def extract_subject_popout_assets(
     *,
     max_popouts: int = 2,
     content_vibe: str = "pov_comedy",
-    min_gap_sec: float = 14.0,
+    min_gap_sec: float = 10.0,
     duration_sec: float = 1.65,
     mode: str = "ai",
     blocked_windows: list[tuple[float, float]] | None = None,
@@ -263,18 +334,27 @@ def extract_subject_popout_assets(
         rgb = _read_video_frame_rgb(cand["abs_path"], cand["src_t"], max_dim=1280)
         if rgb is None:
             continue
-        n_faces, face_ratio = _measure_face_prominence(rgb)
-        sc = (face_ratio * 2200.0) + (n_faces * 25.0) + (20.0 if cand["golden"] else 0.0) + (8.0 if cand["has_speech"] else 0.0)
+        n_faces, face_ratio, max_conf = _measure_face_prominence(rgb)
+        sat, val = _measure_vibrancy(rgb)
+        vibrancy = (sat * 140.0) + (20.0 if 0.34 <= val <= 0.85 else 0.0)
+        sc = (
+            (face_ratio * 2400.0)
+            + (max_conf * 30.0)
+            + (min(3, n_faces) * 18.0)
+            + vibrancy
+            + (20.0 if cand["golden"] else 0.0)
+            + (8.0 if cand["has_speech"] else 0.0)
+        )
         if n_faces == 0:
             sc += 0.5
         scored_all.append((sc, face_ratio, n_faces, cand, rgb))
 
     if not scored_all:
         return []
-    # Prefer close-up/medium person shots (largest face >= 0.45% of frame area); keep remaining face frames as fallback
-    preferred = [it for it in scored_all if it[1] >= 0.0045]
+    # Prefer rich close-up/medium person shots (largest face >= 0.40% of frame area); reject distant rooms when better exist
+    preferred = [it for it in scored_all if it[1] >= 0.0040]
     preferred.sort(key=lambda item: item[0], reverse=True)
-    fallback_faces = [it for it in scored_all if it[1] < 0.0045 and it[2] >= 1]
+    fallback_faces = [it for it in scored_all if it[1] < 0.0040 and it[2] >= 1]
     fallback_faces.sort(key=lambda item: item[1], reverse=True)
     fallback_rest = [it for it in scored_all if it[2] == 0]
     fallback_rest.sort(key=lambda item: item[0], reverse=True)
@@ -330,6 +410,7 @@ def extract_subject_popout_assets(
                     "headline": headline,
                     "sublabel": "FRAME FREEZE",
                     "aspect": round(float(w) / float(max(1, h)), 4),
+                    "source_clip": Path(str(cand["abs_path"])).name,
                 }
             )
             picked_times.append(t_cur)
@@ -346,18 +427,19 @@ def track_face_callout_keyframes(
     duration_sec: float,
     *,
     fps: int = 8,
-    max_width: int = 480,
+    max_width: int = 640,
     min_detections: int = 3,
 ) -> list[dict[str, float]]:
-    """Track largest frontal face across a clip slice using OpenCV Haar cascade.
+    """Track largest face across a clip slice using YuNet ONNX (fallback Haar cascade).
 
     Returns smoothed percentage keyframes `[{"t": 0..1, "x": 14..86, "y": 14..78}]`,
     or `[]` when fewer than `min_detections` frames contain a face.
     """
     if not abs_path or not Path(abs_path).is_file() or duration_sec <= 0.25:
         return []
-    cas = _get_face_cascade()
-    if cas is None:
+    use_yunet = _get_yunet_detector() is not None
+    cas = None if use_yunet else _get_face_cascade()
+    if not use_yunet and cas is None:
         return []
     try:
         import cv2
@@ -381,12 +463,18 @@ def track_face_callout_keyframes(
             scale = min(1.0, float(max_width) / float(max(w, h, 1)))
             small = cv2.resize(frame, (max(1, int(w * scale)), max(1, int(h * scale)))) if scale < 0.99 else frame
             sh, sw = small.shape[:2]
-            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-            faces = cas.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=4, minSize=(26, 26))
-            if faces is None or len(faces) == 0:
-                continue
-            # Largest face by area
-            fx, fy, fw, fh = max(faces, key=lambda r: int(r[2]) * int(r[3]))
+            if use_yunet:
+                rgb_small = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
+                y_faces = _detect_faces_yunet(rgb_small, score_thresh=0.58)
+                if not y_faces:
+                    continue
+                fx, fy, fw, fh, _cf = max(y_faces, key=lambda r: int(r[2]) * int(r[3]))
+            else:
+                gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+                faces = cas.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=4, minSize=(26, 26))
+                if faces is None or len(faces) == 0:
+                    continue
+                fx, fy, fw, fh = max(faces, key=lambda r: int(r[2]) * int(r[3]))
             cx_pct = ((float(fx) + float(fw) * 0.5) / float(max(1, sw))) * 100.0
             # Anchor callout slightly above head top
             cy_pct = ((float(fy) + float(fh) * 0.14) / float(max(1, sh))) * 100.0

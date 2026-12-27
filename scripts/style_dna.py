@@ -1218,6 +1218,9 @@ _SLANG_PRE_GTX_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     ("lật kèo", "plot twist"),
     ("tự vả", "eating our own words"),
     ("cứng đơ", "stiff as a statue"),
+    ("đã ghê", "feels so good"),
+    ("là thiệt", "is for real"),
+    ("buồn thiệt", "truly miss them"),
 )
 
 
@@ -1240,7 +1243,7 @@ def translate_srt_lines_to_english(
         return []
 
     ws_dir = Path(cache_dir) if cache_dir else DIR_WORKSPACE
-    cache_path = ws_dir / "en_subs_cache_v4.json"
+    cache_path = ws_dir / "en_subs_cache_v5.json"
     cache: dict[str, str] = {}
     if cache_path.exists():
         try:

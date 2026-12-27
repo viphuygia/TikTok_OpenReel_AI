@@ -10,7 +10,19 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **AE Motion Suite (5 Hiệu Ứng Độc Lập) + Câu Chuyện Sâu Sắc 'Cười 75% – Thấm 20% – Chốt Duyên 5%' (`cue_version: 71`)**: Bổ sung 3 component Remotion AE mới (`VlogAeSplitCutout.tsx`, `VlogAeSpotlight.tsx`, `VlogAeKineticQuote.tsx`) ghép cùng `VlogSubjectPopout.tsx` & `face_callout` thành bộ **5 hiệu ứng AE không lặp kiểu/chữ**; `_pick_headline_for_time()` rút từ khóa riêng từ câu thoại gần nhất (chống trùng `used_headlines`); bổ sung cấu trúc cảm xúc *Cười 75% – Thấm 20% – Chốt duyên 5%* và mục tiêu mật độ thoại `78%–88%`; gỡ khóa `speaker_card_blocked` mở màn & khi bỏ qua `VlogOutro`; thêm *sập kèo / lật kèo / tự vả / cứng đơ* vào `_SLANG_PRE_GTX_REPLACEMENTS` (`en_subs_cache_v4.json`).
+> **Cập nhật lần cuối:** 2026-12-27 · **YuNet ONNX Aesthetic AE Engine + 7–8 Khoảnh Khắc AE Không Lặp (`cue_version: 72`)**: Nâng cấp `ae_motion_fx.py` từ Haar Cascade (chỉ bắt 4/17 cảnh, bỏ sót gần hết cảnh nữ nghiêng/cười/lên đồ) lên **YuNet ONNX** (`face_detection_yunet_2023mar.onnx`, bắt 15/17 cảnh `conf 0.88–0.93`) kèm chấm điểm màu sắc/độ sáng (`sat * 140.0 + val`) và theo dõi mặt YuNet; đảo `3e-AE` chạy **TRƯỚC** `photo_cards` (`3e`) để AE giữ các cảnh cận đẹp nhất; mở rộng lên **3 cutout luân phiên (`Pop-Out` / `Split-Cutout` / `Pop-Out`) + 2× `Spotlight` + 2× `face_callout` + 1× `Kinetic Quote`** trải đều khắp video; vá nốt slang *đã ghê / là thiệt / buồn thiệt* (`en_subs_cache_v5.json`).
+
+---
+
+## YuNet ONNX Aesthetic AE Engine + 7–8 Khoảnh Khắc AE (`cue_version: 72`)
+
+- **Chẩn đoán bản `VLOG_59s_16x9_4K_comedy_1798388947`:**
+  - Haar Cascade cũ mù `13/17` cảnh (bỏ sót toàn bộ cảnh nữ làm tóc `IMG_0148.MOV`, đầm đỏ, bàn tiệc) nên AE toàn bắt cảnh nam ngồi sofa `IMG_0146.MOV` / `IMG_0153.MOV`.
+  - YuNet ONNX có sẵn trong repo bắt `15/17` cảnh `conf 0.88–0.93` (cả nữ đầm đỏ `20261218_173857170.MP4`, `sat=0.60, ratio=0.0250` và nữ đầm đen `IMG_0860.MOV`, `ratio=0.0586`).
+- **Nâng cấp đã triển khai:**
+  - `scripts/ae_motion_fx.py`: dùng singleton `cv2.FaceDetectorYN` (`face_detection_yunet_2023mar.onnx`, fallback Haar) cho cả chọn cảnh lẫn `track_face_callout_keyframes()`; thêm `_measure_vibrancy()` (`sat * 140.0 + brightness bonus`), loại khung xa (`< 0.0040`), `min_gap_sec = 10.0`, trả kèm `source_clip`.
+  - `scripts/longform_vlog.py`: chuyển AE Motion Suite (`3e-AE`) chạy **trước** `photo_cards` (`3e`), mở rộng `max_popouts=5` (3 cutout luân phiên không lặp clip), tối đa **2× `VlogAeSpotlight`** + **2× `face_callout`** ưu tiên clip chưa dùng cutout (`buffer 0.3s`), **1× `VlogAeKineticQuote`**, log `[AE Motion v72]`.
+  - `scripts/style_dna.py`: thêm *đã ghê → feels so good*, *là thiệt → is for real*, *buồn thiệt → truly miss them* (`en_subs_cache_v5.json`). Tăng `cue_version: 71 → 72`.
 
 ---
 
