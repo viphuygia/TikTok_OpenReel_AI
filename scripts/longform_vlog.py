@@ -4062,12 +4062,26 @@ def generate_longform_chapter_script(
             'TRÁNH chọn cảnh ban công trống, view xa, cảnh quay lưng hoặc cảnh chuyển tiếp mờ nhòe làm Cold Open.\n'
         )
     _catchphrase_clean = str(opening_catchphrase or "").strip()[:160]
+    _vibe_open_k = str(content_vibe or "").strip().lower()
+    _serious_open_vibe = _vibe_open_k in ("cinematic_deep", "detective_mystery", "movie_recap", "docu_natgeo", "retro_nostalgia")
+    extra_teaser_rules += (
+        "- AI-DIRECTED OPENING (TỰ QUYẾT MỞ MÀN SÁNG TẠO): Ở Chương 1, AI tự chọn đúng 1 cách vào bài đắt nhất theo cảnh đầu & vibe: "
+        "(a) vào thẳng giữa cuộc đối đáp đang dở, (b) phản xạ cảm xúc tức thì với chi tiết thật trên hình, "
+        "(c) tuyên bố ngược đời / câu hỏi chia phe, hoặc (d) biến tấu câu chào theo đúng bối cảnh clip. "
+        "KHÔNG lặp mô-típ mở bài giống máy giữa các video.\n"
+    )
     if _catchphrase_clean:
-        extra_teaser_rules += (
-            f'- CÂU CHÀO THƯƠNG HIỆU BẮT BUỘC (CHỈ DÙNG ĐÚNG 1 LẦN Ở CHƯƠNG 1): đặt câu "{_catchphrase_clean}" '
-            "làm câu mở đầu tự nhiên cho câu đầu tiên của Chương 1 (SAU phần Hook/Intro 0-6s, KHÔNG đặt vào `overview_hook` để 3 giây đầu vào thẳng Hook gây tò mò). "
-            "KHÔNG lặp lại câu này ở các chương sau.\n"
-        )
+        if _serious_open_vibe:
+            extra_teaser_rules += (
+                f'- CÂU CHÀO THƯƠNG HIỆU (TÙY CHỌN Ở VIBE NÀY): chủ kênh có câu quen "{_catchphrase_clean}", '
+                "nhưng với vibe trầm/trinh thám/review phim hiện tại, AI được **TỰ DO BỎ QUA HOÀN TOÀN** để vào thẳng không khí vụ án/điện ảnh tự nhiên nhất.\n"
+            )
+        else:
+            extra_teaser_rules += (
+                f'- CHẤT GIỌNG MỞ ĐẦU GỢI Ý (AI TỰ QUYẾT, KHÔNG ÉP NGUYÊN VĂN): "{_catchphrase_clean}" — '
+                "AI có thể biến tấu sáng tạo theo bối cảnh clip (VD lồng ghép tên sự kiện/địa điểm) ở đầu Chương 1 (SAU Hook 0–3.5s) "
+                "hoặc bỏ qua để vào thẳng đối đáp nếu câu vào bài tự nhiên và hút hơn.\n"
+            )
     if str(expressive_voice_mode or "vieneu").strip().lower() != "off":
         _serious_emo = bool(
             str(content_vibe or "").strip() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo")
@@ -4511,7 +4525,7 @@ def generate_longform_chapter_script(
         "Nếu hợp vibe hài, gài kỳ vọng từ chi tiết thật rồi bẻ hướng bằng phản ứng riêng của nhân vật. "
         "Trước khi trả JSON, tự biên tập một lượt: bỏ câu chỉ tả lại hình hoặc nhắc lại lời gốc, giữ các câu có chi tiết riêng, đổi góc nhìn hoặc nối ý. Không kéo dài một câu đùa bằng lời giải thích. "
         "Chốt xong chuyển ý, đừng giải thích trò đùa. Đánh dấu visual_highlight=punchline ở câu chốt. "
-        "Dùng delivery=soft khi thủ thỉ, strong khi nhấn bất ngờ, mặc định normal. "
+        "Dùng delivery=fast khi phản xạ nhanh/cà khịa dồn dập/liệt kê, strong khi nhấn bất ngờ/lật kèo, soft khi thủ thỉ/tâm sự, mặc định normal. "
         "Có thể gài một nhịp ngập ngừng hoặc để người kia đáp gọn. "
         "để yên đoạn cảm xúc hoặc đoạn có tiếng gốc cần nghe. Không đọc chỉ dẫn thành lời.\n"
         "- CHỐNG BỊA CẢNH TUYỆT ĐỐI: CHỈ mô tả sự vật, công đoạn, màu sắc và ánh sáng (ban ngày/ban đêm) thực sự nhìn thấy trong ảnh hoặc có ghi trong Brief. TUYỆT ĐỐI KHÔNG tự bịa thêm công đoạn chưa quay (ví dụ sơn tường trắng, hoàn thiện nội thất, hoàng hôn...) nếu ảnh và Brief không thể hiện.\n"
@@ -5056,7 +5070,7 @@ def generate_longform_chapter_script(
                     "emotion": norm_emo,
                     "text": deduped,
                 }
-                if blk.get("delivery") in ("soft","strong"):
+                if blk.get("delivery") in ("fast","soft","strong"):
                     blk_clean["delivery"] = blk["delivery"]
                 blk_fid = str(blk.get("frame_id") or "").strip().upper()
                 if blk_fid:
@@ -6212,6 +6226,8 @@ def build_longform_voice_and_srt(
                 if delivery == "strong":
                     vn_temp = min(0.95, vn_temp + 0.04)
                     vn_pitch_pct += -0.6 if vn_pitch_pct < 0 else 0.6
+                elif delivery == "fast":
+                    vn_temp = min(0.95, vn_temp + 0.03)
                 elif delivery == "soft":
                     vn_temp = max(0.65, vn_temp - 0.06)
                 saved = _sentence_file(sentence_dir, ref_wav_p, [
@@ -6368,6 +6384,8 @@ def build_longform_voice_and_srt(
         if delivery == "strong":
             cfg_delta += .12
             pitch_pct += -.6 if pitch_pct < 0 else .6
+        elif delivery == "fast":
+            f5_speed = round(max(0.85, min(1.42, float(f5_speed) * 1.07)), 3)
         elif delivery == "soft":
             cfg_delta -= .10
         eff_cfg = round(max(1.5, min(2.75, (2.25 if high_quality_f5 else 2.0) + cfg_delta)), 2)
@@ -6460,6 +6478,9 @@ def build_longform_voice_and_srt(
             rate_delta -= 3
             pitch_delta -= 1
             speed_delta -= .03
+        elif delivery == "fast":
+            rate_delta += 6
+            speed_delta += .07
         elif delivery == "strong":
             pitch_delta += -2 if pitch_delta < 0 else 2
         s_edge_rate = _shift_edge_param(str(s_cfg["edge_rate"]), rate_delta, "%", -18, 22)
@@ -6662,11 +6683,19 @@ def build_longform_voice_and_srt(
                             "reaction": _resolve_emotion_prosody("neutral", s_disp)[0],
                         }.get(blk.get("visual_highlight"), blk_emotion)
                     sentence_emotion = _resolve_emotion_prosody(spoken_emotion, s_disp)[0]
+                    _energetic_voice_vibe = str(content_vibe or "").strip().lower() in (
+                        "pov_comedy", "vlog_genz", "couple_debate", "detective_mystery",
+                        "movie_recap", "food_cafe", "travel_vlog", "creative_internet", "rpg_quest",
+                    )
                     sentence_delivery = delivery
                     if delivery == "normal" and sentence_emotion in ("chill", "sigh"):
                         sentence_delivery = "soft"
                     elif delivery == "normal" and sentence_emotion == "surprised" and len(s_disp.split()) <= 8:
                         sentence_delivery = "strong"
+                    elif delivery == "normal" and _energetic_voice_vibe and (
+                        blk.get("visual_highlight") in ("comeback", "punchline") or len(s_disp.split()) <= 7
+                    ):
+                        sentence_delivery = "fast"
                     if _eff_expr_mode == "vieneu":
                         if _is_serious_voice_ctx:
                             s_speak_emo = re.sub(r"\[(?:cười|cuoi|chuckle)\]", "", s_speak_emo, flags=re.IGNORECASE).strip()
@@ -6694,14 +6723,32 @@ def build_longform_voice_and_srt(
                         pcm, p_sr = sf.read(str(s_wav), dtype="float32")
                         pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
                         if len(pcm_1d) >= 300:
-                            if len(slot_cfgs) > 1 or slot_cfgs[use_slot]["engine"] == "f5_tts":
-                                if _fast_vibe:
+                            if len(slot_cfgs) > 1 or slot_cfgs[use_slot]["engine"] == "f5_tts" or sentence_delivery in ("fast", "strong", "soft"):
+                                if sentence_delivery == "fast":
                                     pcm_1d = _normalize_sentence_tempo_pcm(
                                         pcm_1d, int(p_sr), s_speak,
-                                        min_wps=4.85, max_wps=5.8, target_wps=5.25, max_factor=1.26,
+                                        min_wps=5.15, max_wps=6.15, target_wps=5.65, max_factor=1.30,
+                                    )
+                                elif sentence_delivery == "strong":
+                                    pcm_1d = _normalize_sentence_tempo_pcm(
+                                        pcm_1d, int(p_sr), s_speak,
+                                        min_wps=4.75, max_wps=5.75, target_wps=5.20, max_factor=1.24,
+                                    )
+                                elif sentence_delivery == "soft":
+                                    pcm_1d = _normalize_sentence_tempo_pcm(
+                                        pcm_1d, int(p_sr), s_speak,
+                                        min_wps=3.70, max_wps=4.65, target_wps=4.20, max_factor=1.15,
+                                    )
+                                elif _fast_vibe or _energetic_voice_vibe:
+                                    pcm_1d = _normalize_sentence_tempo_pcm(
+                                        pcm_1d, int(p_sr), s_speak,
+                                        min_wps=4.75, max_wps=5.75, target_wps=5.20, max_factor=1.26,
                                     )
                                 else:
-                                    pcm_1d = _normalize_sentence_tempo_pcm(pcm_1d, int(p_sr), s_speak)
+                                    pcm_1d = _normalize_sentence_tempo_pcm(
+                                        pcm_1d, int(p_sr), s_speak,
+                                        target_wps=4.45,
+                                    )
                             if preset_2 is not None or slot_cfgs[use_slot]["engine"] == "f5_tts":
                                 pcm_1d = _match_voice_rms(pcm_1d)
                             if sentence_cache is not None:
@@ -6725,6 +6772,10 @@ def build_longform_voice_and_srt(
                             pause_sec += .12
                         elif previous_sentence.endswith("?") and len(previous_sentence.split()) <= 8:
                             pause_sec = max(.15, pause_sec * .85)
+                        if delivery == "fast":
+                            pause_sec = min(pause_sec, 0.12)
+                        elif delivery == "soft":
+                            pause_sec = pause_sec + 0.08
                         pause_samples = int(round(pause_sec * sr))
                         joined_parts.append(np.zeros(pause_samples, dtype=np.float32))
                         cur_offset += pause_samples / float(sr)

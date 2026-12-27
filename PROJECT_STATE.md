@@ -1,7 +1,18 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-27 · **Nâng Cấp Hook Thực Chiến (`cue_version: 57`) + Render `couple_debate`**: Giữ khung hình sạch (không thêm overlay rác), nâng mạnh độ giữ chân ở 4 lớp: (1) **Flash-Forward Climax Shot #1** (`is_climax_hook`, quét cao trào `50%–92%` cho mở màn `trailer_montage`), (2) **Escalating Climax Pacing** (rút `14%` thời lượng cảnh cao trào `58%` đến trước 2 cảnh kết cho vibe sôi nổi), (3) **3-Act Viral Retention Architecture** (Pattern Interrupt 0–3.5s, Micro-Cliffhanger gọi đích danh chặng sau, Callback Payoff 8s cuối), và (4) **BGM Punchline Micro-Drops + Hook-to-Ch1 Transition Dip** tự động đồng bộ SFX đinh (`vine_boom`/`record_scratch`/`suspense_sting`/`dramatic_boom`/`cricket`).
+> **Cập nhật lần cuối:** 2026-12-27 · **Đạo Diễn Giọng Đọc 4 Mức + AI-Directed Opening (`cue_version: 58`)**: Mở khóa câu mở đầu cho AI tự quyết theo vibe (không còn ép nguyên văn `opening_catchphrase`, cho phép bỏ qua hoàn toàn ở vibe trầm/trinh thám/review phim, thêm 4 cách vào bài `AI-DIRECTED OPENING`); mở rộng `delivery` lên 4 mức **`fast / strong / normal / soft`** trên cả VieNeu, F5-TTS và Edge-TTS kèm nhịp đọc nhanh sắc (`5.65 wps` cho `fast`, `5.20 wps` cho `strong`/vibe sôi nổi, `4.20 wps` cho `soft`) và ngắt nghỉ đối đáp gọn (`<= 0.12s` cho `fast`).
+
+---
+
+## Đạo Diễn Giọng Đọc 4 Mức & AI-Directed Opening (`cue_version: 58`)
+
+- **Mở khóa câu mở đầu sáng tạo (`scripts/longform_vlog.py`):**
+  - Thêm khối `AI-DIRECTED OPENING` (4 hướng vào bài Chương 1 do AI tự chọn theo cảnh đầu & vibe).
+  - Chuyển `opening_catchphrase` từ ép cứng nguyên văn sang chất giọng gợi ý ở vibe đời thường/hài (AI tự biến tấu hoặc bỏ qua nếu vào thẳng đối đáp hút hơn) và cho phép **bỏ qua hoàn toàn** ở vibe trầm/trinh thám/phim (`cinematic_deep`, `detective_mystery`, `movie_recap`, `docu_natgeo`, `retro_nostalgia`).
+- **4-Tier Voice Director & Tight Banter Pacing (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+  - Parser chấp nhận `delivery` 4 mức: `fast / soft / strong / normal`; hỗ trợ `delivery == "fast"` xuyên suốt VieNeu (`vn_temp +0.03`), F5-TTS (`f5_speed * 1.07`), và Edge-TTS (`rate_delta +6`, `speed_delta +0.07`).
+  - Tự nâng câu phản xạ ngắn / `comeback` / `punchline` ở 9 vibe sôi nổi (`_energetic_voice_vibe`) lên `fast`; chuẩn hóa tốc độ theo từng `delivery` (`fast: 5.65 wps`, `strong/energetic: 5.20 wps`, `soft: 4.20 wps`, `calm: 4.45 wps`) và siết `pause_sec <= 0.12s` cho `fast`. Tăng `cue_version: 57 → 58`.
 
 ---
 

@@ -1231,7 +1231,18 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("_escalated_climax", lf_src)
         self.assertIn("_ov_end_dip", lf_src)
         self.assertIn("_sfx_drops_added", lf_src)
-        self.assertIn('"cue_version": 57', app_src)
+        self.assertIn('"cue_version": 58', app_src)
+
+    def test_voice_director_4tier_delivery_and_ai_directed_opening_v58(self):
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn("AI-DIRECTED OPENING", lf_src)
+        self.assertIn("KHÔNG ÉP NGUYÊN VĂN", lf_src)
+        self.assertIn("TỰ DO BỎ QUA HOÀN TOÀN", lf_src)
+        self.assertIn('blk.get("delivery") in ("fast","soft","strong")', lf_src)
+        self.assertIn("target_wps=5.65", lf_src)
+        self.assertIn("target_wps=4.20", lf_src)
+        self.assertIn("_energetic_voice_vibe", lf_src)
+        self.assertIn("min(pause_sec, 0.12)", lf_src)
 
 
 if __name__ == "__main__":
