@@ -63,6 +63,8 @@ def resolve(api, pid, options, draft=None):
     if cfg.get("mcp_mode")=="saved" and not (root/"04_workspace/longform_chapters.json").is_file():
         raise ValueError("Chưa có kịch bản đã lưu.")
     if key:
+        if "overview_hook_text" in opts or "vlog_title" in opts:
+            raise ValueError("Tên và câu mở đầu đã khóa theo Director Plan. Chỉnh trong plan trước khi chạy.")
         source = draft or plans.load(root,key)
         cfg.update(director_plan_id=key, ordered_clips=plans.clips(source), vlog_title=source["title"],
                    overview_hook_text=source["hook"], force_tts=True, preserve_longform_script=False,
@@ -82,24 +84,28 @@ def resolve(api, pid, options, draft=None):
     return req
 
 
+def config_digest(actual, source_fingerprint):
+    return plans.digest([actual, source_fingerprint])
+
+
 def preview(api, pid, opts, draft=None):
     req = resolve(api, pid, opts, draft)
     actual = req.model_dump(mode="json")
+    root = check_project_access(pid)
+    fingerprint = plans.fingerprint(root)
     result = {"settings": catalog.pick(actual,catalog.SAFE), "overrides":opts,
-              "config_digest": plans.digest(actual), "warnings":[]}
+              "config_digest": config_digest(actual, fingerprint), "warnings":[]}
     result.update(mode=req.mcp_mode or ("director" if req.director_plan_id else "saved" if req.preserve_longform_script else "native"),
                   duration_policy="auto_fit" if req.auto_fit_duration else "soft_target",
-                  quality_verified=False, disk_free_bytes=shutil.disk_usage(check_project_access(pid)).free)
+                  quality_verified=False, disk_free_bytes=shutil.disk_usage(root).free)
     if req.mcp_mode:
         result["requested"] = opts
         result["usage_scope"] = "Giới hạn theo lượt qua CLI adapter trong lần chạy. Phụ đề và SEO có thể dùng dịch vụ riêng."
         result["engine"] = catalog.pick(actual,{"ai_provider","codex_model","codex_effort","agy_model","agy_effort","ai_provider_fallback"})
         result["effective"] = catalog.pick(actual,catalog.SAFE|{"product_note","preserve_longform_script","regenerate_script","pause_for_narration_review","listen_before_render"})
-        result["effective"]["source_fingerprint"]=plans.fingerprint(check_project_access(pid))
-        result["config_digest"]=plans.digest([actual,result["effective"]["source_fingerprint"]])
+        result["effective"]["source_fingerprint"]=fingerprint
     if req.pipeline_category == "long_vlog":
         import source_audio as sa
-        root = check_project_access(pid)
         rules = sa.clip_rules(root)
         from vlog_cuts import source_warning
         cache = catalog._read_json_safe(root / "04_workspace" / "_media_intel_cache.json", {}).get("clips", {})
@@ -125,6 +131,14 @@ def preview(api, pid, opts, draft=None):
         result["warnings"].append("Hai nhân vật đang dùng cùng giọng.")
     if req.auto_fit_duration:
         result["warnings"].append("Thời lượng tự khớp theo nguồn, có thể vượt mục tiêu.")
+    for field in ("overview_mode", "overview_hook_style"):
+        if field in opts and opts[field] != actual[field]:
+            result["warnings"].append(f"{field}: {opts[field]} → {actual[field]} (tương thích cấu hình cũ).")
+    if req.mute_voice:
+        result["warnings"].append("Đã tắt giọng AI (mute_voice).")
+    if req.pipeline_category == "long_vlog" and not req.overview_enabled and any(
+            k in opts for k in ("overview_hook_text","overview_duration_sec","overview_mode","overview_hook_style")):
+        result["warnings"].append("Mở đầu đang tắt. Bật overview_enabled để dùng tùy chọn mở đầu.")
     if req.director_plan_id:
         src = draft or plans.load(check_project_access(pid),req.director_plan_id)
         words = sum(len(t["text"].split()) for c in src["chapters"] for t in c["narration_blocks"])
@@ -435,7 +449,7 @@ def propose(api, pid, args, allowed_options=None):
         "alternative_option": alt,
         "review_summary": review_summary,
         "warnings": warnings,
-        "chat_instruction": "Trình bày gọn review_summary (tối đa 5 dòng) kèm 1 phương án phụ để người dùng chốt. Không hỏi thêm thông số kỹ thuật; khi người dùng chốt, gọi preview_production rồi start_production_job với recommended_options.",
+        "chat_instruction": "Trình bày review_summary và phương án phụ. Khi chốt, gọi preview_production rồi start_production_job với cùng options và expected_config_digest lấy từ config_digest. Dùng lại idempotency_key khi gửi lại.",
     }
 
 

@@ -17,6 +17,164 @@ class Production21(v2.DirectorTests):
     def grant(self):
         self.b.configure_policy(dict(action="grant",hours=8,jobs=1,project_id="demo"))
 
+    def test_dashboard_controls_and_library(self):
+        api = v2.api
+        music = self.root/"music"
+        music.mkdir()
+        (music/"dance.wav").touch()
+        (music/"secret.txt").touch()
+        with patch.object(api,"DIR_BGM",music), patch.object(api,"api_voice_catalog",return_value={
+                "presets":[dict(id="f5_profile:voice_123",display_name="A",label="DO_NOT_SEND",ref_audio="DO_NOT_SEND",tts_engine="f5_tts")]}), \
+             patch.object(api,"api_voice_characters",return_value={"characters":{"1":dict(
+                 name="B",voice_preset="f5_profile:voice_123",other="DO_NOT_SEND")}}):
+            voices=self.call("get_app_knowledge",topic="voices")["items"]
+            cast=self.call("get_app_knowledge",topic="characters")["items"]
+            self.assertEqual(voices[0]["voice_preset"],cast[0]["voice_preset"])
+            self.assertNotIn("DO_NOT_SEND",str((voices,cast)))
+            tracks=self.call("get_app_knowledge",topic="music")["items"]
+            self.assertEqual(tracks,[{"bgm_track":"dance.wav"}])
+            controls=dict(overview_enabled=True,overview_mode="flash_cut",overview_duration_sec=2.8,
+                          overview_hook_style="curiosity",overview_hook_text="Thử xem",enable_channel_hud=True,
+                          enable_extra_overlays=False,mute_voice=False,icon_density="expressive",**tracks[0])
+            opts=dict(self.opts,**controls)
+            pv=self.call("preview_production",project_id="demo",options=opts)
+            self.b.autonomous=True
+            self.call("start_production_job",**self.identity,options=opts,idempotency_key="controls")
+            req=self.run_job.call_args.args[0]
+            for k,val in controls.items():
+                self.assertEqual(pv["settings"][k],val)
+                self.assertEqual(getattr(req,k),val)
+            self.call("preview_production",True,project_id="demo",options=dict(opts,enable_extra_overlays="false"))
+            self.call("preview_production",True,project_id="demo",options=dict(opts,overview_duration_sec=-1))
+            self.call("preview_production",True,project_id="demo",options=dict(opts,bgm_track="../dance.wav"))
+        old=self.call("preview_production",project_id="demo",options=dict(self.opts,overview_hook_style="question"))
+        self.assertEqual(old["settings"]["overview_hook_style"],"curiosity")
+        self.assertTrue(old["warnings"])
+
+    def test_copy_request_and_guard_against_changed_source(self):
+        api=v2.api
+        folder=self.root/"05_output"
+        folder.mkdir()
+        (folder/"vlog.mp4").touch()
+        requested=dict(self.opts, target_duration_sec=90, aspect_ratio="both", bgm_volume=0.13,
+                       speaker_a_name="Người dẫn chương trình", enable_extra_overlays=True,
+                       director_plan_id="private", resume_from_checkpoint=True, api_key="DO_NOT_SEND",
+                       product_note="DO_NOT_SEND", source_output_name="old.mp4", cli_call_limit=0)
+        config={"requested_config":requested, "target_duration_sec":102, "aspect_ratio":"16:9"}
+        with patch.object(api,"get_project_root",return_value=self.root), patch.object(
+                api,"api_load_output_full_config",return_value={"config":config,"has_snapshot":True}):
+            args=dict(project_id="demo",output_name="vlog.mp4",copy_options=True)
+            response=self.call("get_output_config",**args)
+            opts=response["copy_options"]
+            self.assertEqual(opts["target_duration_sec"],90)
+            self.assertEqual(opts["aspect_ratio"],"both")
+            self.assertNotIn("DO_NOT_SEND",str(response))
+            self.assertNotIn("director_plan_id",opts)
+            self.assertNotIn("resume_from_checkpoint",opts)
+            self.assertFalse(response["omitted_fields"])
+            del config["requested_config"]
+            self.assertIsNone(self.call("get_output_config",**args)["copy_options"])
+        self.b.autonomous=True
+        def preview():
+            return self.call("preview_production",project_id="demo",options=opts)["config_digest"]
+        digest=preview()
+        compact=self.call("preview_production",project_id="demo",options=opts,compact=True)
+        self.assertEqual(compact["config_digest"],digest)
+        self.assertEqual(compact["settings"]["target_duration_sec"],90)
+        self.assertNotIn("requested",compact)
+        self.assertIn("warnings",compact)
+        self.clip.write_bytes(b"replacement")
+        self.call("start_production_job",True,**self.identity,options=opts,idempotency_key="old",
+                  expected_config_digest=digest)
+        self.run_job.assert_not_called()
+        res=self.call("start_production_job",**self.identity,options=opts,idempotency_key="new",
+                      expected_config_digest=preview())
+        self.assertEqual(res["jobs"],[{"job_id":"job1","log_id":"log1"}])
+        req=self.run_job.call_args.args[0]
+        self.assertEqual(req.bgm_volume,0.13)
+        self.assertEqual(req.speaker_a_name,requested["speaker_a_name"])
+        self.assertFalse(req.director_plan_id)
+
+    def test_atomic_batch_matches_local_queue(self):
+        api=v2.api
+        old=dict(id="prior",project_id="demo",req=api.OneClickPipelineReq())
+        queue=[old]
+        state=dict(running=False,stopped=True,queue_total=1,logs=[],pending_queue=[api._job_summary(old)])
+        self.enterContext(patch.object(api,"LIVE_PIPELINE_QUEUE",queue))
+        self.enterContext(patch.object(api,"PIPELINE_STATE",state))
+        self.enterContext(patch.object(api,"_series_project_path",return_value=self.root))
+        self.enterContext(patch.object(api,"get_project_root",return_value=self.root))
+        history=self.enterContext(patch.object(api,"_record_job_history_event"))
+        save=self.enterContext(patch.object(api,"_persist_live_queue_locked"))
+        start=self.enterContext(patch.object(api,"_reset_pipeline_state_locked",side_effect=AssertionError("must stay paused")))
+        self.enterContext(patch.object(api,"pm_list_projects",return_value={"projects":[
+            dict(id="demo",raw_video_count=1,ready=False)]}))
+        self.b.autonomous=True
+        jobs=[dict(project_id="demo",options=dict(self.opts,clip_audio_mode="flexible",enable_channel_hud=True)),
+              dict(project_id="demo",options=dict(self.opts,pipeline_category="short_tiktok"))]
+        def submit(key,error=False):
+            return self.call("start_batch_production",error,machine_id=self.identity["machine_id"],
+                             idempotency_key=key,jobs=jobs)
+        submit("not-ready",True)
+        self.assertEqual(queue,[old])
+        save.assert_not_called()
+        history.assert_not_called()
+        jobs[1]["options"]["short_content_mode"]="story_note"
+        save.side_effect=OSError("full")
+        submit("disk-full",True)
+        self.assertEqual(queue,[old])
+        history.assert_not_called()
+        save.reset_mock()
+        save.side_effect=None
+        result=submit("accepted")
+        self.assertEqual(result["status"],"accepted")
+        self.assertTrue(submit("accepted")["replayed"])
+        self.assertEqual(len(queue),3)
+        self.assertIs(queue[0],old)
+        self.assertTrue(queue[1]["req"].enable_channel_hud)
+        self.assertEqual(queue[1]["req"].clip_audio_mode,"flexible")
+        self.assertEqual(queue[2]["req"].short_content_mode,"story_note")
+        self.assertFalse(queue[2]["req"].enable_channel_hud)
+        self.assertTrue(state["stopped"])
+        save.assert_called_once_with(strict=True)
+        start.assert_not_called()
+        self.assertEqual(history.call_count,2)
+        with patch.object(api,"api_pipeline_status",return_value=state),patch.object(api,"api_photo_queue_status",return_value={"items":[],"paused":False}):
+            self.assertTrue(self.call("get_queue")["paused"])
+            self.assertEqual(self.call("get_job_status",job_id=queue[2]["id"])["position"],3)
+
+    def test_dashboard_and_mcp_use_same_queue_and_status(self):
+        api=v2.api
+        opts=dict(self.opts,overview_mode="flash_cut",overview_enabled=True,overview_duration_sec=2.8,
+                  bgm_volume=.13,clip_audio_mode="flexible",pacing_preset="nonstop",aspect_ratio="both",
+                  target_duration_sec=90,enable_extra_overlays=True,disable_vibe_filter=True)
+        self.b.autonomous=True
+        self.call("start_production_job",**self.identity,options=opts,idempotency_key="same")
+        mcp=self.run_job.call_args.args[0]
+        controls={k:v for k,v in opts.items() if k!="production_mode"}
+        local=api.OneClickPipelineReq(project_ids=["demo"],keep_clip_audio=True,**controls)
+        projects={"demo":{"id":"demo","raw_video_count":1}}
+        with patch.object(api,"_series_project_path",return_value=self.root):
+            def queued(req):
+                jobs=api._prepare_pipeline_jobs(req,projects)
+                self.assertEqual(len(jobs),1)
+                return api.OneClickPipelineReq.model_validate_json(jobs[0]["req"].model_dump_json())
+            left,right=queued(local),queued(mcp)
+        for field in (*controls, "keep_clip_audio", "clip_rules_revision"):
+            self.assertEqual(getattr(left,field),getattr(right,field),field)
+        status=dict(running=True,active_job={"id":"abc"},percent=42,current_step=3,pending_queue=[],
+                    photo_queue=dict(paused=False,items=[dict(project_id="demo",source="direct",status="running")]))
+        with patch.object(api,"api_pipeline_status",return_value=status),patch.object(api,"api_photo_queue_status") as other:
+            self.assertEqual(self.call("get_job_status",job_id="abc")["percent"],42)
+            self.assertEqual(self.call("get_queue")["photo_queue"]["items"][0]["source"],"direct")
+            other.assert_not_called()
+            status["running"]=False
+            with patch.object(api,"api_pipeline_history_list",return_value={"items":[
+                    dict(job_id="abc",status="done",log_id="log",output_files=["out.mp4"])]}):
+                done=self.call("get_job_status",job_id="abc")
+                self.assertEqual(done["status"],"done")
+                self.assertEqual(done["output_files"],["out.mp4"])
+
     def test_audio_project_defaults_and_explicit_override(self):
         from mcp_server import production
         defaults = dict(pipeline_category="long_vlog", clip_audio_mode="flexible", keep_clip_audio=True)
@@ -44,6 +202,10 @@ class Production21(v2.DirectorTests):
                 names = {tool["name"] for tool in tools}
                 self.assertEqual(len(names), len(tools))
                 for tool in tools:
+                    if tool["name"]=="get_app_knowledge":
+                        topics=tool["inputSchema"]["properties"]["topic"]["enum"]
+                        for topic in ("voices","characters","music"):
+                            self.assertEqual(topic in topics,not disabled & {"assets","projects"})
                     if tool["name"]=="extract_best_photos":
                         self.assertIn("event",tool["inputSchema"]["properties"]["focus"]["enum"])
                     if tool["name"] in ("start_production_job","submit_production_bundle","preview_production"):
@@ -164,6 +326,9 @@ class Production21(v2.DirectorTests):
                 values=dict(**self.identity,options=self.opts,plan=self.plan,minutes=30,idempotency_key=name)
                 if name=="submit_production_bundle":
                     values["options"]={"pipeline_category":"long_vlog"}
+                if name=="start_production_job":
+                    values["expected_config_digest"]=self.call(
+                        "preview_production",project_id="demo",options=self.opts)["config_digest"]
                 if name=="start_batch_production":
                     values["jobs"]=[{"project_id":"demo","options":self.opts}]
                 if name=="record_video_performance":

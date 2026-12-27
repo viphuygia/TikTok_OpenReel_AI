@@ -1,5 +1,12 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
+## MCP 2.11 · 27/12/2026
+
+- `scripts/webapp/app.py` dùng chung `_prepare_pipeline_jobs` và `_enqueue_pipeline_requests` cho dashboard và lô MCP. Kiểm tra toàn bộ lô trước khi thêm, ghi hàng đợi một lần, giữ trạng thái tạm dừng. Phần hàm dùng chung đã vào lịch sử trong đợt cập nhật Vlog v61–62. Không tách riêng adapter sang bản app thiếu helper.
+- `get_app_knowledge` có chủ đề voices, characters, music theo quyền projects + assets. Chỉ trả metadata cho phép. Có thể chọn Flash-Cut, hook, mức icon, lớp phủ, HUD, tắt giọng và âm lượng nhạc số. `get_output_config(copy_options=true)` lấy các tùy chọn Native từ requested_config, không sao chép nguồn, brief, quyền riêng tư hay khóa kịch bản.
+- Dùng `preview_production(compact=true)`, rồi truyền config_digest vào expected_config_digest khi chạy. Nếu cấu hình hoặc dấu vết nguồn đổi thì xem trước lại. Theo dõi jobs qua get_job_status, get_queue. Làm mới danh sách công cụ trong ChatGPT để nhận schema mới. Giữ nguyên quyền, phê duyệt, retry và worker local.
+- Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
+
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
 > **Cập nhật lần cuối:** 2026-12-27 · **Văn Nói Sài Gòn + Giữ Trọn Emotion/Vocal Tags + Tempo Câu Ngắn (`cue_version: 62`)**: Sửa bug `_punch_up_comedy_script()` làm mất trường `emotion` ở toàn bộ 31 câu khiến VieNeu đọc phẳng; giữ & validate `emotion` (`excited`, `amused`, `surprised`, `dramatic`, `sigh`, `chill`), ép văn nói Sài Gòn đời thật + `[cười]/[thở dài]/[hắng giọng]` + gom nhịp mảng miếng `6–8` lượt/chương (`7–14` từ); hạ ngưỡng `_normalize_sentence_tempo_pcm()` từ `words < 5` xuống `words < 3` để câu đáp 3–4 từ vẫn được kéo nhịp gọn.
 

@@ -11,8 +11,13 @@ EXTRA = {
     "forbidden_phrases":{"type":"array","items":TEXT(120),"minItems":1,"maxItems":12},
     "cli_call_limit":{"type":"integer","minimum":1,"maximum":60},
     "creative_brief":TEXT(3000), "must_keep":TEXT(1200), "story_beats":TEXT(1600),
-    "avoid":TEXT(800), "dialogue_persona":TEXT(600), "speaker_a_name":TEXT(14),
-    "speaker_b_name":TEXT(14), "speaker_a_personality":TEXT(600), "speaker_b_personality":TEXT(600), "vlog_title":TEXT(160),
+    "avoid":TEXT(800), "dialogue_persona":TEXT(600), "speaker_a_name":TEXT(40),
+    "overview_duration_sec":{"type":"number","enum":[2.8,4,5,6,8]},
+    "overview_hook_text":TEXT(240),
+    "icon_density":{"type":"string","enum":["minimal","balanced","expressive"]},
+    "enable_extra_overlays":{"type":"boolean"}, "enable_channel_hud":{"type":"boolean"},
+    "mute_voice":{"type":"boolean"},
+    "speaker_b_name":TEXT(40), "speaker_a_personality":TEXT(600), "speaker_b_personality":TEXT(600), "vlog_title":TEXT(160),
     "bgm_volume":{"type":"number","minimum":0,"maximum":1},
     "portrait_landscape_mode":{"type":"string","enum":["auto","fit","center","upper"]},
 }
@@ -20,7 +25,7 @@ for field in "auto_render_360p enable_motion_zoom allow_ai_overlap disable_flash
     EXTRA[field] = {"type":"boolean"}
 for field in """codex_model agy_model codex_effort agy_effort speaker_badge_style title_style
 subtitle_style color_palette tts_engine sticker_density sticker_style sticker_reactions cut_pace sfx_level transition_level
-render_engine innovation_preset bgm_track speaker_a_sticker speaker_b_sticker""".split():
+render_engine innovation_preset creative_mode camera_intensity bgm_track speaker_a_sticker speaker_b_sticker""".split():
     prefix = "(?:custom:|lottie:)?" if field.endswith("_sticker") else ""
     EXTRA[field] = {"type":"string","pattern":"^"+prefix+r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,119}$"}
 
@@ -34,7 +39,8 @@ def ui_choices():
     html = path.read_text("utf8")
     for control,body in re.findall(r'<select[^>]*id="([^"]+)"[^>]*>(.*?)</select>',html,re.S):
         key = control.partition("-")[2].replace("-","_")
-        if control.startswith(("auto-","longform-","rm-")) and key in EXTRA and key!="tts_engine":
+        if (control.startswith(("auto-","longform-","rm-")) and key in EXTRA
+                and EXTRA[key]["type"] == "string" and key not in ("tts_engine","bgm_track")):
             values = re.findall(r'<option[^>]* value="([a-z0-9_-]+)"',body)
             if values:
                 result[key] = {"type":"string","enum":list(dict.fromkeys(values))}
@@ -43,8 +49,9 @@ def ui_choices():
 
 EXTRA.update(ui_choices())
 EXTRA.update({
-    "overview_mode": {"type": "string", "enum": ["trailer_montage", "hook_clip", "highlight_reel"]},
-    "overview_hook_style": {"type": "string", "enum": ["peak_moment", "question", "contrast"]},
+    "overview_mode": {"type": "string", "enum": ["trailer_montage", "flash_cut", "hook_clip", "highlight_reel"],
+                      "description":"Dùng trailer_montage hoặc flash_cut. Hai giá trị cũ dùng trailer_montage."},
+    "overview_hook_style": {"type": "string", "enum": ["auto", "peak_moment", "curiosity", "contrast", "question"]},
     "opening_catchphrase": TEXT(160),
     "short_content_mode": {"type": "string", "enum": ["brand_brief", "story_note"]},
     "disclaimer_enabled": {"type": "boolean"},
@@ -80,6 +87,10 @@ def capabilities(api, provider):
 
 
 def apply(api, cfg, opts, key):
+    if cfg.get("overview_mode") in ("hook_clip", "highlight_reel"):
+        cfg["overview_mode"] = "trailer_montage"
+    if cfg.get("overview_hook_style") == "question":
+        cfg["overview_hook_style"] = "curiosity"
     mode = cfg.pop("production_mode", None)
     required = cfg.pop("required_lines",[])
     forbidden = cfg.pop("forbidden_phrases",[])

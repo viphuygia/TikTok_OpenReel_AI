@@ -16,16 +16,16 @@ READS = {
     "get_resource_status": "CPU, GPU, VRAM, RAM, nhiệt độ nếu có và chế độ tài nguyên.",
     "get_idle_time": "Số giây không thao tác chuột, bàn phím máy render.",
     "get_storage_status": "Dung lượng ổ đĩa chứa project.",
-    "get_queue": "Tác vụ đang chạy và chờ, kèm ID.",
+    "get_queue": "Trạng thái, tác vụ đang chạy và chờ, ID, ước tính nếu có. Khi paused=true, chỉ resume_queue theo yêu cầu.",
     "get_job_status": "Trạng thái pipeline hiện tại.",
     "get_render_progress": "Tiến độ từng bước.",
     "get_job_history": "30 lượt gần nhất, lỗi và thống kê AI.",
     "list_outputs": "Các bản xuất của một project.",
-    "get_output_config": "Cấu hình dựng và trạng thái snapshot của một MP4.",
+    "get_output_config": "Cấu hình MP4. copy_options=true trả tùy chọn tạo video Native mới từ yêu cầu gốc. Luôn xem preview trước khi chạy.",
     "list_capabilities": "Khả năng dựng video.",
 }
 ACTIONS = {
-    "start_production_job": "Thêm tác vụ, chạy ngay nếu máy rảnh và hàng đợi trống",
+    "start_production_job": "Thêm tác vụ. Gửi expected_config_digest từ preview_production để tránh chạy khi đầu vào đổi. Chạy ngay nếu máy rảnh và hàng đợi trống",
     "start_batch_production": "Xếp hàng loạt nhiều project (1–10) sau 1 lần duyệt",
     "record_video_performance": "Ghi nhận chỉ số view/watch time/CTR để AI tự ưu tiên hook thắng cuộc",
     "edit_pending_job": "Sửa tác vụ chờ",
@@ -133,6 +133,42 @@ def validate_options(opts):
             raise ValueError(f"Giá trị không hợp lệ cho {k}.")
 
 
+def _copy_settings(config, settings):
+    """Only copy public choices from the original request, never the derived timeline."""
+    original = config.get("requested_config")
+    if not isinstance(original, dict) or not original.get("pipeline_category"):
+        return {"copy_options": None, "warnings":["Thiếu cấu hình yêu cầu gốc. Không tự dùng cấu hình hiện tại thay thế."]}
+    copied = {"production_mode":"native"}
+    omitted = []
+    keys = (OPTIONS.keys() & catalog.SAFE) - {"vlog_title","overview_hook_text"}
+    for k in sorted(keys):
+        v = original.get(k)
+        if v is None or (v == "" and k != "secondary_voice_preset") or (k=="cli_call_limit" and v==0):
+            continue
+        if k in ("agy_model","agy_effort","codex_model","codex_effort") and (
+                not original.get("ai_provider_fallback") and k.split("_")[0] != original.get("ai_provider")):
+            continue
+        if k == "sticker_reactions" and not settings.get("assets"):
+            omitted.append(k)
+            continue
+        try:
+            validate_options({k:v})
+        except ValueError:
+            omitted.append(k)
+        else:
+            copied[k] = v
+    return {"copy_options":copied if "pipeline_category" in copied else None, "omitted_fields":omitted,
+            "warnings":["Tạo mới theo tùy chọn gốc. Kiểm tra preview, nguồn, giọng, quyền riêng tư và thiết lập kế thừa của project đích."]}
+
+
+def _queue_state(st):
+    if st.get("cancelling"):
+        return "stopping"
+    if st.get("running"):
+        return "running"
+    return "paused" if st.get("pending_queue") else "idle"
+
+
 def read(api, name, args, settings):
     if name == "get_machine_info":
         return {**{k:v for k,v in settings.items() if k in {"name","machine_id"} or type(v) is bool},
@@ -148,26 +184,45 @@ def read(api, name, args, settings):
         return {k: result.get(k) for k in keys}
     if name == "get_job_status" and args.get("job_id"):
         st = api.api_pipeline_status()
-        for job in [st.get("active_job"), *st["pending_queue"]]:
+        for job in [st.get("active_job") if st.get("running") else None, *st["pending_queue"]]:
             if job and job["id"] == args["job_id"]:
-                return {"job":select(job), "status":"running" if job is st.get("active_job") else "queued"}
-        return catalog.history(api,args) if settings["history"] else {"status":"not_active"}
+                active = job is st.get("active_job")
+                data = {"job":select(job), "status":"running" if active else "queued", "queue_state":_queue_state(st)}
+                if active:
+                    data.update(select(st, {"percent", "current_step", "message", "stop_after_current"}))
+                else:
+                    data["position"] = st["pending_queue"].index(job) + 1
+                return data
+        if settings["history"]:
+            result = catalog.history(api,args)
+            latest = result["items"][0] if result["items"] else {}
+            return {**result, "status":latest.get("status","not_found"),
+                    **catalog.pick(latest, {"job_id","log_id","output_files"})}
+        return {"status":"not_active"}
     if name in ("get_queue", "get_job_status", "get_render_progress"):
         st = api.api_pipeline_status()
         data = select(st, {"running", "percent", "current_step", "message", "error", "stop_after_current", "cancelling"})
-        data["active_job"] = select(st.get("active_job"))
+        data["queue_state"] = _queue_state(st)
+        data["paused"] = data["queue_state"] == "paused"
+        data["active_job"] = select(st.get("active_job")) if st.get("running") else {}
+        if st.get("queue_estimate"):
+            data["queue_estimate"] = select(st["queue_estimate"], {"minutes", "gb"})
         data["pending_count"] = len(st["pending_queue"])
         if name == "get_queue":
             data["pending_queue"] = [select(j) for j in st["pending_queue"]]
-            if settings.get("projects") and settings.get("images") and hasattr(api, "api_photo_queue_status"):
-                photo_queue = api.api_photo_queue_status()
+            if settings.get("history"):
+                data["attention_count"] = len(st.get("attention_jobs") or [])
+            if st.get("review_activity"):
+                data["review_activity"] = select(st["review_activity"], {"waiting","running"})
+            if settings.get("projects") and settings.get("images") and ("photo_queue" in st or hasattr(api, "api_photo_queue_status")):
+                photo_queue = st["photo_queue"] if "photo_queue" in st else api.api_photo_queue_status()
                 visible = []
                 for row in photo_queue["items"]:
                     try:
                         check_project_access(row["project_id"])
                     except (ValueError, PermissionError, FileNotFoundError):
                         continue
-                    visible.append(catalog.pick(row, {"project_id", "status", "clips", "percent"}))
+                    visible.append(catalog.pick(row, {"project_id", "status", "clips", "percent", "source"}))
                 data["photo_queue"] = {"paused": photo_queue["paused"], "items": visible}
         if name == "get_render_progress":
             data["steps"] = st.get("steps")
@@ -182,9 +237,15 @@ def read(api, name, args, settings):
     file = args["output_name"]
     if not isinstance(file, str) or not re.fullmatch(r"[^/\\:]+\.mp4", file, re.I):
         raise ValueError("Tên MP4 không hợp lệ.")
-    if not (api.get_project_root(pid) / "05_output" / file).is_file():
+    output_dir = (api.get_project_root(pid) / "05_output").resolve()
+    if (not output_dir.is_relative_to(api.get_project_root(pid).resolve())
+            or not (output_dir / file).is_file() or (output_dir / file).resolve().parent != output_dir):
         raise ValueError("Không tìm thấy MP4 trong project.")
     result = api.api_load_output_full_config(pid, file)
+    if "copy_options" in args and type(args["copy_options"]) is not bool:
+        raise ValueError("copy_options phải là true hoặc false.")
+    if args.get("copy_options"):
+        return _copy_settings(result["config"], settings)
     return {"has_snapshot": result["has_snapshot"], "config": catalog.pick(result["config"],FIELDS | catalog.SAFE),
             "fallback_fields": result.get("fallback_fields", []), "has_requested_config": result.get("has_requested_config")}
 
@@ -258,23 +319,22 @@ def execute(api, action, a):
             if hasattr(api, "api_get_pipeline_defaults"):
                 req = production.resolve(api, pid, item["options"])
                 actual = req.model_dump(mode="json")
-                d = plans.digest([actual, plans.fingerprint(check_project_access(pid))]) if req.mcp_mode else plans.digest(actual)
+                d = production.config_digest(actual, plans.fingerprint(check_project_access(pid)))
             else:
                 req = api.OneClickPipelineReq(project_ids=[pid], **item["options"])
                 d = plans.digest(req.model_dump(mode="json"))
             reqs.append(req)
             digests.append(d)
-        if "_batch_digest" in a and plans.digest(digests) != a["_batch_digest"]:
+        if plans.digest(digests) != a.get("_batch_digest"):
             raise ValueError("Thiết lập trong lô đã đổi từ lúc đề nghị. Xem lại trước khi gửi.")
-        all_jobs = []
-        for req in reqs:
-            res = api.api_pipeline_run_all(req)
-            all_jobs.extend(res.get("jobs") or [])
+        # One queue transaction, including mixed short/long jobs. Never loop over run-all.
+        res = api.api_pipeline_run_all(reqs[0]) if len(reqs) == 1 else api._enqueue_pipeline_requests(reqs)
+        all_jobs = res.get("jobs") or []
         return {"count": len(all_jobs), "jobs": all_jobs}
     if action == "start_production_job" and hasattr(api,"api_get_pipeline_defaults"):
         req = production.resolve(api,a["project_id"],a["options"])
         actual=req.model_dump(mode="json")
-        digest=plans.digest([actual,plans.fingerprint(check_project_access(a["project_id"]))]) if req.mcp_mode else plans.digest(actual)
+        digest=production.config_digest(actual,plans.fingerprint(check_project_access(a["project_id"])))
         if digest != a["_config_digest"]:
             raise ValueError("Thiết lập đã đổi từ lúc đề nghị. Xem lại trước khi gửi.")
         return api.api_pipeline_run_all(req)
@@ -321,6 +381,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
             fields["project_id"] = string
         if name == "get_output_config":
             fields["output_name"] = {"type": "string"}
+            fields["copy_options"] = {"type":"boolean"}
         if name == "get_job_status":
             fields["job_id"] = string
         def query(a,n=name):
@@ -331,7 +392,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                 data["approval_mode"] = bridge.policy()["mode"]
                 data["always_allow"] = bridge.settings.get("always_allow") is True
             return data
-        add(name, desc, fields, query, optional={"job_id"})
+        add(name, desc, fields, query, optional={"job_id","copy_options"})
 
     def manifest():
         return {"count":len(rpc.tool_names), "names":rpc.tool_names, "hash":rpc.manifest_hash}
@@ -399,10 +460,17 @@ def dispatcher(api, settings, propose, audit, bridge=None):
             validate_options(a["options"])
             if "pipeline_category" not in a["options"] or set(a["options"])-options.keys():
                 raise ValueError("Kiểm tra quyền và loại video.")
-            return production.preview(api,a["project_id"],a["options"])
-        add("preview_production","Xem cấu hình thực tế, ghi đè và cảnh báo trước khi chạy.",
+            if type(a.get("compact",False)) is not bool:
+                raise ValueError("compact cần true hoặc false.")
+            result = production.preview(api,a["project_id"],a["options"])
+            if a.get("compact"):
+                result["settings"] = result.pop("effective", result["settings"])
+                for key in ("requested","overrides","engine"):
+                    result.pop(key, None)
+            return result
+        add("preview_production","Xem cấu hình và cảnh báo. Dùng compact=true để nhận một bản thiết lập, gửi config_digest vào expected_config_digest khi chạy.",
             {**catalog.PROJECT,"options":{"type":"object","properties":options,"required":["pipeline_category"],
-                                        "additionalProperties":False}},preview)
+                                        "additionalProperties":False},"compact":{"type":"boolean"}},preview,optional={"compact"})
     if bridge:
         bridge.register_tools(add,settings,propose)
         for spec in specs:
@@ -502,8 +570,13 @@ def dispatcher(api, settings, propose, audit, bridge=None):
             fields["mode"] = {"type": "string", "enum": (["eco","balanced","turbo"] if name == "set_resource_mode"
                                                         else ["checkpoint","start_over"])}
 
-        def request(a, n=name, required=set(fields)):
-            if set(a) != required or a.get("machine_id") != settings["machine_id"]:
+        optional = set()
+        if name == "start_production_job":
+            fields["expected_config_digest"] = {"type":"string","pattern":"^[a-f0-9]{64}$","maxLength":64}
+            optional.add("expected_config_digest")
+
+        def request(a, n=name, required=set(fields)-optional):
+            if not required.issubset(a) or a.get("machine_id") != settings["machine_id"]:
                 raise ValueError("Sai máy hoặc thiếu trường bắt buộc.")
             for k in required - {"plan", "options", "jobs", "views", "avg_watch_sec", "duration_sec", "ctr_pct", "orders"}:
                 if not isinstance(a[k], str) or not 0 < len(a[k].strip()) <= 128:
@@ -523,7 +596,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
             return propose(n, a)
 
         add(name, label + ". Theo chính sách duyệt. Dùng lại idempotency_key nếu gửi lại. "
-            "resume_queue cần job_id đầu hàng đợi.", fields, request, True)
+            "resume_queue cần job_id đầu hàng đợi.", fields, request, True, optional=optional)
 
     def wrapped(handler, schema):
         def call(args):
@@ -539,7 +612,12 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                 data = handler(args)
             except ValueError as exc:
                 raise ValueError(clean(str(exc))[:480]) from None
-            except Exception:
+            except Exception as exc:
+                if getattr(exc,"status_code",None) in (400,409,503) and getattr(handler,"__name__","")=="request":
+                    detail = getattr(exc,"detail",None)
+                    if isinstance(detail,str) and detail.startswith(("Các Project chưa","Các tác vụ hàng đợi chưa",
+                            "Đang dừng tác vụ","Không lưu được hàng đợi","Mỗi yêu cầu MCP","Mỗi cấu hình trong lô")):
+                        raise ValueError(clean(detail)[:480]) from None
                 raise ValueError("Không đọc được dữ liệu hoặc thiếu quyền. Kiểm tra máy và project.") from None
             if isinstance(data, dict) and "_mcp_content" in data:
                 blocks = data["_mcp_content"]

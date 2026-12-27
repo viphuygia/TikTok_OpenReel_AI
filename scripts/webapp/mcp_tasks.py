@@ -374,6 +374,8 @@ class Tasks(mcp_review.Links):
                         preview = {"count": len(previews), "jobs": previews, "batch_digest": bd, "config_digest": bd}
                     if action=="start_production_job" and hasattr(self.api,"api_get_pipeline_defaults"):
                         preview = production.preview(self.api,project,args["options"])
+                        if "expected_config_digest" in args and args["expected_config_digest"] != preview["config_digest"]:
+                            raise ValueError("Cấu hình hoặc nguồn đã thay đổi. Gọi lại preview_production trước khi chạy.")
                     if action=="submit_director_plan" and args["plan"].get("schema_version","1.0")!="1.0":
                         obj = plans.prepare(managed.check_project_access(project),args["plan"])
                         preview = {"plan_id":obj["plan_id"]}
@@ -406,7 +408,7 @@ class Tasks(mcp_review.Links):
                             self.submissions = {k:v for k,v in self.submissions.items() if v[1]>now}
                             # Disk space and warnings are observations, not command identity.
                             fingerprint = plans.digest([action,preview.get("config_digest"),
-                                                        {k:v for k,v in args.items() if k!="idempotency_key"}])
+                                                        {k:v for k,v in args.items() if k not in {"idempotency_key","expected_config_digest"}}])
                             if fingerprint in self.submissions:
                                 prior,_ = self.submissions[fingerprint]
                                 self.record(action,"duplicate",item)
@@ -417,8 +419,12 @@ class Tasks(mcp_review.Links):
                             self.submissions[fingerprint]=(key,time.monotonic()+60)
                     finally:
                         self.pending.pop(key,None)
-                    return {"status":self._previous(key)[0],"request_id":key,"trusted":not auto,
-                            "autonomous":bool(auto)}
+                    response = {"status":self._previous(key)[0],"request_id":key,"trusted":not auto,
+                                "autonomous":bool(auto)}
+                    if action in {"start_production_job","start_batch_production","submit_production_bundle"}:
+                        jobs = json.loads(self._previous(key)[3] or "{}").get("jobs", [])
+                        response["jobs"] = [catalog.pick(j, {"job_id","log_id"}) for j in jobs if isinstance(j,dict)]
+                    return response
             return {"status":"pending_approval","request_id":key,"expires":self.pending[key]["expires"],
                     "message":"Chưa chạy. Duyệt trong 5 phút tại 🔌 ChatGPT."}
 
