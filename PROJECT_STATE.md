@@ -15,7 +15,16 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **Vá Tải & Lưu Video Trên iPhone Standalone PWA (0% ảnh hưởng PC)**: Khắc phục tình trạng `Tải MP4` / `Lưu iPhone` bị iOS WebKit nuốt im lặng trong chế độ standalone dù server trả `200 OK`: `triggerFileDownload()` mở qua `<a target="_blank" rel="noopener">` sang Safari khi `_isIosStandalonePwa()`; `shareOrSaveVideoMobile()` kiểm tra `HEAD Content-Length > 65 MB` để chuyển file 4K nặng thẳng sang Safari (tránh tràn RAM iOS) và hiện thanh 1 chạm `#pwa-share-ready-bar` (*Lưu vào Ảnh iPhone*) khi hết hạn user gesture sau `await fetch()`.
+> **Cập nhật lần cuối:** 2026-12-28 · **Thay Mặt Model 3D / AI (`ai_face_3d` Local ONNX) + Vá HDR AE Tonemap + Vá Tên `Dẫn A/B` (`cue_version: 78`)**: Tích hợp `scripts/face_swap_3d.py` (chạy `inswapper_128_fp16.onnx` + `w600k_r50.onnx` trong `03_voice_clone/model/face_swap/` ngoài Git + YuNet 5-point landmarks, 0 dependency `insightface`), kèm 4 gương mặt mẫu 3D sạch tại `scripts/webapp/static/face_models/` (`pixar_girl_sweet`, `pixar_girl_chic`, `anime_girl_cute`, `pixar_boy_cool`); thêm lựa chọn `✨ Thay mặt Model 3D / AI` ngay trong Modal Auto & Tab 1 (giữ đúng từng người tick trong `faces.json`, góc nghiêng gắt tự fallback Gaussian blur). Vá lỗi cháy màu HDR HLG trên AE cutouts bằng FFmpeg `tonemap=hable` (`bt709`) và sửa fallback tên `speaker_a_name`/`speaker_b_name` trước `"Dẫn A/B"` ở chế độ `by_chapter`.
+
+---
+
+## Thay Mặt Model 3D / AI (`ai_face_3d`) + Vá HDR AE + Vá Tên `by_chapter` (`cue_version: 78`)
+
+- `scripts/face_swap_3d.py` + `scripts/webapp/static/face_models/*.jpg`: engine thay mặt ONNX local + 4 mẫu 3D (`512×512`). Model weights (`inswapper_128_fp16.onnx`, `w600k_r50.onnx`, `emap.npy`, `source_emb_*.npy`) đặt tại `03_voice_clone/model/face_swap/` (không commit).
+- `scripts/face_privacy.py`, `scripts/webapp/app.py`, `scripts/webapp/static/index.html`: hỗ trợ `style="ai_face_3d"` và `face_model` xuyên suốt `config`, UI Modal, Tab 1, `req` và queue; tăng `cue_version: 77 → 78`.
+- `scripts/ae_motion_fx.py`: `_is_hdr_video()` + `_read_video_frame_rgb_hdr_ffmpeg()` (`tonemap=hable` → `bt709`).
+- `scripts/longform_vlog.py`: `render_vlog_remotion_overlays()` đọc `vd.get("speaker_a_name")` / `chapter_script.get("speaker_a_name")` trước fallback `"Dẫn A/B"`.
 
 ---
 

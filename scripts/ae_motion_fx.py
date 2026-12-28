@@ -97,10 +97,76 @@ def _get_face_cascade() -> Any:
     return _FACE_CASCADE_CACHE
 
 
+_HDR_CACHE: dict[str, bool] = {}
+
+
+def _is_hdr_video(abs_path: str) -> bool:
+    """Detect 10-bit HLG/PQ/BT.2020 HDR clips (e.g. iPhone IMG_*.MOV) via cached ffprobe."""
+    key = str(abs_path or "")
+    if key in _HDR_CACHE:
+        return _HDR_CACHE[key]
+    is_hdr = False
+    try:
+        import subprocess
+        import shutil
+
+        ffprobe = shutil.which("ffprobe") or "ffprobe"
+        res = subprocess.run(
+            [
+                ffprobe, "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=pix_fmt,color_transfer,color_primaries",
+                "-of", "default=noprint_wrappers=1:nokey=1", key,
+            ],
+            capture_output=True, text=True, timeout=6,
+        )
+        txt = (res.stdout or "").lower()
+        if any(tok in txt for tok in ("arib-std-b67", "smpte2084", "bt2020", "p010", "10le")):
+            is_hdr = True
+    except Exception:
+        is_hdr = False
+    _HDR_CACHE[key] = is_hdr
+    return is_hdr
+
+
+def _read_video_frame_rgb_hdr_ffmpeg(abs_path: str, time_sec: float, max_dim: int = 1280) -> Any | None:
+    """Extract a single HDR->SDR Hable-tonemapped RGB frame using FFmpeg so AE cutouts match BT.709 video."""
+    try:
+        import io
+        import shutil
+        import subprocess
+        from PIL import Image
+        import numpy as np
+
+        ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
+        vf = (
+            "zscale=t=linear:npl=100,format=gbrpf32le,tonemap=hable:desat=0,"
+            "zscale=p=bt709:t=bt709:m=bt709:r=tv,format=rgb24,"
+            f"scale='min({max_dim},iw)':'min({max_dim},ih)':force_original_aspect_ratio=decrease"
+        )
+        res = subprocess.run(
+            [
+                ffmpeg, "-hide_banner", "-loglevel", "error",
+                "-ss", f"{max(0.0, float(time_sec)):.3f}", "-i", str(abs_path),
+                "-frames:v", "1", "-vf", vf, "-f", "image2pipe", "-vcodec", "png", "pipe:1",
+            ],
+            capture_output=True, timeout=12,
+        )
+        if res.returncode == 0 and res.stdout:
+            im = Image.open(io.BytesIO(res.stdout)).convert("RGB")
+            return np.asarray(im, dtype=np.uint8)
+    except Exception:
+        pass
+    return None
+
+
 def _read_video_frame_rgb(abs_path: str, time_sec: float, max_dim: int = 1280) -> Any | None:
-    """Decode a single BGR->RGB frame at time_sec using OpenCV, scaled to max_dim."""
+    """Decode a single BGR->RGB frame at time_sec (HDR HLG/PQ tonemapped via FFmpeg, SDR via OpenCV)."""
     if not abs_path or not Path(abs_path).is_file():
         return None
+    if _is_hdr_video(abs_path):
+        hdr_rgb = _read_video_frame_rgb_hdr_ffmpeg(abs_path, time_sec, max_dim=max_dim)
+        if hdr_rgb is not None:
+            return hdr_rgb
     try:
         import cv2
 

@@ -1516,6 +1516,7 @@ class OneClickPipelineReq(BaseModel):
     face_blur_mode: str = "blur_selected"
     face_blur_style: str = "emoji"
     face_blur_icon: str = "random_person"
+    face_blur_model: str = "pixar_girl_sweet"
     face_blur_padding: float = 1.25
     face_blur_hold_sec: float = 0.65
     face_blur_ids: list[str] = Field(default_factory=list)
@@ -6727,6 +6728,7 @@ def _req_face_privacy_dict(req: OneClickPipelineReq) -> dict[str, Any]:
         "mode": str(getattr(req, "face_blur_mode", "blur_selected") or "blur_selected"),
         "style": str(getattr(req, "face_blur_style", "emoji") or "emoji"),
         "icon": str(getattr(req, "face_blur_icon", "random_person") or "random_person"),
+        "face_model": str(getattr(req, "face_blur_model", "pixar_girl_sweet") or "pixar_girl_sweet"),
         "padding": float(getattr(req, "face_blur_padding", 1.25) or 1.25),
         "hold_sec": float(getattr(req, "face_blur_hold_sec", 0.65) or 0.65),
         "selected_face_ids": list(getattr(req, "face_blur_ids", None) or []),
@@ -12953,7 +12955,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 77, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 78, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "enable_extra_overlays": bool(req.enable_extra_overlays),
             "enable_channel_hud": bool(req.enable_channel_hud),
             "disable_photo_cards": bool(getattr(req, "disable_photo_cards", False)),
@@ -13500,6 +13502,7 @@ def _execute_longform_vlog_pipeline(
                 "face_blur_mode": str(fp_cfg.get("mode") or ""),
                 "face_blur_style": str(fp_cfg.get("style") or ""),
                 "face_blur_icon": str(fp_cfg.get("icon") or "random_person"),
+                "face_blur_model": str(fp_cfg.get("face_model") or "pixar_girl_sweet"),
                 "face_blur_padding": float(fp_cfg.get("padding") or 1.25),
                 "face_blur_hold_sec": float(fp_cfg.get("hold_sec") or 0.65),
                 "face_blur_ids": list(fp_cfg.get("selected_face_ids") or []),
@@ -14658,7 +14661,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
-            "face_blur_mode", "face_blur_style", "face_blur_icon", "plate_blur_mode", "plate_blur_style",
+            "face_blur_mode", "face_blur_style", "face_blur_icon", "face_blur_model", "plate_blur_mode", "plate_blur_style",
             "overview_hook_text", "overview_hook_style", "opening_catchphrase", "overview_mode", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
             "trailer_hook_for_project_id",
             "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
@@ -18233,6 +18236,7 @@ def api_load_output_full_config(project_id: str = Query(...), output_name: str =
         merged["face_blur_mode"] = str(fp_eff.get("mode") or merged.get("face_blur_mode") or "blur_selected")
         merged["face_blur_style"] = str(fp_eff.get("style") or merged.get("face_blur_style") or "emoji")
         merged["face_blur_icon"] = str(fp_eff.get("icon") or merged.get("face_blur_icon") or "random_person")
+        merged["face_blur_model"] = str(fp_eff.get("face_model") or merged.get("face_blur_model") or "pixar_girl_sweet")
         merged["face_blur_padding"] = float(fp_eff.get("padding") or merged.get("face_blur_padding") or 1.25)
         merged["face_blur_hold_sec"] = float(fp_eff.get("hold_sec") or merged.get("face_blur_hold_sec") or 0.65)
         if isinstance(fp_eff.get("selected_face_ids"), list):

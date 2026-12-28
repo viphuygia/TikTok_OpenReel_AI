@@ -10878,9 +10878,15 @@ def render_vlog_remotion_overlays(
             d_cast = chapter_script.get("dialogue_cast") if isinstance(chapter_script.get("dialogue_cast"), dict) else {}
             cast_a = d_cast.get("A") if isinstance(d_cast.get("A"), dict) else {}
             cast_b = d_cast.get("B") if isinstance(d_cast.get("B"), dict) else {}
-            name_a = _display_speaker_name(cast_a.get("name"), fallback="Dẫn A")
+            name_a = _display_speaker_name(
+                cast_a.get("name") or vd.get("speaker_a_name") or chapter_script.get("speaker_a_name"),
+                fallback="Dẫn A",
+            )
             emoji_a = str(cast_a.get("emoji") or "🎙️").strip()[:4] or "🎙️"
-            name_b = _display_speaker_name(cast_b.get("name"), fallback="Dẫn B")
+            name_b = _display_speaker_name(
+                cast_b.get("name") or vd.get("speaker_b_name") or chapter_script.get("speaker_b_name"),
+                fallback="Dẫn B",
+            )
             emoji_b = str(cast_b.get("emoji") or "✨").strip()[:4] or "✨"
             stem_a, stem_b = _pick_speaker_lottie_pair(
                 f"{chapter_script.get('video_title') or ''}|{name_a}|{name_b}|{channel_name}"

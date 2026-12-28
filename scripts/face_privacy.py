@@ -83,8 +83,9 @@ ANIMAL_EMOJI_KEYS: list[str] = [
 DEFAULT_FACE_PRIVACY_CONFIG: dict[str, Any] = {
     "enabled": False,
     "mode": "blur_selected",  # "blur_selected" | "keep_selected"
-    "style": "emoji",         # "gaussian" | "pixelate" | "emoji"
+    "style": "emoji",         # "gaussian" | "pixelate" | "emoji" | "ai_face_3d"
     "icon": "random_person",  # key in FACE_EMOJI_CATALOG or "random_person" | "random_animal"
+    "face_model": "pixar_girl_sweet",  # key in face_swap_3d.FACE_MODEL_CATALOG
     "padding": 1.25,
     "hold_sec": 0.65,
     "selected_face_ids": [],
@@ -119,6 +120,11 @@ def release_privacy_models() -> None:
         _EMOJI_BGRA_CACHE = None
         _EMOJI_ICON_CACHE.clear()
         _EMOJI_FRAMES_CACHE.clear()
+    try:
+        import face_swap_3d as _fs3d
+        _fs3d.release_face_swap_cache()
+    except Exception:
+        pass
     try:
         import gc
         gc.collect()
@@ -975,11 +981,14 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     if mode not in ("blur_selected", "keep_selected"):
         mode = "blur_selected"
     style = str(raw.get("style") or "emoji").strip()
-    if style not in ("gaussian", "pixelate", "emoji"):
+    if style not in ("gaussian", "pixelate", "emoji", "ai_face_3d"):
         style = "emoji"
     icon = str(raw.get("icon") or "random_person").strip()
     if icon not in ("random_person", "random_animal") and icon not in FACE_EMOJI_CATALOG:
         icon = "random_person"
+    face_model = str(raw.get("face_model") or "pixar_girl_sweet").strip()
+    if face_model not in ("pixar_girl_sweet", "pixar_girl_chic", "anime_girl_cute", "pixar_boy_cool"):
+        face_model = "pixar_girl_sweet"
     try:
         padding = float(raw.get("padding") or 1.25)
     except (TypeError, ValueError):
@@ -1038,6 +1047,7 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "mode": mode,
         "style": style,
         "icon": icon,
+        "face_model": face_model,
         "padding": padding,
         "hold_sec": hold_sec,
         "selected_face_ids": sel_ids,
@@ -2027,6 +2037,7 @@ def _apply_roi_mask(
     style: str,
     frame_idx: int = 0,
     fps: float = 30.0,
+    face_model: str = "pixar_girl_sweet",
 ) -> None:
     fh, fw = frame.shape[:2]
 
@@ -2083,6 +2094,15 @@ def _apply_roi_mask(
             frame[fy1:fy2, fx1:fx2] = np.clip(blended, 0, 255).astype(np.uint8)
             continue
 
+        if style == "ai_face_3d":
+            try:
+                import face_swap_3d as _fs3d
+                if _fs3d.swap_face_in_roi(cv2, frame, (x1c, y1c, x2c, y2c), model_id=face_model):
+                    continue
+            except Exception:
+                pass
+            # Fallback cleanly to smooth Gaussian blur if profile >75 deg or swap fails (never leak real face)
+
         roi = frame[y1c:y2c, x1c:x2c]
         if style == "pixelate":
             pw = max(6, min(14, rw // 12))
@@ -2126,6 +2146,15 @@ def _apply_plate_mask(
         rh = y2c - y1c
         if rw < 8 or rh < 6:
             continue
+
+        if style == "ai_face_3d":
+            try:
+                import face_swap_3d as _fs3d
+                if _fs3d.swap_face_in_roi(cv2, frame, (x1c, y1c, x2c, y2c), model_id=face_model):
+                    continue
+            except Exception:
+                pass
+            # Fallback cleanly to smooth Gaussian blur if profile >75 deg or swap fails (never leak real face)
 
         roi = frame[y1c:y2c, x1c:x2c]
         if plate_style == "solid":
@@ -2582,6 +2611,8 @@ def apply_face_privacy_to_clip(
             merged_raw["style"] = override_cfg["face_blur_style"]
         if "face_blur_icon" in override_cfg:
             merged_raw["icon"] = override_cfg["face_blur_icon"]
+        if "face_blur_model" in override_cfg:
+            merged_raw["face_model"] = override_cfg["face_blur_model"]
         if "face_blur_padding" in override_cfg:
             merged_raw["padding"] = override_cfg["face_blur_padding"]
         if "face_blur_hold_sec" in override_cfg:
@@ -2595,6 +2626,7 @@ def apply_face_privacy_to_clip(
             "mode",
             "style",
             "icon",
+            "face_model",
             "padding",
             "hold_sec",
             "selected_face_ids",
@@ -2615,6 +2647,7 @@ def apply_face_privacy_to_clip(
 
     mode = "keep_selected" if force_blur_all else cfg["mode"]
     style = cfg["style"]
+    face_model = str(cfg.get("face_model") or "pixar_girl_sweet")
     padding = float(cfg["padding"])
     hold_sec = float(cfg["hold_sec"])
     plate_mode = cfg["plate_blur_mode"]
@@ -2872,7 +2905,7 @@ def apply_face_privacy_to_clip(
                 frame = cv2.resize(frame, (orig_w, orig_h), interpolation=cv2.INTER_LINEAR)
             boxes = frame_boxes.get(fi)
             if boxes:
-                _apply_roi_mask(cv2, frame, boxes, style, frame_idx=fi, fps=_out_fps)
+                _apply_roi_mask(cv2, frame, boxes, style, frame_idx=fi, fps=_out_fps, face_model=face_model)
             pboxes = plate_frame_boxes.get(fi)
             if pboxes:
                 _apply_plate_mask(cv2, frame, pboxes, plate_style)

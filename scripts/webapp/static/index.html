@@ -1624,6 +1624,7 @@
                       <option value="gaussian">💧 Làm mờ mịn (Gaussian)</option>
                       <option value="pixelate">🧱 Ô vuông (Mosaic)</option>
                       <option value="emoji" selected>😎 Dán Sticker Emoji</option>
+                      <option value="ai_face_3d">✨ Thay mặt Model 3D / AI (Đẹp cho nữ)</option>
                     </select>
                   </div>
                   <div>
@@ -1642,6 +1643,19 @@
                       <option value="1.5">🧱 Rất kỹ (1.5s)</option>
                     </select>
                   </div>
+                </div>
+                <div id="wrap-face-blur-model" class="hidden rounded-lg bg-zinc-900/80 border border-fuchsia-500/40 p-2 space-y-1.5">
+                  <label class="block text-[10px] text-fuchsia-200 font-medium">✨ Chọn gương mặt Model 3D / AI thay thế (chạy local ONNX)</label>
+                  <div class="flex items-center gap-2">
+                    <img id="face-blur-model-preview" src="/static/face_models/pixar_girl_sweet.jpg" alt="Mẫu 3D" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
+                    <select id="face-blur-model" onchange="onFaceBlurOptionChange()" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
+                      <option value="pixar_girl_sweet">🌸 Nữ 3D Ngọt Ngào (Pixar)</option>
+                      <option value="pixar_girl_chic">💄 Nữ 3D Sang Chảnh (Model)</option>
+                      <option value="anime_girl_cute">🎀 Nữ 3D Anime Dễ Thương</option>
+                      <option value="pixar_boy_cool">🧢 Nam 3D Lịch Lãm (Pixar)</option>
+                    </select>
+                  </div>
+                  <p class="text-[10px] text-zinc-400">Giữ nguyên tóc thật, góc mặt &amp; biểu cảm — góc nghiêng quá gắt tự fallback làm mờ mịn.</p>
                 </div>
                 <div id="wrap-face-blur-icon" class="rounded-lg bg-zinc-900/80 border border-amber-500/35 p-2 space-y-1">
                   <label class="block text-[10px] text-amber-200 font-medium">🎭 Sticker / Thú cưng động che mặt (Noto Animated 512px)</label>
@@ -2892,6 +2906,7 @@
                     <option value="gaussian">💧 Làm mờ mịn (Gaussian)</option>
                     <option value="pixelate">🧱 Ô vuông (Mosaic)</option>
                     <option value="emoji" selected>😎 Dán Sticker Emoji</option>
+                    <option value="ai_face_3d">✨ Thay mặt Model 3D / AI (Đẹp cho nữ)</option>
                   </select>
                 </div>
                 <div>
@@ -2912,6 +2927,18 @@
                 </div>
               </div>
 
+              <div id="wrap-tab1-face-model" class="hidden rounded-lg bg-zinc-900/80 border border-fuchsia-500/40 p-2 space-y-1.5">
+                <label class="block text-[10px] text-fuchsia-200 font-medium">✨ Chọn gương mặt Model 3D / AI thay thế (chạy local ONNX)</label>
+                <div class="flex items-center gap-2">
+                  <img id="tab1-face-model-preview" src="/static/face_models/pixar_girl_sweet.jpg" alt="Mẫu 3D" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
+                  <select id="tab1-face-model" onchange="onTab1FaceConfigChange()" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
+                    <option value="pixar_girl_sweet">🌸 Nữ 3D Ngọt Ngào (Pixar)</option>
+                    <option value="pixar_girl_chic">💄 Nữ 3D Sang Chảnh (Model)</option>
+                    <option value="anime_girl_cute">🎀 Nữ 3D Anime Dễ Thương</option>
+                    <option value="pixar_boy_cool">🧢 Nam 3D Lịch Lãm (Pixar)</option>
+                  </select>
+                </div>
+              </div>
               <div id="wrap-tab1-face-icon" class="rounded-lg bg-zinc-900/80 border border-amber-500/35 p-2 space-y-1">
                 <label class="block text-[10px] text-amber-200 font-medium">🎭 Sticker / Thú cưng động che mặt (Noto Animated 512px)</label>
                 <select id="tab1-face-icon" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
@@ -12805,6 +12832,7 @@
         face_blur_mode: document.getElementById('face-blur-mode')?.value || 'blur_selected',
         face_blur_style: document.getElementById('face-blur-style')?.value || 'emoji',
         face_blur_icon: document.getElementById('face-blur-icon')?.value || 'random_person',
+        face_blur_model: document.getElementById('face-blur-model')?.value || 'pixar_girl_sweet',
         face_blur_padding: parseFloat(document.getElementById('face-blur-padding')?.value || '1.25') || 1.25,
         face_blur_hold_sec: parseFloat(document.getElementById('face-blur-hold-sec')?.value || '0.65') || 0.65,
         face_blur_ids: Array.isArray(state.currentFaceBlurIds) ? [...state.currentFaceBlurIds] : [],
@@ -12988,6 +13016,7 @@
       setVal('face-blur-mode', cfg.face_blur_mode || 'blur_selected');
       setVal('face-blur-style', cfg.face_blur_style || 'emoji');
       setVal('face-blur-icon', cfg.face_blur_icon || 'random_person');
+      setVal('face-blur-model', cfg.face_blur_model || 'pixar_girl_sweet');
       setVal('face-blur-padding', String(cfg.face_blur_padding || '1.25'));
       setVal('face-blur-hold-sec', String(cfg.face_blur_hold_sec || '0.65'));
       state.currentFaceBlurIds = Array.isArray(cfg.face_blur_ids) ? [...cfg.face_blur_ids] : [];
@@ -17913,6 +17942,11 @@
       const style = document.getElementById('face-blur-style')?.value || 'emoji';
       const wrap = document.getElementById('wrap-face-blur-icon');
       if (wrap) wrap.classList.toggle('hidden', style !== 'emoji');
+      const mWrap = document.getElementById('wrap-face-blur-model');
+      if (mWrap) mWrap.classList.toggle('hidden', style !== 'ai_face_3d');
+      const mVal = document.getElementById('face-blur-model')?.value || 'pixar_girl_sweet';
+      const mPrev = document.getElementById('face-blur-model-preview');
+      if (mPrev) mPrev.src = `/static/face_models/${encodeURIComponent(mVal)}.jpg`;
       const plateOn = !!document.getElementById('chk-plate-blur-enabled')?.checked;
       const plateMode = document.getElementById('plate-blur-mode')?.value || 'blur_all';
       const plateWrap = document.getElementById('wrap-plate-blur-style');
@@ -17970,6 +18004,7 @@
         state.projConfigMap[pid].face_blur_mode = cfg.mode || 'blur_selected';
         state.projConfigMap[pid].face_blur_style = cfg.style || 'emoji';
         state.projConfigMap[pid].face_blur_icon = cfg.icon || 'random_person';
+        state.projConfigMap[pid].face_blur_model = cfg.face_model || 'pixar_girl_sweet';
         state.projConfigMap[pid].face_blur_padding = Number(cfg.padding || 1.25) || 1.25;
         state.projConfigMap[pid].face_blur_hold_sec = Number(cfg.hold_sec || 0.65) || 0.65;
         state.projConfigMap[pid].plate_blur_mode = cfg.plate_blur_mode || 'blur_all';
@@ -17984,6 +18019,7 @@
       const mEl = document.getElementById('face-blur-mode');
       const sEl = document.getElementById('face-blur-style');
       const iEl = document.getElementById('face-blur-icon');
+      const fmEl = document.getElementById('face-blur-model');
       const pEl = document.getElementById('face-blur-padding');
       const hEl = document.getElementById('face-blur-hold-sec');
       const chkPlate = document.getElementById('chk-plate-blur-enabled');
@@ -17993,6 +18029,7 @@
       if (mEl && c.mode) mEl.value = c.mode;
       if (sEl && c.style) sEl.value = c.style;
       if (iEl && c.icon) iEl.value = c.icon;
+      if (fmEl && c.face_model) fmEl.value = c.face_model;
       if (pEl && c.padding) pEl.value = String(c.padding);
       if (hEl && c.hold_sec) hEl.value = String(c.hold_sec);
       if (chkPlate) chkPlate.checked = !!c.plate_blur_enabled;
@@ -18012,6 +18049,7 @@
         mode: document.getElementById('face-blur-mode')?.value || 'blur_selected',
         style: document.getElementById('face-blur-style')?.value || 'emoji',
         icon: document.getElementById('face-blur-icon')?.value || 'random_person',
+        face_model: document.getElementById('face-blur-model')?.value || 'pixar_girl_sweet',
         padding: parseFloat(document.getElementById('face-blur-padding')?.value || '1.25') || 1.25,
         hold_sec: parseFloat(document.getElementById('face-blur-hold-sec')?.value || '0.65') || 0.65,
         selected_face_ids: Array.isArray(state.currentFaceBlurIds) ? [...state.currentFaceBlurIds] : [],
@@ -18097,6 +18135,7 @@
         mode: document.getElementById('tab1-face-mode')?.value || 'blur_selected',
         style: document.getElementById('tab1-face-style')?.value || 'emoji',
         icon: document.getElementById('tab1-face-icon')?.value || 'random_person',
+        face_model: document.getElementById('tab1-face-model')?.value || 'pixar_girl_sweet',
         padding: parseFloat(document.getElementById('tab1-face-padding')?.value || '1.25') || 1.25,
         hold_sec: parseFloat(document.getElementById('tab1-face-hold-sec')?.value || '0.65') || 0.65,
         selected_face_ids: Array.isArray(prevIds) ? [...prevIds] : [],
@@ -18106,6 +18145,9 @@
         selected_plate_ids: Array.isArray(prevPlateIds) ? [...prevPlateIds] : [],
       };
       document.getElementById('wrap-tab1-face-icon')?.classList.toggle('hidden', cfgObj.style !== 'emoji');
+      document.getElementById('wrap-tab1-face-model')?.classList.toggle('hidden', cfgObj.style !== 'ai_face_3d');
+      const _t1p = document.getElementById('tab1-face-model-preview');
+      if (_t1p) _t1p.src = `/static/face_models/${encodeURIComponent(cfgObj.face_model)}.jpg`;
       document.getElementById('wrap-tab1-plate-style')?.classList.toggle('hidden', !cfgObj.plate_blur_enabled);
       document.getElementById('tab1-plate-panel')?.classList.toggle('hidden', !cfgObj.plate_blur_enabled || cfgObj.plate_blur_mode === 'blur_all');
       saveFacePrivacyConfigObj(pid, cfgObj);
@@ -18390,6 +18432,7 @@
       const mEl = document.getElementById('tab1-face-mode');
       const sEl = document.getElementById('tab1-face-style');
       const iEl = document.getElementById('tab1-face-icon');
+      const fmEl = document.getElementById('tab1-face-model');
       const pEl = document.getElementById('tab1-face-padding');
       const hEl = document.getElementById('tab1-face-hold-sec');
       const chkPlate = document.getElementById('tab1-plate-enabled');
@@ -18399,6 +18442,7 @@
       if (mEl && cfg.mode) mEl.value = cfg.mode;
       if (sEl && cfg.style) sEl.value = cfg.style;
       if (iEl && cfg.icon) iEl.value = cfg.icon;
+      if (fmEl && cfg.face_model) fmEl.value = cfg.face_model;
       if (pEl && cfg.padding) pEl.value = String(cfg.padding);
       if (hEl && cfg.hold_sec) hEl.value = String(cfg.hold_sec);
       if (chkPlate) chkPlate.checked = !!cfg.plate_blur_enabled;
@@ -18407,6 +18451,9 @@
       const curStyle = (sEl?.value || cfg.style || 'emoji');
       const curPlateMode = pmEl?.value || cfg.plate_blur_mode || 'blur_all';
       document.getElementById('wrap-tab1-face-icon')?.classList.toggle('hidden', curStyle !== 'emoji');
+      document.getElementById('wrap-tab1-face-model')?.classList.toggle('hidden', curStyle !== 'ai_face_3d');
+      const _t1cp = document.getElementById('tab1-face-model-preview');
+      if (_t1cp) _t1cp.src = `/static/face_models/${encodeURIComponent(fmEl?.value || cfg.face_model || 'pixar_girl_sweet')}.jpg`;
       document.getElementById('wrap-tab1-plate-style')?.classList.toggle('hidden', !cfg.plate_blur_enabled);
       document.getElementById('tab1-plate-panel')?.classList.toggle('hidden', !cfg.plate_blur_enabled || curPlateMode === 'blur_all');
 
