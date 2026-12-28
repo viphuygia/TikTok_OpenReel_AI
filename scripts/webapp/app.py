@@ -6598,7 +6598,8 @@ def api_longform_generate_script(req: LongformGenScriptReq):
         topic_note=note,
         content_vibe=vibe,
         pacing_preset=pacing,
-        dialogue_mode=bool(settings.get("secondary_voice_preset") and settings.get("dual_voice_mode") == "dialogue"),
+        dialogue_mode=bool(settings.get("secondary_voice_preset") and settings.get("dual_voice_mode") in ("dialogue", "ai_auto")),
+        ai_auto_director=bool(settings.get("secondary_voice_preset") and settings.get("dual_voice_mode") == "ai_auto"),
         dialogue_persona=str(settings.get("dialogue_persona") or ""),
         dialogue_guests=[DialogueGuest.model_validate(row).model_dump()
                          for row in settings.get("dialogue_guests") or []],
@@ -11989,7 +11990,8 @@ def _execute_longform_vlog_pipeline(
                 series_ep_index=series_ep_idx_eff,
                 series_ep_total=series_ep_tot_eff,
                 show_series_badge=show_series_badge_eff,
-                dialogue_mode=bool(_step2_sec_v and _step2_dmode == "dialogue"),
+                dialogue_mode=bool(_step2_sec_v and _step2_dmode in ("dialogue", "ai_auto")),
+                ai_auto_director=bool(_step2_sec_v and _step2_dmode == "ai_auto"),
                 dialogue_persona=_step2_persona,
                 dialogue_guests=guest_cast,
                 dialogue_cast_balance=str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
@@ -12961,7 +12963,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 80, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 81, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "enable_extra_overlays": bool(req.enable_extra_overlays),
             "enable_channel_hud": bool(req.enable_channel_hud),
             "disable_photo_cards": bool(getattr(req, "disable_photo_cards", False)),

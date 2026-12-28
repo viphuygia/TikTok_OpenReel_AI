@@ -15,7 +15,18 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **Chọn Kiểu Che Riêng Từng Người (`face_overrides`) & Vá `_apply_plate_mask` (`cue_version: 80`)**: Cho phép gán kiểu che độc lập cho từng khuôn mặt (`ai_face_3d` từng model, `emoji`, `gaussian`, `pixelate`, hoặc `Mặc định`) ngay trên thẻ từng người trong Modal Auto & Tab 1; xóa nhánh thừa gây `NameError` trong `_apply_plate_mask()`.
+> **Cập nhật lần cuối:** 2026-12-28 · **Zero-Conflict Fit + AI Đạo diễn tự phân vai 2.0 (`ai_auto`) + Đồng bộ nhịp cắt + Gọn UI chia giọng (`cue_version: 81`)**: `schedule_dense()` rút khoảng nghỉ xuống `0.08s` khi chật và nén nhẹ `<= 1.22x` (`_atempo_pcm_24k` + scale `sent_offsets`) thay vì rớt câu `timing_conflict`; nâng cấp `ai_auto` với prompt Showrunner 2.0 + mở khóa `dialogue_guests`, `micro-overlap 0.15s` và highlights; `shot_seconds("linked")` tự kẹp `<= 2.5s` ở `nonstop`/`turbo`; UI chỉ giữ `dialogue` (mặc định) & `ai_auto` (backend vẫn tương thích job cũ).
+
+---
+
+## Zero-Conflict Fit + AI Đạo diễn tự phân vai 2.0 + Đồng bộ nhịp cắt (`cue_version: 81`)
+
+- `scripts/narration_coverage.py`: `schedule_dense(..., allow_squeeze=True)` dùng `turn_gap = 0.08` khi `crowded` và cứu câu bị `rejected` hụt khe `<= 22%` bằng nén nhẹ `<= 1.22x`.
+- `scripts/vlog_cuts.py`: `shot_seconds("linked", profile)` tự kẹp `<= 2.5s` khi `pacing_preset` là `nonstop` hoặc `turbo`.
+- `scripts/longform_vlog.py`: thêm `ai_auto_director` Showrunner 2.0 prompt; mở khóa `ai_auto` dùng chung `dialogue_guests`, `turn_gap`, `micro-overlap 0.15s` và `visual_highlight`; áp `_atempo_pcm_24k` + co giãn `sent_offsets` khi câu bị nén khe.
+- `scripts/webapp/app.py`: truyền `dialogue_mode=in ("dialogue","ai_auto")` và `ai_auto_director=(== "ai_auto")` ở cả 2 điểm gọi `generate_longform_chapter_script()`; tăng `cue_version: 80 → 81`.
+- `scripts/webapp/static/index.html`: gọn `#auto-dual-voice-mode` còn 2 lựa chọn (`dialogue` mặc định & `ai_auto`), chuẩn hóa config cũ sang `dialogue` trên UI nhưng giữ nhãn lịch sử trong `dualModeMap`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 81` và thêm `test_zero_conflict_squeeze_ai_auto_director_and_cut_sync_v81`.
 
 ---
 

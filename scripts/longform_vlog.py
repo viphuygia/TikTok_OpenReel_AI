@@ -4084,6 +4084,7 @@ def generate_longform_chapter_script(
     series_ep_total: int = 0,
     show_series_badge: bool = True,
     dialogue_mode: bool = False,
+    ai_auto_director: bool = False,
     dialogue_persona: str = "",
     speaker_a_name: str = "",
     speaker_b_name: str = "",
@@ -4650,6 +4651,13 @@ def generate_longform_chapter_script(
             "  * BÁM SÁT ĐỔI BỐI CẢNH (CHỐNG TRÔI THOẠI): Đọc kỹ toàn bộ khung hình từ đầu tới cuối chương (nhất là 2 ảnh cuối). Nếu chương chuyển bối cảnh (VD: từ phòng/đêm sang ngoài đường/sáng hôm sau), các lượt cuối BẮT BUỘC xoay sang cảnh mới đó thay vì tiếp tục bình luận cảnh cũ.\n"
             '  * Một người có thể dẫn nhiều lượt liên tiếp. Hai người không nói lặp ý nhau. Đặt mã người nói trong speaker và giữ text chỉ gồm lời đọc.\n'
         )
+        if bool(ai_auto_director):
+            dialogue_rules += (
+                "- CHẾ ĐỘ ĐẠO DIỄN TỰ PHÂN VAI (AI SHOWRUNNER 2.0):\n"
+                "  * Cảnh mở màn / ăn uống / hài / đông vui / cao trào → chủ động bật **tung hứng hỏi–đáp nhanh** (1–2 câu ngắn, đổi vai A ↔ B liên tục để kéo nhịp).\n"
+                "  * Cảnh đường đi / phong cảnh / tâm sự / kết lắng đọng → để **1 nhân vật hợp mood** kể liền mạch 2–3 câu sâu lắng, KHÔNG để người kia chen ngang vô duyên.\n"
+                "  * Chống đơn điệu: đảm bảo cả 2 nhân vật chính đều có đất diễn rõ theo đúng tính cách (không dồn quá ~75% cả video cho 1 giọng).\n"
+            )
         if guests:
             guest_roles = {key: {"name": row["name"], "personality": row.get("personality", "")}
                            for key, row in guests.items()}
@@ -6526,7 +6534,7 @@ def build_longform_voice_and_srt(
         known_voices = {row["id"] for row in _ve.list_free_voice_catalog()["presets"]}
         if any(row["voice_preset"] not in known_voices for row in guests):
             raise ValueError("Giọng khách mời không còn trong Giọng Mẫu.")
-        if len(slot_cfgs) != 2 or len(guests) > 2 or dual_voice_mode != "dialogue":
+        if len(slot_cfgs) != 2 or len(guests) > 2 or dual_voice_mode not in ("dialogue", "ai_auto"):
             raise ValueError("Trò chuyện nhóm cần hai giọng chính khác nhau và tối đa hai khách mời.")
         slot_cfgs.extend(_build_slot_cfg(row["voice_preset"]) for row in guests)
 
@@ -7392,7 +7400,7 @@ def build_longform_voice_and_srt(
             prev_slot_in_ch = cur_slot_c
             if n_c >= 2:
                 is_clustered_reply = (
-                    dmode == "dialogue"
+                    dmode in ("dialogue", "ai_auto")
                     and (b_idx_c % 2 == 1)
                     and not b_info.get("coverage_fill")
                     and (prev_slot_before is not None)
@@ -7417,7 +7425,7 @@ def build_longform_voice_and_srt(
                         # See-then-Say: let the visual shot appear 0.20s before voice starts
                         anchor_t = max(win_st, float(raw_anchor) + 0.20)
                     else:
-                        if dmode == "dialogue":
+                        if dmode in ("dialogue", "ai_auto"):
                             n_pairs = max(1, (n_c + 1) // 2)
                             even_ratio = 0.05 + (float(b_idx_c // 2) / float(n_pairs)) * 0.80
                         else:
@@ -7455,12 +7463,12 @@ def build_longform_voice_and_srt(
                 break
             baseline.append((int(b_info.get("line") or 0), cursor_t, copy_len / float(sr)))
             _, _, _, _, _emo_turn_gap = _resolve_emotion_prosody(str(b_info.get("emotion") or "neutral"))
-            _turn_gap_tail = _emo_turn_gap if dmode == "dialogue" else max(0.40, _emo_turn_gap)
+            _turn_gap_tail = _emo_turn_gap if dmode in ("dialogue", "ai_auto") else max(0.40, _emo_turn_gap)
             _next_blk = ch_blocks[b_idx_c + 1] if (b_idx_c + 1 < len(ch_blocks)) else None
             _diff_spk = _next_blk is not None and int(_next_blk.get("voice_slot") or 0) != cur_slot_c
             _next_words = len(str((_next_blk or {}).get("text") or "").split())
             _cur_dur_s = copy_len / float(sr)
-            if allow_ai_overlap and dmode == "dialogue" and _diff_spk and 1 <= _next_words <= 3 and _cur_dur_s >= 1.2:
+            if allow_ai_overlap and dmode in ("dialogue", "ai_auto") and _diff_spk and 1 <= _next_words <= 3 and _cur_dur_s >= 1.2:
                 # Subtle overlap on short contextual reactions only (never two long sentences).
                 cursor_t += max(0.25, _cur_dur_s - 0.20)
             else:
@@ -7537,7 +7545,7 @@ def build_longform_voice_and_srt(
             # Micro-overlap (0.15s) only for crisp 1–3 word reactions by a DIFFERENT speaker in non-serious contexts
             if (
                 not _is_serious_voice_ctx
-                and dmode == "dialogue"
+                and dmode in ("dialogue", "ai_auto")
                 and _prev_slot_placed != -1
                 and cur_slot_c != _prev_slot_placed
                 and int(b_info.get("word_count") or 99) <= 3
@@ -7545,8 +7553,16 @@ def build_longform_voice_and_srt(
                 and cursor_t >= 0.25
             ):
                 cursor_t = max(0.0, cursor_t - 0.15)
+            # Zero-Conflict Fit: apply gentle atempo squeeze when schedule_dense trimmed a tight turn
+            _orig_pcm_dur = len(b_pcm) / float(sr) if sr > 0 else duration
+            _squeeze_scale = 1.0
+            if duration > 0.3 and _orig_pcm_dur > duration + 0.04:
+                _sq_ratio = min(1.24, _orig_pcm_dur / duration)
+                if _sq_ratio > 1.02:
+                    b_pcm, _ = _atempo_pcm_24k(b_pcm, sr, _sq_ratio, ffmpeg_bin)
+                    _squeeze_scale = (len(b_pcm) / float(sr)) / max(0.05, _orig_pcm_dur)
             st_idx = int(round(cursor_t * sr))
-            copy_len = min(int(round(duration * sr)), len(master_samples) - st_idx)
+            copy_len = min(int(round(duration * sr)), len(b_pcm), len(master_samples) - st_idx)
             en_idx = st_idx + copy_len
             master_samples[st_idx:en_idx] += b_pcm[:copy_len]
             placed_blocks += 1
@@ -7555,20 +7571,20 @@ def build_longform_voice_and_srt(
 
             b_sfx_list = b_info.get("sent_sfx") or []
             for s_i, (s_off_st, s_off_en, s_disp) in enumerate(b_info["sent_offsets"]):
-                abs_st = cursor_t + s_off_st
-                abs_en = min(cursor_t + s_off_en, cursor_t + copy_len / float(sr))
+                abs_st = cursor_t + s_off_st * _squeeze_scale
+                abs_en = min(cursor_t + s_off_en * _squeeze_scale, cursor_t + copy_len / float(sr))
                 if abs_en <= abs_st + 0.15:
                     continue
                 placed_sentences.append((abs_st, abs_en, s_disp))
                 window = [round(abs_st, 2), round(abs_en, 2), int(cur_slot_c)]
                 highlight = b_info.get("visual_highlight")
-                if s_i == 0 and dmode == "dialogue" and highlight in ("reaction", "comeback", "punchline"):
+                if s_i == 0 and dmode in ("dialogue", "ai_auto") and highlight in ("reaction", "comeback", "punchline"):
                     window.append(highlight)
                 speaker_windows.append(window)
                 chap_sent_windows.setdefault(ch_idx, []).append((abs_st, abs_en))
                 if highlight == "punchline" and s_i == len(b_info["sent_offsets"]) - 1:
                     punchlines[ch_idx] = abs_en
-                if (dmode == "dialogue" and s_i == len(b_info["sent_offsets"]) - 1
+                if (dmode in ("dialogue", "ai_auto") and s_i == len(b_info["sent_offsets"]) - 1
                         and highlight in ("reaction", "comeback")):
                     dialogue_reactions.setdefault(ch_idx, (abs_en, highlight))
                 if s_i == 0 and (

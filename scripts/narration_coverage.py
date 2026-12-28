@@ -225,7 +225,7 @@ def voice_rates(blocks):
             for slot, (count, duration) in totals.items() if duration > 0 and slot in (0,1)}
 
 
-def schedule_dense(blocks, baseline, matches, start, end, protected, *, prefer_visual=False):
+def schedule_dense(blocks, baseline, matches, start, end, protected, *, prefer_visual=False, allow_squeeze=True):
     """Pack complete turns in order. Prefer an anchor only if later turns still fit."""
     gaps = free_windows(protected, start, end)
     desired = {line: at for line, at, _ in baseline}
@@ -241,6 +241,7 @@ def schedule_dense(blocks, baseline, matches, start, end, protected, *, prefer_v
                 break
     placed, rejected = [], []
     crowded = len(latest) < len(blocks)
+    turn_gap = 0.08 if crowded else 0.18
     if prefer_visual and not crowded:
         # Reserve room before a visual cue without sacrificing an earlier complete turn.
         earliest = {}
@@ -292,14 +293,41 @@ def schedule_dense(blocks, baseline, matches, start, end, protected, *, prefer_v
         placed.append((line, at, length))
         if match and (at < match["shown_sec"]-.8 or at+length > match["end_sec"]+.3):
             rejected.append(line)
-        cursor = at+length+.18
+        cursor = at+length+turn_gap
+    # Zero-Conflict Fit: rescue rejected turns that miss an available gap by <=22%
+    # via gentle per-turn tempo squeeze (<=1.22x) instead of dropping the line.
+    if allow_squeeze and rejected:
+        placed_lines = {ln for ln, _, _ in placed}
+        occ = [*protected, *((at, at + ln) for _, at, ln in placed)]
+        for block in blocks:
+            line = block["line"]
+            if line in placed_lines:
+                continue
+            length = float(block["duration"])
+            best_gap = None
+            target = desired.get(line, start)
+            for left, right in free_windows(occ, start, end):
+                avail = (right - left) - 0.08
+                if avail > 0.35 and (length / avail) <= 1.22:
+                    cand_at = round(left + 0.04, 3)
+                    cand_len = round(avail, 3)
+                    dist = abs(cand_at - target)
+                    if best_gap is None or dist < best_gap[0]:
+                        best_gap = (dist, cand_at, cand_len)
+            if best_gap is not None:
+                _, cand_at, cand_len = best_gap
+                placed.append((line, cand_at, cand_len))
+                occ.append((cand_at, cand_at + cand_len))
+                placed_lines.add(line)
+                rejected = [r for r in rejected if r != line]
+        placed.sort(key=lambda item: item[1])
     # Consolidate unusable fragments around contextual lines within the same gap.
     # Leave anchored speech and the original order intact.
     for i, (line, at, length) in enumerate(placed):
         if line in matches:
             continue
-        left = max(start, placed[i-1][1] + placed[i-1][2] + .18) if i else start
-        right = placed[i+1][1] - .18 if i+1 < len(placed) else end
+        left = max(start, placed[i-1][1] + placed[i-1][2] + turn_gap) if i else start
+        right = placed[i+1][1] - turn_gap if i+1 < len(placed) else end
         for a, b in gaps:
             if a <= at and at + length <= b + .001:
                 left, right = max(a, left), min(b, right)
@@ -308,7 +336,7 @@ def schedule_dense(blocks, baseline, matches, start, end, protected, *, prefer_v
         if 0 < before < MIN_FILL_SECONDS and 0 <= after < MIN_FILL_SECONDS and before+after >= MIN_FILL_SECONDS:
             placed[i] = (line, left, length)
     if prefer_visual:
-        original = schedule_dense(blocks, baseline, matches, start, end, protected)
+        original = schedule_dense(blocks, baseline, matches, start, end, protected, allow_squeeze=allow_squeeze)
         if len(placed) < len(original[0]) or len(rejected) >= len(original[2]):
             return original
     return placed, sum(abs(at-desired.get(line,at))>.08 for line,at,_ in placed), rejected

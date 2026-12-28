@@ -196,4 +196,9 @@ def align_picture(plan, alignment, matches):
 
 
 def shot_seconds(mode, profile):
-    return {"slow": 7., "balanced": 4.5, "fast": 2.5}.get(mode, float(profile.get("shot_sec") or 6.2))
+    if mode in ("slow", "balanced", "fast"):
+        return {"slow": 7., "balanced": 4.5, "fast": 2.5}[mode]
+    base = float(profile.get("shot_sec") or 6.2)
+    if str(profile.get("pacing_preset") or "").strip().lower() in ("nonstop", "turbo"):
+        return min(2.5, base)
+    return base

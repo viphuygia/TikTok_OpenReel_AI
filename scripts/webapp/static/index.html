@@ -1245,10 +1245,8 @@
               <div id="wrap-dual-voice-mode" class="hidden min-w-0">
                 <label for="auto-dual-voice-mode" class="block text-[11px] text-zinc-200 font-medium mb-1 truncate">🔀 Kiểu chia giọng</label>
                 <select id="auto-dual-voice-mode" onchange="toggleDualVoiceModeUi()" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
-                  <option value="by_chapter" selected>📑 Tuần tự theo Chương (C1 A → C2 B)</option>
-                  <option value="alternate_block">🔁 Xen kẽ từng đoạn (A ↔ B)</option>
-                  <option value="dialogue">💬 Đối thoại / Nhóm (2–4 người hỏi-đáp)</option>
-                  <option value="ai_auto">🤖 AI tự phân vai</option>
+                  <option value="dialogue" selected>💬 Đối thoại tung hứng (2–4 người · Mặc định)</option>
+                  <option value="ai_auto">🎬 AI Đạo diễn tự phân vai (Tung hứng + Kể sâu)</option>
                 </select>
               </div>
               <div id="wrap-expressive-voice-mode" class="hidden min-w-0">
@@ -12826,7 +12824,7 @@
         pause_for_narration_review: isLong && !!document.getElementById('chk-pause-narration-review')?.checked,
         voice_preset: document.getElementById('auto-tts-engine')?.value || 'f5_clone_default',
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
-        dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
+        dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'dialogue',
         dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
         dialogue_guests: readDialogueGuests(),
         dialogue_cast_balance: document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests',
@@ -13000,7 +12998,7 @@
       }
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
       _refreshMissingVoiceWarn(document.getElementById('auto-tts-engine')?.value || '', cfg.secondary_voice_preset || '');
-      setVal('auto-dual-voice-mode', cfg.dual_voice_mode || 'by_chapter');
+      setVal('auto-dual-voice-mode', (cfg.dual_voice_mode === 'ai_auto' || cfg.dual_voice_mode === 'dialogue') ? cfg.dual_voice_mode : 'dialogue');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
       syncRelationshipPresetSelect(cfg.dialogue_persona || '');
       showDialogueGuests(cfg.dialogue_guests || []);
@@ -13169,7 +13167,7 @@
         opening_catchphrase: savedCfg.opening_catchphrase || '',
         voice_preset: savedCfg.voice_preset || '',
         secondary_voice_preset: savedCfg.secondary_voice_preset || '',
-        dual_voice_mode: savedCfg.dual_voice_mode || 'by_chapter',
+        dual_voice_mode: savedCfg.dual_voice_mode || 'dialogue',
         dialogue_cast_balance: savedCfg.dialogue_cast_balance || 'hosts_guests',
         dialogue_persona: savedCfg.dialogue_persona || '',
         speaker_a_name: savedCfg.speaker_a_name || '',
@@ -13296,7 +13294,7 @@
         plate_blur_ids: Array.isArray(targetCfg.plate_blur_ids) ? [...targetCfg.plate_blur_ids] : [],
         voice_preset: targetCfg.voice_preset || '',
         secondary_voice_preset: targetCfg.secondary_voice_preset || '',
-        dual_voice_mode: targetCfg.dual_voice_mode || 'by_chapter',
+        dual_voice_mode: targetCfg.dual_voice_mode || 'dialogue',
         dialogue_cast_balance: targetCfg.dialogue_cast_balance || 'hosts_guests',
         dialogue_persona: targetCfg.dialogue_persona || '',
         dialogue_guests: Array.isArray(targetCfg.dialogue_guests) ? JSON.parse(JSON.stringify(targetCfg.dialogue_guests)) : [],
@@ -14861,7 +14859,7 @@
         edge_voice,
         voice_preset,
         secondary_voice_preset: isLongVlog ? (document.getElementById('auto-secondary-voice')?.value || '') : '',
-        dual_voice_mode: isLongVlog ? (document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter') : 'by_chapter',
+        dual_voice_mode: isLongVlog ? (document.getElementById('auto-dual-voice-mode')?.value || 'dialogue') : 'dialogue',
         dialogue_guests: isLongVlog ? readDialogueGuests() : [],
         dialogue_cast_balance: isLongVlog ? (document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests') : 'hosts_guests',
         dialogue_persona: isLongVlog ? (document.getElementById('auto-dialogue-persona')?.value?.trim() || '') : '',
@@ -15024,7 +15022,7 @@
         opening_catchphrase: document.getElementById('longform-opening-catchphrase')?.value?.trim() || '',
         voice_preset: document.getElementById('auto-tts-engine')?.value || '',
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
-        dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
+        dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'dialogue',
         dialogue_cast_balance: document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests',
         expressive_voice_mode: 'vieneu',
         dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
@@ -19340,9 +19338,9 @@
       };
       const aiSrcTxt = m.ai_source ? (aiSourceMap[m.ai_source] || m.ai_source) : '';
       const aiErrs = Array.isArray(m.ai_errors) ? m.ai_errors.filter(Boolean) : [];
-      const dualModeMap = { dialogue: 'Đối thoại 2 người', by_chapter: 'Xen kẽ theo chương', alternate: 'Xen kẽ từng đoạn' };
+      const dualModeMap = { dialogue: 'Đối thoại tung hứng', ai_auto: 'AI Đạo diễn tự phân vai', by_chapter: 'Xen kẽ theo chương', alternate: 'Xen kẽ từng đoạn', alternate_block: 'Xen kẽ từng đoạn' };
       const secVoiceTxt = m.secondary_voice_preset
-        ? ` + ${m.secondary_voice_preset} (${dualModeMap[m.dual_voice_mode] || m.dual_voice_mode || 'by_chapter'})`
+        ? ` + ${m.secondary_voice_preset} (${dualModeMap[m.dual_voice_mode] || m.dual_voice_mode || 'dialogue'})`
         : '';
       const aiCalls = (m.ai_calls || []).filter(call => call.status !== "cache").map(call => [
         call.provider, call.model, call.effort ? 'Mức suy luận ' + call.effort : '',
@@ -21237,7 +21235,7 @@
         bgm_track: document.getElementById('auto-bgm-track')?.value || '',
         bgm_volume: volume === '' || volume == null ? oldSpec.bgm_volume ?? 0.13 : Number(volume),
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
-        dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'by_chapter',
+        dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'dialogue',
         mute_voice: !!document.getElementById('chk-mute-voice')?.checked,
         chapters_texts: chapters_texts.length ? chapters_texts : null,
         narration_turns: narration_turns.length ? narration_turns : null,
@@ -21261,7 +21259,7 @@
         payload.bgm_volume !== (oldSpec.bgm_volume ?? 0.13) ||
         payload.voice_preset !== (oldSpec.voice_preset || '') || payload.mute_voice !== !!oldSpec.mute_voice ||
         payload.secondary_voice_preset !== (oldSpec.secondary_voice_preset || '') ||
-        payload.dual_voice_mode !== (oldSpec.dual_voice_mode || 'by_chapter');
+        payload.dual_voice_mode !== (oldSpec.dual_voice_mode || 'dialogue');
       if ([audioChanged, fpChanged, bannerChanged, insChanged].filter(Boolean).length > 1) {
         return toast('Hậu kỳ nhanh chỉ áp dụng một nhóm thay đổi mỗi lượt. Lưu từng nhóm thành bản mới hoặc bỏ chọn Hậu kỳ nhanh.', 'warn');
       }
