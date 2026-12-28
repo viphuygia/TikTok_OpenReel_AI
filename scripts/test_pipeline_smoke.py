@@ -2011,6 +2011,10 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('"cue_version": 80', app_src)
         self.assertIn("setFacePersonOverride", ui_src)
         self.assertIn("data-face-override-id", ui_src)
+        self.assertIn("onFaceBrushChange", ui_src)
+        self.assertIn("applyFaceBrushToAllMasked", ui_src)
+        self.assertIn('id="tab1-face-brush"', ui_src)
+        self.assertIn('id="modal-face-brush"', ui_src)
 
         # 1. normalize_face_config keeps valid per-person overrides and drops invalid entries
         cfg = fp.normalize_face_config(
