@@ -3925,6 +3925,21 @@ def _punch_up_comedy_script(
         if has_guests
         else ""
     )
+    draft_ch_stats: list[tuple[int, int, int]] = []
+    for i, ch in enumerate(chapters):
+        if not isinstance(ch, dict):
+            continue
+        blks_s = [b for b in (ch.get("narration_blocks") or []) if isinstance(b, dict) and str(b.get("text") or "").strip()]
+        w_s = sum(len(str(b.get("text") or "").split()) for b in blks_s)
+        draft_ch_stats.append((int(ch.get("index") or (i + 1)), len(blks_s), w_s))
+    orig_total_blocks = sum(s[1] for s in draft_ch_stats)
+    orig_total_words = sum(s[2] for s in draft_ch_stats)
+    min_total_words_req = max(1, int(round(orig_total_words * 0.92)))
+    per_ch_lock_str = ", ".join(
+        f"Ch{ci}: >= {max(2, nb)} lượt / >= {max(12, int(round(nw * 0.92)))} từ"
+        for ci, nb, nw in draft_ch_stats
+    )
+
     banned_list = [str(w).strip() for w in (banned_words or ()) if str(w).strip()]
     banned_line = f"- TỪ CẤM DỰ ÁN: {', '.join(banned_list[:30])}\n" if banned_list else ""
     prompt = (
@@ -3951,7 +3966,7 @@ def _punch_up_comedy_script(
         "- KỸ THUẬT HÀI TIKTOK 2026: Dùng Contrast Humor ('ngoan hiền nhưng bất ổn'), In-Media-Res Hook (ném thẳng vào câu đắt nhất ngay giây 0), và Rule-of-Three Twist (nhắc 2 lần bình thường, lần 3 bẻ lái).\n"
         "- RUNNING GAG & MỒI TIẾNG THẬT: Bám 1 mô-típ hài leo thang xuyên suốt video (không kể nhật ký theo giờ); nếu chương có câu thoại/tiếng cười thật trong clip gốc thì viết 1 câu mồi ngắn trước khi nhường sân cho tiếng thật!\n"
         "- `overview_hook` BẮT BUỘC gọn **8–12 từ** để đọc trọn trong 3.6 giây đầu tiên (không bao giờ bị cắt mất tiếng!).\n"
-        "- NHỊP MẢNG MIẾNG GỌN CHẮC (`7–9` lượt/chương, tổng `16–20` lượt cho 60s để lời AI đạt **78%–88%**, KHÔNG để khoảng lặng 4–5 giây trống thoại): gom thành cụm **tung – hứng – chốt khô** dài **8–14 từ**.\n"
+        f"- KHÓA CỨNG MẬT ĐỘ THOẠI (KHÔNG ĐƯỢC CẮT NGẮN): Bản nháp đang có tổng **{orig_total_blocks} lượt / {orig_total_words} từ**. BẮT BUỘC giữ tối thiểu **{orig_total_blocks} lượt** và **>= {min_total_words_req} từ** ({per_ch_lock_str}). CHỈ được viết lại câu cho mặn và duyên hơn — TUYỆT ĐỐI CẤM gộp, xóa lượt hoặc rút ngắn làm tụt mật độ lời thoại!\n"
         "- CẤU TRÚC CẢM XÚC 'CƯỜI 75% – THẤM 20% – CHỐT DUYÊN 5%' (HEARTFELT COMEDY ARC): 75% đầu cà khịa tung hứng cực mặn; ~20% cuối (nhất là khúc ngồi tâm sự / deep talk / sáng hôm sau nếu có trong bối cảnh) PHẢI có **1–2 câu chân thành, gần gũi** về tình bạn/đồng nghiệp (cả năm chạy deadline quay cuồng, hiếm lắm mới có đêm xả vai ngồi nghe nhau kể chuyện đời); kết bằng **1 câu callback ấm áp pha cười duyên** (KHÔNG sến, KHÔNG văn mẫu).\n"
         + guest_rule
         + "- Đánh dấu điểm rơi hài bằng `delivery` (`\"fast\"` hoặc `\"strong\"`), `sfx_mood` (`\"vine_boom\"`, `\"record_scratch\"`, `\"boing\"`, `\"cricket\"`, `\"sad_trombone\"`, `\"rimshot\"`, `\"bruh_drop\"`, `\"gasp_pop\"`) và `camera_fx: \"punch_zoom\"` cho các câu đắt nhất.\n"
@@ -3980,10 +3995,12 @@ def _punch_up_comedy_script(
         valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill"}
         valid_sfx = {"vine_boom", "record_scratch", "boing", "cricket", "sad_trombone", "rimshot", "bruh_drop", "gasp_pop", "dramatic_boom", "suspense_sting", "whoosh_impact", "camera_shutter", "sparkle_chime", "bubble_pop", "cash_register", "tape_rewind", "notification"}
         valid_cam_fx = {"punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch"}
+        changed_chapters = 0
         for orig_ch, ai_ch in zip(chapters, new_chs):
             if not isinstance(orig_ch, dict) or not isinstance(ai_ch, dict):
                 return False, video_title, overview_hook, chapters
             orig_blocks = [b for b in (orig_ch.get("narration_blocks") or []) if isinstance(b, dict)]
+            orig_ch_words = sum(len(str(b.get("text") or "").split()) for b in orig_blocks)
             orig_fids = {str(b.get("frame_id") or "").strip().upper() for b in orig_blocks if str(b.get("frame_id") or "").strip()}
             orig_fid_offsets = {
                 str(b.get("frame_id") or "").strip().upper(): float(b.get("offset_ratio") or 0.0)
@@ -3994,7 +4011,7 @@ def _punch_up_comedy_script(
             if not isinstance(raw_blks, list) or len(raw_blks) < 2:
                 return False, video_title, overview_hook, chapters
             cleaned_blks: list[dict[str, Any]] = []
-            for bi, rb in enumerate(raw_blks[:16]):
+            for bi, rb in enumerate(raw_blks[:max(24, len(orig_blocks) + 6)]):
                 if not isinstance(rb, dict):
                     continue
                 txt = re.sub(r"\s+", " ", str(rb.get("text") or "")).strip()
@@ -4038,11 +4055,29 @@ def _punch_up_comedy_script(
                 if cfx:
                     item["camera_fx"] = cfx
                 cleaned_blks.append(item)
-            if len(cleaned_blks) < 2:
-                return False, video_title, overview_hook, chapters
+            new_ch_words = sum(len(b["text"].split()) for b in cleaned_blks)
+            if len(cleaned_blks) < 2 or (
+                orig_ch_words >= 25
+                and (new_ch_words < int(orig_ch_words * 0.85) or len(cleaned_blks) < max(2, len(orig_blocks) - 1))
+            ):
+                # Preserve dense original chapter rather than letting punch-up hollow it out
+                merged_chapters.append(dict(orig_ch))
+                continue
             ch_copy = dict(orig_ch)
             ch_copy["narration_blocks"] = cleaned_blks
             merged_chapters.append(ch_copy)
+            changed_chapters += 1
+
+        if changed_chapters == 0:
+            return False, video_title, overview_hook, chapters
+        merged_total_words = sum(
+            len(str(b.get("text") or "").split())
+            for ch in merged_chapters
+            for b in (ch.get("narration_blocks") or [])
+            if isinstance(b, dict)
+        )
+        if orig_total_words >= 60 and merged_total_words < int(orig_total_words * 0.88):
+            return False, video_title, overview_hook, chapters
 
         new_title = _clip_words(str(parsed.get("video_title") or video_title).strip(), 54)
         new_hook = " ".join(str(parsed.get("overview_hook") or overview_hook).strip().split()[:12])
@@ -4053,6 +4088,137 @@ def _punch_up_comedy_script(
         return True, (new_title or video_title), (new_hook or overview_hook), merged_chapters
     except Exception:
         return False, video_title, overview_hook, chapters
+
+
+def _expand_underdense_script(
+    *,
+    chapters: list[dict[str, Any]],
+    budgets: dict[int, dict[str, Any]],
+    dialogue_cast: dict[str, dict[str, str]] | None,
+    content_vibe: str,
+    topic_note: str,
+    text_caller: Any,
+    banned_words: tuple[str, ...] | list[str] = (),
+) -> tuple[bool, list[dict[str, Any]]]:
+    """Universal fail-soft density guard: top up under-dense chapters in nonstop/turbo mode."""
+    if text_caller is None or not chapters or not isinstance(budgets, dict):
+        return False, chapters
+    cast = dialogue_cast if isinstance(dialogue_cast, dict) else {}
+    valid_speakers = {str(k).strip().upper() for k in cast.keys() if str(k).strip()} or {"A", "B"}
+    banned_lower = [str(w).strip().lower() for w in (banned_words or ()) if str(w).strip()]
+
+    under_targets: dict[int, dict[str, Any]] = {}
+    for i, ch in enumerate(chapters):
+        if not isinstance(ch, dict):
+            continue
+        ci = int(ch.get("index") or (i + 1))
+        binfo = budgets.get(ci) or budgets.get(str(ci))
+        if not isinstance(binfo, dict):
+            continue
+        tgt_w = int(binfo.get("target_words") or 0)
+        blks = [b for b in (ch.get("narration_blocks") or []) if isinstance(b, dict) and str(b.get("text") or "").strip()]
+        act_w = sum(len(str(b.get("text") or "").split()) for b in blks)
+        if tgt_w >= 35 and act_w < int(tgt_w * 0.82):
+            under_targets[ci] = {
+                "target_words": tgt_w,
+                "actual_words": act_w,
+                "target_turns": max(len(blks) + 1, int(binfo.get("target_turns") or (len(blks) + 2))),
+                "chapter": ch,
+            }
+    if not under_targets:
+        return False, chapters
+
+    payload_chs = [
+        {
+            "index": ci,
+            "actual_words": meta["actual_words"],
+            "target_words": meta["target_words"],
+            "target_turns": meta["target_turns"],
+            "narration_blocks": [
+                {
+                    "speaker": str(b.get("speaker") or "A").strip().upper(),
+                    "offset_ratio": float(b.get("offset_ratio") or 0.0),
+                    "frame_id": str(b.get("frame_id") or "").strip().upper(),
+                    "emotion": str(b.get("emotion") or "amused").strip().lower(),
+                    "text": str(b.get("text") or "").strip(),
+                }
+                for b in (meta["chapter"].get("narration_blocks") or [])
+                if isinstance(b, dict) and str(b.get("text") or "").strip()
+            ],
+        }
+        for ci, meta in sorted(under_targets.items())
+    ]
+    prompt = (
+        "=== BỔ SUNG MẬT ĐỘ THOẠI (DENSITY GUARD — NONSTOP/TURBO) ===\n"
+        f"Vibe: `{content_vibe}` | Bối cảnh thật (không bịa sự kiện): {str(topic_note or '').strip()[:650]}\n"
+        f"Các chương dưới đây đang bị THƯA thoại so với ngân sách. Hãy GIỮ NGUYÊN ý hay hiện có và **bổ sung thêm các lượt tung hứng/bình luận sắc sảo, ngắn gọn (9–15 từ/lượt)** "
+        "rải đều `offset_ratio` (0.05..0.90) để mỗi chương đạt **92%–105% `target_words`** (tuyệt đối không nhồi văn mẫu rỗng).\n"
+        f"Dàn nhân vật hợp lệ: {', '.join(sorted(valid_speakers))}\n"
+        f"CHƯƠNG CẦN BỔ SUNG:\n{json.dumps(payload_chs, ensure_ascii=False)}\n"
+        'Chỉ trả về 1 JSON object: {"chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.1,"frame_id":"F01","emotion":"amused","text":"..."}]}]}'
+    )
+    try:
+        raw = str(text_caller(prompt) or "").strip()
+        parsed = _extract_json_block(raw) if raw else None
+        ai_chs = parsed.get("chapters") if isinstance(parsed, dict) else None
+        if not isinstance(ai_chs, list):
+            return False, chapters
+        by_idx = {int(c.get("index") or 0): c for c in ai_chs if isinstance(c, dict)}
+        valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill"}
+        updated_any = False
+        out_chapters: list[dict[str, Any]] = []
+        for i, ch in enumerate(chapters):
+            if not isinstance(ch, dict):
+                out_chapters.append(ch)
+                continue
+            ci = int(ch.get("index") or (i + 1))
+            if ci not in under_targets or ci not in by_idx:
+                out_chapters.append(ch)
+                continue
+            meta = under_targets[ci]
+            orig_blocks = [b for b in (ch.get("narration_blocks") or []) if isinstance(b, dict)]
+            orig_fids = {str(b.get("frame_id") or "").strip().upper() for b in orig_blocks if str(b.get("frame_id") or "").strip()}
+            raw_blks = by_idx[ci].get("narration_blocks")
+            if not isinstance(raw_blks, list) or len(raw_blks) < len(orig_blocks):
+                out_chapters.append(ch)
+                continue
+            cleaned: list[dict[str, Any]] = []
+            for bi, rb in enumerate(raw_blks[:max(24, meta["target_turns"] + 4)]):
+                if not isinstance(rb, dict):
+                    continue
+                txt = re.sub(r"\s+", " ", str(rb.get("text") or "")).strip()
+                if not txt or len(txt.split()) < 2:
+                    continue
+                if banned_lower and any(bw in txt.lower() for bw in banned_lower):
+                    continue
+                spk = str(rb.get("speaker") or "A").strip().upper()
+                if spk not in valid_speakers:
+                    spk = sorted(valid_speakers)[bi % len(valid_speakers)]
+                try:
+                    off_r = max(0.0, min(0.95, float(rb.get("offset_ratio") if rb.get("offset_ratio") is not None else (bi / max(1, len(raw_blks))))))
+                except (TypeError, ValueError):
+                    off_r = round(bi / max(1, len(raw_blks)), 2)
+                fid = str(rb.get("frame_id") or "").strip().upper()
+                if fid and fid not in orig_fids:
+                    fid = ""
+                emo_v = str(rb.get("emotion") or "amused").strip().lower()
+                if emo_v not in valid_emotions:
+                    emo_v = "amused"
+                it: dict[str, Any] = {"speaker": spk, "offset_ratio": round(off_r, 3), "text": txt, "emotion": emo_v}
+                if fid:
+                    it["frame_id"] = fid
+                cleaned.append(it)
+            new_w = sum(len(b["text"].split()) for b in cleaned)
+            if new_w > meta["actual_words"] and new_w <= int(meta["target_words"] * 1.25):
+                ch_copy = dict(ch)
+                ch_copy["narration_blocks"] = cleaned
+                out_chapters.append(ch_copy)
+                updated_any = True
+            else:
+                out_chapters.append(ch)
+        return updated_any, (out_chapters if updated_any else chapters)
+    except Exception:
+        return False, chapters
 
 
 def generate_longform_chapter_script(
@@ -5643,6 +5809,34 @@ def generate_longform_chapter_script(
             final_chapters = _pu_chapters
             if "+punchup" not in ai_source:
                 ai_source = f"{ai_source}+punchup"
+
+    if (
+        eff_pacing in ("nonstop", "turbo")
+        and isinstance(locals().get("budgets"), dict)
+        and locals().get("budgets")
+        and parsed_ai is not None
+        and final_chapters
+        and (cli_retry_caller is not None or cli_vision_caller is not None or agy_caller is not None)
+    ):
+        _dg_caller = (
+            (lambda p: str(((cli_retry_caller or cli_vision_caller)(p, ()) or {}).get("response") or ""))
+            if (cli_retry_caller or cli_vision_caller)
+            else agy_caller
+        )
+        _dg_ok, _dg_chapters = _expand_underdense_script(
+            chapters=final_chapters,
+            budgets=locals()["budgets"],
+            dialogue_cast=clean_dialogue_cast if bool(dialogue_mode) else None,
+            content_vibe=str(content_vibe or ""),
+            topic_note=str(topic_note or ""),
+            text_caller=_dg_caller,
+            banned_words=(),
+        )
+        if _dg_ok:
+            final_chapters = _dg_chapters
+            if "+density" not in ai_source:
+                ai_source = f"{ai_source}+density"
+            print(f"[Density Guard v84] Expanded under-dense chapters for {content_vibe} ({eff_pacing})", flush=True)
 
     return {
         "ai_source": ai_source,

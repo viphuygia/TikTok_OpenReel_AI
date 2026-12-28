@@ -15,7 +15,15 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Che Mặt Chống Rớt (Anti-Drop + EMA), Khóa Rò Rỉ Mặt Ở AE Cutouts & 10 Model 3D (`cue_version: 83`)**: Vá rò rỉ mặt thật trên ảnh tĩnh AE (`mask_single_rgb_frame_for_project` truyền vào `extract_subject_popout_assets` qua `face_mask_fn`); nâng quét `960px`/bước `2`/ngưỡng `0.44` + CLAHE fallback + Sticky Whole-Track Consensus + làm mượt hộp EMA 2 chiều + unsharp 3D swap; mở rộng từ 4 lên **10 gương mặt 3D/Anime**.
+> **Cập nhật lần cuối:** 2026-12-29 · **Khóa Mật Độ Thoại Punch-Up & Density Guard `nonstop`/`turbo` (`cue_version: 84`)**: Sửa lỗi `_punch_up_comedy_script()` ép cứng `"tổng 16–20 lượt cho 60s"` làm tụt mật độ lời AI của `pov_comedy` từ `405 từ (82.1%)` xuống `258 từ (54%)`; bổ sung khóa số từ/lượt theo đúng bản nháp (bác bỏ chương bị rút `< 85%` hoặc tổng `< 88%`), và thêm `_expand_underdense_script()` tự bù chương thưa `< 82% target_words` ở `nonstop`/`turbo`.
+
+---
+
+## Khóa Mật Độ Thoại Punch-Up & Density Guard (`cue_version: 84`)
+
+- `scripts/longform_vlog.py`: thay rule cứng `7–9 lượt/chương` trong `_punch_up_comedy_script()` bằng khóa động theo đúng số lượt/từ của bản nháp, nới slice `raw_blks[:max(24, len(orig_blocks)+6)]`, giữ chương gốc nếu AI cắt `< 85%` số từ hoặc hụt `> 1` lượt; thêm `_expand_underdense_script()` tự bù chương thưa `< 82% target_words` cho `nonstop`/`turbo` (`+density`).
+- `scripts/webapp/app.py`: tăng `cue_version: 83 → 84`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 84` và thêm `test_v84_punchup_density_lock_and_underdense_expander`.
 
 ---
 
