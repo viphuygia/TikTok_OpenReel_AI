@@ -12963,7 +12963,15 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 82, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 83, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "face_privacy_ae": {
+                "enabled": bool(getattr(req, "face_blur_enabled", False)),
+                "mode": str(getattr(req, "face_blur_mode", "") or ""),
+                "style": str(getattr(req, "face_blur_style", "") or ""),
+                "model": str(getattr(req, "face_blur_model", "") or ""),
+                "ids": list(getattr(req, "face_blur_ids", None) or []),
+                "overrides": dict(getattr(req, "face_blur_overrides", None) or {}),
+            },
             "enable_extra_overlays": bool(req.enable_extra_overlays),
             "enable_channel_hud": bool(req.enable_channel_hud),
             "disable_photo_cards": bool(getattr(req, "disable_photo_cards", False)),
@@ -13054,6 +13062,8 @@ def _execute_longform_vlog_pipeline(
             raw_speech_pops_stats=raw_pop_stats,
             director_cues=speaker_cues.get("director_cues"),
             director_stats=director_stats,
+            project_root=proj_root,
+            face_privacy_cfg=_req_face_privacy_dict(req),
             photo_cards=eff_photo_cards,
             photo_cards_dir=proj_ws / "photo_cards",
         )
@@ -18744,6 +18754,8 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     speaker_windows=speaker_cues_ins.get("speaker_windows"),
                     caption_sentences=speaker_cues_ins.get("caption_sentences"),
                     speaker_badge_style=speaker_style_ins,
+                    project_root=p_root_ins,
+                    face_privacy_cfg=spec.get("face_privacy_cfg"),
                     cancel_event=PIPELINE_CANCEL_EVENT,
                 )
                 bgm_name_ins = str(spec.get("bgm_track") or "").strip()

@@ -9009,6 +9009,8 @@ def render_vlog_remotion_overlays(
     director_stats: dict[str, Any] | None = None,
     photo_cards: list[dict[str, Any]] | None = None,
     photo_cards_dir: Path | None = None,
+    project_root: Path | None = None,
+    face_privacy_cfg: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
@@ -10267,12 +10269,24 @@ def render_vlog_remotion_overlays(
         try:
             import ae_motion_fx as _ae_fx_mod
             _ae_fx = _ae_fx_mod
+            _ae_face_mask_fn = None
+            _ae_fp_on = bool(project_root is not None and isinstance(face_privacy_cfg, dict) and face_privacy_cfg.get("enabled"))
+            if _ae_fp_on:
+                def _ae_face_mask_fn(rgb_arr: Any) -> Any:
+                    try:
+                        import face_privacy as _fp_ae
+                        return _fp_ae.mask_single_rgb_frame_for_project(
+                            rgb_arr, project_root, override_cfg=face_privacy_cfg,
+                        )
+                    except Exception:
+                        return rgb_arr
             _ae_popouts = _ae_fx.extract_subject_popout_assets(
                 plan, chapter_script, out_dir / "_ae_popouts",
                 max_popouts=_req_popouts, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
                 min_gap_sec=7.0,
                 blocked_windows=_ae_blocked,
                 caption_sentences=caption_sentences,
+                face_mask_fn=_ae_face_mask_fn,
             )
             if _ae_popouts:
                 _ae_pub_dir.mkdir(parents=True, exist_ok=True)
@@ -10800,11 +10814,11 @@ def render_vlog_remotion_overlays(
             print(f"[AE Motion v82 WARN:glitch_whip] {_ae_gw_exc}", flush=True)
 
         print(
-            f"[AE Motion v82] hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
+            f"[AE Motion v83] hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
             f"polaroids={_polaroid_scatters_rendered} film_freezes={_film_freezes_rendered} split_cutouts={_split_cutouts_rendered} "
             f"glitch_whips={_glitch_whips_rendered} flash_compares={_flash_compares_rendered} stat_counters={_stat_counters_rendered} "
             f"spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} lower_thirds={_lower_thirds_rendered} "
-            f"kinetic_quotes={_kinetic_quotes_rendered}",
+            f"kinetic_quotes={_kinetic_quotes_rendered} ae_face_privacy={'ON' if _ae_fp_on else 'OFF'}",
             flush=True,
         )
 

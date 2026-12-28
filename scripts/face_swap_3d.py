@@ -41,9 +41,33 @@ FACE_MODEL_CATALOG: dict[str, dict[str, str]] = {
         "label": "Nữ 3D Anime Dễ Thương",
         "file": "anime_girl_cute.jpg",
     },
+    "pixar_girl_kpop": {
+        "label": "Nữ 3D Idol K-Pop",
+        "file": "pixar_girl_kpop.jpg",
+    },
+    "pixar_girl_princess": {
+        "label": "Nữ 3D Công Chúa",
+        "file": "pixar_girl_princess.jpg",
+    },
+    "pixar_girl_sporty": {
+        "label": "Nữ 3D Năng Động",
+        "file": "pixar_girl_sporty.jpg",
+    },
+    "anime_girl_soft": {
+        "label": "Nữ 3D Anime Dịu Dàng",
+        "file": "anime_girl_soft.jpg",
+    },
     "pixar_boy_cool": {
         "label": "Nam 3D Lịch Lãm (Pixar)",
         "file": "pixar_boy_cool.jpg",
+    },
+    "pixar_boy_prince": {
+        "label": "Nam 3D Soái Ca",
+        "file": "pixar_boy_prince.jpg",
+    },
+    "anime_boy_cool": {
+        "label": "Nam 3D Anime Ngầu",
+        "file": "anime_boy_cool.jpg",
     },
 }
 
@@ -344,8 +368,8 @@ def swap_face_in_roi(
         return False
 
     # Expand search region slightly so YuNet catches all 5 landmarks reliably
-    pad_x = int(round(bw * 0.30))
-    pad_y = int(round(bh * 0.32))
+    pad_x = int(round(bw * 0.36))
+    pad_y = int(round(bh * 0.38))
     rx1 = max(0, x1 - pad_x)
     ry1 = max(0, y1 - pad_y)
     rx2 = min(fw, x2 + pad_x)
@@ -360,13 +384,23 @@ def swap_face_in_roi(
         latent = _get_source_latent(cv2, model_id)
         if latent is None:
             return False
-        kps_roi = _detect_best_kps(cv2, roi, score_thresh=0.45)
+        kps_roi = _detect_best_kps(cv2, roi, score_thresh=0.40)
+        if kps_roi is None:
+            # Stage-2 fallback: CLAHE luminance boost for backlit/HDR/dim faces
+            try:
+                ycrcb = cv2.cvtColor(roi, cv2.COLOR_BGR2YCrCb)
+                clahe = cv2.createCLAHE(clipLimit=2.4, tileGridSize=(6, 6))
+                ycrcb[:, :, 0] = clahe.apply(ycrcb[:, :, 0])
+                roi_boost = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
+                kps_roi = _detect_best_kps(cv2, roi_boost, score_thresh=0.26)
+            except Exception:
+                kps_roi = None
         if kps_roi is None:
             return False
 
-        # Reject extreme side profile (>~75°) where eye distance collapses
+        # Reject extreme side profile (>~80°) where eye distance collapses
         eye_dist = float(np.linalg.norm(kps_roi[0] - kps_roi[1]))
-        if eye_dist < max(6.0, bw * 0.14):
+        if eye_dist < max(5.0, bw * 0.11):
             return False
 
         aligned = _align_crop(cv2, roi, kps_roi, _ARCFACE_DST_128, 128)
@@ -384,6 +418,11 @@ def swap_face_in_roi(
 
     swapped_rgb = np.clip(np.transpose(out_rgb, (1, 2, 0)) * 255.0, 0, 255).astype(np.uint8)
     swapped_bgr = cv2.cvtColor(swapped_rgb, cv2.COLOR_RGB2BGR)
+    # Gentle unsharp mask for crisp 1080p/4K detail
+    try:
+        swapped_bgr = cv2.addWeighted(swapped_bgr, 1.22, cv2.GaussianBlur(swapped_bgr, (0, 0), 1.0), -0.22, 0)
+    except Exception:
+        pass
     swapped_bgr = _soft_color_match(swapped_bgr, crop_128, strength=0.35)
 
     # Inverse warp onto ROI with smooth feathered elliptical face mask

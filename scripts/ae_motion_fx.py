@@ -327,6 +327,7 @@ def extract_subject_popout_assets(
     mode: str = "ai",
     blocked_windows: list[tuple[float, float]] | None = None,
     caption_sentences: list[Any] | None = None,
+    face_mask_fn: Any = None,
 ) -> list[dict[str, Any]]:
     """Extract freeze-frame bg/fg cutout pairs for VlogSubjectPopout (fail-soft).
 
@@ -467,6 +468,13 @@ def extract_subject_popout_assets(
         t_cur = float(cand["timeline_t"])
         if any(abs(t_cur - pt) < min_gap_sec for pt in picked_times):
             continue
+        if callable(face_mask_fn):
+            try:
+                rgb_masked = face_mask_fn(rgb)
+                if rgb_masked is not None and rgb_masked.size == rgb.size:
+                    rgb = rgb_masked
+            except Exception as _fm_exc:
+                log.info("ae_motion_fx: face_mask_fn error at %.2fs: %s", t_cur, _fm_exc)
         try:
             pil_rgb = Image.fromarray(rgb, mode="RGB")
             pil_rgba = pil_rgb.convert("RGBA")

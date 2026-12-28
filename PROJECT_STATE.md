@@ -15,7 +15,17 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **Vá Chữ Bị Đầu Che (`faceCy`), 3 Hiệu Ứng AE Mới & Intro AE Siêu Hook AI (`cue_version: 82`)**: Kiểm toán toàn bộ suite AE (mở rộng phát hiện HDR `dvhe`/`dvh1`, bổ sung `headBlocksTop` theo `faceCy` trên 4 cutout component để chữ không bao giờ bị đầu che), thêm `VlogAePolaroidScatter`, `VlogAeGlitchWhipTitle`, `VlogAeHookIntro` (`overview_mode="ae_hook_intro"`), và cá nhân hóa nhãn `VlogAeStatCounter` theo từng vibe.
+> **Cập nhật lần cuối:** 2026-12-29 · **Che Mặt Chống Rớt (Anti-Drop + EMA), Khóa Rò Rỉ Mặt Ở AE Cutouts & 10 Model 3D (`cue_version: 83`)**: Vá rò rỉ mặt thật trên ảnh tĩnh AE (`mask_single_rgb_frame_for_project` truyền vào `extract_subject_popout_assets` qua `face_mask_fn`); nâng quét `960px`/bước `2`/ngưỡng `0.44` + CLAHE fallback + Sticky Whole-Track Consensus + làm mượt hộp EMA 2 chiều + unsharp 3D swap; mở rộng từ 4 lên **10 gương mặt 3D/Anime**.
+
+---
+
+## Che Mặt Chống Rớt, Khóa Rò Rỉ AE & 10 Model 3D (`cue_version: 83`)
+
+- `scripts/webapp/static/face_models/*.jpg` + `scripts/face_swap_3d.py`: thêm 6 model mới (`pixar_girl_kpop`, `pixar_girl_princess`, `pixar_girl_sporty`, `anime_girl_soft`, `pixar_boy_prince`, `anime_boy_cool`) → tổng **10 model** (đã verify ArcFace `(1, 512)`); thêm CLAHE fallback landmark, nới profile `0.11`, unsharp mask nhẹ.
+- `scripts/face_privacy.py`: `VALID_FACE_MODELS` 10 model; CLAHE fallback trong `_FaceEngine.detect_and_embed()`; quét `960px`, `step=2`, `score_threshold=0.44`, `match_thresh=0.27`; **Sticky Whole-Track Consensus** + **Forward-Backward EMA**; thêm `mask_single_rgb_frame_for_project()`.
+- `scripts/ae_motion_fx.py`, `scripts/longform_vlog.py`, `scripts/webapp/app.py`: nối `face_mask_fn` vào `extract_subject_popout_assets()`, truyền `project_root`/`face_privacy_cfg` vào `render_vlog_remotion_overlays()`, thêm `face_privacy_ae` vào `ov_sig_obj`; tăng `cue_version: 82 → 83`.
+- `scripts/webapp/static/index.html`: đồng bộ đủ 10 model vào `#face-blur-model`, `#tab1-face-model`, `#modal-face-brush`, `#tab1-face-brush`, và `_ovOpts`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 83` & `[AE Motion v83]`, thêm `test_v83_ae_face_privacy_anti_drop_tracking_and_10_models`.
 
 ---
 

@@ -913,13 +913,25 @@ class _FaceEngine:
 
         if self.use_onnx and self.detector is not None and self.recognizer is not None:
             _, faces = self._face_call(bgr_img, score_threshold)
+            eff_score_thresh = score_threshold
+            if (faces is None or len(faces) == 0) and score_threshold <= 0.50:
+                # CLAHE luminance boost fallback for backlit / 10-bit HLG HDR scenes
+                try:
+                    ycrcb = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2YCrCb)
+                    clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
+                    ycrcb[:, :, 0] = clahe.apply(ycrcb[:, :, 0])
+                    boosted = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
+                    eff_score_thresh = max(0.32, score_threshold - 0.08)
+                    _, faces = self._face_call(boosted, eff_score_thresh)
+                except Exception:
+                    pass
             if faces is None or len(faces) == 0:
                 return []
             raw_cands: list[dict[str, Any]] = []
             for row in faces:
                 bx, by, bw, bh = float(row[0]), float(row[1]), float(row[2]), float(row[3])
                 score = float(row[14]) if len(row) > 14 else 0.75
-                if score < score_threshold or bw < min_box_px or bh < min_box_px:
+                if score < eff_score_thresh or bw < min_box_px or bh < min_box_px:
                     continue
                 if bx + bw <= 0 or by + bh <= 0 or bx >= iw or by >= ih:
                     continue
@@ -976,6 +988,20 @@ def _privacy_dir(project_root: Path) -> Path:
     return Path(project_root) / "04_workspace" / "face_privacy"
 
 
+VALID_FACE_MODELS: tuple[str, ...] = (
+    "pixar_girl_sweet",
+    "pixar_girl_chic",
+    "anime_girl_cute",
+    "pixar_girl_kpop",
+    "pixar_girl_princess",
+    "pixar_girl_sporty",
+    "anime_girl_soft",
+    "pixar_boy_cool",
+    "pixar_boy_prince",
+    "anime_boy_cool",
+)
+
+
 def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     raw = cfg if isinstance(cfg, dict) else {}
     mode = str(raw.get("mode") or "blur_selected").strip()
@@ -988,7 +1014,7 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     if icon not in ("random_person", "random_animal") and icon not in FACE_EMOJI_CATALOG:
         icon = "random_person"
     face_model = str(raw.get("face_model") or "pixar_girl_sweet").strip()
-    if face_model not in ("pixar_girl_sweet", "pixar_girl_chic", "anime_girl_cute", "pixar_boy_cool"):
+    if face_model not in VALID_FACE_MODELS:
         face_model = "pixar_girl_sweet"
     try:
         padding = float(raw.get("padding") or 1.25)
@@ -1058,7 +1084,7 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
             if ov_icon and (ov_icon in ("random_person", "random_animal") or ov_icon in FACE_EMOJI_CATALOG):
                 entry["icon"] = ov_icon
             ov_model = str(ov.get("face_model") or "").strip()
-            if ov_model in ("pixar_girl_sweet", "pixar_girl_chic", "anime_girl_cute", "pixar_boy_cool"):
+            if ov_model in VALID_FACE_MODELS:
                 entry["face_model"] = ov_model
             face_overrides[fid_s] = entry
 
@@ -2377,10 +2403,10 @@ def _build_masked_frame_boxes(
     if not keyframes:
         return {}
 
-    sim_thresh = 0.33 if onnx_mode else 0.74
-    strong_thresh = 0.36 if onnx_mode else 0.80
+    sim_thresh = 0.27 if onnx_mode else 0.72
+    strong_thresh = 0.31 if onnx_mode else 0.78
     hold_sec = max(0.15, min(2.5, float(hold_sec or 0.65)))
-    max_gap_frames = max(10, int(round(fps * max(0.80, hold_sec * 1.45))))
+    max_gap_frames = max(16, int(round(fps * max(1.60, hold_sec * 2.5))))
     pad_edge_frames = max(2, int(round(fps * hold_sec)))
 
     # 1. Link detections across keyframes into spatial tracks
@@ -2400,7 +2426,7 @@ def _build_masked_frame_boxes(
                     continue
                 dist = float(np.hypot(dcx - last["cx"], dcy - last["cy"]))
                 ref_size = max(diag, (last["w"] + last["h"]) * 0.5)
-                allowed_dist = ref_size * (1.25 + 0.15 * (f_gap / max(1.0, fps * 0.15)))
+                allowed_dist = ref_size * (1.45 + 0.18 * (f_gap / max(1.0, fps * 0.15)))
                 if dist <= allowed_dist:
                     candidates.append((dist / ref_size, di, ti))
         candidates.sort(key=lambda x: x[0])
@@ -2431,9 +2457,21 @@ def _build_masked_frame_boxes(
         return {}
 
     target_segments: list[list[dict[str, Any]]] = []
-    id_hold_frames = max(10, int(round(fps * max(1.00, hold_sec * 1.75))))
+    id_hold_frames = max(20, int(round(fps * max(2.40, hold_sec * 3.8))))
 
     for trk in spatial_tracks:
+        # Sticky whole-track identity consensus prevents mid-clip mask drops on head turns
+        votes: dict[str, list[float]] = {}
+        for nd in trk:
+            if nd["best_id"] is not None and nd["best_sim"] >= sim_thresh:
+                votes.setdefault(str(nd["best_id"]), []).append(float(nd["best_sim"]))
+        consensus_cid: str | None = None
+        if votes:
+            total_voted = sum(len(vs) for vs in votes.values())
+            top_cid, top_sims = max(votes.items(), key=lambda kv: (len(kv[1]), max(kv[1])))
+            if (max(top_sims) >= strong_thresh or len(top_sims) >= 2) and len(top_sims) >= 0.5 * total_voted:
+                consensus_cid = top_cid
+
         cur_seg: list[dict[str, Any]] = []
         for i, node in enumerate(trk):
             cid = node["best_id"] if (node["best_id"] is not None and node["best_sim"] >= sim_thresh) else None
@@ -2446,6 +2484,8 @@ def _build_masked_frame_boxes(
                         if fdist < best_neighbor_dist:
                             best_neighbor_dist = fdist
                             cid = other["best_id"]
+            if cid is None and consensus_cid is not None:
+                cid = consensus_cid
 
             if mode == "blur_selected":
                 should_mask = bool(cid is not None and cid in selected_ids)
@@ -2507,6 +2547,21 @@ def _build_masked_frame_boxes(
     max_frame_idx = max(0, total_frames - 1) if total_frames > 0 else 10**7
 
     for seg_idx, seg in enumerate(target_segments):
+        # Forward-backward EMA smoothing eliminates box jitter while preserving crisp tracking
+        if len(seg) >= 3:
+            _alpha = 0.52
+            _sm = [dict(n) for n in seg]
+            for _k_s in ("cx", "cy", "w", "h"):
+                _fwd = [float(_sm[0][_k_s])]
+                for _ii in range(1, len(_sm)):
+                    _fwd.append(_alpha * float(_sm[_ii][_k_s]) + (1.0 - _alpha) * _fwd[-1])
+                _bwd = [0.0] * len(_sm)
+                _bwd[-1] = _fwd[-1]
+                for _ii in range(len(_sm) - 2, -1, -1):
+                    _bwd[_ii] = _alpha * _fwd[_ii] + (1.0 - _alpha) * _bwd[_ii + 1]
+                for _ii in range(len(_sm)):
+                    _sm[_ii][_k_s] = _bwd[_ii]
+            seg = _sm
         dom_cid = _dominant_cid(seg)
         ov = (face_overrides or {}).get(dom_cid) if (dom_cid and isinstance(face_overrides, dict)) else None
         seg_style = str((ov or {}).get("style") or default_style)
@@ -2731,7 +2786,7 @@ def apply_face_privacy_to_clip(
         return False
 
     cv2 = face_engine.cv2 if face_engine is not None else _ensure_cv2()
-    match_thresh = (0.33 if face_engine.use_onnx else 0.74) if face_engine is not None else 0.33
+    match_thresh = (0.27 if face_engine.use_onnx else 0.72) if face_engine is not None else 0.27
 
     cap = cv2.VideoCapture(str(clip_path))
     if not cap.isOpened():
@@ -2754,10 +2809,10 @@ def apply_face_privacy_to_clip(
         if orig_w <= 0 or orig_h <= 0:
             return False
 
-        scale = min(1.0, 640.0 / float(max(orig_h, orig_w)))
+        scale = min(1.0, 960.0 / float(max(orig_h, orig_w)))
         sw = max(1, int(round(orig_w * scale)))
         sh = max(1, int(round(orig_h * scale)))
-        step = 3
+        step = 2
         fi = 0
         while True:
             is_sample = (fi % step == 0) or (known_total > 0 and fi == known_total - 1)
@@ -2773,7 +2828,7 @@ def apply_face_privacy_to_clip(
             cur_face_boxes: list[tuple[float, float, float, float]] = []
             if face_active and face_engine is not None:
                 scan_frame = cv2.resize(frame, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else frame
-                dets = face_engine.detect_and_embed(scan_frame, score_threshold=0.58, min_box_px=18)
+                dets = face_engine.detect_and_embed(scan_frame, score_threshold=0.44, min_box_px=14)
                 if dets:
                     kf_list: list[dict[str, Any]] = []
                     for d in dets:
@@ -3138,4 +3193,118 @@ def apply_force_blur_ranges_to_video(
         if tmp_out.exists():
             tmp_out.unlink(missing_ok=True)
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def mask_single_rgb_frame_for_project(
+    rgb_img: np.ndarray,
+    project_root: Path | str,
+    override_cfg: dict[str, Any] | None = None,
+) -> np.ndarray:
+    """Apply project face-privacy masking (3D model / emoji / blur / per-person overrides) to a single RGB still.
+
+    Used by After Effects cutout extraction so AE freeze-frames/popouts never leak a masked person's real face.
+    Fail-soft: returns `rgb_img` unchanged if disabled, no targets selected, or no face clusters exist.
+    """
+    if rgb_img is None or rgb_img.size == 0:
+        return rgb_img
+    p_root = Path(project_root)
+    state = load_face_privacy_state(p_root)
+    merged_raw = {**(state.get("config") or {})}
+    if isinstance(override_cfg, dict):
+        for src_k, dst_k in (
+            ("face_blur_enabled", "enabled"),
+            ("face_blur_mode", "mode"),
+            ("face_blur_style", "style"),
+            ("face_blur_icon", "icon"),
+            ("face_blur_model", "face_model"),
+            ("face_blur_padding", "padding"),
+            ("face_blur_hold_sec", "hold_sec"),
+            ("face_blur_ids", "selected_face_ids"),
+        ):
+            if src_k in override_cfg:
+                merged_raw[dst_k] = override_cfg[src_k]
+        if isinstance(override_cfg.get("face_blur_overrides"), dict):
+            merged_raw["face_overrides"] = dict(override_cfg["face_blur_overrides"])
+        for k in ("enabled", "mode", "style", "icon", "face_model", "face_overrides", "padding", "hold_sec", "selected_face_ids"):
+            if k in override_cfg:
+                merged_raw[k] = override_cfg[k]
+
+    cfg = normalize_face_config(merged_raw)
+    if not bool(cfg.get("enabled")):
+        return rgb_img
+
+    mode = str(cfg.get("mode") or "blur_selected")
+    selected_ids = set(cfg.get("selected_face_ids") or [])
+    if mode == "blur_selected" and not selected_ids:
+        return rgb_img
+
+    cluster_items: list[tuple[str, np.ndarray]] = []
+    for f in state.get("faces") or []:
+        fid = str(f.get("id") or "").strip()
+        emb_list = f.get("embedding")
+        if fid and isinstance(emb_list, list) and emb_list:
+            arr = np.asarray(emb_list, dtype=np.float32)
+            if arr.size > 0:
+                cluster_items.append((fid, _l2_norm(arr)))
+    if mode == "blur_selected" and not cluster_items:
+        return rgb_img
+
+    engine = _FaceEngine()
+    cv2 = engine.cv2
+    bgr = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2BGR).copy()
+    fh, fw = bgr.shape[:2]
+    scale = min(1.0, 960.0 / float(max(fh, fw, 1)))
+    scan_bgr = cv2.resize(bgr, (max(1, int(round(fw * scale))), max(1, int(round(fh * scale)))), interpolation=cv2.INTER_AREA) if scale < 1.0 else bgr
+    dets = engine.detect_and_embed(scan_bgr, score_threshold=0.38, min_box_px=12)
+    if not dets:
+        return rgb_img
+
+    match_thresh = 0.26 if engine.use_onnx else 0.72
+    icon_keys = list(FACE_EMOJI_CATALOG.keys())
+    default_style = str(cfg.get("style") or "emoji")
+    default_model = str(cfg.get("face_model") or "pixar_girl_sweet")
+    default_icon = str(cfg.get("icon") or "random_person")
+    padding = float(cfg.get("padding") or 1.25)
+    ov_map = cfg.get("face_overrides") if isinstance(cfg.get("face_overrides"), dict) else {}
+
+    boxes: list[tuple[Any, ...]] = []
+    for di, d in enumerate(dets):
+        cid, _sim = _match_cluster_id(d["emb"], cluster_items, match_thresh) if cluster_items else (None, -1.0)
+        if mode == "blur_selected":
+            should_mask = bool(cid is not None and cid in selected_ids)
+        else:
+            should_mask = (not selected_ids) or not (cid is not None and cid in selected_ids)
+        if not should_mask:
+            continue
+        bx, by, bw, bh = d["box"]
+        cx = (bx + bw * 0.5) / scale
+        cy = (by + bh * 0.5) / scale
+        ew = (bw / scale) * padding
+        eh = (bh / scale) * padding * 1.06
+        x1 = max(0, int(round(cx - ew * 0.5)))
+        y1 = max(0, int(round(cy - eh * 0.48)))
+        x2 = min(fw, int(round(cx + ew * 0.5)))
+        y2 = min(fh, int(round(cy + eh * 0.52)))
+        if x2 - x1 < 4 or y2 - y1 < 4:
+            continue
+        ov = ov_map.get(cid) if cid else None
+        box_style = str((ov or {}).get("style") or default_style)
+        box_model = str((ov or {}).get("face_model") or default_model)
+        eff_icon = str((ov or {}).get("icon") or default_icon)
+        if eff_icon in ("random_person", "random_animal"):
+            pool = ANIMAL_EMOJI_KEYS if eff_icon == "random_animal" else icon_keys
+            if cid:
+                digits = "".join(ch for ch in cid if ch.isdigit())
+                idx_pick = (int(digits) - 1) if digits else sum(ord(ch) for ch in cid)
+                icon_id = pool[idx_pick % len(pool)]
+            else:
+                icon_id = pool[di % len(pool)]
+        else:
+            icon_id = eff_icon if eff_icon in FACE_EMOJI_CATALOG else "cool"
+        boxes.append((x1, y1, x2, y2, icon_id, box_style, box_model))
+
+    if not boxes:
+        return rgb_img
+    _apply_roi_mask(cv2, bgr, boxes, default_style, frame_idx=0, fps=30.0, face_model=default_model)
+    return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
