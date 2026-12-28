@@ -10361,7 +10361,7 @@ def render_vlog_remotion_overlays(
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
         except Exception as _ae_cut_exc:
-            print(f"[AE Motion v76 WARN:cutouts] {_ae_cut_exc}", flush=True)
+            print(f"[AE Motion v77 WARN:cutouts] {_ae_cut_exc}", flush=True)
 
         # Face-tracked Effects: up to 2× VlogAeSpotlight + 2× face_callout on distinct unblocked clips
         try:
@@ -10432,9 +10432,28 @@ def render_vlog_remotion_overlays(
                             _ae_blocked.append((_ft_st, _ft_st + _ft_dur))
                             _special_blocked.append((_ft_st, _ft_st + _ft_dur))
         except Exception as _ae_ft_exc:
-            print(f"[AE Motion v76 WARN:face_track] {_ae_ft_exc}", flush=True)
+            print(f"[AE Motion v77 WARN:face_track] {_ae_ft_exc}", flush=True)
 
-        # Before/After Flash Compare Wipe (1× on 45s+ clips, ~58%–74%)
+        def _find_free_ae_slot(pref_t: float, dur: float, lo: float, hi: float, blocked: list[tuple[float, float]], buf: float = 0.35) -> float | None:
+            lo_c = max(_fx_lo, lo)
+            hi_c = min(_fx_hi, hi) - dur
+            if hi_c <= lo_c:
+                return None
+            cands = [pref_t]
+            for delta in (1.5, -1.5, 3.0, -3.0, 4.5, -4.5, 6.0, -6.0, 8.0, -8.0, 10.0, -10.0):
+                cands.append(pref_t + delta)
+            t_scan = lo_c
+            while t_scan <= hi_c:
+                cands.append(t_scan)
+                t_scan += 2.0
+            for t_c in cands:
+                if t_c < lo_c or t_c > hi_c:
+                    continue
+                if not any(t_c < b_en + buf and t_c + dur > b_st - buf for b_st, b_en in blocked):
+                    return round(t_c, 2)
+            return None
+
+        # Before/After Flash Compare Wipe (1× on 45s+ clips, ~48%–80%)
         try:
             if total_dur >= 45.0 and len(_ae_popouts) >= 2:
                 _sorted_pp = sorted(_ae_popouts, key=lambda x: float(x.get("at_sec") or 0.0))
@@ -10442,12 +10461,11 @@ def render_vlog_remotion_overlays(
                 _b_src_p, _a_src_p = Path(_pp_bef["bg_path"]), Path(_pp_aft["bg_path"])
                 if _b_src_p.is_file() and _a_src_p.is_file() and _b_src_p != _a_src_p:
                     _fcmp_dur = 1.8
-                    _fcmp_cands = [round(total_dur * r, 2) for r in (0.62, 0.67, 0.58, 0.72)]
-                    for _fcmp_t in _fcmp_cands:
-                        if _fcmp_t < _fx_lo or _fcmp_t + _fcmp_dur > _fx_hi:
-                            continue
-                        if any(_fcmp_t < b_en + 0.5 and _fcmp_t + _fcmp_dur > b_st - 0.5 for b_st, b_en in (_ae_blocked + _special_blocked)):
-                            continue
+                    _fcmp_t = _find_free_ae_slot(
+                        total_dur * 0.62, _fcmp_dur, total_dur * 0.48, total_dur * 0.80,
+                        _ae_blocked + _special_blocked, buf=0.35,
+                    )
+                    if _fcmp_t is not None:
                         _ae_pub_dir.mkdir(parents=True, exist_ok=True)
                         _bef_name, _aft_name = "compare_before.jpg", "compare_after.jpg"
                         shutil.copy2(_b_src_p, _ae_pub_dir / _bef_name)
@@ -10473,24 +10491,25 @@ def render_vlog_remotion_overlays(
                             _flash_compares_rendered += 1
                             _ae_blocked.append((_fcmp_t, _fcmp_t + _fcmp_dur))
                             _special_blocked.append((_fcmp_t, _fcmp_t + _fcmp_dur))
-                        break
         except Exception as _ae_cmp_exc:
-            print(f"[AE Motion v76 WARN:flash_compare] {_ae_cmp_exc}", flush=True)
+            print(f"[AE Motion v77 WARN:flash_compare] {_ae_cmp_exc}", flush=True)
 
         # Animated Viral HUD Stat Ring (1–2× transparent upper-right cards on 45s+ clips)
         try:
             if total_dur >= 45.0:
                 _stat_specs = [
-                    (round(total_dur * 0.28, 2), "ĐỘ LẦY HỘI NÀY", 99, "%", "Tỷ lệ giữ nết: 0%"),
-                    (round(total_dur * 0.70, 2), "ĐỘ CHÁY ĐÊM TIỆC", 100, "%", "Hết nước chấm!"),
+                    (total_dur * 0.28, total_dur * 0.16, total_dur * 0.48, "ĐỘ LẦY HỘI NÀY", 99, "%", "Tỷ lệ giữ nết: 0%"),
+                    (total_dur * 0.70, total_dur * 0.52, total_dur * 0.86, "ĐỘ CHÁY ĐÊM TIỆC", 100, "%", "Hết nước chấm!"),
                 ]
                 _sc_dur = 2.1
-                for _sc_t, _sc_lbl, _sc_val, _sc_suf, _sc_sub in _stat_specs:
+                for _sc_pref, _sc_lo, _sc_hi, _sc_lbl, _sc_val, _sc_suf, _sc_sub in _stat_specs:
                     if _stat_counters_rendered >= 2:
                         break
-                    if _sc_t < _fx_lo or _sc_t + _sc_dur > _fx_hi:
-                        continue
-                    if any(_sc_t < b_en + 0.5 and _sc_t + _sc_dur > b_st - 0.5 for b_st, b_en in (_ae_blocked + _special_blocked)):
+                    _sc_t = _find_free_ae_slot(
+                        _sc_pref, _sc_dur, _sc_lo, _sc_hi,
+                        _ae_blocked + _special_blocked, buf=0.30,
+                    )
+                    if _sc_t is None:
                         continue
                     _b_len = len(overlays)
                     _render_one(
@@ -10512,9 +10531,9 @@ def render_vlog_remotion_overlays(
                         _ae_blocked.append((_sc_t, _sc_t + _sc_dur))
                         _special_blocked.append((_sc_t, _sc_t + _sc_dur))
         except Exception as _ae_stat_exc:
-            print(f"[AE Motion v76 WARN:stat_counter] {_ae_stat_exc}", flush=True)
+            print(f"[AE Motion v77 WARN:stat_counter] {_ae_stat_exc}", flush=True)
 
-        # Pro Cinematic Lower-Third (1–2 transparent editorial cards on 45s+ clips, 30%–75%)
+        # Pro Cinematic Lower-Third (1–2 transparent editorial cards on 45s+ clips, 24%–82%)
         try:
             if total_dur >= 45.0:
                 _lt_cands: list[tuple[float, str, str, str]] = []
@@ -10527,17 +10546,19 @@ def render_vlog_remotion_overlays(
                     _ch_mid = _ch_st + max(3.5, (_ch_en - _ch_st) * 0.35)
                     _ch_t = str(_ch.get("chapter_title") or _ch.get("title") or "").strip()
                     _ch_sub = str(_ch.get("chapter_subtitle") or "").strip()[:56]
-                    if _ch_t and total_dur * 0.30 <= _ch_mid <= total_dur * 0.75:
+                    if _ch_t and total_dur * 0.24 <= _ch_mid <= total_dur * 0.82:
                         _lt_cands.append((round(_ch_mid, 2), f"PHẦN {_ci + 1:02d} · HIGHLIGHT", _ch_t[:42], _ch_sub))
                 if not _lt_cands and total_dur >= 50.0:
                     _lt_cands.append((round(total_dur * 0.50, 2), "BEHIND THE SCENES", "CẢNH ĐẮT GIÁ", "Khoảnh khắc thật không diễn lại được"))
                 _lt_dur = 2.4
-                for _lt_st, _lt_kick, _lt_title, _lt_sub in _lt_cands:
+                for _lt_pref, _lt_kick, _lt_title, _lt_sub in _lt_cands:
                     if _lower_thirds_rendered >= 2:
                         break
-                    if _lt_st < _fx_lo or _lt_st + _lt_dur > _fx_hi:
-                        continue
-                    if any(_lt_st < b_en + 0.5 and _lt_st + _lt_dur > b_st - 0.5 for b_st, b_en in (_ae_blocked + _special_blocked)):
+                    _lt_st = _find_free_ae_slot(
+                        _lt_pref, _lt_dur, total_dur * 0.24, total_dur * 0.82,
+                        _ae_blocked + _special_blocked, buf=0.30,
+                    )
+                    if _lt_st is None:
                         continue
                     _b_len = len(overlays)
                     _render_one(
@@ -10558,7 +10579,7 @@ def render_vlog_remotion_overlays(
                         _ae_blocked.append((_lt_st, _lt_st + _lt_dur))
                         _special_blocked.append((_lt_st, _lt_st + _lt_dur))
         except Exception as _ae_lt_exc:
-            print(f"[AE Motion v76 WARN:lower_third] {_ae_lt_exc}", flush=True)
+            print(f"[AE Motion v77 WARN:lower_third] {_ae_lt_exc}", flush=True)
 
         # Closing Meaning Highlight: Kinetic Quote Slam (68%–94%)
         try:
@@ -10600,10 +10621,10 @@ def render_vlog_remotion_overlays(
                         _special_blocked.append((_qt_st, _qt_st + _qt_dur))
                     break
         except Exception as _ae_q_exc:
-            print(f"[AE Motion v76 WARN:kinetic_quote] {_ae_q_exc}", flush=True)
+            print(f"[AE Motion v77 WARN:kinetic_quote] {_ae_q_exc}", flush=True)
 
         print(
-            f"[AE Motion v76] popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} film_freezes={_film_freezes_rendered} "
+            f"[AE Motion v77] popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} film_freezes={_film_freezes_rendered} "
             f"split_cutouts={_split_cutouts_rendered} flash_compares={_flash_compares_rendered} stat_counters={_stat_counters_rendered} "
             f"spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} lower_thirds={_lower_thirds_rendered} "
             f"kinetic_quotes={_kinetic_quotes_rendered}",
