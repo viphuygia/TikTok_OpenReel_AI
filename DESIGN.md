@@ -89,3 +89,10 @@ Trước khi sửa giao diện, chọn thành phần đang chạy có cùng vai 
 - **Thử lại kết nối** — mô phỏng hai lần trả cùng một lỗi, rồi một lần thành công. Cả hai lần lỗi phải hiện phản hồi riêng và kết quả thành công phải cập nhật cảnh báo. Thử đổi model hoặc nhà cung cấp trong lúc chờ để xác nhận kết quả cũ không bị hiểu nhầm là của lựa chọn mới.
 - **Tác động** — kiểm tra project đích, phạm vi lưu và payload vào hàng đợi. Với thay đổi UX thuần, đối chiếu hành vi xuất video với bản trước.
 - Nếu cần lệch mẫu, nêu rõ lý do và cho xem biến thể trước khi dùng nó ở các màn khác.
+
+## Mobile PWA Standalone (0% ảnh hưởng giao diện PC)
+
+- Trình duyệt PC thông thường không chịu bất kỳ thay đổi bố cục nào (`#pwa-bottom-nav` mặc định `display: none`).
+- Chỉ khi mở từ Màn hình chính điện thoại (`display-mode: standalone` hoặc class `html.pwa-standalone` trên iOS Safari) ở `max-width: 767px`: hiện thanh điều hướng đáy 5 nút (`min-height: 48px`: Nguyên liệu, Kịch bản, Tạo Auto, Kho Video, Làm mới) kèm vùng an toàn `env(safe-area-inset-top/bottom)` và nâng `#toast-box` lên trên thanh đáy.
+- `sw.js` dùng chiến lược network-first cho shell/icon và **bỏ qua hoàn toàn** `/api/*`, mọi đường dẫn video/media và request `Range` để không bao giờ phục vụ trạng thái cũ hay lỗi phát video.
+- Nút preset `#btn-viral-60s-preset` (`🔥 Preset 60s Hook`) đặt gọn trong header nhóm `#longform-config-box` thay vì thanh header chung của `#auto-pipeline-modal` để không cắt tiêu đề trên iPhone.

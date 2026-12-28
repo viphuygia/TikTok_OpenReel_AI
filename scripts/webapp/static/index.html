@@ -2,7 +2,14 @@
 <html lang="vi" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#121216" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="OpenReel AI" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/pwa/apple-touch-icon-180.png" />
   <title>TikTok OpenReel AI — Local Zero-Copy Studio</title>
   <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%236366f1'/%3E%3Cstop offset='100%25' stop-color='%23f43f5e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='system-ui,sans-serif' font-weight='800' font-size='28'%3EOR%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -137,6 +144,52 @@
     #tab8-raw-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .625rem; align-items: start; }
     @container raw-videos (min-width: 58rem) {
       #tab8-raw-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    /* Mobile PWA standalone mode ONLY (0% impact on desktop PC browsers) */
+    #pwa-bottom-nav { display: none; }
+    @media (max-width: 767px) {
+      html.pwa-standalone, html.pwa-standalone body { overscroll-behavior-y: contain; }
+      html.pwa-standalone body { padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); }
+      html.pwa-standalone body > header { padding-top: env(safe-area-inset-top, 0px); }
+      html.pwa-standalone #toast-box { bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px)); right: .75rem; left: .75rem; max-width: none; }
+      html.pwa-standalone #pwa-bottom-nav {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
+        background: rgba(18, 18, 22, 0.96);
+        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        border-top: 1px solid #27272f;
+        padding: .3rem .25rem calc(.3rem + env(safe-area-inset-bottom, 0px));
+        gap: .15rem;
+      }
+      #pwa-bottom-nav .pwa-nav-btn {
+        min-height: 48px; border-radius: .75rem; padding: .25rem .15rem;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .125rem;
+        font-size: 10px; font-weight: 600; color: #a1a1aa; background: transparent; border: 0;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #pwa-bottom-nav .pwa-nav-btn.active { color: #fafafa; background: rgba(99, 102, 241, 0.22); }
+      #pwa-bottom-nav .pwa-nav-btn.pwa-nav-primary {
+        color: #ecfdf5; background: linear-gradient(135deg, #059669, #14b8a6);
+        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
+      }
+      #pwa-bottom-nav .pwa-nav-icon { font-size: 17px; line-height: 1; }
+    }
+    @media (display-mode: standalone) and (max-width: 767px) {
+      html, body { overscroll-behavior-y: contain; }
+      body { padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); }
+      body > header { padding-top: env(safe-area-inset-top, 0px); }
+      #toast-box { bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px)); right: .75rem; left: .75rem; max-width: none; }
+      #pwa-bottom-nav {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
+        background: rgba(18, 18, 22, 0.96);
+        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        border-top: 1px solid #27272f;
+        padding: .3rem .25rem calc(.3rem + env(safe-area-inset-bottom, 0px));
+        gap: .15rem;
+      }
     }
   </style>
 </head>
@@ -511,7 +564,6 @@
           <p class="hidden sm:block text-xs text-zinc-400">Chọn Engine dựng hình (Remotion Classic / Innovation Remotion / HyperFrames) và các tùy chọn trước khi chạy</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button id="btn-viral-60s-preset" type="button" onclick="applyViral60sHookPreset()" title="Mở khóa toàn bộ 1.000+ Sticker động, Photo Cards, SFX hài, Snap-Zoom &amp; chốt 60s siêu hook" class="min-h-11 sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-[11px] font-bold text-zinc-950 shadow-sm whitespace-nowrap"><span class="hidden sm:inline">🔥 Bùng Nổ 60s Hook</span><span class="sm:hidden">🔥 60s Hook</span></button>
           <button id="btn-clear-auto-draft" type="button" onclick="resetAutoModalDraft()" title="Xóa nháp đang lưu tạm trên trình duyệt và nạp lại mặc định" class="hidden min-h-11 sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-rose-950/50 border border-zinc-700 hover:border-rose-500/40 text-[11px] text-amber-200">↺ Xóa nháp</button>
           <button type="button" onclick="closeAutoPipelineModal()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
         </div>
@@ -612,7 +664,10 @@
         <div id="longform-config-box" class="hidden rounded-xl bg-amber-950/20 border border-amber-500/40 p-3.5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-300">🎬 Cấu Hình Vlog (1p · 1p30s · 2–20p)</div>
-            <span id="longform-raw-total" class="text-[11px] text-amber-200/80 mono">Đang quét clip...</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-viral-60s-preset" type="button" onclick="applyViral60sHookPreset()" title="Áp nhanh bộ thông số Vlog 60s siêu hook: nhịp cắt nhanh, Sticker Meme, Photo Cards, SFX (giữ tắt zoom)" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-[11px] font-semibold text-amber-200 transition whitespace-nowrap">🔥 Preset 60s Hook</button>
+              <span id="longform-raw-total" class="text-[11px] text-amber-200/80 mono">Đang quét clip...</span>
+            </div>
           </div>
           <div id="longform-source-warning" hidden role="status" class="rounded-xl border border-amber-500/35 text-amber-200 text-xs p-3 break-all"></div>
           <div class="rounded-lg bg-zinc-950/75 border border-zinc-800 p-2.5 space-y-2">
@@ -5022,6 +5077,9 @@
       document.getElementById(tabId).classList.remove('hidden');
       document.querySelectorAll('.tab-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.tab === tabId);
+      });
+      document.querySelectorAll('#pwa-bottom-nav .pwa-nav-btn[data-pwa-tab]').forEach(b => {
+        b.classList.toggle('active', b.dataset.pwaTab === tabId);
       });
       syncUrlHash(tabId, state.galleryProjectId);
       if (tabId === 'tab1') loadTab1Files();
@@ -12867,6 +12925,7 @@
       setAndFire('longform-duration-sec', '60');
       setAndFire('auto-content-vibe', 'pov_comedy');
       setAndFire('auto-pacing-preset', 'nonstop');
+      setAndFire('auto-cut-pace', 'fast');
       setAndFire('auto-sticker-density', 'meme');
       setAndFire('auto-sticker-style', 'ai_pop_sticker');
       setAndFire('auto-sticker-reactions', 'auto');
@@ -12875,7 +12934,7 @@
       setAndFire('auto-speaker-badge-style', 'auto_mix');
       setAndFire('auto-expressive-voice-mode', 'vieneu');
       setAndFire('chk-enable-extra-overlays', true, true);
-      setAndFire('chk-longform-motion-zoom', true, true);
+      setAndFire('chk-longform-motion-zoom', false, true);
       setAndFire('chk-overview-enabled', true, true);
       setAndFire('chk-disable-photo-cards', false, true);
       if (typeof state !== 'undefined' && state.activeProjectId && state.projConfigMap?.[state.activeProjectId]) {
@@ -12883,7 +12942,7 @@
         state.projConfigMap[state.activeProjectId].enable_extra_overlays = true;
       }
       if (typeof toast === 'function') {
-        toast('🔥 Đã bật Bùng Nổ 60s Hook: 60s · Sticker Meme (1.000+ asset) · Photo Cards · SFX · Snap-Zoom!', 'success');
+        toast('🔥 Đã áp Preset 60s Hook: 60s · Cắt nhanh · Sticker Meme · Photo Cards · SFX (tắt zoom).', 'success');
       }
     }
 
@@ -23124,5 +23183,45 @@
       </div>
     </div>
   </div>
+
+  <!-- Mobile PWA Standalone Bottom Navigation (hidden on PC browsers) -->
+  <nav id="pwa-bottom-nav" aria-label="Điều hướng nhanh điện thoại">
+    <button type="button" class="pwa-nav-btn active" data-pwa-tab="tab1" onclick="switchTab('tab1')">
+      <span class="pwa-nav-icon">📁</span><span>Nguyên liệu</span>
+    </button>
+    <button type="button" class="pwa-nav-btn" data-pwa-tab="tab4" onclick="switchTab('tab4')">
+      <span class="pwa-nav-icon">✨</span><span>Kịch bản</span>
+    </button>
+    <button type="button" class="pwa-nav-btn pwa-nav-primary" onclick="openAutoPipelineModal()">
+      <span class="pwa-nav-icon">🚀</span><span>Tạo Auto</span>
+    </button>
+    <button type="button" class="pwa-nav-btn" data-pwa-tab="tab6" onclick="switchTab('tab6')">
+      <span class="pwa-nav-icon">🎬</span><span>Kho Video</span>
+    </button>
+    <button type="button" class="pwa-nav-btn" onclick="pwaQuickRefresh()">
+      <span class="pwa-nav-icon">↻</span><span>Làm mới</span>
+    </button>
+  </nav>
+  <script>
+    (function initOpenReelPwa() {
+      const isStandalone = () =>
+        window.navigator.standalone === true ||
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+      if (isStandalone()) {
+        document.documentElement.classList.add('pwa-standalone');
+      }
+      window.pwaQuickRefresh = function () {
+        if (typeof refreshOverview === 'function') {
+          try { refreshOverview(); } catch (_) {}
+        }
+        window.location.reload();
+      };
+      if ('serviceWorker' in navigator && (window.isSecureContext || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

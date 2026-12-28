@@ -1810,5 +1810,42 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("[AE Motion v77]", lf_src)
 
 
+    def test_pwa_manifest_sw_and_clean_modal_header(self) -> None:
+        import json
+
+        static_dir = SCRIPTS_DIR / "webapp" / "static"
+        manifest_p = static_dir / "manifest.webmanifest"
+        sw_p = static_dir / "sw.js"
+        pwa_dir = static_dir / "pwa"
+        self.assertTrue(manifest_p.is_file())
+        self.assertTrue(sw_p.is_file())
+        for icon in ("icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon-180.png"):
+            self.assertTrue((pwa_dir / icon).is_file(), icon)
+
+        manifest = json.loads(manifest_p.read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("display"), "standalone")
+        self.assertEqual(manifest.get("start_url"), "/")
+        sw_src = sw_p.read_text(encoding="utf-8")
+        for bypass in ("'/api/'", "'/05_output/'", "req.headers.get('range')"):
+            self.assertIn(bypass, sw_src)
+
+        ui_src = (static_dir / "index.html").read_text(encoding="utf-8")
+        self.assertIn('rel="manifest" href="/manifest.webmanifest"', ui_src)
+        self.assertIn('viewport-fit=cover', ui_src)
+        self.assertIn('apple-mobile-web-app-capable', ui_src)
+        self.assertIn('id="pwa-bottom-nav"', ui_src)
+        # Button moved OUT of modal header INTO #longform-config-box
+        lf_box_idx = ui_src.find('id="longform-config-box"')
+        btn_idx = ui_src.find('id="btn-viral-60s-preset"')
+        self.assertGreater(lf_box_idx, 0)
+        self.assertGreater(btn_idx, lf_box_idx)
+        self.assertIn("setAndFire('chk-longform-motion-zoom', false, true);", ui_src)
+        self.assertIn("setAndFire('auto-cut-pace', 'fast');", ui_src)
+
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn('@app.get("/manifest.webmanifest")', app_src)
+        self.assertIn('@app.get("/sw.js")', app_src)
+
+
 if __name__ == "__main__":
     unittest.main()

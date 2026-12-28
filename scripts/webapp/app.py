@@ -1746,6 +1746,30 @@ def serve_index():
     return HTMLResponse(index_file.read_text(encoding="utf-8"), headers={"Cache-Control":"no-cache, must-revalidate"})
 
 
+@app.get("/manifest.webmanifest")
+def serve_pwa_manifest():
+    manifest_file = STATIC_DIR / "manifest.webmanifest"
+    if not manifest_file.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy manifest.webmanifest")
+    return FileResponse(
+        str(manifest_file),
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.get("/sw.js")
+def serve_pwa_service_worker():
+    sw_file = STATIC_DIR / "sw.js"
+    if not sw_file.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy sw.js")
+    return FileResponse(
+        str(sw_file),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+    )
+
+
 @app.get("/files/{rel_path:path}")
 def serve_local_file(rel_path: str):
     target = resolve_safe_path(rel_path)

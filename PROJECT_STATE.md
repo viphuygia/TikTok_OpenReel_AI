@@ -10,7 +10,15 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **Dò Khe Trống AE (`_find_free_ae_slot`) + Bật Lại Tóm Tắt Mở Đầu + Nhịp Cắt `fast` (`cue_version: 77`)**: Khắc phục tình trạng `flash_compares=0, stat_counters=0, lower_thirds=0` trên bản `v76` do mốc giờ cứng đụng khung khóa của cutout/thẻ chương; bổ sung `_find_free_ae_slot()` quét offset `±1.5..±10s` + bước `2s` trong `scripts/longform_vlog.py`. Cập nhật cấu hình cục bộ `2026_yep_opswat`: bật lại `overview_enabled: true` (`trailer_montage` 3.2s), `cut_pace: "fast"`, `enable_extra_overlays: true`, `disable_flash_shake: false` (vẫn giữ `enable_motion_zoom: false` không zoom mất mặt).
+> **Cập nhật lần cuối:** 2026-12-28 · **Mobile PWA (0% ảnh hưởng PC) + Dọn Header `#auto-pipeline-modal`**: Bổ sung gói PWA hoàn chỉnh (`manifest.webmanifest`, `sw.js` network-first bỏ qua `/api/*` & video/Range, 4 icon PNG thương hiệu tại `scripts/webapp/static/pwa/`, thẻ iOS `apple-mobile-web-app-*`, `viewport-fit=cover`, thanh điều hướng đáy `#pwa-bottom-nav` chỉ hiện ở chế độ `standalone` trên điện thoại `<= 767px`). Chuyển nút `#btn-viral-60s-preset` từ header `#auto-pipeline-modal` vào gọn trong `#longform-config-box`, đổi nhãn `🔥 Preset 60s Hook`, đặt `cut_pace='fast'` và giữ tắt zoom (`chk-longform-motion-zoom=false`).
+
+---
+
+## Mobile PWA (0% ảnh hưởng PC) + Dọn Header Modal
+
+- `scripts/webapp/static/{manifest.webmanifest,sw.js,pwa/*.png}` + route `/manifest.webmanifest`, `/sw.js` trong `scripts/webapp/app.py`.
+- `scripts/webapp/static/index.html`: meta PWA + CSS scoped `@media (display-mode: standalone) and (max-width: 767px)` / `html.pwa-standalone`, `#pwa-bottom-nav` 5 nút (`min-height: 48px`) đồng bộ `switchTab()`; di dời `#btn-viral-60s-preset` vào `#longform-config-box` và tắt tự bật zoom.
+- Cập nhật `DESIGN.md` và thêm `test_pwa_manifest_sw_and_clean_modal_header` trong `scripts/test_pipeline_smoke.py`.
 
 ---
 
