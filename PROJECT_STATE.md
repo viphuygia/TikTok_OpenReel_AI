@@ -10,7 +10,14 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **Vá Che Tai Thỏ/Dynamic Island & Home Bar Cho Toàn Bộ Modal PWA (iPhone 17 Pro Max, 0% ảnh hưởng PC)**: Bổ sung `#pwa-status-bar-shield` + biến `--pwa-sat`/`--pwa-sab`/`--pwa-sal`/`--pwa-sar` áp đồng bộ cho cả 21 modal `.fixed.inset-0` và 2 `<dialog>` ở chế độ standalone mobile (`<= 767px`), kẹp `max-height: calc(100dvh - var(--pwa-sat) - var(--pwa-sab) - 1rem)`; xếp `#auto-modal-active-proj-pill` dưới tiêu đề `Cấu Hình Tạo Video Auto` trên mobile để hết cắt chữ.
+> **Cập nhật lần cuối:** 2026-12-28 · **Vá Tải & Lưu Video Trên iPhone Standalone PWA (0% ảnh hưởng PC)**: Khắc phục tình trạng `Tải MP4` / `Lưu iPhone` bị iOS WebKit nuốt im lặng trong chế độ standalone dù server trả `200 OK`: `triggerFileDownload()` mở qua `<a target="_blank" rel="noopener">` sang Safari khi `_isIosStandalonePwa()`; `shareOrSaveVideoMobile()` kiểm tra `HEAD Content-Length > 65 MB` để chuyển file 4K nặng thẳng sang Safari (tránh tràn RAM iOS) và hiện thanh 1 chạm `#pwa-share-ready-bar` (*Lưu vào Ảnh iPhone*) khi hết hạn user gesture sau `await fetch()`.
+
+---
+
+## Vá Tải & Lưu Video Trên iPhone Standalone PWA
+
+- `scripts/webapp/static/index.html`: thêm `_isIosStandalonePwa()`, `_openInExternalSafari()`, `_showPwaShareReadyBar()` và cập nhật `triggerFileDownload()` + `shareOrSaveVideoMobile()` (PC/Safari thường giữ nguyên 100%).
+- Mở rộng `test_pwa_manifest_sw_and_clean_modal_header` trong `scripts/test_pipeline_smoke.py`.
 
 ---
 

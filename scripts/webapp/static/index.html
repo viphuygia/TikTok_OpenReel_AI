@@ -16258,11 +16258,79 @@
     }
 
     // Active Video Download & iPhone Photos Share Helpers
+    function _isIosStandalonePwa() {
+      try {
+        return window.navigator.standalone === true ||
+          (/iPad|iPhone|iPod/i.test(navigator.userAgent || '') &&
+            window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function _openInExternalSafari(url) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 250);
+    }
+
+    function _showPwaShareReadyBar(file, dlUrl) {
+      const prev = document.getElementById('pwa-share-ready-bar');
+      if (prev) prev.remove();
+      const bar = document.createElement('div');
+      bar.id = 'pwa-share-ready-bar';
+      bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(5.2rem + env(safe-area-inset-bottom, 0px));z-index:75;background:#18181d;border:1px solid rgba(16,185,129,0.6);border-radius:14px;padding:10px 12px;box-shadow:0 16px 36px rgba(0,0,0,0.65);display:flex;flex-wrap:wrap;align-items:center;gap:8px;';
+      const lbl = document.createElement('div');
+      lbl.style.cssText = 'flex:1 1 100%;font-size:12px;color:#ecfdf5;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      lbl.textContent = `✅ Đã tải xong: ${file.name} (${(file.size / 1048576).toFixed(1)} MB)`;
+      const btnShare = document.createElement('button');
+      btnShare.type = 'button';
+      btnShare.style.cssText = 'flex:1;min-height:42px;border:0;border-radius:10px;background:#10b981;color:#052e16;font-size:12px;font-weight:700;padding:8px 12px;';
+      btnShare.textContent = '📤 Lưu vào Ảnh iPhone';
+      btnShare.onclick = async () => {
+        try {
+          await navigator.share({ files: [file], title: file.name });
+          bar.remove();
+        } catch (err) {
+          if (!err || err.name !== 'AbortError') {
+            _openInExternalSafari(dlUrl);
+          }
+        }
+      };
+      const btnSafari = document.createElement('a');
+      btnSafari.href = dlUrl;
+      btnSafari.target = '_blank';
+      btnSafari.rel = 'noopener';
+      btnSafari.style.cssText = 'min-height:42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #3f3f46;border-radius:10px;background:#27272a;color:#f4f4f5;font-size:12px;font-weight:600;padding:8px 12px;text-decoration:none;';
+      btnSafari.textContent = '⬇️ Mở Safari';
+      const btnClose = document.createElement('button');
+      btnClose.type = 'button';
+      btnClose.style.cssText = 'min-height:42px;min-width:42px;border:1px solid #3f3f46;border-radius:10px;background:#18181b;color:#a1a1aa;font-size:14px;';
+      btnClose.textContent = '✕';
+      btnClose.onclick = () => bar.remove();
+      bar.appendChild(lbl);
+      bar.appendChild(btnShare);
+      bar.appendChild(btnSafari);
+      bar.appendChild(btnClose);
+      document.body.appendChild(bar);
+    }
+
     function triggerFileDownload(relPath, projectId = '') {
       const clean = String(relPath || '').trim();
       if (!clean) return toast('Chưa có file video để tải.', 'warn');
       const q = projectId ? `&project_id=${encodeURIComponent(projectId)}` : '';
-      window.location.href = `/api/files/download?path=${encodeURIComponent(clean)}${q}`;
+      const dlUrl = `/api/files/download?path=${encodeURIComponent(clean)}${q}`;
+      if (_isIosStandalonePwa()) {
+        toast('Đang mở Safari để tải file về iPhone...', 'info');
+        _openInExternalSafari(dlUrl);
+        return;
+      }
+      window.location.href = dlUrl;
     }
 
     function downloadCurrentOutputVideo() {
@@ -16277,21 +16345,43 @@
     async function shareOrSaveVideoMobile(relPath, fileName = 'tiktok_video.mp4', projectId = '') {
       const clean = String(relPath || '').trim();
       if (!clean) return toast('Chưa có file video để lưu.', 'warn');
+      const q = projectId ? `&project_id=${encodeURIComponent(projectId)}` : '';
+      const dlUrl = `/api/files/download?path=${encodeURIComponent(clean)}${q}`;
       if (!navigator.share || !navigator.canShare) {
-        toast('Trình duyệt máy tính sẽ tải trực tiếp file .MP4 về máy.', 'info');
+        toast(
+          _isIosStandalonePwa()
+            ? 'Đang mở Safari để tải / lưu video vào iPhone...'
+            : 'Trình duyệt máy tính sẽ tải trực tiếp file .MP4 về máy.',
+          'info'
+        );
         return triggerFileDownload(clean, projectId);
       }
+      // Avoid pulling huge 4K MP4s (>65MB) into mobile browser RAM (causes iOS OOM / gesture timeout)
+      try {
+        const headResp = await fetch(dlUrl, { method: 'HEAD' });
+        const len = parseInt(headResp.headers.get('content-length') || '0', 10);
+        if (len > 65 * 1024 * 1024) {
+          toast('Video 4K dung lượng lớn — mở Safari để tải ổn định (hoặc dùng nút SMB video).', 'info');
+          _openInExternalSafari(dlUrl);
+          return;
+        }
+      } catch (_) {}
       try {
         toast('Đang chuẩn bị file MP4 để lưu vào iPhone...', 'info');
-        const q = projectId ? `&project_id=${encodeURIComponent(projectId)}` : '';
-        const dlUrl = `/api/files/download?path=${encodeURIComponent(clean)}${q}`;
         const resp = await fetch(dlUrl);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const blob = await resp.blob();
         const file = new File([blob], fileName || clean.split('/').pop() || 'tiktok_video.mp4', { type: 'video/mp4' });
         if (navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: file.name });
-          return;
+          try {
+            await navigator.share({ files: [file], title: file.name });
+            return;
+          } catch (shErr) {
+            if (shErr && shErr.name === 'AbortError') return;
+            // iOS user-gesture timeout after await fetch(): show 1-tap bar for a fresh gesture
+            _showPwaShareReadyBar(file, dlUrl);
+            return;
+          }
         }
       } catch (err) {
         if (err && err.name === 'AbortError') return;

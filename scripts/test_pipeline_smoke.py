@@ -1845,6 +1845,9 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertGreater(btn_idx, lf_box_idx)
         self.assertIn("setAndFire('chk-longform-motion-zoom', false, true);", ui_src)
         self.assertIn("setAndFire('auto-cut-pace', 'fast');", ui_src)
+        self.assertIn("function _isIosStandalonePwa()", ui_src)
+        self.assertIn("pwa-share-ready-bar", ui_src)
+        self.assertIn("a.target = '_blank';", ui_src)
 
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
         self.assertIn('@app.get("/manifest.webmanifest")', app_src)
