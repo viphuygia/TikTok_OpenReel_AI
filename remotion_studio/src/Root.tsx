@@ -21,6 +21,10 @@ import { VlogAeStatCounter } from './templates/vlog/VlogAeStatCounter';
 import { VlogAePolaroidScatter } from './templates/vlog/VlogAePolaroidScatter';
 import { VlogAeGlitchWhipTitle } from './templates/vlog/VlogAeGlitchWhipTitle';
 import { VlogAeHookIntro } from './templates/vlog/VlogAeHookIntro';
+import { VlogAeRippedPaperCutout } from './templates/vlog/VlogAeRippedPaperCutout';
+import { VlogAeNeonCyberHud } from './templates/vlog/VlogAeNeonCyberHud';
+import { VlogAeVHSRewindFreeze } from './templates/vlog/VlogAeVHSRewindFreeze';
+import { VlogAeTriptychSlam } from './templates/vlog/VlogAeTriptychSlam';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -42,6 +46,10 @@ import {
   VlogAePolaroidScatterProps,
   VlogAeGlitchWhipTitleProps,
   VlogAeHookIntroProps,
+  VlogAeRippedPaperCutoutProps,
+  VlogAeNeonCyberHudProps,
+  VlogAeVHSRewindFreezeProps,
+  VlogAeTriptychSlamProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -491,6 +499,85 @@ export const RemotionRoot: React.FC = () => {
           durationSec: 3.5,
           aspectRatio: '16:9',
         } as VlogAeHookIntroProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeRippedPaperCutout"
+        component={VlogAeRippedPaperCutout}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'QUÁ ĐỈNH!',
+          stickerTag: 'ZINE CUT',
+          accentColor: '#FACC15',
+          secondaryColor: '#F43F5E',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeRippedPaperCutoutProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeNeonCyberHud"
+        component={VlogAeNeonCyberHud}
+        durationInFrames={60}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'MAIN CHARACTER',
+          stat1Label: 'VIBE',
+          stat1Pct: 98,
+          stat2Label: 'CHARM',
+          stat2Pct: 95,
+          stat3Label: 'CHAOS',
+          stat3Pct: 92,
+          accentColor: '#FACC15',
+          secondaryColor: '#38BDF8',
+          durationSec: 2.0,
+          aspectRatio: '16:9',
+        } as VlogAeNeonCyberHudProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeVHSRewindFreeze"
+        component={VlogAeVHSRewindFreeze}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'PAUSE LẠI!',
+          timecode: '00:42:18',
+          accentColor: '#FACC15',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeVHSRewindFreezeProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeTriptychSlam"
+        component={VlogAeTriptychSlam}
+        durationInFrames={63}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          frames: [],
+          headline: 'TOP 3 KHOẢNH KHẮC',
+          tagText: 'HIGHLIGHT REEL',
+          accentColor: '#FACC15',
+          secondaryColor: '#38BDF8',
+          durationSec: 2.1,
+          aspectRatio: '16:9',
+        } as VlogAeTriptychSlamProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

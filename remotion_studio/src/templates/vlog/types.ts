@@ -342,3 +342,64 @@ export type VlogAeHookIntroProps = {
   height?: number;
   aspectRatio?: '16:9' | '9:16';
 };
+
+export type VlogAeRippedPaperCutoutProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  stickerTag?: string;
+  accentColor?: string;
+  secondaryColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeNeonCyberHudProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  stat1Label?: string;
+  stat1Pct?: number;
+  stat2Label?: string;
+  stat2Pct?: number;
+  stat3Label?: string;
+  stat3Pct?: number;
+  accentColor?: string;
+  secondaryColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeVHSRewindFreezeProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  timecode?: string;
+  accentColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeTriptychSlamProps = {
+  frames: string[];
+  headline: string;
+  tagText?: string;
+  accentColor?: string;
+  secondaryColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};

@@ -3221,6 +3221,8 @@ def mask_single_rgb_frame_for_project(
     rgb_img: np.ndarray,
     project_root: Path | str,
     override_cfg: dict[str, Any] | None = None,
+    *,
+    strict_privacy: bool = True,
 ) -> np.ndarray:
     """Apply project face-privacy masking (3D model / emoji / blur / per-person overrides) to a single RGB still.
 
@@ -3277,7 +3279,7 @@ def mask_single_rgb_frame_for_project(
     fh, fw = bgr.shape[:2]
     scale = min(1.0, 960.0 / float(max(fh, fw, 1)))
     scan_bgr = cv2.resize(bgr, (max(1, int(round(fw * scale))), max(1, int(round(fh * scale)))), interpolation=cv2.INTER_AREA) if scale < 1.0 else bgr
-    dets = engine.detect_and_embed(scan_bgr, score_threshold=0.38, min_box_px=12)
+    dets = engine.detect_and_embed(scan_bgr, score_threshold=0.36, min_box_px=12)
     if not dets:
         return rgb_img
 
@@ -3296,6 +3298,21 @@ def mask_single_rgb_frame_for_project(
             if cluster_items
             else (None, -1.0)
         )
+        # Strict AE privacy: rescue tilted/partial masked faces (0.24..0.29) ONLY when clearly closer to selected group
+        if strict_privacy and cid is None and mode == "blur_selected" and selected_ids and cluster_items:
+            best_sel_id: str | None = None
+            best_sel_sim = -1.0
+            best_unsel_sim = -1.0
+            for c_fid, c_emb in cluster_items:
+                c_sim = _cosine_sim(d["emb"], c_emb)
+                if c_fid in selected_ids:
+                    if c_sim > best_sel_sim:
+                        best_sel_sim = c_sim
+                        best_sel_id = c_fid
+                elif c_sim > best_unsel_sim:
+                    best_unsel_sim = c_sim
+            if best_sel_id is not None and best_sel_sim >= 0.24 and best_sel_sim > best_unsel_sim + 0.015:
+                cid = best_sel_id
         if mode == "blur_selected":
             should_mask = bool(cid is not None and cid in selected_ids)
         else:

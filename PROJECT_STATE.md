@@ -15,7 +15,17 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Tổng Kiểm Tra Vibe (Mở Khóa AE & Nhịp Dày Cho Toàn Bộ 24 Vibe) & Khóa Chính Xác Che Mặt Margin Guard (`cue_version: 85`)**: Thay allowlist cũ 9 vibe trong `ae_motion_fx.py` bằng `_NO_POPOUT_VIBES` (chỉ chặn vibe trầm/tài liệu, `allow_any_vibe` cho `ae_hook_intro`); ép `tight_budget_eff` cho `nonstop`/`turbo` ở MỌI vibe; thêm **Opposite-Group Margin Guard** (`match_thresh=0.30`, `margin=0.04`) trong `_match_cluster_id()` để triệt tiêu che nhầm người không chọn.
+> **Cập nhật lần cuối:** 2026-12-29 · **4 Hiệu Ứng AE Pro Mới (RippedPaper, NeonCyberHud, VHSRewind, Triptych), Xoay Vòng 8 Cutout & Siết Che Mặt Nghiêm Ngặt Cho AE (`cue_version: 86`)**: Nâng `mask_single_rgb_frame_for_project(..., strict_privacy=True)` để cứu mặt nghiêng của người đã chọn che (`0.24..0.29` khi rõ ràng gần nhóm chọn hơn); thêm 4 hiệu ứng Remotion AE mới + xoay vòng ngẫu nhiên theo vibe trên 8 kiểu cutout (tổng 17 loại AE); tự bật che mặt AE khi project có `faces.json`.
+
+---
+
+## 4 Hiệu Ứng AE Pro Mới & Strict AE Face Masking (`cue_version: 86`)
+
+- `remotion_studio/src/templates/vlog/{VlogAeRippedPaperCutout.tsx,VlogAeNeonCyberHud.tsx,VlogAeVHSRewindFreeze.tsx,VlogAeTriptychSlam.tsx}` + `types.ts` + `Root.tsx`: 4 hiệu ứng AE mới có `faceCy`/`headBlocksTop` né đầu.
+- `scripts/face_privacy.py`: thêm `strict_privacy: bool = True` & `score_threshold=0.36` trong `mask_single_rgb_frame_for_project()` để khóa mặt nghiêng người đã chọn mà không chạm người không chọn.
+- `scripts/longform_vlog.py`: xoay vòng 8 kiểu cutout theo seed vibe/title, thêm 1× `VlogAeTriptychSlam`, tự kích hoạt `_ae_fp_on` khi `faces.json` tồn tại; log `[AE Motion v86]`.
+- `scripts/webapp/app.py`: tăng `cue_version: 85 → 86`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 86` & `[AE Motion v86]`, thêm `test_v86_4_new_ae_styles_vibe_shuffle_and_strict_ae_face_mask`.
 
 ---
 
