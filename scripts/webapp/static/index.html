@@ -2472,6 +2472,46 @@
             </div>
           </div>
         </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- Local HTTPS (PWA & Service Worker over LAN Wi-Fi) -->
+          <div class="rounded-xl bg-zinc-900/90 border border-indigo-500/35 p-3.5 flex flex-col space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-indigo-300">🔒 HTTPS Nội Bộ (iPhone PWA)</span>
+              <span id="ra-https-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">Chưa tạo</span>
+            </div>
+            <div id="ra-https-url" class="mono text-[11px] text-indigo-200 break-all bg-zinc-950 px-2.5 py-1.5 rounded-lg w-full border border-zinc-800">https://...</div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="copyTextValue(document.getElementById('ra-https-url').textContent, 'Đã chép link HTTPS nội bộ!')" class="flex-1 min-h-9 py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200">📋 Chép HTTPS</button>
+              <a href="/api/system/https-root-ca" class="flex-1 min-h-9 py-1.5 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-center inline-flex items-center justify-center">📥 Tải chứng chỉ</a>
+              <button id="btn-ra-https-init" type="button" onclick="initLocalHttpsCert()" class="w-full min-h-9 py-1.5 px-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-indigo-500/40 text-indigo-200 text-[11px]">⚙️ Tạo / Làm mới chứng chỉ LAN</button>
+            </div>
+            <p class="text-[10px] text-zinc-400 leading-relaxed">Trên iPhone: Tải file → <b>Cài đặt → Hồ sơ đã tải về</b> → Cài đặt → <b>Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận</b> → Bật <b>OpenReel AI Local Root CA</b>. (Dùng cổng 8443 song song 8000, không ảnh hưởng PC.)</p>
+          </div>
+
+          <!-- Mobile Push Notifications (ntfy / Telegram — works on LAN & 4G) -->
+          <div class="rounded-xl bg-zinc-900/90 border border-emerald-500/35 p-3.5 flex flex-col space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-emerald-300">🔔 Thông Báo Về iPhone (Wi-Fi &amp; 4G)</span>
+              <span id="notif-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">Chưa bật</span>
+            </div>
+            <div class="space-y-1">
+              <label for="notif-ntfy-topic" class="block text-[11px] text-zinc-300">ntfy Topic <span class="text-zinc-500">(app ntfy miễn phí trên App Store)</span></label>
+              <input id="notif-ntfy-topic" type="text" placeholder="vd: openreel-huy-2026" class="w-full min-h-9 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 text-base sm:text-xs text-zinc-100 mono" />
+            </div>
+            <details class="rounded-lg bg-zinc-950/80 border border-zinc-800 p-2">
+              <summary class="cursor-pointer text-[11px] text-zinc-400">Tùy chọn Telegram Bot (thay thế hoặc song song)</summary>
+              <div class="mt-2 space-y-1.5">
+                <input id="notif-tg-token" type="password" placeholder="Bot Token (để trống nếu giữ token cũ)" class="w-full min-h-9 rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 text-base sm:text-xs text-zinc-100 mono" />
+                <input id="notif-tg-chat" type="text" placeholder="Chat ID (vd: 123456789)" class="w-full min-h-9 rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 text-base sm:text-xs text-zinc-100 mono" />
+              </div>
+            </details>
+            <div class="flex gap-2">
+              <button type="button" onclick="saveMobileNotifications()" class="flex-1 min-h-9 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">💾 Lưu</button>
+              <button type="button" onclick="testMobileNotifications()" class="flex-1 min-h-9 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-emerald-500/40 text-emerald-200 font-semibold">🔔 Gửi thử</button>
+            </div>
+            <div id="notif-status-msg" class="text-[11px] text-zinc-400 min-h-[1rem]"></div>
+          </div>
+        </div>
         <details class="rounded-xl bg-zinc-950 border border-zinc-800 p-2.5">
           <summary class="cursor-pointer text-[11px] text-zinc-400">Xem log kết nối `cloudflared`</summary>
           <pre id="ra-tunnel-logs" class="mt-2 text-[10px] text-zinc-400 mono whitespace-pre-wrap max-h-32 overflow-y-auto"></pre>
@@ -16031,6 +16071,97 @@
         }
       }
       if (logsEl) logsEl.textContent = (tun.recentLogs || []).join('\n') || 'Chưa khởi chạy Cloudflare Tunnel.';
+
+      const lh = info.local_https || {};
+      const lhBadge = document.getElementById('ra-https-badge');
+      const lhUrl = document.getElementById('ra-https-url');
+      if (lhUrl) lhUrl.textContent = lh.https_url || `https://${info.lanIp || '127.0.0.1'}:8443`;
+      if (lhBadge) {
+        lhBadge.textContent = lh.enabled ? 'Đã sẵn sàng' : 'Chưa tạo';
+        lhBadge.className = lh.enabled
+          ? 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-semibold'
+          : 'text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400';
+      }
+    }
+
+    async function initLocalHttpsCert() {
+      const btn = document.getElementById('btn-ra-https-init');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tạo chứng chỉ...'; }
+      try {
+        const res = await api('/api/system/https-init', { method: 'POST' });
+        if (res.local_https) {
+          updateNetworkUi({ ...(state.networkStatus || {}), local_https: res.local_https });
+        }
+        toast('Đã tạo/làm mới chứng chỉ HTTPS LAN! Tải file .pem cài vào iPhone và restart server để áp dụng.', 'success');
+      } catch (e) {
+        toast(e.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '⚙️ Tạo / Làm mới chứng chỉ LAN'; }
+      }
+    }
+
+    async function loadMobileNotifications() {
+      try {
+        const res = await api('/api/system/notifications');
+        const tEl = document.getElementById('notif-ntfy-topic');
+        const cEl = document.getElementById('notif-tg-chat');
+        const bEl = document.getElementById('notif-badge');
+        const mEl = document.getElementById('notif-status-msg');
+        if (tEl) tEl.value = res.ntfy_topic || '';
+        if (cEl) cEl.value = res.telegram_chat_id || '';
+        const active = !!(res.ntfy_topic || (res.has_telegram_token && res.telegram_chat_id));
+        if (bEl) {
+          bEl.textContent = active ? 'Đã bật' : 'Chưa bật';
+          bEl.className = active
+            ? 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-semibold'
+            : 'text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400';
+        }
+        if (mEl && res.has_telegram_token) mEl.textContent = 'Đã lưu Telegram Bot Token trên PC.';
+      } catch (_) {}
+    }
+
+    async function saveMobileNotifications() {
+      const mEl = document.getElementById('notif-status-msg');
+      const payload = {
+        ntfy_topic: document.getElementById('notif-ntfy-topic')?.value || '',
+        telegram_bot_token: document.getElementById('notif-tg-token')?.value || '',
+        telegram_chat_id: document.getElementById('notif-tg-chat')?.value || '',
+      };
+      try {
+        const res = await api('/api/system/notifications', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const tokInput = document.getElementById('notif-tg-token');
+        if (tokInput) tokInput.value = '';
+        await loadMobileNotifications();
+        if (mEl) mEl.textContent = '✅ Đã lưu cấu hình thông báo.';
+        toast('Đã lưu cài đặt thông báo iPhone!', 'success');
+      } catch (e) {
+        if (mEl) mEl.textContent = `Lỗi: ${e.message}`;
+        toast(e.message, 'error');
+      }
+    }
+
+    async function testMobileNotifications() {
+      const mEl = document.getElementById('notif-status-msg');
+      if (mEl) mEl.textContent = 'Đang gửi thử thông báo...';
+      try {
+        const res = await api('/api/system/notifications/test', { method: 'POST' });
+        if (res.ok) {
+          const ch = (res.sent_channels || []).join(', ');
+          if (mEl) mEl.textContent = `✅ Đã gửi qua: ${ch}`;
+          toast(`Đã gửi thông báo thử (${ch})!`, 'success');
+        } else {
+          const err = (res.errors || ['Chưa cấu hình kênh gửi.']).join(' · ');
+          if (mEl) mEl.textContent = `⚠️ ${err}`;
+          toast(err, 'warn');
+        }
+      } catch (e) {
+        if (mEl) mEl.textContent = `Lỗi: ${e.message}`;
+        toast(e.message, 'error');
+      }
     }
 
     async function refreshNetworkStatus(silent = false) {
@@ -16045,7 +16176,7 @@
     async function openRemoteAccessModal() {
       const m = document.getElementById('remote-access-modal');
       if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
-      await refreshNetworkStatus(true);
+      await Promise.all([refreshNetworkStatus(true), loadMobileNotifications()]);
     }
 
     function closeRemoteAccessModal() {

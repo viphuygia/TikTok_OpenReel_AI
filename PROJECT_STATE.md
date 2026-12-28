@@ -10,7 +10,15 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **Mobile PWA (0% ảnh hưởng PC) + Dọn Header `#auto-pipeline-modal`**: Bổ sung gói PWA hoàn chỉnh (`manifest.webmanifest`, `sw.js` network-first bỏ qua `/api/*` & video/Range, 4 icon PNG thương hiệu tại `scripts/webapp/static/pwa/`, thẻ iOS `apple-mobile-web-app-*`, `viewport-fit=cover`, thanh điều hướng đáy `#pwa-bottom-nav` chỉ hiện ở chế độ `standalone` trên điện thoại `<= 767px`). Chuyển nút `#btn-viral-60s-preset` từ header `#auto-pipeline-modal` vào gọn trong `#longform-config-box`, đổi nhãn `🔥 Preset 60s Hook`, đặt `cut_pace='fast'` và giữ tắt zoom (`chk-longform-motion-zoom=false`).
+> **Cập nhật lần cuối:** 2026-12-28 · **HTTPS Nội Bộ Song Song (`8443` + `8000`) & Thông Báo Đẩy iPhone (`ntfy` / Telegram)**: Bổ sung `scripts/local_https.py` sinh Root CA + chứng chỉ SAN 395 ngày tại `%LOCALAPPDATA%\OpenReelAI\https\` (ngoài repo) và launcher chạy song song HTTP `8000` (PC/MCP giữ nguyên) + HTTPS `8443` (iPhone PWA + Service Worker). Tích hợp thông báo kết thúc/lỗi/chờ duyệt render qua `ntfy` và/hoặc Telegram Bot (chạy cả Wi-Fi lẫn 4G, không phụ thuộc domain), gắn 2 thẻ điều khiển trong `#remote-access-modal`.
+
+---
+
+## HTTPS Nội Bộ (`8443` song song `8000`) + Thông Báo Đẩy iPhone (`ntfy` / Telegram)
+
+- `scripts/local_https.py`: `ensure_local_https_certs()`, `get_local_https_status()`, `run_dual_server()` (`--init` / `--serve`).
+- `scripts/webapp/app.py`: `_send_mobile_notification()`, `_notify_job_status_async()` (gọi trong `_record_job_history_event()`), các endpoint `/api/system/https-root-ca`, `/api/system/https-init`, `/api/system/notifications` (`GET`/`POST`/`test`), mở rộng `/api/system/network-status` thêm `local_https`.
+- `scripts/webapp/static/index.html`: thêm 2 thẻ **HTTPS Nội Bộ** và **Thông Báo Về iPhone** trong `#remote-access-modal`.
 
 ---
 

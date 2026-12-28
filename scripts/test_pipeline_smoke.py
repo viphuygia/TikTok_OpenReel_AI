@@ -1846,6 +1846,57 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('@app.get("/manifest.webmanifest")', app_src)
         self.assertIn('@app.get("/sw.js")', app_src)
 
+    def test_local_https_cert_and_mobile_notifications(self) -> None:
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        import local_https as lhttps
+        import webapp.app as wapp
+
+        # 1. Generate valid Root CA + 395-day SAN leaf cert in temp dir
+        with tempfile.TemporaryDirectory(prefix="openreel-tls-") as td:
+            info = lhttps.ensure_local_https_certs(lan_ip="192.168.0.6", cert_dir=Path(td))
+            self.assertTrue(info["ok"])
+            self.assertTrue(info["refreshed"])
+            self.assertTrue(Path(info["root_ca_path"]).is_file())
+            self.assertTrue(Path(info["cert_path"]).is_file())
+            self.assertTrue(Path(info["key_path"]).is_file())
+            self.assertTrue(lhttps._cert_covers_ip_and_valid(Path(info["cert_path"]), "192.168.0.6"))
+            # Reuse existing valid cert
+            info2 = lhttps.ensure_local_https_certs(lan_ip="192.168.0.6", cert_dir=Path(td))
+            self.assertFalse(info2["refreshed"])
+
+        # 2. Empty notification config is a clean no-op
+        noop = wapp._send_mobile_notification("T", "M", cfg={})
+        self.assertEqual(noop["sent_channels"], [])
+        self.assertEqual(noop["errors"], [])
+
+        # 3. Mocked dispatch sends to both ntfy and Telegram
+        fake_resp = mock.MagicMock()
+        fake_resp.status = 200
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.__exit__.return_value = False
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as m_open:
+            res = wapp._send_mobile_notification(
+                "Xong",
+                "Video đã xuất",
+                cfg={
+                    "ntfy_topic": "openreel-test",
+                    "ntfy_server": "https://ntfy.sh",
+                    "telegram_bot_token": "123:abc",
+                    "telegram_chat_id": "456",
+                },
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(sorted(res["sent_channels"]), ["ntfy", "telegram"])
+            self.assertEqual(m_open.call_count, 2)
+
+        # 4. UI wires both cards cleanly
+        ui_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="notif-ntfy-topic"', ui_src)
+        self.assertIn('/api/system/https-root-ca', ui_src)
+        self.assertIn('initLocalHttpsCert()', ui_src)
+
 
 if __name__ == "__main__":
     unittest.main()

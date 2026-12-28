@@ -9879,7 +9879,8 @@ def _record_job_history_event(
         entries.insert(0, rec)
         _save_job_history_unlocked(entries)
         job_item.pop("ai_calls", None)
-        return log_id
+    _notify_job_status_async(str(status), pname, str(detail or ""), list(output_files or []))
+    return log_id
 
 
 def _persist_live_queue_locked(*, strict: bool = False) -> None:
@@ -17039,12 +17040,188 @@ def api_settings_reset(req: SettingsResetReq, request: Request):
             _RESET_ACTIVE = False
 
 
+def _send_mobile_notification(
+    title: str,
+    message: str,
+    *,
+    priority: str = "default",
+    tags: str = "clapper",
+    cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Send fail-soft push notification via ntfy and/or Telegram Bot using stdlib urllib."""
+    import urllib.request as _ureq
+
+    c = cfg if isinstance(cfg, dict) else load_config()
+    sent: list[str] = []
+    errors: list[str] = []
+
+    ntfy_topic = str(c.get("ntfy_topic") or "").strip().strip("/")
+    ntfy_server = str(c.get("ntfy_server") or "https://ntfy.sh").strip().rstrip("/")
+    if ntfy_topic:
+        try:
+            url = f"{ntfy_server}/{ntfy_topic}"
+            req = _ureq.Request(
+                url,
+                data=str(message or title).encode("utf-8"),
+                method="POST",
+                headers={
+                    "Title": str(title or "OpenReel AI")[:120],
+                    "Priority": str(priority or "default"),
+                    "Tags": str(tags or "clapper"),
+                    "Content-Type": "text/plain; charset=utf-8",
+                },
+            )
+            with _ureq.urlopen(req, timeout=8) as resp:
+                if 200 <= int(getattr(resp, "status", 200)) < 300:
+                    sent.append("ntfy")
+                else:
+                    errors.append(f"ntfy HTTP {getattr(resp, 'status', '?')}")
+        except Exception as exc:
+            errors.append(f"ntfy: {exc}")
+
+    tg_token = str(c.get("telegram_bot_token") or "").strip()
+    tg_chat = str(c.get("telegram_chat_id") or "").strip()
+    if tg_token and tg_chat:
+        try:
+            url = f"https://api.telegram.org/bot{tg_token}/sendMessage"
+            payload = json.dumps(
+                {"chat_id": tg_chat, "text": f"{title}\n{message}".strip()},
+                ensure_ascii=False,
+            ).encode("utf-8")
+            req = _ureq.Request(
+                url,
+                data=payload,
+                method="POST",
+                headers={"Content-Type": "application/json; charset=utf-8"},
+            )
+            with _ureq.urlopen(req, timeout=8) as resp:
+                if 200 <= int(getattr(resp, "status", 200)) < 300:
+                    sent.append("telegram")
+                else:
+                    errors.append(f"telegram HTTP {getattr(resp, 'status', '?')}")
+        except Exception as exc:
+            errors.append(f"telegram: {exc}")
+
+    return {"ok": bool(sent) and not errors, "sent_channels": sent, "errors": errors}
+
+
+def _notify_job_status_async(status: str, project_name: str, detail: str = "", output_files: list[str] | None = None) -> None:
+    if os.environ.get("OPENREEL_DISABLE_NOTIFICATIONS") == "1":
+        return
+    if status not in ("done", "error", "waiting_review"):
+        return
+    try:
+        cfg = load_config()
+    except Exception:
+        return
+    has_ntfy = bool(str(cfg.get("ntfy_topic") or "").strip())
+    has_tg = bool(str(cfg.get("telegram_bot_token") or "").strip() and str(cfg.get("telegram_chat_id") or "").strip())
+    if not (has_ntfy or has_tg):
+        return
+    if status == "done":
+        outs = ", ".join(Path(f).name for f in (output_files or [])[:3])
+        title = f"✅ Xong: {project_name}"
+        body = f"Đã xuất xong video{' · ' + outs if outs else ''}.{(' ' + detail[:140]) if detail else ''}"
+        prio, tags = "high", "white_check_mark,clapper"
+    elif status == "waiting_review":
+        title = f"📝 Chờ duyệt: {project_name}"
+        body = (detail or "Kịch bản đã sẵn sàng chờ bạn duyệt.")[:220]
+        prio, tags = "default", "memo"
+    else:
+        title = f"⚠️ Lỗi render: {project_name}"
+        body = (detail or "Quá trình render gặp lỗi.")[:240]
+        prio, tags = "high", "warning"
+    threading.Thread(
+        target=_send_mobile_notification,
+        args=(title, body),
+        kwargs={"priority": prio, "tags": tags, "cfg": dict(cfg)},
+        daemon=True,
+    ).start()
+
+
 @app.get("/api/system/network-status")
 def api_network_status(request: Request):
+    import local_https as _lhttps
+
     port = _resolve_server_port(request)
     status = tunnel_service.get_status(port=port)
     status["channel"] = api_get_channel_profile()
+    status["local_https"] = _lhttps.get_local_https_status(str(status.get("lanIp") or ""))
     return {"ok": True, **status}
+
+
+@app.get("/api/system/https-root-ca")
+def api_system_https_root_ca():
+    import local_https as _lhttps
+
+    ca_path = _lhttps.get_tls_paths()["root_ca"]
+    if not ca_path.is_file():
+        _lhttps.ensure_local_https_certs()
+    if not ca_path.is_file():
+        raise HTTPException(status_code=404, detail="Chưa có chứng chỉ Root CA nội bộ.")
+    return FileResponse(
+        str(ca_path),
+        media_type="application/x-x509-ca-cert",
+        filename="OpenReelAI-RootCA.pem",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.post("/api/system/https-init")
+def api_system_https_init(request: Request):
+    import local_https as _lhttps
+
+    port = _resolve_server_port(request)
+    net = tunnel_service.get_status(port=port)
+    lan_ip = str(net.get("lanIp") or "")
+    info = _lhttps.ensure_local_https_certs(lan_ip=lan_ip, force_refresh=True)
+    return {"ok": True, "local_https": _lhttps.get_local_https_status(lan_ip), "cert_info": info}
+
+
+@app.get("/api/system/notifications")
+def api_get_notifications():
+    cfg = load_config()
+    return {
+        "ok": True,
+        "ntfy_topic": str(cfg.get("ntfy_topic") or ""),
+        "ntfy_server": str(cfg.get("ntfy_server") or "https://ntfy.sh"),
+        "telegram_chat_id": str(cfg.get("telegram_chat_id") or ""),
+        "has_telegram_token": bool(str(cfg.get("telegram_bot_token") or "").strip()),
+    }
+
+
+@app.post("/api/system/notifications")
+def api_save_notifications(payload: dict[str, Any]):
+    cfg = load_config()
+    cfg["ntfy_topic"] = str(payload.get("ntfy_topic") or "").strip().strip("/")
+    cfg["ntfy_server"] = (str(payload.get("ntfy_server") or "https://ntfy.sh").strip().rstrip("/") or "https://ntfy.sh")
+    cfg["telegram_chat_id"] = str(payload.get("telegram_chat_id") or "").strip()
+    new_tok = str(payload.get("telegram_bot_token") or "").strip()
+    if new_tok:
+        cfg["telegram_bot_token"] = new_tok
+    elif payload.get("clear_telegram_token"):
+        cfg["telegram_bot_token"] = ""
+    save_config(cfg)
+    return {
+        "ok": True,
+        "ntfy_topic": cfg["ntfy_topic"],
+        "ntfy_server": cfg["ntfy_server"],
+        "telegram_chat_id": cfg["telegram_chat_id"],
+        "has_telegram_token": bool(str(cfg.get("telegram_bot_token") or "").strip()),
+    }
+
+
+@app.post("/api/system/notifications/test")
+def api_test_notifications():
+    res = _send_mobile_notification(
+        "🔔 TikTok OpenReel AI",
+        "Kết nối thông báo về iPhone thành công! (Hoạt động cả Wi-Fi & 4G)",
+        priority="default",
+        tags="bell,white_check_mark",
+    )
+    if not res["sent_channels"] and not res["errors"]:
+        return {"ok": False, "sent_channels": [], "errors": ["Chưa nhập ntfy Topic hoặc Telegram Bot Token/Chat ID."]}
+    return res
 
 
 @app.post("/api/system/tunnel/start")
