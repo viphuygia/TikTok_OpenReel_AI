@@ -86,6 +86,7 @@ DEFAULT_FACE_PRIVACY_CONFIG: dict[str, Any] = {
     "style": "emoji",         # "gaussian" | "pixelate" | "emoji" | "ai_face_3d"
     "icon": "random_person",  # key in FACE_EMOJI_CATALOG or "random_person" | "random_animal"
     "face_model": "pixar_girl_sweet",  # key in face_swap_3d.FACE_MODEL_CATALOG
+    "face_overrides": {},  # {face_id: {"style": ..., "icon": ..., "face_model": ...}}
     "padding": 1.25,
     "hold_sec": 0.65,
     "selected_face_ids": [],
@@ -1042,12 +1043,32 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
             seen_fbc.add(sx)
             fbc_list.append(sx)
 
+    raw_ov = raw.get("face_overrides")
+    face_overrides: dict[str, dict[str, str]] = {}
+    if isinstance(raw_ov, dict):
+        for fid, ov in raw_ov.items():
+            fid_s = str(fid or "").strip()
+            if not fid_s or not isinstance(ov, dict):
+                continue
+            ov_style = str(ov.get("style") or "").strip()
+            if ov_style not in ("gaussian", "pixelate", "emoji", "ai_face_3d"):
+                continue
+            entry: dict[str, str] = {"style": ov_style}
+            ov_icon = str(ov.get("icon") or "").strip()
+            if ov_icon and (ov_icon in ("random_person", "random_animal") or ov_icon in FACE_EMOJI_CATALOG):
+                entry["icon"] = ov_icon
+            ov_model = str(ov.get("face_model") or "").strip()
+            if ov_model in ("pixar_girl_sweet", "pixar_girl_chic", "anime_girl_cute", "pixar_boy_cool"):
+                entry["face_model"] = ov_model
+            face_overrides[fid_s] = entry
+
     return {
         "enabled": bool(raw.get("enabled", False)),
         "mode": mode,
         "style": style,
         "icon": icon,
         "face_model": face_model,
+        "face_overrides": face_overrides,
         "padding": padding,
         "hold_sec": hold_sec,
         "selected_face_ids": sel_ids,
@@ -2046,6 +2067,8 @@ def _apply_roi_mask(
             x1, y1, x2, y2, icon_id = int(box[0]), int(box[1]), int(box[2]), int(box[3]), str(box[4] or "cool")
         else:
             x1, y1, x2, y2, icon_id = int(box[0]), int(box[1]), int(box[2]), int(box[3]), "cool"
+        box_style = str(box[5] or style) if len(box) >= 6 else style
+        box_model = str(box[6] or face_model) if len(box) >= 7 else face_model
         x1c = max(0, min(fw - 1, x1))
         y1c = max(0, min(fh - 1, y1))
         x2c = max(0, min(fw, x2))
@@ -2055,7 +2078,7 @@ def _apply_roi_mask(
         if rw < 6 or rh < 6:
             continue
 
-        if style == "emoji":
+        if box_style == "emoji":
             frames_seq, anim_fps = _get_emoji_frames_bgra(cv2, icon_id)
             n_anim = len(frames_seq)
             if n_anim > 1:
@@ -2094,17 +2117,17 @@ def _apply_roi_mask(
             frame[fy1:fy2, fx1:fx2] = np.clip(blended, 0, 255).astype(np.uint8)
             continue
 
-        if style == "ai_face_3d":
+        if box_style == "ai_face_3d":
             try:
                 import face_swap_3d as _fs3d
-                if _fs3d.swap_face_in_roi(cv2, frame, (x1c, y1c, x2c, y2c), model_id=face_model):
+                if _fs3d.swap_face_in_roi(cv2, frame, (x1c, y1c, x2c, y2c), model_id=box_model):
                     continue
             except Exception:
                 pass
             # Fallback cleanly to smooth Gaussian blur if profile >75 deg or swap fails (never leak real face)
 
         roi = frame[y1c:y2c, x1c:x2c]
-        if style == "pixelate":
+        if box_style == "pixelate":
             pw = max(6, min(14, rw // 12))
             ph = max(6, min(14, rh // 12))
             small = cv2.resize(roi, (pw, ph), interpolation=cv2.INTER_LINEAR)
@@ -2146,15 +2169,6 @@ def _apply_plate_mask(
         rh = y2c - y1c
         if rw < 8 or rh < 6:
             continue
-
-        if style == "ai_face_3d":
-            try:
-                import face_swap_3d as _fs3d
-                if _fs3d.swap_face_in_roi(cv2, frame, (x1c, y1c, x2c, y2c), model_id=face_model):
-                    continue
-            except Exception:
-                pass
-            # Fallback cleanly to smooth Gaussian blur if profile >75 deg or swap fails (never leak real face)
 
         roi = frame[y1c:y2c, x1c:x2c]
         if plate_style == "solid":
@@ -2355,7 +2369,10 @@ def _build_masked_frame_boxes(
     onnx_mode: bool,
     icon_mode: str = "cool",
     hold_sec: float = 0.65,
-) -> dict[int, list[tuple[int, int, int, int, str]]]:
+    face_overrides: dict[str, dict[str, str]] | None = None,
+    default_style: str = "emoji",
+    default_face_model: str = "pixar_girl_sweet",
+) -> dict[int, list[tuple[Any, ...]]]:
     """Link detections into smooth spatial tracks, classify target identities, and interpolate per frame."""
     if not keyframes:
         return {}
@@ -2451,26 +2468,33 @@ def _build_masked_frame_boxes(
         return {}
 
     # 3. Interpolate frame-by-frame boxes + add temporal & spatial padding
-    frame_boxes: dict[int, list[tuple[int, int, int, int, str]]] = {}
+    frame_boxes: dict[int, list[tuple[Any, ...]]] = {}
     icon_keys = list(FACE_EMOJI_CATALOG.keys())
 
-    def _pick_seg_icon(seg: list[dict[str, Any]], seg_idx: int) -> str:
-        if icon_mode not in ("random_person", "random_animal"):
-            return icon_mode if icon_mode in FACE_EMOJI_CATALOG else "cool"
-        pool = ANIMAL_EMOJI_KEYS if icon_mode == "random_animal" else icon_keys
+    def _dominant_cid(seg: list[dict[str, Any]]) -> str | None:
         counts: dict[str, int] = {}
         for item in seg:
             c = item.get("resolved_cid")
             if c:
-                counts[str(c)] = counts.get(str(c), 0) + 1
-        if counts:
-            dom = max(counts.items(), key=lambda kv: kv[1])[0]
+                cs = str(c)
+                counts[cs] = counts.get(cs, 0) + 1
+        if not counts:
+            return None
+        return max(counts.items(), key=lambda kv: kv[1])[0]
+
+    def _pick_seg_icon(seg: list[dict[str, Any]], seg_idx: int, override_icon: str | None = None) -> str:
+        eff_icon = str(override_icon or icon_mode or "cool").strip()
+        if eff_icon not in ("random_person", "random_animal"):
+            return eff_icon if eff_icon in FACE_EMOJI_CATALOG else "cool"
+        pool = ANIMAL_EMOJI_KEYS if eff_icon == "random_animal" else icon_keys
+        dom = _dominant_cid(seg)
+        if dom:
             digits = "".join(ch for ch in dom if ch.isdigit())
             idx_pick = (int(digits) - 1) if digits else sum(ord(ch) for ch in dom)
             return pool[idx_pick % len(pool)]
         return pool[seg_idx % len(pool)]
 
-    def _add_box(fi: int, cx: float, cy: float, bw: float, bh: float, icon_id: str) -> None:
+    def _add_box(fi: int, cx: float, cy: float, bw: float, bh: float, icon_id: str, seg_style: str, seg_model: str) -> None:
         ew = bw * padding
         eh = bh * padding * 1.06
         x1 = max(0, int(round(cx - ew * 0.5)))
@@ -2478,16 +2502,20 @@ def _build_masked_frame_boxes(
         x2 = min(orig_w, int(round(cx + ew * 0.5)))
         y2 = min(orig_h, int(round(cy + eh * 0.52)))
         if x2 - x1 >= 4 and y2 - y1 >= 4:
-            frame_boxes.setdefault(fi, []).append((x1, y1, x2, y2, icon_id))
+            frame_boxes.setdefault(fi, []).append((x1, y1, x2, y2, icon_id, seg_style, seg_model))
 
     max_frame_idx = max(0, total_frames - 1) if total_frames > 0 else 10**7
 
     for seg_idx, seg in enumerate(target_segments):
-        seg_icon = _pick_seg_icon(seg, seg_idx)
+        dom_cid = _dominant_cid(seg)
+        ov = (face_overrides or {}).get(dom_cid) if (dom_cid and isinstance(face_overrides, dict)) else None
+        seg_style = str((ov or {}).get("style") or default_style)
+        seg_model = str((ov or {}).get("face_model") or default_face_model)
+        seg_icon = _pick_seg_icon(seg, seg_idx, override_icon=(ov or {}).get("icon"))
         first = seg[0]
         f0 = int(first["frame"])
         for fi in range(max(0, f0 - pad_edge_frames), f0):
-            _add_box(fi, first["cx"], first["cy"], first["w"], first["h"], seg_icon)
+            _add_box(fi, first["cx"], first["cy"], first["w"], first["h"], seg_icon, seg_style, seg_model)
 
         for k in range(len(seg) - 1):
             a = seg[k]
@@ -2504,13 +2532,15 @@ def _build_masked_frame_boxes(
                     a["w"] * (1.0 - alpha) + b["w"] * alpha,
                     a["h"] * (1.0 - alpha) + b["h"] * alpha,
                     seg_icon,
+                    seg_style,
+                    seg_model,
                 )
 
         last = seg[-1]
         fl = int(last["frame"])
-        _add_box(fl, last["cx"], last["cy"], last["w"], last["h"], seg_icon)
+        _add_box(fl, last["cx"], last["cy"], last["w"], last["h"], seg_icon, seg_style, seg_model)
         for fi in range(fl + 1, min(max_frame_idx + 1, fl + 1 + pad_edge_frames)):
-            _add_box(fi, last["cx"], last["cy"], last["w"], last["h"], seg_icon)
+            _add_box(fi, last["cx"], last["cy"], last["w"], last["h"], seg_icon, seg_style, seg_model)
 
     return frame_boxes
 
@@ -2613,6 +2643,8 @@ def apply_face_privacy_to_clip(
             merged_raw["icon"] = override_cfg["face_blur_icon"]
         if "face_blur_model" in override_cfg:
             merged_raw["face_model"] = override_cfg["face_blur_model"]
+        if isinstance(override_cfg.get("face_blur_overrides"), dict):
+            merged_raw["face_overrides"] = dict(override_cfg["face_blur_overrides"])
         if "face_blur_padding" in override_cfg:
             merged_raw["padding"] = override_cfg["face_blur_padding"]
         if "face_blur_hold_sec" in override_cfg:
@@ -2627,6 +2659,7 @@ def apply_face_privacy_to_clip(
             "style",
             "icon",
             "face_model",
+            "face_overrides",
             "padding",
             "hold_sec",
             "selected_face_ids",
@@ -2808,6 +2841,9 @@ def apply_face_privacy_to_clip(
             onnx_mode=bool(face_engine.use_onnx if face_engine is not None else True),
             icon_mode=cfg["icon"],
             hold_sec=hold_sec,
+            face_overrides=cfg.get("face_overrides"),
+            default_style=style,
+            default_face_model=face_model,
         )
         if (face_active and keyframes)
         else {}

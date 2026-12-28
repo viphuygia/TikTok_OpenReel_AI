@@ -1517,6 +1517,7 @@ class OneClickPipelineReq(BaseModel):
     face_blur_style: str = "emoji"
     face_blur_icon: str = "random_person"
     face_blur_model: str = "pixar_girl_sweet"
+    face_blur_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
     face_blur_padding: float = 1.25
     face_blur_hold_sec: float = 0.65
     face_blur_ids: list[str] = Field(default_factory=list)
@@ -6697,6 +6698,8 @@ class FacePrivacyConfigReq(BaseModel):
     mode: str = "blur_selected"
     style: str = "gaussian"
     icon: str = "cool"
+    face_model: str = "pixar_girl_sweet"
+    face_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
     padding: float = 1.25
     hold_sec: float = 0.65
     selected_face_ids: list[str] = Field(default_factory=list)
@@ -6729,6 +6732,7 @@ def _req_face_privacy_dict(req: OneClickPipelineReq) -> dict[str, Any]:
         "style": str(getattr(req, "face_blur_style", "emoji") or "emoji"),
         "icon": str(getattr(req, "face_blur_icon", "random_person") or "random_person"),
         "face_model": str(getattr(req, "face_blur_model", "pixar_girl_sweet") or "pixar_girl_sweet"),
+        "face_overrides": dict(getattr(req, "face_blur_overrides", None) or {}),
         "padding": float(getattr(req, "face_blur_padding", 1.25) or 1.25),
         "hold_sec": float(getattr(req, "face_blur_hold_sec", 0.65) or 0.65),
         "selected_face_ids": list(getattr(req, "face_blur_ids", None) or []),
@@ -6961,6 +6965,8 @@ def api_face_privacy_config(req: FacePrivacyConfigReq):
             "mode": req.mode,
             "style": req.style,
             "icon": req.icon,
+            "face_model": req.face_model,
+            "face_overrides": req.face_overrides,
             "padding": req.padding,
             "hold_sec": req.hold_sec,
             "selected_face_ids": req.selected_face_ids,
@@ -12955,7 +12961,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 79, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 80, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "enable_extra_overlays": bool(req.enable_extra_overlays),
             "enable_channel_hud": bool(req.enable_channel_hud),
             "disable_photo_cards": bool(getattr(req, "disable_photo_cards", False)),
@@ -13503,6 +13509,7 @@ def _execute_longform_vlog_pipeline(
                 "face_blur_style": str(fp_cfg.get("style") or ""),
                 "face_blur_icon": str(fp_cfg.get("icon") or "random_person"),
                 "face_blur_model": str(fp_cfg.get("face_model") or "pixar_girl_sweet"),
+                "face_blur_overrides": dict(fp_cfg.get("face_overrides") or {}),
                 "face_blur_padding": float(fp_cfg.get("padding") or 1.25),
                 "face_blur_hold_sec": float(fp_cfg.get("hold_sec") or 0.65),
                 "face_blur_ids": list(fp_cfg.get("selected_face_ids") or []),
@@ -14708,6 +14715,8 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["face_blur_hold_sec"] = float(pc["face_blur_hold_sec"])
         if isinstance(pc.get("face_blur_ids"), list):
             upd["face_blur_ids"] = [str(x) for x in pc["face_blur_ids"] if str(x).strip()]
+        if isinstance(pc.get("face_blur_overrides"), dict):
+            upd["face_blur_overrides"] = dict(pc["face_blur_overrides"])
         if isinstance(pc.get("plate_blur_ids"), list):
             upd["plate_blur_ids"] = [str(x) for x in pc["plate_blur_ids"] if str(x).strip()]
         if isinstance(pc.get("trailer_clip_rels"), list):
@@ -18241,6 +18250,8 @@ def api_load_output_full_config(project_id: str = Query(...), output_name: str =
         merged["face_blur_hold_sec"] = float(fp_eff.get("hold_sec") or merged.get("face_blur_hold_sec") or 0.65)
         if isinstance(fp_eff.get("selected_face_ids"), list):
             merged["face_blur_ids"] = list(fp_eff.get("selected_face_ids") or [])
+        if isinstance(fp_eff.get("face_overrides"), dict):
+            merged["face_blur_overrides"] = dict(fp_eff.get("face_overrides") or {})
         if "plate_blur_enabled" in fp_eff:
             merged["plate_blur_enabled"] = bool(fp_eff.get("plate_blur_enabled"))
         merged["plate_blur_mode"] = str(fp_eff.get("plate_blur_mode") or merged.get("plate_blur_mode") or "blur_all")

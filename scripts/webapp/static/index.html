@@ -12623,6 +12623,7 @@
     state.activeConfigProjId = '';
     state.facePrivacyMap = {};
     state.currentFaceBlurIds = [];
+    state.currentFaceBlurOverrides = {};
     state.faceScanPollTimers = {};
 
     function syncContentVibeOptionsByMode() {
@@ -12833,6 +12834,7 @@
         face_blur_style: document.getElementById('face-blur-style')?.value || 'emoji',
         face_blur_icon: document.getElementById('face-blur-icon')?.value || 'random_person',
         face_blur_model: document.getElementById('face-blur-model')?.value || 'pixar_girl_sweet',
+        face_blur_overrides: { ...(state.currentFaceBlurOverrides || {}) },
         face_blur_padding: parseFloat(document.getElementById('face-blur-padding')?.value || '1.25') || 1.25,
         face_blur_hold_sec: parseFloat(document.getElementById('face-blur-hold-sec')?.value || '0.65') || 0.65,
         face_blur_ids: Array.isArray(state.currentFaceBlurIds) ? [...state.currentFaceBlurIds] : [],
@@ -13017,6 +13019,7 @@
       setVal('face-blur-style', cfg.face_blur_style || 'emoji');
       setVal('face-blur-icon', cfg.face_blur_icon || 'random_person');
       setVal('face-blur-model', cfg.face_blur_model || 'pixar_girl_sweet');
+      state.currentFaceBlurOverrides = (cfg.face_blur_overrides && typeof cfg.face_blur_overrides === 'object') ? { ...cfg.face_blur_overrides } : {};
       setVal('face-blur-padding', String(cfg.face_blur_padding || '1.25'));
       setVal('face-blur-hold-sec', String(cfg.face_blur_hold_sec || '0.65'));
       state.currentFaceBlurIds = Array.isArray(cfg.face_blur_ids) ? [...cfg.face_blur_ids] : [];
@@ -18005,6 +18008,7 @@
         state.projConfigMap[pid].face_blur_style = cfg.style || 'emoji';
         state.projConfigMap[pid].face_blur_icon = cfg.icon || 'random_person';
         state.projConfigMap[pid].face_blur_model = cfg.face_model || 'pixar_girl_sweet';
+        state.projConfigMap[pid].face_blur_overrides = (cfg.face_overrides && typeof cfg.face_overrides === 'object') ? { ...cfg.face_overrides } : {};
         state.projConfigMap[pid].face_blur_padding = Number(cfg.padding || 1.25) || 1.25;
         state.projConfigMap[pid].face_blur_hold_sec = Number(cfg.hold_sec || 0.65) || 0.65;
         state.projConfigMap[pid].plate_blur_mode = cfg.plate_blur_mode || 'blur_all';
@@ -18036,6 +18040,7 @@
       if (pmEl && c.plate_blur_mode) pmEl.value = c.plate_blur_mode;
       if (psEl && c.plate_blur_style) psEl.value = c.plate_blur_style;
       state.currentFaceBlurIds = Array.isArray(c.selected_face_ids) ? [...c.selected_face_ids] : [];
+      state.currentFaceBlurOverrides = (c.face_overrides && typeof c.face_overrides === 'object') ? { ...c.face_overrides } : {};
       state.currentPlateBlurIds = Array.isArray(c.selected_plate_ids) ? [...c.selected_plate_ids] : [];
       const panel = document.getElementById('face-blur-panel');
       if (panel) panel.classList.toggle('hidden', !c.enabled);
@@ -18050,6 +18055,7 @@
         style: document.getElementById('face-blur-style')?.value || 'emoji',
         icon: document.getElementById('face-blur-icon')?.value || 'random_person',
         face_model: document.getElementById('face-blur-model')?.value || 'pixar_girl_sweet',
+        face_overrides: { ...(state.currentFaceBlurOverrides || {}) },
         padding: parseFloat(document.getElementById('face-blur-padding')?.value || '1.25') || 1.25,
         hold_sec: parseFloat(document.getElementById('face-blur-hold-sec')?.value || '0.65') || 0.65,
         selected_face_ids: Array.isArray(state.currentFaceBlurIds) ? [...state.currentFaceBlurIds] : [],
@@ -18065,7 +18071,14 @@
       state._lastFaceConfigSaveAt = state._lastFaceConfigSaveAt || {};
       state._lastFaceConfigSaveAt[pid] = Date.now();
       const prev = state.facePrivacyMap[pid] || { ok: true, project_id: pid, faces: [], updated_at: 0, scan_job: { status: 'idle' } };
-      state.facePrivacyMap[pid] = { ...prev, config: { ...cfgObj, selected_face_ids: [...(cfgObj.selected_face_ids || [])] } };
+      state.facePrivacyMap[pid] = {
+        ...prev,
+        config: {
+          ...cfgObj,
+          selected_face_ids: [...(cfgObj.selected_face_ids || [])],
+          face_overrides: (cfgObj.face_overrides && typeof cfgObj.face_overrides === 'object') ? { ...cfgObj.face_overrides } : {},
+        },
+      };
       _syncProjConfigFaceFields(pid, cfgObj);
       try {
         await api('/api/face-privacy/config', {
@@ -18130,12 +18143,14 @@
       if (!pid) return;
       const prevIds = state.facePrivacyMap[pid]?.config?.selected_face_ids || [];
       const prevPlateIds = state.facePrivacyMap[pid]?.config?.selected_plate_ids || [];
+      const prevOverrides = state.facePrivacyMap[pid]?.config?.face_overrides || {};
       const cfgObj = {
         enabled: !!document.getElementById('tab1-face-enabled')?.checked,
         mode: document.getElementById('tab1-face-mode')?.value || 'blur_selected',
         style: document.getElementById('tab1-face-style')?.value || 'emoji',
         icon: document.getElementById('tab1-face-icon')?.value || 'random_person',
         face_model: document.getElementById('tab1-face-model')?.value || 'pixar_girl_sweet',
+        face_overrides: (prevOverrides && typeof prevOverrides === 'object') ? { ...prevOverrides } : {},
         padding: parseFloat(document.getElementById('tab1-face-padding')?.value || '1.25') || 1.25,
         hold_sec: parseFloat(document.getElementById('tab1-face-hold-sec')?.value || '0.65') || 0.65,
         selected_face_ids: Array.isArray(prevIds) ? [...prevIds] : [],
@@ -18363,16 +18378,75 @@
       };
     }
 
-    function _buildFaceGridHtml(pid, faces, mode, selSet, emptyMsg) {
+    function _faceOverrideToSelectVal(ov) {
+      if (!ov || typeof ov !== 'object' || !ov.style) return '';
+      if (ov.style === 'ai_face_3d') return `ai_face_3d:${ov.face_model || 'pixar_girl_sweet'}`;
+      if (ov.style === 'emoji') return `emoji:${ov.icon || 'random_person'}`;
+      if (ov.style === 'gaussian') return 'gaussian:';
+      if (ov.style === 'pixelate') return 'pixelate:';
+      return '';
+    }
+
+    function setFacePersonOverride(pid, faceId, val) {
+      const targetPid = pid || getActiveModalProjectId() || getTab1ProjectId();
+      if (!targetPid || !faceId) return;
+      const fpData = state.facePrivacyMap[targetPid] || { faces: [], config: {} };
+      const curCfg = { ...(fpData.config || {}) };
+      const nextOverrides = { ...(curCfg.face_overrides && typeof curCfg.face_overrides === 'object' ? curCfg.face_overrides : {}) };
+      const raw = String(val || '');
+      if (!raw) {
+        delete nextOverrides[faceId];
+      } else {
+        const [st, arg] = raw.split(':');
+        if (st === 'ai_face_3d') nextOverrides[faceId] = { style: 'ai_face_3d', face_model: arg || 'pixar_girl_sweet' };
+        else if (st === 'emoji') nextOverrides[faceId] = { style: 'emoji', icon: arg || 'random_person' };
+        else if (st === 'gaussian' || st === 'pixelate') nextOverrides[faceId] = { style: st };
+      }
+      const nextCfg = {
+        ...curCfg,
+        enabled: !!curCfg.enabled,
+        mode: curCfg.mode || 'blur_selected',
+        style: curCfg.style || 'emoji',
+        icon: curCfg.icon || 'random_person',
+        face_model: curCfg.face_model || 'pixar_girl_sweet',
+        face_overrides: nextOverrides,
+        padding: Number(curCfg.padding || 1.25) || 1.25,
+        hold_sec: Number(curCfg.hold_sec || 0.65) || 0.65,
+        selected_face_ids: Array.isArray(curCfg.selected_face_ids) ? [...curCfg.selected_face_ids] : [],
+      };
+      if (targetPid === getActiveModalProjectId()) {
+        state.currentFaceBlurOverrides = { ...nextOverrides };
+        captureCurrentModalConfig(targetPid);
+      }
+      saveFacePrivacyConfigObj(targetPid, nextCfg);
+      if (targetPid === getTab1ProjectId()) renderTab1FacePanel(targetPid);
+      if (targetPid === getActiveModalProjectId()) renderFaceBlurGrid(targetPid);
+    }
+
+    function _buildFaceGridHtml(pid, faces, mode, selSet, emptyMsg, overridesMap = {}) {
       if (!faces || !faces.length) {
         return `<div class="col-span-full text-[11px] text-zinc-500 p-2 border border-dashed border-zinc-800 rounded-lg w-full text-center">${escapeHtml(emptyMsg)}</div>`;
       }
+      const ovSafe = (overridesMap && typeof overridesMap === 'object') ? overridesMap : {};
+      const _ovOpts = [
+        ['', '⚙️ Mặc định'],
+        ['ai_face_3d:pixar_girl_sweet', '🌸 Nữ 3D Ngọt'],
+        ['ai_face_3d:pixar_girl_chic', '💄 Nữ 3D Sang'],
+        ['ai_face_3d:anime_girl_cute', '🎀 Nữ 3D Anime'],
+        ['ai_face_3d:pixar_boy_cool', '🕶️ Nam 3D Ngầu'],
+        ['emoji:random_person', '😎 Icon Emoji'],
+        ['emoji:random_animal', '🐱 Thú Cưng'],
+        ['gaussian:', '🌫️ Làm mờ'],
+        ['pixelate:', '👾 Ô vuông'],
+      ];
       return faces.map((f) => {
         const isSel = selSet.has(f.id);
         let cardCls = '';
         let badgeHtml = '';
+        let willMask = false;
         if (mode === 'blur_selected') {
           if (isSel) {
+            willMask = true;
             cardCls = 'border-2 border-rose-500 bg-rose-950/35 shadow';
             badgeHtml = '<span class="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-rose-600 text-[9px] font-bold text-white shadow">🚫 CHE</span>';
           } else {
@@ -18384,19 +18458,27 @@
             cardCls = 'border-2 border-emerald-500 bg-emerald-950/35 shadow';
             badgeHtml = '<span class="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-emerald-600 text-[9px] font-bold text-white shadow">✅ GIỮ</span>';
           } else {
+            willMask = true;
             cardCls = 'border border-rose-500/55 bg-rose-950/20 hover:border-emerald-400/70';
             badgeHtml = '<span class="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-rose-600/85 text-[9px] font-semibold text-white">🚫 CHE</span>';
           }
         }
+        const ovVal = _faceOverrideToSelectVal(ovSafe[f.id]);
+        const ovSelectHtml = willMask
+          ? `<select data-face-override-id="${escapeHtml(f.id)}" aria-label="Kiểu che riêng cho ${escapeHtml(f.label)}" onclick="event.stopPropagation()" onchange="setFacePersonOverride('${escapeHtml(pid)}', '${escapeHtml(f.id)}', this.value)" class="mt-1.5 w-full rounded-md bg-zinc-950/90 border border-zinc-700/80 text-[10px] text-zinc-200 px-1 py-0.5 focus:outline-none focus:border-fuchsia-400">${_ovOpts.map(([v, l]) => `<option value="${v}"${ovVal === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`
+          : '';
         return `
-          <button type="button" onclick="toggleFaceSelectionForProject('${escapeHtml(pid)}', '${escapeHtml(f.id)}')" class="shrink-0 w-24 sm:w-auto relative flex flex-col items-center rounded-xl p-1.5 transition cursor-pointer ${cardCls}">
-            <div class="relative w-16 h-16 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800">
-              <img src="${escapeHtml(f.thumb_url)}" alt="${escapeHtml(f.label)}" class="w-full h-full object-cover" loading="lazy" />
-              ${badgeHtml}
-            </div>
-            <div class="mt-1 text-[11px] font-semibold text-zinc-100 truncate w-full text-center">${escapeHtml(f.label)}</div>
-            <div class="text-[9px] text-zinc-400 truncate w-full text-center">${Number(f.clip_count || 0)} clip · ${Number(f.appearances || 0)}x</div>
-          </button>
+          <div class="shrink-0 w-28 sm:w-auto relative flex flex-col items-center rounded-xl p-1.5 transition ${cardCls}">
+            <button type="button" onclick="toggleFaceSelectionForProject('${escapeHtml(pid)}', '${escapeHtml(f.id)}')" class="flex flex-col items-center w-full cursor-pointer">
+              <div class="relative w-16 h-16 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800">
+                <img src="${escapeHtml(f.thumb_url)}" alt="${escapeHtml(f.label)}" class="w-full h-full object-cover" loading="lazy" />
+                ${badgeHtml}
+              </div>
+              <div class="mt-1 text-[11px] font-semibold text-zinc-100 truncate w-full text-center">${escapeHtml(f.label)}</div>
+              <div class="text-[9px] text-zinc-400 truncate w-full text-center">${Number(f.clip_count || 0)} clip · ${Number(f.appearances || 0)}x</div>
+            </button>
+            ${ovSelectHtml}
+          </div>
         `;
       }).join('');
     }
@@ -18501,7 +18583,8 @@
         faces,
         mode,
         selSet,
-        'Bấm "🔍 Quét Gương Mặt (Chạy nền)" để AI nhận diện trước các khuôn mặt trong clip thô.'
+        'Bấm "🔍 Quét Gương Mặt (Chạy nền)" để AI nhận diện trước các khuôn mặt trong clip thô.',
+        cfg.face_overrides || {}
       );
       renderTab1PlatePanel(pid);
     }
@@ -18555,7 +18638,8 @@
         faces,
         mode,
         selSet,
-        'Bấm "🔍 Quét Gương Mặt" để AI nhận diện các khuôn mặt trong clip thô.'
+        'Bấm "🔍 Quét Gương Mặt" để AI nhận diện các khuôn mặt trong clip thô.',
+        state.currentFaceBlurOverrides || fpData.config?.face_overrides || {}
       );
     }
 
@@ -18578,6 +18662,8 @@
         mode: curCfg.mode || 'blur_selected',
         style: curCfg.style || 'gaussian',
         icon: curCfg.icon || 'cool',
+        face_model: curCfg.face_model || 'pixar_girl_sweet',
+        face_overrides: { ...(curCfg.face_overrides || {}) },
         padding: Number(curCfg.padding || 1.25) || 1.25,
         hold_sec: Number(curCfg.hold_sec || 0.65) || 0.65,
         selected_face_ids: arr,
@@ -18603,6 +18689,8 @@
         mode: curCfg.mode || 'blur_selected',
         style: curCfg.style || 'gaussian',
         icon: curCfg.icon || 'cool',
+        face_model: curCfg.face_model || 'pixar_girl_sweet',
+        face_overrides: { ...(curCfg.face_overrides || {}) },
         padding: Number(curCfg.padding || 1.25) || 1.25,
         hold_sec: Number(curCfg.hold_sec || 0.65) || 0.65,
         selected_face_ids: nextIds,

@@ -15,7 +15,16 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **Vá Nhịp Cắt `cut_pace="fast"` & Trần `must_keep_golden` (`cue_version: 79`)**: Gỡ sàn cứng `3.5s` trong `build_longform_timeline_plan()` để `alloc_dur`, `min_shot`, `max_shot`, `min_clip_sec` bám theo `target_shot_sec` (`cut_pace="fast"` đạt `~1.8–2.5s/cảnh` thay vì bị ghim `3.5s`); đặt trần `must_keep_golden` tối đa `7.5s` (`round(eff_target * 0.085, 2)`, kẹp `4.5–7.5s`) cho video `<= 125s` để tránh khoảng lặng dài.
+> **Cập nhật lần cuối:** 2026-12-28 · **Chọn Kiểu Che Riêng Từng Người (`face_overrides`) & Vá `_apply_plate_mask` (`cue_version: 80`)**: Cho phép gán kiểu che độc lập cho từng khuôn mặt (`ai_face_3d` từng model, `emoji`, `gaussian`, `pixelate`, hoặc `Mặc định`) ngay trên thẻ từng người trong Modal Auto & Tab 1; xóa nhánh thừa gây `NameError` trong `_apply_plate_mask()`.
+
+---
+
+## Chọn Kiểu Che Riêng Từng Người (`face_overrides`) & Vá `_apply_plate_mask` (`cue_version: 80`)
+
+- `scripts/face_privacy.py`: thêm `face_overrides` vào `DEFAULT_FACE_PRIVACY_CONFIG` & `normalize_face_config()`; `_build_masked_frame_boxes()` xuất 7-tuple `(x1, y1, x2, y2, icon_id, seg_style, seg_model)` theo từng `dom_cid`; `_apply_roi_mask()` áp đúng kiểu/model/icon riêng trong cùng một khung hình; nối `face_blur_overrides` trong `apply_face_privacy_to_clip()`; xóa nhánh `if style == "ai_face_3d":` thừa trong `_apply_plate_mask()`.
+- `scripts/webapp/app.py`: thêm `face_blur_overrides` vào `OneClickPipelineReq`, `_req_face_privacy_dict()`, `lf_meta`, `_req_for_project()`, `load-config`; thêm `face_model` & `face_overrides` vào `FacePrivacyConfigReq` & `api_face_privacy_config()`; tăng `cue_version: 79 → 80`.
+- `scripts/webapp/static/index.html`: thêm `state.currentFaceBlurOverrides`, `_faceOverrideToSelectVal()`, `setFacePersonOverride()`; nâng cấp `_buildFaceGridHtml()` hiển thị `<select>` chọn kiểu che riêng ngay dưới thẻ mỗi người đang bị che (Modal Auto & Tab 1).
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 80` và thêm `test_per_person_face_overrides_and_plate_mask_v80`.
 
 ---
 
