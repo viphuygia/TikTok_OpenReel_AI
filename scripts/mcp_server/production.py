@@ -7,6 +7,13 @@ from . import plans, catalog, intent
 from .security import check_project_access, encode_jpeg_base64_bounded
 
 
+def goals(allowed_options):
+    names = ("auto", "viral_short", "affiliate_shop", "short_vlog", "long_vlog")
+    if allowed_options is None or {"disable_photo_cards", "sticker_reactions"}.issubset(allowed_options):
+        return names + ("viral_60s_hook",)
+    return names
+
+
 def resolve(api, pid, options, draft=None):
     import face_privacy
     root = check_project_access(pid)
@@ -21,6 +28,8 @@ def resolve(api, pid, options, draft=None):
     if "target_duration_sec" not in opts and defaults.get("pipeline_category") != opts["pipeline_category"]:
         cfg["target_duration_sec"] = 300 if opts["pipeline_category"] == "long_vlog" else 30
     privacy = face_privacy.load_face_privacy_state(root)["config"]
+    if "face_blur_model" in api.OneClickPipelineReq.model_fields and privacy.get("face_model"):
+        cfg["face_blur_model"] = privacy["face_model"]
     for field in ("enabled","mode","style","icon","padding","hold_sec"):
         if field in privacy:
             cfg["face_blur_" + field] = privacy[field]
@@ -38,7 +47,7 @@ def resolve(api, pid, options, draft=None):
             "dialogue_cast_balance", "dialogue_persona", "speaker_a_name",
             "speaker_b_name", "speaker_a_sticker", "speaker_b_sticker",
             "speaker_a_personality", "speaker_b_personality", "dialogue_guests",
-            "opening_catchphrase", "photo_cards", "overview_mode",
+            "opening_catchphrase", "photo_cards", "disable_photo_cards", "overview_mode",
             "overview_hook_style", "disclaimer_enabled", "disclaimer_text",
             "content_vibe", "aspect_ratio", "quality_preset",
             "target_duration_sec", "pacing_preset", "speaker_badge_style",
@@ -105,6 +114,13 @@ def preview(api, pid, opts, draft=None):
         result["effective"] = catalog.pick(actual,catalog.SAFE|{"product_note","preserve_longform_script","regenerate_script","pause_for_narration_review","listen_before_render"})
         result["effective"]["source_fingerprint"]=fingerprint
     if req.pipeline_category == "long_vlog":
+        if req.close_duration and not req.auto_fit_duration:
+            if req.director_plan_id or req.preserve_longform_script:
+                result["warnings"].append("Kịch bản đã khóa hoặc được giữ lại. App không áp dụng sát mốc.")
+            else:
+                result["duration_policy"] = "close_total"
+        if req.disable_photo_cards and req.photo_cards:
+            result["warnings"].append("Thẻ ảnh đã tắt cho bản dựng này. Ảnh trong project được giữ nguyên.")
         import source_audio as sa
         rules = sa.clip_rules(root)
         from vlog_cuts import source_warning
@@ -197,7 +213,7 @@ def propose_batch(api, args, allowed_options=None):
         snap = sub["project_snapshot"]
         cast_str = ", ".join(snap.get("saved_cast_names") or []) or "mặc định"
         line = (
-            f"- {pid}: {sub['goal_selected']} · {rec.get('aspect_ratio', '?')} · "
+            f"- {pid}: {sub['goal_selected']} · {pv['settings']['aspect_ratio']} · "
             f"{int(round(float(rec.get('target_duration_sec') or 0)))}s · vibe={rec.get('content_vibe', '?')} · "
             f"cast={cast_str}"
         )
@@ -232,7 +248,7 @@ def propose(api, pid, args, allowed_options=None):
     import style_dna
     root = check_project_access(pid)
     goal = str(args.get("goal") or "auto").strip().lower()
-    if goal not in ("auto", "viral_short", "affiliate_shop", "short_vlog", "long_vlog"):
+    if goal not in goals(allowed_options):
         raise ValueError("Mục tiêu (goal) không hợp lệ.")
     note = str(args.get("note") or "").strip()
 
@@ -299,7 +315,21 @@ def propose(api, pid, args, allowed_options=None):
     if raw_clip_count == 0:
         warnings.append("Project chưa có clip thô trong 02_video_tho/.")
 
-    if eff_goal == "affiliate_shop":
+    if eff_goal == "viral_60s_hook":
+        # Mirror applyViral60sHookPreset without changing the project's voice, aspect or quality.
+        rec = dict(pipeline_category="long_vlog", production_mode="native",
+                   auto_fit_duration=False, close_duration=True, target_duration_sec=60,
+                   content_vibe="pov_comedy", pacing_preset="nonstop", cut_pace="fast",
+                   sticker_density="meme", sticker_style="ai_pop_sticker", sticker_reactions="auto",
+                   raw_speech_pops="rich", sfx_level="auto", speaker_badge_style="auto_mix",
+                   expressive_voice_mode="vieneu", enable_extra_overlays=True, enable_motion_zoom=False,
+                   overview_enabled=True, disable_photo_cards=False)
+        alt = {"label":"Vlog 90s sát mốc", "why":"Thêm thời gian cho câu chuyện.",
+               "options":_keep_allowed(dict(rec, target_duration_sec=90))}
+        cat_line = "Vlog 60s Hook · sát mốc cả video · giữ tỷ lệ và chất lượng đã chọn"
+        cast_line = "Giữ giọng đã chọn · VieNeu cảm xúc"
+        upgrade_line = "Cắt nhanh · meme · thẻ ảnh nếu có · SFX tự động · tắt zoom"
+    elif eff_goal == "affiliate_shop":
         rec = {
             "pipeline_category": "short_tiktok",
             "production_mode": "native",

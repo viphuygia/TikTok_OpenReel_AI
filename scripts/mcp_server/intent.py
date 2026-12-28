@@ -6,6 +6,7 @@ from pathlib import Path
 MODES = ("native", "director", "hybrid", "saved")
 TEXT = lambda n: {"type":"string","minLength":1,"maxLength":n}
 EXTRA = {
+    "disable_photo_cards":{"type":"boolean","description":"Tắt thẻ ảnh của Vlog trong bản dựng này. Không xóa ảnh."},
     "production_mode":{"type":"string","enum":list(MODES)},
     "required_lines":{"type":"array","items":TEXT(300),"minItems":1,"maxItems":6},
     "forbidden_phrases":{"type":"array","items":TEXT(120),"minItems":1,"maxItems":12},

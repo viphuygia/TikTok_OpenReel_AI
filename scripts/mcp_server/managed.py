@@ -58,6 +58,7 @@ OPTIONS.update(voice_preset={"type":"string","pattern":"^([a-zA-Z0-9_-]{1,80}|f5
 OPTIONS.update(close_duration={"type":"boolean"},
                sfx_level={"type":"string","enum":["off","subtle","balanced","auto"]})
 LEGACY = set(OPTIONS)
+ASSET_OPTIONS = {"sticker_reactions", "disable_photo_cards"}
 OPTIONS.update(intent.EXTRA)
 GUEST_PROPERTIES = {
     "name": {"type": "string", "minLength": 1, "maxLength": 40},
@@ -148,7 +149,7 @@ def _copy_settings(config, settings):
         if k in ("agy_model","agy_effort","codex_model","codex_effort") and (
                 not original.get("ai_provider_fallback") and k.split("_")[0] != original.get("ai_provider")):
             continue
-        if k == "sticker_reactions" and not settings.get("assets"):
+        if k in ASSET_OPTIONS and not settings.get("assets"):
             omitted.append(k)
             continue
         try:
@@ -173,6 +174,7 @@ def read(api, name, args, settings):
     if name == "get_machine_info":
         return {**{k:v for k,v in settings.items() if k in {"name","machine_id"} or type(v) is bool},
                 "gpu": api.get_gpu_name(), "version": api.app.version, "commit": getattr(api,"BOOT_GIT_COMMIT",""),
+                "mcp_schema_version":catalog.MCP_SCHEMA_VERSION,
                 **api._resource_cpu_specs()}
     if name == "get_storage_status":
         return dict(shutil.disk_usage(api.PROJECT_ROOT)._asdict())
@@ -397,7 +399,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
     def manifest():
         return {"count":len(rpc.tool_names), "names":rpc.tool_names, "hash":rpc.manifest_hash}
     options = {k:v for k,v in OPTIONS.items() if (k!="plan_id" or settings["projects"] and settings["plans"])
-               and (k!="sticker_reactions" or settings.get("assets"))}
+               and (k not in ASSET_OPTIONS or settings.get("assets"))}
     catalog.register(api,settings,add,options,manifest)
     if settings["history"]:
         views = ["metrics","thumbnail","keyframes"] if settings["images"] else ["metrics"]
@@ -452,7 +454,7 @@ def dispatcher(api, settings, propose, audit, bridge=None):
             {"project_id":catalog.TEXT,
              "project_ids":{"type":"array","items":catalog.TEXT,"minItems":1,"maxItems":10},
              "all_ready":{"type":"boolean"},
-             "goal":{"type":"string","enum":["auto","viral_short","affiliate_shop","short_vlog","long_vlog"]},
+             "goal":{"type":"string","enum":list(production.goals(options))},
              "note":{"type":"string","minLength":1,"maxLength":1200}},
             lambda a: production.propose(api,a.get("project_id"),a,allowed_options=options),
             optional={"project_id","project_ids","all_ready","goal","note"})
@@ -496,6 +498,8 @@ def dispatcher(api, settings, propose, audit, bridge=None):
     for spec in specs:
         if spec["name"] == "list_capabilities":
             spec["handler"] = lambda a: {**StyleService().list_capabilities(), "manifest":manifest(),
+                                          "mcp_schema_version":catalog.MCP_SCHEMA_VERSION,
+                                          "production_goals":list(production.goals(options)) if settings.get("projects") else [],
                                           "director_plan_versions":["1.0","2.0"]}
         if spec["name"] == "validate_director_plan":
             legacy = spec["handler"]
@@ -586,13 +590,13 @@ def dispatcher(api, settings, propose, audit, bridge=None):
                     item_opts = item.get("options") or {}
                     if "plan_id" in item_opts and "plan_id" not in options:
                         raise ValueError("Thiếu quyền chạy kế hoạch.")
-                    if "sticker_reactions" in item_opts and not settings.get("assets"):
-                        raise ValueError("Cần quyền tài nguyên sticker.")
+                    if ASSET_OPTIONS.intersection(item_opts) and not settings.get("assets"):
+                        raise ValueError("Cần quyền tài nguyên ảnh và sticker.")
             else:
                 if "plan_id" in (a.get("options") or {}) and (n!="start_production_job" or "plan_id" not in options):
                     raise ValueError("Thiếu quyền chạy kế hoạch.")
-                if "sticker_reactions" in (a.get("options") or {}) and not settings.get("assets"):
-                    raise ValueError("Cần quyền tài nguyên sticker.")
+                if ASSET_OPTIONS.intersection(a.get("options") or {}) and not settings.get("assets"):
+                    raise ValueError("Cần quyền tài nguyên ảnh và sticker.")
             return propose(n, a)
 
         add(name, label + ". Theo chính sách duyệt. Dùng lại idempotency_key nếu gửi lại. "

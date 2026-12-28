@@ -155,7 +155,7 @@ class Tasks(mcp_review.Links):
             if settings["projects"] and settings["plans"]:
                 action("submit_production_bundle","Duyệt một lần để lưu plan 2.0 và chạy director.",
                        {**catalog.PROJECT,"plan":{"type":"object"},"options":{"type":"object",
-                        "properties":{k:v for k,v in managed.OPTIONS.items() if k!="plan_id" and (k!="sticker_reactions" or settings.get("assets"))},
+                        "properties":{k:v for k,v in managed.OPTIONS.items() if k!="plan_id" and (k not in managed.ASSET_OPTIONS or settings.get("assets"))},
                         "required":["pipeline_category"],"additionalProperties":False}})
         if settings.get("assets"):
             media = settings["projects"] and settings["images"]
@@ -334,8 +334,8 @@ class Tasks(mcp_review.Links):
                     if not isinstance(args["options"],dict) or "plan_id" in args["options"] or args["options"].get("production_mode","director")!="director":
                         raise ValueError("Gói sản xuất chỉ nhận director và plan mới.")
                     opts = dict(args["options"],production_mode="director",plan_id=record["plan_id"])
-                    if "sticker_reactions" in opts and not self.rpc.effective.get("assets"):
-                        raise ValueError("Cần quyền tài nguyên sticker.")
+                    if managed.ASSET_OPTIONS.intersection(opts) and not self.rpc.effective.get("assets"):
+                        raise ValueError("Cần quyền tài nguyên ảnh và sticker.")
                     managed.validate_options(opts)
                     preview = production.preview(self.api,project,opts,record["plan"])
                     preview["plan_id"]=record["plan_id"]

@@ -1,5 +1,10 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
+## MCP 2.12 · 28/12/2026
+
+- `propose_production_plan(goal="viral_60s_hook")` áp preset Vlog của dashboard cho một project hoặc cả lô, giữ tỷ lệ và chất lượng theo thiết lập. Cần quyền Projects và Assets để đề xuất. `disable_photo_cards` chỉ điều khiển hiển thị thẻ ảnh cho job, không ghi lại album. `preview_production` phân biệt close_total, soft_target và auto_fit. Vẫn dùng worker local và chính sách duyệt cũ.
+- `get_app_knowledge(topic="mobile")` cần Control và History, trả trạng thái cấu hình HTTPS và thông báo, không trả địa chỉ người nhận, khóa hay đường dẫn chứng chỉ. Không gửi thử. Làm mới danh sách công cụ sau khi app đã nạp mã. Kiểm tra phiên bản bằng get_app_overview và schema, không dựa vào số tool.
+
 ## MCP 2.11 · 27/12/2026
 
 - Khi có note, cả hai phương án của propose_production_plan giữ creative_brief. Với lô đã chốt, gửi jobs_payload và config_digest lần lượt vào jobs và expected_config_digest của start_batch_production. Kiểm tra skipped và cảnh báo trước khi chạy. Client cũ vẫn có thể bỏ qua mã đối chiếu.

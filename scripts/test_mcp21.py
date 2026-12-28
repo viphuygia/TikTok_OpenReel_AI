@@ -216,6 +216,72 @@ class Production21(v2.DirectorTests):
             self.assertEqual(selected.clip_audio_mode, "auto_duck")
             self.assertTrue(selected.keep_clip_audio)
 
+    def test_hook_matches_dashboard_through_queue(self):
+        import re
+        api = v2.api
+        html = (v2.Path(__file__).parent / "webapp/static/index.html").read_text("utf-8")
+        body = html.split("function applyViral60sHookPreset()", 1)[1].split("function ensureProjectConfigLoaded", 1)[0]
+        fields = {"longform-duration-sec":"target_duration_sec","chk-longform-motion-zoom":"enable_motion_zoom"}
+        expected = dict(pipeline_category="long_vlog", close_duration=True, auto_fit_duration=False)
+        for key, val in re.findall(r"setAndFire\('([^']+)', ([^,)]+)", body):
+            if key == "longform-duration-mode":
+                self.assertEqual(val, "'close'")
+                continue
+            field = fields.get(key, key.split("-", 1)[1].replace("-", "_"))
+            expected[field] = val.strip("'") if val.startswith("'") else v2.json.loads(val)
+        expected["target_duration_sec"] = int(expected["target_duration_sec"])
+        self.b.autonomous = True
+        with patch.object(api, "_read_longform_config", return_value=dict(
+                aspect_ratio="both", quality_preset="1080p", disable_photo_cards=True)), patch.object(
+                api, "_series_project_path", return_value=self.root):
+            batch = self.call("propose_production_plan", project_ids=["demo"], goal="viral_60s_hook")
+            opts = batch["jobs_payload"][0]["options"]
+            self.assertEqual(opts, dict(expected, production_mode="native"))
+            pv = self.call("preview_production", project_id="demo", options=opts, compact=True)
+            self.assertEqual(pv["duration_policy"], "close_total")
+            self.call("start_batch_production", machine_id=self.identity["machine_id"],
+                      jobs=batch["jobs_payload"], expected_config_digest=batch["config_digest"], idempotency_key="hook")
+            req = self.run_job.call_args.args[0]
+            job = api._prepare_pipeline_jobs(req, {"demo":dict(id="demo",raw_video_count=1)})[0]["req"]
+            restored = api.OneClickPipelineReq.model_validate_json(job.model_dump_json())
+            for field, value in dict(expected, aspect_ratio="both", quality_preset="1080p").items():
+                self.assertEqual(pv["settings"][field], value, field)
+                self.assertEqual(getattr(restored, field), value, field)
+            for override, disabled in (({}, True), ({"disable_photo_cards": False}, False)):
+                pv = self.call("preview_production", project_id="demo", options=dict(self.opts, **override))
+                self.assertIs(pv["settings"]["disable_photo_cards"], disabled)
+
+    @v2.unittest.skipUnless("face_blur_model" in v2.api.OneClickPipelineReq.model_fields, "Requires v78")
+    def test_project_face_model_is_inherited_and_guarded(self):
+        self.b.autonomous = True
+        privacy = dict(enabled=True, style="ai_face_3d", face_model="pixar_girl_chic",
+                       selected_face_ids=["private-face"])
+        with patch("face_privacy.load_face_privacy_state", return_value={"config":privacy}):
+            pv = self.call("preview_production", project_id="demo", options=self.opts)
+            self.assertNotIn("private-face", str(pv))
+            self.assertNotIn("face_blur_model", self.call("get_schema", name="options"))
+            privacy["face_model"] = "anime_girl_cute"
+            self.call("start_production_job", True, **self.identity, options=self.opts,
+                      expected_config_digest=pv["config_digest"], idempotency_key="old-face")
+            self.run_job.assert_not_called()
+            self.call("start_production_job", **self.identity, options=self.opts, idempotency_key="new-face")
+            req = self.run_job.call_args.args[0]
+            self.assertEqual(req.face_blur_model, "anime_girl_cute")
+            self.assertEqual(req.face_blur_ids, ["private-face"])
+            self.assertTrue(req.face_blur_enabled)
+
+    def test_mobile_setup_no_destinations(self):
+        with patch.object(v2.api, "api_get_notifications", return_value=dict(
+                ntfy_topic="PRIVATE", ntfy_server="PRIVATE", telegram_chat_id="PRIVATE", has_telegram_token=True)), patch(
+                "local_https.get_local_https_status", return_value=dict(cert_exists=True, https_port=9443, cert_path="PRIVATE")), patch.dict(
+                v2.os.environ, {"OPENREEL_DISABLE_NOTIFICATIONS":"1"}):
+            data = self.call("get_app_knowledge", topic="mobile")
+            self.assertNotIn("PRIVATE", str(data))
+            self.assertEqual(data["https_port"], 9443)
+            self.assertTrue(data["notifications_disabled"])
+            self.assertTrue(data["telegram_configured"])
+            self.assertFalse(data["reachability_verified"])
+
     def test_discovery_by_scope(self):
         b = self.b
         for disabled in (set(), {"assets"}, {"assets","internet"}, {"internet"},
@@ -225,18 +291,28 @@ class Production21(v2.DirectorTests):
                 b.rpc = v2.managed.dispatcher(v2.api, settings, b.propose, None, b)
                 tools = b.dispatch("session", {"jsonrpc":"2.0","method":"tools/list","id":1})["result"]["tools"]
                 names = {tool["name"] for tool in tools}
+                caps = self.call("list_capabilities")
+                version = self.call("get_app_overview")["schema_version"]
+                self.assertEqual(caps["mcp_schema_version"],version)
+                self.assertEqual(self.call("get_machine_info")["mcp_schema_version"],version)
+                self.assertEqual("viral_60s_hook" in caps["production_goals"],not disabled & {"assets","projects"})
                 self.assertEqual(len(names), len(tools))
                 for tool in tools:
                     if tool["name"]=="get_app_knowledge":
                         topics=tool["inputSchema"]["properties"]["topic"]["enum"]
+                        self.assertEqual("mobile" in topics, not disabled & {"control","history"})
                         for topic in ("voices","characters","music"):
                             self.assertEqual(topic in topics,not disabled & {"assets","projects"})
+                    if tool["name"]=="propose_production_plan":
+                        self.assertEqual("viral_60s_hook" in tool["inputSchema"]["properties"]["goal"]["enum"],
+                                         "assets" not in disabled)
                     if tool["name"]=="extract_best_photos":
                         self.assertIn("event",tool["inputSchema"]["properties"]["focus"]["enum"])
                     if tool["name"] in ("start_production_job","submit_production_bundle","preview_production"):
                         opts = tool["inputSchema"]["properties"]["options"]["properties"]
                         self.assertIn("listen_before_render",opts)
                         self.assertEqual("sticker_reactions" in opts,"assets" not in disabled)
+                        self.assertEqual("disable_photo_cards" in opts,"assets" not in disabled)
                 listing=b.dispatch("session",dict(jsonrpc="2.0",id=2,method="resources/list"))
                 if "assets" in disabled:
                     self.assertIn("error",listing)
