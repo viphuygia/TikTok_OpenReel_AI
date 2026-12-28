@@ -16,6 +16,8 @@ import { VlogAeKineticQuote } from './templates/vlog/VlogAeKineticQuote';
 import { VlogAeMagazineCover } from './templates/vlog/VlogAeMagazineCover';
 import { VlogAeFilmFreeze } from './templates/vlog/VlogAeFilmFreeze';
 import { VlogAeCinematicLowerThird } from './templates/vlog/VlogAeCinematicLowerThird';
+import { VlogAeFlashCompare } from './templates/vlog/VlogAeFlashCompare';
+import { VlogAeStatCounter } from './templates/vlog/VlogAeStatCounter';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -32,6 +34,8 @@ import {
   VlogAeMagazineCoverProps,
   VlogAeFilmFreezeProps,
   VlogAeCinematicLowerThirdProps,
+  VlogAeFlashCompareProps,
+  VlogAeStatCounterProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -388,6 +392,42 @@ export const RemotionRoot: React.FC = () => {
           durationSec: 2.4,
           aspectRatio: '16:9',
         } as VlogAeCinematicLowerThirdProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeFlashCompare"
+        component={VlogAeFlashCompare}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          beforeSrc: '',
+          afterSrc: '',
+          beforeLabel: '14H CHUẨN BỊ',
+          afterLabel: '23H XẢ VAI',
+          accentColor: '#FACC15',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeFlashCompareProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeStatCounter"
+        component={VlogAeStatCounter}
+        durationInFrames={63}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          label: 'ĐỘ LẦY HỘI NÀY',
+          valueNum: 99,
+          suffix: '%',
+          subtext: 'Kèo giữ nết: 0%',
+          accentColor: '#FACC15',
+          durationSec: 2.1,
+          aspectRatio: '16:9',
+        } as VlogAeStatCounterProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

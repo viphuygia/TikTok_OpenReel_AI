@@ -265,3 +265,29 @@ export type VlogAeCinematicLowerThirdProps = {
   height?: number;
   aspectRatio?: '16:9' | '9:16';
 };
+
+export type VlogAeFlashCompareProps = {
+  beforeSrc: string;
+  afterSrc: string;
+  beforeLabel: string;
+  afterLabel: string;
+  beforeAspect?: number;
+  afterAspect?: number;
+  accentColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeStatCounterProps = {
+  label: string;
+  valueNum: number;
+  suffix?: string;
+  subtext?: string;
+  accentColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};

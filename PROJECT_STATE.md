@@ -10,7 +10,22 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **Sửa Cắt Mất Mặt Portrait-in-16:9 + 2 Hiệu Ứng AE Chuyên Nghiệp (`VlogAeFilmFreeze`, `VlogAeCinematicLowerThird`) + Vá Độ Phủ Thoại 90s (`cue_version: 75`)**: Khắc phục triệt để lỗi `SPLIT CUT` (`00:17` chỉ còn chỏm tóc) và cutout `mag_cover`/`popout` bị zoom cắt đầu trên bản `16:9` do dùng `objectFit: 'cover'` cho khung dọc `9:16`. Toàn bộ 4 template cutout (`VlogSubjectPopout`, `VlogAeSplitCutout`, `VlogAeMagazineCover`, `VlogAeFilmFreeze`) nay nhận `sourceAspect` và tự chuyển sang `objectFit: 'contain'` (`center bottom`, `transformOrigin: 50% 82%`) khi lệch chiều khung; `ae_motion_fx.py` loại thêm mặt sát mép (`face_cy > 80%` hoặc `< 8%`) và mảnh alpha cụt (`span < 24%`). Bổ sung `VlogAeFilmFreeze` (viền phim 35mm, `REC · 24FPS`, film-burn) và `VlogAeCinematicLowerThird` (thẻ editorial trong suốt kiểu Netflix ở góc trên trái). Thêm quy tắc phủ thoại `>= 85% target_words` & không để khoảng chết `> 4.5s` cho video `>= 70s`.
+> **Cập nhật lần cuối:** 2026-12-28 · **Vá Sập AE `datetime` + Tăng Tốc Giọng Edge (`+14%..+24%`) + Phủ Thoại 78–88% + Phụ Đề Anh Khớp Từng Cụm + 10 Hiệu Ứng AE (`cue_version: 76`)**: Vá lỗi `NameError: name 'datetime' is not defined` khiến toàn bộ khối `3e-AE` v75 bị ngắt giữa chừng (chuyển sang `time.strftime("%b %Y")` và cô lập `try/except` từng hiệu ứng); chặn `photo_cards` đè lên cutout AE; sửa `_vlog_edge_rate()` thôi ép `"-5%"` cho giọng nhanh; nâng `flexible_budget(tight=True)` lên `seconds / 2.4` lượt/chương + `5.35 wps` và yêu cầu 10–13 lượt Setup → Khịa ngược → Lật kèo; chia phụ đề tiếng Anh tỉ lệ 1:1 theo cụm tiếng Việt; bổ sung **`VlogAeFlashCompare`** (wipe Before/After) & **`VlogAeStatCounter`** (HUD vòng tròn % trong suốt góc trên phải).
+
+---
+
+## Vá Sập AE + Tăng Tốc Giọng + Phủ Thoại 78–88% + Phụ Đề Anh 1:1 + 10 AE (`cue_version: 76`)
+
+- **Chẩn đoán bản `VLOG_94s_9x16_4K_comedy_1798423689` (`v75`):**
+  - `[AE Motion v75 WARN] name 'datetime' is not defined` ở slot `film_freeze` làm sập nguyên khối `3e-AE` → mất toàn bộ `film_freeze`, `split_cutout`, `spotlights`, `face_callouts`, `lower_thirds`, `kinetic_quotes`; `photo_cards` cũng đè lên `00:45` `mag_cover`.
+  - `_vlog_edge_rate()` bỏ qua tốc độ dương (`+12%`) và ép cứng `"-5%"` khiến giọng đọc chậm rề.
+  - `flexible_budget()` chia `seconds / 4.5` nên kịch bản `90s` chỉ có `243` từ (`7` lượt/chương) → `Lời AI 50.2%`.
+  - `_fit_english_caption_beats()` để `page_limit = 68/66` khiến cả câu tiếng Anh dài lặp lại dưới từng cụm 3–4 từ tiếng Việt.
+- **Đã sửa:**
+  - `scripts/narration_coverage.py`: `target_turns = max(1, round(seconds / (2.4 if tight else 4.5)))`.
+  - `scripts/longform_vlog.py`: `eff_budget_wps = 5.35` cho `tight`/`nonstop`/`turbo`, prompt `10–13` lượt Setup → Khịa → Lật kèo + callback; `_vlog_edge_rate(fast_mode=True)` kẹp `+14%..+24%`; `_fit_english_caption_beats` chia theo tỉ lệ từ từng cụm tiếng Việt (`page_limit=34/30`); dùng `time.strftime("%b %Y")`; cô lập `try/except` 6 cụm AE; né `_ae_blocked` cho `photo_cards`; tích hợp `VlogAeFlashCompare` + `VlogAeStatCounter`; log `[AE Motion v76]`.
+  - `remotion_studio/src/templates/vlog/{types.ts,VlogAeFlashCompare.tsx,VlogAeStatCounter.tsx}` + `Root.tsx`.
+  - `scripts/webapp/app.py`: tăng `cue_version: 75 → 76`.
 
 ---
 

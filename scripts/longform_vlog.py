@@ -4698,12 +4698,19 @@ def generate_longform_chapter_script(
         else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, tham khảo {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
     )
     if flexible_v3:
-        budgets = flexible_budget(plan, eff_pacing, protected, bool(vp_prof.get("tight_pacing")), words_per_sec)
+        eff_budget_wps = (
+            5.35
+            if (bool(vp_prof.get("tight_pacing")) or eff_pacing in ("nonstop", "turbo"))
+            else words_per_sec
+        )
+        budgets = flexible_budget(plan, eff_pacing, protected, bool(vp_prof.get("tight_pacing")), eff_budget_wps)
         low, high = flexible_target(eff_pacing)
         pacing_prompt_rule = f"- Nhịp {eff_pacing}. Tham khảo {low}–{high}% lời dẫn trên toàn video.\n"
         _long_cov_rule = (
-            "ĐẶC BIỆT (video dài >= 70s): BẮT BUỘC viết đủ lượt/số từ đạt ít nhất 85% `target_words` của MỖI chương "
-            "và TUYỆT ĐỐI KHÔNG để khoảng trống im lặng dài quá 4.5s bên trong `windows` (ưu tiên 7–9 lượt tung hứng ngắn/chương để tránh đoạn chết tiếng).\n"
+            "ĐẶC BIỆT (video dài >= 70s): BẮT BUỘC viết đủ **10–13 lượt tung hứng ngắn/chương** (11–16 từ/lượt), "
+            "đạt ít nhất 90% `target_words` của MỖI chương và TUYỆT ĐỐI KHÔNG để khoảng trống im lặng dài quá 3.5s bên trong `windows`.\n"
+            "Mỗi chương phải có chuỗi **Setup → Khịa ngược → Lật kèo** bám chi tiết thật thấy trên hình, "
+            "đồng thời gọi lại (callback) ít nhất 1 chi tiết từ Chương 1 sang Chương 3 để câu chuyện liền mạch và bật cười tự nhiên.\n"
             if total_dur >= 70.0 else ""
         )
         _narration_density_rule = (
@@ -5905,14 +5912,21 @@ def _apply_phonetic_overrides(text: str, pairs: list[tuple[str, str]]) -> str:
     return out
 
 
-def _vlog_edge_rate(raw_rate: str, override_rate: str = "") -> str:
+def _vlog_edge_rate(raw_rate: str, override_rate: str = "", *, fast_mode: bool = False) -> str:
     ov = str(override_rate or "").strip()
     if re.fullmatch(r"[+-]?\d+%", ov):
         return ov if ov[0] in "+-" else f"+{ov}"
     r = (raw_rate or "+0%").strip()
-    if r.startswith("-") and len(r) >= 3:
+    m = re.fullmatch(r"([+-]?)(\d+)%", r)
+    if fast_mode:
+        pct = 0
+        if m:
+            pct = int(m.group(2)) * (-1 if m.group(1) == "-" else 1)
+        eff = max(14, min(24, pct))
+        return f"+{eff}%"
+    if m and m.group(1) == "-" and int(m.group(2)) > 0:
         return r
-    return "-5%"
+    return "-2%"
 
 
 def _compute_chapter_pacing(
@@ -6462,7 +6476,19 @@ def build_longform_voice_and_srt(
     def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
         pr = _ve.resolve_voice_preset(vp_id)
         eng = str(pr.get("tts_engine") or "edge_tts")
-        e_rate = _vlog_edge_rate(str(pr.get("edge_rate") or "+0%"), override_rate=voice_rate_override)
+        _fast_edge_vibes = {
+            "pov_comedy", "vlog_genz", "couple_debate", "creative_internet",
+            "food_cafe", "street_food", "movie_recap", "travel_vlog", "rpg_quest",
+        }
+        _is_fast_edge = (
+            str(pacing_preset or "").strip().lower() in ("nonstop", "turbo", "fast")
+            or str(content_vibe or "").strip().lower() in _fast_edge_vibes
+        )
+        e_rate = _vlog_edge_rate(
+            str(pr.get("edge_rate") or "+0%"),
+            override_rate=voice_rate_override,
+            fast_mode=_is_fast_edge,
+        )
         r_pct = 0
         m_r = re.match(r"([+-]?\d+)%", e_rate)
         if m_r:
@@ -10189,11 +10215,13 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
-    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 75): orientation-safe cutouts + FilmFreeze + CinematicLowerThird
+    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 76): 10 distinct isolated AE effects (fail-soft per section)
     _popouts_rendered = 0
     _mag_covers_rendered = 0
     _film_freezes_rendered = 0
     _split_cutouts_rendered = 0
+    _flash_compares_rendered = 0
+    _stat_counters_rendered = 0
     _spotlights_rendered = 0
     _face_callouts_rendered = 0
     _lower_thirds_rendered = 0
@@ -10203,10 +10231,14 @@ def render_vlog_remotion_overlays(
     _cutout_cap = 5 if total_dur >= 75.0 else 4
     _req_popouts = 7 if total_dur >= 75.0 else 6
     if not _serious_fx and stk_mode in ("rich", "meme"):
+        _ae_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", out_dir.parent.name or "proj")[:48]
+        _ae_pub_dir = DIR_REMOTION / "public" / "_ae_popouts_tmp" / _ae_bucket
+        _sec_ac_ae = str(vd.get("secondary_accent_color") or "").strip() or "#38BDF8"
+        _ae_popouts: list[dict[str, Any]] = []
+        _ae_fx = None
         try:
-            import ae_motion_fx as _ae_fx
-            _ae_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", out_dir.parent.name or "proj")[:48]
-            _ae_pub_dir = DIR_REMOTION / "public" / "_ae_popouts_tmp" / _ae_bucket
+            import ae_motion_fx as _ae_fx_mod
+            _ae_fx = _ae_fx_mod
             _ae_popouts = _ae_fx.extract_subject_popout_assets(
                 plan, chapter_script, out_dir / "_ae_popouts",
                 max_popouts=_req_popouts, content_vibe=str(vd.get("content_vibe") or "pov_comedy"),
@@ -10216,7 +10248,6 @@ def render_vlog_remotion_overlays(
             )
             if _ae_popouts:
                 _ae_pub_dir.mkdir(parents=True, exist_ok=True)
-            _sec_ac_ae = str(vd.get("secondary_accent_color") or "").strip() or "#38BDF8"
             for _ppi, _pp in enumerate(_ae_popouts):
                 _cut_total = _popouts_rendered + _mag_covers_rendered + _film_freezes_rendered + _split_cutouts_rendered
                 if _cut_total >= _cutout_cap:
@@ -10282,7 +10313,7 @@ def render_vlog_remotion_overlays(
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 elif _slot_kind == "film_freeze":
                     _ff_scene = f"SCENE {_cut_total + 1:02d}"
-                    _ff_date = datetime.now().strftime("%b %Y").upper()
+                    _ff_date = time.strftime("%b %Y").upper()
                     _render_one(
                         "VlogAeFilmFreeze",
                         {
@@ -10329,76 +10360,162 @@ def render_vlog_remotion_overlays(
                         _special_blocked.append((_pt_t, _pt_t + _sp_dur))
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
+        except Exception as _ae_cut_exc:
+            print(f"[AE Motion v76 WARN:cutouts] {_ae_cut_exc}", flush=True)
 
-            # Face-tracked Effects: up to 2× VlogAeSpotlight + 2× face_callout on distinct unblocked clips
-            _spot_labels = [("GỒNG NÉT", "10/10"), ("TÂM ĐIỂM", "VIP"), ("SLAY QUÁ!", "100%"), ("REAL VIBE", "9.5/10")]
-            _fc_labels = [("Ủa gì vậy?", "BIỂU CẢM ĐẮT"), ("Tâm điểm!", "CAMERA LOCK"), ("Căng rồi!", "REAL REACTION"), ("Đẹp xỉu!", "MAIN CHARACTER")]
-            _fc_clips = [
-                cl for cl in ((plan or {}).get("segments") or (plan or {}).get("clips") or [])
-                if isinstance(cl, dict) and not cl.get("is_overview") and cl.get("abs_path")
-                and (float(cl.get("timeline_end") or 0.0) - float(cl.get("timeline_start") or 0.0)) >= 1.8
-            ]
-            # Prefer clips NOT already used by cutouts so AE highlights span the entire video
-            _fc_clips.sort(key=lambda cl: (1 if Path(str(cl.get("abs_path") or "")).name in _used_ae_sources else 0, float(cl.get("timeline_start") or 0.0)))
-            for _fci, _fcl in enumerate(_fc_clips):
-                if _spotlights_rendered >= 2 and _face_callouts_rendered >= 2:
-                    break
-                _ft_st = round(float(_fcl.get("timeline_start") or 0.0) + 0.15, 2)
-                _ft_dur = round(min(1.95, max(1.45, float(_fcl.get("timeline_end") or 0.0) - _ft_st - 0.15)), 2)
-                if _ft_st < _fx_lo or _ft_st + _ft_dur > _fx_hi:
-                    continue
-                if any(_ft_st < b_en + 0.3 and _ft_st + _ft_dur > b_st - 0.3 for b_st, b_en in _ae_blocked):
-                    continue
-                _track_pts = _ae_fx.track_face_callout_keyframes(
-                    str(_fcl["abs_path"]), float(_fcl.get("start") or 0.0) + 0.15, _ft_dur,
-                )
-                if not _track_pts:
-                    continue
-                _b_len = len(overlays)
-                _ft_total = _spotlights_rendered + _face_callouts_rendered
-                _want_spot = (_ft_total % 2 == 0 and _spotlights_rendered < 2) or _face_callouts_rendered >= 2
-                if _want_spot:
-                    _sl_lbl, _sl_sc = _spot_labels[_spotlights_rendered % len(_spot_labels)]
-                    _sp_d = min(1.85, _ft_dur)
+        # Face-tracked Effects: up to 2× VlogAeSpotlight + 2× face_callout on distinct unblocked clips
+        try:
+            if _ae_fx is not None:
+                _spot_labels = [("GỒNG NÉT", "10/10"), ("TÂM ĐIỂM", "VIP"), ("SLAY QUÁ!", "100%"), ("REAL VIBE", "9.5/10")]
+                _fc_labels = [("Ủa gì vậy?", "BIỂU CẢM ĐẮT"), ("Tâm điểm!", "CAMERA LOCK"), ("Căng rồi!", "REAL REACTION"), ("Đẹp xỉu!", "MAIN CHARACTER")]
+                _fc_clips = [
+                    cl for cl in ((plan or {}).get("segments") or (plan or {}).get("clips") or [])
+                    if isinstance(cl, dict) and not cl.get("is_overview") and cl.get("abs_path")
+                    and (float(cl.get("timeline_end") or 0.0) - float(cl.get("timeline_start") or 0.0)) >= 1.8
+                ]
+                _fc_clips.sort(key=lambda cl: (1 if Path(str(cl.get("abs_path") or "")).name in _used_ae_sources else 0, float(cl.get("timeline_start") or 0.0)))
+                for _fci, _fcl in enumerate(_fc_clips):
+                    if _spotlights_rendered >= 2 and _face_callouts_rendered >= 2:
+                        break
+                    _ft_st = round(float(_fcl.get("timeline_start") or 0.0) + 0.15, 2)
+                    _ft_dur = round(min(1.95, max(1.45, float(_fcl.get("timeline_end") or 0.0) - _ft_st - 0.15)), 2)
+                    if _ft_st < _fx_lo or _ft_st + _ft_dur > _fx_hi:
+                        continue
+                    if any(_ft_st < b_en + 0.3 and _ft_st + _ft_dur > b_st - 0.3 for b_st, b_en in _ae_blocked):
+                        continue
+                    _track_pts = _ae_fx.track_face_callout_keyframes(
+                        str(_fcl["abs_path"]), float(_fcl.get("start") or 0.0) + 0.15, _ft_dur,
+                    )
+                    if not _track_pts:
+                        continue
+                    _b_len = len(overlays)
+                    _ft_total = _spotlights_rendered + _face_callouts_rendered
+                    _want_spot = (_ft_total % 2 == 0 and _spotlights_rendered < 2) or _face_callouts_rendered >= 2
+                    if _want_spot:
+                        _sl_lbl, _sl_sc = _spot_labels[_spotlights_rendered % len(_spot_labels)]
+                        _sp_d = min(1.85, _ft_dur)
+                        _render_one(
+                            "VlogAeSpotlight",
+                            {
+                                "trackPoints": _track_pts,
+                                "label": _sl_lbl,
+                                "scoreText": _sl_sc,
+                                "accentColor": accent_color,
+                                "durationSec": _sp_d,
+                                "width": ov_w, "height": ov_h,
+                                "aspectRatio": aspect_ratio, "ui_v": 1,
+                            },
+                            f"ae_spotlight_{_spotlights_rendered + 1:02d}.webm", _ft_st, _sp_d,
+                        )
+                        if len(overlays) > _b_len:
+                            _spotlights_rendered += 1
+                            _ae_blocked.append((_ft_st, _ft_st + _sp_d))
+                            _special_blocked.append((_ft_st, _ft_st + _sp_d))
+                    else:
+                        _fc_lbl, _fc_sub = _fc_labels[_face_callouts_rendered % len(_fc_labels)]
+                        _render_one(
+                            "VlogStickerOverlay",
+                            {
+                                "reactionSrc": "", "motion": "", "micro": False,
+                                "emoji": "💭", "label": _fc_lbl, "sublabel": _fc_sub,
+                                "position": "top-left", "variant": "face_callout",
+                                "trackPoints": _track_pts,
+                                "targetX": _track_pts[0]["x"], "targetY": _track_pts[0]["y"],
+                                "showArrow": True, "accentColor": accent_color,
+                                "durationSec": _ft_dur, "width": ov_w, "height": ov_h,
+                                "aspectRatio": aspect_ratio, "ui_v": 21,
+                            },
+                            f"ae_face_callout_{_face_callouts_rendered + 1:02d}.webm", _ft_st, _ft_dur,
+                        )
+                        if len(overlays) > _b_len:
+                            _face_callouts_rendered += 1
+                            _ae_blocked.append((_ft_st, _ft_st + _ft_dur))
+                            _special_blocked.append((_ft_st, _ft_st + _ft_dur))
+        except Exception as _ae_ft_exc:
+            print(f"[AE Motion v76 WARN:face_track] {_ae_ft_exc}", flush=True)
+
+        # Before/After Flash Compare Wipe (1× on 45s+ clips, ~58%–74%)
+        try:
+            if total_dur >= 45.0 and len(_ae_popouts) >= 2:
+                _sorted_pp = sorted(_ae_popouts, key=lambda x: float(x.get("at_sec") or 0.0))
+                _pp_bef, _pp_aft = _sorted_pp[0], _sorted_pp[-1]
+                _b_src_p, _a_src_p = Path(_pp_bef["bg_path"]), Path(_pp_aft["bg_path"])
+                if _b_src_p.is_file() and _a_src_p.is_file() and _b_src_p != _a_src_p:
+                    _fcmp_dur = 1.8
+                    _fcmp_cands = [round(total_dur * r, 2) for r in (0.62, 0.67, 0.58, 0.72)]
+                    for _fcmp_t in _fcmp_cands:
+                        if _fcmp_t < _fx_lo or _fcmp_t + _fcmp_dur > _fx_hi:
+                            continue
+                        if any(_fcmp_t < b_en + 0.5 and _fcmp_t + _fcmp_dur > b_st - 0.5 for b_st, b_en in (_ae_blocked + _special_blocked)):
+                            continue
+                        _ae_pub_dir.mkdir(parents=True, exist_ok=True)
+                        _bef_name, _aft_name = "compare_before.jpg", "compare_after.jpg"
+                        shutil.copy2(_b_src_p, _ae_pub_dir / _bef_name)
+                        shutil.copy2(_a_src_p, _ae_pub_dir / _aft_name)
+                        _b_len = len(overlays)
+                        _render_one(
+                            "VlogAeFlashCompare",
+                            {
+                                "beforeSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bef_name}",
+                                "afterSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_aft_name}",
+                                "beforeLabel": "LÚC ĐẦU",
+                                "afterLabel": "SAU ĐÓ",
+                                "beforeAspect": float(_pp_bef.get("aspect") or 0.0),
+                                "afterAspect": float(_pp_aft.get("aspect") or 0.0),
+                                "accentColor": accent_color,
+                                "durationSec": _fcmp_dur,
+                                "width": ov_w, "height": ov_h,
+                                "aspectRatio": aspect_ratio, "ui_v": 1,
+                            },
+                            "ae_flash_compare_01.webm", _fcmp_t, _fcmp_dur,
+                        )
+                        if len(overlays) > _b_len:
+                            _flash_compares_rendered += 1
+                            _ae_blocked.append((_fcmp_t, _fcmp_t + _fcmp_dur))
+                            _special_blocked.append((_fcmp_t, _fcmp_t + _fcmp_dur))
+                        break
+        except Exception as _ae_cmp_exc:
+            print(f"[AE Motion v76 WARN:flash_compare] {_ae_cmp_exc}", flush=True)
+
+        # Animated Viral HUD Stat Ring (1–2× transparent upper-right cards on 45s+ clips)
+        try:
+            if total_dur >= 45.0:
+                _stat_specs = [
+                    (round(total_dur * 0.28, 2), "ĐỘ LẦY HỘI NÀY", 99, "%", "Tỷ lệ giữ nết: 0%"),
+                    (round(total_dur * 0.70, 2), "ĐỘ CHÁY ĐÊM TIỆC", 100, "%", "Hết nước chấm!"),
+                ]
+                _sc_dur = 2.1
+                for _sc_t, _sc_lbl, _sc_val, _sc_suf, _sc_sub in _stat_specs:
+                    if _stat_counters_rendered >= 2:
+                        break
+                    if _sc_t < _fx_lo or _sc_t + _sc_dur > _fx_hi:
+                        continue
+                    if any(_sc_t < b_en + 0.5 and _sc_t + _sc_dur > b_st - 0.5 for b_st, b_en in (_ae_blocked + _special_blocked)):
+                        continue
+                    _b_len = len(overlays)
                     _render_one(
-                        "VlogAeSpotlight",
+                        "VlogAeStatCounter",
                         {
-                            "trackPoints": _track_pts,
-                            "label": _sl_lbl,
-                            "scoreText": _sl_sc,
+                            "label": _sc_lbl,
+                            "valueNum": _sc_val,
+                            "suffix": _sc_suf,
+                            "subtext": _sc_sub,
                             "accentColor": accent_color,
-                            "durationSec": _sp_d,
+                            "durationSec": _sc_dur,
                             "width": ov_w, "height": ov_h,
                             "aspectRatio": aspect_ratio, "ui_v": 1,
                         },
-                        f"ae_spotlight_{_spotlights_rendered + 1:02d}.webm", _ft_st, _sp_d,
+                        f"ae_stat_counter_{_stat_counters_rendered + 1:02d}.webm", _sc_t, _sc_dur,
                     )
                     if len(overlays) > _b_len:
-                        _spotlights_rendered += 1
-                        _ae_blocked.append((_ft_st, _ft_st + _sp_d))
-                        _special_blocked.append((_ft_st, _ft_st + _sp_d))
-                else:
-                    _fc_lbl, _fc_sub = _fc_labels[_face_callouts_rendered % len(_fc_labels)]
-                    _render_one(
-                        "VlogStickerOverlay",
-                        {
-                            "reactionSrc": "", "motion": "", "micro": False,
-                            "emoji": "💭", "label": _fc_lbl, "sublabel": _fc_sub,
-                            "position": "top-left", "variant": "face_callout",
-                            "trackPoints": _track_pts,
-                            "targetX": _track_pts[0]["x"], "targetY": _track_pts[0]["y"],
-                            "showArrow": True, "accentColor": accent_color,
-                            "durationSec": _ft_dur, "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 21,
-                        },
-                        f"ae_face_callout_{_face_callouts_rendered + 1:02d}.webm", _ft_st, _ft_dur,
-                    )
-                    if len(overlays) > _b_len:
-                        _face_callouts_rendered += 1
-                        _ae_blocked.append((_ft_st, _ft_st + _ft_dur))
-                        _special_blocked.append((_ft_st, _ft_st + _ft_dur))
+                        _stat_counters_rendered += 1
+                        _ae_blocked.append((_sc_t, _sc_t + _sc_dur))
+                        _special_blocked.append((_sc_t, _sc_t + _sc_dur))
+        except Exception as _ae_stat_exc:
+            print(f"[AE Motion v76 WARN:stat_counter] {_ae_stat_exc}", flush=True)
 
-            # Pro Cinematic Lower-Third (1–2 transparent editorial cards on 45s+ clips, 30%–75%)
+        # Pro Cinematic Lower-Third (1–2 transparent editorial cards on 45s+ clips, 30%–75%)
+        try:
             if total_dur >= 45.0:
                 _lt_cands: list[tuple[float, str, str, str]] = []
                 _lt_chs = (chapter_script.get("chapters") if isinstance(chapter_script, dict) else None) or []
@@ -10440,8 +10557,11 @@ def render_vlog_remotion_overlays(
                         _lower_thirds_rendered += 1
                         _ae_blocked.append((_lt_st, _lt_st + _lt_dur))
                         _special_blocked.append((_lt_st, _lt_st + _lt_dur))
+        except Exception as _ae_lt_exc:
+            print(f"[AE Motion v76 WARN:lower_third] {_ae_lt_exc}", flush=True)
 
-            # Closing Meaning Highlight: Kinetic Quote Slam (68%–94%)
+        # Closing Meaning Highlight: Kinetic Quote Slam (68%–94%)
+        try:
             if caption_sentences and total_dur >= 20.0:
                 _kw_heart = ("nhớ", "đáng", "thật", "khó bỏ", "thương", "đời", "cùng nhau", "cả năm", "hội này", "ấm", "cười", "xả vai", "sập kèo", "phá sản")
                 _q_cands = []
@@ -10479,14 +10599,16 @@ def render_vlog_remotion_overlays(
                         _ae_blocked.append((_qt_st, _qt_st + _qt_dur))
                         _special_blocked.append((_qt_st, _qt_st + _qt_dur))
                     break
-            print(
-                f"[AE Motion v75] popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} film_freezes={_film_freezes_rendered} "
-                f"split_cutouts={_split_cutouts_rendered} spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} "
-                f"lower_thirds={_lower_thirds_rendered} kinetic_quotes={_kinetic_quotes_rendered}",
-                flush=True,
-            )
-        except Exception as _ae_exc:
-            print(f"[AE Motion v75 WARN] {_ae_exc}", flush=True)
+        except Exception as _ae_q_exc:
+            print(f"[AE Motion v76 WARN:kinetic_quote] {_ae_q_exc}", flush=True)
+
+        print(
+            f"[AE Motion v76] popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} film_freezes={_film_freezes_rendered} "
+            f"split_cutouts={_split_cutouts_rendered} flash_compares={_flash_compares_rendered} stat_counters={_stat_counters_rendered} "
+            f"spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} lower_thirds={_lower_thirds_rendered} "
+            f"kinetic_quotes={_kinetic_quotes_rendered}",
+            flush=True,
+        )
 
     # 3e. Manual per-project photo cards (Polaroid / PiP / Film / Tabloid / SSR / Wanted) — fail-soft, no full-frame overlay
     _photo_cards_rendered = 0
@@ -10525,6 +10647,10 @@ def render_vlog_remotion_overlays(
             _pc_pre_map = locals().get("_pc_precomputed_times") or {}
             if _pi in _pc_pre_map:
                 _pc_t = float(_pc_pre_map[_pi])
+                if any(_pc_t < b_en + 0.35 and _pc_t + _pc_dur > b_st - 0.35 for b_st, b_en in _ae_blocked):
+                    _pc_t = resolve_photo_card_time(
+                        _pc, _pi, _pc_count, chapters_list, main_st, main_en, _fx_lo, _fx_hi, _special_blocked, plan=plan,
+                    )
             else:
                 _pc_t = resolve_photo_card_time(
                     _pc, _pi, _pc_count, chapters_list, main_st, main_en, _fx_lo, _fx_hi, _special_blocked, plan=plan,
@@ -10918,29 +11044,67 @@ def _merge_speaker_slot_windows(
 def _fit_english_caption_beats(
     cues: list[tuple[float, float, str]], translation: str, page_limit: int,
 ) -> list[str]:
-    """Keep one contextual translation and reveal its clauses as the source cues advance."""
-    if len(cues) < 2 or len(translation) <= page_limit:
-        return [translation] * len(cues)
-
-    words = translation.split()
+    """Split a contextual English sentence proportionally across Vietnamese chunks so each beat matches 1:1."""
+    clean = str(translation or "").strip()
+    if len(cues) < 2 or not clean:
+        return [clean] * len(cues)
+    words = clean.split()
     if len(words) < 2:
-        return [translation] * len(cues)
-    mid = (cues[0][0] + cues[-1][1]) / 2
-    possible = range(1, len(cues))
-    cue_cut = min(possible, key=lambda i: (
-        abs(cues[i][0] - mid)
-        + (0.0 if cues[i - 1][2].rstrip().endswith((",", ";", ":", "—")) else 0.4)
-    ))
-    ratio = (cues[cue_cut][0] - cues[0][0]) / max(0.01, cues[-1][1] - cues[0][0])
-    word_cut = min(range(1, len(words)), key=lambda i: (
-        abs(i - len(words) * ratio)
-        + (0 if words[i - 1].endswith((",", ";", ":", ".", "!", "?", "—"))
-           or words[i].lower() in ("but", "yet", "so", "because", "then", "while") else 1.7)
-    ))
-    return (
-        _fit_english_caption_beats(cues[:cue_cut], " ".join(words[:word_cut]), page_limit)
-        + _fit_english_caption_beats(cues[cue_cut:], " ".join(words[word_cut:]), page_limit)
-    )
+        return [clean] * len(cues)
+    if len(words) < len(cues):
+        # Distribute available words sequentially across the cues without repeating the entire phrase on every beat
+        out: list[str] = []
+        n_c = len(cues)
+        n_w = len(words)
+        for idx in range(n_c):
+            lo = (idx * n_w) // n_c
+            hi = ((idx + 1) * n_w) // n_c
+            if hi <= lo:
+                out.append(words[min(n_w - 1, lo)])
+            else:
+                out.append(" ".join(words[lo:hi]))
+        return out
+
+    # Always split proportionally by Vietnamese cue word count (never leave a full 15-word sentence under a 3-word chunk)
+    vi_weights = [max(1, len(str(c[2] or "").split())) for c in cues]
+    total_vi_w = float(sum(vi_weights))
+    n_c = len(cues)
+    n_w = len(words)
+    breaks = [0]
+    cum_vi = 0.0
+    for i in range(n_c - 1):
+        cum_vi += vi_weights[i]
+        rem_cues = n_c - 1 - i
+        lo_k = breaks[-1] + 1
+        hi_k = n_w - rem_cues
+        if lo_k >= hi_k:
+            breaks.append(lo_k)
+            continue
+        ideal_k = (cum_vi / total_vi_w) * n_w
+        best_k = min(
+            range(lo_k, hi_k + 1),
+            key=lambda k: (
+                abs(k - ideal_k)
+                - (
+                    0.55
+                    if (
+                        words[k - 1].endswith((",", ";", ":", ".", "!", "?", "—"))
+                        or words[k].lower() in ("but", "yet", "so", "because", "then", "while", "and", "who", "that", "to", "for")
+                    )
+                    else 0.0
+                )
+            ),
+        )
+        breaks.append(best_k)
+    breaks.append(n_w)
+
+    segments: list[str] = []
+    for i in range(n_c):
+        seg = " ".join(words[breaks[i]:breaks[i + 1]]).strip()
+        if page_limit > 12 and len(seg) > page_limit:
+            seg = seg[:page_limit].rsplit(" ", 1)[0].strip() or seg[:page_limit]
+        segments.append(seg)
+    return segments
 
 
 def srt_to_ass_file(
@@ -11111,7 +11275,7 @@ def srt_to_ass_file(
                     events_inputs[idx] = text
         en_texts = _sd.translate_srt_lines_to_english(events_inputs, cache_dir=cache_dir or srt_path.parent.parent)
         if sub_lang == "bilingual" and len(en_texts) == len(parsed_events):
-            page_limit = 68 if is_landscape else 66
+            page_limit = 34 if is_landscape else 30
             group_start = 0
             for idx in range(1, len(parsed_events) + 1):
                 same_sentence = (

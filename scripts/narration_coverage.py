@@ -368,7 +368,7 @@ def flexible_budget(plan, pacing, protected, tight, words_per_sec=4.6):
         budget[idx] = {
             "target_voice_sec": round(seconds, 1),
             "target_words": round(seconds * words_per_sec),
-            "target_turns": max(1, round(seconds / 4.5)) if seconds else 0,
+            "target_turns": max(1, round(seconds / (2.4 if tight else 4.5))) if seconds else 0,
             "windows": [[round(a, 1), round(b, 1)] for a, b in spans],
         }
     return budget
