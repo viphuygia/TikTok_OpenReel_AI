@@ -14,6 +14,8 @@ import { VlogAeSplitCutout } from './templates/vlog/VlogAeSplitCutout';
 import { VlogAeSpotlight } from './templates/vlog/VlogAeSpotlight';
 import { VlogAeKineticQuote } from './templates/vlog/VlogAeKineticQuote';
 import { VlogAeMagazineCover } from './templates/vlog/VlogAeMagazineCover';
+import { VlogAeFilmFreeze } from './templates/vlog/VlogAeFilmFreeze';
+import { VlogAeCinematicLowerThird } from './templates/vlog/VlogAeCinematicLowerThird';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -28,6 +30,8 @@ import {
   VlogAeSpotlightProps,
   VlogAeKineticQuoteProps,
   VlogAeMagazineCoverProps,
+  VlogAeFilmFreezeProps,
+  VlogAeCinematicLowerThirdProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -348,6 +352,42 @@ export const RemotionRoot: React.FC = () => {
           durationSec: 1.65,
           aspectRatio: '16:9',
         } as VlogAeMagazineCoverProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeFilmFreeze"
+        component={VlogAeFilmFreeze}
+        durationInFrames={50}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'HIGHLIGHT!',
+          sceneTag: 'SCENE 03',
+          dateStamp: 'DEC 2026',
+          accentColor: '#F59E0B',
+          durationSec: 1.65,
+          aspectRatio: '16:9',
+        } as VlogAeFilmFreezeProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeCinematicLowerThird"
+        component={VlogAeCinematicLowerThird}
+        durationInFrames={72}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          kicker: 'BEHIND THE SCENES',
+          title: 'CẢNH ĐẮT GIÁ',
+          subtitle: 'Khoảnh khắc thật không diễn lại được',
+          accentColor: '#FACC15',
+          durationSec: 2.4,
+          aspectRatio: '16:9',
+        } as VlogAeCinematicLowerThirdProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

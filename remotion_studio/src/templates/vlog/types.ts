@@ -186,6 +186,7 @@ export type VlogSubjectPopoutProps = {
   headline: string;
   sublabel?: string;
   accentColor?: string;
+  sourceAspect?: number;
   durationSec?: number;
   width?: number;
   height?: number;
@@ -199,6 +200,7 @@ export type VlogAeSplitCutoutProps = {
   sublabel?: string;
   accentColor?: string;
   secondaryColor?: string;
+  sourceAspect?: number;
   durationSec?: number;
   width?: number;
   height?: number;
@@ -231,6 +233,32 @@ export type VlogAeMagazineCoverProps = {
   fgSrc: string;
   headline: string;
   issueText?: string;
+  accentColor?: string;
+  sourceAspect?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeFilmFreezeProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  sceneTag?: string;
+  dateStamp?: string;
+  accentColor?: string;
+  sourceAspect?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeCinematicLowerThirdProps = {
+  kicker: string;
+  title: string;
+  subtitle?: string;
   accentColor?: string;
   durationSec?: number;
   width?: number;

@@ -10,7 +10,21 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **1p30s (`90s`) AE Scaling + Tiêu Đề `kinetic_slam` Không Recap + Giọng Nữ `Như 3H` (`cue_version: 74`)**: Đáp ứng feedback thực tế từ *Như 3H* (*"Ngắn quá → 1p30s"*, *"Nữ thì để voice nữ"*, *"Ko cần hình recap mở đầu, để title hấp dẫn là ok"*): đổi `voice_preset` của `2026_yep_opswat` sang **`edge_hoaimy_koc`** (👩 Hoài My · Tự nhiên), `target_duration_sec: 90.0`, `overview_enabled: False` (giữ nguyên toàn bộ `photo_cards`, `bilingual`, 4 avatar, `disable_vibe_filter: True`); tự nâng intro `classic → kinetic_slam` (`2.4s`) khi tắt recap, rút `speaker_card_blocked` mở màn còn `1.2s`; mở rộng **5 cutout AE chính diện** khi `total_dur >= 75s` (`popout → mag_cover → split_cutout → popout → mag_cover`, `max_popouts=7`, log `[AE Motion v74]`).
+> **Cập nhật lần cuối:** 2026-12-28 · **Sửa Cắt Mất Mặt Portrait-in-16:9 + 2 Hiệu Ứng AE Chuyên Nghiệp (`VlogAeFilmFreeze`, `VlogAeCinematicLowerThird`) + Vá Độ Phủ Thoại 90s (`cue_version: 75`)**: Khắc phục triệt để lỗi `SPLIT CUT` (`00:17` chỉ còn chỏm tóc) và cutout `mag_cover`/`popout` bị zoom cắt đầu trên bản `16:9` do dùng `objectFit: 'cover'` cho khung dọc `9:16`. Toàn bộ 4 template cutout (`VlogSubjectPopout`, `VlogAeSplitCutout`, `VlogAeMagazineCover`, `VlogAeFilmFreeze`) nay nhận `sourceAspect` và tự chuyển sang `objectFit: 'contain'` (`center bottom`, `transformOrigin: 50% 82%`) khi lệch chiều khung; `ae_motion_fx.py` loại thêm mặt sát mép (`face_cy > 80%` hoặc `< 8%`) và mảnh alpha cụt (`span < 24%`). Bổ sung `VlogAeFilmFreeze` (viền phim 35mm, `REC · 24FPS`, film-burn) và `VlogAeCinematicLowerThird` (thẻ editorial trong suốt kiểu Netflix ở góc trên trái). Thêm quy tắc phủ thoại `>= 85% target_words` & không để khoảng chết `> 4.5s` cho video `>= 70s`.
+
+---
+
+## Sửa Cắt Mất Mặt Portrait-in-16:9 + 2 AE Mới + Phủ Thoại 90s (`cue_version: 75`)
+
+- **Chẩn đoán bản `VLOG_94s_16x9_4K_comedy_1798418537` (`v74`):**
+  - `00:17` (`SPLIT CUT` `"NHÌN GÓC SOFA KÌA"`), `00:45`/`00:54` (`mag_cover`), `01:14` (`popout`): khung dọc `9:16` đặt vào canvas `16:9` với `objectFit: 'cover'` làm zoom `2.67×` cắt mất đầu/thân nhân vật. Trong khi `00:26` (`16:9` vào `16:9`) sắc nét.
+  - `Lời AI 57.3%`: `longform_chapters.json` chỉ có `284` từ (`Ch1: 100w`, `Ch2: 89w`, `Ch3: 95w`), hở 10s im lặng ở `00:34–00:44`.
+- **Đã sửa:**
+  - `scripts/ae_motion_fx.py`: chặn `face_cy > 80.0` / `< 8.0`, chặn alpha span `< 0.24`, trả thêm `face_cx`, `face_cy`.
+  - `remotion_studio/src/templates/vlog/{types.ts,VlogSubjectPopout.tsx,VlogAeSplitCutout.tsx,VlogAeMagazineCover.tsx}`: thêm `sourceAspect`, giữ `bgImgStyle` `cover` mờ nền, dùng `fgImgStyle` `contain` (`center bottom`) khi `orientationMismatch`.
+  - `remotion_studio/src/templates/vlog/{VlogAeFilmFreeze.tsx,VlogAeCinematicLowerThird.tsx}` (+ `Root.tsx`): 2 hiệu ứng AE mới (viền phim 35mm + thẻ Lower-Third trong suốt).
+  - `scripts/longform_vlog.py`: xoay vòng `("popout", "mag_cover", "film_freeze", "split_cutout", "popout")`, render 1–2 `VlogAeCinematicLowerThird`, truyền `sourceAspect`, tăng `ui_v` vô hiệu cache cũ (`popout: 8`, `mag_cover: 2`, `split_cutout: 4`), thêm quy tắc phủ thoại `>= 85% target_words` cho `total_dur >= 70s`, log `[AE Motion v75]`.
+  - `scripts/webapp/app.py`: tăng `cue_version: 74 → 75`.
 
 ---
 

@@ -27,10 +27,14 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
   headline = 'PLOT TWIST!',
   sublabel = 'FRAME FREEZE',
   accentColor = '#FACC15',
+  sourceAspect,
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
   const isLandscape = width > height;
+
+  const srcAsp = typeof sourceAspect === 'number' && sourceAspect > 0.1 ? sourceAspect : (isLandscape ? 1.7778 : 0.5625);
+  const orientationMismatch = (isLandscape && srcAsp < 0.95) || (!isLandscape && srcAsp > 1.05);
 
   const enterBg = spring({ frame, fps, config: { damping: 16, stiffness: 180, mass: 0.8 } });
   const enterText = spring({
@@ -76,12 +80,16 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
         ? 106
         : 128;
 
-  const imgStyle: React.CSSProperties = {
+  const bgImgStyle: React.CSSProperties = {
     width: '100%',
     height: '100%',
     objectFit: 'cover',
     objectPosition: 'center center',
   };
+  const fgImgStyle: React.CSSProperties = orientationMismatch
+    ? { width: '100%', height: '100%', objectFit: 'contain', objectPosition: isLandscape ? 'center bottom' : 'center center' }
+    : bgImgStyle;
+  const fgOrigin = orientationMismatch && isLandscape ? '50% 82%' : '50% 62%';
 
   return (
     <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#000' }}>
@@ -92,7 +100,7 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
           filter: `blur(${bgBlur.toFixed(1)}px) brightness(${bgBright.toFixed(3)}) saturate(1.18) contrast(1.08)`,
         }}
       >
-        {bgSrc ? <Img src={staticFile(bgSrc)} style={imgStyle} /> : null}
+        {bgSrc ? <Img src={staticFile(bgSrc)} style={bgImgStyle} /> : null}
       </AbsoluteFill>
 
       {/* Subtle accent vignette for dramatic magazine depth */}
@@ -159,11 +167,11 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
         style={{
           transform: `scale(${(fgScale + fgHoldScale).toFixed(4)})`,
           filter: `drop-shadow(0 0 0 rgba(0,0,0,0)) drop-shadow(0 0 6px #FFFFFF) drop-shadow(0 0 4px #FFFFFF) drop-shadow(0 18px 36px rgba(0,0,0,0.68))`,
-          transformOrigin: '50% 62%',
+          transformOrigin: fgOrigin,
           pointerEvents: 'none',
         }}
       >
-        {fgSrc ? <Img src={staticFile(fgSrc)} style={imgStyle} /> : null}
+        {fgSrc ? <Img src={staticFile(fgSrc)} style={fgImgStyle} /> : null}
       </AbsoluteFill>
 
       {/* Layer 4: Crisp corner stamp badge */}

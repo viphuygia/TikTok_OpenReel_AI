@@ -25,10 +25,14 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
   sublabel = 'SPLIT CUT',
   accentColor = '#FACC15',
   secondaryColor = '#38BDF8',
+  sourceAspect,
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
   const isLandscape = width > height;
+
+  const srcAsp = typeof sourceAspect === 'number' && sourceAspect > 0.1 ? sourceAspect : (isLandscape ? 1.7778 : 0.5625);
+  const orientationMismatch = (isLandscape && srcAsp < 0.95) || (!isLandscape && srcAsp > 1.05);
 
   const enterBg = spring({ frame, fps, config: { damping: 14, stiffness: 200, mass: 0.78 } });
   const enterRibbon = spring({
@@ -60,18 +64,22 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
     ? cleanHeadline.length > 14 ? 76 : 96
     : cleanHeadline.length > 14 ? 62 : 80;
 
-  const imgStyle: React.CSSProperties = {
+  const bgImgStyle: React.CSSProperties = {
     width: '100%',
     height: '100%',
     objectFit: 'cover',
     objectPosition: 'center center',
   };
+  const fgImgStyle: React.CSSProperties = orientationMismatch
+    ? { width: '100%', height: '100%', objectFit: 'contain', objectPosition: isLandscape ? 'center bottom' : 'center center' }
+    : bgImgStyle;
+  const fgOrigin = orientationMismatch && isLandscape ? '50% 82%' : '50% 62%';
 
   return (
     <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#0A0D16' }}>
       {/* Blurred frozen original frame peeking softly behind */}
       <AbsoluteFill style={{ filter: 'blur(9px) brightness(0.45) contrast(1.18) saturate(1.25)', transform: 'scale(1.06)' }}>
-        {bgSrc ? <Img src={staticFile(bgSrc)} style={imgStyle} /> : null}
+        {bgSrc ? <Img src={staticFile(bgSrc)} style={bgImgStyle} /> : null}
       </AbsoluteFill>
 
       {/* Diagonal comic split panel */}
@@ -139,12 +147,12 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
         <AbsoluteFill
           style={{
             transform: `translate(${glitchOff.toFixed(1)}px, ${fgY.toFixed(1)}px) scale(${fgScale.toFixed(4)})`,
-            transformOrigin: '50% 62%',
+            transformOrigin: fgOrigin,
             filter: `brightness(0) invert(0.8) sepia(1) saturate(4) hue-rotate(155deg) opacity(0.45)`,
             pointerEvents: 'none',
           }}
         >
-          <Img src={staticFile(fgSrc)} style={imgStyle} />
+          <Img src={staticFile(fgSrc)} style={fgImgStyle} />
         </AbsoluteFill>
       ) : null}
 
@@ -152,12 +160,12 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
       <AbsoluteFill
         style={{
           transform: `translateY(${fgY.toFixed(1)}px) scale(${fgScale.toFixed(4)})`,
-          transformOrigin: '50% 62%',
+          transformOrigin: fgOrigin,
           filter: `drop-shadow(0 0 6px #FFFFFF) drop-shadow(0 0 4px #FFFFFF) drop-shadow(0 18px 34px rgba(0,0,0,0.72))`,
           pointerEvents: 'none',
         }}
       >
-        {fgSrc ? <Img src={staticFile(fgSrc)} style={imgStyle} /> : null}
+        {fgSrc ? <Img src={staticFile(fgSrc)} style={fgImgStyle} /> : null}
       </AbsoluteFill>
 
       {/* Editorial corner badge */}

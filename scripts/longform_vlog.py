@@ -4701,6 +4701,11 @@ def generate_longform_chapter_script(
         budgets = flexible_budget(plan, eff_pacing, protected, bool(vp_prof.get("tight_pacing")), words_per_sec)
         low, high = flexible_target(eff_pacing)
         pacing_prompt_rule = f"- Nhịp {eff_pacing}. Tham khảo {low}–{high}% lời dẫn trên toàn video.\n"
+        _long_cov_rule = (
+            "ĐẶC BIỆT (video dài >= 70s): BẮT BUỘC viết đủ lượt/số từ đạt ít nhất 85% `target_words` của MỖI chương "
+            "và TUYỆT ĐỐI KHÔNG để khoảng trống im lặng dài quá 4.5s bên trong `windows` (ưu tiên 7–9 lượt tung hứng ngắn/chương để tránh đoạn chết tiếng).\n"
+            if total_dur >= 70.0 else ""
+        )
         _narration_density_rule = (
             f"- Thời gian, số từ và số lượt tham khảo từng chương: {budgets}. "
             "windows là khoảng được dẫn tính bằng giây trên timeline. Viết nhiều lượt trong mỗi khoảng dài, "
@@ -4708,6 +4713,7 @@ def generate_longform_chapter_script(
             "Câu chỉ người, vật hay hành động cụ thể phải ngắn và vừa thời gian hiện hình. "
             "Các lượt kể dài dùng ý liên kết theo chương, không mô tả chi tiết ngoài cảnh. "
             "Khi đối thoại, giữ trọn nhịp mở, đáp và chốt. Tránh lặp ý hay bịa sự kiện để đủ số từ.\n"
+            + _long_cov_rule
         )
     elif eff_pacing in ("turbo", "nonstop"):
         available = narration_windows(chapters_plan, plan.get("main_window") or [0., total_dur], True)
@@ -10183,12 +10189,14 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
-    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 74): scales 4 cutouts (60s) -> 5 cutouts (90s+) + Spotlight + Face Callout + Kinetic Quote
+    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 75): orientation-safe cutouts + FilmFreeze + CinematicLowerThird
     _popouts_rendered = 0
     _mag_covers_rendered = 0
+    _film_freezes_rendered = 0
     _split_cutouts_rendered = 0
     _spotlights_rendered = 0
     _face_callouts_rendered = 0
+    _lower_thirds_rendered = 0
     _kinetic_quotes_rendered = 0
     _ae_blocked: list[tuple[float, float]] = []
     _used_ae_sources: set[str] = set()
@@ -10210,7 +10218,7 @@ def render_vlog_remotion_overlays(
                 _ae_pub_dir.mkdir(parents=True, exist_ok=True)
             _sec_ac_ae = str(vd.get("secondary_accent_color") or "").strip() or "#38BDF8"
             for _ppi, _pp in enumerate(_ae_popouts):
-                _cut_total = _popouts_rendered + _mag_covers_rendered + _split_cutouts_rendered
+                _cut_total = _popouts_rendered + _mag_covers_rendered + _film_freezes_rendered + _split_cutouts_rendered
                 if _cut_total >= _cutout_cap:
                     break
                 _pt_t = float(_pp["at_sec"])
@@ -10225,8 +10233,9 @@ def render_vlog_remotion_overlays(
                 _fg_dst = _ae_pub_dir / _fg_src.name
                 shutil.copy2(_bg_src, _bg_dst)
                 shutil.copy2(_fg_src, _fg_dst)
+                _src_aspect_ae = float(_pp.get("aspect") or 0.0)
                 _b_len = len(overlays)
-                _slot_kind = ("popout", "mag_cover", "split_cutout", "popout", "mag_cover")[_cut_total % 5]
+                _slot_kind = ("popout", "mag_cover", "film_freeze", "split_cutout", "popout")[_cut_total % 5]
                 if _slot_kind == "popout":
                     _render_one(
                         "VlogSubjectPopout",
@@ -10236,9 +10245,10 @@ def render_vlog_remotion_overlays(
                             "headline": str(_pp.get("headline") or "PLOT TWIST!"),
                             "sublabel": "FRAME FREEZE",
                             "accentColor": accent_color,
+                            "sourceAspect": _src_aspect_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 7,
+                            "ui_v": 8,
                         },
                         f"ae_popout_{_popouts_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -10257,14 +10267,40 @@ def render_vlog_remotion_overlays(
                             "headline": str(_pp.get("headline") or "ICONIC"),
                             "issueText": "ISSUE 2026 · VIP",
                             "accentColor": accent_color,
+                            "sourceAspect": _src_aspect_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 1,
+                            "ui_v": 2,
                         },
                         f"ae_mag_cover_{_mag_covers_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
                     if len(overlays) > _b_len:
                         _mag_covers_rendered += 1
+                        _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        if _pp.get("source_clip"):
+                            _used_ae_sources.add(str(_pp["source_clip"]))
+                elif _slot_kind == "film_freeze":
+                    _ff_scene = f"SCENE {_cut_total + 1:02d}"
+                    _ff_date = datetime.now().strftime("%b %Y").upper()
+                    _render_one(
+                        "VlogAeFilmFreeze",
+                        {
+                            "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                            "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                            "headline": str(_pp.get("headline") or "HIGHLIGHT!"),
+                            "sceneTag": _ff_scene,
+                            "dateStamp": _ff_date,
+                            "accentColor": accent_color,
+                            "sourceAspect": _src_aspect_ae,
+                            "durationSec": _pt_dur,
+                            "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 1,
+                        },
+                        f"ae_film_freeze_{_film_freezes_rendered + 1:02d}.webm", _pt_t, _pt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _film_freezes_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
                         if _pp.get("source_clip"):
@@ -10280,9 +10316,10 @@ def render_vlog_remotion_overlays(
                             "sublabel": "SPLIT CUT",
                             "accentColor": accent_color,
                             "secondaryColor": _sec_ac_ae,
+                            "sourceAspect": _src_aspect_ae,
                             "durationSec": _sp_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 3,
+                            "ui_v": 4,
                         },
                         f"ae_split_cutout_{_split_cutouts_rendered + 1:02d}.webm", _pt_t, _sp_dur,
                     )
@@ -10361,6 +10398,49 @@ def render_vlog_remotion_overlays(
                         _ae_blocked.append((_ft_st, _ft_st + _ft_dur))
                         _special_blocked.append((_ft_st, _ft_st + _ft_dur))
 
+            # Pro Cinematic Lower-Third (1–2 transparent editorial cards on 45s+ clips, 30%–75%)
+            if total_dur >= 45.0:
+                _lt_cands: list[tuple[float, str, str, str]] = []
+                _lt_chs = (chapter_script.get("chapters") if isinstance(chapter_script, dict) else None) or []
+                for _ci, _ch in enumerate(_lt_chs):
+                    if not isinstance(_ch, dict) or _ci == 0:
+                        continue
+                    _ch_st = float(_ch.get("start_sec") or 0.0)
+                    _ch_en = float(_ch.get("end_sec") or _ch_st)
+                    _ch_mid = _ch_st + max(3.5, (_ch_en - _ch_st) * 0.35)
+                    _ch_t = str(_ch.get("chapter_title") or _ch.get("title") or "").strip()
+                    _ch_sub = str(_ch.get("chapter_subtitle") or "").strip()[:56]
+                    if _ch_t and total_dur * 0.30 <= _ch_mid <= total_dur * 0.75:
+                        _lt_cands.append((round(_ch_mid, 2), f"PHẦN {_ci + 1:02d} · HIGHLIGHT", _ch_t[:42], _ch_sub))
+                if not _lt_cands and total_dur >= 50.0:
+                    _lt_cands.append((round(total_dur * 0.50, 2), "BEHIND THE SCENES", "CẢNH ĐẮT GIÁ", "Khoảnh khắc thật không diễn lại được"))
+                _lt_dur = 2.4
+                for _lt_st, _lt_kick, _lt_title, _lt_sub in _lt_cands:
+                    if _lower_thirds_rendered >= 2:
+                        break
+                    if _lt_st < _fx_lo or _lt_st + _lt_dur > _fx_hi:
+                        continue
+                    if any(_lt_st < b_en + 0.5 and _lt_st + _lt_dur > b_st - 0.5 for b_st, b_en in (_ae_blocked + _special_blocked)):
+                        continue
+                    _b_len = len(overlays)
+                    _render_one(
+                        "VlogAeCinematicLowerThird",
+                        {
+                            "kicker": _lt_kick,
+                            "title": _lt_title,
+                            "subtitle": _lt_sub,
+                            "accentColor": accent_color,
+                            "durationSec": _lt_dur,
+                            "width": ov_w, "height": ov_h,
+                            "aspectRatio": aspect_ratio, "ui_v": 1,
+                        },
+                        f"ae_lower_third_{_lower_thirds_rendered + 1:02d}.webm", _lt_st, _lt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _lower_thirds_rendered += 1
+                        _ae_blocked.append((_lt_st, _lt_st + _lt_dur))
+                        _special_blocked.append((_lt_st, _lt_st + _lt_dur))
+
             # Closing Meaning Highlight: Kinetic Quote Slam (68%–94%)
             if caption_sentences and total_dur >= 20.0:
                 _kw_heart = ("nhớ", "đáng", "thật", "khó bỏ", "thương", "đời", "cùng nhau", "cả năm", "hội này", "ấm", "cười", "xả vai", "sập kèo", "phá sản")
@@ -10400,12 +10480,13 @@ def render_vlog_remotion_overlays(
                         _special_blocked.append((_qt_st, _qt_st + _qt_dur))
                     break
             print(
-                f"[AE Motion v74] popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} split_cutouts={_split_cutouts_rendered} "
-                f"spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} kinetic_quotes={_kinetic_quotes_rendered}",
+                f"[AE Motion v75] popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} film_freezes={_film_freezes_rendered} "
+                f"split_cutouts={_split_cutouts_rendered} spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} "
+                f"lower_thirds={_lower_thirds_rendered} kinetic_quotes={_kinetic_quotes_rendered}",
                 flush=True,
             )
         except Exception as _ae_exc:
-            print(f"[AE Motion v74 WARN] {_ae_exc}", flush=True)
+            print(f"[AE Motion v75 WARN] {_ae_exc}", flush=True)
 
     # 3e. Manual per-project photo cards (Polaroid / PiP / Film / Tabloid / SSR / Wanted) — fail-soft, no full-frame overlay
     _photo_cards_rendered = 0

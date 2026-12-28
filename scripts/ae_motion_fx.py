@@ -420,16 +420,27 @@ def extract_subject_popout_assets(
                 else:
                     raise
             alpha_arr = np.asarray(fg_img.getchannel("A"), dtype=np.float32)
+            ah, aw = alpha_arr.shape[:2]
             cov = float((alpha_arr > 128.0).mean())
             # Reject tiny subjects OR giant blobs (like someone's back covering the screen & hiding typography)
             if cov < 0.06 or cov > 0.62:
                 log.info("ae_motion_fx: skip popout at %.2fs (alpha coverage=%.3f)", t_cur, cov)
                 continue
-            # Ensure the detected front face itself is solidly opaque inside the foreground cutout
+            # Reject tiny cropped fragments with very short vertical alpha span
+            ys = np.where((alpha_arr > 128.0).any(axis=1))[0]
+            if len(ys) == 0 or (float(ys[-1] - ys[0]) / float(max(1, ah))) < 0.24:
+                log.info("ae_motion_fx: skip popout at %.2fs (alpha vertical span too small)", t_cur)
+                continue
+            # Ensure the detected front face itself is solidly opaque and NOT clipped at extreme top/bottom edges
             min_face_alpha = 175.0 if used_fallback else 165.0
+            face_cx, face_cy = 50.0, 42.0
             if face_box is not None:
                 fx, fy, fw, fh, _cf = face_box
-                ah, aw = alpha_arr.shape[:2]
+                face_cx = ((float(fx) + float(fw) * 0.5) / float(max(1, aw))) * 100.0
+                face_cy = ((float(fy) + float(fh) * 0.5) / float(max(1, ah))) * 100.0
+                if face_cy > 80.0 or face_cy < 8.0:
+                    log.info("ae_motion_fx: skip popout at %.2fs (face_cy=%.1f%% clipped near edge)", t_cur, face_cy)
+                    continue
                 y0, y1 = max(0, fy), min(ah, fy + fh)
                 x0, x1 = max(0, fx), min(aw, fx + fw)
                 if y1 > y0 and x1 > x0:
@@ -457,6 +468,8 @@ def extract_subject_popout_assets(
                     "headline": headline,
                     "sublabel": "FRAME FREEZE",
                     "aspect": round(float(w) / float(max(1, h)), 4),
+                    "face_cx": round(face_cx, 1),
+                    "face_cy": round(face_cy, 1),
                     "source_clip": Path(str(cand["abs_path"])).name,
                 }
             )

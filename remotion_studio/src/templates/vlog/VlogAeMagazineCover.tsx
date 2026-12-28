@@ -28,10 +28,14 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
   headline = 'ICONIC',
   issueText = 'ISSUE 2026 · VIP',
   accentColor = '#FACC15',
+  sourceAspect,
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
   const isLandscape = width > height;
+
+  const srcAsp = typeof sourceAspect === 'number' && sourceAspect > 0.1 ? sourceAspect : (isLandscape ? 1.7778 : 0.5625);
+  const orientationMismatch = (isLandscape && srcAsp < 0.95) || (!isLandscape && srcAsp > 1.05);
 
   const enterFrame = spring({ frame, fps, config: { damping: 14, stiffness: 195, mass: 0.78 } });
   const enterTitle = spring({
@@ -67,12 +71,16 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
     ? cleanHeadline.length > 14 ? 98 : cleanHeadline.length > 9 ? 124 : 158
     : cleanHeadline.length > 14 ? 76 : cleanHeadline.length > 9 ? 98 : 124;
 
-  const imgStyle: React.CSSProperties = {
+  const bgImgStyle: React.CSSProperties = {
     width: '100%',
     height: '100%',
     objectFit: 'cover',
     objectPosition: 'center center',
   };
+  const fgImgStyle: React.CSSProperties = orientationMismatch
+    ? { width: '100%', height: '100%', objectFit: 'contain', objectPosition: isLandscape ? 'center bottom' : 'center center' }
+    : bgImgStyle;
+  const fgOrigin = orientationMismatch && isLandscape ? '50% 82%' : '50% 62%';
 
   return (
     <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#0A0C12' }}>
@@ -83,7 +91,7 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
           transform: 'scale(1.04)',
         }}
       >
-        {bgSrc ? <Img src={staticFile(bgSrc)} style={imgStyle} /> : null}
+        {bgSrc ? <Img src={staticFile(bgSrc)} style={bgImgStyle} /> : null}
       </AbsoluteFill>
 
       {/* Soft editorial vignette */}
@@ -183,12 +191,12 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
       <AbsoluteFill
         style={{
           transform: `scale(${fgScale.toFixed(4)})`,
-          transformOrigin: '50% 62%',
+          transformOrigin: fgOrigin,
           filter: 'drop-shadow(0 0 5px rgba(255,255,255,0.92)) drop-shadow(0 18px 38px rgba(0,0,0,0.72))',
           pointerEvents: 'none',
         }}
       >
-        {fgSrc ? <Img src={staticFile(fgSrc)} style={imgStyle} /> : null}
+        {fgSrc ? <Img src={staticFile(fgSrc)} style={fgImgStyle} /> : null}
       </AbsoluteFill>
 
       {/* Layer 5: Subtle diagonal editorial glass sheen */}
