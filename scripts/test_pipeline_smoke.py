@@ -1720,8 +1720,8 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('else (2.4 if not _has_ov_hook else 2.0) if _intro_layout == "kinetic_slam"', lf_src)
         self.assertIn("min(1.2, intro_end)", lf_src)
         # 2. 90s scaling: 5 varied front-face cutouts + 2 spotlights + 2 face callouts + 1 kinetic quote
-        self.assertIn("_cutout_cap = 5 if total_dur >= 75.0 else 4", lf_src)
-        self.assertIn("_req_popouts = 7 if total_dur >= 75.0 else 6", lf_src)
+        self.assertIn('_cutout_cap = (3 if stk_mode == "normal" else (5 if total_dur >= 75.0 else 4)) if _want_mid_ae else 0', lf_src)
+        self.assertIn("_req_popouts = (7 if total_dur >= 75.0 else 6) if _want_mid_ae else 3", lf_src)
         self.assertIn('("popout", "mag_cover", "polaroid_scatter", "film_freeze", "split_cutout")[_cut_total % 5]', lf_src)
         self.assertIn("def _find_free_ae_slot(", lf_src)
         self.assertIn("[AE Motion v85]", lf_src)
