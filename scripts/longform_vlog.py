@@ -4881,12 +4881,9 @@ def generate_longform_chapter_script(
         else f"- ĐỘ DÀI LỜI BÌNH LINH HOẠT: Mục tiêu tổng ~{target_total_words} từ (khoảng ~{words_per_chap} từ/chương ở cảnh B-roll, tham khảo {max(3, blocks_per_chap - 1)} đoạn ngắn {word_range_hint} rải đều tới 0.85 để không bị khoảng trống quá dài; nếu thực sự có nhân vật nói chuyện rõ trong clip thì rút gọn nhẹ lời bình nhường sân cho tiếng thật).\n"
     )
     if flexible_v3:
-        eff_budget_wps = (
-            5.35
-            if (bool(vp_prof.get("tight_pacing")) or eff_pacing in ("nonstop", "turbo"))
-            else words_per_sec
-        )
-        budgets = flexible_budget(plan, eff_pacing, protected, bool(vp_prof.get("tight_pacing")), eff_budget_wps)
+        tight_budget_eff = bool(vp_prof.get("tight_pacing")) or eff_pacing in ("nonstop", "turbo")
+        eff_budget_wps = 5.35 if tight_budget_eff else words_per_sec
+        budgets = flexible_budget(plan, eff_pacing, protected, tight_budget_eff, eff_budget_wps)
         low, high = flexible_target(eff_pacing)
         pacing_prompt_rule = f"- Nhịp {eff_pacing}. Tham khảo {low}–{high}% lời dẫn trên toàn video.\n"
         _long_cov_rule = (
@@ -10452,14 +10449,17 @@ def render_vlog_remotion_overlays(
     _kinetic_quotes_rendered = 0
     _ae_blocked: list[tuple[float, float]] = []
     _used_ae_sources: set[str] = set()
-    _cutout_cap = 5 if total_dur >= 75.0 else 4
-    _req_popouts = 7 if total_dur >= 75.0 else 6
-    if not _serious_fx and stk_mode in ("rich", "meme"):
+    _want_ae_intro = (str((plan or {}).get("overview_mode") or "").strip().lower() == "ae_hook_intro")
+    _want_mid_ae = (not _serious_fx and stk_mode in ("normal", "rich", "meme"))
+    _cutout_cap = (3 if stk_mode == "normal" else (5 if total_dur >= 75.0 else 4)) if _want_mid_ae else 0
+    _req_popouts = (7 if total_dur >= 75.0 else 6) if _want_mid_ae else 3
+    if _want_mid_ae or _want_ae_intro:
         _ae_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", out_dir.parent.name or "proj")[:48]
         _ae_pub_dir = DIR_REMOTION / "public" / "_ae_popouts_tmp" / _ae_bucket
         _sec_ac_ae = str(vd.get("secondary_accent_color") or "").strip() or "#38BDF8"
         _ae_popouts: list[dict[str, Any]] = []
         _ae_fx = None
+        _ae_fp_on = False
         try:
             import ae_motion_fx as _ae_fx_mod
             _ae_fx = _ae_fx_mod
@@ -10481,6 +10481,7 @@ def render_vlog_remotion_overlays(
                 blocked_windows=_ae_blocked,
                 caption_sentences=caption_sentences,
                 face_mask_fn=_ae_face_mask_fn,
+                allow_any_vibe=_want_ae_intro,
             )
             if _ae_popouts:
                 _ae_pub_dir.mkdir(parents=True, exist_ok=True)
@@ -10686,7 +10687,7 @@ def render_vlog_remotion_overlays(
 
         # Face-tracked Effects: up to 2× VlogAeSpotlight + 2× face_callout on distinct unblocked clips
         try:
-            if _ae_fx is not None:
+            if _ae_fx is not None and _want_mid_ae:
                 _spot_labels = [("GỒNG NÉT", "10/10"), ("TÂM ĐIỂM", "VIP"), ("SLAY QUÁ!", "100%"), ("REAL VIBE", "9.5/10")]
                 _fc_labels = [("Ủa gì vậy?", "BIỂU CẢM ĐẮT"), ("Tâm điểm!", "CAMERA LOCK"), ("Căng rồi!", "REAL REACTION"), ("Đẹp xỉu!", "MAIN CHARACTER")]
                 _fc_clips = [
@@ -10776,7 +10777,7 @@ def render_vlog_remotion_overlays(
 
         # Before/After Flash Compare Wipe (1× on 45s+ clips, ~48%–80%)
         try:
-            if total_dur >= 45.0 and len(_ae_popouts) >= 2:
+            if _want_mid_ae and total_dur >= 45.0 and len(_ae_popouts) >= 2:
                 _sorted_pp = sorted(_ae_popouts, key=lambda x: float(x.get("at_sec") or 0.0))
                 _pp_bef, _pp_aft = _sorted_pp[0], _sorted_pp[-1]
                 _b_src_p, _a_src_p = Path(_pp_bef["bg_path"]), Path(_pp_aft["bg_path"])
@@ -10817,7 +10818,7 @@ def render_vlog_remotion_overlays(
 
         # Animated Viral HUD Stat Ring (1–2× transparent upper-right cards on 45s+ clips)
         try:
-            if total_dur >= 45.0:
+            if _want_mid_ae and total_dur >= 45.0:
                 _vibe_stat_key = str(vd.get("content_vibe") or "").strip().lower()
                 if _vibe_stat_key in ("vlog_genz", "travel_vlog", "outdoor_picnic"):
                     _stat_specs = [
@@ -10878,7 +10879,7 @@ def render_vlog_remotion_overlays(
 
         # Pro Cinematic Lower-Third (1–2 transparent editorial cards on 45s+ clips, 24%–82%)
         try:
-            if total_dur >= 45.0:
+            if _want_mid_ae and total_dur >= 45.0:
                 _lt_cands: list[tuple[float, str, str, str]] = []
                 _lt_chs = (chapter_script.get("chapters") if isinstance(chapter_script, dict) else None) or []
                 for _ci, _ch in enumerate(_lt_chs):
@@ -10926,7 +10927,7 @@ def render_vlog_remotion_overlays(
 
         # Closing Meaning Highlight: Kinetic Quote Slam (68%–94%)
         try:
-            if caption_sentences and total_dur >= 20.0:
+            if _want_mid_ae and caption_sentences and total_dur >= 20.0:
                 _kw_heart = ("nhớ", "đáng", "thật", "khó bỏ", "thương", "đời", "cùng nhau", "cả năm", "hội này", "ấm", "cười", "xả vai", "sập kèo", "phá sản")
                 _q_cands = []
                 for _cs in caption_sentences:
@@ -10968,7 +10969,7 @@ def render_vlog_remotion_overlays(
 
         # High-energy Glitch Whip-Pan Kinetic Title Card (1× on 40s+ clips, no face required)
         try:
-            if total_dur >= 40.0:
+            if _want_mid_ae and total_dur >= 40.0:
                 _gw_chs = (chapter_script.get("chapters") if isinstance(chapter_script, dict) else None) or []
                 _gw_title = ""
                 _gw_sub = ""
@@ -11008,7 +11009,7 @@ def render_vlog_remotion_overlays(
             print(f"[AE Motion v82 WARN:glitch_whip] {_ae_gw_exc}", flush=True)
 
         print(
-            f"[AE Motion v83] hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
+            f"[AE Motion v85] hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
             f"polaroids={_polaroid_scatters_rendered} film_freezes={_film_freezes_rendered} split_cutouts={_split_cutouts_rendered} "
             f"glitch_whips={_glitch_whips_rendered} flash_compares={_flash_compares_rendered} stat_counters={_stat_counters_rendered} "
             f"spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} lower_thirds={_lower_thirds_rendered} "

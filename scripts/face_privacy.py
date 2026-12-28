@@ -2369,17 +2369,35 @@ def _match_cluster_id(
     emb: np.ndarray,
     cluster_items: list[tuple[str, np.ndarray]],
     match_thresh: float,
+    *,
+    selected_ids: set[str] | None = None,
+    margin_thresh: float = 0.04,
+    strong_thresh: float = 0.36,
 ) -> tuple[str | None, float]:
     best_id: str | None = None
     best_sim = -1.0
+    best_sel_sim = -1.0
+    best_unsel_sim = -1.0
     for cid, cemb in cluster_items:
         sim = _cosine_sim(emb, cemb)
         if sim > best_sim:
             best_sim = sim
             best_id = cid
-    if best_sim >= match_thresh:
-        return best_id, best_sim
-    return None, best_sim
+        if selected_ids is not None:
+            if cid in selected_ids:
+                if sim > best_sel_sim:
+                    best_sel_sim = sim
+            else:
+                if sim > best_unsel_sim:
+                    best_unsel_sim = sim
+    if best_id is None or best_sim < match_thresh:
+        return None, best_sim
+    # Opposite-group margin guard: reject ambiguous cross-group borderline matches
+    if selected_ids is not None and best_sim < strong_thresh:
+        opp_sim = best_unsel_sim if best_id in selected_ids else best_sel_sim
+        if opp_sim >= 0.0 and (best_sim - opp_sim) < margin_thresh:
+            return None, best_sim
+    return best_id, best_sim
 
 
 def _build_masked_frame_boxes(
@@ -2403,8 +2421,8 @@ def _build_masked_frame_boxes(
     if not keyframes:
         return {}
 
-    sim_thresh = 0.27 if onnx_mode else 0.72
-    strong_thresh = 0.31 if onnx_mode else 0.78
+    sim_thresh = 0.30 if onnx_mode else 0.72
+    strong_thresh = 0.36 if onnx_mode else 0.80
     hold_sec = max(0.15, min(2.5, float(hold_sec or 0.65)))
     max_gap_frames = max(16, int(round(fps * max(1.60, hold_sec * 2.5))))
     pad_edge_frames = max(2, int(round(fps * hold_sec)))
@@ -2469,7 +2487,7 @@ def _build_masked_frame_boxes(
         if votes:
             total_voted = sum(len(vs) for vs in votes.values())
             top_cid, top_sims = max(votes.items(), key=lambda kv: (len(kv[1]), max(kv[1])))
-            if (max(top_sims) >= strong_thresh or len(top_sims) >= 2) and len(top_sims) >= 0.5 * total_voted:
+            if (max(top_sims) >= strong_thresh or len(top_sims) >= 2) and len(top_sims) >= 0.60 * total_voted:
                 consensus_cid = top_cid
 
         cur_seg: list[dict[str, Any]] = []
@@ -2786,7 +2804,7 @@ def apply_face_privacy_to_clip(
         return False
 
     cv2 = face_engine.cv2 if face_engine is not None else _ensure_cv2()
-    match_thresh = (0.27 if face_engine.use_onnx else 0.72) if face_engine is not None else 0.27
+    match_thresh = (0.30 if face_engine.use_onnx else 0.72) if face_engine is not None else 0.30
 
     cap = cv2.VideoCapture(str(clip_path))
     if not cap.isOpened():
@@ -2834,7 +2852,11 @@ def apply_face_privacy_to_clip(
                     for d in dets:
                         bx, by, bw, bh = d["box"]
                         cur_face_boxes.append((bx / scale, by / scale, (bx + bw) / scale, (by + bh) / scale))
-                        cid, sim = _match_cluster_id(d["emb"], cluster_items, match_thresh) if cluster_items else (None, -1.0)
+                        cid, sim = (
+                            _match_cluster_id(d["emb"], cluster_items, match_thresh, selected_ids=selected_ids)
+                            if cluster_items
+                            else (None, -1.0)
+                        )
                         kf_list.append(
                             {
                                 "cx": (bx + bw * 0.5) / scale,
@@ -3259,7 +3281,7 @@ def mask_single_rgb_frame_for_project(
     if not dets:
         return rgb_img
 
-    match_thresh = 0.26 if engine.use_onnx else 0.72
+    match_thresh = 0.30 if engine.use_onnx else 0.72
     icon_keys = list(FACE_EMOJI_CATALOG.keys())
     default_style = str(cfg.get("style") or "emoji")
     default_model = str(cfg.get("face_model") or "pixar_girl_sweet")
@@ -3269,7 +3291,11 @@ def mask_single_rgb_frame_for_project(
 
     boxes: list[tuple[Any, ...]] = []
     for di, d in enumerate(dets):
-        cid, _sim = _match_cluster_id(d["emb"], cluster_items, match_thresh) if cluster_items else (None, -1.0)
+        cid, _sim = (
+            _match_cluster_id(d["emb"], cluster_items, match_thresh, selected_ids=selected_ids)
+            if cluster_items
+            else (None, -1.0)
+        )
         if mode == "blur_selected":
             should_mask = bool(cid is not None and cid in selected_ids)
         else:

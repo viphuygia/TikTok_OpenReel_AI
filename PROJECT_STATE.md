@@ -15,7 +15,17 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Khóa Mật Độ Thoại Punch-Up & Density Guard `nonstop`/`turbo` (`cue_version: 84`)**: Sửa lỗi `_punch_up_comedy_script()` ép cứng `"tổng 16–20 lượt cho 60s"` làm tụt mật độ lời AI của `pov_comedy` từ `405 từ (82.1%)` xuống `258 từ (54%)`; bổ sung khóa số từ/lượt theo đúng bản nháp (bác bỏ chương bị rút `< 85%` hoặc tổng `< 88%`), và thêm `_expand_underdense_script()` tự bù chương thưa `< 82% target_words` ở `nonstop`/`turbo`.
+> **Cập nhật lần cuối:** 2026-12-29 · **Tổng Kiểm Tra Vibe (Mở Khóa AE & Nhịp Dày Cho Toàn Bộ 24 Vibe) & Khóa Chính Xác Che Mặt Margin Guard (`cue_version: 85`)**: Thay allowlist cũ 9 vibe trong `ae_motion_fx.py` bằng `_NO_POPOUT_VIBES` (chỉ chặn vibe trầm/tài liệu, `allow_any_vibe` cho `ae_hook_intro`); ép `tight_budget_eff` cho `nonstop`/`turbo` ở MỌI vibe; thêm **Opposite-Group Margin Guard** (`match_thresh=0.30`, `margin=0.04`) trong `_match_cluster_id()` để triệt tiêu che nhầm người không chọn.
+
+---
+
+## Tổng Kiểm Tra Vibe & Khóa Chính Xác Che Mặt (`cue_version: 85`)
+
+- `scripts/ae_motion_fx.py`: thay `_POPOUT_VIBES` (9 vibe) bằng `_NO_POPOUT_VIBES = {"retro_nostalgia", "cinematic_deep", "docu_natgeo"}`; thêm `allow_any_vibe=False`.
+- `scripts/longform_vlog.py`: truyền `tight_budget_eff = tight_pacing or eff_pacing in ("nonstop","turbo")` vào `flexible_budget()`; mở khóa AE cho cả `sticker_density="normal"` (scaled cap 3) và `ae_hook_intro` dù tắt sticker; log `[AE Motion v85]`.
+- `scripts/face_privacy.py`: thêm **Opposite-Group Margin Guard** vào `_match_cluster_id()`, nâng `match_thresh=0.30` (ONNX) ở cả video và AE stills, siết đồng thuận track lên `60%`.
+- `scripts/webapp/app.py`: tăng `cue_version: 84 → 85`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 85` & `[AE Motion v85]`, thêm `test_v85_vibe_modernization_and_precision_face_margin_guard`.
 
 ---
 

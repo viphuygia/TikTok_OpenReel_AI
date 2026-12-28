@@ -22,16 +22,10 @@ _YUNET_MODEL_PATH = Path(__file__).resolve().parents[1] / "03_voice_clone" / "mo
 _YUNET_CACHE: Any = None
 _YUNET_TRIED = False
 
-_POPOUT_VIBES = {
-    "pov_comedy",
-    "vlog_genz",
-    "couple_debate",
-    "creative_internet",
-    "movie_recap",
-    "detective_mystery",
-    "food_cafe",
-    "travel_vlog",
-    "rpg_quest",
+_NO_POPOUT_VIBES = {
+    "retro_nostalgia",
+    "cinematic_deep",
+    "docu_natgeo",
 }
 
 
@@ -328,6 +322,7 @@ def extract_subject_popout_assets(
     blocked_windows: list[tuple[float, float]] | None = None,
     caption_sentences: list[Any] | None = None,
     face_mask_fn: Any = None,
+    allow_any_vibe: bool = False,
 ) -> list[dict[str, Any]]:
     """Extract freeze-frame bg/fg cutout pairs for VlogSubjectPopout (fail-soft).
 
@@ -343,7 +338,7 @@ def extract_subject_popout_assets(
       }
     """
     vibe_k = str(content_vibe or "").strip().lower()
-    if max_popouts <= 0 or (vibe_k and vibe_k not in _POPOUT_VIBES):
+    if max_popouts <= 0 or (not allow_any_vibe and vibe_k in _NO_POPOUT_VIBES):
         return []
     clips = [
         c for c in ((plan or {}).get("segments") or (plan or {}).get("clips") or [])
