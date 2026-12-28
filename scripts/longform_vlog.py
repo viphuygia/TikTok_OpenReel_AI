@@ -2383,9 +2383,11 @@ def build_longform_timeline_plan(
         ratio = eff_target / max(1.0, total_raw_working)
         if requested_total is not None:
             ratio = min(1.0, ratio)
+        shot_step = max(1.6, min(9.0, float(target_shot_sec or 6.2)))
+        min_alloc = max(1.75, min(3.5, round(shot_step * 0.84, 2)))
         for c in working_clips:
             c_dur = float(c["duration_sec"])
-            alloc_dur = max(3.5, min(c_dur, c_dur * ratio))
+            alloc_dur = max(min_alloc, min(c_dur, c_dur * ratio))
             cut = (c.get("clip_rule") or {}).get("cut", "auto")
             if cut in ("15", "30", "60"):
                 alloc_dur = min(alloc_dur, float(cut))
@@ -2395,10 +2397,9 @@ def build_longform_timeline_plan(
             usable_end = max(usable_start + 1.0, c_dur - edge_trim)
             usable_span = usable_end - usable_start
 
-            shot_step = max(1.8, min(9.0, float(target_shot_sec or 6.2)))
-            min_shot = max(1.6, shot_step * 0.65)
-            max_shot = max(4.2, shot_step * 1.35)
-            if alloc_dur <= max(6.5, shot_step * 1.4):
+            min_shot = max(1.5, shot_step * 0.65)
+            max_shot = max(2.8 if shot_step <= 2.6 else 4.2, shot_step * 1.35)
+            if alloc_dur <= max(4.2 if shot_step <= 2.6 else 6.5, shot_step * 1.4):
                 n_shots = 1
             else:
                 n_shots = max(2, int(round(alloc_dur / shot_step)))
@@ -2443,7 +2444,7 @@ def build_longform_timeline_plan(
                     else:
                         st = _pick_best_visual_start(Path(c["abs_path"]), slot_st, slot_en, per_shot)
                     dur_s = min(per_shot, usable_end - st)
-                min_clip_sec = 1.8 if shot_step < 2.6 else 2.5
+                min_clip_sec = 1.6 if shot_step <= 2.6 else 2.5
                 dur_s = round(max(1.6 if selections else min_clip_sec, dur_s), 2)
                 en = round(min(c_dur, st + dur_s), 2)
                 if en - st < 1.5:
@@ -2520,6 +2521,10 @@ def build_longform_timeline_plan(
             c_dur = float(orig_c.get("duration_sec") or gm_en)
             gm_st = max(0.0, round(gm_st, 2))
             gm_en = min(c_dur, round(gm_en, 2))
+            if eff_target <= 125.0:
+                gm_cap = max(4.5, min(7.5, round(eff_target * 0.085, 2)))
+                if (gm_en - gm_st) > gm_cap:
+                    gm_en = round(min(c_dur, gm_st + gm_cap), 2)
             if gm_en <= gm_st + 1.0:
                 continue
             new_segs: list[dict[str, Any]] = []

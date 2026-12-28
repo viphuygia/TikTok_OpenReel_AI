@@ -15,7 +15,15 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **Thay Mặt Model 3D / AI (`ai_face_3d` Local ONNX) + Vá HDR AE Tonemap + Vá Tên `Dẫn A/B` (`cue_version: 78`)**: Tích hợp `scripts/face_swap_3d.py` (chạy `inswapper_128_fp16.onnx` + `w600k_r50.onnx` trong `03_voice_clone/model/face_swap/` ngoài Git + YuNet 5-point landmarks, 0 dependency `insightface`), kèm 4 gương mặt mẫu 3D sạch tại `scripts/webapp/static/face_models/` (`pixar_girl_sweet`, `pixar_girl_chic`, `anime_girl_cute`, `pixar_boy_cool`); thêm lựa chọn `✨ Thay mặt Model 3D / AI` ngay trong Modal Auto & Tab 1 (giữ đúng từng người tick trong `faces.json`, góc nghiêng gắt tự fallback Gaussian blur). Vá lỗi cháy màu HDR HLG trên AE cutouts bằng FFmpeg `tonemap=hable` (`bt709`) và sửa fallback tên `speaker_a_name`/`speaker_b_name` trước `"Dẫn A/B"` ở chế độ `by_chapter`.
+> **Cập nhật lần cuối:** 2026-12-28 · **Vá Nhịp Cắt `cut_pace="fast"` & Trần `must_keep_golden` (`cue_version: 79`)**: Gỡ sàn cứng `3.5s` trong `build_longform_timeline_plan()` để `alloc_dur`, `min_shot`, `max_shot`, `min_clip_sec` bám theo `target_shot_sec` (`cut_pace="fast"` đạt `~1.8–2.5s/cảnh` thay vì bị ghim `3.5s`); đặt trần `must_keep_golden` tối đa `7.5s` (`round(eff_target * 0.085, 2)`, kẹp `4.5–7.5s`) cho video `<= 125s` để tránh khoảng lặng dài.
+
+---
+
+## Vá Nhịp Cắt `cut_pace="fast"` & Trần `must_keep_golden` (`cue_version: 79`)
+
+- `scripts/longform_vlog.py`: trong `build_longform_timeline_plan()`, tính `shot_step` trước vòng lặp `working_clips`, đổi sàn `alloc_dur` từ cứng `3.5s` sang `min_alloc = max(1.75, min(3.5, round(shot_step * 0.84, 2)))`, hạ `min_shot`/`max_shot`/ngưỡng tách `n_shots`/`min_clip_sec` khi `shot_step <= 2.6`; giới hạn `must_keep_golden` tối đa `<= 7.5s` khi `eff_target <= 125.0`.
+- `scripts/webapp/app.py`: tăng `cue_version: 78 → 79`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 79` và thêm `test_fast_cut_pace_and_golden_cap_v79`.
 
 ---
 
