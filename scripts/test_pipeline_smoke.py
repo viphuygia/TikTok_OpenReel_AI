@@ -1834,6 +1834,10 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('viewport-fit=cover', ui_src)
         self.assertIn('apple-mobile-web-app-capable', ui_src)
         self.assertIn('id="pwa-bottom-nav"', ui_src)
+        self.assertIn('id="pwa-status-bar-shield"', ui_src)
+        self.assertIn('--pwa-sat:', ui_src)
+        self.assertIn('--pwa-sab:', ui_src)
+        self.assertIn('max-height: calc(100dvh - var(--pwa-sat) - var(--pwa-sab) - 1rem)', ui_src)
         # Button moved OUT of modal header INTO #longform-config-box
         lf_box_idx = ui_src.find('id="longform-config-box"')
         btn_idx = ui_src.find('id="btn-viral-60s-preset"')

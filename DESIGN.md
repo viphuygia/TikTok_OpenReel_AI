@@ -93,6 +93,10 @@ Trước khi sửa giao diện, chọn thành phần đang chạy có cùng vai 
 ## Mobile PWA Standalone (0% ảnh hưởng giao diện PC)
 
 - Trình duyệt PC thông thường không chịu bất kỳ thay đổi bố cục nào (`#pwa-bottom-nav` mặc định `display: none`).
-- Chỉ khi mở từ Màn hình chính điện thoại (`display-mode: standalone` hoặc class `html.pwa-standalone` trên iOS Safari) ở `max-width: 767px`: hiện thanh điều hướng đáy 5 nút (`min-height: 48px`: Nguyên liệu, Kịch bản, Tạo Auto, Kho Video, Làm mới) kèm vùng an toàn `env(safe-area-inset-top/bottom)` và nâng `#toast-box` lên trên thanh đáy.
+- Chỉ khi mở từ Màn hình chính điện thoại (`display-mode: standalone` hoặc class `html.pwa-standalone` trên iOS Safari) ở `max-width: 767px`:
+  - Thanh chắn `#pwa-status-bar-shield` nền `#09090b` cao `var(--pwa-sat)` giữ vùng Dynamic Island/đồng hồ luôn sạch.
+  - Áp đồng bộ vùng an toàn (`--pwa-sat`, `--pwa-sab`, `--pwa-sal`, `--pwa-sar`) và `max-height: calc(100dvh - var(--pwa-sat) - var(--pwa-sab) - 1rem)` cho **toàn bộ** `.fixed.inset-0` modal và `dialog[open]` để header/footer không bị che bởi Dynamic Island hay thanh Home.
+  - Hiện thanh điều hướng đáy 5 nút (`min-height: 48px`: Nguyên liệu, Kịch bản, Tạo Auto, Kho Video, Làm mới) kèm đệm `var(--pwa-sab)` và nâng `#toast-box` lên trên thanh đáy.
+  - Trên mobile, `#auto-modal-active-proj-pill` xếp xuống dưới tiêu đề `<h3>Cấu Hình Tạo Video Auto</h3>` để cả hai đọc trọn chữ không bị cắt `...`.
 - `sw.js` dùng chiến lược network-first cho shell/icon và **bỏ qua hoàn toàn** `/api/*`, mọi đường dẫn video/media và request `Range` để không bao giờ phục vụ trạng thái cũ hay lỗi phát video.
 - Nút preset `#btn-viral-60s-preset` (`🔥 Preset 60s Hook`) đặt gọn trong header nhóm `#longform-config-box` thay vì thanh header chung của `#auto-pipeline-modal` để không cắt tiêu đề trên iPhone.

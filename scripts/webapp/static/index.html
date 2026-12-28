@@ -146,12 +146,36 @@
       #tab8-raw-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     /* Mobile PWA standalone mode ONLY (0% impact on desktop PC browsers) */
-    #pwa-bottom-nav { display: none; }
+    #pwa-bottom-nav, #pwa-status-bar-shield { display: none; }
     @media (max-width: 767px) {
+      html.pwa-standalone {
+        --pwa-sat: env(safe-area-inset-top, 0px);
+        --pwa-sab: env(safe-area-inset-bottom, 0px);
+        --pwa-sal: env(safe-area-inset-left, 0px);
+        --pwa-sar: env(safe-area-inset-right, 0px);
+      }
       html.pwa-standalone, html.pwa-standalone body { overscroll-behavior-y: contain; }
-      html.pwa-standalone body { padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); }
-      html.pwa-standalone body > header { padding-top: env(safe-area-inset-top, 0px); }
-      html.pwa-standalone #toast-box { bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px)); right: .75rem; left: .75rem; max-width: none; }
+      html.pwa-standalone body { padding-bottom: calc(4.75rem + var(--pwa-sab)); }
+      html.pwa-standalone body > header { padding-top: calc(var(--pwa-sat) + 0.25rem); }
+      html.pwa-standalone #pwa-status-bar-shield {
+        display: block; position: fixed; top: 0; left: 0; right: 0;
+        height: var(--pwa-sat); background: #09090b; z-index: 80; pointer-events: none;
+      }
+      html.pwa-standalone .fixed.inset-0 {
+        padding-top: calc(var(--pwa-sat) + 0.5rem) !important;
+        padding-bottom: calc(var(--pwa-sab) + 0.5rem) !important;
+        padding-left: calc(var(--pwa-sal) + 0.5rem) !important;
+        padding-right: calc(var(--pwa-sar) + 0.5rem) !important;
+      }
+      html.pwa-standalone .fixed.inset-0 > div {
+        max-height: calc(100dvh - var(--pwa-sat) - var(--pwa-sab) - 1rem) !important;
+      }
+      html.pwa-standalone dialog[open] {
+        padding-top: calc(var(--pwa-sat) + 0.5rem) !important;
+        padding-bottom: calc(var(--pwa-sab) + 0.5rem) !important;
+        max-height: calc(100dvh - var(--pwa-sat) - var(--pwa-sab) - 1rem) !important;
+      }
+      html.pwa-standalone #toast-box { bottom: calc(5.25rem + var(--pwa-sab)); right: .75rem; left: .75rem; max-width: none; }
       html.pwa-standalone #pwa-bottom-nav {
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -159,7 +183,7 @@
         background: rgba(18, 18, 22, 0.96);
         backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
         border-top: 1px solid #27272f;
-        padding: .3rem .25rem calc(.3rem + env(safe-area-inset-bottom, 0px));
+        padding: .3rem .25rem calc(.3rem + var(--pwa-sab));
         gap: .15rem;
       }
       #pwa-bottom-nav .pwa-nav-btn {
@@ -176,10 +200,34 @@
       #pwa-bottom-nav .pwa-nav-icon { font-size: 17px; line-height: 1; }
     }
     @media (display-mode: standalone) and (max-width: 767px) {
+      :root {
+        --pwa-sat: env(safe-area-inset-top, 0px);
+        --pwa-sab: env(safe-area-inset-bottom, 0px);
+        --pwa-sal: env(safe-area-inset-left, 0px);
+        --pwa-sar: env(safe-area-inset-right, 0px);
+      }
       html, body { overscroll-behavior-y: contain; }
-      body { padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); }
-      body > header { padding-top: env(safe-area-inset-top, 0px); }
-      #toast-box { bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px)); right: .75rem; left: .75rem; max-width: none; }
+      body { padding-bottom: calc(4.75rem + var(--pwa-sab)); }
+      body > header { padding-top: calc(var(--pwa-sat) + 0.25rem); }
+      #pwa-status-bar-shield {
+        display: block; position: fixed; top: 0; left: 0; right: 0;
+        height: var(--pwa-sat); background: #09090b; z-index: 80; pointer-events: none;
+      }
+      .fixed.inset-0 {
+        padding-top: calc(var(--pwa-sat) + 0.5rem) !important;
+        padding-bottom: calc(var(--pwa-sab) + 0.5rem) !important;
+        padding-left: calc(var(--pwa-sal) + 0.5rem) !important;
+        padding-right: calc(var(--pwa-sar) + 0.5rem) !important;
+      }
+      .fixed.inset-0 > div {
+        max-height: calc(100dvh - var(--pwa-sat) - var(--pwa-sab) - 1rem) !important;
+      }
+      dialog[open] {
+        padding-top: calc(var(--pwa-sat) + 0.5rem) !important;
+        padding-bottom: calc(var(--pwa-sab) + 0.5rem) !important;
+        max-height: calc(100dvh - var(--pwa-sat) - var(--pwa-sab) - 1rem) !important;
+      }
+      #toast-box { bottom: calc(5.25rem + var(--pwa-sab)); right: .75rem; left: .75rem; max-width: none; }
       #pwa-bottom-nav {
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -187,13 +235,14 @@
         background: rgba(18, 18, 22, 0.96);
         backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
         border-top: 1px solid #27272f;
-        padding: .3rem .25rem calc(.3rem + env(safe-area-inset-bottom, 0px));
+        padding: .3rem .25rem calc(.3rem + var(--pwa-sab));
         gap: .15rem;
       }
     }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
+  <div id="pwa-status-bar-shield" aria-hidden="true"></div>
   <!-- Toast Container -->
   <div id="toast-box" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md pointer-events-none"></div>
 
@@ -557,9 +606,9 @@
     <div class="w-full max-w-4xl bg-studio-card border border-zinc-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
       <div class="px-4 sm:px-6 py-3 sm:py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
         <div class="min-w-0 flex flex-col gap-1">
-          <div class="flex items-center gap-2 min-w-0">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0">
             <h3 class="text-sm sm:text-base font-semibold text-white truncate">Cấu Hình Tạo Video Auto</h3>
-            <span id="auto-modal-active-proj-pill" class="hidden max-w-[175px] sm:max-w-[260px] truncate px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/45 text-[11px] font-semibold text-amber-200"></span>
+            <span id="auto-modal-active-proj-pill" class="hidden self-start sm:self-auto max-w-[230px] sm:max-w-[260px] truncate px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/45 text-[11px] font-semibold text-amber-200"></span>
           </div>
           <p class="hidden sm:block text-xs text-zinc-400">Chọn Engine dựng hình (Remotion Classic / Innovation Remotion / HyperFrames) và các tùy chọn trước khi chạy</p>
         </div>

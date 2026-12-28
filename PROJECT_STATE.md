@@ -10,7 +10,14 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **HTTPS Nội Bộ Song Song (`8443` + `8000`) & Thông Báo Đẩy iPhone (`ntfy` / Telegram)**: Bổ sung `scripts/local_https.py` sinh Root CA + chứng chỉ SAN 395 ngày tại `%LOCALAPPDATA%\OpenReelAI\https\` (ngoài repo) và launcher chạy song song HTTP `8000` (PC/MCP giữ nguyên) + HTTPS `8443` (iPhone PWA + Service Worker). Tích hợp thông báo kết thúc/lỗi/chờ duyệt render qua `ntfy` và/hoặc Telegram Bot (chạy cả Wi-Fi lẫn 4G, không phụ thuộc domain), gắn 2 thẻ điều khiển trong `#remote-access-modal`.
+> **Cập nhật lần cuối:** 2026-12-28 · **Vá Che Tai Thỏ/Dynamic Island & Home Bar Cho Toàn Bộ Modal PWA (iPhone 17 Pro Max, 0% ảnh hưởng PC)**: Bổ sung `#pwa-status-bar-shield` + biến `--pwa-sat`/`--pwa-sab`/`--pwa-sal`/`--pwa-sar` áp đồng bộ cho cả 21 modal `.fixed.inset-0` và 2 `<dialog>` ở chế độ standalone mobile (`<= 767px`), kẹp `max-height: calc(100dvh - var(--pwa-sat) - var(--pwa-sab) - 1rem)`; xếp `#auto-modal-active-proj-pill` dưới tiêu đề `Cấu Hình Tạo Video Auto` trên mobile để hết cắt chữ.
+
+---
+
+## Vá Safe-Area Toàn Bộ Modal PWA Trên iPhone 17 Pro Max
+
+- `scripts/webapp/static/index.html`: thêm `#pwa-status-bar-shield`, rule safe-area chung cho `.fixed.inset-0`, `.fixed.inset-0 > div`, `dialog[open]` chỉ trong `html.pwa-standalone` / `@media (display-mode: standalone) and (max-width: 767px)`; xếp dọc tiêu đề + pill project trong header `#auto-pipeline-modal` trên mobile.
+- Cập nhật `DESIGN.md` và mở rộng `test_pwa_manifest_sw_and_clean_modal_header` trong `scripts/test_pipeline_smoke.py`.
 
 ---
 
