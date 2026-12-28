@@ -2304,8 +2304,12 @@ def build_longform_timeline_plan(
         # Title overlays the main footage. Only overview and trailer add timeline time.
         overhead = 0.0
         if overview_enabled:
-            overhead = (max(2.2, min(3.4, overview_duration_sec if overview_duration_sec <= 3.6 else 2.8))
-                        if overview_mode == "flash_cut" else max(3.5, min(7.0, overview_duration_sec)))
+            if overview_mode == "flash_cut":
+                overhead = max(2.2, min(3.4, overview_duration_sec if overview_duration_sec <= 3.6 else 2.8))
+            elif overview_mode == "ae_hook_intro":
+                overhead = max(3.0, min(4.0, overview_duration_sec if overview_duration_sec <= 4.2 else 3.5))
+            else:
+                overhead = max(3.5, min(7.0, overview_duration_sec))
         if trailer_enabled and trailer_clips:
             overhead += max(3.5, min(12.0, trailer_duration_sec))
         eff_target = max(15.0, eff_target - overhead - max(0.0, external_insert_sec))
@@ -2951,7 +2955,7 @@ def build_longform_timeline_plan(
     overview_window: list[float] | None = None
     trailer_window: list[float] | None = None
     overview_mode_clean = str(overview_mode or "trailer_montage").strip().lower()
-    if overview_mode_clean not in ("flash_cut", "trailer_montage"):
+    if overview_mode_clean not in ("flash_cut", "trailer_montage", "ae_hook_intro"):
         overview_mode_clean = "trailer_montage"
 
     if bool(overview_enabled) and segments:
@@ -10236,11 +10240,14 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
-    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 76): 10 distinct isolated AE effects (fail-soft per section)
+    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 82): 13 distinct isolated AE effects + AI Hook Intro
     _popouts_rendered = 0
     _mag_covers_rendered = 0
+    _polaroid_scatters_rendered = 0
     _film_freezes_rendered = 0
     _split_cutouts_rendered = 0
+    _glitch_whips_rendered = 0
+    _hook_intros_rendered = 0
     _flash_compares_rendered = 0
     _stat_counters_rendered = 0
     _spotlights_rendered = 0
@@ -10269,8 +10276,63 @@ def render_vlog_remotion_overlays(
             )
             if _ae_popouts:
                 _ae_pub_dir.mkdir(parents=True, exist_ok=True)
+            # AI-Directed AE Super-Hook Intro (overview_mode == "ae_hook_intro")
+            if str((plan or {}).get("overview_mode") or "").strip().lower() == "ae_hook_intro" and _ae_popouts:
+                try:
+                    _hero = _ae_popouts[0]
+                    _h_bg_src, _h_fg_src = Path(_hero["bg_path"]), Path(_hero["fg_path"])
+                    if _h_bg_src.is_file():
+                        shutil.copy2(_h_bg_src, _ae_pub_dir / _h_bg_src.name)
+                        if _h_fg_src.is_file():
+                            shutil.copy2(_h_fg_src, _ae_pub_dir / _h_fg_src.name)
+                        _flash_list: list[str] = []
+                        for _fp_it in _ae_popouts[:3]:
+                            _fbg = Path(_fp_it["bg_path"])
+                            if _fbg.is_file():
+                                shutil.copy2(_fbg, _ae_pub_dir / _fbg.name)
+                                _flash_list.append(f"_ae_popouts_tmp/{_ae_bucket}/{_fbg.name}")
+                        _ov_win = (plan or {}).get("overview_window")
+                        _ov_dur = (
+                            float(_ov_win[1]) - float(_ov_win[0])
+                            if isinstance(_ov_win, (list, tuple)) and len(_ov_win) == 2
+                            else 3.5
+                        )
+                        _ov_dur = round(min(3.8, max(2.8, _ov_dur)), 2)
+                        _intro_hl = _ae_fx._clean_popout_headline(
+                            str(chapter_script.get("video_title") or vd.get("vlog_title") or _hero.get("headline") or "XEM NGAY!")
+                        )
+                        _intro_teaser = str(chapter_script.get("overview_hook") or "").strip()[:72]
+                        _b_len_i = len(overlays)
+                        _render_one(
+                            "VlogAeHookIntro",
+                            {
+                                "heroBgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_h_bg_src.name}",
+                                "heroFgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_h_fg_src.name}" if _h_fg_src.is_file() else "",
+                                "flashFrames": _flash_list,
+                                "headline": _intro_hl,
+                                "teaserText": _intro_teaser,
+                                "vibeTag": "✨ AI DIRECTOR INTRO",
+                                "accentColor": accent_color,
+                                "secondaryColor": _sec_ac_ae,
+                                "sourceAspect": float(_hero.get("aspect") or 0.0),
+                                "faceCy": float(_hero.get("face_cy") or 40.0),
+                                "durationSec": _ov_dur,
+                                "width": ov_w, "height": ov_h,
+                                "aspectRatio": aspect_ratio, "ui_v": 1,
+                            },
+                            "ae_hook_intro_01.webm", 0.0, _ov_dur,
+                        )
+                        if len(overlays) > _b_len_i:
+                            _hook_intros_rendered += 1
+                            _ae_blocked.append((0.0, _ov_dur))
+                            _special_blocked.append((0.0, _ov_dur))
+                except Exception as _ae_intro_exc:
+                    print(f"[AE Motion v82 WARN:hook_intro] {_ae_intro_exc}", flush=True)
             for _ppi, _pp in enumerate(_ae_popouts):
-                _cut_total = _popouts_rendered + _mag_covers_rendered + _film_freezes_rendered + _split_cutouts_rendered
+                _cut_total = (
+                    _popouts_rendered + _mag_covers_rendered + _polaroid_scatters_rendered
+                    + _film_freezes_rendered + _split_cutouts_rendered
+                )
                 if _cut_total >= _cutout_cap:
                     break
                 _pt_t = float(_pp["at_sec"])
@@ -10286,8 +10348,10 @@ def render_vlog_remotion_overlays(
                 shutil.copy2(_bg_src, _bg_dst)
                 shutil.copy2(_fg_src, _fg_dst)
                 _src_aspect_ae = float(_pp.get("aspect") or 0.0)
+                _face_cy_ae = float(_pp.get("face_cy") or 40.0)
+                _face_cx_ae = float(_pp.get("face_cx") or 50.0)
                 _b_len = len(overlays)
-                _slot_kind = ("popout", "mag_cover", "film_freeze", "split_cutout", "popout")[_cut_total % 5]
+                _slot_kind = ("popout", "mag_cover", "polaroid_scatter", "film_freeze", "split_cutout")[_cut_total % 5]
                 if _slot_kind == "popout":
                     _render_one(
                         "VlogSubjectPopout",
@@ -10298,9 +10362,10 @@ def render_vlog_remotion_overlays(
                             "sublabel": "FRAME FREEZE",
                             "accentColor": accent_color,
                             "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 8,
+                            "ui_v": 9,
                         },
                         f"ae_popout_{_popouts_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -10320,14 +10385,39 @@ def render_vlog_remotion_overlays(
                             "issueText": "ISSUE 2026 · VIP",
                             "accentColor": accent_color,
                             "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 2,
+                            "ui_v": 3,
                         },
                         f"ae_mag_cover_{_mag_covers_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
                     if len(overlays) > _b_len:
                         _mag_covers_rendered += 1
+                        _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        if _pp.get("source_clip"):
+                            _used_ae_sources.add(str(_pp["source_clip"]))
+                elif _slot_kind == "polaroid_scatter":
+                    _pl_date = time.strftime("%b %Y").upper()
+                    _render_one(
+                        "VlogAePolaroidScatter",
+                        {
+                            "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                            "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                            "headline": str(_pp.get("headline") or "KỶ NIỆM ĐẮT!"),
+                            "dateStamp": _pl_date,
+                            "locationTag": "SNAPSHOT",
+                            "accentColor": accent_color,
+                            "sourceAspect": _src_aspect_ae,
+                            "durationSec": _pt_dur,
+                            "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 1,
+                        },
+                        f"ae_polaroid_{_polaroid_scatters_rendered + 1:02d}.webm", _pt_t, _pt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _polaroid_scatters_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
                         if _pp.get("source_clip"):
@@ -10345,9 +10435,10 @@ def render_vlog_remotion_overlays(
                             "dateStamp": _ff_date,
                             "accentColor": accent_color,
                             "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 1,
+                            "ui_v": 2,
                         },
                         f"ae_film_freeze_{_film_freezes_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -10369,9 +10460,10 @@ def render_vlog_remotion_overlays(
                             "accentColor": accent_color,
                             "secondaryColor": _sec_ac_ae,
                             "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _sp_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 4,
+                            "ui_v": 5,
                         },
                         f"ae_split_cutout_{_split_cutouts_rendered + 1:02d}.webm", _pt_t, _sp_dur,
                     )
@@ -10518,10 +10610,32 @@ def render_vlog_remotion_overlays(
         # Animated Viral HUD Stat Ring (1–2× transparent upper-right cards on 45s+ clips)
         try:
             if total_dur >= 45.0:
-                _stat_specs = [
-                    (total_dur * 0.28, total_dur * 0.16, total_dur * 0.48, "ĐỘ LẦY HỘI NÀY", 99, "%", "Tỷ lệ giữ nết: 0%"),
-                    (total_dur * 0.70, total_dur * 0.52, total_dur * 0.86, "ĐỘ CHÁY ĐÊM TIỆC", 100, "%", "Hết nước chấm!"),
-                ]
+                _vibe_stat_key = str(vd.get("content_vibe") or "").strip().lower()
+                if _vibe_stat_key in ("vlog_genz", "travel_vlog", "outdoor_picnic"):
+                    _stat_specs = [
+                        (total_dur * 0.28, total_dur * 0.16, total_dur * 0.48, "ĐỘ CHỊU CHƠI", 99, "%", "Lên kèo là đi liền!"),
+                        (total_dur * 0.70, total_dur * 0.52, total_dur * 0.86, "ĐỘ VUI CHUYẾN ĐI", 100, "%", "Không điểm chê!"),
+                    ]
+                elif _vibe_stat_key == "food_cafe":
+                    _stat_specs = [
+                        (total_dur * 0.28, total_dur * 0.16, total_dur * 0.48, "ĐỘ NGON THẬT", 95, "%", "Chốt đơn quay lại!"),
+                        (total_dur * 0.70, total_dur * 0.52, total_dur * 0.86, "ĐỘ NO NÊ", 100, "%", "Cái bụng gật đầu!"),
+                    ]
+                elif _vibe_stat_key in ("couple_debate", "couple_podcast"):
+                    _stat_specs = [
+                        (total_dur * 0.28, total_dur * 0.16, total_dur * 0.48, "ĐỘ ĂN Ý", 92, "%", "Khịa nhau vẫn dính!"),
+                        (total_dur * 0.70, total_dur * 0.52, total_dur * 0.86, "ĐỘ ĐÁNG YÊU", 100, "%", "Hết nước chấm!"),
+                    ]
+                elif _vibe_stat_key == "pov_comedy":
+                    _stat_specs = [
+                        (total_dur * 0.28, total_dur * 0.16, total_dur * 0.48, "ĐỘ LẦY HỘI NÀY", 99, "%", "Tỷ lệ giữ nết: 0%"),
+                        (total_dur * 0.70, total_dur * 0.52, total_dur * 0.86, "ĐỘ BẺ LÁI", 100, "%", "Cười xỉu không phanh!"),
+                    ]
+                else:
+                    _stat_specs = [
+                        (total_dur * 0.28, total_dur * 0.16, total_dur * 0.48, "ĐỘ CUỐN VIDEO", 98, "%", "Xem một mạch luôn!"),
+                        (total_dur * 0.70, total_dur * 0.52, total_dur * 0.86, "KHOẢNH KHẮC THẬT", 100, "%", "Không diễn lại được!"),
+                    ]
                 _sc_dur = 2.1
                 for _sc_pref, _sc_lo, _sc_hi, _sc_lbl, _sc_val, _sc_suf, _sc_sub in _stat_specs:
                     if _stat_counters_rendered >= 2:
@@ -10644,9 +10758,51 @@ def render_vlog_remotion_overlays(
         except Exception as _ae_q_exc:
             print(f"[AE Motion v77 WARN:kinetic_quote] {_ae_q_exc}", flush=True)
 
+        # High-energy Glitch Whip-Pan Kinetic Title Card (1× on 40s+ clips, no face required)
+        try:
+            if total_dur >= 40.0:
+                _gw_chs = (chapter_script.get("chapters") if isinstance(chapter_script, dict) else None) or []
+                _gw_title = ""
+                _gw_sub = ""
+                for _gch in _gw_chs[1:] or _gw_chs:
+                    if isinstance(_gch, dict) and str(_gch.get("chapter_title") or _gch.get("title") or "").strip():
+                        _gw_title = str(_gch.get("chapter_title") or _gch.get("title")).strip()[:28]
+                        _gw_sub = str(_gch.get("chapter_subtitle") or "").strip()[:42]
+                        break
+                if not _gw_title:
+                    _gw_title = "CÚ BẺ LÁI!"
+                _gw_dur = 1.8
+                _gw_t = _find_free_ae_slot(
+                    total_dur * 0.42, _gw_dur, total_dur * 0.22, total_dur * 0.72,
+                    _ae_blocked + _special_blocked, buf=0.35,
+                )
+                if _gw_t is not None:
+                    _b_len = len(overlays)
+                    _render_one(
+                        "VlogAeGlitchWhipTitle",
+                        {
+                            "headline": _gw_title,
+                            "subheadline": _gw_sub,
+                            "tagText": "CHƯƠNG MỚI",
+                            "accentColor": accent_color,
+                            "secondaryColor": _sec_ac_ae,
+                            "durationSec": _gw_dur,
+                            "width": ov_w, "height": ov_h,
+                            "aspectRatio": aspect_ratio, "ui_v": 1,
+                        },
+                        "ae_glitch_whip_01.webm", _gw_t, _gw_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _glitch_whips_rendered += 1
+                        _ae_blocked.append((_gw_t, _gw_t + _gw_dur))
+                        _special_blocked.append((_gw_t, _gw_t + _gw_dur))
+        except Exception as _ae_gw_exc:
+            print(f"[AE Motion v82 WARN:glitch_whip] {_ae_gw_exc}", flush=True)
+
         print(
-            f"[AE Motion v77] popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} film_freezes={_film_freezes_rendered} "
-            f"split_cutouts={_split_cutouts_rendered} flash_compares={_flash_compares_rendered} stat_counters={_stat_counters_rendered} "
+            f"[AE Motion v82] hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
+            f"polaroids={_polaroid_scatters_rendered} film_freezes={_film_freezes_rendered} split_cutouts={_split_cutouts_rendered} "
+            f"glitch_whips={_glitch_whips_rendered} flash_compares={_flash_compares_rendered} stat_counters={_stat_counters_rendered} "
             f"spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} lower_thirds={_lower_thirds_rendered} "
             f"kinetic_quotes={_kinetic_quotes_rendered}",
             flush=True,

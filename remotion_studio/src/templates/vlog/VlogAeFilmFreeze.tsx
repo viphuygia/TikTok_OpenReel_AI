@@ -29,6 +29,7 @@ export const VlogAeFilmFreeze: React.FC<VlogAeFilmFreezeProps> = ({
   dateStamp = 'DEC 2026',
   accentColor = '#F59E0B',
   sourceAspect,
+  faceCy,
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
@@ -36,6 +37,8 @@ export const VlogAeFilmFreeze: React.FC<VlogAeFilmFreezeProps> = ({
 
   const srcAsp = typeof sourceAspect === 'number' && sourceAspect > 0.1 ? sourceAspect : (isLandscape ? 1.7778 : 0.5625);
   const orientationMismatch = (isLandscape && srcAsp < 0.95) || (!isLandscape && srcAsp > 1.05);
+  const cy = typeof faceCy === 'number' && faceCy > 0 ? faceCy : 40;
+  const headBlocksTop = cy < (isLandscape ? 38 : 42);
 
   const bgImgStyle: React.CSSProperties = {
     width: '100%',
@@ -251,7 +254,7 @@ export const VlogAeFilmFreeze: React.FC<VlogAeFilmFreezeProps> = ({
         </div>
       </AbsoluteFill>
 
-      {/* Layer 3: Bold cinematic headline BEHIND the subject cutout */}
+      {/* Layer 3: Bold cinematic headline BEHIND the subject cutout (softened when head sits high) */}
       <AbsoluteFill
         style={{
           display: 'flex',
@@ -259,6 +262,7 @@ export const VlogAeFilmFreeze: React.FC<VlogAeFilmFreezeProps> = ({
           justifyContent: 'center',
           paddingTop: isLandscape ? '10%' : '15%',
           pointerEvents: 'none',
+          opacity: headBlocksTop ? 0.22 : 1,
         }}
       >
         <div
@@ -294,6 +298,42 @@ export const VlogAeFilmFreeze: React.FC<VlogAeFilmFreezeProps> = ({
       >
         {fgSrc ? <Img src={staticFile(fgSrc)} style={fgImgStyle} /> : null}
       </AbsoluteFill>
+
+      {/* Head-safe lower cinema headline IN FRONT when head covers upper third */}
+      {headBlocksTop ? (
+        <div
+          style={{
+            position: 'absolute',
+            left: '50%',
+            bottom: isLandscape ? '14%' : '20%',
+            zIndex: 5,
+            transform: `translate(-50%, ${((1 - enterTitle) * 26).toFixed(1)}px)`,
+            padding: isLandscape ? '12px 32px' : '10px 22px',
+            borderRadius: 12,
+            backgroundColor: 'rgba(10,9,8,0.86)',
+            border: `2px solid ${accentColor}`,
+            boxShadow: `0 14px 32px rgba(0,0,0,0.8), 0 0 22px ${accentColor}38`,
+            maxWidth: '84%',
+            pointerEvents: 'none',
+          }}
+        >
+          <div
+            style={{
+              fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
+              fontWeight: 900,
+              fontSize: Math.round(titleFontSize * 0.52),
+              lineHeight: 0.96,
+              letterSpacing: '-0.015em',
+              color: '#FEF3C7',
+              textAlign: 'center',
+              textTransform: 'uppercase',
+              textShadow: `0 4px 16px rgba(0,0,0,0.88), 0 0 18px ${accentColor}44`,
+            }}
+          >
+            {cleanHeadline}
+          </div>
+        </div>
+      ) : null}
 
       {/* Subtle 3-frame shutter flash */}
       {flashAlpha > 0.01 ? (

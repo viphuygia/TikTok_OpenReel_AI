@@ -28,6 +28,7 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
   sublabel = 'FRAME FREEZE',
   accentColor = '#FACC15',
   sourceAspect,
+  faceCy,
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
@@ -35,6 +36,8 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
 
   const srcAsp = typeof sourceAspect === 'number' && sourceAspect > 0.1 ? sourceAspect : (isLandscape ? 1.7778 : 0.5625);
   const orientationMismatch = (isLandscape && srcAsp < 0.95) || (!isLandscape && srcAsp > 1.05);
+  const cy = typeof faceCy === 'number' && faceCy > 0 ? faceCy : 40;
+  const headBlocksTop = cy < (isLandscape ? 38 : 42);
 
   const enterBg = spring({ frame, fps, config: { damping: 16, stiffness: 180, mass: 0.8 } });
   const enterText = spring({
@@ -111,15 +114,16 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
         }}
       />
 
-      {/* Layer 2: Giant kinetic typography BEHIND subject cutout */}
+      {/* Layer 2: Giant kinetic typography BEHIND subject cutout (soft echo when head sits high) */}
       <AbsoluteFill
         style={{
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: isLandscape ? 'flex-start' : 'flex-start',
-          paddingTop: isLandscape ? '9%' : '18%',
+          justifyContent: 'flex-start',
+          paddingTop: isLandscape ? '6%' : '10%',
           pointerEvents: 'none',
+          opacity: headBlocksTop ? 0.28 : 1,
         }}
       >
         <div
@@ -173,6 +177,42 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
       >
         {fgSrc ? <Img src={staticFile(fgSrc)} style={fgImgStyle} /> : null}
       </AbsoluteFill>
+
+      {/* Head-safe readable headline IN FRONT when subject's head occupies upper frame */}
+      {headBlocksTop ? (
+        <div
+          style={{
+            position: 'absolute',
+            left: '50%',
+            bottom: isLandscape ? '11%' : '19%',
+            zIndex: 5,
+            transform: `translate(-50%, ${((1 - enterText) * 28).toFixed(1)}px) scale(${interpolate(enterText, [0, 1], [0.92, 1]).toFixed(4)}) rotate(-1.5deg)`,
+            padding: isLandscape ? '14px 36px' : '12px 26px',
+            borderRadius: 18,
+            backgroundColor: 'rgba(8,10,18,0.82)',
+            border: `2px solid ${accentColor}`,
+            boxShadow: `0 14px 34px rgba(0,0,0,0.72), 0 0 26px ${accentColor}44`,
+            maxWidth: '88%',
+            pointerEvents: 'none',
+          }}
+        >
+          <div
+            style={{
+              fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
+              fontWeight: 900,
+              fontSize: Math.round(baseFontSize * 0.56),
+              lineHeight: 0.98,
+              letterSpacing: '-0.02em',
+              color: accentColor,
+              textAlign: 'center',
+              textTransform: 'uppercase',
+              textShadow: '0 4px 16px rgba(0,0,0,0.8)',
+            }}
+          >
+            {cleanHeadline}
+          </div>
+        </div>
+      ) : null}
 
       {/* Layer 4: Crisp corner stamp badge */}
       {sublabel ? (

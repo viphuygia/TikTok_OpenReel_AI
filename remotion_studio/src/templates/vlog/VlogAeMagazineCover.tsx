@@ -29,6 +29,7 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
   issueText = 'ISSUE 2026 · VIP',
   accentColor = '#FACC15',
   sourceAspect,
+  faceCy,
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
@@ -36,6 +37,8 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
 
   const srcAsp = typeof sourceAspect === 'number' && sourceAspect > 0.1 ? sourceAspect : (isLandscape ? 1.7778 : 0.5625);
   const orientationMismatch = (isLandscape && srcAsp < 0.95) || (!isLandscape && srcAsp > 1.05);
+  const cy = typeof faceCy === 'number' && faceCy > 0 ? faceCy : 40;
+  const headBlocksTop = cy < (isLandscape ? 38 : 42);
 
   const enterFrame = spring({ frame, fps, config: { damping: 14, stiffness: 195, mass: 0.78 } });
   const enterTitle = spring({
@@ -156,7 +159,7 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
         </div>
       </div>
 
-      {/* Layer 3: Giant luxury masthead BEHIND the subject cutout */}
+      {/* Layer 3: Giant luxury masthead BEHIND the subject cutout (softened when head covers top) */}
       <AbsoluteFill
         style={{
           display: 'flex',
@@ -164,6 +167,7 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
           justifyContent: 'center',
           paddingTop: isLandscape ? '10%' : '14%',
           pointerEvents: 'none',
+          opacity: headBlocksTop ? 0.24 : 1,
         }}
       >
         <div
@@ -198,6 +202,43 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
       >
         {fgSrc ? <Img src={staticFile(fgSrc)} style={fgImgStyle} /> : null}
       </AbsoluteFill>
+
+      {/* Head-safe foreground editorial lower-cover strip when head occupies masthead */}
+      {headBlocksTop ? (
+        <div
+          style={{
+            position: 'absolute',
+            left: '50%',
+            bottom: isLandscape ? '10%' : '16%',
+            zIndex: 5,
+            transform: `translate(-50%, ${((1 - enterTitle) * 24).toFixed(1)}px)`,
+            padding: isLandscape ? '12px 34px' : '10px 24px',
+            borderRadius: 10,
+            backgroundColor: 'rgba(10,12,18,0.84)',
+            borderTop: `3px solid ${accentColor}`,
+            borderBottom: `1.5px solid rgba(255,255,255,0.28)`,
+            boxShadow: '0 14px 36px rgba(0,0,0,0.78)',
+            maxWidth: '86%',
+            pointerEvents: 'none',
+          }}
+        >
+          <div
+            style={{
+              fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
+              fontWeight: 900,
+              fontSize: Math.round(mastheadSize * 0.50),
+              lineHeight: 0.96,
+              letterSpacing: '0.02em',
+              color: '#FFFFFF',
+              textAlign: 'center',
+              textTransform: 'uppercase',
+              textShadow: `0 4px 18px rgba(0,0,0,0.85), 0 0 18px ${accentColor}44`,
+            }}
+          >
+            {cleanHeadline}
+          </div>
+        </div>
+      ) : null}
 
       {/* Layer 5: Subtle diagonal editorial glass sheen */}
       <div

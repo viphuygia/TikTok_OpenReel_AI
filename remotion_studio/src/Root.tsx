@@ -18,6 +18,9 @@ import { VlogAeFilmFreeze } from './templates/vlog/VlogAeFilmFreeze';
 import { VlogAeCinematicLowerThird } from './templates/vlog/VlogAeCinematicLowerThird';
 import { VlogAeFlashCompare } from './templates/vlog/VlogAeFlashCompare';
 import { VlogAeStatCounter } from './templates/vlog/VlogAeStatCounter';
+import { VlogAePolaroidScatter } from './templates/vlog/VlogAePolaroidScatter';
+import { VlogAeGlitchWhipTitle } from './templates/vlog/VlogAeGlitchWhipTitle';
+import { VlogAeHookIntro } from './templates/vlog/VlogAeHookIntro';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -36,6 +39,9 @@ import {
   VlogAeCinematicLowerThirdProps,
   VlogAeFlashCompareProps,
   VlogAeStatCounterProps,
+  VlogAePolaroidScatterProps,
+  VlogAeGlitchWhipTitleProps,
+  VlogAeHookIntroProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -428,6 +434,63 @@ export const RemotionRoot: React.FC = () => {
           durationSec: 2.1,
           aspectRatio: '16:9',
         } as VlogAeStatCounterProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAePolaroidScatter"
+        component={VlogAePolaroidScatter}
+        durationInFrames={60}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          headline: 'KỶ NIỆM ĐẮT!',
+          dateStamp: 'DEC 2026',
+          locationTag: 'SNAPSHOT',
+          accentColor: '#FACC15',
+          durationSec: 2.0,
+          aspectRatio: '16:9',
+        } as VlogAePolaroidScatterProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeGlitchWhipTitle"
+        component={VlogAeGlitchWhipTitle}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          headline: 'PLOT TWIST!',
+          subheadline: '',
+          tagText: 'HIGHLIGHT',
+          accentColor: '#FACC15',
+          secondaryColor: '#38BDF8',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeGlitchWhipTitleProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeHookIntro"
+        component={VlogAeHookIntro}
+        durationInFrames={105}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          heroBgSrc: '',
+          heroFgSrc: '',
+          flashFrames: [],
+          headline: 'XEM NGAY!',
+          teaserText: '',
+          vibeTag: '✨ AI DIRECTOR INTRO',
+          accentColor: '#FACC15',
+          secondaryColor: '#38BDF8',
+          durationSec: 3.5,
+          aspectRatio: '16:9',
+        } as VlogAeHookIntroProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

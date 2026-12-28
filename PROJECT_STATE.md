@@ -15,7 +15,18 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-28 · **Zero-Conflict Fit + AI Đạo diễn tự phân vai 2.0 (`ai_auto`) + Đồng bộ nhịp cắt + Gọn UI chia giọng (`cue_version: 81`)**: `schedule_dense()` rút khoảng nghỉ xuống `0.08s` khi chật và nén nhẹ `<= 1.22x` (`_atempo_pcm_24k` + scale `sent_offsets`) thay vì rớt câu `timing_conflict`; nâng cấp `ai_auto` với prompt Showrunner 2.0 + mở khóa `dialogue_guests`, `micro-overlap 0.15s` và highlights; `shot_seconds("linked")` tự kẹp `<= 2.5s` ở `nonstop`/`turbo`; UI chỉ giữ `dialogue` (mặc định) & `ai_auto` (backend vẫn tương thích job cũ).
+> **Cập nhật lần cuối:** 2026-12-28 · **Vá Chữ Bị Đầu Che (`faceCy`), 3 Hiệu Ứng AE Mới & Intro AE Siêu Hook AI (`cue_version: 82`)**: Kiểm toán toàn bộ suite AE (mở rộng phát hiện HDR `dvhe`/`dvh1`, bổ sung `headBlocksTop` theo `faceCy` trên 4 cutout component để chữ không bao giờ bị đầu che), thêm `VlogAePolaroidScatter`, `VlogAeGlitchWhipTitle`, `VlogAeHookIntro` (`overview_mode="ae_hook_intro"`), và cá nhân hóa nhãn `VlogAeStatCounter` theo từng vibe.
+
+---
+
+## Vá Chữ Bị Đầu Che, 3 Hiệu Ứng AE Mới & Intro AE Siêu Hook (`cue_version: 82`)
+
+- `remotion_studio/src/templates/vlog/{types.ts,VlogSubjectPopout.tsx,VlogAeMagazineCover.tsx,VlogAeFilmFreeze.tsx,VlogAeSplitCutout.tsx}`: thêm prop `faceCy`/`faceCx`; khi đầu nhân vật nằm cao (`headBlocksTop`), tự hạ chữ đọc chính lên lớp trước (`zIndex: 5`) trong dải nền tương phản cao thay vì bị che sau đầu.
+- `remotion_studio/src/templates/vlog/{VlogAePolaroidScatter.tsx,VlogAeGlitchWhipTitle.tsx,VlogAeHookIntro.tsx}` + `Root.tsx`: 3 hiệu ứng AE mới (Polaroid viền trắng đáy có băng keo, Glitch Whip-Pan không cần mặt, và Intro 3 nhịp Flash Montage → Hero Cutout → Whip-Zoom).
+- `scripts/ae_motion_fx.py`: mở rộng `_is_hdr_video()` thêm `color_space`, `codec_tag_string` (`dvhe`/`dvh1`).
+- `scripts/longform_vlog.py`: xoay vòng 5 kiểu cutout (thêm `polaroid_scatter`, truyền `faceCy`/`faceCx`, bump `ui_v`), thêm 1× `VlogAeGlitchWhipTitle`, thêm render `VlogAeHookIntro` khi `overview_mode == "ae_hook_intro"`, cá nhân hóa `_stat_specs` theo vibe; log `[AE Motion v82]`.
+- `scripts/webapp/static/index.html` & `scripts/webapp/app.py`: thêm `<option value="ae_hook_intro">` vào `#longform-overview-mode`; tăng `cue_version: 81 → 82`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 82` và thêm `test_ae_head_safe_new_styles_and_hook_intro_v82`.
 
 ---
 

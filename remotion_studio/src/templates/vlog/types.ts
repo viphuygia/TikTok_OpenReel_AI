@@ -187,6 +187,8 @@ export type VlogSubjectPopoutProps = {
   sublabel?: string;
   accentColor?: string;
   sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
   durationSec?: number;
   width?: number;
   height?: number;
@@ -201,6 +203,8 @@ export type VlogAeSplitCutoutProps = {
   accentColor?: string;
   secondaryColor?: string;
   sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
   durationSec?: number;
   width?: number;
   height?: number;
@@ -235,6 +239,8 @@ export type VlogAeMagazineCoverProps = {
   issueText?: string;
   accentColor?: string;
   sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
   durationSec?: number;
   width?: number;
   height?: number;
@@ -249,6 +255,8 @@ export type VlogAeFilmFreezeProps = {
   dateStamp?: string;
   accentColor?: string;
   sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
   durationSec?: number;
   width?: number;
   height?: number;
@@ -286,6 +294,49 @@ export type VlogAeStatCounterProps = {
   suffix?: string;
   subtext?: string;
   accentColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAePolaroidScatterProps = {
+  bgSrc: string;
+  fgSrc?: string;
+  headline: string;
+  dateStamp?: string;
+  locationTag?: string;
+  accentColor?: string;
+  sourceAspect?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeGlitchWhipTitleProps = {
+  headline: string;
+  subheadline?: string;
+  tagText?: string;
+  accentColor?: string;
+  secondaryColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeHookIntroProps = {
+  heroBgSrc: string;
+  heroFgSrc?: string;
+  flashFrames?: string[];
+  headline: string;
+  teaserText?: string;
+  vibeTag?: string;
+  accentColor?: string;
+  secondaryColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
   durationSec?: number;
   width?: number;
   height?: number;

@@ -114,13 +114,13 @@ def _is_hdr_video(abs_path: str) -> bool:
         res = subprocess.run(
             [
                 ffprobe, "-v", "error", "-select_streams", "v:0",
-                "-show_entries", "stream=pix_fmt,color_transfer,color_primaries",
+                "-show_entries", "stream=pix_fmt,color_transfer,color_primaries,color_space,codec_tag_string",
                 "-of", "default=noprint_wrappers=1:nokey=1", key,
             ],
             capture_output=True, text=True, timeout=6,
         )
         txt = (res.stdout or "").lower()
-        if any(tok in txt for tok in ("arib-std-b67", "smpte2084", "bt2020", "p010", "10le")):
+        if any(tok in txt for tok in ("arib-std-b67", "smpte2084", "bt2020", "p010", "10le", "dvhe", "dvh1")):
             is_hdr = True
     except Exception:
         is_hdr = False

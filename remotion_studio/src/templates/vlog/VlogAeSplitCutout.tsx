@@ -26,6 +26,7 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
   accentColor = '#FACC15',
   secondaryColor = '#38BDF8',
   sourceAspect,
+  faceCy,
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
@@ -33,6 +34,8 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
 
   const srcAsp = typeof sourceAspect === 'number' && sourceAspect > 0.1 ? sourceAspect : (isLandscape ? 1.7778 : 0.5625);
   const orientationMismatch = (isLandscape && srcAsp < 0.95) || (!isLandscape && srcAsp > 1.05);
+  const cy = typeof faceCy === 'number' && faceCy > 0 ? faceCy : 40;
+  const headBlocksTop = cy < (isLandscape ? 46 : 48);
 
   const enterBg = spring({ frame, fps, config: { damping: 14, stiffness: 200, mass: 0.78 } });
   const enterRibbon = spring({
@@ -108,39 +111,45 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
         }}
       />
 
-      {/* Slanted kinetic ribbon headline BEHIND subject */}
-      <div
-        style={{
-          position: 'absolute',
-          top: isLandscape ? '18%' : '23%',
-          left: '-6%',
-          width: '112%',
-          transform: `translateX(${ribbonX.toFixed(1)}px) rotate(-5.5deg)`,
-          background: '#090B12',
-          borderTop: `5px solid ${accentColor}`,
-          borderBottom: `5px solid ${secondaryColor}`,
-          boxShadow: '0 14px 36px rgba(0,0,0,0.65)',
-          padding: isLandscape ? '14px 0' : '16px 0',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <span
+      {/* Slanted kinetic ribbon headline: placed above head behind subject, or lower torso IN FRONT if head blocks top */}
+      {!headBlocksTop ? (
+        <div
           style={{
-            fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
-            fontWeight: 900,
-            fontSize: ribbonFont,
-            letterSpacing: '0.03em',
-            color: '#FFFFFF',
-            textTransform: 'uppercase',
-            textShadow: `4px 4px 0 ${accentColor}, -3px -2px 0 ${secondaryColor}`,
-            whiteSpace: 'nowrap',
+            position: 'absolute',
+            top: isLandscape ? '10%' : '14%',
+            left: '-6%',
+            width: '112%',
+            transform: `translateX(${ribbonX.toFixed(1)}px) rotate(-5.5deg)`,
+            background: '#090B12',
+            borderTop: `5px solid ${accentColor}`,
+            borderBottom: `5px solid ${secondaryColor}`,
+            boxShadow: '0 14px 36px rgba(0,0,0,0.65)',
+            padding: isLandscape ? '14px 4%' : '16px 5%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
-          {cleanHeadline}
-        </span>
-      </div>
+          <span
+            style={{
+              fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
+              fontWeight: 900,
+              fontSize: ribbonFont,
+              letterSpacing: '0.03em',
+              color: '#FFFFFF',
+              textTransform: 'uppercase',
+              textShadow: `4px 4px 0 ${accentColor}, -3px -2px 0 ${secondaryColor}`,
+              textAlign: 'center',
+              maxWidth: '90%',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {cleanHeadline}
+          </span>
+        </div>
+      ) : null}
 
       {/* Subtle chromatic echo behind cutout */}
       {fgSrc ? (
@@ -167,6 +176,48 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
       >
         {fgSrc ? <Img src={staticFile(fgSrc)} style={fgImgStyle} /> : null}
       </AbsoluteFill>
+
+      {/* Head-safe ribbon IN FRONT of lower torso when subject's head occupies upper frame */}
+      {headBlocksTop ? (
+        <div
+          style={{
+            position: 'absolute',
+            top: isLandscape ? '64%' : '62%',
+            left: '-6%',
+            width: '112%',
+            zIndex: 5,
+            transform: `translateX(${ribbonX.toFixed(1)}px) rotate(-4deg)`,
+            background: 'rgba(9,11,18,0.92)',
+            borderTop: `5px solid ${accentColor}`,
+            borderBottom: `5px solid ${secondaryColor}`,
+            boxShadow: '0 14px 36px rgba(0,0,0,0.78)',
+            padding: isLandscape ? '12px 6%' : '14px 7%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+          }}
+        >
+          <span
+            style={{
+              fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
+              fontWeight: 900,
+              fontSize: Math.round(ribbonFont * 0.84),
+              letterSpacing: '0.03em',
+              color: '#FFFFFF',
+              textTransform: 'uppercase',
+              textShadow: `4px 4px 0 ${accentColor}, -3px -2px 0 ${secondaryColor}`,
+              textAlign: 'center',
+              maxWidth: '88%',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {cleanHeadline}
+          </span>
+        </div>
+      ) : null}
 
       {/* Editorial corner badge */}
       {sublabel ? (
