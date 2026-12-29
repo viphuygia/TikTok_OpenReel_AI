@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Tải Video — OpenReel AI</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #09090b;
+      --card: #18181d;
+      --border: #27272f;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --emerald: #10b981;
+      --emerald-dark: #052e16;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    body {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--emerald);
+      margin-bottom: 14px;
+    }
+    .brand-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--emerald);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 19px;
+      line-height: 1.3;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .file-box {
+      margin: 14px 0 18px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #101014;
+      border: 1px solid var(--border);
+    }
+    .file-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      word-break: break-all;
+      line-height: 1.45;
+    }
+    .file-meta {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      color: #6ee7b7;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge.err {
+      background: rgba(248, 113, 113, 0.15);
+      color: var(--danger);
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .btn {
+      width: 100%;
+      min-height: 48px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      font-size: 14px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.12s ease, background 0.12s ease;
+    }
+    .btn:active { transform: scale(0.985); }
+    .btn-primary {
+      background: var(--emerald);
+      color: var(--emerald-dark);
+    }
+    .btn-primary[aria-disabled="true"] {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+    .btn-secondary {
+      background: #22222a;
+      border-color: #32323d;
+      color: var(--text);
+      font-weight: 600;
+    }
+    .hint {
+      margin: 16px 0 0;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+    .err-msg {
+      margin: 10px 0 0;
+      font-size: 12px;
+      color: var(--danger);
+      line-height: 1.5;
+      display: none;
+    }
+    .err-msg.show { display: block; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand"><span class="brand-dot"></span>OpenReel AI · Tải về</div>
+    <h1 id="page-title">Sẵn sàng tải video</h1>
+
+    <div class="file-box">
+      <div id="file-name" class="file-name">Đang kiểm tra tệp...</div>
+      <div class="file-meta">
+        <span id="file-status" class="badge">Đang kiểm tra</span>
+        <span id="file-size"></span>
+      </div>
+    </div>
+
+    <div class="actions">
+      <a id="btn-download" class="btn btn-primary" href="#" aria-disabled="true">⬇️ Tải MP4 về iPhone</a>
+      <button id="btn-copy" type="button" class="btn btn-secondary">📋 Copy link tải</button>
+    </div>
+
+    <p id="err-msg" class="err-msg"></p>
+    <p class="hint">
+      Bấm nút xanh ở trên để tải trực tiếp, hoặc bấm biểu tượng la bàn (🧭) ở góc dưới phải để mở trong Safari tải nền.
+    </p>
+  </main>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const rawPath = (params.get('path') || '').trim();
+      const projectId = (params.get('project_id') || '').trim();
+      const rawName = (params.get('name') || '').trim();
+
+      const titleEl = document.getElementById('page-title');
+      const nameEl = document.getElementById('file-name');
+      const statusEl = document.getElementById('file-status');
+      const sizeEl = document.getElementById('file-size');
+      const btnDownload = document.getElementById('btn-download');
+      const btnCopy = document.getElementById('btn-copy');
+      const errEl = document.getElementById('err-msg');
+
+      function showError(msg) {
+        titleEl.textContent = 'Không thể tải video';
+        statusEl.textContent = 'Lỗi';
+        statusEl.className = 'badge err';
+        errEl.textContent = msg;
+        errEl.classList.add('show');
+        btnDownload.setAttribute('aria-disabled', 'true');
+        btnDownload.setAttribute('href', '#');
+      }
+
+      function formatSize(bytes) {
+        if (!Number.isFinite(bytes) || bytes <= 0) return '';
+        if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+        if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+        return `${(bytes / 1024).toFixed(0)} KB`;
+      }
+
+      function isSafeRelPath(p) {
+        if (!p) return false;
+        if (/^https?:\/\//i.test(p) || p.startsWith('//') || p.includes('\0')) return false;
+        const normalized = p.replace(/\\/g, '/');
+        const parts = normalized.split('/');
+        return !parts.some((seg) => seg === '..');
+      }
+
+      if (!isSafeRelPath(rawPath)) {
+        nameEl.textContent = 'Đường dẫn tệp không hợp lệ';
+        showError('Thiếu tham số path hoặc đường dẫn không hợp lệ. Vui lòng mở lại từ Kho Video.');
+        btnCopy.disabled = true;
+        btnCopy.style.opacity = '0.45';
+        return;
+      }
+
+      const fallbackName = rawPath.replace(/\\/g, '/').split('/').pop() || 'video.mp4';
+      const displayName = rawName || fallbackName;
+      const dlUrl = `/api/files/download?path=${encodeURIComponent(rawPath)}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ''}`;
+      const absDlUrl = `${window.location.origin}${dlUrl}`;
+
+      nameEl.textContent = displayName;
+      btnDownload.setAttribute('href', dlUrl);
+      btnDownload.setAttribute('download', displayName);
+      btnDownload.setAttribute('aria-disabled', 'false');
+
+      fetch(dlUrl, { method: 'GET', headers: { Range: 'bytes=0-0' }, cache: 'no-store' })
+        .then(async (resp) => {
+          try { if (resp.body && resp.body.cancel) await resp.body.cancel(); } catch (_) {}
+          if (!resp.ok && resp.status !== 206) {
+            showError(`Máy chủ trả về HTTP ${resp.status}. Tệp có thể đã bị xoá hoặc đổi tên.`);
+            return;
+          }
+          const cr = resp.headers.get('content-range') || '';
+          const m = cr.match(/\/(\d+)$/);
+          const len = m ? parseInt(m[1], 10) : parseInt(resp.headers.get('content-length') || '0', 10);
+          statusEl.textContent = 'Sẵn sàng';
+          statusEl.className = 'badge';
+          if (len > 0) sizeEl.textContent = formatSize(len);
+        })
+        .catch(() => {
+          statusEl.textContent = 'Chưa rõ dung lượng';
+          statusEl.className = 'badge';
+        });
+
+      btnCopy.addEventListener('click', async () => {
+        const orig = btnCopy.textContent;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(absDlUrl);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = absDlUrl;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          btnCopy.textContent = '✅ Đã copy link tải';
+        } catch (_) {
+          btnCopy.textContent = '⚠️ Không copy được';
+        }
+        setTimeout(() => { btnCopy.textContent = orig; }, 2200);
+      });
+    })();
+  </script>
+</body>
+</html>

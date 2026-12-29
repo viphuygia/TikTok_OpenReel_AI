@@ -16485,9 +16485,18 @@
       setTimeout(() => a.remove(), 250);
     }
 
-    function _showPwaShareReadyBar(file, dlUrl) {
+    function _buildPwaDownloadPageUrl(relPath, fileName = '', projectId = '') {
+      const clean = String(relPath || '').trim();
+      const name = String(fileName || clean.split('/').pop() || 'video.mp4').trim();
+      const params = new URLSearchParams({ path: clean, name });
+      if (projectId) params.set('project_id', String(projectId));
+      return `/static/download.html?${params.toString()}`;
+    }
+
+    function _showPwaShareReadyBar(file, dlUrl, safariUrl = '') {
       const prev = document.getElementById('pwa-share-ready-bar');
       if (prev) prev.remove();
+      const targetSafariUrl = safariUrl || dlUrl;
       const bar = document.createElement('div');
       bar.id = 'pwa-share-ready-bar';
       bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(5.2rem + env(safe-area-inset-bottom, 0px));z-index:75;background:#18181d;border:1px solid rgba(16,185,129,0.6);border-radius:14px;padding:10px 12px;box-shadow:0 16px 36px rgba(0,0,0,0.65);display:flex;flex-wrap:wrap;align-items:center;gap:8px;';
@@ -16504,12 +16513,12 @@
           bar.remove();
         } catch (err) {
           if (!err || err.name !== 'AbortError') {
-            _openInExternalSafari(dlUrl);
+            _openInExternalSafari(targetSafariUrl);
           }
         }
       };
       const btnSafari = document.createElement('a');
-      btnSafari.href = dlUrl;
+      btnSafari.href = targetSafariUrl;
       btnSafari.target = '_blank';
       btnSafari.rel = 'noopener';
       btnSafari.style.cssText = 'min-height:42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #3f3f46;border-radius:10px;background:#27272a;color:#f4f4f5;font-size:12px;font-weight:600;padding:8px 12px;text-decoration:none;';
@@ -16532,8 +16541,8 @@
       const q = projectId ? `&project_id=${encodeURIComponent(projectId)}` : '';
       const dlUrl = `/api/files/download?path=${encodeURIComponent(clean)}${q}`;
       if (_isIosStandalonePwa()) {
-        toast('Đang mở Safari để tải file về iPhone...', 'info');
-        _openInExternalSafari(dlUrl);
+        toast('Đang mở trang tải cho iPhone...', 'info');
+        _openInExternalSafari(_buildPwaDownloadPageUrl(clean, clean.split('/').pop() || 'video.mp4', projectId));
         return;
       }
       window.location.href = dlUrl;
@@ -16553,22 +16562,31 @@
       if (!clean) return toast('Chưa có file video để lưu.', 'warn');
       const q = projectId ? `&project_id=${encodeURIComponent(projectId)}` : '';
       const dlUrl = `/api/files/download?path=${encodeURIComponent(clean)}${q}`;
+      const pwaPageUrl = _buildPwaDownloadPageUrl(clean, fileName, projectId);
       if (!navigator.share || !navigator.canShare) {
         toast(
           _isIosStandalonePwa()
-            ? 'Đang mở Safari để tải / lưu video vào iPhone...'
+            ? 'Đang mở trang tải để lưu video vào iPhone...'
             : 'Trình duyệt máy tính sẽ tải trực tiếp file .MP4 về máy.',
           'info'
         );
         return triggerFileDownload(clean, projectId);
       }
       // Avoid pulling huge 4K MP4s (>65MB) into mobile browser RAM (causes iOS OOM / gesture timeout)
+      // Note: /api/files/download only exposes GET, so probe total size with Range: bytes=0-0 (206).
       try {
-        const headResp = await fetch(dlUrl, { method: 'HEAD' });
-        const len = parseInt(headResp.headers.get('content-length') || '0', 10);
+        const probeResp = await fetch(dlUrl, { method: 'GET', headers: { Range: 'bytes=0-0' }, cache: 'no-store' });
+        try { if (probeResp.body && probeResp.body.cancel) await probeResp.body.cancel(); } catch (_) {}
+        const cr = probeResp.headers.get('content-range') || '';
+        const crMatch = cr.match(/\/(\d+)$/);
+        const len = crMatch ? parseInt(crMatch[1], 10) : parseInt(probeResp.headers.get('content-length') || '0', 10);
         if (len > 65 * 1024 * 1024) {
-          toast('Video 4K dung lượng lớn — mở Safari để tải ổn định (hoặc dùng nút SMB video).', 'info');
-          _openInExternalSafari(dlUrl);
+          toast('Video 4K dung lượng lớn — mở trang tải ổn định (hoặc dùng nút SMB video).', 'info');
+          if (_isIosStandalonePwa()) {
+            _openInExternalSafari(pwaPageUrl);
+          } else {
+            window.location.href = dlUrl;
+          }
           return;
         }
       } catch (_) {}
@@ -16585,7 +16603,7 @@
           } catch (shErr) {
             if (shErr && shErr.name === 'AbortError') return;
             // iOS user-gesture timeout after await fetch(): show 1-tap bar for a fresh gesture
-            _showPwaShareReadyBar(file, dlUrl);
+            _showPwaShareReadyBar(file, dlUrl, _isIosStandalonePwa() ? pwaPageUrl : dlUrl);
             return;
           }
         }
