@@ -2715,5 +2715,18 @@ class PipelineSmokeTests(unittest.TestCase):
                 self.assertLess((rs[j + 1] - rs[j]) * dur, 9.5)
 
 
+    def test_privacy_segments_serialized_and_part_cleanup_safe(self) -> None:
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn("_seg_privacy_active", lf_src)
+        self.assertIn("if (_seg_privacy_active or max(target_w, target_h) >= 3000)", lf_src)
+        # Ensure *.part.mkv cleanup happens after ThreadPoolExecutor exits and ignores OSError (WinError 32)
+        idx_pool = lf_src.find("with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:")
+        idx_cleanup = lf_src.find('for pf in seg_cache_dir.glob("*.part.mkv"):', idx_pool)
+        self.assertGreater(idx_pool, 0)
+        self.assertGreater(idx_cleanup, idx_pool)
+        snippet = lf_src[idx_cleanup:idx_cleanup + 220]
+        self.assertIn("except OSError:", snippet)
+
+
 if __name__ == "__main__":
     unittest.main()

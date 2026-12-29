@@ -14677,23 +14677,49 @@ def render_longform_ffmpeg_vlog(
             import gc as _gc_pre
             _gc_pre.collect()
             merged_video = tmp_path / "merged_raw.mkv"
-            # Run 4K NVENC segments sequentially (1 worker) to prevent 4 GB VRAM/pipe deadlocks after Remotion.
-            worker_cap = int(rg_limits.get("ffmpeg_workers") or (1 if (max(target_w, target_h) >= 3000 and vcodec_seg == "h264_nvenc") else 2))
+            # Run segment workers sequentially (1 worker) whenever face/plate privacy or 4K is active
+            # to prevent shared ONNX/CV2 engine races, 4 GB VRAM deadlocks, and WinError 32 file locks.
+            _seg_privacy_active = (
+                (isinstance(face_privacy_cfg, dict) and bool(
+                    face_privacy_cfg.get("enabled")
+                    or face_privacy_cfg.get("plate_blur_enabled")
+                    or (face_privacy_cfg.get("force_blur_clips") or [])
+                    or (face_privacy_cfg.get("force_blur_ranges") or [])
+                ))
+                or (isinstance(trailer_privacy, dict) and bool(
+                    trailer_privacy.get("enabled")
+                    or trailer_privacy.get("plate_blur_enabled")
+                    or trailer_privacy.get("force_blur_all")
+                ))
+            )
+            worker_cap = (
+                1
+                if (_seg_privacy_active or max(target_w, target_h) >= 3000)
+                else int(rg_limits.get("ffmpeg_workers") or 2)
+            )
             max_workers = min(worker_cap, max(1, total_segs))
             report_resources("FFmpeg · xử lý đoạn video", vcodec_seg, max_workers)
-            with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
-                futs = [pool.submit(_cut_one_seg, idx, seg) for idx, seg in enumerate(segments, start=1)]
-                try:
-                    for fut in _cf.as_completed(futs):
-                        s_idx, s_path = fut.result()
-                        seg_results[s_idx] = s_path
-                except Exception:
-                    for f in futs:
-                        f.cancel()
-                    if seg_cache_dir is not None:
-                        for pf in seg_cache_dir.glob("*.part.mkv"):
+            try:
+                with _cf.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                    futs = [pool.submit(_cut_one_seg, idx, seg) for idx, seg in enumerate(segments, start=1)]
+                    try:
+                        for fut in _cf.as_completed(futs):
+                            s_idx, s_path = fut.result()
+                            seg_results[s_idx] = s_path
+                    except Exception:
+                        for f in futs:
+                            f.cancel()
+                        raise
+            except Exception:
+                # Cleanup ONLY after ThreadPoolExecutor.__exit__ finishes waiting for all workers
+                # so open Windows handles on *.part.mkv never raise WinError 32 and mask the real error.
+                if seg_cache_dir is not None:
+                    for pf in seg_cache_dir.glob("*.part.mkv"):
+                        try:
                             pf.unlink(missing_ok=True)
-                    raise
+                        except OSError:
+                            pass
+                raise
             seg_files = [seg_results[i] for i in range(1, total_segs + 1)]
 
             concat_list = tmp_path / "concat.txt"
