@@ -194,7 +194,7 @@ function buildMiHuEmblem(root: THREE.Group, accent: string, secondary: string): 
   return {
     update: ({ timeSec, progress }) => {
       const introT = Math.min(1, progress * 3.8);
-      const pop = Math.max(0.01, easeOutBack(introT));
+      const pop = 0.78 + 0.22 * easeOutBack(introT);
       const floatY = Math.sin(timeSec * 2.8) * 0.1;
       root.scale.setScalar(pop);
       root.position.y = floatY;

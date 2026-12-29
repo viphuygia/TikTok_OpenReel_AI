@@ -10526,6 +10526,17 @@ def render_vlog_remotion_overlays(
                         42,
                     ).upper()
                     _mihu_teaser = str(chapter_script.get("overview_hook") or "").strip()[:72]
+                    _cover_photo_rel = ""
+                    if photo_cards and photo_cards_dir and Path(photo_cards_dir).is_dir():
+                        for _cpc in photo_cards:
+                            if isinstance(_cpc, dict) and _cpc.get("enabled", True) and bool(_cpc.get("use_as_cover")):
+                                _cfn = Path(str(_cpc.get("filename") or "")).name
+                                _csrc = Path(photo_cards_dir) / _cfn
+                                if _csrc.is_file():
+                                    _ae_pub_dir.mkdir(parents=True, exist_ok=True)
+                                    shutil.copy2(_csrc, _ae_pub_dir / f"cover_{_cfn}")
+                                    _cover_photo_rel = f"_ae_popouts_tmp/{_ae_bucket}/cover_{_cfn}"
+                                    break
                     _b_len_m = len(overlays)
                     _render_one(
                         "VlogAeMiHuBrandIntro",
@@ -10534,12 +10545,13 @@ def render_vlog_remotion_overlays(
                             "headline": _mihu_hl,
                             "teaserText": _mihu_teaser,
                             "tagline": "ORIGINAL · 3D STUDIO",
+                            "coverPhotoSrc": _cover_photo_rel,
                             "flashFrames": _flash_list_m,
                             "accentColor": accent_color or "#10B981",
                             "secondaryColor": _sec_ac_ae or "#6366F1",
                             "durationSec": _ov_dur_m,
                             "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 2,
+                            "aspectRatio": aspect_ratio, "ui_v": 3,
                         },
                         "ae_mihu_intro_01.webm", 0.0, _ov_dur_m,
                     )

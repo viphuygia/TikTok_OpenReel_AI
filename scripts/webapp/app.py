@@ -6003,6 +6003,7 @@ def _normalize_photo_cards(raw: Any) -> list[dict[str, Any]]:
         if cap_src not in ("", "ai", "manual"):
             cap_src = ""
         use_ending = bool(item.get("use_as_ending", False))
+        use_cover = bool(item.get("use_as_cover", False))
         pos = str(item.get("position") or ("top-right" if len(out) % 2 == 0 else "top-left")).strip().lower()
         if pos not in ("top-left", "top-right"):
             pos = "top-right" if len(out) % 2 == 0 else "top-left"
@@ -6034,6 +6035,7 @@ def _normalize_photo_cards(raw: Any) -> list[dict[str, Any]]:
             "captured_at": str(item.get("captured_at") or "").strip()[:19],
             "aspect": round(aspect_val, 4) if aspect_val > 0 else 0.0,
             "use_as_ending": use_ending,
+            "use_as_cover": use_cover,
             "enabled": bool(item.get("enabled", True)),
             "timing_mode": t_mode,
             "chapter_index": ch_idx,
@@ -12964,7 +12966,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 90, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 91, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "face_privacy_ae": {
                 "enabled": bool(getattr(req, "face_blur_enabled", False)),
                 "mode": str(getattr(req, "face_blur_mode", "") or ""),

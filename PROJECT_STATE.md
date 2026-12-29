@@ -15,7 +15,16 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Siêu Nâng Cấp ByteTrack + Kalman (MIT) Cho Che Mặt, Che Biển Số & Toàn Bộ Hiệu Ứng AE (`cue_version: 90`)**: Thêm tracker `scripts/bytetrack_kalman.py` (thuần NumPy + SciPy, MIT, 0% GPL) dùng 8-state Kalman + Hungarian Stage 1/Stage 2 rescue; nâng `_PlateEngine` 3 lượt (bắt biển xe máy 2 dòng VN + CLAHE đêm/chói + ROI 65% đáy); nối ByteTrack vào cả che mặt, che biển số & `ae_motion_fx.track_face_callout_keyframes()`; mọi khung AE cutout/freeze/MiHu intro tự kế thừa cả che mặt lẫn che biển số.
+> **Cập nhật lần cuối:** 2026-12-29 · **Ảnh Bìa Đầu Clip (`use_as_cover`) Cho Frame 0 & Intro 3D MiHu (`cue_version: 91`)**: Thêm tùy chọn `⭐ Ảnh bìa đầu clip (Preview Frame 0)` trên thẻ ảnh (`photo_cards`) và prop `coverPhotoSrc` trên `VlogAeMiHuBrandIntro` — hiển thị trọn vẹn ảnh team sắc nét không cắt người ngay từ Frame 0 (cả 9:16 lẫn 16:9) cùng biểu tượng 3D MiHu gọn ở dải tiêu đề đáy.
+
+---
+
+## Ảnh Bìa Đầu Clip (`use_as_cover`) Cho Frame 0 & Intro 3D MiHu (`cue_version: 91`)
+
+- `remotion_studio/src/templates/vlog/{types.ts,VlogAeMiHuBrandIntro.tsx}`: thêm `coverPhotoSrc`; ở 9:16 hiển thị ảnh ngang nguyên vẹn `objectFit: 'contain'` trên nền blur + dải tiêu đề & khối 3D `MiHu` ở đáy (không che mặt, không cắt người hai bên); ở 16:9 phủ toàn khung sáng rõ ngay từ Frame 0.
+- `scripts/longform_vlog.py`: tự tìm thẻ ảnh `use_as_cover: True` trong `photo_cards`, copy sang `_ae_popouts_tmp` và truyền `coverPhotoSrc` vào `VlogAeMiHuBrandIntro` (`ui_v: 3`).
+- `scripts/webapp/app.py` & `scripts/webapp/static/index.html`: hỗ trợ chuẩn hóa `use_as_cover` trong `_normalize_photo_cards()`, thêm checkbox `⭐ Ảnh bìa đầu clip (Preview Frame 0)` (loại trừ lẫn nhau giữa các thẻ ảnh); tăng `cue_version: 90 → 91`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 91` & thêm `test_v91_hero_cover_photo_frame0_mihu_intro`.
 
 ---
 

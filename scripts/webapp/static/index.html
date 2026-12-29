@@ -15182,10 +15182,16 @@
               <input type="text" maxlength="48" value="${esc(c.caption)}" placeholder="Chú thích ngắn (để trống = AI tự chú thích)" oninput="updatePhotoCardField(${idx}, 'caption', this.value)" class="flex-1 min-w-0 rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-base sm:text-xs text-zinc-100" />
               ${c.caption_source === 'ai' ? '<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-[10px] text-indigo-200 shrink-0">✨ AI</span>' : ''}
             </div>
-            <label class="inline-flex items-center gap-1.5 text-[11px] text-amber-200 cursor-pointer">
-              <input type="checkbox" ${c.use_as_ending ? 'checked' : ''} onchange="updatePhotoCardField(${idx}, 'use_as_ending', this.checked)" class="rounded border-zinc-600 bg-zinc-900 accent-amber-500" />
-              <span>🎬 Làm nền Ending (Ken Burns + Credit)</span>
-            </label>
+            <div class="flex flex-wrap items-center gap-3">
+              <label class="inline-flex items-center gap-1.5 text-[11px] text-emerald-200 cursor-pointer">
+                <input type="checkbox" ${c.use_as_cover ? 'checked' : ''} onchange="updatePhotoCardField(${idx}, 'use_as_cover', this.checked)" class="rounded border-zinc-600 bg-zinc-900 accent-emerald-500" />
+                <span>⭐ Ảnh bìa đầu clip (Preview Frame 0)</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-[11px] text-amber-200 cursor-pointer">
+                <input type="checkbox" ${c.use_as_ending ? 'checked' : ''} onchange="updatePhotoCardField(${idx}, 'use_as_ending', this.checked)" class="rounded border-zinc-600 bg-zinc-900 accent-amber-500" />
+                <span>🎬 Làm nền Ending (Ken Burns + Credit)</span>
+              </label>
+            </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
               <select onchange="updatePhotoCardField(${idx}, 'frame_style', this.value)" class="rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-zinc-100">
                 <option value="auto" ${(!c.frame_style || c.frame_style === 'auto') ? 'selected' : ''}>🎲 Tự động (AI chọn kiểu)</option>
@@ -15222,6 +15228,10 @@
       if (field === 'caption') _projectPhotoCards[idx].caption_source = String(val || '').trim() ? 'manual' : '';
       if (field === 'use_as_ending' && val) {
         _projectPhotoCards.forEach((c, i) => { if (i !== idx) c.use_as_ending = false; });
+        renderProjectPhotoCards();
+      }
+      if (field === 'use_as_cover' && val) {
+        _projectPhotoCards.forEach((c, i) => { if (i !== idx) c.use_as_cover = false; });
         renderProjectPhotoCards();
       }
       if (field === 'enabled') renderProjectPhotoCards();
