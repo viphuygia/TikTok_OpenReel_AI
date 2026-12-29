@@ -1470,6 +1470,7 @@ class OneClickPipelineReq(BaseModel):
     overview_enabled: bool = False
     overview_duration_sec: float = 5.0
     overview_mode: str = "trailer_montage"
+    show_mihu_brand: bool = False
     overview_hook_text: str = ""
     overview_hook_style: str = "auto"
     opening_catchphrase: str = Field(default="", max_length=200)
@@ -12196,6 +12197,7 @@ def _execute_longform_vlog_pipeline(
             "overview_enabled": ov_enabled,
             "overview_duration_sec": ov_dur_sec,
             "overview_mode": ov_mode,
+            "show_mihu_brand": bool(getattr(req, "show_mihu_brand", False)),
             "overview_hook_text": ov_hook_in,
             "overview_hook_style": str(getattr(req, "overview_hook_style", "auto") or "auto"),
             "opening_catchphrase": str(getattr(req, "opening_catchphrase", "") or "").strip(),
@@ -12966,7 +12968,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 92, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 93, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "face_privacy_ae": {
                 "enabled": bool(getattr(req, "face_blur_enabled", False)),
                 "mode": str(getattr(req, "face_blur_mode", "") or ""),
@@ -14703,7 +14705,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
         bool_fields = (
             "auto_fit_duration", "close_duration", "keep_clip_audio", "auto_render_360p", "draft_skip_privacy", "preserve_longform_script",
             "pause_for_narration_review", "listen_before_render",
-            "overview_enabled", "trailer_enabled",
+            "overview_enabled", "show_mihu_brand", "trailer_enabled",
             "longform_random_mode", "mute_voice", "hide_subtitles", "enable_motion_zoom", "allow_ai_overlap", "disable_vibe_filter",
             "disclaimer_enabled",
             "batch_all_scripts", "mix_variants", "mix_engines",
@@ -16099,7 +16101,7 @@ PIPELINE_DEFAULT_KEYS = (
     "sfx_level", "transition_level", "icon_density", "visual_theme",
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "allow_ai_overlap", "disable_vibe_filter",
     "disable_flash_shake", "enable_extra_overlays", "enable_channel_hud", "disable_photo_cards", "disclaimer_enabled", "disclaimer_text",
-    "overview_enabled", "overview_duration_sec", "overview_mode", "trailer_enabled",
+    "overview_enabled", "overview_duration_sec", "overview_mode", "show_mihu_brand", "trailer_enabled",
     "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
     "insert_transition_default", "insert_transition_default_916",
     "insert_xfade_style", "insert_xfade_dur", "insert_title_on_opening",

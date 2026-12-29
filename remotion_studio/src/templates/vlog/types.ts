@@ -410,6 +410,7 @@ export type VlogAeMiHuBrandIntroProps = {
   teaserText?: string;
   tagline?: string;
   coverPhotoSrc?: string;
+  showBrandMark?: boolean;
   flashFrames?: string[];
   accentColor?: string;
   secondaryColor?: string;

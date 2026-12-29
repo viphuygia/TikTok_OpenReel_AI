@@ -3950,7 +3950,8 @@ def _punch_up_comedy_script(
         + "\nBẢN NHÁP HIỆN TẠI (đang hơi hiền/đều, cần viết lại cho THỰC SỰ BUỒN CƯỜI & SẮC):\n"
         + json.dumps(draft_payload, ensure_ascii=False)
         + "\n\nNHIỆM VỤ BẮT BUỘC:\n"
-        "- Giữ nguyên số chương, `index`, và mọi `frame_id` hợp lệ đang có trong bản nháp.\n"
+        "- NHỊP & MẠCH NHÂN-QUẢ (GIỮ CỐT TRUYỆN v93): CẤM bẻ lái thành các câu đùa rời rạc mất mạch! Mọi câu punch-up vẫn phải giữ nguyên chuỗi nhân–quả (`Vì… nên… / Nhưng… / Hóa ra…`) và `story_spine` từ bản nháp; mỗi lượt sau phải nối tiếp hoặc phản biện ý lượt trước.\n"
+        "- GIỮ NGUYÊN SỐ LƯỢT & TỪ: Giữ nguyên số chương, `index`, và mọi `frame_id` hợp lệ đang có trong bản nháp.\n"
         "- DIỆT SẠCH lối 'nói thay vì diễn hài', văn mẫu công sở & câu đệm nhạt: cấm 'cười ra nước mắt', 'hết cứu nổi', 'mất hình tượng', 'bảng xếp hạng', 'hạng 3', 'hạng 2', 'hạng 1', 'đố ai đỡ kịp', 'ấm áp ghê', 'soi slide', 'tiện quá tiện', 'cười muốn xỉu', 'mệt rã', 'chạy trời không khỏi', 'sang như tổng tài', 'mặt bất ổn', 'năm sau lại bày đặt', 'mệt mà vui'.\n"
         "- MẪU GIỌNG HÀI VIRAL THAM KHẢO (FEW-SHOT — học nhịp, KHÔNG chép y nguyên):\n"
         "  * Setup nhạt ❌: 'Thuê phòng sát Landmark để đi tiệc cho tiện.' → Phóng đại phi lý ✅: 'Thuê phòng sát vách tiệc, đi bộ ba bước mà dặm phấn như chuẩn bị lên sao Hỏa.'\n"
@@ -4960,6 +4961,11 @@ def generate_longform_chapter_script(
         f"{vibe_writing_dna}"
         f"{dialogue_rules}"
         f"{bgm_prompt_rule}"
+        "- KỂ CHUYỆN LOGIC & NHÂN-QUẢ (STORY-LOGIC ENGINE v93 — BẮT BUỘC):\n"
+        "  * Trước khi viết `chapters`, BẮT BUỘC lập trường `\"story_spine\"`: `{\"premise\": \"Ai/đi đâu/mục đích gì\", \"conflict\": \"Vấn đề hoặc mâu thuẫn chính\", \"chapter_links\": [\"Ch1->Ch2: lý do nối\", \"Ch2->Ch3: lý do đẩy cao trào\"], \"payoff\": \"Cú chốt giải quyết nút thắt mở đầu\"}`.\n"
+        "  * 2 CÂU ĐẦU PHẢI NEO BỐI CẢNH THẬT: người lạ chưa từng nghe Brief vẫn hiểu ngay ai đang đi đâu, làm gì, vì sao quay clip này.\n"
+        "  * MẠCH NHÂN-QUẢ (`Vì… nên… / Nhưng… / Hóa ra…`): CẤM tả cảnh rời rạc kiểu thấy tô phở nói tô phở, thấy ly nước nói ly nước! Mỗi câu sau PHẢI nối tiếp hoặc phản biện ý câu trước; câu cuối Chương 1 dẫn lý do sang Chương 2; câu cuối Chương 2 đẩy sang cao trào Chương 3; kết Chương cuối giải quyết trọn vẹn nút thắt mở đầu.\n"
+        "  * TỶ LỆ 80/20 CHỐNG SÁO RỖNG VIBE: 80% là câu chuyện đời thật tự nhiên giữa người với người, chỉ 20% gia vị vibe (CẤM nhồi lặp từ khóa như 'hồ sơ / nghi phạm / manh mối / phá án' ở mọi câu!).\n"
         "- KỂ CHUYỆN: Lấy Brief làm trục. Mỗi chương giải đáp hoặc mở một câu hỏi về con người, lý do và diễn biến. "
         "Kết bài trở lại chi tiết đầu, cho người xem thấy điều gì thay đổi. Không kết bằng tả phong cảnh hay lời hẹn chung chung. "
         "Vlog gia đình ưu tiên diễn biến (~40%), trao đổi (~25%), cảm nghĩ (~20%), hành động (~10%), thuần tả cảnh tối đa 5%, "
@@ -9305,7 +9311,7 @@ def render_vlog_remotion_overlays(
         ]
         if remotion_scale:
             cmd.append(f"--scale={remotion_scale}")
-        if comp_id in ("VlogAeMiHuBrandIntro", "VlogAe3DPropBadge"):
+        if comp_id == "VlogAe3DPropBadge":
             cmd.append("--gl=angle")
         if browser_exe:
             cmd.append(f"--browser-executable={browser_exe}")
@@ -9345,7 +9351,12 @@ def render_vlog_remotion_overlays(
         and len(ov_win_plan) == 2
         and float(ov_win_plan[1]) > float(ov_win_plan[0]) + 0.8
     )
-    if _has_ov_hook and str(plan.get("overview_mode") or "").strip().lower() not in ("ae_hook_intro", "mihu_brand_intro"):
+    _has_cover_photo = bool(
+        photo_cards and photo_cards_dir and Path(photo_cards_dir).is_dir()
+        and any(isinstance(_cpc, dict) and _cpc.get("enabled", True) and bool(_cpc.get("use_as_cover")) for _cpc in photo_cards)
+    )
+    _ov_mode_top = str(plan.get("overview_mode") or "").strip().lower()
+    if _has_ov_hook and not _has_cover_photo and _ov_mode_top not in ("ae_hook_intro", "mihu_brand_intro"):
         _ov_s, _ov_e = float(ov_win_plan[0]), float(ov_win_plan[1])
         _ov_mode = str(plan.get("overview_mode") or "flash_cut").strip().lower()
         _ov_lbl = _clip_words(str(chapter_script.get("hook_headline") or chapter_script.get("video_title") or "HIGHLIGHT").strip(), 46)
@@ -10462,7 +10473,8 @@ def render_vlog_remotion_overlays(
     _used_ae_sources: set[str] = set()
     _ov_mode_ae = str((plan or {}).get("overview_mode") or "").strip().lower()
     _want_ae_intro = (_ov_mode_ae == "ae_hook_intro")
-    _want_mihu_intro = (_ov_mode_ae == "mihu_brand_intro")
+    _want_mihu_intro = (_ov_mode_ae == "mihu_brand_intro") or _has_cover_photo
+    _show_mihu_brand = bool(vd.get("show_mihu_brand", False))
     _want_mid_ae = (not _serious_fx and stk_mode in ("normal", "rich", "meme"))
     _cutout_cap = (3 if stk_mode == "normal" else (6 if total_dur >= 75.0 else 4)) if _want_mid_ae else 0
     _req_popouts = (8 if total_dur >= 75.0 else 6) if _want_mid_ae else 3
@@ -10519,9 +10531,9 @@ def render_vlog_remotion_overlays(
                     _ov_dur_m = (
                         float(_ov_win_m[1]) - float(_ov_win_m[0])
                         if isinstance(_ov_win_m, (list, tuple)) and len(_ov_win_m) == 2
-                        else 3.5
+                        else (2.6 if _has_cover_photo else 3.5)
                     )
-                    _ov_dur_m = round(min(4.0, max(2.8, _ov_dur_m)), 2)
+                    _ov_dur_m = round(min(3.8, max(2.2, _ov_dur_m)), 2)
                     _mihu_hl = _clip_words(
                         str(chapter_script.get("video_title") or vd.get("vlog_title") or "PLOT TWIST!").strip(),
                         42,
@@ -10545,21 +10557,24 @@ def render_vlog_remotion_overlays(
                             "brandName": "MiHu",
                             "headline": _mihu_hl,
                             "teaserText": _mihu_teaser,
-                            "tagline": "ORIGINAL · 3D STUDIO",
+                            "tagline": "ORIGINAL FILM",
                             "coverPhotoSrc": _cover_photo_rel,
+                            "showBrandMark": _show_mihu_brand,
                             "flashFrames": _flash_list_m,
-                            "accentColor": accent_color or "#10B981",
-                            "secondaryColor": _sec_ac_ae or "#6366F1",
+                            "accentColor": accent_color or "#F5F5F4",
+                            "secondaryColor": _sec_ac_ae or "#A1A1AA",
                             "durationSec": _ov_dur_m,
                             "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 3,
+                            "aspectRatio": aspect_ratio, "ui_v": 4,
                         },
                         "ae_mihu_intro_01.webm", 0.0, _ov_dur_m,
                     )
                     if len(overlays) > _b_len_m:
                         _mihu_intros_rendered += 1
-                        _ae_blocked.append((0.0, _ov_dur_m))
-                        _special_blocked.append((0.0, _ov_dur_m))
+                        _ae_blocked.append((0.0, max(2.6, _ov_dur_m)))
+                        _special_blocked.append((0.0, max(2.6, _ov_dur_m)))
+                        # Keep speaker badges out of the opening cover window
+                        card_blocked.append((0.0, max(2.6, _ov_dur_m)))
                 except Exception as _mihu_exc:
                     print(f"[AE Motion v87 WARN:mihu_intro] {_mihu_exc}", flush=True)
             # AI-Directed AE Super-Hook Intro (overview_mode == "ae_hook_intro")

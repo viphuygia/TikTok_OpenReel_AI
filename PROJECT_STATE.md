@@ -15,7 +15,16 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Hiệu Ứng AutoSub Typo v2 (Chữ Kinetic Phối Font Oswald + Dancing Script) (`cue_version: 92`)**: Tự phát triển component Remotion `VlogAeTypoKineticSub.tsx` với 3 biến thể (`stacked_script`, `script_editorial`, `minimal_pop`) theo phong cách AutoSub Typo v2 đang trend trên TikTok VN, đồng bộ tự động vào 2 câu punchline đắt giá nhất trong mỗi video (`[AE Motion v92]`).
+> **Cập nhật lần cuối:** 2026-12-29 · **Story-Logic Engine v93 + Thiết Kế Lại Ảnh Bìa Điện Ảnh Sạch + Công Tắc Tắt/Bật Logo MiHu (`cue_version: 93`)**: Nâng cấp prompt biên kịch bắt buộc `story_spine` (`premise` → `conflict` → `chapter_links` → `payoff`), mạch nhân–quả 2 câu đầu neo bối cảnh và quy tắc `80/20` chống lặp từ khóa vibe; gỡ hoàn toàn khối lập phương 3D khỏi `VlogAeMiHuBrandIntro.tsx` thay bằng layout điện ảnh tối giản A24/Apple (ảnh team nguyên vẹn Frame 0, không viền đen, không chồng badge người nói) kèm công tắc **`show_mihu_brand`** (mặc định tắt).
+
+---
+
+## Story-Logic Engine, Ảnh Bìa Điện Ảnh & Công Tắc MiHu (`cue_version: 93`)
+
+- `scripts/longform_vlog.py`: thêm `story_spine` & **STORY-LOGIC ENGINE v93** vào prompt tạo kịch bản + giữ mạch nhân–quả trong `_punch_up_comedy_script()`; hỗ trợ `show_mihu_brand` (`bool`, mặc định `False`) và tự bật ảnh bìa điện ảnh sạch khi có thẻ ảnh `use_as_cover: True` (khóa luôn `card_blocked` 0..2.6s tránh đè sticker người nói).
+- `remotion_studio/src/templates/vlog/{types.ts,VlogAeMiHuBrandIntro.tsx}`: xóa hoàn toàn `ThreeCanvasStage`/cube xoay, chuyển sang typography điện ảnh tối giản `Oswald` + `Be Vietnam Pro` + ảnh team sắc nét không viền đen + prop `showBrandMark`.
+- `scripts/webapp/app.py` & `scripts/webapp/static/index.html`: thêm `show_mihu_brand` + checkbox `#chk-show-mihu-brand` trong `#wrap-overview-opts`; tăng `cue_version: 92 → 93`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 93` & thêm `test_v93_story_logic_spine_luxury_cover_and_mihu_toggle`.
 
 ---
 
