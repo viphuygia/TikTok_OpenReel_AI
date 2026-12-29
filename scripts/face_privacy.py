@@ -27,6 +27,27 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FACE_MODEL_DIR = REPO_ROOT / "03_voice_clone" / "model" / "opencv_face"
 MEDIA_VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v")
 
+
+def _safe_replace(src: Path | str, dst: Path | str, retries: int = 12, base_delay: float = 0.2) -> None:
+    """Windows-safe os.replace retrying transient WinError 32 / PermissionError locks."""
+    import gc
+
+    src_s = str(src)
+    dst_s = str(dst)
+    last_exc: PermissionError | None = None
+    for attempt in range(max(1, int(retries))):
+        try:
+            os.replace(src_s, dst_s)
+            return
+        except PermissionError as exc:
+            last_exc = exc
+            if attempt + 1 >= retries:
+                break
+            gc.collect()
+            time.sleep(min(1.5, float(base_delay) * (1.35 ** attempt)))
+    if last_exc is not None:
+        raise last_exc
+
 YUNET_MODEL_NAME = "face_detection_yunet_2023mar.onnx"
 SFACE_MODEL_NAME = "face_recognition_sface_2021dec.onnx"
 PLATE_MODEL_NAME = "license_plate_v1s_vn.onnx"
@@ -3226,7 +3247,7 @@ def apply_face_privacy_to_clip(
             tmp_out.unlink(missing_ok=True)
         raise RuntimeError(f"FFmpeg lỗi khi xuất video che riêng tư ({ret}): {err_msg}")
 
-    os.replace(tmp_out, clip_path)
+    _safe_replace(tmp_out, clip_path)
     return True
 
 
@@ -3367,7 +3388,7 @@ def apply_force_blur_ranges_to_video(
         if r_ov.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size <= 1024:
             raise RuntimeError(f"FFmpeg ghép đoạn che mặt lỗi ({r_ov.returncode}): {(r_ov.stderr or '')[-400:]}")
 
-        os.replace(tmp_out, dst_mp4)
+        _safe_replace(tmp_out, dst_mp4)
         return True
     finally:
         if tmp_out.exists():

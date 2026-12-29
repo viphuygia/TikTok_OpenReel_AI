@@ -2608,5 +2608,38 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("showBrandMark", mihu_src)
 
 
+    def test_safe_replace_retries_transient_winerror32(self) -> None:
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        import face_privacy as _fp
+        import longform_vlog as _lf
+
+        for mod in (_fp, _lf):
+            with tempfile.TemporaryDirectory() as td:
+                src = Path(td) / "seg_tmp.mp4"
+                dst = Path(td) / "seg_0001.mp4"
+                src.write_bytes(b"ok-data")
+                dst.write_bytes(b"old-data")
+                calls = {"n": 0}
+                orig_replace = os.replace
+
+                def flaky_replace(a: str, b: str) -> None:
+                    calls["n"] += 1
+                    if calls["n"] <= 2:
+                        err = PermissionError(13, "file locked by another process")
+                        err.winerror = 32
+                        raise err
+                    return orig_replace(a, b)
+
+                with mock.patch.object(mod.os, "replace", side_effect=flaky_replace):
+                    mod._safe_replace(src, dst, retries=5, base_delay=0.01)
+
+                self.assertEqual(calls["n"], 3, f"{mod.__name__}._safe_replace should retry transient WinError 32")
+                self.assertEqual(dst.read_bytes(), b"ok-data")
+                self.assertFalse(src.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

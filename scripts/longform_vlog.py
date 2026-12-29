@@ -42,6 +42,27 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DIR_REMOTION = PROJECT_ROOT / "remotion_studio"
 MEDIA_VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v")
 
+
+def _safe_replace(src: Path | str, dst: Path | str, retries: int = 12, base_delay: float = 0.2) -> None:
+    """Windows-safe os.replace retrying transient WinError 32 / PermissionError locks."""
+    import gc
+
+    src_s = str(src)
+    dst_s = str(dst)
+    last_exc: PermissionError | None = None
+    for attempt in range(max(1, int(retries))):
+        try:
+            os.replace(src_s, dst_s)
+            return
+        except PermissionError as exc:
+            last_exc = exc
+            if attempt + 1 >= retries:
+                break
+            gc.collect()
+            time.sleep(min(1.5, float(base_delay) * (1.35 ** attempt)))
+    if last_exc is not None:
+        raise last_exc
+
 DUO_COLOR_PALETTES: dict[str, tuple[str, str]] = {
     "amber_coral": ("#F59E0B", "#FB7185"),
     "gold_cyan": ("#FACC15", "#38BDF8"),
@@ -9479,7 +9500,7 @@ def render_vlog_remotion_overlays(
                 timeout=180,
             )
             if proc.returncode == 0 and part_webm.exists() and part_webm.stat().st_size > 600:
-                os.replace(str(part_webm), str(out_webm))
+                _safe_replace(str(part_webm), str(out_webm))
                 if append_entry:
                     ov_entry_new: dict[str, Any] = {
                         "path": out_webm,
@@ -14483,7 +14504,7 @@ def render_longform_ffmpeg_vlog(
                 if cancel_event is not None and cancel_event.is_set():
                     seg_out.unlink(missing_ok=True)
                     raise RuntimeError("PIPELINE_CANCELLED")
-                os.replace(str(seg_out), str(seg_final))
+                _safe_replace(str(seg_out), str(seg_final))
             if progress_cb:
                 with prog_lock:
                     done_count += 1
