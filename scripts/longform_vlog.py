@@ -3950,6 +3950,10 @@ def _punch_up_comedy_script(
         + "\nBẢN NHÁP HIỆN TẠI (đang hơi hiền/đều, cần viết lại cho THỰC SỰ BUỒN CƯỜI & SẮC):\n"
         + json.dumps(draft_payload, ensure_ascii=False)
         + "\n\nNHIỆM VỤ BẮT BUỘC:\n"
+        "- OPEN-LOOP RETENTION ARCHITECTURE (v94):\n"
+        "  * **0–3s Pattern-Interrupt Hook:** `overview_hook` & Ch1 lượt đầu PHẢI mở bằng một câu hỏi mở hoặc kèo đối lập gắt (6–11 từ) mà phải tới Ch3 mới có lời giải.\n"
+        "  * **Micro-Cliffhanger Bridges:** Lượt cuối của Ch1 và Ch2 PHẢI nhá hàng biến cố/màn lật kèo tiếp theo (ngăn người xem lướt bỏ ở mốc 30% & 65%).\n"
+        "  * **CẤM kể nhật ký đều đều:** Bỏ lối tường thuật mốc giờ/hành động phẳng ('Đúng 6h đi tiệc...', 'Sáng ra quán ngồi...') — mỗi câu phải mang thái độ, đối lập hoặc phản ứng cà khịa.\n"
         "- NHỊP & MẠCH NHÂN-QUẢ (GIỮ CỐT TRUYỆN v93): CẤM bẻ lái thành các câu đùa rời rạc mất mạch! Mọi câu punch-up vẫn phải giữ nguyên chuỗi nhân–quả (`Vì… nên… / Nhưng… / Hóa ra…`) và `story_spine` từ bản nháp; mỗi lượt sau phải nối tiếp hoặc phản biện ý lượt trước.\n"
         "- GIỮ NGUYÊN SỐ LƯỢT & TỪ: Giữ nguyên số chương, `index`, và mọi `frame_id` hợp lệ đang có trong bản nháp.\n"
         "- DIỆT SẠCH lối 'nói thay vì diễn hài', văn mẫu công sở & câu đệm nhạt: cấm 'cười ra nước mắt', 'hết cứu nổi', 'mất hình tượng', 'bảng xếp hạng', 'hạng 3', 'hạng 2', 'hạng 1', 'đố ai đỡ kịp', 'ấm áp ghê', 'soi slide', 'tiện quá tiện', 'cười muốn xỉu', 'mệt rã', 'chạy trời không khỏi', 'sang như tổng tài', 'mặt bất ổn', 'năm sau lại bày đặt', 'mệt mà vui'.\n"
@@ -4012,6 +4016,7 @@ def _punch_up_comedy_script(
             if not isinstance(raw_blks, list) or len(raw_blks) < 2:
                 return False, video_title, overview_hook, chapters
             cleaned_blks: list[dict[str, Any]] = []
+            prev_off = -0.05
             for bi, rb in enumerate(raw_blks[:max(24, len(orig_blocks) + 6)]):
                 if not isinstance(rb, dict):
                     continue
@@ -4029,7 +4034,15 @@ def _punch_up_comedy_script(
                 if fid and fid not in orig_fids:
                     fid = ""
                 if fid and fid in orig_fid_offsets:
-                    off_r = max(0.0, min(0.95, orig_fid_offsets[fid]))
+                    cand_off = float(orig_fid_offsets[fid])
+                    if cand_off >= prev_off + 0.03:
+                        off_r = max(0.0, min(0.95, cand_off))
+                    else:
+                        off_r = max(prev_off + 0.04, min(0.94, off_r))
+                elif off_r < prev_off + 0.02:
+                    off_r = max(prev_off + 0.04, min(0.94, off_r))
+                off_r = max(0.0, min(0.95, off_r))
+                prev_off = off_r
                 deliv = str(rb.get("delivery") or "normal").strip().lower()
                 if deliv not in valid_deliveries:
                     deliv = "normal"
@@ -5785,7 +5798,7 @@ def generate_longform_chapter_script(
         "running_gag": _cd_gag,
     }
 
-    _punchup_vibes = ("pov_comedy", "couple_debate", "vlog_genz", "creative_internet")
+    _punchup_vibes = ("pov_comedy", "couple_debate", "vlog_genz", "creative_internet", "detective_mystery", "daily_life", "drama", "review", "comedy")
     if (
         str(content_vibe or "").strip() in _punchup_vibes
         and parsed_ai is not None
@@ -6000,13 +6013,13 @@ _ROBOTIC_ONOMATOPOEIA_RE = re.compile(
 )
 
 _EMOTION_PROSODY_MAP: dict[str, tuple[int, int, float, float]] = {
-    "excited": (4, 3, 0.06, 0.18),
-    "surprised": (2, 3, 0.03, 0.20),
-    "amused": (3, 2, 0.04, 0.20),
-    "dramatic": (-4, -2, -0.05, 0.34),
-    "chill": (-5, -1, -0.05, 0.42),
-    "sigh": (-7, -2, -0.07, 0.50),
-    "neutral": (0, 0, 0.0, 0.24),
+    "excited": (10, 6, 0.09, 0.10),
+    "surprised": (7, 7, 0.06, 0.11),
+    "amused": (8, 4, 0.07, 0.12),
+    "dramatic": (-7, -5, -0.06, 0.28),
+    "chill": (-6, -3, -0.05, 0.30),
+    "sigh": (-10, -5, -0.08, 0.32),
+    "neutral": (2, 0, 0.02, 0.15),
 }
 
 _F5_EMOTION_EXPRESSION_MAP: dict[str, tuple[float, float]] = {
@@ -7363,6 +7376,11 @@ def build_longform_voice_and_srt(
                             pcm_1d = _apply_emotion_prosody_pcm(
                                 pcm_1d, int(p_sr), sentence_emotion, is_deadpan=_is_deadpan_spk,
                             )
+                            _cfx_blk = str(blk.get("camera_fx") or "").strip().lower()
+                            if delivery == "strong" or _cfx_blk == "punch_zoom":
+                                pcm_1d = (np.tanh(pcm_1d.astype(np.float32) * 1.16) * 0.95).astype(np.float32)
+                            elif delivery == "soft":
+                                pcm_1d = (pcm_1d.astype(np.float32) * 0.86).astype(np.float32)
                             if preset_2 is not None or slot_cfgs[use_slot]["engine"] == "f5_tts":
                                 pcm_1d = _match_voice_rms(pcm_1d)
                             if sentence_cache is not None:
@@ -7565,6 +7583,8 @@ def build_longform_voice_and_srt(
     visual_holds = []
     timing_notes = list(visual_report.get("review", []))
     moved_turns = 0
+    _story_ch_keys = [k for k in blocks_by_chap.keys() if k not in (0, 999)]
+    _max_story_ch = max(_story_ch_keys) if _story_ch_keys else -1
     for ch_idx in sorted(blocks_by_chap.keys()):
         all_blocks = blocks_by_chap[ch_idx]
         ch_blocks = [block for block in all_blocks if not block.get("coverage_window")]
@@ -7590,93 +7610,95 @@ def build_longform_voice_and_srt(
                             for st_o, en_o, disp_o in (b_info.get("sent_offsets") or [])
                         ]
         lead_gap, gap_after_each = _compute_chapter_pacing(win_st, win_en, ch_blocks, vp_prof)
-        cursor_t = win_st + lead_gap
         min_gap = 0.20 if tight_mode else max(0.35, min(0.85, gap_after_each * 0.45))
         block_durs = [float(x["duration"]) for x in ch_blocks]
-        prev_slot_in_ch: int | None = None
-        baseline: list[tuple[int, float, float]] = []
 
-        for b_idx_c, b_info in enumerate(ch_blocks):
-            b_pcm = b_info["pcm"]
-            cur_slot_c = int(b_info.get("voice_slot") or 0)
-            prev_slot_before = prev_slot_in_ch
-            prev_slot_in_ch = cur_slot_c
-            if n_c >= 2:
-                is_clustered_reply = (
-                    dmode in ("dialogue", "ai_auto")
-                    and (b_idx_c % 2 == 1)
-                    and not b_info.get("coverage_fill")
-                    and (prev_slot_before is not None)
-                    and (cur_slot_c != prev_slot_before)
-                    and not (n_c == 2 and ch_span >= 35.0)
-                )
-                rem_speech = sum(block_durs[b_idx_c:])
-                rem_gaps = 0.14 * max(0, n_c - 1 - b_idx_c)
-                latest_start = max(win_st, win_en - rem_speech - rem_gaps)
-                if is_clustered_reply:
-                    # Keep the reply turn right after the opening turn (0.24s conversational bounce)
-                    # Add a beat only if the window has room. Keep all turns.
-                    beat = .14 if b_info.get("visual_highlight") == "punchline" else 0
-                    desired_t = min(latest_start, cursor_t + beat)
-                else:
-                    raw_anchor = b_info.get("anchor_sec")
-                    has_visual_anchor = (
-                        raw_anchor is not None
-                        and (win_st - 1.0) <= float(raw_anchor) <= (win_en - 0.8)
+        def _build_ch_baseline(_gap_scale: float = 1.0) -> list[tuple[int, float, float]]:
+            _out_base: list[tuple[int, float, float]] = []
+            _cur_t = win_st + (lead_gap * _gap_scale)
+            _eff_min_gap = max(0.06, min_gap * _gap_scale) if _gap_scale < 1.0 else min_gap
+            _prev_slot: int | None = None
+            for b_idx_c, b_info in enumerate(ch_blocks):
+                b_pcm = b_info["pcm"]
+                cur_slot_c = int(b_info.get("voice_slot") or 0)
+                prev_slot_before = _prev_slot
+                _prev_slot = cur_slot_c
+                if n_c >= 2:
+                    is_clustered_reply = (
+                        dmode in ("dialogue", "ai_auto")
+                        and (b_idx_c % 2 == 1)
+                        and not b_info.get("coverage_fill")
+                        and (prev_slot_before is not None)
+                        and (cur_slot_c != prev_slot_before)
+                        and not (n_c == 2 and ch_span >= 35.0)
                     )
-                    if has_visual_anchor:
-                        # See-then-Say: let the visual shot appear 0.20s before voice starts
-                        anchor_t = max(win_st, float(raw_anchor) + 0.20)
+                    rem_speech = sum(block_durs[b_idx_c:])
+                    rem_gaps = max(0.06, 0.14 * _gap_scale) * max(0, n_c - 1 - b_idx_c)
+                    latest_start = max(win_st, win_en - rem_speech - rem_gaps)
+                    if is_clustered_reply:
+                        beat = (0.14 if b_info.get("visual_highlight") == "punchline" else 0.0) * _gap_scale
+                        desired_t = min(latest_start, _cur_t + beat)
                     else:
-                        if dmode in ("dialogue", "ai_auto"):
-                            n_pairs = max(1, (n_c + 1) // 2)
-                            even_ratio = 0.05 + (float(b_idx_c // 2) / float(n_pairs)) * 0.80
+                        raw_anchor = b_info.get("anchor_sec")
+                        has_visual_anchor = (
+                            raw_anchor is not None
+                            and (win_st - 1.0) <= float(raw_anchor) <= (win_en - 0.8)
+                        )
+                        if has_visual_anchor and _gap_scale >= 1.0:
+                            anchor_t = max(win_st, float(raw_anchor) + 0.20)
                         else:
-                            even_ratio = float(b_idx_c) / float(n_c)
-                        raw_off = b_info.get("offset_ratio")
-                        if raw_off is not None and 0.0 <= float(raw_off) <= 0.92:
-                            target_ratio = max(
-                                max(0.0, even_ratio - 0.22),
-                                min(min(0.88, even_ratio + 0.22), 0.20 * even_ratio + 0.80 * float(raw_off)),
-                            )
-                        else:
-                            target_ratio = even_ratio
-                        anchor_t = win_st + target_ratio * ch_span
-                        if b_idx_c == 0 and ch_idx not in (0, 999):
-                            anchor_t = min(anchor_t, win_st + min(1.8, 0.08 * ch_span))
-                    desired_t = min(latest_start, max(win_st, anchor_t))
-                cursor_t = max(cursor_t, desired_t)
-                if speech_tl_windows and ch_idx not in (0, 999):
-                    max_nudge_span = 1.8 if is_clustered_reply else (2.6 if tight_mode else 4.5)
-                    base_cursor = cursor_t
-                    for sp_st, sp_en in speech_tl_windows:
-                        if sp_st - 0.18 <= cursor_t < sp_en - 0.25:
-                            nudge_t = sp_en + 0.15
-                            if nudge_t <= latest_start and (nudge_t - base_cursor) <= max_nudge_span:
-                                cursor_t = nudge_t
+                            if dmode in ("dialogue", "ai_auto"):
+                                n_pairs = max(1, (n_c + 1) // 2)
+                                even_ratio = 0.05 + (float(b_idx_c // 2) / float(n_pairs)) * 0.80
                             else:
-                                break
-            if cursor_t + 0.8 >= win_en:
-                break
-            max_samples_in_win = max(0, int(round((win_en - cursor_t) * sr)))
-            st_idx = int(round(cursor_t * sr))
-            en_idx = min(len(master_samples), st_idx + len(b_pcm), st_idx + max_samples_in_win)
-            copy_len = en_idx - st_idx
-            if copy_len <= 0:
-                break
-            baseline.append((int(b_info.get("line") or 0), cursor_t, copy_len / float(sr)))
-            _, _, _, _, _emo_turn_gap = _resolve_emotion_prosody(str(b_info.get("emotion") or "neutral"))
-            _turn_gap_tail = _emo_turn_gap if dmode in ("dialogue", "ai_auto") else max(0.40, _emo_turn_gap)
-            _next_blk = ch_blocks[b_idx_c + 1] if (b_idx_c + 1 < len(ch_blocks)) else None
-            _diff_spk = _next_blk is not None and int(_next_blk.get("voice_slot") or 0) != cur_slot_c
-            _next_words = len(str((_next_blk or {}).get("text") or "").split())
-            _cur_dur_s = copy_len / float(sr)
-            if allow_ai_overlap and dmode in ("dialogue", "ai_auto") and _diff_spk and 1 <= _next_words <= 3 and _cur_dur_s >= 1.2:
-                # Subtle overlap on short contextual reactions only (never two long sentences).
-                cursor_t += max(0.25, _cur_dur_s - 0.20)
-            else:
-                cursor_t += _cur_dur_s + max(min_gap, _turn_gap_tail if _diff_spk else min_gap)
+                                even_ratio = float(b_idx_c) / float(n_c)
+                            raw_off = b_info.get("offset_ratio")
+                            if raw_off is not None and 0.0 <= float(raw_off) <= 0.92 and _gap_scale >= 1.0:
+                                target_ratio = max(
+                                    max(0.0, even_ratio - 0.22),
+                                    min(min(0.88, even_ratio + 0.22), 0.20 * even_ratio + 0.80 * float(raw_off)),
+                                )
+                            else:
+                                target_ratio = even_ratio
+                            anchor_t = win_st + target_ratio * ch_span
+                            if b_idx_c == 0 and ch_idx not in (0, 999):
+                                anchor_t = min(anchor_t, win_st + min(1.8, 0.08 * ch_span))
+                        desired_t = min(latest_start, max(win_st, anchor_t))
+                    _cur_t = max(_cur_t, desired_t)
+                    if speech_tl_windows and ch_idx not in (0, 999):
+                        max_nudge_span = 1.8 if is_clustered_reply else (2.6 if tight_mode else 4.5)
+                        base_cursor = _cur_t
+                        for sp_st, sp_en in speech_tl_windows:
+                            if sp_st - 0.18 <= _cur_t < sp_en - 0.25:
+                                nudge_t = sp_en + 0.15
+                                if nudge_t <= latest_start and (nudge_t - base_cursor) <= max_nudge_span:
+                                    _cur_t = nudge_t
+                                else:
+                                    break
+                if _cur_t + 0.8 >= win_en:
+                    break
+                max_samples_in_win = max(0, int(round((win_en - _cur_t) * sr)))
+                st_idx = int(round(_cur_t * sr))
+                en_idx = min(len(master_samples), st_idx + len(b_pcm), st_idx + max_samples_in_win)
+                copy_len = en_idx - st_idx
+                if copy_len <= 0:
+                    break
+                _out_base.append((int(b_info.get("line") or 0), _cur_t, copy_len / float(sr)))
+                _, _, _, _, _emo_turn_gap = _resolve_emotion_prosody(str(b_info.get("emotion") or "neutral"))
+                _turn_gap_tail = _emo_turn_gap if dmode in ("dialogue", "ai_auto") else max(0.40, _emo_turn_gap)
+                if _gap_scale < 1.0:
+                    _turn_gap_tail = max(0.06, _turn_gap_tail * _gap_scale)
+                _next_blk = ch_blocks[b_idx_c + 1] if (b_idx_c + 1 < len(ch_blocks)) else None
+                _diff_spk = _next_blk is not None and int(_next_blk.get("voice_slot") or 0) != cur_slot_c
+                _next_words = len(str((_next_blk or {}).get("text") or "").split())
+                _cur_dur_s = copy_len / float(sr)
+                if allow_ai_overlap and dmode in ("dialogue", "ai_auto") and _diff_spk and 1 <= _next_words <= 3 and _cur_dur_s >= 1.2:
+                    _cur_t += max(0.25, _cur_dur_s - 0.20)
+                else:
+                    _cur_t += _cur_dur_s + max(_eff_min_gap, _turn_gap_tail if _diff_spk else _eff_min_gap)
+            return _out_base
 
+        baseline = _build_ch_baseline(1.0)
         fill_lines = {int(block.get("line") or 0) for block in all_blocks if block.get("coverage_window")}
         chapter_matches = visual_matches.get(ch_idx, {})
         if plan.get("flexible_audio_version") == 3 or (
@@ -7688,6 +7710,22 @@ def build_longform_voice_and_srt(
                 baseline, {line: match for line, match in chapter_matches.items() if line not in fill_lines},
                 win_st, win_en, measured_original_speech,
             )
+        # v94: Never drop trailing climax/outro lines in final story chapter — compress gaps by 0.62x and retry placement
+        if ch_idx == _max_story_ch and rejected and ch_blocks:
+            _trail_lines = {int(b.get("line") or 0) for b in ch_blocks[-2:]}
+            if any(ln in _trail_lines for ln in rejected) or len(baseline) < len(ch_blocks):
+                _base_cmp = _build_ch_baseline(0.62)
+                if plan.get("flexible_audio_version") == 3 or (
+                        (pacing_preset in ("turbo", "nonstop") or plan.get("flexible_audio_version") == 2) and ch_idx not in (0, 999)):
+                    _pl2, _mv2, _rj2 = schedule_dense(
+                        ch_blocks, _base_cmp, chapter_matches, win_st, win_en, measured_original_speech, prefer_visual=v3)
+                else:
+                    _pl2, _mv2, _rj2 = place_visually_anchored_turns(
+                        _base_cmp, {line: match for line, match in chapter_matches.items() if line not in fill_lines},
+                        win_st, win_en, measured_original_speech,
+                    )
+                if len(_pl2) > len(placements):
+                    placements, moved, rejected = _pl2, _mv2, _rj2
         by_line = {int(block.get("line") or 0): block for block in all_blocks}
         occupied = [*speech_tl_windows, *((at, at + length) for _, at, length in placements)]
         for block in all_blocks:
@@ -10565,7 +10603,7 @@ def render_vlog_remotion_overlays(
                             "secondaryColor": _sec_ac_ae or "#A1A1AA",
                             "durationSec": _ov_dur_m,
                             "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 4,
+                            "aspectRatio": aspect_ratio, "ui_v": 5,
                         },
                         "ae_mihu_intro_01.webm", 0.0, _ov_dur_m,
                     )
@@ -10629,6 +10667,200 @@ def render_vlog_remotion_overlays(
                             _special_blocked.append((0.0, _ov_dur))
                 except Exception as _ae_intro_exc:
                     print(f"[AE Motion v82 WARN:hook_intro] {_ae_intro_exc}", flush=True)
+            # v94 PRIORITY: Render AutoSub Typo v2 & Three.js 3D Animated Props IMMEDIATELY after intro
+            # so legacy AE cutout loops NEVER starve them of timeline slots!
+            try:
+                if _want_mid_ae and caption_sentences and total_dur >= 24.0:
+                    _typo_variants = ("stacked_script", "script_editorial", "minimal_pop")
+                    _typo_max = 3 if total_dur >= 60.0 else 2
+                    _typo_windows = (
+                        [(0.10, 0.34, 0.20), (0.36, 0.62, 0.49), (0.64, 0.90, 0.76)]
+                        if _typo_max == 3
+                        else [(0.14, 0.44, 0.24), (0.48, 0.84, 0.62)]
+                    )
+                    _scored_caps: list[tuple[float, float, float, str]] = []
+                    for _cs in caption_sentences:
+                        if not isinstance(_cs, (list, tuple)) or len(_cs) < 3:
+                            continue
+                        try:
+                            _s0, _s1, _stx = float(_cs[0]), float(_cs[1]), str(_cs[2]).strip()
+                        except (TypeError, ValueError):
+                            continue
+                        _wc = len(_stx.split())
+                        if _wc < 3 or _s1 <= _s0 + 0.35:
+                            continue
+                        _sc = 0.0
+                        if "!" in _stx:
+                            _sc += 3.0
+                        if "?" in _stx:
+                            _sc += 2.2
+                        if 3 <= _wc <= 9:
+                            _sc += 2.5
+                        elif _wc <= 12:
+                            _sc += 1.0
+                        _low_t = _stx.lower()
+                        if any(_kw in _low_t for _kw in ("ủa", "trời", "xỉu", "toang", "lật kèo", "gãy", "chết", "plot twist", "sập", "phá sản", "đỉnh", "căng", "sốc", "bí mật", "nghi", "thật hay thách")):
+                            _sc += 2.5
+                        _scored_caps.append((_sc, _s0, _s1, _stx))
+                    _used_typo_texts: set[str] = set()
+                    for _ti, (_wlo, _whi, _wpref) in enumerate(_typo_windows):
+                        if _typo_subs_rendered >= _typo_max:
+                            break
+                        _t_dur = 2.0
+                        _cand_list = [
+                            c for c in _scored_caps
+                            if total_dur * _wlo <= (c[1] + c[2]) * 0.5 <= total_dur * _whi
+                            and c[3] not in _used_typo_texts
+                        ]
+                        _cand_list.sort(key=lambda x: (-x[0], abs((x[1] + x[2]) * 0.5 - total_dur * _wpref)))
+                        _picked_t = None
+                        _best_sent = ""
+                        for _sc_v, _s0, _s1, _stx in _cand_list[:6]:
+                            _mid = (_s0 + _s1) * 0.5
+                            _t_try = _find_free_ae_slot(
+                                max(total_dur * _wlo, _mid - 0.5), _t_dur,
+                                total_dur * _wlo, total_dur * _whi,
+                                _ae_blocked + _special_blocked, buf=0.30,
+                            )
+                            if _t_try is not None:
+                                _picked_t = _t_try
+                                _best_sent = _stx
+                                break
+                        if _picked_t is None:
+                            _picked_t = _find_free_ae_slot(
+                                total_dur * _wpref, _t_dur,
+                                total_dur * _wlo, total_dur * _whi,
+                                _ae_blocked + _special_blocked, buf=0.30,
+                            )
+                            if _picked_t is None:
+                                continue
+                            _best_sd = 99.0
+                            for _sc_v, _s0, _s1, _stx in _scored_caps:
+                                if _stx in _used_typo_texts:
+                                    continue
+                                _sd = abs((_s0 + _s1) * 0.5 - (_picked_t + _t_dur * 0.5))
+                                if _sd <= 4.0 and _sd < _best_sd:
+                                    _best_sd = _sd
+                                    _best_sent = _stx
+                        if not _best_sent:
+                            continue
+                        _used_typo_texts.add(_best_sent)
+                        _tw = _best_sent.split()
+                        _var_t = _typo_variants[_ti % len(_typo_variants)]
+                        if _var_t == "stacked_script":
+                            _cut = min(4, max(2, len(_tw) - 2))
+                            _top_t = " ".join(_tw[:_cut])
+                            _scr_w = " ".join(_tw[_cut:min(_cut + 2, len(_tw))]) or _tw[-1]
+                            _bot_l = ""
+                        elif _var_t == "script_editorial":
+                            _scr_w = " ".join(_tw[:2])
+                            _top_t = _scr_w
+                            _bot_l = " ".join(_tw[2:9])
+                        else:
+                            _top_t = " ".join(_tw[:3])
+                            _scr_w = _top_t
+                            _bot_l = ""
+                        _b_len = len(overlays)
+                        _render_one(
+                            "VlogAeTypoKineticSub",
+                            {
+                                "topText": _top_t[:28],
+                                "scriptWord": _scr_w[:20],
+                                "bottomLine": _bot_l[:44],
+                                "variant": _var_t,
+                                "accentColor": accent_color or "#FACC15",
+                                "durationSec": _t_dur,
+                                "width": ov_w, "height": ov_h,
+                                "aspectRatio": aspect_ratio, "ui_v": 2,
+                            },
+                            f"ae_typo_v2_{_typo_subs_rendered + 1:02d}.webm", _picked_t, _t_dur,
+                        )
+                        if len(overlays) > _b_len:
+                            _typo_subs_rendered += 1
+                            _ae_blocked.append((_picked_t, _picked_t + _t_dur))
+                            _special_blocked.append((_picked_t, _picked_t + _t_dur))
+            except Exception as _ae_typo_exc:
+                print(f"[AE Motion v94 WARN:typo_v2] {_ae_typo_exc}", flush=True)
+
+            try:
+                if _want_mid_ae and total_dur >= 24.0:
+                    _vibe_3d_map: dict[str, list[tuple[str, str, str]]] = {
+                        "detective_mystery": [("mystery_loupe", "PHÁT HIỆN LẠ!", "3D CLUE"), ("plot_twist_bolt", "PLOT TWIST!", "3D TWIST")],
+                        "pov_comedy": [("plot_twist_bolt", "LẬT KÈO!", "3D TWIST"), ("cyber_mascot", "CỨU CÁI NẾT", "3D MASCOT")],
+                        "vlog_genz": [("cyber_mascot", "SLAY QUÁ!", "3D MASCOT"), ("heart_fire_burst", "QUÁ CHÁY!", "3D VIBE")],
+                        "food_cafe": [("gold_trophy", "ĐỈNH CHÓP!", "3D RATE"), ("heart_fire_burst", "NGON XỈU!", "3D FOOD")],
+                        "movie_recap": [("cinema_clapper", "TAKE 01!", "3D CINEMA"), ("plot_twist_bolt", "BẺ LÁI GẮT!", "3D TWIST")],
+                        "rpg_quest": [("gold_trophy", "LOOT XỊN!", "3D QUEST"), ("plot_twist_bolt", "BOSS ẨN!", "3D ALERT")],
+                        "couple_debate": [("plot_twist_bolt", "PHẢN DAM!", "3D DEBATE"), ("heart_fire_burst", "CUTE QUÁ!", "3D VIBE")],
+                    }
+                    _vibe_key_3d = str(vd.get("content_vibe") or "pov_comedy").strip().lower()
+                    _3d_pool = _vibe_3d_map.get(_vibe_key_3d) or [
+                        ("plot_twist_bolt", "PLOT TWIST!", "3D FX"),
+                        ("gold_trophy", "HIGHLIGHT!", "3D AWARD"),
+                    ]
+                    _3d_max = 2 if total_dur >= 58.0 else 1
+                    _3d_anchors = [total_dur * 0.32, total_dur * 0.70]
+                    def _extract_3d_prop_punchline(caps: Any, target_t: float, fallback_lbl: str) -> str:
+                        best_txt = ""
+                        best_d = 99.0
+                        for cs in (caps or []):
+                            if not isinstance(cs, (list, tuple)) or len(cs) < 3:
+                                continue
+                            try:
+                                st_c, en_c, tx_c = float(cs[0]), float(cs[1]), str(cs[2]).strip()
+                            except (TypeError, ValueError):
+                                continue
+                            mid_c = (st_c + en_c) * 0.5
+                            d_c = abs(mid_c - target_t)
+                            if d_c <= 2.5 and d_c < best_d and len(tx_c.split()) >= 2:
+                                best_d = d_c
+                                best_txt = tx_c
+                        if not best_txt:
+                            return fallback_lbl
+                        clean = re.sub(r"[^\w\sÀ-ỹ!?]", " ", best_txt, flags=re.UNICODE)
+                        words_c = [w for w in clean.split() if w]
+                        if len(words_c) < 2:
+                            return fallback_lbl
+                        picked = " ".join(words_c[:4]).upper()
+                        while len(picked) > 22 and len(words_c) > 2:
+                            words_c.pop()
+                            picked = " ".join(words_c).upper()
+                        return picked[:22].strip() or fallback_lbl
+
+                    for _i3d in range(_3d_max):
+                        _m3d_id, _m3d_lbl, _m3d_sub = _3d_pool[_i3d % len(_3d_pool)]
+                        _m3d_dur = 2.4
+                        _m3d_t = _find_free_ae_slot(
+                            _3d_anchors[_i3d], _m3d_dur,
+                            total_dur * (0.16 if _i3d == 0 else 0.54),
+                            total_dur * (0.48 if _i3d == 0 else 0.90),
+                            _ae_blocked + _special_blocked, buf=0.30,
+                        )
+                        if _m3d_t is None:
+                            continue
+                        _m3d_live_lbl = _extract_3d_prop_punchline(caption_sentences, _m3d_t + _m3d_dur * 0.5, _m3d_lbl)
+                        _b_len = len(overlays)
+                        _render_one(
+                            "VlogAe3DPropBadge",
+                            {
+                                "modelId": _m3d_id,
+                                "label": _m3d_live_lbl,
+                                "sublabel": _m3d_sub,
+                                "position": "top-right" if _i3d % 2 == 0 else "top-left",
+                                "accentColor": accent_color or "#FACC15",
+                                "secondaryColor": _sec_ac_ae or "#38BDF8",
+                                "durationSec": _m3d_dur,
+                                "width": ov_w, "height": ov_h,
+                                "aspectRatio": aspect_ratio, "ui_v": 2,
+                            },
+                            f"ae_3d_prop_{_props_3d_rendered + 1:02d}.webm", _m3d_t, _m3d_dur,
+                        )
+                        if len(overlays) > _b_len:
+                            _props_3d_rendered += 1
+                            _ae_blocked.append((_m3d_t, _m3d_t + _m3d_dur))
+                            _special_blocked.append((_m3d_t, _m3d_t + _m3d_dur))
+            except Exception as _ae_3d_exc:
+                print(f"[AE Motion v94 WARN:3d_props] {_ae_3d_exc}", flush=True)
             # Vibe-seeded rotation across 8 distinct AE cutout styles so every video feels fresh
             import hashlib as _ae_hl
             _all_cutout_styles = [
@@ -11235,158 +11467,8 @@ def render_vlog_remotion_overlays(
         except Exception as _ae_tri_exc:
             print(f"[AE Motion v86 WARN:triptych] {_ae_tri_exc}", flush=True)
 
-        # Three.js 3D Animated Model Badges (1-2× crisp WebGL transparent props in free slots)
-        try:
-            if _want_mid_ae and total_dur >= 24.0:
-                _vibe_3d_map: dict[str, list[tuple[str, str, str]]] = {
-                    "detective_mystery": [("mystery_loupe", "PHÁT HIỆN LẠ!", "3D CLUE"), ("plot_twist_bolt", "PLOT TWIST!", "3D TWIST")],
-                    "pov_comedy": [("plot_twist_bolt", "LẬT KÈO!", "3D TWIST"), ("cyber_mascot", "CỨU CÁI NẾT", "3D MASCOT")],
-                    "vlog_genz": [("cyber_mascot", "SLAY QUÁ!", "3D MASCOT"), ("heart_fire_burst", "QUÁ CHÁY!", "3D VIBE")],
-                    "food_cafe": [("gold_trophy", "ĐỈNH CHÓP!", "3D RATE"), ("heart_fire_burst", "NGON XỈU!", "3D FOOD")],
-                    "movie_recap": [("cinema_clapper", "TAKE 01!", "3D CINEMA"), ("plot_twist_bolt", "BẺ LÁI GẮT!", "3D TWIST")],
-                    "rpg_quest": [("gold_trophy", "LOOT XỊN!", "3D QUEST"), ("plot_twist_bolt", "BOSS ẨN!", "3D ALERT")],
-                    "couple_debate": [("plot_twist_bolt", "PHẢN DAM!", "3D DEBATE"), ("heart_fire_burst", "CUTE QUÁ!", "3D VIBE")],
-                }
-                _vibe_key_3d = str(vd.get("content_vibe") or "pov_comedy").strip().lower()
-                _3d_pool = _vibe_3d_map.get(_vibe_key_3d) or [
-                    ("plot_twist_bolt", "PLOT TWIST!", "3D FX"),
-                    ("gold_trophy", "HIGHLIGHT!", "3D AWARD"),
-                ]
-                _3d_max = 2 if total_dur >= 58.0 else 1
-                _3d_anchors = [total_dur * 0.34, total_dur * 0.74]
-                def _extract_3d_prop_punchline(caps: Any, target_t: float, fallback_lbl: str) -> str:
-                    best_txt = ""
-                    best_d = 99.0
-                    for cs in (caps or []):
-                        if not isinstance(cs, (list, tuple)) or len(cs) < 3:
-                            continue
-                        try:
-                            st_c, en_c, tx_c = float(cs[0]), float(cs[1]), str(cs[2]).strip()
-                        except (TypeError, ValueError):
-                            continue
-                        mid_c = (st_c + en_c) * 0.5
-                        d_c = abs(mid_c - target_t)
-                        if d_c <= 2.5 and d_c < best_d and len(tx_c.split()) >= 2:
-                            best_d = d_c
-                            best_txt = tx_c
-                    if not best_txt:
-                        return fallback_lbl
-                    clean = re.sub(r"[^\w\sÀ-ỹ!?]", " ", best_txt, flags=re.UNICODE)
-                    words_c = [w for w in clean.split() if w]
-                    if len(words_c) < 2:
-                        return fallback_lbl
-                    picked = " ".join(words_c[:4]).upper()
-                    while len(picked) > 22 and len(words_c) > 2:
-                        words_c.pop()
-                        picked = " ".join(words_c).upper()
-                    return picked[:22].strip() or fallback_lbl
-
-                for _i3d in range(_3d_max):
-                    _m3d_id, _m3d_lbl, _m3d_sub = _3d_pool[_i3d % len(_3d_pool)]
-                    _m3d_dur = 2.4
-                    _m3d_t = _find_free_ae_slot(
-                        _3d_anchors[_i3d], _m3d_dur,
-                        total_dur * (0.18 if _i3d == 0 else 0.56),
-                        total_dur * (0.50 if _i3d == 0 else 0.90),
-                        _ae_blocked + _special_blocked, buf=0.35,
-                    )
-                    if _m3d_t is None:
-                        continue
-                    _m3d_live_lbl = _extract_3d_prop_punchline(caption_sentences, _m3d_t + _m3d_dur * 0.5, _m3d_lbl)
-                    _b_len = len(overlays)
-                    _render_one(
-                        "VlogAe3DPropBadge",
-                        {
-                            "modelId": _m3d_id,
-                            "label": _m3d_live_lbl,
-                            "sublabel": _m3d_sub,
-                            "position": "top-right" if _i3d % 2 == 0 else "top-left",
-                            "accentColor": accent_color or "#FACC15",
-                            "secondaryColor": _sec_ac_ae or "#38BDF8",
-                            "durationSec": _m3d_dur,
-                            "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 2,
-                        },
-                        f"ae_3d_prop_{_props_3d_rendered + 1:02d}.webm", _m3d_t, _m3d_dur,
-                    )
-                    if len(overlays) > _b_len:
-                        _props_3d_rendered += 1
-                        _ae_blocked.append((_m3d_t, _m3d_t + _m3d_dur))
-                        _special_blocked.append((_m3d_t, _m3d_t + _m3d_dur))
-        except Exception as _ae_3d_exc:
-            print(f"[AE Motion v87 WARN:3d_props] {_ae_3d_exc}", flush=True)
-
-        # AutoSub Typo v2: Mixed Kinetic Typography (Oswald/Anton + Dancing Script) synced to real punchlines
-        try:
-            if _want_mid_ae and caption_sentences and total_dur >= 24.0:
-                _typo_variants = ("stacked_script", "script_editorial", "minimal_pop")
-                _typo_targets = [total_dur * 0.24, total_dur * 0.62]
-                for _ti, _t_pref in enumerate(_typo_targets):
-                    if _typo_subs_rendered >= 2:
-                        break
-                    _t_dur = 2.0
-                    _t_slot = _find_free_ae_slot(
-                        _t_pref, _t_dur,
-                        total_dur * (0.14 if _ti == 0 else 0.48),
-                        total_dur * (0.44 if _ti == 0 else 0.84),
-                        _ae_blocked + _special_blocked, buf=0.35,
-                    )
-                    if _t_slot is None:
-                        continue
-                    # Pick nearest spoken sentence around _t_slot
-                    _best_sent = ""
-                    _best_sd = 99.0
-                    for _cs in caption_sentences:
-                        if not isinstance(_cs, (list, tuple)) or len(_cs) < 3:
-                            continue
-                        try:
-                            _s0, _s1, _stx = float(_cs[0]), float(_cs[1]), str(_cs[2]).strip()
-                        except (TypeError, ValueError):
-                            continue
-                        _sd = abs((_s0 + _s1) * 0.5 - (_t_slot + _t_dur * 0.5))
-                        if _sd <= 3.0 and _sd < _best_sd and len(_stx.split()) >= 3:
-                            _best_sd = _sd
-                            _best_sent = _stx
-                    if not _best_sent:
-                        continue
-                    _tw = _best_sent.split()
-                    _var_t = _typo_variants[_ti % len(_typo_variants)]
-                    if _var_t == "stacked_script":
-                        _top_t = " ".join(_tw[:min(4, max(2, len(_tw) - 2))])
-                        _scr_w = " ".join(_tw[min(4, max(2, len(_tw) - 2)):min(6, len(_tw))]) or _tw[-1]
-                        _bot_l = ""
-                    elif _var_t == "script_editorial":
-                        _scr_w = " ".join(_tw[:2])
-                        _top_t = _scr_w
-                        _bot_l = " ".join(_tw[2:9])
-                    else:
-                        _top_t = " ".join(_tw[:3])
-                        _scr_w = _top_t
-                        _bot_l = ""
-                    _b_len = len(overlays)
-                    _render_one(
-                        "VlogAeTypoKineticSub",
-                        {
-                            "topText": _top_t[:28],
-                            "scriptWord": _scr_w[:20],
-                            "bottomLine": _bot_l[:44],
-                            "variant": _var_t,
-                            "accentColor": accent_color or "#FACC15",
-                            "durationSec": _t_dur,
-                            "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 1,
-                        },
-                        f"ae_typo_v2_{_typo_subs_rendered + 1:02d}.webm", _t_slot, _t_dur,
-                    )
-                    if len(overlays) > _b_len:
-                        _typo_subs_rendered += 1
-                        _ae_blocked.append((_t_slot, _t_slot + _t_dur))
-                        _special_blocked.append((_t_slot, _t_slot + _t_dur))
-        except Exception as _ae_typo_exc:
-            print(f"[AE Motion v92 WARN:typo_v2] {_ae_typo_exc}", flush=True)
-
         print(
-            f"[AE Motion v92] mihu_intros={_mihu_intros_rendered} props_3d={_props_3d_rendered} typo_v2={_typo_subs_rendered} hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
+            f"[AE Motion v94] mihu_intros={_mihu_intros_rendered} props_3d={_props_3d_rendered} typo_v2={_typo_subs_rendered} hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
             f"polaroids={_polaroid_scatters_rendered} ripped={_ripped_papers_rendered} neon_hud={_neon_huds_rendered} "
             f"vhs={_vhs_freezes_rendered} triptych={_triptychs_rendered} film_freezes={_film_freezes_rendered} "
             f"split_cutouts={_split_cutouts_rendered} glitch_whips={_glitch_whips_rendered} flash_compares={_flash_compares_rendered} "

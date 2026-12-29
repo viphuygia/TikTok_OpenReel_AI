@@ -12968,7 +12968,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 93, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 94, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "face_privacy_ae": {
                 "enabled": bool(getattr(req, "face_blur_enabled", False)),
                 "mode": str(getattr(req, "face_blur_mode", "") or ""),
@@ -16107,6 +16107,28 @@ PIPELINE_DEFAULT_KEYS = (
     "insert_xfade_style", "insert_xfade_dur", "insert_title_on_opening",
     "short_content_mode", "longform_random_mode", "longform_random_count", "preserve_longform_script",
 )
+
+
+@app.get("/api/publish/status")
+def api_publish_status():
+    """Report YouTube Data API v3 & TikTok Content Posting API v2 readiness (no secrets returned)."""
+    import social_publisher as _sp
+    return _sp.get_publish_status(BASE_DIR)
+
+
+@app.post("/api/publish/preview-package")
+def api_publish_preview_package(payload: dict[str, Any]):
+    """Build ready-to-upload YouTube Shorts & TikTok metadata preview for a project."""
+    import social_publisher as _sp
+    pid = str((payload or {}).get("project_id") or "").strip()
+    if not pid:
+        raise HTTPException(status_code=400, detail="Thiếu project_id")
+    pdir = _series_project_path(pid)
+    if pdir is None or not pdir.is_dir():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy project: {pid}")
+    mp4_raw = str((payload or {}).get("mp4_path") or "").strip()
+    mp4_p = Path(mp4_raw) if mp4_raw else None
+    return _sp.build_publish_package(pdir, mp4_p)
 
 
 @app.get("/api/pipeline/defaults")

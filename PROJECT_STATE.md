@@ -15,7 +15,16 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Story-Logic Engine v93 + Thiết Kế Lại Ảnh Bìa Điện Ảnh Sạch + Công Tắc Tắt/Bật Logo MiHu (`cue_version: 93`)**: Nâng cấp prompt biên kịch bắt buộc `story_spine` (`premise` → `conflict` → `chapter_links` → `payoff`), mạch nhân–quả 2 câu đầu neo bối cảnh và quy tắc `80/20` chống lặp từ khóa vibe; gỡ hoàn toàn khối lập phương 3D khỏi `VlogAeMiHuBrandIntro.tsx` thay bằng layout điện ảnh tối giản A24/Apple (ảnh team nguyên vẹn Frame 0, không viền đen, không chồng badge người nói) kèm công tắc **`show_mihu_brand`** (mặc định tắt).
+> **Cập nhật lần cuối:** 2026-12-29 · **Hook Master Script + Expressive Voice 2.0 + Ưu Tiên AutoSub Typo v2 & 3D Props + Chữ Ký Góc `mihustudio` + Nền Tảng Đăng YouTube/TikTok (`cue_version: 94`)**: Chống tụt `offset_ratio` & bổ sung Open-Loop Retention + mở rộng punch-up cho `detective_mystery`/`daily_life`/`drama`/`review`/`comedy` + nén khoảng nghỉ cứu 2 câu cuối chương cuối; mở rộng biên độ cảm xúc giọng đọc & vi động học `tanh(1.16)`/`0.86x`; chuyển `VlogAeTypoKineticSub` (3 slot cho >=60s) và `VlogAe3DPropBadge` chạy ngay sau intro để không bao giờ bị đói slot (`typo_v2=0`); thu gọn watermark `mihustudio` góc trên trái siêu tối giản khi bật; thêm `scripts/social_publisher.py` + API `/api/publish/status` & `/api/publish/preview-package`.
+
+---
+
+## Hook Master Script, Expressive Voice 2.0, Typo v2 Priority & Social Publisher (`cue_version: 94`)
+
+- `scripts/longform_vlog.py`: sửa lỗi `offset_ratio` nhảy ngược trong `_punch_up_comedy_script()`; thêm **OPEN-LOOP RETENTION ARCHITECTURE (v94)** & mở rộng `_punchup_vibes`; nén gap `0.62x` thử lại đặt 2 câu kết chương cuối; mở rộng `_EMOTION_PROSODY_MAP` & vi động học theo `delivery`/`punch_zoom`; đưa `VlogAeTypoKineticSub` (`ui_v: 2`, tối đa 3 lần trên clip ≥60s) và `VlogAe3DPropBadge` chạy ngay sau intro (trước vòng lặp cutout cũ); cập nhật log `[AE Motion v94]`.
+- `remotion_studio/src/templates/vlog/VlogAeMiHuBrandIntro.tsx`: khi `showBrandMark === true`, cả 2 mode chỉ hiện chữ ký góc trên trái `mihustudio` chữ thường mảnh không nền pill (`ui_v: 5`).
+- `scripts/social_publisher.py` & `scripts/webapp/app.py`: nền tảng YouTube Data API v3 resumable upload (`private`) & TikTok Content Posting API v2 inbox draft (`SELF_ONLY`) dùng `httpx`, kèm `GET /api/publish/status` & `POST /api/publish/preview-package` (không lộ secret); tăng `cue_version: 93 → 94`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 94` & `[AE Motion v94]`, thêm `test_v94_hook_voice_typo_priority_and_social_publisher` (79/79 PASS, `tsc --noEmit` 0 lỗi).
 
 ---
 

@@ -134,34 +134,23 @@ export const VlogAeMiHuBrandIntro: React.FC<VlogAeMiHuBrandIntroProps> = ({
           </AbsoluteFill>
         )}
 
-        {/* Optional subtle top brand mark (ONLY when showBrandMark === true) */}
+        {/* Optional minimalist corner signature (ONLY when showBrandMark === true) */}
         {showBrandMark ? (
           <div
             style={{
               position: 'absolute',
-              top: isPortrait ? 86 : 36,
-              left: 0,
-              right: 0,
-              display: 'flex',
-              justifyContent: 'center',
+              top: isPortrait ? 56 : 26,
+              left: isPortrait ? 34 : 36,
+              color: 'rgba(244,244,245,0.70)',
+              fontSize: isPortrait ? 15 : 13,
+              fontWeight: 500,
+              letterSpacing: '0.26em',
+              textTransform: 'lowercase',
+              textShadow: '0 2px 10px rgba(0,0,0,0.65)',
+              pointerEvents: 'none',
             }}
           >
-            <div
-              style={{
-                padding: isPortrait ? '8px 22px' : '6px 18px',
-                borderRadius: 9999,
-                background: 'rgba(9,9,11,0.62)',
-                border: '1px solid rgba(255,255,255,0.24)',
-                backdropFilter: 'blur(12px)',
-                color: '#F4F4F5',
-                fontSize: isPortrait ? 18 : 14,
-                fontWeight: 600,
-                letterSpacing: '0.26em',
-                textTransform: 'uppercase',
-              }}
-            >
-              {brandName} · {tagline}
-            </div>
+            mihustudio
           </div>
         ) : null}
 
@@ -250,6 +239,26 @@ export const VlogAeMiHuBrandIntro: React.FC<VlogAeMiHuBrandIntroProps> = ({
         }}
       />
 
+      {/* Optional minimalist corner signature (ONLY when showBrandMark === true) */}
+      {showBrandMark ? (
+        <div
+          style={{
+            position: 'absolute',
+            top: isPortrait ? 56 : 26,
+            left: isPortrait ? 34 : 36,
+            color: 'rgba(244,244,245,0.70)',
+            fontSize: isPortrait ? 15 : 13,
+            fontWeight: 500,
+            letterSpacing: '0.26em',
+            textTransform: 'lowercase',
+            textShadow: '0 2px 10px rgba(0,0,0,0.65)',
+            pointerEvents: 'none',
+          }}
+        >
+          mihustudio
+        </div>
+      ) : null}
+
       <AbsoluteFill
         style={{
           display: 'flex',
@@ -261,36 +270,6 @@ export const VlogAeMiHuBrandIntro: React.FC<VlogAeMiHuBrandIntroProps> = ({
           textAlign: 'center',
         }}
       >
-        {showBrandMark ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                fontFamily: '"Oswald", "Be Vietnam Pro", sans-serif',
-                fontSize: isPortrait ? 78 : 70,
-                fontWeight: 700,
-                letterSpacing: '0.28em',
-                color: '#FFFFFF',
-                paddingLeft: '0.28em',
-                opacity: enter,
-                transform: `translateY(${(1 - enter) * 18}px)`,
-                textShadow: '0 10px 36px rgba(0,0,0,0.65)',
-              }}
-            >
-              {brandName.toUpperCase()}
-            </div>
-            <div
-              style={{
-                fontSize: isPortrait ? 18 : 14,
-                fontWeight: 600,
-                letterSpacing: '0.32em',
-                color: secondaryColor || '#A1A1AA',
-                textTransform: 'uppercase',
-              }}
-            >
-              {tagline}
-            </div>
-          </div>
-        ) : null}
 
         <div
           style={{
