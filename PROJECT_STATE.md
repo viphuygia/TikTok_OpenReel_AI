@@ -15,7 +15,17 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Che TẤT CẢ Mặt (`blur_all`) + Detect Đa Lượt CLAHE/Upscale + Giờ Lỗi Trên Cần Xử Lý (`cue_version: 89`)**: Hợp nhất pass CLAHE vào pass chính + fallback phóng to `1.35×` cho mặt nhỏ/xa; thêm mode `blur_all` (mặt có `face_overrides` giữ đúng model 3D, mọi mặt còn lại tự che Emoji ngẫu nhiên); hiển thị giờ `HH:MM · DD/MM` trên thẻ `⚠ Cần xử lý`; sửa cắt cụt tiêu đề Intro 3D MiHu.
+> **Cập nhật lần cuối:** 2026-12-29 · **Siêu Nâng Cấp ByteTrack + Kalman (MIT) Cho Che Mặt, Che Biển Số & Toàn Bộ Hiệu Ứng AE (`cue_version: 90`)**: Thêm tracker `scripts/bytetrack_kalman.py` (thuần NumPy + SciPy, MIT, 0% GPL) dùng 8-state Kalman + Hungarian Stage 1/Stage 2 rescue; nâng `_PlateEngine` 3 lượt (bắt biển xe máy 2 dòng VN + CLAHE đêm/chói + ROI 65% đáy); nối ByteTrack vào cả che mặt, che biển số & `ae_motion_fx.track_face_callout_keyframes()`; mọi khung AE cutout/freeze/MiHu intro tự kế thừa cả che mặt lẫn che biển số.
+
+---
+
+## Siêu Nâng Cấp ByteTrack + Kalman (MIT) Cho Che Mặt, Che Biển Số & AE (`cue_version: 90`)
+
+- `scripts/bytetrack_kalman.py`: 8-state `KalmanBoxFilter` (giảm chấn vận tốc khi khuất) + `link_detections_bytetrack()` (Hungarian Stage-1 `high_thresh` + Stage-2 rescue `low_thresh` không tạo false-positive). **Pháp lý:** 100% mã viết mới MIT, chỉ dùng `numpy` + `scipy` (BSD-3), không dùng GPL.
+- `scripts/face_privacy.py`: `_PlateEngine` tách `_detect_single()` + 3 lượt (`bw>=15, bh>=9, ar>=0.92` cho biển 2 dòng VN, CLAHE khi `conf<=0.36`, ROI 65% đáy khi cảnh rộng); tích hợp ByteTrack vào cả `_build_masked_frame_boxes()` và `_build_plate_frame_boxes()`; `mask_single_rgb_frame_for_project()` kế thừa thêm `_apply_plate_mask()` (có guard tránh đè mặt).
+- `scripts/ae_motion_fx.py`: `_detect_faces_yunet()` kế thừa CLAHE fallback; `track_face_callout_keyframes()` kế thừa ByteTrack chọn track chính dài & lớn nhất (không nhảy mặt).
+- `scripts/webapp/app.py`: tăng `cue_version: 89 → 90`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 90` & thêm `test_v90_bytetrack_kalman_plate_ae_inheritance_and_effect_tracking`.
 
 ---
 

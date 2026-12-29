@@ -265,11 +265,14 @@ class _PlateEngine:
         self.in_h = ih
         self.in_w = iw
 
-    def detect(
+    def _detect_single(
         self,
         bgr_img: np.ndarray,
-        conf_threshold: float = 0.45,
-        nms_threshold: float = 0.45,
+        conf_threshold: float,
+        nms_threshold: float,
+        min_bw: float = 15.0,
+        min_bh: float = 9.0,
+        min_ar: float = 0.92,
     ) -> list[dict[str, float]]:
         cv2 = self.cv2
         oh, ow = bgr_img.shape[:2]
@@ -304,11 +307,9 @@ class _PlateEngine:
         if arr.ndim != 2 or arr.shape[0] == 0 or arr.shape[1] < 5:
             return []
 
-        # Standard YOLO raw head (4+C, N) -> transpose to (N, 4+C)
         if arr.shape[0] < arr.shape[1] and arr.shape[0] <= 64:
             arr = arr.T
 
-        # Handle end-to-end NMS exports if shape is (N, 6) and cols [x1, y1, x2, y2, score, cls]
         if arr.shape[1] == 6 and arr.shape[0] <= 300 and np.all(arr[:, 2] >= arr[:, 0]) and np.all(arr[:, 3] >= arr[:, 1]):
             results: list[dict[str, float]] = []
             for row in arr:
@@ -326,7 +327,7 @@ class _PlateEngine:
                 bw = ox2 - ox1
                 bh = oy2 - oy1
                 ar = bw / max(1.0, bh)
-                if bw < 22 or bh < 10 or bw > ow * 0.65 or bh > oh * 0.45 or ar < 1.05 or ar > 5.8:
+                if bw < min_bw or bh < min_bh or bw > ow * 0.65 or bh > oh * 0.45 or ar < min_ar or ar > 5.8:
                     continue
                 results.append({"cx": (ox1 + ox2) * 0.5, "cy": (oy1 + oy2) * 0.5, "w": bw, "h": bh, "score": score})
             return results
@@ -355,7 +356,7 @@ class _PlateEngine:
             bw = float(row[2]) / ratio
             bh = float(row[3]) / ratio
             ar = bw / max(1.0, bh)
-            if bw < 22 or bh < 10 or bw > ow * 0.65 or bh > oh * 0.45 or ar < 1.05 or ar > 5.8:
+            if bw < min_bw or bh < min_bh or bw > ow * 0.65 or bh > oh * 0.45 or ar < min_ar or ar > 5.8:
                 continue
             if cx + bw * 0.5 <= 0 or cy + bh * 0.5 <= 0 or cx - bw * 0.5 >= ow or cy - bh * 0.5 >= oh:
                 continue
@@ -381,6 +382,52 @@ class _PlateEngine:
             }
             for i in flat_idxs
         ]
+
+    def detect(
+        self,
+        bgr_img: np.ndarray,
+        conf_threshold: float = 0.45,
+        nms_threshold: float = 0.45,
+    ) -> list[dict[str, float]]:
+        cv2 = self.cv2
+        oh, ow = bgr_img.shape[:2]
+        if oh <= 0 or ow <= 0:
+            return []
+
+        # Pass 1: Standard full-frame detection (lower min-size + AR catches VN 2-line motorbike plates)
+        merged = self._detect_single(bgr_img, conf_threshold=conf_threshold, nms_threshold=nms_threshold)
+
+        # Pass 2: CLAHE contrast-boosted pass for glare/night/backlit street plates
+        if conf_threshold <= 0.36:
+            try:
+                ycrcb = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2YCrCb)
+                clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
+                ycrcb[:, :, 0] = clahe.apply(ycrcb[:, :, 0])
+                boosted = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
+                merged.extend(self._detect_single(boosted, conf_threshold=max(0.18, conf_threshold - 0.04), nms_threshold=nms_threshold))
+            except Exception:
+                pass
+
+        # Pass 3: Lower-65% zoomed ROI fallback for distant plates on wide road shots
+        if not merged and oh >= 480 and conf_threshold <= 0.48:
+            try:
+                y_off = int(oh * 0.35)
+                roi = bgr_img[y_off:, :]
+                roi_dets = self._detect_single(roi, conf_threshold=max(0.20, conf_threshold - 0.05), nms_threshold=nms_threshold)
+                for rd in roi_dets:
+                    rd["cy"] = float(rd["cy"]) + float(y_off)
+                    merged.append(rd)
+            except Exception:
+                pass
+
+        if len(merged) <= 1:
+            return merged
+        xywh = [[d["cx"] - d["w"] * 0.5, d["cy"] - d["h"] * 0.5, d["w"], d["h"]] for d in merged]
+        scs = [float(d["score"]) for d in merged]
+        idxs = cv2.dnn.NMSBoxes(xywh, scs, float(min(scs)) * 0.99, float(nms_threshold))
+        if len(idxs) == 0:
+            return merged[:1]
+        return [merged[int(i)] for i in np.asarray(idxs).reshape(-1).tolist()]
 
 
 def _get_plate_engine() -> _PlateEngine | None:
@@ -2266,37 +2313,49 @@ def _build_plate_frame_boxes(
     id_hold_frames = max(10, int(round(fps * max(0.90, hold_sec * 1.40))))
     sel_set = set(selected_ids or set())
 
-    tracks: list[list[dict[str, Any]]] = []
-    for f_idx, dets in plate_keyframes:
-        unmatched = set(range(len(tracks)))
-        candidates: list[tuple[float, int, int]] = []
-        for di, d in enumerate(dets):
-            dcx, dcy, dw, dh = float(d["cx"]), float(d["cy"]), float(d["w"]), float(d["h"])
-            diag = max(24.0, (dw + dh) * 0.5)
-            for ti in unmatched:
-                last = tracks[ti][-1]
-                f_gap = f_idx - int(last["frame"])
-                if f_gap <= 0 or f_gap > max_gap_frames:
+    try:
+        import bytetrack_kalman as _btk
+        tracks = _btk.link_detections_bytetrack(
+            plate_keyframes,
+            fps=fps,
+            high_thresh=0.38,
+            low_thresh=0.18,
+            max_gap_frames=max_gap_frames,
+            iou_weight=0.58,
+            base_dist_mult=1.75,
+        )
+    except Exception:
+        tracks = []
+        for f_idx, dets in plate_keyframes:
+            unmatched = set(range(len(tracks)))
+            candidates: list[tuple[float, int, int]] = []
+            for di, d in enumerate(dets):
+                dcx, dcy, dw, dh = float(d["cx"]), float(d["cy"]), float(d["w"]), float(d["h"])
+                diag = max(24.0, (dw + dh) * 0.5)
+                for ti in unmatched:
+                    last = tracks[ti][-1]
+                    f_gap = f_idx - int(last["frame"])
+                    if f_gap <= 0 or f_gap > max_gap_frames:
+                        continue
+                    dist = float(np.hypot(dcx - float(last["cx"]), dcy - float(last["cy"])))
+                    ref_size = max(diag, (float(last["w"]) + float(last["h"])) * 0.5)
+                    allowed_dist = ref_size * (1.65 + 0.30 * (f_gap / max(1.0, fps * 0.15)))
+                    if dist <= allowed_dist:
+                        candidates.append((dist / ref_size, di, ti))
+            candidates.sort(key=lambda x: x[0])
+
+            matched_d: set[int] = set()
+            matched_t: set[int] = set()
+            for _, di, ti in candidates:
+                if di in matched_d or ti in matched_t:
                     continue
-                dist = float(np.hypot(dcx - float(last["cx"]), dcy - float(last["cy"])))
-                ref_size = max(diag, (float(last["w"]) + float(last["h"])) * 0.5)
-                allowed_dist = ref_size * (1.65 + 0.30 * (f_gap / max(1.0, fps * 0.15)))
-                if dist <= allowed_dist:
-                    candidates.append((dist / ref_size, di, ti))
-        candidates.sort(key=lambda x: x[0])
+                matched_d.add(di)
+                matched_t.add(ti)
+                tracks[ti].append({"frame": float(f_idx), **dets[di]})
 
-        matched_d: set[int] = set()
-        matched_t: set[int] = set()
-        for _, di, ti in candidates:
-            if di in matched_d or ti in matched_t:
-                continue
-            matched_d.add(di)
-            matched_t.add(ti)
-            tracks[ti].append({"frame": float(f_idx), **dets[di]})
-
-        for di, d in enumerate(dets):
-            if di not in matched_d:
-                tracks.append([{"frame": float(f_idx), **d}])
+            for di, d in enumerate(dets):
+                if di not in matched_d:
+                    tracks.append([{"frame": float(f_idx), **d}])
 
     # Layer 4 (Temporal Persistence): reject single-keyframe low-confidence phantom flickers
     tracks = [
@@ -2448,41 +2507,52 @@ def _build_masked_frame_boxes(
     max_gap_frames = max(16, int(round(fps * max(1.60, hold_sec * 2.5))))
     pad_edge_frames = max(2, int(round(fps * hold_sec)))
 
-    # 1. Link detections across keyframes into spatial tracks
-    # Each track node: {"frame": f_idx, "cx": cx, "cy": cy, "w": bw, "h": bh, "best_id": str|None, "best_sim": float}
-    spatial_tracks: list[list[dict[str, Any]]] = []
-    for f_idx, dets in keyframes:
-        unmatched_tracks = set(range(len(spatial_tracks)))
-        # Match nearest active track from recent frames
-        candidates: list[tuple[float, int, int]] = []
-        for di, d in enumerate(dets):
-            dcx, dcy, dw, dh = d["cx"], d["cy"], d["w"], d["h"]
-            diag = max(20.0, (dw + dh) * 0.5)
-            for ti in unmatched_tracks:
-                last = spatial_tracks[ti][-1]
-                f_gap = f_idx - last["frame"]
-                if f_gap <= 0 or f_gap > max_gap_frames:
+    # 1. Link detections across keyframes into Kalman-filtered ByteTrack trajectories
+    try:
+        import bytetrack_kalman as _btk
+        spatial_tracks = _btk.link_detections_bytetrack(
+            keyframes,
+            fps=fps,
+            high_thresh=0.42 if onnx_mode else 0.60,
+            low_thresh=0.22 if onnx_mode else 0.45,
+            max_gap_frames=max_gap_frames,
+            iou_weight=0.55,
+            base_dist_mult=1.55,
+        )
+    except Exception:
+        spatial_tracks = []
+        for f_idx, dets in keyframes:
+            unmatched_tracks = set(range(len(spatial_tracks)))
+            # Match nearest active track from recent frames
+            candidates: list[tuple[float, int, int]] = []
+            for di, d in enumerate(dets):
+                dcx, dcy, dw, dh = d["cx"], d["cy"], d["w"], d["h"]
+                diag = max(20.0, (dw + dh) * 0.5)
+                for ti in unmatched_tracks:
+                    last = spatial_tracks[ti][-1]
+                    f_gap = f_idx - last["frame"]
+                    if f_gap <= 0 or f_gap > max_gap_frames:
+                        continue
+                    dist = float(np.hypot(dcx - last["cx"], dcy - last["cy"]))
+                    ref_size = max(diag, (last["w"] + last["h"]) * 0.5)
+                    allowed_dist = ref_size * (1.45 + 0.18 * (f_gap / max(1.0, fps * 0.15)))
+                    if dist <= allowed_dist:
+                        candidates.append((dist / ref_size, di, ti))
+            candidates.sort(key=lambda x: x[0])
+
+            matched_dets: set[int] = set()
+            matched_trks: set[int] = set()
+            for _, di, ti in candidates:
+                if di in matched_dets or ti in matched_trks:
                     continue
-                dist = float(np.hypot(dcx - last["cx"], dcy - last["cy"]))
-                ref_size = max(diag, (last["w"] + last["h"]) * 0.5)
-                allowed_dist = ref_size * (1.45 + 0.18 * (f_gap / max(1.0, fps * 0.15)))
-                if dist <= allowed_dist:
-                    candidates.append((dist / ref_size, di, ti))
-        candidates.sort(key=lambda x: x[0])
+                matched_dets.add(di)
+                matched_trks.add(ti)
+                d = dets[di]
+                spatial_tracks[ti].append({"frame": f_idx, **d})
 
-        matched_dets: set[int] = set()
-        matched_trks: set[int] = set()
-        for _, di, ti in candidates:
-            if di in matched_dets or ti in matched_trks:
-                continue
-            matched_dets.add(di)
-            matched_trks.add(ti)
-            d = dets[di]
-            spatial_tracks[ti].append({"frame": f_idx, **d})
-
-        for di, d in enumerate(dets):
-            if di not in matched_dets:
-                spatial_tracks.append([{"frame": f_idx, **d}])
+            for di, d in enumerate(dets):
+                if di not in matched_dets:
+                    spatial_tracks.append([{"frame": f_idx, **d}])
 
     # 2. Classify each track observation (inheriting identity cleanly across brief head turns)
     # Layer 4 (Temporal Persistence): reject single-keyframe low-confidence phantom flickers
@@ -2870,7 +2940,7 @@ def apply_face_privacy_to_clip(
             cur_face_boxes: list[tuple[float, float, float, float]] = []
             if face_active and face_engine is not None:
                 scan_frame = cv2.resize(frame, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else frame
-                dets = face_engine.detect_and_embed(scan_frame, score_threshold=0.44, min_box_px=14)
+                dets = face_engine.detect_and_embed(scan_frame, score_threshold=0.38, min_box_px=13)
                 if dets:
                     kf_list: list[dict[str, Any]] = []
                     for d in dets:
@@ -2887,6 +2957,7 @@ def apply_face_privacy_to_clip(
                                 "cy": (by + bh * 0.5) / scale,
                                 "w": bw / scale,
                                 "h": bh / scale,
+                                "score": float(d.get("score") or 0.75),
                                 "best_id": cid,
                                 "best_sim": sim,
                             }
@@ -2894,7 +2965,7 @@ def apply_face_privacy_to_clip(
                     keyframes.append((fi, kf_list))
 
             if plate_active and plate_engine is not None:
-                raw_p_dets = plate_engine.detect(frame, conf_threshold=0.45, nms_threshold=0.45)
+                raw_p_dets = plate_engine.detect(frame, conf_threshold=0.22, nms_threshold=0.45)
                 if raw_p_dets:
                     if not face_active and face_guard_engine is not None:
                         scan_f_p = cv2.resize(frame, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else frame
@@ -3372,8 +3443,36 @@ def mask_single_rgb_frame_for_project(
             icon_id = eff_icon if eff_icon in FACE_EMOJI_CATALOG else "cool"
         boxes.append((x1, y1, x2, y2, icon_id, box_style, box_model))
 
-    if not boxes:
+    changed = False
+    if boxes:
+        _apply_roi_mask(cv2, bgr, boxes, default_style, frame_idx=0, fps=30.0, face_model=default_model)
+        changed = True
+
+    # Inherit license-plate masking into every AE still / cutout / freeze-frame / MiHu flash frame
+    if bool(cfg.get("plate_blur_enabled")):
+        try:
+            p_eng = _get_plate_engine()
+            if p_eng is not None:
+                raw_p = p_eng.detect(bgr, conf_threshold=0.26, nms_threshold=0.45)
+                if raw_p:
+                    face_xyxy = [(float(d["box"][0]) / scale, float(d["box"][1]) / scale, (float(d["box"][0]) + float(d["box"][2])) / scale, (float(d["box"][1]) + float(d["box"][3])) / scale) for d in dets]
+                    p_filt = _filter_plate_detections(cv2, bgr, raw_p, face_boxes=face_xyxy, ocr_engine=None)
+                    if p_filt:
+                        p_boxes = [
+                            (
+                                max(0, int(round(pd["cx"] - pd["w"] * 0.55))),
+                                max(0, int(round(pd["cy"] - pd["h"] * 0.60))),
+                                min(fw, int(round(pd["cx"] + pd["w"] * 0.55))),
+                                min(fh, int(round(pd["cy"] + pd["h"] * 0.60))),
+                            )
+                            for pd in p_filt
+                        ]
+                        _apply_plate_mask(cv2, bgr, p_boxes, str(cfg.get("plate_blur_style") or "pixelate"))
+                        changed = True
+        except Exception:
+            pass
+
+    if not changed:
         return rgb_img
-    _apply_roi_mask(cv2, bgr, boxes, default_style, frame_idx=0, fps=30.0, face_model=default_model)
     return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 

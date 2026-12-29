@@ -61,15 +61,33 @@ def _detect_faces_yunet(rgb_img: Any, score_thresh: float = 0.62) -> list[tuple[
         if hasattr(det, "setScoreThreshold"):
             det.setScoreThreshold(float(score_thresh))
         _, faces = det.detect(bgr)
-        if faces is None or len(faces) == 0:
-            return []
         inv = 1.0 / max(1e-6, scale)
         out: list[tuple[int, int, int, int, float]] = []
-        for f in faces:
-            fx, fy, fw, fh = int(round(f[0] * inv)), int(round(f[1] * inv)), int(round(f[2] * inv)), int(round(f[3] * inv))
-            conf = float(f[14]) if len(f) >= 15 else 0.75
-            if fw >= 18 and fh >= 18 and conf >= score_thresh:
-                out.append((fx, fy, fw, fh, conf))
+        if faces is not None and len(faces) > 0:
+            for f in faces:
+                fx, fy, fw, fh = int(round(f[0] * inv)), int(round(f[1] * inv)), int(round(f[2] * inv)), int(round(f[3] * inv))
+                conf = float(f[14]) if len(f) >= 15 else 0.75
+                if fw >= 18 and fh >= 18 and conf >= score_thresh:
+                    out.append((fx, fy, fw, fh, conf))
+        if not out and float(score_thresh) <= 0.65:
+            # Inherit backlit/HDR CLAHE luminance-boost fallback from face_privacy
+            try:
+                ycrcb = cv2.cvtColor(bgr, cv2.COLOR_BGR2YCrCb)
+                clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
+                ycrcb[:, :, 0] = clahe.apply(ycrcb[:, :, 0])
+                boosted = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
+                eff_s = max(0.34, float(score_thresh) - 0.10)
+                if hasattr(det, "setScoreThreshold"):
+                    det.setScoreThreshold(eff_s)
+                _, faces_b = det.detect(boosted)
+                if faces_b is not None and len(faces_b) > 0:
+                    for f in faces_b:
+                        fx, fy, fw, fh = int(round(f[0] * inv)), int(round(f[1] * inv)), int(round(f[2] * inv)), int(round(f[3] * inv))
+                        conf = float(f[14]) if len(f) >= 15 else 0.75
+                        if fw >= 18 and fh >= 18 and conf >= eff_s:
+                            out.append((fx, fy, fw, fh, conf))
+            except Exception:
+                pass
         return out
     except Exception:
         return None
@@ -576,6 +594,7 @@ def track_face_callout_keyframes(
         return []
 
     raw_pts: list[tuple[float, float, float]] = []
+    ae_keyframes: list[tuple[int, list[dict[str, float]]]] = []
     n_steps = max(4, min(28, int(round(float(duration_sec) * max(2, fps)))))
     cap = cv2.VideoCapture(str(abs_path))
     if not cap.isOpened():
@@ -594,28 +613,67 @@ def track_face_callout_keyframes(
             sh, sw = small.shape[:2]
             if use_yunet:
                 rgb_small = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
-                y_faces = _detect_faces_yunet(rgb_small, score_thresh=0.72)
+                y_faces = _detect_faces_yunet(rgb_small, score_thresh=0.44)
                 if not y_faces:
                     continue
-                fx, fy, fw, fh, _cf = max(y_faces, key=lambda r: int(r[2]) * int(r[3]))
-                if (float(fw) * float(fh)) / float(max(1, sw * sh)) < 0.0045:
-                    continue
+                step_dets: list[dict[str, float]] = []
+                for fx, fy, fw, fh, cf in y_faces:
+                    if (float(fw) * float(fh)) / float(max(1, sw * sh)) < 0.0040:
+                        continue
+                    step_dets.append({
+                        "t_norm": t_norm,
+                        "cx": float(fx) + float(fw) * 0.5,
+                        "cy": float(fy) + float(fh) * 0.5,
+                        "w": float(fw),
+                        "h": float(fh),
+                        "sw": float(max(1, sw)),
+                        "sh": float(max(1, sh)),
+                        "score": float(cf),
+                    })
+                if step_dets:
+                    ae_keyframes.append((i, step_dets))
             else:
                 gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
                 faces = cas.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=4, minSize=(26, 26))
                 if faces is None or len(faces) == 0:
                     continue
                 fx, fy, fw, fh = max(faces, key=lambda r: int(r[2]) * int(r[3]))
-            cx_pct = ((float(fx) + float(fw) * 0.5) / float(max(1, sw))) * 100.0
-            # Anchor callout slightly above head top
-            cy_pct = ((float(fy) + float(fh) * 0.14) / float(max(1, sh))) * 100.0
-            cx_pct = max(14.0, min(86.0, cx_pct))
-            cy_pct = max(14.0, min(78.0, cy_pct))
-            raw_pts.append((t_norm, cx_pct, cy_pct))
+                cx_pct = max(14.0, min(86.0, ((float(fx) + float(fw) * 0.5) / float(max(1, sw))) * 100.0))
+                cy_pct = max(14.0, min(78.0, ((float(fy) + float(fh) * 0.14) / float(max(1, sh))) * 100.0))
+                raw_pts.append((t_norm, cx_pct, cy_pct))
     except Exception:
         return []
     finally:
         cap.release()
+
+    # Inherit MIT ByteTrack + Kalman Filter for rock-solid primary-subject lock
+    if use_yunet and ae_keyframes:
+        try:
+            import bytetrack_kalman as _btk
+            bt_tracks = _btk.link_detections_bytetrack(
+                ae_keyframes,
+                fps=float(max(2, fps)),
+                high_thresh=0.58,
+                low_thresh=0.34,
+                max_gap_frames=max(4, int(round(max(2, fps) * 0.8))),
+                iou_weight=0.55,
+                base_dist_mult=1.65,
+            )
+            if bt_tracks:
+                best_trk = max(
+                    bt_tracks,
+                    key=lambda trk: (len(trk), sum(float(n["w"]) * float(n["h"]) for n in trk) / max(1, len(trk))),
+                )
+                for n in best_trk:
+                    cx_pct = max(14.0, min(86.0, (float(n["cx"]) / float(n["sw"])) * 100.0))
+                    cy_pct = max(14.0, min(78.0, ((float(n["cy"]) - float(n["h"]) * 0.36) / float(n["sh"])) * 100.0))
+                    raw_pts.append((float(n["t_norm"]), cx_pct, cy_pct))
+        except Exception:
+            for _, dets in ae_keyframes:
+                best_d = max(dets, key=lambda d: float(d["w"]) * float(d["h"]))
+                cx_pct = max(14.0, min(86.0, (float(best_d["cx"]) / float(best_d["sw"])) * 100.0))
+                cy_pct = max(14.0, min(78.0, ((float(best_d["cy"]) - float(best_d["h"]) * 0.36) / float(best_d["sh"])) * 100.0))
+                raw_pts.append((float(best_d["t_norm"]), cx_pct, cy_pct))
 
     req_min = max(min_detections, int(n_steps * 0.55)) if use_yunet else max(1, min_detections)
     if len(raw_pts) < req_min:
