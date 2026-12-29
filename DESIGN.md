@@ -94,7 +94,8 @@ Trước khi sửa giao diện, chọn thành phần đang chạy có cùng vai 
 
 - Trình duyệt PC thông thường không chịu bất kỳ thay đổi bố cục nào (`#pwa-bottom-nav` mặc định `display: none`).
 - Chỉ khi mở từ Màn hình chính điện thoại (`display-mode: standalone` hoặc class `html.pwa-standalone` trên iOS Safari) ở `max-width: 767px`:
-  - Thanh chắn `#pwa-status-bar-shield` nền `#09090b` (đồng bộ `<meta name="theme-color" content="#09090b">` và `manifest.webmanifest`) cao `var(--pwa-sat)` giữ vùng Dynamic Island/đồng hồ liền mạch.
+  - Thanh chắn `#pwa-status-bar-shield`, `body > header` và dải tab `.mobile-scroll-row` đều đồng nhất nền `#09090b` (tắt `backdrop-filter` trên header ở standalone mobile để loại bỏ đường phân cách lệch màu dưới Dynamic Island).
+  - Trong `#auto-pipeline-modal`, cung cấp nút 1 chạm `#auto-fx-tier` (`minimal` / `balanced` / `viral`) đồng bộ các trường mật độ hiệu ứng mà không xóa bất kỳ ID cũ nào.
   - Thanh tab ngang `.mobile-scroll-row` có mặt nạ mờ cạnh phải + `scroll-snap-type: x proximity` để không bị cắt gãy chữ thô trên iPhone.
   - Áp đồng bộ vùng an toàn (`--pwa-sat`, `--pwa-sab`, `--pwa-sal`, `--pwa-sar`) và `max-height: calc(100dvh - var(--pwa-sat) - var(--pwa-sab) - 1rem)` cho **toàn bộ** `.fixed.inset-0` modal và `dialog[open]` để header/footer không bị che bởi Dynamic Island hay thanh Home.
   - Hiện thanh điều hướng đáy 5 nút nền `#09090b/96` đồng bộ màu nhấn **emerald** cho cả nút chính và trạng thái active (`min-height: 48px`: Nguyên liệu, Kịch bản, Tạo Auto, Kho Video, Làm mới) kèm đệm `var(--pwa-sab)` và nâng `#toast-box` lên trên thanh đáy.

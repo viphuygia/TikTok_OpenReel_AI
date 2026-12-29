@@ -156,7 +156,14 @@
       }
       html.pwa-standalone, html.pwa-standalone body { overscroll-behavior-y: contain; }
       html.pwa-standalone body { padding-bottom: calc(4.75rem + var(--pwa-sab)); }
-      html.pwa-standalone body > header { padding-top: calc(var(--pwa-sat) + 0.25rem); }
+      html.pwa-standalone body > header {
+        padding-top: calc(var(--pwa-sat) + 0.25rem);
+        background: #09090b !important;
+        border-bottom-color: rgba(39, 39, 47, 0.35) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+      html.pwa-standalone body > header .mobile-scroll-row { background: #09090b !important; overflow-x: auto !important; }
       html.pwa-standalone #pwa-status-bar-shield {
         display: block; position: fixed; top: 0; left: 0; right: 0;
         height: var(--pwa-sat); background: #09090b; z-index: 80; pointer-events: none;
@@ -220,7 +227,14 @@
       }
       html, body { overscroll-behavior-y: contain; }
       body { padding-bottom: calc(4.75rem + var(--pwa-sab)); }
-      body > header { padding-top: calc(var(--pwa-sat) + 0.25rem); }
+      body > header {
+        padding-top: calc(var(--pwa-sat) + 0.25rem);
+        background: #09090b !important;
+        border-bottom-color: rgba(39, 39, 47, 0.35) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+      body > header .mobile-scroll-row { background: #09090b !important; overflow-x: auto !important; }
       #pwa-status-bar-shield {
         display: block; position: fixed; top: 0; left: 0; right: 0;
         height: var(--pwa-sat); background: #09090b; z-index: 80; pointer-events: none;
@@ -1423,6 +1437,15 @@
                 </details>
               </div>
             </div>
+          </div>
+          <div class="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <label for="auto-fx-tier" class="text-[11px] font-semibold text-emerald-200 shrink-0">⚡ Mức Hiệu Ứng Tổng (1 chạm)</label>
+            <select id="auto-fx-tier" onchange="applyAutoFxTier(this.value)" class="min-h-10 sm:min-h-0 rounded-lg bg-zinc-950 border border-emerald-500/40 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100">
+              <option value="custom">— Tùy chỉnh chi tiết —</option>
+              <option value="minimal">🌿 Tối giản (Sạch · Nhẹ)</option>
+              <option value="balanced">⚖️ Cân bằng (Đẹp · Vừa đủ)</option>
+              <option value="viral">🔥 Bùng nổ AE-Meme (Đầy đủ hiệu ứng)</option>
+            </select>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
             <div id="wrap-auto-sfx" class="min-w-0">
@@ -13115,6 +13138,41 @@
       setVal('plate-blur-style', cfg.plate_blur_style || 'pixelate');
       state.currentPlateBlurIds = Array.isArray(cfg.plate_blur_ids) ? [...cfg.plate_blur_ids] : [];
       toggleFaceBlurPanel(true);
+    }
+
+    function applyAutoFxTier(tier) {
+      const setV = (id, val, isChk = false) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (isChk) el.checked = !!val;
+        else el.value = String(val);
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      if (tier === 'minimal') {
+        setV('auto-sticker-density', 'off');
+        setV('auto-sticker-reactions', 'off');
+        setV('auto-raw-speech-pops', 'off');
+        setV('auto-transition-level', 'gentle');
+        setV('auto-icon-density', 'minimal');
+        setV('chk-enable-extra-overlays', false, true);
+        setV('chk-enable-channel-hud', false, true);
+      } else if (tier === 'balanced') {
+        setV('auto-sticker-density', 'normal');
+        setV('auto-sticker-reactions', 'reaction');
+        setV('auto-raw-speech-pops', 'auto');
+        setV('auto-transition-level', 'balanced');
+        setV('auto-icon-density', 'balanced');
+        setV('chk-enable-extra-overlays', false, true);
+        setV('chk-enable-channel-hud', false, true);
+      } else if (tier === 'viral') {
+        setV('auto-sticker-density', 'meme');
+        setV('auto-sticker-reactions', 'auto');
+        setV('auto-raw-speech-pops', 'rich');
+        setV('auto-transition-level', 'energetic');
+        setV('auto-icon-density', 'expressive');
+        setV('chk-enable-extra-overlays', true, true);
+        setV('chk-enable-channel-hud', false, true);
+      }
     }
 
     function applyViral60sHookPreset() {

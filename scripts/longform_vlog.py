@@ -9300,13 +9300,118 @@ def render_vlog_remotion_overlays(
             pass
         return entry_arg
 
-    def _render_one(
+    _batch_queue: list[dict[str, Any]] = []
+    _batch_script = DIR_REMOTION / "scripts" / "batch_render.mjs"
+    _use_batch_renderer = bool(_batch_script.is_file() and shutil.which("node"))
+
+    def _render_remotion_batch(jobs: list[dict[str, Any]]) -> dict[str, bool]:
+        """Render queued Remotion overlays using ONE persistent Chromium browser instance."""
+        nonlocal entry_arg
+        if not jobs or not _use_batch_renderer:
+            return {}
+        if entry_arg is None:
+            entry_arg = bundle_entry()
+        node_bin = shutil.which("node") or "node"
+        rem_limits = {}
+        try:
+            from resource_governor import get_effective_limits as _rg_limits
+            rem_limits = _rg_limits(is_nvenc=False)
+        except Exception:
+            try:
+                from scripts.resource_governor import get_effective_limits as _rg_limits
+                rem_limits = _rg_limits(is_nvenc=False)
+            except Exception:
+                pass
+        rem_conc = int(rem_limits.get("remotion_concurrency") or 2)
+        if resource_cb:
+            resource_cb(stage="Remotion · batch GPU/CPU", mode=rem_limits.get("effective_mode"), workers=rem_conc, encoder="VP9")
+        manifest_path = out_dir / "_remotion_batch_manifest.json"
+        manifest = {
+            "serveUrl": str(entry_arg),
+            "browserExecutable": browser_exe or None,
+            "concurrency": rem_conc,
+            "jobs": [
+                {
+                    "id": j["comp_id"],
+                    "output": str(j["out_webm"]),
+                    "props": j["props_dict"],
+                    "scale": remotion_scale or None,
+                    "gl": "angle" if j["comp_id"] == "VlogAe3DPropBadge" else None,
+                }
+                for j in jobs
+            ],
+        }
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        ok_map: dict[str, bool] = {}
+        try:
+            proc = _run_cancellable_subprocess(
+                [node_bin, str(_batch_script), str(manifest_path)],
+                cancel_event=cancel_event,
+                cwd=str(DIR_REMOTION),
+                timeout=max(300, len(jobs) * 45),
+            )
+            for line in ((proc.stdout or "") + "\n" + (proc.stderr or "")).splitlines():
+                if line.startswith("BATCH_RESULT:"):
+                    try:
+                        parsed = json.loads(line[len("BATCH_RESULT:"):])
+                        for item in parsed.get("results") or []:
+                            if item.get("output"):
+                                ok_map[str(item["output"])] = bool(item.get("ok"))
+                    except Exception:
+                        pass
+            print(f"[Remotion Batch v96] {sum(1 for v in ok_map.values() if v)}/{len(jobs)} overlays rendered in 1 browser session.", flush=True)
+        except Exception as exc:
+            if "PIPELINE_CANCELLED" in str(exc):
+                raise
+            print(f"[Remotion Batch v96 WARN] fallback to per-overlay render ({exc})", flush=True)
+        finally:
+            manifest_path.unlink(missing_ok=True)
+        return ok_map
+
+    def _flush_batch_queue() -> None:
+        if not _batch_queue:
+            return
+        pending = list(_batch_queue)
+        _batch_queue.clear()
+        if len(pending) >= 2 and _use_batch_renderer:
+            _render_remotion_batch(pending)
+        # Reconcile results & fallback to single npx render for any missed overlay
+        for j in pending:
+            out_webm = j["out_webm"]
+            if out_webm.exists() and out_webm.stat().st_size > 600:
+                continue
+            _render_one_immediate(
+                j["comp_id"], j["props_dict"], j["filename"],
+                j["start_sec"], j["dur_sec"], j["loop_windows"], append_entry=False,
+            )
+        overlays[:] = [ov for ov in overlays if Path(ov["path"]).exists() and Path(ov["path"]).stat().st_size > 600]
+
+    def _cleanup_stale_remotion_tmp() -> None:
+        """Prune stale temporary overlay/cache folders (>12h/_ae_popouts_tmp, >24h/_render_resume_cache)."""
+        try:
+            now_ts = time.time()
+            tmp_root = DIR_REMOTION / "public" / "_ae_popouts_tmp"
+            if tmp_root.is_dir():
+                for child in tmp_root.iterdir():
+                    if child.is_dir() and (now_ts - child.stat().st_mtime) > 12 * 3600:
+                        shutil.rmtree(child, ignore_errors=True)
+            proj_parent = out_dir.parent.parent.parent if out_dir.parent.parent.parent.is_dir() else None
+            if proj_parent and proj_parent.name == "projects":
+                for rc in proj_parent.glob("*/04_workspace/_render_resume_cache"):
+                    if rc.is_dir() and (now_ts - rc.stat().st_mtime) > 24 * 3600:
+                        shutil.rmtree(rc, ignore_errors=True)
+        except Exception:
+            pass
+
+    def _render_one_immediate(
         comp_id: str,
         props_dict: dict[str, Any],
         filename: str,
         start_sec: float,
         dur_sec: float = 4.0,
         loop_windows: list[list[float]] | None = None,
+        *,
+        append_entry: bool = True,
     ) -> None:
         nonlocal entry_arg
         props_file = out_dir / f"{Path(filename).stem}_props.json"
@@ -9316,14 +9421,15 @@ def render_vlog_remotion_overlays(
         props_json = json.dumps(props_dict, ensure_ascii=False)
         if (out_webm.exists() and out_webm.stat().st_size > 600 and props_file.is_file()
                 and props_file.read_bytes() == props_json.encode("utf-8")):
-            ov_entry: dict[str, Any] = {
-                "path": out_webm,
-                "start_sec": round(max(0.0, start_sec), 2),
-                "duration_sec": round(max(0.5, dur_sec), 2),
-            }
-            if loop_windows:
-                ov_entry["loop_windows"] = loop_windows
-            overlays.append(ov_entry)
+            if append_entry:
+                ov_entry: dict[str, Any] = {
+                    "path": out_webm,
+                    "start_sec": round(max(0.0, start_sec), 2),
+                    "duration_sec": round(max(0.5, dur_sec), 2),
+                }
+                if loop_windows:
+                    ov_entry["loop_windows"] = loop_windows
+                overlays.append(ov_entry)
             return
         if entry_arg is None:
             entry_arg = bundle_entry()
@@ -9374,14 +9480,15 @@ def render_vlog_remotion_overlays(
             )
             if proc.returncode == 0 and part_webm.exists() and part_webm.stat().st_size > 600:
                 os.replace(str(part_webm), str(out_webm))
-                ov_entry_new: dict[str, Any] = {
-                    "path": out_webm,
-                    "start_sec": round(max(0.0, start_sec), 2),
-                    "duration_sec": round(max(0.5, dur_sec), 2),
-                }
-                if loop_windows:
-                    ov_entry_new["loop_windows"] = loop_windows
-                overlays.append(ov_entry_new)
+                if append_entry:
+                    ov_entry_new: dict[str, Any] = {
+                        "path": out_webm,
+                        "start_sec": round(max(0.0, start_sec), 2),
+                        "duration_sec": round(max(0.5, dur_sec), 2),
+                    }
+                    if loop_windows:
+                        ov_entry_new["loop_windows"] = loop_windows
+                    overlays.append(ov_entry_new)
             else:
                 part_webm.unlink(missing_ok=True)
                 err_tail = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[-300:]
@@ -9391,6 +9498,46 @@ def render_vlog_remotion_overlays(
             if "PIPELINE_CANCELLED" in str(exc):
                 raise
             print(f"[LongForm Remotion] Skip {comp_id} ({exc})")
+
+    def _render_one(
+        comp_id: str,
+        props_dict: dict[str, Any],
+        filename: str,
+        start_sec: float,
+        dur_sec: float = 4.0,
+        loop_windows: list[list[float]] | None = None,
+    ) -> None:
+        if dur_sec <= 0 or start_sec + dur_sec <= 0:
+            return
+        if not _use_batch_renderer:
+            _render_one_immediate(comp_id, props_dict, filename, start_sec, dur_sec, loop_windows)
+            return
+        props_file = out_dir / f"{Path(filename).stem}_props.json"
+        out_webm = out_dir / filename
+        props_json = json.dumps(props_dict, ensure_ascii=False)
+        ov_entry: dict[str, Any] = {
+            "path": out_webm,
+            "start_sec": round(max(0.0, start_sec), 2),
+            "duration_sec": round(max(0.5, dur_sec), 2),
+        }
+        if loop_windows:
+            ov_entry["loop_windows"] = loop_windows
+        if (out_webm.exists() and out_webm.stat().st_size > 600 and props_file.is_file()
+                and props_file.read_bytes() == props_json.encode("utf-8")):
+            overlays.append(ov_entry)
+            return
+        out_webm.unlink(missing_ok=True)
+        props_file.write_text(props_json, encoding="utf-8")
+        overlays.append(ov_entry)
+        _batch_queue.append({
+            "comp_id": comp_id,
+            "props_dict": props_dict,
+            "filename": filename,
+            "out_webm": out_webm,
+            "start_sec": start_sec,
+            "dur_sec": dur_sec,
+            "loop_windows": loop_windows,
+        })
 
     # 1. Intro Card & Boxless Aesthetic Overview Hook Title
     ov_win_plan = plan.get("overview_window")
@@ -11725,6 +11872,8 @@ def render_vlog_remotion_overlays(
                     },
                     f"speaker_pop_{evt_moment_style}_{file_key}.webm", event["start_sec"], duration,
                 )
+            _flush_batch_queue()
+            _cleanup_stale_remotion_tmp()
             return overlays
 
         wins_a = _merge_speaker_slot_windows(speaker_windows, 0, total_dur)
@@ -11791,6 +11940,8 @@ def render_vlog_remotion_overlays(
                 loop_windows=wins_b,
             )
 
+    _flush_batch_queue()
+    _cleanup_stale_remotion_tmp()
     return overlays
 
 

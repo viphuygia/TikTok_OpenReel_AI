@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
@@ -81,6 +82,7 @@ def align_narration_to_frames(
     failed = False
     ordered = sorted(sampled)
     with tempfile.TemporaryDirectory(prefix="vlog-narration-frames-", dir=preview_parent) as tmp:
+        batches = []
         for offset in range(0, len(ordered), 2):
             check_cancelled()
             chapter_ids = ordered[offset:offset + 2]
@@ -125,17 +127,31 @@ def align_narration_to_frames(
                 + ("Các câu trong context_only chỉ để đọc mạch kể. Chỉ trả lời cho các mã dòng trong chapters.\n" if context else "")
                 + json.dumps(prompt_data, ensure_ascii=False)
             )
+            batches.append((chapter_ids, visible_chapters, by_line, evidence, prompt, tuple(images)))
+
+        def _exec_batch(b_item):
+            _prompt, _imgs = b_item[4], b_item[5]
             try:
-                result = call_vision(prompt, tuple(images))
-                check_cancelled()
-                if int(result.get("image_count") or 0) < 1:
+                res = call_vision(_prompt, _imgs)
+                if int(res.get("image_count") or 0) < 1:
                     raise ValueError("AI did not confirm image input")
-                raw = str(result.get("response") or "").strip()
+                raw = str(res.get("response") or "").strip()
                 data = json.loads(raw.removeprefix("```json").removesuffix("```").strip())
                 if not isinstance(data, dict) or not isinstance(data.get("lines"), list):
                     raise ValueError("Invalid narration alignment response")
-            except Exception:
-                check_cancelled()
+                return data, None
+            except Exception as exc:
+                return None, exc
+
+        if len(batches) >= 2:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                batch_results = list(pool.map(_exec_batch, batches))
+        else:
+            batch_results = [_exec_batch(b) for b in batches]
+        check_cancelled()
+
+        for (chapter_ids, visible_chapters, by_line, evidence, _, _), (data, err) in zip(batches, batch_results):
+            if err is not None or data is None:
                 failed = True
                 if positions is not None:
                     continue

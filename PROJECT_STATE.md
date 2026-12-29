@@ -15,7 +15,16 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Pillarbox ROI + Bộ Lọc Nền Mờ + Hook/Voice Snap (`cue_version: 95`)**: Chặn hoàn toàn che mặt/emoji lọt vào viền mờ pillarbox `16:9` (`active_roi_norm`) và lọc bỏ mặt nền mờ/nhỏ (`lap_var < 28`, `min_dim < max(26, 3.5%)`, `score < 0.58`) trong `blur_all` nhưng vẫn giữ chặt nhân vật đã chọn; nâng ngưỡng lấp mật độ thoại `_expand_underdense_script()` `0.82 → 0.90`, nén `min_gap` `0.20 → 0.13s`, đẩy năng lượng giọng mở màn Ch0/Ch1L1 & ưu tiên model nữ tinh tế `pixar_girl_chic`.
+> **Cập nhật lần cuối:** 2026-12-29 · **Tăng Tốc Batch Remotion + Song Song Alignment + Tinh Giảm Modal + PWA Header Đồng Màu (`cue_version: 96`)**: Tạo `remotion_studio/scripts/batch_render.mjs` tái dùng 1 trình duyệt Chromium duy nhất cho toàn bộ overlay (bỏ ~50 lần cold-start), tự dọn rác `_ae_popouts_tmp`/>12h & `_render_resume_cache`/>24h; chạy song song `ThreadPoolExecutor(max_workers=2)` cho các lô `Căn lời theo cảnh` ở Bước 2; thêm `#auto-fx-tier` 1 chạm trong `#auto-pipeline-modal` (giữ nguyên toàn bộ ID cũ); đồng bộ `body > header`, `#pwa-status-bar-shield` và dải tab `.mobile-scroll-row` về cùng nền `#09090b` (0% ảnh hưởng PC).
+
+---
+
+## Batch Remotion, Song Song Alignment, Tinh Giảm UI & PWA Header (`cue_version: 96`)
+
+- `remotion_studio/scripts/batch_render.mjs` & `scripts/longform_vlog.py`: render hàng loạt overlay trong 1 phiên Chromium (`openBrowser` + `renderMedia`, tách riêng nhóm `--gl=angle` cho `VlogAe3DPropBadge`), tự fallback về `npx remotion render` nếu overlay nào hụt; tự dọn cache cũ `_ae_popouts_tmp` (>12h) và `_render_resume_cache` (>24h).
+- `scripts/narration_alignment.py`: chạy song song `ThreadPoolExecutor(max_workers=2)` cho các lô `call_vision` khi có ≥2 lô chương.
+- `scripts/webapp/static/index.html` & `DESIGN.md`: thêm `#auto-fx-tier` (`minimal` / `balanced` / `viral`) & `applyAutoFxTier()`; đồng màu liền mạch `#09090b` cho header + thanh tab PWA standalone (xóa đường phân cách dưới Dynamic Island, 0% tác động PC).
+- `scripts/webapp/app.py` & `scripts/test_pipeline_smoke.py`: tăng `cue_version: 95 → 96` & thêm `test_v96_batch_remotion_parallel_align_pwa_header_and_fx_tier`.
 
 ---
 
