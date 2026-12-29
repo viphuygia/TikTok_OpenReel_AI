@@ -194,29 +194,43 @@
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
-        background: rgba(9, 9, 11, 0.96);
-        backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-        border-top: 1px solid rgba(39, 39, 47, 0.95);
-        padding: .35rem .3rem calc(.35rem + var(--pwa-sab));
-        gap: .2rem;
+        background: rgba(9, 9, 11, 0.88);
+        backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        padding: .3rem .4rem calc(.35rem + var(--pwa-sab));
+        gap: 0;
+        align-items: center;
       }
       #pwa-bottom-nav .pwa-nav-btn {
-        min-height: 48px; border-radius: .75rem; padding: .25rem .15rem;
-        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .125rem;
-        font-size: 10px; font-weight: 600; color: #a1a1aa; background: transparent; border: 1px solid transparent;
-        transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
+        position: relative;
+        min-height: 50px; border-radius: .65rem; padding: .35rem .15rem .25rem;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .22rem;
+        font-size: 10px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.1;
+        color: #71717a; background: transparent; border: none;
+        transition: color 160ms ease, opacity 160ms ease, transform 120ms ease;
         -webkit-tap-highlight-color: transparent;
       }
-      #pwa-bottom-nav .pwa-nav-btn:active { transform: scale(0.95); }
+      #pwa-bottom-nav .pwa-nav-btn:active { transform: scale(0.92); opacity: 0.8; }
+      #pwa-bottom-nav .pwa-nav-btn svg { width: 20px; height: 20px; flex-shrink: 0; }
       #pwa-bottom-nav .pwa-nav-btn.active {
-        color: #fafafa; background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.38);
+        color: #fafafa; background: transparent;
+      }
+      #pwa-bottom-nav .pwa-nav-btn.active svg { color: #34d399; }
+      #pwa-bottom-nav .pwa-nav-btn.active::before {
+        content: ""; position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+        width: 18px; height: 2.5px; border-radius: 9999px; background: #10b981;
       }
       #pwa-bottom-nav .pwa-nav-btn.pwa-nav-primary {
-        color: #ecfdf5; background: linear-gradient(135deg, #059669, #14b8a6);
-        border-color: rgba(52, 211, 153, 0.35);
-        box-shadow: 0 4px 14px rgba(16, 185, 129, 0.28);
+        color: #a7f3d0; background: transparent; border: none; box-shadow: none; padding-top: .2rem;
       }
-      #pwa-bottom-nav .pwa-nav-icon { font-size: 17px; line-height: 1; }
+      #pwa-bottom-nav .pwa-nav-fab {
+        width: 40px; height: 28px; border-radius: 9999px;
+        display: inline-flex; align-items: center; justify-content: center;
+        background: linear-gradient(135deg, #10b981, #0d9488);
+        color: #ffffff;
+        box-shadow: 0 2px 12px rgba(16, 185, 129, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+      }
+      #pwa-bottom-nav .pwa-nav-fab svg { width: 17px; height: 17px; color: #ffffff; }
     }
     @media (display-mode: standalone) and (max-width: 767px) {
       :root {
@@ -258,11 +272,12 @@
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
-        background: rgba(9, 9, 11, 0.96);
-        backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-        border-top: 1px solid rgba(39, 39, 47, 0.95);
-        padding: .35rem .3rem calc(.35rem + var(--pwa-sab));
-        gap: .2rem;
+        background: rgba(9, 9, 11, 0.88);
+        backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        padding: .3rem .4rem calc(.35rem + var(--pwa-sab));
+        gap: 0;
+        align-items: center;
       }
     }
   </style>
@@ -23837,19 +23852,24 @@
   <!-- Mobile PWA Standalone Bottom Navigation (hidden on PC browsers) -->
   <nav id="pwa-bottom-nav" aria-label="Điều hướng nhanh điện thoại">
     <button type="button" class="pwa-nav-btn active" data-pwa-tab="tab1" onclick="switchTab('tab1')">
-      <span class="pwa-nav-icon">📁</span><span>Nguyên liệu</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+      <span>Nguyên liệu</span>
     </button>
     <button type="button" class="pwa-nav-btn" data-pwa-tab="tab4" onclick="switchTab('tab4')">
-      <span class="pwa-nav-icon">✨</span><span>Kịch bản</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
+      <span>Kịch bản</span>
     </button>
-    <button type="button" class="pwa-nav-btn pwa-nav-primary" onclick="openAutoPipelineModal()">
-      <span class="pwa-nav-icon">🚀</span><span>Tạo Auto</span>
+    <button type="button" class="pwa-nav-btn pwa-nav-primary" onclick="openAutoPipelineModal()" aria-label="Tạo Video Auto">
+      <span class="pwa-nav-fab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></span>
+      <span>Tạo Auto</span>
     </button>
     <button type="button" class="pwa-nav-btn" data-pwa-tab="tab6" onclick="switchTab('tab6')">
-      <span class="pwa-nav-icon">🎬</span><span>Kho Video</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3V9Z"/></svg>
+      <span>Kho Video</span>
     </button>
     <button type="button" class="pwa-nav-btn" onclick="pwaQuickRefresh()">
-      <span class="pwa-nav-icon">↻</span><span>Làm mới</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      <span>Làm mới</span>
     </button>
   </nav>
   <script>
