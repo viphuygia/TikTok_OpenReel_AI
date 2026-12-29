@@ -10869,13 +10869,19 @@ def render_vlog_remotion_overlays(
             # so legacy AE cutout loops NEVER starve them of timeline slots!
             try:
                 if _want_mid_ae and caption_sentences and total_dur >= 24.0:
+                    import random as _rand_typo
                     _typo_variants = ("stacked_script", "script_editorial", "minimal_pop")
-                    _typo_max = 3 if total_dur >= 60.0 else 2
-                    _typo_windows = (
-                        [(0.10, 0.34, 0.20), (0.36, 0.62, 0.49), (0.64, 0.90, 0.76)]
-                        if _typo_max == 3
-                        else [(0.14, 0.44, 0.24), (0.48, 0.84, 0.62)]
-                    )
+                    _typo_max = 4 if total_dur >= 75.0 else (3 if total_dur >= 60.0 else 2)
+                    if _typo_max == 4:
+                        _typo_windows = [(0.08, 0.26, 0.16), (0.28, 0.48, 0.37), (0.50, 0.70, 0.59), (0.72, 0.91, 0.80)]
+                    elif _typo_max == 3:
+                        _typo_windows = [(0.10, 0.34, 0.20), (0.36, 0.62, 0.49), (0.64, 0.90, 0.76)]
+                    else:
+                        _typo_windows = [(0.14, 0.44, 0.24), (0.48, 0.84, 0.62)]
+                    # Prefer non-center safe presets first so consecutive kinetic titles jump dynamically
+                    _non_center_pos = ["upper_right", "mid_left", "upper_left", "mid_right", "top_center"]
+                    _rand_typo.shuffle(_non_center_pos)
+                    _typo_positions = _non_center_pos + ["center"]
                     _scored_caps: list[tuple[float, float, float, str]] = []
                     for _cs in caption_sentences:
                         if not isinstance(_cs, (list, tuple)) or len(_cs) < 3:
@@ -10959,6 +10965,7 @@ def render_vlog_remotion_overlays(
                             _scr_w = _top_t
                             _bot_l = ""
                         _b_len = len(overlays)
+                        _pos_preset = _typo_positions[_typo_subs_rendered % len(_typo_positions)]
                         _render_one(
                             "VlogAeTypoKineticSub",
                             {
@@ -10966,10 +10973,11 @@ def render_vlog_remotion_overlays(
                                 "scriptWord": _scr_w[:20],
                                 "bottomLine": _bot_l[:44],
                                 "variant": _var_t,
+                                "positionPreset": _pos_preset,
                                 "accentColor": accent_color or "#FACC15",
                                 "durationSec": _t_dur,
                                 "width": ov_w, "height": ov_h,
-                                "aspectRatio": aspect_ratio, "ui_v": 2,
+                                "aspectRatio": aspect_ratio, "ui_v": 3,
                             },
                             f"ae_typo_v2_{_typo_subs_rendered + 1:02d}.webm", _picked_t, _t_dur,
                         )

@@ -2590,6 +2590,9 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("Oswald", typo_src)
         self.assertIn("VlogAeTypoKineticSub", lf_src)
         self.assertIn("[AE Motion v94]", lf_src)
+        self.assertIn("positionPreset", typo_src)
+        self.assertIn('"positionPreset": _pos_preset', lf_src)
+        self.assertIn('"aspectRatio": aspect_ratio, "ui_v": 3', lf_src)
 
     def test_v93_story_logic_spine_luxury_cover_and_mihu_toggle(self) -> None:
         root_dir = SCRIPTS_DIR.parent

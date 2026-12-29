@@ -439,6 +439,7 @@ export type VlogAeTypoKineticSubProps = {
   scriptWord?: string;
   bottomLine?: string;
   variant?: 'stacked_script' | 'script_editorial' | 'minimal_pop';
+  positionPreset?: 'center' | 'upper_left' | 'upper_right' | 'mid_left' | 'mid_right' | 'top_center';
   accentColor?: string;
   durationSec?: number;
   width?: number;

@@ -22,6 +22,7 @@ export const VlogAeTypoKineticSub: React.FC<VlogAeTypoKineticSubProps> = ({
   scriptWord = 'diễn đâu',
   bottomLine = '',
   variant = 'stacked_script',
+  positionPreset = 'center',
   accentColor = '#FACC15',
   aspectRatio = '9:16',
 }) => {
@@ -43,24 +44,80 @@ export const VlogAeTypoKineticSub: React.FC<VlogAeTypoKineticSubProps> = ({
   const line1 = topWords.slice(0, Math.ceil(topWords.length / 2)).join(' ').toUpperCase();
   const line2 = topWords.slice(Math.ceil(topWords.length / 2)).join(' ').toUpperCase();
 
-  // Position cleanly in the mid-lower visual zone (above regular subtitles)
+  // Safe editorial placement presets (never overlap subtitles or speaker badges)
+  const getPlacementStyle = (preset: string, defaultBottom: string): React.CSSProperties => {
+    switch (preset) {
+      case 'upper_left':
+        return {
+          position: 'absolute',
+          top: isPortrait ? '16%' : '14%',
+          left: isPortrait ? '7%' : '6%',
+          maxWidth: isPortrait ? '72%' : '56%',
+          alignItems: 'flex-start',
+          textAlign: 'left',
+        };
+      case 'upper_right':
+        return {
+          position: 'absolute',
+          top: isPortrait ? '16%' : '14%',
+          right: isPortrait ? '7%' : '6%',
+          maxWidth: isPortrait ? '72%' : '56%',
+          alignItems: 'flex-end',
+          textAlign: 'right',
+        };
+      case 'mid_left':
+        return {
+          position: 'absolute',
+          bottom: isPortrait ? '35%' : '30%',
+          left: isPortrait ? '7%' : '6%',
+          maxWidth: isPortrait ? '74%' : '58%',
+          alignItems: 'flex-start',
+          textAlign: 'left',
+        };
+      case 'mid_right':
+        return {
+          position: 'absolute',
+          bottom: isPortrait ? '35%' : '30%',
+          right: isPortrait ? '7%' : '6%',
+          maxWidth: isPortrait ? '74%' : '58%',
+          alignItems: 'flex-end',
+          textAlign: 'right',
+        };
+      case 'top_center':
+        return {
+          position: 'absolute',
+          top: isPortrait ? '15%' : '14%',
+          left: '6%',
+          right: '6%',
+          alignItems: 'center',
+          textAlign: 'center',
+        };
+      default:
+        return {
+          position: 'absolute',
+          left: '6%',
+          right: '6%',
+          bottom: defaultBottom,
+          alignItems: 'center',
+          textAlign: 'center',
+        };
+    }
+  };
+
   const containerBottom = isPortrait ? '24%' : '20%';
+  const placementStyle = getPlacementStyle(positionPreset, containerBottom);
+  const minimalPlacementStyle = getPlacementStyle(positionPreset, isPortrait ? '28%' : '24%');
 
   if (variant === 'script_editorial') {
     return (
       <AbsoluteFill style={{ background: 'transparent', pointerEvents: 'none' }}>
         <div
           style={{
-            position: 'absolute',
-            left: '6%',
-            right: '6%',
-            bottom: containerBottom,
+            ...placementStyle,
             opacity: containerOpacity,
             transform: `translateY(${exitY}px)`,
             display: 'flex',
             flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
           }}
         >
           <div
@@ -109,16 +166,11 @@ export const VlogAeTypoKineticSub: React.FC<VlogAeTypoKineticSubProps> = ({
       <AbsoluteFill style={{ background: 'transparent', pointerEvents: 'none' }}>
         <div
           style={{
-            position: 'absolute',
-            left: '8%',
-            right: '8%',
-            bottom: isPortrait ? '28%' : '24%',
+            ...minimalPlacementStyle,
             opacity: containerOpacity,
             transform: `translateY(${exitY}px) scale(${0.78 + enterTop * 0.22})`,
             display: 'flex',
             flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
           }}
         >
           <div
@@ -153,16 +205,11 @@ export const VlogAeTypoKineticSub: React.FC<VlogAeTypoKineticSubProps> = ({
     <AbsoluteFill style={{ background: 'transparent', pointerEvents: 'none' }}>
       <div
         style={{
-          position: 'absolute',
-          left: '6%',
-          right: '6%',
-          bottom: containerBottom,
+          ...placementStyle,
           opacity: containerOpacity,
           transform: `translateY(${exitY}px)`,
           display: 'flex',
           flexDirection: 'column',
-          alignItems: 'center',
-          textAlign: 'center',
         }}
       >
         {line1 ? (
