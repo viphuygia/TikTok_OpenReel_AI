@@ -5526,6 +5526,9 @@ def generate_longform_chapter_script(
                     norm_spk = "A"
                 elif raw_spk in ("2", "SECONDARY", "COHOST", "B"):
                     norm_spk = "B"
+                elif guests and not raw_spk:
+                    _cast_rr = ["A", "B", *sorted(guests)]
+                    norm_spk = _cast_rr[len(clean_blocks) % len(_cast_rr)]
                 elif guests:
                     raise ValueError(f"Lượt thoại có mã người nói không hợp lệ: {raw_spk!r}")
                 elif bool(dialogue_mode):
@@ -10758,9 +10761,9 @@ def render_vlog_remotion_overlays(
                             for _sc_v, _s0, _s1, _stx in _scored_caps:
                                 if _stx in _used_typo_texts:
                                     continue
-                                _sd = abs((_s0 + _s1) * 0.5 - (_picked_t + _t_dur * 0.5))
-                                if _sd <= 4.0 and _sd < _best_sd:
-                                    _best_sd = _sd
+                                _t_dist = abs((_s0 + _s1) * 0.5 - (_picked_t + _t_dur * 0.5))
+                                if _t_dist <= 4.0 and _t_dist < _best_sd:
+                                    _best_sd = _t_dist
                                     _best_sent = _stx
                         if not _best_sent:
                             continue

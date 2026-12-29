@@ -1471,6 +1471,18 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertLess(prop3d_pos, cutout_pos)
         self.assertLess(lf_src.index("def _find_free_ae_slot("), lf_src.index("# v94 PRIORITY:"))
         self.assertIn("[AE Motion v94]", lf_src)
+        # AST guard: no function in longform_vlog.py may assign local '_sd' (shadows module-level import style_dna as _sd)
+        import ast as _ast
+        _tree = _ast.parse(lf_src)
+        _sd_shadowers = []
+        for _fn in _ast.walk(_tree):
+            if isinstance(_fn, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                for _n in _ast.walk(_fn):
+                    if isinstance(_n, _ast.Name) and isinstance(_n.ctx, _ast.Store) and _n.id == "_sd":
+                        _sd_shadowers.append((_fn.name, getattr(_n, "lineno", 0)))
+        self.assertEqual(_sd_shadowers, [], f"Local '_sd' shadows style_dna: {_sd_shadowers}")
+        # Guest empty speaker fallback
+        self.assertIn("elif guests and not raw_spk:", lf_src)
         # 4. Minimalist mihustudio corner signature (only when showBrandMark === true)
         self.assertIn("mihustudio", mihu_src)
         self.assertNotIn("brandName.toUpperCase()", mihu_src)
