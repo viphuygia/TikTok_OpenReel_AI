@@ -403,3 +403,31 @@ export type VlogAeTriptychSlamProps = {
   height?: number;
   aspectRatio?: '16:9' | '9:16';
 };
+
+export type VlogAeMiHuBrandIntroProps = {
+  brandName?: string;
+  headline: string;
+  teaserText?: string;
+  tagline?: string;
+  flashFrames?: string[];
+  accentColor?: string;
+  secondaryColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAe3DPropBadgeProps = {
+  modelId: string;
+  label?: string;
+  sublabel?: string;
+  position?: 'top-left' | 'top-right' | 'center-left' | 'center-right' | 'bottom-right';
+  accentColor?: string;
+  secondaryColor?: string;
+  externalModelImgSrc?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};

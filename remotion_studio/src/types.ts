@@ -186,4 +186,23 @@ export type TikTokVideoProps = {
   comparisonPair?: {beforeId: string; afterId: string} | null;
   flashOffer?: string;
   wildcardSpec?: WildcardStyleSpec;
+  mihuBrandIntro?: {
+    enabled: boolean;
+    brandName?: string;
+    headline?: string;
+    teaserText?: string;
+    durationSec?: number;
+  };
+  threeDProps?: Array<{
+    id?: string;
+    modelId: string;
+    label?: string;
+    sublabel?: string;
+    position?: 'top-left' | 'top-right' | 'center-left' | 'center-right' | 'bottom-right';
+    atSec: number;
+    durationSec: number;
+    accentColor?: string;
+    secondaryColor?: string;
+    externalModelImgSrc?: string;
+  }>;
 };

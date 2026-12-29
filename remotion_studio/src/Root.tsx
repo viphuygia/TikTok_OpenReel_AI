@@ -25,6 +25,8 @@ import { VlogAeRippedPaperCutout } from './templates/vlog/VlogAeRippedPaperCutou
 import { VlogAeNeonCyberHud } from './templates/vlog/VlogAeNeonCyberHud';
 import { VlogAeVHSRewindFreeze } from './templates/vlog/VlogAeVHSRewindFreeze';
 import { VlogAeTriptychSlam } from './templates/vlog/VlogAeTriptychSlam';
+import { VlogAeMiHuBrandIntro } from './templates/vlog/VlogAeMiHuBrandIntro';
+import { VlogAe3DPropBadge } from './templates/vlog/VlogAe3DPropBadge';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -50,6 +52,8 @@ import {
   VlogAeNeonCyberHudProps,
   VlogAeVHSRewindFreezeProps,
   VlogAeTriptychSlamProps,
+  VlogAeMiHuBrandIntroProps,
+  VlogAe3DPropBadgeProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -578,6 +582,45 @@ export const RemotionRoot: React.FC = () => {
           durationSec: 2.1,
           aspectRatio: '16:9',
         } as VlogAeTriptychSlamProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeMiHuBrandIntro"
+        component={VlogAeMiHuBrandIntro}
+        durationInFrames={105}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          brandName: 'MiHu',
+          headline: 'PLOT TWIST!',
+          teaserText: 'Coi tới cuối mới biết!',
+          tagline: 'ORIGINAL · 3D STUDIO',
+          flashFrames: [],
+          accentColor: '#10B981',
+          secondaryColor: '#6366F1',
+          durationSec: 3.5,
+          aspectRatio: '16:9',
+        } as VlogAeMiHuBrandIntroProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAe3DPropBadge"
+        component={VlogAe3DPropBadge}
+        durationInFrames={72}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          modelId: 'plot_twist_bolt',
+          label: 'PLOT TWIST!',
+          sublabel: '3D FX',
+          position: 'top-right',
+          accentColor: '#FACC15',
+          secondaryColor: '#38BDF8',
+          durationSec: 2.4,
+          aspectRatio: '16:9',
+        } as VlogAe3DPropBadgeProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

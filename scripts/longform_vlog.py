@@ -1405,22 +1405,22 @@ def resolve_photo_card_frame(
     return pick
 
 VIBE_STORY_ARCS: dict[str, str] = {
-    "pov_comedy": "Hook nghịch lý/biến cố hài -> Setup tự tin -> Lật kèo cà khịa -> Callback cuối chương nhắc lại chi tiết Chương 1 + câu hỏi mở.",
-    "vlog_genz": "Hook bắt trend 0-4s -> Nhịp nhanh tung hứng đời thường -> Punchline lầy -> Callback ngắn khép vòng & rủ tương tác.",
-    "creative_internet": "Hook ngược đời gây tò mò -> Bóc tách tình huống bằng meme/so sánh vui -> Cú bẻ lái cuối chương.",
-    "daily_story": "Hook chi tiết gần gũi -> Kể tự nhiên theo mạch ngày -> Điểm sáng bất ngờ -> Kết ấm & câu hỏi mở.",
-    "detective_mystery": "Hook nghi vấn trung tâm -> Lần manh mối từng chương (Bằng chứng #1 -> #2) -> Cú twist/kết luận chuyên án.",
-    "field_report": "Hook hiện trường nóng -> Ghi nhận nhanh từng diễn biến thực tế -> Tổng kết 'báo cáo' sắc gọn.",
-    "movie_recap": "Hook cao trào mở màn -> Tóm tắt nút thắt theo từng chặng -> Cú lật cuối & dư âm.",
-    "travel_vlog": "Hook khoảnh khắc đắt giá nhất chuyến đi -> Hành trình không gian & trải nghiệm -> Gợi ý thật đáng nhớ.",
-    "outdoor_picnic": "Hook khung cảnh/không khí chill -> Diễn biến chuẩn bị & sinh hoạt nhóm -> Cảm xúc lắng lại cuối buổi.",
-    "food_cafe": "Hook món/góc quán ấn tượng nhất -> Trải nghiệm vị giác & không gian thật (có khen/chê nhẹ) -> Chấm điểm/chốt kèo.",
-    "cinematic_deep": "Hook chiêm nghiệm ngắn chừa khoảng thở -> Kể chậm giàu hình ảnh thật (CẤM cà khịa/từ nóng) -> Kết lắng đọng.",
-    "retro_nostalgia": "Hook gợi ký ức cũ -> Từng lát cắt ấm áp không vội vã (CẤM câu troll) -> Dư âm hoài niệm.",
-    "docu_natgeo": "Hook quan sát khách quan sắc nét -> Giải thích bối cảnh & chuyển động thực tế -> Đúc kết sâu sắc.",
-    "couple_podcast": "Hook câu hỏi đời thường -> Tung hứng tâm sự chân thành 2 góc nhìn -> Chốt thông điệp dễ thương.",
-    "couple_debate": "Hook kèo tranh luận rõ phe -> Đối đáp qua lại sắc bén, có bằng chứng vui -> Chấm điểm thắng/thua cuối chương.",
-    "rpg_quest": "Hook nhận nhiệm vụ chính -> Mỗi chương là 1 ải/boss nhỏ hài hước -> Tổng kết loot/exp cuối chuyến.",
+    "pov_comedy": "Hook nghịch lý/biến cố hài -> Setup cực tự tin -> Plot-twist lật kèo cà khịa duyên -> Callback cuối chương nhắc lại chi tiết Chương 1 + câu hỏi mở.",
+    "vlog_genz": "Hook bắt trend 0-3s ngược kỳ vọng -> Nhịp nhanh tung hứng đời thường -> Cú bẻ lái mặn mà -> Punchline lầy + Callback khép vòng & rủ tương tác.",
+    "creative_internet": "Hook ngược đời gây sốc nhẹ -> Bóc tách bằng meme/so sánh hài duyên -> Cú twist bất ngờ giữa chương -> Chốt bằng callback dí dỏm.",
+    "daily_story": "Hook chi tiết nhỏ mà buồn cười/bất ngờ -> Kể tự nhiên ấm áp -> Cú lật nhẹ duyên dáng (tưởng vậy mà không phải vậy) -> Kết ấm & câu hỏi mở.",
+    "detective_mystery": "Hook nghi vấn tréo ngoe -> Lần manh mối nghiêm túc hài hước (Bằng chứng #1 -> #2) -> Plot-twist thủ phạm/kết luận không ai ngờ + callback.",
+    "field_report": "Hook hiện trường nóng hổi -> Ghi nhận tỉnh bơ (deadpan) đối lập diễn biến thực tế -> Plot-twist hiện trường & báo cáo chốt hài duyên.",
+    "movie_recap": "Hook cao trào giả định -> Tóm tắt kịch tính nhưng chêm bình luận tỉnh bơ -> Cú bẻ lái (plot-twist) cực gắt -> Dư âm hài & callback.",
+    "travel_vlog": "Hook khoảnh khắc đắt giá (kèm 1 sự cố nhỏ hài hước) -> Hành trình & trải nghiệm thật -> Plot-twist lịch trình (tưởng chill mà bất ổn vui) -> Gợi ý thật & callback.",
+    "outdoor_picnic": "Hook vibe chill thơ mộng -> Diễn biến chuẩn bị & sinh hoạt nhóm -> Cú lật thực tế nhẹ nhàng đáng yêu -> Cảm xúc ấm + nụ cười cuối buổi.",
+    "food_cafe": "Hook món/góc quán gây tò mò -> Review vị giác & không gian thật (có khen/chê duyên dáng) -> Plot-twist giá/khẩu vị/khoảnh khắc ăn -> Chấm điểm & chốt kèo.",
+    "cinematic_deep": "Hook chiêm nghiệm bất ngờ ngắn (chừa khoảng thở) -> Kể sâu giàu hình ảnh -> Cú lật cảm xúc tinh tế (không làm lố, duyên nhẹ ấm áp) -> Kết lắng đọng.",
+    "retro_nostalgia": "Hook gợi ký ức cũ dễ thương -> Từng lát cắt ấm áp (CẤM troll thô) -> Mẩu chuyện lật lại dí dỏm thời xưa vs nay -> Dư âm hoài niệm mỉm cười.",
+    "docu_natgeo": "Hook quan sát nghiêm túc kiểu tài liệu -> Phân tích hành vi đời thường như sinh vật quý hiếm (tạo duyên hài deadpan) -> Plot-twist hành vi -> Đúc kết dí dỏm.",
+    "couple_podcast": "Hook câu hỏi đời thường hơi xoáy -> Tung hứng tâm sự 2 góc nhìn đối lập vui -> Cú twist thật lòng dễ thương -> Chốt thông điệp ấm áp.",
+    "couple_debate": "Hook kèo tranh luận rõ phe -> Đối đáp qua lại sắc bén kèm bằng chứng hài -> Plot-twist tự 'phản dam' -> Chấm điểm thắng/thua & callback.",
+    "rpg_quest": "Hook nhận nhiệm vụ chính oai phong -> Mỗi chương là 1 ải/boss nhỏ cực bất ổn -> Plot-twist boss ẩn -> Tổng kết loot/exp hài hước.",
 }
 
 
@@ -2306,7 +2306,7 @@ def build_longform_timeline_plan(
         if overview_enabled:
             if overview_mode == "flash_cut":
                 overhead = max(2.2, min(3.4, overview_duration_sec if overview_duration_sec <= 3.6 else 2.8))
-            elif overview_mode == "ae_hook_intro":
+            elif overview_mode in ("ae_hook_intro", "mihu_brand_intro"):
                 overhead = max(3.0, min(4.0, overview_duration_sec if overview_duration_sec <= 4.2 else 3.5))
             else:
                 overhead = max(3.5, min(7.0, overview_duration_sec))
@@ -2955,7 +2955,7 @@ def build_longform_timeline_plan(
     overview_window: list[float] | None = None
     trailer_window: list[float] | None = None
     overview_mode_clean = str(overview_mode or "trailer_montage").strip().lower()
-    if overview_mode_clean not in ("flash_cut", "trailer_montage", "ae_hook_intro"):
+    if overview_mode_clean not in ("flash_cut", "trailer_montage", "ae_hook_intro", "mihu_brand_intro"):
         overview_mode_clean = "trailer_montage"
 
     if bool(overview_enabled) and segments:
@@ -4695,53 +4695,53 @@ def generate_longform_chapter_script(
             "Ví dụ gu chuẩn: 'Tưởng sáng nay đi nhẹ nhàng thôi, ai ngờ bước xuống bến đã thấy kèo căng rồi.'\n"
         ),
         "creative_internet": (
-            "- DNA VĂN PHONG SÁNG TẠO INTERNET: Nhịp nhanh, câu chốt bất ngờ, nhấn vào chi tiết hài hước/độc lạ trên khung hình, mở câu bằng tình huống trực diện. "
-            "Ví dụ gu chuẩn: 'Khoan đã, nhìn kỹ góc bên phải xem có gì sai sai không nha.'\n"
+            "- DNA VĂN PHONG SÁNG TẠO INTERNET: Nhịp nhanh, cú bẻ lái (plot-twist) bất ngờ, nhấn vào chi tiết hài hước/độc lạ trên khung hình, mở câu bằng tình huống ngược đời + callback dí dỏm. "
+            "Ví dụ gu chuẩn: 'Khoan đã, nhìn kỹ góc bên phải xem — tưởng sang chảnh ai ngờ có cú lật cực gắt nha.'\n"
         ),
         "pov_comedy": (
-            "- DNA VĂN PHONG POV HÀI HƯỚC: Tự trào duyên, mặn mà, không gồng, không làm lố; nói tỉnh bơ (deadpan) kiểu bạn thân trêu nhau rồi đặt cú twist so sánh kỳ vọng với thực tế, câu ngắn gãy gọn có điểm rơi gây cười thật. "
+            "- DNA VĂN PHONG POV HÀI HƯỚC: Tự trào duyên, mặn mà, không gồng, không làm lố; nói tỉnh bơ (deadpan) kiểu bạn thân trêu nhau rồi đặt cú twist so sánh kỳ vọng với thực tế, câu ngắn gãy gọn có điểm rơi gây cười thật + callback cuối chương. "
             "Ví dụ gu chuẩn: 'Hẹn nhau đi cho sang, tới nơi đứa nào cũng bận cứu cái nết mình trước.'\n"
         ),
         "outdoor_picnic": (
-            "- DNA VĂN PHONG DÃ NGOẠI / NGOÀI TRỜI: Mộc mạc, gần gũi thiên nhiên, nhấn vào cảm giác gió, nắng, tiếng mưa, không khí thật của khung hình, tránh khoa trương. "
-            "Ví dụ gu chuẩn: 'Trời lất phất mưa nhẹ nhưng chính cái không khí mát lạnh này lại làm phố cổ dịu hẳn xuống.'\n"
+            "- DNA VĂN PHONG DÃ NGOẠI / NGOÀI TRỜI: Mộc mạc, gần gũi thiên nhiên, nhấn gió nắng thật rồi cài 1 cú lật thực tế đáng yêu/hài nhẹ (VD: chuẩn bị kỹ lắm mà gió/mưa bẻ lái kèo), tránh khoa trương. "
+            "Ví dụ gu chuẩn: 'Trời lất phất mưa nhẹ tưởng bể kèo, ai ngờ cái không khí này lại thành điểm cộng đỉnh nhất.'\n"
         ),
         "travel_vlog": (
-            "- DNA VĂN PHONG DU LỊCH KHÁM PHÁ: Dẫn dắt mạch lạc như người đi trải nghiệm thực tế chia sẻ mẹo/cảm giác thật tại từng điểm dừng, có câu chuyển cảnh mượt giữa các chặng. "
-            "Ví dụ gu chuẩn: 'Rời Ngũ Hành Sơn lúc gần trưa, hai đứa chạy thẳng vào Hội An trước khi trời đổ mưa.'\n"
+            "- DNA VĂN PHONG DU LỊCH KHÁM PHÁ: Dẫn dắt mạch lạc như người đi thật chia sẻ mẹo + 1 sự cố/plot-twist nhỏ cực vui ở mỗi chặng (tưởng đi chill ai ngờ thành thử thách sinh tồn nhẹ), chuyển cảnh mượt. "
+            "Ví dụ gu chuẩn: 'Tính ghé check-in 5 phút thôi, ai ngờ đứng trú mưa hết luôn buổi chiều mà cười muốn xỉu.'\n"
         ),
         "food_cafe": (
-            "- DNA VĂN PHONG ẨM THỰC / CAFE: Tập trung mô tả cảm giác vị giác, không gian quán, ánh sáng và khoảnh khắc thưởng thức thật, không quảng cáo sáo rỗng.\n"
+            "- DNA VĂN PHONG ẨM THỰC / CAFE: Tập trung mô tả vị giác, không gian thật kèm cú twist hài về khẩu vị/giá/món bất ngờ nhất (có khen/chê duyên dáng), tuyệt đối không quảng cáo sáo rỗng.\n"
         ),
         "daily_story": (
-            "- DNA VĂN PHONG NHẬT KÝ ĐỜI THƯỜNG: Ấm áp, chân thành, như tâm sự nhẹ cuối ngày, nhấn vào cảm xúc nhỏ nhưng thật giữa các nhân vật.\n"
+            "- DNA VĂN PHONG NHẬT KÝ ĐỜI THƯỜNG: Ấm áp, chân thành, như tâm sự cuối ngày nhưng luôn cài 1 cú bẻ lái nhỏ dễ thương & hài hước giữa các nhân vật để người xem bật cười rồi nhớ mãi.\n"
         ),
         "cinematic_deep": (
-            "- DNA VĂN PHONG ĐIỆN ẢNH SÂU LẮNG: Ít chữ, câu giàu hình ảnh và nhịp lắng, chừa khoảng thở dài cho âm thanh thực tế và nhạc nền.\n"
+            "- DNA VĂN PHONG ĐIỆN ẢNH SÂU LẮNG: Ít chữ, giàu hình ảnh và nhịp lắng, chừa khoảng thở cho âm thanh thực; tạo plot-twist cảm xúc tinh tế & nét duyên nhẹ ấm áp (không làm lố, không troll thô).\n"
         ),
         "detective_mystery": (
-            "- DNA VĂN PHONG THÁM TỬ / BÍ ẨN: Đặt câu hỏi nghi vấn ngay đầu chương, nhấn mạnh chi tiết nhỏ đáng chú ý như đang phá án, tạo nhịp hồi hộp liên tục.\n"
+            "- DNA VĂN PHONG THÁM TỬ / BÍ ẨN: Đặt câu hỏi nghi vấn tréo ngoe ngay đầu chương, điều tra nghiêm túc hài hước (deadpan) từng chi tiết nhỏ rồi tung cú plot-twist không ai đoán trước.\n"
         ),
         "field_report": (
-            "- DNA VĂN PHONG PHÓNG SỰ HIỆN TRƯỜNG: Khách quan, sắc bén, ghi nhận đúng diễn biến thực tế từng mốc thời gian như phóng viên tác nghiệp.\n"
+            "- DNA VĂN PHONG PHÓNG SỰ HIỆN TRƯỜNG: Khách quan, sắc bén, đọc tỉnh bơ đối lập hoàn toàn diễn biến hài ở hiện trường để tạo tiếng cười duyên & cú bẻ lái bản tin cuối chương.\n"
         ),
         "couple_podcast": (
-            "- DNA VĂN PHONG PODCAST TRÒ CHUYỆN: Nhịp tâm sự thân mật, câu hỏi mở cảm xúc, bình luận chiêm nghiệm sau chuyến đi.\n"
+            "- DNA VĂN PHONG PODCAST TRÒ CHUYỆN: Nhịp tâm sự thân mật, câu hỏi mở hơi xoáy nhưng dễ thương, lồng cú twist thật lòng khiến cả hai bật cười nhớ kỷ niệm.\n"
         ),
         "couple_debate": (
-            "- DNA VĂN PHONG TRANH LUẬN CẶP ĐÔI: Đối đáp nhanh 1 người tung 1 người 'bắt bài', đối lập vui giữa kỳ vọng và thực tế.\n"
+            "- DNA VĂN PHONG TRANH LUẬN CẶP ĐÔI: Đối đáp nhanh 1 người tung 1 người 'bắt bài', lập luận tỉnh bơ rồi cú plot-twist tự 'phản dam' đối lập kỳ vọng với thực tế.\n"
         ),
         "rpg_quest": (
-            "- DNA VĂN PHONG NHIỆM VỤ GAME: Gọi tên thử thách như Quest / Ải / Boss ẩn, tường thuật hào hứng kiểu đồng đội đi phó bản.\n"
+            "- DNA VĂN PHONG NHIỆM VỤ GAME: Gọi tên thử thách như Quest / Ải / Boss ẩn, tường thuật hào hứng hài hước kiểu đồng đội đi phó bản gặp cú twist boss bất ngờ.\n"
         ),
         "movie_recap": (
-            "- DNA VĂN PHONG REVIEW PHIM: Kể theo diễn biến kịch bản phim, câu hook úp mở tình tiết tiếp theo và nhịp gấp gáp lôi cuốn.\n"
+            "- DNA VĂN PHONG REVIEW PHIM: Kể như kịch bản bom tấn nhưng chêm bình luận thực tế tỉnh bơ, câu hook úp mở rồi tung plot-twist gắt và nhịp gấp gáp lôi cuốn.\n"
         ),
         "docu_natgeo": (
-            "- DNA VĂN PHONG TÀI LIỆU KHÁM PHÁ: Quan sát chuẩn xác như nhà nghiên cứu thiên nhiên nhưng mô tả chuyện đời thường tạo duyên hài.\n"
+            "- DNA VĂN PHONG TÀI LIỆU KHÁM PHÁ: Quan sát chuẩn xác nghiêm túc như nhà nghiên cứu thiên nhiên mô tả chuyện đời thường — chính sự nghiêm túc đó tạo duyên hài deadpan & plot-twist hành vi.\n"
         ),
         "retro_nostalgia": (
-            "- DNA VĂN PHONG HOÀI NIỆM: Nhẹ nhàng, chân phương, trân trọng từng khoảnh khắc nhỏ bên gia đình và người thương.\n"
+            "- DNA VĂN PHONG HOÀI NIỆM: Nhẹ nhàng, chân phương, trân trọng từng khoảnh khắc nhỏ; cài so sánh lật lại dí dỏm, ấm áp giữa ngày xưa và bây giờ để người xem mỉm cười (CẤM troll thô).\n"
         ),
     }.get(str(content_vibe or "").strip(), "")
 
@@ -4823,9 +4823,11 @@ def generate_longform_chapter_script(
         )
         if bool(ai_auto_director):
             dialogue_rules += (
-                "- CHẾ ĐỘ ĐẠO DIỄN TỰ PHÂN VAI (AI SHOWRUNNER 2.0):\n"
-                "  * Cảnh mở màn / ăn uống / hài / đông vui / cao trào → chủ động bật **tung hứng hỏi–đáp nhanh** (1–2 câu ngắn, đổi vai A ↔ B liên tục để kéo nhịp).\n"
-                "  * Cảnh đường đi / phong cảnh / tâm sự / kết lắng đọng → để **1 nhân vật hợp mood** kể liền mạch 2–3 câu sâu lắng, KHÔNG để người kia chen ngang vô duyên.\n"
+                "- CHẾ ĐỘ ĐẠO DIỄN TỔNG LỰC (AI SHOWRUNNER 3.0 — TOÀN PHƯƠNG DIỆN):\n"
+                "  * KỊCH BẢN & PLOT-TWIST: Mỗi chương BẮT BUỘC có 1 setup tạo kỳ vọng -> 1 cú **bẻ lái (plot-twist)** hoặc so sánh hài duyên -> 1 **callback** nối về mở đầu để khép vòng cảm xúc.\n"
+                "  * NHỊP PHÂN VAI: Cảnh mở màn / ăn uống / hài / đông vui / cao trào → **tung hứng hỏi–đáp nhanh** (1–2 câu ngắn, đổi vai A ↔ B liên tục); cảnh đường đi / phong cảnh / tâm sự / kết lắng đọng → để **1 nhân vật hợp mood** kể liền mạch 2–3 câu sâu lắng, KHÔNG chen ngang vô duyên.\n"
+                "  * CHỈ ĐẠO GIỌNG & CẢM XÚC: Biến thiên rõ nhịp giọng theo từng lượt (`excited`, `deadpan`, `whisper`, `shocked`, `laugh`, `chill`) — đặt khoảng ngắt tỉnh bơ ngay trước cú twist để điểm rơi gây cười sắc bén.\n"
+                "  * ĐẠO DIỄN ÂM THANH & ĐỒ HỌA 3D/AE: Chủ động gài câu nhấn trùng nhịp **BGM drop / SFX punch / hiệu ứng 3D & After Effects** (ví dụ câu lật kèo ngắn <= 6 từ để bung `plot_twist_bolt` / `cyber_mascot` / `gold_trophy` / cutout AE thật đã mắt).\n"
                 "  * Chống đơn điệu: đảm bảo cả 2 nhân vật chính đều có đất diễn rõ theo đúng tính cách (không dồn quá ~75% cả video cho 1 giọng).\n"
             )
         if guests:
@@ -9303,6 +9305,8 @@ def render_vlog_remotion_overlays(
         ]
         if remotion_scale:
             cmd.append(f"--scale={remotion_scale}")
+        if comp_id in ("VlogAeMiHuBrandIntro", "VlogAe3DPropBadge"):
+            cmd.append("--gl=angle")
         if browser_exe:
             cmd.append(f"--browser-executable={browser_exe}")
         if cancel_event is not None and cancel_event.is_set():
@@ -10433,7 +10437,7 @@ def render_vlog_remotion_overlays(
             except Exception:
                 pass
 
-    # 3e-AE. After-Effects Motion Suite FIRST (cue_version: 86): 17 distinct isolated AE effects + strict AE face masking
+    # 3e-AE. After-Effects + Three.js 3D Motion Suite FIRST (cue_version: 87): 17 AE effects + 3D models + MiHu intro + strict AE face masking
     _popouts_rendered = 0
     _mag_covers_rendered = 0
     _polaroid_scatters_rendered = 0
@@ -10445,6 +10449,8 @@ def render_vlog_remotion_overlays(
     _split_cutouts_rendered = 0
     _glitch_whips_rendered = 0
     _hook_intros_rendered = 0
+    _mihu_intros_rendered = 0
+    _props_3d_rendered = 0
     _flash_compares_rendered = 0
     _stat_counters_rendered = 0
     _spotlights_rendered = 0
@@ -10453,11 +10459,13 @@ def render_vlog_remotion_overlays(
     _kinetic_quotes_rendered = 0
     _ae_blocked: list[tuple[float, float]] = []
     _used_ae_sources: set[str] = set()
-    _want_ae_intro = (str((plan or {}).get("overview_mode") or "").strip().lower() == "ae_hook_intro")
+    _ov_mode_ae = str((plan or {}).get("overview_mode") or "").strip().lower()
+    _want_ae_intro = (_ov_mode_ae == "ae_hook_intro")
+    _want_mihu_intro = (_ov_mode_ae == "mihu_brand_intro")
     _want_mid_ae = (not _serious_fx and stk_mode in ("normal", "rich", "meme"))
     _cutout_cap = (3 if stk_mode == "normal" else (6 if total_dur >= 75.0 else 4)) if _want_mid_ae else 0
     _req_popouts = (8 if total_dur >= 75.0 else 6) if _want_mid_ae else 3
-    if _want_mid_ae or _want_ae_intro:
+    if _want_mid_ae or _want_ae_intro or _want_mihu_intro:
         _ae_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", out_dir.parent.name or "proj")[:48]
         _ae_pub_dir = DIR_REMOTION / "public" / "_ae_popouts_tmp" / _ae_bucket
         _sec_ac_ae = str(vd.get("secondary_accent_color") or "").strip() or "#38BDF8"
@@ -10492,10 +10500,54 @@ def render_vlog_remotion_overlays(
                 blocked_windows=_ae_blocked,
                 caption_sentences=caption_sentences,
                 face_mask_fn=_ae_face_mask_fn,
-                allow_any_vibe=_want_ae_intro,
+                allow_any_vibe=(_want_ae_intro or _want_mihu_intro),
             )
             if _ae_popouts:
                 _ae_pub_dir.mkdir(parents=True, exist_ok=True)
+            # Signature MiHu 3D Brand Intro (Three.js WebGL + AE flash montage, overview_mode == "mihu_brand_intro")
+            if _want_mihu_intro:
+                try:
+                    _flash_list_m: list[str] = []
+                    for _fp_it in _ae_popouts[:3]:
+                        _fbg = Path(_fp_it["bg_path"])
+                        if _fbg.is_file():
+                            _ae_pub_dir.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(_fbg, _ae_pub_dir / _fbg.name)
+                            _flash_list_m.append(f"_ae_popouts_tmp/{_ae_bucket}/{_fbg.name}")
+                    _ov_win_m = (plan or {}).get("overview_window")
+                    _ov_dur_m = (
+                        float(_ov_win_m[1]) - float(_ov_win_m[0])
+                        if isinstance(_ov_win_m, (list, tuple)) and len(_ov_win_m) == 2
+                        else 3.5
+                    )
+                    _ov_dur_m = round(min(4.0, max(2.8, _ov_dur_m)), 2)
+                    _mihu_hl = _ae_fx._clean_popout_headline(
+                        str(chapter_script.get("video_title") or vd.get("vlog_title") or "PLOT TWIST!")
+                    )
+                    _mihu_teaser = str(chapter_script.get("overview_hook") or "").strip()[:72]
+                    _b_len_m = len(overlays)
+                    _render_one(
+                        "VlogAeMiHuBrandIntro",
+                        {
+                            "brandName": "MiHu",
+                            "headline": _mihu_hl,
+                            "teaserText": _mihu_teaser,
+                            "tagline": "ORIGINAL · 3D STUDIO",
+                            "flashFrames": _flash_list_m,
+                            "accentColor": accent_color or "#10B981",
+                            "secondaryColor": _sec_ac_ae or "#6366F1",
+                            "durationSec": _ov_dur_m,
+                            "width": ov_w, "height": ov_h,
+                            "aspectRatio": aspect_ratio, "ui_v": 1,
+                        },
+                        "ae_mihu_intro_01.webm", 0.0, _ov_dur_m,
+                    )
+                    if len(overlays) > _b_len_m:
+                        _mihu_intros_rendered += 1
+                        _ae_blocked.append((0.0, _ov_dur_m))
+                        _special_blocked.append((0.0, _ov_dur_m))
+                except Exception as _mihu_exc:
+                    print(f"[AE Motion v87 WARN:mihu_intro] {_mihu_exc}", flush=True)
             # AI-Directed AE Super-Hook Intro (overview_mode == "ae_hook_intro")
             if str((plan or {}).get("overview_mode") or "").strip().lower() == "ae_hook_intro" and _ae_popouts:
                 try:
@@ -11154,8 +11206,61 @@ def render_vlog_remotion_overlays(
         except Exception as _ae_tri_exc:
             print(f"[AE Motion v86 WARN:triptych] {_ae_tri_exc}", flush=True)
 
+        # Three.js 3D Animated Model Badges (1-2× crisp WebGL transparent props in free slots)
+        try:
+            if _want_mid_ae and total_dur >= 24.0:
+                _vibe_3d_map: dict[str, list[tuple[str, str, str]]] = {
+                    "detective_mystery": [("mystery_loupe", "PHÁT HIỆN LẠ!", "3D CLUE"), ("plot_twist_bolt", "PLOT TWIST!", "3D TWIST")],
+                    "pov_comedy": [("plot_twist_bolt", "LẬT KÈO!", "3D TWIST"), ("cyber_mascot", "CỨU CÁI NẾT", "3D MASCOT")],
+                    "vlog_genz": [("cyber_mascot", "SLAY QUÁ!", "3D MASCOT"), ("heart_fire_burst", "QUÁ CHÁY!", "3D VIBE")],
+                    "food_cafe": [("gold_trophy", "ĐỈNH CHÓP!", "3D RATE"), ("heart_fire_burst", "NGON XỈU!", "3D FOOD")],
+                    "movie_recap": [("cinema_clapper", "TAKE 01!", "3D CINEMA"), ("plot_twist_bolt", "BẺ LÁI GẮT!", "3D TWIST")],
+                    "rpg_quest": [("gold_trophy", "LOOT XỊN!", "3D QUEST"), ("plot_twist_bolt", "BOSS ẨN!", "3D ALERT")],
+                    "couple_debate": [("plot_twist_bolt", "PHẢN DAM!", "3D DEBATE"), ("heart_fire_burst", "CUTE QUÁ!", "3D VIBE")],
+                }
+                _vibe_key_3d = str(vd.get("content_vibe") or "pov_comedy").strip().lower()
+                _3d_pool = _vibe_3d_map.get(_vibe_key_3d) or [
+                    ("plot_twist_bolt", "PLOT TWIST!", "3D FX"),
+                    ("gold_trophy", "HIGHLIGHT!", "3D AWARD"),
+                ]
+                _3d_max = 2 if total_dur >= 58.0 else 1
+                _3d_anchors = [total_dur * 0.34, total_dur * 0.74]
+                for _i3d in range(_3d_max):
+                    _m3d_id, _m3d_lbl, _m3d_sub = _3d_pool[_i3d % len(_3d_pool)]
+                    _m3d_dur = 2.4
+                    _m3d_t = _find_free_ae_slot(
+                        _3d_anchors[_i3d], _m3d_dur,
+                        total_dur * (0.18 if _i3d == 0 else 0.56),
+                        total_dur * (0.50 if _i3d == 0 else 0.90),
+                        _ae_blocked + _special_blocked, buf=0.35,
+                    )
+                    if _m3d_t is None:
+                        continue
+                    _b_len = len(overlays)
+                    _render_one(
+                        "VlogAe3DPropBadge",
+                        {
+                            "modelId": _m3d_id,
+                            "label": _m3d_lbl,
+                            "sublabel": _m3d_sub,
+                            "position": "top-right" if _i3d % 2 == 0 else "top-left",
+                            "accentColor": accent_color or "#FACC15",
+                            "secondaryColor": _sec_ac_ae or "#38BDF8",
+                            "durationSec": _m3d_dur,
+                            "width": ov_w, "height": ov_h,
+                            "aspectRatio": aspect_ratio, "ui_v": 1,
+                        },
+                        f"ae_3d_prop_{_props_3d_rendered + 1:02d}.webm", _m3d_t, _m3d_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _props_3d_rendered += 1
+                        _ae_blocked.append((_m3d_t, _m3d_t + _m3d_dur))
+                        _special_blocked.append((_m3d_t, _m3d_t + _m3d_dur))
+        except Exception as _ae_3d_exc:
+            print(f"[AE Motion v87 WARN:3d_props] {_ae_3d_exc}", flush=True)
+
         print(
-            f"[AE Motion v86] hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
+            f"[AE Motion v87] mihu_intros={_mihu_intros_rendered} props_3d={_props_3d_rendered} hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
             f"polaroids={_polaroid_scatters_rendered} ripped={_ripped_papers_rendered} neon_hud={_neon_huds_rendered} "
             f"vhs={_vhs_freezes_rendered} triptych={_triptychs_rendered} film_freezes={_film_freezes_rendered} "
             f"split_cutouts={_split_cutouts_rendered} glitch_whips={_glitch_whips_rendered} flash_compares={_flash_compares_rendered} "

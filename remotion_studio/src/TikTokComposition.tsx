@@ -18,6 +18,8 @@ import { MulticolorCallout } from './components/MulticolorCallout';
 import { KaraokeSubtitles } from './components/KaraokeSubtitles';
 import { ProductProofCard } from './components/ProductProofCard';
 import { cleanShortProps, PillSticker, ShortStickerTrack } from './components/ShortVideoStickers';
+import { VlogAe3DPropBadge } from './templates/vlog/VlogAe3DPropBadge';
+import { VlogAeMiHuBrandIntro } from './templates/vlog/VlogAeMiHuBrandIntro';
 import { TikTokVideoProps, VideoClipItem } from './types';
 import { VisualThemeTokens, resolveVisualTheme } from './themes';
 
@@ -614,6 +616,47 @@ export const TikTokComposition: React.FC<TikTokVideoProps> = (inputProps) => {
       ) : null}
 
       <ShortStickerTrack props={props} hookEndFrame={hookEndFrame} subtitleY={props.subtitleY || 0.73} />
+
+      {/* Three.js 3D Animated Props / Deal Badges */}
+      {!props.badgeOnly && Array.isArray(props.threeDProps) && props.threeDProps.map((item, idx) => {
+        const startF = Math.max(0, Math.round((Number(item.atSec) || 0) * fps));
+        const durF = Math.max(24, Math.round((Number(item.durationSec) || 2.4) * fps));
+        return (
+          <Sequence key={item.id || `3d-prop-${idx}`} from={startF} durationInFrames={durF} layout="none">
+            <VlogAe3DPropBadge
+              modelId={item.modelId || 'deal_bag_3d'}
+              label={item.label || ''}
+              sublabel={item.sublabel || '3D FX'}
+              position={item.position || (idx % 2 === 0 ? 'top-right' : 'top-left')}
+              accentColor={item.accentColor || '#FACC15'}
+              secondaryColor={item.secondaryColor || '#38BDF8'}
+              externalModelImgSrc={item.externalModelImgSrc || ''}
+              durationSec={Number(item.durationSec) || 2.4}
+              aspectRatio={props.aspectRatio || '9:16'}
+            />
+          </Sequence>
+        );
+      })}
+
+      {/* Signature MiHu 3D Brand Intro */}
+      {!props.badgeOnly && props.mihuBrandIntro?.enabled ? (
+        <Sequence
+          from={0}
+          durationInFrames={Math.max(45, Math.round((Number(props.mihuBrandIntro.durationSec) || 2.6) * fps))}
+          layout="none"
+        >
+          <VlogAeMiHuBrandIntro
+            brandName={props.mihuBrandIntro.brandName || 'MiHu'}
+            headline={props.mihuBrandIntro.headline || props.title || 'XEM NGAY!'}
+            teaserText={props.mihuBrandIntro.teaserText || ''}
+            tagline="ORIGINAL · 3D STUDIO"
+            accentColor="#10B981"
+            secondaryColor="#6366F1"
+            durationSec={Number(props.mihuBrandIntro.durationSec) || 2.6}
+            aspectRatio={props.aspectRatio || '9:16'}
+          />
+        </Sequence>
+      ) : null}
 
       {showCartPointer ? (
         <div

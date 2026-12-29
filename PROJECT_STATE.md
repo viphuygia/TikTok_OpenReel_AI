@@ -15,7 +15,17 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **4 Hiệu Ứng AE Pro Mới (RippedPaper, NeonCyberHud, VHSRewind, Triptych), Xoay Vòng 8 Cutout & Siết Che Mặt Nghiêm Ngặt Cho AE (`cue_version: 86`)**: Nâng `mask_single_rgb_frame_for_project(..., strict_privacy=True)` để cứu mặt nghiêng của người đã chọn che (`0.24..0.29` khi rõ ràng gần nhóm chọn hơn); thêm 4 hiệu ứng Remotion AE mới + xoay vòng ngẫu nhiên theo vibe trên 8 kiểu cutout (tổng 17 loại AE); tự bật che mặt AE khi project có `faces.json`.
+> **Cập nhật lần cuối:** 2026-12-29 · **Đại Nâng Cấp Three.js 3D + Intro MiHu + All-Vibe Plot-Twist/AI Showrunner 3.0 + Full Tech Clip Ngắn + Đồng Bộ PWA (`cue_version: 87`)**: Xây kho 8 model 3D WebGL động bằng Three.js (kèm khe ảnh sprite `externalModelImgSrc` cho model từ dự án khác), tạo Intro 3D thương hiệu **MiHu** (`VlogAeMiHuBrandIntro`), nâng cấp toàn bộ vibe & đạo diễn AI (`AI SHOWRUNNER 3.0`), nâng cấp toàn diện clip ngắn (`privacy_v3`, `--face-privacy-json`, Studio Voice `-14 LUFS`, 3D props, `--gl=angle`) và đồng bộ màu PWA `#09090b` + emerald + fade thanh tab iPhone.
+
+---
+
+## Đại Nâng Cấp Three.js 3D, Intro MiHu, AI Showrunner 3.0, Clip Ngắn & PWA (`cue_version: 87`)
+
+- `remotion_studio/src/three/{ThreeCanvasStage.tsx,ModelLibrary3D.tsx}` + `remotion_studio/src/templates/vlog/{VlogAeMiHuBrandIntro.tsx,VlogAe3DPropBadge.tsx}` + `types.ts` + `Root.tsx`: Stage WebGL đồng bộ frame Remotion (ACESFilmic + 3-point PBR + SVG fallback), 8 model 3D (`mihu_emblem`, `plot_twist_bolt`, `gold_trophy`, `cinema_clapper`, `cyber_mascot`, `deal_bag_3d`, `heart_fire_burst`, `mystery_loupe`), hỗ trợ `externalModelImgSrc` nhận sprite/cutout từ dự án model ngoài. Đã verify render thật bằng `--gl=angle` (`mihu_intro_v2.png`, `prop_3d_v2.png`).
+- `scripts/longform_vlog.py`: Nâng cấp toàn bộ `VIBE_STORY_ARCS` & `vibe_dna` sang Plot-Twist + duyên hài tự nhiên; nâng `ai_auto_director` lên **AI SHOWRUNNER 3.0** (kịch bản twist/callback, nhịp phân vai, cảm xúc giọng, BGM/SFX, 3D/AE); hỗ trợ `overview_mode="mihu_brand_intro"` + 1–2× `VlogAe3DPropBadge` ở khe trống AE + `--gl=angle`; log `[AE Motion v87]`.
+- `scripts/prepare_clips.py`, `scripts/remotion_renderer.py`, `remotion_studio/src/{types.ts,TikTokComposition.tsx}`, `scripts/webapp/app.py`: Nâng cấp clip ngắn (`--face-privacy-json`, `privacy_v3` cache key gồm `face_model` + `face_overrides`, HDR Hable tonemap, Studio Voice Master AF `-14 LUFS`, `mihuBrandIntro`, `threeDProps`, `--gl=angle`, prompt Plot-Twist/3D/SFX); tăng `cue_version: 86 → 87`.
+- `scripts/webapp/static/{manifest.webmanifest,index.html}` & `DESIGN.md`: Đồng bộ `theme-color: #09090b`, thêm `scroll-snap` + fade cạnh phải cho `.mobile-scroll-row` trên iPhone, thống nhất `#pwa-bottom-nav` active màu emerald (0% ảnh hưởng PC), thêm `<option value="mihu_brand_intro">` vào `#longform-overview-mode`.
+- `scripts/test_pipeline_smoke.py`: Cập nhật assert `cue_version: 87`, `[AE Motion v87]`, `test_v72`/`test_v85`, và thêm `test_v87_threejs_3d_mihu_intro_vibes_short_tech_and_pwa_sync`.
 
 ---
 

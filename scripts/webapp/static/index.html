@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#121216" />
+  <meta name="theme-color" content="#09090b" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -176,26 +176,38 @@
         max-height: calc(100dvh - var(--pwa-sat) - var(--pwa-sab) - 1rem) !important;
       }
       html.pwa-standalone #toast-box { bottom: calc(5.25rem + var(--pwa-sab)); right: .75rem; left: .75rem; max-width: none; }
+      html.pwa-standalone .mobile-scroll-row {
+        scroll-snap-type: x proximity;
+        -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+        mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+        padding-right: 1.5rem;
+      }
+      html.pwa-standalone .mobile-scroll-row > * { scroll-snap-align: start; }
       html.pwa-standalone #pwa-bottom-nav {
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
-        background: rgba(18, 18, 22, 0.96);
-        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-        border-top: 1px solid #27272f;
-        padding: .3rem .25rem calc(.3rem + var(--pwa-sab));
-        gap: .15rem;
+        background: rgba(9, 9, 11, 0.96);
+        backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+        border-top: 1px solid rgba(39, 39, 47, 0.95);
+        padding: .35rem .3rem calc(.35rem + var(--pwa-sab));
+        gap: .2rem;
       }
       #pwa-bottom-nav .pwa-nav-btn {
         min-height: 48px; border-radius: .75rem; padding: .25rem .15rem;
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .125rem;
-        font-size: 10px; font-weight: 600; color: #a1a1aa; background: transparent; border: 0;
+        font-size: 10px; font-weight: 600; color: #a1a1aa; background: transparent; border: 1px solid transparent;
+        transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
         -webkit-tap-highlight-color: transparent;
       }
-      #pwa-bottom-nav .pwa-nav-btn.active { color: #fafafa; background: rgba(99, 102, 241, 0.22); }
+      #pwa-bottom-nav .pwa-nav-btn:active { transform: scale(0.95); }
+      #pwa-bottom-nav .pwa-nav-btn.active {
+        color: #fafafa; background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.38);
+      }
       #pwa-bottom-nav .pwa-nav-btn.pwa-nav-primary {
         color: #ecfdf5; background: linear-gradient(135deg, #059669, #14b8a6);
-        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
+        border-color: rgba(52, 211, 153, 0.35);
+        box-shadow: 0 4px 14px rgba(16, 185, 129, 0.28);
       }
       #pwa-bottom-nav .pwa-nav-icon { font-size: 17px; line-height: 1; }
     }
@@ -232,11 +244,11 @@
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
-        background: rgba(18, 18, 22, 0.96);
-        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-        border-top: 1px solid #27272f;
-        padding: .3rem .25rem calc(.3rem + var(--pwa-sab));
-        gap: .15rem;
+        background: rgba(9, 9, 11, 0.96);
+        backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+        border-top: 1px solid rgba(39, 39, 47, 0.95);
+        padding: .35rem .3rem calc(.35rem + var(--pwa-sab));
+        gap: .2rem;
       }
     }
   </style>
@@ -896,6 +908,7 @@
                     <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
                       <select id="longform-overview-mode" onchange="onOverviewModeChange()" title="Kiểu dựng Overview" class="sm:col-span-2 rounded-lg bg-zinc-950 border border-emerald-500/45 px-2 py-1.5 text-[11px] text-emerald-200 font-medium">
                         <option value="trailer_montage" selected>🎬 Trailer Montage 4–6s (3–4 cảnh + Voice Hook · Khuyên dùng)</option>
+                        <option value="mihu_brand_intro">💎 Intro 3D Thương Hiệu MiHu (Three.js + After Effects)</option>
                         <option value="ae_hook_intro">✨ Intro After Effects Siêu Hook (AI Đạo diễn 3.5s)</option>
                         <option value="flash_cut">⚡ Flash-Cut 2.8s (Chớp 6–7 cảnh mượt, tắt tiếng thô)</option>
                       </select>
@@ -13528,6 +13541,8 @@
       if (!durEl) return;
       if (m === 'flash_cut' && parseFloat(durEl.value || '5') > 3.5) {
         durEl.value = '2.8';
+      } else if (m === 'mihu_brand_intro' && (parseFloat(durEl.value || '5') > 4.2 || parseFloat(durEl.value || '5') < 2.8)) {
+        durEl.value = '4';
       } else if (m === 'trailer_montage' && parseFloat(durEl.value || '2.8') < 3.5) {
         durEl.value = '5';
       }

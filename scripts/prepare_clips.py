@@ -328,6 +328,11 @@ def main() -> int:
         default="",
         help="Ghi đè tỷ lệ khung hình đầu ra (9:16 hoặc 16:9).",
     )
+    parser.add_argument(
+        "--face-privacy-json",
+        default="",
+        help="Ghi đè cấu hình che mặt JSON cho lần dựng hiện tại (tùy chọn).",
+    )
     args = parser.parse_args()
 
     config_path = Path(args.config)
@@ -371,18 +376,28 @@ def main() -> int:
 
     import face_privacy as _fp
     fp_state = _fp.load_face_privacy_state(PROJECT_ROOT)
-    fp_cfg = _fp.normalize_face_config(fp_state.get("config"))
+    _fp_raw_cfg = fp_state.get("config")
+    if str(getattr(args, "face_privacy_json", "") or "").strip():
+        try:
+            _ov_fp = json.loads(args.face_privacy_json)
+            if isinstance(_ov_fp, dict):
+                _fp_raw_cfg = {**(_fp_raw_cfg or {}), **_ov_fp}
+        except Exception:
+            pass
+    fp_cfg = _fp.normalize_face_config(_fp_raw_cfg)
     fp_enabled = bool(fp_cfg.get("enabled") or fp_cfg.get("plate_blur_enabled"))
     fp_cache_part: list[Any] = (
         [
-            "privacy_v2",
+            "privacy_v3",
             bool(fp_cfg.get("enabled")),
             fp_cfg["mode"],
             fp_cfg["style"],
+            fp_cfg.get("face_model", ""),
             fp_cfg.get("icon", "cool"),
             fp_cfg["padding"],
             fp_cfg.get("hold_sec", 0.65),
             sorted(fp_cfg["selected_face_ids"]),
+            json.dumps(fp_cfg.get("face_overrides") or {}, sort_keys=True, ensure_ascii=False),
             int(fp_state.get("updated_at") or 0),
             bool(fp_cfg.get("plate_blur_enabled")),
             fp_cfg.get("plate_blur_mode", "blur_all"),

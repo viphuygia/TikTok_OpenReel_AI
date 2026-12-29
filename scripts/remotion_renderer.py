@@ -332,7 +332,26 @@ def sync_media_to_remotion_public(bgm_track: str | None = None) -> dict[str, Any
 
     voice_rel = ""
     if FILE_TTS_WAV.exists():
-        _link_or_copy(FILE_TTS_WAV, pub_voice)
+        _mastered = False
+        try:
+            ffmpeg_bin = find_ffmpeg()
+            _sv_af = (
+                "highpass=f=75,equalizer=f=220:t=q:w=1.2:g=1.8,"
+                "equalizer=f=3100:t=q:w=1.4:g=1.4,"
+                "equalizer=f=6800:t=q:w=2.0:g=-2.4,"
+                "acompressor=threshold=-18dB:ratio=2.8:attack=10:release=140:makeup=2,"
+                "loudnorm=I=-14:TP=-1.2:LRA=9,alimiter=limit=0.86"
+            )
+            _r_sv = subprocess.run(
+                [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(FILE_TTS_WAV), "-af", _sv_af, "-ar", "44100", "-ac", "1", str(pub_voice)],
+                capture_output=True,
+                timeout=30,
+            )
+            _mastered = (_r_sv.returncode == 0 and pub_voice.exists() and pub_voice.stat().st_size > 1024)
+        except Exception:
+            _mastered = False
+        if not _mastered:
+            _link_or_copy(FILE_TTS_WAV, pub_voice)
         voice_rel = "workspace/audio/voice.wav"
 
     for old_bgm in ws_audio_dir.glob("bgm.*"):
@@ -1151,6 +1170,61 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
         "overlayEffect": str(ov.get("overlay_effect") or dna.get("overlay_effect") or "auto"),
         "disableFlashShake": bool(disable_flash_shake),
         **({"wildcardSpec": resolved_wildcard} if resolved_wildcard else {}),
+        **(
+            {
+                "mihuBrandIntro": {
+                    "enabled": True,
+                    "brandName": "MiHu",
+                    "headline": str(selected_meta.get("label") or "XEM NGAY!")[:40],
+                    "teaserText": "Coi tới cuối mới biết!" if is_story_or_vlog else "Deal xịn + Twist bất ngờ!",
+                    "durationSec": 2.6,
+                }
+            }
+            if str(ov.get("overview_mode") or "").strip().lower() == "mihu_brand_intro"
+            else {}
+        ),
+        **(
+            {
+                "threeDProps": [
+                    {
+                        "id": "short-3d-hook",
+                        "modelId": (
+                            "mystery_loupe" if content_vibe == "detective_mystery"
+                            else "cyber_mascot" if content_vibe == "vlog_genz"
+                            else "heart_fire_burst" if content_vibe == "food_cafe"
+                            else "plot_twist_bolt" if is_story_or_vlog
+                            else "deal_bag_3d"
+                        ),
+                        "label": "PLOT TWIST!" if is_story_or_vlog else "DEAL HOT!",
+                        "sublabel": "3D FX" if is_story_or_vlog else "3D AFFILIATE",
+                        "position": "top-right",
+                        "atSec": round(min(max(2.8, total_duration * 0.28), max(2.8, total_duration - 3.0)), 2),
+                        "durationSec": 2.4,
+                        "accentColor": "#FACC15",
+                        "secondaryColor": "#10B981" if not is_story_or_vlog else "#38BDF8",
+                    },
+                    *(
+                        [
+                            {
+                                "id": "short-3d-cta",
+                                "modelId": "gold_trophy" if is_story_or_vlog else "plot_twist_bolt",
+                                "label": "ĐỈNH CHÓP!" if is_story_or_vlog else "CHỐT LẸ!",
+                                "sublabel": "HIGHLIGHT" if is_story_or_vlog else "FLASH SALE",
+                                "position": "top-left",
+                                "atSec": round(max(6.2, total_duration * 0.72), 2),
+                                "durationSec": 2.2,
+                                "accentColor": "#F59E0B",
+                                "secondaryColor": "#6366F1",
+                            }
+                        ]
+                        if total_duration >= 14.0
+                        else []
+                    ),
+                ]
+            }
+            if sticker_density != "off" and bool(ov.get("enable_3d_props", True))
+            else {}
+        ),
         "selectedScriptId": selected_meta["selected_id"],
         "selectedScriptLabel": selected_meta["label"],
         "outputFilename": named_out_path.name,
@@ -1476,6 +1550,7 @@ def render_remotion_video(
         f"--props={rel_props}",
         "--codec=h264",
         "--pixel-format=yuv420p",
+        "--gl=angle",
         f"--concurrency={rem_conc}",
     ]
     if browser_exe:

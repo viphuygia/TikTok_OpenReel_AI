@@ -4089,6 +4089,7 @@ def _build_three_option_planner_prompt(
         "Khi có hướng kể riêng, áp dụng hướng đó cho cả ba phương án. Giữ cách xưng hô của kênh và ưu tiên dữ kiện đã xác nhận.\n"
         "=== CÔNG THỨC SIÊU HOOK TIKTOK SHOP VN & GLOBAL (2025–2026) ===\n"
         "- 0–3s SCROLL-STOPPING HOOK: CẤM chào hỏi rườm rà ('Xin chào mọi người, hôm nay mình giới thiệu...'). Chọn 1 trong 4 kiểu hook chuyển đổi cao: (1) Vạch trần / Cảnh báo ('Đừng vội mua... nếu chưa biết điều này'), (2) Đánh thẳng nỗi đau thực tế, (3) Kết quả trước – Setup sau (khoe thành quả ngay giây 0), (4) Đòn bẩy giá trị (chỉ khi brief có xác nhận ưu đãi).\n"
+        "- PLOT-TWIST + DUYÊN HÀI & ĐẠO DIỄN 3D/SFX: Luôn cài 1 cú **bẻ lái (plot-twist)** nhỏ tự nhiên ở khoảng 30–50% video ('tưởng chỉ là X thôi, ai ngờ...') kèm giọng kể dí dỏm tỉnh bơ (không lố, không văn mẫu quảng cáo) và 1 câu chốt ngắn <= 6 từ để bung hiệu ứng **3D Three.js (`deal_bag_3d` / `plot_twist_bolt` / `gold_trophy`) + SFX punch** đúng nhịp giữ chân tới cuối!\n"
         f"{_showrunner_short_block}\n"
         "- BẮT BUỘC PHÂN TÁCH 3 GÓC SÁNG TẠO ĐỂ KHÔNG LẶP KHUÔN:\n"
         f"{_pack_lines}\n"
@@ -12963,7 +12964,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 86, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 87, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "face_privacy_ae": {
                 "enabled": bool(getattr(req, "face_blur_enabled", False)),
                 "mode": str(getattr(req, "face_blur_mode", "") or ""),
@@ -14228,9 +14229,10 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                     )
                     if not orig_edit_plan_raw and FILE_EDIT_PLAN.exists():
                         orig_edit_plan_raw = FILE_EDIT_PLAN.read_text(encoding="utf-8-sig")
-                    clip_res = run_python_script(
-                        "scripts/prepare_clips.py", ["--config", "04_workspace/edit_plan.json", "--concat", "--aspect-ratio", req_aspect]
-                    )
+                    _clip_args_b = ["--config", "04_workspace/edit_plan.json", "--concat", "--aspect-ratio", req_aspect]
+                    if fp_short_cfg.get("enabled") or fp_short_cfg.get("plate_blur_enabled"):
+                        _clip_args_b.extend(["--face-privacy-json", json.dumps(fp_short_cfg, ensure_ascii=False)])
+                    clip_res = run_python_script("scripts/prepare_clips.py", _clip_args_b)
                     if not clip_res.get("ok"):
                         raise RuntimeError(f"prepare_clips.py lỗi ở {opt_id}: {clip_res.get('log', '')[-300:]}")
 
@@ -14303,6 +14305,8 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                             "subtitle_lang": str(getattr(req, "subtitle_lang", "vi") or "vi"),
                             "mute_voice": bool(getattr(req, "mute_voice", False)),
                             "hide_subtitles": bool(getattr(req, "hide_subtitles", False)),
+                            "overview_mode": str(getattr(req, "overview_mode", "trailer_montage") or "trailer_montage"),
+                            "enable_3d_props": True,
                             **({"wildcard_spec": slot_wildcard} if slot_wildcard else {}),
                         }
                     )
@@ -14478,9 +14482,10 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
             target_duration_override=vb_total or req.target_duration_sec,
             locked_sources=bool(req.director_plan_id),
         )
-        clip_res = run_python_script(
-            "scripts/prepare_clips.py", ["--config", "04_workspace/edit_plan.json", "--concat", "--aspect-ratio", req_aspect]
-        )
+        _clip_args_s = ["--config", "04_workspace/edit_plan.json", "--concat", "--aspect-ratio", req_aspect]
+        if fp_short_cfg.get("enabled") or fp_short_cfg.get("plate_blur_enabled"):
+            _clip_args_s.extend(["--face-privacy-json", json.dumps(fp_short_cfg, ensure_ascii=False)])
+        clip_res = run_python_script("scripts/prepare_clips.py", _clip_args_s)
         if not clip_res.get("ok"):
             raise RuntimeError(f"prepare_clips.py lỗi: {clip_res.get('log', '')[-400:]}")
         _update_pipeline(
@@ -14546,6 +14551,8 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 "subtitle_lang": str(getattr(req, "subtitle_lang", "vi") or "vi"),
                 "mute_voice": bool(getattr(req, "mute_voice", False)),
                 "hide_subtitles": bool(getattr(req, "hide_subtitles", False)),
+                "overview_mode": str(getattr(req, "overview_mode", "trailer_montage") or "trailer_montage"),
+                "enable_3d_props": True,
                 **({"wildcard_spec": single_wildcard} if single_wildcard else {}),
             }
         )
