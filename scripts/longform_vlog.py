@@ -14434,7 +14434,9 @@ def render_longform_ffmpeg_vlog(
             except ImportError:
                 from scripts.hdr_utils import build_hdr_to_sdr_vf as _build_hdr_vf
             color_tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+            seg_active_roi: tuple[float, float, float, float] | None = None
             def _try_cut_source(cand_p: Path, cand_st: float, cand_dur: float) -> tuple[bool, str]:
+                nonlocal seg_active_roi
                 try:
                     c_hdr_vf = _build_hdr_vf(cand_p, ffprobe_bin=ffprobe_bin, ffmpeg_bin=ffmpeg_bin)
                 except Exception:
@@ -14450,7 +14452,7 @@ def render_longform_ffmpeg_vlog(
                     if _portrait_display_source(ffprobe_bin, cand_p, stat.st_mtime_ns, stat.st_size):
                         source = str(seg.get("source") or "") if cand_p == src_p and not seg.get("is_trailer") else ""
                         layout_mode = portrait_layout["overrides"].get(source, portrait_layout["mode"])
-                seg_active_roi: tuple[float, float, float, float] | None = None
+                seg_active_roi = None
                 if layout_mode in ("auto", "fit"):
                     if target_w > target_h:
                         # v95: Exclude blurred 16:9 pillarbox sidebars from face/plate masking

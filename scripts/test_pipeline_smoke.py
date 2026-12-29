@@ -2728,5 +2728,37 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("except OSError:", snippet)
 
 
+    def test_cut_one_seg_seg_active_roi_bound_in_enclosing_scope(self) -> None:
+        import ast
+
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        tree = ast.parse(lf_src)
+        cut_fn = next(
+            (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_cut_one_seg"),
+            None,
+        )
+        self.assertIsNotNone(cut_fn, "_cut_one_seg not found")
+        assert cut_fn is not None
+        direct_assigns = set()
+        for stmt in cut_fn.body:
+            if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
+                direct_assigns.add(stmt.target.id)
+            elif isinstance(stmt, ast.Assign):
+                for t in stmt.targets:
+                    if isinstance(t, ast.Name):
+                        direct_assigns.add(t.id)
+        self.assertIn("seg_active_roi", direct_assigns, "seg_active_roi must be bound directly in _cut_one_seg")
+        try_fn = next(
+            (n for n in cut_fn.body if isinstance(n, ast.FunctionDef) and n.name == "_try_cut_source"),
+            None,
+        )
+        self.assertIsNotNone(try_fn, "_try_cut_source not found in _cut_one_seg")
+        assert try_fn is not None
+        has_nonlocal = any(
+            isinstance(s, ast.Nonlocal) and "seg_active_roi" in s.names for s in ast.walk(try_fn)
+        )
+        self.assertTrue(has_nonlocal, "_try_cut_source must declare `nonlocal seg_active_roi`")
+
+
 if __name__ == "__main__":
     unittest.main()
