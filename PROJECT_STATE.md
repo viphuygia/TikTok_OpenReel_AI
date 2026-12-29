@@ -15,7 +15,15 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Đại Nâng Cấp Three.js 3D + Intro MiHu + All-Vibe Plot-Twist/AI Showrunner 3.0 + Full Tech Clip Ngắn + Đồng Bộ PWA (`cue_version: 87`)**: Xây kho 8 model 3D WebGL động bằng Three.js (kèm khe ảnh sprite `externalModelImgSrc` cho model từ dự án khác), tạo Intro 3D thương hiệu **MiHu** (`VlogAeMiHuBrandIntro`), nâng cấp toàn bộ vibe & đạo diễn AI (`AI SHOWRUNNER 3.0`), nâng cấp toàn diện clip ngắn (`privacy_v3`, `--face-privacy-json`, Studio Voice `-14 LUFS`, 3D props, `--gl=angle`) và đồng bộ màu PWA `#09090b` + emerald + fade thanh tab iPhone.
+> **Cập nhật lần cuối:** 2026-12-29 · **Chống Chồng Intro 3D MiHu/AE & Đồng Bộ Punchline Thoại Cho Prop 3D (`cue_version: 88`)**: Chặn `VlogHookTitle` (`ov_hook_overlay.webm`) không đè lên `mihu_brand_intro`/`ae_hook_intro`; thêm `_extract_3d_prop_punchline()` để badge 3D Three.js phản hồi đúng câu thoại trong `±2.5s`; tăng `ui_v: 2` cho `VlogAeMiHuBrandIntro` và `VlogAe3DPropBadge`.
+
+---
+
+## Chống Chồng Intro 3D MiHu/AE & Đồng Bộ Punchline Thoại Cho Prop 3D (`cue_version: 88`)
+
+- `scripts/longform_vlog.py`: thêm điều kiện `not in ("ae_hook_intro", "mihu_brand_intro")` khi render `VlogHookTitle`; thêm `_extract_3d_prop_punchline(caption_sentences, target_t, fallback_lbl)` cho `VlogAe3DPropBadge`; tăng `ui_v: 2` trên 2 comp 3D; log `[AE Motion v88]`.
+- `scripts/webapp/app.py`: tăng `cue_version: 87 → 88`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 88` & `[AE Motion v88]`, thêm `test_v88_no_double_intro_and_3d_punchline_sync`.
 
 ---
 

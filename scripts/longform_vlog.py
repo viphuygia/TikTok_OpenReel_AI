@@ -9345,7 +9345,7 @@ def render_vlog_remotion_overlays(
         and len(ov_win_plan) == 2
         and float(ov_win_plan[1]) > float(ov_win_plan[0]) + 0.8
     )
-    if _has_ov_hook:
+    if _has_ov_hook and str(plan.get("overview_mode") or "").strip().lower() not in ("ae_hook_intro", "mihu_brand_intro"):
         _ov_s, _ov_e = float(ov_win_plan[0]), float(ov_win_plan[1])
         _ov_mode = str(plan.get("overview_mode") or "flash_cut").strip().lower()
         _ov_lbl = _clip_words(str(chapter_script.get("hook_headline") or chapter_script.get("video_title") or "HIGHLIGHT").strip(), 46)
@@ -10538,7 +10538,7 @@ def render_vlog_remotion_overlays(
                             "secondaryColor": _sec_ac_ae or "#6366F1",
                             "durationSec": _ov_dur_m,
                             "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 1,
+                            "aspectRatio": aspect_ratio, "ui_v": 2,
                         },
                         "ae_mihu_intro_01.webm", 0.0, _ov_dur_m,
                     )
@@ -11225,6 +11225,33 @@ def render_vlog_remotion_overlays(
                 ]
                 _3d_max = 2 if total_dur >= 58.0 else 1
                 _3d_anchors = [total_dur * 0.34, total_dur * 0.74]
+                def _extract_3d_prop_punchline(caps: Any, target_t: float, fallback_lbl: str) -> str:
+                    best_txt = ""
+                    best_d = 99.0
+                    for cs in (caps or []):
+                        if not isinstance(cs, (list, tuple)) or len(cs) < 3:
+                            continue
+                        try:
+                            st_c, en_c, tx_c = float(cs[0]), float(cs[1]), str(cs[2]).strip()
+                        except (TypeError, ValueError):
+                            continue
+                        mid_c = (st_c + en_c) * 0.5
+                        d_c = abs(mid_c - target_t)
+                        if d_c <= 2.5 and d_c < best_d and len(tx_c.split()) >= 2:
+                            best_d = d_c
+                            best_txt = tx_c
+                    if not best_txt:
+                        return fallback_lbl
+                    clean = re.sub(r"[^\w\sÀ-ỹ!?]", " ", best_txt, flags=re.UNICODE)
+                    words_c = [w for w in clean.split() if w]
+                    if len(words_c) < 2:
+                        return fallback_lbl
+                    picked = " ".join(words_c[:4]).upper()
+                    while len(picked) > 22 and len(words_c) > 2:
+                        words_c.pop()
+                        picked = " ".join(words_c).upper()
+                    return picked[:22].strip() or fallback_lbl
+
                 for _i3d in range(_3d_max):
                     _m3d_id, _m3d_lbl, _m3d_sub = _3d_pool[_i3d % len(_3d_pool)]
                     _m3d_dur = 2.4
@@ -11236,19 +11263,20 @@ def render_vlog_remotion_overlays(
                     )
                     if _m3d_t is None:
                         continue
+                    _m3d_live_lbl = _extract_3d_prop_punchline(caption_sentences, _m3d_t + _m3d_dur * 0.5, _m3d_lbl)
                     _b_len = len(overlays)
                     _render_one(
                         "VlogAe3DPropBadge",
                         {
                             "modelId": _m3d_id,
-                            "label": _m3d_lbl,
+                            "label": _m3d_live_lbl,
                             "sublabel": _m3d_sub,
                             "position": "top-right" if _i3d % 2 == 0 else "top-left",
                             "accentColor": accent_color or "#FACC15",
                             "secondaryColor": _sec_ac_ae or "#38BDF8",
                             "durationSec": _m3d_dur,
                             "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 1,
+                            "aspectRatio": aspect_ratio, "ui_v": 2,
                         },
                         f"ae_3d_prop_{_props_3d_rendered + 1:02d}.webm", _m3d_t, _m3d_dur,
                     )
@@ -11260,7 +11288,7 @@ def render_vlog_remotion_overlays(
             print(f"[AE Motion v87 WARN:3d_props] {_ae_3d_exc}", flush=True)
 
         print(
-            f"[AE Motion v87] mihu_intros={_mihu_intros_rendered} props_3d={_props_3d_rendered} hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
+            f"[AE Motion v88] mihu_intros={_mihu_intros_rendered} props_3d={_props_3d_rendered} hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
             f"polaroids={_polaroid_scatters_rendered} ripped={_ripped_papers_rendered} neon_hud={_neon_huds_rendered} "
             f"vhs={_vhs_freezes_rendered} triptych={_triptychs_rendered} film_freezes={_film_freezes_rendered} "
             f"split_cutouts={_split_cutouts_rendered} glitch_whips={_glitch_whips_rendered} flash_compares={_flash_compares_rendered} "
