@@ -41,8 +41,15 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 22px 20px;
+      padding: 20px;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
     }
     .brand {
       display: inline-flex;
@@ -53,7 +60,6 @@
       letter-spacing: 0.04em;
       text-transform: uppercase;
       color: var(--emerald);
-      margin-bottom: 14px;
     }
     .brand-dot {
       width: 8px;
@@ -61,6 +67,21 @@
       border-radius: 999px;
       background: var(--emerald);
     }
+    .btn-icon-close {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid #32323d;
+      background: #22222a;
+      color: var(--text);
+      font-size: 16px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .btn-icon-close:active { transform: scale(0.96); }
     h1 {
       margin: 0 0 8px;
       font-size: 19px;
@@ -140,8 +161,15 @@
       color: var(--text);
       font-weight: 600;
     }
+    .btn-ghost {
+      background: transparent;
+      border-color: #2c2c36;
+      color: var(--muted);
+      font-weight: 600;
+      min-height: 44px;
+    }
     .hint {
-      margin: 16px 0 0;
+      margin: 14px 0 0;
       font-size: 12px;
       line-height: 1.55;
       color: var(--muted);
@@ -158,7 +186,10 @@
 </head>
 <body>
   <main class="card">
-    <div class="brand"><span class="brand-dot"></span>OpenReel AI · Tải về</div>
+    <div class="card-head">
+      <div class="brand"><span class="brand-dot"></span>OpenReel AI · Tải về</div>
+      <button id="btn-close-top" type="button" class="btn-icon-close" aria-label="Đóng">✕</button>
+    </div>
     <h1 id="page-title">Sẵn sàng tải video</h1>
 
     <div class="file-box">
@@ -172,10 +203,11 @@
     <div class="actions">
       <a id="btn-download" class="btn btn-primary" href="#" aria-disabled="true">⬇️ Tải MP4 về iPhone</a>
       <button id="btn-copy" type="button" class="btn btn-secondary">📋 Copy link tải</button>
+      <button id="btn-back" type="button" class="btn btn-ghost">← Quay lại App</button>
     </div>
 
     <p id="err-msg" class="err-msg"></p>
-    <p class="hint">
+    <p id="hint-text" class="hint">
       Bấm nút xanh ở trên để tải trực tiếp, hoặc bấm biểu tượng la bàn (🧭) ở góc dưới phải để mở trong Safari tải nền.
     </p>
   </main>
@@ -186,6 +218,7 @@
       const rawPath = (params.get('path') || '').trim();
       const projectId = (params.get('project_id') || '').trim();
       const rawName = (params.get('name') || '').trim();
+      const autoStart = params.get('auto') === '1';
 
       const titleEl = document.getElementById('page-title');
       const nameEl = document.getElementById('file-name');
@@ -193,7 +226,30 @@
       const sizeEl = document.getElementById('file-size');
       const btnDownload = document.getElementById('btn-download');
       const btnCopy = document.getElementById('btn-copy');
+      const btnCloseTop = document.getElementById('btn-close-top');
+      const btnBack = document.getElementById('btn-back');
+      const hintEl = document.getElementById('hint-text');
       const errEl = document.getElementById('err-msg');
+
+      const isStandalone = (() => {
+        try {
+          return window.navigator.standalone === true ||
+            (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+        } catch (_) {
+          return false;
+        }
+      })();
+
+      function goBack() {
+        if (window.history.length > 1) {
+          window.history.back();
+        } else {
+          window.location.href = '/';
+        }
+      }
+
+      btnCloseTop.addEventListener('click', goBack);
+      btnBack.addEventListener('click', goBack);
 
       function showError(msg) {
         titleEl.textContent = 'Không thể tải video';
@@ -233,9 +289,22 @@
       const dlUrl = `/api/files/download?path=${encodeURIComponent(rawPath)}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ''}`;
       const absDlUrl = `${window.location.origin}${dlUrl}`;
 
+      const proto = window.location.protocol === 'https:' ? 'https' : 'http';
+      const autoParams = new URLSearchParams({ path: rawPath, name: displayName, auto: '1' });
+      if (projectId) autoParams.set('project_id', projectId);
+      const safariHandoffUrl = `x-safari-${proto}://${window.location.host}/static/download.html?${autoParams.toString()}`;
+
       nameEl.textContent = displayName;
-      btnDownload.setAttribute('href', dlUrl);
-      btnDownload.setAttribute('download', displayName);
+      if (isStandalone) {
+        btnDownload.setAttribute('href', safariHandoffUrl);
+        btnDownload.removeAttribute('download');
+        btnDownload.textContent = '🧭 Mở Safari để tải ngay';
+        hintEl.textContent = 'iOS chặn tải tệp trực tiếp bên trong PWA. Bấm nút xanh để nhảy thẳng sang Safari tải tự động, hoặc copy link dán vào Safari.';
+      } else {
+        btnDownload.setAttribute('href', dlUrl);
+        btnDownload.setAttribute('download', displayName);
+        btnDownload.textContent = '⬇️ Tải MP4 về iPhone';
+      }
       btnDownload.setAttribute('aria-disabled', 'false');
 
       fetch(dlUrl, { method: 'GET', headers: { Range: 'bytes=0-0' }, cache: 'no-store' })
@@ -251,6 +320,12 @@
           statusEl.textContent = 'Sẵn sàng';
           statusEl.className = 'badge';
           if (len > 0) sizeEl.textContent = formatSize(len);
+          if (!isStandalone && autoStart) {
+            hintEl.textContent = 'Đang tự động gọi hộp thoại tải của Safari... Nếu chưa thấy, bấm lại nút xanh ở trên.';
+            setTimeout(() => {
+              window.location.href = dlUrl;
+            }, 350);
+          }
         })
         .catch(() => {
           statusEl.textContent = 'Chưa rõ dung lượng';

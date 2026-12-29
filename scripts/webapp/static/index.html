@@ -16493,10 +16493,195 @@
       return `/static/download.html?${params.toString()}`;
     }
 
-    function _showPwaShareReadyBar(file, dlUrl, safariUrl = '') {
+    function _closePwaDownloadModal() {
+      const modal = document.getElementById('pwa-download-modal');
+      if (modal) modal.remove();
+      if (window._pwaDlEscHandler) {
+        document.removeEventListener('keydown', window._pwaDlEscHandler);
+        window._pwaDlEscHandler = null;
+      }
+    }
+
+    function _openPwaDownloadModal(relPath, fileName = '', projectId = '') {
+      _closePwaDownloadModal();
+      const clean = String(relPath || '').trim();
+      if (!clean) return toast('Chưa có file video để tải.', 'warn');
+      const displayName = String(fileName || clean.split('/').pop() || 'video.mp4').trim();
+      const q = projectId ? `&project_id=${encodeURIComponent(projectId)}` : '';
+      const dlUrl = `/api/files/download?path=${encodeURIComponent(clean)}${q}`;
+      const absDlUrl = `${window.location.origin}${dlUrl}`;
+      const proto = window.location.protocol === 'https:' ? 'https' : 'http';
+      const autoParams = new URLSearchParams({ path: clean, name: displayName, auto: '1' });
+      if (projectId) autoParams.set('project_id', String(projectId));
+      const safariHandoffUrl = `x-safari-${proto}://${window.location.host}/static/download.html?${autoParams.toString()}`;
+      const fallbackParams = new URLSearchParams({ path: clean, name: displayName });
+      if (projectId) fallbackParams.set('project_id', String(projectId));
+      const showCrossOriginFallback = window.location.protocol === 'https:' && String(window.location.port) === '8443';
+      const crossOriginUrl = `http://${window.location.hostname}:8000/static/download.html?${fallbackParams.toString()}`;
+
+      const formatSize = (bytes) => {
+        if (!Number.isFinite(bytes) || bytes <= 0) return '';
+        if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+        if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+        return `${(bytes / 1024).toFixed(0)} KB`;
+      };
+
+      const backdrop = document.createElement('div');
+      backdrop.id = 'pwa-download-modal';
+      backdrop.style.cssText = 'position:fixed;inset:0;z-index:95;background:rgba(0,0,0,0.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:max(20px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));';
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) _closePwaDownloadModal();
+      });
+
+      const card = document.createElement('div');
+      card.style.cssText = 'width:100%;max-width:420px;background:#18181d;border:1px solid #27272f;border-radius:18px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.65);color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;';
+
+      const head = document.createElement('div');
+      head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;';
+      const brand = document.createElement('div');
+      brand.style.cssText = 'display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#10b981;';
+      brand.innerHTML = '<span style="width:8px;height:8px;border-radius:999px;background:#10b981;display:inline-block;"></span>OpenReel AI · Tải về';
+      const closeTop = document.createElement('button');
+      closeTop.id = 'pwa-dl-close-top';
+      closeTop.type = 'button';
+      closeTop.setAttribute('aria-label', 'Đóng');
+      closeTop.textContent = '✕';
+      closeTop.style.cssText = 'width:36px;height:36px;border-radius:10px;border:1px solid #32323d;background:#22222a;color:#f4f4f5;font-size:16px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;';
+      closeTop.onclick = _closePwaDownloadModal;
+      head.appendChild(brand);
+      head.appendChild(closeTop);
+
+      const title = document.createElement('div');
+      title.textContent = 'Sẵn sàng tải video';
+      title.style.cssText = 'font-size:18px;font-weight:700;margin-bottom:12px;color:#f4f4f5;';
+
+      const fileBox = document.createElement('div');
+      fileBox.style.cssText = 'padding:12px 14px;border-radius:12px;background:#101014;border:1px solid #27272f;margin-bottom:16px;';
+      const fileNameEl = document.createElement('div');
+      fileNameEl.textContent = displayName;
+      fileNameEl.style.cssText = 'font-size:13px;font-weight:600;color:#f4f4f5;word-break:break-all;line-height:1.45;';
+      const metaRow = document.createElement('div');
+      metaRow.style.cssText = 'margin-top:6px;font-size:12px;color:#a1a1aa;display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
+      const statusBadge = document.createElement('span');
+      statusBadge.id = 'pwa-dl-status';
+      statusBadge.textContent = 'Đang kiểm tra';
+      statusBadge.style.cssText = 'display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:rgba(16,185,129,0.14);color:#6ee7b7;font-size:11px;font-weight:600;';
+      const sizeEl = document.createElement('span');
+      sizeEl.id = 'pwa-dl-size';
+      metaRow.appendChild(statusBadge);
+      metaRow.appendChild(sizeEl);
+      fileBox.appendChild(fileNameEl);
+      fileBox.appendChild(metaRow);
+
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
+
+      const btnSafari = document.createElement('a');
+      btnSafari.id = 'pwa-dl-safari-btn';
+      btnSafari.href = safariHandoffUrl;
+      btnSafari.textContent = '🧭 Mở Safari để tải ngay';
+      btnSafari.style.cssText = 'width:100%;min-height:48px;border-radius:12px;background:#10b981;color:#052e16;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;';
+      actions.appendChild(btnSafari);
+
+      if (showCrossOriginFallback) {
+        const btnFallback = document.createElement('a');
+        btnFallback.id = 'pwa-dl-fallback-btn';
+        btnFallback.href = crossOriginUrl;
+        btnFallback.target = '_blank';
+        btnFallback.rel = 'noopener';
+        btnFallback.textContent = '🌐 Mở khung tải dự phòng';
+        btnFallback.style.cssText = 'width:100%;min-height:46px;border-radius:12px;background:#1f2937;border:1px solid #374151;color:#e5e7eb;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;';
+        actions.appendChild(btnFallback);
+      }
+
+      const btnCopy = document.createElement('button');
+      btnCopy.id = 'pwa-dl-copy-btn';
+      btnCopy.type = 'button';
+      btnCopy.textContent = '📋 Copy link tải';
+      btnCopy.style.cssText = 'width:100%;min-height:46px;border-radius:12px;background:#22222a;border:1px solid #32323d;color:#f4f4f5;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;';
+      btnCopy.onclick = async () => {
+        const orig = btnCopy.textContent;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(absDlUrl);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = absDlUrl;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          btnCopy.textContent = '✅ Đã copy link tải';
+          toast('Đã copy link tải video.', 'success');
+        } catch (_) {
+          btnCopy.textContent = '⚠️ Không copy được';
+          toast('Không copy được link tải.', 'warn');
+        }
+        setTimeout(() => { if (btnCopy.isConnected) btnCopy.textContent = orig; }, 2200);
+      };
+      actions.appendChild(btnCopy);
+
+      const closeBottom = document.createElement('button');
+      closeBottom.id = 'pwa-dl-close-bottom';
+      closeBottom.type = 'button';
+      closeBottom.textContent = '✕ Đóng';
+      closeBottom.style.cssText = 'width:100%;min-height:44px;border-radius:12px;background:transparent;border:1px solid #2c2c36;color:#a1a1aa;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;';
+      closeBottom.onclick = _closePwaDownloadModal;
+      actions.appendChild(closeBottom);
+
+      const hint = document.createElement('div');
+      hint.textContent = 'iOS chặn tải tệp trực tiếp bên trong PWA. Bấm nút xanh để nhảy thẳng sang Safari tải tự động, hoặc copy link dán vào Safari.';
+      hint.style.cssText = 'margin-top:12px;font-size:12px;line-height:1.5;color:#a1a1aa;';
+
+      card.appendChild(head);
+      card.appendChild(title);
+      card.appendChild(fileBox);
+      card.appendChild(actions);
+      card.appendChild(hint);
+      backdrop.appendChild(card);
+      document.body.appendChild(backdrop);
+
+      window._pwaDlEscHandler = (e) => {
+        if (e.key === 'Escape') _closePwaDownloadModal();
+      };
+      document.addEventListener('keydown', window._pwaDlEscHandler);
+
+      fetch(dlUrl, { method: 'GET', headers: { Range: 'bytes=0-0' }, cache: 'no-store' })
+        .then(async (resp) => {
+          try { if (resp.body && resp.body.cancel) await resp.body.cancel(); } catch (_) {}
+          if (!backdrop.isConnected) return;
+          if (!resp.ok && resp.status !== 206) {
+            statusBadge.textContent = `Lỗi HTTP ${resp.status}`;
+            statusBadge.style.background = 'rgba(248,113,113,0.15)';
+            statusBadge.style.color = '#f87171';
+            return;
+          }
+          const cr = resp.headers.get('content-range') || '';
+          const m = cr.match(/\/(\d+)$/);
+          const len = m ? parseInt(m[1], 10) : parseInt(resp.headers.get('content-length') || '0', 10);
+          statusBadge.textContent = 'Sẵn sàng';
+          if (len > 0) sizeEl.textContent = formatSize(len);
+        })
+        .catch(() => {
+          if (!backdrop.isConnected) return;
+          statusBadge.textContent = 'Sẵn sàng';
+        });
+    }
+
+    function _showPwaShareReadyBar(file, dlUrl, safariUrl = '', modalArgs = null) {
       const prev = document.getElementById('pwa-share-ready-bar');
       if (prev) prev.remove();
       const targetSafariUrl = safariUrl || dlUrl;
+      const openFallback = () => {
+        if (modalArgs && _isIosStandalonePwa()) {
+          _openPwaDownloadModal(modalArgs.clean, modalArgs.fileName, modalArgs.projectId);
+        } else {
+          _openInExternalSafari(targetSafariUrl);
+        }
+      };
       const bar = document.createElement('div');
       bar.id = 'pwa-share-ready-bar';
       bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(5.2rem + env(safe-area-inset-bottom, 0px));z-index:75;background:#18181d;border:1px solid rgba(16,185,129,0.6);border-radius:14px;padding:10px 12px;box-shadow:0 16px 36px rgba(0,0,0,0.65);display:flex;flex-wrap:wrap;align-items:center;gap:8px;';
@@ -16513,16 +16698,18 @@
           bar.remove();
         } catch (err) {
           if (!err || err.name !== 'AbortError') {
-            _openInExternalSafari(targetSafariUrl);
+            openFallback();
           }
         }
       };
-      const btnSafari = document.createElement('a');
-      btnSafari.href = targetSafariUrl;
-      btnSafari.target = '_blank';
-      btnSafari.rel = 'noopener';
-      btnSafari.style.cssText = 'min-height:42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #3f3f46;border-radius:10px;background:#27272a;color:#f4f4f5;font-size:12px;font-weight:600;padding:8px 12px;text-decoration:none;';
+      const btnSafari = document.createElement('button');
+      btnSafari.type = 'button';
+      btnSafari.style.cssText = 'min-height:42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #3f3f46;border-radius:10px;background:#27272a;color:#f4f4f5;font-size:12px;font-weight:600;padding:8px 12px;cursor:pointer;';
       btnSafari.textContent = '⬇️ Mở Safari';
+      btnSafari.onclick = () => {
+        bar.remove();
+        openFallback();
+      };
       const btnClose = document.createElement('button');
       btnClose.type = 'button';
       btnClose.style.cssText = 'min-height:42px;min-width:42px;border:1px solid #3f3f46;border-radius:10px;background:#18181b;color:#a1a1aa;font-size:14px;';
@@ -16541,8 +16728,7 @@
       const q = projectId ? `&project_id=${encodeURIComponent(projectId)}` : '';
       const dlUrl = `/api/files/download?path=${encodeURIComponent(clean)}${q}`;
       if (_isIosStandalonePwa()) {
-        toast('Đang mở trang tải cho iPhone...', 'info');
-        _openInExternalSafari(_buildPwaDownloadPageUrl(clean, clean.split('/').pop() || 'video.mp4', projectId));
+        _openPwaDownloadModal(clean, clean.split('/').pop() || 'video.mp4', projectId);
         return;
       }
       window.location.href = dlUrl;
@@ -16566,7 +16752,7 @@
       if (!navigator.share || !navigator.canShare) {
         toast(
           _isIosStandalonePwa()
-            ? 'Đang mở trang tải để lưu video vào iPhone...'
+            ? 'Mở hộp tải để chuyển sang Safari lưu video vào iPhone.'
             : 'Trình duyệt máy tính sẽ tải trực tiếp file .MP4 về máy.',
           'info'
         );
@@ -16581,9 +16767,9 @@
         const crMatch = cr.match(/\/(\d+)$/);
         const len = crMatch ? parseInt(crMatch[1], 10) : parseInt(probeResp.headers.get('content-length') || '0', 10);
         if (len > 65 * 1024 * 1024) {
-          toast('Video 4K dung lượng lớn — mở trang tải ổn định (hoặc dùng nút SMB video).', 'info');
+          toast('Video 4K dung lượng lớn — mở Safari để tải ổn định.', 'info');
           if (_isIosStandalonePwa()) {
-            _openInExternalSafari(pwaPageUrl);
+            _openPwaDownloadModal(clean, fileName, projectId);
           } else {
             window.location.href = dlUrl;
           }
@@ -16603,7 +16789,7 @@
           } catch (shErr) {
             if (shErr && shErr.name === 'AbortError') return;
             // iOS user-gesture timeout after await fetch(): show 1-tap bar for a fresh gesture
-            _showPwaShareReadyBar(file, dlUrl, _isIosStandalonePwa() ? pwaPageUrl : dlUrl);
+            _showPwaShareReadyBar(file, dlUrl, _isIosStandalonePwa() ? pwaPageUrl : dlUrl, { clean, fileName, projectId });
             return;
           }
         }
