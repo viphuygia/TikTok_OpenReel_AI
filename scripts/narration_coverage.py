@@ -389,7 +389,8 @@ def flexible_budget(plan, pacing, protected, tight, words_per_sec=4.6):
     slots = {idx: [(a, b) for a, b in free_windows(protected, start, end) if b-a >= 1.5]
              for idx, (start, end) in windows.items()}
     available = sum(b-a for spans in slots.values() for a, b in spans)
-    fraction = min(.87, target / max(available, 1))
+    _boost = 1.12 if pacing in ("nonstop", "turbo") else 1.0
+    fraction = min(.95, (target * _boost) / max(available, 1))
     budget = {}
     for idx, spans in slots.items():
         seconds = sum(b-a for a, b in spans) * fraction

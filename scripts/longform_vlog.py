@@ -10931,7 +10931,7 @@ def render_vlog_remotion_overlays(
                             "secondaryColor": _sec_ac_ae or "#A1A1AA",
                             "durationSec": _ov_dur_m,
                             "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 5,
+                            "aspectRatio": aspect_ratio, "ui_v": 6,
                         },
                         "ae_mihu_intro_01.webm", 0.0, _ov_dur_m,
                     )

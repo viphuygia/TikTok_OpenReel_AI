@@ -158,7 +158,7 @@ export const VlogAeMiHuBrandIntro: React.FC<VlogAeMiHuBrandIntroProps> = ({
         <div
           style={{
             position: 'absolute',
-            bottom: isPortrait ? '13%' : '8%',
+            bottom: isPortrait ? '18%' : '14%',
             left: isPortrait ? '6%' : '6%',
             right: isPortrait ? '6%' : '6%',
             textAlign: 'center',

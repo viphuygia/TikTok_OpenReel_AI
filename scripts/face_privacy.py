@@ -1240,6 +1240,9 @@ def _privacy_dir(project_root: Path) -> Path:
 
 
 VALID_FACE_MODELS: tuple[str, ...] = (
+    "jp_kawaii_doll",
+    "jp_kawaii_peach",
+    "jp_kawaii_chibi",
     "real_girl_korean",
     "real_girl_viet",
     "real_girl_editorial",

@@ -2276,8 +2276,8 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("mask_single_rgb_frame_for_project", lf_src)
         self.assertIn("face_privacy_cfg=_req_face_privacy_dict(req)", app_src)
 
-        # 1. All 10 3D face models exist on disk, in catalog, in VALID_FACE_MODELS, and in UI
-        self.assertEqual(len(fs.FACE_MODEL_CATALOG), 14)
+        # 1. All 17 3D/kawaii face models exist on disk, in catalog, in VALID_FACE_MODELS, and in UI
+        self.assertEqual(len(fs.FACE_MODEL_CATALOG), 17)
         self.assertEqual(set(fs.FACE_MODEL_CATALOG.keys()), set(fp.VALID_FACE_MODELS))
         for mid, meta in fs.FACE_MODEL_CATALOG.items():
             self.assertTrue((fs.FACE_MODELS_ASSET_DIR / meta["file"]).is_file(), mid)
@@ -2800,6 +2800,44 @@ class PipelineSmokeTests(unittest.TestCase):
         # Deep frosted-glass pillarbox blur replaces weak boxblur=24:2
         self.assertIn("scale=320:-2,gblur=sigma=18", lf_src)
         self.assertNotIn("boxblur=24:2", lf_src)
+
+    def test_v98_jp_kawaii_models_narration_boost_and_cover_lift(self) -> None:
+        import face_privacy as _fp
+        import face_swap_3d as _fs3d
+        from narration_coverage import flexible_budget
+
+        root_dir = SCRIPTS_DIR.parent
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        intro_src = (
+            root_dir / "remotion_studio" / "src" / "templates" / "vlog" / "VlogAeMiHuBrandIntro.tsx"
+        ).read_text(encoding="utf-8")
+
+        for mid in ("jp_kawaii_doll", "jp_kawaii_peach", "jp_kawaii_chibi"):
+            self.assertIn(mid, _fs3d.FACE_MODEL_CATALOG)
+            self.assertIn(mid, _fp.VALID_FACE_MODELS)
+            self.assertIn(mid, html_src)
+            self.assertTrue(
+                (root_dir / "scripts" / "webapp" / "static" / "face_models" / f"{mid}.jpg").is_file(),
+                mid,
+            )
+
+        plan = {
+            "target_duration_sec": 90.0,
+            "main_window": [0.0, 90.0],
+            "chapters": [
+                {"index": 1, "start_sec": 0.0, "end_sec": 30.0},
+                {"index": 2, "start_sec": 30.0, "end_sec": 60.0},
+                {"index": 3, "start_sec": 60.0, "end_sec": 90.0},
+            ],
+        }
+        b_nonstop = flexible_budget(plan, "nonstop", [], True, 5.35)
+        total_voice = sum(v["target_voice_sec"] for v in b_nonstop.values())
+        self.assertGreaterEqual(total_voice / 90.0, 0.85)
+        self.assertLessEqual(total_voice / 90.0, 0.96)
+
+        self.assertIn("bottom: isPortrait ? '18%' : '14%'", intro_src)
+        self.assertIn('"ui_v": 6', lf_src)
 
 
 if __name__ == "__main__":

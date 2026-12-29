@@ -29,6 +29,18 @@ ARCFACE_PATH = FACE_SWAP_MODEL_DIR / "w600k_r50.onnx"
 EMAP_CACHE_PATH = FACE_SWAP_MODEL_DIR / "emap.npy"
 
 FACE_MODEL_CATALOG: dict[str, dict[str, str]] = {
+    "jp_kawaii_doll": {
+        "label": "🎀 Bé Búp Bê Nhật (Kawaii)",
+        "file": "jp_kawaii_doll.jpg",
+    },
+    "jp_kawaii_peach": {
+        "label": "🍑 Má Hồng Nhật (Kawaii)",
+        "file": "jp_kawaii_peach.jpg",
+    },
+    "jp_kawaii_chibi": {
+        "label": "🐱 Chibi Mắt To (Kawaii)",
+        "file": "jp_kawaii_chibi.jpg",
+    },
     "real_girl_korean": {
         "label": "✨ Nữ Hàn Tự Nhiên (Đẹp thật)",
         "file": "real_girl_korean.jpg",
