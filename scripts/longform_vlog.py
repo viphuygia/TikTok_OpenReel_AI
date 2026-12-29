@@ -10667,6 +10667,26 @@ def render_vlog_remotion_overlays(
                             _special_blocked.append((0.0, _ov_dur))
                 except Exception as _ae_intro_exc:
                     print(f"[AE Motion v82 WARN:hook_intro] {_ae_intro_exc}", flush=True)
+
+            def _find_free_ae_slot(pref_t: float, dur: float, lo: float, hi: float, blocked: list[tuple[float, float]], buf: float = 0.35) -> float | None:
+                lo_c = max(_fx_lo, lo)
+                hi_c = min(_fx_hi, hi) - dur
+                if hi_c <= lo_c:
+                    return None
+                cands = [pref_t]
+                for delta in (1.5, -1.5, 3.0, -3.0, 4.5, -4.5, 6.0, -6.0, 8.0, -8.0, 10.0, -10.0):
+                    cands.append(pref_t + delta)
+                t_scan = lo_c
+                while t_scan <= hi_c:
+                    cands.append(t_scan)
+                    t_scan += 2.0
+                for t_c in cands:
+                    if t_c < lo_c or t_c > hi_c:
+                        continue
+                    if not any(t_c < b_en + buf and t_c + dur > b_st - buf for b_st, b_en in blocked):
+                        return round(t_c, 2)
+                return None
+
             # v94 PRIORITY: Render AutoSub Typo v2 & Three.js 3D Animated Props IMMEDIATELY after intro
             # so legacy AE cutout loops NEVER starve them of timeline slots!
             try:
@@ -11174,25 +11194,6 @@ def render_vlog_remotion_overlays(
                             _special_blocked.append((_ft_st, _ft_st + _ft_dur))
         except Exception as _ae_ft_exc:
             print(f"[AE Motion v77 WARN:face_track] {_ae_ft_exc}", flush=True)
-
-        def _find_free_ae_slot(pref_t: float, dur: float, lo: float, hi: float, blocked: list[tuple[float, float]], buf: float = 0.35) -> float | None:
-            lo_c = max(_fx_lo, lo)
-            hi_c = min(_fx_hi, hi) - dur
-            if hi_c <= lo_c:
-                return None
-            cands = [pref_t]
-            for delta in (1.5, -1.5, 3.0, -3.0, 4.5, -4.5, 6.0, -6.0, 8.0, -8.0, 10.0, -10.0):
-                cands.append(pref_t + delta)
-            t_scan = lo_c
-            while t_scan <= hi_c:
-                cands.append(t_scan)
-                t_scan += 2.0
-            for t_c in cands:
-                if t_c < lo_c or t_c > hi_c:
-                    continue
-                if not any(t_c < b_en + buf and t_c + dur > b_st - buf for b_st, b_en in blocked):
-                    return round(t_c, 2)
-            return None
 
         # Before/After Flash Compare Wipe (1× on 45s+ clips, ~48%–80%)
         try:

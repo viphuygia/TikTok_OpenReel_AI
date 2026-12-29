@@ -1469,6 +1469,7 @@ class PipelineSmokeTests(unittest.TestCase):
         prop3d_pos = lf_src.index("f\"ae_3d_prop_{_props_3d_rendered + 1:02d}.webm\"")
         self.assertLess(typo_pos, cutout_pos)
         self.assertLess(prop3d_pos, cutout_pos)
+        self.assertLess(lf_src.index("def _find_free_ae_slot("), lf_src.index("# v94 PRIORITY:"))
         self.assertIn("[AE Motion v94]", lf_src)
         # 4. Minimalist mihustudio corner signature (only when showBrandMark === true)
         self.assertIn("mihustudio", mihu_src)
