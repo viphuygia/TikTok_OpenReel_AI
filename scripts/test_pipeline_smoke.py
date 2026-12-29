@@ -926,7 +926,8 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertAlmostEqual(wins[1][1], 56.5, places=1)
 
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
-        self.assertIn("boxblur=24:2,eq=brightness=-0.16:saturation=0.85[bg2]", lf_src)
+        self.assertIn("scale=320:-2,gblur=sigma=18", lf_src)
+        self.assertIn("eq=brightness=-0.28:saturation=0.72[bg2]", lf_src)
 
     def test_creative_unlock_all_assets_and_vlog_sticker_enrichment(self):
         import remotion_renderer as rr
@@ -2276,7 +2277,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("face_privacy_cfg=_req_face_privacy_dict(req)", app_src)
 
         # 1. All 10 3D face models exist on disk, in catalog, in VALID_FACE_MODELS, and in UI
-        self.assertEqual(len(fs.FACE_MODEL_CATALOG), 10)
+        self.assertEqual(len(fs.FACE_MODEL_CATALOG), 14)
         self.assertEqual(set(fs.FACE_MODEL_CATALOG.keys()), set(fp.VALID_FACE_MODELS))
         for mid, meta in fs.FACE_MODEL_CATALOG.items():
             self.assertTrue((fs.FACE_MODELS_ASSET_DIR / meta["file"]).is_file(), mid)
@@ -2758,6 +2759,47 @@ class PipelineSmokeTests(unittest.TestCase):
             isinstance(s, ast.Nonlocal) and "seg_active_roi" in s.names for s in ast.walk(try_fn)
         )
         self.assertTrue(has_nonlocal, "_try_cut_source must declare `nonlocal seg_active_roi`")
+
+
+    def test_v97_real_female_models_scrfd_geometry_emoji_fallback_and_deep_blur(self) -> None:
+        import numpy as np
+        from unittest import mock
+        import face_privacy as _fp
+        import face_swap_3d as _fs3d
+
+        root_dir = SCRIPTS_DIR.parent
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+
+        new_models = ("real_girl_korean", "real_girl_viet", "real_girl_editorial", "real_girl_sweet")
+        for mid in new_models:
+            self.assertIn(mid, _fs3d.FACE_MODEL_CATALOG)
+            self.assertIn(mid, _fp.VALID_FACE_MODELS)
+            self.assertIn(mid, html_src)
+            self.assertTrue((root_dir / "scripts" / "webapp" / "static" / "face_models" / f"{mid}.jpg").is_file())
+
+        # Geometry validator rejects non-face (collapsed eyes / weird aspect / inverted mouth)
+        valid_row = [100, 100, 100, 120, 130, 140, 170, 140, 150, 165, 132, 190, 168, 190, 0.90]
+        self.assertTrue(_fp._is_valid_face_geometry(100, 100, 100, 120, valid_row))
+        soup_row = [100, 100, 100, 100, 145, 150, 148, 150, 146, 152, 144, 153, 148, 153, 0.55]
+        self.assertFalse(_fp._is_valid_face_geometry(100, 100, 100, 100, soup_row))
+        tall_row = [100, 100, 30, 120, 108, 135, 122, 135, 115, 160, 108, 185, 122, 185, 0.80]
+        self.assertFalse(_fp._is_valid_face_geometry(100, 100, 30, 120, tall_row))
+
+        # Verify failed ai_face_3d falls back to emoji (NOT Gaussian blur) when base style="emoji"
+        dummy = np.zeros((160, 160, 3), dtype=np.uint8)
+        with mock.patch.object(_fs3d, "swap_face_in_roi", return_value=False), \
+             mock.patch.object(_fp, "_draw_emoji_in_box") as m_emoji:
+            import cv2
+            _fp._apply_roi_mask(
+                cv2, dummy, [(30, 30, 110, 110, "cool", "ai_face_3d", "real_girl_korean")],
+                style="emoji", frame_idx=0, fps=30.0, face_model="real_girl_korean",
+            )
+            self.assertEqual(m_emoji.call_count, 1, "Failed ai_face_3d must fall back to emoji when style='emoji'")
+
+        # Deep frosted-glass pillarbox blur replaces weak boxblur=24:2
+        self.assertIn("scale=320:-2,gblur=sigma=18", lf_src)
+        self.assertNotIn("boxblur=24:2", lf_src)
 
 
 if __name__ == "__main__":

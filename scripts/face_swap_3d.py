@@ -29,6 +29,22 @@ ARCFACE_PATH = FACE_SWAP_MODEL_DIR / "w600k_r50.onnx"
 EMAP_CACHE_PATH = FACE_SWAP_MODEL_DIR / "emap.npy"
 
 FACE_MODEL_CATALOG: dict[str, dict[str, str]] = {
+    "real_girl_korean": {
+        "label": "✨ Nữ Hàn Tự Nhiên (Đẹp thật)",
+        "file": "real_girl_korean.jpg",
+    },
+    "real_girl_viet": {
+        "label": "🌸 Nữ Việt Thanh Tú (Đẹp thật)",
+        "file": "real_girl_viet.jpg",
+    },
+    "real_girl_editorial": {
+        "label": "💎 Nữ Mẫu Ảnh Sang (Đẹp thật)",
+        "file": "real_girl_editorial.jpg",
+    },
+    "real_girl_sweet": {
+        "label": "🎀 Nữ Trong Trẻo (Đẹp thật)",
+        "file": "real_girl_sweet.jpg",
+    },
     "pixar_girl_sweet": {
         "label": "Nữ 3D Ngọt Ngào (Pixar)",
         "file": "pixar_girl_sweet.jpg",
@@ -335,8 +351,22 @@ def _get_source_latent(cv2: Any, model_id: str) -> np.ndarray | None:
     return latent
 
 
-def _soft_color_match(src_bgr: np.ndarray, ref_bgr: np.ndarray, strength: float = 0.38) -> np.ndarray:
-    """Subtle per-channel mean/std matching so the 3D face integrates cleanly with scene lighting."""
+def _soft_color_match(src_bgr: np.ndarray, ref_bgr: np.ndarray, strength: float = 0.45, cv2: Any = None) -> np.ndarray:
+    """Lab-space skin-tone/luminance matching so swapped faces blend naturally with scene lighting."""
+    if cv2 is not None:
+        try:
+            src_lab = cv2.cvtColor(src_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
+            ref_lab = cv2.cvtColor(ref_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
+            s_mean = src_lab.mean(axis=(0, 1), keepdims=True)
+            s_std = src_lab.std(axis=(0, 1), keepdims=True) + 1e-4
+            r_mean = ref_lab.mean(axis=(0, 1), keepdims=True)
+            r_std = ref_lab.std(axis=(0, 1), keepdims=True) + 1e-4
+            ratio = np.clip(r_std / s_std, 0.72, 1.38)
+            matched_lab = (src_lab - s_mean) * ratio + r_mean
+            blended_lab = np.clip(src_lab * (1.0 - strength) + matched_lab * strength, 0, 255).astype(np.uint8)
+            return cv2.cvtColor(blended_lab, cv2.COLOR_LAB2BGR)
+        except Exception:
+            pass
     out = src_bgr.astype(np.float32)
     ref = ref_bgr.astype(np.float32)
     s_mean = out.mean(axis=(0, 1), keepdims=True)
@@ -398,9 +428,11 @@ def swap_face_in_roi(
         if kps_roi is None:
             return False
 
-        # Reject extreme side profile (>~80°) where eye distance collapses
+        # Reject extreme side profile (>~75°) and invalid non-face landmark geometry
         eye_dist = float(np.linalg.norm(kps_roi[0] - kps_roi[1]))
-        if eye_dist < max(5.0, bw * 0.11):
+        eye_mid_y = float(0.5 * (kps_roi[0][1] + kps_roi[1][1]))
+        mouth_mid_y = float(0.5 * (kps_roi[3][1] + kps_roi[4][1]))
+        if eye_dist < max(6.0, bw * 0.14) or (mouth_mid_y - eye_mid_y) < max(6.0, bh * 0.16):
             return False
 
         aligned = _align_crop(cv2, roi, kps_roi, _ARCFACE_DST_128, 128)
@@ -420,10 +452,10 @@ def swap_face_in_roi(
     swapped_bgr = cv2.cvtColor(swapped_rgb, cv2.COLOR_RGB2BGR)
     # Gentle unsharp mask for crisp 1080p/4K detail
     try:
-        swapped_bgr = cv2.addWeighted(swapped_bgr, 1.22, cv2.GaussianBlur(swapped_bgr, (0, 0), 1.0), -0.22, 0)
+        swapped_bgr = cv2.addWeighted(swapped_bgr, 1.28, cv2.GaussianBlur(swapped_bgr, (0, 0), 0.9), -0.28, 0)
     except Exception:
         pass
-    swapped_bgr = _soft_color_match(swapped_bgr, crop_128, strength=0.35)
+    swapped_bgr = _soft_color_match(swapped_bgr, crop_128, strength=0.45, cv2=cv2)
 
     # Inverse warp onto ROI with smooth feathered elliptical face mask
     inv_mat = cv2.invertAffineTransform(mat)
@@ -431,8 +463,8 @@ def swap_face_in_roi(
     warped_face = cv2.warpAffine(swapped_bgr, inv_mat, (rw, rh), borderMode=cv2.BORDER_REPLICATE)
 
     mask_128 = np.zeros((128, 128), dtype=np.float32)
-    cv2.ellipse(mask_128, (64, 66), (48, 56), 0, 0, 360, 1.0, -1)
-    mask_128 = cv2.GaussianBlur(mask_128, (17, 17), 0)
+    cv2.ellipse(mask_128, (64, 66), (50, 58), 0, 0, 360, 1.0, -1)
+    mask_128 = cv2.GaussianBlur(mask_128, (19, 19), 0)
     warped_mask = cv2.warpAffine(mask_128, inv_mat, (rw, rh), flags=cv2.INTER_LINEAR, borderValue=0.0)
     mask_3 = np.clip(warped_mask, 0.0, 1.0)[:, :, None]
 

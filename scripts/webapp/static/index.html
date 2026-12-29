@@ -1702,8 +1702,12 @@
                 <div id="wrap-face-blur-model" class="hidden rounded-lg bg-zinc-900/80 border border-fuchsia-500/40 p-2 space-y-1.5">
                   <label class="block text-[10px] text-fuchsia-200 font-medium">✨ Chọn gương mặt Model 3D / AI thay thế (chạy local ONNX)</label>
                   <div class="flex items-center gap-2">
-                    <img id="face-blur-model-preview" src="/static/face_models/pixar_girl_sweet.jpg" alt="Mẫu 3D" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
+                    <img id="face-blur-model-preview" src="/static/face_models/real_girl_korean.jpg" alt="Mẫu AI" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
                     <select id="face-blur-model" onchange="onFaceBlurOptionChange()" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
+                      <option value="real_girl_korean">✨ Nữ Hàn Tự Nhiên (Đẹp thật)</option>
+                      <option value="real_girl_viet">🌸 Nữ Việt Thanh Tú (Đẹp thật)</option>
+                      <option value="real_girl_editorial">💎 Nữ Mẫu Ảnh Sang (Đẹp thật)</option>
+                      <option value="real_girl_sweet">🎀 Nữ Trong Trẻo (Đẹp thật)</option>
                       <option value="pixar_girl_sweet">🌸 Nữ 3D Ngọt Ngào (Pixar)</option>
                       <option value="pixar_girl_chic">💄 Nữ 3D Sang Chảnh (Model)</option>
                       <option value="anime_girl_cute">🎀 Nữ 3D Anime Dễ Thương</option>
@@ -1757,6 +1761,10 @@
                   <span class="text-[10px] font-semibold text-indigo-300 shrink-0">🖌️ Chạm ảnh để gán nhanh:</span>
                   <select id="modal-face-brush" onchange="onFaceBrushChange(this.value)" class="flex-1 min-w-[140px] rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100">
                     <option value="">⚙️ Mặc định (theo Kiểu che trên)</option>
+                    <option value="ai_face_3d:real_girl_korean">✨ Nữ Hàn Tự Nhiên</option>
+                    <option value="ai_face_3d:real_girl_viet">🌸 Nữ Việt Thanh Tú</option>
+                    <option value="ai_face_3d:real_girl_editorial">💎 Nữ Mẫu Ảnh Sang</option>
+                    <option value="ai_face_3d:real_girl_sweet">🎀 Nữ Trong Trẻo</option>
                     <option value="ai_face_3d:pixar_girl_sweet">🌸 Nữ 3D Ngọt Ngào</option>
                     <option value="ai_face_3d:pixar_girl_chic">💄 Nữ 3D Sang Chảnh</option>
                     <option value="ai_face_3d:anime_girl_cute">🎀 Nữ 3D Anime</option>
@@ -3013,8 +3021,12 @@
               <div id="wrap-tab1-face-model" class="hidden rounded-lg bg-zinc-900/80 border border-fuchsia-500/40 p-2 space-y-1.5">
                 <label class="block text-[10px] text-fuchsia-200 font-medium">✨ Chọn gương mặt Model 3D / AI thay thế (chạy local ONNX)</label>
                 <div class="flex items-center gap-2">
-                  <img id="tab1-face-model-preview" src="/static/face_models/pixar_girl_sweet.jpg" alt="Mẫu 3D" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
+                  <img id="tab1-face-model-preview" src="/static/face_models/real_girl_korean.jpg" alt="Mẫu AI" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
                   <select id="tab1-face-model" onchange="onTab1FaceConfigChange()" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
+                    <option value="real_girl_korean">✨ Nữ Hàn Tự Nhiên (Đẹp thật)</option>
+                    <option value="real_girl_viet">🌸 Nữ Việt Thanh Tú (Đẹp thật)</option>
+                    <option value="real_girl_editorial">💎 Nữ Mẫu Ảnh Sang (Đẹp thật)</option>
+                    <option value="real_girl_sweet">🎀 Nữ Trong Trẻo (Đẹp thật)</option>
                     <option value="pixar_girl_sweet">🌸 Nữ 3D Ngọt Ngào (Pixar)</option>
                     <option value="pixar_girl_chic">💄 Nữ 3D Sang Chảnh (Model)</option>
                     <option value="anime_girl_cute">🎀 Nữ 3D Anime Dễ Thương</option>
@@ -3069,6 +3081,10 @@
                 <span class="text-[10px] font-semibold text-indigo-300 shrink-0">🖌️ Chạm ảnh để gán nhanh:</span>
                 <select id="tab1-face-brush" onchange="onFaceBrushChange(this.value)" class="flex-1 min-w-[140px] rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100">
                   <option value="">⚙️ Mặc định (theo Kiểu che trên)</option>
+                  <option value="ai_face_3d:real_girl_korean">✨ Nữ Hàn Tự Nhiên</option>
+                  <option value="ai_face_3d:real_girl_viet">🌸 Nữ Việt Thanh Tú</option>
+                  <option value="ai_face_3d:real_girl_editorial">💎 Nữ Mẫu Ảnh Sang</option>
+                  <option value="ai_face_3d:real_girl_sweet">🎀 Nữ Trong Trẻo</option>
                   <option value="ai_face_3d:pixar_girl_sweet">🌸 Nữ 3D Ngọt Ngào</option>
                   <option value="ai_face_3d:pixar_girl_chic">💄 Nữ 3D Sang Chảnh</option>
                   <option value="ai_face_3d:anime_girl_cute">🎀 Nữ 3D Anime</option>
@@ -18820,6 +18836,10 @@
       const ovSafe = (overridesMap && typeof overridesMap === 'object') ? overridesMap : {};
       const _ovOpts = [
         ['', '⚙️ Mặc định'],
+        ['ai_face_3d:real_girl_korean', '✨ Nữ Hàn Thật'],
+        ['ai_face_3d:real_girl_viet', '🌸 Nữ Việt Thật'],
+        ['ai_face_3d:real_girl_editorial', '💎 Nữ Mẫu Sang'],
+        ['ai_face_3d:real_girl_sweet', '🎀 Nữ Trong Trẻo'],
         ['ai_face_3d:pixar_girl_sweet', '🌸 Nữ 3D Ngọt'],
         ['ai_face_3d:pixar_girl_chic', '💄 Nữ 3D Sang'],
         ['ai_face_3d:anime_girl_cute', '🎀 Nữ 3D Anime'],

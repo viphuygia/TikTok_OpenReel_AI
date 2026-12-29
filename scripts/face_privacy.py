@@ -49,6 +49,7 @@ def _safe_replace(src: Path | str, dst: Path | str, retries: int = 12, base_dela
         raise last_exc
 
 YUNET_MODEL_NAME = "face_detection_yunet_2023mar.onnx"
+SCRFD_MODEL_NAME = "det_10g.onnx"
 SFACE_MODEL_NAME = "face_recognition_sface_2021dec.onnx"
 PLATE_MODEL_NAME = "license_plate_v1s_vn.onnx"
 PLATE_OCR_MODEL_NAME = "cct_xs_v1_global.onnx"
@@ -811,51 +812,191 @@ def _cosine_sim(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.dot(a, b))
 
 
+def _is_valid_face_geometry(bx: float, by: float, bw: float, bh: float, row: Any) -> bool:
+    """Reject non-face false positives (soup bowls, plates, back-of-head) via 5-point landmark sanity."""
+    if bw < 6.0 or bh < 6.0:
+        return False
+    ratio = bw / max(1.0, bh)
+    if ratio < 0.45 or ratio > 1.85:
+        return False
+    if row is None or len(row) < 14:
+        return True
+    try:
+        re_x, re_y = float(row[4]), float(row[5])
+        le_x, le_y = float(row[6]), float(row[7])
+        nt_x, nt_y = float(row[8]), float(row[9])
+        rm_x, rm_y = float(row[10]), float(row[11])
+        lm_x, lm_y = float(row[12]), float(row[13])
+    except (TypeError, ValueError):
+        return False
+    eye_span = abs(le_x - re_x)
+    if eye_span < 0.14 * bw:
+        return False
+    eye_mid_y = 0.5 * (re_y + le_y)
+    mouth_mid_y = 0.5 * (rm_y + lm_y)
+    if (mouth_mid_y - eye_mid_y) < 0.16 * bh:
+        return False
+    mx1, my1 = bx - 0.25 * bw, by - 0.25 * bh
+    mx2, my2 = bx + 1.25 * bw, by + 1.25 * bh
+    inside = sum(
+        1
+        for px, py in ((re_x, re_y), (le_x, le_y), (nt_x, nt_y), (rm_x, rm_y), (lm_x, lm_y))
+        if mx1 <= px <= mx2 and my1 <= py <= my2
+    )
+    return inside >= 4
+
+
+class _ScrfdDetector:
+    """Pure ONNXRuntime InsightFace SCRFD (det_10g.onnx) returning YuNet-compatible 15-float rows."""
+
+    def __init__(self, model_path: Path, cv2: Any, score_threshold: float = 0.50, input_size: tuple[int, int] = (640, 640)) -> None:
+        import onnxruntime as ort
+
+        self.cv2 = cv2
+        self.input_size = input_size
+        self.score_threshold = float(score_threshold)
+        self.nms_threshold = 0.40
+        self.strides = (8, 16, 32)
+        self.num_anchors = 2
+        self._center_cache: dict[tuple[int, int, int], np.ndarray] = {}
+        self.sess = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        self.input_name = self.sess.get_inputs()[0].name
+
+    def setInputSize(self, size: tuple[int, int]) -> None:
+        # Fixed 640x640 letterbox yields optimal SCRFD accuracy
+        pass
+
+    def setScoreThreshold(self, threshold: float) -> None:
+        self.score_threshold = float(threshold)
+
+    def _anchor_centers(self, h: int, w: int, stride: int) -> np.ndarray:
+        key = (h, w, stride)
+        cached = self._center_cache.get(key)
+        if cached is not None:
+            return cached
+        centers = np.stack(np.mgrid[:h, :w][::-1], axis=-1).astype(np.float32)
+        centers = (centers * stride).reshape((-1, 2))
+        centers = np.stack([centers] * self.num_anchors, axis=1).reshape((-1, 2))
+        if len(self._center_cache) < 32:
+            self._center_cache[key] = centers
+        return centers
+
+    def detect(self, bgr_img: np.ndarray) -> tuple[int, np.ndarray | None]:
+        ih, iw = bgr_img.shape[:2]
+        if ih <= 0 or iw <= 0:
+            return 1, None
+        in_w, in_h = self.input_size
+        scale = min(in_h / float(ih), in_w / float(iw))
+        nw = max(1, int(round(iw * scale)))
+        nh = max(1, int(round(ih * scale)))
+        resized = self.cv2.resize(bgr_img, (nw, nh), interpolation=self.cv2.INTER_LINEAR)
+        canvas = np.zeros((in_h, in_w, 3), dtype=np.uint8)
+        canvas[:nh, :nw, :] = resized
+        blob = self.cv2.dnn.blobFromImage(canvas, 1.0 / 128.0, (in_w, in_w), (127.5, 127.5, 127.5), swapRB=True)
+        outs = self.sess.run(None, {self.input_name: blob})
+        fmc = 3
+        scores_list: list[np.ndarray] = []
+        boxes_list: list[np.ndarray] = []
+        kps_list: list[np.ndarray] = []
+        for idx, stride in enumerate(self.strides):
+            scores = outs[idx].reshape(-1)
+            bbox_preds = outs[idx + fmc] * stride
+            kps_preds = outs[idx + fmc * 2] * stride
+            pos = np.where(scores >= self.score_threshold)[0]
+            if pos.size == 0:
+                continue
+            centers = self._anchor_centers(in_h // stride, in_w // stride, stride)
+            pos_c = centers[pos]
+            bp = bbox_preds[pos]
+            x1 = (pos_c[:, 0] - bp[:, 0]) / scale
+            y1 = (pos_c[:, 1] - bp[:, 1]) / scale
+            x2 = (pos_c[:, 0] + bp[:, 2]) / scale
+            y2 = (pos_c[:, 1] + bp[:, 3]) / scale
+            boxes = np.stack([x1, y1, x2 - x1, y2 - y1], axis=-1)
+            kp = kps_preds[pos].reshape((-1, 5, 2))
+            kpx = (pos_c[:, 0:1] + kp[:, :, 0]) / scale
+            kpy = (pos_c[:, 1:2] + kp[:, :, 1]) / scale
+            kps = np.stack([kpx, kpy], axis=-1).reshape((-1, 10))
+            scores_list.append(scores[pos])
+            boxes_list.append(boxes)
+            kps_list.append(kps)
+        if not scores_list:
+            return 1, None
+        all_scores = np.concatenate(scores_list, axis=0)
+        all_boxes = np.concatenate(boxes_list, axis=0)
+        all_kps = np.concatenate(kps_list, axis=0)
+        idxs = self.cv2.dnn.NMSBoxes(
+            all_boxes.tolist(),
+            all_scores.astype(float).tolist(),
+            self.score_threshold,
+            self.nms_threshold,
+        )
+        if idxs is None or len(idxs) == 0:
+            return 1, None
+        keep = np.array(idxs).reshape(-1)
+        rows = np.concatenate(
+            [all_boxes[keep], all_kps[keep], all_scores[keep, None]],
+            axis=1,
+        ).astype(np.float32)
+        return 1, rows
+
+
 class _FaceEngine:
-    """Wrapper over OpenCV YuNet+SFace with offline Haar+HSV/HOG fallback."""
+    """Wrapper over SCRFD (det_10g) / YuNet + SFace with offline Haar+HSV/HOG fallback."""
 
     def __init__(self) -> None:
         self.cv2 = _ensure_cv2()
         yunet_p, sface_p = _ensure_face_models()
+        scrfd_p = FACE_MODEL_DIR / SCRFD_MODEL_NAME
         self.use_onnx = False
+        self.use_scrfd = False
         self.cpu_pair = None
         self.detector: Any = None
         self.recognizer: Any = None
         self.haar: Any = None
 
         if (
-            yunet_p is not None
-            and sface_p is not None
-            and hasattr(self.cv2, "FaceDetectorYN")
+            sface_p is not None
             and hasattr(self.cv2, "FaceRecognizerSF")
+            and (scrfd_p.is_file() or (yunet_p is not None and hasattr(self.cv2, "FaceDetectorYN")))
         ):
             try:
-                self.detector = self.cv2.FaceDetectorYN.create(
-                    str(yunet_p),
-                    "",
-                    (320, 320),
-                    0.62,
-                    0.3,
-                    5000,
-                )
                 self.recognizer = self.cv2.FaceRecognizerSF.create(str(sface_p), "")
-                self.use_onnx = True
-                _runtime().report("Khuôn mặt", "CPU")
-                try:
-                    cv = self.cv2
-                    backend, target = cv.dnn.DNN_BACKEND_CUDA, cv.dnn.DNN_TARGET_CUDA
-                    if cv.cuda.getCudaEnabledDeviceCount() and target in cv.dnn.getAvailableTargets(backend):
-                        detector = cv.FaceDetectorYN.create(str(yunet_p), "", (320, 320), 0.62, 0.3, 5000, backend, target)
-                        recognizer = cv.FaceRecognizerSF.create(str(sface_p), "", backend, target)
-                        detector.detect(np.zeros((320, 320, 3), np.uint8))
-                        recognizer.feature(np.zeros((112, 112, 3), np.uint8))
-                        self.cpu_pair = self.detector, self.recognizer
-                        self.detector, self.recognizer = detector, recognizer
-                        _runtime().report("Khuôn mặt", "CUDA")
-                except Exception:
-                    pass  # Retain initialized CPU detectors on non-CUDA OpenCV builds.
+                if scrfd_p.is_file() and scrfd_p.stat().st_size > 10_000_000:
+                    try:
+                        self.detector = _ScrfdDetector(scrfd_p, self.cv2, score_threshold=0.50)
+                        self.use_scrfd = True
+                        self.use_onnx = True
+                        _runtime().report("Khuôn mặt", "SCRFD-ONNX")
+                    except Exception as scrfd_exc:
+                        print(f"[FacePrivacy WARN] SCRFD init lỗi ({scrfd_exc}), fallback YuNet.")
+                        self.use_scrfd = False
+                if not self.use_onnx and yunet_p is not None and hasattr(self.cv2, "FaceDetectorYN"):
+                    self.detector = self.cv2.FaceDetectorYN.create(
+                        str(yunet_p),
+                        "",
+                        (320, 320),
+                        0.62,
+                        0.3,
+                        5000,
+                    )
+                    self.use_onnx = True
+                    _runtime().report("Khuôn mặt", "CPU")
+                    try:
+                        cv = self.cv2
+                        backend, target = cv.dnn.DNN_BACKEND_CUDA, cv.dnn.DNN_TARGET_CUDA
+                        if cv.cuda.getCudaEnabledDeviceCount() and target in cv.dnn.getAvailableTargets(backend):
+                            detector = cv.FaceDetectorYN.create(str(yunet_p), "", (320, 320), 0.62, 0.3, 5000, backend, target)
+                            recognizer = cv.FaceRecognizerSF.create(str(sface_p), "", backend, target)
+                            detector.detect(np.zeros((320, 320, 3), np.uint8))
+                            recognizer.feature(np.zeros((112, 112, 3), np.uint8))
+                            self.cpu_pair = self.detector, self.recognizer
+                            self.detector, self.recognizer = detector, recognizer
+                            _runtime().report("Khuôn mặt", "CUDA")
+                    except Exception:
+                        pass  # Retain initialized CPU detectors on non-CUDA OpenCV builds.
             except Exception as exc:
-                print(f"[FacePrivacy WARN] Không khởi tạo được YuNet/SFace ({exc}), chuyển sang fallback.")
+                print(f"[FacePrivacy WARN] Không khởi tạo được SCRFD/YuNet/SFace ({exc}), chuyển sang fallback.")
                 self.use_onnx = False
 
         if not self.use_onnx:
@@ -998,17 +1139,19 @@ class _FaceEngine:
                         continue
                     if bx + bw <= 0 or by + bh <= 0 or bx >= iw or by >= ih:
                         continue
+                    if not _is_valid_face_geometry(bx, by, bw, bh, row):
+                        continue
                     raw_cands.append({"xyxy": (bx, by, bx + bw, by + bh), "score": score, "area": bw * bh, "row": row})
 
             _collect_rows(faces, score_threshold, 1.0)
-            if score_threshold <= 0.48:
-                # Always run CLAHE luminance boost pass and merge with normal pass so a bright foreground face never hides a backlit/profile face
+            if score_threshold <= 0.50:
+                # Always run CLAHE luminance boost pass with sane floor (0.44) so backlit faces are caught without soup-bowl noise
                 try:
                     ycrcb = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2YCrCb)
                     clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
                     ycrcb[:, :, 0] = clahe.apply(ycrcb[:, :, 0])
                     boosted = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
-                    eff_score_thresh = max(0.32, score_threshold - 0.08)
+                    eff_score_thresh = max(0.44, score_threshold - 0.04)
                     _, faces_b = self._face_call(boosted, eff_score_thresh)
                     _collect_rows(faces_b, eff_score_thresh, 1.0)
                 except Exception:
@@ -1097,6 +1240,10 @@ def _privacy_dir(project_root: Path) -> Path:
 
 
 VALID_FACE_MODELS: tuple[str, ...] = (
+    "real_girl_korean",
+    "real_girl_viet",
+    "real_girl_editorial",
+    "real_girl_sweet",
     "pixar_girl_sweet",
     "pixar_girl_chic",
     "anime_girl_cute",
@@ -2185,6 +2332,57 @@ def _get_emoji_icon_bgra(cv2: Any, icon_id: str) -> np.ndarray:
     return frames[0]
 
 
+def _draw_emoji_in_box(
+    cv2: Any,
+    frame: np.ndarray,
+    x1: int,
+    y1: int,
+    x2: int,
+    y2: int,
+    icon_id: str,
+    box_i: int = 0,
+    frame_idx: int = 0,
+    fps: float = 30.0,
+) -> None:
+    fh, fw = frame.shape[:2]
+    frames_seq, anim_fps = _get_emoji_frames_bgra(cv2, icon_id)
+    n_anim = len(frames_seq)
+    if n_anim > 1:
+        phase = (sum(ord(ch) for ch in icon_id) + box_i * 13) % n_anim
+        step_i = int(round(max(0, int(frame_idx)) * anim_fps / max(1.0, float(fps))))
+        emoji_src = frames_seq[(step_i + phase) % n_anim]
+    else:
+        emoji_src = frames_seq[0]
+    cx = (x1 + x2) * 0.5
+    cy = (y1 + y2) * 0.5
+    full_size = max(x2 - x1, y2 - y1)
+    d = max(12, int(round(full_size * 1.04)))
+    ex1 = int(round(cx - d * 0.5))
+    ey1 = int(round(cy - d * 0.5))
+    ex2 = ex1 + d
+    ey2 = ey1 + d
+    fx1 = max(0, ex1)
+    fy1 = max(0, ey1)
+    fx2 = min(fw, ex2)
+    fy2 = min(fh, ey2)
+    if fx2 - fx1 < 4 or fy2 - fy1 < 4:
+        return
+    resized = cv2.resize(
+        emoji_src,
+        (d, d),
+        interpolation=cv2.INTER_AREA if d < emoji_src.shape[0] else cv2.INTER_LINEAR,
+    )
+    sx1 = fx1 - ex1
+    sy1 = fy1 - ey1
+    sx2 = sx1 + (fx2 - fx1)
+    sy2 = sy1 + (fy2 - fy1)
+    crop_e = resized[sy1:sy2, sx1:sx2]
+    alpha = (crop_e[:, :, 3:4].astype(np.float32)) / 255.0
+    roi = frame[fy1:fy2, fx1:fx2].astype(np.float32)
+    blended = crop_e[:, :, :3].astype(np.float32) * alpha + roi * (1.0 - alpha)
+    frame[fy1:fy2, fx1:fx2] = np.clip(blended, 0, 255).astype(np.uint8)
+
+
 def _apply_roi_mask(
     cv2: Any,
     frame: np.ndarray,
@@ -2213,42 +2411,7 @@ def _apply_roi_mask(
             continue
 
         if box_style == "emoji":
-            frames_seq, anim_fps = _get_emoji_frames_bgra(cv2, icon_id)
-            n_anim = len(frames_seq)
-            if n_anim > 1:
-                phase = (sum(ord(ch) for ch in icon_id) + box_i * 13) % n_anim
-                step_i = int(round(max(0, int(frame_idx)) * anim_fps / max(1.0, float(fps))))
-                emoji_src = frames_seq[(step_i + phase) % n_anim]
-            else:
-                emoji_src = frames_seq[0]
-            cx = (x1 + x2) * 0.5
-            cy = (y1 + y2) * 0.5
-            full_size = max(x2 - x1, y2 - y1)
-            d = max(12, int(round(full_size * 1.04)))
-            ex1 = int(round(cx - d * 0.5))
-            ey1 = int(round(cy - d * 0.5))
-            ex2 = ex1 + d
-            ey2 = ey1 + d
-            fx1 = max(0, ex1)
-            fy1 = max(0, ey1)
-            fx2 = min(fw, ex2)
-            fy2 = min(fh, ey2)
-            if fx2 - fx1 < 4 or fy2 - fy1 < 4:
-                continue
-            resized = cv2.resize(
-                emoji_src,
-                (d, d),
-                interpolation=cv2.INTER_AREA if d < emoji_src.shape[0] else cv2.INTER_LINEAR,
-            )
-            sx1 = fx1 - ex1
-            sy1 = fy1 - ey1
-            sx2 = sx1 + (fx2 - fx1)
-            sy2 = sy1 + (fy2 - fy1)
-            crop_e = resized[sy1:sy2, sx1:sx2]
-            alpha = (crop_e[:, :, 3:4].astype(np.float32)) / 255.0
-            roi = frame[fy1:fy2, fx1:fx2].astype(np.float32)
-            blended = crop_e[:, :, :3].astype(np.float32) * alpha + roi * (1.0 - alpha)
-            frame[fy1:fy2, fx1:fx2] = np.clip(blended, 0, 255).astype(np.uint8)
+            _draw_emoji_in_box(cv2, frame, x1, y1, x2, y2, icon_id, box_i=box_i, frame_idx=frame_idx, fps=fps)
             continue
 
         if box_style == "ai_face_3d":
@@ -2258,10 +2421,16 @@ def _apply_roi_mask(
                     continue
             except Exception:
                 pass
-            # Fallback cleanly to smooth Gaussian blur if profile >75 deg or swap fails (never leak real face)
+            # Respect user's base style (emoji/icon by default!) instead of leaving ugly Gaussian blur blobs
+            if style == "emoji":
+                _draw_emoji_in_box(cv2, frame, x1, y1, x2, y2, icon_id, box_i=box_i, frame_idx=frame_idx, fps=fps)
+                continue
+            eff_fallback_style = style if style in ("gaussian", "pixelate") else "gaussian"
+        else:
+            eff_fallback_style = box_style
 
         roi = frame[y1c:y2c, x1c:x2c]
-        if box_style == "pixelate":
+        if eff_fallback_style == "pixelate":
             pw = max(6, min(14, rw // 12))
             ph = max(6, min(14, rh // 12))
             small = cv2.resize(roi, (pw, ph), interpolation=cv2.INTER_LINEAR)
@@ -3022,7 +3191,7 @@ def apply_face_privacy_to_clip(
             cur_face_boxes: list[tuple[float, float, float, float]] = []
             if face_active and face_engine is not None:
                 scan_frame = cv2.resize(frame, (sw, sh), interpolation=cv2.INTER_AREA) if scale < 1.0 else frame
-                dets = face_engine.detect_and_embed(scan_frame, score_threshold=0.38, min_box_px=13)
+                dets = face_engine.detect_and_embed(scan_frame, score_threshold=0.46, min_box_px=13)
                 if dets:
                     kf_list: list[dict[str, Any]] = []
                     for d in dets:

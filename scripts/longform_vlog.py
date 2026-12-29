@@ -14461,8 +14461,9 @@ def render_longform_ffmpeg_vlog(
                         seg_active_roi = (round(_mx, 4), 0.0, round(1.0 - _mx, 4), 1.0)
                         c_vf = (
                             f"{c_hdr_prefix}fps=30,split=2[bg][fg];"
-                            f"[bg]scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
-                            f"crop={target_w}:{target_h},boxblur=24:2,eq=brightness=-0.16:saturation=0.85[bg2];"
+                            f"[bg]scale=320:-2,gblur=sigma=18,"
+                            f"scale={target_w}:{target_h}:force_original_aspect_ratio=increase:flags=bilinear,"
+                            f"crop={target_w}:{target_h},eq=brightness=-0.28:saturation=0.72[bg2];"
                             f"[fg]scale=w='max(2,trunc(min({target_w},{target_h}*dar)/2)*2)':"
                             f"h='max(2,trunc(min({target_h},{target_w}/dar)/2)*2)':flags={_scale_flags}"
                             f"{_sharpen_part},{color_filter}{vig_expr}{grain_expr}[fg2];"
