@@ -57,10 +57,13 @@ def call_agy_provider(
             status_code=400,
         )
 
-    cmd: list[str] = [
-        executable,
-        "-p",
-        prompt,
+    use_stdin = len(prompt) > 6000
+    cmd: list[str] = [executable]
+    if use_stdin:
+        cmd.extend(["--input-format", "text"])
+    else:
+        cmd.extend(["-p", prompt])
+    cmd.extend([
         "--output-format",
         "stream-json",
         "--mode",
@@ -68,7 +71,7 @@ def call_agy_provider(
         "--dangerously-skip-permissions",
         "--print-timeout",
         f"{timeout}s",
-    ]
+    ])
     model_clean = model.strip() if model else ""
     if model_clean in ("gemini-3.8-flash-medium", "gemini-3.8-flash-high"):
         model_clean = "gemini-4-hydrogen-medium"
@@ -80,16 +83,17 @@ def call_agy_provider(
     if disable_slash_commands:
         cmd.append("--disable-slash-commands")
 
+    run_io: dict[str, Any] = {"input": prompt} if use_stdin else {"stdin": subprocess.DEVNULL}
     try:
         proc = subprocess.run(
             cmd,
             cwd=str(cwd),
-            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=timeout + 20,
+            **run_io,
         )
     except subprocess.TimeoutExpired as exc:
         raise AIProviderError(

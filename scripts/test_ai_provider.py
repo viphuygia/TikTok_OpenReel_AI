@@ -189,6 +189,28 @@ class AIProviderTests(unittest.TestCase):
                 ai_cli._call_codex_exec("hi")
             self.assertEqual(str(ctx.exception), "Codex CLI thất bại (mã 2).")
 
+    def test_call_agy_provider_uses_stdin_for_long_prompts(self) -> None:
+        import ai_provider
+        long_prompt = "X" * 7500
+        seen: dict = {}
+
+        def fake_run(cmd, **kw):
+            seen["cmd"] = list(cmd)
+            seen["kw"] = kw
+            return SimpleNamespace(
+                returncode=0,
+                stdout='{"event":"result","result":{"status":"SUCCESS","response":"OK"}}\n',
+                stderr="",
+            )
+
+        with patch("ai_provider.subprocess.run", side_effect=fake_run):
+            res = ai_provider.call_agy_provider(long_prompt, executable="agy.exe", cwd=".")
+        self.assertEqual(res["response"], "OK")
+        self.assertIn("--input-format", seen["cmd"])
+        self.assertIn("text", seen["cmd"])
+        self.assertNotIn("-p", seen["cmd"])
+        self.assertEqual(seen["kw"].get("input"), long_prompt)
+
 
 if __name__ == "__main__":
     unittest.main()
