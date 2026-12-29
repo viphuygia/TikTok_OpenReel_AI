@@ -4135,126 +4135,263 @@ def _expand_underdense_script(
     topic_note: str,
     text_caller: Any,
     banned_words: tuple[str, ...] | list[str] = (),
+    max_attempts: int = 2,
 ) -> tuple[bool, list[dict[str, Any]]]:
-    """Universal fail-soft density guard: top up under-dense chapters in nonstop/turbo mode."""
+    """Universal fail-soft density & spacing guard: top up under-dense or sparse-gap chapters."""
     if text_caller is None or not chapters or not isinstance(budgets, dict):
         return False, chapters
     cast = dialogue_cast if isinstance(dialogue_cast, dict) else {}
     valid_speakers = {str(k).strip().upper() for k in cast.keys() if str(k).strip()} or {"A", "B"}
     banned_lower = [str(w).strip().lower() for w in (banned_words or ()) if str(w).strip()]
+    valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill"}
 
-    under_targets: dict[int, dict[str, Any]] = {}
-    for i, ch in enumerate(chapters):
-        if not isinstance(ch, dict):
-            continue
-        ci = int(ch.get("index") or (i + 1))
-        binfo = budgets.get(ci) or budgets.get(str(ci))
-        if not isinstance(binfo, dict):
-            continue
-        tgt_w = int(binfo.get("target_words") or 0)
-        blks = [b for b in (ch.get("narration_blocks") or []) if isinstance(b, dict) and str(b.get("text") or "").strip()]
-        act_w = sum(len(str(b.get("text") or "").split()) for b in blks)
-        if tgt_w >= 35 and act_w < int(tgt_w * 0.90):
-            under_targets[ci] = {
-                "target_words": tgt_w,
-                "actual_words": act_w,
-                "target_turns": max(len(blks) + 1, int(binfo.get("target_turns") or (len(blks) + 2))),
-                "chapter": ch,
-            }
-    if not under_targets:
-        return False, chapters
+    def _has_wide_offset_gap(blks: list[dict[str, Any]]) -> bool:
+        if not blks:
+            return True
+        ratios = sorted(max(0.0, min(1.0, float(b.get("offset_ratio") or 0.0))) for b in blks)
+        if ratios[0] > 0.28 or (1.0 - ratios[-1]) > 0.36:
+            return True
+        return any((ratios[j + 1] - ratios[j]) > 0.36 for j in range(len(ratios) - 1))
 
-    payload_chs = [
-        {
-            "index": ci,
-            "actual_words": meta["actual_words"],
-            "target_words": meta["target_words"],
-            "target_turns": meta["target_turns"],
-            "narration_blocks": [
-                {
-                    "speaker": str(b.get("speaker") or "A").strip().upper(),
-                    "offset_ratio": float(b.get("offset_ratio") or 0.0),
-                    "frame_id": str(b.get("frame_id") or "").strip().upper(),
-                    "emotion": str(b.get("emotion") or "amused").strip().lower(),
-                    "text": str(b.get("text") or "").strip(),
-                }
-                for b in (meta["chapter"].get("narration_blocks") or [])
-                if isinstance(b, dict) and str(b.get("text") or "").strip()
-            ],
-        }
-        for ci, meta in sorted(under_targets.items())
-    ]
-    prompt = (
-        "=== BỔ SUNG MẬT ĐỘ THOẠI (DENSITY GUARD — NONSTOP/TURBO) ===\n"
-        f"Vibe: `{content_vibe}` | Bối cảnh thật (không bịa sự kiện): {str(topic_note or '').strip()[:650]}\n"
-        f"Các chương dưới đây đang bị THƯA thoại so với ngân sách. Hãy GIỮ NGUYÊN ý hay hiện có và **bổ sung thêm các lượt tung hứng/bình luận sắc sảo, ngắn gọn (9–15 từ/lượt)** "
-        "rải đều `offset_ratio` (0.05..0.90) để mỗi chương đạt **92%–105% `target_words`** (tuyệt đối không nhồi văn mẫu rỗng).\n"
-        f"Dàn nhân vật hợp lệ: {', '.join(sorted(valid_speakers))}\n"
-        f"CHƯƠNG CẦN BỔ SUNG:\n{json.dumps(payload_chs, ensure_ascii=False)}\n"
-        'Chỉ trả về 1 JSON object: {"chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.1,"frame_id":"F01","emotion":"amused","text":"..."}]}]}'
-    )
-    try:
-        raw = str(text_caller(prompt) or "").strip()
-        parsed = _extract_json_block(raw) if raw else None
-        ai_chs = parsed.get("chapters") if isinstance(parsed, dict) else None
-        if not isinstance(ai_chs, list):
-            return False, chapters
-        by_idx = {int(c.get("index") or 0): c for c in ai_chs if isinstance(c, dict)}
-        valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill"}
-        updated_any = False
-        out_chapters: list[dict[str, Any]] = []
-        for i, ch in enumerate(chapters):
+    def _find_under_targets(cur_chapters: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+        found: dict[int, dict[str, Any]] = {}
+        for i, ch in enumerate(cur_chapters):
             if not isinstance(ch, dict):
-                out_chapters.append(ch)
                 continue
             ci = int(ch.get("index") or (i + 1))
-            if ci not in under_targets or ci not in by_idx:
-                out_chapters.append(ch)
+            binfo = budgets.get(ci) or budgets.get(str(ci))
+            if not isinstance(binfo, dict):
                 continue
-            meta = under_targets[ci]
-            orig_blocks = [b for b in (ch.get("narration_blocks") or []) if isinstance(b, dict)]
-            orig_fids = {str(b.get("frame_id") or "").strip().upper() for b in orig_blocks if str(b.get("frame_id") or "").strip()}
-            raw_blks = by_idx[ci].get("narration_blocks")
-            if not isinstance(raw_blks, list) or len(raw_blks) < len(orig_blocks):
-                out_chapters.append(ch)
+            tgt_w = int(binfo.get("target_words") or 0)
+            tgt_t = max(3, int(binfo.get("target_turns") or 3))
+            blks = [b for b in (ch.get("narration_blocks") or []) if isinstance(b, dict) and str(b.get("text") or "").strip()]
+            act_w = sum(len(str(b.get("text") or "").split()) for b in blks)
+            is_under_words = tgt_w >= 35 and act_w < int(tgt_w * 0.90)
+            is_sparse_turns = tgt_w >= 25 and len(blks) < max(3, tgt_t - 1)
+            is_wide_gap = tgt_w >= 25 and _has_wide_offset_gap(blks)
+            if is_under_words or is_sparse_turns or is_wide_gap:
+                found[ci] = {
+                    "target_words": tgt_w,
+                    "actual_words": act_w,
+                    "target_turns": max(len(blks) + 1, tgt_t),
+                    "chapter": ch,
+                }
+        return found
+
+    def _normalize_offsets(blks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        n = len(blks)
+        if n <= 0:
+            return blks
+        lo, hi = 0.04, 0.90
+        step = (hi - lo) / max(1, n - 1) if n > 1 else 0.0
+        for idx_b, b in enumerate(blks):
+            b["offset_ratio"] = round(lo if n == 1 else (lo + idx_b * step), 3)
+        return blks
+
+    cur_chapters = list(chapters)
+    updated_any = False
+    for _attempt in range(max(1, int(max_attempts))):
+        under_targets = _find_under_targets(cur_chapters)
+        if not under_targets:
+            break
+        payload_chs = [
+            {
+                "index": ci,
+                "actual_words": meta["actual_words"],
+                "target_words": meta["target_words"],
+                "target_turns": meta["target_turns"],
+                "narration_blocks": [
+                    {
+                        "speaker": str(b.get("speaker") or "A").strip().upper(),
+                        "offset_ratio": float(b.get("offset_ratio") or 0.0),
+                        "frame_id": str(b.get("frame_id") or "").strip().upper(),
+                        "emotion": str(b.get("emotion") or "amused").strip().lower(),
+                        "text": str(b.get("text") or "").strip(),
+                    }
+                    for b in (meta["chapter"].get("narration_blocks") or [])
+                    if isinstance(b, dict) and str(b.get("text") or "").strip()
+                ],
+            }
+            for ci, meta in sorted(under_targets.items())
+        ]
+        prompt = (
+            "=== BỔ SUNG MẬT ĐỘ THOẠI (DENSITY GUARD — NONSTOP/TURBO) ===\n"
+            f"Vibe: `{content_vibe}` | Bối cảnh thật (không bịa sự kiện): {str(topic_note or '').strip()[:650]}\n"
+            "Các chương dưới đây đang bị THƯA thoại hoặc CÓ KHOẢNG LẶNG DÀI so với ngân sách. Hãy GIỮ NGUYÊN ý hay hiện có và **bổ sung thêm các lượt tung hứng/bình luận sắc sảo, ngắn gọn (9–15 từ/lượt)** "
+            "rải đều `offset_ratio` (0.04..0.90) để mỗi chương đạt **92%–105% `target_words`** và không có khoảng lặng quá dài.\n"
+            f"Dàn nhân vật hợp lệ: {', '.join(sorted(valid_speakers))}\n"
+            f"CHƯƠNG CẦN BỔ SUNG:\n{json.dumps(payload_chs, ensure_ascii=False)}\n"
+            'Chỉ trả về 1 JSON object: {"chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.1,"frame_id":"F01","emotion":"amused","text":"..."}]}]}'
+        )
+        try:
+            raw = str(text_caller(prompt) or "").strip()
+            parsed = _extract_json_block(raw) if raw else None
+            ai_chs = parsed.get("chapters") if isinstance(parsed, dict) else None
+            if not isinstance(ai_chs, list):
                 continue
-            cleaned: list[dict[str, Any]] = []
-            for bi, rb in enumerate(raw_blks[:max(24, meta["target_turns"] + 4)]):
-                if not isinstance(rb, dict):
+            by_idx = {int(c.get("index") or 0): c for c in ai_chs if isinstance(c, dict)}
+            out_chapters: list[dict[str, Any]] = []
+            attempt_updated = False
+            for i, ch in enumerate(cur_chapters):
+                if not isinstance(ch, dict):
+                    out_chapters.append(ch)
                     continue
-                txt = re.sub(r"\s+", " ", str(rb.get("text") or "")).strip()
-                if not txt or len(txt.split()) < 2:
+                ci = int(ch.get("index") or (i + 1))
+                if ci not in under_targets or ci not in by_idx:
+                    out_chapters.append(ch)
                     continue
-                if banned_lower and any(bw in txt.lower() for bw in banned_lower):
+                meta = under_targets[ci]
+                orig_blocks = [b for b in (ch.get("narration_blocks") or []) if isinstance(b, dict)]
+                orig_fids = {str(b.get("frame_id") or "").strip().upper() for b in orig_blocks if str(b.get("frame_id") or "").strip()}
+                raw_blks = by_idx[ci].get("narration_blocks")
+                if not isinstance(raw_blks, list) or len(raw_blks) < len(orig_blocks):
+                    out_chapters.append(ch)
                     continue
-                spk = str(rb.get("speaker") or "A").strip().upper()
-                if spk not in valid_speakers:
-                    spk = sorted(valid_speakers)[bi % len(valid_speakers)]
-                try:
-                    off_r = max(0.0, min(0.95, float(rb.get("offset_ratio") if rb.get("offset_ratio") is not None else (bi / max(1, len(raw_blks))))))
-                except (TypeError, ValueError):
-                    off_r = round(bi / max(1, len(raw_blks)), 2)
-                fid = str(rb.get("frame_id") or "").strip().upper()
-                if fid and fid not in orig_fids:
-                    fid = ""
-                emo_v = str(rb.get("emotion") or "amused").strip().lower()
-                if emo_v not in valid_emotions:
-                    emo_v = "amused"
-                it: dict[str, Any] = {"speaker": spk, "offset_ratio": round(off_r, 3), "text": txt, "emotion": emo_v}
-                if fid:
-                    it["frame_id"] = fid
-                cleaned.append(it)
-            new_w = sum(len(b["text"].split()) for b in cleaned)
-            if new_w > meta["actual_words"] and new_w <= int(meta["target_words"] * 1.25):
-                ch_copy = dict(ch)
-                ch_copy["narration_blocks"] = cleaned
-                out_chapters.append(ch_copy)
-                updated_any = True
-            else:
-                out_chapters.append(ch)
-        return updated_any, (out_chapters if updated_any else chapters)
-    except Exception:
+                cleaned: list[dict[str, Any]] = []
+                for bi, rb in enumerate(raw_blks[:max(24, meta["target_turns"] + 4)]):
+                    if not isinstance(rb, dict):
+                        continue
+                    txt = re.sub(r"\s+", " ", str(rb.get("text") or "")).strip()
+                    if not txt or len(txt.split()) < 2:
+                        continue
+                    if banned_lower and any(bw in txt.lower() for bw in banned_lower):
+                        continue
+                    spk = str(rb.get("speaker") or "A").strip().upper()
+                    if spk not in valid_speakers:
+                        spk = sorted(valid_speakers)[bi % len(valid_speakers)]
+                    try:
+                        off_r = max(0.0, min(0.95, float(rb.get("offset_ratio") if rb.get("offset_ratio") is not None else (bi / max(1, len(raw_blks))))))
+                    except (TypeError, ValueError):
+                        off_r = round(bi / max(1, len(raw_blks)), 2)
+                    fid = str(rb.get("frame_id") or "").strip().upper()
+                    if fid and fid not in orig_fids:
+                        fid = ""
+                    emo_v = str(rb.get("emotion") or "amused").strip().lower()
+                    if emo_v not in valid_emotions:
+                        emo_v = "amused"
+                    it: dict[str, Any] = {"speaker": spk, "offset_ratio": round(off_r, 3), "text": txt, "emotion": emo_v}
+                    if fid:
+                        it["frame_id"] = fid
+                    cleaned.append(it)
+                if not cleaned:
+                    out_chapters.append(ch)
+                    continue
+                tgt_w = int(meta["target_words"] or 0)
+                new_w = sum(len(b["text"].split()) for b in cleaned)
+                # Trim trailing turns instead of discarding slightly verbose expansions
+                if tgt_w > 0 and new_w > int(tgt_w * 1.45):
+                    while len(cleaned) > 3 and sum(len(b["text"].split()) for b in cleaned) > int(tgt_w * 1.38):
+                        cleaned.pop()
+                    new_w = sum(len(b["text"].split()) for b in cleaned)
+                if new_w >= meta["actual_words"] and (new_w > meta["actual_words"] or len(cleaned) >= len(orig_blocks)):
+                    _normalize_offsets(cleaned)
+                    ch_copy = dict(ch)
+                    ch_copy["narration_blocks"] = cleaned
+                    out_chapters.append(ch_copy)
+                    updated_any = True
+                    attempt_updated = True
+                else:
+                    out_chapters.append(ch)
+            if attempt_updated:
+                cur_chapters = out_chapters
+        except Exception:
+            continue
+    return updated_any, (cur_chapters if updated_any else chapters)
+
+
+def _heal_script_silent_gaps(
+    chapters: list[dict[str, Any]],
+    chapters_plan: list[dict[str, Any]],
+    dialogue_cast: dict[str, dict[str, str]] | None = None,
+) -> tuple[bool, list[dict[str, Any]]]:
+    """Deterministic anti-gap guard: ensure no chapter >= 10s can leave a >= 12s silent hole."""
+    if not chapters or not chapters_plan:
         return False, chapters
+    plan_by_idx: dict[int, dict[str, Any]] = {}
+    for pi, cp in enumerate(chapters_plan, start=1):
+        if isinstance(cp, dict):
+            plan_by_idx[int(cp.get("index") or pi)] = cp
+    cast = dialogue_cast if isinstance(dialogue_cast, dict) else {}
+    spk_order = sorted(str(k).strip().upper() for k in cast.keys() if str(k).strip()) or ["A"]
+    fallback_keys = ("journey", "discovery", "activity", "opening")
+    used_texts: set[str] = {
+        str(b.get("text") or "").strip()
+        for ch in chapters
+        if isinstance(ch, dict)
+        for b in (ch.get("narration_blocks") or [])
+        if isinstance(b, dict) and str(b.get("text") or "").strip()
+    }
+    pool_all = [
+        line
+        for key in fallback_keys
+        for line in (FALLBACK_VLOG_POOL.get(key) or [])
+        if isinstance(line, str) and line.strip()
+    ]
+    pool_cursor = 0
+    healed_any = False
+    out_chapters: list[dict[str, Any]] = []
+    for i, ch in enumerate(chapters):
+        if not isinstance(ch, dict):
+            out_chapters.append(ch)
+            continue
+        ci = int(ch.get("index") or (i + 1))
+        cp = plan_by_idx.get(ci) or {}
+        try:
+            ch_dur = max(0.0, float(cp.get("end_sec") or 0.0) - float(cp.get("start_sec") or 0.0))
+        except (TypeError, ValueError):
+            ch_dur = 0.0
+        if ch_dur < 10.0:
+            out_chapters.append(ch)
+            continue
+        blks = [
+            dict(b)
+            for b in (ch.get("narration_blocks") or [])
+            if isinstance(b, dict) and str(b.get("text") or "").strip()
+        ]
+        min_turns = max(2, int(math.ceil(ch_dur / 8.5)))
+        ch_changed = False
+        while len(blks) < min_turns and pool_all:
+            picked_line = ""
+            for _ in range(len(pool_all)):
+                cand = pool_all[pool_cursor % len(pool_all)]
+                pool_cursor += 1
+                if cand not in used_texts:
+                    picked_line = cand
+                    used_texts.add(cand)
+                    break
+            if not picked_line:
+                picked_line = pool_all[pool_cursor % len(pool_all)]
+                pool_cursor += 1
+            blks.append(
+                {
+                    "speaker": spk_order[len(blks) % len(spk_order)],
+                    "offset_ratio": 0.5,
+                    "emotion": "chill",
+                    "text": picked_line,
+                }
+            )
+            ch_changed = True
+        if blks:
+            ratios = [max(0.0, min(1.0, float(b.get("offset_ratio") or 0.0))) for b in blks]
+            lead_gap = ratios[0] * ch_dur
+            tail_gap = (1.0 - ratios[-1]) * ch_dur
+            mid_gaps = [(ratios[j + 1] - ratios[j]) * ch_dur for j in range(len(ratios) - 1)]
+            needs_respace = ch_changed or lead_gap >= 6.0 or tail_gap >= 9.0 or any(g >= 9.0 for g in mid_gaps)
+            if needs_respace:
+                n = len(blks)
+                lo, hi = 0.04, 0.88
+                step = (hi - lo) / max(1, n - 1) if n > 1 else 0.0
+                for j, b in enumerate(blks):
+                    b["offset_ratio"] = round(lo if n == 1 else (lo + j * step), 3)
+                ch_changed = True
+        if ch_changed:
+            ch_copy = dict(ch)
+            ch_copy["narration_blocks"] = blks
+            out_chapters.append(ch_copy)
+            healed_any = True
+        else:
+            out_chapters.append(ch)
+    return healed_any, (out_chapters if healed_any else chapters)
 
 
 def generate_longform_chapter_script(
@@ -5880,6 +6017,19 @@ def generate_longform_chapter_script(
             if "+density" not in ai_source:
                 ai_source = f"{ai_source}+density"
             print(f"[Density Guard v84] Expanded under-dense chapters for {content_vibe} ({eff_pacing})", flush=True)
+
+    # Deterministic anti-gap guard: guarantee no chapter >= 10s leaves a >= 12s silent hole
+    if final_chapters and chapters_plan:
+        _ag_ok, _ag_chapters = _heal_script_silent_gaps(
+            final_chapters,
+            chapters_plan,
+            clean_dialogue_cast if bool(dialogue_mode) else None,
+        )
+        if _ag_ok:
+            final_chapters = _ag_chapters
+            if "+antigap" not in ai_source:
+                ai_source = f"{ai_source}+antigap"
+            print(f"[Anti-Gap Guard] Healed sparse/silent chapter gaps for {content_vibe}", flush=True)
 
     return {
         "ai_source": ai_source,

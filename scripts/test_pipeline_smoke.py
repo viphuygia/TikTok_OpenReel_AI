@@ -2644,5 +2644,76 @@ class PipelineSmokeTests(unittest.TestCase):
                 self.assertFalse(src.exists())
 
 
+    def test_antigap_guard_heals_empty_chapter_and_wide_offset_gaps(self) -> None:
+        import json
+        import longform_vlog as _lf
+
+        # 1. _expand_underdense_script triggers on wide offset_ratio gaps and trims >1.45x instead of discarding
+        ch_sparse = [
+            {
+                "index": 1,
+                "narration_blocks": [
+                    {"speaker": "A", "offset_ratio": 0.05, "text": "Mở đầu hơi vội nè", "emotion": "amused"},
+                    {"speaker": "B", "offset_ratio": 0.09, "text": "Chỗ này trống quá trời luôn", "emotion": "amused"},
+                    {"speaker": "A", "offset_ratio": 0.14, "text": "Để nói thêm cho đều nhịp", "emotion": "amused"},
+                ],
+            }
+        ]
+        # Target 40 words -> 1.45x = 58 words; return 72 words across 6 turns so trim kicks in
+        fake_llm_resp = json.dumps({
+            "chapters": [
+                {
+                    "index": 1,
+                    "narration_blocks": [
+                        {"speaker": "A", "offset_ratio": 0.05, "text": "Một hai ba bốn năm sáu bảy tám chín mười mười một mười hai", "emotion": "amused"},
+                        {"speaker": "B", "offset_ratio": 0.20, "text": "Một hai ba bốn năm sáu bảy tám chín mười mười một mười hai", "emotion": "amused"},
+                        {"speaker": "A", "offset_ratio": 0.35, "text": "Một hai ba bốn năm sáu bảy tám chín mười mười một mười hai", "emotion": "amused"},
+                        {"speaker": "B", "offset_ratio": 0.50, "text": "Một hai ba bốn năm sáu bảy tám chín mười mười một mười hai", "emotion": "amused"},
+                        {"speaker": "A", "offset_ratio": 0.65, "text": "Một hai ba bốn năm sáu bảy tám chín mười mười một mười hai", "emotion": "amused"},
+                        {"speaker": "B", "offset_ratio": 0.80, "text": "Một hai ba bốn năm sáu bảy tám chín mười mười một mười hai", "emotion": "amused"},
+                    ],
+                }
+            ]
+        }, ensure_ascii=False)
+        ok_exp, out_exp = _lf._expand_underdense_script(
+            chapters=ch_sparse,
+            budgets={1: {"target_words": 40, "target_turns": 3}},
+            dialogue_cast={"A": {"name": "Vy"}, "B": {"name": "Huy"}},
+            content_vibe="detective_mystery",
+            topic_note="test",
+            text_caller=lambda _p: fake_llm_resp,
+        )
+        self.assertTrue(ok_exp, "Should expand & trim instead of discarding verbose LLM expansion")
+        exp_blks = out_exp[0]["narration_blocks"]
+        self.assertGreaterEqual(len(exp_blks), 3)
+        exp_words = sum(len(b["text"].split()) for b in exp_blks)
+        self.assertLessEqual(exp_words, int(40 * 1.45), f"Trimmed word count too high: {exp_words}")
+
+        # 2. _heal_script_silent_gaps fills an empty 30s chapter and re-spaces clustered ratios
+        chapters_in = [
+            {"index": 1, "narration_blocks": [
+                {"speaker": "A", "offset_ratio": 0.05, "text": "Câu một"},
+                {"speaker": "B", "offset_ratio": 0.08, "text": "Câu hai"},
+                {"speaker": "A", "offset_ratio": 0.11, "text": "Câu ba"},
+            ]},
+            {"index": 2, "narration_blocks": []},
+        ]
+        plan_in = [
+            {"index": 1, "start_sec": 0.0, "end_sec": 30.0},
+            {"index": 2, "start_sec": 30.0, "end_sec": 60.0},
+        ]
+        ok_ag, out_ag = _lf._heal_script_silent_gaps(chapters_in, plan_in, {"A": {"name": "Vy"}, "B": {"name": "Huy"}})
+        self.assertTrue(ok_ag)
+        for ch, cp in zip(out_ag, plan_in):
+            dur = cp["end_sec"] - cp["start_sec"]
+            blks = ch["narration_blocks"]
+            self.assertGreaterEqual(len(blks), 3)
+            rs = [b["offset_ratio"] for b in blks]
+            self.assertLess(rs[0] * dur, 6.0)
+            self.assertLess((1.0 - rs[-1]) * dur, 9.5)
+            for j in range(len(rs) - 1):
+                self.assertLess((rs[j + 1] - rs[j]) * dur, 9.5)
+
+
 if __name__ == "__main__":
     unittest.main()
