@@ -2839,6 +2839,49 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("bottom: isPortrait ? '18%' : '14%'", intro_src)
         self.assertIn('"ui_v": 6', lf_src)
 
+    def test_v99_remotion_bgm_mp3_preserved_across_resync(self) -> None:
+        from pathlib import Path
+        from unittest import mock
+        import tempfile
+        import remotion_renderer as _rr
+
+        rr_src = (SCRIPTS_DIR / "remotion_renderer.py").read_text(encoding="utf-8")
+        self.assertIn("sync_media_to_remotion_public(preserve_existing_bgm=True)", rr_src)
+        self.assertEqual(rr_src.count("sync_media_to_remotion_public(preserve_existing_bgm=True)"), 2)
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            fake_bgm_dir = td_p / "bgm"
+            fake_bgm_dir.mkdir()
+            fake_mp3 = fake_bgm_dir / "cc0_test_comedy.mp3"
+            fake_mp3.write_bytes(b"ID3" + b"\x00" * 64)
+            fake_wav = fake_bgm_dir / "bgm_upbeat_tiktok.wav"
+            fake_wav.write_bytes(b"RIFF" + b"\x00" * 64)
+            fake_pub = td_p / "public"
+            fake_ws = fake_pub / "workspace"
+            fake_assets = td_p / "assets"
+            fake_assets.mkdir()
+            fake_clips = td_p / "clips"
+            fake_clips.mkdir()
+            fake_voice = td_p / "missing_voice.wav"
+            fake_audio_root = td_p / "audio_root"
+            fake_audio_root.mkdir()
+            with mock.patch.object(_rr, "DIR_ASSETS_BGM", fake_bgm_dir), \
+                 mock.patch.object(_rr, "DIR_ASSETS_AUDIO", fake_audio_root), \
+                 mock.patch.object(_rr, "DIR_ASSETS", fake_assets), \
+                 mock.patch.object(_rr, "DIR_REMOTION_PUBLIC", fake_pub), \
+                 mock.patch.object(_rr, "DIR_REMOTION_WS", fake_ws), \
+                 mock.patch.object(_rr, "DIR_CLIPS", fake_clips), \
+                 mock.patch.object(_rr, "FILE_TTS_WAV", fake_voice), \
+                 mock.patch.object(_rr, "ensure_royalty_free_bgm_library", return_value=[]):
+                r1 = _rr.sync_media_to_remotion_public(bgm_track="cc0_test_comedy.mp3")
+                self.assertEqual(r1["bgm"], "workspace/audio/bgm.mp3")
+                self.assertTrue((fake_ws / "audio" / "bgm.mp3").is_file())
+                r2 = _rr.sync_media_to_remotion_public(preserve_existing_bgm=True)
+                self.assertEqual(r2["bgm"], "workspace/audio/bgm.mp3")
+                self.assertTrue((fake_ws / "audio" / "bgm.mp3").is_file())
+                self.assertFalse((fake_ws / "audio" / "bgm.wav").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -286,7 +286,10 @@ def _link_or_copy(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
-def sync_media_to_remotion_public(bgm_track: str | None = None) -> dict[str, Any]:
+def sync_media_to_remotion_public(
+    bgm_track: str | None = None,
+    preserve_existing_bgm: bool = False,
+) -> dict[str, Any]:
     """Sync workspace media & assets into remotion_studio/public/ for zero-error staticFile() loading."""
     DIR_REMOTION_PUBLIC.mkdir(parents=True, exist_ok=True)
     pub_assets = DIR_REMOTION_PUBLIC / "assets"
@@ -354,34 +357,41 @@ def sync_media_to_remotion_public(bgm_track: str | None = None) -> dict[str, Any
             _link_or_copy(FILE_TTS_WAV, pub_voice)
         voice_rel = "workspace/audio/voice.wav"
 
-    for old_bgm in ws_audio_dir.glob("bgm.*"):
-        old_bgm.unlink(missing_ok=True)
-
     bgm_rel = ""
-    ensure_royalty_free_bgm_library()
-    if DIR_ASSETS_BGM.exists():
-        bgm_files = [
-            p for p in sorted(DIR_ASSETS_BGM.iterdir())
-            if p.is_file() and p.suffix.lower() in (".wav", ".mp3", ".m4a")
-        ]
-        chosen_bgm = None
-        if bgm_track:
-            cand = DIR_ASSETS_BGM / Path(bgm_track).name
-            if cand.exists() and cand.is_file():
-                chosen_bgm = cand
-        if chosen_bgm is None:
-            for pref_name in ("bgm_upbeat_tiktok.wav", "bgm_chill_lofi.wav", "bgm_flash_sale.wav"):
-                pref_p = DIR_ASSETS_BGM / pref_name
-                if pref_p.exists():
-                    chosen_bgm = pref_p
-                    break
-        if chosen_bgm is None and bgm_files:
-            custom = [p for p in bgm_files if p.name != "bgm_upbeat_default.wav"]
-            chosen_bgm = custom[0] if custom else bgm_files[0]
-        if chosen_bgm:
-            bgm_name = f"bgm{chosen_bgm.suffix.lower()}"
-            _link_or_copy(chosen_bgm, ws_audio_dir / bgm_name)
-            bgm_rel = f"workspace/audio/{bgm_name}"
+    _existing_bgms = (
+        [p for p in sorted(ws_audio_dir.glob("bgm.*")) if p.is_file() and p.stat().st_size > 0]
+        if (preserve_existing_bgm and not bgm_track)
+        else []
+    )
+    if _existing_bgms:
+        bgm_rel = f"workspace/audio/{_existing_bgms[0].name}"
+    else:
+        for old_bgm in ws_audio_dir.glob("bgm.*"):
+            old_bgm.unlink(missing_ok=True)
+        ensure_royalty_free_bgm_library()
+        if DIR_ASSETS_BGM.exists():
+            bgm_files = [
+                p for p in sorted(DIR_ASSETS_BGM.iterdir())
+                if p.is_file() and p.suffix.lower() in (".wav", ".mp3", ".m4a")
+            ]
+            chosen_bgm = None
+            if bgm_track:
+                cand = DIR_ASSETS_BGM / Path(bgm_track).name
+                if cand.exists() and cand.is_file():
+                    chosen_bgm = cand
+            if chosen_bgm is None:
+                for pref_name in ("bgm_upbeat_tiktok.wav", "bgm_chill_lofi.wav", "bgm_flash_sale.wav"):
+                    pref_p = DIR_ASSETS_BGM / pref_name
+                    if pref_p.exists():
+                        chosen_bgm = pref_p
+                        break
+            if chosen_bgm is None and bgm_files:
+                custom = [p for p in bgm_files if p.name != "bgm_upbeat_default.wav"]
+                chosen_bgm = custom[0] if custom else bgm_files[0]
+            if chosen_bgm:
+                bgm_name = f"bgm{chosen_bgm.suffix.lower()}"
+                _link_or_copy(chosen_bgm, ws_audio_dir / bgm_name)
+                bgm_rel = f"workspace/audio/{bgm_name}"
 
     sfx_map: dict[str, str] = {}
     if DIR_ASSETS_AUDIO.exists():
@@ -1327,7 +1337,7 @@ def render_title_badge_preview(
     output_png: Path = DIR_WORKSPACE / "hook_badge_preview.png",
 ) -> dict[str, Any]:
     """Render a transparent high-res PNG still of the Hook Badge / Callout."""
-    sync_media_to_remotion_public()
+    sync_media_to_remotion_public(preserve_existing_bgm=True)
     base_props = props or (
         json.loads(FILE_REMOTION_PROPS.read_text(encoding="utf-8-sig"))
         if FILE_REMOTION_PROPS.exists()
@@ -1505,8 +1515,15 @@ def render_remotion_video(
     if rebuild_props or not FILE_REMOTION_PROPS.exists():
         props = build_remotion_props(overrides=overrides)
     else:
-        sync_media_to_remotion_public()
+        sync_media_to_remotion_public(preserve_existing_bgm=True)
         props = json.loads(FILE_REMOTION_PROPS.read_text(encoding="utf-8-sig"))
+    # Guard against stale bgmSrc referencing a missing extension (prevents Remotion 404 delayRender timeout)
+    _bgm_src_rel = str(props.get("bgmSrc") or "").strip().lstrip("/")
+    if _bgm_src_rel and not (DIR_REMOTION_PUBLIC / _bgm_src_rel).is_file():
+        _ws_aud = DIR_REMOTION_PUBLIC / "workspace" / "audio"
+        _cand_bgms = [p for p in sorted(_ws_aud.glob("bgm.*")) if p.is_file() and p.stat().st_size > 0] if _ws_aud.is_dir() else []
+        props["bgmSrc"] = f"workspace/audio/{_cand_bgms[0].name}" if _cand_bgms else ""
+        FILE_REMOTION_PROPS.write_text(json.dumps(props, ensure_ascii=False, indent=2), encoding="utf-8")
 
     if not props.get("clips"):
         raise RuntimeError("Chưa có clip video nào trong `04_workspace/ready_for_openreel/01_clips/`. Hãy chạy Bước cắt clip trước.")
