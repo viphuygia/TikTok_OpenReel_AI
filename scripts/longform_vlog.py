@@ -3950,6 +3950,7 @@ def _punch_up_comedy_script(
         + "\nBẢN NHÁP HIỆN TẠI (đang hơi hiền/đều, cần viết lại cho THỰC SỰ BUỒN CƯỜI & SẮC):\n"
         + json.dumps(draft_payload, ensure_ascii=False)
         + "\n\nNHIỆM VỤ BẮT BUỘC:\n"
+        "- NHỊP CÂU NGẮN SẮC (v95): Ưu tiên **7–14 từ/câu**, cấm câu dài lê thê; mở câu `0–3s` bằng câu hỏi hoặc mâu thuẫn gây tò mò tức thì.\n"
         "- OPEN-LOOP RETENTION ARCHITECTURE (v94):\n"
         "  * **0–3s Pattern-Interrupt Hook:** `overview_hook` & Ch1 lượt đầu PHẢI mở bằng một câu hỏi mở hoặc kèo đối lập gắt (6–11 từ) mà phải tới Ch3 mới có lời giải.\n"
         "  * **Micro-Cliffhanger Bridges:** Lượt cuối của Ch1 và Ch2 PHẢI nhá hàng biến cố/màn lật kèo tiếp theo (ngăn người xem lướt bỏ ở mốc 30% & 65%).\n"
@@ -4132,7 +4133,7 @@ def _expand_underdense_script(
         tgt_w = int(binfo.get("target_words") or 0)
         blks = [b for b in (ch.get("narration_blocks") or []) if isinstance(b, dict) and str(b.get("text") or "").strip()]
         act_w = sum(len(str(b.get("text") or "").split()) for b in blks)
-        if tgt_w >= 35 and act_w < int(tgt_w * 0.82):
+        if tgt_w >= 35 and act_w < int(tgt_w * 0.90):
             under_targets[ci] = {
                 "target_words": tgt_w,
                 "actual_words": act_w,
@@ -7313,6 +7314,12 @@ def build_longform_voice_and_srt(
                         "movie_recap", "food_cafe", "travel_vlog", "creative_internet", "rpg_quest",
                     )
                     sentence_delivery = delivery
+                    # v95: Hook-First vocal energy on opening hook (Ch0) & first story line (Ch1 Line 1)
+                    if (ch_idx == 0 or (ch_idx == 1 and bi == 1)):
+                        if sentence_delivery == "normal":
+                            sentence_delivery = "strong"
+                        if sentence_emotion == "neutral":
+                            sentence_emotion = "excited"
                     if delivery == "normal" and sentence_emotion in ("chill", "sigh"):
                         sentence_delivery = "soft"
                     elif delivery == "normal" and sentence_emotion == "surprised" and len(s_disp.split()) <= 8:
@@ -7613,7 +7620,7 @@ def build_longform_voice_and_srt(
                             for st_o, en_o, disp_o in (b_info.get("sent_offsets") or [])
                         ]
         lead_gap, gap_after_each = _compute_chapter_pacing(win_st, win_en, ch_blocks, vp_prof)
-        min_gap = 0.20 if tight_mode else max(0.35, min(0.85, gap_after_each * 0.45))
+        min_gap = 0.13 if tight_mode else max(0.35, min(0.85, gap_after_each * 0.45))
         block_durs = [float(x["duration"]) for x in ch_blocks]
 
         def _build_ch_baseline(_gap_scale: float = 1.0) -> list[tuple[int, float, float]]:
@@ -14113,8 +14120,13 @@ def render_longform_ffmpeg_vlog(
                     if _portrait_display_source(ffprobe_bin, cand_p, stat.st_mtime_ns, stat.st_size):
                         source = str(seg.get("source") or "") if cand_p == src_p and not seg.get("is_trailer") else ""
                         layout_mode = portrait_layout["overrides"].get(source, portrait_layout["mode"])
+                seg_active_roi: tuple[float, float, float, float] | None = None
                 if layout_mode in ("auto", "fit"):
                     if target_w > target_h:
+                        # v95: Exclude blurred 16:9 pillarbox sidebars from face/plate masking
+                        _fg_ratio = max(0.25, min(0.96, (float(target_h) * (9.0 / 16.0)) / float(max(1, target_w))))
+                        _mx = max(0.0, (1.0 - _fg_ratio) * 0.5)
+                        seg_active_roi = (round(_mx, 4), 0.0, round(1.0 - _mx, 4), 1.0)
                         c_vf = (
                             f"{c_hdr_prefix}fps=30,split=2[bg][fg];"
                             f"[bg]scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
@@ -14303,8 +14315,10 @@ def render_longform_ffmpeg_vlog(
                     seg_fp_cfg = (
                         {**clip_privacy, "force_blur_all": True}
                         if _seg_force_blur
-                        else clip_privacy
+                        else dict(clip_privacy)
                     )
+                    if seg_active_roi is not None:
+                        seg_fp_cfg["active_roi_norm"] = seg_active_roi
                     _fp.apply_face_privacy_to_clip(
                         seg_out,
                         privacy_root or PROJECT_ROOT,

@@ -15,7 +15,15 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Hook Master Script + Expressive Voice 2.0 + Ưu Tiên AutoSub Typo v2 & 3D Props + Chữ Ký Góc `mihustudio` + Nền Tảng Đăng YouTube/TikTok (`cue_version: 94`)**: Chống tụt `offset_ratio` & bổ sung Open-Loop Retention + mở rộng punch-up cho `detective_mystery`/`daily_life`/`drama`/`review`/`comedy` + nén khoảng nghỉ cứu 2 câu cuối chương cuối; mở rộng biên độ cảm xúc giọng đọc & vi động học `tanh(1.16)`/`0.86x`; chuyển `VlogAeTypoKineticSub` (3 slot cho >=60s) và `VlogAe3DPropBadge` chạy ngay sau intro để không bao giờ bị đói slot (`typo_v2=0`); thu gọn watermark `mihustudio` góc trên trái siêu tối giản khi bật; thêm `scripts/social_publisher.py` + API `/api/publish/status` & `/api/publish/preview-package`.
+> **Cập nhật lần cuối:** 2026-12-29 · **Pillarbox ROI + Bộ Lọc Nền Mờ + Hook/Voice Snap (`cue_version: 95`)**: Chặn hoàn toàn che mặt/emoji lọt vào viền mờ pillarbox `16:9` (`active_roi_norm`) và lọc bỏ mặt nền mờ/nhỏ (`lap_var < 28`, `min_dim < max(26, 3.5%)`, `score < 0.58`) trong `blur_all` nhưng vẫn giữ chặt nhân vật đã chọn; nâng ngưỡng lấp mật độ thoại `_expand_underdense_script()` `0.82 → 0.90`, nén `min_gap` `0.20 → 0.13s`, đẩy năng lượng giọng mở màn Ch0/Ch1L1 & ưu tiên model nữ tinh tế `pixar_girl_chic`.
+
+---
+
+## Pillarbox ROI, Bộ Lọc Nền Mờ & Hook/Voice Snap (`cue_version: 95`)
+
+- `scripts/face_privacy.py`: tính `lap_var` (Laplacian variance) cho mỗi box khuôn mặt trong `_FaceEngine.detect_and_embed()`; thêm `active_roi_norm` vào `_build_masked_frame_boxes()` & `apply_face_privacy_to_clip()` để loại bỏ detection ngoài khung hình chính; trong `blur_all`, bỏ qua track nền mờ/nhỏ không khớp `selected_ids`/`face_overrides` (`lap_var < 28.0` hoặc quá nhỏ/mờ).
+- `scripts/longform_vlog.py`: tự tính `seg_active_roi` cho clip dọc đặt trong khung ngang `16:9` (`layout_mode in ("auto", "fit")`); nâng `_expand_underdense_script()` lên `0.90`; nén `min_gap = 0.13` trong `tight_mode`; bổ sung năng lượng `strong`/`excited` cho hook mở màn Ch0 & Ch1 câu 1; thêm quy tắc câu ngắn sắc `7–14 từ` trong `_punch_up_comedy_script()`.
+- `scripts/webapp/app.py` & `scripts/test_pipeline_smoke.py`: tăng `cue_version: 94 → 95` & thêm `test_v95_sharpness_gate_pillarbox_roi_and_voice_snap`.
 
 ---
 

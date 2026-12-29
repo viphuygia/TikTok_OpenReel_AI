@@ -12968,7 +12968,7 @@ def _execute_longform_vlog_pipeline(
                     eff_photo_cards = []
         eff_photo_cards = _fill_photo_card_aspects(eff_photo_cards, proj_ws / "photo_cards")
         ov_sig_obj = {
-            "cue_version": 94, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
+            "cue_version": 95, "reactions": reaction_mode, "raw_speech_pops": eff_raw_speech_pops,
             "face_privacy_ae": {
                 "enabled": bool(getattr(req, "face_blur_enabled", False)),
                 "mode": str(getattr(req, "face_blur_mode", "") or ""),

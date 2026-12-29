@@ -1024,12 +1024,22 @@ class _FaceEngine:
                     emb = self._fallback_embed(bgr_img, int(bx), int(by), int(bw), int(bh))
                 area_bonus = min(1.0, (bw * bh) / float(max(1, (min(iw, ih) * 0.28) ** 2)))
                 quality = float(score * (0.55 + 0.25 * frontal + 0.20 * area_bonus))
+                lap_var = 100.0
+                try:
+                    cx1, cy1 = max(0, int(round(bx))), max(0, int(round(by)))
+                    cx2, cy2 = min(iw, int(round(bx + bw))), min(ih, int(round(by + bh)))
+                    if cx2 - cx1 >= 8 and cy2 - cy1 >= 8:
+                        g_crop = cv2.cvtColor(bgr_img[cy1:cy2, cx1:cx2], cv2.COLOR_BGR2GRAY)
+                        lap_var = float(cv2.Laplacian(g_crop, cv2.CV_64F).var())
+                except Exception:
+                    lap_var = 100.0
                 results.append(
                     {
                         "box": (bx, by, bw, bh),
                         "score": score,
                         "quality": quality,
                         "emb": emb,
+                        "lap_var": lap_var,
                     }
                 )
             return results
@@ -1041,12 +1051,21 @@ class _FaceEngine:
             for (x, y, w, h) in rects:
                 emb = self._fallback_embed(bgr_img, int(x), int(y), int(w), int(h))
                 quality = 0.7 + 0.3 * min(1.0, (w * h) / float(max(1, (min(iw, ih) * 0.28) ** 2)))
+                lap_var = 100.0
+                try:
+                    cx1, cy1 = max(0, int(x)), max(0, int(y))
+                    cx2, cy2 = min(iw, int(x + w)), min(ih, int(y + h))
+                    if cx2 - cx1 >= 8 and cy2 - cy1 >= 8:
+                        lap_var = float(cv2.Laplacian(gray[cy1:cy2, cx1:cx2], cv2.CV_64F).var())
+                except Exception:
+                    lap_var = 100.0
                 results.append(
                     {
                         "box": (float(x), float(y), float(w), float(h)),
                         "score": 0.75,
                         "quality": float(quality),
                         "emb": emb,
+                        "lap_var": lap_var,
                     }
                 )
         return results
@@ -2496,10 +2515,36 @@ def _build_masked_frame_boxes(
     face_overrides: dict[str, dict[str, str]] | None = None,
     default_style: str = "emoji",
     default_face_model: str = "pixar_girl_sweet",
+    active_roi_norm: tuple[float, float, float, float] | None = None,
 ) -> dict[int, list[tuple[Any, ...]]]:
     """Link detections into smooth spatial tracks, classify target identities, and interpolate per frame."""
     if not keyframes:
         return {}
+
+    # v95: Drop detections inside blurred pillarbox/letterbox padding outside active foreground ROI
+    if (
+        isinstance(active_roi_norm, (tuple, list))
+        and len(active_roi_norm) == 4
+    ):
+        try:
+            rx0, ry0, rx1, ry1 = (float(active_roi_norm[0]), float(active_roi_norm[1]), float(active_roi_norm[2]), float(active_roi_norm[3]))
+            if rx1 > rx0 and ry1 > ry0:
+                iw_f = float(max(1, orig_w))
+                ih_f = float(max(1, orig_h))
+                filtered_kfs: list[tuple[int, list[dict[str, Any]]]] = []
+                for f_i, dets_i in keyframes:
+                    kept = [
+                        d for d in dets_i
+                        if rx0 <= (float(d["cx"]) / iw_f) <= rx1
+                        and ry0 <= (float(d["cy"]) / ih_f) <= ry1
+                    ]
+                    if kept:
+                        filtered_kfs.append((f_i, kept))
+                keyframes = filtered_kfs
+                if not keyframes:
+                    return {}
+        except (TypeError, ValueError):
+            pass
 
     sim_thresh = 0.30 if onnx_mode else 0.72
     strong_thresh = 0.36 if onnx_mode else 0.80
@@ -2614,6 +2659,22 @@ def _build_masked_frame_boxes(
                     target_segments.append(cur_seg)
                     cur_seg = []
         if cur_seg:
+            # v95: In blur_all mode, skip blurry/tiny background bystander tracks that do NOT match any selected/override person
+            if mode == "blur_all":
+                _ov_keys = set(face_overrides.keys()) if isinstance(face_overrides, dict) else set()
+                _matched_vip = any(
+                    (it.get("resolved_cid") is not None)
+                    and (str(it.get("resolved_cid")) in selected_ids or str(it.get("resolved_cid")) in _ov_keys)
+                    for it in cur_seg
+                )
+                if not _matched_vip:
+                    _max_lap = max(float(n.get("lap_var", 100.0)) for n in cur_seg)
+                    _max_min_dim = max(min(float(n.get("w", 0.0)), float(n.get("h", 0.0))) for n in cur_seg)
+                    _max_sc = max(float(n.get("score") or n.get("best_sim") or 0.0) for n in cur_seg)
+                    _min_px_req = max(26.0, float(min(orig_w, orig_h)) * 0.035)
+                    if _max_lap < 28.0 or _max_min_dim < _min_px_req or _max_sc < 0.58:
+                        cur_seg = []
+                        continue
             target_segments.append(cur_seg)
 
     if not target_segments:
@@ -3000,6 +3061,7 @@ def apply_face_privacy_to_clip(
     if total_frames <= 0 or (not keyframes and not plate_keyframes):
         return False
 
+    _active_roi_norm = override_cfg.get("active_roi_norm") if isinstance(override_cfg, dict) else None
     frame_boxes: dict[int, list[tuple[int, int, int, int, str]]] = (
         _build_masked_frame_boxes(
             keyframes,
@@ -3016,6 +3078,7 @@ def apply_face_privacy_to_clip(
             face_overrides=cfg.get("face_overrides"),
             default_style=style,
             default_face_model=face_model,
+            active_roi_norm=_active_roi_norm,
         )
         if (face_active and keyframes)
         else {}
