@@ -1475,7 +1475,11 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertNotIn("brandName.toUpperCase()", mihu_src)
         # 5. Social publisher readiness & package builder (no secrets leaked)
         import social_publisher as sp
-        st = sp.get_publish_status(repo)
+        from fastapi.testclient import TestClient
+        client = TestClient(webapp_app.app)
+        r_pub = client.get("/api/publish/status")
+        self.assertEqual(r_pub.status_code, 200)
+        st = r_pub.json()
         self.assertTrue(st["ok"])
         self.assertEqual(st["youtube"]["default_privacy"], "private")
         self.assertEqual(st["tiktok"]["default_privacy"], "SELF_ONLY")

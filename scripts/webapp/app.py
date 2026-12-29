@@ -16113,7 +16113,7 @@ PIPELINE_DEFAULT_KEYS = (
 def api_publish_status():
     """Report YouTube Data API v3 & TikTok Content Posting API v2 readiness (no secrets returned)."""
     import social_publisher as _sp
-    return _sp.get_publish_status(BASE_DIR)
+    return _sp.get_publish_status(PROJECT_ROOT)
 
 
 @app.post("/api/publish/preview-package")
