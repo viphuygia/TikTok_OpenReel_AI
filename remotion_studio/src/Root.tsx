@@ -27,6 +27,7 @@ import { VlogAeVHSRewindFreeze } from './templates/vlog/VlogAeVHSRewindFreeze';
 import { VlogAeTriptychSlam } from './templates/vlog/VlogAeTriptychSlam';
 import { VlogAeMiHuBrandIntro } from './templates/vlog/VlogAeMiHuBrandIntro';
 import { VlogAe3DPropBadge } from './templates/vlog/VlogAe3DPropBadge';
+import { VlogAeTypoKineticSub } from './templates/vlog/VlogAeTypoKineticSub';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -54,6 +55,7 @@ import {
   VlogAeTriptychSlamProps,
   VlogAeMiHuBrandIntroProps,
   VlogAe3DPropBadgeProps,
+  VlogAeTypoKineticSubProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -621,6 +623,24 @@ export const RemotionRoot: React.FC = () => {
           durationSec: 2.4,
           aspectRatio: '16:9',
         } as VlogAe3DPropBadgeProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeTypoKineticSub"
+        component={VlogAeTypoKineticSub}
+        durationInFrames={60}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{
+          topText: 'KHÔNG CẦN PHẢI',
+          scriptWord: 'diễn đâu',
+          bottomLine: 'hội này lầy sẵn từ đầu rồi',
+          variant: 'stacked_script',
+          accentColor: '#FACC15',
+          durationSec: 2.0,
+          aspectRatio: '9:16',
+        } as VlogAeTypoKineticSubProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

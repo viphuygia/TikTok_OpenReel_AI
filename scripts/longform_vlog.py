@@ -10451,6 +10451,7 @@ def render_vlog_remotion_overlays(
     _hook_intros_rendered = 0
     _mihu_intros_rendered = 0
     _props_3d_rendered = 0
+    _typo_subs_rendered = 0
     _flash_compares_rendered = 0
     _stat_counters_rendered = 0
     _spotlights_rendered = 0
@@ -11300,8 +11301,77 @@ def render_vlog_remotion_overlays(
         except Exception as _ae_3d_exc:
             print(f"[AE Motion v87 WARN:3d_props] {_ae_3d_exc}", flush=True)
 
+        # AutoSub Typo v2: Mixed Kinetic Typography (Oswald/Anton + Dancing Script) synced to real punchlines
+        try:
+            if _want_mid_ae and caption_sentences and total_dur >= 24.0:
+                _typo_variants = ("stacked_script", "script_editorial", "minimal_pop")
+                _typo_targets = [total_dur * 0.24, total_dur * 0.62]
+                for _ti, _t_pref in enumerate(_typo_targets):
+                    if _typo_subs_rendered >= 2:
+                        break
+                    _t_dur = 2.0
+                    _t_slot = _find_free_ae_slot(
+                        _t_pref, _t_dur,
+                        total_dur * (0.14 if _ti == 0 else 0.48),
+                        total_dur * (0.44 if _ti == 0 else 0.84),
+                        _ae_blocked + _special_blocked, buf=0.35,
+                    )
+                    if _t_slot is None:
+                        continue
+                    # Pick nearest spoken sentence around _t_slot
+                    _best_sent = ""
+                    _best_sd = 99.0
+                    for _cs in caption_sentences:
+                        if not isinstance(_cs, (list, tuple)) or len(_cs) < 3:
+                            continue
+                        try:
+                            _s0, _s1, _stx = float(_cs[0]), float(_cs[1]), str(_cs[2]).strip()
+                        except (TypeError, ValueError):
+                            continue
+                        _sd = abs((_s0 + _s1) * 0.5 - (_t_slot + _t_dur * 0.5))
+                        if _sd <= 3.0 and _sd < _best_sd and len(_stx.split()) >= 3:
+                            _best_sd = _sd
+                            _best_sent = _stx
+                    if not _best_sent:
+                        continue
+                    _tw = _best_sent.split()
+                    _var_t = _typo_variants[_ti % len(_typo_variants)]
+                    if _var_t == "stacked_script":
+                        _top_t = " ".join(_tw[:min(4, max(2, len(_tw) - 2))])
+                        _scr_w = " ".join(_tw[min(4, max(2, len(_tw) - 2)):min(6, len(_tw))]) or _tw[-1]
+                        _bot_l = ""
+                    elif _var_t == "script_editorial":
+                        _scr_w = " ".join(_tw[:2])
+                        _top_t = _scr_w
+                        _bot_l = " ".join(_tw[2:9])
+                    else:
+                        _top_t = " ".join(_tw[:3])
+                        _scr_w = _top_t
+                        _bot_l = ""
+                    _b_len = len(overlays)
+                    _render_one(
+                        "VlogAeTypoKineticSub",
+                        {
+                            "topText": _top_t[:28],
+                            "scriptWord": _scr_w[:20],
+                            "bottomLine": _bot_l[:44],
+                            "variant": _var_t,
+                            "accentColor": accent_color or "#FACC15",
+                            "durationSec": _t_dur,
+                            "width": ov_w, "height": ov_h,
+                            "aspectRatio": aspect_ratio, "ui_v": 1,
+                        },
+                        f"ae_typo_v2_{_typo_subs_rendered + 1:02d}.webm", _t_slot, _t_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _typo_subs_rendered += 1
+                        _ae_blocked.append((_t_slot, _t_slot + _t_dur))
+                        _special_blocked.append((_t_slot, _t_slot + _t_dur))
+        except Exception as _ae_typo_exc:
+            print(f"[AE Motion v92 WARN:typo_v2] {_ae_typo_exc}", flush=True)
+
         print(
-            f"[AE Motion v88] mihu_intros={_mihu_intros_rendered} props_3d={_props_3d_rendered} hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
+            f"[AE Motion v92] mihu_intros={_mihu_intros_rendered} props_3d={_props_3d_rendered} typo_v2={_typo_subs_rendered} hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
             f"polaroids={_polaroid_scatters_rendered} ripped={_ripped_papers_rendered} neon_hud={_neon_huds_rendered} "
             f"vhs={_vhs_freezes_rendered} triptych={_triptychs_rendered} film_freezes={_film_freezes_rendered} "
             f"split_cutouts={_split_cutouts_rendered} glitch_whips={_glitch_whips_rendered} flash_compares={_flash_compares_rendered} "

@@ -15,7 +15,15 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Ảnh Bìa Đầu Clip (`use_as_cover`) Cho Frame 0 & Intro 3D MiHu (`cue_version: 91`)**: Thêm tùy chọn `⭐ Ảnh bìa đầu clip (Preview Frame 0)` trên thẻ ảnh (`photo_cards`) và prop `coverPhotoSrc` trên `VlogAeMiHuBrandIntro` — hiển thị trọn vẹn ảnh team sắc nét không cắt người ngay từ Frame 0 (cả 9:16 lẫn 16:9) cùng biểu tượng 3D MiHu gọn ở dải tiêu đề đáy.
+> **Cập nhật lần cuối:** 2026-12-29 · **Hiệu Ứng AutoSub Typo v2 (Chữ Kinetic Phối Font Oswald + Dancing Script) (`cue_version: 92`)**: Tự phát triển component Remotion `VlogAeTypoKineticSub.tsx` với 3 biến thể (`stacked_script`, `script_editorial`, `minimal_pop`) theo phong cách AutoSub Typo v2 đang trend trên TikTok VN, đồng bộ tự động vào 2 câu punchline đắt giá nhất trong mỗi video (`[AE Motion v92]`).
+
+---
+
+## Hiệu Ứng AutoSub Typo v2 (`cue_version: 92`)
+
+- `remotion_studio/src/templates/vlog/VlogAeTypoKineticSub.tsx` + `types.ts` + `Root.tsx`: phối font `Oswald`/`Anton` (in hoa dày) + `Dancing Script` (chữ viết tay nghiêng bay) + `Be Vietnam Pro` (editorial sạch) với 3 biến thể `stacked_script`, `script_editorial`, `minimal_pop`.
+- `scripts/longform_vlog.py`: tự chọn 2 câu thoại quanh mốc `24%` & `62%` ở khe trống AE để bung `VlogAeTypoKineticSub`; log `[AE Motion v92]`.
+- `scripts/webapp/app.py` & `scripts/test_pipeline_smoke.py`: tăng `cue_version: 91 → 92` & thêm `test_v92_autosub_typo_v2_kinetic_typography`.
 
 ---
 

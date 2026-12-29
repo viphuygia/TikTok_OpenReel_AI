@@ -432,3 +432,15 @@ export type VlogAe3DPropBadgeProps = {
   height?: number;
   aspectRatio?: '16:9' | '9:16';
 };
+
+export type VlogAeTypoKineticSubProps = {
+  topText: string;
+  scriptWord?: string;
+  bottomLine?: string;
+  variant?: 'stacked_script' | 'script_editorial' | 'minimal_pop';
+  accentColor?: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
