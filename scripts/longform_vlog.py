@@ -10521,9 +10521,10 @@ def render_vlog_remotion_overlays(
                         else 3.5
                     )
                     _ov_dur_m = round(min(4.0, max(2.8, _ov_dur_m)), 2)
-                    _mihu_hl = _ae_fx._clean_popout_headline(
-                        str(chapter_script.get("video_title") or vd.get("vlog_title") or "PLOT TWIST!")
-                    )
+                    _mihu_hl = _clip_words(
+                        str(chapter_script.get("video_title") or vd.get("vlog_title") or "PLOT TWIST!").strip(),
+                        42,
+                    ).upper()
                     _mihu_teaser = str(chapter_script.get("overview_hook") or "").strip()[:72]
                     _b_len_m = len(overlays)
                     _render_one(

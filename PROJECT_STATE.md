@@ -15,7 +15,17 @@
 - Kiểm thử bằng fixture trong test_mcp21, test_mcp_v2, test_mcp_server, test_pipeline_smoke và test_pipeline_state_recovery. Không chạy lệnh ghi vào project sản xuất để thử MCP.
 
 > **Mục đích:** File trạng thái dùng chung 2 chiều để bất kỳ phiên làm việc mới nào trên **OpenAI Codex** hoặc **Google Antigravity** đều nắm ngay hiện trạng kỹ thuật mà không cần đọc lại toàn bộ mã nguồn hay lịch sử Git.
-> **Cập nhật lần cuối:** 2026-12-29 · **Chống Chồng Intro 3D MiHu/AE & Đồng Bộ Punchline Thoại Cho Prop 3D (`cue_version: 88`)**: Chặn `VlogHookTitle` (`ov_hook_overlay.webm`) không đè lên `mihu_brand_intro`/`ae_hook_intro`; thêm `_extract_3d_prop_punchline()` để badge 3D Three.js phản hồi đúng câu thoại trong `±2.5s`; tăng `ui_v: 2` cho `VlogAeMiHuBrandIntro` và `VlogAe3DPropBadge`.
+> **Cập nhật lần cuối:** 2026-12-29 · **Che TẤT CẢ Mặt (`blur_all`) + Detect Đa Lượt CLAHE/Upscale + Giờ Lỗi Trên Cần Xử Lý (`cue_version: 89`)**: Hợp nhất pass CLAHE vào pass chính + fallback phóng to `1.35×` cho mặt nhỏ/xa; thêm mode `blur_all` (mặt có `face_overrides` giữ đúng model 3D, mọi mặt còn lại tự che Emoji ngẫu nhiên); hiển thị giờ `HH:MM · DD/MM` trên thẻ `⚠ Cần xử lý`; sửa cắt cụt tiêu đề Intro 3D MiHu.
+
+---
+
+## Che TẤT CẢ Mặt (`blur_all`), Detect Đa Lượt & Giờ Lỗi Trên Cần Xử Lý (`cue_version: 89`)
+
+- `scripts/face_privacy.py`: cho phép `mode="blur_all"` trong `normalize_face_config()`, `_build_masked_frame_boxes()` (hạ ngưỡng đơn khung lên `0.54`, giữ `face_overrides` theo từng người & che mặc định các mặt còn lại) và `mask_single_rgb_frame_for_project()`; nâng `_FaceEngine.detect_and_embed()` luôn chạy & gộp pass CLAHE + fallback `1.35×` cho cảnh rộng/ngược sáng.
+- `scripts/webapp/static/index.html`: thêm `<option value="blur_all">` vào `#face-blur-mode` & `#tab1-face-mode`; hiển thị nhãn giờ `🕒 HH:MM · DD/MM` trên mọi thẻ `⚠ Cần xử lý`.
+- `scripts/longform_vlog.py`: dùng `_clip_words(..., 42).upper()` cho headline của `VlogAeMiHuBrandIntro` để không cắt cụt tiêu đề dài.
+- `scripts/webapp/app.py`: tăng `cue_version: 88 → 89`.
+- `scripts/test_pipeline_smoke.py`: cập nhật assert `cue_version: 89` & thêm `test_v89_blur_all_multi_pass_face_detect_and_attention_timestamp`.
 
 ---
 

@@ -914,28 +914,49 @@ class _FaceEngine:
         if self.use_onnx and self.detector is not None and self.recognizer is not None:
             _, faces = self._face_call(bgr_img, score_threshold)
             eff_score_thresh = score_threshold
-            if (faces is None or len(faces) == 0) and score_threshold <= 0.50:
-                # CLAHE luminance boost fallback for backlit / 10-bit HLG HDR scenes
+            raw_cands: list[dict[str, Any]] = []
+
+            def _collect_rows(arr: Any, min_sc: float, inv_scale: float = 1.0) -> None:
+                if arr is None or len(arr) == 0:
+                    return
+                for row_in in arr:
+                    row = row_in.copy() if inv_scale != 1.0 else row_in
+                    if inv_scale != 1.0:
+                        for idx_c in range(min(14, len(row))):
+                            row[idx_c] = float(row[idx_c]) * inv_scale
+                    bx, by, bw, bh = float(row[0]), float(row[1]), float(row[2]), float(row[3])
+                    score = float(row[14]) if len(row) > 14 else 0.75
+                    if score < min_sc or bw < min_box_px or bh < min_box_px:
+                        continue
+                    if bx + bw <= 0 or by + bh <= 0 or bx >= iw or by >= ih:
+                        continue
+                    raw_cands.append({"xyxy": (bx, by, bx + bw, by + bh), "score": score, "area": bw * bh, "row": row})
+
+            _collect_rows(faces, score_threshold, 1.0)
+            if score_threshold <= 0.48:
+                # Always run CLAHE luminance boost pass and merge with normal pass so a bright foreground face never hides a backlit/profile face
                 try:
                     ycrcb = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2YCrCb)
                     clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
                     ycrcb[:, :, 0] = clahe.apply(ycrcb[:, :, 0])
                     boosted = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
                     eff_score_thresh = max(0.32, score_threshold - 0.08)
-                    _, faces = self._face_call(boosted, eff_score_thresh)
+                    _, faces_b = self._face_call(boosted, eff_score_thresh)
+                    _collect_rows(faces_b, eff_score_thresh, 1.0)
                 except Exception:
                     pass
-            if faces is None or len(faces) == 0:
+            if not raw_cands and score_threshold <= 0.46 and max(ih, iw) <= 1080:
+                # 1.35x upscaled fallback pass catches small/distant faces on wide shots
+                try:
+                    up_s = 1.35
+                    up_img = cv2.resize(bgr_img, (max(1, int(round(iw * up_s))), max(1, int(round(ih * up_s)))), interpolation=cv2.INTER_CUBIC)
+                    eff_up = max(0.34, score_threshold - 0.06)
+                    _, faces_u = self._face_call(up_img, eff_up)
+                    _collect_rows(faces_u, eff_up, 1.0 / up_s)
+                except Exception:
+                    pass
+            if not raw_cands:
                 return []
-            raw_cands: list[dict[str, Any]] = []
-            for row in faces:
-                bx, by, bw, bh = float(row[0]), float(row[1]), float(row[2]), float(row[3])
-                score = float(row[14]) if len(row) > 14 else 0.75
-                if score < eff_score_thresh or bw < min_box_px or bh < min_box_px:
-                    continue
-                if bx + bw <= 0 or by + bh <= 0 or bx >= iw or by >= ih:
-                    continue
-                raw_cands.append({"xyxy": (bx, by, bx + bw, by + bh), "score": score, "area": bw * bh, "row": row})
             for cand in self._dedupe_overlapping_face_boxes(raw_cands):
                 row = cand["row"]
                 bx, by, bw, bh = float(row[0]), float(row[1]), float(row[2]), float(row[3])
@@ -1005,7 +1026,7 @@ VALID_FACE_MODELS: tuple[str, ...] = (
 def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     raw = cfg if isinstance(cfg, dict) else {}
     mode = str(raw.get("mode") or "blur_selected").strip()
-    if mode not in ("blur_selected", "keep_selected"):
+    if mode not in ("blur_selected", "keep_selected", "blur_all"):
         mode = "blur_selected"
     style = str(raw.get("style") or "emoji").strip()
     if style not in ("gaussian", "pixelate", "emoji", "ai_face_3d"):
@@ -2465,11 +2486,12 @@ def _build_masked_frame_boxes(
 
     # 2. Classify each track observation (inheriting identity cleanly across brief head turns)
     # Layer 4 (Temporal Persistence): reject single-keyframe low-confidence phantom flickers
+    _min_single_score = 0.54 if mode == "blur_all" else 0.72
     spatial_tracks = [
         trk
         for trk in spatial_tracks
         if len(trk) >= 2
-        or max(float(n.get("score") or n.get("best_sim") or 0.0) for n in trk) >= 0.72
+        or max(float(n.get("score") or n.get("best_sim") or 0.0) for n in trk) >= _min_single_score
     ]
     if not spatial_tracks:
         return {}
@@ -2505,7 +2527,9 @@ def _build_masked_frame_boxes(
             if cid is None and consensus_cid is not None:
                 cid = consensus_cid
 
-            if mode == "blur_selected":
+            if mode == "blur_all":
+                should_mask = True
+            elif mode == "blur_selected":
                 should_mask = bool(cid is not None and cid in selected_ids)
             else:
                 if not selected_ids:
@@ -3313,7 +3337,9 @@ def mask_single_rgb_frame_for_project(
                     best_unsel_sim = c_sim
             if best_sel_id is not None and best_sel_sim >= 0.24 and best_sel_sim > best_unsel_sim + 0.015:
                 cid = best_sel_id
-        if mode == "blur_selected":
+        if mode == "blur_all":
+            should_mask = True
+        elif mode == "blur_selected":
             should_mask = bool(cid is not None and cid in selected_ids)
         else:
             should_mask = (not selected_ids) or not (cid is not None and cid in selected_ids)
