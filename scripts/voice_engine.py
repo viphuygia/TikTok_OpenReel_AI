@@ -79,131 +79,35 @@ VOCAL_EQ_FILTERS: dict[str, str] = {
 }
 
 FREE_VOICE_CATALOG: list[dict[str, Any]] = [
-    # 2 Giọng Local Chuẩn cố định (Nam Minh & Hoài My — chạy 100% Offline trên F5-TTS GPU, không gọi internet)
-    {
-        "id": "f5_namminh_local",
-        "label": "👨 Nam Minh Local (Offline)",
-        "group": "🎙️ Giọng Có Sẵn (Local Offline)",
-        "tts_engine": "f5_tts",
-        "ref_audio": "03_voice_clone/voices/nam_minh_local_ref.wav",
-        "speed": 1.02,
-        "vocal_eq": "warm",
-        "gender": "male",
-    },
-    {
-        "id": "f5_hoaimy_local",
-        "label": "👩 Hoài My Local (Offline)",
-        "group": "🎙️ Giọng Có Sẵn (Local Offline)",
-        "tts_engine": "f5_tts",
-        "ref_audio": "03_voice_clone/voices/hoai_my_local_ref.wav",
-        "speed": 1.02,
-        "vocal_eq": "neutral",
-        "gender": "female",
-    },
-    # F5-TTS Local GPU Clone presets (0đ, Local GPU — tự nhiên nhất từ giọng mẫu thật)
-    {
-        "id": "f5_clone_default",
-        "label": "⭐ Giọng Mẫu Chính",
-        "group": "⭐ Giọng Clone Của Bạn",
-        "tts_engine": "f5_tts",
-        "speed": 1.05,
-        "vocal_eq": "neutral",
-        "gender": "custom",
-    },
-    {
-        "id": "f5_clone_warm",
-        "label": "Clone · Trầm ấm Vlog",
-        "group": "⚙️ Biến thể phụ (dùng chung mẫu chính)",
-        "tts_engine": "f5_tts",
-        "speed": 0.98,
-        "vocal_eq": "warm",
-        "gender": "custom",
-    },
-    {
-        "id": "f5_clone_crisp",
-        "label": "Clone · Sáng rõ Studio",
-        "group": "⚙️ Biến thể phụ (dùng chung mẫu chính)",
-        "tts_engine": "f5_tts",
-        "speed": 1.06,
-        "vocal_eq": "crisp",
-        "gender": "custom",
-    },
-    {
-        "id": "f5_clone_fast",
-        "label": "Clone · Nhịp nhanh TikTok",
-        "group": "⚙️ Biến thể phụ (dùng chung mẫu chính)",
-        "tts_engine": "f5_tts",
-        "speed": 1.15,
-        "vocal_eq": "energetic",
-        "gender": "custom",
-    },
-        # 1. Edge Neural Chuẩn (+0Hz nguyên bản, không kéo pitch méo tiếng)
+    # Chỉ giữ đúng 2 giọng Edge Neural chuẩn gốc (+0Hz nguyên bản, không kéo pitch méo tiếng, không chọn nhầm F5/Piper)
     {
         "id": "edge_hoaimy_koc",
         "label": "👩 Hoài My · Tự nhiên",
-        "group": "🎙️ Giọng Có Sẵn (Mặc định)",
+        "group": "🎙️ Giọng Đọc Chuẩn",
         "tts_engine": "edge_tts",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
         "vocal_eq": "neutral",
-        "gender": "female",
-    },
-    {
-        "id": "edge_hoaimy_story",
-        "label": "👩 Hoài My · Kể chuyện",
-        "group": "🎙️ Giọng Có Sẵn (Mặc định)",
-        "tts_engine": "edge_tts",
-        "edge_voice": "vi-VN-HoaiMyNeural",
-        "edge_rate": "-2%",
-        "edge_pitch": "+0Hz",
-        "vocal_eq": "warm",
         "gender": "female",
     },
     {
         "id": "edge_namminh_review",
         "label": "👨 Nam Minh · Tự nhiên",
-        "group": "🎙️ Giọng Có Sẵn (Mặc định)",
+        "group": "🎙️ Giọng Đọc Chuẩn",
         "tts_engine": "edge_tts",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
         "vocal_eq": "crisp",
         "gender": "male",
-    },
-    {
-        "id": "edge_namminh_warm",
-        "label": "👨 Nam Minh · Trầm ấm",
-        "group": "🎙️ Giọng Có Sẵn (Mặc định)",
-        "tts_engine": "edge_tts",
-        "edge_voice": "vi-VN-NamMinhNeural",
-        "edge_rate": "-2%",
-        "edge_pitch": "+0Hz",
-        "vocal_eq": "warm",
-        "gender": "male",
-    },
-    # Offline Piper fallback
-    {
-        "id": "piper_vais1000",
-        "label": "Piper · Dự phòng Offline",
-        "group": "⚙️ Dự phòng khi mất mạng",
-        "tts_engine": "piper_tts",
-        "piper_model": "vi_VN-vais1000-medium",
-        "piper_length_scale": 0.96,
-        "piper_speaker": None,
-        "vocal_eq": "neutral",
-        "gender": "female",
     },
 ]
 
 RANDOM_VOICE_MODES: list[dict[str, str]] = [
     {
         "id": "random_neural",
-        "label": "🎲 Random: Giọng Edge Neural Chuẩn (Nam/Nữ +0Hz)",
-    },
-    {
-        "id": "random_all",
-        "label": "🎲 Random: Mix F5-TTS Clone + Edge Chuẩn",
+        "label": "🎲 Random: Hoài My / Nam Minh (+0Hz)",
     },
 ]
 
@@ -435,21 +339,8 @@ def _discover_f5_voice_profiles() -> list[dict[str, Any]]:
 
 
 def list_free_voice_catalog() -> dict[str, Any]:
-    user_profiles = _discover_f5_voice_profiles()
-    has_main_clone = any(p.get("id") == "f5_clone_default" for p in user_profiles)
-    builtin_presets: list[dict[str, Any]] = []
-    for p in FREE_VOICE_CATALOG:
-        item = dict(p)
-        if has_main_clone and item.get("id") == "f5_clone_default":
-            continue
-        if item.get("tts_engine") == "f5_tts":
-            ref_rel = str(item.get("ref_audio") or "").strip()
-            if ref_rel and (PROJECT_ROOT / ref_rel).exists():
-                item["audio_url"] = f"/files/{ref_rel.lstrip('/')}"
-            elif (PROJECT_ROOT / "03_voice_clone" / "model" / "giong_mau.wav").exists():
-                item["audio_url"] = "/files/03_voice_clone/model/giong_mau.wav"
-        builtin_presets.append(item)
-    presets = user_profiles + builtin_presets
+    """Strict 2-voice catalog: only clean Edge-TTS Hoài My & Nam Minh (prevents picking noisy F5/Piper)."""
+    presets = [dict(p) for p in FREE_VOICE_CATALOG]
     return {
         "presets": presets,
         "random_modes": [dict(m) for m in RANDOM_VOICE_MODES],
@@ -459,24 +350,11 @@ def list_free_voice_catalog() -> dict[str, Any]:
 
 def resolve_voice_preset(preset_id: str) -> dict[str, Any]:
     pid = (preset_id or "").strip()
-    legacy_alias = {
-        "edge_tts": "edge_hoaimy_koc",
-        "": "edge_hoaimy_koc",
-        "f5_tts": "f5_clone_default",
-        "piper_tts": "piper_vais1000",
-        "edge_hoaimy_energetic": "edge_hoaimy_koc",
-        "edge_hoaimy_soft": "edge_hoaimy_story",
-        "edge_hoaimy_bright": "edge_hoaimy_koc",
-        "edge_namminh_fast": "edge_namminh_review",
-        "edge_namminh_deep": "edge_namminh_warm",
-        "edge_namminh_podcast": "edge_namminh_review",
-        "piper_vais1000_fast": "piper_vais1000",
-        "piper_25hours": "piper_vais1000",
-        "piper_25hours_warm": "piper_vais1000",
-        "piper_vivos_s0": "piper_vais1000",
-        "piper_vivos_s1": "piper_vais1000",
-    }
-    pid = legacy_alias.get(pid, pid)
+    pid_low = pid.lower()
+    if pid_low in ("edge_namminh_review", "edge_namminh_warm", "edge_namminh_fast", "edge_namminh_deep", "edge_namminh_podcast", "f5_namminh_local") or "namminh" in pid_low or "nam_minh" in pid_low:
+        pid = "edge_namminh_review"
+    else:
+        pid = "edge_hoaimy_koc"
 
     catalog = list_free_voice_catalog()["presets"]
     for item in catalog:

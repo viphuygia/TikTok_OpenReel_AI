@@ -1283,8 +1283,8 @@ def _privacy_dir(project_root: Path) -> Path:
 
 
 VALID_FACE_MODELS: tuple[str, ...] = (
-    "real_girl_korean",
-    "real_boy_korean",
+    "fb_avatar_girl",
+    "fb_avatar_boy",
 )
 
 
@@ -1296,7 +1296,7 @@ def _resolve_face_model_compat(model_id: str | None) -> str:
         raw = str(model_id or "").strip().lower()
         if raw in VALID_FACE_MODELS:
             return raw
-        return "real_boy_korean" if any(k in raw for k in ("boy", "prince", "male", "nam")) else "real_girl_korean"
+        return "fb_avatar_boy" if any(k in raw for k in ("boy", "prince", "male", "nam")) else "fb_avatar_girl"
 
 
 def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:

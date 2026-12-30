@@ -6097,7 +6097,7 @@ def generate_longform_vlog_script(
     return disp, _sd.convert_display_to_tts_script(disp)
 
 
-def _synth_edge_tts_wav(text: str, out_wav: Path, voice: str, rate: str, pitch: str, *, retries: int = 3) -> bool:
+def _synth_edge_tts_wav(text: str, out_wav: Path, voice: str, rate: str, pitch: str, *, retries: int = 5) -> bool:
     import edge_tts
 
     ffmpeg_bin = find_binary("ffmpeg")
@@ -6110,7 +6110,7 @@ def _synth_edge_tts_wav(text: str, out_wav: Path, voice: str, rate: str, pitch: 
 
             async def _run() -> None:
                 comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
-                await asyncio.wait_for(comm.save(str(mp3_p)), timeout=20.0)
+                await asyncio.wait_for(comm.save(str(mp3_p)), timeout=25.0)
 
             asyncio.run(_run())
             if not mp3_p.exists() or mp3_p.stat().st_size <= 256:
@@ -6130,7 +6130,7 @@ def _synth_edge_tts_wav(text: str, out_wav: Path, voice: str, rate: str, pitch: 
                 flush=True,
             )
             if attempt < attempts:
-                time.sleep(0.6 * attempt)
+                time.sleep(1.0 * attempt + 0.5)
         finally:
             mp3_p.unlink(missing_ok=True)
     return False
@@ -7346,25 +7346,29 @@ def build_longform_voice_and_srt(
                     pass
         if guests and s_engine == "piper_tts":
             return False
-        if edge_circuit_open:
-            pass
-        else:
-            if _synth_edge_tts_wav(
-                sent_txt,
-                out_w,
-                str(s_preset.get("edge_voice") or "vi-VN-HoaiMyNeural"),
-                s_edge_rate,
-                s_edge_pitch,
-                retries=2,
-            ):
-                edge_consecutive_fails = 0
-                _voice_engine_counts["edge"] += 1
-                time.sleep(0.22)
-                return True
-            edge_consecutive_fails += 1
-            if edge_consecutive_fails >= 3:
-                edge_circuit_open = True
-                print("[LongForm Edge-TTS] Mạng/API Edge-TTS lỗi 3 lần liên tiếp -> chuyển sang F5-TTS Local cùng màu giọng cho các câu tiếp theo.")
+        edge_voice_name = str(s_preset.get("edge_voice") or "vi-VN-HoaiMyNeural")
+        if _synth_edge_tts_wav(
+            sent_txt,
+            out_w,
+            edge_voice_name,
+            s_edge_rate,
+            s_edge_pitch,
+            retries=5,
+        ):
+            edge_consecutive_fails = 0
+            _voice_engine_counts["edge"] += 1
+            time.sleep(0.45)
+            return True
+        # Never silently fall back to noisy local F5-TTS / Piper when Edge-TTS hiccups — retry clean neutral once
+        time.sleep(3.0)
+        if _synth_edge_tts_wav(sent_txt, out_w, edge_voice_name, "+0%", "+0Hz", retries=2):
+            edge_consecutive_fails = 0
+            _voice_engine_counts["edge"] += 1
+            time.sleep(0.45)
+            return True
+        if s_engine == "edge_tts":
+            print(f"[LongForm Edge-TTS] Câu thoại tạm lỗi sau 7 lần retry ({edge_voice_name}) -> KHÔNG tự chuyển sang F5-TTS/Piper.")
+            return False
         fb_pair = _ensure_f5_model_and_ref(s_cfg["hybrid_f5_ref"])
         if fb_pair is not None and _run_f5_infer(sent_txt, out_w, fb_pair[0], fb_pair[1], s_f5_speed, seed_val=seed_val):
             return True
