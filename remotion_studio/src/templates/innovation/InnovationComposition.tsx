@@ -454,9 +454,9 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                           color: accentCol,
                           fontFamily: `'${fontBrand}', sans-serif`,
                           fontWeight: 900,
-                          fontSize: 22,
-                          letterSpacing: 2.2,
-                          padding: '5px 18px',
+                          fontSize: 26,
+                          letterSpacing: 2.4,
+                          padding: '6px 20px',
                           borderRadius: 999,
                           textTransform: 'uppercase',
                           boxShadow: '0 8px 20px rgba(0,0,0,0.38)',
@@ -471,7 +471,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                         style={{
                           fontFamily: `'${fontHeading}', sans-serif`,
                           fontWeight: 900,
-                          fontSize: isKoc ? 54 : 64,
+                          fontSize: isKoc ? 62 : 78,
                           overflowWrap: 'anywhere',
                           lineHeight: 1.04,
                           textAlign: isKoc ? 'left' : 'center',
@@ -501,7 +501,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                           style={{
                             fontFamily: `'${fontHeading}', sans-serif`,
                             fontWeight: 800,
-                            fontSize: 28,
+                            fontSize: 32,
                             color: '#FEF08A',
                             textShadow: '0 3px 14px rgba(0,0,0,0.9)',
                           }}

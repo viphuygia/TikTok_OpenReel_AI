@@ -3092,6 +3092,14 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("LOẠI BỎ mọi cảnh máy quay lùi ra ghế sofa", app_src)
         self.assertIn("BẮT BUỘC NÉ 2 vùng AE Cutout cấm", app_src)
 
+        # 5. Strip leaked markdown heading labels from scripts & no dangling AE headline truncation
+        import style_dna as _sd
+        import remotion_renderer as _rr
+        cleaned_s = _sd._strip_script_md_headers("# Kịch bản hiển thị (Phương án đề xuất: opt3 - Vạch trần thật) Đừng vội mua nhé.")
+        self.assertEqual(cleaned_s, "Đừng vội mua nhé.")
+        self.assertEqual(_rr._short_ae_clean_headline("HẠT VÀNG TRÊN KEM", "HOT"), "HẠT VÀNG TRÊN KEM")
+        self.assertEqual(_rr._short_ae_clean_headline("SOI KỸ HẠT VÀNG TRÊN BỀ MẶT", "HOT", max_len=18), "SOI KỸ HẠT VÀNG")
+
 
 if __name__ == "__main__":
     unittest.main()

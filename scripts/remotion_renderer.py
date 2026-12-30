@@ -579,19 +579,26 @@ def _build_product_proof_card(
     }
 
 
-def _short_ae_clean_headline(raw: str, fallback: str, max_len: int = 16) -> str:
+_AE_DANGLING_TAIL = {"TRÊN", "DƯỚI", "VÀ", "CỦA", "VỚI", "CHO", "LÀ", "ĐỂ", "Ở", "TẠI", "TRONG", "MÀ", "THÌ", "HAY", "HOẶC"}
+
+
+def _short_ae_clean_headline(raw: str, fallback: str, max_len: int = 22) -> str:
     txt = re.sub(r"[^\w\sÀ-ỹà-ỹ0-9%+\-!]", " ", str(raw or "")).strip()
     txt = re.sub(r"\s+", " ", txt)
     if not txt:
         return fallback
     words = txt.split()
-    out = ""
+    picked: list[str] = []
+    cur_len = 0
     for w in words:
-        cand = f"{out} {w}".strip()
-        if out and len(cand) > max_len:
+        add = len(w) + (1 if picked else 0)
+        if picked and cur_len + add > max_len:
             break
-        out = cand
-    return (out or fallback).upper()
+        picked.append(w)
+        cur_len += add
+    while len(picked) > 2 and picked[-1].upper().rstrip("!") in _AE_DANGLING_TAIL:
+        picked.pop()
+    return (" ".join(picked) or fallback).upper()
 
 
 def _build_short_ae_cutout_events(
@@ -637,7 +644,7 @@ def _build_short_ae_cutout_events(
         return " ".join(parts).strip()
 
     def _sanitize_hl(val: str, fb: str) -> str:
-        cleaned = _short_ae_clean_headline(val, fb, max_len=16)
+        cleaned = _short_ae_clean_headline(val, fb, max_len=22)
         if banned_list:
             cleaned = _style_dna_mod.sanitize_banned_text(cleaned, banned_words=banned_list).strip() or fb
         return cleaned

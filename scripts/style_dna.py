@@ -2328,6 +2328,24 @@ def _extract_brief_product_angles(brand_brief: dict[str, Any]) -> dict[str, str]
     }
 
 
+def _strip_script_md_headers(text: str) -> str:
+    """Strip markdown heading / meta-label prefixes that LLMs sometimes leak into script_display/script_text."""
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    cleaned_lines = [ln for ln in lines if not re.match(r"^#{1,6}\s+", ln)]
+    if cleaned_lines:
+        raw = " ".join(cleaned_lines)
+    raw = re.sub(
+        r"^\s*#*\s*Kịch\s+bản\s+(?:hiển\s+thị|đọc|lồng\s+tiếng|TTS)\s*(?:\([^)]*\))?\s*[:\-–—]?\s*",
+        "",
+        raw,
+        flags=re.I,
+    )
+    return raw.strip()
+
+
 def ensure_script_meets_duration(
     script_display: str,
     script_text: str = "",
@@ -2342,7 +2360,7 @@ def ensure_script_meets_duration(
     target_words, min_words, _ = compute_target_word_budget(target_duration_sec)
     max_words = max(min_words + 16, int(round(target_words * 1.18)))
 
-    disp_clean = restore_display_text(script_display or script_text, brief)
+    disp_clean = restore_display_text(_strip_script_md_headers(script_display) or _strip_script_md_headers(script_text), brief)
     disp_clean = re.sub(r"[.,]+(?=[.,])", "", disp_clean)
     disp_sents = _split_sentences(disp_clean)
     if not disp_sents:
@@ -2353,8 +2371,9 @@ def ensure_script_meets_duration(
         ]
 
     tts_full = convert_display_to_tts_script(" ".join(disp_sents), brief)
-    if script_text and len(_split_sentences(script_text)) == len(disp_sents):
-        candidate_tts = convert_display_to_tts_script(script_text, brief)
+    clean_raw_tts = _strip_script_md_headers(script_text) if script_text else ""
+    if clean_raw_tts and len(_split_sentences(clean_raw_tts)) == len(disp_sents):
+        candidate_tts = convert_display_to_tts_script(clean_raw_tts, brief)
         if len(candidate_tts.split()) >= len(tts_full.split()) - 4:
             tts_full = candidate_tts
 
