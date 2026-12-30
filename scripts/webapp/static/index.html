@@ -2525,6 +2525,21 @@
             </select>
           </div>
         </div>
+        <div class="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-2.5">
+          <div class="flex items-center gap-3">
+            <img id="cp-pwa-icon-preview" src="/api/pwa/icon-180.png" alt="Icon ứng dụng iPhone" class="w-14 h-14 rounded-2xl object-cover border border-zinc-700 bg-studio-bg shrink-0" />
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="font-medium text-zinc-200">Icon Màn Hình Chính iPhone / PWA</div>
+              <p id="cp-pwa-icon-status" class="text-[11px] text-zinc-400">Đang tự tạo theo chữ viết tắt &amp; màu kênh.</p>
+            </div>
+          </div>
+          <input id="cp-pwa-icon-file" type="file" accept="image/*" class="hidden" onchange="uploadPwaCustomIcon(this)" />
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button id="btn-upload-pwa-icon" type="button" onclick="document.getElementById('cp-pwa-icon-file')?.click()" class="min-h-11 rounded-xl border border-indigo-500/40 bg-indigo-500/15 hover:bg-indigo-500/25 px-3 text-xs font-semibold text-indigo-200 transition">📷 Chọn ảnh logo</button>
+            <button id="btn-reset-pwa-icon" type="button" onclick="resetPwaCustomIcon()" class="min-h-11 rounded-xl border border-zinc-700 bg-zinc-800/80 hover:bg-zinc-700 px-3 text-xs font-medium text-zinc-200 transition">Dùng chữ kênh</button>
+          </div>
+          <p class="text-[10px] leading-relaxed text-zinc-500">Lưu ý iOS: Safari chỉ lưu icon lúc bấm “Thêm vào Màn hình chính”. Sau khi đổi, xóa shortcut cũ và thêm lại từ <span class="font-mono text-zinc-400">https://…:8443/</span>.</p>
+        </div>
       </div>
       <div class="px-5 py-3.5 border-t border-zinc-800 bg-studio-panel flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2">
         <button type="button" onclick="openSettingsTransfer('import', true)" class="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/30 px-3 text-xs font-semibold text-cyan-200">📥 Nhập cấu hình &amp; giọng đọc</button>
@@ -16197,9 +16212,24 @@
       if (nameEl) nameEl.textContent = name;
       if (subEl) subEl.textContent = sub;
       if (avEl) {
-        avEl.textContent = avatar;
-        avEl.className = `w-9 h-9 rounded-xl bg-gradient-to-br ${accent} flex items-center justify-center font-bold text-white shadow-lg shrink-0`;
+        if (prof.has_custom_icon && prof.pwa_icon_url) {
+          avEl.innerHTML = `<img src="${escapeHtml(prof.pwa_icon_url)}" alt="${escapeHtml(avatar)}" class="w-full h-full object-cover rounded-xl" />`;
+          avEl.className = 'w-9 h-9 rounded-xl overflow-hidden flex items-center justify-center shadow-lg shrink-0 bg-studio-bg';
+        } else {
+          avEl.textContent = avatar;
+          avEl.className = `w-9 h-9 rounded-xl bg-gradient-to-br ${accent} flex items-center justify-center font-bold text-white shadow-lg shrink-0`;
+        }
       }
+      const pwaPrev = document.getElementById('cp-pwa-icon-preview');
+      if (pwaPrev && prof.pwa_icon_url) pwaPrev.src = prof.pwa_icon_url;
+      const pwaStat = document.getElementById('cp-pwa-icon-status');
+      if (pwaStat) pwaStat.textContent = prof.has_custom_icon ? 'Đang dùng ảnh logo tùy chỉnh (đã ép vuông 512×512).' : 'Đang tự tạo theo chữ viết tắt & màu kênh.';
+      const pwaResetBtn = document.getElementById('btn-reset-pwa-icon');
+      if (pwaResetBtn) pwaResetBtn.disabled = !prof.has_custom_icon;
+      const appleLink = document.querySelector('link[rel="apple-touch-icon"]');
+      if (appleLink && prof.pwa_icon_url) appleLink.setAttribute('href', prof.pwa_icon_url);
+      const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+      if (appleTitle) appleTitle.setAttribute('content', name);
       document.title = prof.configured ? `${name} — TikTok Studio` : 'TikTok OpenReel AI — Local Zero-Copy Studio';
       updateDynamicFavicon(avatar, accent);
       const raHint = document.getElementById('ra-channel-hint');
@@ -16270,6 +16300,40 @@
       }
       const m = document.getElementById('channel-profile-modal');
       if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+
+    async function uploadPwaCustomIcon(inputEl) {
+      const file = inputEl?.files?.[0];
+      if (!file) return;
+      const btn = document.getElementById('btn-upload-pwa-icon');
+      const prevTxt = btn?.textContent || '📷 Chọn ảnh logo';
+      try {
+        if (btn) { btn.disabled = true; btn.textContent = 'Đang xử lý ảnh…'; }
+        const fd = new FormData();
+        fd.append('file', file);
+        const resp = await fetch('/api/pwa/icon', { method: 'POST', body: fd });
+        const data = await resp.json();
+        if (!resp.ok || !data?.ok) throw new Error(data?.detail || 'Không tải lên được icon');
+        const nextProf = { ...(state.channelProfile || {}), has_custom_icon: true, pwa_icon_version: data.version, pwa_icon_url: data.icon_url };
+        applyChannelProfileToUi(nextProf);
+        toast('Đã cập nhật icon logo iPhone / PWA!', 'success');
+      } catch (e) {
+        toast(e.message || 'Lỗi tải ảnh logo', 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+        if (inputEl) inputEl.value = '';
+      }
+    }
+
+    async function resetPwaCustomIcon() {
+      try {
+        const res = await api('/api/pwa/icon', { method: 'DELETE' });
+        const nextProf = { ...(state.channelProfile || {}), has_custom_icon: false, pwa_icon_version: res.version, pwa_icon_url: res.icon_url };
+        applyChannelProfileToUi(nextProf);
+        toast('Đã chuyển icon về chữ viết tắt & màu kênh.', 'success');
+      } catch (e) {
+        toast(e.message || 'Lỗi đặt lại icon', 'error');
+      }
     }
 
     async function saveChannelProfile() {

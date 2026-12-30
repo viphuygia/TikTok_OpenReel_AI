@@ -1741,24 +1741,217 @@ DIR_ROOT_ASSETS.mkdir(parents=True, exist_ok=True)
 app.mount("/assets", StaticFiles(directory=str(DIR_ROOT_ASSETS)), name="dir_assets")
 
 
+def _pwa_custom_icon_path() -> Path:
+    base = Path(os.getenv("LOCALAPPDATA") or (Path.home() / ".cache")) / "OpenReelAI"
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "pwa_custom_icon.png"
+
+
+_PWA_GRADIENT_COLORS: dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]] = {
+    "from-indigo-500 to-rose-500": ((99, 102, 241), (244, 63, 94)),
+    "from-emerald-500 to-teal-500": ((16, 185, 129), (20, 184, 166)),
+    "from-amber-500 to-rose-500": ((245, 158, 11), (244, 63, 94)),
+    "from-purple-500 to-pink-500": ((168, 85, 247), (236, 72, 153)),
+    "from-cyan-500 to-blue-600": ((6, 182, 212), (37, 99, 235)),
+}
+
+
+def _read_channel_profile_dict() -> dict[str, Any]:
+    data: dict[str, Any] = {}
+    if FILE_CHANNEL_PROFILE.exists():
+        try:
+            loaded = json.loads(FILE_CHANNEL_PROFILE.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    return data
+
+
+def _pwa_icon_state() -> dict[str, Any]:
+    data = _read_channel_profile_dict()
+    name = str(data.get("channel_name") or "").strip() or "OpenReel AI"
+    avatar = str(data.get("avatar_text") or "").strip().upper()[:3] or _make_avatar_text(name)
+    accent = str(data.get("accent_color") or "from-indigo-500 to-rose-500").strip()
+    ver = str(data.get("pwa_icon_version") or "1").strip()
+    has_custom = _pwa_custom_icon_path().is_file()
+    return {
+        "name": name,
+        "avatar": avatar,
+        "accent": accent if accent in _PWA_GRADIENT_COLORS else "from-indigo-500 to-rose-500",
+        "version": ver,
+        "has_custom_icon": has_custom,
+    }
+
+
+def _bump_pwa_icon_version() -> str:
+    data = _read_channel_profile_dict()
+    ver = str(int(time.time()))
+    data["pwa_icon_version"] = ver
+    FILE_CHANNEL_PROFILE.parent.mkdir(parents=True, exist_ok=True)
+    FILE_CHANNEL_PROFILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return ver
+
+
+def _render_pwa_icon_png(size: int) -> bytes:
+    import io
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    size = int(max(64, min(1024, size)))
+    custom_path = _pwa_custom_icon_path()
+    if custom_path.is_file():
+        with Image.open(custom_path) as raw_im:
+            rgba = raw_im.convert("RGBA")
+            w, h = rgba.size
+            side = min(w, h)
+            left = (w - side) // 2
+            top = (h - side) // 2
+            rgba = rgba.crop((left, top, left + side, top + side))
+            bg = Image.new("RGBA", rgba.size, (9, 9, 11, 255))
+            bg.alpha_composite(rgba)
+            out_im = bg.convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
+    else:
+        info = _pwa_icon_state()
+        c1, c2 = _PWA_GRADIENT_COLORS.get(info["accent"], ((99, 102, 241), (244, 63, 94)))
+        yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+        t = np.clip((xx + yy) / float(max(1, 2 * (size - 1))), 0.0, 1.0)
+        rgb = np.zeros((size, size, 3), dtype=np.uint8)
+        for ch in range(3):
+            rgb[:, :, ch] = np.clip(c1[ch] * (1.0 - t) + c2[ch] * t, 0, 255).astype(np.uint8)
+        out_im = Image.fromarray(rgb, mode="RGB")
+        draw = ImageDraw.Draw(out_im)
+        label = (info["avatar"] or "OR")[:3].upper()
+        f_ratio = 0.34 if len(label) >= 3 else (0.43 if len(label) == 2 else 0.50)
+        font_sz = max(20, int(size * f_ratio))
+        font = None
+        for fp in (
+            r"C:\Windows\Fonts\segoeuib.ttf",
+            r"C:\Windows\Fonts\arialbd.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ):
+            if Path(fp).is_file():
+                try:
+                    font = ImageFont.truetype(fp, font_sz)
+                    break
+                except Exception:
+                    pass
+        if font is None:
+            font = ImageFont.load_default()
+        bbox = draw.textbbox((0, 0), label, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        tx = (size - tw) / 2.0 - bbox[0]
+        ty = (size - th) / 2.0 - bbox[1]
+        draw.text((tx, ty + max(1, size * 0.015)), label, fill=(0, 0, 0, 64), font=font)
+        draw.text((tx, ty), label, fill=(255, 255, 255), font=font)
+
+    buf = io.BytesIO()
+    out_im.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
 @app.get("/", response_class=HTMLResponse)
 def serve_index():
+    import html as _html
+
     index_file = STATIC_DIR / "index.html"
     if not index_file.exists():
         raise HTTPException(status_code=404, detail="Không tìm thấy static/index.html")
-    return HTMLResponse(index_file.read_text(encoding="utf-8"), headers={"Cache-Control":"no-cache, must-revalidate"})
+    raw_html = index_file.read_text(encoding="utf-8")
+    pinfo = _pwa_icon_state()
+    safe_title = _html.escape(pinfo["name"], quote=True)
+    ver = _html.escape(pinfo["version"], quote=True)
+    raw_html = re.sub(
+        r'<meta\s+name="apple-mobile-web-app-title"\s+content="[^"]*"\s*/?>',
+        f'<meta name="apple-mobile-web-app-title" content="{safe_title}" />',
+        raw_html,
+        count=1,
+    )
+    raw_html = re.sub(
+        r'<link\s+rel="apple-touch-icon"[^>]*href="[^"]*"\s*/?>',
+        f'<link rel="apple-touch-icon" sizes="180x180" href="/api/pwa/icon-180.png?v={ver}" />',
+        raw_html,
+        count=1,
+    )
+    return HTMLResponse(raw_html, headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 @app.get("/manifest.webmanifest")
 def serve_pwa_manifest():
-    manifest_file = STATIC_DIR / "manifest.webmanifest"
-    if not manifest_file.exists():
-        raise HTTPException(status_code=404, detail="Không tìm thấy manifest.webmanifest")
-    return FileResponse(
-        str(manifest_file),
+    pinfo = _pwa_icon_state()
+    ver = pinfo["version"]
+    short_nm = pinfo["name"][:18].strip() or "OpenReel AI"
+    manifest = {
+        "name": pinfo["name"],
+        "short_name": short_nm,
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "portrait-primary",
+        "background_color": "#09090b",
+        "theme_color": "#09090b",
+        "icons": [
+            {"src": f"/api/pwa/icon-192.png?v={ver}", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": f"/api/pwa/icon-512.png?v={ver}", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+        ],
+    }
+    return JSONResponse(
+        content=manifest,
         media_type="application/manifest+json",
         headers={"Cache-Control": "no-cache"},
     )
+
+
+@app.get("/api/pwa/icon-{size}.png")
+def api_get_pwa_icon(size: int):
+    if size not in (180, 192, 512):
+        raise HTTPException(status_code=400, detail="Kích thước icon hợp lệ: 180, 192, 512.")
+    png_bytes = _render_pwa_icon_png(size)
+    return Response(content=png_bytes, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/pwa/icon")
+async def api_upload_pwa_icon(file: UploadFile = File(...)):
+    import io
+    from PIL import Image
+
+    raw = await file.read()
+    if not raw or len(raw) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Ảnh logo không hợp lệ hoặc vượt quá 8 MB.")
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            rgba = im.convert("RGBA")
+            w, h = rgba.size
+            if min(w, h) < 32:
+                raise HTTPException(status_code=400, detail="Ảnh quá nhỏ (tối thiểu 32×32 px).")
+            side = min(w, h)
+            rgba = rgba.crop(((w - side) // 2, (h - side) // 2, (w + side) // 2, (h + side) // 2))
+            bg = Image.new("RGBA", rgba.size, (9, 9, 11, 255))
+            bg.alpha_composite(rgba)
+            bg.convert("RGB").resize((512, 512), Image.Resampling.LANCZOS).save(_pwa_custom_icon_path(), format="PNG", optimize=True)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không đọc được ảnh logo: {exc}") from exc
+    ver = _bump_pwa_icon_version()
+    return {
+        "ok": True,
+        "version": ver,
+        "has_custom_icon": True,
+        "icon_url": f"/api/pwa/icon-180.png?v={ver}",
+    }
+
+
+@app.delete("/api/pwa/icon")
+def api_reset_pwa_icon():
+    _pwa_custom_icon_path().unlink(missing_ok=True)
+    ver = _bump_pwa_icon_version()
+    return {
+        "ok": True,
+        "version": ver,
+        "has_custom_icon": False,
+        "icon_url": f"/api/pwa/icon-180.png?v={ver}",
+    }
 
 
 @app.get("/sw.js")
@@ -16927,18 +17120,13 @@ class ChannelProfileReq(BaseModel):
 
 @app.get("/api/system/channel-profile")
 def api_get_channel_profile():
-    data: dict[str, Any] = {}
-    if FILE_CHANNEL_PROFILE.exists():
-        try:
-            loaded = json.loads(FILE_CHANNEL_PROFILE.read_text(encoding="utf-8-sig"))
-            if isinstance(loaded, dict):
-                data = loaded
-        except Exception:
-            data = {}
+    data = _read_channel_profile_dict()
     name = str(data.get("channel_name") or "").strip()
     subtitle = str(data.get("channel_subtitle") or DEFAULT_CHANNEL_SUBTITLE).strip() or DEFAULT_CHANNEL_SUBTITLE
     avatar = str(data.get("avatar_text") or "").strip().upper() or _make_avatar_text(name)
     accent = str(data.get("accent_color") or "from-indigo-500 to-rose-500").strip()
+    ver = str(data.get("pwa_icon_version") or "1").strip()
+    has_custom = _pwa_custom_icon_path().is_file()
     return {
         "ok": True,
         "configured": bool(name),
@@ -16946,6 +17134,9 @@ def api_get_channel_profile():
         "channel_subtitle": subtitle,
         "avatar_text": avatar,
         "accent_color": accent,
+        "pwa_icon_version": ver,
+        "has_custom_icon": has_custom,
+        "pwa_icon_url": f"/api/pwa/icon-180.png?v={ver}",
     }
 
 
@@ -16964,15 +17155,23 @@ def api_save_channel_profile(req: ChannelProfileReq):
         "from-cyan-500 to-blue-600",
     }
     accent = req.accent_color if req.accent_color in allowed_accents else "from-indigo-500 to-rose-500"
+    ver = str(int(time.time()))
     payload = {
         "channel_name": name,
         "channel_subtitle": subtitle,
         "avatar_text": avatar,
         "accent_color": accent,
+        "pwa_icon_version": ver,
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
     FILE_CHANNEL_PROFILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {"ok": True, "configured": True, **payload}
+    return {
+        "ok": True,
+        "configured": True,
+        **payload,
+        "has_custom_icon": _pwa_custom_icon_path().is_file(),
+        "pwa_icon_url": f"/api/pwa/icon-180.png?v={ver}",
+    }
 
 
 @app.get("/api/analytics/performance")

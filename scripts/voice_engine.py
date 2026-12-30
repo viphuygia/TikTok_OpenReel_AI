@@ -1915,18 +1915,18 @@ def main() -> int:
 
     raw_speech_dur = sum(len(w) / float(s_rate) for w, s_rate, _, _ in raw_beats)
     n_gaps = max(0, len(raw_beats) - 1)
-    pause_sec = 0.22 if n_gaps else 0.0
-    tail_sec = 0.16
+    pause_sec = 0.14 if n_gaps else 0.0
+    tail_sec = 0.14
     tempo_ratio = 1.0
 
     if target_dur >= 8.0 and raw_beats and raw_speech_dur > 1.0:
         gap_delta = target_dur - raw_speech_dur
         if -0.4 <= gap_delta <= 2.8 and n_gaps > 0:
-            pause_sec = min(0.28, max(0.18, (gap_delta - 0.18) / n_gaps))
-            tail_sec = max(0.10, min(0.38, target_dur - raw_speech_dur - pause_sec * n_gaps))
+            pause_sec = min(0.22, max(0.12, (gap_delta - 0.16) / n_gaps))
+            tail_sec = max(0.10, min(0.32, target_dur - raw_speech_dur - pause_sec * n_gaps))
         elif abs(gap_delta) > 0.4:
-            pause_sec = 0.24 if gap_delta > 0 else 0.16
-            tail_sec = 0.24 if gap_delta > 0 else 0.12
+            pause_sec = 0.18 if gap_delta > 0 else 0.12
+            tail_sec = 0.20 if gap_delta > 0 else 0.10
             desired_speech = max(4.0, target_dur - (pause_sec * n_gaps + tail_sec))
             tempo_ratio = max(0.98, min(1.06, raw_speech_dur / desired_speech))
             print(
@@ -1967,42 +1967,62 @@ def main() -> int:
     wav = np.concatenate(combined_parts) if combined_parts else np.zeros(sr, dtype=np.float32)
     sf.write(str(out_wav_path), wav, sr)
 
-    # Mastering giọng đọc AI qua FFmpeg (lọc ấm giọng + compressor đều âm lượng + limiter chống clip, giữ nguyên độ dài)
-    ffmpeg_exe = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe")
-    if ffmpeg_exe and out_wav_path.exists():
-        master_tmp = out_wav_path.with_name(f"{out_wav_path.stem}_master_tmp.wav")
+    # Psychoacoustic Studio Voice Enhancer (upsample 24k->48k, harmonic 3k-8kHz clarity, smooth RMS & limiter)
+    _studio_enhanced = False
+    if out_wav_path.exists():
         try:
-            subprocess.run(
-                [
-                    ffmpeg_exe,
-                    "-y",
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-i",
-                    str(out_wav_path),
-                    "-af",
-                    f"highpass=f=75,lowpass=f=11500,{VOCAL_EQ_FILTERS.get(getattr(args, 'vocal_eq', 'neutral'), '')}equalizer=f=3200:t=q:w=1.2:g=-1.5,acompressor=threshold=-18dB:ratio=2.5:attack=12:release=140:makeup=2dB,alimiter=limit=0.95",
-                    "-ar",
-                    str(sr),
-                    "-ac",
-                    "1",
-                    "-c:a",
-                    "pcm_s16le",
-                    str(master_tmp),
-                ],
-                check=True,
-                timeout=60,
+            import voice_studio_enhance as _vse
+
+            _enh_res = _vse.enhance_studio_voice(out_wav_path, out_wav_path, auto_detect=True)
+            _aft = _enh_res.get("after") or {}
+            _bef = _enh_res.get("before") or {}
+            sr = int(_aft.get("sr") or sr)
+            _studio_enhanced = True
+            print(
+                f"  -> [Studio Voice] {_bef.get('sr')}Hz→{sr}Hz | "
+                f"pres(3k-8k): {_bef.get('pres_pct')}%→{_aft.get('pres_pct')}% | "
+                f"RMS: {_bef.get('rms_dbfs')}→{_aft.get('rms_dbfs')}dBFS | "
+                f"peak: {_aft.get('peak_dbfs')}dBFS"
             )
-            if master_tmp.exists() and master_tmp.stat().st_size > 1000:
-                os.replace(str(master_tmp), str(out_wav_path))
-        except Exception as exc:
-            print(f"  [WARN] Bỏ qua FFmpeg mastering: {exc}")
-            if master_tmp.exists():
-                try:
-                    master_tmp.unlink()
-                except Exception:
-                    pass
+        except Exception as _vse_exc:
+            print(f"  [WARN] Bỏ qua Studio Voice Enhancer: {_vse_exc}")
+
+    if not _studio_enhanced:
+        ffmpeg_exe = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe")
+        if ffmpeg_exe and out_wav_path.exists():
+            master_tmp = out_wav_path.with_name(f"{out_wav_path.stem}_master_tmp.wav")
+            try:
+                subprocess.run(
+                    [
+                        ffmpeg_exe,
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-i",
+                        str(out_wav_path),
+                        "-af",
+                        "highpass=f=85,alimiter=limit=0.95",
+                        "-ar",
+                        str(sr),
+                        "-ac",
+                        "1",
+                        "-c:a",
+                        "pcm_s16le",
+                        str(master_tmp),
+                    ],
+                    check=True,
+                    timeout=60,
+                )
+                if master_tmp.exists() and master_tmp.stat().st_size > 1000:
+                    os.replace(str(master_tmp), str(out_wav_path))
+            except Exception as exc:
+                print(f"  [WARN] Bỏ qua FFmpeg mastering: {exc}")
+                if master_tmp.exists():
+                    try:
+                        master_tmp.unlink()
+                    except Exception:
+                        pass
 
     duration_sec = round(len(wav) / float(sr), 3) if wav is not None else 0.0
     print(f"  -> Đã xuất file lồng tiếng: {out_wav_path} ({duration_sec}s @ {sr}Hz)")

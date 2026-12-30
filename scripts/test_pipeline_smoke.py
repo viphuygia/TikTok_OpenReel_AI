@@ -3101,6 +3101,56 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(_rr._short_ae_clean_headline("HẠT VÀNG TRÊN KEM", "HOT"), "HẠT VÀNG TRÊN KEM")
         self.assertEqual(_rr._short_ae_clean_headline("SOI KỸ HẠT VÀNG TRÊN BỀ MẶT", "HOT", max_len=18), "SOI KỸ HẠT VÀNG")
 
+    def test_v107_studio_voice_enhancer_and_custom_apple_pwa_icon(self) -> None:
+        import io
+        import tempfile
+        from pathlib import Path
+        import numpy as np
+        import soundfile as sf
+        from PIL import Image
+        from fastapi.testclient import TestClient
+        import voice_studio_enhance as _vse
+
+        # 1. Synthetic muffled 24kHz voice -> enhanced 48kHz studio voice without clipping
+        sr = 24000
+        t = np.linspace(0, 1.5, int(sr * 1.5), endpoint=False, dtype=np.float32)
+        muffled = (
+            0.22 * np.sin(2 * np.pi * 220 * t)
+            + 0.16 * np.sin(2 * np.pi * 550 * t)
+            + 0.12 * np.sin(2 * np.pi * 1650 * t)
+            + 0.08 * np.sin(2 * np.pi * 2400 * t)
+        ).astype(np.float32)
+        with tempfile.TemporaryDirectory() as td:
+            src_w = Path(td) / "in.wav"
+            out_w = Path(td) / "out.wav"
+            sf.write(str(src_w), muffled, sr)
+            res = _vse.enhance_studio_voice(src_w, out_w)
+            self.assertTrue(res["enhanced"])
+            self.assertEqual(res["after"]["sr"], 48000)
+            self.assertGreater(res["after"]["pres_pct"], res["before"]["pres_pct"] + 1.0)
+            self.assertLessEqual(res["after"]["peak_dbfs"], -0.4)
+
+        # 2. Custom Apple / PWA icon endpoint returns valid opaque 180x180 PNG + dynamic manifest & index.html
+        client = TestClient(webapp_app.app)
+        r_icon = client.get("/api/pwa/icon-180.png")
+        self.assertEqual(r_icon.status_code, 200)
+        self.assertEqual(r_icon.headers["content-type"], "image/png")
+        with Image.open(io.BytesIO(r_icon.content)) as im:
+            self.assertEqual(im.size, (180, 180))
+            self.assertEqual(im.mode, "RGB")
+
+        r_mf = client.get("/manifest.webmanifest")
+        self.assertEqual(r_mf.status_code, 200)
+        mf = r_mf.json()
+        self.assertTrue(any("/api/pwa/icon-192.png" in ic["src"] for ic in mf.get("icons") or []))
+        self.assertTrue(any("/api/pwa/icon-512.png" in ic["src"] for ic in mf.get("icons") or []))
+
+        r_idx = client.get("/")
+        self.assertEqual(r_idx.status_code, 200)
+        self.assertIn('/api/pwa/icon-180.png?v=', r_idx.text)
+        self.assertIn("cp-pwa-icon-preview", r_idx.text)
+        self.assertIn("voice_studio_enhance", (SCRIPTS_DIR / "voice_engine.py").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
