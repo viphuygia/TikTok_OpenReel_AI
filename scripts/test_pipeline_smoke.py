@@ -3151,6 +3151,13 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("cp-pwa-icon-preview", r_idx.text)
         self.assertIn("voice_studio_enhance", (SCRIPTS_DIR / "voice_engine.py").read_text(encoding="utf-8"))
 
+    def test_v107_1_updater_never_rolls_back_local_ahead_commits(self) -> None:
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn("has_upd = bool(behind > 0 or needs_restart)", app_src)
+        self.assertIn('"ahead_count": ahead', app_src)
+        self.assertIn("if behind_cnt == 0 and ahead_cnt > 0:", app_src)
+        self.assertIn("bỏ qua reset để không mất bản nâng cấp mới nhất", app_src)
+
 
 if __name__ == "__main__":
     unittest.main()

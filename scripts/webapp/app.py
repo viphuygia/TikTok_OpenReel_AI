@@ -17575,14 +17575,18 @@ def api_system_check_update():
     cur_commit = cur_h.splitlines()[0].strip() if rc_h == 0 and cur_h else ""
     rem_commit = rem_h.splitlines()[0].strip() if rc_r == 0 and rem_h else ""
     behind = 0
+    ahead = 0
     if cur_commit and rem_commit and cur_commit != rem_commit:
         rc_b, cnt_s = _git_output(["rev-list", "--count", "HEAD..origin/main"])
         if rc_b == 0 and cnt_s.strip().isdigit():
             behind = int(cnt_s.strip())
+        rc_a, a_s = _git_output(["rev-list", "--count", "origin/main..HEAD"])
+        if rc_a == 0 and a_s.strip().isdigit():
+            ahead = int(a_s.strip())
     elif not cur_commit and rem_commit:
         behind = 1
     needs_restart = bool(BOOT_GIT_COMMIT and cur_commit and BOOT_GIT_COMMIT != cur_commit)
-    has_upd = bool((rem_commit and (not cur_commit or cur_commit != rem_commit)) or needs_restart)
+    has_upd = bool(behind > 0 or needs_restart)
     return {
         "ok": True,
         "has_update": has_upd,
@@ -17591,6 +17595,7 @@ def api_system_check_update():
         "boot_commit": BOOT_GIT_COMMIT,
         "needs_restart": needs_restart,
         "behind_count": behind,
+        "ahead_count": ahead,
     }
 
 
@@ -17603,12 +17608,30 @@ def api_system_update(request: Request):
                 detail="Đang có tiến trình dựng video chạy dở. Vui lòng chờ xong rồi mới cập nhật App!",
             )
 
+    _, old_h = _git_output(["rev-parse", "--short", "HEAD"])
+    old_commit = old_h.splitlines()[0].strip() if old_h else ""
+    if (PROJECT_ROOT / ".git").exists() and shutil.which("git"):
+        _git_output(["fetch", "origin", "main", "--prune"], timeout=20)
+        rc_b, b_s = _git_output(["rev-list", "--count", "HEAD..origin/main"])
+        rc_a, a_s = _git_output(["rev-list", "--count", "origin/main..HEAD"])
+        behind_cnt = int(b_s.strip()) if (rc_b == 0 and b_s.strip().isdigit()) else 0
+        ahead_cnt = int(a_s.strip()) if (rc_a == 0 and a_s.strip().isdigit()) else 0
+        if behind_cnt == 0 and ahead_cnt > 0:
+            return {
+                "ok": True,
+                "restarting": False,
+                "old_commit": old_commit,
+                "new_commit": old_commit,
+                "behind_count": 0,
+                "ahead_count": ahead_cnt,
+                "message": f"Bản máy hiện tại ({old_commit}) đang MỚI HƠN GitHub {ahead_cnt} commit chưa push — bỏ qua reset để không mất bản nâng cấp mới nhất!",
+            }
+
     updater_ps1 = PROJECT_ROOT / "scripts" / "updater.ps1"
     if not updater_ps1.exists():
         raise HTTPException(status_code=404, detail="Không tìm thấy scripts/updater.ps1.")
 
     port = _resolve_server_port(request)
-    _, old_h = _git_output(["rev-parse", "--short", "HEAD"])
     proc = subprocess.run(
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(updater_ps1)],
         cwd=str(PROJECT_ROOT),
