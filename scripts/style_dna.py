@@ -2538,8 +2538,13 @@ def generate_three_script_options_fallback(
             "shop_pain_solution": ("Nhu cầu và lựa chọn", f"Nếu đang cân nhắc {cat}, bạn ưu tiên tiêu chí nào?"),
             "shop_compare_test": ("Quan sát và đối chiếu", "Cùng quan sát từng chi tiết thể hiện rõ trong cảnh quay."),
             "shop_beauty_clean": ("Beauty tối giản", "Hôm nay mình dành một chút thời gian để xem kỹ từng chi tiết trên bao bì."),
+            "shop_truth_bomb": ("Bóc trần sự thật", f"Nói thẳng luôn nha, mua {cat} đừng vội tin lời quảng cáo trước khi xem kỹ điểm này."),
+            "shop_result_first": ("Kết quả trước tiên", f"Cho bạn xem thẳng kết quả thực tế của {cat} rồi mới bàn tới chi tiết."),
         }
-        angle, intro = angles[vibe_meta["id"]]
+        angle, intro = angles.get(
+            vibe_meta["id"],
+            ("Review chân thật", "Cùng nhìn gần sản phẩm và xem những gì thể hiện rõ trong clip."),
+        )
         facts = _trim_phrase_words(info["usps"], 20)
         leads = (
             (intro, f"Đây là {prod_full}."),

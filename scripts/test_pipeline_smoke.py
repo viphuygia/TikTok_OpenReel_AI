@@ -2903,10 +2903,27 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("highpass=f=70,loudnorm=I=-14:TP=-1.5:LRA=9", rr_src)
         self.assertNotIn("equalizer=f=220:t=q:w=1.2:g=1.8", rr_src)
 
-        # 2. Short tiktok maps pov_comedy -> shop_truth_bomb (not learned_dna)
+        # 2. Short tiktok maps pov_comedy -> shop_truth_bomb (not learned_dna) & style_dna fallback builder handles it
         import webapp.app as _app
+        import style_dna as _sd
         mapped = _app._short_workshop_vibe("brand_brief", "pov_comedy")
         self.assertEqual(mapped["id"], "shop_truth_bomb")
+        sd_src = (SCRIPTS_DIR / "style_dna.py").read_text(encoding="utf-8")
+        self.assertIn('"shop_truth_bomb": ("Bóc trần sự thật"', sd_src)
+        self.assertIn('"shop_result_first": ("Kết quả trước tiên"', sd_src)
+        self.assertNotIn('angles[vibe_meta["id"]]', sd_src)
+        fb_truth = _sd.generate_three_script_options_fallback(
+            brand_brief={"product_name": "Test Item", "category": "Dầu gội"},
+            target_duration_sec=35.0,
+            content_vibe="shop_truth_bomb",
+        )
+        self.assertEqual(len(fb_truth["options"]), 3)
+        fb_first = _sd.generate_three_script_options_fallback(
+            brand_brief={"product_name": "Test Item", "category": "Dầu gội"},
+            target_duration_sec=35.0,
+            content_vibe="shop_result_first",
+        )
+        self.assertEqual(len(fb_first["options"]), 3)
 
         # 3. Auto-hide resolved errors & cast preservation guard present in app.py
         self.assertIn('prev_e["attention_hidden"] = True', app_src)
