@@ -813,11 +813,11 @@ def _cosine_sim(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def _is_valid_face_geometry(bx: float, by: float, bw: float, bh: float, row: Any) -> bool:
-    """Reject non-face false positives (soup bowls, plates, back-of-head) via 5-point landmark sanity."""
+    """Reject non-face false positives (soup bowls, plates, back-of-head) while accepting 3/4 & side profiles."""
     if bw < 6.0 or bh < 6.0:
         return False
     ratio = bw / max(1.0, bh)
-    if ratio < 0.45 or ratio > 1.85:
+    if ratio < 0.40 or ratio > 1.90:
         return False
     if row is None or len(row) < 14:
         return True
@@ -827,14 +827,17 @@ def _is_valid_face_geometry(bx: float, by: float, bw: float, bh: float, row: Any
         nt_x, nt_y = float(row[8]), float(row[9])
         rm_x, rm_y = float(row[10]), float(row[11])
         lm_x, lm_y = float(row[12]), float(row[13])
+        score = float(row[14]) if len(row) > 14 else 0.65
     except (TypeError, ValueError):
         return False
     eye_span = abs(le_x - re_x)
-    if eye_span < 0.14 * bw:
+    # Allow narrower horizontal eye span on high-confidence 3/4 and side-profile detections
+    min_eye_ratio = 0.05 if score >= 0.54 else 0.11
+    if eye_span < min_eye_ratio * bw:
         return False
     eye_mid_y = 0.5 * (re_y + le_y)
     mouth_mid_y = 0.5 * (rm_y + lm_y)
-    if (mouth_mid_y - eye_mid_y) < 0.16 * bh:
+    if (mouth_mid_y - eye_mid_y) < 0.14 * bh:
         return False
     mx1, my1 = bx - 0.25 * bw, by - 0.25 * bh
     mx2, my2 = bx + 1.25 * bw, by + 1.25 * bh
@@ -1145,17 +1148,56 @@ class _FaceEngine:
 
             _collect_rows(faces, score_threshold, 1.0)
             if score_threshold <= 0.50:
-                # Always run CLAHE luminance boost pass with sane floor (0.44) so backlit faces are caught without soup-bowl noise
+                # Always run CLAHE luminance boost pass with sane floor (0.40) so backlit/side faces are caught
                 try:
                     ycrcb = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2YCrCb)
                     clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
                     ycrcb[:, :, 0] = clahe.apply(ycrcb[:, :, 0])
                     boosted = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
-                    eff_score_thresh = max(0.44, score_threshold - 0.04)
+                    eff_score_thresh = max(0.40, score_threshold - 0.06)
                     _, faces_b = self._face_call(boosted, eff_score_thresh)
                     _collect_rows(faces_b, eff_score_thresh, 1.0)
                 except Exception:
                     pass
+                # Tilted-head / looking-down recovery pass (±22° mapped back via inverse affine transform)
+                if max(ih, iw) <= 1280:
+                    try:
+                        cx_r, cy_r = iw * 0.5, ih * 0.5
+                        tilt_floor = max(0.46, score_threshold - 0.02)
+                        for angle in (-22.0, 22.0):
+                            m_rot = cv2.getRotationMatrix2D((cx_r, cy_r), angle, 1.0)
+                            rot_img = cv2.warpAffine(bgr_img, m_rot, (iw, ih), borderMode=cv2.BORDER_REPLICATE)
+                            _, faces_r = self._face_call(rot_img, tilt_floor)
+                            if faces_r is None or len(faces_r) == 0:
+                                continue
+                            m_inv = cv2.invertAffineTransform(m_rot)
+                            for r_row in faces_r:
+                                r_sc = float(r_row[14]) if len(r_row) > 14 else 0.0
+                                if r_sc < tilt_floor:
+                                    continue
+                                r_copy = r_row.copy()
+                                rx, ry, rw, rh = float(r_row[0]), float(r_row[1]), float(r_row[2]), float(r_row[3])
+                                corners = np.array(
+                                    [[rx, ry, 1.0], [rx + rw, ry, 1.0], [rx, ry + rh, 1.0], [rx + rw, ry + rh, 1.0]],
+                                    dtype=np.float32,
+                                )
+                                orig_c = corners @ m_inv.T
+                                ox1 = float(max(0.0, np.min(orig_c[:, 0])))
+                                oy1 = float(max(0.0, np.min(orig_c[:, 1])))
+                                ox2 = float(min(iw, np.max(orig_c[:, 0])))
+                                oy2 = float(min(ih, np.max(orig_c[:, 1])))
+                                ow, oh = ox2 - ox1, oy2 - oy1
+                                if ow < min_box_px or oh < min_box_px:
+                                    continue
+                                r_copy[0], r_copy[1], r_copy[2], r_copy[3] = ox1, oy1, ow, oh
+                                for kp_i in range(4, 14, 2):
+                                    px_r, py_r = float(r_row[kp_i]), float(r_row[kp_i + 1])
+                                    op = np.array([px_r, py_r, 1.0], dtype=np.float32) @ m_inv.T
+                                    r_copy[kp_i], r_copy[kp_i + 1] = float(op[0]), float(op[1])
+                                if _is_valid_face_geometry(ox1, oy1, ow, oh, r_copy):
+                                    raw_cands.append({"xyxy": (ox1, oy1, ox2, oy2), "score": r_sc, "area": ow * oh, "row": r_copy})
+                    except Exception:
+                        pass
             if not raw_cands and score_threshold <= 0.46 and max(ih, iw) <= 1080:
                 # 1.35x upscaled fallback pass catches small/distant faces on wide shots
                 try:
@@ -1240,24 +1282,20 @@ def _privacy_dir(project_root: Path) -> Path:
 
 
 VALID_FACE_MODELS: tuple[str, ...] = (
-    "jp_kawaii_doll",
-    "jp_kawaii_peach",
-    "jp_kawaii_chibi",
     "real_girl_korean",
-    "real_girl_viet",
-    "real_girl_editorial",
-    "real_girl_sweet",
-    "pixar_girl_sweet",
-    "pixar_girl_chic",
-    "anime_girl_cute",
-    "pixar_girl_kpop",
-    "pixar_girl_princess",
-    "pixar_girl_sporty",
-    "anime_girl_soft",
-    "pixar_boy_cool",
-    "pixar_boy_prince",
-    "anime_boy_cool",
+    "real_boy_korean",
 )
+
+
+def _resolve_face_model_compat(model_id: str | None) -> str:
+    try:
+        import face_swap_3d as _fs3d
+        return _fs3d.resolve_face_model_id(model_id)
+    except Exception:
+        raw = str(model_id or "").strip().lower()
+        if raw in VALID_FACE_MODELS:
+            return raw
+        return "real_boy_korean" if any(k in raw for k in ("boy", "prince", "male", "nam")) else "real_girl_korean"
 
 
 def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
@@ -1271,9 +1309,7 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     icon = str(raw.get("icon") or "random_person").strip()
     if icon not in ("random_person", "random_animal") and icon not in FACE_EMOJI_CATALOG:
         icon = "random_person"
-    face_model = str(raw.get("face_model") or "pixar_girl_sweet").strip()
-    if face_model not in VALID_FACE_MODELS:
-        face_model = "pixar_girl_sweet"
+    face_model = _resolve_face_model_compat(raw.get("face_model"))
     try:
         padding = float(raw.get("padding") or 1.25)
     except (TypeError, ValueError):
@@ -1342,8 +1378,8 @@ def normalize_face_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
             if ov_icon and (ov_icon in ("random_person", "random_animal") or ov_icon in FACE_EMOJI_CATALOG):
                 entry["icon"] = ov_icon
             ov_model = str(ov.get("face_model") or "").strip()
-            if ov_model in VALID_FACE_MODELS:
-                entry["face_model"] = ov_model
+            if ov_model:
+                entry["face_model"] = _resolve_face_model_compat(ov_model)
             face_overrides[fid_s] = entry
 
     return {

@@ -7239,6 +7239,21 @@ def build_longform_voice_and_srt(
                         subprocess.run(ff_args, check=True, timeout=60)
                         tmp_raw.unlink(missing_ok=True)
                     if out_w.exists() and out_w.stat().st_size > 800:
+                        try:
+                            import voice_studio_enhance as _vse
+                            _vse.enhance_studio_voice(out_w, out_w, auto_detect=True)
+                            _d48, _sr48 = sf.read(str(out_w), dtype="float32")
+                            if int(_sr48) != int(sr) and ffmpeg_bin:
+                                _tmp_rs = out_w.with_name(f"{out_w.stem}_rs.wav")
+                                subprocess.run(
+                                    [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(out_w), "-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le", str(_tmp_rs)],
+                                    check=True,
+                                    timeout=30,
+                                )
+                                if _tmp_rs.exists() and _tmp_rs.stat().st_size > 800:
+                                    os.replace(str(_tmp_rs), str(out_w))
+                        except Exception:
+                            pass
                         gpu_runtime.report("F5", str(getattr(f5_model, "device", "?")).upper())
                         if saved:
                             try:
@@ -7280,10 +7295,11 @@ def build_longform_voice_and_srt(
             speed_delta += .07
         elif delivery == "strong":
             pitch_delta += -2 if pitch_delta < 0 else 2
-        s_edge_rate = _shift_edge_param(str(s_cfg["edge_rate"]), rate_delta, "%", -18, 22)
-        s_edge_pitch = _shift_edge_param(str(s_preset.get("edge_pitch") or "+0Hz"), pitch_delta, "Hz", -8, 8)
+        s_edge_rate = _shift_edge_param(str(s_cfg["edge_rate"]), max(-4, min(6, rate_delta)), "%", -6, 8)
+        s_edge_pitch = _shift_edge_param(str(s_preset.get("edge_pitch") or "+0Hz"), max(-2, min(2, pitch_delta)), "Hz", -2, 2)
         s_f5_speed = round(max(0.80, min(1.36, float(s_cfg["f5_speed"]) + speed_delta)), 3)
-        if _eff_expr_mode == "vieneu" and not vieneu_unavailable and s_engine in ("f5_tts", "edge_tts"):
+        # Lock 1 engine per character: never divert Edge-TTS lines into VieNeu/F5-TTS mid-video
+        if _eff_expr_mode == "vieneu" and not vieneu_unavailable and s_engine == "f5_tts":
             vn_ref = None
             if s_engine == "f5_tts":
                 mood = {"chill": "warm", "sigh": "warm", "excited": "lively", "amused": "lively",
@@ -7346,9 +7362,9 @@ def build_longform_voice_and_srt(
                 time.sleep(0.22)
                 return True
             edge_consecutive_fails += 1
-            if edge_consecutive_fails >= 1:
+            if edge_consecutive_fails >= 3:
                 edge_circuit_open = True
-                print("[LongForm Edge-TTS] Mạng/API Edge-TTS lỗi -> chuyển sang F5-TTS Local cùng màu giọng cho các câu tiếp theo.")
+                print("[LongForm Edge-TTS] Mạng/API Edge-TTS lỗi 3 lần liên tiếp -> chuyển sang F5-TTS Local cùng màu giọng cho các câu tiếp theo.")
         fb_pair = _ensure_f5_model_and_ref(s_cfg["hybrid_f5_ref"])
         if fb_pair is not None and _run_f5_infer(sent_txt, out_w, fb_pair[0], fb_pair[1], s_f5_speed, seed_val=seed_val):
             return True

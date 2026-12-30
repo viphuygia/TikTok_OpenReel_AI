@@ -29,75 +29,27 @@ ARCFACE_PATH = FACE_SWAP_MODEL_DIR / "w600k_r50.onnx"
 EMAP_CACHE_PATH = FACE_SWAP_MODEL_DIR / "emap.npy"
 
 FACE_MODEL_CATALOG: dict[str, dict[str, str]] = {
-    "jp_kawaii_doll": {
-        "label": "🎀 Bé Búp Bê Nhật (Kawaii)",
-        "file": "jp_kawaii_doll.jpg",
-    },
-    "jp_kawaii_peach": {
-        "label": "🍑 Má Hồng Nhật (Kawaii)",
-        "file": "jp_kawaii_peach.jpg",
-    },
-    "jp_kawaii_chibi": {
-        "label": "🐱 Chibi Mắt To (Kawaii)",
-        "file": "jp_kawaii_chibi.jpg",
-    },
     "real_girl_korean": {
-        "label": "✨ Nữ Hàn Tự Nhiên (Đẹp thật)",
+        "label": "✨ Nữ Tự Nhiên (Đẹp thật)",
         "file": "real_girl_korean.jpg",
     },
-    "real_girl_viet": {
-        "label": "🌸 Nữ Việt Thanh Tú (Đẹp thật)",
-        "file": "real_girl_viet.jpg",
-    },
-    "real_girl_editorial": {
-        "label": "💎 Nữ Mẫu Ảnh Sang (Đẹp thật)",
-        "file": "real_girl_editorial.jpg",
-    },
-    "real_girl_sweet": {
-        "label": "🎀 Nữ Trong Trẻo (Đẹp thật)",
-        "file": "real_girl_sweet.jpg",
-    },
-    "pixar_girl_sweet": {
-        "label": "Nữ 3D Ngọt Ngào (Pixar)",
-        "file": "pixar_girl_sweet.jpg",
-    },
-    "pixar_girl_chic": {
-        "label": "Nữ 3D Sang Chảnh (Model)",
-        "file": "pixar_girl_chic.jpg",
-    },
-    "anime_girl_cute": {
-        "label": "Nữ 3D Anime Dễ Thương",
-        "file": "anime_girl_cute.jpg",
-    },
-    "pixar_girl_kpop": {
-        "label": "Nữ 3D Idol K-Pop",
-        "file": "pixar_girl_kpop.jpg",
-    },
-    "pixar_girl_princess": {
-        "label": "Nữ 3D Công Chúa",
-        "file": "pixar_girl_princess.jpg",
-    },
-    "pixar_girl_sporty": {
-        "label": "Nữ 3D Năng Động",
-        "file": "pixar_girl_sporty.jpg",
-    },
-    "anime_girl_soft": {
-        "label": "Nữ 3D Anime Dịu Dàng",
-        "file": "anime_girl_soft.jpg",
-    },
-    "pixar_boy_cool": {
-        "label": "Nam 3D Lịch Lãm (Pixar)",
-        "file": "pixar_boy_cool.jpg",
-    },
-    "pixar_boy_prince": {
-        "label": "Nam 3D Soái Ca",
-        "file": "pixar_boy_prince.jpg",
-    },
-    "anime_boy_cool": {
-        "label": "Nam 3D Anime Ngầu",
-        "file": "anime_boy_cool.jpg",
+    "real_boy_korean": {
+        "label": "✨ Nam Tự Nhiên (Đẹp thật)",
+        "file": "real_boy_korean.jpg",
     },
 }
+
+DEFAULT_FACE_MODEL = "real_girl_korean"
+
+
+def resolve_face_model_id(model_id: str | None) -> str:
+    """Map any legacy or unknown model ID cleanly to the 2 kept photorealistic models."""
+    raw = str(model_id or "").strip().lower()
+    if raw in FACE_MODEL_CATALOG:
+        return raw
+    if "boy" in raw or "prince" in raw or "male" in raw or "nam" in raw:
+        return "real_boy_korean"
+    return DEFAULT_FACE_MODEL
 
 # Standard InsightFace ArcFace 112x112 5-point landmark reference template
 _ARCFACE_DST_112 = np.array(
@@ -273,17 +225,48 @@ def _ensure_sessions(cv2: Any) -> bool:
         return False
 
 
+_SCRFD_DET: Any = None
+_SCRFD_TRIED = False
+
+
+def _ensure_scrfd_kps_detector(cv2: Any) -> Any:
+    global _SCRFD_DET, _SCRFD_TRIED
+    if _SCRFD_TRIED:
+        return _SCRFD_DET
+    _SCRFD_TRIED = True
+    scrfd_p = _REPO_ROOT / "03_voice_clone" / "model" / "opencv_face" / "det_10g.onnx"
+    if not scrfd_p.is_file() or scrfd_p.stat().st_size < 10_000_000:
+        return None
+    try:
+        import face_privacy as _fp
+        _SCRFD_DET = _fp._ScrfdDetector(scrfd_p, cv2, score_threshold=0.45)
+    except Exception:
+        _SCRFD_DET = None
+    return _SCRFD_DET
+
+
 def _detect_best_kps(cv2: Any, bgr_img: np.ndarray, score_thresh: float = 0.52) -> np.ndarray | None:
-    """Return 5x2 float32 landmarks (right_eye, left_eye, nose, mouth_right, mouth_left) for largest face."""
-    if _YUNET_DET is None or bgr_img is None or bgr_img.size == 0:
+    """Return 5x2 float32 landmarks (right_eye, left_eye, nose, mouth_right, mouth_left) for largest face.
+    Tries SCRFD (det_10g.onnx) first for stronger 3/4 & tilted-head landmarks, falling back to YuNet.
+    """
+    if bgr_img is None or bgr_img.size == 0:
         return None
     h, w = bgr_img.shape[:2]
     if h < 16 or w < 16:
         return None
-    _YUNET_DET.setInputSize((w, h))
-    if hasattr(_YUNET_DET, "setScoreThreshold"):
-        _YUNET_DET.setScoreThreshold(float(score_thresh))
-    _, faces = _YUNET_DET.detect(bgr_img)
+    faces = None
+    scrfd = _ensure_scrfd_kps_detector(cv2)
+    if scrfd is not None:
+        try:
+            scrfd.setScoreThreshold(max(0.32, float(score_thresh)))
+            _, faces = scrfd.detect(bgr_img)
+        except Exception:
+            faces = None
+    if (faces is None or len(faces) == 0) and _YUNET_DET is not None:
+        _YUNET_DET.setInputSize((w, h))
+        if hasattr(_YUNET_DET, "setScoreThreshold"):
+            _YUNET_DET.setScoreThreshold(float(score_thresh))
+        _, faces = _YUNET_DET.detect(bgr_img)
     if faces is None or len(faces) == 0:
         return None
     # Prefer largest face closest to center of ROI
@@ -291,7 +274,7 @@ def _detect_best_kps(cv2: Any, bgr_img: np.ndarray, score_thresh: float = 0.52) 
         faces,
         key=lambda f: float(f[2]) * float(f[3]) * (1.0 - 0.35 * abs((float(f[0]) + float(f[2]) * 0.5) / max(1, w) - 0.5)),
     )
-    # YuNet 5 keypoints start at index 4: [re_x, re_y, le_x, le_y, nt_x, nt_y, rm_x, rm_y, lm_x, lm_y]
+    # 5 keypoints start at index 4: [re_x, re_y, le_x, le_y, nt_x, nt_y, rm_x, rm_y, lm_x, lm_y]
     kps = np.array(
         [
             [best[4], best[5]],
@@ -314,9 +297,7 @@ def _align_crop(cv2: Any, bgr_img: np.ndarray, kps: np.ndarray, dst_template: np
 
 
 def _get_source_latent(cv2: Any, model_id: str) -> np.ndarray | None:
-    mk = str(model_id or "pixar_girl_sweet").strip()
-    if mk not in FACE_MODEL_CATALOG:
-        mk = "pixar_girl_sweet"
+    mk = resolve_face_model_id(model_id)
     if mk in _SOURCE_EMB_CACHE:
         return _SOURCE_EMB_CACHE[mk]
 
@@ -462,11 +443,14 @@ def swap_face_in_roi(
         if kps_roi is None:
             return False
 
-        # Reject extreme side profile (>~75°) and invalid non-face landmark geometry
+        # Reject extreme side profile (>~70° yaw) so caller falls back to smooth privacy blur instead of stretching
         eye_dist = float(np.linalg.norm(kps_roi[0] - kps_roi[1]))
+        eye_mid_x = float(0.5 * (kps_roi[0][0] + kps_roi[1][0]))
         eye_mid_y = float(0.5 * (kps_roi[0][1] + kps_roi[1][1]))
         mouth_mid_y = float(0.5 * (kps_roi[3][1] + kps_roi[4][1]))
-        if eye_dist < max(6.0, bw * 0.14) or (mouth_mid_y - eye_mid_y) < max(6.0, bh * 0.16):
+        nose_x = float(kps_roi[2][0])
+        yaw_asym = abs(nose_x - eye_mid_x) / max(1.0, 0.5 * eye_dist)
+        if eye_dist < max(6.0, bw * 0.17) or yaw_asym > 0.78 or (mouth_mid_y - eye_mid_y) < max(6.0, bh * 0.16):
             return False
 
         aligned = _align_crop(cv2, roi, kps_roi, _ARCFACE_DST_128, 128)
@@ -484,14 +468,11 @@ def swap_face_in_roi(
 
     swapped_rgb = np.clip(np.transpose(out_rgb, (1, 2, 0)) * 255.0, 0, 255).astype(np.uint8)
     swapped_bgr = cv2.cvtColor(swapped_rgb, cv2.COLOR_RGB2BGR)
-    if str(model_id or "").startswith("jp_kawaii_"):
-        swapped_bgr = _apply_dreamy_doll_beauty(swapped_bgr, cv2)
-    else:
-        # Gentle unsharp mask for crisp 1080p/4K detail
-        try:
-            swapped_bgr = cv2.addWeighted(swapped_bgr, 1.28, cv2.GaussianBlur(swapped_bgr, (0, 0), 0.9), -0.28, 0)
-        except Exception:
-            pass
+    # Gentle unsharp mask for crisp 1080p/4K natural portrait detail
+    try:
+        swapped_bgr = cv2.addWeighted(swapped_bgr, 1.24, cv2.GaussianBlur(swapped_bgr, (0, 0), 0.9), -0.24, 0)
+    except Exception:
+        pass
     swapped_bgr = _soft_color_match(swapped_bgr, crop_128, strength=0.45, cv2=cv2)
 
     # Inverse warp onto ROI with smooth feathered elliptical face mask

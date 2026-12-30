@@ -2023,11 +2023,11 @@ class PipelineSmokeTests(unittest.TestCase):
         ui_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
 
         self.assertIn('"cue_version": 96', app_src)
-        # 1. ai_face_3d style + face_model persisted in face_privacy config normalization
+        # 1. ai_face_3d style + legacy face_model maps cleanly to real_girl_korean (v108 2-model catalog)
         cfg = fp.normalize_face_config({"enabled": True, "style": "ai_face_3d", "face_model": "pixar_girl_chic"})
         self.assertEqual(cfg["style"], "ai_face_3d")
-        self.assertEqual(cfg["face_model"], "pixar_girl_chic")
-        # 2. All 4 preset 3D portrait images exist on disk
+        self.assertEqual(cfg["face_model"], "real_girl_korean")
+        # 2. All preset portrait images in catalog exist on disk
         for mid, meta in fs.FACE_MODEL_CATALOG.items():
             self.assertTrue((fs.FACE_MODELS_ASSET_DIR / meta["file"]).is_file(), mid)
         # 3. UI wires both modal and Tab 1 selects & preview wraps
@@ -2131,7 +2131,7 @@ class PipelineSmokeTests(unittest.TestCase):
                 "enabled": True,
                 "style": "emoji",
                 "face_overrides": {
-                    "person_1": {"style": "ai_face_3d", "face_model": "pixar_girl_chic"},
+                    "person_1": {"style": "ai_face_3d", "face_model": "real_girl_korean"},
                     "person_2": {"style": "emoji", "icon": "cool"},
                     "person_3": {"style": "gaussian"},
                     "bad_person": {"style": "invalid_style"},
@@ -2142,7 +2142,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(
             cfg["face_overrides"],
             {
-                "person_1": {"style": "ai_face_3d", "face_model": "pixar_girl_chic"},
+                "person_1": {"style": "ai_face_3d", "face_model": "real_girl_korean"},
                 "person_2": {"style": "emoji", "icon": "cool"},
                 "person_3": {"style": "gaussian"},
             },
@@ -2181,11 +2181,11 @@ class PipelineSmokeTests(unittest.TestCase):
             hold_sec=0.2,
             face_overrides=cfg["face_overrides"],
             default_style="pixelate",
-            default_face_model="pixar_girl_sweet",
+            default_face_model="real_girl_korean",
         )
         self.assertIn(0, fboxes)
         by_x = {b[0] // 200: b for b in fboxes[0]}
-        self.assertEqual((by_x[0][5], by_x[0][6]), ("ai_face_3d", "pixar_girl_chic"))
+        self.assertEqual((by_x[0][5], by_x[0][6]), ("ai_face_3d", "real_girl_korean"))
         self.assertEqual((by_x[1][4], by_x[1][5]), ("cool", "emoji"))
         self.assertEqual(by_x[2][5], "gaussian")
 
@@ -2276,8 +2276,8 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("mask_single_rgb_frame_for_project", lf_src)
         self.assertIn("face_privacy_cfg=_req_face_privacy_dict(req)", app_src)
 
-        # 1. All 17 3D/kawaii face models exist on disk, in catalog, in VALID_FACE_MODELS, and in UI
-        self.assertEqual(len(fs.FACE_MODEL_CATALOG), 17)
+        # 1. Slim 2-model photorealistic catalog (v108): 1 best female + 1 best male
+        self.assertEqual(len(fs.FACE_MODEL_CATALOG), 2)
         self.assertEqual(set(fs.FACE_MODEL_CATALOG.keys()), set(fp.VALID_FACE_MODELS))
         for mid, meta in fs.FACE_MODEL_CATALOG.items():
             self.assertTrue((fs.FACE_MODELS_ASSET_DIR / meta["file"]).is_file(), mid)
@@ -2303,14 +2303,14 @@ class PipelineSmokeTests(unittest.TestCase):
             onnx_mode=True,
             icon_mode="random_person",
             hold_sec=0.65,
-            face_overrides={"face_01": {"style": "ai_face_3d", "face_model": "pixar_girl_kpop"}},
+            face_overrides={"face_01": {"style": "ai_face_3d", "face_model": "real_girl_korean"}},
             default_style="emoji",
-            default_face_model="pixar_girl_sweet",
+            default_face_model="real_girl_korean",
         )
         # Must remain masked continuously across frames 25 and 45 (no mid-clip leak!)
         self.assertIn(25, fboxes)
         self.assertIn(45, fboxes)
-        self.assertEqual((fboxes[25][0][5], fboxes[25][0][6]), ("ai_face_3d", "pixar_girl_kpop"))
+        self.assertEqual((fboxes[25][0][5], fboxes[25][0][6]), ("ai_face_3d", "real_girl_korean"))
 
     def test_v84_punchup_density_lock_and_underdense_expander(self) -> None:
         import json
@@ -2528,13 +2528,13 @@ class PipelineSmokeTests(unittest.TestCase):
             onnx_mode=True,
             icon_mode="random_person",
             hold_sec=0.5,
-            face_overrides={"face_01": {"style": "ai_face_3d", "face_model": "pixar_girl_kpop"}},
+            face_overrides={"face_01": {"style": "ai_face_3d", "face_model": "real_girl_korean"}},
             default_style="emoji",
-            default_face_model="pixar_girl_kpop",
+            default_face_model="real_girl_korean",
         )
         f0 = boxes.get(0) or []
         styles = {(b[5], b[6]) for b in f0}
-        self.assertIn(("ai_face_3d", "pixar_girl_kpop"), styles)
+        self.assertIn(("ai_face_3d", "real_girl_korean"), styles)
         self.assertTrue(any(b[5] == "emoji" for b in f0), f"Expected unclustered face to get emoji, got {f0}")
 
     def test_v90_bytetrack_kalman_plate_ae_inheritance_and_effect_tracking(self) -> None:
@@ -2771,7 +2771,7 @@ class PipelineSmokeTests(unittest.TestCase):
         html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
 
-        new_models = ("real_girl_korean", "real_girl_viet", "real_girl_editorial", "real_girl_sweet")
+        new_models = ("real_girl_korean", "real_boy_korean")
         for mid in new_models:
             self.assertIn(mid, _fs3d.FACE_MODEL_CATALOG)
             self.assertIn(mid, _fp.VALID_FACE_MODELS)
@@ -2814,13 +2814,8 @@ class PipelineSmokeTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         for mid in ("jp_kawaii_doll", "jp_kawaii_peach", "jp_kawaii_chibi"):
-            self.assertIn(mid, _fs3d.FACE_MODEL_CATALOG)
-            self.assertIn(mid, _fp.VALID_FACE_MODELS)
-            self.assertIn(mid, html_src)
-            self.assertTrue(
-                (root_dir / "scripts" / "webapp" / "static" / "face_models" / f"{mid}.jpg").is_file(),
-                mid,
-            )
+            self.assertEqual(_fs3d.resolve_face_model_id(mid), "real_girl_korean")
+        self.assertEqual(_fs3d.resolve_face_model_id("pixar_boy_prince"), "real_boy_korean")
 
         plan = {
             "target_duration_sec": 90.0,
@@ -3157,6 +3152,40 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('"ahead_count": ahead', app_src)
         self.assertIn("if behind_cnt == 0 and ahead_cnt > 0:", app_src)
         self.assertIn("bỏ qua reset để không mất bản nâng cấp mới nhất", app_src)
+
+    def test_v108_two_clean_models_side_profile_detect_and_longform_voice_lock(self) -> None:
+        import face_privacy as _fp
+        import face_swap_3d as _fs3d
+
+        root_dir = SCRIPTS_DIR.parent
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        fs_src = (SCRIPTS_DIR / "face_swap_3d.py").read_text(encoding="utf-8")
+
+        # 1. Exactly 2 clean natural models on disk & in catalog
+        disk_models = sorted(p.name for p in (root_dir / "scripts" / "webapp" / "static" / "face_models").glob("*.jpg"))
+        self.assertEqual(disk_models, ["real_boy_korean.jpg", "real_girl_korean.jpg"])
+        self.assertEqual(set(_fs3d.FACE_MODEL_CATALOG.keys()), {"real_girl_korean", "real_boy_korean"})
+        self.assertEqual(set(_fp.VALID_FACE_MODELS), {"real_girl_korean", "real_boy_korean"})
+        self.assertNotIn("jp_kawaii_chibi", html_src)
+        self.assertNotIn("pixar_girl_sweet", html_src)
+
+        # 2. High-confidence 3/4 side-profile geometry accepted, low-score soup bowl still rejected
+        profile_row = [100, 100, 100, 120, 140, 140, 148, 140, 152, 165, 138, 190, 158, 190, 0.72]
+        self.assertTrue(_fp._is_valid_face_geometry(100, 100, 100, 120, profile_row))
+        soup_row = [100, 100, 100, 100, 145, 150, 148, 150, 146, 152, 144, 153, 148, 153, 0.45]
+        self.assertFalse(_fp._is_valid_face_geometry(100, 100, 100, 100, soup_row))
+
+        # 3. SCRFD-first landmarks & yaw rejection in face_swap_3d + tilted recovery in face_privacy
+        self.assertIn("_ensure_scrfd_kps_detector", fs_src)
+        self.assertIn("yaw_asym > 0.78", fs_src)
+        self.assertIn("for angle in (-22.0, 22.0):", (SCRIPTS_DIR / "face_privacy.py").read_text(encoding="utf-8"))
+
+        # 4. Long-form voice consistency lock (no Edge->VieNeu mixing, tight pitch/rate, fails>=3, Studio Enhance)
+        self.assertIn('if _eff_expr_mode == "vieneu" and not vieneu_unavailable and s_engine == "f5_tts":', lf_src)
+        self.assertIn("if edge_consecutive_fails >= 3:", lf_src)
+        self.assertIn('max(-2, min(2, pitch_delta)), "Hz", -2, 2', lf_src)
+        self.assertIn("voice_studio_enhance", lf_src)
 
 
 if __name__ == "__main__":
