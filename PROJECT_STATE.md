@@ -1,5 +1,19 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
+## Obsidian Pro-Studio UI, Nano Banana 3, Avatar Mask & Khóa 2 Giọng Edge-TTS (`v108`–`v110` · 30/12/2026)
+
+- **`v110` (`Obsidian Pro-Studio UI + Nano Banana 3`):**
+  - Tạo 3 tài nguyên cục bộ bằng Nano Banana 3 trong `scripts/webapp/static/ui/`: `studio_mark.png` (`512×512`), `studio_bg_ambient.jpg` (`1920×1080`), `empty_studio_reel.png` (`512×512`).
+  - Nâng cấp toàn hệ thống CSS trong `scripts/webapp/static/index.html` (`#v110-obsidian-studio`): canvas `#08090d` + nền ambient cực dịu, panel `#0e1017`, card `#13161f`, viền mảnh `rgba(255,255,255,0.075)`, specular highlight cạnh trên, ghép font `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), giảm viền cầu vồng ở pill trạng thái, tab active kính chuyển sắc emerald-champagne, nút `#channel-profile-modal` emerald đồng bộ + cuộn an toàn ở `320×568`. Cập nhật `DESIGN.md`.
+  - Sửa lỗi bóng đổ cứng RGB trong `_render_pwa_icon_png` (`scripts/webapp/app.py`): alpha-composite lớp bóng mờ RGBA trước khi chuyển sang RGB.
+- **`v109` (`3363eb2` — Mặt nạ Avatar giữ tóc thật + Khóa 2 giọng chuẩn):**
+  - Xóa sạch toàn bộ model cũ (`real_girl_korean`, `real_boy_korean`, 16 model cartoon cũ); chỉ giữ **2 mặt Facebook Avatar** người dùng gửi (`fb_avatar_girl.jpg`, `fb_avatar_boy.jpg`).
+  - `scripts/face_swap_3d.py`: thay `inswapper_128` ONNX bằng **mặt nạ oval viền mềm căn 5 điểm mốc YuNet** (giữ nguyên 100% tóc thật, kính, áo; lọc góc nghiêng `yaw_asym > 0.56` fallback emoji/mờ).
+  - `scripts/voice_engine.py` & `scripts/longform_vlog.py`: khóa `list_free_voice_catalog()` chỉ còn đúng **2 giọng Edge-TTS** (`edge_hoaimy_koc`, `edge_namminh_review`), bỏ hoàn toàn cầu dao tự fallback sang F5-TTS Local / Piper, tăng retry lên `5 + 1 neutral`.
+  - `scripts/webapp/app.py`: cập nhật `segment_progress` từng cảnh (`1/57, 2/57...`) thay vì mỗi 10 cảnh.
+- **`v108.1` (`ce6cb60`):** Sửa nghẽn CPU SCRFD (`enable_tilt_recovery: bool = False`, chỉ chạy CLAHE/tilt khi pass chính trượt; đảo YuNet-first trên ROI crop ở `face_swap_3d.py`).
+- **`v107.1` (`5208a8b`):** Chặn `POST /api/system/update` reset ngược commit local-ahead về `origin/main`.
+
 ## MCP 2.12 · 28/12/2026
 
 - `propose_production_plan(goal="viral_60s_hook")` áp preset Vlog của dashboard cho một project hoặc cả lô, giữ tỷ lệ và chất lượng theo thiết lập. Cần quyền Projects và Assets để đề xuất. `disable_photo_cards` chỉ điều khiển hiển thị thẻ ảnh cho job, không ghi lại album. `preview_production` phân biệt close_total, soft_target và auto_fit. Vẫn dùng worker local và chính sách duyệt cũ.

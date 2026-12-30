@@ -2,18 +2,21 @@
 name: TikTok OpenReel AI
 description: Chuẩn giao diện dashboard vận hành video trên PC và iPhone.
 colors:
-  studio-bg: "#09090b"
-  studio-panel: "#121216"
-  studio-card: "#18181d"
-  studio-border: "#27272f"
-  studio-accent: "#6366f1"
-  studio-accent-hover: "#818cf8"
+  studio-bg: "#08090d"
+  studio-panel: "#0e1017"
+  studio-card: "#13161f"
+  studio-border: "rgba(255,255,255,0.075)"
+  studio-gold: "#e5c158"
+  studio-accent: "#10b981"
+  studio-accent-hover: "#34d399"
   studio-emerald: "#10b981"
   studio-rose: "#f43f5e"
   studio-amber: "#f59e0b"
 typography:
   body:
-    fontFamily: "Inter, system-ui, -apple-system, sans-serif"
+    fontFamily: "Plus Jakarta Sans, Inter, system-ui, -apple-system, sans-serif"
+  mono:
+    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
   dialog-title:
     fontSize: "1rem"
     fontWeight: 600
@@ -102,3 +105,14 @@ Trước khi sửa giao diện, chọn thành phần đang chạy có cùng vai 
   - Trên mobile, `#auto-modal-active-proj-pill` xếp xuống dưới tiêu đề `<h3>Cấu Hình Tạo Video Auto</h3>` để cả hai đọc trọn chữ không bị cắt `...`.
 - `sw.js` dùng chiến lược network-first cho shell/icon và **bỏ qua hoàn toàn** `/api/*`, mọi đường dẫn video/media và request `Range` để không bao giờ phục vụ trạng thái cũ hay lỗi phát video.
 - Nút preset `#btn-viral-60s-preset` (`🔥 Preset 60s Hook`) đặt gọn trong header nhóm `#longform-config-box` thay vì thanh header chung của `#auto-pipeline-modal` để không cắt tiêu đề trên iPhone.
+
+## Obsidian Pro-Studio (`v110` + Nano Banana 3 Visual Assets)
+
+- **Hệ bề mặt & viền mảnh:** Nền chính `#08090d` kết hợp lớp nền khí quyển cực dịu `scripts/webapp/static/ui/studio_bg_ambient.jpg` (`body::before`, cố định, không chặn tương tác). Panel `#0e1017`, card `#13161f`, viền mảnh `rgba(255,255,255,0.075)` và viền sáng cạnh trên `inset 0 1px 0 rgba(255,255,255,0.055)`.
+- **Giảm nhiễu viền cầu vồng:** Pill trạng thái và tab điều hướng dùng tông obsidian trung tính; tab active dùng nền kính chuyển sắc emerald-champagne (`#10b981` + `#e5c158`), chỉ giữ màu chữ/dot/nút chính mang nghĩa chức năng.
+- **Tài nguyên Nano Banana 3 cục bộ (`scripts/webapp/static/ui/`):**
+  - `studio_mark.png` (`512×512`): Biểu tượng khẩu độ + prism vàng champagne trong hộp Thiết lập kênh.
+  - `studio_bg_ambient.jpg` (`1920×1080`): Nền obsidian ánh vàng/lục cực nhẹ cho toàn dashboard.
+  - `empty_studio_reel.png` (`512×512`): Minh họa trạng thái trống của Kho Video Output (`05_output/`).
+- **Typography:** Ghép cặp `Plus Jakarta Sans` (UI/tiêu đề) và `JetBrains Mono` (`tabular-nums` cho số đếm, thời lượng, phần trăm, dung lượng).
+- **Cuộn modal trên màn hình nhỏ:** `#channel-profile-modal` dùng `max-h-[calc(100dvh-1rem)] overflow-y-auto` trên khung trong để không cắt nút Lưu/Đóng ở `320×568`.

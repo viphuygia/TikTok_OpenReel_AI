@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#09090b" />
+  <meta name="theme-color" content="#08090d" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -279,6 +279,189 @@
         gap: 0;
         align-items: center;
       }
+    }
+  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style id="v110-obsidian-studio">
+    /* ===== v110 OBSIDIAN PRO-STUDIO DESIGN SYSTEM (Nano Banana 3 + Linear/Apple Pro aesthetic) ===== */
+    :root {
+      --studio-canvas: #08090d;
+      --studio-panel: rgba(14, 16, 23, 0.92);
+      --studio-card: rgba(19, 22, 31, 0.88);
+      --studio-card-solid: #13161f;
+      --studio-hairline: rgba(255, 255, 255, 0.075);
+      --studio-hairline-strong: rgba(255, 255, 255, 0.13);
+      --studio-spec: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+      --studio-gold: #e5c158;
+      --studio-emerald: #10b981;
+    }
+    html, body {
+      background-color: var(--studio-canvas) !important;
+      color: #f2f4f8;
+      font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, sans-serif !important;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        linear-gradient(180deg, rgba(8, 9, 13, 0.56) 0%, rgba(8, 9, 13, 0.78) 100%),
+        url("/static/ui/studio_bg_ambient.jpg") center / cover no-repeat;
+      opacity: 0.92;
+    }
+    .mono, code, pre, .tabular-nums {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace !important;
+      font-variant-numeric: tabular-nums;
+    }
+    /* Calm obsidian top bar */
+    body > header {
+      background: rgba(8, 9, 13, 0.86) !important;
+      border-bottom: 1px solid var(--studio-hairline) !important;
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
+    }
+    /* Refined brand/channel badge */
+    #header-avatar-box {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      letter-spacing: -0.02em;
+    }
+    /* Studio Tab Rail — banish aggressive neon purple box */
+    .tab-btn {
+      border: 1px solid transparent;
+      color: #9ca3af;
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+    }
+    .tab-btn:hover {
+      background: rgba(255, 255, 255, 0.05) !important;
+      color: #f4f4f5 !important;
+      border-color: var(--studio-hairline);
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.20), rgba(229, 193, 88, 0.10)) !important;
+      color: #ffffff !important;
+      border: 1px solid rgba(52, 211, 153, 0.38) !important;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+    }
+    /* Layer rich obsidian cards with hairline micro-borders & top highlight */
+    .bg-studio-card {
+      background-color: var(--studio-card) !important;
+      border-color: var(--studio-hairline) !important;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34), var(--studio-spec);
+    }
+    .bg-studio-panel {
+      background-color: var(--studio-panel) !important;
+      border-color: var(--studio-hairline) !important;
+    }
+    /* Quieting loud rainbow pill borders in main workspace status row (semantic text/dot remains crisp) */
+    main .rounded-full[class*="border-"],
+    #system-status-bar .rounded-full[class*="border-"],
+    #pipeline-status-card .rounded-full[class*="border-"] {
+      border-color: rgba(255, 255, 255, 0.10) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+    }
+    /* Tactile modern form controls */
+    input[type="text"],
+    input[type="number"],
+    input[type="url"],
+    input[type="password"],
+    input[type="search"],
+    select,
+    textarea {
+      border-color: rgba(255, 255, 255, 0.10) !important;
+      background-color: rgba(9, 11, 16, 0.88);
+      transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+    }
+    input[type="text"]:focus,
+    input[type="number"]:focus,
+    input[type="url"]:focus,
+    input[type="password"]:focus,
+    input[type="search"]:focus,
+    select:focus,
+    textarea:focus {
+      outline: none !important;
+      border-color: rgba(16, 185, 129, 0.58) !important;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14) !important;
+    }
+    /* Primary emerald CTAs feel refined & crisp, not overly saturated */
+    #btn-open-auto-pipeline,
+    #btn-confirm-auto-pipeline,
+    #ai-settings-save {
+      box-shadow: 0 4px 18px rgba(16, 185, 129, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      letter-spacing: -0.01em;
+    }
+    /* Elevated obsidian modal frames */
+    .fixed.inset-0 > div[class*="bg-studio-card"],
+    dialog[open] > form,
+    .ai-settings-panel {
+      background: linear-gradient(180deg, rgba(20, 23, 33, 0.98) 0%, rgba(12, 14, 20, 0.98) 100%) !important;
+      border: 1px solid var(--studio-hairline-strong) !important;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    }
+    /* Calm disclosures */
+    .ai-settings-disclosure {
+      background: rgba(255, 255, 255, 0.025) !important;
+      border-color: var(--studio-hairline) !important;
+    }
+    /* Slim dark scrollbars */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #0a0c12; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
+    /* Seamless empty-state artwork wrapper */
+    .studio-empty-vault {
+      background: radial-gradient(circle at 50% 0%, rgba(229, 193, 88, 0.07), rgba(13, 15, 21, 0.96) 68%) !important;
+      border: 1px dashed rgba(255, 255, 255, 0.12) !important;
+    }
+    /* Keep mobile PWA header & shield 100% seamless with Obsidian canvas */
+    @media (max-width: 767px) {
+      html.pwa-standalone body > header,
+      html.pwa-standalone body > header .mobile-scroll-row,
+      html.pwa-standalone #pwa-status-bar-shield {
+        background: #08090d !important;
+        border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+      }
+      html.pwa-standalone #pwa-bottom-nav {
+        background: rgba(8, 9, 13, 0.90) !important;
+        border-top-color: rgba(255, 255, 255, 0.07) !important;
+      }
+    }
+    @media (display-mode: standalone) and (max-width: 767px) {
+      body > header,
+      body > header .mobile-scroll-row,
+      #pwa-status-bar-shield {
+        background: #08090d !important;
+        border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+      }
+      #pwa-bottom-nav {
+        background: rgba(8, 9, 13, 0.90) !important;
+        border-top-color: rgba(255, 255, 255, 0.07) !important;
+      }
+    }
+    /* Quiet the active top-tab shadow on small phones so text reads cleanly */
+    @media (max-width: 640px) {
+      .tab-btn.active { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important; }
+    }
+    /* Quiet desktop tab row slightly so all 9 tabs sit comfortably with zero right-edge clip */
+    @media (min-width: 1024px) {
+      body > header .tab-btn { padding-left: 0.65rem !important; padding-right: 0.65rem !important; font-size: 0.78rem !important; }
+    }
+    /* Harmonize channel-profile save CTA with DESIGN.md primary emerald-teal */
+    #channel-profile-modal button[onclick*="saveChannelProfile"],
+    #btn-save-channel-profile {
+      background: linear-gradient(135deg, #059669, #0d9488) !important;
+      border-color: rgba(52, 211, 153, 0.35) !important;
+      box-shadow: 0 4px 16px rgba(16, 185, 129, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.20) !important;
+    }
+    /* Step status cards subtle calm border polish */
+    [id^="pipe-step-card-"] {
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+      transition: border-color 180ms ease, background-color 180ms ease;
     }
   </style>
 </head>
@@ -2461,12 +2644,15 @@
   </div>
 
   <!-- Channel Identity Setup / Edit Modal -->
-  <div id="channel-profile-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4" onclick="closeChannelProfileModal()">
-    <div class="w-full max-w-md rounded-2xl border border-indigo-500/40 bg-studio-card shadow-2xl overflow-hidden flex flex-col" onclick="event.stopPropagation()">
-      <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between gap-2 bg-studio-panel">
-        <div>
-          <h3 class="text-sm font-semibold text-white">🏷️ Thiết Lập Tên Kênh TikTok</h3>
-          <p class="text-[11px] text-zinc-400">Giúp nhận diện rõ khi bạn nhân bản nhiều kênh hoặc điều khiển từ iPhone.</p>
+  <div id="channel-profile-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4" onclick="closeChannelProfileModal()">
+    <div class="w-full max-w-md max-h-[calc(100dvh-1rem)] rounded-2xl border border-white/10 bg-studio-card shadow-2xl overflow-y-auto flex flex-col" onclick="event.stopPropagation()">
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2 bg-studio-panel">
+        <div class="flex items-center gap-3 min-w-0">
+          <img src="/static/ui/studio_mark.png" alt="OpenReel Studio" class="w-9 h-9 rounded-xl object-cover border border-amber-300/25 shrink-0" />
+          <div class="min-w-0">
+            <h3 class="text-sm font-semibold text-white truncate">Thiết Lập Kênh TikTok</h3>
+            <p class="text-[11px] text-zinc-400">Nhận diện kênh &amp; biểu tượng màn hình chính iPhone.</p>
+          </div>
         </div>
         <button id="btn-close-cp-modal" type="button" onclick="closeChannelProfileModal()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">Đóng</button>
       </div>
@@ -8884,7 +9070,7 @@
                 </div>
               </div>
             </div>`).join('')
-          : '<div class="col-span-full p-6 text-center text-xs text-zinc-500 border border-dashed border-zinc-800 rounded-xl">Chưa có video thành phẩm trong `05_output/`. Bấm nút Xuất Video MP4 Tự Động ở trên để tạo ngay.</div>';
+          : '<div class="col-span-full studio-empty-vault p-8 flex flex-col items-center justify-center gap-3 text-center rounded-2xl"><img src="/static/ui/empty_studio_reel.png" alt="" class="w-28 h-28 rounded-2xl object-cover opacity-90 shadow-2xl border border-white/10" /><div class="space-y-1"><p class="text-sm font-semibold text-zinc-100">Kho video còn trống</p><p class="text-xs text-zinc-400 max-w-sm">Chưa có video thành phẩm trong <span class="mono">05_output/</span>. Bấm nút Xuất Video Tự Động để bắt đầu bản dựng đầu tiên.</p></div></div>';
         loadOverview();
       } catch (e) {
         toast(e.message, 'error');

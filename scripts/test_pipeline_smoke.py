@@ -2478,7 +2478,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("VlogAe3DPropBadge", tt_src)
         self.assertIn("VlogAeMiHuBrandIntro", tt_src)
         # 4. PWA theme-color sync & MiHu UI option
-        self.assertIn('<meta name="theme-color" content="#09090b" />', html_src)
+        self.assertIn('<meta name="theme-color" content="#08090d" />', html_src)
         self.assertIn('"theme_color": "#09090b"', manifest_src)
         self.assertIn('value="mihu_brand_intro"', html_src)
         self.assertIn("mask-image: linear-gradient(to right, #000 88%, transparent 100%)", html_src)
@@ -3223,6 +3223,39 @@ class PipelineSmokeTests(unittest.TestCase):
         # 3. Per-scene Step 4 progress reporting (not every 10 scenes)
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
         self.assertNotIn("if done == total or done % 10 == 0:", app_src)
+
+    def test_v110_obsidian_studio_ui_and_nanobana_assets(self) -> None:
+        from PIL import Image
+
+        root_dir = SCRIPTS_DIR.parent
+        ui_dir = root_dir / "scripts" / "webapp" / "static" / "ui"
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        design_src = (root_dir / "DESIGN.md").read_text(encoding="utf-8")
+
+        # 1. All 3 Nano Banana 3 studio assets exist and are valid images
+        for fname in ("studio_mark.png", "studio_bg_ambient.jpg", "empty_studio_reel.png"):
+            fp = ui_dir / fname
+            self.assertTrue(fp.is_file(), fname)
+            with Image.open(fp) as im:
+                self.assertGreaterEqual(im.width, 512)
+                self.assertGreaterEqual(im.height, 512)
+
+        # 2. Obsidian Pro-Studio design system & asset references present in index.html and DESIGN.md
+        for tok in (
+            'id="v110-obsidian-studio"',
+            "Plus Jakarta Sans",
+            "JetBrains Mono",
+            "/static/ui/studio_bg_ambient.jpg",
+            "/static/ui/studio_mark.png",
+            "/static/ui/empty_studio_reel.png",
+            "max-h-[calc(100dvh-1rem)]",
+        ):
+            self.assertIn(tok, html_src)
+        self.assertIn("Obsidian Pro-Studio", design_src)
+
+        # 3. Pillow RGBA shadow compositing fix in _render_pwa_icon_png
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn("rgba_im.alpha_composite(shadow_layer)", app_src)
 
 
 if __name__ == "__main__":

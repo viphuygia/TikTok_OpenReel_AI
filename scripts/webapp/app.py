@@ -1819,8 +1819,9 @@ def _render_pwa_icon_png(size: int) -> bytes:
         rgb = np.zeros((size, size, 3), dtype=np.uint8)
         for ch in range(3):
             rgb[:, :, ch] = np.clip(c1[ch] * (1.0 - t) + c2[ch] * t, 0, 255).astype(np.uint8)
-        out_im = Image.fromarray(rgb, mode="RGB")
-        draw = ImageDraw.Draw(out_im)
+        rgba_im = Image.fromarray(rgb, mode="RGB").convert("RGBA")
+        shadow_layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        sdraw = ImageDraw.Draw(shadow_layer)
         label = (info["avatar"] or "OR")[:3].upper()
         f_ratio = 0.34 if len(label) >= 3 else (0.43 if len(label) == 2 else 0.50)
         font_sz = max(20, int(size * f_ratio))
@@ -1838,12 +1839,20 @@ def _render_pwa_icon_png(size: int) -> bytes:
                     pass
         if font is None:
             font = ImageFont.load_default()
-        bbox = draw.textbbox((0, 0), label, font=font)
+        bbox = sdraw.textbbox((0, 0), label, font=font)
         tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
         tx = (size - tw) / 2.0 - bbox[0]
         ty = (size - th) / 2.0 - bbox[1]
-        draw.text((tx, ty + max(1, size * 0.015)), label, fill=(0, 0, 0, 64), font=font)
-        draw.text((tx, ty), label, fill=(255, 255, 255), font=font)
+        sdraw.text((tx, ty + max(1.0, size * 0.018)), label, fill=(0, 0, 0, 72), font=font)
+        try:
+            from PIL import ImageFilter
+            shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(1.0, size * 0.016)))
+        except Exception:
+            pass
+        rgba_im.alpha_composite(shadow_layer)
+        draw = ImageDraw.Draw(rgba_im)
+        draw.text((tx, ty), label, fill=(255, 255, 255, 255), font=font)
+        out_im = rgba_im.convert("RGB")
 
     buf = io.BytesIO()
     out_im.save(buf, format="PNG", optimize=True)
