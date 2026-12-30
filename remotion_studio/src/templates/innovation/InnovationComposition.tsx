@@ -28,7 +28,10 @@ import { LivingVideoClip } from '../../primitives/LivingVideoClip';
 import { StaggeredLayer } from '../../primitives/StaggeredLayer';
 import { cleanShortProps, ShortStickerTrack } from '../../components/ShortVideoStickers';
 import { ProductProofCard } from '../../components/ProductProofCard';
-import { VlogAe3DPropBadge } from '../vlog/VlogAe3DPropBadge';
+import { SharedLottieSticker } from '../../components/SharedLottieSticker';
+import { VlogAeMagazineCover } from '../vlog/VlogAeMagazineCover';
+import { VlogAeSplitCutout } from '../vlog/VlogAeSplitCutout';
+import { VlogAeTypoKineticSub } from '../vlog/VlogAeTypoKineticSub';
 
 loadProjectFonts();
 
@@ -157,7 +160,16 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
     : 0;
   const compareVisible = isBeforeAfter && compareDuration >= Math.ceil(0.8 * fps)
     && frame >= compareStart && frame < compareStart + compareDuration;
-  const pulseVisible = decorated && !hookVisible && Boolean(activeClip?.featurePill)
+  const aeCutouts = React.useMemo(
+    () => (Array.isArray(props.aeCutoutEvents) ? props.aeCutoutEvents : []).filter((e) => e && e.bgSrc && e.fgSrc),
+    [props.aeCutoutEvents],
+  );
+  const aeCutoutActive = aeCutouts.some((e) => {
+    const startF = Math.max(0, Math.round((Number(e.atSec) || 0) * fps));
+    const durF = Math.max(18, Math.round((Number(e.durationSec) || 2.0) * fps));
+    return frame >= startF && frame < startF + durF;
+  });
+  const pulseVisible = decorated && !hookVisible && !aeCutoutActive && Boolean(activeClip?.featurePill)
     && frame < ctaStartFrame && frame - Math.round((activeClip?.startInTimeline ?? 0) * fps) < fps * (rich ? 1.8 : 1.2);
   const hudVisible = isNeon && pulseVisible;
   const brandLabel = (props.floralBadge?.brand || 'TIKTOK SHOP').toUpperCase();
@@ -328,36 +340,74 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
         </div>
       )}
 
+      {/* After-Effects Real AI Cutout Pop-Outs (Magazine Cover & Split Cutout) */}
+      {!props.badgeOnly && !props.transparentBg && !compareVisible && aeCutouts.map((item, idx) => {
+        const startF = Math.max(0, Math.round((Number(item.atSec) || 0) * fps));
+        const durF = Math.max(24, Math.round((Number(item.durationSec) || 2.0) * fps));
+        return (
+          <Sequence key={item.id || `ae-cutout-${idx}`} from={startF} durationInFrames={durF}>
+            <AbsoluteFill style={{ zIndex: 18, pointerEvents: 'none' }}>
+            {item.kind === 'split_cutout' ? (
+              <VlogAeSplitCutout
+                bgSrc={item.bgSrc}
+                fgSrc={item.fgSrc}
+                headline={item.headline}
+                sublabel={item.sublabel || 'SPLIT CUT'}
+                accentColor={item.accentColor || accentCol}
+                secondaryColor={item.secondaryColor || '#38BDF8'}
+                sourceAspect={item.sourceAspect}
+                faceCy={item.faceCy}
+                durationSec={Number(item.durationSec) || 2.0}
+                aspectRatio={props.aspectRatio || '9:16'}
+              />
+            ) : (
+              <VlogAeMagazineCover
+                bgSrc={item.bgSrc}
+                fgSrc={item.fgSrc}
+                headline={item.headline}
+                issueText={item.issueText || 'ISSUE 2026 · HOT'}
+                accentColor={item.accentColor || accentCol}
+                sourceAspect={item.sourceAspect}
+                faceCy={item.faceCy}
+                durationSec={Number(item.durationSec) || 2.0}
+                aspectRatio={props.aspectRatio || '9:16'}
+              />
+            )}
+            </AbsoluteFill>
+          </Sequence>
+        );
+      })}
+
+      {/* AutoSub Typo v2 Mixed-Font Kinetic Typography */}
+      {!props.badgeOnly && !props.transparentBg && !compareVisible && Array.isArray(props.aeTypoEvents) && props.aeTypoEvents.map((item, idx) => {
+        const startF = Math.max(0, Math.round((Number(item.atSec) || 0) * fps));
+        const durF = Math.max(20, Math.round((Number(item.durationSec) || 1.9) * fps));
+        return (
+          <Sequence key={item.id || `ae-typo-${idx}`} from={startF} durationInFrames={durF}>
+            <AbsoluteFill style={{ zIndex: 32, pointerEvents: 'none' }}>
+              <VlogAeTypoKineticSub
+                topText={item.topText}
+                scriptWord={item.scriptWord || ''}
+                bottomLine={item.bottomLine || ''}
+                variant={item.variant || 'stacked_script'}
+                positionPreset={item.positionPreset || (idx % 2 === 0 ? 'upper_right' : 'mid_left')}
+                accentColor={item.accentColor || accentCol}
+                aspectRatio={props.aspectRatio || '9:16'}
+              />
+            </AbsoluteFill>
+          </Sequence>
+        );
+      })}
+
       {decorated && (
         <ShortStickerTrack props={props} hookEndFrame={hookEndFrame} subtitleY={subtitleY} endFrame={ctaStartFrame}
           maxCount={isKoc ? (memeMode ? 5 : rich ? 4 : 2) : isFlashDeal ? (memeMode ? 5 : rich ? 3 : 1) : (memeMode ? 7 : rich ? 5 : 3)} />
       )}
 
       {/* Product Proof Card (USP facts) */}
-      {!props.badgeOnly && !compareVisible && props.productCard?.enabled ? (
+      {!props.badgeOnly && !compareVisible && !aeCutoutActive && props.productCard?.enabled ? (
         <ProductProofCard card={props.productCard} fontHeading={fontHeading} />
       ) : null}
-
-      {/* Three.js 3D Animated Props / Deal Badges */}
-      {!props.badgeOnly && !compareVisible && Array.isArray(props.threeDProps) && props.threeDProps.map((item, idx) => {
-        const startF = Math.max(0, Math.round((Number(item.atSec) || 0) * fps));
-        const durF = Math.max(24, Math.round((Number(item.durationSec) || 2.4) * fps));
-        return (
-          <Sequence key={item.id || `3d-prop-${idx}`} from={startF} durationInFrames={durF} layout="none">
-            <VlogAe3DPropBadge
-              modelId={item.modelId || 'deal_bag_3d'}
-              label={item.label || ''}
-              sublabel={item.sublabel || '3D FX'}
-              position={item.position || (idx % 2 === 0 ? 'top-right' : 'top-left')}
-              accentColor={item.accentColor || '#FACC15'}
-              secondaryColor={item.secondaryColor || '#38BDF8'}
-              externalModelImgSrc={item.externalModelImgSrc || ''}
-              durationSec={Number(item.durationSec) || 2.4}
-              aspectRatio={props.aspectRatio || '9:16'}
-            />
-          </Sequence>
-        );
-      })}
 
       {/* 3. Spotlight Kinetic Hook Card with Motion-Blur Trail & Evolving SVG Swoosh */}
       {props.floralBadge?.enabled && (
@@ -563,6 +613,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
 
       {/* 6. Semantic Karaoke Subtitles (Stable Line Geometry) */}
       {!props.badgeOnly && (
+        <AbsoluteFill style={{ zIndex: 40, pointerEvents: 'none' }}>
         <KineticKaraoke
           words={props.words || []}
           subtitleY={subtitleY}
@@ -573,6 +624,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
           subtitleLang={props.subtitleLang}
           enSubtitles={props.enSubtitles}
         />
+        </AbsoluteFill>
       )}
 
       {/* 7. Bottom TikTok Shop CTA Pill */}
@@ -618,28 +670,96 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
         );
       })() : null}
 
-      {!props.badgeOnly && (isFlashDeal || ctaLabel) && (
+      {!props.badgeOnly && isFlashDeal && (
         <Sequence from={ctaStartFrame} durationInFrames={ctaDurationFrames}>
           <div style={{position: 'absolute', bottom: width > height ? '24%' : '13%',
-            left: '6%', right: isNeon ? '14%' : '13%', textAlign: isNeon ? 'right' : isBeforeAfter ? 'center' : 'left',
+            left: '6%', right: '13%', textAlign: 'left',
             pointerEvents: 'none'}}>
-            <AsymmetricBox totalFrames={ctaDurationFrames} enterOffsetY={isFlashDeal ? 30 : 10}>
+            <AsymmetricBox totalFrames={ctaDurationFrames} enterOffsetY={30}>
               <div
                 style={{
-                  display: isFlashDeal || isMagazine ? 'block' : 'inline-block', maxWidth: '100%', boxSizing: 'border-box',
-                  padding: isFlashDeal ? '18px 28px' : '10px 18px',
-                  background: isFlashDeal ? '#9F1818' : isMagazine || isKoc ? '#FFF4E8' : '#111827E8',
-                  borderLeft: isNeon ? undefined : '5px solid ' + accentCol, borderRadius: isKoc ? 14 : 4,
-                  boxShadow: isNeon ? '0 0 14px #A855F7AA' : undefined,
-                  fontFamily: isMagazine ? 'Georgia, serif' : fontHeading, fontWeight: 800,
-                  fontSize: isFlashDeal ? 37 : 28, lineHeight: 1.14,
-                  color: isFlashDeal ? '#FFF2BE' : isMagazine || isKoc ? '#272117' : '#FFFFFF',
+                  display: 'block', maxWidth: '100%', boxSizing: 'border-box',
+                  padding: '18px 28px',
+                  background: '#9F1818',
+                  borderLeft: '5px solid ' + accentCol, borderRadius: 4,
+                  fontFamily: fontHeading, fontWeight: 800,
+                  fontSize: 37, lineHeight: 1.14,
+                  color: '#FFF2BE',
                 }}
               >
-                {isFlashDeal ? props.flashOffer || 'Xem sản phẩm' : ctaLabel}
+                {props.flashOffer || 'Xem sản phẩm'}
               </div>
             </AsymmetricBox>
           </div>
+        </Sequence>
+      )}
+
+      {/* Animated Pointing Cart CTA (bottom-left bouncing cart + pointing finger) */}
+      {!props.badgeOnly && !isFlashDeal && (
+        <Sequence from={ctaStartFrame} durationInFrames={ctaDurationFrames}>
+          {(() => {
+            const localF = Math.max(0, frame - ctaStartFrame);
+            const popIn = spring({ frame: localF, fps, config: { damping: 12, stiffness: 190, mass: 0.72 } });
+            const bounceY = -Math.abs(Math.sin((localF / fps) * Math.PI * 3.0)) * 12;
+            const labelText = ctaLabel || 'Chốt Đơn Giỏ Hàng Góc Trái';
+            return (
+              <div
+                style={{
+                  position: 'absolute',
+                  bottom: width > height ? '18%' : '10.5%',
+                  left: 36,
+                  zIndex: 46,
+                  pointerEvents: 'none',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  gap: 6,
+                  transform: `scale(${Math.min(1.06, popIn).toFixed(4)})`,
+                  transformOrigin: 'left bottom',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    background: isMagazine || isKoc
+                      ? 'linear-gradient(135deg, #FFF7ED 0%, #FFEDD5 100%)'
+                      : 'linear-gradient(135deg, #DC2626 0%, #EA580C 100%)',
+                    border: `3px solid ${accentCol}`,
+                    borderRadius: 999,
+                    padding: '10px 22px 10px 14px',
+                    boxShadow: '0 12px 30px rgba(0,0,0,0.58), 0 0 22px rgba(250,204,21,0.38)',
+                    transform: `translateY(${bounceY.toFixed(1)}px)`,
+                  }}
+                >
+                  <SharedLottieSticker stem="1f6d2" size={56} startFrame={0} />
+                  <span
+                    style={{
+                      fontFamily: isMagazine ? 'Georgia, serif' : `'${fontHeading}', 'Montserrat Black', sans-serif`,
+                      fontWeight: 900,
+                      fontSize: width > height ? 26 : 30,
+                      color: isMagazine || isKoc ? '#272117' : '#FFFFFF',
+                      textShadow: isMagazine || isKoc ? 'none' : '0 2px 6px rgba(0,0,0,0.72)',
+                      whiteSpace: 'nowrap',
+                      letterSpacing: 0.2,
+                    }}
+                  >
+                    {labelText}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    marginLeft: 26,
+                    transform: `translateY(${(bounceY * 1.15).toFixed(1)}px)`,
+                    filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.62))',
+                  }}
+                >
+                  <SharedLottieSticker stem="1f447" size={58} startFrame={0} />
+                </div>
+              </div>
+            );
+          })()}
         </Sequence>
       )}
 

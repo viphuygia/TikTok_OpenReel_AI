@@ -132,6 +132,34 @@ export type ProductProofCardSpec = {
   accentColor?: string;
 };
 
+export type ShortAeCutoutEventSpec = {
+  id?: string;
+  kind: 'magazine_cover' | 'split_cutout';
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  sublabel?: string;
+  issueText?: string;
+  accentColor?: string;
+  secondaryColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  atSec: number;
+  durationSec: number;
+};
+
+export type ShortAeTypoEventSpec = {
+  id?: string;
+  topText: string;
+  scriptWord?: string;
+  bottomLine?: string;
+  variant?: 'stacked_script' | 'script_editorial' | 'minimal_pop';
+  positionPreset?: 'upper_right' | 'mid_left' | 'upper_left' | 'mid_right' | 'top_center';
+  accentColor?: string;
+  atSec: number;
+  durationSec: number;
+};
+
 export type TikTokVideoProps = {
   title?: string;
   disclaimerText?: string;
@@ -193,6 +221,8 @@ export type TikTokVideoProps = {
     teaserText?: string;
     durationSec?: number;
   };
+  aeCutoutEvents?: ShortAeCutoutEventSpec[];
+  aeTypoEvents?: ShortAeTypoEventSpec[];
   threeDProps?: Array<{
     id?: string;
     modelId: string;

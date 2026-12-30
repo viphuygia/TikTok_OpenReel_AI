@@ -2955,9 +2955,9 @@ class PipelineSmokeTests(unittest.TestCase):
         rr_src = (SCRIPTS_DIR / "remotion_renderer.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
 
-        # 1. InnovationComposition renders ProductProofCard, VlogAe3DPropBadge, and treats 'meme' as rich
+        # 1. InnovationComposition renders ProductProofCard, treats 'meme' as rich, and NO 3D badge (disabled in v105)
         self.assertIn("ProductProofCard", inn_src)
-        self.assertIn("VlogAe3DPropBadge", inn_src)
+        self.assertNotIn("VlogAe3DPropBadge", inn_src)
         self.assertIn("props.stickerDensity === 'rich' || props.stickerDensity === 'meme'", inn_src)
         self.assertIn("light_leak_warm.mp4", inn_src)
 
@@ -2984,6 +2984,56 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("proof_usps", app_src)
         self.assertIn("hook_badge_text", app_src)
         self.assertIn("1.1s-1.9s", app_src)
+
+    def test_v105_short_ae_cutout_typo_cart_pointer_and_no_3d(self) -> None:
+        import remotion_renderer as _rr
+
+        root_dir = SCRIPTS_DIR.parent
+        inn_src = (
+            root_dir / "remotion_studio" / "src" / "templates" / "innovation" / "InnovationComposition.tsx"
+        ).read_text(encoding="utf-8")
+        types_src = (root_dir / "remotion_studio" / "src" / "types.ts").read_text(encoding="utf-8")
+        rr_src = (SCRIPTS_DIR / "remotion_renderer.py").read_text(encoding="utf-8")
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+
+        # 1. No Three.js 3D prop badge in InnovationComposition; default enable_3d_props=False
+        self.assertNotIn("VlogAe3DPropBadge", inn_src)
+        self.assertIn('ov.get("enable_3d_props", False)', rr_src)
+
+        # 2. AE Cutouts + AutoSub Typo v2 wired across types, template, renderer
+        self.assertIn("aeCutoutEvents", types_src)
+        self.assertIn("aeTypoEvents", types_src)
+        self.assertIn("VlogAeMagazineCover", inn_src)
+        self.assertIn("VlogAeSplitCutout", inn_src)
+        self.assertIn("VlogAeTypoKineticSub", inn_src)
+        self.assertIn("def _build_short_ae_cutout_events(", rr_src)
+        self.assertIn("def _build_short_ae_typo_events(", rr_src)
+
+        # 3. Animated pointing Cart CTA with relative startFrame={0} inside Sequence
+        self.assertIn("Chốt Đơn Giỏ Hàng Góc Trái", inn_src)
+        self.assertIn('<SharedLottieSticker stem="1f6d2" size={56} startFrame={0} />', inn_src)
+        self.assertIn('<SharedLottieSticker stem="1f447" size={58} startFrame={0} />', inn_src)
+
+        # 4. AI Director sticker_moments prompt + resolver
+        self.assertIn("sticker_moments", app_src)
+        self.assertIn("sticker_moments", rr_src)
+        self.assertEqual(
+            _rr._resolve_short_director_sticker_src({"emoji": "🔥", "mood": "hot"}),
+            "assets/animated_stickers/1f525.webp",
+        )
+        typo_evs = _rr._build_short_ae_typo_events(
+            [{"word": "Tóc", "start": 10.5}, {"word": "mượt", "start": 10.8}, {"word": "rõ", "start": 11.1}, {"word": "rệt", "start": 11.4}],
+            {"brand": "PANTENE", "product_line": "Miracles"},
+            24.0,
+            [{"atSec": 6.0, "durationSec": 2.0}, {"atSec": 14.8, "durationSec": 2.0}],
+            proof_card={"enabled": True, "startSec": 8.6, "endSec": 11.8},
+        )
+        self.assertEqual(len(typo_evs), 2)
+        for ev in typo_evs:
+            # Must avoid AE cutout windows [5.65..8.35] and [14.45..17.15]
+            st, en = ev["atSec"], ev["atSec"] + ev["durationSec"]
+            self.assertTrue(en <= 6.0 or st >= 8.0)
+            self.assertTrue(en <= 14.8 or st >= 16.8)
 
 
 if __name__ == "__main__":

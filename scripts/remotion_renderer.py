@@ -578,6 +578,285 @@ def _build_product_proof_card(
     }
 
 
+def _short_ae_clean_headline(raw: str, fallback: str, max_len: int = 16) -> str:
+    txt = re.sub(r"[^\w\sÀ-ỹà-ỹ0-9%+\-!]", " ", str(raw or "")).strip()
+    txt = re.sub(r"\s+", " ", txt)
+    if not txt:
+        return fallback
+    words = txt.split()
+    out = ""
+    for w in words:
+        cand = f"{out} {w}".strip()
+        if out and len(cand) > max_len:
+            break
+        out = cand
+    return (out or fallback).upper()
+
+
+def _build_short_ae_cutout_events(
+    clip_items: list[dict[str, Any]],
+    callouts: list[dict[str, Any]],
+    brand_brief: dict[str, Any] | None,
+    total_duration: float,
+    *,
+    is_story_or_vlog: bool = False,
+    banned_list: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Generate up to 2 real IS-Net AI cutout AE moments (magazine_cover + split_cutout) for short videos."""
+    if not clip_items or total_duration < 11.0:
+        return []
+    try:
+        import numpy as np
+        from PIL import Image
+        import ae_motion_fx
+        import sticker_background
+    except Exception:
+        return []
+
+    out_dir = DIR_REMOTION_WS / "ae_short"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old_f in out_dir.glob("ae_short_*"):
+        old_f.unlink(missing_ok=True)
+
+    brief = brand_brief if isinstance(brand_brief, dict) else {}
+    brand_raw = str(brief.get("brand") or "").strip()
+    prod_raw = str(brief.get("product_line") or brief.get("product_name") or "").strip()
+    mid_callouts = [
+        c for c in (callouts or [])
+        if isinstance(c, dict) and str(c.get("id") or "").startswith("callout_mid_")
+    ]
+
+    def _callout_text(co: dict[str, Any]) -> str:
+        parts = []
+        for ln in co.get("lines") or []:
+            for tk in ln.get("tokens") or []:
+                t = str(tk.get("text") or "").strip()
+                if t:
+                    parts.append(t)
+        return " ".join(parts).strip()
+
+    def _sanitize_hl(val: str, fb: str) -> str:
+        cleaned = _short_ae_clean_headline(val, fb, max_len=16)
+        if banned_list:
+            cleaned = _style_dna_mod.sanitize_banned_text(cleaned, banned_words=banned_list).strip() or fb
+        return cleaned
+
+    hl_mag = _sanitize_hl(
+        (brand_raw if (brand_raw and not is_story_or_vlog) else "")
+        or (_callout_text(mid_callouts[0]) if mid_callouts else ""),
+        "CỰC PHẨM" if not is_story_or_vlog else "ICONIC",
+    )
+    hl_split = _sanitize_hl(
+        (_callout_text(mid_callouts[1]) if len(mid_callouts) > 1 else "")
+        or (prod_raw if (prod_raw and not is_story_or_vlog) else "")
+        or (_callout_text(mid_callouts[0]) if mid_callouts else ""),
+        "CHỐT NGAY!" if not is_story_or_vlog else "CỰC CHÁY!",
+    )
+
+    slots = [
+        ("magazine_cover", round(min(max(4.4, total_duration * 0.25), total_duration - 6.8), 2), 2.0, hl_mag, "#FACC15", "#38BDF8"),
+        ("split_cutout", round(min(max(total_duration * 0.62, 10.5), total_duration - 5.8), 2), 2.0, hl_split, "#FDE047", "#38BDF8"),
+    ]
+    events: list[dict[str, Any]] = []
+    for idx, (kind, target_t, dur_s, headline, accent, secondary) in enumerate(slots):
+        if any(abs(target_t - float(ev["atSec"])) < 4.0 for ev in events):
+            continue
+        # Find the clip covering target_t (or closest clip >= 0.8s)
+        chosen = None
+        for cl in clip_items:
+            st = float(cl.get("startInTimeline") or 0.0)
+            du = float(cl.get("duration") or 0.0)
+            if st <= target_t <= st + du and du >= 0.6:
+                chosen = cl
+                break
+        if chosen is None:
+            chosen = min(
+                clip_items,
+                key=lambda cl: abs((float(cl.get("startInTimeline") or 0.0) + float(cl.get("duration") or 0.0) * 0.5) - target_t),
+            )
+        src_name = Path(str(chosen.get("src") or "")).name
+        abs_clip = DIR_CLIPS / src_name
+        if not abs_clip.is_file():
+            continue
+        cl_dur = max(0.5, float(chosen.get("duration") or 1.5))
+        sample_candidates = [
+            round(min(max(0.15, target_t - float(chosen.get("startInTimeline") or 0.0)), max(0.15, cl_dur - 0.15)), 2),
+            round(cl_dur * 0.5, 2),
+            round(cl_dur * 0.25, 2),
+        ]
+        bg_name = f"ae_short_{idx}_{kind}_bg.jpg"
+        fg_name = f"ae_short_{idx}_{kind}_fg.png"
+        accepted = False
+        src_aspect = 0.5625
+        face_cy = 48.0
+        for s_t in sample_candidates:
+            rgb = ae_motion_fx._read_video_frame_rgb(str(abs_clip), s_t, max_dim=1080)
+            if rgb is None or rgb.size == 0:
+                continue
+            h, w = rgb.shape[:2]
+            src_aspect = round(float(w) / float(max(1, h)), 4)
+            pil_in = Image.fromarray(rgb, mode="RGB").convert("RGBA")
+            try:
+                fg_rgba, _info = sticker_background.cutout(pil_in, mode="ai")
+            except Exception:
+                continue
+            alpha_arr = np.asarray(fg_rgba.getchannel("A"), dtype=np.uint8)
+            fg_ratio = float(np.mean(alpha_arr > 127))
+            if not (0.06 <= fg_ratio <= 0.78):
+                continue
+            Image.fromarray(rgb, mode="RGB").save(out_dir / bg_name, quality=92)
+            fg_rgba.save(out_dir / fg_name, optimize=True)
+            try:
+                yfaces = ae_motion_fx._detect_faces_yunet(rgb, score_thresh=0.6)
+                if yfaces:
+                    largest_f = max(yfaces, key=lambda f: float(f[2]) * float(f[3]))
+                    face_cy = round(min(92.0, max(12.0, ((float(largest_f[1]) + float(largest_f[3]) * 0.5) / float(max(1, h))) * 100.0)), 1)
+                else:
+                    face_cy = 52.0
+            except Exception:
+                face_cy = 52.0
+            accepted = True
+            break
+        if accepted:
+            issue_label = (f"{brand_raw.upper()} · 2026" if (brand_raw and not is_story_or_vlog) else "ISSUE 2026 · HOT")[:24]
+            events.append({
+                "id": f"short_ae_{idx}_{kind}",
+                "kind": kind,
+                "bgSrc": f"workspace/ae_short/{bg_name}",
+                "fgSrc": f"workspace/ae_short/{fg_name}",
+                "headline": headline,
+                "issueText": issue_label,
+                "sublabel": "REVIEW HOT" if not is_story_or_vlog else "TWIST",
+                "accentColor": accent,
+                "secondaryColor": secondary,
+                "sourceAspect": src_aspect,
+                "faceCy": face_cy,
+                "atSec": target_t,
+                "durationSec": dur_s,
+            })
+    return events
+
+
+def _build_short_ae_typo_events(
+    words: list[dict[str, Any]],
+    brand_brief: dict[str, Any] | None,
+    total_duration: float,
+    ae_cutout_events: list[dict[str, Any]],
+    *,
+    proof_card: dict[str, Any] | None = None,
+    is_story_or_vlog: bool = False,
+    banned_list: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Build 2 AutoSub Typo v2 mixed-font bursts avoiding Hook (0-4s), CTA (last 3.8s), AE cutouts, and proof card."""
+    if total_duration < 12.0:
+        return []
+    blocked: list[tuple[float, float]] = [(0.0, 4.1), (max(4.1, total_duration - 3.9), total_duration + 1.0)]
+    for ev in ae_cutout_events or []:
+        st = float(ev.get("atSec") or 0.0)
+        du = float(ev.get("durationSec") or 2.0)
+        blocked.append((st - 0.35, st + du + 0.35))
+    if isinstance(proof_card, dict) and proof_card.get("enabled"):
+        blocked.append((float(proof_card.get("startSec") or 0.0) - 0.3, float(proof_card.get("endSec") or 0.0) + 0.3))
+
+    def _is_free(st: float, dur: float = 1.85) -> bool:
+        en = st + dur
+        return all(en <= b0 or st >= b1 for (b0, b1) in blocked)
+
+    def _phrase_at(t_sec: float) -> tuple[str, str]:
+        win = [str(w.get("word") or "").strip() for w in (words or []) if t_sec - 0.2 <= float(w.get("start") or 0.0) <= t_sec + 2.1]
+        win = [re.sub(r"[^\wÀ-ỹà-ỹ0-9%+\-]", "", x) for x in win if x]
+        win = [x for x in win if x]
+        if len(win) >= 4:
+            return " ".join(win[:2]).upper(), " ".join(win[2:4]).lower()
+        if len(win) >= 2:
+            return win[0].upper(), " ".join(win[1:]).lower()
+        return ("", "")
+
+    brief = brand_brief if isinstance(brand_brief, dict) else {}
+    prod_fb = str(brief.get("product_line") or brief.get("brand") or "").strip()
+    fallbacks = (
+        [("ĐỈNH CHÓP", "coi tới cuối"), ("KHÔNG THỂ", "bỏ qua")]
+        if is_story_or_vlog
+        else [(f"XỊN TỚI", prod_fb.lower()[:12] if prod_fb else "bất ngờ"), ("CHẤT LƯỢNG", "thấy rõ luôn")]
+    )
+    presets = [
+        ("upper_right", "stacked_script", "#FACC15", 0.44),
+        ("mid_left", "script_editorial", "#38BDF8", 0.75),
+    ]
+    out: list[dict[str, Any]] = []
+    for idx, (pos_preset, variant, accent, frac) in enumerate(presets):
+        ideal = max(4.2, min(total_duration - 5.8, total_duration * frac))
+        cand_t = None
+        for delta in (0.0, -0.8, 0.8, -1.6, 1.6, -2.5, 2.5, -3.5, 3.5, -4.5, 4.5, 5.5, -5.5):
+            t = round(ideal + delta, 2)
+            if 4.15 <= t <= total_duration - 5.6 and _is_free(t, 1.8):
+                cand_t = t
+                break
+        if cand_t is None:
+            continue
+        top_t, script_t = _phrase_at(cand_t)
+        if not top_t or not script_t:
+            top_t, script_t = fallbacks[idx % len(fallbacks)]
+        if banned_list:
+            top_t = _style_dna_mod.sanitize_banned_text(top_t, banned_words=banned_list).strip() or fallbacks[idx % len(fallbacks)][0]
+            script_t = _style_dna_mod.sanitize_banned_text(script_t, banned_words=banned_list).strip() or fallbacks[idx % len(fallbacks)][1]
+        out.append({
+            "id": f"short_typo_{idx}",
+            "topText": top_t[:18],
+            "scriptWord": script_t[:18],
+            "variant": variant,
+            "positionPreset": pos_preset,
+            "accentColor": accent,
+            "atSec": cand_t,
+            "durationSec": 1.8,
+        })
+        blocked.append((cand_t - 0.3, cand_t + 2.1))
+    return out
+
+
+_SHORT_DIRECTOR_EMOJI_WEBP = {
+    "🔥": "assets/animated_stickers/1f525.webp",
+    "🤩": "assets/animated_stickers/1f929.webp",
+    "😍": "assets/animated_stickers/1f929.webp",
+    "😮": "assets/animated_stickers/1f62e.webp",
+    "😱": "assets/animated_stickers/1f62e.webp",
+    "😲": "assets/animated_stickers/1f62e.webp",
+    "💯": "assets/animated_stickers/1f4af.webp",
+    "🎉": "assets/animated_stickers/1f389.webp",
+    "👍": "assets/animated_stickers/1f44d.webp",
+    "✨": "assets/animated_stickers/1f389.webp",
+    "🛒": "assets/animated_stickers/1f6d2.webp",
+    "👇": "assets/animated_stickers/1f447.webp",
+    "😂": "assets/animated_stickers/1f602.webp",
+    "🤣": "assets/animated_stickers/1f602.webp",
+    "⚡": "assets/animated_stickers/1f525.webp",
+    "💎": "assets/animated_stickers/1f4af.webp",
+    "❤️": "assets/animated_stickers/1f929.webp",
+    "💔": "assets/animated_stickers/1f62e.webp",
+    "🚨": "assets/animated_stickers/1f525.webp",
+}
+
+
+def _resolve_short_director_sticker_src(item: dict[str, Any]) -> str:
+    em = str(item.get("emoji") or "").strip()
+    if em in _SHORT_DIRECTOR_EMOJI_WEBP and (ROOT_DIR / _SHORT_DIRECTOR_EMOJI_WEBP[em]).is_file():
+        return _SHORT_DIRECTOR_EMOJI_WEBP[em]
+    mood = f"{em} {item.get('mood') or ''} {item.get('label') or ''}".lower()
+    if any(k in mood for k in ("fire", "hot", "cháy", "nóng", "cảnh báo", "warn", "gấp")):
+        return "assets/animated_stickers/1f525.webp"
+    if any(k in mood for k in ("wow", "star", "đỉnh", "xịn", "mê", "mượt", "đẹp")):
+        return "assets/animated_stickers/1f929.webp"
+    if any(k in mood for k in ("shock", "bất ngờ", "ngỡ", "hết hồn", "plot")):
+        return "assets/animated_stickers/1f62e.webp"
+    if any(k in mood for k in ("100", "perfect", "chuẩn", "thật", "verify")):
+        return "assets/animated_stickers/1f4af.webp"
+    if any(k in mood for k in ("party", "chốt", "vui", "yay")):
+        return "assets/animated_stickers/1f389.webp"
+    if any(k in mood for k in ("like", "good", "tốt", "ok", "duyệt")):
+        return "assets/animated_stickers/1f44d.webp"
+    return ""
+
+
 def _enrich_short_sticker_events(
     words: list[dict[str, Any]],
     existing_events: list[dict[str, Any]] | None,
@@ -1219,7 +1498,7 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
                     ),
                 ]
             }
-            if sticker_density != "off" and bool(ov.get("enable_3d_props", True))
+            if sticker_density != "off" and bool(ov.get("enable_3d_props", False))
             else {}
         ),
         "selectedScriptId": selected_meta["selected_id"],
@@ -1268,6 +1547,64 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
         ai_proof_usps=_dir_proof_usps if isinstance(_dir_proof_usps, list) else None,
         ai_proof_badge=_dir_proof_badge,
     )
+    if render_engine == "remotion_innovation" and sticker_density != "off" and not bool(ov.get("disable_ae_cutouts")):
+        _ae_cutouts = _build_short_ae_cutout_events(
+            clip_items,
+            callouts,
+            brand_brief,
+            float(total_duration),
+            is_story_or_vlog=is_story_or_vlog,
+            banned_list=banned_list,
+        )
+        props["aeCutoutEvents"] = _ae_cutouts
+        # Shift ProductProofCard cleanly out of AE cutout windows if needed
+        if _ae_cutouts and isinstance(props.get("productCard"), dict) and props["productCard"].get("enabled"):
+            _pc = props["productCard"]
+            _pc_st = float(_pc.get("startSec") or 0.0)
+            _pc_dur = max(2.2, float(_pc.get("endSec") or 0.0) - _pc_st)
+            for _ev in _ae_cutouts:
+                _ev_st = float(_ev.get("atSec") or 0.0)
+                _ev_en = _ev_st + float(_ev.get("durationSec") or 2.0)
+                if not (_pc_st + _pc_dur <= _ev_st - 0.3 or _pc_st >= _ev_en + 0.3):
+                    _shifted = round(_ev_en + 0.55, 2)
+                    if _shifted + _pc_dur <= total_duration - 3.9:
+                        _pc["startSec"] = _shifted
+                        _pc["endSec"] = round(_shifted + _pc_dur, 2)
+        if _ae_cutouts and sfx_level != "off":
+            for _ai, _ev in enumerate(_ae_cutouts):
+                _ae_sfx = (
+                    sfx_map.get("sfx_camera_shutter.wav")
+                    if _ev.get("kind") == "magazine_cover"
+                    else (sfx_map.get("sfx_whoosh_impact.wav") or sfx_map.get("sfx_dramatic_boom.wav"))
+                )
+                if _ae_sfx:
+                    props["sfxEvents"].append({
+                        "id": f"sfx_ae_cutout_{_ai}",
+                        "src": _ae_sfx,
+                        "start": max(0.2, round(float(_ev["atSec"]), 2)),
+                        "duration": 0.65,
+                        "volume": 0.38 if sfx_level != "subtle" else 0.28,
+                    })
+        props["aeTypoEvents"] = _build_short_ae_typo_events(
+            words,
+            brand_brief,
+            float(total_duration),
+            _ae_cutouts,
+            proof_card=props.get("productCard"),
+            is_story_or_vlog=is_story_or_vlog,
+            banned_list=banned_list,
+        )
+        if props["aeTypoEvents"] and sfx_level != "off":
+            _typo_sfx = sfx_map.get("sfx_bubble_pop.wav") or sfx_map.get("sfx_pop.wav")
+            if _typo_sfx:
+                for _ti, _tv in enumerate(props["aeTypoEvents"]):
+                    props["sfxEvents"].append({
+                        "id": f"sfx_ae_typo_{_ti}",
+                        "src": _typo_sfx,
+                        "start": max(0.2, round(float(_tv["atSec"]), 2)),
+                        "duration": 0.45,
+                        "volume": 0.24,
+                    })
     if banned_list:
         props["title"] = _style_dna_mod.sanitize_banned_text(props["title"], banned_words=banned_list) or ("Vlog Story" if is_story_or_vlog else "TikTok Shop Review")
         if isinstance(props.get("floralBadge"), dict):
@@ -1323,24 +1660,76 @@ def _save_video_props(props, ov, words, total_duration, sticker_density, render_
                                 reaction_library(mode),[],{},str(ov.get("content_vibe") or ""))
         r_events = [{k:c[k] for k in ("reactionSrc","motion","position","at_sec","duration_sec")}
                     for c in events if c.get("reactionSrc")]
+        ae_windows = [
+            (float(e.get("atSec") or 0.0) - 0.25, float(e.get("atSec") or 0.0) + float(e.get("durationSec") or 2.0) + 0.25)
+            for e in (props.get("aeCutoutEvents") or [])
+            if isinstance(e, dict)
+        ]
+
+        def _in_ae_window(t_val: float) -> bool:
+            return any(a <= t_val <= b for (a, b) in ae_windows)
+
+        # AI Director sticker_moments (preferred over generic fallback)
+        dir_moments = []
+        if FILE_DIRECTOR_PLAN.exists():
+            try:
+                _dp = json.loads(FILE_DIRECTOR_PLAN.read_text(encoding="utf-8-sig"))
+                if isinstance(_dp.get("sticker_moments"), list):
+                    dir_moments = _dp["sticker_moments"]
+            except Exception:
+                pass
+        if dir_moments:
+            _ai_picked: list[dict[str, Any]] = []
+            _ai_ts: list[float] = []
+            _motions = ("pop_bounce", "stamp_slam", "spring_peek")
+            for _mi, _m in enumerate(dir_moments):
+                if not isinstance(_m, dict):
+                    continue
+                _mt = float(_m.get("at_sec") if _m.get("at_sec") is not None else (_m.get("startTime") or 0.0))
+                if not (4.0 <= _mt <= max(4.2, total_duration - 3.6)):
+                    continue
+                if _in_ae_window(_mt) or any(abs(_mt - _et) < 1.9 for _et in _ai_ts):
+                    continue
+                _src = _resolve_short_director_sticker_src(_m)
+                if not _src:
+                    continue
+                _pos = str(_m.get("position") or ("top-right" if _mi % 2 == 0 else "top-left"))
+                if _pos not in ("top-left", "top-right"):
+                    _pos = "top-right" if _mi % 2 == 0 else "top-left"
+                _ai_picked.append({
+                    "reactionSrc": _src,
+                    "motion": _motions[_mi % len(_motions)],
+                    "position": _pos,
+                    "at_sec": round(_mt, 2),
+                    "duration_sec": min(2.0, max(1.3, float(_m.get("duration_sec") or 1.75))),
+                })
+                _ai_ts.append(_mt)
+                if len(_ai_picked) >= 5:
+                    break
+            if _ai_picked:
+                r_events = _ai_picked + [e for e in r_events if not _in_ae_window(float(e.get("at_sec") or 0.0)) and all(abs(float(e.get("at_sec") or 0.0) - _et) >= 2.2 for _et in _ai_ts)]
+                r_events = sorted(r_events, key=lambda e: float(e.get("at_sec") or 0.0))[:5]
+        else:
+            r_events = [e for e in r_events if not _in_ae_window(float(e.get("at_sec") or 0.0))]
+
         if sticker_density in ("rich", "meme") and len(r_events) < 3 and total_duration >= 10.0:
             _fallback_pool = [
                 ("assets/animated_stickers/1f525.webp", "pop_bounce", "top-right"),
                 ("assets/animated_stickers/1f929.webp", "stamp_slam", "top-left"),
                 ("assets/animated_stickers/1f62e.webp", "spring_peek", "top-right"),
                 ("assets/animated_stickers/1f4af.webp", "pop_bounce", "top-left"),
+                ("assets/animated_stickers/1f389.webp", "stamp_slam", "top-right"),
             ]
-            _desired = min(4, max(3, int(total_duration // 7)))
+            _desired = min(4, max(3, int(total_duration // 6.5)))
             _existing_ts = [float(e.get("at_sec") or 0.0) for e in r_events]
             _used_srcs = {str(e.get("reactionSrc") or "") for e in r_events}
-            _start_w = min(4.2, total_duration * 0.20)
-            _end_w = max(_start_w + 2.0, total_duration - 3.6)
-            _step = (_end_w - _start_w) / max(1, _desired)
-            for _fi in range(_desired):
+            _start_w = min(4.2, total_duration * 0.19)
+            _end_w = max(_start_w + 2.0, total_duration - 3.7)
+            for _fi in range(16):
                 if len(r_events) >= _desired:
                     break
-                _cand_t = round(_start_w + _step * (_fi + 0.35), 2)
-                if any(abs(_cand_t - _et) < 2.2 for _et in _existing_ts):
+                _cand_t = round(_start_w + (_end_w - _start_w) * ((_fi + 0.35) / 16.0), 2)
+                if _in_ae_window(_cand_t) or any(abs(_cand_t - _et) < 2.2 for _et in _existing_ts):
                     continue
                 _pick = next((x for x in _fallback_pool if x[0] not in _used_srcs), _fallback_pool[_fi % len(_fallback_pool)])
                 r_events.append({
