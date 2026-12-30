@@ -3019,7 +3019,7 @@ class PipelineSmokeTests(unittest.TestCase):
         # 3. Animated pointing Cart CTA with relative startFrame={0} inside Sequence
         self.assertIn("Chốt Đơn Giỏ Hàng Góc Trái", inn_src)
         self.assertIn('<SharedLottieSticker stem="1f6d2" size={64} startFrame={0} />', inn_src)
-        self.assertIn('<SharedLottieSticker stem="1f447" size={64} startFrame={0} />', inn_src)
+        self.assertIn('<SharedLottieSticker stem="1f447" size={54} startFrame={0} />', inn_src)
 
         # 4. AI Director sticker_moments prompt + resolver
         self.assertIn("sticker_moments", app_src)
@@ -3071,7 +3071,8 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("variant={isFlashDeal ? 'accent_band' : 'clean_stroke'}", inn_src)
         self.assertIn("hasMidCallouts", inn_src)
         self.assertIn("proofCardActive", inn_src)
-        self.assertIn("bottom: width > height ? '18%' : '18.5%'", inn_src)
+        self.assertIn("bottom: width > height ? '16%' : '16.5%'", inn_src)
+        self.assertIn("Math.min(subtitleY, 0.65)", inn_src)
         self.assertIn("fontSize: width > height ? 30 : 36", inn_src)
 
         # 2. Compact frosted-glass ProductProofCard & sticker anti-collision

@@ -719,7 +719,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
         <AbsoluteFill style={{ zIndex: 40, pointerEvents: 'none' }}>
         <KineticKaraoke
           words={props.words || []}
-          subtitleY={subtitleY}
+          subtitleY={(!isFlashDeal && frame >= ctaStartFrame && width <= height) ? Math.min(subtitleY, 0.65) : subtitleY}
           activeColor={accentCol}
           pillColor={isNeon ? '#581C87' : isFlashDeal ? '#991B1B' : '#18181B'}
           variant={isFlashDeal ? 'accent_band' : 'clean_stroke'}
@@ -797,27 +797,28 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
         </Sequence>
       )}
 
-      {/* Animated Pointing Cart CTA (bottom-left bouncing cart + pointing finger) */}
+      {/* Unified Animated Pointing Cart CTA (single cohesive lockup: pill + notch + circular hand badge) */}
       {!props.badgeOnly && !isFlashDeal && (
         <Sequence from={ctaStartFrame} durationInFrames={ctaDurationFrames}>
           {(() => {
             const localF = Math.max(0, frame - ctaStartFrame);
             const popIn = spring({ frame: localF, fps, config: { damping: 12, stiffness: 190, mass: 0.72 } });
-            const bounceY = -Math.abs(Math.sin((localF / fps) * Math.PI * 3.0)) * 12;
+            const bounceY = -Math.abs(Math.sin((localF / fps) * Math.PI * 2.6)) * 10;
             const labelText = ctaLabel || 'Chốt Đơn Giỏ Hàng Góc Trái';
+            const isLightCard = isMagazine || isKoc;
+            const notchColor = isLightCard ? '#FFEDD5' : 'rgba(185, 28, 28, 0.94)';
             return (
               <div
                 style={{
                   position: 'absolute',
-                  bottom: width > height ? '18%' : '18.5%',
+                  bottom: width > height ? '16%' : '16.5%',
                   left: 40,
                   zIndex: 46,
                   pointerEvents: 'none',
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'flex-start',
-                  gap: 8,
-                  transform: `scale(${Math.min(1.06, popIn).toFixed(4)})`,
+                  transform: `translateY(${bounceY.toFixed(1)}px) scale(${Math.min(1.06, popIn).toFixed(4)})`,
                   transformOrigin: 'left bottom',
                 }}
               >
@@ -826,15 +827,14 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                     display: 'flex',
                     alignItems: 'center',
                     gap: 12,
-                    background: isMagazine || isKoc
-                      ? 'linear-gradient(135deg, rgba(255,247,237,0.94) 0%, rgba(255,237,213,0.92) 100%)'
-                      : 'linear-gradient(135deg, rgba(15,15,20,0.88) 0%, rgba(220,38,38,0.92) 100%)',
+                    background: isLightCard
+                      ? 'linear-gradient(135deg, rgba(255,247,237,0.95) 0%, rgba(255,237,213,0.94) 100%)'
+                      : 'linear-gradient(135deg, rgba(15,15,20,0.90) 0%, rgba(220,38,38,0.94) 100%)',
                     backdropFilter: 'blur(10px)',
-                    border: '2px solid rgba(255,255,255,0.38)',
+                    border: '2px solid rgba(255,255,255,0.40)',
                     borderRadius: 999,
                     padding: '12px 26px 12px 16px',
                     boxShadow: '0 14px 34px rgba(0,0,0,0.58), 0 0 24px rgba(239,68,68,0.35)',
-                    transform: `translateY(${bounceY.toFixed(1)}px)`,
                   }}
                 >
                   <SharedLottieSticker stem="1f6d2" size={64} startFrame={0} />
@@ -843,8 +843,8 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                       fontFamily: isMagazine ? 'Georgia, serif' : `'${fontHeading}', 'Montserrat Black', sans-serif`,
                       fontWeight: 900,
                       fontSize: width > height ? 30 : 36,
-                      color: isMagazine || isKoc ? '#272117' : '#FFFFFF',
-                      textShadow: isMagazine || isKoc ? 'none' : '0 2px 8px rgba(0,0,0,0.72)',
+                      color: isLightCard ? '#272117' : '#FFFFFF',
+                      textShadow: isLightCard ? 'none' : '0 2px 8px rgba(0,0,0,0.72)',
                       whiteSpace: 'nowrap',
                       letterSpacing: 0.2,
                     }}
@@ -854,12 +854,32 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                 </div>
                 <div
                   style={{
-                    marginLeft: 32,
-                    transform: `translateY(${(bounceY * 1.15).toFixed(1)}px)`,
-                    filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.65))',
+                    marginLeft: 42,
+                    width: 0,
+                    height: 0,
+                    borderLeft: '11px solid transparent',
+                    borderRight: '11px solid transparent',
+                    borderTop: `12px solid ${notchColor}`,
+                    filter: 'drop-shadow(0 3px 4px rgba(0,0,0,0.35))',
+                  }}
+                />
+                <div
+                  style={{
+                    marginLeft: 19,
+                    marginTop: -4,
+                    width: 68,
+                    height: 68,
+                    borderRadius: 999,
+                    background: 'rgba(15,15,20,0.78)',
+                    border: '2px solid rgba(250,204,21,0.65)',
+                    boxShadow: '0 8px 20px rgba(0,0,0,0.5)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backdropFilter: 'blur(8px)',
                   }}
                 >
-                  <SharedLottieSticker stem="1f447" size={64} startFrame={0} />
+                  <SharedLottieSticker stem="1f447" size={54} startFrame={0} />
                 </div>
               </div>
             );
