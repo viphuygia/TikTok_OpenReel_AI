@@ -2996,9 +2996,11 @@ class PipelineSmokeTests(unittest.TestCase):
         rr_src = (SCRIPTS_DIR / "remotion_renderer.py").read_text(encoding="utf-8")
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
 
-        # 1. No Three.js 3D prop badge in InnovationComposition; default enable_3d_props=False
+        # 1. No Three.js 3D prop badge in InnovationComposition; default enable_3d_props=False everywhere
         self.assertNotIn("VlogAe3DPropBadge", inn_src)
         self.assertIn('ov.get("enable_3d_props", False)', rr_src)
+        self.assertNotIn('"enable_3d_props": True', app_src)
+        self.assertIn('"enable_3d_props": False', app_src)
 
         # 2. AE Cutouts + AutoSub Typo v2 wired across types, template, renderer
         self.assertIn("aeCutoutEvents", types_src)
@@ -3006,6 +3008,11 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("VlogAeMagazineCover", inn_src)
         self.assertIn("VlogAeSplitCutout", inn_src)
         self.assertIn("VlogAeTypoKineticSub", inn_src)
+        self.assertIn("decorated && !aeCutoutActive &&", inn_src)
+        mag_src = (
+            root_dir / "remotion_studio" / "src" / "templates" / "vlog" / "VlogAeMagazineCover.tsx"
+        ).read_text(encoding="utf-8")
+        self.assertIn("flexDirection: 'row'", mag_src)
         self.assertIn("def _build_short_ae_cutout_events(", rr_src)
         self.assertIn("def _build_short_ae_typo_events(", rr_src)
 
@@ -3034,6 +3041,16 @@ class PipelineSmokeTests(unittest.TestCase):
             st, en = ev["atSec"], ev["atSec"] + ev["durationSec"]
             self.assertTrue(en <= 6.0 or st >= 8.0)
             self.assertTrue(en <= 14.8 or st >= 16.8)
+
+        # 5. Short 17.3s clip still gets AutoSub Typo v2 (mid_right fallback if crowded)
+        short_typo_evs = _rr._build_short_ae_typo_events(
+            [{"word": "Chất", "start": 6.8}, {"word": "kem", "start": 7.1}, {"word": "mịn", "start": 7.4}, {"word": "lắm", "start": 7.7}],
+            {"brand": "PANTENE", "product_line": "Miracles"},
+            17.3,
+            [{"atSec": 4.4, "durationSec": 1.7}, {"atSec": 10.77, "durationSec": 1.7}],
+            proof_card={"enabled": True, "startSec": 6.65, "endSec": 9.05},
+        )
+        self.assertGreaterEqual(len(short_typo_evs), 1)
 
 
 if __name__ == "__main__":

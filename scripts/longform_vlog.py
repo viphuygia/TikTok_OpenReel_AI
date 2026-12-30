@@ -11289,7 +11289,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 3,
+                            "ui_v": 4,
                         },
                         f"ae_mag_cover_{_mag_covers_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )

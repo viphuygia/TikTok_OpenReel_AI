@@ -557,7 +557,8 @@ def _build_product_proof_card(
     if not name or not usps:
         return {"enabled": False, "productName": "", "usps": [], "startSec": 0.0, "endSec": 0.0}
     st = round(max(4.5, total_duration * 0.34), 2)
-    en = round(min(total_duration - 4.2, st + 3.2), 2)
+    card_dur = 2.4 if total_duration < 20.5 else 3.2
+    en = round(min(total_duration - 4.2, st + card_dur), 2)
     if en - st < 1.8:
         return {"enabled": False, "productName": "", "usps": [], "startSec": 0.0, "endSec": 0.0}
     identity = _style_dna_mod.get_short_vibe_channel_identity(content_vibe) if not is_story_or_vlog else {}
@@ -653,9 +654,10 @@ def _build_short_ae_cutout_events(
         "CHỐT NGAY!" if not is_story_or_vlog else "CỰC CHÁY!",
     )
 
+    cutout_dur = 1.7 if total_duration < 20.5 else 2.0
     slots = [
-        ("magazine_cover", round(min(max(4.4, total_duration * 0.25), total_duration - 6.8), 2), 2.0, hl_mag, "#FACC15", "#38BDF8"),
-        ("split_cutout", round(min(max(total_duration * 0.62, 10.5), total_duration - 5.8), 2), 2.0, hl_split, "#FDE047", "#38BDF8"),
+        ("magazine_cover", round(min(max(4.4, total_duration * 0.25), total_duration - 6.8), 2), cutout_dur, hl_mag, "#FACC15", "#38BDF8"),
+        ("split_cutout", round(min(max(total_duration * 0.62, 10.5), total_duration - 5.8), 2), cutout_dur, hl_split, "#FDE047", "#38BDF8"),
     ]
     events: list[dict[str, Any]] = []
     for idx, (kind, target_t, dur_s, headline, accent, secondary) in enumerate(slots):
@@ -758,9 +760,18 @@ def _build_short_ae_typo_events(
     if isinstance(proof_card, dict) and proof_card.get("enabled"):
         blocked.append((float(proof_card.get("startSec") or 0.0) - 0.3, float(proof_card.get("endSec") or 0.0) + 0.3))
 
-    def _is_free(st: float, dur: float = 1.85) -> bool:
+    def _is_free(st: float, dur: float = 1.6) -> bool:
         en = st + dur
         return all(en <= b0 or st >= b1 for (b0, b1) in blocked)
+
+    def _is_free_outside_cutouts(st: float, dur: float = 1.6) -> bool:
+        en = st + dur
+        cut_blocks: list[tuple[float, float]] = [(0.0, 3.65), (max(3.65, total_duration - 3.65), total_duration + 1.0)]
+        for ev in ae_cutout_events or []:
+            e0 = float(ev.get("atSec") or 0.0)
+            e1 = e0 + float(ev.get("durationSec") or 1.7)
+            cut_blocks.append((e0 - 0.15, e1 + 0.15))
+        return all(en <= b0 or st >= b1 for (b0, b1) in cut_blocks)
 
     def _phrase_at(t_sec: float) -> tuple[str, str]:
         win = [str(w.get("word") or "").strip() for w in (words or []) if t_sec - 0.2 <= float(w.get("start") or 0.0) <= t_sec + 2.1]
@@ -784,12 +795,13 @@ def _build_short_ae_typo_events(
         ("mid_left", "script_editorial", "#38BDF8", 0.75),
     ]
     out: list[dict[str, Any]] = []
+    typo_dur = 1.6 if total_duration < 20.5 else 1.8
     for idx, (pos_preset, variant, accent, frac) in enumerate(presets):
-        ideal = max(4.2, min(total_duration - 5.8, total_duration * frac))
+        ideal = max(3.7, min(total_duration - 4.2, total_duration * frac))
         cand_t = None
         for delta in (0.0, -0.8, 0.8, -1.6, 1.6, -2.5, 2.5, -3.5, 3.5, -4.5, 4.5, 5.5, -5.5):
             t = round(ideal + delta, 2)
-            if 4.15 <= t <= total_duration - 5.6 and _is_free(t, 1.8):
+            if 3.7 <= t <= total_duration - (typo_dur + 2.6) and _is_free(t, typo_dur):
                 cand_t = t
                 break
         if cand_t is None:
@@ -808,9 +820,30 @@ def _build_short_ae_typo_events(
             "positionPreset": pos_preset,
             "accentColor": accent,
             "atSec": cand_t,
-            "durationSec": 1.8,
+            "durationSec": typo_dur,
         })
-        blocked.append((cand_t - 0.3, cand_t + 2.1))
+        blocked.append((cand_t - 0.3, cand_t + typo_dur + 0.3))
+    if not out and isinstance(proof_card, dict) and proof_card.get("enabled"):
+        # Short clip fallback: place AutoSub Typo v2 at mid_right during ProductProofCard (which sits top-left)
+        pc_st = float(proof_card.get("startSec") or 0.0)
+        cand_t = round(max(3.7, min(total_duration - 4.2, pc_st + 0.25)), 2)
+        if _is_free_outside_cutouts(cand_t, 1.6):
+            top_t, script_t = _phrase_at(cand_t)
+            if not top_t or not script_t:
+                top_t, script_t = fallbacks[0]
+            if banned_list:
+                top_t = _style_dna_mod.sanitize_banned_text(top_t, banned_words=banned_list).strip() or fallbacks[0][0]
+                script_t = _style_dna_mod.sanitize_banned_text(script_t, banned_words=banned_list).strip() or fallbacks[0][1]
+            out.append({
+                "id": "short_typo_mid_right",
+                "topText": top_t[:18],
+                "scriptWord": script_t[:18],
+                "variant": "stacked_script",
+                "positionPreset": "mid_right",
+                "accentColor": "#FACC15",
+                "atSec": cand_t,
+                "durationSec": 1.6,
+            })
     return out
 
 

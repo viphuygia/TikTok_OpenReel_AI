@@ -399,7 +399,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
         );
       })}
 
-      {decorated && (
+      {decorated && !aeCutoutActive && (
         <ShortStickerTrack props={props} hookEndFrame={hookEndFrame} subtitleY={subtitleY} endFrame={ctaStartFrame}
           maxCount={isKoc ? (memeMode ? 5 : rich ? 4 : 2) : isFlashDeal ? (memeMode ? 5 : rich ? 3 : 1) : (memeMode ? 7 : rich ? 5 : 3)} />
       )}

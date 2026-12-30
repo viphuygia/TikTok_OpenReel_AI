@@ -163,6 +163,7 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
       <AbsoluteFill
         style={{
           display: 'flex',
+          flexDirection: 'row',
           alignItems: 'flex-start',
           justifyContent: 'center',
           paddingTop: isLandscape ? '10%' : '14%',

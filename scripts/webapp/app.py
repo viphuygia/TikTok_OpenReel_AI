@@ -14346,7 +14346,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                             "mute_voice": bool(getattr(req, "mute_voice", False)),
                             "hide_subtitles": bool(getattr(req, "hide_subtitles", False)),
                             "overview_mode": str(getattr(req, "overview_mode", "trailer_montage") or "trailer_montage"),
-                            "enable_3d_props": True,
+                            "enable_3d_props": False,
                             **({"wildcard_spec": slot_wildcard} if slot_wildcard else {}),
                         }
                     )
@@ -14592,7 +14592,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                 "mute_voice": bool(getattr(req, "mute_voice", False)),
                 "hide_subtitles": bool(getattr(req, "hide_subtitles", False)),
                 "overview_mode": str(getattr(req, "overview_mode", "trailer_montage") or "trailer_montage"),
-                "enable_3d_props": True,
+                "enable_3d_props": False,
                 **({"wildcard_spec": single_wildcard} if single_wildcard else {}),
             }
         )
