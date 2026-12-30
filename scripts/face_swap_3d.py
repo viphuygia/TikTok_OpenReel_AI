@@ -1,10 +1,8 @@
-#!/usr/bin/env python3
-"""Facebook-Avatar Face-Only Aligned Mask Engine (keeps real hair, zero inswapper distortion).
+﻿#!/usr/bin/env python3
+"""Local ONNX 3D Model Face Replacement Engine (inswapper_128_fp16 + w600k_r50 + YuNet).
 
-Uses the repo's local YuNet 5-point landmark detector (with SCRFD fallback for tilted/3-4 shots)
-to warp ONLY the cute avatar face (eyebrows, eyes, nose, cheeks, mouth, chin) onto the target
-person's face with a smooth feathered oval mask — preserving 100% of real hair and scene lighting
-while running 10-15x faster than ONNX inswapper_128.
+Zero C++ `insightface` build dependency: uses existing `onnxruntime`, `cv2`, `numpy`, and
+the repository's local `face_detection_yunet_2023mar.onnx` for 5-point facial landmarks.
 """
 
 from __future__ import annotations
@@ -31,26 +29,26 @@ ARCFACE_PATH = FACE_SWAP_MODEL_DIR / "w600k_r50.onnx"
 EMAP_CACHE_PATH = FACE_SWAP_MODEL_DIR / "emap.npy"
 
 FACE_MODEL_CATALOG: dict[str, dict[str, str]] = {
-    "fb_avatar_girl": {
-        "label": "👩 Mặt Nữ Avatar (Giữ tóc thật)",
-        "file": "fb_avatar_girl.jpg",
+    "real_girl_korean": {
+        "label": "✨ Nữ Tự Nhiên (Đẹp thật)",
+        "file": "real_girl_korean.jpg",
     },
-    "fb_avatar_boy": {
-        "label": "👨 Mặt Nam Avatar (Giữ tóc thật)",
-        "file": "fb_avatar_boy.jpg",
+    "real_boy_korean": {
+        "label": "✨ Nam Tự Nhiên (Đẹp thật)",
+        "file": "real_boy_korean.jpg",
     },
 }
 
-DEFAULT_FACE_MODEL = "fb_avatar_girl"
+DEFAULT_FACE_MODEL = "real_girl_korean"
 
 
 def resolve_face_model_id(model_id: str | None) -> str:
-    """Map any legacy or unknown model ID cleanly to the 2 kept Facebook Avatar faces."""
+    """Map any legacy or unknown model ID cleanly to the 2 kept photorealistic models."""
     raw = str(model_id or "").strip().lower()
     if raw in FACE_MODEL_CATALOG:
         return raw
-    if any(k in raw for k in ("boy", "prince", "male", "nam")):
-        return "fb_avatar_boy"
+    if "boy" in raw or "prince" in raw or "male" in raw or "nam" in raw:
+        return "real_boy_korean"
     return DEFAULT_FACE_MODEL
 
 # Standard InsightFace ArcFace 112x112 5-point landmark reference template
@@ -78,7 +76,6 @@ _ARCFACE_IN = "input.1"
 _YUNET_DET: Any = None
 _EMAP: np.ndarray | None = None
 _SOURCE_EMB_CACHE: dict[str, np.ndarray] = {}
-_AVATAR_OVERLAY_CACHE: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
 
 
 def _find_swapper_path() -> Path | None:
@@ -89,11 +86,11 @@ def _find_swapper_path() -> Path | None:
 
 
 def is_available() -> bool:
-    return YUNET_PATH.is_file() and (FACE_MODELS_ASSET_DIR / "fb_avatar_girl.jpg").is_file()
+    return _find_swapper_path() is not None and ARCFACE_PATH.is_file() and YUNET_PATH.is_file()
 
 
 def release_face_swap_cache() -> None:
-    """Unload cached landmark detectors & avatar overlays to free RAM."""
+    """Unload ONNX face-swap sessions & embeddings to free GPU VRAM and RAM."""
     global _SWAPPER_SESS, _ARCFACE_SESS, _YUNET_DET, _EMAP
     with _LOCK:
         _SWAPPER_SESS = None
@@ -101,7 +98,6 @@ def release_face_swap_cache() -> None:
         _YUNET_DET = None
         _EMAP = None
         _SOURCE_EMB_CACHE.clear()
-        _AVATAR_OVERLAY_CACHE.clear()
 
 
 def _extract_emap_from_onnx(onnx_path: Path) -> np.ndarray:
@@ -398,95 +394,16 @@ def _soft_color_match(src_bgr: np.ndarray, ref_bgr: np.ndarray, strength: float 
     return np.clip(blended, 0, 255).astype(np.uint8)
 
 
-def _ensure_yunet(cv2: Any) -> bool:
-    """Initialize only the lightweight YuNet 5-point landmark detector (~1.5ms/ROI)."""
-    global _YUNET_DET
-    if _YUNET_DET is not None:
-        return True
-    if not YUNET_PATH.is_file():
-        return False
-    try:
-        _YUNET_DET = cv2.FaceDetectorYN.create(str(YUNET_PATH), "", (320, 320), 0.35, 0.3, 5000)
-        return True
-    except Exception as exc:
-        log.warning("face_swap_3d: failed to initialize YuNet: %s", exc)
-        _YUNET_DET = None
-        return False
-
-
-def _get_avatar_face_overlay(cv2: Any, model_id: str) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
-    """Load avatar image and build a tight feathered face-only oval alpha mask (excludes hair/ears/bg).
-
-    Returns `(avatar_bgr, alpha_01_f32, src_kps_5x2)` cached in memory.
-    """
-    mk = resolve_face_model_id(model_id)
-    if mk in _AVATAR_OVERLAY_CACHE:
-        return _AVATAR_OVERLAY_CACHE[mk]
-    meta = FACE_MODEL_CATALOG.get(mk) or FACE_MODEL_CATALOG[DEFAULT_FACE_MODEL]
-    img_path = FACE_MODELS_ASSET_DIR / meta["file"]
-    if not img_path.is_file():
-        return None
-    img = cv2.imread(str(img_path))
-    if img is None or img.size == 0:
-        return None
-    h, w = img.shape[:2]
-    kps = _detect_best_kps(cv2, img, score_thresh=0.25)
-    if kps is None:
-        # Clean fallback centered on standard 1024x1024 portrait layout
-        kps = np.array(
-            [
-                [w * 0.409, h * 0.504],
-                [w * 0.579, h * 0.519],
-                [w * 0.490, h * 0.608],
-                [w * 0.399, h * 0.658],
-                [w * 0.557, h * 0.671],
-            ],
-            dtype=np.float32,
-        )
-    eye_mid = 0.5 * (kps[0] + kps[1])
-    mouth_mid = 0.5 * (kps[3] + kps[4])
-    eye_dist = float(np.linalg.norm(kps[1] - kps[0]))
-    eye_to_mouth = float(np.linalg.norm(mouth_mid - eye_mid))
-    eye_vec = kps[1] - kps[0]
-    angle_deg = float(np.degrees(np.arctan2(eye_vec[1], eye_vec[0])))
-
-    # Tight face-only oval covering eyebrows, eyes, nose, cheeks, smile & chin — NO cartoon hair/ears/neck
-    cx = float(0.54 * eye_mid[0] + 0.46 * mouth_mid[0])
-    cy = float(eye_mid[1] + 0.42 * eye_to_mouth)
-    rx = max(24.0, float(eye_dist * 0.87))
-    ry = max(28.0, float(eye_to_mouth * 1.02))
-
-    mask = np.zeros((h, w), dtype=np.float32)
-    cv2.ellipse(mask, (int(round(cx)), int(round(cy))), (int(round(rx)), int(round(ry))), angle_deg, 0, 360, 1.0, -1)
-    # Feather smoothly so edges melt naturally into real skin & hairline
-    ksize = max(11, int(round(rx * 0.22)))
-    if ksize % 2 == 0:
-        ksize += 1
-    mask = cv2.GaussianBlur(mask, (ksize, ksize), 0)
-    # Softly taper upper forehead edge so cartoon bangs never peek through
-    y_top_cut = max(0, int(round(eye_mid[1] - 0.62 * eye_to_mouth)))
-    if y_top_cut > 0:
-        fade_h = max(8, int(round(0.28 * eye_to_mouth)))
-        ramp = np.linspace(0.0, 1.0, fade_h, dtype=np.float32)[:, None]
-        mask[:y_top_cut, :] = 0.0
-        end_r = min(h, y_top_cut + fade_h)
-        mask[y_top_cut:end_r, :] *= ramp[: end_r - y_top_cut]
-    mask = np.clip(mask, 0.0, 1.0)
-    res = (img, mask, kps.astype(np.float32))
-    _AVATAR_OVERLAY_CACHE[mk] = res
-    return res
-
-
 def swap_face_in_roi(
     cv2: Any,
     frame_bgr: np.ndarray,
     box_xyxy: tuple[int, int, int, int],
     *,
-    model_id: str = DEFAULT_FACE_MODEL,
+    model_id: str = "pixar_girl_sweet",
 ) -> bool:
-    """Overlay ONLY the cute Facebook-Avatar face (keeping real hair) aligned to 5-point landmarks.
+    """Replace a face inside `box_xyxy` with the selected 3D model preset in-place.
 
-    Returns True on success, or False if landmarks/assets are unavailable (caller falls back to emoji/blur).
+    Returns True on success, or False if landmarks/models are unavailable (caller falls back to Gaussian blur).
     """
     if frame_bgr is None or frame_bgr.size == 0:
         return False
@@ -508,13 +425,11 @@ def swap_face_in_roi(
         return False
 
     with _LOCK:
-        if not _ensure_yunet(cv2):
+        if not _ensure_sessions(cv2):
             return False
-        overlay = _get_avatar_face_overlay(cv2, model_id)
-        if overlay is None:
+        latent = _get_source_latent(cv2, model_id)
+        if latent is None:
             return False
-        avatar_bgr, avatar_alpha, src_kps = overlay
-
         kps_roi = _detect_best_kps(cv2, roi, score_thresh=0.40)
         if kps_roi is None:
             # Stage-2 fallback: CLAHE luminance boost for backlit/HDR/dim faces
@@ -529,53 +444,49 @@ def swap_face_in_roi(
         if kps_roi is None:
             return False
 
-    # Reject side profile (>~48° yaw) & steep downward gaze so caller falls back to smooth emoji/blur instead of distorting
-    eye_dist = float(np.linalg.norm(kps_roi[0] - kps_roi[1]))
-    eye_mid_x = float(0.5 * (kps_roi[0][0] + kps_roi[1][0]))
-    eye_mid_y = float(0.5 * (kps_roi[0][1] + kps_roi[1][1]))
-    mouth_mid_y = float(0.5 * (kps_roi[3][1] + kps_roi[4][1]))
-    nose_x = float(kps_roi[2][0])
-    nose_y = float(kps_roi[2][1])
-    yaw_asym = abs(nose_x - eye_mid_x) / max(1.0, 0.5 * eye_dist)
-    eye_to_mouth = max(1.0, mouth_mid_y - eye_mid_y)
-    pitch_ratio = (nose_y - eye_mid_y) / eye_to_mouth
-    if (
-        eye_dist < max(6.0, bw * 0.24)
-        or yaw_asym > 0.56
-        or pitch_ratio > 0.80
-        or pitch_ratio < 0.22
-        or (mouth_mid_y - eye_mid_y) < max(6.0, bh * 0.16)
-    ):
-        return False
+        # Reject extreme side profile (>~70° yaw) so caller falls back to smooth privacy blur instead of stretching
+        eye_dist = float(np.linalg.norm(kps_roi[0] - kps_roi[1]))
+        eye_mid_x = float(0.5 * (kps_roi[0][0] + kps_roi[1][0]))
+        eye_mid_y = float(0.5 * (kps_roi[0][1] + kps_roi[1][1]))
+        mouth_mid_y = float(0.5 * (kps_roi[3][1] + kps_roi[4][1]))
+        nose_x = float(kps_roi[2][0])
+        yaw_asym = abs(nose_x - eye_mid_x) / max(1.0, 0.5 * eye_dist)
+        if eye_dist < max(6.0, bw * 0.17) or yaw_asym > 0.72 or (mouth_mid_y - eye_mid_y) < max(6.0, bh * 0.16):
+            return False
 
-    # Direct similarity/affine alignment from avatar 5-point landmarks -> target face 5-point landmarks
-    mat, _ = cv2.estimateAffinePartial2D(src_kps, kps_roi, method=cv2.LMEDS)
-    if mat is None:
-        return False
-    rh, rw = roi.shape[:2]
-    scale_est = float(np.hypot(mat[0, 0], mat[1, 0]))
-    interp = cv2.INTER_AREA if scale_est < 0.85 else cv2.INTER_LINEAR
-    warped_bgr = cv2.warpAffine(avatar_bgr, mat, (rw, rh), flags=interp, borderMode=cv2.BORDER_REPLICATE)
-    warped_alpha = cv2.warpAffine(avatar_alpha, mat, (rw, rh), flags=cv2.INTER_LINEAR, borderValue=0.0)
-    mask_3 = np.clip(warped_alpha, 0.0, 1.0)[:, :, None]
-    if float(mask_3.max()) < 0.25:
-        return False
+        aligned = _align_crop(cv2, roi, kps_roi, _ARCFACE_DST_128, 128)
+        if aligned is None:
+            return False
+        crop_128, mat = aligned
 
-    # Gentle scene-brightness adaptation (~28%) so dim/night shots feel cohesive without washing out cute colors
+        rgb_128 = cv2.cvtColor(crop_128, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        blob_tgt = np.transpose(rgb_128, (2, 0, 1))[None, :, :, :].astype(np.float32)
+        try:
+            out_rgb = _SWAPPER_SESS.run(None, {_SWAPPER_IN_TGT: blob_tgt, _SWAPPER_IN_SRC: latent})[0][0]
+        except Exception as exc:
+            log.warning("face_swap_3d: inference error: %s", exc)
+            return False
+
+    swapped_rgb = np.clip(np.transpose(out_rgb, (1, 2, 0)) * 255.0, 0, 255).astype(np.uint8)
+    swapped_bgr = cv2.cvtColor(swapped_rgb, cv2.COLOR_RGB2BGR)
+    # Gentle unsharp mask for crisp 1080p/4K natural portrait detail
     try:
-        active = warped_alpha > 0.35
-        if int(active.sum()) >= 32:
-            src_lab = cv2.cvtColor(warped_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
-            ref_lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB).astype(np.float32)
-            s_l = float(src_lab[:, :, 0][active].mean())
-            r_l = float(ref_lab[:, :, 0][active].mean())
-            target_l = float(np.clip(s_l * 0.72 + r_l * 0.28, 70.0, 228.0))
-            delta_l = float(np.clip(target_l - s_l, -42.0, 22.0))
-            src_lab[:, :, 0] = np.clip(src_lab[:, :, 0] + delta_l, 0.0, 255.0)
-            warped_bgr = cv2.cvtColor(src_lab.astype(np.uint8), cv2.COLOR_LAB2BGR)
+        swapped_bgr = cv2.addWeighted(swapped_bgr, 1.24, cv2.GaussianBlur(swapped_bgr, (0, 0), 0.9), -0.24, 0)
     except Exception:
         pass
+    swapped_bgr = _soft_color_match(swapped_bgr, crop_128, strength=0.45, cv2=cv2)
 
-    blended = warped_bgr.astype(np.float32) * mask_3 + roi.astype(np.float32) * (1.0 - mask_3)
+    # Inverse warp onto ROI with smooth feathered elliptical face mask
+    inv_mat = cv2.invertAffineTransform(mat)
+    rh, rw = roi.shape[:2]
+    warped_face = cv2.warpAffine(swapped_bgr, inv_mat, (rw, rh), borderMode=cv2.BORDER_REPLICATE)
+
+    mask_128 = np.zeros((128, 128), dtype=np.float32)
+    cv2.ellipse(mask_128, (64, 66), (50, 58), 0, 0, 360, 1.0, -1)
+    mask_128 = cv2.GaussianBlur(mask_128, (19, 19), 0)
+    warped_mask = cv2.warpAffine(mask_128, inv_mat, (rw, rh), flags=cv2.INTER_LINEAR, borderValue=0.0)
+    mask_3 = np.clip(warped_mask, 0.0, 1.0)[:, :, None]
+
+    blended = warped_face.astype(np.float32) * mask_3 + roi.astype(np.float32) * (1.0 - mask_3)
     frame_bgr[ry1:ry2, rx1:rx2] = np.clip(blended, 0, 255).astype(np.uint8)
     return True
