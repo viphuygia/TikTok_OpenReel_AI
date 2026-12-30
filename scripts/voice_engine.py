@@ -137,14 +137,14 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
         "vocal_eq": "energetic",
         "gender": "custom",
     },
-    # Edge Neural Chuẩn (+0Hz nguyên bản, không kéo pitch méo tiếng)
+        # 1. Edge Neural Chuẩn (+0Hz nguyên bản, không kéo pitch méo tiếng)
     {
         "id": "edge_hoaimy_koc",
         "label": "👩 Hoài My · Tự nhiên",
         "group": "🎙️ Giọng Có Sẵn (Mặc định)",
         "tts_engine": "edge_tts",
         "edge_voice": "vi-VN-HoaiMyNeural",
-        "edge_rate": "+2%",
+        "edge_rate": "+10%",
         "edge_pitch": "+0Hz",
         "vocal_eq": "neutral",
         "gender": "female",
@@ -1928,7 +1928,7 @@ def main() -> int:
             pause_sec = 0.24 if gap_delta > 0 else 0.16
             tail_sec = 0.24 if gap_delta > 0 else 0.12
             desired_speech = max(4.0, target_dur - (pause_sec * n_gaps + tail_sec))
-            tempo_ratio = max(0.95, min(1.05, raw_speech_dur / desired_speech))
+            tempo_ratio = max(0.98, min(1.06, raw_speech_dur / desired_speech))
             print(
                 f"  -> Căn chuẩn thời lượng mục tiêu {target_dur:.1f}s ({used_engine}): "
                 f"raw={raw_speech_dur:.2f}s, atempo={tempo_ratio:.3f}, pause={pause_sec:.2f}s"

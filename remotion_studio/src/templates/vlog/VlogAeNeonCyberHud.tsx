@@ -112,8 +112,8 @@ export const VlogAeNeonCyberHud: React.FC<VlogAeNeonCyberHudProps> = ({
         style={{
           position: 'absolute',
           ...(isLandscape
-            ? { right: 44, bottom: 52, width: 340 }
-            : { left: 32, right: 32, bottom: headBlocksTop ? 196 : 120 }),
+            ? { right: 44, bottom: 136, width: 340 }
+            : { left: 32, right: 32, bottom: headBlocksTop ? 440 : 410 }),
           zIndex: 6,
           padding: isLandscape ? '16px 20px' : '14px 18px',
           borderRadius: 12,
@@ -163,8 +163,8 @@ export const VlogAeNeonCyberHud: React.FC<VlogAeNeonCyberHudProps> = ({
         style={{
           position: 'absolute',
           ...(isLandscape
-            ? { left: 46, ...(headBlocksTop ? { bottom: 52 } : { top: 44 }), maxWidth: '58%' }
-            : { left: '50%', ...(headBlocksTop ? { bottom: 92 } : { top: 96 }), transform: 'translateX(-50%)', maxWidth: '88%' }),
+            ? { left: 46, ...(headBlocksTop ? { bottom: 140 } : { top: 44 }), maxWidth: '58%' }
+            : { left: '50%', ...(headBlocksTop ? { bottom: 635 } : { top: 96 }), transform: 'translateX(-50%)', maxWidth: '88%' }),
           zIndex: 7,
           padding: isLandscape ? '12px 26px' : '10px 22px',
           borderRadius: 10,

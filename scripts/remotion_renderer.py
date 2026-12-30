@@ -338,13 +338,7 @@ def sync_media_to_remotion_public(
         _mastered = False
         try:
             ffmpeg_bin = find_ffmpeg()
-            _sv_af = (
-                "highpass=f=75,equalizer=f=220:t=q:w=1.2:g=1.8,"
-                "equalizer=f=3100:t=q:w=1.4:g=1.4,"
-                "equalizer=f=6800:t=q:w=2.0:g=-2.4,"
-                "acompressor=threshold=-18dB:ratio=2.8:attack=10:release=140:makeup=2,"
-                "loudnorm=I=-14:TP=-1.2:LRA=9,alimiter=limit=0.86"
-            )
+            _sv_af = "highpass=f=70,loudnorm=I=-14:TP=-1.5:LRA=9"
             _r_sv = subprocess.run(
                 [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(FILE_TTS_WAV), "-af", _sv_af, "-ar", "44100", "-ac", "1", str(pub_voice)],
                 capture_output=True,

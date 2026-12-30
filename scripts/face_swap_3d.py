@@ -363,6 +363,28 @@ def _get_source_latent(cv2: Any, model_id: str) -> np.ndarray | None:
     return latent
 
 
+def _apply_dreamy_doll_beauty(bgr: np.ndarray, cv2: Any) -> np.ndarray:
+    """Soft dreamy porcelain skin + subtle Orton glow for jp_kawaii_* beauty masks (no harsh unsharp)."""
+    if bgr is None or bgr.size == 0:
+        return bgr
+    out = bgr.copy()
+    try:
+        smooth = cv2.bilateralFilter(out, 7, 42, 42)
+        out = cv2.addWeighted(out, 0.48, smooth, 0.52, 0.0)
+        glow = cv2.GaussianBlur(out, (0, 0), 2.2)
+        f_out = out.astype(np.float32) / 255.0
+        f_glow = glow.astype(np.float32) / 255.0
+        screen = 1.0 - (1.0 - f_out) * (1.0 - f_glow)
+        blended = f_out * 0.87 + screen * 0.13
+        # Gentle warm rosy-peach tint (BGR: slight R boost, tiny B trim)
+        blended[:, :, 2] = np.clip(blended[:, :, 2] * 1.03 + 0.012, 0.0, 1.0)
+        blended[:, :, 1] = np.clip(blended[:, :, 1] * 1.005, 0.0, 1.0)
+        blended[:, :, 0] = np.clip(blended[:, :, 0] * 0.985, 0.0, 1.0)
+        return np.clip(blended * 255.0, 0, 255).astype(np.uint8)
+    except Exception:
+        return bgr
+
+
 def _soft_color_match(src_bgr: np.ndarray, ref_bgr: np.ndarray, strength: float = 0.45, cv2: Any = None) -> np.ndarray:
     """Lab-space skin-tone/luminance matching so swapped faces blend naturally with scene lighting."""
     if cv2 is not None:
@@ -462,11 +484,14 @@ def swap_face_in_roi(
 
     swapped_rgb = np.clip(np.transpose(out_rgb, (1, 2, 0)) * 255.0, 0, 255).astype(np.uint8)
     swapped_bgr = cv2.cvtColor(swapped_rgb, cv2.COLOR_RGB2BGR)
-    # Gentle unsharp mask for crisp 1080p/4K detail
-    try:
-        swapped_bgr = cv2.addWeighted(swapped_bgr, 1.28, cv2.GaussianBlur(swapped_bgr, (0, 0), 0.9), -0.28, 0)
-    except Exception:
-        pass
+    if str(model_id or "").startswith("jp_kawaii_"):
+        swapped_bgr = _apply_dreamy_doll_beauty(swapped_bgr, cv2)
+    else:
+        # Gentle unsharp mask for crisp 1080p/4K detail
+        try:
+            swapped_bgr = cv2.addWeighted(swapped_bgr, 1.28, cv2.GaussianBlur(swapped_bgr, (0, 0), 0.9), -0.28, 0)
+        except Exception:
+            pass
     swapped_bgr = _soft_color_match(swapped_bgr, crop_128, strength=0.45, cv2=cv2)
 
     # Inverse warp onto ROI with smooth feathered elliptical face mask

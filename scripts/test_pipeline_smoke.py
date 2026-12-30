@@ -2882,6 +2882,46 @@ class PipelineSmokeTests(unittest.TestCase):
                 self.assertTrue((fake_ws / "audio" / "bgm.mp3").is_file())
                 self.assertFalse((fake_ws / "audio" / "bgm.wav").exists())
 
+    def test_v100_short_voice_innovation_cast_preservation_and_dreamy_mask(self) -> None:
+        import numpy as np
+        import cv2
+        import face_swap_3d as _fs3d
+        import voice_engine as _ve
+
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        ve_src = (SCRIPTS_DIR / "voice_engine.py").read_text(encoding="utf-8")
+        rr_src = (SCRIPTS_DIR / "remotion_renderer.py").read_text(encoding="utf-8")
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        hud_src = (
+            SCRIPTS_DIR.parent / "remotion_studio" / "src" / "templates" / "vlog" / "VlogAeNeonCyberHud.tsx"
+        ).read_text(encoding="utf-8")
+
+        # 1. Short KOC voice snappy (+10%), no sub-0.98 atempo drag, clean loudnorm polish
+        koc = next(p for p in _ve.FREE_VOICE_CATALOG if p["id"] == "edge_hoaimy_koc")
+        self.assertEqual(koc["edge_rate"], "+10%")
+        self.assertIn("max(0.98, min(1.06", ve_src)
+        self.assertIn("highpass=f=70,loudnorm=I=-14:TP=-1.5:LRA=9", rr_src)
+        self.assertNotIn("equalizer=f=220:t=q:w=1.2:g=1.8", rr_src)
+
+        # 2. Short tiktok maps pov_comedy -> shop_truth_bomb (not learned_dna)
+        import webapp.app as _app
+        mapped = _app._short_workshop_vibe("brand_brief", "pov_comedy")
+        self.assertEqual(mapped["id"], "shop_truth_bomb")
+
+        # 3. Auto-hide resolved errors & cast preservation guard present in app.py
+        self.assertIn('prev_e["attention_hidden"] = True', app_src)
+        self.assertIn("[Bảo toàn cấu hình] Đã giữ lại", app_src)
+
+        # 4. Dreamy beauty filter returns valid uint8 BGR of identical shape
+        sample = np.full((128, 128, 3), 160, dtype=np.uint8)
+        dreamy = _fs3d._apply_dreamy_doll_beauty(sample, cv2)
+        self.assertEqual(dreamy.shape, sample.shape)
+        self.assertEqual(dreamy.dtype, np.uint8)
+
+        # 5. VlogAeNeonCyberHud clears subtitle band in 9:16 & ui_v bumped to 2
+        self.assertIn("bottom: headBlocksTop ? 440 : 410", hud_src)
+        self.assertIn('"ui_v": 2', lf_src)
+
 
 if __name__ == "__main__":
     unittest.main()

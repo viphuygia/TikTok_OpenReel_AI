@@ -11370,7 +11370,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 1,
+                            "ui_v": 2,
                         },
                         f"ae_neon_hud_{_neon_huds_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )

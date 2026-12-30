@@ -3997,7 +3997,11 @@ def _short_workshop_vibe(content_mode: str, content_vibe: str) -> dict[str, Any]
     meta = get_content_vibe_meta(content_vibe)
     if content_mode == "story_note":
         return meta if meta["is_vlog"] else get_content_vibe_meta("daily_story")
-    return get_content_vibe_meta("learned_dna") if meta["is_vlog"] else meta
+    if meta["is_vlog"]:
+        if str(content_vibe or "").strip().lower() in ("pov_comedy", "vlog_genz", "couple_debate"):
+            return get_content_vibe_meta("shop_truth_bomb")
+        return get_content_vibe_meta("learned_dna")
+    return meta
 
 
 def _build_three_option_planner_prompt(
@@ -9890,6 +9894,16 @@ def _record_job_history_event(
         if job_item.get("ai_calls"):
             rec["ai_calls"] = [*rec.get("ai_calls", []), *job_item["ai_calls"]]
         entries.insert(0, rec)
+        if status == "done" and pid:
+            for prev_e in entries[1:]:
+                if (
+                    isinstance(prev_e, dict)
+                    and prev_e.get("project_id") == pid
+                    and prev_e.get("status") == "error"
+                    and not prev_e.get("attention_hidden")
+                ):
+                    prev_e["attention_hidden"] = True
+                    prev_e["attention_resolved_by"] = log_id
         _save_job_history_unlocked(entries)
         job_item.pop("ai_calls", None)
     _notify_job_status_async(str(status), pname, str(detail or ""), list(output_files or []))
@@ -11215,6 +11229,25 @@ def _execute_longform_vlog_pipeline(
 
     lf_cfg_file = proj_ws / "longform_config.json"
     prev_lf_cfg = _read_longform_config(proj_root)
+    # Shift-left: never silently wipe saved real-photo cast stickers, guests, or photo_cards on batch/queue runs
+    if prev_lf_cfg:
+        _cast_upd: dict[str, Any] = {}
+        for _sk in ("speaker_a_sticker", "speaker_b_sticker", "speaker_a_personality", "speaker_b_personality"):
+            if not str(getattr(req, _sk, "") or "").strip() and str(prev_lf_cfg.get(_sk) or "").strip():
+                _cast_upd[_sk] = str(prev_lf_cfg[_sk]).strip()
+        if not list(getattr(req, "dialogue_guests", None) or []) and isinstance(prev_lf_cfg.get("dialogue_guests"), list) and prev_lf_cfg["dialogue_guests"]:
+            _cast_upd["dialogue_guests"] = _parse_dialogue_guests(prev_lf_cfg["dialogue_guests"])
+            if not str(getattr(req, "secondary_voice_preset", "") or "").strip() and prev_lf_cfg.get("secondary_voice_preset"):
+                _cast_upd["secondary_voice_preset"] = str(prev_lf_cfg["secondary_voice_preset"]).strip()
+            if prev_lf_cfg.get("dual_voice_mode") == "dialogue":
+                _cast_upd["dual_voice_mode"] = "dialogue"
+            if prev_lf_cfg.get("dialogue_cast_balance") in ("hosts_guests", "even"):
+                _cast_upd["dialogue_cast_balance"] = str(prev_lf_cfg["dialogue_cast_balance"])
+        if not list(getattr(req, "photo_cards", None) or []) and isinstance(prev_lf_cfg.get("photo_cards"), list) and prev_lf_cfg["photo_cards"]:
+            _cast_upd["photo_cards"] = _normalize_photo_cards(prev_lf_cfg["photo_cards"])
+        if _cast_upd:
+            req = req.model_copy(update=_cast_upd)
+            _update_pipeline(log_line=f"[Bảo toàn cấu hình] Đã giữ lại {', '.join(sorted(_cast_upd.keys()))} từ longform_config.json.")
     portrait_layout = _lf.portrait_landscape_layout(
         req.portrait_landscape_mode or prev_lf_cfg.get("portrait_landscape_mode"),
         req.portrait_landscape_overrides if req.portrait_landscape_overrides is not None
