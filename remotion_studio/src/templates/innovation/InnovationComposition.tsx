@@ -169,7 +169,15 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
     const durF = Math.max(18, Math.round((Number(e.durationSec) || 2.0) * fps));
     return frame >= startF && frame < startF + durF;
   });
-  const pulseVisible = decorated && !hookVisible && !aeCutoutActive && Boolean(activeClip?.featurePill)
+  const hasMidCallouts = React.useMemo(
+    () => (props.callouts || []).some((c) => c.id.startsWith('callout_mid_')),
+    [props.callouts],
+  );
+  const proofCardActive = Boolean(props.productCard?.enabled)
+    && frame >= Math.max(0, Math.round((props.productCard?.startSec ?? 0) * fps))
+    && frame <= Math.round((props.productCard?.endSec ?? 0) * fps);
+  const pulseVisible = decorated && !hookVisible && !aeCutoutActive && !hasMidCallouts && !proofCardActive
+    && Boolean(activeClip?.featurePill)
     && frame < ctaStartFrame && frame - Math.round((activeClip?.startInTimeline ?? 0) * fps) < fps * (rich ? 1.8 : 1.2);
   const hudVisible = isNeon && pulseVisible;
   const brandLabel = (props.floralBadge?.brand || 'TIKTOK SHOP').toUpperCase();
@@ -425,32 +433,109 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
             }}
           >
             {(() => {
-              const hookBox = (
+              const framelessHook = isKinetic || isKoc || isBeforeAfter;
+              const hookBox = framelessHook ? (
+                <AsymmetricBox totalFrames={badgeDurationFrames}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: isKoc ? 'flex-start' : 'center',
+                      gap: 10,
+                      maxWidth: Math.min(width * 0.88, 1080),
+                    }}
+                  >
+                    <StaggeredLayer delayFrames={0} offsetY={14}>
+                      <div
+                        style={{
+                          background: 'rgba(9, 11, 18, 0.68)',
+                          backdropFilter: 'blur(8px)',
+                          border: '1px solid rgba(255,255,255,0.22)',
+                          color: accentCol,
+                          fontFamily: `'${fontBrand}', sans-serif`,
+                          fontWeight: 900,
+                          fontSize: 22,
+                          letterSpacing: 2.2,
+                          padding: '5px 18px',
+                          borderRadius: 999,
+                          textTransform: 'uppercase',
+                          boxShadow: '0 8px 20px rgba(0,0,0,0.38)',
+                        }}
+                      >
+                        {props.floralBadge.brand || 'REVIEW CHÂN THẬT'}
+                      </div>
+                    </StaggeredLayer>
+
+                    <StaggeredLayer delayFrames={4} offsetY={20}>
+                      <div
+                        style={{
+                          fontFamily: `'${fontHeading}', sans-serif`,
+                          fontWeight: 900,
+                          fontSize: isKoc ? 54 : 64,
+                          overflowWrap: 'anywhere',
+                          lineHeight: 1.04,
+                          textAlign: isKoc ? 'left' : 'center',
+                          color: '#FFFFFF',
+                          WebkitTextStroke: '2px rgba(9,11,18,0.65)',
+                          paintOrder: 'stroke fill',
+                          textShadow: '0 6px 24px rgba(0,0,0,0.82), 0 2px 6px rgba(0,0,0,0.92)',
+                        }}
+                      >
+                        {props.floralBadge.productLine || props.title}
+                      </div>
+                    </StaggeredLayer>
+
+                    <div
+                      style={{
+                        height: 3,
+                        width: Math.round(96 * Math.min(1, drawProg + 0.15)),
+                        borderRadius: 999,
+                        backgroundColor: accentCol,
+                        boxShadow: `0 0 14px ${accentCol}88`,
+                      }}
+                    />
+
+                    {props.floralBadge.category && (
+                      <StaggeredLayer delayFrames={8} offsetY={12}>
+                        <div
+                          style={{
+                            fontFamily: `'${fontHeading}', sans-serif`,
+                            fontWeight: 800,
+                            fontSize: 28,
+                            color: '#FEF08A',
+                            textShadow: '0 3px 14px rgba(0,0,0,0.9)',
+                          }}
+                        >
+                          {props.floralBadge.category}
+                        </div>
+                      </StaggeredLayer>
+                    )}
+                  </div>
+                </AsymmetricBox>
+              ) : (
               <AsymmetricBox totalFrames={badgeDurationFrames}>
                 <div
                   style={{
                     position: 'relative',
                     background: cardBackground,
                     border: cardBorder,
-                    borderRadius: isMagazine || isFlashDeal ? 4 : isKoc ? 18 : 24,
-                    padding: isKoc ? '18px 22px' : '22px 30px',
+                    borderRadius: isMagazine || isFlashDeal ? 4 : 24,
+                    padding: '22px 30px',
                     boxShadow: isNeon
                       ? `0 0 42px ${theme.productColor}66, 0 22px 48px rgba(0,0,0,0.6)`
                       : isFlashDeal
                         ? '0 0 38px rgba(250,204,21,0.45), 0 22px 48px rgba(0,0,0,0.58)'
-                        : isBeforeAfter
-                          ? '0 0 34px rgba(52,211,153,0.4), 0 22px 48px rgba(0,0,0,0.55)'
-                          : '0 24px 52px rgba(0,0,0,0.52)',
+                        : '0 24px 52px rgba(0,0,0,0.52)',
                     display: 'flex',
                     flexDirection: 'column',
-                    alignItems: isMagazine || isKoc ? 'flex-start' : 'center',
+                    alignItems: isMagazine ? 'flex-start' : 'center',
                     gap: 8,
                     width: isFlashDeal ? Math.round(width * 0.78) : undefined,
-                    maxWidth: Math.min(width * (isKoc ? 0.54 : isMagazine ? 0.64 : 0.84), 1080),
+                    maxWidth: Math.min(width * (isMagazine ? 0.64 : 0.84), 1080),
                   }}
                 >
-                  {/* Animated Star sparkles from @remotion/shapes */}
-                  {rich && (isKinetic || isFlashDeal) && (
+                  {/* Animated Star sparkles from @remotion/shapes (Flash Deal only) */}
+                  {rich && isFlashDeal && (
                     <div style={{ position: 'absolute', top: -18, right: 24, transform: `rotate(${starSpin}deg)` }}>
                       <Star points={4} innerRadius={8} outerRadius={20} fill={accentCol} />
                     </div>
@@ -479,21 +564,21 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                       style={{
                         fontFamily: `'${fontHeading}', sans-serif`,
                         fontWeight: 900,
-                        fontSize: isKoc ? 44 : isMagazine ? 56 : 58,
+                        fontSize: isMagazine ? 56 : 58,
                         ...(isMagazine ? {fontFamily: 'Georgia, serif'} : {}),
                         overflowWrap: 'anywhere',
                         lineHeight: 1.06,
                         textAlign: 'center',
-                        color: (isMagazine || isKoc) ? '#0F172A' : isFlashDeal ? '#FEF08A' : isBeforeAfter ? '#6EE7B7' : theme.productColor,
-                        textShadow: (isMagazine || isKoc) ? 'none' : '0 4px 16px rgba(0,0,0,0.7)',
+                        color: isMagazine ? '#0F172A' : isFlashDeal ? '#FEF08A' : theme.productColor,
+                        textShadow: isMagazine ? 'none' : '0 4px 16px rgba(0,0,0,0.7)',
                       }}
                     >
                       {props.floralBadge.productLine || props.title}
                     </div>
                   </StaggeredLayer>
 
-                  {/* Live-drawn SVG swoosh underline (@remotion/paths) */}
-                  {decorated && (isKinetic || isFlashDeal) && (
+                  {/* Live-drawn SVG swoosh underline (Flash Deal only) */}
+                  {decorated && isFlashDeal && (
                   <svg width="100%" height={19} viewBox="0 0 780 34" preserveAspectRatio="none">
                     <path
                       d={SWOOSH_PATH}
@@ -513,8 +598,8 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                         style={{
                           fontFamily: `'${fontHeading}', sans-serif`,
                           fontWeight: 800,
-                          fontSize: isKoc ? 24 : 30,
-                          color: (isMagazine || isKoc) ? '#334155' : '#FFFFFF',
+                          fontSize: 30,
+                          color: isMagazine ? '#334155' : '#FFFFFF',
                         }}
                       >
                         {props.floralBadge.category}
@@ -533,26 +618,43 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
       )}
 
       {!props.badgeOnly && pulseVisible && !compareVisible && (isKinetic || isNeon) && activeClip && (
-        <div style={{position: 'absolute', top: isNeon ? '32%' : '24%', [safeClipIdx % 2 === 0 ? 'left' : 'right']: '5%',
-          maxWidth: '70%', border: '2px solid ' + accentCol, color: isKinetic ? '#211902' : '#F5EAFF',
-          background: isKinetic ? accentCol : '#230C39E8', borderRadius: isKinetic ? 20 : 6,
-          boxShadow: isNeon ? '0 0 18px #A855F7CC' : '0 7px 18px #0007', padding: '9px 20px',
-          fontFamily: fontHeading, fontSize: 34, fontWeight: 800, lineHeight: 1.14,
+        <div style={{position: 'absolute', top: isNeon ? '32%' : '18%', [safeClipIdx % 2 === 0 ? 'left' : 'right']: '5%',
+          maxWidth: '64%', background: 'rgba(9, 11, 18, 0.68)', backdropFilter: 'blur(8px)',
+          border: '1px solid rgba(255,255,255,0.18)', borderLeft: '4px solid ' + accentCol,
+          color: '#FFFFFF', borderRadius: 10, boxShadow: '0 8px 22px rgba(0,0,0,0.42)', padding: '8px 16px',
+          fontFamily: fontHeading, fontSize: 28, fontWeight: 800, lineHeight: 1.16, zIndex: 28, pointerEvents: 'none',
           transform: isKinetic ? 'scale(' + spring({frame: Math.max(0, frame - Math.round(activeClip.startInTimeline * fps)),
-            fps, config: {damping: 13, stiffness: 180}}) + ')' : undefined}}>
+            fps, config: {damping: 14, stiffness: 190}}) + ')' : undefined}}>
           {activeClip.featurePill}
         </div>
       )}
 
-      {/* 5. Asymmetric Callout Banners */}
+      {/* 5. Asymmetric Callout Banners (prioritized over featurePill, avoiding AE cutouts/typo/proof card) */}
       {!props.badgeOnly && !compareVisible &&
         (props.callouts || [])
           .filter((c) => {
             if (c.id === 'callout_cta') return false;
-            if (c.id !== 'callout_hook' && (!decorated || isFlashDeal || isNeon || (isKinetic && pulseVisible))) return false;
-            if (hookVisible && (c.y ?? props.hookY) < 0.4 && c.id !== 'callout_hook') return null;
+            if (c.id !== 'callout_hook' && (!decorated || isFlashDeal || isNeon)) return false;
+            if (hookVisible && (c.y ?? props.hookY) < 0.4 && c.id !== 'callout_hook') return false;
             if (props.floralBadge?.enabled && (c.id === 'callout_hook' || c.start < (props.floralBadge?.end ?? 3.8) - 0.2)) {
               return false;
+            }
+            const cSt = Number(c.start) || 0;
+            const cEn = Number(c.end) || cSt + 1.5;
+            if (aeCutouts.some((e) => {
+              const eSt = Number(e.atSec) || 0;
+              const eEn = eSt + (Number(e.durationSec) || 1.7);
+              return !(cEn <= eSt - 0.1 || cSt >= eEn + 0.1);
+            })) return false;
+            if ((props.aeTypoEvents || []).some((e) => {
+              const eSt = Number(e.atSec) || 0;
+              const eEn = eSt + (Number(e.durationSec) || 1.6);
+              return !(cEn <= eSt - 0.1 || cSt >= eEn + 0.1);
+            })) return false;
+            if (props.productCard?.enabled) {
+              const pSt = Number(props.productCard.startSec) || 0;
+              const pEn = Number(props.productCard.endSec) || 0;
+              if (!(cEn <= pSt - 0.1 || cSt >= pEn + 0.1)) return false;
             }
             return true;
           })
@@ -573,6 +675,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                   flexDirection: 'column',
                   alignItems: 'center',
                   pointerEvents: 'none',
+                  zIndex: 34,
                 }}
               >
                 <AsymmetricBox totalFrames={dur}>
@@ -586,9 +689,9 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                         gap: 10,
                         fontFamily: `'${fontHeading}', sans-serif`,
                         fontWeight: 900,
-                        fontSize: (c.fontSize || 50) + 4,
+                        fontSize: (c.fontSize || 46),
                         lineHeight: 1.15,
-                        WebkitTextStroke: '8px #090D16',
+                        WebkitTextStroke: '3px rgba(9,13,22,0.85)',
                         paintOrder: 'stroke fill',
                       }}
                     >
@@ -597,7 +700,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                           key={tIdx}
                           style={{
                             color: tk.color || '#FFFFFF',
-                            textShadow: '0 4px 12px rgba(0,0,0,0.9)',
+                            textShadow: '0 6px 20px rgba(0,0,0,0.88)',
                           }}
                         >
                           {tk.text}
@@ -619,7 +722,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
           subtitleY={subtitleY}
           activeColor={accentCol}
           pillColor={isNeon ? '#581C87' : isFlashDeal ? '#991B1B' : '#18181B'}
-          variant={decorated && (isFlashDeal || memeMode) ? 'accent_band' : 'clean_stroke'}
+          variant={isFlashDeal ? 'accent_band' : 'clean_stroke'}
           fontHeading={fontHeading}
           subtitleLang={props.subtitleLang}
           enSubtitles={props.enSubtitles}
@@ -706,14 +809,14 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
               <div
                 style={{
                   position: 'absolute',
-                  bottom: width > height ? '18%' : '10.5%',
-                  left: 36,
+                  bottom: width > height ? '18%' : '18.5%',
+                  left: 40,
                   zIndex: 46,
                   pointerEvents: 'none',
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'flex-start',
-                  gap: 6,
+                  gap: 8,
                   transform: `scale(${Math.min(1.06, popIn).toFixed(4)})`,
                   transformOrigin: 'left bottom',
                 }}
@@ -722,25 +825,26 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 10,
+                    gap: 12,
                     background: isMagazine || isKoc
-                      ? 'linear-gradient(135deg, #FFF7ED 0%, #FFEDD5 100%)'
-                      : 'linear-gradient(135deg, #DC2626 0%, #EA580C 100%)',
-                    border: `3px solid ${accentCol}`,
+                      ? 'linear-gradient(135deg, rgba(255,247,237,0.94) 0%, rgba(255,237,213,0.92) 100%)'
+                      : 'linear-gradient(135deg, rgba(15,15,20,0.88) 0%, rgba(220,38,38,0.92) 100%)',
+                    backdropFilter: 'blur(10px)',
+                    border: '2px solid rgba(255,255,255,0.38)',
                     borderRadius: 999,
-                    padding: '10px 22px 10px 14px',
-                    boxShadow: '0 12px 30px rgba(0,0,0,0.58), 0 0 22px rgba(250,204,21,0.38)',
+                    padding: '12px 26px 12px 16px',
+                    boxShadow: '0 14px 34px rgba(0,0,0,0.58), 0 0 24px rgba(239,68,68,0.35)',
                     transform: `translateY(${bounceY.toFixed(1)}px)`,
                   }}
                 >
-                  <SharedLottieSticker stem="1f6d2" size={56} startFrame={0} />
+                  <SharedLottieSticker stem="1f6d2" size={64} startFrame={0} />
                   <span
                     style={{
                       fontFamily: isMagazine ? 'Georgia, serif' : `'${fontHeading}', 'Montserrat Black', sans-serif`,
                       fontWeight: 900,
-                      fontSize: width > height ? 26 : 30,
+                      fontSize: width > height ? 30 : 36,
                       color: isMagazine || isKoc ? '#272117' : '#FFFFFF',
-                      textShadow: isMagazine || isKoc ? 'none' : '0 2px 6px rgba(0,0,0,0.72)',
+                      textShadow: isMagazine || isKoc ? 'none' : '0 2px 8px rgba(0,0,0,0.72)',
                       whiteSpace: 'nowrap',
                       letterSpacing: 0.2,
                     }}
@@ -750,12 +854,12 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
                 </div>
                 <div
                   style={{
-                    marginLeft: 26,
+                    marginLeft: 32,
                     transform: `translateY(${(bounceY * 1.15).toFixed(1)}px)`,
-                    filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.62))',
+                    filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.65))',
                   }}
                 >
-                  <SharedLottieSticker stem="1f447" size={58} startFrame={0} />
+                  <SharedLottieSticker stem="1f447" size={64} startFrame={0} />
                 </div>
               </div>
             );

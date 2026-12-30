@@ -112,7 +112,11 @@ export const ShortStickerTrack: React.FC<{ props: TikTokVideoProps; hookEndFrame
       : event
         ? resolveLottieStem(event.emoji, event.label)
         : fallbackStems[(index + stemOffset) % fallbackStems.length];
-    const x = event ? Math.max(16, Math.min(84, event.xPct <= 1 ? event.xPct * 100 : event.xPct)) : index % 2 === 0 ? 72 : 28;
+    const overlapsProofCard = Boolean(props.productCard?.enabled)
+      && (from / fps) < (props.productCard?.endSec ?? 0)
+      && ((from + duration) / fps) > (props.productCard?.startSec ?? 0);
+    const baseX = event ? Math.max(16, Math.min(84, event.xPct <= 1 ? event.xPct * 100 : event.xPct)) : index % 2 === 0 ? 74 : 26;
+    const x = overlapsProofCard ? 80 : baseX;
     const y = event ? Math.max(17, Math.min(maxY, event.yPct <= 1 ? event.yPct * 100 : event.yPct)) : maxY;
     return (
       <Sequence key={index} from={from} durationInFrames={duration}>

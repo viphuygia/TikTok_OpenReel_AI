@@ -35,9 +35,9 @@ export const ProductProofCard: React.FC<{
     <div
       style={{
         position: 'absolute',
-        top: '13%',
+        top: '9.5%',
         left: '4.5%',
-        maxWidth: '66%',
+        maxWidth: '58%',
         zIndex: 36,
         pointerEvents: 'none',
         opacity,
@@ -46,26 +46,24 @@ export const ProductProofCard: React.FC<{
     >
       <div
         style={{
-          background: 'rgba(15, 23, 42, 0.80)',
+          background: 'linear-gradient(135deg, rgba(10, 12, 18, 0.68), rgba(10, 12, 18, 0.44))',
           backdropFilter: 'blur(10px)',
-          border: `2px solid ${accent}88`,
-          borderRadius: 18,
-          padding: '12px 16px',
-          boxShadow: '0 12px 28px rgba(0, 0, 0, 0.45)',
+          border: '1px solid rgba(255, 255, 255, 0.16)',
+          borderLeft: `4px solid ${accent}`,
+          borderRadius: 12,
+          padding: '10px 14px',
+          boxShadow: '0 10px 26px rgba(0, 0, 0, 0.42)',
           fontFamily: `"${fontHeading}", "Montserrat", sans-serif`,
         }}
       >
         <div
           style={{
             display: 'inline-block',
-            fontSize: 18,
+            fontSize: 15,
             fontWeight: 800,
-            letterSpacing: 0.4,
-            color: '#0F172A',
-            backgroundColor: accent,
-            borderRadius: 999,
-            padding: '2px 10px',
-            marginBottom: 6,
+            letterSpacing: 0.8,
+            color: accent,
+            marginBottom: 4,
             textTransform: 'uppercase',
           }}
         >
@@ -73,12 +71,12 @@ export const ProductProofCard: React.FC<{
         </div>
         <div
           style={{
-            fontSize: 28,
-            fontWeight: 800,
+            fontSize: 24,
+            fontWeight: 900,
             color: '#FFFFFF',
-            lineHeight: 1.18,
-            marginBottom: usps.length ? 6 : 0,
-            textShadow: '0 2px 6px rgba(0,0,0,0.45)',
+            lineHeight: 1.15,
+            marginBottom: usps.length ? 4 : 0,
+            textShadow: '0 2px 8px rgba(0,0,0,0.65)',
           }}
         >
           {card.productName}
@@ -89,15 +87,15 @@ export const ProductProofCard: React.FC<{
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 8,
-              fontSize: 21,
+              gap: 6,
+              fontSize: 19,
               fontWeight: 700,
-              color: '#E2E8F0',
-              lineHeight: 1.25,
+              color: 'rgba(241, 245, 249, 0.94)',
+              lineHeight: 1.24,
               marginTop: 2,
             }}
           >
-            <span style={{ color: accent, fontWeight: 900 }}>▸</span>
+            <span style={{ color: accent, fontWeight: 900 }}>·</span>
             <span>{line}</span>
           </div>
         ))}

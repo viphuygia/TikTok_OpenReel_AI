@@ -4017,6 +4017,8 @@ def _build_three_option_planner_prompt(
     content_vibe: str = "learned_dna",
 ) -> str:
     target_words, min_words, target_sents = compute_target_word_budget(target_dur)
+    eff_min_words = max(min_words, int(target_dur * 4.4)) if (str(short_content_mode or "brand_brief").strip() != "story_note" and target_dur >= 18.0) else min_words
+    eff_max_words = max(target_words + 8, int(target_dur * 5.1)) if (str(short_content_mode or "brand_brief").strip() != "story_note" and target_dur >= 18.0) else (target_words + 8)
     vibe = _short_workshop_vibe(short_content_mode, content_vibe)
     _dir_parts = [p for p in (
         vibe.get("prompt_hint"),
@@ -4028,7 +4030,8 @@ def _build_three_option_planner_prompt(
         "- Người dùng đang BẬT khóa bảo vệ Clips: không cần thay đổi cấu trúc clip có sẵn, vẫn gợi ý 3–4 `callouts` theo giây để hiển thị nhãn đa sắc.\n"
         if preserve_clips
         else (
-            f"- Xem kỹ khung hình từng video thô, khớp ĐÚNG cảnh với câu thoại tương ứng, chọn đoạn `start` không tĩnh/rung, "
+            f"- Xem kỹ khung hình từng video thô, khớp ĐÚNG cảnh với câu thoại tương ứng, CHỈ chọn cảnh cận sản phẩm/thao tác tay sắc nét "
+            f"(LOẠI BỎ mọi đoạn máy quay bị lùi ra ghế sofa/gối/nền trống không thấy sản phẩm), chọn đoạn `start` không tĩnh/rung, "
             f"linh hoạt `speed` từ `0.88` (slow-mo cận cảnh) đến `1.28` (tua nhanh thao tác phụ), `source` PHẢI khớp danh sách video thô bên dưới, tổng ~{target_dur:.0f}s.\n"
         )
     )
@@ -4094,13 +4097,13 @@ def _build_three_option_planner_prompt(
         "Khi có hướng kể riêng, áp dụng hướng đó cho cả ba phương án. Giữ cách xưng hô của kênh và ưu tiên dữ kiện đã xác nhận.\n"
         "=== CÔNG THỨC SIÊU HOOK TIKTOK SHOP VN & GLOBAL (2025–2026) ===\n"
         "- 0–3s SCROLL-STOPPING HOOK: CẤM chào hỏi rườm rà ('Xin chào mọi người, hôm nay mình giới thiệu...'). Chọn 1 trong 4 kiểu hook chuyển đổi cao: (1) Vạch trần / Cảnh báo ('Đừng vội mua... nếu chưa biết điều này'), (2) Đánh thẳng nỗi đau thực tế, (3) Kết quả trước – Setup sau (khoe thành quả ngay giây 0), (4) Đòn bẩy giá trị (chỉ khi brief có xác nhận ưu đãi).\n"
-        "- PLOT-TWIST + DUYÊN HÀI & ĐẠO DIỄN 3D/SFX: Luôn cài 1 cú **bẻ lái (plot-twist)** nhỏ tự nhiên ở khoảng 30–50% video ('tưởng chỉ là X thôi, ai ngờ...') kèm giọng kể dí dỏm tỉnh bơ (không lố, không văn mẫu quảng cáo) và 1 câu chốt ngắn <= 6 từ để bung hiệu ứng **3D Three.js (`deal_bag_3d` / `plot_twist_bolt` / `gold_trophy`) + SFX punch** đúng nhịp giữ chân tới cuối!\n"
+        "- PLOT-TWIST + DUYÊN HÀI & ĐẠO DIỄN AE/STICKER/SFX: Luôn cài 1 cú **bẻ lái (plot-twist)** nhỏ tự nhiên ở khoảng 30–50% video ('tưởng chỉ là X thôi, ai ngờ...') kèm giọng kể dí dỏm tỉnh bơ (CẤM đọc nguyên văn nhãn bao bì khô cứng kiểu brochure!) và 1 câu chốt ngắn <= 6 từ để bung hiệu ứng **AE Cutout + AutoSub Typo v2 + Sticker động + SFX punch** đúng nhịp giữ chân tới cuối!\n"
         f"{_showrunner_short_block}\n"
         "- BẮT BUỘC PHÂN TÁCH 3 GÓC SÁNG TẠO ĐỂ KHÔNG LẶP KHUÔN:\n"
         f"{_pack_lines}\n"
         "- QUY TẮC AI HIỂU ĐÚNG NỘI DUNG KHUNG HÌNH (VISUAL GROUNDING): Bắt buộc đối chiếu chi tiết THẬT thấy trong khung hình (màu sắc, chất liệu, thao tác tay, biểu cảm, bối cảnh) để viết lời thoại khớp 1-1 với cảnh quay. TUYỆT ĐỐI cấm bịa thao tác/chi tiết không tồn tại trong video thô.\n"
         "- THÂN BÀI SHOW-DON'T-TELL + XỬ LÝ RÀO CẢN: Bám sát chi tiết thực tế thấy trong khung hình, giải đáp ngắn gọn 1 lo ngại phổ biến của người mua.\n"
-        "- CTA GIỎ HÀNG GÓC TRÁI + KÉO FOLLOW (ĐA SÀN TIKTOK SHOP & SHOPEE VIDEO): Kết bằng lời chỉ dẫn hành động trực quan ('bấm vào giỏ hàng góc trái màn hình') tự nhiên kiểu bạn bè mách nhau, TUYỆT ĐỐI KHÔNG nhắc tên sàn cụ thể ('TikTok Shop', 'Shopee', 'Lazada') để 1 video re-up mượt cả 2 nền tảng, và CẤM các cụm vi phạm chính sách ('trị dứt điểm', 'chữa khỏi 100%', 'đặc trị', 'thần dược', 'rẻ nhất thị trường', 'duy nhất hôm nay').\n"
+        "- CTA GIỎ HÀNG GÓC TRÁI + KÉO FOLLOW (ĐA SÀN TIKTOK SHOP & SHOPEE VIDEO): Kết bằng câu chốt gãy gọn, dứt khoát có lực bấm (ví dụ: 'Ai tóc khô thì bấm ngay giỏ hàng góc trái màn hình soi giá nhé!', tránh câu hiền kiểu 'Bạn muốn xem chi tiết thì...'), TUYỆT ĐỐI KHÔNG nhắc tên sàn cụ thể ('TikTok Shop', 'Shopee', 'Lazada') để 1 video re-up mượt cả 2 nền tảng, và CẤM các cụm vi phạm chính sách ('trị dứt điểm', 'chữa khỏi 100%', 'đặc trị', 'thần dược', 'rẻ nhất thị trường', 'duy nhất hôm nay').\n"
         "Trả về DUY NHẤT một JSON hợp lệ gồm:\n"
         "1. `script_options`: Mảng ĐÚNG 3 phương án kịch bản lồng tiếng tự nhiên, KHÔNG viết văn mẫu sáo rỗng, áp dụng 3 format kể chuyện ĐA DẠNG "
         "(tự chọn 3 format phù hợp nhất từ: POV Tâm sự đời thường / So sánh Trải nghiệm thật / Bắt trend Hỏi-Đáp / Mở hộp nhanh & Săn Deal). Mỗi item gồm:\n"
@@ -4110,8 +4113,8 @@ def _build_three_option_planner_prompt(
         "   - `hook_badge`: Tiêu đề Hook ngắn <= 38 ký tự để hiện 3s đầu video\n"
         "   - `hook_badge_text`: (Tuỳ chọn) Nhãn kênh cực ngắn <= 24 ký tự cho thẻ chứng minh sản phẩm (VD: \"CHECK SỰ THẬT\", \"TEST THỰC TẾ\")\n"
         "   - `proof_usps`: (Tuỳ chọn) Mảng 1–2 ý điểm nổi bật siêu ngắn (<= 44 ký tự/ý) ĐÃ XÁC NHẬN từ Brand Brief\n"
-        f"   - `script_display`: Kịch bản bản ĐẸP cho Phụ đề Karaoke, PHẢI ĐẠT {min_words}–{target_words + 8} âm tiết/từ "
-        f"(chia rõ {target_sents} câu bằng dấu `.`) để đọc thực tế đủ {target_dur:.0f} giây (tuyệt đối KHÔNG viết ngắn quá dưới {min_words} từ!), "
+        f"   - `script_display`: Kịch bản bản ĐẸP cho Phụ đề Karaoke, nói chuyện tự nhiên như bạn bè chia sẻ (KHÔNG đọc nguyên xi mô tả nhãn hộp). Giọng F5-TTS đọc nhanh ~4.8–5.1 từ/giây nên PHẢI ĐẠT {eff_min_words}–{eff_max_words} âm tiết/từ "
+        f"(chia rõ {max(target_sents, 6)} câu ngắn bằng dấu `.`) để đọc thực tế đủ {target_dur:.0f} giây (tuyệt đối KHÔNG viết ngắn dưới {eff_min_words} từ!), "
         "nhắc đầy đủ tất cả sản phẩm & USP trong Brand Brief.\n"
         "   - `script_text`: Kịch bản phiên âm tiếng Việt thuần 100% tương ứng ĐÚNG TỪNG CÂU 1-1 với `script_display` để đọc bằng F5-TTS (chỉ dùng `.` và `,`, không emoji/markdown).\n"
         "2. `recommended_id`: \"opt1\" / \"opt2\" / \"opt3\"\n"
@@ -4828,6 +4831,8 @@ def api_openreel_ai_director(req: OpenReelDirectorReq):
         for v in raw_videos
     )
 
+    ae1_st = round(min(max(4.4, voice_dur * 0.25), max(4.4, voice_dur - 6.8)), 1)
+    ae2_st = round(min(max(voice_dur * 0.62, 10.5), max(10.5, voice_dur - 5.8)), 1)
     director_prompt = (
         "Bạn là Đạo diễn Hậu kỳ & Chuyên gia Tối ưu Chuyển đổi TikTok Shop.\n"
         "Nhiệm vụ: Học sâu từ `phong_cach_kenh.md` + Hồ sơ Nhãn hàng (`brand_brief`), xem khung hình video thô trong `04_workspace/frames/02_video_tho/`, "
@@ -4840,9 +4845,9 @@ def api_openreel_ai_director(req: OpenReelDirectorReq):
         "6. `proof_usps`: Mảng đúng 2 gạch đầu dòng lợi ích bán hàng cực gọn (mỗi dòng <= 38 ký tự, bám sát sự thật trong Brand Brief) để hiển thị trên thẻ ProductProofCard.\n"
         "7. `hook_badge_text`: Nhãn badge ngắn <= 24 ký tự (ví dụ: '🚨 SỰ THẬT 5 TRONG 1').\n"
         "8. `zoom_clip_indices`: Mảng số thứ tự clip (bắt đầu từ 1) nên thêm hiệu ứng Punch-in Zoom mạnh (1.0 -> 1.12), ví dụ [1, 2, 4, 6, 8].\n"
-        "9. `refined_clips`: Mảng cắt tỉa video thô nhịp độ bán hàng giữ chân cao bám sát từng Beat của `voice_beats.json`: loại bỏ đoạn 0.0s đầu nếu rung/mờ hoặc tĩnh, mỗi cảnh **1.1s-1.9s** (KHÔNG tĩnh quá 2.2s), gắn `beat_index`, `zoom_from: 1.0`, `zoom_to` (`1.12` hoặc `1.10` cho cảnh hero sản phẩm, `1.05` cho cảnh chuyển), `transition_type` (xen kẽ `'flash'`, `'hard'`, `'whip'`), tổng thời lượng khớp sát "
+        "9. `refined_clips`: Mảng cắt tỉa video thô nhịp độ bán hàng giữ chân cao bám sát từng Beat của `voice_beats.json`: loại bỏ đoạn 0.0s đầu nếu rung/mờ hoặc tĩnh, LOẠI BỎ mọi cảnh máy quay lùi ra ghế sofa/gối/nền trống không thấy rõ sản phẩm (luôn giữ sản phẩm nổi bật trong khung ở MỌI nhịp cắt), mỗi cảnh **1.1s-1.9s** (KHÔNG tĩnh quá 2.2s), gắn `beat_index`, `zoom_from: 1.0`, `zoom_to` (`1.12` hoặc `1.10` cho cảnh hero sản phẩm, `1.05` cho cảnh chuyển), `transition_type` (xen kẽ `'flash'`, `'hard'`, `'whip'`), tổng thời lượng khớp sát "
         f"{voice_dur}s (`source` phải khớp chính xác danh sách bên dưới, `start`, `end`, `speed`, `mute: true`, `crop_mode: 'center'`, `note`).\n"
-        "10. `sticker_moments`: Mảng 3-5 khoảnh khắc đặt sticker động theo đỉnh cảm xúc của `voice_beats.json` (từ giây 4.2 đến trước CTA 3.8s, KHÔNG chồng lên khoảng 25% và 62% dành cho AE Cutout). Mỗi phần tử: `{\"at_sec\": số giây, \"emoji\": \"🔥\"|\"🤩\"|\"😱\"|\"💯\"|\"🎉\"|\"👍\", \"mood\": \"hot\"|\"wow\"|\"shock\"|\"perfect\"|\"party\"|\"good\", \"position\": \"top-right\"|\"top-left\", \"duration_sec\": 1.75}`.\n"
+        f"10. `sticker_moments`: Mảng 3-5 khoảnh khắc đặt sticker động theo đỉnh cảm xúc của `voice_beats.json` (từ giây 4.0 đến trước CTA 3.8s, BẮT BUỘC NÉ 2 vùng AE Cutout cấm là `[{ae1_st}s .. {round(ae1_st+2.2,1)}s]` và `[{ae2_st}s .. {round(ae2_st+2.2,1)}s]`). Mỗi phần tử: `{{\"at_sec\": số giây, \"emoji\": \"🔥\"|\"🤩\"|\"😱\"|\"💯\"|\"🎉\"|\"👍\", \"mood\": \"hot\"|\"wow\"|\"shock\"|\"perfect\"|\"party\"|\"good\", \"position\": \"top-right\"|\"top-left\", \"duration_sec\": 1.75}}`.\n"
         "11. `critic_report`: Bài nhận xét thẳng thắn bằng tiếng Việt (Markdown) gồm: Điểm mạnh hiện tại, Điểm yếu của video thô/kịch bản hiện tại, và 4-5 đề xuất cải thiện cụ thể.\n\n"
         f"{_format_brand_brief_prompt_block(brief)}\n"
         f"=== DANH SÁCH VIDEO THÔ HỢP LỆ ===\n{raw_meta}\n\n"

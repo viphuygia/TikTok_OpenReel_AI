@@ -1119,6 +1119,16 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
             cursor += add_dur
             rep += 1
 
+    # Deduplicate consecutive featurePill values across clips so badges never repeat awkwardly
+    _prev_pill = ""
+    for _ci_item in clip_items:
+        _cur_p = str(_ci_item.get("featurePill") or "").strip()
+        if _cur_p and _cur_p.lower() == _prev_pill.lower():
+            _alt_p = str(_ci_item.get("calloutText") or "").strip()
+            _ci_item["featurePill"] = _alt_p if (_alt_p and _alt_p.lower() != _prev_pill.lower()) else ""
+        if _ci_item.get("featurePill"):
+            _prev_pill = str(_ci_item["featurePill"]).strip()
+
     total_duration = round(max(cursor, voice_dur, 4.0), 3)
 
     badge_style = str(ov.get("badge_style") or dna.get("badge_style") or "floral_plus_callouts")
@@ -1714,7 +1724,7 @@ def _save_video_props(props, ov, words, total_duration, sticker_density, render_
         if dir_moments:
             _ai_picked: list[dict[str, Any]] = []
             _ai_ts: list[float] = []
-            _motions = ("pop_bounce", "stamp_slam", "spring_peek")
+            _motions = ("bounce_pop", "stamp_slam", "drop_bounce")
             for _mi, _m in enumerate(dir_moments):
                 if not isinstance(_m, dict):
                     continue
@@ -1747,10 +1757,10 @@ def _save_video_props(props, ov, words, total_duration, sticker_density, render_
 
         if sticker_density in ("rich", "meme") and len(r_events) < 3 and total_duration >= 10.0:
             _fallback_pool = [
-                ("assets/animated_stickers/1f525.webp", "pop_bounce", "top-right"),
+                ("assets/animated_stickers/1f525.webp", "bounce_pop", "top-right"),
                 ("assets/animated_stickers/1f929.webp", "stamp_slam", "top-left"),
-                ("assets/animated_stickers/1f62e.webp", "spring_peek", "top-right"),
-                ("assets/animated_stickers/1f4af.webp", "pop_bounce", "top-left"),
+                ("assets/animated_stickers/1f62e.webp", "drop_bounce", "top-right"),
+                ("assets/animated_stickers/1f4af.webp", "bounce_pop", "top-left"),
                 ("assets/animated_stickers/1f389.webp", "stamp_slam", "top-right"),
             ]
             _desired = min(4, max(3, int(total_duration // 6.5)))
@@ -1775,6 +1785,16 @@ def _save_video_props(props, ov, words, total_duration, sticker_density, render_
                 _existing_ts.append(_cand_t)
                 _used_srcs.add(_pick[0])
             r_events.sort(key=lambda e: float(e.get("at_sec") or 0.0))
+        # Ensure reactionEvents never collide with top-left ProductProofCard
+        _pc = props.get("productCard") if isinstance(props.get("productCard"), dict) else {}
+        if _pc.get("enabled"):
+            _pc_st = float(_pc.get("startSec") or 0.0)
+            _pc_en = float(_pc.get("endSec") or 0.0)
+            for _re in r_events:
+                _r_st = float(_re.get("at_sec") or 0.0)
+                _r_en = _r_st + float(_re.get("duration_sec") or 1.75)
+                if not (_r_en <= _pc_st or _r_st >= _pc_en):
+                    _re["position"] = "top-right"
         props["reactionEvents"] = r_events
         if props["reactionEvents"]:
             _sync_lottie_stickers_to_remotion_public()

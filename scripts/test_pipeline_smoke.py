@@ -3018,8 +3018,8 @@ class PipelineSmokeTests(unittest.TestCase):
 
         # 3. Animated pointing Cart CTA with relative startFrame={0} inside Sequence
         self.assertIn("Chốt Đơn Giỏ Hàng Góc Trái", inn_src)
-        self.assertIn('<SharedLottieSticker stem="1f6d2" size={56} startFrame={0} />', inn_src)
-        self.assertIn('<SharedLottieSticker stem="1f447" size={58} startFrame={0} />', inn_src)
+        self.assertIn('<SharedLottieSticker stem="1f6d2" size={64} startFrame={0} />', inn_src)
+        self.assertIn('<SharedLottieSticker stem="1f447" size={64} startFrame={0} />', inn_src)
 
         # 4. AI Director sticker_moments prompt + resolver
         self.assertIn("sticker_moments", app_src)
@@ -3051,6 +3051,46 @@ class PipelineSmokeTests(unittest.TestCase):
             proof_card={"enabled": True, "startSec": 6.65, "endSec": 9.05},
         )
         self.assertGreaterEqual(len(short_typo_evs), 1)
+
+    def test_v106_modern_frameless_short_ui_sticker_safe_and_25s_budget(self) -> None:
+        root_dir = SCRIPTS_DIR.parent
+        inn_src = (
+            root_dir / "remotion_studio" / "src" / "templates" / "innovation" / "InnovationComposition.tsx"
+        ).read_text(encoding="utf-8")
+        card_src = (
+            root_dir / "remotion_studio" / "src" / "components" / "ProductProofCard.tsx"
+        ).read_text(encoding="utf-8")
+        stk_src = (
+            root_dir / "remotion_studio" / "src" / "components" / "ShortVideoStickers.tsx"
+        ).read_text(encoding="utf-8")
+        rr_src = (SCRIPTS_DIR / "remotion_renderer.py").read_text(encoding="utf-8")
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+
+        # 1. Frameless modern hook, clean subtitles, TikTok-safe enlarged Cart CTA, prioritized AI callouts
+        self.assertIn("const framelessHook = isKinetic || isKoc || isBeforeAfter;", inn_src)
+        self.assertIn("variant={isFlashDeal ? 'accent_band' : 'clean_stroke'}", inn_src)
+        self.assertIn("hasMidCallouts", inn_src)
+        self.assertIn("proofCardActive", inn_src)
+        self.assertIn("bottom: width > height ? '18%' : '18.5%'", inn_src)
+        self.assertIn("fontSize: width > height ? 30 : 36", inn_src)
+
+        # 2. Compact frosted-glass ProductProofCard & sticker anti-collision
+        self.assertIn("top: '9.5%'", card_src)
+        self.assertIn("maxWidth: '58%'", card_src)
+        self.assertIn("overlapsProofCard", stk_src)
+
+        # 3. Valid VlogStickerOverlay motions (zero spring_peek / pop_bounce) & featurePill dedupe
+        self.assertNotIn('"spring_peek"', rr_src)
+        self.assertNotIn('"pop_bounce"', rr_src)
+        self.assertIn('("bounce_pop", "stamp_slam", "drop_bounce")', rr_src)
+        self.assertIn("# Deduplicate consecutive featurePill values", rr_src)
+
+        # 4. Planner & AI Director prompts: no stale 3D Three.js pitch, fast-voice 25s budget, product-in-frame & AE cutout exclusion
+        self.assertNotIn("ĐẠO DIỄN 3D/SFX", app_src)
+        self.assertIn("eff_min_words", app_src)
+        self.assertIn("int(target_dur * 4.4)", app_src)
+        self.assertIn("LOẠI BỎ mọi cảnh máy quay lùi ra ghế sofa", app_src)
+        self.assertIn("BẮT BUỘC NÉ 2 vùng AE Cutout cấm", app_src)
 
 
 if __name__ == "__main__":
