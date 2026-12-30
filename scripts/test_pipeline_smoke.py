@@ -2471,7 +2471,7 @@ class PipelineSmokeTests(unittest.TestCase):
         # 3. Short affiliate clip full tech upgrade
         self.assertIn("--face-privacy-json", prep_src)
         self.assertIn("privacy_v3", prep_src)
-        self.assertIn("loudnorm=I=-14", rem_py)
+        self.assertIn("_link_or_copy(FILE_TTS_WAV, pub_voice)", rem_py)
         self.assertIn("threeDProps", rem_py)
         self.assertIn("mihuBrandIntro", rem_py)
         self.assertIn("--gl=angle", rem_py)
@@ -2896,14 +2896,15 @@ class PipelineSmokeTests(unittest.TestCase):
             SCRIPTS_DIR.parent / "remotion_studio" / "src" / "templates" / "vlog" / "VlogAeNeonCyberHud.tsx"
         ).read_text(encoding="utf-8")
 
-        # 1. Short KOC voice snappy (+10%), no sub-0.98 atempo drag, clean loudnorm polish
+        # 1. Pure untouched voice passthrough (no FFmpeg EQ/compressor/loudnorm) & original +2% Edge rate
         koc = next(p for p in _ve.FREE_VOICE_CATALOG if p["id"] == "edge_hoaimy_koc")
-        self.assertEqual(koc["edge_rate"], "+10%")
+        self.assertEqual(koc["edge_rate"], "+2%")
         nm = next(p for p in _ve.FREE_VOICE_CATALOG if p["id"] == "edge_namminh_review")
-        self.assertEqual(nm["edge_rate"], "+10%")
+        self.assertEqual(nm["edge_rate"], "+2%")
         self.assertIn("max(0.98, min(1.06", ve_src)
-        self.assertIn("highpass=f=70,loudnorm=I=-14:TP=-1.5:LRA=9", rr_src)
-        self.assertNotIn("equalizer=f=220:t=q:w=1.2:g=1.8", rr_src)
+        self.assertIn("_link_or_copy(FILE_TTS_WAV, pub_voice)", rr_src)
+        self.assertNotIn("loudnorm=I=-14", rr_src)
+        self.assertNotIn("equalizer=f=220", rr_src)
 
         # 2. Short tiktok maps pov_comedy -> shop_truth_bomb (not learned_dna) & style_dna fallback builder handles it
         import webapp.app as _app

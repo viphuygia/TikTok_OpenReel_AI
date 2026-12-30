@@ -335,20 +335,7 @@ def sync_media_to_remotion_public(
 
     voice_rel = ""
     if FILE_TTS_WAV.exists():
-        _mastered = False
-        try:
-            ffmpeg_bin = find_ffmpeg()
-            _sv_af = "highpass=f=70,loudnorm=I=-14:TP=-1.5:LRA=9"
-            _r_sv = subprocess.run(
-                [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(FILE_TTS_WAV), "-af", _sv_af, "-ar", "44100", "-ac", "1", str(pub_voice)],
-                capture_output=True,
-                timeout=30,
-            )
-            _mastered = (_r_sv.returncode == 0 and pub_voice.exists() and pub_voice.stat().st_size > 1024)
-        except Exception:
-            _mastered = False
-        if not _mastered:
-            _link_or_copy(FILE_TTS_WAV, pub_voice)
+        _link_or_copy(FILE_TTS_WAV, pub_voice)
         voice_rel = "workspace/audio/voice.wav"
 
     bgm_rel = ""
