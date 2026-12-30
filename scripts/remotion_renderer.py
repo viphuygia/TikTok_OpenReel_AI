@@ -537,7 +537,13 @@ def _build_product_proof_card(
     if isinstance(ai_proof_usps, (list, tuple)) and any(str(u or "").strip() for u in ai_proof_usps):
         raw_usps = [str(u).strip() for u in ai_proof_usps if str(u or "").strip()]
     else:
-        raw_usps = brand_brief.get("key_selling_points") or []
+        raw_usps = (
+            brand_brief.get("key_selling_points")
+            or brand_brief.get("usps")
+            or brand_brief.get("highlights")
+            or brand_brief.get("product_line")
+            or []
+        )
     if isinstance(raw_usps, str):
         raw_usps = [u.strip() for u in re.split(r"[\n;|]+", raw_usps) if u.strip()]
     usps = [str(u).strip()[:48] for u in raw_usps if str(u).strip()][:2]
@@ -979,7 +985,7 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
                 {"id": "sfx_result_rewind", "src": sfx_map["sfx_tape_rewind.wav"], "start": 3.2, "duration": 0.42, "volume": round(0.34 * vol_scale, 3)}
             )
 
-        if sfx_level == "balanced" and callout_sfx_pool:
+        if sfx_level in ("balanced", "auto") and callout_sfx_pool:
             for ci, co in enumerate(callouts):
                 co_id = str(co.get("id") or "")
                 co_start = float(co.get("start") or 0.0)
@@ -996,7 +1002,7 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
                     )
 
         if trans_sfx_pool and len(clip_items) > 1:
-            max_trans = 2 if sfx_level == "subtle" else 4
+            max_trans = 2 if sfx_level == "subtle" else 5
             trans_added = 0
             for wi, cl in enumerate(clip_items[1:], start=1):
                 if trans_added >= max_trans:
@@ -1242,14 +1248,25 @@ def build_remotion_props(overrides: dict[str, Any] | None = None) -> dict[str, A
 
     # Global + Brand Banned Words guardrail across all rendered visual text & captions
     banned_list = _style_dna_mod.get_effective_banned_words(brand_brief)
+    if sfx_level != "subtle" and isinstance(props.get("threeDProps"), list):
+        _p3d_sfx = sfx_map.get("sfx_gasp_pop.wav") or sfx_map.get("sfx_sparkle_chime.wav") or sfx_map.get("sfx_bubble_pop.wav")
+        if _p3d_sfx:
+            for _pi, _td in enumerate(props["threeDProps"]):
+                _at = float(_td.get("atSec") or 0.0)
+                if 0.6 < _at < max(1.0, total_duration - 0.8):
+                    props["sfxEvents"].append(
+                        {"id": f"sfx_3d_pop_{_pi}", "src": _p3d_sfx, "start": round(_at, 2), "duration": 0.55, "volume": 0.28}
+                    )
+    _dir_proof_usps = ov.get("proof_usps") if isinstance(ov.get("proof_usps"), list) else director_plan.get("proof_usps")
+    _dir_proof_badge = str(ov.get("hook_badge_text") or director_plan.get("hook_badge_text") or "")
     props["productCard"] = _build_product_proof_card(
         brand_brief,
         is_story_or_vlog=is_story_or_vlog,
         total_duration=total_duration,
         content_vibe=content_vibe,
         banned_list=banned_list,
-        ai_proof_usps=ov.get("proof_usps") if isinstance(ov.get("proof_usps"), list) else None,
-        ai_proof_badge=str(ov.get("hook_badge_text") or ""),
+        ai_proof_usps=_dir_proof_usps if isinstance(_dir_proof_usps, list) else None,
+        ai_proof_badge=_dir_proof_badge,
     )
     if banned_list:
         props["title"] = _style_dna_mod.sanitize_banned_text(props["title"], banned_words=banned_list) or ("Vlog Story" if is_story_or_vlog else "TikTok Shop Review")
@@ -1304,8 +1321,39 @@ def _save_video_props(props, ov, words, total_duration, sticker_density, render_
                  if x["start"]-w["start"]<1.4)] for i,w in enumerate(words)]
         events = _context_cues([],{},0,total_duration-1,sticker_density,timed,
                                 reaction_library(mode),[],{},str(ov.get("content_vibe") or ""))
-        props["reactionEvents"] = [{k:c[k] for k in ("reactionSrc","motion","position","at_sec","duration_sec")}
-                                   for c in events if c.get("reactionSrc")]
+        r_events = [{k:c[k] for k in ("reactionSrc","motion","position","at_sec","duration_sec")}
+                    for c in events if c.get("reactionSrc")]
+        if sticker_density in ("rich", "meme") and len(r_events) < 3 and total_duration >= 10.0:
+            _fallback_pool = [
+                ("assets/animated_stickers/1f525.webp", "pop_bounce", "top-right"),
+                ("assets/animated_stickers/1f929.webp", "stamp_slam", "top-left"),
+                ("assets/animated_stickers/1f62e.webp", "spring_peek", "top-right"),
+                ("assets/animated_stickers/1f4af.webp", "pop_bounce", "top-left"),
+            ]
+            _desired = min(4, max(3, int(total_duration // 7)))
+            _existing_ts = [float(e.get("at_sec") or 0.0) for e in r_events]
+            _used_srcs = {str(e.get("reactionSrc") or "") for e in r_events}
+            _start_w = min(4.2, total_duration * 0.20)
+            _end_w = max(_start_w + 2.0, total_duration - 3.6)
+            _step = (_end_w - _start_w) / max(1, _desired)
+            for _fi in range(_desired):
+                if len(r_events) >= _desired:
+                    break
+                _cand_t = round(_start_w + _step * (_fi + 0.35), 2)
+                if any(abs(_cand_t - _et) < 2.2 for _et in _existing_ts):
+                    continue
+                _pick = next((x for x in _fallback_pool if x[0] not in _used_srcs), _fallback_pool[_fi % len(_fallback_pool)])
+                r_events.append({
+                    "reactionSrc": _pick[0],
+                    "motion": _pick[1],
+                    "position": _pick[2],
+                    "at_sec": _cand_t,
+                    "duration_sec": 1.8,
+                })
+                _existing_ts.append(_cand_t)
+                _used_srcs.add(_pick[0])
+            r_events.sort(key=lambda e: float(e.get("at_sec") or 0.0))
+        props["reactionEvents"] = r_events
         if props["reactionEvents"]:
             _sync_lottie_stickers_to_remotion_public()
     FILE_REMOTION_PROPS.parent.mkdir(parents=True, exist_ok=True)

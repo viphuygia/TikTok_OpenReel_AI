@@ -181,7 +181,7 @@ export type TikTokVideoProps = {
   disableFlashShake?: boolean;
   iconDensity?: 'minimal' | 'balanced' | 'expressive';
   reactionEvents?: Array<{reactionSrc:string; motion:string; position:'top-left'|'top-right'; at_sec:number; duration_sec:number}>;
-  stickerDensity?: 'off' | 'normal' | 'rich';
+  stickerDensity?: 'off' | 'normal' | 'rich' | 'meme';
   overlayEffect?: string;
   comparisonPair?: {beforeId: string; afterId: string} | null;
   flashOffer?: string;

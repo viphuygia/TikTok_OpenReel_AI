@@ -2942,6 +2942,49 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("bottom: headBlocksTop ? 440 : 410", hud_src)
         self.assertIn('"ui_v": 2', lf_src)
 
+    def test_v104_short_innovation_full_tech_parity_and_product_card(self) -> None:
+        import remotion_renderer as _rr
+
+        root_dir = SCRIPTS_DIR.parent
+        inn_src = (
+            root_dir / "remotion_studio" / "src" / "templates" / "innovation" / "InnovationComposition.tsx"
+        ).read_text(encoding="utf-8")
+        stk_src = (
+            root_dir / "remotion_studio" / "src" / "components" / "ShortVideoStickers.tsx"
+        ).read_text(encoding="utf-8")
+        rr_src = (SCRIPTS_DIR / "remotion_renderer.py").read_text(encoding="utf-8")
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+
+        # 1. InnovationComposition renders ProductProofCard, VlogAe3DPropBadge, and treats 'meme' as rich
+        self.assertIn("ProductProofCard", inn_src)
+        self.assertIn("VlogAe3DPropBadge", inn_src)
+        self.assertIn("props.stickerDensity === 'rich' || props.stickerDensity === 'meme'", inn_src)
+        self.assertIn("light_leak_warm.mp4", inn_src)
+
+        # 2. ShortVideoStickers gives 'meme' cap 7
+        self.assertIn("props.stickerDensity === 'meme' ? 7", stk_src)
+
+        # 3. _build_product_proof_card enables on brand_brief with "usps" only
+        card = _rr._build_product_proof_card(
+            {
+                "brand": "HEAD & SHOULDERS",
+                "product_line": "Xịt Dưỡng 5 Trong 1",
+                "usps": "Kiềm dầu 72 giờ; Làm sạch gàu chuyên sâu",
+            },
+            is_story_or_vlog=False,
+            total_duration=24.0,
+            content_vibe="shop_truth_bomb",
+        )
+        self.assertTrue(card["enabled"])
+        self.assertEqual(len(card["usps"]), 2)
+
+        # 4. Auto SFX enabled for callouts + 3D pop SFX + Conversion AI Director prompt
+        self.assertIn('sfx_level in ("balanced", "auto") and callout_sfx_pool', rr_src)
+        self.assertIn("sfx_3d_pop_", rr_src)
+        self.assertIn("proof_usps", app_src)
+        self.assertIn("hook_badge_text", app_src)
+        self.assertIn("1.1s-1.9s", app_src)
+
 
 if __name__ == "__main__":
     unittest.main()

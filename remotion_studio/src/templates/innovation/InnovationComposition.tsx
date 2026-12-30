@@ -27,6 +27,8 @@ import { KineticKaraoke } from '../../primitives/KineticKaraoke';
 import { LivingVideoClip } from '../../primitives/LivingVideoClip';
 import { StaggeredLayer } from '../../primitives/StaggeredLayer';
 import { cleanShortProps, ShortStickerTrack } from '../../components/ShortVideoStickers';
+import { ProductProofCard } from '../../components/ProductProofCard';
+import { VlogAe3DPropBadge } from '../vlog/VlogAe3DPropBadge';
 
 loadProjectFonts();
 
@@ -72,7 +74,8 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
 
   const clips = props.clips || [];
   const accentCol = PRESET_ACCENTS[preset];
-  const rich = props.stickerDensity === 'rich';
+  const rich = props.stickerDensity === 'rich' || props.stickerDensity === 'meme';
+  const memeMode = props.stickerDensity === 'meme';
   const decorated = props.stickerDensity !== 'off';
   const transLevel = props.transitionLevel || 'balanced';
   const disableFlashShake = props.disableFlashShake !== false;
@@ -265,6 +268,16 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
               : <Img src={staticFile('assets/overlays/' + props.overlayEffect)}
                   style={{width: '100%', height: '100%', objectFit: 'cover', opacity: 0.12, mixBlendMode: 'screen'}} />
           )}
+          {rich && (
+            <Sequence from={0} durationInFrames={Math.min(durationInFrames, Math.max(12, Math.round(fps * 1.1)))}>
+              <OffthreadVideo
+                src={staticFile('assets/overlays/light_leak_warm.mp4')}
+                muted
+                volume={0}
+                style={{width: '100%', height: '100%', objectFit: 'cover', opacity: 0.28, mixBlendMode: 'screen', pointerEvents: 'none'}}
+              />
+            </Sequence>
+          )}
         </AbsoluteFill>
       )}
 
@@ -315,10 +328,36 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
         </div>
       )}
 
-      {(isKinetic || isFlashDeal || isKoc) && (
+      {decorated && (
         <ShortStickerTrack props={props} hookEndFrame={hookEndFrame} subtitleY={subtitleY} endFrame={ctaStartFrame}
-          maxCount={isKoc ? (rich ? 2 : 1) : isFlashDeal ? (rich ? 2 : 0) : (rich ? 4 : 2)} />
+          maxCount={isKoc ? (memeMode ? 5 : rich ? 4 : 2) : isFlashDeal ? (memeMode ? 5 : rich ? 3 : 1) : (memeMode ? 7 : rich ? 5 : 3)} />
       )}
+
+      {/* Product Proof Card (USP facts) */}
+      {!props.badgeOnly && !compareVisible && props.productCard?.enabled ? (
+        <ProductProofCard card={props.productCard} fontHeading={fontHeading} />
+      ) : null}
+
+      {/* Three.js 3D Animated Props / Deal Badges */}
+      {!props.badgeOnly && !compareVisible && Array.isArray(props.threeDProps) && props.threeDProps.map((item, idx) => {
+        const startF = Math.max(0, Math.round((Number(item.atSec) || 0) * fps));
+        const durF = Math.max(24, Math.round((Number(item.durationSec) || 2.4) * fps));
+        return (
+          <Sequence key={item.id || `3d-prop-${idx}`} from={startF} durationInFrames={durF} layout="none">
+            <VlogAe3DPropBadge
+              modelId={item.modelId || 'deal_bag_3d'}
+              label={item.label || ''}
+              sublabel={item.sublabel || '3D FX'}
+              position={item.position || (idx % 2 === 0 ? 'top-right' : 'top-left')}
+              accentColor={item.accentColor || '#FACC15'}
+              secondaryColor={item.secondaryColor || '#38BDF8'}
+              externalModelImgSrc={item.externalModelImgSrc || ''}
+              durationSec={Number(item.durationSec) || 2.4}
+              aspectRatio={props.aspectRatio || '9:16'}
+            />
+          </Sequence>
+        );
+      })}
 
       {/* 3. Spotlight Kinetic Hook Card with Motion-Blur Trail & Evolving SVG Swoosh */}
       {props.floralBadge?.enabled && (
@@ -529,7 +568,7 @@ export const InnovationComposition: React.FC<TikTokVideoProps> = (inputProps) =>
           subtitleY={subtitleY}
           activeColor={accentCol}
           pillColor={isNeon ? '#581C87' : isFlashDeal ? '#991B1B' : '#18181B'}
-          variant={decorated && isFlashDeal ? 'accent_band' : 'clean_stroke'}
+          variant={decorated && (isFlashDeal || memeMode) ? 'accent_band' : 'clean_stroke'}
           fontHeading={fontHeading}
           subtitleLang={props.subtitleLang}
           enSubtitles={props.enSubtitles}

@@ -79,12 +79,13 @@ export const ShortStickerTrack: React.FC<{ props: TikTokVideoProps; hookEndFrame
   if (props.badgeOnly || props.stickerDensity === 'off') return null;
 
   const remaining = Math.min(durationInFrames, endFrame ?? durationInFrames) - hookEndFrame;
-  const count = Math.min(maxCount ?? Infinity, props.stickerDensity === 'rich' ? 6 : 4, Math.floor(remaining / fps));
+  const densityCap = props.stickerDensity === 'meme' ? 7 : props.stickerDensity === 'rich' ? 6 : 4;
+  const count = Math.min(maxCount ?? Infinity, densityCap, Math.max(1, Math.floor(remaining / (fps * 0.9))));
   if (count < 1) return null;
 
   const events = props.wildcardSpec?.stickerEvents || [];
   const slotLength = Math.floor(remaining / count);
-  const size = Math.min(130, Math.round(height * 0.12));
+  const size = Math.min(156, Math.round(height * 0.135));
   const maxY = Math.min(43, subtitleY * 100 - (size / 2 + 125) / height * 100);
   if (maxY < 17) return null;
 
