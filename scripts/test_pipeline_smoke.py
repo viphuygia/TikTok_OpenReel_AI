@@ -2899,6 +2899,8 @@ class PipelineSmokeTests(unittest.TestCase):
         # 1. Short KOC voice snappy (+10%), no sub-0.98 atempo drag, clean loudnorm polish
         koc = next(p for p in _ve.FREE_VOICE_CATALOG if p["id"] == "edge_hoaimy_koc")
         self.assertEqual(koc["edge_rate"], "+10%")
+        nm = next(p for p in _ve.FREE_VOICE_CATALOG if p["id"] == "edge_namminh_review")
+        self.assertEqual(nm["edge_rate"], "+10%")
         self.assertIn("max(0.98, min(1.06", ve_src)
         self.assertIn("highpass=f=70,loudnorm=I=-14:TP=-1.5:LRA=9", rr_src)
         self.assertNotIn("equalizer=f=220:t=q:w=1.2:g=1.8", rr_src)
