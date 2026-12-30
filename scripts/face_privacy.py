@@ -1118,6 +1118,7 @@ class _FaceEngine:
         bgr_img: np.ndarray,
         score_threshold: float = 0.66,
         min_box_px: int = 20,
+        enable_tilt_recovery: bool = False,
     ) -> list[dict[str, Any]]:
         cv2 = self.cv2
         ih, iw = bgr_img.shape[:2]
@@ -1147,8 +1148,8 @@ class _FaceEngine:
                     raw_cands.append({"xyxy": (bx, by, bx + bw, by + bh), "score": score, "area": bw * bh, "row": row})
 
             _collect_rows(faces, score_threshold, 1.0)
-            if score_threshold <= 0.50:
-                # Always run CLAHE luminance boost pass with sane floor (0.40) so backlit/side faces are caught
+            if score_threshold <= 0.50 and (not raw_cands or score_threshold <= 0.40):
+                # Run CLAHE luminance boost pass only when primary pass missed or static low-threshold scan
                 try:
                     ycrcb = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2YCrCb)
                     clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
@@ -1159,45 +1160,45 @@ class _FaceEngine:
                     _collect_rows(faces_b, eff_score_thresh, 1.0)
                 except Exception:
                     pass
-                # Tilted-head / looking-down recovery pass (±22° mapped back via inverse affine transform)
-                if max(ih, iw) <= 1280:
-                    try:
-                        cx_r, cy_r = iw * 0.5, ih * 0.5
-                        tilt_floor = max(0.46, score_threshold - 0.02)
-                        for angle in (-22.0, 22.0):
-                            m_rot = cv2.getRotationMatrix2D((cx_r, cy_r), angle, 1.0)
-                            rot_img = cv2.warpAffine(bgr_img, m_rot, (iw, ih), borderMode=cv2.BORDER_REPLICATE)
-                            _, faces_r = self._face_call(rot_img, tilt_floor)
-                            if faces_r is None or len(faces_r) == 0:
+            # Tilted-head / looking-down recovery pass (±22°) only for static/opt-in scans when primary+CLAHE missed
+            if (enable_tilt_recovery or score_threshold <= 0.40) and not raw_cands and max(ih, iw) <= 1280:
+                try:
+                    cx_r, cy_r = iw * 0.5, ih * 0.5
+                    tilt_floor = max(0.46, score_threshold - 0.02)
+                    for angle in (-22.0, 22.0):
+                        m_rot = cv2.getRotationMatrix2D((cx_r, cy_r), angle, 1.0)
+                        rot_img = cv2.warpAffine(bgr_img, m_rot, (iw, ih), borderMode=cv2.BORDER_REPLICATE)
+                        _, faces_r = self._face_call(rot_img, tilt_floor)
+                        if faces_r is None or len(faces_r) == 0:
+                            continue
+                        m_inv = cv2.invertAffineTransform(m_rot)
+                        for r_row in faces_r:
+                            r_sc = float(r_row[14]) if len(r_row) > 14 else 0.0
+                            if r_sc < tilt_floor:
                                 continue
-                            m_inv = cv2.invertAffineTransform(m_rot)
-                            for r_row in faces_r:
-                                r_sc = float(r_row[14]) if len(r_row) > 14 else 0.0
-                                if r_sc < tilt_floor:
-                                    continue
-                                r_copy = r_row.copy()
-                                rx, ry, rw, rh = float(r_row[0]), float(r_row[1]), float(r_row[2]), float(r_row[3])
-                                corners = np.array(
-                                    [[rx, ry, 1.0], [rx + rw, ry, 1.0], [rx, ry + rh, 1.0], [rx + rw, ry + rh, 1.0]],
-                                    dtype=np.float32,
-                                )
-                                orig_c = corners @ m_inv.T
-                                ox1 = float(max(0.0, np.min(orig_c[:, 0])))
-                                oy1 = float(max(0.0, np.min(orig_c[:, 1])))
-                                ox2 = float(min(iw, np.max(orig_c[:, 0])))
-                                oy2 = float(min(ih, np.max(orig_c[:, 1])))
-                                ow, oh = ox2 - ox1, oy2 - oy1
-                                if ow < min_box_px or oh < min_box_px:
-                                    continue
-                                r_copy[0], r_copy[1], r_copy[2], r_copy[3] = ox1, oy1, ow, oh
-                                for kp_i in range(4, 14, 2):
-                                    px_r, py_r = float(r_row[kp_i]), float(r_row[kp_i + 1])
-                                    op = np.array([px_r, py_r, 1.0], dtype=np.float32) @ m_inv.T
-                                    r_copy[kp_i], r_copy[kp_i + 1] = float(op[0]), float(op[1])
-                                if _is_valid_face_geometry(ox1, oy1, ow, oh, r_copy):
-                                    raw_cands.append({"xyxy": (ox1, oy1, ox2, oy2), "score": r_sc, "area": ow * oh, "row": r_copy})
-                    except Exception:
-                        pass
+                            r_copy = r_row.copy()
+                            rx, ry, rw, rh = float(r_row[0]), float(r_row[1]), float(r_row[2]), float(r_row[3])
+                            corners = np.array(
+                                [[rx, ry, 1.0], [rx + rw, ry, 1.0], [rx, ry + rh, 1.0], [rx + rw, ry + rh, 1.0]],
+                                dtype=np.float32,
+                            )
+                            orig_c = corners @ m_inv.T
+                            ox1 = float(max(0.0, np.min(orig_c[:, 0])))
+                            oy1 = float(max(0.0, np.min(orig_c[:, 1])))
+                            ox2 = float(min(iw, np.max(orig_c[:, 0])))
+                            oy2 = float(min(ih, np.max(orig_c[:, 1])))
+                            ow, oh = ox2 - ox1, oy2 - oy1
+                            if ow < min_box_px or oh < min_box_px:
+                                continue
+                            r_copy[0], r_copy[1], r_copy[2], r_copy[3] = ox1, oy1, ow, oh
+                            for kp_i in range(4, 14, 2):
+                                px_r, py_r = float(r_row[kp_i]), float(r_row[kp_i + 1])
+                                op = np.array([px_r, py_r, 1.0], dtype=np.float32) @ m_inv.T
+                                r_copy[kp_i], r_copy[kp_i + 1] = float(op[0]), float(op[1])
+                            if _is_valid_face_geometry(ox1, oy1, ow, oh, r_copy):
+                                raw_cands.append({"xyxy": (ox1, oy1, ox2, oy2), "score": r_sc, "area": ow * oh, "row": r_copy})
+                except Exception:
+                    pass
             if not raw_cands and score_threshold <= 0.46 and max(ih, iw) <= 1080:
                 # 1.35x upscaled fallback pass catches small/distant faces on wide shots
                 try:

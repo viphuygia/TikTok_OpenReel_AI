@@ -3176,10 +3176,13 @@ class PipelineSmokeTests(unittest.TestCase):
         soup_row = [100, 100, 100, 100, 145, 150, 148, 150, 146, 152, 144, 153, 148, 153, 0.45]
         self.assertFalse(_fp._is_valid_face_geometry(100, 100, 100, 100, soup_row))
 
-        # 3. SCRFD-first landmarks & yaw rejection in face_swap_3d + tilted recovery in face_privacy
+        # 3. YuNet-first ROI landmarks with SCRFD fallback & yaw rejection in face_swap_3d + gated tilted recovery in face_privacy
         self.assertIn("_ensure_scrfd_kps_detector", fs_src)
+        self.assertLess(fs_src.find("_YUNET_DET.detect(bgr_img)"), fs_src.find("scrfd.detect(bgr_img)"))
         self.assertIn("yaw_asym > 0.78", fs_src)
-        self.assertIn("for angle in (-22.0, 22.0):", (SCRIPTS_DIR / "face_privacy.py").read_text(encoding="utf-8"))
+        fp_src = (SCRIPTS_DIR / "face_privacy.py").read_text(encoding="utf-8")
+        self.assertIn("enable_tilt_recovery: bool = False", fp_src)
+        self.assertIn("for angle in (-22.0, 22.0):", fp_src)
 
         # 4. Long-form voice consistency lock (no Edge->VieNeu mixing, tight pitch/rate, fails>=3, Studio Enhance)
         self.assertIn('if _eff_expr_mode == "vieneu" and not vieneu_unavailable and s_engine == "f5_tts":', lf_src)

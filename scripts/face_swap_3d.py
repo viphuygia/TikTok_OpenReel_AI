@@ -247,7 +247,7 @@ def _ensure_scrfd_kps_detector(cv2: Any) -> Any:
 
 def _detect_best_kps(cv2: Any, bgr_img: np.ndarray, score_thresh: float = 0.52) -> np.ndarray | None:
     """Return 5x2 float32 landmarks (right_eye, left_eye, nose, mouth_right, mouth_left) for largest face.
-    Tries SCRFD (det_10g.onnx) first for stronger 3/4 & tilted-head landmarks, falling back to YuNet.
+    Tries fast YuNet first (~1.5ms on ROI crop), falling back to SCRFD (det_10g.onnx) for hard 3/4 & tilted faces.
     """
     if bgr_img is None or bgr_img.size == 0:
         return None
@@ -255,18 +255,19 @@ def _detect_best_kps(cv2: Any, bgr_img: np.ndarray, score_thresh: float = 0.52) 
     if h < 16 or w < 16:
         return None
     faces = None
-    scrfd = _ensure_scrfd_kps_detector(cv2)
-    if scrfd is not None:
-        try:
-            scrfd.setScoreThreshold(max(0.32, float(score_thresh)))
-            _, faces = scrfd.detect(bgr_img)
-        except Exception:
-            faces = None
-    if (faces is None or len(faces) == 0) and _YUNET_DET is not None:
+    if _YUNET_DET is not None:
         _YUNET_DET.setInputSize((w, h))
         if hasattr(_YUNET_DET, "setScoreThreshold"):
             _YUNET_DET.setScoreThreshold(float(score_thresh))
         _, faces = _YUNET_DET.detect(bgr_img)
+    if faces is None or len(faces) == 0:
+        scrfd = _ensure_scrfd_kps_detector(cv2)
+        if scrfd is not None:
+            try:
+                scrfd.setScoreThreshold(max(0.32, float(score_thresh)))
+                _, faces = scrfd.detect(bgr_img)
+            except Exception:
+                faces = None
     if faces is None or len(faces) == 0:
         return None
     # Prefer largest face closest to center of ROI
