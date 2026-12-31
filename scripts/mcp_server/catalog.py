@@ -42,7 +42,7 @@ TOPICS["production"] += (" Muốn dựng như thao tác trên app, ưu tiên pro
                          "Lấy jobs từ biên nhận hoặc get_task_status, theo dõi từng job_id bằng get_job_status. Không tự resume khi paused.")
 SAFE = set("""cli_call_limit mcp_mode agy_model agy_effort speaker_a_sticker speaker_b_sticker pipeline_category quality_preset aspect_ratio target_duration_sec auto_fit_duration close_duration sfx_level
 disable_vibe_filter content_vibe pacing_preset cut_pace subtitle_lang subtitle_style speaker_badge_style
-voice_preset secondary_voice_preset dual_voice_mode dialogue_cast_balance expressive_voice_mode voice_accent mute_voice hide_subtitles bgm_track bgm_volume
+voice_preset secondary_voice_preset dual_voice_mode dialogue_cast_balance expressive_voice_mode voice_accent secondary_voice_accent mute_voice hide_subtitles bgm_track bgm_volume
 sticker_density sticker_style sticker_reactions reaction_sticker_files raw_speech_pops render_engine portrait_landscape_mode overview_enabled trailer_enabled
 series_id series_name series_ep_index series_ep_total trailer_next_project_id short_content_mode
 face_blur_enabled face_blur_mode face_blur_style plate_blur_enabled plate_blur_mode plate_blur_style

@@ -6946,9 +6946,10 @@ def build_longform_voice_and_srt(
     allow_ai_overlap: bool = False,
     expressive_voice_mode: str = "vieneu",
     voice_accent: str = "south",
+    secondary_voice_accent: str = "",
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
-    def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
+    def _build_slot_cfg(vp_id: str, slot_accent: str = "") -> dict[str, Any]:
         pr = _ve.resolve_voice_preset(vp_id)
         eng = str(pr.get("tts_engine") or "edge_tts")
         _fast_edge_vibes = {
@@ -6985,12 +6986,13 @@ def build_longform_voice_and_srt(
             "piper_scale": p_scale,
             "f5_speed": f_spd,
             "hybrid_f5_ref": "03_voice_clone/voices/nam_minh_local_ref.wav" if is_m else "03_voice_clone/voices/hoai_my_local_ref.wav",
+            "accent": _ve.normalize_voice_accent(slot_accent or voice_accent),
         }
 
-    slot_cfgs: list[dict[str, Any]] = [_build_slot_cfg(voice_preset)]
+    slot_cfgs: list[dict[str, Any]] = [_build_slot_cfg(voice_preset, voice_accent)]
     sec_clean = str(secondary_voice_preset or "").strip()
     if sec_clean and sec_clean.lower() not in ("off", "none") and sec_clean != str(voice_preset or "").strip():
-        slot_cfgs.append(_build_slot_cfg(sec_clean))
+        slot_cfgs.append(_build_slot_cfg(sec_clean, str(secondary_voice_accent or "").strip() or voice_accent))
     guests = chapter_script.get("dialogue_guests") or []
     if guests:
         known_voices = {row["id"] for row in _ve.list_free_voice_catalog()["presets"]}
@@ -6998,7 +7000,7 @@ def build_longform_voice_and_srt(
             raise ValueError("Giọng khách mời không còn trong Giọng Mẫu.")
         if len(slot_cfgs) != 2 or len(guests) > 2 or dual_voice_mode not in ("dialogue", "ai_auto"):
             raise ValueError("Trò chuyện nhóm cần hai giọng chính khác nhau và tối đa hai khách mời.")
-        slot_cfgs.extend(_build_slot_cfg(row["voice_preset"]) for row in guests)
+        slot_cfgs.extend(_build_slot_cfg(row["voice_preset"], str(row.get("voice_accent") or "").strip() or voice_accent) for row in guests)
 
     preset = slot_cfgs[0]["preset"]
     preset_2 = slot_cfgs[1]["preset"] if len(slot_cfgs) > 1 else None
@@ -7427,7 +7429,7 @@ def build_longform_voice_and_srt(
                 style_hint=g_style,
                 emotion=norm_emo,
                 delivery=delivery,
-                accent=voice_accent,
+                accent=s_cfg.get("accent") or voice_accent,
                 gender=str(s_preset.get("gender") or ""),
             ):
                 _voice_engine_counts["gemini"] = _voice_engine_counts.get("gemini", 0) + 1

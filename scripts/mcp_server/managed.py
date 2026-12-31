@@ -47,6 +47,7 @@ ENUMS = {
     "dual_voice_mode": ["dialogue", "by_chapter"],
     "dialogue_cast_balance": ["hosts_guests", "even"],
     "voice_accent": ["south", "north", "central", "neutral"],
+    "secondary_voice_accent": ["", "south", "north", "central", "neutral"],
     "clip_audio_mode": ["auto_duck", "flexible", "raw_full", "off"],
 }
 OPTIONS = {k: {"type": "string", "enum": v} for k, v in ENUMS.items()}
@@ -66,6 +67,7 @@ GUEST_PROPERTIES = {
     "voice_preset": OPTIONS["voice_preset"],
     "personality": {"type": "string", "maxLength": 600},
     "sticker": {"type": "string", "maxLength": 120},
+    "voice_accent": {"type": "string", "enum": ["", "south", "north", "central", "neutral"]},
 }
 OPTIONS["dialogue_guests"] = {"type": "array", "maxItems": 2,
     "items": {"type": "object", "properties": GUEST_PROPERTIES,
@@ -75,7 +77,7 @@ OPTIONS["raw_speech_pops"] = {"type":"string","enum":["off","auto","rich"]}
 OPTIONS["expressive_voice_mode"] = {"type":"string","enum":["off","vieneu"]}
 FIELDS = set(OPTIONS) | set("""
     id name project_id project_name interrupted resume_from_checkpoint series_name series_ep_index
-    series_ep_total duration_sec size_mb width height voice_preset secondary_voice_preset dual_voice_mode dialogue_cast_balance expressive_voice_mode voice_accent
+    series_ep_total duration_sec size_mb width height voice_preset secondary_voice_preset dual_voice_mode dialogue_cast_balance expressive_voice_mode voice_accent secondary_voice_accent
     pacing_preset subtitle_style subtitle_lang face_blur_enabled plate_blur_enabled clip_audio_mode opening_catchphrase raw_speech_pops
     bgm_volume codex_model codex_effort ai_provider_fallback sticker_density speaker_badge_style
     title_style color_palette auto_render_360p overview_mode overview_hook_style short_content_mode disclaimer_enabled
@@ -145,7 +147,7 @@ def _copy_settings(config, settings):
     keys = (OPTIONS.keys() & catalog.SAFE) - {"vlog_title","overview_hook_text"}
     for k in sorted(keys):
         v = original.get(k)
-        if v is None or (v == "" and k != "secondary_voice_preset") or (k=="cli_call_limit" and v==0):
+        if v is None or (v == "" and k not in ("secondary_voice_preset", "secondary_voice_accent")) or (k=="cli_call_limit" and v==0):
             continue
         if k in ("agy_model","agy_effort","codex_model","codex_effort") and (
                 not original.get("ai_provider_fallback") and k.split("_")[0] != original.get("ai_provider")):

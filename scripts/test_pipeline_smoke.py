@@ -3574,12 +3574,15 @@ class PipelineSmokeTests(unittest.TestCase):
         import webapp.app as _app
         from mcp_server import catalog as _cat, managed as _mg
 
-        # 1. All 30 Gemini voices split into 14 female + 16 male & accent style mapping
+        # 1. All 30 Gemini voices split into 15 female + 15 male (Gacrux corrected to female) & accent style mapping
         cat = _ve.list_free_voice_catalog()
         g_voices = [p for p in cat["presets"] if p["tts_engine"] == "gemini_tts"]
         self.assertEqual(len(g_voices), 30)
-        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "female"), 14)
-        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "male"), 16)
+        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "female"), 15)
+        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "male"), 15)
+        gacrux = next(p for p in g_voices if p["gemini_voice"] == "Gacrux")
+        self.assertEqual(gacrux["gender"], "female")
+        self.assertEqual(gacrux["edge_voice"], "vi-VN-HoaiMyNeural")
         self.assertEqual(len({p["gemini_voice"] for p in g_voices}), 30)
         self.assertIn("Northern Vietnamese", _ve._build_gemini_tts_style("Sharp pace", accent="north"))
         self.assertIn("Central Vietnamese", _ve._build_gemini_tts_style("Warm pace", accent="central"))
@@ -3642,8 +3645,112 @@ class PipelineSmokeTests(unittest.TestCase):
 
         # 5. UI tokens exist in index.html
         html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
-        for tok in ("auto-voice-accent", "auto-reaction-sticker-picker", "auto-reaction-sticker-grid", "syncReactionStickerPickerUi", "toggleReactionStickerFile", "/api/voice/preview"):
+        for tok in ("auto-voice-accent", "auto-secondary-voice-accent", "data-guest-accent", "AUTO_MODAL_PER_PROJECT_DRAFT_SKIP", "auto-reaction-sticker-picker", "auto-reaction-sticker-grid", "syncReactionStickerPickerUi", "toggleReactionStickerFile", "/api/voice/preview"):
             self.assertIn(tok, html_src)
+
+    def test_v116_2_per_speaker_accent_and_31_failover(self):
+        import base64
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        import wave
+        import voice_engine as _ve
+        import webapp.app as _app
+        from mcp_server import catalog as _cat, managed as _mg
+
+        # Failover excludes 2.5 (default Northern Hanoi)
+        self.assertNotIn("gemini-2.5-flash-preview-tts", _ve._GEMINI_TTS_FAILOVER_MODELS)
+        self.assertIn("gemini-3.1-flash-tts-preview", _ve._GEMINI_TTS_FAILOVER_MODELS)
+
+        # Bracket tag maps regional accent + gender cleanly
+        tag_s_m = _ve._build_gemini_tts_bracket_tag("south", "male")
+        self.assertIn("Southern Vietnamese Saigon accent", tag_s_m)
+        self.assertIn("masculine male voice", tag_s_m)
+        self.assertTrue(tag_s_m.startswith("[") and tag_s_m.endswith("]"))
+        self.assertIn("Northern Vietnamese Hanoi accent", _ve._build_gemini_tts_bracket_tag("north", "female"))
+        self.assertIn("feminine female voice", _ve._build_gemini_tts_bracket_tag("north", "female"))
+
+        # Payload check: 3.8 uses speechMetadata.style + pure text; 3.1 prepends [bracket tag] + no speechMetadata
+        captured_calls = []
+
+        class _FakeResp:
+            status_code = 200
+            headers = {}
+
+            def json(self):
+                pcm = base64.b64encode(b"\x00\x01" * 12000).decode("ascii")
+                return {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/L16;rate=24000", "data": pcm}}]}}]}
+
+        class _FakeClient:
+            def __init__(self, *a, **kw):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def post(self, url, headers=None, json=None):
+                captured_calls.append((url, json))
+                return _FakeResp()
+
+        import httpx as _httpx
+        with tempfile.TemporaryDirectory() as td:
+            out_wav = Path(td) / "probe.wav"
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", Path(td) / "cache"),
+                mock.patch.object(_ve, "_GEMINI_TTS_MODEL_COOLDOWN_UNTIL", {}),
+                mock.patch.object(_ve, "_GEMINI_TTS_LAST_NET_TS", 0.0),
+                mock.patch.object(_httpx, "Client", _FakeClient),
+            ):
+                ok_38 = _ve.synth_gemini_tts_wav(
+                    "Xin chào Sài Gòn", out_wav, voice_name="Puck",
+                    accent="south", gender="male", api_key="DUMMY", model="gemini-3.8-flash-tts", retries=1,
+                )
+                self.assertTrue(ok_38)
+                url_38, body_38 = captured_calls[-1]
+                self.assertIn("gemini-3.8-flash-tts", url_38)
+                part_38 = body_38["contents"][0]["parts"][0]
+                self.assertEqual(part_38["text"], "Xin chào Sài Gòn")
+                self.assertIn("speechMetadata", part_38)
+                self.assertIn("Southern Vietnamese", part_38["speechMetadata"]["style"])
+
+                ok_31 = _ve.synth_gemini_tts_wav(
+                    "Xin chào Sài Gòn nhé", out_wav, voice_name="Puck",
+                    accent="south", gender="male", api_key="DUMMY", model="gemini-3.1-flash-tts-preview", retries=1,
+                )
+                self.assertTrue(ok_31)
+                url_31, body_31 = captured_calls[-1]
+                self.assertIn("gemini-3.1-flash-tts-preview", url_31)
+                part_31 = body_31["contents"][0]["parts"][0]
+                self.assertNotIn("speechMetadata", part_31)
+                self.assertTrue(part_31["text"].startswith("[Authentic Southern Vietnamese Saigon accent, masculine male voice] "))
+                self.assertTrue(part_31["text"].endswith("Xin chào Sài Gòn nhé"))
+
+        # Schema & MCP & _req_for_project lifecycle for secondary_voice_accent + dialogue_guests[i].voice_accent
+        self.assertIn("secondary_voice_accent", _cat.SAFE)
+        self.assertEqual(_mg.ENUMS.get("secondary_voice_accent"), ["", "south", "north", "central", "neutral"])
+        self.assertIn("voice_accent", _mg.GUEST_PROPERTIES)
+        self.assertIn("secondary_voice_accent", _app.PIPELINE_DEFAULT_KEYS)
+
+        req = _app.OneClickPipelineReq(
+            project_id="proj_b",
+            pipeline_category="long_vlog",
+            voice_accent="south",
+            secondary_voice_accent="",
+            dialogue_guests=[{"name": "Khách C", "voice_preset": "gemini_charon_nam_ke", "voice_accent": "north"}],
+            project_configs={
+                "proj_b": {
+                    "voice_accent": "south",
+                    "secondary_voice_accent": "central",
+                    "dialogue_guests": [{"name": "Khách C", "voice_preset": "gemini_charon_nam_ke", "voice_accent": "north"}],
+                }
+            },
+        )
+        out = _app._req_for_project(req, "proj_b", True)
+        self.assertEqual(out.secondary_voice_accent, "central")
+        self.assertEqual(out.dialogue_guests[0].voice_accent, "north")
 
 
 if __name__ == "__main__":

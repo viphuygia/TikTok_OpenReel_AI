@@ -1541,11 +1541,11 @@
                         <option value="random_all">🎲 Random: Mix F5-TTS + Edge Chuẩn</option>
                         <option value="piper_vais1000">🎙️ Piper · VAIS1000 (Offline dự phòng)</option>
                       </select>
-                      <button type="button" onclick="previewSelectedVoice('auto-tts-engine', this)" title="Nghe thử giọng A" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🔊</button>
+                      <button type="button" onclick="previewSelectedVoice('auto-tts-engine', this, 'auto-voice-accent')" title="Nghe thử giọng A" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🔊</button>
                     </div>
                     <div class="flex items-center gap-2 mt-1.5 min-w-0">
-                      <label for="auto-voice-accent" class="text-[10px] text-zinc-400 shrink-0">Vùng miền (Gemini):</label>
-                      <select id="auto-voice-accent" aria-label="Vùng miền giọng Gemini" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1.5 text-base sm:text-[11px] text-zinc-200">
+                      <label for="auto-voice-accent" class="text-[10px] text-zinc-400 shrink-0">Vùng miền A (chung):</label>
+                      <select id="auto-voice-accent" aria-label="Vùng miền giọng A (mặc định chung cho cả nhóm)" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1.5 text-base sm:text-[11px] text-zinc-200">
                         <option value="south" selected>Miền Nam (Sài Gòn) · Mặc định</option>
                         <option value="north">Miền Bắc (Hà Nội)</option>
                         <option value="central">Miền Trung</option>
@@ -1594,7 +1594,17 @@
                         <option value="edge_hoaimy_koc">✨ Nữ Hoài My · Chuẩn Tự Nhiên (Online)</option>
                         <option value="edge_namminh_review">✨ Nam Minh · Chuẩn Tự Nhiên (Online)</option>
                       </select>
-                      <button type="button" onclick="previewSelectedVoice('auto-secondary-voice', this)" title="Nghe thử giọng B" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🔊</button>
+                      <button type="button" onclick="previewSelectedVoice('auto-secondary-voice', this, 'auto-secondary-voice-accent')" title="Nghe thử giọng B" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🔊</button>
+                    </div>
+                    <div class="flex items-center gap-2 mt-1.5 min-w-0">
+                      <label for="auto-secondary-voice-accent" class="text-[10px] text-zinc-400 shrink-0">Vùng miền B:</label>
+                      <select id="auto-secondary-voice-accent" aria-label="Vùng miền giọng B" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1.5 text-base sm:text-[11px] text-zinc-200">
+                        <option value="" selected>Theo giọng A (mặc định)</option>
+                        <option value="south">Miền Nam (Sài Gòn)</option>
+                        <option value="north">Miền Bắc (Hà Nội)</option>
+                        <option value="central">Miền Trung</option>
+                        <option value="neutral">Tự nhiên (Mặc định AI)</option>
+                      </select>
                     </div>
                     <p id="auto-missing-voice-warn" class="hidden mt-1 text-[11px] text-amber-300 leading-snug" role="status"></p>
                   </div>
@@ -11087,15 +11097,19 @@
       if (btn) btn.classList.toggle('hidden', !visible);
     }
 
+    const AUTO_MODAL_PER_PROJECT_DRAFT_SKIP = new Set(['longform-topic-note', 'longform-title', 'short-story-note']);
+
     function saveAutoModalDraft() {
       const draftKey = getAutoModalDraftKey();
       if (!draftKey) return;
+      const isGlobalDraft = draftKey === AUTO_MODAL_DRAFT_KEY;
       try {
         const modal = document.getElementById('auto-pipeline-modal');
         if (!modal || modal.classList.contains('hidden')) return;
         const fields = {};
         modal.querySelectorAll('input[id], select[id], textarea[id]').forEach((el) => {
           if (el.type === 'file') return;
+          if (isGlobalDraft && AUTO_MODAL_PER_PROJECT_DRAFT_SKIP.has(el.id)) return;
           fields[el.id] = el.type === 'checkbox' ? !!el.checked : el.value;
         });
         const turnTexts = {};
@@ -11140,8 +11154,9 @@
       updateAutoDraftBadge(false);
     }
 
-    function _applyModalDraftFields(draft) {
+    function _applyModalDraftFields(draft, skipPerProject = false) {
       for (const [id, val] of Object.entries(draft.fields || {})) {
+        if (skipPerProject && AUTO_MODAL_PER_PROJECT_DRAFT_SKIP.has(id)) continue;
         const el = document.getElementById(id);
         if (!el || el.type === 'file') continue;
         if (el.type === 'checkbox') el.checked = !!val;
@@ -11182,7 +11197,7 @@
         if (draft.pipelineCategory && draft.pipelineCategory !== state.pipelineCategory && typeof selectPipelineCategory === 'function') {
           selectPipelineCategory(draft.pipelineCategory, draft.activeConfigProjId || '');
         }
-        _applyModalDraftFields(draft);
+        _applyModalDraftFields(draft, true);
         updateAutoDraftBadge(true);
       } catch (e) {
         updateAutoDraftBadge(false);
@@ -11201,7 +11216,7 @@
           updateAutoDraftBadge(false);
           return false;
         }
-        _applyModalDraftFields(draft);
+        _applyModalDraftFields(draft, false);
         updateAutoDraftBadge(true);
         toast('📝 Đã khôi phục bản chỉnh sửa dở từ trước khi tải lại trang.', 'info');
         return true;
@@ -11347,9 +11362,10 @@
           || !document.getElementById('auto-secondary-voice')?.value) return [];
       return [...document.querySelectorAll('#auto-dialogue-guests [data-guest-idx]')].flatMap(row => {
         const voice_preset = row.querySelector('[data-guest-voice]')?.value || '';
+        const voice_accent = row.querySelector('[data-guest-accent]')?.value || '';
         const name = (row.querySelector('[data-guest-name]')?.value || '').trim();
         const personality = (row.querySelector('[data-guest-personality]')?.value || '').trim();
-        return voice_preset && name ? [{ name, voice_preset, personality, sticker: row.dataset.sticker || '' }] : [];
+        return voice_preset && name ? [{ name, voice_preset, voice_accent, personality, sticker: row.dataset.sticker || '' }] : [];
       });
     }
 
@@ -11357,11 +11373,12 @@
       const existing = [...document.querySelectorAll('#auto-dialogue-guests [data-guest-idx]')].map(row => ({
         name: (row.querySelector('[data-guest-name]')?.value || '').trim(),
         voice_preset: row.querySelector('[data-guest-voice]')?.value || '',
+        voice_accent: row.querySelector('[data-guest-accent]')?.value || '',
         personality: (row.querySelector('[data-guest-personality]')?.value || '').trim(),
         sticker: row.dataset.sticker || '',
       }));
       if (existing.length >= 2) return;
-      existing.push({ name: '', voice_preset: '', personality: '', sticker: '' });
+      existing.push({ name: '', voice_preset: '', voice_accent: '', personality: '', sticker: '' });
       showDialogueGuests(existing);
       updateDialogueCastMeta();
       scheduleAutoModalDraftSave();
@@ -11373,6 +11390,7 @@
         .map(row => ({
           name: (row.querySelector('[data-guest-name]')?.value || '').trim(),
           voice_preset: row.querySelector('[data-guest-voice]')?.value || '',
+          voice_accent: row.querySelector('[data-guest-accent]')?.value || '',
           personality: (row.querySelector('[data-guest-personality]')?.value || '').trim(),
           sticker: row.dataset.sticker || '',
         }));
@@ -11503,13 +11521,39 @@
 
         const voiceRow = document.createElement('div');
         voiceRow.className = 'flex items-center gap-1.5';
+        const accentId = `${pickerId}-accent`;
         const previewBtn = document.createElement('button');
         previewBtn.type = 'button';
         previewBtn.title = 'Nghe thử giọng';
         previewBtn.className = 'min-h-11 sm:min-h-0 shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200';
         previewBtn.textContent = '🔊';
-        previewBtn.onclick = () => previewSelectedVoice(pickerId, previewBtn);
+        previewBtn.onclick = () => previewSelectedVoice(pickerId, previewBtn, accentId);
         voiceRow.append(picker, previewBtn);
+
+        const accentRow = document.createElement('div');
+        accentRow.className = 'flex items-center gap-2 min-w-0';
+        const accentLbl = document.createElement('label');
+        accentLbl.htmlFor = accentId;
+        accentLbl.className = 'text-[10px] text-zinc-400 shrink-0';
+        accentLbl.textContent = isLibraryTab ? 'Vùng miền:' : `Vùng miền ${letter}:`;
+        const accentSel = document.createElement('select');
+        accentSel.id = accentId;
+        accentSel.dataset.guestAccent = '1';
+        accentSel.setAttribute('aria-label', `Vùng miền giọng ${letter}`);
+        accentSel.className = 'flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1.5 text-base sm:text-[11px] text-zinc-200';
+        for (const [val, lbl] of [
+          ['', 'Theo giọng A (mặc định)'],
+          ['south', 'Miền Nam (Sài Gòn)'],
+          ['north', 'Miền Bắc (Hà Nội)'],
+          ['central', 'Miền Trung'],
+          ['neutral', 'Tự nhiên (Mặc định AI)'],
+        ]) accentSel.add(new Option(lbl, val));
+        accentSel.value = guest.voice_accent || '';
+        accentSel.onchange = () => {
+          scheduleAutoModalDraftSave();
+          if (typeof scheduleSaveProjectCastConfig === 'function') scheduleSaveProjectCastConfig();
+        };
+        accentRow.append(accentLbl, accentSel);
 
         const saveBtn = document.createElement('button');
         saveBtn.type = 'button';
@@ -11531,7 +11575,7 @@
 
         header.append(title, actions);
         const presetSel = buildPersonalityPresetSelect(personality, isLibraryTab ? '' : letter);
-        row.append(header, mainRow, voiceRow, presetSel, personality);
+        row.append(header, mainRow, voiceRow, accentRow, presetSel, personality);
 
         if (isLibraryTab) {
           const stickerPicker = document.createElement('select');
@@ -13239,6 +13283,7 @@
         pause_for_narration_review: isLong && !!document.getElementById('chk-pause-narration-review')?.checked,
         voice_preset: document.getElementById('auto-tts-engine')?.value || 'f5_clone_default',
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
+        secondary_voice_accent: document.getElementById('auto-secondary-voice-accent')?.value || '',
         dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'dialogue',
         dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
         dialogue_guests: readDialogueGuests(),
@@ -13415,6 +13460,7 @@
         else if (ttsSel.options.length > 0) ttsSel.selectedIndex = 0;
       }
       setVal('auto-secondary-voice', cfg.secondary_voice_preset || '');
+      setVal('auto-secondary-voice-accent', cfg.secondary_voice_accent || '');
       _refreshMissingVoiceWarn(document.getElementById('auto-tts-engine')?.value || '', cfg.secondary_voice_preset || '');
       setVal('auto-dual-voice-mode', (cfg.dual_voice_mode === 'ai_auto' || cfg.dual_voice_mode === 'dialogue') ? cfg.dual_voice_mode : 'dialogue');
       setVal('auto-dialogue-persona', cfg.dialogue_persona || '');
@@ -14556,7 +14602,21 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ project_id: pid, config: cfgPayload }),
         });
+        state.projConfigMap[pid] = { ...(state.projConfigMap[pid] || {}), ...cfgPayload };
+        try {
+          const rawDraft = localStorage.getItem(AUTO_MODAL_DRAFT_KEY);
+          if (rawDraft) {
+            const parsedDraft = JSON.parse(rawDraft);
+            if (parsedDraft && typeof parsedDraft.fields === 'object') {
+              delete parsedDraft.fields['longform-topic-note'];
+              delete parsedDraft.fields['longform-title'];
+              delete parsedDraft.fields['short-story-note'];
+              localStorage.setItem(AUTO_MODAL_DRAFT_KEY, JSON.stringify(parsedDraft));
+            }
+          }
+        } catch (_) {}
         if (getActiveModalProjectId() === pid) captureCurrentModalConfig(pid);
+        if (mode === 'long') briefPolishFeedback.set(pid, 'Đã lưu Brief vào project.');
         toast(mode === 'short' ? `Đã lưu mô tả ngắn cho Project ${pid}!` : `Đã lưu Brief & cấu hình Project ${pid}!`, 'success');
       } catch (e) {
         toast('Lỗi lưu: ' + e.message, 'error');
@@ -14825,6 +14885,8 @@
           ['speaker_a_personality', 'auto-speaker-a-personality'],
           ['speaker_b_personality', 'auto-speaker-b-personality'],
           ['sticker_reactions', 'auto-sticker-reactions'],
+          ['voice_accent', 'auto-voice-accent'],
+          ['secondary_voice_accent', 'auto-secondary-voice-accent'],
           ['raw_speech_pops', 'auto-raw-speech-pops'],
           ['speaker_a_sticker', 'auto-speaker-a-sticker'],
           ['speaker_b_sticker', 'auto-speaker-b-sticker'],
@@ -14835,6 +14897,18 @@
             if (el) el.value = String(cfg[k]);
           }
         }
+        if (cfg.voice_accent !== undefined) {
+          const el = document.getElementById('auto-voice-accent');
+          if (el) el.value = cfg.voice_accent || 'south';
+        }
+        if (cfg.secondary_voice_accent !== undefined) {
+          const el = document.getElementById('auto-secondary-voice-accent');
+          if (el) el.value = cfg.secondary_voice_accent || '';
+        }
+        if (typeof setSelectedReactionStickerFiles === 'function' && cfg.reaction_sticker_files !== undefined) {
+          setSelectedReactionStickerFiles(cfg.reaction_sticker_files || []);
+        }
+        if (typeof syncReactionStickerPickerUi === 'function') syncReactionStickerPickerUi();
         if (cfg.disable_vibe_filter !== undefined) {
           const cmEl = document.getElementById('longform-color-mode');
           if (cmEl) cmEl.value = cfg.disable_vibe_filter ? 'original' : 'vibe';
@@ -15292,6 +15366,7 @@
         sticker_reactions: document.getElementById('auto-sticker-reactions').value,
         reaction_sticker_files: typeof getSelectedReactionStickerFiles === 'function' ? getSelectedReactionStickerFiles() : [],
         voice_accent: document.getElementById('auto-voice-accent')?.value || 'south',
+        secondary_voice_accent: document.getElementById('auto-secondary-voice-accent')?.value || '',
         raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
         expressive_voice_mode: 'vieneu',
         sticker_style,
@@ -15425,6 +15500,10 @@
       const cfg = captureCurrentModalConfig(pid);
       if (!cfg) return;
       const savePayload = { ...cfg };
+      if (state.pipelineCategory === 'long_vlog' && document.getElementById('longform-topic-note')?.dataset.projectId !== pid) {
+        delete savePayload.product_note;
+        delete savePayload.vlog_title;
+      }
       delete savePayload.face_blur_enabled;
       delete savePayload.face_blur_mode;
       delete savePayload.face_blur_style;
@@ -15475,6 +15554,7 @@
         sticker_reactions: document.getElementById('auto-sticker-reactions')?.value || 'off',
         reaction_sticker_files: typeof getSelectedReactionStickerFiles === 'function' ? getSelectedReactionStickerFiles() : [],
         voice_accent: document.getElementById('auto-voice-accent')?.value || 'south',
+        secondary_voice_accent: document.getElementById('auto-secondary-voice-accent')?.value || '',
         bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
         bgm_volume: (() => { const v = parseFloat(document.getElementById('auto-bgm-volume')?.value ?? '0.13'); return Number.isFinite(v) ? v : 0.13; })(),
         enable_motion_zoom: !!document.getElementById('chk-longform-motion-zoom')?.checked,
@@ -15520,7 +15600,7 @@
       'auto-aspect-ratio', 'auto-content-vibe', 'auto-pacing-preset', 'auto-cut-pace',
       'longform-color-palette', 'longform-color-mode', 'longform-title-style', 'longform-subtitle-style',
       'auto-subtitle-lang', 'auto-sfx-level', 'auto-transition-level', 'auto-sticker-density',
-      'auto-sticker-style', 'auto-sticker-reactions', 'auto-voice-accent', 'auto-raw-speech-pops', 'auto-bgm-track',
+      'auto-sticker-style', 'auto-sticker-reactions', 'auto-voice-accent', 'auto-secondary-voice-accent', 'auto-raw-speech-pops', 'auto-bgm-track',
       'auto-bgm-volume', 'chk-longform-motion-zoom', 'chk-allow-ai-overlap', 'chk-mute-voice',
       'chk-hide-subtitles', 'chk-disclaimer-enabled', 'disclaimer-text-input',
       'longform-overview-hook-style', 'longform-opening-catchphrase',
@@ -22347,7 +22427,7 @@
       if (show) loadReactionStickerPicker();
     }
 
-    function previewSelectedVoice(selectId, btnEl) {
+    function previewSelectedVoice(selectId, btnEl, accentSelectId = '') {
       const sel = document.getElementById(selectId);
       const vpId = String(sel?.value || '').trim();
       if (!vpId) {
@@ -22371,7 +22451,8 @@
           toast('Hãy chọn một giọng cụ thể (không phải Random) để nghe thử.', 'info');
           return;
         }
-        const accent = document.getElementById('auto-voice-accent')?.value || 'south';
+        const localAccent = accentSelectId ? (document.getElementById(accentSelectId)?.value || '') : '';
+        const accent = localAccent || document.getElementById('auto-voice-accent')?.value || 'south';
         audioUrl = `/api/voice/preview?voice_preset=${encodeURIComponent(vpId)}&accent=${encodeURIComponent(accent)}`;
       }
       const sep = audioUrl.includes('?') ? '&' : '?';

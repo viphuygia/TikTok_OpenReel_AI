@@ -123,14 +123,13 @@ _GEMINI_TTS_FAILOVER_MODELS = (
     "gemini-3.8-flash-tts",
     "gemini-3.8-flash-lite-tts",
     "gemini-3.1-flash-tts-preview",
-    "gemini-2.5-flash-preview-tts",
 )
 _GEMINI_TTS_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
 _GEMINI_TTS_LAST_NET_TS = 0.0
 _GEMINI_TTS_MIN_GAP_SEC = 4.5
 
-_GEMINI_FEMALE_GROUP = "✨ Gemini AI · Giọng Nữ (14)"
-_GEMINI_MALE_GROUP = "✨ Gemini AI · Giọng Nam (16)"
+_GEMINI_FEMALE_GROUP = "✨ Gemini AI · Giọng Nữ (15)"
+_GEMINI_MALE_GROUP = "✨ Gemini AI · Giọng Nam (15)"
 
 GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     # --- 14 Giọng Nữ Gemini (giữ nguyên 4 ID cũ) ---
@@ -449,16 +448,16 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_gacrux_nam_truong",
-        "label": "✨ Gacrux (Nam · Trưởng thành, Tin cậy)",
-        "group": _GEMINI_MALE_GROUP,
+        "label": "✨ Gacrux (Nữ · Trưởng thành, Đĩnh đạc)",
+        "group": _GEMINI_FEMALE_GROUP,
         "tts_engine": "gemini_tts",
         "gemini_voice": "Gacrux",
         "gemini_style": "Mature, calm, trustworthy storyteller",
-        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
         "vocal_eq": "deep",
-        "gender": "male",
+        "gender": "female",
     },
     {
         "id": "gemini_iapetus_nam_ro",
@@ -652,11 +651,29 @@ def _build_gemini_tts_style(style_hint: str = "", emotion: str = "", delivery: s
     return combined
 
 
+def _build_gemini_tts_bracket_tag(accent: str = "south", gender: str = "") -> str:
+    """Build concise inline bracket tag for Gemini 3.1 TTS failover (preserves accent + gender, 0 prompt leak)."""
+    accent_key = normalize_voice_accent(accent)
+    accent_map = {
+        "south": "Authentic Southern Vietnamese Saigon accent",
+        "north": "Authentic Northern Vietnamese Hanoi accent",
+        "central": "Authentic Central Vietnamese Da Nang Hue accent",
+        "neutral": "Natural Vietnamese conversational tone",
+    }
+    tag = accent_map.get(accent_key, accent_map["south"])
+    g_low = str(gender or "").strip().lower()
+    if g_low == "male":
+        tag += ", masculine male voice"
+    elif g_low == "female":
+        tag += ", feminine female voice"
+    return f"[{tag}]"
+
+
 def _gemini_tts_cache_path(text: str, voice_name: str, model: str, style_txt: str = "") -> Path:
     import hashlib
 
     key = hashlib.sha1(
-        f"gtts-v4|{model}|{voice_name}|{(style_txt or '').strip()}|{(text or '').strip()}".encode("utf-8")
+        f"gtts-v5|{model}|{voice_name}|{(style_txt or '').strip()}|{(text or '').strip()}".encode("utf-8")
     ).hexdigest()
     return GEMINI_TTS_CACHE_DIR / f"{key}.wav"
 
@@ -706,9 +723,10 @@ def synth_gemini_tts_wav(
         print("[Gemini TTS] Chưa cấu hình gemini_tts_api_key -> không thể gọi Gemini TTS.", flush=True)
         return False
 
-    # v116.1: Keep parts[0].text 100% pure spoken text; pass gender + strict regional accent via speechMetadata.style (3.8 only).
+    # v116.2: Keep parts[0].text pure for 3.8 (speechMetadata.style); prepend bracket tag on 3.1 failover.
     prompt = clean_text
     eff_style = _build_gemini_tts_style(style_hint=style_hint, emotion=emotion, delivery=delivery, accent=accent, gender=gender)
+    bracket_tag = _build_gemini_tts_bracket_tag(accent=accent, gender=gender)
 
     cached_p = _gemini_tts_cache_path(clean_text, voice_name, eff_model, eff_style)
     try:
@@ -764,9 +782,15 @@ def synth_gemini_tts_wav(
             active_models = list(model_candidates)
         for cand_model in active_models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand_model}:generateContent"
-            part_obj: dict[str, Any] = {"text": prompt}
-            if cand_model.lower().startswith("gemini-3.8") and eff_style:
-                part_obj["speechMetadata"] = {"style": eff_style}
+            cand_low = cand_model.lower()
+            if cand_low.startswith("gemini-3.8"):
+                part_obj: dict[str, Any] = {"text": prompt}
+                if eff_style:
+                    part_obj["speechMetadata"] = {"style": eff_style}
+            elif cand_low.startswith("gemini-3.1"):
+                part_obj = {"text": f"{bracket_tag} {prompt}"}
+            else:
+                part_obj = {"text": prompt}
             payload = {
                 "contents": [{"role": "user", "parts": [part_obj]}],
                 "generationConfig": base_gen_cfg,

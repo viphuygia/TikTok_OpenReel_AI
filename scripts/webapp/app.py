@@ -1355,6 +1355,7 @@ class RemotionRenderReq(BaseModel):
     sticker_reactions: str = "off"
     reaction_sticker_files: list[str] = Field(default_factory=list)
     voice_accent: Literal["south", "north", "central", "neutral"] = "south"
+    secondary_voice_accent: Literal["", "south", "north", "central", "neutral"] = ""
     raw_speech_pops: Literal["off", "auto", "rich"] = "auto"
     sfx_level: str = "subtle"
     aspect_ratio: str = "9:16"
@@ -1401,6 +1402,7 @@ class DialogueGuest(BaseModel):
     voice_preset: str = Field(pattern=r"^(?:[A-Za-z0-9_-]+|f5_profile:voice_[0-9_]+)$", max_length=90)
     personality: str = Field(default="", max_length=600)
     sticker: str = Field(default="", max_length=120)
+    voice_accent: Literal["", "south", "north", "central", "neutral"] = ""
 
 
 class OneClickPipelineReq(BaseModel):
@@ -1450,6 +1452,7 @@ class OneClickPipelineReq(BaseModel):
     sticker_reactions: str = "off"
     reaction_sticker_files: list[str] = Field(default_factory=list)
     voice_accent: Literal["south", "north", "central", "neutral"] = "south"
+    secondary_voice_accent: Literal["", "south", "north", "central", "neutral"] = ""
     raw_speech_pops: Literal["off", "auto", "rich"] = "auto"
     photo_cards: list[dict[str, Any]] = Field(default_factory=list)
     mix_engines: bool = False
@@ -11355,6 +11358,7 @@ def api_longform_series_trailer(project_id: str, picked: str = "", expected_next
 
 _LONGFORM_VOICE_FIELDS = {
     "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_persona",
+    "voice_accent", "secondary_voice_accent",
     "product_note", "preserve_longform_script", "regenerate_script", "vlog_title",
     "overview_hook_text", "overview_hook_style", "trailer_hook_text", "mute_voice",
     "clip_audio_mode", "keep_clip_audio",
@@ -11793,6 +11797,7 @@ def _execute_longform_vlog_pipeline(
                 content_vibe=eff_vibe, pacing_preset=eff_pacing, cancel_event=PIPELINE_CANCEL_EVENT,
                 expressive_voice_mode=str(spec.get("expressive_voice_mode") or snap_lf_cfg.get("expressive_voice_mode") or "vieneu"),
                 voice_accent=str(spec.get("voice_accent") or snap_lf_cfg.get("voice_accent") or "south"),
+                secondary_voice_accent=str(spec.get("secondary_voice_accent") or snap_lf_cfg.get("secondary_voice_accent") or ""),
             )
             eff_audio_cues = rebuilt.get("audio_cues")
             narration_coverage = rebuilt.get("narration_coverage")
@@ -12562,7 +12567,7 @@ def _execute_longform_vlog_pipeline(
             "close_duration": req.close_duration,
             **_longform_audio_settings(req.model_dump(include={"clip_audio_mode", "keep_clip_audio"})),
             "vlog_title": req_vlog_title,
-            "product_note": str(req.product_note or "").strip(),
+            "product_note": str(req.product_note or "").strip() or str(prev_lf_cfg.get("product_note") or "").strip(),
             "ordered_clips": [c["rel_path"] for c in ordered],
             "aspect_ratio": req_aspect,
             "content_vibe": req_vibe,
@@ -12582,6 +12587,7 @@ def _execute_longform_vlog_pipeline(
             "sticker_reactions": str(getattr(req, "sticker_reactions", "off") or "off"),
             "reaction_sticker_files": _clean_reaction_sticker_files(getattr(req, "reaction_sticker_files", None)),
             "voice_accent": str(getattr(req, "voice_accent", "south") or "south"),
+            "secondary_voice_accent": str(getattr(req, "secondary_voice_accent", "") or ""),
             "bgm_track": str(getattr(req, "bgm_track", "auto_ai") or "auto_ai"),
             "bgm_volume": float(getattr(req, "bgm_volume", 0.13) if getattr(req, "bgm_volume", None) is not None else 0.13),
             "enable_motion_zoom": bool(getattr(req, "enable_motion_zoom", False)),
@@ -12820,6 +12826,7 @@ def _execute_longform_vlog_pipeline(
                 allow_ai_overlap=bool(getattr(req, "allow_ai_overlap", False)),
                 expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
                 voice_accent=str(getattr(req, "voice_accent", "south") or "south"),
+                secondary_voice_accent=str(getattr(req, "secondary_voice_accent", "") or ""),
             )
             _sfx_pc_list = _normalize_photo_cards(getattr(req, "photo_cards", None))
             if not _sfx_pc_list:
@@ -13355,6 +13362,11 @@ def _execute_longform_vlog_pipeline(
         ).strip().lower()
         if eff_voice_accent not in ("south", "north", "central", "neutral"):
             eff_voice_accent = "south"
+        eff_secondary_voice_accent = str(
+            (spec.get("secondary_voice_accent") if snap is not None else getattr(req, "secondary_voice_accent", "")) or ""
+        ).strip().lower()
+        if eff_secondary_voice_accent not in ("", "south", "north", "central", "neutral"):
+            eff_secondary_voice_accent = ""
         eff_raw_speech_pops = str(
             (spec.get("raw_speech_pops") if snap is not None else getattr(req, "raw_speech_pops", "auto")) or "auto"
         ).strip().lower()
@@ -13793,6 +13805,7 @@ def _execute_longform_vlog_pipeline(
                 "sticker_style": eff_sticker_style, "sticker_reactions": reaction_mode,
                 "reaction_sticker_files": eff_reaction_sticker_files,
                 "voice_accent": eff_voice_accent,
+                "secondary_voice_accent": eff_secondary_voice_accent,
                 "raw_speech_pops": eff_raw_speech_pops,
                 "keep_clip_audio": eff_keep_clip_audio,
                 "clip_audio_mode": eff_clip_audio_mode,
@@ -13910,6 +13923,7 @@ def _execute_longform_vlog_pipeline(
                 "sticker_style": eff_sticker_style, "sticker_reactions": reaction_mode,
                 "reaction_sticker_files": eff_reaction_sticker_files,
                 "voice_accent": eff_voice_accent,
+                "secondary_voice_accent": eff_secondary_voice_accent,
                 "raw_speech_pops": eff_raw_speech_pops,
                 "raw_speech_pops_candidates": int(raw_pop_stats.get("candidates") or 0),
                 "raw_speech_pops_rendered": raw_pops_rendered,
@@ -15113,7 +15127,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
-            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "voice_accent", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "voice_accent", "secondary_voice_accent", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "face_blur_model", "plate_blur_mode", "plate_blur_style",
@@ -16522,7 +16536,7 @@ def _enqueue_pipeline_requests(requests: list[OneClickPipelineReq]):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
     "auto_fit_duration", "close_duration", "keep_clip_audio", "clip_audio_mode", "auto_render_360p",
-    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "voice_accent", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "voice_accent", "secondary_voice_accent", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
     "sticker_density", "sticker_style", "sticker_reactions", "reaction_sticker_files", "raw_speech_pops", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
@@ -19025,6 +19039,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     pacing_preset=str(spec.get("pacing_preset") or "auto"),
                     expressive_voice_mode=str(spec.get("expressive_voice_mode") or saved_voice_config.get("expressive_voice_mode") or "vieneu"),
                     voice_accent=str(spec.get("voice_accent") or saved_voice_config.get("voice_accent") or "south"),
+                    secondary_voice_accent=str(spec.get("secondary_voice_accent") or saved_voice_config.get("secondary_voice_accent") or ""),
                     cancel_event=PIPELINE_CANCEL_EVENT,
                 )
                 eff_voice_wav = tweak_wav
