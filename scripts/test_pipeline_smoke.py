@@ -3205,11 +3205,16 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_girl"), "virtual_girl_3d")
         self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_boy"), "virtual_boy_3d")
 
-        # 2. Strict 2-voice Edge-TTS catalog (Hoài My & Nam Minh only — no F5/Piper)
+        # 2. Clean voice catalog: 2 Edge-TTS voices + 8 Gemini TTS voices (strictly NO F5/Piper)
         cat = _ve.list_free_voice_catalog()
         ids = [p["id"] for p in cat["presets"]]
-        self.assertEqual(ids, ["edge_hoaimy_koc", "edge_namminh_review"])
-        self.assertTrue(all(p["tts_engine"] == "edge_tts" for p in cat["presets"]))
+        edge_ids = [p["id"] for p in cat["presets"] if p["tts_engine"] == "edge_tts"]
+        gemini_ids = [p["id"] for p in cat["presets"] if p["tts_engine"] == "gemini_tts"]
+        self.assertEqual(edge_ids, ["edge_hoaimy_koc", "edge_namminh_review"])
+        self.assertEqual(len(gemini_ids), 8)
+        self.assertEqual(len(ids), 10)
+        self.assertTrue(all(p["tts_engine"] in ("edge_tts", "gemini_tts") for p in cat["presets"]))
+        self.assertEqual(_ve.resolve_voice_preset("gemini_puck_nam_hai")["id"], "gemini_puck_nam_hai")
         self.assertEqual(_ve.resolve_voice_preset("f5_namminh_local")["id"], "edge_namminh_review")
         self.assertEqual(_ve.resolve_voice_preset("edge_namminh_warm")["id"], "edge_namminh_review")
         self.assertEqual(_ve.resolve_voice_preset("f5_hoaimy_local")["id"], "edge_hoaimy_koc")
@@ -3306,6 +3311,109 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("await conn.close()", lf_src)
         self.assertIn("max_retries", lf_src)
         self.assertIn("retry_delay", lf_src)
+
+    def test_v114_gemini_tts_only_isolation_pcm_wav_and_api_config(self) -> None:
+        import base64
+        import json
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        import wave
+        from fastapi.testclient import TestClient
+        import httpx
+        import webapp.app as _app
+        import voice_engine as _ve
+
+        # 1. Isolation: get_gemini_tts_config ignores gemini_api_key
+        with tempfile.TemporaryDirectory() as td:
+            cfg_p = Path(td) / "config.json"
+            cfg_p.write_text(json.dumps({"gemini_api_key": "MAIN_KEY_SHOULD_BE_IGNORED"}), encoding="utf-8")
+            with mock.patch.dict("os.environ", {"GEMINI_TTS_API_KEY": ""}, clear=False):
+                g_cfg = _ve.get_gemini_tts_config(cfg_p)
+            self.assertFalse(g_cfg["ready"])
+            self.assertEqual(g_cfg["api_key"], "")
+
+            cfg_p.write_text(json.dumps({"gemini_api_key": "MAIN_KEY", "gemini_tts_api_key": "TTS_ONLY_KEY", "gemini_tts_model": "gemini-2.5-pro-preview-tts"}), encoding="utf-8")
+            g_cfg2 = _ve.get_gemini_tts_config(cfg_p)
+            self.assertTrue(g_cfg2["ready"])
+            self.assertEqual(g_cfg2["api_key"], "TTS_ONLY_KEY")
+            self.assertEqual(g_cfg2["model"], "gemini-2.5-pro-preview-tts")
+
+        # 2. PCM L16 decode + cache hit without second HTTP call
+        pcm = (b"\x00\x01" * 2400)  # 0.1s mono 16-bit @24kHz
+        fake_resp = mock.Mock(status_code=200)
+        fake_resp.json.return_value = {
+            "candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/L16;codec=pcm;rate=24000", "data": base64.b64encode(pcm).decode("ascii")}}]}}]
+        }
+        calls = []
+
+        class _FakeClient:
+            def __init__(self, *a, **kw):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def post(self, url, headers=None, json=None):
+                calls.append((url, headers, json))
+                return fake_resp
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            cache_dir = td_p / "gcache"
+            out1 = td_p / "one.wav"
+            out2 = td_p / "two.wav"
+            with mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", cache_dir), mock.patch.object(httpx, "Client", _FakeClient):
+                ok1 = _ve.synth_gemini_tts_wav("Xin chào", out1, voice_name="Kore", api_key="DUMMY_TTS_KEY", retries=1)
+                ok2 = _ve.synth_gemini_tts_wav("Xin chào", out2, voice_name="Kore", api_key="DUMMY_TTS_KEY", retries=1)
+            self.assertTrue(ok1)
+            self.assertTrue(ok2)
+            self.assertEqual(len(calls), 1)
+            self.assertNotIn("DUMMY_TTS_KEY", calls[0][0])
+            self.assertEqual(calls[0][1].get("x-goog-api-key"), "DUMMY_TTS_KEY")
+            with wave.open(str(out1), "rb") as wf:
+                self.assertEqual(wf.getframerate(), 24000)
+                self.assertEqual(wf.getnchannels(), 1)
+                self.assertEqual(wf.getsampwidth(), 2)
+                self.assertEqual(wf.getnframes(), 2400)
+
+        # 3. API config isolation & masking (does not overwrite main gemini_api_key or ai_provider)
+        fake_store = {
+            "cobalt_url": "https://api.cobalt.tools/",
+            "gemini_api_key": "",
+            "gemini_model": "gemini-2.5-flash",
+            "gemini_effort": "medium",
+            "gemini_tts_api_key": "",
+            "gemini_tts_model": "gemini-2.5-flash-preview-tts",
+            "ai_provider": "agy",
+            "ai_provider_fallback": False,
+            "codex_model": "",
+            "codex_effort": "",
+            "agy_model": "gemini-4-hydrogen-medium",
+            "agy_effort": "medium",
+        }
+        def _fake_load():
+            return dict(fake_store)
+        def _fake_save(updates):
+            fake_store.update(updates)
+        with mock.patch.object(_app, "load_config", _fake_load), mock.patch.object(_app, "save_config", _fake_save):
+            client = TestClient(_app.app)
+            r = client.post("/api/config", json={"gemini_tts_api_key": "AIzaSyTEST1234567890", "gemini_tts_model": "gemini-2.5-flash-preview-tts"})
+            self.assertEqual(r.status_code, 200)
+            body = r.json()
+            self.assertTrue(body["gemini_tts_api_key_set"])
+            self.assertIn("...", body["gemini_tts_api_key_masked"])
+            self.assertNotIn("AIzaSyTEST1234567890", json.dumps(body))
+            self.assertFalse(body["gemini_api_key_set"])
+            self.assertEqual(body["ai_provider"], "agy")
+            g = client.get("/api/config").json()
+            self.assertTrue(g["gemini_tts_api_key_set"])
+            self.assertFalse(g["gemini_api_key_set"])
+
+        # 4. UI inputs exist in index.html
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        for tok in ("ai-gemini-tts-settings", "ai-gemini-tts-key", "ai-gemini-tts-model", "btn-test-gemini-tts", "testGeminiTtsConnection", "clearGeminiTtsKey"):
+            self.assertIn(tok, html_src)
 
 
 if __name__ == "__main__":

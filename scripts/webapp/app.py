@@ -247,6 +247,8 @@ DEFAULT_CONFIG = {
     "gemini_api_key": "",
     "gemini_model": "gemini-2.5-flash",
     "gemini_effort": "medium",
+    "gemini_tts_api_key": "",
+    "gemini_tts_model": "gemini-2.5-flash-preview-tts",
     "agy_model": "gemini-4-hydrogen-medium",
     "agy_effort": "medium",
     "codex_effort": "",
@@ -1229,6 +1231,8 @@ class ConfigUpdateReq(BaseModel):
     gemini_api_key: str | None = None
     gemini_model: str | None = None
     gemini_effort: str | None = Field(default=None, pattern="^(low|medium|high)$")
+    gemini_tts_api_key: str | None = None
+    gemini_tts_model: str | None = None
     agy_model: str | None = None
     agy_effort: str | None = Field(default=None, pattern="^(low|medium|high|xhigh|max)$")
 
@@ -1276,6 +1280,11 @@ class GeminiTestReq(BaseModel):
     api_key: str | None = None
     model: str | None = None
     effort: str | None = Field(default=None, pattern="^(low|medium|high)$")
+
+
+class GeminiTtsTestReq(BaseModel):
+    api_key: str | None = None
+    model: str | None = None
 
 
 class GeminiStyleAnalyzeReq(BaseModel):
@@ -1994,12 +2003,19 @@ def get_public_config() -> dict[str, Any]:
     masked = ""
     if raw_key:
         masked = f"{raw_key[:6]}...{raw_key[-4:]}" if len(raw_key) > 12 else "***"
+    raw_tts_key = str(cfg.get("gemini_tts_api_key") or "").strip()
+    tts_masked = ""
+    if raw_tts_key:
+        tts_masked = f"{raw_tts_key[:6]}...{raw_tts_key[-4:]}" if len(raw_tts_key) > 12 else "***"
     return {
         "cobalt_url": cfg.get("cobalt_url", DEFAULT_CONFIG["cobalt_url"]),
         "gemini_model": cfg.get("gemini_model", DEFAULT_CONFIG["gemini_model"]),
         "gemini_effort": cfg.get("gemini_effort", DEFAULT_CONFIG["gemini_effort"]),
         "gemini_api_key_set": bool(raw_key),
         "gemini_api_key_masked": masked,
+        "gemini_tts_model": cfg.get("gemini_tts_model", DEFAULT_CONFIG["gemini_tts_model"]),
+        "gemini_tts_api_key_set": bool(raw_tts_key),
+        "gemini_tts_api_key_masked": tts_masked,
         "ai_provider": cfg.get("ai_provider") or "agy",
         "ai_provider_fallback": bool(cfg.get("ai_provider_fallback")),
         "codex_model": str(cfg.get("codex_model") or ""),
@@ -2263,6 +2279,13 @@ def api_save_config(req: ConfigUpdateReq):
         updates["gemini_model"] = req.gemini_model.strip()
     if req.gemini_effort is not None:
         updates["gemini_effort"] = req.gemini_effort
+    if req.gemini_tts_api_key is not None:
+        updates["gemini_tts_api_key"] = req.gemini_tts_api_key.strip()
+    if req.gemini_tts_model is not None and req.gemini_tts_model.strip():
+        import voice_engine as _ve
+        cand_tts_model = req.gemini_tts_model.strip()
+        if cand_tts_model in _ve.GEMINI_TTS_ALLOWED_MODELS:
+            updates["gemini_tts_model"] = cand_tts_model
     if req.agy_model is not None and req.agy_model.strip():
         updates["agy_model"] = req.agy_model.strip()
     if req.agy_effort is not None:
@@ -2453,6 +2476,40 @@ def api_test_gemini(req: GeminiTestReq):
         "effort": effort,
         "latency_ms": int((time.monotonic() - t0) * 1000),
         "reply": reply,
+    }
+
+
+@app.post("/api/ai/test-gemini-tts")
+def api_test_gemini_tts(req: GeminiTtsTestReq):
+    import tempfile as _tf
+    import voice_engine as _ve
+    cfg = load_config()
+    api_key = (req.api_key if req.api_key is not None and req.api_key.strip() else str(cfg.get("gemini_tts_api_key") or "")).strip()
+    if not api_key:
+        raise HTTPException(status_code=400, detail="Chưa nhập Gemini API Key cho giọng đọc TTS.")
+    model = (req.model or cfg.get("gemini_tts_model") or _ve.GEMINI_TTS_DEFAULT_MODEL).strip()
+    if model not in _ve.GEMINI_TTS_ALLOWED_MODELS:
+        model = _ve.GEMINI_TTS_DEFAULT_MODEL
+    t0 = time.monotonic()
+    with _tf.TemporaryDirectory() as td:
+        tmp_wav = Path(td) / "test_gtts.wav"
+        ok = _ve.synth_gemini_tts_wav(
+            "Xin chào, giọng đọc Gemini đã sẵn sàng.",
+            tmp_wav,
+            voice_name="Kore",
+            api_key=api_key,
+            model=model,
+            retries=1,
+            timeout=30.0,
+        )
+        size = tmp_wav.stat().st_size if ok and tmp_wav.exists() else 0
+    if not ok or size <= 1000:
+        raise HTTPException(status_code=502, detail="Không tạo được âm thanh thử từ Gemini TTS. Kiểm tra lại API key, model hoặc hạn mức.")
+    return {
+        "ok": True,
+        "model": model,
+        "latency_ms": int((time.monotonic() - t0) * 1000),
+        "audio_bytes": size,
     }
 
 

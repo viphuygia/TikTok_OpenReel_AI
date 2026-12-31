@@ -686,6 +686,25 @@
             </div>
           </details>
 
+          <details id="ai-gemini-tts-settings" class="ai-settings-disclosure">
+            <summary><span><span aria-hidden="true">🎙️</span> Gemini API (Chỉ dùng cho Giọng đọc TTS)</span></summary>
+            <div class="space-y-3">
+              <p class="text-xs text-zinc-400">Chỉ dùng tạo giọng đọc TTS đa nhân vật — không thay đổi AI viết kịch bản/đạo diễn.</p>
+              <label for="ai-gemini-tts-key" class="block text-zinc-300">API Key (chỉ dùng TTS)</label>
+              <p id="ai-gemini-tts-key-status" class="text-xs text-zinc-300">Chưa nhập key TTS</p>
+              <input id="ai-gemini-tts-key" type="password" placeholder="Nhập Gemini API Key (chỉ dùng TTS)" class="ai-settings-input" />
+              <div class="min-w-0"><label for="ai-gemini-tts-model" class="block text-zinc-300 mb-1">Model Gemini TTS</label>
+                <select id="ai-gemini-tts-model" class="ai-settings-input">
+                  <option value="gemini-2.5-flash-preview-tts">gemini-2.5-flash-preview-tts (Nhanh &amp; Tiết kiệm)</option>
+                  <option value="gemini-2.5-pro-preview-tts">gemini-2.5-pro-preview-tts (Chất lượng cao nhất)</option>
+                </select>
+              </div>
+              <button id="btn-test-gemini-tts" type="button" onclick="testGeminiTtsConnection()" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra giọng Gemini TTS</button>
+              <button type="button" onclick="clearGeminiTtsKey()" class="ai-settings-action w-full text-rose-200 bg-zinc-800">Xóa Gemini TTS Key</button>
+              <p id="ai-tts-test-result" role="status" class="hidden break-words text-sm text-zinc-300"></p>
+            </div>
+          </details>
+
           <details class="ai-settings-disclosure">
             <summary><span><span aria-hidden="true">ℹ️</span> Thông tin hệ thống</span></summary>
             <p class="text-zinc-300">F5-TTS tạo giọng và Faster-Whisper nhận dạng lời thoại trên máy chạy app.</p>
@@ -5533,6 +5552,8 @@
         gemini_model: field('ai-gemini-model'),
         gemini_effort: field('ai-gemini-effort'),
         gemini_api_key: field('ai-gemini-key').trim(),
+        gemini_tts_model: field('ai-gemini-tts-model'),
+        gemini_tts_api_key: field('ai-gemini-tts-key').trim(),
       };
     }
 
@@ -5757,6 +5778,10 @@
         document.getElementById('ai-gemini-key').value = '';
         document.getElementById('ai-key-status').textContent = cfg.gemini_api_key_set
           ? 'Đã lưu key (' + cfg.gemini_api_key_masked + ')' : 'Chưa nhập key';
+        setAiSettingsSelect('ai-gemini-tts-model', cfg.gemini_tts_model || 'gemini-2.5-flash-preview-tts');
+        document.getElementById('ai-gemini-tts-key').value = '';
+        document.getElementById('ai-gemini-tts-key-status').textContent = cfg.gemini_tts_api_key_set
+          ? 'Đã lưu key TTS (' + cfg.gemini_tts_api_key_masked + ')' : 'Chưa nhập key TTS';
         session.saved = readAiSettingsForm();
         fields.hidden = false;
         fields.disabled = false;
@@ -5867,6 +5892,7 @@
       const form = readAiSettingsForm();
       const payload = { ...form };
       if (!payload.gemini_api_key) delete payload.gemini_api_key;
+      if (!payload.gemini_tts_api_key) delete payload.gemini_tts_api_key;
       const fields = document.getElementById('ai-settings-fields');
       fields.disabled = true;
       syncAiSettingsView();
@@ -5880,13 +5906,17 @@
           document.getElementById('ai-gemini-key').value = '';
           document.getElementById('ai-key-status').textContent = cfg.gemini_api_key_set
             ? 'Đã lưu key (' + cfg.gemini_api_key_masked + ')' : 'Chưa nhập key';
-          session.saved = { ...form, ai_provider: cfg.ai_provider || 'agy', gemini_api_key: '' };
+          document.getElementById('ai-gemini-tts-key').value = '';
+          document.getElementById('ai-gemini-tts-key-status').textContent = cfg.gemini_tts_api_key_set
+            ? 'Đã lưu key TTS (' + cfg.gemini_tts_api_key_masked + ')' : 'Chưa nhập key TTS';
+          session.saved = { ...form, ai_provider: cfg.ai_provider || 'agy', gemini_api_key: '', gemini_tts_api_key: '' };
           session.saving = false;
           fields.disabled = false;
           syncAiSettingsView();
           document.getElementById('ai-settings-note').textContent = 'Đã lưu cho mọi Project. Có thể áp dụng riêng cho tác vụ đang chờ.';
         }
         await loadOverview();
+        if (typeof loadVoiceCatalog === 'function') await loadVoiceCatalog();
       } catch (error) {
         if (aiSettingsSession === session) document.getElementById('ai-settings-note').textContent = 'Chưa lưu được. ' + error.message;
       } finally {
@@ -5912,6 +5942,50 @@
         await loadOverview();
       } catch (e) {
         toast(e.message, 'error');
+      }
+    }
+
+    async function clearGeminiTtsKey() {
+      if (!confirm('Xóa Gemini TTS API Key đã lưu?')) return;
+      try {
+        await api('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gemini_tts_api_key: '' })
+        });
+        document.getElementById('ai-gemini-tts-key').value = '';
+        document.getElementById('ai-gemini-tts-key-status').textContent = 'Chưa nhập key TTS';
+        toast('Đã xóa Gemini TTS API Key.', 'info');
+        if (typeof loadVoiceCatalog === 'function') await loadVoiceCatalog();
+        await loadOverview();
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function testGeminiTtsConnection() {
+      const btn = document.getElementById('btn-test-gemini-tts');
+      const box = document.getElementById('ai-tts-test-result');
+      const api_key = document.getElementById('ai-gemini-tts-key').value.trim();
+      const model = document.getElementById('ai-gemini-tts-model').value;
+      btn.disabled = true;
+      btn.textContent = 'Đang kiểm tra giọng...';
+      box.classList.remove('hidden');
+      box.textContent = `Đang tạo âm thanh thử bằng ${model}...`;
+      try {
+        const res = await api('/api/ai/test-gemini-tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: api_key || null, model })
+        });
+        box.textContent = `[OK] ${res.model} (${res.latency_ms}ms · ${Math.round((res.audio_bytes || 0) / 1024)} KB WAV)`;
+        toast('Giọng đọc Gemini TTS hoạt động tốt!', 'success');
+      } catch (e) {
+        box.textContent = `[LỖI] ${e.message}`;
+        toast(e.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Kiểm tra giọng Gemini TTS';
       }
     }
 

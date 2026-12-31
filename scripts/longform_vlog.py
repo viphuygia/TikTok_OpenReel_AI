@@ -7028,7 +7028,7 @@ def build_longform_voice_and_srt(
         )
     )
     _vieneu_auto_tag_countdown = 0
-    _voice_engine_counts: dict[str, int] = {"vieneu": 0, "f5": 0, "edge": 0, "piper": 0}
+    _voice_engine_counts: dict[str, int] = {"vieneu": 0, "f5": 0, "edge": 0, "gemini": 0, "piper": 0}
     _VIENEU_EMOTION_PARAMS: dict[str, tuple[float, float]] = (
         {
             "chill": (0.68, -2.0),
@@ -7416,6 +7416,20 @@ def build_longform_voice_and_srt(
                     pass
         if guests and s_engine == "piper_tts":
             return False
+        if s_engine == "gemini_tts":
+            g_voice = str(s_preset.get("gemini_voice") or "Kore")
+            g_style = str(s_preset.get("gemini_style") or "")
+            if _ve.synth_gemini_tts_wav(
+                sent_txt,
+                out_w,
+                voice_name=g_voice,
+                style_hint=g_style,
+                emotion=norm_emo,
+                delivery=delivery,
+            ):
+                _voice_engine_counts["gemini"] = _voice_engine_counts.get("gemini", 0) + 1
+                return True
+            print(f"[LongForm Gemini TTS WARN] Không tạo được giọng ({g_voice}) -> fallback sang Edge-TTS cùng giới ({s_preset.get('edge_voice')}).", flush=True)
         edge_voice_name = str(s_preset.get("edge_voice") or "vi-VN-HoaiMyNeural")
         if _synth_edge_tts_wav(
             sent_txt,
@@ -7434,8 +7448,8 @@ def build_longform_voice_and_srt(
             edge_consecutive_fails = 0
             _voice_engine_counts["edge"] += 1
             return True
-        if s_engine == "edge_tts":
-            print(f"[LongForm Edge-TTS] Câu thoại tạm lỗi sau 7 lần retry ({edge_voice_name}) -> KHÔNG tự chuyển sang F5-TTS/Piper.")
+        if s_engine in ("edge_tts", "gemini_tts"):
+            print(f"[LongForm {s_engine}] Câu thoại tạm lỗi sau retry ({edge_voice_name}) -> KHÔNG tự chuyển sang F5-TTS/Piper.")
             return False
         fb_pair = _ensure_f5_model_and_ref(s_cfg["hybrid_f5_ref"])
         if fb_pair is not None and _run_f5_infer(sent_txt, out_w, fb_pair[0], fb_pair[1], s_f5_speed, seed_val=seed_val):

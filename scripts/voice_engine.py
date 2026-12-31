@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +78,322 @@ VOCAL_EQ_FILTERS: dict[str, str] = {
     "soft": "equalizer=f=300:t=q:w=1.0:g=1.2,equalizer=f=4500:t=q:w=1.3:g=-2.2,",
     "energetic": "equalizer=f=190:t=q:w=1.1:g=1.5,equalizer=f=3500:t=q:w=1.2:g=2.2,",
 }
+
+GEMINI_TTS_DEFAULT_MODEL = "gemini-2.5-flash-preview-tts"
+GEMINI_TTS_ALLOWED_MODELS = ("gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts")
+GEMINI_TTS_CACHE_DIR = Path(tempfile.gettempdir()) / "tiktok_openreel_gemini_tts_cache"
+GEMINI_TTS_CACHE_MAX_FILES = 600
+
+GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
+    {
+        "id": "gemini_kore_nu_lanh",
+        "label": "✨ Kore (Nữ · Sắc sảo, Tự nhiên)",
+        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Kore",
+        "gemini_style": "Nói tiếng Việt tự nhiên, sắc sảo, nhịp gọn như người kể chuyện đời thường",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_aoede_nu_diu",
+        "label": "✨ Aoede (Nữ · Ấm áp, Dịu dàng)",
+        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Aoede",
+        "gemini_style": "Nói tiếng Việt ấm áp, nhẹ nhàng, thân thiện như chia sẻ với bạn thân",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "soft",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_leda_nu_hai",
+        "label": "✨ Leda (Nữ · Tươi tắn, Lém lỉnh)",
+        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Leda",
+        "gemini_style": "Nói tiếng Việt vui tươi, trẻ trung, biểu cảm hài hước tự nhiên kiểu vlog",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_zephyr_nu_sang",
+        "label": "✨ Zephyr (Nữ · Sáng rõ, Năng động)",
+        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Zephyr",
+        "gemini_style": "Nói tiếng Việt sáng rõ, năng động, bắt nhịp nhanh kiểu review hiện đại",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_puck_nam_hai",
+        "label": "✨ Puck (Nam · Lầy, Tung hứng)",
+        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Puck",
+        "gemini_style": "Nói tiếng Việt lém lỉnh, hài hước tự nhiên như cậu em hay cà khịa nhẹ",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_fenrir_nam_tram",
+        "label": "✨ Fenrir (Nam · Trầm, Mặt lạnh)",
+        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Fenrir",
+        "gemini_style": "Nói tiếng Việt trầm ấm, điềm tĩnh, kiểu hài mặt lạnh thả câu chốt",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "deep",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_charon_nam_ke",
+        "label": "✨ Charon (Nam · Chững chạc, Kể chuyện)",
+        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Charon",
+        "gemini_style": "Nói tiếng Việt chững chạc, rõ chữ, dẫn chuyện cuốn hút và tự nhiên",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_orus_nam_soi",
+        "label": "✨ Orus (Nam · Dứt khoát, Cà khịa)",
+        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Orus",
+        "gemini_style": "Nói tiếng Việt dứt khoát, sắc bén, hay bắt bẻ duyên dáng không quá trớn",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "male",
+    },
+]
+
+
+def get_gemini_tts_config(config_path: Path | None = None) -> dict[str, Any]:
+    """Read ONLY the isolated Gemini TTS API key/model (never reads gemini_api_key)."""
+    cfg: dict[str, Any] = {}
+    p = config_path if config_path is not None else (PROJECT_ROOT / "config.json")
+    try:
+        if p.exists():
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                cfg = raw
+    except Exception:
+        cfg = {}
+    api_key = str(cfg.get("gemini_tts_api_key") or "").strip()
+    if not api_key:
+        api_key = str(os.environ.get("GEMINI_TTS_API_KEY") or "").strip()
+    model = str(cfg.get("gemini_tts_model") or GEMINI_TTS_DEFAULT_MODEL).strip()
+    if model not in GEMINI_TTS_ALLOWED_MODELS:
+        model = GEMINI_TTS_DEFAULT_MODEL
+    return {"api_key": api_key, "model": model, "ready": bool(api_key)}
+
+
+def _gemini_tts_cache_path(text: str, voice_name: str, model: str, style_txt: str) -> Path:
+    import hashlib
+
+    key = hashlib.sha1(f"gtts-v1|{model}|{voice_name}|{style_txt}|{(text or '').strip()}".encode("utf-8")).hexdigest()
+    return GEMINI_TTS_CACHE_DIR / f"{key}.wav"
+
+
+def _prune_gemini_tts_cache() -> None:
+    try:
+        files = sorted(GEMINI_TTS_CACHE_DIR.glob("*.wav"), key=lambda p: p.stat().st_mtime)
+        excess = len(files) - GEMINI_TTS_CACHE_MAX_FILES
+        for old_p in files[: max(0, excess)]:
+            old_p.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def synth_gemini_tts_wav(
+    text: str,
+    out_wav: Path,
+    voice_name: str = "Kore",
+    *,
+    style_hint: str = "",
+    emotion: str = "",
+    delivery: str = "",
+    api_key: str = "",
+    model: str = "",
+    retries: int = 3,
+    timeout: float = 45.0,
+) -> bool:
+    """Synthesize Vietnamese speech via Gemini REST TTS API (key strictly in x-goog-api-key header)."""
+    import base64
+    import httpx
+    import time as _t
+    import wave as _wave
+
+    clean_text = (text or "").strip()
+    if not clean_text:
+        return False
+
+    cfg = get_gemini_tts_config()
+    eff_key = (api_key or "").strip() or cfg["api_key"]
+    eff_model = (model or "").strip() or cfg["model"]
+    if eff_model not in GEMINI_TTS_ALLOWED_MODELS:
+        eff_model = GEMINI_TTS_DEFAULT_MODEL
+    if not eff_key:
+        print("[Gemini TTS] Chưa cấu hình gemini_tts_api_key -> không thể gọi Gemini TTS.", flush=True)
+        return False
+
+    emo_map = {
+        "excited": "hào hứng, giàu năng lượng",
+        "surprised": "ngạc nhiên, nhấn giọng tự nhiên",
+        "deadpan": "hài mặt lạnh, bình thản",
+        "sarcastic": "cà khịa nhẹ, duyên dáng",
+        "warm": "ấm áp, chân thành",
+        "whisper": "nói nhỏ, thì thầm tinh nghịch",
+        "dramatic": "kịch tính nhẹ, nhấn nhá rõ",
+    }
+    deliv_map = {
+        "fast": "nhịp nói hơi nhanh, bắt nhịp gọn",
+        "strong": "nhấn giọng chắc chắn",
+        "soft": "nhẹ nhàng, chậm vừa",
+    }
+    style_bits = [b for b in (
+        (style_hint or "").strip(),
+        emo_map.get(str(emotion or "").strip().lower(), ""),
+        deliv_map.get(str(delivery or "").strip().lower(), ""),
+    ) if b]
+    style_txt = "; ".join(style_bits)
+    prompt = f"Đọc đúng nguyên văn tiếng Việt sau ({style_txt}):\n{clean_text}" if style_txt else f"Đọc đúng nguyên văn tiếng Việt sau:\n{clean_text}"
+
+    cached_p = _gemini_tts_cache_path(clean_text, voice_name, eff_model, style_txt)
+    try:
+        if cached_p.exists() and cached_p.stat().st_size > 1000:
+            out_wav.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(str(cached_p), str(out_wav))
+            if out_wav.exists() and out_wav.stat().st_size > 1000:
+                return True
+    except Exception:
+        pass
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{eff_model}:generateContent"
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {
+                "voiceConfig": {
+                    "prebuiltVoiceConfig": {"voiceName": str(voice_name or "Kore")}
+                }
+            },
+        },
+    }
+    headers = {"Content-Type": "application/json", "x-goog-api-key": eff_key}
+    backoffs = (2.0, 5.0, 9.0)
+    attempts = max(1, int(retries))
+
+    for attempt in range(1, attempts + 1):
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                resp = client.post(url, headers=headers, json=payload)
+            if resp.status_code in (429, 500, 502, 503, 504):
+                raise RuntimeError(f"HTTP {resp.status_code}")
+            if resp.status_code >= 400:
+                msg = ""
+                try:
+                    msg = str((resp.json().get("error") or {}).get("message") or "")[:180]
+                except Exception:
+                    msg = ""
+                print(f"[Gemini TTS] HTTP {resp.status_code} ({eff_model}/{voice_name}): {msg or 'request rejected'}", flush=True)
+                return False
+
+            data = resp.json()
+            audio_b64 = ""
+            mime_type = ""
+            for cand in (data.get("candidates") or []):
+                for part in ((cand.get("content") or {}).get("parts") or []):
+                    inl = part.get("inlineData") or part.get("inline_data") or {}
+                    if inl.get("data"):
+                        audio_b64 = str(inl["data"])
+                        mime_type = str(inl.get("mimeType") or inl.get("mime_type") or "")
+                        break
+                if audio_b64:
+                    break
+            if not audio_b64:
+                raise RuntimeError("No inline audio returned")
+
+            raw_bytes = base64.b64decode(audio_b64)
+            out_wav.parent.mkdir(parents=True, exist_ok=True)
+            mime_low = mime_type.lower()
+            if "l16" in mime_low or "pcm" in mime_low or not mime_low:
+                rate_m = re.search(r"rate=(\d+)", mime_low)
+                src_rate = int(rate_m.group(1)) if rate_m else 24000
+                if src_rate == 24000:
+                    with _wave.open(str(out_wav), "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(24000)
+                        wf.writeframes(raw_bytes)
+                else:
+                    tmp_raw = out_wav.with_name(f"{out_wav.stem}_gpcm.wav")
+                    with _wave.open(str(tmp_raw), "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(src_rate)
+                        wf.writeframes(raw_bytes)
+                    ff_bin = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe") or "ffmpeg"
+                    subprocess.run(
+                        [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
+                        check=True,
+                        timeout=45,
+                    )
+                    tmp_raw.unlink(missing_ok=True)
+            else:
+                tmp_in = out_wav.with_name(f"{out_wav.stem}_gin.bin")
+                tmp_in.write_bytes(raw_bytes)
+                ff_bin = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe") or "ffmpeg"
+                subprocess.run(
+                    [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_in), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
+                    check=True,
+                    timeout=45,
+                )
+                tmp_in.unlink(missing_ok=True)
+
+            if out_wav.exists() and out_wav.stat().st_size > 1000:
+                try:
+                    GEMINI_TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                    tmp_c = cached_p.with_name(f"{cached_p.stem}_{os.getpid()}.tmp.wav")
+                    shutil.copy2(str(out_wav), str(tmp_c))
+                    os.replace(str(tmp_c), str(cached_p))
+                    _prune_gemini_tts_cache()
+                except Exception:
+                    pass
+                return True
+            raise RuntimeError("Decoded Gemini WAV is empty")
+        except Exception as exc:
+            print(f"[Gemini TTS] attempt {attempt}/{attempts} failed ({eff_model}/{voice_name}): {type(exc).__name__}: {exc}", flush=True)
+            if attempt < attempts:
+                delay = backoffs[min(attempt - 1, len(backoffs) - 1)]
+                _t.sleep(delay)
+    return False
+
 
 FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     # Chỉ giữ đúng 2 giọng Edge Neural chuẩn gốc (+0Hz nguyên bản, không kéo pitch méo tiếng, không chọn nhầm F5/Piper)
@@ -339,19 +656,30 @@ def _discover_f5_voice_profiles() -> list[dict[str, Any]]:
 
 
 def list_free_voice_catalog() -> dict[str, Any]:
-    """Strict 2-voice catalog: only clean Edge-TTS Hoài My & Nam Minh (prevents picking noisy F5/Piper)."""
+    """Clean voice catalog: 2 Edge-TTS voices + 8 Gemini TTS multi-character voices (no F5/Piper)."""
+    g_cfg = get_gemini_tts_config()
     presets = [dict(p) for p in FREE_VOICE_CATALOG]
+    for gp in GEMINI_TTS_VOICE_CATALOG:
+        item = dict(gp)
+        item["requires_gemini_tts_key"] = True
+        item["available"] = bool(g_cfg["ready"])
+        presets.append(item)
     return {
         "presets": presets,
         "random_modes": [dict(m) for m in RANDOM_VOICE_MODES],
         "count": len(presets),
+        "gemini_tts_ready": bool(g_cfg["ready"]),
+        "gemini_tts_model": g_cfg["model"],
     }
 
 
 def resolve_voice_preset(preset_id: str) -> dict[str, Any]:
     pid = (preset_id or "").strip()
     pid_low = pid.lower()
-    if pid_low in ("edge_namminh_review", "edge_namminh_warm", "edge_namminh_fast", "edge_namminh_deep", "edge_namminh_podcast", "f5_namminh_local") or "namminh" in pid_low or "nam_minh" in pid_low:
+    gemini_ids = {p["id"].lower(): p["id"] for p in GEMINI_TTS_VOICE_CATALOG}
+    if pid_low in gemini_ids:
+        pid = gemini_ids[pid_low]
+    elif pid_low in ("edge_namminh_review", "edge_namminh_warm", "edge_namminh_fast", "edge_namminh_deep", "edge_namminh_podcast", "f5_namminh_local") or "namminh" in pid_low or "nam_minh" in pid_low:
         pid = "edge_namminh_review"
     else:
         pid = "edge_hoaimy_koc"
@@ -1335,8 +1663,8 @@ def main() -> int:
     parser.add_argument(
         "--tts-engine",
         default="edge_tts",
-        choices=["edge_tts", "piper_tts", "f5_tts", "auto"],
-        help="Engine đọc giọng: edge_tts (Neural KOC), piper_tts (Offline Việt Nam), f5_tts (Clone GPU), auto.",
+        choices=["edge_tts", "gemini_tts", "piper_tts", "f5_tts", "auto"],
+        help="Engine đọc giọng: edge_tts (Neural KOC), gemini_tts (Gemini API đa nhân vật), piper_tts (Offline Việt Nam), f5_tts (Clone GPU), auto.",
     )
     parser.add_argument(
         "--voice-preset",
@@ -1428,6 +1756,7 @@ def main() -> int:
         raise ValueError("Nội dung kịch bản đầu vào đang rỗng.")
 
     use_edge_tts = args.tts_engine in ("edge_tts", "auto")
+    use_gemini_tts = args.tts_engine == "gemini_tts"
     use_piper_tts = args.tts_engine == "piper_tts"
     out_wav_path = Path(args.output_audio)
     if not out_wav_path.is_absolute():
@@ -1629,6 +1958,27 @@ def main() -> int:
             t += "."
         return t
 
+    def _synthesize_beats_gemini_tts(sents: list[str], brief_d: dict[str, Any]) -> list[tuple[Any, int, str, str]]:
+        preset = resolve_voice_preset(getattr(args, "voice_preset", "") or "gemini_kore_nu_lanh")
+        v_name = str(preset.get("gemini_voice") or "Kore")
+        v_style = str(preset.get("gemini_style") or "")
+        print(f"[2/4] Đang tạo giọng Gemini API TTS ({v_name})...")
+        out_beats: list[tuple[Any, int, str, str]] = []
+        with tempfile.TemporaryDirectory() as tmpd:
+            for ci, raw_s in enumerate(sents, start=1):
+                disp_s = restore_display_text(raw_s, brief_d)
+                speak_s = _clean_text_for_edge_tts(disp_s)
+                if not speak_s:
+                    continue
+                wav_p = Path(tmpd) / f"gbeat_{ci}.wav"
+                print(f"  -> Gemini Beat {ci}/{len(sents)}: \"{speak_s[:70]}\"")
+                if not synth_gemini_tts_wav(speak_s, wav_p, voice_name=v_name, style_hint=v_style):
+                    raise RuntimeError(f"Gemini TTS failed on beat {ci}")
+                pcm_arr, p_sr = sf.read(str(wav_p), dtype="float32")
+                cleaned_wav = _trim_pcm_edges(np.asarray(pcm_arr, dtype=np.float32).reshape(-1), int(p_sr))
+                out_beats.append((cleaned_wav, int(p_sr), speak_s, disp_s))
+        return out_beats
+
     def _synthesize_beats_edge_tts(sents: list[str], brief_d: dict[str, Any]) -> list[tuple[Any, int, str, str]]:
         import asyncio
         import edge_tts
@@ -1743,7 +2093,17 @@ def main() -> int:
     sr = 24000
     raw_beats: list[tuple[Any, int, str, str]] = []
     used_engine = "f5_tts"
-    if use_piper_tts:
+    if use_gemini_tts:
+        try:
+            raw_beats = _synthesize_beats_gemini_tts(raw_sentences, brief_cfg)
+            if raw_beats:
+                used_engine = "gemini_tts"
+        except Exception as exc:
+            print(f"  [WARN] Gemini TTS lỗi ({exc}) -> Fallback về Edge-TTS cùng giới...")
+            raw_beats = []
+            use_edge_tts = True
+
+    if not raw_beats and use_piper_tts:
         try:
             raw_beats = _synthesize_beats_piper_tts(raw_sentences, brief_cfg)
             if raw_beats:
