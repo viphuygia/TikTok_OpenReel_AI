@@ -1,8 +1,12 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v116.2` + `v117` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.1` · 01/01/2027)
 
-- **`v116.2` (`d370a2f`, `4661f05` — HEAD đang chạy trên server daemon PID `68644`, `:8000` + `:8443`):**
+- **`v117.1` (Gemini TTS Batch-by-Speaker Option B + Block-Level Fallback Option A + Tier-1 Rate):**
+  - `scripts/voice_engine.py`: giảm `_GEMINI_TTS_MIN_GAP_SEC` từ `4.5s → 1.5s` cho Tier 1; thêm `extra_pause_sec` vào `synth_gemini_tts_wav()` (tránh reject duration guard khi batch có nghỉ đoạn); thêm `write_gemini_tts_cache_pcm()` ghi cache đĩa từng lượt `gtts-v5`.
+  - `scripts/longform_vlog.py`: thêm `_split_batch_pcm_by_silence()` (Dynamic Programming trên thung lũng im lặng RMS + khóa kiểm tra tốc độ đọc & tỷ lệ thời lượng từng lượt); tiền tổng hợp **tối đa 6 lượt / 135 từ mỗi nhân vật trong 1 API call** (`"\n\n...\n\n"`), tự fail-soft về **Option A** (gọi theo cả `narration_block`, không xé lẻ từng câu) khi ranh giới không sạch; lưu cache riêng từng lượt để sửa 1 câu không tốn lại cả lô.
+  - **Kiểm chứng:** live test 6 lượt thật `Leda` (`2026_yep_opswat`, 106 từ, 12 câu) → **1 API call / 13.01s**, cắt đúng 6/6 lượt (`Faster-Whisper small` + nghe thử trực tiếp `slice_1.wav`/`slice_6.wav`: 0 lọt tiếng, 0 mất chữ, giọng Sài Gòn tự nhiên); `104/104` `test_pipeline_smoke.py` OK, `13/13` `test_mcp_v2.py` OK.
+- **`v116.2` (`d370a2f`, `4661f05`):**
   - **Chặn trượt giọng Bắc khi failover (`scripts/voice_engine.py`):** thêm `_build_gemini_tts_bracket_tag()` gắn tag `[Authentic Southern Vietnamese Saigon accent, ...]` cho `gemini-3.1-flash-tts-preview` (đã xác minh nghe thử sạch 0 leak), loại `gemini-2.5-flash-preview-tts` khỏi `_GEMINI_TTS_FAILOVER_MODELS`, sửa giới tính `Gacrux` → `female` (`15 Nữ / 15 Nam`), tăng cache lên `gtts-v5`.
   - **Vùng miền riêng cho từng nhân vật A/B/C/D (`longform_vlog.py`, `app.py`, `index.html`, `mcp_server/`):** thêm `secondary_voice_accent` & `DialogueGuest.voice_accent` (mặc định `""` = theo giọng A chung `voice_accent`), đồng bộ `previewSelectedVoice()` nghe thử đúng vùng miền từng nhân vật, `catalog.SAFE`, `managed.ENUMS`/`GUEST_PROPERTIES`, và `loadLongformClips()`.
   - **Sửa lỗi mất Brief sau khi lưu (`index.html`, `app.py`):** loại trừ `longform-topic-note`, `longform-title`, `short-story-note` khỏi bản nháp toàn cục `AUTO_MODAL_DRAFT_KEY`; `applyModalConfigToDom()` chỉ ghi ô Brief khi `cfg.product_note !== undefined` (tránh `_globalPipelineDefaults` xóa trống ô trước khi `/api/longform/state` tải xong); `saveModalProjectBrief('long')` hỏi xác nhận nếu sắp ghi đè Brief đã lưu bằng chuỗi rỗng; `saved_lf_cfg["product_note"]` giữ lại Brief cũ nếu job gửi lên rỗng.
