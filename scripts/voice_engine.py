@@ -88,6 +88,8 @@ GEMINI_TTS_ALLOWED_MODELS = (
 GEMINI_TTS_CONFIG_FILE = PROJECT_ROOT / "04_workspace" / "gemini_tts_config.json"
 GEMINI_TTS_CACHE_DIR = Path(tempfile.gettempdir()) / "tiktok_openreel_gemini_tts_cache"
 GEMINI_TTS_CACHE_MAX_FILES = 600
+_GEMINI_TTS_LAST_NET_TS = 0.0
+_GEMINI_TTS_MIN_GAP_SEC = 4.5
 
 GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     {
@@ -332,6 +334,7 @@ def synth_gemini_tts_wav(
     timeout: float = 45.0,
 ) -> bool:
     """Synthesize Vietnamese speech via Gemini REST TTS API (key strictly in x-goog-api-key header)."""
+    global _GEMINI_TTS_LAST_NET_TS
     import base64
     import httpx
     import time as _t
@@ -382,7 +385,6 @@ def synth_gemini_tts_wav(
     except Exception:
         pass
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{eff_model}:generateContent"
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -395,92 +397,129 @@ def synth_gemini_tts_wav(
         },
     }
     headers = {"Content-Type": "application/json", "x-goog-api-key": eff_key}
-    backoffs = (2.0, 5.0, 9.0)
+    model_candidates = [eff_model] + [m for m in GEMINI_TTS_ALLOWED_MODELS if m != eff_model]
+    backoffs = (10.0, 18.0, 28.0)
     attempts = max(1, int(retries))
 
-    for attempt in range(1, attempts + 1):
+    def _parse_retry_after(resp: Any) -> float | None:
+        raw_h = str((getattr(resp, "headers", None) or {}).get("retry-after") or "").strip()
+        if raw_h:
+            try:
+                return max(8.0, min(35.0, float(raw_h)))
+            except ValueError:
+                pass
         try:
-            with httpx.Client(timeout=timeout) as client:
-                resp = client.post(url, headers=headers, json=payload)
-            if resp.status_code in (429, 500, 502, 503, 504):
-                raise RuntimeError(f"HTTP {resp.status_code}")
-            if resp.status_code >= 400:
-                msg = ""
-                try:
-                    msg = str((resp.json().get("error") or {}).get("message") or "")[:180]
-                except Exception:
+            err_body = resp.json() or {}
+            for det in ((err_body.get("error") or {}).get("details") or []):
+                if isinstance(det, dict) and det.get("retryDelay"):
+                    m_rd = re.search(r"(\d+(?:\.\d+)?)", str(det["retryDelay"]))
+                    if m_rd:
+                        return max(8.0, min(35.0, float(m_rd.group(1))))
+        except Exception:
+            pass
+        return None
+
+    for attempt in range(1, attempts + 1):
+        suggested_wait: float | None = None
+        last_exc: Exception | None = None
+        for cand_model in model_candidates:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand_model}:generateContent"
+            try:
+                elapsed = _t.monotonic() - _GEMINI_TTS_LAST_NET_TS
+                if _GEMINI_TTS_LAST_NET_TS > 0.0 and elapsed < _GEMINI_TTS_MIN_GAP_SEC:
+                    _t.sleep(_GEMINI_TTS_MIN_GAP_SEC - elapsed)
+                _GEMINI_TTS_LAST_NET_TS = _t.monotonic()
+                with httpx.Client(timeout=timeout) as client:
+                    resp = client.post(url, headers=headers, json=payload)
+                _GEMINI_TTS_LAST_NET_TS = _t.monotonic()
+                if resp.status_code in (429, 500, 502, 503, 504):
+                    if resp.status_code == 429:
+                        ra = _parse_retry_after(resp)
+                        if ra is not None:
+                            suggested_wait = ra if suggested_wait is None else min(suggested_wait, ra)
+                    print(f"[Gemini TTS] HTTP {resp.status_code} ({cand_model}/{voice_name}) -> rotating 3.x sibling...", flush=True)
+                    last_exc = RuntimeError(f"HTTP {resp.status_code}")
+                    continue
+                if resp.status_code >= 400:
                     msg = ""
-                print(f"[Gemini TTS] HTTP {resp.status_code} ({eff_model}/{voice_name}): {msg or 'request rejected'}", flush=True)
-                return False
+                    try:
+                        msg = str((resp.json().get("error") or {}).get("message") or "")[:180]
+                    except Exception:
+                        msg = ""
+                    print(f"[Gemini TTS] HTTP {resp.status_code} ({cand_model}/{voice_name}): {msg or 'request rejected'}", flush=True)
+                    return False
 
-            data = resp.json()
-            audio_b64 = ""
-            mime_type = ""
-            for cand in (data.get("candidates") or []):
-                for part in ((cand.get("content") or {}).get("parts") or []):
-                    inl = part.get("inlineData") or part.get("inline_data") or {}
-                    if inl.get("data"):
-                        audio_b64 = str(inl["data"])
-                        mime_type = str(inl.get("mimeType") or inl.get("mime_type") or "")
+                data = resp.json()
+                audio_b64 = ""
+                mime_type = ""
+                for cand in (data.get("candidates") or []):
+                    for part in ((cand.get("content") or {}).get("parts") or []):
+                        inl = part.get("inlineData") or part.get("inline_data") or {}
+                        if inl.get("data"):
+                            audio_b64 = str(inl["data"])
+                            mime_type = str(inl.get("mimeType") or inl.get("mime_type") or "")
+                            break
+                    if audio_b64:
                         break
-                if audio_b64:
-                    break
-            if not audio_b64:
-                raise RuntimeError("No inline audio returned")
+                if not audio_b64:
+                    raise RuntimeError("No inline audio returned")
 
-            raw_bytes = base64.b64decode(audio_b64)
-            out_wav.parent.mkdir(parents=True, exist_ok=True)
-            mime_low = mime_type.lower()
-            if "l16" in mime_low or "pcm" in mime_low or not mime_low:
-                rate_m = re.search(r"rate=(\d+)", mime_low)
-                src_rate = int(rate_m.group(1)) if rate_m else 24000
-                if src_rate == 24000:
-                    with _wave.open(str(out_wav), "wb") as wf:
-                        wf.setnchannels(1)
-                        wf.setsampwidth(2)
-                        wf.setframerate(24000)
-                        wf.writeframes(raw_bytes)
+                raw_bytes = base64.b64decode(audio_b64)
+                out_wav.parent.mkdir(parents=True, exist_ok=True)
+                mime_low = mime_type.lower()
+                if "l16" in mime_low or "pcm" in mime_low or not mime_low:
+                    rate_m = re.search(r"rate=(\d+)", mime_low)
+                    src_rate = int(rate_m.group(1)) if rate_m else 24000
+                    if src_rate == 24000:
+                        with _wave.open(str(out_wav), "wb") as wf:
+                            wf.setnchannels(1)
+                            wf.setsampwidth(2)
+                            wf.setframerate(24000)
+                            wf.writeframes(raw_bytes)
+                    else:
+                        tmp_raw = out_wav.with_name(f"{out_wav.stem}_gpcm.wav")
+                        with _wave.open(str(tmp_raw), "wb") as wf:
+                            wf.setnchannels(1)
+                            wf.setsampwidth(2)
+                            wf.setframerate(src_rate)
+                            wf.writeframes(raw_bytes)
+                        ff_bin = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe") or "ffmpeg"
+                        subprocess.run(
+                            [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
+                            check=True,
+                            timeout=45,
+                        )
+                        tmp_raw.unlink(missing_ok=True)
                 else:
-                    tmp_raw = out_wav.with_name(f"{out_wav.stem}_gpcm.wav")
-                    with _wave.open(str(tmp_raw), "wb") as wf:
-                        wf.setnchannels(1)
-                        wf.setsampwidth(2)
-                        wf.setframerate(src_rate)
-                        wf.writeframes(raw_bytes)
+                    tmp_in = out_wav.with_name(f"{out_wav.stem}_gin.bin")
+                    tmp_in.write_bytes(raw_bytes)
                     ff_bin = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe") or "ffmpeg"
                     subprocess.run(
-                        [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
+                        [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_in), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
                         check=True,
                         timeout=45,
                     )
-                    tmp_raw.unlink(missing_ok=True)
-            else:
-                tmp_in = out_wav.with_name(f"{out_wav.stem}_gin.bin")
-                tmp_in.write_bytes(raw_bytes)
-                ff_bin = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe") or "ffmpeg"
-                subprocess.run(
-                    [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_in), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
-                    check=True,
-                    timeout=45,
-                )
-                tmp_in.unlink(missing_ok=True)
+                    tmp_in.unlink(missing_ok=True)
 
-            if out_wav.exists() and out_wav.stat().st_size > 1000:
-                try:
-                    GEMINI_TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-                    tmp_c = cached_p.with_name(f"{cached_p.stem}_{os.getpid()}.tmp.wav")
-                    shutil.copy2(str(out_wav), str(tmp_c))
-                    os.replace(str(tmp_c), str(cached_p))
-                    _prune_gemini_tts_cache()
-                except Exception:
-                    pass
-                return True
-            raise RuntimeError("Decoded Gemini WAV is empty")
-        except Exception as exc:
-            print(f"[Gemini TTS] attempt {attempt}/{attempts} failed ({eff_model}/{voice_name}): {type(exc).__name__}: {exc}", flush=True)
-            if attempt < attempts:
-                delay = backoffs[min(attempt - 1, len(backoffs) - 1)]
-                _t.sleep(delay)
+                if out_wav.exists() and out_wav.stat().st_size > 1000:
+                    try:
+                        GEMINI_TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                        tmp_c = cached_p.with_name(f"{cached_p.stem}_{os.getpid()}.tmp.wav")
+                        shutil.copy2(str(out_wav), str(tmp_c))
+                        os.replace(str(tmp_c), str(cached_p))
+                        _prune_gemini_tts_cache()
+                    except Exception:
+                        pass
+                    return True
+                raise RuntimeError("Decoded Gemini WAV is empty")
+            except Exception as exc:
+                _GEMINI_TTS_LAST_NET_TS = _t.monotonic()
+                last_exc = exc
+                print(f"[Gemini TTS] attempt {attempt}/{attempts} failed ({cand_model}/{voice_name}): {type(exc).__name__}: {exc}", flush=True)
+        if attempt < attempts:
+            delay = suggested_wait if suggested_wait is not None else backoffs[min(attempt - 1, len(backoffs) - 1)]
+            print(f"[Gemini TTS] All 3.x siblings busy ({last_exc}) -> sleeping {delay:.1f}s before retry {attempt+1}/{attempts}", flush=True)
+            _t.sleep(delay)
     return False
 
 

@@ -3385,6 +3385,39 @@ class PipelineSmokeTests(unittest.TestCase):
                 self.assertEqual(wf.getsampwidth(), 2)
                 self.assertEqual(wf.getnframes(), 2400)
 
+        # 2b. HTTP 429 on gemini-3.8-flash-tts fails over automatically to gemini-3.8-flash-lite-tts (same voiceName)
+        fo_calls = []
+        resp_429 = mock.Mock(status_code=429, headers={})
+        resp_429.json.return_value = {"error": {"message": "Quota exceeded"}}
+        class _FakeFailoverClient:
+            def __init__(self, *a, **kw):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def post(self, url, headers=None, json=None):
+                fo_calls.append((url, json["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"]))
+                if "gemini-3.8-flash-tts:" in url:
+                    return resp_429
+                return fake_resp
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            out_fo = td_p / "fo.wav"
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", td_p / "gcache_fo"),
+                mock.patch.object(_ve, "_GEMINI_TTS_MIN_GAP_SEC", 0.0),
+                mock.patch.object(_ve, "_GEMINI_TTS_LAST_NET_TS", 0.0),
+                mock.patch.object(httpx, "Client", _FakeFailoverClient),
+            ):
+                ok_fo = _ve.synth_gemini_tts_wav("Xin chào failover", out_fo, voice_name="Puck", api_key="DUMMY_TTS_KEY", model="gemini-3.8-flash-tts", retries=1)
+            self.assertTrue(ok_fo)
+            self.assertEqual(len(fo_calls), 2)
+            self.assertIn("gemini-3.8-flash-tts:", fo_calls[0][0])
+            self.assertIn("gemini-3.8-flash-lite-tts:", fo_calls[1][0])
+            self.assertEqual(fo_calls[0][1], "Puck")
+            self.assertEqual(fo_calls[1][1], "Puck")
+
         # 3. API config isolation & masking (does not overwrite main gemini_api_key or ai_provider)
         fake_store = {
             "cobalt_url": "https://api.cobalt.tools/",
