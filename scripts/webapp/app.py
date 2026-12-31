@@ -248,7 +248,7 @@ DEFAULT_CONFIG = {
     "gemini_model": "gemini-2.5-flash",
     "gemini_effort": "medium",
     "gemini_tts_api_key": "",
-    "gemini_tts_model": "gemini-2.5-flash-preview-tts",
+    "gemini_tts_model": "gemini-3.8-flash-tts",
     "agy_model": "gemini-4-hydrogen-medium",
     "agy_effort": "medium",
     "codex_effort": "",
@@ -515,11 +515,27 @@ def _load_app_ai_defaults() -> dict[str, Any]:
     return defaults
 
 
+GEMINI_TTS_CONFIG_FIELDS = {"gemini_tts_api_key", "gemini_tts_model"}
+FILE_GEMINI_TTS_CONFIG = PROJECT_ROOT / "04_workspace" / "gemini_tts_config.json"
+
+
 def load_config() -> dict[str, Any]:
     cfg = {**DEFAULT_CONFIG, **AI_JOB_DEFAULTS}
-    cfg.update({k: v for k, v in settings_transfer._json(FILE_WEBAPP_CONFIG).items()
-                if k not in settings_transfer.AI_FIELDS})
+    proj_raw = settings_transfer._json(FILE_WEBAPP_CONFIG)
+    cfg.update({k: v for k, v in proj_raw.items()
+                if k not in settings_transfer.AI_FIELDS and k not in GEMINI_TTS_CONFIG_FIELDS})
     cfg.update({k: v for k, v in _load_app_ai_defaults().items() if k in settings_transfer.AI_FIELDS})
+    tts_raw = settings_transfer._json(FILE_GEMINI_TTS_CONFIG)
+    if tts_raw:
+        cfg.update({k: v for k, v in tts_raw.items() if k in GEMINI_TTS_CONFIG_FIELDS})
+    if not str(cfg.get("gemini_tts_api_key") or "").strip() and proj_raw.get("gemini_tts_api_key"):
+        cfg["gemini_tts_api_key"] = str(proj_raw.get("gemini_tts_api_key") or "").strip()
+    if str(cfg.get("gemini_tts_model") or "").strip() not in (
+        "gemini-3.8-flash-tts",
+        "gemini-3.8-flash-lite-tts",
+        "gemini-3.1-flash-tts-preview",
+    ):
+        cfg["gemini_tts_model"] = DEFAULT_CONFIG["gemini_tts_model"]
     if not str(cfg.get("agy_model") or "").strip() or str(cfg.get("agy_model") or "").strip() in (
         "gemini-3.8-flash-medium",
         "gemini-3.8-flash-high",
@@ -547,8 +563,13 @@ def _write_config_json(path: Path, data: Any) -> None:
 
 def save_config(cfg: dict[str, Any]) -> None:
     ai_updates = {k: v for k, v in cfg.items() if k in settings_transfer.AI_FIELDS}
-    project_updates = {k: v for k, v in cfg.items() if k not in settings_transfer.AI_FIELDS}
+    tts_updates = {k: v for k, v in cfg.items() if k in GEMINI_TTS_CONFIG_FIELDS}
+    project_updates = {k: v for k, v in cfg.items()
+                       if k not in settings_transfer.AI_FIELDS and k not in GEMINI_TTS_CONFIG_FIELDS}
     with _CONFIG_LOCK:
+        if tts_updates:
+            cur_tts = settings_transfer._json(FILE_GEMINI_TTS_CONFIG)
+            _write_config_json(FILE_GEMINI_TTS_CONFIG, {**cur_tts, **tts_updates})
         if ai_updates or (project_updates and not (PROJECT_ROOT / settings_transfer.AI_DEFAULTS).is_file()):
             merged = {**load_config(), **ai_updates}
             _write_config_json(PROJECT_ROOT / settings_transfer.AI_DEFAULTS,

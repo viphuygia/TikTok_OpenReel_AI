@@ -3333,11 +3333,15 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertFalse(g_cfg["ready"])
             self.assertEqual(g_cfg["api_key"], "")
 
-            cfg_p.write_text(json.dumps({"gemini_api_key": "MAIN_KEY", "gemini_tts_api_key": "TTS_ONLY_KEY", "gemini_tts_model": "gemini-2.5-pro-preview-tts"}), encoding="utf-8")
+            cfg_p.write_text(json.dumps({"gemini_api_key": "MAIN_KEY", "gemini_tts_api_key": "TTS_ONLY_KEY", "gemini_tts_model": "gemini-3.8-flash-lite-tts"}), encoding="utf-8")
             g_cfg2 = _ve.get_gemini_tts_config(cfg_p)
             self.assertTrue(g_cfg2["ready"])
             self.assertEqual(g_cfg2["api_key"], "TTS_ONLY_KEY")
-            self.assertEqual(g_cfg2["model"], "gemini-2.5-pro-preview-tts")
+            self.assertEqual(g_cfg2["model"], "gemini-3.8-flash-lite-tts")
+
+            cfg_p.write_text(json.dumps({"gemini_tts_api_key": "TTS_ONLY_KEY", "gemini_tts_model": "gemini-2.5-flash-preview-tts"}), encoding="utf-8")
+            g_cfg3 = _ve.get_gemini_tts_config(cfg_p)
+            self.assertEqual(g_cfg3["model"], "gemini-3.8-flash-tts")
 
         # 2. PCM L16 decode + cache hit without second HTTP call
         pcm = (b"\x00\x01" * 2400)  # 0.1s mono 16-bit @24kHz
@@ -3384,7 +3388,7 @@ class PipelineSmokeTests(unittest.TestCase):
             "gemini_model": "gemini-2.5-flash",
             "gemini_effort": "medium",
             "gemini_tts_api_key": "",
-            "gemini_tts_model": "gemini-2.5-flash-preview-tts",
+            "gemini_tts_model": "gemini-3.8-flash-tts",
             "ai_provider": "agy",
             "ai_provider_fallback": False,
             "codex_model": "",
@@ -3398,7 +3402,7 @@ class PipelineSmokeTests(unittest.TestCase):
             fake_store.update(updates)
         with mock.patch.object(_app, "load_config", _fake_load), mock.patch.object(_app, "save_config", _fake_save):
             client = TestClient(_app.app)
-            r = client.post("/api/config", json={"gemini_tts_api_key": "AIzaSyTEST1234567890", "gemini_tts_model": "gemini-2.5-flash-preview-tts"})
+            r = client.post("/api/config", json={"gemini_tts_api_key": "AIzaSyTEST1234567890", "gemini_tts_model": "gemini-3.8-flash-tts"})
             self.assertEqual(r.status_code, 200)
             body = r.json()
             self.assertTrue(body["gemini_tts_api_key_set"])

@@ -79,8 +79,13 @@ VOCAL_EQ_FILTERS: dict[str, str] = {
     "energetic": "equalizer=f=190:t=q:w=1.1:g=1.5,equalizer=f=3500:t=q:w=1.2:g=2.2,",
 }
 
-GEMINI_TTS_DEFAULT_MODEL = "gemini-2.5-flash-preview-tts"
-GEMINI_TTS_ALLOWED_MODELS = ("gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts")
+GEMINI_TTS_DEFAULT_MODEL = "gemini-3.8-flash-tts"
+GEMINI_TTS_ALLOWED_MODELS = (
+    "gemini-3.8-flash-tts",
+    "gemini-3.8-flash-lite-tts",
+    "gemini-3.1-flash-tts-preview",
+)
+GEMINI_TTS_CONFIG_FILE = PROJECT_ROOT / "04_workspace" / "gemini_tts_config.json"
 GEMINI_TTS_CACHE_DIR = Path(tempfile.gettempdir()) / "tiktok_openreel_gemini_tts_cache"
 GEMINI_TTS_CACHE_MAX_FILES = 600
 
@@ -195,18 +200,38 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
 def get_gemini_tts_config(config_path: Path | None = None) -> dict[str, Any]:
     """Read ONLY the isolated Gemini TTS API key/model (never reads gemini_api_key)."""
     cfg: dict[str, Any] = {}
-    p = config_path if config_path is not None else (PROJECT_ROOT / "config.json")
-    try:
-        if p.exists():
+    if config_path is not None:
+        candidates = [config_path]
+    else:
+        candidates = [GEMINI_TTS_CONFIG_FILE]
+        try:
+            proj_cfg = get_project_root() / "04_workspace" / "webapp_config.json"
+            if proj_cfg not in candidates:
+                candidates.append(proj_cfg)
+        except Exception:
+            pass
+        candidates.append(PROJECT_ROOT / "config.json")
+
+    api_key = ""
+    model = ""
+    for p in candidates:
+        try:
+            if not p.exists():
+                continue
             raw = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                cfg = raw
-    except Exception:
-        cfg = {}
-    api_key = str(cfg.get("gemini_tts_api_key") or "").strip()
+            if not isinstance(raw, dict):
+                continue
+            if not api_key:
+                api_key = str(raw.get("gemini_tts_api_key") or "").strip()
+            if not model:
+                model = str(raw.get("gemini_tts_model") or "").strip()
+            if api_key and model:
+                break
+        except Exception:
+            continue
+
     if not api_key:
         api_key = str(os.environ.get("GEMINI_TTS_API_KEY") or "").strip()
-    model = str(cfg.get("gemini_tts_model") or GEMINI_TTS_DEFAULT_MODEL).strip()
     if model not in GEMINI_TTS_ALLOWED_MODELS:
         model = GEMINI_TTS_DEFAULT_MODEL
     return {"api_key": api_key, "model": model, "ready": bool(api_key)}

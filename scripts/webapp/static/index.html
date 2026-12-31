@@ -695,8 +695,9 @@
               <input id="ai-gemini-tts-key" type="password" placeholder="Nhập Gemini API Key (chỉ dùng TTS)" class="ai-settings-input" />
               <div class="min-w-0"><label for="ai-gemini-tts-model" class="block text-zinc-300 mb-1">Model Gemini TTS</label>
                 <select id="ai-gemini-tts-model" class="ai-settings-input">
-                  <option value="gemini-2.5-flash-preview-tts">gemini-2.5-flash-preview-tts (Nhanh &amp; Tiết kiệm)</option>
-                  <option value="gemini-2.5-pro-preview-tts">gemini-2.5-pro-preview-tts (Chất lượng cao nhất)</option>
+                  <option value="gemini-3.8-flash-tts">gemini-3.8-flash-tts (Mặc định · Nhanh &amp; Tự nhiên)</option>
+                  <option value="gemini-3.8-flash-lite-tts">gemini-3.8-flash-lite-tts (Siêu tiết kiệm)</option>
+                  <option value="gemini-3.1-flash-tts-preview">gemini-3.1-flash-tts-preview (Dự phòng 3.1)</option>
                 </select>
               </div>
               <button id="btn-test-gemini-tts" type="button" onclick="testGeminiTtsConnection()" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra giọng Gemini TTS</button>
@@ -5778,7 +5779,7 @@
         document.getElementById('ai-gemini-key').value = '';
         document.getElementById('ai-key-status').textContent = cfg.gemini_api_key_set
           ? 'Đã lưu key (' + cfg.gemini_api_key_masked + ')' : 'Chưa nhập key';
-        setAiSettingsSelect('ai-gemini-tts-model', cfg.gemini_tts_model || 'gemini-2.5-flash-preview-tts');
+        setAiSettingsSelect('ai-gemini-tts-model', cfg.gemini_tts_model || 'gemini-3.8-flash-tts');
         document.getElementById('ai-gemini-tts-key').value = '';
         document.getElementById('ai-gemini-tts-key-status').textContent = cfg.gemini_tts_api_key_set
           ? 'Đã lưu key TTS (' + cfg.gemini_tts_api_key_masked + ')' : 'Chưa nhập key TTS';
