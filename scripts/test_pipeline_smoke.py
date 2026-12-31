@@ -3406,7 +3406,7 @@ class PipelineSmokeTests(unittest.TestCase):
             def post(self, url, headers=None, json=None):
                 part0 = json["contents"][0]["parts"][0]
                 fo_calls.append((url, json["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "speechMetadata" in part0))
-                if "gemini-3.8-flash-tts:" in url or "gemini-3.8-flash-lite-tts:" in url:
+                if "gemini-3.8-flash-tts:" in url:
                     return resp_429
                 return fake_resp
         with tempfile.TemporaryDirectory() as td:
@@ -3420,16 +3420,13 @@ class PipelineSmokeTests(unittest.TestCase):
             ):
                 ok_fo = _ve.synth_gemini_tts_wav("Xin chào failover", out_fo, voice_name="Puck", api_key="DUMMY_TTS_KEY", model="gemini-3.8-flash-tts", retries=1)
             self.assertTrue(ok_fo)
-            self.assertEqual(len(fo_calls), 3)
+            self.assertEqual(len(fo_calls), 2)
             self.assertIn("gemini-3.8-flash-tts:", fo_calls[0][0])
             self.assertTrue(fo_calls[0][2])
             self.assertIn("gemini-3.8-flash-lite-tts:", fo_calls[1][0])
             self.assertTrue(fo_calls[1][2])
-            self.assertIn("gemini-3.1-flash-tts-preview:", fo_calls[2][0])
-            self.assertFalse(fo_calls[2][2])  # non-3.8 failover omits speechMetadata
             self.assertEqual(fo_calls[0][1], "Puck")
             self.assertEqual(fo_calls[1][1], "Puck")
-            self.assertEqual(fo_calls[2][1], "Puck")
 
         # 2c. RPD cooldown skips exhausted model immediately on subsequent call & uses English instruction
         rpd_calls = []
@@ -3658,9 +3655,11 @@ class PipelineSmokeTests(unittest.TestCase):
         import webapp.app as _app
         from mcp_server import catalog as _cat, managed as _mg
 
-        # Failover excludes 2.5 (default Northern Hanoi)
+        # Failover & allowed models strictly lock to Gemini 3.8 family (no 2.5 or 3.1 preview)
         self.assertNotIn("gemini-2.5-flash-preview-tts", _ve._GEMINI_TTS_FAILOVER_MODELS)
-        self.assertIn("gemini-3.1-flash-tts-preview", _ve._GEMINI_TTS_FAILOVER_MODELS)
+        self.assertNotIn("gemini-3.1-flash-tts-preview", _ve._GEMINI_TTS_FAILOVER_MODELS)
+        self.assertNotIn("gemini-3.1-flash-tts-preview", _ve.GEMINI_TTS_ALLOWED_MODELS)
+        self.assertEqual(_ve._GEMINI_TTS_FAILOVER_MODELS, ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"))
 
         # Bracket tag maps regional accent + gender cleanly
         tag_s_m = _ve._build_gemini_tts_bracket_tag("south", "male")

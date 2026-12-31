@@ -114,7 +114,6 @@ def normalize_voice_accent(accent: str = "") -> str:
 GEMINI_TTS_ALLOWED_MODELS = (
     "gemini-3.8-flash-tts",
     "gemini-3.8-flash-lite-tts",
-    "gemini-3.1-flash-tts-preview",
 )
 GEMINI_TTS_CONFIG_FILE = PROJECT_ROOT / "04_workspace" / "gemini_tts_config.json"
 GEMINI_TTS_CACHE_DIR = Path(tempfile.gettempdir()) / "tiktok_openreel_gemini_tts_cache"
@@ -122,7 +121,6 @@ GEMINI_TTS_CACHE_MAX_FILES = 600
 _GEMINI_TTS_FAILOVER_MODELS = (
     "gemini-3.8-flash-tts",
     "gemini-3.8-flash-lite-tts",
-    "gemini-3.1-flash-tts-preview",
 )
 _GEMINI_TTS_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
 _GEMINI_TTS_LAST_NET_TS = 0.0
@@ -587,6 +585,8 @@ def list_gemini_tts_models(api_key: str = "", timeout: float = 15.0) -> list[dic
             continue
         if is_valid_gemini_tts_model(name):
             found.add(name)
+    if any(m.lower().startswith("gemini-3.8") for m in found):
+        found = {m for m in found if "3.1" not in m.lower()}
     ordered = sorted(found, key=_gemini_tts_model_sort_key)
     return [{"id": mid, "label": _gemini_tts_model_label(mid)} for mid in ordered]
 
