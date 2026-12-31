@@ -1353,6 +1353,8 @@ class RemotionRenderReq(BaseModel):
     icon_density: str = "balanced"
     sticker_density: str = "normal"
     sticker_reactions: str = "off"
+    reaction_sticker_files: list[str] = Field(default_factory=list)
+    voice_accent: Literal["south", "north", "central", "neutral"] = "south"
     raw_speech_pops: Literal["off", "auto", "rich"] = "auto"
     sfx_level: str = "subtle"
     aspect_ratio: str = "9:16"
@@ -1446,6 +1448,8 @@ class OneClickPipelineReq(BaseModel):
     sticker_density: str = "normal"
     sticker_style: str = "pill_minimal"
     sticker_reactions: str = "off"
+    reaction_sticker_files: list[str] = Field(default_factory=list)
+    voice_accent: Literal["south", "north", "central", "neutral"] = "south"
     raw_speech_pops: Literal["off", "auto", "rich"] = "auto"
     photo_cards: list[dict[str, Any]] = Field(default_factory=list)
     mix_engines: bool = False
@@ -8288,6 +8292,60 @@ def api_voice_catalog():
     return {"ok": True, **_ve.list_free_voice_catalog()}
 
 
+@app.get("/api/voice/preview")
+def api_voice_preview(voice_preset: str, accent: str = "south"):
+    """Synthesize & cache a short Vietnamese sample WAV for any Gemini or Edge voice preset."""
+    import hashlib as _hl
+    import tempfile as _tf
+    import voice_engine as _ve
+    from longform_vlog import _synth_edge_tts_wav
+
+    vp_id = str(voice_preset or "").strip()
+    if not vp_id or vp_id.startswith("random_"):
+        raise HTTPException(status_code=400, detail="Hãy chọn một giọng cụ thể (không phải Random) để nghe thử.")
+    spec = _ve.resolve_voice_preset(vp_id)
+    eng = str(spec.get("tts_engine") or "edge_tts")
+    norm_acc = _ve.normalize_voice_accent(accent)
+    sample_text = "Xin chào mấy bạn, hôm nay tụi mình cùng khám phá video mới siêu vui nha!"
+    preview_dir = Path(_tf.gettempdir()) / "tiktok_openreel_voice_preview_cache"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    cache_key = _hl.sha1(f"prev-v1|{eng}|{spec.get('id')}|{norm_acc}".encode("utf-8")).hexdigest()
+    out_wav = preview_dir / f"{cache_key}.wav"
+
+    if not (out_wav.is_file() and out_wav.stat().st_size > 1000):
+        if eng == "gemini_tts":
+            g_cfg = _ve.get_gemini_tts_config()
+            if not g_cfg.get("ready"):
+                raise HTTPException(status_code=400, detail="Chưa cấu hình Gemini API Key cho giọng đọc TTS trong Cài đặt AI.")
+            ok = _ve.synth_gemini_tts_wav(
+                sample_text,
+                out_wav,
+                voice_name=str(spec.get("gemini_voice") or "Kore"),
+                style_hint=str(spec.get("gemini_style") or ""),
+                accent=norm_acc,
+                retries=2,
+            )
+            if not ok or not out_wav.is_file():
+                raise HTTPException(status_code=502, detail="Không tạo được mẫu giọng Gemini lúc này. Thử lại sau vài giây.")
+        else:
+            ok = _synth_edge_tts_wav(
+                sample_text,
+                out_wav,
+                str(spec.get("edge_voice") or "vi-VN-HoaiMyNeural"),
+                str(spec.get("edge_rate") or "+2%"),
+                str(spec.get("edge_pitch") or "+0Hz"),
+                retries=3,
+            )
+            if not ok or not out_wav.is_file():
+                raise HTTPException(status_code=502, detail="Không tạo được mẫu giọng Edge-TTS lúc này.")
+
+    return FileResponse(
+        path=str(out_wav),
+        media_type="audio/wav",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
 @app.post("/api/remotion/preview-badge")
 def api_remotion_preview_badge(req: RemotionRenderReq):
     ov = _apply_remotion_req_to_overrides(req)
@@ -11733,6 +11791,7 @@ def _execute_longform_vlog_pipeline(
                 sfx_level=spec.get("sfx_level") or snap_lf_cfg.get("sfx_level") or "subtle",
                 content_vibe=eff_vibe, pacing_preset=eff_pacing, cancel_event=PIPELINE_CANCEL_EVENT,
                 expressive_voice_mode=str(spec.get("expressive_voice_mode") or snap_lf_cfg.get("expressive_voice_mode") or "vieneu"),
+                voice_accent=str(spec.get("voice_accent") or snap_lf_cfg.get("voice_accent") or "south"),
             )
             eff_audio_cues = rebuilt.get("audio_cues")
             narration_coverage = rebuilt.get("narration_coverage")
@@ -12520,6 +12579,8 @@ def _execute_longform_vlog_pipeline(
             "sticker_density": str(getattr(req, "sticker_density", "normal") or "normal"),
             "sticker_style": str(getattr(req, "sticker_style", "ai_director_rich") or "ai_director_rich"),
             "sticker_reactions": str(getattr(req, "sticker_reactions", "off") or "off"),
+            "reaction_sticker_files": _clean_reaction_sticker_files(getattr(req, "reaction_sticker_files", None)),
+            "voice_accent": str(getattr(req, "voice_accent", "south") or "south"),
             "bgm_track": str(getattr(req, "bgm_track", "auto_ai") or "auto_ai"),
             "bgm_volume": float(getattr(req, "bgm_volume", 0.13) if getattr(req, "bgm_volume", None) is not None else 0.13),
             "enable_motion_zoom": bool(getattr(req, "enable_motion_zoom", False)),
@@ -12757,6 +12818,7 @@ def _execute_longform_vlog_pipeline(
                 save_clean_voice=not (is_smoke_test or is_selective_draft or is_tail_review),
                 allow_ai_overlap=bool(getattr(req, "allow_ai_overlap", False)),
                 expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
+                voice_accent=str(getattr(req, "voice_accent", "south") or "south"),
             )
             _sfx_pc_list = _normalize_photo_cards(getattr(req, "photo_cards", None))
             if not _sfx_pc_list:
@@ -13283,6 +13345,15 @@ def _execute_longform_vlog_pipeline(
         import hashlib as _hl
         reaction_mode = (spec.get("sticker_reactions","off") if snap is not None
                          else getattr(req,"sticker_reactions","off"))
+        eff_reaction_sticker_files = _clean_reaction_sticker_files(
+            spec.get("reaction_sticker_files") if (snap is not None and "reaction_sticker_files" in spec)
+            else getattr(req, "reaction_sticker_files", None)
+        )
+        eff_voice_accent = str(
+            (spec.get("voice_accent") if snap is not None else getattr(req, "voice_accent", "south")) or "south"
+        ).strip().lower()
+        if eff_voice_accent not in ("south", "north", "central", "neutral"):
+            eff_voice_accent = "south"
         eff_raw_speech_pops = str(
             (spec.get("raw_speech_pops") if snap is not None else getattr(req, "raw_speech_pops", "auto")) or "auto"
         ).strip().lower()
@@ -13318,7 +13389,7 @@ def _execute_longform_vlog_pipeline(
             "disable_photo_cards": bool(getattr(req, "disable_photo_cards", False)),
             "photo_cards": [c for c in eff_photo_cards if c.get("enabled", True)],
             "raw_pop_cam": eff_clip_audio_mode,
-            "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory),
+            "reaction_library":_lf.reaction_library(reaction_mode, sticker_inventory, selected_files=eff_reaction_sticker_files),
             "speaker_sticker_effects": [item for item in sticker_inventory if "custom:" + item["filename"] in (eff_spk_a_sticker,eff_spk_b_sticker)],
             "captions":eff_audio_cues.get("caption_sentences") if isinstance(eff_audio_cues,dict) else None,
             "ar": cur_ar,
@@ -13407,6 +13478,7 @@ def _execute_longform_vlog_pipeline(
             face_privacy_cfg=_req_face_privacy_dict(req),
             photo_cards=eff_photo_cards,
             photo_cards_dir=proj_ws / "photo_cards",
+            reaction_sticker_files=eff_reaction_sticker_files,
         )
         raw_pops_rendered = int(raw_pop_stats.get("rendered") or 0)
         dir_stk_rendered = int(director_stats.get("stickers_rendered") or 0)
@@ -13718,6 +13790,8 @@ def _execute_longform_vlog_pipeline(
                 "disable_vibe_filter": disable_vf,
                 "sticker_density": eff_sticker_density,
                 "sticker_style": eff_sticker_style, "sticker_reactions": reaction_mode,
+                "reaction_sticker_files": eff_reaction_sticker_files,
+                "voice_accent": eff_voice_accent,
                 "raw_speech_pops": eff_raw_speech_pops,
                 "keep_clip_audio": eff_keep_clip_audio,
                 "clip_audio_mode": eff_clip_audio_mode,
@@ -13833,6 +13907,8 @@ def _execute_longform_vlog_pipeline(
                 "accent_color": str(vd.get("accent_color") or "#F59E0B"),
                 "sticker_density": eff_sticker_density,
                 "sticker_style": eff_sticker_style, "sticker_reactions": reaction_mode,
+                "reaction_sticker_files": eff_reaction_sticker_files,
+                "voice_accent": eff_voice_accent,
                 "raw_speech_pops": eff_raw_speech_pops,
                 "raw_speech_pops_candidates": int(raw_pop_stats.get("candidates") or 0),
                 "raw_speech_pops_rendered": raw_pops_rendered,
@@ -15013,6 +15089,19 @@ def _parse_dialogue_guests(raw: Any) -> list[DialogueGuest]:
     return out
 
 
+def _clean_reaction_sticker_files(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        s = str(item or "").strip()
+        if s and s not in seen and re.fullmatch(r"[\w.-]+", s):
+            seen.add(s)
+            out.append(s)
+    return out[:24]
+
+
 def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -> OneClickPipelineReq:
     cfgs = getattr(req, "project_configs", None) or {}
     is_long = _is_long_pipeline_req(req)
@@ -15023,7 +15112,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             upd["ordered_clips"] = [str(x) for x in pc["ordered_clips"] if str(x).strip()]
         str_fields = (
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
-            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops",
+            "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "voice_accent", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
             "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "face_blur_model", "plate_blur_mode", "plate_blur_style",
@@ -15053,6 +15142,8 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
                 upd[bf_k] = bool(pc[bf_k])
         if isinstance(pc.get("output_styles"), list):
             upd["output_styles"] = [str(x).strip() for x in pc["output_styles"] if str(x).strip()]
+        if "reaction_sticker_files" in pc and isinstance(pc.get("reaction_sticker_files"), list):
+            upd["reaction_sticker_files"] = _clean_reaction_sticker_files(pc["reaction_sticker_files"])
         if "dialogue_guests" in pc and pc["dialogue_guests"] is not None:
             upd["dialogue_guests"] = _parse_dialogue_guests(pc["dialogue_guests"])
         if "photo_cards" in pc and pc["photo_cards"] is not None:
@@ -16430,9 +16521,9 @@ def _enqueue_pipeline_requests(requests: list[OneClickPipelineReq]):
 PIPELINE_DEFAULT_KEYS = (
     "pipeline_category", "aspect_ratio", "quality_preset", "target_duration_sec", "portrait_landscape_mode",
     "auto_fit_duration", "close_duration", "keep_clip_audio", "clip_audio_mode", "auto_render_360p",
-    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
+    "content_vibe", "pacing_preset", "cut_pace", "pause_for_narration_review", "listen_before_render", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "voice_accent", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "dialogue_guests", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice",
     "bgm_track", "title_style", "subtitle_style", "color_palette", "subtitle_lang",
-    "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
+    "sticker_density", "sticker_style", "sticker_reactions", "reaction_sticker_files", "raw_speech_pops", "render_engine", "innovation_preset", "output_styles", "multi_style_vary_script",
     "sfx_level", "transition_level", "icon_density", "visual_theme",
     "mute_voice", "hide_subtitles", "enable_motion_zoom", "allow_ai_overlap", "disable_vibe_filter",
     "disable_flash_shake", "enable_extra_overlays", "enable_channel_hud", "disable_photo_cards", "disclaimer_enabled", "disclaimer_text",
@@ -18932,6 +19023,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
                     pacing_preset=str(spec.get("pacing_preset") or "auto"),
                     expressive_voice_mode=str(spec.get("expressive_voice_mode") or saved_voice_config.get("expressive_voice_mode") or "vieneu"),
+                    voice_accent=str(spec.get("voice_accent") or saved_voice_config.get("voice_accent") or "south"),
                     cancel_event=PIPELINE_CANCEL_EVENT,
                 )
                 eff_voice_wav = tweak_wav

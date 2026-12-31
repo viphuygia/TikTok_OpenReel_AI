@@ -1543,6 +1543,15 @@
                       </select>
                       <button type="button" onclick="previewSelectedVoice('auto-tts-engine', this)" title="Nghe thử giọng A" class="min-h-11 sm:min-h-0 shrink-0 px-2.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200">🔊</button>
                     </div>
+                    <div class="flex items-center gap-2 mt-1.5 min-w-0">
+                      <label for="auto-voice-accent" class="text-[10px] text-zinc-400 shrink-0">Vùng miền (Gemini):</label>
+                      <select id="auto-voice-accent" aria-label="Vùng miền giọng Gemini" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1.5 text-base sm:text-[11px] text-zinc-200">
+                        <option value="south" selected>Miền Nam (Sài Gòn) · Mặc định</option>
+                        <option value="north">Miền Bắc (Hà Nội)</option>
+                        <option value="central">Miền Trung</option>
+                        <option value="neutral">Tự nhiên (Mặc định AI)</option>
+                      </select>
+                    </div>
                   </div>
                   <select id="preset-personality-a" aria-label="Mẫu tính cách nhanh cho A" onchange="applyPersonalityPresetToInput(this, 'auto-speaker-a-personality')" class="persona-extra-a hidden w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300">
                     <option value="">🎭 Chọn nhanh mẫu tính cách…</option>
@@ -1722,12 +1731,19 @@
           </div>
           <div id="wrap-sticker-reactions" class="hidden min-w-0">
             <label for="auto-sticker-reactions" class="block text-[11px] text-pink-300 font-medium mb-1">🎭 Sticker cá nhân ngoài lời thoại</label>
-            <select id="auto-sticker-reactions" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100">
+            <select id="auto-sticker-reactions" onchange="syncReactionStickerPickerUi()" class="w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100">
               <option value="off">Không chèn thêm</option>
               <option value="reaction">Thêm phản ứng theo ngữ cảnh</option>
               <option value="auto">Phản ứng và meme theo ngữ cảnh</option>
             </select>
-            <p class="text-xs text-zinc-400 mt-1">Chọn ảnh và từ khóa trong Kho Sticker → Ngữ cảnh. Áp dụng cho Vlog và clip ngắn Remotion. Mật độ tùy ngữ cảnh.</p>
+            <div id="auto-reaction-sticker-picker" class="hidden mt-2 space-y-1.5">
+              <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
+                <span>Chọn sticker riêng cho video này:</span>
+                <button type="button" onclick="setSelectedReactionStickerFiles([])" class="text-zinc-300 hover:text-white underline">Bỏ chọn</button>
+              </div>
+              <div id="auto-reaction-sticker-grid" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-1 rounded-lg bg-zinc-950/70 border border-zinc-800"></div>
+              <p class="text-[10px] text-zinc-400 leading-relaxed">Chưa chọn = dùng bộ sticker động mặc định. Chọn 1–4 sticker để ưu tiên riêng cho video này.</p>
+            </div>
           </div>
           <div id="wrap-raw-speech-pops" class="hidden min-w-0">
             <div class="flex items-center justify-between gap-2 mb-1">
@@ -7056,35 +7072,42 @@
 
     function reactionEditor(item){
       const m=item.reaction||{};
-      const input='w-full min-w-0 bg-zinc-950 text-zinc-100 border border-zinc-700 rounded-lg p-2';
-      const fields={character:'Tên nhân vật',expression:'Biểu cảm, hành động',triggers:'Dùng khi nghe · cách nhau bằng dấu phẩy',avoid:'Tránh khi có'};
-      const motions={'':'Theo hiệu ứng',peek:'Ló từ mép',pop:'Bật lên',slide:'Trượt xuống',tilt:'Nghiêng đầu',shock:'Giật mình',run:'Chạy ngang',snapshot:'Ảnh chụp',spin:'Xoay nhẹ',hide:'Rụt vào',double:'Nảy hai nhịp'};
+      const input='w-full min-w-0 bg-zinc-950 text-zinc-100 border border-zinc-700 rounded-lg px-2 py-1.5 text-base sm:text-xs';
       return `<details class="w-full min-w-0 text-xs" data-file="${escapeHtml(item.filename)}">
-        <summary class="cursor-pointer py-2 text-cyan-200">${m.enabled?'✓ Tự chèn':'Ngữ cảnh'}</summary>
-        <div class="space-y-2">
-        ${Object.entries(fields).map(([k,v])=>`<label class="block text-zinc-300">${v}<input class="${input}" maxlength="180" name="${k}" value="${escapeHtml(m[k]||'')}"></label>`).join('')}
-        <select class="${input}" name="role" aria-label="Vai trò"><option value="reaction">Phản ứng</option><option value="meme" ${m.role==='meme'?'selected':''}>Meme</option></select>
-        <select class="${input}" name="motion" aria-label="Chuyển động">${Object.entries(motions).map(([k,v])=>`<option value="${k}" ${m.motion===k?'selected':''}>${v}</option>`).join('')}</select>
-        <label class="block"><input type="checkbox" name="enabled" ${m.enabled?'checked':''}> Cho phép tự chèn khi bật phản ứng</label>
-        <button type="button" class="rounded-lg p-2 bg-indigo-500/20 text-indigo-200 w-full" onclick="editReaction(this,true)">AI gợi ý · gửi ảnh qua CLI</button>
-        <button type="button" class="rounded-lg p-2 bg-emerald-700 w-full" onclick="editReaction(this,false)">Lưu ngữ cảnh</button>
+        <summary class="cursor-pointer py-1.5 text-cyan-200 truncate">${m.enabled?'✓ Tự bật':'Ngữ cảnh'}</summary>
+        <div class="space-y-2 pt-1 pb-1">
+          <input type="hidden" name="character" value="${escapeHtml(m.character||'')}">
+          <input type="hidden" name="expression" value="${escapeHtml(m.expression||'')}">
+          <input type="hidden" name="avoid" value="${escapeHtml(m.avoid||'')}">
+          <input type="hidden" name="role" value="${escapeHtml(m.role||'reaction')}">
+          <input type="hidden" name="motion" value="${escapeHtml(m.motion||'')}">
+          <label class="block text-[11px] text-zinc-300">Từ khóa kích hoạt
+            <input class="${input} mt-1" maxlength="180" name="triggers" placeholder="sốc, xỉu, trời ơi, đỉnh" value="${escapeHtml(m.triggers||'')}">
+          </label>
+          <label class="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+            <input type="checkbox" name="enabled" ${m.enabled?'checked':''}> Tự bật theo lời nói
+          </label>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button type="button" class="rounded-lg px-2 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 text-indigo-200 text-[11px]" onclick="editReaction(this,true)">✨ AI tự điền</button>
+            <button type="button" class="rounded-lg px-2 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium" onclick="editReaction(this,false)">Lưu</button>
+          </div>
         </div></details>`;
     }
     async function editReaction(btn,suggest){
       const box=btn.closest('details'),filename=box.dataset.file;
       const controls=[...box.querySelectorAll('[name]')];
       const reaction=Object.fromEntries(controls.map(el=>[el.name,el.type==='checkbox'?el.checked:el.value]));
-      const label=btn.textContent;btn.disabled=true;btn.textContent='Đang xử lý…';
+      const label=btn.textContent;btn.disabled=true;btn.textContent='Đang…';
       try{
         const data=await api('/api/stickers/reaction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename,reaction,suggest})});
         if(suggest){
           for(const el of controls) if(['expression','triggers','avoid'].includes(el.name))el.value=data[el.name]||'';
-          toast('Kiểm tra từ khóa trước khi lưu.','info');
+          toast('Kiểm tra từ khóa rồi bấm Lưu.','info');
         }else{
-          box.querySelector('summary').textContent=data.enabled?'✓ Tự chèn':'Ngữ cảnh';
+          box.querySelector('summary').textContent=data.enabled?'✓ Tự bật':'Ngữ cảnh';
           const item=state._stickerCatalog?.custom?.find(x=>x.filename===filename);
           if(item)item.reaction=data;
-          box.open=false;toast('Đã lưu ngữ cảnh','success');
+          box.open=false;toast('Đã lưu từ khóa sticker','success');
         }
       }catch(e){toast(e.message,'error');}finally{btn.disabled=false;btn.textContent=label;}
     }
@@ -10873,6 +10896,8 @@
         sticker_density: fullCfg.sticker_density,
         sticker_style: fullCfg.sticker_style,
         sticker_reactions: fullCfg.sticker_reactions,
+        reaction_sticker_files: Array.isArray(fullCfg.reaction_sticker_files) ? fullCfg.reaction_sticker_files : [],
+        voice_accent: fullCfg.voice_accent || 'south',
         raw_speech_pops: fullCfg.raw_speech_pops || 'auto',
         expressive_voice_mode: 'vieneu',
         render_engine: fullCfg.render_engine,
@@ -13230,6 +13255,8 @@
         icon_density: document.getElementById('auto-icon-density')?.value || 'balanced',
         sticker_density: document.getElementById('auto-sticker-density')?.value || 'normal',
         sticker_reactions: document.getElementById('auto-sticker-reactions')?.value || 'off',
+        reaction_sticker_files: typeof getSelectedReactionStickerFiles === 'function' ? getSelectedReactionStickerFiles() : [],
+        voice_accent: document.getElementById('auto-voice-accent')?.value || 'south',
         raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
         expressive_voice_mode: 'vieneu',
         sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
@@ -13413,6 +13440,9 @@
       setVal('auto-icon-density', cfg.icon_density || 'balanced');
       setVal('auto-sticker-density', cfg.sticker_density || 'normal');
       setVal('auto-sticker-reactions', cfg.sticker_reactions || 'off');
+      if (typeof setSelectedReactionStickerFiles === 'function') setSelectedReactionStickerFiles(cfg.reaction_sticker_files || []);
+      setVal('auto-voice-accent', cfg.voice_accent || 'south');
+      if (typeof syncReactionStickerPickerUi === 'function') syncReactionStickerPickerUi();
       setVal('auto-raw-speech-pops', cfg.raw_speech_pops || 'auto');
       setVal('auto-expressive-voice-mode', 'vieneu');
       setVal('auto-sticker-style', cfg.sticker_style || 'ai_director_rich');
@@ -13579,6 +13609,8 @@
         sticker_density: savedCfg.sticker_density || base.sticker_density || 'normal',
         sticker_style: savedCfg.sticker_style || base.sticker_style || 'ai_director_rich',
         sticker_reactions: savedCfg.sticker_reactions || base.sticker_reactions || 'off',
+        reaction_sticker_files: Array.isArray(savedCfg.reaction_sticker_files) ? savedCfg.reaction_sticker_files : (Array.isArray(base.reaction_sticker_files) ? base.reaction_sticker_files : []),
+        voice_accent: savedCfg.voice_accent || base.voice_accent || 'south',
         raw_speech_pops: savedCfg.raw_speech_pops || base.raw_speech_pops || 'auto',
         enable_motion_zoom: savedCfg.enable_motion_zoom ?? base.enable_motion_zoom ?? false,
         allow_ai_overlap: savedCfg.allow_ai_overlap ?? base.allow_ai_overlap ?? false,
@@ -15258,6 +15290,8 @@
         icon_density,
         sticker_density: !isLongVlog && ['subtle','meme'].includes(sticker_density)?'normal':sticker_density,
         sticker_reactions: document.getElementById('auto-sticker-reactions').value,
+        reaction_sticker_files: typeof getSelectedReactionStickerFiles === 'function' ? getSelectedReactionStickerFiles() : [],
+        voice_accent: document.getElementById('auto-voice-accent')?.value || 'south',
         raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
         expressive_voice_mode: 'vieneu',
         sticker_style,
@@ -15439,6 +15473,8 @@
         sticker_density: document.getElementById('auto-sticker-density')?.value || 'normal',
         sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
         sticker_reactions: document.getElementById('auto-sticker-reactions')?.value || 'off',
+        reaction_sticker_files: typeof getSelectedReactionStickerFiles === 'function' ? getSelectedReactionStickerFiles() : [],
+        voice_accent: document.getElementById('auto-voice-accent')?.value || 'south',
         bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
         bgm_volume: (() => { const v = parseFloat(document.getElementById('auto-bgm-volume')?.value ?? '0.13'); return Number.isFinite(v) ? v : 0.13; })(),
         enable_motion_zoom: !!document.getElementById('chk-longform-motion-zoom')?.checked,
@@ -15484,7 +15520,7 @@
       'auto-aspect-ratio', 'auto-content-vibe', 'auto-pacing-preset', 'auto-cut-pace',
       'longform-color-palette', 'longform-color-mode', 'longform-title-style', 'longform-subtitle-style',
       'auto-subtitle-lang', 'auto-sfx-level', 'auto-transition-level', 'auto-sticker-density',
-      'auto-sticker-style', 'auto-sticker-reactions', 'auto-raw-speech-pops', 'auto-bgm-track',
+      'auto-sticker-style', 'auto-sticker-reactions', 'auto-voice-accent', 'auto-raw-speech-pops', 'auto-bgm-track',
       'auto-bgm-volume', 'chk-longform-motion-zoom', 'chk-allow-ai-overlap', 'chk-mute-voice',
       'chk-hide-subtitles', 'chk-disclaimer-enabled', 'disclaimer-text-input',
       'longform-overview-hook-style', 'longform-opening-catchphrase',
@@ -22254,6 +22290,63 @@
       }
     }
 
+    function getSelectedReactionStickerFiles() {
+      return Array.isArray(state._selectedReactionStickerFiles) ? [...state._selectedReactionStickerFiles] : [];
+    }
+    function setSelectedReactionStickerFiles(list) {
+      state._selectedReactionStickerFiles = Array.isArray(list)
+        ? [...new Set(list.map((x) => String(x || '').trim()).filter(Boolean))]
+        : [];
+      renderReactionStickerPickerGrid();
+    }
+    function toggleReactionStickerFile(fname) {
+      const key = String(fname || '').trim();
+      if (!key) return;
+      const cur = new Set(getSelectedReactionStickerFiles());
+      if (cur.has(key)) cur.delete(key); else cur.add(key);
+      state._selectedReactionStickerFiles = [...cur];
+      renderReactionStickerPickerGrid();
+      if (state.pipelineCategory === 'long_vlog' && !state.editingQueueJob && typeof saveLongformConfigSilent === 'function') {
+        saveLongformConfigSilent();
+      }
+    }
+    function renderReactionStickerPickerGrid() {
+      const grid = document.getElementById('auto-reaction-sticker-grid');
+      if (!grid) return;
+      const items = (state._stickerCatalog?.custom || []).filter((it) => it && it.kind !== 'lottie' && it.filename);
+      if (!items.length) {
+        grid.innerHTML = '<span class="text-[10px] text-zinc-500 px-1 py-0.5">Chưa có sticker custom trong Kho Sticker.</span>';
+        return;
+      }
+      const sel = new Set(getSelectedReactionStickerFiles());
+      grid.innerHTML = items.map((it) => {
+        const fn = String(it.filename);
+        const on = sel.has(fn);
+        const thumb = it.url || `/api/stickers/file/${encodeURIComponent(fn)}`;
+        return `<button type="button" onclick="toggleReactionStickerFile('${escapeHtml(fn)}')" title="${escapeHtml(it.reaction?.triggers || fn)}" class="relative w-11 h-11 rounded-lg overflow-hidden border transition ${on ? 'border-emerald-400 ring-1 ring-emerald-400/60 bg-emerald-500/15' : 'border-zinc-700 hover:border-zinc-500 bg-zinc-900'}">
+          <img src="${escapeHtml(thumb)}" alt="" class="w-full h-full object-contain p-0.5" loading="lazy" />
+          ${on ? '<span class="absolute top-0.5 right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 text-[9px] font-bold text-black flex items-center justify-center">✓</span>' : ''}
+        </button>`;
+      }).join('');
+    }
+    async function loadReactionStickerPicker() {
+      try {
+        if (!state._stickerCatalog?.custom) {
+          const cat = await api('/api/stickers?limit=1500');
+          if (cat && Array.isArray(cat.custom)) state._stickerCatalog = cat;
+        }
+      } catch (_) {}
+      renderReactionStickerPickerGrid();
+    }
+    function syncReactionStickerPickerUi() {
+      const sel = document.getElementById('auto-sticker-reactions');
+      const box = document.getElementById('auto-reaction-sticker-picker');
+      if (!box) return;
+      const show = !!sel && sel.value !== 'off';
+      box.classList.toggle('hidden', !show);
+      if (show) loadReactionStickerPicker();
+    }
+
     function previewSelectedVoice(selectId, btnEl) {
       const sel = document.getElementById(selectId);
       const vpId = String(sel?.value || '').trim();
@@ -22262,11 +22355,7 @@
         return;
       }
       const meta = state._voiceCatalogMap?.[vpId] || null;
-      const audioUrl = meta?.audio_url || '';
-      if (!audioUrl) {
-        toast('Giọng Online/Random không có sẵn file mẫu cục bộ — hãy chọn giọng trong nhóm "Giọng Mẫu Của Bạn" hoặc Local để nghe thử.', 'info');
-        return;
-      }
+      let audioUrl = meta?.audio_url || '';
       if (state._voicePreviewAudio && state._voicePreviewBtn === btnEl && !state._voicePreviewAudio.paused) {
         state._voicePreviewAudio.pause();
         state._voicePreviewAudio.currentTime = 0;
@@ -22277,15 +22366,25 @@
         try { state._voicePreviewAudio.pause(); } catch (_) {}
         if (state._voicePreviewBtn) state._voicePreviewBtn.textContent = '🔊';
       }
+      if (!audioUrl) {
+        if (vpId.startsWith('random_')) {
+          toast('Hãy chọn một giọng cụ thể (không phải Random) để nghe thử.', 'info');
+          return;
+        }
+        const accent = document.getElementById('auto-voice-accent')?.value || 'south';
+        audioUrl = `/api/voice/preview?voice_preset=${encodeURIComponent(vpId)}&accent=${encodeURIComponent(accent)}`;
+      }
       const sep = audioUrl.includes('?') ? '&' : '?';
       const aud = new Audio(`${audioUrl}${sep}t=${Date.now()}`);
       state._voicePreviewAudio = aud;
       state._voicePreviewBtn = btnEl;
-      if (btnEl) btnEl.textContent = '⏹️';
+      if (btnEl) btnEl.textContent = '⏳';
+      aud.oncanplay = () => { if (state._voicePreviewBtn === btnEl && !aud.paused) btnEl.textContent = '⏹️'; };
+      aud.onplaying = () => { if (state._voicePreviewBtn === btnEl) btnEl.textContent = '⏹️'; };
       aud.onended = () => { if (btnEl) btnEl.textContent = '🔊'; };
       aud.onerror = () => {
         if (btnEl) btnEl.textContent = '🔊';
-        toast('Không phát được file âm thanh mẫu của giọng này.', 'error');
+        toast('Không tạo/phát được mẫu giọng lúc này (kiểm tra key Gemini TTS nếu dùng giọng Gemini).', 'error');
       };
       aud.play().catch(() => {
         if (btnEl) btnEl.textContent = '🔊';

@@ -80,10 +80,37 @@ VOCAL_EQ_FILTERS: dict[str, str] = {
 }
 
 GEMINI_TTS_DEFAULT_MODEL = "gemini-3.8-flash-tts"
-GEMINI_TTS_DEFAULT_ACCENT_STYLE = (
-    "Warm, natural Southern Vietnamese (Saigon / Ho Chi Minh City) accent, "
-    "friendly, clear, and expressive conversational delivery."
-)
+GEMINI_TTS_ACCENT_STYLES: dict[str, str] = {
+    "south": (
+        "Warm, natural Southern Vietnamese (Saigon / Ho Chi Minh City) accent, "
+        "friendly, clear, and expressive conversational delivery."
+    ),
+    "north": (
+        "Clear, natural Northern Vietnamese (Hanoi) accent, "
+        "crisp, warm, and expressive conversational delivery."
+    ),
+    "central": (
+        "Warm, natural Central Vietnamese (Da Nang / Hue) accent, "
+        "clear, friendly, and expressive conversational delivery."
+    ),
+    "neutral": "Natural, clear, expressive Vietnamese conversational delivery.",
+}
+GEMINI_TTS_DEFAULT_ACCENT_STYLE = GEMINI_TTS_ACCENT_STYLES["south"]
+
+
+def normalize_voice_accent(accent: str = "") -> str:
+    low = str(accent or "").strip().lower()
+    if low in GEMINI_TTS_ACCENT_STYLES:
+        return low
+    if any(k in low for k in ("north", "bac", "bắc", "hanoi", "hà nội")):
+        return "north"
+    if any(k in low for k in ("central", "trung", "hue", "huế", "danang", "đà nẵng")):
+        return "central"
+    if any(k in low for k in ("neutral", "auto", "default", "tự nhiên")):
+        return "neutral"
+    return "south"
+
+
 GEMINI_TTS_ALLOWED_MODELS = (
     "gemini-3.8-flash-tts",
     "gemini-3.8-flash-lite-tts",
@@ -102,11 +129,15 @@ _GEMINI_TTS_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
 _GEMINI_TTS_LAST_NET_TS = 0.0
 _GEMINI_TTS_MIN_GAP_SEC = 4.5
 
+_GEMINI_FEMALE_GROUP = "✨ Gemini AI · Giọng Nữ (14)"
+_GEMINI_MALE_GROUP = "✨ Gemini AI · Giọng Nam (16)"
+
 GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
+    # --- 14 Giọng Nữ Gemini (giữ nguyên 4 ID cũ) ---
     {
         "id": "gemini_kore_nu_lanh",
-        "label": "✨ Kore (Nữ · Miền Nam · Sắc sảo)",
-        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "label": "✨ Kore (Nữ · Sắc sảo, Kể chuyện)",
+        "group": _GEMINI_FEMALE_GROUP,
         "tts_engine": "gemini_tts",
         "gemini_voice": "Kore",
         "gemini_style": "Sharp, witty, natural storyteller pace",
@@ -118,8 +149,8 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_aoede_nu_diu",
-        "label": "✨ Aoede (Nữ · Miền Nam · Ấm áp)",
-        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "label": "✨ Aoede (Nữ · Ấm áp, Dịu dàng)",
+        "group": _GEMINI_FEMALE_GROUP,
         "tts_engine": "gemini_tts",
         "gemini_voice": "Aoede",
         "gemini_style": "Warm, gentle, friendly close-friend tone",
@@ -131,8 +162,8 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_leda_nu_hai",
-        "label": "✨ Leda (Nữ · Miền Nam · Tươi tắn)",
-        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "label": "✨ Leda (Nữ · Tươi tắn, Lém lỉnh)",
+        "group": _GEMINI_FEMALE_GROUP,
         "tts_engine": "gemini_tts",
         "gemini_voice": "Leda",
         "gemini_style": "Playful, cheerful, lively vlog energy",
@@ -144,8 +175,8 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_zephyr_nu_sang",
-        "label": "✨ Zephyr (Nữ · Miền Nam · Năng động)",
-        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "label": "✨ Zephyr (Nữ · Sáng rõ, Năng động)",
+        "group": _GEMINI_FEMALE_GROUP,
         "tts_engine": "gemini_tts",
         "gemini_voice": "Zephyr",
         "gemini_style": "Bright, crisp, energetic modern review pace",
@@ -156,9 +187,140 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
         "gender": "female",
     },
     {
+        "id": "gemini_sulafat_nu_am",
+        "label": "✨ Sulafat (Nữ · Ấm áp, Gần gũi)",
+        "group": _GEMINI_FEMALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Sulafat",
+        "gemini_style": "Warm, reassuring, inviting conversational tone",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "soft",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_achernar_nu_mem",
+        "label": "✨ Achernar (Nữ · Mềm dịu, Nhẹ nhàng)",
+        "group": _GEMINI_FEMALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Achernar",
+        "gemini_style": "Soft, soothing, calm storytelling vibe",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "soft",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_vindemiatrix_nu_nhe",
+        "label": "✨ Vindemiatrix (Nữ · Dịu êm, Tâm sự)",
+        "group": _GEMINI_FEMALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Vindemiatrix",
+        "gemini_style": "Gentle, empathetic, heartfelt narration",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "soft",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_laomedeia_nu_tuoi",
+        "label": "✨ Laomedeia (Nữ · Tươi vui, Nhí nhảnh)",
+        "group": _GEMINI_FEMALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Laomedeia",
+        "gemini_style": "Upbeat, bubbly, fun lifestyle vlog",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_autonoe_nu_sang",
+        "label": "✨ Autonoe (Nữ · Sáng tươi, Hoạt ngôn)",
+        "group": _GEMINI_FEMALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Autonoe",
+        "gemini_style": "Bright, articulate, upbeat presenter",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_despina_nu_muot",
+        "label": "✨ Despina (Nữ · Mượt mà, Thanh lịch)",
+        "group": _GEMINI_FEMALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Despina",
+        "gemini_style": "Smooth, polished, graceful narration",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_erinome_nu_ro",
+        "label": "✨ Erinome (Nữ · Rõ chữ, Chuyên nghiệp)",
+        "group": _GEMINI_FEMALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Erinome",
+        "gemini_style": "Clear, crisp, confident review delivery",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_callirrhoe_nu_thoai",
+        "label": "✨ Callirrhoe (Nữ · Thoải mái, Tự nhiên)",
+        "group": _GEMINI_FEMALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Callirrhoe",
+        "gemini_style": "Easy-going, relaxed, candid friend chat",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_sadachbia_nu_hoat",
+        "label": "✨ Sadachbia (Nữ · Hoạt bát, Rộn ràng)",
+        "group": _GEMINI_FEMALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Sadachbia",
+        "gemini_style": "Lively, animated, energetic storytelling",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "female",
+    },
+    {
+        "id": "gemini_pulcherrima_nu_tin",
+        "label": "✨ Pulcherrima (Nữ · Tự tin, Cuốn hút)",
+        "group": _GEMINI_FEMALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Pulcherrima",
+        "gemini_style": "Forward, confident, engaging host style",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "female",
+    },
+    # --- 16 Giọng Nam Gemini (giữ nguyên 4 ID cũ) ---
+    {
         "id": "gemini_puck_nam_hai",
-        "label": "✨ Puck (Nam · Miền Nam · Lầy hài)",
-        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "label": "✨ Puck (Nam · Lầy, Tung hứng)",
+        "group": _GEMINI_MALE_GROUP,
         "tts_engine": "gemini_tts",
         "gemini_voice": "Puck",
         "gemini_style": "Witty, cheeky, comedic banter",
@@ -170,8 +332,8 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_fenrir_nam_tram",
-        "label": "✨ Fenrir (Nam · Miền Nam · Trầm lạnh)",
-        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "label": "✨ Fenrir (Nam · Trầm, Mặt lạnh)",
+        "group": _GEMINI_MALE_GROUP,
         "tts_engine": "gemini_tts",
         "gemini_voice": "Fenrir",
         "gemini_style": "Deep, calm, deadpan comedic timing",
@@ -183,8 +345,8 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_charon_nam_ke",
-        "label": "✨ Charon (Nam · Miền Nam · Chững chạc)",
-        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "label": "✨ Charon (Nam · Chững chạc, Kể chuyện)",
+        "group": _GEMINI_MALE_GROUP,
         "tts_engine": "gemini_tts",
         "gemini_voice": "Charon",
         "gemini_style": "Steady, mature, engaging narrator delivery",
@@ -196,8 +358,8 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_orus_nam_soi",
-        "label": "✨ Orus (Nam · Miền Nam · Cà khịa)",
-        "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
+        "label": "✨ Orus (Nam · Dứt khoát, Cà khịa)",
+        "group": _GEMINI_MALE_GROUP,
         "tts_engine": "gemini_tts",
         "gemini_voice": "Orus",
         "gemini_style": "Confident, punchy, light teasing",
@@ -205,6 +367,162 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
         "vocal_eq": "crisp",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_achird_nam_than",
+        "label": "✨ Achird (Nam · Thân thiện, Dễ nghe)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Achird",
+        "gemini_style": "Friendly, warm, approachable buddy vibe",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_zubenelgenubi_nam_doi",
+        "label": "✨ Zubenelgenubi (Nam · Đời thường, Tếu táo)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Zubenelgenubi",
+        "gemini_style": "Casual, natural everyday hanging-out tone",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_algieba_nam_muot",
+        "label": "✨ Algieba (Nam · Trầm mượt, Êm tai)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Algieba",
+        "gemini_style": "Smooth, velvety, relaxed narration",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "deep",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_alnilam_nam_dut",
+        "label": "✨ Alnilam (Nam · Dứt khoát, Rõ ràng)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Alnilam",
+        "gemini_style": "Firm, crisp, decisive commentary",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_algenib_nam_khan",
+        "label": "✨ Algenib (Nam · Khàn ngầu, Cá tính)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Algenib",
+        "gemini_style": "Gravelly, distinctive, witty low tone",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "deep",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_enceladus_nam_hoi",
+        "label": "✨ Enceladus (Nam · Trầm hơi, Thủ thỉ)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Enceladus",
+        "gemini_style": "Breathy, intimate, chill late-night talk",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "soft",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_gacrux_nam_truong",
+        "label": "✨ Gacrux (Nam · Trưởng thành, Tin cậy)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Gacrux",
+        "gemini_style": "Mature, calm, trustworthy storyteller",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "deep",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_iapetus_nam_ro",
+        "label": "✨ Iapetus (Nam · Rõ chữ, Mạch lạc)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Iapetus",
+        "gemini_style": "Clear, articulate, clean vlog pacing",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_rasalgethi_nam_dan",
+        "label": "✨ Rasalgethi (Nam · Dẫn chuyện, Sâu sắc)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Rasalgethi",
+        "gemini_style": "Informative, expressive documentary narrator",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_sadaltager_nam_hieu",
+        "label": "✨ Sadaltager (Nam · Điềm đạm, Hiểu biết)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Sadaltager",
+        "gemini_style": "Knowledgeable, poised, analytical tone",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_schedar_nam_deu",
+        "label": "✨ Schedar (Nam · Đều nhịp, Ổn định)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Schedar",
+        "gemini_style": "Even, steady, balanced narration",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "male",
+    },
+    {
+        "id": "gemini_umbriel_nam_thong",
+        "label": "✨ Umbriel (Nam · Thong thả, Thư giãn)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Umbriel",
+        "gemini_style": "Easy-going, unhurried, mellow travel vlog",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "soft",
         "gender": "male",
     },
 ]
@@ -314,9 +632,10 @@ def get_gemini_tts_config(config_path: Path | None = None) -> dict[str, Any]:
     return {"api_key": api_key, "model": model, "ready": bool(api_key)}
 
 
-def _build_gemini_tts_style(style_hint: str = "", emotion: str = "", delivery: str = "") -> str:
-    """Build concise speechMetadata.style combining Southern Vietnamese accent + preset/turn cues."""
-    parts = [GEMINI_TTS_DEFAULT_ACCENT_STYLE]
+def _build_gemini_tts_style(style_hint: str = "", emotion: str = "", delivery: str = "", accent: str = "south") -> str:
+    """Build concise speechMetadata.style combining chosen Vietnamese regional accent + preset/turn cues."""
+    accent_key = normalize_voice_accent(accent)
+    parts = [GEMINI_TTS_ACCENT_STYLES[accent_key]]
     for raw in (style_hint, emotion, delivery):
         s = re.sub(r"\s+", " ", str(raw or "")).strip(" .,;:")
         if s:
@@ -354,6 +673,7 @@ def synth_gemini_tts_wav(
     style_hint: str = "",
     emotion: str = "",
     delivery: str = "",
+    accent: str = "south",
     api_key: str = "",
     model: str = "",
     retries: int = 3,
@@ -379,9 +699,9 @@ def synth_gemini_tts_wav(
         print("[Gemini TTS] Chưa cấu hình gemini_tts_api_key -> không thể gọi Gemini TTS.", flush=True)
         return False
 
-    # v114.6: Keep parts[0].text 100% pure spoken text; pass Southern Vietnamese accent via speechMetadata.style (3.8 only).
+    # v116: Keep parts[0].text 100% pure spoken text; pass chosen regional accent via speechMetadata.style (3.8 only).
     prompt = clean_text
-    eff_style = _build_gemini_tts_style(style_hint=style_hint, emotion=emotion, delivery=delivery)
+    eff_style = _build_gemini_tts_style(style_hint=style_hint, emotion=emotion, delivery=delivery, accent=accent)
 
     cached_p = _gemini_tts_cache_path(clean_text, voice_name, eff_model, eff_style)
     try:
@@ -830,7 +1150,7 @@ def _discover_f5_voice_profiles() -> list[dict[str, Any]]:
 
 
 def list_free_voice_catalog() -> dict[str, Any]:
-    """Clean voice catalog: 2 Edge-TTS voices + 8 Gemini TTS multi-character voices (no F5/Piper)."""
+    """Clean voice catalog: 2 Edge-TTS voices + 30 Gemini TTS multi-character voices (no F5/Piper)."""
     g_cfg = get_gemini_tts_config()
     presets = [dict(p) for p in FREE_VOICE_CATALOG]
     for gp in GEMINI_TTS_VOICE_CATALOG:
@@ -841,6 +1161,12 @@ def list_free_voice_catalog() -> dict[str, Any]:
     return {
         "presets": presets,
         "random_modes": [dict(m) for m in RANDOM_VOICE_MODES],
+        "accents": [
+            {"id": "south", "label": "Miền Nam (Sài Gòn)"},
+            {"id": "north", "label": "Miền Bắc (Hà Nội)"},
+            {"id": "central", "label": "Miền Trung"},
+            {"id": "neutral", "label": "Tự nhiên (Mặc định AI)"},
+        ],
         "count": len(presets),
         "gemini_tts_ready": bool(g_cfg["ready"]),
         "gemini_tts_model": g_cfg["model"],
@@ -2146,7 +2472,13 @@ def main() -> int:
                     continue
                 wav_p = Path(tmpd) / f"gbeat_{ci}.wav"
                 print(f"  -> Gemini Beat {ci}/{len(sents)}: \"{speak_s[:70]}\"")
-                if not synth_gemini_tts_wav(speak_s, wav_p, voice_name=v_name, style_hint=v_style):
+                if not synth_gemini_tts_wav(
+                    speak_s,
+                    wav_p,
+                    voice_name=v_name,
+                    style_hint=v_style,
+                    accent=str(getattr(args, "voice_accent", "") or "south"),
+                ):
                     raise RuntimeError(f"Gemini TTS failed on beat {ci}")
                 pcm_arr, p_sr = sf.read(str(wav_p), dtype="float32")
                 cleaned_wav = _trim_pcm_edges(np.asarray(pcm_arr, dtype=np.float32).reshape(-1), int(p_sr))

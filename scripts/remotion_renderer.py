@@ -1707,7 +1707,7 @@ def _save_video_props(props, ov, words, total_duration, sticker_density, render_
         timed = [[w["start"],w["end"]," ".join(x["word"] for x in words[i:i+3]
                  if x["start"]-w["start"]<1.4)] for i,w in enumerate(words)]
         events = _context_cues([],{},0,total_duration-1,sticker_density,timed,
-                                reaction_library(mode),[],{},str(ov.get("content_vibe") or ""))
+                                reaction_library(mode, selected_files=ov.get("reaction_sticker_files")),[],{},str(ov.get("content_vibe") or ""))
         r_events = [{k:c[k] for k in ("reactionSrc","motion","position","at_sec","duration_sec")}
                     for c in events if c.get("reactionSrc")]
         ae_windows = [

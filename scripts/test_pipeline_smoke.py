@@ -3205,14 +3205,17 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_girl"), "virtual_girl_3d")
         self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_boy"), "virtual_boy_3d")
 
-        # 2. Clean voice catalog: 2 Edge-TTS voices + 8 Gemini TTS voices (strictly NO F5/Piper)
+        # 2. Clean voice catalog: 2 Edge-TTS voices + 30 Gemini TTS voices (strictly NO F5/Piper)
         cat = _ve.list_free_voice_catalog()
         ids = [p["id"] for p in cat["presets"]]
         edge_ids = [p["id"] for p in cat["presets"] if p["tts_engine"] == "edge_tts"]
         gemini_ids = [p["id"] for p in cat["presets"] if p["tts_engine"] == "gemini_tts"]
         self.assertEqual(edge_ids, ["edge_hoaimy_koc", "edge_namminh_review"])
-        self.assertEqual(len(gemini_ids), 8)
-        self.assertEqual(len(ids), 10)
+        self.assertEqual(len(gemini_ids), 30)
+        self.assertEqual(len(ids), 32)
+        for legacy in ("gemini_kore_nu_lanh", "gemini_aoede_nu_diu", "gemini_leda_nu_hai", "gemini_zephyr_nu_sang",
+                       "gemini_puck_nam_hai", "gemini_fenrir_nam_tram", "gemini_charon_nam_ke", "gemini_orus_nam_soi"):
+            self.assertIn(legacy, gemini_ids)
         self.assertTrue(all(p["tts_engine"] in ("edge_tts", "gemini_tts") for p in cat["presets"]))
         self.assertEqual(_ve.resolve_voice_preset("gemini_puck_nam_hai")["id"], "gemini_puck_nam_hai")
         self.assertEqual(_ve.resolve_voice_preset("f5_namminh_local")["id"], "edge_namminh_review")
@@ -3559,6 +3562,84 @@ class PipelineSmokeTests(unittest.TestCase):
         # 4. UI inputs exist in index.html
         html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
         for tok in ("ai-gemini-tts-settings", "ai-gemini-tts-key", "ai-gemini-tts-model", "btn-test-gemini-tts", "btn-load-gemini-tts-models", "loadGeminiTtsModels", "testGeminiTtsConnection", "clearGeminiTtsKey"):
+            self.assertIn(tok, html_src)
+
+    def test_v116_v117_30_voices_accent_preview_and_reaction_sticker_picker(self) -> None:
+        from unittest import mock
+        import tempfile
+        import wave
+        from fastapi.testclient import TestClient
+        import voice_engine as _ve
+        import longform_vlog as _lf
+        import webapp.app as _app
+        from mcp_server import catalog as _cat, managed as _mg
+
+        # 1. All 30 Gemini voices split into 14 female + 16 male & accent style mapping
+        cat = _ve.list_free_voice_catalog()
+        g_voices = [p for p in cat["presets"] if p["tts_engine"] == "gemini_tts"]
+        self.assertEqual(len(g_voices), 30)
+        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "female"), 14)
+        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "male"), 16)
+        self.assertEqual(len({p["gemini_voice"] for p in g_voices}), 30)
+        self.assertIn("Northern Vietnamese", _ve._build_gemini_tts_style("Sharp pace", accent="north"))
+        self.assertIn("Central Vietnamese", _ve._build_gemini_tts_style("Warm pace", accent="central"))
+        self.assertIn("Southern Vietnamese", _ve._build_gemini_tts_style("Warm pace", accent="south"))
+        self.assertNotIn("Southern Vietnamese", _ve._build_gemini_tts_style("Warm pace", accent="neutral"))
+
+        # 2. MCP catalog/managed + _req_for_project lifecycle for voice_accent & reaction_sticker_files
+        self.assertEqual(_mg.ENUMS.get("voice_accent"), ["south", "north", "central", "neutral"])
+        self.assertIn("voice_accent", _cat.SAFE)
+        self.assertIn("reaction_sticker_files", _cat.SAFE)
+        self.assertIn("voice_accent", _app.PIPELINE_DEFAULT_KEYS)
+        self.assertIn("reaction_sticker_files", _app.PIPELINE_DEFAULT_KEYS)
+        req = _app.OneClickPipelineReq(
+            project_id="proj_a",
+            pipeline_category="long_vlog",
+            voice_accent="south",
+            reaction_sticker_files=["st_1.png"],
+            project_configs={"proj_a": {"voice_accent": "north", "reaction_sticker_files": ["pick_a.png", "../evil.png", "pick_b.png"]}},
+        )
+        out = _app._req_for_project(req, "proj_a", True)
+        self.assertEqual(out.voice_accent, "north")
+        self.assertEqual(out.reaction_sticker_files, ["pick_a.png", "pick_b.png"])
+
+        # 3. End-to-end reaction_library(..., selected_files=...) -> _context_cues()
+        inv = [
+            {"id": "custom:a.png", "filename": "a.png", "kind": "diecut", "url": "/x/a.png", "reaction": {"enabled": False, "triggers": "", "role": "reaction"}},
+            {"id": "custom:b.png", "filename": "b.png", "kind": "diecut", "url": "/x/b.png", "reaction": {"enabled": True, "triggers": "vui", "role": "reaction"}},
+        ]
+        sel_lib = _lf.reaction_library("auto", sticker_inventory=inv, selected_files=["a.png"])
+        self.assertEqual([x["filename"] for x in sel_lib], ["a.png"])
+        self.assertTrue(sel_lib[0]["reaction"]["enabled"])
+        self.assertTrue(str(sel_lib[0]["reaction"]["triggers"]).strip())
+        cues = _lf._context_cues(
+            [], {"chapter_title": "Đi chơi", "chapter_subtitle": "", "narration_blocks": []},
+            0.0, 40.0, "rich",
+            [(10.0, 12.0, "trời ơi vui quá trời luôn"), (24.0, 26.0, "ủa đỉnh quá đi")],
+            sel_lib, [], {}, "pov_comedy",
+        )
+        self.assertTrue(isinstance(cues, list))
+
+        # 4. /api/voice/preview returns 200 audio/wav for Gemini TTS (mocked)
+        def _fake_synth(text, out_wav, **kw):
+            with wave.open(str(out_wav), "wb") as wf:
+                wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(24000)
+                wf.writeframes(b"\x00\x01" * 2400)
+            return kw.get("accent") == "central"
+
+        with (
+            mock.patch.object(_ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "DUMMY", "model": "gemini-3.8-flash-tts"}),
+            mock.patch.object(_ve, "synth_gemini_tts_wav", side_effect=_fake_synth),
+        ):
+            client = TestClient(_app.app)
+            r = client.get("/api/voice/preview?voice_preset=gemini_sulafat_nu_am&accent=central")
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("audio/wav", r.headers.get("content-type", ""))
+            self.assertGreater(len(r.content), 1000)
+
+        # 5. UI tokens exist in index.html
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        for tok in ("auto-voice-accent", "auto-reaction-sticker-picker", "auto-reaction-sticker-grid", "syncReactionStickerPickerUi", "toggleReactionStickerFile", "/api/voice/preview"):
             self.assertIn(tok, html_src)
 
 

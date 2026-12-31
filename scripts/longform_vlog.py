@@ -6945,6 +6945,7 @@ def build_longform_voice_and_srt(
     save_clean_voice: bool = False,
     allow_ai_overlap: bool = False,
     expressive_voice_mode: str = "vieneu",
+    voice_accent: str = "south",
 ) -> dict[str, Any]:
     """Synthesize calm sentence-spaced vlog narration (single or dual-voice) distributed evenly across the video."""
     def _build_slot_cfg(vp_id: str) -> dict[str, Any]:
@@ -7426,6 +7427,7 @@ def build_longform_voice_and_srt(
                 style_hint=g_style,
                 emotion=norm_emo,
                 delivery=delivery,
+                accent=voice_accent,
             ):
                 _voice_engine_counts["gemini"] = _voice_engine_counts.get("gemini", 0) + 1
                 return True
@@ -8976,11 +8978,44 @@ _BUILTIN_REACTION_SEEDS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
 )
 
 
-def reaction_library(mode, sticker_inventory=None):
+_SELECTED_REACTION_FALLBACK_TRIGGERS = (
+    "trời ơi", "ủa", "xỉu", "đỉnh", "sốc", "hết hồn", "ngon", "vui", "cười",
+    "bất ngờ", "thật", "không thể", "tới luôn", "chốt", "quá trời", "ơi", "luôn",
+    "nha", "nè", "đây", "quá", "đi",
+)
+
+
+def reaction_library(mode, sticker_inventory=None, selected_files=None):
     if mode not in ("auto","reaction"):
         return []
     import sticker_studio as ss
     inventory = ss.list_custom_stickers() if sticker_inventory is None else sticker_inventory
+    sel_clean = [str(f).strip() for f in (selected_files or []) if str(f).strip() and re.fullmatch(r"[\w.-]+", str(f).strip())]
+    if sel_clean:
+        sel_set = set(sel_clean)
+        items = []
+        for item in inventory:
+            if item.get("filename") not in sel_set:
+                continue
+            if item.get("kind") not in ("diecut", "animated"):
+                continue
+            if item.get("kind") != "diecut" and not item.get("render_video_url"):
+                continue
+            if not re.fullmatch(r"[\w.-]+", str(item.get("filename") or "")):
+                continue
+            rx = dict(item.get("reaction") or {})
+            rx["enabled"] = True
+            rx.setdefault("avoid", "")
+            rx.setdefault("motion", "")
+            if not str(rx.get("triggers") or "").strip():
+                rx["triggers"] = ", ".join(_SELECTED_REACTION_FALLBACK_TRIGGERS)
+            if not rx.get("role"):
+                rx["role"] = "reaction"
+            out_item = {**item, "reaction": rx}
+            out_item.setdefault("effect", "bounce_squash")
+            items.append(out_item)
+        if items:
+            return items
     items = [item for item in inventory
              if item.get("reaction",{}).get("enabled") and item["kind"] in ("diecut","animated")
              and (item["kind"]=="diecut" or item.get("render_video_url"))
@@ -9531,6 +9566,7 @@ def render_vlog_remotion_overlays(
     photo_cards_dir: Path | None = None,
     project_root: Path | None = None,
     face_privacy_cfg: dict[str, Any] | None = None,
+    reaction_sticker_files: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
@@ -9955,7 +9991,7 @@ def render_vlog_remotion_overlays(
         if (skip_intro_overlay or bool(plan.get("overview_window")))
         else [(0.0, min(1.2, intro_end), "both")]
     )
-    library = reaction_library(sticker_reactions, sticker_inventory) if stk_mode!="off" else []
+    library = reaction_library(sticker_reactions, sticker_inventory, selected_files=reaction_sticker_files) if stk_mode!="off" else []
     frozen_stickers = None if sticker_inventory is None else {item["filename"]:item for item in sticker_inventory}
     if speaker_windows and speaker_badge_style != "off" and len({r[2] for r in speaker_windows if len(r)>=3})>1:
         library = [it for it in library if it["id"] not in (speaker_a_sticker,speaker_b_sticker)]
