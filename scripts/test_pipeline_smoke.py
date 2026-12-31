@@ -3218,24 +3218,27 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_girl"), "virtual_girl_3d")
         self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_boy"), "virtual_boy_3d")
 
-        # 2. Clean voice catalog: 2 Edge-TTS voices + 30 Gemini TTS voices (strictly NO F5/Piper)
+        # 2. Voice catalog: restored user F5-TTS clones (no _orig_backup) + 2 clean Edge-TTS + 30 Gemini TTS voices
         cat = _ve.list_free_voice_catalog()
-        ids = [p["id"] for p in cat["presets"]]
         edge_ids = [p["id"] for p in cat["presets"] if p["tts_engine"] == "edge_tts"]
         gemini_ids = [p["id"] for p in cat["presets"] if p["tts_engine"] == "gemini_tts"]
+        f5_ids = [p["id"] for p in cat["presets"] if p["tts_engine"] == "f5_tts"]
         self.assertEqual(edge_ids, ["edge_hoaimy_koc", "edge_namminh_review"])
         self.assertEqual(len(gemini_ids), 30)
-        self.assertEqual(len(ids), 32)
+        self.assertTrue(all("_orig_backup" not in fid for fid in f5_ids))
         for legacy in ("gemini_kore_nu_lanh", "gemini_aoede_nu_diu", "gemini_leda_nu_hai", "gemini_zephyr_nu_sang",
                        "gemini_puck_nam_hai", "gemini_fenrir_nam_tram", "gemini_charon_nam_ke", "gemini_orus_nam_soi"):
             self.assertIn(legacy, gemini_ids)
-        self.assertTrue(all(p["tts_engine"] in ("edge_tts", "gemini_tts") for p in cat["presets"]))
+        self.assertTrue(all(p["tts_engine"] in ("edge_tts", "gemini_tts", "f5_tts") for p in cat["presets"]))
         self.assertEqual(_ve.resolve_voice_preset("gemini_puck_nam_hai")["id"], "gemini_puck_nam_hai")
+        if f5_ids:
+            self.assertEqual(_ve.resolve_voice_preset(f5_ids[0])["id"], f5_ids[0])
+            self.assertEqual(_ve.resolve_voice_preset(f5_ids[0])["tts_engine"], "f5_tts")
         self.assertEqual(_ve.resolve_voice_preset("f5_namminh_local")["id"], "edge_namminh_review")
         self.assertEqual(_ve.resolve_voice_preset("edge_namminh_warm")["id"], "edge_namminh_review")
         self.assertEqual(_ve.resolve_voice_preset("f5_hoaimy_local")["id"], "edge_hoaimy_koc")
         self.assertEqual(_ve.resolve_voice_preset("piper_vais1000")["id"], "edge_hoaimy_koc")
-        self.assertEqual(_ve.resolve_voice_preset("f5_profile:anything")["id"], "edge_hoaimy_koc")
+        self.assertEqual(_ve.resolve_voice_preset("f5_profile:nonexistent_voice_xyz")["id"], "edge_hoaimy_koc")
 
         # 3. Per-scene Step 4 progress reporting (not every 10 scenes)
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")

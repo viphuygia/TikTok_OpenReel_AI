@@ -1340,6 +1340,8 @@ def _discover_f5_voice_profiles() -> list[dict[str, Any]]:
         for p in sorted(voices_dir.rglob("*")):
             if not p.is_file() or p.suffix.lower() not in SUPPORTED_AUDIO_EXTS:
                 continue
+            if "_orig_backup" in p.parts:
+                continue
             rel_id = p.relative_to(voices_dir).with_suffix("").as_posix()
             if rel_id in ("nam_minh_local_ref", "hoai_my_local_ref"):
                 continue
@@ -1372,9 +1374,15 @@ def _discover_f5_voice_profiles() -> list[dict[str, Any]]:
 
 
 def list_free_voice_catalog() -> dict[str, Any]:
-    """Clean voice catalog: 2 Edge-TTS voices + 30 Gemini TTS multi-character voices (no F5/Piper)."""
+    """Voice catalog: user cloned F5-TTS voices + 2 clean Edge-TTS voices + 30 Gemini TTS voices."""
     g_cfg = get_gemini_tts_config()
-    presets = [dict(p) for p in FREE_VOICE_CATALOG]
+    has_f5_model = DEFAULT_MODEL_CKPT.exists()
+    presets: list[dict[str, Any]] = []
+    for fp in _discover_f5_voice_profiles():
+        item = dict(fp)
+        item["available"] = bool(has_f5_model)
+        presets.append(item)
+    presets.extend(dict(p) for p in FREE_VOICE_CATALOG)
     for gp in GEMINI_TTS_VOICE_CATALOG:
         item = dict(gp)
         item["requires_gemini_tts_key"] = True
@@ -1398,6 +1406,10 @@ def list_free_voice_catalog() -> dict[str, Any]:
 def resolve_voice_preset(preset_id: str) -> dict[str, Any]:
     pid = (preset_id or "").strip()
     pid_low = pid.lower()
+    catalog = list_free_voice_catalog()["presets"]
+    catalog_map = {item["id"]: item for item in catalog}
+    if pid in catalog_map:
+        return dict(catalog_map[pid])
     gemini_ids = {p["id"].lower(): p["id"] for p in GEMINI_TTS_VOICE_CATALOG}
     if pid_low in gemini_ids:
         pid = gemini_ids[pid_low]
@@ -1406,10 +1418,8 @@ def resolve_voice_preset(preset_id: str) -> dict[str, Any]:
     else:
         pid = "edge_hoaimy_koc"
 
-    catalog = list_free_voice_catalog()["presets"]
-    for item in catalog:
-        if item["id"] == pid:
-            return dict(item)
+    if pid in catalog_map:
+        return dict(catalog_map[pid])
     return dict(catalog[0])
 
 
