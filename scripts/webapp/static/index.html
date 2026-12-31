@@ -1885,13 +1885,13 @@
                 <div id="wrap-face-blur-model" class="hidden rounded-lg bg-zinc-900/80 border border-fuchsia-500/40 p-2 space-y-1.5">
                   <label class="block text-[10px] text-fuchsia-200 font-medium">✨ Chọn gương mặt Model 3D / AI thay thế (chạy local ONNX)</label>
                   <div class="flex items-center gap-2">
-                    <img id="face-blur-model-preview" src="/static/face_models/real_girl_korean.jpg" alt="Mẫu AI" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
+                    <img id="face-blur-model-preview" src="/static/face_models/virtual_girl_3d.jpg" alt="Mẫu AI" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
                     <select id="face-blur-model" onchange="onFaceBlurOptionChange()" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
-                      <option value="real_girl_korean">✨ Nữ Tự Nhiên (3D Bám Mặt)</option>
-                      <option value="real_boy_korean">✨ Nam Tự Nhiên (3D Bám Mặt)</option>
+                      <option value="virtual_girl_3d">✨ Nữ Nhân Vật Ảo 3D</option>
+                      <option value="virtual_boy_3d">✨ Nam Nhân Vật Ảo 3D</option>
                     </select>
                   </div>
-                  <p class="text-[10px] text-zinc-400">Giữ nguyên tóc thật, biểu cảm, chớp mắt &amp; ánh sáng — góc nghiêng quá gắt tự fallback icon/làm mờ mịn.</p>
+                  <p class="text-[10px] text-zinc-400">Nhân vật ảo 3D da mịn porcelain — giữ nguyên tóc thật, biểu cảm, chớp mắt; góc nghiêng quá gắt tự fallback icon/mờ.</p>
                 </div>
                 <div id="wrap-face-blur-icon" class="rounded-lg bg-zinc-900/80 border border-amber-500/35 p-2 space-y-1">
                   <label class="block text-[10px] text-amber-200 font-medium">🎭 Sticker / Thú cưng động che mặt (Noto Animated 512px)</label>
@@ -1932,8 +1932,8 @@
                   <span class="text-[10px] font-semibold text-indigo-300 shrink-0">🖌️ Chạm ảnh để gán nhanh:</span>
                   <select id="modal-face-brush" onchange="onFaceBrushChange(this.value)" class="flex-1 min-w-[140px] rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100">
                     <option value="">⚙️ Mặc định (theo Kiểu che trên)</option>
-                    <option value="ai_face_3d:real_girl_korean">✨ Nữ Tự Nhiên (3D)</option>
-                    <option value="ai_face_3d:real_boy_korean">✨ Nam Tự Nhiên (3D)</option>
+                    <option value="ai_face_3d:virtual_girl_3d">✨ Nữ Nhân Vật Ảo 3D</option>
+                    <option value="ai_face_3d:virtual_boy_3d">✨ Nam Nhân Vật Ảo 3D</option>
                     <option value="emoji:random_person">😎 Icon Emoji (Auto)</option>
                     <option value="emoji:random_animal">🐱 Thú Cưng (Auto)</option>
                     <option value="gaussian:">🌫️ Làm mờ Gaussian</option>
@@ -3198,10 +3198,10 @@
               <div id="wrap-tab1-face-model" class="hidden rounded-lg bg-zinc-900/80 border border-fuchsia-500/40 p-2 space-y-1.5">
                 <label class="block text-[10px] text-fuchsia-200 font-medium">✨ Chọn gương mặt Model 3D / AI thay thế (chạy local ONNX)</label>
                 <div class="flex items-center gap-2">
-                  <img id="tab1-face-model-preview" src="/static/face_models/real_girl_korean.jpg" alt="Mẫu AI" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
+                  <img id="tab1-face-model-preview" src="/static/face_models/virtual_girl_3d.jpg" alt="Mẫu AI" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
                   <select id="tab1-face-model" onchange="onTab1FaceConfigChange()" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
-                    <option value="real_girl_korean">✨ Nữ Tự Nhiên (3D Bám Mặt)</option>
-                    <option value="real_boy_korean">✨ Nam Tự Nhiên (3D Bám Mặt)</option>
+                    <option value="virtual_girl_3d">✨ Nữ Nhân Vật Ảo 3D</option>
+                    <option value="virtual_boy_3d">✨ Nam Nhân Vật Ảo 3D</option>
                   </select>
                 </div>
               </div>
@@ -3246,8 +3246,8 @@
                 <span class="text-[10px] font-semibold text-indigo-300 shrink-0">🖌️ Chạm ảnh để gán nhanh:</span>
                 <select id="tab1-face-brush" onchange="onFaceBrushChange(this.value)" class="flex-1 min-w-[140px] rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100">
                   <option value="">⚙️ Mặc định (theo Kiểu che trên)</option>
-                  <option value="ai_face_3d:real_girl_korean">✨ Nữ Tự Nhiên (3D)</option>
-                  <option value="ai_face_3d:real_boy_korean">✨ Nam Tự Nhiên (3D)</option>
+                  <option value="ai_face_3d:virtual_girl_3d">✨ Nữ Nhân Vật Ảo 3D</option>
+                  <option value="ai_face_3d:virtual_boy_3d">✨ Nam Nhân Vật Ảo 3D</option>
                   <option value="emoji:random_person">😎 Icon Emoji (Auto)</option>
                   <option value="emoji:random_animal">🐱 Thú Cưng (Auto)</option>
                   <option value="gaussian:">🌫️ Làm mờ Gaussian</option>
@@ -13126,7 +13126,7 @@
         face_blur_mode: document.getElementById('face-blur-mode')?.value || 'blur_selected',
         face_blur_style: document.getElementById('face-blur-style')?.value || 'emoji',
         face_blur_icon: document.getElementById('face-blur-icon')?.value || 'random_person',
-        face_blur_model: document.getElementById('face-blur-model')?.value || 'real_girl_korean',
+        face_blur_model: document.getElementById('face-blur-model')?.value || 'virtual_girl_3d',
         face_blur_overrides: { ...(state.currentFaceBlurOverrides || {}) },
         face_blur_padding: parseFloat(document.getElementById('face-blur-padding')?.value || '1.25') || 1.25,
         face_blur_hold_sec: parseFloat(document.getElementById('face-blur-hold-sec')?.value || '0.65') || 0.65,
@@ -13312,7 +13312,7 @@
       setVal('face-blur-mode', cfg.face_blur_mode || 'blur_selected');
       setVal('face-blur-style', cfg.face_blur_style || 'emoji');
       setVal('face-blur-icon', cfg.face_blur_icon || 'random_person');
-      setVal('face-blur-model', cfg.face_blur_model || 'real_girl_korean');
+      setVal('face-blur-model', cfg.face_blur_model || 'virtual_girl_3d');
       state.currentFaceBlurOverrides = (cfg.face_blur_overrides && typeof cfg.face_blur_overrides === 'object') ? { ...cfg.face_blur_overrides } : {};
       setVal('face-blur-padding', String(cfg.face_blur_padding || '1.25'));
       setVal('face-blur-hold-sec', String(cfg.face_blur_hold_sec || '0.65'));
@@ -18543,7 +18543,7 @@
       if (wrap) wrap.classList.toggle('hidden', style !== 'emoji');
       const mWrap = document.getElementById('wrap-face-blur-model');
       if (mWrap) mWrap.classList.toggle('hidden', style !== 'ai_face_3d');
-      const mVal = document.getElementById('face-blur-model')?.value || 'real_girl_korean';
+      const mVal = document.getElementById('face-blur-model')?.value || 'virtual_girl_3d';
       const mPrev = document.getElementById('face-blur-model-preview');
       if (mPrev) mPrev.src = `/static/face_models/${encodeURIComponent(mVal)}.jpg`;
       const plateOn = !!document.getElementById('chk-plate-blur-enabled')?.checked;
@@ -18603,7 +18603,7 @@
         state.projConfigMap[pid].face_blur_mode = cfg.mode || 'blur_selected';
         state.projConfigMap[pid].face_blur_style = cfg.style || 'emoji';
         state.projConfigMap[pid].face_blur_icon = cfg.icon || 'random_person';
-        state.projConfigMap[pid].face_blur_model = cfg.face_model || 'real_girl_korean';
+        state.projConfigMap[pid].face_blur_model = cfg.face_model || 'virtual_girl_3d';
         state.projConfigMap[pid].face_blur_overrides = (cfg.face_overrides && typeof cfg.face_overrides === 'object') ? { ...cfg.face_overrides } : {};
         state.projConfigMap[pid].face_blur_padding = Number(cfg.padding || 1.25) || 1.25;
         state.projConfigMap[pid].face_blur_hold_sec = Number(cfg.hold_sec || 0.65) || 0.65;
@@ -18650,7 +18650,7 @@
         mode: document.getElementById('face-blur-mode')?.value || 'blur_selected',
         style: document.getElementById('face-blur-style')?.value || 'emoji',
         icon: document.getElementById('face-blur-icon')?.value || 'random_person',
-        face_model: document.getElementById('face-blur-model')?.value || 'real_girl_korean',
+        face_model: document.getElementById('face-blur-model')?.value || 'virtual_girl_3d',
         face_overrides: { ...(state.currentFaceBlurOverrides || {}) },
         padding: parseFloat(document.getElementById('face-blur-padding')?.value || '1.25') || 1.25,
         hold_sec: parseFloat(document.getElementById('face-blur-hold-sec')?.value || '0.65') || 0.65,
@@ -18745,7 +18745,7 @@
         mode: document.getElementById('tab1-face-mode')?.value || 'blur_selected',
         style: document.getElementById('tab1-face-style')?.value || 'emoji',
         icon: document.getElementById('tab1-face-icon')?.value || 'random_person',
-        face_model: document.getElementById('tab1-face-model')?.value || 'real_girl_korean',
+        face_model: document.getElementById('tab1-face-model')?.value || 'virtual_girl_3d',
         face_overrides: (prevOverrides && typeof prevOverrides === 'object') ? { ...prevOverrides } : {},
         padding: parseFloat(document.getElementById('tab1-face-padding')?.value || '1.25') || 1.25,
         hold_sec: parseFloat(document.getElementById('tab1-face-hold-sec')?.value || '0.65') || 0.65,
@@ -18976,7 +18976,7 @@
 
     function _faceOverrideToSelectVal(ov) {
       if (!ov || typeof ov !== 'object' || !ov.style) return '';
-      if (ov.style === 'ai_face_3d') return `ai_face_3d:${ov.face_model || 'real_girl_korean'}`;
+      if (ov.style === 'ai_face_3d') return `ai_face_3d:${ov.face_model || 'virtual_girl_3d'}`;
       if (ov.style === 'emoji') return `emoji:${ov.icon || 'random_person'}`;
       if (ov.style === 'gaussian') return 'gaussian:';
       if (ov.style === 'pixelate') return 'pixelate:';
@@ -18987,7 +18987,7 @@
       const raw = String(val || '');
       if (!raw) return null;
       const [st, arg] = raw.split(':');
-      if (st === 'ai_face_3d') return { style: 'ai_face_3d', face_model: arg || 'real_girl_korean' };
+      if (st === 'ai_face_3d') return { style: 'ai_face_3d', face_model: arg || 'virtual_girl_3d' };
       if (st === 'emoji') return { style: 'emoji', icon: arg || 'random_person' };
       if (st === 'gaussian' || st === 'pixelate') return { style: st };
       return null;
@@ -19016,7 +19016,7 @@
         mode: curCfg.mode || 'blur_selected',
         style: curCfg.style || 'emoji',
         icon: curCfg.icon || 'random_person',
-        face_model: curCfg.face_model || 'real_girl_korean',
+        face_model: curCfg.face_model || 'virtual_girl_3d',
         face_overrides: nextOverrides,
         padding: Number(curCfg.padding || 1.25) || 1.25,
         hold_sec: Number(curCfg.hold_sec || 0.65) || 0.65,
@@ -19038,8 +19038,8 @@
       const ovSafe = (overridesMap && typeof overridesMap === 'object') ? overridesMap : {};
       const _ovOpts = [
         ['', '⚙️ Mặc định'],
-        ['ai_face_3d:real_girl_korean', '✨ Nữ Tự Nhiên (3D)'],
-        ['ai_face_3d:real_boy_korean', '✨ Nam Tự Nhiên (3D)'],
+        ['ai_face_3d:virtual_girl_3d', '✨ Nữ Nhân Vật Ảo 3D'],
+        ['ai_face_3d:virtual_boy_3d', '✨ Nam Nhân Vật Ảo 3D'],
         ['emoji:random_person', '😎 Icon Emoji'],
         ['emoji:random_animal', '🐱 Thú Cưng'],
         ['gaussian:', '🌫️ Làm mờ'],
@@ -19141,7 +19141,7 @@
       document.getElementById('wrap-tab1-face-icon')?.classList.toggle('hidden', curStyle !== 'emoji');
       document.getElementById('wrap-tab1-face-model')?.classList.toggle('hidden', curStyle !== 'ai_face_3d');
       const _t1cp = document.getElementById('tab1-face-model-preview');
-      if (_t1cp) _t1cp.src = `/static/face_models/${encodeURIComponent(fmEl?.value || cfg.face_model || 'real_girl_korean')}.jpg`;
+      if (_t1cp) _t1cp.src = `/static/face_models/${encodeURIComponent(fmEl?.value || cfg.face_model || 'virtual_girl_3d')}.jpg`;
       document.getElementById('wrap-tab1-plate-style')?.classList.toggle('hidden', !cfg.plate_blur_enabled);
       document.getElementById('tab1-plate-panel')?.classList.toggle('hidden', !cfg.plate_blur_enabled || curPlateMode === 'blur_all');
 
@@ -19287,7 +19287,7 @@
         mode,
         style: curCfg.style || 'gaussian',
         icon: curCfg.icon || 'cool',
-        face_model: curCfg.face_model || 'real_girl_korean',
+        face_model: curCfg.face_model || 'virtual_girl_3d',
         face_overrides: nextOverrides,
         padding: Number(curCfg.padding || 1.25) || 1.25,
         hold_sec: Number(curCfg.hold_sec || 0.65) || 0.65,
@@ -19333,7 +19333,7 @@
         mode,
         style: curCfg.style || 'emoji',
         icon: curCfg.icon || 'random_person',
-        face_model: curCfg.face_model || 'real_girl_korean',
+        face_model: curCfg.face_model || 'virtual_girl_3d',
         face_overrides: nextOverrides,
         padding: Number(curCfg.padding || 1.25) || 1.25,
         hold_sec: Number(curCfg.hold_sec || 0.65) || 0.65,
@@ -19363,7 +19363,7 @@
         mode: curCfg.mode || 'blur_selected',
         style: curCfg.style || 'gaussian',
         icon: curCfg.icon || 'cool',
-        face_model: curCfg.face_model || 'real_girl_korean',
+        face_model: curCfg.face_model || 'virtual_girl_3d',
         face_overrides: { ...(curCfg.face_overrides || {}) },
         padding: Number(curCfg.padding || 1.25) || 1.25,
         hold_sec: Number(curCfg.hold_sec || 0.65) || 0.65,

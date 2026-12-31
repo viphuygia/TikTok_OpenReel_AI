@@ -10855,7 +10855,7 @@ def render_vlog_remotion_overlays(
     _face_callouts_rendered = 0
     _lower_thirds_rendered = 0
     _kinetic_quotes_rendered = 0
-    _ae_blocked: list[tuple[float, float]] = []
+    _ae_blocked: list[tuple[float, float]] = [(a - 0.30, b + 0.30) for a, b in (locals().get("_pc_reserved") or [])]
     _used_ae_sources: set[str] = set()
     _ov_mode_ae = str((plan or {}).get("overview_mode") or "").strip().lower()
     _want_ae_intro = (_ov_mode_ae == "ae_hook_intro")
@@ -11287,7 +11287,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 9,
+                            "ui_v": 10,
                         },
                         f"ae_popout_{_popouts_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -11443,7 +11443,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 2,
+                            "ui_v": 3,
                         },
                         f"ae_film_freeze_{_film_freezes_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )

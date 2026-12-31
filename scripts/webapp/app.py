@@ -1517,7 +1517,7 @@ class OneClickPipelineReq(BaseModel):
     face_blur_mode: str = "blur_selected"
     face_blur_style: str = "emoji"
     face_blur_icon: str = "random_person"
-    face_blur_model: str = "real_girl_korean"
+    face_blur_model: str = "virtual_girl_3d"
     face_blur_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
     face_blur_padding: float = 1.25
     face_blur_hold_sec: float = 0.65
@@ -6917,7 +6917,7 @@ class FacePrivacyConfigReq(BaseModel):
     mode: str = "blur_selected"
     style: str = "gaussian"
     icon: str = "cool"
-    face_model: str = "real_girl_korean"
+    face_model: str = "virtual_girl_3d"
     face_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
     padding: float = 1.25
     hold_sec: float = 0.65
@@ -6950,7 +6950,7 @@ def _req_face_privacy_dict(req: OneClickPipelineReq) -> dict[str, Any]:
         "mode": str(getattr(req, "face_blur_mode", "blur_selected") or "blur_selected"),
         "style": str(getattr(req, "face_blur_style", "emoji") or "emoji"),
         "icon": str(getattr(req, "face_blur_icon", "random_person") or "random_person"),
-        "face_model": str(getattr(req, "face_blur_model", "real_girl_korean") or "real_girl_korean"),
+        "face_model": str(getattr(req, "face_blur_model", "virtual_girl_3d") or "virtual_girl_3d"),
         "face_overrides": dict(getattr(req, "face_blur_overrides", None) or {}),
         "padding": float(getattr(req, "face_blur_padding", 1.25) or 1.25),
         "hold_sec": float(getattr(req, "face_blur_hold_sec", 0.65) or 0.65),
@@ -13767,7 +13767,7 @@ def _execute_longform_vlog_pipeline(
                 "face_blur_mode": str(fp_cfg.get("mode") or ""),
                 "face_blur_style": str(fp_cfg.get("style") or ""),
                 "face_blur_icon": str(fp_cfg.get("icon") or "random_person"),
-                "face_blur_model": str(fp_cfg.get("face_model") or "real_girl_korean"),
+                "face_blur_model": str(fp_cfg.get("face_model") or "virtual_girl_3d"),
                 "face_blur_overrides": dict(fp_cfg.get("face_overrides") or {}),
                 "face_blur_padding": float(fp_cfg.get("padding") or 1.25),
                 "face_blur_hold_sec": float(fp_cfg.get("hold_sec") or 0.65),
@@ -18561,7 +18561,7 @@ def api_load_output_full_config(project_id: str = Query(...), output_name: str =
         merged["face_blur_mode"] = str(fp_eff.get("mode") or merged.get("face_blur_mode") or "blur_selected")
         merged["face_blur_style"] = str(fp_eff.get("style") or merged.get("face_blur_style") or "emoji")
         merged["face_blur_icon"] = str(fp_eff.get("icon") or merged.get("face_blur_icon") or "random_person")
-        merged["face_blur_model"] = str(fp_eff.get("face_model") or merged.get("face_blur_model") or "real_girl_korean")
+        merged["face_blur_model"] = str(fp_eff.get("face_model") or merged.get("face_blur_model") or "virtual_girl_3d")
         merged["face_blur_padding"] = float(fp_eff.get("padding") or merged.get("face_blur_padding") or 1.25)
         merged["face_blur_hold_sec"] = float(fp_eff.get("hold_sec") or merged.get("face_blur_hold_sec") or 0.65)
         if isinstance(fp_eff.get("selected_face_ids"), list):

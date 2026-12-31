@@ -184,7 +184,7 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
           style={{
             position: 'absolute',
             left: '50%',
-            bottom: isLandscape ? '11%' : '19%',
+            bottom: isLandscape ? '11%' : '27%',
             zIndex: 5,
             transform: `translate(-50%, ${((1 - enterText) * 28).toFixed(1)}px) scale(${interpolate(enterText, [0, 1], [0.92, 1]).toFixed(4)}) rotate(-1.5deg)`,
             padding: isLandscape ? '14px 36px' : '12px 26px',

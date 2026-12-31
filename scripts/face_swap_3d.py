@@ -29,26 +29,26 @@ ARCFACE_PATH = FACE_SWAP_MODEL_DIR / "w600k_r50.onnx"
 EMAP_CACHE_PATH = FACE_SWAP_MODEL_DIR / "emap.npy"
 
 FACE_MODEL_CATALOG: dict[str, dict[str, str]] = {
-    "real_girl_korean": {
-        "label": "✨ Nữ Tự Nhiên (Đẹp thật)",
-        "file": "real_girl_korean.jpg",
+    "virtual_girl_3d": {
+        "label": "✨ Nữ Nhân Vật Ảo 3D",
+        "file": "virtual_girl_3d.jpg",
     },
-    "real_boy_korean": {
-        "label": "✨ Nam Tự Nhiên (Đẹp thật)",
-        "file": "real_boy_korean.jpg",
+    "virtual_boy_3d": {
+        "label": "✨ Nam Nhân Vật Ảo 3D",
+        "file": "virtual_boy_3d.jpg",
     },
 }
 
-DEFAULT_FACE_MODEL = "real_girl_korean"
+DEFAULT_FACE_MODEL = "virtual_girl_3d"
 
 
 def resolve_face_model_id(model_id: str | None) -> str:
-    """Map any legacy or unknown model ID cleanly to the 2 kept photorealistic models."""
+    """Map any legacy or unknown model ID cleanly to the 2 stylized 3D virtual character models."""
     raw = str(model_id or "").strip().lower()
     if raw in FACE_MODEL_CATALOG:
         return raw
-    if "boy" in raw or "prince" in raw or "male" in raw or "nam" in raw:
-        return "real_boy_korean"
+    if any(k in raw for k in ("boy", "prince", "male", "nam")):
+        return "virtual_boy_3d"
     return DEFAULT_FACE_MODEL
 
 # Standard InsightFace ArcFace 112x112 5-point landmark reference template
@@ -367,7 +367,41 @@ def _apply_dreamy_doll_beauty(bgr: np.ndarray, cv2: Any) -> np.ndarray:
         return bgr
 
 
-def _soft_color_match(src_bgr: np.ndarray, ref_bgr: np.ndarray, strength: float = 0.45, cv2: Any = None) -> np.ndarray:
+def _apply_virtual_character_shader(swapped_bgr: np.ndarray, cv2: Any) -> np.ndarray:
+    """Give swapped face an unmistakable stylized 3D virtual-idol matte-porcelain finish.
+    Uses a skin-only mask (excluding dark eyes/brows/lashes/lips) so bilateral smoothing creates
+    flawless porcelain 3D skin while keeping crisp iris sparkle, eyelashes, and mouth detail!
+    """
+    try:
+        # 1. Gentle single bilateral pass for porcelain skin without crushing dark eye detail
+        smooth = cv2.bilateralFilter(swapped_bgr, 5, 22, 22)
+        # 2. Protect dark features (eyes, irises, eyelashes, eyebrows) & lip contours via luminance+saturation mask
+        hsv = cv2.cvtColor(swapped_bgr, cv2.COLOR_BGR2HSV).astype(np.float32)
+        val = hsv[:, :, 2]
+        sat = hsv[:, :, 1]
+        # Blend weight: 1.0 on bright/mid skin, 0.0 on dark eyes/brows/lashes & vivid lips
+        skin_w = np.clip((val - 68.0) / 55.0, 0.0, 1.0) * np.clip((130.0 - sat) / 60.0, 0.0, 1.0)
+        # Also keep center eye-band sharper so iris catchlights remain 100% crisp
+        sh, sw = swapped_bgr.shape[:2]
+        yy = np.linspace(0.0, 1.0, sh, dtype=np.float32)[:, None]
+        eye_protect = np.exp(-((yy - 0.42) / 0.10) ** 2)
+        skin_w = np.clip(skin_w * (1.0 - 0.72 * eye_protect), 0.0, 1.0)
+        skin_w3 = cv2.GaussianBlur(skin_w, (5, 5), 0)[:, :, None]
+
+        # Crisp unsharp detail on eyes/lips/brows, silky porcelain on cheeks/forehead/chin
+        crisp = cv2.addWeighted(swapped_bgr, 1.28, cv2.GaussianBlur(swapped_bgr, (0, 0), 0.8), -0.28, 0)
+        blended = smooth.astype(np.float32) * skin_w3 + crisp.astype(np.float32) * (1.0 - skin_w3)
+        out_u8 = np.clip(blended, 0, 255).astype(np.uint8)
+
+        lab = cv2.cvtColor(out_u8, cv2.COLOR_BGR2LAB).astype(np.float32)
+        lab[:, :, 0] = np.clip(lab[:, :, 0] + 4.0, 0.0, 255.0)
+        lab[:, :, 1] = np.clip(lab[:, :, 1] + 2.5, 0.0, 255.0)
+        return cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2BGR)
+    except Exception:
+        return swapped_bgr
+
+
+def _soft_color_match(src_bgr: np.ndarray, ref_bgr: np.ndarray, strength: float = 0.28, cv2: Any = None) -> np.ndarray:
     """Lab-space skin-tone/luminance matching so swapped faces blend naturally with scene lighting."""
     if cv2 is not None:
         try:
@@ -469,12 +503,9 @@ def swap_face_in_roi(
 
     swapped_rgb = np.clip(np.transpose(out_rgb, (1, 2, 0)) * 255.0, 0, 255).astype(np.uint8)
     swapped_bgr = cv2.cvtColor(swapped_rgb, cv2.COLOR_RGB2BGR)
-    # Gentle unsharp mask for crisp 1080p/4K natural portrait detail
-    try:
-        swapped_bgr = cv2.addWeighted(swapped_bgr, 1.24, cv2.GaussianBlur(swapped_bgr, (0, 0), 0.9), -0.24, 0)
-    except Exception:
-        pass
-    swapped_bgr = _soft_color_match(swapped_bgr, crop_128, strength=0.45, cv2=cv2)
+    # Stylized matte-porcelain 3D virtual-character finish (unmistakably virtual, not raw deepfake)
+    swapped_bgr = _apply_virtual_character_shader(swapped_bgr, cv2)
+    swapped_bgr = _soft_color_match(swapped_bgr, crop_128, strength=0.28, cv2=cv2)
 
     # Inverse warp onto ROI with smooth feathered elliptical face mask
     inv_mat = cv2.invertAffineTransform(mat)

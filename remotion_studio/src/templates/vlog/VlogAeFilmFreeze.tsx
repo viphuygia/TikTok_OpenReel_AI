@@ -305,7 +305,7 @@ export const VlogAeFilmFreeze: React.FC<VlogAeFilmFreezeProps> = ({
           style={{
             position: 'absolute',
             left: '50%',
-            bottom: isLandscape ? '14%' : '20%',
+            bottom: isLandscape ? '14%' : '27%',
             zIndex: 5,
             transform: `translate(-50%, ${((1 - enterTitle) * 26).toFixed(1)}px)`,
             padding: isLandscape ? '12px 32px' : '10px 22px',

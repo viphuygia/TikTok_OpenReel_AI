@@ -2023,10 +2023,10 @@ class PipelineSmokeTests(unittest.TestCase):
         ui_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
 
         self.assertIn('"cue_version": 96', app_src)
-        # 1. ai_face_3d style + legacy face_model maps cleanly to real_girl_korean (v111 2-model 3D catalog)
+        # 1. ai_face_3d style + legacy face_model maps cleanly to virtual_girl_3d (v113 2-model 3D virtual catalog)
         cfg = fp.normalize_face_config({"enabled": True, "style": "ai_face_3d", "face_model": "pixar_girl_chic"})
         self.assertEqual(cfg["style"], "ai_face_3d")
-        self.assertEqual(cfg["face_model"], "real_girl_korean")
+        self.assertEqual(cfg["face_model"], "virtual_girl_3d")
         # 2. All preset portrait images in catalog exist on disk
         for mid, meta in fs.FACE_MODEL_CATALOG.items():
             self.assertTrue((fs.FACE_MODELS_ASSET_DIR / meta["file"]).is_file(), mid)
@@ -2131,7 +2131,7 @@ class PipelineSmokeTests(unittest.TestCase):
                 "enabled": True,
                 "style": "emoji",
                 "face_overrides": {
-                    "person_1": {"style": "ai_face_3d", "face_model": "real_girl_korean"},
+                    "person_1": {"style": "ai_face_3d", "face_model": "virtual_girl_3d"},
                     "person_2": {"style": "emoji", "icon": "cool"},
                     "person_3": {"style": "gaussian"},
                     "bad_person": {"style": "invalid_style"},
@@ -2142,7 +2142,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(
             cfg["face_overrides"],
             {
-                "person_1": {"style": "ai_face_3d", "face_model": "real_girl_korean"},
+                "person_1": {"style": "ai_face_3d", "face_model": "virtual_girl_3d"},
                 "person_2": {"style": "emoji", "icon": "cool"},
                 "person_3": {"style": "gaussian"},
             },
@@ -2185,7 +2185,7 @@ class PipelineSmokeTests(unittest.TestCase):
         )
         self.assertIn(0, fboxes)
         by_x = {b[0] // 200: b for b in fboxes[0]}
-        self.assertEqual((by_x[0][5], by_x[0][6]), ("ai_face_3d", "real_girl_korean"))
+        self.assertEqual((by_x[0][5], by_x[0][6]), ("ai_face_3d", "virtual_girl_3d"))
         self.assertEqual((by_x[1][4], by_x[1][5]), ("cool", "emoji"))
         self.assertEqual(by_x[2][5], "gaussian")
 
@@ -2771,7 +2771,7 @@ class PipelineSmokeTests(unittest.TestCase):
         html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
 
-        new_models = ("real_girl_korean", "real_boy_korean")
+        new_models = ("virtual_girl_3d", "virtual_boy_3d")
         for mid in new_models:
             self.assertIn(mid, _fs3d.FACE_MODEL_CATALOG)
             self.assertIn(mid, _fp.VALID_FACE_MODELS)
@@ -2793,7 +2793,7 @@ class PipelineSmokeTests(unittest.TestCase):
             import cv2
             _fp._apply_roi_mask(
                 cv2, dummy, [(30, 30, 110, 110, "cool", "ai_face_3d", "real_girl_korean")],
-                style="emoji", frame_idx=0, fps=30.0, face_model="real_girl_korean",
+                style="emoji", frame_idx=0, fps=30.0, face_model="virtual_girl_3d",
             )
             self.assertEqual(m_emoji.call_count, 1, "Failed ai_face_3d must fall back to emoji when style='emoji'")
 
@@ -2813,10 +2813,11 @@ class PipelineSmokeTests(unittest.TestCase):
             root_dir / "remotion_studio" / "src" / "templates" / "vlog" / "VlogAeMiHuBrandIntro.tsx"
         ).read_text(encoding="utf-8")
 
-        for mid in ("jp_kawaii_doll", "jp_kawaii_peach", "jp_kawaii_chibi", "fb_avatar_girl"):
-            self.assertEqual(_fs3d.resolve_face_model_id(mid), "real_girl_korean")
-        self.assertEqual(_fs3d.resolve_face_model_id("pixar_boy_prince"), "real_boy_korean")
-        self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_boy"), "real_boy_korean")
+        for mid in ("jp_kawaii_doll", "jp_kawaii_peach", "jp_kawaii_chibi", "fb_avatar_girl", "real_girl_korean"):
+            self.assertEqual(_fs3d.resolve_face_model_id(mid), "virtual_girl_3d")
+        self.assertEqual(_fs3d.resolve_face_model_id("pixar_boy_prince"), "virtual_boy_3d")
+        self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_boy"), "virtual_boy_3d")
+        self.assertEqual(_fs3d.resolve_face_model_id("real_boy_korean"), "virtual_boy_3d")
 
         plan = {
             "target_duration_sec": 90.0,
@@ -3163,15 +3164,17 @@ class PipelineSmokeTests(unittest.TestCase):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         fs_src = (SCRIPTS_DIR / "face_swap_3d.py").read_text(encoding="utf-8")
 
-        # 1. Exactly 2 clean 3D portraits on disk & in catalog (v111 restored inswapper_128)
+        # 1. Exactly 2 clean stylized 3D virtual portraits on disk & in catalog (v113)
         disk_models = sorted(p.name for p in (root_dir / "scripts" / "webapp" / "static" / "face_models").glob("*.jpg"))
-        self.assertEqual(disk_models, ["real_boy_korean.jpg", "real_girl_korean.jpg"])
-        self.assertEqual(set(_fs3d.FACE_MODEL_CATALOG.keys()), {"real_girl_korean", "real_boy_korean"})
-        self.assertEqual(set(_fp.VALID_FACE_MODELS), {"real_girl_korean", "real_boy_korean"})
+        self.assertEqual(disk_models, ["virtual_boy_3d.jpg", "virtual_girl_3d.jpg"])
+        self.assertEqual(set(_fs3d.FACE_MODEL_CATALOG.keys()), {"virtual_girl_3d", "virtual_boy_3d"})
+        self.assertEqual(set(_fp.VALID_FACE_MODELS), {"virtual_girl_3d", "virtual_boy_3d"})
         self.assertNotIn("jp_kawaii_chibi", html_src)
         self.assertNotIn("pixar_girl_sweet", html_src)
         self.assertNotIn("fb_avatar_girl", html_src)
         self.assertNotIn("fb_avatar_boy", html_src)
+        self.assertNotIn("real_girl_korean", html_src)
+        self.assertNotIn("real_boy_korean", html_src)
 
         # 2. High-confidence 3/4 side-profile geometry accepted, low-score soup bowl still rejected
         profile_row = [100, 100, 100, 120, 140, 140, 148, 140, 152, 165, 138, 190, 158, 190, 0.72]
@@ -3197,10 +3200,10 @@ class PipelineSmokeTests(unittest.TestCase):
         import face_swap_3d as _fs3d
         import voice_engine as _ve
 
-        # 1. Restored inswapper_128 3D engine available & maps legacy fb_avatar_* cleanly
+        # 1. Restored inswapper_128 3D engine available & maps legacy ids cleanly to virtual_3d
         self.assertTrue(_fs3d.is_available())
-        self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_girl"), "real_girl_korean")
-        self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_boy"), "real_boy_korean")
+        self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_girl"), "virtual_girl_3d")
+        self.assertEqual(_fs3d.resolve_face_model_id("fb_avatar_boy"), "virtual_boy_3d")
 
         # 2. Strict 2-voice Edge-TTS catalog (Hoài My & Nam Minh only — no F5/Piper)
         cat = _ve.list_free_voice_catalog()
@@ -3254,6 +3257,29 @@ class PipelineSmokeTests(unittest.TestCase):
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         self.assertIn('_enable_3d_props = bool((vd or {}).get("enable_3d_props", False))', lf_src)
         self.assertIn("if _enable_3d_props and _want_mid_ae and total_dur >= 24.0:", lf_src)
+
+    def test_v113_virtual_3d_character_shader_and_no_ae_photocard_overlap(self) -> None:
+        import cv2
+        import numpy as np
+        import face_swap_3d as _fs3d
+
+        sample = np.full((128, 128, 3), 155, dtype=np.uint8)
+        shaded = _fs3d._apply_virtual_character_shader(sample, cv2)
+        self.assertEqual(shaded.shape, sample.shape)
+        self.assertEqual(shaded.dtype, np.uint8)
+        # Ensure skin-only porcelain shader keeps valid uint8 shape & lifts brightness cleanly
+        self.assertIn("eye_protect", (SCRIPTS_DIR / "face_swap_3d.py").read_text(encoding="utf-8"))
+        self.assertGreater(float(shaded.mean()), float(sample.mean()))
+
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn('_ae_blocked: list[tuple[float, float]] = [(a - 0.30, b + 0.30) for a, b in (locals().get("_pc_reserved") or [])]', lf_src)
+
+        pop_src = (SCRIPTS_DIR.parent / "remotion_studio" / "src" / "templates" / "vlog" / "VlogSubjectPopout.tsx").read_text(encoding="utf-8")
+        ff_src = (SCRIPTS_DIR.parent / "remotion_studio" / "src" / "templates" / "vlog" / "VlogAeFilmFreeze.tsx").read_text(encoding="utf-8")
+        self.assertIn("bottom: isLandscape ? '11%' : '27%'", pop_src)
+        self.assertIn("bottom: isLandscape ? '14%' : '27%'", ff_src)
+        self.assertIn('"ui_v": 10', lf_src)
+        self.assertIn('"ui_v": 3', lf_src)
 
 
 if __name__ == "__main__":
