@@ -11159,7 +11159,8 @@ def render_vlog_remotion_overlays(
                 print(f"[AE Motion v94 WARN:typo_v2] {_ae_typo_exc}", flush=True)
 
             try:
-                if _want_mid_ae and total_dur >= 24.0:
+                _enable_3d_props = bool((vd or {}).get("enable_3d_props", False))
+                if _enable_3d_props and _want_mid_ae and total_dur >= 24.0:
                     _vibe_3d_map: dict[str, list[tuple[str, str, str]]] = {
                         "detective_mystery": [("mystery_loupe", "PHÁT HIỆN LẠ!", "3D CLUE"), ("plot_twist_bolt", "PLOT TWIST!", "3D TWIST")],
                         "pov_comedy": [("plot_twist_bolt", "LẬT KÈO!", "3D TWIST"), ("cyber_mascot", "CỨU CÁI NẾT", "3D MASCOT")],

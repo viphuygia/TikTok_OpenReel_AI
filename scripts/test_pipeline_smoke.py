@@ -3250,6 +3250,11 @@ class PipelineSmokeTests(unittest.TestCase):
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
         self.assertIn("rgba_im.alpha_composite(shadow_layer)", app_src)
 
+    def test_v112_longform_disables_3d_props_by_default(self) -> None:
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn('_enable_3d_props = bool((vd or {}).get("enable_3d_props", False))', lf_src)
+        self.assertIn("if _enable_3d_props and _want_mid_ae and total_dur >= 24.0:", lf_src)
+
 
 if __name__ == "__main__":
     unittest.main()
