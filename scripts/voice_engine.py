@@ -82,16 +82,16 @@ VOCAL_EQ_FILTERS: dict[str, str] = {
 GEMINI_TTS_DEFAULT_MODEL = "gemini-3.8-flash-tts"
 GEMINI_TTS_ACCENT_STYLES: dict[str, str] = {
     "south": (
-        "Warm, natural Southern Vietnamese (Saigon / Ho Chi Minh City) accent, "
-        "friendly, clear, and expressive conversational delivery."
+        "Authentic Southern Vietnamese (Saigon / Ho Chi Minh City) accent ONLY (never Northern Hanoi accent). "
+        "Warm, natural, expressive conversational delivery."
     ),
     "north": (
-        "Clear, natural Northern Vietnamese (Hanoi) accent, "
-        "crisp, warm, and expressive conversational delivery."
+        "Authentic Northern Vietnamese (Hanoi) accent ONLY. "
+        "Clear, natural, expressive conversational delivery."
     ),
     "central": (
-        "Warm, natural Central Vietnamese (Da Nang / Hue) accent, "
-        "clear, friendly, and expressive conversational delivery."
+        "Authentic Central Vietnamese (Da Nang / Hue) accent ONLY. "
+        "Warm, clear, expressive conversational delivery."
     ),
     "neutral": "Natural, clear, expressive Vietnamese conversational delivery.",
 }
@@ -632,17 +632,23 @@ def get_gemini_tts_config(config_path: Path | None = None) -> dict[str, Any]:
     return {"api_key": api_key, "model": model, "ready": bool(api_key)}
 
 
-def _build_gemini_tts_style(style_hint: str = "", emotion: str = "", delivery: str = "", accent: str = "south") -> str:
-    """Build concise speechMetadata.style combining chosen Vietnamese regional accent + preset/turn cues."""
+def _build_gemini_tts_style(style_hint: str = "", emotion: str = "", delivery: str = "", accent: str = "south", gender: str = "") -> str:
+    """Build concise speechMetadata.style locking speaker gender + chosen Vietnamese regional accent."""
     accent_key = normalize_voice_accent(accent)
-    parts = [GEMINI_TTS_ACCENT_STYLES[accent_key]]
+    g_low = str(gender or "").strip().lower()
+    parts: list[str] = []
+    if g_low == "male":
+        parts.append("Distinct masculine MALE voice.")
+    elif g_low == "female":
+        parts.append("Clear feminine FEMALE voice.")
+    parts.append(GEMINI_TTS_ACCENT_STYLES[accent_key])
     for raw in (style_hint, emotion, delivery):
         s = re.sub(r"\s+", " ", str(raw or "")).strip(" .,;:")
         if s:
             parts.append(s)
     combined = " ".join(parts)
-    if len(combined) > 260:
-        combined = combined[:260].rsplit(" ", 1)[0].strip()
+    if len(combined) > 300:
+        combined = combined[:300].rsplit(" ", 1)[0].strip()
     return combined
 
 
@@ -650,7 +656,7 @@ def _gemini_tts_cache_path(text: str, voice_name: str, model: str, style_txt: st
     import hashlib
 
     key = hashlib.sha1(
-        f"gtts-v3|{model}|{voice_name}|{(style_txt or '').strip()}|{(text or '').strip()}".encode("utf-8")
+        f"gtts-v4|{model}|{voice_name}|{(style_txt or '').strip()}|{(text or '').strip()}".encode("utf-8")
     ).hexdigest()
     return GEMINI_TTS_CACHE_DIR / f"{key}.wav"
 
@@ -674,6 +680,7 @@ def synth_gemini_tts_wav(
     emotion: str = "",
     delivery: str = "",
     accent: str = "south",
+    gender: str = "",
     api_key: str = "",
     model: str = "",
     retries: int = 3,
@@ -699,9 +706,9 @@ def synth_gemini_tts_wav(
         print("[Gemini TTS] Chưa cấu hình gemini_tts_api_key -> không thể gọi Gemini TTS.", flush=True)
         return False
 
-    # v116: Keep parts[0].text 100% pure spoken text; pass chosen regional accent via speechMetadata.style (3.8 only).
+    # v116.1: Keep parts[0].text 100% pure spoken text; pass gender + strict regional accent via speechMetadata.style (3.8 only).
     prompt = clean_text
-    eff_style = _build_gemini_tts_style(style_hint=style_hint, emotion=emotion, delivery=delivery, accent=accent)
+    eff_style = _build_gemini_tts_style(style_hint=style_hint, emotion=emotion, delivery=delivery, accent=accent, gender=gender)
 
     cached_p = _gemini_tts_cache_path(clean_text, voice_name, eff_model, eff_style)
     try:
@@ -2478,6 +2485,7 @@ def main() -> int:
                     voice_name=v_name,
                     style_hint=v_style,
                     accent=str(getattr(args, "voice_accent", "") or "south"),
+                    gender=str(preset.get("gender") or ""),
                 ):
                     raise RuntimeError(f"Gemini TTS failed on beat {ci}")
                 pcm_arr, p_sr = sf.read(str(wav_p), dtype="float32")

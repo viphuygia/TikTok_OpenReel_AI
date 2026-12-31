@@ -8323,6 +8323,7 @@ def api_voice_preview(voice_preset: str, accent: str = "south"):
                 voice_name=str(spec.get("gemini_voice") or "Kore"),
                 style_hint=str(spec.get("gemini_style") or ""),
                 accent=norm_acc,
+                gender=str(spec.get("gender") or ""),
                 retries=2,
             )
             if not ok or not out_wav.is_file():

@@ -7428,6 +7428,7 @@ def build_longform_voice_and_srt(
                 emotion=norm_emo,
                 delivery=delivery,
                 accent=voice_accent,
+                gender=str(s_preset.get("gender") or ""),
             ):
                 _voice_engine_counts["gemini"] = _voice_engine_counts.get("gemini", 0) + 1
                 return True

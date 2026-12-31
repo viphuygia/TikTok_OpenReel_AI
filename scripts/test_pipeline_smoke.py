@@ -3585,6 +3585,9 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("Central Vietnamese", _ve._build_gemini_tts_style("Warm pace", accent="central"))
         self.assertIn("Southern Vietnamese", _ve._build_gemini_tts_style("Warm pace", accent="south"))
         self.assertNotIn("Southern Vietnamese", _ve._build_gemini_tts_style("Warm pace", accent="neutral"))
+        self.assertIn("MALE", _ve._build_gemini_tts_style("Witty banter", accent="south", gender="male"))
+        self.assertIn("FEMALE", _ve._build_gemini_tts_style("Warm chat", accent="south", gender="female"))
+        self.assertIn("never Northern Hanoi accent", _ve._build_gemini_tts_style("Witty banter", accent="south", gender="male"))
 
         # 2. MCP catalog/managed + _req_for_project lifecycle for voice_accent & reaction_sticker_files
         self.assertEqual(_mg.ENUMS.get("voice_accent"), ["south", "north", "central", "neutral"])
