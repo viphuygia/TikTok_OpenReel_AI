@@ -1,8 +1,10 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.5` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.6` · 01/01/2027)
 
-- **`v117.5` (Bộ đếm lượt gọi Gemini TTS bền vững + Pill `🎙️ Gemini TTS` trên thanh trạng thái):**
+- **`v117.6` (Khôi phục giọng mẫu F5-TTS Clone của người dùng):**
+  - `scripts/voice_engine.py`: đưa lại `_discover_f5_voice_profiles()` (`f5_clone_default` + `f5_profile:*`, bỏ qua `_orig_backup`) vào `list_free_voice_catalog()` và `resolve_voice_preset()`, giữ nguyên 2 giọng Edge sạch + 30 giọng Gemini TTS.
+- **`v117.5` (`70ffdd9`, `0a9b8e7`, `21f8599` — Bộ đếm lượt gọi Gemini TTS bền vững + Pill `🎙️ Gemini TTS` trên thanh trạng thái):**
   - `scripts/voice_engine.py`: lưu `04_workspace/gemini_tts_usage.json` theo ngày Pacific Time (`UTC-8`, khớp lịch reset RPD Google ~14h–15h VN), tự đếm `api_calls`, `cache_hits`, `batch_saved`, `rpd_exhausted_until` (hợp nhất với cooldown trong RAM); `get_gemini_tts_usage_summary()` không bao giờ lộ key.
   - `scripts/longform_vlog.py`: ghi `batch_saved` khi Option B batch thành công.
   - `scripts/webapp/app.py`: gắn `gemini_tts_usage` vào `GET /api/overview` và thêm endpoint nhẹ `GET /api/system/tts-usage`.
