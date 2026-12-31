@@ -1,5 +1,17 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v116.2` + `v117` · 01/01/2027)
+
+- **`v116.2` (`d370a2f`, `4661f05` — HEAD đang chạy trên server daemon PID `68644`, `:8000` + `:8443`):**
+  - **Chặn trượt giọng Bắc khi failover (`scripts/voice_engine.py`):** thêm `_build_gemini_tts_bracket_tag()` gắn tag `[Authentic Southern Vietnamese Saigon accent, ...]` cho `gemini-3.1-flash-tts-preview` (đã xác minh nghe thử sạch 0 leak), loại `gemini-2.5-flash-preview-tts` khỏi `_GEMINI_TTS_FAILOVER_MODELS`, sửa giới tính `Gacrux` → `female` (`15 Nữ / 15 Nam`), tăng cache lên `gtts-v5`.
+  - **Vùng miền riêng cho từng nhân vật A/B/C/D (`longform_vlog.py`, `app.py`, `index.html`, `mcp_server/`):** thêm `secondary_voice_accent` & `DialogueGuest.voice_accent` (mặc định `""` = theo giọng A chung `voice_accent`), đồng bộ `previewSelectedVoice()` nghe thử đúng vùng miền từng nhân vật, `catalog.SAFE`, `managed.ENUMS`/`GUEST_PROPERTIES`, và `loadLongformClips()`.
+  - **Sửa lỗi mất Brief sau khi lưu (`index.html`, `app.py`):** loại trừ `longform-topic-note`, `longform-title`, `short-story-note` khỏi bản nháp toàn cục `AUTO_MODAL_DRAFT_KEY`; `applyModalConfigToDom()` chỉ ghi ô Brief khi `cfg.product_note !== undefined` (tránh `_globalPipelineDefaults` xóa trống ô trước khi `/api/longform/state` tải xong); `saveModalProjectBrief('long')` hỏi xác nhận nếu sắp ghi đè Brief đã lưu bằng chuỗi rỗng; `saved_lf_cfg["product_note"]` giữ lại Brief cũ nếu job gửi lên rỗng.
+  - **Kiểm chứng:** `node --check: ALL OK`, `103/103` `test_pipeline_smoke.py` OK, `13/13` `test_mcp_v2.py` OK, Playwright `1280×800`, `390×844`, `320×568` (`0` console errors, `0px` overflow cả 3 kích thước, `briefLen1=428 → Lưu Brief → poison draft rỗng → briefLen2=428`, A/B/C/D accent hiển thị đầy đủ).
+- **`v116.1` (`2c4c20a`):** Khóa giới tính `MALE`/`FEMALE` & nhấn mạnh giọng Sài Gòn trong `_build_gemini_tts_style()` (`gtts-v4`). Hoàn tất render & kiểm tra `2026_yep_opswat` 4K (`VLOG_153s_16x9_4K_comedy_1798739493.mp4` + `VLOG_153s_9x16_4K_comedy_1798741605.mp4`, A/V lệch `≤0.003s`).
+- **`v116` + `v117` (`795f95f`):** Mở rộng đủ 30 giọng Gemini chính thức (`voice_accent`, `/api/voice/preview`, nút `🔊`), thêm chọn sticker phản ứng theo từng video (`reaction_sticker_files` + `#auto-reaction-sticker-picker`), rút gọn ngăn `Ngữ cảnh` ở Kho Sticker.
+- **`v115c` (`6fd28e6`):** Thay `virtual_girl_3d.jpg` phong cách búp bê 3D TikTok + shader má hồng/môi sứ trong `scripts/face_swap_3d.py`.
+- **`v114.6` (`c202191`):** Truyền vùng miền qua `speechMetadata.style` cho `gemini-3.8*` (giữ nguyên `parts[0].text` thuần lời thoại, 0 prompt leak).
+
 ## Gemini API TTS-Only, Virtual 3D Character & Edge-TTS Hardening (`v111`–`v114` · 31/12/2026)
 
 - **`v114` (`ac1fec7` — Gemini API chỉ dùng TTS + 8 giọng Việt đa nhân vật):**
