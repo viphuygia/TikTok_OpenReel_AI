@@ -3281,6 +3281,32 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('"ui_v": 10', lf_src)
         self.assertIn('"ui_v": 3', lf_src)
 
+    def test_v113_1_edge_tts_wav_cache_hit_and_ipv4_hardening(self) -> None:
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        import longform_vlog as _lf
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            cache_dir = td_p / "edge_cache"
+            cache_dir.mkdir()
+            out_wav = td_p / "out.wav"
+            with mock.patch.object(_lf, "_EDGE_TTS_CACHE_DIR", cache_dir):
+                cached_p = _lf._edge_tts_cache_path("Xin chào Trà Vinh", "vi-VN-HoaiMyNeural", "+2%", "+0Hz")
+                cached_p.write_bytes(b"RIFF" + b"\x00" * 1600)
+                with mock.patch("edge_tts.Communicate", side_effect=AssertionError("Must not call network on cache hit")):
+                    ok = _lf._synth_edge_tts_wav("Xin chào Trà Vinh", out_wav, "vi-VN-HoaiMyNeural", "+2%", "+0Hz", retries=1)
+                self.assertTrue(ok)
+                self.assertTrue(out_wav.exists())
+                self.assertEqual(out_wav.read_bytes(), cached_p.read_bytes())
+
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn("aiohttp.TCPConnector(family=socket.AF_INET)", lf_src)
+        self.assertIn("await conn.close()", lf_src)
+        self.assertIn("max_retries", lf_src)
+        self.assertIn("retry_delay", lf_src)
+
 
 if __name__ == "__main__":
     unittest.main()

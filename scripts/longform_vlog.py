@@ -6097,8 +6097,52 @@ def generate_longform_vlog_script(
     return disp, _sd.convert_display_to_tts_script(disp)
 
 
+_EDGE_TTS_CACHE_DIR = Path(tempfile.gettempdir()) / "tiktok_openreel_edge_tts_cache"
+_EDGE_TTS_CACHE_MAX_FILES = 600
+_EDGE_TTS_LAST_NET_TS = 0.0
+
+
+def _edge_tts_cache_path(text: str, voice: str, rate: str, pitch: str) -> Path:
+    import hashlib
+
+    key = hashlib.sha1(f"v1|{voice}|{rate}|{pitch}|{(text or '').strip()}".encode("utf-8")).hexdigest()
+    return _EDGE_TTS_CACHE_DIR / f"{key}.wav"
+
+
+def _prune_edge_tts_cache() -> None:
+    try:
+        files = sorted(_EDGE_TTS_CACHE_DIR.glob("*.wav"), key=lambda p: p.stat().st_mtime)
+        excess = len(files) - _EDGE_TTS_CACHE_MAX_FILES
+        for old_p in files[: max(0, excess)]:
+            old_p.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
 def _synth_edge_tts_wav(text: str, out_wav: Path, voice: str, rate: str, pitch: str, *, retries: int = 5) -> bool:
+    global _EDGE_TTS_LAST_NET_TS
+    import inspect
+    import random
+    import socket
+    import aiohttp
     import edge_tts
+
+    cached_p = _edge_tts_cache_path(text, voice, rate, pitch)
+    try:
+        if cached_p.exists() and cached_p.stat().st_size > 1000:
+            out_wav.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(str(cached_p), str(out_wav))
+            if out_wav.exists() and out_wav.stat().st_size > 1000:
+                return True
+    except Exception:
+        pass
+
+    init_params = inspect.signature(edge_tts.Communicate.__init__).parameters
+    extra_kw: dict[str, Any] = {}
+    if "max_retries" in init_params:
+        extra_kw["max_retries"] = 2
+    if "retry_delay" in init_params:
+        extra_kw["retry_delay"] = 1.5
 
     ffmpeg_bin = find_binary("ffmpeg")
     mp3_p = out_wav.with_suffix(".mp3")
@@ -6107,12 +6151,29 @@ def _synth_edge_tts_wav(text: str, out_wav: Path, voice: str, rate: str, pitch: 
         try:
             mp3_p.unlink(missing_ok=True)
             out_wav.unlink(missing_ok=True)
+            min_gap = 0.9 + random.uniform(0.05, 0.30)
+            elapsed = time.monotonic() - _EDGE_TTS_LAST_NET_TS
+            if _EDGE_TTS_LAST_NET_TS > 0.0 and elapsed < min_gap:
+                time.sleep(min_gap - elapsed)
 
             async def _run() -> None:
-                comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
-                await asyncio.wait_for(comm.save(str(mp3_p)), timeout=25.0)
+                conn = aiohttp.TCPConnector(family=socket.AF_INET)
+                try:
+                    comm = edge_tts.Communicate(
+                        text=text,
+                        voice=voice,
+                        rate=rate,
+                        pitch=pitch,
+                        connector=conn,
+                        **extra_kw,
+                    )
+                    await asyncio.wait_for(comm.save(str(mp3_p)), timeout=32.0)
+                finally:
+                    await conn.close()
 
+            _EDGE_TTS_LAST_NET_TS = time.monotonic()
             asyncio.run(_run())
+            _EDGE_TTS_LAST_NET_TS = time.monotonic()
             if not mp3_p.exists() or mp3_p.stat().st_size <= 256:
                 raise RuntimeError("Edge-TTS returned empty audio")
             subprocess.run(
@@ -6121,16 +6182,25 @@ def _synth_edge_tts_wav(text: str, out_wav: Path, voice: str, rate: str, pitch: 
                 timeout=60,
             )
             if out_wav.exists() and out_wav.stat().st_size > 1000:
+                try:
+                    _EDGE_TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                    tmp_c = cached_p.with_name(f"{cached_p.stem}_{os.getpid()}.tmp.wav")
+                    shutil.copy2(str(out_wav), str(tmp_c))
+                    _safe_replace(tmp_c, cached_p)
+                    _prune_edge_tts_cache()
+                except Exception:
+                    pass
                 return True
             raise RuntimeError("Decoded WAV is empty")
         except Exception as exc:
+            _EDGE_TTS_LAST_NET_TS = time.monotonic()
             print(
                 f"[LongForm TTS] Edge-TTS attempt {attempt}/{attempts} failed ({voice}): "
                 f"{type(exc).__name__}: {exc}",
                 flush=True,
             )
             if attempt < attempts:
-                time.sleep(1.0 * attempt + 0.5)
+                time.sleep(min(12.0, 1.5 * attempt + random.uniform(0.3, 0.9)))
         finally:
             mp3_p.unlink(missing_ok=True)
     return False
@@ -7357,14 +7427,12 @@ def build_longform_voice_and_srt(
         ):
             edge_consecutive_fails = 0
             _voice_engine_counts["edge"] += 1
-            time.sleep(0.45)
             return True
         # Never silently fall back to noisy local F5-TTS / Piper when Edge-TTS hiccups — retry clean neutral once
         time.sleep(3.0)
         if _synth_edge_tts_wav(sent_txt, out_w, edge_voice_name, "+0%", "+0Hz", retries=2):
             edge_consecutive_fails = 0
             _voice_engine_counts["edge"] += 1
-            time.sleep(0.45)
             return True
         if s_engine == "edge_tts":
             print(f"[LongForm Edge-TTS] Câu thoại tạm lỗi sau 7 lần retry ({edge_voice_name}) -> KHÔNG tự chuyển sang F5-TTS/Piper.")
