@@ -3379,6 +3379,7 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertEqual(len(calls), 1)
             self.assertNotIn("DUMMY_TTS_KEY", calls[0][0])
             self.assertEqual(calls[0][1].get("x-goog-api-key"), "DUMMY_TTS_KEY")
+            self.assertEqual(calls[0][2]["contents"][0]["parts"][0]["text"], "Xin chào")
             with wave.open(str(out1), "rb") as wf:
                 self.assertEqual(wf.getframerate(), 24000)
                 self.assertEqual(wf.getnchannels(), 1)
@@ -3453,7 +3454,38 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("gemini-3.8-flash-tts:", rpd_calls[0][0])
         self.assertIn("gemini-3.8-flash-lite-tts:", rpd_calls[1][0])
         self.assertIn("gemini-3.8-flash-lite-tts:", rpd_calls[2][0])  # skipped cooled-down 3.8-flash-tts!
-        self.assertTrue(rpd_calls[0][1].startswith("Say naturally in Vietnamese"))
+        self.assertEqual(rpd_calls[0][1], "Câu 1")
+
+        # 2d. Duration sanity guard rejects prompt-leaked 14s WAV for a 2-word line and never caches it
+        long_pcm = (b"\x00\x01" * (24000 * 14))
+        resp_long = mock.Mock(status_code=200)
+        resp_long.json.return_value = {
+            "candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/L16;codec=pcm;rate=24000", "data": base64.b64encode(long_pcm).decode("ascii")}}]}}]
+        }
+        class _FakeLongClient:
+            def __init__(self, *a, **kw):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def post(self, url, headers=None, json=None):
+                return resp_long
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            gcache_l = td_p / "gcache_long"
+            out_l = td_p / "long.wav"
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", gcache_l),
+                mock.patch.object(_ve, "_GEMINI_TTS_MIN_GAP_SEC", 0.0),
+                mock.patch.object(_ve, "_GEMINI_TTS_LAST_NET_TS", 0.0),
+                mock.patch.object(_ve, "_GEMINI_TTS_MODEL_COOLDOWN_UNTIL", {}),
+                mock.patch.object(httpx, "Client", _FakeLongClient),
+            ):
+                ok_l = _ve.synth_gemini_tts_wav("Xin chào", out_l, voice_name="Kore", api_key="DUMMY", retries=1)
+            self.assertFalse(ok_l)
+            self.assertFalse(out_l.exists())
+            self.assertEqual(list(gcache_l.glob("*.wav")) if gcache_l.exists() else [], [])
 
         # 3. API config isolation & masking (does not overwrite main gemini_api_key or ai_provider)
         fake_store = {

@@ -310,10 +310,10 @@ def get_gemini_tts_config(config_path: Path | None = None) -> dict[str, Any]:
     return {"api_key": api_key, "model": model, "ready": bool(api_key)}
 
 
-def _gemini_tts_cache_path(text: str, voice_name: str, model: str, style_txt: str) -> Path:
+def _gemini_tts_cache_path(text: str, voice_name: str, model: str, style_txt: str = "") -> Path:
     import hashlib
 
-    key = hashlib.sha1(f"gtts-v1|{model}|{voice_name}|{style_txt}|{(text or '').strip()}".encode("utf-8")).hexdigest()
+    key = hashlib.sha1(f"gtts-v2|{model}|{voice_name}|{(text or '').strip()}".encode("utf-8")).hexdigest()
     return GEMINI_TTS_CACHE_DIR / f"{key}.wav"
 
 
@@ -360,29 +360,10 @@ def synth_gemini_tts_wav(
         print("[Gemini TTS] Chưa cấu hình gemini_tts_api_key -> không thể gọi Gemini TTS.", flush=True)
         return False
 
-    emo_map = {
-        "excited": "hào hứng, giàu năng lượng",
-        "surprised": "ngạc nhiên, nhấn giọng tự nhiên",
-        "deadpan": "hài mặt lạnh, bình thản",
-        "sarcastic": "cà khịa nhẹ, duyên dáng",
-        "warm": "ấm áp, chân thành",
-        "whisper": "nói nhỏ, thì thầm tinh nghịch",
-        "dramatic": "kịch tính nhẹ, nhấn nhá rõ",
-    }
-    deliv_map = {
-        "fast": "nhịp nói hơi nhanh, bắt nhịp gọn",
-        "strong": "nhấn giọng chắc chắn",
-        "soft": "nhẹ nhàng, chậm vừa",
-    }
-    style_bits = [b for b in (
-        (style_hint or "").strip(),
-        emo_map.get(str(emotion or "").strip().lower(), ""),
-        deliv_map.get(str(delivery or "").strip().lower(), ""),
-    ) if b]
-    style_txt = "; ".join(style_bits)
-    prompt = f"Say naturally in Vietnamese ({style_txt}):\n{clean_text}" if style_txt else f"Say naturally in Vietnamese:\n{clean_text}"
+    # v114.5: Send PURE spoken text only — never mix style prose into parts[0].text (Gemini TTS reads it aloud).
+    prompt = clean_text
 
-    cached_p = _gemini_tts_cache_path(clean_text, voice_name, eff_model, style_txt)
+    cached_p = _gemini_tts_cache_path(clean_text, voice_name, eff_model)
     try:
         if cached_p.exists() and cached_p.stat().st_size > 1000:
             out_wav.parent.mkdir(parents=True, exist_ok=True)
@@ -529,6 +510,16 @@ def synth_gemini_tts_wav(
                     tmp_in.unlink(missing_ok=True)
 
                 if out_wav.exists() and out_wav.stat().st_size > 1000:
+                    try:
+                        with _wave.open(str(out_wav), "rb") as wf_chk:
+                            dur_sec = wf_chk.getnframes() / float(max(1, wf_chk.getframerate()))
+                        max_dur = max(4.0, len(clean_text.split()) * 0.55 + 2.5)
+                        if dur_sec > max_dur:
+                            out_wav.unlink(missing_ok=True)
+                            print(f"[Gemini TTS] Rejected abnormal duration ({dur_sec:.1f}s > {max_dur:.1f}s) — possible prompt leak", flush=True)
+                            return False
+                    except Exception:
+                        pass
                     try:
                         GEMINI_TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
                         tmp_c = cached_p.with_name(f"{cached_p.stem}_{os.getpid()}.tmp.wav")
