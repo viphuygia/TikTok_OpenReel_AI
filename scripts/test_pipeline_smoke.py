@@ -22,6 +22,19 @@ from webapp import app as webapp_app
 
 
 class PipelineSmokeTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from unittest import mock
+        import voice_engine as _ve
+
+        self._tts_usage_td = tempfile.TemporaryDirectory()
+        self._tts_usage_patch = mock.patch.object(
+            _ve, "GEMINI_TTS_USAGE_FILE", pathlib.Path(self._tts_usage_td.name) / "gemini_tts_usage.json"
+        )
+        self._tts_usage_patch.start()
+        self.addCleanup(self._tts_usage_patch.stop)
+        self.addCleanup(self._tts_usage_td.cleanup)
+
     def test_req_for_project_keeps_dialogue_guests_typed(self):
         base = webapp_app.OneClickPipelineReq(pipeline_category="long_vlog")
         guest_payload = [
