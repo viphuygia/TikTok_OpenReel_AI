@@ -13383,7 +13383,7 @@
       setChk('chk-draft-skip-privacy', cfg.draft_skip_privacy !== false);
       if (typeof updateDraftSkipPrivacyUi === 'function') updateDraftSkipPrivacyUi();
       const briefInput = document.getElementById('longform-topic-note');
-      if (effIsLong && briefInput) {
+      if (effIsLong && briefInput && cfg.product_note !== undefined) {
         briefInput.value = cfg.product_note || '';
         briefInput.dataset.projectId = getActiveModalProjectId();
         syncBriefPolishButtons();
@@ -14575,12 +14575,20 @@
       const origTxt = btn ? btn.textContent : '';
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang lưu...'; }
       if (mode === 'long' && btn) btn.dataset.saving = 'true';
+      const newNoteVal = mode === 'long' ? (document.getElementById('longform-topic-note')?.value?.trim() || '') : '';
+      const prevSavedNote = mode === 'long' ? String(state.projConfigMap[pid]?.product_note || '').trim() : '';
+      if (mode === 'long' && !newNoteVal && prevSavedNote) {
+        if (!window.confirm('Ô Brief đang trống — bạn có chắc muốn xóa Brief đã lưu của project này không?')) {
+          if (btn) { btn.disabled = false; btn.textContent = origTxt; delete btn.dataset.saving; syncBriefPolishButtons(); }
+          return;
+        }
+      }
       try {
         const cfgPayload = mode === 'short'
           ? { short_story_note: document.getElementById('short-story-note')?.value?.trim() || '' }
           : {
               vlog_title: document.getElementById('longform-title')?.value?.trim() || '',
-              product_note: document.getElementById('longform-topic-note')?.value?.trim() || '',
+              product_note: newNoteVal,
               title_style: document.getElementById('longform-title-style')?.value || 'auto',
               subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
               color_palette: document.getElementById('longform-color-palette')?.value || 'auto',
