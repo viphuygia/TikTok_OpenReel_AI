@@ -2990,6 +2990,7 @@
         <button type="button" id="badge-gpu-runtime" onclick="openResourceProfileModal()" class="px-2.5 py-1 rounded-full bg-cyan-950/50 border border-cyan-800 text-cyan-200">🎙 F5 · Kiểm tra…</button>
         <span id="badge-console-idle" title="Thời gian từ lần cuối dùng chuột hoặc bàn phím trên máy render" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">🖱️ Máy render · Chưa rõ</span>
         <button type="button" id="badge-models" onclick="openAiSettingsModal()" title="Mở cấu hình AI" class="px-2.5 py-1 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-200 transition">AI · Đang tải</button>
+        <button type="button" id="badge-gemini-tts" onclick="showGeminiTtsUsageSummary()" title="Lượt gọi Gemini TTS hôm nay (bấm xem chi tiết)" class="px-2.5 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 transition mono">🎙️ Gemini TTS · --/200</button>
         <span id="badge-ffmpeg" class="px-2.5 py-1 rounded-full bg-zinc-800/90 border border-zinc-700 text-zinc-300">FFmpeg · Đang tải</span>
         <button type="button" id="system-status-toggle" aria-expanded="false" aria-controls="system-status-details" onclick="toggleSystemStatusDetails()" class="px-2.5 py-1 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 transition sm:hidden">Thông tin hệ thống ▾</button>
         <div id="system-status-details" class="hidden basis-full flex-wrap items-center gap-1.5 sm:contents">
@@ -6133,6 +6134,115 @@
       details.classList.toggle('flex', expanded);
     }
 
+    function renderGeminiTtsUsageBadge(u) {
+      const btn = document.getElementById('badge-gemini-tts');
+      if (!btn || !u || typeof u !== 'object') return;
+      state.geminiTtsUsage = u;
+      if (!u.ready) {
+        btn.textContent = '🎙️ Gemini TTS · Chưa có key';
+        btn.className = 'px-2.5 py-1 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 transition mono';
+        btn.title = 'Chưa nhập Gemini API Key cho giọng đọc TTS. Bấm để xem/cấu hình.';
+        return;
+      }
+      const used = Number(u.total_api_calls || 0);
+      const limit = Math.max(1, Number(u.total_daily_limit || 200));
+      const ex = Number(u.exhausted_models || 0);
+      const modelCount = Math.max(1, (u.models || []).length);
+      if (ex >= modelCount) {
+        btn.textContent = `⚠️ Gemini TTS · Hết RPD (${used}/${limit})`;
+        btn.className = 'px-2.5 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 transition mono';
+      } else if (ex > 0 || used / limit >= 0.75) {
+        btn.textContent = `🎙️ Gemini TTS · ${used}/${limit}`;
+        btn.className = 'px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-amber-200 transition mono';
+      } else {
+        btn.textContent = `🎙️ Gemini TTS · ${used}/${limit}`;
+        btn.className = 'px-2.5 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 transition mono';
+      }
+      const lines = (u.models || []).map((m) => `${m.id}: ${m.api_calls}/${m.limit}${m.rpd_exhausted ? ' (Hết RPD)' : ''}`);
+      lines.push(`Cache: ${u.total_cache_hits || 0} · Batch tiết kiệm: ${u.total_batch_saved || 0} lượt`);
+      lines.push(`Ngày PT: ${u.pt_date || ''} (reset ~14h–15h giờ VN)`);
+      btn.title = lines.join('\n');
+    }
+
+    async function refreshGeminiTtsUsage() {
+      try {
+        const u = await api('/api/system/tts-usage');
+        renderGeminiTtsUsageBadge(u);
+        return u;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function _renderGeminiTtsUsageModalBody(u) {
+      const body = document.getElementById('gemini-tts-usage-body');
+      if (!body || !u) return;
+      const fmtCd = (sec) => {
+        const s = Math.max(0, Number(sec || 0));
+        if (s >= 3600) return `${Math.floor(s / 3600)}g ${Math.floor((s % 3600) / 60)}p`;
+        if (s >= 60) return `${Math.floor(s / 60)}p ${s % 60}s`;
+        return `${s}s`;
+      };
+      const rows = (u.models || []).map((m) => {
+        const pct = Math.min(100, Math.round((Number(m.api_calls || 0) / Math.max(1, Number(m.limit || 100))) * 100));
+        const stCls = m.rpd_exhausted ? 'text-rose-300' : (pct >= 75 ? 'text-amber-300' : 'text-emerald-300');
+        const stTxt = m.rpd_exhausted ? `Hết RPD · còn ${fmtCd(m.cooldown_left_sec)}` : 'Sẵn sàng';
+        return `<div class="rounded-xl bg-zinc-950/80 border border-zinc-800 p-3 space-y-1.5">
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="mono font-semibold text-zinc-100 truncate">${escapeHtml(m.id)}</span>
+            <span class="shrink-0 font-semibold ${stCls}">${escapeHtml(stTxt)}</span>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-zinc-400 mono">
+            <span>Đã gọi: <b class="text-zinc-100">${Number(m.api_calls || 0)}</b>/${Number(m.limit || 100)}</span>
+            <span>Cache: ${Number(m.cache_hits || 0)} · Batch: -${Number(m.batch_saved || 0)}</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+            <div class="h-full rounded-full ${m.rpd_exhausted ? 'bg-rose-500' : (pct >= 75 ? 'bg-amber-400' : 'bg-emerald-500')}" style="width:${m.rpd_exhausted ? 100 : pct}%"></div>
+          </div>
+        </div>`;
+      }).join('');
+      body.innerHTML = `${!u.ready ? '<div class="rounded-xl bg-amber-500/15 border border-amber-500/40 px-3 py-2 text-xs text-amber-200">Chưa cấu hình Gemini API Key cho TTS. Bấm <b>Cấu hình AI</b> bên dưới để nhập key.</div>' : ''}
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-xl bg-zinc-950/80 border border-zinc-800 p-2"><div class="text-[10px] text-zinc-400">API Calls</div><div class="mono text-sm font-bold text-white">${Number(u.total_api_calls || 0)}/${Number(u.total_daily_limit || 200)}</div></div>
+          <div class="rounded-xl bg-zinc-950/80 border border-zinc-800 p-2"><div class="text-[10px] text-zinc-400">Cache hit</div><div class="mono text-sm font-bold text-emerald-300">${Number(u.total_cache_hits || 0)}</div></div>
+          <div class="rounded-xl bg-zinc-950/80 border border-zinc-800 p-2"><div class="text-[10px] text-zinc-400">Tiết kiệm lô</div><div class="mono text-sm font-bold text-cyan-300">${Number(u.total_batch_saved || 0)}</div></div>
+        </div>
+        <div class="space-y-2">${rows}</div>
+        <p class="text-[11px] text-zinc-400 leading-relaxed">Ngày đếm theo múi giờ PT (<span class="mono">${escapeHtml(u.pt_date || '')}</span>), khớp lịch reset RPD của Google (~14h–15h giờ VN). Google không có API đọc quota còn lại chính xác nên bộ đếm này ghi nhận các lượt gọi thực tế từ app và tự đánh dấu khi gặp <span class="mono">429 PerDay</span>.</p>`;
+    }
+
+    async function showGeminiTtsUsageSummary() {
+      let modal = document.getElementById('gemini-tts-usage-modal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'gemini-tts-usage-modal';
+        modal.className = 'fixed inset-0 z-[90] hidden items-center justify-center bg-black/75 p-4';
+        modal.innerHTML = `<div class="w-full max-w-md rounded-2xl border border-zinc-700/80 bg-[#0e1017] shadow-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-white">🎙️ Lượt gọi Gemini TTS hôm nay</h3>
+            <button type="button" onclick="closeGeminiTtsUsageModal()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">Đóng</button>
+          </div>
+          <div id="gemini-tts-usage-body" class="space-y-2.5 text-xs text-zinc-300">Đang tải…</div>
+          <div class="flex items-center justify-end gap-2 pt-1">
+            <button type="button" onclick="refreshGeminiTtsUsage().then(u => u && _renderGeminiTtsUsageModalBody(u))" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">↻ Làm mới</button>
+            <button type="button" onclick="closeGeminiTtsUsageModal(); openAiSettingsModal();" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">Cấu hình AI</button>
+          </div>
+        </div>`;
+        modal.addEventListener('click', (ev) => { if (ev.target === modal) closeGeminiTtsUsageModal(); });
+        document.body.appendChild(modal);
+      }
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      if (state.geminiTtsUsage) _renderGeminiTtsUsageModalBody(state.geminiTtsUsage);
+      const fresh = await refreshGeminiTtsUsage();
+      if (fresh) _renderGeminiTtsUsageModalBody(fresh);
+    }
+
+    function closeGeminiTtsUsageModal() {
+      const modal = document.getElementById('gemini-tts-usage-modal');
+      if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+    }
+
     async function loadOverview() {
       try {
         const data = await api('/api/overview');
@@ -6153,6 +6263,11 @@
         }
         loadResourceProfile();
         setInterval(() => { if (!document.hidden) loadResourceProfile(); }, 15000);
+        if (data.gemini_tts_usage) renderGeminiTtsUsageBadge(data.gemini_tts_usage);
+        if (!window._geminiTtsUsagePollBound) {
+          window._geminiTtsUsagePollBound = true;
+          setInterval(() => { if (!document.hidden) refreshGeminiTtsUsage(); }, 30000);
+        }
         loadAutoPipelineDefaults();
         if (ffBadge) {
           if (!data.ffmpeg_ready) {

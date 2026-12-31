@@ -4009,6 +4009,55 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("throat-clear", _ve._build_gemini_tts_style("Playful", emotion="throat_clear", accent="south", gender="male").lower())
         self.assertIn("whisper", _ve._build_gemini_tts_style("Playful", emotion="whisper", accent="south", gender="female").lower())
 
+    def test_v117_5_gemini_tts_usage_tracker_and_endpoint(self):
+        import json
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        from fastapi.testclient import TestClient
+        import voice_engine as _ve
+        import webapp.app as _app
+
+        with tempfile.TemporaryDirectory() as td:
+            usage_p = Path(td) / "gemini_tts_usage.json"
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_USAGE_FILE", usage_p),
+                mock.patch.object(_ve, "_GEMINI_TTS_MODEL_COOLDOWN_UNTIL", {}),
+                mock.patch.object(_ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "SUPER_SECRET_DO_NOT_LEAK", "model": "gemini-3.8-flash-tts"}),
+            ):
+                _ve._record_gemini_tts_event("gemini-3.8-flash-tts", api_call=3, cache_hit=2, batch_saved=5)
+                _ve._record_gemini_tts_event("gemini-3.8-flash-lite-tts", api_call=1, rpd_exhausted_sec=1200.0)
+                s = _ve.get_gemini_tts_usage_summary()
+                self.assertEqual(s["total_api_calls"], 4)
+                self.assertEqual(s["total_cache_hits"], 2)
+                self.assertEqual(s["total_batch_saved"], 5)
+                self.assertEqual(s["exhausted_models"], 1)
+                self.assertEqual(s["total_daily_limit"], 200)
+                self.assertNotIn("SUPER_SECRET_DO_NOT_LEAK", json.dumps(s))
+
+                # Endpoint checks
+                client = TestClient(_app.app)
+                r1 = client.get("/api/system/tts-usage")
+                self.assertEqual(r1.status_code, 200)
+                self.assertEqual(r1.json()["total_api_calls"], 4)
+                self.assertNotIn("SUPER_SECRET_DO_NOT_LEAK", r1.text)
+                r2 = client.get("/api/overview")
+                self.assertEqual(r2.status_code, 200)
+                self.assertIn("gemini_tts_usage", r2.json())
+                self.assertEqual(r2.json()["gemini_tts_usage"]["total_batch_saved"], 5)
+
+                # Date rollover resets counters cleanly
+                raw = json.loads(usage_p.read_text(encoding="utf-8"))
+                raw["pt_date"] = "2020-01-01"
+                usage_p.write_text(json.dumps(raw), encoding="utf-8")
+                s_reset = _ve.get_gemini_tts_usage_summary()
+                self.assertEqual(s_reset["total_api_calls"], 0)
+                self.assertEqual(s_reset["exhausted_models"], 0)
+
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        for tok in ("badge-gemini-tts", "renderGeminiTtsUsageBadge", "showGeminiTtsUsageSummary", "/api/system/tts-usage"):
+            self.assertIn(tok, html_src)
+
 
 if __name__ == "__main__":
     unittest.main()

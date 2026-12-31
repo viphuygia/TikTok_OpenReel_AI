@@ -130,6 +130,8 @@ GEMINI_TTS_ALLOWED_MODELS = (
     "gemini-3.8-flash-lite-tts",
 )
 GEMINI_TTS_CONFIG_FILE = PROJECT_ROOT / "04_workspace" / "gemini_tts_config.json"
+GEMINI_TTS_USAGE_FILE = PROJECT_ROOT / "04_workspace" / "gemini_tts_usage.json"
+GEMINI_TTS_DAILY_LIMIT_PER_MODEL = 100
 GEMINI_TTS_CACHE_DIR = Path(tempfile.gettempdir()) / "tiktok_openreel_gemini_tts_cache"
 GEMINI_TTS_CACHE_MAX_FILES = 600
 _GEMINI_TTS_FAILOVER_MODELS = (
@@ -137,6 +139,7 @@ _GEMINI_TTS_FAILOVER_MODELS = (
     "gemini-3.8-flash-lite-tts",
 )
 _GEMINI_TTS_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
+_GEMINI_TTS_USAGE_LOCK = __import__("threading").Lock()
 _GEMINI_TTS_LAST_NET_TS = 0.0
 _GEMINI_TTS_MIN_GAP_SEC = 1.5
 
@@ -694,6 +697,113 @@ def _gemini_tts_cache_path(text: str, voice_name: str, model: str, style_txt: st
     return GEMINI_TTS_CACHE_DIR / f"{key}.wav"
 
 
+def _gemini_tts_pt_date() -> str:
+    """Return current date in Pacific Time (UTC-8) matching Google's daily RPD reset window."""
+    from datetime import datetime, timedelta, timezone
+
+    return datetime.now(timezone(timedelta(hours=-8))).strftime("%Y-%m-%d")
+
+
+def _load_gemini_tts_usage_raw() -> dict[str, Any]:
+    pt_today = _gemini_tts_pt_date()
+    try:
+        if GEMINI_TTS_USAGE_FILE.exists():
+            data = json.loads(GEMINI_TTS_USAGE_FILE.read_text(encoding="utf-8-sig"))
+            if isinstance(data, dict) and data.get("pt_date") == pt_today:
+                if not isinstance(data.get("models"), dict):
+                    data["models"] = {}
+                return data
+    except Exception:
+        pass
+    return {"pt_date": pt_today, "models": {}}
+
+
+def _record_gemini_tts_event(
+    model: str,
+    *,
+    api_call: int = 0,
+    cache_hit: int = 0,
+    batch_saved: int = 0,
+    rpd_exhausted_sec: float = 0.0,
+) -> None:
+    """Persist per-model daily Gemini TTS telemetry atomically (no secrets stored)."""
+    import time as _t
+
+    mid = str(model or GEMINI_TTS_DEFAULT_MODEL).strip() or GEMINI_TTS_DEFAULT_MODEL
+    with _GEMINI_TTS_USAGE_LOCK:
+        data = _load_gemini_tts_usage_raw()
+        models = data.setdefault("models", {})
+        rec = models.get(mid)
+        if not isinstance(rec, dict):
+            rec = {"api_calls": 0, "cache_hits": 0, "batch_saved": 0, "rpd_exhausted_until": 0.0}
+        rec["api_calls"] = int(rec.get("api_calls") or 0) + max(0, int(api_call))
+        rec["cache_hits"] = int(rec.get("cache_hits") or 0) + max(0, int(cache_hit))
+        rec["batch_saved"] = int(rec.get("batch_saved") or 0) + max(0, int(batch_saved))
+        if rpd_exhausted_sec > 0.0:
+            rec["rpd_exhausted_until"] = max(float(rec.get("rpd_exhausted_until") or 0.0), _t.time() + float(rpd_exhausted_sec))
+        models[mid] = rec
+        data["updated_at"] = round(_t.time(), 2)
+        try:
+            GEMINI_TTS_USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp_p = GEMINI_TTS_USAGE_FILE.with_name(f"{GEMINI_TTS_USAGE_FILE.stem}_{os.getpid()}.tmp.json")
+            tmp_p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(str(tmp_p), str(GEMINI_TTS_USAGE_FILE))
+        except Exception:
+            pass
+
+
+def get_gemini_tts_usage_summary() -> dict[str, Any]:
+    """Return safe daily Gemini TTS usage summary (never exposes API keys)."""
+    import time as _t
+
+    cfg = get_gemini_tts_config()
+    now_wall = _t.time()
+    now_mono = _t.monotonic()
+    with _GEMINI_TTS_USAGE_LOCK:
+        data = _load_gemini_tts_usage_raw()
+    raw_models = data.get("models") if isinstance(data.get("models"), dict) else {}
+    out_models: list[dict[str, Any]] = []
+    tot_calls = 0
+    tot_cache = 0
+    tot_saved = 0
+    exhausted = 0
+    for mid in GEMINI_TTS_ALLOWED_MODELS:
+        rec = raw_models.get(mid) if isinstance(raw_models.get(mid), dict) else {}
+        calls = int(rec.get("api_calls") or 0)
+        chits = int(rec.get("cache_hits") or 0)
+        bsaved = int(rec.get("batch_saved") or 0)
+        disk_cd = max(0.0, float(rec.get("rpd_exhausted_until") or 0.0) - now_wall)
+        mem_cd = max(0.0, float(_GEMINI_TTS_MODEL_COOLDOWN_UNTIL.get(mid, 0.0)) - now_mono)
+        cd_left = max(disk_cd, mem_cd)
+        is_ex = cd_left > 1.0
+        if is_ex:
+            exhausted += 1
+        tot_calls += calls
+        tot_cache += chits
+        tot_saved += bsaved
+        out_models.append({
+            "id": mid,
+            "api_calls": calls,
+            "cache_hits": chits,
+            "batch_saved": bsaved,
+            "limit": GEMINI_TTS_DAILY_LIMIT_PER_MODEL,
+            "rpd_exhausted": is_ex,
+            "cooldown_left_sec": int(round(cd_left)),
+        })
+    return {
+        "ready": bool(cfg.get("ready")),
+        "active_model": str(cfg.get("model") or GEMINI_TTS_DEFAULT_MODEL),
+        "pt_date": str(data.get("pt_date") or _gemini_tts_pt_date()),
+        "daily_limit_per_model": GEMINI_TTS_DAILY_LIMIT_PER_MODEL,
+        "total_daily_limit": GEMINI_TTS_DAILY_LIMIT_PER_MODEL * len(GEMINI_TTS_ALLOWED_MODELS),
+        "total_api_calls": tot_calls,
+        "total_cache_hits": tot_cache,
+        "total_batch_saved": tot_saved,
+        "exhausted_models": exhausted,
+        "models": out_models,
+    }
+
+
 def _prune_gemini_tts_cache() -> None:
     try:
         files = sorted(GEMINI_TTS_CACHE_DIR.glob("*.wav"), key=lambda p: p.stat().st_mtime)
@@ -798,6 +908,7 @@ def synth_gemini_tts_wav(
             out_wav.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(str(cached_p), str(out_wav))
             if out_wav.exists() and out_wav.stat().st_size > 1000:
+                _record_gemini_tts_event(eff_model, cache_hit=1)
                 return True
     except Exception:
         pass
@@ -886,6 +997,7 @@ def synth_gemini_tts_wav(
                 _GEMINI_TTS_LAST_NET_TS = _t.monotonic()
                 with httpx.Client(timeout=timeout) as client:
                     resp = client.post(url, headers=headers, json=payload)
+                _record_gemini_tts_event(cand_model, api_call=1)
                 _GEMINI_TTS_LAST_NET_TS = _t.monotonic()
                 if resp.status_code in (429, 500, 502, 503, 504):
                     if resp.status_code == 429:
@@ -893,6 +1005,7 @@ def synth_gemini_tts_wav(
                         if _is_true_rpd_exhaustion(resp, ra_raw):
                             cd_sec = min(3600.0, float(ra_raw) if ra_raw else 1200.0)
                             _GEMINI_TTS_MODEL_COOLDOWN_UNTIL[cand_model] = _t.monotonic() + cd_sec
+                            _record_gemini_tts_event(cand_model, rpd_exhausted_sec=cd_sec)
                             print(f"[Gemini TTS] RPD exhausted ({cand_model}/{voice_name}) -> cooldown {int(cd_sec)}s, switching bucket...", flush=True)
                             last_exc = RuntimeError("HTTP 429 RPD")
                             continue

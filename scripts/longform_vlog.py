@@ -7915,6 +7915,7 @@ def build_longform_voice_and_srt(
                             model=_g_model,
                         )
                     _voice_engine_counts["gemini"] = _voice_engine_counts.get("gemini", 0) + len(ch_items)
+                    _ve._record_gemini_tts_event(_g_model, batch_saved=max(0, len(ch_items) - 1))
                     print(
                         f"[LongForm Gemini Batch] Slot {slot_i} ({g_voice}): {len(ch_items)} lượt trong 1 API call (tiết kiệm {len(ch_items) - 1} lượt).",
                         flush=True,

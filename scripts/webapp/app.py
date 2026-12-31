@@ -2246,6 +2246,7 @@ def get_nvenc_driver_status(force_refresh: bool = False) -> dict[str, Any]:
 
 @app.get("/api/overview")
 def api_overview():
+    import voice_engine as _ve
     cfg = get_public_config()
     ffmpeg_ok = shutil.which("ffmpeg") is not None
     nvenc_info = get_nvenc_driver_status()
@@ -2288,8 +2289,15 @@ def api_overview():
             "mode": mode_label,
             "model_ready": bool(voice_info.get("model_ready")),
         },
+        "gemini_tts_usage": _ve.get_gemini_tts_usage_summary(),
         "config": cfg,
     }
+
+
+@app.get("/api/system/tts-usage")
+def api_system_tts_usage():
+    import voice_engine as _ve
+    return _ve.get_gemini_tts_usage_summary()
 
 
 @app.get("/api/config")
