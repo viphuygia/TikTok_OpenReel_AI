@@ -96,6 +96,20 @@ GEMINI_TTS_ACCENT_STYLES: dict[str, str] = {
     "neutral": "Natural, clear, expressive Vietnamese conversational delivery.",
 }
 GEMINI_TTS_DEFAULT_ACCENT_STYLE = GEMINI_TTS_ACCENT_STYLES["south"]
+GEMINI_TTS_EMOTION_DIRECTIONS: dict[str, str] = {
+    "amused": "Playful amused tone with a light genuine chuckle, smiling comedic delivery",
+    "laugh": "Playful amused tone with a light genuine chuckle, smiling comedic delivery",
+    "chuckle": "Playful amused tone with a light genuine chuckle, smiling comedic delivery",
+    "sigh": "Playful exasperated sigh before speaking, warm teasing friend tone",
+    "throat_clear": "Brief subtle throat-clear before speaking with mock-serious comedic timing",
+    "whisper": "Hushed conspiratorial whisper, intimate gossipy tone",
+    "surprised": "Genuine surprised gasp and lively rising inflection",
+    "shocked": "Genuine surprised gasp and lively rising inflection",
+    "gasp": "Genuine surprised gasp and lively rising inflection",
+    "excited": "High-energy enthusiastic excitement, sparkling animated cadence",
+    "dramatic": "Mock-dramatic movie-trailer intensity with crisp comedic pauses",
+    "chill": "Warm relaxed laid-back storytelling tone",
+}
 
 
 def normalize_voice_accent(accent: str = "") -> str:
@@ -641,13 +655,15 @@ def _build_gemini_tts_style(style_hint: str = "", emotion: str = "", delivery: s
     elif g_low == "female":
         parts.append("Clear feminine FEMALE voice.")
     parts.append(GEMINI_TTS_ACCENT_STYLES[accent_key])
-    for raw in (style_hint, emotion, delivery):
+    emo_key = str(emotion or "").strip().lower()
+    emo_dir = GEMINI_TTS_EMOTION_DIRECTIONS.get(emo_key, emotion)
+    for raw in (style_hint, emo_dir, delivery):
         s = re.sub(r"\s+", " ", str(raw or "")).strip(" .,;:")
         if s:
             parts.append(s)
     combined = " ".join(parts)
-    if len(combined) > 300:
-        combined = combined[:300].rsplit(" ", 1)[0].strip()
+    if len(combined) > 320:
+        combined = combined[:320].rsplit(" ", 1)[0].strip()
     return combined
 
 
@@ -817,6 +833,26 @@ def synth_gemini_tts_wav(
             pass
         return None
 
+    def _is_true_rpd_exhaustion(resp: Any, ra_raw: float | None) -> bool:
+        """Return True ONLY on verified daily quota exhaustion (never on short RPM/TPM 429s)."""
+        if ra_raw is not None and ra_raw >= 600.0:
+            return True
+        try:
+            err_body = resp.json() or {}
+            for det in ((err_body.get("error") or {}).get("details") or []):
+                if not isinstance(det, dict):
+                    continue
+                for viol in (det.get("violations") or []):
+                    if not isinstance(viol, dict):
+                        continue
+                    qid = str(viol.get("quotaId") or "").lower()
+                    qmet = str(viol.get("quotaMetric") or "").lower()
+                    if "perday" in qid or "per_day" in qid or "perday" in qmet or "per_day" in qmet:
+                        return True
+        except Exception:
+            pass
+        return False
+
     for attempt in range(1, attempts + 1):
         suggested_wait: float | None = None
         last_exc: Exception | None = None
@@ -825,7 +861,7 @@ def synth_gemini_tts_wav(
         if not active_models:
             soonest = min(_GEMINI_TTS_MODEL_COOLDOWN_UNTIL.get(m, now_m) for m in model_candidates)
             if soonest > now_m + 120.0:
-                print(f"[Gemini TTS] All 4 Gemini TTS models in RPD cooldown ({int(soonest - now_m)}s left) -> fast fallback.", flush=True)
+                print(f"[Gemini TTS] All {len(model_candidates)} Gemini TTS models in RPD cooldown ({int(soonest - now_m)}s left) -> fast fallback.", flush=True)
                 return False
             active_models = list(model_candidates)
         for cand_model in active_models:
@@ -854,20 +890,14 @@ def synth_gemini_tts_wav(
                 if resp.status_code in (429, 500, 502, 503, 504):
                     if resp.status_code == 429:
                         ra_raw = _parse_retry_after_raw(resp)
-                        err_txt = ""
-                        try:
-                            err_txt = str(resp.json())
-                        except Exception:
-                            err_txt = ""
-                        if "PerDay" in err_txt or (ra_raw is not None and ra_raw > 120.0):
+                        if _is_true_rpd_exhaustion(resp, ra_raw):
                             cd_sec = min(3600.0, float(ra_raw) if ra_raw else 1200.0)
                             _GEMINI_TTS_MODEL_COOLDOWN_UNTIL[cand_model] = _t.monotonic() + cd_sec
                             print(f"[Gemini TTS] RPD exhausted ({cand_model}/{voice_name}) -> cooldown {int(cd_sec)}s, switching bucket...", flush=True)
                             last_exc = RuntimeError("HTTP 429 RPD")
                             continue
-                        if ra_raw is not None:
-                            ra_clamped = max(8.0, min(35.0, ra_raw))
-                            suggested_wait = ra_clamped if suggested_wait is None else min(suggested_wait, ra_clamped)
+                        ra_clamped = max(8.0, min(35.0, float(ra_raw) if ra_raw is not None else 15.0))
+                        suggested_wait = ra_clamped if suggested_wait is None else min(suggested_wait, ra_clamped)
                     print(f"[Gemini TTS] HTTP {resp.status_code} ({cand_model}/{voice_name}) -> rotating sibling...", flush=True)
                     last_exc = RuntimeError(f"HTTP {resp.status_code}")
                     continue

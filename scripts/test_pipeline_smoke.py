@@ -3888,6 +3888,127 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertEqual(batch_cnt, 2)
             self.assertEqual(blk_cnt, 10)  # Option A: 1 call per block, NOT 20 per sentence!
 
+    def test_v117_3_strict_rpd_cooldown_nonstop_density_and_fallback_badge(self):
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        import httpx
+        import voice_engine as _ve
+
+        class _RpmResp:
+            status_code = 429
+            headers = {}
+
+            def json(self):
+                return {
+                    "error": {
+                        "message": "Rate limit exceeded. See docs for PerDay vs RPM.",
+                        "details": [
+                            {
+                                "violations": [
+                                    {
+                                        "quotaId": "GenerateRequestsPerMinutePerProjectPerModel",
+                                        "quotaMetric": "generativelanguage.googleapis.com/generate_requests_per_minute",
+                                    }
+                                ]
+                            },
+                            {"retryDelay": "22s"},
+                        ],
+                    }
+                }
+
+        class _RpdResp:
+            status_code = 429
+            headers = {}
+
+            def json(self):
+                return {
+                    "error": {
+                        "details": [
+                            {
+                                "violations": [
+                                    {
+                                        "quotaId": "GenerateRequestsPerDayPerProjectPerModel",
+                                        "quotaMetric": "generativelanguage.googleapis.com/generate_requests_per_model_per_day",
+                                    }
+                                ]
+                            },
+                            {"retryDelay": "30000s"},
+                        ]
+                    }
+                }
+
+        # 1. RPM 429 mentioning "PerDay" in message text MUST NOT lock 3600s cooldown
+        cd_map: dict[str, float] = {}
+
+        class _RpmClient:
+            def __init__(self, *a, **kw):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def post(self, url, headers=None, json=None):
+                return _RpmResp()
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", Path(td)),
+                mock.patch.object(_ve, "_GEMINI_TTS_MODEL_COOLDOWN_UNTIL", cd_map),
+                mock.patch.object(_ve, "_GEMINI_TTS_MIN_GAP_SEC", 0.0),
+                mock.patch.object(_ve, "_GEMINI_TTS_LAST_NET_TS", 0.0),
+                mock.patch.object(httpx, "Client", _RpmClient),
+            ):
+                ok = _ve.synth_gemini_tts_wav(
+                    "Thử RPM ngắn", Path(td) / "rpm.wav", voice_name="Puck",
+                    api_key="DUMMY", model="gemini-3.8-flash-tts", retries=1,
+                )
+            self.assertFalse(ok)
+            self.assertEqual(cd_map, {})
+
+        # 2. True RPD violation MUST set cooldown
+        class _RpdClient:
+            def __init__(self, *a, **kw):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def post(self, url, headers=None, json=None):
+                return _RpdResp()
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", Path(td)),
+                mock.patch.object(_ve, "_GEMINI_TTS_MODEL_COOLDOWN_UNTIL", cd_map),
+                mock.patch.object(_ve, "_GEMINI_TTS_MIN_GAP_SEC", 0.0),
+                mock.patch.object(_ve, "_GEMINI_TTS_LAST_NET_TS", 0.0),
+                mock.patch.object(httpx, "Client", _RpdClient),
+            ):
+                _ve.synth_gemini_tts_wav(
+                    "Thử RPD thật", Path(td) / "rpd.wav", voice_name="Puck",
+                    api_key="DUMMY", model="gemini-3.8-flash-tts", retries=1,
+                )
+            self.assertIn("gemini-3.8-flash-tts", cd_map)
+            self.assertIn("gemini-3.8-flash-lite-tts", cd_map)
+
+        # 3. UI badge tokens present in index.html
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("Fallback Edge", html_src)
+        self.assertIn("m.voice_engine_counts.gemini", html_src)
+
+        # 4. v117.4 expressive vocal acting cues mapped cleanly for Gemini 3.8 speechMetadata.style
+        self.assertIn("chuckle", _ve._build_gemini_tts_style("Playful", emotion="amused", accent="south", gender="female").lower())
+        self.assertIn("sigh", _ve._build_gemini_tts_style("Playful", emotion="sigh", accent="south", gender="female").lower())
+        self.assertIn("throat-clear", _ve._build_gemini_tts_style("Playful", emotion="throat_clear", accent="south", gender="male").lower())
+        self.assertIn("whisper", _ve._build_gemini_tts_style("Playful", emotion="whisper", accent="south", gender="female").lower())
+
 
 if __name__ == "__main__":
     unittest.main()

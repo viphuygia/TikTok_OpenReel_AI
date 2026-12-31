@@ -20192,7 +20192,7 @@
           : `✨ Sticker trang trí: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}`) : '',
         Number.isInteger(m.speaker_pop_count) ? `🎙️ Điểm nhấn nhân vật: ${m.speaker_pop_count}` : '',
         m.expressive_voice_mode === 'vieneu' ? '🎭 Giọng cảm xúc: VieNeu-TTS' : '',
-        (m.voice_engine_counts && typeof m.voice_engine_counts === 'object') ? `🔊 Engine: VieNeu ${m.voice_engine_counts.vieneu || 0} · F5 ${m.voice_engine_counts.f5 || 0} · Edge ${m.voice_engine_counts.edge || 0}` : '',
+        (m.voice_engine_counts && typeof m.voice_engine_counts === 'object') ? `🔊 Engine: Gemini ${m.voice_engine_counts.gemini || 0} · VieNeu ${m.voice_engine_counts.vieneu || 0} · F5 ${m.voice_engine_counts.f5 || 0} · Edge ${m.voice_engine_counts.edge || 0}` : '',
         Number(m.director_stickers_count || 0) > 0 ? `🎬 Sticker AI Lottie: ${m.director_stickers_count}` : '',
         Number(m.director_pops_count || 0) > 0 ? `⚡ Chữ bay Kinetic: ${m.director_pops_count}` : '',
         Number(m.creative_fx_count || 0) > 0 ? `✨ FX sáng tạo (Chat/Meter/Giờ): ${m.creative_fx_count}` : '',
@@ -20672,7 +20672,7 @@
                       ${narrationCoverageLabel(o.render_meta?.narration_coverage) ? `<div class="text-[11px] text-zinc-300">${escapeHtml(narrationCoverageLabel(o.render_meta.narration_coverage))}</div>` : ''}
                   ${qualityGateSummaryText(o.render_meta?.quality_gate) ? `<div class="text-[10px] text-zinc-400" title="${escapeHtml((o.render_meta?.quality_gate?.warnings || []).join('\n'))}">${escapeHtml(qualityGateSummaryText(o.render_meta.quality_gate))}</div>` : ''}
                       <div class="flex items-center justify-between gap-1.5 text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-lg px-2 py-1">
-                        <span class="truncate">${o.render_meta ? `🎙️ ${escapeHtml(o.render_meta.voice_preset || '')} · 🎵 ${escapeHtml((o.render_meta.bgm_track || '').replace('bgm_', '').replace('.wav', ''))}` : 'Chưa có thông tin giọng và nhạc'}</span>
+                        <span class="truncate">${o.render_meta ? `🎙️ ${escapeHtml(o.render_meta.voice_preset || '')}${String(o.render_meta.voice_preset || '').startsWith('gemini_') && Number(o.render_meta.voice_engine_counts?.edge || 0) > 0 && Number(o.render_meta.voice_engine_counts?.gemini || 0) === 0 ? ' <span class="text-amber-300 font-semibold">⚠️ Fallback Edge</span>' : ''} · 🎵 ${escapeHtml((o.render_meta.bgm_track || '').replace('bgm_', '').replace('.wav', ''))}` : 'Chưa có thông tin giọng và nhạc'}</span>
                         <div class="flex items-center gap-2 shrink-0">
                           ${o.thumbnail_ready ? `<button type="button" onclick="triggerFileDownload('${escapeHtml(o.thumbnail_rel_path)}', '${escapeHtml(o.project_id)}')" class="text-amber-300 hover:text-amber-200 font-semibold">🖼️ Thumb</button>` : ''}
                           <button type="button" onclick="openOutputMetaModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="text-cyan-300 hover:text-cyan-200 font-semibold">📋 Cấu hình &amp; Copy</button>

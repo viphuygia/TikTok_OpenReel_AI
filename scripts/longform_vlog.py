@@ -4506,7 +4506,7 @@ def generate_longform_chapter_script(
     if eff_pacing == "chill":
         dlg_turns_target = max(4, min(7, int(round(avg_ch_dur / 13.0))))
     elif eff_pacing == "nonstop":
-        dlg_turns_target = max(10, min(14, int(round(avg_ch_dur / 5.0))))
+        dlg_turns_target = max(12, min(18, int(round(avg_ch_dur / 3.4))))
     elif eff_pacing in ("fast", "turbo"):
         dlg_turns_target = max(8, min(12, int(round(avg_ch_dur / 6.5))))
     else:
@@ -7740,6 +7740,20 @@ def build_longform_voice_and_srt(
                 "reaction": _resolve_emotion_prosody("neutral", last_disp)[0],
             }.get(blk_d.get("visual_highlight"), blk_emotion)
         block_emotion = _resolve_emotion_prosody(spoken_emotion, disp_txt)[0]
+        # v117.4: Promote inline vocal cues ([cười], [thở dài], [hắng giọng], [thì thầm], [ngạc nhiên]) for Gemini 3.8 speechMetadata.style
+        _inline_cue_map = (
+            (r"\[(?:cười|cuoi|chuckle|laugh|cười khẽ|cười nhẹ)\]", "amused", True),
+            (r"\[(?:thở dài|tho dai|sigh)\]", "sigh", False),
+            (r"\[(?:hắng giọng|hang giong|tằng hắng|tang hang|clears? throat)\]", "throat_clear", True),
+            (r"\[(?:thì thầm|thi tham|whisper)\]", "whisper", False),
+            (r"\[(?:ngạc nhiên|ngac nhien|gasp|há hốc)\]", "surprised", False),
+        )
+        for _pat, _cue_emo, _skip_serious in _inline_cue_map:
+            if _skip_serious and _is_serious_voice_ctx:
+                continue
+            if re.search(_pat, disp_txt, flags=re.IGNORECASE):
+                block_emotion = _cue_emo
+                break
         block_delivery = delivery
         if ch_idx_i == 0 or (ch_idx_i == 1 and bi_i == 1):
             if block_delivery == "normal":
@@ -7841,8 +7855,17 @@ def build_longform_voice_and_srt(
                     _batch_seq += 1
                     b_wav = tmp_p / f"gbatch_s{slot_i}_{_batch_seq}.wav"
                     joined_txt = "\n\n...\n\n".join(x["text"] for x in ch_items)
+                    _has_expr_cue = any(
+                        str(x.get("emotion") or "").lower() in ("amused", "sigh", "throat_clear", "whisper", "surprised", "excited", "dramatic")
+                        for x in ch_items
+                    )
+                    _expr_hint = (
+                        " Use expressive comedic vocal acting with natural light chuckles, playful sighs, and lively shifts where appropriate."
+                        if (_has_expr_cue and not _is_serious_voice_ctx)
+                        else ""
+                    )
                     b_style = (
-                        f"{g_style}. Read each separated paragraph clearly with a crisp 1.0-second silent pause between paragraphs."
+                        f"{g_style}. Read each separated paragraph clearly with a crisp 1.0-second silent pause between paragraphs.{_expr_hint}"
                     ).strip(". ")
                     if callable(progress_cb):
                         try:
@@ -8421,7 +8444,8 @@ def build_longform_voice_and_srt(
                                 target_ratio = even_ratio
                             anchor_t = win_st + target_ratio * ch_span
                             if b_idx_c == 0 and ch_idx not in (0, 999):
-                                anchor_t = min(anchor_t, win_st + min(1.8, 0.08 * ch_span))
+                                _first_cap = 0.45 if pacing_preset == "nonstop" else min(1.8, 0.08 * ch_span)
+                                anchor_t = min(anchor_t, win_st + _first_cap)
                         desired_t = min(latest_start, max(win_st, anchor_t))
                     _cur_t = max(_cur_t, desired_t)
                     if speech_tl_windows and ch_idx not in (0, 999):
@@ -8445,6 +8469,8 @@ def build_longform_voice_and_srt(
                 _out_base.append((int(b_info.get("line") or 0), _cur_t, copy_len / float(sr)))
                 _, _, _, _, _emo_turn_gap = _resolve_emotion_prosody(str(b_info.get("emotion") or "neutral"))
                 _turn_gap_tail = _emo_turn_gap if dmode in ("dialogue", "ai_auto") else max(0.40, _emo_turn_gap)
+                if pacing_preset == "nonstop":
+                    _turn_gap_tail = min(_turn_gap_tail, 0.25)
                 if _gap_scale < 1.0:
                     _turn_gap_tail = max(0.06, _turn_gap_tail * _gap_scale)
                 _next_blk = ch_blocks[b_idx_c + 1] if (b_idx_c + 1 < len(ch_blocks)) else None
