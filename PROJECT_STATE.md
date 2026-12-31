@@ -1,5 +1,22 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
+## Gemini API TTS-Only, Virtual 3D Character & Edge-TTS Hardening (`v111`–`v114` · 31/12/2026)
+
+- **`v114` (`ac1fec7` — Gemini API chỉ dùng TTS + 8 giọng Việt đa nhân vật):**
+  - `scripts/voice_engine.py`: thêm `GEMINI_TTS_DEFAULT_MODEL` (`gemini-2.5-flash-preview-tts`), `GEMINI_TTS_ALLOWED_MODELS`, `GEMINI_TTS_VOICE_CATALOG` (4 nữ: `Kore`, `Aoede`, `Leda`, `Zephyr`; 4 nam: `Puck`, `Fenrir`, `Charon`, `Orus`), `get_gemini_tts_config()` tách biệt 100% (chỉ đọc `gemini_tts_api_key` / `GEMINI_TTS_API_KEY`, bỏ qua `gemini_api_key`), `synth_gemini_tts_wav()` (cache WAV SHA-1, header `x-goog-api-key`, decode PCM L16 24kHz mono, retry backoff), hỗ trợ cả clip ngắn (`--tts-engine gemini_tts`). `list_free_voice_catalog()` trả 10 giọng (2 Edge + 8 Gemini, 0 F5/Piper).
+  - `scripts/longform_vlog.py`: nối `s_engine == "gemini_tts"` vào `_synth_one_sentence()`; lỗi/thiếu key chỉ fallback Edge-TTS cùng giới (không rơi về F5/Piper).
+  - `scripts/webapp/app.py`: thêm `gemini_tts_api_key` & `gemini_tts_model` (che key ở `get_public_config()`), thêm `POST /api/ai/test-gemini-tts`.
+  - `scripts/webapp/static/index.html`: thêm mục `<details id="ai-gemini-tts-settings">` trong `#ai-settings-modal` (ô nhập key, chọn model, kiểm tra giọng, xóa key, làm mới `loadVoiceCatalog()` khi lưu).
+- **`v113.1` (`f0b31d2` — Vá ổn định Edge-TTS 7.4.3):**
+  - Nâng `edge-tts` lên `7.4.3`, thêm kết nối IPv4 (`TCPConnector(family=socket.AF_INET)` đóng sạch sau mỗi lượt), `max_retries=2`, `retry_delay=1.5`, cache WAV bền vững `tiktok_openreel_edge_tts_cache` (tối đa 600 file) và backoff chống `ConnectionClosedBeforeAudio`.
+- **`v113` (`e63ba47` — Nhân vật ảo 3D cách điệu + sửa chồng lấn AE/PhotoCard/Subtitle):**
+  - Thay cặp chân dung thật bằng 2 model 3D idol cách điệu (`virtual_girl_3d.jpg`, `virtual_boy_3d.jpg`) trong `scripts/webapp/static/face_models/`.
+  - `scripts/face_swap_3d.py`: shader da sứ `_apply_virtual_character_shader()` bảo vệ vùng mắt/lông mi/mày (`eye_protect`), giảm `_soft_color_match` còn `0.28`.
+  - `scripts/longform_vlog.py`: `_ae_blocked` tính trước `_pc_reserved ±0.30s` tránh Photo Card đè mặt trong AE Popout; tăng `ui_v` cho `VlogSubjectPopout` (`10`) & `VlogAeFilmFreeze` (`3`), đẩy dải pill `headBlocksTop` lên `bottom: '27%'` ở 9:16.
+- **`v112` (`1f310b8`):** Tắt mặc định `VlogAe3DPropBadge` trong vlog dài (`enable_3d_props=False`).
+- **`v111` / `v111.1` (`b34b1d0`, `41814f1`):** Khôi phục engine `inswapper_128` bám biểu cảm 3D (có guard góc nghiêng `yaw_asym > 0.72`), giữ khóa giọng `v109` & giao diện `v110`.
+- **Kiểm chứng:** `101/101` smoke tests PASS, `tsc --noEmit` exit `0`, `INLINE JS CHECK (3 blocks): OK`, `v112` YEP (`16:9` + `9:16` 4K, A/V `0.004s`) & `v113.1` Trà Vinh (`9:16` 4K, 32 cảnh `balanced`, A/V `0.006s`, `0` fallback F5).
+
 ## Obsidian Pro-Studio UI, Nano Banana 3, Avatar Mask & Khóa 2 Giọng Edge-TTS (`v108`–`v110` · 30/12/2026)
 
 - **`v110` (`Obsidian Pro-Studio UI + Nano Banana 3`):**
