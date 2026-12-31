@@ -1,8 +1,13 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.1` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.4` · 01/01/2027)
 
-- **`v117.1` (Gemini TTS Batch-by-Speaker Option B + Block-Level Fallback Option A + Tier-1 Rate):**
+- **`v117.3` + `v117.4` (Chặn khóa cooldown RPD oan, `nonstop` dày hơn, nhãn Fallback Edge & Diễn xuất cảm xúc Gemini 3.8):**
+  - `scripts/voice_engine.py`: thêm `_is_true_rpd_exhaustion()` kiểm tra chính xác `details[].violations[].quotaId`/`quotaMetric` chứa `perday`/`per_day` hoặc `retryDelay >= 600s` (không khóa oan 3600s khi 429 RPM/TPM ngắn); thêm `GEMINI_TTS_EMOTION_DIRECTIONS` (`amused`/`laugh`/`chuckle`, `sigh`, `throat_clear`, `whisper`, `surprised`/`gasp`, `excited`, `dramatic`, `chill`) nối vào `speechMetadata.style` (nâng cap `320` ký tự, 0 lọt prompt).
+  - `scripts/longform_vlog.py`: nâng `nonstop` `dlg_turns_target` (`round(avg_ch_dur / 3.4)`, `12–18` lượt/chương), ghim câu đầu chương 1+ tối đa `win_st + 0.45s` và nén khoảng nghỉ giữa lượt `<= 0.25s`; bóc thẻ `[cười]`, `[thở dài]`, `[hắng giọng]`, `[thì thầm]`, `[ngạc nhiên]` vào `block_emotion` cho Gemini 3.8 (kể cả gợi ý diễn xuất ở `b_style` của Option B batch).
+  - `scripts/webapp/static/index.html`: hiển thị `Gemini X` trong dòng `🔊 Engine:` và badge vàng `⚠️ Fallback Edge` trên thẻ video nếu chọn `gemini_*` nhưng rơi 100% về Edge-TTS.
+- **`v117.2` (`4399fff`):** Loại bỏ hoàn toàn `gemini-3.1-flash-tts-preview` khỏi `GEMINI_TTS_ALLOWED_MODELS`, `_GEMINI_TTS_FAILOVER_MODELS` và dropdown khi có `gemini-3.8*` — khóa cứng 100% dòng `3.8-flash-tts` → `3.8-flash-lite-tts`.
+- **`v117.1` (`69a9462`, `199a036` — Gemini TTS Batch-by-Speaker Option B + Block-Level Fallback Option A + Tier-1 Rate):**
   - `scripts/voice_engine.py`: giảm `_GEMINI_TTS_MIN_GAP_SEC` từ `4.5s → 1.5s` cho Tier 1; thêm `extra_pause_sec` vào `synth_gemini_tts_wav()` (tránh reject duration guard khi batch có nghỉ đoạn); thêm `write_gemini_tts_cache_pcm()` ghi cache đĩa từng lượt `gtts-v5`.
   - `scripts/longform_vlog.py`: thêm `_split_batch_pcm_by_silence()` (Dynamic Programming trên thung lũng im lặng RMS + khóa kiểm tra tốc độ đọc & tỷ lệ thời lượng từng lượt); tiền tổng hợp **tối đa 6 lượt / 135 từ mỗi nhân vật trong 1 API call** (`"\n\n...\n\n"`), tự fail-soft về **Option A** (gọi theo cả `narration_block`, không xé lẻ từng câu) khi ranh giới không sạch; lưu cache riêng từng lượt để sửa 1 câu không tốn lại cả lô.
   - **Kiểm chứng:** live test 6 lượt thật `Leda` (`2026_yep_opswat`, 106 từ, 12 câu) → **1 API call / 13.01s**, cắt đúng 6/6 lượt (`Faster-Whisper small` + nghe thử trực tiếp `slice_1.wav`/`slice_6.wav`: 0 lọt tiếng, 0 mất chữ, giọng Sài Gòn tự nhiên); `104/104` `test_pipeline_smoke.py` OK, `13/13` `test_mcp_v2.py` OK.
