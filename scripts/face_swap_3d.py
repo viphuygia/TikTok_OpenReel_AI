@@ -368,21 +368,21 @@ def _apply_dreamy_doll_beauty(bgr: np.ndarray, cv2: Any) -> np.ndarray:
 
 
 def _apply_virtual_character_shader(swapped_bgr: np.ndarray, cv2: Any) -> np.ndarray:
-    """Give swapped face an unmistakable stylized 3D virtual-idol matte-porcelain finish.
-    Uses a skin-only mask (excluding dark eyes/brows/lashes/lips) so bilateral smoothing creates
-    flawless porcelain 3D skin while keeping crisp iris sparkle, eyelashes, and mouth detail!
+    """Give swapped face an unmistakable stylized TikTok 3D Doll matte-porcelain finish (v115C).
+    Operates purely in 128x128 canonical ArcFace space — zero jaw warping, zero painted eye dots,
+    zero asymmetric blink artifacts! Keeps crisp natural iris sparkle & eyelashes while adding silky
+    porcelain skin, soft rosy-peach cheekbone blush, and subtle satin rose-pink lip warmth.
     """
     try:
-        # 1. Gentle single bilateral pass for porcelain skin without crushing dark eye detail
-        smooth = cv2.bilateralFilter(swapped_bgr, 5, 22, 22)
-        # 2. Protect dark features (eyes, irises, eyelashes, eyebrows) & lip contours via luminance+saturation mask
+        sh, sw = swapped_bgr.shape[:2]
+        # 1. Silky matte-porcelain skin smoothing (bilateral 5, 28, 28) strictly on skin pixels
+        smooth = cv2.bilateralFilter(swapped_bgr, 5, 28, 28)
         hsv = cv2.cvtColor(swapped_bgr, cv2.COLOR_BGR2HSV).astype(np.float32)
         val = hsv[:, :, 2]
         sat = hsv[:, :, 1]
         # Blend weight: 1.0 on bright/mid skin, 0.0 on dark eyes/brows/lashes & vivid lips
         skin_w = np.clip((val - 68.0) / 55.0, 0.0, 1.0) * np.clip((130.0 - sat) / 60.0, 0.0, 1.0)
-        # Also keep center eye-band sharper so iris catchlights remain 100% crisp
-        sh, sw = swapped_bgr.shape[:2]
+        # Keep center eye-band sharper so iris catchlights & natural blinks stay 100% crisp
         yy = np.linspace(0.0, 1.0, sh, dtype=np.float32)[:, None]
         eye_protect = np.exp(-((yy - 0.42) / 0.10) ** 2)
         skin_w = np.clip(skin_w * (1.0 - 0.72 * eye_protect), 0.0, 1.0)
@@ -390,11 +390,31 @@ def _apply_virtual_character_shader(swapped_bgr: np.ndarray, cv2: Any) -> np.nda
 
         # Crisp unsharp detail on eyes/lips/brows, silky porcelain on cheeks/forehead/chin
         crisp = cv2.addWeighted(swapped_bgr, 1.28, cv2.GaussianBlur(swapped_bgr, (0, 0), 0.8), -0.28, 0)
-        blended = smooth.astype(np.float32) * skin_w3 + crisp.astype(np.float32) * (1.0 - skin_w3)
-        out_u8 = np.clip(blended, 0, 255).astype(np.uint8)
+        out_f = smooth.astype(np.float32) * skin_w3 + crisp.astype(np.float32) * (1.0 - skin_w3)
 
+        # 2. Gentle rosy-peach TikTok cheekbone blush at canonical cheeks (34, 72) & (94, 72)
+        gy, gx = np.mgrid[0:sh, 0:sw].astype(np.float32)
+        sx = sw / 128.0
+        sy = sh / 128.0
+        sig2 = 2.0 * ((13.0 * sx) ** 2)
+        blush_l = np.exp(-(((gx - 34.0 * sx) ** 2 + (gy - 72.0 * sy) ** 2) / max(1.0, sig2)))
+        blush_r = np.exp(-(((gx - 94.0 * sx) ** 2 + (gy - 72.0 * sy) ** 2) / max(1.0, sig2)))
+        blush_m = (np.maximum(blush_l, blush_r) * skin_w3[:, :, 0] * 0.18)[:, :, None]
+        peach_bgr = np.array([150.0, 144.0, 236.0], dtype=np.float32)[None, None, :]
+        out_f = out_f * (1.0 - blush_m) + (out_f * 0.40 + peach_bgr * 0.60) * blush_m
+
+        # 3. Subtle satin rose-pink lip warmth around canonical mouth (64, 94), rx=18, ry=9
+        mouth_d2 = ((gx - 64.0 * sx) / max(1.0, 18.0 * sx)) ** 2 + ((gy - 94.0 * sy) / max(1.0, 9.0 * sy)) ** 2
+        mouth_roi = np.exp(-1.4 * mouth_d2)
+        # Gate strictly to mid-luminance lip pixels so dark inner mouth & bright teeth remain natural
+        lip_gate = np.clip((val - 62.0) / 38.0, 0.0, 1.0) * np.clip((195.0 - val) / 45.0, 0.0, 1.0)
+        lip_m = (cv2.GaussianBlur(mouth_roi * lip_gate, (5, 5), 0) * 0.16)[:, :, None]
+        rose_bgr = np.array([132.0, 108.0, 224.0], dtype=np.float32)[None, None, :]
+        out_f = out_f * (1.0 - lip_m) + rose_bgr * lip_m
+
+        out_u8 = np.clip(out_f, 0, 255).astype(np.uint8)
         lab = cv2.cvtColor(out_u8, cv2.COLOR_BGR2LAB).astype(np.float32)
-        lab[:, :, 0] = np.clip(lab[:, :, 0] + 4.0, 0.0, 255.0)
+        lab[:, :, 0] = np.clip(lab[:, :, 0] + 4.5, 0.0, 255.0)
         lab[:, :, 1] = np.clip(lab[:, :, 1] + 2.5, 0.0, 255.0)
         return cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2BGR)
     except Exception:
