@@ -1,8 +1,13 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.4` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.5` · 01/01/2027)
 
-- **`v117.3` + `v117.4` (Chặn khóa cooldown RPD oan, `nonstop` dày hơn, nhãn Fallback Edge & Diễn xuất cảm xúc Gemini 3.8):**
+- **`v117.5` (Bộ đếm lượt gọi Gemini TTS bền vững + Pill `🎙️ Gemini TTS` trên thanh trạng thái):**
+  - `scripts/voice_engine.py`: lưu `04_workspace/gemini_tts_usage.json` theo ngày Pacific Time (`UTC-8`, khớp lịch reset RPD Google ~14h–15h VN), tự đếm `api_calls`, `cache_hits`, `batch_saved`, `rpd_exhausted_until` (hợp nhất với cooldown trong RAM); `get_gemini_tts_usage_summary()` không bao giờ lộ key.
+  - `scripts/longform_vlog.py`: ghi `batch_saved` khi Option B batch thành công.
+  - `scripts/webapp/app.py`: gắn `gemini_tts_usage` vào `GET /api/overview` và thêm endpoint nhẹ `GET /api/system/tts-usage`.
+  - `scripts/webapp/static/index.html`: thêm pill `#badge-gemini-tts` (`🎙️ Gemini TTS · X/200`) trong `#system-status-bar` + popup chi tiết `#gemini-tts-usage-modal` (từng model `3.8-flash-tts`/`3.8-flash-lite-tts`, cache hit, batch tiết kiệm, tự poll 30s).
+- **`v117.3` + `v117.4` (`2b2f4ca`, `63fd271`):**
   - `scripts/voice_engine.py`: thêm `_is_true_rpd_exhaustion()` kiểm tra chính xác `details[].violations[].quotaId`/`quotaMetric` chứa `perday`/`per_day` hoặc `retryDelay >= 600s` (không khóa oan 3600s khi 429 RPM/TPM ngắn); thêm `GEMINI_TTS_EMOTION_DIRECTIONS` (`amused`/`laugh`/`chuckle`, `sigh`, `throat_clear`, `whisper`, `surprised`/`gasp`, `excited`, `dramatic`, `chill`) nối vào `speechMetadata.style` (nâng cap `320` ký tự, 0 lọt prompt).
   - `scripts/longform_vlog.py`: nâng `nonstop` `dlg_turns_target` (`round(avg_ch_dur / 3.4)`, `12–18` lượt/chương), ghim câu đầu chương 1+ tối đa `win_st + 0.45s` và nén khoảng nghỉ giữa lượt `<= 0.25s`; bóc thẻ `[cười]`, `[thở dài]`, `[hắng giọng]`, `[thì thầm]`, `[ngạc nhiên]` vào `block_emotion` cho Gemini 3.8 (kể cả gợi ý diễn xuất ở `b_style` của Option B batch).
   - `scripts/webapp/static/index.html`: hiển thị `Gemini X` trong dòng `🔊 Engine:` và badge vàng `⚠️ Fallback Edge` trên thẻ video nếu chọn `gemini_*` nhưng rơi 100% về Edge-TTS.
