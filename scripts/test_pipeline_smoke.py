@@ -3380,6 +3380,9 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertNotIn("DUMMY_TTS_KEY", calls[0][0])
             self.assertEqual(calls[0][1].get("x-goog-api-key"), "DUMMY_TTS_KEY")
             self.assertEqual(calls[0][2]["contents"][0]["parts"][0]["text"], "Xin chào")
+            sm = calls[0][2]["contents"][0]["parts"][0].get("speechMetadata") or {}
+            self.assertIn("Southern Vietnamese", sm.get("style", ""))
+            self.assertIn("Saigon", sm.get("style", ""))
             with wave.open(str(out1), "rb") as wf:
                 self.assertEqual(wf.getframerate(), 24000)
                 self.assertEqual(wf.getnchannels(), 1)
@@ -3398,8 +3401,9 @@ class PipelineSmokeTests(unittest.TestCase):
             def __exit__(self, *a):
                 return False
             def post(self, url, headers=None, json=None):
-                fo_calls.append((url, json["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"]))
-                if "gemini-3.8-flash-tts:" in url:
+                part0 = json["contents"][0]["parts"][0]
+                fo_calls.append((url, json["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "speechMetadata" in part0))
+                if "gemini-3.8-flash-tts:" in url or "gemini-3.8-flash-lite-tts:" in url:
                     return resp_429
                 return fake_resp
         with tempfile.TemporaryDirectory() as td:
@@ -3413,11 +3417,16 @@ class PipelineSmokeTests(unittest.TestCase):
             ):
                 ok_fo = _ve.synth_gemini_tts_wav("Xin chào failover", out_fo, voice_name="Puck", api_key="DUMMY_TTS_KEY", model="gemini-3.8-flash-tts", retries=1)
             self.assertTrue(ok_fo)
-            self.assertEqual(len(fo_calls), 2)
+            self.assertEqual(len(fo_calls), 3)
             self.assertIn("gemini-3.8-flash-tts:", fo_calls[0][0])
+            self.assertTrue(fo_calls[0][2])
             self.assertIn("gemini-3.8-flash-lite-tts:", fo_calls[1][0])
+            self.assertTrue(fo_calls[1][2])
+            self.assertIn("gemini-3.1-flash-tts-preview:", fo_calls[2][0])
+            self.assertFalse(fo_calls[2][2])  # non-3.8 failover omits speechMetadata
             self.assertEqual(fo_calls[0][1], "Puck")
             self.assertEqual(fo_calls[1][1], "Puck")
+            self.assertEqual(fo_calls[2][1], "Puck")
 
         # 2c. RPD cooldown skips exhausted model immediately on subsequent call & uses English instruction
         rpd_calls = []

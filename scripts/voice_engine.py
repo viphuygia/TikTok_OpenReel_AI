@@ -80,6 +80,10 @@ VOCAL_EQ_FILTERS: dict[str, str] = {
 }
 
 GEMINI_TTS_DEFAULT_MODEL = "gemini-3.8-flash-tts"
+GEMINI_TTS_DEFAULT_ACCENT_STYLE = (
+    "Warm, natural Southern Vietnamese (Saigon / Ho Chi Minh City) accent, "
+    "friendly, clear, and expressive conversational delivery."
+)
 GEMINI_TTS_ALLOWED_MODELS = (
     "gemini-3.8-flash-tts",
     "gemini-3.8-flash-lite-tts",
@@ -101,11 +105,11 @@ _GEMINI_TTS_MIN_GAP_SEC = 4.5
 GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     {
         "id": "gemini_kore_nu_lanh",
-        "label": "✨ Kore (Nữ · Sắc sảo, Tự nhiên)",
+        "label": "✨ Kore (Nữ · Miền Nam · Sắc sảo)",
         "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
         "tts_engine": "gemini_tts",
         "gemini_voice": "Kore",
-        "gemini_style": "Nói tiếng Việt tự nhiên, sắc sảo, nhịp gọn như người kể chuyện đời thường",
+        "gemini_style": "Sharp, witty, natural storyteller pace",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -114,11 +118,11 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_aoede_nu_diu",
-        "label": "✨ Aoede (Nữ · Ấm áp, Dịu dàng)",
+        "label": "✨ Aoede (Nữ · Miền Nam · Ấm áp)",
         "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
         "tts_engine": "gemini_tts",
         "gemini_voice": "Aoede",
-        "gemini_style": "Nói tiếng Việt ấm áp, nhẹ nhàng, thân thiện như chia sẻ với bạn thân",
+        "gemini_style": "Warm, gentle, friendly close-friend tone",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -127,11 +131,11 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_leda_nu_hai",
-        "label": "✨ Leda (Nữ · Tươi tắn, Lém lỉnh)",
+        "label": "✨ Leda (Nữ · Miền Nam · Tươi tắn)",
         "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
         "tts_engine": "gemini_tts",
         "gemini_voice": "Leda",
-        "gemini_style": "Nói tiếng Việt vui tươi, trẻ trung, biểu cảm hài hước tự nhiên kiểu vlog",
+        "gemini_style": "Playful, cheerful, lively vlog energy",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -140,11 +144,11 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_zephyr_nu_sang",
-        "label": "✨ Zephyr (Nữ · Sáng rõ, Năng động)",
+        "label": "✨ Zephyr (Nữ · Miền Nam · Năng động)",
         "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
         "tts_engine": "gemini_tts",
         "gemini_voice": "Zephyr",
-        "gemini_style": "Nói tiếng Việt sáng rõ, năng động, bắt nhịp nhanh kiểu review hiện đại",
+        "gemini_style": "Bright, crisp, energetic modern review pace",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -153,11 +157,11 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_puck_nam_hai",
-        "label": "✨ Puck (Nam · Lầy, Tung hứng)",
+        "label": "✨ Puck (Nam · Miền Nam · Lầy hài)",
         "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
         "tts_engine": "gemini_tts",
         "gemini_voice": "Puck",
-        "gemini_style": "Nói tiếng Việt lém lỉnh, hài hước tự nhiên như cậu em hay cà khịa nhẹ",
+        "gemini_style": "Witty, cheeky, comedic banter",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -166,11 +170,11 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_fenrir_nam_tram",
-        "label": "✨ Fenrir (Nam · Trầm, Mặt lạnh)",
+        "label": "✨ Fenrir (Nam · Miền Nam · Trầm lạnh)",
         "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
         "tts_engine": "gemini_tts",
         "gemini_voice": "Fenrir",
-        "gemini_style": "Nói tiếng Việt trầm ấm, điềm tĩnh, kiểu hài mặt lạnh thả câu chốt",
+        "gemini_style": "Deep, calm, deadpan comedic timing",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -179,11 +183,11 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_charon_nam_ke",
-        "label": "✨ Charon (Nam · Chững chạc, Kể chuyện)",
+        "label": "✨ Charon (Nam · Miền Nam · Chững chạc)",
         "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
         "tts_engine": "gemini_tts",
         "gemini_voice": "Charon",
-        "gemini_style": "Nói tiếng Việt chững chạc, rõ chữ, dẫn chuyện cuốn hút và tự nhiên",
+        "gemini_style": "Steady, mature, engaging narrator delivery",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -192,11 +196,11 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "gemini_orus_nam_soi",
-        "label": "✨ Orus (Nam · Dứt khoát, Cà khịa)",
+        "label": "✨ Orus (Nam · Miền Nam · Cà khịa)",
         "group": "✨ Giọng Gemini AI (Đa nhân vật · Cảm xúc)",
         "tts_engine": "gemini_tts",
         "gemini_voice": "Orus",
-        "gemini_style": "Nói tiếng Việt dứt khoát, sắc bén, hay bắt bẻ duyên dáng không quá trớn",
+        "gemini_style": "Confident, punchy, light teasing",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -310,10 +314,25 @@ def get_gemini_tts_config(config_path: Path | None = None) -> dict[str, Any]:
     return {"api_key": api_key, "model": model, "ready": bool(api_key)}
 
 
+def _build_gemini_tts_style(style_hint: str = "", emotion: str = "", delivery: str = "") -> str:
+    """Build concise speechMetadata.style combining Southern Vietnamese accent + preset/turn cues."""
+    parts = [GEMINI_TTS_DEFAULT_ACCENT_STYLE]
+    for raw in (style_hint, emotion, delivery):
+        s = re.sub(r"\s+", " ", str(raw or "")).strip(" .,;:")
+        if s:
+            parts.append(s)
+    combined = " ".join(parts)
+    if len(combined) > 260:
+        combined = combined[:260].rsplit(" ", 1)[0].strip()
+    return combined
+
+
 def _gemini_tts_cache_path(text: str, voice_name: str, model: str, style_txt: str = "") -> Path:
     import hashlib
 
-    key = hashlib.sha1(f"gtts-v2|{model}|{voice_name}|{(text or '').strip()}".encode("utf-8")).hexdigest()
+    key = hashlib.sha1(
+        f"gtts-v3|{model}|{voice_name}|{(style_txt or '').strip()}|{(text or '').strip()}".encode("utf-8")
+    ).hexdigest()
     return GEMINI_TTS_CACHE_DIR / f"{key}.wav"
 
 
@@ -360,10 +379,11 @@ def synth_gemini_tts_wav(
         print("[Gemini TTS] Chưa cấu hình gemini_tts_api_key -> không thể gọi Gemini TTS.", flush=True)
         return False
 
-    # v114.5: Send PURE spoken text only — never mix style prose into parts[0].text (Gemini TTS reads it aloud).
+    # v114.6: Keep parts[0].text 100% pure spoken text; pass Southern Vietnamese accent via speechMetadata.style (3.8 only).
     prompt = clean_text
+    eff_style = _build_gemini_tts_style(style_hint=style_hint, emotion=emotion, delivery=delivery)
 
-    cached_p = _gemini_tts_cache_path(clean_text, voice_name, eff_model)
+    cached_p = _gemini_tts_cache_path(clean_text, voice_name, eff_model, eff_style)
     try:
         if cached_p.exists() and cached_p.stat().st_size > 1000:
             out_wav.parent.mkdir(parents=True, exist_ok=True)
@@ -373,15 +393,12 @@ def synth_gemini_tts_wav(
     except Exception:
         pass
 
-    payload = {
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "responseModalities": ["AUDIO"],
-            "speechConfig": {
-                "voiceConfig": {
-                    "prebuiltVoiceConfig": {"voiceName": str(voice_name or "Kore")}
-                }
-            },
+    base_gen_cfg = {
+        "responseModalities": ["AUDIO"],
+        "speechConfig": {
+            "voiceConfig": {
+                "prebuiltVoiceConfig": {"voiceName": str(voice_name or "Kore")}
+            }
         },
     }
     headers = {"Content-Type": "application/json", "x-goog-api-key": eff_key}
@@ -420,6 +437,13 @@ def synth_gemini_tts_wav(
             active_models = list(model_candidates)
         for cand_model in active_models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand_model}:generateContent"
+            part_obj: dict[str, Any] = {"text": prompt}
+            if cand_model.lower().startswith("gemini-3.8") and eff_style:
+                part_obj["speechMetadata"] = {"style": eff_style}
+            payload = {
+                "contents": [{"role": "user", "parts": [part_obj]}],
+                "generationConfig": base_gen_cfg,
+            }
             try:
                 elapsed = _t.monotonic() - _GEMINI_TTS_LAST_NET_TS
                 if _GEMINI_TTS_LAST_NET_TS > 0.0 and elapsed < _GEMINI_TTS_MIN_GAP_SEC:
