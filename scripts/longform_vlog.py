@@ -6362,6 +6362,174 @@ def _trim_pcm_silence(pcm: np.ndarray, sample_rate: int, thresh: float = 0.008) 
     return trimmed
 
 
+def _split_batch_pcm_by_silence(
+    pcm: np.ndarray,
+    sample_rate: int,
+    texts: list[str],
+) -> list[np.ndarray] | None:
+    """Split a multi-block Gemini TTS waveform into K exact slices using DP over silence valleys.
+
+    Returns None on any ambiguity or duration/rate mismatch so callers fail-soft to Option A.
+    """
+    arr = np.asarray(pcm, dtype=np.float32).reshape(-1)
+    k = len(texts)
+    if k == 0 or arr.size < int(sample_rate * 0.25):
+        return None
+    if k == 1:
+        one = _trim_pcm_silence(arr, sample_rate)
+        return [one] if one.size >= int(sample_rate * 0.20) else None
+
+    sr = int(sample_rate)
+    hop = max(1, int(round(sr * 0.010)))   # 10ms hop
+    win = max(hop, int(round(sr * 0.025)))  # 25ms RMS window
+    n_frames = (arr.size - win) // hop + 1
+    if n_frames < k * 20:
+        return None
+    sq = arr.astype(np.float64) ** 2
+    cs = np.concatenate(([0.0], np.cumsum(sq)))
+    starts = np.arange(n_frames) * hop
+    rms = np.sqrt(np.maximum(0.0, (cs[starts + win] - cs[starts]) / float(win)))
+    p95 = float(np.percentile(rms, 95))
+    if p95 < 1e-4:
+        return None
+
+    speech_thr = max(0.007, 0.055 * p95)
+    sp_idx = np.where(rms >= speech_thr)[0]
+    if sp_idx.size < k * 10:
+        return None
+    st_f = int(sp_idx[0])
+    en_f = int(sp_idx[-1])
+    total_sp_f = max(1, en_f - st_f)
+
+    def _find_valleys(thr: float, min_frames: int) -> list[tuple[int, int, float]]:
+        low = rms[st_f : en_f + 1] < thr
+        valleys: list[tuple[int, int, float]] = []
+        i = 0
+        n = low.size
+        while i < n:
+            if not low[i]:
+                i += 1
+                continue
+            j = i
+            while j < n and low[j]:
+                j += 1
+            if i > 0 and j < n and (j - i) >= min_frames:
+                mid_f = st_f + (i + j) // 2
+                dur_s = (j - i) * hop / float(sr)
+                valleys.append((mid_f, j - i, dur_s))
+            i = j
+        return valleys
+
+    # Primary strict search: clear inter-paragraph silence >= 220ms
+    cands = _find_valleys(speech_thr, 22)
+    if len(cands) < k - 1:
+        # Secondary search: slight room tone / shorter breath >= 140ms
+        cands = _find_valleys(max(0.014, 0.10 * p95), 14)
+    if len(cands) < k - 1:
+        return None
+
+    # Weights by non-whitespace character length (better proxy than word count for Vietnamese syllables)
+    weights_raw = [max(1.0, float(len(re.sub(r"\s+", "", t)))) for t in texts]
+    w_sum = sum(weights_raw)
+    weights = [w / w_sum for w in weights_raw]
+    cum_w: list[float] = []
+    acc = 0.0
+    for w in weights[:-1]:
+        acc += w
+        cum_w.append(acc)
+    exp_f = [st_f + cw * total_sp_f for cw in cum_w]
+
+    # Dynamic programming: choose strictly increasing indices c_idx[0] < ... < c_idx[k-2]
+    m_c = len(cands)
+    need = k - 1
+    inf = 1e18
+    dp = [[inf] * m_c for _ in range(need)]
+    parent = [[-1] * m_c for _ in range(need)]
+
+    for ci in range(m_c):
+        cf, _, cdur = cands[ci]
+        seg_share = (cf - st_f) / float(total_sp_f)
+        if seg_share <= 0.02:
+            continue
+        dp[0][ci] = (
+            abs(cf - exp_f[0]) / float(total_sp_f)
+            + 0.65 * abs(seg_share - weights[0])
+            - 0.16 * min(1.2, cdur)
+        )
+
+    for j in range(1, need):
+        for ci in range(j, m_c):
+            cf, _, cdur = cands[ci]
+            pos_pen = abs(cf - exp_f[j]) / float(total_sp_f) - 0.16 * min(1.2, cdur)
+            best_val = inf
+            best_p = -1
+            for pi in range(j - 1, ci):
+                if dp[j - 1][pi] >= inf * 0.5:
+                    continue
+                pf = cands[pi][0]
+                seg_share = (cf - pf) / float(total_sp_f)
+                if seg_share <= 0.02:
+                    continue
+                val = dp[j - 1][pi] + pos_pen + 0.65 * abs(seg_share - weights[j])
+                if val < best_val:
+                    best_val = val
+                    best_p = pi
+            dp[j][ci] = best_val
+            parent[j][ci] = best_p
+
+    # Add last segment share penalty
+    best_last_val = inf
+    best_last_ci = -1
+    for ci in range(need - 1, m_c):
+        if dp[need - 1][ci] >= inf * 0.5:
+            continue
+        cf = cands[ci][0]
+        last_share = (en_f - cf) / float(total_sp_f)
+        if last_share <= 0.02:
+            continue
+        val = dp[need - 1][ci] + 0.65 * abs(last_share - weights[-1])
+        if val < best_last_val:
+            best_last_val = val
+            best_last_ci = ci
+
+    if best_last_ci < 0:
+        return None
+
+    chosen_mid_frames: list[int] = []
+    cur_ci = best_last_ci
+    for j in range(need - 1, -1, -1):
+        chosen_mid_frames.append(cands[cur_ci][0])
+        cur_ci = parent[j][cur_ci]
+    chosen_mid_frames.reverse()
+
+    boundaries = [0] + [min(arr.size, int(mf * hop + win // 2)) for mf in chosen_mid_frames] + [arr.size]
+    slices: list[np.ndarray] = []
+    durs: list[float] = []
+    for i in range(k):
+        raw_sl = arr[boundaries[i] : boundaries[i + 1]]
+        sl = _trim_pcm_silence(raw_sl, sr)
+        if sl.size < int(sr * 0.25):
+            return None
+        dur_i = sl.size / float(sr)
+        wc_i = max(1, len(texts[i].split()))
+        min_d = max(0.25, wc_i / 9.5)
+        max_d = max(2.2, wc_i / 1.65 + 1.6)
+        if dur_i < min_d or dur_i > max_d:
+            return None
+        slices.append(sl)
+        durs.append(dur_i)
+
+    tot_d = sum(durs)
+    if tot_d <= 0.0:
+        return None
+    for i in range(k):
+        actual_share = durs[i] / tot_d
+        ratio = actual_share / max(1e-4, weights[i])
+        if ratio < 0.42 or ratio > 2.35:
+            return None
+    return slices
+
+
 def _parse_phonetic_overrides(raw_map: str | dict[str, str] | None) -> list[tuple[str, str]]:
     if isinstance(raw_map, dict):
         return [(str(k).strip(), str(v).strip()) for k, v in raw_map.items() if str(k).strip() and str(v).strip()]
@@ -7527,22 +7695,215 @@ def build_longform_voice_and_srt(
     global_blk_idx = 0
     synthesized_blocks: list[dict[str, Any]] = []
     _fast_vibe = str(pacing_preset or "").strip().lower() == "nonstop" or str(content_vibe or "").strip().lower() in ("pov_comedy", "vlog_genz")
+    _energetic_voice_vibe = str(content_vibe or "").strip().lower() in (
+        "pov_comedy", "vlog_genz", "couple_debate", "detective_mystery",
+        "movie_recap", "food_cafe", "travel_vlog", "creative_internet", "rpg_quest",
+    )
+
+    def _resolve_block_slot(ch_pos_i: int, g_blk_idx: int, blk_d: dict[str, Any]) -> int:
+        slot_i = _assign_dual_voice_slot(ch_pos_i, g_blk_idx, blk_d, dmode, preset_2 is not None)
+        if guests:
+            spk_s = str(blk_d.get("speaker") or "").strip().upper()
+            allowed_s = "ABCD"[:len(slot_cfgs)]
+            if spk_s in ("C", "D") and spk_s in allowed_s:
+                slot_i = allowed_s.index(spk_s)
+            elif spk_s not in ("A", "B"):
+                raise ValueError(f"Lượt thoại có mã người nói không hợp lệ: {spk_s!r}")
+        return slot_i
+
+    def _extract_block_meta(ch_idx_i: int, bi_i: int, blk_d: dict[str, Any]) -> dict[str, Any] | None:
+        disp_txt = str(blk_d.get("text") or "").strip()
+        if not disp_txt:
+            return None
+        blk_emotion = str(blk_d.get("emotion") or "neutral").strip().lower()
+        delivery = str(blk_d.get("delivery") or "normal")
+        raw_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", disp_txt) if s.strip()] or [disp_txt]
+        sent_meta: list[tuple[str, str, str, list[str]]] = []
+        for s_raw in raw_sents:
+            s_disp_raw, s_tags = _strip_inline_sfx_tags(s_raw)
+            s_disp = _ve.strip_vieneu_emotion_tags(s_disp_raw)
+            s_speak = _clean_tts_text(_apply_phonetic_overrides(s_disp, phonetic_pairs))
+            s_speak_emo = _apply_phonetic_overrides(s_disp_raw, phonetic_pairs).strip() if _eff_expr_mode == "vieneu" else s_speak
+            if not s_speak:
+                if s_tags and sent_meta:
+                    sent_meta[-1][3].extend(s_tags)
+                continue
+            sent_meta.append((s_disp, s_speak, s_speak_emo, list(s_tags)))
+        if not sent_meta:
+            return None
+        first_disp = sent_meta[0][0]
+        last_disp = sent_meta[-1][0]
+        spoken_emotion = blk_emotion
+        if blk_emotion == "neutral":
+            spoken_emotion = {
+                "comeback": "amused", "punchline": "amused",
+                "reaction": _resolve_emotion_prosody("neutral", last_disp)[0],
+            }.get(blk_d.get("visual_highlight"), blk_emotion)
+        block_emotion = _resolve_emotion_prosody(spoken_emotion, disp_txt)[0]
+        block_delivery = delivery
+        if ch_idx_i == 0 or (ch_idx_i == 1 and bi_i == 1):
+            if block_delivery == "normal":
+                block_delivery = "strong"
+            if block_emotion == "neutral":
+                block_emotion = "excited"
+        if delivery == "normal" and block_emotion in ("chill", "sigh"):
+            block_delivery = "soft"
+        elif delivery == "normal" and block_emotion == "surprised" and len(first_disp.split()) <= 8:
+            block_delivery = "strong"
+        elif delivery == "normal" and _energetic_voice_vibe and (
+            blk_d.get("visual_highlight") in ("comeback", "punchline") or len(disp_txt.split()) <= 7
+        ):
+            block_delivery = "fast"
+        return {
+            "disp_txt": disp_txt,
+            "blk_emotion": blk_emotion,
+            "spoken_emotion": spoken_emotion,
+            "delivery": delivery,
+            "block_emotion": block_emotion,
+            "block_delivery": block_delivery,
+            "sent_meta": sent_meta,
+            "blk_speak": " ".join(m[1] for m in sent_meta),
+            "blk_speak_emo": " ".join(m[2] for m in sent_meta),
+        }
+
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_p = Path(tmpdir)
+
+        # v117.1 Option B: Pre-synthesize Gemini TTS blocks in speaker-grouped batches (up to 6 blocks / 135 words)
+        gemini_batch_pcm: dict[tuple[int, int], np.ndarray] = {}
+        _has_gemini_slot = any(sc.get("engine") == "gemini_tts" for sc in slot_cfgs)
+        if _has_gemini_slot and _ve.get_gemini_tts_config().get("ready"):
+            _g_cfg = _ve.get_gemini_tts_config()
+            _g_model = str(_g_cfg.get("model") or _ve.GEMINI_TTS_DEFAULT_MODEL)
+            _by_slot: dict[int, list[dict[str, Any]]] = {}
+            _scan_idx = 0
+            for ch_pos, ch in enumerate(chapters_all, start=1):
+                ch_idx = int(ch.get("index") or ch_pos)
+                for bi, blk in enumerate(ch.get("narration_blocks") or [], start=1):
+                    use_slot = _resolve_block_slot(ch_pos, _scan_idx, blk)
+                    if str(blk.get("text") or "").strip():
+                        _scan_idx += 1
+                    s_cfg = slot_cfgs[use_slot if 0 <= use_slot < len(slot_cfgs) else 0]
+                    if s_cfg.get("engine") != "gemini_tts":
+                        continue
+                    meta = _extract_block_meta(ch_idx, bi, blk)
+                    if meta is None:
+                        continue
+                    s_preset = s_cfg["preset"]
+                    g_voice = str(s_preset.get("gemini_voice") or "Kore")
+                    g_style = str(s_preset.get("gemini_style") or "")
+                    g_accent = str(s_cfg.get("accent") or voice_accent)
+                    g_gender = str(s_preset.get("gender") or "")
+                    eff_st = _ve._build_gemini_tts_style(
+                        style_hint=g_style,
+                        emotion=meta["block_emotion"],
+                        delivery=meta["block_delivery"],
+                        accent=g_accent,
+                        gender=g_gender,
+                    )
+                    cp = _ve._gemini_tts_cache_path(meta["blk_speak"], g_voice, _g_model, eff_st)
+                    if cp.exists() and cp.stat().st_size > 1000:
+                        continue
+                    _by_slot.setdefault(use_slot, []).append({
+                        "key": (ch_idx, bi),
+                        "text": meta["blk_speak"],
+                        "emotion": meta["block_emotion"],
+                        "delivery": meta["block_delivery"],
+                        "words": len(meta["blk_speak"].split()),
+                    })
+
+            _batch_seq = 0
+            for slot_i, items in _by_slot.items():
+                chunks: list[list[dict[str, Any]]] = []
+                cur_chunk: list[dict[str, Any]] = []
+                cur_words = 0
+                for it in items:
+                    if cur_chunk and (len(cur_chunk) >= 6 or (cur_words + it["words"]) > 135):
+                        chunks.append(cur_chunk)
+                        cur_chunk = []
+                        cur_words = 0
+                    cur_chunk.append(it)
+                    cur_words += it["words"]
+                if cur_chunk:
+                    chunks.append(cur_chunk)
+
+                s_cfg = slot_cfgs[slot_i]
+                s_preset = s_cfg["preset"]
+                g_voice = str(s_preset.get("gemini_voice") or "Kore")
+                g_style = str(s_preset.get("gemini_style") or "")
+                g_accent = str(s_cfg.get("accent") or voice_accent)
+                g_gender = str(s_preset.get("gender") or "")
+
+                for ch_items in chunks:
+                    if len(ch_items) < 2:
+                        continue
+                    _check_voice_cancel()
+                    _batch_seq += 1
+                    b_wav = tmp_p / f"gbatch_s{slot_i}_{_batch_seq}.wav"
+                    joined_txt = "\n\n...\n\n".join(x["text"] for x in ch_items)
+                    b_style = (
+                        f"{g_style}. Read each separated paragraph clearly with a crisp 1.0-second silent pause between paragraphs."
+                    ).strip(". ")
+                    if callable(progress_cb):
+                        try:
+                            progress_cb(
+                                0, max(1, total_blocks),
+                                f"Gemini Batch · {g_voice} ({len(ch_items)} lượt / 1 API call)",
+                            )
+                        except Exception as cb_exc:
+                            if type(cb_exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(cb_exc):
+                                raise
+                    ok_b = _ve.synth_gemini_tts_wav(
+                        joined_txt,
+                        b_wav,
+                        voice_name=g_voice,
+                        style_hint=b_style,
+                        accent=g_accent,
+                        gender=g_gender,
+                        timeout=90.0,
+                        extra_pause_sec=float(len(ch_items) - 1) * 1.4,
+                    )
+                    if not ok_b or not b_wav.exists():
+                        continue
+                    try:
+                        b_pcm, b_sr = sf.read(str(b_wav), dtype="float32")
+                        b_pcm_1d = np.asarray(b_pcm, dtype=np.float32).reshape(-1)
+                    except Exception:
+                        continue
+                    slices = _split_batch_pcm_by_silence(b_pcm_1d, int(b_sr), [x["text"] for x in ch_items])
+                    if slices is None or len(slices) != len(ch_items):
+                        print(
+                            f"[LongForm Gemini Batch WARN] Lô {len(ch_items)} lượt ({g_voice}) không khớp ranh giới sạch -> tự tách đọc từng lượt (Option A).",
+                            flush=True,
+                        )
+                        continue
+                    for x, sl in zip(ch_items, slices):
+                        gemini_batch_pcm[x["key"]] = sl
+                        _ve.write_gemini_tts_cache_pcm(
+                            x["text"],
+                            g_voice,
+                            sl,
+                            int(b_sr),
+                            style_hint=g_style,
+                            emotion=x["emotion"],
+                            delivery=x["delivery"],
+                            accent=g_accent,
+                            gender=g_gender,
+                            model=_g_model,
+                        )
+                    _voice_engine_counts["gemini"] = _voice_engine_counts.get("gemini", 0) + len(ch_items)
+                    print(
+                        f"[LongForm Gemini Batch] Slot {slot_i} ({g_voice}): {len(ch_items)} lượt trong 1 API call (tiết kiệm {len(ch_items) - 1} lượt).",
+                        flush=True,
+                    )
+
         for ch_pos, ch in enumerate(chapters_all, start=1):
             _check_voice_cancel()
             ch_idx = int(ch.get("index") or ch_pos)
             for bi, blk in enumerate(ch.get("narration_blocks") or [], start=1):
                 _check_voice_cancel()
                 done_blocks += 1
-                use_slot = _assign_dual_voice_slot(ch_pos, global_blk_idx, blk, dmode, preset_2 is not None)
-                if guests:
-                    speaker = str(blk.get("speaker") or "").strip().upper()
-                    allowed = "ABCD"[:len(slot_cfgs)]
-                    if speaker in ("C", "D") and speaker in allowed:
-                        use_slot = allowed.index(speaker)
-                    elif speaker not in ("A", "B"):
-                        raise ValueError(f"Lượt thoại có mã người nói không hợp lệ: {speaker!r}")
+                use_slot = _resolve_block_slot(ch_pos, global_blk_idx, blk)
                 if callable(progress_cb):
                     try:
                         engine = slot_cfgs[use_slot]["engine"]
@@ -7568,6 +7929,116 @@ def build_longform_voice_and_srt(
                 sent_pcms: list[np.ndarray] = []
                 sent_disp: list[str] = []
                 sent_tags_list: list[list[str]] = []
+                spoken_emotion = blk_emotion
+
+                # v117.1 Option A + B fast path for Gemini TTS: whole-block synthesis (or pre-sliced batch hit)
+                if slot_cfgs[use_slot].get("engine") == "gemini_tts":
+                    g_meta = _extract_block_meta(ch_idx, bi, blk)
+                    if g_meta is not None:
+                        spoken_emotion = g_meta["spoken_emotion"]
+                        g_emo = g_meta["block_emotion"]
+                        g_del = g_meta["block_delivery"]
+                        g_speak = g_meta["blk_speak"]
+                        g_speak_emo = g_meta["blk_speak_emo"]
+                        g_wav = tmp_p / f"ch{ch_idx}_b{bi}_blk.wav"
+                        seed_v = 42 + ((ch_idx * 31 + bi * 13) % 900)
+                        b_pcm_raw = gemini_batch_pcm.pop((ch_idx, bi), None)
+                        p_sr = sr
+                        if b_pcm_raw is None:
+                            g_ckey = (use_slot, g_emo, g_del, _eff_expr_mode, g_speak)
+                            b_pcm_raw = sentence_cache.get(g_ckey) if sentence_cache is not None else None
+                            if b_pcm_raw is None:
+                                ok_blk = _synth_one_sentence(
+                                    g_speak, g_wav, slot_idx=use_slot, seed_val=seed_v,
+                                    emotion=g_emo, delivery=g_del, spoken_emo_txt=g_speak_emo,
+                                )
+                                _check_voice_cancel()
+                                if ok_blk and g_wav.exists():
+                                    pcm_r, p_sr_r = sf.read(str(g_wav), dtype="float32")
+                                    p_sr = int(p_sr_r)
+                                    b_pcm_raw = _trim_pcm_silence(np.asarray(pcm_r, dtype=np.float32).reshape(-1), p_sr)
+                        if b_pcm_raw is not None and len(b_pcm_raw) >= 300:
+                            pcm_1d = np.asarray(b_pcm_raw, dtype=np.float32).reshape(-1)
+                            _spk_pers_cur = str(slot_cfgs[use_slot].get("personality") or blk.get("personality") or "").lower()
+                            _is_deadpan_spk = any(kw in _spk_pers_cur for kw in ("mặt lạnh", "deadpan", "điềm tĩnh"))
+                            if _is_deadpan_spk and g_del != "fast":
+                                pcm_1d = _normalize_sentence_tempo_pcm(
+                                    pcm_1d, p_sr, g_speak,
+                                    min_wps=4.35, max_wps=5.15, target_wps=4.75, max_factor=1.18,
+                                )
+                            elif g_del == "fast":
+                                pcm_1d = _normalize_sentence_tempo_pcm(
+                                    pcm_1d, p_sr, g_speak,
+                                    min_wps=5.45, max_wps=6.40, target_wps=5.85, max_factor=1.34,
+                                )
+                            elif g_del == "strong":
+                                pcm_1d = _normalize_sentence_tempo_pcm(
+                                    pcm_1d, p_sr, g_speak,
+                                    min_wps=5.15, max_wps=6.10, target_wps=5.50, max_factor=1.28,
+                                )
+                            elif g_del == "soft":
+                                pcm_1d = _normalize_sentence_tempo_pcm(
+                                    pcm_1d, p_sr, g_speak,
+                                    min_wps=3.95, max_wps=4.85, target_wps=4.40, max_factor=1.15,
+                                )
+                            elif _fast_vibe or _energetic_voice_vibe:
+                                pcm_1d = _normalize_sentence_tempo_pcm(
+                                    pcm_1d, p_sr, g_speak,
+                                    min_wps=5.10, max_wps=6.05, target_wps=5.45, max_factor=1.28,
+                                )
+                            else:
+                                pcm_1d = _normalize_sentence_tempo_pcm(pcm_1d, p_sr, g_speak, target_wps=4.60)
+                            pcm_1d = _apply_emotion_prosody_pcm(pcm_1d, p_sr, g_emo, is_deadpan=_is_deadpan_spk)
+                            _cfx_blk = str(blk.get("camera_fx") or "").strip().lower()
+                            if delivery == "strong" or _cfx_blk == "punch_zoom":
+                                pcm_1d = (np.tanh(pcm_1d.astype(np.float32) * 1.16) * 0.95).astype(np.float32)
+                            elif delivery == "soft":
+                                pcm_1d = (pcm_1d.astype(np.float32) * 0.86).astype(np.float32)
+                            if preset_2 is not None:
+                                pcm_1d = _match_voice_rms(pcm_1d)
+                            if sentence_cache is not None:
+                                sentence_cache[(use_slot, g_emo, g_del, _eff_expr_mode, g_speak)] = pcm_1d
+                            blk_dur = len(pcm_1d) / float(sr)
+                            s_meta = g_meta["sent_meta"]
+                            ch_lens = [max(1, len(re.sub(r"\s+", "", m[1]))) for m in s_meta]
+                            ch_tot = float(sum(ch_lens))
+                            g_sent_offsets: list[tuple[float, float, str]] = []
+                            g_sent_sfx: list[list[str]] = []
+                            cur_o = 0.0
+                            for idx_m, (m_item, m_len) in enumerate(zip(s_meta, ch_lens)):
+                                m_dur = (blk_dur - cur_o) if idx_m == len(s_meta) - 1 else (blk_dur * m_len / ch_tot)
+                                g_sent_offsets.append((cur_o, cur_o + m_dur, m_item[0]))
+                                g_sent_sfx.append(list(m_item[3]))
+                                cur_o += m_dur
+                            synthesized_blocks.append(
+                                {
+                                    "chapter_index": ch_idx,
+                                    "line": bi,
+                                    "voice_slot": use_slot,
+                                    "emotion": _resolve_emotion_prosody(spoken_emotion, disp_txt)[0],
+                                    "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
+                                    "anchor_sec": blk.get("anchor_sec"),
+                                    "visual_highlight": blk.get("visual_highlight"),
+                                    "sticker_id": blk.get("sticker_id") or "",
+                                    "sticker_motion": blk.get("sticker_motion") or "",
+                                    "comic_burst": blk.get("comic_burst") or "",
+                                    "pop_text": blk.get("pop_text") or "",
+                                    "sfx_mood": str(blk.get("sfx_mood") or "").strip().lower(),
+                                    "mood_meter": blk.get("mood_meter") if isinstance(blk.get("mood_meter"), dict) else None,
+                                    "camera_fx": str(blk.get("camera_fx") or "").strip().lower(),
+                                    "overlay_card": blk.get("overlay_card") if isinstance(blk.get("overlay_card"), dict) else None,
+                                    "word_count": len(_strip_inline_sfx_tags(disp_txt)[0].split()),
+                                    "coverage_fill": bool(blk.get("coverage_fill")),
+                                    "coverage_window": blk.get("coverage_window"),
+                                    "pcm": pcm_1d,
+                                    "duration": blk_dur,
+                                    "sent_offsets": g_sent_offsets,
+                                    "sent_sfx": g_sent_sfx,
+                                }
+                            )
+                            continue
+                    continue
+
                 for si, s_raw in enumerate(raw_sents, start=1):
                     _check_voice_cancel()
                     s_disp_raw, s_tags = _strip_inline_sfx_tags(s_raw)

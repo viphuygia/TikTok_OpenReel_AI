@@ -3752,6 +3752,143 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(out.secondary_voice_accent, "central")
         self.assertEqual(out.dialogue_guests[0].voice_accent, "north")
 
+    def test_v117_1_gemini_batch_by_speaker_and_block_fallback(self):
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        import numpy as np
+        import soundfile as sf
+        import voice_engine as _ve
+        import longform_vlog as _lf
+
+        # 1. Tier-1 rate gap tightened
+        self.assertLessEqual(_ve._GEMINI_TTS_MIN_GAP_SEC, 2.0)
+
+        sr = 24000
+
+        def _make_speech(dur_sec: float, freq: float = 220.0) -> np.ndarray:
+            t = np.linspace(0.0, dur_sec, int(sr * dur_sec), endpoint=False, dtype=np.float32)
+            return 0.25 * np.sin(2.0 * np.pi * freq * t)
+
+        def _make_batch_wav(texts: list[str], pause_sec: float = 0.8) -> np.ndarray:
+            parts = []
+            for idx, txt in enumerate(texts):
+                if idx > 0 and pause_sec > 0:
+                    parts.append(np.zeros(int(sr * pause_sec), dtype=np.float32))
+                dur = max(1.0, len(txt.split()) / 4.2)
+                parts.append(_make_speech(dur, 200.0 + idx * 15.0))
+            return np.concatenate(parts)
+
+        # 2. DP silence splitter succeeds on 6 clear blocks and rejects unpaused merged audio
+        sample_texts = [
+            f"Câu thứ {i} kể chuyện vui cuối năm. Mọi người cười quá trời luôn nha."
+            for i in range(1, 7)
+        ]
+        good_pcm = _make_batch_wav(sample_texts, pause_sec=0.85)
+        slices = _lf._split_batch_pcm_by_silence(good_pcm, sr, sample_texts)
+        self.assertIsNotNone(slices)
+        self.assertEqual(len(slices), 6)
+        for sl, txt in zip(slices, sample_texts):
+            self.assertGreater(len(sl) / float(sr), len(txt.split()) / 9.5)
+
+        merged_pcm = _make_batch_wav(sample_texts, pause_sec=0.0)
+        self.assertIsNone(_lf._split_batch_pcm_by_silence(merged_pcm, sr, sample_texts))
+
+        # 3. End-to-end build_longform_voice_and_srt: 6 A blocks + 4 B blocks (20 sentences) -> ONLY 2 API calls!
+        ch_script = {
+            "video_title": "Test Batch TTS",
+            "chapters": [
+                {
+                    "index": 1,
+                    "chapter_title": "Chương 1",
+                    "narration_blocks": [
+                        {"speaker": "A" if i % 2 == 0 else "B", "text": f"Lượt thoại số {i} rất là vui. Cả nhóm cười xỉu luôn trời ơi."}
+                        for i in range(1, 11)
+                        if i <= 10
+                    ],
+                }
+            ],
+        }
+        # Rebalance to 6 A + 4 B = 10 multi-sentence blocks (20 sentences total)
+        ch_script["chapters"][0]["narration_blocks"] = (
+            [{"speaker": "A", "text": f"Lượt A số {i} rất vui nha bạn. Cả hội kéo nhau đi chơi hết."} for i in range(1, 7)]
+            + [{"speaker": "B", "text": f"Lượt B số {i} cũng vui quá trời. Kéo nhau ăn uống quên lối về."} for i in range(1, 5)]
+        )
+        plan = {
+            "target_duration_sec": 80.0,
+            "chapters": [{"index": 1, "start_sec": 0.0, "end_sec": 80.0, "title": "Chương 1", "shots": []}],
+        }
+
+        calls: list[dict] = []
+
+        def _fake_synth_clean(text, out_wav, **kw):
+            calls.append({"text": text, "voice": kw.get("voice_name"), "is_batch": "\n\n...\n\n" in text})
+            parts_t = text.split("\n\n...\n\n")
+            wav_arr = _make_batch_wav(parts_t, pause_sec=0.9)
+            sf.write(str(out_wav), wav_arr, sr, subtype="PCM_16")
+            return True
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            cache_dir = td_p / "gcache"
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", cache_dir),
+                mock.patch.object(_ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "DUMMY", "model": "gemini-3.8-flash-tts"}),
+                mock.patch.object(_ve, "synth_gemini_tts_wav", side_effect=_fake_synth_clean),
+                mock.patch.object(_ve, "load_whisper", side_effect=RuntimeError("skip whisper in unit test")),
+            ):
+                res = _lf.build_longform_voice_and_srt(
+                    chapter_script=ch_script,
+                    plan=plan,
+                    out_wav_path=td_p / "out.wav",
+                    out_srt_path=td_p / "out.srt",
+                    voice_preset="gemini_leda_nu_hai",
+                    secondary_voice_preset="gemini_puck_nam_hai",
+                    dual_voice_mode="dialogue",
+                    sfx_level="off",
+                )
+            self.assertEqual(len(calls), 2, f"Expected 2 batch calls (1 per speaker), got {len(calls)}: {calls}")
+            self.assertTrue(all(c["is_batch"] for c in calls))
+            self.assertEqual(len(list(cache_dir.glob("*.wav"))), 10)
+            self.assertTrue((td_p / "out.wav").exists())
+            self.assertTrue((td_p / "out.srt").exists())
+            self.assertEqual((res.get("narration_coverage") or {}).get("voice_engine_counts", {}).get("gemini"), 10)
+
+        # 4. Fallback check: if batch returns unsplit merged audio -> falls back to Option A (10 block calls, NOT 20 sentence calls!)
+        fb_calls: list[dict] = []
+
+        def _fake_synth_merged(text, out_wav, **kw):
+            is_b = "\n\n...\n\n" in text
+            fb_calls.append({"is_batch": is_b, "text": text})
+            parts_t = text.split("\n\n...\n\n") if is_b else [text]
+            wav_arr = _make_batch_wav(parts_t, pause_sec=0.0)
+            sf.write(str(out_wav), wav_arr, sr, subtype="PCM_16")
+            return True
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            cache_dir = td_p / "gcache2"
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", cache_dir),
+                mock.patch.object(_ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "DUMMY", "model": "gemini-3.8-flash-tts"}),
+                mock.patch.object(_ve, "synth_gemini_tts_wav", side_effect=_fake_synth_merged),
+                mock.patch.object(_ve, "load_whisper", side_effect=RuntimeError("skip whisper in unit test")),
+            ):
+                _lf.build_longform_voice_and_srt(
+                    chapter_script=ch_script,
+                    plan=plan,
+                    out_wav_path=td_p / "out2.wav",
+                    out_srt_path=td_p / "out2.srt",
+                    voice_preset="gemini_leda_nu_hai",
+                    secondary_voice_preset="gemini_puck_nam_hai",
+                    dual_voice_mode="dialogue",
+                    sfx_level="off",
+                )
+            batch_cnt = sum(1 for c in fb_calls if c["is_batch"])
+            blk_cnt = sum(1 for c in fb_calls if not c["is_batch"])
+            self.assertEqual(batch_cnt, 2)
+            self.assertEqual(blk_cnt, 10)  # Option A: 1 call per block, NOT 20 per sentence!
+
 
 if __name__ == "__main__":
     unittest.main()

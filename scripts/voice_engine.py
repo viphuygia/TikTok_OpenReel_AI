@@ -126,7 +126,7 @@ _GEMINI_TTS_FAILOVER_MODELS = (
 )
 _GEMINI_TTS_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
 _GEMINI_TTS_LAST_NET_TS = 0.0
-_GEMINI_TTS_MIN_GAP_SEC = 4.5
+_GEMINI_TTS_MIN_GAP_SEC = 1.5
 
 _GEMINI_FEMALE_GROUP = "✨ Gemini AI · Giọng Nữ (15)"
 _GEMINI_MALE_GROUP = "✨ Gemini AI · Giọng Nam (15)"
@@ -688,6 +688,53 @@ def _prune_gemini_tts_cache() -> None:
         pass
 
 
+def write_gemini_tts_cache_pcm(
+    text: str,
+    voice_name: str,
+    pcm_1d: Any,
+    sample_rate: int = 24000,
+    *,
+    style_hint: str = "",
+    emotion: str = "",
+    delivery: str = "",
+    accent: str = "south",
+    gender: str = "",
+    model: str = "",
+) -> Path | None:
+    """Persist a pre-sliced mono PCM block into the per-block Gemini TTS disk cache."""
+    import numpy as _np
+    import wave as _wave
+
+    clean_text = (text or "").strip()
+    if not clean_text or pcm_1d is None:
+        return None
+    arr = _np.asarray(pcm_1d, dtype=_np.float32).reshape(-1)
+    if arr.size < 400:
+        return None
+    cfg = get_gemini_tts_config()
+    eff_model = (model or "").strip() or cfg["model"]
+    if not is_valid_gemini_tts_model(eff_model):
+        eff_model = GEMINI_TTS_DEFAULT_MODEL
+    eff_style = _build_gemini_tts_style(
+        style_hint=style_hint, emotion=emotion, delivery=delivery, accent=accent, gender=gender
+    )
+    cached_p = _gemini_tts_cache_path(clean_text, voice_name, eff_model, eff_style)
+    try:
+        GEMINI_TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        pcm_i16 = _np.clip(arr * 32767.0, -32768.0, 32767.0).astype("<i2")
+        tmp_c = cached_p.with_name(f"{cached_p.stem}_{os.getpid()}.tmp.wav")
+        with _wave.open(str(tmp_c), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(int(sample_rate))
+            wf.writeframes(pcm_i16.tobytes())
+        os.replace(str(tmp_c), str(cached_p))
+        _prune_gemini_tts_cache()
+        return cached_p
+    except Exception:
+        return None
+
+
 def synth_gemini_tts_wav(
     text: str,
     out_wav: Path,
@@ -702,6 +749,7 @@ def synth_gemini_tts_wav(
     model: str = "",
     retries: int = 3,
     timeout: float = 45.0,
+    extra_pause_sec: float = 0.0,
 ) -> bool:
     """Synthesize Vietnamese speech via Gemini REST TTS API (key strictly in x-goog-api-key header)."""
     global _GEMINI_TTS_LAST_NET_TS
@@ -888,7 +936,7 @@ def synth_gemini_tts_wav(
                     try:
                         with _wave.open(str(out_wav), "rb") as wf_chk:
                             dur_sec = wf_chk.getnframes() / float(max(1, wf_chk.getframerate()))
-                        max_dur = max(4.0, len(clean_text.split()) * 0.55 + 2.5)
+                        max_dur = max(4.0, len(clean_text.split()) * 0.55 + 2.5 + max(0.0, float(extra_pause_sec)))
                         if dur_sec > max_dur:
                             out_wav.unlink(missing_ok=True)
                             print(f"[Gemini TTS] Rejected abnormal duration ({dur_sec:.1f}s > {max_dur:.1f}s) — possible prompt leak", flush=True)
