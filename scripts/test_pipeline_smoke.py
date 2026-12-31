@@ -3418,6 +3418,43 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertEqual(fo_calls[0][1], "Puck")
             self.assertEqual(fo_calls[1][1], "Puck")
 
+        # 2c. RPD cooldown skips exhausted model immediately on subsequent call & uses English instruction
+        rpd_calls = []
+        resp_rpd = mock.Mock(status_code=429, headers={})
+        resp_rpd.json.return_value = {
+            "error": {
+                "message": "PerDay limit exceeded",
+                "details": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}, {"retryDelay": "900s"}],
+            }
+        }
+        class _FakeRpdClient:
+            def __init__(self, *a, **kw):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def post(self, url, headers=None, json=None):
+                rpd_calls.append((url, json["contents"][0]["parts"][0]["text"]))
+                if "gemini-3.8-flash-tts:" in url:
+                    return resp_rpd
+                return fake_resp
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", td_p / "gcache_rpd"),
+                mock.patch.object(_ve, "_GEMINI_TTS_MIN_GAP_SEC", 0.0),
+                mock.patch.object(_ve, "_GEMINI_TTS_LAST_NET_TS", 0.0),
+                mock.patch.object(_ve, "_GEMINI_TTS_MODEL_COOLDOWN_UNTIL", {}),
+                mock.patch.object(httpx, "Client", _FakeRpdClient),
+            ):
+                self.assertTrue(_ve.synth_gemini_tts_wav("Câu 1", td_p / "r1.wav", voice_name="Kore", api_key="DUMMY", model="gemini-3.8-flash-tts", retries=1))
+                self.assertTrue(_ve.synth_gemini_tts_wav("Câu 2", td_p / "r2.wav", voice_name="Kore", api_key="DUMMY", model="gemini-3.8-flash-tts", retries=1))
+        self.assertIn("gemini-3.8-flash-tts:", rpd_calls[0][0])
+        self.assertIn("gemini-3.8-flash-lite-tts:", rpd_calls[1][0])
+        self.assertIn("gemini-3.8-flash-lite-tts:", rpd_calls[2][0])  # skipped cooled-down 3.8-flash-tts!
+        self.assertTrue(rpd_calls[0][1].startswith("Say naturally in Vietnamese"))
+
         # 3. API config isolation & masking (does not overwrite main gemini_api_key or ai_provider)
         fake_store = {
             "cobalt_url": "https://api.cobalt.tools/",

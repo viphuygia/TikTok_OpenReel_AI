@@ -88,6 +88,13 @@ GEMINI_TTS_ALLOWED_MODELS = (
 GEMINI_TTS_CONFIG_FILE = PROJECT_ROOT / "04_workspace" / "gemini_tts_config.json"
 GEMINI_TTS_CACHE_DIR = Path(tempfile.gettempdir()) / "tiktok_openreel_gemini_tts_cache"
 GEMINI_TTS_CACHE_MAX_FILES = 600
+_GEMINI_TTS_FAILOVER_MODELS = (
+    "gemini-3.8-flash-tts",
+    "gemini-3.8-flash-lite-tts",
+    "gemini-3.1-flash-tts-preview",
+    "gemini-2.5-flash-preview-tts",
+)
+_GEMINI_TTS_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
 _GEMINI_TTS_LAST_NET_TS = 0.0
 _GEMINI_TTS_MIN_GAP_SEC = 4.5
 
@@ -373,7 +380,7 @@ def synth_gemini_tts_wav(
         deliv_map.get(str(delivery or "").strip().lower(), ""),
     ) if b]
     style_txt = "; ".join(style_bits)
-    prompt = f"Đọc đúng nguyên văn tiếng Việt sau ({style_txt}):\n{clean_text}" if style_txt else f"Đọc đúng nguyên văn tiếng Việt sau:\n{clean_text}"
+    prompt = f"Say naturally in Vietnamese ({style_txt}):\n{clean_text}" if style_txt else f"Say naturally in Vietnamese:\n{clean_text}"
 
     cached_p = _gemini_tts_cache_path(clean_text, voice_name, eff_model, style_txt)
     try:
@@ -397,15 +404,15 @@ def synth_gemini_tts_wav(
         },
     }
     headers = {"Content-Type": "application/json", "x-goog-api-key": eff_key}
-    model_candidates = [eff_model] + [m for m in GEMINI_TTS_ALLOWED_MODELS if m != eff_model]
+    model_candidates = [eff_model] + [m for m in _GEMINI_TTS_FAILOVER_MODELS if m != eff_model]
     backoffs = (10.0, 18.0, 28.0)
     attempts = max(1, int(retries))
 
-    def _parse_retry_after(resp: Any) -> float | None:
+    def _parse_retry_after_raw(resp: Any) -> float | None:
         raw_h = str((getattr(resp, "headers", None) or {}).get("retry-after") or "").strip()
         if raw_h:
             try:
-                return max(8.0, min(35.0, float(raw_h)))
+                return max(1.0, float(raw_h))
             except ValueError:
                 pass
         try:
@@ -414,7 +421,7 @@ def synth_gemini_tts_wav(
                 if isinstance(det, dict) and det.get("retryDelay"):
                     m_rd = re.search(r"(\d+(?:\.\d+)?)", str(det["retryDelay"]))
                     if m_rd:
-                        return max(8.0, min(35.0, float(m_rd.group(1))))
+                        return max(1.0, float(m_rd.group(1)))
         except Exception:
             pass
         return None
@@ -422,7 +429,15 @@ def synth_gemini_tts_wav(
     for attempt in range(1, attempts + 1):
         suggested_wait: float | None = None
         last_exc: Exception | None = None
-        for cand_model in model_candidates:
+        now_m = _t.monotonic()
+        active_models = [m for m in model_candidates if _GEMINI_TTS_MODEL_COOLDOWN_UNTIL.get(m, 0.0) <= now_m]
+        if not active_models:
+            soonest = min(_GEMINI_TTS_MODEL_COOLDOWN_UNTIL.get(m, now_m) for m in model_candidates)
+            if soonest > now_m + 120.0:
+                print(f"[Gemini TTS] All 4 Gemini TTS models in RPD cooldown ({int(soonest - now_m)}s left) -> fast fallback.", flush=True)
+                return False
+            active_models = list(model_candidates)
+        for cand_model in active_models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand_model}:generateContent"
             try:
                 elapsed = _t.monotonic() - _GEMINI_TTS_LAST_NET_TS
@@ -434,10 +449,22 @@ def synth_gemini_tts_wav(
                 _GEMINI_TTS_LAST_NET_TS = _t.monotonic()
                 if resp.status_code in (429, 500, 502, 503, 504):
                     if resp.status_code == 429:
-                        ra = _parse_retry_after(resp)
-                        if ra is not None:
-                            suggested_wait = ra if suggested_wait is None else min(suggested_wait, ra)
-                    print(f"[Gemini TTS] HTTP {resp.status_code} ({cand_model}/{voice_name}) -> rotating 3.x sibling...", flush=True)
+                        ra_raw = _parse_retry_after_raw(resp)
+                        err_txt = ""
+                        try:
+                            err_txt = str(resp.json())
+                        except Exception:
+                            err_txt = ""
+                        if "PerDay" in err_txt or (ra_raw is not None and ra_raw > 120.0):
+                            cd_sec = min(3600.0, float(ra_raw) if ra_raw else 1200.0)
+                            _GEMINI_TTS_MODEL_COOLDOWN_UNTIL[cand_model] = _t.monotonic() + cd_sec
+                            print(f"[Gemini TTS] RPD exhausted ({cand_model}/{voice_name}) -> cooldown {int(cd_sec)}s, switching bucket...", flush=True)
+                            last_exc = RuntimeError("HTTP 429 RPD")
+                            continue
+                        if ra_raw is not None:
+                            ra_clamped = max(8.0, min(35.0, ra_raw))
+                            suggested_wait = ra_clamped if suggested_wait is None else min(suggested_wait, ra_clamped)
+                    print(f"[Gemini TTS] HTTP {resp.status_code} ({cand_model}/{voice_name}) -> rotating sibling...", flush=True)
                     last_exc = RuntimeError(f"HTTP {resp.status_code}")
                     continue
                 if resp.status_code >= 400:
@@ -517,8 +544,12 @@ def synth_gemini_tts_wav(
                 last_exc = exc
                 print(f"[Gemini TTS] attempt {attempt}/{attempts} failed ({cand_model}/{voice_name}): {type(exc).__name__}: {exc}", flush=True)
         if attempt < attempts:
+            now_after = _t.monotonic()
+            if all(_GEMINI_TTS_MODEL_COOLDOWN_UNTIL.get(m, 0.0) > now_after + 120.0 for m in model_candidates):
+                print("[Gemini TTS] All Gemini TTS models in RPD cooldown -> fast fallback.", flush=True)
+                return False
             delay = suggested_wait if suggested_wait is not None else backoffs[min(attempt - 1, len(backoffs) - 1)]
-            print(f"[Gemini TTS] All 3.x siblings busy ({last_exc}) -> sleeping {delay:.1f}s before retry {attempt+1}/{attempts}", flush=True)
+            print(f"[Gemini TTS] All Gemini siblings busy ({last_exc}) -> sleeping {delay:.1f}s before retry {attempt+1}/{attempts}", flush=True)
             _t.sleep(delay)
     return False
 
