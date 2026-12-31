@@ -530,11 +530,8 @@ def load_config() -> dict[str, Any]:
         cfg.update({k: v for k, v in tts_raw.items() if k in GEMINI_TTS_CONFIG_FIELDS})
     if not str(cfg.get("gemini_tts_api_key") or "").strip() and proj_raw.get("gemini_tts_api_key"):
         cfg["gemini_tts_api_key"] = str(proj_raw.get("gemini_tts_api_key") or "").strip()
-    if str(cfg.get("gemini_tts_model") or "").strip() not in (
-        "gemini-3.8-flash-tts",
-        "gemini-3.8-flash-lite-tts",
-        "gemini-3.1-flash-tts-preview",
-    ):
+    import voice_engine as _ve_cfg
+    if not _ve_cfg.is_valid_gemini_tts_model(str(cfg.get("gemini_tts_model") or "")):
         cfg["gemini_tts_model"] = DEFAULT_CONFIG["gemini_tts_model"]
     if not str(cfg.get("agy_model") or "").strip() or str(cfg.get("agy_model") or "").strip() in (
         "gemini-3.8-flash-medium",
@@ -1306,6 +1303,10 @@ class GeminiTestReq(BaseModel):
 class GeminiTtsTestReq(BaseModel):
     api_key: str | None = None
     model: str | None = None
+
+
+class GeminiTtsModelsReq(BaseModel):
+    api_key: str | None = None
 
 
 class GeminiStyleAnalyzeReq(BaseModel):
@@ -2305,7 +2306,7 @@ def api_save_config(req: ConfigUpdateReq):
     if req.gemini_tts_model is not None and req.gemini_tts_model.strip():
         import voice_engine as _ve
         cand_tts_model = req.gemini_tts_model.strip()
-        if cand_tts_model in _ve.GEMINI_TTS_ALLOWED_MODELS:
+        if _ve.is_valid_gemini_tts_model(cand_tts_model):
             updates["gemini_tts_model"] = cand_tts_model
     if req.agy_model is not None and req.agy_model.strip():
         updates["agy_model"] = req.agy_model.strip()
@@ -2500,6 +2501,20 @@ def api_test_gemini(req: GeminiTestReq):
     }
 
 
+@app.post("/api/ai/gemini-tts-models")
+def api_gemini_tts_models(req: GeminiTtsModelsReq):
+    import voice_engine as _ve
+    cfg = load_config()
+    api_key = (req.api_key if req.api_key is not None and req.api_key.strip() else str(cfg.get("gemini_tts_api_key") or "")).strip()
+    if not api_key:
+        raise HTTPException(status_code=400, detail="Chưa nhập Gemini API Key cho giọng đọc TTS.")
+    try:
+        models = _ve.list_gemini_tts_models(api_key=api_key, timeout=15.0)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)[:220])
+    return {"ok": True, "models": models, "count": len(models)}
+
+
 @app.post("/api/ai/test-gemini-tts")
 def api_test_gemini_tts(req: GeminiTtsTestReq):
     import tempfile as _tf
@@ -2509,7 +2524,7 @@ def api_test_gemini_tts(req: GeminiTtsTestReq):
     if not api_key:
         raise HTTPException(status_code=400, detail="Chưa nhập Gemini API Key cho giọng đọc TTS.")
     model = (req.model or cfg.get("gemini_tts_model") or _ve.GEMINI_TTS_DEFAULT_MODEL).strip()
-    if model not in _ve.GEMINI_TTS_ALLOWED_MODELS:
+    if not _ve.is_valid_gemini_tts_model(model):
         model = _ve.GEMINI_TTS_DEFAULT_MODEL
     t0 = time.monotonic()
     with _tf.TemporaryDirectory() as td:

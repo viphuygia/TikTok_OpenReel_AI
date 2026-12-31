@@ -197,6 +197,70 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
 ]
 
 
+def is_valid_gemini_tts_model(model: str) -> bool:
+    return bool(re.fullmatch(r"gemini-[a-z0-9._-]{1,64}tts[a-z0-9._-]{0,24}", (model or "").strip().lower()))
+
+
+def _gemini_tts_model_label(model_id: str) -> str:
+    low = model_id.lower()
+    if low == "gemini-3.8-flash-tts":
+        return f"{model_id} (Khuyên dùng)"
+    if low == "gemini-3.8-flash-lite-tts":
+        return f"{model_id} (Siêu tiết kiệm)"
+    if "3.1" in low:
+        return f"{model_id} (Dự phòng 3.1)"
+    if low.startswith("gemini-2.5"):
+        return f"{model_id} (Bản cũ)"
+    return model_id
+
+
+def _gemini_tts_model_sort_key(model_id: str) -> tuple[int, str]:
+    low = model_id.lower()
+    if low == "gemini-3.8-flash-tts":
+        return (0, low)
+    if low == "gemini-3.8-flash-lite-tts":
+        return (1, low)
+    if low.startswith("gemini-3."):
+        return (2, low)
+    if low.startswith("gemini-2.5"):
+        return (9, low)
+    return (5, low)
+
+
+def list_gemini_tts_models(api_key: str = "", timeout: float = 15.0) -> list[dict[str, str]]:
+    """Query Google Generative Language API for TTS models accessible to the given key."""
+    import httpx
+
+    eff_key = (api_key or "").strip() or get_gemini_tts_config()["api_key"]
+    if not eff_key:
+        raise RuntimeError("Chưa nhập Gemini API Key cho giọng đọc TTS.")
+    url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"
+    with httpx.Client(timeout=timeout) as client:
+        resp = client.get(url, headers={"x-goog-api-key": eff_key})
+    if resp.status_code >= 400:
+        msg = ""
+        try:
+            msg = str((resp.json().get("error") or {}).get("message") or "")[:180]
+        except Exception:
+            msg = ""
+        raise RuntimeError(f"HTTP {resp.status_code}: {msg or 'Không đọc được danh sách model từ Gemini API.'}")
+    models_raw = (resp.json() or {}).get("models") or []
+    found: set[str] = set()
+    for m in models_raw:
+        if not isinstance(m, dict):
+            continue
+        name = str(m.get("name") or "").replace("models/", "").strip()
+        if "tts" not in name.lower():
+            continue
+        methods = m.get("supportedGenerationMethods") or []
+        if methods and "generateContent" not in methods:
+            continue
+        if is_valid_gemini_tts_model(name):
+            found.add(name)
+    ordered = sorted(found, key=_gemini_tts_model_sort_key)
+    return [{"id": mid, "label": _gemini_tts_model_label(mid)} for mid in ordered]
+
+
 def get_gemini_tts_config(config_path: Path | None = None) -> dict[str, Any]:
     """Read ONLY the isolated Gemini TTS API key/model (never reads gemini_api_key)."""
     cfg: dict[str, Any] = {}
@@ -232,7 +296,7 @@ def get_gemini_tts_config(config_path: Path | None = None) -> dict[str, Any]:
 
     if not api_key:
         api_key = str(os.environ.get("GEMINI_TTS_API_KEY") or "").strip()
-    if model not in GEMINI_TTS_ALLOWED_MODELS:
+    if not is_valid_gemini_tts_model(model):
         model = GEMINI_TTS_DEFAULT_MODEL
     return {"api_key": api_key, "model": model, "ready": bool(api_key)}
 
@@ -280,7 +344,7 @@ def synth_gemini_tts_wav(
     cfg = get_gemini_tts_config()
     eff_key = (api_key or "").strip() or cfg["api_key"]
     eff_model = (model or "").strip() or cfg["model"]
-    if eff_model not in GEMINI_TTS_ALLOWED_MODELS:
+    if not is_valid_gemini_tts_model(eff_model):
         eff_model = GEMINI_TTS_DEFAULT_MODEL
     if not eff_key:
         print("[Gemini TTS] Chưa cấu hình gemini_tts_api_key -> không thể gọi Gemini TTS.", flush=True)

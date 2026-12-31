@@ -693,12 +693,17 @@
               <label for="ai-gemini-tts-key" class="block text-zinc-300">API Key (chỉ dùng TTS)</label>
               <p id="ai-gemini-tts-key-status" class="text-xs text-zinc-300">Chưa nhập key TTS</p>
               <input id="ai-gemini-tts-key" type="password" placeholder="Nhập Gemini API Key (chỉ dùng TTS)" class="ai-settings-input" />
-              <div class="min-w-0"><label for="ai-gemini-tts-model" class="block text-zinc-300 mb-1">Model Gemini TTS</label>
+              <div class="min-w-0 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label for="ai-gemini-tts-model" class="block text-zinc-300">Model Gemini TTS</label>
+                  <button id="btn-load-gemini-tts-models" type="button" onclick="loadGeminiTtsModels(false)" class="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-100 hover:bg-zinc-700">🔄 Tải model theo key</button>
+                </div>
                 <select id="ai-gemini-tts-model" class="ai-settings-input">
-                  <option value="gemini-3.8-flash-tts">gemini-3.8-flash-tts (Mặc định · Nhanh &amp; Tự nhiên)</option>
+                  <option value="gemini-3.8-flash-tts">gemini-3.8-flash-tts (Khuyên dùng)</option>
                   <option value="gemini-3.8-flash-lite-tts">gemini-3.8-flash-lite-tts (Siêu tiết kiệm)</option>
                   <option value="gemini-3.1-flash-tts-preview">gemini-3.1-flash-tts-preview (Dự phòng 3.1)</option>
                 </select>
+                <p id="ai-gemini-tts-model-status" class="text-xs text-zinc-400"></p>
               </div>
               <button id="btn-test-gemini-tts" type="button" onclick="testGeminiTtsConnection()" class="ai-settings-action w-full bg-zinc-800 text-white">Kiểm tra giọng Gemini TTS</button>
               <button type="button" onclick="clearGeminiTtsKey()" class="ai-settings-action w-full text-rose-200 bg-zinc-800">Xóa Gemini TTS Key</button>
@@ -5783,10 +5788,15 @@
         document.getElementById('ai-gemini-tts-key').value = '';
         document.getElementById('ai-gemini-tts-key-status').textContent = cfg.gemini_tts_api_key_set
           ? 'Đã lưu key TTS (' + cfg.gemini_tts_api_key_masked + ')' : 'Chưa nhập key TTS';
+        const ttsModelStatus = document.getElementById('ai-gemini-tts-model-status');
+        if (ttsModelStatus) ttsModelStatus.textContent = '';
         session.saved = readAiSettingsForm();
         fields.hidden = false;
         fields.disabled = false;
         syncAiSettingsView();
+        if (cfg.gemini_tts_api_key_set && typeof loadGeminiTtsModels === 'function') {
+          loadGeminiTtsModels(true);
+        }
         api('/api/ai/agy-models').then(result => {
           if (aiSettingsSession !== session) return;
           const agy = document.getElementById('ai-agy-model');
@@ -5961,6 +5971,47 @@
         await loadOverview();
       } catch (e) {
         toast(e.message, 'error');
+      }
+    }
+
+    async function loadGeminiTtsModels(silent = false) {
+      const btn = document.getElementById('btn-load-gemini-tts-models');
+      const sel = document.getElementById('ai-gemini-tts-model');
+      const status = document.getElementById('ai-gemini-tts-model-status');
+      const api_key = document.getElementById('ai-gemini-tts-key')?.value.trim() || '';
+      if (!sel) return;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Đang tải...';
+      }
+      if (status && !silent) status.textContent = 'Đang kiểm tra danh sách model TTS theo key...';
+      try {
+        const res = await api('/api/ai/gemini-tts-models', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: api_key || null })
+        });
+        const models = Array.isArray(res.models) ? res.models : [];
+        if (models.length) {
+          const prev = sel.value;
+          sel.replaceChildren(...models.map(m => new Option(m.label || m.id, m.id)));
+          const match = models.find(m => m.id === prev) || models.find(m => m.id === 'gemini-3.8-flash-tts') || models[0];
+          sel.value = match.id;
+          if (status) status.textContent = `Tìm thấy ${models.length} model TTS khả dụng cho key này.`;
+          if (!silent) toast(`Đã tải ${models.length} model TTS từ Gemini API.`, 'success');
+        } else {
+          if (status) status.textContent = 'Key không trả về model TTS nào.';
+          if (!silent) toast('Key không trả về model TTS nào.', 'warning');
+        }
+        syncAiSettingsView();
+      } catch (e) {
+        if (status) status.textContent = `Không tải được model: ${e.message}`;
+        if (!silent) toast(e.message, 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '🔄 Tải model theo key';
+        }
       }
     }
 

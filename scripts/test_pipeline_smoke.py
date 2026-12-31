@@ -3341,7 +3341,11 @@ class PipelineSmokeTests(unittest.TestCase):
 
             cfg_p.write_text(json.dumps({"gemini_tts_api_key": "TTS_ONLY_KEY", "gemini_tts_model": "gemini-2.5-flash-preview-tts"}), encoding="utf-8")
             g_cfg3 = _ve.get_gemini_tts_config(cfg_p)
-            self.assertEqual(g_cfg3["model"], "gemini-3.8-flash-tts")
+            self.assertEqual(g_cfg3["model"], "gemini-2.5-flash-preview-tts")
+            self.assertTrue(_ve.is_valid_gemini_tts_model("gemini-3.8-flash-tts"))
+            self.assertTrue(_ve.is_valid_gemini_tts_model("gemini-2.5-pro-preview-tts"))
+            self.assertFalse(_ve.is_valid_gemini_tts_model("gemini-2.5-flash"))
+            self.assertFalse(_ve.is_valid_gemini_tts_model("../evil-tts"))
 
         # 2. PCM L16 decode + cache hit without second HTTP call
         pcm = (b"\x00\x01" * 2400)  # 0.1s mono 16-bit @24kHz
@@ -3414,9 +3418,36 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertTrue(g["gemini_tts_api_key_set"])
             self.assertFalse(g["gemini_api_key_set"])
 
+        # 3b. Dynamic model list endpoint (/api/ai/gemini-tts-models)
+        fake_models_resp = mock.Mock(status_code=200)
+        fake_models_resp.json.return_value = {
+            "models": [
+                {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-2.5-pro-preview-tts", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-3.8-flash-lite-tts", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-3.8-flash-tts", "supportedGenerationMethods": ["generateContent"]},
+            ]
+        }
+        class _FakeGetClient:
+            def __init__(self, *a, **kw):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def get(self, url, headers=None):
+                return fake_models_resp
+        with mock.patch.object(httpx, "Client", _FakeGetClient), mock.patch.object(_app, "load_config", _fake_load):
+            listed = _ve.list_gemini_tts_models(api_key="DUMMY_TTS_KEY")
+            self.assertEqual([m["id"] for m in listed], ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-pro-preview-tts"])
+            client = TestClient(_app.app)
+            mr = client.post("/api/ai/gemini-tts-models", json={"api_key": "DUMMY_TTS_KEY"})
+            self.assertEqual(mr.status_code, 200)
+            self.assertEqual(mr.json()["count"], 3)
+
         # 4. UI inputs exist in index.html
         html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
-        for tok in ("ai-gemini-tts-settings", "ai-gemini-tts-key", "ai-gemini-tts-model", "btn-test-gemini-tts", "testGeminiTtsConnection", "clearGeminiTtsKey"):
+        for tok in ("ai-gemini-tts-settings", "ai-gemini-tts-key", "ai-gemini-tts-model", "btn-test-gemini-tts", "btn-load-gemini-tts-models", "loadGeminiTtsModels", "testGeminiTtsConnection", "clearGeminiTtsKey"):
             self.assertIn(tok, html_src)
 
 
