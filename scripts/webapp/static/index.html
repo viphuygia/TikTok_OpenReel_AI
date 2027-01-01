@@ -3439,8 +3439,6 @@
             <select id="v-save-dir" class="flex-1 min-w-0 w-full sm:w-auto rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100">
               <option value="03_voice_clone/voices" selected>Kho Giọng Đa Kênh (03_voice_clone/voices)</option>
               <option value="06_assets_audio">Kho Nhạc &amp; SFX (06_assets_audio)</option>
-              <option value="02_video_tho">Nguyên liệu (02_video_tho)</option>
-              <option value="04_workspace">Workspace tạm (04_workspace)</option>
             </select>
             <button type="button" onclick="createVoiceFolder()" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-emerald-300 whitespace-nowrap">+ Tạo Folder</button>
           </div>
@@ -3460,15 +3458,24 @@
             <p class="text-xs text-zinc-400">Chọn đoạn nói rõ nhất dài 8–15 giây để FFmpeg tách chuẩn 24kHz Mono `pcm_s16le`</p>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs text-zinc-400 mb-1">Chọn file trong dự án (`01_video_mau` / `02_video_tho`)</label>
-              <select id="v-source-select" onchange="loadVoiceSourceMedia()" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100"></select>
+          <div class="space-y-2.5">
+            <div class="rounded-xl bg-zinc-950/60 border border-emerald-500/30 p-3 space-y-2">
+              <label class="block text-xs font-medium text-emerald-200">Chọn video / audio từ thiết bị (iPhone / PC)</label>
+              <input id="v-local-file" type="file" accept="video/*,audio/*" onchange="loadLocalSourceMedia(event)" class="w-full text-xs text-zinc-300 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-600/80 file:text-white hover:file:bg-emerald-500" />
+              <p class="text-[11px] text-zinc-400">File chỉ dùng tạm để tách đoạn <code class="text-emerald-300">.wav</code> vào Kho Giọng rồi tự xóa — không lưu vào Project.</p>
+              <div id="v-source-active-badge" class="hidden flex items-center justify-between gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1.5 text-[11px] text-emerald-200">
+                <span id="v-source-active-text" class="truncate min-w-0"></span>
+                <button type="button" onclick="clearVoiceSourceMedia()" class="shrink-0 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200">✕ Bỏ chọn</button>
+              </div>
             </div>
-            <div>
-              <label class="block text-xs text-zinc-400 mb-1">Hoặc chọn file trực tiếp từ máy tính</label>
-              <input id="v-local-file" type="file" accept="video/*,audio/*" onchange="loadLocalSourceMedia(event)" class="w-full text-xs text-zinc-300 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-zinc-800 file:text-zinc-200 hover:file:bg-zinc-700" />
-            </div>
+            <details id="v-project-source-details" class="rounded-xl bg-zinc-950/40 border border-zinc-800 px-3 py-2">
+              <summary class="cursor-pointer text-xs text-zinc-400 hover:text-zinc-200 transition">Hoặc lấy từ video có sẵn trong dự án hiện tại (tùy chọn)</summary>
+              <div class="mt-2">
+                <select id="v-source-select" onchange="loadVoiceSourceMedia()" class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-xs text-zinc-100">
+                  <option value="">-- Không chọn (ưu tiên file từ thiết bị) --</option>
+                </select>
+              </div>
+            </details>
           </div>
 
           <div class="bg-black rounded-xl border border-zinc-800 p-2">
@@ -7758,11 +7765,10 @@
         state.voiceSources = data.sources || [];
         const sel = document.getElementById('v-source-select');
         const prev = sel.value;
-        sel.innerHTML = state.voiceSources.length
-          ? state.voiceSources.map(s => `<option value="${escapeHtml(s.rel_path)}">${escapeHtml(s.rel_path)} (${s.duration_sec}s)</option>`).join('')
-          : '<option value="">-- Chưa có video/audio trong 01_video_mau hoặc 02_video_tho --</option>';
-        if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
-        if (!state.localSourceFile && sel.value) loadVoiceSourceMedia();
+        const placeholderOpt = '<option value="">-- Không chọn (ưu tiên file từ thiết bị) --</option>';
+        sel.innerHTML = placeholderOpt + state.voiceSources.map(s => `<option value="${escapeHtml(s.rel_path)}">${escapeHtml(s.rel_path)} (${s.duration_sec}s)</option>`).join('');
+        if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+        else sel.value = '';
 
         const saveDirSel = document.getElementById('v-save-dir');
         if (saveDirSel && Array.isArray(data.save_dirs) && data.save_dirs.length) {
@@ -7794,9 +7800,46 @@
       }
     }
 
-    function loadVoiceSourceMedia() {
+    function setVoiceSourceBadge(text) {
+      const badge = document.getElementById('v-source-active-badge');
+      const txtEl = document.getElementById('v-source-active-text');
+      if (!badge || !txtEl) return;
+      txtEl.textContent = text || '';
+      badge.classList.toggle('hidden', !text);
+    }
+
+    function clearVoiceSourceMedia() {
+      if (state.localSourceUrl) {
+        URL.revokeObjectURL(state.localSourceUrl);
+        state.localSourceUrl = null;
+      }
       state.localSourceFile = null;
+      const fileInput = document.getElementById('v-local-file');
+      if (fileInput) fileInput.value = '';
+      const sel = document.getElementById('v-source-select');
+      if (sel) sel.value = '';
+      const player = document.getElementById('v-extract-player');
+      if (player) {
+        player.pause();
+        player.removeAttribute('src');
+        player.load();
+      }
+      setVoiceSourceBadge('');
+    }
+
+    function loadVoiceSourceMedia() {
       const rel = document.getElementById('v-source-select').value;
+      if (!rel) {
+        if (!state.localSourceFile) clearVoiceSourceMedia();
+        return;
+      }
+      if (state.localSourceUrl) {
+        URL.revokeObjectURL(state.localSourceUrl);
+        state.localSourceUrl = null;
+      }
+      state.localSourceFile = null;
+      const fileInput = document.getElementById('v-local-file');
+      if (fileInput) fileInput.value = '';
       const item = state.voiceSources.find(s => s.rel_path === rel);
       const player = document.getElementById('v-extract-player');
       if (!item) return;
@@ -7804,12 +7847,15 @@
       document.getElementById('v-start').value = 0;
       document.getElementById('v-end').value = Math.min(12, Math.max(1, item.duration_sec || 10)).toFixed(1);
       updateExtractDuration();
+      setVoiceSourceBadge(`📁 Đang tách từ clip dự án: ${rel}`);
     }
 
     function loadLocalSourceMedia(event) {
       const file = event.target.files?.[0];
       if (!file) return;
       state.localSourceFile = file;
+      const sel = document.getElementById('v-source-select');
+      if (sel) sel.value = '';
       if (state.localSourceUrl) URL.revokeObjectURL(state.localSourceUrl);
       state.localSourceUrl = URL.createObjectURL(file);
       const player = document.getElementById('v-extract-player');
@@ -7819,6 +7865,7 @@
         document.getElementById('v-end').value = Math.min(12, Math.max(1, player.duration || 10)).toFixed(1);
         updateExtractDuration();
       };
+      setVoiceSourceBadge(`📱 Đang tách từ file thiết bị: ${file.name} (tạm, không lưu vào Project)`);
     }
 
     function captureExtractPoint(kind) {

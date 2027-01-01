@@ -717,8 +717,6 @@ def list_voice_save_directories() -> list[dict[str, str]]:
     roots = [
         ("03_voice_clone/voices", "Kho Giọng Đa Kênh (03_voice_clone/voices)"),
         ("06_assets_audio", "Kho Nhạc & SFX (06_assets_audio)"),
-        ("02_video_tho", "Nguyên liệu (02_video_tho)"),
-        ("04_workspace", "Workspace tạm (04_workspace)"),
     ]
     result: list[dict[str, str]] = []
     for folder_name, label in roots:
@@ -726,7 +724,7 @@ def list_voice_save_directories() -> list[dict[str, str]]:
         base.mkdir(parents=True, exist_ok=True)
         result.append({"rel_path": folder_name, "label": label})
         for sub in sorted(base.rglob("*")):
-            if sub.is_dir() and not sub.name.startswith(".") and sub.name not in ("frames", "ready_for_openreel", "render_preview_frames"):
+            if sub.is_dir() and not sub.name.startswith(".") and sub.name not in ("_orig_backup", "frames", "ready_for_openreel", "render_preview_frames"):
                 rel = to_rel_posix(sub)
                 result.append({"rel_path": rel, "label": f"  └─ {rel}"})
     return result

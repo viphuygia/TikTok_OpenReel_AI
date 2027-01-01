@@ -1,8 +1,13 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.8` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.9` · 01/01/2027)
 
-- **`v117.8` (Gỡ persona mặc định ở Tab Giọng Mẫu + Thống nhất lưu/nạp trọn bộ cấu hình modal theo từng Project):**
+- **`v117.9` (Tách sạch Tab `Giọng Mẫu` khỏi Project đang mở):**
+  - `scripts/webapp/app.py`: `list_voice_save_directories()` chỉ trả kho dùng chung `03_voice_clone/voices` & `06_assets_audio` (loại bỏ `02_video_tho`, `04_workspace`, và `_orig_backup`).
+  - `scripts/webapp/static/index.html`: đưa `Chọn video / audio từ thiết bị (iPhone / PC)` (`#v-local-file`) làm nguồn chính kèm chú thích file chỉ dùng tạm và thanh trạng thái `#v-source-active-badge` + nút `✕ Bỏ chọn` (`clearVoiceSourceMedia()`); giấu dropdown `#v-source-select` vào `<details id="v-project-source-details">` đóng mặc định và không tự chọn sẵn clip của Project trong `loadVoiceStatus()`; xóa `02_video_tho`/`04_workspace` khỏi `#v-save-dir`.
+  - `scripts/test_pipeline_smoke.py`: thêm `test_v1179_voice_extractor_decoupled_from_project`.
+  - **Kiểm chứng:** `node --check: ALL OK`, `109/109` `test_pipeline_smoke.py` OK, Playwright `1280×800`/`390×844`/`320×568` (`detailsOpen=false`, `srcValue=""`, `badDirs=[]`, `0` console error, `0px` overflow).
+- **`v117.8` (`d6dcf50` — Gỡ persona mặc định ở Tab Giọng Mẫu + Thống nhất lưu/nạp trọn bộ cấu hình modal theo từng Project):**
   - `scripts/webapp/app.py`: ẩn 2 file ref nội bộ `hoai_my_local_ref` và `nam_minh_local_ref` khỏi `list_voice_profiles()` (vẫn giữ nguyên `.wav` trên đĩa cho `hybrid_f5_ref`).
   - `scripts/webapp/static/index.html`: gỡ khung `👤 Nhân vật & Sticker mặc định` khỏi thẻ giọng mẫu và bỏ đoạn `onAutoVoiceChanged()` tự ghi đè tên/sticker nhân vật từ `state._voicePersonaMap`; thống nhất auto-save dùng `captureCurrentModalConfig(pid)` cho mọi control trong `#auto-pipeline-modal` (thay `_AUTO_SAVE_PROJECT_IDS` bằng `_AUTO_SAVE_SKIP_IDS`, xóa `face_blur_*`/`plate_blur_*`/`trailer_next_project_id` khỏi auto-save payload để không ghi đè `faces.json` hay dính HTTP 409); tách riêng `longform_target_duration_sec`/`short_target_duration_sec` và `product_note`/`short_story_note`; bổ sung đủ các trường còn thiếu vào `ensureProjectConfigLoaded()`, `applyModalConfigToDom()` và `loadLongformClips()` (gồm `secondary_voice_accent`, `auto_render_360p`, `draft_skip_privacy`, `preserve_longform_script`, `show_mihu_brand`, `listen_before_render`, `pause_for_narration_review`, `icon_density`, `visual_theme`, `preserve_clips`, `regenerate_script`, `disable_flash_shake`, `enable_extra_overlays`, `enable_channel_hud`, `trailer_hook_text`); ngừng `openAutoPipelineModal()` ghi đè `disable_vibe_filter` đã lưu hoặc gọi `restoreAutoModalDraft()` đè cấu hình project ngắn; nạp đúng cấu hình riêng khi `short_tiktok` chỉ có 1 project trong `syncMultiProjectPager()`.
   - `scripts/test_pipeline_smoke.py`: thêm `test_v1178_hide_local_ref_and_unified_project_modal_persistence`.

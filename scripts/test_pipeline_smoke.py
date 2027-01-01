@@ -4180,6 +4180,34 @@ class PipelineSmokeTests(unittest.TestCase):
                 import shutil
                 shutil.rmtree(proj_dir, ignore_errors=True)
 
+    def test_v1179_voice_extractor_decoupled_from_project(self) -> None:
+        from webapp import app as web_app
+
+        # 1. list_voice_save_directories only returns global libraries (03_voice_clone/voices & 06_assets_audio)
+        save_dirs = web_app.list_voice_save_directories()
+        paths = [d["rel_path"] for d in save_dirs]
+        self.assertIn("03_voice_clone/voices", paths)
+        self.assertIn("06_assets_audio", paths)
+        for p in paths:
+            self.assertTrue(
+                p.startswith("03_voice_clone/voices") or p.startswith("06_assets_audio"),
+                f"Unexpected save dir leaked: {p}",
+            )
+            self.assertNotIn("_orig_backup", p)
+            self.assertFalse(p.startswith("02_video_tho"))
+            self.assertFalse(p.startswith("04_workspace"))
+
+        # 2. UI keeps project source collapsed by default and removes project dirs from #v-save-dir
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="v-project-source-details"', html_src)
+        self.assertIn('id="v-source-active-badge"', html_src)
+        self.assertIn("function clearVoiceSourceMedia()", html_src)
+        save_sel_start = html_src.index('id="v-save-dir"')
+        save_sel_end = html_src.index("</select>", save_sel_start)
+        save_sel_html = html_src[save_sel_start:save_sel_end]
+        self.assertNotIn("02_video_tho", save_sel_html)
+        self.assertNotIn("04_workspace", save_sel_html)
+
 
 if __name__ == "__main__":
     unittest.main()
