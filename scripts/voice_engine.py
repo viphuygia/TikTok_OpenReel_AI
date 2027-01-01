@@ -2250,6 +2250,121 @@ def synth_vietvoice_tts_wav(
         tmp_raw.unlink(missing_ok=True)
 
 
+VOICE_PREVIEWS_DIR = PROJECT_ROOT / "06_assets_audio" / "voice_previews"
+VOICE_PREVIEW_SAMPLE_TEXT = "Xin chào mấy bạn, hôm nay tụi mình cùng khám phá video mới siêu vui nha!"
+
+
+def get_permanent_voice_preview_path(preset_id: str, accent: str = "south") -> Path:
+    """Return canonical permanent MP3 preview path for any catalog voice preset."""
+    spec = resolve_voice_preset(preset_id)
+    eng = str(spec.get("tts_engine") or "edge_tts").strip().lower()
+    if eng == "gemini_tts":
+        norm_acc = normalize_voice_accent(accent)
+        return VOICE_PREVIEWS_DIR / f"{spec['id']}__{norm_acc}.mp3"
+    return VOICE_PREVIEWS_DIR / f"{spec['id']}.mp3"
+
+
+def ensure_permanent_voice_preview(
+    preset_id: str,
+    accent: str = "south",
+    *,
+    force: bool = False,
+) -> tuple[Path, str]:
+    """Return (path, media_type) for a voice preview, synthesizing & saving MP3 permanently on miss."""
+    spec = resolve_voice_preset(preset_id)
+    eng = str(spec.get("tts_engine") or "edge_tts").strip().lower()
+    if eng == "f5_tts":
+        ref_raw = find_ref_audio(spec.get("ref_audio"))
+        if ref_raw and ref_raw.is_file():
+            return ref_raw, "audio/wav"
+        raise FileNotFoundError("Không tìm thấy file âm thanh mẫu cho giọng này.")
+
+    out_mp3 = get_permanent_voice_preview_path(spec["id"], accent)
+    if not force and out_mp3.is_file() and out_mp3.stat().st_size > 1000:
+        return out_mp3, "audio/mpeg"
+
+    out_mp3.parent.mkdir(parents=True, exist_ok=True)
+    norm_acc = normalize_voice_accent(accent)
+    with tempfile.TemporaryDirectory() as td:
+        tmp_wav = Path(td) / "preview.wav"
+        if eng == "gemini_tts":
+            g_cfg = get_gemini_tts_config()
+            if not g_cfg.get("ready"):
+                raise ValueError("Chưa cấu hình Gemini API Key cho giọng đọc TTS trong Cài đặt AI.")
+            if is_gemini_tts_all_rpd_exhausted():
+                raise PermissionError("Cả 2 model Gemini 3.8 TTS đã hết lượt RPD hôm nay (reset ~14h–15h giờ VN).")
+            ok = synth_gemini_tts_wav(
+                VOICE_PREVIEW_SAMPLE_TEXT,
+                tmp_wav,
+                voice_name=str(spec.get("gemini_voice") or "Kore"),
+                style_hint=str(spec.get("gemini_style") or ""),
+                accent=norm_acc,
+                gender=str(spec.get("gender") or ""),
+                retries=2,
+            )
+            if not ok or not tmp_wav.is_file():
+                raise RuntimeError("Không tạo được mẫu giọng Gemini lúc này. Thử lại sau vài giây.")
+        elif eng == "vieneu_preset":
+            if not has_vieneu_tts():
+                raise ValueError("Chưa cài đặt VieNeu-TTS trong môi trường Python này.")
+            ok = synth_vieneu_preset_wav(
+                VOICE_PREVIEW_SAMPLE_TEXT,
+                tmp_wav,
+                voice_name=str(spec.get("vieneu_voice") or "Adam"),
+                temperature=0.68,
+            )
+            if not ok or not tmp_wav.is_file():
+                raise RuntimeError("Không tạo được mẫu giọng VieNeu-TTS lúc này.")
+        elif eng == "vietvoice_tts":
+            if not has_vietvoice_tts():
+                raise ValueError("Chưa cài đặt VietVoice-TTS trong môi trường Python này.")
+            ok = synth_vietvoice_tts_wav(
+                VOICE_PREVIEW_SAMPLE_TEXT,
+                tmp_wav,
+                gender=str(spec.get("vietvoice_gender") or spec.get("gender") or "male"),
+                area=str(spec.get("vietvoice_area") or "southern"),
+                group=str(spec.get("vietvoice_group") or "interview"),
+                emotion="happy",
+                sample_file=str(spec.get("vietvoice_sample_file") or ""),
+            )
+            if not ok or not tmp_wav.is_file():
+                raise RuntimeError("Không tạo được mẫu giọng VietVoice-TTS lúc này.")
+        else:
+            from longform_vlog import _synth_edge_tts_wav
+            ok = _synth_edge_tts_wav(
+                VOICE_PREVIEW_SAMPLE_TEXT,
+                tmp_wav,
+                str(spec.get("edge_voice") or "vi-VN-HoaiMyNeural"),
+                str(spec.get("edge_rate") or "+2%"),
+                str(spec.get("edge_pitch") or "+0Hz"),
+                retries=3,
+            )
+            if not ok or not tmp_wav.is_file():
+                raise RuntimeError("Không tạo được mẫu giọng Edge-TTS lúc này.")
+
+        ff_bin = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe")
+        if not ff_bin:
+            raise RuntimeError("Thiếu ffmpeg để xuất file nghe thử MP3.")
+        tmp_part = out_mp3.with_name(f".{out_mp3.stem}.part.mp3")
+        try:
+            subprocess.run(
+                [
+                    ff_bin, "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(tmp_wav),
+                    "-ac", "1", "-ar", "24000", "-b:a", "128k",
+                    str(tmp_part),
+                ],
+                check=True,
+                timeout=60,
+            )
+            if not tmp_part.is_file() or tmp_part.stat().st_size <= 1000:
+                raise RuntimeError("File nghe thử MP3 tạo ra không hợp lệ.")
+            tmp_part.replace(out_mp3)
+        finally:
+            tmp_part.unlink(missing_ok=True)
+    return out_mp3, "audio/mpeg"
+
+
 def find_ref_audio(explicit_path: str | None) -> Path:
     if explicit_path:
         p = Path(explicit_path)

@@ -8308,92 +8308,27 @@ def api_voice_catalog():
 
 @app.get("/api/voice/preview")
 def api_voice_preview(voice_preset: str, accent: str = "south"):
-    """Synthesize & cache a short Vietnamese sample WAV for any Gemini or Edge voice preset."""
-    import hashlib as _hl
-    import tempfile as _tf
+    """Serve permanent MP3 voice preview from 06_assets_audio/voice_previews/ (synthesize once on miss)."""
     import voice_engine as _ve
-    from longform_vlog import _synth_edge_tts_wav
 
     vp_id = str(voice_preset or "").strip()
     if not vp_id or vp_id.startswith("random_"):
         raise HTTPException(status_code=400, detail="Hãy chọn một giọng cụ thể (không phải Random) để nghe thử.")
-    spec = _ve.resolve_voice_preset(vp_id)
-    eng = str(spec.get("tts_engine") or "edge_tts")
-    norm_acc = _ve.normalize_voice_accent(accent)
-    sample_text = "Xin chào mấy bạn, hôm nay tụi mình cùng khám phá video mới siêu vui nha!"
-    preview_dir = Path(_tf.gettempdir()) / "tiktok_openreel_voice_preview_cache"
-    preview_dir.mkdir(parents=True, exist_ok=True)
-    cache_key = _hl.sha1(f"prev-v2|{eng}|{spec.get('id')}|{norm_acc}|{spec.get('vietvoice_sample_file') or ''}".encode("utf-8")).hexdigest()
-    out_wav = preview_dir / f"{cache_key}.wav"
-
-    if not (out_wav.is_file() and out_wav.stat().st_size > 1000):
-        if eng == "gemini_tts":
-            g_cfg = _ve.get_gemini_tts_config()
-            if not g_cfg.get("ready"):
-                raise HTTPException(status_code=400, detail="Chưa cấu hình Gemini API Key cho giọng đọc TTS trong Cài đặt AI.")
-            if _ve.is_gemini_tts_all_rpd_exhausted():
-                raise HTTPException(status_code=429, detail="Cả 2 model Gemini 3.8 TTS đã hết lượt RPD hôm nay (reset ~14h–15h giờ VN).")
-            ok = _ve.synth_gemini_tts_wav(
-                sample_text,
-                out_wav,
-                voice_name=str(spec.get("gemini_voice") or "Kore"),
-                style_hint=str(spec.get("gemini_style") or ""),
-                accent=norm_acc,
-                gender=str(spec.get("gender") or ""),
-                retries=2,
-            )
-            if not ok or not out_wav.is_file():
-                raise HTTPException(status_code=502, detail="Không tạo được mẫu giọng Gemini lúc này. Thử lại sau vài giây.")
-        elif eng == "vieneu_preset":
-            if not _ve.has_vieneu_tts():
-                raise HTTPException(status_code=400, detail="Chưa cài đặt VieNeu-TTS trong môi trường Python này.")
-            ok = _ve.synth_vieneu_preset_wav(
-                sample_text,
-                out_wav,
-                voice_name=str(spec.get("vieneu_voice") or "Adam"),
-                temperature=0.68,
-            )
-            if not ok or not out_wav.is_file():
-                raise HTTPException(status_code=502, detail="Không tạo được mẫu giọng VieNeu-TTS lúc này.")
-        elif eng == "vietvoice_tts":
-            if not _ve.has_vietvoice_tts():
-                raise HTTPException(status_code=400, detail="Chưa cài đặt VietVoice-TTS trong môi trường Python này.")
-            ok = _ve.synth_vietvoice_tts_wav(
-                sample_text,
-                out_wav,
-                gender=str(spec.get("vietvoice_gender") or spec.get("gender") or "male"),
-                area=str(spec.get("vietvoice_area") or "southern"),
-                group=str(spec.get("vietvoice_group") or "interview"),
-                emotion="happy",
-                sample_file=str(spec.get("vietvoice_sample_file") or ""),
-            )
-            if not ok or not out_wav.is_file():
-                raise HTTPException(status_code=502, detail="Không tạo được mẫu giọng VietVoice-TTS lúc này.")
-        elif eng == "f5_tts":
-            ref_raw = _ve.find_ref_audio(spec.get("ref_audio"))
-            if ref_raw and ref_raw.is_file():
-                return FileResponse(
-                    path=str(ref_raw),
-                    media_type="audio/wav",
-                    headers={"Cache-Control": "public, max-age=300"},
-                )
-            raise HTTPException(status_code=404, detail="Không tìm thấy file âm thanh mẫu cho giọng này.")
-        else:
-            ok = _synth_edge_tts_wav(
-                sample_text,
-                out_wav,
-                str(spec.get("edge_voice") or "vi-VN-HoaiMyNeural"),
-                str(spec.get("edge_rate") or "+2%"),
-                str(spec.get("edge_pitch") or "+0Hz"),
-                retries=3,
-            )
-            if not ok or not out_wav.is_file():
-                raise HTTPException(status_code=502, detail="Không tạo được mẫu giọng Edge-TTS lúc này.")
+    try:
+        out_path, media_type = _ve.ensure_permanent_voice_preview(vp_id, accent=accent)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     return FileResponse(
-        path=str(out_wav),
-        media_type="audio/wav",
-        headers={"Cache-Control": "public, max-age=3600"},
+        path=str(out_path),
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=86400"},
     )
 
 

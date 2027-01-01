@@ -3904,6 +3904,8 @@ def _punch_up_comedy_script(
     topic_note: str,
     text_caller: Any,
     banned_words: tuple[str, ...] | list[str] = (),
+    director_emo_profile: str = "f5",
+    serious_ctx: bool = False,
 ) -> tuple[bool, str, str, list[dict[str, Any]]]:
     """Fail-soft text-only comedy writer's room punch-up pass for witty/banter vibes."""
     if text_caller is None or not chapters:
@@ -3961,6 +3963,34 @@ def _punch_up_comedy_script(
         for ci, nb, nw in draft_ch_stats
     )
 
+    _pu_emo_prof = str(director_emo_profile or "f5").strip().lower()
+    if _pu_emo_prof in ("gemini", "mixed"):
+        if serious_ctx:
+            _pu_emo_rule = (
+                "- BIỂU CẢM GIỌNG THẬT (GEMINI / ĐA ENGINE · TRẦM): Bắt buộc gán `emotion` (`\"chill\"`, `\"sigh\"`, `\"dramatic\"`, `\"whisper\"`, `\"throat_clear\"`) cho từng câu. "
+                "TUYỆT ĐỐI KHÔNG dùng `[cười]`; giữ nguyên hoặc chèn rất tiết chế `[thở dài]`, `[hắng giọng]`, `[thì thầm]`.\n"
+            )
+        else:
+            _pu_emo_rule = (
+                "- BIỂU CẢM GIỌNG THẬT (GEMINI / ĐA ENGINE): Bắt buộc gán `emotion` đa dạng (`\"amused\"`, `\"excited\"`, `\"surprised\"`, `\"dramatic\"`, `\"sigh\"`, `\"whisper\"`, `\"throat_clear\"`, `\"chill\"`) cho từng câu. "
+                "GIỮ NGUYÊN mọi thẻ cảm xúc đang có và chủ động chèn tự nhiên `[cười]`, `[thở dài]`, `[hắng giọng]`, `[thì thầm]`, `[ngạc nhiên]` (~1 thẻ mỗi 2–3 câu đúng điểm nhấn hài/bất ngờ/tâm sự; hệ thống tự lọc cho nhân vật không hỗ trợ `[...]`).\n"
+            )
+    elif _pu_emo_prof == "vieneu":
+        if serious_ctx:
+            _pu_emo_rule = (
+                "- BIỂU CẢM GIỌNG THẬT (VIENEU-TTS · TRẦM): Bắt buộc gán `emotion` cho từng câu. "
+                "TUYỆT ĐỐI KHÔNG dùng `[cười]`; chỉ giữ/chèn `[thở dài]` tiết chế.\n"
+            )
+        else:
+            _pu_emo_rule = (
+                "- BIỂU CẢM GIỌNG THẬT (VIENEU-TTS): Bắt buộc gán `emotion` (`\"amused\"`, `\"excited\"`, `\"surprised\"`, `\"dramatic\"`, `\"sigh\"`, `\"chill\"`) cho từng câu. "
+                "GIỮ NGUYÊN và chủ động chèn tự nhiên 2 thẻ bản địa `[cười]`, `[thở dài]` (~1 thẻ mỗi 2–3 câu đúng điểm nhấn hài/bất lực; KHÔNG bịa thẻ khác).\n"
+            )
+    else:
+        _pu_emo_rule = (
+            "- BIỂU CẢM GIỌNG THẬT (VIETVOICE / F5-TTS): Bắt buộc gán `emotion` chi tiết (`\"amused\"`, `\"excited\"`, `\"surprised\"`, `\"dramatic\"`, `\"sigh\"`, `\"chill\"`) cho từng câu. "
+            "TUYỆT ĐỐI KHÔNG chèn thẻ ngoặc vuông `[cười]`, `[thở dài]`, `[hắng giọng]`, `[thì thầm]`, `[ngạc nhiên]`; thay bằng từ cảm thán & dấu câu Nam Bộ tự nhiên (`!`, `?!`, `...`).\n"
+        )
     banned_list = [str(w).strip() for w in (banned_words or ()) if str(w).strip()]
     banned_line = f"- TỪ CẤM DỰ ÁN: {', '.join(banned_list[:30])}\n" if banned_list else ""
     prompt = (
@@ -3989,8 +4019,8 @@ def _punch_up_comedy_script(
         "  3) Tự vả duyên dáng (mới tuyên bố câu trước, câu sau lật kèo ngay lập tức).\n"
         "  4) Cú chốt khô (deadpan) cực ngắn 4–8 từ làm người xem phì cười.\n"
         "- VĂN NÓI SÀI GÒN ĐỜI THẬT (SPOKEN BANTER, NOT WRITTEN CAPTIONS): Cấm văn viết kiểu caption Facebook ('kèo ngủ sớm lung lay', 'nét sang tồn tại ba giây', 'không khí đặc mùi...', 'sải bước như đi tuần'). Dùng đúng khẩu ngữ bạn thân nói chuyện ngoài đời ('ủa alo', 'thôi xin', 'bày đặt', 'gì vậy trời', 'ai mượn', 'nín liền', 'chịu luôn á', 'nghe mắc mệt').\n"
-        "- BIỂU CẢM GIỌNG THẬT: Bắt buộc gán `emotion` (`\"amused\"`, `\"excited\"`, `\"surprised\"`, `\"dramatic\"`, `\"sigh\"`, `\"chill\"`) cho từng câu. TUYỆT ĐỐI KHÔNG chèn `[hắng giọng]`, `[cười]`, `[thở dài]` dạng ngoặc vuông vào `text` để tránh tiếng 'hự/ừm' gượng gạo.\n"
-        "- KỸ THUẬT HÀI TIKTOK 2026: Dùng Contrast Humor ('ngoan hiền nhưng bất ổn'), In-Media-Res Hook (ném thẳng vào câu đắt nhất ngay giây 0), và Rule-of-Three Twist (nhắc 2 lần bình thường, lần 3 bẻ lái).\n"
+        + _pu_emo_rule
+        + "- KỸ THUẬT HÀI TIKTOK 2026: Dùng Contrast Humor ('ngoan hiền nhưng bất ổn'), In-Media-Res Hook (ném thẳng vào câu đắt nhất ngay giây 0), và Rule-of-Three Twist (nhắc 2 lần bình thường, lần 3 bẻ lái).\n"
         "- RUNNING GAG & MỒI TIẾNG THẬT: Bám 1 mô-típ hài leo thang xuyên suốt video (không kể nhật ký theo giờ); nếu chương có câu thoại/tiếng cười thật trong clip gốc thì viết 1 câu mồi ngắn trước khi nhường sân cho tiếng thật!\n"
         "- `overview_hook` BẮT BUỘC gọn **8–12 từ** để đọc trọn trong 3.6 giây đầu tiên (không bao giờ bị cắt mất tiếng!).\n"
         f"- KHÓA CỨNG MẬT ĐỘ THOẠI (KHÔNG ĐƯỢC CẮT NGẮN): Bản nháp đang có tổng **{orig_total_blocks} lượt / {orig_total_words} từ**. BẮT BUỘC giữ tối thiểu **{orig_total_blocks} lượt** và **>= {min_total_words_req} từ** ({per_ch_lock_str}). CHỈ được viết lại câu cho mặn và duyên hơn — TUYỆT ĐỐI CẤM gộp, xóa lượt hoặc rút ngắn làm tụt mật độ lời thoại!\n"
@@ -4019,7 +4049,7 @@ def _punch_up_comedy_script(
 
         merged_chapters: list[dict[str, Any]] = []
         valid_deliveries = {"fast", "strong", "soft", "normal"}
-        valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill"}
+        valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill", "whisper", "throat_clear"}
         valid_sfx = {"vine_boom", "record_scratch", "boing", "cricket", "sad_trombone", "rimshot", "bruh_drop", "gasp_pop", "dramatic_boom", "suspense_sting", "whoosh_impact", "camera_shutter", "sparkle_chime", "bubble_pop", "cash_register", "tape_rewind", "notification"}
         valid_cam_fx = {"punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch"}
         changed_chapters = 0
@@ -4136,6 +4166,8 @@ def _expand_underdense_script(
     text_caller: Any,
     banned_words: tuple[str, ...] | list[str] = (),
     max_attempts: int = 2,
+    director_emo_profile: str = "f5",
+    serious_ctx: bool = False,
 ) -> tuple[bool, list[dict[str, Any]]]:
     """Universal fail-soft density & spacing guard: top up under-dense or sparse-gap chapters."""
     if text_caller is None or not chapters or not isinstance(budgets, dict):
@@ -4143,7 +4175,22 @@ def _expand_underdense_script(
     cast = dialogue_cast if isinstance(dialogue_cast, dict) else {}
     valid_speakers = {str(k).strip().upper() for k in cast.keys() if str(k).strip()} or {"A", "B"}
     banned_lower = [str(w).strip().lower() for w in (banned_words or ()) if str(w).strip()]
-    valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill"}
+    valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill", "whisper", "throat_clear"}
+    _dg_emo_prof = str(director_emo_profile or "f5").strip().lower()
+    if _dg_emo_prof in ("gemini", "mixed"):
+        _dg_emo_rule = (
+            "Không dùng `[cười]`; giữ nguyên `[thở dài]`, `[hắng giọng]`, `[thì thầm]` nếu hợp cảnh.\n"
+            if serious_ctx
+            else "GIỮ NGUYÊN thẻ cảm xúc đang có và chèn tự nhiên `[cười]`, `[thở dài]`, `[hắng giọng]`, `[thì thầm]`, `[ngạc nhiên]` ở câu thêm mới khi hợp ngữ cảnh.\n"
+        )
+    elif _dg_emo_prof == "vieneu":
+        _dg_emo_rule = (
+            "Không dùng `[cười]`; giữ `[thở dài]` nếu hợp cảnh.\n"
+            if serious_ctx
+            else "GIỮ NGUYÊN và chèn tự nhiên `[cười]`, `[thở dài]` ở câu thêm mới khi hợp ngữ cảnh (KHÔNG bịa thẻ khác).\n"
+        )
+    else:
+        _dg_emo_rule = "TUYỆT ĐỐI KHÔNG chèn thẻ ngoặc vuông `[...]` (dùng từ cảm thán và dấu câu tự nhiên để giữ cảm xúc).\n"
 
     def _has_wide_offset_gap(blks: list[dict[str, Any]]) -> bool:
         if not blks:
@@ -4220,6 +4267,7 @@ def _expand_underdense_script(
             "Các chương dưới đây đang bị THƯA thoại hoặc CÓ KHOẢNG LẶNG DÀI so với ngân sách. Hãy GIỮ NGUYÊN ý hay hiện có và **bổ sung thêm các lượt tung hứng/bình luận sắc sảo, ngắn gọn (9–15 từ/lượt)** "
             "rải đều `offset_ratio` (0.04..0.90) để mỗi chương đạt **92%–105% `target_words`** và không có khoảng lặng quá dài.\n"
             f"Dàn nhân vật hợp lệ: {', '.join(sorted(valid_speakers))}\n"
+            f"{_dg_emo_rule}"
             f"CHƯƠNG CẦN BỔ SUNG:\n{json.dumps(payload_chs, ensure_ascii=False)}\n"
             'Chỉ trả về 1 JSON object: {"chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.1,"frame_id":"F01","emotion":"amused","text":"..."}]}]}'
         )
@@ -4780,8 +4828,8 @@ def generate_longform_chapter_script(
             )
         else:
             extra_teaser_rules += (
-                "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (VIENEU-TTS): Bắt buộc gán `emotion` + `delivery` rõ ràng và chủ động chèn tự nhiên 3 thẻ bản địa `[cười]`, `[thở dài]`, `[hắng giọng]` "
-                "vào đúng điểm nhấn hài/bất lực/mở lời (~1 thẻ mỗi 2–3 câu để giọng sống động rõ rệt, KHÔNG bịa thẻ khác ngoài 3 thẻ này).\n"
+                "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (VIENEU-TTS): Bắt buộc gán `emotion` + `delivery` rõ ràng và chủ động chèn tự nhiên 2 thẻ bản địa `[cười]`, `[thở dài]` "
+                "vào đúng điểm nhấn hài/bất lực (~1 thẻ mỗi 2–3 câu để giọng sống động rõ rệt, KHÔNG bịa thẻ khác ngoài 2 thẻ này).\n"
             )
     elif _director_emo_profile == "vietvoice":
         extra_teaser_rules += (
@@ -6102,6 +6150,8 @@ def generate_longform_chapter_script(
             topic_note=str(topic_note or ""),
             text_caller=_pu_caller,
             banned_words=(),
+            director_emo_profile=_director_emo_profile,
+            serious_ctx=_serious_emo,
         )
         if _pu_ok:
             final_title = _pu_title
@@ -6132,6 +6182,8 @@ def generate_longform_chapter_script(
             topic_note=str(topic_note or ""),
             text_caller=_dg_caller,
             banned_words=(),
+            director_emo_profile=_director_emo_profile,
+            serious_ctx=_serious_emo,
         )
         if _dg_ok:
             final_chapters = _dg_chapters
@@ -7317,7 +7369,7 @@ def build_longform_voice_and_srt(
         slot_cfgs.append(_build_slot_cfg(sec_clean, str(secondary_voice_accent or "").strip() or voice_accent))
     guests = chapter_script.get("dialogue_guests") or []
     if guests:
-        known_voices = {row["id"] for row in _ve.list_free_voice_catalog()["presets"]}
+        known_voices = {row["id"] for row in _ve.list_free_voice_catalog()["presets"]} | {"gemini_sadachbia_nu_hoat"}
         if any(row["voice_preset"] not in known_voices for row in guests):
             raise ValueError("Giọng khách mời không còn trong Giọng Mẫu.")
         if len(slot_cfgs) != 2 or len(guests) > 2 or dual_voice_mode not in ("dialogue", "ai_auto"):
@@ -8301,7 +8353,14 @@ def build_longform_voice_and_srt(
                             pcm_1d = np.asarray(b_pcm_raw, dtype=np.float32).reshape(-1)
                             _spk_pers_cur = str(slot_cfgs[use_slot].get("personality") or blk.get("personality") or "").lower()
                             _is_deadpan_spk = any(kw in _spk_pers_cur for kw in ("mặt lạnh", "deadpan", "điềm tĩnh"))
-                            if _is_deadpan_spk and g_del != "fast":
+                            _has_breath_tag = bool(re.search(r"\[(?:cười|cuoi|thở\s+dài|tho\s+dai|thì\s+thầm|thi\s+tham|chuckle|sigh|whisper)\]", str(blk.get("text") or ""), re.IGNORECASE))
+                            _is_expressive_breath = (g_emo in ("sigh", "whisper", "dramatic", "chill")) or _has_breath_tag
+                            if _is_expressive_breath and g_del != "fast":
+                                pcm_1d = _normalize_sentence_tempo_pcm(
+                                    pcm_1d, p_sr, g_speak,
+                                    min_wps=3.85, max_wps=5.05, target_wps=4.45, max_factor=1.12,
+                                )
+                            elif _is_deadpan_spk and g_del != "fast":
                                 pcm_1d = _normalize_sentence_tempo_pcm(
                                     pcm_1d, p_sr, g_speak,
                                     min_wps=4.35, max_wps=5.15, target_wps=4.75, max_factor=1.18,
@@ -8443,8 +8502,15 @@ def build_longform_voice_and_srt(
                         if len(pcm_1d) >= 300:
                             _spk_pers_cur = str(slot_cfgs[use_slot].get("personality") or blk.get("personality") or "").lower()
                             _is_deadpan_spk = any(kw in _spk_pers_cur for kw in ("mặt lạnh", "deadpan", "điềm tĩnh"))
-                            if len(slot_cfgs) > 1 or slot_cfgs[use_slot]["engine"] == "f5_tts" or sentence_delivery in ("fast", "strong", "soft"):
-                                if _is_deadpan_spk and sentence_delivery != "fast":
+                            _has_breath_tag_s = bool(re.search(r"\[(?:cười|cuoi|thở\s+dài|tho\s+dai|thì\s+thầm|thi\s+tham|chuckle|sigh|whisper)\]", str(s_raw or ""), re.IGNORECASE))
+                            _is_expressive_breath_s = (sentence_emotion in ("sigh", "whisper", "dramatic", "chill")) or _has_breath_tag_s
+                            if len(slot_cfgs) > 1 or slot_cfgs[use_slot]["engine"] == "f5_tts" or sentence_delivery in ("fast", "strong", "soft") or _is_expressive_breath_s:
+                                if _is_expressive_breath_s and sentence_delivery != "fast":
+                                    pcm_1d = _normalize_sentence_tempo_pcm(
+                                        pcm_1d, int(p_sr), s_speak,
+                                        min_wps=3.85, max_wps=5.05, target_wps=4.45, max_factor=1.12,
+                                    )
+                                elif _is_deadpan_spk and sentence_delivery != "fast":
                                     pcm_1d = _normalize_sentence_tempo_pcm(
                                         pcm_1d, int(p_sr), s_speak,
                                         min_wps=4.35, max_wps=5.15, target_wps=4.75, max_factor=1.18,

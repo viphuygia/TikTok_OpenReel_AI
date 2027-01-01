@@ -2870,6 +2870,7 @@ class PipelineSmokeTests(unittest.TestCase):
     def test_v99_remotion_bgm_mp3_preserved_across_resync(self) -> None:
         from pathlib import Path
         from unittest import mock
+        from pathlib import Path
         import tempfile
         import remotion_renderer as _rr
 
@@ -3597,6 +3598,7 @@ class PipelineSmokeTests(unittest.TestCase):
 
     def test_v116_v117_30_voices_accent_preview_and_reaction_sticker_picker(self) -> None:
         from unittest import mock
+        from pathlib import Path
         import tempfile
         import wave
         from fastapi.testclient import TestClient
@@ -3665,13 +3667,15 @@ class PipelineSmokeTests(unittest.TestCase):
             return kw.get("accent") == "central"
 
         with (
+            tempfile.TemporaryDirectory() as _ptd,
+            mock.patch.object(_ve, "VOICE_PREVIEWS_DIR", Path(_ptd) / "voice_previews"),
             mock.patch.object(_ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "DUMMY", "model": "gemini-3.8-flash-tts"}),
             mock.patch.object(_ve, "synth_gemini_tts_wav", side_effect=_fake_synth),
         ):
             client = TestClient(_app.app)
             r = client.get("/api/voice/preview?voice_preset=gemini_sulafat_nu_am&accent=central")
             self.assertEqual(r.status_code, 200)
-            self.assertIn("audio/wav", r.headers.get("content-type", ""))
+            self.assertIn("audio/mpeg", r.headers.get("content-type", ""))
             self.assertGreater(len(r.content), 1000)
 
         # 5. UI tokens exist in index.html
@@ -4500,9 +4504,9 @@ class PipelineSmokeTests(unittest.TestCase):
         batch_idx = lf_src.index("gbatch_s{slot_i}_{bucket}")
         batch_snip = lf_src[batch_idx:batch_idx + 1800]
         self.assertIn("retries=2", batch_snip)
-        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
-        prev_idx = app_src.index("tiktok_openreel_voice_preview_cache")
-        prev_snip = app_src[prev_idx:prev_idx + 1000]
+        ve_src = (SCRIPTS_DIR / "voice_engine.py").read_text(encoding="utf-8")
+        prev_idx = ve_src.index("def ensure_permanent_voice_preview(")
+        prev_snip = ve_src[prev_idx:prev_idx + 1800]
         self.assertIn("is_gemini_tts_all_rpd_exhausted", prev_snip)
 
     def test_v1184_dedupe_frame_boxes_dynamic_step_and_roi_downscale(self) -> None:
@@ -4600,7 +4604,7 @@ class PipelineSmokeTests(unittest.TestCase):
         }
         for vp, sec_vp, expr_m, must_have in (
             ("gemini_kore_nu_lanh", "", "off", "GEMINI 3.8 TTS"),
-            ("vieneu_south_adam", "", "off", "3 thẻ bản địa `[cười]`, `[thở dài]`, `[hắng giọng]`"),
+            ("vieneu_south_adam", "", "off", "2 thẻ bản địa `[cười]`, `[thở dài]`"),
             ("vietvoice_south_nam_interview", "", "off", "VIETVOICE-TTS MIỀN NAM"),
             ("f5_clone_default", "", "off", "F5-TTS / NHỊP TỰ NHIÊN"),
             ("gemini_kore_nu_lanh", "vietvoice_south_nam_interview", "off", "ĐA ENGINE"),
@@ -4851,6 +4855,89 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertNotIn('"vietvoice-v1"', lf_src)
         html = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
         self.assertIn("transform: translate3d(0, 0, 0); -webkit-transform: translate3d(0, 0, 0); will-change: transform;", html)
+
+    def test_v1187_emotion_unlock_and_permanent_voice_previews(self) -> None:
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        import voice_engine as _ve
+        import longform_vlog as _lf
+
+        # 1. _punch_up_comedy_script emits engine-aware tag rules and accepts whisper/throat_clear
+        sample_chs = [{"index": 1, "narration_blocks": [
+            {"speaker": "A", "offset_ratio": 0.1, "frame_id": "F01", "emotion": "whisper", "text": "[thì thầm] Nói nhỏ thôi nha mấy bà."},
+            {"speaker": "B", "offset_ratio": 0.5, "frame_id": "F02", "emotion": "throat_clear", "text": "[hắng giọng] Xin phép bắt đầu màn tự vả."},
+        ]}]
+        for prof, must_in, must_not in (
+            ("gemini", "GIỮ NGUYÊN mọi thẻ cảm xúc", "TUYỆT ĐỐI KHÔNG chèn thẻ ngoặc vuông"),
+            ("mixed", "GIỮ NGUYÊN mọi thẻ cảm xúc", "TUYỆT ĐỐI KHÔNG chèn thẻ ngoặc vuông"),
+            ("vieneu", "2 thẻ bản địa `[cười]`, `[thở dài]`", "TUYỆT ĐỐI KHÔNG chèn thẻ ngoặc vuông"),
+            ("vietvoice", "TUYỆT ĐỐI KHÔNG chèn thẻ ngoặc vuông", "GIỮ NGUYÊN mọi thẻ cảm xúc"),
+            ("f5", "TUYỆT ĐỐI KHÔNG chèn thẻ ngoặc vuông", "GIỮ NGUYÊN mọi thẻ cảm xúc"),
+        ):
+            seen_prompts: list[str] = []
+
+            def _fake_pu(prompt, _seen=seen_prompts):
+                _seen.append(prompt)
+                return '{"video_title":"Test","overview_hook":"Kèo tự vả bắt đầu","chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.1,"frame_id":"F01","delivery":"soft","emotion":"whisper","text":"[thì thầm] Nói nhỏ thôi nha mấy bà ơi."},{"speaker":"B","offset_ratio":0.5,"frame_id":"F02","delivery":"normal","emotion":"throat_clear","text":"[hắng giọng] Xin phép bắt đầu màn tự vả liền."}]}]}'
+
+            ok, _, _, out_chs = _lf._punch_up_comedy_script(
+                video_title="T", overview_hook="H", chapters=sample_chs,
+                dialogue_cast={"A": {"name": "Vy"}, "B": {"name": "Huy"}},
+                content_vibe="pov_comedy", topic_note="Đi tiệc",
+                text_caller=_fake_pu, director_emo_profile=prof, serious_ctx=False,
+            )
+            self.assertTrue(seen_prompts)
+            self.assertIn(must_in, seen_prompts[0])
+            self.assertNotIn(must_not, seen_prompts[0])
+            self.assertTrue(ok)
+            self.assertEqual(out_chs[0]["narration_blocks"][0]["emotion"], "whisper")
+            self.assertEqual(out_chs[0]["narration_blocks"][1]["emotion"], "throat_clear")
+
+        # 2. _expand_underdense_script accepts whisper/throat_clear and preserves tags for gemini/mixed/vieneu
+        exp_seen: list[str] = []
+
+        def _fake_dg(prompt):
+            exp_seen.append(prompt)
+            return '{"chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.05,"frame_id":"F01","emotion":"whisper","text":"[thì thầm] Nghe đồn tối nay có biến lớn lắm mấy bà."},{"speaker":"B","offset_ratio":0.45,"frame_id":"F02","emotion":"throat_clear","text":"[hắng giọng] Để tui tường thuật trực tiếp hiện trường cho."},{"speaker":"A","offset_ratio":0.85,"frame_id":"F03","emotion":"amused","text":"[cười] Mới nói xong đã lộ nguyên hình rồi kìa."}]}]}'
+
+        ok_dg, ch_dg = _lf._expand_underdense_script(
+            chapters=sample_chs,
+            budgets={1: {"target_words": 40, "target_turns": 3}},
+            dialogue_cast={"A": {"name": "Vy"}, "B": {"name": "Huy"}},
+            content_vibe="pov_comedy", topic_note="Đi tiệc",
+            text_caller=_fake_dg, max_attempts=1, director_emo_profile="mixed",
+        )
+        self.assertTrue(ok_dg)
+        self.assertIn("GIỮ NGUYÊN thẻ cảm xúc", exp_seen[0])
+        self.assertEqual(ch_dg[0]["narration_blocks"][0]["emotion"], "whisper")
+        self.assertEqual(ch_dg[0]["narration_blocks"][1]["emotion"], "throat_clear")
+
+        # 3. Expressive breath tempo protection & guest alias tolerance
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn('min_wps=3.85, max_wps=5.05, target_wps=4.45, max_factor=1.12', lf_src)
+        self.assertIn('{"gemini_sadachbia_nu_hoat"}', lf_src)
+
+        # 4. Permanent voice preview library returns cached MP3 directly (0 API calls even when RPD exhausted)
+        with tempfile.TemporaryDirectory() as td:
+            pdir = Path(td) / "voice_previews"
+            pdir.mkdir(parents=True, exist_ok=True)
+            with mock.patch.object(_ve, "VOICE_PREVIEWS_DIR", pdir):
+                target = _ve.get_permanent_voice_preview_path("gemini_leda_nu_hai", accent="south")
+                self.assertEqual(target.name, "gemini_leda_nu_hai__south.mp3")
+                target.write_bytes(b"ID3" + b"\x00" * 2048)
+                with (
+                    mock.patch.object(_ve, "is_gemini_tts_all_rpd_exhausted", return_value=True),
+                    mock.patch.object(_ve, "synth_gemini_tts_wav", side_effect=AssertionError("Must NOT call Gemini API when permanent MP3 exists!")),
+                ):
+                    got_p, got_mt = _ve.ensure_permanent_voice_preview("gemini_leda_nu_hai", accent="south")
+                self.assertEqual(got_p, target)
+                self.assertEqual(got_mt, "audio/mpeg")
+                # Non-Gemini engines use accent-free filename
+                vv_p = _ve.get_permanent_voice_preview_path("vietvoice_south_nam_interview", accent="north")
+                self.assertEqual(vv_p.name, "vietvoice_south_nam_interview.mp3")
+                vn_p = _ve.get_permanent_voice_preview_path("vieneu_south_adam", accent="central")
+                self.assertEqual(vn_p.name, "vieneu_south_adam.mp3")
 
 
 if __name__ == "__main__":

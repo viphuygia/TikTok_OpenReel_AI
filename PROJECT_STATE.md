@@ -1,6 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.6` · 02/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.7` · 02/01/2027)
+
+- **`v118.7` (Mở khóa trọn bộ luồng cảm xúc `+punchup`/`+density`/tempo + Thư viện nghe thử MP3 vĩnh viễn `06_assets_audio/voice_previews/`):**
+  - `scripts/longform_vlog.py`:
+    - Mở khóa `_punch_up_comedy_script()` và `_expand_underdense_script()`: nhận `director_emo_profile` + `serious_ctx`, giữ nguyên & chủ động chèn thẻ cảm xúc theo đúng engine (`gemini`/`mixed` 5 thẻ, `vieneu` 2 thẻ `[cười]`/`[thở dài]`, `vietvoice`/`f5` cấm `[...]`), mở rộng `valid_emotions` gồm `whisper` và `throat_clear`.
+    - Đồng bộ prompt `vieneu` dồn hẳn vào 2 thẻ bản địa đang hoạt động (`[cười]`, `[thở dài]`), bỏ nhắc `[hắng giọng]` bị lọc.
+    - Bảo vệ nhịp thở cảm xúc: câu có `sigh`/`whisper`/`dramatic`/`chill` hoặc thẻ `[cười]`/`[thở dài]`/`[thì thầm]` chỉ chuẩn hóa nhẹ (`3.85–5.05 wps`, `max_factor=1.12`) thay vì tua nhanh `1.28–1.34×`.
+    - Vá `known_voices` nhận alias cũ `gemini_sadachbia_nu_hoat` cho khách mời C/D.
+  - `scripts/voice_engine.py`, `scripts/webapp/app.py`, `scripts/build_voice_previews.py`, `.gitignore`:
+    - Thêm thư viện nghe thử MP3 cố định (`06_assets_audio/voice_previews/`, gitignored), `get_permanent_voice_preview_path()`, `ensure_permanent_voice_preview()` (tạo 1 lần duy nhất, phát `< 50ms`, **0 RPD**, **0 VRAM**, phát được cả khi hết RPD/đang render), CLI `scripts/build_voice_previews.py` tạo sẵn **46 file `.mp3`** (`30` Gemini `south` + `8` VieNeu Nam + `6` VietVoice Nam + `2` Edge).
+  - `scripts/test_pipeline_smoke.py`: thêm `test_v1187_emotion_unlock_and_permanent_voice_previews`, cô lập `VOICE_PREVIEWS_DIR` trong `test_v116_v117` và cập nhật `test_v1183`.
 
 - **`v118.6` (Khóa đồng nhất "1 nhân vật = 1 giọng" + Sửa giới tính `Sadachbia` + Tối ưu Flexible V3, `mixed` tag & PWA bottom nav):**
   - `AGENTS.md`: ghi cứng quy tắc **Voice Identity Lock ("1 nhân vật = 1 giọng nói duy nhất")** vào chốt chặn Shift Left.

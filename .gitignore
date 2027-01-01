@@ -22,6 +22,7 @@ assets/vn_geo_cache.json
 # Per-machine / Per-channel workspaces, raw inputs & outputs
 projects/
 04_workspace/
+06_assets_audio/voice_previews/
 01_video_mau/*
 !01_video_mau/.gitkeep
 02_video_tho/*
