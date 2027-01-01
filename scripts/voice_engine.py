@@ -143,8 +143,8 @@ _GEMINI_TTS_USAGE_LOCK = __import__("threading").Lock()
 _GEMINI_TTS_LAST_NET_TS = 0.0
 _GEMINI_TTS_MIN_GAP_SEC = 1.5
 
-_GEMINI_FEMALE_GROUP = "✨ Gemini 3.8 TTS · Giọng Nữ (15 · Cảm xúc + Vùng miền)"
-_GEMINI_MALE_GROUP = "✨ Gemini 3.8 TTS · Giọng Nam (15 · Cảm xúc + Vùng miền)"
+_GEMINI_FEMALE_GROUP = "✨ Gemini 3.8 TTS · Giọng Nữ (14 · Cảm xúc + Vùng miền)"
+_GEMINI_MALE_GROUP = "✨ Gemini 3.8 TTS · Giọng Nam (16 · Cảm xúc + Vùng miền)"
 
 GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     # --- 14 Giọng Nữ Gemini (giữ nguyên 4 ID cũ) ---
@@ -305,19 +305,6 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
         "gender": "female",
     },
     {
-        "id": "gemini_sadachbia_nu_hoat",
-        "label": "✨ Sadachbia (Nữ · Hoạt bát, Rộn ràng)",
-        "group": _GEMINI_FEMALE_GROUP,
-        "tts_engine": "gemini_tts",
-        "gemini_voice": "Sadachbia",
-        "gemini_style": "Lively, animated, energetic storytelling",
-        "edge_voice": "vi-VN-HoaiMyNeural",
-        "edge_rate": "+2%",
-        "edge_pitch": "+0Hz",
-        "vocal_eq": "neutral",
-        "gender": "female",
-    },
-    {
         "id": "gemini_pulcherrima_nu_tin",
         "label": "✨ Pulcherrima (Nữ · Tự tin, Cuốn hút)",
         "group": _GEMINI_FEMALE_GROUP,
@@ -331,6 +318,19 @@ GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
         "gender": "female",
     },
     # --- 16 Giọng Nam Gemini (giữ nguyên 4 ID cũ) ---
+    {
+        "id": "gemini_sadachbia_nam_hoat",
+        "label": "✨ Sadachbia (Nam · Hoạt bát, Rộn ràng)",
+        "group": _GEMINI_MALE_GROUP,
+        "tts_engine": "gemini_tts",
+        "gemini_voice": "Sadachbia",
+        "gemini_style": "Lively, animated, energetic storytelling",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "male",
+    },
     {
         "id": "gemini_puck_nam_hai",
         "label": "✨ Puck (Nam · Lầy, Tung hứng)",
@@ -1243,7 +1243,7 @@ VIENEU_SOUTHERN_VOICE_CATALOG: list[dict[str, Any]] = [
     },
 ]
 
-_VIETVOICE_SOUTH_GROUP = "🌴 VietVoice-TTS Miền Nam (ONNX · 0đ · 6 cảm xúc gốc)"
+_VIETVOICE_SOUTH_GROUP = "🌴 VietVoice-TTS Miền Nam (ONNX · 0đ · Khóa 1 giọng cố định)"
 VIETVOICE_SOUTHERN_VOICE_CATALOG: list[dict[str, Any]] = [
     {
         "id": "vietvoice_south_nam_interview",
@@ -1253,6 +1253,7 @@ VIETVOICE_SOUTHERN_VOICE_CATALOG: list[dict[str, Any]] = [
         "vietvoice_gender": "male",
         "vietvoice_area": "southern",
         "vietvoice_group": "interview",
+        "vietvoice_sample_file": "HTVTinTuc_20403_edf205d2.wav",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -1267,6 +1268,7 @@ VIETVOICE_SOUTHERN_VOICE_CATALOG: list[dict[str, Any]] = [
         "vietvoice_gender": "male",
         "vietvoice_area": "southern",
         "vietvoice_group": "story",
+        "vietvoice_sample_file": "VoizFM_iVixmyBVbP0_036.wav",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -1281,6 +1283,7 @@ VIETVOICE_SOUTHERN_VOICE_CATALOG: list[dict[str, Any]] = [
         "vietvoice_gender": "male",
         "vietvoice_area": "southern",
         "vietvoice_group": "review",
+        "vietvoice_sample_file": "HuynhDuyKhuongofficial_2969_edc455ce.wav",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -1295,6 +1298,7 @@ VIETVOICE_SOUTHERN_VOICE_CATALOG: list[dict[str, Any]] = [
         "vietvoice_gender": "female",
         "vietvoice_area": "southern",
         "vietvoice_group": "interview",
+        "vietvoice_sample_file": "HTVTinTuc_14250_1b71bf9e.wav",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -1309,6 +1313,7 @@ VIETVOICE_SOUTHERN_VOICE_CATALOG: list[dict[str, Any]] = [
         "vietvoice_gender": "female",
         "vietvoice_area": "southern",
         "vietvoice_group": "story",
+        "vietvoice_sample_file": "muaradio360_UzcqjaKIVW4_751.wav",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -1323,6 +1328,7 @@ VIETVOICE_SOUTHERN_VOICE_CATALOG: list[dict[str, Any]] = [
         "vietvoice_gender": "female",
         "vietvoice_area": "southern",
         "vietvoice_group": "review",
+        "vietvoice_sample_file": "dienmay_2280_35f7e9cb.wav",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
         "edge_pitch": "+0Hz",
@@ -1646,7 +1652,9 @@ def resolve_voice_preset(preset_id: str) -> dict[str, Any]:
         p["id"].lower(): p["id"]
         for p in (*VIETVOICE_SOUTHERN_VOICE_CATALOG, *VIENEU_SOUTHERN_VOICE_CATALOG, *GEMINI_TTS_VOICE_CATALOG)
     }
-    if pid_low in case_ids:
+    if pid_low == "gemini_sadachbia_nu_hoat":
+        pid = "gemini_sadachbia_nam_hoat"
+    elif pid_low in case_ids:
         pid = case_ids[pid_low]
     elif pid_low in ("edge_namminh_review", "edge_namminh_warm", "edge_namminh_fast", "edge_namminh_deep", "edge_namminh_podcast", "f5_namminh_local") or "namminh" in pid_low or "nam_minh" in pid_low:
         pid = "edge_namminh_review"
@@ -2122,6 +2130,43 @@ def release_cached_vietvoice_model() -> None:
             pass
 
 
+_VIETVOICE_FIXED_REF_CACHE: dict[str, tuple[str, str]] = {}
+
+
+def _extract_vietvoice_fixed_ref(api: Any, sample_file: str) -> tuple[str, str] | None:
+    """Extract and cache one fixed speaker sample WAV + text from VietVoice model-bin.pt (Voice Identity Lock)."""
+    name = str(sample_file or "").strip()
+    if not name or "/" in name or "\\" in name or ".." in name:
+        return None
+    cached = _VIETVOICE_FIXED_REF_CACHE.get(name)
+    if cached and Path(cached[0]).is_file() and cached[1]:
+        return cached
+    import tarfile as _tarfile
+
+    mgr = getattr(getattr(api, "engine", None), "model_session_manager", None)
+    cfg = getattr(getattr(api, "engine", None), "config", None)
+    meta = getattr(mgr, "sample_metadata", []) or []
+    match = next((m for m in meta if str(m.get("file_name") or "").strip() == name), None)
+    if not match or cfg is None:
+        return None
+    ref_text = str(match.get("text") or "").strip()
+    if not ref_text:
+        return None
+    ref_dir = Path(tempfile.gettempdir()) / "tiktok_openreel_vietvoice_refs"
+    ref_dir.mkdir(parents=True, exist_ok=True)
+    out_ref = ref_dir / name
+    if not (out_ref.is_file() and out_ref.stat().st_size > 800):
+        model_path = cfg.ensure_model_downloaded()
+        with _tarfile.open(model_path, "r") as tar:
+            fh = tar.extractfile(f"cleaned_audios/{name}")
+            if not fh:
+                return None
+            out_ref.write_bytes(fh.read())
+    res = (str(out_ref), ref_text)
+    _VIETVOICE_FIXED_REF_CACHE[name] = res
+    return res
+
+
 def synth_vietvoice_tts_wav(
     text: str,
     out_wav: Path,
@@ -2131,11 +2176,13 @@ def synth_vietvoice_tts_wav(
     group: str = "interview",
     emotion: str = "neutral",
     speed: float = 1.0,
+    sample_file: str = "",
+    pitch_pct: float = 0.0,
     reference_audio: str | None = None,
     reference_text: str | None = None,
     sr: int = 24000,
 ) -> bool:
-    """Synthesize Southern/regional Vietnamese speech via VietVoice-TTS ONNX."""
+    """Synthesize Southern/regional Vietnamese speech via VietVoice-TTS ONNX (locked speaker when sample_file set)."""
     clean_txt = strip_vieneu_emotion_tags(str(text or "")).strip()
     if not clean_txt or not has_vietvoice_tts():
         return False
@@ -2148,12 +2195,21 @@ def synth_vietvoice_tts_wav(
         pass
     tmp_raw = out_p.with_name(f"{out_p.stem}_vvraw.wav")
     try:
-        if reference_audio and reference_text:
+        eff_ref_audio = reference_audio
+        eff_ref_text = reference_text
+        if not (eff_ref_audio and eff_ref_text) and sample_file:
+            fixed = _extract_vietvoice_fixed_ref(api, sample_file)
+            if fixed is not None:
+                eff_ref_audio, eff_ref_text = fixed
+            else:
+                print(f"[VietVoice Lock WARN] Không trích được mẫu cố định '{sample_file}' -> hủy lượt để tránh đổi sang giọng ngẫu nhiên.", flush=True)
+                return False
+        if eff_ref_audio and eff_ref_text:
             api.synthesize_to_file(
                 clean_txt,
                 str(tmp_raw),
-                reference_audio=str(reference_audio),
-                reference_text=str(reference_text),
+                reference_audio=str(eff_ref_audio),
+                reference_text=str(eff_ref_text),
             )
         else:
             meta = getattr(getattr(api.engine, "model_session_manager", None), "sample_metadata", []) or []
@@ -2176,11 +2232,16 @@ def synth_vietvoice_tts_wav(
             return False
         ff_bin = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe")
         if ff_bin:
-            subprocess.run(
-                [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw), "-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le", str(out_p)],
-                check=True,
-                timeout=60,
-            )
+            vv_filters: list[str] = []
+            clamped_pitch = max(-2.0, min(2.0, float(pitch_pct or 0.0)))
+            if abs(clamped_pitch) >= 0.5:
+                pf = 1.0 + (clamped_pitch / 100.0)
+                vv_filters.append(f"aresample={sr},asetrate={int(round(sr * pf))},atempo={1.0 / pf:.5f},aresample={sr}")
+            ff_cmd = [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw)]
+            if vv_filters:
+                ff_cmd.extend(["-af", ",".join(vv_filters)])
+            ff_cmd.extend(["-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le", str(out_p)])
+            subprocess.run(ff_cmd, check=True, timeout=60)
         else:
             import shutil as _sh
             _sh.copy2(str(tmp_raw), str(out_p))

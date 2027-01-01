@@ -3605,12 +3605,12 @@ class PipelineSmokeTests(unittest.TestCase):
         import webapp.app as _app
         from mcp_server import catalog as _cat, managed as _mg
 
-        # 1. All 30 Gemini voices split into 15 female + 15 male (Gacrux corrected to female) & accent style mapping
+        # 1. All 30 Gemini voices split into 14 female + 16 male (Gacrux=female, Sadachbia=male) & accent style mapping
         cat = _ve.list_free_voice_catalog()
         g_voices = [p for p in cat["presets"] if p["tts_engine"] == "gemini_tts"]
         self.assertEqual(len(g_voices), 30)
-        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "female"), 15)
-        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "male"), 15)
+        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "female"), 14)
+        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "male"), 16)
         gacrux = next(p for p in g_voices if p["gemini_voice"] == "Gacrux")
         self.assertEqual(gacrux["gender"], "female")
         self.assertEqual(gacrux["edge_voice"], "vi-VN-HoaiMyNeural")
@@ -4651,6 +4651,206 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("exprWrap.classList.toggle('hidden', !anyCloneActive);", html)
         self.assertIn("exprSel.disabled = !anyCloneActive;", html)
         self.assertIn("Máy đọc giọng mẫu (chung):", html)
+
+    def test_v1186_voice_identity_lock_sadachbia_and_vietvoice_fixed_ref(self) -> None:
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        import voice_engine as _ve
+        import longform_vlog as _lf
+
+        # 1. Full 30-voice Gemini gender audit + Sadachbia alias & male lock + edge_voice parity across ALL presets
+        official_female = {
+            "Achernar", "Aoede", "Autonoe", "Callirrhoe", "Despina", "Erinome", "Gacrux",
+            "Kore", "Laomedeia", "Leda", "Pulcherrima", "Sulafat", "Vindemiatrix", "Zephyr",
+        }
+        official_male = {
+            "Achird", "Algenib", "Algieba", "Alnilam", "Charon", "Enceladus", "Fenrir",
+            "Iapetus", "Orus", "Puck", "Rasalgethi", "Sadachbia", "Sadaltager", "Schedar",
+            "Umbriel", "Zubenelgenubi",
+        }
+        cat = _ve.list_free_voice_catalog()
+        g_voices = [p for p in cat["presets"] if p["tts_engine"] == "gemini_tts"]
+        self.assertEqual(len(g_voices), 30)
+        for p in g_voices:
+            gv = p["gemini_voice"]
+            expected_g = "female" if gv in official_female else ("male" if gv in official_male else "?")
+            self.assertEqual(p["gender"], expected_g, f"Gender mismatch for {gv}")
+            expected_edge = "vi-VN-HoaiMyNeural" if expected_g == "female" else "vi-VN-NamMinhNeural"
+            self.assertEqual(p["edge_voice"], expected_edge, f"Fallback edge_voice mismatch for {gv}")
+        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "female"), 14)
+        self.assertEqual(sum(1 for p in g_voices if p["gender"] == "male"), 16)
+        sad_alias = _ve.resolve_voice_preset("gemini_sadachbia_nu_hoat")
+        self.assertEqual(sad_alias["id"], "gemini_sadachbia_nam_hoat")
+        self.assertEqual(sad_alias["gender"], "male")
+        self.assertEqual(sad_alias["edge_voice"], "vi-VN-NamMinhNeural")
+        self.assertIn("Giọng Nữ (14", _ve._GEMINI_FEMALE_GROUP)
+        self.assertIn("Giọng Nam (16", _ve._GEMINI_MALE_GROUP)
+
+        # Every preset in the entire catalog with male/female gender must match fallback edge_voice gender
+        for p in cat["presets"]:
+            if p.get("gender") == "female":
+                self.assertIn("HoaiMy", str(p.get("edge_voice") or ""), f"edge_voice mismatch on {p['id']}")
+            elif p.get("gender") == "male":
+                self.assertIn("NamMinh", str(p.get("edge_voice") or ""), f"edge_voice mismatch on {p['id']}")
+
+        # 2. All 6 VietVoice Southern presets have unique fixed vietvoice_sample_file and NEVER call select_sample()
+        vv_presets = [p for p in cat["presets"] if p.get("tts_engine") == "vietvoice_tts"]
+        self.assertEqual(len(vv_presets), 6)
+        vv_samples = [str(p.get("vietvoice_sample_file") or "") for p in vv_presets]
+        self.assertTrue(all(s.endswith(".wav") for s in vv_samples))
+        self.assertEqual(len(set(vv_samples)), 6)
+
+        with tempfile.TemporaryDirectory() as td:
+            import numpy as _np
+            import soundfile as _sf
+            td_p = Path(td)
+            fake_ref = td_p / "HTVTinTuc_20403_edf205d2.wav"
+            _sf.write(str(fake_ref), _np.zeros(2400, dtype=_np.float32), 24000, subtype="PCM_16")
+            out_w = td_p / "out.wav"
+            calls: list[dict] = []
+
+            class _FakeMgr:
+                sample_metadata = [{"file_name": "HTVTinTuc_20403_edf205d2.wav", "text": "Xin chào Sài Gòn."}]
+
+            class _FakeCfg:
+                speed = 1.0
+
+            class _FakeEngine:
+                model_session_manager = _FakeMgr()
+                config = _FakeCfg()
+
+            class _FakeApi:
+                engine = _FakeEngine()
+
+                def synthesize_to_file(self, text, out_path, **kw):
+                    calls.append({"text": text, **kw})
+                    _sf.write(str(out_path), 0.1 * _np.sin(_np.linspace(0, 200, 4800, dtype=_np.float32)), 24000, subtype="PCM_16")
+
+            with (
+                mock.patch.object(_ve, "has_vietvoice_tts", return_value=True),
+                mock.patch.object(_ve, "get_cached_vietvoice_model", return_value=_FakeApi()),
+                mock.patch.object(_ve, "_extract_vietvoice_fixed_ref", return_value=(str(fake_ref), "Xin chào Sài Gòn.")),
+                mock.patch.object(_ve, "_resolve_vietvoice_sample_args", side_effect=AssertionError("Must not call random selector when sample_file is locked!")),
+            ):
+                ok = _ve.synth_vietvoice_tts_wav(
+                    "Trời ơi vui quá chừng luôn!",
+                    out_w,
+                    gender="male",
+                    area="southern",
+                    group="interview",
+                    emotion="happy",
+                    sample_file="HTVTinTuc_20403_edf205d2.wav",
+                    pitch_pct=0.0,
+                )
+            self.assertTrue(ok)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0].get("reference_audio"), str(fake_ref))
+            self.assertEqual(calls[0].get("reference_text"), "Xin chào Sài Gòn.")
+            self.assertNotIn("emotion", calls[0])
+            # Missing locked sample_file MUST abort instead of silently falling back to random select_sample()
+            with (
+                mock.patch.object(_ve, "has_vietvoice_tts", return_value=True),
+                mock.patch.object(_ve, "get_cached_vietvoice_model", return_value=_FakeApi()),
+                mock.patch.object(_ve, "_extract_vietvoice_fixed_ref", return_value=None),
+                mock.patch.object(_ve, "_resolve_vietvoice_sample_args", side_effect=AssertionError("Must NEVER fall back to random selector!")),
+            ):
+                ok_miss = _ve.synth_vietvoice_tts_wav(
+                    "Thử mẫu bị thiếu",
+                    out_w,
+                    sample_file="missing_sample.wav",
+                )
+            self.assertFalse(ok_miss)
+
+        # 3. Verify active mixed Director prompt & Flexible V3 speech-adjusted dlg_turns_target
+        plan_flex = {
+            "target_duration_sec": 124.0,
+            "flexible_audio": True,
+            "flexible_audio_version": 3,
+            "main_window": [5.0, 124.0],
+            "chapters": [
+                {"index": 1, "start_sec": 5.0, "end_sec": 47.0},
+                {"index": 2, "start_sec": 47.0, "end_sec": 88.0},
+                {"index": 3, "start_sec": 88.0, "end_sec": 124.0},
+            ],
+            "segments": [
+                {"timeline_start": 5.0, "timeline_end": 47.0, "keep_original_speech": True, "is_overview": False, "speech_windows_tl": [[6.0, 38.0]]},
+                {"timeline_start": 47.0, "timeline_end": 88.0, "keep_original_speech": True, "is_overview": False, "speech_windows_tl": [[48.0, 72.0]]},
+                {"timeline_start": 88.0, "timeline_end": 124.0, "keep_original_speech": True, "is_overview": False, "speech_windows_tl": [[90.0, 117.0]]},
+            ],
+        }
+        captured: list[str] = []
+
+        def _cap_cli(prompt, images):
+            captured.append(prompt)
+            raise RuntimeError("stop-after-capture")
+
+        try:
+            _lf.generate_longform_chapter_script(
+                plan=plan_flex,
+                ordered_clips=[],
+                topic_note="Đi tiệc tất niên",
+                content_vibe="pov_comedy",
+                pacing_preset="nonstop",
+                dialogue_mode=True,
+                cli_vision_caller=_cap_cli,
+                strict_ai=True,
+                voice_preset="gemini_kore_nu_lanh",
+                secondary_voice_preset="vietvoice_south_nam_interview",
+                expressive_voice_mode="off",
+            )
+        except RuntimeError:
+            pass
+        self.assertTrue(captured)
+        self.assertIn("Chủ động chèn tự nhiên `[cười]`, `[thở dài]`", captured[0])
+        self.assertIn("KHÔNG viết vượt quá số lượt tham khảo trong budgets", captured[0])
+
+        # Non-Flexible-V3 plan with protected speech windows shrinks dlg_turns_target below raw duration estimate
+        plan_std = {
+            "target_duration_sec": 124.0,
+            "flexible_audio": False,
+            "chapters": [
+                {"index": 1, "start_sec": 5.0, "end_sec": 47.0},
+                {"index": 2, "start_sec": 47.0, "end_sec": 88.0},
+                {"index": 3, "start_sec": 88.0, "end_sec": 124.0},
+            ],
+            "segments": [
+                {"timeline_start": 5.0, "timeline_end": 47.0, "keep_original_speech": True, "is_overview": False, "speech_windows_tl": [[6.0, 26.0]]},
+                {"timeline_start": 47.0, "timeline_end": 88.0, "keep_original_speech": True, "is_overview": False, "speech_windows_tl": [[48.0, 68.0]]},
+                {"timeline_start": 88.0, "timeline_end": 124.0, "keep_original_speech": True, "is_overview": False, "speech_windows_tl": [[90.0, 108.0]]},
+            ],
+        }
+        captured_std: list[str] = []
+
+        def _cap_std(prompt, images):
+            captured_std.append(prompt)
+            raise RuntimeError("stop-after-capture")
+
+        try:
+            _lf.generate_longform_chapter_script(
+                plan=plan_std,
+                ordered_clips=[],
+                topic_note="Đi tiệc tất niên",
+                content_vibe="pov_comedy",
+                pacing_preset="balanced",
+                dialogue_mode=True,
+                cli_vision_caller=_cap_std,
+                strict_ai=True,
+                voice_preset="gemini_kore_nu_lanh",
+                secondary_voice_preset="vietvoice_south_nam_interview",
+                expressive_voice_mode="off",
+            )
+        except RuntimeError:
+            pass
+        self.assertTrue(captured_std)
+        self.assertIn("Tham khảo 6 lượt/chương", captured_std[0])
+
+        # 4. Verify vietvoice-v2-locked cache key & iOS PWA bottom nav GPU pinning
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn('"vietvoice-v2-locked"', lf_src)
+        self.assertNotIn('"vietvoice-v1"', lf_src)
+        html = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("transform: translate3d(0, 0, 0); -webkit-transform: translate3d(0, 0, 0); will-change: transform;", html)
 
 
 if __name__ == "__main__":

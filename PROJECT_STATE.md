@@ -1,6 +1,14 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.5` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.6` · 02/01/2027)
+
+- **`v118.6` (Khóa đồng nhất "1 nhân vật = 1 giọng" + Sửa giới tính `Sadachbia` + Tối ưu Flexible V3, `mixed` tag & PWA bottom nav):**
+  - `AGENTS.md`: ghi cứng quy tắc **Voice Identity Lock ("1 nhân vật = 1 giọng nói duy nhất")** vào chốt chặn Shift Left.
+  - `scripts/voice_engine.py`: sửa `Sadachbia` sang đúng giới tính **Nam** (`gemini_sadachbia_nam_hoat`, `edge_voice="vi-VN-NamMinhNeural"`, cập nhật nhóm Nữ `14` / Nam `16`, giữ alias `gemini_sadachbia_nu_hoat` → `gemini_sadachbia_nam_hoat`); gắn cố định 1 mẫu giọng Nam Bộ chuẩn F0 (`vietvoice_sample_file`) cho từng preset `VIETVOICE_SOUTHERN_VOICE_CATALOG` + `_extract_vietvoice_fixed_ref()` + truyền thẳng `reference_audio`/`reference_text` (bỏ `random.choice()` ở `select_sample()`) và hỗ trợ `pitch_pct` nhẹ `±2%`.
+  - `scripts/longform_vlog.py`: nâng cache `"vietvoice-v1"` → `"vietvoice-v2-locked"`, truyền `sample_file` + `pitch_pct` (chặn `amused`/`excited` nâng pitch trong cảnh trang nghiêm); trừ quỹ `speech_windows_tl` ước lượng (`min(prot*0.25, cdur*0.20)` cho Flexible V3) khi tính `dlg_turns_target` (`nonstop`: `max(8, min(16, round(eff/3.8)))`) để không rớt các câu chốt cuối chương; nâng cấp prompt `mixed` chủ động chèn `[cười]`/`[thở dài]`/`[hắng giọng]`/`[thì thầm]`/`[ngạc nhiên]`.
+  - `scripts/webapp/app.py`: truyền `sample_file` vào `/api/voice/preview` và nâng cache preview lên `"prev-v2"`.
+  - `scripts/webapp/static/index.html`: ghim `#pwa-bottom-nav` bằng GPU layer (`translate3d(0,0,0)` + `will-change: transform` + `width: 100%`) tránh nổi giữa màn hình khi cuộn trên iOS Safari.
+  - `scripts/test_pipeline_smoke.py`: cập nhật `test_v116_2` (14 Nữ / 16 Nam) và thêm `test_v1186_voice_identity_lock_sadachbia_and_vietvoice_fixed_ref`.
 
 - **`v118.5` (Mở khóa 8 giọng VieNeu Miền Nam + Tích hợp `VietVoice-TTS` ONNX Miền Nam + Engine F5-TTS cho giọng mẫu + AI Đạo diễn phân tag theo Engine):**
   - Cài `vietvoicetts-0.1.0` (`--no-deps`, giữ nguyên `onnxruntime-gpu==1.26.0` CUDA 12.8). Tải sẵn `~/.cache/vietvoicetts/model-bin.pt`.

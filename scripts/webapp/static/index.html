@@ -193,7 +193,8 @@
       html.pwa-standalone #pwa-bottom-nav {
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
-        position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
+        position: fixed; left: 0; right: 0; bottom: 0; width: 100%; z-index: 35;
+        transform: translate3d(0, 0, 0); -webkit-transform: translate3d(0, 0, 0); will-change: transform;
         background: rgba(9, 9, 11, 0.88);
         backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
         border-top: 1px solid rgba(255, 255, 255, 0.08);
@@ -271,7 +272,8 @@
       #pwa-bottom-nav {
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
-        position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
+        position: fixed; left: 0; right: 0; bottom: 0; width: 100%; z-index: 35;
+        transform: translate3d(0, 0, 0); -webkit-transform: translate3d(0, 0, 0); will-change: transform;
         background: rgba(9, 9, 11, 0.88);
         backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
         border-top: 1px solid rgba(255, 255, 255, 0.08);

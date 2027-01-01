@@ -4546,11 +4546,47 @@ def generate_longform_chapter_script(
             f"- MẬT ĐỘ THOẠI NĂNG ĐỘNG VỪA ({eff_pacing.upper()}): Viết đủ {blocks_per_chap} đoạn ({word_range_hint}) mỗi chương phân bố hợp lý trên cảnh B-roll, tránh để trống im lặng quá 8–10 giây liên tiếp.\n"
         )
 
-    avg_ch_dur = total_dur / max(1, n_chap)
+    _eff_ch_durs: list[float] = []
+    _is_flex_audio = bool(plan.get("flexible_audio"))
+    for _ch_p in chapters_plan:
+        _c0 = float(_ch_p.get("start_sec") or 0.0)
+        _c1 = float(_ch_p.get("end_sec") or _c0)
+        _cdur = max(0.0, _c1 - _c0)
+        if _cdur <= 0.0:
+            continue
+        _elig_explicit = _ch_p.get("eligible_sec")
+        if _elig_explicit is not None:
+            _eff_ch_durs.append(max(12.0, float(_elig_explicit)))
+            continue
+        _prot_sec = 0.0
+        if keep_original_speech_for_coverage and (plan.get("segments") or []):
+            _p_wins: list[tuple[float, float]] = []
+            for _sg in plan.get("segments") or []:
+                if _sg.get("is_overview") or not (_sg.get("keep_original_speech") or _sg.get("speech_windows_tl")):
+                    continue
+                for _w in (_sg.get("speech_windows_tl") or []):
+                    if isinstance(_w, (list, tuple)) and len(_w) == 2:
+                        _w0, _w1 = max(_c0, float(_w[0])), min(_c1, float(_w[1]))
+                        if _w1 > _w0:
+                            _p_wins.append((_w0, _w1))
+            if _p_wins:
+                _p_wins.sort()
+                _m0, _m1 = _p_wins[0]
+                for _w0, _w1 in _p_wins[1:]:
+                    if _w0 <= _m1:
+                        _m1 = max(_m1, _w1)
+                    else:
+                        _prot_sec += _m1 - _m0
+                        _m0, _m1 = _w0, _w1
+                _prot_sec += _m1 - _m0
+        # Flexible V3 narrates over most background speech and only protects ~20-25% (up to ~20% of chapter)
+        _sub_sec = min(_prot_sec * 0.25, _cdur * 0.20) if _is_flex_audio else min(_prot_sec, _cdur * 0.55)
+        _eff_ch_durs.append(max(12.0, _cdur - _sub_sec))
+    avg_ch_dur = (sum(_eff_ch_durs) / len(_eff_ch_durs)) if _eff_ch_durs else (total_dur / max(1, n_chap))
     if eff_pacing == "chill":
         dlg_turns_target = max(4, min(7, int(round(avg_ch_dur / 13.0))))
     elif eff_pacing == "nonstop":
-        dlg_turns_target = max(12, min(18, int(round(avg_ch_dur / 3.4))))
+        dlg_turns_target = max(8, min(16, int(round(avg_ch_dur / 3.8))))
     elif eff_pacing in ("fast", "turbo"):
         dlg_turns_target = max(8, min(12, int(round(avg_ch_dur / 6.5))))
     else:
@@ -4762,7 +4798,8 @@ def generate_longform_chapter_script(
         else:
             extra_teaser_rules += (
                 "- CHẾ ĐỘ CẢM XÚC GIỌNG (ĐA ENGINE): Bắt buộc gán `emotion` + `delivery` sinh động cho TỪNG câu của MỌI nhân vật. "
-                "Có thể chèn tự nhiên `[cười]`, `[thở dài]` đúng điểm nhấn kèm từ cảm thán tự nhiên để nhân vật dùng engine nào cũng giàu cảm xúc (hệ thống tự lọc sạch thẻ `[...]` cho engine không hỗ trợ).\n"
+                "Chủ động chèn tự nhiên `[cười]`, `[thở dài]`, `[hắng giọng]`, `[thì thầm]`, `[ngạc nhiên]` (~1 thẻ mỗi 2–3 câu cho các câu hài/bất ngờ/tâm sự) "
+                "kèm từ cảm thán tự nhiên; hệ thống tự động lọc sạch thẻ `[...]` cho nhân vật dùng engine không hỗ trợ.\n"
             )
     else:
         extra_teaser_rules += (
@@ -5149,6 +5186,7 @@ def generate_longform_chapter_script(
             "đạt ít nhất 90% `target_words` của MỖI chương và TUYỆT ĐỐI KHÔNG để khoảng trống im lặng dài quá 3.5s bên trong `windows`.\n"
             "Mỗi chương phải có chuỗi **Setup → Khịa ngược → Lật kèo** bám chi tiết thật thấy trên hình, "
             "đồng thời gọi lại (callback) ít nhất 1 chi tiết từ Chương 1 sang Chương 3 để câu chuyện liền mạch và bật cười tự nhiên.\n"
+            "KHÔNG viết vượt quá số lượt tham khảo trong budgets để tránh bị cắt mất câu chốt cuối chương.\n"
             if total_dur >= 70.0 else ""
         )
         _narration_density_rule = (
@@ -7475,11 +7513,23 @@ def build_longform_voice_and_srt(
         vv_gender = str(preset_cfg.get("vietvoice_gender") or preset_cfg.get("gender") or "male").strip().lower()
         vv_area = str(preset_cfg.get("vietvoice_area") or "southern").strip().lower()
         vv_group = str(preset_cfg.get("vietvoice_group") or "interview").strip().lower()
+        vv_sample = str(preset_cfg.get("vietvoice_sample_file") or "").strip()
         vv_emo = _ve.map_emotion_to_vietvoice(emotion, serious_ctx=_is_serious_voice_ctx)
         vv_spd = round(max(0.84, min(1.28, float(speed or 1.0))), 2)
+        _vv_emo_key = str(emotion or "neutral").strip().lower()
+        if _is_serious_voice_ctx and _vv_emo_key in ("amused", "excited"):
+            vv_pitch_pct = 0.0
+        elif _vv_emo_key in ("amused", "excited"):
+            vv_pitch_pct = 1.2
+        elif _vv_emo_key == "surprised":
+            vv_pitch_pct = 1.8
+        elif _vv_emo_key in ("dramatic", "sigh"):
+            vv_pitch_pct = -1.2
+        else:
+            vv_pitch_pct = 0.0
         cache_ref = Path(f"vietvoice_{vv_gender}_{vv_area}_{vv_group}.wav")
         saved = _sentence_file(sentence_dir, cache_ref, [
-            "vietvoice-v1", vv_gender, vv_area, vv_group, vv_emo, vv_spd, sent_txt_clean, sr,
+            "vietvoice-v2-locked", vv_sample, vv_gender, vv_area, vv_group, vv_emo, vv_spd, round(vv_pitch_pct, 1), sent_txt_clean, sr,
         ])
         if saved and saved.is_file():
             try:
@@ -7500,6 +7550,8 @@ def build_longform_voice_and_srt(
                 group=vv_group,
                 emotion=vv_emo,
                 speed=vv_spd,
+                sample_file=vv_sample,
+                pitch_pct=vv_pitch_pct,
                 sr=sr,
             )
             if ok_vv and out_w.exists() and out_w.stat().st_size > 800:

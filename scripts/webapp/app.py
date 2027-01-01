@@ -8323,7 +8323,7 @@ def api_voice_preview(voice_preset: str, accent: str = "south"):
     sample_text = "Xin chào mấy bạn, hôm nay tụi mình cùng khám phá video mới siêu vui nha!"
     preview_dir = Path(_tf.gettempdir()) / "tiktok_openreel_voice_preview_cache"
     preview_dir.mkdir(parents=True, exist_ok=True)
-    cache_key = _hl.sha1(f"prev-v1|{eng}|{spec.get('id')}|{norm_acc}".encode("utf-8")).hexdigest()
+    cache_key = _hl.sha1(f"prev-v2|{eng}|{spec.get('id')}|{norm_acc}|{spec.get('vietvoice_sample_file') or ''}".encode("utf-8")).hexdigest()
     out_wav = preview_dir / f"{cache_key}.wav"
 
     if not (out_wav.is_file() and out_wav.stat().st_size > 1000):
@@ -8365,6 +8365,7 @@ def api_voice_preview(voice_preset: str, accent: str = "south"):
                 area=str(spec.get("vietvoice_area") or "southern"),
                 group=str(spec.get("vietvoice_group") or "interview"),
                 emotion="happy",
+                sample_file=str(spec.get("vietvoice_sample_file") or ""),
             )
             if not ok or not out_wav.is_file():
                 raise HTTPException(status_code=502, detail="Không tạo được mẫu giọng VietVoice-TTS lúc này.")

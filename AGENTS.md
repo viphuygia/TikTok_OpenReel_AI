@@ -31,6 +31,10 @@
 
 ## Shift Left (Chốt chặn trước khi commit)
 
+- **Nguyên tắc "1 nhân vật = 1 giọng nói duy nhất" (Voice Identity Lock):**
+  - Mỗi nhân vật (`A`/`B`/`C`/`D`) bắt buộc giữ đúng **1 speaker cố định** xuyên suốt toàn bộ video; nghiêm cấm `random.choice()` chọn người đọc mới trên từng câu (như `select_sample()` mặc định của VietVoice-TTS) hoặc đổi engine/giới tính giữa chừng.
+  - Mọi preset giọng phải khớp **100% giới tính thật** của speaker gốc (`gender` + `edge_voice` dự phòng + nhãn nhóm UI), không bao giờ gửi chỉ thị `"FEMALE"` vào speaker Nam hoặc ngược lại.
+  - Khi thêm/sửa bất kỳ engine hay preset giọng nào, bắt buộc kiểm tra đối chiếu giới tính + khóa cố định speaker tham chiếu trong unit test trước khi bàn giao.
 - Khi sửa cấu hình, hàng đợi, retry hoặc pipeline (`app.py`, `longform_vlog.py`, `index.html`), phải kiểm tra trọn vòng đời dữ liệu: **Tạo → `_req_for_project()` → Queue → Thực thi → `lf_meta` → `load-config` → Retry**.
 - Không đưa field `list`/`dict`/Pydantic model (như `dialogue_guests`) vào `str_fields`; không dùng `model_copy(update=...)` bỏ qua kiểm tra kiểu cho dữ liệu từ client/hàng đợi cũ.
 - Pipeline chạy hàng đợi/retry **không được ghi đè ngược** file cấu hình gốc của project (ví dụ `faces.json`); chỉ lưu khi người dùng chủ động chỉnh trên UI.
