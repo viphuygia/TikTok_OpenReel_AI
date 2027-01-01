@@ -1,8 +1,12 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.6` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.7` · 01/01/2027)
 
-- **`v117.6` (Khôi phục giọng mẫu F5-TTS Clone của người dùng):**
+- **`v117.7` (Nhãn engine/cảm xúc rõ ràng, cảnh báo Fallback live & Banner RPD trước khi bấm Tạo):**
+  - `scripts/voice_engine.py`: đổi tiêu đề 3 nhóm `<optgroup>` ghi rõ `VieNeu-TTS GPU · Có cảm xúc`, `Gemini 3.8 TTS · Cảm xúc + Vùng miền`, `Edge-TTS Online · Không có cảm xúc/cười`.
+  - `scripts/longform_vlog.py` & `scripts/webapp/app.py`: đếm `_fallback_counts` (`gemini_to_edge`, `vieneu_to_f5`), đẩy cảnh báo `⚠️ Gemini hết RPD -> Fallback Edge` trực tiếp qua `progress_cb` + log + tóm tắt engine thật (`Gemini/VieNeu/F5/Edge`) ở Bước 3.
+  - `scripts/webapp/static/index.html`: thêm nhãn gợi ý động dưới từng ô chọn giọng A/B/C/D, tự làm mờ/disable ô `Vùng miền` khi không phải Gemini, và banner cảnh báo `#auto-gemini-rpd-warn` ngay trên nút Tạo Video khi cả 2 model 3.8 hết RPD.
+- **`v117.6` (`7216dab`, `c28ab2d` — Khôi phục giọng mẫu F5-TTS Clone của người dùng):**
   - `scripts/voice_engine.py`: đưa lại `_discover_f5_voice_profiles()` (`f5_clone_default` + `f5_profile:*`, bỏ qua `_orig_backup`) vào `list_free_voice_catalog()` và `resolve_voice_preset()`, giữ nguyên 2 giọng Edge sạch + 30 giọng Gemini TTS.
 - **`v117.5` (`70ffdd9`, `0a9b8e7`, `21f8599` — Bộ đếm lượt gọi Gemini TTS bền vững + Pill `🎙️ Gemini TTS` trên thanh trạng thái):**
   - `scripts/voice_engine.py`: lưu `04_workspace/gemini_tts_usage.json` theo ngày Pacific Time (`UTC-8`, khớp lịch reset RPD Google ~14h–15h VN), tự đếm `api_calls`, `cache_hits`, `batch_saved`, `rpd_exhausted_until` (hợp nhất với cooldown trong RAM); `get_gemini_tts_usage_summary()` không bao giờ lộ key.
