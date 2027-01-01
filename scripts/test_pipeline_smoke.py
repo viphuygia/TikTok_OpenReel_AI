@@ -3842,10 +3842,10 @@ class PipelineSmokeTests(unittest.TestCase):
                 }
             ],
         }
-        # Rebalance to 6 A + 4 B = 10 multi-sentence blocks (20 sentences total)
+        # Rebalance to 6 A (excited) + 4 B (chill) = 10 multi-sentence blocks (20 sentences total)
         ch_script["chapters"][0]["narration_blocks"] = (
-            [{"speaker": "A", "text": f"Lượt A số {i} rất vui nha bạn. Cả hội kéo nhau đi chơi hết."} for i in range(1, 7)]
-            + [{"speaker": "B", "text": f"Lượt B số {i} cũng vui quá trời. Kéo nhau ăn uống quên lối về."} for i in range(1, 5)]
+            [{"speaker": "A", "emotion": "excited", "text": f"Lượt A số {i} rất vui nha bạn. Cả hội kéo nhau đi chơi hết."} for i in range(1, 7)]
+            + [{"speaker": "B", "emotion": "chill", "text": f"Lượt B số {i} cũng vui quá trời. Kéo nhau ăn uống quên lối về."} for i in range(1, 5)]
         )
         plan = {
             "target_duration_sec": 80.0,
@@ -3855,8 +3855,8 @@ class PipelineSmokeTests(unittest.TestCase):
         calls: list[dict] = []
 
         def _fake_synth_clean(text, out_wav, **kw):
-            calls.append({"text": text, "voice": kw.get("voice_name"), "is_batch": "\n\n...\n\n" in text})
-            parts_t = text.split("\n\n...\n\n")
+            calls.append({"text": text, "voice": kw.get("voice_name"), "is_batch": "\n\n" in text})
+            parts_t = text.split("\n\n")
             wav_arr = _make_batch_wav(parts_t, pause_sec=0.9)
             sf.write(str(out_wav), wav_arr, sr, subtype="PCM_16")
             return True
@@ -3891,9 +3891,9 @@ class PipelineSmokeTests(unittest.TestCase):
         fb_calls: list[dict] = []
 
         def _fake_synth_merged(text, out_wav, **kw):
-            is_b = "\n\n...\n\n" in text
+            is_b = "\n\n" in text
             fb_calls.append({"is_batch": is_b, "text": text})
-            parts_t = text.split("\n\n...\n\n") if is_b else [text]
+            parts_t = text.split("\n\n") if is_b else [text]
             wav_arr = _make_batch_wav(parts_t, pause_sec=0.0)
             sf.write(str(out_wav), wav_arr, sr, subtype="PCM_16")
             return True
@@ -4274,6 +4274,126 @@ class PipelineSmokeTests(unittest.TestCase):
         # Center of ROI must be modified and smoother (lower variance) than the noisy original
         self.assertFalse(np.array_equal(textured[50:90, 50:90], before[50:90, 50:90]))
         self.assertLess(float(textured[50:90, 50:90].std()), float(before[50:90, 50:90].std()))
+
+    def test_v1181_smart_emotion_bucketed_gemini_batching(self) -> None:
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        import numpy as np
+        import soundfile as sf
+        import voice_engine as _ve
+        import longform_vlog as _lf
+
+        # 1. Bucket classification & ellipsis cleanup
+        self.assertEqual(_lf._gemini_batch_emotion_bucket("laugh"), "amused")
+        self.assertEqual(_lf._gemini_batch_emotion_bucket("chuckle"), "amused")
+        self.assertEqual(_lf._gemini_batch_emotion_bucket("gasp"), "surprised")
+        self.assertEqual(_lf._gemini_batch_emotion_bucket("shocked"), "surprised")
+        self.assertEqual(_lf._gemini_batch_emotion_bucket("whisper"), "whisper")
+        self.assertEqual(_lf._gemini_batch_emotion_bucket("sigh"), "sigh")
+        self.assertEqual(_lf._gemini_batch_emotion_bucket("throat_clear"), "throat_clear")
+        self.assertEqual(_lf._gemini_batch_emotion_bucket("neutral"), "chill")
+        self.assertEqual(_lf._gemini_batch_emotion_bucket(""), "chill")
+        self.assertEqual(_lf._sanitize_batch_turn_text("Ủa... cái gì vậy… trời ơi"), "Ủa, cái gì vậy, trời ơi")
+
+        sr = 24000
+
+        def _fake_synth(text, out_wav, **kw):
+            calls.append({"text": text, "emotion": kw.get("emotion", ""), "voice": kw.get("voice_name", "")})
+            paras = [p.strip() for p in str(text).split("\n\n") if p.strip()]
+            parts = []
+            for idx, p in enumerate(paras):
+                if idx > 0:
+                    parts.append(np.zeros(int(sr * 0.85), dtype=np.float32))
+                dur = max(1.0, len(p.split()) / 4.2)
+                t = np.linspace(0.0, dur, int(sr * dur), endpoint=False, dtype=np.float32)
+                parts.append(0.25 * np.sin(2.0 * np.pi * (210.0 + idx * 12.0) * t))
+            sf.write(str(out_wav), np.concatenate(parts), sr, subtype="PCM_16")
+            return True
+
+        # 2. End-to-end: 3 amused + 2 neutral + 1 whisper -> 3 API calls (2 batches + 1 solo whisper)
+        ch_script = {
+            "video_title": "Test Smart Batch",
+            "chapters": [
+                {
+                    "index": 1,
+                    "chapter_title": "C1",
+                    "narration_blocks": [
+                        {"speaker": "A", "emotion": "amused", "text": "Câu vui một nè... cả nhóm cười xỉu luôn nha bạn."},
+                        {"speaker": "A", "emotion": "amused", "text": "Câu vui hai nè mọi người ơi quá đã luôn."},
+                        {"speaker": "A", "emotion": "laugh", "text": "Câu vui ba nè cười rớt hàm luôn trời ơi."},
+                        {"speaker": "A", "emotion": "neutral", "text": "Câu kể chuyện bình thường một cho mạch tự nhiên."},
+                        {"speaker": "A", "emotion": "chill", "text": "Câu kể chuyện bình thường hai nhẹ nhàng dễ nghe."},
+                        {"speaker": "A", "emotion": "whisper", "text": "Suỵt nghe nhỏ thôi nha có bí mật động trời."},
+                    ],
+                }
+            ],
+        }
+        plan = {"target_duration_sec": 60.0, "chapters": [{"index": 1, "start_sec": 0.0, "end_sec": 60.0, "title": "C1", "shots": []}]}
+        calls: list[dict] = []
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            cache_dir = td_p / "gcache"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", cache_dir),
+                mock.patch.object(_ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "DUMMY", "model": "gemini-3.8-flash-tts"}),
+                mock.patch.object(_ve, "is_gemini_tts_all_rpd_exhausted", return_value=False),
+                mock.patch.object(_ve, "synth_gemini_tts_wav", side_effect=_fake_synth),
+                mock.patch.object(_ve, "load_whisper", side_effect=RuntimeError("skip whisper")),
+            ):
+                _lf.build_longform_voice_and_srt(
+                    chapter_script=ch_script,
+                    plan=plan,
+                    out_wav_path=td_p / "smart.wav",
+                    out_srt_path=td_p / "smart.srt",
+                    voice_preset="gemini_leda_nu_hai",
+                    sfx_level="off",
+                )
+        self.assertEqual(len(calls), 3, f"Expected 3 calls (amused batch, chill batch, solo whisper), got {len(calls)}: {calls}")
+        emos = [c["emotion"] for c in calls]
+        self.assertIn("amused", emos)
+        self.assertIn("whisper", emos)
+        # Batch text must NOT contain "..." separators or raw internal ellipses
+        for c in calls:
+            if "\n\n" in c["text"]:
+                self.assertNotIn("...", c["text"])
+
+        # 3. Early RPD bailout emits warning once and performs 0 batch calls
+        seen_msgs: list[str] = []
+        calls_rpd: list[dict] = []
+        def _fake_fail(text, out_wav, **kw):
+            calls_rpd.append(text)
+            return False
+
+        def _fake_edge(txt, out_w, *a, **kw):
+            t = np.linspace(0.0, 1.2, int(sr * 1.2), endpoint=False, dtype=np.float32)
+            sf.write(str(out_w), 0.2 * np.sin(2.0 * np.pi * 220.0 * t), sr, subtype="PCM_16")
+            return True
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            cache_dir = td_p / "gcache"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", cache_dir),
+                mock.patch.object(_ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "DUMMY", "model": "gemini-3.8-flash-tts"}),
+                mock.patch.object(_ve, "is_gemini_tts_all_rpd_exhausted", return_value=True),
+                mock.patch.object(_ve, "synth_gemini_tts_wav", side_effect=_fake_fail),
+                mock.patch.object(_lf, "_synth_edge_tts_wav", side_effect=_fake_edge),
+                mock.patch.object(_ve, "load_whisper", side_effect=RuntimeError("skip whisper")),
+            ):
+                _lf.build_longform_voice_and_srt(
+                    chapter_script=ch_script,
+                    plan=plan,
+                    out_wav_path=td_p / "rpd.wav",
+                    out_srt_path=td_p / "rpd.srt",
+                    voice_preset="gemini_leda_nu_hai",
+                    sfx_level="off",
+                    progress_cb=lambda d, tot, msg: seen_msgs.append(str(msg)),
+                )
+        self.assertTrue(any("hết RPD" in m for m in seen_msgs), f"Missing early RPD warning in {seen_msgs}")
+        self.assertFalse(any("Gemini Batch" in m for m in seen_msgs), f"Should skip batching when RPD exhausted: {seen_msgs}")
 
 
 if __name__ == "__main__":

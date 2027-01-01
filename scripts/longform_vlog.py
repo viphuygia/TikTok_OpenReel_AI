@@ -6264,6 +6264,8 @@ _EMOTION_PROSODY_MAP: dict[str, tuple[int, int, float, float]] = {
     "dramatic": (-7, -5, -0.06, 0.28),
     "chill": (-6, -3, -0.05, 0.30),
     "sigh": (-10, -5, -0.08, 0.32),
+    "whisper": (-8, -4, -0.06, 0.24),
+    "throat_clear": (0, -2, 0.0, 0.20),
     "neutral": (2, 0, 0.02, 0.15),
 }
 
@@ -6282,6 +6284,7 @@ _EMOTION_ALIASES: dict[str, str] = {
     "hyped": "excited",
     "joy": "excited",
     "laugh": "amused",
+    "chuckle": "amused",
     "funny": "amused",
     "playful": "amused",
     "teasing": "amused",
@@ -6297,6 +6300,7 @@ _EMOTION_ALIASES: dict[str, str] = {
     "mystery": "dramatic",
     "curious": "surprised",
     "shocked": "surprised",
+    "gasp": "surprised",
 }
 
 
@@ -6360,6 +6364,35 @@ def _trim_pcm_silence(pcm: np.ndarray, sample_rate: int, thresh: float = 0.008) 
     if fade_out_n > 1:
         trimmed[-fade_out_n:] *= np.linspace(1.0, 0.0, fade_out_n, dtype=np.float32)
     return trimmed
+
+
+def _gemini_batch_emotion_bucket(emotion: str) -> str:
+    """Group Gemini TTS turns by matching vocal-acting direction so batching preserves nuance."""
+    low = str(emotion or "").strip().lower()
+    if low in ("amused", "laugh", "chuckle"):
+        return "amused"
+    if low == "excited":
+        return "excited"
+    if low in ("surprised", "shocked", "gasp"):
+        return "surprised"
+    if low == "dramatic":
+        return "dramatic"
+    if low == "whisper":
+        return "whisper"
+    if low == "sigh":
+        return "sigh"
+    if low == "throat_clear":
+        return "throat_clear"
+    return "chill"
+
+
+def _sanitize_batch_turn_text(text: str) -> str:
+    """Replace internal ellipses with commas so DP silence splitting only sees paragraph breaks."""
+    cleaned = re.sub(r"(?:\.{2,}|…+)", ", ", str(text or ""))
+    cleaned = re.sub(r"\s+,", ",", cleaned)
+    cleaned = re.sub(r",\s*,+", ", ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
 
 
 def _split_batch_pcm_by_silence(
@@ -7762,6 +7795,8 @@ def build_longform_voice_and_srt(
                 "reaction": _resolve_emotion_prosody("neutral", last_disp)[0],
             }.get(blk_d.get("visual_highlight"), blk_emotion)
         block_emotion = _resolve_emotion_prosody(spoken_emotion, disp_txt)[0]
+        if spoken_emotion in ("whisper", "throat_clear"):
+            block_emotion = spoken_emotion
         # v117.4: Promote inline vocal cues ([cười], [thở dài], [hắng giọng], [thì thầm], [ngạc nhiên]) for Gemini 3.8 speechMetadata.style
         _inline_cue_map = (
             (r"\[(?:cười|cuoi|chuckle|laugh|cười khẽ|cười nhẹ)\]", "amused", True),
@@ -7805,143 +7840,171 @@ def build_longform_voice_and_srt(
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_p = Path(tmpdir)
 
-        # v117.1 Option B: Pre-synthesize Gemini TTS blocks in speaker-grouped batches (up to 6 blocks / 135 words)
+        # v118.1 Smart Emotion-Bucketed Gemini TTS Batching:
+        # Group by (speaker_slot, emotion_bucket), sanitize internal ellipses, cap 6 turns / 125 words, and bail out early on RPD exhaustion.
         gemini_batch_pcm: dict[tuple[int, int], np.ndarray] = {}
         _has_gemini_slot = any(sc.get("engine") == "gemini_tts" for sc in slot_cfgs)
         if _has_gemini_slot and _ve.get_gemini_tts_config().get("ready"):
-            _g_cfg = _ve.get_gemini_tts_config()
-            _g_model = str(_g_cfg.get("model") or _ve.GEMINI_TTS_DEFAULT_MODEL)
-            _by_slot: dict[int, list[dict[str, Any]]] = {}
-            _scan_idx = 0
-            for ch_pos, ch in enumerate(chapters_all, start=1):
-                ch_idx = int(ch.get("index") or ch_pos)
-                for bi, blk in enumerate(ch.get("narration_blocks") or [], start=1):
-                    use_slot = _resolve_block_slot(ch_pos, _scan_idx, blk)
-                    if str(blk.get("text") or "").strip():
-                        _scan_idx += 1
-                    s_cfg = slot_cfgs[use_slot if 0 <= use_slot < len(slot_cfgs) else 0]
-                    if s_cfg.get("engine") != "gemini_tts":
-                        continue
-                    meta = _extract_block_meta(ch_idx, bi, blk)
-                    if meta is None:
-                        continue
+            _rpd_warn_sent = False
+
+            def _notify_rpd_exhausted() -> None:
+                nonlocal _rpd_warn_sent
+                if _rpd_warn_sent:
+                    return
+                _rpd_warn_sent = True
+                print("[LongForm Gemini Batch] Gemini 3.8 hết RPD -> bỏ qua gom lô và chuyển sang Fallback Edge.", flush=True)
+                if callable(progress_cb):
+                    try:
+                        progress_cb(0, max(1, total_blocks), "⚠️ Gemini hết RPD -> chuyển sang Fallback Edge")
+                    except Exception as cb_exc:
+                        if type(cb_exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(cb_exc):
+                            raise
+
+            if _ve.is_gemini_tts_all_rpd_exhausted():
+                _notify_rpd_exhausted()
+            else:
+                _g_cfg = _ve.get_gemini_tts_config()
+                _g_model = str(_g_cfg.get("model") or _ve.GEMINI_TTS_DEFAULT_MODEL)
+                _by_slot_bucket: dict[tuple[int, str], list[dict[str, Any]]] = {}
+                _scan_idx = 0
+                for ch_pos, ch in enumerate(chapters_all, start=1):
+                    ch_idx = int(ch.get("index") or ch_pos)
+                    for bi, blk in enumerate(ch.get("narration_blocks") or [], start=1):
+                        use_slot = _resolve_block_slot(ch_pos, _scan_idx, blk)
+                        if str(blk.get("text") or "").strip():
+                            _scan_idx += 1
+                        s_cfg = slot_cfgs[use_slot if 0 <= use_slot < len(slot_cfgs) else 0]
+                        if s_cfg.get("engine") != "gemini_tts":
+                            continue
+                        meta = _extract_block_meta(ch_idx, bi, blk)
+                        if meta is None:
+                            continue
+                        s_preset = s_cfg["preset"]
+                        g_voice = str(s_preset.get("gemini_voice") or "Kore")
+                        g_style = str(s_preset.get("gemini_style") or "")
+                        g_accent = str(s_cfg.get("accent") or voice_accent)
+                        g_gender = str(s_preset.get("gender") or "")
+                        eff_st = _ve._build_gemini_tts_style(
+                            style_hint=g_style,
+                            emotion=meta["block_emotion"],
+                            delivery=meta["block_delivery"],
+                            accent=g_accent,
+                            gender=g_gender,
+                        )
+                        cp = _ve._gemini_tts_cache_path(meta["blk_speak"], g_voice, _g_model, eff_st)
+                        if cp.exists() and cp.stat().st_size > 1000:
+                            continue
+                        bucket = _gemini_batch_emotion_bucket(meta["block_emotion"])
+                        if _is_serious_voice_ctx and bucket == "amused":
+                            bucket = "chill"
+                        _by_slot_bucket.setdefault((use_slot, bucket), []).append({
+                            "key": (ch_idx, bi),
+                            "text": meta["blk_speak"],
+                            "emotion": meta["block_emotion"],
+                            "delivery": meta["block_delivery"],
+                            "words": len(meta["blk_speak"].split()),
+                        })
+
+                _batch_seq = 0
+                _rpd_stopped = False
+                for (slot_i, bucket), items in _by_slot_bucket.items():
+                    if _rpd_stopped or _ve.is_gemini_tts_all_rpd_exhausted():
+                        if not _rpd_stopped:
+                            _notify_rpd_exhausted()
+                            _rpd_stopped = True
+                        break
+                    chunks: list[list[dict[str, Any]]] = []
+                    cur_chunk: list[dict[str, Any]] = []
+                    cur_words = 0
+                    for it in items:
+                        if cur_chunk and (len(cur_chunk) >= 6 or (cur_words + it["words"]) > 125):
+                            chunks.append(cur_chunk)
+                            cur_chunk = []
+                            cur_words = 0
+                        cur_chunk.append(it)
+                        cur_words += it["words"]
+                    if cur_chunk:
+                        chunks.append(cur_chunk)
+
+                    s_cfg = slot_cfgs[slot_i]
                     s_preset = s_cfg["preset"]
                     g_voice = str(s_preset.get("gemini_voice") or "Kore")
                     g_style = str(s_preset.get("gemini_style") or "")
                     g_accent = str(s_cfg.get("accent") or voice_accent)
                     g_gender = str(s_preset.get("gender") or "")
-                    eff_st = _ve._build_gemini_tts_style(
-                        style_hint=g_style,
-                        emotion=meta["block_emotion"],
-                        delivery=meta["block_delivery"],
-                        accent=g_accent,
-                        gender=g_gender,
-                    )
-                    cp = _ve._gemini_tts_cache_path(meta["blk_speak"], g_voice, _g_model, eff_st)
-                    if cp.exists() and cp.stat().st_size > 1000:
-                        continue
-                    _by_slot.setdefault(use_slot, []).append({
-                        "key": (ch_idx, bi),
-                        "text": meta["blk_speak"],
-                        "emotion": meta["block_emotion"],
-                        "delivery": meta["block_delivery"],
-                        "words": len(meta["blk_speak"].split()),
-                    })
 
-            _batch_seq = 0
-            for slot_i, items in _by_slot.items():
-                chunks: list[list[dict[str, Any]]] = []
-                cur_chunk: list[dict[str, Any]] = []
-                cur_words = 0
-                for it in items:
-                    if cur_chunk and (len(cur_chunk) >= 6 or (cur_words + it["words"]) > 135):
-                        chunks.append(cur_chunk)
-                        cur_chunk = []
-                        cur_words = 0
-                    cur_chunk.append(it)
-                    cur_words += it["words"]
-                if cur_chunk:
-                    chunks.append(cur_chunk)
-
-                s_cfg = slot_cfgs[slot_i]
-                s_preset = s_cfg["preset"]
-                g_voice = str(s_preset.get("gemini_voice") or "Kore")
-                g_style = str(s_preset.get("gemini_style") or "")
-                g_accent = str(s_cfg.get("accent") or voice_accent)
-                g_gender = str(s_preset.get("gender") or "")
-
-                for ch_items in chunks:
-                    if len(ch_items) < 2:
-                        continue
-                    _check_voice_cancel()
-                    _batch_seq += 1
-                    b_wav = tmp_p / f"gbatch_s{slot_i}_{_batch_seq}.wav"
-                    joined_txt = "\n\n...\n\n".join(x["text"] for x in ch_items)
-                    _has_expr_cue = any(
-                        str(x.get("emotion") or "").lower() in ("amused", "sigh", "throat_clear", "whisper", "surprised", "excited", "dramatic")
-                        for x in ch_items
-                    )
-                    _expr_hint = (
-                        " Use expressive comedic vocal acting with natural light chuckles, playful sighs, and lively shifts where appropriate."
-                        if (_has_expr_cue and not _is_serious_voice_ctx)
-                        else ""
-                    )
-                    b_style = (
-                        f"{g_style}. Read each separated paragraph clearly with a crisp 1.0-second silent pause between paragraphs.{_expr_hint}"
-                    ).strip(". ")
-                    if callable(progress_cb):
-                        try:
-                            progress_cb(
-                                0, max(1, total_blocks),
-                                f"Gemini Batch · {g_voice} ({len(ch_items)} lượt / 1 API call)",
-                            )
-                        except Exception as cb_exc:
-                            if type(cb_exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(cb_exc):
-                                raise
-                    ok_b = _ve.synth_gemini_tts_wav(
-                        joined_txt,
-                        b_wav,
-                        voice_name=g_voice,
-                        style_hint=b_style,
-                        accent=g_accent,
-                        gender=g_gender,
-                        timeout=90.0,
-                        extra_pause_sec=float(len(ch_items) - 1) * 1.4,
-                    )
-                    if not ok_b or not b_wav.exists():
-                        continue
-                    try:
-                        b_pcm, b_sr = sf.read(str(b_wav), dtype="float32")
-                        b_pcm_1d = np.asarray(b_pcm, dtype=np.float32).reshape(-1)
-                    except Exception:
-                        continue
-                    slices = _split_batch_pcm_by_silence(b_pcm_1d, int(b_sr), [x["text"] for x in ch_items])
-                    if slices is None or len(slices) != len(ch_items):
-                        print(
-                            f"[LongForm Gemini Batch WARN] Lô {len(ch_items)} lượt ({g_voice}) không khớp ranh giới sạch -> tự tách đọc từng lượt (Option A).",
-                            flush=True,
-                        )
-                        continue
-                    for x, sl in zip(ch_items, slices):
-                        gemini_batch_pcm[x["key"]] = sl
-                        _ve.write_gemini_tts_cache_pcm(
-                            x["text"],
-                            g_voice,
-                            sl,
-                            int(b_sr),
-                            style_hint=g_style,
-                            emotion=x["emotion"],
-                            delivery=x["delivery"],
+                    for ch_items in chunks:
+                        if len(ch_items) < 2:
+                            continue
+                        if _ve.is_gemini_tts_all_rpd_exhausted():
+                            _notify_rpd_exhausted()
+                            _rpd_stopped = True
+                            break
+                        _check_voice_cancel()
+                        _batch_seq += 1
+                        b_wav = tmp_p / f"gbatch_s{slot_i}_{bucket}_{_batch_seq}.wav"
+                        clean_texts = [_sanitize_batch_turn_text(x["text"]) for x in ch_items]
+                        joined_txt = "\n\n".join(clean_texts)
+                        bucket_emo = "" if (bucket == "chill" and all(not x["emotion"] for x in ch_items)) else bucket
+                        if _is_serious_voice_ctx and bucket_emo == "amused":
+                            bucket_emo = ""
+                        b_style = (
+                            f"{g_style}. Read each separated paragraph clearly with a crisp 1.0-second silent pause between paragraphs."
+                        ).strip(". ")
+                        if callable(progress_cb):
+                            try:
+                                progress_cb(
+                                    0, max(1, total_blocks),
+                                    f"Gemini Batch · {g_voice} [{bucket}] ({len(ch_items)} lượt / 1 API call)",
+                                )
+                            except Exception as cb_exc:
+                                if type(cb_exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(cb_exc):
+                                    raise
+                        ok_b = _ve.synth_gemini_tts_wav(
+                            joined_txt,
+                            b_wav,
+                            voice_name=g_voice,
+                            style_hint=b_style,
+                            emotion=bucket_emo,
                             accent=g_accent,
                             gender=g_gender,
-                            model=_g_model,
+                            timeout=90.0,
+                            extra_pause_sec=float(len(ch_items) - 1) * 1.4,
                         )
-                    _voice_engine_counts["gemini"] = _voice_engine_counts.get("gemini", 0) + len(ch_items)
-                    _ve._record_gemini_tts_event(_g_model, batch_saved=max(0, len(ch_items) - 1))
-                    print(
-                        f"[LongForm Gemini Batch] Slot {slot_i} ({g_voice}): {len(ch_items)} lượt trong 1 API call (tiết kiệm {len(ch_items) - 1} lượt).",
-                        flush=True,
-                    )
+                        if not ok_b or not b_wav.exists():
+                            continue
+                        try:
+                            b_pcm, b_sr = sf.read(str(b_wav), dtype="float32")
+                            b_pcm_1d = np.asarray(b_pcm, dtype=np.float32).reshape(-1)
+                        except Exception:
+                            continue
+                        slices = _split_batch_pcm_by_silence(b_pcm_1d, int(b_sr), clean_texts)
+                        if slices is None or len(slices) != len(ch_items):
+                            print(
+                                f"[LongForm Gemini Batch WARN] Lô {len(ch_items)} lượt ({g_voice}/{bucket}) không khớp ranh giới sạch -> tự tách đọc từng lượt (Option A).",
+                                flush=True,
+                            )
+                            continue
+                        for x, sl in zip(ch_items, slices):
+                            gemini_batch_pcm[x["key"]] = sl
+                            _ve.write_gemini_tts_cache_pcm(
+                                x["text"],
+                                g_voice,
+                                sl,
+                                int(b_sr),
+                                style_hint=g_style,
+                                emotion=x["emotion"],
+                                delivery=x["delivery"],
+                                accent=g_accent,
+                                gender=g_gender,
+                                model=_g_model,
+                            )
+                        _voice_engine_counts["gemini"] = _voice_engine_counts.get("gemini", 0) + len(ch_items)
+                        _ve._record_gemini_tts_event(_g_model, batch_saved=max(0, len(ch_items) - 1))
+                        print(
+                            f"[LongForm Gemini Batch] Slot {slot_i} ({g_voice}/{bucket}): {len(ch_items)} lượt trong 1 API call (tiết kiệm {len(ch_items) - 1} lượt).",
+                            flush=True,
+                        )
 
         for ch_pos, ch in enumerate(chapters_all, start=1):
             _check_voice_cancel()

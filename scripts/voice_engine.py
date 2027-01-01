@@ -804,6 +804,15 @@ def get_gemini_tts_usage_summary() -> dict[str, Any]:
     }
 
 
+def is_gemini_tts_all_rpd_exhausted() -> bool:
+    """Return True when every allowed Gemini 3.8 TTS model is currently in RPD cooldown."""
+    try:
+        s = get_gemini_tts_usage_summary()
+        return bool(len(GEMINI_TTS_ALLOWED_MODELS) > 0 and int(s.get("exhausted_models") or 0) >= len(GEMINI_TTS_ALLOWED_MODELS))
+    except Exception:
+        return False
+
+
 def _prune_gemini_tts_cache() -> None:
     try:
         files = sorted(GEMINI_TTS_CACHE_DIR.glob("*.wav"), key=lambda p: p.stat().st_mtime)

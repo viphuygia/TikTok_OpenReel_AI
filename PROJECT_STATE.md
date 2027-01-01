@@ -1,8 +1,13 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.0` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.1` · 01/01/2027)
 
-- **`v118.0` (Chặn `ai_face_3d` nhảy sang emoji sticker + Khóa ổn định màu giọng VieNeu-TTS):**
+- **`v118.1` (Smart Emotion-Bucketed Gemini TTS Batching + sửa rơi cảm xúc `whisper`/`throat_clear`):**
+  - `scripts/voice_engine.py`: thêm helper `is_gemini_tts_all_rpd_exhausted()`.
+  - `scripts/longform_vlog.py`: gom lô theo `(speaker_slot, emotion_bucket)` (tách riêng `amused`, `excited`, `surprised`, `dramatic`, `whisper`, `sigh`, `throat_clear`, `chill`) thay vì 1 mô tả chung; truyền đúng `emotion=bucket_emo` cho `GEMINI_TTS_EMOTION_DIRECTIONS`; thêm `_sanitize_batch_turn_text()` loại bỏ dấu `...`/`…` nội bộ và đổi separator từ `"\n\n...\n\n"` sang `"\n\n"` (`<= 6` lượt / `125` từ); thêm ngắt sớm `_notify_rpd_exhausted()` ngay khi cả 2 model 3.8 hết RPD; bổ sung `whisper`, `throat_clear` vào `_EMOTION_PROSODY_MAP` và `chuckle`, `gasp` vào `_EMOTION_ALIASES` để giữ trọn cảm xúc ở cả Option A và Option B.
+  - `scripts/test_pipeline_smoke.py`: cập nhật `test_v117_1_*` (separator `"\n\n"`, tách rõ excited/chill) và thêm `test_v1181_smart_emotion_bucketed_gemini_batching`.
+  - **Kiểm chứng:** `112/112` `test_pipeline_smoke.py` OK.
+- **`v118.0` (`71fc882` — Chặn `ai_face_3d` nhảy sang emoji sticker + Khóa ổn định màu giọng VieNeu-TTS):**
   - `scripts/face_privacy.py`: trong `_apply_roi_mask()`, khi `box_style == "ai_face_3d"` và không bám được 5 điểm mốc (góc nghiêng sâu/quay lưng), fallback thẳng sang làm mờ mềm `gaussian` (hoặc `pixelate` nếu style gốc là `pixelate`) thay vì dán emoji đè lên mặt nhân vật 3D.
   - `scripts/longform_vlog.py`: thu hẹp `_VIENEU_EMOTION_PARAMS` (temperature `0.62–0.74`, pitch `±1.5%`, trần delivery `0.76`) và nâng cache key `"vieneu-v3turbo-v2"` → `"vieneu-v3turbo-v3"` để giữ màu giọng VieNeu-TTS ổn định xuyên suốt video dài.
   - `scripts/test_pipeline_smoke.py`: cập nhật `test_v97_*` và thêm `test_v1180_vieneu_timbre_lock_and_ai_face_gaussian_fallback`.
