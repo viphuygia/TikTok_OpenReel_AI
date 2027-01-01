@@ -4149,36 +4149,36 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("short_story_note", html_src)
 
         # 3. /api/longform/save -> /api/longform/state persists all newly unified fields per project
-        test_pid = "smoke_v1178_persist"
-        proj_dir = web_app.get_project_root(test_pid)
-        try:
-            payload_cfg = {
-                "secondary_voice_accent": "north",
-                "auto_render_360p": True,
-                "draft_skip_privacy": False,
-                "preserve_longform_script": True,
-                "show_mihu_brand": True,
-                "icon_density": "expressive",
-                "visual_theme": "cyber_neon",
-                "enable_extra_overlays": True,
-                "enable_channel_hud": True,
-                "disable_flash_shake": False,
-                "short_target_duration_sec": 45,
-                "short_story_note": "Mô tả ngắn riêng cho project test",
-                "trailer_hook_text": "Tập sau có biến lớn",
-            }
-            res_save = web_app.api_longform_save(
-                web_app.LongformStateSaveReq(project_id=test_pid, config=payload_cfg)
-            )
-            self.assertTrue(res_save.get("ok"))
-            saved_state = web_app.api_longform_state(project_id=test_pid)
-            saved_cfg = saved_state.get("config") or {}
-            for k, v in payload_cfg.items():
-                self.assertEqual(saved_cfg.get(k), v, f"Field {k} did not round-trip")
-        finally:
-            if proj_dir.exists():
-                import shutil
-                shutil.rmtree(proj_dir, ignore_errors=True)
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+
+        payload_cfg = {
+            "secondary_voice_accent": "north",
+            "auto_render_360p": True,
+            "draft_skip_privacy": False,
+            "preserve_longform_script": True,
+            "show_mihu_brand": True,
+            "icon_density": "expressive",
+            "visual_theme": "cyber_neon",
+            "enable_extra_overlays": True,
+            "enable_channel_hud": True,
+            "disable_flash_shake": False,
+            "short_target_duration_sec": 45,
+            "short_story_note": "Mô tả ngắn riêng cho project test",
+            "trailer_hook_text": "Tập sau có biến lớn",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            fake_proj = Path(td)
+            with mock.patch.object(web_app, "get_project_root", return_value=fake_proj):
+                res_save = web_app.api_longform_save(
+                    web_app.LongformStateSaveReq(project_id="smoke_v1178_persist", config=payload_cfg)
+                )
+                self.assertTrue(res_save.get("ok"))
+                saved_state = web_app.api_longform_state(project_id="smoke_v1178_persist")
+                saved_cfg = saved_state.get("config") or {}
+                for k, v in payload_cfg.items():
+                    self.assertEqual(saved_cfg.get(k), v, f"Field {k} did not round-trip")
 
     def test_v1179_voice_extractor_decoupled_from_project(self) -> None:
         from webapp import app as web_app
