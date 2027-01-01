@@ -7610,26 +7610,6 @@
               })()}
               <audio src="${p.url}" controls class="w-full h-9"></audio>
               <textarea id="vp-txt-${escapeHtml(p.id)}" rows="2" class="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-[11px] text-zinc-200 focus:outline-none focus:border-indigo-500" placeholder="Nội dung giọng mẫu...">${escapeHtml(p.ref_text || '')}</textarea>
-              <div class="rounded-lg bg-zinc-950/70 border border-cyan-500/25 p-2 space-y-1.5">
-                <div class="text-[10px] font-medium text-cyan-200">👤 Nhân vật &amp; Sticker mặc định khi chọn giọng này</div>
-                <div class="flex items-center gap-1.5">
-                  <input id="vp-persona-name-${escapeHtml(p.id)}" type="text" value="${escapeHtml(p.speaker_name || '')}" placeholder="VD: Vy (bà) hoặc Huy (ông)" class="flex-1 min-w-0 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100 placeholder-zinc-500" />
-                  <input id="vp-persona-stk-${escapeHtml(p.id)}" type="hidden" value="${escapeHtml(p.default_sticker || '')}" />
-                  <button id="vp-persona-btn-${escapeHtml(p.id)}" type="button" onclick="openStickerPickerModal('voice:${escapeHtml(p.id)}')" class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-indigo-600/30 border border-zinc-700 text-[11px] text-indigo-200 inline-flex items-center gap-1">${p.default_sticker && p.default_sticker.startsWith('custom:') ? `<img src="/assets/stickers/${encodeURIComponent(p.default_sticker.slice(7))}" class="w-4 h-4 object-contain" alt="" /><span>Ảnh thật</span>` : stickerLabelShort(p.default_sticker || '')}</button>
-                  <button type="button" onclick="saveVoicePersonaRow('${escapeHtml(p.id)}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-600/80 hover:bg-cyan-500 text-[11px] font-medium text-white">💾 Lưu</button>
-                </div>
-                <details class="text-xs text-zinc-300">
-                  <summary class="py-1.5 cursor-pointer text-zinc-400 hover:text-cyan-200 transition">Tùy chọn cảm xúc nâng cao · mặc định dùng giọng hiện tại${['warm','lively','serious'].some(k=>p.acting?.[k]) ? ' <span class="text-emerald-300">(đã gắn)</span>' : ''}</summary>
-                  <p class="text-[11px] text-zinc-400 mt-1">Chỉ cần chọn khi bạn thu thêm bản khác của cùng người. Một file mẫu tốt đã đủ dùng.</p>
-                  ${[['warm','Nhẹ nhàng'],['lively','Vui, bất ngờ'],['serious','Kịch tính']].map(([k,label])=>`
-                    <label class="block mt-2">${label}
-                      <select id="vp-${k}-${escapeHtml(p.id)}" class="block w-full min-w-0 min-h-11 sm:min-h-0 sm:py-1.5 bg-zinc-950 border border-zinc-700 rounded-lg text-base sm:text-xs px-2">
-                        <option value="">Giọng hiện tại</option>
-                        ${profiles.filter(q=>!q.is_default && q.id!==p.id).map(q=>`<option value="${escapeHtml(q.id)}" ${p.acting?.[k]===q.id?'selected':''}>${escapeHtml(q.display_name||q.name)}</option>`).join('')}
-                      </select>
-                    </label>`).join('')}
-                </details>
-              </div>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-1">
               <button type="button" onclick="renameVoiceProfile('${escapeHtml(p.id)}', '${escapeHtml(p.display_name || p.name)}')" class="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500/40 text-[11px] font-medium text-cyan-100">✏️ Đổi tên</button>
@@ -11140,9 +11120,11 @@
         }
         const original = state._globalPipelineDefaults?.disable_vibe_filter ?? true;
         document.getElementById('longform-color-mode').value = original ? 'original' : 'vibe';
-        // Only reset drafts. Jobs already added to the queue own their saved settings.
+        // Only fill missing disable_vibe_filter in drafts; never overwrite saved project configs.
         for (const [pid, cfg] of Object.entries(state.projConfigMap)) {
-          state.projConfigMap[pid] = { ...cfg, disable_vibe_filter: original };
+          if (cfg && cfg.disable_vibe_filter === undefined) {
+            state.projConfigMap[pid] = { ...cfg, disable_vibe_filter: original };
+          }
         }
       }
       if (state.pipelineCategory !== 'long_vlog') {
@@ -11184,13 +11166,7 @@
         if (typeof closeModalInsertPreview === 'function') closeModalInsertPreview();
         const exEl = document.getElementById('face-exclude-ranges');
         if (exEl) exEl.value = '';
-        if (state.pipelineCategory !== 'long_vlog') {
-          restoreAutoModalDraft();
-        } else {
-          updateAutoDraftBadge(false);
-        }
-        if (!(document.getElementById('auto-speaker-a-name')?.value || '').trim() && !(document.getElementById('auto-speaker-a-sticker')?.value || '').trim()) onAutoVoiceChanged('a', false);
-        if (!(document.getElementById('auto-speaker-b-name')?.value || '').trim() && !(document.getElementById('auto-speaker-b-sticker')?.value || '').trim()) onAutoVoiceChanged('b', false);
+        updateAutoDraftBadge(false);
       } else {
         updateAutoDraftBadge(false);
       }
@@ -11827,21 +11803,6 @@
     }
 
     function onAutoVoiceChanged(slot, persistDraft = true) {
-      const selId = slot === 'b' ? 'auto-secondary-voice' : 'auto-tts-engine';
-      const voiceId = String(document.getElementById(selId)?.value || '').trim();
-      const map = state._voicePersonaMap || {};
-      const pers = map[voiceId] || (voiceId.includes(':') ? map[voiceId.split(':')[1]] : null);
-      if (pers) {
-        const nameEl = document.getElementById(slot === 'b' ? 'auto-speaker-b-name' : 'auto-speaker-a-name');
-        const stkEl = document.getElementById(slot === 'b' ? 'auto-speaker-b-sticker' : 'auto-speaker-a-sticker');
-        const btnEl = document.getElementById(slot === 'b' ? 'btn-pick-speaker-b-sticker' : 'btn-pick-speaker-a-sticker');
-        if (nameEl && pers.speaker_name) nameEl.value = pers.speaker_name;
-        if (stkEl && pers.default_sticker) {
-          stkEl.value = pers.default_sticker;
-          updateStickerButtonDisplay(btnEl, pers.default_sticker);
-        }
-        syncSpeakerPersonaInputs();
-      }
       updateSpeakerVoiceHints();
       if (typeof syncAllVoiceHints === 'function') syncAllVoiceHints();
       const _warnEl = document.getElementById('auto-missing-voice-warn');
@@ -11852,7 +11813,6 @@
         _warnEl.classList.toggle('hidden', !_parts.length);
       }
       if (persistDraft) {
-        saveAutoModalDraft();
         scheduleSaveProjectCastConfig();
       }
     }
@@ -13414,12 +13374,14 @@
       const outStyleVal = document.getElementById('auto-output-style')?.value || 'kinetic_pop';
       const resolvedStyle = resolveEngineFromOutputStyle(outStyleVal);
       const shortDurRaw = getShortTargetDuration();
+      const shortDurVal = Math.min(90, Math.max(10, shortDurRaw));
+      const longDurVal = parseFloat(document.getElementById('longform-duration-sec')?.value || '300') || 300.0;
       const cfg = {
         ...prev,
         pipeline_category: isLong ? 'long_vlog' : 'short_tiktok',
-        target_duration_sec: isLong
-          ? (parseFloat(document.getElementById('longform-duration-sec')?.value || '300') || 300.0)
-          : Math.min(90, Math.max(10, shortDurRaw)),
+        target_duration_sec: isLong ? longDurVal : shortDurVal,
+        longform_target_duration_sec: isLong ? longDurVal : (prev.longform_target_duration_sec || prev.target_duration_sec || 300.0),
+        short_target_duration_sec: !isLong ? shortDurVal : (prev.short_target_duration_sec || 30),
         quality_preset: document.getElementById('longform-quality')?.value || 'auto_source',
         auto_fit_duration: !!document.getElementById('chk-longform-autofit')?.checked,
         close_duration: !document.getElementById('chk-longform-autofit')?.checked && !!document.getElementById('chk-longform-close')?.checked,
@@ -13435,9 +13397,12 @@
         auto_render_360p: !!document.getElementById('chk-auto-render-360p')?.checked,
         draft_skip_privacy: document.getElementById('chk-draft-skip-privacy')?.checked !== false,
         short_content_mode: state.shortContentMode || 'brand_brief',
-        product_note: state.pipelineCategory === 'long_vlog'
+        product_note: isLong
           ? (ownsBrief ? briefInput.value.trim() : (prev.product_note || ''))
-          : (document.getElementById('short-story-note')?.value?.trim() || ''),
+          : (prev.product_note || ''),
+        short_story_note: !isLong
+          ? (document.getElementById('short-story-note')?.value?.trim() || '')
+          : (prev.short_story_note || ''),
         preserve_longform_script: !!document.getElementById('chk-longform-preserve-script')?.checked,
         overview_enabled: !!document.getElementById('chk-overview-enabled')?.checked,
         overview_mode: document.getElementById('longform-overview-mode')?.value || 'trailer_montage',
@@ -13567,9 +13532,11 @@
       }
       const effIsLong = (cfg.pipeline_category || state.pipelineCategory) === 'long_vlog';
       if (effIsLong) {
-        setVal('longform-duration-sec', cfg.target_duration_sec ? Math.round(cfg.target_duration_sec) : undefined);
+        const lDur = cfg.longform_target_duration_sec || cfg.target_duration_sec;
+        setVal('longform-duration-sec', lDur ? Math.round(lDur) : undefined);
       } else {
-        const sDur = cfg.target_duration_sec ? Math.min(90, Math.max(10, Math.round(Number(cfg.target_duration_sec)))) : 30;
+        const sDurRaw = cfg.short_target_duration_sec || cfg.target_duration_sec || 30;
+        const sDur = Math.min(90, Math.max(10, Math.round(Number(sDurRaw))));
         _setShortDurationSelectValue(sDur);
       }
       setVal('longform-quality', cfg.quality_preset || 'auto_source');
@@ -13591,7 +13558,7 @@
         briefInput.dataset.projectId = getActiveModalProjectId();
         syncBriefPolishButtons();
       }
-      setVal('short-story-note', cfg.product_note || '');
+      setVal('short-story-note', cfg.short_story_note !== undefined ? (cfg.short_story_note || '') : (!effIsLong ? (cfg.product_note || '') : ''));
       if (cfg.short_content_mode) setShortContentMode(cfg.short_content_mode);
       if (typeof syncOutputStyleOptionsByMode === 'function') syncOutputStyleOptionsByMode();
       setChk('chk-longform-preserve-script', cfg.preserve_longform_script ?? false);
@@ -13614,6 +13581,11 @@
       setVal('longform-trailer-next-proj', cfg.trailer_next_project_id || '');
       state.trailerSelectedRels = Array.isArray(cfg.trailer_clip_rels) ? [...cfg.trailer_clip_rels] : [];
       setVal('longform-trailer-label', cfg.trailer_label || 'TẬP TIẾP THEO');
+      const _thEl = document.getElementById('longform-trailer-hook');
+      if (_thEl) {
+        _thEl.value = cfg.trailer_hook_text || '';
+        if (cfg.trailer_hook_for_project_id) _thEl.dataset.target = cfg.trailer_hook_for_project_id;
+      }
       refreshSeriesTrailer(cfg);
       setVal('longform-insert-opening', cfg.insert_opening || '');
       setVal('longform-insert-transition', cfg.insert_transition_default || '');
@@ -13832,11 +13804,30 @@
       const hasSavedFp = Boolean(fpState?.has_saved_config);
       state.projConfigMap[pid] ??= {
         ...cleanBase,
-        disable_vibe_filter: base.disable_vibe_filter ?? state._globalPipelineDefaults?.disable_vibe_filter ?? true,
+        disable_vibe_filter: savedCfg.disable_vibe_filter ?? base.disable_vibe_filter ?? state._globalPipelineDefaults?.disable_vibe_filter ?? true,
         name,
         vlog_title: savedCfg.vlog_title || '',
         product_note: savedCfg.product_note || '',
+        short_story_note: savedCfg.short_story_note ?? '',
+        short_content_mode: savedCfg.short_content_mode || base.short_content_mode || 'brand_brief',
         target_duration_sec: savedCfg.target_duration_sec || base.target_duration_sec || 300,
+        longform_target_duration_sec: savedCfg.longform_target_duration_sec || savedCfg.target_duration_sec || base.target_duration_sec || 300,
+        short_target_duration_sec: savedCfg.short_target_duration_sec || base.short_target_duration_sec || 30,
+        render_engine: savedCfg.render_engine || base.render_engine || 'remotion_innovation',
+        innovation_preset: savedCfg.innovation_preset || base.innovation_preset || 'kinetic_pop',
+        output_styles: Array.isArray(savedCfg.output_styles) ? [...savedCfg.output_styles] : (Array.isArray(base.output_styles) ? [...base.output_styles] : []),
+        multi_style_vary_script: savedCfg.multi_style_vary_script ?? base.multi_style_vary_script ?? false,
+        auto_render_360p: savedCfg.auto_render_360p ?? base.auto_render_360p ?? false,
+        draft_skip_privacy: savedCfg.draft_skip_privacy ?? base.draft_skip_privacy ?? true,
+        preserve_longform_script: savedCfg.preserve_longform_script ?? base.preserve_longform_script ?? false,
+        show_mihu_brand: savedCfg.show_mihu_brand ?? base.show_mihu_brand ?? false,
+        icon_density: savedCfg.icon_density || base.icon_density || 'balanced',
+        visual_theme: savedCfg.visual_theme || base.visual_theme || 'auto',
+        disable_flash_shake: savedCfg.disable_flash_shake ?? base.disable_flash_shake ?? true,
+        enable_extra_overlays: savedCfg.enable_extra_overlays ?? base.enable_extra_overlays ?? false,
+        enable_channel_hud: savedCfg.enable_channel_hud ?? base.enable_channel_hud ?? false,
+        preserve_clips: savedCfg.preserve_clips ?? base.preserve_clips ?? false,
+        regenerate_script: savedCfg.regenerate_script ?? base.regenerate_script ?? false,
         quality_preset: savedCfg.quality_preset || base.quality_preset || 'auto_source',
         cut_pace: savedCfg.cut_pace || base.cut_pace || 'linked',
         pacing_preset: savedCfg.pacing_preset || base.pacing_preset || 'auto',
@@ -13861,6 +13852,7 @@
         sticker_reactions: savedCfg.sticker_reactions || base.sticker_reactions || 'off',
         reaction_sticker_files: Array.isArray(savedCfg.reaction_sticker_files) ? savedCfg.reaction_sticker_files : (Array.isArray(base.reaction_sticker_files) ? base.reaction_sticker_files : []),
         voice_accent: savedCfg.voice_accent || base.voice_accent || 'south',
+        secondary_voice_accent: savedCfg.secondary_voice_accent ?? base.secondary_voice_accent ?? '',
         raw_speech_pops: savedCfg.raw_speech_pops || base.raw_speech_pops || 'auto',
         enable_motion_zoom: savedCfg.enable_motion_zoom ?? base.enable_motion_zoom ?? false,
         allow_ai_overlap: savedCfg.allow_ai_overlap ?? base.allow_ai_overlap ?? false,
@@ -14058,13 +14050,18 @@
     }
 
     async function syncMultiProjectPager() {
-      if (state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
+      const modalEl = document.getElementById('auto-pipeline-modal');
+      const modalVisible = modalEl && !modalEl.classList.contains('hidden');
+      if (modalVisible && state.activeConfigProjId) captureCurrentModalConfig(state.activeConfigProjId);
       const selected = getCheckedAutoProjectIds();
       if (selected.length <= 1) {
         const onlyId = selected.length === 1 ? selected[0].id : getActiveModalProjectId();
         state.activeConfigProjId = onlyId;
         renderMultiProjectPager(selected);
         if (onlyId) {
+          const onlyName = selected[0]?.name || state.allProjects?.find((p) => p.id === onlyId)?.name || onlyId;
+          await ensureProjectConfigLoaded(onlyId, onlyName, null);
+          applyModalConfigToDom({ ...state.projConfigMap[onlyId], pipeline_category: state.pipelineCategory });
           await loadModalProjectBrandBrief(onlyId);
           await loadFacePrivacyState(onlyId, true);
           captureCurrentModalConfig(onlyId);
@@ -15006,6 +15003,7 @@
         if (!timeline) return showLongformTimeline(pid);
         if (state.editingQueueJob?.projectId === pid) return showLongformTimeline(pid);
         const cfg = stRes?.config || {};
+        state.projConfigMap[pid] = { ...(state.projConfigMap[pid] || {}), ...cfg };
         if (state.portraitLandscape?.projectId !== pid || !state.portraitLandscape.dirty) {
           setPortraitLandscapeConfig(pid, cfg);
         }
@@ -15024,7 +15022,7 @@
         }
         const sNoteEl = document.getElementById('short-story-note');
         if (sNoteEl && cfg.short_story_note !== undefined) sNoteEl.value = cfg.short_story_note || '';
-        if (dEl && cfg.target_duration_sec) dEl.value = String(Math.round(cfg.target_duration_sec));
+        if (dEl && (cfg.longform_target_duration_sec || cfg.target_duration_sec)) dEl.value = String(Math.round(cfg.longform_target_duration_sec || cfg.target_duration_sec));
         if (qEl && cfg.quality_preset) qEl.value = cfg.quality_preset;
         if (afEl && cfg.auto_fit_duration !== undefined) afEl.checked = !!cfg.auto_fit_duration;
         document.getElementById('chk-longform-close').checked = cfg.close_duration ?? !cfg.auto_fit_duration;
@@ -15176,6 +15174,41 @@
           const el = document.getElementById('longform-trailer-label');
           if (el) el.value = cfg.trailer_label || 'TẬP TIẾP THEO';
         }
+        if (cfg.trailer_hook_text !== undefined) {
+          const el = document.getElementById('longform-trailer-hook');
+          if (el) {
+            el.value = cfg.trailer_hook_text || '';
+            if (cfg.trailer_hook_for_project_id) el.dataset.target = cfg.trailer_hook_for_project_id;
+          }
+        }
+        for (const [k, id] of [
+          ['auto_render_360p', 'chk-auto-render-360p'],
+          ['draft_skip_privacy', 'chk-draft-skip-privacy'],
+          ['preserve_longform_script', 'chk-longform-preserve-script'],
+          ['show_mihu_brand', 'chk-show-mihu-brand'],
+          ['listen_before_render', 'chk-listen-before-render'],
+          ['pause_for_narration_review', 'chk-pause-narration-review'],
+          ['preserve_clips', 'chk-preserve-clips'],
+          ['regenerate_script', 'chk-pipeline-regen'],
+          ['disable_flash_shake', 'chk-disable-flash-shake'],
+          ['enable_extra_overlays', 'chk-enable-extra-overlays'],
+          ['enable_channel_hud', 'chk-enable-channel-hud'],
+        ]) {
+          if (cfg[k] !== undefined) {
+            const el = document.getElementById(id);
+            if (el) el.checked = !!cfg[k];
+          }
+        }
+        if (cfg.icon_density) {
+          const el = document.getElementById('auto-icon-density');
+          if (el) el.value = String(cfg.icon_density);
+        }
+        if (cfg.visual_theme) {
+          const el = document.getElementById('auto-badge-theme');
+          if (el) el.value = String(cfg.visual_theme);
+        }
+        if (typeof updateDraftSkipPrivacyUi === 'function') updateDraftSkipPrivacyUi();
+        if (typeof syncNarrationReviewOption === 'function') syncNarrationReviewOption();
         refreshSeriesTrailer(cfg);
         if (cfg.insert_opening !== undefined) {
           const el = document.getElementById('longform-insert-opening');
@@ -15748,82 +15781,66 @@
     }
 
     async function saveProjectCastConfigNow(showToast = true) {
-      if (state.pipelineCategory !== 'long_vlog' || state.editingQueueJob) return;
+      if (state.editingQueueJob) return;
+      const modalEl = document.getElementById('auto-pipeline-modal');
+      if (!modalEl || modalEl.classList.contains('hidden')) return;
       const pid = typeof getActiveModalProjectId === 'function' ? getActiveModalProjectId() : '';
       if (!pid) return;
-      const config = {
-        aspect_ratio: document.getElementById('auto-aspect-ratio')?.value || '16:9',
-        content_vibe: document.getElementById('auto-content-vibe')?.value || '',
-        pacing_preset: document.getElementById('auto-pacing-preset')?.value || 'auto',
-        cut_pace: document.getElementById('auto-cut-pace')?.value || 'linked',
-        color_palette: document.getElementById('longform-color-palette')?.value || 'auto',
-        title_style: document.getElementById('longform-title-style')?.value || 'auto',
-        subtitle_style: document.getElementById('longform-subtitle-style')?.value || 'auto',
-        subtitle_lang: document.getElementById('auto-subtitle-lang')?.value || 'vi',
-        sfx_level: document.getElementById('auto-sfx-level')?.value || 'auto',
-        transition_level: document.getElementById('auto-transition-level')?.value || 'gentle',
-        sticker_density: document.getElementById('auto-sticker-density')?.value || 'normal',
-        sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
-        sticker_reactions: document.getElementById('auto-sticker-reactions')?.value || 'off',
-        reaction_sticker_files: typeof getSelectedReactionStickerFiles === 'function' ? getSelectedReactionStickerFiles() : [],
-        voice_accent: document.getElementById('auto-voice-accent')?.value || 'south',
-        secondary_voice_accent: document.getElementById('auto-secondary-voice-accent')?.value || '',
-        bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
-        bgm_volume: (() => { const v = parseFloat(document.getElementById('auto-bgm-volume')?.value ?? '0.13'); return Number.isFinite(v) ? v : 0.13; })(),
-        enable_motion_zoom: !!document.getElementById('chk-longform-motion-zoom')?.checked,
-        allow_ai_overlap: !!document.getElementById('chk-allow-ai-overlap')?.checked,
-        disable_vibe_filter: document.getElementById('longform-color-mode')?.value !== 'vibe',
-        mute_voice: !!document.getElementById('chk-mute-voice')?.checked,
-        hide_subtitles: !!document.getElementById('chk-hide-subtitles')?.checked,
-        disclaimer_enabled: !!document.getElementById('chk-disclaimer-enabled')?.checked,
-        disclaimer_text: document.getElementById('disclaimer-text-input')?.value?.trim() || '',
-        overview_hook_style: document.getElementById('longform-overview-hook-style')?.value || 'auto',
-        opening_catchphrase: document.getElementById('longform-opening-catchphrase')?.value?.trim() || '',
-        voice_preset: document.getElementById('auto-tts-engine')?.value || '',
-        secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
-        dual_voice_mode: document.getElementById('auto-dual-voice-mode')?.value || 'dialogue',
-        dialogue_cast_balance: document.getElementById('auto-dialogue-cast-balance')?.value || 'hosts_guests',
-        expressive_voice_mode: 'vieneu',
-        dialogue_persona: document.getElementById('auto-dialogue-persona')?.value?.trim() || '',
-        speaker_a_name: document.getElementById('auto-speaker-a-name')?.value?.trim() || '',
-        speaker_b_name: document.getElementById('auto-speaker-b-name')?.value?.trim() || '',
-        speaker_a_personality: document.getElementById('auto-speaker-a-personality')?.value?.trim() || '',
-        speaker_b_personality: document.getElementById('auto-speaker-b-personality')?.value?.trim() || '',
-        speaker_a_sticker: document.getElementById('auto-speaker-a-sticker')?.value?.trim() || '',
-        speaker_b_sticker: document.getElementById('auto-speaker-b-sticker')?.value?.trim() || '',
-        speaker_badge_style: document.getElementById('auto-speaker-badge-style')?.value || 'arrow_handdrawn',
-        raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
-        dialogue_guests: typeof readDialogueGuests === 'function' ? readDialogueGuests() : [],
-      };
+      if (state.pipelineCategory === 'long_vlog' && state.longformTimelineProjectId !== pid) return;
+      const cfg = captureCurrentModalConfig(pid);
+      if (!cfg) return;
+      const savePayload = { ...cfg };
+      if (state.pipelineCategory === 'long_vlog' && document.getElementById('longform-topic-note')?.dataset.projectId !== pid) {
+        delete savePayload.product_note;
+        delete savePayload.vlog_title;
+      }
+      // Never auto-overwrite faces.json or trigger HTTP 409 on series trailer target mismatch.
+      delete savePayload.face_blur_enabled;
+      delete savePayload.face_blur_mode;
+      delete savePayload.face_blur_style;
+      delete savePayload.face_blur_icon;
+      delete savePayload.face_blur_model;
+      delete savePayload.face_blur_overrides;
+      delete savePayload.face_blur_padding;
+      delete savePayload.face_blur_hold_sec;
+      delete savePayload.face_blur_ids;
+      delete savePayload.plate_blur_enabled;
+      delete savePayload.plate_blur_mode;
+      delete savePayload.plate_blur_style;
+      delete savePayload.plate_blur_ids;
+      delete savePayload.trailer_next_project_id;
       try {
         await api('/api/longform/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: pid, config }),
+          body: JSON.stringify({ project_id: pid, config: savePayload }),
         });
-        if (state.projConfigMap?.[pid]) Object.assign(state.projConfigMap[pid], config);
+        state.projConfigMap[pid] = { ...(state.projConfigMap[pid] || {}), ...cfg };
         if (showToast) toast(`✅ Đã lưu toàn bộ cấu hình cho project ${pid}`, 'success');
       } catch (e) {
         if (showToast) toast('Chưa lưu được cấu hình cho project.', 'error');
       }
     }
 
-    // Auto-save per-project settings when any tracked control changes in long_vlog mode
-    const _AUTO_SAVE_PROJECT_IDS = new Set([
-      'auto-aspect-ratio', 'auto-content-vibe', 'auto-pacing-preset', 'auto-cut-pace',
-      'longform-color-palette', 'longform-color-mode', 'longform-title-style', 'longform-subtitle-style',
-      'auto-subtitle-lang', 'auto-sfx-level', 'auto-transition-level', 'auto-sticker-density',
-      'auto-sticker-style', 'auto-sticker-reactions', 'auto-voice-accent', 'auto-secondary-voice-accent', 'auto-raw-speech-pops', 'auto-bgm-track',
-      'auto-bgm-volume', 'chk-longform-motion-zoom', 'chk-allow-ai-overlap', 'chk-mute-voice',
-      'chk-hide-subtitles', 'chk-disclaimer-enabled', 'disclaimer-text-input',
-      'longform-overview-hook-style', 'longform-opening-catchphrase',
+    // Auto-save per-project settings for every config control inside #auto-pipeline-modal (both long_vlog & short_tiktok).
+    const _AUTO_SAVE_SKIP_IDS = new Set([
+      'auto-proj-search', 'chk-edit-fast-reuse', 'chk-edit-overwrite', 'modal-ai-note',
+      'queue-ai-provider', 'longform-topic-note', 'short-story-note', 'photo-cards-file-input',
+      'modal-face-brush', 'char-lib-a', 'char-lib-b', 'auto-fx-tier',
+      'chk-face-blur-enabled', 'face-blur-mode', 'face-blur-style', 'face-blur-padding',
+      'face-blur-hold-sec', 'face-blur-model', 'face-blur-icon',
+      'chk-plate-blur-enabled', 'plate-blur-mode', 'plate-blur-style',
     ]);
     document.addEventListener('change', (ev) => {
-      if (state.pipelineCategory !== 'long_vlog' || state.editingQueueJob) return;
+      if (state.editingQueueJob) return;
       const el = ev.target;
-      if (el && el.id && _AUTO_SAVE_PROJECT_IDS.has(el.id)) {
-        scheduleSaveProjectCastConfig();
-      }
+      if (!el || !el.matches('input, select, textarea')) return;
+      if (el.type === 'file' || el.name === 'auto-proj-id') return;
+      if (el.id && _AUTO_SAVE_SKIP_IDS.has(el.id)) return;
+      const modal = document.getElementById('auto-pipeline-modal');
+      if (!modal || modal.classList.contains('hidden') || !modal.contains(el)) return;
+      if (el.closest('#auto-project-checklist, #longform-clip-list, #longform-trailer-clip-picker, #longform-multi-proj-box, #shortform-projects-box')) return;
+      scheduleSaveProjectCastConfig();
     });
 
     let _castSaveTimer = null;
@@ -16138,7 +16155,7 @@
     }
 
     function scheduleSaveProjectCastConfig() {
-      if (state.pipelineCategory !== 'long_vlog' || state.editingQueueJob) return;
+      if (state.editingQueueJob) return;
       clearTimeout(_castSaveTimer);
       _castSaveTimer = setTimeout(() => saveProjectCastConfigNow(false), 450);
     }

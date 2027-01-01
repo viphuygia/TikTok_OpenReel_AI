@@ -4129,6 +4129,57 @@ class PipelineSmokeTests(unittest.TestCase):
         for tok in ("auto-voice-hint-a", "auto-voice-hint-b", "auto-gemini-rpd-warn", "syncAllVoiceHints", "data-guest-voice-hint"):
             self.assertIn(tok, html_src)
 
+    def test_v1178_hide_local_ref_and_unified_project_modal_persistence(self) -> None:
+        from webapp import app as web_app
+
+        # 1. Internal ref files must NOT appear in list_voice_profiles()
+        profiles = web_app.list_voice_profiles()
+        ids = {p.get("id") for p in profiles}
+        self.assertNotIn("hoai_my_local_ref", ids)
+        self.assertNotIn("nam_minh_local_ref", ids)
+
+        # 2. Voice persona default box & auto-overwrite removed from index.html
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("Nhân vật &amp; Sticker mặc định khi chọn giọng này", html_src)
+        self.assertNotIn("state._voicePersonaMap", html_src[html_src.index("function onAutoVoiceChanged"):html_src.index("const PERSONALITY_PRESETS")])
+        self.assertIn("_AUTO_SAVE_SKIP_IDS", html_src)
+        self.assertNotIn("_AUTO_SAVE_PROJECT_IDS", html_src)
+        self.assertIn("short_target_duration_sec", html_src)
+        self.assertIn("longform_target_duration_sec", html_src)
+        self.assertIn("short_story_note", html_src)
+
+        # 3. /api/longform/save -> /api/longform/state persists all newly unified fields per project
+        test_pid = "smoke_v1178_persist"
+        proj_dir = web_app.get_project_root(test_pid)
+        try:
+            payload_cfg = {
+                "secondary_voice_accent": "north",
+                "auto_render_360p": True,
+                "draft_skip_privacy": False,
+                "preserve_longform_script": True,
+                "show_mihu_brand": True,
+                "icon_density": "expressive",
+                "visual_theme": "cyber_neon",
+                "enable_extra_overlays": True,
+                "enable_channel_hud": True,
+                "disable_flash_shake": False,
+                "short_target_duration_sec": 45,
+                "short_story_note": "Mô tả ngắn riêng cho project test",
+                "trailer_hook_text": "Tập sau có biến lớn",
+            }
+            res_save = web_app.api_longform_save(
+                web_app.LongformStateSaveReq(project_id=test_pid, config=payload_cfg)
+            )
+            self.assertTrue(res_save.get("ok"))
+            saved_state = web_app.api_longform_state(project_id=test_pid)
+            saved_cfg = saved_state.get("config") or {}
+            for k, v in payload_cfg.items():
+                self.assertEqual(saved_cfg.get(k), v, f"Field {k} did not round-trip")
+        finally:
+            if proj_dir.exists():
+                import shutil
+                shutil.rmtree(proj_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

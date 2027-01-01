@@ -769,6 +769,8 @@ def list_voice_profiles() -> list[dict[str, Any]]:
             meta = probe_media(wp)
             ref_t = txt_cand.read_text(encoding="utf-8-sig").strip() if txt_cand.exists() else ""
             rel_id = wp.relative_to(DIR_VOICE_PROFILES).with_suffix("").as_posix()
+            if rel_id in ("nam_minh_local_ref", "hoai_my_local_ref"):
+                continue
             rel_url = to_rel_posix(wp)
             disp_p = labels.get(rel_id) or labels.get(wp.stem) or rel_id
             pers_p = personas.get(rel_id) or personas.get(wp.stem) or {}
