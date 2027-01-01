@@ -91,6 +91,8 @@ def is_available() -> bool:
 
 def release_face_swap_cache() -> None:
     """Unload ONNX face-swap sessions & embeddings to free GPU VRAM and RAM."""
+    import gc
+
     global _SWAPPER_SESS, _ARCFACE_SESS, _YUNET_DET, _EMAP
     with _LOCK:
         _SWAPPER_SESS = None
@@ -98,6 +100,14 @@ def release_face_swap_cache() -> None:
         _YUNET_DET = None
         _EMAP = None
         _SOURCE_EMB_CACHE.clear()
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
 
 
 def _extract_emap_from_onnx(onnx_path: Path) -> np.ndarray:
@@ -189,13 +199,40 @@ def _ensure_sessions(cv2: Any) -> bool:
     if sw_p is None or not ARCFACE_PATH.is_file() or not YUNET_PATH.is_file():
         return False
     try:
+        import os
         import onnxruntime as ort
 
+        # Expose PyTorch's bundled CUDA/cuDNN DLLs on Windows so onnxruntime-gpu loads cleanly.
+        try:
+            import torch
+
+            torch_lib = Path(torch.__file__).resolve().parent / "lib"
+            if torch_lib.is_dir() and hasattr(os, "add_dll_directory"):
+                os.add_dll_directory(str(torch_lib))
+        except Exception:
+            pass
+        if hasattr(ort, "preload_dlls"):
+            try:
+                ort.preload_dlls()
+            except Exception:
+                pass
+
         avail = list(ort.get_available_providers() or [])
-        providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in avail] or ["CPUExecutionProvider"]
+        if "CUDAExecutionProvider" in avail:
+            cuda_opts = {
+                "gpu_mem_limit": 768 * 1024 * 1024,
+                "arena_extend_strategy": "kSameAsRequested",
+            }
+            providers: list[Any] = [("CUDAExecutionProvider", cuda_opts), "CPUExecutionProvider"]
+        else:
+            providers = ["CPUExecutionProvider"]
 
         if _SWAPPER_SESS is None:
-            sess = ort.InferenceSession(str(sw_p), providers=providers)
+            try:
+                sess = ort.InferenceSession(str(sw_p), providers=providers)
+            except Exception as cuda_exc:
+                log.warning("face_swap_3d: CUDA init failed (%s), falling back to CPU.", cuda_exc)
+                sess = ort.InferenceSession(str(sw_p), providers=["CPUExecutionProvider"])
             ins = sess.get_inputs()
             _SWAPPER_IN_TGT = ins[0].name if ins else "target"
             _SWAPPER_IN_SRC = ins[1].name if len(ins) > 1 else "source"
@@ -484,11 +521,20 @@ def swap_face_in_roi(
         latent = _get_source_latent(cv2, model_id)
         if latent is None:
             return False
-        kps_roi = _detect_best_kps(cv2, roi, score_thresh=0.40)
+        det_scale = min(1.0, 320.0 / float(max(roi.shape[0], roi.shape[1])))
+        if det_scale < 1.0:
+            roi_det = cv2.resize(
+                roi,
+                (max(24, int(round(roi.shape[1] * det_scale))), max(24, int(round(roi.shape[0] * det_scale)))),
+                interpolation=cv2.INTER_AREA,
+            )
+        else:
+            roi_det = roi
+        kps_roi = _detect_best_kps(cv2, roi_det, score_thresh=0.40)
         if kps_roi is None:
             # Stage-2 fallback: CLAHE luminance boost for backlit/HDR/dim faces
             try:
-                ycrcb = cv2.cvtColor(roi, cv2.COLOR_BGR2YCrCb)
+                ycrcb = cv2.cvtColor(roi_det, cv2.COLOR_BGR2YCrCb)
                 clahe = cv2.createCLAHE(clipLimit=2.4, tileGridSize=(6, 6))
                 ycrcb[:, :, 0] = clahe.apply(ycrcb[:, :, 0])
                 roi_boost = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
@@ -497,6 +543,8 @@ def swap_face_in_roi(
                 kps_roi = None
         if kps_roi is None:
             return False
+        if det_scale < 1.0:
+            kps_roi = kps_roi / float(det_scale)
 
         # Reject extreme side profile (>~70° yaw) so caller falls back to smooth privacy blur instead of stretching
         eye_dist = float(np.linalg.norm(kps_roi[0] - kps_roi[1]))

@@ -1,8 +1,14 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.3` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.4` · 01/01/2027)
 
-- **`v118.3` (Bịt nốt 3 điểm đốt RPD Gemini TTS còn lại):**
+- **`v118.4` (Chống che mặt chồng lấn + Tăng tốc che mặt `27.7×` bằng Gói A + CUDA `onnxruntime-gpu==1.26.0`):**
+  - `scripts/face_privacy.py`: thêm `_dedupe_frame_boxes()` khử chồng lấn per-frame (`IoU >= 0.30` hoặc `center_dist < 0.55 * min_dim`, ưu tiên `box detect thật > box đệm`, `ai_face_3d > gaussian/pixelate > emoji`, trả đúng 7-tuple); thu gọn `pad_edge_frames` tối đa `0.25s` tránh bóng ma; chỉnh `step = max(2, int(round(fps / 10.0)))` (~10Hz cho cả 30fps & 60fps).
+  - `scripts/face_swap_3d.py`: nạp DLL CUDA/cuDNN từ `torch/lib`, chạy `CUDAExecutionProvider` với trần VRAM cứng **`768 MB`** + tự fallback CPU nếu init lỗi; giải phóng `gc.collect()` + `torch.cuda.empty_cache()` trong `release_face_swap_cache()`; thu gọn ROI `<= 320px` trước khi chạy YuNet.
+  - Môi trường venv: cài `onnxruntime-gpu==1.26.0` (CUDA 12.x + cuDNN 9.x khớp `torch 2.11.0+cu128`; bản `1.32.0` yêu cầu CUDA 13).
+  - `scripts/test_pipeline_smoke.py`: thêm `test_v1184_dedupe_frame_boxes_dynamic_step_and_roi_downscale`.
+  - **Kiểm chứng:** Benchmark `virtual_girl_3d.jpg` (800×800): **`2,534.9 ms → 91.5 ms`** (**`27.7×`** nhanh hơn, `CUDAExecutionProvider` hoạt động); **`114/114`** `test_pipeline_smoke.py` OK (`27.6s`).
+- **`v118.3` (`8909fa3` — Bịt nốt 3 điểm đốt RPD Gemini TTS còn lại):**
   - `scripts/voice_engine.py`: thêm `_get_gemini_tts_model_cooldown_left()` hợp nhất cooldown RAM + đĩa (`gemini_tts_usage.json`) trong `synth_gemini_tts_wav()` để không gọi lặp `429` sau restart server; tách `_synth_short_gemini_batch_beats()` gom kịch bản clip ngắn (`<= 130` từ) thành **1 API call duy nhất** rồi tách bằng `_split_batch_pcm_by_silence()` + lưu cache riêng từng beat (fail-soft về gọi lẻ nếu cắt chưa sạch, `retries=2`).
   - `scripts/longform_vlog.py`: hạ `retries=2` cho lệnh gọi Option B batch.
   - `scripts/webapp/app.py`: chặn sớm HTTP `429` trong `/api/voice/preview` khi `is_gemini_tts_all_rpd_exhausted()`.

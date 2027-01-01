@@ -4505,6 +4505,44 @@ class PipelineSmokeTests(unittest.TestCase):
         prev_snip = app_src[prev_idx:prev_idx + 1000]
         self.assertIn("is_gemini_tts_all_rpd_exhausted", prev_snip)
 
+    def test_v1184_dedupe_frame_boxes_dynamic_step_and_roi_downscale(self) -> None:
+        import cv2
+        import face_privacy as _fp
+        import face_swap_3d as _fs3d
+
+        # 1. Overlapping boxes (real ai_face_3d vs padded emoji) -> keep ONLY real ai_face_3d as 7-tuple
+        raw = {
+            10: [
+                (100, 100, 220, 220, "cool", "emoji", "virtual_girl_3d", True),
+                (106, 104, 224, 224, "cool", "ai_face_3d", "virtual_girl_3d", False),
+                # Second distinct person standing far enough away -> MUST be kept!
+                (400, 110, 520, 230, "cool", "ai_face_3d", "virtual_boy_3d", False),
+            ]
+        }
+        deduped = _fp._dedupe_frame_boxes(raw)
+        self.assertEqual(len(deduped[10]), 2)
+        for box in deduped[10]:
+            self.assertEqual(len(box), 7)
+        styles = sorted(b[5] for b in deduped[10])
+        self.assertEqual(styles, ["ai_face_3d", "ai_face_3d"])
+
+        # 2. Static checks for clamped pad_edge_frames & FPS-adaptive scan step
+        fp_src = (SCRIPTS_DIR / "face_privacy.py").read_text(encoding="utf-8")
+        self.assertIn("pad_edge_frames = max(2, int(round(fps * min(0.25, hold_sec))))", fp_src)
+        self.assertIn("step = max(2, int(round(fps / 10.0)))", fp_src)
+        self.assertIn("return _dedupe_frame_boxes(frame_boxes)", fp_src)
+
+        # 3. Real end-to-end swap_face_in_roi() on upscaled 800x800 portrait (ROI > 500px -> downscaled YuNet)
+        model_img = SCRIPTS_DIR / "webapp" / "static" / "face_models" / "virtual_girl_3d.jpg"
+        self.assertTrue(model_img.is_file())
+        img = cv2.imread(str(model_img))
+        big = cv2.resize(img, (800, 800))
+        work = big.copy()
+        ok = _fs3d.swap_face_in_roi(cv2, work, (80, 80, 720, 720), model_id="virtual_girl_3d")
+        self.assertTrue(ok, "swap_face_in_roi should succeed on 800x800 upscaled portrait with 320px YuNet ROI")
+        self.assertFalse((work == big).all())
+        _fs3d.release_face_swap_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

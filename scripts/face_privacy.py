@@ -2423,6 +2423,50 @@ def _draw_emoji_in_box(
     frame[fy1:fy2, fx1:fx2] = np.clip(blended, 0, 255).astype(np.uint8)
 
 
+def _dedupe_frame_boxes(frame_boxes: dict[int, list[tuple[Any, ...]]]) -> dict[int, list[tuple[Any, ...]]]:
+    """Deduplicate overlapping face masks per frame, preferring real detections and stronger styles."""
+    style_rank = {"ai_face_3d": 3, "gaussian": 2, "pixelate": 2, "emoji": 1}
+    deduped: dict[int, list[tuple[Any, ...]]] = {}
+    for fi, boxes in frame_boxes.items():
+        if not boxes:
+            continue
+        ranked: list[tuple[tuple[int, int, int], tuple[Any, ...]]] = []
+        for b in boxes:
+            x1, y1, x2, y2 = int(b[0]), int(b[1]), int(b[2]), int(b[3])
+            icon_id = str(b[4] or "cool") if len(b) >= 5 else "cool"
+            b_style = str(b[5] or "gaussian") if len(b) >= 6 else "gaussian"
+            b_model = str(b[6] or "virtual_girl_3d") if len(b) >= 7 else "virtual_girl_3d"
+            is_pad = bool(b[7]) if len(b) >= 8 else False
+            area = max(0, x2 - x1) * max(0, y2 - y1)
+            ranked.append(((0 if is_pad else 1, style_rank.get(b_style, 0), area), (x1, y1, x2, y2, icon_id, b_style, b_model)))
+        ranked.sort(key=lambda item: item[0], reverse=True)
+        kept: list[tuple[Any, ...]] = []
+        for _, cand in ranked:
+            cx1, cy1, cx2, cy2 = cand[0], cand[1], cand[2], cand[3]
+            cw, ch = max(1, cx2 - cx1), max(1, cy2 - cy1)
+            ccx, ccy = 0.5 * (cx1 + cx2), 0.5 * (cy1 + cy2)
+            overlaps = False
+            for k in kept:
+                kx1, ky1, kx2, ky2 = k[0], k[1], k[2], k[3]
+                kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
+                ix1, iy1 = max(cx1, kx1), max(cy1, ky1)
+                ix2, iy2 = min(cx2, kx2), min(cy2, ky2)
+                inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+                union = (cw * ch) + (kw * kh) - inter
+                iou = (inter / float(union)) if union > 0 else 0.0
+                kcx, kcy = 0.5 * (kx1 + kx2), 0.5 * (ky1 + ky2)
+                cdist = ((ccx - kcx) ** 2 + (ccy - kcy) ** 2) ** 0.5
+                min_dim = float(min(min(cw, ch), min(kw, kh)))
+                if iou >= 0.30 or cdist < 0.55 * min_dim:
+                    overlaps = True
+                    break
+            if not overlaps:
+                kept.append(cand)
+        if kept:
+            deduped[fi] = kept
+    return deduped
+
+
 def _apply_roi_mask(
     cv2: Any,
     frame: np.ndarray,
@@ -2777,7 +2821,7 @@ def _build_masked_frame_boxes(
     strong_thresh = 0.36 if onnx_mode else 0.80
     hold_sec = max(0.15, min(2.5, float(hold_sec or 0.65)))
     max_gap_frames = max(16, int(round(fps * max(1.60, hold_sec * 2.5))))
-    pad_edge_frames = max(2, int(round(fps * hold_sec)))
+    pad_edge_frames = max(2, int(round(fps * min(0.25, hold_sec))))
 
     # 1. Link detections across keyframes into Kalman-filtered ByteTrack trajectories
     try:
@@ -2934,7 +2978,7 @@ def _build_masked_frame_boxes(
             return pool[idx_pick % len(pool)]
         return pool[seg_idx % len(pool)]
 
-    def _add_box(fi: int, cx: float, cy: float, bw: float, bh: float, icon_id: str, seg_style: str, seg_model: str) -> None:
+    def _add_box(fi: int, cx: float, cy: float, bw: float, bh: float, icon_id: str, seg_style: str, seg_model: str, is_pad: bool = False) -> None:
         ew = bw * padding
         eh = bh * padding * 1.06
         x1 = max(0, int(round(cx - ew * 0.5)))
@@ -2942,7 +2986,7 @@ def _build_masked_frame_boxes(
         x2 = min(orig_w, int(round(cx + ew * 0.5)))
         y2 = min(orig_h, int(round(cy + eh * 0.52)))
         if x2 - x1 >= 4 and y2 - y1 >= 4:
-            frame_boxes.setdefault(fi, []).append((x1, y1, x2, y2, icon_id, seg_style, seg_model))
+            frame_boxes.setdefault(fi, []).append((x1, y1, x2, y2, icon_id, seg_style, seg_model, bool(is_pad)))
 
     max_frame_idx = max(0, total_frames - 1) if total_frames > 0 else 10**7
 
@@ -2970,7 +3014,7 @@ def _build_masked_frame_boxes(
         first = seg[0]
         f0 = int(first["frame"])
         for fi in range(max(0, f0 - pad_edge_frames), f0):
-            _add_box(fi, first["cx"], first["cy"], first["w"], first["h"], seg_icon, seg_style, seg_model)
+            _add_box(fi, first["cx"], first["cy"], first["w"], first["h"], seg_icon, seg_style, seg_model, is_pad=True)
 
         for k in range(len(seg) - 1):
             a = seg[k]
@@ -2989,15 +3033,16 @@ def _build_masked_frame_boxes(
                     seg_icon,
                     seg_style,
                     seg_model,
+                    is_pad=False,
                 )
 
         last = seg[-1]
         fl = int(last["frame"])
-        _add_box(fl, last["cx"], last["cy"], last["w"], last["h"], seg_icon, seg_style, seg_model)
+        _add_box(fl, last["cx"], last["cy"], last["w"], last["h"], seg_icon, seg_style, seg_model, is_pad=False)
         for fi in range(fl + 1, min(max_frame_idx + 1, fl + 1 + pad_edge_frames)):
-            _add_box(fi, last["cx"], last["cy"], last["w"], last["h"], seg_icon, seg_style, seg_model)
+            _add_box(fi, last["cx"], last["cy"], last["w"], last["h"], seg_icon, seg_style, seg_model, is_pad=True)
 
-    return frame_boxes
+    return _dedupe_frame_boxes(frame_boxes)
 
 
 def _probe_clip_fps_and_duration(clip_path: Path, ffmpeg_bin: str = "ffmpeg") -> tuple[float, float]:
@@ -3212,7 +3257,7 @@ def apply_face_privacy_to_clip(
         scale = min(1.0, 960.0 / float(max(orig_h, orig_w)))
         sw = max(1, int(round(orig_w * scale)))
         sh = max(1, int(round(orig_h * scale)))
-        step = 2
+        step = max(2, int(round(fps / 10.0)))
         fi = 0
         while True:
             is_sample = (fi % step == 0) or (known_total > 0 and fi == known_total - 1)
