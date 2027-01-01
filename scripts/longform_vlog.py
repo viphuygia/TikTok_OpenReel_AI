@@ -7200,6 +7200,7 @@ def build_longform_voice_and_srt(
     )
     _vieneu_auto_tag_countdown = 0
     _voice_engine_counts: dict[str, int] = {"vieneu": 0, "f5": 0, "edge": 0, "gemini": 0, "piper": 0}
+    _fallback_counts: dict[str, int] = {"gemini_to_edge": 0, "vieneu_to_f5": 0}
     _VIENEU_EMOTION_PARAMS: dict[str, tuple[float, float]] = (
         {
             "chill": (0.68, -2.0),
@@ -7565,6 +7566,8 @@ def build_longform_voice_and_srt(
                 ref_pair = _ensure_f5_model_and_ref(s_preset.get("ref_audio"))
             if ref_pair is not None and _run_f5_infer(sent_txt, out_w, ref_pair[0], ref_pair[1], s_f5_speed, seed_val=seed_val, emotion=norm_emo, delivery=delivery):
                 _voice_engine_counts["f5"] += 1
+                if _eff_expr_mode == "vieneu":
+                    _fallback_counts["vieneu_to_f5"] += 1
                 return True
         if guests and s_engine == "f5_tts":
             return False
@@ -7614,12 +7617,32 @@ def build_longform_voice_and_srt(
         ):
             edge_consecutive_fails = 0
             _voice_engine_counts["edge"] += 1
+            if s_engine == "gemini_tts":
+                _fallback_counts["gemini_to_edge"] += 1
+                if callable(progress_cb) and (_fallback_counts["gemini_to_edge"] == 1 or _fallback_counts["gemini_to_edge"] % 5 == 0):
+                    try:
+                        progress_cb(
+                            done_blocks, max(1, total_blocks),
+                            f"⚠️ Gemini hết RPD -> Fallback Edge ({_fallback_counts['gemini_to_edge']} lượt)",
+                        )
+                    except Exception:
+                        pass
             return True
         # Never silently fall back to noisy local F5-TTS / Piper when Edge-TTS hiccups — retry clean neutral once
         time.sleep(3.0)
         if _synth_edge_tts_wav(sent_txt, out_w, edge_voice_name, "+0%", "+0Hz", retries=2):
             edge_consecutive_fails = 0
             _voice_engine_counts["edge"] += 1
+            if s_engine == "gemini_tts":
+                _fallback_counts["gemini_to_edge"] += 1
+                if callable(progress_cb) and (_fallback_counts["gemini_to_edge"] == 1 or _fallback_counts["gemini_to_edge"] % 5 == 0):
+                    try:
+                        progress_cb(
+                            done_blocks, max(1, total_blocks),
+                            f"⚠️ Gemini hết RPD -> Fallback Edge ({_fallback_counts['gemini_to_edge']} lượt)",
+                        )
+                    except Exception:
+                        pass
             return True
         if s_engine in ("edge_tts", "gemini_tts"):
             print(f"[LongForm {s_engine}] Câu thoại tạm lỗi sau retry ({edge_voice_name}) -> KHÔNG tự chuyển sang F5-TTS/Piper.")
@@ -7930,14 +7953,23 @@ def build_longform_voice_and_srt(
                 use_slot = _resolve_block_slot(ch_pos, global_blk_idx, blk)
                 if callable(progress_cb):
                     try:
-                        engine = slot_cfgs[use_slot]["engine"]
-                        if engine == "f5_tts" and f5_model is not None:
-                            engine = "F5 " + str(getattr(f5_model, "device", "?")).upper()
+                        raw_eng = slot_cfgs[use_slot]["engine"]
+                        if raw_eng == "f5_tts":
+                            engine = "F5-TTS" if vieneu_unavailable else "VieNeu GPU"
+                            if f5_model is not None and vieneu_unavailable:
+                                engine = "F5 " + str(getattr(f5_model, "device", "?")).upper()
+                        elif raw_eng == "gemini_tts":
+                            engine = "Gemini 3.8"
+                        elif raw_eng == "edge_tts":
+                            engine = "Edge"
+                        else:
+                            engine = raw_eng
+                        fb_tag = f" · ⚠️ Fallback Edge ({_fallback_counts['gemini_to_edge']})" if _fallback_counts["gemini_to_edge"] > 0 else ""
                         eta = ""
                         if done_blocks >= 3:
                             remaining = (time.monotonic() - voice_started) * (total_blocks - done_blocks + 1) / (done_blocks - 1)
                             eta = f" · còn ~{int(remaining)//60}p {int(remaining)%60}s tạo giọng"
-                        progress_cb(done_blocks, max(1, total_blocks), f"Chương {ch_idx} · Đoạn {done_blocks}/{max(1, total_blocks)} {engine}{eta}")
+                        progress_cb(done_blocks, max(1, total_blocks), f"Chương {ch_idx} · Đoạn {done_blocks}/{max(1, total_blocks)} {engine}{fb_tag}{eta}")
                     except Exception as cb_exc:
                         if type(cb_exc).__name__ == "PipelineCancelledError" or "PIPELINE_CANCELLED" in str(cb_exc):
                             raise
@@ -9024,6 +9056,7 @@ def build_longform_voice_and_srt(
         "narration_coverage": {
             "voice_rates": voice_rates(synthesized_blocks),
             "voice_engine_counts": dict(_voice_engine_counts),
+            "fallback_counts": dict(_fallback_counts),
             "missing_turns": missing_turns, "missing_turn_reasons": missing_turn_reasons,
             "speakers": speaker_stats,
             "sfx_events_mixed": sfx_mixed,
@@ -9037,6 +9070,8 @@ def build_longform_voice_and_srt(
             **(flexible_status(voiced_windows, total_dur, vp_prof.get("pacing_preset") or pacing_preset)
                if plan.get("flexible_audio_version") == 3 else {})},
         "srt_lines": len(srt_entries),
+        "voice_engine_counts": dict(_voice_engine_counts),
+        "fallback_counts": dict(_fallback_counts),
         "preset_id": preset.get("id"),
         "preset_label": preset.get("label"),
         "secondary_preset_label": str(preset_2.get("label") or "") if preset_2 else "",

@@ -1552,6 +1552,7 @@
                         <option value="neutral">Tự nhiên (Mặc định AI)</option>
                       </select>
                     </div>
+                    <p id="auto-voice-hint-a" class="mt-1 text-[10px] leading-snug text-zinc-400"></p>
                   </div>
                   <select id="preset-personality-a" aria-label="Mẫu tính cách nhanh cho A" onchange="applyPersonalityPresetToInput(this, 'auto-speaker-a-personality')" class="persona-extra-a hidden w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300">
                     <option value="">🎭 Chọn nhanh mẫu tính cách…</option>
@@ -1606,6 +1607,7 @@
                         <option value="neutral">Tự nhiên (Mặc định AI)</option>
                       </select>
                     </div>
+                    <p id="auto-voice-hint-b" class="mt-1 text-[10px] leading-snug text-zinc-400"></p>
                     <p id="auto-missing-voice-warn" class="hidden mt-1 text-[11px] text-amber-300 leading-snug" role="status"></p>
                   </div>
                   <select id="preset-personality-b" aria-label="Mẫu tính cách nhanh cho B" onchange="applyPersonalityPresetToInput(this, 'auto-speaker-b-personality')" class="persona-extra-b hidden w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1 text-base sm:text-[11px] text-zinc-300">
@@ -2061,6 +2063,7 @@
           <button type="button" id="btn-save-pipeline-defaults" onclick="saveAutoPipelineDefaults()" title="Lưu bộ thông số kỹ thuật chung (Vibe, Tiết tấu, Nhạc, Phụ đề, Chất lượng...) làm mặc định cho project mới — không ghi đè nhân vật/brief" class="px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] sm:text-xs font-semibold text-cyan-200 text-center truncate">⚙️ <span class="sm:hidden">Mặc định chung</span><span class="hidden sm:inline">Đặt mặc định chung</span></button>
         </div>
         <details hidden id="defaults-receipt" class="text-xs text-zinc-300"><summary class="cursor-pointer"></summary><pre class="max-h-48 overflow-auto"></pre></details>
+        <div id="auto-gemini-rpd-warn" class="hidden w-full rounded-xl bg-amber-500/15 border border-amber-500/45 px-3 py-1.5 text-[11px] text-amber-200 leading-snug" role="status"></div>
         <div class="w-full flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-1.5 sm:gap-2">
           <div class="sm:contents grid grid-cols-4 gap-1.5">
             <button type="button" onclick="closeAutoPipelineModal()" class="col-span-1 sm:order-1 px-2 sm:px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 text-center">Hủy</button>
@@ -6162,6 +6165,7 @@
       lines.push(`Cache: ${u.total_cache_hits || 0} · Batch tiết kiệm: ${u.total_batch_saved || 0} lượt`);
       lines.push(`Ngày PT: ${u.pt_date || ''} (reset ~14h–15h giờ VN)`);
       btn.title = lines.join('\n');
+      if (typeof syncAllVoiceHints === 'function') syncAllVoiceHints();
     }
 
     async function refreshGeminiTtsUsage() {
@@ -11193,6 +11197,7 @@
       updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), document.getElementById('auto-speaker-a-sticker')?.value || '');
       updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), document.getElementById('auto-speaker-b-sticker')?.value || '');
       if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
+      if (typeof syncAllVoiceHints === 'function') syncAllVoiceHints();
     }
 
     const AUTO_MODAL_DRAFT_KEY = 'openreel_auto_modal_draft_v1';
@@ -11566,6 +11571,11 @@
         picker.value = guest.voice_preset || '';
         picker.setAttribute('aria-label', `Giọng ${letter}`);
         picker.className = 'flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100';
+        picker.onchange = () => {
+          if (typeof syncAllVoiceHints === 'function') syncAllVoiceHints();
+          scheduleAutoModalDraftSave();
+          if (typeof scheduleSaveProjectCastConfig === 'function') scheduleSaveProjectCastConfig();
+        };
 
         const personality = document.createElement('input');
         personality.dataset.guestPersonality = '1';
@@ -11688,9 +11698,13 @@
           actions.append(removeBtn);
         }
 
+        const hintEl = document.createElement('p');
+        hintEl.dataset.guestVoiceHint = '1';
+        hintEl.className = 'text-[10px] leading-snug text-zinc-400';
+
         header.append(title, actions);
         const presetSel = buildPersonalityPresetSelect(personality, isLibraryTab ? '' : letter);
-        row.append(header, mainRow, voiceRow, accentRow, presetSel, personality);
+        row.append(header, mainRow, voiceRow, accentRow, hintEl, presetSel, personality);
 
         if (isLibraryTab) {
           const stickerPicker = document.createElement('select');
@@ -11739,6 +11753,79 @@
       if (!isLibraryTab) updateDialogueCastMeta();
     }
 
+    function _describeVoiceHint(vpId, allGeminiExhausted) {
+      const id = String(vpId || '').trim();
+      if (!id) return { text: '', cls: 'text-zinc-400', isGemini: false };
+      if (id.startsWith('gemini_')) {
+        if (allGeminiExhausted) {
+          return { text: '⚠️ Gemini 3.8 đang hết RPD — sẽ fallback Edge (không có cảm xúc)', cls: 'text-amber-300', isGemini: true };
+        }
+        return { text: '✨ Gemini 3.8 TTS · Có cảm xúc [cười]/[thở dài]/[tằng hắng] + Vùng miền', cls: 'text-emerald-300/90', isGemini: true };
+      }
+      if (id.startsWith('f5_')) {
+        return { text: '🎭 VieNeu-TTS GPU · 0đ · Có cảm xúc [cười]/[thở dài] (theo giọng mẫu gốc)', cls: 'text-cyan-300/90', isGemini: false };
+      }
+      if (id.startsWith('edge_')) {
+        return { text: '☁️ Edge-TTS · 0đ · Đọc chuẩn, không có hiệu ứng cười/cảm xúc', cls: 'text-zinc-400', isGemini: false };
+      }
+      if (id.startsWith('random_')) {
+        return { text: '🎲 Chọn ngẫu nhiên Hoài My / Nam Minh (Edge-TTS · không cảm xúc)', cls: 'text-zinc-400', isGemini: false };
+      }
+      return { text: '', cls: 'text-zinc-400', isGemini: false };
+    }
+
+    function syncAllVoiceHints() {
+      const u = state.geminiTtsUsage || null;
+      const modelCount = Math.max(1, (u?.models || []).length || 2);
+      const allEx = !!(u && u.ready && Number(u.exhausted_models || 0) >= modelCount);
+      let anyGeminiActive = false;
+
+      const applyOne = (selEl, hintEl, accentEl) => {
+        if (!selEl) return;
+        const val = String(selEl.value || '').trim();
+        const info = _describeVoiceHint(val, allEx);
+        if (info.isGemini) anyGeminiActive = true;
+        if (hintEl) {
+          hintEl.textContent = info.text;
+          hintEl.className = `${hintEl.id ? 'mt-1 ' : ''}text-[10px] leading-snug ${info.cls}`;
+        }
+        if (accentEl) {
+          const allowAcc = !val || info.isGemini;
+          accentEl.disabled = !allowAcc;
+          accentEl.parentElement?.classList.toggle('opacity-45', !allowAcc);
+          if (!allowAcc) accentEl.title = 'Vùng miền chỉ áp dụng cho giọng Gemini 3.8 TTS';
+          else accentEl.removeAttribute('title');
+        }
+      };
+
+      applyOne(
+        document.getElementById('auto-tts-engine'),
+        document.getElementById('auto-voice-hint-a'),
+        document.getElementById('auto-voice-accent'),
+      );
+      applyOne(
+        document.getElementById('auto-secondary-voice'),
+        document.getElementById('auto-voice-hint-b'),
+        document.getElementById('auto-secondary-voice-accent'),
+      );
+      document.querySelectorAll('#auto-dialogue-guests [data-guest-idx]').forEach((row) => {
+        applyOne(
+          row.querySelector('[data-guest-voice="1"]'),
+          row.querySelector('[data-guest-voice-hint="1"]'),
+          row.querySelector('[data-guest-accent="1"]'),
+        );
+      });
+
+      const warn = document.getElementById('auto-gemini-rpd-warn');
+      if (warn) {
+        const showWarn = anyGeminiActive && allEx;
+        warn.classList.toggle('hidden', !showWarn);
+        if (showWarn) {
+          warn.textContent = '⚠️ Gemini 3.8 TTS đang hết RPD hôm nay — nếu bấm tạo ngay, các nhân vật Gemini sẽ fallback sang Edge-TTS (không có cảm xúc). Bạn có thể đổi sang giọng Mẫu VieNeu (0đ) hoặc đợi reset ~14h–15h.';
+        }
+      }
+    }
+
     function onAutoVoiceChanged(slot, persistDraft = true) {
       const selId = slot === 'b' ? 'auto-secondary-voice' : 'auto-tts-engine';
       const voiceId = String(document.getElementById(selId)?.value || '').trim();
@@ -11756,6 +11843,7 @@
         syncSpeakerPersonaInputs();
       }
       updateSpeakerVoiceHints();
+      if (typeof syncAllVoiceHints === 'function') syncAllVoiceHints();
       const _warnEl = document.getElementById('auto-missing-voice-warn');
       if (_warnEl) {
         delete _warnEl.dataset[slot === 'b' ? 'missingB' : 'missingA'];
@@ -13596,6 +13684,7 @@
       setVal('auto-speaker-badge-style', ['arrow_handdrawn', 'comic_dots', 'peek_edge', 'discord_ring', 'cutout_pop_card'].includes(_rawSpkStyle) ? 'auto_mix' : _rawSpkStyle);
       syncVlogSpeakerBadgeHelp();
       if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
+      if (typeof syncAllVoiceHints === 'function') syncAllVoiceHints();
       setVal('auto-sfx-level', cfg.sfx_level || 'auto');
       setVal('auto-transition-level', cfg.transition_level || 'gentle');
       setVal('auto-icon-density', cfg.icon_density || 'balanced');
@@ -15069,6 +15158,7 @@
           if (el) el.value = cfg.color_palette;
         }
         if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
+        if (typeof syncAllVoiceHints === 'function') syncAllVoiceHints();
         if (cfg.overview_hook_style !== undefined) {
           const el = document.getElementById('longform-overview-hook-style');
           if (el) el.value = cfg.overview_hook_style || 'auto';

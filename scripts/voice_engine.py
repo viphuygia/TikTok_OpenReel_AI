@@ -143,8 +143,8 @@ _GEMINI_TTS_USAGE_LOCK = __import__("threading").Lock()
 _GEMINI_TTS_LAST_NET_TS = 0.0
 _GEMINI_TTS_MIN_GAP_SEC = 1.5
 
-_GEMINI_FEMALE_GROUP = "✨ Gemini AI · Giọng Nữ (15)"
-_GEMINI_MALE_GROUP = "✨ Gemini AI · Giọng Nam (15)"
+_GEMINI_FEMALE_GROUP = "✨ Gemini 3.8 TTS · Giọng Nữ (15 · Cảm xúc + Vùng miền)"
+_GEMINI_MALE_GROUP = "✨ Gemini 3.8 TTS · Giọng Nam (15 · Cảm xúc + Vùng miền)"
 
 GEMINI_TTS_VOICE_CATALOG: list[dict[str, Any]] = [
     # --- 14 Giọng Nữ Gemini (giữ nguyên 4 ID cũ) ---
@@ -1116,7 +1116,7 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     {
         "id": "edge_hoaimy_koc",
         "label": "👩 Hoài My · Tự nhiên",
-        "group": "🎙️ Giọng Đọc Chuẩn",
+        "group": "☁️ Edge-TTS Online (0đ · Không có cảm xúc/cười)",
         "tts_engine": "edge_tts",
         "edge_voice": "vi-VN-HoaiMyNeural",
         "edge_rate": "+2%",
@@ -1127,7 +1127,7 @@ FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     {
         "id": "edge_namminh_review",
         "label": "👨 Nam Minh · Tự nhiên",
-        "group": "🎙️ Giọng Đọc Chuẩn",
+        "group": "☁️ Edge-TTS Online (0đ · Không có cảm xúc/cười)",
         "tts_engine": "edge_tts",
         "edge_voice": "vi-VN-NamMinhNeural",
         "edge_rate": "+2%",
@@ -1294,7 +1294,7 @@ def _read_voice_snippet_and_dur(audio_path: Path, txt_candidates: list[Path]) ->
 def _discover_f5_voice_profiles() -> list[dict[str, Any]]:
     labels = load_voice_labels()
     profiles: list[dict[str, Any]] = []
-    group_user = "🎙️ Giọng Mẫu Của Bạn (F5-TTS Clone · 0đ)"
+    group_user = "🎭 Giọng Mẫu Của Bạn (VieNeu-TTS GPU · 0đ · Có cảm xúc)"
 
     main_wav: Path | None = None
     for vdir in (PROJECT_ROOT / "03_voice_clone" / "model", PROJECT_ROOT / "03_voice_clone"):

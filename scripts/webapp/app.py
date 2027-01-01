@@ -12812,10 +12812,12 @@ def _execute_longform_vlog_pipeline(
             def _lf_voice_progress(done_i: int, total_n: int, msg_lbl: str) -> None:
                 _check_pipeline_cancelled()
                 pct = 50 + int((done_i / max(1, total_n)) * 15)
+                extra_log = f"[Bước 3/5] {msg_lbl}" if str(msg_lbl or "").startswith("⚠️") else None
                 _update_pipeline(
                     percent=min(65, pct),
                     message=f"Bước 3/5 (Giọng Đọc): Đang tạo {msg_lbl}...",
                     step_status=(3, "running", msg_lbl),
+                    log_line=extra_log,
                 )
 
             voice_options = dict(
@@ -13005,10 +13007,22 @@ def _execute_longform_vlog_pipeline(
             sfx_note = f" + {sfx_cnt} SFX" if sfx_cnt > 0 else ""
             sec_lbl = str(voice_res.get("secondary_preset_label") or "").strip()
             dual_note = f" + {sec_lbl} ({eff_dual_mode})" if sec_lbl else ""
+            _ve_cnts = voice_res.get("voice_engine_counts") or {}
+            _fb_cnts = voice_res.get("fallback_counts") or {}
+            _eng_parts = [
+                f"{lbl} {_ve_cnts[k]}"
+                for k, lbl in (("gemini", "Gemini"), ("vieneu", "VieNeu"), ("f5", "F5"), ("edge", "Edge"))
+                if int(_ve_cnts.get(k) or 0) > 0
+            ]
+            _fb_g2e = int(_fb_cnts.get("gemini_to_edge") or 0)
+            _eng_summary = " · ".join(_eng_parts)
+            if _fb_g2e > 0:
+                _eng_summary = f"⚠️ Fallback Edge {_fb_g2e}" + (f" ({_eng_summary})" if _eng_summary else "")
+            _eng_note = f" · {_eng_summary}" if _eng_summary else ""
             _update_pipeline(
-                step_status=(3, "done", f"{voice_res['placed_blocks']} đoạn{sfx_note} · {voice_res['srt_lines']} dòng SRT"),
+                step_status=(3, "done", f"{voice_res['placed_blocks']} đoạn{sfx_note}{_eng_note} · {voice_res['srt_lines']} dòng SRT"),
                 percent=66,
-                log_line=f"[Bước 3/5] Hoàn tất giọng ({voice_res['preset_label']}{dual_note}{sfx_note}), đồng bộ {voice_res['srt_lines']} dòng phụ đề.",
+                log_line=f"[Bước 3/5] Hoàn tất giọng ({voice_res['preset_label']}{dual_note}{sfx_note}{_eng_note}), đồng bộ {voice_res['srt_lines']} dòng phụ đề.",
             )
             if not is_smoke_test and not is_selective_draft:
                 try:

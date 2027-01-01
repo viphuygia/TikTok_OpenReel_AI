@@ -4074,6 +4074,61 @@ class PipelineSmokeTests(unittest.TestCase):
         for tok in ("badge-gemini-tts", "renderGeminiTtsUsageBadge", "showGeminiTtsUsageSummary", "/api/system/tts-usage"):
             self.assertIn(tok, html_src)
 
+    def test_v117_7_voice_labels_live_fallback_and_ui_hints(self):
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        import numpy as np
+        import soundfile as sf
+        import voice_engine as _ve
+        import longform_vlog as _lf
+
+        # 1. Optgroup labels clearly identify VieNeu-TTS, Gemini 3.8 TTS, and Edge-TTS
+        cat = _ve.list_free_voice_catalog()
+        groups = {p["group"] for p in cat["presets"]}
+        self.assertTrue(any("VieNeu-TTS" in g and "Có cảm xúc" in g for g in groups))
+        self.assertTrue(any("Gemini 3.8 TTS" in g and "Vùng miền" in g for g in groups))
+        self.assertTrue(any("Edge-TTS" in g and "Không có cảm xúc" in g for g in groups))
+
+        # 2. Live fallback alert emitted via progress_cb and returned in fallback_counts
+        ch_script = {
+            "video_title": "Test FB Alert",
+            "chapters": [{"index": 1, "chapter_title": "C1", "narration_blocks": [{"speaker": "A", "text": "Câu thử fallback sang Edge."}]}],
+        }
+        plan = {"target_duration_sec": 20.0, "chapters": [{"index": 1, "start_sec": 0.0, "end_sec": 20.0, "title": "C1", "shots": []}]}
+        sr = 24000
+        seen_msgs: list[str] = []
+
+        def _fake_edge(txt, out_w, *a, **kw):
+            t = np.linspace(0.0, 1.4, int(sr * 1.4), endpoint=False, dtype=np.float32)
+            sf.write(str(out_w), 0.2 * np.sin(2.0 * np.pi * 220.0 * t), sr, subtype="PCM_16")
+            return True
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            with (
+                mock.patch.object(_ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "DUMMY", "model": "gemini-3.8-flash-tts"}),
+                mock.patch.object(_ve, "synth_gemini_tts_wav", return_value=False),
+                mock.patch.object(_lf, "_synth_edge_tts_wav", side_effect=_fake_edge),
+                mock.patch.object(_ve, "load_whisper", side_effect=RuntimeError("skip whisper")),
+            ):
+                res = _lf.build_longform_voice_and_srt(
+                    chapter_script=ch_script,
+                    plan=plan,
+                    out_wav_path=td_p / "fb.wav",
+                    out_srt_path=td_p / "fb.srt",
+                    voice_preset="gemini_leda_nu_hai",
+                    sfx_level="off",
+                    progress_cb=lambda d, tot, msg: seen_msgs.append(str(msg)),
+                )
+        self.assertEqual((res.get("fallback_counts") or {}).get("gemini_to_edge"), 1)
+        self.assertTrue(any("Fallback Edge" in m for m in seen_msgs), f"Missing live fallback warning in {seen_msgs}")
+
+        # 3. UI tokens present in index.html
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        for tok in ("auto-voice-hint-a", "auto-voice-hint-b", "auto-gemini-rpd-warn", "syncAllVoiceHints", "data-guest-voice-hint"):
+            self.assertIn(tok, html_src)
+
 
 if __name__ == "__main__":
     unittest.main()
