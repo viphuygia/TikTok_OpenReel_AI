@@ -1,8 +1,13 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v117.9` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.0` · 01/01/2027)
 
-- **`v117.9` (Tách sạch Tab `Giọng Mẫu` khỏi Project đang mở):**
+- **`v118.0` (Chặn `ai_face_3d` nhảy sang emoji sticker + Khóa ổn định màu giọng VieNeu-TTS):**
+  - `scripts/face_privacy.py`: trong `_apply_roi_mask()`, khi `box_style == "ai_face_3d"` và không bám được 5 điểm mốc (góc nghiêng sâu/quay lưng), fallback thẳng sang làm mờ mềm `gaussian` (hoặc `pixelate` nếu style gốc là `pixelate`) thay vì dán emoji đè lên mặt nhân vật 3D.
+  - `scripts/longform_vlog.py`: thu hẹp `_VIENEU_EMOTION_PARAMS` (temperature `0.62–0.74`, pitch `±1.5%`, trần delivery `0.76`) và nâng cache key `"vieneu-v3turbo-v2"` → `"vieneu-v3turbo-v3"` để giữ màu giọng VieNeu-TTS ổn định xuyên suốt video dài.
+  - `scripts/test_pipeline_smoke.py`: cập nhật `test_v97_*` và thêm `test_v1180_vieneu_timbre_lock_and_ai_face_gaussian_fallback`.
+  - **Kiểm chứng:** `111/111` `test_pipeline_smoke.py` OK, `3/3` `test_vieneu_expressive_voice.py` OK.
+- **`v117.9` (`4bd05ad` — Tách sạch Tab `Giọng Mẫu` khỏi Project đang mở):**
   - `scripts/webapp/app.py`: `list_voice_save_directories()` chỉ trả kho dùng chung `03_voice_clone/voices` & `06_assets_audio` (loại bỏ `02_video_tho`, `04_workspace`, và `_orig_backup`).
   - `scripts/webapp/static/index.html`: đưa `Chọn video / audio từ thiết bị (iPhone / PC)` (`#v-local-file`) làm nguồn chính kèm chú thích file chỉ dùng tạm và thanh trạng thái `#v-source-active-badge` + nút `✕ Bỏ chọn` (`clearVoiceSourceMedia()`); giấu dropdown `#v-source-select` vào `<details id="v-project-source-details">` đóng mặc định và không tự chọn sẵn clip của Project trong `loadVoiceStatus()`; xóa `02_video_tho`/`04_workspace` khỏi `#v-save-dir`.
   - `scripts/test_pipeline_smoke.py`: thêm `test_v1179_voice_extractor_decoupled_from_project`.

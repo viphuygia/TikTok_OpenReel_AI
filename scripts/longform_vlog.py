@@ -7203,23 +7203,23 @@ def build_longform_voice_and_srt(
     _fallback_counts: dict[str, int] = {"gemini_to_edge": 0, "vieneu_to_f5": 0}
     _VIENEU_EMOTION_PARAMS: dict[str, tuple[float, float]] = (
         {
-            "chill": (0.68, -2.0),
-            "sigh": (0.68, -2.4),
-            "neutral": (0.78, 0.0),
-            "amused": (0.85, 1.8),
-            "excited": (0.85, 2.2),
-            "surprised": (0.88, 2.6),
-            "dramatic": (0.82, -1.6),
+            "chill": (0.62, -0.6),
+            "sigh": (0.62, -0.8),
+            "neutral": (0.66, 0.0),
+            "amused": (0.70, 0.6),
+            "excited": (0.70, 0.8),
+            "surprised": (0.72, 1.0),
+            "dramatic": (0.68, -0.6),
         }
         if str(content_vibe or "").strip() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo")
         else {
-            "chill": (0.72, -2.2),
-            "sigh": (0.72, -4.0),
-            "neutral": (0.82, 0.0),
-            "amused": (0.92, 4.2),
-            "excited": (0.95, 5.2),
-            "surprised": (0.98, 6.0),
-            "dramatic": (0.85, -2.8),
+            "chill": (0.64, -0.8),
+            "sigh": (0.64, -1.2),
+            "neutral": (0.68, 0.0),
+            "amused": (0.72, 1.0),
+            "excited": (0.74, 1.2),
+            "surprised": (0.74, 1.5),
+            "dramatic": (0.70, -1.0),
         }
     )
 
@@ -7261,16 +7261,15 @@ def build_longform_voice_and_srt(
         for _attempt in range(2):
             try:
                 spoken_emo = _ve.apply_default_vlog_phonetics(sent_txt_emo) if hasattr(_ve, "apply_default_vlog_phonetics") else sent_txt_emo
-                vn_temp, vn_pitch_pct = _VIENEU_EMOTION_PARAMS.get(str(emotion or "neutral").strip().lower(), (0.78, 0.0))
+                vn_temp, vn_pitch_pct = _VIENEU_EMOTION_PARAMS.get(str(emotion or "neutral").strip().lower(), (0.68, 0.0))
                 if delivery == "strong":
-                    vn_temp = min(0.95, vn_temp + 0.04)
-                    vn_pitch_pct += -0.6 if vn_pitch_pct < 0 else 0.6
+                    vn_temp = min(0.76, vn_temp + 0.02)
                 elif delivery == "fast":
-                    vn_temp = min(0.95, vn_temp + 0.03)
+                    vn_temp = min(0.76, vn_temp + 0.02)
                 elif delivery == "soft":
-                    vn_temp = max(0.65, vn_temp - 0.06)
+                    vn_temp = max(0.58, vn_temp - 0.04)
                 saved = _sentence_file(sentence_dir, ref_wav_p, [
-                    "vieneu-v3turbo-v2", spoken_emo, sr, bool(ffmpeg_bin), high_quality_f5, emotion, delivery, round(vn_temp, 2), round(vn_pitch_pct, 2)
+                    "vieneu-v3turbo-v3", spoken_emo, sr, bool(ffmpeg_bin), high_quality_f5, emotion, delivery, round(vn_temp, 2), round(vn_pitch_pct, 2)
                 ])
                 if saved and saved.is_file():
                     try:

@@ -2461,11 +2461,8 @@ def _apply_roi_mask(
                     continue
             except Exception:
                 pass
-            # Respect user's base style (emoji/icon by default!) instead of leaving ugly Gaussian blur blobs
-            if style == "emoji":
-                _draw_emoji_in_box(cv2, frame, x1, y1, x2, y2, icon_id, box_i=box_i, frame_idx=frame_idx, fps=fps)
-                continue
-            eff_fallback_style = style if style in ("gaussian", "pixelate") else "gaussian"
+            # Fall back to smooth Gaussian blur (or pixelate) on steep profiles instead of flashing an emoji sticker.
+            eff_fallback_style = "pixelate" if style == "pixelate" else "gaussian"
         else:
             eff_fallback_style = box_style
 

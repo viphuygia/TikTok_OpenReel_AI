@@ -2817,7 +2817,7 @@ class PipelineSmokeTests(unittest.TestCase):
         tall_row = [100, 100, 30, 120, 108, 135, 122, 135, 115, 160, 108, 185, 122, 185, 0.80]
         self.assertFalse(_fp._is_valid_face_geometry(100, 100, 30, 120, tall_row))
 
-        # Verify failed ai_face_3d falls back to emoji (NOT Gaussian blur) when base style="emoji"
+        # Verify failed ai_face_3d falls back to smooth Gaussian blur (NOT emoji sticker) even when base style="emoji"
         dummy = np.zeros((160, 160, 3), dtype=np.uint8)
         with mock.patch.object(_fs3d, "swap_face_in_roi", return_value=False), \
              mock.patch.object(_fp, "_draw_emoji_in_box") as m_emoji:
@@ -2826,7 +2826,7 @@ class PipelineSmokeTests(unittest.TestCase):
                 cv2, dummy, [(30, 30, 110, 110, "cool", "ai_face_3d", "real_girl_korean")],
                 style="emoji", frame_idx=0, fps=30.0, face_model="virtual_girl_3d",
             )
-            self.assertEqual(m_emoji.call_count, 1, "Failed ai_face_3d must fall back to emoji when style='emoji'")
+            self.assertEqual(m_emoji.call_count, 0, "Failed ai_face_3d must NOT flash an emoji sticker even when style='emoji'")
 
         # Deep frosted-glass pillarbox blur replaces weak boxblur=24:2
         self.assertIn("scale=320:-2,gblur=sigma=18", lf_src)
@@ -4239,6 +4239,41 @@ class PipelineSmokeTests(unittest.TestCase):
         test_src = pathlib.Path(__file__).read_text(encoding="utf-8")
         self.assertNotRegex(test_src, r"shutil\.rmtree\(\s*proj_dir")
         self.assertNotRegex(test_src, r"shutil\.rmtree\([^\n]*get_project_root\(")
+
+    def test_v1180_vieneu_timbre_lock_and_ai_face_gaussian_fallback(self) -> None:
+        import cv2
+        import numpy as np
+        from unittest import mock
+        import face_privacy as _fp
+        import face_swap_3d as _fs3d
+
+        # 1. VieNeu-TTS cache bumped to v3 and timbre/pitch bounds tightened
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn('"vieneu-v3turbo-v3"', lf_src)
+        self.assertNotIn('"vieneu-v3turbo-v2"', lf_src)
+        emo_start = lf_src.index("_VIENEU_EMOTION_PARAMS")
+        emo_block = lf_src[emo_start:emo_start + 800]
+        import re as _re
+        for m in _re.finditer(r"\(\s*([0-9.]+)\s*,\s*(-?[0-9.]+)\s*\)", emo_block):
+            temp_v = float(m.group(1))
+            pitch_v = float(m.group(2))
+            self.assertLess(temp_v, 0.90, f"VieNeu temperature too high for timbre lock: {temp_v}")
+            self.assertLess(abs(pitch_v), 4.0, f"VieNeu pitch shift too wide for timbre lock: {pitch_v}")
+
+        # 2. Failed ai_face_3d blurs textured ROI softly without calling emoji drawer
+        rng = np.random.default_rng(42)
+        textured = rng.integers(0, 256, size=(160, 160, 3), dtype=np.uint8)
+        before = textured.copy()
+        with mock.patch.object(_fs3d, "swap_face_in_roi", return_value=False), \
+             mock.patch.object(_fp, "_draw_emoji_in_box") as m_emoji:
+            _fp._apply_roi_mask(
+                cv2, textured, [(30, 30, 110, 110, "cool", "ai_face_3d", "virtual_girl_3d")],
+                style="emoji", frame_idx=0, fps=30.0, face_model="virtual_girl_3d",
+            )
+            self.assertEqual(m_emoji.call_count, 0)
+        # Center of ROI must be modified and smoother (lower variance) than the noisy original
+        self.assertFalse(np.array_equal(textured[50:90, 50:90], before[50:90, 50:90]))
+        self.assertLess(float(textured[50:90, 50:90].std()), float(before[50:90, 50:90].std()))
 
 
 if __name__ == "__main__":
