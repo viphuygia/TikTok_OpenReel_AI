@@ -8328,6 +8328,8 @@ def api_voice_preview(voice_preset: str, accent: str = "south"):
             g_cfg = _ve.get_gemini_tts_config()
             if not g_cfg.get("ready"):
                 raise HTTPException(status_code=400, detail="Chưa cấu hình Gemini API Key cho giọng đọc TTS trong Cài đặt AI.")
+            if _ve.is_gemini_tts_all_rpd_exhausted():
+                raise HTTPException(status_code=429, detail="Cả 2 model Gemini 3.8 TTS đã hết lượt RPD hôm nay (reset ~14h–15h giờ VN).")
             ok = _ve.synth_gemini_tts_wav(
                 sample_text,
                 out_wav,

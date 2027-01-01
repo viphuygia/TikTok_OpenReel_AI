@@ -804,6 +804,23 @@ def get_gemini_tts_usage_summary() -> dict[str, Any]:
     }
 
 
+def _get_gemini_tts_model_cooldown_left(model_id: str) -> float:
+    """Return remaining RPD cooldown seconds combining in-memory and persistent disk state."""
+    import time as _t
+
+    mem_cd = max(0.0, float(_GEMINI_TTS_MODEL_COOLDOWN_UNTIL.get(model_id, 0.0)) - _t.monotonic())
+    disk_cd = 0.0
+    try:
+        with _GEMINI_TTS_USAGE_LOCK:
+            data = _load_gemini_tts_usage_raw()
+        raw_models = data.get("models") if isinstance(data.get("models"), dict) else {}
+        rec = raw_models.get(model_id) if isinstance(raw_models.get(model_id), dict) else {}
+        disk_cd = max(0.0, float(rec.get("rpd_exhausted_until") or 0.0) - _t.time())
+    except Exception:
+        disk_cd = 0.0
+    return max(mem_cd, disk_cd)
+
+
 def is_gemini_tts_all_rpd_exhausted() -> bool:
     """Return True when every allowed Gemini 3.8 TTS model is currently in RPD cooldown."""
     try:
@@ -976,12 +993,11 @@ def synth_gemini_tts_wav(
     for attempt in range(1, attempts + 1):
         suggested_wait: float | None = None
         last_exc: Exception | None = None
-        now_m = _t.monotonic()
-        active_models = [m for m in model_candidates if _GEMINI_TTS_MODEL_COOLDOWN_UNTIL.get(m, 0.0) <= now_m]
+        active_models = [m for m in model_candidates if _get_gemini_tts_model_cooldown_left(m) <= 1.0]
         if not active_models:
-            soonest = min(_GEMINI_TTS_MODEL_COOLDOWN_UNTIL.get(m, now_m) for m in model_candidates)
-            if soonest > now_m + 120.0:
-                print(f"[Gemini TTS] All {len(model_candidates)} Gemini TTS models in RPD cooldown ({int(soonest - now_m)}s left) -> fast fallback.", flush=True)
+            soonest_left = min(_get_gemini_tts_model_cooldown_left(m) for m in model_candidates)
+            if soonest_left > 120.0:
+                print(f"[Gemini TTS] All {len(model_candidates)} Gemini TTS models in RPD cooldown ({int(soonest_left)}s left) -> fast fallback.", flush=True)
                 return False
             active_models = list(model_candidates)
         for cand_model in active_models:
@@ -1110,8 +1126,7 @@ def synth_gemini_tts_wav(
                 last_exc = exc
                 print(f"[Gemini TTS] attempt {attempt}/{attempts} failed ({cand_model}/{voice_name}): {type(exc).__name__}: {exc}", flush=True)
         if attempt < attempts:
-            now_after = _t.monotonic()
-            if all(_GEMINI_TTS_MODEL_COOLDOWN_UNTIL.get(m, 0.0) > now_after + 120.0 for m in model_candidates):
+            if all(_get_gemini_tts_model_cooldown_left(m) > 120.0 for m in model_candidates):
                 print("[Gemini TTS] All Gemini TTS models in RPD cooldown -> fast fallback.", flush=True)
                 return False
             delay = suggested_wait if suggested_wait is not None else backoffs[min(attempt - 1, len(backoffs) - 1)]
@@ -2320,6 +2335,82 @@ def select_device() -> str:
     return "cpu"
 
 
+def _synth_short_gemini_batch_beats(
+    clean_beats: list[tuple[str, str]],
+    *,
+    voice_name: str,
+    style_hint: str,
+    accent: str,
+    gender: str,
+    tmp_dir: Path,
+) -> list[tuple[Any, int, str, str]] | None:
+    """Synthesize a short-form Gemini TTS script (<= 130 words) in 1 API call and split by silence valleys."""
+    if len(clean_beats) < 2:
+        return None
+    total_words = sum(len(s.split()) for s, _ in clean_beats)
+    if total_words > 130 or is_gemini_tts_all_rpd_exhausted():
+        return None
+    g_cfg = get_gemini_tts_config()
+    eff_model = str(g_cfg.get("model") or GEMINI_TTS_DEFAULT_MODEL)
+    eff_style = _build_gemini_tts_style(style_hint=style_hint, accent=accent, gender=gender)
+    # Skip batch if every beat already hits disk cache (0 RPD!)
+    all_cached = True
+    for speak_s, _ in clean_beats:
+        cp = _gemini_tts_cache_path(speak_s, voice_name, eff_model, eff_style)
+        if not (cp.exists() and cp.stat().st_size > 1000):
+            all_cached = False
+            break
+    if all_cached:
+        return None
+    try:
+        import numpy as np
+        import soundfile as sf
+        import longform_vlog as _lf
+
+        clean_texts = [_lf._sanitize_batch_turn_text(s) for s, _ in clean_beats]
+        joined_txt = "\n\n".join(clean_texts)
+        b_style = f"{style_hint}. Pause 1.0s silently between paragraphs.".strip(". ")
+        b_wav = tmp_dir / "gshort_batch.wav"
+        ok_b = synth_gemini_tts_wav(
+            joined_txt,
+            b_wav,
+            voice_name=voice_name,
+            style_hint=b_style,
+            accent=accent,
+            gender=gender,
+            retries=2,
+            timeout=75.0,
+            extra_pause_sec=float(len(clean_beats) - 1) * 1.4,
+        )
+        if not ok_b or not b_wav.exists():
+            return None
+        b_pcm, b_sr = sf.read(str(b_wav), dtype="float32")
+        b_pcm_1d = np.asarray(b_pcm, dtype=np.float32).reshape(-1)
+        slices = _lf._split_batch_pcm_by_silence(b_pcm_1d, int(b_sr), clean_texts)
+        if slices is None or len(slices) != len(clean_beats):
+            print("[Gemini Short Batch WARN] Ranh giới chưa sạch -> tự tách đọc lẻ.", flush=True)
+            return None
+        out: list[tuple[Any, int, str, str]] = []
+        for (speak_s, disp_s), sl in zip(clean_beats, slices):
+            write_gemini_tts_cache_pcm(
+                speak_s,
+                voice_name,
+                sl,
+                int(b_sr),
+                style_hint=style_hint,
+                accent=accent,
+                gender=gender,
+                model=eff_model,
+            )
+            out.append((sl, int(b_sr), speak_s, disp_s))
+        _record_gemini_tts_event(eff_model, batch_saved=max(0, len(clean_beats) - 1))
+        print(f"[Gemini Short Batch] {voice_name}: {len(clean_beats)} beats trong 1 API call (tiết kiệm {len(clean_beats) - 1} lượt).", flush=True)
+        return out
+    except Exception as exc:
+        print(f"[Gemini Short Batch WARN] {type(exc).__name__}: {exc} -> tự tách đọc lẻ.", flush=True)
+        return None
+
+
 def main() -> int:
     configure_runtime_paths()
 
@@ -2703,23 +2794,38 @@ def main() -> int:
         preset = resolve_voice_preset(getattr(args, "voice_preset", "") or "gemini_kore_nu_lanh")
         v_name = str(preset.get("gemini_voice") or "Kore")
         v_style = str(preset.get("gemini_style") or "")
+        v_accent = str(getattr(args, "voice_accent", "") or "south")
+        v_gender = str(preset.get("gender") or "")
         print(f"[2/4] Đang tạo giọng Gemini API TTS ({v_name})...")
+        clean_beats: list[tuple[str, str]] = []
+        for raw_s in sents:
+            disp_s = restore_display_text(raw_s, brief_d)
+            speak_s = _clean_text_for_edge_tts(disp_s)
+            if speak_s:
+                clean_beats.append((speak_s, disp_s))
         out_beats: list[tuple[Any, int, str, str]] = []
         with tempfile.TemporaryDirectory() as tmpd:
-            for ci, raw_s in enumerate(sents, start=1):
-                disp_s = restore_display_text(raw_s, brief_d)
-                speak_s = _clean_text_for_edge_tts(disp_s)
-                if not speak_s:
-                    continue
+            batched = _synth_short_gemini_batch_beats(
+                clean_beats,
+                voice_name=v_name,
+                style_hint=v_style,
+                accent=v_accent,
+                gender=v_gender,
+                tmp_dir=Path(tmpd),
+            )
+            if batched is not None:
+                return [(_trim_pcm_edges(pcm, sr_i), sr_i, sp, dp) for pcm, sr_i, sp, dp in batched]
+            for ci, (speak_s, disp_s) in enumerate(clean_beats, start=1):
                 wav_p = Path(tmpd) / f"gbeat_{ci}.wav"
-                print(f"  -> Gemini Beat {ci}/{len(sents)}: \"{speak_s[:70]}\"")
+                print(f"  -> Gemini Beat {ci}/{len(clean_beats)}: \"{speak_s[:70]}\"")
                 if not synth_gemini_tts_wav(
                     speak_s,
                     wav_p,
                     voice_name=v_name,
                     style_hint=v_style,
-                    accent=str(getattr(args, "voice_accent", "") or "south"),
-                    gender=str(preset.get("gender") or ""),
+                    accent=v_accent,
+                    gender=v_gender,
+                    retries=2,
                 ):
                     raise RuntimeError(f"Gemini TTS failed on beat {ci}")
                 pcm_arr, p_sr = sf.read(str(wav_p), dtype="float32")

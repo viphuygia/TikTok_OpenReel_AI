@@ -1,8 +1,14 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.2` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.3` · 01/01/2027)
 
-- **`v118.2` (Vá lỗi cắt cụt `speechMetadata.style` ở `320` ký tự + Quy tắc Shift Left Self-Review):**
+- **`v118.3` (Bịt nốt 3 điểm đốt RPD Gemini TTS còn lại):**
+  - `scripts/voice_engine.py`: thêm `_get_gemini_tts_model_cooldown_left()` hợp nhất cooldown RAM + đĩa (`gemini_tts_usage.json`) trong `synth_gemini_tts_wav()` để không gọi lặp `429` sau restart server; tách `_synth_short_gemini_batch_beats()` gom kịch bản clip ngắn (`<= 130` từ) thành **1 API call duy nhất** rồi tách bằng `_split_batch_pcm_by_silence()` + lưu cache riêng từng beat (fail-soft về gọi lẻ nếu cắt chưa sạch, `retries=2`).
+  - `scripts/longform_vlog.py`: hạ `retries=2` cho lệnh gọi Option B batch.
+  - `scripts/webapp/app.py`: chặn sớm HTTP `429` trong `/api/voice/preview` khi `is_gemini_tts_all_rpd_exhausted()`.
+  - `scripts/test_pipeline_smoke.py`: thêm `test_v1183_gemini_disk_cooldown_short_batch_and_retry_cap`.
+  - **Kiểm chứng:** `113/113` `test_pipeline_smoke.py` OK.
+- **`v118.2` (`9264320` — Vá lỗi cắt cụt `speechMetadata.style` ở `320` ký tự + Quy tắc Shift Left Self-Review):**
   - `scripts/voice_engine.py`: đưa `emo_dir` lên trước `style_hint` trong `_build_gemini_tts_style()` và nâng trần độ dài từ `320` lên `480` ký tự.
   - `scripts/longform_vlog.py`: rút gọn câu lệnh nghỉ đoạn `b_style` thành `"Pause 1.0s silently between paragraphs."`.
   - `scripts/test_pipeline_smoke.py`: bổ sung vòng quét toàn bộ 30 giọng Gemini × 7 cảm xúc xuyên qua `_build_gemini_tts_style()` thật để đảm bảo không bị cắt cụt `emo_dir` hay lệnh nghỉ đoạn.

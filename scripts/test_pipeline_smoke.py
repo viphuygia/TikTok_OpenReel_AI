@@ -4410,6 +4410,101 @@ class PipelineSmokeTests(unittest.TestCase):
                 self.assertIn(_ve.GEMINI_TTS_EMOTION_DIRECTIONS[emo], eff, f"Emotion {emo} truncated for {v.get('id')}: {eff}")
                 self.assertIn("Pause 1.0s silently between paragraphs", eff, f"Pause instruction truncated for {v.get('id')}/{emo}: {eff}")
 
+    def test_v1183_gemini_disk_cooldown_short_batch_and_retry_cap(self) -> None:
+        import json as _json
+        from pathlib import Path
+        import tempfile
+        import time as _time
+        from unittest import mock
+        import httpx
+        import numpy as np
+        import soundfile as sf
+        import voice_engine as _ve
+
+        # 1. Disk RPD cooldown survives empty RAM cooldown dict -> 0 HTTP POST calls
+        future = _time.time() + 1800.0
+        _ve.GEMINI_TTS_USAGE_FILE.write_text(
+            _json.dumps({
+                "pt_date": _ve._gemini_tts_pt_date(),
+                "models": {
+                    m: {"api_calls": 100, "cache_hits": 0, "batch_saved": 0, "rpd_exhausted_until": future}
+                    for m in _ve.GEMINI_TTS_ALLOWED_MODELS
+                },
+            }),
+            encoding="utf-8",
+        )
+        _ve._GEMINI_TTS_MODEL_COOLDOWN_UNTIL.clear()
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            cache_dir = td_p / "gc_empty"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", cache_dir),
+                mock.patch.object(_ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "DUMMY", "model": "gemini-3.8-flash-tts"}),
+                mock.patch.object(httpx.Client, "post", side_effect=AssertionError("Must NOT call HTTP post during disk RPD cooldown!")) as m_post,
+            ):
+                ok = _ve.synth_gemini_tts_wav("Xin chào thử nghiệm.", td_p / "out.wav", voice_name="Kore")
+            self.assertFalse(ok)
+            self.assertEqual(m_post.call_count, 0)
+
+        # 2. Short-form batching sends 6 beats in 1 API call and caches all 6 beats individually
+        _ve.GEMINI_TTS_USAGE_FILE.write_text(_json.dumps({"pt_date": _ve._gemini_tts_pt_date(), "models": {}}), encoding="utf-8")
+        sr = 24000
+        calls: list[dict] = []
+
+        def _fake_batch_synth(text, out_wav, **kw):
+            calls.append({"text": text, "retries": kw.get("retries"), "style_hint": kw.get("style_hint", "")})
+            paras = [p.strip() for p in str(text).split("\n\n") if p.strip()]
+            parts = []
+            for idx, p in enumerate(paras):
+                if idx > 0:
+                    parts.append(np.zeros(int(sr * 0.85), dtype=np.float32))
+                dur = max(1.0, len(p.split()) / 4.2)
+                t = np.linspace(0.0, dur, int(sr * dur), endpoint=False, dtype=np.float32)
+                parts.append(0.25 * np.sin(2.0 * np.pi * (220.0 + idx * 10.0) * t))
+            sf.write(str(out_wav), np.concatenate(parts), sr, subtype="PCM_16")
+            return True
+
+        clean_beats = [
+            (f"Câu ngắn thứ {i} review sản phẩm cực đã luôn nha bạn.", f"Câu ngắn thứ {i} review sản phẩm cực đã luôn nha bạn.")
+            for i in range(1, 7)
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            cache_dir = td_p / "gc_short"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            with (
+                mock.patch.object(_ve, "GEMINI_TTS_CACHE_DIR", cache_dir),
+                mock.patch.object(_ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "DUMMY", "model": "gemini-3.8-flash-tts"}),
+                mock.patch.object(_ve, "synth_gemini_tts_wav", side_effect=_fake_batch_synth),
+            ):
+                out = _ve._synth_short_gemini_batch_beats(
+                    clean_beats,
+                    voice_name="Kore",
+                    style_hint="Sharp, witty, natural storyteller pace",
+                    accent="south",
+                    gender="female",
+                    tmp_dir=td_p,
+                )
+            self.assertIsNotNone(out)
+            self.assertEqual(len(out), 6)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0]["retries"], 2)
+            self.assertEqual(len(list(cache_dir.glob("*.wav"))), 6)
+            # Downstream style check for short-video batch
+            eff = _ve._build_gemini_tts_style(style_hint=calls[0]["style_hint"], accent="south", gender="female")
+            self.assertIn("Pause 1.0s silently between paragraphs", eff)
+
+        # 3. Verify retries=2 in longform batch and early RPD guard in /api/voice/preview
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        batch_idx = lf_src.index("gbatch_s{slot_i}_{bucket}")
+        batch_snip = lf_src[batch_idx:batch_idx + 1800]
+        self.assertIn("retries=2", batch_snip)
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        prev_idx = app_src.index("tiktok_openreel_voice_preview_cache")
+        prev_snip = app_src[prev_idx:prev_idx + 1000]
+        self.assertIn("is_gemini_tts_all_rpd_exhausted", prev_snip)
+
 
 if __name__ == "__main__":
     unittest.main()

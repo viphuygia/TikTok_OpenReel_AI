@@ -7966,6 +7966,7 @@ def build_longform_voice_and_srt(
                             emotion=bucket_emo,
                             accent=g_accent,
                             gender=g_gender,
+                            retries=2,
                             timeout=90.0,
                             extra_pause_sec=float(len(ch_items) - 1) * 1.4,
                         )
