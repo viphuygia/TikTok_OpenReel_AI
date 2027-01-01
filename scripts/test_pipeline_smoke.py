@@ -4646,6 +4646,11 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(html.count('id="auto-expressive-voice-mode"'), 1)
         self.assertNotIn("expressive_voice_mode: 'vieneu'", html)
         self.assertIn("VietVoice ${m.voice_engine_counts.vietvoice || 0}", html)
+        self.assertIn("let anyCloneActive = false;", html)
+        self.assertIn("if (val.startsWith('f5_')) anyCloneActive = true;", html)
+        self.assertIn("exprWrap.classList.toggle('hidden', !anyCloneActive);", html)
+        self.assertIn("exprSel.disabled = !anyCloneActive;", html)
+        self.assertIn("Máy đọc giọng mẫu (chung):", html)
 
 
 if __name__ == "__main__":

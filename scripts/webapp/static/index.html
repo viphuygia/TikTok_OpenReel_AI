@@ -1551,8 +1551,8 @@
                         <option value="neutral">Tự nhiên (Mặc định AI)</option>
                       </select>
                     </div>
-                    <div id="wrap-auto-expressive-mode" class="flex items-center gap-2 mt-1.5 min-w-0">
-                      <label for="auto-expressive-voice-mode" class="text-[10px] text-zinc-400 shrink-0">Máy đọc giọng mẫu:</label>
+                    <div id="wrap-auto-expressive-mode" class="hidden flex items-center gap-2 mt-1.5 min-w-0">
+                      <label for="auto-expressive-voice-mode" class="text-[10px] text-zinc-400 shrink-0">Máy đọc giọng mẫu (chung):</label>
                       <select id="auto-expressive-voice-mode" aria-label="Engine cho giọng mẫu offline" onchange="onAutoVoiceChanged('a')" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1.5 text-base sm:text-[11px] text-zinc-200">
                         <option value="off" selected>F5-TTS · Giữ chuẩn giọng mẫu (Khuyên dùng Miền Nam)</option>
                         <option value="vieneu">VieNeu-TTS · Có tag [cười]/[thở dài] (Thiên âm Bắc)</option>
@@ -11818,12 +11818,14 @@
       const modelCount = Math.max(1, (u?.models || []).length || 2);
       const allEx = !!(u && u.ready && Number(u.exhausted_models || 0) >= modelCount);
       let anyGeminiActive = false;
+      let anyCloneActive = false;
 
       const applyOne = (selEl, hintEl, accentEl) => {
         if (!selEl) return;
         const val = String(selEl.value || '').trim();
         const info = _describeVoiceHint(val, allEx);
         if (info.isGemini) anyGeminiActive = true;
+        if (val.startsWith('f5_')) anyCloneActive = true;
         if (hintEl) {
           hintEl.textContent = info.text;
           hintEl.className = `${hintEl.id ? 'mt-1 ' : ''}text-[10px] leading-snug ${info.cls}`;
@@ -11854,6 +11856,11 @@
           row.querySelector('[data-guest-accent="1"]'),
         );
       });
+
+      const exprWrap = document.getElementById('wrap-auto-expressive-mode');
+      const exprSel = document.getElementById('auto-expressive-voice-mode');
+      if (exprWrap) exprWrap.classList.toggle('hidden', !anyCloneActive);
+      if (exprSel) exprSel.disabled = !anyCloneActive;
 
       const warn = document.getElementById('auto-gemini-rpd-warn');
       if (warn) {
