@@ -25,6 +25,7 @@ class PipelineSmokeTests(unittest.TestCase):
     def setUp(self):
         import tempfile
         from unittest import mock
+        import project_manager as _pm
         import voice_engine as _ve
 
         self._tts_usage_td = tempfile.TemporaryDirectory()
@@ -34,6 +35,23 @@ class PipelineSmokeTests(unittest.TestCase):
         self._tts_usage_patch.start()
         self.addCleanup(self._tts_usage_patch.stop)
         self.addCleanup(self._tts_usage_td.cleanup)
+
+        # Hard sandbox: isolate project_manager & webapp_app from real projects/ and active_project.json
+        self._projects_td = tempfile.TemporaryDirectory()
+        fake_projects_dir = pathlib.Path(self._projects_td.name) / "projects"
+        fake_projects_dir.mkdir(parents=True, exist_ok=True)
+        fake_active_file = pathlib.Path(self._projects_td.name) / "active_project.json"
+        self._pm_projects_patch = mock.patch.object(_pm, "PROJECTS_DIR", fake_projects_dir)
+        self._pm_active_patch = mock.patch.object(_pm, "ACTIVE_PROJECT_FILE", fake_active_file)
+        self._pm_projects_patch.start()
+        self._pm_active_patch.start()
+        self.addCleanup(self._pm_projects_patch.stop)
+        self.addCleanup(self._pm_active_patch.stop)
+        if hasattr(webapp_app, "PROJECTS_DIR"):
+            self._app_projects_patch = mock.patch.object(webapp_app, "PROJECTS_DIR", fake_projects_dir)
+            self._app_projects_patch.start()
+            self.addCleanup(self._app_projects_patch.stop)
+        self.addCleanup(self._projects_td.cleanup)
 
     def test_req_for_project_keeps_dialogue_guests_typed(self):
         base = webapp_app.OneClickPipelineReq(pipeline_category="long_vlog")
@@ -4207,6 +4225,20 @@ class PipelineSmokeTests(unittest.TestCase):
         save_sel_html = html_src[save_sel_start:save_sel_end]
         self.assertNotIn("02_video_tho", save_sel_html)
         self.assertNotIn("04_workspace", save_sel_html)
+
+    def test_smoke_sandbox_blocks_touching_real_projects_dir(self) -> None:
+        import project_manager as _pm
+
+        real_projects_dir = (SCRIPTS_DIR.parent / "projects").resolve()
+        sandbox_dir = pathlib.Path(_pm.PROJECTS_DIR).resolve()
+        resolved_fake = pathlib.Path(webapp_app.get_project_root("any_fake_id")).resolve()
+        self.assertNotEqual(sandbox_dir, real_projects_dir)
+        self.assertFalse(resolved_fake.is_relative_to(real_projects_dir))
+        self.assertTrue(resolved_fake.is_relative_to(sandbox_dir))
+
+        test_src = pathlib.Path(__file__).read_text(encoding="utf-8")
+        self.assertNotRegex(test_src, r"shutil\.rmtree\(\s*proj_dir")
+        self.assertNotRegex(test_src, r"shutil\.rmtree\([^\n]*get_project_root\(")
 
 
 if __name__ == "__main__":

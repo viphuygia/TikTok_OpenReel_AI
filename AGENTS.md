@@ -1,5 +1,12 @@
 # Hướng dẫn phát triển TikTok OpenReel AI
 
+## Bảo vệ tuyệt đối dữ liệu người dùng (KHÔNG NGOẠI LỆ)
+
+- **TUYỆT ĐỐI CẤM** chạy `shutil.rmtree`, `rm`, `Remove-Item`, `unlink` hoặc bất kỳ lệnh xóa/ghi đè nào lên thư mục dữ liệu thật của người dùng (`projects/`, `03_voice_clone/`, `04_workspace/`, `assets/stickers/`, `active_project.json`) trong test, script kiểm thử, hoặc thao tác tự động.
+- Mọi unit/smoke test có đọc/ghi/xóa project, config, giọng mẫu hoặc workspace **BẮT BUỘC** chạy hoàn toàn trong `tempfile.TemporaryDirectory()` kết hợp `mock.patch` (`project_manager.PROJECTS_DIR`, `project_manager.ACTIVE_PROJECT_FILE`, `get_project_root`, `GEMINI_TTS_USAGE_FILE`...).
+- **Cấm gọi `get_project_root(fake_id)` rồi xóa thư mục trả về** vì hàm này tự fallback sang `active_project` khi thư mục `fake_id` chưa tồn tại.
+- Chỉ được xóa một project trong `projects/` khi chính người dùng yêu cầu **đích danh tên project đó** và xác nhận rõ ràng.
+
 - Trước mọi thay đổi giao diện dashboard, đọc [DESIGN.md](DESIGN.md) và xem thành phần đang chạy có cùng vai trò. Với hộp cài đặt, lấy #auto-pipeline-modal trong scripts/webapp/static/index.html làm mẫu khung mặc định.
 - Tái sử dụng cấu trúc, màu chức năng và kiểu điều khiển hiện có. Nếu chủ đích thay mẫu chung, cập nhật DESIGN.md cùng thay đổi và giải thích phạm vi tác động.
 - Trước khi bàn giao thay đổi giao diện, đối chiếu với mẫu trên PC và kích thước iPhone. Kiểm tra các trạng thái, thao tác cuộn, bàn phím và Lưu có liên quan. Ghi rõ nếu chỉ kiểm tra trên giả lập.
