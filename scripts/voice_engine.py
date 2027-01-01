@@ -660,13 +660,13 @@ def _build_gemini_tts_style(style_hint: str = "", emotion: str = "", delivery: s
     parts.append(GEMINI_TTS_ACCENT_STYLES[accent_key])
     emo_key = str(emotion or "").strip().lower()
     emo_dir = GEMINI_TTS_EMOTION_DIRECTIONS.get(emo_key, emotion)
-    for raw in (style_hint, emo_dir, delivery):
+    for raw in (emo_dir, style_hint, delivery):
         s = re.sub(r"\s+", " ", str(raw or "")).strip(" .,;:")
         if s:
             parts.append(s)
     combined = " ".join(parts)
-    if len(combined) > 320:
-        combined = combined[:320].rsplit(" ", 1)[0].strip()
+    if len(combined) > 480:
+        combined = combined[:480].rsplit(" ", 1)[0].strip()
     return combined
 
 

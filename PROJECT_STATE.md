@@ -1,8 +1,14 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.1` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.2` · 01/01/2027)
 
-- **`v118.1` (Smart Emotion-Bucketed Gemini TTS Batching + sửa rơi cảm xúc `whisper`/`throat_clear`):**
+- **`v118.2` (Vá lỗi cắt cụt `speechMetadata.style` ở `320` ký tự + Quy tắc Shift Left Self-Review):**
+  - `scripts/voice_engine.py`: đưa `emo_dir` lên trước `style_hint` trong `_build_gemini_tts_style()` và nâng trần độ dài từ `320` lên `480` ký tự.
+  - `scripts/longform_vlog.py`: rút gọn câu lệnh nghỉ đoạn `b_style` thành `"Pause 1.0s silently between paragraphs."`.
+  - `scripts/test_pipeline_smoke.py`: bổ sung vòng quét toàn bộ 30 giọng Gemini × 7 cảm xúc xuyên qua `_build_gemini_tts_style()` thật để đảm bảo không bị cắt cụt `emo_dir` hay lệnh nghỉ đoạn.
+  - `AGENTS.md` & `C:\Users\admin\.gemini\config\GEMINI.md`: bổ sung chốt chặn bắt buộc **Tự Self-Review `git diff` + Kiểm tra hàm tiêu thụ cuối & Tự Fix trước khi commit/bàn giao**.
+  - **Kiểm chứng:** `112/112` `test_pipeline_smoke.py` OK.
+- **`v118.1` (`47a99d9` — Smart Emotion-Bucketed Gemini TTS Batching + sửa rơi cảm xúc `whisper`/`throat_clear`):**
   - `scripts/voice_engine.py`: thêm helper `is_gemini_tts_all_rpd_exhausted()`.
   - `scripts/longform_vlog.py`: gom lô theo `(speaker_slot, emotion_bucket)` (tách riêng `amused`, `excited`, `surprised`, `dramatic`, `whisper`, `sigh`, `throat_clear`, `chill`) thay vì 1 mô tả chung; truyền đúng `emotion=bucket_emo` cho `GEMINI_TTS_EMOTION_DIRECTIONS`; thêm `_sanitize_batch_turn_text()` loại bỏ dấu `...`/`…` nội bộ và đổi separator từ `"\n\n...\n\n"` sang `"\n\n"` (`<= 6` lượt / `125` từ); thêm ngắt sớm `_notify_rpd_exhausted()` ngay khi cả 2 model 3.8 hết RPD; bổ sung `whisper`, `throat_clear` vào `_EMOTION_PROSODY_MAP` và `chuckle`, `gasp` vào `_EMOTION_ALIASES` để giữ trọn cảm xúc ở cả Option A và Option B.
   - `scripts/test_pipeline_smoke.py`: cập nhật `test_v117_1_*` (separator `"\n\n"`, tách rõ excited/chill) và thêm `test_v1181_smart_emotion_bucketed_gemini_batching`.

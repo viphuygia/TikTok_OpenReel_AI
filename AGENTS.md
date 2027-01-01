@@ -36,6 +36,7 @@
 - Pipeline chạy hàng đợi/retry **không được ghi đè ngược** file cấu hình gốc của project (ví dụ `faces.json`); chỉ lưu khi người dùng chủ động chỉnh trên UI.
 - Khi sửa hàm tạo dữ liệu trung gian (như `reaction_library()`, `_BUILTIN_REACTION_SEEDS`, voice config), test **bắt buộc phải chạy tới hàm tiêu thụ cuối** (ví dụ `reaction_library()` → `_context_cues()`), kiểm tra đúng kiểu dữ liệu (`str` CSV vs `list`) và xác nhận mọi file asset tham chiếu đều tồn tại trên đĩa.
 - Khi sửa component Remotion (`.tsx`) có cache `.webm`, tăng `ui_v` trong props ở `longform_vlog.py` để vô hiệu hóa cache cũ; đồng thời kiểm tra lại `node --check` cho JS inline nếu chạm `index.html`.
+- **Tự Self-Review & Tự Fix trước khi bàn giao (Shift Left):** Trước mỗi lần commit & báo cáo, bắt buộc tự rà lại `git diff` theo góc nhìn phản biện: kiểm tra các điểm cắt chuỗi (`[:N]`), thứ tự ưu tiên tham số, dữ liệu dài nhất (worst-case), và mọi chỗ `mock` có thể che mất hàm tiêu thụ cuối. Nếu phát hiện lỗi tiềm ẩn, **tự vá + chạy lại test luôn** rồi mới commit & báo cáo (không đợi người dùng nhắc *"đánh giá lại"*).
 - **Bắt buộc chạy trước mọi commit backend/UI:**
   `.\03_voice_clone\venv\Scripts\python.exe -m unittest scripts/test_pipeline_smoke.py -v`
   (kèm test chuyên biệt của module đã sửa và kiểm tra Playwright `1280×800`, `390×844`, `320×568` nếu chạm `index.html`).

@@ -7948,9 +7948,7 @@ def build_longform_voice_and_srt(
                         bucket_emo = "" if (bucket == "chill" and all(not x["emotion"] for x in ch_items)) else bucket
                         if _is_serious_voice_ctx and bucket_emo == "amused":
                             bucket_emo = ""
-                        b_style = (
-                            f"{g_style}. Read each separated paragraph clearly with a crisp 1.0-second silent pause between paragraphs."
-                        ).strip(". ")
+                        b_style = f"{g_style}. Pause 1.0s silently between paragraphs.".strip(". ")
                         if callable(progress_cb):
                             try:
                                 progress_cb(

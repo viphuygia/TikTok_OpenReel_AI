@@ -4395,6 +4395,21 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertTrue(any("hết RPD" in m for m in seen_msgs), f"Missing early RPD warning in {seen_msgs}")
         self.assertFalse(any("Gemini Batch" in m for m in seen_msgs), f"Should skip batching when RPD exhausted: {seen_msgs}")
 
+        # 4. Downstream consumer check: ALL 30 Gemini voices x 7 emotions preserve emotion direction & pause instruction
+        for v in _ve.GEMINI_TTS_VOICE_CATALOG:
+            v_style = str(v.get("gemini_style") or v.get("style_hint") or "")
+            b_style = f"{v_style}. Pause 1.0s silently between paragraphs.".strip(". ")
+            for emo in ("amused", "whisper", "sigh", "throat_clear", "excited", "dramatic", "surprised"):
+                eff = _ve._build_gemini_tts_style(
+                    style_hint=b_style,
+                    emotion=emo,
+                    accent="south",
+                    gender=str(v.get("gender") or ""),
+                )
+                self.assertLessEqual(len(eff), 480)
+                self.assertIn(_ve.GEMINI_TTS_EMOTION_DIRECTIONS[emo], eff, f"Emotion {emo} truncated for {v.get('id')}: {eff}")
+                self.assertIn("Pause 1.0s silently between paragraphs", eff, f"Pause instruction truncated for {v.get('id')}/{emo}: {eff}")
+
 
 if __name__ == "__main__":
     unittest.main()
