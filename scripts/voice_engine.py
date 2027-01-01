@@ -1135,6 +1135,202 @@ def synth_gemini_tts_wav(
     return False
 
 
+_VIENEU_SOUTH_GROUP = "🎭 VieNeu-TTS Miền Nam (GPU · 48kHz · 0đ · Có cảm xúc [cười]/[thở dài])"
+VIENEU_SOUTHERN_VOICE_CATALOG: list[dict[str, Any]] = [
+    {
+        "id": "vieneu_south_adam",
+        "label": "🎙️ Adam · Nam Miền Nam (Tự nhiên · 48kHz)",
+        "group": _VIENEU_SOUTH_GROUP,
+        "tts_engine": "vieneu_preset",
+        "vieneu_voice": "Adam",
+        "region": "south",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "male",
+    },
+    {
+        "id": "vieneu_south_thaison",
+        "label": "🎙️ Thái Sơn · Nam Miền Nam (Kể chuyện · 48kHz)",
+        "group": _VIENEU_SOUTH_GROUP,
+        "tts_engine": "vieneu_preset",
+        "vieneu_voice": "Thái Sơn",
+        "region": "south",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "male",
+    },
+    {
+        "id": "vieneu_south_minhtriet",
+        "label": "🎙️ Minh Triết · Nam Miền Nam (Tin tức · 48kHz)",
+        "group": _VIENEU_SOUTH_GROUP,
+        "tts_engine": "vieneu_preset",
+        "vieneu_voice": "Minh Triết",
+        "region": "south",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "male",
+    },
+    {
+        "id": "vieneu_south_ductri",
+        "label": "🎙️ Đức Trí · Nam Miền Nam (Đọc truyện · 48kHz)",
+        "group": _VIENEU_SOUTH_GROUP,
+        "tts_engine": "vieneu_preset",
+        "vieneu_voice": "Đức Trí",
+        "region": "south",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "soft",
+        "gender": "male",
+    },
+    {
+        "id": "vieneu_south_thuydung",
+        "label": "🎙️ Thùy Dung · Nữ Miền Nam (Tin tức · 48kHz)",
+        "group": _VIENEU_SOUTH_GROUP,
+        "tts_engine": "vieneu_preset",
+        "vieneu_voice": "Thùy Dung",
+        "region": "south",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "female",
+    },
+    {
+        "id": "vieneu_south_thucdoan",
+        "label": "🎙️ Thục Đoan · Nữ Miền Nam (Kể chuyện · 48kHz)",
+        "group": _VIENEU_SOUTH_GROUP,
+        "tts_engine": "vieneu_preset",
+        "vieneu_voice": "Thục Đoan",
+        "region": "south",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "female",
+    },
+    {
+        "id": "vieneu_south_myduyen",
+        "label": "🎙️ Mỹ Duyên · Nữ Miền Nam (Đọc truyện · 48kHz)",
+        "group": _VIENEU_SOUTH_GROUP,
+        "tts_engine": "vieneu_preset",
+        "vieneu_voice": "Mỹ Duyên",
+        "region": "south",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "soft",
+        "gender": "female",
+    },
+    {
+        "id": "vieneu_south_kimthanh",
+        "label": "🎙️ Kim Thanh · Nữ Miền Nam (Đọc truyện · 48kHz)",
+        "group": _VIENEU_SOUTH_GROUP,
+        "tts_engine": "vieneu_preset",
+        "vieneu_voice": "Kim Thanh",
+        "region": "south",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "soft",
+        "gender": "female",
+    },
+]
+
+_VIETVOICE_SOUTH_GROUP = "🌴 VietVoice-TTS Miền Nam (ONNX · 0đ · 6 cảm xúc gốc)"
+VIETVOICE_SOUTHERN_VOICE_CATALOG: list[dict[str, Any]] = [
+    {
+        "id": "vietvoice_south_nam_interview",
+        "label": "🌴 Nam Miền Nam · Trò chuyện tự nhiên (VietVoice)",
+        "group": _VIETVOICE_SOUTH_GROUP,
+        "tts_engine": "vietvoice_tts",
+        "vietvoice_gender": "male",
+        "vietvoice_area": "southern",
+        "vietvoice_group": "interview",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "male",
+    },
+    {
+        "id": "vietvoice_south_nam_story",
+        "label": "🌴 Nam Miền Nam · Kể chuyện (VietVoice)",
+        "group": _VIETVOICE_SOUTH_GROUP,
+        "tts_engine": "vietvoice_tts",
+        "vietvoice_gender": "male",
+        "vietvoice_area": "southern",
+        "vietvoice_group": "story",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "male",
+    },
+    {
+        "id": "vietvoice_south_nam_review",
+        "label": "🌴 Nam Miền Nam · Review / Bình luận (VietVoice)",
+        "group": _VIETVOICE_SOUTH_GROUP,
+        "tts_engine": "vietvoice_tts",
+        "vietvoice_gender": "male",
+        "vietvoice_area": "southern",
+        "vietvoice_group": "review",
+        "edge_voice": "vi-VN-NamMinhNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "male",
+    },
+    {
+        "id": "vietvoice_south_nu_interview",
+        "label": "🌴 Nữ Miền Nam · Trò chuyện tự nhiên (VietVoice)",
+        "group": _VIETVOICE_SOUTH_GROUP,
+        "tts_engine": "vietvoice_tts",
+        "vietvoice_gender": "female",
+        "vietvoice_area": "southern",
+        "vietvoice_group": "interview",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "female",
+    },
+    {
+        "id": "vietvoice_south_nu_story",
+        "label": "🌴 Nữ Miền Nam · Kể chuyện (VietVoice)",
+        "group": _VIETVOICE_SOUTH_GROUP,
+        "tts_engine": "vietvoice_tts",
+        "vietvoice_gender": "female",
+        "vietvoice_area": "southern",
+        "vietvoice_group": "story",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "neutral",
+        "gender": "female",
+    },
+    {
+        "id": "vietvoice_south_nu_review",
+        "label": "🌴 Nữ Miền Nam · Review / Bình luận (VietVoice)",
+        "group": _VIETVOICE_SOUTH_GROUP,
+        "tts_engine": "vietvoice_tts",
+        "vietvoice_gender": "female",
+        "vietvoice_area": "southern",
+        "vietvoice_group": "review",
+        "edge_voice": "vi-VN-HoaiMyNeural",
+        "edge_rate": "+2%",
+        "edge_pitch": "+0Hz",
+        "vocal_eq": "crisp",
+        "gender": "female",
+    },
+]
+
 FREE_VOICE_CATALOG: list[dict[str, Any]] = [
     # Chỉ giữ đúng 2 giọng Edge Neural chuẩn gốc (+0Hz nguyên bản, không kéo pitch méo tiếng, không chọn nhầm F5/Piper)
     {
@@ -1318,7 +1514,7 @@ def _read_voice_snippet_and_dur(audio_path: Path, txt_candidates: list[Path]) ->
 def _discover_f5_voice_profiles() -> list[dict[str, Any]]:
     labels = load_voice_labels()
     profiles: list[dict[str, Any]] = []
-    group_user = "🎭 Giọng Mẫu Của Bạn (VieNeu-TTS GPU · 0đ · Có cảm xúc)"
+    group_user = "🎙️ Giọng Mẫu Của Bạn (F5-TTS / VieNeu · 0đ)"
 
     main_wav: Path | None = None
     for vdir in (PROJECT_ROOT / "03_voice_clone" / "model", PROJECT_ROOT / "03_voice_clone"):
@@ -1398,13 +1594,23 @@ def _discover_f5_voice_profiles() -> list[dict[str, Any]]:
 
 
 def list_free_voice_catalog() -> dict[str, Any]:
-    """Voice catalog: user cloned F5-TTS voices + 2 clean Edge-TTS voices + 30 Gemini TTS voices."""
+    """Voice catalog: user cloned voices + VietVoice Southern + VieNeu Southern + Edge + Gemini TTS."""
     g_cfg = get_gemini_tts_config()
     has_f5_model = DEFAULT_MODEL_CKPT.exists()
+    has_vv = has_vietvoice_tts()
+    has_vn = has_vieneu_tts()
     presets: list[dict[str, Any]] = []
     for fp in _discover_f5_voice_profiles():
         item = dict(fp)
-        item["available"] = bool(has_f5_model)
+        item["available"] = bool(has_f5_model or has_vn)
+        presets.append(item)
+    for vp in VIETVOICE_SOUTHERN_VOICE_CATALOG:
+        item = dict(vp)
+        item["available"] = bool(has_vv)
+        presets.append(item)
+    for np_item in VIENEU_SOUTHERN_VOICE_CATALOG:
+        item = dict(np_item)
+        item["available"] = bool(has_vn)
         presets.append(item)
     presets.extend(dict(p) for p in FREE_VOICE_CATALOG)
     for gp in GEMINI_TTS_VOICE_CATALOG:
@@ -1424,6 +1630,8 @@ def list_free_voice_catalog() -> dict[str, Any]:
         "count": len(presets),
         "gemini_tts_ready": bool(g_cfg["ready"]),
         "gemini_tts_model": g_cfg["model"],
+        "vietvoice_tts_ready": bool(has_vv),
+        "vieneu_tts_ready": bool(has_vn),
     }
 
 
@@ -1434,9 +1642,12 @@ def resolve_voice_preset(preset_id: str) -> dict[str, Any]:
     catalog_map = {item["id"]: item for item in catalog}
     if pid in catalog_map:
         return dict(catalog_map[pid])
-    gemini_ids = {p["id"].lower(): p["id"] for p in GEMINI_TTS_VOICE_CATALOG}
-    if pid_low in gemini_ids:
-        pid = gemini_ids[pid_low]
+    case_ids = {
+        p["id"].lower(): p["id"]
+        for p in (*VIETVOICE_SOUTHERN_VOICE_CATALOG, *VIENEU_SOUTHERN_VOICE_CATALOG, *GEMINI_TTS_VOICE_CATALOG)
+    }
+    if pid_low in case_ids:
+        pid = case_ids[pid_low]
     elif pid_low in ("edge_namminh_review", "edge_namminh_warm", "edge_namminh_fast", "edge_namminh_deep", "edge_namminh_podcast", "f5_namminh_local") or "namminh" in pid_low or "nam_minh" in pid_low:
         pid = "edge_namminh_review"
     else:
@@ -1757,6 +1968,225 @@ def release_cached_vieneu_model() -> None:
             torch.cuda.empty_cache()
         except Exception:
             pass
+
+
+def synth_vieneu_preset_wav(
+    text: str,
+    out_wav: Path,
+    *,
+    voice_name: str = "Adam",
+    temperature: float = 0.68,
+    sr: int = 24000,
+) -> bool:
+    """Synthesize Vietnamese speech using a built-in VieNeu-TTS v3 Turbo preset voice."""
+    clean_txt = str(text or "").strip()
+    if not clean_txt or not has_vieneu_tts():
+        return False
+    out_p = Path(out_wav)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    vm = get_cached_vieneu_model()
+    spoken_txt = apply_default_vlog_phonetics(clean_txt) if callable(globals().get("apply_default_vlog_phonetics")) else clean_txt
+    part_wav = vm.infer(
+        text=spoken_txt,
+        voice=str(voice_name or "Adam").strip() or "Adam",
+        temperature=float(temperature),
+        apply_watermark=False,
+    )
+    if part_wav is None or len(part_wav) == 0:
+        return False
+    import numpy as _np
+    import soundfile as _sf
+
+    arr_1d = _np.asarray(part_wav, dtype=_np.float32).reshape(-1)
+    if arr_1d.size < 300 or not _np.isfinite(arr_1d).all() or not arr_1d.any():
+        return False
+    out_sr = int(getattr(vm, "sample_rate", 48000) or 48000)
+    ff_bin = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe")
+    if ff_bin and out_sr != sr:
+        tmp_raw = out_p.with_name(f"{out_p.stem}_vnpre.wav")
+        _sf.write(str(tmp_raw), arr_1d, out_sr)
+        try:
+            subprocess.run(
+                [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw), "-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le", str(out_p)],
+                check=True,
+                timeout=60,
+            )
+        finally:
+            tmp_raw.unlink(missing_ok=True)
+    else:
+        _sf.write(str(out_p), arr_1d, out_sr, subtype="PCM_16")
+    return out_p.is_file() and out_p.stat().st_size > 800
+
+
+_CACHED_VIETVOICE_API: Any = None
+
+
+def has_vietvoice_tts() -> bool:
+    """Return True if optional `vietvoicetts` package is importable in the current environment."""
+    try:
+        import importlib.util
+        return importlib.util.find_spec("vietvoicetts") is not None
+    except Exception:
+        return False
+
+
+def map_emotion_to_vietvoice(emotion: str, serious_ctx: bool = False) -> str:
+    """Map pipeline emotion labels onto VietVoice-TTS native emotion categories."""
+    e = str(emotion or "neutral").strip().lower()
+    if e in ("amused", "excited", "laugh", "chuckle"):
+        return "serious" if serious_ctx else "happy"
+    if e in ("surprised", "shocked", "gasp"):
+        return "surprised"
+    if e == "dramatic":
+        return "serious" if serious_ctx else "angry"
+    if e == "sigh":
+        return "sad"
+    return "serious" if serious_ctx else "neutral"
+
+
+def _resolve_vietvoice_sample_args(
+    metadata: list[dict[str, Any]],
+    *,
+    gender: str = "male",
+    area: str = "southern",
+    group: str = "interview",
+    emotion: str = "neutral",
+) -> tuple[str, str, str, str]:
+    """Pick a valid (gender, area, group, emotion) tuple so VietVoice never falls back to metadata[0]."""
+    g = str(gender or "male").strip().lower()
+    a = str(area or "southern").strip().lower()
+    grp = str(group or "interview").strip().lower()
+    emo = str(emotion or "neutral").strip().lower()
+    if not metadata:
+        return (g, a, grp, emo)
+
+    def _has(gg: str, aa: str, gr: str, em: str) -> bool:
+        return any(
+            m.get("gender") == gg and m.get("area") == aa and m.get("group") == gr and m.get("emotion") == em
+            for m in metadata
+        )
+
+    if _has(g, a, grp, emo):
+        return (g, a, grp, emo)
+    # Prefer keeping exact gender + regional accent + requested emotion across compatible speaking groups
+    for cand_grp in ("interview", "story", "audiobook", "news", "review"):
+        if cand_grp != grp and _has(g, a, cand_grp, emo):
+            return (g, a, cand_grp, emo)
+    # Otherwise keep exact gender + regional accent + requested group with neutral tone
+    if _has(g, a, grp, "neutral"):
+        return (g, a, grp, "neutral")
+    for cand_grp in ("interview", "story", "audiobook", "news", "review"):
+        if _has(g, a, cand_grp, "neutral"):
+            return (g, a, cand_grp, "neutral")
+    # Last resort: any sample matching exact gender + regional accent
+    for m in metadata:
+        if m.get("gender") == g and m.get("area") == a:
+            return (g, a, str(m.get("group") or grp), str(m.get("emotion") or "neutral"))
+    return (g, a, grp, emo)
+
+
+def get_cached_vietvoice_model() -> Any:
+    """Lazy-load and cache VietVoice-TTS ONNX session manager (one instance shared across TTS)."""
+    global _CACHED_VIETVOICE_API
+    if _CACHED_VIETVOICE_API is not None:
+        return _CACHED_VIETVOICE_API
+    configure_runtime_paths()
+    from vietvoicetts import ModelConfig, TTSApi
+
+    _CACHED_VIETVOICE_API = TTSApi(ModelConfig())
+    try:
+        provs = getattr(getattr(_CACHED_VIETVOICE_API.engine, "model_session_manager", None), "providers", []) or []
+        gpu_runtime.report("VietVoice", "CUDA" if "CUDAExecutionProvider" in provs else "CPU · ONNX")
+    except Exception:
+        pass
+    return _CACHED_VIETVOICE_API
+
+
+def release_cached_vietvoice_model() -> None:
+    """Release cached VietVoice ONNX sessions and free GPU VRAM before Remotion/NVENC render."""
+    global _CACHED_VIETVOICE_API
+    if _CACHED_VIETVOICE_API is not None:
+        try:
+            if hasattr(_CACHED_VIETVOICE_API, "cleanup"):
+                _CACHED_VIETVOICE_API.cleanup()
+        except Exception:
+            pass
+        _CACHED_VIETVOICE_API = None
+    import gc as _gc
+    _gc.collect()
+    torch = sys.modules.get("torch")
+    if torch and torch.cuda.is_available():
+        try:
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+
+def synth_vietvoice_tts_wav(
+    text: str,
+    out_wav: Path,
+    *,
+    gender: str = "male",
+    area: str = "southern",
+    group: str = "interview",
+    emotion: str = "neutral",
+    speed: float = 1.0,
+    reference_audio: str | None = None,
+    reference_text: str | None = None,
+    sr: int = 24000,
+) -> bool:
+    """Synthesize Southern/regional Vietnamese speech via VietVoice-TTS ONNX."""
+    clean_txt = strip_vieneu_emotion_tags(str(text or "")).strip()
+    if not clean_txt or not has_vietvoice_tts():
+        return False
+    out_p = Path(out_wav)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    api = get_cached_vietvoice_model()
+    try:
+        api.engine.config.speed = max(0.75, min(1.35, float(speed or 1.0)))
+    except Exception:
+        pass
+    tmp_raw = out_p.with_name(f"{out_p.stem}_vvraw.wav")
+    try:
+        if reference_audio and reference_text:
+            api.synthesize_to_file(
+                clean_txt,
+                str(tmp_raw),
+                reference_audio=str(reference_audio),
+                reference_text=str(reference_text),
+            )
+        else:
+            meta = getattr(getattr(api.engine, "model_session_manager", None), "sample_metadata", []) or []
+            rg, ra, rgrp, remo = _resolve_vietvoice_sample_args(
+                meta,
+                gender=gender,
+                area=area,
+                group=group,
+                emotion=emotion,
+            )
+            api.synthesize_to_file(
+                clean_txt,
+                str(tmp_raw),
+                gender=rg,
+                area=ra,
+                group=rgrp,
+                emotion=remo,
+            )
+        if not tmp_raw.is_file() or tmp_raw.stat().st_size <= 800:
+            return False
+        ff_bin = shutil.which("ffmpeg") or shutil.which("ffmpeg.exe")
+        if ff_bin:
+            subprocess.run(
+                [ff_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", str(tmp_raw), "-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le", str(out_p)],
+                check=True,
+                timeout=60,
+            )
+        else:
+            import shutil as _sh
+            _sh.copy2(str(tmp_raw), str(out_p))
+        return out_p.is_file() and out_p.stat().st_size > 800
+    finally:
+        tmp_raw.unlink(missing_ok=True)
 
 
 def find_ref_audio(explicit_path: str | None) -> Path:

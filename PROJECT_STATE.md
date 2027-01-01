@@ -1,6 +1,15 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.4` · 01/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.5` · 01/01/2027)
+
+- **`v118.5` (Mở khóa 8 giọng VieNeu Miền Nam + Tích hợp `VietVoice-TTS` ONNX Miền Nam + Engine F5-TTS cho giọng mẫu + AI Đạo diễn phân tag theo Engine):**
+  - Cài `vietvoicetts-0.1.0` (`--no-deps`, giữ nguyên `onnxruntime-gpu==1.26.0` CUDA 12.8). Tải sẵn `~/.cache/vietvoicetts/model-bin.pt`.
+  - `scripts/voice_engine.py`: thêm `VIENEU_SOUTHERN_VOICE_CATALOG` (8 giọng Nam Bộ 48kHz có sẵn trong `voices_v3_turbo.json`: `Adam`, `Thái Sơn`, `Minh Triết`, `Đức Trí`, `Thùy Dung`, `Thục Đoan`, `Mỹ Duyên`, `Kim Thanh`) và `VIETVOICE_SOUTHERN_VOICE_CATALOG` (6 giọng Nam Bộ ONNX `area="southern"`), tổng `51` preset; thêm `synth_vieneu_preset_wav()`, `has_vietvoice_tts()`, `map_emotion_to_vietvoice()`, `_resolve_vietvoice_sample_args()` (chặn lỗi `select_sample()` fallback về `sample_metadata[0]`, khóa cứng giới tính + vùng miền), `get_cached_vietvoice_model()`, `release_cached_vietvoice_model()`, `synth_vietvoice_tts_wav()`.
+  - `scripts/longform_vlog.py`: thêm `_resolve_director_emotion_profile()` & 5 nhánh prompt AI Đạo diễn theo engine (`gemini`, `vieneu`, `vietvoice`, `f5`, `mixed` — bắt buộc cảm xúc & cấm bịa tag `[...]` trên VietVoice/F5); nối `vieneu_preset` & `vietvoice_tts` vào `_synth_one_sentence()` + cache riêng (`vieneu-preset-v3`, `vietvoice-v1`) + giải phóng VRAM VietVoice trước Remotion; giữ nguyên tag cảm xúc cho `vieneu_preset`/`gemini_tts` ngay cả khi `expressive_voice_mode="off"`.
+  - `scripts/webapp/app.py`: đổi mặc định `expressive_voice_mode` sang `"off"` (ưu tiên F5-TTS giữ chuẩn giọng mẫu Nam/Trung/Bắc, vẫn giữ `"vieneu"` nếu đã lưu); mở rộng `/api/voice/preview` hỗ trợ `vieneu_preset`, `vietvoice_tts`, `f5_tts`; truyền `voice_preset`/`secondary_voice_preset` vào cả 2 điểm gọi `generate_longform_chapter_script()`; hiển thị `VietVoice` trong tóm tắt engine Bước 3.
+  - `scripts/webapp/static/index.html`: thay `<input type="hidden">` bằng `<select id="auto-expressive-voice-mode">` (`F5-TTS` mặc định / `VieNeu-TTS`), gỡ toàn bộ hardcode `'vieneu'`, lưu/nạp theo project, cập nhật `_describeVoiceHint()` và dòng `🔊 Engine:` ở thẻ video.
+  - Sửa lỗi chính tả Whisper trong 2 file ref text người dùng (`voice_20270101_075309.txt`, `voice_20261222_165805.txt` — gitignored).
+  - `scripts/test_pipeline_smoke.py`: thêm `test_v1185_southern_offline_tts_and_engine_aware_director` và cập nhật allowlist `test_v109`.
 
 - **`v118.4` (Chống che mặt chồng lấn + Tăng tốc che mặt `27.7×` bằng Gói A + CUDA `onnxruntime-gpu==1.26.0`):**
   - `scripts/face_privacy.py`: thêm `_dedupe_frame_boxes()` khử chồng lấn per-frame (`IoU >= 0.30` hoặc `center_dist < 0.55 * min_dim`, ưu tiên `box detect thật > box đệm`, `ai_face_3d > gaussian/pixelate > emoji`, trả đúng 7-tuple); thu gọn `pad_edge_frames` tối đa `0.25s` tránh bóng ma; chỉnh `step = max(2, int(round(fps / 10.0)))` (~10Hz cho cả 30fps & 60fps).

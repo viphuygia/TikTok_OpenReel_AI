@@ -1465,7 +1465,7 @@ class OneClickPipelineReq(BaseModel):
     dialogue_persona: str = ""
     dialogue_guests: list[DialogueGuest] = Field(default_factory=list, max_length=2)
     dialogue_cast_balance: Literal["hosts_guests", "even"] = "hosts_guests"
-    expressive_voice_mode: Literal["off", "vieneu"] = "vieneu"
+    expressive_voice_mode: Literal["off", "vieneu"] = "off"
     speaker_a_name: str = ""
     speaker_b_name: str = ""
     speaker_a_personality: str = Field(default="", max_length=600)
@@ -6930,6 +6930,9 @@ def api_longform_generate_script(req: LongformGenScriptReq):
         dialogue_guests=[DialogueGuest.model_validate(row).model_dump()
                          for row in settings.get("dialogue_guests") or []],
         dialogue_cast_balance=str(settings.get("dialogue_cast_balance") or "hosts_guests"),
+        expressive_voice_mode=str(settings.get("expressive_voice_mode") or "off"),
+        voice_preset=str(settings.get("voice_preset") or ""),
+        secondary_voice_preset=str(settings.get("secondary_voice_preset") or ""),
         speaker_a_name=str(settings.get("speaker_a_name") or ""),
         speaker_b_name=str(settings.get("speaker_b_name") or ""),
         speaker_a_personality=str(settings.get("speaker_a_personality") or ""),
@@ -8341,6 +8344,39 @@ def api_voice_preview(voice_preset: str, accent: str = "south"):
             )
             if not ok or not out_wav.is_file():
                 raise HTTPException(status_code=502, detail="Không tạo được mẫu giọng Gemini lúc này. Thử lại sau vài giây.")
+        elif eng == "vieneu_preset":
+            if not _ve.has_vieneu_tts():
+                raise HTTPException(status_code=400, detail="Chưa cài đặt VieNeu-TTS trong môi trường Python này.")
+            ok = _ve.synth_vieneu_preset_wav(
+                sample_text,
+                out_wav,
+                voice_name=str(spec.get("vieneu_voice") or "Adam"),
+                temperature=0.68,
+            )
+            if not ok or not out_wav.is_file():
+                raise HTTPException(status_code=502, detail="Không tạo được mẫu giọng VieNeu-TTS lúc này.")
+        elif eng == "vietvoice_tts":
+            if not _ve.has_vietvoice_tts():
+                raise HTTPException(status_code=400, detail="Chưa cài đặt VietVoice-TTS trong môi trường Python này.")
+            ok = _ve.synth_vietvoice_tts_wav(
+                sample_text,
+                out_wav,
+                gender=str(spec.get("vietvoice_gender") or spec.get("gender") or "male"),
+                area=str(spec.get("vietvoice_area") or "southern"),
+                group=str(spec.get("vietvoice_group") or "interview"),
+                emotion="happy",
+            )
+            if not ok or not out_wav.is_file():
+                raise HTTPException(status_code=502, detail="Không tạo được mẫu giọng VietVoice-TTS lúc này.")
+        elif eng == "f5_tts":
+            ref_raw = _ve.find_ref_audio(spec.get("ref_audio"))
+            if ref_raw and ref_raw.is_file():
+                return FileResponse(
+                    path=str(ref_raw),
+                    media_type="audio/wav",
+                    headers={"Cache-Control": "public, max-age=300"},
+                )
+            raise HTTPException(status_code=404, detail="Không tìm thấy file âm thanh mẫu cho giọng này.")
         else:
             ok = _synth_edge_tts_wav(
                 sample_text,
@@ -11805,7 +11841,7 @@ def _execute_longform_vlog_pipeline(
                 phonetic_overrides=snap_lf_cfg.get("phonetic_overrides") or "",
                 sfx_level=spec.get("sfx_level") or snap_lf_cfg.get("sfx_level") or "subtle",
                 content_vibe=eff_vibe, pacing_preset=eff_pacing, cancel_event=PIPELINE_CANCEL_EVENT,
-                expressive_voice_mode=str(spec.get("expressive_voice_mode") or snap_lf_cfg.get("expressive_voice_mode") or "vieneu"),
+                expressive_voice_mode=str(spec.get("expressive_voice_mode") or snap_lf_cfg.get("expressive_voice_mode") or "off"),
                 voice_accent=str(spec.get("voice_accent") or snap_lf_cfg.get("voice_accent") or "south"),
                 secondary_voice_accent=str(spec.get("secondary_voice_accent") or snap_lf_cfg.get("secondary_voice_accent") or ""),
             )
@@ -12390,7 +12426,9 @@ def _execute_longform_vlog_pipeline(
                 hook_style=str(getattr(req, "overview_hook_style", "auto") or "auto"),
                 opening_catchphrase=str(getattr(req, "opening_catchphrase", "") or "").strip(),
                 raw_speech_pops=str(getattr(req, "raw_speech_pops", "auto") or "auto"),
-                expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
+                expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "off") or "off"),
+                voice_preset=str(getattr(req, "voice_preset", "") or ""),
+                secondary_voice_preset=str(_step2_sec_v or ""),
                 trailer_enabled=bool(tr_clips),
                 trailer_hook_text=tr_hook_in,
                 next_project_title=next_proj_title,
@@ -12644,7 +12682,7 @@ def _execute_longform_vlog_pipeline(
             "secondary_voice_preset": str(getattr(req, "secondary_voice_preset", "") or ""),
             "dialogue_guests": guest_cast,
             "dialogue_cast_balance": str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
-            "expressive_voice_mode": str(getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
+            "expressive_voice_mode": str(getattr(req, "expressive_voice_mode", "off") or "off"),
             "dual_voice_mode": str(getattr(req, "dual_voice_mode", "by_chapter") or "by_chapter"),
             "dialogue_persona": str(getattr(req, "dialogue_persona", "") or ""),
             "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
@@ -12836,7 +12874,7 @@ def _execute_longform_vlog_pipeline(
                 sfx_level=req.sfx_level,
                 save_clean_voice=not (is_smoke_test or is_selective_draft or is_tail_review),
                 allow_ai_overlap=bool(getattr(req, "allow_ai_overlap", False)),
-                expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
+                expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "off") or "off"),
                 voice_accent=str(getattr(req, "voice_accent", "south") or "south"),
                 secondary_voice_accent=str(getattr(req, "secondary_voice_accent", "") or ""),
             )
@@ -13013,13 +13051,14 @@ def _execute_longform_vlog_pipeline(
             _fb_cnts = voice_res.get("fallback_counts") or {}
             _eng_parts = [
                 f"{lbl} {_ve_cnts[k]}"
-                for k, lbl in (("gemini", "Gemini"), ("vieneu", "VieNeu"), ("f5", "F5"), ("edge", "Edge"))
+                for k, lbl in (("gemini", "Gemini"), ("vietvoice", "VietVoice"), ("vieneu", "VieNeu"), ("f5", "F5"), ("edge", "Edge"))
                 if int(_ve_cnts.get(k) or 0) > 0
             ]
             _fb_g2e = int(_fb_cnts.get("gemini_to_edge") or 0)
+            _fb_vv2e = int(_fb_cnts.get("vietvoice_to_edge") or 0)
             _eng_summary = " · ".join(_eng_parts)
-            if _fb_g2e > 0:
-                _eng_summary = f"⚠️ Fallback Edge {_fb_g2e}" + (f" ({_eng_summary})" if _eng_summary else "")
+            if _fb_g2e > 0 or _fb_vv2e > 0:
+                _eng_summary = f"⚠️ Fallback Edge {_fb_g2e + _fb_vv2e}" + (f" ({_eng_summary})" if _eng_summary else "")
             _eng_note = f" · {_eng_summary}" if _eng_summary else ""
             _update_pipeline(
                 step_status=(3, "done", f"{voice_res['placed_blocks']} đoạn{sfx_note}{_eng_note} · {voice_res['srt_lines']} dòng SRT"),
@@ -13843,7 +13882,7 @@ def _execute_longform_vlog_pipeline(
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dialogue_guests": spec.get("dialogue_guests", []) if snap else guest_cast,
                 "dialogue_cast_balance": str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
-                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
+                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "off") or "off"),
                 "dual_voice_mode": eff_dual_mode,
                 "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
                 "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
@@ -13917,7 +13956,7 @@ def _execute_longform_vlog_pipeline(
                 "secondary_voice_preset": "" if req_mute_voice else eff_secondary_voice,
                 "dialogue_guests": spec.get("dialogue_guests", []) if snap else guest_cast,
                 "dialogue_cast_balance": str(getattr(req, "dialogue_cast_balance", "hosts_guests") or "hosts_guests"),
-                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
+                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "off") or "off"),
                 "dual_voice_mode": eff_dual_mode,
                 "speaker_a_name": str(getattr(req, "speaker_a_name", "") or ""),
                 "speaker_b_name": str(getattr(req, "speaker_b_name", "") or ""),
@@ -13968,7 +14007,7 @@ def _execute_longform_vlog_pipeline(
                 "bgm_volume": eff_bgm_vol,
                 "enable_motion_zoom": eff_motion_zoom,
                 "allow_ai_overlap": bool(getattr(req, "allow_ai_overlap", False)),
-                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "vieneu") or "vieneu"),
+                "expressive_voice_mode": str(spec.get("expressive_voice_mode") if snap else getattr(req, "expressive_voice_mode", "off") or "off"),
                 "disable_vibe_filter": disable_vf,
                 "disclaimer_text": eff_disclaimer,
                 "face_blur_enabled": bool(fp_cfg.get("enabled")),
@@ -19061,7 +19100,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     sfx_level=spec.get("sfx_level") or saved_voice_config.get("sfx_level") or "subtle",
                     content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
                     pacing_preset=str(spec.get("pacing_preset") or "auto"),
-                    expressive_voice_mode=str(spec.get("expressive_voice_mode") or saved_voice_config.get("expressive_voice_mode") or "vieneu"),
+                    expressive_voice_mode=str(spec.get("expressive_voice_mode") or saved_voice_config.get("expressive_voice_mode") or "off"),
                     voice_accent=str(spec.get("voice_accent") or saved_voice_config.get("voice_accent") or "south"),
                     secondary_voice_accent=str(spec.get("secondary_voice_accent") or saved_voice_config.get("secondary_voice_accent") or ""),
                     cancel_event=PIPELINE_CANCEL_EVENT,

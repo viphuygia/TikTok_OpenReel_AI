@@ -4394,6 +4394,48 @@ def _heal_script_silent_gaps(
     return healed_any, (out_chapters if healed_any else chapters)
 
 
+def _resolve_director_emotion_profile(
+    voice_preset: str = "",
+    secondary_voice_preset: str = "",
+    dialogue_guests: list[dict[str, str]] | None = None,
+    expressive_voice_mode: str = "off",
+) -> str:
+    """Determine AI Director emotion/tag strategy from active character TTS engines."""
+    eff_expr = str(expressive_voice_mode or "off").strip().lower()
+    raw_ids: list[str] = []
+    if str(voice_preset or "").strip():
+        raw_ids.append(str(voice_preset).strip())
+    sec = str(secondary_voice_preset or "").strip()
+    if sec and sec.lower() not in ("off", "none"):
+        raw_ids.append(sec)
+    for g in (dialogue_guests or []):
+        if isinstance(g, dict) and str(g.get("voice_preset") or "").strip():
+            raw_ids.append(str(g["voice_preset"]).strip())
+    if not raw_ids:
+        return "vieneu" if eff_expr == "vieneu" else "f5"
+    buckets: set[str] = set()
+    for vp in raw_ids:
+        low = vp.lower()
+        if low.startswith("random_"):
+            buckets.add("f5")
+            continue
+        spec = _ve.resolve_voice_preset(vp)
+        eng = str(spec.get("tts_engine") or "edge_tts").strip().lower()
+        if eng == "gemini_tts":
+            buckets.add("gemini")
+        elif eng == "vieneu_preset":
+            buckets.add("vieneu")
+        elif eng == "vietvoice_tts":
+            buckets.add("vietvoice")
+        elif eng == "f5_tts":
+            buckets.add("vieneu" if eff_expr == "vieneu" else "f5")
+        else:
+            buckets.add("f5")
+    if len(buckets) == 1:
+        return next(iter(buckets))
+    return "mixed"
+
+
 def generate_longform_chapter_script(
     plan: dict[str, Any],
     ordered_clips: list[dict[str, Any]],
@@ -4444,7 +4486,9 @@ def generate_longform_chapter_script(
     dialogue_cast_balance: str = "hosts_guests",
     opening_catchphrase: str = "",
     raw_speech_pops: str = "auto",
-    expressive_voice_mode: str = "vieneu",
+    expressive_voice_mode: str = "off",
+    voice_preset: str = "",
+    secondary_voice_preset: str = "",
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
     vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
@@ -4671,21 +4715,60 @@ def generate_longform_chapter_script(
                 "AI có thể biến tấu sáng tạo theo bối cảnh clip (VD lồng ghép tên sự kiện/địa điểm) ở đầu Chương 1 (SAU Hook 0–3.5s) "
                 "hoặc bỏ qua để vào thẳng đối đáp nếu câu vào bài tự nhiên và hút hơn.\n"
             )
-    if str(expressive_voice_mode or "vieneu").strip().lower() != "off":
-        _serious_emo = bool(
-            str(content_vibe or "").strip() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo")
-            or re.search(r"đám giỗ|đám tang|tưởng niệm|tang lễ|qua đời|mất mát|chia buồn|trang nghiêm|funeral|condolence", str(topic or ""), re.IGNORECASE)
-        )
+    _director_emo_profile = _resolve_director_emotion_profile(
+        voice_preset=voice_preset,
+        secondary_voice_preset=secondary_voice_preset,
+        dialogue_guests=dialogue_guests,
+        expressive_voice_mode=expressive_voice_mode,
+    )
+    _serious_emo = bool(
+        str(content_vibe or "").strip() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo")
+        or re.search(r"đám giỗ|đám tang|tưởng niệm|tang lễ|qua đời|mất mát|chia buồn|trang nghiêm|funeral|condolence", str(topic or ""), re.IGNORECASE)
+    )
+    if _director_emo_profile == "gemini":
         if _serious_emo:
             extra_teaser_rules += (
-                "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (BỐI CẢNH TRANG NGHIÊM / TRẦM): TUYỆT ĐỐI KHÔNG dùng `[cười]`. "
+                "- CHẾ ĐỘ CẢM XÚC GIỌNG (GEMINI 3.8 TTS · BỐI CẢNH TRANG NGHIÊM / TRẦM): Bắt buộc gán `emotion` phù hợp (`\"chill\"`, `\"sigh\"`, `\"dramatic\"`, `\"whisper\"`, `\"throat_clear\"`) và `delivery` cho từng câu. "
+                "TUYỆT ĐỐI KHÔNG dùng `[cười]`; chỉ dùng `[thở dài]`, `[hắng giọng]`, `[thì thầm]` rất tiết chế khi hợp cảnh.\n"
+            )
+        else:
+            extra_teaser_rules += (
+                "- CHẾ ĐỘ CẢM XÚC GIỌNG (GEMINI 3.8 TTS): Bắt buộc gán `emotion` đa dạng (`\"amused\"`, `\"excited\"`, `\"surprised\"`, `\"dramatic\"`, `\"sigh\"`, `\"whisper\"`, `\"throat_clear\"`, `\"chill\"`) và `delivery` cho TỪNG câu. "
+                "Chủ động chèn tự nhiên 5 thẻ `[cười]`, `[thở dài]`, `[hắng giọng]`, `[thì thầm]`, `[ngạc nhiên]` vào đúng điểm nhấn hài/bất ngờ/tâm sự (~1 thẻ mỗi 2 câu, KHÔNG bịa thẻ khác ngoài 5 thẻ này).\n"
+            )
+    elif _director_emo_profile == "vieneu":
+        if _serious_emo:
+            extra_teaser_rules += (
+                "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (VIENEU-TTS · BỐI CẢNH TRANG NGHIÊM / TRẦM): TUYỆT ĐỐI KHÔNG dùng `[cười]`. "
                 "Chỉ được dùng `[thở dài]` hoặc `[hắng giọng]` rất tiết chế khi thật sự hợp cảm xúc.\n"
             )
         else:
             extra_teaser_rules += (
-                "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (VIENEU-TTS): hãy chủ động chèn tự nhiên 3 thẻ `[cười]`, `[thở dài]`, `[hắng giọng]` "
-                "vào đúng điểm nhấn hài/bất lực/mở lời (~1 thẻ mỗi 2 câu để giọng sống động rõ rệt, KHÔNG bịa thẻ khác ngoài 3 thẻ này).\n"
+                "- CHẾ ĐỘ GIỌNG CẢM XÚC TỰ NHIÊN (VIENEU-TTS): Bắt buộc gán `emotion` + `delivery` rõ ràng và chủ động chèn tự nhiên 3 thẻ bản địa `[cười]`, `[thở dài]`, `[hắng giọng]` "
+                "vào đúng điểm nhấn hài/bất lực/mở lời (~1 thẻ mỗi 2–3 câu để giọng sống động rõ rệt, KHÔNG bịa thẻ khác ngoài 3 thẻ này).\n"
             )
+    elif _director_emo_profile == "vietvoice":
+        extra_teaser_rules += (
+            "- CHẾ ĐỘ CẢM XÚC GIỌNG (VIETVOICE-TTS MIỀN NAM): TUYỆT ĐỐI KHÔNG chèn thẻ ngoặc vuông `[cười]`, `[thở dài]`, `[hắng giọng]`, `[thì thầm]`, `[ngạc nhiên]` (engine này không đọc thẻ `[...]`). "
+            "Thay vào đó, BẮT BUỘC phân loại `emotion` chi tiết cho TỪNG câu (`\"amused\"`, `\"excited\"`, `\"surprised\"`, `\"dramatic\"`, `\"sigh\"`, `\"chill\"`) để hệ thống chọn đúng sắc thái cảm xúc miền Nam gốc, "
+            "và viết lời thoại bằng từ cảm thán & dấu câu Nam Bộ tự nhiên (VD: \"Trời đất ơi!\", \"Ủa alo?!\", \"Haha thiệt luôn á...\").\n"
+        )
+    elif _director_emo_profile == "mixed":
+        if _serious_emo:
+            extra_teaser_rules += (
+                "- CHẾ ĐỘ CẢM XÚC GIỌNG (ĐA ENGINE · TRANG NGHIÊM / TRẦM): Bắt buộc gán `emotion` + `delivery` đầy đủ cho MỌI nhân vật. "
+                "TUYỆT ĐỐI KHÔNG dùng `[cười]`; có thể chèn `[thở dài]` rất tiết chế (hệ thống tự lọc bỏ thẻ cho nhân vật không hỗ trợ thẻ `[...]`).\n"
+            )
+        else:
+            extra_teaser_rules += (
+                "- CHẾ ĐỘ CẢM XÚC GIỌNG (ĐA ENGINE): Bắt buộc gán `emotion` + `delivery` sinh động cho TỪNG câu của MỌI nhân vật. "
+                "Có thể chèn tự nhiên `[cười]`, `[thở dài]` đúng điểm nhấn kèm từ cảm thán tự nhiên để nhân vật dùng engine nào cũng giàu cảm xúc (hệ thống tự lọc sạch thẻ `[...]` cho engine không hỗ trợ).\n"
+            )
+    else:
+        extra_teaser_rules += (
+            "- CHẾ ĐỘ CẢM XÚC GIỌNG (F5-TTS / NHỊP TỰ NHIÊN): TUYỆT ĐỐI KHÔNG chèn thẻ ngoặc vuông `[cười]`, `[thở dài]`, `[hắng giọng]`, `[thì thầm]`, `[ngạc nhiên]` (engine này không đọc thẻ `[...]`). "
+            "Thay vào đó, BẮT BUỘC gán `emotion` + `delivery` rõ ràng cho TỪNG câu và viết lời thoại giàu nhịp điệu, từ cảm thán và dấu câu tự nhiên (`!`, `?!`, `...`) để giọng mẫu giữ đúng khẩu âm vùng miền và cảm xúc.\n"
+        )
     _vibe_arc = VIBE_STORY_ARCS.get(str(content_vibe or "pov_comedy").strip(), VIBE_STORY_ARCS["pov_comedy"])
     _hook_key, _hook_guide = pick_hook_formula(str(content_vibe or ""))
     _pov_key, _pov_guide = pick_pov_angle(str(content_vibe or ""))
@@ -7145,7 +7228,7 @@ def build_longform_voice_and_srt(
     sfx_level: str = "subtle",
     save_clean_voice: bool = False,
     allow_ai_overlap: bool = False,
-    expressive_voice_mode: str = "vieneu",
+    expressive_voice_mode: str = "off",
     voice_accent: str = "south",
     secondary_voice_accent: str = "",
 ) -> dict[str, Any]:
@@ -7222,7 +7305,8 @@ def build_longform_voice_and_srt(
     f5_model = None
     vieneu_model = None
     vieneu_unavailable = False
-    _eff_expr_mode = "off" if str(expressive_voice_mode or "vieneu").strip().lower() == "off" else "vieneu"
+    vietvoice_used = False
+    _eff_expr_mode = "vieneu" if str(expressive_voice_mode or "off").strip().lower() == "vieneu" else "off"
     _is_serious_voice_ctx = bool(
         str(content_vibe or "").strip() in ("cinematic_deep", "retro_nostalgia", "docu_natgeo")
         or re.search(
@@ -7232,8 +7316,8 @@ def build_longform_voice_and_srt(
         )
     )
     _vieneu_auto_tag_countdown = 0
-    _voice_engine_counts: dict[str, int] = {"vieneu": 0, "f5": 0, "edge": 0, "gemini": 0, "piper": 0}
-    _fallback_counts: dict[str, int] = {"gemini_to_edge": 0, "vieneu_to_f5": 0}
+    _voice_engine_counts: dict[str, int] = {"vieneu": 0, "vietvoice": 0, "f5": 0, "edge": 0, "gemini": 0, "piper": 0}
+    _fallback_counts: dict[str, int] = {"gemini_to_edge": 0, "vieneu_to_f5": 0, "vietvoice_to_edge": 0}
     _VIENEU_EMOTION_PARAMS: dict[str, tuple[float, float]] = (
         {
             "chill": (0.62, -0.6),
@@ -7256,9 +7340,9 @@ def build_longform_voice_and_srt(
         }
     )
 
-    def _ensure_vieneu_model() -> Any:
+    def _ensure_vieneu_model(force_preset: bool = False) -> Any:
         nonlocal vieneu_model, vieneu_unavailable
-        if vieneu_unavailable or _eff_expr_mode != "vieneu":
+        if vieneu_unavailable or (not force_preset and _eff_expr_mode != "vieneu"):
             return None
         if vieneu_model is not None:
             return vieneu_model
@@ -7283,14 +7367,18 @@ def build_longform_voice_and_srt(
     def _run_vieneu_infer(
         sent_txt_emo: str,
         out_w: Path,
-        ref_wav_p: Path,
+        ref_wav_p: Path | None,
         emotion: str = "neutral",
         delivery: str = "normal",
+        voice_name: str = "",
     ) -> bool:
         nonlocal vieneu_model
-        vm = _ensure_vieneu_model()
-        if vm is None or not ref_wav_p.is_file():
+        preset_name = str(voice_name or "").strip()
+        vm = _ensure_vieneu_model(force_preset=bool(preset_name))
+        if vm is None or (not preset_name and (ref_wav_p is None or not ref_wav_p.is_file())):
             return False
+        cache_ref = Path(f"preset_{preset_name}.wav") if preset_name else ref_wav_p
+        cache_tag = "vieneu-preset-v3" if preset_name else "vieneu-v3turbo-v3"
         for _attempt in range(2):
             try:
                 spoken_emo = _ve.apply_default_vlog_phonetics(sent_txt_emo) if hasattr(_ve, "apply_default_vlog_phonetics") else sent_txt_emo
@@ -7301,9 +7389,12 @@ def build_longform_voice_and_srt(
                     vn_temp = min(0.76, vn_temp + 0.02)
                 elif delivery == "soft":
                     vn_temp = max(0.58, vn_temp - 0.04)
-                saved = _sentence_file(sentence_dir, ref_wav_p, [
-                    "vieneu-v3turbo-v3", spoken_emo, sr, bool(ffmpeg_bin), high_quality_f5, emotion, delivery, round(vn_temp, 2), round(vn_pitch_pct, 2)
-                ])
+                cache_parts = (
+                    [cache_tag, preset_name, spoken_emo, sr, bool(ffmpeg_bin), high_quality_f5, emotion, delivery, round(vn_temp, 2), round(vn_pitch_pct, 2)]
+                    if preset_name
+                    else [cache_tag, spoken_emo, sr, bool(ffmpeg_bin), high_quality_f5, emotion, delivery, round(vn_temp, 2), round(vn_pitch_pct, 2)]
+                )
+                saved = _sentence_file(sentence_dir, cache_ref, cache_parts)
                 if saved and saved.is_file():
                     try:
                         samples, rate = sf.read(str(saved), dtype="float32")
@@ -7313,13 +7404,21 @@ def build_longform_voice_and_srt(
                             return True
                     except (OSError, RuntimeError, ValueError):
                         pass
-                part_wav = vm.infer(
-                    text=spoken_emo,
-                    ref_audio=str(ref_wav_p),
-                    temperature=float(vn_temp),
-                    denoise=True,
-                    apply_watermark=False,
-                )
+                if preset_name:
+                    part_wav = vm.infer(
+                        text=spoken_emo,
+                        voice=preset_name,
+                        temperature=float(vn_temp),
+                        apply_watermark=False,
+                    )
+                else:
+                    part_wav = vm.infer(
+                        text=spoken_emo,
+                        ref_audio=str(ref_wav_p),
+                        temperature=float(vn_temp),
+                        denoise=True,
+                        apply_watermark=False,
+                    )
                 if part_wav is not None and len(part_wav) > 0:
                     arr_1d = np.asarray(part_wav, dtype=np.float32).reshape(-1)
                     out_sr = int(getattr(vm, "sample_rate", 48000) or 48000)
@@ -7363,6 +7462,60 @@ def build_longform_voice_and_srt(
                     except Exception:
                         return False
         return False
+    def _run_vietvoice_infer(
+        sent_txt_clean: str,
+        out_w: Path,
+        preset_cfg: dict[str, Any],
+        emotion: str = "neutral",
+        speed: float = 1.0,
+    ) -> bool:
+        nonlocal vietvoice_used
+        if not _ve.has_vietvoice_tts():
+            return False
+        vv_gender = str(preset_cfg.get("vietvoice_gender") or preset_cfg.get("gender") or "male").strip().lower()
+        vv_area = str(preset_cfg.get("vietvoice_area") or "southern").strip().lower()
+        vv_group = str(preset_cfg.get("vietvoice_group") or "interview").strip().lower()
+        vv_emo = _ve.map_emotion_to_vietvoice(emotion, serious_ctx=_is_serious_voice_ctx)
+        vv_spd = round(max(0.84, min(1.28, float(speed or 1.0))), 2)
+        cache_ref = Path(f"vietvoice_{vv_gender}_{vv_area}_{vv_group}.wav")
+        saved = _sentence_file(sentence_dir, cache_ref, [
+            "vietvoice-v1", vv_gender, vv_area, vv_group, vv_emo, vv_spd, sent_txt_clean, sr,
+        ])
+        if saved and saved.is_file():
+            try:
+                samples, rate = sf.read(str(saved), dtype="float32")
+                if rate == sr and samples.ndim == 1 and samples.size >= 300 and np.isfinite(samples).all() and samples.any():
+                    sf.write(str(out_w), samples, rate, subtype="PCM_16")
+                    _voice_engine_counts["vietvoice"] += 1
+                    return True
+            except (OSError, RuntimeError, ValueError):
+                pass
+        try:
+            vietvoice_used = True
+            ok_vv = _ve.synth_vietvoice_tts_wav(
+                sent_txt_clean,
+                out_w,
+                gender=vv_gender,
+                area=vv_area,
+                group=vv_group,
+                emotion=vv_emo,
+                speed=vv_spd,
+                sr=sr,
+            )
+            if ok_vv and out_w.exists() and out_w.stat().st_size > 800:
+                _voice_engine_counts["vietvoice"] += 1
+                if saved:
+                    try:
+                        tmp = saved.with_suffix(".part")
+                        tmp.write_bytes(out_w.read_bytes())
+                        tmp.replace(saved)
+                    except OSError:
+                        pass
+                return True
+        except Exception as exc:
+            print(f"[LongForm VietVoice-TTS Infer WARN] {exc} -> fallback Edge-TTS")
+        return False
+
     f5_ref_cache: dict[str, tuple[Path, str]] = {}
     f5_tmp_dir_obj = None
 
@@ -7572,6 +7725,20 @@ def build_longform_voice_and_srt(
         s_edge_rate = _shift_edge_param(str(s_cfg["edge_rate"]), max(-4, min(6, rate_delta)), "%", -6, 8)
         s_edge_pitch = _shift_edge_param(str(s_preset.get("edge_pitch") or "+0Hz"), max(-2, min(2, pitch_delta)), "Hz", -2, 2)
         s_f5_speed = round(max(0.80, min(1.36, float(s_cfg["f5_speed"]) + speed_delta)), 3)
+        if s_engine == "vieneu_preset":
+            vn_voice = str(s_preset.get("vieneu_voice") or "Adam").strip() or "Adam"
+            vn_txt = _ve.strip_vieneu_emotion_tags(sent_txt) if not spoken_emo_txt else spoken_emo_txt
+            vn_txt = re.sub(r"\[(?:hắng giọng|hang giong)\]", "", vn_txt, flags=re.IGNORECASE).strip()
+            if _is_serious_voice_ctx:
+                vn_txt = re.sub(r"\[(?:cười|cuoi|chuckle)\]", "", vn_txt, flags=re.IGNORECASE).strip()
+            if _run_vieneu_infer(vn_txt or sent_txt, out_w, None, emotion=norm_emo, delivery=delivery, voice_name=vn_voice):
+                return True
+            print(f"[LongForm VieNeu Preset WARN] Không tạo được giọng ({vn_voice}) -> fallback sang Edge-TTS cùng giới ({s_preset.get('edge_voice')}).", flush=True)
+        if s_engine == "vietvoice_tts":
+            s_vv_speed = round(max(0.84, min(1.28, 1.0 + speed_delta)), 3)
+            if _run_vietvoice_infer(sent_txt, out_w, s_preset, emotion=norm_emo, speed=s_vv_speed):
+                return True
+            print(f"[LongForm VietVoice-TTS WARN] Không tạo được giọng ({s_preset.get('id')}) -> fallback sang Edge-TTS cùng giới ({s_preset.get('edge_voice')}).", flush=True)
         # Lock 1 engine per character: never divert Edge-TTS lines into VieNeu/F5-TTS mid-video
         if _eff_expr_mode == "vieneu" and not vieneu_unavailable and s_engine == "f5_tts":
             vn_ref = None
@@ -7659,6 +7826,8 @@ def build_longform_voice_and_srt(
                         )
                     except Exception:
                         pass
+            elif s_engine == "vietvoice_tts":
+                _fallback_counts["vietvoice_to_edge"] += 1
             return True
         # Never silently fall back to noisy local F5-TTS / Piper when Edge-TTS hiccups — retry clean neutral once
         time.sleep(3.0)
@@ -7675,8 +7844,10 @@ def build_longform_voice_and_srt(
                         )
                     except Exception:
                         pass
+            elif s_engine == "vietvoice_tts":
+                _fallback_counts["vietvoice_to_edge"] += 1
             return True
-        if s_engine in ("edge_tts", "gemini_tts"):
+        if s_engine in ("edge_tts", "gemini_tts", "vietvoice_tts", "vieneu_preset"):
             print(f"[LongForm {s_engine}] Câu thoại tạm lỗi sau retry ({edge_voice_name}) -> KHÔNG tự chuyển sang F5-TTS/Piper.")
             return False
         fb_pair = _ensure_f5_model_and_ref(s_cfg["hybrid_f5_ref"])
@@ -8161,7 +8332,9 @@ def build_longform_voice_and_srt(
                     s_disp_raw, s_tags = _strip_inline_sfx_tags(s_raw)
                     s_disp = _ve.strip_vieneu_emotion_tags(s_disp_raw)
                     s_speak = _clean_tts_text(_apply_phonetic_overrides(s_disp, phonetic_pairs))
-                    s_speak_emo = _apply_phonetic_overrides(s_disp_raw, phonetic_pairs).strip() if _eff_expr_mode == "vieneu" else s_speak
+                    _slot_eng = slot_cfgs[use_slot if 0 <= use_slot < len(slot_cfgs) else 0]["engine"]
+                    _slot_uses_emo_tags = (_slot_eng in ("vieneu_preset", "gemini_tts")) or (_eff_expr_mode == "vieneu" and _slot_eng == "f5_tts")
+                    s_speak_emo = _apply_phonetic_overrides(s_disp_raw, phonetic_pairs).strip() if _slot_uses_emo_tags else s_speak
                     if not s_speak:
                         if s_tags and sent_tags_list:
                             sent_tags_list[-1].extend(s_tags)
@@ -8194,7 +8367,7 @@ def build_longform_voice_and_srt(
                         blk.get("visual_highlight") in ("comeback", "punchline") or len(s_disp.split()) <= 7
                     ):
                         sentence_delivery = "fast"
-                    if _eff_expr_mode == "vieneu":
+                    if _slot_uses_emo_tags and _slot_eng in ("vieneu_preset", "f5_tts"):
                         s_speak_emo = re.sub(r"\[(?:hắng giọng|hang giong)\]", "", s_speak_emo, flags=re.IGNORECASE).strip()
                         if _is_serious_voice_ctx:
                             s_speak_emo = re.sub(r"\[(?:cười|cuoi|chuckle)\]", "", s_speak_emo, flags=re.IGNORECASE).strip()
@@ -8202,7 +8375,7 @@ def build_longform_voice_and_srt(
                             _vieneu_auto_tag_countdown = 3
                         elif _vieneu_auto_tag_countdown > 0:
                             _vieneu_auto_tag_countdown -= 1
-                    cache_key = (use_slot, sentence_emotion, sentence_delivery, _eff_expr_mode, s_speak_emo if _eff_expr_mode == "vieneu" else s_speak)
+                    cache_key = (use_slot, sentence_emotion, sentence_delivery, _eff_expr_mode, _slot_eng, s_speak_emo if _slot_uses_emo_tags else s_speak)
                     pcm_1d = sentence_cache.get(cache_key) if sentence_cache is not None else None
                     if pcm_1d is None:
                         ok_s = _synth_one_sentence(
@@ -8332,7 +8505,9 @@ def build_longform_voice_and_srt(
             t_disp_raw, t_tags = _strip_inline_sfx_tags(t_txt)
             t_disp = _ve.strip_vieneu_emotion_tags(t_disp_raw)
             t_speak = _clean_tts_text(_apply_phonetic_overrides(t_disp, phonetic_pairs))
-            t_speak_emo = _apply_phonetic_overrides(t_disp_raw, phonetic_pairs).strip() if _eff_expr_mode == "vieneu" else t_speak
+            _t0_eng = slot_cfgs[0]["engine"]
+            _t0_uses_emo_tags = (_t0_eng in ("vieneu_preset", "gemini_tts")) or (_eff_expr_mode == "vieneu" and _t0_eng == "f5_tts")
+            t_speak_emo = _apply_phonetic_overrides(t_disp_raw, phonetic_pairs).strip() if _t0_uses_emo_tags else t_speak
             if not t_speak:
                 continue
             t_wav = tmp_p / f"teaser_{t_ch_idx}.wav"
@@ -8378,6 +8553,12 @@ def build_longform_voice_and_srt(
                     }
                 )
 
+    if vietvoice_used:
+        try:
+            _ve.release_cached_vietvoice_model()
+            vietvoice_used = False
+        except Exception:
+            pass
     if vieneu_model is not None:
         try:
             _ve.release_cached_vieneu_model()

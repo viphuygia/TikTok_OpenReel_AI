@@ -3247,7 +3247,7 @@ class PipelineSmokeTests(unittest.TestCase):
         for legacy in ("gemini_kore_nu_lanh", "gemini_aoede_nu_diu", "gemini_leda_nu_hai", "gemini_zephyr_nu_sang",
                        "gemini_puck_nam_hai", "gemini_fenrir_nam_tram", "gemini_charon_nam_ke", "gemini_orus_nam_soi"):
             self.assertIn(legacy, gemini_ids)
-        self.assertTrue(all(p["tts_engine"] in ("edge_tts", "gemini_tts", "f5_tts") for p in cat["presets"]))
+        self.assertTrue(all(p["tts_engine"] in ("edge_tts", "gemini_tts", "f5_tts", "vieneu_preset", "vietvoice_tts") for p in cat["presets"]))
         self.assertEqual(_ve.resolve_voice_preset("gemini_puck_nam_hai")["id"], "gemini_puck_nam_hai")
         if f5_ids:
             self.assertEqual(_ve.resolve_voice_preset(f5_ids[0])["id"], f5_ids[0])
@@ -4542,6 +4542,110 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertTrue(ok, "swap_face_in_roi should succeed on 800x800 upscaled portrait with 320px YuNet ROI")
         self.assertFalse((work == big).all())
         _fs3d.release_face_swap_cache()
+
+    def test_v1185_southern_offline_tts_and_engine_aware_director(self) -> None:
+        import voice_engine as _ve
+        import longform_vlog as _lf
+        import webapp.app as _app
+
+        # 1. Catalog exposes 8 VieNeu Southern + 6 VietVoice Southern presets and resolves them cleanly
+        cat = _ve.list_free_voice_catalog()
+        vn_presets = [p for p in cat["presets"] if p.get("tts_engine") == "vieneu_preset"]
+        vv_presets = [p for p in cat["presets"] if p.get("tts_engine") == "vietvoice_tts"]
+        self.assertEqual(len(vn_presets), 8)
+        self.assertEqual(len(vv_presets), 6)
+        self.assertEqual(_ve.resolve_voice_preset("VIENEU_SOUTH_ADAM")["vieneu_voice"], "Adam")
+        self.assertEqual(_ve.resolve_voice_preset("vietvoice_south_nu_story")["vietvoice_area"], "southern")
+        self.assertEqual(_ve.resolve_voice_preset("vietvoice_south_nu_story")["vietvoice_gender"], "female")
+
+        # 2. VietVoice emotion mapping & strict gender/area lock (never falls back to metadata[0])
+        self.assertEqual(_ve.map_emotion_to_vietvoice("amused"), "happy")
+        self.assertEqual(_ve.map_emotion_to_vietvoice("excited"), "happy")
+        self.assertEqual(_ve.map_emotion_to_vietvoice("surprised"), "surprised")
+        self.assertEqual(_ve.map_emotion_to_vietvoice("dramatic", serious_ctx=False), "angry")
+        self.assertEqual(_ve.map_emotion_to_vietvoice("dramatic", serious_ctx=True), "serious")
+        self.assertEqual(_ve.map_emotion_to_vietvoice("sigh"), "sad")
+        self.assertEqual(_ve.map_emotion_to_vietvoice("amused", serious_ctx=True), "serious")
+        fake_meta = [
+            {"gender": "male", "area": "northern", "group": "news", "emotion": "neutral"},
+            {"gender": "female", "area": "southern", "group": "review", "emotion": "neutral"},
+            {"gender": "female", "area": "southern", "group": "audiobook", "emotion": "happy"},
+        ]
+        # female/review/happy does NOT exist -> must lock female+southern and pick audiobook/happy instead of metadata[0]!
+        self.assertEqual(
+            _ve._resolve_vietvoice_sample_args(fake_meta, gender="female", area="southern", group="review", emotion="happy"),
+            ("female", "southern", "audiobook", "happy"),
+        )
+        # Missing emotion completely -> keep female+southern+review+neutral
+        self.assertEqual(
+            _ve._resolve_vietvoice_sample_args(fake_meta, gender="female", area="southern", group="review", emotion="surprised"),
+            ("female", "southern", "review", "neutral"),
+        )
+
+        # 3. Engine-aware AI Director profiles
+        self.assertEqual(_lf._resolve_director_emotion_profile("gemini_kore_nu_lanh"), "gemini")
+        self.assertEqual(_lf._resolve_director_emotion_profile("vieneu_south_adam"), "vieneu")
+        self.assertEqual(_lf._resolve_director_emotion_profile("vietvoice_south_nam_interview"), "vietvoice")
+        self.assertEqual(_lf._resolve_director_emotion_profile("f5_clone_default", expressive_voice_mode="off"), "f5")
+        self.assertEqual(_lf._resolve_director_emotion_profile("f5_clone_default", expressive_voice_mode="vieneu"), "vieneu")
+        self.assertEqual(
+            _lf._resolve_director_emotion_profile("gemini_kore_nu_lanh", "vietvoice_south_nam_interview"),
+            "mixed",
+        )
+
+        # 4. Verify real prompts generated downstream by generate_longform_chapter_script()
+        plan = {
+            "target_duration_sec": 60.0,
+            "chapters": [{"index": 1, "start_sec": 0.0, "end_sec": 60.0, "clips": []}],
+        }
+        for vp, sec_vp, expr_m, must_have in (
+            ("gemini_kore_nu_lanh", "", "off", "GEMINI 3.8 TTS"),
+            ("vieneu_south_adam", "", "off", "3 thẻ bản địa `[cười]`, `[thở dài]`, `[hắng giọng]`"),
+            ("vietvoice_south_nam_interview", "", "off", "VIETVOICE-TTS MIỀN NAM"),
+            ("f5_clone_default", "", "off", "F5-TTS / NHỊP TỰ NHIÊN"),
+            ("gemini_kore_nu_lanh", "vietvoice_south_nam_interview", "off", "ĐA ENGINE"),
+        ):
+            captured: list[str] = []
+
+            def _fake_cli(prompt, images, _captured=captured):
+                _captured.append(prompt)
+                raise RuntimeError("stop-after-capture")
+
+            try:
+                _lf.generate_longform_chapter_script(
+                    plan=plan,
+                    ordered_clips=[],
+                    topic_note="Đi Trà Vinh ăn bánh canh",
+                    content_vibe="pov_comedy",
+                    cli_vision_caller=_fake_cli,
+                    strict_ai=True,
+                    voice_preset=vp,
+                    secondary_voice_preset=sec_vp,
+                    expressive_voice_mode=expr_m,
+                )
+            except RuntimeError:
+                pass
+            self.assertTrue(captured, f"Prompt not captured for {vp}")
+            self.assertIn(must_have, captured[0], f"Expected {must_have!r} for {vp}")
+            if vp in ("vietvoice_south_nam_interview", "f5_clone_default"):
+                self.assertIn("TUYỆT ĐỐI KHÔNG chèn thẻ ngoặc vuông", captured[0])
+
+        # 5. Downstream strip_vieneu_emotion_tags cleans stray tags before VietVoice/F5
+        self.assertEqual(_ve.strip_vieneu_emotion_tags("Trời đất ơi [cười], ngon quá trời!"), "Trời đất ơi, ngon quá trời!")
+
+        # 6. OneClickPipelineReq defaults to expressive_voice_mode='off', supports 'vieneu', accepts new preset IDs
+        req_def = _app.OneClickPipelineReq(voice_preset="vieneu_south_adam", secondary_voice_preset="vietvoice_south_nu_story")
+        self.assertEqual(req_def.expressive_voice_mode, "off")
+        req_vn = _app.OneClickPipelineReq(voice_preset="f5_clone_default", expressive_voice_mode="vieneu")
+        self.assertEqual(req_vn.expressive_voice_mode, "vieneu")
+        guest = _app.DialogueGuest(name="Tèo", voice_preset="vietvoice_south_nam_interview")
+        self.assertEqual(guest.voice_preset, "vietvoice_south_nam_interview")
+
+        # 7. UI checks: single visible selector, zero hardcoded 'vieneu', VietVoice badge included
+        html = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count('id="auto-expressive-voice-mode"'), 1)
+        self.assertNotIn("expressive_voice_mode: 'vieneu'", html)
+        self.assertIn("VietVoice ${m.voice_engine_counts.vietvoice || 0}", html)
 
 
 if __name__ == "__main__":

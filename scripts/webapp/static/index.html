@@ -1505,10 +1505,9 @@
                 </select>
               </div>
               <div id="wrap-expressive-voice-mode" class="hidden min-w-0">
-                <input id="auto-expressive-voice-mode" type="hidden" value="vieneu" />
                 <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-500/10 border border-fuchsia-500/30 text-[11px] text-fuchsia-200">
-                  <span>🎭 Giọng cảm xúc tự động</span>
-                  <span class="text-fuchsia-300/80">(VieNeu-TTS · tự dự phòng F5/Edge)</span>
+                  <span>🎭 Cảm xúc thông minh</span>
+                  <span class="text-fuchsia-300/80">(AI tự chỉnh tag theo engine đang chọn)</span>
                 </div>
               </div>
               <div id="wrap-ab-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">
@@ -1550,6 +1549,13 @@
                         <option value="north">Miền Bắc (Hà Nội)</option>
                         <option value="central">Miền Trung</option>
                         <option value="neutral">Tự nhiên (Mặc định AI)</option>
+                      </select>
+                    </div>
+                    <div id="wrap-auto-expressive-mode" class="flex items-center gap-2 mt-1.5 min-w-0">
+                      <label for="auto-expressive-voice-mode" class="text-[10px] text-zinc-400 shrink-0">Máy đọc giọng mẫu:</label>
+                      <select id="auto-expressive-voice-mode" aria-label="Engine cho giọng mẫu offline" onchange="onAutoVoiceChanged('a')" class="flex-1 min-w-0 min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700/80 px-2 py-1.5 text-base sm:text-[11px] text-zinc-200">
+                        <option value="off" selected>F5-TTS · Giữ chuẩn giọng mẫu (Khuyên dùng Miền Nam)</option>
+                        <option value="vieneu">VieNeu-TTS · Có tag [cười]/[thở dài] (Thiên âm Bắc)</option>
                       </select>
                     </div>
                     <p id="auto-voice-hint-a" class="mt-1 text-[10px] leading-snug text-zinc-400"></p>
@@ -11055,7 +11061,7 @@
         reaction_sticker_files: Array.isArray(fullCfg.reaction_sticker_files) ? fullCfg.reaction_sticker_files : [],
         voice_accent: fullCfg.voice_accent || 'south',
         raw_speech_pops: fullCfg.raw_speech_pops || 'auto',
-        expressive_voice_mode: 'vieneu',
+        expressive_voice_mode: fullCfg.expressive_voice_mode || 'off',
         render_engine: fullCfg.render_engine,
         innovation_preset: fullCfg.innovation_preset,
         ...(state.pipelineCategory === 'long_vlog' ? {} : {
@@ -11785,8 +11791,18 @@
         }
         return { text: '✨ Gemini 3.8 TTS · Có cảm xúc [cười]/[thở dài]/[tằng hắng] + Vùng miền', cls: 'text-emerald-300/90', isGemini: true };
       }
+      if (id.startsWith('vietvoice_')) {
+        return { text: '🌴 VietVoice-TTS Miền Nam · 0đ · 6 cảm xúc gốc (AI tự phân sắc thái, không dùng tag [...])', cls: 'text-emerald-300/90', isGemini: false };
+      }
+      if (id.startsWith('vieneu_')) {
+        return { text: '🎭 VieNeu-TTS Miền Nam · 48kHz · 0đ · Có cảm xúc [cười]/[thở dài]', cls: 'text-cyan-300/90', isGemini: false };
+      }
       if (id.startsWith('f5_')) {
-        return { text: '🎭 VieNeu-TTS GPU · 0đ · Có cảm xúc [cười]/[thở dài] (theo giọng mẫu gốc)', cls: 'text-cyan-300/90', isGemini: false };
+        const exprMode = document.getElementById('auto-expressive-voice-mode')?.value || 'off';
+        if (exprMode === 'vieneu') {
+          return { text: '🎭 VieNeu-TTS Clone · 0đ · Có tag [cười]/[thở dài] (thiên phát âm Bắc)', cls: 'text-cyan-300/90', isGemini: false };
+        }
+        return { text: '🎙️ F5-TTS Clone · 0đ · Giữ đúng khẩu âm giọng mẫu (Miền Nam/Trung/Bắc)', cls: 'text-emerald-300/90', isGemini: false };
       }
       if (id.startsWith('edge_')) {
         return { text: '☁️ Edge-TTS · 0đ · Đọc chuẩn, không có hiệu ứng cười/cảm xúc', cls: 'text-zinc-400', isGemini: false };
@@ -12685,7 +12701,7 @@
           dialogue_persona: basePayload.dialogue_persona,
           dialogue_guests: basePayload.dialogue_guests,
           dialogue_cast_balance: basePayload.dialogue_cast_balance || 'hosts_guests',
-          expressive_voice_mode: 'vieneu',
+          expressive_voice_mode: basePayload.expressive_voice_mode || 'off',
           speaker_a_name: basePayload.speaker_a_name,
           speaker_b_name: basePayload.speaker_b_name,
           speaker_a_personality: basePayload.speaker_a_personality,
@@ -13518,7 +13534,7 @@
         reaction_sticker_files: typeof getSelectedReactionStickerFiles === 'function' ? getSelectedReactionStickerFiles() : [],
         voice_accent: document.getElementById('auto-voice-accent')?.value || 'south',
         raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
-        expressive_voice_mode: 'vieneu',
+        expressive_voice_mode: document.getElementById('auto-expressive-voice-mode')?.value || 'off',
         sticker_style: document.getElementById('auto-sticker-style')?.value || 'ai_director_rich',
         visual_theme: document.getElementById('auto-badge-theme')?.value || 'auto',
         bgm_track: document.getElementById('auto-bgm-track')?.value || 'auto_ai',
@@ -13713,7 +13729,7 @@
       setVal('auto-voice-accent', cfg.voice_accent || 'south');
       if (typeof syncReactionStickerPickerUi === 'function') syncReactionStickerPickerUi();
       setVal('auto-raw-speech-pops', cfg.raw_speech_pops || 'auto');
-      setVal('auto-expressive-voice-mode', 'vieneu');
+      setVal('auto-expressive-voice-mode', cfg.expressive_voice_mode || 'off');
       setVal('auto-sticker-style', cfg.sticker_style || 'ai_director_rich');
       setVal('auto-badge-theme', cfg.visual_theme || 'auto');
       setVal('auto-bgm-track', cfg.bgm_track || 'auto_ai');
@@ -13807,7 +13823,6 @@
       setAndFire('auto-raw-speech-pops', 'rich');
       setAndFire('auto-sfx-level', 'auto');
       setAndFire('auto-speaker-badge-style', 'auto_mix');
-      setAndFire('auto-expressive-voice-mode', 'vieneu');
       setAndFire('chk-enable-extra-overlays', true, true);
       setAndFire('chk-longform-motion-zoom', false, true);
       setAndFire('chk-overview-enabled', true, true);
@@ -15144,6 +15159,7 @@
           ['sticker_reactions', 'auto-sticker-reactions'],
           ['voice_accent', 'auto-voice-accent'],
           ['secondary_voice_accent', 'auto-secondary-voice-accent'],
+          ['expressive_voice_mode', 'auto-expressive-voice-mode'],
           ['raw_speech_pops', 'auto-raw-speech-pops'],
           ['speaker_a_sticker', 'auto-speaker-a-sticker'],
           ['speaker_b_sticker', 'auto-speaker-b-sticker'],
@@ -15188,7 +15204,7 @@
         if (cfg.content_vibe && typeof renderMultiVibeChips === 'function') {
           renderMultiVibeChips();
         }
-        setVal('auto-expressive-voice-mode', 'vieneu');
+        setVal('auto-expressive-voice-mode', cfg.expressive_voice_mode || 'off');
         updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
         updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), cfg.speaker_b_sticker || '');
         syncPersonalityPresetSelect(document.getElementById('preset-personality-a'), document.getElementById('auto-speaker-a-personality')?.value || '');
@@ -15661,7 +15677,7 @@
         voice_accent: document.getElementById('auto-voice-accent')?.value || 'south',
         secondary_voice_accent: document.getElementById('auto-secondary-voice-accent')?.value || '',
         raw_speech_pops: document.getElementById('auto-raw-speech-pops')?.value || 'auto',
-        expressive_voice_mode: 'vieneu',
+        expressive_voice_mode: document.getElementById('auto-expressive-voice-mode')?.value || 'off',
         sticker_style,
         mute_voice,
         hide_subtitles,
@@ -20460,8 +20476,8 @@
           ? '✨ Trang trí · ' + ({off: 'Nhẹ', normal: 'Vừa', rich: 'Nhiều'}[m.sticker_density] || m.sticker_density)
           : `✨ Sticker trang trí: ${m.sticker_density}${m.stickers_count !== undefined ? ` (${m.stickers_count} cái)` : ''}`) : '',
         Number.isInteger(m.speaker_pop_count) ? `🎙️ Điểm nhấn nhân vật: ${m.speaker_pop_count}` : '',
-        m.expressive_voice_mode === 'vieneu' ? '🎭 Giọng cảm xúc: VieNeu-TTS' : '',
-        (m.voice_engine_counts && typeof m.voice_engine_counts === 'object') ? `🔊 Engine: Gemini ${m.voice_engine_counts.gemini || 0} · VieNeu ${m.voice_engine_counts.vieneu || 0} · F5 ${m.voice_engine_counts.f5 || 0} · Edge ${m.voice_engine_counts.edge || 0}` : '',
+        m.expressive_voice_mode === 'vieneu' ? '🎭 Giọng mẫu: VieNeu-TTS' : (m.expressive_voice_mode === 'off' ? '🎙️ Giọng mẫu: F5-TTS' : ''),
+        (m.voice_engine_counts && typeof m.voice_engine_counts === 'object') ? `🔊 Engine: Gemini ${m.voice_engine_counts.gemini || 0} · VietVoice ${m.voice_engine_counts.vietvoice || 0} · VieNeu ${m.voice_engine_counts.vieneu || 0} · F5 ${m.voice_engine_counts.f5 || 0} · Edge ${m.voice_engine_counts.edge || 0}` : '',
         Number(m.director_stickers_count || 0) > 0 ? `🎬 Sticker AI Lottie: ${m.director_stickers_count}` : '',
         Number(m.director_pops_count || 0) > 0 ? `⚡ Chữ bay Kinetic: ${m.director_pops_count}` : '',
         Number(m.creative_fx_count || 0) > 0 ? `✨ FX sáng tạo (Chat/Meter/Giờ): ${m.creative_fx_count}` : '',
