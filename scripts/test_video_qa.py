@@ -458,6 +458,161 @@ class TestVideoQA(unittest.TestCase):
                 self.assertEqual(cs_resp.media_type, "image/jpeg")
                 self.assertTrue(Path(cs_resp.path).is_file())
 
+    def test_gate2_vieneu_clone_no_false_positive_and_gate3_aggregate_and_gate5_parse_warn(self) -> None:
+        # 1) Intentional f5_tts + expressive_voice_mode='vieneu' -> actual_engine='vieneu_clone' MUST NOT BLOCK
+        tel_vieneu_clone = {
+            "fallback_counts": {"gemini_to_edge": 0, "vieneu_to_f5": 0, "vietvoice_to_edge": 0, "vieneu_to_edge": 0},
+            "voice_engine_counts": {"vieneu": 3},
+            "line_records": [
+                {"chapter": 1, "line": 1, "speaker": "A", "emotion": "neutral", "requested_engine": "f5_tts", "actual_engine": "vieneu_clone", "actual_voice_id": "f5_clone_default", "f0_hz": 185.0},
+                {"chapter": 1, "line": 2, "speaker": "A", "emotion": "neutral", "requested_engine": "f5_tts", "actual_engine": "vieneu_clone", "actual_voice_id": "f5_clone_default", "f0_hz": 188.0},
+                {"chapter": 1, "line": 3, "speaker": "A", "emotion": "neutral", "requested_engine": "f5_tts", "actual_engine": "f5_tts", "actual_voice_id": "f5_clone_default", "f0_hz": 184.0},
+            ],
+        }
+        g2_clone = video_qa.evaluate_gate2_voice(tel_vieneu_clone, speaker_voices={"A": "f5_clone_default"})
+        self.assertEqual(g2_clone["status"], "PASS", msg=f"Unexpected issues: {g2_clone['issues']}")
+
+        # 2) Gate 3 aggregate check: 10 short clips with 8 face frames each, 100% Gaussian blur fallback -> MUST BLOCK
+        short_segs = [
+            {
+                "clip_id": f"seg_{i:04d}:clip_{i}.mp4",
+                "total_frames": 90,
+                "fps": 30.0,
+                "face_detected_frames": 8,
+                "ai_face_3d_requested_frames": 8,
+                "ai_face_3d_success_frames": 0,
+                "gaussian_fallback_frames": 8,
+                "flicker_transitions": 0,
+                "max_blur_streak_frames": 8,
+                "max_blur_streak_sec": 0.27,
+                "timeline_start": float(i * 3.0),
+            }
+            for i in range(10)
+        ]
+        g3_agg = video_qa.evaluate_gate3_privacy(short_segs, face_blur_enabled=True, face_blur_style="ai_face_3d")
+        self.assertEqual(g3_agg["status"], "BLOCK")
+        self.assertAlmostEqual(g3_agg["metrics"]["blur_ratio_on_face_frames"], 1.0, places=4)
+        self.assertIn("PRIVACY_BLUR_RATIO_HIGH", {i["code"] for i in g3_agg["issues"]})
+
+        # 3) Gate 5 malformed non-JSON LLM output MUST WARN (CRITIC_PARSE_ERROR), NEVER silently PASS
+        g5, cmeta = video_qa.evaluate_gate5_critic(
+            {"video_name": "demo.mp4", "gates_summary": {}},
+            local_only=True,
+            run_critic=True,
+            ai_caller=lambda prompt, images=(), local_only=False: {
+                "provider": "codex_cli",
+                "model": "test",
+                "response": "Xin lỗi, tôi thấy phụ đề hơi lệch nhưng không xuất JSON được.",
+            },
+        )
+        self.assertEqual(g5["status"], "WARN")
+        self.assertEqual(cmeta["verdict"], "WARN")
+        self.assertEqual(g5["issues"][0]["code"], "CRITIC_PARSE_ERROR")
+        self.assertEqual(cmeta["raw_error"], "JSON parse failed")
+
+    def test_readonly_get_no_mkdir_defaults_persistence_and_invalid_gate_mode_sanitized(self) -> None:
+        import app as webapp_app
+
+        # Invalid qa_gate_mode in project_configs MUST be sanitized to stop_on_blocker
+        bad_req = webapp_app.OneClickPipelineReq(
+            pipeline_category="long_vlog",
+            project_ids=["p1"],
+            project_configs={"p1": {"qa_gate_mode": "not_a_real_mode", "qa_local_only": True}},
+        )
+        resolved = webapp_app._req_for_project(bad_req, "p1", False)
+        self.assertEqual(resolved.qa_gate_mode, "stop_on_blocker")
+        self.assertTrue(resolved.qa_local_only)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            defaults_p = root / "pipeline_defaults.json"
+            proj = root / "p_ro"
+            (proj / "05_output").mkdir(parents=True, exist_ok=True)
+            mp4 = proj / "05_output" / "VLOG_ro.mp4"
+            mp4.write_bytes(b"\x00" * 2048)
+
+            # Pipeline defaults MUST persist qa_gate_mode & qa_local_only
+            with mock.patch.object(webapp_app, "FILE_GLOBAL_PIPELINE_DEFAULTS", defaults_p):
+                save_res = webapp_app.api_save_pipeline_defaults(
+                    {"qa_gate_mode": "warn_only", "qa_local_only": True, "pipeline_category": "long_vlog"}
+                )
+                self.assertEqual(save_res["defaults"]["qa_gate_mode"], "warn_only")
+                self.assertTrue(save_res["defaults"]["qa_local_only"])
+                loaded = webapp_app.api_get_pipeline_defaults()["defaults"]
+                self.assertEqual(loaded["qa_gate_mode"], "warn_only")
+                self.assertTrue(loaded["qa_local_only"])
+
+            # Read-only GET /api/outputs/ai-review MUST NOT create _qa_reports/ directory on disk
+            with mock.patch.object(webapp_app, "_series_project_path", return_value=proj):
+                get_res = webapp_app.api_get_output_ai_review(project_id="p_ro", name=mp4.name)
+                self.assertFalse(get_res["exists"])
+                self.assertFalse((proj / "04_workspace" / "_qa_reports").exists())
+
+    def test_longform_gemini_block_fallback_to_edge_propagates_to_gate2(self) -> None:
+        import longform_vlog as lf
+        import soundfile as sf
+        import voice_engine as ve
+
+        sr = 24000
+        t = np.arange(int(sr * 1.0), dtype=np.float32) / float(sr)
+        fake_wav_pcm = (0.3 * np.sin(2.0 * math.pi * 200.0 * t)).astype(np.float32)
+
+        def _fake_edge(text, out_wav, *args, **kwargs):
+            sf.write(str(out_wav), fake_wav_pcm, sr)
+            return True
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            out_wav = root / "voice.wav"
+            out_srt = root / "voice.srt"
+            plan = {
+                "target_duration_sec": 12.0,
+                "chapters": [{"index": 1, "start_sec": 0.0, "end_sec": 12.0}],
+                "segments": [],
+            }
+            chapter_script = {
+                "video_title": "Test Gemini Fallback",
+                "chapters": [
+                    {
+                        "index": 1,
+                        "narration_blocks": [
+                            {"speaker": "A", "emotion": "neutral", "text": "Hôm nay trời đẹp quá trời luôn nè mọi người ơi."},
+                        ],
+                    }
+                ],
+            }
+            with (
+                mock.patch.object(ve, "synth_gemini_tts_wav", return_value=False),
+                mock.patch.object(ve, "synth_gemini_tts_batch_wav", return_value=None, create=True),
+                mock.patch.object(ve, "is_gemini_tts_all_rpd_exhausted", return_value=True),
+                mock.patch.object(lf, "_synth_edge_tts_wav", side_effect=_fake_edge),
+            ):
+                voice_res = lf.build_longform_voice_and_srt(
+                    chapter_script=chapter_script,
+                    plan=plan,
+                    out_wav_path=out_wav,
+                    out_srt_path=out_srt,
+                    voice_preset="gemini_kore_nu_lanh",
+                    sentence_cache={},
+                )
+            # Consumer check: line_records MUST record actual_engine='edge_tts' and rpd_exhausted=True
+            lrecs = voice_res.get("line_records") or []
+            self.assertEqual(len(lrecs), 1)
+            self.assertEqual(lrecs[0]["requested_engine"], "gemini_tts")
+            self.assertEqual(lrecs[0]["actual_engine"], "edge_tts")
+            self.assertTrue(lrecs[0]["rpd_exhausted"])
+            self.assertEqual(lrecs[0]["chapter"], 1)
+            self.assertEqual(lrecs[0]["line"], 1)
+
+            # End-to-end through Gate 2 consumer
+            g2 = video_qa.evaluate_gate2_voice(voice_res, speaker_voices={"A": "gemini_kore_nu_lanh"})
+            self.assertEqual(g2["status"], "BLOCK")
+            self.assertTrue(g2["metrics"]["rpd_exhausted"])
+            fb_iss = next(i for i in g2["issues"] if i["code"] == "TTS_FALLBACK_EDGE")
+            self.assertEqual(fb_iss["target_ref"]["chapter"], 1)
+            self.assertEqual(fb_iss["target_ref"]["line"], 1)
+            self.assertEqual(fb_iss["retry_action"], "manual_review")
+
 
 if __name__ == "__main__":
     unittest.main()

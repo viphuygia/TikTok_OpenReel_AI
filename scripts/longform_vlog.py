@@ -7500,7 +7500,39 @@ def build_longform_voice_and_srt(
     _voice_engine_counts: dict[str, int] = {"vieneu": 0, "vietvoice": 0, "f5": 0, "edge": 0, "gemini": 0, "piper": 0}
     _fallback_counts: dict[str, int] = {"gemini_to_edge": 0, "vieneu_to_f5": 0, "vietvoice_to_edge": 0, "vieneu_to_edge": 0}
     _last_synth_meta: dict[str, Any] = {}
+    _sentence_meta_cache: dict[Any, dict[str, Any]] = {}
     _voice_line_records: list[dict[str, Any]] = []
+
+    def _default_slot_synth_meta(slot_i: int) -> dict[str, Any]:
+        sc = slot_cfgs[slot_i if 0 <= slot_i < len(slot_cfgs) else 0]
+        eng = str(sc.get("engine") or "")
+        pr = sc.get("preset") or {}
+        if eng == "gemini_tts":
+            vid = f"gemini:{pr.get('gemini_voice') or 'Kore'}"
+        elif eng == "edge_tts":
+            vid = f"edge:{pr.get('edge_voice') or 'vi-VN-HoaiMyNeural'}"
+        elif eng == "vieneu_preset":
+            vid = f"vieneu:{pr.get('vieneu_voice') or 'Adam'}"
+        elif eng == "vietvoice_tts":
+            vid = str(pr.get("vietvoice_sample_file") or pr.get("id") or "vietvoice")
+        else:
+            vid = str(pr.get("id") or eng)
+        return {"requested_engine": eng, "actual_engine": eng, "actual_voice_id": vid, "rpd_exhausted": False}
+
+    def _merge_block_synth_meta(metas: list[dict[str, Any]], slot_i: int) -> dict[str, Any]:
+        valid = [m for m in metas if isinstance(m, dict) and (m.get("actual_engine") or m.get("requested_engine"))]
+        if not valid:
+            return _default_slot_synth_meta(slot_i)
+        # Preserve any fallback or RPD-exhausted sentence inside a multi-sentence block so Gate 2 never misses it
+        for m in valid:
+            if m.get("rpd_exhausted"):
+                return dict(m)
+        for m in valid:
+            re_m = str(m.get("requested_engine") or "")
+            ae_m = str(m.get("actual_engine") or "")
+            if re_m and ae_m and re_m != ae_m and not (re_m == "f5_tts" and ae_m == "vieneu_clone"):
+                return dict(m)
+        return dict(valid[-1])
     _VIENEU_EMOTION_PARAMS: dict[str, tuple[float, float]] = (
         {
             "chill": (0.62, -0.6),
@@ -8071,6 +8103,8 @@ def build_longform_voice_and_srt(
             return False
         fb_pair = _ensure_f5_model_and_ref(s_cfg["hybrid_f5_ref"])
         if fb_pair is not None and _run_f5_infer(sent_txt, out_w, fb_pair[0], fb_pair[1], s_f5_speed, seed_val=seed_val):
+            _last_synth_meta.clear()
+            _last_synth_meta.update({"requested_engine": s_engine, "actual_engine": "f5_tts", "actual_voice_id": str(s_preset.get("id") or "f5_fallback"), "rpd_exhausted": False})
             return True
         p_fb = _ensure_piper_for_slot(s_cfg)
         if p_fb is not None:
@@ -8085,12 +8119,17 @@ def build_longform_voice_and_srt(
                 )
                 tmp_raw.unlink(missing_ok=True)
                 if out_w.exists() and out_w.stat().st_size > 800:
+                    _last_synth_meta.clear()
+                    _last_synth_meta.update({"requested_engine": s_engine, "actual_engine": "piper_tts", "actual_voice_id": str(s_preset.get("id") or "piper_fallback"), "rpd_exhausted": False})
                     return True
             except Exception:
                 pass
         if slot_idx != 0 and not guests:
             print(f"[LongForm Dual-Voice Fallback] Giọng phụ (slot {slot_idx}) lỗi mọi engine -> fallback về giọng chính (slot 0) để không mất câu thoại & phụ đề.")
-            return _synth_one_sentence(sent_txt, out_w, slot_idx=0, seed_val=seed_val, emotion=emotion, delivery=delivery)
+            ok_fb0 = _synth_one_sentence(sent_txt, out_w, slot_idx=0, seed_val=seed_val, emotion=emotion, delivery=delivery)
+            if ok_fb0 and _last_synth_meta:
+                _last_synth_meta["requested_engine"] = s_engine
+            return ok_fb0
         return False
 
     # Pass 1: Synthesize all blocks sentence-by-sentence with 0.85s natural breathing pauses
@@ -8436,6 +8475,7 @@ def build_longform_voice_and_srt(
                 sent_pcms: list[np.ndarray] = []
                 sent_disp: list[str] = []
                 sent_tags_list: list[list[str]] = []
+                sent_metas: list[dict[str, Any]] = []
                 spoken_emotion = blk_emotion
 
                 # v117.1 Option A + B fast path for Gemini TTS: whole-block synthesis (or pre-sliced batch hit)
@@ -8451,10 +8491,14 @@ def build_longform_voice_and_srt(
                         seed_v = 42 + ((ch_idx * 31 + bi * 13) % 900)
                         b_pcm_raw = gemini_batch_pcm.pop((ch_idx, bi), None)
                         p_sr = sr
+                        g_ckey = (use_slot, g_emo, g_del, _eff_expr_mode, g_speak)
+                        _g_blk_meta: dict[str, Any] = _default_slot_synth_meta(use_slot)
                         if b_pcm_raw is None:
-                            g_ckey = (use_slot, g_emo, g_del, _eff_expr_mode, g_speak)
                             b_pcm_raw = sentence_cache.get(g_ckey) if sentence_cache is not None else None
-                            if b_pcm_raw is None:
+                            if b_pcm_raw is not None:
+                                _g_blk_meta = dict(_sentence_meta_cache.get(g_ckey) or _g_blk_meta)
+                            else:
+                                _last_synth_meta.clear()
                                 ok_blk = _synth_one_sentence(
                                     g_speak, g_wav, slot_idx=use_slot, seed_val=seed_v,
                                     emotion=g_emo, delivery=g_del, spoken_emo_txt=g_speak_emo,
@@ -8464,6 +8508,8 @@ def build_longform_voice_and_srt(
                                     pcm_r, p_sr_r = sf.read(str(g_wav), dtype="float32")
                                     p_sr = int(p_sr_r)
                                     b_pcm_raw = _trim_pcm_silence(np.asarray(pcm_r, dtype=np.float32).reshape(-1), p_sr)
+                                    if _last_synth_meta:
+                                        _g_blk_meta = dict(_last_synth_meta)
                         if b_pcm_raw is not None and len(b_pcm_raw) >= 300:
                             pcm_1d = np.asarray(b_pcm_raw, dtype=np.float32).reshape(-1)
                             _spk_pers_cur = str(slot_cfgs[use_slot].get("personality") or blk.get("personality") or "").lower()
@@ -8512,7 +8558,8 @@ def build_longform_voice_and_srt(
                             if preset_2 is not None:
                                 pcm_1d = _match_voice_rms(pcm_1d)
                             if sentence_cache is not None:
-                                sentence_cache[(use_slot, g_emo, g_del, _eff_expr_mode, g_speak)] = pcm_1d
+                                sentence_cache[g_ckey] = pcm_1d
+                                _sentence_meta_cache[g_ckey] = dict(_g_blk_meta)
                             blk_dur = len(pcm_1d) / float(sr)
                             s_meta = g_meta["sent_meta"]
                             ch_lens = [max(1, len(re.sub(r"\s+", "", m[1]))) for m in s_meta]
@@ -8549,12 +8596,7 @@ def build_longform_voice_and_srt(
                                     "duration": blk_dur,
                                     "sent_offsets": g_sent_offsets,
                                     "sent_sfx": g_sent_sfx,
-                                    "synth_meta": {
-                                        "requested_engine": "gemini_tts",
-                                        "actual_engine": "gemini_tts",
-                                        "actual_voice_id": f"gemini:{slot_cfgs[use_slot]['preset'].get('gemini_voice') or 'Kore'}",
-                                        "rpd_exhausted": False,
-                                    },
+                                    "synth_meta": dict(_g_blk_meta),
                                 }
                             )
                             continue
@@ -8614,7 +8656,11 @@ def build_longform_voice_and_srt(
                             _vieneu_auto_tag_countdown -= 1
                     cache_key = (use_slot, sentence_emotion, sentence_delivery, _eff_expr_mode, _slot_eng, s_speak_emo if _slot_uses_emo_tags else s_speak)
                     pcm_1d = sentence_cache.get(cache_key) if sentence_cache is not None else None
-                    if pcm_1d is None:
+                    cur_sent_meta: dict[str, Any]
+                    if pcm_1d is not None:
+                        cur_sent_meta = dict(_sentence_meta_cache.get(cache_key) or _default_slot_synth_meta(use_slot))
+                    else:
+                        _last_synth_meta.clear()
                         ok_s = _synth_one_sentence(
                             s_speak, s_wav, slot_idx=use_slot, seed_val=seed_v,
                             emotion=sentence_emotion, delivery=sentence_delivery,
@@ -8623,6 +8669,7 @@ def build_longform_voice_and_srt(
                         _check_voice_cancel()
                         if not ok_s:
                             continue
+                        cur_sent_meta = dict(_last_synth_meta) if _last_synth_meta else _default_slot_synth_meta(use_slot)
                         pcm, p_sr = sf.read(str(s_wav), dtype="float32")
                         pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
                         if len(pcm_1d) >= 300:
@@ -8679,10 +8726,12 @@ def build_longform_voice_and_srt(
                                 pcm_1d = _match_voice_rms(pcm_1d)
                             if sentence_cache is not None:
                                 sentence_cache[cache_key] = pcm_1d
+                                _sentence_meta_cache[cache_key] = dict(cur_sent_meta)
                     if len(pcm_1d) >= 300:
                         sent_pcms.append(pcm_1d)
                         sent_disp.append(s_disp)
                         sent_tags_list.append(s_tags)
+                        sent_metas.append(cur_sent_meta)
                 if not sent_pcms:
                     continue
 
@@ -8712,13 +8761,7 @@ def build_longform_voice_and_srt(
                     cur_offset += sdur
 
                 blk_pcm = np.concatenate(joined_parts)
-                _blk_s_cfg = slot_cfgs[use_slot if 0 <= use_slot < len(slot_cfgs) else 0]
-                _blk_s_meta = dict(_last_synth_meta) if _last_synth_meta else {
-                    "requested_engine": str(_blk_s_cfg.get("engine") or ""),
-                    "actual_engine": str(_blk_s_cfg.get("engine") or ""),
-                    "actual_voice_id": str((_blk_s_cfg.get("preset") or {}).get("id") or ""),
-                    "rpd_exhausted": False,
-                }
+                _blk_s_meta = _merge_block_synth_meta(sent_metas, use_slot)
                 synthesized_blocks.append(
                     {
                         "chapter_index": ch_idx,
@@ -8764,8 +8807,10 @@ def build_longform_voice_and_srt(
             if not t_speak:
                 continue
             t_wav = tmp_p / f"teaser_{t_ch_idx}.wav"
+            _last_synth_meta.clear()
             if not _synth_one_sentence(t_speak, t_wav, slot_idx=0, seed_val=42 + t_ch_idx, spoken_emo_txt=t_speak_emo):
                 continue
+            _teaser_s_meta = dict(_last_synth_meta) if _last_synth_meta else _default_slot_synth_meta(0)
             pcm, p_sr = sf.read(str(t_wav), dtype="float32")
             pcm_1d = _trim_pcm_silence(np.asarray(pcm, dtype=np.float32).reshape(-1), int(p_sr))
             if len(pcm_1d) >= 300:
@@ -8803,6 +8848,7 @@ def build_longform_voice_and_srt(
                         "duration": tdur,
                         "sent_offsets": [(0.0, tdur, t_disp)],
                         "sent_sfx": [list(t_tags)],
+                        "synth_meta": _teaser_s_meta,
                     }
                 )
 
@@ -15629,8 +15675,19 @@ def render_longform_ffmpeg_vlog(
             if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeError("PIPELINE_CANCELLED")
             seg_final = seg_dir / f"seg_{idx:04d}.mkv"
+            seg_priv_meta_p = seg_dir / f"seg_{idx:04d}.priv.json"
             if seg_cache_dir is not None and seg_final.exists() and seg_final.stat().st_size > 4096:
+                cached_priv = None
+                if seg_priv_meta_p.is_file():
+                    try:
+                        loaded_pm = json.loads(seg_priv_meta_p.read_text(encoding="utf-8"))
+                        if isinstance(loaded_pm, dict):
+                            cached_priv = loaded_pm
+                    except Exception:
+                        cached_priv = None
                 with prog_lock:
+                    if cached_priv is not None:
+                        privacy_segments_telemetry.append(cached_priv)
                     cached_segments += 1
                     if progress_cb:
                         done_count += 1
@@ -15907,6 +15964,11 @@ def render_longform_ffmpeg_vlog(
                     if seg_priv_stats:
                         seg_priv_stats["clip_id"] = f"seg_{idx:04d}:{src_p.name}"
                         seg_priv_stats["timeline_start"] = round(float(seg_tl_st), 2)
+                        if seg_cache_dir is not None:
+                            try:
+                                seg_priv_meta_p.write_text(json.dumps(seg_priv_stats, ensure_ascii=False), encoding="utf-8")
+                            except Exception:
+                                pass
                         with prog_lock:
                             privacy_segments_telemetry.append(seg_priv_stats)
                     if idx % 10 == 0:

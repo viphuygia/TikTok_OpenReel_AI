@@ -151,9 +151,10 @@ def find_media_binary(name: str) -> str | None:
     return None
 
 
-def qa_reports_dir(project_root: Path) -> Path:
+def qa_reports_dir(project_root: Path, *, create: bool = False) -> Path:
     d = Path(project_root) / "04_workspace" / "_qa_reports"
-    d.mkdir(parents=True, exist_ok=True)
+    if create:
+        d.mkdir(parents=True, exist_ok=True)
     return d
 
 
@@ -164,11 +165,11 @@ def _safe_stem(name_or_stem: str) -> str:
 
 
 def qa_report_path_for(project_root: Path, video_name_or_stem: str) -> Path:
-    return qa_reports_dir(project_root) / f"{_safe_stem(video_name_or_stem)}.qa_report.json"
+    return qa_reports_dir(project_root, create=False) / f"{_safe_stem(video_name_or_stem)}.qa_report.json"
 
 
 def contact_sheet_path_for(project_root: Path, video_name_or_stem: str) -> Path:
-    return qa_reports_dir(project_root) / f"{_safe_stem(video_name_or_stem)}_contact_sheet.jpg"
+    return qa_reports_dir(project_root, create=False) / f"{_safe_stem(video_name_or_stem)}_contact_sheet.jpg"
 
 
 def compute_qa_input_hash(
@@ -736,18 +737,20 @@ def evaluate_gate2_voice(
         ch_i = rec.get("chapter")
         ln_i = rec.get("line")
         ts_i = rec.get("start_sec")
+        # Intentional VieNeu expressive clone of the exact same F5 reference WAV shares the speaker's clone family
+        is_intentional_clone_expr = (req_e == "f5_tts" and act_e == "vieneu_clone")
         if act_e:
-            per_spk_engines.setdefault(spk, set()).add(act_e)
+            id_eng = "f5_tts" if (act_e == "vieneu_clone" and req_e == "f5_tts") else act_e
+            per_spk_engines.setdefault(spk, set()).add(id_eng)
         if act_v:
             per_spk_voices.setdefault(spk, set()).add(act_v)
         if rec.get("rpd_exhausted"):
             detected_rpd = True
-        if req_e and act_e and req_e != act_e:
+        if req_e and act_e and req_e != act_e and not is_intentional_clone_expr:
             # Avoid duplicate blocker if aggregate fallback already flagged the exact same transition
             already_agg = (
                 (req_e == "gemini_tts" and act_e == "edge_tts" and fb_g2e > 0)
                 or (req_e in ("vietvoice_tts", "vieneu_preset") and act_e == "edge_tts" and (fb_vv2e + fb_vn2e) > 0)
-                or (req_e == "f5_tts" and act_e == "f5_tts")
             )
             if not already_agg:
                 issues.append(
@@ -1196,6 +1199,64 @@ def evaluate_gate3_privacy(
         if total_face_frames > 0
         else 0.0
     )
+
+    # Aggregate checks catch systemic fallback/flicker spread across many short clips (<10 face frames each)
+    if total_3d_req_frames > 0 and total_face_frames >= 10:
+        has_seg_blur_block = any(i.get("code") == "PRIVACY_BLUR_RATIO_HIGH" for i in issues)
+        if not has_seg_blur_block and agg_blur_ratio > 0.35:
+            first_fb_seg = next(
+                (s for s in segments if int(s.get("gaussian_fallback_frames") or 0) > 0),
+                segments[0] if segments else {},
+            )
+            issues.append(
+                make_issue(
+                    "G3_AGG_BLUR_RATIO_HIGH",
+                    "GATE_3_PRIVACY",
+                    "BLOCK",
+                    "PRIVACY_BLUR_RATIO_HIGH",
+                    (
+                        f"Tổng thể video bị rơi về làm mờ Gaussian {agg_blur_ratio * 100:.1f}% "
+                        f"trên tổng {total_face_frames} frame có mặt ({total_gauss_fb_frames}/{total_face_frames}) khi dùng ai_face_3d."
+                    ),
+                    timestamp_sec=first_fb_seg.get("timeline_start") if isinstance(first_fb_seg, dict) else None,
+                    target_ref=make_target_ref(
+                        clip_id=str(first_fb_seg.get("clip_id") or first_fb_seg.get("source") or "")
+                        if isinstance(first_fb_seg, dict)
+                        else None
+                    ),
+                    retry_action="rerender_segment",
+                    details={
+                        "gaussian_fallback_frames": total_gauss_fb_frames,
+                        "face_detected_frames": total_face_frames,
+                        "total_video_frames": total_video_frames,
+                        "blur_ratio_on_face_frames": agg_blur_ratio,
+                        "aggregate": True,
+                    },
+                )
+            )
+        has_seg_flicker_block = any(i.get("code") == "PRIVACY_FLICKER_HIGH" for i in issues)
+        agg_flicker_rate = total_flickers / float(max(1, total_3d_req_frames))
+        if not has_seg_flicker_block and total_flickers >= 8 and agg_flicker_rate >= 0.12:
+            issues.append(
+                make_issue(
+                    "G3_AGG_FLICKER_HIGH",
+                    "GATE_3_PRIVACY",
+                    "BLOCK",
+                    "PRIVACY_FLICKER_HIGH",
+                    (
+                        f"Tổng thể video bị nhấp nháy che mặt (ai_face_3d ↔ blur) "
+                        f"{total_flickers} lần trên {total_3d_req_frames} frame có mặt."
+                    ),
+                    target_ref=make_target_ref(),
+                    retry_action="rerender_segment",
+                    details={
+                        "flicker_transitions": total_flickers,
+                        "ai_face_3d_requested_frames": total_3d_req_frames,
+                        "flicker_rate": round(agg_flicker_rate, 4),
+                        "aggregate": True,
+                    },
+                )
+            )
 
     return _finalize_gate_result(
         "GATE_3_PRIVACY",
@@ -1913,18 +1974,42 @@ def evaluate_gate5_critic(
         )
 
     raw_text = str((raw_res or {}).get("response") or "")
-    parsed = _extract_json_object(raw_text) or {}
-    verdict = str(parsed.get("verdict") or "PASS").strip().upper()
-    if verdict not in ("PASS", "WARN", "BLOCK"):
+    parsed_raw = _extract_json_object(raw_text)
+    parse_failed = parsed_raw is None
+    parsed = parsed_raw if isinstance(parsed_raw, dict) else {}
+    if parse_failed:
         verdict = "WARN"
-    try:
-        score = max(0, min(100, int(round(float(parsed.get("score", 85 if verdict == "PASS" else 65))))))
-    except (TypeError, ValueError):
-        score = 85 if verdict == "PASS" else 65
-    summary = str(parsed.get("summary") or raw_text[:200] or "AI Critic đã hoàn tất đánh giá.").strip()
-    highlights = [str(x).strip() for x in (parsed.get("highlights") or []) if str(x).strip()][:6]
+        score = 60
+        summary = (
+            f"AI Critic trả về văn bản không đúng chuẩn JSON (cần kiểm tra thủ công): {raw_text[:180].strip()}"
+            if raw_text.strip()
+            else "AI Critic trả về phản hồi rỗng (không đúng chuẩn JSON)."
+        )
+        highlights = []
+    else:
+        verdict = str(parsed.get("verdict") or "WARN").strip().upper()
+        if verdict not in ("PASS", "WARN", "BLOCK"):
+            verdict = "WARN"
+        try:
+            score = max(0, min(100, int(round(float(parsed.get("score", 85 if verdict == "PASS" else 65))))))
+        except (TypeError, ValueError):
+            score = 85 if verdict == "PASS" else 65
+        summary = str(parsed.get("summary") or raw_text[:200] or "AI Critic đã hoàn tất đánh giá.").strip()
+        highlights = [str(x).strip() for x in (parsed.get("highlights") or []) if str(x).strip()][:6]
 
     issues: list[dict[str, Any]] = []
+    if parse_failed:
+        issues.append(
+            make_issue(
+                "G5_CRITIC_PARSE_ERROR",
+                "GATE_5_CRITIC",
+                "WARN",
+                "CRITIC_PARSE_ERROR",
+                summary,
+                retry_action="manual_review",
+                details={"source": "ai_critic", "raw_excerpt": raw_text[:300]},
+            )
+        )
     for idx_i, item in enumerate(parsed.get("issues") or []):
         if not isinstance(item, dict):
             continue
@@ -1964,7 +2049,7 @@ def evaluate_gate5_critic(
         "summary": summary,
         "highlights": highlights,
         "issues": issues,
-        "raw_error": "",
+        "raw_error": "JSON parse failed" if parse_failed else "",
         "rpd_exhausted": False,
     }
     gate_res = _finalize_gate_result(
@@ -2122,12 +2207,27 @@ def run_full_video_qa(
             if cached is not None:
                 return {**cached, "cache_hit": True}
 
+    eff_tts_engines: dict[str, str] = {}
+    for spk_k, vp_val in eff_spk_voices.items():
+        vp_low = str(vp_val or "").strip().lower()
+        if vp_low.startswith("vietvoice_"):
+            eff_tts_engines[spk_k] = "vietvoice_tts"
+        elif vp_low.startswith("gemini_"):
+            eff_tts_engines[spk_k] = "gemini_tts"
+        elif vp_low.startswith("vieneu_"):
+            eff_tts_engines[spk_k] = "vieneu_preset"
+        elif vp_low.startswith("edge_"):
+            eff_tts_engines[spk_k] = "edge_tts"
+        elif vp_low.startswith("f5_") or vp_low.startswith("voice_"):
+            eff_tts_engines[spk_k] = "f5_tts"
+
     g1 = evaluate_gate1_script(
         chapter_script,
         script_text=script_text or str(meta.get("script_text") or ""),
         banned_words=banned_words,
         dual_voice_mode=str(meta.get("dual_voice_mode") or ""),
         secondary_voice_preset=str(meta.get("secondary_voice_preset") or ""),
+        tts_engines=eff_tts_engines,
         target_duration_sec=float(meta.get("target_duration_sec") or 0.0),
         mute_voice=eff_mute or (chapter_script is None and not (script_text or meta.get("script_text"))),
     )

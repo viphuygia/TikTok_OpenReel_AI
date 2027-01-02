@@ -4939,6 +4939,7 @@
             <button type="button" data-hist-filter="all" onclick="setHistoryFilter('all')" class="px-3 py-1.5 rounded-xl bg-amber-600/30 border border-amber-400/60 text-amber-100 font-semibold">Tất cả (<span id="tab10-cnt-all">0</span>)</button>
             <button type="button" data-hist-filter="done" onclick="setHistoryFilter('done')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">✅ Hoàn tất (<span id="tab10-cnt-done">0</span>)</button>
             <button type="button" data-hist-filter="paused" onclick="setHistoryFilter('paused')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">⏸️ Dừng / Cúp điện (<span id="tab10-cnt-paused">0</span>)</button>
+            <button type="button" data-hist-filter="blocked" onclick="setHistoryFilter('blocked')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">🛑 Chặn QA (<span id="tab10-cnt-blocked">0</span>)</button>
             <button type="button" data-hist-filter="error" onclick="setHistoryFilter('error')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">❌ Lỗi (<span id="tab10-cnt-error">0</span>)</button>
             <button type="button" data-hist-filter="deleted" onclick="setHistoryFilter('deleted')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">🗑️ Đã xóa (<span id="tab10-cnt-deleted">0</span>)</button>
             <button type="button" data-hist-filter="queued" onclick="setHistoryFilter('queued')" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-300 hover:bg-zinc-800">📋 Chờ chạy (<span id="tab10-cnt-queued">0</span>)</button>
@@ -10470,7 +10471,8 @@
           </div>`;
           const rowsHtml = indexedHist.map(({ hItem, origIdx }) => {
             const isL = hItem.pipeline_category === 'long_vlog';
-            const stIcon = hItem.status === 'done' ? '✅' : (hItem.status === 'stopped' ? '⏹️' : '❌');
+            const isBlk = String(hItem.status || '').toUpperCase().startsWith('BLOCKED_AT_GATE_');
+            const stIcon = hItem.status === 'done' ? '✅' : (hItem.status === 'stopped' ? '⏹️' : (isBlk ? '🛑' : '❌'));
             const stCls = hItem.status === 'done'
               ? 'border-emerald-500/35 bg-emerald-950/25 text-emerald-200'
               : (hItem.status === 'stopped' ? 'border-amber-500/35 bg-amber-950/25 text-amber-200' : 'border-rose-500/35 bg-rose-950/25 text-rose-200');
@@ -20671,7 +20673,15 @@
 
     let _activeAiReviewCtx = null;
 
+    function _handleAiReviewModalKeydown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeAiReviewModal();
+      }
+    }
+
     function closeAiReviewModal() {
+      document.removeEventListener('keydown', _handleAiReviewModalKeydown);
       const modal = document.getElementById('ai-review-modal');
       if (modal) {
         modal.classList.add('hidden');
@@ -20854,6 +20864,8 @@
       if (modal) {
         modal.classList.remove('hidden');
         modal.classList.add('flex');
+        document.removeEventListener('keydown', _handleAiReviewModalKeydown);
+        document.addEventListener('keydown', _handleAiReviewModalKeydown);
       }
       try {
         const res = await api(`/api/outputs/ai-review?project_id=${encodeURIComponent(pid)}&name=${encodeURIComponent(name)}`);
@@ -21950,6 +21962,7 @@
         setTxt('tab10-cnt-all', c.all || 0);
         setTxt('tab10-cnt-done', c.done || 0);
         setTxt('tab10-cnt-paused', (c.stopped || 0) + (c.interrupted || 0));
+        setTxt('tab10-cnt-blocked', c.blocked || 0);
         setTxt('tab10-cnt-error', c.error || 0);
         setTxt('tab10-cnt-deleted', c.deleted || 0);
         setTxt('tab10-cnt-queued', (c.queued || 0) + (c.running || 0));
@@ -21976,7 +21989,7 @@
       const stages = {
         director: 'Chọn cảnh', script: 'Viết kịch bản', align: 'Căn lời theo hình',
         polish: 'Biên tập lời', fill: 'Bổ sung lời thoại', align_added: 'Kiểm tra lời mới',
-        seo: 'Tiêu đề và mô tả đăng', other: 'Xử lý AI khác',
+        seo: 'Tiêu đề và mô tả đăng', qa_critic: 'Đánh giá AI Critic', other: 'Xử lý AI khác',
       };
       const providers = {codex_cli: 'Codex CLI', agy_cli: 'Antigravity CLI', gemini_api: 'Gemini API'};
       const format = new Intl.NumberFormat('vi-VN');
@@ -22028,6 +22041,8 @@
         const st = String(item.status || '').toLowerCase();
         if (_tab10HistoryFilter === 'paused') {
           if (st !== 'stopped' && st !== 'interrupted') return false;
+        } else if (_tab10HistoryFilter === 'blocked') {
+          if (!st.startsWith('blocked_at_gate_')) return false;
         } else if (_tab10HistoryFilter === 'queued') {
           if (st !== 'queued' && st !== 'running') return false;
         } else if (_tab10HistoryFilter !== 'all' && st !== _tab10HistoryFilter) {
@@ -22095,7 +22110,7 @@
                 <span class="font-semibold text-zinc-100 truncate">${escapeHtml(item.project_name || item.project_id)}</span>
                 <span class="text-[10px] text-zinc-500 mono">${escapeHtml(item.updated_at || item.created_at || '')}</span>
               </div>
-              <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
                 ${resumeBtn}
                 <button type="button" onclick="openQueueJobEditModal('history', '${escapeHtml(item.log_id)}')" class="px-2.5 py-1 rounded-lg bg-indigo-600/35 hover:bg-indigo-600/55 border border-indigo-400/50 text-[11px] font-semibold text-indigo-100">✏️ Sửa &amp; Đưa vào hàng đợi</button>
                 <button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', false, false)" class="px-2.5 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">🔁 Đưa lại hàng đợi</button>

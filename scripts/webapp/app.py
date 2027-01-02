@@ -12852,10 +12852,14 @@ def _execute_longform_vlog_pipeline(
             import voice_engine as _ve_g1
 
             _g1_engs = {
-                "A": str(_ve_g1.resolve_voice_preset(str(getattr(req, "voice_preset", "") or "edge_hoaimy_koc")).get("engine") or ""),
+                "A": str(_ve_g1.resolve_voice_preset(str(getattr(req, "voice_preset", "") or "edge_hoaimy_koc")).get("tts_engine") or ""),
             }
             if str(getattr(req, "secondary_voice_preset", "") or "").strip():
-                _g1_engs["B"] = str(_ve_g1.resolve_voice_preset(str(req.secondary_voice_preset)).get("engine") or "")
+                _g1_engs["B"] = str(_ve_g1.resolve_voice_preset(str(req.secondary_voice_preset)).get("tts_engine") or "")
+            for _g1_idx, _g1_row in enumerate((getattr(req, "dialogue_guests", None) or [])[:2]):
+                _g1_vp = str((_g1_row.get("voice_preset") if isinstance(_g1_row, dict) else getattr(_g1_row, "voice_preset", "")) or "").strip()
+                if _g1_vp:
+                    _g1_engs["CD"[_g1_idx]] = str(_ve_g1.resolve_voice_preset(_g1_vp).get("tts_engine") or "")
             _g1_banned = load_global_banned_words()
             _g1_res = _vqa_g1.evaluate_gate1_script(
                 ch_script,
@@ -12953,6 +12957,7 @@ def _execute_longform_vlog_pipeline(
                         _write_config_json(ckpt_step3_path, _ck)
                         _update_pipeline(log_line="[Checkpoint] Reused narration and remixed sound effects.")
                     if (isinstance(_ck, dict) and isinstance(_ck.get("audio_cues"), dict)
+                            and (not _ck.get("qa_gate2_blocked") or _is_qa_gate_overridden(req, "GATE_2_VOICE"))
                             and _longform_checkpoint_matches(_ck.get("timeline_inputs"), timeline_signature, tr_next_pid)
                             and (_ck.get("voice_digest") == _longform_voice_digest(ch_script, voice_settings)
                                  or (legacy_voice_resume and _ckpt_resume_ok and
@@ -13191,6 +13196,40 @@ def _execute_longform_vlog_pipeline(
                 speaker_voices=_spk_voice_map,
                 rpd_exhausted=_g2_rpd,
             )
+            # Persist Step 3 checkpoint marked qa_gate2_blocked=True before raising so an urgent Override
+            # can jump straight to Step 4 without re-hitting 429 Gemini, while normal Retry still re-synths.
+            if (
+                str(_g2_res.get("status") or "").upper() == "BLOCK"
+                and str(getattr(req, "qa_gate_mode", "stop_on_blocker") or "stop_on_blocker").strip().lower() == "stop_on_blocker"
+                and not _is_qa_gate_overridden(req, "GATE_2_VOICE")
+                and not is_smoke_test
+                and not is_selective_draft
+                and proj_tts_wav.is_file()
+            ):
+                try:
+                    ckpt_step3_path.write_text(
+                        json.dumps(
+                            {
+                                "saved_at": time.time(),
+                                "qa_gate2_blocked": True,
+                                "timeline_inputs": timeline_signature,
+                                "voice_inputs": voice_signature,
+                                "sfx_recipe": voice_res.get("sfx_recipe"),
+                                "clean_voice_identity": _file_identity(clean_voice) if voice_res.get("sfx_recipe") else None,
+                                "clean_voice_digest": _longform_voice_digest(ch_script, legacy_voice_settings),
+                                "voice_digest": _longform_voice_digest(ch_script, voice_settings),
+                                "script_digest": _longform_voice_digest(ch_script, []),
+                                "audio_cues": voice_res.get("audio_cues"),
+                                "narration_coverage": voice_res.get("narration_coverage"),
+                                "narration_alignment": voice_res.get("narration_alignment"),
+                                "alignment_matches": (ch_script.get("narration_alignment") or {}).get("matches", []),
+                            },
+                            ensure_ascii=False,
+                        ),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
             _enforce_pipeline_qa_gate(
                 req,
                 _g2_res,
@@ -13199,7 +13238,7 @@ def _execute_longform_vlog_pipeline(
                 video_name=f"{str(project_id or ACTIVE_PROJECT_ID)}_stage2",
                 rpd_exhausted=_g2_rpd,
             )
-            if not _is_qa_gate_overridden(req, "GATE_2_VOICE") and str(getattr(req, "qa_gate_mode", "stop_on_blocker")) != "warn_only":
+            if not _is_qa_gate_overridden(req, "GATE_2_VOICE") and str(getattr(req, "qa_gate_mode", "stop_on_blocker") or "stop_on_blocker").strip().lower() not in ("warn_only", "off"):
                 _gate_errors = _check_longform_prerender_gate(
                     coverage, mute_voice=bool(req_mute_voice), speaker_voices=_spk_voice_map,
                 )
@@ -15438,11 +15477,14 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
             "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
             "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
-            "clip_audio_mode", "qa_gate_mode",
+            "clip_audio_mode",
         )
         for sf_k in str_fields:
             if sf_k in pc and pc[sf_k] is not None:
                 upd[sf_k] = str(pc[sf_k]).strip()
+        if "qa_gate_mode" in pc and pc["qa_gate_mode"] is not None:
+            _qm = str(pc["qa_gate_mode"]).strip().lower()
+            upd["qa_gate_mode"] = _qm if _qm in ("stop_on_blocker", "warn_only", "off") else "stop_on_blocker"
         bool_fields = (
             "auto_fit_duration", "close_duration", "keep_clip_audio", "auto_render_360p", "draft_skip_privacy", "preserve_longform_script",
             "pause_for_narration_review", "listen_before_render",
@@ -16920,6 +16962,7 @@ PIPELINE_DEFAULT_KEYS = (
     "insert_transition_default", "insert_transition_default_916",
     "insert_xfade_style", "insert_xfade_dur", "insert_title_on_opening",
     "short_content_mode", "longform_random_mode", "longform_random_count", "preserve_longform_script",
+    "qa_gate_mode", "qa_local_only",
 )
 
 
@@ -19309,7 +19352,7 @@ def api_get_output_qa_contact_sheet(project_id: str = Query(""), name: str = Que
         raise HTTPException(status_code=404, detail=f"Không tìm thấy Project `{pid}`.")
     safe_name = Path(name).name
     cs_p = _vqa.contact_sheet_path_for(p_root, safe_name).resolve()
-    qa_root = _vqa.qa_reports_dir(p_root).resolve()
+    qa_root = _vqa.qa_reports_dir(p_root, create=False).resolve()
     if not cs_p.is_relative_to(qa_root) or not cs_p.is_file():
         raise HTTPException(status_code=404, detail="Chưa có Contact Sheet cho video này.")
     return FileResponse(cs_p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=60"})

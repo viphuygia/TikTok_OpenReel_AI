@@ -3480,6 +3480,14 @@ def apply_face_privacy_to_clip(
         else {}
     )
     if not frame_boxes and not plate_frame_boxes:
+        if isinstance(stats_out, dict):
+            stats_out.update(
+                {
+                    "clip_id": clip_path.name,
+                    "total_frames": int(total_frames),
+                    "fps": round(float(fps), 3),
+                }
+            )
         return False
 
     # Pass 2: Apply face + plate ROI masking and stream to FFmpeg encoder preserving audio & bt709 color profile
