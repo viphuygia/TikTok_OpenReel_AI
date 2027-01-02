@@ -1,6 +1,19 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.8` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.9` · 02/01/2027)
+
+- **`v119.9` (Gộp `Nguyên Liệu` vào `📁 Project`, Sticker ảnh thật từ Project + tách riêng từng người 1 chạm, nâng cấp `Style DNA v2`):**
+  - `scripts/sticker_background.py` & `scripts/sticker_studio.py`: thêm `detect_faces_for_crop()` dùng YuNet cục bộ (`03_voice_clone/model/opencv_face/face_detection_yunet_2023mar.onnx`) xuất khung bán thân chuẩn hóa `[0..1]`; mở rộng `create_diecut_sticker()` nhận `crop_box` (cắt trước khi chạy IS-Net tách nền) và `effect` (lưu ngay vào `sticker_effects.json`).
+  - `scripts/style_presets.py` (mới): thư viện đa preset (`assets/style_presets/*.json`), `measure_reference_video_metrics()` đo thật ASL (giây/cảnh), WPS và màu nhấn chủ đạo, `build_style_contact_sheet()` dựng Contact Sheet có timestamp, `format_style_preset_prompt_block()` bơm công thức Hook/mạch truyện/văn phong vào AI Đạo diễn cho cả Video Dài & Ngắn.
+  - `scripts/longform_vlog.py` & `scripts/webapp/app.py`:
+    - Thêm `GET /api/stickers/project-images`, `POST /api/stickers/detect-faces`, `POST /api/stickers/from-project` (kiểm tra path traversal chặt, tự chuyển HEIC nếu cần).
+    - Thêm `GET /api/style/presets`, `POST /api/style/presets/learn`, `PUT/DELETE /api/style/presets/{preset_id}`; vá thông báo lỗi đường dẫn ở `api_style_analyze_agy`.
+    - Đồng bộ Config Parity cho `style_preset_id` (`OneClickPipelineReq`, `_req_for_project()`, `saved_lf_cfg`, `generate_longform_chapter_script`, prompt Video Ngắn).
+  - `scripts/webapp/static/index.html` & `DESIGN.md`:
+    - Gộp `tab1` (`Nguyên Liệu`: Upload iPhone/PC, SMB Share, ngăn gập tải URL + thư mục phụ, thẻ Quét Mặt/Biển Số) vào **`📁 Project` (`tab8`)**; thanh điều hướng còn **7 tab chính** + `⋯ Nâng cao`; `switchTab('tab1') → 'tab8'`; thanh đáy iPhone slot 1 đổi sang `Project`; đồng bộ 2 chiều chọn Project.
+    - Nâng cấp `tab11` (`🎭 Sticker`) với `#tab11-proj-picker-wrap` (tích chọn hàng loạt) và khung **`✂️ Tách người`** 1 chạm (`#tab11-face-crop-stage`).
+    - Nâng cấp `tab3` (`Style DNA v2`) với thư viện preset + `#auto-style-preset` trong `#auto-pipeline-modal` (đăng ký tại `MODAL_FIELD_REGISTRY`).
+  - **Kiểm chứng:** `INLINE_SCRIPTS_OK: 3`, **`167/167`** unittest OK (gồm `test_v1199_*`, `test_v1192_config_parity_contract`, `test_sticker_background`), Playwright 3 viewport (`1280×800`, `390×844`, `320×568`) **`0` lỗi JS, `0px` tràn ngang**.
 
 - **`v119.8` (Tinh gọn thanh Tab hướng Output-Centric, Review lời thoại & cảm xúc dạng text, Phẫu thuật đổi/xóa cảnh giữ nguyên 100% giọng đọc):**
   - `scripts/longform_vlog.py`:

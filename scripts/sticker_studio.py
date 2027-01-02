@@ -317,6 +317,8 @@ def create_diecut_sticker(
     max_dim: int | None = None,
     background_mode: str = "auto",
     quality: str = "auto",
+    crop_box: tuple[float, float, float, float] | list[float] | None = None,
+    effect: str = "",
 ) -> dict[str, Any]:
     """Build a crisp transparent die-cut PNG sticker with white border and subtle drop shadow."""
     if not src_bytes:
@@ -335,6 +337,17 @@ def create_diecut_sticker(
         if getattr(opened, "is_animated", False):
             raise ValueError("Hãy dùng mục tải sticker động.")
         img = ImageOps.exif_transpose(opened).convert("RGBA")
+    if isinstance(crop_box, (tuple, list)) and len(crop_box) == 4:
+        try:
+            x0, y0, x1, y1 = [max(0.0, min(1.0, float(v))) for v in crop_box]
+            if x1 > x0 + 0.03 and y1 > y0 + 0.03:
+                iw, ih = img.size
+                px0, py0 = int(round(x0 * iw)), int(round(y0 * ih))
+                px1, py1 = int(round(x1 * iw)), int(round(y1 * ih))
+                if (px1 - px0) >= 32 and (py1 - py0) >= 32:
+                    img = img.crop((px0, py0, px1, py1))
+        except (TypeError, ValueError):
+            pass
     img, background = bg.cutout(img, background_mode)
     background.update(quality=quality, max_dim=cap_dim)
 
@@ -387,11 +400,19 @@ def create_diecut_sticker(
         canvas.save(output, format="PNG", optimize=True)
         _publish_sticker(out_path, output.getvalue())
 
+    saved_effect = "wiggle"
+    eff_clean = str(effect or "").strip()
+    if eff_clean in VALID_STICKER_EFFECT_IDS:
+        try:
+            saved_effect = set_sticker_effect(out_name, eff_clean, stickers_dir=out_dir)
+        except Exception:
+            saved_effect = "wiggle"
+
     return {
         "id": f"custom:{out_name}",
         "filename": out_name,
         "kind": "diecut",
-        "effect": "wiggle",
+        "effect": saved_effect,
         "url": f"/assets/stickers/{out_name}",
         "render_video_url": "",
         "width": canvas.width,

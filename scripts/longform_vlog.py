@@ -4641,10 +4641,28 @@ def generate_longform_chapter_script(
     expressive_voice_mode: str = "off",
     voice_preset: str = "",
     secondary_voice_preset: str = "",
+    style_preset_id: str = "",
 ) -> dict[str, Any]:
     """Generate structured non-repeating Vlog chapters with Intro/Chapter cards/Outro & breathing narration."""
-    vibe_meta = _sd.get_content_vibe_meta(content_vibe if content_vibe != "learned_dna" else "outdoor_picnic")
-    vp_prof = get_vibe_editing_profile(content_vibe, pacing_preset=pacing_preset)
+    _sp_block = ""
+    _eff_vibe = content_vibe
+    if str(style_preset_id or "").strip():
+        try:
+            import style_presets as _sp_mod
+        except ImportError:
+            try:
+                from scripts import style_presets as _sp_mod
+            except Exception:
+                _sp_mod = None
+        if _sp_mod is not None:
+            _sp_data = _sp_mod.load_style_preset(str(style_preset_id).strip())
+            if _sp_data:
+                _sp_rec_vibe = str((_sp_data.get("recommended_config") or {}).get("content_vibe") or "").strip()
+                if _eff_vibe == "learned_dna" and _sp_rec_vibe:
+                    _eff_vibe = _sp_rec_vibe
+                _sp_block = _sp_mod.format_style_preset_prompt_block(str(style_preset_id).strip())
+    vibe_meta = _sd.get_content_vibe_meta(_eff_vibe if _eff_vibe != "learned_dna" else "outdoor_picnic")
+    vp_prof = get_vibe_editing_profile(_eff_vibe, pacing_preset=pacing_preset)
     topic = (topic_note or "").strip() or "Chuyến dã ngoại trải nghiệm thiên nhiên cuối tuần"
     chapters_plan = plan.get("chapters") or [
         {"index": 1, "start_sec": 0.0, "end_sec": float(plan.get("target_duration_sec") or 300.0)}
@@ -4656,7 +4674,9 @@ def generate_longform_chapter_script(
     target_total_words = max(120, min(3400, int(round(total_dur * 1.05 * word_mult))))
     words_per_chap = max(38, int(round(target_total_words / max(1, n_chap))))
     blocks_per_chap = int(vp_prof.get("blocks_per_chap") or (4 if word_mult >= 1.35 else 2))
-    director_rules = _build_vibe_director_rules(content_vibe, n_chap)
+    director_rules = _build_vibe_director_rules(_eff_vibe, n_chap)
+    if _sp_block:
+        director_rules = director_rules + _sp_block
     if sfx_level == "off":
         director_rules = "\n".join(re.sub(r"[,;] (?:có thể )?chèn .*", "", rule)
                                    for rule in director_rules.splitlines() if "[SFX:" not in rule

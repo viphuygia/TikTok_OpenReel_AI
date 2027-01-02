@@ -190,3 +190,45 @@ def cutout(img, mode="auto"):
         if not img.getbbox():
             raise CutoutError("CUTOUT_EMPTY", "Tách nền làm mất chủ thể. Chọn Giữ nền.")
         return done()
+
+
+def detect_faces_for_crop(img: Image.Image) -> list[dict]:
+    """Detect faces locally via YuNet and return normalized face & upper-body crop boxes."""
+    if img is None or min(img.size) < 32 or not _FACE.is_file() or not hasattr(cv2, "FaceDetectorYN"):
+        return []
+    try:
+        rgb = np.asarray(img.convert("RGB"))
+        orig_h, orig_w = rgb.shape[:2]
+        scale = min(1.0, 960.0 / max(orig_w, orig_h))
+        small = cv2.resize(rgb, None, fx=scale, fy=scale) if scale < 1.0 else rgb
+        det = cv2.FaceDetectorYN.create(str(_FACE), "", small.shape[1::-1], 0.68)
+        _, faces = det.detect(cv2.cvtColor(small, cv2.COLOR_RGB2BGR))
+        if faces is None or len(faces) == 0:
+            return []
+        rows = []
+        for f in faces:
+            fx, fy, fw, fh = [float(v) / scale for v in f[:4]]
+            conf = float(f[14]) if len(f) > 14 else 0.0
+            if fw < 16 or fh < 16:
+                continue
+            cx = fx + fw * 0.5
+            x0 = max(0.0, min(1.0, (cx - fw * 1.85) / orig_w))
+            x1 = max(0.0, min(1.0, (cx + fw * 1.85) / orig_w))
+            y0 = max(0.0, min(1.0, (fy - fh * 0.75) / orig_h))
+            y1 = max(0.0, min(1.0, (fy + fh * 2.85) / orig_h))
+            fx0 = max(0.0, min(1.0, fx / orig_w))
+            fy0 = max(0.0, min(1.0, fy / orig_h))
+            fx1 = max(0.0, min(1.0, (fx + fw) / orig_w))
+            fy1 = max(0.0, min(1.0, (fy + fh) / orig_h))
+            rows.append({
+                "conf": round(conf, 2),
+                "face_box": [round(fx0, 4), round(fy0, 4), round(fx1, 4), round(fy1, 4)],
+                "crop_box": [round(x0, 4), round(y0, 4), round(x1, 4), round(y1, 4)],
+            })
+        rows.sort(key=lambda r: (r["face_box"][0], r["face_box"][1]))
+        out = []
+        for i, r in enumerate(rows[:8], start=1):
+            out.append({"face_idx": i, **r})
+        return out
+    except (cv2.error, AttributeError, ValueError):
+        return []

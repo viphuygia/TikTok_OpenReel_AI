@@ -1552,6 +1552,7 @@ class OneClickPipelineReq(BaseModel):
     disclaimer_enabled: bool = False
     disclaimer_text: str = ""
     phonetic_overrides: str = Field(default="", max_length=4000)
+    style_preset_id: str = ""
     face_blur_enabled: bool = False
     face_blur_mode: str = "blur_selected"
     face_blur_style: str = "emoji"
@@ -3663,6 +3664,143 @@ def api_delete_sticker(filename: str):
     return {"ok": True, "custom": _ss.list_custom_stickers()}
 
 
+def _resolve_project_sticker_image(proj_root: Path, rel_path: str) -> tuple[Path, str]:
+    clean_rel = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
+    if not clean_rel or ".." in Path(clean_rel).parts:
+        raise HTTPException(status_code=400, detail="Đường dẫn ảnh không hợp lệ.")
+    if not (
+        clean_rel.startswith("02_video_tho/")
+        or clean_rel.startswith("05_output/best_photos/")
+        or clean_rel.startswith("04_workspace/photo_cards/")
+    ):
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ ảnh trong Nguyên liệu, Ảnh đẹp hoặc Ảnh kỷ niệm.")
+    target = (proj_root / clean_rel).resolve()
+    root_res = proj_root.resolve()
+    if not target.is_relative_to(root_res) or not target.is_file():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy ảnh: {clean_rel}")
+    if target.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"):
+        raise HTTPException(status_code=400, detail="Định dạng ảnh không được hỗ trợ.")
+    return target, clean_rel
+
+
+@app.get("/api/stickers/project-images")
+def api_stickers_project_images(project_id: str = Query("")):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    proj_root = get_project_root(pid)
+    images: list[dict[str, Any]] = []
+    # 1. Best photos & Raw images
+    for it in _list_project_source_images(proj_root):
+        rel = str(it.get("rel_path") or "")
+        is_best = rel.startswith("05_output/best_photos/")
+        images.append({
+            "rel_path": rel,
+            "name": str(it.get("name") or ""),
+            "source_kind": "best_photos" if is_best else "raw",
+            "source_label": "Ảnh đẹp" if is_best else "Nguyên liệu",
+            "width": int(it.get("width") or 0),
+            "height": int(it.get("height") or 0),
+            "thumb_url": (
+                f"/api/projects/{requests.utils.quote(pid, safe='')}/image-thumb"
+                f"?rel_path={requests.utils.quote(rel, safe='')}"
+            ),
+        })
+    # 2. Saved photo cards
+    pc_dir = proj_root / "04_workspace" / "photo_cards"
+    if pc_dir.is_dir():
+        for fp in sorted(pc_dir.iterdir()):
+            if fp.is_file() and fp.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
+                images.append({
+                    "rel_path": f"04_workspace/photo_cards/{fp.name}",
+                    "name": fp.name,
+                    "source_kind": "photo_cards",
+                    "source_label": "Ảnh kỷ niệm",
+                    "width": 0,
+                    "height": 0,
+                    "thumb_url": f"/api/projects/{requests.utils.quote(pid, safe='')}/photo-cards/file/{requests.utils.quote(fp.name, safe='')}",
+                })
+    return {"ok": True, "project_id": pid, "images": images[:400]}
+
+
+@app.post("/api/stickers/detect-faces")
+def api_stickers_detect_faces(payload: dict[str, Any]):
+    import sticker_background as _sb
+    from PIL import Image as _PilImg, ImageOps as _PilOps
+
+    pid = str((payload or {}).get("project_id") or "").strip() or ACTIVE_PROJECT_ID
+    rel_path = str((payload or {}).get("rel_path") or "").strip()
+    proj_root = get_project_root(pid)
+    target, clean_rel = _resolve_project_sticker_image(proj_root, rel_path)
+    src_p = target
+    if target.suffix.lower() in (".heic", ".heif"):
+        conv = _ensure_image_preview_jpeg(proj_root, target)
+        if conv is None:
+            raise HTTPException(status_code=415, detail="Máy chưa giải mã được file HEIC này.")
+        src_p = conv
+    try:
+        with _PilImg.open(src_p) as im:
+            im = _PilOps.exif_transpose(im).convert("RGB")
+            faces = _sb.detect_faces_for_crop(im)
+            w, h = im.size
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không đọc được ảnh: {exc}") from exc
+    return {"ok": True, "project_id": pid, "rel_path": clean_rel, "width": w, "height": h, "faces": faces}
+
+
+@app.post("/api/stickers/from-project")
+async def api_stickers_from_project(payload: dict[str, Any]):
+    import sticker_studio as _ss
+
+    pid = str((payload or {}).get("project_id") or "").strip() or ACTIVE_PROJECT_ID
+    items = (payload or {}).get("items")
+    if not isinstance(items, list) or not items:
+        raise HTTPException(status_code=400, detail="Chưa chọn ảnh nào từ project.")
+    items = items[:12]
+    border_px = max(4, min(28, int((payload or {}).get("border_px") or 12)))
+    background_mode = str((payload or {}).get("background_mode") or "auto").strip()
+    quality = str((payload or {}).get("quality") or "auto").strip()
+    effect = str((payload or {}).get("effect") or "wiggle").strip()
+    proj_root = get_project_root(pid)
+
+    created: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    for entry in items:
+        if not isinstance(entry, dict):
+            continue
+        rel_in = str(entry.get("rel_path") or "").strip()
+        try:
+            target, clean_rel = _resolve_project_sticker_image(proj_root, rel_in)
+            src_p = target
+            if target.suffix.lower() in (".heic", ".heif"):
+                conv = _ensure_image_preview_jpeg(proj_root, target)
+                if conv is None:
+                    raise HTTPException(status_code=415, detail="Không giải mã được file HEIC.")
+                src_p = conv
+            raw = src_p.read_bytes()
+            crop_box = entry.get("crop_box")
+            crop_tuple = tuple(float(v) for v in crop_box) if isinstance(crop_box, list) and len(crop_box) == 4 else None
+            label = str(entry.get("label") or Path(clean_rel).stem).strip() or "sticker"
+            async with _STICKER_UPLOAD_SLOT:
+                made = await asyncio.to_thread(
+                    _ss.create_diecut_sticker,
+                    raw,
+                    f"{label}.png",
+                    border_px=border_px,
+                    background_mode=background_mode,
+                    quality=quality,
+                    crop_box=crop_tuple,
+                    effect=effect,
+                )
+            created.append(made)
+        except HTTPException as he:
+            errors.append({"rel_path": rel_in, "error": str(he.detail)})
+        except Exception as exc:
+            errors.append({"rel_path": rel_in, "error": str(exc)})
+
+    if not created and errors:
+        raise HTTPException(status_code=400, detail=f"Không tạo được sticker: {errors[0]['error']}")
+    return {"ok": True, "created": created, "errors": errors, "custom": _ss.list_custom_stickers()}
+
+
 # ---------------------------------------------------------------------------
 # Tab 3: Style Learning (01_video_mau -> phong_cach_kenh.md)
 # ---------------------------------------------------------------------------
@@ -3861,7 +3999,7 @@ def api_style_analyze_agy(req: AgyStyleAnalyzeReq):
     if not FILE_STYLE_GUIDE.exists():
         raise HTTPException(
             status_code=502,
-            detail="Antigravity CLI chạy xong nhưng chưa tạo được `04_workspace/phong_cach_kenh.md`.",
+            detail="Antigravity CLI chạy xong nhưng chưa tạo được `phong_cach_kenh.md` ở thư mục gốc dự án.",
         )
 
     update_style_dna()
@@ -3874,6 +4012,205 @@ def api_style_analyze_agy(req: AgyStyleAnalyzeReq):
         "content": FILE_STYLE_GUIDE.read_text(encoding="utf-8-sig"),
         "data": collect_style_data(),
     }
+
+
+@app.get("/api/style/presets")
+def api_list_style_presets():
+    import style_presets as _sp
+
+    return {"ok": True, "presets": _sp.list_style_presets()}
+
+
+@app.post("/api/style/presets/learn")
+def api_learn_style_preset(payload: dict[str, Any]):
+    import style_presets as _sp
+
+    name = str((payload or {}).get("name") or "").strip()[:80]
+    video_url = str((payload or {}).get("video_url") or "").strip()
+    video_filename = str((payload or {}).get("video_filename") or "").strip()
+    target_format = str((payload or {}).get("target_format") or "both").strip().lower()
+    if target_format not in _sp.VALID_TARGET_FORMATS:
+        target_format = "both"
+    whisper_model = str((payload or {}).get("whisper_model") or "small").strip()
+
+    DIR_VIDEO_MAU.mkdir(parents=True, exist_ok=True)
+    video_path: Path | None = None
+    if video_url:
+        try:
+            dl_item = download_via_ytdlp(video_url, DIR_VIDEO_MAU, "video")
+            cand = DIR_VIDEO_MAU / Path(str(dl_item.get("filename") or "")).name
+            if cand.is_file():
+                video_path = cand
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Không tải được video mẫu từ URL: {exc}") from exc
+    elif video_filename:
+        safe_fn = Path(video_filename).name
+        cand = (DIR_VIDEO_MAU / safe_fn).resolve()
+        if not cand.is_relative_to(DIR_VIDEO_MAU.resolve()) or not cand.is_file():
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy video mẫu `{safe_fn}` trong 01_video_mau/.")
+        video_path = cand
+    else:
+        vids = list_media_in_dir(DIR_VIDEO_MAU)
+        if vids:
+            video_path = DIR_VIDEO_MAU / vids[0]["name"]
+
+    if video_path is None or not video_path.is_file():
+        raise HTTPException(status_code=400, detail="Chưa có video mẫu. Hãy chọn video trong 01_video_mau/ hoặc dán link TikTok/YouTube.")
+
+    if not name:
+        name = f"Style · {video_path.stem[:36]}"
+
+    transcript_txt = ""
+    tr_p = DIR_FRAMES_MAU / video_path.stem / "transcript.txt"
+    if tr_p.is_file():
+        transcript_txt = tr_p.read_text(encoding="utf-8-sig", errors="replace").strip()
+    else:
+        try:
+            run_python_script(
+                "scripts/extract_frames.py",
+                ["--source", "01_video_mau", "--fps", "0.5", "--max-width", "540", "--transcribe", "always", "--whisper-model", whisper_model],
+            )
+            if tr_p.is_file():
+                transcript_txt = tr_p.read_text(encoding="utf-8-sig", errors="replace").strip()
+        except Exception:
+            transcript_txt = ""
+
+    ffmpeg_bin = find_binary("ffmpeg")
+    ffprobe_bin = find_binary("ffprobe")
+    metrics = _sp.measure_reference_video_metrics(video_path, ffmpeg_bin, ffprobe_bin, transcript_text=transcript_txt)
+    cs_out = DIR_FRAMES_MAU / f"_preset_{video_path.stem}_cs.jpg"
+    cs_path = _sp.build_style_contact_sheet(video_path, cs_out, ffmpeg_bin, float(metrics.get("duration_sec") or 10.0))
+
+    director_dna: dict[str, str] = {
+        "hook_formula": "Vào thẳng tình huống cao trào 3 giây đầu kèm câu hỏi/cảm thán gây tò mò.",
+        "narrative_arc": "Mở hook nhanh → diễn biến nhịp gọn → cao trào / chốt cảm xúc.",
+        "dialogue_tone": "Tự nhiên, đời thường, câu ngắn dễ nghe.",
+        "emotion_style": "Đan xen hào hứng, ngạc nhiên và cười nhẹ đúng điểm nhấn.",
+        "visual_rhythm": f"Cắt trung bình ~{metrics['avg_shot_sec']}s/cảnh ({metrics['recommended_cut_pace']}).",
+        "cta_style": "Chốt ngắn gọn, giữ dư âm hoặc mời bình luận.",
+        "prompt_rules": "",
+    }
+    rec_cfg: dict[str, Any] = {
+        "content_vibe": "pov_comedy" if target_format != "short_tiktok" else "shop_truth_bomb",
+        "cut_pace": metrics["recommended_cut_pace"],
+        "pacing_preset": metrics["recommended_pacing_preset"],
+        "title_style": "auto",
+        "subtitle_style": "auto",
+        "accent_color": metrics["recommended_accent_color"],
+        "sticker_density": "normal",
+        "bgm_mood": "auto",
+    }
+
+    ai_source = "metrics_only"
+    try:
+        schema = {
+            "type": "object",
+            "properties": {
+                "director_dna": {
+                    "type": "object",
+                    "properties": {
+                        "hook_formula": {"type": "string"},
+                        "narrative_arc": {"type": "string"},
+                        "dialogue_tone": {"type": "string"},
+                        "emotion_style": {"type": "string"},
+                        "visual_rhythm": {"type": "string"},
+                        "cta_style": {"type": "string"},
+                        "prompt_rules": {"type": "string"},
+                    },
+                },
+                "recommended_config": {
+                    "type": "object",
+                    "properties": {
+                        "content_vibe": {"type": "string"},
+                        "cut_pace": {"type": "string"},
+                        "pacing_preset": {"type": "string"},
+                        "title_style": {"type": "string"},
+                        "subtitle_style": {"type": "string"},
+                        "sticker_density": {"type": "string"},
+                        "bgm_mood": {"type": "string"},
+                    },
+                },
+            },
+        }
+        prompt = (
+            "Bạn là Đạo diễn dựng video chuyên nghiệp (hỗ trợ cả Vlog Dài lẫn TikTok Ngắn). "
+            "Dựa trên tấm Contact Sheet có timestamp và lời thoại gốc của video mẫu bên dưới, "
+            "hãy trả về đúng 1 JSON phân tích DNA phong cách để áp dụng lại cho video mới:\n"
+            f"- Tên preset: {name}\n"
+            f"- Định dạng mục tiêu: {target_format}\n"
+            f"- Số đo kỹ thuật thật: duration={metrics['duration_sec']}s, aspect={metrics['aspect_ratio']}, "
+            f"avg_shot_sec={metrics['avg_shot_sec']}s ({metrics['cut_count']} cuts), wps={metrics['measured_wps']}, accent={metrics['recommended_accent_color']}\n"
+            f"- Lời thoại mẫu:\n{(transcript_txt or '(không có lời thoại rõ)')[:2600]}\n\n"
+            "Chỉ trả JSON với 2 khóa `director_dna` (tiếng Việt ngắn gọn, thực chiến) và `recommended_config` "
+            "(cut_pace: fast/linked/chill; pacing_preset: nonstop/fast/auto/chill; sticker_density: minimal/normal/rich)."
+        )
+        res = _call_configured_cli(
+            prompt,
+            images=(cs_path,) if (cs_path and cs_path.is_file()) else (),
+            schema=schema,
+            timeout=180,
+            mode="auto",
+            disable_slash_commands=True,
+            stage="style_learn",
+        )
+        raw_resp = str(res.get("response") or "").strip()
+        if raw_resp.startswith("```"):
+            raw_resp = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_resp, flags=re.IGNORECASE).strip()
+        parsed = json.loads(raw_resp)
+        if isinstance(parsed, dict):
+            if isinstance(parsed.get("director_dna"), dict):
+                director_dna.update({k: str(v).strip() for k, v in parsed["director_dna"].items() if k in director_dna and str(v or "").strip()})
+            if isinstance(parsed.get("recommended_config"), dict):
+                for k, v in parsed["recommended_config"].items():
+                    if k in rec_cfg and str(v or "").strip():
+                        rec_cfg[k] = str(v).strip()
+            ai_source = str(res.get("provider") or "ai_cli")
+    except Exception:
+        ai_source = "metrics_fallback"
+
+    preset = _sp.save_style_preset({
+        "name": name,
+        "target_format": target_format,
+        "source_video": video_path.name,
+        "source_url": video_url,
+        "metrics": metrics,
+        "director_dna": director_dna,
+        "recommended_config": rec_cfg,
+    })
+    return {
+        "ok": True,
+        "ai_source": ai_source,
+        "preset": preset,
+        "presets": _sp.list_style_presets(),
+    }
+
+
+@app.put("/api/style/presets/{preset_id}")
+def api_update_style_preset(preset_id: str, payload: dict[str, Any]):
+    import style_presets as _sp
+
+    existing = _sp.load_style_preset(preset_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Style Preset.")
+    merged = {
+        **existing,
+        "id": existing["id"],
+        "name": str((payload or {}).get("name") or existing["name"]).strip(),
+        "target_format": str((payload or {}).get("target_format") or existing["target_format"]).strip(),
+        "director_dna": {**(existing.get("director_dna") or {}), **((payload or {}).get("director_dna") or {})},
+        "recommended_config": {**(existing.get("recommended_config") or {}), **((payload or {}).get("recommended_config") or {})},
+    }
+    saved = _sp.save_style_preset(merged)
+    return {"ok": True, "preset": saved, "presets": _sp.list_style_presets()}
+
+
+@app.delete("/api/style/presets/{preset_id}")
+def api_delete_style_preset(preset_id: str):
+    import style_presets as _sp
+
+    if not _sp.delete_style_preset(preset_id):
+        raise HTTPException(status_code=404, detail="Không tìm thấy Style Preset.")
+    return {"ok": True, "deleted": preset_id, "presets": _sp.list_style_presets()}
 
 
 # ---------------------------------------------------------------------------
@@ -4390,6 +4727,16 @@ def _build_three_option_planner_prompt(
     )
     _creative_pack = _pick_short_pack(content_vibe)
     _showrunner_short_block = _format_sr_block(content_vibe)
+    try:
+        import style_presets as _sp_short
+        _lf_cfg_s_p = DIR_WORKSPACE / "longform_config.json"
+        if _lf_cfg_s_p.is_file():
+            _lf_cfg_s = json.loads(_lf_cfg_s_p.read_text(encoding="utf-8-sig"))
+            _sp_id_s = str(_lf_cfg_s.get("style_preset_id") or "").strip()
+            if _sp_id_s:
+                _showrunner_short_block = _showrunner_short_block + _sp_short.format_style_preset_prompt_block(_sp_id_s)
+    except Exception:
+        pass
     _pack_lines = "\n".join(
         f"  - Phương án opt{idx + 1} (`{ak}`): {aguide}"
         for idx, (ak, aguide) in enumerate(_creative_pack)
@@ -12562,6 +12909,7 @@ def _execute_longform_vlog_pipeline(
                 expressive_voice_mode=str(getattr(req, "expressive_voice_mode", "off") or "off"),
                 voice_preset=str(getattr(req, "voice_preset", "") or ""),
                 secondary_voice_preset=str(_step2_sec_v or ""),
+                style_preset_id=str(getattr(req, "style_preset_id", "") or ""),
                 trailer_enabled=bool(tr_clips),
                 trailer_hook_text=tr_hook_in,
                 next_project_title=next_proj_title,
@@ -12782,6 +13130,11 @@ def _execute_longform_vlog_pipeline(
                 str(getattr(req, "phonetic_overrides", "") or "")
                 if "phonetic_overrides" in getattr(req, "model_fields_set", set())
                 else str(prev_lf_cfg.get("phonetic_overrides") or "")
+            ),
+            "style_preset_id": (
+                str(getattr(req, "style_preset_id", "") or "").strip()
+                if "style_preset_id" in getattr(req, "model_fields_set", set())
+                else str(prev_lf_cfg.get("style_preset_id") or "").strip()
             ),
             "color_palette": req_cp,
             "overview_enabled": ov_enabled,
@@ -15642,7 +15995,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
             "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "voice_accent", "secondary_voice_accent", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
-            "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text", "phonetic_overrides",
+            "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text", "phonetic_overrides", "style_preset_id",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "face_blur_model", "plate_blur_mode", "plate_blur_style",
             "overview_hook_text", "overview_hook_style", "opening_catchphrase", "overview_mode", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
             "trailer_hook_for_project_id",

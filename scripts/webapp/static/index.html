@@ -1356,6 +1356,17 @@
           </div>
         </div>
 
+        <div class="rounded-xl bg-zinc-900/75 border border-indigo-500/30 p-3 space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="auto-style-preset" class="text-xs font-semibold text-indigo-200">🧬 Style Mẫu (Style DNA v2 · tùy chọn)</label>
+            <button type="button" onclick="applySelectedStylePresetConfig()" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/40 text-[11px] font-semibold text-indigo-100">⚡ Nạp thông số gợi ý</button>
+          </div>
+          <select id="auto-style-preset" class="ai-settings-input text-sm">
+            <option value="">— Không dùng preset mẫu —</option>
+          </select>
+          <p class="text-[11px] text-zinc-400">Áp dụng công thức Hook, nhịp dựng &amp; văn phong đã học cho cả Video Dài lẫn Video Ngắn.</p>
+        </div>
+
         <section id="shortform-style-box" class="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 sm:p-4 space-y-3" aria-labelledby="shortform-style-title">
           <h4 id="shortform-style-title" class="text-sm font-semibold text-zinc-100">1. Cách kể &amp; giao diện</h4>
           <div class="grid grid-cols-1 md:grid-cols-2 items-start gap-3">
@@ -3141,10 +3152,10 @@
       </div>
     </div>
 
-    <!-- Navigation Tabs (1 slim scrollable row on phone & tablet) -->
+    <!-- Navigation Tabs (7 main tabs + Nâng cao dropdown) -->
     <div class="max-w-[1600px] w-full mx-auto px-3 sm:px-4 pb-2 flex items-center gap-1 lg:gap-1.5 mobile-scroll-row">
-      <button data-tab="tab1" onclick="switchTab('tab1')" class="tab-btn active px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
-        📁 Nguyên Liệu <span id="cnt-tab1" class="ml-0.5 text-[11px] opacity-75"></span>
+      <button data-tab="tab8" onclick="switchTab('tab8')" class="tab-btn active px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
+        📁 Project <span id="cnt-tab1" class="ml-0.5 text-[11px] opacity-75"></span>
       </button>
       <button data-tab="tab6" onclick="switchTab('tab6')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
         <span>🎬 Kho Video</span>
@@ -3168,9 +3179,6 @@
       <button data-tab="tab10" onclick="switchTab('tab10')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-amber-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
         <span>📜 Nhật ký</span>
         <span id="cnt-tab10" class="text-[11px] opacity-80"></span>
-      </button>
-      <button data-tab="tab8" onclick="switchTab('tab8')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
-        📁 Project
       </button>
       <div class="relative shrink-0">
         <button type="button" id="btn-nav-more" onclick="toggleNavMoreMenu(event)" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition whitespace-nowrap inline-flex items-center gap-1" aria-haspopup="menu" aria-expanded="false">
@@ -3278,318 +3286,7 @@
     </div>
 
     <!-- ======================= TAB 1: DOWNLOADER ======================= -->
-    <section id="tab1" class="tab-panel space-y-5">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <!-- Left: Download Form -->
-        <div class="lg:col-span-5 bg-studio-card border border-studio-border rounded-2xl p-5 space-y-4">
-          <div class="flex items-center justify-between">
-            <h2 class="text-base font-semibold text-white">Tải Video / Âm Thanh Đa Nền Tảng</h2>
-            <span class="text-[11px] px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">Cobalt + yt-dlp Fallback</span>
-          </div>
-
-          <div>
-            <label class="block text-xs font-medium text-zinc-400 mb-1.5">Danh sách URL (mỗi dòng 1 link: TikTok, YouTube Shorts, Facebook, Douyin...)</label>
-            <textarea id="dl-urls" rows="4" placeholder="https://www.tiktok.com/@.../video/...&#10;https://youtube.com/shorts/..." class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2.5 text-sm text-zinc-100 focus:outline-none focus:border-indigo-500 mono"></textarea>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div class="sm:col-span-7 min-w-0">
-              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Thư mục lưu đích</label>
-              <div class="flex gap-1.5 min-w-0">
-                <select id="dl-target-dir" onchange="loadTab1Files()" class="min-w-0 flex-1 w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"></select>
-                <button onclick="toggleNewFolderBox()" title="Tạo thư mục con mới" class="shrink-0 px-2.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 whitespace-nowrap">+ Thư mục</button>
-              </div>
-            </div>
-            <div class="sm:col-span-5 min-w-0">
-              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Chế độ tải</label>
-              <select id="dl-mode" class="min-w-0 w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:border-indigo-500">
-                <option value="video">Video MP4 chất lượng cao (Không logo)</option>
-                <option value="audio">Chỉ tách âm thanh (.wav 24kHz Mono)</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- New Subfolder Drawer -->
-          <div id="new-folder-box" class="hidden p-3 rounded-xl bg-zinc-900/90 border border-zinc-700 space-y-2">
-            <p class="text-xs font-medium text-zinc-300">Tạo thư mục con mới</p>
-            <div class="flex gap-2">
-              <select id="new-folder-parent" class="rounded-lg bg-zinc-800 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-200">
-                <option value="02_video_tho">02_video_tho</option>
-                <option value="01_video_mau">01_video_mau</option>
-              </select>
-              <input id="new-folder-name" type="text" placeholder="vd: san_pham_ao_khoac" class="flex-1 rounded-lg bg-zinc-800 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100" />
-              <button onclick="createSubfolder()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white">Tạo</button>
-            </div>
-          </div>
-
-          <!-- Cobalt Endpoint Config -->
-          <div class="p-3 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-1.5">
-            <div class="flex items-center justify-between">
-              <label class="text-xs font-medium text-zinc-400">Cobalt API Endpoint (tự động fallback yt-dlp nếu lỗi)</label>
-              <button onclick="saveCobaltConfig()" class="text-[11px] text-indigo-400 hover:text-indigo-300">Lưu cấu hình</button>
-            </div>
-            <input id="dl-cobalt-url" type="text" placeholder="http://localhost:9000/ hoặc để trống để chạy thẳng yt-dlp" class="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-300 mono" />
-          </div>
-
-          <button id="btn-download" onclick="startDownload()" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-medium text-sm text-white transition flex items-center justify-center gap-2">
-            <span>Tải Xuống Ngay (Zero-Copy Local)</span>
-          </button>
-
-          <div id="dl-results" class="hidden space-y-2 max-h-56 overflow-y-auto text-xs"></div>
-        </div>
-
-        <!-- Right: File Manager & Preview -->
-        <div class="lg:col-span-7 bg-studio-card border border-studio-border rounded-2xl p-5 flex flex-col gap-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="text-base font-semibold text-white">Tệp trong thư mục: <span id="tab1-cur-dir" class="text-indigo-400 mono text-sm">02_video_tho</span></h2>
-              <p class="text-xs text-zinc-400">Phát trực tiếp từ ổ cứng hỗ trợ tua mượt (HTTP Range 206)</p>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <button type="button" onclick="document.getElementById('tab1-upload-input').click()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition">📱 Upload Video (iPhone / Máy)</button>
-              <button onclick="loadTab1Files()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-zinc-700">Làm mới</button>
-              <button onclick="openExplorer(document.getElementById('dl-target-dir').value)" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-zinc-700">Mở thư mục Local</button>
-            </div>
-          </div>
-
-          <input id="tab1-upload-input" type="file" multiple accept="video/*,.mp4,.mov,.m4v,.mkv,.avi,.webm,audio/*,.wav,.mp3,.m4a" class="hidden" onchange="uploadTab1Files(this.files, this)" />
-          <div id="tab1-dropzone" onclick="document.getElementById('tab1-upload-input').click()" class="cursor-pointer rounded-xl border-2 border-dashed border-indigo-500/40 hover:border-indigo-400 bg-indigo-950/20 px-4 py-3 text-center transition">
-            <div class="text-xs font-medium text-indigo-200">📱 Chạm để chọn video từ Thư viện ảnh iPhone / Tệp máy tính (hoặc kéo thả vào đây)</div>
-            <div id="tab1-upload-status" class="text-[11px] text-zinc-400 mt-1">Hỗ trợ nhiều file .MOV, .MP4 cùng lúc · Lưu thẳng vào thư mục đích đang chọn</div>
-            <div id="tab1-upload-bar-wrap" class="hidden mt-2 h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
-              <div id="tab1-upload-bar" class="h-full bg-indigo-500 transition-all duration-150" style="width:0%"></div>
-            </div>
-          </div>
-
-          <!-- Compact SMB Share Bar (Option B: single share OpenReel_Projects -> projects/) -->
-          <div id="tab1-smb-bar" class="rounded-xl bg-zinc-950/75 border border-emerald-500/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs font-semibold text-emerald-200">📂 Chia sẻ SMB cho iPhone (App Tệp · VPN/LAN)</span>
-                <span id="tab1-smb-status" class="text-[11px] text-zinc-300 mono truncate">Đang kiểm tra SMB...</span>
-              </div>
-              <div id="tab1-smb-hint" class="text-[10px] text-zinc-400 truncate mt-0.5">Kết nối 1 lần từ iPhone (App Tệp &gt; Kết nối với Máy chủ) để thả video 4K/iCloud thẳng vào project</div>
-            </div>
-            <div class="w-full sm:w-auto flex flex-wrap items-center gap-1.5">
-              <button id="btn-tab1-smb-toggle" type="button" onclick="toggleSmbShare()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold text-white transition">Bật SMB Share</button>
-              <button id="btn-tab1-smb-copy" type="button" onclick="copySmbLink(false)" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-100 transition">📋 Copy Link SMB</button>
-              <button class="rounded-lg bg-zinc-800 px-2 py-1 text-xs" onclick="copyResourceSmb(getTab1ProjectId(),'project')">SMB Project</button>
-                <button id="btn-tab1-smb-copy-proj" type="button" onclick="copySmbLink(true)" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-indigo-200 transition">📁 SMB video thô</button>
-            </div>
-          </div>
-
-          <div id="tab1-file-list" class="space-y-2 max-h-[540px] overflow-y-auto pr-1"></div>
-
-          <!-- Face Privacy Pre-Scan & Selection Card (per active/upload-target project) -->
-          <div id="tab1-face-privacy-card" class="rounded-2xl bg-zinc-950/75 border border-sky-500/30 p-4 space-y-3">
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <h3 class="text-sm font-semibold text-sky-200">🕵️ Nhận Diện &amp; Chọn Gương Mặt (Chuẩn Bị Trước)</h3>
-                  <span id="tab1-face-project-badge" class="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-300 mono">--</span>
-                </div>
-                <p id="tab1-face-status" class="text-[11px] text-zinc-400 mt-0.5">Chưa quét gương mặt cho project này.</p>
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button id="btn-tab1-scan-faces" type="button" onclick="startFaceScan(getTab1ProjectId(), true)" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition">
-                  🔍 Quét Gương Mặt (Chạy nền)
-                </button>
-                <button id="btn-tab1-face-toggle" type="button" onclick="toggleTab1FaceBody()" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300">
-                  Thu gọn
-                </button>
-              </div>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <label class="flex items-center gap-2 text-zinc-300 cursor-pointer">
-                <input id="chk-tab1-autoscan-faces" type="checkbox" onchange="onToggleAutoScanFaces(this.checked)" class="rounded bg-zinc-800 border-sky-500 text-sky-500" />
-                <span>⚡ Tự quét nền sau khi Upload xong vào <span class="mono text-sky-300">02_video_tho</span></span>
-              </label>
-            </div>
-
-            <div id="tab1-face-progress-wrap" class="hidden space-y-1">
-              <div class="flex items-center justify-between text-[11px] text-sky-300">
-                <span id="tab1-face-progress-text">⏳ Đang quét gương mặt...</span>
-              </div>
-              <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
-                <div id="tab1-face-progress-bar" class="h-full bg-sky-500 transition-all duration-200" style="width: 15%"></div>
-              </div>
-            </div>
-
-            <div id="tab1-face-body" class="space-y-2.5 pt-2 border-t border-zinc-800/80">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <label class="flex items-center gap-2 text-xs text-sky-200 font-medium cursor-pointer">
-                  <input id="tab1-face-enabled" type="checkbox" onchange="onTab1FaceConfigChange()" class="rounded bg-zinc-800 border-sky-500 text-sky-500" />
-                  <span>Bật che mặt khi Render Project này</span>
-                </label>
-                <span class="text-[10px] text-zinc-500">Đồng bộ 2 chiều với mục Tạo Video Auto</span>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
-                <div>
-                  <label class="block text-[10px] text-zinc-400 mb-1">Chế độ lọc</label>
-                  <select id="tab1-face-mode" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                    <option value="blur_selected">🎯 Chỉ che mặt được chọn</option>
-                    <option value="keep_selected">🛡️ Giữ mặt đã chọn — Che người khác</option>
-                    <option value="blur_all">🌐 Che TẤT CẢ mặt (Mặt có kiểu riêng giữ nguyên)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-zinc-400 mb-1">Kiểu che</label>
-                  <select id="tab1-face-style" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                    <option value="gaussian">💧 Làm mờ mịn (Gaussian)</option>
-                    <option value="pixelate">🧱 Ô vuông (Mosaic)</option>
-                    <option value="emoji" selected>😎 Dán Sticker Emoji</option>
-                    <option value="ai_face_3d">✨ Thay mặt Model 3D / AI (Đẹp cho nữ)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-zinc-400 mb-1">Biên vùng che</label>
-                  <select id="tab1-face-padding" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                    <option value="1.25">📐 Chuẩn (1.25x)</option>
-                    <option value="1.45">🛡️ Rộng an toàn (1.45x)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-zinc-400 mb-1">Thời gian giữ che</label>
-                  <select id="tab1-face-hold-sec" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
-                    <option value="0.25">⚡ Gọn (0.25s)</option>
-                    <option value="0.65" selected>🛡️ Chuẩn (0.65s · Đỡ hở mặt)</option>
-                    <option value="1">🔒 An toàn (1.0s)</option>
-                    <option value="1.5">🧱 Rất kỹ (1.5s)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div id="wrap-tab1-face-model" class="hidden rounded-lg bg-zinc-900/80 border border-fuchsia-500/40 p-2 space-y-1.5">
-                <label class="block text-[10px] text-fuchsia-200 font-medium">✨ Chọn gương mặt Model 3D / AI thay thế (chạy local ONNX)</label>
-                <div class="flex items-center gap-2">
-                  <img id="tab1-face-model-preview" src="/static/face_models/virtual_girl_3d.jpg" alt="Mẫu AI" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
-                  <select id="tab1-face-model" onchange="onTab1FaceConfigChange()" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
-                    <option value="virtual_girl_3d">✨ Nữ Nhân Vật Ảo 3D</option>
-                    <option value="virtual_boy_3d">✨ Nam Nhân Vật Ảo 3D</option>
-                  </select>
-                </div>
-              </div>
-              <div id="wrap-tab1-face-icon" class="rounded-lg bg-zinc-900/80 border border-amber-500/35 p-2 space-y-1">
-                <label class="block text-[10px] text-amber-200 font-medium">🎭 Sticker / Thú cưng động che mặt (Noto Animated 512px)</label>
-                <select id="tab1-face-icon" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
-                  <option value="cool">😎 Kính râm ngầu</option>
-                  <option value="cat">😸 Mèo cười động (Cute)</option>
-                  <option value="cat_love">😻 Mèo mắt tim động</option>
-                  <option value="dog">🐶 Chó cưng động</option>
-                  <option value="pig">🐷 Heo hồng động</option>
-                  <option value="panda">🐼 Gấu trúc động</option>
-                  <option value="rabbit">🐰 Thỏ trắng động</option>
-                  <option value="fox">🦊 Cáo cam động</option>
-                  <option value="frog">🐸 Ếch xanh động</option>
-                  <option value="bear">🐻 Gấu nâu động</option>
-                  <option value="monkey">🙈 Khỉ che mắt động</option>
-                  <option value="chick">🐥 Gà con động</option>
-                  <option value="lion">🦁 Sư tử động</option>
-                  <option value="cow">🐮 Bò sữa động</option>
-                  <option value="penguin">🐧 Chim cánh cụt động</option>
-                  <option value="unicorn">🦄 Kỳ lân động</option>
-                  <option value="random_animal">🐾 Random thú cưng động theo từng người</option>
-                  <option value="disguise">🥸 Đeo kính râu giả (Ẩn danh Thám tử)</option>
-                  <option value="laugh">😂 Cười ra nước mắt (POV Hài)</option>
-                  <option value="giggle">🤭 Cười tủm tỉm che miệng</option>
-                  <option value="hearts">🥰 Mặt thả tim đáng yêu (Gia đình / Em bé)</option>
-                  <option value="robot">🤖 Mặt Robot (Vui nhộn)</option>
-                  <option value="random_person" selected>🎲 Random tất cả icon theo từng người (Mặc định)</option>
-                </select>
-              </div>
-
-              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span id="tab1-face-hint" class="text-rose-300">Bấm vào ảnh mặt để ĐÁNH DẤU CHE (viền đỏ).</span>
-                <div class="flex items-center gap-1.5">
-                  <button type="button" onclick="selectAllFacesForProject(getTab1ProjectId(), true)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-200">Chọn tất cả</button>
-                  <button type="button" onclick="selectAllFacesForProject(getTab1ProjectId(), false)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-300">Bỏ chọn</button>
-                </div>
-              </div>
-
-              <div class="rounded-lg bg-zinc-900/80 border border-indigo-500/35 p-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span class="text-[10px] font-semibold text-indigo-300 shrink-0">🖌️ Chạm ảnh để gán nhanh:</span>
-                <select id="tab1-face-brush" onchange="onFaceBrushChange(this.value)" class="flex-1 min-w-[140px] rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100">
-                  <option value="">⚙️ Mặc định (theo Kiểu che trên)</option>
-                  <option value="ai_face_3d:virtual_girl_3d">✨ Nữ Nhân Vật Ảo 3D</option>
-                  <option value="ai_face_3d:virtual_boy_3d">✨ Nam Nhân Vật Ảo 3D</option>
-                  <option value="emoji:random_person">😎 Icon Emoji (Auto)</option>
-                  <option value="emoji:random_animal">🐱 Thú Cưng (Auto)</option>
-                  <option value="gaussian:">🌫️ Làm mờ Gaussian</option>
-                  <option value="pixelate:">👾 Ô vuông Pixel</option>
-                </select>
-                <button type="button" onclick="applyFaceBrushToAllMasked(getTab1ProjectId())" class="px-2.5 py-1 rounded-lg bg-indigo-600/85 hover:bg-indigo-500 text-[10px] font-semibold text-white shrink-0">Áp cho tất cả đang che</button>
-              </div>
-              <div id="tab1-face-grid" class="flex sm:grid sm:grid-cols-4 md:grid-cols-5 gap-2 overflow-x-auto pb-1">
-                <div class="col-span-full text-[11px] text-zinc-500 p-2 border border-dashed border-zinc-800 rounded-lg w-full text-center">Bấm "🔍 Quét Gương Mặt (Chạy nền)" để AI nhận diện trước các khuôn mặt trong clip thô.</div>
-              </div>
-
-              <div class="pt-2 border-t border-zinc-800/80 space-y-2.5">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <label class="flex items-center gap-2 text-xs text-amber-200 font-medium cursor-pointer">
-                    <input id="tab1-plate-enabled" type="checkbox" onchange="onTab1FaceConfigChange()" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
-                    <span>🚗 Bật che Biển số xe (Ô tô &amp; Xe máy VN)</span>
-                  </label>
-                  <div id="wrap-tab1-plate-style" class="hidden flex flex-wrap items-center gap-2 max-w-full min-w-0">
-                    <div class="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
-                      <span class="text-[10px] text-zinc-400 shrink-0">Chế độ:</span>
-                      <select id="tab1-plate-mode" onchange="onTab1FaceConfigChange()" class="max-w-full min-w-0 rounded-lg bg-zinc-900 border border-amber-500/40 px-2 py-1 text-[11px] text-zinc-100">
-                        <option value="blur_all" selected>🌐 Che tất cả (Nhanh · Không cần quét)</option>
-                        <option value="blur_selected">🎯 Chỉ che biển được chọn</option>
-                        <option value="keep_selected">🛡️ Giữ biển đã chọn — Che biển khác</option>
-                      </select>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
-                      <span class="text-[10px] text-zinc-400 shrink-0">Kiểu che:</span>
-                      <select id="tab1-plate-style" onchange="onTab1FaceConfigChange()" class="max-w-full min-w-0 rounded-lg bg-zinc-900 border border-amber-500/40 px-2 py-1 text-[11px] text-zinc-100">
-                        <option value="pixelate" selected>🧱 Ô vuông Mosaic (Khuyên dùng)</option>
-                        <option value="gaussian">💧 Làm mờ mạnh (Gaussian)</option>
-                        <option value="solid">⬛ Khối tối che kín (Solid)</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-                <div id="tab1-plate-panel" class="hidden rounded-xl bg-zinc-900/60 border border-amber-500/30 p-3 space-y-2.5">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <button id="btn-tab1-scan-plates" type="button" onclick="startPlateScan(getTab1ProjectId(), true)" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[11px] font-semibold text-white transition">
-                      🔍 Quét Biển Số Xe (Chạy nền)
-                    </button>
-                    <span id="tab1-plate-status" class="text-[11px] text-zinc-400">Chưa quét biển số cho project này.</span>
-                  </div>
-                  <div id="tab1-plate-progress-wrap" class="hidden space-y-1">
-                    <div class="flex items-center justify-between text-[11px] text-amber-300">
-                      <span id="tab1-plate-progress-text">⏳ Đang quét biển số...</span>
-                    </div>
-                    <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
-                      <div id="tab1-plate-progress-bar" class="h-full bg-amber-500 transition-all duration-200" style="width: 15%"></div>
-                    </div>
-                  </div>
-                  <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span id="tab1-plate-hint" class="text-rose-300">Bấm vào ảnh biển số để ĐÁNH DẤU CHE (viền đỏ).</span>
-                    <div class="flex items-center gap-1.5">
-                      <button type="button" onclick="selectAllPlatesForProject(getTab1ProjectId(), true)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-200">Chọn tất cả</button>
-                      <button type="button" onclick="selectAllPlatesForProject(getTab1ProjectId(), false)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-300">Bỏ chọn</button>
-                    </div>
-                  </div>
-                  <div id="tab1-plate-grid" class="flex sm:grid sm:grid-cols-3 md:grid-cols-4 gap-2 overflow-x-auto pb-1">
-                    <div class="col-span-full text-[11px] text-zinc-500 p-2 border border-dashed border-zinc-800 rounded-lg w-full text-center">Bấm "🔍 Quét Biển Số Xe (Chạy nền)" để AI trích ảnh &amp; đọc ký tự biển số.</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="rounded-2xl bg-zinc-950/70 border border-emerald-500/30 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-            <div class="text-xs text-zinc-300">
-              <span class="font-semibold text-emerald-200">📸 Cần cắt ảnh đẹp từ video thô?</span>
-              <span class="text-zinc-400">Đã tách thành Tab riêng có chọn từng video, Sổ tay Gu Ảnh AI &amp; chỉnh ±0.2s.</span>
-            </div>
-            <button type="button" onclick="switchTab('tab7')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition">📸 Mở Tab Tách Ảnh Đẹp →</button>
-          </div>
-        </div>
-      </div>
-    </section>
+    <section id="tab1" class="tab-panel hidden" aria-hidden="true"></section>
 
     <!-- ======================= TAB 2: VOICE STUDIO ======================= -->
     <section id="tab2" class="tab-panel hidden space-y-5">
@@ -3771,9 +3468,54 @@
       </div>
     </section>
 
-    <!-- ======================= TAB 3: STYLE LEARNING ======================= -->
+    <!-- ======================= TAB 3: STYLE DNA v2 & LEGACY LEARNING ======================= -->
     <section id="tab3" class="tab-panel hidden space-y-5">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div class="bg-studio-card border border-indigo-500/35 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">🧬 Style DNA v2 — Thư viện Công thức Kênh Mẫu</h2>
+            <p class="text-xs text-zinc-400">Lưu nhiều preset cho cả <b>Video Dài</b> lẫn <b>Video Ngắn</b>. Tự đo nhịp cắt thật (ASL), tốc độ nói (WPS), màu nhấn &amp; phân tích qua Contact Sheet.</p>
+          </div>
+          <button type="button" onclick="loadStylePresetsV2()" class="min-h-10 sm:min-h-0 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">🔄 Làm mới</button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <div>
+            <label for="st2-name" class="block text-[11px] text-zinc-400 mb-1">Tên Style Preset</label>
+            <input id="st2-name" type="text" placeholder="VD: Vlog Cà Khịa Nhịp Nhanh" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-base sm:text-xs text-zinc-100" />
+          </div>
+          <div>
+            <label for="st2-video-select" class="block text-[11px] text-zinc-400 mb-1">Video mẫu trong 01_video_mau/</label>
+            <select id="st2-video-select" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
+              <option value="">-- Tự chọn video đầu tiên --</option>
+            </select>
+          </div>
+          <div>
+            <label for="st2-video-url" class="block text-[11px] text-zinc-400 mb-1">Hoặc dán link TikTok / YouTube</label>
+            <input id="st2-video-url" type="url" placeholder="https://..." class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-3 py-2 text-base sm:text-xs text-zinc-100" />
+          </div>
+          <div>
+            <label for="st2-format" class="block text-[11px] text-zinc-400 mb-1">Áp dụng cho</label>
+            <select id="st2-format" class="w-full rounded-xl bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
+              <option value="both">🔄 Cả Video Dài &amp; Ngắn</option>
+              <option value="long_vlog">🎬 Chỉ Video Dài (&gt;90s)</option>
+              <option value="short_tiktok">⚡ Chỉ Video Ngắn (≤90s)</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-st2-learn" onclick="learnStylePresetV2()" class="min-h-11 sm:min-h-0 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-semibold text-white">🧬 Học Style v2 (Đo thật + Vision AI)</button>
+          <span id="st2-status" class="text-xs text-zinc-400"></span>
+        </div>
+
+        <div id="st2-presets-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          <div class="col-span-full rounded-xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-500">Chưa có Style Preset nào. Hãy chọn video mẫu hoặc dán link ở trên để học!</div>
+        </div>
+      </div>
+
+      <details class="rounded-2xl border border-zinc-800 bg-studio-panel/60 p-4 space-y-4">
+        <summary class="cursor-pointer select-none text-xs font-semibold text-zinc-300 hover:text-white">📜 Style DNA cổ điển (phong_cach_kenh.md · chỉnh tay nâng cao)</summary>
+        <div class="pt-3 grid grid-cols-1 lg:grid-cols-12 gap-5">
         <!-- Left: Source videos + extraction controls + frames -->
         <div class="lg:col-span-6 space-y-5">
           <div class="bg-studio-card border border-studio-border rounded-2xl p-5 space-y-4">
@@ -3854,6 +3596,7 @@
           </div>
         </div>
       </div>
+      </details>
     </section>
 
     <!-- ======================= TAB 4: PRE-PRODUCTION & EXECUTION ======================= -->
@@ -4868,6 +4611,109 @@
             </div>
           </div>
 
+          
+          <!-- Merged from Tab 1: Upload + SMB + URL Download Drawer -->
+          <div class="space-y-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="document.getElementById('tab1-upload-input').click()" class="min-h-10 sm:min-h-0 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition">📱 Upload Video (iPhone / Máy)</button>
+              <button type="button" onclick="openExplorer('02_video_tho')" class="min-h-10 sm:min-h-0 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200 transition">📂 Mở thư mục</button>
+              <button type="button" onclick="switchTab('tab7')" class="min-h-10 sm:min-h-0 px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-xs font-semibold text-emerald-200 transition">📸 Tách Ảnh Đẹp →</button>
+            </div>
+            <input id="tab1-upload-input" type="file" multiple accept="video/*,.mp4,.mov,.m4v,.mkv,.avi,.webm,audio/*,.wav,.mp3,.m4a" class="hidden" onchange="uploadTab1Files(this.files, this)" />
+          <div id="tab1-dropzone" onclick="document.getElementById('tab1-upload-input').click()" class="cursor-pointer rounded-xl border-2 border-dashed border-indigo-500/40 hover:border-indigo-400 bg-indigo-950/20 px-4 py-3 text-center transition">
+            <div class="text-xs font-medium text-indigo-200">📱 Chạm để chọn video từ Thư viện ảnh iPhone / Tệp máy tính (hoặc kéo thả vào đây)</div>
+            <div id="tab1-upload-status" class="text-[11px] text-zinc-400 mt-1">Hỗ trợ nhiều file .MOV, .MP4 cùng lúc · Lưu thẳng vào thư mục đích đang chọn</div>
+            <div id="tab1-upload-bar-wrap" class="hidden mt-2 h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+              <div id="tab1-upload-bar" class="h-full bg-indigo-500 transition-all duration-150" style="width:0%"></div>
+            </div>
+          </div>
+            <!-- Compact SMB Share Bar (Option B: single share OpenReel_Projects -> projects/) -->
+          <div id="tab1-smb-bar" class="rounded-xl bg-zinc-950/75 border border-emerald-500/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-semibold text-emerald-200">📂 Chia sẻ SMB cho iPhone (App Tệp · VPN/LAN)</span>
+                <span id="tab1-smb-status" class="text-[11px] text-zinc-300 mono truncate">Đang kiểm tra SMB...</span>
+              </div>
+              <div id="tab1-smb-hint" class="text-[10px] text-zinc-400 truncate mt-0.5">Kết nối 1 lần từ iPhone (App Tệp &gt; Kết nối với Máy chủ) để thả video 4K/iCloud thẳng vào project</div>
+            </div>
+            <div class="w-full sm:w-auto flex flex-wrap items-center gap-1.5">
+              <button id="btn-tab1-smb-toggle" type="button" onclick="toggleSmbShare()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold text-white transition">Bật SMB Share</button>
+              <button id="btn-tab1-smb-copy" type="button" onclick="copySmbLink(false)" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-100 transition">📋 Copy Link SMB</button>
+              <button class="rounded-lg bg-zinc-800 px-2 py-1 text-xs" onclick="copyResourceSmb(getTab1ProjectId(),'project')">SMB Project</button>
+                <button id="btn-tab1-smb-copy-proj" type="button" onclick="copySmbLink(true)" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-indigo-200 transition">📁 SMB video thô</button>
+            </div>
+          </div>
+            <details id="tab8-url-dl-details" class="rounded-xl border border-zinc-800 bg-zinc-950/55 px-3 py-2">
+              <summary class="cursor-pointer select-none text-xs font-semibold text-indigo-200 hover:text-white py-0.5">⬇️ Tải video từ link (TikTok · YouTube · Facebook) &amp; duyệt thư mục phụ</summary>
+              <div class="pt-3 space-y-3">
+                <!-- Left: Download Form -->
+        <div class="bg-studio-card border border-studio-border rounded-2xl p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-semibold text-white">Tải Video / Âm Thanh Đa Nền Tảng</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">Cobalt + yt-dlp Fallback</span>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-zinc-400 mb-1.5">Danh sách URL (mỗi dòng 1 link: TikTok, YouTube Shorts, Facebook, Douyin...)</label>
+            <textarea id="dl-urls" rows="4" placeholder="https://www.tiktok.com/@.../video/...&#10;https://youtube.com/shorts/..." class="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2.5 text-sm text-zinc-100 focus:outline-none focus:border-indigo-500 mono"></textarea>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-7 min-w-0">
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Thư mục lưu đích</label>
+              <div class="flex gap-1.5 min-w-0">
+                <select id="dl-target-dir" onchange="loadTab1Files()" class="min-w-0 flex-1 w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:border-indigo-500"></select>
+                <button onclick="toggleNewFolderBox()" title="Tạo thư mục con mới" class="shrink-0 px-2.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 whitespace-nowrap">+ Thư mục</button>
+              </div>
+            </div>
+            <div class="sm:col-span-5 min-w-0">
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Chế độ tải</label>
+              <select id="dl-mode" class="min-w-0 w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:border-indigo-500">
+                <option value="video">Video MP4 chất lượng cao (Không logo)</option>
+                <option value="audio">Chỉ tách âm thanh (.wav 24kHz Mono)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- New Subfolder Drawer -->
+          <div id="new-folder-box" class="hidden p-3 rounded-xl bg-zinc-900/90 border border-zinc-700 space-y-2">
+            <p class="text-xs font-medium text-zinc-300">Tạo thư mục con mới</p>
+            <div class="flex gap-2">
+              <select id="new-folder-parent" class="rounded-lg bg-zinc-800 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-200">
+                <option value="02_video_tho">02_video_tho</option>
+                <option value="01_video_mau">01_video_mau</option>
+              </select>
+              <input id="new-folder-name" type="text" placeholder="vd: san_pham_ao_khoac" class="flex-1 rounded-lg bg-zinc-800 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100" />
+              <button onclick="createSubfolder()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white">Tạo</button>
+            </div>
+          </div>
+
+          <!-- Cobalt Endpoint Config -->
+          <div class="p-3 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-medium text-zinc-400">Cobalt API Endpoint (tự động fallback yt-dlp nếu lỗi)</label>
+              <button onclick="saveCobaltConfig()" class="text-[11px] text-indigo-400 hover:text-indigo-300">Lưu cấu hình</button>
+            </div>
+            <input id="dl-cobalt-url" type="text" placeholder="http://localhost:9000/ hoặc để trống để chạy thẳng yt-dlp" class="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-300 mono" />
+          </div>
+
+          <button id="btn-download" onclick="startDownload()" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-medium text-sm text-white transition flex items-center justify-center gap-2">
+            <span>Tải Xuống Ngay (Zero-Copy Local)</span>
+          </button>
+
+          <div id="dl-results" class="hidden space-y-2 max-h-56 overflow-y-auto text-xs"></div>
+        </div>
+                <div class="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="font-semibold text-zinc-200">Tệp trong thư mục: <span id="tab1-cur-dir" class="text-indigo-400 mono">02_video_tho</span></span>
+                    <button type="button" onclick="loadTab1Files()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200">Làm mới</button>
+                  </div>
+                  <div id="tab1-file-list" class="space-y-2 max-h-[540px] overflow-y-auto pr-1"></div>
+                </div>
+              </div>
+            </details>
+          </div>
+
           <div id="tab8-lock-banner" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"></div>
           <details hidden id="raw-trash" class="text-sm rounded-xl border border-zinc-700 p-3"><summary class="cursor-pointer"></summary><div class="space-y-2 mt-2"></div></details>
           <div id="tab8-dup-banner" class="hidden rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"></div>
@@ -4912,6 +4758,206 @@
 
           <div id="tab8-raw-list">
             <div class="col-span-full text-xs text-zinc-500 py-10 text-center">Chọn Project ở trên để xem video thô.</div>
+          </div>
+
+          <!-- Face Privacy Pre-Scan & Selection Card (per active/upload-target project) -->
+          <div id="tab1-face-privacy-card" class="rounded-2xl bg-zinc-950/75 border border-sky-500/30 p-4 space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="text-sm font-semibold text-sky-200">🕵️ Nhận Diện &amp; Chọn Gương Mặt (Chuẩn Bị Trước)</h3>
+                  <span id="tab1-face-project-badge" class="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-300 mono">--</span>
+                </div>
+                <p id="tab1-face-status" class="text-[11px] text-zinc-400 mt-0.5">Chưa quét gương mặt cho project này.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btn-tab1-scan-faces" type="button" onclick="startFaceScan(getTab1ProjectId(), true)" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition">
+                  🔍 Quét Gương Mặt (Chạy nền)
+                </button>
+                <button id="btn-tab1-face-toggle" type="button" onclick="toggleTab1FaceBody()" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300">
+                  Thu gọn
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <label class="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input id="chk-tab1-autoscan-faces" type="checkbox" onchange="onToggleAutoScanFaces(this.checked)" class="rounded bg-zinc-800 border-sky-500 text-sky-500" />
+                <span>⚡ Tự quét nền sau khi Upload xong vào <span class="mono text-sky-300">02_video_tho</span></span>
+              </label>
+            </div>
+
+            <div id="tab1-face-progress-wrap" class="hidden space-y-1">
+              <div class="flex items-center justify-between text-[11px] text-sky-300">
+                <span id="tab1-face-progress-text">⏳ Đang quét gương mặt...</span>
+              </div>
+              <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+                <div id="tab1-face-progress-bar" class="h-full bg-sky-500 transition-all duration-200" style="width: 15%"></div>
+              </div>
+            </div>
+
+            <div id="tab1-face-body" class="space-y-2.5 pt-2 border-t border-zinc-800/80">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="flex items-center gap-2 text-xs text-sky-200 font-medium cursor-pointer">
+                  <input id="tab1-face-enabled" type="checkbox" onchange="onTab1FaceConfigChange()" class="rounded bg-zinc-800 border-sky-500 text-sky-500" />
+                  <span>Bật che mặt khi Render Project này</span>
+                </label>
+                <span class="text-[10px] text-zinc-500">Đồng bộ 2 chiều với mục Tạo Video Auto</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
+                <div>
+                  <label class="block text-[10px] text-zinc-400 mb-1">Chế độ lọc</label>
+                  <select id="tab1-face-mode" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                    <option value="blur_selected">🎯 Chỉ che mặt được chọn</option>
+                    <option value="keep_selected">🛡️ Giữ mặt đã chọn — Che người khác</option>
+                    <option value="blur_all">🌐 Che TẤT CẢ mặt (Mặt có kiểu riêng giữ nguyên)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10px] text-zinc-400 mb-1">Kiểu che</label>
+                  <select id="tab1-face-style" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                    <option value="gaussian">💧 Làm mờ mịn (Gaussian)</option>
+                    <option value="pixelate">🧱 Ô vuông (Mosaic)</option>
+                    <option value="emoji" selected>😎 Dán Sticker Emoji</option>
+                    <option value="ai_face_3d">✨ Thay mặt Model 3D / AI (Đẹp cho nữ)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10px] text-zinc-400 mb-1">Biên vùng che</label>
+                  <select id="tab1-face-padding" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                    <option value="1.25">📐 Chuẩn (1.25x)</option>
+                    <option value="1.45">🛡️ Rộng an toàn (1.45x)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10px] text-zinc-400 mb-1">Thời gian giữ che</label>
+                  <select id="tab1-face-hold-sec" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-[11px] text-zinc-100">
+                    <option value="0.25">⚡ Gọn (0.25s)</option>
+                    <option value="0.65" selected>🛡️ Chuẩn (0.65s · Đỡ hở mặt)</option>
+                    <option value="1">🔒 An toàn (1.0s)</option>
+                    <option value="1.5">🧱 Rất kỹ (1.5s)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="wrap-tab1-face-model" class="hidden rounded-lg bg-zinc-900/80 border border-fuchsia-500/40 p-2 space-y-1.5">
+                <label class="block text-[10px] text-fuchsia-200 font-medium">✨ Chọn gương mặt Model 3D / AI thay thế (chạy local ONNX)</label>
+                <div class="flex items-center gap-2">
+                  <img id="tab1-face-model-preview" src="/static/face_models/virtual_girl_3d.jpg" alt="Mẫu AI" class="w-11 h-11 rounded-xl object-cover border border-fuchsia-400/50 shrink-0" />
+                  <select id="tab1-face-model" onchange="onTab1FaceConfigChange()" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
+                    <option value="virtual_girl_3d">✨ Nữ Nhân Vật Ảo 3D</option>
+                    <option value="virtual_boy_3d">✨ Nam Nhân Vật Ảo 3D</option>
+                  </select>
+                </div>
+              </div>
+              <div id="wrap-tab1-face-icon" class="rounded-lg bg-zinc-900/80 border border-amber-500/35 p-2 space-y-1">
+                <label class="block text-[10px] text-amber-200 font-medium">🎭 Sticker / Thú cưng động che mặt (Noto Animated 512px)</label>
+                <select id="tab1-face-icon" onchange="onTab1FaceConfigChange()" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-100">
+                  <option value="cool">😎 Kính râm ngầu</option>
+                  <option value="cat">😸 Mèo cười động (Cute)</option>
+                  <option value="cat_love">😻 Mèo mắt tim động</option>
+                  <option value="dog">🐶 Chó cưng động</option>
+                  <option value="pig">🐷 Heo hồng động</option>
+                  <option value="panda">🐼 Gấu trúc động</option>
+                  <option value="rabbit">🐰 Thỏ trắng động</option>
+                  <option value="fox">🦊 Cáo cam động</option>
+                  <option value="frog">🐸 Ếch xanh động</option>
+                  <option value="bear">🐻 Gấu nâu động</option>
+                  <option value="monkey">🙈 Khỉ che mắt động</option>
+                  <option value="chick">🐥 Gà con động</option>
+                  <option value="lion">🦁 Sư tử động</option>
+                  <option value="cow">🐮 Bò sữa động</option>
+                  <option value="penguin">🐧 Chim cánh cụt động</option>
+                  <option value="unicorn">🦄 Kỳ lân động</option>
+                  <option value="random_animal">🐾 Random thú cưng động theo từng người</option>
+                  <option value="disguise">🥸 Đeo kính râu giả (Ẩn danh Thám tử)</option>
+                  <option value="laugh">😂 Cười ra nước mắt (POV Hài)</option>
+                  <option value="giggle">🤭 Cười tủm tỉm che miệng</option>
+                  <option value="hearts">🥰 Mặt thả tim đáng yêu (Gia đình / Em bé)</option>
+                  <option value="robot">🤖 Mặt Robot (Vui nhộn)</option>
+                  <option value="random_person" selected>🎲 Random tất cả icon theo từng người (Mặc định)</option>
+                </select>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span id="tab1-face-hint" class="text-rose-300">Bấm vào ảnh mặt để ĐÁNH DẤU CHE (viền đỏ).</span>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" onclick="selectAllFacesForProject(getTab1ProjectId(), true)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-200">Chọn tất cả</button>
+                  <button type="button" onclick="selectAllFacesForProject(getTab1ProjectId(), false)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-300">Bỏ chọn</button>
+                </div>
+              </div>
+
+              <div class="rounded-lg bg-zinc-900/80 border border-indigo-500/35 p-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span class="text-[10px] font-semibold text-indigo-300 shrink-0">🖌️ Chạm ảnh để gán nhanh:</span>
+                <select id="tab1-face-brush" onchange="onFaceBrushChange(this.value)" class="flex-1 min-w-[140px] rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-100">
+                  <option value="">⚙️ Mặc định (theo Kiểu che trên)</option>
+                  <option value="ai_face_3d:virtual_girl_3d">✨ Nữ Nhân Vật Ảo 3D</option>
+                  <option value="ai_face_3d:virtual_boy_3d">✨ Nam Nhân Vật Ảo 3D</option>
+                  <option value="emoji:random_person">😎 Icon Emoji (Auto)</option>
+                  <option value="emoji:random_animal">🐱 Thú Cưng (Auto)</option>
+                  <option value="gaussian:">🌫️ Làm mờ Gaussian</option>
+                  <option value="pixelate:">👾 Ô vuông Pixel</option>
+                </select>
+                <button type="button" onclick="applyFaceBrushToAllMasked(getTab1ProjectId())" class="px-2.5 py-1 rounded-lg bg-indigo-600/85 hover:bg-indigo-500 text-[10px] font-semibold text-white shrink-0">Áp cho tất cả đang che</button>
+              </div>
+              <div id="tab1-face-grid" class="flex sm:grid sm:grid-cols-4 md:grid-cols-5 gap-2 overflow-x-auto pb-1">
+                <div class="col-span-full text-[11px] text-zinc-500 p-2 border border-dashed border-zinc-800 rounded-lg w-full text-center">Bấm "🔍 Quét Gương Mặt (Chạy nền)" để AI nhận diện trước các khuôn mặt trong clip thô.</div>
+              </div>
+
+              <div class="pt-2 border-t border-zinc-800/80 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label class="flex items-center gap-2 text-xs text-amber-200 font-medium cursor-pointer">
+                    <input id="tab1-plate-enabled" type="checkbox" onchange="onTab1FaceConfigChange()" class="rounded bg-zinc-800 border-amber-500 text-amber-500" />
+                    <span>🚗 Bật che Biển số xe (Ô tô &amp; Xe máy VN)</span>
+                  </label>
+                  <div id="wrap-tab1-plate-style" class="hidden flex flex-wrap items-center gap-2 max-w-full min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
+                      <span class="text-[10px] text-zinc-400 shrink-0">Chế độ:</span>
+                      <select id="tab1-plate-mode" onchange="onTab1FaceConfigChange()" class="max-w-full min-w-0 rounded-lg bg-zinc-900 border border-amber-500/40 px-2 py-1 text-[11px] text-zinc-100">
+                        <option value="blur_all" selected>🌐 Che tất cả (Nhanh · Không cần quét)</option>
+                        <option value="blur_selected">🎯 Chỉ che biển được chọn</option>
+                        <option value="keep_selected">🛡️ Giữ biển đã chọn — Che biển khác</option>
+                      </select>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
+                      <span class="text-[10px] text-zinc-400 shrink-0">Kiểu che:</span>
+                      <select id="tab1-plate-style" onchange="onTab1FaceConfigChange()" class="max-w-full min-w-0 rounded-lg bg-zinc-900 border border-amber-500/40 px-2 py-1 text-[11px] text-zinc-100">
+                        <option value="pixelate" selected>🧱 Ô vuông Mosaic (Khuyên dùng)</option>
+                        <option value="gaussian">💧 Làm mờ mạnh (Gaussian)</option>
+                        <option value="solid">⬛ Khối tối che kín (Solid)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <div id="tab1-plate-panel" class="hidden rounded-xl bg-zinc-900/60 border border-amber-500/30 p-3 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <button id="btn-tab1-scan-plates" type="button" onclick="startPlateScan(getTab1ProjectId(), true)" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[11px] font-semibold text-white transition">
+                      🔍 Quét Biển Số Xe (Chạy nền)
+                    </button>
+                    <span id="tab1-plate-status" class="text-[11px] text-zinc-400">Chưa quét biển số cho project này.</span>
+                  </div>
+                  <div id="tab1-plate-progress-wrap" class="hidden space-y-1">
+                    <div class="flex items-center justify-between text-[11px] text-amber-300">
+                      <span id="tab1-plate-progress-text">⏳ Đang quét biển số...</span>
+                    </div>
+                    <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+                      <div id="tab1-plate-progress-bar" class="h-full bg-amber-500 transition-all duration-200" style="width: 15%"></div>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span id="tab1-plate-hint" class="text-rose-300">Bấm vào ảnh biển số để ĐÁNH DẤU CHE (viền đỏ).</span>
+                    <div class="flex items-center gap-1.5">
+                      <button type="button" onclick="selectAllPlatesForProject(getTab1ProjectId(), true)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-200">Chọn tất cả</button>
+                      <button type="button" onclick="selectAllPlatesForProject(getTab1ProjectId(), false)" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-300">Bỏ chọn</button>
+                    </div>
+                  </div>
+                  <div id="tab1-plate-grid" class="flex sm:grid sm:grid-cols-3 md:grid-cols-4 gap-2 overflow-x-auto pb-1">
+                    <div class="col-span-full text-[11px] text-zinc-500 p-2 border border-dashed border-zinc-800 rounded-lg w-full text-center">Bấm "🔍 Quét Biển Số Xe (Chạy nền)" để AI trích ảnh &amp; đọc ký tự biển số.</div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -5122,6 +5168,51 @@
             <div id="tab11-cutout-status" role="status" class="text-xs text-zinc-300 break-words"></div>
             <img id="tab11-cutout-preview" hidden alt="Sticker vừa tạo" class="max-w-full max-h-44 rounded-lg" style="background:repeating-conic-gradient(#52525b 0 25%,#3f3f46 0 50%) 0 0/20px 20px">
             <button id="btn-tab11-upload" type="button" onclick="uploadCustomStickerFromTab11()" class="min-h-11 w-full sm:w-auto px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-xs font-semibold text-white shadow">✨ Tạo Sticker Viền Trắng</button>
+
+            <!-- Project Image Picker + 1-Tap Face Isolation -->
+            <details id="tab11-proj-picker-wrap" ontoggle="if(this.open) loadTab11ProjectImages()" class="mt-2 pt-2 border-t border-zinc-800/80 space-y-2.5">
+              <summary class="cursor-pointer select-none text-xs font-semibold text-cyan-200 hover:text-cyan-100 py-1">📁 Hoặc chọn ảnh trực tiếp từ Project (Tự tách nền &amp; Tách riêng từng người)</summary>
+              <div class="pt-2 space-y-2.5">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <select id="tab11-proj-select" onchange="loadTab11ProjectImages()" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100"></select>
+                  <select id="tab11-proj-src-filter" onchange="renderTab11ProjectImages()" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100">
+                    <option value="all">Tất cả nguồn ảnh</option>
+                    <option value="best_photos">📸 Ảnh đẹp đã tách</option>
+                    <option value="photo_cards">🖼️ Ảnh kỷ niệm</option>
+                    <option value="raw">📁 Nguyên liệu</option>
+                  </select>
+                  <select id="tab11-sticker-effect" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100">
+                    <option value="wiggle">🎀 Lắc dễ thương</option>
+                    <option value="bounce_squash">🏀 Nhún nhảy đàn hồi</option>
+                    <option value="talk_bob">🗣️ Gật gù đang nói</option>
+                    <option value="float_sway">☁️ Lơ lửng êm</option>
+                    <option value="pop_shake">⚡ Cà khịa / Bất ngờ</option>
+                    <option value="tape_scrapbook">📎 Dán băng keo sổ tay</option>
+                  </select>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <button type="button" onclick="loadTab11ProjectImages()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200">🔄 Tải lại ảnh Project</button>
+                  <button type="button" id="btn-tab11-batch-proj" onclick="createStickersFromProjectSelected()" disabled class="min-h-9 sm:min-h-0 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-[11px] font-semibold text-white">✨ Tạo Sticker từ <span id="tab11-proj-sel-cnt">0</span> ảnh đã chọn</button>
+                </div>
+
+                <!-- 1-Tap Face Isolation Stage -->
+                <div id="tab11-face-crop-stage" class="hidden rounded-xl border border-cyan-500/45 bg-zinc-950 p-3 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span id="tab11-face-stage-title" class="text-[11px] font-semibold text-cyan-200">✂️ Chạm vào khuôn mặt muốn tách riêng</span>
+                    <button type="button" onclick="closeTab11FaceStage()" class="px-2 py-0.5 rounded bg-zinc-800 text-[11px] text-zinc-200">Đóng</button>
+                  </div>
+                  <div id="tab11-face-stage-wrap" class="relative mx-auto w-fit max-w-full rounded-lg overflow-hidden border border-zinc-800 bg-black">
+                    <img id="tab11-face-stage-img" src="" alt="Chọn mặt tách sticker" class="block max-h-72 w-auto max-w-full" />
+                    <div id="tab11-face-stage-boxes" class="absolute inset-0"></div>
+                  </div>
+                  <div id="tab11-face-stage-msg" class="text-[11px] text-zinc-400"></div>
+                </div>
+
+                <div id="tab11-proj-img-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-64 overflow-y-auto pr-1">
+                  <div class="col-span-full text-center text-[11px] text-zinc-500 p-4 border border-dashed border-zinc-800 rounded-xl">Mở mục này để chọn ảnh từ Project hiện tại.</div>
+                </div>
+              </div>
+            </details>
           </div>
 
           <div class="rounded-xl bg-zinc-900/75 border border-zinc-800 p-3.5 space-y-2.5 text-xs flex flex-col justify-between">
@@ -5774,6 +5865,7 @@
     });
 
     function switchTab(tabId, opts = {}) {
+      if (tabId === 'tab1') tabId = 'tab8';
       if (!document.getElementById(tabId)) return;
       if (!opts?.isBoot) state._userSwitchedTab = true;
       closeNavMoreMenu();
@@ -5788,14 +5880,13 @@
         b.classList.toggle('active', b.dataset.pwaTab === tabId);
       });
       syncUrlHash(tabId, state.galleryProjectId);
-      if (tabId === 'tab1') loadTab1Files();
       if (tabId === 'tab2') loadVoiceStatus();
-      if (tabId === 'tab3') loadStyleData();
+      if (tabId === 'tab3') { loadStyleData(); loadStylePresetsV2(); }
       if (tabId === 'tab4') { loadWorkshopState(); loadLongformTabState(); }
       if (tabId === 'tab5') loadOpenReelStatus();
       if (tabId === 'tab6') loadOutputGallery();
       if (tabId === 'tab7') loadTab7PhotoStudio();
-      if (tabId === 'tab8') loadTab8Projects();
+      if (tabId === 'tab8') { loadTab8Projects(); loadTab1Files(); }
       if (tabId === 'tab9') loadInsertLibraryTab();
       if (tabId === 'tab10') loadPipelineHistoryTab();
       if (tabId === 'tab11') loadStickerLibraryTab();
@@ -7611,6 +7702,305 @@
       } finally {
         if (btn) btn.disabled = false;
       }
+    }
+
+    // === v119.9: Project Image Picker + 1-Tap Face Isolation for Sticker Studio ===
+    let _tab11ProjImages = [];
+    let _tab11ProjSelected = new Set();
+    let _tab11FaceTarget = null;
+
+    async function loadTab11ProjectImages() {
+      const sel = document.getElementById('tab11-proj-select');
+      const grid = document.getElementById('tab11-proj-img-grid');
+      const projs = state.projects || [];
+      if (sel && projs.length) {
+        const cur = sel.value || state.activeProjectId || projs[0].id;
+        sel.innerHTML = projs.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === cur ? 'selected' : ''}>${escapeHtml(p.name || p.id)}</option>`).join('');
+      }
+      const pid = sel?.value || state.activeProjectId || '';
+      if (!pid) return;
+      if (grid) grid.innerHTML = '<div class="col-span-full text-center text-[11px] text-zinc-400 p-4">⏳ Đang tải ảnh từ Project...</div>';
+      _tab11ProjSelected.clear();
+      _syncTab11ProjSelCount();
+      try {
+        const res = await api(`/api/stickers/project-images?project_id=${encodeURIComponent(pid)}`);
+        _tab11ProjImages = res.images || [];
+        renderTab11ProjectImages();
+      } catch (e) {
+        if (grid) grid.innerHTML = `<div class="col-span-full text-center text-[11px] text-rose-300 p-4">⚠️ ${escapeHtml(e.message || e)}</div>`;
+      }
+    }
+
+    function _syncTab11ProjSelCount() {
+      const cnt = document.getElementById('tab11-proj-sel-cnt');
+      const btn = document.getElementById('btn-tab11-batch-proj');
+      if (cnt) cnt.textContent = String(_tab11ProjSelected.size);
+      if (btn) btn.disabled = _tab11ProjSelected.size === 0;
+    }
+
+    function toggleTab11ProjImgSelect(relPath, checked) {
+      if (checked) _tab11ProjSelected.add(relPath);
+      else _tab11ProjSelected.delete(relPath);
+      _syncTab11ProjSelCount();
+    }
+
+    function renderTab11ProjectImages() {
+      const grid = document.getElementById('tab11-proj-img-grid');
+      if (!grid) return;
+      const flt = document.getElementById('tab11-proj-src-filter')?.value || 'all';
+      const rows = _tab11ProjImages.filter(im => flt === 'all' || im.source_kind === flt);
+      if (!rows.length) {
+        grid.innerHTML = '<div class="col-span-full text-center text-[11px] text-zinc-500 p-4 border border-dashed border-zinc-800 rounded-xl">Không có ảnh nào trong nguồn này.</div>';
+        return;
+      }
+      grid.innerHTML = rows.map(im => {
+        const safeRel = escapeHtml(im.rel_path).replace(/'/g, "\\'");
+        const chk = _tab11ProjSelected.has(im.rel_path) ? 'checked' : '';
+        return `
+          <div class="rounded-xl border border-zinc-800 bg-zinc-950/80 p-1.5 space-y-1">
+            <label class="block relative cursor-pointer">
+              <img loading="lazy" src="${escapeHtml(im.thumb_url)}" alt="${escapeHtml(im.name)}" class="w-full h-24 object-cover rounded-lg bg-black" />
+              <input type="checkbox" ${chk} onchange="toggleTab11ProjImgSelect('${safeRel}', this.checked)" class="absolute top-1 left-1 w-4 h-4 accent-emerald-500 rounded" />
+              <span class="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-black/75 text-[9px] text-zinc-200">${escapeHtml(im.source_label)}</span>
+            </label>
+            <div class="text-[9px] text-zinc-400 truncate" title="${escapeHtml(im.name)}">${escapeHtml(im.name)}</div>
+            <button type="button" onclick="detectFacesForSticker('${safeRel}')" class="w-full py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-[10px] font-semibold text-cyan-200">✂️ Tách người</button>
+          </div>`;
+      }).join('');
+    }
+
+    function closeTab11FaceStage() {
+      document.getElementById('tab11-face-crop-stage')?.classList.add('hidden');
+      _tab11FaceTarget = null;
+    }
+
+    async function detectFacesForSticker(relPath) {
+      const pid = document.getElementById('tab11-proj-select')?.value || state.activeProjectId || '';
+      const stage = document.getElementById('tab11-face-crop-stage');
+      const imgEl = document.getElementById('tab11-face-stage-img');
+      const boxesEl = document.getElementById('tab11-face-stage-boxes');
+      const msgEl = document.getElementById('tab11-face-stage-msg');
+      const imgMeta = _tab11ProjImages.find(x => x.rel_path === relPath);
+      if (!stage || !imgEl || !boxesEl) return;
+      _tab11FaceTarget = { pid, relPath };
+      stage.classList.remove('hidden');
+      imgEl.src = imgMeta?.thumb_url || '';
+      boxesEl.innerHTML = '';
+      if (msgEl) msgEl.textContent = '⏳ Đang quét khuôn mặt trong ảnh bằng YuNet...';
+      try {
+        const res = await api('/api/stickers/detect-faces', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, rel_path: relPath }),
+        });
+        const faces = res.faces || [];
+        if (!faces.length) {
+          if (msgEl) msgEl.textContent = 'Không thấy khuôn mặt rõ. Bạn có thể tích chọn ảnh để tách cả chủ thể.';
+          return;
+        }
+        if (msgEl) msgEl.textContent = `Tìm thấy ${faces.length} người — bấm vào khung mặt muốn cắt riêng làm Sticker động!`;
+        boxesEl.innerHTML = faces.map(f => {
+          const [x0, y0, x1, y1] = f.face_box;
+          const cbJson = escapeHtml(JSON.stringify(f.crop_box)).replace(/"/g, '&quot;');
+          return `<button type="button" onclick='createStickerFromFaceCrop(${JSON.stringify(f.crop_box)}, ${f.face_idx})' style="left:${(x0*100).toFixed(2)}%;top:${(y0*100).toFixed(2)}%;width:${((x1-x0)*100).toFixed(2)}%;height:${((y1-y0)*100).toFixed(2)}%;" title="Tách người #${f.face_idx}" class="absolute border-2 border-emerald-400 bg-emerald-400/20 hover:bg-emerald-400/40 rounded-lg transition flex items-start justify-end p-0.5"><span class="px-1 rounded bg-emerald-500 text-black text-[10px] font-bold">#${f.face_idx}</span></button>`;
+        }).join('');
+      } catch (e) {
+        if (msgEl) msgEl.textContent = `⚠️ ${e.message || e}`;
+      }
+    }
+
+    async function createStickerFromFaceCrop(cropBox, faceIdx) {
+      if (!_tab11FaceTarget) return;
+      const { pid, relPath } = _tab11FaceTarget;
+      const status = document.getElementById('tab11-cutout-status');
+      const preview = document.getElementById('tab11-cutout-preview');
+      const border_px = parseInt(document.getElementById('tab11-border-px')?.value || '12', 10) || 12;
+      const background_mode = document.getElementById('tab11-background')?.value || 'auto';
+      const quality = document.getElementById('tab11-quality')?.value || 'auto';
+      const effect = document.getElementById('tab11-sticker-effect')?.value || 'wiggle';
+      if (status) status.textContent = `⏳ Đang cắt người #${faceIdx} & tách nền IS-Net...`;
+      try {
+        const stem = (relPath.split('/').pop() || 'person').replace(/\.[^.]+$/, '') + `_p${faceIdx}`;
+        const res = await api('/api/stickers/from-project', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, items: [{ rel_path: relPath, crop_box: cropBox, label: stem }], border_px, background_mode, quality, effect }),
+        });
+        const item = (res.created || [])[0];
+        if (item && preview) {
+          preview.src = item.url;
+          preview.hidden = false;
+        }
+        if (status) status.textContent = `✅ Đã tạo sticker người #${faceIdx} (${effect})!`;
+        await loadStickerLibraryTab();
+        toast('✨ Đã tách riêng & lưu sticker động vào kho!', 'success');
+      } catch (e) {
+        if (status) status.textContent = e.message || String(e);
+        toast(e.message || 'Lỗi tách sticker', 'error');
+      }
+    }
+
+    async function createStickersFromProjectSelected() {
+      const pid = document.getElementById('tab11-proj-select')?.value || state.activeProjectId || '';
+      const rels = Array.from(_tab11ProjSelected);
+      if (!pid || !rels.length) return;
+      const status = document.getElementById('tab11-cutout-status');
+      const preview = document.getElementById('tab11-cutout-preview');
+      const btn = document.getElementById('btn-tab11-batch-proj');
+      const border_px = parseInt(document.getElementById('tab11-border-px')?.value || '12', 10) || 12;
+      const background_mode = document.getElementById('tab11-background')?.value || 'auto';
+      const quality = document.getElementById('tab11-quality')?.value || 'auto';
+      const effect = document.getElementById('tab11-sticker-effect')?.value || 'wiggle';
+      if (btn) btn.disabled = true;
+      if (status) status.textContent = `⏳ Đang tách nền IS-Net cho ${rels.length} ảnh...`;
+      try {
+        const res = await api('/api/stickers/from-project', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: pid, items: rels.map(r => ({ rel_path: r })), border_px, background_mode, quality, effect }),
+        });
+        const first = (res.created || [])[0];
+        if (first && preview) {
+          preview.src = first.url;
+          preview.hidden = false;
+        }
+        _tab11ProjSelected.clear();
+        _syncTab11ProjSelCount();
+        renderTab11ProjectImages();
+        await loadStickerLibraryTab();
+        if (status) status.textContent = `✅ Đã tạo ${(res.created || []).length}/${rels.length} sticker (${effect}).`;
+        toast(`Đã tạo ${(res.created || []).length} sticker từ ảnh project!`, 'success');
+      } catch (e) {
+        if (status) status.textContent = e.message || String(e);
+        toast(e.message || 'Lỗi tạo sticker hàng loạt', 'error');
+      } finally {
+        _syncTab11ProjSelCount();
+      }
+    }
+
+    // === v119.9: Style DNA v2 Presets ===
+    let _stylePresetsCache = [];
+
+    function _populateStylePresetSelects(presets) {
+      _stylePresetsCache = Array.isArray(presets) ? presets : [];
+      const autoSel = document.getElementById('auto-style-preset');
+      if (autoSel) {
+        const cur = autoSel.value;
+        autoSel.innerHTML = `<option value="">— Không dùng preset mẫu —</option>` + _stylePresetsCache.map(
+          p => `<option value="${escapeHtml(p.id)}">🧬 ${escapeHtml(p.name)} (${escapeHtml(p.metrics?.avg_shot_sec || 0)}s/cảnh · ${escapeHtml(p.target_format || 'both')})</option>`
+        ).join('');
+        if (cur) autoSel.value = cur;
+      }
+    }
+
+    async function loadStylePresetsV2() {
+      const grid = document.getElementById('st2-presets-grid');
+      const vSel = document.getElementById('st2-video-select');
+      try {
+        const [pRes, sData] = await Promise.all([
+          api('/api/style/presets'),
+          api('/api/style/data').catch(() => ({ videos: [] })),
+        ]);
+        const presets = pRes.presets || [];
+        _populateStylePresetSelects(presets);
+        if (vSel) {
+          const vids = sData.videos || [];
+          vSel.innerHTML = `<option value="">-- Tự chọn video đầu tiên --</option>` + vids.map(
+            v => `<option value="${escapeHtml(v.name)}">${escapeHtml(v.name)}</option>`
+          ).join('');
+        }
+        if (grid) {
+          if (!presets.length) {
+            grid.innerHTML = '<div class="col-span-full rounded-xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-500">Chưa có Style Preset nào. Hãy chọn video mẫu hoặc dán link ở trên để học!</div>';
+          } else {
+            const fmtLbl = { both: 'Dài & Ngắn', long_vlog: 'Video Dài', short_tiktok: 'Video Ngắn' };
+            grid.innerHTML = presets.map(p => {
+              const m = p.metrics || {};
+              const d = p.director_dna || {};
+              const r = p.recommended_config || {};
+              const sw = r.accent_color || m.recommended_accent_color || '#F59E0B';
+              return `
+                <div class="rounded-xl border border-zinc-800 bg-zinc-950/75 p-3 space-y-2 text-xs">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-bold text-white truncate">🧬 ${escapeHtml(p.name)}</div>
+                      <div class="text-[10px] text-zinc-400 mono mt-0.5">${escapeHtml(fmtLbl[p.target_format] || p.target_format)} · ${m.avg_shot_sec || 0}s/cảnh · ${m.measured_wps || 0} wps</div>
+                    </div>
+                    <span class="w-5 h-5 rounded-md border border-white/20 shrink-0" style="background:${escapeHtml(sw)}" title="Màu nhấn ${escapeHtml(sw)}"></span>
+                  </div>
+                  ${d.hook_formula ? `<div class="text-[11px] text-zinc-300"><b class="text-amber-300">Hook:</b> ${escapeHtml(d.hook_formula)}</div>` : ''}
+                  ${d.dialogue_tone ? `<div class="text-[11px] text-zinc-400"><b class="text-cyan-300">Thoại:</b> ${escapeHtml(d.dialogue_tone)}</div>` : ''}
+                  <div class="flex flex-wrap gap-1.5 pt-1">
+                    <button type="button" onclick="applyStylePresetToAutoModal('${escapeHtml(p.id)}')" class="flex-1 min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">⚡ Áp vào Tạo Video Auto</button>
+                    <button type="button" onclick="deleteStylePresetV2('${escapeHtml(p.id)}')" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/35 text-[11px] text-rose-200">🗑️</button>
+                  </div>
+                </div>`;
+            }).join('');
+          }
+        }
+      } catch (e) {
+        if (grid) grid.innerHTML = `<div class="col-span-full text-rose-300 text-xs p-4">⚠️ ${escapeHtml(e.message || e)}</div>`;
+      }
+    }
+
+    async function learnStylePresetV2() {
+      const btn = document.getElementById('btn-st2-learn');
+      const st = document.getElementById('st2-status');
+      const name = document.getElementById('st2-name')?.value?.trim() || '';
+      const video_filename = document.getElementById('st2-video-select')?.value || '';
+      const video_url = document.getElementById('st2-video-url')?.value?.trim() || '';
+      const target_format = document.getElementById('st2-format')?.value || 'both';
+      if (btn) btn.disabled = true;
+      if (st) st.textContent = '⏳ Đang đo nhịp cắt, tốc độ nói, dựng Contact Sheet & phân tích AI...';
+      try {
+        const res = await api('/api/style/presets/learn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, video_filename, video_url, target_format }),
+        });
+        if (st) st.textContent = `✅ Đã lưu preset "${res.preset?.name}" (${res.ai_source})!`;
+        if (document.getElementById('st2-name')) document.getElementById('st2-name').value = '';
+        if (document.getElementById('st2-video-url')) document.getElementById('st2-video-url').value = '';
+        await loadStylePresetsV2();
+        toast(`Đã học xong Style DNA v2: ${res.preset?.name}`, 'success');
+      } catch (e) {
+        if (st) st.textContent = `⚠️ ${e.message || e}`;
+        toast(e.message || 'Lỗi học Style v2', 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function deleteStylePresetV2(presetId) {
+      if (!confirm('Xóa Style Preset này?')) return;
+      try {
+        await api(`/api/style/presets/${encodeURIComponent(presetId)}`, { method: 'DELETE' });
+        await loadStylePresetsV2();
+        toast('Đã xóa Style Preset.', 'success');
+      } catch (e) {
+        toast(e.message || 'Lỗi xóa preset', 'error');
+      }
+    }
+
+    function applySelectedStylePresetConfig() {
+      const pid = document.getElementById('auto-style-preset')?.value || '';
+      const p = _stylePresetsCache.find(x => x.id === pid);
+      if (!p) return toast('Hãy chọn 1 Style Preset trước.', 'warn');
+      const r = p.recommended_config || {};
+      if (r.cut_pace) _setModalElVal('auto-cut-pace', r.cut_pace);
+      if (r.pacing_preset) _setModalElVal('auto-pacing-preset', r.pacing_preset);
+      if (r.sticker_density) _setModalElVal('auto-sticker-density', r.sticker_density);
+      if (r.content_vibe && document.querySelector(`#auto-content-vibe option[value="${r.content_vibe}"]`)) {
+        _setModalElVal('auto-content-vibe', r.content_vibe);
+      }
+      toast(`Đã nạp thông số gợi ý từ "${p.name}"!`, 'success');
+    }
+
+    async function applyStylePresetToAutoModal(presetId) {
+      await openAutoPipelineModal();
+      if (!_stylePresetsCache.length) await loadStylePresetsV2();
+      _setModalElVal('auto-style-preset', presetId);
+      applySelectedStylePresetConfig();
     }
 
     async function syncGoogleNotoStickers() {
@@ -11342,6 +11732,7 @@
       { key: 'allow_ai_overlap', elId: 'chk-allow-ai-overlap', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
       { key: 'dialogue_persona', elId: 'auto-dialogue-persona', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
       { key: 'phonetic_overrides', elId: 'auto-phonetic-overrides', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true, longOnly: true },
+      { key: 'style_preset_id', elId: 'auto-style-preset', type: 'select', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
       { key: 'sfx_level', elId: 'auto-sfx-level', type: 'select', defaultVal: 'auto', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
       { key: 'transition_level', elId: 'auto-transition-level', type: 'select', defaultVal: 'gentle', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
       { key: 'icon_density', elId: 'auto-icon-density', type: 'select', defaultVal: 'balanced', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
@@ -11543,6 +11934,7 @@
         const el360 = document.getElementById('chk-auto-render-360p');
         if (el360 && saved360 !== null) el360.checked = (saved360 === '1');
       } catch (e) {}
+      void loadStylePresetsV2();
       const tab3Eng = document.getElementById('rm-render-engine')?.value || 'remotion_innovation';
       const tab3Inno = document.getElementById('rm-innovation-preset')?.value || 'kinetic_pop';
       selectAutoEngine(tab3Eng, tab3Inno);
@@ -13980,6 +14372,7 @@
         disclaimer_enabled: !!document.getElementById('chk-disclaimer-enabled')?.checked,
         disclaimer_text: document.getElementById('disclaimer-text-input')?.value?.trim() || '',
         phonetic_overrides: document.getElementById('auto-phonetic-overrides')?.value || '',
+        style_preset_id: document.getElementById('auto-style-preset')?.value || '',
         face_blur_enabled: !!document.getElementById('chk-face-blur-enabled')?.checked,
         face_blur_mode: document.getElementById('face-blur-mode')?.value || 'blur_selected',
         face_blur_style: document.getElementById('face-blur-style')?.value || 'emoji',
@@ -14354,6 +14747,7 @@
         disclaimer_enabled: savedCfg.disclaimer_enabled ?? base.disclaimer_enabled ?? false,
         disclaimer_text: savedCfg.disclaimer_text ?? base.disclaimer_text ?? '',
         phonetic_overrides: savedCfg.phonetic_overrides ?? '',
+        style_preset_id: savedCfg.style_preset_id ?? '',
         overview_enabled: savedCfg.overview_enabled ?? base.overview_enabled ?? false,
         overview_mode: savedCfg.overview_mode || base.overview_mode || 'trailer_montage',
         overview_duration_sec: savedCfg.overview_duration_sec || base.overview_duration_sec || 5,
@@ -15949,6 +16343,7 @@
         disclaimer_enabled,
         disclaimer_text,
         phonetic_overrides: document.getElementById('auto-phonetic-overrides')?.value || '',
+        style_preset_id: document.getElementById('auto-style-preset')?.value || '',
         face_blur_enabled,
         face_blur_mode,
         face_blur_style,
@@ -17018,14 +17413,17 @@
       ]);
     }
 
-    async function switchProject(projectId) {
+    async function switchProject(projectId, opts = {}) {
       if (state.pipelineRunning) {
         state.uploadTargetProjectId = projectId;
+        state.tab8SelectedProjectId = projectId;
         await loadTab1Files();
+        if (!opts?.fromTab8) await loadTab8RawVideos(projectId, true);
         toast(`Đang render: Đã chọn [${projectId}] làm đích Upload video thô (không ảnh hưởng render đang chạy)!`, 'success');
         return;
       }
       state.uploadTargetProjectId = '';
+      state.tab8SelectedProjectId = projectId;
       try {
         const data = await api('/api/projects/select', {
           method: 'POST',
@@ -17034,6 +17432,7 @@
         });
         renderProjectSelect(data);
         await _reloadAllProjectViews();
+        if (!opts?.fromTab8 && typeof loadTab8RawVideos === 'function') await loadTab8RawVideos(projectId, true);
         toast(`Đã chuyển sang Project: ${projectId}`, 'success');
       } catch (e) {
         toast(e.message, 'error');
@@ -18302,9 +18701,17 @@
     async function selectTab8Project(pid) {
       if (state.tab8SelectedProjectId !== pid) state.tab8SelectedRels = [];
       state.tab8SelectedProjectId = pid;
-      document.getElementById('tab8-project-picker').open = false;
+      const picker = document.getElementById('tab8-project-picker');
+      if (picker) picker.open = false;
       renderTab8Projects();
+      if (state.activeProjectId !== pid && !state.pipelineRunning) {
+        await switchProject(pid, { fromTab8: true });
+      } else if (state.pipelineRunning) {
+        state.uploadTargetProjectId = pid;
+      }
       await loadTab8RawVideos(pid);
+      if (typeof loadFacePrivacyForProject === 'function') void loadFacePrivacyForProject(pid);
+      if (typeof loadTab1Files === 'function') void loadTab1Files();
     }
 
     async function activateProjectFromTab8(pid) {
@@ -19427,6 +19834,7 @@
     function getTab1ProjectId() {
       return (
         (state.pipelineRunning && state.uploadTargetProjectId ? state.uploadTargetProjectId : '') ||
+        state.tab8SelectedProjectId ||
         document.getElementById('project-select')?.value ||
         state.activeProjectId ||
         ''
@@ -24515,6 +24923,8 @@
       }
     }
 
+
+
     // ---- 1-Hand Swipe Triage Modal (PC + iPhone) ----
     state._bpSwipe = { open: false, pid: '', list: [], idx: 0, history: [], zoomed: false, busy: false, dragging: false, startX: 0, dx: 0 };
     function openBpSwipeTriage() {
@@ -25819,15 +26229,16 @@
       } catch {}
       const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
       const queryParams = new URLSearchParams(window.location.search || '');
-      const initTab = hashParams.get('tab') || queryParams.get('tab') || 'tab1';
+      const rawInitTab = hashParams.get('tab') || queryParams.get('tab') || 'tab8';
+      const initTab = rawInitTab === 'tab1' ? 'tab8' : rawInitTab;
       const initProj = hashParams.get('project') || queryParams.get('project') || 'all';
       if (initTab === 'tab6') state.galleryProjectId = initProj;
-      if (initTab && initTab !== 'tab1' && document.getElementById(initTab)) {
+      if (initTab && document.getElementById(initTab)) {
         document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
         document.getElementById(initTab).classList.remove('hidden');
         document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === initTab));
       }
-      await Promise.all([loadChannelProfile(true), loadProjects(), loadOverview(), loadDirectories(), loadBrandBrief(), loadVoiceCatalog(), loadVoiceStatus(), pollPipelineStatus(true), refreshNetworkStatus(true), loadOutputGallery(state.galleryProjectId || 'all'), loadSystemDiskUsage()]);
+      await Promise.all([loadChannelProfile(true), loadProjects(), loadOverview(), loadDirectories(), loadBrandBrief(), loadVoiceCatalog(), loadVoiceStatus(), pollPipelineStatus(true), refreshNetworkStatus(true), loadOutputGallery(state.galleryProjectId || 'all'), loadSystemDiskUsage(), loadStylePresetsV2()]);
       const autoModalEl = document.getElementById('auto-pipeline-modal');
       if (autoModalEl) {
         autoModalEl.addEventListener('input', scheduleAutoModalDraftSave);
@@ -25835,11 +26246,7 @@
       }
       checkSystemUpdate();
       if (!state._userSwitchedTab) {
-        if (initTab && initTab !== 'tab1' && document.getElementById(initTab)) {
-          switchTab(initTab, { isBoot: true });
-        } else {
-          await loadTab1Files();
-        }
+        switchTab(initTab && document.getElementById(initTab) ? initTab : 'tab8', { isBoot: true });
       }
     })();
   </script>
@@ -26005,9 +26412,9 @@
 
   <!-- Mobile PWA Standalone Bottom Navigation (hidden on PC browsers) -->
   <nav id="pwa-bottom-nav" aria-label="Điều hướng nhanh điện thoại">
-    <button type="button" class="pwa-nav-btn active" data-pwa-tab="tab1" onclick="switchTab('tab1')">
+    <button type="button" class="pwa-nav-btn active" data-pwa-tab="tab8" onclick="switchTab('tab8')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
-      <span>Nguyên liệu</span>
+      <span>Project</span>
     </button>
     <button type="button" class="pwa-nav-btn" data-pwa-tab="tab10" onclick="switchTab('tab10')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>

@@ -5600,6 +5600,162 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertTrue(save_base.exists())
             self.assertTrue(out_mp4.exists())
 
+    def test_v1199_sticker_face_crop_and_from_project_api(self) -> None:
+        import asyncio as _asyncio
+        import io as _io
+        from pathlib import Path as _Path
+        import tempfile as _tf
+        from unittest import mock as _mock
+        from fastapi import HTTPException as _HTTPExc
+        from PIL import Image as _Image
+        import sticker_studio as _ss
+        import sticker_background as _sb
+        import webapp.app as _app
+
+        with _tf.TemporaryDirectory() as tmp:
+            troot = _Path(tmp)
+            proj_root = troot / "proj_stk"
+            best_dir = proj_root / "05_output" / "best_photos"
+            card_dir = proj_root / "04_workspace" / "photo_cards"
+            stk_dir = troot / "stickers"
+            best_dir.mkdir(parents=True)
+            card_dir.mkdir(parents=True)
+            stk_dir.mkdir(parents=True)
+
+            # Create a crisp solid-white image with a colored circle subject
+            img = _Image.new("RGB", (400, 400), (255, 255, 255))
+            for y in range(100, 300):
+                for x in range(120, 280):
+                    img.putpixel((x, y), (40, 120, 210))
+            buf = _io.BytesIO()
+            img.save(buf, format="PNG")
+            (best_dir / "sample_best.png").write_bytes(buf.getvalue())
+            (card_dir / "card_01.png").write_bytes(buf.getvalue())
+
+            # Test direct crop_box + effect saving isolated in stk_dir
+            made = _ss.create_diecut_sticker(
+                buf.getvalue(),
+                "face_crop_test.png",
+                stickers_dir=stk_dir,
+                border_px=8,
+                background_mode="solid",
+                quality="fast",
+                crop_box=(0.15, 0.15, 0.85, 0.85),
+                effect="bounce_squash",
+            )
+            self.assertEqual(made["effect"], "bounce_squash")
+            self.assertTrue((stk_dir / made["filename"]).is_file())
+            # Verify effects metadata persisted
+            eff_map = _ss.load_sticker_effects(stk_dir)
+            self.assertEqual(eff_map.get(made["filename"]), "bounce_squash")
+
+            # Verify detect_faces_for_crop returns clean list (no crash on synthetic image)
+            faces = _sb.detect_faces_for_crop(img)
+            self.assertIsInstance(faces, list)
+
+            with _mock.patch.object(_app, "get_project_root", return_value=proj_root), \
+                 _mock.patch.object(_ss, "DIR_CUSTOM_STICKERS", stk_dir):
+                imgs_res = _app.api_stickers_project_images(project_id="proj_stk")
+                self.assertTrue(imgs_res["ok"])
+                kinds = {x["source_kind"] for x in imgs_res["images"]}
+                self.assertIn("best_photos", kinds)
+                self.assertIn("photo_cards", kinds)
+
+                # Path traversal must be rejected
+                with self.assertRaises(_HTTPExc):
+                    _app._resolve_project_sticker_image(proj_root, "../../etc/passwd")
+
+                # from-project endpoint creates sticker into mocked stk_dir
+                fp_res = _asyncio.run(_app.api_stickers_from_project({
+                    "project_id": "proj_stk",
+                    "items": [{"rel_path": "05_output/best_photos/sample_best.png", "crop_box": [0.1, 0.1, 0.9, 0.9], "label": "from_proj"}],
+                    "border_px": 10,
+                    "background_mode": "solid",
+                    "quality": "fast",
+                    "effect": "pop_shake",
+                }))
+                self.assertTrue(fp_res["ok"])
+                self.assertEqual(len(fp_res["created"]), 1)
+                self.assertEqual(fp_res["created"][0]["effect"], "pop_shake")
+                self.assertTrue((stk_dir / fp_res["created"][0]["filename"]).is_file())
+
+    def test_v1199_style_presets_v2_crud_metrics_and_prompt(self) -> None:
+        import inspect as _inspect
+        import subprocess as _sp
+        from pathlib import Path as _Path
+        import tempfile as _tf
+        from unittest import mock as _mock
+        import style_presets as _sp_mod
+        import longform_vlog as _lf
+        import webapp.app as _app
+
+        with _tf.TemporaryDirectory() as tmp:
+            pdir = _Path(tmp) / "style_presets"
+            fake_vid = _Path(tmp) / "ref.mp4"
+            fake_vid.write_bytes(b"mp4")
+
+            # Mock ffprobe/ffmpeg for deterministic local metric measurement
+            def _fake_subproc(cmd, *args, **kwargs):
+                cmd_s = " ".join(str(x) for x in cmd)
+                if "ffprobe" in cmd_s:
+                    return _sp.CompletedProcess(cmd, 0, '{"streams":[{"width":1080,"height":1920}],"format":{"duration":"30.0"}}', "")
+                # Simulate 14 scene cuts (~2.0s avg shot -> fast)
+                stderr = "\n".join(f"pts_time:{i * 2.1:.2f}" for i in range(1, 15))
+                return _sp.CompletedProcess(cmd, 0, "", stderr)
+
+            transcript = " ".join(["từ"] * 105)  # 3.5 wps -> nonstop
+            with _mock.patch.object(_sp_mod.subprocess, "run", side_effect=_fake_subproc), \
+                 _mock.patch.object(_sp_mod, "_sample_dominant_accent_hex", return_value="#14B8A6"):
+                metrics = _sp_mod.measure_reference_video_metrics(fake_vid, "ffmpeg", "ffprobe", transcript_text=transcript)
+
+            self.assertEqual(metrics["aspect_ratio"], "9:16")
+            self.assertEqual(metrics["cut_count"], 14)
+            self.assertEqual(metrics["recommended_cut_pace"], "fast")
+            self.assertEqual(metrics["recommended_pacing_preset"], "nonstop")
+            self.assertEqual(metrics["recommended_accent_color"], "#14B8A6")
+
+            saved = _sp_mod.save_style_preset({
+                "name": "Vlog Cà Khịa Test",
+                "target_format": "both",
+                "metrics": metrics,
+                "director_dna": {
+                    "hook_formula": "Đập câu cà khịa ngay giây 0.5",
+                    "dialogue_tone": "Tưng tửng kiểu hội bạn thân",
+                },
+                "recommended_config": {"content_vibe": "pov_comedy", "cut_pace": "fast", "pacing_preset": "nonstop"},
+            }, presets_dir=pdir)
+            pid = saved["id"]
+            self.assertEqual(len(_sp_mod.list_style_presets(presets_dir=pdir)), 1)
+            loaded = _sp_mod.load_style_preset(pid, presets_dir=pdir)
+            self.assertEqual(loaded["name"], "Vlog Cà Khịa Test")
+            prompt_blk = _sp_mod.format_style_preset_prompt_block(pid, presets_dir=pdir)
+            self.assertIn("STYLE DNA V2 ĐÃ CHỌN", prompt_blk)
+            self.assertIn("Đập câu cà khịa", prompt_blk)
+            self.assertTrue(_sp_mod.delete_style_preset(pid, presets_dir=pdir))
+            self.assertIsNone(_sp_mod.load_style_preset(pid, presets_dir=pdir))
+
+            # Verify Config Parity & generate_longform_chapter_script accepts style_preset_id
+            self.assertIn("style_preset_id", _app.OneClickPipelineReq.model_fields)
+            self.assertIn("style_preset_id", _inspect.signature(_lf.generate_longform_chapter_script).parameters)
+            base_req = _app.OneClickPipelineReq(project_ids=["p1"], pipeline_category="long_vlog", project_configs={"p1": {"style_preset_id": "abc_style"}})
+            eff = _app._req_for_project(base_req, "p1", False)
+            self.assertEqual(eff.style_preset_id, "abc_style")
+
+    def test_v1199_merged_project_tab_and_7_nav_items(self) -> None:
+        html = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        # 7 main nav buttons (tab8, tab6, tab7, tab2, tab11, tab9, tab10) + btn-nav-more
+        self.assertIn('data-tab="tab8" onclick="switchTab(\'tab8\')" class="tab-btn active', html)
+        self.assertNotIn('data-tab="tab1"', html)
+        # Merged blocks exist inside tab8 section
+        t8_start = html.index('<section id="tab8"')
+        t8_end = html.index('</section>', t8_start)
+        t8_html = html[t8_start:t8_end]
+        for expected_id in ('id="tab1-upload-input"', 'id="tab1-smb-bar"', 'id="tab1-face-privacy-card"', 'id="dl-urls"', 'id="tab8-raw-list"'):
+            self.assertIn(expected_id, t8_html, f"Missing merged control {expected_id} inside #tab8")
+        # New Sticker picker & Style DNA v2 UI controls present
+        for expected in ('id="tab11-proj-picker-wrap"', 'id="tab11-face-crop-stage"', 'id="st2-presets-grid"', 'id="auto-style-preset"'):
+            self.assertIn(expected, html)
+
 
 if __name__ == "__main__":
     unittest.main()
