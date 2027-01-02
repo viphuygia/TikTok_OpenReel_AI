@@ -21348,6 +21348,29 @@
                       ${galleryClipKind(o) === 'Clip dài' ? `<div class="text-[11px] text-cyan-200 break-words">${escapeHtml(longformAudioLabel(o.render_meta, true))}</div>` : ''}
                       ${narrationCoverageLabel(o.render_meta?.narration_coverage) ? `<div class="text-[11px] text-zinc-300">${escapeHtml(narrationCoverageLabel(o.render_meta.narration_coverage))}</div>` : ''}
                   ${qualityGateSummaryText(o.render_meta?.quality_gate) ? `<div class="text-[10px] text-zinc-400" title="${escapeHtml((o.render_meta?.quality_gate?.warnings || []).join('\n'))}">${escapeHtml(qualityGateSummaryText(o.render_meta.quality_gate))}</div>` : ''}
+                      ${(() => {
+                        const qa = o.qa_summary || o.render_meta?.qa_summary || null;
+                        if (!qa) return '';
+                        const qSt = String(qa.overall_status || 'PASS').toUpperCase();
+                        const qSc = Number(qa.overall_score ?? 0);
+                        const cSt = String(qa.critic_status || 'SKIP').toUpperCase();
+                        const stripCls = qSt === 'BLOCK'
+                          ? 'bg-rose-500/10 border-rose-500/35 text-rose-200'
+                          : (qSt === 'WARN'
+                            ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+                            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200');
+                        const pillLbl = (cSt !== 'SKIP' && cSt !== '') ? `🤖 AI Review ${qSc}/100` : `⚠️ QA ${qSc}/100`;
+                        const msgTxt = (cSt !== 'SKIP' && qa.critic_summary)
+                          ? String(qa.critic_summary)
+                          : (qa.top_issue ? String(qa.top_issue) : (qSt === 'PASS' ? 'Đã đạt đủ các chốt chặn QA tự động.' : 'Bấm xem chi tiết báo cáo 5-Gate QA.'));
+                        return `<div class="min-w-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-[10px] ${stripCls}">
+                          <div class="min-w-0 flex-1 break-words">
+                            <span class="font-semibold mono">${escapeHtml(pillLbl)}</span>
+                            <span class="opacity-85"> · ${escapeHtml(msgTxt)}</span>
+                          </div>
+                          <button type="button" onclick="openOutputAiReviewModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="shrink-0 whitespace-nowrap rounded-md border border-current/30 bg-black/25 hover:bg-black/45 px-2 py-0.5 font-semibold">📋 Xem chi tiết</button>
+                        </div>`;
+                      })()}
                       <div class="flex items-center justify-between gap-1.5 text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-lg px-2 py-1">
                         <span class="truncate">${o.render_meta ? `🎙️ ${escapeHtml(o.render_meta.voice_preset || '')}${String(o.render_meta.voice_preset || '').startsWith('gemini_') && Number(o.render_meta.voice_engine_counts?.edge || 0) > 0 && Number(o.render_meta.voice_engine_counts?.gemini || 0) === 0 ? ' <span class="text-amber-300 font-semibold">⚠️ Fallback Edge</span>' : ''} · 🎵 ${escapeHtml((o.render_meta.bgm_track || '').replace('bgm_', '').replace('.wav', ''))}` : 'Chưa có thông tin giọng và nhạc'}</span>
                         <div class="flex items-center gap-2 shrink-0">

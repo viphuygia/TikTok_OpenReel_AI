@@ -613,6 +613,107 @@ class TestVideoQA(unittest.TestCase):
             self.assertEqual(fb_iss["target_ref"]["line"], 1)
             self.assertEqual(fb_iss["retry_action"], "manual_review")
 
+    def test_v1193_tag_stripping_srt_leak_blocker_timing_warn_and_summary(self):
+        import base64
+        import httpx
+        import voice_engine as ve
+
+        # 1. strip_vieneu_emotion_tags removes [thì thầm], [ngạc nhiên], [cười], [thở dài], [hắng giọng], [whispering]
+        raw = "[thì thầm] Mà hết cười, [ngạc nhiên] ủa alo? [cười nhẹ] vui ghê [SFX:pop] [whispering] ok!"
+        cleaned = ve.strip_vieneu_emotion_tags(raw)
+        self.assertNotIn("[thì thầm]", cleaned)
+        self.assertNotIn("[ngạc nhiên]", cleaned)
+        self.assertNotIn("[cười nhẹ]", cleaned)
+        self.assertNotIn("[whispering]", cleaned)
+        self.assertIn("[SFX:pop]", cleaned)
+        self.assertIn("Mà hết cười", cleaned)
+
+        # 2. synth_gemini_tts_wav strips Vietnamese bracket tags from parts[0].text while keeping emotion in style
+        seen_payloads: list[dict] = []
+        fake_pcm = (b"\x00\x00" * 4800)
+
+        class _FakeResp:
+            status_code = 200
+            headers: dict = {}
+
+            def json(self):
+                return {
+                    "candidates": [{
+                        "content": {
+                            "parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": base64.b64encode(fake_pcm).decode("ascii")}}]
+                        }
+                    }]
+                }
+
+        def _fake_post(_self, _url, **kw):
+            seen_payloads.append(kw.get("json") or {})
+            return _FakeResp()
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            cdir = td_p / "gc"
+            cdir.mkdir(parents=True, exist_ok=True)
+            with (
+                mock.patch.object(ve, "GEMINI_TTS_CACHE_DIR", cdir),
+                mock.patch.object(ve, "GEMINI_TTS_USAGE_FILE", td_p / "usage.json"),
+                mock.patch.object(ve, "get_gemini_tts_config", return_value={"ready": True, "api_key": "DUMMY", "model": "gemini-3.8-flash-tts"}),
+                mock.patch.object(httpx.Client, "post", new=_fake_post),
+            ):
+                ok = ve.synth_gemini_tts_wav(
+                    "[thì thầm] Mà hết cười rần rần.",
+                    td_p / "out.wav",
+                    voice_name="Leda",
+                    emotion="whisper",
+                    accent="south",
+                    gender="female",
+                )
+            self.assertTrue(ok)
+            self.assertTrue(seen_payloads)
+            part = seen_payloads[0]["contents"][0]["parts"][0]
+            self.assertNotIn("[thì thầm]", part["text"])
+            self.assertIn("Mà hết cười", part["text"])
+            self.assertIn("whisper", json.dumps(seen_payloads[0]).lower())
+
+        # 3. Gate 4 blocks SRT emotion tag leak & passes clean SRT
+        with tempfile.TemporaryDirectory() as td:
+            bad_srt = Path(td) / "bad.srt"
+            bad_srt.write_text("1\n00:01:56,000 --> 00:01:59,000\n[thì thầm] Mà hết cười\n", encoding="utf-8")
+            g4_bad = video_qa.evaluate_gate4_media(None, srt_path=bad_srt, mute_voice=False)
+            self.assertEqual(g4_bad["status"], "BLOCK")
+            leak_iss = next(i for i in g4_bad["issues"] if i["code"] == "SRT_EMOTION_TAG_LEAK")
+            self.assertAlmostEqual(leak_iss["timestamp_sec"], 116.0, places=1)
+
+            good_srt = Path(td) / "good.srt"
+            good_srt.write_text("1\n00:01:56,000 --> 00:01:59,000\nMà hết cười\n", encoding="utf-8")
+            g4_good = video_qa.evaluate_gate4_media(None, srt_path=good_srt, mute_voice=False)
+            self.assertEqual(g4_good["status"], "PASS")
+
+        # 4. Gate 2 warns when >= 15% (>= 5) turns dropped by timing_conflict
+        g2_tc = video_qa.evaluate_gate2_voice({
+            "narration_coverage": {
+                "speakers": {"A": {"sentences": 10}, "B": {"sentences": 10}},
+                "missing_turn_reasons": [
+                    {"chapter": 1, "line": i, "speaker": "A", "reason": "timing_conflict"}
+                    for i in range(11, 17)
+                ],
+            }
+        })
+        self.assertEqual(g2_tc["status"], "WARN")
+        self.assertTrue(any(i["code"] == "VOICE_TIMING_CONFLICT_HIGH" for i in g2_tc["issues"]))
+
+        # 5. summarize_qa_report exposes critic fields and top_issue
+        rep = {
+            "overall_status": "WARN",
+            "scores": {"overall": 88},
+            "gates": {"gate_5_critic": {"status": "WARN", "score": 82, "summary": "Nhịp vui nhưng câu chốt Ch2 hơi vội."}},
+            "issues": [{"severity": "WARN", "message": "Có 6 lượt timing_conflict."}],
+        }
+        qsum = video_qa.summarize_qa_report(rep)
+        self.assertEqual(qsum["critic_status"], "WARN")
+        self.assertEqual(qsum["critic_score"], 82)
+        self.assertIn("Ch2 hơi vội", qsum["critic_summary"])
+        self.assertIn("timing_conflict", qsum["top_issue"])
+
 
 if __name__ == "__main__":
     unittest.main()

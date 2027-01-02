@@ -910,7 +910,7 @@ def synth_gemini_tts_wav(
     import time as _t
     import wave as _wave
 
-    clean_text = (text or "").strip()
+    clean_text = strip_vieneu_emotion_tags(text or "").strip()
     if not clean_text:
         return False
 
@@ -1908,18 +1908,23 @@ def release_f5_if_needed(model):
 
 _CACHED_VIENEU_MODEL: Any = None
 VIENEU_EMOTION_TAG_RE = re.compile(
-    r"\[(?:cười|cuoi|chuckle|chuckles|laughing|giggles|awkward\s+laugh|snickers|"
-    r"thở\s+dài|tho\s+dai|sigh|sighs|relieved|disappointed|"
-    r"hắng\s+giọng|hang\s+giong|clear\s+throat|clears\s+throat|"
-    r"gasps|gasp|smacks\s+lips|whispering|whisper|excited|cheering|surprised|"
-    r"yelling|shouting|exclaims|thinking|hmm|confused|hesitates|sobbing|crying)\]",
+    r"\[(?:cười|cuoi|cười\s+nhẹ|cuoi\s+nhe|cười\s+khẽ|cuoi\s+khe|cười\s+khúc\s+khích|cuoi\s+khuc\s+khich|"
+    r"chuckle|chuckles|laughing|laugh|giggles|awkward\s+laugh|snickers|"
+    r"thở\s+dài|tho\s+dai|thở\s+dài\s+nhẹ|tho\s+dai\s+nhe|thở\s+hổn\s+hển|tho\s+hon\s+hen|"
+    r"sigh|sighs|relieved|disappointed|"
+    r"hắng\s+giọng|hang\s+giong|tằng\s+hắng|tang\s+hang|clear\s+throat|clears\s+throat|"
+    r"thì\s+thầm|thi\s+tham|whispering|whisper|"
+    r"ngạc\s+nhiên|ngac\s+nhien|bất\s+ngờ|bat\s+ngo|há\s+hốc|ha\s+hoc|gasps|gasp|surprised|"
+    r"smacks\s+lips|excited|cheering|yelling|shouting|exclaims|thinking|hmm|confused|hesitates|sobbing|crying)\]",
     re.IGNORECASE,
 )
+_RESIDUAL_STAGE_TAG_RE = re.compile(r"\[(?!(?:SFX|sfx):)[^\]\d]{2,28}\]")
 
 
 def strip_vieneu_emotion_tags(text: str) -> str:
-    """Remove inline VieNeu-TTS emotion tags so subtitles and F5/Edge/Piper stay clean."""
+    """Remove inline emotion/stage-direction bracket tags so subtitles and TTS never speak or display them."""
     s = VIENEU_EMOTION_TAG_RE.sub("", str(text or ""))
+    s = _RESIDUAL_STAGE_TAG_RE.sub("", s)
     s = re.sub(r"\s+([.,!?…;:])", r"\1", s)
     s = re.sub(r"\s{2,}", " ", s).strip()
     return s

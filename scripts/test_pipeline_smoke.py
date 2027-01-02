@@ -1432,7 +1432,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertEqual(lf._score_frame_has_face("/nonexistent/video.mp4", 1.0), 0.0)
         self.assertIn("bonus_face = _score_frame_has_face", lf_src)
         self.assertIn("if fid and fid in orig_fid_offsets:", lf_src)
-        self.assertIn('re.sub(r"\\[(?:hắng giọng|hang giong)\\]"', lf_src)
+        self.assertIn(r"hắng\s+giọng|hang\s+giong", lf_src)
         self.assertNotIn('s_speak_emo = f"{s_speak_emo.rstrip(\'.!?\')} [cười]."', lf_src)
         self.assertIn("_skip_generic_outro", lf_src)
         base_req = webapp_app.OneClickPipelineReq(
@@ -1545,7 +1545,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("OPEN-LOOP RETENTION ARCHITECTURE (v94)", lf_src)
         self.assertIn("cand_off >= prev_off + 0.03", lf_src)
         self.assertIn('"detective_mystery"', lf_src.split("_punchup_vibes = ")[1].split("\n")[0])
-        self.assertIn("_build_ch_baseline(0.62)", lf_src)
+        self.assertIn("_scales = (0.62, 0.35)", lf_src)
         # 2. Expressive Studio Voice 2.0 prosody widening & vocal micro-dynamics
         self.assertGreaterEqual(lf._EMOTION_PROSODY_MAP["excited"][0], 10)
         self.assertLessEqual(lf._EMOTION_PROSODY_MAP["dramatic"][1], -5)
@@ -5151,6 +5151,22 @@ class PipelineSmokeTests(unittest.TestCase):
         lf_body = html[lf_s:lf_e]
         self.assertNotIn("setVal(", lf_body, "loadLongformClips must use global _setModalElVal/_applyRegistryFieldsToDom, not undefined setVal(")
         self.assertIn("_applyRegistryFieldsToDom(", lf_body)
+
+    def test_v1193_emotion_tag_strip_compact_placement_and_auto_critic(self) -> None:
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        # 1. Per-sentence inline cue promotion runs before stripping for Gemini/TTS
+        self.assertIn("# Promote inline vocal cue tags into sentence_emotion BEFORE stripping", lf_src)
+        # 2. Gap compression retries ALL story chapters (not just final chapter) with 0.62 & 0.35 scales
+        self.assertIn("if ch_idx not in (0, 999) and (rejected or len(baseline) < len(ch_blocks)) and ch_blocks:", lf_src)
+        self.assertIn("_scales = (0.62, 0.35) if _use_dense_sched else (0.62,)", lf_src)
+        # 3. Step 5 post-render auto-runs Gate 5 AI Critic when qa_gate_mode != "off"
+        self.assertIn("run_critic=bool(_post_critic_caller is not None)", app_src)
+        self.assertIn("_qa_mode_post != \"off\"", app_src)
+        # 4. Kho Video card surfaces compact AI Review summary strip with direct Xem chi tiết action
+        self.assertIn("📋 Xem chi tiết", html_src)
+        self.assertIn("qa.critic_summary", html_src)
 
 
 if __name__ == "__main__":

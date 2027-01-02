@@ -49,9 +49,14 @@ _F0_NORMAL_TOL_PCT = 0.28
 _F0_HIGH_EMO_TOL_PCT = 0.45
 
 _EMOTION_TAG_RE = re.compile(
-    r"\[(?:cười|cuoi|thở dài|tho dai|hắng giọng|hang giong|thì thầm|thi tham|ngạc nhiên|ngac nhien|chuckle|sigh|whisper|gasp)\]",
+    r"\[(?:cười|cuoi|cười\s+nhẹ|cuoi\s+nhe|cười\s+khẽ|cuoi\s+khe|cười\s+khúc\s+khích|cuoi\s+khuc\s+khich|"
+    r"thở\s+dài|tho\s+dai|thở\s+dài\s+nhẹ|tho\s+dai\s+nhe|thở\s+hổn\s+hển|tho\s+hon\s+hen|"
+    r"hắng\s+giọng|hang\s+giong|tằng\s+hắng|tang\s+hang|"
+    r"thì\s+thầm|thi\s+tham|ngạc\s+nhiên|ngac\s+nhien|bất\s+ngờ|bat\s+ngo|há\s+hốc|ha\s+hoc|"
+    r"chuckle|chuckles|laughing|laugh|sigh|sighs|whisper|whispering|surprised|gasp|gasps)\]",
     re.IGNORECASE,
 )
+_SRT_RESIDUAL_STAGE_TAG_RE = re.compile(r"\[(?!(?:SFX|sfx):)[^\]\d]{2,28}\]")
 _PROMPT_LEAK_RE = re.compile(
     r"(?:Authentic Southern Vietnamese|Saigon accent|Pause 1\.0s silently|speechMetadata|AS AN AI LANGUAGE MODEL|System Prompt)",
     re.IGNORECASE,
@@ -887,6 +892,29 @@ def evaluate_gate2_voice(
                 )
             )
 
+    # 3b) Warn when timing_conflict drops >= 15% (>= 5 turns) of narration
+    tc_turns = [r for r in reasons if isinstance(r, dict) and str(r.get("reason") or "") == "timing_conflict"]
+    placed_total = sum(int(v.get("sentences") or 0) for v in speakers_cov.values() if isinstance(v, dict))
+    tc_denom = max(1, placed_total + len(tc_turns))
+    if len(tc_turns) >= 5 and (len(tc_turns) / float(tc_denom)) >= 0.15:
+        ch_counts: dict[int, int] = {}
+        for r in tc_turns:
+            ci = int(r.get("chapter") or 0)
+            ch_counts[ci] = ch_counts.get(ci, 0) + 1
+        ch_desc = ", ".join(f"Ch{k}:{v}" for k, v in sorted(ch_counts.items()))
+        issues.append(
+            make_issue(
+                "G2_TIMING_CONFLICT_HIGH",
+                "GATE_2_VOICE",
+                "WARN",
+                "VOICE_TIMING_CONFLICT_HIGH",
+                f"Có {len(tc_turns)}/{tc_denom} lượt thoại ({len(tc_turns) * 100.0 / tc_denom:.1f}%) bị rớt do timing_conflict ({ch_desc}).",
+                target_ref=make_target_ref(chapter=min(ch_counts.keys()) if ch_counts else None),
+                retry_action="rewrite_script",
+                details={"dropped": len(tc_turns), "total": tc_denom, "by_chapter": ch_counts},
+            )
+        )
+
     # 4) Secondary Acoustic Check: Relative F0 (Hz) per Speaker — STRICTLY WARN ONLY!
     spk_f0_rows: dict[str, list[dict[str, Any]]] = {}
     for rec in line_records:
@@ -1398,6 +1426,7 @@ def evaluate_gate4_media(
     cut_review: dict[str, Any] | None = None,
     mute_voice: bool = False,
     expected_duration_sec: float = 0.0,
+    srt_path: Path | None = None,
     ffmpeg_bin: str | None = None,
     ffprobe_bin: str | None = None,
 ) -> dict[str, Any]:
@@ -1592,12 +1621,57 @@ def evaluate_gate4_media(
                 )
             )
 
+    # SRT emotion/stage-direction bracket leak check (BLOCKER!)
+    srt_leaks = 0
+    if not mute_voice and srt_path is not None and Path(srt_path).is_file():
+        try:
+            srt_raw = Path(srt_path).read_text(encoding="utf-8-sig", errors="replace")
+            cur_ts = 0.0
+            first_leak_ts: float | None = None
+            first_leak_txt = ""
+            for raw_ln in srt_raw.splitlines():
+                ln = raw_ln.strip()
+                m_ts = re.match(r"^(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->", ln)
+                if m_ts:
+                    cur_ts = (
+                        int(m_ts.group(1)) * 3600.0
+                        + int(m_ts.group(2)) * 60.0
+                        + int(m_ts.group(3))
+                        + int(m_ts.group(4)) / 1000.0
+                    )
+                    continue
+                if not ln or ln.isdigit():
+                    continue
+                m_tag = _EMOTION_TAG_RE.search(ln) or _SRT_RESIDUAL_STAGE_TAG_RE.search(ln)
+                if m_tag:
+                    srt_leaks += 1
+                    if first_leak_ts is None:
+                        first_leak_ts = cur_ts
+                        first_leak_txt = m_tag.group(0)
+            if srt_leaks > 0:
+                issues.append(
+                    make_issue(
+                        "G4_SRT_EMOTION_TAG_LEAK",
+                        "GATE_4_MEDIA",
+                        "BLOCK",
+                        "SRT_EMOTION_TAG_LEAK",
+                        f"Phụ đề SRT bị lọt {srt_leaks} thẻ cảm xúc dạng ngoặc vuông (đầu tiên: '{first_leak_txt}').",
+                        timestamp_sec=first_leak_ts,
+                        target_ref=make_target_ref(clip_id=Path(srt_path).name),
+                        retry_action="resynth_line",
+                        details={"leak_count": srt_leaks, "first_tag": first_leak_txt},
+                    )
+                )
+        except Exception:
+            pass
+
     metrics = {
         **probe,
         "av_drift_sec": round(drift, 3) if drift is not None else None,
         **loudness,
         "dark_frames": len((cut_review or {}).get("dark") or []) if isinstance(cut_review, dict) else 0,
         "white_frames": len((cut_review or {}).get("white") or []) if isinstance(cut_review, dict) else 0,
+        "srt_tag_leaks": srt_leaks,
     }
     return _finalize_gate_result(
         "GATE_4_MEDIA",
@@ -2122,6 +2196,9 @@ def summarize_qa_report(report: dict[str, Any]) -> dict[str, Any]:
     """Compact QA summary stored inside `render_history.json` & API output listings."""
     issues = report.get("issues") if isinstance(report.get("issues"), list) else []
     cs = report.get("contact_sheet") if isinstance(report.get("contact_sheet"), dict) else {}
+    g5 = (report.get("gates") or {}).get("gate_5_critic") if isinstance(report.get("gates"), dict) else {}
+    g5 = g5 if isinstance(g5, dict) else {}
+    first_issue = next((x for x in issues if isinstance(x, dict) and x.get("severity") in ("BLOCK", "WARN")), None)
     return {
         "schema_version": str(report.get("schema_version") or QA_SCHEMA_VERSION),
         "rubric_version": str(report.get("rubric_version") or QA_RUBRIC_VERSION),
@@ -2136,6 +2213,10 @@ def summarize_qa_report(report: dict[str, Any]) -> dict[str, Any]:
         "mode": str(report.get("mode") or "multimodal"),
         "rpd_exhausted": bool(report.get("rpd_exhausted")),
         "contact_sheet_rel_path": cs.get("rel_path") or "",
+        "critic_status": str(g5.get("status") or "SKIP"),
+        "critic_score": int(g5.get("score") or 0),
+        "critic_summary": str(g5.get("summary") or "").strip()[:180],
+        "top_issue": str((first_issue or {}).get("message") or "").strip()[:160],
         "generated_at": str(report.get("generated_at") or ""),
     }
 
@@ -2243,6 +2324,11 @@ def run_full_video_qa(
         draft_skip_privacy=bool(meta.get("draft_skip_privacy")),
         is_draft=bool(meta.get("is_super_draft") or meta.get("is_smoke_test") or meta.get("is_selective_draft")),
     )
+    eff_srt_path: Path | None = None
+    if not eff_mute and project_root is not None:
+        _cand_srt = Path(project_root) / "04_workspace" / "longform_voice.srt"
+        if _cand_srt.is_file():
+            eff_srt_path = _cand_srt
     g4 = evaluate_gate4_media(
         vp,
         av_audit=meta.get("av_audit") if isinstance(meta.get("av_audit"), dict) else None,
@@ -2250,6 +2336,7 @@ def run_full_video_qa(
         cut_review=meta.get("cut_review") if isinstance(meta.get("cut_review"), dict) else None,
         mute_voice=eff_mute,
         expected_duration_sec=float(meta.get("target_duration_sec") or 0.0),
+        srt_path=eff_srt_path,
         ffmpeg_bin=ffmpeg_bin,
         ffprobe_bin=ffprobe_bin,
     )

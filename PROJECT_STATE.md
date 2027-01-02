@@ -1,6 +1,14 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.2` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.3` · 02/01/2027)
+
+- **`v119.3` (Xóa triệt để lọt thẻ cảm xúc `[thì thầm]`/`[ngạc nhiên]` trên SRT & Gemini TTS, nén khoảng nghỉ toàn bộ chương chống rớt `timing_conflict`, tự chạy Gate 5 AI Critic sau render):**
+  - `scripts/voice_engine.py`: bổ sung đầy đủ thẻ tiếng Việt (`thì thầm`, `ngạc nhiên`, `bất ngờ`, `cười nhẹ`, `cười khẽ`, `cười khúc khích`, `thở dài nhẹ`, `thở hổn hển`, `tằng hắng`, `há hốc`) + lưới quét dự phòng `_RESIDUAL_STAGE_TAG_RE` (bảo toàn `[SFX:...]`); áp dụng `strip_vieneu_emotion_tags()` ngay đầu `synth_gemini_tts_wav()` để Gemini 3.8 không bao giờ đọc thành chữ thẻ ngoặc vuông (cảm xúc đi qua `speechMetadata.style`).
+  - `scripts/longform_vlog.py`: nâng cấp thẻ inline (`[thì thầm]`/`[ngạc nhiên]`/`[cười]`/`[thở dài]`/`[hắng giọng]`) lên `sentence_emotion` trước khi strip cho Gemini/TTS; lọc sạch thẻ không hỗ trợ ở VieNeu-TTS; mở rộng retry nén khoảng nghỉ (`_scales = (0.62, 0.35)`, `_eff_min_gap >= 0.08s`, `_first_cap = 0.15s`) cho **tất cả các chương chuyện (`ch_idx not in (0, 999)`)** thay vì chỉ chương cuối để tránh rớt `timing_conflict`.
+  - `scripts/video_qa.py`: thêm `BLOCK` `SRT_EMOTION_TAG_LEAK` trong `evaluate_gate4_media(..., srt_path=...)` (tự động dò `longform_voice.srt`); thêm `WARN` `VOICE_TIMING_CONFLICT_HIGH` trong `evaluate_gate2_voice()` khi rớt `>= 15%` (`>= 5` lượt); bổ sung `critic_status`, `critic_score`, `critic_summary`, `top_issue` vào `summarize_qa_report()`.
+  - `scripts/webapp/app.py`: tự chạy **Gate 5 AI Critic** ngay cuối Bước 5 sau khi xuất MP4 (khi `qa_gate_mode != "off"`, fail-soft không hủy MP4 đã xuất) và ghi tóm tắt vào log + `qa_summary`.
+  - `scripts/webapp/static/index.html`: hiển thị thanh tóm tắt **AI Review / QA** nhỏ gọn (`flex-wrap sm:flex-nowrap`) kèm nút **`📋 Xem chi tiết`** ngay dưới thanh `Lời AI` trên thẻ Kho Video.
+  - `scripts/test_video_qa.py` & `scripts/test_pipeline_smoke.py`: thêm `test_v1193_*` (**`149/149` OK**), cập nhật 2 regex cũ (`test_face_hook_*`, `test_v94_*`), `vm.Script` 3/3 OK, Playwright 3 viewport (`1280×800`, `390×844`, `320×568`) **`0px` overflow**.
 
 - **`v119.0` (Phương án 1 · GĐ 1 + GĐ 2 — Hệ thống AI QA 5 Tầng, Chốt chặn `Stop-on-Blocker` cô lập theo job & nút `🤖 AI Review Video`):**
   - `scripts/video_qa.py`:

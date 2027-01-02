@@ -7957,7 +7957,7 @@ def build_longform_voice_and_srt(
         if s_engine == "vieneu_preset":
             vn_voice = str(s_preset.get("vieneu_voice") or "Adam").strip() or "Adam"
             vn_txt = _ve.strip_vieneu_emotion_tags(sent_txt) if not spoken_emo_txt else spoken_emo_txt
-            vn_txt = re.sub(r"\[(?:hắng giọng|hang giong)\]", "", vn_txt, flags=re.IGNORECASE).strip()
+            vn_txt = re.sub(r"\[(?:hắng\s+giọng|hang\s+giong|tằng\s+hắng|tang\s+hang|thì\s+thầm|thi\s+tham|ngạc\s+nhiên|ngac\s+nhien|whisper(?:ing)?|surprised|gasp)\]", "", vn_txt, flags=re.IGNORECASE).strip()
             if _is_serious_voice_ctx:
                 vn_txt = re.sub(r"\[(?:cười|cuoi|chuckle)\]", "", vn_txt, flags=re.IGNORECASE).strip()
             if _run_vieneu_infer(vn_txt or sent_txt, out_w, None, emotion=norm_emo, delivery=delivery, voice_name=vn_voice):
@@ -8623,6 +8623,21 @@ def build_longform_voice_and_srt(
                             "reaction": _resolve_emotion_prosody("neutral", s_disp)[0],
                         }.get(blk.get("visual_highlight"), blk_emotion)
                     sentence_emotion = _resolve_emotion_prosody(spoken_emotion, s_disp)[0]
+                    if spoken_emotion in ("whisper", "throat_clear"):
+                        sentence_emotion = spoken_emotion
+                    # Promote inline vocal cue tags into sentence_emotion BEFORE stripping for Gemini/TTS
+                    for _s_pat, _s_emo, _s_skip in (
+                        (r"\[(?:cười|cuoi|chuckle|laugh|cười\s+khẽ|cười\s+nhẹ)\]", "amused", True),
+                        (r"\[(?:thở\s+dài|tho\s+dai|sigh)\]", "sigh", False),
+                        (r"\[(?:hắng\s+giọng|hang\s+giong|tằng\s+hắng|tang\s+hang|clears?\s+throat)\]", "throat_clear", True),
+                        (r"\[(?:thì\s+thầm|thi\s+tham|whisper(?:ing)?)\]", "whisper", False),
+                        (r"\[(?:ngạc\s+nhiên|ngac\s+nhien|gasp|há\s+hốc|surprised)\]", "surprised", False),
+                    ):
+                        if _s_skip and _is_serious_voice_ctx:
+                            continue
+                        if re.search(_s_pat, s_disp_raw, flags=re.IGNORECASE):
+                            sentence_emotion = _s_emo
+                            break
                     _energetic_voice_vibe = str(content_vibe or "").strip().lower() in (
                         "pov_comedy", "vlog_genz", "couple_debate", "detective_mystery",
                         "movie_recap", "food_cafe", "travel_vlog", "creative_internet", "rpg_quest",
@@ -8647,7 +8662,7 @@ def build_longform_voice_and_srt(
                     ):
                         sentence_delivery = "fast"
                     if _slot_uses_emo_tags and _slot_eng in ("vieneu_preset", "f5_tts"):
-                        s_speak_emo = re.sub(r"\[(?:hắng giọng|hang giong)\]", "", s_speak_emo, flags=re.IGNORECASE).strip()
+                        s_speak_emo = re.sub(r"\[(?:hắng\s+giọng|hang\s+giong|tằng\s+hắng|tang\s+hang|thì\s+thầm|thi\s+tham|ngạc\s+nhiên|ngac\s+nhien|whisper(?:ing)?|surprised|gasp)\]", "", s_speak_emo, flags=re.IGNORECASE).strip()
                         if _is_serious_voice_ctx:
                             s_speak_emo = re.sub(r"\[(?:cười|cuoi|chuckle)\]", "", s_speak_emo, flags=re.IGNORECASE).strip()
                         if _ve.VIENEU_EMOTION_TAG_RE.search(s_speak_emo):
@@ -8972,7 +8987,7 @@ def build_longform_voice_and_srt(
         def _build_ch_baseline(_gap_scale: float = 1.0) -> list[tuple[int, float, float]]:
             _out_base: list[tuple[int, float, float]] = []
             _cur_t = win_st + (lead_gap * _gap_scale)
-            _eff_min_gap = max(0.06, min_gap * _gap_scale) if _gap_scale < 1.0 else min_gap
+            _eff_min_gap = max(0.08, min_gap * _gap_scale) if _gap_scale < 1.0 else min_gap
             _prev_slot: int | None = None
             for b_idx_c, b_info in enumerate(ch_blocks):
                 b_pcm = b_info["pcm"]
@@ -8989,7 +9004,7 @@ def build_longform_voice_and_srt(
                         and not (n_c == 2 and ch_span >= 35.0)
                     )
                     rem_speech = sum(block_durs[b_idx_c:])
-                    rem_gaps = max(0.06, 0.14 * _gap_scale) * max(0, n_c - 1 - b_idx_c)
+                    rem_gaps = max(0.08, 0.14 * _gap_scale) * max(0, n_c - 1 - b_idx_c)
                     latest_start = max(win_st, win_en - rem_speech - rem_gaps)
                     if is_clustered_reply:
                         beat = (0.14 if b_info.get("visual_highlight") == "punchline" else 0.0) * _gap_scale
@@ -9018,7 +9033,7 @@ def build_longform_voice_and_srt(
                                 target_ratio = even_ratio
                             anchor_t = win_st + target_ratio * ch_span
                             if b_idx_c == 0 and ch_idx not in (0, 999):
-                                _first_cap = 0.45 if pacing_preset == "nonstop" else min(1.8, 0.08 * ch_span)
+                                _first_cap = 0.15 if _gap_scale < 1.0 else (0.45 if pacing_preset == "nonstop" else min(1.8, 0.08 * ch_span))
                                 anchor_t = min(anchor_t, win_st + _first_cap)
                         desired_t = min(latest_start, max(win_st, anchor_t))
                     _cur_t = max(_cur_t, desired_t)
@@ -9069,22 +9084,26 @@ def build_longform_voice_and_srt(
                 baseline, {line: match for line, match in chapter_matches.items() if line not in fill_lines},
                 win_st, win_en, measured_original_speech,
             )
-        # v94: Never drop trailing climax/outro lines in final story chapter — compress gaps by 0.62x and retry placement
-        if ch_idx == _max_story_ch and rejected and ch_blocks:
-            _trail_lines = {int(b.get("line") or 0) for b in ch_blocks[-2:]}
-            if any(ln in _trail_lines for ln in rejected) or len(baseline) < len(ch_blocks):
-                _base_cmp = _build_ch_baseline(0.62)
-                if plan.get("flexible_audio_version") == 3 or (
-                        (pacing_preset in ("turbo", "nonstop") or plan.get("flexible_audio_version") == 2) and ch_idx not in (0, 999)):
-                    _pl2, _mv2, _rj2 = schedule_dense(
+        # v119.3: Compact inter-turn gaps across ALL story chapters when turns overflow timing_conflict
+        _use_dense_sched = plan.get("flexible_audio_version") == 3 or (
+            (pacing_preset in ("turbo", "nonstop") or plan.get("flexible_audio_version") == 2) and ch_idx not in (0, 999)
+        )
+        if ch_idx not in (0, 999) and (rejected or len(baseline) < len(ch_blocks)) and ch_blocks:
+            _scales = (0.62, 0.35) if _use_dense_sched else (0.62,)
+            for _gs in _scales:
+                _base_cmp = _build_ch_baseline(_gs)
+                if _use_dense_sched:
+                    _pl_try, _mv_try, _rj_try = schedule_dense(
                         ch_blocks, _base_cmp, chapter_matches, win_st, win_en, measured_original_speech, prefer_visual=v3)
                 else:
-                    _pl2, _mv2, _rj2 = place_visually_anchored_turns(
+                    _pl_try, _mv_try, _rj_try = place_visually_anchored_turns(
                         _base_cmp, {line: match for line, match in chapter_matches.items() if line not in fill_lines},
                         win_st, win_en, measured_original_speech,
                     )
-                if len(_pl2) > len(placements):
-                    placements, moved, rejected = _pl2, _mv2, _rj2
+                if len(_pl_try) > len(placements):
+                    placements, moved, rejected = _pl_try, _mv_try, _rj_try
+                if not rejected and len(placements) >= len(ch_blocks):
+                    break
         by_line = {int(block.get("line") or 0): block for block in all_blocks}
         occupied = [*speech_tl_windows, *((at, at + length) for _, at, length in placements)]
         for block in all_blocks:

@@ -14319,10 +14319,18 @@ def _execute_longform_vlog_pipeline(
         except Exception as exc:
             _check_pipeline_cancelled()
             _update_pipeline(log_line=f"[Kiểm tra] Chưa đo được chuyển cảnh: {exc}")
-        # Stage-Gate 3 (Face Privacy) & Stage-Gate 4 (Media A/V) + Masked Contact Sheet & qa_report.json
+        # Stage-Gate 3 (Face Privacy) + Stage-Gate 4 (Media A/V + SRT Tag Check) + Auto Gate 5 AI Critic
         try:
             import video_qa as _vqa_post
 
+            _qa_mode_post = str(getattr(req, "qa_gate_mode", "stop_on_blocker") or "stop_on_blocker").strip().lower()
+            _post_critic_caller = None
+            if _qa_mode_post != "off":
+                try:
+                    _post_critic_caller = _make_qa_ai_critic_caller(load_config())
+                except Exception as _cc_exc:
+                    _update_pipeline(log_line=f"[QA AI Critic WARN] Không khởi tạo được AI Critic: {_cc_exc}")
+                    _post_critic_caller = None
             _post_qa_report = _vqa_post.run_full_video_qa(
                 video_path=out_mp4,
                 project_root=proj_root,
@@ -14332,14 +14340,22 @@ def _execute_longform_vlog_pipeline(
                 voice_telemetry=voice_res if not req_mute_voice else None,
                 privacy_telemetry=render_res.get("privacy_telemetry") or [],
                 local_only=bool(getattr(req, "qa_local_only", False)),
-                run_critic=False,
+                run_critic=bool(_post_critic_caller is not None),
+                ai_caller=_post_critic_caller,
                 grid="3x3" if float(render_res.get("duration_sec") or 0.0) < 25.0 else "4x3",
                 force=True,
                 ffmpeg_bin=_lf.find_binary("ffmpeg"),
                 ffprobe_bin=_lf.find_binary("ffprobe"),
             )
-            lf_meta["qa_summary"] = _vqa_post.summarize_qa_report(_post_qa_report)
+            _qa_sum_post = _vqa_post.summarize_qa_report(_post_qa_report)
+            lf_meta["qa_summary"] = _qa_sum_post
             _record_render_history(project_ws, out_mp4.name, lf_meta)
+            _update_pipeline(
+                log_line=(
+                    f"[QA 5-Gate] Tổng {_qa_sum_post.get('overall_score', 0)}/100 · {_qa_sum_post.get('overall_status', 'PASS')} "
+                    f"· AI Critic ({_qa_sum_post.get('critic_status', 'SKIP')}): {_qa_sum_post.get('critic_summary') or '—'}"
+                )
+            )
             _g3_post = (_post_qa_report.get("gates") or {}).get("gate_3_privacy")
             _g4_post = (_post_qa_report.get("gates") or {}).get("gate_4_media")
             if isinstance(_g3_post, dict):
