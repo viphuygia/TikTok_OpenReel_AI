@@ -1569,7 +1569,7 @@ class OneClickPipelineReq(BaseModel):
     queue_jobs: list[dict[str, Any]] = Field(default_factory=list)
     fast_tweak_payload: dict[str, Any] | None = None
     resume_from_checkpoint: bool = False
-    qa_gate_mode: Literal["stop_on_blocker", "warn_only", "off"] = "stop_on_blocker"
+    qa_gate_mode: Literal["stop_on_blocker", "auto_heal", "warn_only", "off"] = "stop_on_blocker"
     qa_override_gates: list[str] = Field(default_factory=list)
     qa_local_only: bool = False
     sync: bool = False
@@ -11691,6 +11691,8 @@ def _execute_longform_vlog_pipeline(
     forced_color_preset: str = "",
     shot_jitter_sec: float = 0.0,
     project_id: str | None = None,
+    qa_heal_attempt: int = 0,
+    qa_heal_hints: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Broadcast-Quality 4K Hybrid Remotion + FFmpeg Master Pipeline for Long-Form Vlog (>90s to 20m)."""
     import longform_vlog as _lf
@@ -12122,7 +12124,11 @@ def _execute_longform_vlog_pipeline(
             "shot_jitter_sec": shot_jitter_sec,
             "content_vibe": req_vibe,
         }
-        resume_requested = not is_smoke_test and bool(req.resume_from_checkpoint)
+        _heal_hints = qa_heal_hints if isinstance(qa_heal_hints, dict) else {}
+        _force_rebuild_tl = bool(
+            qa_heal_attempt > 0 and (_heal_hints.get("tighten_clip_cap") or _heal_hints.get("disable_golden_moments"))
+        )
+        resume_requested = (not is_smoke_test) and bool(req.resume_from_checkpoint) and (not _force_rebuild_tl)
         _step1_resume_ok = bool(
             resume_requested
             and ckpt_step1_path.exists()
@@ -12192,6 +12198,8 @@ def _execute_longform_vlog_pipeline(
                 cache_dir=proj_ws,
                 progress_cb=_lf_intel_progress,
                 cancel_event=PIPELINE_CANCEL_EVENT,
+                disable_golden_moments=bool(_heal_hints.get("disable_golden_moments")),
+                max_clip_share_override=(0.10 if _heal_hints.get("tighten_clip_cap") else None),
             )
             if not is_smoke_test and not is_selective_draft:
                 main_length = plan["main_window"][1] - plan["main_window"][0]
@@ -12811,7 +12819,7 @@ def _execute_longform_vlog_pipeline(
             "speaker_b_sticker": str(getattr(req, "speaker_b_sticker", "") or ""),
             "speaker_badge_style": str(getattr(req, "speaker_badge_style", "arrow_handdrawn") or "arrow_handdrawn"),
         }
-        if not is_smoke_test and not is_tail_review:
+        if not is_smoke_test and not is_tail_review and qa_heal_attempt == 0:
             if "16:9" in aspect_list:
                 saved_lf_cfg["portrait_landscape_mode"] = portrait_layout["mode"]
                 saved_lf_cfg["portrait_landscape_overrides"] = portrait_layout["overrides"]
@@ -12861,6 +12869,7 @@ def _execute_longform_vlog_pipeline(
                 if _g1_vp:
                     _g1_engs["CD"[_g1_idx]] = str(_ve_g1.resolve_voice_preset(_g1_vp).get("tts_engine") or "")
             _g1_banned = load_global_banned_words()
+            _g1_plan_pacing = _vqa_g1.analyze_plan_pacing_metrics(plan)
             _g1_res = _vqa_g1.evaluate_gate1_script(
                 ch_script,
                 script_text=disp_txt,
@@ -12870,7 +12879,37 @@ def _execute_longform_vlog_pipeline(
                 tts_engines=_g1_engs,
                 target_duration_sec=float(actual_target or 0.0),
                 mute_voice=bool(getattr(req, "mute_voice", False)),
+                plan_pacing=_g1_plan_pacing,
             )
+            _qa_mode_g1 = str(getattr(req, "qa_gate_mode", "stop_on_blocker") or "stop_on_blocker").strip().lower()
+            if (
+                _qa_mode_g1 == "auto_heal"
+                and qa_heal_attempt < 1
+                and not is_smoke_test
+                and not is_selective_draft
+            ):
+                _g1_heal = _vqa_g1.plan_auto_heal_action(_g1_res, heal_used=qa_heal_attempt)
+                if _g1_heal:
+                    _update_pipeline(
+                        log_line=f"[Auto-Heal 1/1 · Gate 1] {_g1_heal['reason']} — tự điều chỉnh trước khi tạo giọng..."
+                    )
+                    _heal_req_g1 = req.model_copy(
+                        update={
+                            "regenerate_script": bool(_g1_heal.get("rewrite_script")),
+                            "preserve_longform_script": False if _g1_heal.get("rewrite_script") else req.preserve_longform_script,
+                            "resume_from_checkpoint": False,
+                        }
+                    )
+                    return _execute_longform_vlog_pipeline(
+                        _heal_req_g1,
+                        variant_tag=variant_tag,
+                        forced_style=forced_style,
+                        forced_color_preset=forced_color_preset,
+                        shot_jitter_sec=shot_jitter_sec,
+                        project_id=project_id,
+                        qa_heal_attempt=qa_heal_attempt + 1,
+                        qa_heal_hints=_g1_heal,
+                    )
             _enforce_pipeline_qa_gate(
                 req,
                 _g1_res,
@@ -13196,11 +13235,44 @@ def _execute_longform_vlog_pipeline(
                 speaker_voices=_spk_voice_map,
                 rpd_exhausted=_g2_rpd,
             )
+            _qa_mode_g2 = str(getattr(req, "qa_gate_mode", "stop_on_blocker") or "stop_on_blocker").strip().lower()
+            if (
+                _qa_mode_g2 == "auto_heal"
+                and str(_g2_res.get("status") or "").upper() == "BLOCK"
+                and not _g2_rpd
+                and qa_heal_attempt < 1
+                and not is_smoke_test
+                and not is_selective_draft
+            ):
+                _g2_heal = _vqa_g2.plan_auto_heal_action(_g2_res, heal_used=qa_heal_attempt)
+                if _g2_heal:
+                    _update_pipeline(
+                        log_line=f"[Auto-Heal 1/1 · Gate 2] {_g2_heal['reason']} — thử tạo lại giọng 1 lần (không phải 429 RPD)..."
+                    )
+                    qa_heal_attempt = qa_heal_attempt + 1
+                    _retry_voice_opts = {**voice_options, "sentence_cache": None, "sentence_dir": None}
+                    voice_res = _lf.build_longform_voice_and_srt(
+                        chapter_script=_ch_script_voice, out_wav_path=proj_tts_wav, out_srt_path=proj_tts_srt, **_retry_voice_opts,
+                    )
+                    coverage = voice_res["narration_coverage"]
+                    _g2_rpd = bool(
+                        (voice_res or {}).get("rpd_exhausted")
+                        or (
+                            int(((voice_res or {}).get("fallback_counts") or {}).get("gemini_to_edge") or 0) > 0
+                            and _ve_g2.is_gemini_tts_all_rpd_exhausted()
+                        )
+                    )
+                    _g2_res = _vqa_g2.evaluate_gate2_voice(
+                        voice_res,
+                        mute_voice=bool(req_mute_voice),
+                        speaker_voices=_spk_voice_map,
+                        rpd_exhausted=_g2_rpd,
+                    )
             # Persist Step 3 checkpoint marked qa_gate2_blocked=True before raising so an urgent Override
             # can jump straight to Step 4 without re-hitting 429 Gemini, while normal Retry still re-synths.
             if (
                 str(_g2_res.get("status") or "").upper() == "BLOCK"
-                and str(getattr(req, "qa_gate_mode", "stop_on_blocker") or "stop_on_blocker").strip().lower() == "stop_on_blocker"
+                and _qa_mode_g2 in ("stop_on_blocker", "auto_heal")
                 and not _is_qa_gate_overridden(req, "GATE_2_VOICE")
                 and not is_smoke_test
                 and not is_selective_draft
@@ -14331,6 +14403,8 @@ def _execute_longform_vlog_pipeline(
                 except Exception as _cc_exc:
                     _update_pipeline(log_line=f"[QA AI Critic WARN] Không khởi tạo được AI Critic: {_cc_exc}")
                     _post_critic_caller = None
+            _post_plan_pacing = _vqa_post.analyze_plan_pacing_metrics(ar_plan, narration_coverage)
+            lf_meta["plan_pacing"] = _post_plan_pacing
             _post_qa_report = _vqa_post.run_full_video_qa(
                 video_path=out_mp4,
                 project_root=proj_root,
@@ -14344,11 +14418,29 @@ def _execute_longform_vlog_pipeline(
                 ai_caller=_post_critic_caller,
                 grid="3x3" if float(render_res.get("duration_sec") or 0.0) < 25.0 else "4x3",
                 force=True,
+                plan_pacing=_post_plan_pacing,
                 ffmpeg_bin=_lf.find_binary("ffmpeg"),
                 ffprobe_bin=_lf.find_binary("ffprobe"),
             )
             _qa_sum_post = _vqa_post.summarize_qa_report(_post_qa_report)
             lf_meta["qa_summary"] = _qa_sum_post
+            if qa_heal_attempt > 0 and _heal_hints.get("before_score") is not None:
+                _b_sc = _heal_hints.get("before_score")
+                _a_sc = _qa_sum_post.get("overall_score", 0)
+                _b_cr = _heal_hints.get("before_critic")
+                _a_cr = _qa_sum_post.get("critic_score")
+                lf_meta["auto_heal"] = {
+                    "attempt": qa_heal_attempt,
+                    "before_score": _b_sc,
+                    "after_score": _a_sc,
+                    "before_critic": _b_cr,
+                    "after_critic": _a_cr,
+                    "action": _heal_hints.get("action"),
+                    "before_output": _heal_hints.get("before_output"),
+                }
+                _update_pipeline(
+                    log_line=f"[Auto-Heal 1/1 Hoàn tất] Điểm QA: {_b_sc} → {_a_sc} (Critic: {_b_cr} → {_a_cr})"
+                )
             _record_render_history(project_ws, out_mp4.name, lf_meta)
             _update_pipeline(
                 log_line=(
@@ -14356,6 +14448,45 @@ def _execute_longform_vlog_pipeline(
                     f"· AI Critic ({_qa_sum_post.get('critic_status', 'SKIP')}): {_qa_sum_post.get('critic_summary') or '—'}"
                 )
             )
+            if (
+                _qa_mode_post == "auto_heal"
+                and qa_heal_attempt < 1
+                and not is_smoke_test
+                and not is_selective_draft
+                and len(aspect_list) == 1
+            ):
+                _post_heal = _vqa_post.plan_auto_heal_action(_post_qa_report, heal_used=qa_heal_attempt)
+                if _post_heal:
+                    _b_sc = _qa_sum_post.get("overall_score", 0)
+                    _b_cr = _qa_sum_post.get("critic_score")
+                    _update_pipeline(
+                        log_line=(
+                            f"[Auto-Heal 1/1 · Gate 4/5] Điểm QA {_b_sc}/100 (Critic {_b_cr}/100) — "
+                            f"tự sửa có mục tiêu ({_post_heal['action']})..."
+                        )
+                    )
+                    _heal_req_post = req.model_copy(
+                        update={
+                            "resume_from_checkpoint": False,
+                            "preserve_longform_script": not bool(_post_heal.get("rewrite_script")),
+                            "regenerate_script": bool(_post_heal.get("rewrite_script")),
+                        }
+                    )
+                    return _execute_longform_vlog_pipeline(
+                        _heal_req_post,
+                        variant_tag=variant_tag,
+                        forced_style=forced_style,
+                        forced_color_preset=forced_color_preset,
+                        shot_jitter_sec=shot_jitter_sec,
+                        project_id=project_id,
+                        qa_heal_attempt=qa_heal_attempt + 1,
+                        qa_heal_hints={
+                            **_post_heal,
+                            "before_score": _b_sc,
+                            "before_critic": _b_cr,
+                            "before_output": out_mp4.name,
+                        },
+                    )
             _g3_post = (_post_qa_report.get("gates") or {}).get("gate_3_privacy")
             _g4_post = (_post_qa_report.get("gates") or {}).get("gate_4_media")
             if isinstance(_g3_post, dict):
@@ -15500,7 +15631,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
                 upd[sf_k] = str(pc[sf_k]).strip()
         if "qa_gate_mode" in pc and pc["qa_gate_mode"] is not None:
             _qm = str(pc["qa_gate_mode"]).strip().lower()
-            upd["qa_gate_mode"] = _qm if _qm in ("stop_on_blocker", "warn_only", "off") else "stop_on_blocker"
+            upd["qa_gate_mode"] = _qm if _qm in ("stop_on_blocker", "auto_heal", "warn_only", "off") else "stop_on_blocker"
         bool_fields = (
             "auto_fit_duration", "close_duration", "keep_clip_audio", "auto_render_360p", "draft_skip_privacy", "preserve_longform_script",
             "pause_for_narration_review", "listen_before_render",

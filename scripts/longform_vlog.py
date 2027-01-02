@@ -2339,6 +2339,8 @@ def build_longform_timeline_plan(
     content_vibe: str = "",
     topic_note: str = "",
     golden_ai_fn: Any = None,
+    disable_golden_moments: bool = False,
+    max_clip_share_override: float | None = None,
 ) -> dict[str, Any]:
     """Slice raw clips into crisp chronological 4.5-8.5s vlog highlight cuts grouped into chapters."""
     if not ordered_clips:
@@ -2405,7 +2407,7 @@ def build_longform_timeline_plan(
 
     # AI Must-Keep Golden Moment Finder: locate user-noted highlights (speech + singing/response)
     matched_golden_raw: list[dict[str, Any]] = []
-    if str(topic_note or "").strip() and intel_by_path:
+    if not disable_golden_moments and str(topic_note or "").strip() and intel_by_path:
         try:
             try:
                 import golden_moments as _gm
@@ -2440,12 +2442,44 @@ def build_longform_timeline_plan(
             ratio = min(1.0, ratio)
         shot_step = max(1.6, min(9.0, float(target_shot_sec or 6.2)))
         min_alloc = max(1.75, min(3.5, round(shot_step * 0.84, 2)))
+        apply_dom_cap = len(working_clips) >= 8
+        share_cap = max(0.08, min(0.20, float(max_clip_share_override or 0.12)))
+        cap_ceiling = 11.0 if max_clip_share_override is not None else 14.0
+        per_clip_cap_sec = max(min_alloc * 2.0, min(cap_ceiling, round(eff_target * share_cap, 2)))
+        max_shots_per_clip = 3 if max_clip_share_override is not None else 4
+        if apply_dom_cap:
+            # 2-pass water-filling: redistribute excess budget from capped long clips to other clips
+            max_ratio = 1.0 if requested_total is not None else 2.0
+            for _ in range(3):
+                used_est = 0.0
+                uncapped_raw = 0.0
+                for _wc in working_clips:
+                    _wd = float(_wc["duration_sec"])
+                    _wcut = (_wc.get("clip_rule") or {}).get("cut", "auto")
+                    _wa = max(min_alloc, min(_wd, _wd * ratio))
+                    if _wcut in ("15", "30", "60"):
+                        _wa = min(_wa, float(_wcut))
+                    if _wcut == "auto" and _wa >= per_clip_cap_sec - 1e-6:
+                        used_est += per_clip_cap_sec
+                    elif _wcut in ("15", "30", "60") and _wa >= float(_wcut) - 1e-6:
+                        used_est += float(_wcut)
+                    else:
+                        uncapped_raw += _wd
+                rem_target = eff_target - used_est
+                if uncapped_raw <= 1.0 or rem_target <= 0.0:
+                    break
+                new_ratio = max(ratio, min(max_ratio, rem_target / uncapped_raw))
+                if abs(new_ratio - ratio) < 0.01:
+                    break
+                ratio = new_ratio
         for c in working_clips:
             c_dur = float(c["duration_sec"])
             alloc_dur = max(min_alloc, min(c_dur, c_dur * ratio))
             cut = (c.get("clip_rule") or {}).get("cut", "auto")
             if cut in ("15", "30", "60"):
                 alloc_dur = min(alloc_dur, float(cut))
+            elif apply_dom_cap and cut == "auto":
+                alloc_dur = min(alloc_dur, per_clip_cap_sec)
             # Trim shaky camera start/stop edges on longer raw clips
             edge_trim = min(1.1, c_dur * 0.08) if c_dur > 10.0 else 0.0
             usable_start = edge_trim
@@ -2458,21 +2492,31 @@ def build_longform_timeline_plan(
                 n_shots = 1
             else:
                 n_shots = max(2, int(round(alloc_dur / shot_step)))
+            if apply_dom_cap and cut == "auto":
+                n_shots = min(n_shots, max_shots_per_clip)
 
             per_shot = max(min_shot, min(max_shot, alloc_dur / n_shots))
             selections = None
             speech = (intel_by_path.get(str(c["abs_path"])) or {}).get("speech_segments") or []
-            if (c_dur >= 60 or cut == "highlights") and n_shots > 1:
+            if (c_dur >= 45 or cut == "highlights") and n_shots > 1:
                 per_shot = min(per_shot, usable_span / n_shots)
                 if callable(progress_cb):
                     progress_cb(c["order"], len(ordered_clips), f"Tìm cảnh trong {c['rel_path']}")
                 frames = vlog_cuts.source_samples(Path(c["abs_path"]), cache_dir, find_binary("ffmpeg"), cancel_event)
                 if frames is not None and len(frames) >= c_dur * .9:
                     selections = vlog_cuts.select_shots(frames, usable_start, usable_span, n_shots, per_shot, speech)
-                    adaptive = (cut == "auto" and not auto_fit_duration and len(working_clips) > 1
-                                and (c_dur > 600 or c_dur > total_raw_working * .30))
+                    adaptive = (
+                        cut == "auto"
+                        and len(working_clips) > 1
+                        and (
+                            (not auto_fit_duration and (c_dur > 600 or c_dur > total_raw_working * .30))
+                            or (len(working_clips) >= 4 and c_dur >= 45.0 and n_shots >= 3)
+                        )
+                    )
                     if cut == "highlights" or adaptive:
                         picks = vlog_cuts.diverse_shots(frames, list(selections), speech)
+                        if not picks and selections:
+                            picks = list(selections)[:1]
                         if callable(progress_cb) and len(picks) < n_shots:
                             progress_cb(c["order"], len(ordered_clips),
                                         f"{c['rel_path']} · giữ {len(picks)}/{n_shots} cảnh sau lọc góc lặp")
@@ -9646,6 +9690,10 @@ def build_longform_voice_and_srt(
         or (int(_fallback_counts.get("gemini_to_edge") or 0) > 0 and _ve.is_gemini_tts_all_rpd_exhausted())
     )
 
+    _measured_cov = measure_narration(
+        chapters_plan, voiced_windows, measured_original_speech, chap_windows,
+        total_dur, total_blocks, placed_blocks, pacing_preset in ("turbo", "nonstop"),
+    )
     return {
         "ok": True,
         "placed_blocks": placed_blocks,
@@ -9666,14 +9714,15 @@ def build_longform_voice_and_srt(
             "speakers": speaker_stats,
             "sfx_events_mixed": sfx_mixed,
             "sfx_candidate_count": len(sfx_recipe["events"]),
-            **measure_narration(
-                chapters_plan, voiced_windows, measured_original_speech, chap_windows,
-                total_dur, total_blocks, placed_blocks, pacing_preset in ("turbo", "nonstop"),
-            ),
+            **_measured_cov,
             **(measure_flexible_overlay(plan, voiced_windows, measured_original_speech, total_dur)
               if plan.get("flexible_audio_version") in (2, 3) else {}),
-            **(flexible_status(voiced_windows, total_dur, vp_prof.get("pacing_preset") or pacing_preset)
-               if plan.get("flexible_audio_version") == 3 else {})},
+            **(flexible_status(
+                voiced_windows,
+                total_dur,
+                vp_prof.get("pacing_preset") or pacing_preset,
+                eligible_sec=_measured_cov.get("eligible_sec"),
+            ) if plan.get("flexible_audio_version") == 3 else {})},
         "srt_lines": len(srt_entries),
         "voice_engine_counts": dict(_voice_engine_counts),
         "fallback_counts": dict(_fallback_counts),
@@ -13619,6 +13668,7 @@ def srt_to_ass_file(
     cache_dir: Path | None = None,
     caption_sentences: list[list[Any]] | None = None,
     compact_speaker_tags: bool = False,
+    mute_windows: list[tuple[float, float]] | None = None,
 ) -> Path:
     """Convert SRT subtitles into AI-directed Vlog ASS subtitles across 5 distinct visual presets."""
     is_landscape = width > height
@@ -13737,6 +13787,10 @@ def srt_to_ass_file(
             txt = re.sub(r"\s+", " ", txt)
             if not txt or en <= st:
                 continue
+            if mute_windows:
+                _mid = (st + en) * 0.5
+                if any((float(mw[0]) - 0.08) <= _mid <= (float(mw[1]) + 0.08) for mw in mute_windows):
+                    continue
             parsed_events.append((st, en, txt))
 
     en_texts: list[str] = []
@@ -15783,7 +15837,7 @@ def render_longform_ffmpeg_vlog(
                             f"{c_hdr_prefix}fps=30,split=2[bg][fg];"
                             f"[bg]scale=320:-2,gblur=sigma=18,"
                             f"scale={target_w}:{target_h}:force_original_aspect_ratio=increase:flags=bilinear,"
-                            f"crop={target_w}:{target_h},eq=brightness=-0.28:saturation=0.72[bg2];"
+                            f"crop={target_w}:{target_h},eq=brightness=-0.16:saturation=0.80[bg2];"
                             f"[fg]scale=w='max(2,trunc(min({target_w},{target_h}*dar)/2)*2)':"
                             f"h='max(2,trunc(min({target_h},{target_w}/dar)/2)*2)':flags={_scale_flags}"
                             f"{_sharpen_part},{color_filter}{vig_expr}{grain_expr}[fg2];"
@@ -16158,6 +16212,11 @@ def render_longform_ffmpeg_vlog(
         ass_file = tmp_path / "subs.ass"
         has_ass = False
         if srt_path and srt_path.exists():
+            _typo_mute_wins = [
+                (float(ov.get("start_sec") or 0.0), float(ov.get("start_sec") or 0.0) + float(ov.get("duration_sec") or 0.0))
+                for ov in valid_overlays
+                if "ae_typo_v2_" in str(ov.get("path") or "") and float(ov.get("duration_sec") or 0.0) > 0.1
+            ]
             srt_to_ass_file(
                 srt_path,
                 ass_file,
@@ -16176,6 +16235,7 @@ def render_longform_ffmpeg_vlog(
                 ),
                 compact_speaker_tags=compact_speaker_tags,
                 cache_dir=(Path(project_root) / "04_workspace" if project_root else None),
+                mute_windows=_typo_mute_wins or None,
             )
             has_ass = True
 

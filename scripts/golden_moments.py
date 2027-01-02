@@ -25,6 +25,9 @@ _VI_STOPWORDS: frozenset[str] = frozenset({
     "nua", "luon", "con", "moi", "biet", "thay", "project", "video", "clip",
     "sap", "toi", "vi", "du", "nhu", "ro", "noi", "bat", "tai", "xem", "muon",
     "minh", "tui", "em", "anh", "chi", "ban", "hoi", "nhom", "ca", "cung",
+    "mat", "dau", "xinh", "dep", "den", "trang", "nhe", "nhang", "tinh", "te",
+    "khen", "dam", "vay", "ao", "toc", "nhin", "chup", "quay", "hinh", "kieu",
+    "pha",
 })
 
 _HIGHLIGHT_CLAUSE_RE = re.compile(
@@ -33,9 +36,19 @@ _HIGHLIGHT_CLAUSE_RE = re.compile(
     re.IGNORECASE,
 )
 
+_CO_CANH_CLAUSE_RE = re.compile(r"^co\s+canh\b")
+_EXPLICIT_KEEP_AUDIO_RE = re.compile(
+    r"\b(giu\s+am\s+goc|giu\s+tieng\s+that|doan\s+noi|khuc\s+hat|cau\s+noi|"
+    r"doi\s+dap|dap\s+tra|tuyen\s+bo|giu\s+lai\s+doan|dung\s+cat\s+doan)\b"
+)
+_VISUAL_ONLY_CUE_RE = re.compile(
+    r"\b(dam|vay|ao|xinh|dep|nguoi\s+dep|toc|trang\s+diem|goc\s+quay|canh\s+dep|"
+    r"mau\s+sac|khung\s+hinh|mac\s+do)\b"
+)
+
 _SING_RE = re.compile(r"\b(hat|karaoke|vong co|nhac|dan|tinh ca|giai dieu|ca si)\b")
 _LAUGH_RE = re.compile(r"\b(cuoi|vo tran|lay|hai huoc|mac cuoi|xiu)\b")
-_SPEECH_RE = re.compile(r"\b(noi|dan|dap tra|hoi|tuyen bo|chui|khen|that hay thach|hua|thach|keu)\b")
+_SPEECH_RE = re.compile(r"\b(noi|dan|dap tra|hoi|tuyen bo|chui|that hay thach|hua|thach|keu)\b")
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
@@ -78,6 +91,21 @@ def extract_must_keep_hints(topic_note: str) -> dict[str, Any]:
 
     target_txt = clause or note
     norm_txt = _strip_vi_accents(target_txt)
+    wants_singing = bool(_SING_RE.search(norm_txt))
+    wants_laughter = bool(_LAUGH_RE.search(norm_txt))
+    wants_speech = bool(_SPEECH_RE.search(norm_txt))
+    has_explicit_audio = bool(_EXPLICIT_KEEP_AUDIO_RE.search(norm_txt))
+
+    # A pure visual description like "Có cảnh nữ đầm đen xinh, khen nhẹ nhàng"
+    # must NOT trigger audio Golden Moments unless an audio/speech/singing/laughter cue is present.
+    if active and clause and _CO_CANH_CLAUSE_RE.match(norm_txt):
+        if not (wants_singing or wants_laughter or wants_speech or has_explicit_audio):
+            active = False
+    elif active and clause and _VISUAL_ONLY_CUE_RE.search(norm_txt) and not (
+        wants_singing or wants_laughter or wants_speech or has_explicit_audio
+    ):
+        active = False
+
     raw_toks = _norm_tokens(target_txt)
     tokens = {t for t in raw_toks if t not in _VI_STOPWORDS}
     bigrams: set[str] = set()
@@ -86,10 +114,6 @@ def extract_must_keep_hints(topic_note: str) -> dict[str, Any]:
         if a in _VI_STOPWORDS and b in _VI_STOPWORDS:
             continue
         bigrams.add(f"{a} {b}")
-
-    wants_singing = bool(_SING_RE.search(norm_txt))
-    wants_laughter = bool(_LAUGH_RE.search(norm_txt))
-    wants_speech = bool(_SPEECH_RE.search(norm_txt))
 
     return {
         "active": active,
@@ -100,6 +124,31 @@ def extract_must_keep_hints(topic_note: str) -> dict[str, Any]:
         "wants_laughter": wants_laughter,
         "wants_speech": wants_speech,
     }
+
+
+def _is_garbled_transcript(text: str) -> bool:
+    """Detect repetitive/incoherent Whisper hallucination transcripts."""
+    raw = str(text or "").strip()
+    if not raw or raw == "[Đoạn hát / nhạc nổi bật]":
+        return False
+    toks = _norm_tokens(raw)
+    if len(toks) >= 10 and (len(set(toks)) / float(len(toks))) < 0.42:
+        return True
+    for n in (2, 3):
+        if len(toks) >= n * 3:
+            counts: dict[tuple[str, ...], int] = {}
+            for i in range(len(toks) - n + 1):
+                ng = tuple(toks[i : i + n])
+                counts[ng] = counts.get(ng, 0) + 1
+                if counts[ng] >= 3:
+                    return True
+    if raw.count("?") >= 4:
+        chunks = [c.strip() for c in raw.split("?") if c.strip()]
+        if chunks:
+            avg_words = sum(len(_norm_tokens(c)) for c in chunks) / float(len(chunks))
+            if avg_words < 4.5:
+                return True
+    return False
 
 
 def _build_clip_candidates(
@@ -163,6 +212,8 @@ def _build_clip_candidates(
         if (en - st) > 15.0:
             en = min(c_dur, st + 15.0)
         transcript = " ".join(str(u.get("text") or "").strip() for u in grp if str(u.get("text") or "").strip())
+        if not has_melody and _is_garbled_transcript(transcript):
+            continue
         candidates.append({
             "order": int(clip.get("order") or 0),
             "abs_path": ap,
@@ -275,10 +326,22 @@ def find_golden_moments(
         except Exception:
             pass
 
-    min_score = 2.0 if not ai_picked_ids else 1.5
+    min_score = 2.2 if not ai_picked_ids else 1.5
+    hint_tokens = hints.get("tokens") or set()
+    hint_bigrams = hints.get("bigrams") or set()
+    early_cutoff = max(2, int(len(ordered_clips) * 0.25)) if (len(ordered_clips) >= 6 and max_moments >= 2) else 0
+    early_chosen = 0
     chosen: list[dict[str, Any]] = []
     for idx, cand in sorted(enumerate(all_cands), key=lambda kv: (-kv[1]["score"], kv[1]["order"], kv[1]["start_sec"])):
         if cand["score"] < min_score:
+            continue
+        if not ai_picked_ids and not cand.get("has_melody"):
+            c_toks = _norm_tokens(cand.get("transcript") or "")
+            c_tok_set = set(c_toks)
+            c_bigrams = {f"{c_toks[i]} {c_toks[i + 1]}" for i in range(len(c_toks) - 1)}
+            if not ((c_tok_set & hint_tokens) or (c_bigrams & hint_bigrams)):
+                continue
+        if early_cutoff > 0 and int(cand.get("order") or 0) <= early_cutoff and early_chosen >= 1:
             continue
         if any(
             c["abs_path"] == cand["abs_path"]
@@ -304,6 +367,8 @@ def find_golden_moments(
             "has_melody": bool(cand["has_melody"]),
             "must_keep": True,
         })
+        if early_cutoff > 0 and int(cand.get("order") or 0) <= early_cutoff:
+            early_chosen += 1
         if len(chosen) >= max_moments:
             break
 

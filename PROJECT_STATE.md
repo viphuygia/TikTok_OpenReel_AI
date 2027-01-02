@@ -1,6 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.3` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.5` · 02/01/2027)
+
+- **`v119.4` + `v119.5` (Diệt lỗi "khúc đầu chơi trì", khóa tỷ trọng 1 clip, nâng cấp AI Review `qa_rubric_v2` & chế độ `auto_heal` "Chiêu cuối"):**
+  - `scripts/golden_moments.py`: loại `"khen"` khỏi `_SPEECH_RE`, chặn câu mô tả thuần hình ảnh (`"Có cảnh nữ đầm đen xinh..."`) kích hoạt nhầm `Golden Moment` trừ khi có tín hiệu nói/hát/cười/giữ âm gốc; thêm bộ lọc `_is_garbled_transcript()` loại ảo giác Whisper lặp; mở rộng `_VI_STOPWORDS`; giới hạn tối đa 1 Golden Moment trong 25% đầu danh sách clip.
+  - `scripts/longform_vlog.py` & `scripts/narration_coverage.py`:
+    - Thêm `disable_golden_moments` và `max_clip_share_override` cho `build_longform_timeline_plan()`; khóa trần mỗi clip (`<= 12%` / `<= 14s` / `<= 4` cảnh khi `>= 8` clip) kèm phân bổ bù **2-pass water-filling**; hạ ngưỡng `diverse_shots()` xuống `c_dur >= 45s` (`n_shots >= 3`).
+    - Cập nhật `flexible_status(..., eligible_sec=...)` đánh giá trung thực theo dung lượng B-roll thực đạt (giữ nguyên hành vi cũ khi không truyền `eligible_sec`).
+    - Thêm `mute_windows` cho `srt_to_ass_file()` ẩn phụ đề ASS dưới khi `VlogAeTypoKineticSub` (`ae_typo_v2_*`) đang hiển thị banner trùng nội dung; nâng nhẹ độ sáng nền mờ pillarbox (`brightness=-0.16:saturation=0.80`).
+  - `scripts/video_qa.py`: nâng `QA_RUBRIC_VERSION = "qa_rubric_v2"`; thêm `analyze_plan_pacing_metrics()`; bổ sung luật tất định `SINGLE_CLIP_DOMINANCE` (`WARN >= 18%` / `BLOCK >= 26%` khi `>= 8` nguồn) và `OPENING_DRAG_SILENCE` trong Gate 1; nạp `clip_dominance`, `golden_moments`, `chapter_coverage`, `opening_35s` vào prompt AI Critic kèm 4 tiêu chí chấm lặp góc quay / giữ chân 30–35s đầu / cân bằng 3 hồi / trùng banner; thêm `plan_auto_heal_action()` (tối đa 1 lần, **cấm tuyệt đối** auto-retry khi `rpd_exhausted=True`).
+  - `scripts/webapp/app.py` & `scripts/webapp/static/index.html`: thêm `auto_heal` vào `qa_gate_mode` (`OneClickPipelineReq`, `_req_for_project()`, `#auto-qa-gate-mode` giữ nguyên Config Parity Contract); nối 3 điểm Auto-Heal có kiểm soát (Gate 1 pre-TTS ~0đ, Gate 2 non-RPD resynth 1 lần — giữ checkpoint `qa_gate2_blocked=True` khi gặp `429 RPD`, Gate 4/5 post-render lưu điểm Trước → Sau `lf_meta["auto_heal"]`), không ghi đè `longform_config.json` trong lượt tự sửa.
+  - **Kiểm chứng:** **`152/152`** tests OK (`test_video_qa`, `test_pipeline_smoke`, `test_face_emoji_mask`, `test_mcp_v2`), inline JS `vm.Script` 3/3 OK, Playwright 3 viewport (`1280×800`, `390×844`, `320×568`) **`0` lỗi, `0px` tràn ngang**.
 
 - **`v119.3` (Xóa triệt để lọt thẻ cảm xúc `[thì thầm]`/`[ngạc nhiên]` trên SRT & Gemini TTS, nén khoảng nghỉ toàn bộ chương chống rớt `timing_conflict`, tự chạy Gate 5 AI Critic sau render):**
   - `scripts/voice_engine.py`: bổ sung đầy đủ thẻ tiếng Việt (`thì thầm`, `ngạc nhiên`, `bất ngờ`, `cười nhẹ`, `cười khẽ`, `cười khúc khích`, `thở dài nhẹ`, `thở hổn hển`, `tằng hắng`, `há hốc`) + lưới quét dự phòng `_RESIDUAL_STAGE_TAG_RE` (bảo toàn `[SFX:...]`); áp dụng `strip_vieneu_emotion_tags()` ngay đầu `synth_gemini_tts_wav()` để Gemini 3.8 không bao giờ đọc thành chữ thẻ ngoặc vuông (cảm xúc đi qua `speechMetadata.style`).

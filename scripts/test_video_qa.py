@@ -714,6 +714,132 @@ class TestVideoQA(unittest.TestCase):
         self.assertIn("Ch2 hơi vội", qsum["critic_summary"])
         self.assertIn("timing_conflict", qsum["top_issue"])
 
+    def test_v1194_pacing_dominance_opening_drag_and_critic_prompt(self) -> None:
+        # 1. Single clip dominating 27.5% across 12 sources with 14 consecutive shots -> BLOCK
+        segs = [
+            {"source": "IMG_0149.MOV", "duration": 2.4, "timeline_start": i * 2.4, "timeline_end": (i + 1) * 2.4}
+            for i in range(14)
+        ] + [
+            {"source": f"clip_{j:02d}.mp4", "duration": 8.0, "timeline_start": 33.6 + j * 8.0, "timeline_end": 33.6 + (j + 1) * 8.0}
+            for j in range(11)
+        ]
+        plan = {
+            "segments": segs,
+            "golden_moments": [
+                {"source": "DJI_1.MP4", "tl_start": 5.0, "tl_end": 12.5, "duration_sec": 7.5, "has_melody": False, "transcript": "Đi kì không"},
+                {"source": "IMG_0149.MOV", "tl_start": 18.0, "tl_end": 25.5, "duration_sec": 7.5, "has_melody": False, "transcript": "Bà anh đi"},
+            ],
+        }
+        cov = {
+            "chapters": [{"index": 1, "eligible_sec": 24.2, "ai_sec": 20.1, "raw_speech_excluded_sec": 15.0, "coverage_pct": 83.1}],
+            "missing_turns": [[1, 3], [1, 5]],
+            "missing_turn_reasons": {"1:3": "timing_conflict", "1:5": "timing_conflict"},
+            "line_records": [{"start_sec": 0.5, "duration_sec": 2.0}, {"start_sec": 26.0, "duration_sec": 3.0}],
+        }
+        pacing = video_qa.analyze_plan_pacing_metrics(plan, cov)
+        self.assertEqual(pacing["unique_sources"], 12)
+        self.assertEqual(pacing["clip_dominance"][0]["source"], "IMG_0149.MOV")
+        self.assertGreaterEqual(pacing["clip_dominance"][0]["share_pct"], 26.0)
+        self.assertEqual(pacing["clip_dominance"][0]["max_consecutive_shots"], 14)
+        self.assertEqual(pacing["opening_35s_golden_sec"], 15.0)
+        self.assertEqual(pacing["ch1_timing_conflicts"], 2)
+
+        g1 = video_qa.evaluate_gate1_script(
+            script_text="Đây là một kịch bản kiểm thử đầy đủ dài hơn năm từ để qua kiểm tra rỗng.",
+            target_duration_sec=120.0,
+            plan_pacing=pacing,
+        )
+        self.assertEqual(g1["status"], "BLOCK")
+        dom_issue = next((i for i in g1["issues"] if i["code"] == "SINGLE_CLIP_DOMINANCE"), None)
+        drag_issue = next((i for i in g1["issues"] if i["code"] == "OPENING_DRAG_SILENCE"), None)
+        self.assertIsNotNone(dom_issue)
+        self.assertEqual(dom_issue["retry_action"], "rerender_segment")
+        self.assertIsNotNone(drag_issue)
+        self.assertEqual(drag_issue["retry_action"], "rewrite_script")
+
+        # 2. Critic prompt embeds clip_dominance, golden_moments, chapter_coverage, and rubric rules
+        prompt = video_qa._build_critic_prompt(
+            {"video_name": "test.mp4", "content_vibe": "pov_comedy", "plan_pacing": pacing},
+            local_only=False,
+            contact_sheet_info={"timestamps_sec": [0.8, 12.0, 24.0]},
+        )
+        self.assertIn("clip_dominance", prompt)
+        self.assertIn("IMG_0149.MOV", prompt)
+        self.assertIn("golden_moments", prompt)
+        self.assertIn("chapter_coverage", prompt)
+        self.assertIn("opening_35s", prompt)
+        self.assertIn("Lặp góc quay", prompt)
+
+    def test_v1195_auto_heal_policy_rpd_guard_and_max_one_pass(self) -> None:
+        # 1. Hard guard: NEVER heal when heal_used >= max_heals
+        g1_block = {
+            "gate": "GATE_1_SCRIPT",
+            "status": "BLOCK",
+            "summary": "Clip dominant",
+            "issues": [{"severity": "BLOCK", "code": "SINGLE_CLIP_DOMINANCE", "retry_action": "rerender_segment"}],
+        }
+        self.assertIsNotNone(video_qa.plan_auto_heal_action(g1_block, heal_used=0))
+        self.assertIsNone(video_qa.plan_auto_heal_action(g1_block, heal_used=1))
+
+        # 2. Hard guard: NEVER heal on 429 RPD exhausted (single gate or full report)
+        g2_rpd = {
+            "gate": "GATE_2_VOICE",
+            "status": "BLOCK",
+            "summary": "Gemini fallback",
+            "metrics": {"rpd_exhausted": True},
+            "issues": [{"severity": "BLOCK", "code": "VOICE_FALLBACK_EDGE", "details": {"rpd_exhausted": True}}],
+        }
+        self.assertIsNone(video_qa.plan_auto_heal_action(g2_rpd, heal_used=0))
+        full_rpd = {"gates": {"gate_2_voice": g2_rpd}, "issues": g2_rpd["issues"], "rpd_exhausted": True}
+        self.assertIsNone(video_qa.plan_auto_heal_action(full_rpd, heal_used=0))
+
+        # 3. Non-RPD Gate 2 blocker can heal once
+        g2_transient = {
+            "gate": "GATE_2_VOICE",
+            "status": "BLOCK",
+            "summary": "TTS transient failed",
+            "metrics": {"rpd_exhausted": False},
+            "issues": [{"severity": "BLOCK", "code": "VOICE_SYNTH_FAILED"}],
+        }
+        act_g2 = video_qa.plan_auto_heal_action(g2_transient, heal_used=0)
+        self.assertEqual(act_g2["stage"], "voice")
+        self.assertEqual(act_g2["action"], "resynth_voice")
+
+        # 4. Low Gate 5 critic score with actionable issue triggers targeted post-render heal
+        full_low_critic = {
+            "gates": {"gate_4_media": {"status": "PASS"}, "gate_5_critic": {"status": "WARN", "score": 68}},
+            "ai_critic": {"used": True, "score": 68, "summary": "Khúc đầu lặp và trì."},
+            "issues": [
+                {
+                    "severity": "WARN",
+                    "code": "CRITIC_PACING_ISSUE",
+                    "message": "30s đầu lặp cảnh tĩnh và hơi trì.",
+                    "retry_action": "rewrite_script",
+                }
+            ],
+        }
+        act_post = video_qa.plan_auto_heal_action(full_low_critic, heal_used=0)
+        self.assertEqual(act_post["stage"], "post_render")
+        self.assertEqual(act_post["action"], "rewrite_script")
+        self.assertTrue(act_post["tighten_clip_cap"])
+        self.assertTrue(act_post["disable_golden_moments"])
+
+        # 5. _req_for_project accepts auto_heal and still sanitizes invalid strings
+        from webapp import app as webapp_app
+
+        req_ok = webapp_app._req_for_project(
+            webapp_app.OneClickPipelineReq(project_ids=["p1"], project_configs={"p1": {"qa_gate_mode": "auto_heal"}}),
+            "p1",
+            False,
+        )
+        self.assertEqual(req_ok.qa_gate_mode, "auto_heal")
+        req_bad = webapp_app._req_for_project(
+            webapp_app.OneClickPipelineReq(project_ids=["p1"], project_configs={"p1": {"qa_gate_mode": "bogus"}}),
+            "p1",
+            False,
+        )
+        self.assertEqual(req_bad.qa_gate_mode, "stop_on_blocker")
+
 
 if __name__ == "__main__":
     unittest.main()

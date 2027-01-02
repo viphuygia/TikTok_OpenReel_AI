@@ -346,9 +346,19 @@ def flexible_target(pacing):
     return {"chill": (20, 35), "fast": (45, 60), "turbo": (55, 70), "nonstop": (78, 92)}.get(pacing, (35, 50))
 
 
-def flexible_status(spoken, duration, pacing):
+def flexible_status(spoken, duration, pacing, *, eligible_sec: float | None = None):
     low, high = flexible_target(pacing)
     seconds = sum(b-a for a, b in _merge(spoken, 0, duration))
+    if eligible_sec is not None and duration > 0:
+        max_feasible_pct = round((max(0.0, float(eligible_sec)) / float(duration)) * 100.0 * 0.90, 1)
+        effective_low = min(float(low), max_feasible_pct) if float(eligible_sec) < float(duration) else float(low)
+        return {
+            "target_basis": "timeline",
+            "target_pct": low,
+            "effective_target_pct": round(effective_low, 1),
+            "flexible_target_pct": [low, high],
+            "target_met": seconds >= duration * effective_low / 100.0,
+        }
     return {"target_basis": "timeline", "target_pct": low, "flexible_target_pct": [low, high],
             "target_met": seconds >= duration * low / 100 if duration else None}
 

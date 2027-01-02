@@ -958,7 +958,7 @@ class PipelineSmokeTests(unittest.TestCase):
 
         lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
         self.assertIn("scale=320:-2,gblur=sigma=18", lf_src)
-        self.assertIn("eq=brightness=-0.28:saturation=0.72[bg2]", lf_src)
+        self.assertIn("eq=brightness=-0.16:saturation=0.80[bg2]", lf_src)
 
     def test_creative_unlock_all_assets_and_vlog_sticker_enrichment(self):
         import remotion_renderer as rr
@@ -5167,6 +5167,96 @@ class PipelineSmokeTests(unittest.TestCase):
         # 4. Kho Video card surfaces compact AI Review summary strip with direct Xem chi tiết action
         self.assertIn("📋 Xem chi tiết", html_src)
         self.assertIn("qa.critic_summary", html_src)
+
+    def test_v1194_golden_moments_visual_guard_clip_cap_and_ass_mute(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import golden_moments as gm
+        import narration_coverage as nc
+
+        # 1. Pure visual Brief ("Có cảnh nữ đầm đầu video đen xinh, khen nhẹ nhàng tinh tế")
+        # must NOT activate Golden Moments or match raw garbled Whisper speech
+        vis_note = "Có cảnh nữ đầm đầu video đen xinh, khen nhẹ nhàng tinh tế."
+        hints = gm.extract_must_keep_hints(vis_note)
+        self.assertFalse(hints["active"], f"Visual-only brief should not activate Golden Moments: {hints}")
+        clips = [
+            {"order": i + 1, "rel_path": f"c_{i + 1:02d}.mp4", "abs_path": f"/tmp/v1194/c_{i + 1:02d}.mp4", "duration_sec": 20.0}
+            for i in range(12)
+        ]
+        intel = {
+            clips[0]["abs_path"]: {
+                "speech_segments": [{"start": 1.0, "end": 7.0, "text": "em mặc đầm đen đầu video xinh quá nè trời"}],
+                "foreground_v2": [[1.0, 7.0, "voice"]],
+            }
+        }
+        self.assertEqual(gm.find_golden_moments(clips, intel, vis_note), [])
+
+        # 2. Garbled repetitive Whisper loop MUST be rejected even with explicit speech brief
+        speech_note = "Có đoạn nói đi kì không bà anh."
+        self.assertTrue(gm.extract_must_keep_hints(speech_note)["active"])
+        intel_garbled = {
+            clips[2]["abs_path"]: {
+                "speech_segments": [
+                    {"start": 2.0, "end": 9.0, "text": "Đi kì không? Đi kì không? Đi kì không? Bà anh đi hay rồi Bà anh đi hay rồi"}
+                ],
+                "foreground_v2": [[2.0, 9.0, "voice"]],
+            }
+        }
+        self.assertEqual(gm.find_golden_moments(clips, intel_garbled, speech_note), [])
+
+        # 3. 15-clip timeline with 1 huge 180s clip + 14 normal 15s clips caps huge clip & redistributes budget
+        dom_clips = [
+            {"order": 1, "rel_path": "huge_01.mp4", "abs_path": "/tmp/v1194_dom/huge_01.mp4", "duration_sec": 180.0},
+            *[
+                {"order": i + 2, "rel_path": f"norm_{i + 1:02d}.mp4", "abs_path": f"/tmp/v1194_dom/norm_{i + 1:02d}.mp4", "duration_sec": 15.0}
+                for i in range(14)
+            ],
+        ]
+        with (
+            patch.object(lf, "analyze_project_media_intel", return_value={}),
+            patch.object(lf, "_snap_segments_to_speech_pauses", return_value=None),
+            patch.object(lf, "_pick_best_visual_start", side_effect=lambda p, lo, hi, d: lo),
+            patch.object(lf.vlog_cuts, "source_samples", return_value=None),
+        ):
+            dom_plan = lf.build_longform_timeline_plan(
+                dom_clips,
+                target_duration_sec=120.0,
+                close_duration=True,
+                overview_enabled=False,
+                target_shot_sec=3.0,
+            )
+        huge_segs = [s for s in dom_plan["segments"] if s["source"] == "huge_01.mp4"]
+        huge_dur = sum(float(s["duration"]) for s in huge_segs)
+        total_dur = sum(float(s["duration"]) for s in dom_plan["segments"])
+        self.assertLessEqual(huge_dur, 15.5, f"huge_01.mp4 should be capped <= 15.5s, got {huge_dur:.2f}s")
+        self.assertLessEqual(len(huge_segs), 4, f"huge_01.mp4 should be <= 4 shots, got {len(huge_segs)}")
+        self.assertGreaterEqual(total_dur, 105.0, f"Redistributed timeline should stay >= 105s, got {total_dur:.2f}s")
+
+        # 4. flexible_status with eligible_sec evaluates against achievable capacity; legacy call unchanged
+        fs_elig = nc.flexible_status([(5.0, 91.0)], 123.0, "nonstop", eligible_sec=92.0)
+        self.assertTrue(fs_elig["target_met"])
+        self.assertLess(fs_elig["effective_target_pct"], 78.0)
+        fs_legacy = nc.flexible_status([(5.0, 91.0)], 123.0, "nonstop")
+        self.assertFalse(fs_legacy["target_met"])
+        self.assertNotIn("effective_target_pct", fs_legacy)
+
+        # 5. srt_to_ass_file mute_windows suppresses cues overlapping banner windows
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            srt_p = root / "in.srt"
+            ass_p = root / "out.ass"
+            srt_p.write_text(
+                "1\n00:00:02,000 --> 00:00:04,500\nCâu đầu ngoài banner\n\n"
+                "2\n00:00:10,500 --> 00:00:13,500\nCâu giữa trùng banner\n\n"
+                "3\n00:00:16,000 --> 00:00:18,500\nCâu cuối sau banner\n",
+                encoding="utf-8",
+            )
+            lf.srt_to_ass_file(srt_p, ass_p, mute_windows=[(10.0, 14.0)])
+            ass_txt = ass_p.read_text(encoding="utf-8")
+            self.assertIn("Câu đầu", ass_txt)
+            self.assertNotIn("Câu giữa trùng banner", ass_txt)
+            self.assertIn("Câu cuối", ass_txt)
 
 
 if __name__ == "__main__":

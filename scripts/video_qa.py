@@ -16,7 +16,7 @@ from typing import Any, Callable
 import numpy as np
 
 QA_SCHEMA_VERSION = "1.0"
-QA_RUBRIC_VERSION = "qa_rubric_v1"
+QA_RUBRIC_VERSION = "qa_rubric_v2"
 
 VALID_RETRY_ACTIONS: tuple[str, ...] = (
     "resynth_line",
@@ -355,6 +355,269 @@ def estimate_wav_f0_hz(wav_path: Path) -> float | None:
 
 
 # ==============================================================================
+# PLAN PACING, CLIP DOMINANCE & OPENING DRAG ANALYZER
+# ==============================================================================
+
+def _merge_time_spans(spans: list[tuple[float, float]], lo: float, hi: float) -> list[tuple[float, float]]:
+    clipped: list[tuple[float, float]] = []
+    for a, b in spans:
+        ca, cb = max(lo, float(a)), min(hi, float(b))
+        if cb > ca:
+            clipped.append((ca, cb))
+    if not clipped:
+        return []
+    clipped.sort()
+    merged = [clipped[0]]
+    for a, b in clipped[1:]:
+        if a <= merged[-1][1] + 1e-6:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def analyze_plan_pacing_metrics(
+    plan: dict[str, Any] | None,
+    narration_coverage: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute clip dominance, consecutive shot repeats, Golden Moments, and opening 35s drag stats."""
+    plan_d = plan if isinstance(plan, dict) else {}
+    cov_d = narration_coverage if isinstance(narration_coverage, dict) else {}
+    raw_segs = plan_d.get("segments") if isinstance(plan_d.get("segments"), list) else []
+    main_segs = [
+        s for s in raw_segs
+        if isinstance(s, dict) and not s.get("is_overview") and not s.get("is_trailer")
+    ]
+
+    per_src: dict[str, dict[str, Any]] = {}
+    total_main_sec = 0.0
+    prev_src = ""
+    run_shots = 0
+    run_sec = 0.0
+
+    for seg in main_segs:
+        src = str(seg.get("source") or "").strip()
+        if not src and seg.get("abs_path"):
+            src = Path(str(seg["abs_path"])).name
+        if not src:
+            src = "unknown"
+        dur = max(0.0, float(seg.get("duration") or 0.0))
+        if dur <= 0.0:
+            tl_a = float(seg.get("timeline_start") or 0.0)
+            tl_b = float(seg.get("timeline_end") or 0.0)
+            dur = max(0.0, tl_b - tl_a)
+        total_main_sec += dur
+        rec = per_src.setdefault(
+            src,
+            {"source": src, "total_sec": 0.0, "shot_count": 0, "max_consecutive_shots": 0, "max_consecutive_sec": 0.0},
+        )
+        rec["total_sec"] += dur
+        rec["shot_count"] += 1
+        if src == prev_src:
+            run_shots += 1
+            run_sec += dur
+        else:
+            prev_src = src
+            run_shots = 1
+            run_sec = dur
+        if run_shots > rec["max_consecutive_shots"]:
+            rec["max_consecutive_shots"] = run_shots
+        if run_sec > rec["max_consecutive_sec"]:
+            rec["max_consecutive_sec"] = run_sec
+
+    clip_dominance: list[dict[str, Any]] = []
+    denom = max(0.01, total_main_sec)
+    for rec in sorted(per_src.values(), key=lambda r: (-r["total_sec"], -r["max_consecutive_shots"], r["source"]))[:5]:
+        clip_dominance.append(
+            {
+                "source": rec["source"],
+                "total_sec": round(rec["total_sec"], 2),
+                "share_pct": round((rec["total_sec"] / denom) * 100.0, 1) if total_main_sec > 0 else 0.0,
+                "shot_count": int(rec["shot_count"]),
+                "max_consecutive_shots": int(rec["max_consecutive_shots"]),
+                "max_consecutive_sec": round(rec["max_consecutive_sec"], 2),
+            }
+        )
+
+    gm_summary: list[dict[str, Any]] = []
+    opening_gm_spans: list[tuple[float, float]] = []
+    for gm in (plan_d.get("golden_moments") or []):
+        if not isinstance(gm, dict):
+            continue
+        tl_st = float(gm.get("tl_start") if gm.get("tl_start") is not None else 0.0)
+        tl_en = float(gm.get("tl_end") if gm.get("tl_end") is not None else tl_st + float(gm.get("duration_sec") or 0.0))
+        has_mel = bool(gm.get("has_melody"))
+        gm_summary.append(
+            {
+                "source": str(gm.get("source") or ""),
+                "tl_start": round(tl_st, 2),
+                "tl_end": round(tl_en, 2),
+                "duration_sec": round(max(0.0, tl_en - tl_st), 2),
+                "has_melody": has_mel,
+                "transcript": str(gm.get("transcript") or "").strip()[:120],
+            }
+        )
+        if not has_mel and tl_en > tl_st:
+            opening_gm_spans.append((tl_st, tl_en))
+
+    opening_window = min(35.0, total_main_sec) if total_main_sec > 0 else 35.0
+    opening_gm_merged = _merge_time_spans(opening_gm_spans, 0.0, opening_window)
+    opening_35s_golden_sec = round(sum(b - a for a, b in opening_gm_merged), 2)
+
+    ch_summary: list[dict[str, Any]] = []
+    for ch in (cov_d.get("chapters") or []):
+        if not isinstance(ch, dict):
+            continue
+        ch_summary.append(
+            {
+                "index": int(ch.get("index") or 0),
+                "eligible_sec": round(float(ch.get("eligible_sec") or 0.0), 2),
+                "ai_sec": round(float(ch.get("ai_sec") or 0.0), 2),
+                "raw_speech_excluded_sec": round(float(ch.get("raw_speech_excluded_sec") or 0.0), 2),
+                "coverage_pct": ch.get("coverage_pct"),
+            }
+        )
+
+    missing_turns = cov_d.get("missing_turns") if isinstance(cov_d.get("missing_turns"), list) else []
+    missing_reasons = cov_d.get("missing_turn_reasons") if isinstance(cov_d.get("missing_turn_reasons"), dict) else {}
+    ch1_timing_conflicts = 0
+    for idx_m, mt in enumerate(missing_turns):
+        ch_num = mt[0] if isinstance(mt, (list, tuple)) and mt else None
+        if ch_num == 1:
+            r_key = f"{mt[0]}:{mt[1]}" if isinstance(mt, (list, tuple)) and len(mt) >= 2 else str(idx_m)
+            reason = str(missing_reasons.get(r_key) or missing_reasons.get(str(mt)) or "")
+            if not reason or "timing" in reason.lower() or "conflict" in reason.lower():
+                ch1_timing_conflicts += 1
+
+    line_recs = cov_d.get("line_records") if isinstance(cov_d.get("line_records"), list) else []
+    has_line_records = False
+    opening_ai_spans: list[tuple[float, float]] = []
+    for lr in line_recs:
+        if not isinstance(lr, dict):
+            continue
+        if lr.get("start_sec") is not None and lr.get("duration_sec") is not None:
+            st_lr = float(lr.get("start_sec") or 0.0)
+            dur_lr = max(0.0, float(lr.get("duration_sec") or 0.0))
+            if dur_lr > 0.0:
+                has_line_records = True
+                opening_ai_spans.append((st_lr, st_lr + dur_lr))
+    opening_ai_merged = _merge_time_spans(opening_ai_spans, 0.0, opening_window)
+    opening_35s_ai_sec = round(sum(b - a for a, b in opening_ai_merged), 2) if has_line_records else None
+    opening_35s_silent_sec = (
+        round(max(0.0, opening_window - opening_35s_ai_sec), 2) if opening_35s_ai_sec is not None else None
+    )
+
+    return {
+        "total_main_sec": round(total_main_sec, 2),
+        "main_shot_count": len(main_segs),
+        "unique_sources": len(per_src),
+        "clip_dominance": clip_dominance,
+        "golden_moments": gm_summary,
+        "opening_35s_golden_sec": opening_35s_golden_sec,
+        "opening_35s_ai_sec": opening_35s_ai_sec,
+        "opening_35s_silent_sec": opening_35s_silent_sec,
+        "has_line_records": has_line_records,
+        "chapter_coverage": ch_summary,
+        "missing_turns_count": len(missing_turns),
+        "ch1_timing_conflicts": ch1_timing_conflicts,
+    }
+
+
+def _evaluate_plan_pacing_issues(
+    plan_pacing: dict[str, Any] | None,
+    *,
+    gate_id: str,
+    mute_voice: bool = False,
+) -> list[dict[str, Any]]:
+    """Deterministic checks for single-clip dominance and opening 35s drag."""
+    if not isinstance(plan_pacing, dict) or not plan_pacing:
+        return []
+    issues: list[dict[str, Any]] = []
+    unique_sources = int(plan_pacing.get("unique_sources") or 0)
+    clip_dom = plan_pacing.get("clip_dominance") if isinstance(plan_pacing.get("clip_dominance"), list) else []
+    if unique_sources >= 8 and clip_dom:
+        top = clip_dom[0] if isinstance(clip_dom[0], dict) else {}
+        top_src = str(top.get("source") or "unknown")
+        top_share = float(top.get("share_pct") or 0.0)
+        top_consec = int(top.get("max_consecutive_shots") or 0)
+        top_sec = float(top.get("total_sec") or 0.0)
+        if top_share >= 26.0 or top_consec >= 8:
+            issues.append(
+                make_issue(
+                    "G1_SINGLE_CLIP_DOMINANCE_BLOCK",
+                    gate_id,
+                    "BLOCK",
+                    "SINGLE_CLIP_DOMINANCE",
+                    f"Clip '{top_src}' chiếm quá lớn ({top_sec:.1f}s = {top_share:.1f}% timeline, {top_consec} cảnh liên tiếp) dù dự án có {unique_sources} clip nguồn.",
+                    target_ref=make_target_ref(clip_id=top_src),
+                    retry_action="rerender_segment",
+                    details={
+                        "source": top_src,
+                        "total_sec": top_sec,
+                        "share_pct": top_share,
+                        "max_consecutive_shots": top_consec,
+                        "unique_sources": unique_sources,
+                    },
+                )
+            )
+        elif top_share >= 18.0 or top_consec >= 6:
+            issues.append(
+                make_issue(
+                    "G1_SINGLE_CLIP_DOMINANCE_WARN",
+                    gate_id,
+                    "WARN",
+                    "SINGLE_CLIP_DOMINANCE",
+                    f"Clip '{top_src}' lặp khá nhiều ({top_sec:.1f}s = {top_share:.1f}% timeline, {top_consec} cảnh liên tiếp).",
+                    target_ref=make_target_ref(clip_id=top_src),
+                    retry_action="rerender_segment",
+                    details={
+                        "source": top_src,
+                        "total_sec": top_sec,
+                        "share_pct": top_share,
+                        "max_consecutive_shots": top_consec,
+                        "unique_sources": unique_sources,
+                    },
+                )
+            )
+
+    total_main_sec = float(plan_pacing.get("total_main_sec") or 0.0)
+    opening_gm_sec = float(plan_pacing.get("opening_35s_golden_sec") or 0.0)
+    has_lr = bool(plan_pacing.get("has_line_records"))
+    opening_silent_sec = float(plan_pacing.get("opening_35s_silent_sec") or 0.0)
+    opening_ai_sec = float(plan_pacing.get("opening_35s_ai_sec") or 0.0)
+    if total_main_sec >= 55.0 and not mute_voice:
+        if opening_gm_sec >= 10.0:
+            issues.append(
+                make_issue(
+                    "G1_OPENING_DRAG_GOLDEN",
+                    gate_id,
+                    "WARN",
+                    "OPENING_DRAG_SILENCE",
+                    f"35s đầu bị giữ âm gốc không có nhạc tới {opening_gm_sec:.1f}s — dễ gây cảm giác lê thê và rớt thoại Chương 1.",
+                    timestamp_sec=0.0,
+                    target_ref=make_target_ref(chapter=1),
+                    retry_action="rewrite_script",
+                    details={"opening_35s_golden_sec": opening_gm_sec, "cause": "golden_moments"},
+                )
+            )
+        elif has_lr and opening_silent_sec >= 18.0 and opening_ai_sec < 14.0:
+            issues.append(
+                make_issue(
+                    "G1_OPENING_DRAG_SILENCE",
+                    gate_id,
+                    "WARN",
+                    "OPENING_DRAG_SILENCE",
+                    f"35s đầu thiếu lời dẫn AI (chỉ {opening_ai_sec:.1f}s có thoại, im lặng {opening_silent_sec:.1f}s) — có nguy cơ mất giữ chân người xem.",
+                    timestamp_sec=0.0,
+                    target_ref=make_target_ref(chapter=1),
+                    retry_action="rewrite_script",
+                    details={"opening_35s_ai_sec": opening_ai_sec, "opening_35s_silent_sec": opening_silent_sec, "cause": "silence"},
+                )
+            )
+    return issues
+
+
+# ==============================================================================
 # GATE 1: SCRIPT & CREATIVE DIRECTION
 # ==============================================================================
 
@@ -368,6 +631,7 @@ def evaluate_gate1_script(
     tts_engines: dict[str, str] | None = None,
     target_duration_sec: float = 0.0,
     mute_voice: bool = False,
+    plan_pacing: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     issues: list[dict[str, Any]] = []
     if mute_voice:
@@ -542,6 +806,10 @@ def evaluate_gate1_script(
                 )
             )
 
+    # Deterministic pacing & single-clip dominance checks
+    if isinstance(plan_pacing, dict) and plan_pacing:
+        issues.extend(_evaluate_plan_pacing_issues(plan_pacing, gate_id="GATE_1_SCRIPT", mute_voice=mute_voice))
+
     return _finalize_gate_result(
         "GATE_1_SCRIPT",
         issues,
@@ -551,6 +819,7 @@ def evaluate_gate1_script(
             "total_words": total_words,
             "speakers": sorted(speakers_present),
             "duplicate_lines": dup_count,
+            **({"plan_pacing": plan_pacing} if isinstance(plan_pacing, dict) and plan_pacing else {}),
         },
         ok_summary=f"Kịch bản đạt chuẩn ({len(non_empty_lines)} lượt, {total_words} từ).",
     )
@@ -1912,6 +2181,7 @@ def _build_critic_prompt(
     local_only: bool,
     contact_sheet_info: dict[str, Any] | None,
 ) -> str:
+    pacing = qa_context.get("plan_pacing") if isinstance(qa_context.get("plan_pacing"), dict) else {}
     compact_ctx = {
         "rubric_version": QA_RUBRIC_VERSION,
         "video_name": qa_context.get("video_name") or "",
@@ -1920,6 +2190,16 @@ def _build_critic_prompt(
         "duration_sec": qa_context.get("duration_sec") or 0,
         "gates_1_to_4": qa_context.get("gates_summary") or {},
         "existing_issues": (qa_context.get("existing_issues") or [])[:12],
+        "clip_dominance": (pacing.get("clip_dominance") or [])[:5],
+        "golden_moments": (pacing.get("golden_moments") or [])[:4],
+        "chapter_coverage": (pacing.get("chapter_coverage") or [])[:6],
+        "opening_35s": {
+            "golden_non_melody_sec": pacing.get("opening_35s_golden_sec", 0),
+            "ai_voiced_sec": pacing.get("opening_35s_ai_sec"),
+            "silent_sec": pacing.get("opening_35s_silent_sec"),
+            "ch1_timing_conflicts": pacing.get("ch1_timing_conflicts", 0),
+            "missing_turns_count": pacing.get("missing_turns_count", 0),
+        },
         "script_excerpt": str(qa_context.get("script_excerpt") or "")[:1400],
         "contact_sheet_timestamps_sec": (
             contact_sheet_info.get("timestamps_sec")
@@ -1935,9 +2215,17 @@ def _build_critic_prompt(
             "Khi phát hiện lỗi hình ảnh (phụ đề đè mặt/khung, che mặt lỗi/lệch, khung đen, bố cục xấu), BẮT BUỘC trích dẫn đúng `timestamp_sec` từ nhãn góc ô."
         )
     )
+    rubric_checks = (
+        "BẮT BUỘC rà soát đầy đủ 4 tiêu chí sau:\n"
+        "1) Lặp góc quay / bối cảnh liên tiếp: đối chiếu các ô contact sheet liên tiếp (`#01/#04/#05/#06`) với `clip_dominance` — nếu 1 clip chiếm tỷ trọng cao hoặc lặp nhiều cảnh tĩnh liền nhau, báo `CRITIC_PACING_ISSUE` (`retry_action=\"rerender_segment\"`).\n"
+        "2) Giữ chân 30–35s đầu (opening drag): kiểm tra `opening_35s`, `golden_moments` và `chapter_coverage` — nếu khúc đầu bị trì/im lặng kéo dài, Golden Moment là lời thoại nhiễu/vô nghĩa, hoặc Chương 1 rớt nhiều lượt thoại, báo `CRITIC_PACING_ISSUE` (`retry_action=\"rewrite_script\"`).\n"
+        "3) Cân bằng 3 hồi (mở đầu/chuẩn bị vs cao trào vs kết thúc) và độ mượt nhịp kể theo vibe.\n"
+        "4) Trùng lặp banner chữ trên với phụ đề dưới, phụ đề đè chữ gốc, che mặt lỗi/lệch và đồng bộ nền mờ (blurred pillarbox).\n"
+    )
     return (
         "Bạn là AI Video QA Director cho TikTok OpenReel AI. Hãy chấm điểm video theo rubric nghiêm ngặt và trả về DUY NHẤT 1 JSON hợp lệ.\n"
         f"{visual_instruction}\n"
+        f"{rubric_checks}"
         "Schema JSON bắt buộc:\n"
         '{\n'
         '  "verdict": "PASS" | "WARN" | "BLOCK",\n'
@@ -2192,6 +2480,139 @@ def _finalize_gate_result(
     }
 
 
+def plan_auto_heal_action(
+    qa_payload: dict[str, Any] | None,
+    *,
+    heal_used: int = 0,
+    max_heals: int = 1,
+    critic_min_score: int = 72,
+) -> dict[str, Any] | None:
+    """
+    Pure policy helper for controlled `auto_heal` mode ("Chiêu cuối").
+    Hard guardrails:
+      - NEVER heal once `heal_used >= max_heals` (default 1).
+      - NEVER auto-retry when `rpd_exhausted` is True anywhere in the payload/issues.
+    Accepts either a single gate result dict or a full `qa_report` dict.
+    """
+    if not isinstance(qa_payload, dict) or int(heal_used) >= int(max_heals):
+        return None
+
+    def _has_rpd(obj: dict[str, Any]) -> bool:
+        if obj.get("rpd_exhausted"):
+            return True
+        if isinstance(obj.get("metrics"), dict) and obj["metrics"].get("rpd_exhausted"):
+            return True
+        for iss in (obj.get("issues") or []):
+            if isinstance(iss, dict) and isinstance(iss.get("details"), dict) and iss["details"].get("rpd_exhausted"):
+                return True
+        if isinstance(obj.get("gates"), dict):
+            for gv in obj["gates"].values():
+                if isinstance(gv, dict) and _has_rpd(gv):
+                    return True
+        return False
+
+    if _has_rpd(qa_payload):
+        return None
+
+    # Case A: single gate result dict
+    gate_id = str(qa_payload.get("gate") or "").strip().upper()
+    if gate_id and "gates" not in qa_payload:
+        status = str(qa_payload.get("status") or "").strip().upper()
+        issues = [i for i in (qa_payload.get("issues") or []) if isinstance(i, dict)]
+        codes = {str(i.get("code") or "").strip().upper() for i in issues}
+        if gate_id == "GATE_1_SCRIPT":
+            has_dom = "SINGLE_CLIP_DOMINANCE" in codes
+            has_drag = "OPENING_DRAG_SILENCE" in codes
+            has_script_blocker = (
+                status == "BLOCK"
+                and any(
+                    i.get("severity") == "BLOCK" and str(i.get("code") or "").upper() != "SINGLE_CLIP_DOMINANCE"
+                    for i in issues
+                )
+            )
+            if status == "BLOCK" or has_dom or has_drag:
+                return {
+                    "stage": "pre_tts",
+                    "action": "rebuild_plan_or_script",
+                    "tighten_clip_cap": bool(has_dom),
+                    "disable_golden_moments": bool(has_drag),
+                    "rewrite_script": bool(has_script_blocker or has_drag),
+                    "reason": str(qa_payload.get("summary") or "Phát hiện lỗi bố cục/nhịp mở đầu ở Gate 1"),
+                }
+            return None
+        if gate_id == "GATE_2_VOICE":
+            if status == "BLOCK":
+                return {
+                    "stage": "voice",
+                    "action": "resynth_voice",
+                    "tighten_clip_cap": False,
+                    "disable_golden_moments": False,
+                    "rewrite_script": False,
+                    "reason": str(qa_payload.get("summary") or "Gate 2 chặn do lỗi tạo giọng không phải 429 RPD"),
+                }
+            return None
+        return None
+
+    # Case B: full qa_report dict (Gate 4 / Gate 5 post-render)
+    gates = qa_payload.get("gates") if isinstance(qa_payload.get("gates"), dict) else {}
+    g4 = gates.get("gate_4_media") if isinstance(gates.get("gate_4_media"), dict) else {}
+    g5 = gates.get("gate_5_critic") if isinstance(gates.get("gate_5_critic"), dict) else {}
+    critic = qa_payload.get("ai_critic") if isinstance(qa_payload.get("ai_critic"), dict) else {}
+    issues = [i for i in (qa_payload.get("issues") or []) if isinstance(i, dict)]
+    codes = {str(i.get("code") or "").strip().upper() for i in issues}
+
+    g4_block = str(g4.get("status") or "").upper() == "BLOCK"
+    g5_block = str(g5.get("status") or "").upper() == "BLOCK"
+    critic_used = bool(critic.get("used"))
+    critic_score_raw = critic.get("score")
+    try:
+        critic_score = int(round(float(critic_score_raw))) if critic_score_raw is not None else None
+    except (TypeError, ValueError):
+        critic_score = None
+
+    actionable = [
+        i for i in issues
+        if str(i.get("retry_action") or "").strip().lower() in ("rerender_segment", "rewrite_script", "resynth_line")
+        and str(i.get("severity") or "").upper() in ("BLOCK", "WARN")
+    ]
+    low_critic = bool(critic_used and critic_score is not None and critic_score < int(critic_min_score) and actionable)
+    if not (g4_block or g5_block or low_critic):
+        return None
+
+    has_dom = "SINGLE_CLIP_DOMINANCE" in codes or any(
+        "lặp" in str(i.get("message") or "").lower() and str(i.get("code") or "").upper() == "CRITIC_PACING_ISSUE"
+        for i in actionable
+    )
+    has_drag = "OPENING_DRAG_SILENCE" in codes or any(
+        ("khúc đầu" in str(i.get("message") or "").lower() or "35s đầu" in str(i.get("message") or "").lower() or "30s đầu" in str(i.get("message") or "").lower())
+        and str(i.get("code") or "").upper() == "CRITIC_PACING_ISSUE"
+        for i in actionable
+    )
+
+    block_actionable = [i for i in actionable if str(i.get("severity") or "").upper() == "BLOCK"]
+    pick_pool = block_actionable or actionable
+    actions_present = {str(i.get("retry_action") or "").strip().lower() for i in pick_pool}
+    if "rewrite_script" in actions_present or has_drag:
+        primary_action = "rewrite_script"
+    elif "resynth_line" in actions_present:
+        primary_action = "resynth_line"
+    else:
+        primary_action = "rerender_segment"
+
+    reason_src = (
+        str(g4.get("summary") or "") if g4_block
+        else (str(critic.get("summary") or g5.get("summary") or ""))
+    )
+    return {
+        "stage": "post_render",
+        "action": primary_action,
+        "tighten_clip_cap": bool(has_dom),
+        "disable_golden_moments": bool(has_drag),
+        "rewrite_script": primary_action == "rewrite_script",
+        "reason": reason_src.strip()[:180] or f"QA post-render cần tự sửa ({primary_action})",
+    }
+
+
 def summarize_qa_report(report: dict[str, Any]) -> dict[str, Any]:
     """Compact QA summary stored inside `render_history.json` & API output listings."""
     issues = report.get("issues") if isinstance(report.get("issues"), list) else []
@@ -2237,6 +2658,7 @@ def run_full_video_qa(
     ai_caller: Callable[..., dict[str, Any]] | None = None,
     grid: str = "4x3",
     force: bool = False,
+    plan_pacing: dict[str, Any] | None = None,
     ffmpeg_bin: str | None = None,
     ffprobe_bin: str | None = None,
 ) -> dict[str, Any]:
@@ -2244,6 +2666,11 @@ def run_full_video_qa(
     vp = Path(video_path) if video_path is not None else None
     meta = render_meta if isinstance(render_meta, dict) else {}
     video_name = vp.name if vp is not None else str(meta.get("video_name") or "pipeline_stage")
+    eff_plan_pacing = (
+        plan_pacing
+        if isinstance(plan_pacing, dict) and plan_pacing
+        else (meta.get("plan_pacing") if isinstance(meta.get("plan_pacing"), dict) else None)
+    )
 
     # Resolve defaults from render_meta if caller didn't pass explicit telemetry
     eff_mute = bool(meta.get("mute_voice"))
@@ -2311,6 +2738,7 @@ def run_full_video_qa(
         tts_engines=eff_tts_engines,
         target_duration_sec=float(meta.get("target_duration_sec") or 0.0),
         mute_voice=eff_mute or (chapter_script is None and not (script_text or meta.get("script_text"))),
+        plan_pacing=eff_plan_pacing,
     )
     g2 = evaluate_gate2_voice(
         eff_voice_tel,
@@ -2384,6 +2812,7 @@ def run_full_video_qa(
             "gate_4_media": {"status": g4["status"], "summary": g4["summary"]},
         },
         "existing_issues": pre_issues,
+        "plan_pacing": eff_plan_pacing or {},
         "script_excerpt": script_excerpt,
     }
     g5, critic_payload = evaluate_gate5_critic(

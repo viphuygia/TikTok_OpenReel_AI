@@ -1487,6 +1487,7 @@
                 <label for="auto-qa-gate-mode" class="block text-[11px] text-emerald-300 font-medium">🛡️ Chốt Chặn QA Tự Động (5-Gate)</label>
                 <select id="auto-qa-gate-mode" class="min-h-11 md:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                   <option value="stop_on_blocker">🛑 Stop-on-Blocker (Mặc định · Chặn riêng job lỗi, lô chạy tiếp)</option>
+                  <option value="auto_heal">⚡ Auto-Heal (Chiêu cuối · Tự sửa tối đa 1 lần, cấm thử lại 429 RPD)</option>
                   <option value="warn_only">⚠️ Chỉ cảnh báo &amp; Ghi báo cáo QA (không chặn)</option>
                   <option value="off">⏭️ Tắt chốt chặn QA Gate</option>
                 </select>
