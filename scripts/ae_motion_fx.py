@@ -254,14 +254,150 @@ def _count_faces(rgb_img: Any) -> int:
     return _measure_face_prominence(rgb_img)[0]
 
 
-def _clean_popout_headline(raw_text: str, fallback: str = "TÂM ĐIỂM") -> str:
+_VI_DANGLING_TAIL_WORDS: frozenset[str] = frozenset({
+    "của", "và", "với", "cho", "từ", "đến", "ở", "tại", "trong", "ngoài",
+    "trên", "dưới", "như", "là", "bị", "được", "đang", "sẽ", "đã", "rất",
+    "quá", "hơi", "toàn", "nhân", "cắt", "một", "những", "các", "cái", "chiếc",
+    "người", "câu", "chuyện", "mà", "thì", "nên", "vì", "khi", "lúc", "nhưng",
+    "hoặc", "hay", "để", "nếu", "thật", "rồi", "vừa", "mới", "chỉ", "còn",
+})
+
+_VI_COMPOUND_PAIRS: frozenset[tuple[str, str]] = frozenset({
+    ("nhân", "viên"), ("nhân", "vật"), ("nhân", "tài"), ("cắt", "cảnh"),
+    ("điện", "ảnh"), ("hậu", "trường"), ("gương", "mẫu"), ("bạn", "thân"),
+    ("đồng", "nghiệp"), ("tiệc", "tối"), ("sảnh", "tiệc"), ("lật", "kèo"),
+    ("cà", "khịa"), ("tâm", "điểm"), ("chủ", "mưu"), ("ngoại", "hạng"),
+    ("siêu", "phẩm"), ("hết", "cứu"), ("bể", "kèo"), ("xuyên", "đêm"),
+    ("phá", "sản"),
+})
+
+
+def _norm_vi_word(word: str) -> str:
+    return re.sub(r"^[^\wÀ-ỹ]+|[^\wÀ-ỹ]+$", "", str(word or ""), flags=re.UNICODE).lower()
+
+
+def smart_vi_headline(
+    raw_text: str,
+    *,
+    max_words: int = 5,
+    max_chars: int = 30,
+    fallback: str = "TÂM ĐIỂM",
+) -> str:
+    """Build a crisp Vietnamese headline without splitting compound words or leaving dangling tails."""
     txt = re.sub(r"\[[^\]]*\]", "", str(raw_text or "")).strip()
     txt = re.sub(r"^\s*\d+[hH]?\s*[:\-·]?\s*", "", txt).strip()
-    txt = re.sub(r"[.!?,;:\"'`~()]+", " ", txt)
-    words = [w for w in txt.split() if w]
+    txt = re.sub(r"[\"'`~()]+", " ", txt).strip()
+    if not txt:
+        return fallback
+
+    # Prefer a complete short clause before punctuation when it has >= 2 words
+    clauses = [c.strip() for c in re.split(r"[!?,;:\-–—]+", txt) if c.strip()]
+    chosen_clause = ""
+    for cl in clauses:
+        cl_words = [w for w in re.sub(r"[.]+", " ", cl).split() if w]
+        if 2 <= len(cl_words) <= max_words and len(" ".join(cl_words)) <= max_chars:
+            if _norm_vi_word(cl_words[-1]) not in _VI_DANGLING_TAIL_WORDS:
+                chosen_clause = " ".join(cl_words)
+                break
+    if chosen_clause:
+        return chosen_clause.upper()
+
+    base_txt = clauses[0] if clauses else txt
+    words = [w for w in re.sub(r"[.!?]+", " ", base_txt).split() if w]
     if not words:
         return fallback
-    return " ".join(words[:4]).upper()[:26]
+
+    # If the first clause is too short (e.g. single word), include the full text words
+    if len(words) < 2 and len(clauses) > 1:
+        words = [w for w in re.sub(r"[.!?,;:\-–—]+", " ", txt).split() if w]
+
+    picked = list(words[:max_words])
+    if len(words) > max_words and picked:
+        prev_w = _norm_vi_word(picked[-1])
+        next_w = _norm_vi_word(words[max_words])
+        if (prev_w, next_w) in _VI_COMPOUND_PAIRS:
+            ext = picked + [words[max_words]]
+            if len(ext) <= max_words + 1 and len(" ".join(ext)) <= max_chars + 6:
+                picked = ext
+            elif len(picked) > 2:
+                picked.pop()
+
+    # Drop trailing dangling words (while keeping >= 2 words when possible)
+    while len(picked) > 2 and _norm_vi_word(picked[-1]) in _VI_DANGLING_TAIL_WORDS:
+        picked.pop()
+
+    # Fit max_chars strictly by dropping whole trailing words (never slicing mid-word)
+    while len(picked) > 2 and len(" ".join(picked)) > max_chars:
+        picked.pop()
+        while len(picked) > 2 and _norm_vi_word(picked[-1]) in _VI_DANGLING_TAIL_WORDS:
+            picked.pop()
+
+    out = " ".join(picked).strip().upper()
+    if len(picked) < 2 or len(out) < 4:
+        return fallback
+    return out
+
+
+def is_truncated_vi_headline(headline: str) -> bool:
+    """Return True if a >=2-word Vietnamese headline ends with ellipsis or a dangling incomplete word."""
+    raw = str(headline or "").strip()
+    if not raw:
+        return False
+    if raw.endswith("...") or raw.endswith("…"):
+        return True
+    words = [w for w in raw.split() if _norm_vi_word(w)]
+    if len(words) < 2:
+        return False
+    return _norm_vi_word(words[-1]) in _VI_DANGLING_TAIL_WORDS
+
+
+def _clean_popout_headline(raw_text: str, fallback: str = "TÂM ĐIỂM") -> str:
+    return smart_vi_headline(raw_text, max_words=5, max_chars=30, fallback=fallback)
+
+
+def remap_track_points_for_canvas(
+    track_points: list[dict[str, float]],
+    *,
+    src_w: int,
+    src_h: int,
+    target_w: int,
+    target_h: int,
+    layout_mode: str = "fit",
+) -> list[dict[str, float]]:
+    """Remap raw-clip percentage tracking coords into the centered pillarbox/letterbox video band."""
+    if not track_points or src_w <= 0 or src_h <= 0 or target_w <= 0 or target_h <= 0:
+        return list(track_points or [])
+    mode = str(layout_mode or "fit").strip().lower()
+    if mode not in ("auto", "fit"):
+        return list(track_points)
+    src_ar = float(src_w) / float(src_h)
+    tgt_ar = float(target_w) / float(target_h)
+    out: list[dict[str, float]] = []
+    if target_w > target_h and src_h > src_w:
+        fg_ratio = max(0.25, min(0.96, src_ar / tgt_ar))
+        mx_pct = (1.0 - fg_ratio) * 50.0
+        for pt in track_points:
+            x_raw = float(pt.get("x") or 50.0)
+            y_raw = float(pt.get("y") or 50.0)
+            out.append({
+                "t": round(float(pt.get("t") or 0.0), 3),
+                "x": round(mx_pct + (x_raw / 100.0) * (fg_ratio * 100.0), 2),
+                "y": round(y_raw, 2),
+            })
+        return out
+    if target_h > target_w and src_w > src_h:
+        fg_ratio = max(0.25, min(0.96, tgt_ar / src_ar))
+        my_pct = (1.0 - fg_ratio) * 50.0
+        for pt in track_points:
+            x_raw = float(pt.get("x") or 50.0)
+            y_raw = float(pt.get("y") or 50.0)
+            out.append({
+                "t": round(float(pt.get("t") or 0.0), 3),
+                "x": round(x_raw, 2),
+                "y": round(my_pct + (y_raw / 100.0) * (fg_ratio * 100.0), 2),
+            })
+        return out
+    return list(track_points)
 
 
 def _pick_headline_for_time(
@@ -576,6 +712,9 @@ def track_face_callout_keyframes(
     fps: int = 8,
     max_width: int = 640,
     min_detections: int = 3,
+    target_w: int = 0,
+    target_h: int = 0,
+    layout_mode: str = "fit",
 ) -> list[dict[str, float]]:
     """Track largest face across a clip slice using YuNet ONNX (fallback Haar cascade).
 
@@ -595,6 +734,7 @@ def track_face_callout_keyframes(
 
     raw_pts: list[tuple[float, float, float]] = []
     ae_keyframes: list[tuple[int, list[dict[str, float]]]] = []
+    src_w_orig, src_h_orig = 0, 0
     n_steps = max(4, min(28, int(round(float(duration_sec) * max(2, fps)))))
     cap = cv2.VideoCapture(str(abs_path))
     if not cap.isOpened():
@@ -608,6 +748,8 @@ def track_face_callout_keyframes(
             if not ok or frame is None or frame.size == 0:
                 continue
             h, w = frame.shape[:2]
+            if src_w_orig <= 0 and w > 0 and h > 0:
+                src_w_orig, src_h_orig = int(w), int(h)
             scale = min(1.0, float(max_width) / float(max(w, h, 1)))
             small = cv2.resize(frame, (max(1, int(w * scale)), max(1, int(h * scale)))) if scale < 0.99 else frame
             sh, sw = small.shape[:2]
@@ -693,5 +835,14 @@ def track_face_callout_keyframes(
                 "x": round(max(14.0, min(86.0, sx)), 2),
                 "y": round(max(14.0, min(78.0, sy)), 2),
             }
+        )
+    if target_w > 0 and target_h > 0 and src_w_orig > 0 and src_h_orig > 0:
+        return remap_track_points_for_canvas(
+            smoothed,
+            src_w=src_w_orig,
+            src_h=src_h_orig,
+            target_w=target_w,
+            target_h=target_h,
+            layout_mode=layout_mode,
         )
     return smoothed

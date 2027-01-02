@@ -844,6 +844,68 @@ class TestVideoQA(unittest.TestCase):
         )
         self.assertEqual(req_bad.qa_gate_mode, "stop_on_blocker")
 
+    def test_v1197_mihu_agent_rubric_v3_ae_checks_and_focus_timestamps(self) -> None:
+        self.assertEqual(video_qa.QA_RUBRIC_VERSION, "qa_rubric_v3")
+        # 1. Gate 4 flags truncated Vietnamese AE headline & off-subject portrait-in-16:9 spotlight
+        ae_evs = [
+            {"kind": "mag_cover", "start_sec": 20.0, "end_sec": 21.7, "mid_sec": 20.85, "headline": "TƯỞNG ĐÂU TOÀN NHÂN", "source_portrait": False},
+            {"kind": "spotlight", "start_sec": 64.0, "end_sec": 65.8, "mid_sec": 64.9, "headline": "GỒNG NÉT", "track_x_range": [18.5, 22.0], "source_portrait": True},
+        ]
+        g4 = video_qa.evaluate_gate4_media(
+            None,
+            av_audit={"video_dur": 120.0, "audio_dur": 120.0, "av_drift_sec": 0.02},
+            ae_overlay_events=ae_evs,
+            aspect_ratio="16:9",
+        )
+        codes = {i["code"] for i in g4["issues"]}
+        self.assertIn("AE_HEADLINE_TRUNCATED", codes)
+        self.assertIn("AE_SPOTLIGHT_OFF_SUBJECT", codes)
+
+        # 2. Critic prompt identifies as MiHu Agent & explicitly forbids false golden_moments=[] penalty
+        prompt = video_qa._build_critic_prompt(
+            {"video_name": "yep.mp4", "content_vibe": "pov_comedy", "ae_overlay_events": ae_evs},
+            local_only=False,
+            contact_sheet_info={"timestamps_sec": [20.85, 64.9]},
+        )
+        self.assertIn("MiHu Agent", prompt)
+        self.assertIn("golden_moments = []", prompt)
+        self.assertIn("TUYỆT ĐỐI KHÔNG chê thiếu Golden Moment", prompt)
+        self.assertIn("dual_collage", prompt)
+
+        # 3. run_full_video_qa injects AE event mid_sec into contact sheet focus_timestamps_sec
+        captured_focus: list[float] = []
+
+        def _fake_cs(vp, out_p, *, grid="4x3", focus_timestamps_sec=None, **kw):
+            captured_focus.extend(focus_timestamps_sec or [])
+            return {"path": str(out_p), "grid": grid, "frame_count": 12, "timestamps_sec": list(focus_timestamps_sec or [])}
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mp4 = root / "05_output" / "yep_test.mp4"
+            mp4.parent.mkdir(parents=True, exist_ok=True)
+            mp4.write_bytes(b"\x00" * 1024)
+            with (
+                mock.patch.object(video_qa, "build_contact_sheet", side_effect=_fake_cs),
+                mock.patch.object(video_qa, "probe_video_streams", return_value={"exists": True, "size_bytes": 20480, "duration_sec": 120.0, "width": 1920, "height": 1080, "fps": 30.0, "has_video": True, "has_audio": True}),
+                mock.patch.object(video_qa, "measure_audio_loudness", return_value={"mean_volume_db": -16.0, "max_volume_db": -1.0}),
+            ):
+                video_qa.run_full_video_qa(
+                    video_path=mp4,
+                    project_root=root,
+                    render_meta={
+                        "aspect_ratio": "16:9",
+                        "mute_voice": True,
+                        "ae_overlay_events": [
+                            {"kind": "spotlight", "mid_sec": 64.9, "headline": "GỒNG NÉT", "source_portrait": True, "track_x_range": [45.0, 52.0]},
+                            {"kind": "mag_cover", "mid_sec": 20.85, "headline": "TƯỞNG ĐÂU TOÀN NHÂN VIÊN", "source_portrait": False},
+                        ],
+                    },
+                    run_critic=False,
+                    force=True,
+                )
+        self.assertIn(64.9, captured_focus)
+        self.assertIn(20.85, captured_focus)
+
 
 if __name__ == "__main__":
     unittest.main()

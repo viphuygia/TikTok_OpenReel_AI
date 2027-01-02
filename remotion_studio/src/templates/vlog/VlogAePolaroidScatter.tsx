@@ -58,11 +58,11 @@ export const VlogAePolaroidScatter: React.FC<VlogAePolaroidScatterProps> = ({
 
   return (
     <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#0A0B10' }}>
-      {/* Blurred darkened backdrop */}
+      {/* Blurred editorial backdrop */}
       <AbsoluteFill
         style={{
-          filter: 'blur(18px) brightness(0.38) saturate(1.18)',
-          transform: 'scale(1.12)',
+          filter: 'blur(14px) brightness(0.62) saturate(1.16)',
+          transform: 'scale(1.10)',
         }}
       >
         {bgSrc ? (
@@ -154,14 +154,15 @@ export const VlogAePolaroidScatter: React.FC<VlogAePolaroidScatterProps> = ({
               style={{
                 fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
                 fontWeight: 900,
-                fontSize: isLandscape ? (cleanHeadline.length > 14 ? 26 : 32) : 34,
-                lineHeight: 1.05,
+                fontSize: isLandscape
+                  ? (cleanHeadline.length > 18 ? 22 : cleanHeadline.length > 14 ? 26 : 32)
+                  : (cleanHeadline.length > 18 ? 26 : 34),
+                lineHeight: 1.08,
                 color: '#111827',
                 textTransform: 'uppercase',
                 letterSpacing: '-0.02em',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
+                whiteSpace: 'normal',
+                wordBreak: 'break-word',
               }}
             >
               {cleanHeadline}

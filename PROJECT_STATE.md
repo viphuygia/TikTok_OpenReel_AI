@@ -1,6 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.6` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.7` · 02/01/2027)
+
+- **`v119.7` (Nâng cấp đồng bộ toàn bộ hiệu ứng AE + vá 3 lỗi hình ảnh + giảm `timing_conflict` + đổi tên QA thành `MiHu Agent` `qa_rubric_v3`):**
+  - `scripts/ae_motion_fx.py`: thêm `smart_vi_headline()` (giữ trọn từ ghép tiếng Việt như `"NHÂN VIÊN"`/`"CẮT CẢNH"`, cắt theo vế dấu câu, không chặt cụt `"TƯỞNG ĐÂU TOÀN NHÂN"` hay `"ỦA ALO, CẮT"`), `is_truncated_vi_headline()`, và `remap_track_points_for_canvas()` quy đổi tọa độ tracking từ clip dọc `9:16` vào đúng dải pillarbox `16:9` trong `track_face_callout_keyframes()`.
+  - Remotion TSX (`VlogStickerOverlay.tsx`, `VlogAeSpotlight.tsx`, `VlogAeMagazineCover.tsx`, `VlogSubjectPopout.tsx`, `VlogAeFilmFreeze.tsx`, `VlogAePolaroidScatter.tsx`, `VlogAeFlashCompare.tsx`, `VlogAeTypoKineticSub.tsx`):
+    - `dual_collage` xếp cạnh nhau thoáng (`flex` + `gap`) lộ trọn >94% cả 2 ảnh & 2 caption (hết đè mất ảnh trong).
+    - `VlogAeSpotlight` xóa hẳn nền đen `rgba(4,7,15,0.44)`, đổi sang HUD trong suốt + 4 ngoặc tiêu điểm phát sáng.
+    - Nâng độ sáng nền trong trẻo cho 5 hiệu ứng Freeze/Compare + co font động cho tiêu đề 5–6 từ; thêm glass backing pill cho `minimal_pop` (`VlogAeTypoKineticSub`).
+  - `scripts/longform_vlog.py` & `scripts/narration_coverage.py`: bump `ui_v` mọi component đã sửa để vô hiệu hóa cache `.webm`; thu hẹp sai số câu nói `ae_typo_v2` (`4.0s → 1.4s`) và ưu tiên preset giữa/trên trên `16:9`; ẩn ASS subs khi `ae_mag_cover_`/`ae_popout_`/`ae_film_freeze_` đang chạy; giảm `flexible_budget` (`nonstop`: `_boost=1.02`, `fraction<=0.88`, divisor `2.85`, `eff_budget_wps=4.65`) chống rớt 4 câu chốt mỗi chương; ghi `ae_overlay_events` vào `director_stats`.
+  - `scripts/video_qa.py`, `scripts/webapp/app.py`, `scripts/webapp/static/index.html`: đổi tên QA Review Clip thành **`MiHu Agent`**, nâng `QA_RUBRIC_VERSION = "qa_rubric_v3"`, sửa false-positive chê `golden_moments = []`, tự đưa `mid_sec` của các hiệu ứng AE vào `focus_timestamps_sec` của Contact Sheet, thêm 2 kiểm tra tất định Gate 4 (`AE_HEADLINE_TRUNCATED`, `AE_SPOTLIGHT_OFF_SUBJECT`).
+  - **Kiểm chứng:** `tsc --noEmit` exit `0`, inline JS `vm.Script` 3/3 OK, Playwright 3 viewport (`1280×800`, `390×844`, `320×568`) **`0` lỗi, `0px` tràn ngang**, toàn bộ 4 bộ unittest OK.
 
 - **`v119.6` (Chặn triệt để lỗi mất danh sách `photo_cards` khi auto-save modal & tự đồng bộ badge ảnh theo project):**
   - `scripts/webapp/app.py`: `api_longform_save()` bỏ qua khóa `photo_cards` (`updates.pop("photo_cards", None)`) — `photo_cards` chỉ do bộ endpoint `/api/projects/{pid}/photo-cards*` quản lý; lúc pipeline ghi `saved_lf_cfg` bảo toàn bản `photo_cards` mới nhất trên đĩa.

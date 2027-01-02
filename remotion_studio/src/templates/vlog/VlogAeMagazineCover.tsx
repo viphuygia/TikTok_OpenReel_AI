@@ -59,8 +59,8 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
   });
   const masterOpacity = Math.min(1, interpolate(frame, [0, 3], [0, 1], { extrapolateRight: 'clamp' }) * exit);
 
-  const bgBlur = interpolate(enterFrame, [0, 1], [0, 8]);
-  const bgBright = interpolate(enterFrame, [0, 1], [1.0, 0.56]);
+  const bgBlur = interpolate(enterFrame, [0, 1], [0, 6]);
+  const bgBright = interpolate(enterFrame, [0, 1], [1.0, 0.74]);
   const fgScale = interpolate(enterFg, [0, 1], [1.0, 1.16]) + interpolate(frame, [0, durationInFrames], [0, 0.03]);
   const titleScale = interpolate(enterTitle, [0, 1], [1.28, 1.0]);
   const titleY = interpolate(enterTitle, [0, 1], [-40, 0]);
@@ -71,8 +71,8 @@ export const VlogAeMagazineCover: React.FC<VlogAeMagazineCoverProps> = ({
 
   const cleanHeadline = String(headline || 'ICONIC').trim().toUpperCase();
   const mastheadSize = isLandscape
-    ? cleanHeadline.length > 14 ? 98 : cleanHeadline.length > 9 ? 124 : 158
-    : cleanHeadline.length > 14 ? 76 : cleanHeadline.length > 9 ? 98 : 124;
+    ? cleanHeadline.length > 20 ? 78 : cleanHeadline.length > 14 ? 94 : cleanHeadline.length > 9 ? 118 : 148
+    : cleanHeadline.length > 20 ? 60 : cleanHeadline.length > 14 ? 72 : cleanHeadline.length > 9 ? 92 : 114;
 
   const bgImgStyle: React.CSSProperties = {
     width: '100%',

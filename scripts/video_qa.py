@@ -16,7 +16,7 @@ from typing import Any, Callable
 import numpy as np
 
 QA_SCHEMA_VERSION = "1.0"
-QA_RUBRIC_VERSION = "qa_rubric_v2"
+QA_RUBRIC_VERSION = "qa_rubric_v3"
 
 VALID_RETRY_ACTIONS: tuple[str, ...] = (
     "resynth_line",
@@ -1709,6 +1709,8 @@ def evaluate_gate4_media(
     mute_voice: bool = False,
     expected_duration_sec: float = 0.0,
     srt_path: Path | None = None,
+    ae_overlay_events: list[dict[str, Any]] | None = None,
+    aspect_ratio: str = "",
     ffmpeg_bin: str | None = None,
     ffprobe_bin: str | None = None,
 ) -> dict[str, Any]:
@@ -1947,6 +1949,65 @@ def evaluate_gate4_media(
         except Exception:
             pass
 
+    # Deterministic AE overlay checks: truncated Vietnamese headlines & off-subject portrait-in-16:9 tracking
+    ae_issues_cnt = 0
+    if isinstance(ae_overlay_events, list) and ae_overlay_events:
+        try:
+            try:
+                import ae_motion_fx as _ae_qa
+            except ImportError:
+                from scripts import ae_motion_fx as _ae_qa
+        except Exception:
+            _ae_qa = None
+        ar_is_169 = str(aspect_ratio or "").strip() == "16:9" or (
+            int(probe.get("width") or 0) > int(probe.get("height") or 0)
+        )
+        for ev_i, ev in enumerate(ae_overlay_events[:16]):
+            if not isinstance(ev, dict):
+                continue
+            ev_hl = str(ev.get("headline") or "").strip()
+            ev_ts = ev.get("mid_sec") if ev.get("mid_sec") is not None else ev.get("start_sec")
+            ev_kind = str(ev.get("kind") or "ae")
+            if _ae_qa is not None and ev_hl and _ae_qa.is_truncated_vi_headline(ev_hl):
+                ae_issues_cnt += 1
+                issues.append(
+                    make_issue(
+                        f"G4_AE_HEADLINE_TRUNC_{ev_i}",
+                        "GATE_4_MEDIA",
+                        "WARN",
+                        "AE_HEADLINE_TRUNCATED",
+                        f"Tiêu đề hiệu ứng {ev_kind} có dấu hiệu cụt chữ tiếng Việt: '{ev_hl}'.",
+                        timestamp_sec=float(ev_ts) if ev_ts is not None else None,
+                        target_ref=make_target_ref(clip_id=ev_kind),
+                        retry_action="rerender_segment",
+                        details={"headline": ev_hl, "kind": ev_kind},
+                    )
+                )
+            txr = ev.get("track_x_range")
+            if (
+                ar_is_169
+                and bool(ev.get("source_portrait"))
+                and ev_kind in ("spotlight", "face_callout")
+                and isinstance(txr, (list, tuple))
+                and len(txr) == 2
+            ):
+                x_lo, x_hi = float(txr[0]), float(txr[1])
+                if x_lo < 30.0 or x_hi > 70.0:
+                    ae_issues_cnt += 1
+                    issues.append(
+                        make_issue(
+                            f"G4_AE_TRACK_OFF_{ev_i}",
+                            "GATE_4_MEDIA",
+                            "WARN",
+                            "AE_SPOTLIGHT_OFF_SUBJECT",
+                            f"Vòng theo dõi {ev_kind} bị lệch ra vùng nền mờ 16:9 (x={x_lo:.1f}–{x_hi:.1f}%, ngoài vùng ảnh dọc 34–66%).",
+                            timestamp_sec=float(ev_ts) if ev_ts is not None else None,
+                            target_ref=make_target_ref(clip_id=ev_kind),
+                            retry_action="rerender_segment",
+                            details={"track_x_range": [x_lo, x_hi], "kind": ev_kind},
+                        )
+                    )
+
     metrics = {
         **probe,
         "av_drift_sec": round(drift, 3) if drift is not None else None,
@@ -1954,6 +2015,7 @@ def evaluate_gate4_media(
         "dark_frames": len((cut_review or {}).get("dark") or []) if isinstance(cut_review, dict) else 0,
         "white_frames": len((cut_review or {}).get("white") or []) if isinstance(cut_review, dict) else 0,
         "srt_tag_leaks": srt_leaks,
+        "ae_overlay_issues": ae_issues_cnt,
     }
     return _finalize_gate_result(
         "GATE_4_MEDIA",
@@ -2213,6 +2275,7 @@ def _build_critic_prompt(
             "ch1_timing_conflicts": pacing.get("ch1_timing_conflicts", 0),
             "missing_turns_count": pacing.get("missing_turns_count", 0),
         },
+        "ae_overlay_events": (qa_context.get("ae_overlay_events") or [])[:12],
         "script_excerpt": str(qa_context.get("script_excerpt") or "")[:1400],
         "contact_sheet_timestamps_sec": (
             contact_sheet_info.get("timestamps_sec")
@@ -2229,14 +2292,15 @@ def _build_critic_prompt(
         )
     )
     rubric_checks = (
-        "BẮT BUỘC rà soát đầy đủ 4 tiêu chí sau:\n"
-        "1) Lặp góc quay / bối cảnh liên tiếp: đối chiếu các ô contact sheet liên tiếp (`#01/#04/#05/#06`) với `clip_dominance` — nếu 1 clip chiếm tỷ trọng cao hoặc lặp nhiều cảnh tĩnh liền nhau, báo `CRITIC_PACING_ISSUE` (`retry_action=\"rerender_segment\"`).\n"
-        "2) Giữ chân 30–35s đầu (opening drag): kiểm tra `opening_35s`, `golden_moments` và `chapter_coverage` — nếu khúc đầu bị trì/im lặng kéo dài, Golden Moment là lời thoại nhiễu/vô nghĩa, hoặc Chương 1 rớt nhiều lượt thoại, báo `CRITIC_PACING_ISSUE` (`retry_action=\"rewrite_script\"`).\n"
+        "BẮT BUỘC rà soát đầy đủ 5 tiêu chí sau:\n"
+        "1) Lặp góc quay / bối cảnh liên tiếp: clip có <= 4 shot và <= 14% timeline là ĐẠT chuẩn đa dạng — CHỈ báo `CRITIC_PACING_ISSUE` (`retry_action=\"rerender_segment\"`) khi 1 nguồn vượt > 16% hoặc >= 5 cảnh tĩnh liên tiếp.\n"
+        "2) Giữ chân 30–35s đầu (opening drag): Lưu ý `golden_moments = []` là BÌNH THƯỜNG nếu người dùng không yêu cầu giữ âm gốc — TUYỆT ĐỐI KHÔNG chê thiếu Golden Moment khi `opening_35s.ai_voiced_sec >= 24s`! Chỉ báo lỗi mở đầu trì khi `opening_35s.silent_sec >= 14s` hoặc có Golden Moment nhiễu/rớt thoại nặng (`retry_action=\"rewrite_script\"`).\n"
         "3) Cân bằng 3 hồi (mở đầu/chuẩn bị vs cao trào vs kết thúc) và độ mượt nhịp kể theo vibe.\n"
         "4) Trùng lặp banner chữ trên với phụ đề dưới, phụ đề đè chữ gốc, che mặt lỗi/lệch và đồng bộ nền mờ (blurred pillarbox).\n"
+        "5) Chất lượng hiệu ứng After Effects (`ae_overlay_events` & ảnh contact sheet): soi kỹ `dual_collage` có chồng che nhau không, tiêu đề AE có bị cụt từ tiếng Việt không, vòng `spotlight` có bám đúng mặt chủ thể và nền trong suốt (không phủ đen tối) không.\n"
     )
     return (
-        "Bạn là AI Video QA Director cho TikTok OpenReel AI. Hãy chấm điểm video theo rubric nghiêm ngặt và trả về DUY NHẤT 1 JSON hợp lệ.\n"
+        "Bạn là MiHu Agent — Đạo diễn QA Video chuyên nghiệp cho TikTok OpenReel AI. Hãy chấm điểm video theo rubric nghiêm ngặt (tự nhiên, có hồn, không bắt lỗi giả) và trả về DUY NHẤT 1 JSON hợp lệ.\n"
         f"{visual_instruction}\n"
         f"{rubric_checks}"
         "Schema JSON bắt buộc:\n"
@@ -2770,6 +2834,7 @@ def run_full_video_qa(
         _cand_srt = Path(project_root) / "04_workspace" / "longform_voice.srt"
         if _cand_srt.is_file():
             eff_srt_path = _cand_srt
+    eff_ae_events = meta.get("ae_overlay_events") if isinstance(meta.get("ae_overlay_events"), list) else []
     g4 = evaluate_gate4_media(
         vp,
         av_audit=meta.get("av_audit") if isinstance(meta.get("av_audit"), dict) else None,
@@ -2778,12 +2843,24 @@ def run_full_video_qa(
         mute_voice=eff_mute,
         expected_duration_sec=float(meta.get("target_duration_sec") or 0.0),
         srt_path=eff_srt_path,
+        ae_overlay_events=eff_ae_events,
+        aspect_ratio=str(meta.get("aspect_ratio") or ""),
         ffmpeg_bin=ffmpeg_bin,
         ffprobe_bin=ffprobe_bin,
     )
 
     pre_issues = [*g1["issues"], *g2["issues"], *g3["issues"], *g4["issues"]]
     focus_ts = [float(i["timestamp_sec"]) for i in pre_issues if i.get("timestamp_sec") is not None]
+    # Ensure Contact Sheet directly samples key AE effect timestamps so MiHu Agent sees them
+    _ae_prio = {"spotlight": 0, "mag_cover": 1, "dual_collage": 2, "typo": 3, "film_freeze": 4, "popout": 5}
+    _ae_focus = sorted(
+        [ev for ev in eff_ae_events if isinstance(ev, dict) and ev.get("mid_sec") is not None],
+        key=lambda e: (_ae_prio.get(str(e.get("kind") or ""), 9), float(e.get("mid_sec") or 0.0)),
+    )
+    for _af in _ae_focus[:3]:
+        _mt = float(_af["mid_sec"])
+        if not any(abs(_mt - ft) < 3.0 for ft in focus_ts):
+            focus_ts.append(_mt)
 
     contact_sheet_info: dict[str, Any] | None = None
     if vp is not None and vp.is_file() and project_root is not None:
@@ -2826,6 +2903,7 @@ def run_full_video_qa(
         },
         "existing_issues": pre_issues,
         "plan_pacing": eff_plan_pacing or {},
+        "ae_overlay_events": eff_ae_events[:12],
         "script_excerpt": script_excerpt,
     }
     g5, critic_payload = evaluate_gate5_critic(

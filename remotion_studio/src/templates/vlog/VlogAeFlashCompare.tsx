@@ -72,7 +72,7 @@ export const VlogAeFlashCompare: React.FC<VlogAeFlashCompareProps> = ({
     <AbsoluteFill style={{ backgroundColor: '#0A0D16' }}>
       {st.mismatch ? (
         <>
-          <AbsoluteFill style={{ filter: 'blur(18px) brightness(0.45) saturate(1.15)', transform: 'scale(1.08)' }}>
+          <AbsoluteFill style={{ filter: 'blur(14px) brightness(0.68) saturate(1.14)', transform: 'scale(1.06)' }}>
             {src ? <Img src={staticFile(src)} style={st.bg} /> : null}
           </AbsoluteFill>
           <AbsoluteFill>{src ? <Img src={staticFile(src)} style={st.fg} /> : null}</AbsoluteFill>

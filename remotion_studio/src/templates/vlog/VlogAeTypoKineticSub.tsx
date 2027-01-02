@@ -176,11 +176,17 @@ export const VlogAeTypoKineticSub: React.FC<VlogAeTypoKineticSubProps> = ({
           <div
             style={{
               fontFamily: '"Be Vietnam Pro", "Inter", sans-serif',
-              fontSize: isPortrait ? 64 : 54,
+              fontSize: isPortrait ? 62 : 48,
               fontWeight: 900,
               color: '#FFFFFF',
               letterSpacing: '-0.02em',
-              textShadow: `0 8px 28px rgba(0,0,0,0.9), 0 0 22px ${accentColor}44`,
+              padding: isPortrait ? '10px 24px' : '8px 20px',
+              borderRadius: 14,
+              background: 'rgba(10, 14, 24, 0.56)',
+              borderLeft: `4px solid ${accentColor}`,
+              backdropFilter: 'blur(6px)',
+              boxShadow: '0 10px 26px rgba(0,0,0,0.42)',
+              textShadow: `0 6px 20px rgba(0,0,0,0.75), 0 0 18px ${accentColor}33`,
             }}
           >
             {scriptWord || topText}

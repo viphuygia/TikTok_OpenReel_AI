@@ -70,8 +70,8 @@ export const VlogAeFilmFreeze: React.FC<VlogAeFilmFreezeProps> = ({
   });
   const masterOpacity = Math.min(1, interpolate(frame, [0, 3], [0, 1], { extrapolateRight: 'clamp' }) * exit);
 
-  const bgBlur = interpolate(enterFrame, [0, 1], [0, 9]);
-  const bgBright = interpolate(enterFrame, [0, 1], [1.0, 0.52]);
+  const bgBlur = interpolate(enterFrame, [0, 1], [0, 6]);
+  const bgBright = interpolate(enterFrame, [0, 1], [1.0, 0.72]);
   const fgScale = interpolate(enterFg, [0, 1], [0.96, 1.14]) + interpolate(frame, [0, durationInFrames], [0, 0.025]);
   const titleScale = interpolate(enterTitle, [0, 1], [1.32, 1.0]);
   const titleY = interpolate(enterTitle, [0, 1], [-36, 0]);
@@ -80,8 +80,8 @@ export const VlogAeFilmFreeze: React.FC<VlogAeFilmFreezeProps> = ({
 
   const cleanHeadline = String(headline || 'HIGHLIGHT!').trim().toUpperCase();
   const titleFontSize = isLandscape
-    ? cleanHeadline.length > 14 ? 92 : cleanHeadline.length > 9 ? 118 : 148
-    : cleanHeadline.length > 14 ? 72 : cleanHeadline.length > 9 ? 94 : 116;
+    ? cleanHeadline.length > 20 ? 76 : cleanHeadline.length > 14 ? 92 : cleanHeadline.length > 9 ? 116 : 144
+    : cleanHeadline.length > 20 ? 60 : cleanHeadline.length > 14 ? 72 : cleanHeadline.length > 9 ? 92 : 112;
 
   const sprocketCount = isLandscape ? 11 : 10;
   const sprocketIndices = Array.from({ length: sprocketCount }, (_, i) => i);

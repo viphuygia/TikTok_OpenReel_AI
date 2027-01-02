@@ -1937,8 +1937,8 @@ class PipelineSmokeTests(unittest.TestCase):
                 {"index": 3, "start_sec": 60.0, "end_sec": 90.0},
             ],
         }
-        b_tight = flexible_budget(plan, "nonstop", [], True, 5.35)
-        self.assertGreaterEqual(b_tight[1]["target_turns"], 10)
+        b_tight = flexible_budget(plan, "nonstop", [], True, 4.65)
+        self.assertGreaterEqual(b_tight[1]["target_turns"], 8)
         # 4. datetime.now() removed from AE block, time.strftime used, 2 new AE components registered
         self.assertIn('time.strftime("%b %Y").upper()', lf_src)
         self.assertNotIn("datetime.now().strftime", lf_src)
@@ -2624,7 +2624,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("[AE Motion v94]", lf_src)
         self.assertIn("positionPreset", typo_src)
         self.assertIn('"positionPreset": _pos_preset', lf_src)
-        self.assertIn('"aspectRatio": aspect_ratio, "ui_v": 3', lf_src)
+        self.assertIn('"aspectRatio": aspect_ratio, "ui_v": 4', lf_src)
 
     def test_v93_story_logic_spine_luxury_cover_and_mihu_toggle(self) -> None:
         root_dir = SCRIPTS_DIR.parent
@@ -2859,10 +2859,10 @@ class PipelineSmokeTests(unittest.TestCase):
                 {"index": 3, "start_sec": 60.0, "end_sec": 90.0},
             ],
         }
-        b_nonstop = flexible_budget(plan, "nonstop", [], True, 5.35)
+        b_nonstop = flexible_budget(plan, "nonstop", [], True, 4.65)
         total_voice = sum(v["target_voice_sec"] for v in b_nonstop.values())
-        self.assertGreaterEqual(total_voice / 90.0, 0.85)
-        self.assertLessEqual(total_voice / 90.0, 0.96)
+        self.assertGreaterEqual(total_voice / 90.0, 0.78)
+        self.assertLessEqual(total_voice / 90.0, 0.92)
 
         self.assertIn("bottom: isPortrait ? '18%' : '14%'", intro_src)
         self.assertIn('"ui_v": 6', lf_src)
@@ -3321,8 +3321,8 @@ class PipelineSmokeTests(unittest.TestCase):
         ff_src = (SCRIPTS_DIR.parent / "remotion_studio" / "src" / "templates" / "vlog" / "VlogAeFilmFreeze.tsx").read_text(encoding="utf-8")
         self.assertIn("bottom: isLandscape ? '11%' : '27%'", pop_src)
         self.assertIn("bottom: isLandscape ? '14%' : '27%'", ff_src)
-        self.assertIn('"ui_v": 10', lf_src)
-        self.assertIn('"ui_v": 3', lf_src)
+        self.assertIn('"ui_v": 11', lf_src)
+        self.assertIn('"ui_v": 4', lf_src)
 
     def test_v113_1_edge_tts_wav_cache_hit_and_ipv4_hardening(self) -> None:
         from pathlib import Path
@@ -5047,7 +5047,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('id="chk-qa-local-only"', html_src)
         self.assertIn("openOutputAiReviewModal(", html_src)
         self.assertIn("overrideBlockedAttention(", html_src)
-        self.assertIn("🤖 AI Review Video", html_src)
+        self.assertIn("🤖 MiHu Agent Review", html_src)
 
         app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
         self.assertIn("class PipelineGateBlockedError", app_src)
@@ -5303,6 +5303,60 @@ class PipelineSmokeTests(unittest.TestCase):
         # 4. Sync helper & race-condition guard exist
         self.assertIn("function _syncPhotoCardsState(", html)
         self.assertIn("if (seq !== _photoCardsLoadSeq || pid !== _activePhotoCardsPid()) return;", html)
+
+    def test_v1197_ae_smart_headline_spotlight_remap_dual_collage_and_mihu_agent(self) -> None:
+        import ae_motion_fx as ae
+        import narration_coverage as nc
+
+        # 1. smart_vi_headline preserves Vietnamese compound words ("NHÂN VIÊN", "CẮT CẢNH")
+        h1 = ae.smart_vi_headline("Tưởng đâu toàn nhân viên gương mẫu.")
+        self.assertNotEqual(h1, "TƯỞNG ĐÂU TOÀN NHÂN")
+        self.assertIn("NHÂN VIÊN", h1)
+        h2 = ae.smart_vi_headline("Ủa alo, cắt cảnh tới sảnh tiệc liền!")
+        self.assertNotIn("ALO CẮT", h2)
+        self.assertTrue(ae.is_truncated_vi_headline("TƯỞNG ĐÂU TOÀN NHÂN"))
+        self.assertFalse(ae.is_truncated_vi_headline("TƯỞNG ĐÂU TOÀN NHÂN VIÊN"))
+        self.assertTrue(ae.is_truncated_vi_headline("ỦA ALO, CẮT"))
+
+        # 2. Portrait-in-16:9 coordinate remapping keeps tracking ring inside centered pillarbox [34..66%]
+        remapped = ae.remap_track_points_for_canvas(
+            [{"t": 0.0, "x": 20.0, "y": 40.0}, {"t": 1.0, "x": 80.0, "y": 45.0}],
+            src_w=1080, src_h=1920, target_w=1920, target_h=1080, layout_mode="fit",
+        )
+        self.assertGreater(remapped[0]["x"], 34.0)
+        self.assertLess(remapped[0]["x"], 66.0)
+        self.assertAlmostEqual(remapped[0]["x"], 40.5, delta=0.5)
+        self.assertGreater(remapped[1]["x"], 34.0)
+        self.assertLess(remapped[1]["x"], 66.0)
+
+        # 3. Remotion TSX upgrades: no black dimming veil in Spotlight, side-by-side dual_collage
+        rem_dir = SCRIPTS_DIR.parent / "remotion_studio" / "src" / "templates" / "vlog"
+        spot_tsx = (rem_dir / "VlogAeSpotlight.tsx").read_text(encoding="utf-8")
+        self.assertNotIn("rgba(4, 7, 15, 0.44)", spot_tsx)
+        self.assertIn("ZERO dark dimming veil", spot_tsx)
+        stk_tsx = (rem_dir / "VlogStickerOverlay.tsx").read_text(encoding="utf-8")
+        self.assertIn("display: 'flex', alignItems: 'flex-start', gap: gapPx", stk_tsx)
+        self.assertNotIn("left: 118", stk_tsx)
+
+        # 4. Flexible nonstop budget trimmed to avoid 16-turn overflow
+        plan = {
+            "target_duration_sec": 120.0,
+            "main_window": [2.0, 118.0],
+            "chapters": [
+                {"index": 1, "start_sec": 2.0, "end_sec": 42.0},
+                {"index": 2, "start_sec": 42.0, "end_sec": 82.0},
+                {"index": 3, "start_sec": 82.0, "end_sec": 118.0},
+            ],
+        }
+        budgets = nc.flexible_budget(plan, "nonstop", [], tight=True, words_per_sec=4.65)
+        for ch_i, b in budgets.items():
+            self.assertLessEqual(b["target_turns"], 13, f"Ch{ch_i} budget too dense: {b}")
+
+        # 5. UI rebranded cleanly to MiHu Agent while preserving modal ID
+        html = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("🤖 MiHu Agent · Review Video", html)
+        self.assertIn("🤖 MiHu Agent Review", html)
+        self.assertIn('id="ai-review-modal"', html)
 
 
 if __name__ == "__main__":

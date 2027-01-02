@@ -14341,6 +14341,7 @@ def _execute_longform_vlog_pipeline(
                 "director_plan_id": req.director_plan_id,
                 "audio_mix": render_res.get("audio_mix"),
                 "privacy_telemetry": render_res.get("privacy_telemetry") or [],
+                "ae_overlay_events": director_stats.get("ae_overlay_events") or [],
                 "qa_gate_mode": str(getattr(req, "qa_gate_mode", "stop_on_blocker") or "stop_on_blocker"),
                 "qa_local_only": bool(getattr(req, "qa_local_only", False)),
                 "quality_gate": _build_longform_quality_gate(
@@ -14454,8 +14455,8 @@ def _execute_longform_vlog_pipeline(
             _record_render_history(project_ws, out_mp4.name, lf_meta)
             _update_pipeline(
                 log_line=(
-                    f"[QA 5-Gate] Tổng {_qa_sum_post.get('overall_score', 0)}/100 · {_qa_sum_post.get('overall_status', 'PASS')} "
-                    f"· AI Critic ({_qa_sum_post.get('critic_status', 'SKIP')}): {_qa_sum_post.get('critic_summary') or '—'}"
+                    f"[MiHu Agent · QA 5-Gate] Tổng {_qa_sum_post.get('overall_score', 0)}/100 · {_qa_sum_post.get('overall_status', 'PASS')} "
+                    f"· MiHu Agent ({_qa_sum_post.get('critic_status', 'SKIP')}): {_qa_sum_post.get('critic_summary') or '—'}"
                 )
             )
             if (

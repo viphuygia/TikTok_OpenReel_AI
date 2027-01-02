@@ -1484,7 +1484,7 @@
                 <p id="longform-coverage-hint" class="text-xs text-zinc-300">Mặc định app tự xuất và ghi độ phủ thực tế.</p>
               </div>
               <div class="mt-2 pt-2 border-t border-zinc-800/80 space-y-1.5">
-                <label for="auto-qa-gate-mode" class="block text-[11px] text-emerald-300 font-medium">🛡️ Chốt Chặn QA Tự Động (5-Gate)</label>
+                <label for="auto-qa-gate-mode" class="block text-[11px] text-emerald-300 font-medium">🛡️ Chốt Chặn MiHu Agent (QA 5-Gate)</label>
                 <select id="auto-qa-gate-mode" class="min-h-11 md:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                   <option value="stop_on_blocker">🛑 Stop-on-Blocker (Mặc định · Chặn riêng job lỗi, lô chạy tiếp)</option>
                   <option value="auto_heal">⚡ Auto-Heal (Chiêu cuối · Tự sửa tối đa 1 lần, cấm thử lại 429 RPD)</option>
@@ -1493,7 +1493,7 @@
                 </select>
                 <label class="flex min-h-11 md:min-h-0 items-center gap-2 text-[11px] text-zinc-300 pt-0.5">
                   <input id="chk-qa-local-only" type="checkbox" class="h-4 w-4 shrink-0 accent-emerald-500">
-                  🔒 Chỉ gửi text/JSON cho AI Critic (không gửi ảnh contact sheet)
+                  🔒 Chỉ gửi text/JSON cho MiHu Agent (không gửi ảnh contact sheet)
                 </label>
               </div>
             </div>
@@ -2699,7 +2699,7 @@
     <div class="w-full max-w-3xl rounded-2xl border border-emerald-500/35 bg-studio-card shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1rem)]" onclick="event.stopPropagation()">
       <div class="px-4 sm:px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-2 bg-studio-panel shrink-0">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white truncate">🤖 AI Review Video (5-Gate QA)</h3>
+          <h3 class="text-base font-semibold text-white truncate">🤖 MiHu Agent · Review Video (5-Gate QA)</h3>
           <p id="air-filename" class="text-[11px] text-zinc-400 truncate mono"></p>
         </div>
         <button type="button" onclick="closeAiReviewModal()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 shrink-0">Đóng</button>
@@ -2721,7 +2721,7 @@
             </label>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button id="btn-air-run" type="button" onclick="runOutputAiReview(false)" class="min-h-11 sm:min-h-0 flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-semibold text-white">🤖 Chạy AI Review</button>
+            <button id="btn-air-run" type="button" onclick="runOutputAiReview(false)" class="min-h-11 sm:min-h-0 flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-semibold text-white">🤖 Gọi MiHu Agent Review</button>
             <button id="btn-air-force" type="button" onclick="runOutputAiReview(true)" class="min-h-11 sm:min-h-0 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-200">🔄 Chạy lại (bỏ cache)</button>
           </div>
         </div>
@@ -20755,7 +20755,7 @@
         ['gate_2_voice', 'G2 · Giọng & Fallback'],
         ['gate_3_privacy', 'G3 · Che mặt 3D'],
         ['gate_4_media', 'G4 · Kỹ thuật MP4'],
-        ['gate_5_critic', 'G5 · AI Critic'],
+        ['gate_5_critic', 'G5 · MiHu Agent'],
       ];
       const gatesGrid = document.getElementById('air-gates-grid');
       if (gatesGrid) {
@@ -20805,7 +20805,7 @@
             : '';
           criticSec.innerHTML = `
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="font-semibold text-emerald-300">🧠 Nhận xét AI Critic</span>
+              <span class="font-semibold text-emerald-300">🧠 Nhận xét của MiHu Agent</span>
               <span class="text-[10px] text-zinc-400 mono">${escapeHtml(cr.provider || 'local')} ${cr.model ? '· ' + escapeHtml(cr.model) : ''} · sent_images=${cr.sent_images ? 'true' : 'false'}</span>
             </div>
             <p class="text-xs text-zinc-200 leading-relaxed break-words">${escapeHtml(cr.summary)}</p>
@@ -20880,7 +20880,7 @@
         if (res.exists && res.report) {
           renderAiReviewReport(res.report, res.contact_sheet_url || '');
         } else if (statusBanner) {
-          statusBanner.textContent = 'Chưa có báo cáo AI Review cho video này. Bấm "🤖 Chạy AI Review" để xuất Contact Sheet đã che mặt và chấm điểm 5-Gate ngay!';
+          statusBanner.textContent = 'Chưa có báo cáo từ MiHu Agent cho video này. Bấm "🤖 Gọi MiHu Agent Review" để xuất Contact Sheet đã che mặt và chấm điểm 5-Gate ngay!';
         }
       } catch (err) {
         if (statusBanner) statusBanner.textContent = `⚠️ ${err.message || 'Không tải được báo cáo QA.'}`;
@@ -20899,7 +20899,7 @@
       if (statusBanner) {
         statusBanner.textContent = localOnly
           ? '⏳ Đang chạy 5-Gate QA (chế độ local_only · không gửi ảnh)...'
-          : '⏳ Đang trích xuất Contact Sheet đã che mặt (có timestamp) & chạy AI Review 5-Gate...';
+          : '⏳ Đang trích xuất Contact Sheet đã che mặt (có timestamp) & gọi MiHu Agent review 5-Gate...';
         statusBanner.classList.remove('hidden');
       }
       try {
@@ -20916,11 +20916,11 @@
           }),
         });
         renderAiReviewReport(res.report, res.contact_sheet_url || '');
-        toast(res.report?.cache_hit ? 'Đã nạp báo cáo AI Review từ cache!' : 'Hoàn tất AI Review Video 5-Gate!', 'success');
+        toast(res.report?.cache_hit ? 'Đã nạp báo cáo MiHu Agent từ cache!' : 'Hoàn tất MiHu Agent Review (5-Gate)!', 'success');
         if (typeof loadOutputsGallery === 'function') void loadOutputsGallery(false);
       } catch (err) {
-        if (statusBanner) statusBanner.textContent = `❌ AI Review lỗi: ${err.message}`;
-        toast(err.message || 'AI Review lỗi', 'error');
+        if (statusBanner) statusBanner.textContent = `❌ MiHu Agent lỗi: ${err.message}`;
+        toast(err.message || 'MiHu Agent lỗi', 'error');
       } finally {
         if (btnRun) btnRun.disabled = false;
         if (btnForce) btnForce.disabled = false;
@@ -21388,7 +21388,7 @@
                           : (qSt === 'WARN'
                             ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
                             : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200');
-                        const pillLbl = (cSt !== 'SKIP' && cSt !== '') ? `🤖 AI Review ${qSc}/100` : `⚠️ QA ${qSc}/100`;
+                        const pillLbl = (cSt !== 'SKIP' && cSt !== '') ? `🤖 MiHu Agent ${qSc}/100` : `🛡️ MiHu Agent ${qSc}/100`;
                         const msgTxt = (cSt !== 'SKIP' && qa.critic_summary)
                           ? String(qa.critic_summary)
                           : (qa.top_issue ? String(qa.top_issue) : (qSt === 'PASS' ? 'Đã đạt đủ các chốt chặn QA tự động.' : 'Bấm xem chi tiết báo cáo 5-Gate QA.'));
@@ -21445,7 +21445,7 @@
                       </div>
                       <div class="space-y-1.5">
                         ${!isCorruptOut
-                          ? `<button type="button" onclick="openOutputAiReviewModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Chạy AI Review 5-Gate QA &amp; xem Contact Sheet đã che mặt (có timestamp)" class="w-full py-1.5 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/45 text-[11px] font-semibold text-emerald-200 truncate">🤖 AI Review Video</button>`
+                          ? `<button type="button" onclick="openOutputAiReviewModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Gọi MiHu Agent review 5-Gate QA &amp; xem Contact Sheet đã che mặt (có timestamp)" class="w-full py-1.5 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/45 text-[11px] font-semibold text-emerald-200 truncate">🤖 MiHu Agent Review</button>`
                           : ''
                         }
                         <button type="button" onclick="quickBlurCurrentSegment('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'gallery-vid-${safeDomId}', this)" title="Dừng video tại đoạn cần che mặt rồi bấm — tự động che toàn bộ mặt trong khoảng [t-2s, t+2s] mà không cần render lại cả video" class="w-full py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/45 text-[11px] font-semibold text-rose-200 truncate">😷 Che mặt đoạn đang xem (±2s)</button>
@@ -22020,7 +22020,7 @@
       const stages = {
         director: 'Chọn cảnh', script: 'Viết kịch bản', align: 'Căn lời theo hình',
         polish: 'Biên tập lời', fill: 'Bổ sung lời thoại', align_added: 'Kiểm tra lời mới',
-        seo: 'Tiêu đề và mô tả đăng', qa_critic: 'Đánh giá AI Critic', other: 'Xử lý AI khác',
+        seo: 'Tiêu đề và mô tả đăng', qa_critic: 'MiHu Agent Review', other: 'Xử lý AI khác',
       };
       const providers = {codex_cli: 'Codex CLI', agy_cli: 'Antigravity CLI', gemini_api: 'Gemini API'};
       const format = new Intl.NumberFormat('vi-VN');

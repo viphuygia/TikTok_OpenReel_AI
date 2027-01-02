@@ -58,8 +58,8 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
   });
   const masterOpacity = Math.min(1, interpolate(frame, [0, 3], [0, 1], { extrapolateRight: 'clamp' }) * exit);
 
-  const bgBlur = interpolate(enterBg, [0, 1], [0, isLandscape ? 12 : 14]);
-  const bgBright = interpolate(enterBg, [0, 1], [1.0, 0.48]);
+  const bgBlur = interpolate(enterBg, [0, 1], [0, isLandscape ? 7 : 9]);
+  const bgBright = interpolate(enterBg, [0, 1], [1.0, 0.72]);
   const bgScale = interpolate(frame, [0, durationInFrames], [1.0, 1.07]);
 
   const textScale = interpolate(enterText, [0, 1], [1.55, 1.0]);
@@ -72,16 +72,20 @@ export const VlogSubjectPopout: React.FC<VlogSubjectPopoutProps> = ({
 
   const cleanHeadline = String(headline || 'PLOT TWIST!').trim().toUpperCase();
   const baseFontSize = isLandscape
-    ? cleanHeadline.length > 14
-      ? 112
-      : cleanHeadline.length > 9
-        ? 138
-        : 168
-    : cleanHeadline.length > 14
+    ? cleanHeadline.length > 20
       ? 86
-      : cleanHeadline.length > 9
+      : cleanHeadline.length > 14
         ? 106
-        : 128;
+        : cleanHeadline.length > 9
+          ? 132
+          : 160
+    : cleanHeadline.length > 20
+      ? 68
+      : cleanHeadline.length > 14
+        ? 82
+        : cleanHeadline.length > 9
+          ? 102
+          : 124;
 
   const bgImgStyle: React.CSSProperties = {
     width: '100%',

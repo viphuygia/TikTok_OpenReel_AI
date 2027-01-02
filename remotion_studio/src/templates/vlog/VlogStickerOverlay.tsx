@@ -672,30 +672,37 @@ export const VlogStickerOverlay: React.FC<VlogStickerProps> = ({
     }
 
     if (frameKind === 'dual_collage') {
-      const cardW = isLandscape ? 250 : 240;
-      const imgH = isLandscape ? 260 : 250;
-      const posCss: React.CSSProperties = isLeftZone
-        ? { top: isLandscape ? '13%' : '15%', left: isLandscape ? '5%' : '4%' }
-        : { top: isLandscape ? '13%' : '15%', right: isLandscape ? '5%' : '4%' };
+      const cardW = isLandscape ? 245 : 215;
+      const imgH = isLandscape ? 255 : 225;
+      const gapPx = isLandscape ? 14 : 10;
+      const posCss: React.CSSProperties = !isLandscape
+        ? { top: '14%', left: '50%' }
+        : isLeftZone
+          ? { top: '13%', left: '4%' }
+          : { top: '13%', right: '4%' };
+      const baseTransform = !isLandscape
+        ? `translateX(calc(-50% + ${enterX}px)) translateY(${floatY}px) scale(${0.86 + 0.14 * toss})`
+        : `translateX(${enterX}px) translateY(${floatY}px) scale(${0.84 + 0.16 * toss})`;
       return (
         <AbsoluteFill style={{ backgroundColor: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>
           <div style={{
-            position: 'absolute', ...posCss, width: cardW + (cleanPhoto2 ? 125 : 0), height: imgH + 92,
-            transform: `translateX(${enterX}px) translateY(${floatY}px) scale(${0.84 + 0.16 * toss})`,
+            position: 'absolute', ...posCss,
+            display: 'flex', alignItems: 'flex-start', gap: gapPx,
+            transform: baseTransform,
             opacity: Math.min(1, enter) * exit, fontFamily: "'Be Vietnam Pro', sans-serif",
           }}>
-            <div style={{ position: 'absolute', top: 0, left: 0, width: cardW, padding: '8px 8px 22px 8px', background: '#FFFFFF', borderRadius: 6, boxShadow: '0 20px 42px rgba(0,0,0,0.58)', transform: 'rotate(-6deg)' }}>
+            <div style={{ width: cardW, padding: '8px 8px 18px 8px', background: '#FFFFFF', borderRadius: 6, boxShadow: '0 18px 38px rgba(0,0,0,0.48)', transform: 'rotate(-3deg)', flexShrink: 0 }}>
               <div style={{ width: '100%', height: imgH, overflow: 'hidden', borderRadius: 3, background: '#0F172A' }}>
                 <Img src={staticFile(cleanPhoto)} style={photoImgStyle} />
               </div>
-              <div style={{ marginTop: 6, fontWeight: 900, fontSize: 12, color: '#0F172A', textAlign: 'center' }}>{captionText ? captionText.slice(0, 22) : 'LÚC ĐẦU'}</div>
+              <div style={{ marginTop: 6, fontWeight: 900, fontSize: 12, color: '#0F172A', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{captionText ? captionText.slice(0, 24) : 'LÚC ĐẦU'}</div>
             </div>
             {cleanPhoto2 ? (
-              <div style={{ position: 'absolute', top: 34, left: 118, width: cardW, padding: '8px 8px 22px 8px', background: '#FFFFFF', borderRadius: 6, boxShadow: '0 22px 46px rgba(0,0,0,0.65)', transform: 'rotate(7deg)' }}>
+              <div style={{ width: cardW, marginTop: isLandscape ? 14 : 10, padding: '8px 8px 18px 8px', background: '#FFFFFF', borderRadius: 6, boxShadow: '0 20px 42px rgba(0,0,0,0.52)', transform: 'rotate(3deg)', flexShrink: 0 }}>
                 <div style={{ width: '100%', height: imgH, overflow: 'hidden', borderRadius: 3, background: '#0F172A' }}>
                   <Img src={staticFile(cleanPhoto2)} style={photoImgStyle} />
                 </div>
-                <div style={{ marginTop: 6, fontWeight: 900, fontSize: 12, color: '#DC2626', textAlign: 'center' }}>VỀ SAU</div>
+                <div style={{ marginTop: 6, fontWeight: 900, fontSize: 12, color: '#DC2626', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>VỀ SAU</div>
               </div>
             ) : null}
           </div>

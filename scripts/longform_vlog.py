@@ -5328,7 +5328,7 @@ def generate_longform_chapter_script(
     )
     if flexible_v3:
         tight_budget_eff = bool(vp_prof.get("tight_pacing")) or eff_pacing in ("nonstop", "turbo")
-        eff_budget_wps = 5.35 if tight_budget_eff else words_per_sec
+        eff_budget_wps = 4.65 if tight_budget_eff else words_per_sec
         budgets = flexible_budget(plan, eff_pacing, protected, tight_budget_eff, eff_budget_wps)
         low, high = flexible_target(eff_pacing)
         pacing_prompt_rule = f"- Nhịp {eff_pacing}. Tham khảo {low}–{high}% lời dẫn trên toàn video.\n"
@@ -12166,6 +12166,7 @@ def render_vlog_remotion_overlays(
     _lower_thirds_rendered = 0
     _kinetic_quotes_rendered = 0
     _ae_blocked: list[tuple[float, float]] = [(a - 0.30, b + 0.30) for a, b in (locals().get("_pc_reserved") or [])]
+    _ae_overlay_events: list[dict[str, Any]] = []
     _used_ae_sources: set[str] = set()
     _ov_mode_ae = str((plan or {}).get("overview_mode") or "").strip().lower()
     _want_ae_intro = (_ov_mode_ae == "ae_hook_intro")
@@ -12358,9 +12359,12 @@ def render_vlog_remotion_overlays(
                         _typo_windows = [(0.10, 0.34, 0.20), (0.36, 0.62, 0.49), (0.64, 0.90, 0.76)]
                     else:
                         _typo_windows = [(0.14, 0.44, 0.24), (0.48, 0.84, 0.62)]
-                    # Prefer non-center safe presets first so consecutive kinetic titles jump dynamically
-                    _non_center_pos = ["upper_right", "mid_left", "upper_left", "mid_right", "top_center"]
-                    _rand_typo.shuffle(_non_center_pos)
+                    # Prefer clean centered/top safe presets on 16:9 so typo never drifts into dark sidebars
+                    if str(aspect_ratio or "").strip() == "16:9":
+                        _non_center_pos = ["top_center", "upper_right", "upper_left"]
+                    else:
+                        _non_center_pos = ["upper_right", "mid_left", "upper_left", "mid_right", "top_center"]
+                        _rand_typo.shuffle(_non_center_pos)
                     _typo_positions = _non_center_pos + ["center"]
                     _scored_caps: list[tuple[float, float, float, str]] = []
                     for _cs in caption_sentences:
@@ -12423,7 +12427,7 @@ def render_vlog_remotion_overlays(
                                 if _stx in _used_typo_texts:
                                     continue
                                 _t_dist = abs((_s0 + _s1) * 0.5 - (_picked_t + _t_dur * 0.5))
-                                if _t_dist <= 4.0 and _t_dist < _best_sd:
+                                if _t_dist <= 1.4 and _t_dist < _best_sd:
                                     _best_sd = _t_dist
                                     _best_sent = _stx
                         if not _best_sent:
@@ -12433,7 +12437,7 @@ def render_vlog_remotion_overlays(
                         _var_t = _typo_variants[_ti % len(_typo_variants)]
                         if _var_t == "stacked_script":
                             _cut = min(4, max(2, len(_tw) - 2))
-                            _top_t = " ".join(_tw[:_cut])
+                            _top_t = _ae_fx.smart_vi_headline(" ".join(_tw[:_cut]), max_words=4, max_chars=28, fallback=" ".join(_tw[:_cut]).upper()) if _ae_fx else " ".join(_tw[:_cut])
                             _scr_w = " ".join(_tw[_cut:min(_cut + 2, len(_tw))]) or _tw[-1]
                             _bot_l = ""
                         elif _var_t == "script_editorial":
@@ -12441,7 +12445,7 @@ def render_vlog_remotion_overlays(
                             _top_t = _scr_w
                             _bot_l = " ".join(_tw[2:9])
                         else:
-                            _top_t = " ".join(_tw[:3])
+                            _top_t = _ae_fx.smart_vi_headline(_best_sent, max_words=5, max_chars=30, fallback=_best_sent) if _ae_fx else " ".join(_tw[:4])
                             _scr_w = _top_t
                             _bot_l = ""
                         _b_len = len(overlays)
@@ -12449,15 +12453,15 @@ def render_vlog_remotion_overlays(
                         _render_one(
                             "VlogAeTypoKineticSub",
                             {
-                                "topText": _top_t[:28],
-                                "scriptWord": _scr_w[:20],
-                                "bottomLine": _bot_l[:44],
+                                "topText": _top_t[:32],
+                                "scriptWord": _scr_w[:32],
+                                "bottomLine": _bot_l[:48],
                                 "variant": _var_t,
                                 "positionPreset": _pos_preset,
                                 "accentColor": accent_color or "#FACC15",
                                 "durationSec": _t_dur,
                                 "width": ov_w, "height": ov_h,
-                                "aspectRatio": aspect_ratio, "ui_v": 3,
+                                "aspectRatio": aspect_ratio, "ui_v": 4,
                             },
                             f"ae_typo_v2_{_typo_subs_rendered + 1:02d}.webm", _picked_t, _t_dur,
                         )
@@ -12465,6 +12469,14 @@ def render_vlog_remotion_overlays(
                             _typo_subs_rendered += 1
                             _ae_blocked.append((_picked_t, _picked_t + _t_dur))
                             _special_blocked.append((_picked_t, _picked_t + _t_dur))
+                            _ae_overlay_events.append({
+                                "kind": "typo",
+                                "start_sec": round(_picked_t, 2),
+                                "end_sec": round(_picked_t + _t_dur, 2),
+                                "mid_sec": round(_picked_t + _t_dur * 0.5, 2),
+                                "headline": str(_scr_w or _top_t)[:40],
+                                "source_portrait": False,
+                            })
             except Exception as _ae_typo_exc:
                 print(f"[AE Motion v94 WARN:typo_v2] {_ae_typo_exc}", flush=True)
 
@@ -12504,15 +12516,9 @@ def render_vlog_remotion_overlays(
                                 best_txt = tx_c
                         if not best_txt:
                             return fallback_lbl
-                        clean = re.sub(r"[^\w\sÀ-ỹ!?]", " ", best_txt, flags=re.UNICODE)
-                        words_c = [w for w in clean.split() if w]
-                        if len(words_c) < 2:
-                            return fallback_lbl
-                        picked = " ".join(words_c[:4]).upper()
-                        while len(picked) > 22 and len(words_c) > 2:
-                            words_c.pop()
-                            picked = " ".join(words_c).upper()
-                        return picked[:22].strip() or fallback_lbl
+                        if _ae_fx is not None:
+                            return _ae_fx.smart_vi_headline(best_txt, max_words=4, max_chars=24, fallback=fallback_lbl)
+                        return fallback_lbl
 
                     for _i3d in range(_3d_max):
                         _m3d_id, _m3d_lbl, _m3d_sub = _3d_pool[_i3d % len(_3d_pool)]
@@ -12597,7 +12603,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 10,
+                            "ui_v": 11,
                         },
                         f"ae_popout_{_popouts_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -12605,6 +12611,11 @@ def render_vlog_remotion_overlays(
                         _popouts_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _ae_overlay_events.append({
+                            "kind": "popout", "start_sec": round(_pt_t, 2), "end_sec": round(_pt_t + _pt_dur, 2),
+                            "mid_sec": round(_pt_t + _pt_dur * 0.5, 2), "headline": str(_pp.get("headline") or "PLOT TWIST!"),
+                            "source_portrait": bool(_src_aspect_ae and _src_aspect_ae < 0.95),
+                        })
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 elif _slot_kind == "mag_cover":
@@ -12620,7 +12631,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 4,
+                            "ui_v": 5,
                         },
                         f"ae_mag_cover_{_mag_covers_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -12628,6 +12639,11 @@ def render_vlog_remotion_overlays(
                         _mag_covers_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _ae_overlay_events.append({
+                            "kind": "mag_cover", "start_sec": round(_pt_t, 2), "end_sec": round(_pt_t + _pt_dur, 2),
+                            "mid_sec": round(_pt_t + _pt_dur * 0.5, 2), "headline": str(_pp.get("headline") or "ICONIC"),
+                            "source_portrait": bool(_src_aspect_ae and _src_aspect_ae < 0.95),
+                        })
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 elif _slot_kind == "polaroid_scatter":
@@ -12644,7 +12660,7 @@ def render_vlog_remotion_overlays(
                             "sourceAspect": _src_aspect_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 1,
+                            "ui_v": 2,
                         },
                         f"ae_polaroid_{_polaroid_scatters_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -12652,6 +12668,11 @@ def render_vlog_remotion_overlays(
                         _polaroid_scatters_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _ae_overlay_events.append({
+                            "kind": "polaroid_scatter", "start_sec": round(_pt_t, 2), "end_sec": round(_pt_t + _pt_dur, 2),
+                            "mid_sec": round(_pt_t + _pt_dur * 0.5, 2), "headline": str(_pp.get("headline") or "KỶ NIỆM ĐẮT!"),
+                            "source_portrait": bool(_src_aspect_ae and _src_aspect_ae < 0.95),
+                        })
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 elif _slot_kind == "ripped_paper":
@@ -12753,7 +12774,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 3,
+                            "ui_v": 4,
                         },
                         f"ae_film_freeze_{_film_freezes_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -12761,6 +12782,11 @@ def render_vlog_remotion_overlays(
                         _film_freezes_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _ae_overlay_events.append({
+                            "kind": "film_freeze", "start_sec": round(_pt_t, 2), "end_sec": round(_pt_t + _pt_dur, 2),
+                            "mid_sec": round(_pt_t + _pt_dur * 0.5, 2), "headline": str(_pp.get("headline") or "HIGHLIGHT!"),
+                            "source_portrait": bool(_src_aspect_ae and _src_aspect_ae < 0.95),
+                        })
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 else:
@@ -12811,11 +12837,24 @@ def render_vlog_remotion_overlays(
                         continue
                     if any(_ft_st < b_en + 0.3 and _ft_st + _ft_dur > b_st - 0.3 for b_st, b_en in _ae_blocked):
                         continue
+                    _pl_cfg_ae = (plan or {}).get("portrait_landscape_layout") if isinstance((plan or {}).get("portrait_landscape_layout"), dict) else {}
+                    _pl_mode_eff = str((_pl_cfg_ae.get("overrides") or {}).get(str(_fcl.get("source") or "")) or _pl_cfg_ae.get("mode") or "fit")
+                    _fcl_is_portrait = False
+                    try:
+                        _fp_b = find_binary("ffprobe")
+                        _fcl_p = Path(str(_fcl["abs_path"]))
+                        if _fp_b and _fcl_p.is_file():
+                            _st_f = _fcl_p.stat()
+                            _fcl_is_portrait = bool(_portrait_display_source(_fp_b, _fcl_p, _st_f.st_mtime_ns, _st_f.st_size))
+                    except Exception:
+                        _fcl_is_portrait = False
                     _track_pts = _ae_fx.track_face_callout_keyframes(
                         str(_fcl["abs_path"]), float(_fcl.get("start") or 0.0) + 0.15, _ft_dur,
+                        target_w=ov_w, target_h=ov_h, layout_mode=_pl_mode_eff,
                     )
                     if not _track_pts:
                         continue
+                    _xs = [float(p.get("x") or 50.0) for p in _track_pts]
                     _b_len = len(overlays)
                     _ft_total = _spotlights_rendered + _face_callouts_rendered
                     _want_spot = (_ft_total % 2 == 0 and _spotlights_rendered < 2) or _face_callouts_rendered >= 2
@@ -12831,7 +12870,7 @@ def render_vlog_remotion_overlays(
                                 "accentColor": accent_color,
                                 "durationSec": _sp_d,
                                 "width": ov_w, "height": ov_h,
-                                "aspectRatio": aspect_ratio, "ui_v": 1,
+                                "aspectRatio": aspect_ratio, "ui_v": 2,
                             },
                             f"ae_spotlight_{_spotlights_rendered + 1:02d}.webm", _ft_st, _sp_d,
                         )
@@ -12839,6 +12878,12 @@ def render_vlog_remotion_overlays(
                             _spotlights_rendered += 1
                             _ae_blocked.append((_ft_st, _ft_st + _sp_d))
                             _special_blocked.append((_ft_st, _ft_st + _sp_d))
+                            _ae_overlay_events.append({
+                                "kind": "spotlight", "start_sec": round(_ft_st, 2), "end_sec": round(_ft_st + _sp_d, 2),
+                                "mid_sec": round(_ft_st + _sp_d * 0.5, 2), "headline": _sl_lbl,
+                                "track_x_range": [round(min(_xs), 2), round(max(_xs), 2)],
+                                "source_portrait": _fcl_is_portrait,
+                            })
                     else:
                         _fc_lbl, _fc_sub = _fc_labels[_face_callouts_rendered % len(_fc_labels)]
                         _render_one(
@@ -12851,7 +12896,7 @@ def render_vlog_remotion_overlays(
                                 "targetX": _track_pts[0]["x"], "targetY": _track_pts[0]["y"],
                                 "showArrow": True, "accentColor": accent_color,
                                 "durationSec": _ft_dur, "width": ov_w, "height": ov_h,
-                                "aspectRatio": aspect_ratio, "ui_v": 21,
+                                "aspectRatio": aspect_ratio, "ui_v": 22,
                             },
                             f"ae_face_callout_{_face_callouts_rendered + 1:02d}.webm", _ft_st, _ft_dur,
                         )
@@ -12859,6 +12904,12 @@ def render_vlog_remotion_overlays(
                             _face_callouts_rendered += 1
                             _ae_blocked.append((_ft_st, _ft_st + _ft_dur))
                             _special_blocked.append((_ft_st, _ft_st + _ft_dur))
+                            _ae_overlay_events.append({
+                                "kind": "face_callout", "start_sec": round(_ft_st, 2), "end_sec": round(_ft_st + _ft_dur, 2),
+                                "mid_sec": round(_ft_st + _ft_dur * 0.5, 2), "headline": _fc_lbl,
+                                "track_x_range": [round(min(_xs), 2), round(max(_xs), 2)],
+                                "source_portrait": _fcl_is_portrait,
+                            })
         except Exception as _ae_ft_exc:
             print(f"[AE Motion v77 WARN:face_track] {_ae_ft_exc}", flush=True)
 
@@ -12892,7 +12943,7 @@ def render_vlog_remotion_overlays(
                                 "accentColor": accent_color,
                                 "durationSec": _fcmp_dur,
                                 "width": ov_w, "height": ov_h,
-                                "aspectRatio": aspect_ratio, "ui_v": 1,
+                                "aspectRatio": aspect_ratio, "ui_v": 2,
                             },
                             "ae_flash_compare_01.webm", _fcmp_t, _fcmp_dur,
                         )
@@ -13257,7 +13308,7 @@ def render_vlog_remotion_overlays(
                         "position": _pc_pos, "variant": "photo_polaroid",
                         "targetX": 50.0, "targetY": 24.0, "showArrow": False,
                         "accentColor": accent_color, "durationSec": _pc_dur,
-                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 14,
+                        "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio, "ui_v": 15,
                     },
                     f"photo_card_{_pi + 1:02d}.webm", _pc_t, _pc_dur,
                 )
@@ -13265,6 +13316,12 @@ def render_vlog_remotion_overlays(
                     _photo_cards_rendered += 1
                     _photo_card_windows.append((_pc_t, _pc_t + _pc_dur))
                     _special_blocked.append((_pc_t, _pc_t + _pc_dur))
+                    if _frame_k == "dual_collage":
+                        _ae_overlay_events.append({
+                            "kind": "dual_collage", "start_sec": round(_pc_t, 2), "end_sec": round(_pc_t + _pc_dur, 2),
+                            "mid_sec": round(_pc_t + _pc_dur * 0.5, 2), "headline": _pc_cap,
+                            "source_portrait": bool(_pc_aspect and _pc_aspect < 0.95),
+                        })
             except Exception:
                 pass
 
@@ -13280,6 +13337,7 @@ def render_vlog_remotion_overlays(
             "spotlights_rendered": _spotlights_rendered,
             "face_callouts_rendered": _face_callouts_rendered,
             "kinetic_quotes_rendered": _kinetic_quotes_rendered,
+            "ae_overlay_events": _ae_overlay_events,
         })
 
     # 4. Speaker stickers independent of scene sticker density (only gated by speaker_badge_style != "off").
@@ -16215,7 +16273,8 @@ def render_longform_ffmpeg_vlog(
             _typo_mute_wins = [
                 (float(ov.get("start_sec") or 0.0), float(ov.get("start_sec") or 0.0) + float(ov.get("duration_sec") or 0.0))
                 for ov in valid_overlays
-                if "ae_typo_v2_" in str(ov.get("path") or "") and float(ov.get("duration_sec") or 0.0) > 0.1
+                if any(k in str(ov.get("path") or "") for k in ("ae_typo_v2_", "ae_mag_cover_", "ae_popout_", "ae_film_freeze_"))
+                and float(ov.get("duration_sec") or 0.0) > 0.1
             ]
             srt_to_ass_file(
                 srt_path,

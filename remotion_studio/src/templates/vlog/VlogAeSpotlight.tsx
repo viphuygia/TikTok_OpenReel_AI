@@ -50,8 +50,8 @@ export const VlogAeSpotlight: React.FC<VlogAeSpotlightProps> = ({
   }
 
   // Offset slightly downward from forehead anchor to center spotlight over the face
-  const cx = (Math.max(16, Math.min(84, ax)) / 100) * width;
-  const cy = (Math.max(18, Math.min(76, ay + 6)) / 100) * height;
+  const cx = (Math.max(12, Math.min(88, ax)) / 100) * width;
+  const cy = (Math.max(16, Math.min(76, ay + 6)) / 100) * height;
 
   const enter = spring({ frame, fps, config: { damping: 12, stiffness: 210, mass: 0.72 } });
   const exitStart = Math.max(4, durationInFrames - 10);
@@ -70,15 +70,15 @@ export const VlogAeSpotlight: React.FC<VlogAeSpotlightProps> = ({
   const by = Math.max(isLandscape ? 92 : 148, Math.min(height - (isLandscape ? 185 : 320), cy - 36));
 
   return (
-    <AbsoluteFill style={{ opacity: masterOpacity, pointerEvents: 'none', overflow: 'hidden' }}>
-      {/* Soft radial spotlight vignette dimming surroundings around tracked face */}
+    <AbsoluteFill style={{ opacity: masterOpacity, pointerEvents: 'none', overflow: 'hidden', backgroundColor: 'transparent' }}>
+      {/* Soft localized accent halo glow ONLY around the tracked face — ZERO dark dimming veil */}
       <AbsoluteFill
         style={{
-          background: `radial-gradient(circle ${Math.round(ringR * 1.48)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px, transparent 0%, transparent 56%, rgba(4, 7, 15, 0.44) 100%)`,
+          background: `radial-gradient(circle ${Math.round(ringR * 1.25)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px, ${accentColor}16 0%, ${accentColor}08 55%, transparent 100%)`,
         }}
       />
 
-      {/* Rotating HUD dual-ring scanner */}
+      {/* Rotating HUD dual-ring scanner + 4 corner focus brackets */}
       <svg width={width} height={height} style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
         <g transform={`translate(${cx.toFixed(1)} ${cy.toFixed(1)}) scale(${(enter * pulseScale).toFixed(3)})`}>
           <circle
@@ -93,11 +93,16 @@ export const VlogAeSpotlight: React.FC<VlogAeSpotlightProps> = ({
           <circle
             r={ringR - 14}
             fill="none"
-            stroke="rgba(255,255,255,0.88)"
+            stroke="rgba(255,255,255,0.92)"
             strokeWidth={2.2}
             strokeDasharray="8 10"
             transform={`rotate(${(-rotDeg * 1.4).toFixed(1)})`}
           />
+          {/* Corner focus brackets */}
+          <path d={`M ${-ringR - 14} ${-ringR + 10} L ${-ringR - 14} ${-ringR - 14} L ${-ringR + 10} ${-ringR - 14}`} fill="none" stroke={accentColor} strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={`M ${ringR - 10} ${-ringR - 14} L ${ringR + 14} ${-ringR - 14} L ${ringR + 14} ${-ringR + 10}`} fill="none" stroke={accentColor} strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={`M ${-ringR - 14} ${ringR - 10} L ${-ringR - 14} ${ringR + 14} L ${-ringR + 10} ${ringR + 14}`} fill="none" stroke={accentColor} strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={`M ${ringR - 10} ${ringR + 14} L ${ringR + 14} ${ringR + 14} L ${ringR + 14} ${ringR - 10}`} fill="none" stroke={accentColor} strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" />
           {/* Crosshair ticks */}
           <line x1={-ringR - 16} y1={0} x2={-ringR + 6} y2={0} stroke={accentColor} strokeWidth={4} strokeLinecap="round" />
           <line x1={ringR - 6} y1={0} x2={ringR + 16} y2={0} stroke={accentColor} strokeWidth={4} strokeLinecap="round" />
@@ -129,8 +134,8 @@ export const VlogAeSpotlight: React.FC<VlogAeSpotlightProps> = ({
           gap: 10,
           padding: isLandscape ? '10px 18px' : '9px 16px',
           borderRadius: 16,
-          backgroundColor: 'rgba(10, 14, 24, 0.90)',
-          border: `2.5px solid ${accentColor}`,
+          backgroundColor: 'rgba(10, 14, 24, 0.84)',
+          border: `2px solid ${accentColor}`,
           boxShadow: `0 12px 30px rgba(0,0,0,0.58), 0 0 22px ${accentColor}44`,
         }}
       >
