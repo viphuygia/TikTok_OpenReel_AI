@@ -11590,6 +11590,142 @@ def _snapshot_dir_for_output(ws_dir: Path, output_name: str) -> Path:
     return ws_dir / "_render_snapshots" / stem
 
 
+def _resume_ov_dir_matches_aspect(ov_dir: Path, aspect_ratio: str) -> bool:
+    """Return True only when cached Remotion *_props.json files confirm matching orientation."""
+    want_portrait = str(aspect_ratio or "16:9").strip() != "16:9"
+    try:
+        props_files = sorted(ov_dir.glob("*_props.json"))[:8]
+    except OSError:
+        return False
+    for pf in props_files:
+        try:
+            d = json.loads(pf.read_text(encoding="utf-8-sig"))
+        except Exception:
+            continue
+        if not isinstance(d, dict):
+            continue
+        if isinstance(d.get("isPortrait"), bool):
+            return d["isPortrait"] is want_portrait
+        ar_val = str(d.get("aspectRatio") or "").strip()
+        if ar_val in ("9:16", "16:9"):
+            return (ar_val != "16:9") is want_portrait
+    return False
+
+
+def _remove_snapshot_heavy_caches(snap_dir: Path) -> int:
+    """Delete heavy rebuildable caches inside a snapshot dir while keeping JSON/WAV/SRT intact."""
+    freed = 0
+    for fn in ("base_video.mp4", "main_clean.mp4"):
+        fp = snap_dir / fn
+        if fp.is_file():
+            try:
+                freed += int(fp.stat().st_size)
+            except OSError:
+                pass
+            fp.unlink(missing_ok=True)
+    ov_c = snap_dir / "overlays_cache"
+    if ov_c.is_dir():
+        for f in ov_c.rglob("*"):
+            if f.is_file():
+                try:
+                    freed += int(f.stat().st_size)
+                except OSError:
+                    pass
+        shutil.rmtree(ov_c, ignore_errors=True)
+    return freed
+
+
+def _prune_snapshot_heavy_caches(
+    ws_dir: Path,
+    *,
+    keep_slots: int = 6,
+    protect_stems: set[str] | None = None,
+    orphan_grace_sec: float = 600.0,
+) -> dict[str, int]:
+    """Prune orphan heavy caches first, then retain newest 1 per (vibe, aspect_ratio) plus newest keep_slots."""
+    snaps_root = ws_dir / "_render_snapshots"
+    stats = {"orphans_pruned": 0, "slots_pruned": 0, "kept": 0, "freed_bytes": 0}
+    if not snaps_root.is_dir():
+        return stats
+    protected = {str(s).strip() for s in (protect_stems or set()) if str(s).strip()}
+    out_dir = ws_dir.parent / "05_output"
+    has_out_dir = out_dir.is_dir()
+    live_stems = (
+        {p.stem for p in out_dir.glob("*.mp4") if p.is_file()}
+        if has_out_dir
+        else set()
+    )
+    now_ts = time.time()
+    live_candidates: list[tuple[float, Path, tuple[str, str]]] = []
+
+    for sd in snaps_root.iterdir():
+        if not sd.is_dir():
+            continue
+        has_heavy = (
+            (sd / "base_video.mp4").is_file()
+            or (sd / "main_clean.mp4").is_file()
+            or (sd / "overlays_cache").is_dir()
+        )
+        if not has_heavy:
+            continue
+        if sd.name in protected:
+            stats["kept"] += 1
+            continue
+        has_plan = (sd / "plan.json").is_file()
+        is_orphan = (not has_plan) or (has_out_dir and sd.name not in live_stems)
+        try:
+            latest_m = max(
+                [p.stat().st_mtime for p in (sd / "base_video.mp4", sd / "main_clean.mp4", sd / "overlays_cache") if p.exists()]
+                or [sd.stat().st_mtime]
+            )
+        except OSError:
+            latest_m = 0.0
+        if is_orphan:
+            grace = 60.0 if not has_plan else orphan_grace_sec
+            if (now_ts - latest_m) >= grace:
+                stats["freed_bytes"] += _remove_snapshot_heavy_caches(sd)
+                stats["orphans_pruned"] += 1
+            else:
+                stats["kept"] += 1
+            continue
+        vibe_key = ""
+        ar_key = ""
+        spec_p = sd / "render_spec.json"
+        if spec_p.is_file():
+            try:
+                sp = json.loads(spec_p.read_text(encoding="utf-8-sig"))
+                if isinstance(sp, dict):
+                    vibe_key = str(sp.get("content_vibe") or "").strip().lower()
+                    ar_key = str(sp.get("aspect_ratio") or "").strip().lower()
+            except Exception:
+                pass
+        live_candidates.append((latest_m, sd, (vibe_key, ar_key)))
+
+    # Sort newest first among live snapshots
+    live_candidates.sort(key=lambda it: it[0], reverse=True)
+    keep_names: set[str] = set(protected)
+    seen_combos: set[tuple[str, str]] = set()
+    # 1) Keep newest 1 for each unique (content_vibe, aspect_ratio) combo
+    for _, sd, combo in live_candidates:
+        if combo not in seen_combos and (combo[0] or combo[1]):
+            seen_combos.add(combo)
+            keep_names.add(sd.name)
+    # 2) Fill remaining newest snapshots up to max(keep_slots, len(keep_names))
+    target_keep = max(int(keep_slots or 0), 0)
+    for _, sd, _ in live_candidates:
+        if len(keep_names) >= target_keep:
+            break
+        keep_names.add(sd.name)
+
+    for _, sd, _ in live_candidates:
+        if sd.name in keep_names:
+            stats["kept"] += 1
+        else:
+            stats["freed_bytes"] += _remove_snapshot_heavy_caches(sd)
+            stats["slots_pruned"] += 1
+    return stats
+
+
 def _save_longform_render_snapshot(
     ws_dir: Path,
     output_name: str,
@@ -11603,6 +11739,7 @@ def _save_longform_render_snapshot(
     bgm_path: Path | None = None,
     overlays_cache_dir: Path | None = None,
     overlays_list: list[dict[str, Any]] | None = None,
+    max_heavy_snapshots: int = 6,
 ) -> Path | None:
     try:
         snap_dir = _snapshot_dir_for_output(ws_dir, output_name)
@@ -11699,24 +11836,13 @@ def _save_longform_render_snapshot(
                     )
             except Exception:
                 pass
-        # Keep at most 3 newest base_video.mp4 / main_clean.mp4 / overlays_cache per project to save disk space
+        # Smart retention: purge orphan heavy caches first, keep newest 1 per (vibe, aspect) + newest slots
         try:
-            snaps_root = ws_dir / "_render_snapshots"
-            for pat_name in ("base_video.mp4", "main_clean.mp4"):
-                old_files = sorted(
-                    [p for p in snaps_root.glob(f"*/{pat_name}") if p.is_file()],
-                    key=lambda p: p.stat().st_mtime,
-                    reverse=True,
-                )
-                for old_f in old_files[3:]:
-                    old_f.unlink(missing_ok=True)
-            old_ov_dirs = sorted(
-                [p for p in snaps_root.glob("*/overlays_cache") if p.is_dir()],
-                key=lambda p: p.stat().st_mtime,
-                reverse=True,
+            _prune_snapshot_heavy_caches(
+                ws_dir,
+                keep_slots=max_heavy_snapshots,
+                protect_stems={snap_dir.name},
             )
-            for old_d in old_ov_dirs[3:]:
-                shutil.rmtree(old_d, ignore_errors=True)
         except Exception:
             pass
         return snap_dir
@@ -21304,8 +21430,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         if not snap or not isinstance(snap.get("plan"), dict):
             raise HTTPException(status_code=400, detail="Video này chưa có snapshot plan.json để đổi cảnh nhanh.")
         rb_base = snap.get("base_video")
-        if not rb_base or not Path(rb_base).is_file():
-            raise HTTPException(status_code=400, detail="Video này không còn base_video.mp4 trong snapshot (hệ thống chỉ giữ 3 bản mới nhất).")
+        rb_base_path: Path | None = Path(rb_base) if (rb_base and Path(rb_base).is_file()) else None
         raw_edits = payload.get("edits")
         if not isinstance(raw_edits, list) or not raw_edits:
             raise HTTPException(status_code=400, detail="Chưa có cảnh nào được chọn đổi hoặc xóa.")
@@ -21390,7 +21515,10 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     key=lambda p: p.stat().st_mtime,
                     reverse=True,
                 )
-                _seed_ov_src = _resume_ov_cands[0] if _resume_ov_cands else None
+                _seed_ov_src = next(
+                    (cand for cand in _resume_ov_cands if _resume_ov_dir_matches_aspect(cand, cur_ar_sw)),
+                    None,
+                )
             if _seed_ov_src and Path(_seed_ov_src).is_dir():
                 for _sf in Path(_seed_ov_src).iterdir():
                     if not _sf.is_file():
@@ -21420,12 +21548,32 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                         _built_ae_list.append({**_me, "path": _mfp})
                 if _built_ae_list:
                     reuse_ae_sw = _built_ae_list
+            _sw_mode_lbl = "vá nhanh" if rb_base_path is not None else "dựng lại nền · giữ 100% giọng đọc"
             _update_pipeline(
                 running=None,
+                current_step=4,
                 percent=35,
-                message=f"✂️ Đang vá {len(patch_indices)} cảnh & tái dùng overlay...",
-                log_line=f"[Đổi cảnh] Vá {len(patch_indices)} cảnh (tái dùng {len(reuse_ae_sw or [])} mục cache overlay, invalidated={len(invalidated_windows_sw)}).",
+                message=f"✂️ Đang vá {len(patch_indices)} cảnh ({_sw_mode_lbl}) & tái dùng overlay...",
+                log_line=f"[Đổi cảnh] Vá {len(patch_indices)} cảnh (mode={'surgical' if rb_base_path else 'full_rebuild_0_rpd'}, tái dùng {len(reuse_ae_sw or [])} mục cache overlay, invalidated={len(invalidated_windows_sw)}).",
             )
+            def _on_sw_ov_prog(done_ov: int, tot_ov: int) -> None:
+                tot_ov = max(1, int(tot_ov or 1))
+                pct_ov = 35 + int(round((min(done_ov, tot_ov) / tot_ov) * 33))
+                _update_pipeline(
+                    running=None,
+                    current_step=4,
+                    percent=min(68, max(35, pct_ov)),
+                    message=f"✂️ Remotion overlay {done_ov}/{tot_ov} ({_sw_mode_lbl})...",
+                )
+            def _on_sw_ff_prog(done_sg: int, tot_sg: int) -> None:
+                tot_sg = max(1, int(tot_sg or 1))
+                pct_ff = 70 + int(round((min(done_sg, tot_sg) / tot_sg) * 24))
+                _update_pipeline(
+                    running=None,
+                    current_step=5,
+                    percent=min(94, max(70, pct_ff)),
+                    message=f"🎞️ FFmpeg ghép cảnh {done_sg}/{tot_sg}...",
+                )
             speaker_cues_sw = spec.get("audio_cues") if isinstance(spec.get("audio_cues"), dict) else {}
             speaker_style_sw = str(spec.get("speaker_badge_style") or "arrow_handdrawn")
             if spec.get("mute_voice") and speaker_style_sw in _lf.TURN_BASED_SPEAKER_BADGE_STYLES:
@@ -21461,11 +21609,14 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 photo_cards=eff_photo_cards_sw,
                 photo_cards_dir=ws_dir / "photo_cards",
                 cancel_event=PIPELINE_CANCEL_EVENT,
+                resource_cb=_report_pipeline_resources,
+                progress_cb=_on_sw_ov_prog,
                 reuse_ae_overlays=reuse_ae_sw,
                 invalidated_windows=invalidated_windows_sw or None,
             )
             _update_pipeline(
                 running=None,
+                current_step=5,
                 percent=70,
                 message=f"🎞️ Đang ghép hoàn thiện MP4 ({len(patch_indices)} cảnh đã đổi)...",
                 log_line=f"[Đổi cảnh] Đang ghép FFmpeg với {len(rebuilt_overlays_sw)} overlay.",
@@ -21495,8 +21646,10 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 clip_audio_mode=str(spec.get("clip_audio_mode") or ("auto_duck" if spec.get("keep_clip_audio") else "off")),
                 series_badge=str(spec.get("series_badge") or ""),
                 save_base_video_path=new_base_save_p,
-                reuse_base_video_path=Path(rb_base),
-                patch_segment_indices=patch_indices,
+                reuse_base_video_path=rb_base_path,
+                patch_segment_indices=(patch_indices if rb_base_path is not None else None),
+                progress_cb=_on_sw_ff_prog,
+                resource_cb=_report_pipeline_resources,
                 cancel_event=PIPELINE_CANCEL_EVENT,
             )
             if has_ins_sw and clean_sw is not None:
@@ -22997,6 +23150,12 @@ def _delete_single_output_file(p_root: Path, name: str) -> tuple[bool, int]:
                 pass
             cand_fp.unlink(missing_ok=True)
     _remove_render_history(p_root / "04_workspace", safe_name)
+    try:
+        snap_del_dir = _snapshot_dir_for_output(p_root / "04_workspace", safe_name)
+        if snap_del_dir.is_dir():
+            freed += _remove_snapshot_heavy_caches(snap_del_dir)
+    except Exception:
+        pass
     return True, freed
 
 

@@ -1,6 +1,18 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & AE Suite 15 (`v119.0`–`v120.2` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & AE Suite 15 (`v119.0`–`v120.3` · 02/01/2027)
+
+- **`v120.3` (Zero-Loss Multi-Vibe `swap_segments`, Quản lý Snapshot thông minh, Tiến độ thật từng overlay & Dọn thẻ Active Job):**
+  - **Tiến độ thật từng overlay (`scripts/longform_vlog.py`):** thêm `progress_cb` vào `render_vlog_remotion_overlays()` kèm watcher thread daemon gọn trong `_render_remotion_batch()` (tự join sạch ở `finally`) và báo tiến độ fallback `_render_one_immediate`.
+  - **Zero-Loss Fallback & Smart Snapshot Retention (`scripts/webapp/app.py`):**
+    - Bỏ chặn `HTTP 400` khi thiếu `base_video.mp4` trong `swap_segments`: còn `base_video.mp4` → vá nhanh (*Surgical Splice*); đã dọn vì render nhiều Vibe → tự dựng lại từ `patched_plan` + `02_video_tho/` và **giữ nguyên 100% giọng đọc, phụ đề, cấu hình (0 RPD)**.
+    - Thêm `_prune_snapshot_heavy_caches()` (thay rule cắt cứng 3 file cũ): ưu tiên dọn file nặng (`base_video.mp4`, `main_clean.mp4`, `overlays_cache/`) ở **snapshot mồ côi** (không còn MP4 trong `05_output/` hoặc thiếu `plan.json`), sau đó **luôn giữ bản mới nhất cho mỗi cặp `(content_vibe, aspect_ratio)`** cộng thêm các slot mới nhất (mặc định `6`, giữ nguyên toàn bộ JSON/WAV/SRT nhẹ); `_delete_single_output_file()` tự dọn kèm heavy cache của video đã xóa.
+    - Thêm `_resume_ov_dir_matches_aspect()` lọc fallback `_render_resume_cache/ov_*` đúng hướng `16:9` / `9:16`.
+    - Nối đủ `progress_cb` (`35% → 68%` Remotion, `70% → 94%` FFmpeg), `resource_cb` và cập nhật `current_step=4/5` trong `swap_segments`.
+  - **Giao diện (`scripts/webapp/static/index.html`):**
+    - Mở khóa nút áp dụng Đổi/Xóa cảnh cho mọi video có `plan.json` (đổi cảnh báo chặn sang ghi chú thông tin dựng lại nền 0 RPD khi `has_base_video=false`).
+    - Dọn nhãn thẻ **Active Job** & `resourceLine` khi đang chạy `is_fast_tweak` (hiển thị `✂️ Đổi/Xóa N cảnh · Giữ 100% giọng đọc (0 RPD)` thay vì `🎬 Dài · Mục tiêu 2p` / `AI · Antigravity...`).
+  - **Kiểm chứng:** `INLINE_SCRIPTS_OK: 3`; `142/142` `test_pipeline_smoke.py` OK (gồm 2 test mới `test_v1203_*`); vá tràn ngang `320×568` ở `#pipeline-status-text` & tên file dài `break-all`; Playwright 3 viewport (`1280×800`, `390×844`, `320×568`) **`0` lỗi, `0` trùng ID, `0px` tràn ngang**; server sống `PID 33332` (`:8000`/`:8443`). Job `91bb9d56` đã xuất hoàn tất `VLOG_120s_16x9_4K_comedy_1798883975_tweak_1798889824_afa8bc79.mp4` (`663.5 MB`, snapshot kèm `overlays_cache/` 107 file).
 
 - **`v120.2` (Sửa UX hàng đợi Đổi/Xóa cảnh, cắt phụ đề ASS theo giao cắt AE thật & tái dùng cache overlay khi vá cảnh):**
   - **Phụ đề ASS & AE Overlap (`scripts/longform_vlog.py`):**

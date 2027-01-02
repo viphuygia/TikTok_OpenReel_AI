@@ -3237,7 +3237,7 @@
             <button id="btn-new-project" type="button" onclick="createNewProject()" class="shrink-0 px-1.5 py-0.5 rounded bg-indigo-600/80 hover:bg-indigo-500 text-[10px] text-white font-semibold" title="Tạo thư mục Project mới giữ riêng Video Thô &amp; Output">+ Mới</button>
           </div>
         </div>
-        <span id="pipeline-status-text" class="text-[11px] text-zinc-400">Sẵn sàng</span>
+        <span id="pipeline-status-text" class="text-[11px] text-zinc-400 min-w-0 break-words [overflow-wrap:anywhere]">Sẵn sàng</span>
       </div>
 
       <!-- Collapsible Live 5-Step Progress Stepper (scrollable!) -->
@@ -11284,7 +11284,7 @@
             return `<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${cls}">
               <div class="min-w-0 flex-1 break-words">
                 <span class="font-semibold">${prefix} · ${escapeHtml(it.label)}</span>
-                <span class="opacity-85"> · <span class="mono">${escapeHtml(it.targetName || it.projectId)}</span></span>
+                <span class="opacity-85"> · <span class="mono break-all">${escapeHtml(it.targetName || it.projectId)}</span></span>
                 <span class="opacity-75"> · ${it.overwrite ? 'Ghi đè bản gốc' : 'Xuất bản mới'} (bản gốc hiện tại chưa đổi)</span>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
@@ -11324,8 +11324,10 @@
         const currentMode = modes[state.resourceEffectiveMode];
         const currentStep = p.steps?.find(step => step.status === 'running') ||
           p.steps?.find(step => step.id === p.current_step);
-        const stage = currentStep?.label?.replace(/^Bước\s*\d+:\s*/, '').split(' (')[0] ||
-          (p.cancelling ? 'Đang dừng' : 'Đang xử lý');
+        const stage = (isFastTweakJobSummary(p.active_job) && !actual)
+          ? 'Hậu kỳ / Đổi cảnh nhanh (0 RPD)'
+          : (currentStep?.label?.replace(/^Bước\s*\d+:\s*/, '').split(' (')[0] ||
+            (p.cancelling ? 'Đang dừng' : 'Đang xử lý'));
         const detail = actual ? [
           actual.stage,
           actual.mode ? 'Giới hạn lúc bắt đầu: ' + modes[actual.mode] : 'Chưa có giới hạn đo được',
@@ -11437,9 +11439,14 @@
         const doneCnt = Number(p.queue_completed || 0);
         const totCnt = Math.max(Number(p.queue_total || 0), doneCnt + (aj ? 1 : 0) + pendCnt);
         if (aj) {
-          const isL = aj.pipeline_category === 'long_vlog';
-          const durTxt = isL ? formatLongformDuration(aj, aj.project_id) : formatJobDuration(aj.duration_sec);
-          activeJobEl.innerHTML = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isL ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span><span class="truncate">Đang chạy: <b>${escapeHtml(aj.project_name || aj.project_id)}</b></span><span class="text-zinc-400 shrink-0">(${doneCnt + 1}/${totCnt}${pendCnt ? ` · Chờ ${pendCnt}` : ''})</span><span class="basis-full break-words text-zinc-300">${escapeHtml(formatJobAi(aj))}</span>`;
+          const ftAj = formatFastTweakQueueBadge(aj);
+          if (ftAj) {
+            activeJobEl.innerHTML = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-cyan-500/20 text-cyan-100 border border-cyan-400/45">${escapeHtml(ftAj.badgeText)}</span><span class="truncate">Đang chạy: <b>${escapeHtml(aj.project_name || aj.project_id)}</b></span><span class="text-zinc-400 shrink-0">(${doneCnt + 1}/${totCnt}${pendCnt ? ` · Chờ ${pendCnt}` : ''})</span><span class="basis-full break-words text-cyan-200/90 text-[11px]">🎯 <span class="mono break-all">${escapeHtml(ftAj.targetName)}</span> · ${escapeHtml(ftAj.modeNote)} · Giữ 100% giọng đọc (0 RPD)</span>`;
+          } else {
+            const isL = aj.pipeline_category === 'long_vlog';
+            const durTxt = isL ? formatLongformDuration(aj, aj.project_id) : formatJobDuration(aj.duration_sec);
+            activeJobEl.innerHTML = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isL ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'}">${isL ? '🎬 Dài' : '⚡ Ngắn'} · ${durTxt}</span><span class="truncate">Đang chạy: <b>${escapeHtml(aj.project_name || aj.project_id)}</b></span><span class="text-zinc-400 shrink-0">(${doneCnt + 1}/${totCnt}${pendCnt ? ` · Chờ ${pendCnt}` : ''})</span><span class="basis-full break-words text-zinc-300">${escapeHtml(formatJobAi(aj))}</span>`;
+          }
         } else if (activePhoto) {
           const nextV = Array.isArray(p.pending_queue) && p.pending_queue[0] ? p.pending_queue[0] : null;
           const nextName = nextV ? escapeHtml(nextV.project_name || nextV.project_id) : 'Video';
@@ -22204,7 +22211,7 @@
           ? `Đã đánh dấu: ${sw} đổi cảnh · ${dl} xóa tự lấp`
           : 'Chưa có cảnh nào được sửa.';
       }
-      if (btn) btn.disabled = tot === 0 || !_osState.scenesData?.has_base_video;
+      if (btn) btn.disabled = tot === 0 || !_osState.scenesData?.has_snapshot;
     }
 
     function renderOutputStudioScenesList() {
@@ -22216,7 +22223,7 @@
         return;
       }
       const noBaseWarn = !sd.has_base_video
-        ? '<div class="rounded-xl border border-amber-500/40 bg-amber-950/25 px-3 py-2 text-[11px] text-amber-200">⚠️ Snapshot video này không còn base_video.mp4 (hệ thống chỉ giữ 3 bản mới nhất), chỉ xem danh sách cảnh chứ chưa xuất vá nhanh được.</div>'
+        ? '<div class="rounded-xl border border-cyan-500/40 bg-cyan-950/25 px-3 py-2 text-[11px] text-cyan-100">ℹ️ Video này đã dọn lớp nền tạm (base_video) để tiết kiệm ổ đĩa — bạn vẫn Đổi/Xóa cảnh bình thường: máy sẽ tự dựng lại từ clip gốc và giữ nguyên 100% giọng đọc (0 RPD).</div>'
         : '';
       const segs = sd.segments.filter(s => _osState.sceneFilter === 'all' || _osState.pendingEdits.has(s.index));
       if (!segs.length) {

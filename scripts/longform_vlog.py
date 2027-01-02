@@ -10883,6 +10883,7 @@ def render_vlog_remotion_overlays(
     speaker_b_sticker: str = "",
     cancel_event: Any = None,
     resource_cb: Any = None,
+    progress_cb: Any = None,
     caption_sentences: list[Any] | None = None,
     sticker_inventory: list[dict[str, Any]] | None = None,
     raw_speech_pops: str = "auto",
@@ -10982,6 +10983,36 @@ def render_vlog_remotion_overlays(
         }
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
         ok_map: dict[str, bool] = {}
+        _stop_watch = None
+        _watch_thread = None
+        _total_jobs = len(jobs)
+        _out_paths = [Path(j["out_webm"]) for j in jobs]
+        def _count_done() -> int:
+            c = 0
+            for _op in _out_paths:
+                try:
+                    if _op.exists() and _op.stat().st_size > 600:
+                        c += 1
+                except OSError:
+                    pass
+            return c
+        if callable(progress_cb) and _total_jobs > 0:
+            import threading as _ov_th
+            _stop_watch = _ov_th.Event()
+            _last_done = [-1]
+            def _emit(cnt: int) -> None:
+                if cnt != _last_done[0]:
+                    _last_done[0] = cnt
+                    try:
+                        progress_cb(cnt, _total_jobs)
+                    except Exception:
+                        pass
+            _emit(0)
+            def _watch_loop() -> None:
+                while not _stop_watch.wait(0.8):
+                    _emit(_count_done())
+            _watch_thread = _ov_th.Thread(target=_watch_loop, daemon=True)
+            _watch_thread.start()
         try:
             proc = _run_cancellable_subprocess(
                 [node_bin, str(_batch_script), str(manifest_path)],
@@ -11004,6 +11035,15 @@ def render_vlog_remotion_overlays(
                 raise
             print(f"[Remotion Batch v96 WARN] fallback to per-overlay render ({exc})", flush=True)
         finally:
+            if _stop_watch is not None:
+                _stop_watch.set()
+            if _watch_thread is not None:
+                _watch_thread.join(timeout=1.5)
+            if callable(progress_cb) and _total_jobs > 0:
+                try:
+                    progress_cb(_count_done(), _total_jobs)
+                except Exception:
+                    pass
             manifest_path.unlink(missing_ok=True)
         return ok_map
 
@@ -11012,7 +11052,13 @@ def render_vlog_remotion_overlays(
             return
         pending = list(_batch_queue)
         _batch_queue.clear()
-        if len(pending) >= 2 and _use_batch_renderer:
+        total_p = len(pending)
+        if callable(progress_cb) and total_p > 0:
+            try:
+                progress_cb(0, total_p)
+            except Exception:
+                pass
+        if total_p >= 2 and _use_batch_renderer:
             _render_remotion_batch(pending)
         # Reconcile results & fallback to single npx render for any missed overlay
         for j in pending:
@@ -11023,6 +11069,12 @@ def render_vlog_remotion_overlays(
                 j["comp_id"], j["props_dict"], j["filename"],
                 j["start_sec"], j["dur_sec"], j["loop_windows"], append_entry=False,
             )
+            if callable(progress_cb) and total_p > 0:
+                try:
+                    done_now = sum(1 for _jj in pending if _jj["out_webm"].exists() and _jj["out_webm"].stat().st_size > 600)
+                    progress_cb(done_now, total_p)
+                except Exception:
+                    pass
         overlays[:] = [ov for ov in overlays if Path(ov["path"]).exists() and Path(ov["path"]).stat().st_size > 600]
 
     def _cleanup_stale_remotion_tmp() -> None:

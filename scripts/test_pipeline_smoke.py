@@ -6230,6 +6230,7 @@ class PipelineSmokeTests(unittest.TestCase):
                     render_spec={"ae_overlay_events": [{"start_sec": 98.0, "style": "mag_cover"}]},
                     overlays_cache_dir=ov_src,
                     overlays_list=ov_list,
+                    max_heavy_snapshots=3,
                 )
                 self.assertIsNotNone(sd)
                 ov_c = sd / "overlays_cache"
@@ -6249,6 +6250,160 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertEqual([_Path(x["path"]).name for x in kept_ae], ["ae_scrapbook_01.webm"])
             self.assertEqual([_Path(x["path"]).name for x in dropped_ae], ["ae_mag_cover_01.webm"])
             self.assertIsInstance(dropped_ae[0].get("ae_event"), dict)
+
+    def test_v1203_swap_segments_zero_loss_fallback_without_base_video(self) -> None:
+        import tempfile as _tf
+        from pathlib import Path as _Path
+        from unittest import mock as _mock
+        import longform_vlog as _lf
+        import sticker_studio as _ss
+        import webapp.app as _app
+
+        with _tf.TemporaryDirectory() as tmp:
+            p_root = _Path(tmp) / "proj"
+            ws = p_root / "04_workspace"
+            out_dir = p_root / "05_output"
+            raw_dir = p_root / "02_video_tho"
+            for d in (ws, out_dir, raw_dir):
+                d.mkdir(parents=True, exist_ok=True)
+            src_mp4 = out_dir / "sample_out.mp4"
+            src_mp4.write_bytes(b"V" * 2048)
+            clip_b = raw_dir / "clip_b.mp4"
+            clip_b.write_bytes(b"C" * 2048)
+            voice_wav = ws / "tts_voice.wav"
+            voice_wav.write_bytes(b"W" * 2048)
+            srt_p = ws / "tts_voice.srt"
+            srt_p.write_text("1\n00:00:00,000 --> 00:00:02,000\nXin chao\n", encoding="utf-8")
+
+            snap = {
+                "plan": {
+                    "target_duration_sec": 4.0,
+                    "segments": [
+                        {"index": 1, "source": "clip_a.mp4", "abs_path": str(raw_dir / "clip_a.mp4"), "start": 0.0, "end": 4.0, "duration": 4.0, "timeline_start": 0.0, "timeline_end": 4.0, "chapter_index": 1},
+                    ],
+                },
+                "chapters": {"video_title": "Demo"},
+                "spec": {"aspect_ratio": "9:16", "content_vibe": "pov_comedy", "voice_preset": "gemini_leda"},
+                "voice_wav": voice_wav,
+                "srt_path": srt_p,
+                "base_video": None,  # Simulated pruned base_video after rendering multiple vibes!
+                "overlays_cache_dir": None,
+                "overlays_manifest": [],
+            }
+            fake_catalog = [{"name": "clip_b.mp4", "rel_path": "02_video_tho/clip_b.mp4", "abs_path": str(clip_b), "duration_sec": 10.0}]
+            ov_kwargs: dict = {}
+            ff_kwargs: dict = {}
+
+            def _fake_ov(**kw):
+                ov_kwargs.update(kw)
+                if callable(kw.get("progress_cb")):
+                    kw["progress_cb"](2, 4)
+                return []
+
+            def _fake_ff(**kw):
+                ff_kwargs.update(kw)
+                _Path(kw["output_mp4"]).write_bytes(b"M" * 4096)
+                if callable(kw.get("progress_cb")):
+                    kw["progress_cb"](1, 1)
+                return {"ok": True}
+
+            with (
+                _mock.patch.object(_app, "get_project_root", return_value=p_root),
+                _mock.patch.object(_app, "_load_longform_render_snapshot", return_value=snap),
+                _mock.patch.object(_app, "_load_raw_clips_catalog", return_value=fake_catalog),
+                _mock.patch.object(_ss, "list_custom_stickers", return_value=[]),
+                _mock.patch.object(_app, "_save_longform_render_snapshot", return_value=True),
+                _mock.patch.object(_app, "_attach_output_assets", return_value={"ok": True}),
+                _mock.patch.object(_app, "_update_pipeline"),
+                _mock.patch.object(_lf, "render_vlog_remotion_overlays", side_effect=_fake_ov),
+                _mock.patch.object(_lf, "render_longform_ffmpeg_vlog", side_effect=_fake_ff),
+            ):
+                res = _app._execute_quick_tweak_output({
+                    "project_id": "proj",
+                    "output_name": "sample_out.mp4",
+                    "tweak_mode": "swap_segments",
+                    "edits": [{"segment_index": 1, "action": "swap", "rel_path": "02_video_tho/clip_b.mp4", "start_sec": 0.0, "clip_duration_sec": 10.0}],
+                })
+            self.assertTrue(res.get("ok"))
+            # Full zero-loss rebuild: base_video=None -> reuse_base=None, patch_segment_indices=None, voice_wav preserved!
+            self.assertIsNone(ff_kwargs.get("reuse_base_video_path"))
+            self.assertIsNone(ff_kwargs.get("patch_segment_indices"))
+            self.assertEqual(ff_kwargs.get("voice_wav"), voice_wav)
+            self.assertEqual(ff_kwargs.get("srt_path"), srt_p)
+            self.assertTrue(callable(ov_kwargs.get("progress_cb")))
+            self.assertTrue(callable(ov_kwargs.get("resource_cb")))
+            self.assertTrue(callable(ff_kwargs.get("progress_cb")))
+            self.assertTrue(callable(ff_kwargs.get("resource_cb")))
+
+    def test_v1203_smart_snapshot_retention_cleans_orphans_and_preserves_multi_vibe_aspect(self) -> None:
+        import json as _json
+        import os as _os
+        import tempfile as _tf
+        from pathlib import Path as _Path
+        import webapp.app as _app
+
+        with _tf.TemporaryDirectory() as tmp:
+            p_root = _Path(tmp) / "proj"
+            ws = p_root / "04_workspace"
+            out_dir = p_root / "05_output"
+            snaps = ws / "_render_snapshots"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            snaps.mkdir(parents=True, exist_ok=True)
+
+            # 1) Create an orphan snapshot (no mp4 in 05_output and no plan.json, old mtime)
+            orphan = snaps / "orphan_tweak_old"
+            orphan.mkdir(parents=True, exist_ok=True)
+            (orphan / "base_video.mp4").write_bytes(b"O" * 10000)
+            _os.utime(orphan / "base_video.mp4", (1700000000, 1700000000))
+
+            # 2) Create 4 live outputs across 4 distinct (vibe, aspect_ratio) combos + 1 older duplicate
+            combos = [
+                ("c_old_dup", "pov_comedy", "16:9", 1700000100),
+                ("c_comedy_16x9", "pov_comedy", "16:9", 1700000200),
+                ("c_comedy_9x16", "pov_comedy", "9:16", 1700000300),
+                ("c_travel_16x9", "travel_vlog", "16:9", 1700000400),
+                ("c_travel_9x16", "travel_vlog", "9:16", 1700000500),
+            ]
+            for stem, vibe, ar, ts in combos:
+                (out_dir / f"{stem}.mp4").write_bytes(b"V" * 2048)
+                sd = snaps / stem
+                sd.mkdir(parents=True, exist_ok=True)
+                (sd / "plan.json").write_text(_json.dumps({"target_duration_sec": 60.0}), encoding="utf-8")
+                (sd / "render_spec.json").write_text(_json.dumps({"content_vibe": vibe, "aspect_ratio": ar}), encoding="utf-8")
+                (sd / "base_video.mp4").write_bytes(b"B" * 10000)
+                (sd / "overlays_cache").mkdir(exist_ok=True)
+                (sd / "overlays_cache" / "ov.webm").write_bytes(b"X" * 1000)
+                _os.utime(sd / "base_video.mp4", (ts, ts))
+                _os.utime(sd / "overlays_cache", (ts, ts))
+
+            stats = _app._prune_snapshot_heavy_caches(ws, keep_slots=2)
+            self.assertEqual(stats["orphans_pruned"], 1)
+            self.assertFalse((orphan / "base_video.mp4").exists())
+            # Older duplicate pruned while all 4 distinct (vibe, aspect_ratio) combos stay intact!
+            self.assertFalse((snaps / "c_old_dup" / "base_video.mp4").exists())
+            for keep_stem in ("c_comedy_16x9", "c_comedy_9x16", "c_travel_16x9", "c_travel_9x16"):
+                self.assertTrue((snaps / keep_stem / "base_video.mp4").is_file(), f"Missing {keep_stem}")
+            # JSON metadata preserved even on pruned snapshot
+            self.assertTrue((snaps / "c_old_dup" / "plan.json").is_file())
+
+            # 3) _delete_single_output_file cleans heavy caches for deleted output
+            ok, freed = _app._delete_single_output_file(p_root, "c_travel_9x16.mp4")
+            self.assertTrue(ok)
+            self.assertGreaterEqual(freed, 10000)
+            self.assertFalse((snaps / "c_travel_9x16" / "base_video.mp4").exists())
+            self.assertFalse((snaps / "c_travel_9x16" / "overlays_cache").exists())
+
+            # 4) _resume_ov_dir_matches_aspect rejects 9:16 cache for 16:9 swap
+            ov_port = _Path(tmp) / "ov_port"
+            ov_land = _Path(tmp) / "ov_land"
+            ov_port.mkdir()
+            ov_land.mkdir()
+            (ov_port / "chapter_01_props.json").write_text(_json.dumps({"isPortrait": True}), encoding="utf-8")
+            (ov_land / "chapter_01_props.json").write_text(_json.dumps({"aspectRatio": "16:9"}), encoding="utf-8")
+            self.assertFalse(_app._resume_ov_dir_matches_aspect(ov_port, "16:9"))
+            self.assertTrue(_app._resume_ov_dir_matches_aspect(ov_port, "9:16"))
+            self.assertTrue(_app._resume_ov_dir_matches_aspect(ov_land, "16:9"))
+            self.assertFalse(_app._resume_ov_dir_matches_aspect(ov_land, "9:16"))
 
 
 if __name__ == "__main__":
