@@ -1,6 +1,18 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & AE Suite 15 (`v119.0`–`v120.1` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & AE Suite 15 (`v119.0`–`v120.2` · 02/01/2027)
+
+- **`v120.2` (Sửa UX hàng đợi Đổi/Xóa cảnh, cắt phụ đề ASS theo giao cắt AE thật & tái dùng cache overlay khi vá cảnh):**
+  - **Phụ đề ASS & AE Overlap (`scripts/longform_vlog.py`):**
+    - Thêm `_trim_subtitle_interval_against_mute_windows()` và thay kiểm tra điểm giữa (`_mid`) trong `srt_to_ass_file()` bằng phép trừ khoảng thời gian thật (pad `0.06s`, min giữ `0.32s`), dứt điểm lỗi câu thoại lệch mép vẽ đè lên chữ AE toàn màn hình (như `"Công ty tổ chức sát"` ở `00:33.1`).
+  - **Tối ưu tốc độ `swap_segments` bằng Overlay Cache (`scripts/longform_vlog.py`, `scripts/webapp/app.py`):**
+    - `_save_longform_render_snapshot()` lưu thêm `overlays_cache/` (NTFS hardlink / fallback `copy2` cho `*.webm`, `*_props.json`) + `overlays_manifest.json` (tự dọn giữ tối đa 3 bản mới nhất cùng `base_video.mp4`).
+    - Thêm `filter_reusable_ae_overlays()` và tham số `reuse_ae_overlays`/`invalidated_windows` cho `render_vlog_remotion_overlays()`: khi vá cảnh, tái dùng toàn bộ overlay không AE (cache hit props) và toàn bộ AE overlay không giao cắt với cảnh bị đổi; nếu không có AE overlay nào bị ảnh hưởng thì bỏ qua luôn `extract_subject_popout_assets()`.
+    - Lưu snapshot `overlays_cache` **trước** khi dọn `ov_dir_sw` và cập nhật tiến trình trực tiếp (`35%` / `70%`).
+  - **Nhãn hàng đợi & Banner sống trên Kho Video (`scripts/webapp/app.py`, `scripts/webapp/static/index.html`):**
+    - Thêm `_describe_fast_tweak_payload()` (an toàn thứ tự khởi động module khi `_load_output_render_meta` chưa nạp xong) để `_job_summary()` & `api_quick_tweak_output(enqueue=True)` xuất đầy đủ `is_fast_tweak`, `fast_tweak_mode`, `fast_tweak_output_name`, `fast_tweak_edits_count`, `fast_tweak_overwrite`, `fast_tweak_label` kèm `duration_sec`/`aspect_ratio`/`content_vibe`/`quality_preset` thật từ snapshot video gốc (tự sửa luôn nhãn job cũ `91bb9d56`).
+    - Hiển thị badge cyan `✂️ Đổi/Xóa N cảnh` rõ ràng trên Hàng đợi & Nhật ký (`tab10`); bổ sung `#gallery-pending-tweak-banner` và `[data-tweak-status-key]` cập nhật tại chỗ trong `renderPipelineState()` (không làm reset thẻ `<video>` đang phát); `applyOutputStudioSwaps()` cập nhật trạng thái hàng đợi ngay và hiện toast rõ đang chờ xếp hàng hay đang chạy.
+  - **Kiểm chứng:** `INLINE_SCRIPTS_OK: 3`; `140/140` `test_pipeline_smoke.py` OK (gồm 3 test mới `test_v1202_*`); Playwright 3 viewport (`1280×800`, `390×844`, `320×568`) **`0` lỗi console/page, `0` trùng ID, `0px` tràn ngang**; server sống (`PID 36560`, `:8000`/`:8443`) nhận diện đúng job chờ `91bb9d56` (`✂️ Đổi/Xóa 1 cảnh · 120s · 16:9`).
 
 - **`v120.1` (Thiết kế lại `ScrapbookTape` & `RippedPaperCutout`, lọc người quay lưng, chặn tiêu đề cụt nghĩa, ẩn badge người nói khi AE toàn khung + Nâng cấp trọn bộ Sticker Studio):**
   - **AE Real-World Polish:**

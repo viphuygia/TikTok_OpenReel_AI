@@ -10412,6 +10412,96 @@ FULLSCREEN_AE_MUTE_PREFIXES: tuple[str, ...] = (
     "ae_breaking_news_", "ae_scrapbook_", "ae_cinema_letterbox_",
     "ae_flash_compare_", "ae_triptych_", "ae_kinetic_quote_", "ae_glitch_whip_",
 )
+
+
+def _trim_subtitle_interval_against_mute_windows(
+    st: float,
+    en: float,
+    mute_windows: list[tuple[float, float]] | None,
+    pad: float = 0.06,
+    min_keep: float = 0.32,
+) -> list[tuple[float, float]]:
+    """Subtract full-screen AE mute windows from a subtitle interval [st, en].
+
+    Prevents spoken captions from rendering on top of full-screen AE headlines even when
+    the subtitle midpoint falls slightly outside the AE overlay window.
+    """
+    if en <= st:
+        return []
+    if not mute_windows:
+        return [(st, en)]
+    spans: list[tuple[float, float]] = [(float(st), float(en))]
+    for mw in mute_windows:
+        if not isinstance(mw, (list, tuple)) or len(mw) < 2:
+            continue
+        ms = float(mw[0]) - pad
+        me = float(mw[1]) + pad
+        if me <= ms:
+            continue
+        next_spans: list[tuple[float, float]] = []
+        for a, b in spans:
+            if b <= ms or a >= me:
+                next_spans.append((a, b))
+            else:
+                if ms - a > 0.001:
+                    next_spans.append((a, ms))
+                if b - me > 0.001:
+                    next_spans.append((me, b))
+        spans = next_spans
+        if not spans:
+            return []
+    orig_dur = max(0.01, float(en) - float(st))
+    kept_dur = sum(b - a for a, b in spans)
+    if kept_dur < orig_dur * 0.35:
+        return []
+    return [(round(a, 3), round(b, 3)) for a, b in spans if (b - a) >= min_keep]
+
+
+def filter_reusable_ae_overlays(
+    cached_overlays: list[dict[str, Any]] | None,
+    invalidated_windows: list[tuple[float, float]] | None = None,
+    margin_sec: float = 0.5,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split cached AE overlay entries into (kept_ae, dropped_ae) relative to invalidated_windows."""
+    kept: list[dict[str, Any]] = []
+    dropped: list[dict[str, Any]] = []
+    wins: list[tuple[float, float]] = []
+    for w in invalidated_windows or []:
+        if isinstance(w, (list, tuple)) and len(w) >= 2:
+            try:
+                ws, we = float(w[0]), float(w[1])
+                if we > ws:
+                    wins.append((ws - margin_sec, we + margin_sec))
+            except (TypeError, ValueError):
+                continue
+    for ov in cached_overlays or []:
+        if not isinstance(ov, dict):
+            continue
+        p_raw = ov.get("path")
+        if not p_raw:
+            continue
+        p_obj = Path(p_raw)
+        fname = p_obj.name
+        if not (fname.startswith("ae_") or any(fname.startswith(pfx) for pfx in FULLSCREEN_AE_MUTE_PREFIXES)):
+            continue
+        try:
+            if not p_obj.is_file() or p_obj.stat().st_size <= 600:
+                continue
+        except OSError:
+            continue
+        try:
+            st_s = float(ov.get("start_sec") or 0.0)
+            dur_s = float(ov.get("duration_sec") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if dur_s <= 0.1:
+            continue
+        en_s = st_s + dur_s
+        if any(st_s < we and en_s > ws for ws, we in wins):
+            dropped.append(ov)
+        else:
+            kept.append(ov)
+    return kept, dropped
 _RAW_POP_SERIOUS_RE = re.compile(
     r"đám giỗ|đám tang|tưởng niệm|tang lễ|qua đời|mất mát|chia buồn|trang nghiêm|funeral|condolence",
     re.IGNORECASE,
@@ -10805,6 +10895,8 @@ def render_vlog_remotion_overlays(
     project_root: Path | None = None,
     face_privacy_cfg: dict[str, Any] | None = None,
     reaction_sticker_files: list[str] | None = None,
+    reuse_ae_overlays: list[dict[str, Any]] | None = None,
+    invalidated_windows: list[tuple[float, float]] | None = None,
 ) -> list[dict[str, Any]]:
     """Render transparent Remotion WebM overlays for VlogIntro, VlogChapterCards, VlogStickers, and VlogOutro."""
     npx, browser_exe = _find_remotion_tools()
@@ -12257,7 +12349,49 @@ def render_vlog_remotion_overlays(
               else (3 if stk_mode == "normal"
                     else (7 if total_dur >= 110.0 else (6 if total_dur >= 75.0 else 4))))
     ) if _want_mid_ae else 0
-    _req_popouts = (max(8, _cutout_cap + 2) if total_dur >= 75.0 else max(6, _cutout_cap + 1)) if _want_mid_ae else 3
+    _reused_ae_kept: list[dict[str, Any]] = []
+    _reused_ae_dropped: list[dict[str, Any]] = []
+    if reuse_ae_overlays:
+        _reused_ae_kept, _reused_ae_dropped = filter_reusable_ae_overlays(
+            reuse_ae_overlays, invalidated_windows=invalidated_windows,
+        )
+        for _rov in _reused_ae_kept:
+            _r_src = Path(_rov["path"])
+            _r_dst = out_dir / _r_src.name
+            try:
+                if _r_src.resolve() != _r_dst.resolve() and not _r_dst.exists():
+                    try:
+                        os.link(_r_src, _r_dst)
+                    except OSError:
+                        shutil.copy2(_r_src, _r_dst)
+                _r_entry: dict[str, Any] = {
+                    "path": _r_dst if _r_dst.exists() else _r_src,
+                    "start_sec": round(max(0.0, float(_rov.get("start_sec") or 0.0)), 2),
+                    "duration_sec": round(max(0.5, float(_rov.get("duration_sec") or 0.5)), 2),
+                }
+                if _rov.get("loop_windows"):
+                    _r_entry["loop_windows"] = _rov["loop_windows"]
+                overlays.append(_r_entry)
+                _rs = _r_entry["start_sec"]
+                _re = _rs + _r_entry["duration_sec"]
+                _ae_blocked.append((max(0.0, _rs - 2.0), _re + 2.0))
+                if any(pfx in _r_src.name for pfx in FULLSCREEN_AE_MUTE_PREFIXES):
+                    speaker_card_blocked.append((max(0.0, _rs - 0.12), _re + 0.12, "both"))
+                if director_stats is not None and isinstance(_rov.get("ae_event"), dict):
+                    director_stats.setdefault("ae_overlay_events", []).append(_rov["ae_event"])
+            except Exception as _r_exc:
+                print(f"[AE Reuse WARN] Skip {_r_src.name}: {_r_exc}")
+        if _reused_ae_dropped:
+            _cutout_cap = max(1, len(_reused_ae_dropped))
+        elif _reused_ae_kept:
+            # All previously rendered AE overlays are untouched outside invalidated_windows -> skip re-extraction.
+            _cutout_cap = 0
+            _want_mid_ae = False
+    _req_popouts = (
+        max(2, len(_reused_ae_dropped) + 1)
+        if _reused_ae_dropped
+        else ((max(8, _cutout_cap + 2) if total_dur >= 75.0 else max(6, _cutout_cap + 1)) if _want_mid_ae else 3)
+    )
     if _want_mid_ae or _want_ae_intro or _want_mihu_intro:
         _ae_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", out_dir.parent.name or "proj")[:48]
         _ae_pub_dir = DIR_REMOTION / "public" / "_ae_popouts_tmp" / _ae_bucket
@@ -14151,11 +14285,9 @@ def srt_to_ass_file(
             txt = re.sub(r"\s+", " ", txt)
             if not txt or en <= st:
                 continue
-            if mute_windows:
-                _mid = (st + en) * 0.5
-                if any((float(mw[0]) - 0.08) <= _mid <= (float(mw[1]) + 0.08) for mw in mute_windows):
-                    continue
-            parsed_events.append((st, en, txt))
+            kept_spans = _trim_subtitle_interval_against_mute_windows(st, en, mute_windows)
+            for ks, ke in kept_spans:
+                parsed_events.append((ks, ke, txt))
 
     en_texts: list[str] = []
     if sub_lang in ("bilingual", "en") and parsed_events:

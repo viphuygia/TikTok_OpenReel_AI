@@ -1859,7 +1859,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("min(1.2, intro_end)", lf_src)
         # 2. 90s scaling: varied front-face cutouts (v120 15-style suite) + spotlights + face callouts + kinetic quote
         self.assertIn('else (7 if total_dur >= 110.0 else (6 if total_dur >= 75.0 else 4))', lf_src)
-        self.assertIn("_req_popouts = (max(8, _cutout_cap + 2) if total_dur >= 75.0 else max(6, _cutout_cap + 1)) if _want_mid_ae else 3", lf_src)
+        self.assertIn("((max(8, _cutout_cap + 2) if total_dur >= 75.0 else max(6, _cutout_cap + 1)) if _want_mid_ae else 3)", lf_src)
         self.assertIn('"ripped_paper"', lf_src)
         self.assertIn('"neon_hud"', lf_src)
         self.assertIn('"vhs_rewind"', lf_src)
@@ -6095,6 +6095,160 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("face_to_fg < 0.022", (SCRIPTS_DIR / "ae_motion_fx.py").read_text(encoding="utf-8"))
         self.assertIn('f"ae_ripped_paper_{_ripped_papers_rendered + 1:02d}.webm"', lf_src)
         self.assertIn('"ui_v": 3', lf_src)
+
+    def test_v1202_srt_to_ass_overlap_mute_trims_and_hides_ae_window(self) -> None:
+        import tempfile as _tf
+        from pathlib import Path as _Path
+        import longform_vlog as _lf
+
+        # Pure interval trimming helper
+        # Leading partial overlap: 32.12 -> 33.32 vs AE (32.90, 34.50) => keeps 32.12 -> 32.84
+        self.assertEqual(
+            _lf._trim_subtitle_interval_against_mute_windows(32.12, 33.32, [(32.90, 34.50)]),
+            [(32.12, 32.84)],
+        )
+        # Fully covered cue inside AE window => empty
+        self.assertEqual(
+            _lf._trim_subtitle_interval_against_mute_windows(33.32, 34.42, [(32.90, 34.50)]),
+            [],
+        )
+        # Trailing partial overlap: 34.20 -> 35.40 vs AE (32.90, 34.50) => keeps 34.56 -> 35.40
+        self.assertEqual(
+            _lf._trim_subtitle_interval_against_mute_windows(34.20, 35.40, [(32.90, 34.50)]),
+            [(34.56, 35.4)],
+        )
+        # End-to-end srt_to_ass_file consumes _trim_subtitle_interval_against_mute_windows
+        with _tf.TemporaryDirectory() as tmp:
+            srt_p = _Path(tmp) / "test.srt"
+            ass_p = _Path(tmp) / "test.ass"
+            srt_p.write_text(
+                "1\n00:00:32,120 --> 00:00:33,320\nCông ty tổ chức sát\n\n"
+                "2\n00:00:33,320 --> 00:00:34,420\nvách, mướn luôn phòng\n\n"
+                "3\n00:00:34,200 --> 00:00:35,400\nnghỉ cho đỡ cảnh kẹt\n\n"
+                "4\n00:00:36,000 --> 00:00:37,200\nNghe sang lắm luôn\n",
+                encoding="utf-8",
+            )
+            _lf.srt_to_ass_file(srt_p, ass_p, mute_windows=[(32.90, 34.50)])
+            ass_txt = ass_p.read_text(encoding="utf-8")
+            self.assertIn("Công ty tổ chức sát", ass_txt)
+            self.assertNotIn("0:00:33.32", ass_txt)  # clipped before AE start 32.90
+            self.assertNotIn("vách, mướn luôn phòng", ass_txt)  # fully inside AE muted
+            self.assertIn("0:00:34.56,0:00:35.40", ass_txt)  # trailing slice kept after 34.50
+            self.assertIn("cảnh kẹt", ass_txt)
+            self.assertIn("Nghe sang lắm luôn", ass_txt)  # untouched cue kept
+
+    def test_v1202_fast_tweak_queue_summary_and_enqueue_metadata(self) -> None:
+        import json as _json
+        import tempfile as _tf
+        from pathlib import Path as _Path
+        from unittest import mock as _mock
+        import webapp.app as _app
+
+        with _tf.TemporaryDirectory() as tmp:
+            proj_root = _Path(tmp) / "proj_demo"
+            snap_dir = proj_root / "04_workspace" / "_render_snapshots" / "VLOG_120s_16x9_4K_comedy_1"
+            snap_dir.mkdir(parents=True, exist_ok=True)
+            (snap_dir / "plan.json").write_text(_json.dumps({"target_duration_sec": 120.4}), encoding="utf-8")
+            (snap_dir / "render_spec.json").write_text(
+                _json.dumps({"aspect_ratio": "16:9", "content_vibe": "pov_comedy", "quality_preset": "4k"}),
+                encoding="utf-8",
+            )
+            # Legacy persisted job with default 30s / 9:16 / learned_dna fields
+            legacy_req = _app.OneClickPipelineReq(
+                pipeline_category="long_vlog",
+                project_ids=["proj_demo"],
+                vlog_title="VLOG_120s_16x9_4K_comedy_1.mp4",
+                fast_tweak_payload={
+                    "project_id": "proj_demo",
+                    "output_name": "VLOG_120s_16x9_4K_comedy_1.mp4",
+                    "tweak_mode": "swap_segments",
+                    "overwrite_original": False,
+                    "enqueue": True,
+                    "edits": [{"segment_index": 48, "action": "swap", "source": "IMG_1017.MOV"}],
+                },
+            )
+            with _mock.patch.object(_app, "get_project_root", return_value=proj_root):
+                sm = _app._job_summary({"id": "abc123", "project_id": "proj_demo", "project_name": "proj_demo", "req": legacy_req})
+                self.assertTrue(sm["is_fast_tweak"])
+                self.assertEqual(sm["fast_tweak_mode"], "swap_segments")
+                self.assertEqual(sm["fast_tweak_output_name"], "VLOG_120s_16x9_4K_comedy_1.mp4")
+                self.assertEqual(sm["fast_tweak_edits_count"], 1)
+                self.assertFalse(sm["fast_tweak_overwrite"])
+                self.assertEqual(sm["fast_tweak_label"], "Đổi/Xóa 1 cảnh")
+                self.assertAlmostEqual(sm["duration_sec"], 120.4, places=1)
+                self.assertEqual(sm["aspect_ratio"], "16:9")
+                self.assertEqual(sm["content_vibe"], "pov_comedy")
+                self.assertEqual(sm["quality_preset"], "4k")
+
+                captured_reqs: list = []
+                with _mock.patch.object(_app, "api_pipeline_run_all", side_effect=lambda q: (captured_reqs.append(q), {"pending_queue": []})[1]):
+                    res = _app.api_quick_tweak_output({
+                        "project_id": "proj_demo",
+                        "output_name": "VLOG_120s_16x9_4K_comedy_1.mp4",
+                        "tweak_mode": "swap_segments",
+                        "enqueue": True,
+                        "edits": [{"segment_index": 12, "action": "delete_fill"}],
+                    })
+                self.assertTrue(res["ok"])
+                self.assertTrue(res["queued"])
+                self.assertEqual(len(captured_reqs), 1)
+                self.assertAlmostEqual(captured_reqs[0].target_duration_sec, 120.4, places=1)
+                self.assertEqual(captured_reqs[0].aspect_ratio, "16:9")
+                self.assertEqual(captured_reqs[0].content_vibe, "pov_comedy")
+                self.assertIn("Đổi/Xóa 1 cảnh", captured_reqs[0].vlog_title)
+
+    def test_v1202_swap_segments_overlay_cache_reuse_and_invalidation(self) -> None:
+        import json as _json
+        import os as _os
+        import tempfile as _tf
+        from pathlib import Path as _Path
+        import longform_vlog as _lf
+        import webapp.app as _app
+
+        with _tf.TemporaryDirectory() as tmp:
+            ws = _Path(tmp) / "ws"
+            ov_src = _Path(tmp) / "ov_src"
+            ov_src.mkdir(parents=True, exist_ok=True)
+            ae1 = ov_src / "ae_scrapbook_01.webm"
+            ae2 = ov_src / "ae_mag_cover_01.webm"
+            spk = ov_src / "speaker_turn_0_a.webm"
+            for f in (ae1, ae2, spk):
+                f.write_bytes(b"X" * 1200)
+            (ov_src / "speaker_turn_0_a_props.json").write_text("{}", encoding="utf-8")
+            ov_list = [
+                {"path": ae1, "start_sec": 30.0, "duration_sec": 2.0},
+                {"path": ae2, "start_sec": 98.0, "duration_sec": 2.2},
+                {"path": spk, "start_sec": 10.0, "duration_sec": 4.0},
+            ]
+            # Create 4 snapshots and confirm overlays_cache keeps only 3 newest
+            for idx in range(4):
+                sd = _app._save_longform_render_snapshot(
+                    ws, f"out_{idx}.mp4",
+                    plan={"target_duration_sec": 120.0},
+                    chapter_script={},
+                    voice_wav=None, srt_path=None,
+                    render_spec={"ae_overlay_events": [{"start_sec": 98.0, "style": "mag_cover"}]},
+                    overlays_cache_dir=ov_src,
+                    overlays_list=ov_list,
+                )
+                self.assertIsNotNone(sd)
+                ov_c = sd / "overlays_cache"
+                t = 1700000000 + idx * 10
+                _os.utime(ov_c, (t, t))
+            kept_dirs = list((ws / "_render_snapshots").glob("*/overlays_cache"))
+            self.assertEqual(len(kept_dirs), 3)
+            self.assertFalse((ws / "_render_snapshots" / "out_0" / "overlays_cache").exists())
+
+            snap = _app._load_longform_render_snapshot(ws, "out_3.mp4")
+            self.assertIsNotNone(snap)
+            self.assertIsNotNone(snap["overlays_cache_dir"])
+            self.assertEqual(len(snap["overlays_manifest"]), 3)
+            oc_dir = snap["overlays_cache_dir"]
+            reuse_in = [{**m, "path": oc_dir / m["filename"]} for m in snap["overlays_manifest"]]
+            kept_ae, dropped_ae = _lf.filter_reusable_ae_overlays(reuse_in, invalidated_windows=[(98.53, 100.35)])
+            self.assertEqual([_Path(x["path"]).name for x in kept_ae], ["ae_scrapbook_01.webm"])
+            self.assertEqual([_Path(x["path"]).name for x in dropped_ae], ["ae_mag_cover_01.webm"])
+            self.assertIsInstance(dropped_ae[0].get("ae_event"), dict)
 
 
 if __name__ == "__main__":

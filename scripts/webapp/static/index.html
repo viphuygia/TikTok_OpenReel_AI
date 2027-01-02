@@ -4316,6 +4316,9 @@
           </div>
         </div>
 
+        <!-- Live Quick-Tweak Queue Banner (updated in-place without resetting video elements) -->
+        <div id="gallery-pending-tweak-banner" class="hidden space-y-1.5"></div>
+
         <!-- Gallery Videos Grid -->
         <div id="gallery-output-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
 
@@ -11167,8 +11170,147 @@
       }
     }
 
+    function isFastTweakJobSummary(job) {
+      if (!job || typeof job !== 'object') return false;
+      if (job.is_fast_tweak) return true;
+      return job.can_apply_original === false && Number(job.duration_sec || 0) === 30 && /\.mp4$/i.test(String(job.vlog_title || '').trim());
+    }
+
+    function formatFastTweakQueueBadge(job) {
+      if (!isFastTweakJobSummary(job)) return null;
+      const mode = String(job.fast_tweak_mode || '').toLowerCase();
+      const editsCnt = Number(job.fast_tweak_edits_count || 0);
+      const rawLabel = String(job.fast_tweak_label || '').trim();
+      let label = rawLabel;
+      if (!label) {
+        if (mode === 'swap_segments') label = `Đổi/Xóa ${editsCnt || 1} cảnh`;
+        else if (mode === 'insert_clips') label = 'Đổi clip chèn';
+        else if (mode === 'force_blur_ranges') label = 'Che mặt nhanh';
+        else label = 'Hậu kỳ nhanh';
+      }
+      const targetName = String(job.fast_tweak_output_name || job.vlog_title || '').replace(/^✂️\s*[^·]+·\s*/, '').trim();
+      const modeNote = job.fast_tweak_overwrite ? 'Ghi đè bản gốc' : 'Xuất bản mới';
+      return { badgeText: `✂️ ${label}`, targetName, modeNote, editsCnt: editsCnt || 1 };
+    }
+
+    function getPendingFastTweakMap(p) {
+      const byKey = new Map();
+      const list = [];
+      const src = p || state._pipelineStatus || {};
+      const running = !!src.running;
+      const aj = src.active_job || null;
+      if (aj && isFastTweakJobSummary(aj)) {
+        const info = formatFastTweakQueueBadge(aj);
+        const key = `${aj.project_id || ''}::${info.targetName}`;
+        const entry = {
+          state: running ? 'running' : 'paused',
+          position: 0,
+          percent: Math.max(0, Math.min(100, Number(src.percent || 0))),
+          label: info.badgeText,
+          editsCount: info.editsCnt,
+          overwrite: !!aj.fast_tweak_overwrite,
+          projectId: String(aj.project_id || ''),
+          targetName: info.targetName,
+          jobId: String(aj.id || ''),
+          message: String(src.message || ''),
+        };
+        if (info.targetName) byKey.set(key, entry);
+        list.push(entry);
+      }
+      const pq = Array.isArray(src.pending_queue) ? src.pending_queue : [];
+      pq.forEach((qItem, idx) => {
+        if (!isFastTweakJobSummary(qItem)) return;
+        const info = formatFastTweakQueueBadge(qItem);
+        const key = `${qItem.project_id || ''}::${info.targetName}`;
+        const entry = {
+          state: running ? 'queued' : 'paused',
+          position: idx + 1,
+          percent: 0,
+          label: info.badgeText,
+          editsCount: info.editsCnt,
+          overwrite: !!qItem.fast_tweak_overwrite,
+          projectId: String(qItem.project_id || ''),
+          targetName: info.targetName,
+          jobId: String(qItem.id || ''),
+          message: '',
+        };
+        if (info.targetName && !byKey.has(key)) byKey.set(key, entry);
+        list.push(entry);
+      });
+      return { byKey, list, queueRunning: running };
+    }
+
+    function renderGalleryTweakStatusHtml(pid, name, p) {
+      const { byKey } = getPendingFastTweakMap(p);
+      const entry = byKey.get(`${pid || ''}::${name || ''}`);
+      if (!entry) return '';
+      if (entry.state === 'running') {
+        return `<div class="rounded-xl border border-cyan-500/45 bg-cyan-950/45 px-2.5 py-2 text-[11px] text-cyan-100 flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0 flex-1 break-words"><span class="font-semibold">⚡ Đang chạy ${escapeHtml(entry.label)} (${entry.percent}%)</span> · Giữ 100% giọng đọc · bản gốc bên trên chưa đổi.</div>
+          <button type="button" onclick="switchTab('tab1')" class="shrink-0 whitespace-nowrap px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/45 text-[10px] font-semibold text-cyan-100">📜 Xem tiến trình</button>
+        </div>`;
+      }
+      if (entry.state === 'paused') {
+        return `<div class="rounded-xl border border-amber-500/45 bg-amber-950/40 px-2.5 py-2 text-[11px] text-amber-100 flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0 flex-1 break-words"><span class="font-semibold">⏸️ Đang tạm dừng ${escapeHtml(entry.label)}</span> trong hàng đợi · bản gốc bên trên chưa đổi.</div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="resumePipelineQueue()" class="whitespace-nowrap px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-semibold">▶️ Chạy ngay</button>
+            <button type="button" onclick="switchTab('tab1')" class="whitespace-nowrap px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] font-semibold text-zinc-100">📋 Hàng đợi</button>
+          </div>
+        </div>`;
+      }
+      return `<div class="rounded-xl border border-amber-500/40 bg-amber-950/35 px-2.5 py-2 text-[11px] text-amber-100 flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0 flex-1 break-words"><span class="font-semibold">⏳ Đang chờ ${escapeHtml(entry.label)}</span> (vị trí #${entry.position} trong hàng đợi · bản gốc bên trên chưa đổi).</div>
+        <button type="button" onclick="switchTab('tab1')" class="shrink-0 whitespace-nowrap px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 text-[10px] font-semibold text-amber-100">📋 Xem hàng đợi</button>
+      </div>`;
+    }
+
+    function updateGalleryFastTweakBadges(p) {
+      const { byKey, list, queueRunning } = getPendingFastTweakMap(p);
+      const topEl = document.getElementById('gallery-pending-tweak-banner');
+      if (topEl) {
+        if (!list.length) {
+          topEl.classList.add('hidden');
+          if (topEl.innerHTML) topEl.innerHTML = '';
+        } else {
+          const hasPaused = !queueRunning && list.some((x) => x.state === 'paused');
+          const html = list.map((it) => {
+            const cls = it.state === 'running'
+              ? 'border-cyan-500/45 bg-cyan-950/40 text-cyan-100'
+              : 'border-amber-500/40 bg-amber-950/35 text-amber-100';
+            const prefix = it.state === 'running'
+              ? `⚡ Đang chạy (${it.percent}%)`
+              : (it.state === 'paused' ? '⏸️ Tạm dừng' : `⏳ Chờ #${it.position}`);
+            return `<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${cls}">
+              <div class="min-w-0 flex-1 break-words">
+                <span class="font-semibold">${prefix} · ${escapeHtml(it.label)}</span>
+                <span class="opacity-85"> · <span class="mono">${escapeHtml(it.targetName || it.projectId)}</span></span>
+                <span class="opacity-75"> · ${it.overwrite ? 'Ghi đè bản gốc' : 'Xuất bản mới'} (bản gốc hiện tại chưa đổi)</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${hasPaused && it.state === 'paused' ? `<button type="button" onclick="resumePipelineQueue()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold whitespace-nowrap">▶️ Tiếp tục hàng đợi</button>` : ''}
+                <button type="button" onclick="switchTab('tab1')" class="px-2.5 py-1 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 border border-white/15 text-[11px] font-semibold text-zinc-100 whitespace-nowrap">📋 Mở hàng đợi</button>
+              </div>
+            </div>`;
+          }).join('');
+          topEl.classList.remove('hidden');
+          if (topEl.innerHTML !== html) topEl.innerHTML = html;
+        }
+      }
+      document.querySelectorAll('[data-tweak-status-key]').forEach((slot) => {
+        const key = slot.getAttribute('data-tweak-status-key') || '';
+        const sepIdx = key.indexOf('::');
+        const pid = sepIdx >= 0 ? key.slice(0, sepIdx) : '';
+        const name = sepIdx >= 0 ? key.slice(sepIdx + 2) : key;
+        const nextHtml = byKey.has(key) ? renderGalleryTweakStatusHtml(pid, name, p) : '';
+        if (slot.innerHTML !== nextHtml) slot.innerHTML = nextHtml;
+      });
+    }
+
     function renderPipelineState(p) {
       if (!p) return;
+      state._pipelineStatus = p;
+      updateGalleryFastTweakBadges(p);
       if (Array.isArray(p.attention_jobs)) state.pipelineAttentionJobs = p.attention_jobs;
       if (Array.isArray(p.hidden_attention_jobs)) state.pipelineHiddenAttentionJobs = p.hidden_attention_jobs;
       const attentionJobs = state.pipelineAttentionJobs || [];
@@ -11422,13 +11564,31 @@
           liveQEl.innerHTML = headerBar + estimateLine + `
             <button id="btn-apply-queue-ai" type="button" onclick="applyCurrentAiToQueue(this)" ${state.applyingQueueAi ? 'disabled' : ''}
               class="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-3 text-xs font-semibold text-cyan-100 disabled:opacity-50">${state.applyingQueueAi ? 'Đang áp dụng cấu hình AI…' : 'Áp dụng AI đang lưu cho tác vụ chờ'}</button> ${colorAction}` + pq.map((qItem, idx) => {
+            const ftInfo = formatFastTweakQueueBadge(qItem);
             const isL = qItem.pipeline_category === 'long_vlog';
             const durTxt = isL ? formatLongformDuration(qItem, qItem.project_id) : formatJobDuration(qItem.duration_sec);
             const vLbl = getVibeLabel(qItem.content_vibe);
             const intrBadge = qItem.interrupted ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[10px] font-semibold shrink-0">⏸️ Dừng dở</span>' : '';
-            const metaBadges = formatJobSeriesAndQualityBadges(qItem);
+            const metaBadges = ftInfo ? '' : formatJobSeriesAndQualityBadges(qItem);
             const restartChoices = qItem.interrupted && !p.running && !p.cancelling;
             const checkpoint = !!qItem.resume_from_checkpoint;
+            if (ftInfo) {
+              const srcDurTxt = Number(qItem.duration_sec || 0) > 0 && Number(qItem.duration_sec || 0) !== 30 ? ` · ${Math.round(Number(qItem.duration_sec))}s` : '';
+              const srcArTxt = qItem.aspect_ratio ? ` · ${escapeHtml(qItem.aspect_ratio)}` : '';
+              return `<div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-cyan-950/25 border border-cyan-500/35 text-[11px]">
+                <div class="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
+                  <span class="mono text-zinc-400">#${idx + 1}</span>
+                  <span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 bg-cyan-500/20 border-cyan-400/45 text-cyan-100">${escapeHtml(ftInfo.badgeText)}</span>
+                  ${intrBadge}
+                  <span class="px-1.5 py-0.5 rounded bg-zinc-900/90 border border-zinc-700 text-[10px] text-zinc-200 shrink-0">${escapeHtml(ftInfo.modeNote)}${srcDurTxt}${srcArTxt}</span>
+                  <span class="text-zinc-200 font-medium truncate">${escapeHtml(qItem.project_name || qItem.project_id)}</span>
+                  ${ftInfo.targetName ? `<span class="basis-full mono text-[10px] text-cyan-200/90 truncate" title="${escapeHtml(ftInfo.targetName)}">🎯 ${escapeHtml(ftInfo.targetName)}</span>` : ''}
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="removeLiveQueueJob('${escapeHtml(qItem.id)}')" title="Xóa khỏi hàng đợi chờ" class="px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/35 text-rose-300">✕</button>
+                </div>
+              </div>`;
+            }
             return `<div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-zinc-900/75 border border-zinc-800 text-[11px]">
               <div class="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
                 <span class="mono text-zinc-400">#${idx + 1}</span>
@@ -22238,7 +22398,7 @@
           action: e.action,
           ...(e.action === 'swap' ? { rel_path: e.rel_path, source: e.source, start_sec: e.start_sec, clip_duration_sec: e.clip_duration_sec } : {}),
         }));
-        await api('/api/outputs/quick-tweak', {
+        const res = await api('/api/outputs/quick-tweak', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -22250,7 +22410,17 @@
             edits,
           }),
         });
-        toast(`Đã đưa ${edits.length} cảnh vá vào hàng đợi (giữ nguyên 100% giọng đọc · 0 RPD)!`, 'success');
+        const targetOutName = _osState.name;
+        if (res?.pipeline && typeof renderPipelineState === 'function') {
+          renderPipelineState(res.pipeline);
+        }
+        const queuedBehind = Array.isArray(res?.pipeline?.pending_queue)
+          && res.pipeline.pending_queue.some((j) => isFastTweakJobSummary(j) && (!j.fast_tweak_output_name || j.fast_tweak_output_name === targetOutName));
+        if (queuedBehind) {
+          toast(`⏳ Đã xếp ${edits.length} cảnh vá vào hàng đợi — bản mới sẽ xuất khi tới lượt (video hiện tại là bản gốc cũ).`, 'success');
+        } else {
+          toast(`⚡ Đang chạy vá ${edits.length} cảnh (giữ 100% giọng đọc · 0 RPD) — bản gốc sẽ giữ nguyên cho tới khi xong!`, 'success');
+        }
         closeOutputStudioModal();
         if (typeof refreshOverview === 'function') void refreshOverview();
       } catch (err) {
@@ -22810,6 +22980,7 @@
                           <button type="button" onclick="openOutputMetaModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="text-cyan-300 hover:text-cyan-200 font-semibold">📋 Cấu hình &amp; Copy</button>
                         </div>
                       </div>
+                      <div data-tweak-status-key="${escapeHtml(`${o.project_id}::${o.name}`)}">${renderGalleryTweakStatusHtml(o.project_id, o.name)}</div>
                       <div class="space-y-1.5">
                         ${!isCorruptOut
                           ? `<button type="button" onclick="openOutputStudioModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'voice')" title="Xem toàn bộ lời thoại &amp; tag cảm xúc theo mốc giây, hoặc xóa/đổi cảnh mà vẫn giữ nguyên 100% giọng đọc (0 RPD)" class="w-full py-2 px-2.5 rounded-xl bg-gradient-to-r from-emerald-600/25 to-cyan-600/25 hover:from-emerald-500/35 hover:to-cyan-500/35 border border-emerald-400/50 text-[11px] font-semibold text-emerald-100 truncate">🎬 Review thoại &amp; Đổi cảnh</button>`
@@ -23514,6 +23685,7 @@
           ? { lbl: `🛑 ${stRaw.toUpperCase()}`, cls: 'bg-rose-500/25 border-rose-500/55 text-rose-200 mono' }
           : (statusMeta[st] || { lbl: st || 'log', cls: 'bg-zinc-800 border-zinc-700 text-zinc-300' });
         const sm = item.summary || {};
+        const ftHist = formatFastTweakQueueBadge(sm);
         const isLong = sm.pipeline_category === 'long_vlog';
         const durTxt = isLong
           ? (sm.auto_fit_duration == null ? '' : formatLongformDuration(sm, item.project_id, null))
@@ -23521,7 +23693,7 @@
         const vLbl = getVibeLabel(sm.content_vibe || '');
         const ar = sm.aspect_ratio || '16:9';
         const qual = sm.quality_preset || 'auto';
-        const metaBadges = formatJobSeriesAndQualityBadges(sm);
+        const metaBadges = ftHist ? '' : formatJobSeriesAndQualityBadges(sm);
         const outs = Array.isArray(item.output_files) && item.output_files.length
           ? `<div class="text-[10px] text-emerald-300 mono truncate">🎬 Output: ${escapeHtml(item.output_files.join(', '))}</div>`
           : '';
@@ -23550,19 +23722,26 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                 <span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ${badge.cls}">${badge.lbl}</span>
-                <span class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-200">${isLong ? '🎬 Dài' : '⚡ Ngắn'}${durTxt ? ' · ' + durTxt : ''} · ${escapeHtml(ar)} · ${escapeHtml(qual)}</span>
+                ${ftHist
+                  ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/45 text-[10px] font-semibold text-cyan-100">${escapeHtml(ftHist.badgeText)}</span>
+                     <span class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-200">${escapeHtml(ftHist.modeNote)}${Number(sm.duration_sec || 0) > 0 && Number(sm.duration_sec || 0) !== 30 ? ' · ' + Math.round(Number(sm.duration_sec)) + 's' : ''} · ${escapeHtml(ar)}</span>`
+                  : `<span class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-200">${isLong ? '🎬 Dài' : '⚡ Ngắn'}${durTxt ? ' · ' + durTxt : ''} · ${escapeHtml(ar)} · ${escapeHtml(qual)}</span>`
+                }
                 ${metaBadges}
                 <span class="font-semibold text-zinc-100 truncate">${escapeHtml(item.project_name || item.project_id)}</span>
                 <span class="text-[10px] text-zinc-500 mono">${escapeHtml(item.updated_at || item.created_at || '')}</span>
               </div>
               <div class="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
                 ${resumeBtn}
-                <button type="button" onclick="openQueueJobEditModal('history', '${escapeHtml(item.log_id)}')" class="px-2.5 py-1 rounded-lg bg-indigo-600/35 hover:bg-indigo-600/55 border border-indigo-400/50 text-[11px] font-semibold text-indigo-100">✏️ Sửa &amp; Đưa vào hàng đợi</button>
+                ${ftHist ? '' : `<button type="button" onclick="openQueueJobEditModal('history', '${escapeHtml(item.log_id)}')" class="px-2.5 py-1 rounded-lg bg-indigo-600/35 hover:bg-indigo-600/55 border border-indigo-400/50 text-[11px] font-semibold text-indigo-100">✏️ Sửa &amp; Đưa vào hàng đợi</button>`}
                 <button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', false, false)" class="px-2.5 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">🔁 Đưa lại hàng đợi</button>
                 <button type="button" onclick="deleteHistoryJob('${escapeHtml(item.log_id)}')" title="Xóa bản ghi này" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-rose-600/35 border border-zinc-700 text-[11px] text-zinc-400 hover:text-rose-200">✕</button>
               </div>
             </div>
-            <div class="text-[11px] text-zinc-300 truncate">${titleHtml}🎭 ${escapeHtml(vLbl)} · 🎙️ ${escapeHtml(sm.voice_preset || '')}${sm.face_blur_enabled ? ' · 🔒 Che mặt' : ''}${sm.plate_blur_enabled ? ' · 🚗 Che biển' : ''}${sm.insert_opening ? ' · 🎬 Opening' : ''}${sm.insert_ending ? ' · 🏁 Ending' : ''}</div>
+            ${ftHist
+              ? `<div class="text-[11px] text-cyan-200 mono truncate">🎯 ${escapeHtml(ftHist.targetName || sm.vlog_title || '')}</div>`
+              : `<div class="text-[11px] text-zinc-300 truncate">${titleHtml}🎭 ${escapeHtml(vLbl)} · 🎙️ ${escapeHtml(sm.voice_preset || '')}${sm.face_blur_enabled ? ' · 🔒 Che mặt' : ''}${sm.plate_blur_enabled ? ' · 🚗 Che biển' : ''}${sm.insert_opening ? ' · 🎬 Opening' : ''}${sm.insert_ending ? ' · 🏁 Ending' : ''}</div>`
+            }
             <div class="break-words text-[11px] text-zinc-300">${escapeHtml(formatJobAi(sm))}</div>
             ${renderJobAiUsage(item.ai_calls)}
             ${item.narration_review ? narrationReviewControls(item.log_id, item.narration_review) : ''}

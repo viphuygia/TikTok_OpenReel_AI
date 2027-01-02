@@ -10500,10 +10500,76 @@ def _is_long_pipeline_req(req_obj: Any) -> bool:
     return float(getattr(req_obj, "target_duration_sec", 0) or 0) > 90.0
 
 
+def _describe_fast_tweak_payload(ft: dict[str, Any], pid: str = "") -> dict[str, Any]:
+    """Summarize a quick-tweak payload with real source video metadata for queue/history UI."""
+    tweak_mode = str(ft.get("tweak_mode") or "audio_only").strip().lower()
+    out_name = Path(str(ft.get("output_name") or "")).name
+    edits = ft.get("edits") if isinstance(ft.get("edits"), list) else []
+    edits_count = len(edits)
+    overwrite_orig = bool(ft.get("overwrite_original", False))
+    if tweak_mode == "swap_segments":
+        label = f"Đổi/Xóa {edits_count or 1} cảnh"
+    elif tweak_mode == "insert_clips":
+        label = "Đổi clip chèn"
+    elif tweak_mode == "force_blur_ranges":
+        label = "Che mặt nhanh"
+    elif tweak_mode == "audio_only":
+        label = "Chỉnh âm thanh"
+    else:
+        label = "Hậu kỳ nhanh"
+    meta: dict[str, Any] = {}
+    if pid and out_name:
+        try:
+            ws_dir = get_project_root(pid) / "04_workspace"
+            meta_fn = globals().get("_load_output_render_meta")
+            if callable(meta_fn):
+                meta = meta_fn(ws_dir, out_name) or {}
+            snap_dir_ft = _snapshot_dir_for_output(ws_dir, out_name) if callable(globals().get("_snapshot_dir_for_output")) else (ws_dir / "_render_snapshots" / Path(out_name).stem)
+            if not meta.get("duration_sec"):
+                snap_p = snap_dir_ft / "plan.json"
+                if snap_p.is_file():
+                    pl = json.loads(snap_p.read_text(encoding="utf-8-sig"))
+                    if isinstance(pl, dict) and pl.get("target_duration_sec"):
+                        meta = {**meta, "duration_sec": pl.get("target_duration_sec")}
+            if not meta.get("aspect_ratio") or not meta.get("content_vibe") or not meta.get("quality_preset"):
+                snap_sp = snap_dir_ft / "render_spec.json"
+                if snap_sp.is_file():
+                    sp = json.loads(snap_sp.read_text(encoding="utf-8-sig"))
+                    if isinstance(sp, dict):
+                        meta = {
+                            **meta,
+                            "duration_sec": meta.get("duration_sec") or sp.get("target_duration_sec"),
+                            "aspect_ratio": meta.get("aspect_ratio") or sp.get("aspect_ratio"),
+                            "content_vibe": meta.get("content_vibe") or sp.get("content_vibe"),
+                            "quality_preset": meta.get("quality_preset") or sp.get("quality_preset"),
+                        }
+        except Exception:
+            meta = {}
+    src_dur = float(meta.get("duration_sec") or 0.0)
+    src_ar = str(meta.get("aspect_ratio") or "").strip()
+    if not src_ar and out_name:
+        src_ar = "16:9" if "_16x9_" in out_name.lower() else ("9:16" if "_9x16_" in out_name.lower() else "")
+    src_vibe = str(meta.get("content_vibe") or "").strip()
+    src_qual = str(meta.get("quality_preset") or "").strip()
+    return {
+        "tweak_mode": tweak_mode,
+        "output_name": out_name,
+        "edits_count": edits_count,
+        "overwrite_original": overwrite_orig,
+        "fast_tweak_label": label,
+        "duration_sec": src_dur,
+        "aspect_ratio": src_ar,
+        "content_vibe": src_vibe,
+        "quality_preset": src_qual,
+    }
+
+
 def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
     jreq = item["req"]
     pid = str(item.get("project_id") or "")
     is_long = _is_long_pipeline_req(jreq)
+    ft_raw = getattr(jreq, "fast_tweak_payload", None)
+    ft_info = _describe_fast_tweak_payload(ft_raw, pid) if (isinstance(ft_raw, dict) and ft_raw.get("output_name")) else None
     s_name = str(getattr(jreq, "series_name", "") or "").strip()
     s_ep_i = int(getattr(jreq, "series_ep_index", 0) or 0)
     s_ep_t = int(getattr(jreq, "series_ep_total", 0) or 0)
@@ -10523,7 +10589,22 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
             pass
     raw_dur_sec = float(getattr(jreq, "target_duration_sec", 30.0) or 30.0)
     dur_sec = raw_dur_sec if is_long else min(90.0, max(10.0, raw_dur_sec))
-    return {
+    out_vibe = str(getattr(jreq, "content_vibe", "") or "")
+    out_ar = str(getattr(jreq, "aspect_ratio", "9:16") or "9:16")
+    out_qual = str(getattr(jreq, "quality_preset", "auto_source") or "auto_source")
+    out_title = str(getattr(jreq, "vlog_title", "") or "")
+    if ft_info:
+        if ft_info["duration_sec"] > 0 and abs(dur_sec - 30.0) < 0.01:
+            dur_sec = ft_info["duration_sec"]
+        if ft_info["content_vibe"] and out_vibe in ("", "learned_dna"):
+            out_vibe = ft_info["content_vibe"]
+        if ft_info["aspect_ratio"] and out_ar in ("", "9:16"):
+            out_ar = ft_info["aspect_ratio"]
+        if ft_info["quality_preset"] and out_qual in ("", "auto_source"):
+            out_qual = ft_info["quality_preset"]
+        if not out_title or out_title == ft_info["output_name"]:
+            out_title = f"✂️ {ft_info['fast_tweak_label']} · {ft_info['output_name']}"
+    summary = {
         "id": item["id"],
         "project_id": pid,
         "project_name": item.get("project_name") or pid,
@@ -10535,18 +10616,18 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
         "auto_fit_duration": is_long and bool(jreq.auto_fit_duration),
         "close_duration": is_long and not jreq.auto_fit_duration and jreq.close_duration,
         "sfx_level": jreq.sfx_level,
-        "content_vibe": str(getattr(jreq, "content_vibe", "") or ""),
+        "content_vibe": out_vibe,
         **{key: getattr(jreq, key, None) for key in AI_JOB_DEFAULTS},
         "cut_pace": getattr(jreq, "cut_pace", "linked"),
         "pacing_preset": str(getattr(jreq, "pacing_preset", "auto") or "auto"),
         "title_style": str(getattr(jreq, "title_style", "auto") or "auto"),
         "subtitle_style": str(getattr(jreq, "subtitle_style", "auto") or "auto"),
-        "quality_preset": str(getattr(jreq, "quality_preset", "auto_source") or "auto_source"),
-        "aspect_ratio": str(getattr(jreq, "aspect_ratio", "9:16") or "9:16"),
+        "quality_preset": out_qual,
+        "aspect_ratio": out_ar,
         "voice_preset": str(getattr(jreq, "voice_preset", "random_neural") or "random_neural"),
         "bgm_track": str(getattr(jreq, "bgm_track", "auto_ai") or "auto_ai"),
         "subtitle_lang": str(getattr(jreq, "subtitle_lang", "vi") or "vi"),
-        "vlog_title": str(getattr(jreq, "vlog_title", "") or ""),
+        "vlog_title": out_title,
         "product_note": str(getattr(jreq, "product_note", "") or ""),
         "auto_render_360p": bool(getattr(jreq, "auto_render_360p", False)),
         "keep_clip_audio": bool(getattr(jreq, "keep_clip_audio", False)),
@@ -10566,6 +10647,16 @@ def _job_summary(item: dict[str, Any]) -> dict[str, Any]:
         "insert_ending": str(getattr(jreq, "insert_ending", "") or ""),
         "insert_transition_default": str(getattr(jreq, "insert_transition_default", "") or ""),
     }
+    if ft_info:
+        summary.update({
+            "is_fast_tweak": True,
+            "fast_tweak_mode": ft_info["tweak_mode"],
+            "fast_tweak_output_name": ft_info["output_name"],
+            "fast_tweak_edits_count": ft_info["edits_count"],
+            "fast_tweak_overwrite": ft_info["overwrite_original"],
+            "fast_tweak_label": ft_info["fast_tweak_label"],
+        })
+    return summary
 
 
 FILE_GLOBAL_PIPELINE_DEFAULTS = PROJECT_ROOT / "global_pipeline_defaults.json"
@@ -11510,6 +11601,8 @@ def _save_longform_render_snapshot(
     render_spec: dict[str, Any],
     main_clean_video: Path | None = None,
     bgm_path: Path | None = None,
+    overlays_cache_dir: Path | None = None,
+    overlays_list: list[dict[str, Any]] | None = None,
 ) -> Path | None:
     try:
         snap_dir = _snapshot_dir_for_output(ws_dir, output_name)
@@ -11547,7 +11640,66 @@ def _save_longform_render_snapshot(
             dst_clean = snap_dir / "main_clean.mp4"
             if main_clean_video.resolve() != dst_clean.resolve():
                 shutil.copy2(main_clean_video, dst_clean)
-        # Keep at most 3 newest base_video.mp4 / main_clean.mp4 files per project to save disk space
+        if (overlays_cache_dir and Path(overlays_cache_dir).is_dir()) or overlays_list:
+            try:
+                ov_cache_dst = snap_dir / "overlays_cache"
+                ov_cache_dst.mkdir(parents=True, exist_ok=True)
+                src_dir = Path(overlays_cache_dir) if overlays_cache_dir else None
+                if src_dir is not None and src_dir.is_dir():
+                    for f in src_dir.iterdir():
+                        if not f.is_file():
+                            continue
+                        if f.name.endswith(".part.webm") or not (f.name.endswith(".webm") or f.name.endswith("_props.json")):
+                            continue
+                        dst_f = ov_cache_dst / f.name
+                        if f.resolve() == dst_f.resolve():
+                            continue
+                        if dst_f.exists():
+                            dst_f.unlink(missing_ok=True)
+                        try:
+                            os.link(f, dst_f)
+                        except OSError:
+                            shutil.copy2(f, dst_f)
+                if overlays_list is not None:
+                    ae_events = [e for e in (render_spec.get("ae_overlay_events") or []) if isinstance(e, dict)]
+                    manifest_items: list[dict[str, Any]] = []
+                    for ov in overlays_list:
+                        if not isinstance(ov, dict) or not ov.get("path"):
+                            continue
+                        ov_p = Path(ov["path"])
+                        if not ov_p.is_file() or ov_p.stat().st_size <= 600:
+                            continue
+                        dst_f = ov_cache_dst / ov_p.name
+                        if not dst_f.exists():
+                            try:
+                                os.link(ov_p, dst_f)
+                            except OSError:
+                                shutil.copy2(ov_p, dst_f)
+                        st_v = round(float(ov.get("start_sec") or 0.0), 2)
+                        dur_v = round(float(ov.get("duration_sec") or 0.0), 2)
+                        matched_ev = next(
+                            (
+                                ev for ev in ae_events
+                                if abs(float(ev.get("start_sec") or ev.get("at_sec") or -999.0) - st_v) <= 0.6
+                            ),
+                            None,
+                        )
+                        item_m: dict[str, Any] = {
+                            "filename": ov_p.name,
+                            "start_sec": st_v,
+                            "duration_sec": dur_v,
+                        }
+                        if ov.get("loop_windows"):
+                            item_m["loop_windows"] = ov["loop_windows"]
+                        if matched_ev is not None:
+                            item_m["ae_event"] = matched_ev
+                        manifest_items.append(item_m)
+                    (ov_cache_dst / "overlays_manifest.json").write_text(
+                        json.dumps(manifest_items, ensure_ascii=False, indent=2), encoding="utf-8"
+                    )
+            except Exception:
+                pass
+        # Keep at most 3 newest base_video.mp4 / main_clean.mp4 / overlays_cache per project to save disk space
         try:
             snaps_root = ws_dir / "_render_snapshots"
             for pat_name in ("base_video.mp4", "main_clean.mp4"):
@@ -11558,6 +11710,13 @@ def _save_longform_render_snapshot(
                 )
                 for old_f in old_files[3:]:
                     old_f.unlink(missing_ok=True)
+            old_ov_dirs = sorted(
+                [p for p in snaps_root.glob("*/overlays_cache") if p.is_dir()],
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for old_d in old_ov_dirs[3:]:
+                shutil.rmtree(old_d, ignore_errors=True)
         except Exception:
             pass
         return snap_dir
@@ -11584,6 +11743,16 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
         srt_p = snap_dir / "tts_voice.srt"
         base_p = snap_dir / "base_video.mp4"
         clean_p = snap_dir / "main_clean.mp4"
+        ov_c_dir = snap_dir / "overlays_cache"
+        ov_manifest: list[dict[str, Any]] = []
+        ov_manifest_p = ov_c_dir / "overlays_manifest.json"
+        if ov_manifest_p.is_file():
+            try:
+                raw_m = json.loads(ov_manifest_p.read_text(encoding="utf-8-sig"))
+                if isinstance(raw_m, list):
+                    ov_manifest = [x for x in raw_m if isinstance(x, dict)]
+            except Exception:
+                ov_manifest = []
         bgm_name = Path(str(spec.get("bgm_snapshot_file") or "")).name
         bgm_file = snap_dir / bgm_name
         return {
@@ -11596,6 +11765,8 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
             "srt_path": srt_p if (srt_p.exists() and srt_p.stat().st_size > 8) else None,
             "base_video": base_p if (base_p.exists() and base_p.stat().st_size > 8192) else None,
             "main_clean_video": clean_p if (clean_p.exists() and clean_p.stat().st_size > 8192) else None,
+            "overlays_cache_dir": ov_c_dir if ov_c_dir.is_dir() else None,
+            "overlays_manifest": ov_manifest,
         }
     except Exception:
         return None
@@ -14536,6 +14707,8 @@ def _execute_longform_vlog_pipeline(
             srt_path=(None if (req_hide_subs or req_mute_voice) else eff_srt_path),
             main_clean_video=main_clean_save_p,
             bgm_path=bgm_file if bgm_file.is_file() else None,
+            overlays_cache_dir=ov_dir,
+            overlays_list=overlays,
             render_spec={
                 "requested_config": (spec.get("requested_config") if snap else None) or req.model_dump(
                     mode="json", exclude={"origin_req", "queue_jobs", "project_configs", "fast_tweak_payload",
@@ -21197,8 +21370,62 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         ov_dir_sw = ws_dir / f"_tweak_swap_ov_{revision}"
         clean_sw = (ws_dir / f".tmp_clean_sw_{revision}.mp4") if has_ins_sw else None
         swap_dir_stats: dict[str, Any] = {}
+        rebuilt_overlays_sw: list[dict[str, Any]] = []
+        _sw_keep_ov_dir = False
+        _sw_segs_list = patched_plan.get("segments") if isinstance(patched_plan.get("segments"), list) else []
+        invalidated_windows_sw: list[tuple[float, float]] = []
+        for _pi in sorted(patch_indices):
+            if 1 <= _pi <= len(_sw_segs_list):
+                _pseg = _sw_segs_list[_pi - 1]
+                _ps = max(0.0, float(_pseg.get("timeline_start") or 0.0))
+                _pe = float(_pseg.get("timeline_end") or (_ps + float(_pseg.get("duration") or 0.0)))
+                if _pe > _ps:
+                    invalidated_windows_sw.append((_ps, _pe))
         try:
             ov_dir_sw.mkdir(parents=True, exist_ok=True)
+            _seed_ov_src = snap.get("overlays_cache_dir")
+            if not (_seed_ov_src and Path(_seed_ov_src).is_dir()):
+                _resume_ov_cands = sorted(
+                    [p for p in (ws_dir / "_render_resume_cache").glob("ov_*") if p.is_dir()],
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
+                _seed_ov_src = _resume_ov_cands[0] if _resume_ov_cands else None
+            if _seed_ov_src and Path(_seed_ov_src).is_dir():
+                for _sf in Path(_seed_ov_src).iterdir():
+                    if not _sf.is_file():
+                        continue
+                    if _sf.name.endswith(".part.webm") or not (_sf.name.endswith(".webm") or _sf.name.endswith("_props.json")):
+                        continue
+                    # Do not blindly pre-seed AE cutout files; those are gated by reuse_ae_overlays & invalidated_windows
+                    if _sf.name.startswith("ae_") or any(_sf.name.startswith(_ap) for _ap in _lf.FULLSCREEN_AE_MUTE_PREFIXES):
+                        continue
+                    _sd = ov_dir_sw / _sf.name
+                    if not _sd.exists():
+                        try:
+                            os.link(_sf, _sd)
+                        except OSError:
+                            shutil.copy2(_sf, _sd)
+            reuse_ae_sw: list[dict[str, Any]] | None = None
+            _ov_manifest_sw = snap.get("overlays_manifest") if isinstance(snap.get("overlays_manifest"), list) else []
+            if _ov_manifest_sw and snap.get("overlays_cache_dir"):
+                _oc_dir = Path(snap["overlays_cache_dir"])
+                _built_ae_list: list[dict[str, Any]] = []
+                for _me in _ov_manifest_sw:
+                    _mfn = str(_me.get("filename") or "").strip()
+                    if not _mfn:
+                        continue
+                    _mfp = _oc_dir / _mfn
+                    if _mfp.is_file():
+                        _built_ae_list.append({**_me, "path": _mfp})
+                if _built_ae_list:
+                    reuse_ae_sw = _built_ae_list
+            _update_pipeline(
+                running=None,
+                percent=35,
+                message=f"✂️ Đang vá {len(patch_indices)} cảnh & tái dùng overlay...",
+                log_line=f"[Đổi cảnh] Vá {len(patch_indices)} cảnh (tái dùng {len(reuse_ae_sw or [])} mục cache overlay, invalidated={len(invalidated_windows_sw)}).",
+            )
             speaker_cues_sw = spec.get("audio_cues") if isinstance(spec.get("audio_cues"), dict) else {}
             speaker_style_sw = str(spec.get("speaker_badge_style") or "arrow_handdrawn")
             if spec.get("mute_voice") and speaker_style_sw in _lf.TURN_BASED_SPEAKER_BADGE_STYLES:
@@ -21234,6 +21461,14 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 photo_cards=eff_photo_cards_sw,
                 photo_cards_dir=ws_dir / "photo_cards",
                 cancel_event=PIPELINE_CANCEL_EVENT,
+                reuse_ae_overlays=reuse_ae_sw,
+                invalidated_windows=invalidated_windows_sw or None,
+            )
+            _update_pipeline(
+                running=None,
+                percent=70,
+                message=f"🎞️ Đang ghép hoàn thiện MP4 ({len(patch_indices)} cảnh đã đổi)...",
+                log_line=f"[Đổi cảnh] Đang ghép FFmpeg với {len(rebuilt_overlays_sw)} overlay.",
             )
             _lf.render_longform_ffmpeg_vlog(
                 plan=patched_plan,
@@ -21297,8 +21532,10 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     ffmpeg_bin=ffmpeg_bin,
                     ffprobe_bin=ffprobe_bin,
                 )
+            _sw_keep_ov_dir = True
         finally:
-            shutil.rmtree(ov_dir_sw, ignore_errors=True)
+            if not _sw_keep_ov_dir:
+                shutil.rmtree(ov_dir_sw, ignore_errors=True)
 
         if overwrite_orig and new_base_save_p.exists():
             os.replace(new_base_save_p, _snapshot_dir_for_output(ws_dir, src_mp4.name) / "base_video.mp4")
@@ -21322,18 +21559,24 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         final_mp4 = src_mp4
 
     saved_output_snapshot = None
-    if snap and snap.get("plan"):
-        saved_output_snapshot = _save_longform_render_snapshot(
-            ws_dir,
-            final_mp4.name,
-            plan=snap["plan"],
-            chapter_script=ch_script or snap.get("chapters") or {},
-            voice_wav=eff_voice_wav,
-            srt_path=eff_srt_path,
-            render_spec={**new_spec, "source_output": out_name if not overwrite_orig else spec.get("source_output", "")},
-            main_clean_video=main_clean_save_p,
-            bgm_path=_resolve_output_bgm(snap, str(new_spec.get("bgm_track") or "")),
-        )
+    try:
+        if snap and snap.get("plan"):
+            saved_output_snapshot = _save_longform_render_snapshot(
+                ws_dir,
+                final_mp4.name,
+                plan=snap["plan"],
+                chapter_script=ch_script or snap.get("chapters") or {},
+                voice_wav=eff_voice_wav,
+                srt_path=eff_srt_path,
+                render_spec={**new_spec, "source_output": out_name if not overwrite_orig else spec.get("source_output", "")},
+                main_clean_video=main_clean_save_p,
+                bgm_path=_resolve_output_bgm(snap, str(new_spec.get("bgm_track") or "")),
+                overlays_cache_dir=(ov_dir_sw if tweak_mode == "swap_segments" else None),
+                overlays_list=(rebuilt_overlays_sw if tweak_mode == "swap_segments" else None),
+            )
+    finally:
+        if tweak_mode == "swap_segments":
+            shutil.rmtree(ov_dir_sw, ignore_errors=True)
     if main_clean_save_p and main_clean_save_p.name.startswith(".tmp_clean_") and main_clean_save_p.exists():
         main_clean_save_p.unlink(missing_ok=True)
 
@@ -21376,10 +21619,15 @@ def api_quick_tweak_output(payload: dict[str, Any]):
         out_name = Path(str(payload.get("output_name") or "")).name
         if not pid or not out_name:
             raise HTTPException(status_code=400, detail="Thiếu project_id hoặc output_name.")
+        ft_info = _describe_fast_tweak_payload(payload, pid)
         q_req = OneClickPipelineReq(
             pipeline_category="long_vlog",
             project_ids=[pid],
-            vlog_title=str(payload.get("title") or out_name),
+            target_duration_sec=(ft_info["duration_sec"] if ft_info["duration_sec"] > 0 else 120.0),
+            aspect_ratio=(ft_info["aspect_ratio"] or "16:9"),
+            content_vibe=(ft_info["content_vibe"] or "pov_comedy"),
+            quality_preset=(ft_info["quality_preset"] or "auto_source"),
+            vlog_title=str(payload.get("title") or f"✂️ {ft_info['fast_tweak_label']} · {out_name}"),
             fast_tweak_payload=payload,
             sync=False,
         )
