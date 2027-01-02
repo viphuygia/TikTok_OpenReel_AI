@@ -321,6 +321,10 @@ _VI_DANGLING_TAIL_WORDS: frozenset[str] = frozenset({
     "quá", "hơi", "toàn", "nhân", "cắt", "một", "những", "các", "cái", "chiếc",
     "người", "câu", "chuyện", "mà", "thì", "nên", "vì", "khi", "lúc", "nhưng",
     "hoặc", "hay", "để", "nếu", "thật", "rồi", "vừa", "mới", "chỉ", "còn",
+    "sát", "gần", "tới", "về", "sang", "vào", "theo", "bằng", "cùng", "vẫn",
+    "cũng", "đều", "chưa", "không", "chẳng", "đừng", "hãy", "phải", "cần",
+    "muốn", "biết", "thấy", "tổ", "chức", "chuẩn", "bắt", "đầu", "từng",
+    "mọi", "tất", "cả",
 })
 
 _VI_COMPOUND_PAIRS: frozenset[tuple[str, str]] = frozenset({
@@ -343,6 +347,7 @@ def smart_vi_headline(
     max_words: int = 5,
     max_chars: int = 30,
     fallback: str = "TÂM ĐIỂM",
+    allow_mid_chop: bool = True,
 ) -> str:
     """Build a crisp Vietnamese headline without splitting compound words or leaving dangling tails."""
     txt = re.sub(r"\[[^\]]*\]", "", str(raw_text or "")).strip()
@@ -368,9 +373,15 @@ def smart_vi_headline(
     if not words:
         return fallback
 
+    # When allow_mid_chop=False, refuse to chop inside a long unbroken clause (prevents "CÔNG TY TỔ CHỨC SÁT")
+    if not allow_mid_chop and len(words) > (max_words + 1):
+        return fallback
+
     # If the first clause is too short (e.g. single word), include the full text words
     if len(words) < 2 and len(clauses) > 1:
         words = [w for w in re.sub(r"[.!?,;:\-–—]+", " ", txt).split() if w]
+        if not allow_mid_chop and len(words) > (max_words + 1):
+            return fallback
 
     picked = list(words[:max_words])
     if len(words) > max_words and picked:
@@ -499,7 +510,7 @@ def _pick_headline_for_time(
                 best_dist = dist
                 best_txt = txt
         if best_txt and best_dist <= 4.5:
-            cleaned = _clean_popout_headline(best_txt, fallback="")
+            cleaned = smart_vi_headline(best_txt, max_words=5, max_chars=30, fallback="", allow_mid_chop=False)
             if reg := _register(cleaned):
                 return reg
 
@@ -648,14 +659,12 @@ def extract_subject_popout_assets(
 
     if not scored_all:
         return []
-    # Prefer rich close-up/medium person shots (largest face >= 0.40% of frame area); reject distant rooms when better exist
-    preferred = [it for it in scored_all if it[1] >= 0.0040]
+    # Prefer rich close-up/medium person shots (largest face >= 0.40% of frame area); skip faceless/back-turned shots
+    preferred = [it for it in scored_all if it[1] >= 0.0040 and it[2] >= 1]
     preferred.sort(key=lambda item: item[0], reverse=True)
     fallback_faces = [it for it in scored_all if it[1] < 0.0040 and it[2] >= 1]
     fallback_faces.sort(key=lambda item: item[1], reverse=True)
-    fallback_rest = [it for it in scored_all if it[2] == 0]
-    fallback_rest.sort(key=lambda item: item[0], reverse=True)
-    scored_pick = preferred + fallback_faces + fallback_rest
+    scored_pick = preferred + fallback_faces
     scored = [(item[0], item[3], item[4], item[5]) for item in scored_pick]
 
     try:
@@ -715,23 +724,34 @@ def extract_subject_popout_assets(
             if len(ys) == 0 or (float(ys[-1] - ys[0]) / float(max(1, ah))) < 0.24:
                 log.info("ae_motion_fx: skip popout at %.2fs (alpha vertical span too small)", t_cur)
                 continue
-            # Ensure the detected front face itself is solidly opaque and NOT clipped at extreme top/bottom edges
+            # Require a clear front face inside the segmented foreground (rejects back-turned foreground people!)
+            if face_box is None:
+                log.info("ae_motion_fx: skip popout at %.2fs (no detected face)", t_cur)
+                continue
             min_face_alpha = 175.0 if used_fallback else 165.0
-            face_cx, face_cy = 50.0, 42.0
-            if face_box is not None:
-                fx, fy, fw, fh, _cf = face_box
-                face_cx = ((float(fx) + float(fw) * 0.5) / float(max(1, aw))) * 100.0
-                face_cy = ((float(fy) + float(fh) * 0.5) / float(max(1, ah))) * 100.0
-                if face_cy > 80.0 or face_cy < 8.0:
-                    log.info("ae_motion_fx: skip popout at %.2fs (face_cy=%.1f%% clipped near edge)", t_cur, face_cy)
+            fx, fy, fw, fh, f_conf = face_box
+            if float(f_conf or 0.0) < 0.72:
+                log.info("ae_motion_fx: skip popout at %.2fs (low face_conf=%.2f)", t_cur, float(f_conf or 0.0))
+                continue
+            face_cx = ((float(fx) + float(fw) * 0.5) / float(max(1, aw))) * 100.0
+            face_cy = ((float(fy) + float(fh) * 0.5) / float(max(1, ah))) * 100.0
+            if face_cy > 80.0 or face_cy < 8.0:
+                log.info("ae_motion_fx: skip popout at %.2fs (face_cy=%.1f%% clipped near edge)", t_cur, face_cy)
+                continue
+            y0, y1 = max(0, fy), min(ah, fy + fh)
+            x0, x1 = max(0, fx), min(aw, fx + fw)
+            if y1 > y0 and x1 > x0:
+                face_roi_a = alpha_arr[y0:y1, x0:x1]
+                face_alpha = float(face_roi_a.mean())
+                if face_alpha < min_face_alpha:
+                    log.info("ae_motion_fx: skip popout at %.2fs (face_alpha=%.1f < %.1f)", t_cur, face_alpha, min_face_alpha)
                     continue
-                y0, y1 = max(0, fy), min(ah, fy + fh)
-                x0, x1 = max(0, fx), min(aw, fx + fw)
-                if y1 > y0 and x1 > x0:
-                    face_alpha = float(alpha_arr[y0:y1, x0:x1].mean())
-                    if face_alpha < min_face_alpha:
-                        log.info("ae_motion_fx: skip popout at %.2fs (face_alpha=%.1f < %.1f)", t_cur, face_alpha, min_face_alpha)
-                        continue
+                fg_pixels = max(1, int((alpha_arr > 128.0).sum()))
+                face_pixels_in_fg = int((face_roi_a > 128.0).sum())
+                face_to_fg = float(face_pixels_in_fg) / float(fg_pixels)
+                if face_to_fg < 0.022:
+                    log.info("ae_motion_fx: skip popout at %.2fs (face_to_fg=%.4f too small — likely back-turned foreground)", t_cur, face_to_fg)
+                    continue
             idx = len(results) + 1
             bg_path = out_dir / f"popout_{idx:02d}_bg.jpg"
             fg_path = out_dir / f"popout_{idx:02d}_fg.png"

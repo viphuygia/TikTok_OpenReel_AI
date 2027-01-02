@@ -5241,17 +5241,28 @@
                   <button type="button" id="btn-tab11-batch-proj" onclick="createStickersFromProjectSelected()" disabled class="min-h-9 sm:min-h-0 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-[11px] font-semibold text-white">✨ Tạo Sticker từ <span id="tab11-proj-sel-cnt">0</span> ảnh đã chọn</button>
                 </div>
 
-                <!-- 1-Tap Face Isolation Stage -->
-                <div id="tab11-face-crop-stage" class="hidden rounded-xl border border-cyan-500/45 bg-zinc-950 p-3 space-y-2">
+                <!-- Multi-Face Isolation & Freehand Crop Stage (v120.1) -->
+                <div id="tab11-face-crop-stage" class="hidden rounded-xl border border-cyan-500/45 bg-zinc-950 p-3 space-y-2.5">
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span id="tab11-face-stage-title" class="text-[11px] font-semibold text-cyan-200">✂️ Chạm vào khuôn mặt muốn tách riêng</span>
-                    <button type="button" onclick="closeTab11FaceStage()" class="px-2 py-0.5 rounded bg-zinc-800 text-[11px] text-zinc-200">Đóng</button>
+                    <span id="tab11-face-stage-title" class="text-[11px] font-semibold text-cyan-200">✂️ Chọn mặt hoặc khoanh vùng bất kỳ</span>
+                    <button type="button" onclick="closeTab11FaceStage()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">Đóng</button>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" id="btn-tab11-mode-faces" onclick="setTab11StageMode('faces')" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-emerald-600/30 border border-emerald-400/60 text-[11px] font-semibold text-emerald-100">🙂 Chọn mặt</button>
+                    <button type="button" id="btn-tab11-mode-draw" onclick="setTab11StageMode('draw')" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-200">✏️ Khoanh tự chọn</button>
+                    <button type="button" id="btn-tab11-cut-all-faces" onclick="runTab11FaceBatch('all')" disabled class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-[11px] font-semibold text-white">✂️ Tách tất cả</button>
+                    <button type="button" id="btn-tab11-cut-sel-faces" onclick="runTab11FaceBatch('selected')" disabled class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-[11px] font-semibold text-white">✨ Tách đã chọn</button>
+                    <button type="button" id="btn-tab11-cut-full-img" onclick="runTab11FaceBatch('full')" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200">🖼️ Tách cả ảnh</button>
                   </div>
                   <div id="tab11-face-stage-wrap" class="relative mx-auto w-fit max-w-full rounded-lg overflow-hidden border border-zinc-800 bg-black">
-                    <img id="tab11-face-stage-img" src="" alt="Chọn mặt tách sticker" class="block max-h-72 w-auto max-w-full" />
+                    <img id="tab11-face-stage-img" src="" alt="Chọn mặt tách sticker" draggable="false" class="block max-h-80 w-auto max-w-full select-none" />
                     <div id="tab11-face-stage-boxes" class="absolute inset-0"></div>
+                    <div id="tab11-crop-draw-layer" class="hidden absolute inset-0 cursor-crosshair" style="touch-action:none;user-select:none;">
+                      <div id="tab11-crop-draw-rect" class="hidden absolute border-2 border-dashed border-amber-400 bg-amber-400/20 pointer-events-none rounded"></div>
+                    </div>
                   </div>
                   <div id="tab11-face-stage-msg" class="text-[11px] text-zinc-400"></div>
+                  <div id="tab11-face-results" class="hidden flex gap-2 overflow-x-auto pb-1"></div>
                 </div>
 
                 <div id="tab11-proj-img-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-64 overflow-y-auto pr-1">
@@ -7757,20 +7768,35 @@
       }
     }
 
-    // === v119.9: Project Image Picker + 1-Tap Face Isolation for Sticker Studio ===
+    // === v119.9 / v120.1: Project Image Picker + Multi-Face + Freehand Box Draw for Sticker Studio ===
     let _tab11ProjImages = [];
     let _tab11ProjSelected = new Set();
     let _tab11FaceTarget = null;
+    let _tab11DetectedFaces = [];
+    let _tab11SelectedFaceIdxs = new Set();
+    let _tab11StageMode = 'faces';
+    let _tab11CustomCropBox = null;
+    let _tab11DrawBound = false;
 
     async function loadTab11ProjectImages() {
       const sel = document.getElementById('tab11-proj-select');
       const grid = document.getElementById('tab11-proj-img-grid');
-      const projs = state.projects || [];
+      let projs = (state.projects && state.projects.length)
+        ? state.projects
+        : ((state.tab8Projects && state.tab8Projects.length) ? state.tab8Projects : []);
+      if (!projs.length) {
+        try {
+          const pr = await api('/api/projects');
+          projs = pr.projects || [];
+          if (projs.length) state.projects = projs;
+        } catch (_) {}
+      }
       if (sel && projs.length) {
         const cur = sel.value || state.activeProjectId || projs[0].id;
-        sel.innerHTML = projs.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === cur ? 'selected' : ''}>${escapeHtml(p.name || p.id)}</option>`).join('');
+        sel.innerHTML = projs.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === cur ? 'selected' : ''}>${escapeHtml(p.name || p.folder_name || p.id)}</option>`).join('');
+        if (!sel.value && projs[0]) sel.value = projs[0].id;
       }
-      const pid = sel?.value || state.activeProjectId || '';
+      const pid = sel?.value || state.activeProjectId || (projs[0]?.id || '');
       if (!pid) return;
       if (grid) grid.innerHTML = '<div class="col-span-full text-center text-[11px] text-zinc-400 p-4">⏳ Đang tải ảnh từ Project...</div>';
       _tab11ProjSelected.clear();
@@ -7825,6 +7851,132 @@
     function closeTab11FaceStage() {
       document.getElementById('tab11-face-crop-stage')?.classList.add('hidden');
       _tab11FaceTarget = null;
+      _tab11DetectedFaces = [];
+      _tab11SelectedFaceIdxs.clear();
+      _tab11CustomCropBox = null;
+      const rectEl = document.getElementById('tab11-crop-draw-rect');
+      if (rectEl) rectEl.classList.add('hidden');
+      const resEl = document.getElementById('tab11-face-results');
+      if (resEl) { resEl.innerHTML = ''; resEl.classList.add('hidden'); }
+    }
+
+    function _syncTab11FaceButtons() {
+      const btnAll = document.getElementById('btn-tab11-cut-all-faces');
+      const btnSel = document.getElementById('btn-tab11-cut-sel-faces');
+      const cntF = _tab11DetectedFaces.length;
+      if (btnAll) {
+        btnAll.disabled = cntF === 0;
+        btnAll.textContent = cntF ? `✂️ Tách tất cả (${cntF})` : '✂️ Tách tất cả';
+      }
+      if (btnSel) {
+        if (_tab11StageMode === 'draw') {
+          btnSel.disabled = !_tab11CustomCropBox;
+          btnSel.textContent = _tab11CustomCropBox ? '✨ Tách vùng đã khoanh' : '✨ Khoanh vùng trước';
+        } else {
+          const n = _tab11SelectedFaceIdxs.size;
+          btnSel.disabled = n === 0;
+          btnSel.textContent = n ? `✨ Tách ${n} người đã chọn` : '✨ Tách đã chọn';
+        }
+      }
+    }
+
+    function _renderTab11FaceBoxes() {
+      const boxesEl = document.getElementById('tab11-face-stage-boxes');
+      if (!boxesEl) return;
+      boxesEl.innerHTML = _tab11DetectedFaces.map(f => {
+        const [x0, y0, x1, y1] = f.face_box;
+        const sel = _tab11SelectedFaceIdxs.has(f.face_idx);
+        const cls = sel
+          ? 'border-amber-400 bg-amber-400/30 ring-2 ring-amber-300/60'
+          : 'border-emerald-400 bg-emerald-400/20 hover:bg-emerald-400/35';
+        const badgeCls = sel ? 'bg-amber-400 text-black' : 'bg-emerald-500 text-black';
+        return `<button type="button" onclick="toggleTab11FaceSelect(${f.face_idx})" style="left:${(x0*100).toFixed(2)}%;top:${(y0*100).toFixed(2)}%;width:${((x1-x0)*100).toFixed(2)}%;height:${((y1-y0)*100).toFixed(2)}%;" title="Chọn người #${f.face_idx}" class="absolute border-2 ${cls} rounded-lg transition flex items-start justify-end p-0.5"><span class="px-1 rounded ${badgeCls} text-[10px] font-bold">${sel ? '✓' : ''}#${f.face_idx}</span></button>`;
+      }).join('');
+    }
+
+    function toggleTab11FaceSelect(faceIdx) {
+      if (_tab11SelectedFaceIdxs.has(faceIdx)) _tab11SelectedFaceIdxs.delete(faceIdx);
+      else _tab11SelectedFaceIdxs.add(faceIdx);
+      _renderTab11FaceBoxes();
+      _syncTab11FaceButtons();
+    }
+
+    function setTab11StageMode(mode) {
+      _tab11StageMode = mode === 'draw' ? 'draw' : 'faces';
+      const boxesEl = document.getElementById('tab11-face-stage-boxes');
+      const drawEl = document.getElementById('tab11-crop-draw-layer');
+      const bFaces = document.getElementById('btn-tab11-mode-faces');
+      const bDraw = document.getElementById('btn-tab11-mode-draw');
+      const msgEl = document.getElementById('tab11-face-stage-msg');
+      if (_tab11StageMode === 'draw') {
+        boxesEl?.classList.add('hidden');
+        drawEl?.classList.remove('hidden');
+        if (bDraw) bDraw.className = 'min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-amber-500/30 border border-amber-400/70 text-[11px] font-semibold text-amber-100';
+        if (bFaces) bFaces.className = 'min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-200';
+        if (msgEl) msgEl.textContent = '✏️ Kéo 1 khung quanh bất kỳ ai (cả người quay lưng, đang ngồi) hoặc đồ vật rồi bấm "✨ Tách vùng đã khoanh".';
+        _bindTab11DrawEvents();
+      } else {
+        drawEl?.classList.add('hidden');
+        boxesEl?.classList.remove('hidden');
+        if (bFaces) bFaces.className = 'min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-emerald-600/30 border border-emerald-400/60 text-[11px] font-semibold text-emerald-100';
+        if (bDraw) bDraw.className = 'min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-200';
+        if (msgEl) msgEl.textContent = _tab11DetectedFaces.length
+          ? `Tìm thấy ${_tab11DetectedFaces.length} người — chạm để chọn nhiều mặt rồi bấm Tách đã chọn, hoặc bấm Tách tất cả!`
+          : 'Không thấy khuôn mặt rõ. Chuyển sang "✏️ Khoanh tự chọn" để cắt người quay lưng / vật thể.';
+      }
+      _syncTab11FaceButtons();
+    }
+
+    function _bindTab11DrawEvents() {
+      if (_tab11DrawBound) return;
+      const layer = document.getElementById('tab11-crop-draw-layer');
+      const rectEl = document.getElementById('tab11-crop-draw-rect');
+      const imgEl = document.getElementById('tab11-face-stage-img');
+      if (!layer || !rectEl || !imgEl) return;
+      _tab11DrawBound = true;
+      let startPt = null;
+      const normPt = (ev) => {
+        const b = imgEl.getBoundingClientRect();
+        const x = Math.max(0, Math.min(1, (ev.clientX - b.left) / Math.max(1, b.width)));
+        const y = Math.max(0, Math.min(1, (ev.clientY - b.top) / Math.max(1, b.height)));
+        return [x, y];
+      };
+      const showRect = (box) => {
+        const [x0, y0, x1, y1] = box;
+        rectEl.style.left = `${(x0 * 100).toFixed(2)}%`;
+        rectEl.style.top = `${(y0 * 100).toFixed(2)}%`;
+        rectEl.style.width = `${((x1 - x0) * 100).toFixed(2)}%`;
+        rectEl.style.height = `${((y1 - y0) * 100).toFixed(2)}%`;
+        rectEl.classList.remove('hidden');
+      };
+      layer.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        try { layer.setPointerCapture(ev.pointerId); } catch (_) {}
+        startPt = normPt(ev);
+        _tab11CustomCropBox = null;
+        showRect([startPt[0], startPt[1], startPt[0], startPt[1]]);
+      });
+      layer.addEventListener('pointermove', (ev) => {
+        if (!startPt) return;
+        const cur = normPt(ev);
+        showRect([Math.min(startPt[0], cur[0]), Math.min(startPt[1], cur[1]), Math.max(startPt[0], cur[0]), Math.max(startPt[1], cur[1])]);
+      });
+      const finish = (ev) => {
+        if (!startPt) return;
+        const cur = normPt(ev);
+        const box = [Math.min(startPt[0], cur[0]), Math.min(startPt[1], cur[1]), Math.max(startPt[0], cur[0]), Math.max(startPt[1], cur[1])];
+        startPt = null;
+        if ((box[2] - box[0]) >= 0.05 && (box[3] - box[1]) >= 0.05) {
+          _tab11CustomCropBox = box.map(v => Number(v.toFixed(4)));
+          showRect(_tab11CustomCropBox);
+        } else {
+          _tab11CustomCropBox = null;
+          rectEl.classList.add('hidden');
+        }
+        _syncTab11FaceButtons();
+      };
+      layer.addEventListener('pointerup', finish);
+      layer.addEventListener('pointercancel', finish);
     }
 
     async function detectFacesForSticker(relPath) {
@@ -7833,12 +7985,20 @@
       const imgEl = document.getElementById('tab11-face-stage-img');
       const boxesEl = document.getElementById('tab11-face-stage-boxes');
       const msgEl = document.getElementById('tab11-face-stage-msg');
+      const resEl = document.getElementById('tab11-face-results');
+      const rectEl = document.getElementById('tab11-crop-draw-rect');
       const imgMeta = _tab11ProjImages.find(x => x.rel_path === relPath);
       if (!stage || !imgEl || !boxesEl) return;
       _tab11FaceTarget = { pid, relPath };
+      _tab11DetectedFaces = [];
+      _tab11SelectedFaceIdxs.clear();
+      _tab11CustomCropBox = null;
+      if (rectEl) rectEl.classList.add('hidden');
+      if (resEl) { resEl.innerHTML = ''; resEl.classList.add('hidden'); }
       stage.classList.remove('hidden');
       imgEl.src = imgMeta?.thumb_url || '';
       boxesEl.innerHTML = '';
+      setTab11StageMode('faces');
       if (msgEl) msgEl.textContent = '⏳ Đang quét khuôn mặt trong ảnh bằng YuNet...';
       try {
         const res = await api('/api/stickers/detect-faces', {
@@ -7846,50 +8006,87 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ project_id: pid, rel_path: relPath }),
         });
-        const faces = res.faces || [];
-        if (!faces.length) {
-          if (msgEl) msgEl.textContent = 'Không thấy khuôn mặt rõ. Bạn có thể tích chọn ảnh để tách cả chủ thể.';
-          return;
-        }
-        if (msgEl) msgEl.textContent = `Tìm thấy ${faces.length} người — bấm vào khung mặt muốn cắt riêng làm Sticker động!`;
-        boxesEl.innerHTML = faces.map(f => {
-          const [x0, y0, x1, y1] = f.face_box;
-          return `<button type="button" onclick='createStickerFromFaceCrop(${JSON.stringify(f.crop_box)}, ${f.face_idx})' style="left:${(x0*100).toFixed(2)}%;top:${(y0*100).toFixed(2)}%;width:${((x1-x0)*100).toFixed(2)}%;height:${((y1-y0)*100).toFixed(2)}%;" title="Tách người #${f.face_idx}" class="absolute border-2 border-emerald-400 bg-emerald-400/20 hover:bg-emerald-400/40 rounded-lg transition flex items-start justify-end p-0.5"><span class="px-1 rounded bg-emerald-500 text-black text-[10px] font-bold">#${f.face_idx}</span></button>`;
-        }).join('');
+        _tab11DetectedFaces = res.faces || [];
+        _renderTab11FaceBoxes();
+        setTab11StageMode(_tab11DetectedFaces.length ? 'faces' : 'draw');
       } catch (e) {
         if (msgEl) msgEl.textContent = `⚠️ ${e.message || e}`;
+        _syncTab11FaceButtons();
       }
     }
 
-    async function createStickerFromFaceCrop(cropBox, faceIdx) {
+    async function runTab11FaceBatch(mode) {
       if (!_tab11FaceTarget) return;
       const { pid, relPath } = _tab11FaceTarget;
+      const baseStem = (relPath.split('/').pop() || 'sticker').replace(/\.[^.]+$/, '');
+      let jobs = [];
+      if (mode === 'all') {
+        jobs = _tab11DetectedFaces.map(f => ({ rel_path: relPath, crop_box: f.crop_box, label: `${baseStem}_p${f.face_idx}` }));
+      } else if (mode === 'full') {
+        jobs = [{ rel_path: relPath, label: `${baseStem}_full` }];
+      } else if (_tab11StageMode === 'draw' && _tab11CustomCropBox) {
+        jobs = [{ rel_path: relPath, crop_box: _tab11CustomCropBox, label: `${baseStem}_crop` }];
+      } else {
+        jobs = _tab11DetectedFaces
+          .filter(f => _tab11SelectedFaceIdxs.has(f.face_idx))
+          .map(f => ({ rel_path: relPath, crop_box: f.crop_box, label: `${baseStem}_p${f.face_idx}` }));
+      }
+      if (!jobs.length) return toast('Chưa chọn người hoặc vùng nào để tách.', 'warn');
+
       const status = document.getElementById('tab11-cutout-status');
       const preview = document.getElementById('tab11-cutout-preview');
+      const resEl = document.getElementById('tab11-face-results');
+      const msgEl = document.getElementById('tab11-face-stage-msg');
       const border_px = parseInt(document.getElementById('tab11-border-px')?.value || '12', 10) || 12;
       const background_mode = document.getElementById('tab11-background')?.value || 'auto';
       const quality = document.getElementById('tab11-quality')?.value || 'auto';
       const effect = document.getElementById('tab11-sticker-effect')?.value || 'wiggle';
-      if (status) status.textContent = `⏳ Đang cắt người #${faceIdx} & tách nền IS-Net...`;
-      try {
-        const stem = (relPath.split('/').pop() || 'person').replace(/\.[^.]+$/, '') + `_p${faceIdx}`;
-        const res = await api('/api/stickers/from-project', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ project_id: pid, items: [{ rel_path: relPath, crop_box: cropBox, label: stem }], border_px, background_mode, quality, effect }),
-        });
-        const item = (res.created || [])[0];
-        if (item && preview) {
-          preview.src = item.url;
-          preview.hidden = false;
+      const btns = ['btn-tab11-cut-all-faces', 'btn-tab11-cut-sel-faces', 'btn-tab11-cut-full-img'].map(id => document.getElementById(id)).filter(Boolean);
+      btns.forEach(b => b.disabled = true);
+      if (resEl) resEl.classList.remove('hidden');
+
+      let okCnt = 0;
+      const failMsgs = [];
+      for (let i = 0; i < jobs.length; i++) {
+        const prog = `⏳ Đang tách ${i + 1}/${jobs.length} bằng IS-Net...`;
+        if (status) status.textContent = prog;
+        if (msgEl) msgEl.textContent = prog;
+        try {
+          const res = await api('/api/stickers/from-project', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ project_id: pid, items: [jobs[i]], border_px, background_mode, quality, effect }),
+          });
+          const item = (res.created || [])[0];
+          if (item) {
+            okCnt++;
+            if (preview) { preview.src = item.url; preview.hidden = false; }
+            if (resEl) {
+              const safeFn = escapeHtml(item.filename).replace(/'/g, "\\'");
+              resEl.insertAdjacentHTML('beforeend', `<div class="shrink-0 w-20 rounded-lg border border-zinc-700 bg-zinc-900 p-1 flex flex-col items-center gap-1" style="background:repeating-conic-gradient(#3f3f46 0 25%,#27272a 0 50%) 0 0/12px 12px"><img src="${escapeHtml(item.url)}" alt="" class="w-16 h-16 object-contain" /><button type="button" onclick="deleteCustomStickerItem('${safeFn}');this.parentElement.remove();" class="w-full py-0.5 rounded bg-rose-600/80 hover:bg-rose-500 text-[10px] text-white">🗑️</button></div>`);
+            }
+          }
+        } catch (e) {
+          failMsgs.push(`${jobs[i].label}: ${e.message || e}`);
         }
-        if (status) status.textContent = `✅ Đã tạo sticker người #${faceIdx} (${effect})!`;
-        await loadStickerLibraryTab();
-        toast('✨ Đã tách riêng & lưu sticker động vào kho!', 'success');
-      } catch (e) {
-        if (status) status.textContent = e.message || String(e);
-        toast(e.message || 'Lỗi tách sticker', 'error');
       }
+      await loadStickerLibraryTab();
+      const summary = `✅ Đã tách xong ${okCnt}/${jobs.length} sticker (${effect})${failMsgs.length ? ` · Lỗi: ${failMsgs[0]}` : ''}`;
+      if (status) status.textContent = summary;
+      if (msgEl) msgEl.textContent = summary;
+      if (okCnt) toast(`✨ Đã tách ${okCnt}/${jobs.length} sticker vào kho!`, 'success');
+      else toast(failMsgs[0] || 'Không tách được sticker nào', 'error');
+      _syncTab11FaceButtons();
+      const fullBtn = document.getElementById('btn-tab11-cut-full-img');
+      if (fullBtn) fullBtn.disabled = false;
+    }
+
+    async function createStickerFromFaceCrop(cropBox, faceIdx) {
+      if (!_tab11FaceTarget) return;
+      _tab11DetectedFaces = [{ face_idx: faceIdx, crop_box: cropBox, face_box: [0, 0, 1, 1] }];
+      _tab11SelectedFaceIdxs = new Set([faceIdx]);
+      _tab11StageMode = 'faces';
+      return runTab11FaceBatch('selected');
     }
 
     async function createStickersFromProjectSelected() {

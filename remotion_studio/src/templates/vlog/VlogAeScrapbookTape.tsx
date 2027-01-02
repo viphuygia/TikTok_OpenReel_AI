@@ -14,16 +14,16 @@ import { VlogAeScrapbookTapeProps } from './types';
 loadProjectFonts();
 
 /**
- * After-Effects Scrapbook Washi Tape Collage Cutout (Memories / Family / Travel style).
- * Bright warm backdrop + tilted archival cream card pinned with translucent Washi tape strips +
- * cutout popping forward + hand-drawn SVG highlighter underline.
+ * After-Effects Scrapbook Washi Tape Collage Cutout (v120.1 redesign).
+ * Real sharp scene photograph INSIDE a Polaroid/archival paper frame pinned with translucent Washi
+ * tape strips (NO blank white slab covering the room!), plus subtle 3D cutout pop-out & highlighter underline.
  */
 export const VlogAeScrapbookTape: React.FC<VlogAeScrapbookTapeProps> = ({
   bgSrc,
   fgSrc,
   headline = 'KỶ NIỆM KHÓ QUÊN',
   memoryTag = 'SCRAPBOOK',
-  dateStamp = '2026',
+  dateStamp = '2027',
   accentColor = '#F59E0B',
   secondaryColor = '#38BDF8',
   sourceAspect,
@@ -53,33 +53,59 @@ export const VlogAeScrapbookTape: React.FC<VlogAeScrapbookTapeProps> = ({
     : bgImgStyle;
   const fgOrigin = orientationMismatch && isLandscape ? '50% 82%' : '50% 62%';
 
-  const fgScale = interpolate(enter, [0, 1], [0.94, 1.15]) + interpolate(frame, [0, durationInFrames], [0, 0.02]);
+  const fgScale = interpolate(enter, [0, 1], [0.96, 1.09]) + interpolate(frame, [0, durationInFrames], [0, 0.02]);
   const cleanHeadline = String(headline || 'KỶ NIỆM KHÓ QUÊN').trim().toUpperCase();
   const titleSize = isLandscape
-    ? cleanHeadline.length > 22 ? 40 : cleanHeadline.length > 14 ? 48 : 58
-    : cleanHeadline.length > 22 ? 32 : cleanHeadline.length > 14 ? 40 : 50;
+    ? cleanHeadline.length > 22 ? 36 : cleanHeadline.length > 14 ? 44 : 52
+    : cleanHeadline.length > 22 ? 30 : cleanHeadline.length > 14 ? 38 : 46;
 
   return (
-    <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#262019' }}>
-      <AbsoluteFill style={{ filter: 'blur(6px) brightness(0.72) saturate(1.10)', transform: 'scale(1.05)' }}>
+    <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#1E1B16' }}>
+      {/* Soft blurred outer room ambiance */}
+      <AbsoluteFill style={{ filter: 'blur(8px) brightness(0.62) saturate(1.06)', transform: 'scale(1.06)' }}>
         {bgSrc ? <Img src={staticFile(bgSrc)} style={bgImgStyle} /> : null}
       </AbsoluteFill>
 
-      {/* Tilted archival cream scrapbook sheet */}
+      {/* Tilted archival photo frame containing the ACTUAL sharp scene photograph */}
       <div
         style={{
           position: 'absolute',
           inset: isLandscape ? '8% 12%' : '11% 7%',
           backgroundColor: '#FDFBF7',
-          backgroundImage: 'radial-gradient(rgba(120,100,70,0.08) 1px, transparent 1.2px)',
-          backgroundSize: '22px 22px',
-          borderRadius: 8,
-          boxShadow: '0 26px 56px rgba(0,0,0,0.42)',
-          transform: `scale(${(0.92 + 0.08 * enter).toFixed(4)}) rotate(-1.8deg)`,
+          borderRadius: 10,
+          padding: isLandscape ? '14px 14px 48px' : '12px 12px 44px',
+          boxSizing: 'border-box',
+          boxShadow: '0 26px 56px rgba(0,0,0,0.45)',
+          transform: `scale(${(0.93 + 0.07 * enter).toFixed(4)}) rotate(-1.6deg)`,
           pointerEvents: 'none',
         }}
       >
-        {/* Two diagonal translucent Washi tape strips */}
+        {/* Sharp vibrant real photo INSIDE the frame */}
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: '100%',
+            borderRadius: 4,
+            overflow: 'hidden',
+            backgroundColor: '#1F1B16',
+          }}
+        >
+          {bgSrc ? (
+            <Img
+              src={staticFile(bgSrc)}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: orientationMismatch ? 'cover' : 'cover',
+                objectPosition: 'center center',
+                filter: 'brightness(1.02) contrast(1.04) saturate(1.06)',
+              }}
+            />
+          ) : null}
+        </div>
+
+        {/* Two diagonal translucent Washi tape strips pinning the photo frame */}
         <div
           style={{
             position: 'absolute',
@@ -90,7 +116,7 @@ export const VlogAeScrapbookTape: React.FC<VlogAeScrapbookTapeProps> = ({
             backgroundColor: accentColor,
             opacity: 0.72,
             transform: 'rotate(-16deg)',
-            boxShadow: '0 3px 8px rgba(0,0,0,0.18)',
+            boxShadow: '0 3px 8px rgba(0,0,0,0.22)',
           }}
         />
         <div
@@ -103,45 +129,38 @@ export const VlogAeScrapbookTape: React.FC<VlogAeScrapbookTapeProps> = ({
             backgroundColor: secondaryColor,
             opacity: 0.72,
             transform: 'rotate(14deg)',
-            boxShadow: '0 3px 8px rgba(0,0,0,0.18)',
+            boxShadow: '0 3px 8px rgba(0,0,0,0.22)',
           }}
         />
+
+        {/* Minimal handwritten date stamp on bottom white Polaroid margin */}
+        <div
+          style={{
+            position: 'absolute',
+            bottom: isLandscape ? 12 : 10,
+            right: isLandscape ? 20 : 16,
+            fontFamily: "'JetBrains Mono', monospace",
+            fontWeight: 800,
+            fontSize: isLandscape ? 13 : 12,
+            letterSpacing: '0.16em',
+            color: '#57534E',
+          }}
+        >
+          {memoryTag} · {dateStamp}
+        </div>
       </div>
 
-      {/* Foreground cutout popping out of scrapbook */}
+      {/* Subtle 3D foreground cutout popping gently past the frame border */}
       <AbsoluteFill
         style={{
           transform: `scale(${fgScale.toFixed(4)})`,
           transformOrigin: fgOrigin,
-          filter: 'drop-shadow(0 0 6px #FFFFFF) drop-shadow(0 18px 34px rgba(38,32,25,0.48))',
+          filter: 'drop-shadow(0 0 6px rgba(255,255,255,0.92)) drop-shadow(0 16px 32px rgba(20,16,12,0.46))',
           pointerEvents: 'none',
         }}
       >
         {fgSrc ? <Img src={staticFile(fgSrc)} style={fgImgStyle} /> : null}
       </AbsoluteFill>
-
-      {/* Date / memory sticker */}
-      <div
-        style={{
-          position: 'absolute',
-          top: isLandscape ? 88 : 98,
-          right: isLandscape ? 32 : 36,
-          zIndex: 7,
-          padding: '6px 16px',
-          borderRadius: 999,
-          backgroundColor: '#FDFBF7',
-          border: `2px solid ${accentColor}`,
-          color: '#1F2937',
-          fontFamily: "'JetBrains Mono', monospace",
-          fontWeight: 900,
-          fontSize: isLandscape ? 14 : 13,
-          letterSpacing: '0.14em',
-          boxShadow: '0 8px 18px rgba(0,0,0,0.22)',
-          transform: 'rotate(3deg)',
-        }}
-      >
-        {memoryTag} · {dateStamp}
-      </div>
 
       {/* Head-safe headline with animated hand-drawn highlighter underline */}
       <div
@@ -154,9 +173,9 @@ export const VlogAeScrapbookTape: React.FC<VlogAeScrapbookTapeProps> = ({
           backgroundColor: 'rgba(253,251,247,0.92)',
           backdropFilter: 'blur(8px)',
           borderRadius: 12,
-          padding: isLandscape ? '12px 32px 18px' : '10px 24px 16px',
-          boxShadow: '0 14px 32px rgba(0,0,0,0.28)',
-          maxWidth: '86%',
+          padding: isLandscape ? '12px 30px 16px' : '10px 22px 14px',
+          boxShadow: '0 14px 32px rgba(0,0,0,0.32)',
+          maxWidth: '84%',
         }}
       >
         <div

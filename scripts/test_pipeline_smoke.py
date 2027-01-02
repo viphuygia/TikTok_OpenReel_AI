@@ -6022,6 +6022,80 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("eff_ae_events[:18]", vqa_src)
         self.assertTrue(hasattr(_vqa, "evaluate_gate4_media"))
 
+    def test_v1201_sticker_large_48mp_auto_downscale_and_crop_first(self) -> None:
+        import io as _io
+        import tempfile as _tf
+        from pathlib import Path as _Path
+        from unittest import mock as _mock
+        from PIL import Image as _Image
+        import sticker_studio as _ss
+        import sticker_background as _sb
+
+        # Build a 5000x4200 (21 MP > old 20 MP hard block!) synthetic PNG in memory
+        big = _Image.new("RGBA", (5000, 4200), (255, 255, 255, 0))
+        buf = _io.BytesIO()
+        big.save(buf, format="PNG")
+        big_bytes = buf.getvalue()
+
+        captured_sizes: list[tuple[int, int]] = []
+
+        def _fake_cutout(img, mode="auto"):
+            captured_sizes.append(img.size)
+            return img, {"method": "alpha"}
+
+        with _tf.TemporaryDirectory() as tmp:
+            sdir = _Path(tmp) / "stickers"
+            with _mock.patch.object(_sb, "cutout", side_effect=_fake_cutout):
+                # 1) Full-frame >20MP downscales cleanly <= 2400px & <= 6MP
+                res_full = _ss.create_diecut_sticker(big_bytes, "big_full.png", stickers_dir=sdir, background_mode="auto")
+                self.assertTrue(res_full["filename"].endswith(".png"))
+                self.assertLessEqual(max(captured_sizes[-1]), 2400)
+                self.assertLessEqual(captured_sizes[-1][0] * captured_sizes[-1][1], 6_000_000)
+
+                # 2) Cropping a person (25%x40%) from 21MP preserves crisp cropped size before downscaling
+                res_crop = _ss.create_diecut_sticker(
+                    big_bytes, "big_person.png", stickers_dir=sdir, background_mode="auto",
+                    crop_box=(0.1, 0.1, 0.35, 0.5),
+                )
+                self.assertTrue(res_crop["filename"].endswith(".png"))
+                self.assertEqual(captured_sizes[-1], (1250, 1680))
+
+        # 3) Backend upload limit raised to 50MB and from-project caches raw reads + caps at 24
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn("50 * 1024 * 1024", app_src)
+        self.assertIn("items = items[:24]", app_src)
+        self.assertIn("raw_cache: dict[str, tuple[bytes, str]] = {}", app_src)
+
+    def test_v1201_ae_rejects_back_turned_and_mid_sentence_truncation(self) -> None:
+        import ae_motion_fx as _ae
+
+        # 1) Mid-sentence chop blocked when allow_mid_chop=False (prevents "CÔNG TY TỔ CHỨC SÁT")
+        self.assertEqual(
+            _ae.smart_vi_headline("Công ty tổ chức sát Tết quá trời luôn", max_words=5, max_chars=30, fallback="", allow_mid_chop=False),
+            "",
+        )
+        self.assertTrue(_ae.is_truncated_vi_headline("CÔNG TY TỔ CHỨC SÁT"))
+        # Short complete clause still works
+        self.assertEqual(
+            _ae.smart_vi_headline("Tiệc tất niên quá cháy!", max_words=5, max_chars=30, fallback="", allow_mid_chop=False),
+            "TIỆC TẤT NIÊN QUÁ CHÁY",
+        )
+        # Default allow_mid_chop=True preserved for backward compatibility
+        self.assertTrue(bool(_ae.smart_vi_headline("Hội bạn thân vui hết nấc cùng nhau", max_words=4, max_chars=26)))
+
+        # 2) Redesigned ScrapbookTape & RippedPaperCutout render real bgSrc inside frame + ui_v bumped
+        root_dir = SCRIPTS_DIR.parent
+        sb_src = (root_dir / "remotion_studio" / "src" / "templates" / "vlog" / "VlogAeScrapbookTape.tsx").read_text(encoding="utf-8")
+        rp_src = (root_dir / "remotion_studio" / "src" / "templates" / "vlog" / "VlogAeRippedPaperCutout.tsx").read_text(encoding="utf-8")
+        self.assertGreaterEqual(sb_src.count("staticFile(bgSrc)"), 2)
+        self.assertGreaterEqual(rp_src.count("staticFile(bgSrc)"), 2)
+
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn("speaker_card_blocked.append((max(0.0, float(st_s) - 0.12)", lf_src)
+        self.assertIn("face_to_fg < 0.022", (SCRIPTS_DIR / "ae_motion_fx.py").read_text(encoding="utf-8"))
+        self.assertIn('f"ae_ripped_paper_{_ripped_papers_rendered + 1:02d}.webm"', lf_src)
+        self.assertIn('"ui_v": 3', lf_src)
+
 
 if __name__ == "__main__":
     unittest.main()

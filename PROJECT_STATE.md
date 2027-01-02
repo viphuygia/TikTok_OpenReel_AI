@@ -1,6 +1,17 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & AE Suite 15 (`v119.0`–`v120.0` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & AE Suite 15 (`v119.0`–`v120.1` · 02/01/2027)
+
+- **`v120.1` (Thiết kế lại `ScrapbookTape` & `RippedPaperCutout`, lọc người quay lưng, chặn tiêu đề cụt nghĩa, ẩn badge người nói khi AE toàn khung + Nâng cấp trọn bộ Sticker Studio):**
+  - **AE Real-World Polish:**
+    - `VlogAeScrapbookTape.tsx` (`ui_v 1→2`) & `VlogAeRippedPaperCutout.tsx` (`ui_v 2→3`): bỏ hẳn mảng giấy trắng/kem đặc che kín 76% cảnh quay — đưa ảnh thật sắc nét **vào trong khung ảnh Polaroid/giấy xé** kèm băng keo Washi và chủ thể nổi 3D.
+    - `scripts/ae_motion_fx.py`: siết kiểm tra khuôn mặt nằm trong foreground đã tách (`face_box is not None`, `conf >= 0.72`, `face_to_fg >= 0.022`) để loại cảnh người quay lưng đứng trước camera; mở rộng `_VI_DANGLING_TAIL_WORDS` (thêm `"sát"`, `"tổ"`, `"chức"`...) và thêm `allow_mid_chop=False` ở `_pick_headline_for_time()` để không cắt cụt `"CÔNG TY TỔ CHỨC SÁT"`.
+    - `scripts/longform_vlog.py`: tự đưa cửa sổ AE toàn khung vào `speaker_card_blocked` (`"both"`) và lọc `moments` để ẩn `VlogSpeakerBadge` (`Như 3H`) đúng lúc hiệu ứng chạy.
+  - **Sticker Studio Upgrade:**
+    - `scripts/sticker_studio.py`: nâng trần `20 MP → 120 MP` (kèm `Image.MAX_IMAGE_PIXELS >= 125M`), **cắt `crop_box` trước** rồi tự thu nhỏ `LANCZOS <= 2400px` / `<= 6MP` trước khi gọi IS-Net.
+    - `scripts/webapp/app.py`: nâng upload `15 MB → 50 MB`, nới `from-project` lên `24` mục và cache đọc/giải mã HEIC theo `rel_path`.
+    - `scripts/webapp/static/index.html`: vá ô chọn Project trắng trơn (`#tab11-proj-select` fallback `/api/projects`); thêm chọn nhiều mặt + 1 chạm **`✂️ Tách tất cả`** chạy tuần tự có tiến độ + dải preview xóa nhanh; thêm chế độ **`✏️ Khoanh tự chọn`** (`touch-action: none`) để cắt người quay lưng, đồ ăn, thú cưng.
+  - **Kiểm chứng:** `INLINE_SCRIPTS_OK: 3`, `TSC_EXIT=0`, 4 ảnh PNG thật (`ScrapbookTape` & `RippedPaperCutout` `16:9` & `9:16`), Playwright 3 viewport **`0` lỗi JS, `0` trùng ID, `0px` tràn ngang**, toàn bộ 5 bộ test OK.
 
 - **`v120.0` (AE Suite 15 Cutout · Tổng 26 Composition AE + Gỡ toàn bộ 5 chốt khóa cứng + Kiểm chứng ảnh PNG thật):**
   - **7 mẫu AE cũ nâng chuẩn sáng & responsive:** `VlogAeRippedPaperCutout` (`ui_v 1→2`), `VlogAeNeonCyberHud` (`ui_v 2→3`), `VlogAeVHSRewindFreeze` (`ui_v 1→2`), `VlogAeSplitCutout` (`ui_v 5→6`, bỏ cắt `ellipsis`/`nowrap`), `VlogAeKineticQuote` (`ui_v 2→3`), `VlogAeGlitchWhipTitle` (`ui_v 1→2`), `VlogAeTriptychSlam` (`ui_v 1→2`).

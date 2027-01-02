@@ -3612,9 +3612,9 @@ async def api_upload_sticker(file: UploadFile = File(...), border_px: int = Form
                              effect: str = Form("wiggle")):
     import sticker_studio as _ss
 
-    raw = await file.read(15 * 1024 * 1024 + 1)
-    if len(raw) > 15 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Ảnh quá lớn (tối đa 15MB).")
+    raw = await file.read(50 * 1024 * 1024 + 1)
+    if len(raw) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Ảnh quá lớn (tối đa 50MB).")
     try:
         async with _STICKER_UPLOAD_SLOT:
             item = await asyncio.to_thread(_ss.create_diecut_sticker, raw, file.filename or "sticker.png",
@@ -3758,7 +3758,7 @@ async def api_stickers_from_project(payload: dict[str, Any]):
     items = (payload or {}).get("items")
     if not isinstance(items, list) or not items:
         raise HTTPException(status_code=400, detail="Chưa chọn ảnh nào từ project.")
-    items = items[:12]
+    items = items[:24]
     border_px = max(4, min(28, int((payload or {}).get("border_px") or 12)))
     background_mode = str((payload or {}).get("background_mode") or "auto").strip()
     quality = str((payload or {}).get("quality") or "auto").strip()
@@ -3767,19 +3767,24 @@ async def api_stickers_from_project(payload: dict[str, Any]):
 
     created: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
+    raw_cache: dict[str, tuple[bytes, str]] = {}
     for entry in items:
         if not isinstance(entry, dict):
             continue
         rel_in = str(entry.get("rel_path") or "").strip()
         try:
-            target, clean_rel = _resolve_project_sticker_image(proj_root, rel_in)
-            src_p = target
-            if target.suffix.lower() in (".heic", ".heif"):
-                conv = _ensure_image_preview_jpeg(proj_root, target)
-                if conv is None:
-                    raise HTTPException(status_code=415, detail="Không giải mã được file HEIC.")
-                src_p = conv
-            raw = src_p.read_bytes()
+            if rel_in in raw_cache:
+                raw, clean_rel = raw_cache[rel_in]
+            else:
+                target, clean_rel = _resolve_project_sticker_image(proj_root, rel_in)
+                src_p = target
+                if target.suffix.lower() in (".heic", ".heif"):
+                    conv = _ensure_image_preview_jpeg(proj_root, target)
+                    if conv is None:
+                        raise HTTPException(status_code=415, detail="Không giải mã được file HEIC.")
+                    src_p = conv
+                raw = src_p.read_bytes()
+                raw_cache[rel_in] = (raw, clean_rel)
             crop_box = entry.get("crop_box")
             crop_tuple = tuple(float(v) for v in crop_box) if isinstance(crop_box, list) and len(crop_box) == 4 else None
             label = str(entry.get("label") or Path(clean_rel).stem).strip() or "sticker"

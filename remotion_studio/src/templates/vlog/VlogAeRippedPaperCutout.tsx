@@ -14,9 +14,9 @@ import { VlogAeRippedPaperCutoutProps } from './types';
 loadProjectFonts();
 
 /**
- * After-Effects Ripped-Paper Zine Collage Cutout.
- * Darkened bgSrc + jagged torn-paper editorial panel sliding in + orientation-safe fgSrc
- * popping forward with crisp white sticker border + head-safe masking-tape headline.
+ * After-Effects Ripped-Paper Zine Collage Cutout (v120.1 redesign).
+ * Real sharp scene photograph INSIDE a jagged torn-paper frame (NO blank cream slab hiding the scene!),
+ * outer ambiance softly blurred + accent torn ribbon + 3D cutout popping forward + head-safe masking-tape headline.
  */
 export const VlogAeRippedPaperCutout: React.FC<VlogAeRippedPaperCutoutProps> = ({
   bgSrc,
@@ -52,54 +52,80 @@ export const VlogAeRippedPaperCutout: React.FC<VlogAeRippedPaperCutoutProps> = (
     : bgImgStyle;
   const fgOrigin = orientationMismatch && isLandscape ? '50% 82%' : '50% 62%';
 
-  const paperX = interpolate(enter, [0, 1], [-width * 0.6, 0]);
-  const fgScale = interpolate(enterFg, [0, 1], [0.92, 1.15]) + interpolate(frame, [0, durationInFrames], [0, 0.025]);
+  const paperX = interpolate(enter, [0, 1], [-width * 0.45, 0]);
+  const fgScale = interpolate(enterFg, [0, 1], [0.95, 1.11]) + interpolate(frame, [0, durationInFrames], [0, 0.02]);
   const cleanHeadline = String(headline || 'QUÁ ĐỈNH!').trim().toUpperCase();
   const titleSize = isLandscape
-    ? cleanHeadline.length > 20 ? 44 : cleanHeadline.length > 14 ? 54 : 66
-    : cleanHeadline.length > 20 ? 36 : cleanHeadline.length > 14 ? 46 : 56;
+    ? cleanHeadline.length > 20 ? 40 : cleanHeadline.length > 14 ? 48 : 60
+    : cleanHeadline.length > 20 ? 34 : cleanHeadline.length > 14 ? 42 : 52;
+
+  const tornClip = 'polygon(0% 3%, 8% 0%, 19% 4%, 31% 1%, 44% 3%, 58% 0%, 71% 4%, 84% 1%, 96% 3%, 100% 0%, 98% 28%, 100% 56%, 97% 84%, 100% 100%, 88% 97%, 75% 100%, 61% 96%, 47% 100%, 33% 97%, 18% 100%, 4% 96%, 0% 99%, 2% 68%, 0% 38%)';
 
   return (
-    <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#0E0D0B' }}>
-      <AbsoluteFill style={{ filter: 'blur(7px) brightness(0.68) saturate(1.06)', transform: 'scale(1.05)' }}>
+    <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#12100E' }}>
+      {/* Soft blurred outer ambiance */}
+      <AbsoluteFill style={{ filter: 'blur(8px) brightness(0.62) saturate(1.04)', transform: 'scale(1.06)' }}>
         {bgSrc ? <Img src={staticFile(bgSrc)} style={bgImgStyle} /> : null}
       </AbsoluteFill>
 
-      {/* Torn kraft/cream paper collage slab behind cutout */}
+      {/* Colored torn accent ribbon tucked along outer edge behind frame */}
       <div
         style={{
           position: 'absolute',
-          inset: isLandscape ? '9% 14%' : '12% 7%',
-          backgroundColor: '#F6F0E4',
-          backgroundImage: 'radial-gradient(rgba(15,15,15,0.06) 1.5px, transparent 1.6px)',
-          backgroundSize: '14px 14px',
-          transform: `translateX(${paperX.toFixed(1)}px) rotate(-2.2deg)`,
-          clipPath: 'polygon(0% 3%, 8% 0%, 19% 4%, 31% 1%, 44% 3%, 58% 0%, 71% 4%, 84% 1%, 96% 3%, 100% 0%, 98% 28%, 100% 56%, 97% 84%, 100% 100%, 88% 97%, 75% 100%, 61% 96%, 47% 100%, 33% 97%, 18% 100%, 4% 96%, 0% 99%, 2% 68%, 0% 38%)',
-          boxShadow: '0 28px 60px rgba(0,0,0,0.68)',
-        }}
-      />
-
-      {/* Colored torn accent ribbon */}
-      <div
-        style={{
-          position: 'absolute',
-          top: isLandscape ? '18%' : '20%',
-          right: isLandscape ? '8%' : '3%',
-          width: isLandscape ? '34%' : '48%',
-          height: isLandscape ? 92 : 84,
+          top: isLandscape ? '15%' : '18%',
+          right: isLandscape ? '7%' : '2%',
+          width: isLandscape ? '30%' : '42%',
+          height: isLandscape ? 82 : 74,
           backgroundColor: secondaryColor,
-          transform: `translateX(${(-paperX * 0.5).toFixed(1)}px) rotate(4deg)`,
+          transform: `translateX(${(-paperX * 0.45).toFixed(1)}px) rotate(4deg)`,
           clipPath: 'polygon(4% 0%, 100% 6%, 96% 96%, 0% 90%, 3% 45%)',
           opacity: 0.9,
+          boxShadow: '0 14px 28px rgba(0,0,0,0.34)',
         }}
       />
 
-      {/* Foreground cutout with thick hand-cut white sticker rim */}
+      {/* Outer cream torn-paper border containing the ACTUAL sharp scene photo inside */}
+      <div
+        style={{
+          position: 'absolute',
+          inset: isLandscape ? '8% 13%' : '11% 7%',
+          backgroundColor: '#F6F0E4',
+          transform: `translateX(${paperX.toFixed(1)}px) rotate(-1.8deg)`,
+          clipPath: tornClip,
+          padding: 12,
+          boxSizing: 'border-box',
+          filter: 'drop-shadow(0 24px 48px rgba(0,0,0,0.52))',
+          pointerEvents: 'none',
+        }}
+      >
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: '100%',
+            overflow: 'hidden',
+            clipPath: tornClip,
+            backgroundColor: '#1F1B18',
+          }}
+        >
+          {bgSrc ? (
+            <Img
+              src={staticFile(bgSrc)}
+              style={{
+                ...bgImgStyle,
+                filter: 'brightness(1.02) contrast(1.05) saturate(1.08)',
+              }}
+            />
+          ) : null}
+        </div>
+      </div>
+
+      {/* Foreground cutout with crisp hand-cut white sticker rim */}
       <AbsoluteFill
         style={{
           transform: `scale(${fgScale.toFixed(4)})`,
           transformOrigin: fgOrigin,
-          filter: 'drop-shadow(0 0 7px #FFFFFF) drop-shadow(0 0 5px #FFFFFF) drop-shadow(0 20px 38px rgba(0,0,0,0.75))',
+          filter: 'drop-shadow(0 0 7px #FFFFFF) drop-shadow(0 0 4px #FFFFFF) drop-shadow(0 18px 34px rgba(0,0,0,0.62))',
           pointerEvents: 'none',
         }}
       >
@@ -116,10 +142,10 @@ export const VlogAeRippedPaperCutout: React.FC<VlogAeRippedPaperCutoutProps> = (
           transform: `translate(-50%, ${((1 - enter) * 24).toFixed(1)}px) rotate(-2deg)`,
           backgroundColor: accentColor,
           color: '#111827',
-          padding: isLandscape ? '12px 34px' : '11px 24px',
-          maxWidth: '86%',
+          padding: isLandscape ? '12px 32px' : '10px 22px',
+          maxWidth: '84%',
           borderRadius: 6,
-          boxShadow: '0 14px 32px rgba(0,0,0,0.62), 6px 6px 0 rgba(17,24,39,0.92)',
+          boxShadow: '0 14px 32px rgba(0,0,0,0.52), 6px 6px 0 rgba(17,24,39,0.92)',
         }}
       >
         <div
@@ -127,10 +153,11 @@ export const VlogAeRippedPaperCutout: React.FC<VlogAeRippedPaperCutoutProps> = (
             fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
             fontWeight: 900,
             fontSize: titleSize,
-            lineHeight: 0.98,
+            lineHeight: 1.02,
             textTransform: 'uppercase',
             textAlign: 'center',
             letterSpacing: '-0.02em',
+            wordBreak: 'break-word',
           }}
         >
           {cleanHeadline}

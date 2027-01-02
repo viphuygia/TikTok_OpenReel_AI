@@ -19,6 +19,9 @@ import cv2
 import numpy as np
 from PIL import Image, ImageSequence, ImageOps
 
+# Allow modern 48–100 MP smartphone/DSLR photos safely (crop-first + downscale <= 2400px before IS-Net)
+Image.MAX_IMAGE_PIXELS = max(int(Image.MAX_IMAGE_PIXELS or 0), 125_000_000)
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DIR_CUSTOM_STICKERS = ROOT_DIR / "assets" / "stickers"
 DIR_LOTTIE_STICKERS = ROOT_DIR / "assets" / "lottie_stickers"
@@ -332,8 +335,8 @@ def create_diecut_sticker(
     cap_dim = max(128, min(1024, int(max_dim or bg.QUALITY[quality])))
 
     with Image.open(io.BytesIO(src_bytes)) as opened:
-        if opened.width * opened.height > 20_000_000:
-            raise ValueError("Ảnh vượt 20 MP.")
+        if opened.width * opened.height > 120_000_000:
+            raise ValueError("Ảnh vượt 120 MP.")
         if getattr(opened, "is_animated", False):
             raise ValueError("Hãy dùng mục tải sticker động.")
         img = ImageOps.exif_transpose(opened).convert("RGBA")
@@ -348,6 +351,14 @@ def create_diecut_sticker(
                     img = img.crop((px0, py0, px1, py1))
         except (TypeError, ValueError):
             pass
+    # Downscale safely AFTER cropping so 48MP group shots preserve crisp detail per person and stay fast/RAM-safe
+    if max(img.size) > 2400 or (img.width * img.height) > 6_000_000:
+        scale_pre = min(2400.0 / max(1, max(img.size)), (6_000_000.0 / max(1, img.width * img.height)) ** 0.5, 1.0)
+        if scale_pre < 0.999:
+            img = img.resize(
+                (max(1, int(round(img.width * scale_pre))), max(1, int(round(img.height * scale_pre)))),
+                Image.Resampling.LANCZOS,
+            )
     img, background = bg.cutout(img, background_mode)
     background.update(quality=quality, max_dim=cap_dim)
 

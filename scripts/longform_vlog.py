@@ -12241,6 +12241,9 @@ def render_vlog_remotion_overlays(
         if track_x_range is not None:
             ev["track_x_range"] = track_x_range
         _ae_overlay_events.append(ev)
+        # Mute speaker badges during full-screen AE cutout cards so avatars don't clutter corners
+        if str(kind) not in ("spotlight", "face_callout", "stat_counter", "lower_third", "typo", "dual_collage"):
+            speaker_card_blocked.append((max(0.0, float(st_s) - 0.12), float(st_s) + float(dur_s) + 0.12, "both"))
 
     _used_ae_sources: set[str] = set()
     _ov_mode_ae = str((plan or {}).get("overview_mode") or "").strip().lower()
@@ -12769,7 +12772,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 2,
+                            "ui_v": 3,
                         },
                         f"ae_ripped_paper_{_ripped_papers_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -13028,7 +13031,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 1,
+                            "ui_v": 2,
                         },
                         f"ae_scrapbook_{_scrapbooks_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -13694,6 +13697,20 @@ def render_vlog_remotion_overlays(
             )
             _cast_colors = (color_a, color_b, "#34D399", "#FB7185")
             turn_windows = _speaker_turn_sticker_windows(plan, speaker_windows, moments, side_blocked=speaker_card_blocked)
+            # Also suppress edge-peek speaker pop moments inside full-screen AE blocked windows
+            _both_blocked_ae = [
+                (float(b[0]), float(b[1]))
+                for b in speaker_card_blocked
+                if isinstance(b, (list, tuple)) and len(b) >= 3 and str(b[2]) == "both"
+            ]
+            if _both_blocked_ae and moments:
+                moments = [
+                    ev for ev in moments
+                    if not any(
+                        float(ev["start_sec"]) < be and (float(ev["start_sec"]) + float(ev["duration_sec"])) > bs
+                        for bs, be in _both_blocked_ae
+                    )
+                ]
             for slot, windows in turn_windows.items():
                 if windows:
                     slot_turn_style = turn_style_name
