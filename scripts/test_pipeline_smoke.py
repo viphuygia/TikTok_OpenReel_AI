@@ -5756,6 +5756,213 @@ class PipelineSmokeTests(unittest.TestCase):
         for expected in ('id="tab11-proj-picker-wrap"', 'id="tab11-face-crop-stage"', 'id="st2-presets-grid"', 'id="auto-style-preset"'):
             self.assertIn(expected, html)
 
+    def test_v11910_resolve_tweak_photo_cards_and_swap_passes_overlays(self) -> None:
+        import json as _json
+        import tempfile as _tf
+        from pathlib import Path as _Path
+        from unittest import mock as _mock
+        import webapp.app as _app
+        import longform_vlog as _lf
+        from PIL import Image as _Image
+
+        with _tf.TemporaryDirectory() as tmp:
+            root = _Path(tmp) / "fake_proj"
+            ws = root / "04_workspace"
+            out_dir = root / "05_output"
+            raw_dir = root / "02_video_tho"
+            pc_dir = ws / "photo_cards"
+            snap_dir = ws / "_render_snapshots" / "sample_out"
+            for d in (ws, out_dir, raw_dir, pc_dir, snap_dir):
+                d.mkdir(parents=True, exist_ok=True)
+
+            # Create tiny fake media files
+            src_mp4 = out_dir / "sample_out.mp4"
+            src_mp4.write_bytes(b"0" * 16384)
+            base_mp4 = snap_dir / "base_video.mp4"
+            base_mp4.write_bytes(b"0" * 16384)
+            raw_a = raw_dir / "clip_a.mp4"
+            raw_b = raw_dir / "clip_b.mp4"
+            raw_a.write_bytes(b"0" * 4096)
+            raw_b.write_bytes(b"0" * 4096)
+            card_img = pc_dir / "card1.png"
+            _Image.new("RGB", (60, 80), (100, 150, 200)).save(card_img)
+
+            # 1) Direct helper unit checks
+            self.assertEqual(
+                _app._resolve_tweak_photo_cards({"disable_photo_cards": True, "photo_cards": [{"filename": "card1.png"}]}, ws),
+                [],
+            )
+            direct_cards = _app._resolve_tweak_photo_cards({"photo_cards": [{"filename": "card1.png", "enabled": True}]}, ws)
+            self.assertEqual(len(direct_cards), 1)
+            self.assertEqual(direct_cards[0]["filename"], "card1.png")
+            self.assertAlmostEqual(float(direct_cards[0]["aspect"]), 0.75, places=2)
+
+            # Fallback to longform_config.json when spec has no photo_cards
+            (ws / "longform_config.json").write_text(
+                _json.dumps({"photo_cards": [{"filename": "card1.png", "caption": "Kỷ niệm", "enabled": True}]}),
+                encoding="utf-8",
+            )
+            fb_cards = _app._resolve_tweak_photo_cards({}, ws)
+            self.assertEqual(len(fb_cards), 1)
+            self.assertEqual(fb_cards[0]["caption"], "Kỷ niệm")
+
+            # 2) Full swap_segments flow passes photo_cards, photo_cards_dir & sticker_inventory
+            import source_audio as _sa
+            plan = {
+                "aspect_ratio": "16:9",
+                "duration_sec": 6.0,
+                "clip_rules_revision": _sa.rule_digest(_sa.clip_rules(root)),
+                "segments": [
+                    {"index": 1, "source": "clip_a.mp4", "abs_path": str(raw_a), "start_sec": 0.0, "end_sec": 3.0, "duration_sec": 3.0},
+                    {"index": 2, "source": "clip_a.mp4", "abs_path": str(raw_a), "start_sec": 3.0, "end_sec": 6.0, "duration_sec": 3.0},
+                ],
+            }
+            snap = {
+                "dir": snap_dir,
+                "plan": plan,
+                "chapters": {"chapters": [], "visual_direction": {}},
+                "spec": {"aspect_ratio": "16:9", "photo_cards": [{"filename": "card1.png", "caption": "FromSnap", "enabled": True}]},
+                "base_video": base_mp4,
+                "voice_wav": None,
+                "srt_path": None,
+                "bgm_path": None,
+                "main_clean_video": None,
+            }
+            captured_ov_kwargs: dict = {}
+
+            def _fake_render_ov(**kwargs):
+                captured_ov_kwargs.update(kwargs)
+                return []
+
+            def _fake_render_ff(**kwargs):
+                out_p = _Path(kwargs["output_mp4"])
+                out_p.write_bytes(b"1" * 16384)
+                return {"duration_sec": 6.0}
+
+            fake_stickers = [{"filename": "me.png", "effect": "wiggle", "url": "/assets/stickers/me.png"}]
+            fake_catalog = [
+                {"name": "clip_a.mp4", "rel_path": "02_video_tho/clip_a.mp4", "duration_sec": 10.0},
+                {"name": "clip_b.mp4", "rel_path": "02_video_tho/clip_b.mp4", "duration_sec": 10.0},
+            ]
+            import sticker_studio as _ss
+            with (
+                _mock.patch.object(_app, "get_project_root", return_value=root),
+                _mock.patch.object(_app, "_load_longform_render_snapshot", return_value=snap),
+                _mock.patch.object(_app, "_load_raw_clips_catalog", return_value=fake_catalog),
+                _mock.patch.object(_ss, "list_custom_stickers", return_value=fake_stickers),
+                _mock.patch.object(_app, "_save_longform_render_snapshot", return_value=True),
+                _mock.patch.object(_app, "_attach_output_assets", return_value={"ok": True}),
+                _mock.patch.object(_lf, "render_vlog_remotion_overlays", side_effect=_fake_render_ov),
+                _mock.patch.object(_lf, "render_longform_ffmpeg_vlog", side_effect=_fake_render_ff),
+            ):
+                res = _app._execute_quick_tweak_output({
+                    "project_id": "fake_proj",
+                    "output_name": "sample_out.mp4",
+                    "tweak_mode": "swap_segments",
+                    "edits": [{"segment_index": 1, "action": "swap", "rel_path": "02_video_tho/clip_b.mp4", "start_sec": 0.0, "clip_duration_sec": 10.0}],
+                })
+            self.assertTrue(res.get("ok"))
+            self.assertEqual(len(captured_ov_kwargs.get("photo_cards") or []), 1)
+            self.assertEqual(captured_ov_kwargs["photo_cards"][0]["caption"], "FromSnap")
+            self.assertEqual(_Path(captured_ov_kwargs["photo_cards_dir"]), ws / "photo_cards")
+            self.assertEqual(captured_ov_kwargs.get("sticker_inventory"), fake_stickers)
+
+    def test_v11910_short_planner_direct_style_preset_id(self) -> None:
+        import tempfile as _tf
+        from pathlib import Path as _Path
+        from unittest import mock as _mock
+        import webapp.app as _app
+        import style_presets as _sp
+
+        self.assertIn("style_preset_id", _app.GeminiWorkshopPlanReq.model_fields)
+        self.assertIn("style_preset_id", _app.AgyWorkshopPlanReq.model_fields)
+
+        with _tf.TemporaryDirectory() as tmp:
+            pdir = _Path(tmp) / "presets"
+            ws = _Path(tmp) / "ws"
+            ws.mkdir(parents=True, exist_ok=True)
+            saved = _sp.save_style_preset({
+                "name": "Story Cafe Nhẹ",
+                "target_format": "short_tiktok",
+                "metrics": {"avg_shot_sec": 2.1, "measured_wps": 3.1, "aspect_ratio": "9:16"},
+                "director_dna": {"hook_formula": "Mở bằng câu hỏi tình huống 1 giây"},
+            }, presets_dir=pdir)
+            orig_fmt = _sp.format_style_preset_prompt_block
+            with (
+                _mock.patch.object(_app, "DIR_WORKSPACE", ws),
+                _mock.patch.object(_sp, "format_style_preset_prompt_block", side_effect=lambda pid: orig_fmt(pid, presets_dir=pdir)),
+            ):
+                p_brand = _app._build_three_option_planner_prompt(
+                    brief={"product_name": "Demo"},
+                    raw_meta_lines="- source: a.mp4 | duration: 10s",
+                    product_note="",
+                    style_guide="",
+                    frames_summary="",
+                    target_dur=30.0,
+                    preserve_clips=True,
+                    short_content_mode="brand_brief",
+                    style_preset_id=saved["id"],
+                )
+                p_story = _app._build_three_option_planner_prompt(
+                    brief={},
+                    raw_meta_lines="- source: a.mp4 | duration: 10s",
+                    product_note="Chiều đi uống cafe",
+                    style_guide="",
+                    frames_summary="",
+                    target_dur=30.0,
+                    preserve_clips=True,
+                    short_content_mode="story_note",
+                    style_preset_id=saved["id"],
+                )
+            self.assertIn("STYLE DNA V2 ĐÃ CHỌN: Story Cafe Nhẹ", p_brand)
+            self.assertIn("Mở bằng câu hỏi tình huống 1 giây", p_brand)
+            self.assertIn("STYLE DNA V2 ĐÃ CHỌN: Story Cafe Nhẹ", p_story)
+            self.assertIn("Mở bằng câu hỏi tình huống 1 giây", p_story)
+
+    def test_v11910_sticker_upload_passes_effect(self) -> None:
+        import asyncio as _asyncio
+        import io as _io
+        from unittest import mock as _mock
+        from starlette.datastructures import UploadFile as _UploadFile
+        import sticker_studio as _ss
+        import webapp.app as _app
+
+        captured: dict = {}
+
+        def _fake_create(raw, hint, **kwargs):
+            captured.update(kwargs)
+            return {"id": "custom:demo.png", "filename": "demo.png", "url": "/assets/stickers/demo.png", "effect": kwargs.get("effect")}
+
+        uf = _UploadFile(filename="demo.png", file=_io.BytesIO(b"\x89PNG\r\n\x1a\nfake"))
+        with (
+            _mock.patch.object(_ss, "create_diecut_sticker", side_effect=_fake_create),
+            _mock.patch.object(_ss, "list_custom_stickers", return_value=[]),
+        ):
+            res = _asyncio.run(
+                _app.api_upload_sticker(file=uf, border_px=12, background_mode="auto", quality="auto", effect="pop_shake")
+            )
+        self.assertTrue(res.get("ok"))
+        self.assertEqual(captured.get("effect"), "pop_shake")
+
+    def test_v11910_html_no_duplicate_ids_and_shared_sticker_effect(self) -> None:
+        import re as _re
+        html = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        # Check no duplicate id="..." on key IDs (and disk cards split cleanly between tab7/tab8)
+        ids = _re.findall(r'\bid="([^"]+)"', html)
+        for key_id in (
+            "tab7-disk-usage-card", "tab7-disk-status-badge", "tab7-disk-bar",
+            "tab8-disk-usage-card", "tab8-disk-status-badge", "tab8-disk-bar",
+            "tab11-sticker-effect", "st2-edit-box",
+        ):
+            self.assertEqual(ids.count(key_id), 1, f"Expected id='{key_id}' exactly once, got {ids.count(key_id)}")
+        # tab11-sticker-effect must sit OUTSIDE/BEFORE <details id="tab11-proj-picker-wrap">
+        self.assertLess(html.index('id="tab11-sticker-effect"'), html.index('id="tab11-proj-picker-wrap"'))
+        # uploadTab1Files & startDownload refresh tab8 raw list
+        self.assertIn("loadTab8RawVideos(upPid, true)", html)
+        self.assertIn("loadTab8RawVideos(dlPid, true)", html)
+        # Unused cbJson removed
+        self.assertNotIn("const cbJson =", html)
+
 
 if __name__ == "__main__":
     unittest.main()

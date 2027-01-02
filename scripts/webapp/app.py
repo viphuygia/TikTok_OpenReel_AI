@@ -1275,6 +1275,7 @@ class AgyWorkshopPlanReq(BaseModel):
     preserve_clips: bool = True
     short_content_mode: str = "brand_brief"
     content_vibe: str = "learned_dna"
+    style_preset_id: str = ""
     model: str | None = None
     effort: str | None = Field(default=None, pattern="^(low|medium|high|xhigh|max)$")
 
@@ -1321,6 +1322,7 @@ class GeminiWorkshopPlanReq(BaseModel):
     transition_level: str = "balanced"
     short_content_mode: str = "brand_brief"
     content_vibe: str = "learned_dna"
+    style_preset_id: str = ""
     model: str | None = None
     effort: str | None = Field(default=None, pattern="^(low|medium|high)$")
 
@@ -3606,7 +3608,8 @@ _STICKER_UPLOAD_SLOT = asyncio.Semaphore(1)
 
 @app.post("/api/stickers/upload")
 async def api_upload_sticker(file: UploadFile = File(...), border_px: int = Form(12),
-                             background_mode: str = Form("auto"), quality: str = Form("auto")):
+                             background_mode: str = Form("auto"), quality: str = Form("auto"),
+                             effect: str = Form("wiggle")):
     import sticker_studio as _ss
 
     raw = await file.read(15 * 1024 * 1024 + 1)
@@ -3615,7 +3618,8 @@ async def api_upload_sticker(file: UploadFile = File(...), border_px: int = Form
     try:
         async with _STICKER_UPLOAD_SLOT:
             item = await asyncio.to_thread(_ss.create_diecut_sticker, raw, file.filename or "sticker.png",
-                                           border_px=border_px, background_mode=background_mode, quality=quality)
+                                           border_px=border_px, background_mode=background_mode, quality=quality,
+                                           effect=effect)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Không xử lý được ảnh sticker: {exc}") from exc
     return {"ok": True, "item": item, "custom": _ss.list_custom_stickers()}
@@ -4669,6 +4673,7 @@ def _build_three_option_planner_prompt(
     preserve_clips: bool,
     short_content_mode: str = "brand_brief",
     content_vibe: str = "learned_dna",
+    style_preset_id: str = "",
 ) -> str:
     target_words, min_words, target_sents = compute_target_word_budget(target_dur)
     eff_min_words = max(min_words, int(target_dur * 4.4)) if (str(short_content_mode or "brand_brief").strip() != "story_note" and target_dur >= 18.0) else min_words
@@ -4680,6 +4685,19 @@ def _build_three_option_planner_prompt(
         f"Nhịp giữ chân: {vibe['retention_rule']}" if vibe.get("retention_rule") else "",
     ) if p]
     direction = f"=== CÁCH KỂ CHO VIDEO NÀY ===\n" + "\n".join(_dir_parts) + "\n\n" if _dir_parts else ""
+    _style_preset_block = ""
+    try:
+        import style_presets as _sp_short
+        _sp_id_s = str(style_preset_id or "").strip()
+        if not _sp_id_s:
+            _lf_cfg_s_p = DIR_WORKSPACE / "longform_config.json"
+            if _lf_cfg_s_p.is_file():
+                _lf_cfg_s = json.loads(_lf_cfg_s_p.read_text(encoding="utf-8-sig"))
+                _sp_id_s = str(_lf_cfg_s.get("style_preset_id") or "").strip()
+        if _sp_id_s:
+            _style_preset_block = _sp_short.format_style_preset_prompt_block(_sp_id_s)
+    except Exception:
+        _style_preset_block = ""
     clip_rule = (
         "- Người dùng đang BẬT khóa bảo vệ Clips: không cần thay đổi cấu trúc clip có sẵn, vẫn gợi ý 3–4 `callouts` theo giây để hiển thị nhãn đa sắc.\n"
         if preserve_clips
@@ -4711,6 +4729,7 @@ def _build_three_option_planner_prompt(
             f"6. `edit_plan`: Object gồm `title` và `clips`.\n{clip_rule}\n"
             f"=== MÔ TẢ VIDEO / STORY TỪ NGƯỜI DÙNG ===\n{note_clean}\n\n"
             f"{direction}"
+            f"{_style_preset_block}"
             f"=== DANH SÁCH VIDEO THÔ HỢP LỆ ===\n{raw_meta_lines}\n\n"
             f"=== TÓM TẮT KHUNG HÌNH ===\n{frames_summary[:2200]}\n"
         )
@@ -4726,17 +4745,7 @@ def _build_three_option_planner_prompt(
         format_vibe_showrunner_prompt_block as _format_sr_block,
     )
     _creative_pack = _pick_short_pack(content_vibe)
-    _showrunner_short_block = _format_sr_block(content_vibe)
-    try:
-        import style_presets as _sp_short
-        _lf_cfg_s_p = DIR_WORKSPACE / "longform_config.json"
-        if _lf_cfg_s_p.is_file():
-            _lf_cfg_s = json.loads(_lf_cfg_s_p.read_text(encoding="utf-8-sig"))
-            _sp_id_s = str(_lf_cfg_s.get("style_preset_id") or "").strip()
-            if _sp_id_s:
-                _showrunner_short_block = _showrunner_short_block + _sp_short.format_style_preset_prompt_block(_sp_id_s)
-    except Exception:
-        pass
+    _showrunner_short_block = _format_sr_block(content_vibe) + _style_preset_block
     _pack_lines = "\n".join(
         f"  - Phương án opt{idx + 1} (`{ak}`): {aguide}"
         for idx, (ak, aguide) in enumerate(_creative_pack)
@@ -4834,6 +4843,7 @@ def api_workshop_plan_gemini(req: GeminiWorkshopPlanReq):
         preserve_clips=req.preserve_clips,
         short_content_mode=str(getattr(req, "short_content_mode", "brand_brief") or "brand_brief"),
         content_vibe=req.content_vibe,
+        style_preset_id=str(getattr(req, "style_preset_id", "") or ""),
     )
 
     parts: list[dict[str, Any]] = [{"text": prompt_text}]
@@ -4920,6 +4930,7 @@ def api_workshop_plan_agy(req: AgyWorkshopPlanReq):
         preserve_clips=req.preserve_clips,
         short_content_mode=str(getattr(req, "short_content_mode", "brand_brief") or "brand_brief"),
         content_vibe=req.content_vibe,
+        style_preset_id=str(getattr(req, "style_preset_id", "") or ""),
     )
     clip_save_note = (
         "4. KHÔNG ghi đè `04_workspace/edit_plan.json` vì người dùng đang khóa giữ Clips.\n"
@@ -5031,6 +5042,7 @@ def api_workshop_plan_auto(req: GeminiWorkshopPlanReq):
                     preserve_clips=req.preserve_clips,
                     short_content_mode=content_mode,
                     content_vibe=req.content_vibe,
+                    style_preset_id=str(getattr(req, "style_preset_id", "") or ""),
                 )
             )
         except Exception:
@@ -11584,6 +11596,23 @@ def _load_longform_render_snapshot(ws_dir: Path, output_name: str) -> dict[str, 
         return None
 
 
+def _resolve_tweak_photo_cards(spec: dict[str, Any], ws_dir: Path) -> list[dict[str, Any]]:
+    """Resolve photo cards for quick-tweak overlay rebuilds (respecting disable flag & project config fallback)."""
+    if bool(spec.get("disable_photo_cards", False)):
+        return []
+    cards = _normalize_photo_cards(spec.get("photo_cards"))
+    if not cards:
+        try:
+            cfg_p = ws_dir / "longform_config.json"
+            if cfg_p.is_file():
+                cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+                if isinstance(cfg, dict):
+                    cards = _normalize_photo_cards(cfg.get("photo_cards"))
+        except Exception:
+            cards = []
+    return _fill_photo_card_aspects(cards, ws_dir / "photo_cards")
+
+
 def _resolve_output_bgm(snapshot: dict[str, Any] | None, name: str, *, required: bool = False) -> Path | None:
     """Resolve the original audio asset for an output, or a newly selected library track."""
     snap = snapshot or {}
@@ -14558,6 +14587,8 @@ def _execute_longform_vlog_pipeline(
                 "speaker_badge_style": eff_speaker_badge_style,
                 "title": str(ch_script.get("video_title") or eff_vlog_title or ""),
                 "disclaimer_text": eff_disclaimer,
+                "photo_cards": eff_photo_cards,
+                "disable_photo_cards": bool(getattr(req, "disable_photo_cards", False)),
                 "face_privacy_cfg": fp_cfg,
                 "bgm_track": (bgm_name if project_snapshot and project_snapshot.get("bgm_path") == bgm_file else bgm_file.name) if bgm_file.is_file() else "",
                 "bgm_reason": str((bgm_pick_info or {}).get("reason") or ""),
@@ -15230,6 +15261,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                         preserve_clips=req.preserve_clips,
                         short_content_mode=content_mode,
                         content_vibe=req_vibe,
+                        style_preset_id=str(getattr(req, "style_preset_id", "") or ""),
                     )
                 )
                 bundle = plan_res.get("script_options") or load_script_options()
@@ -15314,6 +15346,7 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
                         transition_level=req.transition_level,
                         short_content_mode=content_mode,
                         content_vibe=req_vibe,
+                        style_preset_id=str(getattr(req, "style_preset_id", "") or ""),
                     )
                 )
                 batch_bundle = plan_res.get("script_options") or load_script_options()
@@ -20807,6 +20840,9 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 speaker_style_ins = str(spec.get("speaker_badge_style") or "arrow_handdrawn")
                 if spec.get("mute_voice") and speaker_style_ins in _lf.TURN_BASED_SPEAKER_BADGE_STYLES:
                     speaker_cues_ins = {}
+                from sticker_studio import list_custom_stickers as _list_custom_stickers
+                eff_photo_cards_ins = _resolve_tweak_photo_cards(spec, ws_dir)
+                stk_inv_ins = _list_custom_stickers()
                 rebuilt_overlays = _lf.render_vlog_remotion_overlays(
                     plan=snap["plan"],
                     chapter_script=ch_sc,
@@ -20816,6 +20852,8 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     sticker_density=str(spec.get("sticker_density") or "normal"),
                     sticker_style=str(spec.get("sticker_style") or "pill_minimal"),
                     sticker_reactions=str(spec.get("sticker_reactions") or "off"),
+                    reaction_sticker_files=spec.get("reaction_sticker_files") if isinstance(spec.get("reaction_sticker_files"), list) else None,
+                    sticker_inventory=stk_inv_ins,
                     raw_speech_pops=str(spec.get("raw_speech_pops") or "auto"),
                     clip_audio_mode=str(spec.get("clip_audio_mode") or "auto_duck"),
                     director_cues=speaker_cues_ins.get("director_cues"),
@@ -20829,6 +20867,8 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                     speaker_badge_style=speaker_style_ins,
                     project_root=p_root_ins,
                     face_privacy_cfg=spec.get("face_privacy_cfg"),
+                    photo_cards=eff_photo_cards_ins,
+                    photo_cards_dir=ws_dir / "photo_cards",
                     cancel_event=PIPELINE_CANCEL_EVENT,
                 )
                 bgm_name_ins = str(spec.get("bgm_track") or "").strip()
@@ -21158,6 +21198,9 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
             speaker_style_sw = str(spec.get("speaker_badge_style") or "arrow_handdrawn")
             if spec.get("mute_voice") and speaker_style_sw in _lf.TURN_BASED_SPEAKER_BADGE_STYLES:
                 speaker_cues_sw = {}
+            from sticker_studio import list_custom_stickers as _list_custom_stickers
+            eff_photo_cards_sw = _resolve_tweak_photo_cards(spec, ws_dir)
+            stk_inv_sw = _list_custom_stickers()
             rebuilt_overlays_sw = _lf.render_vlog_remotion_overlays(
                 plan=patched_plan,
                 chapter_script=ch_sc_sw,
@@ -21168,6 +21211,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 sticker_style=str(spec.get("sticker_style") or "pill_minimal"),
                 sticker_reactions=str(spec.get("sticker_reactions") or "off"),
                 reaction_sticker_files=spec.get("reaction_sticker_files") if isinstance(spec.get("reaction_sticker_files"), list) else None,
+                sticker_inventory=stk_inv_sw,
                 raw_speech_pops=str(spec.get("raw_speech_pops") or "auto"),
                 clip_audio_mode=str(spec.get("clip_audio_mode") or "auto_duck"),
                 director_cues=speaker_cues_sw.get("director_cues"),
@@ -21182,6 +21226,8 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 speaker_badge_style=speaker_style_sw,
                 project_root=p_root,
                 face_privacy_cfg=spec.get("face_privacy_cfg"),
+                photo_cards=eff_photo_cards_sw,
+                photo_cards_dir=ws_dir / "photo_cards",
                 cancel_event=PIPELINE_CANCEL_EVENT,
             )
             _lf.render_longform_ffmpeg_vlog(

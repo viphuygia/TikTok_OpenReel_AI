@@ -3508,6 +3508,50 @@
           <span id="st2-status" class="text-xs text-zinc-400"></span>
         </div>
 
+        <div id="st2-edit-box" class="hidden rounded-xl border border-amber-500/45 bg-zinc-950/90 p-3.5 space-y-2.5 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-bold text-amber-200">✏️ Sửa Style Preset</span>
+            <button type="button" onclick="closeEditStylePresetV2()" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">Đóng</button>
+          </div>
+          <input id="st2-edit-id" type="hidden" />
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div class="sm:col-span-2">
+              <label for="st2-edit-name" class="block text-[11px] text-zinc-400 mb-1">Tên preset</label>
+              <input id="st2-edit-name" type="text" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100" />
+            </div>
+            <div>
+              <label for="st2-edit-format" class="block text-[11px] text-zinc-400 mb-1">Áp dụng cho</label>
+              <select id="st2-edit-format" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100">
+                <option value="both">🔄 Cả Video Dài &amp; Ngắn</option>
+                <option value="long_vlog">🎬 Chỉ Video Dài (&gt;90s)</option>
+                <option value="short_tiktok">⚡ Chỉ Video Ngắn (≤90s)</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <div>
+              <label for="st2-edit-hook" class="block text-[11px] text-zinc-400 mb-1">Công thức Hook mở đầu</label>
+              <textarea id="st2-edit-hook" rows="2" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100"></textarea>
+            </div>
+            <div>
+              <label for="st2-edit-tone" class="block text-[11px] text-zinc-400 mb-1">Văn phong &amp; dẫn thoại</label>
+              <textarea id="st2-edit-tone" rows="2" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100"></textarea>
+            </div>
+            <div>
+              <label for="st2-edit-emotion" class="block text-[11px] text-zinc-400 mb-1">Cảm xúc &amp; nhấn nhá</label>
+              <textarea id="st2-edit-emotion" rows="2" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100"></textarea>
+            </div>
+            <div>
+              <label for="st2-edit-rules" class="block text-[11px] text-zinc-400 mb-1">Quy tắc bổ sung (prompt)</label>
+              <textarea id="st2-edit-rules" rows="2" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100"></textarea>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button type="button" onclick="closeEditStylePresetV2()" class="min-h-10 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200">Hủy</button>
+            <button type="button" id="btn-st2-save-edit" onclick="saveEditedStylePresetV2()" class="min-h-10 sm:min-h-0 px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white">💾 Lưu thay đổi</button>
+          </div>
+        </div>
+
         <div id="st2-presets-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           <div class="col-span-full rounded-xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-500">Chưa có Style Preset nào. Hãy chọn video mẫu hoặc dán link ở trên để học!</div>
         </div>
@@ -4292,14 +4336,14 @@
         <div id="tab7-project-pills" class="flex flex-wrap gap-2 text-xs"></div>
       </div>
 
-      <div id="tab8-disk-usage-card" class="glass rounded-xl px-3.5 py-2 border border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+      <div id="tab7-disk-usage-card" class="glass rounded-xl px-3.5 py-2 border border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
         <div class="text-[11px] font-medium text-zinc-300 flex items-center gap-2">
           <span>💾 Ổ đĩa trống:</span>
-          <span id="tab8-disk-status-badge" class="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-200 text-[10px] mono">Đang đo...</span>
+          <span id="tab7-disk-status-badge" class="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-200 text-[10px] mono">Đang đo...</span>
         </div>
         <div class="flex items-center gap-2 flex-1 max-w-xs">
           <div class="w-full h-1.5 rounded-full bg-zinc-900 overflow-hidden border border-zinc-800">
-            <div id="tab8-disk-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+            <div id="tab7-disk-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
           </div>
           <button type="button" onclick="loadSystemDiskUsage()" class="shrink-0 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] text-zinc-300" title="Cập nhật dung lượng">↻</button>
         </div>
@@ -5147,7 +5191,7 @@
                 </select>
               </div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <label class="min-w-0 text-zinc-300">Tách nền
                 <select id="tab11-background" class="mt-1 min-h-11 sm:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
                   <option value="auto">Tự động · Khuyên dùng</option>
@@ -5163,6 +5207,16 @@
                   <option value="high">Chi tiết · 1024 px</option>
                 </select>
               </label>
+              <label class="min-w-0 text-zinc-300">Hiệu ứng động
+                <select id="tab11-sticker-effect" class="mt-1 min-h-11 sm:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-base sm:text-xs text-zinc-100">
+                  <option value="wiggle">🎀 Lắc dễ thương</option>
+                  <option value="bounce_squash">🏀 Nhún nhảy đàn hồi</option>
+                  <option value="talk_bob">🗣️ Gật gù đang nói</option>
+                  <option value="float_sway">☁️ Lơ lửng êm</option>
+                  <option value="pop_shake">⚡ Cà khịa / Bất ngờ</option>
+                  <option value="tape_scrapbook">📎 Dán băng keo sổ tay</option>
+                </select>
+              </label>
             </div>
             <p class="text-[11px] text-zinc-400">Tự động giữ nền trong suốt. Với nền phức tạp, máy tải IS-Net lần đầu (~179 MB). Ảnh được xử lý tại máy.</p>
             <div id="tab11-cutout-status" role="status" class="text-xs text-zinc-300 break-words"></div>
@@ -5173,21 +5227,13 @@
             <details id="tab11-proj-picker-wrap" ontoggle="if(this.open) loadTab11ProjectImages()" class="mt-2 pt-2 border-t border-zinc-800/80 space-y-2.5">
               <summary class="cursor-pointer select-none text-xs font-semibold text-cyan-200 hover:text-cyan-100 py-1">📁 Hoặc chọn ảnh trực tiếp từ Project (Tự tách nền &amp; Tách riêng từng người)</summary>
               <div class="pt-2 space-y-2.5">
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select id="tab11-proj-select" onchange="loadTab11ProjectImages()" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100"></select>
                   <select id="tab11-proj-src-filter" onchange="renderTab11ProjectImages()" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100">
                     <option value="all">Tất cả nguồn ảnh</option>
                     <option value="best_photos">📸 Ảnh đẹp đã tách</option>
                     <option value="photo_cards">🖼️ Ảnh kỷ niệm</option>
                     <option value="raw">📁 Nguyên liệu</option>
-                  </select>
-                  <select id="tab11-sticker-effect" class="rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-base sm:text-xs text-zinc-100">
-                    <option value="wiggle">🎀 Lắc dễ thương</option>
-                    <option value="bounce_squash">🏀 Nhún nhảy đàn hồi</option>
-                    <option value="talk_bob">🗣️ Gật gù đang nói</option>
-                    <option value="float_sway">☁️ Lơ lửng êm</option>
-                    <option value="pop_shake">⚡ Cà khịa / Bất ngờ</option>
-                    <option value="tape_scrapbook">📎 Dán băng keo sổ tay</option>
                   </select>
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -6762,6 +6808,11 @@
         }).join('');
         toast(`Hoàn tất tải ${data.success_count}/${data.total} link.`, data.success_count ? 'success' : 'error');
         await loadTab1Files();
+        if (target_dir === '02_video_tho') {
+          const dlPid = getTab1ProjectId();
+          if (dlPid && typeof loadTab8RawVideos === 'function') await loadTab8RawVideos(dlPid, true);
+          if (typeof loadTab8Projects === 'function') loadTab8Projects();
+        }
         loadOverview();
       } catch (e) {
         resBox.innerHTML = `<div class="p-2.5 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-200">${escapeHtml(e.message)}</div>`;
@@ -7660,11 +7711,13 @@
       fd.append('border_px', String(borderPx));
       const mode = document.getElementById('tab11-background');
       const quality = document.getElementById('tab11-quality');
+      const effectSel = document.getElementById('tab11-sticker-effect');
       const status = document.getElementById('tab11-cutout-status');
       const preview = document.getElementById('tab11-cutout-preview');
       fd.append('background_mode', mode.value);
       fd.append('quality', quality.value);
-      const controls = [btn, input, mode, quality, document.getElementById('tab11-border-px')];
+      fd.append('effect', effectSel?.value || 'wiggle');
+      const controls = [btn, input, mode, quality, document.getElementById('tab11-border-px'), effectSel].filter(Boolean);
       controls.forEach(el => el.disabled = true);
       preview.hidden = true;
       status.textContent = 'Đang xử lý ảnh trên máy…';
@@ -7801,7 +7854,6 @@
         if (msgEl) msgEl.textContent = `Tìm thấy ${faces.length} người — bấm vào khung mặt muốn cắt riêng làm Sticker động!`;
         boxesEl.innerHTML = faces.map(f => {
           const [x0, y0, x1, y1] = f.face_box;
-          const cbJson = escapeHtml(JSON.stringify(f.crop_box)).replace(/"/g, '&quot;');
           return `<button type="button" onclick='createStickerFromFaceCrop(${JSON.stringify(f.crop_box)}, ${f.face_idx})' style="left:${(x0*100).toFixed(2)}%;top:${(y0*100).toFixed(2)}%;width:${((x1-x0)*100).toFixed(2)}%;height:${((y1-y0)*100).toFixed(2)}%;" title="Tách người #${f.face_idx}" class="absolute border-2 border-emerald-400 bg-emerald-400/20 hover:bg-emerald-400/40 rounded-lg transition flex items-start justify-end p-0.5"><span class="px-1 rounded bg-emerald-500 text-black text-[10px] font-bold">#${f.face_idx}</span></button>`;
         }).join('');
       } catch (e) {
@@ -7932,6 +7984,7 @@
                   ${d.dialogue_tone ? `<div class="text-[11px] text-zinc-400"><b class="text-cyan-300">Thoại:</b> ${escapeHtml(d.dialogue_tone)}</div>` : ''}
                   <div class="flex flex-wrap gap-1.5 pt-1">
                     <button type="button" onclick="applyStylePresetToAutoModal('${escapeHtml(p.id)}')" class="flex-1 min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">⚡ Áp vào Tạo Video Auto</button>
+                    <button type="button" onclick="openEditStylePresetV2('${escapeHtml(p.id)}')" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/35 text-[11px] text-amber-200" title="Sửa preset">✏️ Sửa</button>
                     <button type="button" onclick="deleteStylePresetV2('${escapeHtml(p.id)}')" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/35 text-[11px] text-rose-200">🗑️</button>
                   </div>
                 </div>`;
@@ -7975,10 +8028,66 @@
       if (!confirm('Xóa Style Preset này?')) return;
       try {
         await api(`/api/style/presets/${encodeURIComponent(presetId)}`, { method: 'DELETE' });
+        if (document.getElementById('st2-edit-id')?.value === presetId) closeEditStylePresetV2();
         await loadStylePresetsV2();
         toast('Đã xóa Style Preset.', 'success');
       } catch (e) {
         toast(e.message || 'Lỗi xóa preset', 'error');
+      }
+    }
+
+    function openEditStylePresetV2(presetId) {
+      const p = _stylePresetsCache.find(x => x.id === presetId);
+      if (!p) return toast('Không tìm thấy Style Preset để sửa.', 'warn');
+      const box = document.getElementById('st2-edit-box');
+      if (!box) return;
+      const d = p.director_dna || {};
+      const _sv = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+      _sv('st2-edit-id', p.id);
+      _sv('st2-edit-name', p.name);
+      _sv('st2-edit-format', p.target_format || 'both');
+      _sv('st2-edit-hook', d.hook_formula);
+      _sv('st2-edit-tone', d.dialogue_tone);
+      _sv('st2-edit-emotion', d.emotion_style);
+      _sv('st2-edit-rules', d.prompt_rules);
+      box.classList.remove('hidden');
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function closeEditStylePresetV2() {
+      document.getElementById('st2-edit-box')?.classList.add('hidden');
+      const idEl = document.getElementById('st2-edit-id');
+      if (idEl) idEl.value = '';
+    }
+
+    async function saveEditedStylePresetV2() {
+      const pid = document.getElementById('st2-edit-id')?.value?.trim() || '';
+      if (!pid) return;
+      const btn = document.getElementById('btn-st2-save-edit');
+      const payload = {
+        name: document.getElementById('st2-edit-name')?.value?.trim() || '',
+        target_format: document.getElementById('st2-edit-format')?.value || 'both',
+        director_dna: {
+          hook_formula: document.getElementById('st2-edit-hook')?.value?.trim() || '',
+          dialogue_tone: document.getElementById('st2-edit-tone')?.value?.trim() || '',
+          emotion_style: document.getElementById('st2-edit-emotion')?.value?.trim() || '',
+          prompt_rules: document.getElementById('st2-edit-rules')?.value?.trim() || '',
+        },
+      };
+      if (btn) btn.disabled = true;
+      try {
+        await api(`/api/style/presets/${encodeURIComponent(pid)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        closeEditStylePresetV2();
+        await loadStylePresetsV2();
+        toast('Đã cập nhật Style Preset!', 'success');
+      } catch (e) {
+        toast(e.message || 'Lỗi lưu Style Preset', 'error');
+      } finally {
+        if (btn) btn.disabled = false;
       }
     }
 
@@ -7992,6 +8101,12 @@
       if (r.sticker_density) _setModalElVal('auto-sticker-density', r.sticker_density);
       if (r.content_vibe && document.querySelector(`#auto-content-vibe option[value="${r.content_vibe}"]`)) {
         _setModalElVal('auto-content-vibe', r.content_vibe);
+      }
+      if (r.title_style && document.querySelector(`#longform-title-style option[value="${r.title_style}"]`)) {
+        _setModalElVal('longform-title-style', r.title_style);
+      }
+      if (r.subtitle_style && document.querySelector(`#longform-subtitle-style option[value="${r.subtitle_style}"]`)) {
+        _setModalElVal('longform-subtitle-style', r.subtitle_style);
       }
       toast(`Đã nạp thông số gợi ý từ "${p.name}"!`, 'success');
     }
@@ -9285,6 +9400,11 @@
         document.getElementById('tab1-upload-bar'),
         async () => {
           await loadTab1Files();
+          if (targetDir === '02_video_tho') {
+            const upPid = getTab1ProjectId();
+            if (upPid && typeof loadTab8RawVideos === 'function') await loadTab8RawVideos(upPid, true);
+            if (typeof loadTab8Projects === 'function') loadTab8Projects();
+          }
           loadOverview();
           if (typeof loadWorkshopState === 'function') loadWorkshopState();
           if (targetDir === '02_video_tho' && document.getElementById('chk-tab1-autoscan-faces')?.checked) {
@@ -18405,20 +18525,24 @@
           hdrBtn.title = `Ổ ${drive} còn trống ${freeGb.toFixed(1)} GB / ${totalGb.toFixed(0)} GB (đã dùng ${usedPct}%) — Bấm để mở Tab Quản lý Project`;
         }
 
-        const badge = document.getElementById('tab8-disk-status-badge');
-        const bar = document.getElementById('tab8-disk-bar');
-        if (badge) {
-          badge.textContent = `Ổ ${drive} · Trống ${freeGb.toFixed(1)} / ${totalGb.toFixed(0)} GB (đã dùng ${usedPct}%)`;
-          badge.className = st === 'critical'
-            ? 'px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-200 text-[10px] font-semibold mono'
-            : (st === 'warn'
-              ? 'px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-semibold mono'
-              : 'px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold mono');
-        }
-        if (bar) {
-          bar.style.width = `${Math.min(100, Math.max(0, usedPct))}%`;
-          bar.className = `h-full transition-all duration-300 ${st === 'critical' ? 'bg-rose-500' : (st === 'warn' ? 'bg-amber-400' : 'bg-emerald-500')}`;
-        }
+        ['tab8-disk-status-badge', 'tab7-disk-status-badge'].forEach(id => {
+          const badge = document.getElementById(id);
+          if (badge) {
+            badge.textContent = `Ổ ${drive} · Trống ${freeGb.toFixed(1)} / ${totalGb.toFixed(0)} GB (đã dùng ${usedPct}%)`;
+            badge.className = st === 'critical'
+              ? 'px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-200 text-[10px] font-semibold mono'
+              : (st === 'warn'
+                ? 'px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-semibold mono'
+                : 'px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-[10px] font-semibold mono');
+          }
+        });
+        ['tab8-disk-bar', 'tab7-disk-bar'].forEach(id => {
+          const bar = document.getElementById(id);
+          if (bar) {
+            bar.style.width = `${Math.min(100, Math.max(0, usedPct))}%`;
+            bar.className = `h-full transition-all duration-300 ${st === 'critical' ? 'bg-rose-500' : (st === 'warn' ? 'bg-amber-400' : 'bg-emerald-500')}`;
+          }
+        });
       } catch (e) {}
     }
 

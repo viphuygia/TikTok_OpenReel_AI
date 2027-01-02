@@ -1,6 +1,18 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.9` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.10` · 02/01/2027)
+
+- **`v119.10` (Vá 4 mục tự kiểm tra từ `v119.8`/`v119.9`):**
+  - `scripts/webapp/app.py`:
+    - Thêm `_resolve_tweak_photo_cards()` và lưu `photo_cards` / `disable_photo_cards` vào snapshot output; truyền đầy đủ `photo_cards`, `photo_cards_dir` và `sticker_inventory` (kèm `reaction_sticker_files` ở nhánh insert-clip) trong cả `swap_segments` lẫn rebuild hậu kỳ clip chèn.
+    - Thêm `style_preset_id` vào `AgyWorkshopPlanReq` / `GeminiWorkshopPlanReq` và chuyển tiếp trực tiếp qua `_build_three_option_planner_prompt()` (cả `brand_brief` & `story_note`), `api_workshop_plan_gemini`, `api_workshop_plan_agy`, `api_workshop_plan_auto` và 2 điểm gọi trong pipeline Video Ngắn.
+    - `/api/stickers/upload` nhận thêm `effect: str = Form("wiggle")` và truyền vào `create_diecut_sticker()`.
+  - `scripts/webapp/static/index.html`:
+    - `uploadTab1Files()` & `startDownload()` tự làm mới `#tab8-raw-list` và danh sách project khi tải vào `02_video_tho`.
+    - `applySelectedStylePresetConfig()` áp thêm `title_style`/`subtitle_style`; bổ sung khung sửa inline `#st2-edit-box` + nút `✏️ Sửa` tại Tab 3 (`PUT /api/style/presets/{id}`).
+    - Đưa `#tab11-sticker-effect` ra dùng chung cho cả Upload thường lẫn chọn ảnh Project; xóa biến thừa `cbJson`.
+    - Tách 3 ID trùng lặp ở Tab 7 sang `tab7-disk-*` (cập nhật đồng thời cả `tab7`/`tab8` trong `loadSystemDiskUsage()`), đạt **0 trùng ID toàn DOM**.
+  - **Kiểm chứng:** `INLINE_SCRIPTS_OK: 3`, **`171/171`** unittest OK (`test_v11910_*` + `test_v1192_config_parity_contract`), Playwright 3 viewport (`1280×800`, `390×844`, `320×568`) **`0` lỗi JS, `0` trùng ID, `0px` tràn ngang**, Config Parity modal Project A → B rỗng sạch hoàn toàn.
 
 - **`v119.9` (Gộp `Nguyên Liệu` vào `📁 Project`, Sticker ảnh thật từ Project + tách riêng từng người 1 chạm, nâng cấp `Style DNA v2`):**
   - `scripts/sticker_background.py` & `scripts/sticker_studio.py`: thêm `detect_faces_for_crop()` dùng YuNet cục bộ (`03_voice_clone/model/opencv_face/face_detection_yunet_2023mar.onnx`) xuất khung bán thân chuẩn hóa `[0..1]`; mở rộng `create_diecut_sticker()` nhận `crop_box` (cắt trước khi chạy IS-Net tách nền) và `effect` (lưu ngay vào `sticker_effects.json`).
