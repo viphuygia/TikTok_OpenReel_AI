@@ -11131,6 +11131,170 @@
       }
     }
 
+    // Single Source of Truth for #auto-pipeline-modal persisted fields (Config Parity Contract v119.2).
+    // Every new persisted control inside #auto-pipeline-modal MUST be registered here.
+    const MODAL_FIELD_REGISTRY = [
+      { key: 'quality_preset', elId: 'longform-quality', type: 'select', defaultVal: 'auto_source', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'draft_skip_privacy', elId: 'chk-draft-skip-privacy', type: 'checkbox', defaultVal: true, saveInProject: true, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'vlog_title', elId: 'longform-title', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'title_style', elId: 'longform-title-style', type: 'select', defaultVal: 'auto', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'subtitle_style', elId: 'longform-subtitle-style', type: 'select', defaultVal: 'auto', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'color_palette', elId: 'longform-color-palette', type: 'select', defaultVal: 'auto', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'preserve_longform_script', elId: 'chk-longform-preserve-script', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false, longOnly: true },
+      { key: 'overview_enabled', elId: 'chk-overview-enabled', type: 'checkbox', defaultVal: true, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'overview_mode', elId: 'longform-overview-mode', type: 'select', defaultVal: 'trailer_montage', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'overview_duration_sec', elId: 'longform-overview-dur', type: 'number', defaultVal: 5, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'overview_hook_style', elId: 'longform-overview-hook-style', type: 'select', defaultVal: 'auto', saveInProject: true, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'overview_hook_text', elId: 'longform-overview-hook', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'show_mihu_brand', elId: 'chk-show-mihu-brand', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'opening_catchphrase', elId: 'longform-opening-catchphrase', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'trailer_label', elId: 'longform-trailer-label', type: 'text', defaultVal: 'TẬP TIẾP THEO', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'trailer_enabled', elId: 'chk-trailer-enabled', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'trailer_hook_text', elId: 'longform-trailer-hook', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'insert_opening', elId: 'longform-insert-opening', type: 'select', defaultVal: '', saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'insert_transition_default', elId: 'longform-insert-transition', type: 'select', defaultVal: '', saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'insert_ending', elId: 'longform-insert-ending', type: 'select', defaultVal: '', saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'insert_opening_916', elId: 'longform-insert-opening-916', type: 'select', defaultVal: '', saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'insert_transition_default_916', elId: 'longform-insert-transition-916', type: 'select', defaultVal: '', saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'insert_ending_916', elId: 'longform-insert-ending-916', type: 'select', defaultVal: '', saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'insert_xfade_style', elId: 'longform-insert-xfade', type: 'select', defaultVal: 'fade', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'insert_xfade_dur', elId: 'longform-insert-xfade-dur', type: 'number', defaultVal: 0.5, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'insert_title_on_opening', elId: 'chk-longform-title-on-opening', type: 'checkbox', defaultVal: true, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'multi_style_vary_script', elId: 'chk-multi-style-vary-script', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false, shortOnly: true },
+      { key: 'content_vibe', elId: 'auto-content-vibe', type: 'select', defaultVal: 'outdoor_picnic', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'aspect_ratio', elId: 'auto-aspect-ratio', type: 'select', defaultVal: '16:9', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'pacing_preset', elId: 'auto-pacing-preset', type: 'select', defaultVal: 'auto', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'cut_pace', elId: 'auto-cut-pace', type: 'select', defaultVal: 'linked', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'listen_before_render', elId: 'chk-listen-before-render', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false, longOnly: true },
+      { key: 'pause_for_narration_review', elId: 'chk-pause-narration-review', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false, longOnly: true },
+      { key: 'qa_gate_mode', elId: 'auto-qa-gate-mode', type: 'select', defaultVal: 'stop_on_blocker', saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'qa_local_only', elId: 'chk-qa-local-only', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'dual_voice_mode', elId: 'auto-dual-voice-mode', type: 'select', defaultVal: 'dialogue', saveInProject: true, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'speaker_a_sticker', elId: 'auto-speaker-a-sticker', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'speaker_a_name', elId: 'auto-speaker-a-name', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'voice_preset', elId: 'auto-tts-engine', type: 'select', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'voice_accent', elId: 'auto-voice-accent', type: 'select', defaultVal: 'south', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'expressive_voice_mode', elId: 'auto-expressive-voice-mode', type: 'select', defaultVal: 'off', saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'speaker_a_personality', elId: 'auto-speaker-a-personality', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'speaker_b_sticker', elId: 'auto-speaker-b-sticker', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'speaker_b_name', elId: 'auto-speaker-b-name', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'secondary_voice_preset', elId: 'auto-secondary-voice', type: 'select', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'secondary_voice_accent', elId: 'auto-secondary-voice-accent', type: 'select', defaultVal: '', saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'speaker_b_personality', elId: 'auto-speaker-b-personality', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'dialogue_cast_balance', elId: 'auto-dialogue-cast-balance', type: 'select', defaultVal: 'hosts_guests', saveInProject: true, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'speaker_badge_style', elId: 'auto-speaker-badge-style', type: 'select', defaultVal: 'auto_mix', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'allow_ai_overlap', elId: 'chk-allow-ai-overlap', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'dialogue_persona', elId: 'auto-dialogue-persona', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'sfx_level', elId: 'auto-sfx-level', type: 'select', defaultVal: 'auto', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'transition_level', elId: 'auto-transition-level', type: 'select', defaultVal: 'gentle', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'icon_density', elId: 'auto-icon-density', type: 'select', defaultVal: 'balanced', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'sticker_density', elId: 'auto-sticker-density', type: 'select', defaultVal: 'normal', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'sticker_style', elId: 'auto-sticker-style', type: 'select', defaultVal: 'ai_director_rich', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'sticker_reactions', elId: 'auto-sticker-reactions', type: 'select', defaultVal: 'off', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'raw_speech_pops', elId: 'auto-raw-speech-pops', type: 'select', defaultVal: 'auto', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'visual_theme', elId: 'auto-badge-theme', type: 'select', defaultVal: 'auto', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'bgm_track', elId: 'auto-bgm-track', type: 'select', defaultVal: 'auto_ai', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'bgm_volume', elId: 'auto-bgm-volume', type: 'number', defaultVal: 0.13, saveInProject: true, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'regenerate_script', elId: 'chk-pipeline-regen', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'subtitle_lang', elId: 'auto-subtitle-lang', type: 'select', defaultVal: 'vi', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'enable_motion_zoom', elId: 'chk-longform-motion-zoom', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'preserve_clips', elId: 'chk-preserve-clips', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'mute_voice', elId: 'chk-mute-voice', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'hide_subtitles', elId: 'chk-hide-subtitles', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'disable_flash_shake', elId: 'chk-disable-flash-shake', type: 'checkbox', defaultVal: true, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'enable_extra_overlays', elId: 'chk-enable-extra-overlays', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'enable_channel_hud', elId: 'chk-enable-channel-hud', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'auto_render_360p', elId: 'chk-auto-render-360p', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'disclaimer_enabled', elId: 'chk-disclaimer-enabled', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
+      { key: 'disclaimer_text', elId: 'disclaimer-text-input', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: true, clearOnSwitch: true },
+      { key: 'face_blur_enabled', elId: 'chk-face-blur-enabled', type: 'checkbox', defaultVal: false, saveInProject: false, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'face_blur_mode', elId: 'face-blur-mode', type: 'select', defaultVal: 'blur_selected', saveInProject: false, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'face_blur_style', elId: 'face-blur-style', type: 'select', defaultVal: 'emoji', saveInProject: false, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'face_blur_padding', elId: 'face-blur-padding', type: 'number', defaultVal: 1.25, saveInProject: false, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'face_blur_hold_sec', elId: 'face-blur-hold-sec', type: 'number', defaultVal: 0.65, saveInProject: false, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'face_blur_model', elId: 'face-blur-model', type: 'select', defaultVal: 'virtual_girl_3d', saveInProject: false, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'face_blur_icon', elId: 'face-blur-icon', type: 'select', defaultVal: 'random_person', saveInProject: false, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'plate_blur_enabled', elId: 'chk-plate-blur-enabled', type: 'checkbox', defaultVal: false, saveInProject: false, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'plate_blur_mode', elId: 'plate-blur-mode', type: 'select', defaultVal: 'blur_all', saveInProject: false, saveInDefaults: false, clearOnSwitch: false },
+      { key: 'plate_blur_style', elId: 'plate-blur-style', type: 'select', defaultVal: 'pixelate', saveInProject: false, saveInDefaults: false, clearOnSwitch: false },
+    ];
+
+    const MODAL_SPECIAL_CONTROL_IDS = [
+      'longform-duration-sec', 'shortform-duration-sec', 'chk-longform-autofit',
+      'chk-longform-close', 'longform-clip-audio-mode', 'longform-color-mode',
+      'portrait-landscape-mode', 'longform-topic-note', 'short-story-note',
+      'longform-trailer-next-proj', 'auto-output-style',
+    ];
+
+    const MODAL_UI_ONLY_CONTROL_IDS = [
+      'chk-edit-fast-reuse', 'chk-edit-overwrite', 'modal-ai-note',
+      'auto-proj-search', 'queue-ai-provider', 'longform-duration-mode',
+      'portrait-landscape-clip', 'portrait-landscape-override',
+      'preset-opening-catchphrase', 'char-lib-a', 'char-lib-b',
+      'preset-personality-a', 'preset-personality-b',
+      'auto-relationship-preset', 'auto-fx-tier',
+      'photo-cards-file-input', 'modal-face-brush',
+    ];
+
+    function _setModalElVal(id, v, allowQueueOption = false) {
+      const el = document.getElementById(id);
+      if (!el || v === undefined || v === null) return;
+      const value = String(v);
+      if (allowQueueOption && el.tagName === 'SELECT' && !Array.from(el.options).some(o => o.value === value)) {
+        const option = new Option(value || 'Không chọn', value);
+        option.dataset.queueSaved = 'true';
+        el.add(option);
+      }
+      el.value = value;
+    }
+
+    function _setModalElChk(id, v) {
+      const el = document.getElementById(id);
+      if (el && v !== undefined) el.checked = !!v;
+    }
+
+    function _readModalField(spec) {
+      const el = document.getElementById(spec.elId);
+      if (!el) return spec.defaultVal;
+      if (spec.type === 'checkbox') return !!el.checked;
+      if (spec.type === 'number') {
+        const parsed = parseFloat(el.value);
+        return Number.isFinite(parsed) ? parsed : spec.defaultVal;
+      }
+      if (spec.type === 'text') return (el.value || '').trim();
+      return el.value !== undefined && el.value !== '' ? el.value : spec.defaultVal;
+    }
+
+    function _applyRegistryFieldsToDom(cfg, opts = {}) {
+      const resetClearable = !!opts.resetMissingClearable;
+      const skipKeys = opts.skipKeys || null;
+      const sourceCfg = cfg || {};
+      for (const spec of MODAL_FIELD_REGISTRY) {
+        if (skipKeys && skipKeys.has(spec.key)) continue;
+        const raw = sourceCfg[spec.key];
+        if (spec.type === 'checkbox') {
+          if (raw !== undefined && raw !== null) _setModalElChk(spec.elId, raw);
+          else if (resetClearable && spec.clearOnSwitch) _setModalElChk(spec.elId, spec.defaultVal);
+        } else if (spec.key === 'content_vibe') {
+          if (raw) {
+            const el = document.getElementById(spec.elId);
+            const okOpt = el ? Array.from(el.options).find((o) => o.value === String(raw) && !o.disabled && !o.hidden) : null;
+            if (okOpt) el.value = String(raw);
+          }
+        } else if (spec.key === 'voice_preset') {
+          if (raw) {
+            const el = document.getElementById(spec.elId);
+            if (el && Array.from(el.options).some((o) => o.value === String(raw))) el.value = String(raw);
+          }
+        } else if (raw !== undefined && raw !== null && (raw !== '' || spec.clearOnSwitch)) {
+          const valToSet = (raw === '' && spec.clearOnSwitch) ? spec.defaultVal : raw;
+          _setModalElVal(spec.elId, valToSet, !!opts.allowQueueOption);
+        } else if (resetClearable && spec.clearOnSwitch) {
+          _setModalElVal(spec.elId, spec.defaultVal, false);
+        }
+      }
+    }
+
     const _PROJECT_SPECIFIC_KEYS = [
       'voice_preset', 'secondary_voice_preset', 'dual_voice_mode', 'dialogue_cast_balance',
       'dialogue_persona', 'dialogue_guests', 'speaker_a_name', 'speaker_b_name',
@@ -11168,65 +11332,29 @@
       const btn = document.getElementById('btn-save-pipeline-defaults');
       const pid = state.activeConfigProjId || state.activeProjectId || '_defaults';
       const fullCfg = captureCurrentModalConfig(pid) || {};
+      const isLongCat = state.pipelineCategory === 'long_vlog';
       const defaultsPayload = {
         portrait_landscape_mode: fullCfg.portrait_landscape_mode,
         pipeline_category: state.pipelineCategory || 'short_tiktok',
-        aspect_ratio: fullCfg.aspect_ratio,
-        quality_preset: fullCfg.quality_preset,
         target_duration_sec: fullCfg.target_duration_sec,
         auto_fit_duration: fullCfg.auto_fit_duration,
         close_duration: fullCfg.close_duration,
-        ...longformAudio({clip_audio_mode: document.getElementById('longform-clip-audio-mode').value}),
-        auto_render_360p: fullCfg.auto_render_360p,
-        content_vibe: fullCfg.content_vibe,
-        pacing_preset: fullCfg.pacing_preset,
-        cut_pace: fullCfg.cut_pace || "linked",
-        ...(state.pipelineCategory === 'long_vlog' ? { listen_before_render: fullCfg.listen_before_render, pause_for_narration_review: fullCfg.pause_for_narration_review } : {}),
-        speaker_badge_style: fullCfg.speaker_badge_style || 'auto_mix',
-        ...(state.pipelineCategory === 'long_vlog' ? { preserve_longform_script: fullCfg.preserve_longform_script } : {}),
-        bgm_track: fullCfg.bgm_track,
-        title_style: fullCfg.title_style,
-        subtitle_style: fullCfg.subtitle_style,
-        color_palette: fullCfg.color_palette || 'auto',
-        subtitle_lang: fullCfg.subtitle_lang,
-        sticker_density: fullCfg.sticker_density,
-        sticker_style: fullCfg.sticker_style,
-        sticker_reactions: fullCfg.sticker_reactions,
-        reaction_sticker_files: Array.isArray(fullCfg.reaction_sticker_files) ? fullCfg.reaction_sticker_files : [],
-        voice_accent: fullCfg.voice_accent || 'south',
-        raw_speech_pops: fullCfg.raw_speech_pops || 'auto',
-        expressive_voice_mode: fullCfg.expressive_voice_mode || 'off',
-        render_engine: fullCfg.render_engine,
-        innovation_preset: fullCfg.innovation_preset,
-        ...(state.pipelineCategory === 'long_vlog' ? {} : {
-          output_styles: fullCfg.output_styles,
-          multi_style_vary_script: fullCfg.multi_style_vary_script,
-        }),
-        sfx_level: fullCfg.sfx_level,
-        transition_level: fullCfg.transition_level,
-        icon_density: fullCfg.icon_density,
-        visual_theme: fullCfg.visual_theme,
-        mute_voice: fullCfg.mute_voice,
-        hide_subtitles: fullCfg.hide_subtitles,
-        enable_motion_zoom: fullCfg.enable_motion_zoom,
-        disable_vibe_filter: state.pipelineCategory === 'long_vlog'
+        ...longformAudio({ clip_audio_mode: document.getElementById('longform-clip-audio-mode').value }),
+        disable_vibe_filter: isLongCat
           ? document.getElementById('longform-color-mode').value !== 'vibe'
           : (state._globalPipelineDefaults?.disable_vibe_filter ?? true),
-        disable_flash_shake: fullCfg.disable_flash_shake,
-        disclaimer_enabled: fullCfg.disclaimer_enabled,
-        disclaimer_text: fullCfg.disclaimer_text,
-        overview_enabled: fullCfg.overview_enabled,
-        overview_duration_sec: fullCfg.overview_duration_sec,
-        overview_mode: fullCfg.overview_mode || 'trailer_montage',
-        face_blur_mode: fullCfg.face_blur_mode,
-        face_blur_style: fullCfg.face_blur_style,
-        face_blur_icon: fullCfg.face_blur_icon,
-        face_blur_padding: fullCfg.face_blur_padding,
-        face_blur_hold_sec: fullCfg.face_blur_hold_sec,
-        plate_blur_mode: fullCfg.plate_blur_mode,
-        plate_blur_style: fullCfg.plate_blur_style,
+        reaction_sticker_files: Array.isArray(fullCfg.reaction_sticker_files) ? fullCfg.reaction_sticker_files : [],
+        render_engine: fullCfg.render_engine,
+        innovation_preset: fullCfg.innovation_preset,
+        ...(isLongCat ? {} : { output_styles: fullCfg.output_styles }),
         short_content_mode: fullCfg.short_content_mode,
       };
+      for (const spec of MODAL_FIELD_REGISTRY) {
+        if (!spec.saveInDefaults) continue;
+        if (spec.longOnly && !isLongCat) continue;
+        if (spec.shortOnly && isLongCat) continue;
+        defaultsPayload[spec.key] = fullCfg[spec.key] !== undefined ? fullCfg[spec.key] : _readModalField(spec);
+      }
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang lưu...'; }
       try {
         const res = await api('/api/pipeline/defaults', {
@@ -15221,245 +15349,68 @@
         const afEl = document.getElementById('chk-longform-autofit');
         const kaEl = document.getElementById('longform-clip-audio-mode');
         const bvEl = document.getElementById('auto-bgm-volume');
-        if (tEl && cfg.vlog_title !== undefined) tEl.value = cfg.vlog_title || '';
+        if (tEl) tEl.value = cfg.vlog_title || '';
         if (nEl && pid) {
           nEl.value = cfg.product_note || '';
           nEl.dataset.projectId = pid;
           syncBriefPolishButtons();
         }
         const sNoteEl = document.getElementById('short-story-note');
-        if (sNoteEl && cfg.short_story_note !== undefined) sNoteEl.value = cfg.short_story_note || '';
+        if (sNoteEl) sNoteEl.value = cfg.short_story_note || '';
         if (dEl && (cfg.longform_target_duration_sec || cfg.target_duration_sec)) dEl.value = String(Math.round(cfg.longform_target_duration_sec || cfg.target_duration_sec));
-        if (qEl && cfg.quality_preset) qEl.value = cfg.quality_preset;
         if (afEl && cfg.auto_fit_duration !== undefined) afEl.checked = !!cfg.auto_fit_duration;
         document.getElementById('chk-longform-close').checked = cfg.close_duration ?? !cfg.auto_fit_duration;
         if (kaEl) kaEl.value = longformAudio(state.clipAudioSelections[pid], state.projConfigMap[pid], cfg, state._globalPipelineDefaults).clip_audio_mode;
-        if (bvEl && cfg.bgm_volume !== undefined && cfg.bgm_volume !== null) bvEl.value = String(cfg.bgm_volume);
-        if (cfg.overview_enabled !== undefined) {
-          const el = document.getElementById('chk-overview-enabled');
-          if (el) el.checked = !!cfg.overview_enabled;
-        }
-        if (cfg.overview_mode !== undefined) {
-          const el = document.getElementById('longform-overview-mode');
-          if (el) el.value = cfg.overview_mode || 'trailer_montage';
-        }
-        if (cfg.overview_duration_sec) {
-          const el = document.getElementById('longform-overview-dur');
-          if (el) {
-            const _ovD = Number(cfg.overview_duration_sec);
-            el.value = _ovD < 3.4 ? '2.8' : String(Math.round(_ovD));
-          }
-        }
-        if (cfg.overview_hook_text !== undefined) {
-          const el = document.getElementById('longform-overview-hook');
-          if (el) el.value = cfg.overview_hook_text || '';
-        }
-        if (cfg.opening_catchphrase !== undefined) {
-          const el = document.getElementById('longform-opening-catchphrase');
-          if (el) el.value = cfg.opening_catchphrase || '';
-          const sel = document.getElementById('preset-opening-catchphrase');
-          if (sel) sel.value = Array.from(sel.options).some(o => o.value === (cfg.opening_catchphrase || '')) ? (cfg.opening_catchphrase || '') : '';
-        }
-        if (cfg.voice_preset) {
-          const el = document.getElementById('auto-tts-engine');
-          if (el) el.value = cfg.voice_preset;
-        }
-        if (cfg.secondary_voice_preset !== undefined) {
-          const el = document.getElementById('auto-secondary-voice');
-          if (el) el.value = cfg.secondary_voice_preset || '';
-        }
-        if (typeof _refreshMissingVoiceWarn === 'function') {
-          _refreshMissingVoiceWarn(cfg.voice_preset, cfg.secondary_voice_preset);
-        }
-        if (cfg.dual_voice_mode) {
-          const el = document.getElementById('auto-dual-voice-mode');
-          if (el) el.value = cfg.dual_voice_mode;
-        }
-        if (cfg.dialogue_guests !== undefined) showDialogueGuests(cfg.dialogue_guests);
-        if (cfg.dialogue_cast_balance !== undefined) {
-          const el = document.getElementById('auto-dialogue-cast-balance');
-          if (el) el.value = cfg.dialogue_cast_balance || 'hosts_guests';
-        }
-        if (cfg.dialogue_persona !== undefined) {
-          const el = document.getElementById('auto-dialogue-persona');
-          if (el) el.value = cfg.dialogue_persona || '';
-        }
-        for (const [k, id] of [
-          ['aspect_ratio', 'auto-aspect-ratio'],
-          ['content_vibe', 'auto-content-vibe'],
-          ['pacing_preset', 'auto-pacing-preset'],
-          ['cut_pace', 'auto-cut-pace'],
-          ['title_style', 'longform-title-style'],
-          ['subtitle_style', 'longform-subtitle-style'],
-          ['subtitle_lang', 'auto-subtitle-lang'],
-          ['sfx_level', 'auto-sfx-level'],
-          ['transition_level', 'auto-transition-level'],
-          ['sticker_density', 'auto-sticker-density'],
-          ['sticker_style', 'auto-sticker-style'],
-          ['bgm_track', 'auto-bgm-track'],
-          ['speaker_a_name', 'auto-speaker-a-name'],
-          ['speaker_b_name', 'auto-speaker-b-name'],
-          ['speaker_a_personality', 'auto-speaker-a-personality'],
-          ['speaker_b_personality', 'auto-speaker-b-personality'],
-          ['sticker_reactions', 'auto-sticker-reactions'],
-          ['voice_accent', 'auto-voice-accent'],
-          ['secondary_voice_accent', 'auto-secondary-voice-accent'],
-          ['expressive_voice_mode', 'auto-expressive-voice-mode'],
-          ['raw_speech_pops', 'auto-raw-speech-pops'],
-          ['speaker_a_sticker', 'auto-speaker-a-sticker'],
-          ['speaker_b_sticker', 'auto-speaker-b-sticker'],
-          ['disclaimer_text', 'disclaimer-text-input'],
-        ]) {
-          if (cfg[k] !== undefined && cfg[k] !== null && cfg[k] !== '') {
-            const el = document.getElementById(id);
-            if (el) el.value = String(cfg[k]);
-          }
-        }
-        if (cfg.voice_accent !== undefined) {
-          const el = document.getElementById('auto-voice-accent');
-          if (el) el.value = cfg.voice_accent || 'south';
-        }
-        if (cfg.secondary_voice_accent !== undefined) {
-          const el = document.getElementById('auto-secondary-voice-accent');
-          if (el) el.value = cfg.secondary_voice_accent || '';
-        }
-        if (typeof setSelectedReactionStickerFiles === 'function' && cfg.reaction_sticker_files !== undefined) {
-          setSelectedReactionStickerFiles(cfg.reaction_sticker_files || []);
-        }
-        if (typeof syncReactionStickerPickerUi === 'function') syncReactionStickerPickerUi();
         if (cfg.disable_vibe_filter !== undefined) {
           const cmEl = document.getElementById('longform-color-mode');
           if (cmEl) cmEl.value = cfg.disable_vibe_filter ? 'original' : 'vibe';
         }
-        for (const [k, id] of [
-          ['enable_motion_zoom', 'chk-longform-motion-zoom'],
-          ['allow_ai_overlap', 'chk-allow-ai-overlap'],
-          ['mute_voice', 'chk-mute-voice'],
-          ['hide_subtitles', 'chk-hide-subtitles'],
-          ['disclaimer_enabled', 'chk-disclaimer-enabled'],
-        ]) {
-          if (cfg[k] !== undefined) {
-            const el = document.getElementById(id);
-            if (el) el.checked = !!cfg[k];
-          }
+        // Apply ALL registered modal fields from single source of truth (clears clearOnSwitch fields cleanly)
+        const _skipFaceKeys = new Set([
+          'face_blur_enabled', 'face_blur_mode', 'face_blur_style', 'face_blur_padding',
+          'face_blur_hold_sec', 'face_blur_model', 'face_blur_icon',
+          'plate_blur_enabled', 'plate_blur_mode', 'plate_blur_style',
+        ]);
+        _applyRegistryFieldsToDom(cfg, { resetMissingClearable: true, skipKeys: _skipFaceKeys });
+        // Composite & legacy-compatibility normalization after registry apply
+        if (cfg.overview_duration_sec) {
+          const _ovD = Number(cfg.overview_duration_sec);
+          _setModalElVal('longform-overview-dur', _ovD < 3.4 ? '2.8' : String(Math.round(_ovD)));
+        } else {
+          _setModalElVal('longform-overview-dur', '5');
         }
-        if (cfg.disclaimer_enabled !== undefined) {
-          document.getElementById('disclaimer-panel')?.classList.toggle('hidden', !cfg.disclaimer_enabled);
+        const _cpSel = document.getElementById('preset-opening-catchphrase');
+        if (_cpSel) {
+          const _cpVal = cfg.opening_catchphrase || '';
+          _cpSel.value = Array.from(_cpSel.options).some(o => o.value === _cpVal) ? _cpVal : '';
         }
+        if (typeof _refreshMissingVoiceWarn === 'function') {
+          _refreshMissingVoiceWarn(cfg.voice_preset, cfg.secondary_voice_preset);
+        }
+        if (cfg.dialogue_guests !== undefined) showDialogueGuests(cfg.dialogue_guests);
+        if (typeof setSelectedReactionStickerFiles === 'function' && cfg.reaction_sticker_files !== undefined) {
+          setSelectedReactionStickerFiles(cfg.reaction_sticker_files || []);
+        }
+        if (typeof syncReactionStickerPickerUi === 'function') syncReactionStickerPickerUi();
+        document.getElementById('disclaimer-panel')?.classList.toggle('hidden', !document.getElementById('chk-disclaimer-enabled')?.checked);
         if (cfg.content_vibe && typeof renderMultiVibeChips === 'function') {
           renderMultiVibeChips();
         }
-        setVal('auto-expressive-voice-mode', cfg.expressive_voice_mode || 'off');
         updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-a-sticker'), cfg.speaker_a_sticker || '');
         updateStickerButtonDisplay(document.getElementById('btn-pick-speaker-b-sticker'), cfg.speaker_b_sticker || '');
         syncPersonalityPresetSelect(document.getElementById('preset-personality-a'), document.getElementById('auto-speaker-a-personality')?.value || '');
         syncPersonalityPresetSelect(document.getElementById('preset-personality-b'), document.getElementById('auto-speaker-b-personality')?.value || '');
-        if (cfg.speaker_badge_style) {
-          const el = document.getElementById('auto-speaker-badge-style');
-          if (el) el.value = cfg.speaker_badge_style;
-          syncVlogSpeakerBadgeHelp();
-        }
-        if (cfg.color_palette) {
-          const el = document.getElementById('longform-color-palette');
-          if (el) el.value = cfg.color_palette;
-        }
+        syncVlogSpeakerBadgeHelp();
         if (typeof toggleDualVoiceModeUi === 'function') toggleDualVoiceModeUi();
         if (typeof syncAllVoiceHints === 'function') syncAllVoiceHints();
-        if (cfg.overview_hook_style !== undefined) {
-          const el = document.getElementById('longform-overview-hook-style');
-          if (el) el.value = cfg.overview_hook_style || 'auto';
-        }
-        if (cfg.trailer_enabled !== undefined) {
-          const el = document.getElementById('chk-trailer-enabled');
-          if (el) el.checked = !!cfg.trailer_enabled;
-        }
-        if (cfg.trailer_next_project_id !== undefined) {
-          const el = document.getElementById('longform-trailer-next-proj');
-          if (el) el.value = cfg.trailer_next_project_id || '';
-        }
+        _setModalElVal('longform-trailer-next-proj', cfg.trailer_next_project_id || '');
         state.trailerSelectedRels = Array.isArray(cfg.trailer_clip_rels) ? [...cfg.trailer_clip_rels] : [];
-        if (cfg.trailer_label !== undefined) {
-          const el = document.getElementById('longform-trailer-label');
-          if (el) el.value = cfg.trailer_label || 'TẬP TIẾP THEO';
-        }
-        if (cfg.trailer_hook_text !== undefined) {
-          const el = document.getElementById('longform-trailer-hook');
-          if (el) {
-            el.value = cfg.trailer_hook_text || '';
-            if (cfg.trailer_hook_for_project_id) el.dataset.target = cfg.trailer_hook_for_project_id;
-          }
-        }
-        for (const [k, id] of [
-          ['auto_render_360p', 'chk-auto-render-360p'],
-          ['draft_skip_privacy', 'chk-draft-skip-privacy'],
-          ['preserve_longform_script', 'chk-longform-preserve-script'],
-          ['show_mihu_brand', 'chk-show-mihu-brand'],
-          ['listen_before_render', 'chk-listen-before-render'],
-          ['pause_for_narration_review', 'chk-pause-narration-review'],
-          ['qa_local_only', 'chk-qa-local-only'],
-          ['preserve_clips', 'chk-preserve-clips'],
-          ['regenerate_script', 'chk-pipeline-regen'],
-          ['disable_flash_shake', 'chk-disable-flash-shake'],
-          ['enable_extra_overlays', 'chk-enable-extra-overlays'],
-          ['enable_channel_hud', 'chk-enable-channel-hud'],
-        ]) {
-          if (cfg[k] !== undefined) {
-            const el = document.getElementById(id);
-            if (el) el.checked = !!cfg[k];
-          }
-        }
-        if (cfg.icon_density) {
-          const el = document.getElementById('auto-icon-density');
-          if (el) el.value = String(cfg.icon_density);
-        }
-        if (cfg.visual_theme) {
-          const el = document.getElementById('auto-badge-theme');
-          if (el) el.value = String(cfg.visual_theme);
-        }
-        if (cfg.qa_gate_mode) {
-          const el = document.getElementById('auto-qa-gate-mode');
-          if (el) el.value = String(cfg.qa_gate_mode);
-        }
+        const _thEl = document.getElementById('longform-trailer-hook');
+        if (_thEl && cfg.trailer_hook_for_project_id) _thEl.dataset.target = cfg.trailer_hook_for_project_id;
         if (typeof updateDraftSkipPrivacyUi === 'function') updateDraftSkipPrivacyUi();
         if (typeof syncNarrationReviewOption === 'function') syncNarrationReviewOption();
         refreshSeriesTrailer(cfg);
-        if (cfg.insert_opening !== undefined) {
-          const el = document.getElementById('longform-insert-opening');
-          if (el) el.value = cfg.insert_opening || '';
-        }
-        if (cfg.insert_transition_default !== undefined) {
-          const el = document.getElementById('longform-insert-transition');
-          if (el) el.value = cfg.insert_transition_default || '';
-        }
-        if (cfg.insert_ending !== undefined) {
-          const el = document.getElementById('longform-insert-ending');
-          if (el) el.value = cfg.insert_ending || '';
-        }
         if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
-        if (cfg.insert_opening_916 !== undefined) {
-          const el = document.getElementById('longform-insert-opening-916');
-          if (el) el.value = cfg.insert_opening_916 || '';
-        }
-        if (cfg.insert_transition_default_916 !== undefined) {
-          const el = document.getElementById('longform-insert-transition-916');
-          if (el) el.value = cfg.insert_transition_default_916 || '';
-        }
-        if (cfg.insert_ending_916 !== undefined) {
-          const el = document.getElementById('longform-insert-ending-916');
-          if (el) el.value = cfg.insert_ending_916 || '';
-        }
-        if (cfg.insert_xfade_style !== undefined) {
-          const el = document.getElementById('longform-insert-xfade');
-          if (el) el.value = cfg.insert_xfade_style || 'fade';
-        }
-        if (cfg.insert_xfade_dur !== undefined) {
-          const el = document.getElementById('longform-insert-xfade-dur');
-          if (el) el.value = String(cfg.insert_xfade_dur ?? 0.5);
-        }
-        if (cfg.insert_title_on_opening !== undefined) {
-          const el = document.getElementById('chk-longform-title-on-opening');
-          if (el) el.checked = !!cfg.insert_title_on_opening;
-        }
         toggleOverviewTrailerUi();
         showLongformTimeline(pid);
       } catch (e) {
@@ -16057,6 +16008,34 @@
       if (el.closest('#auto-project-checklist, #longform-clip-list, #longform-trailer-clip-picker, #longform-multi-proj-box, #shortform-projects-box')) return;
       scheduleSaveProjectCastConfig();
     });
+
+    // Guarded auto-save for per-project Brief textareas (only when bound to the active loaded project)
+    function _scheduleBriefAutoSave(el) {
+      if (state.editingQueueJob || !el) return;
+      const modal = document.getElementById('auto-pipeline-modal');
+      if (!modal || modal.classList.contains('hidden')) return;
+      const pid = typeof getActiveModalProjectId === 'function' ? getActiveModalProjectId() : '';
+      if (!pid) return;
+      if (el.id === 'longform-topic-note') {
+        if (state.pipelineCategory !== 'long_vlog') return;
+        if (el.dataset.projectId !== pid || state.longformTimelineProjectId !== pid) return;
+      } else if (el.id === 'short-story-note') {
+        if (state.pipelineCategory === 'long_vlog') return;
+      } else {
+        return;
+      }
+      scheduleSaveProjectCastConfig();
+    }
+    document.addEventListener('input', (ev) => {
+      if (ev.target && (ev.target.id === 'longform-topic-note' || ev.target.id === 'short-story-note')) {
+        _scheduleBriefAutoSave(ev.target);
+      }
+    });
+    document.addEventListener('blur', (ev) => {
+      if (ev.target && (ev.target.id === 'longform-topic-note' || ev.target.id === 'short-story-note')) {
+        _scheduleBriefAutoSave(ev.target);
+      }
+    }, true);
 
     let _castSaveTimer = null;
     let _projectPhotoCards = [];

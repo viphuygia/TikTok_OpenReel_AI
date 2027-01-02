@@ -1,6 +1,6 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Stop-on-Blocker Queue Isolation & AI Review Modal (`v119.0` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.2` · 02/01/2027)
 
 - **`v119.0` (Phương án 1 · GĐ 1 + GĐ 2 — Hệ thống AI QA 5 Tầng, Chốt chặn `Stop-on-Blocker` cô lập theo job & nút `🤖 AI Review Video`):**
   - `scripts/video_qa.py`:
@@ -29,7 +29,18 @@
   - `scripts/webapp/static/index.html`: thêm nút lọc `🛑 Chặn QA` (`tab10-cnt-blocked`) ở Tab 10, gắn nhãn `qa_critic` & icon `🛑` ở session history, đóng `#ai-review-modal` bằng phím `Escape`, và sửa `shrink-0` → `min-w-0 max-w-full` ở hàng nút Tab 10 (xóa lỗi tràn ngang 437–507px trên iPhone `390×844` / `320×568`).
   - `scripts/test_video_qa.py`: nâng lên 11 test (`150/150` toàn bộ 4 bộ test OK, Playwright `3` viewport `0` lỗi `0px` overflow, kiểm tra trực quan ảnh Contact Sheet `16:9` & `9:16`).
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.8` · 02/01/2027)
+## Auto-QA 5-Gate Stage-Gate, Config Parity Contract & Voice Fixes (`v114.6`–`v119.2` · 02/01/2027)
+
+- **`v119.2` (Config Parity Contract 3 lớp + Vá trọn 4 lỗi mất cấu hình theo Project):**
+  - `scripts/webapp/static/index.html`:
+    - Tạo nguồn sự thật duy nhất **`MODAL_FIELD_REGISTRY`** (83 trường trực tiếp) + `MODAL_SPECIAL_CONTROL_IDS` (11) + `MODAL_UI_ONLY_CONTROL_IDS` (17) phủ 100% **111 control** trong `#auto-pipeline-modal`, kèm helper toàn cục `_setModalElVal`, `_setModalElChk`, `_readModalField`, `_applyRegistryFieldsToDom`.
+    - Vá lỗi chí mạng **`ReferenceError: setVal is not defined`** trong `loadLongformClips()` (dòng 15352 cũ) khiến 25+ trường bên dưới không nạp được và `state.longformTimelineProjectId` bị reset làm `saveProjectCastConfigNow()` âm thầm thoát không lưu.
+    - Xóa sạch dữ liệu cũ (`clearOnSwitch: true`) khi chuyển từ Project A sang Project B rỗng (chống dính tên nhân vật / disclaimer / sticker / brief chéo).
+    - Tự động build payload `saveAutoPipelineDefaults()` từ `MODAL_FIELD_REGISTRY.filter(f => f.saveInDefaults)` (đảm bảo luôn lưu `qa_gate_mode`, `qa_local_only`, `enable_extra_overlays`, `enable_channel_hud`, `allow_ai_overlap`, `secondary_voice_accent`, bộ `insert_*`…).
+    - Bổ sung auto-save có chốt an toàn (`blur` + `input` debounce) cho Brief (`longform-topic-note` / `short-story-note`), chỉ lưu khi khớp đúng `dataset.projectId` đang mở.
+  - `AGENTS.md`: ghi cứng **Config Parity Contract** vào mục Shift Left.
+  - `scripts/test_pipeline_smoke.py`: thêm `test_v1192_config_parity_contract` (kiểm tra tự động HTML ↔ `MODAL_FIELD_REGISTRY` ↔ `OneClickPipelineReq` ↔ `PIPELINE_DEFAULT_KEYS` ↔ `_req_for_project()`, cấm gọi `setVal(` cục bộ trong `loadLongformClips`).
+  - **Kiểm chứng:** `147/147` tests (`test_pipeline_smoke`, `test_video_qa`, `test_face_emoji_mask`, `test_mcp_v2`) OK; inline JS `vm.Script` 3/3 OK; Playwright Chromium thật trên `1280×800`, `390×844`, `320×568` xác nhận 0 `ReferenceError`, 0 dính chéo, lưu Project B & defaults thành công, 0px tràn ngang.
 
 - **`v118.8` (Mở khóa sáng tạo AI Đạo diễn & "hồn" cho mọi vibe + Khắc phục lỗi lớp mờ khi che mặt bằng Model `ai_face_3d`):**
   - `scripts/longform_vlog.py`:

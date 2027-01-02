@@ -5055,6 +5055,103 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('@app.get("/api/outputs/qa-contact-sheet")', app_src)
         self.assertIn("override_qa_gate", app_src)
 
+    def test_v1192_config_parity_contract(self) -> None:
+        from html.parser import HTMLParser
+        import json as _json
+        import subprocess as _sp
+        import webapp.app as _app
+
+        html_path = SCRIPTS_DIR / "webapp" / "static" / "index.html"
+        html = html_path.read_text(encoding="utf-8")
+
+        class _ModalExtractor(HTMLParser):
+            def __init__(self, target_id: str) -> None:
+                super().__init__()
+                self.target_id = target_id
+                self.depth = 0
+                self.in_modal = False
+                self.ids: list[str] = []
+
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+                ad = dict(attrs)
+                if not self.in_modal and ad.get("id") == self.target_id:
+                    self.in_modal = True
+                    self.depth = 1
+                    return
+                if self.in_modal:
+                    if tag not in ("input", "img", "br", "hr", "meta", "link", "source"):
+                        self.depth += 1
+                    if tag in ("input", "select", "textarea") and ad.get("id"):
+                        self.ids.append(str(ad["id"]))
+
+            def handle_endtag(self, tag: str) -> None:
+                if self.in_modal and tag not in ("input", "img", "br", "hr", "meta", "link", "source"):
+                    self.depth -= 1
+                    if self.depth <= 0:
+                        self.in_modal = False
+
+        parser = _ModalExtractor("auto-pipeline-modal")
+        parser.feed(html)
+        modal_dom_ids = set(parser.ids)
+        self.assertGreaterEqual(len(modal_dom_ids), 100)
+
+        # Evaluate canonical registry declarations directly via Node
+        start_idx = html.find("const MODAL_FIELD_REGISTRY = [")
+        end_idx = html.find("function _setModalElVal(", start_idx)
+        self.assertGreater(start_idx, 0)
+        self.assertGreater(end_idx, start_idx)
+        decl_js = html[start_idx:end_idx] + "\nconsole.log(JSON.stringify({reg: MODAL_FIELD_REGISTRY, special: MODAL_SPECIAL_CONTROL_IDS, uiOnly: MODAL_UI_ONLY_CONTROL_IDS}));"
+        node_out = _sp.check_output(["node", "-e", decl_js], text=True, encoding="utf-8")
+        meta = _json.loads(node_out)
+        reg = meta["reg"]
+        reg_ids = {r["elId"] for r in reg}
+        special_ids = set(meta["special"])
+        ui_only_ids = set(meta["uiOnly"])
+
+        # 1) Every HTML control in #auto-pipeline-modal MUST be classified (no orphan controls)
+        accounted = reg_ids | special_ids | ui_only_ids
+        orphans = sorted(modal_dom_ids - accounted)
+        stale = sorted(accounted - modal_dom_ids)
+        self.assertEqual(orphans, [], f"Unregistered modal controls found (add to MODAL_FIELD_REGISTRY/SPECIAL/UI_ONLY): {orphans}")
+        self.assertEqual(stale, [], f"Registry references missing DOM IDs: {stale}")
+
+        # 2) Registry keys match backend OneClickPipelineReq & PIPELINE_DEFAULT_KEYS
+        req_fields = set(_app.OneClickPipelineReq.model_fields.keys())
+        default_keys = set(_app.PIPELINE_DEFAULT_KEYS)
+        for spec in reg:
+            k = spec["key"]
+            if spec.get("saveInDefaults"):
+                self.assertIn(k, default_keys, f"saveInDefaults key missing in PIPELINE_DEFAULT_KEYS: {k}")
+                self.assertIn(k, req_fields, f"saveInDefaults key missing in OneClickPipelineReq: {k}")
+            if spec.get("saveInProject"):
+                self.assertIn(k, req_fields, f"saveInProject key missing in OneClickPipelineReq: {k}")
+
+        # 3) Must survive _req_for_project() without silent drop or crash
+        base_req = _app.OneClickPipelineReq(project_ids=["proj_a"], pipeline_category="long_vlog")
+        test_patch = {
+            "qa_gate_mode": "warn_only",
+            "qa_local_only": True,
+            "expressive_voice_mode": "vieneu",
+            "enable_extra_overlays": True,
+            "enable_channel_hud": True,
+            "allow_ai_overlap": True,
+            "secondary_voice_accent": "north",
+            "disclaimer_text": "Lưu ý thử nghiệm",
+        }
+        base_req.project_configs["proj_a"] = test_patch
+        proj_req = _app._req_for_project(base_req, "proj_a", True)
+        for pk, pv in test_patch.items():
+            self.assertEqual(getattr(proj_req, pk), pv, f"_req_for_project dropped/altered {pk}")
+
+        # 4) loadLongformClips must never call undefined local setVal(
+        lf_s = html.find("async function loadLongformClips(")
+        lf_e = html.find("function getPortraitLandscapeConfig(", lf_s)
+        self.assertGreater(lf_s, 0)
+        self.assertGreater(lf_e, lf_s)
+        lf_body = html[lf_s:lf_e]
+        self.assertNotIn("setVal(", lf_body, "loadLongformClips must use global _setModalElVal/_applyRegistryFieldsToDom, not undefined setVal(")
+        self.assertIn("_applyRegistryFieldsToDom(", lf_body)
+
 
 if __name__ == "__main__":
     unittest.main()

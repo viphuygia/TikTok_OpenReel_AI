@@ -40,6 +40,10 @@
 - Pipeline chạy hàng đợi/retry **không được ghi đè ngược** file cấu hình gốc của project (ví dụ `faces.json`); chỉ lưu khi người dùng chủ động chỉnh trên UI.
 - Khi sửa hàm tạo dữ liệu trung gian (như `reaction_library()`, `_BUILTIN_REACTION_SEEDS`, voice config), test **bắt buộc phải chạy tới hàm tiêu thụ cuối** (ví dụ `reaction_library()` → `_context_cues()`), kiểm tra đúng kiểu dữ liệu (`str` CSV vs `list`) và xác nhận mọi file asset tham chiếu đều tồn tại trên đĩa.
 - Khi sửa component Remotion (`.tsx`) có cache `.webm`, tăng `ui_v` trong props ở `longform_vlog.py` để vô hiệu hóa cache cũ; đồng thời kiểm tra lại `node --check` cho JS inline nếu chạm `index.html`.
+- **Config Parity Contract (Chốt chặn đồng bộ cấu hình UI ↔ Backend):**
+  - Mọi trường cấu hình lưu bền vững trong `#auto-pipeline-modal` bắt buộc khai báo duy nhất tại `MODAL_FIELD_REGISTRY` trong `scripts/webapp/static/index.html` (cấm viết tay lặp lại `getElementById` trong `loadLongformClips()` hoặc `saveAutoPipelineDefaults()`, và luôn dùng helper toàn cục `_setModalElVal` / `_setModalElChk` thay vì biến cục bộ `setVal`).
+  - Mọi trường mới bắt buộc đồng bộ đồng thời `OneClickPipelineReq`, `PIPELINE_DEFAULT_KEYS` (nếu `saveInDefaults: true`) và `_req_for_project()`.
+  - Trước mọi commit chạm modal cấu hình, bắt buộc pass `test_v1192_config_parity_contract` và kiểm tra Playwright thật: **Mở modal → Nạp Project A → Đổi sang Project B rỗng → 0 `ReferenceError`, 0 dính dữ liệu chéo, Lưu project gọi thành công `/api/longform/save`**.
 - **Tự Self-Review & Tự Fix trước khi bàn giao (Shift Left):** Trước mỗi lần commit & báo cáo, bắt buộc tự rà lại `git diff` theo góc nhìn phản biện: kiểm tra các điểm cắt chuỗi (`[:N]`), thứ tự ưu tiên tham số, dữ liệu dài nhất (worst-case), và mọi chỗ `mock` có thể che mất hàm tiêu thụ cuối. Nếu phát hiện lỗi tiềm ẩn, **tự vá + chạy lại test luôn** rồi mới commit & báo cáo (không đợi người dùng nhắc *"đánh giá lại"*).
 - **Bắt buộc chạy trước mọi commit backend/UI:**
   `.\03_voice_clone\venv\Scripts\python.exe -m unittest scripts/test_pipeline_smoke.py -v`
