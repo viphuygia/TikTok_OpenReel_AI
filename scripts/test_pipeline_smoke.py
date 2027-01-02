@@ -6405,6 +6405,129 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertTrue(_app._resume_ov_dir_matches_aspect(ov_land, "16:9"))
             self.assertFalse(_app._resume_ov_dir_matches_aspect(ov_land, "9:16"))
 
+    def test_v1204_quick_tweak_records_history_av_audit_auto_480p_and_snapshot_fallback(self) -> None:
+        import json as _json
+        import tempfile as _tf
+        from pathlib import Path as _Path
+        from unittest import mock as _mock
+        import longform_vlog as _lf
+        import sticker_studio as _ss
+        import webapp.app as _app
+
+        with _tf.TemporaryDirectory() as tmp:
+            p_root = _Path(tmp) / "proj"
+            ws = p_root / "04_workspace"
+            out_dir = p_root / "05_output"
+            raw_dir = p_root / "02_video_tho"
+            rev_dir = out_dir / "_review_480p"
+            for d in (ws, out_dir, raw_dir, rev_dir):
+                d.mkdir(parents=True, exist_ok=True)
+            src_mp4 = out_dir / "orig_out.mp4"
+            src_mp4.write_bytes(b"V" * 4096)
+            stale_rev = _app._review_480_path(p_root, "orig_out.mp4")
+            stale_rev.parent.mkdir(parents=True, exist_ok=True)
+            stale_rev.write_bytes(b"R" * 4096)
+            clip_b = raw_dir / "clip_b.mp4"
+            clip_b.write_bytes(b"C" * 2048)
+            voice_wav = ws / "tts_voice.wav"
+            voice_wav.write_bytes(b"W" * 2048)
+            srt_p = ws / "tts_voice.srt"
+            srt_p.write_text("1\n00:00:00,000 --> 00:00:02,000\nXin chao\n", encoding="utf-8")
+
+            src_hist = {
+                "orig_out.mp4": {
+                    "mode": "long_vlog",
+                    "pipeline_category": "long_vlog",
+                    "content_vibe": "pov_comedy",
+                    "voice_preset": "gemini_leda_nu_hai",
+                    "bgm_track": "longform_multi_bgm.wav",
+                    "social_title": "YEP Vinhomes Hài",
+                    "social_description": "Mô tả gốc",
+                    "quality": "4k",
+                    "aspect_ratio": "16:9",
+                }
+            }
+            (ws / "render_history.json").write_text(_json.dumps(src_hist, ensure_ascii=False), encoding="utf-8")
+
+            # 1) Test read-only snapshot fallback for an existing tweaked output missing from render_history.json
+            tw_snap_dir = ws / "_render_snapshots" / "orig_out_tweak_legacy"
+            tw_snap_dir.mkdir(parents=True, exist_ok=True)
+            (tw_snap_dir / "render_spec.json").write_text(
+                _json.dumps({
+                    "source_output": "orig_out.mp4",
+                    "aspect_ratio": "16:9",
+                    "content_vibe": "pov_comedy",
+                    "voice_preset": "gemini_leda_nu_hai",
+                    "bgm_track": "longform_multi_bgm.wav",
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            fb_meta = _app._fallback_output_meta_from_snapshot(ws, "orig_out_tweak_legacy.mp4", src_hist)
+            self.assertIsNotNone(fb_meta)
+            self.assertEqual(fb_meta["pipeline_category"], "long_vlog")
+            self.assertEqual(fb_meta["content_vibe"], "pov_comedy")
+            self.assertEqual(fb_meta["voice_preset"], "gemini_leda_nu_hai")
+            self.assertEqual(fb_meta["social_title"], "YEP Vinhomes Hài")
+            self.assertEqual(fb_meta["social_description"], "Mô tả gốc")
+            self.assertTrue(fb_meta["has_render_snapshot"])
+
+            # 2) Test _execute_quick_tweak_output records render_history.json + av_audit + calls _render_auto_480p
+            snap = {
+                "plan": {
+                    "target_duration_sec": 4.0,
+                    "segments": [
+                        {"index": 1, "source": "clip_a.mp4", "abs_path": str(raw_dir / "clip_a.mp4"), "start": 0.0, "end": 4.0, "duration": 4.0, "timeline_start": 0.0, "timeline_end": 4.0, "chapter_index": 1},
+                    ],
+                },
+                "chapters": {"video_title": "Demo"},
+                "spec": {"aspect_ratio": "16:9", "content_vibe": "pov_comedy", "voice_preset": "gemini_leda_nu_hai", "bgm_track": "longform_multi_bgm.wav"},
+                "voice_wav": voice_wav,
+                "srt_path": srt_p,
+                "base_video": None,
+                "overlays_cache_dir": None,
+                "overlays_manifest": [],
+            }
+            fake_catalog = [{"name": "clip_b.mp4", "rel_path": "02_video_tho/clip_b.mp4", "abs_path": str(clip_b), "duration_sec": 10.0}]
+            fake_audit = {"ok": True, "av_drift_sec": 0.01}
+            auto_480_calls: list[tuple] = []
+
+            def _fake_ff(**kw):
+                _Path(kw["output_mp4"]).write_bytes(b"M" * 4096)
+                return {"ok": True, "duration_sec": 4.02, "av_audit": fake_audit}
+
+            def _fake_480(pr, fp):
+                auto_480_calls.append((pr, fp, stale_rev.exists()))
+
+            with (
+                _mock.patch.object(_app, "get_project_root", return_value=p_root),
+                _mock.patch.object(_app, "_load_longform_render_snapshot", return_value=snap),
+                _mock.patch.object(_app, "_load_raw_clips_catalog", return_value=fake_catalog),
+                _mock.patch.object(_ss, "list_custom_stickers", return_value=[]),
+                _mock.patch.object(_app, "_save_longform_render_snapshot", return_value=True),
+                _mock.patch.object(_app, "_attach_output_assets", side_effect=lambda pr, mp4, m: dict(m)),
+                _mock.patch.object(_app, "_render_auto_480p", side_effect=_fake_480),
+                _mock.patch.object(_app, "_update_pipeline"),
+                _mock.patch.object(_lf, "render_vlog_remotion_overlays", return_value=[]),
+                _mock.patch.object(_lf, "render_longform_ffmpeg_vlog", side_effect=_fake_ff),
+            ):
+                res = _app._execute_quick_tweak_output({
+                    "project_id": "proj",
+                    "output_name": "orig_out.mp4",
+                    "tweak_mode": "swap_segments",
+                    "overwrite_original": True,
+                    "enqueue": True,
+                    "edits": [{"segment_index": 1, "action": "swap", "rel_path": "02_video_tho/clip_b.mp4", "start_sec": 0.0, "clip_duration_sec": 10.0}],
+                })
+            self.assertTrue(res.get("ok"))
+            saved_hist = _json.loads((ws / "render_history.json").read_text(encoding="utf-8-sig"))
+            self.assertIn("orig_out.mp4", saved_hist)
+            self.assertEqual(saved_hist["orig_out.mp4"]["av_audit"], fake_audit)
+            self.assertEqual(saved_hist["orig_out.mp4"]["content_vibe"], "pov_comedy")
+            self.assertEqual(saved_hist["orig_out.mp4"]["voice_preset"], "gemini_leda_nu_hai")
+            self.assertEqual(len(auto_480_calls), 1)
+            # Stale review_480 file must be deleted BEFORE regenerating 480p on overwrite_original=True
+            self.assertFalse(auto_480_calls[0][2])
+
 
 if __name__ == "__main__":
     unittest.main()

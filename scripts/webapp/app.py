@@ -19535,6 +19535,57 @@ def _render_auto_480p(p_root: Path, src_mp4: Path) -> None:
         _update_pipeline(log_line=f"[480p] Nén thất bại cho {src_mp4.name}. Hàng đợi tiếp tục, bản chính đã lưu.")
 
 
+def _fallback_output_meta_from_snapshot(
+    ws_dir: Path,
+    mp4_name: str,
+    hist_map: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Read-only fallback render_meta built from _render_snapshots/<stem>/render_spec.json."""
+    try:
+        spec_p = _snapshot_dir_for_output(ws_dir, mp4_name) / "render_spec.json"
+        if not spec_p.is_file():
+            return None
+        spec = json.loads(spec_p.read_text(encoding="utf-8-sig"))
+        if not isinstance(spec, dict):
+            return None
+        src_out = Path(str(spec.get("source_output") or "")).name
+        src_meta = hist_map.get(src_out) if (src_out and isinstance(hist_map.get(src_out), dict)) else {}
+        out_m: dict[str, Any] = {
+            "mode": "long_vlog_tweak" if src_out else "long_vlog",
+            "pipeline_category": "long_vlog",
+            "has_render_snapshot": True,
+            "source_output": src_out,
+            "aspect_ratio": str(spec.get("aspect_ratio") or src_meta.get("aspect_ratio") or "16:9"),
+            "content_vibe": str(spec.get("content_vibe") or src_meta.get("content_vibe") or ""),
+            "voice_preset": str(spec.get("voice_preset") or src_meta.get("voice_preset") or ""),
+            "secondary_voice_preset": str(spec.get("secondary_voice_preset") or src_meta.get("secondary_voice_preset") or ""),
+            "dual_voice_mode": str(spec.get("dual_voice_mode") or src_meta.get("dual_voice_mode") or ""),
+            "bgm_track": str(spec.get("bgm_track") or src_meta.get("bgm_track") or ""),
+            "bgm_volume": spec.get("bgm_volume") if spec.get("bgm_volume") is not None else src_meta.get("bgm_volume"),
+            "title": str(spec.get("title") or src_meta.get("title") or ""),
+            "keep_clip_audio": bool(spec.get("keep_clip_audio", src_meta.get("keep_clip_audio", False))),
+            "clip_audio_mode": str(spec.get("clip_audio_mode") or src_meta.get("clip_audio_mode") or "off"),
+            "narration_coverage": spec.get("narration_coverage") or src_meta.get("narration_coverage"),
+            "narration_alignment": spec.get("narration_alignment") or src_meta.get("narration_alignment"),
+            "series_badge": str(spec.get("series_badge") or src_meta.get("series_badge") or ""),
+        }
+        for _inh_k in (
+            "social_title", "social_description", "voice_engine_counts",
+            "series_name", "series_ep_index", "series_ep_total",
+            "origin_req", "quality", "engine", "target_duration_sec",
+            "speaker_a_name", "speaker_b_name", "dialogue_guests",
+            "dialogue_cast_balance", "subtitle_style", "subtitle_lang",
+            "color_preset", "face_blur_enabled", "face_blur_mode",
+            "face_blur_style", "plate_blur_enabled", "pacing_preset",
+        ):
+            _v = spec.get(_inh_k) if spec.get(_inh_k) is not None else src_meta.get(_inh_k)
+            if _v is not None:
+                out_m[_inh_k] = _v
+        return out_m
+    except Exception:
+        return None
+
+
 @lru_cache(maxsize=1024)
 def _probe_gallery_mp4(path: Path, mtime_ns: int, size: int, ctime_ns: int) -> tuple[int, int, float]:
     # The file signature invalidates stale probes without caching project-specific URLs.
@@ -19627,7 +19678,11 @@ def api_list_project_outputs(project_id: str = Query("all")):
                 r360_size = 0.0
             t_file = _thumb_path(p_root, mp4.name)
             t_ready = t_file.exists() and t_file.is_file() and t_file.stat().st_size > 1024
-            r_meta = hist_map.get(mp4.name) if isinstance(hist_map.get(mp4.name), dict) else None
+            r_meta = (
+                hist_map.get(mp4.name)
+                if isinstance(hist_map.get(mp4.name), dict)
+                else _fallback_output_meta_from_snapshot(p_root / "04_workspace", mp4.name, hist_map)
+            )
             is_corrupt = float(duration or 0.0) <= 0.1
             w_val = 0 if is_corrupt else int(meta.get("width", 1080) or 1080)
             h_val = 0 if is_corrupt else int(meta.get("height", 1920) or 1920)
@@ -20874,6 +20929,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
             or sa.rule_digest(sa.clip_rules(p_root)) != ((snap or {}).get("plan") or {}).get("clip_rules_revision", "")):
         raise HTTPException(409, "Thiết lập clip đã đổi. Dựng mới trước khi hậu kỳ để không dùng âm thanh cũ.")
     overwrite_orig = bool(payload.get("overwrite_original", False))
+    sw_render_res: dict[str, Any] | None = None
     revision = f"{int(time.time())}_{_uuid.uuid4().hex[:8]}"
     if overwrite_orig:
         dst_mp4 = out_dir / f".tmp_tweak_{revision}_{out_name}"
@@ -20956,7 +21012,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         # If narration text changed and base_video is available, re-render from base_video so burned-in subtitles stay 100% synced
         if narration_changed and snap and snap.get("base_video") and snap.get("plan") and not bool(spec.get("hide_subtitles", False)):
             clean_tmp = ws_dir / f".tmp_clean_{int(time.time())}_{out_name}"
-            _lf.render_longform_ffmpeg_vlog(
+            sw_render_res = _lf.render_longform_ffmpeg_vlog(
                 plan=snap["plan"],
                 voice_wav=(None if mute_voice else eff_voice_wav),
                 srt_path=(None if (mute_voice or bool(spec.get("hide_subtitles", False))) else eff_srt_path),
@@ -21177,7 +21233,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 )
                 bgm_name_ins = str(spec.get("bgm_track") or "").strip()
                 bgm_fp_ins = _resolve_output_bgm(snap, bgm_name_ins)
-                _lf.render_longform_ffmpeg_vlog(
+                sw_render_res = _lf.render_longform_ffmpeg_vlog(
                     plan=snap["plan"],
                     voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
                     srt_path=(None if (spec.get("hide_subtitles") or spec.get("mute_voice")) else snap.get("srt_path")),
@@ -21621,7 +21677,7 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
                 message=f"🎞️ Đang ghép hoàn thiện MP4 ({len(patch_indices)} cảnh đã đổi)...",
                 log_line=f"[Đổi cảnh] Đang ghép FFmpeg với {len(rebuilt_overlays_sw)} overlay.",
             )
-            _lf.render_longform_ffmpeg_vlog(
+            sw_render_res = _lf.render_longform_ffmpeg_vlog(
                 plan=patched_plan,
                 voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
                 srt_path=(None if (spec.get("hide_subtitles") or spec.get("mute_voice")) else snap.get("srt_path")),
@@ -21740,28 +21796,67 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         "pipeline_category": "long_vlog",
         "tweak_mode": tweak_mode,
         "source_output": out_name,
-        "aspect_ratio": str(new_spec.get("aspect_ratio") or "16:9"),
-        "voice_preset": str(new_spec.get("voice_preset") or ""),
-        "secondary_voice_preset": str(new_spec.get("secondary_voice_preset") or ""),
-        "dual_voice_mode": str(new_spec.get("dual_voice_mode") or ""),
-        "bgm_track": str(new_spec.get("bgm_track") or ""),
-        "bgm_volume": new_spec.get("bgm_volume"),
-        "title": str(new_spec.get("title") or ""),
+        "aspect_ratio": str(new_spec.get("aspect_ratio") or _src_hist_meta.get("aspect_ratio") or "16:9"),
+        "voice_preset": str(new_spec.get("voice_preset") or _src_hist_meta.get("voice_preset") or ""),
+        "secondary_voice_preset": str(new_spec.get("secondary_voice_preset") or _src_hist_meta.get("secondary_voice_preset") or ""),
+        "dual_voice_mode": str(new_spec.get("dual_voice_mode") or _src_hist_meta.get("dual_voice_mode") or ""),
+        "bgm_track": str(new_spec.get("bgm_track") or _src_hist_meta.get("bgm_track") or ""),
+        "bgm_volume": new_spec.get("bgm_volume") if new_spec.get("bgm_volume") is not None else _src_hist_meta.get("bgm_volume"),
+        "title": str(new_spec.get("title") or _src_hist_meta.get("title") or ""),
     }
+    for _pk in (
+        "narration_coverage", "narration_alignment", "voice_engine_counts",
+        "speaker_a_name", "speaker_b_name", "dialogue_guests", "dialogue_cast_balance",
+        "content_vibe", "pacing_preset", "quality", "engine", "qa_gate_mode",
+        "subtitle_style", "subtitle_lang", "color_preset", "face_blur_enabled",
+        "face_blur_mode", "face_blur_style", "plate_blur_enabled", "social_title",
+        "social_description", "keep_clip_audio", "clip_audio_mode",
+        "target_duration_sec", "series_name", "series_ep_index", "series_ep_total",
+        "origin_req", "audio_mix",
+    ):
+        if _pk in _src_hist_meta and _src_hist_meta[_pk] is not None:
+            _meta_payload[_pk] = _src_hist_meta[_pk]
+        elif new_spec.get(_pk) is not None and _pk not in _meta_payload:
+            _meta_payload[_pk] = new_spec[_pk]
+    if isinstance(sw_render_res, dict):
+        if isinstance(sw_render_res.get("av_audit"), dict):
+            _meta_payload["av_audit"] = sw_render_res["av_audit"]
+        if sw_render_res.get("duration_sec"):
+            _meta_payload["duration_sec"] = sw_render_res["duration_sec"]
+        if isinstance(sw_render_res.get("audio_mix"), dict):
+            _meta_payload["audio_mix"] = sw_render_res["audio_mix"]
     if tweak_mode == "swap_segments":
-        for _pk in (
-            "narration_coverage", "narration_alignment", "voice_engine_counts",
-            "speaker_a_name", "speaker_b_name", "dialogue_guests", "dialogue_cast_balance",
-            "content_vibe", "pacing_preset", "quality", "engine", "qa_gate_mode",
-            "subtitle_style", "subtitle_lang", "color_preset", "face_blur_enabled",
-            "face_blur_mode", "face_blur_style", "plate_blur_enabled", "social_title",
-            "social_description", "keep_clip_audio", "clip_audio_mode",
-        ):
-            if _pk in _src_hist_meta and _src_hist_meta[_pk] is not None:
-                _meta_payload[_pk] = _src_hist_meta[_pk]
         _meta_payload["ae_overlay_events"] = new_spec.get("ae_overlay_events") or _src_hist_meta.get("ae_overlay_events") or []
         _meta_payload["swapped_segments_log"] = new_spec.get("swapped_segments_log") or []
     meta = _attach_output_assets(p_root, final_mp4, _meta_payload)
+    _record_render_history(ws_dir, final_mp4.name, meta)
+
+    # Auto-generate 480p review copy so users can preview tweaks smoothly on iPhone without waiting for 4K download
+    if "auto_render_360p" in payload:
+        want_auto_480p = bool(payload.get("auto_render_360p"))
+    else:
+        want_auto_480p = bool(
+            (spec.get("requested_config") or {}).get("auto_render_360p")
+            or (_src_hist_meta.get("origin_req") or {}).get("auto_render_360p")
+            or _review_480_path(p_root, out_name).is_file()
+            or bool(payload.get("enqueue", False))
+        )
+    if want_auto_480p:
+        if overwrite_orig:
+            stale_rev = _review_480_path(p_root, src_mp4.name)
+            if stale_rev.is_file():
+                stale_rev.unlink(missing_ok=True)
+        _update_pipeline(
+            running=None,
+            percent=96,
+            message=f"⚡ Đang nén bản xem thử 480p cho {final_mp4.name}...",
+        )
+        try:
+            _render_auto_480p(p_root, final_mp4)
+        except PipelineCancelledError:
+            raise
+        except Exception as _rev_exc:
+            _update_pipeline(log_line=f"[480p] Bỏ qua nén 480p cho {final_mp4.name} ({_rev_exc}).")
     return {"ok": True, "output_name": final_mp4.name, "meta": meta}
 
 

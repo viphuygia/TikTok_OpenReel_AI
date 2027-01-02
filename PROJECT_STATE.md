@@ -1,6 +1,13 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & AE Suite 15 (`v119.0`–`v120.3` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & AE Suite 15 (`v119.0`–`v120.4` · 02/01/2027)
+
+- **`v120.4` (Tự tạo bản xem thử 480p sau hậu kỳ/đổi cảnh, lưu đủ `render_history.json` + `av_audit` & fallback đọc `render_spec.json`):**
+  - `_execute_quick_tweak_output()` (`scripts/webapp/app.py`):
+    - Thu giữ `sw_render_res` ở cả 3 nhánh hậu kỳ (`audio_only`, `insert_clips`, `swap_segments`) để giữ đủ `av_audit`, `duration_sec`, `audio_mix`; kế thừa đầy đủ metadata từ `_src_hist_meta` / `new_spec` và gọi **`_record_render_history(ws_dir, final_mp4.name, meta)`**.
+    - Tự gọi **`_render_auto_480p(p_root, final_mp4)`** sau khi xuất (mặc định bật cho job từ hàng đợi, video gốc có `auto_render_360p` hoặc đã có `_review_480p`); khi `overwrite_original=True` tự xóa bản 480p cũ trước khi nén lại.
+  - Thêm helper chỉ-đọc `_fallback_output_meta_from_snapshot()` trong `/api/projects/outputs` để mọi video đã xuất có `render_spec.json` nhưng thiếu `render_history.json` (như `tweak_1798889824_afa8bc79.mp4`) hiển thị ngay đủ nhãn `Clip dài`, Vibe, Giọng, Nhạc, `Nội dung đăng ✓`, `Cấu hình bản xuất ✓`.
+  - **Kiểm chứng:** `py_compile` exit `0`; `143/143` `test_pipeline_smoke.py` OK (gồm `test_v1204_*`); vá `p_root / "04_workspace"` thay `ws_dir` ở `api_list_project_outputs()`; server sống `PID 4000` (`:8000`/`:8443`) xác nhận `tweak_1798889824_afa8bc79.mp4` trả đủ `render_meta` và `review_360_status="ready"`.
 
 - **`v120.3` (Zero-Loss Multi-Vibe `swap_segments`, Quản lý Snapshot thông minh, Tiến độ thật từng overlay & Dọn thẻ Active Job):**
   - **Tiến độ thật từng overlay (`scripts/longform_vlog.py`):** thêm `progress_cb` vào `render_vlog_remotion_overlays()` kèm watcher thread daemon gọn trong `_render_remotion_batch()` (tự join sạch ở `finally`) và báo tiến độ fallback `_render_one_immediate`.
