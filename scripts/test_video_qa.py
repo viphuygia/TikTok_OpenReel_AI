@@ -732,8 +732,12 @@ class TestVideoQA(unittest.TestCase):
         }
         cov = {
             "chapters": [{"index": 1, "eligible_sec": 24.2, "ai_sec": 20.1, "raw_speech_excluded_sec": 15.0, "coverage_pct": 83.1}],
-            "missing_turns": [[1, 3], [1, 5]],
-            "missing_turn_reasons": {"1:3": "timing_conflict", "1:5": "timing_conflict"},
+            "missing_turns": [[1, 3], [1, 5], [1, 7]],
+            "missing_turn_reasons": [
+                {"chapter": 1, "line": 3, "speaker": "A", "reason": "timing_conflict"},
+                {"chapter": 1, "line": 5, "speaker": "B", "reason": "timing_conflict"},
+                {"chapter": 1, "line": 7, "speaker": "A", "reason": "tts_failed"},
+            ],
             "line_records": [{"start_sec": 0.5, "duration_sec": 2.0}, {"start_sec": 26.0, "duration_sec": 3.0}],
         }
         pacing = video_qa.analyze_plan_pacing_metrics(plan, cov)

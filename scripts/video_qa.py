@@ -479,15 +479,28 @@ def analyze_plan_pacing_metrics(
         )
 
     missing_turns = cov_d.get("missing_turns") if isinstance(cov_d.get("missing_turns"), list) else []
-    missing_reasons = cov_d.get("missing_turn_reasons") if isinstance(cov_d.get("missing_turn_reasons"), dict) else {}
+    missing_reasons_raw = cov_d.get("missing_turn_reasons")
     ch1_timing_conflicts = 0
-    for idx_m, mt in enumerate(missing_turns):
-        ch_num = mt[0] if isinstance(mt, (list, tuple)) and mt else None
-        if ch_num == 1:
-            r_key = f"{mt[0]}:{mt[1]}" if isinstance(mt, (list, tuple)) and len(mt) >= 2 else str(idx_m)
-            reason = str(missing_reasons.get(r_key) or missing_reasons.get(str(mt)) or "")
-            if not reason or "timing" in reason.lower() or "conflict" in reason.lower():
+    if isinstance(missing_reasons_raw, list):
+        for row in missing_reasons_raw:
+            if not isinstance(row, dict):
+                continue
+            try:
+                ch_num = int(row.get("chapter") or 0)
+            except (TypeError, ValueError):
+                ch_num = 0
+            reason = str(row.get("reason") or "").lower()
+            if ch_num == 1 and ("timing" in reason or "conflict" in reason):
                 ch1_timing_conflicts += 1
+    else:
+        missing_reasons = missing_reasons_raw if isinstance(missing_reasons_raw, dict) else {}
+        for idx_m, mt in enumerate(missing_turns):
+            ch_num = mt[0] if isinstance(mt, (list, tuple)) and mt else None
+            if ch_num == 1:
+                r_key = f"{mt[0]}:{mt[1]}" if isinstance(mt, (list, tuple)) and len(mt) >= 2 else str(idx_m)
+                reason = str(missing_reasons.get(r_key) or missing_reasons.get(str(mt)) or "")
+                if not reason or "timing" in reason.lower() or "conflict" in reason.lower():
+                    ch1_timing_conflicts += 1
 
     line_recs = cov_d.get("line_records") if isinstance(cov_d.get("line_records"), list) else []
     has_line_records = False
