@@ -1,6 +1,23 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.7` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.8` · 02/01/2027)
+
+- **`v119.8` (Tinh gọn thanh Tab hướng Output-Centric, Review lời thoại & cảm xúc dạng text, Phẫu thuật đổi/xóa cảnh giữ nguyên 100% giọng đọc):**
+  - `scripts/longform_vlog.py`:
+    - Sửa lỗi log cảm xúc ở nhánh Gemini batch (`"emotion": str(g_emo or "neutral")` giữ đúng `throat_clear`/`whisper`/`sigh`); bổ sung `raw_text`, `delivery`, `inline_tags`, `effective_emotion` vào `synthesized_blocks` (batch, per-sentence, teaser) và `_voice_line_records`.
+    - Thêm helper thuần `apply_plan_segment_edits()` (Time-Locked Invariant: giữ nguyên 0.00s `duration`/`timeline_start`/`timeline_end`/`chapter_index`; hỗ trợ `swap` có kẹp biên và `delete_fill` theo thứ tự ưu tiên Ripple Extend liền kề → Auto B-roll đa dạng → dịch cửa sổ cùng clip, mặc định `mute_audio=True`).
+    - Thêm tham số `patch_segment_indices` cho `render_longform_ffmpeg_vlog()` (Surgical Splice): chỉ cắt/che mặt lại đúng cảnh đã đổi, trích các lát giữ nguyên từ `reuse_base_video_path` đồng bộ codec/fps/audio stream rồi concat và chạy `_audit_av_sync()`; tự tắt mic gốc khi `seg.get("mute_audio")`.
+  - `scripts/webapp/app.py`:
+    - Đồng bộ Config Parity cho `phonetic_overrides` (`OneClickPipelineReq`, `_req_for_project()`, `saved_lf_cfg`, `voice_settings`, `voice_options`, tách riêng theo project — không đưa vào `PIPELINE_DEFAULT_KEYS`).
+    - Mở rộng `/api/files/raw-thumb` nhận `seek_sec` tùy chọn (giữ nguyên MD5 cache tách biệt).
+    - Thêm `GET /api/outputs/voice-script` (0 RPD, tương thích ngược video cũ, nâng cấp tag inline sang `effective_emotion`, gắn cờ `fallback_lost_emotion`, xuất `plain_text_export`).
+    - Thêm `GET /api/outputs/segments` (ghép lời thoại AI trùng mốc giây & cảnh báo `ae_overlay_events` lên từng cảnh, trả danh sách `raw_clips` không bị loại).
+    - Thêm nhánh `tweak_mode="swap_segments"` trong `_execute_quick_tweak_output()` (bảo vệ path traversal qua `_resolve_project_raw_file`, giữ `base_video.mp4` an toàn khi `overwrite_original=True`, tái dùng cache `.webm` Remotion, giữ `narration_coverage` / `voice_engine_counts` / `ae_overlay_events`).
+  - `scripts/webapp/static/index.html` & `DESIGN.md`:
+    - Tinh gọn thanh nav: đưa `🎬 Kho Video` (`tab6`) lên #2 cạnh `Nguyên Liệu`; gom `tab4`/`tab5`/`tab3` vào dropdown nổi `⋯ Nâng cao` (`#nav-more-menu`) giữ nguyên toàn bộ ID & badge tiến độ; đổi slot 2 thanh đáy iPhone `#pwa-bottom-nav` sang `📜 Nhật ký` (`tab10`).
+    - Thêm ô `🗣️ Phiên âm cách đọc riêng` (`#auto-phonetic-overrides`) trong `#auto-pipeline-modal` (đăng ký tại `MODAL_FIELD_REGISTRY`).
+    - Thêm **`#output-studio-modal`** (`🎬 Review thoại & Đổi cảnh` — sticky preview + tab `🎙️ Giọng đọc & Cảm xúc` highlight tag/lọc/seek/copy + tab `✂️ Đổi / Xóa cảnh (Giữ 100% giọng)` với clip picker nội tuyến & submit `swap_segments`), gom gọn 9 thao tác phụ trên thẻ Kho Video vào `<details>⚙️ Hậu kỳ, Xuất lại & Quản lý file</details>`.
+  - **Kiểm chứng:** `INLINE_SCRIPTS_OK: 3`, **`158/158`** unittest OK (3 test mới `test_v1198_*` + `test_v1192_config_parity_contract`), Playwright 3 viewport (`1280×800`, `390×844`, `320×568`) **`0` lỗi, `0px` tràn ngang**.
 
 - **`v119.7` (Nâng cấp đồng bộ toàn bộ hiệu ứng AE + vá 3 lỗi hình ảnh + giảm `timing_conflict` + đổi tên QA thành `MiHu Agent` `qa_rubric_v3`):**
   - `scripts/ae_motion_fx.py`: thêm `smart_vi_headline()` (giữ trọn từ ghép tiếng Việt như `"NHÂN VIÊN"`/`"CẮT CẢNH"`, cắt theo vế dấu câu, không chặt cụt `"TƯỞNG ĐÂU TOÀN NHÂN"` hay `"ỦA ALO, CẮT"`), `is_truncated_vi_headline()`, và `remap_track_points_for_canvas()` quy đổi tọa độ tracking từ clip dọc `9:16` vào đúng dải pillarbox `16:9` trong `track_face_callout_keyframes()`.

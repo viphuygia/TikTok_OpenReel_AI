@@ -5358,6 +5358,248 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("🤖 MiHu Agent Review", html)
         self.assertIn('id="ai-review-modal"', html)
 
+    def test_v1198_apply_plan_segment_edits_time_locked(self) -> None:
+        import longform_vlog as lf
+
+        plan = {
+            "target_duration_sec": 12.0,
+            "segments": [
+                {
+                    "source": "A.mp4", "abs_path": "/tmp/A.mp4",
+                    "start": 5.0, "end": 8.0, "duration": 3.0,
+                    "clip_duration_sec": 20.0, "hold_room": 12.0,
+                    "timeline_start": 0.0, "timeline_end": 3.0,
+                    "chapter_index": 1, "has_speech": True,
+                },
+                {
+                    "source": "B.mp4", "abs_path": "/tmp/B.mp4",
+                    "start": 1.0, "end": 4.0, "duration": 3.0,
+                    "clip_duration_sec": 10.0, "hold_room": 6.0,
+                    "timeline_start": 3.0, "timeline_end": 6.0,
+                    "chapter_index": 1, "has_speech": True,
+                },
+                {
+                    "source": "C.mp4", "abs_path": "/tmp/C.mp4",
+                    "start": 2.0, "end": 5.0, "duration": 3.0,
+                    "clip_duration_sec": 4.0, "hold_room": 0.0,
+                    "timeline_start": 6.0, "timeline_end": 9.0,
+                    "chapter_index": 2, "has_speech": False,
+                },
+                {
+                    "source": "D.mp4", "abs_path": "/tmp/D.mp4",
+                    "start": 0.0, "end": 3.0, "duration": 3.0,
+                    "clip_duration_sec": 5.0, "hold_room": 0.0,
+                    "timeline_start": 9.0, "timeline_end": 12.0,
+                    "chapter_index": 2, "has_speech": False,
+                },
+            ],
+        }
+        raw_clips = [
+            {"name": "E.mp4", "abs_path": "/tmp/E.mp4", "duration_sec": 15.0, "used_count": 0},
+            {"name": "F.mp4", "abs_path": "/tmp/F.mp4", "duration_sec": 18.0, "used_count": 0},
+        ]
+        # 1) swap clamping (request start_sec beyond clip_duration - seg_dur)
+        # 2) delete_fill seg 2 -> ripple_extend_prev from seg 1 (A.mp4 has 12s tail room)
+        # 3) delete_fill seg 3 -> no neighbor in ch2 has room, auto_broll picks E.mp4/F.mp4
+        edits = [
+            {"segment_index": 4, "action": "swap", "abs_path": "/tmp/F.mp4", "source": "F.mp4", "start_sec": 99.0, "clip_duration_sec": 18.0},
+            {"segment_index": 2, "action": "delete_fill"},
+            {"segment_index": 3, "action": "delete_fill"},
+        ]
+        patched, p_idx, log = lf.apply_plan_segment_edits(plan, edits, raw_clips)
+        self.assertEqual(p_idx, {2, 3, 4})
+        self.assertEqual(len(log), 3)
+
+        # Exact 0.00s timeline invariance across all segments
+        for orig_s, new_s in zip(plan["segments"], patched["segments"]):
+            self.assertEqual(orig_s["duration"], new_s["duration"])
+            self.assertEqual(orig_s["timeline_start"], new_s["timeline_start"])
+            self.assertEqual(orig_s["timeline_end"], new_s["timeline_end"])
+            self.assertEqual(orig_s["chapter_index"], new_s["chapter_index"])
+        self.assertAlmostEqual(sum(s["duration"] for s in patched["segments"]), 12.0, places=3)
+
+        # Swap clamped cleanly to 18.0 - 3.0 = 15.0
+        self.assertEqual(patched["segments"][3]["source"], "F.mp4")
+        self.assertEqual(patched["segments"][3]["start"], 15.0)
+        self.assertTrue(patched["segments"][3]["mute_audio"])
+        self.assertFalse(patched["segments"][3]["has_speech"])
+
+        # Seg 2 rippled from prev neighbor A.mp4 starting at 8.0
+        self.assertEqual(patched["segments"][1]["source"], "A.mp4")
+        self.assertEqual(patched["segments"][1]["start"], 8.0)
+        self.assertTrue(patched["segments"][1]["mute_audio"])
+        log_by_idx = {x["segment_index"]: x for x in log}
+        self.assertEqual(log_by_idx[2]["strategy"], "ripple_extend_prev")
+
+        # Seg 3 auto-filled from diverse raw clip pool (E.mp4 or F.mp4, not C.mp4)
+        self.assertIn(patched["segments"][2]["source"], ("E.mp4", "F.mp4"))
+        self.assertEqual(log_by_idx[3]["strategy"], "auto_broll")
+        self.assertTrue(patched["segments"][2]["mute_audio"])
+
+    def test_v1198_voice_script_and_segments_endpoints(self) -> None:
+        import json as _json
+        from pathlib import Path as _Path
+        import tempfile as _tf
+        from unittest import mock as _mock
+        import webapp.app as _app
+
+        with _tf.TemporaryDirectory() as tmp:
+            root = _Path(tmp) / "proj_v1198"
+            raw_dir = root / "02_video_tho"
+            ws_dir = root / "04_workspace"
+            out_dir = root / "05_output"
+            raw_dir.mkdir(parents=True)
+            out_dir.mkdir(parents=True)
+            mp4_name = "VLOG_test_v1198.mp4"
+            (out_dir / mp4_name).write_bytes(b"fake_mp4")
+            (raw_dir / "clip_a.mp4").write_bytes(b"a" * 100)
+            (raw_dir / "clip_b.mp4").write_bytes(b"b" * 100)
+            snap_dir = ws_dir / "_render_snapshots" / "VLOG_test_v1198"
+            snap_dir.mkdir(parents=True)
+            (snap_dir / "base_video.mp4").write_bytes(b"v" * 10000)
+
+            chapters = {
+                "dialogue_cast": {"A": {"name": "Nhu", "emoji": "🎙️"}, "B": {"name": "Tuyen", "emoji": "😏"}},
+                "chapters": [
+                    {
+                        "index": 1,
+                        "chapter_title": "Mo man",
+                        "narration_blocks": [
+                            {"speaker": "A", "text": "[hắng giọng] Báo cáo hiện trường nha.", "emotion": "dramatic", "delivery": "strong"},
+                            {"speaker": "B", "text": "[cười] Thiệt luôn hả trời!", "emotion": "amused", "delivery": "fast"},
+                            {"speaker": "A", "text": "Câu này bị bỏ qua nè.", "emotion": "neutral"},
+                        ],
+                    }
+                ],
+            }
+            plan = {
+                "target_duration_sec": 8.0,
+                "aspect_ratio": "16:9",
+                "segments": [
+                    {"source": "clip_a.mp4", "abs_path": str(raw_dir / "clip_a.mp4"), "start": 1.0, "end": 5.0, "duration": 4.0, "clip_duration_sec": 12.0, "timeline_start": 0.0, "timeline_end": 4.0, "chapter_index": 1, "has_speech": False},
+                    {"source": "clip_b.mp4", "abs_path": str(raw_dir / "clip_b.mp4"), "start": 2.0, "end": 6.0, "duration": 4.0, "clip_duration_sec": 15.0, "timeline_start": 4.0, "timeline_end": 8.0, "chapter_index": 1, "has_speech": True},
+                ],
+            }
+            render_hist = {
+                mp4_name: {
+                    "duration_sec": 8.0,
+                    "aspect_ratio": "16:9",
+                    "ae_overlay_events": [
+                        {"kind": "subject_popout", "start_sec": 4.5, "end_sec": 6.8, "mid_sec": 5.6, "headline": "TEST"},
+                    ],
+                    "narration_coverage": {
+                        "line_records": [
+                            {"chapter": 1, "line": 1, "speaker": "A", "emotion": "dramatic", "start_sec": 0.5, "duration_sec": 2.5, "requested_engine": "gemini_tts", "actual_engine": "gemini_tts", "actual_voice_id": "gemini:Kore"},
+                            {"chapter": 1, "line": 2, "speaker": "B", "emotion": "amused", "start_sec": 4.2, "duration_sec": 2.8, "requested_engine": "gemini_tts", "actual_engine": "edge_tts", "actual_voice_id": "edge:vi-VN-NamMinhNeural"},
+                        ],
+                        "missing_turn_reasons": [
+                            {"chapter": 1, "line": 3, "speaker": "A", "reason": "timing_conflict"},
+                        ],
+                    },
+                }
+            }
+            (snap_dir / "chapters.json").write_text(_json.dumps(chapters, ensure_ascii=False), encoding="utf-8")
+            (snap_dir / "plan.json").write_text(_json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+            (snap_dir / "render_spec.json").write_text(_json.dumps({"aspect_ratio": "16:9"}, ensure_ascii=False), encoding="utf-8")
+            (ws_dir / "render_history.json").write_text(_json.dumps(render_hist, ensure_ascii=False), encoding="utf-8")
+            st_a = (raw_dir / "clip_a.mp4").stat()
+            st_b = (raw_dir / "clip_b.mp4").stat()
+            (ws_dir / "raw_meta_cache.json").write_text(_json.dumps({
+                f"clip_a.mp4|{st_a.st_size}|{int(st_a.st_mtime)}": {"duration_sec": 12.0, "width": 1920, "height": 1080},
+                f"clip_b.mp4|{st_b.st_size}|{int(st_b.st_mtime)}": {"duration_sec": 15.0, "width": 1080, "height": 1920},
+            }), encoding="utf-8")
+
+            with _mock.patch.object(_app, "get_project_root", return_value=root):
+                vs = _app.api_get_output_voice_script(project_id="proj_v1198", name=mp4_name)
+                sg = _app.api_get_output_segments(project_id="proj_v1198", name=mp4_name)
+
+            self.assertTrue(vs["ok"])
+            self.assertEqual(vs["summary"]["total_scripted"], 3)
+            self.assertEqual(vs["summary"]["placed_count"], 2)
+            self.assertEqual(vs["summary"]["missing_count"], 1)
+            self.assertEqual(vs["summary"]["tagged_count"], 2)
+            self.assertEqual(vs["summary"]["fallback_count"], 1)
+            # Inline tag [hắng giọng] promotes from legacy dramatic -> throat_clear
+            self.assertEqual(vs["lines"][0]["effective_emotion"], "throat_clear")
+            # Edge fallback flagged cleanly
+            self.assertTrue(vs["lines"][1]["fallback_lost_emotion"])
+            self.assertIn("throat_clear", vs["plain_text_export"])
+            self.assertIn("FALLBACK_EDGE", vs["plain_text_export"])
+
+            self.assertTrue(sg["ok"])
+            self.assertTrue(sg["has_base_video"])
+            self.assertEqual(len(sg["segments"]), 2)
+            self.assertEqual(len(sg["segments"][0]["overlapping_lines"]), 1)
+            self.assertIn("subject_popout", sg["segments"][1]["ae_overlay_warning"])
+            self.assertTrue(sg["segments"][1]["has_speech"])
+            self.assertEqual(len(sg["raw_clips"]), 2)
+
+    def test_v1198_surgical_splice_patch_indices(self) -> None:
+        import subprocess as _sp
+        from pathlib import Path as _Path
+        import tempfile as _tf
+        from unittest import mock as _mock
+        import longform_vlog as lf
+
+        with _tf.TemporaryDirectory() as tmp:
+            tdir = _Path(tmp)
+            rb_vid = tdir / "base_video.mp4"
+            rb_vid.write_bytes(b"base" * 3000)
+            save_base = tdir / "new_base.mp4"
+            out_mp4 = tdir / "out.mp4"
+            clip_p = tdir / "clip.mp4"
+            clip_p.write_bytes(b"clip" * 500)
+            plan = {
+                "target_duration_sec": 9.0,
+                "target_resolution": [1280, 720],
+                "aspect_ratio": "16:9",
+                "quality_preset": "720p",
+                "segments": [
+                    {"source": "clip.mp4", "abs_path": str(clip_p), "start": 0.0, "end": 3.0, "duration": 3.0, "timeline_start": 0.0, "timeline_end": 3.0, "chapter_index": 1},
+                    {"source": "clip.mp4", "abs_path": str(clip_p), "start": 4.0, "end": 7.0, "duration": 3.0, "timeline_start": 3.0, "timeline_end": 6.0, "chapter_index": 1, "mute_audio": True},
+                    {"source": "clip.mp4", "abs_path": str(clip_p), "start": 8.0, "end": 11.0, "duration": 3.0, "timeline_start": 6.0, "timeline_end": 9.0, "chapter_index": 1},
+                ],
+            }
+            recorded_cmds: list[list[str]] = []
+
+            def _fake_run(cmd, *args, **kwargs):
+                recorded_cmds.append([str(x) for x in cmd])
+                out_path = _Path(str(cmd[-1]))
+                if out_path.suffix.lower() in (".mkv", ".mp4"):
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    out_path.write_bytes(b"vid" * 2000)
+                return _sp.CompletedProcess(cmd, 0, "", "")
+
+            with _mock.patch.object(lf, "_run_cancellable_subprocess", side_effect=_fake_run), \
+                 _mock.patch.object(lf, "find_binary", return_value="ffmpeg"), \
+                 _mock.patch.object(lf, "_has_audio_stream", return_value=False), \
+                 _mock.patch.object(lf, "probe_duration", return_value=9.0), \
+                 _mock.patch.object(lf, "_audit_av_sync", return_value={"ok": True, "video_dur": 9.0, "audio_dur": 0.0, "expected_dur": 9.0, "av_drift_sec": 0.0, "tl_drift_sec": 0.0}):
+                lf.render_longform_ffmpeg_vlog(
+                    plan=plan,
+                    voice_wav=None,
+                    srt_path=None,
+                    bgm_path=None,
+                    output_mp4=out_mp4,
+                    keep_clip_audio=False,
+                    reuse_base_video_path=rb_vid,
+                    patch_segment_indices={2},
+                    save_base_video_path=save_base,
+                )
+
+            # Exactly 1 patched segment cut (seg_0002), 2 untouched slices from base_video, and 1 concat
+            seg_cuts = [c for c in recorded_cmds if _Path(c[-1]).name.startswith("seg_")]
+            slices = [c for c in recorded_cmds if _Path(c[-1]).name.startswith("slice_")]
+            concats = [c for c in recorded_cmds if "concat" in c]
+            self.assertEqual(len(seg_cuts), 1)
+            self.assertIn("seg_0002.mkv", _Path(seg_cuts[0][-1]).name)
+            self.assertEqual(len(slices), 2)
+            self.assertIn("slice_0001_0001.mkv", _Path(slices[0][-1]).name)
+            self.assertIn("slice_0003_0003.mkv", _Path(slices[1][-1]).name)
+            self.assertEqual(len(concats), 1)
+            self.assertTrue(save_base.exists())
+            self.assertTrue(out_mp4.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

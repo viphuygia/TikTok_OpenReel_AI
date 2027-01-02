@@ -1551,6 +1551,7 @@ class OneClickPipelineReq(BaseModel):
     strict_ai: bool = True
     disclaimer_enabled: bool = False
     disclaimer_text: str = ""
+    phonetic_overrides: str = Field(default="", max_length=4000)
     face_blur_enabled: bool = False
     face_blur_mode: str = "blur_selected"
     face_blur_style: str = "emoji"
@@ -2615,6 +2616,7 @@ def api_list_files(
 def api_raw_video_thumb(
     project_id: str = Query(default=""),
     rel_path: str = Query(...),
+    seek_sec: float | None = Query(None, ge=0.0),
 ):
     import hashlib
     import subprocess
@@ -2623,13 +2625,15 @@ def api_raw_video_thumb(
     proj_root = get_project_root(pid)
     target, clean_rel = _resolve_project_raw_file(proj_root, rel_path)
     st = target.stat()
-    key = hashlib.md5(f"{clean_rel}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8")).hexdigest()[:16]
+    ss_key = f"|ss={seek_sec:.1f}" if seek_sec is not None else ""
+    key = hashlib.md5(f"{clean_rel}|{st.st_mtime_ns}|{st.st_size}{ss_key}".encode("utf-8")).hexdigest()[:16]
     thumb_dir = proj_root / "04_workspace" / "_raw_thumbs"
     thumb_dir.mkdir(parents=True, exist_ok=True)
     thumb_fp = (thumb_dir / f"{key}.jpg").resolve()
     if not thumb_fp.exists() or thumb_fp.stat().st_size <= 128:
         ffmpeg_bin = find_binary("ffmpeg")
-        for ss_sec in ("0.5", "0"):
+        ss_candidates = (f"{seek_sec:.2f}", "0.5", "0") if seek_sec is not None else ("0.5", "0")
+        for ss_sec in ss_candidates:
             cmd = [
                 ffmpeg_bin,
                 "-y",
@@ -12774,6 +12778,11 @@ def _execute_longform_vlog_pipeline(
             "hide_subtitles": bool(getattr(req, "hide_subtitles", False)),
             "disclaimer_enabled": bool(getattr(req, "disclaimer_enabled", False)),
             "disclaimer_text": str(getattr(req, "disclaimer_text", "") or ""),
+            "phonetic_overrides": (
+                str(getattr(req, "phonetic_overrides", "") or "")
+                if "phonetic_overrides" in getattr(req, "model_fields_set", set())
+                else str(prev_lf_cfg.get("phonetic_overrides") or "")
+            ),
             "color_palette": req_cp,
             "overview_enabled": ov_enabled,
             "overview_duration_sec": ov_dur_sec,
@@ -12967,8 +12976,13 @@ def _execute_longform_vlog_pipeline(
             bool(eff_secondary_voice)
             and getattr(req, "speaker_badge_style", "") in _lf.TURN_BASED_SPEAKER_BADGE_STYLES
         )
+        _eff_phonetic_overrides = (
+            str(getattr(req, "phonetic_overrides", "") or "")
+            if "phonetic_overrides" in getattr(req, "model_fields_set", set())
+            else str(prev_lf_cfg.get("phonetic_overrides") or "")
+        )
         voice_settings = [eff_voice_preset, eff_secondary_voice, eff_dual_mode, eff_pause,
-                          eff_vrate, prev_lf_cfg.get("phonetic_overrides") or "", req_vibe, req_pacing, req_quality,
+                          eff_vrate, _eff_phonetic_overrides, req_vibe, req_pacing, req_quality,
                           keep_original_for_coverage, req.sfx_level]
         legacy_voice_settings = voice_settings[:-1]
         if guest_cast:
@@ -13072,7 +13086,7 @@ def _execute_longform_vlog_pipeline(
                     resume_requested and not timeline_rebuilt) if not (is_smoke_test or is_selective_draft) else None,
                 dual_voice_mode=eff_dual_mode, high_quality_f5=eff_hq_f5,
                 sentence_pause_sec=eff_pause, voice_rate_override=eff_vrate,
-                phonetic_overrides=prev_lf_cfg.get("phonetic_overrides") or "",
+                phonetic_overrides=_eff_phonetic_overrides,
                 content_vibe=req_vibe, pacing_preset=req_pacing, progress_cb=_lf_voice_progress,
                 cancel_event=PIPELINE_CANCEL_EVENT,
                 keep_original_speech_for_coverage=keep_original_for_coverage,
@@ -15628,7 +15642,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "pipeline_category", "vlog_title", "title_style", "subtitle_style", "color_palette", "product_note", "quality_preset", "aspect_ratio", "content_vibe", "pacing_preset", "cut_pace",
             "short_content_mode", "voice_preset", "secondary_voice_preset", "dual_voice_mode", "dialogue_cast_balance", "expressive_voice_mode", "voice_accent", "secondary_voice_accent", "dialogue_persona", "speaker_a_name", "speaker_b_name", "speaker_a_personality", "speaker_b_personality", "speaker_a_sticker", "speaker_b_sticker", "speaker_badge_style", "tts_engine", "edge_voice", "bgm_track", "sticker_density", "sticker_style", "sticker_reactions", "raw_speech_pops",
             "render_engine", "innovation_preset", "sfx_level", "transition_level",
-            "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text",
+            "icon_density", "visual_theme", "subtitle_lang", "disclaimer_text", "phonetic_overrides",
             "face_blur_mode", "face_blur_style", "face_blur_icon", "face_blur_model", "plate_blur_mode", "plate_blur_style",
             "overview_hook_text", "overview_hook_style", "opening_catchphrase", "overview_mode", "trailer_next_project_id", "trailer_label", "trailer_hook_text",
             "trailer_hook_for_project_id",
@@ -19619,6 +19633,469 @@ def _apply_output_narration_turns(script: dict[str, Any], edits: list[dict[str, 
     return changed
 
 
+_INLINE_EMOTION_PROMOTE_RULES = (
+    (re.compile(r"\[(?:cười|cuoi|chuckle|laugh|cười\s+khẽ|cười\s+nhẹ)\]", re.IGNORECASE), "amused"),
+    (re.compile(r"\[(?:thở\s+dài|tho\s+dai|sigh)\]", re.IGNORECASE), "sigh"),
+    (re.compile(r"\[(?:hắng\s+giọng|hang\s+giong|tằng\s+hắng|tang\s+hang|clears?\s+throat)\]", re.IGNORECASE), "throat_clear"),
+    (re.compile(r"\[(?:thì\s+thầm|thi\s+tham|whisper(?:ing)?)\]", re.IGNORECASE), "whisper"),
+    (re.compile(r"\[(?:ngạc\s+nhiên|ngac\s+nhien|gasp|há\s+hốc|surprised)\]", re.IGNORECASE), "surprised"),
+)
+
+
+def _load_output_render_meta(ws_dir: Path, safe_name: str) -> dict[str, Any]:
+    hist_p = ws_dir / "render_history.json"
+    if hist_p.is_file():
+        try:
+            hist = json.loads(hist_p.read_text(encoding="utf-8-sig"))
+            if isinstance(hist, dict) and isinstance(hist.get(safe_name), dict):
+                return dict(hist[safe_name])
+        except Exception:
+            pass
+    return {}
+
+
+def _promote_inline_emotion(raw_emotion: str, text: str) -> str:
+    emo = str(raw_emotion or "neutral").strip().lower() or "neutral"
+    for pat, target_emo in _INLINE_EMOTION_PROMOTE_RULES:
+        if pat.search(str(text or "")):
+            return target_emo
+    return emo
+
+
+def _build_output_voice_script_payload(p_root: Path, pid: str, safe_name: str) -> dict[str, Any]:
+    import voice_engine as _ve
+
+    ws_dir = p_root / "04_workspace"
+    meta = _load_output_render_meta(ws_dir, safe_name)
+    snap = _load_longform_render_snapshot(ws_dir, safe_name)
+    spec = dict(snap.get("spec") or {}) if isinstance(snap, dict) else {}
+    ch_doc = dict(snap.get("chapters") or {}) if isinstance(snap, dict) else {}
+    ch_list = ch_doc.get("chapters") if isinstance(ch_doc.get("chapters"), list) else []
+
+    nc = meta.get("narration_coverage") if isinstance(meta.get("narration_coverage"), dict) else (
+        spec.get("narration_coverage") if isinstance(spec.get("narration_coverage"), dict) else {}
+    )
+    line_records = nc.get("line_records") if isinstance(nc.get("line_records"), list) else []
+    missing_reasons = nc.get("missing_turn_reasons") if isinstance(nc.get("missing_turn_reasons"), list) else []
+
+    cast_raw = ch_doc.get("dialogue_cast") if isinstance(ch_doc.get("dialogue_cast"), dict) else {}
+    cast_map: dict[str, dict[str, str]] = {}
+    for code, default_key in (("A", "speaker_a_name"), ("B", "speaker_b_name")):
+        c_obj = cast_raw.get(code) if isinstance(cast_raw.get(code), dict) else {}
+        cast_map[code] = {
+            "name": str(c_obj.get("name") or meta.get(default_key) or spec.get(default_key) or f"Nhân vật {code}").strip(),
+            "emoji": str(c_obj.get("emoji") or ("🎙️" if code == "A" else "😏")),
+        }
+    guests = ch_doc.get("dialogue_guests") or meta.get("dialogue_guests") or spec.get("dialogue_guests") or []
+    for gi, code in enumerate(("C", "D")):
+        c_obj = cast_raw.get(code) if isinstance(cast_raw.get(code), dict) else {}
+        g_name = ""
+        if isinstance(guests, list) and gi < len(guests) and isinstance(guests[gi], dict):
+            g_name = str(guests[gi].get("name") or "").strip()
+        if c_obj.get("name") or g_name:
+            cast_map[code] = {
+                "name": str(c_obj.get("name") or g_name or f"Nhân vật {code}").strip(),
+                "emoji": str(c_obj.get("emoji") or "💬"),
+            }
+
+    lr_map: dict[tuple[int, int], dict[str, Any]] = {}
+    for r in line_records:
+        if isinstance(r, dict):
+            try:
+                lr_map[(int(r.get("chapter") or 0), int(r.get("line") or 0))] = r
+            except (TypeError, ValueError):
+                continue
+
+    miss_map: dict[tuple[int, int], dict[str, Any]] = {}
+    for mr in missing_reasons:
+        if isinstance(mr, dict):
+            try:
+                miss_map[(int(mr.get("chapter") or 0), int(mr.get("line") or 0))] = mr
+            except (TypeError, ValueError):
+                continue
+
+    gemini_dirs = getattr(_ve, "GEMINI_TTS_EMOTION_DIRECTIONS", {}) or {}
+    lines_out: list[dict[str, Any]] = []
+    chapters_out: list[dict[str, Any]] = []
+    inline_tag_counts: dict[str, int] = {}
+    emotion_counts: dict[str, int] = {}
+    tagged_count = 0
+    placed_count = 0
+    missing_count = 0
+    fallback_count = 0
+    seen_lr_keys: set[tuple[int, int]] = set()
+
+    def _enrich_row(
+        ch_idx: int,
+        line_no: int,
+        spk_code: str,
+        raw_text: str,
+        raw_emo: str,
+        raw_del: str,
+        lr: dict[str, Any] | None,
+        mr: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        nonlocal tagged_count, placed_count, missing_count, fallback_count
+        tags = [t.lower() for t in re.findall(r"\[[^\]]+\]", raw_text)]
+        eff_emo = str((lr or {}).get("effective_emotion") or "").strip().lower()
+        if not eff_emo:
+            eff_emo = _promote_inline_emotion(raw_emo or (lr or {}).get("emotion") or "neutral", raw_text)
+        else:
+            # Ensure even older logs missing promoted tags resolve cleanly
+            eff_emo = _promote_inline_emotion(eff_emo, raw_text)
+        eff_del = str((lr or {}).get("delivery") or raw_del or "normal").strip().lower()
+        req_eng = str((lr or {}).get("requested_engine") or "").strip()
+        act_eng = str((lr or {}).get("actual_engine") or "").strip()
+        act_vid = str((lr or {}).get("actual_voice_id") or "").strip()
+        fallback_lost = bool(
+            lr is not None
+            and req_eng in ("gemini_tts", "vieneu_preset", "vieneu_clone", "vietvoice_tts")
+            and act_eng == "edge_tts"
+        )
+        if fallback_lost:
+            tts_note = "⚠️ Fallback Edge-TTS (mất cảm xúc)"
+            fallback_count += 1
+        elif act_eng == "gemini_tts":
+            tts_note = str(gemini_dirs.get(eff_emo) or f"Gemini style: {eff_emo}")
+        elif act_eng in ("vieneu_preset", "vieneu_clone"):
+            tts_note = f"VieNeu giữ tag inline ({', '.join(tags)})" if tags else f"VieNeu prosody: {eff_emo}"
+        elif act_eng == "edge_tts":
+            tts_note = f"Edge-TTS prosody nhẹ: {eff_emo}"
+        elif act_eng:
+            tts_note = f"{act_eng}: {eff_emo}"
+        else:
+            tts_note = f"Cảm xúc: {eff_emo}"
+
+        if tags:
+            tagged_count += 1
+            for tg in tags:
+                inline_tag_counts[tg] = inline_tag_counts.get(tg, 0) + 1
+        emotion_counts[eff_emo] = emotion_counts.get(eff_emo, 0) + 1
+
+        status = "placed" if lr is not None else ("missing" if mr is not None else "unplaced")
+        if status == "placed":
+            placed_count += 1
+        else:
+            missing_count += 1
+
+        spk_norm = spk_code if spk_code in cast_map else (str((lr or {}).get("speaker") or "A").strip().upper() or "A")
+        spk_info = cast_map.get(spk_norm) or {"name": f"Nhân vật {spk_norm}", "emoji": "🎙️"}
+        start_sec = float(lr.get("start_sec") or 0.0) if lr is not None else None
+        dur_sec = float(lr.get("duration_sec") or 0.0) if lr is not None else None
+        return {
+            "chapter": ch_idx,
+            "line": line_no,
+            "speaker": spk_norm,
+            "speaker_name": spk_info["name"],
+            "speaker_emoji": spk_info["emoji"],
+            "status": status,
+            "missing_reason": str((mr or {}).get("reason") or ""),
+            "start_sec": round(start_sec, 2) if start_sec is not None else None,
+            "duration_sec": round(dur_sec, 2) if dur_sec is not None else None,
+            "raw_text": raw_text,
+            "inline_tags": tags,
+            "emotion": str(raw_emo or "neutral").strip().lower(),
+            "effective_emotion": eff_emo,
+            "delivery": eff_del,
+            "requested_engine": req_eng,
+            "actual_engine": act_eng,
+            "actual_voice_id": act_vid,
+            "fallback_lost_emotion": fallback_lost,
+            "tts_direction_note": tts_note,
+            "f0_hz": (lr or {}).get("f0_hz"),
+        }
+
+    # Include Chapter 0 teaser/hook if present in line_records
+    ch0_records = [(k, v) for k, v in sorted(lr_map.items()) if k[0] == 0]
+    if ch0_records:
+        ch0_lines = []
+        for (c_k, l_k), lr in ch0_records:
+            seen_lr_keys.add((c_k, l_k))
+            t_txt = str(lr.get("raw_text") or ch_doc.get("overview_hook") or "").strip()
+            row = _enrich_row(0, l_k, str(lr.get("speaker") or "A"), t_txt, str(lr.get("emotion") or "neutral"), str(lr.get("delivery") or "normal"), lr, None)
+            lines_out.append(row)
+            ch0_lines.append(row)
+        chapters_out.append({"index": 0, "title": "Mở đầu / Hook", "lines": ch0_lines})
+
+    # Match every scripted block in chapters.json
+    if ch_list:
+        for ci, ch in enumerate(ch_list):
+            if not isinstance(ch, dict):
+                continue
+            ch_idx = int(ch.get("index") or (ci + 1))
+            ch_title = str(ch.get("chapter_title") or ch.get("title") or f"Chương {ch_idx}")
+            blks = ch.get("narration_blocks") if isinstance(ch.get("narration_blocks"), list) else []
+            ch_rows: list[dict[str, Any]] = []
+            for bi, blk in enumerate(blks, start=1):
+                if not isinstance(blk, dict):
+                    continue
+                key = (ch_idx, bi)
+                lr = lr_map.get(key)
+                mr = miss_map.get(key)
+                if lr is not None:
+                    seen_lr_keys.add(key)
+                raw_txt = str(blk.get("text") or (lr or {}).get("raw_text") or "").strip()
+                row = _enrich_row(
+                    ch_idx,
+                    bi,
+                    str(blk.get("speaker") or (lr or {}).get("speaker") or "A").strip().upper(),
+                    raw_txt,
+                    str(blk.get("emotion") or (lr or {}).get("emotion") or "neutral"),
+                    str(blk.get("delivery") or (lr or {}).get("delivery") or "normal"),
+                    lr,
+                    mr,
+                )
+                lines_out.append(row)
+                ch_rows.append(row)
+            chapters_out.append({"index": ch_idx, "title": ch_title, "lines": ch_rows})
+
+    # Fallback: include any remaining line_records if snapshot chapters.json was missing
+    extra_by_ch: dict[int, list[dict[str, Any]]] = {}
+    for (c_k, l_k), lr in sorted(lr_map.items()):
+        if (c_k, l_k) in seen_lr_keys:
+            continue
+        row = _enrich_row(
+            c_k,
+            l_k,
+            str(lr.get("speaker") or "A").strip().upper(),
+            str(lr.get("raw_text") or "").strip(),
+            str(lr.get("emotion") or "neutral"),
+            str(lr.get("delivery") or "normal"),
+            lr,
+            None,
+        )
+        lines_out.append(row)
+        extra_by_ch.setdefault(c_k, []).append(row)
+    for c_k, rows in sorted(extra_by_ch.items()):
+        chapters_out.append({"index": c_k, "title": f"Chương {c_k}", "lines": rows})
+
+    total_scripted = len(lines_out)
+    export_lines: list[str] = []
+    for row in lines_out:
+        ts_lbl = f"{row['start_sec']:06.2f}s" if row["start_sec"] is not None else "BỎ QUA"
+        tg_lbl = f" {' '.join(row['inline_tags'])}" if row["inline_tags"] else ""
+        fb_lbl = " [FALLBACK_EDGE]" if row["fallback_lost_emotion"] else ""
+        export_lines.append(
+            f"[{ts_lbl}] [{row['speaker_name']} · {row['effective_emotion']}/{row['delivery']}{tg_lbl}{fb_lbl}] {row['raw_text']}"
+        )
+
+    return {
+        "ok": True,
+        "project_id": pid,
+        "name": safe_name,
+        "has_snapshot": snap is not None,
+        "summary": {
+            "total_scripted": total_scripted,
+            "placed_count": placed_count,
+            "missing_count": missing_count,
+            "tagged_count": tagged_count,
+            "tagged_pct": round((tagged_count * 100.0 / total_scripted), 1) if total_scripted else 0.0,
+            "inline_tag_counts": inline_tag_counts,
+            "emotion_counts": emotion_counts,
+            "fallback_count": fallback_count,
+        },
+        "cast": cast_map,
+        "chapters": chapters_out,
+        "lines": lines_out,
+        "plain_text_export": "\n".join(export_lines),
+    }
+
+
+def _load_raw_clips_catalog(p_root: Path, pid: str, used_counts: dict[str, int] | None = None) -> list[dict[str, Any]]:
+    import source_audio as sa
+
+    raw_dir = p_root / "02_video_tho"
+    if not raw_dir.is_dir():
+        return []
+    ws_dir = p_root / "04_workspace"
+    meta_cache: dict[str, Any] = {}
+    cache_p = ws_dir / "raw_meta_cache.json"
+    if cache_p.is_file():
+        try:
+            loaded = json.loads(cache_p.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                meta_cache = loaded
+        except Exception:
+            meta_cache = {}
+    try:
+        rules = sa.clip_rules(p_root)
+    except Exception:
+        rules = {}
+
+    exts = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"}
+    out: list[dict[str, Any]] = []
+    for fp in sorted(raw_dir.iterdir()):
+        if not fp.is_file() or fp.suffix.lower() not in exts:
+            continue
+        try:
+            rule = sa.rule_for(rules, fp) if rules else {}
+            if isinstance(rule, dict) and rule.get("exclude"):
+                continue
+        except Exception:
+            pass
+        try:
+            st = fp.stat()
+        except OSError:
+            continue
+        cache_key = f"{fp.name}|{st.st_size}|{int(st.st_mtime)}"
+        cm = meta_cache.get(cache_key) if isinstance(meta_cache.get(cache_key), dict) else {}
+        if not cm:
+            # Fallback lookup by filename prefix in raw_meta_cache
+            prefix = f"{fp.name}|"
+            for mk, mv in meta_cache.items():
+                if mk.startswith(prefix) and isinstance(mv, dict):
+                    cm = mv
+                    break
+        dur_c = float(cm.get("duration_sec") or 0.0)
+        rel_p = f"02_video_tho/{fp.name}"
+        mid_ss = round(max(0.0, dur_c * 0.35), 1) if dur_c > 0 else 0.5
+        out.append({
+            "name": fp.name,
+            "rel_path": rel_p,
+            "abs_path": str(fp.resolve()),
+            "duration_sec": round(dur_c, 2),
+            "width": int(cm.get("width") or 0),
+            "height": int(cm.get("height") or 0),
+            "used_count": int((used_counts or {}).get(fp.name, 0)),
+            "thumb_url": (
+                f"/api/files/raw-thumb?project_id={requests.utils.quote(pid, safe='')}"
+                f"&rel_path={requests.utils.quote(rel_p, safe='')}&seek_sec={mid_ss:.1f}"
+            ),
+        })
+    return out
+
+
+@app.get("/api/outputs/voice-script")
+def api_get_output_voice_script(project_id: str = Query(...), name: str = Query(...)):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    safe_name = Path(str(name or "")).name
+    if not pid or not safe_name:
+        raise HTTPException(status_code=400, detail="Thiếu project_id hoặc name.")
+    p_root = get_project_root(pid).resolve()
+    mp4_fp = (p_root / "05_output" / safe_name).resolve()
+    if not mp4_fp.is_relative_to((p_root / "05_output").resolve()) or not mp4_fp.is_file():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy video `{safe_name}`.")
+    return _build_output_voice_script_payload(p_root, pid, safe_name)
+
+
+@app.get("/api/outputs/segments")
+def api_get_output_segments(project_id: str = Query(...), name: str = Query(...)):
+    pid = str(project_id or "").strip() or ACTIVE_PROJECT_ID
+    safe_name = Path(str(name or "")).name
+    if not pid or not safe_name:
+        raise HTTPException(status_code=400, detail="Thiếu project_id hoặc name.")
+    p_root = get_project_root(pid).resolve()
+    mp4_fp = (p_root / "05_output" / safe_name).resolve()
+    if not mp4_fp.is_relative_to((p_root / "05_output").resolve()) or not mp4_fp.is_file():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy video `{safe_name}`.")
+
+    ws_dir = p_root / "04_workspace"
+    meta = _load_output_render_meta(ws_dir, safe_name)
+    snap = _load_longform_render_snapshot(ws_dir, safe_name)
+    if snap is None or not isinstance(snap.get("plan"), dict):
+        return {
+            "ok": True,
+            "project_id": pid,
+            "name": safe_name,
+            "has_snapshot": False,
+            "has_base_video": False,
+            "total_duration_sec": float(meta.get("duration_sec") or 0.0),
+            "aspect_ratio": str(meta.get("aspect_ratio") or "16:9"),
+            "segments": [],
+            "raw_clips": _load_raw_clips_catalog(p_root, pid),
+        }
+
+    plan = snap["plan"]
+    spec = dict(snap.get("spec") or {})
+    segs = plan.get("segments") if isinstance(plan.get("segments"), list) else []
+    voice_data = _build_output_voice_script_payload(p_root, pid, safe_name)
+    placed_lines = [ln for ln in (voice_data.get("lines") or []) if ln.get("status") == "placed" and ln.get("start_sec") is not None]
+    ae_events = meta.get("ae_overlay_events") or spec.get("ae_overlay_events") or []
+    if not isinstance(ae_events, list):
+        ae_events = []
+
+    used_counts: dict[str, int] = {}
+    for seg in segs:
+        if isinstance(seg, dict):
+            sn = str(seg.get("source") or "").strip()
+            if sn:
+                used_counts[sn] = used_counts.get(sn, 0) + 1
+
+    segments_out: list[dict[str, Any]] = []
+    for idx, seg in enumerate(segs, start=1):
+        if not isinstance(seg, dict):
+            continue
+        tl_st = float(seg.get("timeline_start") or 0.0)
+        tl_en = float(seg.get("timeline_end") or (tl_st + float(seg.get("duration") or 0.0)))
+        dur = float(seg.get("duration") or max(0.0, tl_en - tl_st))
+        src_name = str(seg.get("source") or Path(str(seg.get("abs_path") or "")).name).strip()
+        src_st = float(seg.get("start") or 0.0)
+        src_en = float(seg.get("end") or (src_st + dur))
+        mid_ss = round(max(0.0, src_st + dur * 0.5), 1)
+        rel_p = f"02_video_tho/{src_name}"
+
+        ov_lines: list[dict[str, Any]] = []
+        for ln in placed_lines:
+            l_st = float(ln["start_sec"])
+            l_en = l_st + float(ln.get("duration_sec") or 0.0)
+            if l_en > tl_st + 0.05 and l_st < tl_en - 0.05:
+                ov_lines.append({
+                    "speaker": ln["speaker"],
+                    "speaker_name": ln["speaker_name"],
+                    "effective_emotion": ln["effective_emotion"],
+                    "raw_text": ln["raw_text"],
+                    "inline_tags": ln["inline_tags"],
+                })
+
+        ae_warns: list[str] = []
+        for ev in ae_events:
+            if not isinstance(ev, dict):
+                continue
+            ek = str(ev.get("kind") or "").lower()
+            if not any(tag in ek for tag in ("popout", "magazine", "freeze", "spotlight")):
+                continue
+            e_st = float(ev.get("start_sec") or 0.0)
+            e_en = float(ev.get("end_sec") or ev.get("mid_sec") or (e_st + 2.0))
+            if e_en > tl_st + 0.05 and e_st < tl_en - 0.05:
+                ae_warns.append(str(ev.get("kind") or "ae_overlay"))
+
+        segments_out.append({
+            "index": idx,
+            "chapter_index": int(seg.get("chapter_index") or 0),
+            "source": src_name,
+            "rel_path": rel_p,
+            "start_sec": round(src_st, 2),
+            "end_sec": round(src_en, 2),
+            "duration_sec": round(dur, 2),
+            "clip_duration_sec": round(float(seg.get("clip_duration_sec") or 0.0), 2),
+            "timeline_start": round(tl_st, 2),
+            "timeline_end": round(tl_en, 2),
+            "has_speech": bool(seg.get("has_speech")) and not bool(seg.get("mute_audio")),
+            "is_overview": bool(seg.get("is_overview")),
+            "is_climax_hook": bool(seg.get("is_climax_hook")),
+            "user_swapped": bool(seg.get("user_swapped")),
+            "overlapping_lines": ov_lines,
+            "ae_overlay_warning": ", ".join(dict.fromkeys(ae_warns)),
+            "thumb_url": (
+                f"/api/files/raw-thumb?project_id={requests.utils.quote(pid, safe='')}"
+                f"&rel_path={requests.utils.quote(rel_p, safe='')}&seek_sec={mid_ss:.1f}"
+            ),
+        })
+
+    total_dur = float(plan.get("target_duration_sec") or (segments_out[-1]["timeline_end"] if segments_out else 0.0))
+    return {
+        "ok": True,
+        "project_id": pid,
+        "name": safe_name,
+        "has_snapshot": True,
+        "has_base_video": bool(snap.get("base_video") and Path(snap["base_video"]).is_file()),
+        "total_duration_sec": round(total_dur, 2),
+        "aspect_ratio": str(spec.get("aspect_ratio") or plan.get("aspect_ratio") or "16:9"),
+        "segments": segments_out,
+        "raw_clips": _load_raw_clips_catalog(p_root, pid, used_counts=used_counts),
+    }
+
+
 @app.get("/api/outputs/tweak-info")
 def api_get_output_tweak_info(project_id: str = Query(...), output_name: str = Query(...)):
     import voice_engine as _ve
@@ -20252,6 +20729,186 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
         eff_voice_wav = snap.get("voice_wav") if snap else None
         eff_srt_path = snap.get("srt_path") if snap else None
         ch_script = dict(snap.get("chapters") or {}) if snap else {}
+    elif tweak_mode == "swap_segments":
+        if not snap or not isinstance(snap.get("plan"), dict):
+            raise HTTPException(status_code=400, detail="Video này chưa có snapshot plan.json để đổi cảnh nhanh.")
+        rb_base = snap.get("base_video")
+        if not rb_base or not Path(rb_base).is_file():
+            raise HTTPException(status_code=400, detail="Video này không còn base_video.mp4 trong snapshot (hệ thống chỉ giữ 3 bản mới nhất).")
+        raw_edits = payload.get("edits")
+        if not isinstance(raw_edits, list) or not raw_edits:
+            raise HTTPException(status_code=400, detail="Chưa có cảnh nào được chọn đổi hoặc xóa.")
+
+        raw_catalog = _load_raw_clips_catalog(p_root, pid)
+        dur_by_name = {c["name"]: float(c.get("duration_sec") or 0.0) for c in raw_catalog}
+        resolved_edits: list[dict[str, Any]] = []
+        for ed in raw_edits:
+            if not isinstance(ed, dict):
+                continue
+            action = str(ed.get("action") or "").strip().lower()
+            try:
+                seg_idx = int(ed.get("segment_index") or 0)
+            except (TypeError, ValueError):
+                continue
+            if seg_idx < 1:
+                continue
+            if action == "swap":
+                rel_in = str(ed.get("rel_path") or ed.get("source") or "").strip()
+                target_fp, clean_rel = _resolve_project_raw_file(p_root, rel_in)
+                clip_dur = float(ed.get("clip_duration_sec") or dur_by_name.get(target_fp.name) or 0.0)
+                if clip_dur <= 0.1:
+                    try:
+                        clip_dur = float(_lf.probe_duration(ffprobe_bin, target_fp) or 0.0)
+                    except Exception:
+                        clip_dur = 0.0
+                resolved_edits.append({
+                    "segment_index": seg_idx,
+                    "action": "swap",
+                    "abs_path": str(target_fp.resolve()),
+                    "source": target_fp.name,
+                    "start_sec": float(ed.get("start_sec") or 0.0),
+                    "clip_duration_sec": clip_dur,
+                })
+            elif action == "delete_fill":
+                resolved_edits.append({"segment_index": seg_idx, "action": "delete_fill"})
+
+        if not resolved_edits:
+            raise HTTPException(status_code=400, detail="Danh sách sửa cảnh không hợp lệ.")
+
+        patched_plan, patch_indices, applied_log = _lf.apply_plan_segment_edits(snap["plan"], resolved_edits, raw_catalog)
+        if not patch_indices:
+            raise HTTPException(status_code=400, detail="Không áp dụng được thay đổi nào lên danh sách cảnh.")
+
+        ch_sc_sw = dict(snap.get("chapters") or {})
+        vd_sw = ch_sc_sw.get("visual_direction") if isinstance(ch_sc_sw.get("visual_direction"), dict) else {}
+        cur_ar_sw = str(spec.get("aspect_ratio") or patched_plan.get("aspect_ratio") or "16:9")
+        bgm_name_sw = str(spec.get("bgm_track") or "").strip()
+        bgm_fp_sw = _resolve_output_bgm(snap, bgm_name_sw)
+        old_ins_sw = spec.get("insert_cfg") if isinstance(spec.get("insert_cfg"), dict) else {}
+        op_fp_sw = _ic.resolve_insert_clip(str(old_ins_sw.get("opening_clip") or "")) if old_ins_sw.get("opening_clip") else None
+        en_fp_sw = _ic.resolve_insert_clip(str(old_ins_sw.get("ending_clip") or "")) if old_ins_sw.get("ending_clip") else None
+        tr_fp_sw = _ic.resolve_insert_clip(str(old_ins_sw.get("transition_default") or "")) if old_ins_sw.get("transition_default") else None
+        tr_ov_sw = old_ins_sw.get("transition_overrides") if isinstance(old_ins_sw.get("transition_overrides"), dict) else {}
+        has_ins_sw = bool(op_fp_sw or en_fp_sw or tr_fp_sw or any(str(v or "").strip() not in ("", "__none__") for v in tr_ov_sw.values()))
+
+        # Save new base_video safely without overwriting the input file being read
+        final_target_name = src_mp4.name if overwrite_orig else dst_mp4.name
+        new_base_save_p = _snapshot_dir_for_output(ws_dir, final_target_name) / (
+            f".tmp_base_{revision}.mp4" if overwrite_orig else "base_video.mp4"
+        )
+        ov_dir_sw = ws_dir / f"_tweak_swap_ov_{revision}"
+        clean_sw = (ws_dir / f".tmp_clean_sw_{revision}.mp4") if has_ins_sw else None
+        swap_dir_stats: dict[str, Any] = {}
+        try:
+            ov_dir_sw.mkdir(parents=True, exist_ok=True)
+            speaker_cues_sw = spec.get("audio_cues") if isinstance(spec.get("audio_cues"), dict) else {}
+            speaker_style_sw = str(spec.get("speaker_badge_style") or "arrow_handdrawn")
+            if spec.get("mute_voice") and speaker_style_sw in _lf.TURN_BASED_SPEAKER_BADGE_STYLES:
+                speaker_cues_sw = {}
+            rebuilt_overlays_sw = _lf.render_vlog_remotion_overlays(
+                plan=patched_plan,
+                chapter_script=ch_sc_sw,
+                out_dir=ov_dir_sw,
+                aspect_ratio=cur_ar_sw,
+                channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
+                sticker_density=str(spec.get("sticker_density") or "normal"),
+                sticker_style=str(spec.get("sticker_style") or "pill_minimal"),
+                sticker_reactions=str(spec.get("sticker_reactions") or "off"),
+                reaction_sticker_files=spec.get("reaction_sticker_files") if isinstance(spec.get("reaction_sticker_files"), list) else None,
+                raw_speech_pops=str(spec.get("raw_speech_pops") or "auto"),
+                clip_audio_mode=str(spec.get("clip_audio_mode") or "auto_duck"),
+                director_cues=speaker_cues_sw.get("director_cues"),
+                director_stats=swap_dir_stats,
+                speaker_a_sticker=str(spec.get("speaker_a_sticker") or ""),
+                speaker_b_sticker=str(spec.get("speaker_b_sticker") or ""),
+                disclaimer_text=str(spec.get("disclaimer_text") or ""),
+                skip_intro_overlay=bool(old_ins_sw.get("title_on_opening", False) and op_fp_sw is not None),
+                series_badge=str(spec.get("series_badge") or ""),
+                speaker_windows=speaker_cues_sw.get("speaker_windows"),
+                caption_sentences=speaker_cues_sw.get("caption_sentences"),
+                speaker_badge_style=speaker_style_sw,
+                project_root=p_root,
+                face_privacy_cfg=spec.get("face_privacy_cfg"),
+                cancel_event=PIPELINE_CANCEL_EVENT,
+            )
+            _lf.render_longform_ffmpeg_vlog(
+                plan=patched_plan,
+                voice_wav=(None if spec.get("mute_voice") else snap.get("voice_wav")),
+                srt_path=(None if (spec.get("hide_subtitles") or spec.get("mute_voice")) else snap.get("srt_path")),
+                bgm_path=(bgm_fp_sw if bgm_fp_sw and bgm_fp_sw.exists() else None),
+                output_mp4=(clean_sw if clean_sw is not None else dst_mp4),
+                overlays=rebuilt_overlays_sw,
+                bgm_volume=float(spec.get("bgm_volume") if spec.get("bgm_volume") is not None else 0.13),
+                subtitle_style=str(spec.get("subtitle_style") or "editorial_clean"),
+                accent_color=str(vd_sw.get("accent_color") or "#F59E0B"),
+                secondary_accent_color=str(vd_sw.get("secondary_accent_color") or ""),
+                color_preset=str(spec.get("color_preset") or "natural"),
+                content_vibe=str(spec.get("content_vibe") or "outdoor_picnic"),
+                enable_motion_zoom=bool(spec.get("enable_motion_zoom", False)),
+                disable_vibe_filter=bool(spec.get("disable_vibe_filter", False)),
+                face_privacy_cfg=spec.get("face_privacy_cfg"),
+                project_root=p_root,
+                subtitle_lang=str(spec.get("subtitle_lang") or "vi"),
+                audio_cues=(None if spec.get("mute_voice") else spec.get("audio_cues")),
+                speaker_badge_style=speaker_style_sw,
+                pacing_preset=str(spec.get("pacing_preset") or "auto"),
+                keep_clip_audio=bool(spec.get("keep_clip_audio", False)),
+                clip_audio_mode=str(spec.get("clip_audio_mode") or ("auto_duck" if spec.get("keep_clip_audio") else "off")),
+                series_badge=str(spec.get("series_badge") or ""),
+                save_base_video_path=new_base_save_p,
+                reuse_base_video_path=Path(rb_base),
+                patch_segment_indices=patch_indices,
+                cancel_event=PIPELINE_CANCEL_EVENT,
+            )
+            if has_ins_sw and clean_sw is not None:
+                main_clean_save_p = clean_sw
+                opening_title_webm_sw: Path | None = None
+                if bool(old_ins_sw.get("title_on_opening", True)) and op_fp_sw is not None and ch_sc_sw:
+                    op_meta_sw = _ic.probe_video_info(ffprobe_bin, op_fp_sw)
+                    op_dur_sw = float(op_meta_sw.get("duration_sec") or 4.5)
+                    opening_title_webm_sw = _lf.render_opening_title_overlay(
+                        title=str(spec.get("title") or ch_sc_sw.get("video_title") or "CHUYẾN ĐI ĐÁNG NHỚ"),
+                        subtitle=str(ch_sc_sw.get("video_subtitle") or ""),
+                        channel_name=str(spec.get("channel_name") or "VLOG JOURNAL"),
+                        disclaimer_text=str(spec.get("disclaimer_text") or ""),
+                        accent_color=str(vd_sw.get("accent_color") or "#F59E0B"),
+                        title_style=str(vd_sw.get("title_style") or "cinematic_glass"),
+                        aspect_ratio=cur_ar_sw,
+                        duration_sec=min(op_dur_sw, 5.0),
+                        out_webm=ws_dir / f"_tweak_open_title_{revision}.webm",
+                        cancel_event=PIPELINE_CANCEL_EVENT,
+                    )
+                _ic.apply_insert_clips_xfade(
+                    main_mp4=clean_sw,
+                    output_mp4=dst_mp4,
+                    chapter_breaks=_ic.extract_chapter_breaks(patched_plan),
+                    opening_mp4=op_fp_sw,
+                    transition_default_mp4=tr_fp_sw,
+                    transition_overrides=tr_ov_sw,
+                    ending_mp4=en_fp_sw,
+                    xfade_style=str(old_ins_sw.get("xfade_style") or "fade"),
+                    xfade_dur=float(old_ins_sw.get("xfade_dur") or 0.5),
+                    title_overlay_webm=opening_title_webm_sw,
+                    bgm_path=(bgm_fp_sw if bgm_fp_sw and bgm_fp_sw.exists() else None),
+                    ffmpeg_bin=ffmpeg_bin,
+                    ffprobe_bin=ffprobe_bin,
+                )
+        finally:
+            shutil.rmtree(ov_dir_sw, ignore_errors=True)
+
+        if overwrite_orig and new_base_save_p.exists():
+            os.replace(new_base_save_p, _snapshot_dir_for_output(ws_dir, src_mp4.name) / "base_video.mp4")
+
+        old_meta_sw = _load_output_render_meta(ws_dir, out_name)
+        new_spec = {
+            **spec,
+            "ae_overlay_events": swap_dir_stats.get("ae_overlay_events") or old_meta_sw.get("ae_overlay_events") or [],
+            "swapped_segments_log": applied_log,
+        }
+        snap = {**snap, "plan": patched_plan}
+        eff_voice_wav = snap.get("voice_wav")
+        eff_srt_path = snap.get("srt_path")
+        ch_script = ch_sc_sw
     else:
         raise HTTPException(status_code=400, detail=f"Chế độ tinh chỉnh không hợp lệ: {tweak_mode}")
 
@@ -20276,24 +20933,35 @@ def _execute_quick_tweak_output(payload: dict[str, Any]) -> dict[str, Any]:
     if main_clean_save_p and main_clean_save_p.name.startswith(".tmp_clean_") and main_clean_save_p.exists():
         main_clean_save_p.unlink(missing_ok=True)
 
-    meta = _attach_output_assets(
-        p_root,
-        final_mp4,
-        {
-            "mode": "long_vlog_tweak",
-            "has_render_snapshot": bool(saved_output_snapshot),
-            "pipeline_category": "long_vlog",
-            "tweak_mode": tweak_mode,
-            "source_output": out_name,
-            "aspect_ratio": str(new_spec.get("aspect_ratio") or "16:9"),
-            "voice_preset": str(new_spec.get("voice_preset") or ""),
-            "secondary_voice_preset": str(new_spec.get("secondary_voice_preset") or ""),
-            "dual_voice_mode": str(new_spec.get("dual_voice_mode") or ""),
-            "bgm_track": str(new_spec.get("bgm_track") or ""),
-            "bgm_volume": new_spec.get("bgm_volume"),
-            "title": str(new_spec.get("title") or ""),
-        },
-    )
+    _src_hist_meta = _load_output_render_meta(ws_dir, out_name)
+    _meta_payload: dict[str, Any] = {
+        "mode": "long_vlog_tweak",
+        "has_render_snapshot": bool(saved_output_snapshot),
+        "pipeline_category": "long_vlog",
+        "tweak_mode": tweak_mode,
+        "source_output": out_name,
+        "aspect_ratio": str(new_spec.get("aspect_ratio") or "16:9"),
+        "voice_preset": str(new_spec.get("voice_preset") or ""),
+        "secondary_voice_preset": str(new_spec.get("secondary_voice_preset") or ""),
+        "dual_voice_mode": str(new_spec.get("dual_voice_mode") or ""),
+        "bgm_track": str(new_spec.get("bgm_track") or ""),
+        "bgm_volume": new_spec.get("bgm_volume"),
+        "title": str(new_spec.get("title") or ""),
+    }
+    if tweak_mode == "swap_segments":
+        for _pk in (
+            "narration_coverage", "narration_alignment", "voice_engine_counts",
+            "speaker_a_name", "speaker_b_name", "dialogue_guests", "dialogue_cast_balance",
+            "content_vibe", "pacing_preset", "quality", "engine", "qa_gate_mode",
+            "subtitle_style", "subtitle_lang", "color_preset", "face_blur_enabled",
+            "face_blur_mode", "face_blur_style", "plate_blur_enabled", "social_title",
+            "social_description", "keep_clip_audio", "clip_audio_mode",
+        ):
+            if _pk in _src_hist_meta and _src_hist_meta[_pk] is not None:
+                _meta_payload[_pk] = _src_hist_meta[_pk]
+        _meta_payload["ae_overlay_events"] = new_spec.get("ae_overlay_events") or _src_hist_meta.get("ae_overlay_events") or []
+        _meta_payload["swapped_segments_log"] = new_spec.get("swapped_segments_log") or []
+    meta = _attach_output_assets(p_root, final_mp4, _meta_payload)
     return {"ok": True, "output_name": final_mp4.name, "meta": meta}
 
 

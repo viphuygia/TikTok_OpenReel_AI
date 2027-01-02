@@ -1700,6 +1700,13 @@
                   </summary>
                   <input id="auto-dialogue-persona" type="text" oninput="syncDialoguePersonaPreview()" placeholder="VD: Vy (bà) &amp; Huy (ông)... (để trống = AI tự phối theo Vibe)" class="mt-2 w-full min-h-11 sm:min-h-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500" />
                 </details>
+                <details id="details-phonetic-overrides" class="group mt-2 pt-2 border-t border-zinc-800/70">
+                  <summary class="cursor-pointer flex items-center justify-between gap-2 text-[11px] text-zinc-300 hover:text-zinc-100 select-none">
+                    <span>🗣️ Phiên âm cách đọc riêng (riêng project)</span>
+                    <span class="text-[10px] text-zinc-500">Giữ chữ đẹp trên phụ đề</span>
+                  </summary>
+                  <textarea id="auto-phonetic-overrides" rows="2" placeholder="Mỗi dòng: Từ gốc = Cách đọc AI&#10;VD: OPSWAT = Óp-goát" class="mt-2 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-1.5 text-base sm:text-xs text-zinc-100 placeholder-zinc-500 mono"></textarea>
+                </details>
               </div>
             </div>
           </div>
@@ -2765,6 +2772,111 @@
     </div>
   </div>
 
+  <!-- Unified Output Studio Modal (Voice Emotion Review + Surgical Scene Swap) -->
+  <div id="output-studio-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-2 sm:p-4">
+    <div class="w-full max-w-5xl max-h-[calc(100dvh-1rem)] flex flex-col rounded-2xl border border-studio-border bg-studio-panel shadow-2xl overflow-hidden">
+      <div class="px-4 sm:px-5 py-3 border-b border-zinc-800 flex items-center justify-between gap-2 bg-studio-card shrink-0">
+        <div class="min-w-0">
+          <h3 class="text-sm sm:text-base font-semibold text-white truncate">🎬 Studio Review &amp; Sửa Cảnh Nhanh</h3>
+          <p id="os-filename" class="text-[11px] text-zinc-400 mono truncate">—</p>
+        </div>
+        <button type="button" onclick="closeOutputStudioModal()" class="min-h-11 sm:min-h-0 shrink-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200">Đóng</button>
+      </div>
+
+      <!-- Sticky Preview + Tab Switcher -->
+      <div class="px-4 sm:px-5 pt-3 pb-2.5 border-b border-zinc-800 bg-zinc-950/70 space-y-2.5 shrink-0">
+        <video id="os-video-preview" controls playsinline preload="metadata" class="w-full max-h-44 sm:max-h-56 bg-black rounded-xl border border-zinc-800"></video>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="os-tab-btn-voice" onclick="switchOutputStudioTab('voice')" class="min-h-10 sm:min-h-0 flex-1 sm:flex-none px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition">
+            🎙️ Giọng đọc &amp; Cảm xúc
+          </button>
+          <button type="button" id="os-tab-btn-scenes" onclick="switchOutputStudioTab('scenes')" class="min-h-10 sm:min-h-0 flex-1 sm:flex-none px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition inline-flex items-center justify-center gap-1.5">
+            <span>✂️ Đổi / Xóa cảnh (Giữ 100% giọng)</span>
+            <span id="os-pending-badge" class="hidden px-1.5 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[10px] mono">0</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable Content -->
+      <div class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3.5 space-y-3 text-xs">
+        <div id="os-status-banner" class="hidden rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 text-zinc-300"></div>
+
+        <!-- Tab 1: Voice Emotion Text Review -->
+        <div id="os-panel-voice" class="space-y-3">
+          <div id="os-voice-summary" class="flex flex-wrap gap-1.5"></div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-os-vf="all" onclick="setOutputStudioVoiceFilter('all')" class="os-vf-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-emerald-500/50 bg-emerald-500/15 text-emerald-200">Tất cả</button>
+              <button type="button" data-os-vf="tagged" onclick="setOutputStudioVoiceFilter('tagged')" class="os-vf-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-zinc-700 bg-zinc-900 text-zinc-300">Chỉ có cảm xúc</button>
+              <button type="button" data-os-vf="missing" onclick="setOutputStudioVoiceFilter('missing')" class="os-vf-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-zinc-700 bg-zinc-900 text-zinc-300">Bị bỏ qua</button>
+              <select id="os-voice-speaker-filter" onchange="renderOutputStudioVoiceList()" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-base sm:text-[11px] text-zinc-200">
+                <option value="all">Tất cả nhân vật</option>
+              </select>
+            </div>
+            <button type="button" onclick="copyOutputStudioVoiceScript()" class="min-h-9 sm:min-h-0 px-3 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/40 text-[11px] font-semibold text-cyan-200">📋 Copy kịch bản text</button>
+          </div>
+          <div id="os-voice-list" class="space-y-3"></div>
+        </div>
+
+        <!-- Tab 2: Surgical Scene Swap / Delete -->
+        <div id="os-panel-scenes" class="hidden space-y-3">
+          <div class="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-2 text-[11px] text-emerald-200">
+            🔒 <b>Khóa trục thời gian (Time-Locked Swap):</b> Giữ nguyên 100% giọng đọc, cảm xúc, phụ đề &amp; BGM · <b>0 RPD</b> · chỉ cắt lại đúng cảnh bạn đổi hoặc xóa tự lấp.
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="os-sf-all" onclick="setOutputStudioSceneFilter('all')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-emerald-500/50 bg-emerald-500/15 text-emerald-200">Tất cả cảnh</button>
+              <button type="button" id="os-sf-edited" onclick="setOutputStudioSceneFilter('edited')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-zinc-700 bg-zinc-900 text-zinc-300">Chỉ cảnh đã sửa</button>
+            </div>
+            <button type="button" onclick="clearAllOutputStudioEdits()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300">↩️ Bỏ hết thay đổi</button>
+          </div>
+
+          <!-- Inline Clip Picker Drawer -->
+          <div id="os-clip-picker" class="hidden rounded-2xl border border-cyan-500/40 bg-zinc-950 p-3.5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs font-semibold text-cyan-200">🔄 Chọn clip thay cho <span id="os-picker-target-label" class="mono text-white">Cảnh #—</span></div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="pickRandomCleanSceneForTarget()" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-[11px] font-semibold text-amber-200">🎲 Chọn nhanh cảnh sạch ít dùng</button>
+                <button type="button" onclick="closeOutputStudioClipPicker()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200">Đóng chọn clip</button>
+              </div>
+            </div>
+            <div id="os-picker-selected-box" class="hidden rounded-xl border border-zinc-800 bg-studio-card p-2.5 flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+              <img id="os-picker-preview-img" src="" alt="Preview clip thay" class="w-32 aspect-video object-cover rounded-lg bg-black border border-zinc-700 shrink-0" />
+              <div class="flex-1 min-w-0 space-y-1.5 w-full">
+                <div id="os-picker-sel-name" class="font-semibold text-white truncate">—</div>
+                <div class="flex flex-wrap items-center gap-2 text-[11px] text-zinc-300">
+                  <label for="os-picker-start-num">Bắt đầu tại (giây):</label>
+                  <input id="os-picker-start-num" type="number" step="0.1" min="0" value="0" oninput="syncOutputStudioPickerStart(this.value)" class="w-20 rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-base sm:text-xs text-white mono" />
+                  <span id="os-picker-max-label" class="text-zinc-500 mono">/ 0s</span>
+                </div>
+                <input id="os-picker-start-range" type="range" step="0.1" min="0" max="10" value="0" oninput="syncOutputStudioPickerStart(this.value)" class="w-full accent-cyan-400" />
+              </div>
+              <button type="button" onclick="confirmOutputStudioSwap()" class="min-h-10 sm:min-h-0 shrink-0 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">✅ Xác nhận đổi cảnh</button>
+            </div>
+            <div id="os-picker-clips-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-60 overflow-y-auto pr-1"></div>
+          </div>
+
+          <div id="os-scenes-list" class="space-y-2.5"></div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="px-4 sm:px-5 py-3 border-t border-zinc-800 bg-studio-card flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-3 text-[11px]">
+          <span id="os-footer-summary" class="text-zinc-300">Chưa có cảnh nào được sửa.</span>
+          <label class="inline-flex items-center gap-1.5 text-zinc-400 cursor-pointer">
+            <input id="os-overwrite-orig" type="checkbox" class="rounded bg-zinc-800 border-zinc-600 text-amber-500" />
+            <span>Ghi đè bản gốc</span>
+          </label>
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" onclick="closeOutputStudioModal()" class="min-h-11 sm:min-h-0 px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200">Đóng</button>
+          <button type="button" id="btn-os-apply-swaps" onclick="applyOutputStudioSwaps()" disabled class="min-h-11 sm:min-h-0 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white">⚡ Xuất nhanh (Giữ 100% giọng · 0 RPD)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Global Banned Words Modal -->
   <div id="banned-words-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
     <div class="w-full max-w-2xl rounded-2xl border border-rose-500/40 bg-studio-card shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
@@ -3030,48 +3142,55 @@
     </div>
 
     <!-- Navigation Tabs (1 slim scrollable row on phone & tablet) -->
-    <div class="max-w-[1600px] w-full mx-auto px-3 sm:px-4 pb-2 flex gap-1 lg:gap-1.5 mobile-scroll-row">
+    <div class="max-w-[1600px] w-full mx-auto px-3 sm:px-4 pb-2 flex items-center gap-1 lg:gap-1.5 mobile-scroll-row">
       <button data-tab="tab1" onclick="switchTab('tab1')" class="tab-btn active px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
-        1. Nguyên Liệu <span id="cnt-tab1" class="ml-0.5 text-[11px] opacity-75"></span>
-      </button>
-      <button data-tab="tab4" onclick="switchTab('tab4')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
-        <span>2. Kịch Bản AI</span>
-        <span id="tab-prog-tab4" class="hidden text-[10px] px-1.5 py-0.5 rounded-full font-semibold"></span>
-      </button>
-      <button data-tab="tab5" onclick="switchTab('tab5')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
-        <span>3. Xuất Video Auto</span>
-        <span id="tab-prog-tab5" class="hidden text-[10px] px-1.5 py-0.5 rounded-full font-semibold"></span>
+        📁 Nguyên Liệu <span id="cnt-tab1" class="ml-0.5 text-[11px] opacity-75"></span>
       </button>
       <button data-tab="tab6" onclick="switchTab('tab6')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
-        <span>4. 🎬 Kho Video Output</span>
+        <span>🎬 Kho Video</span>
         <span id="cnt-tab6" class="text-[11px] opacity-80"></span>
       </button>
       <button data-tab="tab7" onclick="switchTab('tab7')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-emerald-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
-        <span>📸 Tách Ảnh Đẹp</span>
+        <span>📸 Tách Ảnh</span>
         <span id="cnt-tab7" class="text-[11px] opacity-80"></span>
-      </button>
-      <button data-tab="tab3" onclick="switchTab('tab3')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
-        <span>⚙️ Style DNA</span>
-        <span id="tab-prog-tab3" class="hidden text-[10px] px-1.5 py-0.5 rounded-full font-semibold"></span>
       </button>
       <button data-tab="tab2" onclick="switchTab('tab2')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
         🎙️ Giọng Mẫu
       </button>
-      <button data-tab="tab9" onclick="switchTab('tab9')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-cyan-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
-        <span>🎞️ Kho Clip Chèn</span>
-        <span id="cnt-tab9" class="text-[11px] opacity-80"></span>
-      </button>
       <button data-tab="tab11" onclick="switchTab('tab11')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-pink-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
-        <span>🎭 Kho Sticker</span>
+        <span>🎭 Sticker</span>
         <span id="cnt-tab11" class="text-[11px] opacity-80"></span>
+      </button>
+      <button data-tab="tab9" onclick="switchTab('tab9')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-cyan-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
+        <span>🎞️ Clip Chèn</span>
+        <span id="cnt-tab9" class="text-[11px] opacity-80"></span>
       </button>
       <button data-tab="tab10" onclick="switchTab('tab10')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-amber-200 hover:bg-zinc-800 transition inline-flex items-center gap-1 whitespace-nowrap">
         <span>📜 Nhật ký</span>
         <span id="cnt-tab10" class="text-[11px] opacity-80"></span>
       </button>
       <button data-tab="tab8" onclick="switchTab('tab8')" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-300 hover:bg-zinc-800 transition whitespace-nowrap">
-        📁 Quản lý Project
+        📁 Project
       </button>
+      <div class="relative shrink-0">
+        <button type="button" id="btn-nav-more" onclick="toggleNavMoreMenu(event)" class="tab-btn px-2.5 xl:px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition whitespace-nowrap inline-flex items-center gap-1" aria-haspopup="menu" aria-expanded="false">
+          <span>⋯ Nâng cao</span>
+        </button>
+        <div id="nav-more-menu" role="menu" class="hidden fixed z-50 w-56 rounded-2xl border border-studio-border bg-studio-panel shadow-2xl p-1.5 space-y-1">
+          <button data-tab="tab4" onclick="switchTab('tab4')" role="menuitem" class="tab-btn w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition inline-flex items-center justify-between gap-2 whitespace-nowrap">
+            <span>📝 Kịch Bản AI</span>
+            <span id="tab-prog-tab4" class="hidden text-[10px] px-1.5 py-0.5 rounded-full font-semibold"></span>
+          </button>
+          <button data-tab="tab5" onclick="switchTab('tab5')" role="menuitem" class="tab-btn w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition inline-flex items-center justify-between gap-2 whitespace-nowrap">
+            <span>⚡ Xuất Video Ngắn (Legacy)</span>
+            <span id="tab-prog-tab5" class="hidden text-[10px] px-1.5 py-0.5 rounded-full font-semibold"></span>
+          </button>
+          <button data-tab="tab3" onclick="switchTab('tab3')" role="menuitem" class="tab-btn w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition inline-flex items-center justify-between gap-2 whitespace-nowrap">
+            <span>⚙️ Style DNA</span>
+            <span id="tab-prog-tab3" class="hidden text-[10px] px-1.5 py-0.5 rounded-full font-semibold"></span>
+          </button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -5620,14 +5739,51 @@
       } catch (e) {}
     }
 
+    function closeNavMoreMenu() {
+      const m = document.getElementById('nav-more-menu');
+      const b = document.getElementById('btn-nav-more');
+      if (m) m.classList.add('hidden');
+      if (b) b.setAttribute('aria-expanded', 'false');
+    }
+
+    function toggleNavMoreMenu(ev) {
+      if (ev) ev.stopPropagation();
+      const m = document.getElementById('nav-more-menu');
+      const b = document.getElementById('btn-nav-more');
+      if (!m || !b) return;
+      const willOpen = m.classList.contains('hidden');
+      if (!willOpen) return closeNavMoreMenu();
+      const rect = b.getBoundingClientRect();
+      m.classList.remove('hidden');
+      const mw = m.offsetWidth || 224;
+      const left = Math.max(8, Math.min(window.innerWidth - mw - 8, rect.right - mw));
+      const top = Math.min(window.innerHeight - 160, rect.bottom + 6);
+      m.style.left = `${left}px`;
+      m.style.top = `${top}px`;
+      b.setAttribute('aria-expanded', 'true');
+    }
+    document.addEventListener('click', (e) => {
+      const m = document.getElementById('nav-more-menu');
+      const b = document.getElementById('btn-nav-more');
+      if (m && !m.classList.contains('hidden') && !m.contains(e.target) && (!b || !b.contains(e.target))) {
+        closeNavMoreMenu();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeNavMoreMenu();
+    });
+
     function switchTab(tabId, opts = {}) {
       if (!document.getElementById(tabId)) return;
       if (!opts?.isBoot) state._userSwitchedTab = true;
+      closeNavMoreMenu();
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
       document.getElementById(tabId).classList.remove('hidden');
       document.querySelectorAll('.tab-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.tab === tabId);
       });
+      const moreBtn = document.getElementById('btn-nav-more');
+      if (moreBtn) moreBtn.classList.toggle('active', ['tab3', 'tab4', 'tab5'].includes(tabId));
       document.querySelectorAll('#pwa-bottom-nav .pwa-nav-btn[data-pwa-tab]').forEach(b => {
         b.classList.toggle('active', b.dataset.pwaTab === tabId);
       });
@@ -5635,7 +5791,6 @@
       if (tabId === 'tab1') loadTab1Files();
       if (tabId === 'tab2') loadVoiceStatus();
       if (tabId === 'tab3') loadStyleData();
-      if (tabId === 'tab4') loadWorkshopState();
       if (tabId === 'tab4') { loadWorkshopState(); loadLongformTabState(); }
       if (tabId === 'tab5') loadOpenReelStatus();
       if (tabId === 'tab6') loadOutputGallery();
@@ -11186,6 +11341,7 @@
       { key: 'speaker_badge_style', elId: 'auto-speaker-badge-style', type: 'select', defaultVal: 'auto_mix', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
       { key: 'allow_ai_overlap', elId: 'chk-allow-ai-overlap', type: 'checkbox', defaultVal: false, saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
       { key: 'dialogue_persona', elId: 'auto-dialogue-persona', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true },
+      { key: 'phonetic_overrides', elId: 'auto-phonetic-overrides', type: 'text', defaultVal: '', saveInProject: true, saveInDefaults: false, clearOnSwitch: true, longOnly: true },
       { key: 'sfx_level', elId: 'auto-sfx-level', type: 'select', defaultVal: 'auto', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
       { key: 'transition_level', elId: 'auto-transition-level', type: 'select', defaultVal: 'gentle', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
       { key: 'icon_density', elId: 'auto-icon-density', type: 'select', defaultVal: 'balanced', saveInProject: true, saveInDefaults: true, clearOnSwitch: false },
@@ -13823,6 +13979,7 @@
         enable_channel_hud: !!document.getElementById('chk-enable-channel-hud')?.checked,
         disclaimer_enabled: !!document.getElementById('chk-disclaimer-enabled')?.checked,
         disclaimer_text: document.getElementById('disclaimer-text-input')?.value?.trim() || '',
+        phonetic_overrides: document.getElementById('auto-phonetic-overrides')?.value || '',
         face_blur_enabled: !!document.getElementById('chk-face-blur-enabled')?.checked,
         face_blur_mode: document.getElementById('face-blur-mode')?.value || 'blur_selected',
         face_blur_style: document.getElementById('face-blur-style')?.value || 'emoji',
@@ -14196,6 +14353,7 @@
         hide_subtitles: savedCfg.hide_subtitles ?? base.hide_subtitles ?? false,
         disclaimer_enabled: savedCfg.disclaimer_enabled ?? base.disclaimer_enabled ?? false,
         disclaimer_text: savedCfg.disclaimer_text ?? base.disclaimer_text ?? '',
+        phonetic_overrides: savedCfg.phonetic_overrides ?? '',
         overview_enabled: savedCfg.overview_enabled ?? base.overview_enabled ?? false,
         overview_mode: savedCfg.overview_mode || base.overview_mode || 'trailer_montage',
         overview_duration_sec: savedCfg.overview_duration_sec || base.overview_duration_sec || 5,
@@ -15790,6 +15948,7 @@
         disable_vibe_filter,
         disclaimer_enabled,
         disclaimer_text,
+        phonetic_overrides: document.getElementById('auto-phonetic-overrides')?.value || '',
         face_blur_enabled,
         face_blur_mode,
         face_blur_style,
@@ -20857,6 +21016,521 @@
       }
     }
 
+    // ======================= UNIFIED OUTPUT STUDIO (VOICE EMOTION + SURGICAL SCENE SWAP) =======================
+    const _osState = {
+      pid: '',
+      name: '',
+      tab: 'voice',
+      voiceData: null,
+      scenesData: null,
+      voiceFilter: 'all',
+      sceneFilter: 'all',
+      pendingEdits: new Map(), // segment_index -> { action, rel_path, source, start_sec, clip_duration_sec, thumb_url }
+      pickerTargetIdx: null,
+      pickerClip: null,
+      pickerStartSec: 0,
+      lastTimeHighlight: -1,
+    };
+
+    const _OS_TAG_COLORS = {
+      'cười': 'bg-amber-500/25 border-amber-400/50 text-amber-200',
+      'thì thầm': 'bg-violet-500/25 border-violet-400/50 text-violet-200',
+      'hắng giọng': 'bg-cyan-500/25 border-cyan-400/50 text-cyan-200',
+      'tằng hắng': 'bg-cyan-500/25 border-cyan-400/50 text-cyan-200',
+      'thở dài': 'bg-sky-500/25 border-sky-400/50 text-sky-200',
+      'ngạc nhiên': 'bg-rose-500/25 border-rose-400/50 text-rose-200',
+    };
+
+    function _osTagCls(tag) {
+      const low = String(tag || '').toLowerCase();
+      for (const [k, cls] of Object.entries(_OS_TAG_COLORS)) {
+        if (low.includes(k)) return cls;
+      }
+      return 'bg-zinc-700/60 border-zinc-600 text-zinc-200';
+    }
+
+    function _osHighlightInlineTags(text) {
+      const safe = escapeHtml(String(text || ''));
+      return safe.replace(/\[([^\]]+)\]/g, (m, inner) => {
+        const cls = _osTagCls(inner);
+        return `<span class="inline-block px-1.5 py-0.5 mx-0.5 rounded-md border text-[10px] font-semibold align-baseline ${cls}">${m}</span>`;
+      });
+    }
+
+    function _osFmtSec(sec) {
+      const s = Math.max(0, Number(sec || 0));
+      const mm = Math.floor(s / 60);
+      const rem = (s - mm * 60).toFixed(1).padStart(4, '0');
+      return `${String(mm).padStart(2, '0')}:${rem}`;
+    }
+
+    function _osHandleKeydown(e) {
+      if (e.key === 'Escape') {
+        if (!document.getElementById('os-clip-picker')?.classList.contains('hidden')) {
+          closeOutputStudioClipPicker();
+          return;
+        }
+        closeOutputStudioModal();
+      }
+    }
+
+    function closeOutputStudioModal() {
+      const modal = document.getElementById('output-studio-modal');
+      const vid = document.getElementById('os-video-preview');
+      if (vid) { try { vid.pause(); } catch (_) {} }
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+      document.removeEventListener('keydown', _osHandleKeydown);
+      closeOutputStudioClipPicker();
+    }
+
+    async function openOutputStudioModal(pid, name, initialTab = 'voice') {
+      _osState.pid = pid;
+      _osState.name = name;
+      _osState.voiceData = null;
+      _osState.scenesData = null;
+      _osState.pendingEdits.clear();
+      _osState.voiceFilter = 'all';
+      _osState.sceneFilter = 'all';
+      _osState.pickerTargetIdx = null;
+      _osState.pickerClip = null;
+
+      const modal = document.getElementById('output-studio-modal');
+      const fnEl = document.getElementById('os-filename');
+      const banner = document.getElementById('os-status-banner');
+      const vid = document.getElementById('os-video-preview');
+      const owChk = document.getElementById('os-overwrite-orig');
+      if (fnEl) fnEl.textContent = `${pid} / 05_output/${name}`;
+      if (owChk) owChk.checked = false;
+      const gOut = state._galleryOutputsMap?.[`${pid}::${name}`];
+      if (vid) {
+        const srcUrl = gOut?.review_360_stream_url || gOut?.stream_url || `/api/projects/outputs/stream?project_id=${encodeURIComponent(pid)}&name=${encodeURIComponent(name)}`;
+        if (vid.getAttribute('src') !== srcUrl) vid.src = srcUrl;
+        if (!vid._osTimeBound) {
+          vid._osTimeBound = true;
+          vid.addEventListener('timeupdate', () => _osSyncActiveTimeline(vid.currentTime || 0));
+        }
+      }
+      if (banner) {
+        banner.textContent = '⏳ Đang tải lời thoại cảm xúc & danh sách cảnh...';
+        banner.classList.remove('hidden');
+      }
+      if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        document.removeEventListener('keydown', _osHandleKeydown);
+        document.addEventListener('keydown', _osHandleKeydown);
+      }
+      _osUpdatePendingFooter();
+      switchOutputStudioTab(initialTab);
+      try {
+        const [vRes, sRes] = await Promise.all([
+          api(`/api/outputs/voice-script?project_id=${encodeURIComponent(pid)}&name=${encodeURIComponent(name)}`),
+          api(`/api/outputs/segments?project_id=${encodeURIComponent(pid)}&name=${encodeURIComponent(name)}`),
+        ]);
+        _osState.voiceData = vRes;
+        _osState.scenesData = sRes;
+        if (banner) banner.classList.add('hidden');
+        renderOutputStudioVoiceSummaryAndFilters();
+        renderOutputStudioVoiceList();
+        renderOutputStudioScenesList();
+      } catch (err) {
+        if (banner) {
+          banner.textContent = `⚠️ Không tải được dữ liệu Studio: ${err.message || err}`;
+          banner.classList.remove('hidden');
+        }
+      }
+    }
+
+    function switchOutputStudioTab(tab) {
+      _osState.tab = tab === 'scenes' ? 'scenes' : 'voice';
+      const isVoice = _osState.tab === 'voice';
+      const pV = document.getElementById('os-panel-voice');
+      const pS = document.getElementById('os-panel-scenes');
+      const bV = document.getElementById('os-tab-btn-voice');
+      const bS = document.getElementById('os-tab-btn-scenes');
+      if (pV) pV.classList.toggle('hidden', !isVoice);
+      if (pS) pS.classList.toggle('hidden', isVoice);
+      const actCls = 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200';
+      const idleCls = 'border-zinc-700 bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800';
+      if (bV) bV.className = `min-h-10 sm:min-h-0 flex-1 sm:flex-none px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition ${isVoice ? actCls : idleCls}`;
+      if (bS) bS.className = `min-h-10 sm:min-h-0 flex-1 sm:flex-none px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition inline-flex items-center justify-center gap-1.5 ${!isVoice ? actCls : idleCls}`;
+    }
+
+    function _osSeekVideo(sec) {
+      const vid = document.getElementById('os-video-preview');
+      if (!vid) return;
+      vid.currentTime = Math.max(0, Number(sec || 0));
+      vid.play().catch(() => {});
+    }
+
+    function _osSyncActiveTimeline(curSec) {
+      const bucket = Math.floor(curSec * 2);
+      if (bucket === _osState.lastTimeHighlight) return;
+      _osState.lastTimeHighlight = bucket;
+      if (_osState.tab === 'voice') {
+        document.querySelectorAll('#os-voice-list [data-os-vstart]').forEach(el => {
+          const st = Number(el.dataset.osVstart || 0);
+          const en = Number(el.dataset.osVend || 0);
+          el.classList.toggle('ring-1', curSec >= st && curSec <= en);
+          el.classList.toggle('ring-emerald-400/70', curSec >= st && curSec <= en);
+        });
+      } else {
+        document.querySelectorAll('#os-scenes-list [data-os-sstart]').forEach(el => {
+          const st = Number(el.dataset.osSstart || 0);
+          const en = Number(el.dataset.osSend || 0);
+          el.classList.toggle('ring-1', curSec >= st && curSec <= en);
+          el.classList.toggle('ring-emerald-400/70', curSec >= st && curSec <= en);
+        });
+      }
+    }
+
+    function setOutputStudioVoiceFilter(mode) {
+      _osState.voiceFilter = mode;
+      document.querySelectorAll('.os-vf-btn').forEach(btn => {
+        const active = btn.dataset.osVf === mode;
+        btn.className = `os-vf-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${active ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200' : 'border-zinc-700 bg-zinc-900 text-zinc-300'}`;
+      });
+      renderOutputStudioVoiceList();
+    }
+
+    function renderOutputStudioVoiceSummaryAndFilters() {
+      const d = _osState.voiceData;
+      const sumEl = document.getElementById('os-voice-summary');
+      const spkSel = document.getElementById('os-voice-speaker-filter');
+      if (!d || !sumEl) return;
+      const s = d.summary || {};
+      const chips = [
+        `<span class="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 mono">${s.placed_count || 0}/${s.total_scripted || 0} câu lên tiếng</span>`,
+        `<span class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 mono">🎭 ${s.tagged_count || 0} câu có tag (${s.tagged_pct || 0}%)</span>`,
+      ];
+      if ((s.missing_count || 0) > 0) {
+        chips.push(`<span class="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 mono">⏭️ ${s.missing_count} bỏ qua</span>`);
+      }
+      if ((s.fallback_count || 0) > 0) {
+        chips.push(`<span class="px-2.5 py-1 rounded-lg bg-rose-600/25 border border-rose-400/50 text-rose-100 font-semibold">⚠️ ${s.fallback_count} câu Fallback Edge (mất cảm xúc)</span>`);
+      }
+      for (const [tg, cnt] of Object.entries(s.inline_tag_counts || {})) {
+        chips.push(`<span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ${_osTagCls(tg)}">${escapeHtml(tg)} ×${cnt}</span>`);
+      }
+      sumEl.innerHTML = chips.join('');
+      if (spkSel) {
+        const cast = d.cast || {};
+        spkSel.innerHTML = `<option value="all">Tất cả nhân vật</option>` + Object.entries(cast).map(
+          ([k, v]) => `<option value="${escapeHtml(k)}">${escapeHtml(k)} · ${escapeHtml(v?.name || k)}</option>`
+        ).join('');
+      }
+    }
+
+    function renderOutputStudioVoiceList() {
+      const d = _osState.voiceData;
+      const listEl = document.getElementById('os-voice-list');
+      if (!listEl) return;
+      if (!d || !Array.isArray(d.chapters) || !d.chapters.length) {
+        listEl.innerHTML = '<div class="rounded-xl border border-dashed border-zinc-800 p-6 text-center text-zinc-500">Video này chưa có dữ liệu kịch bản lời thoại.</div>';
+        return;
+      }
+      const spkFilter = document.getElementById('os-voice-speaker-filter')?.value || 'all';
+      const htmlParts = [];
+      for (const ch of d.chapters) {
+        const rows = (ch.lines || []).filter(ln => {
+          if (spkFilter !== 'all' && ln.speaker !== spkFilter) return false;
+          if (_osState.voiceFilter === 'tagged') return (ln.inline_tags || []).length > 0 || (ln.effective_emotion && ln.effective_emotion !== 'neutral');
+          if (_osState.voiceFilter === 'missing') return ln.status !== 'placed';
+          return true;
+        });
+        if (!rows.length) continue;
+        htmlParts.push(`
+          <div class="rounded-xl border border-zinc-800 bg-studio-card/70 overflow-hidden">
+            <div class="px-3 py-2 bg-zinc-900/80 border-b border-zinc-800 text-[11px] font-semibold text-amber-300">
+              ${ch.index === 0 ? '⚡ Mở đầu / Hook' : `Chương ${ch.index} · ${escapeHtml(ch.title || '')}`}
+            </div>
+            <div class="divide-y divide-zinc-800/70">
+              ${rows.map(ln => {
+                const isPlaced = ln.status === 'placed' && ln.start_sec !== null;
+                const rowDim = isPlaced ? '' : 'opacity-60 bg-zinc-950/60';
+                const tsBtn = isPlaced
+                  ? `<button type="button" onclick="_osSeekVideo(${Number(ln.start_sec)})" class="shrink-0 px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 mono text-[10px] font-semibold">▶ ${_osFmtSec(ln.start_sec)}</button>`
+                  : `<span class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-400 text-[10px]">Bỏ qua (${escapeHtml(ln.missing_reason || 'unplaced')})</span>`;
+                const engBadge = ln.fallback_lost_emotion
+                  ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[10px] font-semibold">⚠️ Fallback Edge</span>`
+                  : (ln.actual_voice_id ? `<span class="text-[10px] text-zinc-500 mono">${escapeHtml(ln.actual_voice_id)}</span>` : '');
+                const vStartAttr = isPlaced ? `data-os-vstart="${ln.start_sec}" data-os-vend="${(Number(ln.start_sec) + Number(ln.duration_sec || 0)).toFixed(2)}"` : '';
+                return `
+                  <div ${vStartAttr} class="px-3 py-2.5 space-y-1 transition ${rowDim}">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      ${tsBtn}
+                      <span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px] font-semibold">${escapeHtml(ln.speaker)} · ${escapeHtml(ln.speaker_name || '')}</span>
+                      <span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 text-[10px] mono">${escapeHtml(ln.effective_emotion || 'neutral')}</span>
+                      ${ln.delivery && ln.delivery !== 'normal' ? `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] mono">${escapeHtml(ln.delivery)}</span>` : ''}
+                      ${engBadge}
+                    </div>
+                    <div class="text-xs text-zinc-100 leading-relaxed break-words">${_osHighlightInlineTags(ln.raw_text || '')}</div>
+                    ${ln.tts_direction_note ? `<div class="text-[10px] text-zinc-500 italic">TTS: ${escapeHtml(ln.tts_direction_note)}</div>` : ''}
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>`);
+      }
+      listEl.innerHTML = htmlParts.length
+        ? htmlParts.join('')
+        : '<div class="rounded-xl border border-dashed border-zinc-800 p-6 text-center text-zinc-500">Không có câu thoại khớp bộ lọc.</div>';
+    }
+
+    function copyOutputStudioVoiceScript() {
+      const txt = _osState.voiceData?.plain_text_export || '';
+      if (!txt) return toast('Chưa có lời thoại để copy.', 'warn');
+      copyTextValue(txt, 'Đã copy kịch bản kèm mốc giây & cảm xúc!');
+    }
+
+    function setOutputStudioSceneFilter(mode) {
+      _osState.sceneFilter = mode === 'edited' ? 'edited' : 'all';
+      const bA = document.getElementById('os-sf-all');
+      const bE = document.getElementById('os-sf-edited');
+      const act = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-emerald-500/50 bg-emerald-500/15 text-emerald-200';
+      const idle = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-zinc-700 bg-zinc-900 text-zinc-300';
+      if (bA) bA.className = _osState.sceneFilter === 'all' ? act : idle;
+      if (bE) bE.className = _osState.sceneFilter === 'edited' ? act : idle;
+      renderOutputStudioScenesList();
+    }
+
+    function _osUpdatePendingFooter() {
+      let sw = 0, dl = 0;
+      for (const ed of _osState.pendingEdits.values()) {
+        if (ed.action === 'swap') sw++;
+        else if (ed.action === 'delete_fill') dl++;
+      }
+      const tot = sw + dl;
+      const badge = document.getElementById('os-pending-badge');
+      const sum = document.getElementById('os-footer-summary');
+      const btn = document.getElementById('btn-os-apply-swaps');
+      if (badge) {
+        badge.textContent = String(tot);
+        badge.classList.toggle('hidden', tot === 0);
+      }
+      if (sum) {
+        sum.textContent = tot > 0
+          ? `Đã đánh dấu: ${sw} đổi cảnh · ${dl} xóa tự lấp`
+          : 'Chưa có cảnh nào được sửa.';
+      }
+      if (btn) btn.disabled = tot === 0 || !_osState.scenesData?.has_base_video;
+    }
+
+    function renderOutputStudioScenesList() {
+      const sd = _osState.scenesData;
+      const listEl = document.getElementById('os-scenes-list');
+      if (!listEl) return;
+      if (!sd || !sd.has_snapshot || !Array.isArray(sd.segments) || !sd.segments.length) {
+        listEl.innerHTML = '<div class="rounded-xl border border-dashed border-zinc-800 p-6 text-center text-zinc-500">Video này chưa có snapshot plan.json để đổi cảnh nhanh.</div>';
+        return;
+      }
+      const noBaseWarn = !sd.has_base_video
+        ? '<div class="rounded-xl border border-amber-500/40 bg-amber-950/25 px-3 py-2 text-[11px] text-amber-200">⚠️ Snapshot video này không còn base_video.mp4 (hệ thống chỉ giữ 3 bản mới nhất), chỉ xem danh sách cảnh chứ chưa xuất vá nhanh được.</div>'
+        : '';
+      const segs = sd.segments.filter(s => _osState.sceneFilter === 'all' || _osState.pendingEdits.has(s.index));
+      if (!segs.length) {
+        listEl.innerHTML = noBaseWarn + '<div class="rounded-xl border border-dashed border-zinc-800 p-6 text-center text-zinc-500">Chưa có cảnh nào được chỉnh sửa.</div>';
+        return;
+      }
+      listEl.innerHTML = noBaseWarn + segs.map(s => {
+        const ed = _osState.pendingEdits.get(s.index);
+        const cardCls = ed
+          ? (ed.action === 'delete_fill' ? 'border-rose-500/45 bg-rose-950/20' : 'border-cyan-500/45 bg-cyan-950/20')
+          : 'border-zinc-800 bg-studio-card/70';
+        const thumb = ed?.action === 'swap' && ed.thumb_url ? ed.thumb_url : s.thumb_url;
+        const ovTxt = (s.overlapping_lines || []).map(l => `${escapeHtml(l.speaker_name || l.speaker)}: ${escapeHtml(l.raw_text || '')}`).join(' · ');
+        const editBadge = ed
+          ? (ed.action === 'delete_fill'
+            ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px] font-semibold">🗑️ Sẽ xóa &amp; tự lấp</span>`
+            : `<span class="px-1.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-[10px] font-semibold">🔄 Đổi → ${escapeHtml(ed.source)} (${Number(ed.start_sec || 0).toFixed(1)}s)</span>`)
+          : '';
+        return `
+          <div data-os-sstart="${s.timeline_start}" data-os-send="${s.timeline_end}" class="rounded-xl border p-2.5 flex flex-col sm:flex-row gap-2.5 items-start ${cardCls}">
+            <img loading="lazy" src="${escapeHtml(thumb || '')}" alt="Cảnh ${s.index}" class="w-full sm:w-28 aspect-video object-cover rounded-lg bg-black border border-zinc-800 shrink-0" />
+            <div class="flex-1 min-w-0 space-y-1 w-full">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-white mono text-[10px] font-semibold">#${String(s.index).padStart(2, '0')}</span>
+                <span class="font-semibold text-zinc-100 truncate max-w-[180px]" title="${escapeHtml(s.source)}">${escapeHtml(s.source)}</span>
+                <span class="text-[10px] text-zinc-400 mono">${_osFmtSec(s.timeline_start)} → ${_osFmtSec(s.timeline_end)} (${s.duration_sec}s)</span>
+                ${s.has_speech ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px]">🔊 Tiếng gốc</span>' : ''}
+                ${s.ae_overlay_warning ? `<span class="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/40 text-violet-200 text-[10px]">⚠️ AE: ${escapeHtml(s.ae_overlay_warning)}</span>` : ''}
+                ${editBadge}
+              </div>
+              <div class="text-[11px] text-zinc-400 break-words">${ovTxt ? `🎙️ ${ovTxt}` : '<i>(Đoạn không có lời thoại AI)</i>'}</div>
+              <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                <button type="button" onclick="_osSeekVideo(${s.timeline_start})" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200">▶ Xem</button>
+                <button type="button" onclick="openOutputStudioClipPicker(${s.index})" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/40 text-[11px] font-semibold text-cyan-200">🔄 Đổi cảnh</button>
+                <button type="button" onclick="markOutputStudioDeleteScene(${s.index})" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] font-semibold text-rose-200">🗑️ Xóa tự lấp</button>
+                ${ed ? `<button type="button" onclick="undoOutputStudioSceneEdit(${s.index})" class="min-h-9 sm:min-h-0 px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-300">↩️ Hoàn tác</button>` : ''}
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function markOutputStudioDeleteScene(segIdx) {
+      _osState.pendingEdits.set(segIdx, { segment_index: segIdx, action: 'delete_fill' });
+      _osUpdatePendingFooter();
+      renderOutputStudioScenesList();
+    }
+
+    function undoOutputStudioSceneEdit(segIdx) {
+      _osState.pendingEdits.delete(segIdx);
+      _osUpdatePendingFooter();
+      renderOutputStudioScenesList();
+    }
+
+    function clearAllOutputStudioEdits() {
+      _osState.pendingEdits.clear();
+      _osUpdatePendingFooter();
+      renderOutputStudioScenesList();
+    }
+
+    function openOutputStudioClipPicker(segIdx) {
+      const sd = _osState.scenesData;
+      if (!sd) return;
+      const seg = (sd.segments || []).find(s => s.index === segIdx);
+      if (!seg) return;
+      _osState.pickerTargetIdx = segIdx;
+      _osState.pickerClip = null;
+      const box = document.getElementById('os-clip-picker');
+      const lbl = document.getElementById('os-picker-target-label');
+      const selBox = document.getElementById('os-picker-selected-box');
+      const grid = document.getElementById('os-picker-clips-grid');
+      if (lbl) lbl.textContent = `Cảnh #${String(segIdx).padStart(2, '0')} (${seg.duration_sec}s)`;
+      if (selBox) selBox.classList.add('hidden');
+      if (grid) {
+        const clips = (sd.raw_clips || []).slice().sort((a, b) => (a.used_count || 0) - (b.used_count || 0));
+        grid.innerHTML = clips.map(c => `
+          <button type="button" onclick="selectOutputStudioPickerClip('${escapeHtml(c.name).replace(/'/g, "\\'")}')" class="text-left rounded-xl border border-zinc-800 hover:border-cyan-400/60 bg-studio-card p-1.5 space-y-1 transition">
+            <img loading="lazy" src="${escapeHtml(c.thumb_url || '')}" alt="${escapeHtml(c.name)}" class="w-full aspect-video object-cover rounded-lg bg-black" />
+            <div class="text-[10px] font-semibold text-zinc-100 truncate">${escapeHtml(c.name)}</div>
+            <div class="text-[9px] text-zinc-400 mono">${c.duration_sec || 0}s · đã dùng ${c.used_count || 0}x</div>
+          </button>`).join('') || '<div class="col-span-full text-zinc-500 text-xs p-3">Không có clip khả dụng trong 02_video_tho/.</div>';
+      }
+      if (box) {
+        box.classList.remove('hidden');
+        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    function closeOutputStudioClipPicker() {
+      document.getElementById('os-clip-picker')?.classList.add('hidden');
+      _osState.pickerTargetIdx = null;
+      _osState.pickerClip = null;
+    }
+
+    function selectOutputStudioPickerClip(clipName, customStart = null) {
+      const sd = _osState.scenesData;
+      const seg = (sd?.segments || []).find(s => s.index === _osState.pickerTargetIdx);
+      const clip = (sd?.raw_clips || []).find(c => c.name === clipName);
+      if (!seg || !clip) return;
+      _osState.pickerClip = clip;
+      const maxSt = Math.max(0, Number(clip.duration_sec || 0) - Number(seg.duration_sec || 0));
+      const initSt = customStart !== null
+        ? Math.max(0, Math.min(maxSt, Number(customStart)))
+        : Math.max(0, Math.min(maxSt, Number((maxSt * 0.3).toFixed(1))));
+      _osState.pickerStartSec = initSt;
+      const selBox = document.getElementById('os-picker-selected-box');
+      const nmEl = document.getElementById('os-picker-sel-name');
+      const maxEl = document.getElementById('os-picker-max-label');
+      const numEl = document.getElementById('os-picker-start-num');
+      const rngEl = document.getElementById('os-picker-start-range');
+      if (selBox) selBox.classList.remove('hidden');
+      if (nmEl) nmEl.textContent = `${clip.name} (${clip.duration_sec}s)`;
+      if (maxEl) maxEl.textContent = `/ tối đa ${maxSt.toFixed(1)}s`;
+      if (numEl) { numEl.max = String(maxSt.toFixed(1)); numEl.value = String(initSt.toFixed(1)); }
+      if (rngEl) { rngEl.max = String(maxSt.toFixed(1)); rngEl.value = String(initSt.toFixed(1)); }
+      syncOutputStudioPickerStart(initSt);
+    }
+
+    function syncOutputStudioPickerStart(rawVal) {
+      const clip = _osState.pickerClip;
+      const seg = (_osState.scenesData?.segments || []).find(s => s.index === _osState.pickerTargetIdx);
+      if (!clip || !seg) return;
+      const maxSt = Math.max(0, Number(clip.duration_sec || 0) - Number(seg.duration_sec || 0));
+      const val = Math.max(0, Math.min(maxSt, Number(rawVal || 0)));
+      _osState.pickerStartSec = val;
+      const numEl = document.getElementById('os-picker-start-num');
+      const rngEl = document.getElementById('os-picker-start-range');
+      const imgEl = document.getElementById('os-picker-preview-img');
+      if (numEl && Number(numEl.value) !== val) numEl.value = val.toFixed(1);
+      if (rngEl && Number(rngEl.value) !== val) rngEl.value = val.toFixed(1);
+      if (imgEl) {
+        const midSs = (val + Number(seg.duration_sec || 0) * 0.5).toFixed(1);
+        imgEl.src = `/api/files/raw-thumb?project_id=${encodeURIComponent(_osState.pid)}&rel_path=${encodeURIComponent(clip.rel_path)}&seek_sec=${midSs}`;
+      }
+    }
+
+    function pickRandomCleanSceneForTarget() {
+      const sd = _osState.scenesData;
+      const seg = (sd?.segments || []).find(s => s.index === _osState.pickerTargetIdx);
+      if (!sd || !seg) return;
+      const cands = (sd.raw_clips || []).filter(c => Number(c.duration_sec || 0) >= Number(seg.duration_sec || 0) + 0.2 && c.name !== seg.source);
+      const pool = cands.length ? cands : (sd.raw_clips || []).filter(c => Number(c.duration_sec || 0) >= Number(seg.duration_sec || 0));
+      if (!pool.length) return toast('Không tìm thấy clip đủ dài.', 'warn');
+      pool.sort((a, b) => (a.used_count || 0) - (b.used_count || 0));
+      const topPool = pool.slice(0, Math.min(5, pool.length));
+      const pick = topPool[Math.floor(Math.random() * topPool.length)];
+      const maxSt = Math.max(0, Number(pick.duration_sec || 0) - Number(seg.duration_sec || 0));
+      const st = Number((Math.random() * maxSt * 0.8).toFixed(1));
+      selectOutputStudioPickerClip(pick.name, st);
+    }
+
+    function confirmOutputStudioSwap() {
+      const idx = _osState.pickerTargetIdx;
+      const clip = _osState.pickerClip;
+      const seg = (_osState.scenesData?.segments || []).find(s => s.index === idx);
+      if (!idx || !clip || !seg) return;
+      const midSs = (_osState.pickerStartSec + Number(seg.duration_sec || 0) * 0.5).toFixed(1);
+      _osState.pendingEdits.set(idx, {
+        segment_index: idx,
+        action: 'swap',
+        rel_path: clip.rel_path,
+        source: clip.name,
+        start_sec: Number(_osState.pickerStartSec.toFixed(2)),
+        clip_duration_sec: clip.duration_sec,
+        thumb_url: `/api/files/raw-thumb?project_id=${encodeURIComponent(_osState.pid)}&rel_path=${encodeURIComponent(clip.rel_path)}&seek_sec=${midSs}`,
+      });
+      closeOutputStudioClipPicker();
+      _osUpdatePendingFooter();
+      renderOutputStudioScenesList();
+    }
+
+    async function applyOutputStudioSwaps() {
+      if (!_osState.pendingEdits.size) return;
+      const btn = document.getElementById('btn-os-apply-swaps');
+      if (btn) btn.disabled = true;
+      try {
+        const edits = Array.from(_osState.pendingEdits.values()).map(e => ({
+          segment_index: e.segment_index,
+          action: e.action,
+          ...(e.action === 'swap' ? { rel_path: e.rel_path, source: e.source, start_sec: e.start_sec, clip_duration_sec: e.clip_duration_sec } : {}),
+        }));
+        await api('/api/outputs/quick-tweak', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            project_id: _osState.pid,
+            output_name: _osState.name,
+            tweak_mode: 'swap_segments',
+            overwrite_original: !!document.getElementById('os-overwrite-orig')?.checked,
+            enqueue: true,
+            edits,
+          }),
+        });
+        toast(`Đã đưa ${edits.length} cảnh vá vào hàng đợi (giữ nguyên 100% giọng đọc · 0 RPD)!`, 'success');
+        closeOutputStudioModal();
+        if (typeof refreshOverview === 'function') void refreshOverview();
+      } catch (err) {
+        toast('Lỗi gửi yêu cầu đổi cảnh: ' + (err.message || err), 'error');
+      } finally {
+        _osUpdatePendingFooter();
+      }
+    }
+
     async function openOutputAiReviewModal(pid, name) {
       _activeAiReviewCtx = { project_id: pid, name };
       const modal = document.getElementById('ai-review-modal');
@@ -21407,6 +22081,12 @@
                           <button type="button" onclick="openOutputMetaModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="text-cyan-300 hover:text-cyan-200 font-semibold">📋 Cấu hình &amp; Copy</button>
                         </div>
                       </div>
+                      <div class="space-y-1.5">
+                        ${!isCorruptOut
+                          ? `<button type="button" onclick="openOutputStudioModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'voice')" title="Xem toàn bộ lời thoại &amp; tag cảm xúc theo mốc giây, hoặc xóa/đổi cảnh mà vẫn giữ nguyên 100% giọng đọc (0 RPD)" class="w-full py-2 px-2.5 rounded-xl bg-gradient-to-r from-emerald-600/25 to-cyan-600/25 hover:from-emerald-500/35 hover:to-cyan-500/35 border border-emerald-400/50 text-[11px] font-semibold text-emerald-100 truncate">🎬 Review thoại &amp; Đổi cảnh</button>`
+                          : ''
+                        }
+                      </div>
                       <div class="grid grid-cols-2 gap-1.5">
                         <button type="button" onclick="triggerFileDownload('${escapeHtml(o.rel_path)}', '${escapeHtml(o.project_id)}')" class="py-1.5 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold truncate">⬇️ Tải MP4</button>
                         <button type="button" onclick="shareOrSaveVideoMobile('${escapeHtml(o.rel_path)}', '${escapeHtml(o.name)}', '${escapeHtml(o.project_id)}')" class="py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold truncate">📲 Lưu iPhone</button>
@@ -21419,38 +22099,43 @@
                               ? `<button type="button" onclick="prepareReview360('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="col-span-2 py-1.5 px-2 rounded-lg border font-semibold truncate ${o.review_360_status === 'error' ? 'bg-amber-600/25 hover:bg-amber-500/30 border-amber-500/40 text-amber-200' : 'bg-cyan-500/15 hover:bg-cyan-500/30 border-cyan-500/35 text-cyan-200'}">${o.review_360_status === 'error' ? '⚠️ Nén 480p lỗi · Thử lại' : '⚙️ Tạo 480p (Review)'}</button>`
                               : ''))
                         }
-                        <button class="py-2 rounded-lg bg-zinc-800" data-pid="${escapeHtml(o.project_id)}" data-name="${escapeHtml(o.name)}" onclick="copyResourceSmb(this.dataset.pid,'video',this.dataset.name)">🔗 SMB video</button>
-                        <button class="py-2 rounded-lg bg-zinc-800" data-pid="${escapeHtml(o.project_id)}" onclick="copyResourceSmb(this.dataset.pid,'output')">📂 SMB kho</button>
-                        <button type="button" onclick="openProjectOutputInExplorer('${escapeHtml(o.project_id)}', '${escapeHtml(o.rel_path)}')" class="py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 truncate">📂 Thư mục</button>
-                        <button type="button" onclick="deleteGalleryVideo('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 truncate">🗑️ Xóa</button>
                       </div>
                       ${(isLowRes || isSuperDraft || isSmoke || isSelDraft)
                         ? `<button type="button" onclick="promoteDraftExactConfig('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Chạy thật bản chính thức dựa trên 100% cấu hình bạn đã set trước đó (tự giữ đúng Chất lượng, Tỷ lệ, Giọng, Nhạc, Sticker &amp; Che mặt/Biển số)" class="w-full py-1.5 px-2.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-[11px] font-bold shadow-sm truncate">🚀 Chốt ổn → Chạy thật theo cấu hình đã set</button>`
                         : ''
                       }
-                      <div class="flex items-center gap-1.5 pt-1 border-t border-zinc-800/80">
-                        <select id="rerender-q-${safeDomId}" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200">
-                          <option value="4k" ${defaultTargetQ === '4k' ? 'selected' : ''}>💎 4K UHD</option>
-                          <option value="2k">✨ 2K QHD</option>
-                          <option value="1080p" ${defaultTargetQ === '1080p' ? 'selected' : ''}>📺 1080p Full HD</option>
-                          <option value="auto_source">🔥 Theo nguồn gốc</option>
-                          <option value="480p">⚡ 480p Nháp</option>
-                          <option value="360p_draft">🚀 360p Siêu Nháp</option>
-                        </select>
-                        <button type="button" onclick="rerenderGalleryOutputQuality('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'rerender-q-${safeDomId}')" title="Giữ nguyên kịch bản, giọng đọc & cấu hình — chỉ xuất lại độ phân giải mới" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[11px] font-semibold text-amber-200">🚀 Xuất lại chuẩn này</button>
-                      </div>
-                      <div class="grid grid-cols-2 gap-1.5 text-[11px]">
-                        <button type="button" onclick="cloneOutputAspect('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '16:9' : '9:16'}', 'rerender-q-${safeDomId}')" title="Giữ nguyên 100% kịch bản, giọng đọc, vibe & style — chỉ đổi khung hình" class="py-1 px-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-semibold truncate">${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '🖥️ Đổi sang 16:9' : '📱 Đổi sang 9:16'}</button>
-                        <button type="button" onclick="openSwapInsertClipsModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Chỉ đổi nhanh Clip Opening / Chuyển cảnh / Ending (giữ nguyên thân video)" class="py-1 px-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 font-semibold truncate">🎞️ Đổi Clip Chèn</button>
-                      </div>
-                      <div class="space-y-1.5">
-                        ${!isCorruptOut
-                          ? `<button type="button" onclick="openOutputAiReviewModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Gọi MiHu Agent review 5-Gate QA &amp; xem Contact Sheet đã che mặt (có timestamp)" class="w-full py-1.5 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/45 text-[11px] font-semibold text-emerald-200 truncate">🤖 MiHu Agent Review</button>`
-                          : ''
-                        }
-                        <button type="button" onclick="quickBlurCurrentSegment('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'gallery-vid-${safeDomId}', this)" title="Dừng video tại đoạn cần che mặt rồi bấm — tự động che toàn bộ mặt trong khoảng [t-2s, t+2s] mà không cần render lại cả video" class="w-full py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/45 text-[11px] font-semibold text-rose-200 truncate">😷 Che mặt đoạn đang xem (±2s)</button>
-                        <button type="button" onclick="editAndRerenderOutput('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Nạp lại toàn bộ cấu hình của video này (gồm Note AI sửa lời, chèn Opening/Transition từng chặng/Ending, Mặt/Biển số, Nhạc, Giọng) và đưa vào Hàng đợi" class="w-full py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/45 text-[11px] font-semibold text-amber-200 truncate">✏️ Sửa toàn bộ &amp; Hậu kỳ</button>
-                      </div>
+                      ${!isCorruptOut
+                        ? `<button type="button" onclick="openOutputAiReviewModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Gọi MiHu Agent review 5-Gate QA &amp; xem Contact Sheet đã che mặt (có timestamp)" class="w-full py-1.5 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/45 text-[11px] font-semibold text-emerald-200 truncate">🤖 MiHu Agent Review</button>`
+                        : ''
+                      }
+                      <details class="rounded-xl border border-zinc-800/80 bg-zinc-950/50 px-2.5 py-1.5">
+                        <summary class="cursor-pointer select-none text-[11px] font-semibold text-zinc-300 hover:text-white py-0.5">⚙️ Hậu kỳ, Xuất lại &amp; Quản lý file</summary>
+                        <div class="pt-2 space-y-1.5">
+                          <div class="flex items-center gap-1.5">
+                            <select id="rerender-q-${safeDomId}" class="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200">
+                              <option value="4k" ${defaultTargetQ === '4k' ? 'selected' : ''}>💎 4K UHD</option>
+                              <option value="2k">✨ 2K QHD</option>
+                              <option value="1080p" ${defaultTargetQ === '1080p' ? 'selected' : ''}>📺 1080p Full HD</option>
+                              <option value="auto_source">🔥 Theo nguồn gốc</option>
+                              <option value="480p">⚡ 480p Nháp</option>
+                              <option value="360p_draft">🚀 360p Siêu Nháp</option>
+                            </select>
+                            <button type="button" onclick="rerenderGalleryOutputQuality('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'rerender-q-${safeDomId}')" title="Giữ nguyên kịch bản, giọng đọc & cấu hình — chỉ xuất lại độ phân giải mới" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/45 text-[11px] font-semibold text-amber-200">🚀 Xuất lại chuẩn này</button>
+                          </div>
+                          <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                            <button type="button" onclick="cloneOutputAspect('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', '${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '16:9' : '9:16'}', 'rerender-q-${safeDomId}')" title="Giữ nguyên 100% kịch bản, giọng đọc, vibe & style — chỉ đổi khung hình" class="py-1 px-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/45 text-indigo-200 font-semibold truncate">${(o.aspect_ratio === '9:16' || /_9x16_/i.test(o.name || '') || (Number(o.height || 0) > Number(o.width || 0))) ? '🖥️ Đổi sang 16:9' : '📱 Đổi sang 9:16'}</button>
+                            <button type="button" onclick="openSwapInsertClipsModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Chỉ đổi nhanh Clip Opening / Chuyển cảnh / Ending (giữ nguyên thân video)" class="py-1 px-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 font-semibold truncate">🎞️ Đổi Clip Chèn</button>
+                          </div>
+                          <button type="button" onclick="quickBlurCurrentSegment('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'gallery-vid-${safeDomId}', this)" title="Dừng video tại đoạn cần che mặt rồi bấm — tự động che toàn bộ mặt trong khoảng [t-2s, t+2s] mà không cần render lại cả video" class="w-full py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/45 text-[11px] font-semibold text-rose-200 truncate">😷 Che mặt đoạn đang xem (±2s)</button>
+                          <button type="button" onclick="editAndRerenderOutput('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Nạp lại toàn bộ cấu hình của video này (gồm Note AI sửa lời, chèn Opening/Transition từng chặng/Ending, Mặt/Biển số, Nhạc, Giọng) và đưa vào Hàng đợi" class="w-full py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/45 text-[11px] font-semibold text-amber-200 truncate">✏️ Sửa toàn bộ &amp; Hậu kỳ</button>
+                          <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                            <button class="py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200" data-pid="${escapeHtml(o.project_id)}" data-name="${escapeHtml(o.name)}" onclick="copyResourceSmb(this.dataset.pid,'video',this.dataset.name)">🔗 SMB video</button>
+                            <button class="py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200" data-pid="${escapeHtml(o.project_id)}" onclick="copyResourceSmb(this.dataset.pid,'output')">📂 SMB kho</button>
+                            <button type="button" onclick="openProjectOutputInExplorer('${escapeHtml(o.project_id)}', '${escapeHtml(o.rel_path)}')" class="py-1.5 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 truncate">📂 Thư mục</button>
+                            <button type="button" onclick="deleteGalleryVideo('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" class="py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 truncate">🗑️ Xóa</button>
+                          </div>
+                        </div>
+                      </details>
                     </div>
                   </div>`;
               }).join('')
@@ -25324,9 +26009,9 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
       <span>Nguyên liệu</span>
     </button>
-    <button type="button" class="pwa-nav-btn" data-pwa-tab="tab4" onclick="switchTab('tab4')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
-      <span>Kịch bản</span>
+    <button type="button" class="pwa-nav-btn" data-pwa-tab="tab10" onclick="switchTab('tab10')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+      <span>Nhật ký</span>
     </button>
     <button type="button" class="pwa-nav-btn pwa-nav-primary" onclick="openAutoPipelineModal()" aria-label="Tạo Video Auto">
       <span class="pwa-nav-fab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></span>

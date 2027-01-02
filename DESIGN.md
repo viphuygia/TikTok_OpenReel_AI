@@ -116,3 +116,9 @@ Trước khi sửa giao diện, chọn thành phần đang chạy có cùng vai 
   - `empty_studio_reel.png` (`512×512`): Minh họa trạng thái trống của Kho Video Output (`05_output/`).
 - **Typography:** Ghép cặp `Plus Jakarta Sans` (UI/tiêu đề) và `JetBrains Mono` (`tabular-nums` cho số đếm, thời lượng, phần trăm, dung lượng).
 - **Cuộn modal trên màn hình nhỏ:** `#channel-profile-modal` dùng `max-h-[calc(100dvh-1rem)] overflow-y-auto` trên khung trong để không cắt nút Lưu/Đóng ở `320×568`.
+
+## Output-Centric Studio & Navigation (`v119.8`)
+
+- **Thanh điều hướng tinh gọn:** Đưa `🎬 Kho Video` (`tab6`) lên ngay cạnh `📁 Nguyên Liệu`; gom 3 tab ít dùng/di sản (`tab4` Kịch Bản AI, `tab5` Xuất Video Ngắn Legacy, `tab3` Style DNA) vào menu nổi `⋯ Nâng cao` (`#nav-more-menu`) mà vẫn giữ nguyên toàn bộ ID và badge tiến độ. Thanh đáy iPhone `#pwa-bottom-nav` chuyển nút vị trí 2 từ `Kịch bản` sang `Nhật ký` (`tab10`).
+- **Thẻ video Output gọn gàng:** Giữ nổi bật `MiHu Agent`, **`🎬 Review thoại & Đổi cảnh`**, `Tải MP4 / Lưu iPhone / 480p` và nút Chốt ổn (với bản nháp). Gom 9 thao tác hậu kỳ/quản lý file phụ vào `<details>⚙️ Hậu kỳ, Xuất lại & Quản lý file</details>`.
+- **Hộp `#output-studio-modal`:** Theo đúng khung `#auto-pipeline-modal` (`bg-black/85`, `rounded-2xl`, `max-h-[calc(100dvh-1rem)]`, không tự đóng khi bấm nền ngoài). Gồm trình phát dính trên cùng + 2 tab: **`🎙️ Giọng đọc & Cảm xúc`** (highlight inline tag, lọc nhân vật/tag/bị bỏ qua, nhảy mốc giây, copy text) và **`✂️ Đổi / Xóa cảnh (Giữ 100% giọng)`** (Time-Locked Swap, picker clip nội tuyến, cảnh báo tiếng gốc / AE Cutout).

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from bisect import bisect_left
+import copy
 from difflib import SequenceMatcher
 from functools import lru_cache
 import json
@@ -8621,7 +8622,10 @@ def build_longform_voice_and_srt(
                                     "chapter_index": ch_idx,
                                     "line": bi,
                                     "voice_slot": use_slot,
-                                    "emotion": _resolve_emotion_prosody(spoken_emotion, disp_txt)[0],
+                                    "emotion": str(g_emo or "neutral"),
+                                    "delivery": str(g_del or delivery or "normal"),
+                                    "raw_text": disp_txt,
+                                    "inline_tags": re.findall(r"\[[^\]]+\]", disp_txt),
                                     "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
                                     "anchor_sec": blk.get("anchor_sec"),
                                     "visual_highlight": blk.get("visual_highlight"),
@@ -8821,12 +8825,18 @@ def build_longform_voice_and_srt(
 
                 blk_pcm = np.concatenate(joined_parts)
                 _blk_s_meta = _merge_block_synth_meta(sent_metas, use_slot)
+                _ps_meta = _extract_block_meta(ch_idx, bi, blk)
+                _ps_emo = str(_ps_meta["block_emotion"]) if _ps_meta else _resolve_emotion_prosody(spoken_emotion, disp_txt)[0]
+                _ps_del = str(_ps_meta["block_delivery"]) if _ps_meta else str(delivery or "normal")
                 synthesized_blocks.append(
                     {
                         "chapter_index": ch_idx,
                         "line": bi,
                         "voice_slot": use_slot,
-                        "emotion": _resolve_emotion_prosody(spoken_emotion, disp_txt)[0],
+                        "emotion": _ps_emo,
+                        "delivery": _ps_del,
+                        "raw_text": disp_txt,
+                        "inline_tags": re.findall(r"\[[^\]]+\]", disp_txt),
                         "offset_ratio": float(blk.get("offset_ratio") if blk.get("offset_ratio") is not None else 0.14),
                         "anchor_sec": blk.get("anchor_sec"),
                         "visual_highlight": blk.get("visual_highlight"),
@@ -8902,6 +8912,10 @@ def build_longform_voice_and_srt(
                         "chapter_index": t_ch_idx,
                         "line": 1,
                         "voice_slot": 0,
+                        "emotion": "neutral",
+                        "delivery": "normal",
+                        "raw_text": str(t_txt or "").strip(),
+                        "inline_tags": re.findall(r"\[[^\]]+\]", str(t_txt or "")),
                         "offset_ratio": 0.05,
                         "pcm": pcm_1d,
                         "duration": tdur,
@@ -9244,6 +9258,10 @@ def build_longform_voice_and_srt(
                     "line": int(line),
                     "speaker": _spk_char,
                     "emotion": str(b_info.get("emotion") or "neutral"),
+                    "effective_emotion": str(b_info.get("emotion") or "neutral"),
+                    "delivery": str(b_info.get("delivery") or "normal"),
+                    "raw_text": str(b_info.get("raw_text") or "")[:500],
+                    "inline_tags": list(b_info.get("inline_tags") or []),
                     "start_sec": round(float(cursor_t), 2),
                     "duration_sec": round(float(copy_len / float(sr)), 2),
                     "requested_engine": str(_sm_rec.get("requested_engine") or ""),
@@ -15496,6 +15514,206 @@ def _portrait_display_source(ffprobe_bin: str, path: Path, mtime_ns: int, size_b
         return False
 
 
+def apply_plan_segment_edits(
+    plan: dict[str, Any],
+    edits: list[dict[str, Any]],
+    raw_clips_meta: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], set[int], list[dict[str, Any]]]:
+    """Apply time-locked swap / delete_fill edits to plan['segments'].
+
+    Preserves exact duration, timeline_start, timeline_end, chapter_index, and
+    hook/overview flags so existing tts_voice.wav, tts_voice.srt, and untouched
+    overlays stay 100% synchronized with 0.00s drift.
+    """
+    patched = copy.deepcopy(plan)
+    segments = patched.get("segments")
+    if not isinstance(segments, list) or not segments:
+        return patched, set(), []
+
+    edited_indices: set[int] = set()
+    for ed in edits or []:
+        if not isinstance(ed, dict):
+            continue
+        try:
+            si = int(ed.get("segment_index") or 0)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= si <= len(segments):
+            edited_indices.add(si)
+
+    if not edited_indices:
+        return patched, set(), []
+
+    # Local copy of raw_clips_meta with live usage counter for diverse auto-fill
+    clip_pool: list[dict[str, Any]] = []
+    seen_usage: dict[str, int] = {}
+    for seg in segments:
+        nm = str(seg.get("source") or "").strip()
+        if nm:
+            seen_usage[nm] = seen_usage.get(nm, 0) + 1
+    for rc in raw_clips_meta or []:
+        if not isinstance(rc, dict):
+            continue
+        nm = str(rc.get("name") or Path(str(rc.get("abs_path") or "")).name).strip()
+        ap = str(rc.get("abs_path") or "").strip()
+        dur_c = float(rc.get("duration_sec") or 0.0)
+        if not nm or not ap or dur_c <= 0.1:
+            continue
+        u_cnt = int(rc.get("used_count") if rc.get("used_count") is not None else seen_usage.get(nm, 0))
+        clip_pool.append({"name": nm, "abs_path": ap, "duration_sec": dur_c, "used_count": u_cnt})
+
+    orig_segments = copy.deepcopy(segments)
+    patch_indices: set[int] = set()
+    applied_log: list[dict[str, Any]] = []
+
+    for ed in edits or []:
+        if not isinstance(ed, dict):
+            continue
+        try:
+            idx = int(ed.get("segment_index") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not (1 <= idx <= len(segments)):
+            continue
+        action = str(ed.get("action") or "").strip().lower()
+        seg = segments[idx - 1]
+        orig_src = str(seg.get("source") or "")
+        seg_dur = max(0.15, float(seg.get("duration") or (float(seg.get("timeline_end") or 0.0) - float(seg.get("timeline_start") or 0.0)) or 1.0))
+        cur_ch = seg.get("chapter_index")
+
+        if action == "swap":
+            new_ap = str(ed.get("abs_path") or "").strip()
+            new_src = str(ed.get("source") or Path(new_ap).name).strip()
+            if not new_ap:
+                continue
+            clip_dur = float(ed.get("clip_duration_sec") or 0.0)
+            req_st = float(ed.get("start_sec") or 0.0)
+            if clip_dur > 0:
+                clamped_st = max(0.0, min(req_st, max(0.0, clip_dur - seg_dur)))
+            else:
+                clamped_st = max(0.0, req_st)
+            seg["abs_path"] = new_ap
+            seg["source"] = new_src
+            seg["start"] = round(clamped_st, 3)
+            seg["end"] = round(clamped_st + seg_dur, 3)
+            if clip_dur > 0:
+                seg["clip_duration_sec"] = round(clip_dur, 3)
+            seg["speed"] = 1.0
+            seg["has_speech"] = False
+            seg["mute_audio"] = True
+            seg["user_swapped"] = True
+            patch_indices.add(idx)
+            applied_log.append({
+                "segment_index": idx,
+                "action": "swap",
+                "from_source": orig_src,
+                "to_source": new_src,
+                "start_sec": seg["start"],
+                "duration_sec": round(seg_dur, 3),
+                "strategy": "user_swap",
+            })
+
+        elif action == "delete_fill":
+            filled = False
+            strategy = ""
+            chosen_ap = ""
+            chosen_src = ""
+            chosen_st = 0.0
+            chosen_clip_dur = 0.0
+
+            # Priority 1: Ripple Extend previous / next unedited segment in same chapter
+            for n_dir in (-1, 1):
+                n_idx = idx + n_dir
+                if not (1 <= n_idx <= len(orig_segments)) or n_idx in edited_indices:
+                    continue
+                nb = orig_segments[n_idx - 1]
+                if nb.get("chapter_index") != cur_ch:
+                    continue
+                nb_src = str(nb.get("source") or "")
+                nb_ap = str(nb.get("abs_path") or "")
+                if not nb_ap or nb_src == orig_src:
+                    continue
+                nb_dur = float(nb.get("duration") or 0.0)
+                nb_st = float(nb.get("start") or 0.0)
+                nb_en = float(nb.get("end") or (nb_st + nb_dur))
+                nb_cdur = float(nb.get("clip_duration_sec") or 0.0)
+                nb_hold = float(nb.get("hold_room") or 0.0)
+                if n_dir == -1:
+                    tail_room = max(nb_hold, (nb_cdur - nb_en) if nb_cdur > 0 else 0.0)
+                    if tail_room >= seg_dur + 0.1:
+                        chosen_ap, chosen_src = nb_ap, nb_src
+                        chosen_st = round(max(0.0, nb_en), 3)
+                        chosen_clip_dur = nb_cdur
+                        strategy = "ripple_extend_prev"
+                        filled = True
+                        break
+                else:
+                    if nb_st >= seg_dur + 0.1:
+                        chosen_ap, chosen_src = nb_ap, nb_src
+                        chosen_st = round(max(0.0, nb_st - seg_dur), 3)
+                        chosen_clip_dur = nb_cdur
+                        strategy = "ripple_extend_next"
+                        filled = True
+                        break
+
+            # Priority 2: Diverse auto B-roll from raw_clips_meta
+            if not filled and clip_pool:
+                cands = [c for c in clip_pool if c["duration_sec"] >= seg_dur + 0.2]
+                diff_cands = [c for c in cands if c["name"] != orig_src]
+                use_pool = diff_cands if diff_cands else cands
+                if use_pool:
+                    use_pool.sort(key=lambda c: (c["used_count"], c["name"]))
+                    pick = use_pool[0]
+                    prev_used = int(pick["used_count"])
+                    pick["used_count"] = prev_used + 1
+                    chosen_ap = pick["abs_path"]
+                    chosen_src = pick["name"]
+                    chosen_clip_dur = pick["duration_sec"]
+                    max_st = max(0.0, chosen_clip_dur - seg_dur)
+                    frac = (0.35 + 0.19 * prev_used) % 0.85
+                    chosen_st = round(max(0.0, min(max_st, max_st * frac)), 3)
+                    strategy = "auto_broll"
+                    filled = True
+
+            # Fallback: shift window inside same clip
+            if not filled:
+                same_cdur = float(seg.get("clip_duration_sec") or 0.0)
+                same_st = float(seg.get("start") or 0.0)
+                chosen_ap = str(seg.get("abs_path") or "")
+                chosen_src = orig_src
+                chosen_clip_dur = same_cdur
+                if same_cdur >= seg_dur * 2.0 + 0.2:
+                    alt_st = (same_st + seg_dur + 1.0) % max(0.1, same_cdur - seg_dur)
+                    chosen_st = round(max(0.0, min(same_cdur - seg_dur, alt_st)), 3)
+                else:
+                    chosen_st = 0.0
+                strategy = "same_clip_shift"
+                filled = True
+
+            seg["abs_path"] = chosen_ap
+            seg["source"] = chosen_src
+            seg["start"] = chosen_st
+            seg["end"] = round(chosen_st + seg_dur, 3)
+            if chosen_clip_dur > 0:
+                seg["clip_duration_sec"] = round(chosen_clip_dur, 3)
+            seg["speed"] = 1.0
+            seg["has_speech"] = False
+            seg["mute_audio"] = True
+            seg["user_swapped"] = True
+            patch_indices.add(idx)
+            applied_log.append({
+                "segment_index": idx,
+                "action": "delete_fill",
+                "from_source": orig_src,
+                "to_source": chosen_src,
+                "start_sec": seg["start"],
+                "duration_sec": round(seg_dur, 3),
+                "strategy": strategy,
+            })
+
+    return patched, patch_indices, applied_log
+
+
 def render_longform_ffmpeg_vlog(
     plan: dict[str, Any],
     voice_wav: Path | None,
@@ -15524,6 +15742,7 @@ def render_longform_ffmpeg_vlog(
     hook_headline: str = "",
     save_base_video_path: Path | None = None,
     reuse_base_video_path: Path | None = None,
+    patch_segment_indices: set[int] | None = None,
     resume_cache_dir: Path | None = None,
     progress_cb: Any = None,
     cancel_event: Any = None,
@@ -15923,7 +16142,7 @@ def render_longform_ffmpeg_vlog(
                 mode = rule.get("mode", "inherit")
                 if mode == "inherit":
                     mode = eff_clip_mode
-                c_silent = bool(keep_clip_audio and (mode == "off" or is_sped or bool(seg.get("is_flash_cut")) or not _has_audio_stream(ffprobe_bin, cand_p)))
+                c_silent = bool(keep_clip_audio and (bool(seg.get("mute_audio")) or mode == "off" or is_sped or bool(seg.get("is_flash_cut")) or not _has_audio_stream(ffprobe_bin, cand_p)))
 
                 cleanup = treatment_filters(source_audio_treatments.get(str(cand_p), []), cand_st, cand_dur) if mode in ("auto_duck", "flexible") else ""
                 mandatory = required_filters(rule, cand_st, cand_dur)
@@ -16116,7 +16335,116 @@ def render_longform_ffmpeg_vlog(
                     progress_cb(done_count, total_segs)
             return idx, seg_final
 
-        if reuse_base_video_path is not None and Path(reuse_base_video_path).exists() and Path(reuse_base_video_path).stat().st_size > 8192:
+        _patch_set = (
+            {int(i) for i in patch_segment_indices if 1 <= int(i) <= total_segs}
+            if patch_segment_indices
+            else set()
+        )
+        if reuse_base_video_path is not None and Path(reuse_base_video_path).exists() and Path(reuse_base_video_path).stat().st_size > 8192 and _patch_set:
+            import gc as _gc_pre
+            _gc_pre.collect()
+            merged_video = tmp_path / "merged_raw.mkv"
+            rb_path = Path(reuse_base_video_path)
+            max_workers = 1
+            report_resources("FFmpeg · vá cảnh chọn lọc", vcodec_seg, max_workers)
+            # 1) Cut & privacy-process ONLY the patched segments
+            for idx in sorted(_patch_set):
+                s_idx, s_path = _cut_one_seg(idx, segments[idx - 1])
+                seg_results[s_idx] = s_path
+            # 2) Build alternating ordered runs: untouched slices from reuse_base_video_path + patched segs
+            ordered_files: list[Path] = []
+            color_tags_sl = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+            rb_has_audio = bool(keep_clip_audio and _has_audio_stream(ffprobe_bin, rb_path))
+            cursor_i = 1
+            while cursor_i <= total_segs:
+                if cursor_i in _patch_set:
+                    ordered_files.append(seg_results[cursor_i])
+                    cursor_i += 1
+                    continue
+                run_start = cursor_i
+                while cursor_i <= total_segs and cursor_i not in _patch_set:
+                    cursor_i += 1
+                run_end = cursor_i - 1
+                s_tl_start = max(0.0, float(segments[run_start - 1].get("timeline_start") or 0.0))
+                s_tl_end = float(segments[run_end - 1].get("timeline_end") or s_tl_start)
+                s_dur = max(0.05, round((s_tl_end - s_tl_start) * 30.0) / 30.0)
+                slice_p = tmp_path / f"slice_{run_start:04d}_{run_end:04d}.mkv"
+                sl_attempts = [(vcodec_seg, list(vargs_seg))]
+                if vcodec_seg == "h264_nvenc":
+                    sl_attempts.append(("libx264", ["-preset", cpu_preset_seg, "-crf", cpu_crf_seg]))
+                sl_ok = False
+                sl_err = ""
+                for sl_vc, sl_va in sl_attempts:
+                    slice_p.unlink(missing_ok=True)
+                    sl_cmd = [
+                        ffmpeg_bin, "-y", "-ss", f"{s_tl_start:.4f}", "-i", str(rb_path),
+                    ]
+                    if keep_clip_audio and not rb_has_audio:
+                        sl_cmd.extend(["-f", "lavfi", "-t", f"{s_dur:.4f}", "-i", "anullsrc=r=44100:cl=stereo", "-map", "0:v:0", "-map", "1:a:0"])
+                    sl_cmd.extend([
+                        "-vf", "fps=30,setsar=1,format=yuv420p", "-fps_mode", "cfr",
+                        *thread_args, "-c:v", sl_vc, *sl_va, "-pix_fmt", "yuv420p", *color_tags_sl,
+                    ])
+                    if keep_clip_audio:
+                        sl_cmd.extend(["-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", "-t", f"{s_dur:.4f}"])
+                    else:
+                        sl_cmd.extend(["-an", "-t", f"{s_dur:.4f}"])
+                    sl_cmd.append(str(slice_p))
+                    sl_proc = _run_cancellable_subprocess(sl_cmd, cancel_event=cancel_event, timeout=240)
+                    if sl_proc.returncode == 0 and slice_p.exists() and slice_p.stat().st_size > 1024:
+                        sl_ok = True
+                        break
+                    sl_err = (sl_proc.stderr or sl_proc.stdout or "")[-300:]
+                if not sl_ok:
+                    raise RuntimeError(f"Cắt lát giữ nguyên base_video ({run_start}..{run_end}) thất bại: {sl_err}")
+                ordered_files.append(slice_p)
+
+            concat_list = tmp_path / "concat.txt"
+            concat_list.write_text("\n".join(f"file '{p.as_posix()}'" for p in ordered_files), encoding="utf-8")
+            c_proc = _run_cancellable_subprocess(
+                [ffmpeg_bin, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(merged_video)],
+                cancel_event=cancel_event,
+                timeout=240,
+            )
+            if c_proc.returncode != 0:
+                raise RuntimeError(f"Ghép concat surgical splice lỗi: {(c_proc.stderr or '')[-300:]}")
+            _voice_probe_d = (
+                float(probe_duration(ffprobe_bin, voice_wav) or 0.0)
+                if (voice_wav and voice_wav.exists())
+                else 0.0
+            )
+            concat_audit = _audit_av_sync(
+                ffprobe_bin,
+                merged_video,
+                expected_dur=float(plan.get("target_duration_sec") or 0.0),
+                expect_audio=bool(keep_clip_audio),
+                voice_dur=_voice_probe_d,
+            )
+            print(
+                f"[Auto-Audit Surgical Splice] patched={len(_patch_set)} ok={concat_audit['ok']} "
+                f"v={concat_audit['video_dur']}s a={concat_audit['audio_dur']}s exp={concat_audit['expected_dur']}s "
+                f"av_drift={concat_audit['av_drift_sec']}s"
+            )
+            if concat_audit["av_drift_sec"] > 2.0:
+                raise RuntimeError(
+                    f"Auto-Audit phát hiện lệch A/V sau surgical splice: "
+                    f"video={concat_audit['video_dur']}s, audio={concat_audit['audio_dur']}s"
+                )
+            if save_base_video_path is not None:
+                try:
+                    _sb_p = Path(save_base_video_path)
+                    _sb_p.parent.mkdir(parents=True, exist_ok=True)
+                    if _sb_p.suffix.lower() == ".mp4" and keep_clip_audio:
+                        _run_cancellable_subprocess(
+                            [ffmpeg_bin, "-y", "-i", str(merged_video), "-c:v", "copy", "-c:a", "aac", "-ar", "44100", "-b:a", "192k", str(_sb_p)],
+                            cancel_event=cancel_event,
+                            timeout=240,
+                        )
+                    if not _sb_p.exists() or _sb_p.stat().st_size <= 8192:
+                        shutil.copy2(merged_video, _sb_p)
+                except Exception:
+                    pass
+        elif reuse_base_video_path is not None and Path(reuse_base_video_path).exists() and Path(reuse_base_video_path).stat().st_size > 8192:
             _rb_ext = Path(reuse_base_video_path).suffix or ".mp4"
             merged_video = tmp_path / f"merged_raw{_rb_ext}"
             shutil.copy2(Path(reuse_base_video_path), merged_video)
